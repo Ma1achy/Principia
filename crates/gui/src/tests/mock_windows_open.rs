@@ -809,6 +809,7 @@ pub(super) fn beyond_domain() -> engine::chart_preview::Draft {
                 range: [0.25, 3.0],
             },
         ],
+        composition: Default::default(),
         z0: crate::defaults::Z0,
     }
 }
@@ -844,6 +845,124 @@ fn mock_windows_open_chart_builder_domain_and_share() {
     assert_eq!(latent.percent(), 0.0);
     assert_eq!(latent.boundary(), None);
     rejects("a share of none", || assert_eq!(preview.percent(), 0.0));
+}
+
+/// A physical axis on the registry row `name`.
+fn physical_axis(name: &str) -> chart_builder::AxisDraft {
+    let mut axis = chart_builder::AxisDraft::along(0);
+    axis.kind = chart_builder::Kind::Physical;
+    axis.quantity = chart_builder::axes::quantities()
+        .iter()
+        .position(|(n, _)| *n == name)
+        .expect("a registry row");
+    axis
+}
+
+/// Enter on the control `id`, as the keyboard does it.
+fn enter(draft: &mut chart_builder::Draft, id: &str) {
+    let plane = crate::mock::MockEngine::new().plane().clone();
+    chart_builder::activate(id, draft, &plane, &mut Vec::new());
+}
+
+#[test]
+fn mock_windows_open_composition_panels_a_refused_pair_shows_its_reason_and_is_not_applied() {
+    use chart_builder::{composition, domain_preview::Preview, Draft};
+    // The same quantity on both axes.
+    let same = Draft {
+        axes: [physical_axis("α"), physical_axis("α")],
+        ..Draft::default()
+    };
+    let preview = Preview::of(&same.engine(), false);
+    assert_eq!(
+        composition::line(&preview.why),
+        "refused  SameQuantity: the axes α and α are one quantity"
+    );
+    assert!(
+        preview.built.is_err() && preview.hatch.is_empty(),
+        "no domain drawn"
+    );
+    assert!(same.applied().is_err(), "a refused pair is never sent");
+    // An axis reading the quantity the chart holds, read from the hold the panel switched on.
+    let mut held = Draft {
+        axes: [physical_axis("E"), physical_axis("L_z")],
+        ..Draft::default()
+    };
+    enter(&mut held, composition::HOLDS[1][0]);
+    let preview = Preview::of(&held.engine(), false);
+    assert_eq!(
+        composition::line(&preview.why),
+        "refused  AxisAndHold: the axis L_z reads L_z, which the chart holds"
+    );
+    assert!(held.applied().is_err());
+    // The same pair with the hold off is not refused for it.
+    enter(&mut held, composition::HOLDS[1][0]);
+    assert!(Preview::of(&held.engine(), false).why.is_ok());
+    // The control: the refused pair offered as Apply goes through only if the refusal is not read.
+    rejects("a refused pair offered as Apply", || {
+        assert!(same.applied().is_ok())
+    });
+    assert!(
+        Draft::default().applied().is_ok(),
+        "an allowed pair applies"
+    );
+}
+
+#[test]
+fn mock_windows_open_composition_panels_a_composed_pair_is_not_applied_as_its_plain_plane() {
+    use chart_builder::{composition, domain_preview::Preview, Draft};
+    // Each composition the validator allows on a latent pair, set through the panels' own controls.
+    for id in [
+        composition::AXIS_IDS[0][1],
+        composition::HOLDS[0][0],
+        composition::HOLDS[1][0],
+    ] {
+        let mut d = Draft::default();
+        enter(&mut d, id);
+        assert!(
+            Preview::of(&d.engine(), false).why.is_ok(),
+            "{id}: the validator allows it"
+        );
+        let applied = d.applied();
+        assert!(applied.is_err(), "{id}: sent as the plain plane");
+        // The control: the plain pair applies, and the composed one would if the composition were not read.
+        assert!(Draft::default().applied().is_ok());
+        rejects("a composed pair offered as Apply", || {
+            assert!(applied.is_ok())
+        });
+    }
+}
+
+#[test]
+fn mock_windows_open_composition_panels_a_labelled_pair_shows_its_label_and_is_not_refused() {
+    use chart_builder::{composition, domain_preview::Preview, Draft};
+    let mut d = Draft::default();
+    let live = Preview::of(&d.engine(), false);
+    assert_eq!(composition::line(&live.why), "labels  live");
+    assert!(live.built.is_ok());
+    // A polar pair map closes on no registered chart: labelled, not refused.
+    let start = d.composition.clone();
+    enter(&mut d, composition::PAIR_MAP);
+    let polar = Preview::of(&d.engine(), false);
+    assert_eq!(
+        composition::line(&polar.why),
+        "labels  CPU batch: no registered chart"
+    );
+    assert!(polar.why.is_ok() && polar.built.is_err());
+    // The panels step through every option and come back.
+    for id in [
+        composition::AXIS_IDS[0][0],
+        composition::AXIS_IDS[1][1],
+        composition::PAIR_MAP,
+    ] {
+        let n = if id == composition::PAIR_MAP { 3 } else { 4 };
+        for _ in 0..n {
+            enter(&mut d, id);
+        }
+    }
+    assert_eq!(d.composition, start);
+    rejects("the other pair's label", || {
+        assert_eq!(composition::line(&polar.why), composition::line(&live.why))
+    });
 }
 
 #[test]

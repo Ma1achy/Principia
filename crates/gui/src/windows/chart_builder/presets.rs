@@ -75,6 +75,8 @@ pub struct Preset {
     pub name: String,
     /// The two axes.
     pub axes: [AxisDraft; 2],
+    /// The warps, extensions, pair map and holds composed over the axes.
+    pub composition: chart_preview::Composition,
     /// What its resets and Home read.
     pub home: Home,
     /// Whether it is one of the built-in six, which Save never overwrites.
@@ -149,7 +151,10 @@ impl Preset {
         if let Some(whole) = &self.home.whole {
             home["whole"] = json!({ "z0": whole.z0, "q1": whole.q1, "q2": whole.q2 });
         }
-        json!({ "name": self.name, "axes": [axis(&self.axes[0]), axis(&self.axes[1])], "home": home })
+        json!({
+            "name": self.name, "axes": [axis(&self.axes[0]), axis(&self.axes[1])], "home": home,
+            "composition": composition_json(&self.composition),
+        })
     }
 
     /// The preset `value` holds; `None` for anything else.
@@ -191,9 +196,95 @@ impl Preset {
                 window: home.get("window")?.as_f64()?,
                 whole,
             },
+            composition: match value.get("composition") {
+                None => chart_preview::Composition::default(),
+                Some(c) => composition_from_json(c)?,
+            },
             builtin: false,
         })
     }
+}
+
+/// The composition as the settings file holds it: each choice by name, each number as a float, which the file reads back
+/// bit for bit.
+fn composition_json(c: &chart_preview::Composition) -> Value {
+    use chart_preview::{Extension, PairMap, Warp};
+    let warp = |w: &Warp| match w {
+        Warp::Feasibility => json!("feasibility"),
+        Warp::Linear => json!("linear"),
+        Warp::Power(g) => json!({ "power": g }),
+        Warp::Log => json!("log"),
+    };
+    let extension = |e: &Option<Extension>| match e {
+        None => json!("natural"),
+        Some(Extension::Affine) => json!("affine"),
+        Some(Extension::Bounded) => json!("bounded"),
+        Some(Extension::Periodic) => json!("periodic"),
+        Some(Extension::None) => json!("none"),
+    };
+    let pair_map = match c.pair_map {
+        PairMap::Independent => json!("independent"),
+        PairMap::Polar { pole_crossing } => json!({ "polar": pole_crossing }),
+        PairMap::LogPolar => json!("log-polar"),
+    };
+    json!({
+        "warps": [warp(&c.warps[0]), warp(&c.warps[1])],
+        "extensions": [extension(&c.extensions[0]), extension(&c.extensions[1])],
+        "pair_map": pair_map,
+        "hold_e": c.constraints.hold_e, "hold_lz": c.constraints.hold_lz,
+    })
+}
+
+/// The composition `value` holds; `None` for anything else.
+fn composition_from_json(value: &Value) -> Option<chart_preview::Composition> {
+    use chart_preview::{Constraints, Extension, PairMap, Warp};
+    let warp = |v: &Value| -> Option<Warp> {
+        match v.as_str() {
+            Some("feasibility") => Some(Warp::Feasibility),
+            Some("linear") => Some(Warp::Linear),
+            Some("log") => Some(Warp::Log),
+            _ => Some(Warp::Power(v.get("power")?.as_f64()?)),
+        }
+    };
+    let extension = |v: &Value| -> Option<Option<Extension>> {
+        Some(match v.as_str()? {
+            "natural" => None,
+            "affine" => Some(Extension::Affine),
+            "bounded" => Some(Extension::Bounded),
+            "periodic" => Some(Extension::Periodic),
+            "none" => Some(Extension::None),
+            _ => return None,
+        })
+    };
+    let pair_map = match value.get("pair_map")? {
+        v if v.as_str() == Some("independent") => PairMap::Independent,
+        v if v.as_str() == Some("log-polar") => PairMap::LogPolar,
+        v => PairMap::Polar {
+            pole_crossing: v.get("polar")?.as_bool()?,
+        },
+    };
+    let held = |key: &str| -> Option<Option<f64>> {
+        let v = value.get(key)?;
+        if v.is_null() {
+            Some(None)
+        } else {
+            Some(Some(v.as_f64()?))
+        }
+    };
+    let warps = value.get("warps")?.as_array()?;
+    let extensions = value.get("extensions")?.as_array()?;
+    Some(chart_preview::Composition {
+        warps: [warp(warps.first()?)?, warp(warps.get(1)?)?],
+        extensions: [
+            extension(extensions.first()?)?,
+            extension(extensions.get(1)?)?,
+        ],
+        pair_map,
+        constraints: Constraints {
+            hold_e: held("hold_e")?,
+            hold_lz: held("hold_lz")?,
+        },
+    })
 }
 
 /// The built-in presets: the Manifold view's six, named by their axes, each at §G7's home values.
@@ -204,6 +295,7 @@ pub fn builtin() -> Vec<Preset> {
         .map(|(&(a, b), home)| Preset {
             name: format!("{} × {}", AXES[a], AXES[b]),
             axes: [AxisDraft::along(a), AxisDraft::along(b)],
+            composition: chart_preview::Composition::default(),
             home: Home {
                 base: home.base,
                 centre: home.centre(a, b).into(),
@@ -231,6 +323,7 @@ impl Draft {
         if let Some(p) = self.presets.get(i) {
             // As the Manifold view's picker does: the axes change, the view's centre and zoom stay.
             self.axes = p.axes.clone();
+            self.composition = p.composition.clone();
             self.preset = Some(i);
             self.edited = false;
         }
@@ -248,6 +341,7 @@ impl Draft {
         if let (Some(i), true) = (self.preset, self.edited) {
             if let Some(p) = self.presets.get_mut(i).filter(|p| !p.builtin) {
                 p.axes = self.axes.clone();
+                p.composition = self.composition.clone();
                 p.home = home;
                 self.edited = false;
                 return;
@@ -263,6 +357,7 @@ impl Draft {
         self.presets.push(Preset {
             name,
             axes: self.axes.clone(),
+            composition: self.composition.clone(),
             home,
             builtin: false,
         });

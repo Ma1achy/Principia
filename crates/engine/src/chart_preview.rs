@@ -32,6 +32,7 @@ use crate::chart_authoring::axis::AxisKind;
 use crate::chart_authoring::descriptor::{Authored, ChartKind};
 use crate::chart_authoring::lowering::{resolve_spec, Lowering};
 use crate::chart_authoring::registry::{AxisSpec, ChartSpec, Primitive, Registry};
+pub use crate::chart_authoring::registry::{Constraints, Extension, PairMap, Warp};
 use crate::chart_authoring::validate::validate_spec;
 use crate::contract::sim_config::{Latent, Window, LATENT_DIM};
 use crate::first_slice::{narrow, outcome, uniforms, HeggieRk4, Outcome};
@@ -145,13 +146,47 @@ pub enum Axis {
     },
 }
 
-/// A chart under construction: its two axes and the slice centre `z₀` the other directions are held at.
+/// What a draft composes over its two axes (§ 2): each axis's warp and extension, then the pair map and the
+/// constraints, hold `E` and hold `L_z`. Every field at its default is the plain chart of two axes.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Composition {
+    /// Each axis's warp.
+    pub warps: [Warp; 2],
+    /// Each axis's extension; `None` for the row's natural one.
+    pub extensions: [Option<Extension>; 2],
+    /// The pair map.
+    pub pair_map: PairMap,
+    /// The constraints.
+    pub constraints: Constraints,
+}
+
+/// A chart under construction: its two axes, what is composed over them, and the slice centre `z₀` the other directions
+/// are held at.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Draft {
     /// The horizontal then the vertical axis.
     pub axes: [Axis; 2],
+    /// The warps, extensions, holds, pair map and constraints.
+    pub composition: Composition,
     /// The slice centre.
     pub z0: Latent,
+}
+
+impl Composition {
+    /// Whether `other` composes the same, comparing numbers by their bits.
+    fn same(&self, other: &Composition) -> bool {
+        let warp = |a: &Warp, b: &Warp| match (a, b) {
+            (Warp::Power(x), Warp::Power(y)) => x.to_bits() == y.to_bits(),
+            _ => a == b,
+        };
+        let held = |a: Option<f64>, b: Option<f64>| a.map(f64::to_bits) == b.map(f64::to_bits);
+        warp(&self.warps[0], &other.warps[0])
+            && warp(&self.warps[1], &other.warps[1])
+            && self.extensions == other.extensions
+            && self.pair_map == other.pair_map
+            && held(self.constraints.hold_e, other.constraints.hold_e)
+            && held(self.constraints.hold_lz, other.constraints.hold_lz)
+    }
 }
 
 impl Draft {
@@ -180,6 +215,7 @@ impl Draft {
         axis(&self.axes[0], &other.axes[0])
             && axis(&self.axes[1], &other.axes[1])
             && bits(&self.z0, &other.z0)
+            && self.composition.same(&other.composition)
     }
 }
 
@@ -262,13 +298,58 @@ fn unit_of(k: usize) -> Latent {
     q
 }
 
-/// The draft's axis as the authoring layer's.
-fn spec_axis(axis: &Axis, vertical: bool) -> AxisSpec {
-    match axis {
+/// The draft's axis `k` as the authoring layer's, its warp and extension the composition's.
+fn spec_axis(axis: &Axis, k: usize, composition: &Composition) -> AxisSpec {
+    let mut spec = match axis {
         Axis::Latent(q) => AxisSpec::of(Primitive::Direction(*q)),
         Axis::Physical { quantity, .. } => AxisSpec::pick(quantity),
-        Axis::Burrau { .. } => AxisSpec::pick(if vertical { "ν" } else { "m" }),
-    }
+        Axis::Burrau { .. } => AxisSpec::pick(if k == 1 { "ν" } else { "m" }),
+    };
+    spec.warp = composition.warps[k];
+    spec.extension = composition.extensions[k];
+    spec
+}
+
+/// The authoring layer's chart of `draft`.
+pub fn spec_of(draft: &Draft) -> ChartSpec {
+    let c = &draft.composition;
+    let mut spec = ChartSpec::new(
+        spec_axis(&draft.axes[0], 0, c),
+        spec_axis(&draft.axes[1], 1, c),
+        draft.z0,
+    );
+    spec.pair_map = c.pair_map;
+    spec.constraints = c.constraints;
+    spec
+}
+
+/// Why a pair is refused: the refusal's name and its words, both the validator's.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Refused {
+    /// The refusal's variant, as the validator names it.
+    pub name: String,
+    /// Its reason.
+    pub text: String,
+}
+
+/// What the validator says of `draft`: the labels of a pair that runs, each in the words the lowering gives it, or the
+/// refusal. The one place the preview reads them, so neither is written twice.
+pub fn explain(draft: &Draft) -> Result<Vec<String>, Refused> {
+    let valid = validate_spec(&Registry::standard(), &spec_of(draft)).map_err(|r| {
+        let debug = format!("{r:?}");
+        let end = debug
+            .find(|c: char| !c.is_alphanumeric())
+            .unwrap_or(debug.len());
+        Refused {
+            name: debug[..end].to_owned(),
+            text: r.to_string(),
+        }
+    })?;
+    Ok(resolve_spec(&valid)
+        .labels
+        .iter()
+        .map(ToString::to_string)
+        .collect())
 }
 
 /// The held-fixed lines and the residual conventions of a kernel chart's descriptor.
@@ -305,11 +386,7 @@ fn euclid_point(m: u32, n: u32, plane: &EuclidPlane<f64>) -> [f64; 2] {
 /// The chart of `draft`, or why it is not built: the authoring layer's refusal, or the pair's lowering when this module
 /// does not construct it. `around_burrau` opens a Burrau draft on the neighbourhood of its `(m, n)`.
 pub fn build(draft: &Draft, around_burrau: bool) -> Result<Built, String> {
-    let spec = ChartSpec::new(
-        spec_axis(&draft.axes[0], false),
-        spec_axis(&draft.axes[1], true),
-        draft.z0,
-    );
+    let spec = spec_of(draft);
     let valid = validate_spec(&Registry::standard(), &spec).map_err(|r| r.to_string())?;
     let lowering = resolve_spec(&valid).lowering;
     let square = Window::SQUARE;

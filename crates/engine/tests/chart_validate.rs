@@ -311,8 +311,8 @@ mod forbidden_energy_normalisation {
 /// constraints, Euclid's triple and the quick render.
 mod chart_preview {
     use engine::chart_preview::{
-        build, count, describe, euclid_triple, failed_constraints, forbidden_grid, quick_render,
-        Axis, Count, Draft,
+        build, count, describe, euclid_triple, explain, failed_constraints, forbidden_grid,
+        quick_render, Axis, Composition, Count, Draft, PairMap, Warp,
     };
     use engine::contract::sim_config::{Latent as Z, Window};
     use kernel::chart::mixed::{Alpha, ZMu1};
@@ -464,6 +464,7 @@ mod chart_preview {
         };
         Draft {
             axes: [Axis::Latent(unit(a)), Axis::Latent(unit(b))],
+            composition: Composition::default(),
             z0: FROZEN,
         }
     }
@@ -491,6 +492,69 @@ mod chart_preview {
         "a draft of two parallel directions is expected to build",
         expected = "the draft is refused",
         check_build(&latent_draft(2, 2), Some(6))
+    );
+
+    fn physical(quantity: &str) -> Axis {
+        Axis::Physical {
+            quantity: quantity.into(),
+            range: [0.0, 1.0],
+        }
+    }
+
+    /// What `explain` says of `draft`: the refusal's name, or the labels joined.
+    fn said(draft: &Draft) -> String {
+        match explain(draft) {
+            Ok(labels) => labels.join(" · "),
+            Err(r) => format!("{}: {}", r.name, r.text),
+        }
+    }
+
+    fn check_explain(refused: &Draft, labelled: &Draft, live: &Draft, same_as: &str) {
+        // The preview's draft is told apart by what is composed, bit for bit.
+        assert!(!live.same(labelled), "{same_as}");
+        assert_eq!(
+            said(refused),
+            "SameQuantity: refused: the axes α and α are one quantity"
+        );
+        assert_eq!(said(labelled), "CPU batch: no registered chart");
+        assert_eq!(said(live), "live");
+    }
+
+    #[test]
+    fn explain_names_the_refusal_and_the_label() {
+        let refused = Draft {
+            axes: [physical("α"), physical("α")],
+            ..latent_draft(0, 1)
+        };
+        let mut labelled = latent_draft(0, 1);
+        labelled.composition.pair_map = PairMap::Polar {
+            pole_crossing: true,
+        };
+        let live = latent_draft(0, 1);
+        check_explain(&refused, &labelled, &live, "a polar pair is the plain one");
+        let mut gamma = latent_draft(0, 1);
+        gamma.composition.warps[0] = Warp::Power(0.5);
+        let mut next = gamma.clone();
+        next.composition.warps[0] = Warp::Power(f64::from_bits(0.5f64.to_bits() + 1));
+        assert!(
+            gamma.same(&gamma.clone()) && !gamma.same(&next),
+            "an exponent a bit off"
+        );
+    }
+
+    negative_control!(
+        explain_names_the_refusal_and_the_label,
+        "a draft that composes a polar map is read as the plain pair",
+        expected = "a polar pair is the plain one",
+        check_explain(
+            &Draft {
+                axes: [physical("α"), physical("α")],
+                ..latent_draft(0, 1)
+            },
+            &latent_draft(0, 1),
+            &latent_draft(0, 1),
+            "a polar pair is the plain one"
+        )
     );
 
     fn check_quick(draft: &Draft, forbidden: bool) {
@@ -530,6 +594,7 @@ mod chart_preview {
                     range: ALPHA,
                 },
             ],
+            composition: Composition::default(),
             z0: FROZEN,
         };
         check_quick(&beyond, true);
@@ -579,6 +644,7 @@ mod chart_preview {
     fn burrau_draft(m: u32, n: u32) -> Draft {
         Draft {
             axes: [Axis::Burrau { m, n }, Axis::Burrau { m, n }],
+            composition: Composition::default(),
             z0: FROZEN,
         }
     }

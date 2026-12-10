@@ -22,6 +22,8 @@ pub const EXTENT: Window = Window {
 /// The grid the preview draws, cached.
 pub struct Preview {
     key: Option<(Draft, bool)>,
+    /// What the validator says of the pair: its labels, or the refusal.
+    pub why: Result<Vec<String>, chart_preview::Refused>,
     /// The chart, or why the draft is not one.
     pub built: Result<Built, String>,
     /// Each cell of the hatch grid, row by row from the bottom: the constraint it fails.
@@ -36,6 +38,7 @@ impl Default for Preview {
     fn default() -> Self {
         Self {
             key: None,
+            why: Ok(Vec::new()),
             built: Err(String::new()),
             hatch: Vec::new(),
             view: Count {
@@ -69,16 +72,18 @@ impl Preview {
         if self
             .key
             .as_ref()
-            .is_some_and(|(d, a)| d == draft && *a == around)
+            .is_some_and(|(d, a)| d.same(draft) && *a == around)
         {
             return;
         }
         self.key = Some((draft.clone(), around));
         self.built = chart_preview::build(draft, around);
+        self.why = chart_preview::explain(draft);
         let Ok(chart) = &self.built else {
             *self = Self {
                 key: self.key.take(),
                 built: std::mem::replace(&mut self.built, Err(String::new())),
+                why: std::mem::replace(&mut self.why, Ok(Vec::new())),
                 ..Self::default()
             };
             return;
