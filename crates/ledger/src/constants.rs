@@ -723,6 +723,10 @@ pub const EUCLID_NU_MIN: ConstantBuilder = chart("euclid_nu_min", 0.03125, EUCLI
 /// `ν_max`, the Euclid plane's default upper `ν` (chart_reference §4.5).
 pub const EUCLID_NU_MAX: ConstantBuilder = chart("euclid_nu_max", 0.96875, EUCLID_SECTION);
 
+/// Half-width, in chart units, of the Chart builder's view when it opens on the neighbourhood of a Burrau `(m, n)`: a
+/// 1/16-wide window on each axis of the Euclid plane's square, small enough to show the point's surroundings.
+pub const BURRAU_VIEW_HALF: ConstantBuilder = chart("burrau_view_half", 0.03125, EUCLID_SECTION);
+
 /// `ε_m`, the ternary mass plot's default interior buffer: the masses are shrunk toward the barycentre,
 /// `m ← (1 − 3ε_m)·m + ε_m·(1, 1, 1)`, default `10⁻⁴` (chart_reference §4.5).
 pub const MASS_SIMPLEX_EPS_M: ConstantBuilder = chart("mass_simplex_eps_m", 1e-4, EUCLID_SECTION);
@@ -2132,6 +2136,7 @@ pub const REGISTER: &[ConstantBuilder] = &[
     EUCLID_M_MAX,
     EUCLID_NU_MIN,
     EUCLID_NU_MAX,
+    BURRAU_VIEW_HALF,
     MASS_SIMPLEX_EPS_M,
     BURRAU_THETA_MIN,
     BURRAU_THETA_MAX,

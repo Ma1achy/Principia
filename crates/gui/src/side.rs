@@ -42,8 +42,7 @@ pub trait EngineSide {
     /// Whether the engine is the mock.
     fn is_mock(&self) -> bool;
 
-    /// The canvas the field is drawn through over its whole viewport, as the Chart builder's quick render draws it;
-    /// `None` draws none.
+    /// The canvas the field is drawn through over its whole viewport; `None` draws none.
     fn canvas(&self) -> Option<Arc<dyn Canvas>>;
 
     /// The canvas the figure is drawn through, the field at `placement` in its viewport (R-406); `None` draws no

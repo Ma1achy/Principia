@@ -148,6 +148,8 @@ pub struct App<S: EngineSide> {
     console_auto_opened: bool,
     /// Where the GUI's settings are kept (R-461 I4).
     store: Store,
+    /// The Chart builder's saved presets as last written, to write them again when the list changes.
+    saved_chart_presets: Vec<crate::windows::chart_builder::Preset>,
     /// Whether a save of the settings has failed this session: it is logged once.
     save_failed: bool,
     /// Whether Export & share's present mode hides all chrome (render_gui_spec §G5); Esc returns.
@@ -272,6 +274,7 @@ impl<S: EngineSide> App<S> {
             console_drag: None,
             console_auto_opened: false,
             store: Store::default(),
+            saved_chart_presets: Vec::new(),
             save_failed: false,
             present: false,
             scrolled_to: (Vec::new(), 0),
@@ -318,6 +321,10 @@ impl<S: EngineSide> App<S> {
         app.manifold.centre_on_pin = loaded.settings.centre_on_pin;
         app.manifold.charts.set_list(loaded.settings.saved_charts);
         app.manifold.charts.preset_pins = loaded.settings.preset_pins;
+        app.windows
+            .chart
+            .set_user_presets(loaded.settings.chart_presets);
+        app.saved_chart_presets = app.windows.chart.user_presets().cloned().collect();
         app.store = store;
         if let Some(line) = loaded.ignored {
             app.log_warning(line);
@@ -387,6 +394,7 @@ impl<S: EngineSide> App<S> {
             layout: self.splits,
             centre_on_pin: self.manifold.centre_on_pin,
             saved_charts: self.manifold.charts.list().cloned().collect(),
+            chart_presets: self.windows.chart.user_presets().cloned().collect(),
             preset_pins: self.manifold.charts.preset_pins.clone(),
         }
     }
@@ -1246,7 +1254,10 @@ impl<S: EngineSide> App<S> {
             self.log_warning(line);
         }
         self.notices.append(&mut out.notices);
-        if std::mem::take(&mut out.save_settings) {
+        self.manifold.charts.preset_home = self.windows.chart.applied_home;
+        let presets: Vec<_> = self.windows.chart.user_presets().cloned().collect();
+        if std::mem::take(&mut out.save_settings) || presets != self.saved_chart_presets {
+            self.saved_chart_presets = presets;
             self.save_settings();
         }
         // The windows asked for, each with the control that opened it: a click, Enter, or the Manifold view's and the
@@ -2035,7 +2046,6 @@ impl<S: EngineSide> App<S> {
         let ppp = ctx.pixels_per_point();
         let view_px =
             [layout.figure.width(), layout.figure.height()].map(|v| (v * ppp).round() as u32);
-        let quick = self.side.canvas().map(|c| (c, self.format));
         let console_rect = self.console_rect(layout);
         let mut keys = windows::Keys {
             keyboard: &mut self.keyboard,
@@ -2101,7 +2111,6 @@ impl<S: EngineSide> App<S> {
                     Window::ChartBuilder => {
                         let view = windows::chart_builder::View {
                             plane: &snapshot.sim.plane,
-                            quick: quick.clone(),
                             viewport: layout.figure.size(),
                             time_axis: time_axis.as_ref(),
                         };
@@ -2389,7 +2398,7 @@ fn absorb(snapshot: &Snapshot, console: &mut Vec<LogEntry>, counts: &mut Counts)
 }
 
 /// The figure, drawn by the canvas into egui-wgpu's pass with its viewport set to the callback's rect: the figure's,
-/// or the Chart builder's quick render's.
+/// or the Stain editor's preview's.
 pub(crate) struct FigureCallback {
     pub(crate) canvas: Arc<dyn Canvas>,
     pub(crate) format: wgpu::TextureFormat,

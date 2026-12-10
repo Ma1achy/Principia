@@ -482,12 +482,6 @@ const KEPT: &[(&str, &str, usize, &str)] = &[
         2,
         "the inspector's mass readout",
     ),
-    (
-        "gui/src/windows/chart_builder.rs",
-        "sin",
-        2,
-        "the chart builder's drawn shape and its hit test",
-    ),
     ("gui/src/bench.rs", "ln", 1, "the benchmark's statistics"),
     ("gui/src/bench.rs", "exp", 1, "the benchmark's statistics"),
     (

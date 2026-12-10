@@ -275,6 +275,9 @@ pub struct Charts {
     pub preset_pins: std::collections::BTreeMap<String, Links>,
     /// The notice of the last load that applied a pin, for the app to post.
     pub notice: Option<String>,
+    /// The Chart builder preset the last Apply sent, by its coordinate pair, with its home values: what the resets read
+    /// while the view is on that pair.
+    pub preset_home: Option<((usize, usize), PresetHome)>,
 }
 
 impl Charts {
@@ -348,6 +351,10 @@ impl Charts {
         reset::Charted {
             sim,
             saved: self.active(sim).map(|(_, c)| c),
+            preset: self.preset_home.and_then(|(pair, home)| {
+                let view = View::read(sim);
+                ((view.a, view.b) == pair).then_some(home)
+            }),
         }
     }
 
