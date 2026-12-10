@@ -150,7 +150,7 @@ mod tests {
     mod saved_tilted_chart_tilt;
     mod scope_tab_order_mock;
     mod stain_off_thread;
-    mod support;
+    pub(crate) mod support;
     mod theme;
     mod tilt_targets;
     mod time_mode;

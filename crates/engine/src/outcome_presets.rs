@@ -352,3 +352,81 @@ fn escape_line(sim: &SimConfig, uniforms: &SimUniforms) -> String {
         uniforms.escape_window, uniforms.delta_sync
     )
 }
+
+#[cfg(test)]
+mod free_fall_energy {
+    use super::*;
+    use crate::field::{Cpu, FieldBackend};
+
+    // Pass criteria, written before the run. The records of the free-fall plane hold the energy of the start in the
+    // canonical gauge: at rest, `E = K₀ + V₀ = −Σ mᵢmⱼ/rᵢⱼ` of the plane's configuration (bodies 0 and 1 at (∓½, 0),
+    // body 2 at the sample's (ξ, η)) times `√I`, the rescale to `I = 1`, `I = Σ mᵢmⱼrᵢⱼ²` over the masses summing to 1.
+    // Every sample of an 8 × 8 field at the masses 3:4:5, and at 4:3:5, reads it within 2e-6 relative (f32 records), and its kinetic
+    // energy is exactly zero. Controls: the formula in the plane's own units (no `√I`), and the same with bodies 0 and
+    // 1 exchanged (the plane at 4:3:5), are not the records' energy.
+    fn check(ratio: [f64; 3], plane_units: bool, swapped: bool) {
+        let mut sim = Preset::FreeFall.sim();
+        let edit = masses_edit(&sim, ratio).expect("positive masses");
+        let SimField::Chart(chart) = edit else {
+            panic!("masses_edit is a chart edit");
+        };
+        sim.chart = chart;
+        let mut m = masses_of(&sim).expect("a free-fall key");
+        if swapped {
+            m.swap(0, 1);
+        }
+        let n = 8;
+        let stored = Cpu.stored(&sim, [n, n]).expect("the records");
+        let w = sim.chart.window;
+        for j in 0..n {
+            for i in 0..n {
+                let [xi, eta] = w.at((i as f64 + 0.5) / n as f64, (j as f64 + 0.5) / n as f64);
+                let p = [[-0.5, 0.0], [0.5, 0.0], [xi, eta]];
+                let r = |a: usize, b: usize| {
+                    libm::sqrt((p[a][0] - p[b][0]).powi(2) + (p[a][1] - p[b][1]).powi(2))
+                };
+                let pairs = [(0, 1), (0, 2), (1, 2)];
+                let u: f64 = pairs.iter().map(|&(a, b)| -m[a] * m[b] / r(a, b)).sum();
+                let inertia: f64 = pairs
+                    .iter()
+                    .map(|&(a, b)| m[a] * m[b] * r(a, b).powi(2))
+                    .sum();
+                let want = if plane_units {
+                    u
+                } else {
+                    u * libm::sqrt(inertia)
+                };
+                let ic = &stored.record(i, j).ic;
+                assert_eq!(ic.K_0, 0.0, "the start at ({xi}, {eta}) is not at rest");
+                let got = f64::from(ic.K_0) + f64::from(ic.V_0);
+                assert!(
+                    (got - want).abs() <= 2e-6 * want.abs(),
+                    "sample ({i}, {j}) at ({xi}, {eta}): record {got}, formula {want}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_free_fall_records_hold_the_canonical_energy() {
+        check([3.0, 4.0, 5.0], false, false);
+    }
+
+    validation::negative_control!(
+        the_free_fall_records_hold_the_canonical_energy,
+        "the formula in the plane's own units, without the rescale to I = 1",
+        expected = "record",
+        check([3.0, 4.0, 5.0], true, false)
+    );
+    #[test]
+    fn the_free_fall_records_hold_the_canonical_energy_in_the_masses_order() {
+        check([4.0, 3.0, 5.0], false, false);
+    }
+
+    validation::negative_control!(
+        the_free_fall_records_hold_the_canonical_energy_in_the_masses_order,
+        "bodies 0 and 1 exchanged: the plane at 4:3:5",
+        expected = "record",
+        check([3.0, 4.0, 5.0], false, true)
+    );
+}

@@ -207,7 +207,8 @@ TASK-M8-54), and until that lands does not fade and its settings say so (*was:* 
 RQ-522, its metric on `z`, which RQ-341's ruling, R-550, leaves open; *was:* "waits on RQ-341")"); a trace's tick labels win
 over contour labels; class edges are a Lines preset; a new contour set takes Screen contour, smart ink opt-in.
 In the keyboard tree the lines entries are Overlays ▾'s own, after its toggles; the contour-set editor and the style library are windows (§G5), their sections reached with
-Tab. On the mock, which has no line system, the lines groups of Overlays ▾ are shown
+Tab. A chart may add lines of its own to the menu: the free-fall plane lists its landmarks and its equator (`η = 0`)
+under their own heading, on that chart only. On the mock, which has no line system, the lines groups of Overlays ▾ are shown
 dimmed, their count 0, the tooltip saying the line system draws on the real engine.
 
 **Trace settings (R-538).** The **`Trace…`** window (§G5) holds every trace setting, the Trajectory panel's Trace

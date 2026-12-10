@@ -1406,3 +1406,79 @@ fn the_tiles_follow_the_span_of_the_field_shown() {
         assert_eq!(tiles_for(wide, false), 1, "followed the span");
     });
 }
+
+/// Pass criteria, written before the run. On the real app switched to the free-fall plane (window ±1.5) the landmarks'
+/// markers are drawn in the points' ink where the plane puts them: the body-1 marker's diamond at `ξ = ½`, `η = 0`, and a
+/// Lagrange marker at `(0, √3/2)`, each with at least 40 ink pixels within 8 pixels of the point's expected pixel, which
+/// is the field rectangle's `(ξ + 3/2)/3` of its width and `(η + 3/2)/3` of its height up from the bottom (the field is
+/// the figure's, so this does not read the overlay's own placement). Controls: the pixel the unit square would put them
+/// at (half-width 1, the latent chart's window) has no ink; and with the landmarks switched off there is none at the
+/// right one.
+fn free_fall_marker_pixels(landmarks_on: bool) -> (usize, usize) {
+    use engine::outcome_presets::Preset;
+    let probe = Arc::new(Probe::default());
+    let (mut app, mut h, canvas) = app_on(&probe);
+    app.windows.run.motion = false;
+    app.lines.landmarks = landmarks_on;
+    app.set_field(SetField {
+        edit: Edit::Sim(SimField::Chart(Preset::FreeFall.sim().chart)),
+        no_history: false,
+    });
+    assert!(
+        frames_until(
+            &mut app,
+            &mut h,
+            || entered(&probe) >= 1 && probe.active.load(std::sync::atomic::Ordering::SeqCst) == 0,
+            Duration::from_secs(300)
+        ),
+        "the free-fall field was never computed"
+    );
+    for _ in 0..20 {
+        let _ = h.frame(&mut app, Vec::new());
+    }
+    let shot = render_frame_on(canvas.as_ref(), &mut app, &mut h);
+    let ppp = f64::from(PIXELS_PER_POINT);
+    let layout = crate::layout::Layout::new(h.screen(), PIXELS_PER_POINT);
+    let field = layout.field;
+    let ink = [0xF2, 0xC1, 0x4E];
+    let near = |at: [f64; 2]| -> usize {
+        let (cx, cy) = (at[0] * ppp, at[1] * ppp);
+        let mut n = 0;
+        for y in (cy as i64 - 8)..=(cy as i64 + 8) {
+            for x in (cx as i64 - 8)..=(cx as i64 + 8) {
+                let k = 4 * (y as usize * shot.size[0] as usize + x as usize);
+                if (0..3).all(|c| shot.rgba[k + c].abs_diff(ink[c]) <= 40) {
+                    n += 1;
+                }
+            }
+        }
+        n
+    };
+    let point = |xi: f64, eta: f64, half: f64| -> [f64; 2] {
+        [
+            f64::from(field.min.x) + (xi + half) / (2.0 * half) * f64::from(field.width()),
+            f64::from(field.max.y) - (eta + half) / (2.0 * half) * f64::from(field.height()),
+        ]
+    };
+    let h3 = 3f64.sqrt() / 2.0;
+    (
+        near(point(0.5, 0.0, 1.5)).min(near(point(0.0, h3, 1.5))),
+        near(point(0.5, 0.0, 1.0)).max(near(point(0.0, h3, 1.0))),
+    )
+}
+
+#[test]
+fn the_free_fall_markers_are_drawn_where_the_plane_puts_them_on_the_real_app() {
+    let (at_window, at_unit_square) = free_fall_marker_pixels(true);
+    assert!(
+        at_window >= 40,
+        "no marker at the plane's point: {at_window} ink pixels"
+    );
+    rejects("the pixel the unit square would put the markers at", || {
+        assert!(at_unit_square >= 40, "no marker at {at_unit_square}")
+    });
+    let (off, _) = free_fall_marker_pixels(false);
+    rejects("the landmarks switched off", || {
+        assert!(off >= 40, "no marker with the landmarks off: {off}")
+    });
+}

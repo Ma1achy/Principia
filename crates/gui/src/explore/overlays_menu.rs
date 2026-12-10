@@ -4,6 +4,8 @@
 //! its stand-in), and the GUI draws nothing over the figure. The menu is a popup the user opens over the figure, not a
 //! toast or label in §G1's sense (RQ-246, RQ-249, RQ-250, decided per R-369). The menu is the top bar's `overlays`
 //! scope: Enter opens it on its first entry, the arrows move between the entries, Enter on one acts as its click.
+//! The line system's entries follow the toggles; on the free-fall plane they include two of its own, its landmarks and
+//! its equator ([`LANDMARKS`], [`EQUATOR`]), listed on that chart only.
 //!
 //! **The shortcuts** (applied per R-369, a look silence under R-390): §G2 gives each toggle an Alt+digit, 01_main.png
 //! shows Alt+1 to Alt+9 on the first nine and none on the Chart and Stain groups, and ten digits cannot give fifteen
@@ -55,6 +57,10 @@ pub const GROUPS: [(&str, usize); 3] = [("DEBUG", 9), ("CHART", 4), ("STAIN", 2)
 /// Show or hide every line.
 pub const ALL_LINES: (ScopeId, &str) = ("lines_all", "all lines");
 
+/// The free-fall plane's landmarks and equator, listed on that chart only.
+pub const LANDMARKS: (ScopeId, &str) = ("lines_landmarks", "landmarks");
+pub const EQUATOR: (ScopeId, &str) = ("lines_equator", "equator (η = 0)");
+
 /// The most contour sets the menu has entries for.
 pub const SET_IDS: [ScopeId; 4] = ["lines_set_0", "lines_set_1", "lines_set_2", "lines_set_3"];
 
@@ -78,6 +84,7 @@ pub const AXES: [(ScopeId, &str, Preset); 8] = [
 pub fn line_entries() -> Vec<ScopeId> {
     let mut ids = vec![ALL_LINES.0];
     ids.extend(SET_IDS);
+    ids.extend([LANDMARKS.0, EQUATOR.0]);
     ids.extend(AXES.iter().map(|(id, _, _)| *id));
     ids.extend([POINTS_SHOW.0, POINTS_NAME.0, POINTS_SAVE.0]);
     ids.extend(point_ids().iter().map(|(id, _)| *id));
@@ -167,6 +174,9 @@ pub fn register(tree: &mut ScopeTree) {
     tree.register(Some(MENU), Scope::control(ALL_LINES.0, ALL_LINES.1));
     for id in SET_IDS {
         tree.register(Some(MENU), Scope::control(id, "contour set"));
+    }
+    for (id, label) in [LANDMARKS, EQUATOR] {
+        tree.register(Some(MENU), Scope::control(id, label));
     }
     for (id, label, _) in AXES {
         tree.register(Some(MENU), Scope::control(id, label));
@@ -266,6 +276,10 @@ pub fn activate(id: &str, overlays: &Overlays, actions: &mut Actions) {
         actions.lines.push(Act::All);
     } else if let Some(i) = SET_IDS.iter().position(|s| *s == id) {
         actions.lines.push(Act::Set(i));
+    } else if id == LANDMARKS.0 {
+        actions.lines.push(Act::Landmarks);
+    } else if id == EQUATOR.0 {
+        actions.lines.push(Act::Equator);
     } else if let Some((_, _, preset)) = AXES.iter().find(|(s, _, _)| *s == id) {
         actions.lines.push(Act::Axes(*preset));
     } else if id == POINTS_SHOW.0 {
@@ -285,6 +299,7 @@ pub fn show(
     ui: &mut Ui,
     overlays: &Overlays,
     lines: &LinesState,
+    free_fall: bool,
     keyboard: &mut Keyboard,
     actions: &mut Actions,
 ) {
@@ -310,7 +325,7 @@ pub fn show(
             i += 1;
         }
     }
-    show_lines(ui, lines, overlays.grid, keyboard, actions);
+    show_lines(ui, lines, overlays.grid, free_fall, keyboard, actions);
     show_points(ui, &lines.points, keyboard, actions);
     ui.separator();
     ui.horizontal(|row| {
@@ -330,6 +345,7 @@ fn show_lines(
     ui: &mut Ui,
     state: &LinesState,
     grid: bool,
+    free_fall: bool,
     keyboard: &mut Keyboard,
     actions: &mut Actions,
 ) {
@@ -348,6 +364,20 @@ fn show_lines(
         keyboard.place_widget(SET_IDS[i], &check);
         if check.changed() {
             actions.lines.push(Act::Set(i));
+        }
+    }
+    if free_fall {
+        ui.label(RichText::new("FREE-FALL PLANE").weak().small());
+        for ((id, label), on, act) in [
+            (LANDMARKS, state.landmarks, Act::Landmarks),
+            (EQUATOR, state.equator, Act::Equator),
+        ] {
+            let mut on = on;
+            let check = ui.checkbox(&mut on, label);
+            keyboard.place_widget(id, &check);
+            if check.changed() {
+                actions.lines.push(act);
+            }
         }
     }
     ui.label(RichText::new("AXES").weak().small());

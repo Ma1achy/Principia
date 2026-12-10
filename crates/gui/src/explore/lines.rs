@@ -45,6 +45,10 @@ pub struct LinesState {
     pub sets: Vec<ContourSet>,
     pub preset: Preset,
     pub axes: Axes,
+    /// The free-fall plane's landmarks ([`crate::explore::landmarks`]), shown or hidden; they draw on that chart only.
+    pub landmarks: bool,
+    /// The free-fall plane's equator `η = 0`, shown or hidden; it draws on that chart only.
+    pub equator: bool,
     /// The saved points of interest: their stars and similar-systems contours join the lines.
     pub points: crate::explore::points::PointsState,
     cache: RefCell<Option<Cached>>,
@@ -75,6 +79,10 @@ pub enum Act {
     Set(usize),
     /// The axes' setting.
     Axes(Preset),
+    /// Show or hide the free-fall plane's landmarks.
+    Landmarks,
+    /// Show or hide the free-fall plane's equator.
+    Equator,
 }
 
 /// The contour sets a new view has: the energy of the starting state, labelled, and the starting closest-pair distance, dashed (the mock-up's second set is the triangle area, which the records do not hold).
@@ -140,13 +148,18 @@ pub fn energy_variant(name: &str) -> Option<ContourSet> {
 }
 
 impl LinesState {
-    /// The state a capture asks for: `lines` is `none`, or one of [`energy_variant`]'s names for the energy set
+    /// The state a capture asks for: `lines` is `none` (no contour set, no landmarks, no equator), or one of [`energy_variant`]'s names for the energy set
     /// alone; `axes` is `off` or a [`Preset`]'s name. Nothing given is the app's own start.
     pub fn from_flags(lines: Option<&str>, axes: Option<&str>) -> Result<Self, String> {
         let mut state = Self::default();
         match lines {
             None => {}
-            Some("none") => state.sets.clear(),
+            // Nothing drawn over the figure but the axes: the free-fall plane's landmarks and equator go with the sets.
+            Some("none") => {
+                state.sets.clear();
+                state.landmarks = false;
+                state.equator = false;
+            }
             Some(name) => {
                 state.sets = vec![energy_variant(name).ok_or_else(|| {
                     format!(
@@ -183,6 +196,8 @@ impl Default for LinesState {
             sets: default_sets(),
             preset: Preset::Screen,
             axes: Axes::preset(Preset::Screen),
+            landmarks: true,
+            equator: true,
             points: crate::explore::points::PointsState::default(),
             cache: RefCell::new(None),
         }
@@ -211,6 +226,8 @@ impl LinesState {
                 }
             }
             Act::Axes(p) => self.set_axes(*p),
+            Act::Landmarks => self.landmarks = !self.landmarks,
+            Act::Equator => self.equator = !self.equator,
         }
     }
 
@@ -637,5 +654,21 @@ mod tests {
             defaults_hold(&state, GRID_STEP);
         }));
         assert!(fails(&|| defaults_hold(&LinesState::default(), 0.2)));
+    }
+
+    // Pass criteria, written before the run: `--lines none` leaves no contour set and switches the free-fall plane's
+    // landmarks and equator off; without the flag the landmarks and the equator are on. Control: the state with no flag
+    // does not pass the `none` check.
+    fn check_none(state: &LinesState) {
+        assert!(state.sets.is_empty(), "contour sets remain");
+        assert!(!state.landmarks && !state.equator, "overlays remain");
+    }
+
+    #[test]
+    fn lines_none_leaves_a_bare_figure() {
+        check_none(&LinesState::from_flags(Some("none"), None).expect("a known flag"));
+        let default = LinesState::from_flags(None, None).expect("no flag");
+        assert!(default.landmarks && default.equator);
+        assert!(std::panic::catch_unwind(|| check_none(&LinesState::default())).is_err());
     }
 }

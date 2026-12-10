@@ -11,7 +11,7 @@ use engine::computed_axes::{
     computed_axes, edge_axis, marks as marks_of, round_values, Chart, LinearWindow, Mark, Ruler,
     Side,
 };
-use engine::contract::sim_config::Plane;
+use engine::contract::sim_config::{ChartId, Plane, SimConfig};
 use engine::edge::saturate::Squash;
 use engine::edge::Kind;
 use engine::render::lines::axes::{EdgeMark, MarkKind, Scale};
@@ -60,6 +60,48 @@ pub fn axes_over(plane: &Plane, span: [f64; 4]) -> [Axis; 2] {
     })
 }
 
+/// The free-fall plane's window over `(ξ, η)`, body 2's position (bodies 0 and 1 sit at `(∓½, 0)`): the key's own
+/// window, which is what the tiles are cells of. `None` on every other chart.
+pub fn third_body_window(sim: &SimConfig) -> Option<LinearWindow> {
+    matches!(sim.chart.id, ChartId::ThirdBody { .. })
+        .then(|| LinearWindow::chart(["ξ", "η"], sim.chart.window.centre, sim.chart.window.half))
+}
+
+/// The chart's name by its axes, as the badge over the figure reads it: "ξ × η" on the free-fall plane, else the
+/// latent plane's dominant axes.
+pub fn chart_name(sim: &SimConfig) -> String {
+    match third_body_window(sim) {
+        Some(w) => format!("{} × {}", w.names[0], w.names[1]),
+        None => crate::explore::manifold_view::View::read(sim).name(),
+    }
+}
+
+/// The horizontal and the vertical axis of `sim`'s chart over `span`: the free-fall plane's `ξ` and `η` over its own
+/// window, else the latent plane's ([`axes_over`]).
+pub fn axes_of(sim: &SimConfig, span: [f64; 4]) -> [Axis; 2] {
+    let Some(window) = third_body_window(sim) else {
+        return axes_over(&sim.plane, span);
+    };
+    let shown = shown(&window, span);
+    [Side::Bottom, Side::Left].map(|side| {
+        match edge_axis(&shown, side, 1)
+            .ok()
+            .and_then(|e| Some((e.name, e.linear?)))
+        {
+            Some((name, [a, b])) => Axis {
+                name,
+                low: a,
+                high: a + b,
+            },
+            None => Axis {
+                name: String::new(),
+                low: 0.0,
+                high: 0.0,
+            },
+        }
+    })
+}
+
 /// One chart's part of the figure's axes: its window over the unit square `(s, t) ∈ [0, 1]²`, the kind in force on each
 /// of its edges (`[axis][side]`, side 0 past `0`, side 1 past `1`) with the squash of a saturating edge, and the factor
 /// to the paper's units where it is a `gauge` axis.
@@ -90,6 +132,23 @@ impl FigureChart {
         FigureChart::Window(Box::new(ChartLeaf {
             window: LinearWindow::latent(plane),
             kinds: [[Kind::Affine; 2]; 2],
+            squash: [[None; 2]; 2],
+            paper: None,
+        }))
+    }
+
+    /// The chart of `sim` as the figure shows it: the free-fall plane's `(ξ, η)` window, whose edges all continue the
+    /// formula (the declared kinds of `ThirdBody`), else the latent plane's.
+    pub fn of(sim: &SimConfig) -> Self {
+        let Some(window) = third_body_window(sim) else {
+            return Self::latent(&sim.plane);
+        };
+        let kinds = engine::edge::table::declared("ThirdBody")
+            .expect("the registry declares the free-fall plane")
+            .map(|axis| axis.map(|edge| edge.default));
+        FigureChart::Window(Box::new(ChartLeaf {
+            window,
+            kinds,
             squash: [[None; 2]; 2],
             paper: None,
         }))
@@ -463,3 +522,88 @@ pub fn show(ui: &mut Ui, strip_x: Rect, strip_y: Rect, figure: Rect, axes: &[Axi
 
 /// The least gap kept between a name and the end values beside it, points.
 const NAME_MARGIN: f32 = 12.0;
+
+#[cfg(test)]
+mod free_fall_tests {
+    use super::*;
+    use crate::tests::support::rejects;
+    use engine::contract::sim_config::Window;
+    use engine::outcome_presets::Preset;
+
+    // Pass criteria, written before the run. On the free-fall plane the axes are `ξ` and `η` over the key's own window:
+    // at the preset's window ±1.5 each reads from −1.5 to +1.5; at centre (0.25, −0.5) half (2, 1) the horizontal axis
+    // reads −1.75 to 2.25 and the vertical −1.5 to 0.5; over the zoomed span [¼, ¼, ¾, ¾] of the first, −0.75 to 0.75.
+    // The badge reads "ξ × η", and the computed rulers' ends and ticks are the same numbers, ticks inside the window.
+    // Control: the latent chart's axes of the same sim (names z_α, z_β, ends ±1) are not them.
+    fn check_axes(sim: &SimConfig, latent: bool) {
+        let axes = |span| {
+            if latent {
+                axes_over(&sim.plane, span)
+            } else {
+                axes_of(sim, span)
+            }
+        };
+        let [x, y] = axes([0.0, 0.0, 1.0, 1.0]);
+        assert_eq!((x.name.as_str(), y.name.as_str()), ("ξ", "η"));
+        assert_eq!((x.low, x.high, y.low, y.high), (-1.5, 1.5, -1.5, 1.5));
+        let [x, _] = axes([0.25, 0.25, 0.75, 0.75]);
+        assert_eq!((x.low, x.high), (-0.75, 0.75));
+        let name = if latent {
+            crate::explore::manifold_view::View::read(sim).name()
+        } else {
+            chart_name(sim)
+        };
+        assert_eq!(name, "ξ × η");
+        let figure = FigureAxes::compute(
+            &if latent {
+                FigureChart::latent(&sim.plane)
+            } else {
+                FigureChart::of(sim)
+            },
+            [0.0, 0.0, 1.0, 1.0],
+            [900.0, 900.0],
+            56.0,
+        );
+        let scale = &figure.scales[0][0];
+        assert_eq!((scale.low, scale.high), (-1.5, 1.5));
+        let majors = scale.majors.clone().expect("round values");
+        assert!(majors.iter().all(|v| v.abs() <= 1.5) && majors.contains(&0.0));
+        assert!(majors.contains(&1.0), "{majors:?}");
+    }
+
+    #[test]
+    fn the_free_fall_planes_axes_follow_its_window() {
+        let sim = Preset::FreeFall.sim();
+        check_axes(&sim, false);
+        rejects("the latent chart's axes of the same key", || {
+            check_axes(&sim, true)
+        });
+        let mut moved = sim.clone();
+        moved.chart.window = Window {
+            centre: [0.25, -0.5],
+            half: [2.0, 1.0],
+        };
+        let [x, y] = axes_of(&moved, [0.0, 0.0, 1.0, 1.0]);
+        assert_eq!((x.low, x.high, y.low, y.high), (-1.75, 2.25, -1.5, 0.5));
+        rejects("the unmoved window", || {
+            let [x, _] = axes_of(&sim, [0.0, 0.0, 1.0, 1.0]);
+            assert_eq!((x.low, x.high), (-1.75, 2.25));
+        });
+    }
+
+    #[test]
+    fn a_latent_key_keeps_the_latent_axes() {
+        let same = |sim: &SimConfig| {
+            assert_eq!(
+                axes_of(sim, [0.0, 0.0, 1.0, 1.0]),
+                axes_over(&sim.plane, [0.0, 0.0, 1.0, 1.0])
+            )
+        };
+        let latent = crate::tests::support::state(0.0).0;
+        assert_eq!(latent.chart.id, ChartId::Latent);
+        same(&latent);
+        rejects("the free-fall plane, which has its own axes", || {
+            same(&Preset::FreeFall.sim())
+        });
+    }
+}
