@@ -69,6 +69,7 @@ mod tests {
     mod field_source_window;
     mod frame_window_stats;
     mod labels_and_values;
+    mod latent_unbounded_navigation;
     mod layout_least_window;
     mod listen;
     mod loading_indicator;

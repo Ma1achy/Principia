@@ -111,8 +111,9 @@ pub const SLICE_AXIS: usize = engine::contract::sim_config::Z_Q3 as usize;
 pub const Z0_HALF_RANGE: f64 = 1.0;
 /// The span a basis component's field is stepped across by the keyboard's bounded step (a look choice, R-390).
 pub const Q_HALF_RANGE: f64 = 1.0;
-/// The zoom's span in `−log₂ σ` (a look choice, R-390): four octaves out, forty-eight in. The slider, on the row, takes
-/// it through [`View::zoom_row_range`], so it bounds the same `σ` under every preset.
+/// The span of the zoom row's slider in `−log₂ σ` (a look choice, R-390): four octaves out, forty-eight in. The slider
+/// takes it through [`View::zoom_row_range`], so it covers the same `σ` span under every preset. It is a span, never a
+/// clamp: every other route to the zoom, the row's box included, reaches any zoom.
 pub const ZOOM_RANGE: (f64, f64) = (-4.0, 48.0);
 
 /// Manifold view's sub-scopes (render_gui_spec §G3), in order, with their ids.

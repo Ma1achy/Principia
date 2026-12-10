@@ -31,6 +31,8 @@ cpal = { version = "0.18", optional = true }
 cpal = "0.18"
 
 [dev-dependencies]
+# The chart types the navigation tests decode a far pixel through (`latent_unbounded_navigation`).
+kernel = { path = "../kernel" }
 # wgpu 30's naga, to read the noise's IR in `lattice_source_is_integer` (REQ-GUI-412).
 naga = { version = "30", default-features = false, features = ["wgsl-in"] }
 
