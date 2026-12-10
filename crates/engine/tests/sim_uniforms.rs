@@ -70,7 +70,7 @@ fn check_defaults(u: &SimUniforms) {
         ("r_sub", u.r_sub, 0.05),
         ("gamma_sub", u.gamma_sub, 1.5),
         ("r_coll", u.r_coll, 1e-3),
-        ("tau", u.tau, 1e-3),
+        ("tau", u.tau, 1e-2),
         ("escape window", u.escape_window, 0.4),
         ("Δ_sync", u.delta_sync, 0.125),
         ("r_close", u.r_close, 0.01),

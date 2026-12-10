@@ -26,11 +26,14 @@ delete its line when it's done.
   The golden frame (horizon 3) has no escape. In plain words: within the app's horizon of 50, a single body
   leaving a binary is in most cases still drawn as `bounded`, so the bounded region of a picture contains
   escapes that are not labelled yet; only starts that fly apart and escapes from tight binaries are caught.
-  `tau` and the window are provisional. The re-validation (TASK-M3-34) measured, on 64 × 64 of `config stability`,
-  `config basin` and `deep interior`: at `tau = 1e-3` precision 1.0000 and recall 3.4% (config) and 14.8% (deep
-  interior) against check 2's ground truth; no false positive at any `tau` up to `1.353e-2`; the gap between escapers'
-  and bound runs' `|Δn̂|` is 1.08× pooled, 1.9× and 2.4× by the claim's statistic, not 383×. Its criterion, written
-  before the run, did not set a new `tau`, so the owner decides (the PR's "For the owner").
+  `tau` is now `1e-2` and the window is provisional. The re-validation (TASK-M3-34) measured, on 64 × 64 of
+  `config stability`, `config basin` and `deep interior`: no false positive at any `tau` up to `1.353e-2`; the gap
+  between escapers' and bound runs' `|Δn̂|` is 1.08× pooled, 1.9× and 2.4× by the claim's statistic, not 383×. At
+  `tau = 1e-2` against check 2's ground truth, by 1.5 horizons: `config stability` recall 0.806, **`deep interior`
+  recall 0.465**, region D recall 0.678, no false positive on any; `2e-2` has 3 false positives on `config stability`.
+  So roughly half of `deep interior`'s escapers are still drawn as bounded at the app's horizon. The tau-gap gate
+  reads the register's `tau` against the middle half of the pooled gap, `1.2751e-2 … 1.3265e-2`, which `1e-2` is
+  outside, so that gate reads red until the hierarchy condition (TASK-M3-81) lifts the wrong-firing chords.
   Burrau (PR #29, TASK-M3-24) is an instance: the march and the RK45 reference both leave the lightest body unbound
   from `t ≈ 59.6` of Szebehely & Peters' units, but the chord's envelope is `≈ 0.85/d` (log–log slope `−0.97`
   against the escaper's distance `d`), so the escape label fires at `t = 157.6` at `tau = 1e-3`, in `[50, 100]` from

@@ -180,9 +180,9 @@ pub const THETA_REF_STEPS: u32 = 65535;
 /// The register's `theta_ref_none`: `_reserved`'s "no reference" sentinel, 0xFFFF (R-397).
 pub const THETA_REF_NONE: u32 = 65535;
 
-/// The register's `tau` = 0.001: the escape rule's settling threshold on `|Δn̂|`, a chord on the unit shape
+/// The register's `tau` = 0.01: the escape rule's settling threshold on `|Δn̂|`, a chord on the unit shape
 /// sphere (integrator_contract Part 7; provisional until M3).
-pub const TAU: f64 = 0.001;
+pub const TAU: f64 = 0.01;
 
 /// The register's `escape_window` = 0.4: the physical time `|Δn̂|` is taken over (integrator_contract
 /// Part 7; provisional).

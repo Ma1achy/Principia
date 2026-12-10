@@ -1692,16 +1692,15 @@ pub const ESCAPE_DISTANCE_FLOOR: ConstantBuilder = ConstantBuilder {
     provisional: None,
 };
 
-/// The escape settling threshold `tau`, `10⁻³`, a bound on `|Δn̂|`, a pure number: Part 3 gives no value, and R-173
-/// rules this one, the provisional `tau` (REQ-EVT-024), prin-rs's `CLOSURE_TAU`, inside the recorded range
-/// `7.04·10⁻⁵ … 2.70·10⁻²` and near its geometric mean. The confirmed `tau`, REQ-EVT-025's calibration inside the
-/// re-measured gap, replaces it at the M3 gate, so the entry is provisional until M3 and cites that requirement
-/// (R-427; dd_generation_root §3.8). Re-measured by TASK-M3-34 (`cargo xtask gate tau-gap --propose`): no false positive
-/// up to 1.353e-2, but the gap its criterion reads is 1.08× and its middle half holds no one-figure value, so the
-/// value stays at 1e-3 until the owner settles it.
+/// The escape settling threshold `tau`, `10⁻²`, a bound on `|Δn̂|`, a pure number. Re-measured by TASK-M3-34
+/// (`cargo xtask gate tau-gap --propose`; pitfalls §2.2, "Why 383× became 1.08×"): on 64 × 64 of `config stability`
+/// and `deep interior` and on region D it makes no false positive against check 2's ground truth, and recalls 0.806,
+/// 0.465 and 0.678 of the escapers by 1.5 horizons; at `2·10⁻²` `config stability` has false positives. The recorded
+/// gap's pooled ratio is 1.08×, so this is the highest round value below the lowest wrong-firing chord, not a point
+/// inside a wide gap; the hierarchy condition (TASK-M3-81) is what widens it. Provisional until M3.
 pub const TAU: ConstantBuilder = proposed(
     "tau",
-    1e-3,
+    1e-2,
     Admissibility::CanonicalUnits,
     "REQ-EVT-025",
     "M3",

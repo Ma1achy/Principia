@@ -275,6 +275,8 @@ The non-visual validation runs alongside C2, never instead of it.
   (TASK-M3-32)
 - The validation harness's post-escape march and pitfalls §2.4's checks (TASK-M3-33)
 - Escape re-validation: precision, recall and the tau gap (TASK-M3-34)
+- The hierarchy condition for escape: fire only when the farthest body is at least three pair separations out, so
+  the wrong-firing chords rise and the tau gap opens (TASK-M3-81)
 - The escape label live by default (the selected rule's label at the playhead, free to change as the march goes on),
   stopping at the first label an option (`stop_on_escape`, off by default, on the sim key); every escape rule re-scored
   at playheads 5 to 200 in both modes, the escaping body counted, on wider cases (periodic orbits, a stable triple, a

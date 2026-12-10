@@ -60,7 +60,7 @@ pub struct SimUniforms {
     pub gamma_sub: f64,
     /// `r_coll`, the collision threshold, a length in canonical units: default `10⁻³`, nonzero, user-exposed (Part 7).
     pub r_coll: f64,
-    /// `tau`, the escape settling threshold on `|Δn̂|`: `10⁻³`, provisional (R-173) until REQ-EVT-025 confirms it.
+    /// `tau`, the escape settling threshold on `|Δn̂|`: `10⁻²`, provisional until the hierarchy condition confirms it.
     pub tau: f64,
     /// The escape window `|Δn̂|` is taken over, in time units: 0.4, provisional (R-29). The horizon's floor (R-610).
     pub escape_window: f64,

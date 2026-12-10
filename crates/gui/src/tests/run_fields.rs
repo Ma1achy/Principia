@@ -102,7 +102,7 @@ fn run_fields_defaults_are_the_contracts() {
     let text = |id: &str| d.text[run::FIELDS.iter().position(|f| f.id == id).unwrap()].clone();
     assert_eq!(text("run_n_max"), "64");
     assert_eq!(text("run_r_coll"), "0.001");
-    assert_eq!(text("run_tau"), "0.001");
+    assert_eq!(text("run_tau"), "0.01");
     assert_eq!(text("run_escape_window"), "0.4");
     let heggie_rk4 = |o: Integrator| {
         assert_eq!(o.regularisation, Regularisation::Heggie);

@@ -730,6 +730,11 @@
   title: 'Escape re-validation: precision, recall and the tau gap'
   depends_on:
   - TASK-M3-33
+- id: TASK-M3-81
+  milestone: C3
+  title: The hierarchy condition for escape (d/a >= 3) and the tau gap it opens
+  depends_on:
+  - TASK-M3-34
 - id: TASK-M3-80
   milestone: C3
   status: done

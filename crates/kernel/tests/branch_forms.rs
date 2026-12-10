@@ -322,7 +322,7 @@ fn division_form_settled(s: &St, lag: [f64; 3], (div, sq): (i64, i64)) -> bool {
         nd(2.0 * q / i, div),
     ];
     let c2: f64 = (0..3).map(|k| (n[k] - lag[k]).powi(2)).sum();
-    c2 < 1e-6
+    c2 < 1e-4
 }
 
 /// The state of the exact tie, as f64.
@@ -341,7 +341,7 @@ fn near_tie_chord() -> (St, [f64; 3]) {
         let a = [g.span(-1.0, 1.0), g.span(-1.0, 1.0), g.span(-1.0, 1.0)];
         for k in 8..16 {
             for sign in [1.0, -1.0] {
-                let lag = lagged(n0, a, 1e-3 * (1.0 + sign * 10f64.powi(-k)));
+                let lag = lagged(n0, a, 1e-2 * (1.0 + sign * 10f64.powi(-k)));
                 let d = NUDGES.map(|u| division_form_settled(&s, lag, u));
                 if d.iter().any(|&x| x != d[0]) {
                     return (s, lag);
@@ -442,7 +442,7 @@ fn check_settled<R: EscapeReal + Lift>(band: f64, kmax: i32, tau_ref: f64) {
         let k = 1 + (n / 2) % kmax;
         let sign = if (n / 2) % 2 == 0 { 1.0 } else { -1.0 };
         let a = [g.span(-1.0, 1.0), g.span(-1.0, 1.0), g.span(-1.0, 1.0)];
-        let lag = lagged(n0, a, 1e-3 * (1.0 + sign * 10f64.powi(-k)));
+        let lag = lagged(n0, a, 1e-2 * (1.0 + sign * 10f64.powi(-k)));
         let lag_r = lag.map(R::lower);
         let chord2: f64 = (0..3).map(|i| (n0[i] - lag_r[i].lift()).powi(2)).sum();
         let margin = chord2.sqrt() / tau_ref - 1.0;
@@ -475,26 +475,26 @@ fn check_settled<R: EscapeReal + Lift>(band: f64, kmax: i32, tau_ref: f64) {
 
 #[test]
 fn branch_forms_settled_agrees_f32() {
-    check_settled::<f32>(2e-3, 6, 1e-3);
+    check_settled::<f32>(2e-3, 6, 1e-2);
 }
 
 #[test]
 fn branch_forms_settled_agrees_f64() {
-    check_settled::<f64>(1e-9, 12, 1e-3);
+    check_settled::<f64>(1e-9, 12, 1e-2);
 }
 
 negative_control!(
     branch_forms_settled_agrees_f32,
     "the exact comparison against a tau one per cent high",
     expected = "disagrees with the exact comparison",
-    check_settled::<f32>(2e-3, 6, 1.01e-3)
+    check_settled::<f32>(2e-3, 6, 1.01e-2)
 );
 
 negative_control!(
     branch_forms_settled_agrees_f64,
     "the exact comparison against a tau one per cent high",
     expected = "disagrees with the exact comparison",
-    check_settled::<f64>(1e-9, 12, 1.01e-3)
+    check_settled::<f64>(1e-9, 12, 1.01e-2)
 );
 
 /// The software root within `ulps` ulp of the correctly rounded one, over `10⁻³⁰ … 10³⁰`; `bias` scales the reference.
@@ -637,14 +637,14 @@ fn check_scale(float_form: bool) {
         let lag = lagged(
             shape(s.r, s.m),
             [0.3, -0.5, 0.8],
-            1e-3 * (1.0 + sign * 1e-2),
+            1e-2 * (1.0 + sign * 1e-2),
         );
         let lag32 = lag.map(|x| x as f32);
         let settled_at = |t: &St| {
             let (m, r, _) = t.at::<f32>();
             if float_form {
                 let nn = shape(r, m);
-                (0..3).map(|k| (nn[k] - lag32[k]).powi(2)).sum::<f32>() < 1e-6
+                (0..3).map(|k| (nn[k] - lag32[k]).powi(2)).sum::<f32>() < 1e-4
             } else {
                 settled(&m, &r, lag32)
             }
