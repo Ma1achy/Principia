@@ -198,6 +198,9 @@ pub mod chart_batch;
 /// The coarse cover of a blend: its decode at each sample, written as the forward table the integrator reads.
 pub mod blend_cover;
 
+/// The seam clause of refinement: a footprint straddling a chart's seam is flagged and kept, never chased.
+pub mod seam;
+
 /// The chart as a saved record holds it: built in by id, otherwise by its full definition, with the edge kinds.
 pub mod chart_record;
 

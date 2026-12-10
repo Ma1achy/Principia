@@ -235,7 +235,7 @@ impl Cancel {
 }
 
 /// Every copy's outcomes and records, and the read side's values ([`Cpu::copies_on`]).
-type Copies = (Vec<Outcome>, Vec<Record>, kernel::payload::ReadParams);
+pub type Copies = (Vec<Outcome>, Vec<Record>, kernel::payload::ReadParams);
 
 /// The engine's shared worker pool, its failure to start a [`FieldError::Pool`].
 fn shared_pool() -> Result<&'static crate::pool::Pool, FieldError> {
@@ -458,7 +458,17 @@ impl Cpu {
         e: u32,
         cancel: Option<&Cancel>,
     ) -> Result<Option<Copies>, FieldError> {
-        let marcher = Marcher::new(sim, size, word)?;
+        self.copies_with(pool, Marcher::new(sim, size, word)?, e, cancel)
+    }
+
+    /// [`Cpu::copies_until`] over `marcher`, whose starts the caller chose.
+    pub fn copies_with(
+        &self,
+        pool: &crate::pool::Pool,
+        marcher: Marcher,
+        e: u32,
+        cancel: Option<&Cancel>,
+    ) -> Result<Option<Copies>, FieldError> {
         let n = marcher.len();
         let slots = SlotBuffers::new(n * (e as usize + 1), n);
         let batch = Batch {
@@ -499,6 +509,7 @@ impl Cpu {
 /// the samples in a schedule of its own (the browser's, which has no worker threads and must keep its page
 /// responsive). [`Cpu`]'s records are these, bit for bit, in whatever order they are asked for.
 pub struct Marcher {
+    source: Option<IcSource>,
     quad: Quad<chart::Held>,
     decode_key: SimConfig,
     key: MarchKey,
@@ -508,6 +519,11 @@ pub struct Marcher {
     word: bool,
     horizon: f64,
 }
+
+/// Where a CPU batch chart's starts come from: the decode of sample `i`'s copy `k`, given the plane point
+/// `[u, v]` the sample's copy sits at. The march past it is the latent chart's, unchanged, so a GPU backend marches
+/// the same starts uploaded as a buffer.
+pub type IcSource = std::sync::Arc<dyn Fn(usize, u32, [f64; 2]) -> DecodeOut<f64> + Send + Sync>;
 
 impl Marcher {
     /// The march of `sim`'s chart over its own window (`sim.chart.window`), `size` samples, by `sim`'s occupant ([`occupant::bind`]), the words
@@ -525,6 +541,7 @@ impl Marcher {
         quad.chart.check_hold(sim.chart.lz_star)?;
         let decode_key = sim.clone();
         Ok(Self {
+            source: None,
             quad,
             decode_key,
             key,
@@ -533,6 +550,19 @@ impl Marcher {
             grid,
             word,
             horizon: sim.horizon.t,
+        })
+    }
+
+    /// [`Marcher::new`], the starts from `source` instead of the latent chart's decode.
+    pub fn with_source(
+        sim: &SimConfig,
+        size: [usize; 2],
+        word: bool,
+        source: IcSource,
+    ) -> Result<Self, FieldError> {
+        Ok(Self {
+            source: Some(source),
+            ..Self::new(sim, size, word)?
         })
     }
 
@@ -612,9 +642,11 @@ impl Marcher {
     /// Copy `copy` of sample `i`'s decode at f64, the IC the field narrows and marches.
     fn decoded_copy(&self, i: usize, copy: u32) -> Result<DecodeOut<f64>, FieldError> {
         use chart::Decode;
-        self.quad
-            .chart
-            .decode(ensemble::point(&self.quad, i, copy), &self.decode_key)
+        let at = ensemble::point(&self.quad, i, copy);
+        if let Some(source) = &self.source {
+            return Ok(source(i, copy, at));
+        }
+        self.quad.chart.decode(at, &self.decode_key)
     }
 
     /// Sample `i`'s decode at f64: the IC the field marches, widened from the f32 it narrows to.

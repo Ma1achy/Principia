@@ -2230,7 +2230,7 @@ negative_control!(
 
 /// Generation-root §3.7's tables, member and type, in order. The `escape_time_min` / `_max` row (`f16 × 2`) is two
 /// f16 members. `n_unresolved` is the temporal-accumulators table's u16 row.
-const SECTION_3_7: [(&str, &str); 24] = [
+const SECTION_3_7: [(&str, &str); 25] = [
     ("level", "u8"),
     ("class_histogram[N]", "u32 × N"),
     ("dominant_outcome", "packed"),
@@ -2247,6 +2247,7 @@ const SECTION_3_7: [(&str, &str); 24] = [
     ("running_mean_divergence", "f32"),
     ("first_divergence_t", "f32"),
     ("n_unresolved", "u16"),
+    ("n_seam", "u16"),
     ("suspect_fraction", "f16"),
     ("saturated_fraction", "f16"),
     ("valid_sample_count", "u16"),

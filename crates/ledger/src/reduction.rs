@@ -4,7 +4,7 @@
 //! the engine and as WGSL for the render and kernel sides, each with the read accessors of its packed words. Its layout
 //! is §3.7's "Layout and §3.8 entries" (REQ-PAY-077, REQ-PAY-094): `class_histogram`'s 32 u32 bins, one per `class ⊕
 //! detail` code, a copy's code reading `detail` as 0 in a state payload §2 gives it no meaning ([`detail_states`];
-//! REQ-PAY-075, R-410), then the words `qr_w0` … `qr_w8`, then the three f32 members; 176 B, aligned to
+//! REQ-PAY-075, R-410), then the words `qr_w0` … `qr_w9`, then the three f32 members; 180 B, aligned to
 //! 4. An f16 member is §3.8's `f16`, one binary16 value at a packed 16-bit location, read widened to f32 (R-312,
 //! R-317).
 //!
@@ -77,7 +77,7 @@ pub fn bin_capacity() -> u64 {
     }
 }
 
-/// The packed words, `qr_w0` … `qr_w8`, each 32 bits; `qr_w0`'s bit 7 is reserved (§3.7).
+/// The packed words, `qr_w0` … `qr_w9`, each 32 bits; `qr_w0`'s bit 7 and `qr_w9`'s upper half are reserved.
 fn words() -> Vec<Word> {
     let word = |name, reserved| Word {
         name,
@@ -96,6 +96,13 @@ fn words() -> Vec<Word> {
     ] {
         out.push(word(name, vec![]));
     }
+    out.push(word(
+        "qr_w9",
+        vec![Span {
+            offset: 16,
+            width: 16,
+        }],
+    ));
     out
 }
 
@@ -302,10 +309,11 @@ fn entries() -> Vec<EntryBuilder> {
             zero,
             Overflow::Saturate,
         ),
-        f32_at("running_mean_divergence", 41, zero, one).cited(RUNNING_MEAN_DIVERGENCE_3_7),
+        ubits("n_seam", "qr_w9", 0, 16, Scale::Lin, u16::MAX.into()),
+        f32_at("running_mean_divergence", 42, zero, one).cited(RUNNING_MEAN_DIVERGENCE_3_7),
         // Held until the first crossing: +∞, the minimum of the empty set of crossing times (§3.7, REQ-PAY-094).
-        f32_at("first_divergence_t", 42, zero, Bound::Unbounded).sentinel(f64::INFINITY),
-        f32_at("coherence", 43, zero, one).cited(COHERENCE_3_7),
+        f32_at("first_divergence_t", 43, zero, Bound::Unbounded).sentinel(f64::INFINITY),
+        f32_at("coherence", 44, zero, one).cited(COHERENCE_3_7),
     ]
 }
 

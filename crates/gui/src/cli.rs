@@ -94,14 +94,15 @@ pub mod real {
                 let forced = std::env::var(crate::device::CHECK_VAR).ok();
                 let (side, canvas, check) = match forced.as_deref() {
                     Some(value) => {
-                        let (side, canvas, check) = open_with(Arc::new(Cpu), Some(value))?;
+                        let (side, canvas, check) = open_with(chart_backend()?, Some(value))?;
                         (side, canvas, Some(check))
                     }
                     None => {
-                        let (side, canvas) = open_capture(&Cpu, size, args.preset)?;
+                        let backend = chart_backend()?;
+                        let (side, canvas) = open_capture(backend.as_ref(), size, args.preset)?;
                         // A step that edits the state asks for another field: the side follows the sim key.
                         let side = if follows(&args.steps) {
-                            side.following(FieldService::new(Arc::new(Cpu)))
+                            side.following(FieldService::new(backend))
                         } else {
                             side
                         };
@@ -141,7 +142,27 @@ pub mod real {
     /// one. [`crate::device::CHECK_VAR`] replaces the adapter's facts, for tests and screenshots.
     pub fn open() -> Result<(RealSide, Arc<RealCanvas>, Check), String> {
         let value = std::env::var(crate::device::CHECK_VAR).ok();
-        open_with(Arc::new(Cpu), value.as_deref())
+        open_with(chart_backend()?, value.as_deref())
+    }
+
+    /// The environment variable that names the chart the field is computed for: unset or `latent`, the plane's own
+    /// chart; `area_perimeter`, the CPU batch chart of a triangle's area and perimeter.
+    pub const CHART_VAR: &str = "PRIN_CHART";
+
+    /// The field backend `CHART_VAR` names.
+    pub fn chart_backend() -> Result<Arc<dyn FieldBackend>, String> {
+        backend_named(std::env::var(CHART_VAR).as_deref().unwrap_or(""))
+    }
+
+    /// The field backend for the chart `name`.
+    pub fn backend_named(name: &str) -> Result<Arc<dyn FieldBackend>, String> {
+        match name {
+            "" | "latent" => Ok(Arc::new(Cpu)),
+            "area_perimeter" => Ok(Arc::new(engine::chart_batch::Backend::area_perimeter())),
+            other => Err(format!(
+                "gui: no chart `{other}` in {CHART_VAR}; the charts are latent, area_perimeter"
+            )),
+        }
     }
 
     /// [`open`] with the field computed on `backend` and the facts' override `value`.

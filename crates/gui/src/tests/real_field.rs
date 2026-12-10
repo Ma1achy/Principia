@@ -1958,3 +1958,65 @@ mod points_of_interest {
         });
     }
 }
+
+/// The chart the app is started on picks the backend its field is computed by: `area_perimeter` is the CPU batch chart
+/// over the plane's square, whose field is not the plane chart's, and a chart with no such name is refused, naming it.
+/// Criteria, written before the run: on the capture view at 8 × 8 and horizon 2, the two backends' stored records
+/// differ in at least one pixel's descriptor; `latent` is `Cpu`'s field bit for bit; `nonesuch` is refused.
+mod chart_choice {
+    use super::*;
+    use crate::cli::real::backend_named;
+
+    fn view() -> SimConfig {
+        let (mut sim, _) = capture_view();
+        sim.horizon.t = 2.0;
+        sim
+    }
+
+    type Pick<'a> = &'a dyn Fn(&str) -> Result<Arc<dyn FieldBackend>, String>;
+
+    fn check(pick: Pick) {
+        let sim = view();
+        let plane = Cpu.stored(&sim, [8, 8]).expect("the plane's field");
+        let latent = pick("latent")
+            .expect("latent")
+            .stored(&sim, [8, 8])
+            .expect("latent field");
+        assert_eq!(
+            latent.field, plane.field,
+            "latent is the plane chart's field"
+        );
+        let batch = pick("area_perimeter")
+            .expect("area_perimeter")
+            .stored(&sim, [8, 8])
+            .expect("the batch field");
+        let differs = batch
+            .records
+            .iter()
+            .zip(&plane.records)
+            .any(|(a, b)| a.ic.V_0.to_bits() != b.ic.V_0.to_bits());
+        assert!(
+            differs,
+            "the CPU batch chart's starts are the plane chart's"
+        );
+        let refused = pick("nonesuch").err().unwrap_or_default();
+        assert!(
+            refused.contains("nonesuch"),
+            "an unknown chart is refused by name: {refused:?}"
+        );
+    }
+
+    #[test]
+    fn the_chart_the_app_starts_on_picks_its_field() {
+        check(&backend_named);
+        rejects("every name taken for the plane chart", || {
+            check(&|name| {
+                if name == "nonesuch" {
+                    Err(name.to_owned())
+                } else {
+                    backend_named("latent")
+                }
+            })
+        });
+    }
+}
