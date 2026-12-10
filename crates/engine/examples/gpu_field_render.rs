@@ -16,6 +16,13 @@
 //! difference between the field's march and the survey's, and it marches the ten samples slowest on the CPU as one quad
 //! on the GPU first. It writes `<view>_check_128.txt` and both pictures. A measurement: it reports and never fails.
 //!
+//! `gpu_field_render probe T K_STOP whole|chunked|chunk:W` marches one quad of figure-eights under the horizon `T` to
+//! macro-step `K_STOP` and times it against the CPU: by the one long dispatch, the chunked march, or the chunked march
+//! at `W` substeps a round with lane 0's slot and carried state printed between rounds.
+//!
+//! `PRIN_FAST_MATH=on` compiles the survey with fast-math on, which the app never does; the files then carry
+//! `_fastmath_on`.
+//!
 //! **Where the samples go.** The GPU decodes nothing and its samples are independent, so the flat grid's quads are only
 //! a slot count here: field sample `i` (row by row from the bottom left, `engine::field::Field`'s order) is slot `i`,
 //! in tiles of [`TILE`] consecutive samples, each a survey of its own. Don't march a 1024 × 1024 field as one survey:
@@ -46,8 +53,8 @@ const TILE: usize = 1 << 16;
 const CHECK_N: usize = 128;
 
 /// The cross-check's line, fixed before any run: more than this fraction of samples in a different outcome class from
-/// the CPU field's means the example's decode or readback is wrong, not the march (chaos at the horizon moves samples
-/// near a basin's edge, a few percent at most). A measurement: the line is reported against, never failed on.
+/// the CPU field's means the example's decode or readback is wrong, not the march, which chaos moves only near a
+/// basin's edge. A measurement: the line is reported against, never failed on.
 const GROSS_MISMATCH: f64 = 0.05;
 
 /// The app's capture view at its horizon of 50 (`gui::real::capture_view`, rebuilt here: the engine cannot depend on
@@ -77,6 +84,14 @@ fn view(name: &str) -> SimConfig {
     }
 }
 
+/// The fast-math setting the survey compiles under: the app's default, off, unless `PRIN_FAST_MATH=on`.
+fn fast_math() -> FastMath {
+    match std::env::var("PRIN_FAST_MATH").as_deref() {
+        Ok("on") => FastMath::On,
+        _ => FastMath::default(),
+    }
+}
+
 /// The device, its survey pipelines (shared by every tile, so each entry compiles once) and its adapter line.
 struct Gpu {
     h: GpuHarness,
@@ -89,7 +104,7 @@ impl Gpu {
         let wgsl = std::fs::read_to_string(root.join("target/spirv/survey.wgsl"))
             .expect("target/spirv/survey.wgsl: run `cargo xtask build-kernel` first");
         let h = GpuHarness::new().expect("a GPU device");
-        println!("{}", h.adapter_info());
+        println!("{}; fast-math {:?}", h.adapter_info(), fast_math());
         println!(
             "max_storage_buffer_binding_size {} bytes",
             h.device().limits().max_storage_buffer_binding_size
@@ -98,7 +113,7 @@ impl Gpu {
             h.device(),
             &wgsl,
             engine::variants::ModuleLoader::from_dir(root.join("target/spirv")),
-            FastMath::default(),
+            fast_math(),
         )
         .expect("the survey pipelines");
         assert!(
@@ -124,9 +139,10 @@ impl Gpu {
     }
 }
 
-/// One quad of figure-eights under the horizon `t`, stopped at `k_stop`, marched by the chunked march (`chunked`) or
-/// by the one long dispatch, timed against the survey's march on the CPU.
-fn probe(gpu: &Gpu, t: f64, k_stop: u32, chunked: bool) {
+/// One quad of figure-eights under the horizon `t`, stopped at `k_stop`, timed against the survey's march on the CPU.
+/// `how` is `whole` (the one long dispatch), `chunked` (the chunked march at [`CHUNK_SUBSTEPS`]) or `chunk:W` (the
+/// chunked march at `W` substeps a round, lane 0's slot and carried state printed after the first rounds and from round 120, stopped after 130).
+fn probe(gpu: &Gpu, t: f64, k_stop: u32, how: &str) {
     let key = engine::first_slice::uniforms(t).expect("a march key");
     let eight = narrow(&validation::drift::figure_eight().ic);
     let (device, queue) = (gpu.h.device(), gpu.h.queue());
@@ -143,25 +159,60 @@ fn probe(gpu: &Gpu, t: f64, k_stop: u32, chunked: bool) {
         class(cpu[0].0)
     );
     let start = Instant::now();
-    let gpu_class = if chunked {
-        class(march_gpu(gpu, &key, &slots, "probe", true)[0])
-    } else {
-        let survey =
-            Survey::new(device, &FlatGrid::new(0), &key, 0, &slots, false).expect("the survey");
-        survey
-            .run(device, queue, &gpu.pipelines)
-            .expect("the one dispatch");
-        let states = survey.states(device, queue).expect("the readback");
-        let s = load_state(&states, 0);
+    let lane0 = |states: &[u32]| {
         format!(
             "{}, t_end_step {}",
-            class(outcome_at(&states, 0)),
-            kernel::payload::tm_t_end_step(s.times)
+            class(outcome_at(states, 0)),
+            kernel::payload::tm_t_end_step(load_state(states, 0).times)
         )
     };
+    let gpu_class = match how {
+        "chunked" => class(march_gpu(gpu, &key, &slots, "probe", true)[0]),
+        "whole" => {
+            let survey =
+                Survey::new(device, &FlatGrid::new(0), &key, 0, &slots, false).expect("the survey");
+            survey
+                .run(device, queue, &gpu.pipelines)
+                .expect("the one dispatch");
+            lane0(&survey.states(device, queue).expect("the readback"))
+        }
+        _ => {
+            let work: u32 = how
+                .strip_prefix("chunk:")
+                .and_then(|w| w.parse().ok())
+                .expect("whole, chunked or chunk:W");
+            let mut survey =
+                Survey::new(device, &FlatGrid::new(0), &key, 0, &slots, false).expect("the survey");
+            survey
+                .enable_chunking(device, work)
+                .expect("the chunked march");
+            let survey = survey;
+            survey
+                .run_chunked(device, queue, &gpu.pipelines, |round| {
+                    let states = survey.states(device, queue).expect("the readback");
+                    let carried = survey
+                        .carried(device, queue)
+                        .expect("the carried readback")
+                        .expect("chunking is on");
+                    let c = kernel::stage::survey::load_carried(&carried, 0);
+                    if round <= 3 || round >= 120 {
+                        println!(
+                        "probe round {round} at {:.3} s: {}, carried steps {}, registered {}, re-registrations {}",
+                        start.elapsed().as_secs_f64(),
+                        lane0(&states),
+                        c.steps,
+                        c.registered,
+                        c.re_registrations
+                    );
+                    }
+                    round < 130
+                })
+                .expect("the march");
+            lane0(&survey.states(device, queue).expect("the readback"))
+        }
+    };
     println!(
-        "probe T {t}, k_stop {k_stop}, {}: GPU {:.3} s ({gpu_class})",
-        if chunked { "chunked" } else { "one dispatch" },
+        "probe T {t}, k_stop {k_stop}, {how}: GPU {:.3} s ({gpu_class})",
         start.elapsed().as_secs_f64()
     );
 }
@@ -363,6 +414,11 @@ impl View {
             }
             None => name.to_owned(),
         };
+        let file = if fast_math() == FastMath::On {
+            format!("{file}_fastmath_on")
+        } else {
+            file
+        };
         View {
             name: name.to_owned(),
             sim,
@@ -410,16 +466,19 @@ fn render(gpu: &Gpu, v: &View, n: usize, out: &Path) {
     print!("{text}");
 }
 
-/// The samples of `a` and `b` in different classes, and how many of each `(a, b)` pair.
-fn differing(a: &[Outcome], b: &[Outcome]) -> (usize, Vec<((Outcome, Outcome), usize)>) {
+/// A pair of classes, one per arm, and how many samples are in it.
+type Pairs = Vec<((Outcome, Outcome), usize)>;
+
+/// The samples of `a` and `b` in different classes, and how many of each `(a, b)` pair, the most common first.
+fn differing(a: &[Outcome], b: &[Outcome]) -> (usize, Pairs) {
     let mut pairs = std::collections::BTreeMap::new();
     for (x, y) in a.iter().zip(b) {
         if x != y {
             *pairs.entry((*x, *y)).or_insert(0usize) += 1;
         }
     }
-    let mut pairs: Vec<_> = pairs.into_iter().collect();
-    pairs.sort_by(|p, q| q.1.cmp(&p.1));
+    let mut pairs: Pairs = pairs.into_iter().collect();
+    pairs.sort_by_key(|p| std::cmp::Reverse(p.1));
     (pairs.iter().map(|p| p.1).sum(), pairs)
 }
 
@@ -529,12 +588,12 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let which = args.first().map_or("all", String::as_str);
     if which == "probe" {
-        let arg = |k: usize| args.get(k).expect("probe T K_STOP chunked|whole");
+        let arg = |k: usize| args.get(k).expect("probe T K_STOP whole|chunked|chunk:W");
         probe(
             &Gpu::open(),
             arg(1).parse().expect("T"),
             arg(2).parse().expect("K_STOP"),
-            arg(3) == "chunked",
+            arg(3),
         );
         return;
     }
