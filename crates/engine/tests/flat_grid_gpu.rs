@@ -1410,13 +1410,108 @@ mod survey_variants_gpu {
         (slots, key, states, bounds)
     }
 
+    /// The substeps one thread may take in one dispatch of these tests: the register's chunk bound, the work after which
+    /// the production chunked march ends a dispatch. A device's watchdog cuts a dispatch that runs for seconds, so no
+    /// test dispatch, however slow the card, may approach it.
+    const DISPATCH_BUDGET: u32 = engine::field::CHUNK_SUBSTEPS;
+
+    /// What the two fixtures' marches to the horizon cost on `variant`'s CPU lane: per fixture, the macro-steps it
+    /// completed and the substeps it took (a march that ran out of its step budget reports the budget it spent).
+    fn horizon_cost(variant: SurveyVariant) -> [(u32, u32); 2] {
+        let key = uniforms(1.0).unwrap_or_else(|e| panic!("{e}"));
+        let mut slots = Slots::with_capacity(2);
+        for (_, ic) in &super::fixtures()[..2] {
+            slots.push(ic, None, key.radius, key.loop_values.horizon_steps);
+        }
+        let u = survey_uniforms(&key, 2, 0).unwrap_or_else(|e| panic!("{e}"));
+        let states = cpu(variant, &slots, &key, &u);
+        std::array::from_fn(|i| {
+            let s = load_state(&states, i * state_words());
+            (kernel::payload::tm_t_end_step(s.times), s.total_substeps)
+        })
+    }
+
+    /// The substeps a dispatch of the fixtures stopped at `stop` (`None`: the horizon) takes on the worse fixture, from
+    /// the march to the horizon. A running march reports no substep count, so the cost is taken as even over the
+    /// macro-steps the march completed. Don't read the count off a stopped CPU run: it is 0 until the march ends.
+    fn projected_work(cost: [(u32, u32); 2], stop: Option<u32>) -> u32 {
+        cost.into_iter()
+            .map(|(done, work)| match stop {
+                Some(k) if done > 0 && k < done => {
+                    (u64::from(work) * u64::from(k)).div_ceil(u64::from(done)) as u32
+                }
+                _ => work,
+            })
+            .max()
+            .unwrap_or(0)
+    }
+
+    /// The macro-step the horizon run of `variant` stops at: `None` where the whole march fits in
+    /// [`DISPATCH_BUDGET`], else the deepest macro-step at which it still does. A pair that spends its whole step
+    /// budget (100 000 substeps) is cut here, where it would otherwise hold one thread for six chunks.
+    fn horizon_stop(variant: SurveyVariant) -> Option<u32> {
+        let cost = horizon_cost(variant);
+        if projected_work(cost, None) <= DISPATCH_BUDGET {
+            return None;
+        }
+        let ends = cost.map(|(done, _)| done).into_iter().max().unwrap_or(0);
+        Some(
+            (1..ends)
+                .rev()
+                .find(|&k| projected_work(cost, Some(k)) <= DISPATCH_BUDGET)
+                .unwrap_or(1),
+        )
+    }
+
+    /// Panics unless a dispatch of `variant` stopped at `stop` takes at most [`DISPATCH_BUDGET`] substeps a thread.
+    fn check_within_budget(variant: SurveyVariant, stop: Option<u32>) {
+        let work = projected_work(horizon_cost(variant), stop);
+        assert!(
+            work <= DISPATCH_BUDGET,
+            "{:?}: stopped at {stop:?}, a thread takes {work} substeps, over the dispatch budget of {DISPATCH_BUDGET}",
+            variant.integrator
+        );
+    }
+
+    /// Every dispatch the pair tests issue takes at most [`DISPATCH_BUDGET`] substeps a thread.
+    /// Criterion, fixed before the run: the cost is the CPU lane's, `projected_work` at each issued stop.
+    #[test]
+    fn survey_variants_dispatch_budget() {
+        let mut cut = 0;
+        for v in SurveyVariant::all().into_iter().filter(|v| !v.ftle) {
+            for stop in [horizon_stop(v), Some(STOPPED_AT)] {
+                check_within_budget(v, stop);
+            }
+            cut += usize::from(horizon_stop(v).is_some());
+        }
+        assert!(
+            cut > 0,
+            "no pair's horizon run is cut: nothing was measured"
+        );
+    }
+
+    negative_control!(
+        survey_variants_dispatch_budget,
+        "the horizon run of a pair that spends its whole step budget, left uncut",
+        expected = "over the dispatch budget",
+        {
+            let v = SurveyVariant::all()
+                .into_iter()
+                .filter(|v| !v.ftle)
+                .find(|&v| horizon_stop(v).is_some())
+                .expect("a pair whose horizon run is cut");
+            check_within_budget(v, None);
+        }
+    );
+
     /// The pair's GPU dispatch against its expectation, both runs; returns the stopped run's compared count.
     fn check_pair(h: &GpuHarness, pipes: &mut SurveyVariantPipelines, v: SurveyVariant) {
         let what = format!(
             "{:?} × {:?}",
             v.integrator.regularisation, v.integrator.stepper
         );
-        for stop in [None, Some(STOPPED_AT)] {
+        for stop in [horizon_stop(v), Some(STOPPED_AT)] {
+            check_within_budget(v, stop);
             let (slots, key, cpu_states, bounds) = expectation(v, stop);
             let (states, shadows) = gpu(h, pipes, v, &slots, &key, params());
             assert!(shadows.iter().all(|&w| w == 0), "{v:?}: a shadow was bound");
@@ -1452,12 +1547,14 @@ mod survey_variants_gpu {
     fn survey_variants_regularised_gpu_production_path() {
         use engine::flat_grid::{Step, Survey, SurveyPipelines};
         let h = GpuHarness::new().unwrap_or_else(|e| panic!("{e}"));
-        let (slots, key) = fixture_slots(None);
         let pair = engine::contract::sim_config::Integrator {
             regularisation: Regularisation::LogH,
             stepper: engine::contract::sim_config::Stepper::Rk4,
         };
         let variant = SurveyVariant::new(pair, false).expect("compiled");
+        let stop = horizon_stop(variant);
+        check_within_budget(variant, stop);
+        let (slots, key) = fixture_slots(stop);
         let mut pipes = SurveyVariantPipelines::new(modules(), FastMath::default());
         let (by_table, _) = gpu(&h, &mut pipes, variant, &slots, &key, params());
         let base = std::fs::read_to_string(
