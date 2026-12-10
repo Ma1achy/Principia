@@ -1164,7 +1164,7 @@
   - TASK-M5-15
 - id: TASK-M5-30
   milestone: C5
-  title: 'Membrane audit: QuadReduction is the sole automatic return'
+  title: 'A lint holds readbacks to an allow-list'
   depends_on:
   - TASK-M5-14
   - TASK-M5-26

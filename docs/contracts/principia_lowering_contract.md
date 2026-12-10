@@ -204,6 +204,8 @@ The rule that keeps the (fragment) precompile set tiny:
 
 Tilt, pan, slice, zoom, lock, playhead: **uniform writes only, by construction of Part 3.** A gesture can never reach a compiler — and on the compute side there is no runtime compiler to reach at all. The xtask lint `gesture-compile` (`xtask/src/lint_gesture_compile.rs`, run by its xtask tests over the real tree) holds it for the handlers it names (pan, zoom, arrow-key pan, the figure's handler, tilt, the window move, hover): it fails if one's call graph reaches pipeline or shader-module creation, and prints the chain. The fragment side's creation sits behind the compile worker's queue, not in a gesture's call graph.
 
+The other half of "the GPU does the work" is what comes back: simulation records stay on the device for colouring, and the xtask lint `readback` (`xtask/src/lint_readback.rs`, run by its xtask tests over the real tree) holds every buffer map, mapped range and texture-to-buffer copy in `engine`, `render` and `gui`, and every function that calls one, to an allow-list of the reads the design has (today: reductions and the live snapshot, captures the user asks for, and decode checks; the hover and inspector sample and a user-requested trace or export are added with the features).
+
 ---
 
 ## Part 5 — The resolution function (the "switch", concretely)
