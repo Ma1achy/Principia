@@ -56,8 +56,7 @@ use crate::chart::warp::{AxisWarp, WarpKind};
 use crate::chart::{
     Burrau, BurrauLattice, BurrauThetaDeltaM, BurrauThetaK, BurrauThetaLz, Chart, ChartDecode,
     EuclidPlane, InvariantLE, InvariantLK, JacobiAc, Latent, MassSimplex, Mixed, PrincipiaII,
-    ShapeMap,
-    ShapeSphere, ThirdBody,
+    ShapeMap, ShapeSphere, ThirdBody,
 };
 use crate::decode::{descriptor, energy_norm, Degenerate, Ic};
 use crate::generated::links::{
