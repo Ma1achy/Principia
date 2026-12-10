@@ -3,6 +3,7 @@
 
 use engine::contract::sim_config::Window;
 use engine::dispatch::validate::DispatchError;
+use engine::field::record::NoTap;
 use engine::field::{heggie_params, outcome, Cpu, Field, FieldBackend, FieldError, Outcome};
 use engine::first_slice::{uniforms, Quad};
 use kernel::chart::Latent;
@@ -1211,4 +1212,196 @@ negative_control!(
     "the pixel just inside the ring asserted a start collision",
     expected = "the pixel is not a pair 2 collision at t = 0",
     check_ring([1.0; 3], true)
+);
+
+// Pass criteria for the free-fall plane's symmetry, written before the runs. The 32 × 32 field over `[−1.5, 1.5]²`
+// (centre 0, even side: no pixel on an axis, and pixel `(x, y)` mirrors to `(31 − x, y)` and `(x, 31 − y)`), equal
+// masses, horizon 13:
+//
+// - `free_fall_top_bottom`: the decode of `(u, −v)` is the bit mirror of `(u, v)`'s (every `x` and `m` equal in bits,
+//   every `y` negated, `p` likewise), and the field's outcome of `(u, −v)` equals `(u, v)`'s in state and detail. A
+//   pixel may differ in the outcome only if it disagrees with itself under a one-ulp nudge of its own start (the
+//   f64 march has no outcome classifier to compare the f32 one with; the nudge is the rounding-scale test the
+//   decision rests on); the count is printed, and must be at most a tenth of the pixels (102 of 1024). The decode's
+//   mirror has no exemption. The nudge is marched by `Marcher::traced_ic`, the march `sample` takes, from the decode's
+//   own degenerate tag.
+// - `free_fall_left_right`: the outcome of `(−u, v)` is `(u, v)`'s with the bodies 0 and 1 exchanged: state equal, and
+//   detail `0 ↔ 1` (`2` fixed) for a collision or an escape, equal for a bound outcome. The same exemption.
+//   A mirror that differs where nothing is chaotic is a bug.
+// - Control: masses 3:4:5, where the top-bottom check (asserted first, in the same control) passes and the left-right
+//   check fails: the plane is no longer left-right symmetric. Second control: one pixel in five has its mirror marched
+//   from a start with body 2's `x` moved by 0.01 (a small local asymmetry, a minority of pixels); both checks must
+//   fail, so the exemption cannot hide it.
+
+fn symmetry_field(m: [f64; 3]) -> Marcher {
+    let mut sim = free_fall(m, [0.0, 0.0]);
+    sim.chart.window.half = [1.5, 1.5];
+    Marcher::new(&sim, [32, 32], false).expect("the march")
+}
+
+const SIDE: usize = 32;
+
+/// Whether sample `i` disagrees with itself under a one-ulp nudge of body 2's start.
+fn rounding_sensitive(marcher: &Marcher, i: usize) -> bool {
+    let d = marcher.decoded(i).expect("decode");
+    let ic = engine::first_slice::narrow(&d.ic);
+    let mut nudged = ic;
+    nudged.r[2][0] = f32::from_bits(nudged.r[2][0].to_bits() + 1);
+    nudged.r[2][1] = f32::from_bits(nudged.r[2][1].to_bits() + 1);
+    let march = |start| marcher.traced_ic(start, d.degenerate, &mut NoTap);
+    march(&ic) != march(&nudged)
+}
+
+/// How the mirrored sample `j` of sample `i` ends: the field's march, or with `skew` non-zero, for one pixel in five,
+/// from a start with body 2's `x` moved by `skew` (a planted asymmetry).
+fn mirror_outcome(marcher: &Marcher, i: usize, j: usize, skew: f32) -> Outcome {
+    if skew == 0.0 || i % 5 != 2 {
+        return marcher.sample(j).expect("march").0;
+    }
+    let d = marcher.decoded(j).expect("decode");
+    let mut ic = engine::first_slice::narrow(&d.ic);
+    ic.r[2][0] += skew;
+    marcher.traced_ic(&ic, d.degenerate, &mut NoTap)
+}
+
+fn mirrored(i: usize, flip_x: bool) -> usize {
+    let (x, y) = (i % SIDE, i / SIDE);
+    if flip_x {
+        y * SIDE + (SIDE - 1 - x)
+    } else {
+        (SIDE - 1 - y) * SIDE + x
+    }
+}
+
+fn check_top_bottom(m: [f64; 3], skew: f32) {
+    let marcher = symmetry_field(m);
+    let (mut exempt, mut checked) = (0, 0);
+    for i in 0..marcher.len() {
+        let j = mirrored(i, false);
+        let (a, b) = (
+            marcher.decoded(i).expect("decode").ic,
+            marcher.decoded(j).expect("decode").ic,
+        );
+        for k in 0..3 {
+            assert_eq!(
+                a.m[k].to_bits(),
+                b.m[k].to_bits(),
+                "top-bottom: mass {k} of sample {i}"
+            );
+            for (c, sign) in [(0, 1.0), (1, -1.0)] {
+                for (name, x, y) in [("r", a.r[k][c], b.r[k][c]), ("p", a.p[k][c], b.p[k][c])] {
+                    assert_eq!(
+                        // `+ 0.0` reads a negated zero as zero: only the sign of a zero differs.
+                        (x + 0.0).to_bits(),
+                        (sign * y + 0.0).to_bits(),
+                        "top-bottom: {name}[{k}][{c}] of sample {i} is not the bit mirror of sample {j}'s"
+                    );
+                }
+            }
+        }
+        let (oa, ob) = (
+            marcher.sample(i).expect("march").0,
+            mirror_outcome(&marcher, i, j, skew),
+        );
+        if oa != ob {
+            assert!(
+                rounding_sensitive(&marcher, i) || rounding_sensitive(&marcher, j),
+                "top-bottom: sample {i} ends {oa:?} but its mirror {j} ends {ob:?}, and neither is rounding-sensitive"
+            );
+            exempt += 1;
+        }
+        checked += 1;
+    }
+    println!(
+        "free_fall_top_bottom {m:?}: {checked} samples, {exempt} differ and are rounding-sensitive"
+    );
+    assert!(
+        exempt * 10 <= checked,
+        "top-bottom: {exempt} of {checked} samples differ, more than a tenth"
+    );
+}
+
+/// `outcome` with bodies 0 and 1 exchanged.
+fn exchanged(o: Outcome) -> Outcome {
+    let swap = o.state == STATE_COLLISION || o.state == engine_state_escape();
+    Outcome {
+        state: o.state,
+        detail: if swap {
+            [1, 0, 2][o.detail as usize]
+        } else {
+            o.detail
+        },
+    }
+}
+
+fn engine_state_escape() -> u32 {
+    kernel::payload::STATE_ESCAPE
+}
+
+fn check_left_right(m: [f64; 3], skew: f32) {
+    let marcher = symmetry_field(m);
+    let (mut exempt, mut checked) = (0, 0);
+    for i in 0..marcher.len() {
+        let j = mirrored(i, true);
+        let (oa, ob) = (
+            marcher.sample(i).expect("march").0,
+            mirror_outcome(&marcher, i, j, skew),
+        );
+        if exchanged(oa) != ob {
+            assert!(
+                rounding_sensitive(&marcher, i) || rounding_sensitive(&marcher, j),
+                "left-right mirror: sample {i} ends {oa:?} but its mirror {j} ends {ob:?}, and neither is \
+                 rounding-sensitive"
+            );
+            exempt += 1;
+        }
+        checked += 1;
+    }
+    println!(
+        "free_fall_left_right {m:?}: {checked} samples, {exempt} differ and are rounding-sensitive"
+    );
+    assert!(
+        exempt * 10 <= checked,
+        "left-right mirror: {exempt} of {checked} samples differ, more than a tenth"
+    );
+}
+
+#[test]
+fn free_fall_top_bottom() {
+    check_top_bottom([1.0; 3], 0.0);
+}
+
+#[test]
+fn free_fall_left_right() {
+    check_left_right([1.0; 3], 0.0);
+}
+
+negative_control!(
+    free_fall_top_bottom,
+    "masses 3:4:5, where the left-right mirror breaks and the top-bottom one holds",
+    expected = "left-right mirror",
+    {
+        check_top_bottom([3.0, 4.0, 5.0], 0.0);
+        check_left_right([3.0, 4.0, 5.0], 0.0);
+    }
+);
+
+negative_control!(
+    free_fall_left_right,
+    "masses 3:4:5 against the left-right mirror",
+    expected = "left-right mirror",
+    check_left_right([3.0, 4.0, 5.0], 0.0)
+);
+
+#[test]
+fn free_fall_a_local_asymmetry_is_not_exempt() {
+    check_top_bottom([1.0; 3], 0.0);
+    check_left_right([1.0; 3], 0.0);
+}
+
+negative_control!(
+    free_fall_a_local_asymmetry_is_not_exempt,
+    "one pixel in five with its mirror started 0.01 off in body 2's x",
+    expected = "top-bottom: sample",
+    check_top_bottom([1.0; 3], 0.01)
 );

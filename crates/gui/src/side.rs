@@ -24,6 +24,7 @@ use engine::hover::HoverKey;
 use engine::tile::cache::{Source as KeySource, TileCache, TileKey};
 use engine::tile::draw;
 use engine::tile::grid::{self, Grid};
+use engine::tile::motion::{self, Motion, MotionSettings};
 use engine::tile::planner::{self, JobId, Settings, StandIn, TileSource};
 use engine::tile::{QuadAddress, Tile, ViewMap};
 
@@ -256,6 +257,10 @@ pub struct PlannerControls {
     pub focus_weight: f64,
     /// Tiles of hash colour after counted delays instead of the field.
     pub stand_in: bool,
+    /// The frame's time in seconds: what the gesture's debounce counts against.
+    pub time: f64,
+    /// Whether a gesture asks only for the coarse cover.
+    pub motion: bool,
 }
 
 /// The planner's queue on the figure: what the overlay shows beside each tile's state.
@@ -477,6 +482,15 @@ pub struct RealSide {
     use_stand_in: bool,
     /// The planner's knobs: the Run window's foveation and the source's limits.
     settings: Settings,
+    /// The camera's gesture: while the view moves only a coarse cover is asked for.
+    motion: Motion,
+    motion_settings: MotionSettings,
+    /// The frame's time, as the app last said; a side that is told none has no gestures.
+    time: Option<f64>,
+    /// Whether gestures are observed.
+    gestures: bool,
+    /// The cells to ask for in place of the view's own while a gesture lasts, and whether one does.
+    cover: Option<Vec<QuadAddress>>,
     /// The jobs the source holds, and the tile each computes.
     flight: Vec<(JobId, TileKey)>,
     /// The wanted tiles in the last plan's priority order, and the tiles it cancelled: what the overlay draws.
@@ -539,6 +553,11 @@ impl RealSide {
                 max_drop: 0,
                 ..Settings::default()
             },
+            motion: Motion::new(MotionSettings::default()),
+            motion_settings: MotionSettings::default(),
+            time: None,
+            gestures: true,
+            cover: None,
             flight: Vec::new(),
             rank: Vec::new(),
             cancelled: Vec::new(),
@@ -589,6 +608,11 @@ impl RealSide {
                 max_drop: 0,
                 ..Settings::default()
             },
+            motion: Motion::new(MotionSettings::default()),
+            motion_settings: MotionSettings::default(),
+            time: None,
+            gestures: true,
+            cover: None,
             flight: Vec::new(),
             rank: Vec::new(),
             cancelled: Vec::new(),
@@ -766,6 +790,22 @@ impl RealSide {
         let grid = Grid::covering(rect, level, max);
         let centre = map.view_to_plane([0.5, 0.5]);
         self.want(&anchor, grid, n, centre);
+        // In a gesture the view's own tiles are not asked for: a coarse cover of where it is heading is, so what a
+        // frame queues is never behind tiles the next frame throws away.
+        let gesture = self
+            .time
+            .filter(|_| self.gestures)
+            .map(|time| self.motion.observe(time, rect));
+        self.cover = gesture.filter(|g| g.moving).map(|g| {
+            let ahead = motion::prefetch_rect(
+                rect,
+                g.velocity,
+                self.motion_settings.lookahead,
+                self.motion_settings.reach,
+            );
+            let coarse = level.saturating_sub(self.motion_settings.cover_offset);
+            Grid::covering(ahead, coarse, max).cells()
+        });
         if restart {
             self.recompute_tiles();
         }
@@ -774,6 +814,12 @@ impl RealSide {
         self.schedule(&anchor, rect, pointer);
         self.show_tiles(&anchor);
         self.follow_hover();
+    }
+
+    /// The cells of the jobs the source holds.
+    #[cfg(test)]
+    pub(crate) fn jobs_in_flight(&self) -> Vec<QuadAddress> {
+        self.flight.iter().map(|(_, key)| key.address).collect()
     }
 
     /// The tiles the view needs: rebuilt where the anchor, the grid or `N` changed, the order only where the centre moved.
@@ -833,6 +879,31 @@ impl RealSide {
         self.dirty = true;
     }
 
+    /// Whether the cover cell `c` is worth asking for: not held, and not one whose every view cell below it is already
+    /// drawn from a held tile (a zoom in on held tiles asks for nothing coarser). A cell off the view, which the
+    /// prefetch wants, has no view cell below it and is wanted.
+    fn cover_needed(cache: &TileCache, anchor: &SimConfig, w: &Wanted, c: QuadAddress) -> bool {
+        let key_of =
+            |address: QuadAddress| TileKey::from(anchor, &Tile { address, n: w.n }, w.source);
+        if cache.contains(&key_of(c)) {
+            return false;
+        }
+        let below: Vec<QuadAddress> = w
+            .grid
+            .cells()
+            .into_iter()
+            .filter(|g| g.ancestor_at(c.level) == Some(c))
+            .collect();
+        if below.is_empty() {
+            return true;
+        }
+        let drawn: HashSet<QuadAddress> = draw::draw_list(&below, cache, &key_of)
+            .iter()
+            .map(|d| d.cell)
+            .collect();
+        below.iter().any(|g| !drawn.contains(g))
+    }
+
     /// Plans the tiles to ask the source for (the planner's order over the cells the view wants, the pointer's point
     /// as the focus), cancels the jobs it says nothing wants and submits the rest; leaves the source idle where the
     /// view's tiles are all held.
@@ -852,8 +923,23 @@ impl RealSide {
         if self.halted {
             return;
         }
-        let wanted: Vec<planner::Wanted> = w
-            .order
+        // In a gesture: the cover, and the view's own tiles already computing (they are not thrown away by a small
+        // pan; one the view has left is no longer among the view's and is cancelled).
+        let asked: Vec<QuadAddress> = match &self.cover {
+            None => w.order.clone(),
+            Some(cover) => cover
+                .iter()
+                .copied()
+                .filter(|c| Self::cover_needed(&self.cache, anchor, w, *c))
+                .chain(
+                    w.order
+                        .iter()
+                        .copied()
+                        .filter(|a| self.flight.iter().any(|(_, k)| *k == w.keys[a])),
+                )
+                .collect(),
+        };
+        let wanted: Vec<planner::Wanted> = asked
             .iter()
             .map(|&address| planner::Wanted {
                 address,
@@ -869,7 +955,7 @@ impl RealSide {
         let camera = planner::Camera {
             view: rect,
             pointer,
-            rested: true,
+            rested: self.cover.is_none(),
         };
         let plan = planner::plan(
             &self.settings,
@@ -1310,6 +1396,8 @@ impl EngineSide for RealSide {
             weight: controls.focus_weight,
         };
         self.set_stand_in(controls.stand_in);
+        self.time = Some(controls.time);
+        self.gestures = controls.motion;
     }
 
     fn stand_in(&self) -> bool {

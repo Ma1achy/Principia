@@ -1,4 +1,4 @@
-//! `cargo xtask lint gesture-compile` — no instant gesture reaches pipeline or shader-module creation (lowering contract
+//! The `gesture-compile` lint: no instant gesture reaches pipeline or shader-module creation (lowering contract
 //! Part 4). A gesture (pan, zoom, tilt, the window's move, hover) is uniform writes and new records: the pipelines
 //! it runs on exist already, so creating one inside its call graph is a compile on the frame the user is dragging.
 //!
@@ -333,7 +333,11 @@ pub fn functions(path: &Path, source: &str) -> Vec<Func> {
 }
 
 /// The product `.rs` files under `root/dir`, relative to `root`: not `tests`, `mock` or a `tests.rs`.
-fn product_files(root: &Path, dir: &Path, files: &mut Vec<PathBuf>) -> Result<(), String> {
+pub(crate) fn product_files(
+    root: &Path,
+    dir: &Path,
+    files: &mut Vec<PathBuf>,
+) -> Result<(), String> {
     let Ok(entries) = fs::read_dir(root.join(dir)) else {
         return Ok(());
     };
@@ -369,14 +373,14 @@ pub fn product_functions(root: &Path, dirs: &[&str]) -> Result<Vec<Func>, String
 }
 
 /// One call in a body: the path segment before it (a type or module) or `.` for a method, and the name.
-struct Call {
+pub(crate) struct Call {
     qualifier: Option<String>,
     method_on_self: bool,
     method: bool,
     name: String,
 }
 
-fn calls(body: &str) -> Vec<Call> {
+pub(crate) fn calls(body: &str) -> Vec<Call> {
     let c: Vec<char> = body.chars().collect();
     let mut out = Vec::new();
     let mut i = 0;
@@ -479,7 +483,7 @@ fn near(a: &Path, b: &Path) -> bool {
 /// The functions `call`, made inside `from`, can be. A method on a receiver other than `self` is linked to a method of
 /// that name whose type the caller's file names, or else to the only function of the name when it is not a
 /// [`COMMON`] one.
-fn resolve<'a>(funcs: &'a [Func], from: &Func, call: &Call) -> Vec<&'a Func> {
+pub(crate) fn resolve<'a>(funcs: &'a [Func], from: &Func, call: &Call) -> Vec<&'a Func> {
     let named = || funcs.iter().filter(|f| f.name == call.name);
     if call.method_on_self {
         return named().filter(|f| f.owner == from.owner).collect();
@@ -683,4 +687,32 @@ pub fn run(manifest: &Path) -> Result<(), String> {
             found.len()
         ))
     }
+}
+
+/// The indices of the functions of `funcs` that call, through any chain, one of `targets`, `targets` not included.
+pub fn callers_of(funcs: &[Func], targets: &[usize]) -> Vec<usize> {
+    let mut callers: Vec<Vec<usize>> = vec![Vec::new(); funcs.len()];
+    for (i, f) in funcs.iter().enumerate() {
+        for call in calls(&f.body) {
+            for target in resolve(funcs, f, &call) {
+                if let Some(j) = funcs.iter().position(|g| std::ptr::eq(g, target)) {
+                    callers[j].push(i);
+                }
+            }
+        }
+    }
+    let mut seen = vec![false; funcs.len()];
+    let mut queue: std::collections::VecDeque<usize> = targets.iter().copied().collect();
+    targets.iter().for_each(|&t| seen[t] = true);
+    let mut out = Vec::new();
+    while let Some(j) = queue.pop_front() {
+        for &i in &callers[j] {
+            if !seen[i] {
+                seen[i] = true;
+                out.push(i);
+                queue.push_back(i);
+            }
+        }
+    }
+    out
 }

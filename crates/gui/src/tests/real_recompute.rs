@@ -1135,6 +1135,9 @@ fn overlay_shot(on: bool) -> crate::capture::Shot {
     use engine::contract::set_field::RenderField;
     let probe = Arc::new(Probe::default());
     let (mut app, mut h, canvas) = app_on(&probe);
+    // The passes are counted as entered, and a coarse cover job cancelled as the view rests is one: the count is of the
+    // tiles the view asks for.
+    app.windows.run.motion = false;
     let edit = |app: &mut App<RealSide>, edit| {
         app.set_field(SetField {
             edit,

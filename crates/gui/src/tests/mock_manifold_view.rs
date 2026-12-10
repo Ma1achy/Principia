@@ -2824,7 +2824,8 @@ mod view_values {
 
     #[test]
     fn mock_figure_navigation_a_zoom_is_one_set_field_on_the_basis() {
-        let figure = layout().figure;
+        // The cursor at the field's centre: the zoom about it is the zoom about the centre, one SetField.
+        let figure = layout().field;
         let mut rig = mock();
         let before = rig.snap();
         check_one_set_field_on_z0_or_basis(&mut rig, "the wheel up", |r| {

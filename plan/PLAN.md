@@ -382,13 +382,13 @@ table.
 - Checkerboard in the frame loop: live set only, render resolution, three-state control, dt ceiling (TASK-M5-23)
 - Loop hygiene: never wait, the planner's per-frame submit budget and its focus stop, background priority,
   backgrounding (TASK-M5-24). The per-frame budget and the in-flight limit are built; the rest is not
-- The two-regime scheduler: in-motion coarse cover, debounce and the backdrop reference (TASK-M5-25)
+- The two-regime scheduler: in-motion coarse cover, debounce and the backdrop reference (TASK-M5-25). The gesture, the debounce, the coarse cover and the prefetch are built (`engine::tile::motion`); the backdrop reference is not
 - Compositor: the stale backdrop, blur as the one signal, never blank (TASK-M5-26)
 - No compile on the gesture path: the variant set as built, loaded on first use, and a lint that fails if a gesture handler reaches pipeline creation (TASK-M5-27)
 - The frame record, percentiles and the bounded telemetry file (TASK-M5-28)
 - Tier 3 tile debug shaders and the quad-state transition table (TASK-M5-29). The tile border, texel grid and address
   overlay is built (the vertical slice, as lines of the line engine's overlay pass); the per-quad state shaders and the table are not
-- Membrane audit: QuadReduction is the sole automatic return (TASK-M5-30)
+- A lint holds readbacks to an allow-list: reductions and the live snapshot, captures, and the pulls the user asks for as they land (TASK-M5-30)
 - The uniform echo view (TASK-M5-31)
 - The quadtree past the square: roots tiling the plane, canonical addresses, neighbours across seams, poles and
   folds, scheduling by the union of images, the statistics unchanged (TASK-M8-56)

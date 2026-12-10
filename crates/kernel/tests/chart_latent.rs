@@ -1504,3 +1504,98 @@ mod chart_trait {
         check_latent_validate(hypercube)
     );
 }
+
+// The latent chart's shape sphere and the free-fall plane. Pass criterion, written before the run: the latent chart with
+// every control but `z_α`, `z_β` at 0 decodes to equal masses at rest (its mass block at `z_μ = 0`; measured here), so it
+// is the free-fall plane at equal masses read in the shape sphere's own coordinates. Over a 33 × 33 grid of
+// `[−1.5, 1.5]²` and the pixels `(10⁵, 3·10⁴)`, `(−10⁵, 1)`, each pixel with `10⁻⁶ ≤ |ζ| ≤ 10⁶` is mapped by
+// `ζ = tan α·e^{iβ}`, `z_α = logit(2α/π)`, `z_β = β − π/2`, and the two decodes' shape vectors agree within 32 ε, and the
+// 15 floats (masses, positions, momenta) within 64 ε·max(1, |x|): the same triangle, not just a similar one. Control:
+// `z_α` and `z_β` transposed, which must fail the shape comparison.
+
+fn check_free_fall_matches_latent(transpose: bool) {
+    use kernel::chart::third_body::ThirdBody;
+    use kernel::shape::{shape_vec, weighted_jacobi};
+    let third = 1.0 / 3.0;
+    let tb = |xi: f64, eta: f64| ThirdBody {
+        m: [third; 3],
+        q: [0.0; 4],
+        centre: [xi, eta],
+        half: [0.0; 2],
+    };
+    // `ζ = √(μ_λ/μ_ρ)·w` with `δ = 0` at equal masses: `μ_ρ = 1/6`, `μ_λ = 2/9`.
+    let scale = (4.0f64 / 3.0).sqrt();
+    let mut grid: Vec<[f64; 2]> = (0..33)
+        .flat_map(|j| (0..33).map(move |i| [-1.5 + 0.09375 * i as f64, -1.5 + 0.09375 * j as f64]))
+        .collect();
+    grid.extend([[1e5, 3e4], [-1e5, 1.0]]);
+    let (mut used, mut worst_shape, mut worst_ic) = (0, 0.0f64, 0.0f64);
+    for [xi, eta] in grid {
+        let z = [scale * xi, scale * eta];
+        let tan_alpha = z[0].hypot(z[1]);
+        if !(1e-6..=1e6).contains(&tan_alpha) {
+            continue;
+        }
+        let alpha = tan_alpha.atan();
+        let beta = z[1].atan2(z[0]);
+        // logit(2α/π) = ln(α / (π/2 − α)), with π/2 − α = atan(1/tan α) taken directly: no cancellation at large |ζ|.
+        let z_alpha = (alpha / (1.0 / tan_alpha).atan()).ln();
+        let z_beta = beta - core::f64::consts::FRAC_PI_2;
+        let (a, b) = if transpose {
+            (z_beta, z_alpha)
+        } else {
+            (z_alpha, z_beta)
+        };
+        let latent = latent_chart::<f64>([a, b, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], [0.0; 8], [0.0; 8])
+            .decode::<Defaults, f64>(0.5, 0.5);
+        let free = tb(xi, eta).decode::<Defaults, f64>(0.5, 0.5);
+        let n = |ic: &Ic<f64>| {
+            let (rho_t, lambda_t) = weighted_jacobi(ic.r, ic.m);
+            shape_vec(rho_t, lambda_t)
+        };
+        let shape_miss = n(&latent.ic)
+            .iter()
+            .zip(n(&free.ic))
+            .map(|(g, w)| (g - w).abs() / (32.0 * f64::EPSILON))
+            .fold(0.0, f64::max);
+        worst_shape = worst_shape.max(shape_miss);
+        assert!(
+            shape_miss <= 1.0,
+            "pixel ({xi}, {eta}): the shape vector is {shape_miss:.1} x 32 eps from the latent chart's"
+        );
+        let flat = |ic: &Ic<f64>| -> Vec<f64> {
+            ic.m.iter()
+                .chain(ic.r.iter().flatten())
+                .chain(ic.p.iter().flatten())
+                .copied()
+                .collect()
+        };
+        let ic_miss = flat(&latent.ic)
+            .iter()
+            .zip(flat(&free.ic))
+            .map(|(g, w)| (g - w).abs() / (64.0 * f64::EPSILON * w.abs().max(1.0)))
+            .fold(0.0, f64::max);
+        worst_ic = worst_ic.max(ic_miss);
+        assert!(
+            ic_miss <= 1.0,
+            "pixel ({xi}, {eta}): the 15 floats are {ic_miss:.1} x 64 eps from the latent chart's"
+        );
+        used += 1;
+    }
+    eprintln!(
+        "free_fall_matches_latent: {used} pixels, worst shape {worst_shape:.2} of 32 eps, worst 15 floats {worst_ic:.2} of 64 eps"
+    );
+    assert!(used > 1000, "only {used} pixels were compared");
+}
+
+#[test]
+fn free_fall_matches_latent_shape_chart() {
+    check_free_fall_matches_latent(false);
+}
+
+negative_control!(
+    free_fall_matches_latent_shape_chart,
+    "z_alpha and z_beta transposed",
+    expected = "the shape vector is",
+    check_free_fall_matches_latent(true)
+);

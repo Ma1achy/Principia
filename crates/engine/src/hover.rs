@@ -27,7 +27,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use kernel::chart::Latent;
+use crate::field::chart::Held;
 use kernel::decode::Ic;
 use kernel::detect::t0::t0;
 use kernel::encode::encode;
@@ -149,15 +149,20 @@ fn widen(s: &State<f32>) -> Ic<f64> {
 
 /// `ic` through the forward map onto `chart`'s `(q₁, q₂)`: the plane's `(u, v)` where the state has a value there.
 /// Don't mark a state with no value by a NaN: it breaks the line, the same as a state the chart leaves.
-pub fn plane_point(chart: &Latent<f32>, ic: &Ic<f64>) -> Option<[f64; 2]> {
+pub fn plane_point(chart: &Held, ic: &Ic<f64>) -> Option<[f64; 2]> {
     let e = encode::<Defaults, f64>(ic);
-    let projected = project::<Defaults, f64, _>(chart, &e, 0.0);
+    let projected = match chart {
+        Held::Latent(c) => project::<Defaults, f64, _>(c, &e, 0.0),
+        Held::ThirdBody(c) => project::<Defaults, f64, _>(c, &e, 0.0),
+        Held::InvariantLe(c) => project::<Defaults, f64, _>(c, &e, 0.0),
+        Held::MassSimplex(c) => project::<Defaults, f64, _>(c, &e, 0.0),
+    };
     projected.placed.then_some(projected.point)
 }
 
 /// What the f32 march's boundaries are recorded into, and what stops it.
 struct Watch<'a> {
-    chart: &'a Latent<f32>,
+    chart: &'a Held,
     budget: Option<u32>,
     stop: &'a dyn Fn() -> bool,
     cut: Cell<bool>,
@@ -192,12 +197,14 @@ pub fn trace(key: &HoverKey, stop: &dyn Fn() -> bool) -> Result<Trace, HoverErro
     }
     let i = y * w + x;
     let marcher = Marcher::new(&key.sim, key.size, false)?;
-    // The trace places states on the latent chart only; a key naming another chart is refused, not placed wrongly.
-    let chart = marcher.chart().latent().ok_or_else(|| {
-        HoverError::Field(FieldError::Decode(
-            "the hover trace places states on the latent chart only".into(),
-        ))
-    })?;
+    let chart = marcher.chart();
+    // The line is placed on the latent chart or the third-body plane; a key naming another chart is refused, not
+    // placed wrongly.
+    if !matches!(chart, Held::Latent(_) | Held::ThirdBody(_)) {
+        return Err(HoverError::Field(FieldError::Decode(
+            "the hover trace places states on the latent chart or the third-body plane only".into(),
+        )));
+    }
     let mut watch = Watch {
         chart,
         budget: key.budget,

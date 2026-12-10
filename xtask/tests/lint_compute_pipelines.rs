@@ -1,8 +1,9 @@
 //! `cargo xtask lint compute-pipelines` (R-297; REQ-SYS-074): it passes on this tree; a compute pipeline created
 //! outside the entry point fails it, and so does a vertex or fragment pipeline beside the passthrough, or the
 //! passthrough outside the entry point, each named by file, line and identifier; comments, strings and longer
-//! identifiers are not findings; `target` directories are not read. The same file holds `gesture-compile` (a gesture's
-//! call graph reaches no pipeline or shader-module creation).
+//! identifiers are not findings; `target` directories are not read. The same file holds the two lints beside it that
+//! read the device: `gesture-compile` (a gesture's call graph reaches no pipeline or shader-module creation) and
+//! `readback` (every device read is on the allow-list).
 
 use std::fs;
 use std::path::Path;
@@ -11,6 +12,7 @@ use std::process::Command;
 use validation::negative_control;
 use xtask::lint_compute::{check, run, scan, Finding, ENTRY_POINT};
 use xtask::lint_gesture_compile::{functions, reaches, search, Func, Named, GESTURES, HAND_OFFS};
+use xtask::lint_readback::{audit, Allowed, Finding as Read, Purpose, ALLOWED};
 
 use crate::scratch;
 use scratch::Scratch;
@@ -628,4 +630,203 @@ negative_control!(
     "a root that is a function",
     expected = "a stale root passes",
     check_stale(&[ROOT])
+);
+
+// --- `cargo xtask lint readback` ----------------------------------------------------------------------------------
+
+const MAPPER: Allowed = Allowed {
+    path: "crates/engine/src/m.rs",
+    names: &["snapshot"],
+    purpose: Purpose::Snapshot,
+    why: "a seeded read",
+};
+
+/// A reader, a public entry on it, and a quiet file: the comment, the string and the test module read nothing.
+const READER_FILES: [(&str, &str); 1] = [(
+    "crates/engine/src/m.rs",
+    "pub struct Survey;\n\
+     impl Survey {\n    pub fn states(&self) { snapshot(); }\n}\n\
+     fn snapshot() { b.slice(..).map_async(m, f); }\n\
+     fn quiet() { /* map_async */ let s = \"MAP_READ\"; }\n\
+     #[cfg(test)]\nmod t { fn read() { map_async(); } }\n",
+)];
+
+/// The audit of `files` against `allowed` is exactly `want`.
+fn check_audit(files: &[(&str, &str)], allowed: &[Allowed], want: &[Read]) {
+    let found = audit(&funcs_of(files), allowed);
+    assert_eq!(
+        found, want,
+        "the audit does not find exactly the seeded reads"
+    );
+}
+
+const ENTRY: Allowed = Allowed {
+    names: &["snapshot", "states"],
+    ..MAPPER
+};
+
+#[test]
+fn lint_readback_passes_the_listed_reader_and_its_entry() {
+    check_audit(&READER_FILES, &[ENTRY], &[]);
+}
+
+negative_control!(
+    lint_readback_passes_the_listed_reader_and_its_entry,
+    "the same reader with its public entry off the list",
+    expected = "the audit does not find exactly the seeded reads",
+    check_audit(&READER_FILES, &[MAPPER], &[])
+);
+
+/// The reader is allowed, and a per-frame call to its public entry from another file is a new caller: found, by name.
+fn check_new_caller(caller: &str, want: &[Read]) {
+    let mut files = READER_FILES.to_vec();
+    files.push(("crates/gui/src/frame.rs", caller));
+    check_audit(&files, &[ENTRY], want);
+}
+
+#[test]
+fn lint_readback_finds_a_new_caller_of_an_allowed_reader() {
+    check_new_caller(
+        "fn per_frame(s: &Survey) { s.states(); }\n",
+        &[Read::Unlisted {
+            path: "crates/gui/src/frame.rs".into(),
+            line: 1,
+            name: "per_frame".into(),
+        }],
+    );
+}
+
+negative_control!(
+    lint_readback_finds_a_new_caller_of_an_allowed_reader,
+    "a frame function that does not call the reader",
+    expected = "the audit does not find exactly the seeded reads",
+    check_new_caller(
+        "fn per_frame(s: &Survey) { s.len(); }\n",
+        &[Read::Unlisted {
+            path: "crates/gui/src/frame.rs".into(),
+            line: 1,
+            name: "per_frame".into(),
+        }],
+    )
+);
+
+#[test]
+fn lint_readback_finds_unlisted_and_stale_reads() {
+    check_audit(
+        &[(
+            "crates/engine/src/m.rs",
+            "fn snapshot(b: &wgpu::Buffer) { b.slice(..).map_async(m, f); }\n\
+             fn per_frame(b: &wgpu::Buffer) { b.slice(..).get_mapped_range(); }\n",
+        )],
+        &[Allowed {
+            names: &["snapshot", "gone"],
+            ..MAPPER
+        }],
+        &[
+            Read::Unlisted {
+                path: "crates/engine/src/m.rs".into(),
+                line: 2,
+                name: "per_frame".into(),
+            },
+            Read::Stale {
+                path: "crates/engine/src/m.rs",
+                name: "gone",
+            },
+        ],
+    );
+}
+
+negative_control!(
+    lint_readback_finds_unlisted_and_stale_reads,
+    "the same source with its per-frame read listed and no stale entry",
+    expected = "the audit does not find exactly the seeded reads",
+    check_audit(
+        &[(
+            "crates/engine/src/m.rs",
+            "fn snapshot(b: &wgpu::Buffer) { b.slice(..).map_async(m, f); }\n\
+             fn per_frame(b: &wgpu::Buffer) { b.slice(..).get_mapped_range(); }\n",
+        )],
+        &[Allowed {
+            names: &["snapshot", "per_frame"],
+            ..MAPPER
+        }],
+        &[
+            Read::Unlisted {
+                path: "crates/engine/src/m.rs".into(),
+                line: 2,
+                name: "per_frame".into(),
+            },
+            Read::Stale {
+                path: "crates/engine/src/m.rs",
+                name: "gone",
+            },
+        ]
+    )
+);
+
+/// A texture copied into a buffer, the screen read into data, is a read like a mapped one.
+fn check_screen_read(allowed: &[Allowed]) {
+    let found = audit(
+        &funcs_of(&[(
+            "crates/gui/src/m.rs",
+            "fn grab(e: &mut wgpu::CommandEncoder) { e.copy_texture_to_buffer(a, b, c); }\n",
+        )]),
+        allowed,
+    );
+    assert!(
+        found
+            .iter()
+            .any(|f| matches!(f, Read::Unlisted { name, .. } if name == "grab")),
+        "the screen texture read into data is not found: {found:?}"
+    );
+}
+
+#[test]
+fn lint_readback_finds_a_screen_texture_read() {
+    check_screen_read(&[]);
+}
+
+negative_control!(
+    lint_readback_finds_a_screen_texture_read,
+    "the screen read allowed",
+    expected = "the screen texture read into data is not found",
+    check_screen_read(&[Allowed {
+        path: "crates/gui/src/m.rs",
+        names: &["grab"],
+        ..MAPPER
+    }])
+);
+
+#[test]
+fn lint_readback_passes_on_the_tree() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let found = xtask::lint_readback::check(&root).expect("lint ran");
+    assert!(
+        found.is_empty(),
+        "a function reads the device or reaches a read off the allow-list: {found:?}"
+    );
+    assert_eq!(
+        ALLOWED.len(),
+        8,
+        "the allow-list's size changed: review each entry"
+    );
+}
+
+negative_control!(
+    lint_readback_passes_on_the_tree,
+    "a tree with a per-frame state readback",
+    expected = "a function reads the device or reaches a read off the allow-list",
+    {
+        let found = audit(
+            &funcs_of(&[(
+                "crates/engine/src/field.rs",
+                "fn per_frame_state(b: &wgpu::Buffer) { b.slice(..).map_async(m, f); }\n",
+            )]),
+            &[],
+        );
+        assert!(
+            found.is_empty(),
+            "a function reads the device or reaches a read off the allow-list: {found:?}"
+        );
+    }
 );

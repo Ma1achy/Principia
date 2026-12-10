@@ -1583,3 +1583,66 @@ mod verify_basis {
         });
     }
 }
+
+/// The plane point `(s, t)` of the view is, over the window `2q` across.
+fn view_point(plane: &Plane, (s, t): (f64, f64)) -> Latent {
+    let mut p = plane.z0;
+    for (k, x) in p.iter_mut().enumerate() {
+        *x += (2.0 * s - 1.0) * plane.q1[k] + (2.0 * t - 1.0) * plane.q2[k];
+    }
+    p
+}
+
+/// `plane` with each of `edits` written.
+fn written(mut plane: Plane, edits: &[SetField]) -> Plane {
+    for e in edits {
+        match &e.edit {
+            Edit::Sim(SimField::Basis { q1, q2 }) => (plane.q1, plane.q2) = (*q1, *q2),
+            Edit::Sim(SimField::Z0(z0)) => plane.z0 = *z0,
+            _ => {}
+        }
+    }
+    plane
+}
+
+fn check_wheel_keeps_the_cursors_point(about_cursor: bool) {
+    let plane = Plane {
+        z0: [0.0; LATENT_DIM],
+        q1: axis(ALPHA, 0.5),
+        q2: axis(BETA, 0.25),
+    };
+    let at = (0.8, 0.3);
+    let edits = if about_cursor {
+        mv::navigate::zoom_at(&plane, 1.0, at)
+    } else {
+        vec![mv::navigate::zoom_by(&plane, 1.0)]
+    };
+    let after = written(plane.clone(), &edits);
+    assert!(
+        after.q1[ALPHA] < plane.q1[ALPHA],
+        "a zoom in did not narrow the window"
+    );
+    let (was, is) = (view_point(&plane, at), view_point(&after, at));
+    assert!(
+        was.iter().zip(&is).all(|(a, b)| (a - b).abs() < 1e-12),
+        "the point under the cursor moved: {was:?} to {is:?}"
+    );
+}
+
+#[test]
+fn the_wheel_zooms_about_the_cursor() {
+    check_wheel_keeps_the_cursors_point(true);
+    rejects("a zoom about the centre kept the cursor's point", || {
+        check_wheel_keeps_the_cursors_point(false)
+    });
+}
+
+#[test]
+fn a_pinch_out_zooms_in_by_the_octaves_of_its_factor() {
+    use crate::explore::manifold_view::navigate::wheel_octaves;
+    assert_eq!(wheel_octaves(&[eframe::egui::Event::Zoom(2.0)]), 1.0);
+    assert_eq!(wheel_octaves(&[eframe::egui::Event::Zoom(0.25)]), -2.0);
+    rejects("no pinch is a zoom", || {
+        assert_eq!(wheel_octaves(&[eframe::egui::Event::Zoom(1.0)]), 1.0)
+    });
+}
