@@ -583,6 +583,16 @@ pub trait IeeeBits: Real + crate::chart::invariant::WarpReal {
     /// it is `self·b`.
     fn product(self, b: Self) -> Self;
 
+    /// `self·b` correctly rounded, the CPU's plain product, on every backend: at f32 in integer arithmetic
+    /// ([`crate::exact::product`]), so a driver that fuses a multiply into the following add has nothing to fuse. A
+    /// value the march recomputes at a resume is formed with it, never with `*` (`crate::shape::shape`). At f64, the
+    /// CPU's alone, it is `self·b`.
+    fn exact_product(self, b: Self) -> Self;
+
+    /// `√self` correctly rounded, the CPU's, on every backend: at f32 the backend's `sqrt` corrected by integer
+    /// residuals ([`crate::exact::root`]), since WGSL allows its `sqrt` a few ulp. At f64, the CPU's alone, `√self`.
+    fn exact_root(self) -> Self;
+
     /// `1/φ = (√5 − 1)/2`, the golden section's ratio, correctly rounded (`0x3F1E_377A` at f32, `0x3FE3_C6EF_372F_E950`
     /// at f64): the register's `inv_phi`, one f64 whose rounding to f32, done as a constant, is the f32 nearest too. So
     /// every backend holds the same value and no runtime `sqrt` forms it (gpu_determinism_note § "The discipline"):
@@ -655,6 +665,16 @@ impl IeeeBits for f32 {
         let (al, bl) = (self - ah, b - bh);
         ah * bh + ((ah * bl + al * bh) + al * bl)
     }
+
+    #[inline]
+    fn exact_product(self, b: f32) -> f32 {
+        crate::exact::product(self, b)
+    }
+
+    #[inline]
+    fn exact_root(self) -> f32 {
+        crate::exact::root(self)
+    }
 }
 
 impl IeeeBits for f64 {
@@ -701,5 +721,15 @@ impl IeeeBits for f64 {
     #[inline]
     fn product(self, b: f64) -> f64 {
         self * b
+    }
+
+    #[inline]
+    fn exact_product(self, b: f64) -> f64 {
+        self * b
+    }
+
+    #[inline]
+    fn exact_root(self) -> f64 {
+        Float::sqrt(self)
     }
 }

@@ -188,6 +188,10 @@ pub const TAU: f64 = 0.001;
 /// Part 7; provisional).
 pub const ESCAPE_WINDOW: f64 = 0.4;
 
+/// The register's `exact_root_start_floats`: how many floats a backend's f32 `sqrt` may be off the correctly
+/// rounded root, which `kernel::exact::root` corrects (gpu_determinism_note, "The discipline").
+pub const EXACT_ROOT_START_FLOATS: u32 = 6;
+
 /// The register's `floor_exp_min`: the least collision floor's exponent, `2⁻⁴⁰` (Part 7; R-973).
 pub const FLOOR_EXP_MIN: i32 = -40;
 

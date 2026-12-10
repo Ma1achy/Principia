@@ -391,6 +391,20 @@ pub const U32_RANGE_END: ConstantBuilder = maximum(
     },
 );
 
+/// The floats a backend's f32 `sqrt` may be off the correctly rounded one, 6: WGSL gives `sqrt` `inverseSqrt`'s 2 ulp and
+/// the reciprocal's 2.5, under 5 floats, and reading the start as an integer truncates it by one more.
+/// `kernel::exact::root` corrects a start this far off to the root by integer residuals, twice as many steps down and up
+/// as floats, since a float above a power of two is two integers of the root's scale. Admissible as the format's
+/// achievable extreme: a count of floats, no unit.
+pub const EXACT_ROOT_START_FLOATS: ConstantBuilder = maximum(
+    "exact_root_start_floats",
+    6.0,
+    Citation::Corpus {
+        file: "docs/notes/principia_gpu_determinism_note.md",
+        section: "The discipline (each rule = one measured failure)",
+    },
+);
+
 /// The samples in one chunk of a quad's forward table, 1024: the unit one thread fills at a time when the CPU builds
 /// the table (R-926 item 6; `engine::forward_table`, TASK-M2-89). A scheduling unit, chosen before any run (applied per
 /// R-369): which thread evaluates a sample changes nothing it writes, so the table is bitwise the same at any chunk
@@ -2168,6 +2182,7 @@ pub const REGISTER: &[ConstantBuilder] = &[
     F16_FINITE_MAX,
     F16_MIN_SUBNORMAL,
     U32_RANGE_END,
+    EXACT_ROOT_START_FLOATS,
     FORWARD_TABLE_CHUNK,
     SURVEY_QUAD_SIDE,
     TILE_CACHE_BYTES,

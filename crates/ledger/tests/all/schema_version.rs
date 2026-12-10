@@ -689,6 +689,10 @@ const SAVED: [&str; 5] = [
 /// count is clamped to before its cast to `u32`, which decides no stored bit's meaning, so it is not hashed.
 const COUNT_CAST: [&str; 1] = ["u32_range_end"];
 
+/// The count of floats the kernel's integer square root corrects a backend's `sqrt` by (`kernel::exact`), which decides
+/// no stored bit's meaning, so it is not hashed.
+const EXACT_ARITHMETIC: [&str; 1] = ["exact_root_start_floats"];
+
 /// The forward table's chunk (TASK-M2-89; R-926 item 6): the samples one thread fills at a time when the CPU builds a
 /// quad's table, which changes no bit the table holds, so it is not hashed; and the survey's quad side, which lane marches
 /// a sample, which changes no bit either; the dispatch chunk's substep bound, which splits a march and changes no bit; and
@@ -793,6 +797,7 @@ fn schema_version_hashes_the_registers_stored_bits_entries() {
                 || MONITOR.contains(&k.name)
                 || SAVED.contains(&k.name)
                 || COUNT_CAST.contains(&k.name)
+                || EXACT_ARITHMETIC.contains(&k.name)
                 || SCHEDULING.contains(&k.name)
                 || BLEND.contains(&k.name)
                 || CHAZY.contains(&k.name)
@@ -896,6 +901,12 @@ fn schema_version_hashes_the_registers_stored_bits_entries() {
         assert!(
             REGISTER.iter().any(|k| k.name == name) && !STORED_BITS.contains(&name),
             "the count cast's bound `{name}` is not an unhashed register entry"
+        );
+    }
+    for name in EXACT_ARITHMETIC {
+        assert!(
+            REGISTER.iter().any(|k| k.name == name) && !STORED_BITS.contains(&name),
+            "the exact arithmetic's `{name}` is not an unhashed register entry"
         );
     }
     for name in SCHEDULING {
