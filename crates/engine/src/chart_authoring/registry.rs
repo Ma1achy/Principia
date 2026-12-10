@@ -503,7 +503,7 @@ fn virial(ic: &Ic<f64>) -> f64 {
 }
 
 /// `I = Σ mᵢ‖rᵢ‖²`.
-fn inertia(ic: &Ic<f64>) -> f64 {
+pub fn inertia(ic: &Ic<f64>) -> f64 {
     (0..3)
         .map(|i| ic.m[i] * (ic.r[i][0] * ic.r[i][0] + ic.r[i][1] * ic.r[i][1]))
         .sum()

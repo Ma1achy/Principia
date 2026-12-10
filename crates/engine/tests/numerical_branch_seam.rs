@@ -35,11 +35,41 @@
 //!   outcome is the outcome of marching its own solved state alone (recomputed here from a fresh solve), for every
 //!   pixel; the batch's records mark seams between both branches; a pixel with no root reads `decode_failed`, never an
 //!   outcome of its neighbour. Control: each pixel marched from its right neighbour's state.
+//! - `final_condition_chart`: the window as a 6 × 4 final-condition chart at `T = 1`: every pixel is `NoTarget`, `Refused`,
+//!   `Ended` or `Found`, at least 8 are found; a found pixel's miss is finite and equals the round trip of its own start
+//!   (`round_trip_miss` of its target, start found and the grid `T`, exactly; the start marched forward the time the
+//!   backward run took, then through `C`, against the target through `C`); its canonical start has `I = 1` to 1e-9;
+//!   its horizon is the sync-grid `T` over `I_in^{3/4}` to 1e-12 relative; the signs of `L_z` and of `E` of the start
+//!   are the target's. Control: the miss recomputed from the target's own canonical state in place of the start's.
+//! - `final_condition_horizon`: at least one found pixel has `|I_in − 1| > 0.1`; for each such pixel the miss at one
+//!   global horizon `T` is more than 10 times its drawn miss at its own `T'`, in the median over those pixels. Control: the
+//!   "global" horizon taken as the pixel's own.
+//! - `final_condition_conserved`: the same grid at `T = 1` and `T = 2`; for each pixel found at both, `L_z²E` of the
+//!   start is the target's to 1e-3 of `max(1, |L_z²E|)` and the sign of `E` is the target's, at both `T`, and the two
+//!   starts' values agree with each other. Control: a state function that moves (the start's `I`) read in place of
+//!   `L_z²E`, which differs between the two `T` by more than 1e-3 on some pixel.
+//! - `final_condition_mask`: with `Rule::Above(v)`, `v` the median miss of the found pixels (derived, not chosen), a
+//!   pixel is masked exactly when its miss is above `v`, the count returned is the number masked, and at least one
+//!   pixel is masked and at least one is not. Control: nothing masked.
+//! - `final_condition_mask_pitch`: with `Rule::Pitch`, two adjacent found pixels with their misses set to twice and
+//!   half the distance between their targets (recomputed here): exactly the first is masked and the count is 1; a
+//!   pixel with no found neighbour is never masked; on the grid a pixel is masked exactly when its miss is above the
+//!   distance to its nearest found neighbour's target. Control: `mask` not run.
+//! - `final_condition_signed`: the start found is signed: marched forward from the mirror image of the start found
+//!   (`y → −y`), the round trip misses by at least 10 times the signed start's miss on at least half the found pixels.
+//!   Control: the signed start in place of its mirror image.
+//! - `final_condition_miss_measurement` (a measurement, reported, not a gate): the 12 x 8 grid at `T = 1` and `T = 2`; the
+//!   rule proposed before it is read is `Rule::Pitch` (a pixel is masked when its round-trip miss is past the distance to
+//!   its nearest found neighbour's target, so the round trip lands farther away than the picture resolves). Reported per
+//!   `T`: the pixels found, ended and with no target, the miss's quartiles, minimum and maximum, the drawn miss's
+//!   median, the median landing offset, and the share masked. Asserted only that at least 48 of the 96 pixels are found
+//!   at each `T`, so the numbers are of a real chart. Control: nothing found (the window moved off the chart's image).
 //! - `numerical_branch_seam_tolerance`: 1000 draws as above, the worst round-trip error over `max(1, |x|)` in
 //!   `f64::EPSILON` at most 1024 at f64, and at most 256 in `f32::EPSILON` after each state word is narrowed to f32
 //!   (the integrator's record). Control: the f32 error held to the f64 criterion.
 
 use engine::chart_batch::*;
+use engine::final_condition::{self, FinalCondition, Found, Pixel, Rule};
 use kernel::decode::Ic;
 use validation::negative_control;
 
@@ -722,4 +752,417 @@ negative_control!(
     "each pixel marched from its right neighbour's state",
     expected = "marched from its own solved state",
     check_batch_field(true)
+);
+
+// ── final_condition_chart and its neighbours ──────────────────────────────────────────────────────────────────────
+
+const FC_SIZE: [usize; 2] = [6, 4];
+
+/// The (area, perimeter) slice with a nonzero `L_z` (the fourth control 0.4): at the chart's own slice `L_z = 0`, the
+/// conserved axis is 0 at every pixel and the backward runs are head-on, ending in collisions.
+fn final_condition_slice() -> [f64; 8] {
+    let mut slice = area_perimeter_slice();
+    slice[3] = 0.4;
+    slice
+}
+
+fn final_condition(t: f64) -> FinalCondition {
+    FinalCondition {
+        chart: BatchChart {
+            pair: area_perimeter_pair(),
+            slice: final_condition_slice(),
+            lo: area_perimeter_window()[0],
+            hi: area_perimeter_window()[1],
+        },
+        t,
+    }
+}
+
+fn found(pixels: &[Pixel]) -> Vec<(usize, Found)> {
+    pixels
+        .iter()
+        .enumerate()
+        .filter_map(|(i, p)| match p {
+            Pixel::Found(f) => Some((i, **f)),
+            _ => None,
+        })
+        .collect()
+}
+
+fn grid_time(t: f64) -> f64 {
+    let params = engine::field::heggie_params();
+    f64::from(params.delta_sync) * f64::from(engine::field::boundaries(t, &params))
+}
+
+fn signum(x: f64) -> f64 {
+    if x < 0.0 {
+        -1.0
+    } else {
+        1.0
+    }
+}
+
+fn check_final_condition_chart(own_start: bool) {
+    let pixels = final_condition(1.0).grid(FC_SIZE);
+    let hits = found(&pixels);
+    println!(
+        "final_condition_chart: {} of {} pixels found, misses {:?}",
+        hits.len(),
+        pixels.len(),
+        hits.iter().map(|(_, f)| f.miss).collect::<Vec<_>>()
+    );
+    assert!(hits.len() >= 8, "at least a third of the pixels are found");
+    for (i, f) in hits {
+        assert!(f.miss.is_finite(), "pixel {i}: the miss is finite");
+        let basis = if own_start { f.start } else { f.target };
+        let again = final_condition::round_trip_miss(&f.target, &basis, grid_time(1.0))
+            .unwrap_or_else(|p| panic!("pixel {i}: {p:?}"));
+        assert_eq!(
+            again.to_bits(),
+            f.miss.to_bits(),
+            "pixel {i}: the miss is the round trip of its own start"
+        );
+        let inertia = engine::chart_authoring::registry::inertia(&f.canonical);
+        assert!(
+            (inertia - 1.0).abs() <= 1e-9,
+            "pixel {i}: the start is at I = 1"
+        );
+        let want = grid_time(1.0) / f.i_in.powf(0.75);
+        assert!(
+            (f.horizon - want).abs() <= 1e-12 * want,
+            "pixel {i}: the horizon is T over I_in^(3/4)"
+        );
+        let (lz, e) = (
+            engine::chart_authoring::registry::angular_momentum,
+            engine::chart_authoring::registry::energy,
+        );
+        assert_eq!(
+            signum(lz(&f.start)),
+            signum(lz(&f.target)),
+            "pixel {i}: the sign of L_z"
+        );
+        assert_eq!(
+            signum(e(&f.start)),
+            signum(e(&f.target)),
+            "pixel {i}: the sign of E"
+        );
+    }
+}
+
+#[test]
+fn final_condition_chart() {
+    check_final_condition_chart(true);
+}
+
+negative_control!(
+    final_condition_chart,
+    "the miss recomputed from the target's own canonical state",
+    expected = "the miss is the round trip of its own start",
+    check_final_condition_chart(false)
+);
+
+fn check_final_condition_horizon(own: bool) {
+    let pixels = final_condition(1.0).grid(FC_SIZE);
+    let mut ratios: Vec<f64> = found(&pixels)
+        .into_iter()
+        .filter(|(_, f)| (f.i_in - 1.0).abs() > 0.1)
+        .map(|(_, f)| {
+            let horizon = if own { f.horizon } else { grid_time(1.0) };
+            let global = final_condition::drawn_miss(&f.target, &f.canonical, horizon)
+                .expect("the global-horizon run finishes");
+            assert!(f.drawn_miss.is_finite(), "the pixel's own run finishes");
+            global / f.drawn_miss.max(f64::MIN_POSITIVE)
+        })
+        .collect();
+    assert!(!ratios.is_empty(), "some pixel has I_in away from 1");
+    ratios.sort_by(f64::total_cmp);
+    let median = ratios[ratios.len() / 2];
+    println!(
+        "final_condition_horizon: global over per-pixel miss, median {median:.3e} over {} pixels",
+        ratios.len()
+    );
+    assert!(
+        median > 10.0,
+        "a single global horizon misses where the rescale differs"
+    );
+}
+
+#[test]
+fn final_condition_horizon() {
+    check_final_condition_horizon(false);
+}
+
+negative_control!(
+    final_condition_horizon,
+    "the global horizon taken as the pixel's own",
+    expected = "a single global horizon misses",
+    check_final_condition_horizon(true)
+);
+
+fn check_final_condition_conserved(axis: fn(&Ic<f64>) -> f64) {
+    let one = final_condition(1.0).grid(FC_SIZE);
+    let two = final_condition(2.0).grid(FC_SIZE);
+    let mut compared = 0;
+    for (i, a) in found(&one) {
+        let Pixel::Found(b) = &two[i] else { continue };
+        compared += 1;
+        let want = axis(&a.target);
+        for f in [a, **b] {
+            let got = axis(&f.start);
+            assert!(
+                (got - want).abs() <= 1e-3 * want.abs().max(1.0),
+                "pixel {i}: the axis reads the same at both T: {got} against {want}"
+            );
+            assert_eq!(
+                signum(engine::chart_authoring::registry::energy(&f.start)),
+                signum(engine::chart_authoring::registry::energy(&f.target)),
+                "pixel {i}: the sign of E"
+            );
+        }
+    }
+    assert!(compared >= 4, "pixels found at both T: {compared}");
+    println!("final_condition_conserved: {compared} pixels compared");
+}
+
+#[test]
+fn final_condition_conserved() {
+    check_final_condition_conserved(final_condition::lz2e);
+}
+
+negative_control!(
+    final_condition_conserved,
+    "a state function that moves read in place of L_z²E",
+    expected = "the axis reads the same at both T",
+    check_final_condition_conserved(engine::chart_authoring::registry::inertia)
+);
+
+fn check_final_condition_mask(apply: bool) {
+    let chart = final_condition(1.0);
+    let mut pixels = chart.grid(FC_SIZE);
+    let mut misses: Vec<f64> = found(&pixels).iter().map(|(_, f)| f.miss).collect();
+    misses.sort_by(f64::total_cmp);
+    let v = misses[misses.len() / 2];
+    let n = if apply {
+        final_condition::mask(&mut pixels, FC_SIZE, Rule::Above(v))
+    } else {
+        0
+    };
+    let hits = found(&pixels);
+    for (i, f) in &hits {
+        assert_eq!(
+            f.masked,
+            f.miss > v,
+            "pixel {i}: masked exactly when past the rule"
+        );
+    }
+    assert_eq!(
+        n,
+        hits.iter().filter(|(_, f)| f.miss > v).count(),
+        "the count masked"
+    );
+    assert!(
+        hits.iter().any(|(_, f)| f.masked) && hits.iter().any(|(_, f)| !f.masked),
+        "some pixel is masked and some is not"
+    );
+}
+
+#[test]
+fn final_condition_mask() {
+    check_final_condition_mask(true);
+}
+
+negative_control!(
+    final_condition_mask,
+    "nothing masked",
+    expected = "masked exactly when past the rule",
+    check_final_condition_mask(false)
+);
+
+fn nearest_pitch(pixels: &[Pixel], i: usize, f: &Found) -> Option<f64> {
+    let own = final_condition::canonical_target(f);
+    [
+        (!i.is_multiple_of(FC_SIZE[0])).then(|| i.wrapping_sub(1)),
+        (i % FC_SIZE[0] + 1 < FC_SIZE[0]).then_some(i + 1),
+        (i / FC_SIZE[0] > 0).then(|| i.wrapping_sub(FC_SIZE[0])),
+        (i / FC_SIZE[0] + 1 < FC_SIZE[1]).then_some(i + FC_SIZE[0]),
+    ]
+    .into_iter()
+    .flatten()
+    .filter_map(|j| match &pixels[j] {
+        Pixel::Found(g) => Some(final_condition::distance_between(
+            &own,
+            &final_condition::canonical_target(g),
+        )),
+        _ => None,
+    })
+    .reduce(f64::min)
+}
+
+fn check_final_condition_pitch(apply: bool) {
+    let run = |pixels: &mut [Pixel], size: [usize; 2]| {
+        if apply {
+            final_condition::mask(pixels, size, Rule::Pitch)
+        } else {
+            0
+        }
+    };
+    let mut grid = final_condition(1.0).grid(FC_SIZE);
+    // Two adjacent found pixels, their misses set either side of the distance between their targets.
+    let at = (0..grid.len() - 1)
+        .find(|&i| {
+            i % FC_SIZE[0] + 1 < FC_SIZE[0]
+                && matches!(grid[i], Pixel::Found(_))
+                && matches!(grid[i + 1], Pixel::Found(_))
+        })
+        .expect("two adjacent pixels are found");
+    let (Pixel::Found(a), Pixel::Found(b)) = (grid[at].clone(), grid[at + 1].clone()) else {
+        unreachable!()
+    };
+    let d = final_condition::distance_between(
+        &final_condition::canonical_target(&a),
+        &final_condition::canonical_target(&b),
+    );
+    assert!(d > 0.0 && d.is_finite(), "the pitch is a distance: {d}");
+    let (mut a, mut b) = (*a, *b);
+    a.miss = 2.0 * d;
+    b.miss = 0.5 * d;
+    let mut pair = vec![Pixel::Found(Box::new(a)), Pixel::Found(Box::new(b))];
+    let n = run(&mut pair, [2, 1]);
+    for (i, p) in pair.iter().enumerate() {
+        let Pixel::Found(f) = p else { unreachable!() };
+        assert_eq!(
+            f.masked,
+            f.miss > d,
+            "pixel {i}: masked exactly past the pitch {d}"
+        );
+    }
+    assert_eq!(n, 1, "the count masked is the one pixel past the pitch");
+    // A found pixel with no found neighbour has no pitch to be past.
+    a.miss = 1.0e6;
+    let mut lone = vec![Pixel::Found(Box::new(a)), Pixel::NoTarget];
+    assert_eq!(run(&mut lone, [2, 1]), 0, "a lone pixel is never masked");
+    // The grid: a pixel is masked exactly when its miss is above the distance to its nearest found neighbour.
+    run(&mut grid, FC_SIZE);
+    let reference = grid.clone();
+    for (i, f) in found(&grid) {
+        if let Some(pitch) = nearest_pitch(&reference, i, &f) {
+            assert_eq!(
+                f.masked,
+                f.miss > pitch,
+                "pixel {i}: masked exactly past the pitch"
+            );
+        }
+    }
+}
+
+#[test]
+fn final_condition_mask_pitch() {
+    check_final_condition_pitch(true);
+}
+
+negative_control!(
+    final_condition_mask_pitch,
+    "mask not run",
+    expected = "masked exactly past the pitch",
+    check_final_condition_pitch(false)
+);
+
+fn check_final_condition_signed(mirror: bool) {
+    let pixels = final_condition(1.0).grid(FC_SIZE);
+    let hits = found(&pixels);
+    let mut worse = 0;
+    for (_, f) in &hits {
+        let mut start = f.start;
+        if mirror {
+            for i in 0..3 {
+                start.r[i][1] = -start.r[i][1];
+                start.p[i][1] = -start.p[i][1];
+            }
+        }
+        let miss = final_condition::round_trip_miss(&f.target, &start, grid_time(1.0))
+            .unwrap_or(f64::INFINITY);
+        worse += usize::from(miss >= 10.0 * f.miss.max(f64::MIN_POSITIVE));
+    }
+    println!(
+        "final_condition_signed: {worse} of {} pixels miss 10 times worse unsigned",
+        hits.len()
+    );
+    assert!(
+        2 * worse >= hits.len(),
+        "the mirror image misses by 10 times the signed start's miss"
+    );
+}
+
+#[test]
+fn final_condition_signed() {
+    check_final_condition_signed(true);
+}
+
+negative_control!(
+    final_condition_signed,
+    "the signed start in place of its mirror image",
+    expected = "the mirror image misses",
+    check_final_condition_signed(false)
+);
+
+fn check_final_condition_miss(on_the_image: bool) {
+    for t in [1.0, 2.0] {
+        let mut chart = final_condition(t);
+        if !on_the_image {
+            chart.chart.lo = [100.0, 100.0];
+            chart.chart.hi = [101.0, 101.0];
+        }
+        let size = [12, 8];
+        let mut pixels = chart.grid(size);
+        let n = pixels.len();
+        let ended = pixels
+            .iter()
+            .filter(|p| matches!(p, Pixel::Ended(_)))
+            .count();
+        let none = pixels
+            .iter()
+            .filter(|p| matches!(p, Pixel::NoTarget))
+            .count();
+        let masked = final_condition::mask(&mut pixels, size, Rule::Pitch);
+        let hits = found(&pixels);
+        assert!(
+            hits.len() >= n / 2,
+            "the chart's pixels are found: {} of {n}",
+            hits.len()
+        );
+        let quantile = |mut v: Vec<f64>, q: f64| {
+            v.sort_by(f64::total_cmp);
+            v[((v.len() - 1) as f64 * q).round() as usize]
+        };
+        let miss: Vec<f64> = hits.iter().map(|(_, f)| f.miss).collect();
+        let drawn: Vec<f64> = hits.iter().map(|(_, f)| f.drawn_miss).collect();
+        let offset: Vec<f64> = hits.iter().map(|(_, f)| f.grid_offset.abs()).collect();
+        println!(
+            "final_condition_miss (measurement, not a gate): T = {t}, {size:?} grid: found {}, ended {ended}, no target {none}; \
+             round-trip miss min {:.2e}, quartiles {:.2e} {:.2e} {:.2e}, max {:.2e}; drawn miss median {:.2e}; \
+             landing offset median {:.2e}; masked by the pitch rule {masked} of {} ({:.1}%)",
+            hits.len(),
+            quantile(miss.clone(), 0.0),
+            quantile(miss.clone(), 0.25),
+            quantile(miss.clone(), 0.5),
+            quantile(miss.clone(), 0.75),
+            quantile(miss, 1.0),
+            quantile(drawn, 0.5),
+            quantile(offset, 0.5),
+            hits.len(),
+            100.0 * masked as f64 / hits.len() as f64
+        );
+    }
+}
+
+#[test]
+fn final_condition_miss_measurement() {
+    check_final_condition_miss(true);
+}
+
+negative_control!(
+    final_condition_miss_measurement,
+    "the window moved off the chart's image",
+    expected = "the chart's pixels are found",
+    check_final_condition_miss(false)
 );

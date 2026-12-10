@@ -198,6 +198,9 @@ pub mod chart_batch;
 /// The coarse cover of a blend: its decode at each sample, written as the forward table the integrator reads.
 pub mod blend_cover;
 
+/// Final-condition charts: a chart of the state at time `T`, and the start that reaches it, found by a backward run.
+pub mod final_condition;
+
 /// The seam clause of refinement: a footprint straddling a chart's seam is flagged and kept, never chased.
 pub mod seam;
 

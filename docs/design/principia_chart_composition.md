@@ -1561,7 +1561,12 @@ would need a mask of its own.
   `T' = T/I_in^{3/4}`, not `T` (encode contract Part 2), `I_in` the moment of inertia before it. So the miss compares signed `C` of
   the forward state at `T'` with `D(ψ(u))`. The contract's `C` would mirror a lower-half `ψ(u)` and show a miss the size of the
   mirror on correct physics, and a mask built on that would drop the mirror half. It's measured per pixel, reported, and masked
-  where it's large.
+  where it's large. **On the sync grid the two halves of that miss are separate.** `T'` is off the grid, and the march
+  lands on the boundary nearest it, so the state it draws is off the target by the landing offset times the speed
+  (0.155 median at `T = 1` on the fixture, against the integrator's own 6·10⁻⁶): a mask on that would mask the grid, not
+  the integrator. The miss the mask reads is the start found marched forward for `T` itself, which is on the grid, then
+  through signed `C`, against signed `C` of `D(ψ(u))`; the drawn state's miss and the landing offset are reported beside
+  it. A GPU march with a per-pixel horizon lands off the grid only if its last step is shortened to the offset.
 
 **What RQ-734 decided, beyond whether to build it** (R-879's answers follow each item; *was* "What RQ-734 decides"):
 
