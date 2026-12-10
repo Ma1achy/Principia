@@ -1,6 +1,8 @@
 //! The planner in the real side: which tiles the side asks its source for, in what order, and which jobs it cancels.
 //! Pass criteria, written before the runs. The tiles come from the stand-in (deterministic counted delays, no march), so
-//! the first frames after a zoom show the planner's choice alone.
+//! the first frames after a zoom show the planner's choice alone; each check also runs on the real march (`real(..)`),
+//! whose jobs are held at a gate once the root tile is in, so what is in flight after a frame is the planner's choice
+//! alone there too, and the held jobs are real marches that stop when cancelled. The criteria are the same on both.
 //!
 //! - On the nine tiles of the plane zoomed out to twice its side, with the centre tile held, the four jobs a frame
 //!   submits are, with foveation on and the pointer at the figure's corner, the four still to compute nearest the
@@ -13,34 +15,108 @@
 //! - Zooming in on a held tile draws, on the first frame and with every finer cell still to compute, that tile's texels
 //!   repeated where each cell is: texel for texel the root tile's outcome at the plane point the texel is at. Control:
 //!   the same picture checked against another tile's texels.
-//! - Through the field service and through the browser's stepped march the source delivers the same tiles for the same
-//!   requests, each job once and in the order submitted, and a job cancelled is never delivered. Controls: the
-//!   deliveries reversed; the cancelled job claimed delivered.
 
+use std::cell::RefCell;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use engine::contract::interface::EngineInterface;
 use engine::contract::set_field::{Edit, RenderField, SetField, SimField};
-use engine::contract::sim_config::SimConfig;
-use engine::field::{Cpu, Field};
-use engine::field_service::FieldService;
-use engine::tile::cache::TileKey;
-use engine::tile::planner::{Request, TileSource};
+use engine::field::{Cancel, Cpu, Field, FieldBackend, FieldError, Stored};
+use engine::tile::march::Threaded;
 use engine::tile::{QuadAddress, Tile, ViewMap};
 
 use super::support::rejects;
 use crate::layout::Placement;
-use crate::real::source::{Engine, Source};
 use crate::real::{start, RealCanvas};
 use crate::side::{EngineSide, FigureView, PlannerControls, RealSide, TileState};
 
 const N: usize = 16;
 
+/// The CPU backend with a gate: while it is shut a job marches nothing and waits for it to open or for its own flag.
+struct Gate {
+    open: AtomicBool,
+}
+
+impl Gate {
+    fn wait(&self, cancel: &Cancel) -> bool {
+        while !self.open.load(Ordering::SeqCst) {
+            if cancel.is_set() {
+                return false;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        true
+    }
+}
+
+impl FieldBackend for Gate {
+    fn field(
+        &self,
+        sim: &engine::contract::sim_config::SimConfig,
+        size: [usize; 2],
+    ) -> Result<Field, FieldError> {
+        Cpu.field(sim, size)
+    }
+
+    fn stored(
+        &self,
+        sim: &engine::contract::sim_config::SimConfig,
+        size: [usize; 2],
+    ) -> Result<Stored, FieldError> {
+        Cpu.stored(sim, size)
+    }
+
+    fn stored_until(
+        &self,
+        sim: &engine::contract::sim_config::SimConfig,
+        size: [usize; 2],
+        cancel: &Cancel,
+    ) -> Result<Option<Stored>, FieldError> {
+        if !self.wait(cancel) {
+            return Ok(None);
+        }
+        Cpu.stored_until(sim, size, cancel)
+    }
+}
+
+thread_local! {
+    /// The gate of the real march this test's side follows; none where the stand-in feeds it.
+    static GATE: RefCell<Option<Arc<Gate>>> = const { RefCell::new(None) };
+}
+
+/// Runs `body` with the side following the real march, its jobs held by [`hold`] once the root tile is in.
+fn real<R>(body: impl FnOnce() -> R) -> R {
+    GATE.with(|g| {
+        *g.borrow_mut() = Some(Arc::new(Gate {
+            open: AtomicBool::new(true),
+        }))
+    });
+    let out = body();
+    GATE.with(|g| *g.borrow_mut() = None);
+    out
+}
+
+/// Holds the real march's jobs at the gate: what is submitted from now on stays in flight. Nothing for the stand-in,
+/// whose delays are counted in frames.
+fn hold() {
+    GATE.with(|g| {
+        if let Some(gate) = g.borrow().as_ref() {
+            gate.open.store(false, Ordering::SeqCst);
+        }
+    });
+}
+
+/// Whether this test's side follows the real march.
+fn real_march() -> bool {
+    GATE.with(|g| g.borrow().is_some())
+}
+
 fn controls(foveation: bool) -> PlannerControls {
     PlannerControls {
         foveation,
         focus_weight: 1.0,
-        stand_in: true,
+        stand_in: !real_march(),
         time: 0.0,
         motion: true,
     }
@@ -54,7 +130,7 @@ fn at(side: &mut RealSide, foveation: bool, time: f64) {
     });
 }
 
-/// A side over a canvas, drawing the stand-in's tiles at `N` texels.
+/// A side over a canvas, drawing the stand-in's tiles at `N` texels, or the real march's.
 fn side(foveation: bool) -> RealSide {
     side_and_canvas(foveation).0
 }
@@ -70,7 +146,16 @@ fn side_and_canvas(foveation: bool) -> (RealSide, Arc<RealCanvas>) {
         })
         .expect("a GPU adapter for the real canvas"),
     );
-    let mut side = RealSide::with_canvas(sim, render, canvas.clone()).standing_in();
+    let side = RealSide::with_canvas(sim, render, canvas.clone());
+    let gate = GATE.with(|g| g.borrow().clone());
+    let mut side = match gate {
+        Some(gate) => {
+            // A side built after an earlier one in the same test starts with the gate open.
+            gate.open.store(true, Ordering::SeqCst);
+            side.following(Threaded::new(gate))
+        }
+        None => side.standing_in(),
+    };
     side.set_tile_resolution(N);
     side.set_planner(controls(foveation));
     side.figure_view(FigureView {
@@ -111,13 +196,15 @@ fn hover_at(side: &mut RealSide, at: Option<[f64; 2]>) {
 
 /// Frames until nothing is in flight or waiting.
 fn settle(side: &mut RealSide) {
-    for _ in 0..200 {
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(300);
+    while std::time::Instant::now() < end {
         frame(side);
         if !side.computing() {
             return;
         }
+        std::thread::sleep(std::time::Duration::from_millis(1));
     }
-    panic!("the stand-in never finished");
+    panic!("the source never finished");
 }
 
 /// The side on the start view with the root tile held, then zoomed out to twice its side: the nine tiles of the cells
@@ -125,6 +212,7 @@ fn settle(side: &mut RealSide) {
 fn nine(foveation: bool) -> (RealSide, engine::contract::sim_config::Plane) {
     let mut side = side(foveation);
     settle(&mut side);
+    hold();
     let anchor = side.engine().snapshot().sim.plane;
     zoom_to(&mut side, 2.0);
     // The zoom is a gesture; the view then holds still past the debounce, and the full plan runs.
@@ -290,117 +378,6 @@ fn the_queue_lists_what_is_left_in_the_planners_order() {
     rejects("row-major order", || check_queue_order(true));
 }
 
-// --- The source behind the seam ---------------------------------------------------------------------------------
-
-/// Three distinct tiles of the anchor `sim`, as requests.
-fn requests(sim: &SimConfig) -> Vec<Request> {
-    let children = QuadAddress::root().children().expect("children");
-    [QuadAddress::root(), children[0], children[3]]
-        .into_iter()
-        .map(|address| {
-            let tile = Tile { address, n: N };
-            Request {
-                tile,
-                sim: tile.sim(sim),
-                key: TileKey::new(sim, &tile),
-            }
-        })
-        .collect()
-}
-
-/// What a source delivers for the three requests: each job's index and its tile's outcome words, in delivery order;
-/// with `cancel` the second is cancelled after the first is submitted.
-fn deliveries(engine: Engine, cancel: Option<usize>) -> Vec<(usize, Vec<(u32, u32)>)> {
-    let (mut sim, _) = start();
-    sim.horizon.t = 4.0;
-    let asked = requests(&sim);
-    let mut source = Source::new(engine);
-    let jobs: Vec<_> = asked.iter().map(|r| source.submit(r)).collect();
-    if let Some(at) = cancel {
-        source.cancel(jobs[at]);
-    }
-    let mut out = Vec::new();
-    let end = std::time::Instant::now() + std::time::Duration::from_secs(120);
-    while out.len() < if cancel.is_some() { 2 } else { 3 } {
-        assert!(
-            std::time::Instant::now() < end,
-            "the source never delivered"
-        );
-        source.step(std::time::Duration::from_millis(20));
-        for d in source.poll(8) {
-            let at = jobs
-                .iter()
-                .position(|j| *j == d.job)
-                .expect("a job asked for");
-            let body = d.result.expect("a tile");
-            let words = body
-                .field()
-                .outcomes
-                .iter()
-                .map(|o| (o.state, o.detail))
-                .collect();
-            out.push((at, words));
-        }
-        std::thread::sleep(std::time::Duration::from_millis(2));
-    }
-    // Nothing more comes: a cancelled job is never delivered.
-    for _ in 0..50 {
-        source.step(std::time::Duration::from_millis(1));
-        assert!(
-            source.poll(8).is_empty(),
-            "a job delivered twice or after its cancel"
-        );
-    }
-    out
-}
-
-fn service() -> Engine {
-    Engine::Service(FieldService::new(Arc::new(Cpu)))
-}
-
-fn stepped() -> Engine {
-    Engine::Stepped(Box::default())
-}
-
-#[test]
-fn the_service_and_the_stepped_march_deliver_the_same_tiles_in_order() {
-    let served = deliveries(service(), None);
-    let marched = deliveries(stepped(), None);
-    assert_eq!(
-        served.iter().map(|(at, _)| *at).collect::<Vec<_>>(),
-        [0, 1, 2],
-        "the service delivered out of order"
-    );
-    assert_eq!(served, marched, "the two sources differ");
-    rejects("the deliveries reversed", || {
-        let mut reversed = marched.clone();
-        reversed.reverse();
-        assert_eq!(served, reversed, "reversed");
-    });
-}
-
-#[test]
-fn a_cancelled_job_is_never_delivered() {
-    // The second job waits in the queue; the first is the one the backend holds, and its cancel must stop it.
-    for (engine, cancelled, left) in [
-        (service(), 1, [0, 2]),
-        (stepped(), 1, [0, 2]),
-        (service(), 0, [1, 2]),
-        (stepped(), 0, [1, 2]),
-    ] {
-        let got = deliveries(engine, Some(cancelled));
-        assert_eq!(
-            got.iter().map(|(at, _)| *at).collect::<Vec<_>>(),
-            left,
-            "the cancelled job {cancelled} was delivered or another was lost"
-        );
-    }
-    rejects("the cancelled job claimed delivered", || {
-        let got = deliveries(service(), Some(1));
-        assert!(got.iter().any(|(at, _)| *at == 1), "claimed");
-    });
-}
-
 /// The root tile's outcome at plane point `p`, from the stand-in's own tile.
 fn root_outcome(root: &Field, n: usize, p: [f64; 2]) -> (u32, u32) {
     let at = |c: f64| ((c * n as f64).floor() as usize).min(n - 1);
@@ -411,6 +388,9 @@ fn root_outcome(root: &Field, n: usize, p: [f64; 2]) -> (u32, u32) {
 fn check_zoom_in_fills_from_the_held_tile(against: QuadAddress) {
     let (mut side, canvas) = side_and_canvas(false);
     settle(&mut side);
+    hold();
+    let held_root = canvas.drawn_field();
+    let held_sim = side.engine().snapshot().sim;
     zoom_to(&mut side, 0.25);
     frame(&mut side);
     let overlay = side.tile_overlay().expect("an overlay");
@@ -427,7 +407,21 @@ fn check_zoom_in_fills_from_the_held_tile(against: QuadAddress) {
         cells.iter().map(|c| c.i).min().expect("a cell"),
         cells.iter().map(|c| c.j).min().expect("a cell"),
     );
-    let root = engine::tile::planner::StandIn::field(against, N);
+    // The held tile's own texels; the control's are another tile's of the same source.
+    let root = if real_march() {
+        if against == QuadAddress::root() {
+            held_root
+        } else {
+            let tile = Tile {
+                address: against,
+                n: N,
+            };
+            Cpu.field(&tile.sim(&held_sim), tile.size())
+                .expect("another tile's field")
+        }
+    } else {
+        engine::tile::planner::StandIn::field(against, N)
+    };
     let shown = canvas.drawn_field();
     let across = cells.iter().map(|c| c.i).max().expect("a cell") - i0 + 1;
     assert_eq!(
@@ -471,6 +465,7 @@ fn zooming_in_draws_the_held_tile_before_the_finer_ones_arrive() {
 fn flight_levels(motion: bool) -> (Vec<i32>, Vec<i32>) {
     let mut side = side(false);
     settle(&mut side);
+    hold();
     let off = |side: &mut RealSide, time| {
         side.set_planner(PlannerControls {
             time,
@@ -519,6 +514,7 @@ fn a_gesture_asks_only_for_the_coarse_cover_and_the_full_plan_resumes_after_it()
 fn jobs_after_zoom(scale: f64) -> usize {
     let mut side = side(false);
     settle(&mut side);
+    hold();
     zoom_to(&mut side, scale);
     at(&mut side, false, 1.0);
     frame(&mut side);
@@ -535,6 +531,224 @@ fn a_zoom_in_on_a_held_tile_asks_for_nothing_but_a_zoom_out_does() {
     assert!(jobs_after_zoom(2.0) > 0, "a zoom out asked for nothing");
     rejects("a zoom out claimed to ask for nothing", || {
         assert_eq!(jobs_after_zoom(2.0), 0, "claimed")
+    });
+}
+
+// --- The same checks on the real march ---------------------------------------------------------------------------
+
+#[test]
+fn real_march_foveation_starts_under_the_pointer_and_off_it_starts_at_the_centre() {
+    real(|| {
+        check_first_jobs(true, true);
+        check_first_jobs(false, false);
+        rejects("the pointer's order with foveation off", || {
+            check_first_jobs(false, true)
+        });
+        rejects("the centre's order with foveation on", || {
+            check_first_jobs(true, false)
+        });
+    });
+}
+
+#[test]
+fn real_march_a_pan_off_the_tiles_in_flight_cancels_exactly_those_jobs() {
+    real(|| {
+        let (before, after) = cancelled_after_pan(200.0);
+        assert!(
+            after.len() == 4 && after != before,
+            "the four jobs are not cancelled"
+        );
+        let (before, after) = cancelled_after_pan(0.05);
+        assert_eq!(after, before, "a small pan cancelled a job");
+        rejects("the small pan claimed to cancel", || {
+            let (before, after) = cancelled_after_pan(0.05);
+            assert!(after.len() == 4 && after != before, "claimed");
+        });
+    });
+}
+
+#[test]
+fn real_march_the_queue_lists_what_is_left_in_the_planners_order() {
+    real(|| {
+        check_queue_order(false);
+        rejects("row-major order", || check_queue_order(true));
+    });
+}
+
+#[test]
+fn real_march_zooming_in_draws_the_held_tile_before_the_finer_ones_arrive() {
+    real(|| {
+        check_zoom_in_fills_from_the_held_tile(QuadAddress::root());
+        rejects("another tile's texels", || {
+            check_zoom_in_fills_from_the_held_tile(
+                QuadAddress::root().children().expect("children")[1],
+            )
+        });
+    });
+}
+
+#[test]
+fn real_march_a_gesture_asks_only_for_the_coarse_cover_and_the_full_plan_resumes_after_it() {
+    real(|| {
+        check_coarse_in_motion(true, true);
+        rejects("a rested view's jobs claimed to be coarse", || {
+            check_coarse_in_motion(false, true)
+        });
+        rejects("a view with motion off was asked for coarsely", || {
+            check_coarse_in_motion(true, false)
+        });
+    });
+}
+
+#[test]
+fn real_march_a_zoom_in_on_a_held_tile_asks_for_nothing_but_a_zoom_out_does() {
+    real(|| {
+        assert_eq!(
+            jobs_after_zoom(0.25),
+            0,
+            "a zoom in on a held tile asked for a coarser one"
+        );
+        assert!(jobs_after_zoom(2.0) > 0, "a zoom out asked for nothing");
+        rejects("a zoom out claimed to ask for nothing", || {
+            assert_eq!(jobs_after_zoom(2.0), 0, "claimed")
+        });
+    });
+}
+
+/// Never blank while zooming, on the real march: the gate opens after a zoom out, and every tile arrives with the
+/// held root still drawn under the finer ones until they do; the picture ends as the nine tiles' lattice.
+#[test]
+fn real_march_the_zoomed_out_view_fills_in_as_the_tiles_arrive() {
+    real(|| {
+        let (mut side, canvas) = side_and_canvas(false);
+        settle(&mut side);
+        hold();
+        let root = canvas.drawn_field();
+        zoom_to(&mut side, 2.0);
+        at(&mut side, false, 1.0);
+        frame(&mut side);
+        at(&mut side, false, 2.0);
+        frame(&mut side);
+        let drawn = canvas.drawn_field();
+        // The nine tiles are three across; the held root is the middle one, still on screen while the rest wait.
+        assert_eq!(
+            drawn.size,
+            [3 * N, 3 * N],
+            "the picture is not the nine tiles"
+        );
+        let check_root_at = |at: usize| {
+            for y in 0..N {
+                for x in 0..N {
+                    assert_eq!(
+                        drawn.outcomes[(at + y) * 3 * N + at + x],
+                        root.outcomes[y * N + x],
+                        "the held root is not drawn at ({x}, {y}) of its tile"
+                    );
+                }
+            }
+        };
+        check_root_at(N);
+        rejects("the root claimed in the corner tile", || check_root_at(0));
+        GATE.with(|g| {
+            g.borrow()
+                .as_ref()
+                .expect("a gate")
+                .open
+                .store(true, Ordering::SeqCst)
+        });
+        // The view has held still past the debounce, so the full plan asks for the view's own tiles.
+        at(&mut side, false, 3.0);
+        settle(&mut side);
+        let overlay = side.tile_overlay().expect("an overlay");
+        assert!(
+            overlay
+                .tiles
+                .iter()
+                .all(|t| matches!(t.state, TileState::Computed | TileState::FromCache)),
+            "a tile is still to come"
+        );
+        assert_eq!(
+            overlay.tiles.len(),
+            9,
+            "the nine tiles of the zoomed-out view"
+        );
+    });
+}
+
+// --- Hover on a cell drawn from its ancestor ---------------------------------------------------------------------
+
+/// Pass criteria: after a zoom in on the held root tile with the compute halted, every finer cell is drawn from the
+/// root. A hover over one reads the root's own texel under the cursor: the label is the root field's outcome there, and
+/// the trace is of the root's sim key, its size and that texel. Control: the texel the finer cell's own index would
+/// name is another one.
+fn check_hover_on_a_stale_cell(claim_cells_own_texel: bool) {
+    real(|| {
+        let (mut side, canvas) = side_and_canvas(false);
+        settle(&mut side);
+        let root_field = canvas.drawn_field();
+        let anchor = side.engine().snapshot().sim;
+        zoom_to(&mut side, 0.25);
+        frame(&mut side);
+        side.cancel_compute();
+        frame(&mut side);
+        let overlay = side.tile_overlay().expect("an overlay");
+        assert!(
+            overlay.tiles.iter().all(|t| t.state != TileState::Computed),
+            "a finer tile arrived: the cells are not stale"
+        );
+        let at = [0.3, 0.6];
+        hover_at(&mut side, Some(at));
+        settle(&mut side);
+        let now = side.engine().snapshot().sim.plane;
+        let plane = ViewMap::between(&anchor.plane, &now)
+            .expect("a pan and zoom")
+            .view_to_plane(at);
+        let root = Tile::root(N);
+        let texel = if claim_cells_own_texel {
+            // The cell that holds the point has a finer address, and the same index means another texel.
+            let cell = overlay
+                .tiles
+                .iter()
+                .find(|t| {
+                    let r = t.address.rect();
+                    r[0] <= plane[0] && plane[0] < r[2] && r[1] <= plane[1] && plane[1] < r[3]
+                })
+                .expect("the cell holding the point")
+                .address;
+            Tile {
+                address: cell,
+                n: N,
+            }
+            .texel_at(plane)
+            .expect("a texel of the cell")
+        } else {
+            root.texel_at(plane).expect("a texel of the root")
+        };
+        let want = root_field.outcomes[texel[1] * N + texel[0]];
+        let path = side.hover_path().expect("a hover path over a stale cell");
+        assert_eq!(
+            path.label,
+            engine::contract::display::name_of(want.state, want.detail).map(str::to_owned),
+            "the label is not the drawn texel's outcome"
+        );
+        let trace = side.hover_trace().expect("a trace");
+        assert!(
+            trace.key.sim == root.sim(&anchor) && trace.key.size == root.size(),
+            "the trace is not of the tile that is drawn"
+        );
+        assert_eq!(
+            trace.result.as_ref().expect("a trace, not a refusal").texel,
+            texel,
+            "the trace is not of the drawn texel"
+        );
+    });
+}
+
+#[test]
+fn real_march_hover_over_a_cell_drawn_from_its_ancestor_reads_the_ancestors_texel() {
+    check_hover_on_a_stale_cell(false);
+    rejects("the finer cell's own index", || {
+        check_hover_on_a_stale_cell(true)
     });
 }
 

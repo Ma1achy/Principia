@@ -6,8 +6,9 @@
 //!
 //! **The seam** ([`TileSource`]): `submit` a [`Request`] for a [`JobId`], `poll` for what has finished, `cancel` a job.
 //! A source has no clock: a poll is a unit of work, and `budget` bounds the deliveries one poll hands back. The real
-//! field's backends (the gui's `Source` over the service or the stepped march) and the [`StandIn`] are sources; the planner does not
-//! know which it is feeding.
+//! march ([`Threaded`](super::march::Threaded) on worker threads, [`Stepped`](super::march::Stepped) on the calling
+//! thread) and the [`StandIn`] are sources, each holding several jobs at once; the planner does not know which it is
+//! feeding.
 //!
 //! **Priority** (`P_tile`, the scheduler contract's Part 6): `w_v·P_visible + w_z·P_zoom + w_c·P_complexity +
 //! w_f·P_focus`. `P_visible` is 1 for a tile any of which is in the view and 0 for a margin tile, so margin tiles
@@ -60,6 +61,13 @@ pub trait TileSource {
     fn poll(&mut self, budget: usize) -> Vec<Delivery>;
     /// Drops `job`: nothing is delivered for it, and a pass in hand stops.
     fn cancel(&mut self, job: JobId);
+    /// Whether a job is held or a result waits to be polled, so a front end keeps drawing until its tiles are in.
+    fn busy(&self) -> bool;
+    /// The samples done and to march, `(done, total)`, summed over the jobs held; none where there is nothing to
+    /// count, as a source with no march has none.
+    fn progress(&self) -> Option<(u64, u64)> {
+        None
+    }
 }
 
 /// What the camera shows, in the anchor plane's coordinates.
@@ -395,5 +403,9 @@ impl TileSource for StandIn {
 
     fn cancel(&mut self, job: JobId) {
         self.jobs.retain(|(id, _, _)| *id != job);
+    }
+
+    fn busy(&self) -> bool {
+        !self.jobs.is_empty()
     }
 }

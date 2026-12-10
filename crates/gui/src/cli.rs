@@ -67,7 +67,7 @@ pub mod real {
     use crate::settings::Store;
     use crate::shaders::Shaders;
     use crate::side::{EngineSide, RealSide};
-    use engine::field_service::FieldService;
+    use engine::tile::march::Threaded;
 
     /// What the binary says of a command the real engine does not run.
     pub fn unknown(command: &str) -> String {
@@ -102,7 +102,7 @@ pub mod real {
                         let (side, canvas) = open_capture(backend.as_ref(), size, args.preset)?;
                         // A step that edits the state asks for another field: the side follows the sim key.
                         let side = if follows(&args.steps) {
-                            side.following(FieldService::new(backend))
+                            side.following(engine::tile::march::Threaded::new(backend))
                         } else {
                             side
                         };
@@ -136,7 +136,7 @@ pub mod real {
         }
     }
 
-    /// The real side at its start state ([`start`]) over a blank canvas, following the tile through the field service
+    /// The real side at its start state ([`start`]) over a blank canvas, following the tiles through the threaded march
     /// on the CPU backend, and the device check's answer: what the app's window opens on. Nothing is computed here;
     /// the app's first frames compute the tile at the chosen resolution, after the device prompt's OK where there is
     /// one. [`crate::device::CHECK_VAR`] replaces the adapter's facts, for tests and screenshots.
@@ -175,8 +175,8 @@ pub mod real {
         let check = crate::device::check(crate::device::facts_for(value, real)?.as_ref());
         let (sim, render) = start();
         let canvas = Arc::new(RealCanvas::on(context, crate::real::blank()));
-        let side = RealSide::with_canvas(sim, render, canvas.clone())
-            .following(FieldService::new(backend));
+        let side =
+            RealSide::with_canvas(sim, render, canvas.clone()).following(Threaded::new(backend));
         Ok((side, canvas, check))
     }
 

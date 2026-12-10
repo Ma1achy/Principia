@@ -287,7 +287,9 @@ fn check_refused_horizon_shown(t: f64) {
 
     let (sim, render) = start();
     let start = sim.horizon.t;
-    let side = RealSide::new(sim, render).following_stepped(crate::real::stepped::Stepped::new());
+    let side = RealSide::new(sim, render)
+        .following(crate::real::paced::Paced::new())
+        .tracing_hover_inline();
     let mut app = App::new(side, FORMAT);
     let mut h = headless();
     let set = |app: &mut App<RealSide>, t: f64| {
@@ -1048,7 +1050,7 @@ fn check_hover_reads_the_tile_under_the_cursor(claim_other_tile: bool) {
         .expect("a GPU adapter for the real canvas"),
     );
     let mut side = RealSide::with_canvas(sim, render, canvas)
-        .following(engine::field_service::FieldService::new(Arc::new(Cpu)));
+        .following(engine::tile::march::Threaded::new(Arc::new(Cpu)));
     side.set_tile_resolution(16);
     side.figure_view(crate::side::FigureView {
         size: [48, 32],

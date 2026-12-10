@@ -11,7 +11,7 @@ use std::process::Command;
 
 use validation::negative_control;
 use xtask::lint_compute::{check, run, scan, Finding, ENTRY_POINT};
-use xtask::lint_gesture_compile::{functions, reaches, search, Func, Named, GESTURES, HAND_OFFS};
+use xtask::lint_gesture_compile::{functions, reaches, search, Func, Named, GESTURES};
 use xtask::lint_readback::{audit, Allowed, Finding as Read, Purpose, ALLOWED};
 
 use crate::scratch;
@@ -572,22 +572,27 @@ negative_control!(
     }
 );
 
-/// A gesture reaches its hand-off: the search is not blind to the engine's door. The window's move reaches the
-/// service's queue through the GUI's scheduler, so the graph's edges between files are there.
+/// A gesture reaches a function of another file: the search is not blind to calls between files. The window's move
+/// reaches the planner through the GUI's scheduler, so the graph's edges between files are there.
 fn check_boundary(funcs: &[Func]) {
     let root = GESTURES
         .iter()
         .find(|g| g.name == "show_span")
         .expect("a root");
-    let door = &HAND_OFFS[0];
+    let door = Named {
+        path: "crates/engine/src/tile/planner.rs",
+        owner: None,
+        name: "plan",
+        why: "the planner's choice of tiles",
+    };
     assert!(
-        reaches(funcs, root, &HAND_OFFS, door),
-        "the window's move does not reach the service's queue: the call graph lost its edges"
+        reaches(funcs, root, std::slice::from_ref(&door), &door),
+        "the window's move does not reach the planner: the call graph lost its edges"
     );
 }
 
 #[test]
-fn lint_gesture_compile_roots_reach_the_hand_off() {
+fn lint_gesture_compile_roots_reach_another_file() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let funcs =
         xtask::lint_gesture_compile::product_functions(&root, &xtask::lint_gesture_compile::DIRS)
@@ -596,7 +601,7 @@ fn lint_gesture_compile_roots_reach_the_hand_off() {
 }
 
 negative_control!(
-    lint_gesture_compile_roots_reach_the_hand_off,
+    lint_gesture_compile_roots_reach_another_file,
     "the roots over a tree with no calls between its functions",
     expected = "the call graph lost its edges",
     check_boundary(&funcs_of(&[
@@ -604,10 +609,7 @@ negative_control!(
             "crates/gui/src/side.rs",
             "struct RealSide;\nimpl RealSide { fn show_span(&self) {} }\n",
         ),
-        (
-            "crates/engine/src/field_service.rs",
-            "struct FieldService;\nimpl FieldService { fn request(&self) {} }\n",
-        ),
+        ("crates/engine/src/tile/planner.rs", "fn plan() {}\n"),
     ]))
 );
 
