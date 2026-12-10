@@ -674,18 +674,28 @@ impl Marcher {
     ) -> Result<(Outcome, Ic<f32>), FieldError> {
         let out = self.decoded_copy(i, 0)?;
         let ic = narrow(&out.ic);
+        Ok((self.traced_ic(&ic, out.degenerate, tap), ic))
+    }
+
+    /// The march [`Marcher::traced`] runs, from the IC `ic` rather than a sample's decode: a start moved by an ulp, to
+    /// measure how a sample answers to rounding.
+    pub fn traced_ic(
+        &self,
+        ic: &Ic<f32>,
+        degenerate: Option<kernel::decode::Degenerate>,
+        tap: &mut dyn record::Tap,
+    ) -> Outcome {
         let mut slot = (self.occupant.start)(
             self.rule,
             &self.grid,
-            &ic,
-            out.degenerate,
+            ic,
+            degenerate,
             self.key.radius,
             self.key.stop_on_escape,
             self.word,
         );
         slot.go(u32::MAX, tap);
-        let s = slot.finish();
-        Ok((s.outcome, ic))
+        slot.finish().outcome
     }
 
     /// Sample `i`: [`Marcher::copy`] 0.

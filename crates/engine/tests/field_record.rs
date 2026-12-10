@@ -2210,3 +2210,200 @@ mod tile_and_lane_rendering {
         ))
     );
 }
+
+// The free-fall plane against the latent shape chart at the sync boundaries. Pass criteria, written before the run (the
+// t = 0 half is `kernel/tests/chart_latent.rs`): the 16 × 16 free-fall field over `[−1.5, 1.5]²` at equal masses, horizon
+// 6; each pixel with `10⁻⁶ ≤ |ζ| ≤ 10⁶` is also decoded by the latent chart at `(z_α, z_β)` (the links of
+// `ζ = tan α·e^{iβ}`, the latent chart's other controls 0: equal masses at rest) and marched. The two decodes differ
+// only by the free-fall chart's masses being held at f32, so the narrowed starts are either bit-identical or a few f32
+// ulps apart.
+// - Identical class (the narrowed `Ic` and the degenerate flag equal): the two marches' outcomes and every boundary row are
+//   bit-identical, no tolerance, whether or not the pixel is chaotic.
+// - Ulp class (not identical): the degenerate flags are equal and every component of the two starts is within 2 f32 eps
+//   of max(1, the largest component), else the pixel fails as a different start. The free-fall marcher marching the latent
+//   chart's start must then give the latent march bit for bit (outcome and every boundary row), so the two marchers are
+//   one march and the whole difference of the two pictures is the start gap, which is the decode's.
+// No amplification bound is asserted: how far a chaotic march carries a one-ulp start gap is the integrator's, not the
+// chart's, and nudge-based bounds on it (all positions moved by one eps, the held masses stepped by one ulp, the real gap
+// split by component) each failed on some pixel at a ratio of 1.3 to 1.7, because the response is not linear in the
+// direction of the gap. The class counts and the worst start gap in f32 eps are printed. Controls: `z_α` and `z_β`
+// transposed in the latent chart (the start gap), and the latent march started one eps off its own start (the march
+// equality).
+
+struct Boundaries(Vec<[f32; 12]>);
+
+impl engine::field::record::Tap for Boundaries {
+    fn boundary(&mut self, state: &kernel::occupant::State<f32>, _index: u32, _quantum: f32) {
+        let mut row = [0.0f32; 12];
+        for k in 0..3 {
+            row[2 * k] = state.r[k][0];
+            row[2 * k + 1] = state.r[k][1];
+            row[6 + 2 * k] = state.p[k][0];
+            row[7 + 2 * k] = state.p[k][1];
+        }
+        self.0.push(row);
+    }
+
+    fn stop(&self) -> bool {
+        false
+    }
+}
+
+fn march_rows(
+    marcher: &Marcher,
+    ic: &Ic<f32>,
+    degenerate: Option<Degenerate>,
+) -> (engine::field::Outcome, Vec<[f32; 12]>) {
+    let mut tap = Boundaries(Vec::new());
+    let outcome = marcher.traced_ic(ic, degenerate, &mut tap);
+    (outcome, tap.0)
+}
+
+fn check_free_fall_boundaries(transpose: bool, off_start: bool) {
+    use engine::contract::sim_config::ChartId;
+    let mut free = zero_view();
+    free.horizon.t = 6.0;
+    free.chart.id = ChartId::third_body([1.0 / 3.0; 3]).expect("masses");
+    free.chart.window = Window {
+        centre: [0.0; 2],
+        half: [1.5; 2],
+    };
+    let grid = Marcher::new(&free, [16, 16], false).expect("the free-fall field");
+    let scale = (4.0f64 / 3.0).sqrt();
+    let (mut identical, mut ulp_class, mut start_gap) = (0usize, 0usize, 0.0f32);
+    for i in 0..grid.len() {
+        let [xi, eta] = grid.uv(i);
+        let (zr, zi) = (scale * xi, scale * eta);
+        let tan_alpha = zr.hypot(zi);
+        if !(1e-6..=1e6).contains(&tan_alpha) {
+            continue;
+        }
+        let alpha = tan_alpha.atan();
+        let z_alpha = (alpha / (1.0 / tan_alpha).atan()).ln();
+        let z_beta = zi.atan2(zr) - core::f64::consts::FRAC_PI_2;
+        let (a, b) = if transpose {
+            (z_beta, z_alpha)
+        } else {
+            (z_alpha, z_beta)
+        };
+        // The latent chart holds `z` at f32; the free-fall pixel is the point those f32 controls name, so the two decode
+        // the same state and only the marches' own rounding is measured.
+        let sigma = |z: f64| 1.0 / (1.0 + (-z).exp());
+        let (a32, b32) = (f64::from(a as f32), f64::from(b as f32));
+        let (alpha_n, beta_n) = if transpose {
+            (
+                core::f64::consts::FRAC_PI_2 * sigma(f64::from(z_alpha as f32)),
+                f64::from(z_beta as f32) + core::f64::consts::FRAC_PI_2,
+            )
+        } else {
+            (
+                core::f64::consts::FRAC_PI_2 * sigma(a32),
+                b32 + core::f64::consts::FRAC_PI_2,
+            )
+        };
+        let w = [
+            alpha_n.tan() * beta_n.cos() / scale,
+            alpha_n.tan() * beta_n.sin() / scale,
+        ];
+        let mut at = free.clone();
+        at.chart.window = Window {
+            centre: w,
+            half: [0.0; 2],
+        };
+        let tb = Marcher::new(&at, [1, 1], false).expect("the free-fall pixel");
+        let mut sim = zero_view();
+        sim.horizon.t = 6.0;
+        sim.plane.z0[0] = a;
+        sim.plane.z0[1] = b;
+        sim.plane.q1 = [0.0; 8];
+        sim.plane.q2 = [0.0; 8];
+        let latent = Marcher::new(&sim, [1, 1], false).expect("the latent pixel");
+        let d = tb.decoded(0).expect("decode");
+        let ic = narrow(&d.ic);
+        let (oa, ra) = march_rows(&tb, &ic, d.degenerate);
+        let dl = latent.decoded(0).expect("decode");
+        let il = narrow(&dl.ic);
+        let mut latent_start = il;
+        if off_start {
+            latent_start.r[0][0] += f32::EPSILON;
+        }
+        let (ob, rb) = march_rows(&latent, &latent_start, dl.degenerate);
+        let bits = |rows: &[[f32; 12]]| -> Vec<u32> {
+            rows.iter().flatten().map(|v| v.to_bits()).collect()
+        };
+        if ic == il && d.degenerate == dl.degenerate {
+            assert_eq!(
+                oa, ob,
+                "pixel {i}: the march differs from the latent chart: identical starts end {ob:?} and {oa:?}"
+            );
+            assert_eq!(
+                bits(&ra),
+                bits(&rb),
+                "pixel {i}: the march differs from the latent chart: identical starts, different boundaries"
+            );
+            identical += 1;
+            continue;
+        }
+        assert_eq!(
+            d.degenerate, dl.degenerate,
+            "pixel {i}: the march differs from the latent chart: different degenerate flags"
+        );
+        let flat = |x: &Ic<f32>| -> Vec<f32> {
+            x.m.iter()
+                .chain(x.r.iter().flatten())
+                .chain(x.p.iter().flatten())
+                .copied()
+                .collect()
+        };
+        let (fa, fb) = (flat(&ic), flat(&il));
+        let big = fa.iter().fold(1.0f32, |m, c| m.max(c.abs()));
+        let gap = fa
+            .iter()
+            .zip(&fb)
+            .map(|(x, y)| (x - y).abs())
+            .fold(0.0f32, f32::max);
+        start_gap = start_gap.max(gap / (f32::EPSILON * big));
+        assert!(
+            gap <= 2.0 * f32::EPSILON * big,
+            "pixel {i}: the march differs from the latent chart: the decoded starts are {gap:e} apart"
+        );
+        let (oc, rc) = march_rows(&tb, &il, d.degenerate);
+        assert!(
+            oc == ob && bits(&rc) == bits(&rb),
+            "pixel {i}: the march differs from the latent chart: the free-fall marcher on the latent start ends {oc:?}, the latent marcher {ob:?}"
+        );
+        ulp_class += 1;
+    }
+    eprintln!(
+        "free_fall_boundaries: {identical} identical-start pixels (bit-identical marches), {ulp_class} ulp-class pixels, worst start gap {start_gap:.2} f32 eps (cap 2)"
+    );
+    assert!(
+        identical + ulp_class > 50,
+        "only {} compared pixels",
+        identical + ulp_class
+    );
+}
+
+#[test]
+fn the_free_fall_plane_marches_as_the_latent_chart_does() {
+    check_free_fall_boundaries(false, false);
+}
+
+negative_control!(
+    the_free_fall_plane_marches_as_the_latent_chart_does,
+    "the latent chart's z_alpha and z_beta transposed",
+    expected = "the march differs from the latent chart",
+    check_free_fall_boundaries(true, false)
+);
+
+#[test]
+fn the_free_fall_marcher_and_the_latent_marcher_are_one_march() {
+    check_free_fall_boundaries(false, false);
+}
+
+negative_control!(
+    the_free_fall_marcher_and_the_latent_marcher_are_one_march,
+    "the latent march started one eps off its own start",
+    expected = "the march differs from the latent chart",
+    check_free_fall_boundaries(false, true)
+);
