@@ -18,7 +18,7 @@ use crate::explore::manifold_view::depth::{
     depth_text, digits_left, superscript, warning, NO_WARNING, QUAD_LEVEL,
 };
 use crate::explore::manifold_view::navigate::{
-    figure_coords, magnification, pan, wheel_octaves, zoom_by,
+    figure_coords, magnification, pan, parse_magnification, wheel_octaves, zoom_by,
 };
 use crate::explore::manifold_view::tilt::{Angles, LEAN_RANGE, ROTATION_RANGE};
 use crate::explore::manifold_view::{
@@ -882,6 +882,14 @@ fn mock_manifold_view_navigation_edits() {
     );
     assert_eq!(magnification(0.0), "× 1.00");
     assert_eq!(magnification(3.0), "× 8.00");
+    // Far out the reading is scientific, not "× 0.00", and what it prints parses back to the zoom.
+    let far = magnification(-20.0);
+    assert_eq!(far, "× 9.54e-7");
+    assert!(
+        (parse_magnification(&far).expect("a magnification") + 20.0).abs() < 1e-3,
+        "{far}"
+    );
+    rejects("two decimals far out", || assert_eq!(far, "× 0.00"));
     // The figure's coordinates: t Y-up.
     let figure = egui::Rect::from_min_size(egui::pos2(100.0, 50.0), egui::vec2(200.0, 100.0));
     assert_eq!(

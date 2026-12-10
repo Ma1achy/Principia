@@ -10,6 +10,7 @@
 pub mod axis_labels;
 pub mod badge;
 pub mod breadcrumb;
+pub mod chart_outline;
 pub mod clamped_marks;
 pub mod compass;
 pub mod direction_label;
