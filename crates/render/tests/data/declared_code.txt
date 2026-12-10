@@ -1,472 +1,472 @@
-Presentation registry colour/chazy_final_motion: 1d1d215b56f07738
-Debug registry colour/chazy_final_motion: c0253ba38327a43f
-Presentation registry colour/chazy_status_map: 40fb01707d4c5e91
-Debug registry colour/chazy_status_map: cb1cc691db3873a2
-Presentation registry colour/field_ramp: 23482fae0814c370
-Debug registry colour/field_ramp: 8b473356fbcb8579
-Presentation registry colour/margin: daeee2691dd31c6b
-Debug registry colour/margin: e303b47f75b2309b
-Presentation registry colour/outcome_state: e8e6f17496662e5b
-Debug registry colour/outcome_state: 2ee1822f9ec92011
-Presentation registry colour/site_blend: bc6297e77c52a200
-Debug registry colour/site_blend: cf38cd1564b3c8a8
-Presentation registry combiner/add: 475d7106bdab0b66
-Debug registry combiner/add: a03d62d0a92925e4
-Presentation registry combiner/chroma_times_lightness: 72b39d59e7a0d244
-Debug registry combiner/chroma_times_lightness: 26a02dbaa90897b0
-Presentation registry combiner/colour_times_lightness: 38b18f7645b2ab4a
-Debug registry combiner/colour_times_lightness: 5bbecbca7de5eb34
-Presentation registry combiner/lighten: 589bb6828aa2667a
-Debug registry combiner/lighten: 53498fb66a8cee94
-Presentation registry combiner/mask: 4382e891bc700ffc
-Debug registry combiner/mask: 46f9af60eca70510
-Presentation registry combiner/mix: c8b6a7d09c33b767
-Debug registry combiner/mix: e2aa99f54f8c27c9
-Presentation registry combiner/modulate_l: 8c3e8be29fee5e11
-Debug registry combiner/modulate_l: 238cb508c4bf0fed
-Presentation registry combiner/multiply: eefafb5b019d90cd
-Debug registry combiner/multiply: de5fd0eac76243cf
-Presentation registry combiner/overlay: f799cb0a3b7e88dc
-Debug registry combiner/overlay: 2e93025219d3016e
-Presentation registry combiner/pass_through: 10b290648ce1f3b0
-Debug registry combiner/pass_through: c8499526a4873812
-Presentation registry combiner/replace_l: 3c157c62e11aa568
-Debug registry combiner/replace_l: d4052ceb2c1dd25a
-Presentation registry combiner/screen: b0eee6eae9fdcf9c
-Debug registry combiner/screen: 7350968044979a10
-Presentation registry constant/colour: a464098f0d73204d
-Debug registry constant/colour: cb5f33b92bf7add4
-Presentation registry constant/number: ad98f24a2d04239a
-Debug registry constant/number: be3808e86b62b829
-Presentation registry debug/accumulators/diffusion_slope: 51e171f289f31089
-Debug registry debug/accumulators/diffusion_slope: c1ad83370290a048
-Presentation registry debug/accumulators/drift_max_vs_final: 621c86d6ee161e83
-Debug registry debug/accumulators/drift_max_vs_final: b8d4a4c17003e156
-Presentation registry debug/accumulators/ftle_running: c58dceed3941418f
-Debug registry debug/accumulators/ftle_running: a47da819624a3590
-Presentation registry debug/derived/energy_drift: 0cb07ee108a608f4
-Debug registry debug/derived/energy_drift: f7105e700dd7d013
-Presentation registry debug/derived/ftle: bf94a49f5f1097f4
-Debug registry debug/derived/ftle: 7d067eaff53e5e7e
-Presentation registry debug/derived/orbit_count: 114ab2843b6dc209
-Debug registry debug/derived/orbit_count: 6c77bdc070b19e36
-Presentation registry debug/derived/retrograde: 49780943003466c5
-Debug registry debug/derived/retrograde: 8a2a665c8148f340
-Presentation registry debug/derived/total_substeps_log2: 943ed158741a69bc
-Debug registry debug/derived/total_substeps_log2: 56666417091317af
-Presentation registry debug/generated/C_ty: 7d1c7ba586ec2607
-Debug registry debug/generated/C_ty: a9bf082853f583a6
-Presentation registry debug/generated/E_0: 2481821bee595be2
-Debug registry debug/generated/E_0: ae5d2c6ac30d6c55
-Presentation registry debug/generated/I_max: e0fc28924a4a5d53
-Debug registry debug/generated/I_max: e9d24016854322c1
-Presentation registry debug/generated/K_0: 2addc14426596eee
-Debug registry debug/generated/K_0: 84881a24d2e9d137
-Presentation registry debug/generated/Lz_0: 4025eba20273456b
-Debug registry debug/generated/Lz_0: 4d5581f8f3bbb5ba
-Presentation registry debug/generated/Lz_drift: 03f773e1dca4acdb
-Debug registry debug/generated/Lz_drift: 755440513b550148
-Presentation registry debug/generated/S: e4e456abd120ad65
-Debug registry debug/generated/S: 120e2f75b6a1fa86
-Presentation registry debug/generated/V_0: f7dffa4eb1e71984
-Debug registry debug/generated/V_0: e4d99ed22360a539
-Presentation registry debug/generated/budget_exhausted: 67ba7aeb9dbdbf39
-Debug registry debug/generated/budget_exhausted: 94ba16c2e2d70a5c
-Presentation registry debug/generated/cap_hits: 79597c47501ff2d4
-Debug registry debug/generated/cap_hits: da65ac3209d4d8af
-Presentation registry debug/generated/closure_min: 5cca8c52d3a85189
-Debug registry debug/generated/closure_min: 9a01f34e5bb2990a
-Presentation registry debug/generated/closure_step: 2ab303926d6c1d34
-Debug registry debug/generated/closure_step: 7bbc55f43ee6cff1
-Presentation registry debug/generated/coll_floor: 8574c520f917591f
-Debug registry debug/generated/coll_floor: 0474b694ca67702e
-Presentation registry debug/generated/dE_max: dd21d75123cec004
-Debug registry debug/generated/dE_max: 4b769219b61d7847
-Presentation registry debug/generated/dE_reg_final: 95d35831a08e1579
-Debug registry debug/generated/dE_reg_final: aea09d6dd7ce88c6
-Presentation registry debug/generated/dE_reg_max: f3ea653bb8100ae8
-Debug registry debug/generated/dE_reg_max: 100c82b1fd849837
-Presentation registry debug/generated/dLz_max: 398efc92e30f4433
-Debug registry debug/generated/dLz_max: 4e426c0936397492
-Presentation registry debug/generated/d_min: cd9e91ad60688349
-Debug registry debug/generated/d_min: 5827433b48966857
-Presentation registry debug/generated/departed: 28b3080d10ea3b7e
-Debug registry debug/generated/departed: 635b39e996e4a1fc
-Presentation registry debug/generated/detail: c8435a55f50fe2af
-Debug registry debug/generated/detail: 51312130f72d13cd
-Presentation registry debug/generated/diffusion: ddffc289ca6f6716
-Debug registry debug/generated/diffusion: 294a220807317bad
-Presentation registry debug/generated/dmin_pair: 13d70de1adfa1efb
-Debug registry debug/generated/dmin_pair: 2352be4c86808ea9
-Presentation registry debug/generated/energy_drift: b6aa58c8904068ad
-Debug registry debug/generated/energy_drift: 0076927b4de7cdf0
-Presentation registry debug/generated/floor_hits: 693956184e9d8032
-Debug registry debug/generated/floor_hits: b2e37bddddbc70a5
-Presentation registry debug/generated/ftle: b0aedbc17685556e
-Debug registry debug/generated/ftle: ddae47509b2becf0
-Presentation registry debug/generated/lambda_mag: 3b74ca991a977c9b
-Debug registry debug/generated/lambda_mag: e38a7f84f43f2ab4
-Presentation registry debug/generated/last_symbol: 1f09932dc2385c0c
-Debug registry debug/generated/last_symbol: 80e076271d32f836
-Presentation registry debug/generated/length: afd28f84747450a3
-Debug registry debug/generated/length: f1c262452daf85d2
-Presentation registry debug/generated/m0: 47e764d4678b5f41
-Debug registry debug/generated/m0: 28798cc189fbf45e
-Presentation registry debug/generated/m1: 58725b05bb32ce7c
-Debug registry debug/generated/m1: e0b8b548c187281b
-Presentation registry debug/generated/m2: 269bcdd28083a24f
-Debug registry debug/generated/m2: d6ceb0a75870f5bc
-Presentation registry debug/generated/mean_y: cb49973641e67939
-Debug registry debug/generated/mean_y: 15bd332dc171ad08
-Presentation registry debug/generated/n: e20079c588a51e56
-Debug registry debug/generated/n: 71a1431f67cdd1e9
-Presentation registry debug/generated/p: 8553798ad9029fbf
-Debug registry debug/generated/p: 1e83b5e7c1aba204
-Presentation registry debug/generated/p_sh: f60c0a087438b743
-Debug registry debug/generated/p_sh: b03ae7026eaec222
-Presentation registry debug/generated/payload: 5727cac325e57caf
-Debug registry debug/generated/payload: a5e771cceeade43a
-Presentation registry debug/generated/q_mass: 579d482b4fe8ee9e
-Debug registry debug/generated/q_mass: 651791544e5e2af1
-Presentation registry debug/generated/r: 0449a64783e06e09
-Debug registry debug/generated/r: 18a5c4223fe5f0e6
-Presentation registry debug/generated/r_min_pair_0: 3de9c8fe20cccacb
-Debug registry debug/generated/r_min_pair_0: de26508729c6aa0e
-Presentation registry debug/generated/r_sh: a07d0cbfdb278299
-Debug registry debug/generated/r_sh: 22edf562ecbe1a84
-Presentation registry debug/generated/rho_angle: 66b023167af0792b
-Debug registry debug/generated/rho_angle: 368d423a6f8dc1ce
-Presentation registry debug/generated/rho_mag: 27bf03cfcea47c6f
-Debug registry debug/generated/rho_mag: 704c4a49fa49812e
-Presentation registry debug/generated/rho_ratio: a992dced1d42b477
-Debug registry debug/generated/rho_ratio: c0aec61c208c3904
-Presentation registry debug/generated/saturated: 8c280d1abab7a156
-Debug registry debug/generated/saturated: 8462bb04dc38a784
-Presentation registry debug/generated/state: 5b74854e4fd39d97
-Debug registry debug/generated/state: 477d37118d8ee590
-Presentation registry debug/generated/t_dmin_step: 89f983f96aeac033
-Debug registry debug/generated/t_dmin_step: a23e1eef6f01ce3e
-Presentation registry debug/generated/t_end_step: d33ac43373e37fa0
-Debug registry debug/generated/t_end_step: 1a7482a4dd23d347
-Presentation registry debug/generated/theta: ed267371863785d5
-Debug registry debug/generated/theta: 470cad6bf29435f6
-Presentation registry debug/generated/total_substeps: 402b7a985fcb9078
-Debug registry debug/generated/total_substeps: 5390f1d002f28c3d
-Presentation registry debug/generated/virial_ratio: 3d71a68a1f8a8561
-Debug registry debug/generated/virial_ratio: b8baf79f525441fe
-Presentation registry debug/live_shape: bb139298591c1d69
-Debug registry debug/live_shape: 23c151bbc7141df0
-Presentation registry debug/reductions/masses_ternary: c82e08c6f95e905a
-Debug registry debug/reductions/masses_ternary: d8ca5f5037ff2077
-Presentation registry debug/reductions/n_dircos: b57ec8bc758c9652
-Debug registry debug/reductions/n_dircos: 6b017ef9c6b07d33
-Presentation registry debug/reductions/p_dircos: f0fe139fee135ecb
-Debug registry debug/reductions/p_dircos: f8b92452f7ae5128
-Presentation registry debug/reductions/p_sh_dircos: c5d1151767462fa3
-Debug registry debug/reductions/p_sh_dircos: 5ed1bc3637c5981a
-Presentation registry debug/reductions/r_dircos: 5bdf6f9692c59405
-Debug registry debug/reductions/r_dircos: 1c590aeb387dcde6
-Presentation registry debug/reductions/r_sh_dircos: 1e20aa948ebdb0e9
-Debug registry debug/reductions/r_sh_dircos: f65f8eb39e618048
-Presentation registry debug/s_ancestor_gap: c6ec4fe3b95069c2
-Debug registry debug/s_ancestor_gap: 931d7216a1ab6afd
-Presentation registry debug/s_cache_age: b1631715fc811ff2
-Debug registry debug/s_cache_age: 9dc5ab3528cf5085
-Presentation registry debug/s_coherence: 4c0fc446436a6ca9
-Debug registry debug/s_coherence: f815fee5deb7b084
-Presentation registry debug/s_depth: d737cff99f055948
-Debug registry debug/s_depth: 84d988dc8a0de5bf
-Presentation registry debug/s_impurity: c4d2017c8ff5c7ae
-Debug registry debug/s_impurity: 90fa72b9ed5422e7
-Presentation registry debug/s_priority: 298570badb331755
-Debug registry debug/s_priority: f3434ad6cb267278
-Presentation registry debug/s_spread: 70b5a98a4c4ad215
-Debug registry debug/s_spread: 47a2899117526172
-Presentation registry debug/s_state: c4d3e882dee72bc6
-Debug registry debug/s_state: 9f6e56d4c45ceac1
-Presentation registry debug/s_suspect: ff97fb372a94970d
-Debug registry debug/s_suspect: 7476c034534b4160
-Presentation registry debug/word/hash: 6bcf61a659cae40f
-Debug registry debug/word/hash: a4dff4697220ca7a
-Presentation registry debug/word/reduced_length: c5b689fa4093c87a
-Debug registry debug/word/reduced_length: e2a1626373f5fad1
-Presentation registry debug/word/symbol_at_k: e004b1d341583ca5
-Debug registry debug/word/symbol_at_k: 6bc618dc9fcf0eec
-Presentation registry debug/word/truncated: 904f6aebe2bf66a9
-Debug registry debug/word/truncated: bb0a7f0b1a691974
-Presentation registry math/add: 8b6d51c0badc9108
-Debug registry math/add: c02b545313354d81
-Presentation registry math/clamp: 546b723543ca1663
-Debug registry math/clamp: 3506734cff9d1ab2
-Presentation registry math/compose_oklch: 66eefeff239cf2c8
-Debug registry math/compose_oklch: 1ac7b5a00c39b657
-Presentation registry math/compose_rgb: eab2c2949b9300d5
-Debug registry math/compose_rgb: 99c03680b64c88cc
-Presentation registry math/maximum: f269ec12ece36677
-Debug registry math/maximum: 9c8c0ed9e16a1f3e
-Presentation registry math/minimum: b04e3bef1e4e2505
-Debug registry math/minimum: 2f09d405657b2920
-Presentation registry math/mix: 3216c595f95c3c60
-Debug registry math/mix: 2bfeea2fd42a5ac5
-Presentation registry math/multiply: 0d5627c3d3526202
-Debug registry math/multiply: f17c10f5b957f2d7
-Presentation registry math/one_minus: 389008f19c047825
-Debug registry math/one_minus: 67b1c8c5b922c922
-Presentation registry math/power: d425d45873af1219
-Debug registry math/power: 77abdf5a94c31716
-Presentation registry math/remap: dc2466e6c52eebdb
-Debug registry math/remap: 9b60ebdaec01cf1e
-Presentation registry math/step: a67846acd30c59a8
-Debug registry math/step: 5224318d1d8d9e7d
-Presentation registry math/subtract: 42619c1f5c9de2c2
-Debug registry math/subtract: bdc64731f0773d4f
-Presentation registry recolour/edge_line: 4a44e973b65f934d
-Debug registry recolour/edge_line: 2c99ae1da4b10a4f
-Presentation registry recolour/fallback_tint: 3cc33577c3eecb47
-Debug registry recolour/fallback_tint: a6766b65268aab07
-Presentation registry recolour/field_styles: 762feab1e207252a
-Debug registry recolour/field_styles: 1eeacf8379653c36
-Presentation registry recolour/pending_hatch: 4a978f411188da34
-Debug registry recolour/pending_hatch: 2cf35b36a8ffc032
-Presentation registry source/field: 323338a99934cd2a
-Debug registry source/field: 21faf9fb88755f26
-Presentation registry source/zero: 9e2944f198344388
-Debug registry source/zero: 3d1b0c58eaf6f150
-Presentation registry value/value_ramp: c1a9e42a945ce8df
-Debug registry value/value_ramp: 901b3b3fe4c8ce8a
-Presentation field S: e2d7da672a7158ed
-Debug field S: fa95ae7a195d89b1
-Presentation field theta: f8fbda3c15f1fb22
-Debug field theta: a8b1e727a5d0afe2
-Presentation field mean_y: c32ee8d6f23fa127
-Debug field mean_y: 09160eab7b9e6139
-Presentation field C_ty: 857e3b12361773f7
-Debug field C_ty: 9d0b9b4b1b76ee31
-Presentation field E_0: 61e40b4519f4b41e
-Debug field E_0: a0bba9e58982e3ae
-Presentation field Lz_0: 9908660ad3865283
-Debug field Lz_0: 72e170d721aea975
-Presentation field state: 323338a99934cd2a
-Debug field state: 21faf9fb88755f26
-Presentation field detail: 7bf5bced557fc557
-Debug field detail: 2058036e117961d0
-Presentation field saturated: 419514b3d47eaf77
-Debug field saturated: 2ef5a7dc9524788d
-Presentation field dmin_pair: 84b7642988636471
-Debug field dmin_pair: 6012f918f4e4a0d5
-Presentation field last_symbol: aa6bcd9d63c7a5e5
-Debug field last_symbol: 80bef44a6c00d4b5
-Presentation field I_max: 9e5858dbbb2769a0
-Debug field I_max: edce2e206c97a260
-Presentation field departed: 5724ec24625a431d
-Debug field departed: 915a8c3a89a25c55
-Presentation field d_min: f36e2201949ec127
-Debug field d_min: bfe44780a64d1023
-Presentation field dE_max: e2ca7219d71bae7d
-Debug field dE_max: c5f8e03c31e759eb
-Presentation field dLz_max: 9941baef88e61b5e
-Debug field dLz_max: a43c310ea47fc192
-Presentation field t_end_step: 8eafaf339dd7caf8
-Debug field t_end_step: 81cde30639ce2a60
-Presentation field t_dmin_step: f7da990704e57aab
-Debug field t_dmin_step: 418871fb2583a059
-Presentation field total_substeps: fb390d4e92819060
-Debug field total_substeps: 79ebd492b66ba79c
-Presentation field budget_exhausted: ff2fb6a774cf277b
-Debug field budget_exhausted: c56d2b428e285fc5
-Presentation field floor_hits: 6e142ae4ee6e286f
-Debug field floor_hits: 20e2d93ad7c8dfe3
-Presentation field cap_hits: 01af8ab376bf1475
-Debug field cap_hits: e8d9909c9bca9dd9
-Presentation field dE_reg_final: 6ff3691190e3f51b
-Debug field dE_reg_final: 998402e83bac81c1
-Presentation field dE_reg_max: 85dba1a30cad94d5
-Debug field dE_reg_max: 01e438c900ae2b57
-Presentation field closure_min: 9c7133a9db297df2
-Debug field closure_min: 20d90dc2fef30800
-Presentation field closure_step: 0529039b5b38e018
-Debug field closure_step: c3128948051d3c72
-Presentation field coll_floor: f8b035f5b983721e
-Debug field coll_floor: 18b65d2ba4df2bee
-Presentation field ftle: 409d3e7565a4fec5
-Debug field ftle: 5c0152c02e0ed23f
-Presentation field ftle_valid: e1b47b423fb7061e
-Debug field ftle_valid: 499bd6c56ab1ae86
-Presentation field diffusion: 0f033965ee747f5c
-Debug field diffusion: dbeb7e2708184e0a
-Presentation field diffusion_slope_valid: ac07bf3d45cd6b7c
-Debug field diffusion_slope_valid: 805623175d3547c2
-Presentation field total_substeps_log2: 5770e36d1064cb0a
-Debug field total_substeps_log2: a0aab8910dea2128
-Presentation field t_end_fraction: e61fb7b5aa7f8d3d
-Debug field t_end_fraction: 2486c5fac53a4f49
-Presentation field t_dmin_fraction: 49e41293d0aa9848
-Debug field t_dmin_fraction: 6588624b12c06f7e
-Presentation field orbit_count: c43fbca563042f0f
-Debug field orbit_count: 7e8dbd0639f1296b
-Presentation field retrograde: 2e0a24c21a0f528a
-Debug field retrograde: 5b1a7f749f55f9da
-Presentation field is_resolved_outcome: 264475169ebfb490
-Debug field is_resolved_outcome: 7876041998fdfeea
-Presentation field is_running: 2e64689a777552ea
-Debug field is_running: 75650a39aa8074da
-Presentation field is_failed: 9011f189137e62b6
-Debug field is_failed: 2ee369603c55050c
-Presentation field is_finished: 5b11992b72098f3f
-Debug field is_finished: c75bc7a4fe26bba1
-Presentation field ensemble_spread: abbb71ec4acfb810
-Debug field ensemble_spread: 0fdb29955f113b10
-Presentation field energy_drift: 14c3e3eae36aa693
-Debug field energy_drift: be526055882e7a95
-Presentation field Lz_drift: e35f603b437a575a
-Debug field Lz_drift: 0b3fe8ec6e2ed24e
-Presentation field n: d65de388f8b41578
-Debug field n: 98a658d5c0576d92
-Presentation ramp S colour: 48a60c340acb7920
-Debug ramp S colour: 0883a54eabbc5745
-Presentation ramp S value: ffe3c4e509b5075b
-Debug ramp S value: 409c1108a04384a2
-Presentation ramp theta colour: 18ea22a41f846d28
-Debug ramp theta colour: ed8ff47722db5bd1
-Presentation ramp theta value: 9a5b644367625f42
-Debug ramp theta value: 9ed875ac4bbedcf3
-Presentation ramp mean_y colour: ef1bb77deb8156d9
-Debug ramp mean_y colour: e79fe11041e9cf8e
-Presentation ramp mean_y value: 5cdba6935689282c
-Debug ramp mean_y value: 5d1a1752952cf6ab
-Presentation ramp C_ty colour: 38904f87930f150a
-Debug ramp C_ty colour: ccdf8c07a3ee4145
-Presentation ramp C_ty value: a17fba0cf5388e21
-Debug ramp C_ty value: 71b25896c7916844
-Presentation ramp E_0 colour: 10c715d0eef1a31d
-Debug ramp E_0 colour: e52da95161c0f098
-Presentation ramp E_0 value: 0e1af50ba783c939
-Debug ramp E_0 value: a4cb1387489e2fc4
-Presentation ramp Lz_0 colour: def8f391c3afd27e
-Debug ramp Lz_0 colour: db566318ad1e5bed
-Presentation ramp Lz_0 value: b93de372a8303e53
-Debug ramp Lz_0 value: 19b67cc5d1e6ba5e
-Presentation ramp total_substeps colour: bfe2ba71461228b8
-Debug ramp total_substeps colour: 4af0cd0226d9cf0b
-Presentation ramp total_substeps value: fab209ab61d1fe5a
-Debug ramp total_substeps value: fa6cfd2d7de9dd39
-Presentation ramp closure_min colour: 1f43a0ad95005374
-Debug ramp closure_min colour: c0fd851d5a260a19
-Presentation ramp closure_min value: 1c51c461fe766241
-Debug ramp closure_min value: 8034b9dda8745d20
-Presentation ramp closure_step colour: a986d1873ecb7e9c
-Debug ramp closure_step colour: 62834a612eb28a8b
-Presentation ramp closure_step value: fbc1a8af4672f1bc
-Debug ramp closure_step value: 3fc426f5b447daa7
-Presentation ramp I_max colour: 2e7328e35f1eb890
-Debug ramp I_max colour: 4713fa3ce47eda0f
-Presentation ramp I_max value: 28993b4e219ae9de
-Debug ramp I_max value: 0b07effd1c2114b3
-Presentation ramp d_min colour: 1573595ada0c338b
-Debug ramp d_min colour: 4ac9968678c0ddbc
-Presentation ramp d_min value: 96df710cf6039005
-Debug ramp d_min value: 26a91fd5b96a2ec2
-Presentation ramp dE_max colour: f0737959881dff4c
-Debug ramp dE_max colour: 593e266cb73b8f4d
-Presentation ramp dE_max value: b4ed34dc38215578
-Debug ramp dE_max value: 0b08df0bd4a12ec3
-Presentation ramp dLz_max colour: 9c113fc537741937
-Debug ramp dLz_max colour: 5650d8ef1edf065c
-Presentation ramp dLz_max value: 0d540607655577cc
-Debug ramp dLz_max value: 3aacfd887e65f70f
-Presentation ramp floor_hits colour: cab0717753679be4
-Debug ramp floor_hits colour: 82addd3b19d263e5
-Presentation ramp floor_hits value: 7dc657fcf065a8df
-Debug ramp floor_hits value: 42fa333686e7ea9a
-Presentation ramp cap_hits colour: 703da5eaaeda38c2
-Debug ramp cap_hits colour: 33181ea43bf5db17
-Presentation ramp cap_hits value: a4fa124d1b74e427
-Debug ramp cap_hits value: 510e4af79ada3252
-Presentation ramp dE_reg_max colour: 20b3d22bfdd05892
-Debug ramp dE_reg_max colour: c35d5d9e8ffd3247
-Presentation ramp dE_reg_max value: 81f5846bc8168163
-Debug ramp dE_reg_max value: 3083ab479eeb109c
-Presentation ramp t_end_step colour: c9718e2512401a3b
-Debug ramp t_end_step colour: 56fad9eccab641fc
-Presentation ramp t_end_step value: 72b5979c6f336e37
-Debug ramp t_end_step value: 261b58978e18ac8e
-Presentation ramp t_dmin_step colour: 141a01137f8b0e21
-Debug ramp t_dmin_step colour: 71d965a9118b328e
-Presentation ramp t_dmin_step value: e7eb50bc8c7c35c3
-Debug ramp t_dmin_step value: 2ee977b9dbd8cbf6
-Presentation ramp coll_floor colour: 00bb6a1f04ffad13
-Debug ramp coll_floor colour: 4ba73c59abc9d658
-Presentation ramp coll_floor value: 2609aadb4e1158f3
-Debug ramp coll_floor value: 0981d32f17de997a
-Presentation ramp ftle colour: 23482fae0814c370
-Debug ramp ftle colour: 8b473356fbcb8579
-Presentation ramp ftle value: 63e58f8dad22b615
-Debug ramp ftle value: 479cd710fad8d5d6
-Presentation ramp energy_drift colour: 4ae56347fa733f47
-Debug ramp energy_drift colour: 980da435a0991182
-Presentation ramp energy_drift value: ac0cf80b7ccd9cb9
-Debug ramp energy_drift value: 10aeb7fe90a617a6
-Presentation ramp Lz_drift colour: 95f1c3d2415b6748
-Debug ramp Lz_drift colour: 97cf9458c5b1326f
-Presentation ramp Lz_drift value: 45942e6b970be8c2
-Debug ramp Lz_drift value: a47e2a727c9e789b
-Presentation ramp diffusion colour: fe7f99e9d84811e6
-Debug ramp diffusion colour: 034b3961b141b357
-Presentation ramp diffusion value: 5a4c5e1fe7a16f35
-Debug ramp diffusion value: e8752649da1ce8d0
-Presentation ramp m0 colour: 1ade0a88ed5b85cd
-Debug ramp m0 colour: 349c4c3d55a311ae
-Presentation ramp m0 value: 1b85152dc27bfa82
-Debug ramp m0 value: c612354d28d86649
-Presentation ramp m1 colour: 9e1c7b7a432de582
-Debug ramp m1 colour: fcb3fb34789ad261
-Presentation ramp m1 value: 3c93d2aa6992e764
-Debug ramp m1 value: 9e927714c693f9af
-Presentation ramp m2 colour: f7044866f584370f
-Debug ramp m2 colour: 026a797a3342d2e4
-Presentation ramp m2 value: 3ab82de9f80c6956
-Debug ramp m2 value: 90b021e8a45ab7e1
-Presentation ramp q_mass colour: c61c79096ae52c70
-Debug ramp q_mass colour: 81cf926abe73b18f
-Presentation ramp q_mass value: db9728c569671184
-Debug ramp q_mass value: 37f5076653a0100b
-Presentation ramp rho_mag colour: ddce48dea7aef8ff
-Debug ramp rho_mag colour: 84116e2d42929b2a
-Presentation ramp rho_mag value: acb0cc643ced55e2
-Debug ramp rho_mag value: 2edf290c3c053215
-Presentation ramp lambda_mag colour: cead6d62ae99eebb
-Debug ramp lambda_mag colour: 9b0836b837bd7584
-Presentation ramp lambda_mag value: 1aac84b9ace89fb6
-Debug ramp lambda_mag value: c3fcf767ff9e0ad1
-Presentation ramp rho_ratio colour: 599063fe75174ccb
-Debug ramp rho_ratio colour: 8f0b3296938e048a
-Presentation ramp rho_ratio value: 1343ad76f258a63a
-Debug ramp rho_ratio value: ade1bd9d4ebc4f73
-Presentation ramp rho_angle colour: aadd67b391139cb2
-Debug ramp rho_angle colour: 9771c8561c5795bf
-Presentation ramp rho_angle value: 3358519ad3e1b997
-Debug ramp rho_angle value: e07ed0ea06c28e9a
-Presentation ramp K_0 colour: cf5f537db6a5faf4
-Debug ramp K_0 colour: 3d8bea3c15451db5
-Presentation ramp K_0 value: 38b7c258735d0332
-Debug ramp K_0 value: eb963440ea1dc5dd
-Presentation ramp V_0 colour: 5dd037f8c478553e
-Debug ramp V_0 colour: 1a84b79fac837253
-Presentation ramp V_0 value: c52c8aa106664699
-Debug ramp V_0 value: 91338021d79d1cb6
-Presentation ramp virial_ratio colour: 89d803113e74dd39
-Debug ramp virial_ratio colour: 76399f45325a9446
-Presentation ramp virial_ratio value: e97cd45215cbd026
-Debug ramp virial_ratio value: a41f1c0b03716d35
-Presentation ramp r_min_pair_0 colour: 1b3b2632e70f4207
-Debug ramp r_min_pair_0 colour: 40a3bad0fc84e454
-Presentation ramp r_min_pair_0 value: 6b1f886beca80440
-Debug ramp r_min_pair_0 value: 02613475f77efa05
-Presentation ramp payload colour: 4f4606830744e496
-Debug ramp payload colour: 80cb8a777914359b
-Presentation ramp payload value: 1445d2ee16618cb1
-Debug ramp payload value: a4a57cb948ca7b5c
-Presentation ramp length colour: fe474e6ec45b4bb5
-Debug ramp length colour: 90ac2d50d50e5d4a
-Presentation ramp length value: b6115e6510d7ee8d
-Debug ramp length value: 5761a254f3daf620
+Presentation registry colour/chazy_final_motion: 72b01d3894cca27c
+Debug registry colour/chazy_final_motion: ecbc4e3709338a03
+Presentation registry colour/chazy_status_map: 61e2448b5472156d
+Debug registry colour/chazy_status_map: d78e28ad5c39c7be
+Presentation registry colour/field_ramp: 021e6c9fbda0a7ac
+Debug registry colour/field_ramp: 89bad89504f0acf5
+Presentation registry colour/margin: 09b8e9f1fed373c7
+Debug registry colour/margin: fdf38d7a03c97c8f
+Presentation registry colour/outcome_state: 5d195fafd9d9b9af
+Debug registry colour/outcome_state: b44975e00632bacd
+Presentation registry colour/site_blend: 150a05b883d04904
+Debug registry colour/site_blend: 98e2dca7162084c4
+Presentation registry combiner/add: 3e019aa73ed1b7a2
+Debug registry combiner/add: 34347b7bb4c70ff8
+Presentation registry combiner/chroma_times_lightness: 53624eb397abf038
+Debug registry combiner/chroma_times_lightness: 8aabdd4e5b352f6c
+Presentation registry combiner/colour_times_lightness: a81344d34c0fb4d6
+Debug registry combiner/colour_times_lightness: 84f7f83d58dd1e18
+Presentation registry combiner/lighten: f018df3c9225b276
+Debug registry combiner/lighten: 2f5d74f90bb1aee8
+Presentation registry combiner/mask: cf847c461204f290
+Debug registry combiner/mask: 0206d9f9b43f338c
+Presentation registry combiner/mix: 2ec5bca271f70ca3
+Debug registry combiner/mix: dbfed004aeae248d
+Presentation registry combiner/modulate_l: 8fe510cb8101c0cd
+Debug registry combiner/modulate_l: e798413c11c81f11
+Presentation registry combiner/multiply: fd4a4422ced566c9
+Debug registry combiner/multiply: 0217d99a4cc33503
+Presentation registry combiner/overlay: c1bbd84bbee52f10
+Debug registry combiner/overlay: 097d45093f9c39aa
+Presentation registry combiner/pass_through: 24d1a3ea2db249e4
+Debug registry combiner/pass_through: 88c5d3dd30ad4d7e
+Presentation registry combiner/replace_l: b54ee431f6ac3d1c
+Debug registry combiner/replace_l: 6b3192f0cac81856
+Presentation registry combiner/screen: edfdc129a16b9ca8
+Debug registry combiner/screen: badfca2b2053b7e4
+Presentation registry constant/colour: b303eea7f53f5631
+Debug registry constant/colour: 58b1c3057b9f27e0
+Presentation registry constant/number: 58ee45250f6f298e
+Debug registry constant/number: 8ce4fe8cf30987f5
+Presentation registry debug/accumulators/diffusion_slope: f2f3bc9a92b75ec5
+Debug registry debug/accumulators/diffusion_slope: de2ceaae9fd5dfbc
+Presentation registry debug/accumulators/drift_max_vs_final: 2bc4fe57f0bf7cef
+Debug registry debug/accumulators/drift_max_vs_final: 33f19894c3aa013a
+Presentation registry debug/accumulators/ftle_running: 95025dd026836633
+Debug registry debug/accumulators/ftle_running: c18a64ef3612330c
+Presentation registry debug/derived/energy_drift: 63650a6b28f673a0
+Debug registry debug/derived/energy_drift: c29ac03d88ba3e7f
+Presentation registry debug/derived/ftle: 5148deb0b334c460
+Debug registry debug/derived/ftle: 0ccb299614e1bf62
+Presentation registry debug/derived/orbit_count: 51b56ab8ae45027d
+Debug registry debug/derived/orbit_count: 93add05c0692bdc2
+Presentation registry debug/derived/retrograde: d037c5dbb5623db9
+Debug registry debug/derived/retrograde: 39e77dba93c197bc
+Presentation registry debug/derived/total_substeps_log2: dfeca1ac66675cd0
+Debug registry debug/derived/total_substeps_log2: 86c3c734f64689db
+Presentation registry debug/generated/C_ty: 11122e01b6c390f3
+Debug registry debug/generated/C_ty: 7a825088fe6dac9a
+Presentation registry debug/generated/E_0: aafc057d7dc1bb26
+Debug registry debug/generated/E_0: 029c941968b20111
+Presentation registry debug/generated/I_max: 4919df29a5f54077
+Debug registry debug/generated/I_max: 29c5d279aaef384d
+Presentation registry debug/generated/K_0: f2cdf6ba43f61792
+Debug registry debug/generated/K_0: c78af0449a18b303
+Presentation registry debug/generated/Lz_0: 0f0e1aa7dbee3e47
+Debug registry debug/generated/Lz_0: 605faa28d537174e
+Presentation registry debug/generated/Lz_drift: 00d98487feadf5cf
+Debug registry debug/generated/Lz_drift: bb2fc516f9c747dc
+Presentation registry debug/generated/S: 21ac0d30b9180049
+Debug registry debug/generated/S: d05b8307d9ef7372
+Presentation registry debug/generated/V_0: 0a3d365ec25a6270
+Debug registry debug/generated/V_0: b220bda920981c8d
+Presentation registry debug/generated/budget_exhausted: 249836ba466ab255
+Debug registry debug/generated/budget_exhausted: d93257bef928d700
+Presentation registry debug/generated/cap_hits: 366cc87fa7a62a90
+Debug registry debug/generated/cap_hits: 4f2fcabd4160f693
+Presentation registry debug/generated/closure_min: 10429cbeb233a885
+Debug registry debug/generated/closure_min: 54b7a4ef5c07606e
+Presentation registry debug/generated/closure_step: 8dac99a5421ae350
+Debug registry debug/generated/closure_step: c03dd8ecb18a4695
+Presentation registry debug/generated/coll_floor: a32faf8cf1c05dab
+Debug registry debug/generated/coll_floor: b4da3fbb45390512
+Presentation registry debug/generated/dE_max: d5dcf7ec61a84430
+Debug registry debug/generated/dE_max: b6d99e05ebaa3e1b
+Presentation registry debug/generated/dE_reg_final: 122c1823b3593bad
+Debug registry debug/generated/dE_reg_final: 2ca51fa51a44a8f2
+Presentation registry debug/generated/dE_reg_max: 29a9f364189fc504
+Debug registry debug/generated/dE_reg_max: d098ed9a2d0a3e7b
+Presentation registry debug/generated/dLz_max: 48f3f1a348123d17
+Debug registry debug/generated/dLz_max: f7da7d85654f5e6e
+Presentation registry debug/generated/d_min: 683074e0e835ca15
+Debug registry debug/generated/d_min: cd244ecdc8faf71b
+Presentation registry debug/generated/departed: e1191e5917f6befa
+Debug registry debug/generated/departed: 4160ecd0692a0a30
+Presentation registry debug/generated/detail: 2e1db25de4fa5d83
+Debug registry debug/generated/detail: 4f8ab7970355b299
+Presentation registry debug/generated/diffusion: b6b946525aa059aa
+Debug registry debug/generated/diffusion: d43104dbea3a8d29
+Presentation registry debug/generated/dmin_pair: 9cee1965fc8cd107
+Debug registry debug/generated/dmin_pair: 601ae0057f951afd
+Presentation registry debug/generated/energy_drift: fbe14bc900a9bd91
+Debug registry debug/generated/energy_drift: 70ef8d203dd46ba4
+Presentation registry debug/generated/floor_hits: 133831e5ddabb42e
+Debug registry debug/generated/floor_hits: 7ab6a11ebb0b10e9
+Presentation registry debug/generated/ftle: 1b11fec7c6c24112
+Debug registry debug/generated/ftle: 76022542bdd580ec
+Presentation registry debug/generated/lambda_mag: 5518b99feb4a20e7
+Debug registry debug/generated/lambda_mag: c53b65c8bcc48388
+Presentation registry debug/generated/last_symbol: fe05ff5d2d31b898
+Debug registry debug/generated/last_symbol: d62241c92c76f31a
+Presentation registry debug/generated/length: 931f29c3c85cdd7f
+Debug registry debug/generated/length: 242e2156661ffa36
+Presentation registry debug/generated/m0: 15a8e9fa30301b65
+Debug registry debug/generated/m0: 40ea6473e32aa76a
+Presentation registry debug/generated/m1: 0406cca6321813c0
+Debug registry debug/generated/m1: c7e8da614abefc17
+Presentation registry debug/generated/m2: 369d615c38894353
+Debug registry debug/generated/m2: 07dfede9c8758d18
+Presentation registry debug/generated/mean_y: 1cee4ecf657bc7b5
+Debug registry debug/generated/mean_y: 842a0ad380e185bc
+Presentation registry debug/generated/n: dc24899aa477ea22
+Debug registry debug/generated/n: 9ed273064e6aeffd
+Presentation registry debug/generated/p: a10f2ee1ce0dda93
+Debug registry debug/generated/p: 3758f8323c455b30
+Presentation registry debug/generated/p_sh: d1af97aa0a360767
+Debug registry debug/generated/p_sh: 3c811751fa4604ae
+Presentation registry debug/generated/payload: 0737306f808407f3
+Debug registry debug/generated/payload: 57bc070c4c89d216
+Presentation registry debug/generated/q_mass: a1c29c4e58e27faa
+Debug registry debug/generated/q_mass: 4662854548408425
+Presentation registry debug/generated/r: b199f08fd8c25bfd
+Debug registry debug/generated/r: f1c120d6c7485472
+Presentation registry debug/generated/r_min_pair_0: 7b92a9c13e898f57
+Debug registry debug/generated/r_min_pair_0: a9f73999a4540892
+Presentation registry debug/generated/r_sh: f6161aee9146e8fd
+Debug registry debug/generated/r_sh: 5a73089767d52b80
+Presentation registry debug/generated/rho_angle: 5c4b21c44513927f
+Debug registry debug/generated/rho_angle: 89a87834e61b1d1a
+Presentation registry debug/generated/rho_mag: ba4aeb46b2f01e43
+Debug registry debug/generated/rho_mag: bc6daa1dede034fa
+Presentation registry debug/generated/rho_ratio: 2d5668e9c4be19e3
+Debug registry debug/generated/rho_ratio: 021c6a9205473048
+Presentation registry debug/generated/saturated: f10b4f7b0cc953da
+Debug registry debug/generated/saturated: 74fc4d3e84008260
+Presentation registry debug/generated/state: 81400f51e1676aab
+Debug registry debug/generated/state: 98447d19bcad8164
+Presentation registry debug/generated/t_dmin_step: eda65f3d6cf1ffdf
+Debug registry debug/generated/t_dmin_step: cde532dd38c7ab82
+Presentation registry debug/generated/t_end_step: 410a88a74c9537f4
+Debug registry debug/generated/t_end_step: 5c6391dd91227f23
+Presentation registry debug/generated/theta: 3dc608a0ed83ae39
+Debug registry debug/generated/theta: 690a54c9bc574552
+Presentation registry debug/generated/total_substeps: dc962ec7150e6d64
+Debug registry debug/generated/total_substeps: f2e3c33bbca67d81
+Presentation registry debug/generated/virial_ratio: bc569aa209931f5d
+Debug registry debug/generated/virial_ratio: 3478f37448661e92
+Presentation registry debug/live_shape: 7de0b57b6d321f7d
+Debug registry debug/live_shape: 91dad5a406d65d3c
+Presentation registry debug/reductions/masses_ternary: f93110475bbe282e
+Debug registry debug/reductions/masses_ternary: 56972d2a980d56f3
+Presentation registry debug/reductions/n_dircos: 1ea04d023053537e
+Debug registry debug/reductions/n_dircos: 0d6f5990befc6f57
+Presentation registry debug/reductions/p_dircos: 96d5c3c0f2125a87
+Debug registry debug/reductions/p_dircos: f87a76716f9b5f3c
+Presentation registry debug/reductions/p_sh_dircos: 9bcbc5263e094b9f
+Debug registry debug/reductions/p_sh_dircos: 556234e3cafa3a4e
+Presentation registry debug/reductions/r_dircos: 17cfcf2d31f02ce1
+Debug registry debug/reductions/r_dircos: 5d07ea0ba583d63a
+Presentation registry debug/reductions/r_sh_dircos: 2738010dbd803d95
+Debug registry debug/reductions/r_sh_dircos: c7c790bb15a795fc
+Presentation registry debug/s_ancestor_gap: b1339e899525dbae
+Debug registry debug/s_ancestor_gap: b53978c9cd122fc1
+Presentation registry debug/s_cache_age: 5b5209e1ce5bb5de
+Debug registry debug/s_cache_age: aaea4ae345aaf2b9
+Presentation registry debug/s_coherence: 010731a8586e928d
+Debug registry debug/s_coherence: 7ae5fe16b5a97d70
+Presentation registry debug/s_depth: 4e7bcb4b99da86c4
+Debug registry debug/s_depth: f30db97c9bbebaa3
+Presentation registry debug/s_impurity: a81953dbb1c4868a
+Debug registry debug/s_impurity: b27ecda80d34e73b
+Presentation registry debug/s_priority: 4d272cd0da75cfa9
+Debug registry debug/s_priority: ad290c04c9ee3664
+Presentation registry debug/s_spread: 9fd7f0dcc29a4659
+Debug registry debug/s_spread: 9459dc9812ce72de
+Presentation registry debug/s_state: acbc67fae3034b72
+Debug registry debug/s_state: 3f095a68788b2e25
+Presentation registry debug/s_suspect: 5e368e085e1c5bb1
+Debug registry debug/s_suspect: 9e40d42c1742775c
+Presentation registry debug/word/hash: e87ac4aaffe964db
+Debug registry debug/word/hash: 3fc7880d5077aeae
+Presentation registry debug/word/reduced_length: 554ee60aba713806
+Debug registry debug/word/reduced_length: aaeaa09683cb6155
+Presentation registry debug/word/symbol_at_k: ec796abcafd49a21
+Debug registry debug/word/symbol_at_k: 80f8dcbac99e2a70
+Presentation registry debug/word/truncated: 8290fa13df33128d
+Debug registry debug/word/truncated: 950a963c182a9410
+Presentation registry math/add: 2ffa5b01c71c60ec
+Debug registry math/add: 2109fe610f9204dd
+Presentation registry math/clamp: 9aa88e09a30826f7
+Debug registry math/clamp: 6b2bbecdd64b988e
+Presentation registry math/compose_oklch: aa70dce6b0927ecc
+Debug registry math/compose_oklch: fe9fa9759470a533
+Presentation registry math/compose_rgb: 6f9dccf4156b1139
+Debug registry math/compose_rgb: b6b9d792bcc70d08
+Presentation registry math/maximum: c501a3a0fe5ac59b
+Debug registry math/maximum: ec43f8c02e35d83a
+Presentation registry math/minimum: 2bcf3dbe711add61
+Debug registry math/minimum: 70e4968c4ad3bb24
+Presentation registry math/mix: 5af14c01c33850dc
+Debug registry math/mix: 814598c37aac4699
+Presentation registry math/multiply: e7f44b7d4be9d6a6
+Debug registry math/multiply: e48901d29e907cc3
+Presentation registry math/one_minus: 08a4909cdf121a61
+Debug registry math/one_minus: 3e3f84f364c6fc86
+Presentation registry math/power: e763a3c26dac1b75
+Debug registry math/power: 21740aa0fd79bcaa
+Presentation registry math/remap: 427c78b5004fff0f
+Debug registry math/remap: e7dc8e00119312aa
+Presentation registry math/step: 914caae4d08ebe74
+Debug registry math/step: 075575b4741f34a1
+Presentation registry math/subtract: 4893d7e2ce827bce
+Debug registry math/subtract: 55eb8c4e320e64a3
+Presentation registry recolour/edge_line: 01b79a6e6b07da29
+Debug registry recolour/edge_line: 0715a1fa3b1df3b3
+Presentation registry recolour/fallback_tint: 877e46d137fe827b
+Debug registry recolour/fallback_tint: 95c80009a2c29053
+Presentation registry recolour/field_styles: 51ce1b13955c736e
+Debug registry recolour/field_styles: df1faeaac5b124e2
+Presentation registry recolour/pending_hatch: 281d6a559829e730
+Debug registry recolour/pending_hatch: 2af31fd8a1924f96
+Presentation registry source/field: c9049418025d6f5e
+Debug registry source/field: e31ba7217e9077e2
+Presentation registry source/zero: fb503ed21ffde764
+Debug registry source/zero: 0eb54bb5b4c62024
+Presentation registry value/value_ramp: ba85128178d3cc23
+Debug registry value/value_ramp: 88fb03cdbce2838e
+Presentation field S: f3b9c00ac6efa201
+Debug field S: 345af8438a2575dd
+Presentation field theta: 352110d3aaec1e9e
+Debug field theta: b16e9af876fd4ba6
+Presentation field mean_y: 175a5c75061d9513
+Debug field mean_y: 31e548688ccae2ad
+Presentation field C_ty: a60668c75e239d93
+Debug field C_ty: 1ca23d209ea7c8c5
+Presentation field E_0: 3c77e7c485c24a62
+Debug field E_0: 8bb0d9b95f3cddca
+Presentation field Lz_0: 280b4d1629edc00f
+Debug field Lz_0: 61b69f252f2c23e9
+Presentation field state: c9049418025d6f5e
+Debug field state: e31ba7217e9077e2
+Presentation field detail: 4aac262bc7f36503
+Debug field detail: 55d829cadad9022c
+Presentation field saturated: 5e640a23cee692f3
+Debug field saturated: 1bede523d1d5f011
+Presentation field dmin_pair: 43e778a6b0421e55
+Debug field dmin_pair: ecf7fa3ae8e86381
+Presentation field last_symbol: c1bb439ca1b24a19
+Debug field last_symbol: 8ad67e8eabbbc461
+Presentation field I_max: 711088f5a37ea654
+Debug field I_max: 46c50420026bb4cc
+Presentation field departed: 5a8a49a9e1a87b71
+Debug field departed: 1d76775c3af80ae1
+Presentation field d_min: 4191f6581f6e15a3
+Debug field d_min: 9316db4964317357
+Presentation field dE_max: 615060f8bd3a2e21
+Debug field dE_max: aad02d3dc77d2ce7
+Presentation field dLz_max: 9ce22f25c0cfa28a
+Debug field dLz_max: e821340fb03386f6
+Presentation field t_end_step: fda64533ab2e3ca4
+Debug field t_end_step: e95a29f3e1464c14
+Presentation field t_dmin_step: 3aad7a6e5328b05f
+Debug field t_dmin_step: d58c6cde5fa5cc95
+Presentation field total_substeps: 15d3e49b3571ec0c
+Debug field total_substeps: 185da94b5f3b8620
+Presentation field budget_exhausted: 081882b01c20d19f
+Debug field budget_exhausted: 2e5629e23fe16691
+Presentation field floor_hits: 2bdf00a042aa366b
+Debug field floor_hits: d2d0ab6befee9e57
+Presentation field cap_hits: bf5c621a76eaf8b1
+Debug field cap_hits: 09349db8a01a534d
+Presentation field dE_reg_final: 511b12028a2555ef
+Debug field dE_reg_final: 62f1d8bba0ae2f4d
+Presentation field dE_reg_max: ddcc7b05e4dae799
+Debug field dE_reg_max: 46333240cdd39c33
+Presentation field closure_min: 07408bdc37e491fe
+Debug field closure_min: 3da3cdbc510321e4
+Presentation field closure_step: 6a7cde1f247c5abc
+Debug field closure_step: 43194aae000f95ee
+Presentation field coll_floor: e53d6182e25af53a
+Debug field coll_floor: 11687e81b8227e92
+Presentation field ftle: ac732c9e7e0e6019
+Debug field ftle: 59f42ffdf564adbb
+Presentation field ftle_valid: 494c50add8a9ecaa
+Debug field ftle_valid: e7351f66ab4a314a
+Presentation field diffusion: 5c49dd5a90c46750
+Debug field diffusion: e5afb7797744e266
+Presentation field diffusion_slope_valid: 3cc8540aabf24b68
+Debug field diffusion_slope_valid: 8ae58efc475bdf36
+Presentation field total_substeps_log2: 0f365dab8b9697de
+Debug field total_substeps_log2: 66ed8d32a6da4e44
+Presentation field t_end_fraction: c5a28dffb31c3c61
+Debug field t_end_fraction: 17d55f9b7bb92185
+Presentation field t_dmin_fraction: 74e355ebc0220214
+Debug field t_dmin_fraction: c017137235e4d872
+Presentation field orbit_count: 3e317a3038453d8b
+Debug field orbit_count: a255866156e2fc0f
+Presentation field retrograde: 208481ccc69b7ad6
+Debug field retrograde: 223e9bddf44996fe
+Presentation field is_resolved_outcome: 97a614d899617754
+Debug field is_resolved_outcome: 3b7e601a63de8986
+Presentation field is_running: e686e2fd21b53096
+Debug field is_running: 7d9716a0ad1fd88e
+Presentation field is_failed: e204a572af395cb2
+Debug field is_failed: 209e8134d74265b0
+Presentation field is_finished: 51a7ef9a615d14eb
+Debug field is_finished: ffcfda750d0c2cf5
+Presentation field ensemble_spread: 8861734f9b1fe53c
+Debug field ensemble_spread: bfd487eb9cd7d344
+Presentation field energy_drift: 7a3961b02a711e1f
+Debug field energy_drift: cad7e0d654a32679
+Presentation field Lz_drift: 986b71ba8fc99cae
+Debug field Lz_drift: 6f51a836cfd00eea
+Presentation field n: 54760d5f2dfa4504
+Debug field n: 95cb0906f2633496
+Presentation ramp S colour: 6d32a45cc1b33b9c
+Debug ramp S colour: 4aca9227601ec3f1
+Presentation ramp S value: 409961184a2dc7ff
+Debug ramp S value: 1cef2af1fa9d72b6
+Presentation ramp theta colour: 4f3f1923e96319cc
+Debug ramp theta colour: 62a1d4a20e938ec5
+Presentation ramp theta value: 9b8c3b15826b94a6
+Debug ramp theta value: da6a870fa1413d07
+Presentation ramp mean_y colour: 8cc8276a9904576d
+Debug ramp mean_y colour: 9ec820c266f87112
+Presentation ramp mean_y value: 9f34c87dfe2bd420
+Debug ramp mean_y value: 5d5b5b7718b3f23f
+Presentation ramp C_ty colour: ec6b264f0437af1e
+Debug ramp C_ty colour: ff012e36c2ee8629
+Presentation ramp C_ty value: 2a8cfb8d75e26b25
+Debug ramp C_ty value: 5f9a7f772538b3d8
+Presentation ramp E_0 colour: b31fafeb7bb22889
+Debug ramp E_0 colour: 1b22dfb31eca7144
+Presentation ramp E_0 value: 401af247c62121ed
+Debug ramp E_0 value: 11dc28de2d5fbca8
+Presentation ramp Lz_0 colour: 1e724bee0c255ec2
+Debug ramp Lz_0 colour: 989f1f2230730851
+Presentation ramp Lz_0 value: e67bf5668e49d5f7
+Debug ramp Lz_0 value: e54c2cc392ad8a32
+Presentation ramp total_substeps colour: 1cca953d47663c9c
+Debug ramp total_substeps colour: d3524e71a47f52df
+Presentation ramp total_substeps value: c6734f8d662add2e
+Debug ramp total_substeps value: f0b9c5204b7da45d
+Presentation ramp closure_min colour: ecc1deb506f871e8
+Debug ramp closure_min colour: 3e432552b608111d
+Presentation ramp closure_min value: 9e0f8f66a92fe945
+Debug ramp closure_min value: 074584d055b12964
+Presentation ramp closure_step colour: 36cdd75e0285cc70
+Debug ramp closure_step colour: 86ce17c66d30e98f
+Presentation ramp closure_step value: 6f3cdec2a9188178
+Debug ramp closure_step value: cdf6a2074aa675b3
+Presentation ramp I_max colour: b776b54322bdf91c
+Debug ramp I_max colour: dd8f4dcea08ba6fb
+Presentation ramp I_max value: 7c1bcacfaeedcd52
+Debug ramp I_max value: ba61311461f8d537
+Presentation ramp d_min colour: 784cf73ec34ffb2f
+Debug ramp d_min colour: abb9311faf48b720
+Presentation ramp d_min value: 17a9e03a85f9a0e1
+Debug ramp d_min value: 89b150b8672880de
+Presentation ramp dE_max colour: 455ea9f1046ccb20
+Debug ramp dE_max colour: ac22dc49e339eb31
+Presentation ramp dE_max value: 1ac03b11cc9fafcc
+Debug ramp dE_max value: 341882b163cd6cc7
+Presentation ramp dLz_max colour: c0821e6606fc3713
+Debug ramp dLz_max colour: 8cefd3fc26c83eb8
+Presentation ramp dLz_max value: bc08f5b33a3b80d0
+Debug ramp dLz_max value: ff9c440adf2f6b83
+Presentation ramp floor_hits colour: c93df02d87e7f488
+Debug ramp floor_hits colour: c3e880b627d77a89
+Presentation ramp floor_hits value: aefc5182b0de86e3
+Debug ramp floor_hits value: 181448a4decb778e
+Presentation ramp cap_hits colour: af7d7e60625520d6
+Debug ramp cap_hits colour: 850cfb772f3d836b
+Presentation ramp cap_hits value: 2aa872ea55743fcb
+Debug ramp cap_hits value: a0f5bce9e95a4736
+Presentation ramp dE_reg_max colour: aa8feca345d34436
+Debug ramp dE_reg_max colour: a11bfedcda76984b
+Presentation ramp dE_reg_max value: 197eda059c51e2ef
+Debug ramp dE_reg_max value: d1ab24a604272c78
+Presentation ramp t_end_step colour: 1fe4039278f3335f
+Debug ramp t_end_step colour: e019a61ed8001a30
+Presentation ramp t_end_step value: 44fb51de9b92f033
+Debug ramp t_end_step value: 26e1300c978a99ea
+Presentation ramp t_dmin_step colour: 47c74b07b444dbb5
+Debug ramp t_dmin_step colour: d6e08c9859f5bd92
+Presentation ramp t_dmin_step value: e18a4abbd62d440f
+Debug ramp t_dmin_step value: 14ac76a1aeee57b2
+Presentation ramp coll_floor colour: ef2939dd2bbb010f
+Debug ramp coll_floor colour: 9b7f41ca8ea817e4
+Presentation ramp coll_floor value: 4dee38a7bb303faf
+Debug ramp coll_floor value: c19bc1caf7ea0276
+Presentation ramp ftle colour: 021e6c9fbda0a7ac
+Debug ramp ftle colour: 89bad89504f0acf5
+Presentation ramp ftle value: 2277d82d587b1539
+Debug ramp ftle value: 38eccfc00df0c19a
+Presentation ramp energy_drift colour: 03e05ce18242c52b
+Debug ramp energy_drift colour: e452a783f4ebf326
+Presentation ramp energy_drift value: ee4f7dd6f64a21fd
+Debug ramp energy_drift value: 7325bbeaf470bdda
+Presentation ramp Lz_drift colour: 2555b821950a7154
+Debug ramp Lz_drift colour: e6b02ba821d641fb
+Presentation ramp Lz_drift value: 113641d68be79f16
+Debug ramp Lz_drift value: 1e18600e17b38fff
+Presentation ramp diffusion colour: 06744c23624f9eea
+Debug ramp diffusion colour: b231b2c4f8cdb0bb
+Presentation ramp diffusion value: a945e805594f10a9
+Debug ramp diffusion value: ebc9b4cdb988ff54
+Presentation ramp m0 colour: 12d9e60f81a1b579
+Debug ramp m0 colour: 8def1b6f0059b80a
+Presentation ramp m0 value: 21d15b57b05096be
+Debug ramp m0 value: 7cdacd03e1cd2d55
+Presentation ramp m1 colour: cb13933de5f52d9e
+Debug ramp m1 colour: 3a013857b24d436d
+Presentation ramp m1 value: f45f962ed46aad60
+Debug ramp m1 value: a4c4f9e8f255c6cb
+Presentation ramp m2 colour: c9d169c56ecdaa3b
+Debug ramp m2 colour: 7780204ea3049040
+Presentation ramp m2 value: 161c33762e7784b2
+Debug ramp m2 value: 8dc2207f5e0c172d
+Presentation ramp q_mass colour: 9f97c34b849aa434
+Debug ramp q_mass colour: 221542e6f7589ed3
+Presentation ramp q_mass value: aad0f8da7c29ccd0
+Debug ramp q_mass value: 9c2678419aaab2f7
+Presentation ramp rho_mag colour: e4336a5242c4931b
+Debug ramp rho_mag colour: 20767292bb142c66
+Presentation ramp rho_mag value: 5363bc9ea5051bbe
+Debug ramp rho_mag value: e92047cb8988bb81
+Presentation ramp lambda_mag colour: b0314b8bb594f45f
+Debug ramp lambda_mag colour: e36c05819f0661c8
+Presentation ramp lambda_mag value: f6226412dad688e2
+Debug ramp lambda_mag value: 453c8825d0300a8d
+Presentation ramp rho_ratio colour: ea7cdf2be79312af
+Debug ramp rho_ratio colour: f879a5c74e7ba71e
+Presentation ramp rho_ratio value: a9db4d06ccd8e4ae
+Debug ramp rho_ratio value: 87022c2bf7534827
+Presentation ramp rho_angle colour: 79ca104a2a729ad6
+Debug ramp rho_angle colour: 18bb152641782843
+Presentation ramp rho_angle value: dd24c94ba08edfdb
+Debug ramp rho_angle value: 845f21a88850a39e
+Presentation ramp K_0 colour: af246cabeea8b748
+Debug ramp K_0 colour: 64d2a4fe08651129
+Presentation ramp K_0 value: 2b5fe25ffcd4cb9e
+Debug ramp K_0 value: af5d8aa97c1018e9
+Presentation ramp V_0 colour: d7da301ddc6639ca
+Debug ramp V_0 colour: ad61c869e013584f
+Presentation ramp V_0 value: 71200cf33ca38285
+Debug ramp V_0 value: d654891dbb2a6c62
+Presentation ramp virial_ratio colour: bf34d742f1644ab5
+Debug ramp virial_ratio colour: 2fdc4f86f152d162
+Presentation ramp virial_ratio value: 61eb2138cacf3c42
+Debug ramp virial_ratio value: ab954e4868acc101
+Presentation ramp r_min_pair_0 colour: 85255b9e2da5606b
+Debug ramp r_min_pair_0 colour: 12cf15f1f74005c8
+Presentation ramp r_min_pair_0 value: 8abad44182964b34
+Debug ramp r_min_pair_0 value: 269aeb63b221b9f9
+Presentation ramp payload colour: 82a975877c156422
+Debug ramp payload colour: 3428367684053e17
+Presentation ramp payload value: c3a312b524d09325
+Debug ramp payload value: 36a738f21a2cd210
+Presentation ramp length colour: 303f485c587054a9
+Debug ramp length colour: 57bb25f7125b018e
+Presentation ramp length value: 45df7016b796e001
+Debug ramp length value: f6775bbc1ad17de4

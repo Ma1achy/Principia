@@ -1005,7 +1005,7 @@ pub struct ReductionMember {
 /// positional), the latch `running_max_divergence` (per footprint, R-99) and the conditional `spread_t_end` ("not yet
 /// included"). §3.7's one row `` `escape_time_min` / `_max` ``, typed `f16 × 2`, is its two members, each f16.
 /// `n_unresolved`, the count of the quad's unresolved footprints, latched ones included (the latch's verdict, R-142),
-/// is u16 like `valid_sample_count` (R-315). `class_histogram`'s bins are u32 (R-410).
+/// is u16 like `valid_sample_count` (R-315). `n_seam`, the quad's seam-flagged footprints (at most N²), is u16 too. `class_histogram`'s bins are u32 (R-410).
 pub const QUAD_REDUCTION: &[ReductionMember] = &[
     reduction("level", "u8", "Identity"),
     reduction("class_histogram[N]", "u32 × N", "Outcome"),
@@ -1023,6 +1023,7 @@ pub const QUAD_REDUCTION: &[ReductionMember] = &[
     reduction("running_mean_divergence", "f32", "Temporal accumulators"),
     reduction("first_divergence_t", "f32", "Temporal accumulators"),
     reduction("n_unresolved", "u16", "Temporal accumulators"),
+    reduction("n_seam", "u16", "Temporal accumulators"),
     reduction("suspect_fraction", "f16", "Validity and diagnostics"),
     reduction("saturated_fraction", "f16", "Validity and diagnostics"),
     reduction("valid_sample_count", "u16", "Validity and diagnostics"),
