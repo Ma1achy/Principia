@@ -22,3 +22,8 @@
 
 ## Notes
 - What to try: on `cargo run -p gui --features mock`, build a pair the table refuses, and read the Domain preview.
+- Built: each axis's warp and extension, the pair map, hold `E` and hold `L_z`; a saved preset keeps them bit for bit;
+  the Domain preview's line reads the validator's refusal (name and text) or its labels.
+- Not built: the exponential pair map (the engine has none), a per-axis held quantity, a numerical axis's seam drawn, a
+  quick render or Apply for a pair that lowers to the CPU batch (the builder draws registered charts and latent planes
+  only).

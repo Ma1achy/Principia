@@ -19,6 +19,7 @@ use crate::keyboard::scopes::{Adjust, Scope, ScopeId, ScopeTree, StepKind};
 use crate::windows::{note, Keys};
 
 pub mod axes;
+pub mod composition;
 pub mod domain_preview;
 pub mod footer;
 pub mod presets;
@@ -78,6 +79,8 @@ pub struct Draft {
     pub scales: [f64; 2],
     /// The slice centre the chart is held at.
     pub z0: Latent,
+    /// What is composed over the two axes: warps, extensions, the pair map, the holds.
+    pub composition: chart_preview::Composition,
     /// The presets.
     pub presets: Vec<Preset>,
     /// The preset chosen, by index.
@@ -108,6 +111,7 @@ impl Default for Draft {
             axes: first.axes.clone(),
             scales,
             z0: first.home.base,
+            composition: first.composition.clone(),
             presets,
             preset: Some(0),
             edited: false,
@@ -128,6 +132,7 @@ impl Draft {
         self.axes = [latent(&plane.q1), latent(&plane.q2)];
         self.scales = presets::scales_of(plane);
         self.z0 = plane.z0;
+        self.composition = chart_preview::Composition::default();
         self.preset = self.presets.iter().position(|p| {
             p.axes
                 .iter()
@@ -162,6 +167,7 @@ impl Draft {
         };
         chart_preview::Draft {
             axes: [axis(0, plane.q1), axis(1, plane.q2)],
+            composition: self.composition.clone(),
             z0: self.z0,
         }
     }
@@ -189,6 +195,11 @@ impl Draft {
         chart_preview::build(&self.engine(), self.around())?;
         if self.axes.iter().any(|a| a.kind != Kind::Latent) {
             return Err("the engine applies latent directions only".to_owned());
+        }
+        // Don't send a composed pair as its plain plane: the lowering of a latent pair takes no extension or hold, so
+        // the plane applied would not be the chart the preview shows.
+        if self.composition != chart_preview::Composition::default() {
+            return Err("the engine applies latent directions only, plain".to_owned());
         }
         let Plane { q1, q2, .. } = self.plane();
         Ok(basis_edit((q1, q2)))
@@ -236,6 +247,7 @@ pub fn register(tree: &mut ScopeTree) {
             Scope::control(a.neighbourhood, "neighbourhood"),
         );
     }
+    composition::register(tree, WINDOW);
     tree.register(Some(WINDOW), Scope::group(APPLY_SECTION, "Revert · Apply"));
     tree.register(Some(APPLY_SECTION), Scope::control(REVERT, "Revert"));
     tree.register(Some(APPLY_SECTION), Scope::control(APPLY, "Apply"));
@@ -261,6 +273,10 @@ pub fn activate(id: &str, draft: &mut Draft, plane: &Plane, edits: &mut Vec<SetF
             return;
         }
     }
+    if composition::activate(id, &mut draft.composition) {
+        draft.edited = true;
+        return;
+    }
     match id {
         SAVE => draft.save(),
         DUPLICATE => draft.duplicate(),
@@ -280,6 +296,10 @@ pub fn activate(id: &str, draft: &mut Draft, plane: &Plane, edits: &mut Vec<SetF
 
 /// The arrows on a value, in interaction mode, kept in its span.
 pub fn adjust(adjust: &Adjust, draft: &mut Draft) {
+    if composition::adjust(adjust, &mut draft.composition) {
+        draft.edited = true;
+        return;
+    }
     for a in 0..2 {
         if axes::adjust(adjust, a, &mut draft.axes[a]) {
             draft.edited = true;
@@ -372,6 +392,9 @@ pub fn show(
         }
     }
     draft.time_click = time_rows(ui, keys, view.time_axis).or(draft.time_click.take());
+    if composition::show(ui, keys, &mut draft.composition, &mut clicked) {
+        draft.edited = true;
+    }
     let engine = draft.engine();
     let around = draft.around();
     draft.domain.update(&engine, around);
@@ -403,6 +426,9 @@ pub fn show(
     ui.add(egui::Label::new(RichText::new(format!("boundary  {boundary}")).monospace()).wrap());
     ui.label(
         RichText::new(format!("forbidden in view  {:.0}%", draft.domain.percent())).monospace(),
+    );
+    ui.add(
+        egui::Label::new(RichText::new(composition::line(&draft.domain.why)).monospace()).wrap(),
     );
     ui.label(RichText::new(quick_render::label()).monospace().weak());
     if let Err(why) = &draft.domain.built {
