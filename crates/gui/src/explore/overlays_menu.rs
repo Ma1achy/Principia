@@ -195,7 +195,7 @@ pub fn register(tree: &mut ScopeTree) {
     tree.register(Some(MENU), Scope::control(ALL_OFF.0, ALL_OFF.1));
     tree.register(Some(MENU), Scope::control(SAVE_DEFAULT.0, SAVE_DEFAULT.1));
     tree.register_shortcut(
-        "Alt+1 … Alt+0, Alt+Shift+1 … 5",
+        "Alt+1 … Alt+0, Alt+Shift+1 … 6",
         "toggle an overlay, in Overlays ▾'s order",
     );
 }

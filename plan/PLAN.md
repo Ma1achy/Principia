@@ -196,10 +196,10 @@ computed axes. Every chart is a registered map. Each piece lands with its contro
 - On the real engine: the Decoder window's Apply re-integrating, the Chart builder's read-only links, and the warp
   previews (TASK-M8-52)
 - Past the square with the controls shown: pan and zoom past [0,1]², drawn with no gaps, every interaction working
-  there, a repeat resolving to its canonical system, the ✕ and the round trip (TASK-M8-55). Built: no limit on pan or
-  zoom-out from any control (the zoom row's box and slider), and the Overlays › Chart outline of the primary square;
-  not built: the repeat label and canonical readout, the ✕ and "not a system" readout, the unwrapped view-state centre
-  and the export round trip
+  there, a repeat resolving to its canonical system, the ✕ and the round trip (TASK-M8-55). Built: the zoom row's box and slider no
+  longer clamp, and the Overlays › Chart outline of the primary square (the anchor plane's [0,1]²); not built: the repeat
+  label and canonical readout, the ✕ and "not a system" readout, the unwrapped view-state centre and the export round
+  trip, and the navigation, no-gaps and pick tests past the square
 - The state map in Explore: the legend and its ring, never a gap past the square, copies as the canonical sample
   and the scheduler's firewall (TASK-M8-66)
 - The initial-condition constructor's shape sphere: every point of both halves reachable, the drag across the
