@@ -13,7 +13,6 @@
 //! own spread. Where that spread exceeds the 2% being judged, the verdict is [`Verdict::Unresolved`], never a ratio
 //! read through the noise.
 
-use engine::contract::fast_math::FastMath;
 use engine::decode_dispatch::DecodeStage;
 use kernel::chart::mixed::{Alpha, ZMu1};
 use kernel::chart::warp::AxisWarp;
@@ -180,11 +179,12 @@ pub fn verdict(r: &Reading) -> Verdict {
     }
 }
 
-/// Times every arm on `h` from `wgsl` over a [`SIDE`]-square grid, [`ROUNDS`] rounds, each arm at [`REPEATS`] and twice
-/// that many dispatches, the arms' order rotated each round.
-pub fn measure(h: &GpuHarness, wgsl: &str) -> Result<Times, String> {
-    let stage = DecodeStage::<MixedMu1AlphaDefaults>::new(h.device(), wgsl, FastMath::default())
-        .map_err(|e| e.to_string())?;
+/// Times every arm on `h` through `stage` over a [`SIDE`]-square grid, [`ROUNDS`] rounds, each arm at [`REPEATS`] and
+/// twice that many dispatches, the arms' order rotated each round.
+pub fn measure(
+    h: &GpuHarness,
+    stage: &DecodeStage<MixedMu1AlphaDefaults>,
+) -> Result<Times, String> {
     let uv = grid(SIDE);
     let time = |arm: Arm, repeats: u32| {
         stage

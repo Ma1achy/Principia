@@ -42,9 +42,10 @@
 //! `atan2` are not correctly rounded); the branches are decided before them (`kernel::canon`'s note) and do not.
 
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use engine::contract::fast_math::FastMath;
-use engine::decode_dispatch::{canonicalise_gpu, DecodeStage};
+use engine::decode_dispatch::{CanonStage, DecodeStage};
 #[cfg(feature = "controls")]
 use kernel::canon::LambdaSigns;
 use kernel::canon::{canonicalise, inertia, Canonical};
@@ -68,13 +69,29 @@ fn wgsl() -> String {
         .expect("target/spirv/kernel.wgsl: run `cargo xtask build-kernel` first")
 }
 
-fn harness() -> GpuHarness {
-    GpuHarness::new().expect("a GPU device")
+/// The device every test in this binary dispatches on, opened once.
+fn harness() -> &'static GpuHarness {
+    static HARNESS: OnceLock<GpuHarness> = OnceLock::new();
+    HARNESS.get_or_init(|| GpuHarness::new().expect("a GPU device"))
 }
 
-/// The GPU's `C` of `ics`.
+/// `C`'s pipeline on [`harness`], compiled once. Don't build it per dispatch (`canonicalise_gpu`): compiling the
+/// kernel's module is most of a test's time, and a test dispatches many times.
+fn canon_stage() -> &'static CanonStage {
+    static STAGE: OnceLock<CanonStage> = OnceLock::new();
+    STAGE.get_or_init(|| {
+        CanonStage::new(harness().device(), &wgsl(), FastMath::default()).expect("C's pipeline")
+    })
+}
+
+/// The GPU's `C` of `ics`, on [`harness`].
 fn gpu(h: &GpuHarness, ics: &[Ic<f32>]) -> Vec<Canonical<f32>> {
-    canonicalise_gpu(h.device(), h.queue(), &wgsl(), ics, FastMath::default())
+    assert!(
+        std::ptr::eq(h, harness()),
+        "gpu() dispatches on the shared device, and `h` is another"
+    );
+    canon_stage()
+        .dispatch(h.device(), h.queue(), ics)
         .expect("the canonicalise dispatch")
 }
 
@@ -262,7 +279,7 @@ fn canonicaliser_mirror_tie() {
     let states: Vec<Ic<f32>> = cases32.iter().map(|a| tie(*a)).collect();
     let cpu32: Vec<Canonical<f32>> = states.iter().map(canonicalise).collect();
     check_tie(&cases32, &cpu32, "CPU-f32");
-    let (first, second) = (gpu(&h, &states), gpu(&h, &states));
+    let (first, second) = (gpu(h, &states), gpu(h, &states));
     check_tie(&cases32, &first, "GPU-f32");
     for (k, (g, c)) in first.iter().zip(&cpu32).enumerate() {
         assert_eq!(
@@ -293,7 +310,7 @@ fn canonicaliser_mirror_tie() {
         })
         .collect();
     let narrow_turns: Vec<Ic<f32>> = turns.iter().map(narrow).collect();
-    let (first, second) = (gpu(&h, &narrow_turns), gpu(&h, &narrow_turns));
+    let (first, second) = (gpu(h, &narrow_turns), gpu(h, &narrow_turns));
     let cpu_turns: Vec<Canonical<f32>> = narrow_turns.iter().map(canonicalise).collect();
     for (k, x) in turns.iter().enumerate() {
         assert_eq!(
@@ -567,7 +584,7 @@ fn sweep_states() -> (Vec<Ic<f32>>, [usize; 4]) {
 fn canonicaliser_seam_sweep() {
     let h = harness();
     let (states, [tau, sub, range, end]) = sweep_states();
-    let g = gpu(&h, &states);
+    let g = gpu(h, &states);
     let c: Vec<Canonical<f32>> = states.iter().map(canonicalise).collect();
     check_branches(&g, &c, "seam state");
     let seam = &c[..SWEEP];
@@ -801,7 +818,7 @@ fn check_cases(a: &[u32], b: &[u32], what: &str) {
 fn canonicaliser_seam_sweep_beta() {
     let h = harness();
     let states = beta_states();
-    let g = gpu(&h, &states);
+    let g = gpu(h, &states);
     let c: Vec<Canonical<f32>> = states.iter().map(canonicalise).collect();
     let word = |x: &Canonical<f32>| x.signs.word();
     check_cases(
@@ -1009,7 +1026,7 @@ fn check_scales(h: &GpuHarness, cpu: fn(&Ic<f32>) -> bool) -> usize {
 #[test]
 fn canonicaliser_scale_invariance() {
     let h = harness();
-    let below = check_scales(&h, lower);
+    let below = check_scales(h, lower);
     let total = GENERIC_STATES + free_fall_states().len();
     assert!(
         below > 0 && below < total,
@@ -1027,7 +1044,7 @@ negative_control!(
     "a CPU C with the mirror step left in puts λ̃_y below −δ_λ on the other side and must fail",
     expected = "GPU-f32 and CPU-f32 put λ̃_y on different sides at scale",
     {
-        check_scales(&harness(), |x| below(&mirror_left_in(canonicalise(x))));
+        check_scales(harness(), |x| below(&mirror_left_in(canonicalise(x))));
     }
 );
 
@@ -1128,7 +1145,7 @@ fn check_hierarchy(outs: Outs, name: &str) -> usize {
 #[test]
 fn canonicaliser_hierarchy() {
     let h = harness();
-    let kept = check_hierarchy(&|states| gpu(&h, states), "GPU-f32");
+    let kept = check_hierarchy(&|states| gpu(h, states), "GPU-f32");
     eprintln!(
         "canonicaliser_hierarchy: ratios {RATIOS:?}, 2000 states each at the retired deadband's edge (on +x and turned) \
          and at −2δ_λ; GPU-f32 takes CPU-f32's guard, skip and select on every one and keeps λ̃_y negative on all \
@@ -1246,7 +1263,7 @@ fn check_hierarchy_edge(outs: Outs, name: &str) -> (usize, usize) {
 #[test]
 fn canonicaliser_hierarchy_edge() {
     let h = harness();
-    let (n, kept) = check_hierarchy_edge(&|states| gpu(&h, states), "GPU-f32");
+    let (n, kept) = check_hierarchy_edge(&|states| gpu(h, states), "GPU-f32");
     eprintln!(
         "canonicaliser_hierarchy_edge: ratios 2^{EDGE_RATIOS:?}, on +x and turned, {n} states within 30 f32 steps of \
          the retired deadband's edge; GPU-f32 takes CPU-f32's guard, skip and select on every one and keeps λ̃_y \
@@ -1371,7 +1388,7 @@ fn canonicaliser_canonicalise_order() {
             cases.push((j, k, g, x, y));
         }
     }
-    let gpu_out = gpu(&h, &inputs);
+    let gpu_out = gpu(h, &inputs);
     let (mut w64, mut w32) = (0.0f64, 0.0f64);
     for (n, (j, k, g, x, y)) in cases.iter().enumerate() {
         let at = format!("representative {j}, gauge {k} {g:?}");
@@ -1489,7 +1506,7 @@ fn canonicaliser_coincident_inner_pair() {
     let h = harness();
     let states = coincident();
     let narrow_states: Vec<Ic<f32>> = states.iter().map(narrow).collect();
-    let gpu_out = gpu(&h, &narrow_states);
+    let gpu_out = gpu(h, &narrow_states);
     for (k, x) in states.iter().enumerate() {
         let c64 = canonicalise(x);
         let at = format!("coincident state {k}");
@@ -1510,7 +1527,7 @@ fn canonicaliser_coincident_inner_pair() {
     // ρ = (±0, ±0) exactly, at I_in = 0 (RQ-296 holds C's state there; the guard and φ are R-13's and R-437's).
     let poles = signed_poles();
     let narrow_poles: Vec<Ic<f32>> = poles.iter().map(|(_, x)| narrow(x)).collect();
-    let gpu_poles = gpu(&h, &narrow_poles);
+    let gpu_poles = gpu(h, &narrow_poles);
     for (k, (name, x)) in poles.iter().enumerate() {
         for (backend, c) in [
             ("CPU-f64", canonicalise(x)),
@@ -1548,7 +1565,7 @@ fn canonicaliser_coincident_inner_pair() {
         let mut x = states[0];
         x.r[1] = [x.r[0][0] + off[0] * step, x.r[0][1] + off[1] * step];
         let c64 = canonicalise(&x);
-        let c32 = gpu(&h, &[narrow(&x)])[0];
+        let c32 = gpu(h, &[narrow(&x)])[0];
         assert!(!c64.clamped, "CPU-f64 raised lookup_clamped at ρ = {name}");
         assert!(!c32.clamped, "GPU-f32 raised lookup_clamped at ρ = {name}");
     }
@@ -1629,7 +1646,7 @@ fn canonicaliser_phi_signed_zero() {
     let h = harness();
     let states = signed_zero_rho();
     let narrowed: Vec<Ic<f32>> = states.iter().map(|(_, _, x)| narrow(x)).collect();
-    let gpu_out = gpu(&h, &narrowed);
+    let gpu_out = gpu(h, &narrowed);
     let mut worst = 0.0f64;
     for (k, (name, sign, x)) in states.iter().enumerate() {
         // The case is reached: step 2's `ρ_x`, formed as `C` forms it, is the zero the name gives, its sign included.
@@ -1738,7 +1755,7 @@ fn canonicaliser_noop_gpu() {
             .collect()
     };
     let decodes = run(&noop_batches());
-    let outs = gpu(&h, &decodes);
+    let outs = gpu(h, &decodes);
     let (mut worst, mut seam, mut clamped, mut off) = (0.0f64, 0, 0, 0.0f64);
     for (k, (x, c)) in decodes.iter().zip(&outs).enumerate() {
         let at = format!("GPU decode {k}");
@@ -1749,7 +1766,7 @@ fn canonicaliser_noop_gpu() {
     }
     assert!(seam > 0, "no GPU decode reached the λ̃_y = 0 seam");
     let wider = run(&wide_batches());
-    for (k, c) in gpu(&h, &wider).iter().enumerate() {
+    for (k, c) in gpu(h, &wider).iter().enumerate() {
         off = off.max(check_skip_gpu(c, &format!("wider GPU decode {k}")));
     }
     let info = h.adapter_info();
@@ -1804,7 +1821,7 @@ negative_control!(
     {
         let h = harness();
         let x = narrow(&representatives()[0]);
-        let mut c = gpu(&h, &[x])[0];
+        let mut c = gpu(h, &[x])[0];
         c.ic = kernel::canon::reflect(&c.ic, true);
         check_noop_gpu(&x, &c, "a mirrored output");
     }
@@ -1819,29 +1836,14 @@ negative_control!(
 ///
 /// Each test has a registered negative control.
 mod canonicaliser_families {
-    use std::path::Path;
 
-    use engine::contract::fast_math::FastMath;
-    use engine::decode_dispatch::canonicalise_gpu;
+    use super::{gpu, harness};
     use kernel::canon::{canonicalise, lambda_t_y, Canonical};
     use kernel::decode::Ic;
     use validation::decode_f32_eps::SplitMix;
-    use validation::gpu::GpuHarness;
     use validation::negative_control;
 
     const DELTA: f64 = 1e-12;
-
-    fn wgsl() -> String {
-        std::fs::read_to_string(
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/spirv/kernel.wgsl"),
-        )
-        .expect("target/spirv/kernel.wgsl: run `cargo xtask build-kernel` first")
-    }
-
-    fn gpu(h: &GpuHarness, ics: &[Ic<f32>]) -> Vec<Canonical<f32>> {
-        canonicalise_gpu(h.device(), h.queue(), &wgsl(), ics, FastMath::default())
-            .expect("the canonicalise dispatch")
-    }
 
     fn narrow(x: &Ic<f64>) -> Ic<f32> {
         Ic {
@@ -2060,11 +2062,11 @@ mod canonicaliser_families {
 
     #[test]
     fn canonicaliser_mirror_branches_agree() {
-        let h = GpuHarness::new().expect("a GPU device");
+        let h = harness();
         let mut failures = Vec::new();
         for (name, states) in families() {
             let cpu: Vec<Canonical<f32>> = states.iter().map(canonicalise).collect();
-            let g = gpu(&h, &states);
+            let g = gpu(h, &states);
             assert_eq!(g.len(), states.len(), "{name}: the GPU's count");
             let lower = cpu.iter().filter(|c| below(c)).count();
             let clamped = cpu.iter().filter(|c| c.clamped).count();
@@ -2127,9 +2129,9 @@ mod canonicaliser_families {
 
     #[test]
     fn canonicaliser_twice() {
-        let h = GpuHarness::new().expect("a GPU device");
+        let h = harness();
         for (name, states) in families() {
-            let (a, b) = (gpu(&h, &states), gpu(&h, &states));
+            let (a, b) = (gpu(h, &states), gpu(h, &states));
             twice(&a, &b).unwrap_or_else(|f| panic!("{name}: {f}"));
         }
     }
@@ -2139,9 +2141,9 @@ mod canonicaliser_families {
         "a second result differing in one notice must fail",
         expected = "two results",
         {
-            let h = GpuHarness::new().expect("a GPU device");
+            let h = harness();
             let states = generic(64, 83);
-            let a = gpu(&h, &states);
+            let a = gpu(h, &states);
             let mut b = a.clone();
             b[5].clamped = !b[5].clamped;
             twice(&a, &b).unwrap();
@@ -2271,7 +2273,7 @@ mod canonicaliser_families {
 
     #[test]
     fn canonicaliser_edge_range() {
-        let h = GpuHarness::new().expect("a GPU device");
+        let h = harness();
         let states = edge_states();
         let ics: Vec<Ic<f32>> = states.iter().map(|s| s.0).collect();
         let lower = states.iter().filter(|s| s.1).count();
@@ -2280,7 +2282,7 @@ mod canonicaliser_families {
             "the edge states: {} in range, {lower} below ρ̃",
             states.len()
         );
-        let g: Vec<bool> = gpu(&h, &ics).iter().map(below).collect();
+        let g: Vec<bool> = gpu(h, &ics).iter().map(below).collect();
         assert_eq!(g.len(), ics.len(), "the GPU's count");
         let cpu: Vec<bool> = ics.iter().map(|x| below(&canonicalise(x))).collect();
         let failures: Vec<String> = [("GPU-f32", &g), ("CPU-f32", &cpu)]
@@ -2323,29 +2325,14 @@ mod canonicaliser_families {
 ///
 /// Each test has a registered negative control.
 mod canonicaliser_edge_families {
-    use std::path::Path;
 
-    use engine::contract::fast_math::FastMath;
-    use engine::decode_dispatch::canonicalise_gpu;
+    use super::{gpu, harness};
     use kernel::canon::{canonicalise, Canonical};
     use kernel::decode::{decode, Ic, Latent};
     use kernel::generated::links::Defaults;
     use kernel::real::IeeeBits;
     use validation::decode_f32_eps::SplitMix;
-    use validation::gpu::GpuHarness;
     use validation::negative_control;
-
-    fn wgsl() -> String {
-        std::fs::read_to_string(
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/spirv/kernel.wgsl"),
-        )
-        .expect("target/spirv/kernel.wgsl: run `cargo xtask build-kernel` first")
-    }
-
-    fn gpu(h: &GpuHarness, ics: &[Ic<f32>]) -> Vec<Canonical<f32>> {
-        canonicalise_gpu(h.device(), h.queue(), &wgsl(), ics, FastMath::default())
-            .expect("the canonicalise dispatch")
-    }
 
     fn narrow(x: &Ic<f64>) -> Ic<f32> {
         Ic {
@@ -2571,11 +2558,11 @@ mod canonicaliser_edge_families {
 
     #[test]
     fn canonicaliser_skip_and_guard_branches_agree() {
-        let h = GpuHarness::new().expect("a GPU device");
+        let h = harness();
         let mut failures = Vec::new();
         let mut summary = Vec::new();
         for (name, ics) in families() {
-            let g = gpu(&h, &ics);
+            let g = gpu(h, &ics);
             assert_eq!(g.len(), ics.len(), "{name}: the GPU's count");
             let cpu: Vec<Canonical<f32>> = ics.iter().map(canonicalise).collect();
             let count = |f: fn(&Canonical<f32>) -> bool| cpu.iter().filter(|c| f(c)).count();
@@ -2603,10 +2590,10 @@ mod canonicaliser_edge_families {
      skip, so the comparison must fail",
     expected = "differ on",
     {
-        let h = GpuHarness::new().expect("a GPU device");
+        let h = harness();
         let edge = edge_states();
         let ics = [edge[2].0];
-        let g = gpu(&h, &[edge[3].0]);
+        let g = gpu(h, &[edge[3].0]);
         let cpu = [canonicalise(&ics[0])];
         branches("swapped", &ics, &cpu, &g).unwrap();
     }
@@ -2653,11 +2640,11 @@ mod canonicaliser_edge_families {
 
     #[test]
     fn canonicaliser_range() {
-        let h = GpuHarness::new().expect("a GPU device");
+        let h = harness();
         let scaled = scaled_states(64, 47, &SCALES);
         let coincident = coincident_states();
-        let g = gpu(&h, &scaled);
-        let gc = gpu(&h, &coincident);
+        let g = gpu(h, &scaled);
+        let gc = gpu(h, &coincident);
         let mut worst = 0.0f64;
         let mut failures = Vec::new();
         for (i, c) in g.iter().enumerate() {
@@ -2695,8 +2682,8 @@ mod canonicaliser_edge_families {
         "a GPU output with its positions doubled is at I = 4, so the check must fail",
         expected = "I after C is 1 to",
         {
-            let h = GpuHarness::new().expect("a GPU device");
-            let mut c = gpu(&h, &scaled_states(1, 47, &[1.0]))[0];
+            let h = harness();
+            let mut c = gpu(h, &scaled_states(1, 47, &[1.0]))[0];
             c.ic.r = c.ic.r.map(|v| v.map(|k| 2.0 * k));
             check_output(&c, false, "doubled").unwrap();
         }

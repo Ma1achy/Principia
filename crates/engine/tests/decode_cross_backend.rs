@@ -1840,11 +1840,29 @@ mod cross_backend_charts {
         [0.125, 0.625, 0.25],
     ];
 
+    /// Compiles the entries it names at once, each on its own thread, instead of one after another as the first
+    /// dispatch reaches it: a compile is most of a test's time.
+    macro_rules! warm {
+        ($($variant:ty),*) => {
+            std::thread::scope(|s| {
+                $(s.spawn(|| {
+                    stages().stage::<$variant>().expect("the decode stage's pipeline");
+                });)*
+            })
+        };
+    }
+
     /// `drift` is a control's defect: the f64 reference of the `(θ, K)` strip reads `γ_K + 10⁻³`, a uniform slot read
     /// wrong.
     fn check_new_charts(drift: bool) {
         let h = harness();
         let wgsl = wgsl();
+        warm!(
+            BurrauThetaKDefaults,
+            BurrauThetaLzDefaults,
+            BurrauThetaDeltaMDefaults,
+            ShapeSphereDefaults
+        );
         let f = factor();
         let mut rng = Rng(9024);
         let mut worst = [0.0f64; 5];
@@ -2041,6 +2059,16 @@ mod cross_backend_charts {
     fn check_switch(latent_too: bool) {
         let h = harness();
         let wgsl = wgsl();
+        warm!(
+            InvariantLEDefaults,
+            InvariantLKDefaults,
+            BurrauDefaults,
+            BurrauThetaKDefaults,
+            BurrauThetaLzDefaults,
+            BurrauThetaDeltaMDefaults,
+            ShapeSphereDefaults,
+            LatentDefaults
+        );
         let mut rng = Rng(77);
         let uv: Vec<[f32; 2]> = (0..64)
             .map(|_| [rng.uniform(0.0, 1.0), rng.uniform(0.0, 1.0)])
