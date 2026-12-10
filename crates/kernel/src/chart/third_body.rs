@@ -14,9 +14,10 @@
 //! **The pairs** ([`sides_of`], [`angles_of`] and their inverses): side ratios `a = r₀₂/r₀₁`, `b = r₁₂/r₀₁` and the interior
 //! angles `γ₀`, `γ₁` at `A₁` and `A₂`, each closed onto `(ξ, η)` for `η ≥ 0`; the mirror half is read by `|η|`.
 //!
-//! The plan is unclear here; chose to keep this chart out of [`super::REGISTRY`], as [`super::BodyPlane`] is, though it
-//! has its baked entry now, because a registry name also brings a digest row, an edge row and a saved-chart parent
-//! index, none of which the plan gives it yet.
+//! **In the registry** ([`super::REGISTRY`], last, so every earlier index holds): a registry name brings a digest row, an
+//! edge row (all four edges affine, `engine::edge::table`), a slope declaration and a saved-chart parent index. At
+//! `q̄ = 0` it is the free-fall plane: bodies 0 and 1 at `A₁`, `A₂`, released from rest, each pixel the position of the
+//! third body, and the stereographic projection of the shape sphere from the 0–1 collision point.
 //! The plan is unclear here; chose the physical masses and a physical `q̄` as the chart's held values, and the hidden
 //! coordinates `2..6` (`q̄`) and `6, 7` (`μ₁ = ln(m₁/m₀)`, `μ₂ = ln(m₂/m₀)`) for the tilt, because the mass link's bound
 //! `μ_max` could not set an arbitrary mass exactly.

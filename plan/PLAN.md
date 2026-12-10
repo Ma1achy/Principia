@@ -39,10 +39,10 @@ Open the app and see a real three-body field. The smallest piece, and nothing el
   and the control (the mock's field swapped in) fails. Screenshot in the PR.
 - **TASK-C1-02 A golden frame.** A fixed 64² frame of a fixed chart window, stored as an image and its class
   histogram, checked in CI, so a regression is caught by a test and not by eye.
-- **TASK-C1-03 The real app's picture follows the view (the field service).** `engine::field_service` takes the sim key and a size and
-  delivers one pass on a worker, cancelling older work when the key changes; `RealSide` hands it the tile's key each
-  frame and the real canvas swaps in the field. The tiled refinement of C5 to C6 replaces the one tile behind the same
-  trigger. The figure keeps a square plane-to-screen scale in every window shape: the field's `[0, 1]²` is the largest
+- **TASK-C1-03 The real app's picture follows the view (the real march).** `engine::tile::march` is the real
+  `TileSource`: it takes a tile's sim key and size and delivers its pass from a worker, several jobs at once, each
+  cancelled by its own id; `RealSide` plans the tiles each frame, submits those it lacks and the real canvas swaps in
+  what is delivered. The figure keeps a square plane-to-screen scale in every window shape: the field's `[0, 1]²` is the largest
   square centred in the default figure rect, the free space left bare, and no button floats over the figure.
 
 **Vertical slice (a grid of tiles).** The app shows the tiles of the slice plane that cover the view: at the start the root quad alone, `N × N` texels with `N`
@@ -52,10 +52,9 @@ a pan or zoom moves the tile on the figure and recomputes nothing, while any oth
 a chart choice) or Recompute anchors a new tile; a resize of the figure changes no texel. `engine::tile` holds the
 address, the rectangle, the texel mappings and the view's map of the plane, `gui::real::tile` the screen's pixel ↔ view
 pair and the tile's placement; the "tile bounds" overlay (Overlays ▾, Debug group) draws the border, the texel grid where texels are at least six
-pixels wide, and the address, as lines of the line engine (`render::lines`: styles, labels clear of each other). The browser build runs the same tile through its stepped backend. **The tile cache** (`engine::tile::cache`) keeps each
+pixels wide, and the address, as lines of the line engine (`render::lines`: styles, labels clear of each other). The browser build runs the same tile through the stepped march (`engine::tile::march::Stepped`). **The tile cache** (`engine::tile::cache`) keeps each
 computed tile under `(sim key, quad address, N)`, the sim key with the anchor's window reset since the address is the
-rectangle; `RealSide` looks the tile up when the key changes, draws a hit on that frame with no pass (the field service
-and the stepped backend are told the key stands, `settle`) and keeps each finished pass. A least-recently-used byte
+rectangle; `RealSide` looks the tile up when the key changes, draws a hit on that frame with no pass and keeps each finished pass. A least-recently-used byte
 budget (`TILE_CACHE_BYTES`, 128 MiB, counting outcomes and stored records) evicts; only whole `N × N` tiles are kept, and
 a cancelled pass delivers nothing, so it leaves no entry. It is in memory, the same code native and in the browser; the
 tile bounds overlay says whether each tile came from the cache and how full it is. Of the full cache (the sim key and
@@ -74,14 +73,14 @@ tile's size on screen that is chosen, not a texel size, so the Run window's `N` 
 view): each tile is a pass and the cache holds `128 MiB / (N² × record size)` of them, which the cap also keeps under (a
 view that needs more than the cache would evict its own tiles and compute them again each frame), and the canvas's
 `max_samples` bounds the one picture. Past the cap the grid is the block around the view's centre and the rest of the
-figure is blank where the cap holds the view past it. `RealSide` asks the field service for one missing tile at a
-time, nearest the view's centre first; a pass in hand finishes while the view still shows its tile and is cancelled when
+figure is blank where the cap holds the view past it. `RealSide` asks its source for the missing tiles, up to the planner's in-flight limit (4),
+nearest the view's centre first; a pass in hand finishes while the view still shows its tile and is cancelled when
 it does not; a tile already in the cache is drawn on the frame it enters the grid, with no pass, and a pan by a tile
 width computes only the new column. The canvas draws one picture, `grid::assemble`: each held tile's block of
 texels where it belongs on the one lattice `s/N` apart across seams, a blank texel for a tile not yet computed. Cancel
 halts the queue until the grid moves; a tile whose pass failed is not asked for again until the view's key changes. The
 overlay draws every tile's border (by state: computed, from cache, computing, queued, failed), its address and the cache
-use. The browser build's stepped backend runs the same queue. Not built: the refinement within a level (the
+use. The browser build's stepped march runs the same planner, a share of samples a frame. Not built: the refinement within a level (the
 quadtree's refine and coarsen by the planner), the stain-graph quad lines on the overlay pass. Next slice step: the stain
 graph colouring the real tiles (their records, not the outcome palette alone).
 
@@ -126,7 +125,8 @@ computed axes. Every chart is a registered map. Each piece lands with its contro
 - Region D on the CPU: the third-body pair, its preset, its velocities and the closed round trips; and the same
   (ξ, η) chart in the app as the free-fall plane: registered with its edges, the live field decoding it on CPU and
   GPU, any masses m₁ : m₂ : m₃, the window ±1.5, the landmarks and the equator as overlays, the hover trace
-  breaking at the 1–2 collision, and an event-class render (TASK-M2-68)
+  breaking at the 1–2 collision, and an event-class render (1024², equal masses, ±1.5: `cargo run --release -p engine
+  --example free_fall_render`, committed in `docs/screenshots/free_fall_plane/`) (TASK-M2-68)
 - Hold L_z on any chart, on the CPU (TASK-M2-69)
 - The virial pair: its axis kind, descriptor and entry (TASK-M2-70)
 - Warps as options, polar and log-polar pair maps, and a statistic's measure (TASK-M2-71)
@@ -164,8 +164,10 @@ computed axes. Every chart is a registered map. Each piece lands with its contro
 - An extreme-mass-ratio preset: a log mass-ratio chart, through the existing log warp on the mass-ratio axis,
   reaching the near-restricted limit past the latent chart's e⁵ cap and the mass simplex's 10⁻⁴ floor, covering
   Bengochea et al. 2011/2013's masses (3.5×10⁻⁴, 9.7×10⁻⁵) and ThreeBodyFractal's six-decade mass plane; the
-  smallest mass the decoder and integrator are trusted to, and the test that measures it, stated in the task
-  (TASK-M2-115)
+  smallest mass the decoder and integrator are trusted to, and the test that measures it, stated in the task.
+  Built: the kernel chart, its authored preset and registry row, and the mass ladder. Not built: the switcher
+  entry (waits on the chart picker, PR #302), state map, per-axis repetition, blends and paths, landmark
+  overlays, the GPU decode with its CPU/GPU agreement test, and an app screenshot (TASK-M2-115)
 - Points of interest's maths: the signed point, the nearest chart point, the off-slice distance and the near-match
   (TASK-M2-80)
 - Path re-timing, alignment and flags (TASK-M2-81)
@@ -313,7 +315,6 @@ only integrates the starting systems the CPU hands it.
 - Tier B and Tier N: integer fields exact, continuous values within measured native-wgpu tolerances (TASK-M4-04)
 - Flat-grid compute: in-kernel decode from chart uniforms, one workgroup per quad, an in-place march (TASK-M4-05)
 - The baked compute variants: regularisation × stepper × FTLE, each its own precompiled module loaded on first use, every pair on the GPU, with copy_index a uniform (TASK-M4-06)
-- The precompile rule and the bounded monomorphisation set (TASK-M4-07)
 - The sim key, the render key and resolve() (TASK-M4-08)
 - Bounded dispatch: chunked marches that return before a watchdog (TASK-M4-09)
 - The fixed-timestep frame loop over the flat grid (TASK-M4-10)
@@ -359,15 +360,18 @@ table.
 - Sim key, render key, cache identity and the payload compatibility signature (TASK-M5-06)
 - Payload store: the per-copy index map, chunk sharding, SimState and word in lockstep (TASK-M5-07)
 - The current-state cache: lookup, resume points, preview vs refined, no history (TASK-M5-08)
-- Eviction: cost-weighted LRU with t_cached, and the pinned classes (TASK-M5-09)
+- Eviction: cost-weighted LRU with t_cached, and the pinned classes (TASK-M5-09). Built for the tile cache: pins held
+  for a frame, and a victim by cost and recency (the app passes no costs yet, so it evicts by recency and pins); t_cached
+  and the other pinned classes are not
 - Memory estimator: payload, word buffer and render targets (TASK-M5-10)
 - Memory budgets, the hard cap and continuous pressure (TASK-M5-11)
 - Blast radius: what each knob invalidates, and r_coll on the sim key (TASK-M5-12)
 - Navigation as chart-uniform edits: in-plane re-addressing and new identities (TASK-M5-13)
 - The tile source seam: submit, poll and cancel by job; a source never blocks, the browser's read is `Poll::Pending`,
-  and the planner holds the in-flight limit (TASK-M5-14). The seam, the field service and the stepped march behind
-  it and the stand-in source are built; the GPU backend's positional readback and the measurement path are not
-- Baseline-first tier and display-only ancestor fallback (TASK-M5-15)
+  and the planner holds the in-flight limit (TASK-M5-14). The seam, the real march on worker threads and on the calling thread (several jobs in flight, each cancelled by
+  its own id, `engine::tile::march`), and the stand-in source are built; the GPU backend's positional readback and the measurement path are not
+- Baseline-first tier and display-only ancestor fallback (TASK-M5-15). The ancestor fallback is built as a draw list
+  (a missing cell is drawn from its finest held ancestor, marked stale); the baseline-first tier is not
 - Ensemble copies: Halton offsets and copies as scheduler leaves (TASK-M5-16)
 - Resolve stage: outcome and validity reductions, and Undetermined quads (TASK-M5-17)
 - Resolve stage: ensemble spread, error_ratio and the co-computations (TASK-M5-18)
@@ -378,13 +382,13 @@ table.
 - Checkerboard in the frame loop: live set only, render resolution, three-state control, dt ceiling (TASK-M5-23)
 - Loop hygiene: never wait, the planner's per-frame submit budget and its focus stop, background priority,
   backgrounding (TASK-M5-24). The per-frame budget and the in-flight limit are built; the rest is not
-- The two-regime scheduler: in-motion coarse cover, debounce and the backdrop reference (TASK-M5-25)
+- The two-regime scheduler: in-motion coarse cover, debounce and the backdrop reference (TASK-M5-25). The gesture, the debounce, the coarse cover and the prefetch are built (`engine::tile::motion`); the backdrop reference is not
 - Compositor: the stale backdrop, blur as the one signal, never blank (TASK-M5-26)
-- Precompiled pipelines: no compile on the gesture path (TASK-M5-27)
+- No compile on the gesture path: the variant set as built, loaded on first use, and a lint that fails if a gesture handler reaches pipeline creation (TASK-M5-27)
 - The frame record, percentiles and the bounded telemetry file (TASK-M5-28)
 - Tier 3 tile debug shaders and the quad-state transition table (TASK-M5-29). The tile border, texel grid and address
   overlay is built (the vertical slice, as lines of the line engine's overlay pass); the per-quad state shaders and the table are not
-- Membrane audit: QuadReduction is the sole automatic return (TASK-M5-30)
+- A lint holds readbacks to an allow-list: reductions and the live snapshot, captures, and the pulls the user asks for as they land (TASK-M5-30)
 - The uniform echo view (TASK-M5-31)
 - The quadtree past the square: roots tiling the plane, canonical addresses, neighbours across seams, poles and
   folds, scheduling by the union of images, the statistics unchanged (TASK-M8-56)

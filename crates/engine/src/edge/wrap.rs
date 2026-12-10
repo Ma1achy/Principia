@@ -6,7 +6,9 @@
 //! the same point to rounding only. The exponential map's `(r, ê) ↦ (2π − r, −ê)` is the repeat past `r = π`.
 
 use super::{inside, Count, Kind, Resolved, Sheet};
+use crate::chart_authoring::axis::Repetition;
 use core::f64::consts::PI;
+use kernel::chart::ShapeMap;
 
 /// Each axis's kind and whether the tilt's normal leaves a repeat along it the same system: `[N_a = 0, N_b = 0]`,
 /// decided exactly on the stored angles, `[true, true]` untilted.
@@ -39,21 +41,28 @@ pub fn spherical(at: [f64; 2], fold: Fold) -> Resolved {
         return Resolved::blank(at);
     }
     let [na, nb] = fold.normal_zero;
+    // The periods and poles are the axes' declared repetition, which the edge kinds and tile reuse both read.
+    let [theta, phi] = Repetition::shape_sphere(ShapeMap::Spherical);
+    let (period, pole) = (
+        theta.period.expect("the spherical map's θ repeats"),
+        phi.pole.expect("the spherical map's φ crosses poles"),
+    );
     let (mut s_out, mut t_out) = (s, t);
     let mut moved = None;
     if !inside(t) && fold.t == Kind::PoleCrossing && na && nb {
-        let tm = modulo(t, 2.0);
-        let over = tm > 1.0;
-        t_out = if over { 2.0 - tm } else { tm };
+        let [lower, upper] = pole.poles;
+        let tm = lower + modulo(t - lower, pole.period());
+        let over = tm > upper;
+        t_out = if over { 2.0 * upper - tm } else { tm };
         if over {
-            s_out += 0.5;
+            s_out += 0.5 * period;
         }
         moved = Some(Kind::PoleCrossing);
     }
     // The half-period shift of a pole repeat is not the `s` edge: it wraps whatever its kind.
     let shifted_out = inside(s) && !inside(s_out);
     if !inside(s_out) && (shifted_out || (fold.s == Kind::Wrap && na)) {
-        s_out = modulo(s_out, 1.0);
+        s_out = modulo(s_out, period);
         moved = moved.or(Some(Kind::Wrap));
     }
     match moved {

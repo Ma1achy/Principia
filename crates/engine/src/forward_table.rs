@@ -39,8 +39,10 @@ pub fn build<C: SliceChart + Sync>(
     threads: NonZeroUsize,
 ) -> Result<Vec<u32>, ComputeError> {
     let key = quad.sim_key();
+    let repeats = quad.repeats();
     build_with(quad.len(), threads, |i| {
-        decode_only_with::<C, Defaults>(&quad.chart, quad.uv(i), &key, None).map(|out| out.ic)
+        decode_only_with::<C, Defaults>(&quad.chart, quad.decode_uv(&repeats, i), &key, None)
+            .map(|out| out.ic)
     })
 }
 

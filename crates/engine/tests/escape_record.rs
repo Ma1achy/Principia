@@ -37,7 +37,9 @@ fn sim(rule: EscapeRule, stop: bool, t: f64) -> SimConfig {
     SimConfig {
         chart: Chart {
             window: Window::SQUARE,
+            id: Default::default(),
             mapping: Default::default(),
+            lz_star: None,
         },
         plane: Plane {
             z0: axis(2, 1.0),
@@ -170,6 +172,7 @@ fn embedded(sim: &SimConfig) -> Vec<u8> {
         playhead: Playhead { t: 0.0 },
         hover: Hover::default(),
         debug_view: false,
+        time_axis: None,
     };
     let settings = Settings {
         uniforms: &uniforms,

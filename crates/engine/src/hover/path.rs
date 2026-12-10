@@ -15,6 +15,8 @@
 //! which is the integrator's own to within its tolerance.
 
 use kernel::chart::Latent;
+
+use crate::field::chart::Held;
 use kernel::decode::Ic;
 use kernel::driver::advance::{Advance, Cadence};
 use kernel::driver::cadence::WrapperCadence;
@@ -230,15 +232,44 @@ pub fn ink(distance: f64) -> f32 {
 }
 
 /// A state of the line: the plane point and the ink, from the state's encode.
-fn place(chart: &Latent<f32>, ic: &Ic<f64>) -> Point {
+fn place(chart: &Held, ic: &Ic<f64>) -> Point {
     use kernel::encode::encode;
     use kernel::encode::project::project;
     use kernel::generated::links::Defaults;
     let e = encode::<Defaults, f64>(ic);
-    let p = project::<Defaults, f64, _>(chart, &e, 0.0);
-    Point {
-        at: p.placed.then_some(p.point),
-        ink: ink(off_slice(chart, &e.z.z)),
+    match chart {
+        Held::Latent(c) => {
+            let p = project::<Defaults, f64, _>(c, &e, 0.0);
+            Point {
+                at: p.placed.then_some(p.point),
+                ink: ink(off_slice(c, &e.z.z)),
+            }
+        }
+        // The third-body plane holds every state (it is the whole space at rest), so the ink is full; a state with no
+        // value (`ρ = 0`) is unplaced and breaks the line.
+        Held::ThirdBody(c) => {
+            let p = project::<Defaults, f64, _>(c, &e, 0.0);
+            Point {
+                at: p.placed.then_some(p.point),
+                ink: 1.0,
+            }
+        }
+        // Charts over a frozen shape or the mass simplex have no off-slice distance; the trace refuses them before any
+        // state is placed ([`super::trace`]), so these arms only keep the match total.
+        Held::InvariantLe(c) => {
+            let p = project::<Defaults, f64, _>(c, &e, 0.0);
+            Point {
+                at: p.placed.then_some(p.point),
+                ink: 1.0,
+            }
+        }
+        Held::MassSimplex(c) => {
+            let p = project::<Defaults, f64, _>(c, &e, 0.0);
+            Point {
+                at: p.placed.then_some(p.point),
+                ink: 1.0,
+            }
+        }
     }
 }
 
@@ -360,7 +391,7 @@ pub(crate) fn times(vertices: &[Vertex]) -> Vec<f64> {
 
 /// The line through `vertices` under `chart`, no two points more than `gap` apart on the plane where it passes the
 /// `view` (`[u₀, v₀, u₁, v₁]`); a piece wholly clear of it, by its own length, is left a chord, since it is never seen.
-pub fn line(chart: &Latent<f32>, vertices: &[Vertex], gap: f64, view: [f64; 4]) -> Line {
+pub fn line(chart: &Held, vertices: &[Vertex], gap: f64, view: [f64; 4]) -> Line {
     let mut out = Line {
         points: Vec::new(),
         marks: Vec::new(),
@@ -412,7 +443,7 @@ pub fn line(chart: &Latent<f32>, vertices: &[Vertex], gap: f64, view: [f64; 4]) 
 /// piece is halved at its Hermite midpoint while it is `gap` long or bows more than `gap / 4` off its chord.
 #[allow(clippy::too_many_arguments)]
 fn refine(
-    chart: &Latent<f32>,
+    chart: &Held,
     m: &[f64; 3],
     (a, pa): (&State<f64>, Point),
     (b, pb): (&State<f64>, Point),

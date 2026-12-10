@@ -39,6 +39,7 @@ pub fn lock_at(plane: &Plane, at: (f64, f64), scratch: &mut Scratch, out: &mut O
         return;
     }
     scratch.pinned = Pinned::of(&leaf);
+    scratch.lock_at = Some([at.0, at.1]);
     out.send_command(leaf.edits().to_vec());
 }
 
@@ -113,7 +114,11 @@ pub fn show(ui: &mut Ui, badge_row: Rect, anchor_row: Rect, clip: Rect, panel: &
         toggle_setting(panel.scratch, panel.out);
     }
     if lock.locked {
-        let text = anchor_text(&lock.z_locked);
+        let text = panel
+            .scratch
+            .time_lock_text
+            .clone()
+            .unwrap_or_else(|| anchor_text(&lock.z_locked));
         line.add(
             eframe::egui::Label::new(RichText::new(text).monospace().weak().small()).truncate(),
         );

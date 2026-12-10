@@ -503,3 +503,211 @@ mod active_bounds {
         check_hatch(hatch_default)
     );
 }
+
+use engine::chart_class::{fill_extended, hatched_params};
+use kernel::chart::energy::{ExtensionType, Sides};
+use kernel::chart::extension::classify;
+use kernel::chart::{ShapeMap, ShapeSphere};
+use kernel::generated::links::LinkParams;
+
+/// A periodic `s` axis beside an affine physical-quantity `t` axis, `validate` rejecting `t > 1.2`: its
+/// unreachable pixels past the edge, and past a period.
+struct PeriodicQuantity;
+
+impl Chart for PeriodicQuantity {
+    type Param = f64;
+    fn map<F: Float + From<f64>>(&self, _u: F, _v: F) -> ChartOut<F> {
+        ChartOut {
+            z: kernel::decode::Latent::new([F::zero(); 8]),
+        }
+    }
+    fn name(&self) -> &str {
+        "periodic-quantity"
+    }
+    fn validate(&self, _u: f64, v: f64) -> ValidationResult {
+        if v > 1.2 {
+            REJECT
+        } else {
+            ValidationResult::Valid
+        }
+    }
+    fn axis_extension(&self) -> [Sides; 2] {
+        [
+            Sides::both(ExtensionType::Periodic),
+            Sides::both(ExtensionType::Affine),
+        ]
+    }
+}
+
+fn pole_sphere() -> ShapeSphere<f64> {
+    ShapeSphere {
+        map: ShapeMap::Spherical,
+        n0: [1.0, 0.0, 0.0],
+        e1: [0.0, 1.0, 0.0],
+        e2: [0.0, 0.0, 1.0],
+        scale: 1.0,
+        inertia: 1.0,
+        phase: 0.0,
+        z_mass: [0.3, -0.4],
+        z_mom: [0.2, -0.1, 0.15, 0.05],
+    }
+}
+
+/// Where a field's bits come from.
+#[derive(Clone, Copy)]
+enum Source {
+    /// The extension types and the fallback: [`fill_extended`].
+    Hatch,
+    /// The area statistics' classifier, which leaves a repeat "not counted": the wrong field.
+    #[cfg_attr(not(feature = "controls"), allow(dead_code))]
+    Count,
+}
+
+/// The classification field of `chart` at `points`, read back from the synthetic set's bits.
+fn field<C: Chart<Param = f64>>(source: Source, chart: &C, points: &[[f64; 2]]) -> Vec<bool> {
+    let mut set = Synthetic::flat(grid(points.len() as u32), 3);
+    match source {
+        Source::Hatch => fill_extended(
+            &mut set,
+            chart,
+            |i| points[i as usize],
+            &LinkParams::DEFAULT,
+        ),
+        Source::Count => {
+            for (i, at) in points.iter().enumerate() {
+                let c = classify(chart, *at);
+                set.set_forbidden(i as u32, c.count != kernel::chart::energy::Count::System);
+            }
+        }
+    }
+    (0..points.len() as u32).map(|i| set.forbidden(i)).collect()
+}
+
+/// The chart classification field past `[0,1]²` is Part 3's hatching and the primary ranges play no part.
+/// Criterion: a sphere pixel past either pole is not forbidden (it draws its outcome colour), nor one past a period
+/// in `s`; a pixel of the periodic-and-quantity chart one period past `s = 1` whose state fails `validate` is
+/// forbidden, and one that passes is not; a bounded chart's pixel past its edge is forbidden and inside it is not.
+fn check_extended(source: Source) {
+    let past = [[0.3, 1.4], [0.3, -0.4], [1.3, 0.5]];
+    assert_eq!(
+        field(source, &pole_sphere(), &past),
+        [false; 3],
+        "a pixel past a pole or a period is hatched"
+    );
+    assert_eq!(
+        field(
+            source,
+            &PeriodicQuantity,
+            &[[1.3, 1.5], [1.3, 0.5], [-1.7, 1.5]]
+        ),
+        [true, false, true],
+        "a repeat whose state fails validate is not hatched"
+    );
+    assert_eq!(
+        field(
+            source,
+            &walled([0.0; 8], REJECT),
+            &[[-0.1, 0.25], [0.25, 1.1], [0.25, 0.25]]
+        ),
+        [true, true, false],
+        "a bounded edge is not hatched"
+    );
+    assert!(hatched_params(
+        &walled([0.0; 8], REJECT),
+        [0.75, 0.5],
+        &LinkParams::DEFAULT
+    ));
+}
+
+#[test]
+fn chart_class_extended_field() {
+    check_extended(Source::Hatch);
+}
+
+negative_control!(
+    chart_class_extended_field,
+    "a field filled from the area statistics' classifier hatches a repeat as not counted, so it must fail",
+    expected = "is hatched",
+    check_extended(Source::Count)
+);
+
+use engine::chart_class::{label_params, Label};
+use kernel::chart::invariant::Invariant;
+use kernel::chart::InvariantLE;
+use kernel::payload::STATE_DECODE_FAILED;
+
+/// The window's pixel centres over `[−0.5, −0.5, 1.5, 1.5]`, 32 across, row by row.
+fn window_pixels() -> Vec<[f64; 2]> {
+    let at = |i: usize| -0.5 + (i as f64 + 0.5) / 32.0 * 2.0;
+    (0..32)
+        .flat_map(|j| (0..32).map(move |i| [at(i), at(j)]))
+        .collect()
+}
+
+/// The labels of `chart` over the window: one per pixel. `drop` leaves a hatched pixel out of the output, the broken
+/// fill.
+fn labels<C: Chart<Param = f64>>(chart: &C, drop: bool) -> Vec<([f64; 2], Label)> {
+    window_pixels()
+        .into_iter()
+        .map(|at| (at, label_params(chart, at, &LinkParams::DEFAULT)))
+        .filter(|(_, l)| !(drop && *l != Label::Integrate))
+        .collect()
+}
+
+/// Every window pixel has a label and each hatched one is `decode_failed`, none dropped. Criterion: 1024 labels per
+/// chart; the shape sphere has no hatched pixel, one past its pole included; the invariant warp is hatched at every
+/// sample past `s = 0`, `s = 1` and `t = 0`, as `decode_failed`, and not inside `[0,1]²`.
+fn check_labels(drop: bool) {
+    let sphere = labels(
+        &ShapeSphere {
+            map: ShapeMap::Spherical,
+            n0: [1.0, 0.0, 0.0],
+            e1: [0.0, 1.0, 0.0],
+            e2: [0.0, 0.0, 1.0],
+            scale: 1.0,
+            inertia: 1.0,
+            phase: 0.0,
+            z_mass: [0.3, -0.4],
+            z_mom: [0.2, -0.1, 0.15, 0.05],
+        },
+        drop,
+    );
+    assert_eq!(sphere.len(), 1024, "a window pixel is left unlabelled");
+    assert!(
+        sphere.iter().all(|(_, l)| *l == Label::Integrate),
+        "{:?}",
+        sphere.iter().find(|(_, l)| *l != Label::Integrate)
+    );
+    let inv = labels(
+        &InvariantLE(Invariant {
+            z_cfg: [0.3, -0.5],
+            z_mass: [0.7, -0.4],
+            k_max: 4.0,
+            gamma_k: 2.0,
+        }),
+        drop,
+    );
+    assert_eq!(inv.len(), 1024, "a window pixel is left unlabelled");
+    for (at, label) in &inv {
+        let past = at[0] < 0.0 || at[0] > 1.0 || at[1] < 0.0;
+        match label {
+            Label::DecodeFailed(o) => {
+                assert!(past, "a pixel inside the square is hatched at {at:?}");
+                assert_eq!(o.state, STATE_DECODE_FAILED, "{at:?}");
+            }
+            Label::Integrate => assert!(!past, "a pixel past the edge is integrated at {at:?}"),
+        }
+    }
+}
+
+#[test]
+fn chart_class_every_window_pixel_is_labelled() {
+    check_labels(false);
+}
+
+negative_control!(
+    chart_class_every_window_pixel_is_labelled,
+    "a hatched pixel left out of the output leaves a window pixel unlabelled, so it must fail",
+    expected = "a window pixel is left unlabelled",
+    check_labels(true)
+);

@@ -15,7 +15,6 @@
 //!   canvas ends on the CPU's field.
 
 use std::sync::OnceLock;
-use std::time::Duration;
 
 use engine::contract::interface::EngineInterface;
 use engine::field::{Cpu, Field, FieldBackend, Outcome, Stored};
@@ -24,10 +23,10 @@ use super::real_stain_drawn::plain_in;
 use super::support::rejects;
 use crate::layout::Placement;
 use crate::mock::field::MockField;
-use crate::real::progress::{Progress, STRIDES};
 use crate::real::web::Start;
 use crate::real::{capture_view, start, Payload, RealCanvas, FIELD_SIZE};
 use crate::side::{EngineSide, FigureView, MockSide, RealSide};
+use engine::tile::march::{strides, Progress};
 
 /// The desktop's 64 × 64 field of the capture view, `(state, detail)` at every 8th sample across and up (rows from the
 /// bottom).
@@ -170,9 +169,9 @@ fn passes() -> &'static Vec<(usize, Stored)> {
         let (sim, _) = capture_view();
         let mut progress = Progress::new(&sim, [16, 16]).expect("the march");
         let mut out = Vec::new();
-        // A budget of nothing: one sample a step, so a pass's end is the only reason a step returns a picture.
+        // A step of one sample, so a pass's end is the only reason a step returns a picture.
         while !progress.finished() {
-            if let Some(picture) = progress.step(Duration::ZERO).expect("a step") {
+            if let Some(picture) = progress.step(1).expect("a step") {
                 out.push((progress.computed(), picture.stored));
             }
         }
@@ -189,7 +188,7 @@ fn check_passes(passes: &[(usize, Stored)], cpu: &Stored) {
         [4, 16, 64, 256],
         "the passes do not end where a lattice does"
     );
-    let last = &passes[STRIDES.len() - 1].1;
+    let last = &passes[strides().len() - 1].1;
     assert_eq!(
         last.field, cpu.field,
         "the last picture's outcomes are not the CPU's"
@@ -199,7 +198,7 @@ fn check_passes(passes: &[(usize, Stored)], cpu: &Stored) {
         "the last picture's records are not the CPU's"
     );
     for (k, (_, picture)) in passes.iter().enumerate() {
-        let s = STRIDES[k];
+        let s = strides()[k];
         for y in 0..16 {
             for x in 0..16 {
                 let corner = y / s * s * 16 + x / s * s;
@@ -280,7 +279,7 @@ fn frames_drive_the_march_to_the_cpus_field() {
     assert!(side.computing(), "a march in progress asks for no frames");
     let mut frames = 0;
     while side.computing() {
-        side.work();
+        side.show_span([0.0, 0.0, 1.0, 1.0]);
         frames += 1;
         assert!(frames < 100_000, "the march never finishes");
     }

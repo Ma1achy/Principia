@@ -1,23 +1,32 @@
-//! The tile cache: computed tiles kept by `(sim key, quad address, N)`, so a tile already computed is drawn at once and
-//! an earlier key (an undone edit, a resolution switched back) shows its tile without a pass.
+//! The tile cache: computed tiles kept by `(sim key, quad address, N)`, so a tile already computed is drawn at once
+//! and an earlier key (an undone edit, a resolution switched back) shows its tile without a pass.
 //!
 //! **The key** is the anchor's sim key with its window reset, the quad's address and the texel resolution. The window is
 //! the address's own rectangle ([`Tile::sim`] sets it) and an anchor carries whichever one its view had, so it is
-//! reset: two anchors that differ only there compute the same tile and share its entry. Every other field of the sim
-//! key, the render-side ones the service also keys on included, is in the key: a key that differs in any one misses.
+//! reset: two anchors that differ only there compute the same tile and share its entry. The free-fall plane's window
+//! is its `(ξ, η)` rectangle ([`super::holds_window`]), what the tile is a cell of, so there it stays in the key. Every
+//! other field of the sim key, the render-side ones included, is in the key: a key that differs in any one misses.
 //!
 //! **Only whole tiles are held.** [`TileCache::insert`] refuses a body that is not `N × N` samples, so a partial pass is
 //! never served as a complete tile; a cancelled pass delivers no body, so it leaves no entry. Don't store a pass's
 //! samples as they arrive: a hit would draw the unfinished part as outcomes.
 //!
 //! **The budget** is a count of bytes ([`TileCache::bytes`]): each tile's outcomes and stored records at their size in
-//! memory. Past it the least recently used tile goes first, a hit or an insert making a tile the most recent; the tile
-//! just inserted is never the victim, and a tile larger than the whole budget is not kept.
+//! memory. Past it a tile goes by cost-weighted recency: the victim is the unpinned tile with the least `cost` times
+//! its `rank` plus one, `rank` counting from the least recently used, so with equal costs it is the least recently used and a tile
+//! that was dear to compute outlives a cheaper, more recent one. A hit or an insert makes a tile the most recent; the
+//! tile just inserted is never the victim, and a tile larger than the whole budget is not kept.
+//!
+//! **Pins** ([`TileCache::pin`]) hold the tiles the view draws and the ancestors that stand in for missing ones: a
+//! pinned tile is never a victim, so a budget that is too small for the view overflows rather than blanking it. The
+//! caller re-pins each frame ([`TileCache::unpin_all`], then `pin`): a pin is a lease on the frame, not a property of
+//! the tile. [`TileCache::nearest_ancestor`] finds the finest held tile that contains a missing one.
 //!
 //! In memory only, and the same code in the browser: nothing here touches a file or a clock.
 
 use ledger::constants::TILE_CACHE_BYTES;
 
+use super::repeat::Repeats;
 use super::{QuadAddress, Tile};
 use crate::contract::sim_config::{SimConfig, Window};
 use crate::field::{Outcome, Record};
@@ -31,7 +40,7 @@ pub const BUDGET: usize = TILE_CACHE_BYTES.number() as usize;
 pub struct TileKey {
     /// The anchor's sim key, its window reset to the root's: the rectangle is the address's.
     pub sim: SimConfig,
-    /// Which quad of the anchor's plane.
+    /// Which quad of the anchor's plane: the canonical one.
     pub address: QuadAddress,
     /// The texels across and up.
     pub n: usize,
@@ -49,7 +58,8 @@ pub enum Source {
 }
 
 impl TileKey {
-    /// The key of `tile` computed under `anchor`.
+    /// The key of `tile` computed under `anchor`: its canonical address ([`Repeats::image`]), so a tile that is an
+    /// image of another under the plane's repeats is the other's entry.
     pub fn new(anchor: &SimConfig, tile: &Tile) -> Self {
         Self::from(anchor, tile, Source::Real)
     }
@@ -57,10 +67,13 @@ impl TileKey {
     /// The key of `tile` computed under `anchor` by `source`.
     pub fn from(anchor: &SimConfig, tile: &Tile, source: Source) -> Self {
         let mut sim = anchor.clone();
-        sim.chart.window = Window::SQUARE;
+        if !super::holds_window(&anchor.chart.id) {
+            sim.chart.window = Window::SQUARE;
+        }
+        let address = Repeats::of_sim(anchor).image(tile.address).canonical;
         Self {
             sim,
-            address: tile.address,
+            address,
             n: tile.n,
             source,
         }
@@ -71,6 +84,9 @@ struct Entry {
     key: TileKey,
     body: Body,
     bytes: usize,
+    /// What the tile cost to compute, in any unit the caller keeps (1 where it does not say).
+    cost: u32,
+    pinned: bool,
 }
 
 /// The bytes a body holds: its samples' outcomes and, where it has them, their stored records.
@@ -124,6 +140,10 @@ pub enum Fault {
     NoTouch,
     /// Eviction takes the most recently used tile.
     EvictNewest,
+    /// Eviction takes the pinned tiles as it takes the rest.
+    IgnorePins,
+    /// Eviction ignores each tile's cost: the least recently used goes.
+    IgnoreCost,
 }
 
 /// The cache ([the module](self)).
@@ -231,25 +251,95 @@ impl TileCache {
     /// tiles until the budget holds. Whether it was kept: not where it is not `n × n` samples (a pass that did not
     /// finish) or is larger than the budget.
     pub fn insert(&mut self, key: TileKey, body: Body) -> bool {
+        self.insert_costed(key, body, 1)
+    }
+
+    /// [`TileCache::insert`] for a tile that cost `cost` to compute: a dearer tile outlives a cheaper one of the same
+    /// age.
+    pub fn insert_costed(&mut self, key: TileKey, body: Body, cost: u32) -> bool {
         let whole = is_whole(&body, key.n) || self.store_partial();
         let bytes = body_bytes(&body);
         if !whole || bytes > self.budget {
             return false;
         }
+        let mut pinned = false;
         if let Some(at) = self.position(&key) {
-            self.bytes -= self.entries.remove(at).bytes;
+            let old = self.entries.remove(at);
+            pinned = old.pinned;
+            self.bytes -= old.bytes;
         }
         self.bytes += bytes;
-        self.entries.push(Entry { key, body, bytes });
+        self.entries.push(Entry {
+            key,
+            body,
+            bytes,
+            cost: cost.max(1),
+            pinned,
+        });
         while self.bytes > self.budget && self.entries.len() > 1 {
-            let victim = if self.evict_newest() {
-                self.entries.len() - 2
-            } else {
-                0
-            };
+            let Some(victim) = self.victim() else { break };
             self.bytes -= self.entries.remove(victim).bytes;
         }
         true
+    }
+
+    /// The entry to evict: the unpinned one, not the newest, with the least `cost × (rank + 1)`; the least recent of a
+    /// tie. `None` where every other tile is pinned.
+    fn victim(&self) -> Option<usize> {
+        if self.evict_newest() {
+            return Some(self.entries.len() - 2);
+        }
+        let ignore_cost = self.ignores_cost();
+        let ignore_pins = self.ignores_pins();
+        self.entries[..self.entries.len() - 1]
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| ignore_pins || !e.pinned)
+            .min_by_key(|(rank, e)| {
+                let cost = if ignore_cost { 1 } else { u64::from(e.cost) };
+                (cost * (*rank as u64 + 1), *rank)
+            })
+            .map(|(at, _)| at)
+    }
+
+    /// Pins the tile `key` names so it is never evicted: whether it is held.
+    pub fn pin(&mut self, key: &TileKey) -> bool {
+        match self.position(key) {
+            Some(at) => {
+                self.entries[at].pinned = true;
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Releases every pin.
+    pub fn unpin_all(&mut self) {
+        for entry in &mut self.entries {
+            entry.pinned = false;
+        }
+    }
+
+    /// Whether the tile `key` names is held and pinned.
+    pub fn is_pinned(&self, key: &TileKey) -> bool {
+        self.position(key).is_some_and(|at| self.entries[at].pinned)
+    }
+
+    /// The finest held tile that contains the one `key` names (its parent, else its grandparent, and so on to the
+    /// coarsest level there is), with its address and no change of recency: what stands in for a tile not yet computed.
+    pub fn nearest_ancestor(&self, key: &TileKey) -> Option<(QuadAddress, &Body)> {
+        let mut level = key.address.level;
+        loop {
+            level = level.checked_sub(1)?;
+            let address = key.address.ancestor_at(level)?;
+            let held = TileKey {
+                address,
+                ..key.clone()
+            };
+            if let Some(body) = self.peek(&held) {
+                return Some((address, body));
+            }
+        }
     }
 
     #[cfg(feature = "controls")]
@@ -259,6 +349,26 @@ impl TileCache {
 
     #[cfg(not(feature = "controls"))]
     fn store_partial(&self) -> bool {
+        false
+    }
+
+    #[cfg(feature = "controls")]
+    fn ignores_pins(&self) -> bool {
+        self.fault(Fault::IgnorePins)
+    }
+
+    #[cfg(not(feature = "controls"))]
+    fn ignores_pins(&self) -> bool {
+        false
+    }
+
+    #[cfg(feature = "controls")]
+    fn ignores_cost(&self) -> bool {
+        self.fault(Fault::IgnoreCost)
+    }
+
+    #[cfg(not(feature = "controls"))]
+    fn ignores_cost(&self) -> bool {
         false
     }
 

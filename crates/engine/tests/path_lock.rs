@@ -5840,6 +5840,71 @@ negative_control!(
     check_saved_tilt(TiltMap::Lean)
 );
 
+/// Under Lean each axis the area statistics multiply each pixel's area by the Gram factor of the skewed basis. At
+/// τ₁ = 40°, τ₂ = 25°, X = Y: an absolute area equals the factor times the untilted pixel area sum to 1e-12, with
+/// the factor read independently as √(1 − sin²τ₁ sin²τ₂); the forbidden share is unchanged (to 1e-15); under Tip as
+/// sheet the factor is 1 to 1e-15. `weighted` false leaves the factor out of the sum.
+fn lean_gram(weighted: bool) {
+    use engine::path::{share, TiltMap, TiltSpec};
+    let spec = |map| TiltSpec {
+        tau1: 40.0,
+        tau2: 25.0,
+        map,
+        x: 2,
+        y: 2,
+    };
+    let untilted = TiltSpec {
+        tau1: 0.0,
+        tau2: 0.0,
+        map: TiltMap::Lean,
+        x: 2,
+        y: 2,
+    };
+    let n = 32;
+    let pixel = 1.0 / (n * n) as f64;
+    // Every pixel counts; the forbidden ones are the columns left of 0.25. The weight is the same at every pixel, so
+    // an area is the weight times the pixel count times the pixel's area: summing a thousand rounded terms instead
+    // would move the share by a few 1e-15 with no tilt in it.
+    let area = |spec: &TiltSpec| {
+        let w = if weighted { spec.area_weight() } else { 1.0 };
+        let forbidden = (0..n)
+            .filter(|i| ((*i as f64 + 0.5) / n as f64) < 0.25)
+            .count()
+            * n;
+        (w * pixel * forbidden as f64, w * pixel * (n * n) as f64)
+    };
+    let (f0, t0) = area(&untilted);
+    let (f1, t1) = area(&spec(TiltMap::Lean));
+    let (s1, s2) = (40.0_f64.to_radians().sin(), 25.0_f64.to_radians().sin());
+    let gram = (1.0 - s1 * s1 * s2 * s2).sqrt();
+    assert!(
+        (t1 - gram * t0).abs() < 1e-12,
+        "the factor is left out of the area: {t1} against {}",
+        gram * t0
+    );
+    let (a, b) = (
+        share(f1, t1).expect("a share"),
+        share(f0, t0).expect("a share"),
+    );
+    assert!(
+        (a - b).abs() < 1e-15,
+        "the forbidden share moved: {a} against {b}"
+    );
+    assert!((spec(TiltMap::Sheet).area_weight() - 1.0).abs() < 1e-15);
+}
+
+#[test]
+fn lean_gram_factor() {
+    lean_gram(true);
+}
+
+negative_control!(
+    lean_gram_factor,
+    "the factor left out gives an area off by √(1 − sin²τ₁ sin²τ₂), so it must fail",
+    expected = "the factor is left out",
+    lean_gram(false)
+);
+
 // ── The gate's time arm: lock → morph A → B → tilt → slice → morph back, on the time-axis pair ─────────────────────
 //
 // Pass, with `A` a time-axis chart and `B` an IC-only chart under one lock: on every frame of the morph to `s = 0.4`, the

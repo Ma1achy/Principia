@@ -348,7 +348,7 @@ pub fn validity_over(field: &str, entries: &[Entry], root: &str) -> Validity {
     }
     match (e.sentinel, &e.ty, &e.location) {
         // A float's sentinel is its unset value, tested on its bits: `d_min`'s f16 `+∞` (R-271), `closure_min`'s f32
-        // `+∞` before departure (RQ-835 (a); payload §1).
+        // `+∞` until the shape has turned back (payload §1).
         (Some(s), FieldType::F16Pair | FieldType::F32, _) => Validity {
             predicate: format!(
                 "bitcast<u32>({root}.sample.{field}) != {:#010x}u",

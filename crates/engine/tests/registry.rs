@@ -643,10 +643,20 @@ negative_control!(
     }
 );
 
+/// The collinear-perpendicular Jacobi plane at its home window and `L`.
+fn jacobi_ac() -> kernel::chart::JacobiAc<f64> {
+    engine::chart_authoring::jacobi_ac::JacobiAcPreset::home().chart()
+}
+
 /// Region D's preset at eq. 3's velocities, so the held `q̄` is not zero.
 fn region_d() -> kernel::chart::ThirdBody<f64> {
     use engine::chart_authoring::region_d::{RegionD, Velocities};
     RegionD::equal(Velocities::Eq3).chart()
+}
+
+/// The extreme-mass-ratio preset's chart, over its window `[−6, 0]²`.
+fn mass_ratio() -> kernel::chart::MassRatio<f64> {
+    engine::chart_authoring::mass_ratio::MassRatioPreset::default().chart()
 }
 
 // ── pairs_match_descriptors ──────────────────────────────────────────────────────────────────────────────────────
@@ -686,6 +696,8 @@ fn declared_kinds(name: &str, h: &str) -> [Option<engine::chart_authoring::AxisK
         "MassSimplex" => charts::mass_simplex::<f64>().descriptor(),
         "Mixed" => mixed().descriptor(),
         "ThirdBody" => region_d().descriptor(),
+        "MassRatio" => mass_ratio().descriptor(),
+        "JacobiAc" => jacobi_ac().descriptor(),
         other => panic!("{other}: no descriptor"),
     };
     d.axes.map(|a| a.kind())
@@ -1055,7 +1067,7 @@ impl Case {
 }
 
 /// Every case: the table each later row with an inverse adds to (§ 12, `round_trip_complete`).
-const CASES: [Case; 30] = [
+const CASES: [Case; 34] = [
     Case::Row("z_α", Holds::Controls(&[0])),
     Case::Row("z_β", Holds::Controls(&[1])),
     Case::Row("z_q0", Holds::Controls(&[2])),
@@ -1086,6 +1098,10 @@ const CASES: [Case; 30] = [
     Case::Pair("y = (1 − x)·v", "MassSimplex", PairAxis::V),
     Case::Pair("ξ", "ThirdBody", PairAxis::U),
     Case::Pair("η", "ThirdBody", PairAxis::V),
+    Case::Pair("log₁₀ m₁/m₀", "MassRatio", PairAxis::U),
+    Case::Pair("log₁₀ m₂/m₀", "MassRatio", PairAxis::V),
+    Case::Pair("a", "JacobiAc", PairAxis::U),
+    Case::Pair("c", "JacobiAc", PairAxis::V),
 ];
 
 /// How a case is broken, for the controls.
@@ -1291,6 +1307,8 @@ fn run_case(registry: &Registry, case: Case, m: Mutation) -> Result<(f64, f64), 
             "EuclidPlane" => pair_round_trip(&charts::euclid_plane::<f64>(), axis, m),
             "MassSimplex" => pair_round_trip(&charts::mass_simplex::<f64>(), axis, m),
             "ThirdBody" => pair_round_trip(&region_d(), axis, m),
+            "MassRatio" => pair_round_trip(&mass_ratio(), axis, m),
+            "JacobiAc" => pair_round_trip(&jacobi_ac(), axis, m),
             other => Err(format!("{other}: no round trip")),
         },
     }
@@ -1794,6 +1812,171 @@ negative_control!(
     "the guard off: a registered pair is taken whatever its spec says",
     expected = "dropping what the spec says",
     check_registered_kept(false)
+);
+
+/// The extreme-mass-ratio preset: its window `[−6, 0]²` in `log₁₀` of both mass ratios, its held start and the two
+/// Bengochea points inside it, their decoded masses the papers' to 16 ε. Criteria, written before the run. Control: a
+/// window cut at `−5`, which leaves 2013's lighter point (`−4.013`) inside but the six-decade claim false.
+fn check_mass_ratio_preset(lowest: f64) {
+    use engine::chart_authoring::mass_ratio::MassRatioPreset;
+    use kernel::chart::ChartDecode;
+    let p = MassRatioPreset::default();
+    let c = p.chart();
+    assert_eq!(c.name(), "MassRatio");
+    assert_eq!(p.pos, [-0.5, 2.0], "the held start's position");
+    assert_eq!(p.spin, [1.0, 1.0], "the held start's speed fractions");
+    for k in 0..2 {
+        let (lo, hi) = (c.centre[k] - c.half[k], c.centre[k] + c.half[k]);
+        assert_eq!(hi, 0.0, "the window's top is equal masses");
+        assert_eq!(lo, lowest, "the window holds six decades, not {}", -lo);
+    }
+    for (point, want) in p
+        .bengochea()
+        .into_iter()
+        .zip([[3.5e-4, 3.5e-4], [3.5e-4, 9.7e-5]])
+    {
+        let u = (point[0] - (c.centre[0] - c.half[0])) / (2.0 * c.half[0]);
+        let v = (point[1] - (c.centre[1] - c.half[1])) / (2.0 * c.half[1]);
+        assert!(
+            (0.0..=1.0).contains(&u) && (0.0..=1.0).contains(&v),
+            "{point:?} is outside the window"
+        );
+        let ic = c.decode_at::<Defaults, f64>(u, v).ic;
+        for (got, w) in [ic.m[1] / ic.m[0], ic.m[2] / ic.m[0]].into_iter().zip(want) {
+            assert!(
+                (got / w - 1.0).abs() <= 16.0 * f64::EPSILON,
+                "Bengochea's ratio {w:e} decodes to {got:e}"
+            );
+        }
+    }
+}
+
+#[test]
+fn mass_ratio_preset() {
+    check_mass_ratio_preset(-6.0);
+}
+
+negative_control!(
+    mass_ratio_preset,
+    "a window cut at five decades",
+    expected = "the window holds six decades",
+    check_mass_ratio_preset(-5.0)
+);
+
+/// The Jacobi plane's preset against the paper's window and `L`, and its centre decoded: the chart's `(a, c, L)` read
+/// back off the state is the window's centre and the held `L`.
+fn check_jacobi_preset(l: f64, a_range: [f64; 2], c_range: [f64; 2]) {
+    use engine::chart_authoring::jacobi_ac::JacobiAcPreset;
+    use kernel::chart::jacobi_ac::coords_of;
+    use kernel::chart::ChartDecode;
+    let p = JacobiAcPreset::home();
+    let chart = p.chart();
+    assert_eq!(p.l, l, "the preset's L");
+    assert_eq!(chart.l, l, "the chart's L");
+    let edges = |centre: f64, half: f64| [centre - half, centre + half];
+    let near = |got: [f64; 2], want: [f64; 2], what: &str| {
+        for k in 0..2 {
+            assert!(
+                (got[k] - want[k]).abs() < 1e-14,
+                "{what}: {got:?} is not {want:?}"
+            );
+        }
+    };
+    near(
+        edges(chart.centre[0], chart.half[0]),
+        a_range,
+        "the a window",
+    );
+    near(
+        edges(chart.centre[1], chart.half[1]),
+        c_range,
+        "the c window",
+    );
+    let d = chart.decode_at::<Defaults, f64>(0.5, 0.5);
+    let got = coords_of(&d.ic);
+    assert!(
+        (got[0] - chart.centre[0]).abs() < 1e-12
+            && (got[1] - chart.centre[1]).abs() < 1e-12
+            && (got[2] - l).abs() < 1e-12,
+        "the window's centre decodes to (a, c, L) = {got:?}"
+    );
+}
+
+#[test]
+fn jacobi_preset_window_and_constants() {
+    check_jacobi_preset(0.9, [0.10, 0.29], [-2.9, -1.1]);
+}
+
+negative_control!(
+    jacobi_preset_window_and_constants,
+    "the paper's L taken from the sibling scan",
+    expected = "the preset's L",
+    check_jacobi_preset(0.935549, [0.10, 0.29], [-2.9, -1.1])
+);
+
+/// The plane's landmark lines against the decoded state: the line of `name` sits where the decode has body 3 at the
+/// others' midpoint (`midpoint`) or on one of them, and the home window holds neither.
+fn check_jacobi_landmarks(swap: bool) {
+    use engine::chart_authoring::jacobi_ac::JacobiAcPreset;
+    use kernel::chart::ChartDecode;
+    let p = JacobiAcPreset::home();
+    let chart = p.chart();
+    assert!(
+        p.landmarks(&Window::SQUARE).is_empty(),
+        "the paper's window holds a landmark"
+    );
+    let wide = Window {
+        centre: [4.5, 0.5],
+        half: [4.2, 1.5],
+    };
+    let lines = p.landmarks(&wide);
+    assert_eq!(lines.len(), 2, "the wide window holds both landmarks");
+    for (k, line) in lines.iter().enumerate() {
+        let u = wide.at(line.ends[0][0], 0.5)[0];
+        let d = chart.decode_at::<Defaults, f64>(u, 0.5);
+        let r = d.ic.r;
+        let sep =
+            |i: usize, j: usize| ((r[i][0] - r[j][0]).powi(2) + (r[i][1] - r[j][1]).powi(2)).sqrt();
+        let mid = (0..3)
+            .map(|i| {
+                let (j, k) = ((i + 1) % 3, (i + 2) % 3);
+                let m = [
+                    0.5 * (r[j][0] + r[k][0]) - r[i][0],
+                    0.5 * (r[j][1] + r[k][1]) - r[i][1],
+                ];
+                m[0].hypot(m[1])
+            })
+            .fold(f64::INFINITY, f64::min);
+        let close = (0..3)
+            .map(|i| sep(i, (i + 1) % 3))
+            .fold(f64::INFINITY, f64::min);
+        let scale = sep(0, 1).max(sep(1, 2)).max(sep(2, 0));
+        // The midpoint line is first, the collision line second; the control reads them the other way round.
+        let first = (k == 0) != swap;
+        let (got, what) = if first {
+            (mid, "midpoint")
+        } else {
+            (close, "closest pair")
+        };
+        assert!(
+            got < 1e-9 * scale,
+            "the {} line's {what} is {}",
+            line.name,
+            got / scale
+        );
+    }
+}
+
+#[test]
+fn jacobi_landmark_lines_read_off_the_state() {
+    check_jacobi_landmarks(false);
+}
+
+negative_control!(
+    jacobi_landmark_lines_read_off_the_state,
+    "the two landmarks read as each other's",
+    expected = "line's",
+    check_jacobi_landmarks(true)
 );
 
 // ── mh_chart_rows, mh_preset ─────────────────────────────────────────────────────────────────────────────────────

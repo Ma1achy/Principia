@@ -1566,3 +1566,243 @@ mod control_listen_curve_both_sides {
         }
     );
 }
+
+// ── The editable IC (`engine::inspector::ic_edit`) ───────────────────────────────────────────────────────────────
+//
+// Pass criteria, fixed before the first run:
+// - **The centre-of-mass frame reaches encode** (`com_frame_encode`): an IC with `P ≠ 0` (masses 5 : 3 : 2, every
+//   velocity carrying a common boost of ≈ 0.4) shows `v_com` equal to `Σ mᵢvᵢ / Σ mᵢ` written out here, nonzero by at
+//   least 0.1; the state encode is given has `Σp` below `1e-15` per component, and its `z` is the `z` of the same
+//   state built by the test by hand with the boost taken off every velocity first, within `1e-12`. Control, `Σp`: the
+//   boost taken as the unweighted mean of the velocities, which leaves `Σp` above `1e-3`. Control, `z`: the `z` of the
+//   same state with one velocity moved, which differs by more than `1e-3`.
+// - **The latent round trip** (`plain_ic_round_trip`): `z → PlainIc → z` returns `z` within `1e-9` for a `z` in the
+//   latent ball. Control: the round trip of a `z` with one control moved, compared against the original.
+// - **The popover's shares add up** (`plain_ic_shares`): the shares of `P`, of `L` and of `E` each sum to 1 within
+//   `1e-12` for an IC with `P ≠ 0`, and the energy is the engine's own `rk45::energy` of the centre-of-mass-frame state
+//   within `1e-12` relative. Control: the shares of `E` without the pair potentials, which do not sum to 1.
+
+use engine::inspector::ic_edit::PlainIc;
+
+fn boosted() -> PlainIc {
+    let boost = [0.35, -0.2];
+    PlainIc {
+        m: [5.0, 3.0, 2.0],
+        r: [[-0.7, 0.1], [0.9, -0.3], [0.2, 0.8]],
+        v: [[0.1, 0.5], [-0.4, 0.2], [0.3, -0.6]]
+            .map(|v: [f64; 2]| [v[0] + boost[0], v[1] + boost[1]]),
+    }
+}
+
+fn written_out_v_com(p: &PlainIc) -> [f64; 2] {
+    let (mut num, mut den) = ([0.0; 2], 0.0);
+    for k in 0..3 {
+        num[0] += p.m[k] * p.v[k][0];
+        num[1] += p.m[k] * p.v[k][1];
+        den += p.m[k];
+    }
+    [num[0] / den, num[1] / den]
+}
+
+/// The state encode takes, by hand: masses to `Σ = 1`, the boost off every velocity first, then `p = m v`.
+fn by_hand(p: &PlainIc) -> Ic<f64> {
+    let big: f64 = p.m.iter().sum();
+    let c = written_out_v_com(p);
+    let m = p.m.map(|m| m / big);
+    Ic {
+        m,
+        r: p.r,
+        p: std::array::from_fn(|k| [m[k] * (p.v[k][0] - c[0]), m[k] * (p.v[k][1] - c[1])]),
+    }
+}
+
+fn sum_p(ic: &Ic<f64>) -> f64 {
+    let s =
+        ic.p.iter()
+            .fold([0.0; 2], |a, p| [a[0] + p[0], a[1] + p[1]]);
+    s[0].abs().max(s[1].abs())
+}
+
+fn z_of(ic: &Ic<f64>) -> [f64; 8] {
+    kernel::encode::encode::<Defaults, f64>(ic).z.z
+}
+
+fn check_com_frame_encode(reduce: impl Fn(&PlainIc) -> Ic<f64>, z_against: &PlainIc) {
+    let p = boosted();
+    let v_com = p.v_com();
+    let expected = written_out_v_com(&p);
+    assert!(
+        expected[0].hypot(expected[1]) >= 0.1,
+        "the fixture has no net momentum: v_com {expected:?}"
+    );
+    assert!(
+        (v_com[0] - expected[0]).abs() < 1e-15 && (v_com[1] - expected[1]).abs() < 1e-15,
+        "v_com {v_com:?} is not Σmv/Σm {expected:?}"
+    );
+    let ic = reduce(&p);
+    assert!(sum_p(&ic) < 1e-15, "Σp is {:e}, not 0", sum_p(&ic));
+    let (got, want) = (z_of(&ic), z_of(&by_hand(z_against)));
+    let worst = got
+        .iter()
+        .zip(&want)
+        .map(|(a, b)| (a - b).abs())
+        .fold(0.0, f64::max);
+    assert!(
+        worst < 1e-12,
+        "z differs from the boost-removed IC's by {worst:e}"
+    );
+}
+
+#[test]
+fn com_frame_encode() {
+    check_com_frame_encode(|p| p.com_frame().unwrap(), &boosted());
+}
+
+mod control_com_frame_sum_p {
+    use super::*;
+    negative_control!(
+        com_frame_encode,
+        "the boost taken as the unweighted mean of the velocities",
+        expected = "Σp is",
+        check_com_frame_encode(
+            |p| {
+                let mean = [0, 1].map(|c| p.v.iter().map(|v| v[c]).sum::<f64>() / 3.0);
+                let big: f64 = p.m.iter().sum();
+                let m = p.m.map(|m| m / big);
+                Ic {
+                    m,
+                    r: p.r,
+                    p: std::array::from_fn(|k| [0, 1].map(|c| m[k] * (p.v[k][c] - mean[c]))),
+                }
+            },
+            &boosted(),
+        )
+    );
+}
+
+mod control_com_frame_z {
+    use super::*;
+    negative_control!(
+        com_frame_encode,
+        "the z of the same state with one velocity moved",
+        expected = "differs from the boost-removed IC's",
+        check_com_frame_encode(
+            |p| p.com_frame().unwrap(),
+            &PlainIc {
+                v: {
+                    let mut v = boosted().v;
+                    v[1][0] += 0.3;
+                    v
+                },
+                ..boosted()
+            },
+        )
+    );
+}
+
+fn ball_z() -> [f64; 8] {
+    [0.3, -0.5, 0.4, -0.2, 0.6, 0.1, 0.25, -0.35]
+}
+
+fn check_round_trip(z: [f64; 8], against: [f64; 8]) {
+    let back = PlainIc::of_latent(&z).latent().expect("a latent point");
+    let worst = back
+        .iter()
+        .zip(&against)
+        .map(|(a, b)| (a - b).abs())
+        .fold(0.0, f64::max);
+    assert!(worst < 1e-9, "the round trip moved z by {worst:e}");
+}
+
+#[test]
+fn plain_ic_round_trip() {
+    check_round_trip(ball_z(), ball_z());
+}
+
+mod control_round_trip {
+    use super::*;
+    negative_control!(
+        plain_ic_round_trip,
+        "z compared against a z with one control moved",
+        expected = "the round trip moved z by",
+        {
+            let mut other = ball_z();
+            other[2] += 0.05;
+            check_round_trip(ball_z(), other)
+        }
+    );
+}
+
+fn check_shares(energy_share: impl Fn(&PlainIc, usize) -> f64) {
+    let p = boosted();
+    let sum = |f: &dyn Fn(usize) -> f64| (0..3).map(f).sum::<f64>();
+    assert!(
+        (sum(&|k| p.share_p(k)) - 1.0).abs() < 1e-12,
+        "the shares of P do not sum to 1"
+    );
+    assert!(
+        (sum(&|k| p.share_l(k)) - 1.0).abs() < 1e-12,
+        "the shares of L do not sum to 1"
+    );
+    assert!(
+        (sum(&|k| energy_share(&p, k)) - 1.0).abs() < 1e-12,
+        "the shares of E do not sum to 1"
+    );
+    // The total against the engine's own energy of the centre-of-mass-frame state, which has Σm = 1: the popover's
+    // energy is in the masses' own unit, so compare on the normalised masses.
+    let ic = p.com_frame().unwrap();
+    let state = kernel::occupant::State {
+        m: ic.m,
+        r: ic.r,
+        p: ic.p,
+    };
+    let reference = engine::precision::rk45::energy(&state);
+    let normalised = PlainIc { m: ic.m, ..p };
+    assert!(
+        (normalised.energy() - reference).abs() <= 1e-12 * reference.abs(),
+        "the energy {} is not the engine's {reference}",
+        normalised.energy()
+    );
+}
+
+#[test]
+fn plain_ic_shares() {
+    check_shares(|p, k| p.share_e(k));
+}
+
+mod control_shares {
+    use super::*;
+    negative_control!(
+        plain_ic_shares,
+        "the shares of E without the pair potentials",
+        expected = "the shares of E do not sum to 1",
+        check_shares(|p, k| {
+            let q = p.momentum(k);
+            0.5 * (q[0] * q[0] + q[1] * q[1]) / p.m[k] / p.energy()
+        })
+    );
+}
+
+/// A run is decoded from the latent chart only: a key naming the third-body plane is refused, a latent key is not.
+fn check_run_refuses_other_charts(id: engine::contract::sim_config::ChartId) {
+    let mut sim = key(2.0);
+    sim.chart.id = id;
+    assert!(
+        Run::at(&sim, [0.3, 0.6]).is_err(),
+        "the run of {id:?} was decoded from the latent chart"
+    );
+}
+
+#[test]
+fn run_refuses_a_key_naming_another_chart() {
+    check_run_refuses_other_charts(
+        engine::contract::sim_config::ChartId::third_body([1.0; 3]).unwrap(),
+    );
+}
+
+negative_control!(
+    run_refuses_a_key_naming_another_chart,
+    "a latent key asserted refused",
+    expected = "was decoded from the latent chart",
+    check_run_refuses_other_charts(engine::contract::sim_config::ChartId::Latent)
+);

@@ -1628,7 +1628,9 @@ mod chart_pictures {
                 "InvariantLE",
                 "InvariantLK",
                 "MassSimplex",
-                "Mixed"
+                "JacobiAc",
+                "Mixed",
+                "ThirdBody"
             ],
             "the charts the pictures cover"
         );

@@ -3,7 +3,7 @@
 // the read accessors of its packed words. WGSL: u32 `extractBits` only; an f16 member is read through core
 // `unpack2x16float` and widened to f32, with no f16 extension and no f16 value (R-317).
 
-// `QuadReduction`: 176 B, aligned to 4 (dd_generation_root §3.7, "Layout and §3.8 entries").
+// `QuadReduction`: 180 B, aligned to 4 (dd_generation_root §3.7, "Layout and §3.8 entries").
 struct QuadReduction {
     class_histogram: array<u32, 32>,
     qr_w0: u32,
@@ -15,6 +15,7 @@ struct QuadReduction {
     qr_w6: u32,
     qr_w7: u32,
     qr_w8: u32,
+    qr_w9: u32,
     running_mean_divergence: f32,
     first_divergence_t: f32,
     coherence: f32,
@@ -91,6 +92,9 @@ fn qr_retrograde_fraction(w: u32) -> f32 { return unpack2x16float(extractBits(w,
 
 // `mean_orbit_count_spread`: bits 16–31 of `qr_w8`, read widened to f32 (dd_generation_root §3.7; R-317).
 fn qr_mean_orbit_count_spread(w: u32) -> f32 { return unpack2x16float(extractBits(w, 16u, 16u)).x; }
+
+// `n_seam`: bits 0–15 of `qr_w9` (dd_generation_root §3.7).
+fn qr_n_seam(w: u32) -> u32 { return extractBits(w, 0u, 16u); }
 
 // `escape_time_min`'s sentinel as its binary16 bits (dd_generation_root §3.7, R-418).
 const QR_ESCAPE_TIME_MIN_SENTINEL_BITS: u32 = 0x7c00u;

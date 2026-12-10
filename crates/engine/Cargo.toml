@@ -19,7 +19,7 @@ serde_json = { version = "1", features = ["float_roundtrip", "raw_value"] }
 # translator at its version, for the MSL it compiles with fast-math off and loads through wgpu's passthrough on Metal,
 # and the HLSL it compiles with IEEE strictness and loads through the passthrough on DX12;
 # pollster to read wgpu's error scope.
-wgpu = { version = "30", default-features = false, features = ["std", "parking_lot", "wgsl", "metal", "vulkan"] }
+wgpu = { version = "30", default-features = false, features = ["std", "parking_lot", "wgsl", "naga-ir", "metal", "vulkan"] }
 naga = { version = "30", features = ["wgsl-in", "msl-out", "hlsl-out"] }
 pollster = "1"
 # The CPU worker pool (`pool`, TASK-M3-20): a rayon pool of its own, sized from the cores less a reserve
@@ -81,12 +81,12 @@ controls = ["kernel/controls", "render/controls"]
 # DX12, opt-in and off by default: local testing only, untested in CI. It adds wgpu's DX12 backend, which
 # builds on Windows only, at the version and backends above. engine selects no backend: `validation`'s and `gui`'s
 # features of the same name turn this one on. No required or hosted CI job builds it.
-# With it, on Windows, the compute entry point compiles its HLSL with the system's FXC (`d3dcompiler_47.dll`), through
-# the `windows` crate.
+# With it, on Windows, the compute entry point compiles its HLSL with DXC (`dxcompiler.dll` and `dxil.dll`, found at run
+# time, never shipped: `PRIN_DXC_DIR`, the Windows SDK, the executable's folder), through the `windows` crate.
 dx12 = ["wgpu/dx12", "dep:windows"]
 
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.62", optional = true, default-features = false, features = ["Win32_Graphics_Direct3D_Fxc"] }
+windows = { version = "0.62", optional = true, default-features = false, features = ["Win32_Graphics_Direct3D_Dxc", "Win32_System_LibraryLoader"] }
 
 # The browser's clock: `std::time::Instant` and `SystemTime` panic on wasm32-unknown-unknown, and web-time is their stand-in there.
 [target.'cfg(target_arch = "wasm32")'.dependencies]

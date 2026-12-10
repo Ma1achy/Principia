@@ -19,9 +19,9 @@ use std::path::{Path, PathBuf};
 
 use render::presets::DecodeChart;
 use validation::decode_preset::{
-    golden, golden_name, quantise, GOLDEN_MARGIN, GOLDEN_QUADS, GOLDEN_SUITE, GOLDEN_TILE_PX,
+    golden, golden_name, quantise, twin_margin, GOLDEN_MARGIN, GOLDEN_QUADS, GOLDEN_SUITE,
+    GOLDEN_TILE_PX,
 };
-use validation::golden_scene::tie_margin;
 use validation::import::in_region_d;
 use validation::negative_control;
 
@@ -66,7 +66,7 @@ fn write_png(path: &Path, width: u32, height: u32, pixels: &[[u8; 3]]) {
 fn check_reference(case: DecodeChart, chart: DecodeChart) {
     let scene = golden(chart).unwrap_or_else(|e| panic!("{e}"));
     let expected = scene.expected().unwrap();
-    let margin = tie_margin(&expected);
+    let margin = twin_margin(&expected);
     assert!(
         margin >= GOLDEN_MARGIN,
         "{chart:?}: the CPU decode's image is {margin} of an 8-bit step from a tie"

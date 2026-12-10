@@ -24,7 +24,9 @@ use crate::deps::cargo;
 /// time against 16.7 ms does not say. It reports; it never gates.
 pub const ENGINE_BENCHES: &[(&str, &str)] = &[
     ("dispatch-chunk", "dispatch_chunk"),
+    ("path_cover", "path_cover"),
     ("hover-computeic", "hover_computeic"),
+    ("time-column", "time_column"),
 ];
 
 /// The engine benches that dispatch the survey kernel, so `run` builds the kernel first. The plan is unclear here: it

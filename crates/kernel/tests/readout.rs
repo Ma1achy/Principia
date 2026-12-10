@@ -18,12 +18,18 @@
 //! - `march_loop_bound`: the march's loop stops at its end with a cadence that is never done, fresh and resumed, under a
 //!   cadence that panics at the first macro-step past it, so a broken loop condition fails at once.
 //! - `closure_registers`: after every horizon of a figure-eight run, `closure_min` is the offline minimum
-//!   of the chord `|n̂(t) − n̂(0)|` over the steps from departure on and `closure_step` its first argmin.
+//!   of the chord `|n̂(t) − n̂(0)|` over the steps from the turn on (the first fall after departure) and `closure_step`
+//!   its first argmin; before the turn the registers are unset.
 //! - `closure_departure`: the figure-eight's `closure_min` is near 0 at `closure_step` near its shape
-//!   period over `dt_macro`; a closure before departure is ignored, however near; the departure test's edges; an equal
-//!   chord after departure does not move the step.
+//!   period over `dt_macro`; a closure before departure is ignored, however near; the departure test's edges; the
+//!   departed sample is not the minimum; an equal chord after the turn does not move the step.
+//! - `closure_turn`: a chord series that rises past `δ_dep`, peaks and falls to a known minimum gives exactly that
+//!   minimum and its step, not the first departed chord; one that departs and never falls keeps the unset value.
+//! - `closure_no_turn`: a chord that departs and never falls keeps the unset registers, the departed bit set.
+//! - `closure_resume_split`: the figure-eight's closure registers, resumed on the departure step, between it and the
+//!   turn, on the turn and after it, equal the one call's bit for bit.
 //! - `closure_non_finite_chord`: a non-finite chord is no sample, before departure (the registers stay unset, the stored
-//!   minimum `+∞`) and after it (the minimum and its step kept).
+//!   minimum `+∞`) and after the turn (the minimum and its step kept).
 //! - `theta_unwrap_real_orbit`: on a circulating figure-eight with a rotation added, `θ̃` has no
 //!   2π jumps, `orbit_count` matches a hand count, `retrograde` the hand-counted direction along the equator, and the
 //!   mirror's run (`y → −y` on every position and momentum) has `θ̃` and `retrograde` bitwise identical and `L_z`
@@ -1058,10 +1064,19 @@ fn kernel_closure<R: Prec>(ic: &Ic<R>, steps: u32) -> Vec<Registers<R>> {
         .collect()
 }
 
+/// The step of the turn in `d2`, the squared chords after each step from the IC: the first step past the departure
+/// whose squared chord is below the previous step's. `None` where the chords never depart or never fall after it.
+fn turn_step<R: Prec>(d2: &[R], delta: R) -> Option<(u32, u32)> {
+    let departure = (1..d2.len()).find(|&k| d2[k] > delta * delta)?;
+    let turn = (departure + 1..d2.len()).find(|&k| d2[k] < d2[k - 1])?;
+    Some((departure as u32, turn as u32))
+}
+
 /// Checks `run`'s registers after every horizon of the figure-eight against the offline ones over the stored shape
-/// path: departure the first step whose chord to `n̂(0)` exceeds `δ_dep`, `closure_min` the least chord from it on, and
-/// `closure_step` the first step it is taken at; before departure, `+∞` and 0. Returns the departure step.
-fn check_registers<R: Prec>(run: ClosureRun<R>, steps: u32) -> u32 {
+/// path: departure the first step whose chord to `n̂(0)` exceeds `δ_dep`; the turn the first step after it whose chord
+/// is below the last step's; `closure_min` the least chord from the turn on and `closure_step` the first step it is
+/// taken at; before the turn, `+∞` and 0. Returns `(departure, turn)`.
+fn check_registers<R: Prec>(run: ClosureRun<R>, steps: u32) -> (u32, u32) {
     let ic = eight::<R>();
     let path = prefixes(&ic, EIGHT_DT, steps);
     let got = run(&ic, steps);
@@ -1069,15 +1084,13 @@ fn check_registers<R: Prec>(run: ClosureRun<R>, steps: u32) -> u32 {
     let delta = delta_dep::<R>();
     let d2: Vec<R> = path.iter().map(|s| chord2(shape(s.r, ic.m), n_0)).collect();
     let chords: Vec<f64> = d2.iter().map(|&x| w(Float::sqrt(x))).collect();
-    let departure = (1..d2.len())
-        .find(|&k| d2[k] > delta * delta)
-        .expect("the figure-eight departs") as u32;
+    let (departure, turn) = turn_step(&d2, delta).expect("the figure-eight departs and turns");
     for (k, &(min, step, departed)) in got.iter().enumerate() {
         let k = k as u32;
-        let want = if k < departure {
+        let want = if k < turn {
             (f64::INFINITY, 0)
         } else {
-            (departure..=k).fold((f64::INFINITY, 0), |(m, at), j| {
+            (turn..=k).fold((f64::INFINITY, 0), |(m, at), j| {
                 let d = chords[j as usize];
                 if d < m {
                     (d, j)
@@ -1100,14 +1113,18 @@ fn check_registers<R: Prec>(run: ClosureRun<R>, steps: u32) -> u32 {
             want.1
         );
     }
-    departure
+    (departure, turn)
 }
 
 #[test]
 fn closure_registers() {
-    let d64 = check_registers::<f64>(kernel_closure::<f64>, 300);
-    let d32 = check_registers::<f32>(kernel_closure::<f32>, 300);
-    eprintln!("closure_registers: 300 horizons each; departure at step {d64} (f64), {d32} (f32)");
+    // Past the first return at half the orbit's period, so the minimum is taken at the turn and again at the return.
+    let steps = (0.6 * eight_period() / EIGHT_DT) as u32;
+    let d64 = check_registers::<f64>(kernel_closure::<f64>, steps);
+    let d32 = check_registers::<f32>(kernel_closure::<f32>, steps);
+    eprintln!(
+        "closure_registers: {steps} horizons each; (departure, turn) at steps {d64:?} (f64), {d32:?} (f32)"
+    );
 }
 
 /// The registers re-stepped over the kernel's states with no departure gate, as stored: the minimum from the first
@@ -1119,7 +1136,13 @@ fn ungated_closure(ic: &Ic<f64>, steps: u32) -> Vec<Registers<f64>> {
     let mut c = Closure::<f64>::fresh();
     let mut out = vec![(c.stored_min(), c.step, c.departed)];
     for (k, s) in path.iter().enumerate().skip(1) {
-        c = c.sample(shape(s.r, ic.m), n_0, k as u32, 0.0);
+        c = c.sample(
+            shape(s.r, ic.m),
+            shape(path[k - 1].r, ic.m),
+            n_0,
+            k as u32,
+            0.0,
+        );
         out.push((c.stored_min(), c.step, c.departed));
     }
     out
@@ -1130,7 +1153,7 @@ negative_control!(
     "registers with no departure gate take the first step's near-zero chord as the minimum",
     expected = "departed is true",
     {
-        check_registers::<f64>(ungated_closure, 300);
+        check_registers::<f64>(ungated_closure, (0.6 * eight_period() / EIGHT_DT) as u32);
     }
 );
 
@@ -1170,45 +1193,81 @@ fn departure_bound() -> f64 {
     2.0 * TAU * EIGHT_DT / (0.5 * eight_period())
 }
 
+/// The shape point at chord `d` from `n_0 = (0, 0, 1)`.
+fn at_chord(d: f64) -> [f64; 3] {
+    [0.0, d, 1.0]
+}
+
+/// A closure sample under check: the kernel's ([`Closure::sample`]), or a control's. Its arguments: the registers, the
+/// shape point, the previous sample's, the IC's, the step and `δ_dep`.
+type Sample64 = fn(Closure<f64>, [f64; 3], [f64; 3], [f64; 3], u32, f64) -> Closure<f64>;
+
+/// The registers after each of the chords `ds` in order, the sample `k` at step `k + 1`, the first one's previous
+/// shape the IC's.
+fn run_chords(sample: Sample64, ds: &[f64], delta: f64) -> Vec<Closure<f64>> {
+    let n_0 = at_chord(0.0);
+    let mut prev = n_0;
+    let mut c = Closure::<f64>::fresh();
+    ds.iter()
+        .enumerate()
+        .map(|(k, &d)| {
+            let n = at_chord(d);
+            c = sample(c, n, prev, n_0, k as u32 + 1, delta);
+            prev = n;
+            c
+        })
+        .collect()
+}
+
 /// A closure before departure is ignored, however near: samples at the IC's shape and just inside `δ_dep` leave the
-/// registers unset; the first past it departs and is the minimum; the edges, a chord of exactly `δ` and the next float
-/// past it.
+/// registers unset; the first past it departs and is not the minimum; nor is a rise after it; the first fall is, and
+/// then a chord below it; the edges, a chord of exactly `δ` and the next float past it. Dyadic chords, so each square
+/// and its root are exact.
 fn check_gate(sample: Sample64) {
-    let n_0 = [0.0, 0.0, 1.0];
-    let c = Closure::<f64>::fresh();
-    let c = sample(sample(c, n_0, n_0, 1, 0.5), [0.0, 0.5, 1.0], n_0, 2, 0.5);
-    assert_eq!(
-        c,
-        Closure::fresh(),
-        "a sample within δ_dep, its chord exactly δ, departed or set the minimum"
-    );
-    let past = [0.0, f64::from_bits(0.5f64.to_bits() + 1), 1.0];
-    let c = sample(c, past, n_0, 3, 0.5);
-    assert!(
-        c.departed && c.step == 3,
-        "the first chord past δ_dep is not the departure and the minimum: {c:?}"
-    );
-    let c = sample(c, [0.0, 0.4, 1.0], n_0, 4, 0.5);
-    assert_eq!(
-        c.step, 4,
-        "a nearer chord after departure is not the minimum"
-    );
-    let c = sample(
-        sample(c, [0.0, 0.4, 1.0], n_0, 5, 0.5),
-        [0.0, 0.6, 1.0],
-        n_0,
-        6,
+    let past = f64::from_bits(0.5f64.to_bits() + 1);
+    let got = run_chords(
+        sample,
+        &[0.125, 0.5, past, 0.75, 0.625, 0.625, 0.75, 0.25],
         0.5,
     );
     assert_eq!(
-        (c.step, c.departed),
-        (4, true),
-        "an equal or farther chord moved the minimum, or departure cleared"
+        got[..2],
+        [Closure::fresh(); 2],
+        "a sample within δ_dep, its chord exactly δ, departed or set the minimum"
+    );
+    assert!(
+        got[2].departed && got[2].step == 0 && got[2].stored_min() == f64::INFINITY,
+        "the first chord past δ_dep is the minimum, not only the departure: {:?}",
+        got[2]
+    );
+    assert!(
+        got[3].departed && got[3].step == 0,
+        "a rising chord after departure is the minimum: {:?}",
+        got[3]
+    );
+    assert_eq!(
+        (got[4].step, got[4].min),
+        (5, 0.625),
+        "the first fall after departure is not the minimum"
+    );
+    assert_eq!(
+        (got[5].step, got[6].step),
+        (5, 5),
+        "an equal or farther chord moved the minimum"
+    );
+    assert_eq!(
+        (got[7].step, got[7].min, got[7].departed),
+        (8, 0.25, true),
+        "a nearer chord after the turn is not the minimum, or departure cleared"
+    );
+    // Turning back below `δ_dep` is a turn: the minimum starts at the first fall, wherever the chord falls to.
+    let low = run_chords(sample, &[0.75, 0.25], 0.5);
+    assert_eq!(
+        (low[1].step, low[1].min),
+        (2, 0.25),
+        "a fall from a departed chord to one below δ_dep is not the turn"
     );
 }
-
-/// A closure sample under check: the kernel's ([`Closure::sample`]), or a control's.
-type Sample64 = fn(Closure<f64>, [f64; 3], [f64; 3], u32, f64) -> Closure<f64>;
 
 #[test]
 fn closure_departure() {
@@ -1228,25 +1287,237 @@ negative_control!(
     "a closure with no departure gate takes a sample before departure as its minimum",
     expected = "departed or set the minimum",
     {
-        check_gate(|c, n, n_0, step, _| c.sample(n, n_0, step, 0.0));
+        check_gate(|c, n, prev, n_0, step, _| c.sample(n, prev, n_0, step, 0.0));
+    }
+);
+
+/// The rule that took the first departed sample as the minimum, whatever followed: the control of every test of the
+/// turn.
+#[cfg(feature = "controls")]
+fn minimum_at_departure(
+    c: Closure<f64>,
+    n: [f64; 3],
+    _prev: [f64; 3],
+    n_0: [f64; 3],
+    step: u32,
+    delta: f64,
+) -> Closure<f64> {
+    let d2 = chord2(n, n_0);
+    let departed = c.departed || d2 > delta * delta;
+    if departed && (!c.departed || d2 < c.min * c.min) {
+        Closure {
+            min: Float::sqrt(d2),
+            step,
+            departed,
+        }
+    } else {
+        Closure { departed, ..c }
+    }
+}
+
+/// A series that rises past `δ_dep` (0.025), peaks and falls to a known minimum, then rises and falls again to a
+/// larger chord: the minimum is the series' least chord after the turn, taken at its own step, not the departed
+/// chord's `0.03` (about `δ_dep`). Returns the registers after the last sample.
+fn check_turn(sample: Sample64) -> Closure<f64> {
+    let delta = delta_dep::<f64>();
+    let ds = [1e-6, 0.01, 0.03, 0.4, 0.9, 0.7, 0.2, 0.3, 0.05, 0.15];
+    let n_0 = at_chord(0.0);
+    let want = Float::sqrt(chord2(at_chord(0.05), n_0));
+    let c = run_chords(sample, &ds, delta)[ds.len() - 1];
+    assert_eq!(
+        (c.min, c.step, c.departed),
+        (want, 9, true),
+        "the minimum after the turn is not the series' least chord after it, 0.05 at step 9"
+    );
+    c
+}
+
+#[test]
+fn closure_turn() {
+    check_turn(Closure::sample);
+}
+
+negative_control!(
+    closure_turn,
+    "a closure that takes the first departed sample as its minimum gives about δ_dep, not the series' minimum",
+    expected = "the minimum after the turn",
+    {
+        check_turn(minimum_at_departure);
+    }
+);
+
+/// A chord that departs and never falls, rising and then holding (an equal chord is not a fall), keeps the unset
+/// registers: the departed bit set, `closure_step` 0, the stored minimum `+∞`.
+fn check_no_turn(sample: Sample64) {
+    let ds = [0.03, 0.1, 0.5, 1.0, 1.5, 1.5];
+    let c = run_chords(sample, &ds, delta_dep::<f64>())[ds.len() - 1];
+    assert!(
+        c.departed && c.step == 0 && c.stored_min() == f64::INFINITY && !c.turned(),
+        "a chord that departs and never falls took a minimum: {c:?}"
+    );
+}
+
+#[test]
+fn closure_no_turn() {
+    check_no_turn(Closure::sample);
+}
+
+negative_control!(
+    closure_no_turn,
+    "a closure that takes the first departed sample as its minimum takes one for a series that never falls",
+    expected = "took a minimum",
+    {
+        check_no_turn(minimum_at_departure);
+    }
+);
+
+/// The figure-eight's march to `horizon`, dispatched as the calls ending at `splits` then one to the horizon, with
+/// `between` applied to the stored state each call hands the next.
+fn eight_split_with<R: Prec>(
+    ic: &Ic<R>,
+    horizon: u32,
+    splits: &[u32],
+    between: fn(&mut SimStateBaseOf<R>),
+) -> SimStateBaseOf<R> {
+    let mut s = integrate::<Kdk, R>(ic, &uniforms(EIGHT_DT, 0));
+    let mut at = 0;
+    for &end in splits.iter().chain([horizon].iter()) {
+        let mut cadence = WrapperCadence::new(&ic.m, &s.r, &s.p);
+        s = integrate_resumed_with::<Kdk, R, _>(
+            ic,
+            &uniforms(EIGHT_DT, horizon),
+            &mut cadence,
+            &s,
+            end - at,
+        );
+        at = end;
+        if at < horizon {
+            between(&mut s);
+        }
+    }
+    s
+}
+
+/// The figure-eight resumed from what it stored: `integrate_resumed_with` reloads the closure registers and the departed
+/// bit from the stored state, as a march split into dispatches does.
+fn eight_split<R: Prec>(ic: &Ic<R>, horizon: u32, splits: &[u32]) -> SimStateBaseOf<R> {
+    eight_split_with(ic, horizon, splits, |_| {})
+}
+
+/// A resume that forgets the closure registers: the minimum and its step reset between dispatches.
+#[cfg(feature = "controls")]
+fn forgetful_eight_split<R: Prec>(ic: &Ic<R>, horizon: u32, splits: &[u32]) -> SimStateBaseOf<R> {
+    eight_split_with(ic, horizon, splits, |s| {
+        s.closure_min = Float::infinity();
+        s.closure_step = 0;
+    })
+}
+
+/// The figure-eight marched past its first return in one call and in calls resumed on the departure step, between it
+/// and the turn, either side of the turn, and just past the return, each against `k ∈ {2, 3}` calls: the registers,
+/// the departed bit and the state are bit-identical at the horizon.
+fn check_resume<R: Prec>(split: Split<R>) {
+    let ic = eight::<R>();
+    let horizon = (0.6 * eight_period() / EIGHT_DT) as u32;
+    let path = prefixes(&ic, EIGHT_DT, horizon);
+    let n_0 = shape(ic.r, ic.m);
+    let d2: Vec<R> = path.iter().map(|s| chord2(shape(s.r, ic.m), n_0)).collect();
+    let (departure, turn) = turn_step(&d2, delta_dep::<R>()).expect("the figure-eight turns");
+    assert!(
+        turn > departure + 2,
+        "the figure-eight turns on the step after departure: no step between them"
+    );
+    let one = split(&ic, horizon, &[]);
+    let back = one.closure_step as u32;
+    assert!(
+        back > turn + 10 && back + 10 < horizon,
+        "the first return {back} is not between the turn {turn} and the horizon {horizon}"
+    );
+    let foci = [
+        departure,
+        (departure + turn) / 2,
+        turn - 1,
+        turn,
+        turn + 1,
+        back + 5,
+    ];
+    for focus in foci {
+        for k in [2u32, 3] {
+            let at = splits(k, focus, horizon);
+            let many = split(&ic, horizon, &at);
+            assert_eq!(
+                (
+                    bits(many.closure_min),
+                    many.closure_step,
+                    sd_departed(many.packed_a)
+                ),
+                (
+                    bits(one.closure_min),
+                    one.closure_step,
+                    sd_departed(one.packed_a)
+                ),
+                "split {k} ways at {at:?} (departure {departure}, turn {turn}, return {back}): the closure \
+                 registers differ from one call's"
+            );
+            assert_eq!(
+                (many.r.map(|v| v.map(bits)), many.p.map(|v| v.map(bits))),
+                (one.r.map(|v| v.map(bits)), one.p.map(|v| v.map(bits))),
+                "split {k} ways at {at:?}: the state differs from one call's"
+            );
+        }
+    }
+}
+
+#[test]
+fn closure_resume_split() {
+    check_resume::<f64>(eight_split::<f64>);
+    check_resume::<f32>(eight_split::<f32>);
+}
+
+negative_control!(
+    closure_resume_split,
+    "a resume that forgets the closure minimum disagrees with one call after the first return",
+    expected = "the closure registers differ",
+    {
+        check_resume::<f64>(forgetful_eight_split::<f64>);
     }
 );
 
 /// A non-finite chord (the shape point broke) is no sample: before departure it neither departs nor sets the
-/// minimum, and the stored minimum stays `+∞`; after departure it moves neither the minimum nor its step.
+/// minimum, and the stored minimum stays `+∞`; after the turn it moves neither the minimum nor its step; and it is no
+/// previous chord to turn from.
 fn check_non_finite(sample: Sample64) {
-    let n_0 = [0.0, 0.0, 1.0];
-    let far = sample(Closure::fresh(), [0.0, f64::INFINITY, 1.0], n_0, 1, 0.5);
+    let n_0 = at_chord(0.0);
+    let far = sample(
+        Closure::fresh(),
+        [0.0, f64::INFINITY, 1.0],
+        n_0,
+        n_0,
+        1,
+        0.5,
+    );
     assert!(
         far == Closure::fresh() && far.stored_min() == f64::INFINITY,
         "a non-finite chord departed or set the minimum: {far:?}"
     );
-    let c = sample(far, [0.0, 0.75, 1.0], n_0, 2, 0.5);
-    let c = sample(c, [0.0, f64::NAN, 1.0], n_0, 3, 0.5);
+    let c = run_chords(sample, &[0.75, 0.5], 0.5)[1];
     assert_eq!(
-        (c.step, c.departed, c.stored_min()),
-        (2, true, 0.75),
-        "a non-finite chord after departure moved the minimum"
+        (c.step, c.stored_min()),
+        (2, 0.5),
+        "the series did not turn"
+    );
+    let broke = sample(c, [0.0, f64::NAN, 1.0], at_chord(0.5), n_0, 3, 0.5);
+    assert_eq!(
+        (broke.step, broke.departed, broke.stored_min()),
+        (2, true, 0.5),
+        "a non-finite chord after the turn moved the minimum"
+    );
+    let departed = run_chords(sample, &[0.75], 0.5)[0];
+    let none = sample(departed, at_chord(0.25), [0.0, f64::NAN, 1.0], n_0, 2, 0.5);
+    assert_eq!(
+        (none.step, none.departed),
+        (0, true),
+        "a non-finite previous chord was a chord to turn from"
     );
 }
 
@@ -1260,9 +1531,9 @@ negative_control!(
     "a closure that takes a non-finite chord as a departure and its minimum",
     expected = "a non-finite chord departed or set the minimum",
     {
-        check_non_finite(|c, n, n_0, step, dd| {
+        check_non_finite(|c, n, prev, n_0, step, dd| {
             if n.iter().all(|x| x.is_finite()) {
-                c.sample(n, n_0, step, dd)
+                c.sample(n, prev, n_0, step, dd)
             } else {
                 Closure {
                     min: f64::INFINITY,
@@ -1695,6 +1966,7 @@ mod shape_point_registers {
         decode, delta_dep, encode, r_pole, theta_hold, Readout, ReadoutReal, NO_REFERENCE,
     };
     use kernel::driver::substep::NsubThresholds;
+    use kernel::driver::welford::chord2;
     use kernel::driver::wrapper::{
         integrate, integrate_resumed_with, WrapperReal, WrapperUniforms,
     };
@@ -3125,10 +3397,12 @@ mod shape_point_registers {
     const EIGHT_DT: f64 = 0.01;
 
     /// The registers' offline values over a stored path: the departure step (the first sample whose chord to `n̂(0)`
-    /// exceeds `δ_dep`), and for each step the least chord from departure to it and the first step it is taken at.
+    /// exceeds `δ_dep`), the turn (the first later sample whose squared chord, at `R`, is below the last sample's), and
+    /// for each step the least chord from the turn to it and the first step it is taken at.
     struct Offline {
         departure: Option<usize>,
-        /// `(min, argmin)` after each step; `None` before departure.
+        turn: Option<usize>,
+        /// `(min, argmin)` after each step; `None` before the turn.
         registers: Vec<Option<(f64, usize)>>,
         /// The chords, at f64 from the stored shapes.
         chords: Vec<f64>,
@@ -3145,25 +3419,33 @@ mod shape_point_registers {
             .collect();
         let dd = wide(delta_dep::<R>());
         let departure = (1..chords.len()).find(|&k| chords[k] > dd);
+        let n0r = shape(ic.r, ic.m);
+        let d2: Vec<R> = states
+            .iter()
+            .map(|s| chord2(shape(s.r, ic.m), n0r))
+            .collect();
+        let turn = departure.and_then(|d| (d + 1..d2.len()).find(|&k| d2[k] < d2[k - 1]));
         let mut registers = Vec::new();
         let mut best: Option<(f64, usize)> = None;
         for (k, &c) in chords.iter().enumerate() {
-            if departure.is_some_and(|d| k >= d) && best.is_none_or(|(b, _)| c < b) {
+            if turn.is_some_and(|t| k >= t) && best.is_none_or(|(b, _)| c < b) {
                 best = Some((c, k));
             }
             registers.push(best);
         }
         Offline {
             departure,
+            turn,
             registers,
             chords,
         }
     }
 
-    /// The stored registers after every step against the offline ones: before departure the departed bit clear and no
-    /// pre-departure chord stored as the minimum (it is ignored); from departure the bit set, `closure_step` the offline
-    /// argmin (or the runner-up where the two are within `R`'s round-off of the chord) and `closure_min` the offline
-    /// minimum to round-off. `final_` is the one-call march's state at the horizon, held to the same.
+    /// The stored registers after every step against the offline ones: before departure the departed bit clear; from
+    /// departure the bit set; before the turn no chord stored as the minimum and `closure_step` 0; from the turn
+    /// `closure_step` the offline argmin (or the runner-up where the two are within `R`'s round-off of the chord) and
+    /// `closure_min` the offline minimum to round-off. `final_` is the one-call march's state at the horizon, held to
+    /// the same.
     fn check_registers<R: Prec>(
         ic: &Ic<R>,
         states: &[SimStateBaseOf<R>],
@@ -3171,8 +3453,8 @@ mod shape_point_registers {
     ) -> Offline {
         let off = offline(ic, states);
         let dep = off.departure.expect("the figure-eight never departs");
+        let turn = off.turn.expect("the figure-eight never turns");
         let round = 64.0 * eps::<R>();
-        let dd = wide(delta_dep::<R>());
         let last = states.len() - 1;
         for (k, s) in states
             .iter()
@@ -3180,24 +3462,22 @@ mod shape_point_registers {
             .chain(std::iter::once((last, final_)))
         {
             let min = wide(s.closure_min);
-            if k < dep {
+            assert_eq!(
+                sd_departed(s.packed_a),
+                k >= dep,
+                "step {k}: the departed bit is not set exactly from step {dep}"
+            );
+            if k < turn {
                 assert!(
-                    !sd_departed(s.packed_a),
-                    "step {k}: departed before the chord exceeds δ_dep"
-                );
-                assert!(
-                    min > dd,
-                    "step {k}: a pre-departure chord {min} is stored as the minimum (ignored)"
+                    min == f64::INFINITY && s.closure_step == 0,
+                    "step {k}: a chord {min} at step {} is stored as the minimum before the turn at step {turn}",
+                    s.closure_step
                 );
                 continue;
             }
-            assert!(
-                sd_departed(s.packed_a),
-                "step {k}: not departed after step {dep}"
-            );
-            let (want, at) = off.registers[k].expect("registers after departure");
+            let (want, at) = off.registers[k].expect("registers after the turn");
             let step = s.closure_step as usize;
-            let tie = step >= dep && step <= k && (off.chords[step] - want).abs() <= round;
+            let tie = step >= turn && step <= k && (off.chords[step] - want).abs() <= round;
             assert!(
                 step == at || tie,
                 "step {k}: closure_step {step}, not the offline argmin {at} (argmin)"
@@ -3283,34 +3563,39 @@ mod shape_point_registers {
         }
     );
 
-    /// A closure sampler under test: the registers after a sample at `n` against `n_0` at a step with threshold `δ`.
-    type Sampler = fn(Closure<f64>, [f64; 3], [f64; 3], u32, f64) -> Closure<f64>;
+    /// A closure sampler under test: the registers after a sample at `n`, the previous one at `prev`, against `n_0`
+    /// at a step with threshold `δ`.
+    type Sampler = fn(Closure<f64>, [f64; 3], [f64; 3], [f64; 3], u32, f64) -> Closure<f64>;
 
     fn kernel_sample(
         c: Closure<f64>,
         n: [f64; 3],
+        prev: [f64; 3],
         n0: [f64; 3],
         step: u32,
         dd: f64,
     ) -> Closure<f64> {
-        c.sample(n, n0, step, dd)
+        c.sample(n, prev, n0, step, dd)
     }
 
     /// Synthetic paths (payload § "Why closure is here"): the chords, in order, `1e-9` and `1e-6` (the closest
-    /// approach, before departure), `0.01`, then `0.5` (departure), `0.2`, `3e-3` at step 6, `0.4`, `5e-3`: the registers
-    /// end at `3e-3`, step 6, departed; and departure stays latched when the chord falls back below `δ_dep`. A chord of
-    /// exactly `δ_dep` does not depart ("first exceeded"), one just above does.
+    /// approach, before departure), `0.01`, then `0.5` (departure), `0.2` at step 5 (the turn), `3e-3` at step 6, `0.4`,
+    /// `5e-3`: the registers end at `3e-3`, step 6, departed; the departed sample and the pre-departure approaches are
+    /// no minimum; and departure stays latched when the chord falls back below `δ_dep`. A chord of exactly `δ_dep` does
+    /// not depart ("first exceeded"), one just above does.
     fn check_synthetic(sample: Sampler) {
         let dd = delta_dep::<f64>();
         let n0 = [1.0, 0.0, 0.0];
         let at = |c: f64| [1.0, c, 0.0];
         let mut s = Closure::<f64>::fresh();
+        let mut prev = n0;
         assert!(!s.departed, "a fresh closure is departed");
         for (k, c) in [1e-9, 1e-6, 0.01, 0.5, 0.2, 3e-3, 0.4, 5e-3]
             .into_iter()
             .enumerate()
         {
-            s = sample(s, at(c), n0, k as u32 + 1, dd);
+            s = sample(s, at(c), prev, n0, k as u32 + 1, dd);
+            prev = at(c);
             if k < 3 {
                 assert!(!s.departed, "departed at chord {c} below δ_dep {dd}");
                 assert!(
@@ -3321,16 +3606,22 @@ mod shape_point_registers {
             } else {
                 assert!(s.departed, "not departed (latched) after chord {c}");
             }
+            if k == 3 {
+                assert!(
+                    s.step == 0,
+                    "the departed chord {c} is held as the minimum (ignored)"
+                );
+            }
         }
         assert_eq!(
             (s.min, s.step),
             (3e-3, 6),
             "the registers after departure (registers)"
         );
-        let e = sample(Closure::fresh(), at(dd), n0, 1, dd);
+        let e = sample(Closure::fresh(), at(dd), n0, n0, 1, dd);
         assert!(!e.departed, "a chord of exactly δ_dep departed");
         let up = f64::from_bits(dd.to_bits() + 1);
-        let e = sample(e, at(up), n0, 2, dd);
+        let e = sample(e, at(up), at(dd), n0, 2, dd);
         assert!(e.departed, "a chord just above δ_dep did not depart");
     }
 
@@ -3343,8 +3634,8 @@ mod shape_point_registers {
         closure_departure_synthetic,
         "an ungated closure takes the pre-departure approach as its minimum",
         expected = "(ignored)",
-        check_synthetic(|c, n, n0, step, dd| {
-            let s = c.sample(n, n0, step, dd);
+        check_synthetic(|c, n, prev, n0, step, dd| {
+            let s = c.sample(n, prev, n0, step, dd);
             let d = (0..3).map(|i| (n[i] - n0[i]).powi(2)).sum::<f64>().sqrt();
             if d < c.min {
                 Closure { min: d, step, ..s }

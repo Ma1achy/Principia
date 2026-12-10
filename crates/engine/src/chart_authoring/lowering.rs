@@ -60,7 +60,7 @@ pub enum Lowering {
     },
     /// A registered chart: the pair of rows it closes on.
     Registered {
-        /// The chart, by name: `kernel::chart::REGISTRY`'s, or the third-body chart's.
+        /// The chart, by name: `kernel::chart::REGISTRY`'s.
         chart: &'static str,
     },
     /// The CPU.

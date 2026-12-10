@@ -21,12 +21,14 @@ use engine::path::leaf::Scale;
 
 /// The width of the zoom's magnification box, in points (a look choice).
 pub const ZOOM_BOX_W: f32 = 60.0;
+/// A pan, in widths of the view, too small to be one: a pixel is a thousandth of a view at the most.
+const NO_PAN: f64 = 1e-6;
 /// The zoom, in octaves, a point of wheel scroll gives (a look choice, R-390).
 pub const OCTAVES_PER_POINT: f64 = 1.0 / 64.0;
 /// The zoom, in octaves, a line of wheel scroll (one notch) gives (a look choice, R-390): an eighth.
 pub const OCTAVES_PER_LINE: f64 = 1.0 / 8.0;
 
-/// The zoom, in octaves, the wheel events among `events` ask for: up zooms in.
+/// The zoom, in octaves, the wheel and pinch events among `events` ask for: up and a pinch out zoom in.
 pub fn wheel_octaves(events: &[egui::Event]) -> f64 {
     events
         .iter()
@@ -39,6 +41,8 @@ pub fn wheel_octaves(events: &[egui::Event]) -> f64 {
                 };
                 f64::from(delta.y) * per
             }
+            // A pinch (or a trackpad's zoom): the factor the picture grows by.
+            egui::Event::Zoom(factor) if *factor > 0.0 => libm::log2(f64::from(*factor)),
             _ => 0.0,
         })
         .sum()
@@ -142,6 +146,38 @@ pub fn zoom_by(plane: &Plane, octaves: f64) -> engine::contract::set_field::SetF
     dispatch::one(plane, Class::Zoom { scale })
 }
 
+/// The zoom by `octaves` about the figure point `at = (s, t)` ([`figure_coords`]'s), as one command: the zoom, then the
+/// pan that keeps the plane point under `at` where it is. The zoom is the leaf's, and may stop short of what was asked
+/// for; the pan is of the zoom it made, so a stopped zoom does not drag the view.
+pub fn zoom_at(
+    plane: &Plane,
+    octaves: f64,
+    at: (f64, f64),
+) -> Vec<engine::contract::set_field::SetField> {
+    use engine::contract::set_field::{Edit, SimField};
+    let zoom = zoom_by(plane, octaves);
+    let Edit::Sim(SimField::Basis { q1, q2 }) = &zoom.edit else {
+        return vec![zoom];
+    };
+    let after = Plane {
+        q1: *q1,
+        q2: *q2,
+        ..plane.clone()
+    };
+    // The window narrowed by `k`: its centre moves by the cursor's offset from it, in the new window's widths, times
+    // `k - 1`.
+    let k = super::norm(&plane.q1) / super::norm(q1);
+    if !k.is_finite() || k == 1.0 {
+        return vec![zoom];
+    }
+    let (ds, dt) = ((at.0 - 0.5) * (k - 1.0), (at.1 - 0.5) * (k - 1.0));
+    // At the centre, to far less than a pixel, the zoom already keeps the point: one edit, as the keys' zoom is.
+    if ds.abs().max(dt.abs()) < NO_PAN {
+        return vec![zoom];
+    }
+    vec![zoom, dispatch::one(&after, Class::Pan { ds, dt })]
+}
+
 /// The zoom row's edit from `view`, `plane`'s reading, to the view `to` at the zoom asked for: a zoom by the ratio of
 /// their scales `σ′/σ` ([`Class::Zoom`], the factor form, today's bits), so an edit that names only the scale keeps the
 /// plane (R-705). A reading with no scale
@@ -222,7 +258,14 @@ pub fn figure(
     if response.hovered() {
         let octaves = ui.input(|i| wheel_octaves(&i.events));
         if octaves != 0.0 {
-            out.edit(zoom_by(&out.now(sim).plane, octaves), None, scratch);
+            let now = out.now(sim);
+            // The wheel zooms about the cursor; locked, about the pin.
+            match response.hover_pos().filter(|_| !now.lock.locked) {
+                Some(pos) => {
+                    out.send_command(zoom_at(&now.plane, octaves, figure_coords(field, pos)))
+                }
+                None => out.edit(zoom_by(&now.plane, octaves), None, scratch),
+            }
         }
         if !typing && ui.input(|i| i.key_pressed(Key::K)) {
             if let Some(pos) = response.hover_pos() {
@@ -265,6 +308,12 @@ pub fn figure(
                         modifiers,
                         ..
                     } => match key {
+                        // Ctrl with + or − is time's zoom on a time-axis chart (`TimeAxis::zoom_route`), never the plane's.
+                        Key::Plus | Key::Equals | Key::Minus
+                            if crate::explore::time_mode::is_time_zoom(*modifiers) =>
+                        {
+                            None
+                        }
                         Key::Plus | Key::Equals => Some((1.0, *modifiers)),
                         Key::Minus => Some((-1.0, *modifiers)),
                         _ => None,

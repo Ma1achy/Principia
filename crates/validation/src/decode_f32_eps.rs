@@ -420,7 +420,9 @@ pub fn physics_key() -> engine::contract::sim_config::SimConfig {
     SimConfig {
         chart: Chart {
             window: Window::SQUARE,
+            id: Default::default(),
             mapping: Default::default(),
+            lz_star: None,
         },
         plane: Plane {
             z0: [0.0; 8],

@@ -119,8 +119,34 @@ pub struct End12 {
     pub ended: bool,
 }
 
-/// The kernel's march of one trajectory from body 0 at `at` to `t_max` over `n` intervals, as prin-rs's `dump_ref.py` steps it.
-pub fn run(at: [f64; 2], t_max: f64, n: u32, landing: Landing) -> End12 {
+/// The positions then velocities of `s`, the reference's column order.
+fn columns(s: &State<f64>) -> [f64; 12] {
+    let v = |i: usize| [s.p[i][0] / s.m[i], s.p[i][1] / s.m[i]];
+    [
+        s.r[0][0],
+        s.r[0][1],
+        s.r[1][0],
+        s.r[1][1],
+        s.r[2][0],
+        s.r[2][1],
+        v(0)[0],
+        v(0)[1],
+        v(1)[0],
+        v(1)[1],
+        v(2)[0],
+        v(2)[1],
+    ]
+}
+
+/// The kernel's march of one trajectory from body 0 at `at` to `t_max` over `n` intervals, as prin-rs's `dump_ref.py`
+/// steps it; `at_boundary` sees the state at the end of each interval that ran.
+fn march_intervals(
+    at: [f64; 2],
+    t_max: f64,
+    n: u32,
+    landing: Landing,
+    mut at_boundary: impl FnMut(&[f64; 12]),
+) -> End12 {
     let mut r = crate::gate::reregistration::BURRAU_R;
     r[0] = at;
     let mut s = State {
@@ -156,28 +182,19 @@ pub fn run(at: [f64; 2], t_max: f64, n: u32, landing: Landing) -> End12 {
         if count.end != End::Marching {
             break;
         }
+        at_boundary(&columns(&s));
     }
-    let v = |i: usize| [s.p[i][0] / s.m[i], s.p[i][1] / s.m[i]];
-    let st = [
-        s.r[0][0],
-        s.r[0][1],
-        s.r[1][0],
-        s.r[1][1],
-        s.r[2][0],
-        s.r[2][1],
-        v(0)[0],
-        v(0)[1],
-        v(1)[0],
-        v(1)[1],
-        v(2)[0],
-        v(2)[1],
-    ];
     End12 {
-        state: st,
+        state: columns(&s),
         refs,
         t,
         ended: count.end != End::Marching,
     }
+}
+
+/// The kernel's march of one trajectory from body 0 at `at` to `t_max` over `n` intervals.
+pub fn run(at: [f64; 2], t_max: f64, n: u32, landing: Landing) -> End12 {
+    march_intervals(at, t_max, n, landing, |_| {})
 }
 
 /// One recorded reference dump: its header and, per row, the state, the time and the reference bodies.
@@ -300,13 +317,8 @@ pub fn table(root: &Path, landing: Landing) -> Result<Vec<TableRow>, String> {
     Ok(out)
 }
 
-/// The least-squares fit `ln max|Δ| = b + λt` over the rows at `t ≥ 2` with a nonzero difference: `(λ, b)`.
-pub fn fit(rows: &[TableRow]) -> Option<(f64, f64)> {
-    let pts: Vec<(f64, f64)> = rows
-        .iter()
-        .filter(|r| r.t_max >= 2.0 && r.max_abs > 0.0 && r.max_abs.is_finite())
-        .map(|r| (r.t_max, r.max_abs.ln()))
-        .collect();
+/// The least-squares line `y = b + λx` through `pts`: `(λ, b)`; `None` for fewer than two points or no spread in `x`.
+pub fn fit_line(pts: &[(f64, f64)]) -> Option<(f64, f64)> {
     if pts.len() < 2 {
         return None;
     }
@@ -315,8 +327,21 @@ pub fn fit(rows: &[TableRow]) -> Option<(f64, f64)> {
     let (mx, my) = (sx / n, sy / n);
     let sxy: f64 = pts.iter().map(|(x, y)| (x - mx) * (y - my)).sum();
     let sxx: f64 = pts.iter().map(|(x, _)| (x - mx) * (x - mx)).sum();
+    if sxx == 0.0 {
+        return None;
+    }
     let lambda = sxy / sxx;
     Some((lambda, my - lambda * mx))
+}
+
+/// The least-squares fit `ln max|Δ| = b + λt` over the rows at `t ≥ 2` with a nonzero difference: `(λ, b)`.
+pub fn fit(rows: &[TableRow]) -> Option<(f64, f64)> {
+    let pts: Vec<(f64, f64)> = rows
+        .iter()
+        .filter(|r| r.t_max >= 2.0 && r.max_abs > 0.0 && r.max_abs.is_finite())
+        .map(|r| (r.t_max, r.max_abs.ln()))
+        .collect();
+    fit_line(&pts)
 }
 
 /// Whether the table meets the criteria, and each failure.
@@ -463,7 +488,14 @@ impl MeasurementGate for Change10Gate {
     fn flags(&self, root: &Path, args: &[&str]) -> Result<(), String> {
         match args {
             ["--shadow"] => {
-                println!("{}", shadow_text(&shadow(root)?));
+                println!("{}", shadow_text(&shadow(SHADOW_SEED)));
+                Ok(())
+            }
+            ["--shadow", seed] => {
+                let seed: f64 = seed
+                    .parse()
+                    .map_err(|e| format!("{NAME}: seed `{seed}`: {e}"))?;
+                println!("{}", shadow_text(&shadow(seed)));
                 Ok(())
             }
             ["--table"] => {
@@ -473,91 +505,272 @@ impl MeasurementGate for Change10Gate {
                 Ok(())
             }
             _ => Err(format!(
-                "{NAME}: unrecognised flags `{}`; --table or --shadow",
+                "{NAME}: unrecognised flags `{}`; --table, --shadow or --shadow <seed>",
                 args.join(" ")
             )),
         }
     }
 }
 
-/// The shadow run's horizons.
-pub const SHADOW_TIMES: [f64; 9] = [2.0, 4.0, 8.0, 13.0, 16.0, 20.0, 26.0, 32.0, 40.0];
+// ---------------------------------------------------------------------------------------------------------------
+// The ensemble shadow run: the f64 horizon figure.
+// ---------------------------------------------------------------------------------------------------------------
 
-/// The bound-phase rate the shadow run is judged against, dd_predictability_horizon §7.2: `λ ∈ [0.6, 0.8]`.
+/// The ensemble's grid: `ENSEMBLE_N × ENSEMBLE_N` positions of body 0 over the square of half-width [`ENSEMBLE_HALF`]
+/// about `(1, 3)`, the near-field window of the cross-check widened from 3 × 3 to 16 × 16 nodes.
+pub const ENSEMBLE_N: u32 = 16;
+
+/// The ensemble window's half-width.
+pub const ENSEMBLE_HALF: f64 = 0.05;
+
+/// The ensemble's length in sync intervals of [`SYNC_INTERVAL`]: `t = 96 · 13/32 = 39`.
+pub const ENSEMBLE_SYNCS: u32 = 96;
+
+/// The shadow's seed: the moved body's `x` shifted by `1e-12`. Neither smaller nor larger by accident. A one-ulp shift
+/// is erased at the first registration (the reference body is 2, so `R₁ = (2.2e-16, 4)`, and the Levi-Civita inverse's
+/// `(|R| + x)/2` rounds it away): both copies stay bitwise equal. At `1e-14` the landing's own few-`1e-14` round-off
+/// noise adds to the seed, and the difference is not proportional to it (measured: the median at `t = 13` is 11× the
+/// seed at `1e-14`, 1.9× at `1e-12` and `1e-11`); from `1e-12` up the response is linear, which is what [`Horizon::at_seed`]
+/// rescales.
+pub const SHADOW_SEED: f64 = 1e-12;
+
+/// The fit starts here: before it the difference is still the landing's few-ulp noise, not chaotic growth.
+pub const FIT_FROM: f64 = 4.0;
+
+/// The fit stops before the first boundary where the ensemble's 90th-percentile difference reaches this: growth is no
+/// longer exponential once most pairs approach the system's size.
+pub const FIT_CEILING: f64 = 1e-2;
+
+/// The bound-phase rate the fit is compared with (reported, never asserted): `λ ∈ [0.6, 0.8]`,
+/// dd_predictability_horizon §7.2.
 pub const LAMBDA_72: [f64; 2] = [0.6, 0.8];
 
-/// The shadow run's seed: the moved body's `x` shifted by `1e-14`. Measured: a one-ulp shift is erased at the first
-/// registration (the reference body is 2, so `R₁ = (2.2e-16, 4)`, and the Levi-Civita inverse's `(|R| + x)/2` rounds
-/// it away), so both copies were bitwise equal to `t = 40`. The seed's size sets the intercept, not `λ`.
-pub const SHADOW_SEED: f64 = 1e-14;
+/// The figure the fit is compared with (reported, never asserted): §7.2's `t_f64 ≈ 52`.
+pub const HORIZON_72: f64 = 52.0;
 
-/// The shadow run (kernel only, no Python): each of the cross-check's nine trajectories against a copy whose moved
-/// body's `x` is [`SHADOW_SEED`] larger, both on the production grid `Δ_sync = 13/32`, η = 0.01, the landing fix on; the largest
-/// position or velocity difference over the nine at each of [`SHADOW_TIMES`]. Criterion, fixed before the run: the
-/// least-squares `λ` of `ln max|Δ|` over `t ≥ 4` lies in [`LAMBDA_72`]; then `(ln R − b)/λ` is the f64 figure.
-pub fn shadow(root: &Path) -> Result<Vec<(f64, f64)>, String> {
-    let fx = BodyFixture::load(root)?;
-    let k = fx
-        .cases
-        .iter()
-        .position(|c| c.name == "xcheck_near_field")
-        .ok_or("the body plane fixture has no xcheck_near_field window")?;
-    let ics: Vec<[f64; 2]> = fx
-        .rows
-        .iter()
-        .filter(|r| r.case == k)
-        .map(|r| [r.x, r.y])
-        .collect();
-    let mut out = Vec::new();
-    for t in SHADOW_TIMES {
-        let n = (t / SYNC_INTERVAL).round() as u32;
-        let mut worst: f64 = 0.0;
-        for at in &ics {
-            let a = run(*at, f64::from(n) * SYNC_INTERVAL, n, Landing::Fix);
-            let b = run(
-                [at[0] + SHADOW_SEED, at[1]],
-                f64::from(n) * SYNC_INTERVAL,
-                n,
-                Landing::Fix,
-            );
-            for (x, y) in a.state.iter().zip(&b.state) {
-                let d = (x - y).abs();
-                worst = worst.max(if d.is_nan() { f64::INFINITY } else { d });
-            }
-        }
-        out.push((f64::from(n) * SYNC_INTERVAL, worst));
-    }
-    Ok(out)
+/// The ensemble's statistic at one sync boundary.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Spread {
+    pub t: f64,
+    /// Pairs still marching, of the ensemble.
+    pub alive: usize,
+    /// The 10th, 50th and 90th percentile, over the pairs alive, of the largest position or velocity difference.
+    pub q: [f64; 3],
 }
 
-/// The shadow run as text, with its fit and verdict.
-pub fn shadow_text(points: &[(f64, f64)]) -> String {
-    let mut s = String::from("| t | max |Δ| (x₀ + 1e-14) |\n|---|---|\n");
-    for (t, d) in points {
-        let _ = writeln!(s, "| {t:.3} | {d:.3e} |");
+/// The fitted growth: the line `ln quantile|Δ| = b + λ·t` over the window, and the horizon it gives.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Horizon {
+    pub lambda: f64,
+    pub b: f64,
+    /// The fit's first and last boundary times.
+    pub window: [f64; 2],
+    pub points: usize,
+}
+
+impl Horizon {
+    /// The time the fitted difference reaches the system's size [`SIZE`], from the seed the run used.
+    pub fn at_run_seed(&self, run_seed: f64) -> f64 {
+        self.at_seed(run_seed, run_seed)
     }
-    let rows: Vec<TableRow> = points
-        .iter()
-        .filter(|(t, _)| *t >= 4.0)
-        .map(|&(t, d)| TableRow {
-            case: "",
-            t_max: t,
-            n_sync: 0,
-            max_abs: d,
-            max_rel: 0.0,
-            refs_equal: true,
-            drift: 0.0,
-            ended: false,
+
+    /// The same, rescaled to a seed of `seed` instead of the run's `run_seed`: the line moves by `ln(seed/run_seed)`
+    /// and the rate does not. Valid only for seeds of 1e-12 and above, where the response is linear; below that the landing's
+    /// round-off dominates and the rescale is wrong.
+    pub fn at_seed(&self, run_seed: f64, seed: f64) -> f64 {
+        (SIZE.ln() - self.b - (seed / run_seed).ln()) / self.lambda
+    }
+}
+
+/// The value at fraction `f` of the sorted `v` (nearest rank).
+fn quantile(v: &[f64], f: f64) -> f64 {
+    let i = ((v.len() as f64 - 1.0) * f).round() as usize;
+    v[i.min(v.len() - 1)]
+}
+
+/// The ensemble's start positions: the grid's nodes row by row, linspace nodes as `tb.burrau_grid`'s.
+pub fn ensemble_ics() -> Vec<[f64; 2]> {
+    ensemble_grid(ENSEMBLE_N)
+}
+
+/// The same window at `n × n` nodes.
+pub fn ensemble_grid(n: u32) -> Vec<[f64; 2]> {
+    let node =
+        |c: f64, i: u32| c - ENSEMBLE_HALF + 2.0 * ENSEMBLE_HALF * f64::from(i) / f64::from(n - 1);
+    let mut v = Vec::new();
+    for j in 0..n {
+        for i in 0..n {
+            v.push([node(1.0, i), node(3.0, j)]);
+        }
+    }
+    v
+}
+
+/// Every pair's state-difference history: each start position marched on the production grid and again with its `x`
+/// shifted by `seed`; element `k` of a history is the largest position or velocity difference at boundary `k + 1`. A
+/// history is as long as the shorter of the two marches (one that ended stops it); a NaN difference is infinite.
+pub fn shadow_histories(ics: &[[f64; 2]], seed: f64, syncs: u32) -> Vec<Vec<f64>> {
+    let t_max = f64::from(syncs) * SYNC_INTERVAL;
+    ics.iter()
+        .map(|at| {
+            let mut a = Vec::new();
+            march_intervals(*at, t_max, syncs, Landing::Fix, |s| a.push(*s));
+            let mut d = Vec::new();
+            let mut k = 0;
+            march_intervals([at[0] + seed, at[1]], t_max, syncs, Landing::Fix, |s| {
+                if let Some(x) = a.get(k) {
+                    let m = x.iter().zip(s).fold(0.0_f64, |m, (p, q)| {
+                        let e = (p - q).abs();
+                        m.max(if e.is_nan() { f64::INFINITY } else { e })
+                    });
+                    d.push(m);
+                }
+                k += 1;
+            });
+            d
         })
-        .collect();
-    if let Some((lambda, b)) = fit(&rows) {
-        let inside = (LAMBDA_72[0]..=LAMBDA_72[1]).contains(&lambda);
+        .collect()
+}
+
+/// The ensemble's spread at each boundary, from the pairs' histories.
+pub fn spreads(hist: &[Vec<f64>]) -> Vec<Spread> {
+    let longest = hist.iter().map(Vec::len).max().unwrap_or(0);
+    (0..longest)
+        .map(|k| {
+            let mut v: Vec<f64> = hist.iter().filter_map(|h| h.get(k).copied()).collect();
+            v.sort_by(f64::total_cmp);
+            Spread {
+                t: f64::from(k as u32 + 1) * SYNC_INTERVAL,
+                alive: v.len(),
+                q: [quantile(&v, 0.1), quantile(&v, 0.5), quantile(&v, 0.9)],
+            }
+        })
+        .collect()
+}
+
+/// Which quantile of the spread a fit follows: the typical pair or the worst tenth.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Which {
+    Median,
+    P90,
+}
+
+/// The growth fit over the ensemble's spreads: `ln` of the chosen quantile against `t` from [`FIT_FROM`] to the last
+/// boundary before the 90th percentile reaches [`FIT_CEILING`] or past `last`, skipping boundaries where fewer than half the ensemble
+/// is alive or the quantile is zero. A quantile, not the maximum: the maximum over a handful of trajectories jumps from
+/// one to another as they pass through hierarchical, non-chaotic phases and is not monotone.
+pub fn fit_spreads(sp: &[Spread], total: usize, which: Which, last: f64) -> Option<Horizon> {
+    let mut pts = Vec::new();
+    for s in sp.iter().filter(|s| s.t >= FIT_FROM && s.t <= last) {
+        if s.q[2] >= FIT_CEILING {
+            break;
+        }
+        let q = if which == Which::Median {
+            s.q[1]
+        } else {
+            s.q[2]
+        };
+        if s.alive * 2 >= total && q > 0.0 {
+            pts.push((s.t, q.ln()));
+        }
+    }
+    let (lambda, b) = fit_line(&pts)?;
+    Some(Horizon {
+        lambda,
+        b,
+        window: [pts.first()?.0, pts.last()?.0],
+        points: pts.len(),
+    })
+}
+
+/// The ensemble shadow run (kernel only, no Python): [`ENSEMBLE_N`]² start positions each against a copy shifted by
+/// [`SHADOW_SEED`], `ENSEMBLE_SYNCS` intervals of `13/32`, η = 0.01, the landing fix on.
+///
+/// Criteria, fixed before the run. Asserted by the tests: an unshifted copy differs nowhere (the seed is the only
+/// source of difference); the fit recovers a known rate from known points; the fit exists (a positive rate over at least
+/// four boundaries). Reported, never asserted (outside numbers): `λ` in [`LAMBDA_72`]; the horizon against
+/// [`HORIZON_72`] and the cross-implementation table's.
+pub fn shadow(seed: f64) -> Shadow {
+    let ics = ensemble_ics();
+    let hist = shadow_histories(&ics, seed, ENSEMBLE_SYNCS);
+    let spread = spreads(&hist);
+    Shadow {
+        median: fit_spreads(&spread, ics.len(), Which::Median, f64::INFINITY),
+        p90: fit_spreads(&spread, ics.len(), Which::P90, f64::INFINITY),
+        total: ics.len(),
+        seed,
+        spread,
+    }
+}
+
+/// The ensemble run's product.
+pub struct Shadow {
+    pub spread: Vec<Spread>,
+    /// The fit to the typical pair's difference and to the worst tenth's.
+    pub median: Option<Horizon>,
+    pub p90: Option<Horizon>,
+    pub total: usize,
+    pub seed: f64,
+}
+
+/// One fit as a line of text.
+fn fit_line_text(name: &str, h: Option<&Horizon>, seed: f64) -> String {
+    let Some(h) = h else {
+        return format!("{name}: no fit (too few boundaries with a nonzero value)\n");
+    };
+    format!(
+        "{name}: ln|Δ| = {:.3} + {:.3}·t over t in [{:.2}, {:.2}] ({} boundaries), λ in §7.2's [{}, {}]: {}; reaches R = √5 at \
+         t = {:.0} for seed {seed:.0e}; §7.2's t_f64 ≈ {HORIZON_72}. \
+         An extrapolation past the run's t = {:.0} and window-dependent, not a prediction.\n",
+        h.b,
+        h.lambda,
+        h.window[0],
+        h.window[1],
+        h.points,
+        LAMBDA_72[0],
+        LAMBDA_72[1],
+        if (LAMBDA_72[0]..=LAMBDA_72[1]).contains(&h.lambda) { "yes" } else { "NO" },
+        h.at_run_seed(seed),
+        f64::from(ENSEMBLE_SYNCS) * SYNC_INTERVAL
+    )
+}
+
+/// The ensemble run as text: the spread table every eighth boundary, then the two fits.
+pub fn shadow_text(r: &Shadow) -> String {
+    let mut s = format!(
+        "{} start positions ({ENSEMBLE_N}², half-width {ENSEMBLE_HALF} about (1, 3)), seed {:.0e}\n\n\
+         | t | alive | p10 |Δ| | median |Δ| | p90 |Δ| |\n|---|---|---|---|---|\n",
+        r.total, r.seed
+    );
+    let n = r.spread.len();
+    for (k, x) in r.spread.iter().enumerate() {
+        if k % 8 == 7 || k + 1 == n {
+            let _ = writeln!(
+                s,
+                "| {:.2} | {} | {:.2e} | {:.2e} | {:.2e} |",
+                x.t, x.alive, x.q[0], x.q[1], x.q[2]
+            );
+        }
+    }
+    s.push('\n');
+    s.push_str(&fit_line_text(
+        "typical pair (median)",
+        r.median.as_ref(),
+        r.seed,
+    ));
+    s.push_str(&fit_line_text(
+        "worst tenth (90th percentile)",
+        r.p90.as_ref(),
+        r.seed,
+    ));
+    s.push_str("\nwindow sensitivity (λ of the fit ending at t):\n");
+    for last in [32.0, 36.0, f64::INFINITY] {
+        let f = |w| fit_spreads(&r.spread, r.total, w, last).map_or(f64::NAN, |h| h.lambda);
         let _ = writeln!(
             s,
-            "fit over t ≥ 4: ln max|Δ| = {b:.3} + {lambda:.3}·t (e^b = {:.2e}); reaches R = √5 at t = {:.1}; λ in §7.2's [0.6, 0.8]: {}",
-            b.exp(),
-            (SIZE.ln() - b) / lambda,
-            if inside { "yes" } else { "NO" }
+            "- end {last}: median λ = {:.3}, 90th percentile λ = {:.3}",
+            f(Which::Median),
+            f(Which::P90)
         );
     }
     s

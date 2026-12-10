@@ -10,6 +10,18 @@
 //!   point is the pixel's own to `1e-12`; tilted it applies at `N_a = N_b = 0` (τ₁ = τ₂ = 0, and Tip as sheet at
 //!   τ₁ = 108°, τ₂ = 144°, m = 180°) and not at τ₂ = 30°, where the pixel is its own system, counted;
 //! - each control, run through the same check, must fail.
+//!
+//! **Repetition from the mapping**, criteria written before the first run:
+//! - a plane axis along `c·ê_β` declares period `π/|c|` in its chart parameter (to 4 ulp), an axis along `ê_α` or along
+//!   `ê_α + ê_β` declares none, and the declaration follows the direction, not the chart's name: swapping the plane's
+//!   axes swaps the periods; control: a derivation that reads the axis's position fails the swapped plane;
+//! - the periodic claim holds in the decode: `p` and `p + k·period` (`k = ±1, ±2`) decode to the same system, every
+//!   state component to within `16·ε·(1 + |z_β|)`, the rounding of `cos` and `sin` at the larger argument, and not
+//!   bit for bit in general; control: a period short by 1e-6 of itself fails;
+//! - the mirror claim holds in the decode at zero momentum: `p` and `2c − p` decode to positions equal in `x` and
+//!   negated in `y` (and equal masses) to the same bound; control: a mirror centre moved by 0.01 fails;
+//! - the edges that axis's repetition gives are a wrap on both sides, the shape sphere's are a wrap and a pole
+//!   crossing, and an axis that does not repeat keeps its row's kind; control: the old affine row for `z_β` fails.
 
 use engine::edge::wrap::{exponential, exponential_at, spherical, Fold};
 use engine::edge::{Count, Kind, Resolved};
@@ -441,4 +453,231 @@ validation::negative_control!(
     "the offset taken along the wrong axis",
     expected = "level: case",
     check_on(1, arm_at([true, false], None))
+);
+
+// ---- Repetition from the mapping. ----------------------------------------------------------------------------------
+
+use engine::chart_authoring::{Authored, Repetition};
+use engine::edge::table::{axis_edges, declared, declared_on};
+use kernel::chart::Latent;
+
+fn unit_e(k: usize, c: f64) -> [f64; 8] {
+    core::array::from_fn(|i| if i == k { c } else { 0.0 })
+}
+
+/// The repetition of a latent plane's axes as the chart's descriptor declares them.
+fn plane_repetition(plane: &Latent<f64>) -> [Repetition; 2] {
+    plane.descriptor().axes.map(|a| a.repetition())
+}
+
+fn close_ulps(a: f64, b: f64, ulps: f64) -> bool {
+    (a - b).abs() <= ulps * f64::EPSILON * a.abs().max(b.abs())
+}
+
+/// The repetition by the axis's position in the plane (the control's: a derivation from the name).
+type Derive = dyn Fn(&Latent<f64>) -> [Repetition; 2];
+
+fn check_derivation(derive: &Derive) {
+    let z0 = [0.0; 8];
+    for c in [1.0, 0.5, 2.0, 3.25] {
+        let plane = Latent {
+            z0,
+            q1: unit_e(0, c),
+            q2: unit_e(1, c),
+        };
+        let [a, b] = derive(&plane);
+        assert!(a.is_none(), "derivation: z_α at scale {c} repeats: {a:?}");
+        let period = b.period.expect("derivation: z_β declares a period");
+        assert!(
+            close_ulps(period, core::f64::consts::PI / c, 4.0),
+            "derivation: z_β at scale {c} has period {period}, not π/{c}"
+        );
+        // The same axes swapped: the period moves with the coordinate.
+        let swapped = Latent {
+            z0,
+            q1: plane.q2,
+            q2: plane.q1,
+        };
+        let [a, b] = derive(&swapped);
+        assert!(
+            b.is_none(),
+            "derivation: swapped, the vertical axis is z_α: {b:?}"
+        );
+        assert!(
+            a.period
+                .is_some_and(|p| close_ulps(p, core::f64::consts::PI / c, 4.0)),
+            "derivation: swapped, the horizontal axis (z_β) has no period: {a:?}"
+        );
+    }
+    let mixed = Latent {
+        z0,
+        q1: [1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        q2: unit_e(2, 1.0),
+    };
+    assert!(
+        derive(&mixed).iter().all(Repetition::is_none),
+        "derivation: a direction mixing z_α with z_β repeats"
+    );
+}
+
+#[test]
+fn edge_wrap_repetition_follows_the_mapping() {
+    check_derivation(&plane_repetition);
+}
+
+validation::negative_control!(
+    edge_wrap_repetition_follows_the_mapping,
+    "a derivation by the axis's position, the vertical axis being z_β",
+    expected = "derivation: swapped",
+    check_derivation(&|_| [
+        Repetition::none(),
+        Repetition::periodic(core::f64::consts::PI)
+    ])
+);
+
+/// `z` at the chart parameter `(u, v)` of the plane `z₀ + (2u − 1)·q₁ + (2v − 1)·q₂`, decoded.
+fn decoded(plane: &Latent<f64>, at: [f64; 2]) -> kernel::decode::Ic<f64> {
+    plane.decode::<Defaults, f64>(at[0], at[1]).ic
+}
+
+fn max_gap(a: &kernel::decode::Ic<f64>, b: &kernel::decode::Ic<f64>, flip_y: bool) -> f64 {
+    let mut gap: f64 = 0.0;
+    for i in 0..3 {
+        gap = gap.max((a.m[i] - b.m[i]).abs());
+        gap = gap.max((a.r[i][0] - b.r[i][0]).abs());
+        let sign = if flip_y { -1.0 } else { 1.0 };
+        gap = gap.max((a.r[i][1] - sign * b.r[i][1]).abs());
+    }
+    gap
+}
+
+fn check_period_in_decode(period_scale: f64) {
+    let z0 = [0.3, 0.2, 0.0, 0.0, 0.0, 0.0, 0.1, -0.1];
+    let plane = Latent {
+        z0,
+        q1: unit_e(0, 0.5),
+        q2: unit_e(1, 1.5),
+    };
+    let period = plane_repetition(&plane)[1].period.expect("period") * period_scale;
+    for v in [0.05, 0.3, 0.5, 0.77, 0.95] {
+        let own = decoded(&plane, [0.4, v]);
+        for k in [-2.0, -1.0, 1.0, 2.0] {
+            let image = decoded(&plane, [0.4, v + k * period]);
+            let z_beta = z0[1] + (2.0 * (v + k * period) - 1.0) * 1.5;
+            let bound = 16.0 * f64::EPSILON * (1.0 + z_beta.abs());
+            let gap = max_gap(&own, &image, false);
+            assert!(
+                gap <= bound,
+                "period: v = {v}, k = {k}: the image differs by {gap:e}, over the bound {bound:e}"
+            );
+        }
+    }
+}
+
+#[test]
+fn edge_wrap_period_in_decode() {
+    check_period_in_decode(1.0);
+}
+
+validation::negative_control!(
+    edge_wrap_period_in_decode,
+    "a period short by 1e-6 of itself",
+    expected = "period:",
+    check_period_in_decode(1.0 - 1e-6)
+);
+
+fn check_mirror_in_decode(centre_shift: f64) {
+    // Zero momentum: the mirror of a state at rest is the state at rest reflected.
+    let z0 = [0.3, 0.2, 0.0, 0.0, 0.0, 0.0, 0.1, -0.1];
+    let plane = Latent {
+        z0,
+        q1: unit_e(0, 0.5),
+        q2: unit_e(1, 1.5),
+    };
+    let centre = plane.descriptor().axes[1]
+        .repetition()
+        .mirror
+        .expect("mirror")
+        + centre_shift;
+    for v in [0.05, 0.3, 0.5, 0.77, 0.95] {
+        let own = decoded(&plane, [0.4, v]);
+        let image = decoded(&plane, [0.4, 2.0 * centre - v]);
+        let bound = 16.0 * f64::EPSILON * 8.0;
+        let gap = max_gap(&own, &image, true);
+        assert!(gap <= bound, "mirror: v = {v}: gap {gap:e} over {bound:e}");
+    }
+}
+
+#[test]
+fn edge_wrap_mirror_in_decode() {
+    check_mirror_in_decode(0.0);
+}
+
+validation::negative_control!(
+    edge_wrap_mirror_in_decode,
+    "a mirror centre moved by 0.01",
+    expected = "mirror:",
+    check_mirror_in_decode(0.01)
+);
+
+fn check_edges_from_repetition(z_beta_edge: impl Fn(&Latent<f64>) -> [engine::edge::Edge; 2]) {
+    let z0 = [0.0; 8];
+    let plane = Latent {
+        z0,
+        q1: unit_e(0, 1.0),
+        q2: unit_e(1, 1.0),
+    };
+    assert!(
+        z_beta_edge(&plane).iter().all(|e| e.default == Kind::Wrap),
+        "edges: z_β does not wrap"
+    );
+    let rows = declared("Latent").expect("a row");
+    assert_eq!(
+        [rows[0][0].default, rows[1][0].default, rows[1][1].default],
+        [Kind::Affine, Kind::Wrap, Kind::Wrap],
+        "edges: the default latent plane z_α × z_β"
+    );
+    let swapped = Latent {
+        z0,
+        q1: plane.q2,
+        q2: plane.q1,
+    };
+    let on = declared_on("Latent", &plane_repetition(&swapped)).expect("a row");
+    assert_eq!(
+        [on[0][0].default, on[1][0].default],
+        [Kind::Wrap, Kind::Affine],
+        "edges: the swapped plane wraps its horizontal axis"
+    );
+    let sphere = declared("ShapeSphere").expect("a row");
+    assert_eq!(
+        [sphere[0][0].default, sphere[1][0].default],
+        [Kind::Wrap, Kind::PoleCrossing],
+        "edges: the shape sphere"
+    );
+    // An axis that does not repeat keeps its row's kind.
+    assert_eq!(
+        declared("InvariantLE").expect("a row")[0][0].default,
+        Kind::Unfold
+    );
+    assert_eq!(
+        declared("MassSimplex").expect("a row")[1][1].default,
+        Kind::Saturate
+    );
+}
+
+#[test]
+fn edge_wrap_edges_from_repetition() {
+    check_edges_from_repetition(|plane| {
+        axis_edges(
+            declared("Mixed").expect("a row")[0],
+            &plane_repetition(plane)[1],
+        )
+    });
+}
+
+validation::negative_control!(
+    edge_wrap_edges_from_repetition,
+    "the old row: z_β affine",
+    expected = "edges: z_β does not wrap",
+    check_edges_from_repetition(|_| declared("Mixed").expect("a row")[0])
 );

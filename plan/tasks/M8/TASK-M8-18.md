@@ -19,7 +19,7 @@ The Chart builder window builds a chart from two axes, each of a kind: a latent 
 - `crates/gui/src/windows/chart_builder/{axes,presets,domain_preview,quick_render,footer}.rs`.
 - `crates/engine/src/chart_preview.rs` — forbidden fraction over a uniform grid via `validate`; the quick render as a prebake-style uniform job.
 - Presets stored in ViewUI-side user storage (not engine state).
-- Tests: `preset_crud`, `forbidden_fraction`, `footer_orthogonality`; screenshot cases `03_chartbuilder/{latent,physical,burrau}`, `03_chartbuilder/previews`.
+- Tests: `preset_crud`, `forbidden_fraction`, `footer_orthogonality`, `normalise_unit_q`; screenshot cases `03_chartbuilder/{latent,physical,burrau}`, `03_chartbuilder/previews`.
 
 ## Acceptance tests
 - `cargo xtask screenshot 03_chartbuilder` (each axis kind) and `cargo test -p gui normalise_unit_q` — screenshot of each axis kind against 03_chartbuilder.png; normalise sets |q| = 1.
@@ -27,12 +27,12 @@ The Chart builder window builds a chart from two axes, each of a kind: a latent 
 - `cargo test -p engine forbidden_fraction` and `cargo xtask screenshot 03_chartbuilder` — N% equals the fraction of a uniform grid over the view that validate rejects; screenshot against 03_chartbuilder.png.
 - `cargo xtask screenshot 03_chartbuilder` (quick render) — screenshot against 03_chartbuilder.png.
 - `cargo test -p gui footer_orthogonality` — non-orthogonal q₁, q₂ shows the check failing; Revert restores the prior chart; Apply emits the chart SetFields.
-- Definition: the chart-preset, Your-stains and warning-suppression stores written into render_gui_spec §G7 and §11 and approved by the physics reviewer.
+- Definition: the chart-preset, Your-stains and warning-suppression stores written into render_gui_spec §G7 ("Where the builder's stores live") and §11, for the physics reviewer to approve.
 
 ## Notes
 - A saved preset stores its home values: with its axes, it stores its base point, centre and window, which the section resets and Home read. TASK-M6-45 defines the three in render_gui_spec §G2 and §G7 and builds them on the mock; this task stores them with each saved, duplicated or edited preset.
 - TASK-M6-28 builds the Chart builder's frame on the mock engine, its previews square; this task depends on it and wires it to the real chart system, keeping every requirement it closes.
-- "forbidden in view" counts a visible pixel only if every axis is inside its primary range, a domain-hatched pixel leaves both the count and the total, and only validity failures are forbidden. `forbidden_fraction` uses TASK-M8-87's classifier, and TASK-M8-87 is in Depends on. With the egui layer shown the view is `[0,1]²`, where nothing changes. A physical-quantity axis is affine past `[0,1]²`.
+- "forbidden in view" counts a visible pixel only if every axis is inside its primary range, a domain-hatched pixel leaves both the count and the total, and only validity failures are forbidden. `forbidden_fraction` counts, over `[0,1]²`, the cells `Chart::validate` does not pass (`Project`, `Clamp` and `Reject` all fail); counting past `[0,1]²` by each axis's extension type is the extension-type classifier's, which joins it when that lands. With the egui layer shown the view is `[0,1]²`, where nothing changes. A physical-quantity axis is affine past `[0,1]²`.
 - The Chart builder's Domain preview (§G7) is a builder tool, not a presentation view, and keeps its hatch and its "forbidden in view" count. Whether a Chart-builder chart can fail inside its own square, and so whether it gets the debug view's in-square warning, is carried by TASK-M8-47, which depends on this task.
 - Every physical-quantity axis, the energy, `L_z`, the virial ratio and the mass ratio included, is warped to its feasible range by default (the mass ratio through the mass link), its linear mapping an option (TASK-M2-37, a dependency); the warps not written are TASK-M2-37's; the Domain preview's N% is 0 inside the square under the warp. Saved charts share the presets' store.
 - The read-only links and the warp previews are TASK-M8-52's, after this task.

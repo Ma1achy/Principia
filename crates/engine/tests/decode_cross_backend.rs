@@ -43,8 +43,8 @@ use kernel::chart::mixed::{Alpha, ZMu1};
 use kernel::chart::physical::{AxisVirial, MixedEnergy};
 use kernel::chart::{
     Burrau, BurrauLattice, BurrauThetaDeltaM, BurrauThetaK, BurrauThetaLz, Chart, EuclidPlane,
-    InvariantLE, InvariantLK, Latent, MassSimplex, Mixed, ShapeMap, ShapeSphere, ThirdBody,
-    REGISTRY,
+    InvariantLE, InvariantLK, JacobiAc, Latent, MassSimplex, Mixed, ShapeMap, ShapeSphere,
+    ThirdBody, REGISTRY,
 };
 use kernel::decode::degenerate::Degenerate;
 use kernel::decode::energy_norm::largest;
@@ -56,9 +56,9 @@ use kernel::payload::PayloadReal;
 use kernel::stage::decode::{
     BurrauDefaults, BurrauLatticeDefaults, BurrauThetaDeltaMDefaults, BurrauThetaKDefaults,
     BurrauThetaLzDefaults, DecodeMode, DecodeOut, DecodeVariant, EuclidPlaneDefaults,
-    InvariantLEDefaults, InvariantLKDefaults, LatentDefaults, LatentStickBreaking,
-    MassSimplexDefaults, MixedAlphaVirialDefaults, MixedMu1AlphaDefaults, ShapeSphereDefaults,
-    ThirdBodyDefaults, UniformChart,
+    InvariantLEDefaults, InvariantLKDefaults, JacobiAcDefaults, LatentDefaults,
+    LatentStickBreaking, MassSimplexDefaults, MixedAlphaVirialDefaults, MixedMu1AlphaDefaults,
+    ShapeSphereDefaults, ThirdBodyDefaults, UniformChart,
 };
 use kernel::Real;
 use validation::decode_f32_eps::{
@@ -150,6 +150,7 @@ impl Case for BurrauThetaDeltaM<f32> {}
 impl Case for BurrauLattice<f32> {}
 impl Case for ShapeSphere<f32> {}
 impl Case for ThirdBody<f32> {}
+impl Case for JacobiAc<f32> {}
 
 fn short<R: Q + kernel::chart::invariant::WarpReal>(k: R, lz: R) -> Option<Degenerate> {
     infeasible(R::one(), k, lz).then_some(Degenerate::InvariantInfeasible)
@@ -389,6 +390,17 @@ fn strip_m() -> BurrauThetaDeltaM<f32> {
     BurrauThetaDeltaM {
         theta_range: theta_range(),
         m_target: [0.25, 0.375, 0.375],
+    }
+}
+
+/// The collinear-perpendicular Jacobi plane at its home window and `L`, at f32.
+fn jacobi() -> JacobiAc<f32> {
+    let c = engine::chart_authoring::jacobi_ac::JacobiAcPreset::home().chart();
+    let n = |v: f64| v as f32;
+    JacobiAc {
+        l: n(c.l),
+        centre: c.centre.map(n),
+        half: c.half.map(n),
     }
 }
 
@@ -785,7 +797,8 @@ fn warm() {
             BurrauThetaLzDefaults,
             BurrauThetaDeltaMDefaults,
             ShapeSphereDefaults,
-            ThirdBodyDefaults
+            ThirdBodyDefaults,
+            JacobiAcDefaults
         );
     });
 }
@@ -882,6 +895,14 @@ fn run_all(taint: Taint, energy: bool) -> Report {
         &mut r,
         ("fuzz", &[(lattice(), points(&mut rng, 128))]),
         t,
+        false,
+    );
+    run::<JacobiAcDefaults>(
+        h,
+        &wgsl,
+        &mut r,
+        ("fuzz", &[(jacobi(), points(&mut rng, 128))]),
+        &[],
         false,
     );
     run::<EuclidPlaneDefaults>(
@@ -1011,12 +1032,8 @@ fn entries(wgsl: &str) -> BTreeSet<String> {
         .collect()
 }
 
-/// The charts with a decode entry that `kernel::chart::REGISTRY` does not list: the third-body plane, region D's pair,
-/// and the Burrau lattice.
-const OUTSIDE_REGISTRY: [&str; 2] = [
-    kernel::chart::third_body::NAME,
-    kernel::chart::burrau_lattice::NAME,
-];
+/// The charts with a decode entry that `kernel::chart::REGISTRY` does not list: the Burrau lattice.
+const OUTSIDE_REGISTRY: [&str; 1] = [kernel::chart::burrau_lattice::NAME];
 
 /// The runs decoded every chart of the registry (`kernel::chart::REGISTRY`), and those outside it with an entry, on the
 /// GPU, through every decode entry point the kernel's WGSL holds.

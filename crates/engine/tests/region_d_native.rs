@@ -415,3 +415,120 @@ mod region_d_native_f32_read {
         f32_arm(Fault::DropD)
     );
 }
+
+// The free-fall plane's round trip and scale. Pass criteria, written before the run: over a 33 × 33 grid of
+// `[−1.5, 1.5]²`, at equal masses and at 3:4:5, `(ξ, η) → IC → (ξ, η)` closes within `4·ε·max(1, |ξ|, |η|)` at f64 and at
+// f32 (`ε` of that float). Scale: the read-back of the IC with every position multiplied by `2^k`, `k = ±30`, equals the
+// unscaled read-back within `4·ε·max(1, |ξ|, |η|)` (a ratio of the state's own vectors, so it cannot depend on the size).
+// Controls: a read-back that drops `δ` at 3:4:5 (the round trip must fail), and a read-back that is `ρ̃·λ̃` without the
+// division by `|ρ̃|²`, which closes nothing at `k = 0` either, so the control asserts the scale arm alone with the true
+// read-back at `k = 0` (the scale arm must fail).
+
+fn free_fall_grid() -> Vec<[f64; 2]> {
+    (0..33)
+        .flat_map(|j| (0..33).map(move |i| [-1.5 + 0.09375 * i as f64, -1.5 + 0.09375 * j as f64]))
+        .collect()
+}
+
+#[cfg(feature = "controls")]
+fn read_back_without_division(ic: &kernel::decode::Ic<f64>) -> [f64; 2] {
+    let (rho_t, lambda_t) = kernel::shape::weighted_jacobi(ic.r, ic.m);
+    [
+        rho_t[0] * lambda_t[0] + rho_t[1] * lambda_t[1],
+        rho_t[0] * lambda_t[1] - rho_t[1] * lambda_t[0],
+    ]
+}
+
+fn check_free_fall_round_trip(drop_delta: bool) {
+    let mut worst = 0.0f64;
+    for m in [[1.0; 3], [3.0, 4.0, 5.0]] {
+        let m = normalised(m);
+        for [xi, eta] in free_fall_grid() {
+            let c = chart(m, xi, eta, false);
+            let ic = c.decode::<Defaults, f64>(0.5, 0.5).ic;
+            let mut got = plane_of_state(&ic);
+            if drop_delta {
+                got[0] -= offset(&mass::from_masses(ic.m));
+            }
+            let miss = (got[0] - xi).abs().max((got[1] - eta).abs())
+                / (4.0 * f64::EPSILON * scale(xi, eta));
+            worst = worst.max(miss);
+            assert!(
+                miss <= 1.0,
+                "free-fall round trip at masses {m:?}, ({xi}, {eta}): misses by {miss:.2} of its 4 eps"
+            );
+            let c32 = ThirdBody::<f32> {
+                m: m.map(|x| x as f32),
+                q: [0.0; 4],
+                centre: [xi as f32, eta as f32],
+                half: [0.0; 2],
+            };
+            let d = c32.decode::<Defaults, f32>(0.5, 0.5);
+            let mut g32 = plane_of_state(&d.ic);
+            if drop_delta {
+                g32[0] -= offset(&mass::from_masses(d.ic.m));
+            }
+            let (x32, y32) = (xi as f32, eta as f32);
+            // The f32 chart holds masses at f32: the read-back inverts the f32 state's own masses.
+            let miss32 = (g32[0] - x32).abs().max((g32[1] - y32).abs())
+                / (4.0 * f32::EPSILON * 1.0f32.max(x32.abs()).max(y32.abs()));
+            assert!(
+                miss32 <= 1.0,
+                "free-fall round trip at f32, masses {m:?}, ({xi}, {eta}): misses by {miss32:.2} of its 4 eps"
+            );
+        }
+    }
+    println!("free_fall_round_trip: f64 worst {worst:.2} of its 4 eps");
+}
+
+fn check_free_fall_scale(read: fn(&kernel::decode::Ic<f64>) -> [f64; 2]) {
+    for m in [[1.0; 3], [3.0, 4.0, 5.0]] {
+        let m = normalised(m);
+        for [xi, eta] in free_fall_grid() {
+            let ic = chart(m, xi, eta, false)
+                .decode::<Defaults, f64>(0.5, 0.5)
+                .ic;
+            let base = read(&ic);
+            for k in [-30, 30] {
+                let f = 2.0f64.powi(k);
+                let mut big = ic;
+                big.r = big.r.map(|p| p.map(|x| x * f));
+                let got = read(&big);
+                let miss = (got[0] - base[0]).abs().max((got[1] - base[1]).abs())
+                    / (4.0 * f64::EPSILON * scale(xi, eta));
+                assert!(
+                    miss <= 1.0,
+                    "free-fall scale 2^{k} at masses {m:?}, ({xi}, {eta}): the read-back moves by {miss:.2} of its 4 eps"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn free_fall_round_trip() {
+    check_free_fall_round_trip(false);
+}
+
+negative_control!(
+    free_fall_round_trip,
+    "a read-back that drops delta at 3:4:5",
+    expected = "free-fall round trip",
+    check_free_fall_round_trip(true)
+);
+
+#[test]
+fn free_fall_scale() {
+    check_free_fall_scale(plane_of_state);
+}
+
+negative_control!(
+    free_fall_scale,
+    "a read-back that is rho.lambda without dividing by |rho|^2",
+    expected = "free-fall scale",
+    {
+        // The true read-back closes at k = 0 (above); only the scale arm sees the broken one.
+        check_free_fall_round_trip(false);
+        check_free_fall_scale(read_back_without_division);
+    }
+);

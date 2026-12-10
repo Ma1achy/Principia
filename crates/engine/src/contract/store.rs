@@ -40,7 +40,7 @@ impl StateStore {
         }
     }
 
-    /// The sim key as it stands: what the field service is handed.
+    /// The sim key as it stands: what a tile's sim key is made from.
     pub fn sim(&self) -> &SimConfig {
         &self.sim
     }
@@ -97,6 +97,7 @@ pub fn write_sim(sim: &mut SimConfig, field: SimField) -> SimField {
             q2: replace(&mut sim.plane.q2, q2),
         },
         SimField::Lock(lock) => SimField::Lock(replace(&mut sim.lock, lock)),
+        SimField::Chart(chart) => SimField::Chart(replace(&mut sim.chart, chart)),
         SimField::Window(window) => SimField::Window(replace(&mut sim.chart.window, window)),
         SimField::Horizon(horizon) => SimField::Horizon(replace(&mut sim.horizon, horizon)),
         SimField::Escape(escape) => SimField::Escape(replace(&mut sim.escape, escape)),
@@ -136,6 +137,9 @@ pub fn write(sim: &mut SimConfig, render: &mut RenderState, edit: Edit) -> Edit 
         )),
         Edit::Render(RenderField::DebugView(on)) => {
             Edit::Render(RenderField::DebugView(replace(&mut render.debug_view, on)))
+        }
+        Edit::Render(RenderField::TimeAxis(spec)) => {
+            Edit::Render(RenderField::TimeAxis(replace(&mut render.time_axis, spec)))
         }
     }
 }
@@ -269,6 +273,12 @@ pub fn edit_value(edit: &Edit) -> String {
             format!("locked at {}", latent(&lock.z_locked))
         }
         Edit::Sim(SimField::Lock(_)) => "unlocked".to_owned(),
+        Edit::Sim(SimField::Chart(c)) => format!(
+            "{}{}",
+            serde_json::to_string(&c.id).unwrap_or_default(),
+            c.lz_star
+                .map_or(String::new(), |l| format!(", L_z held at {l}"))
+        ),
         Edit::Sim(SimField::Window(w)) => format!(
             "centre ({}, {}) half ({}, {})",
             w.centre[0], w.centre[1], w.half[0], w.half[1]
@@ -299,6 +309,19 @@ pub fn edit_value(edit: &Edit) -> String {
         },
         Edit::Render(RenderField::StainGraph(g)) => stain_graph(g),
         Edit::Render(RenderField::DebugView(on)) => on.to_string(),
+        Edit::Render(RenderField::TimeAxis(None)) => "off".to_owned(),
+        Edit::Render(RenderField::TimeAxis(Some(t))) => format!(
+            "{} axis t {}–{} {} rows {}",
+            if t.time_vertical {
+                "vertical"
+            } else {
+                "horizontal"
+            },
+            t.t_lo,
+            t.t_hi,
+            if t.log { "log" } else { "linear" },
+            t.rows
+        ),
     }
 }
 
@@ -308,6 +331,7 @@ pub fn edit_path(edit: &Edit) -> &'static str {
         Edit::Sim(SimField::Z0(_)) => "Plane.z0",
         Edit::Sim(SimField::Basis { .. }) => "Plane.q1 Plane.q2",
         Edit::Sim(SimField::Lock(_)) => "Lock",
+        Edit::Sim(SimField::Chart(_)) => "Chart",
         Edit::Sim(SimField::Window(_)) => "Chart.window",
         Edit::Sim(SimField::Horizon(_)) => "Horizon.t",
         Edit::Sim(SimField::Escape(_)) => "Escape",
@@ -320,6 +344,7 @@ pub fn edit_path(edit: &Edit) -> &'static str {
         Edit::Render(RenderField::Hover(_)) => "Hover.at",
         Edit::Render(RenderField::StainGraph(_)) => "StainGraph",
         Edit::Render(RenderField::DebugView(_)) => "DebugView",
+        Edit::Render(RenderField::TimeAxis(_)) => "TimeAxis",
     }
 }
 

@@ -2094,9 +2094,9 @@ mod regularised_variants {
         h
     }
 
-    /// The digest the default pair's lane gave before the regularised entries were added (the same example run on the
-    /// commit before them): the default entry's march is bitwise what it was.
-    const DEFAULT_LANE_DIGEST: u64 = 0x5b11_701e_769d_1fe0;
+    /// The digest of the default pair's lane's words, held so that the regularised entries leave the default entry's
+    /// march bitwise what it was. It changes only when the stored words do (the closure's minimum rule).
+    const DEFAULT_LANE_DIGEST: u64 = 0xa977_c4e1_8cef_729c;
 
     #[test]
     fn regularised_variants_default_lane_is_unchanged() {

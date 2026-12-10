@@ -30,6 +30,10 @@
     "InvariantLK/ingest": "a299452522d3acd3",
     "InvariantLK/lookup": "eb17fddbd3bc3f3c",
     "InvariantLK/partial": "228944111ffd419b",
+    "JacobiAc/encode": "4766a3a5b3dd93b4",
+    "JacobiAc/ingest": "6919e43fda8e7e88",
+    "JacobiAc/lookup": "855b31f6433b5fa5",
+    "JacobiAc/partial": "228944111ffd419b",
     "Latent/encode": "a6b46c1c49ad94fc",
     "Latent/ingest": "8b04e3f0c0eb3de2",
     "Latent/lookup": "424662cfde707ee9",
@@ -45,6 +49,10 @@
     "ShapeSphere/encode": "3b48459e654cb0f1",
     "ShapeSphere/ingest": "3ea998992bc1b468",
     "ShapeSphere/lookup": "fd3a1351cf629ef8",
-    "ShapeSphere/partial": "228944111ffd419b"
+    "ShapeSphere/partial": "228944111ffd419b",
+    "ThirdBody/encode": "6d52fb9dc574c4a1",
+    "ThirdBody/ingest": "d82c6fb8b4fe0b8e",
+    "ThirdBody/lookup": "50ad8666e1b3fbed",
+    "ThirdBody/partial": "9af30e4d2b56ff32"
   }
 }

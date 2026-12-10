@@ -9,7 +9,7 @@
 //! **The texels.** A tile's texel `(x, y)`, `y` up from the bottom row, is one simulation, at the centre of its cell:
 //! quad UV `((x + ½)/N, (y + ½)/N)`, plane point [`Tile::sample`]. That is the point `first_slice::Quad::at`
 //! decodes, so the tile's samples are the engine's samples: [`Tile::sim`] is the anchor's sim key with the quad's
-//! rectangle as the chart's window, and the field service keys on it. `N` changes how finely the same rectangle is
+//! rectangle as the chart's window, and a tile job is keyed on it. `N` changes how finely the same rectangle is
 //! sampled, never which rectangle.
 //!
 //! **The view.** The figure shows the plane of the sim key as it stands, `(s, t) ∈ [0, 1]²` over its rect. A pan or a
@@ -24,8 +24,12 @@
 use crate::contract::sim_config::{Plane, SimConfig, Window};
 
 pub mod cache;
+pub mod draw;
 pub mod grid;
+pub mod march;
+pub mod motion;
 pub mod planner;
+pub mod repeat;
 
 /// A quad's address in the slice plane's frame: `i` columns right and `j` rows up of the origin at `level`, whose
 /// cells have side `2^-level` of the root's. The lattice of a level goes on past the root, so `i` and `j` are signed:
@@ -190,6 +194,22 @@ impl std::fmt::Display for QuadAddress {
     }
 }
 
+/// Whether the chart's own window is the rectangle of its coordinates the view shows: the free-fall plane's `(ξ, η)`
+/// window, which the chart (itself the identity there) cannot supply. On the other charts the anchor's window is the
+/// unit square and the quad's replaces it, so it is not part of what a tile computes.
+pub fn holds_window(id: &crate::contract::sim_config::ChartId) -> bool {
+    matches!(id, crate::contract::sim_config::ChartId::ThirdBody { .. })
+}
+
+/// The cell `cell`, a window on the unit square, read inside `outer`: `outer`'s centre and half-width at the cell's
+/// corners. The root cell (centre and half `½`) maps to `outer` bit for bit.
+fn within(outer: &Window, cell: &Window) -> Window {
+    Window {
+        centre: [0, 1].map(|k| outer.centre[k] + outer.half[k] * (2.0 * cell.centre[k] - 1.0)),
+        half: [0, 1].map(|k| outer.half[k] * (2.0 * cell.half[k])),
+    }
+}
+
 /// One quad at a texel resolution: `n × n` simulations over the quad's rectangle.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Tile {
@@ -208,7 +228,7 @@ impl Tile {
         }
     }
 
-    /// The samples across and up, `[n, n]`: the field service's size.
+    /// The samples across and up, `[n, n]`: the size a tile job marches at.
     pub fn size(&self) -> [usize; 2] {
         [self.n; 2]
     }
@@ -218,6 +238,9 @@ impl Tile {
     pub fn sim(&self, anchor: &SimConfig) -> SimConfig {
         let mut sim = anchor.clone();
         sim.chart.window = self.address.window();
+        if holds_window(&anchor.chart.id) {
+            sim.chart.window = within(&anchor.chart.window, &sim.chart.window);
+        }
         sim
     }
 

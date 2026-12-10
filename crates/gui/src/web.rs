@@ -26,9 +26,9 @@ pub fn title() -> String {
 pub fn field_outcomes() -> Result<Vec<u32>, JsValue> {
     let (sim, _) = crate::real::capture_view();
     let mut progress =
-        crate::real::progress::Progress::new(&sim, crate::real::FIELD_SIZE).map_err(fail)?;
+        engine::tile::march::Progress::new(&sim, crate::real::FIELD_SIZE).map_err(fail)?;
     loop {
-        if let Some(picture) = progress.step(std::time::Duration::MAX).map_err(fail)? {
+        if let Some(picture) = progress.step(usize::MAX).map_err(fail)? {
             if picture.finished {
                 return Ok(picture
                     .stored

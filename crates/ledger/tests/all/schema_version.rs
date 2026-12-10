@@ -577,12 +577,13 @@ const WARP: [&str; 2] = ["k_max", "gamma_k"];
 /// The Burrau family's entries (TASK-M2-10, TASK-M2-11, TASK-M2-13): the Euclid plane's and the acute-angle charts'
 /// defaults and the ternary mass plot's buffer `ε_m`, a chart's parameters as the warp defaults are, and the `ν = 1/2`
 /// tolerance (REQ-VAL-118), a test's, as `n_norm_tol` is. None decides what a stored bit means, so none is hashed.
-const BURRAU: [&str; 11] = [
+const BURRAU: [&str; 12] = [
     "burrau_nu_half_tol",
     "euclid_m_min",
     "euclid_m_max",
     "euclid_nu_min",
     "euclid_nu_max",
+    "burrau_view_half",
     "mass_simplex_eps_m",
     "burrau_theta_min",
     "burrau_theta_max",
@@ -691,12 +692,16 @@ const COUNT_CAST: [&str; 1] = ["u32_range_end"];
 /// The forward table's chunk (TASK-M2-89; R-926 item 6): the samples one thread fills at a time when the CPU builds a
 /// quad's table, which changes no bit the table holds, so it is not hashed; and the survey's quad side, which lane marches
 /// a sample, which changes no bit either; the dispatch chunk's substep bound, which splits a march and changes no bit; and
-/// the tile cache's byte budget, which decides which tiles stay resident and no bit one holds.
-const SCHEDULING: [&str; 4] = [
+/// the tile cache's byte budget, which decides which tiles stay resident and no bit one holds; and the march's worker
+/// count and first stride, which decide which thread marches a tile and in what order its samples are, and no bit one
+/// holds.
+const SCHEDULING: [&str; 6] = [
     "forward_table_chunk",
     "survey_quad_side",
     "tile_cache_bytes",
     "dispatch_chunk_substeps",
+    "march_workers",
+    "march_first_stride",
 ];
 
 /// The blend chart's and path's: the mass hold's step bound and the fold indicator's area floor, the path probe grid,
@@ -711,6 +716,18 @@ const BLEND: [&str; 8] = [
     "gram_high_ratio",
     "seam_jump",
     "align_iterations",
+];
+
+/// The collinear-perpendicular Jacobi plane's preset: its home `L`, the window the preset opens on, and the two
+/// landmark values of `a`, which place a view and its lines, never what a stored bit means, so they are not hashed.
+const JACOBI_AC: [&str; 7] = [
+    "jacobi_ac_home_l",
+    "jacobi_ac_a_min",
+    "jacobi_ac_a_max",
+    "jacobi_ac_c_min",
+    "jacobi_ac_c_max",
+    "jacobi_ac_a_midpoint",
+    "jacobi_ac_a_collision",
 ];
 
 /// The Chazy classifier's parameters (TASK-M7-35; chazy drill-down §3.3): the classifier is derived at read, so they
@@ -779,6 +796,7 @@ fn schema_version_hashes_the_registers_stored_bits_entries() {
                 || SCHEDULING.contains(&k.name)
                 || BLEND.contains(&k.name)
                 || CHAZY.contains(&k.name)
+                || JACOBI_AC.contains(&k.name)
                 || TRACE.contains(&k.name),
             "`{}` is neither a stored-bits entry nor a chart constant, so it is not hashed",
             k.name
@@ -884,6 +902,12 @@ fn schema_version_hashes_the_registers_stored_bits_entries() {
         assert!(
             REGISTER.iter().any(|k| k.name == name) && !STORED_BITS.contains(&name),
             "the scheduling unit `{name}` is not an unhashed register entry"
+        );
+    }
+    for name in JACOBI_AC {
+        assert!(
+            REGISTER.iter().any(|k| k.name == name) && !STORED_BITS.contains(&name),
+            "the Jacobi plane's preset constant `{name}` is not an unhashed register entry"
         );
     }
     for name in CHAZY {

@@ -213,7 +213,9 @@ impl<R: ReadoutReal> Readout<R> {
         );
         self.theta = theta;
         self.code = code;
-        self.closure = self.closure.sample(n, self.n_0, step, delta_dep());
+        self.closure = self
+            .closure
+            .sample(n, self.n_prev, self.n_0, step, delta_dep());
         self.n_prev = n;
         self.prev_inside = inside;
     }

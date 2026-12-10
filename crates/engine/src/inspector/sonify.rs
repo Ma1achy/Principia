@@ -11,15 +11,12 @@
 // `!(x > 0.0)` is meant: a NaN is not positive, so it reads as no window, no power and no movement.
 #![allow(clippy::neg_cmp_op_on_partial_ord)]
 
-use kernel::chart::Latent;
 use kernel::decode::Ic;
-use kernel::generated::links::Defaults;
 use kernel::occupant::rk4::Rk4;
 
 use crate::compute::ComputeError;
 use crate::contract::sim_config::SimConfig;
-use crate::decode_dispatch::decode_only;
-use crate::field::latent;
+use crate::field::chart::{Decode, Held};
 use crate::precision::march_key;
 
 /// One `computeIC` run as Listen reads it: the masses (total 1, `G = 1`) and, per sample, the time, the positions and
@@ -69,8 +66,20 @@ impl Run {
     /// The run of the IC under the figure point `at`, `(s, t)` in the sim key's window: decoded at f64 from the chart
     /// the field is computed with, then marched as [`Run::of_ic`].
     pub fn at(sim: &SimConfig, at: [f64; 2]) -> Result<Self, ComputeError> {
+        // The third-body plane's run is not checked against its chart: refuse it rather than march an unverified start.
+        if matches!(
+            sim.chart.id,
+            crate::contract::sim_config::ChartId::ThirdBody { .. }
+        ) {
+            return Err(ComputeError(
+                "the run is decoded from the latent chart only".into(),
+            ));
+        }
         let uv = sim.chart.window.at(at[0], at[1]);
-        let out = decode_only::<Latent<f32>, Defaults>(&latent(sim), uv, sim)?;
+        let to_err = |e: crate::field::FieldError| ComputeError(e.to_string());
+        let out = Held::of(sim)
+            .and_then(|chart| chart.decode(uv, sim))
+            .map_err(to_err)?;
         let key = march_key(sim)?;
         let (_, times, path) = super::march::<Rk4>(&out.ic, out.degenerate, &key);
         Ok(Self::of_states(&times, &path))

@@ -1,7 +1,9 @@
 //! `cargo xtask lint compute-pipelines` (R-297; REQ-SYS-074): it passes on this tree; a compute pipeline created
 //! outside the entry point fails it, and so does a vertex or fragment pipeline beside the passthrough, or the
 //! passthrough outside the entry point, each named by file, line and identifier; comments, strings and longer
-//! identifiers are not findings; `target` directories are not read.
+//! identifiers are not findings; `target` directories are not read. The same file holds the two lints beside it that
+//! read the device: `gesture-compile` (a gesture's call graph reaches no pipeline or shader-module creation) and
+//! `readback` (every device read is on the allow-list).
 
 use std::fs;
 use std::path::Path;
@@ -9,6 +11,8 @@ use std::process::Command;
 
 use validation::negative_control;
 use xtask::lint_compute::{check, run, scan, Finding, ENTRY_POINT};
+use xtask::lint_gesture_compile::{functions, reaches, search, Func, Named, GESTURES};
+use xtask::lint_readback::{audit, Allowed, Finding as Read, Purpose, ALLOWED};
 
 use crate::scratch;
 use scratch::Scratch;
@@ -420,3 +424,411 @@ mod entry_point {
         ))
     );
 }
+
+// --- `cargo xtask lint gesture-compile` ---------------------------------------------------------------------------
+
+/// The functions of `files`, each `(path, source)`.
+fn funcs_of(files: &[(&str, &str)]) -> Vec<Func> {
+    files
+        .iter()
+        .flat_map(|(p, s)| functions(Path::new(p), s))
+        .collect()
+}
+
+const ROOT: Named = Named {
+    path: "crates/gui/src/a.rs",
+    owner: None,
+    name: "pan",
+    why: "a seeded gesture",
+};
+
+/// A gesture, a helper in its file, and a module that creates a pipeline.
+const CHAIN: [(&str, &str); 2] = [
+    (
+        "crates/gui/src/a.rs",
+        "fn pan() { apply(); }\nfn apply() { pipes::build(); }\n",
+    ),
+    (
+        "crates/engine/src/pipes.rs",
+        "pub fn build(d: &wgpu::Device) { d.create_render_pipeline(todo!()); }\n",
+    ),
+];
+
+/// The chain from `ROOT` to the creation in `files`, hand-offs `hand_offs`, is exactly one finding of three functions.
+fn check_chain(files: &[(&str, &str)], hand_offs: &[Named]) {
+    let found = search(&funcs_of(files), &[ROOT], hand_offs).expect("lint ran");
+    assert_eq!(
+        found.len(),
+        1,
+        "the gesture does not reach the pipeline creation: {found:?}"
+    );
+    assert_eq!(
+        found[0].chain.len(),
+        3,
+        "the chain is not pan, apply, build"
+    );
+}
+
+#[test]
+fn lint_gesture_compile_follows_a_chain_to_a_creation() {
+    check_chain(&CHAIN, &[]);
+}
+
+negative_control!(
+    lint_gesture_compile_follows_a_chain_to_a_creation,
+    "the same chain with its middle function a hand-off, which the search does not enter",
+    expected = "the gesture does not reach the pipeline creation",
+    check_chain(
+        &CHAIN,
+        &[Named {
+            path: "crates/gui/src/a.rs",
+            owner: None,
+            name: "apply",
+            why: "returns before the compile",
+        }]
+    )
+);
+
+/// A method on `self` reaches its sibling that creates; a creation in a comment, a string or a `#[cfg(test)]` module is
+/// none.
+fn check_method(source: &str) {
+    let found =
+        search(&funcs_of(&[("crates/gui/src/a.rs", source)]), &[ROOT], &[]).expect("lint ran");
+    assert_eq!(
+        found.len(),
+        1,
+        "no method chain reaches the pipeline creation: {found:?}"
+    );
+}
+
+#[test]
+fn lint_gesture_compile_follows_self_methods_and_ignores_quiet_code() {
+    check_method(
+        "struct S;\nimpl S {\n    fn start(&self) { self.go(); }\n    fn go(&self) { d.create_compute_pipeline(x); }\n}\n\
+         fn pan() { S.start(); }\n",
+    );
+}
+
+negative_control!(
+    lint_gesture_compile_follows_self_methods_and_ignores_quiet_code,
+    "a chain whose creation is in a comment, a string and a test module",
+    expected = "no method chain reaches the pipeline creation",
+    check_method(
+        "struct S;\nimpl S {\n    fn start(&self) { self.go(); }\n    fn go(&self) { /* d.create_compute_pipeline(x) */ \
+         let s = \"create_render_pipeline\"; }\n}\n#[cfg(test)]\nmod t { fn go() { create_shader_module(x); } }\n\
+         fn pan() { S.start(); }\n"
+    )
+);
+
+/// A call resolves to the module it names: `tame::build` is not `pipes::build`.
+fn check_resolution(call: &str) {
+    let files = [
+        ("crates/gui/src/a.rs", call),
+        (
+            "crates/engine/src/pipes.rs",
+            "pub fn build(d: &wgpu::Device) { d.create_render_pipeline(todo!()); }\n",
+        ),
+        ("crates/engine/src/tame.rs", "pub fn build() {}\n"),
+    ];
+    let found = search(&funcs_of(&files), &[ROOT], &[]).expect("lint ran");
+    assert!(
+        found.is_empty(),
+        "a call to another module's function of the same name is linked: {found:?}"
+    );
+}
+
+#[test]
+fn lint_gesture_compile_links_a_call_to_the_module_it_names() {
+    check_resolution("fn pan() { tame::build(); }\n");
+}
+
+negative_control!(
+    lint_gesture_compile_links_a_call_to_the_module_it_names,
+    "a gesture that calls the creating module",
+    expected = "a call to another module's function of the same name is linked",
+    check_resolution("fn pan() { pipes::build(); }\n")
+);
+
+#[test]
+fn lint_gesture_compile_passes_on_the_tree() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let found = xtask::lint_gesture_compile::check(&root).expect("lint ran");
+    assert!(
+        found.is_empty(),
+        "a gesture handler reaches pipeline or shader-module creation: {found:?}"
+    );
+}
+
+negative_control!(
+    lint_gesture_compile_passes_on_the_tree,
+    "a tree whose pan handler reaches a pipeline creation",
+    expected = "a gesture handler reaches pipeline or shader-module creation",
+    {
+        let found = search(&funcs_of(&CHAIN), &[ROOT], &[]).expect("lint ran");
+        assert!(
+            found.is_empty(),
+            "a gesture handler reaches pipeline or shader-module creation: {found:?}"
+        );
+    }
+);
+
+/// A gesture reaches a function of another file: the search is not blind to calls between files. The window's move
+/// reaches the planner through the GUI's scheduler, so the graph's edges between files are there.
+fn check_boundary(funcs: &[Func]) {
+    let root = GESTURES
+        .iter()
+        .find(|g| g.name == "show_span")
+        .expect("a root");
+    let door = Named {
+        path: "crates/engine/src/tile/planner.rs",
+        owner: None,
+        name: "plan",
+        why: "the planner's choice of tiles",
+    };
+    assert!(
+        reaches(funcs, root, std::slice::from_ref(&door), &door),
+        "the window's move does not reach the planner: the call graph lost its edges"
+    );
+}
+
+#[test]
+fn lint_gesture_compile_roots_reach_another_file() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let funcs =
+        xtask::lint_gesture_compile::product_functions(&root, &xtask::lint_gesture_compile::DIRS)
+            .expect("tree read");
+    check_boundary(&funcs);
+}
+
+negative_control!(
+    lint_gesture_compile_roots_reach_another_file,
+    "the roots over a tree with no calls between its functions",
+    expected = "the call graph lost its edges",
+    check_boundary(&funcs_of(&[
+        (
+            "crates/gui/src/side.rs",
+            "struct RealSide;\nimpl RealSide { fn show_span(&self) {} }\n",
+        ),
+        ("crates/engine/src/tile/planner.rs", "fn plan() {}\n"),
+    ]))
+);
+
+/// A root or hand-off that is no function is an error.
+fn check_stale(roots: &[Named]) {
+    let err = search(&funcs_of(&CHAIN), roots, &[]).expect_err("a stale root passes");
+    assert!(err.contains("the lint's list is stale"), "{err}");
+}
+
+#[test]
+fn lint_gesture_compile_a_stale_root_is_an_error() {
+    check_stale(&[Named {
+        name: "gone",
+        ..ROOT
+    }]);
+}
+
+negative_control!(
+    lint_gesture_compile_a_stale_root_is_an_error,
+    "a root that is a function",
+    expected = "a stale root passes",
+    check_stale(&[ROOT])
+);
+
+// --- `cargo xtask lint readback` ----------------------------------------------------------------------------------
+
+const MAPPER: Allowed = Allowed {
+    path: "crates/engine/src/m.rs",
+    names: &["snapshot"],
+    purpose: Purpose::Snapshot,
+    why: "a seeded read",
+};
+
+/// A reader, a public entry on it, and a quiet file: the comment, the string and the test module read nothing.
+const READER_FILES: [(&str, &str); 1] = [(
+    "crates/engine/src/m.rs",
+    "pub struct Survey;\n\
+     impl Survey {\n    pub fn states(&self) { snapshot(); }\n}\n\
+     fn snapshot() { b.slice(..).map_async(m, f); }\n\
+     fn quiet() { /* map_async */ let s = \"MAP_READ\"; }\n\
+     #[cfg(test)]\nmod t { fn read() { map_async(); } }\n",
+)];
+
+/// The audit of `files` against `allowed` is exactly `want`.
+fn check_audit(files: &[(&str, &str)], allowed: &[Allowed], want: &[Read]) {
+    let found = audit(&funcs_of(files), allowed);
+    assert_eq!(
+        found, want,
+        "the audit does not find exactly the seeded reads"
+    );
+}
+
+const ENTRY: Allowed = Allowed {
+    names: &["snapshot", "states"],
+    ..MAPPER
+};
+
+#[test]
+fn lint_readback_passes_the_listed_reader_and_its_entry() {
+    check_audit(&READER_FILES, &[ENTRY], &[]);
+}
+
+negative_control!(
+    lint_readback_passes_the_listed_reader_and_its_entry,
+    "the same reader with its public entry off the list",
+    expected = "the audit does not find exactly the seeded reads",
+    check_audit(&READER_FILES, &[MAPPER], &[])
+);
+
+/// The reader is allowed, and a per-frame call to its public entry from another file is a new caller: found, by name.
+fn check_new_caller(caller: &str, want: &[Read]) {
+    let mut files = READER_FILES.to_vec();
+    files.push(("crates/gui/src/frame.rs", caller));
+    check_audit(&files, &[ENTRY], want);
+}
+
+#[test]
+fn lint_readback_finds_a_new_caller_of_an_allowed_reader() {
+    check_new_caller(
+        "fn per_frame(s: &Survey) { s.states(); }\n",
+        &[Read::Unlisted {
+            path: "crates/gui/src/frame.rs".into(),
+            line: 1,
+            name: "per_frame".into(),
+        }],
+    );
+}
+
+negative_control!(
+    lint_readback_finds_a_new_caller_of_an_allowed_reader,
+    "a frame function that does not call the reader",
+    expected = "the audit does not find exactly the seeded reads",
+    check_new_caller(
+        "fn per_frame(s: &Survey) { s.len(); }\n",
+        &[Read::Unlisted {
+            path: "crates/gui/src/frame.rs".into(),
+            line: 1,
+            name: "per_frame".into(),
+        }],
+    )
+);
+
+#[test]
+fn lint_readback_finds_unlisted_and_stale_reads() {
+    check_audit(
+        &[(
+            "crates/engine/src/m.rs",
+            "fn snapshot(b: &wgpu::Buffer) { b.slice(..).map_async(m, f); }\n\
+             fn per_frame(b: &wgpu::Buffer) { b.slice(..).get_mapped_range(); }\n",
+        )],
+        &[Allowed {
+            names: &["snapshot", "gone"],
+            ..MAPPER
+        }],
+        &[
+            Read::Unlisted {
+                path: "crates/engine/src/m.rs".into(),
+                line: 2,
+                name: "per_frame".into(),
+            },
+            Read::Stale {
+                path: "crates/engine/src/m.rs",
+                name: "gone",
+            },
+        ],
+    );
+}
+
+negative_control!(
+    lint_readback_finds_unlisted_and_stale_reads,
+    "the same source with its per-frame read listed and no stale entry",
+    expected = "the audit does not find exactly the seeded reads",
+    check_audit(
+        &[(
+            "crates/engine/src/m.rs",
+            "fn snapshot(b: &wgpu::Buffer) { b.slice(..).map_async(m, f); }\n\
+             fn per_frame(b: &wgpu::Buffer) { b.slice(..).get_mapped_range(); }\n",
+        )],
+        &[Allowed {
+            names: &["snapshot", "per_frame"],
+            ..MAPPER
+        }],
+        &[
+            Read::Unlisted {
+                path: "crates/engine/src/m.rs".into(),
+                line: 2,
+                name: "per_frame".into(),
+            },
+            Read::Stale {
+                path: "crates/engine/src/m.rs",
+                name: "gone",
+            },
+        ]
+    )
+);
+
+/// A texture copied into a buffer, the screen read into data, is a read like a mapped one.
+fn check_screen_read(allowed: &[Allowed]) {
+    let found = audit(
+        &funcs_of(&[(
+            "crates/gui/src/m.rs",
+            "fn grab(e: &mut wgpu::CommandEncoder) { e.copy_texture_to_buffer(a, b, c); }\n",
+        )]),
+        allowed,
+    );
+    assert!(
+        found
+            .iter()
+            .any(|f| matches!(f, Read::Unlisted { name, .. } if name == "grab")),
+        "the screen texture read into data is not found: {found:?}"
+    );
+}
+
+#[test]
+fn lint_readback_finds_a_screen_texture_read() {
+    check_screen_read(&[]);
+}
+
+negative_control!(
+    lint_readback_finds_a_screen_texture_read,
+    "the screen read allowed",
+    expected = "the screen texture read into data is not found",
+    check_screen_read(&[Allowed {
+        path: "crates/gui/src/m.rs",
+        names: &["grab"],
+        ..MAPPER
+    }])
+);
+
+#[test]
+fn lint_readback_passes_on_the_tree() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let found = xtask::lint_readback::check(&root).expect("lint ran");
+    assert!(
+        found.is_empty(),
+        "a function reads the device or reaches a read off the allow-list: {found:?}"
+    );
+    assert_eq!(
+        ALLOWED.len(),
+        8,
+        "the allow-list's size changed: review each entry"
+    );
+}
+
+negative_control!(
+    lint_readback_passes_on_the_tree,
+    "a tree with a per-frame state readback",
+    expected = "a function reads the device or reaches a read off the allow-list",
+    {
+        let found = audit(
+            &funcs_of(&[(
+                "crates/engine/src/field.rs",
+                "fn per_frame_state(b: &wgpu::Buffer) { b.slice(..).map_async(m, f); }\n",
+            )]),
+            &[],
+        );
+        assert!(
+            found.is_empty(),
+            "a function reads the device or reaches a read off the allow-list: {found:?}"
+        );
+    }
+);

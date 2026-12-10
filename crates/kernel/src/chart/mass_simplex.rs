@@ -141,6 +141,11 @@ where
         }
     }
 
+    /// Both axes continue the masses' formula; layer 2's raw `mᵢ ≥ 0` hatches the pixels whose mass goes negative.
+    fn axis_extension(&self) -> [crate::chart::energy::Sides; 2] {
+        [crate::chart::energy::Sides::both(crate::chart::energy::ExtensionType::Affine); 2]
+    }
+
     fn name(&self) -> &str {
         "MassSimplex"
     }

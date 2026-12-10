@@ -232,8 +232,9 @@ A tier that lowers `N` on a bandwidth-bound device is optimising the wrong axis.
   six weeks later — the same provenance rule that `refine_flagged` propagation made non-negotiable.
 - **The header records the compute fast-math setting and each shader stage's fast-math mode (R-297):** the setting
   asked for, which is the sim key's, off by default; and the mode of each stage, compute, vertex and fragment, as
-  compiled on the running backend. The two can differ: where a backend's own path compiles without fast-math and
-  offers no switch (Vulkan, on lavapipe), the setting on compiles the compute stage off, and the header shows both. The
+  compiled on the running backend. The two can differ: Vulkan's compile offers no switch and its division is allowed
+  2.5 ulp, so the setting off builds wgpu's pipeline on the module with every f32 division replaced by a correctly
+  rounded one, and the setting on builds it as it is, with the driver's own division; the header shows both. The
   display stages may keep fast-math on (`principia_parity_contract.md` §4). In the browser build, where WebGPU offers
   no fast-math control, the header records the setting asked for and each stage's compiled mode as "unknown" (R-303).
   *4 Nov 2026 (R-694):* on a native backend the compute stage records "Off" only for a driver measured; any other records wgpu's path with "driver unverified" (REQ-TOOL-221).

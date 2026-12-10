@@ -219,7 +219,9 @@ pub(crate) fn skeleton() -> (SimConfig, RenderState) {
     let sim = SimConfig {
         chart: Chart {
             window: Window::SQUARE,
+            id: Default::default(),
             mapping: Default::default(),
+            lz_star: None,
         },
         plane: Plane {
             z0: [0.0; 8],
@@ -248,6 +250,7 @@ pub(crate) fn skeleton() -> (SimConfig, RenderState) {
         playhead: Playhead { t: 0.0 },
         hover: Hover::default(),
         debug_view: false,
+        time_axis: None,
     };
     (sim, render)
 }

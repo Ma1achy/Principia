@@ -29,13 +29,13 @@ use kernel::chart::mixed::{Coordinate, Quantity};
 use kernel::chart::physical::{AxisE, AxisK, AxisKE, AxisLz, AxisVirial, EnergyAxis};
 use kernel::chart::{
     BlockTouch, Burrau, BurrauThetaDeltaM, BurrauThetaK, BurrauThetaLz, Chart, EuclidPlane, FixedK,
-    InvariantLE, InvariantLK, Latent, Mapped, MassSimplex, MikkolaHietarinta, Mixed, MixedEnergy,
-    MixedMassRatio, ShapeMap, ShapeSphere, SystemImage, ThirdBody,
+    InvariantLE, InvariantLK, JacobiAc, Latent, Mapped, MassRatio, MassSimplex, MikkolaHietarinta,
+    Mixed, MixedEnergy, MixedMassRatio, ShapeMap, ShapeSphere, SystemImage, ThirdBody,
 };
 
 use super::axis::{
     no_blocks, union, AxisDescriptor, Block, CurveMeta, CurvePoint, InvariantMeta,
-    InvariantQuantity, Residual, COORDINATES,
+    InvariantQuantity, Repetition, Residual, COORDINATES,
 };
 use super::descriptor::{Authored, ChartDescriptor, Convention, Coupling, Frozen};
 use crate::contract::sim_config::LATENT_DIM;
@@ -199,8 +199,10 @@ where
         let wide = |q: [P; LATENT_DIM]| q.map(<f64 as From<P>>::from);
         ChartDescriptor {
             axes: [
-                AxisDescriptor::raw_latent("q₁", wide(self.q1)),
-                AxisDescriptor::raw_latent("q₂", wide(self.q2)),
+                AxisDescriptor::raw_latent("q₁", wide(self.q1))
+                    .repeating(Repetition::along(&wide(self.q1), Some(&wide(self.z0)))),
+                AxisDescriptor::raw_latent("q₂", wide(self.q2))
+                    .repeating(Repetition::along(&wide(self.q2), Some(&wide(self.z0)))),
             ],
             slice: vec![Frozen::Complement {
                 touches: all_blocks(),
@@ -235,10 +237,11 @@ where
             pins: 0,
             statement: "the configuration block's other DOF is the chart's other axis",
         };
+        let [h_repeat, v_repeat] = Repetition::shape_sphere(self.map);
         ChartDescriptor {
             axes: [
-                AxisDescriptor::derived(h, Block::Config, None, other),
-                AxisDescriptor::derived(v, Block::Config, None, other),
+                AxisDescriptor::derived(h, Block::Config, None, other).repeating(h_repeat),
+                AxisDescriptor::derived(v, Block::Config, None, other).repeating(v_repeat),
             ],
             slice: frozen(|c| Block::of(c) != Block::Config),
             conventions: vec![],
@@ -268,6 +271,36 @@ where
             ],
             slice: frozen(|c| Block::of(c) != Block::Config),
             conventions: vec![],
+            system_image: SystemImage::Bijective,
+            has_feasibility_boundary: false,
+            coupling: Coupling::none(),
+            annotation: false,
+        }
+    }
+}
+
+impl<P> Authored for MassRatio<P>
+where
+    MassRatio<P>: Chart,
+{
+    /// `log₁₀(m₁/m₀)` and `log₁₀(m₂/m₀)`, kind 2 in the mass block, each the other's residual; body 2's position and
+    /// the speed fractions held. Bijective: the masses are the axes, and every finite pair is a system.
+    fn descriptor(&self) -> ChartDescriptor {
+        let other = Residual {
+            pins: 0,
+            statement: "the mass block's other DOF is the chart's other axis",
+        };
+        ChartDescriptor {
+            axes: [
+                AxisDescriptor::derived("log₁₀ m₁/m₀", Block::Mass, None, other),
+                AxisDescriptor::derived("log₁₀ m₂/m₀", Block::Mass, None, other),
+            ],
+            slice: frozen(|c| Block::of(c) != Block::Mass),
+            conventions: vec![Convention {
+                block: Block::Momentum,
+                pins: Block::Momentum.dof(),
+                statement: "body 0 at rest, bodies 1 and 2 on the circular orbit each would have about body 0 alone",
+            }],
             system_image: SystemImage::Bijective,
             has_feasibility_boundary: false,
             coupling: Coupling::none(),
@@ -338,6 +371,45 @@ where
             ],
             system_image: SystemImage::Bijective,
             has_feasibility_boundary: true,
+            coupling: Coupling::none(),
+            annotation: false,
+        }
+    }
+}
+
+impl<P> Authored for JacobiAc<P>
+where
+    JacobiAc<P>: Chart,
+{
+    /// `a`, kind 2 in the configuration with the collinear line `η = 0` its residual; `c`, kind 2 in the momentum
+    /// block with the other three momentum DOF its residual (no momentum along the line, and the perpendicular
+    /// partner `d = L − ac` at the held `L`); equal masses held. Bijective on `a > 0`, the paper's half-line.
+    fn descriptor(&self) -> ChartDescriptor {
+        ChartDescriptor {
+            axes: [
+                AxisDescriptor::derived(
+                    "a",
+                    Block::Config,
+                    None,
+                    Residual {
+                        pins: 1,
+                        statement: "collinear: the third body on the line of the pair, η = 0",
+                    },
+                ),
+                AxisDescriptor::derived(
+                    "c",
+                    Block::Momentum,
+                    None,
+                    Residual {
+                        pins: 3,
+                        statement: "no momentum along the line, and d = L − ac at the held L",
+                    },
+                ),
+            ],
+            slice: frozen(|c| Block::of(c) == Block::Mass),
+            conventions: vec![],
+            system_image: SystemImage::Bijective,
+            has_feasibility_boundary: false,
             coupling: Coupling::none(),
             annotation: false,
         }

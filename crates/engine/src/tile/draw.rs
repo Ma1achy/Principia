@@ -1,0 +1,75 @@
+//! The draw list: what the picture is made of this frame, tile by tile, as pure data.
+//!
+//! For each cell the view wants, in order: the tile of that cell where the cache holds it, else the finest held
+//! ancestor, drawn as the part of it the cell covers and marked stale; else nothing (the cell is blank and the planner
+//! has asked for it). The picture is one lattice, so the app fills a stale cell with the ancestor's texels
+//! ([`super::grid::assemble_from`]) and the fresh tile replaces them the frame it arrives. Stale draws come first so a
+//! fresh tile is never under one.
+//!
+//! Pure: it reads the cache without touching recency and no clock, so the same inputs give the same list everywhere.
+
+use super::cache::{TileCache, TileKey};
+use super::QuadAddress;
+
+/// One tile drawn into one cell.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Draw {
+    /// The cell it is drawn into.
+    pub cell: QuadAddress,
+    /// The tile whose texels are drawn: the cell's own, or an ancestor's.
+    pub from: QuadAddress,
+    /// The part of `from`'s tile the cell covers, `[u₀, v₀, u₁, v₁]` in the tile's own `[0, 1]²`.
+    pub uv: [f64; 4],
+    /// The tile is an ancestor standing in for the cell.
+    pub stale: bool,
+}
+
+/// The part of the tile `from` that the cell `cell` covers: `cell`'s rectangle in `from`'s unit square.
+pub fn uv_of(cell: QuadAddress, from: QuadAddress) -> [f64; 4] {
+    let (c, f) = (cell.rect(), from.rect());
+    let (w, h) = (f[2] - f[0], f[3] - f[1]);
+    [
+        (c[0] - f[0]) / w,
+        (c[1] - f[1]) / h,
+        (c[2] - f[0]) / w,
+        (c[3] - f[1]) / h,
+    ]
+}
+
+/// The draws for `cells`, stale ones first: `key_of` names the cache key of a cell.
+pub fn draw_list(
+    cells: &[QuadAddress],
+    cache: &TileCache,
+    key_of: &dyn Fn(QuadAddress) -> TileKey,
+) -> Vec<Draw> {
+    let mut stale = Vec::new();
+    let mut fresh = Vec::new();
+    for &cell in cells {
+        let key = key_of(cell);
+        if cache.contains(&key) {
+            fresh.push(Draw {
+                cell,
+                from: cell,
+                uv: [0.0, 0.0, 1.0, 1.0],
+                stale: false,
+            });
+        } else if let Some((from, _)) = cache.nearest_ancestor(&key) {
+            stale.push(Draw {
+                cell,
+                from,
+                uv: uv_of(cell, from),
+                stale: true,
+            });
+        }
+    }
+    stale.extend(fresh);
+    stale
+}
+
+/// Pins every tile the draws read, after releasing the rest: the leases of this frame.
+pub fn pin_draws(draws: &[Draw], cache: &mut TileCache, key_of: &dyn Fn(QuadAddress) -> TileKey) {
+    cache.unpin_all();
+    for draw in draws {
+        cache.pin(&key_of(draw.from));
+    }
+}

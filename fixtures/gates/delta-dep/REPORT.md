@@ -53,6 +53,43 @@ The Lagrange orbits' shapes are fixed points in exact arithmetic: at f64 their c
 
 None: every run is finite and full-length.
 
+## The closure the rule stores
+
+The criterion, written before the run: `δ_dep` still separates the figure-eight from the generic runs where the figure-eight's greatest `closure_min` over its runs below is below `δ_dep` and the least `closure_min` of every generic fixture's run that turned back (the figure-eight's own run excepted) is above it. `+∞` is the unset value: the shape departed and never turned back, or never departed.
+
+| run | width | dt_macro | departed | closure_min | closure_step |
+|---|---|---|---|---|---|
+| figure-eight, horizon 50000 steps | f32 | 1.0000e-3 | true | 5.5658e-5 | 22276 |
+| figure-eight, horizon 50000 steps | f64 | 1.0000e-3 | true | 1.0729e-4 | 14851 |
+| figure-eight, horizon 65535 steps | f32 | 3.0518e-3 | true | 1.0272e-4 | 36498 |
+| figure-eight, horizon 65535 steps | f64 | 3.0518e-3 | true | 5.8248e-5 | 36497 |
+| Burrau | f32 | 1.0000e-3 | true | 9.6927e-2 | 2363 |
+| Burrau | f64 | 1.0000e-3 | true | 9.7351e-2 | 2362 |
+| (5, 12, 13) at rest | f32 | 1.0000e-3 | true | 1.7836e0 | 49998 |
+| (5, 12, 13) at rest | f64 | 1.0000e-3 | true | 1.7845e0 | 50000 |
+| (15, 8, 17) at rest | f32 | 1.0000e-3 | true | 1.7307e0 | 49994 |
+| (15, 8, 17) at rest | f64 | 1.0000e-3 | true | 1.7307e0 | 50000 |
+| (7, 24, 25) at rest | f32 | 1.0000e-3 | true | 2.2597e-2 | 877 |
+| (7, 24, 25) at rest | f64 | 1.0000e-3 | true | 2.1533e-2 | 870 |
+| (21, 20, 29) at rest | f32 | 1.0000e-3 | true | 6.4264e-1 | 2554 |
+| (21, 20, 29) at rest | f64 | 1.0000e-3 | true | 6.4263e-1 | 2554 |
+| (9, 40, 41) at rest | f32 | 1.0000e-3 | true | 1.8856e0 | 49974 |
+| (9, 40, 41) at rest | f64 | 1.0000e-3 | true | 1.8856e0 | 50000 |
+| close-encounter hierarchy (test 7) | f32 | 1.0000e-3 | true | 1.1739e-1 | 24828 |
+| close-encounter hierarchy (test 7) | f64 | 1.0000e-3 | true | 1.1742e-1 | 24827 |
+| figure-eight | f32 | 1.0000e-3 | true | 5.5658e-5 | 22276 |
+| figure-eight | f64 | 1.0000e-3 | true | 1.0729e-4 | 14851 |
+| Lagrange, equal masses | f32 | 1.0000e-3 | true | inf | 0 |
+| Lagrange, equal masses | f64 | 1.0000e-3 | false | inf | 0 |
+| Lagrange, (0.5, 0.3, 0.2) | f32 | 1.0000e-3 | false | inf | 0 |
+| Lagrange, (0.5, 0.3, 0.2) | f64 | 1.0000e-3 | false | inf | 0 |
+| Lagrange, (0.98, 0.01, 0.01) | f32 | 1.0000e-3 | false | inf | 0 |
+| Lagrange, (0.98, 0.01, 0.01) | f64 | 1.0000e-3 | false | inf | 0 |
+| Kepler-embedded | f32 | 1.0000e-3 | false | inf | 0 |
+| Kepler-embedded | f64 | 1.0000e-3 | false | inf | 0 |
+
+The figure-eight's greatest `closure_min`: 1.0729e-4. The generic runs' least `closure_min`: 2.1533e-2. With `δ_dep` = 0.025, the figure-eight's greatest is below it and the generic runs' least is not above it.
+
 ## The gap
 
 Below: 4 values in [3.729e-4, 4.155e-4]. Above: 16 values in [1.5167, 2.0000].

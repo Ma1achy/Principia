@@ -11,6 +11,12 @@
 //!   (`kernel::chart::third_body::plane_at`) is the pixel's `(ξ, η)` within `10⁻⁴`; and `in_region_d` of that point is
 //!   `in_region_d` of the pixel, away from D's edges. The pixels inside D and the bitwise count are printed.
 //!
+//! - `free_fall_plane_gpu`: the free-fall plane the field decodes (`engine::field::chart::third_body`, `q̄ = 0`, its own
+//!   window the identity, so a pixel's `(u, v)` is its `(ξ, η)`), at equal masses and at 3:4:5, on a 48 × 48 lattice
+//!   over `[−1.5, 1.5]²`: the same comparison as above (tag equal, 27 values within the decode's f32 factor, the GPU's
+//!   state at the pixel's plane point within `10⁻⁴`, `η`'s sign kept). The GPU's `δ` offset and `I = 1` rescale are the
+//!   CPU's at f32. This half could not be run where it was written (no adapter): it compiles and is unrun.
+//!
 //! The plan is unclear here: it asks for the GPU decode bit for bit with the CPU's at f32, but the GPU's last bits are
 //! not the CPU's; chose the decode's f32 factor, with the bitwise count printed as a measurement.
 //!
@@ -71,7 +77,12 @@ fn chart(velocities: Velocities) -> ThirdBody<f32> {
 
 /// The lattice's pixel centres, `(u, v)`.
 fn lattice() -> Vec<[f32; 2]> {
-    let at = |k: u32| (k as f32 + 0.5) / SIDE as f32;
+    lattice_over(0.0, 1.0)
+}
+
+/// The pixel centres of a `SIDE × SIDE` lattice over `[lo, hi]²`.
+fn lattice_over(lo: f32, hi: f32) -> Vec<[f32; 2]> {
+    let at = |k: u32| lo + (hi - lo) * (k as f32 + 0.5) / SIDE as f32;
     (0..SIDE)
         .flat_map(|j| (0..SIDE).map(move |i| [at(i), at(j)]))
         .collect()
@@ -90,6 +101,9 @@ enum Break {
     /// The CPU reference decoded `10⁻³` off the pixel in `u`.
     #[cfg_attr(not(feature = "controls"), allow(dead_code))]
     Offset,
+    /// One mantissa bit of the GPU uniform's first mass flipped.
+    #[cfg_attr(not(feature = "controls"), allow(dead_code))]
+    Mass,
 }
 
 /// Whether the plane point `(ξ, η)` is within `10⁻³` of one of D's edges, where `in_region_d` may round either way.
@@ -104,13 +118,30 @@ fn check(h: &GpuHarness, stage: &DecodeStage<ThirdBodyDefaults>, name: &str, how
         "rest" => Velocities::Rest,
         _ => Velocities::Eq3,
     });
+    check_chart(h, stage, name, how, &cpu_chart, &lattice(), true);
+}
+
+/// `cpu_chart` decoded at `uv` on the GPU against the CPU at f32. `in_d` asks the lattice to reach Region D and applies
+/// its membership check.
+fn check_chart(
+    h: &GpuHarness,
+    stage: &DecodeStage<ThirdBodyDefaults>,
+    name: &str,
+    how: Break,
+    cpu_chart: &ThirdBody<f32>,
+    uv: &[[f32; 2]],
+    in_d: bool,
+) {
+    let cpu_chart = *cpu_chart;
     let mut gpu_chart = cpu_chart;
     if how == Break::Bit {
         gpu_chart.half[1] = f32::from_bits(gpu_chart.half[1].to_bits() ^ (1 << 20));
     }
-    let uv = lattice();
+    if how == Break::Mass {
+        gpu_chart.m[0] = f32::from_bits(gpu_chart.m[0].to_bits() ^ (1 << 20));
+    }
     let mut gpu: Vec<DecodeOut<f32>> = stage
-        .run(h.device(), h.queue(), &gpu_chart, DecodeMode::Full, &uv)
+        .run(h.device(), h.queue(), &gpu_chart, DecodeMode::Full, uv)
         .expect("the dispatch");
     if how == Break::Fold {
         for o in &mut gpu {
@@ -139,10 +170,15 @@ fn check(h: &GpuHarness, stage: &DecodeStage<ThirdBodyDefaults>, name: &str, how
                 worst[k] = (e, i);
             }
         }
-        let lty = f64::from(lambda_t_y(g.ic.m, g.ic.r));
         if eta < 0.0 {
             below += 1;
         }
+        if how == Break::Mass {
+            // The mass break is read by the comparison against the CPU alone: the GPU's own state is consistent with its
+            // own masses.
+            continue;
+        }
+        let lty = f64::from(lambda_t_y(g.ic.m, g.ic.r));
         assert!(
             lty * eta > 0.0,
             "{name}: pixel {i} ({xi}, {eta}): the GPU's λ̃_y is {lty}, so the pixel lands on its (ξ, −η) partner"
@@ -157,7 +193,7 @@ fn check(h: &GpuHarness, stage: &DecodeStage<ThirdBodyDefaults>, name: &str, how
             (p[0] - xi).abs() <= 1e-4 && (p[1] - eta).abs() <= 1e-4,
             "{name}: pixel {i} ({xi}, {eta}): the GPU's state is at {p:?}, not the pixel's point"
         );
-        if !near_edge(xi, eta) {
+        if in_d && !near_edge(xi, eta) {
             assert_eq!(
                 in_region_d(p[0], p[1]),
                 in_region_d(xi, eta),
@@ -185,7 +221,7 @@ fn check(h: &GpuHarness, stage: &DecodeStage<ThirdBodyDefaults>, name: &str, how
         );
     }
     assert!(
-        below > 0 && inside > 0,
+        below > 0 && (inside > 0 || !in_d),
         "{name}: the lattice misses the lower half or D"
     );
     assert!(
@@ -228,4 +264,32 @@ negative_control!(
     "one mantissa bit flipped in the uniform's η half-width",
     expected = "not the pixel's point",
     check_presets(Break::Bit)
+);
+
+/// The free-fall plane at `masses` on the GPU against the CPU at f32 over the 1.5 window.
+fn check_free_fall(how: Break) {
+    let h = GpuHarness::new().expect("a GPU device");
+    let stage = DecodeStage::<ThirdBodyDefaults>::new(h.device(), &wgsl(), FastMath::default())
+        .expect("the third-body entry compiles");
+    let uv = lattice_over(-1.5, 1.5);
+    for (name, m) in [
+        ("free fall, equal masses", [1.0, 1.0, 1.0]),
+        ("free fall, 3:4:5", [3.0, 4.0, 5.0]),
+    ] {
+        let sum: f64 = m.iter().sum();
+        let chart = engine::field::chart::third_body(m.map(|x| x / sum));
+        check_chart(&h, &stage, name, how, &chart, &uv, false);
+    }
+}
+
+#[test]
+fn free_fall_plane_gpu() {
+    check_free_fall(Break::None);
+}
+
+negative_control!(
+    free_fall_plane_gpu,
+    "the GPU's first mass with one mantissa bit flipped",
+    expected = "outside the decode's f32 factor",
+    check_free_fall(Break::Mass)
 );

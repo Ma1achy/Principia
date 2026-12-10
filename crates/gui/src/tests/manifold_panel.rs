@@ -23,41 +23,52 @@ use engine::contract::sim_config::{Latent, Plane};
 use super::mock_manifold_view::{panel_geometry, type_at};
 use super::support::{headless, mock_app, press, rejects, texts};
 use crate::app::App;
+use crate::capture::FORMAT;
 use crate::explore::axis_labels::axes;
 use crate::explore::direction_label;
 use crate::explore::manifold_view::chart::preset_name;
 use crate::explore::manifold_view::{self as mv, CENTRE_U, NAVIGATE, PRESETS, SLIDERS, ZOOM};
 use crate::headless::Headless;
-use crate::mock::MOCK_Z0;
-use crate::side::MockSide;
+use crate::side::{EngineSide, RealSide};
 
-fn place(app: &App<MockSide>, id: &str) -> egui::Rect {
+fn place<S: EngineSide>(app: &App<S>, id: &str) -> egui::Rect {
     app.keyboard
         .place_of(id)
         .unwrap_or_else(|| panic!("{id} placed"))
         .rect
 }
 
-fn plane(app: &App<MockSide>) -> Plane {
+fn plane<S: EngineSide>(app: &App<S>) -> Plane {
     app.snapshot().sim.plane.clone()
 }
 
-fn depth(app: &App<MockSide>) -> u32 {
+fn depth<S: EngineSide>(app: &App<S>) -> u32 {
     app.snapshot().history.undo_depth
 }
 
-fn ctrl_z(h: &mut Headless, app: &mut App<MockSide>) {
+fn ctrl_z<S: EngineSide>(h: &mut Headless, app: &mut App<S>) {
     press(h, app, egui::Key::Z, egui::Modifiers::CTRL);
     let _ = h.frame(app, Vec::new());
 }
 
+/// The app on the real engine's state store at the start state, no canvas: the panel reads its snapshot and sends its
+/// edits to it.
+fn real_app() -> App<RealSide> {
+    let (sim, render) = crate::real::start();
+    App::new(RealSide::new(sim, render), FORMAT)
+}
+
 #[test]
 fn preset_display_names() {
+    preset_display_names_on(mock_app());
+    preset_display_names_on(real_app());
+}
+
+fn preset_display_names_on<S: EngineSide>(mut app: App<S>) {
     for (p, &(a, b)) in PRESETS.iter().enumerate() {
         let want = format!("{} × {}", mv::AXES[a], mv::AXES[b]);
         assert_eq!(preset_name(p), want, "preset {p} is named by its axes");
     }
-    let mut app = mock_app();
     let mut h = headless();
     let _ = h.frame(&mut app, Vec::new());
     let drawn = texts(&super::support::names(&mut h, &mut app));
@@ -75,7 +86,12 @@ fn preset_display_names() {
 
 #[test]
 fn navigate_z0_fields() {
-    let mut app = mock_app();
+    navigate_z0_fields_on(mock_app());
+    navigate_z0_fields_on(real_app());
+}
+
+fn navigate_z0_fields_on<S: EngineSide>(mut app: App<S>) {
+    let start = plane(&app).z0;
     let mut h = headless();
     let _ = h.frame(&mut app, Vec::new());
     let (_, _, _, _) = panel_geometry(&h);
@@ -126,7 +142,7 @@ fn navigate_z0_fields() {
         assert!((moved[0] - 0.5 * before.q1[0] / n).abs() < 1e-9)
     });
     ctrl_z(&mut h, &mut app);
-    assert_eq!(plane(&app).z0, MOCK_Z0);
+    assert_eq!(plane(&app).z0, start);
     // Zoom: typed magnification.
     let slider = place(&app, ZOOM);
     let before = plane(&app);
@@ -180,7 +196,12 @@ fn direction_labels() {
 
 #[test]
 fn axis_name_of_a_tilted_basis() {
-    let mut p = plane(&mock_app());
+    axis_name_of_a_tilted_basis_on(&plane(&mock_app()));
+    axis_name_of_a_tilted_basis_on(&plane(&real_app()));
+}
+
+fn axis_name_of_a_tilted_basis_on(start: &Plane) {
+    let mut p = start.clone();
     let [flat, _] = axes(&p);
     assert_eq!(flat.name, "z_α");
     let (s, c) = (0.5f64, 0.866_025_403_784_438_6f64);
