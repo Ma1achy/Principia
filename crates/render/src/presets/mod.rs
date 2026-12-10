@@ -54,13 +54,15 @@ pub enum DecodeChart {
     BurrauThetaK,
     /// The third-body plane `(ξ, η)`, region D's pair: the lowering appendix's Anosova physical-frame row.
     ThirdBody,
+    /// The collinear-perpendicular Jacobi plane `(a, c; L)`: the BHH orbits' plane.
+    JacobiAc,
     /// The Burrau integer lattice: both axes quantised, one decode per cell.
     BurrauLattice,
 }
 
 impl DecodeChart {
     /// Every chart, in lowering's appendix's order.
-    pub const ALL: [DecodeChart; 9] = [
+    pub const ALL: [DecodeChart; 10] = [
         DecodeChart::Latent,
         DecodeChart::ShapeSphere,
         DecodeChart::InvariantLE,
@@ -69,6 +71,7 @@ impl DecodeChart {
         DecodeChart::EuclidPlane,
         DecodeChart::BurrauThetaK,
         DecodeChart::ThirdBody,
+        DecodeChart::JacobiAc,
         DecodeChart::BurrauLattice,
     ];
 
@@ -83,6 +86,7 @@ impl DecodeChart {
             DecodeChart::EuclidPlane => "euclid_plane",
             DecodeChart::BurrauThetaK => "burrau_theta_k",
             DecodeChart::ThirdBody => "third_body",
+            DecodeChart::JacobiAc => "jacobi_ac",
             DecodeChart::BurrauLattice => "burrau_lattice",
         }
     }

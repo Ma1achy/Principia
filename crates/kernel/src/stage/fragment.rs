@@ -35,8 +35,8 @@
 use spirv_std::spirv;
 
 use crate::chart::{
-    BurrauLattice, BurrauThetaK, EuclidPlane, InvariantLE, InvariantLK, Latent, MassSimplex,
-    ShapeSphere, ThirdBody,
+    BurrauLattice, BurrauThetaK, EuclidPlane, InvariantLE, InvariantLK, JacobiAc, Latent,
+    MassSimplex, ShapeSphere, ThirdBody,
 };
 use crate::decode::{descriptor, Ic, Latent as LatentZ};
 use crate::encode;
@@ -97,6 +97,10 @@ impl FragmentChart for BurrauLattice<f32> {
     const ON_SECTION: bool = true;
 }
 impl FragmentChart for ThirdBody<f32> {
+    const Z_IS_LATENT: bool = false;
+    const ON_SECTION: bool = true;
+}
+impl FragmentChart for JacobiAc<f32> {
     const Z_IS_LATENT: bool = false;
     const ON_SECTION: bool = true;
 }
@@ -278,6 +282,16 @@ pub fn decode_third_body_defaults(
     #[spirv(storage_buffer, descriptor_set = 0, binding = 1)] words: &mut [u32; DECODE_WORDS],
 ) {
     decode_at::<ThirdBody<f32>, Defaults>(uniforms, words);
+}
+
+/// The fragment's decode of the collinear-perpendicular Jacobi plane ([`decode_at`]).
+#[cfg(any(not(target_arch = "spirv"), feature = "base"))]
+#[spirv(compute(threads(1)))]
+pub fn decode_jacobi_ac_defaults(
+    #[spirv(uniform, descriptor_set = 0, binding = 0)] uniforms: &DecodeUniforms,
+    #[spirv(storage_buffer, descriptor_set = 0, binding = 1)] words: &mut [u32; DECODE_WORDS],
+) {
+    decode_at::<JacobiAc<f32>, Defaults>(uniforms, words);
 }
 
 /// The fragment's decode of the Burrau integer lattice ([`decode_at`]).

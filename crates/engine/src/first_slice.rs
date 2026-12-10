@@ -203,6 +203,11 @@ impl SliceChart for MassSimplex<f32> {
     }
 }
 
+impl SliceChart for kernel::chart::JacobiAc<f32> {
+    type Variant = kernel::stage::decode::JacobiAcDefaults;
+    const NAME: &'static str = "jacobi-ac";
+}
+
 /// The quad's forward table (R-926 item 6; RQ-766 (a)): the CPU's f64 evaluation at each sample, `decode_only_with`
 /// at the sample's `(u, v)` under the quad's sim key, `η_E` off; one exact node per sample, the `Ic<f64>`.
 pub fn forward_table<C: SliceChart>(quad: &Quad<C>) -> Result<Vec<Ic<f64>>, ComputeError> {

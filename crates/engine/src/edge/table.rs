@@ -69,6 +69,9 @@ pub fn declared(name: &str) -> Option<[[Edge; 2]; 2]> {
         // The third-body plane is unbounded and every finite `(ξ, η)` is a system, so the formula continues on all four
         // edges; its one missing point, `∞` (the 1–2 collision), is no edge.
         "ThirdBody" => [[AFFINE; 2]; 2],
+        // `(a, c)` is an unbounded plane read through the view's window: the formula continues on all four edges, `a ≤ 0`
+        // (no system: the 1–2 collision and below) being the chart's own rejection and not an edge.
+        "JacobiAc" => [[AFFINE; 2]; 2],
         _ => return None,
     })
 }

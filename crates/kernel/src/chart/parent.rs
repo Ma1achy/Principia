@@ -12,6 +12,7 @@ use super::burrau_acute::{BurrauThetaDeltaM, BurrauThetaK, BurrauThetaLz};
 use super::construction::{HeldK, HeldLz, RestStart};
 use super::energy::{Mapped, Mapping, Quantity};
 use super::invariant::{Invariant, InvariantLE, InvariantLK};
+use super::jacobi_ac::JacobiAc;
 use super::latent::Latent;
 use super::mass_simplex::MassSimplex;
 use super::mixed;
@@ -360,6 +361,22 @@ impl ParentParams for MassSimplex<f64> {
         Some(MassSimplex {
             nu0: r.take()?,
             eps_m: r.take()?,
+        })
+    }
+}
+
+/// `L`, the window's centre and half-widths.
+impl ParentParams for JacobiAc<f64> {
+    fn write(&self, w: &mut Writer<'_>) {
+        w.put(self.l);
+        w.all(&self.centre);
+        w.all(&self.half);
+    }
+    fn read(r: &mut Reader<'_>) -> Option<Self> {
+        Some(JacobiAc {
+            l: r.take()?,
+            centre: r.array()?,
+            half: r.array()?,
         })
     }
 }

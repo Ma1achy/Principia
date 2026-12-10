@@ -1628,6 +1628,7 @@ mod chart_pictures {
                 "InvariantLE",
                 "InvariantLK",
                 "MassSimplex",
+                "JacobiAc",
                 "Mixed",
                 "ThirdBody"
             ],

@@ -1825,6 +1825,34 @@ pub const WINDOW_SQUARE_CENTRE: ConstantBuilder = chart("window_square_centre", 
 /// Part 3; engine's `Window::SQUARE`, TASK-M2-21).
 pub const WINDOW_SQUARE_HALF: ConstantBuilder = chart("window_square_half", 0.5, ADDRESSING);
 
+const JACOBI_AC: Citation = Citation::Corpus {
+    file: "docs/design/principia_chart_composition.md",
+    section: "3.2 The primitives of the full order",
+};
+
+/// `L`, the collinear-perpendicular Jacobi plane's home preset: the paper's `L = ac + bd` at `b = 1`, 0.9, the third of
+/// the four values its Figs. 7 and 8 scan (Janković, Dmitrašinović & Šuvakov 2020, Comput. Phys. Commun. 250, 107052,
+/// p. 9).
+pub const JACOBI_AC_HOME_L: ConstantBuilder = chart("jacobi_ac_home_l", 0.9, JACOBI_AC);
+
+/// The Jacobi plane's home window on `a`, the paper's range of Figs. 7 and 8, `[0.10, 0.29]` (same page).
+pub const JACOBI_AC_A_MIN: ConstantBuilder = chart("jacobi_ac_a_min", 0.10, JACOBI_AC);
+/// See [`JACOBI_AC_A_MIN`].
+pub const JACOBI_AC_A_MAX: ConstantBuilder = chart("jacobi_ac_a_max", 0.29, JACOBI_AC);
+
+/// The Jacobi plane's home window on `c`, `[−2.9, −1.1]` (same page).
+pub const JACOBI_AC_C_MIN: ConstantBuilder = chart("jacobi_ac_c_min", -2.9, JACOBI_AC);
+/// See [`JACOBI_AC_C_MIN`].
+pub const JACOBI_AC_C_MAX: ConstantBuilder = chart("jacobi_ac_c_max", -1.1, JACOBI_AC);
+
+/// The `a` at which a body sits at the other two's midpoint: `1/√3` (the plane's `ξ = −√3/(2a)` is then `−3/2`).
+pub const JACOBI_AC_A_MIDPOINT: ConstantBuilder =
+    chart("jacobi_ac_a_midpoint", 0.577_350_269_189_625_7, JACOBI_AC);
+
+/// The `a` at which two bodies meet: `√3`.
+pub const JACOBI_AC_A_COLLISION: ConstantBuilder =
+    chart("jacobi_ac_a_collision", 1.732_050_807_568_877_2, JACOBI_AC);
+
 /// `z_q3`'s index in the latent `z ∈ ℝ⁸`, 5: chart_decoder_contract Part 2's block order puts the momentum block at
 /// `z[2:6]`, its controls `z_q0 … z_q3` in turn, so `z_q3` is its last (the order `z_α, z_β, z_q0, z_q1, z_q2, z_q3,
 /// z_μ1, z_μ2`, R-457). The slice frame's default, the GUI's slice axis before R-459 (gui_state_contract §2; engine's
@@ -2213,6 +2241,13 @@ pub const REGISTER: &[ConstantBuilder] = &[
     M_TOTAL,
     WINDOW_SQUARE_CENTRE,
     WINDOW_SQUARE_HALF,
+    JACOBI_AC_HOME_L,
+    JACOBI_AC_A_MIN,
+    JACOBI_AC_A_MAX,
+    JACOBI_AC_C_MIN,
+    JACOBI_AC_C_MAX,
+    JACOBI_AC_A_MIDPOINT,
+    JACOBI_AC_A_COLLISION,
     SLICE_AXIS_Z_Q3,
     SUSPECT_ENERGY_THRESHOLD,
     SUSPECT_LZ_THRESHOLD,

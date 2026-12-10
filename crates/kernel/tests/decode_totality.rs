@@ -31,8 +31,9 @@ use kernel::chart::physical::{
     AxisE, AxisK, AxisLz, AxisVirial, EnergyAxis, MixedEnergy, MixedMassRatio,
 };
 use kernel::chart::{
-    BurrauThetaDeltaM, BurrauThetaK, BurrauThetaLz, Chart, Float, InvariantLE, InvariantLK, Latent,
-    MassSimplex, Mixed, ShapeMap, ShapeSphere, ThirdBody, ValidationResult, REGISTRY,
+    BurrauThetaDeltaM, BurrauThetaK, BurrauThetaLz, Chart, Float, InvariantLE, InvariantLK,
+    JacobiAc, Latent, MassSimplex, Mixed, ShapeMap, ShapeSphere, ThirdBody, ValidationResult,
+    REGISTRY,
 };
 use kernel::decode::degenerate::{
     Degenerate, ALL, DETAIL_DECODE_FAILED_DEGENERATE_CONFIGURATION,
@@ -115,6 +116,7 @@ impl Totality for EuclidPlane<f32> {}
 impl Totality for BurrauThetaDeltaM<f32> {}
 impl Totality for MassSimplex<f32> {}
 impl Totality for ThirdBody<f32> {}
+impl Totality for JacobiAc<f32> {}
 impl<H: kernel::chart::mixed::Quantity, V: kernel::chart::mixed::Quantity> Totality
     for Mixed<H, V, f32>
 {
@@ -369,6 +371,14 @@ fn every_chart(v: &mut impl Visit) {
     );
     v.chart(
         &Mixed::<ZMu2, ZBeta, f32>::new(controls(&mut rng), wide, wide),
+        Links::Defaults,
+    );
+    v.chart(
+        &JacobiAc {
+            l: 0.9,
+            centre: [0.2, -2.0],
+            half: [0.09, 0.9],
+        },
         Links::Defaults,
     );
     physical(v, &mut rng);
@@ -1180,8 +1190,8 @@ mod failure_tags {
     use kernel::chart::invariant::Invariant;
     use kernel::chart::mixed::{Alpha, PRhoX, ZMu1};
     use kernel::chart::{
-        BurrauThetaDeltaM, BurrauThetaK, BurrauThetaLz, Chart, InvariantLE, InvariantLK, Latent,
-        MassSimplex, Mixed, ShapeMap, ShapeSphere, ThirdBody, REGISTRY,
+        BurrauThetaDeltaM, BurrauThetaK, BurrauThetaLz, Chart, InvariantLE, InvariantLK, JacobiAc,
+        Latent, MassSimplex, Mixed, ShapeMap, ShapeSphere, ThirdBody, REGISTRY,
     };
     use kernel::decode::degenerate::{Degenerate, ALL};
     use kernel::decode::energy_norm::decode_chart;
@@ -1402,6 +1412,11 @@ mod failure_tags {
         e.on(&Mixed::<ZMu1, Alpha, f32>::new(f, [-2.0, 2.0], [0.1, 1.4]));
         let f = draw(&mut rng, 1.5);
         e.on(&Mixed::<Alpha, PRhoX, f32>::new(f, [0.2, 1.3], [-1.0, 1.0]));
+        e.on(&JacobiAc {
+            l: rng.uniform(-0.9, 0.9),
+            centre: [rng.uniform(0.15, 1.5), rng.uniform(-2.0, 2.0)],
+            half: [0.1, 0.9],
+        });
     }
 
     /// `n` points on `[0,1]²`, then its corners and edge midpoints.
