@@ -730,6 +730,11 @@
   title: 'Escape re-validation: precision, recall and the tau gap'
   depends_on:
   - TASK-M3-33
+- id: TASK-M3-81
+  milestone: C3
+  title: 'The escape test requires a hierarchy condition, d/a ≥ 3, before declaring escape: measured on the re-validation set'
+  depends_on:
+  - TASK-M3-34
 - id: TASK-M3-80
   milestone: C3
   status: done

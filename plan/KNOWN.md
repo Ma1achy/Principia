@@ -19,18 +19,17 @@ delete its line when it's done.
 - **Escape from a binary fires late.** The shape point of a hierarchy keeps turning with the inner binary's
   phase, so the chord over the 0.4 window falls only as `1/d`, `d` the third body's distance. Measured on
   `fixtures/escape/hyperbolic_ejection.toml` (masses 1, 1, 1, a circular binary of separation 1; not the kernel's
-  `M = 1` gauge, and `shape` takes the masses as given): the chord is `0.558/d`, below the provisional
-  `tau = 1e-3` only at `d = 558`, so it fires at `t = 529`, not by 20. The coefficient is the fixture's: it is
+  `M = 1` gauge, and `shape` takes the masses as given): the chord is `0.558/d`, below the register's
+  `tau = 1e-2` only at `d = 55.8`, so it fires at `t = 33.6` (at `1e-3`: `d = 558`, `t = 529`), not by 20. The coefficient is the fixture's: it is
   `2·√(μ_ρ/μ_λ)·(a/d)·2 sin(0.2·ω)` for a circular binary of separation `a` and angular speed `ω`, at most
   `4·√(μ_ρ/μ_λ)·a/d`. Systems that fly apart settle much sooner (the app's start view: every sample by `t = 32`).
   The golden frame (horizon 3) has no escape. In plain words: within the app's horizon of 50, a single body
   leaving a binary is in most cases still drawn as `bounded`, so the bounded region of a picture contains
   escapes that are not labelled yet; only starts that fly apart and escapes from tight binaries are caught.
-  `tau` and the window are provisional. The re-validation (TASK-M3-34) measured, on 64 × 64 of `config stability`,
-  `config basin` and `deep interior`: at `tau = 1e-3` precision 1.0000 and recall 3.4% (config) and 14.8% (deep
-  interior) against check 2's ground truth; no false positive at any `tau` up to `1.353e-2`; the gap between escapers'
-  and bound runs' `|Δn̂|` is 1.08× pooled, 1.9× and 2.4× by the claim's statistic, not 383×. Its criterion, written
-  before the run, did not set a new `tau`, so the owner decides (the PR's "For the owner").
+  `tau` is `1e-2`, set just under the measured false-positive edge `1.353e-2`; the window (0.4) is provisional. At
+  `tau = 1e-2` `deep interior` recall is 0.465, and the missed pixels are wide hierarchies, `d/a < 3`. At `1e-3` recall
+  was 3.4% (config) and 14.8% (`deep interior`), precision 1.0000. The gap between escapers' and bound runs' `|Δn̂|` is
+  1.08× pooled, so no `tau` separates them cleanly; a hierarchy condition is the planned fix (TASK-M3-81).
   Burrau (PR #29, TASK-M3-24) is an instance: the march and the RK45 reference both leave the lightest body unbound
   from `t ≈ 59.6` of Szebehely & Peters' units, but the chord's envelope is `≈ 0.85/d` (log–log slope `−0.97`
   against the escaper's distance `d`), so the escape label fires at `t = 157.6` at `tau = 1e-3`, in `[50, 100]` from

@@ -275,6 +275,12 @@ The non-visual validation runs alongside C2, never instead of it.
   (TASK-M3-32)
 - The validation harness's post-escape march and pitfalls §2.4's checks (TASK-M3-33)
 - Escape re-validation: precision, recall and the tau gap (TASK-M3-34)
+- The escape test also requires a hierarchy condition: the outer distance over the inner semi-major axis, `d/a ≥ 3`,
+  before it declares escape. Decided by one measurement on the re-validation set: for each cut `d/a ≥ h`, `h` in
+  2, 3, 5, `cargo xtask gate tau-gap`, `escape-precision` and `escape-revalidation`. The cut is adopted at the least
+  `h` where precision stays 1.0000, the pooled gap `U/L` exceeds 1 with a one-figure `tau` inside its middle half, and
+  `deep interior` recall at that `tau` exceeds 0.465 (the recall at `tau = 1e-2` without it). If no `h` meets all
+  three, `tau` stays at 1e-2 and the misses stay recorded (TASK-M3-81)
 - The escape label live by default (the selected rule's label at the playhead, free to change as the march goes on),
   stopping at the first label an option (`stop_on_escape`, off by default, on the sim key); every escape rule re-scored
   at playheads 5 to 200 in both modes, the escaping body counted, on wider cases (periodic orbits, a stable triple, a
