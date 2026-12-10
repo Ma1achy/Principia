@@ -393,6 +393,8 @@
   - TASK-M8-10
   - TASK-M8-22
   - TASK-M8-56
+  - TASK-M7-47
+  - TASK-M7-48
 - id: TASK-M8-67
   milestone: C2
   title: 'The initial-condition constructor''s shape sphere: every point of both halves reachable, the drag across the equator flipping the triangle, and the mirror twin shown as a faint marker with its

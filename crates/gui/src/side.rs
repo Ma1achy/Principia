@@ -783,6 +783,7 @@ impl RealSide {
             self.level,
         );
         self.level = Some(level);
+        let level = crate::real::tile::level_within(rect, level, max);
         let grid = Grid::covering(rect, level, max);
         let centre = map.view_to_plane([0.5, 0.5]);
         self.want(&anchor, grid, n, centre);
@@ -1328,13 +1329,17 @@ impl EngineSide for RealSide {
         };
         let in_hand: Vec<&TileKey> = self.flight.iter().map(|(_, key)| key).collect();
         // The cell not held is drawn from its finest held ancestor: the draw list says which.
-        let stale: HashMap<QuadAddress, QuadAddress> = w.map_or_else(HashMap::new, |w| {
-            draw::draw_list(&cells, &self.cache, &|a| w.keys[&a].clone())
-                .into_iter()
-                .filter(|d| d.stale)
-                .map(|d| (d.cell, d.from))
-                .collect()
-        });
+        let stale: HashMap<QuadAddress, QuadAddress> =
+            w.zip(self.anchor.as_ref())
+                .map_or_else(HashMap::new, |(w, anchor)| {
+                    let key_of =
+                        |address| TileKey::from(anchor, &Tile { address, n: w.n }, w.source);
+                    draw::draw_list(&cells, &self.cache, &key_of)
+                        .into_iter()
+                        .filter(|d| d.stale)
+                        .map(|d| (d.cell, d.from))
+                        .collect()
+                });
         let tiles = cells
             .into_iter()
             .map(|address| {

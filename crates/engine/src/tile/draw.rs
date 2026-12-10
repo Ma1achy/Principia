@@ -2,7 +2,9 @@
 //!
 //! For each cell the view wants, in order: the tile of that cell where the cache holds it, else the finest held
 //! ancestor, drawn as the part of it the cell covers and marked stale; else nothing (the cell is blank and the planner
-//! has asked for it). The picture is one lattice, so the app fills a stale cell with the ancestor's texels
+//! has asked for it). The ancestors are the cell's own (its address's parents, each through `key_of`, so one that is an
+//! image is the canonical tile's entry), never the ancestors of its canonical tile: a copy past the square lies
+//! somewhere else, and the coarse tile that covers it is the one over its own place. The picture is one lattice, so the app fills a stale cell with the ancestor's texels
 //! ([`super::grid::assemble_from`]) and the fresh tile replaces them the frame it arrives. Stale draws come first so a
 //! fresh tile is never under one.
 //!
@@ -36,6 +38,22 @@ pub fn uv_of(cell: QuadAddress, from: QuadAddress) -> [f64; 4] {
     ]
 }
 
+/// The finest ancestor of `cell` whose tile the cache holds, its parent first.
+fn finest_held_ancestor(
+    cell: QuadAddress,
+    cache: &TileCache,
+    key_of: &dyn Fn(QuadAddress) -> TileKey,
+) -> Option<QuadAddress> {
+    let mut level = cell.level;
+    loop {
+        level = level.checked_sub(1)?;
+        let address = cell.ancestor_at(level)?;
+        if cache.contains(&key_of(address)) {
+            return Some(address);
+        }
+    }
+}
+
 /// The draws for `cells`, stale ones first: `key_of` names the cache key of a cell.
 pub fn draw_list(
     cells: &[QuadAddress],
@@ -53,7 +71,7 @@ pub fn draw_list(
                 uv: [0.0, 0.0, 1.0, 1.0],
                 stale: false,
             });
-        } else if let Some((from, _)) = cache.nearest_ancestor(&key) {
+        } else if let Some(from) = finest_held_ancestor(cell, cache, key_of) {
             stale.push(Draw {
                 cell,
                 from,
