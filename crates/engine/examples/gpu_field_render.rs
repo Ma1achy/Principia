@@ -21,7 +21,8 @@
 //! at `W` substeps a round with lane 0's slot and carried state printed between rounds.
 //!
 //! `PRIN_FAST_MATH=on` compiles the survey with fast-math on, which the app never does; the files then carry
-//! `_fastmath_on`.
+//! `_fastmath_on`. `PRIN_K_STOP=K` stops every record at macro-step `K`, short of the horizon; the files then carry
+//! `_kK`, and only the survey's CPU march is a like-for-like comparison.
 //!
 //! **Where the samples go.** The GPU decodes nothing and its samples are independent, so the flat grid's quads are only
 //! a slot count here: field sample `i` (row by row from the bottom left, `engine::field::Field`'s order) is slot `i`,
@@ -90,6 +91,15 @@ fn fast_math() -> FastMath {
         Ok("on") => FastMath::On,
         _ => FastMath::default(),
     }
+}
+
+/// The macro-step every record stops at where `PRIN_K_STOP` names one below the horizon's: a march cut short, for the
+/// pipeline's readback and pictures alone. The CPU field still marches to the horizon, so only the survey's CPU march is
+/// its comparison.
+fn k_stop_cap() -> Option<u32> {
+    std::env::var("PRIN_K_STOP")
+        .ok()
+        .map(|k| k.parse().expect("PRIN_K_STOP: a macro-step"))
 }
 
 /// The device, its survey pipelines (shared by every tile, so each entry compiles once) and its adapter line.
@@ -229,7 +239,10 @@ fn records(sim: &SimConfig, n: usize, key: &MarchKey) -> Slots {
         .expect("every sample's decode");
     let mut slots = Slots::with_capacity(n * n);
     for (ic, degenerate) in &decoded {
-        slots.push(ic, *degenerate, key.radius, key.loop_values.horizon_steps);
+        let k_stop = k_stop_cap().map_or(key.loop_values.horizon_steps, |k| {
+            k.min(key.loop_values.horizon_steps)
+        });
+        slots.push(ic, *degenerate, key.radius, k_stop);
     }
     slots
 }
@@ -413,6 +426,10 @@ impl View {
                 format!("{name}_t{t}")
             }
             None => name.to_owned(),
+        };
+        let file = match k_stop_cap() {
+            Some(k) => format!("{file}_k{k}"),
+            None => file,
         };
         let file = if fast_math() == FastMath::On {
             format!("{file}_fastmath_on")
