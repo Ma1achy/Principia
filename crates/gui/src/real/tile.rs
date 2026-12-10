@@ -86,6 +86,14 @@ pub fn rect_placement(figure: Placement, map: &ViewMap, rect: [f64; 4]) -> Place
 /// the canvas's buffers bound it further ([`max_tiles`]).
 pub const MAX_TILES: usize = 25;
 
+/// The texel size on screen, in physical pixels, at which the view at rest stops refining.
+pub const TARGET_TEXEL_PX: f64 = 1.0;
+
+/// The most samples a view at rest is refined to cover: the CPU marches a few hundred samples a second, so the finest
+/// level is where the budget ends and not where a texel reaches [`TARGET_TEXEL_PX`]. Don't raise it without the GPU
+/// backend: a refinement to one texel a pixel is an hour of marching.
+pub const REFINE_SAMPLES: usize = 256 * 256;
+
 /// The level of the grid's cells before the view has chosen one: the root's own, so the start view is one tile.
 pub const START_LEVEL: i32 = 0;
 

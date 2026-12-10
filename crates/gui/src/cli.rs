@@ -98,14 +98,7 @@ pub mod real {
                         (side, canvas, Some(check))
                     }
                     None => {
-                        let backend = chart_backend()?;
-                        let (side, canvas) = open_capture(backend.as_ref(), size, args.preset)?;
-                        // A step that edits the state asks for another field: the side follows the sim key.
-                        let side = if follows(&args.steps) {
-                            side.following(engine::tile::march::Threaded::new(backend))
-                        } else {
-                            side
-                        };
+                        let (side, canvas) = open_capture_following(chart_backend()?, args.preset)?;
                         (side, canvas, None)
                     }
                 };
@@ -180,12 +173,29 @@ pub mod real {
         Ok((side, canvas, check))
     }
 
-    /// Whether a real capture follows the sim key through the field service: only when a step can edit it.
-    pub(crate) fn follows(steps: &[capture::Step]) -> bool {
-        steps.iter().any(capture::Step::edits)
+    /// The real side the capture shoots: at the capture's view ([`capture_view`]), not the start state, following the
+    /// tiles through the threaded march like the window does, over a blank canvas. Nothing is computed here: the
+    /// capture's first frames ask for the tiles and wait until the view is finished ([`capture::finished`]).
+    pub fn open_capture_following(
+        backend: Arc<dyn FieldBackend>,
+        preset: Option<engine::outcome_presets::Preset>,
+    ) -> Result<(RealSide, Arc<RealCanvas>), String> {
+        let (mut sim, mut render) = capture_view();
+        if let Some(preset) = preset {
+            for field in preset.edits(&sim) {
+                engine::contract::store::write_sim(&mut sim, field);
+            }
+            render.stain_graph = engine::presets::outcome_t_end().map_err(|e| e.to_string())?;
+        }
+        let context = crate::device::open("gui real canvas")?;
+        let canvas = Arc::new(RealCanvas::on(context, crate::real::blank()));
+        let side = RealSide::with_canvas(sim, render, canvas.clone())
+            .following(Threaded::new(backend));
+        Ok((side, canvas))
     }
 
-    /// The real side the capture shoots: at the capture's view ([`capture_view`]), not the start state, its field of
+    /// A real side at the capture's view with its field of `size` samples computed first, blocking, for tests that
+    /// need a drawn picture at once. The side: at the capture's view ([`capture_view`]), not the start state, its field of
     /// `size` samples computed through `backend` from that view, so the figure and the panels show the one slice.
     pub fn open_capture(
         backend: &dyn FieldBackend,

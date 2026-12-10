@@ -13,7 +13,7 @@ use engine::contract::canvas::Canvas;
 
 use crate::headless::{Headless, Name};
 use crate::layout::Layout;
-use crate::side::EngineSide;
+use crate::side::{EngineSide, Refinement};
 
 /// The file the capture is written to, in the output directory.
 pub const CAPTURE: &str = "capture.png";
@@ -295,12 +295,6 @@ pub const STEPS: [(&str, Step); 39] = [
 ];
 
 impl Step {
-    /// Whether the step can edit the state: the hover and Listen leave the sim key as it is, so a capture of only
-    /// those shows the field it was opened on, and any other step may ask for another.
-    pub fn edits(&self) -> bool {
-        !matches!(self, Step::Hover | Step::Listen | Step::ListenControls)
-    }
-
     /// The step named `name`.
     pub fn parse(name: &str) -> Result<Self, String> {
         STEPS
@@ -674,6 +668,7 @@ pub fn shoot_real(
         let _ = headless.frame(&mut app, Vec::new());
         app.shaders.wait();
     }
+    settle_field(&mut app, &mut headless)?;
     // The real side's steps: the cursor on the figure, and every step the mock plays too. An edit's field is computed
     // before the next step, so the shot is of the picture the edit asks for.
     let layout = Layout::new(headless.screen(), PIXELS_PER_POINT);
@@ -730,30 +725,62 @@ pub fn shoot_real(
     if screen == "10_measure" {
         measure_region(&mut app, &mut headless);
     }
-    Ok(render_frame_on(canvas, &mut app, &mut headless))
+    let shot = render_frame_on(canvas, &mut app, &mut headless);
+    finished(app.side().refinement())?;
+    Ok(shot)
 }
 
-/// Frames until the side has no field job running: the figure shows what the state as it stands asks for.
+/// Frames until the view shows its finished field ([`Refinement::settled`]): every tile held, no job running and no
+/// finer level due. Refuses where it never does ([`finished`]), so a capture is never of a half-computed field.
 fn settle_field(
     app: &mut crate::app::App<crate::side::RealSide>,
     headless: &mut Headless,
 ) -> Result<(), String> {
     let begun = crate::clock::time::Instant::now();
-    while app.side().computing() {
+    let mut said = None;
+    loop {
+        let _ = headless.frame(app, Vec::new());
+        let status = app.side().refinement();
+        if let Some(r) = status.filter(|r| said != Some((r.level, r.held))) {
+            said = Some((r.level, r.held));
+            eprintln!(
+                "capture: {:.1} s · level {} (screen {}) · {}/{} tiles held · {:.2} px/texel",
+                begun.elapsed().as_secs_f64(),
+                r.level,
+                r.screen_level,
+                r.held,
+                r.tiles,
+                r.texel_px
+            );
+        }
+        if status.is_some_and(|r| r.settled()) && !app.side().computing() {
+            return Ok(());
+        }
+        if status.is_some_and(|r| r.halted || r.failed > 0) {
+            return finished(status);
+        }
         if begun.elapsed().as_secs() > FIELD_WAIT_SECONDS {
-            return Err(format!(
+            return finished(status).and(Err(format!(
                 "capture: the field was not computed in {FIELD_WAIT_SECONDS} s"
-            ));
+            )));
         }
         std::thread::sleep(std::time::Duration::from_millis(20));
-        let _ = headless.frame(app, Vec::new());
     }
-    let _ = headless.frame(app, Vec::new());
-    Ok(())
+}
+
+/// Whether a capture may be written: the view's refinement is `status` and it is settled. The message says what is
+/// missing. A capture with no tiles asked for (a side that follows nothing) has nothing to wait on and passes.
+pub fn finished(status: Option<Refinement>) -> Result<(), String> {
+    match status.and_then(|r| r.unfinished()) {
+        None => Ok(()),
+        Some(why) => Err(format!(
+            "capture: refused, the field is not finished ({why}); nothing was written"
+        )),
+    }
 }
 
 /// The most a capture waits for one field.
-const FIELD_WAIT_SECONDS: u64 = 600;
+const FIELD_WAIT_SECONDS: u64 = 3600;
 
 /// The Measure screen: the window open, a square dragged over the middle of the figure, the count run to its end.
 fn measure_region(app: &mut crate::app::App<crate::side::RealSide>, headless: &mut Headless) {
