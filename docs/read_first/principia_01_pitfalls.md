@@ -534,3 +534,20 @@ unchanged, bit for bit, because IEEE's `atan2` reads neither zero's sign when `y
   its test passes, so a future compiler fold shows up as a red test.
 - **A sign error masked by a later symmetry step is still an error.** When a fold, mirror or gauge is
   removed, re-run every cross-backend check it sat downstream of.
+
+---
+
+## 12. A VALUE RECOMPUTED AT A RESUME ROUNDS AT A DIFFERENT SITE
+
+The Windows Vulkan run (NVIDIA) stored `_nhat_lag_1` one float low against the CPU's. Replaying the first sample's
+shape map on the CPU with each candidate showed the cause: **no choice of which sums of products a driver fuses
+reproduces the word, and a `sqrt` one float low reproduces it for every choice.** WGSL gives `sqrt` a few ulp, so a
+driver's root is not the CPU's. Separately, fusing alone moves the map's words on 190, 138 and 106 of 256 samples
+(words 27, 28, 29), so a root fix alone would not have held.
+
+**The rule: a float a resumed march recomputes from stored words, and the live march formed another way, is the same
+bits only if its arithmetic is.** A multiply that feeds an add may be fused at one site and not at another;
+`sqrt`, `/` and `fma` have ulp bounds. The shape map (`kernel::shape::shape`) therefore forms every such product and its
+root with `kernel::exact` (integer arithmetic, IEEE's result, the CPU's bits), and the engine rewrites every f32
+division on Vulkan (`engine::compute::division`). Don't write a product that feeds a sum in the map as `*`, or its
+root as `sqrt`.

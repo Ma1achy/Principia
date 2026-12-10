@@ -193,6 +193,7 @@ fn constants_file(chart: &[Param], tunables: &[Tunable]) -> String {
     s.push_str(&sinc());
     s.push_str(&u32_range());
     s.push_str(&shape_readout());
+    s.push_str(&exact_root());
     s.push_str(&coll_floor());
     s.push_str(&chazy());
     s.push_str(&sync_grid());
@@ -389,6 +390,22 @@ fn sinc() -> String {
         a = series[0],
         b = series[1],
         c = series[2],
+    )
+}
+
+/// The floats a backend's f32 `sqrt` may be off the correctly rounded one, the register's `exact_root_start_floats`,
+/// which `kernel::exact` sizes its integer corrections by. Not a chart constant, and not hashed.
+fn exact_root() -> String {
+    use crate::constants::EXACT_ROOT_START_FLOATS;
+    let floats = EXACT_ROOT_START_FLOATS.number();
+    assert!(
+        floats.fract() == 0.0 && (1.0..=64.0).contains(&floats),
+        "exact_root_start_floats = {floats:?} is not a small count"
+    );
+    format!(
+        "\n/// The register's `exact_root_start_floats`: how many floats a backend's f32 `sqrt` may be off the correctly\n\
+         /// rounded root, which `kernel::exact::root` corrects (gpu_determinism_note, \"The discipline\").\n\
+         pub const EXACT_ROOT_START_FLOATS: u32 = {floats};\n"
     )
 }
 

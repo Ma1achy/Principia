@@ -65,23 +65,29 @@ use crate::Real;
 /// with `μ_ρ = m₀m₁/M₀₁` and `μ_λ = m₂M₀₁` (`M = 1`, chart_reference §0.2); then `u = ‖ρ̃‖² − ‖λ̃‖²`, `v = 2 ρ̃·λ̃`,
 /// `w = 2 ρ̃ ∧ λ̃` (the standard cross) and `I = ‖ρ̃‖² + ‖λ̃‖²`. The collision of bodies 0 and 1 is
 /// `(−1, 0, 0)`; `L⁺`, the triangle 0 → 1 → 2 anticlockwise, is `(0, 0, 1)` at equal masses.
+///
+/// Every product that feeds a sum, and the root, is [`IeeeBits::exact_product`] and [`IeeeBits::exact_root`]: the
+/// march recomputes `n` from stored positions at a resume, and a driver that fuses `a·b + c·d` at one site and not at
+/// the other, or whose `sqrt` is an ulp low, would store a different word than the uncut march. At f64 they are the
+/// plain operations, and at f32 they are the CPU's plain operations bit for bit. Don't write a product here as `*`.
 #[inline]
-pub fn shape<R: Real + Float>(r: [[R; 2]; 3], m: [R; 3]) -> [R; 3] {
+pub fn shape<R: Real + Float + IeeeBits>(r: [[R; 2]; 3], m: [R; 3]) -> [R; 3] {
     let two = R::one() + R::one();
     let m01 = m[0] + m[1];
     let mu_rho = m[0] * m[1] / m01;
     let mu_lambda = m[2] * m01;
     let rho = [r[1][0] - r[0][0], r[1][1] - r[0][1]];
     let r01 = [
-        (m[0] * r[0][0] + m[1] * r[1][0]) / m01,
-        (m[0] * r[0][1] + m[1] * r[1][1]) / m01,
+        (m[0].exact_product(r[0][0]) + m[1].exact_product(r[1][0])) / m01,
+        (m[0].exact_product(r[0][1]) + m[1].exact_product(r[1][1])) / m01,
     ];
     let lambda = [r[2][0] - r01[0], r[2][1] - r01[1]];
-    let a = mu_rho * (rho[0] * rho[0] + rho[1] * rho[1]);
-    let b = mu_lambda * (lambda[0] * lambda[0] + lambda[1] * lambda[1]);
-    let s = Float::sqrt(mu_rho * mu_lambda);
-    let p = s * (rho[0] * lambda[0] + rho[1] * lambda[1]);
-    let q = s * (rho[0] * lambda[1] - rho[1] * lambda[0]);
+    let a = mu_rho.exact_product(rho[0].exact_product(rho[0]) + rho[1].exact_product(rho[1]));
+    let b = mu_lambda
+        .exact_product(lambda[0].exact_product(lambda[0]) + lambda[1].exact_product(lambda[1]));
+    let s = (mu_rho * mu_lambda).exact_root();
+    let p = s.exact_product(rho[0].exact_product(lambda[0]) + rho[1].exact_product(lambda[1]));
+    let q = s.exact_product(rho[0].exact_product(lambda[1]) - rho[1].exact_product(lambda[0]));
     let i = a + b;
     [(a - b) / i, two * p / i, two * q / i]
 }
@@ -141,7 +147,7 @@ pub struct Landmarks<R> {
 /// configuration of its kind, as `n` quotients translation, rotation and scale. The collisions move with the masses
 /// (mass-weighted); so do `L±`, at `w = ±√(3m₀m₁m₂)/(m₀m₁ + m₀m₂ + m₁m₂)`, the poles at equal masses only.
 #[inline]
-pub fn landmarks<R: Real + Float>(m: [R; 3]) -> Landmarks<R> {
+pub fn landmarks<R: Real + Float + IeeeBits>(m: [R; 3]) -> Landmarks<R> {
     let zero = R::zero();
     let one = R::one();
     let two = one + one;
@@ -287,7 +293,7 @@ pub fn theta_step<R: Real + Float + FloatConst>(
 /// One macro-step of `θ̃` from the configuration `r_prev` to `r`, masses `m`: the longitudes [`shape`]'s, each side of
 /// the pole disc decided on [`disc_input`], the fixed form (the module's list).
 #[inline]
-pub fn theta_step_config<R: Real + Float + FloatConst>(
+pub fn theta_step_config<R: Real + Float + FloatConst + IeeeBits>(
     theta: Theta<R>,
     r_prev: [[R; 2]; 3],
     r: [[R; 2]; 3],

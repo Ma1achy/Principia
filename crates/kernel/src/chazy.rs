@@ -32,14 +32,15 @@ use spirv_std::num_traits::Float;
 
 use crate::driver::advance::Width;
 use crate::generated::constants::{CHAZY_DELTA, CHAZY_EPSILON, CHAZY_H_FAR, CHAZY_OS_RATIO};
+use crate::real::IeeeBits;
 use crate::shape::shape;
 use crate::Real;
 
 /// The float type the classifier runs at: the kernel's `Real` with `Float`'s functions, its constants read at its width.
 /// f32 and f64.
-pub trait ChazyReal: Real + Float + Width {}
+pub trait ChazyReal: Real + Float + Width + IeeeBits {}
 
-impl<R: Real + Float + Width> ChazyReal for R {}
+impl<R: Real + Float + Width + IeeeBits> ChazyReal for R {}
 
 /// The classifier's ten labels (§3.8), with the codes the read side's `chazy_class` gives them. `Unresolved` is the
 /// Fewbody reference's alone (§3.7), and the classifier never returns it.

@@ -128,8 +128,30 @@ fn shared() -> &'static SurveyPipelines {
     })
 }
 
+/// One sample's differing words: `(word, chunked, one dispatch)`.
+type Words = Vec<(usize, u32, u32)>;
+
+/// The words of `got` that differ from `want`, per sample: `(sample, [(word, got, want)])`, the first few of each.
+fn differing(got: &[u32], want: &[u32], sw: usize, shift: usize) -> Vec<(usize, Words)> {
+    let n = got.len() / sw;
+    (0..n)
+        .filter_map(|s| {
+            let against = (s + shift) % n;
+            let words: Vec<_> = (0..sw)
+                .filter(|&w| got[s * sw + w] != want[against * sw + w])
+                .map(|w| (w, got[s * sw + w], want[against * sw + w]))
+                .collect();
+            (!words.is_empty()).then_some((s, words))
+        })
+        .collect()
+}
+
 /// The check: the chunked march at each bound is the one dispatch's words, and a bound that cuts the march took more than
 /// one round; `compare_other_sample` is the control's seeded fault, each sample compared with its neighbour's words.
+///
+/// Every bound is run before the verdict, and the verdict names, per bound, the rounds taken, how many samples differ
+/// and which words of the first of them: a bound that never cuts the march (one dispatch with no resume) that differs
+/// is a compile difference between the two entries, and one that matches only where nothing resumes is a resume's.
 fn check_equal(compare_other_sample: bool) {
     let (h, p) = (harness(), shared());
     assert!(
@@ -139,6 +161,8 @@ fn check_equal(compare_other_sample: bool) {
     let k = key();
     let one = whole(h, p, &k);
     let sw = state_words();
+    let shift = usize::from(compare_other_sample);
+    let mut report = Vec::new();
     for work in WORKS {
         let (words, rounds) = chunked(h, p, &k, work);
         if work < 1_000_000 {
@@ -147,15 +171,22 @@ fn check_equal(compare_other_sample: bool) {
                 "gpu chunk: a bound of {work} took {rounds} round"
             );
         }
-        let n = words.len() / sw;
-        for s in 0..n {
-            let against = if compare_other_sample { (s + 1) % n } else { s };
-            assert!(
-                words[s * sw..(s + 1) * sw] == one[against * sw..(against + 1) * sw],
-                "gpu chunk: sample {s} at a bound of {work} is not the one dispatch's words"
-            );
+        let bad = differing(&words, &one, sw, shift);
+        if let Some((s, w)) = bad.first() {
+            report.push(format!(
+                "a bound of {work}: {rounds} rounds, {} of {} samples differ; sample {s} words {:?} (word, chunked, \
+                 one dispatch)",
+                bad.len(),
+                words.len() / sw,
+                &w[..w.len().min(8)]
+            ));
         }
     }
+    assert!(
+        report.is_empty(),
+        "gpu chunk: the chunked words are not the one dispatch's: {}",
+        report.join("; ")
+    );
 }
 
 #[test]

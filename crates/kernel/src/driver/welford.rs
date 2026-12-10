@@ -24,6 +24,7 @@
 use spirv_std::num_traits::Float;
 
 use super::advance::Count;
+use crate::real::IeeeBits;
 use crate::shape::shape;
 use crate::Real;
 
@@ -62,7 +63,7 @@ pub fn chord2<R: Real>(n: [R; 3], n_0: [R; 3]) -> R {
 /// The per-sample `y` of the configuration `r` with masses `m` against the IC's shape `n_0 = n̂(r_0, m)` (payload §4):
 /// [`chord2`] of [`shape`]`(r, m)` and `n_0`.
 #[inline]
-pub fn y<R: Real + Float>(r: [[R; 2]; 3], m: [R; 3], n_0: [R; 3]) -> R {
+pub fn y<R: Real + Float + IeeeBits>(r: [[R; 2]; 3], m: [R; 3], n_0: [R; 3]) -> R {
     chord2(shape(r, m), n_0)
 }
 

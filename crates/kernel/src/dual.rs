@@ -576,6 +576,12 @@ impl IeeeBits for Dual {
             d: self.d * b.v + self.v * b.d,
         }
     }
+    fn exact_product(self, b: Dual) -> Dual {
+        self * b
+    }
+    fn exact_root(self) -> Dual {
+        Float::sqrt(self)
+    }
     const CARRIES_SLOPE: bool = true;
     fn slope_from(self, smooth: Dual) -> Dual {
         Dual {
