@@ -50,6 +50,10 @@ pub fn requests(
     let (x0, x1) = (a[0].min(b[0]), a[0].max(b[0]));
     let (y0, y1) = (a[1].min(b[1]), a[1].max(b[1]));
     let clip = [clip.min.x, clip.min.y, clip.max.x, clip.max.y].map(f64::from);
+    // A zoom far enough out sends the pixel map to ±inf, which would pass `meets` and reach the line engine.
+    if ![x0, x1, y0, y1].iter().all(|v| v.is_finite()) {
+        return Vec::new();
+    }
     // An edge is in view where the square meets the clip but does not hold all of it.
     let meets = x0 <= clip[2] && x1 >= clip[0] && y0 <= clip[3] && y1 >= clip[1];
     let holds = x0 < clip[0] && x1 > clip[2] && y0 < clip[1] && y1 > clip[3];

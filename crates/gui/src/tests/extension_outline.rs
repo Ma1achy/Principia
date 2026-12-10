@@ -163,6 +163,20 @@ fn extension_outline_follows_the_charts_square_in_view_and_only_there() {
 }
 
 #[test]
+fn extension_outline_drops_a_square_the_view_maps_to_infinity() {
+    // A square whose corners leave f64's pixel range is no polyline: nothing is sent to the line engine.
+    for square in [
+        [f64::NEG_INFINITY, 0.0, 1.0, 1.0],
+        [0.0, 0.0, f64::INFINITY, 1.0],
+    ] {
+        assert!(draw(Some(square), true).is_empty(), "{square:?}");
+    }
+    // Control: a finite square far off in the same direction is still drawn, so the guard is not a blanket drop.
+    let far = draw(Some([-1e6, -1e6, 0.5, 1e6]), true);
+    rejects("a finite far square dropped", || assert!(far.is_empty()));
+}
+
+#[test]
 fn extension_outline_is_drawn_for_a_debug_view_whatever_its_toggle_says() {
     let (off, dflt) = (Overlays::off(), Overlays::default());
     assert!(on(&dflt, false) && on(&dflt, true));

@@ -36,12 +36,16 @@ fn harness() -> GpuHarness {
     GpuHarness::new().expect("a GPU device")
 }
 
+/// The mixed entry's pipeline, which the arms' decodes and their timing share: one compile, not one each.
+fn stage(h: &GpuHarness) -> DecodeStage<MixedMu1AlphaDefaults> {
+    DecodeStage::<MixedMu1AlphaDefaults>::new(h.device(), &wgsl(), FastMath::default())
+        .expect("the mixed entry compiles")
+}
+
 // ── baked_cap_v1_decode_time ─────────────────────────────────────────────────────────────────────────────────────
 
 /// Each arm's decode on an 8 × 8 probe; `zeroed` gives the power arm linear's warp word, 0.
-fn check_arms(h: &GpuHarness, wgsl: &str, zeroed: bool) {
-    let stage = DecodeStage::<MixedMu1AlphaDefaults>::new(h.device(), wgsl, FastMath::default())
-        .expect("the mixed entry compiles");
+fn check_arms(h: &GpuHarness, stage: &DecodeStage<MixedMu1AlphaDefaults>, zeroed: bool) {
     let uv = grid(8);
     let decode = |arm: Arm| {
         let mut chart = arm.chart();
@@ -82,9 +86,9 @@ fn check_arms(h: &GpuHarness, wgsl: &str, zeroed: bool) {
 #[test]
 fn baked_cap_v1_decode_time() {
     let h = harness();
-    let wgsl = wgsl();
-    check_arms(&h, &wgsl, false);
-    let times = measure(&h, &wgsl).expect("the arms timed");
+    let stage = stage(&h);
+    check_arms(&h, &stage, false);
+    let times = measure(&h, &stage).expect("the arms timed");
     let r = read(&times);
     let info = h.adapter_info();
     println!(
@@ -116,5 +120,8 @@ negative_control!(
     baked_cap_v1_decode_time,
     "the power arm with its warp word zeroed",
     expected = "the warp word did not reach the kernel",
-    check_arms(&harness(), &wgsl(), true)
+    {
+        let h = harness();
+        check_arms(&h, &stage(&h), true)
+    }
 );

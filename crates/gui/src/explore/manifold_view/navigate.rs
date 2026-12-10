@@ -50,7 +50,13 @@ pub fn wheel_octaves(events: &[egui::Event]) -> f64 {
 
 /// The magnification `2^zoom`, as the zoom row reads it, `zoom` its reading ([`View::zoom_row`]), so `σ_h / σ`: "× 1.00".
 pub fn magnification(zoom: f64) -> String {
-    format!("× {:.2}", engine::exact::exp2(zoom))
+    let m = engine::exact::exp2(zoom);
+    // Two decimals read nothing below 0.01 or past a few thousand: those go to scientific notation.
+    if (0.01..1e4).contains(&m) {
+        format!("× {m:.2}")
+    } else {
+        format!("× {m:.2e}")
+    }
 }
 
 /// The zoom, in octaves, a typed magnification stands for: "8", "× 8" or "x8.00" is 3. `None` for anything that is not a
