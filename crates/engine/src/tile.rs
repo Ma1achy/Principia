@@ -192,6 +192,22 @@ impl std::fmt::Display for QuadAddress {
     }
 }
 
+/// Whether the chart's own window is the rectangle of its coordinates the view shows: the free-fall plane's `(ξ, η)`
+/// window, which the chart (itself the identity there) cannot supply. On the other charts the anchor's window is the
+/// unit square and the quad's replaces it, so it is not part of what a tile computes.
+pub fn holds_window(id: &crate::contract::sim_config::ChartId) -> bool {
+    matches!(id, crate::contract::sim_config::ChartId::ThirdBody { .. })
+}
+
+/// The cell `cell`, a window on the unit square, read inside `outer`: `outer`'s centre and half-width at the cell's
+/// corners. The root cell (centre and half `½`) maps to `outer` bit for bit.
+fn within(outer: &Window, cell: &Window) -> Window {
+    Window {
+        centre: [0, 1].map(|k| outer.centre[k] + outer.half[k] * (2.0 * cell.centre[k] - 1.0)),
+        half: [0, 1].map(|k| outer.half[k] * (2.0 * cell.half[k])),
+    }
+}
+
 /// One quad at a texel resolution: `n × n` simulations over the quad's rectangle.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Tile {
@@ -220,6 +236,9 @@ impl Tile {
     pub fn sim(&self, anchor: &SimConfig) -> SimConfig {
         let mut sim = anchor.clone();
         sim.chart.window = self.address.window();
+        if holds_window(&anchor.chart.id) {
+            sim.chart.window = within(&anchor.chart.window, &sim.chart.window);
+        }
         sim
     }
 

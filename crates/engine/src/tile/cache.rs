@@ -3,7 +3,8 @@
 //!
 //! **The key** is the anchor's sim key with its window reset, the quad's address and the texel resolution. The window is
 //! the address's own rectangle ([`Tile::sim`] sets it) and an anchor carries whichever one its view had, so it is
-//! reset: two anchors that differ only there compute the same tile and share its entry. Every other field of the sim
+//! reset: two anchors that differ only there compute the same tile and share its entry. The free-fall plane's window
+//! is its `(ξ, η)` rectangle ([`super::holds_window`]), what the tile is a cell of, so there it stays in the key. Every other field of the sim
 //! key, the render-side ones the service also keys on included, is in the key: a key that differs in any one misses.
 //!
 //! **Only whole tiles are held.** [`TileCache::insert`] refuses a body that is not `N × N` samples, so a partial pass is
@@ -64,7 +65,9 @@ impl TileKey {
     /// The key of `tile` computed under `anchor` by `source`.
     pub fn from(anchor: &SimConfig, tile: &Tile, source: Source) -> Self {
         let mut sim = anchor.clone();
-        sim.chart.window = Window::SQUARE;
+        if !super::holds_window(&anchor.chart.id) {
+            sim.chart.window = Window::SQUARE;
+        }
         Self {
             sim,
             address: tile.address,

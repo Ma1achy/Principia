@@ -16,7 +16,7 @@ use eframe::egui::{
 };
 use engine::contract::set_field::SetField;
 use engine::contract::sim_config::{ChartId, Latent, SimConfig};
-use engine::outcome_presets::{escape_summary, provenance, Preset};
+use engine::outcome_presets::{escape_summary, masses_edit, masses_of, provenance, Preset};
 
 use super::saved::{self, Switch};
 use super::{
@@ -48,10 +48,15 @@ pub fn links_tooltip(links: &engine::contract::sim_config::Links) -> String {
 pub const OUTCOME_GROUP: &str = "Outcome presets (L ≠ 0)";
 /// The label of the held `L_z` row.
 pub const HELD_LABEL: &str = "held L_z";
+/// The label of the free-fall plane's masses row, which stands where the held `L_z` row is.
+pub const MASSES_LABEL: &str = "masses m₀:m₁:m₂";
 /// The label of the escape criterion row.
 pub const ESCAPE_LABEL: &str = "escape";
 /// The `L_z` a hold takes when it is first turned on: the simplex preset's.
 pub const HELD_DEFAULT: f64 = 0.25;
+
+/// The range a typed mass takes, as a ratio: any positive value, bounded so the normalised mass survives f32.
+const MASS_RANGE: std::ops::RangeInclusive<f64> = 0.001..=1000.0;
 
 /// The width of a row's label, in points (a look choice, R-390).
 pub const LABEL_W: f32 = 92.0;
@@ -235,13 +240,59 @@ pub fn show(ui: &mut Ui, section: Rect, h: f32, clip: Rect, panel: &mut Panel<'_
     links_row(ui, row(section, h, 5), h, clip, panel);
 }
 
-/// The two rows an outcome preset's chart has where the latent chart has `q₁` and `q₂`: the held `L_z`, and the escape
-/// criterion the field is read under, whole in its tooltip.
+/// The two rows an outcome preset's chart has where the latent chart has `q₁` and `q₂`: the held `L_z` (on the free-fall
+/// plane, which holds none, the masses), and the escape criterion the field is read under, whole in its tooltip.
 fn outcome_rows(ui: &mut Ui, section: Rect, h: f32, panel: &mut Panel<'_>) {
     let sim = panel.snapshot.sim.clone();
     let axis = matches!(sim.chart.id, ChartId::InvariantLe { .. });
     let mut held = row_ui(ui, row(section, h, 2));
-    held.add_sized([LABEL_W, h], egui::Label::new(HELD_LABEL));
+    if let Some(key) = masses_of(&sim) {
+        held.add_sized([LABEL_W, h], egui::Label::new(MASSES_LABEL));
+        masses_row(&mut held, key, &sim, panel);
+    } else {
+        held.add_sized([LABEL_W, h], egui::Label::new(HELD_LABEL));
+        held_row(&mut held, axis, &sim, panel);
+    }
+    let mut line = row_ui(ui, row(section, h, 3));
+    line.add_sized([LABEL_W, h], egui::Label::new(ESCAPE_LABEL));
+    let text = escape_summary(&sim);
+    let tooltip = Preset::of(&sim)
+        .map(|p| provenance(p, &sim, None).join("\n"))
+        .unwrap_or_else(|| text.clone());
+    line.add(Label::new(RichText::new(text).small()).truncate())
+        .on_hover_text(tooltip);
+}
+
+/// The free-fall plane's masses: three typed values, a ratio, each a drag. A value that does not make a key (not
+/// positive, or too small for f32) is kept as typed and sent nowhere.
+fn masses_row(held: &mut Ui, key: [f64; 3], sim: &SimConfig, panel: &mut Panel<'_>) {
+    // The key is the truth: typed values that no longer normalise to it (an undo, a new preset) are replaced.
+    if ChartId::third_body(panel.scratch.masses) != Some(ChartId::ThirdBody { masses: key }) {
+        panel.scratch.masses = key;
+    }
+    let mut changed = false;
+    for m in &mut panel.scratch.masses {
+        changed |= held
+            .add(
+                DragValue::new(m)
+                    .speed(0.01)
+                    .range(MASS_RANGE)
+                    .max_decimals(3),
+            )
+            .changed();
+    }
+    if changed {
+        if let Some(edit) = masses_edit(sim, panel.scratch.masses) {
+            panel.out.send_edit(SetField {
+                edit: engine::contract::set_field::Edit::Sim(edit),
+                no_history: false,
+            });
+        }
+    }
+}
+
+/// The held `L_z` row's controls.
+fn held_row(held: &mut Ui, axis: bool, sim: &SimConfig, panel: &mut Panel<'_>) {
     if axis {
         held.label(RichText::new("L_z is the chart's horizontal axis").weak());
     } else {
@@ -269,14 +320,6 @@ fn outcome_rows(ui: &mut Ui, section: Rect, h: f32, panel: &mut Panel<'_>) {
             });
         }
     }
-    let mut line = row_ui(ui, row(section, h, 3));
-    line.add_sized([LABEL_W, h], egui::Label::new(ESCAPE_LABEL));
-    let text = escape_summary(&sim);
-    let tooltip = Preset::of(&sim)
-        .map(|p| provenance(p, &sim, None).join("\n"))
-        .unwrap_or_else(|| text.clone());
-    line.add(Label::new(RichText::new(text).small()).truncate())
-        .on_hover_text(tooltip);
 }
 
 /// The two rows the latent chart has: `q₁` and `q₂`, each with its edit button and components.

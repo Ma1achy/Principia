@@ -3446,7 +3446,9 @@ that needs it reads "not scored" with the gap named. No frame is guessed. TARGET
 
 A chart is not in the app until each of these is declared, one line each, with its test and that test's control. The
 third-body plane at rest (the free-fall plane) is the worked example: items 1, 2, 4 and 9 name where it went; the
-state map, overlays and picker (items 6 to 8) and the morph and save wiring (item 5) are its later pull requests.
+state map and overlays (items 6 and 7) and the morph wiring (item 5) are its later pull requests; its picker entry (item 8)
+is `Preset::FreeFall`, with the masses as a typed ratio, and its tiles are cells of the key's own (ξ, η) window
+(`tile::holds_window`).
 
 1. **Registry row.** Append the chart's name to `kernel::chart::REGISTRY`, last, so every earlier index holds; add its
    `slope::DECLARATIONS` row. The tests that walk the registry (`decode_totality`, `wrapper`'s every-chart seam,

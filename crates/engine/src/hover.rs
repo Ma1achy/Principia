@@ -285,6 +285,13 @@ pub fn trace_ic(
     z: [f64; 8],
     stop: &dyn Fn() -> bool,
 ) -> Result<Trace, HoverError> {
+    // `z` is a latent point, set as the plane's origin: a chart that does not read the plane would march its window's
+    // centre instead and say it was `z`.
+    if sim.chart.id != crate::contract::sim_config::ChartId::Latent {
+        return Err(HoverError::Field(FieldError::Decode(
+            "an initial condition is a latent point; it is traced on the latent chart only".into(),
+        )));
+    }
     let mut sim = sim.clone();
     sim.chart.window = Window::SQUARE;
     sim.plane.z0 = z;
