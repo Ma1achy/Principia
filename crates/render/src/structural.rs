@@ -1,7 +1,7 @@
 //! The CPU mirror of the structural occupants (debug_tooling_plan §F; colour_composition §6; render_gui_spec §12.1;
 //! TASK-M1-13), for the assertions that compare their renders with it: the structural debug views under
 //! `shaders/wgsl/frag/debug/` (`s_depth`, `s_state`, …), which read `ctx.quad`, and the post occupants under
-//! `shaders/wgsl/frag/post/`: the boundary overlay (`edge_line`), the fallback ancestor tint and the pending hatch. Each
+//! `shaders/wgsl/frag/recolour/`: the fallback ancestor tint and the pending hatch. Each
 //! function computes, in f64, what its WGSL namesake computes in f32; the styling constants are the definition
 //! REQ-TOOL-124 writes into debug_tooling_plan §F, which the WGSL files hold too (`render/tests/structural.rs` holds
 //! them to these). Colours are linear RGB unless a name says sRGB.
@@ -149,20 +149,6 @@ pub fn view(
     } else {
         present::ramp_viridis(t)
     })
-}
-
-/// WGSL's `smoothstep(lo, hi, x)`: `t = clamp((x − lo)/(hi − lo), 0, 1)`, then `t²(3 − 2t)`.
-pub fn smoothstep(lo: f64, hi: f64, x: f64) -> f64 {
-    let t = ((x - lo) / (hi - lo)).clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
-}
-
-/// `edge_line(uv, width_px)` in a cell `cell_px` pixels square: the distance to the cell's nearest edge, in pixels,
-/// `min(uv, 1 − uv) · cell_px` on the nearer axis, then `1 − smoothstep(0, width_px, d)`, the line's coverage. The
-/// WGSL reads `1 / cell_px` as the pixel's size in `uv` (`cell_fwidth`).
-pub fn edge_line(uv: [f64; 2], cell_px: f64, width_px: f64) -> f64 {
-    let d = uv.map(|u| u.min(1.0 - u) * cell_px);
-    1.0 - smoothstep(0.0, width_px, d[0].min(d[1]))
 }
 
 /// `mix(a, b, t)`, per channel.

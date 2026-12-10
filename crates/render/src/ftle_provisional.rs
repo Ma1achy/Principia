@@ -7,11 +7,9 @@
 //! after the re-run. The text is here once; a view carries it by reading it from here ([`legend_line`]), never by a
 //! copy of its own, and every later surface showing the FTLE reads the same source.
 //!
-//! **The switch** ([`CONFIRMED_BY`]). REQ-INT-076's values are confirmed by the human at the M3 gate and recorded in
-//! `decisions.md`. The switch is that record: the heading of the ruling recording them, `None` until it exists. While
-//! it is `None` the statement is shown; once it names the ruling, the statement falls silent ([`statement`]).
-//! *Applied per R-369 (an implementation choice that changes no result: the statement shows today whichever form the
-//! switch takes); the corpus names `decisions.md` as where the confirmed values are recorded (REQ-INT-076).*
+//! **The switch** ([`CONFIRMED_BY`]). The owner confirms the calibration at the M3 gate. The switch names that record,
+//! `None` until it exists. While it is `None` the statement is shown; once it names the record, the statement falls
+//! silent ([`statement`]).
 //!
 //! **Which views show the FTLE** ([`shows_ftle`]): a stain whose field set (R-378, [`assemble::field_set`]) holds
 //! `ftle`, the finalised read, or `S`, the Benettin sum the running `S/t` view divides (render contract Part 5, "FTLE-
@@ -22,14 +20,14 @@
 use crate::assemble::{self, AssembleError, Stain, Tier};
 use crate::registry::{self, Category, Entry};
 
-/// R-976's words the statement cites, as `decisions.md` gives them: RQ-794's option (c), which R-976 rules.
+/// The ruling's words the statement cites.
 macro_rules! r976_quote {
     () => {
         "Keep (3e-3, 300, 0.2) marked provisional and stated as unsupported on close-encounter chaotic orbits"
     };
 }
 
-/// R-976's words the statement cites, quoted from `decisions.md` § R-976 ("What it decides").
+/// The ruling's words the statement cites.
 pub const R976_QUOTE: &str = r976_quote!();
 
 /// The statement, the one copy of its text: the shadow's calibration is provisional and unsupported on close-encounter
@@ -41,8 +39,8 @@ pub const STATEMENT: &str = concat!(
     "\")"
 );
 
-/// The heading of the `decisions.md` ruling that records REQ-INT-076's values as confirmed (the M3 gate, after
-/// R-976's re-run); `None` until that ruling exists. The statement's switch ([`statement`]).
+/// The record of the calibration's confirmation at the M3 gate; `None` until it exists. The statement's switch
+/// ([`statement`]).
 pub const CONFIRMED_BY: Option<&str> = None;
 
 /// The statement while REQ-INT-076's values are unconfirmed (`confirmed_by` is `None`), and silence once a ruling

@@ -9,8 +9,8 @@ conditions, integrate every pixel, colour each by how it ends, and measure what 
 - Crates: `kernel` (physics, `no_std`, shared CPU/GPU), `engine`, `render`, `gui`, `ledger` (generated tables),
   `validation` (gates, cross-checks), `prin` (CLI). `xtask` builds the kernel and runs lints, gates and goldens.
 - The plan: `plan/PLAN.md`. Known gaps: `plan/KNOWN.md`.
-- `docs/history/`: the old rulings, frozen, because constants and gates cite them by id. Never edit it. Any R-,
-  RQ-, REQ- or TASK- id still in the code is a historical label, not an instruction.
+- Any R-, RQ-, REQ- or TASK- id still in the code is a historical label, not an instruction; drop it from any
+  passage you edit.
 
 ## Build and test
 - `cargo xtask build-kernel` before GPU tests; `cargo nextest run` for tests.

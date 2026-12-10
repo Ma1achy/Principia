@@ -15,7 +15,7 @@ fn graph(kind: NodeKind, occupant: Occupant) -> (StainGraph, NodeId) {
 
 fn check(as_custom: bool) {
     let cases = [
-        (NodeKind::Map, Occupant::Named("edge_line".into())),
+        (NodeKind::Map, Occupant::Named("fallback_tint".into())),
         (NodeKind::Source, Occupant::Field("state".into())),
     ];
     for (kind, occupant) in cases {

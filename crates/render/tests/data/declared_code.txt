@@ -220,8 +220,6 @@ Presentation registry math/step: 914caae4d08ebe74
 Debug registry math/step: 075575b4741f34a1
 Presentation registry math/subtract: 4893d7e2ce827bce
 Debug registry math/subtract: 55eb8c4e320e64a3
-Presentation registry recolour/edge_line: 01b79a6e6b07da29
-Debug registry recolour/edge_line: 0715a1fa3b1df3b3
 Presentation registry recolour/fallback_tint: 877e46d137fe827b
 Debug registry recolour/fallback_tint: 95c80009a2c29053
 Presentation registry recolour/field_styles: 51ce1b13955c736e

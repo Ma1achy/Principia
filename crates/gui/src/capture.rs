@@ -648,6 +648,11 @@ pub fn shoot_real(
     if tile_overlay || grid {
         let overlays = engine::contract::render_state::Overlays {
             tile_bounds: tile_overlay,
+            texel_grid: tile_overlay,
+            tile_labels: tile_overlay,
+            queue_ranks: tile_overlay,
+            cancelled_tiles: tile_overlay,
+            cache_state: tile_overlay,
             grid,
             ..Default::default()
         };

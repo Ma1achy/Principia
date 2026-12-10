@@ -3,15 +3,14 @@
 //! - [`view`]: a structural debug view, `frag/debug/<id>.wgsl` (`s_depth`, `s_state`, `s_impurity`, …), a colour
 //!   occupant reading `ctx.quad`, fed the zero source its input does not read, into `OUT`, as the debug catalogue
 //!   bakes a view (`render::registry::Catalogue`).
-//! - [`boundaries`]: the boundary overlay, the recolour `edge_line`, before `OUT`, at its [`Level`]: quad
-//!   boundaries, tile boundaries, or both, over a flat mid-grey.
-//! - [`overlay`]: a recolour appended before `OUT`: the boundary overlay over any view, or the fallback tint
-//!   (`fallback_tint`) and pending hatch (`pending_hatch`), which read `ctx.quad`.
+//! - [`overlay`]: a recolour appended before `OUT`: the fallback tint (`fallback_tint`) or the pending hatch
+//!   (`pending_hatch`), which read `ctx.quad`.
+//!
+//! The boundary lines of quads and tiles are not here: they are lines of the line engine's overlay pass (the Overlays
+//! menu's tile bounds), never a node of the stain graph.
 //!
 //! [`view`]: crate::structural::view
-//! [`boundaries`]: crate::structural::boundaries
 //! [`overlay`]: crate::structural::overlay
-//! [`Level`]: crate::structural::Level
 
 use render::registry;
 
@@ -65,8 +64,8 @@ fn out_of(g: &StainGraph) -> Result<NodeId, GraphError> {
 }
 
 /// Appends a recolour map occupied by `occupant` before `OUT`: fed what fed `OUT`, feeding `OUT`. Its id. The
-/// boundary lines over any view, the fallback tint and the pending hatch are drawn this way: over the picture, from
-/// `ctx.quad`, never part of what a stain draws.
+/// fallback tint and the pending hatch are drawn this way: over the picture, from `ctx.quad`, never part of what a
+/// stain draws.
 pub fn overlay(g: &mut StainGraph, occupant: Occupant) -> Result<NodeId, GraphError> {
     let from = tail(g)?;
     let out = out_of(g)?;
@@ -79,28 +78,4 @@ pub fn overlay(g: &mut StainGraph, occupant: Occupant) -> Result<NodeId, GraphEr
 /// The colour map of a structural view ([`view`]): the one feeding `OUT`.
 pub fn colour_node(g: &StainGraph) -> Option<NodeId> {
     tail(g).ok()
-}
-
-/// What the boundary overlay draws (`edge_line`'s `level`): the quad boundaries, from `ctx.quad.uv`; the tile
-/// boundaries, from `ctx.tile.uv`; or both.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Level {
-    Quad = 0,
-    Tile = 1,
-    Both = 2,
-}
-
-/// The boundary overlay at `level` over the flat mid-grey (the colour constant's default): `edge_line`, its `level`
-/// set and its other params their defaults.
-pub fn boundaries(level: Level) -> Result<StainGraph, GraphError> {
-    let mut g = StainGraph::new();
-    let out = out_of(&g)?;
-    let grey = g.add(NodeKind::Constant, Occupant::Named("colour".to_owned()))?;
-    // The flat mid-grey nothing behind OUT draws: OKLab (0.6, 0, 0), whose linear value is L³.
-    let linear = f64::from(0.6_f32 * 0.6 * 0.6);
-    g.set_param(grey, "colour", vec![linear; 3])?;
-    g.connect(grey, out, 0)?;
-    let p = overlay(&mut g, Occupant::Named("edge_line".to_owned()))?;
-    g.set_param(p, "level", vec![f64::from(level as u32)])?;
-    Ok(g)
 }
