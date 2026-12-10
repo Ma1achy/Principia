@@ -132,7 +132,7 @@ pub fn run(
             let mut decay = Vec::with_capacity(n);
             for (outcome, record) in plane {
                 let l = label(outcome.state, outcome.detail);
-                let decayed = (1..=8).contains(&l);
+                let decayed = (1..K).contains(&usize::from(l));
                 labels.push(l);
                 decay.push(decayed.then(|| record.read(&read).t_end_fraction));
             }
