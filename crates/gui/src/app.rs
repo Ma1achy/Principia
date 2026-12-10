@@ -2319,6 +2319,17 @@ impl<S: EngineSide> App<S> {
             let axes = explore::axis_labels::axes_of(&self.snapshot.sim, drawn.span);
             let scalars = self.side.figure_scalars();
             // The tile lines are lines of the engine like the grid's: the same pass draws them, each toggle its own.
+            let outline = explore::chart_outline::requests(
+                explore::chart_outline::on(
+                    &self.snapshot.render.overlays,
+                    self.snapshot.render.debug_view,
+                ),
+                &self.lines.library,
+                self.side.chart_square(),
+                layout.window,
+                drawn.placement,
+                clip,
+            );
             let tiles = explore::tile_overlay::requests(
                 &self.snapshot.render.overlays,
                 self.side.tile_overlay().as_ref(),
@@ -2341,8 +2352,9 @@ impl<S: EngineSide> App<S> {
                 (
                     &ground,
                     scalars.as_ref(),
-                    tiles
+                    outline
                         .into_iter()
+                        .chain(tiles)
                         .chain(self.points_requests(clip, drawn.span))
                         .chain(explore::landmarks::requests(
                             &self.lines.library,

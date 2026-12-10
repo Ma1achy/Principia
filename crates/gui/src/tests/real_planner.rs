@@ -918,3 +918,48 @@ fn a_capture_is_refused_unless_every_tile_is_held_and_nothing_is_due() {
         });
     }
 }
+
+/// Pass criteria, written before the run: the chart's primary square the side hands the outline is the anchor
+/// plane's `[0,1]²` in the view's coordinates. At the start it is the figure's own square; after a pan of half a view
+/// and a zoom out to twice the side, its corners are the view's coordinates of the anchor's corner points, through
+/// the view's own basis, to `1e-9`. Control: the view's own square, or the anchor's square as it was before the move,
+/// is not the square the side reports.
+#[test]
+fn extension_outline_the_real_side_reports_the_anchors_square_past_a_pan_and_a_zoom() {
+    let mut side = side(false);
+    settle(&mut side);
+    hold();
+    let anchor = side.engine().snapshot().sim.plane;
+    let near = |a: [f64; 4], b: [f64; 4]| a.iter().zip(&b).all(|(x, y)| (x - y).abs() <= 1e-9);
+    let own = [0.0, 0.0, 1.0, 1.0];
+    let at_start = side.chart_square().expect("a drawn picture");
+    assert!(near(at_start, own), "{at_start:?}");
+    // Pan half a view to the right, then zoom out to twice the side.
+    let mut moved = anchor.clone();
+    moved.z0 = crate::explore::manifold_view::add(&moved.z0, 1.0, &moved.q1);
+    side.engine().set_field(SetField {
+        edit: Edit::Sim(SimField::Z0(moved.z0)),
+        no_history: false,
+    });
+    zoom_to(&mut side, 2.0);
+    frame(&mut side);
+    let now = side.engine().snapshot().sim.plane;
+    let corner = |u: f64, v: f64| {
+        let z = crate::explore::manifold_view::point(&anchor, u, v);
+        let (s, t) = crate::explore::manifold_view::chart_coords(&now, &z).expect("a plane");
+        [s, t]
+    };
+    let (a, b) = (corner(0.0, 0.0), corner(1.0, 1.0));
+    let want = [
+        a[0].min(b[0]),
+        a[1].min(b[1]),
+        a[0].max(b[0]),
+        a[1].max(b[1]),
+    ];
+    let got = side.chart_square().expect("a drawn picture");
+    assert!(near(got, want), "{got:?} against {want:?}");
+    rejects("the view's own square", || assert!(near(got, own)));
+    rejects("the square where the anchor started", || {
+        assert!(near(got, at_start))
+    });
+}
