@@ -42,7 +42,7 @@
 //!
 //! **Domain** (pitfalls §10): one frame, the chart, the window, the horizon and these values held fixed.
 
-use kernel::chart::Latent;
+use kernel::chart::{Latent, PrincipiaII};
 use kernel::decode::Ic;
 use kernel::detect::collision::CollisionRadius;
 use kernel::driver::carried::Carried;
@@ -276,6 +276,16 @@ pub fn boundaries(t: f64, params: &HgParams<f32>) -> u32 {
 pub fn latent(sim: &SimConfig) -> Latent<f32> {
     let narrow = |v: [f64; 8]| v.map(|x| x as f32);
     Latent {
+        z0: narrow(sim.plane.z0),
+        q1: narrow(sim.plane.q1),
+        q2: narrow(sim.plane.q2),
+    }
+}
+
+/// The reference chart `sim` holds, at f32: its plane's `z₀′`, `q₁′` and `q₂′`, each rounded once.
+pub fn principia_ii(sim: &SimConfig) -> PrincipiaII<f32> {
+    let narrow = |v: [f64; 8]| v.map(|x| x as f32);
+    PrincipiaII {
         z0: narrow(sim.plane.z0),
         q1: narrow(sim.plane.q1),
         q2: narrow(sim.plane.q2),

@@ -156,6 +156,9 @@ pub fn plane_point(chart: &Held, ic: &Ic<f64>) -> Option<[f64; 2]> {
         Held::ThirdBody(c) => project::<Defaults, f64, _>(c, &e, 0.0),
         Held::InvariantLe(c) => project::<Defaults, f64, _>(c, &e, 0.0),
         Held::MassSimplex(c) => project::<Defaults, f64, _>(c, &e, 0.0),
+        // The reference plane has no projection onto its chart (`kernel::encode::project`'s charts), so a state has no
+        // point there; the trace refuses the chart before any state is placed.
+        Held::PrincipiaII(_) => return None,
     };
     projected.placed.then_some(projected.point)
 }

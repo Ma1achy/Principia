@@ -231,7 +231,8 @@ mod fragment_presets {
             | DecodeChart::BurrauThetaK
             | DecodeChart::ThirdBody
             | DecodeChart::BurrauLattice
-            | DecodeChart::JacobiAc => {}
+            | DecodeChart::JacobiAc
+            | DecodeChart::PrincipiaII => {}
         }
         (z, false)
     }
@@ -582,6 +583,7 @@ mod fragment_presets {
             DecodeChart::ThirdBody => of::<kernel::chart::ThirdBody<f32>>(u, uv),
             DecodeChart::BurrauLattice => of::<kernel::chart::BurrauLattice<f32>>(u, uv),
             DecodeChart::JacobiAc => of::<kernel::chart::JacobiAc<f32>>(u, uv),
+            DecodeChart::PrincipiaII => of::<kernel::chart::PrincipiaII<f32>>(u, uv),
         }
     }
 

@@ -995,6 +995,9 @@ mod rho_angle {
                     check_chart::<kernel::chart::BurrauLattice<f32>>(which, expect)
                 }
                 DecodeChart::JacobiAc => check_chart::<kernel::chart::JacobiAc<f32>>(which, expect),
+                DecodeChart::PrincipiaII => {
+                    check_chart::<kernel::chart::PrincipiaII<f32>>(which, expect)
+                }
             }
         }
     }

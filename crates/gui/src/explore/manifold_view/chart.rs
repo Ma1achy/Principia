@@ -14,6 +14,7 @@ use eframe::egui::{
     self, Area, Button, ComboBox, DragValue, Frame, Grid, Id, Label, Order, Rect, RichText,
     TextEdit, Ui,
 };
+use engine::chart_authoring::reference;
 use engine::contract::set_field::SetField;
 use engine::contract::sim_config::{ChartId, Latent, SimConfig};
 use engine::outcome_presets::{escape_summary, masses_edit, masses_of, provenance, Preset};
@@ -46,6 +47,8 @@ pub fn links_tooltip(links: &engine::contract::sim_config::Links) -> String {
 
 /// The picker's heading over the outcome presets.
 pub const OUTCOME_GROUP: &str = "Outcome presets (L ≠ 0)";
+/// The picker's group of the original app's and prin-rs's charts.
+pub const REFERENCE_GROUP: &str = "prin-rs and principia-ii charts";
 /// The label of the held `L_z` row.
 pub const HELD_LABEL: &str = "held L_z";
 /// The label of the free-fall plane's masses row, which stands where the held `L_z` row is.
@@ -110,6 +113,28 @@ pub fn pick_outcome(
             no_history: false,
         });
     }
+    if scratch.charts.is_marked() {
+        out.chart = Some(Switch::Leave(command));
+    } else {
+        out.send_command(command);
+    }
+}
+
+/// The pick of the reference preset `preset`: its chart, plane and horizon as one command, one history entry.
+pub fn pick_reference(
+    sim: &SimConfig,
+    preset: &reference::Preset,
+    scratch: &mut Scratch,
+    out: &mut Out,
+) {
+    let command: Vec<SetField> = preset
+        .edits(sim)
+        .into_iter()
+        .map(|field| SetField {
+            edit: engine::contract::set_field::Edit::Sim(field),
+            no_history: false,
+        })
+        .collect();
     if scratch.charts.is_marked() {
         out.chart = Some(Switch::Leave(command));
     } else {
@@ -446,6 +471,8 @@ fn picker(
     let sim = &panel.snapshot.sim;
     let charts = &panel.scratch.charts;
     let outcome = Preset::of(sim);
+    let reference_on = reference::of(sim);
+    let mut reference_pick = None;
     let latent = sim.chart.id == ChartId::Latent;
     let preset = view.preset.filter(|_| active.is_none() && latent);
     let mut chosen = preset;
@@ -456,6 +483,10 @@ fn picker(
     let mut pin_saved = None;
     let name = match (latent, outcome) {
         (false, Some(p)) => p.name().to_owned(),
+        (false, None) if sim.chart.id == ChartId::PrincipiaII => reference_on
+            .as_ref()
+            .map_or("prin-rs and principia-ii plane", |p| p.name)
+            .to_owned(),
         (false, None) => "chart off the presets".to_owned(),
         (true, _) => charts.label(sim).map_or_else(|| view.name(), str::to_owned),
     };
@@ -513,6 +544,20 @@ fn picker(
                     picked = Some(p);
                 }
             }
+            ui.separator();
+            ui.label(RichText::new(REFERENCE_GROUP).weak());
+            for p in reference::presets() {
+                let on = reference_on.as_ref().is_some_and(|r| r.name == p.name);
+                let mut lines = vec![format!("{} and {}", p.axes[0], p.axes[1])];
+                lines.extend(p.provenance.iter().map(|l| (*l).to_owned()));
+                if ui
+                    .selectable_label(on, p.name)
+                    .on_hover_text(lines.join("\n"))
+                    .clicked()
+                {
+                    reference_pick = Some(p);
+                }
+            }
         });
     close_under_console(&combo.response, panel.scratch.console_top);
     panel.place(PRESET, &combo.response, clip);
@@ -521,6 +566,11 @@ fn picker(
     }
     if let Some(p) = picked.filter(|p| outcome != Some(*p)) {
         pick_outcome(&panel.snapshot.sim, p, panel.scratch, panel.out);
+    }
+    if let Some(p) =
+        reference_pick.filter(|p| reference_on.as_ref().map(|r| r.name) != Some(p.name))
+    {
+        pick_reference(&panel.snapshot.sim, &p, panel.scratch, panel.out);
     }
     if let Some(id) = opened {
         panel.out.chart = Some(Switch::Open(id));

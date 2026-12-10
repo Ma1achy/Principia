@@ -274,6 +274,7 @@ pub fn provenance(preset: Preset, sim: &SimConfig, tally: Option<Tally>) -> Vec<
             format!("chart: mass simplex at ν₀ = {nu0}, buffer ε_m = {eps_m}")
         }
         ChartId::Latent => "chart: latent".to_owned(),
+        ChartId::PrincipiaII => "chart: the original app's and prin-rs's latent plane".to_owned(),
         ChartId::ThirdBody { masses } => format!(
             "chart: free-fall plane (ξ, η): body 2 at (ξ, η) with bodies 0 and 1 at (−½, 0) and (+½, 0), released from rest and rescaled to I = 1; masses m₀:m₁:m₂ = {}:{}:{} (normalised); a start with body 2 on body 0 or body 1 is a collision at t = 0",
             masses[0], masses[1], masses[2]

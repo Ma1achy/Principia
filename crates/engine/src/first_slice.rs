@@ -33,7 +33,7 @@
 //!
 //! **Domain** (pitfalls §10): a decode and a march from its record, the chart and the window held fixed.
 
-use kernel::chart::{InvariantLE, Latent, MassSimplex, ShapeSphere, ThirdBody};
+use kernel::chart::{InvariantLE, Latent, MassSimplex, PrincipiaII, ShapeSphere, ThirdBody};
 use kernel::decode::Ic;
 use kernel::detect::collision::CollisionRadius;
 use kernel::detect::escape_rule::DefaultRule;
@@ -44,7 +44,7 @@ use kernel::payload::{sd_detail, sd_state, tm_t_end_step, SimStateBase};
 use kernel::regularisation::pairs::DefaultOccupant;
 use kernel::stage::decode::{
     ic_words, sample_with, write_ic, DecodeOut, DecodeVariant, InvariantLEDefaults, LatentDefaults,
-    MassSimplexDefaults, ShapeSphereDefaults, ThirdBodyDefaults, UniformChart,
+    MassSimplexDefaults, PrincipiaIIDefaults, ShapeSphereDefaults, ThirdBodyDefaults, UniformChart,
 };
 
 use crate::compute::ComputeError;
@@ -162,6 +162,25 @@ pub trait SliceChart: UniformChart + Copy {
 impl SliceChart for Latent<f32> {
     type Variant = LatentDefaults;
     const NAME: &'static str = "latent";
+
+    fn plane(&self) -> Plane {
+        let wide = |v: [f32; 8]| v.map(f64::from);
+        Plane {
+            z0: wide(self.z0),
+            q1: wide(self.q1),
+            q2: wide(self.q2),
+        }
+    }
+}
+
+/// The reference plane: the key's plane in the reference's coordinates, as the latent chart carries its own.
+impl SliceChart for PrincipiaII<f32> {
+    type Variant = PrincipiaIIDefaults;
+    const NAME: &'static str = "principia-ii";
+
+    fn id(&self) -> ChartId {
+        ChartId::PrincipiaII
+    }
 
     fn plane(&self) -> Plane {
         let wide = |v: [f32; 8]| v.map(f64::from);

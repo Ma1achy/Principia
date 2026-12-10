@@ -270,6 +270,8 @@ fn place(chart: &Held, ic: &Ic<f64>) -> Point {
                 ink: 1.0,
             }
         }
+        // No projection onto the reference plane: the trace refuses it, so this arm only keeps the match total.
+        Held::PrincipiaII(_) => Point { at: None, ink: 1.0 },
     }
 }
 

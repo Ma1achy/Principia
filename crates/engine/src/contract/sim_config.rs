@@ -103,6 +103,10 @@ pub enum ChartId {
         /// ([`ChartId::third_body`]).
         masses: [f64; 3],
     },
+    /// The reference plane of the original app and prin-rs: the key's plane `(z₀, q₁, q₂)` read as their latent
+    /// coordinates `z′` and decoded through their links ([`kernel::chart::PrincipiaII`]), where the latent chart reads
+    /// it through this crate's. The window is the unit square, as the latent chart's.
+    PrincipiaII,
 }
 
 impl ChartId {

@@ -56,13 +56,15 @@ pub enum DecodeChart {
     ThirdBody,
     /// The collinear-perpendicular Jacobi plane `(a, c; L)`: the BHH orbits' plane.
     JacobiAc,
+    /// The original app's and prin-rs's latent plane, decoded through their links.
+    PrincipiaII,
     /// The Burrau integer lattice: both axes quantised, one decode per cell.
     BurrauLattice,
 }
 
 impl DecodeChart {
     /// Every chart, in lowering's appendix's order.
-    pub const ALL: [DecodeChart; 10] = [
+    pub const ALL: [DecodeChart; 11] = [
         DecodeChart::Latent,
         DecodeChart::ShapeSphere,
         DecodeChart::InvariantLE,
@@ -72,6 +74,7 @@ impl DecodeChart {
         DecodeChart::BurrauThetaK,
         DecodeChart::ThirdBody,
         DecodeChart::JacobiAc,
+        DecodeChart::PrincipiaII,
         DecodeChart::BurrauLattice,
     ];
 
@@ -87,6 +90,7 @@ impl DecodeChart {
             DecodeChart::BurrauThetaK => "burrau_theta_k",
             DecodeChart::ThirdBody => "third_body",
             DecodeChart::JacobiAc => "jacobi_ac",
+            DecodeChart::PrincipiaII => "principia_ii",
             DecodeChart::BurrauLattice => "burrau_lattice",
         }
     }

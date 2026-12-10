@@ -10,7 +10,7 @@
 //! places a sample on the `(ξ, η)` plane. Don't give the chart a window of its own as well: the two would compose.
 
 use kernel::chart::invariant::Invariant;
-use kernel::chart::{InvariantLE, Latent, MassSimplex, ThirdBody};
+use kernel::chart::{InvariantLE, Latent, MassSimplex, PrincipiaII, ThirdBody};
 use kernel::generated::links::Defaults;
 use kernel::stage::decode::DecodeOut;
 
@@ -59,6 +59,8 @@ pub enum Held {
     MassSimplex(MassSimplex<f32>),
     /// The third-body plane at rest.
     ThirdBody(ThirdBody<f32>),
+    /// The reference plane: the key's plane read in the original app's and prin-rs's coordinates.
+    PrincipiaII(PrincipiaII<f32>),
 }
 
 impl Held {
@@ -95,6 +97,7 @@ impl Held {
                 }
                 Held::ThirdBody(third_body(masses))
             }
+            ChartId::PrincipiaII => Held::PrincipiaII(super::principia_ii(sim)),
         })
     }
 
@@ -107,6 +110,7 @@ impl Held {
             Held::InvariantLe(c) => validate_holds(c, None, lz_star),
             Held::MassSimplex(c) => validate_holds(c, None, lz_star),
             Held::ThirdBody(c) => validate_holds(c, None, lz_star),
+            Held::PrincipiaII(c) => validate_holds(c, None, lz_star),
         }
         .map_err(refused)
     }
@@ -127,6 +131,7 @@ impl Decode for Held {
             Held::InvariantLe(c) => c.decode(uv, key),
             Held::MassSimplex(c) => c.decode(uv, key),
             Held::ThirdBody(c) => c.decode(uv, key),
+            Held::PrincipiaII(c) => c.decode(uv, key),
         }
     }
 }

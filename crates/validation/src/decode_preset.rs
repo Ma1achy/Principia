@@ -16,7 +16,8 @@ use kernel::generated::links::Defaults;
 use kernel::stage::decode::{
     BurrauLatticeDefaults, BurrauThetaKDefaults, DecodeMode, DecodeOut, DecodeUniforms,
     DecodeVariant, EuclidPlaneDefaults, InvariantLEDefaults, InvariantLKDefaults, JacobiAcDefaults,
-    LatentDefaults, MassSimplexDefaults, ShapeSphereDefaults, ThirdBodyDefaults, UniformChart,
+    LatentDefaults, MassSimplexDefaults, PrincipiaIIDefaults, ShapeSphereDefaults,
+    ThirdBodyDefaults, UniformChart,
 };
 use kernel::stage::fragment::FragmentChart;
 use render::bind::{self, Context, ViewOutput};
@@ -32,7 +33,7 @@ use crate::decode_f32_eps::physics_key;
 pub fn uniforms(chart: DecodeChart) -> DecodeUniforms {
     use kernel::chart::{
         invariant::Invariant, BurrauLattice, BurrauThetaK, EuclidPlane, InvariantLE, InvariantLK,
-        JacobiAc, Latent, MassSimplex, ShapeMap, ShapeSphere, ThirdBody,
+        JacobiAc, Latent, MassSimplex, PrincipiaII, ShapeMap, ShapeSphere, ThirdBody,
     };
     let k_max = crate::K_MAX.number() as f32;
     let gamma_k = crate::GAMMA_K.number() as f32;
@@ -104,6 +105,19 @@ pub fn uniforms(chart: DecodeChart) -> DecodeUniforms {
                 l: n(c.l),
                 centre: c.centre.map(n),
                 half: c.half.map(n),
+            }
+            .uniform()
+        }
+        // The `config_stability` preset's plane: the reference's coordinates, its saved configuration slice.
+        DecodeChart::PrincipiaII => {
+            let plane = engine::chart_authoring::reference::preset("config_stability")
+                .expect("the config_stability preset")
+                .plane;
+            let n = |v: [f64; 8]| v.map(|x| x as f32);
+            PrincipiaII {
+                z0: n(plane.z0),
+                q1: n(plane.q1),
+                q2: n(plane.q2),
             }
             .uniform()
         }
@@ -195,6 +209,7 @@ pub fn reference(
         DecodeChart::BurrauThetaK => reference_of::<BurrauThetaK<f32>>(u, uv),
         DecodeChart::ThirdBody => reference_of::<ThirdBody<f32>>(u, uv),
         DecodeChart::JacobiAc => reference_of::<JacobiAc<f32>>(u, uv),
+        DecodeChart::PrincipiaII => reference_of::<PrincipiaII<f32>>(u, uv),
         DecodeChart::BurrauLattice => reference_of::<BurrauLattice<f32>>(u, uv),
     }
 }
@@ -532,6 +547,7 @@ pub fn stage(
         }
         DecodeChart::ThirdBody => stage_of::<ThirdBodyDefaults>(device, queue, wgsl, u, points),
         DecodeChart::JacobiAc => stage_of::<JacobiAcDefaults>(device, queue, wgsl, u, points),
+        DecodeChart::PrincipiaII => stage_of::<PrincipiaIIDefaults>(device, queue, wgsl, u, points),
         DecodeChart::BurrauLattice => {
             stage_of::<BurrauLatticeDefaults>(device, queue, wgsl, u, points)
         }

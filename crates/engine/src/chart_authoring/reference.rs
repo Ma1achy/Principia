@@ -26,7 +26,8 @@
 //! **Not carried.** The collision radius `r_coll` and the escape distance `r_esc` of the two configuration slices are
 //! recorded in their provenance: neither is a sim-key field, and the original's escape rule is not this crate's.
 
-use crate::contract::sim_config::{Latent, Plane};
+use crate::contract::set_field::SimField;
+use crate::contract::sim_config::{Chart, ChartId, Horizon, Latent, Plane, SimConfig, Window};
 use kernel::chart::mixed::Coordinate;
 use ledger::constants::REFERENCE_LATENT_HALF;
 
@@ -199,6 +200,50 @@ pub fn presets() -> [Preset; 6] {
 /// The preset named `name`.
 pub fn preset(name: &str) -> Option<Preset> {
     presets().into_iter().find(|p| p.name == name)
+}
+
+impl Preset {
+    /// The chart the sim key names for this preset's plane.
+    pub fn chart_id(&self) -> ChartId {
+        match self.basis {
+            Basis::Latent => ChartId::Latent,
+            Basis::PrincipiaII => ChartId::PrincipiaII,
+        }
+    }
+
+    /// The edits that put `sim` on this preset, one command: the chart (its axes' mappings kept, the window the unit
+    /// square both bases read, no held `L_z`), the plane, and the horizon where the preset sets one. The plane goes in
+    /// as `z₀` and the basis, the two edits a pan and a zoom make, so the view edits it afterwards as it edits any
+    /// plane.
+    pub fn edits(&self, sim: &SimConfig) -> Vec<SimField> {
+        let mut edits = vec![
+            SimField::Chart(Chart {
+                id: self.chart_id(),
+                window: Window::SQUARE,
+                mapping: sim.chart.mapping,
+                lz_star: None,
+            }),
+            SimField::Z0(self.plane.z0),
+            SimField::Basis {
+                q1: self.plane.q1,
+                q2: self.plane.q2,
+            },
+        ];
+        if let Some(o) = self.overrides {
+            edits.push(SimField::Horizon(Horizon { t: o.horizon }));
+        }
+        edits
+    }
+
+    /// Whether `sim` is on this preset exactly: its chart and its plane.
+    pub fn is_on(&self, sim: &SimConfig) -> bool {
+        sim.chart.id == self.chart_id() && sim.plane == self.plane
+    }
+}
+
+/// The preset `sim` is on, if any: a pan, a zoom or a tilt leaves it.
+pub fn of(sim: &SimConfig) -> Option<Preset> {
+    presets().into_iter().find(|p| p.is_on(sim))
 }
 
 #[cfg(test)]
