@@ -456,12 +456,7 @@ fn mock_windows_open_export_display_chart_builder_and_inspector_draw_their_conte
     let chart = drawn(Window::ChartBuilder, |_| {});
     check_has(
         &chart,
-        &[
-            chart_builder::BOUNDARY,
-            "forbidden in view",
-            "Revert",
-            "Apply",
-        ],
+        &["boundary", "forbidden in view", "Revert", "Apply"],
         "Chart builder",
     );
     let inspector = drawn(Window::Inspector, |_| {});
@@ -800,29 +795,55 @@ fn mock_windows_open_no_display_bar_on_explore_or_stain() {
 
 // --- Chart builder ---------------------------------------------------------------------------------------------------
 
+/// The chart `(z_μ1, α)` with `α` spanning `[0.25, 3.0]` against its domain `[0, π/2]`: `α(t) = 0.25 + 2.75 t` leaves
+/// its domain above `t = 0.4803` and below `t = −0.0909`, so the chart forbids part of the square.
+pub(super) fn beyond_domain() -> engine::chart_preview::Draft {
+    use engine::chart_preview::{Axis, Draft};
+    let mut mu = [0.0; engine::contract::sim_config::LATENT_DIM];
+    mu[6] = 1.0;
+    Draft {
+        axes: [
+            Axis::Latent(mu),
+            Axis::Physical {
+                quantity: "α".into(),
+                range: [0.25, 3.0],
+            },
+        ],
+        z0: crate::defaults::Z0,
+    }
+}
+
+/// Whether the chart `(z_μ1, α)` of [`beyond_domain`] forbids chart height `t`, from `α`'s domain alone.
+pub(super) fn beyond_domain_forbids(t: f64) -> bool {
+    let alpha = 0.25 + 2.75 * t;
+    !(0.0..=std::f64::consts::FRAC_PI_2).contains(&alpha)
+}
+
 #[test]
 fn mock_windows_open_chart_builder_domain_and_share() {
-    // The boundary: |t − ½| ≤ 0.35 + 0.15 sin(π s); at s = 0, |t − ½| ≤ 0.35, the edge itself admissible.
-    assert!(chart_builder::admissible(0.0, 0.5));
-    assert!(chart_builder::admissible(0.0, 0.85));
-    assert!(!chart_builder::admissible(0.0, 0.850_001));
-    assert!(chart_builder::admissible(0.5, 0.0));
-    assert!(!chart_builder::admissible(0.0, 0.0));
-    let share = chart_builder::forbidden_share();
-    assert!(share > 0.0 && share < 100.0, "{share}");
-    // On the grid, a hand count agrees.
-    let n = chart_builder::SHARE_GRID;
-    let mut count = 0;
-    for j in 0..n {
-        for i in 0..n {
-            let (s, t) = ((i as f64 + 0.5) / n as f64, (j as f64 + 0.5) / n as f64);
-            if (t - 0.5).abs() > 0.35 + 0.15 * (std::f64::consts::PI * s).sin() {
-                count += 1;
-            }
-        }
-    }
-    assert_eq!(share, 100.0 * count as f64 / (n * n) as f64);
-    rejects("a share of none", || assert_eq!(share, 0.0));
+    use chart_builder::domain_preview::{Preview, SHARE_GRID};
+    // The share is the rows of the view whose α leaves its domain, counted here from the domain alone.
+    let preview = Preview::of(&beyond_domain(), false);
+    let n = SHARE_GRID;
+    let rows = (0..n)
+        .filter(|j| beyond_domain_forbids((*j as f64 + 0.5) / n as f64))
+        .count();
+    assert!(rows > 0 && rows < n, "{rows}");
+    assert_eq!(preview.view.forbidden, rows * n);
+    assert_eq!(preview.view.total, n * n);
+    assert_eq!(
+        preview.percent(),
+        100.0 * (rows * n) as f64 / (n * n) as f64
+    );
+    assert_eq!(
+        preview.boundary().as_deref(),
+        Some("each axis inside its domain")
+    );
+    // Two latent axes forbid nothing, and name no boundary.
+    let latent = Preview::of(&chart_builder::Draft::default().engine(), false);
+    assert_eq!(latent.percent(), 0.0);
+    assert_eq!(latent.boundary(), None);
+    rejects("a share of none", || assert_eq!(preview.percent(), 0.0));
 }
 
 #[test]
@@ -835,7 +856,7 @@ fn mock_windows_open_chart_builder_draft_seed_and_apply() {
     let mut d = chart_builder::Draft::default();
     d.seed(plane);
     assert_eq!(
-        d.q,
+        d.axes.clone().map(|a| a.q),
         [
             chart_builder::unit(&plane.q1),
             chart_builder::unit(&plane.q2)
@@ -845,88 +866,286 @@ fn mock_windows_open_chart_builder_draft_seed_and_apply() {
     let mut edits = Vec::new();
     chart_builder::activate(chart_builder::APPLY, &mut d, plane, &mut edits);
     assert_eq!(edits.len(), 1);
-    assert_eq!(Some(&edits[0]), d.applied(plane).as_ref());
+    assert_eq!(Some(&edits[0]), d.applied().ok().as_ref());
     // A non-latent axis applies nothing, with a note.
-    let mut d2 = d.clone();
+    let mut d2 = chart_builder::Draft::default();
+    d2.seed(plane);
     chart_builder::activate(
         chart_builder::AXIS_IDS[0].kinds[1],
         &mut d2,
         plane,
         &mut edits,
     );
-    assert_ne!(d2.kind[0], chart_builder::Kind::Latent);
-    assert_eq!(d2.applied(plane), None);
+    assert_ne!(d2.axes[0].kind, chart_builder::Kind::Latent);
+    assert!(d2.applied().is_err());
     chart_builder::activate(chart_builder::APPLY, &mut d2, plane, &mut edits);
     assert_eq!(edits.len(), 1);
     assert!(d2.note.is_some());
     // A zero axis applies nothing; unit leaves it zero.
-    let mut d3 = d.clone();
-    d3.q[1] = [0.0; engine::contract::sim_config::LATENT_DIM];
-    assert_eq!(d3.applied(plane), None);
-    assert_eq!(chart_builder::unit(&d3.q[1]), d3.q[1]);
+    let mut d3 = chart_builder::Draft::default();
+    d3.seed(plane);
+    d3.axes[1].q = [0.0; engine::contract::sim_config::LATENT_DIM];
+    assert!(d3.applied().is_err());
+    assert_eq!(chart_builder::unit(&d3.axes[1].q), d3.axes[1].q);
     // Revert re-seeds.
     chart_builder::activate(chart_builder::REVERT, &mut d3, plane, &mut edits);
-    assert_eq!(d3.q, d.q);
+    assert_eq!(d3.axes[1].q, d.axes[1].q);
     rejects("Apply on a non-latent axis", || {
-        assert!(d2.applied(plane).is_some())
+        assert!(d2.applied().is_ok())
     });
 }
 
+/// Saving a preset on `plane` as the draft holds it.
+fn saved_on(d: &mut chart_builder::Draft, plane: &engine::contract::sim_config::Plane) {
+    d.seed(plane);
+    d.preset = None;
+    let mut edits = Vec::new();
+    chart_builder::activate(chart_builder::SAVE, d, plane, &mut edits);
+    assert!(edits.is_empty(), "presets send no SetField");
+}
+
 #[test]
-fn mock_windows_open_chart_builder_presets() {
+fn preset_crud() {
+    use crate::explore::manifold_view::reset::{self, Charted, Section};
+    use crate::explore::manifold_view::{basis_edit, z0_edit, PRESET_HOMES};
     let (sim, _) = state(0.0);
-    let plane = &sim.plane;
     let mut edits = Vec::new();
     let mut d = chart_builder::Draft::default();
     let n = d.presets.len();
-    chart_builder::activate(chart_builder::PRESET_IDS[1], &mut d, plane, &mut edits);
+    // The built-in presets carry §G7's home values.
+    for (p, home) in d.presets.iter().zip(PRESET_HOMES) {
+        assert_eq!((p.home.base, p.home.window), (home.base, home.window));
+        assert!(p.home.whole.is_none(), "{}", p.name);
+    }
+    chart_builder::activate(chart_builder::PRESET_IDS[1], &mut d, &sim.plane, &mut edits);
     assert_eq!(d.preset, Some(1));
-    assert_eq!(d.q, [d.presets[1].q1, d.presets[1].q2]);
+    assert_eq!(d.axes, d.presets[1].axes);
     // A preset id past the list does nothing.
-    let before = d.clone();
+    let before = (d.axes.clone(), d.preset, d.presets.len());
     chart_builder::activate(
         chart_builder::PRESET_IDS[chart_builder::MAX_PRESETS - 1],
         &mut d,
-        plane,
+        &sim.plane,
         &mut edits,
     );
-    assert_eq!(d, before);
-    chart_builder::activate(chart_builder::DUPLICATE, &mut d, plane, &mut edits);
+    assert_eq!(before, (d.axes.clone(), d.preset, d.presets.len()));
+    // Save a coordinate pair at one scale: z₀ the base point, the pair's coordinates the centre, the scale the window.
+    let mut pair = sim.plane.clone();
+    pair.z0 = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8];
+    pair.q1 = [0.0, 0.0, 0.5, 0.0, 0.0, 0.0, 0.0, 0.0];
+    pair.q2 = [0.0, 0.0, 0.0, 0.5, 0.0, 0.0, 0.0, 0.0];
+    saved_on(&mut d, &pair);
     assert_eq!(d.presets.len(), n + 1);
-    assert_eq!(d.preset, Some(n));
-    assert!(d.presets[n].name.ends_with("(copy)"));
-    chart_builder::activate(chart_builder::SAVE, &mut d, plane, &mut edits);
-    assert_eq!(d.presets.len(), n + 2);
-    assert_eq!(d.preset, Some(n + 1), "the saved preset chosen");
-    assert_eq!(d.presets[n + 1].name, format!("my {}", d.presets[n].name));
-    assert_eq!([d.presets[n + 1].q1, d.presets[n + 1].q2], d.q);
-    // At most MAX_PRESETS: Save and Duplicate stop there.
-    while d.presets.len() < chart_builder::MAX_PRESETS {
-        chart_builder::activate(chart_builder::SAVE, &mut d, plane, &mut edits);
-    }
-    chart_builder::activate(chart_builder::SAVE, &mut d, plane, &mut edits);
-    chart_builder::activate(chart_builder::DUPLICATE, &mut d, plane, &mut edits);
-    assert_eq!(d.presets.len(), chart_builder::MAX_PRESETS);
+    assert_eq!(d.preset, Some(n), "the saved preset chosen");
+    let coordinate = d.presets[n].clone();
+    assert_eq!(coordinate.name, "my chart");
+    assert_eq!(
+        (
+            coordinate.home.base,
+            coordinate.home.centre,
+            coordinate.home.window
+        ),
+        (pair.z0, [0.3, 0.4], 0.5)
+    );
+    assert!(coordinate.home.whole.is_none());
+    // Its section resets and Home read the saved values back exactly, on the view the preset's own axes make.
+    let moved = |plane: &engine::contract::sim_config::Plane| {
+        let mut sim = sim.clone();
+        sim.plane = plane.clone();
+        sim.plane.z0[2] += 0.3;
+        sim.plane.z0[3] -= 0.2;
+        sim
+    };
+    let on_pair = moved(&pair);
+    let command = |sim: &engine::contract::sim_config::SimConfig,
+                   preset: &chart_builder::Preset| {
+        let at = Charted {
+            sim,
+            saved: None,
+            preset: Some(preset.reset_home()),
+        };
+        reset::command(at, Section::Navigate)
+    };
+    let navigate = command(&on_pair, &coordinate);
+    assert!(
+        navigate.contains(&z0_edit(pair.z0)) && navigate.contains(&basis_edit((pair.q1, pair.q2))),
+        "the resets read the saved base point and window: {navigate:?}"
+    );
+    // Home does all three sections' resets in one command, its edit of z₀ last, onto the saved view.
+    let at_pair = |preset: &chart_builder::Preset| {
+        reset::home(Charted {
+            sim: &on_pair,
+            saved: None,
+            preset: Some(preset.reset_home()),
+        })
+    };
+    let home = at_pair(&coordinate);
+    assert_eq!(home.last(), Some(&z0_edit(pair.z0)), "z₀ last, exactly");
+    assert!(home.contains(&basis_edit((pair.q1, pair.q2))), "{home:?}");
+    assert_eq!(
+        coordinate.edits(),
+        vec![z0_edit(pair.z0), basis_edit((pair.q1, pair.q2))]
+    );
+    // A pair at two scales, or with a mixed direction, stores the whole triple.
+    let mut unequal = pair.clone();
+    unequal.q2 = [0.0, 0.0, 0.0, 0.25, 0.0, 0.0, 0.0, 0.0];
+    saved_on(&mut d, &unequal);
+    let whole = d.presets[n + 1].clone();
+    assert_eq!(whole.home.whole.as_ref(), Some(&unequal));
+    assert_eq!(
+        whole.edits(),
+        vec![z0_edit(unequal.z0), basis_edit((unequal.q1, unequal.q2))]
+    );
+    assert_eq!(whole.home.window, 1.0, "1× at the saved view");
+    let saved = whole.saved().expect("a whole triple is a saved chart");
+    assert_eq!(saved.plane, unequal);
+    let on_whole = moved(&unequal);
+    let at = Charted {
+        sim: &on_whole,
+        saved: Some(&saved),
+        preset: None,
+    };
+    let reset_edits = reset::command(at, Section::Navigate);
+    assert!(
+        reset_edits.contains(&z0_edit(unequal.z0))
+            && reset_edits.contains(&basis_edit((unequal.q1, unequal.q2))),
+        "the resets read the saved triple: {reset_edits:?}"
+    );
+    let whole_home = reset::home(Charted {
+        sim: &on_whole,
+        saved: Some(&saved),
+        preset: None,
+    });
+    assert_eq!(
+        whole_home.last(),
+        Some(&z0_edit(unequal.z0)),
+        "z₀ last, exactly"
+    );
+    assert!(
+        whole_home.contains(&basis_edit((unequal.q1, unequal.q2))),
+        "{whole_home:?}"
+    );
+    // Duplicate keeps the home values, the base point, centre and window, exactly.
+    d.preset = Some(n);
+    chart_builder::activate(chart_builder::DUPLICATE, &mut d, &sim.plane, &mut edits);
+    let copy = d.presets[d.preset.expect("the copy chosen")].clone();
+    assert!(copy.name.ends_with("(copy)"));
+    assert_eq!(copy.home, coordinate.home);
+    assert_eq!(copy.edits(), coordinate.edits());
+    assert!(!copy.builtin);
+    // Edit: a changed axis saved over the chosen user preset replaces it in place; over a built-in it adds one.
+    let count = d.presets.len();
+    let chosen = d.preset.expect("chosen");
+    chart_builder::adjust(
+        &adjust(
+            chart_builder::AXIS_IDS[0].components[0],
+            StepKind::Bounded,
+            10.0,
+        ),
+        &mut d,
+    );
+    chart_builder::activate(chart_builder::SAVE, &mut d, &sim.plane, &mut edits);
+    assert_eq!(d.presets.len(), count, "edited in place");
+    assert_ne!(d.presets[chosen].axes, copy.axes);
     // Delete removes the chosen; the last one stays.
+    d.preset = Some(chosen);
+    chart_builder::activate(chart_builder::DELETE, &mut d, &sim.plane, &mut edits);
+    assert_eq!(d.presets.len(), count - 1);
+    assert_eq!(d.preset, None);
+    while d.presets.len() < chart_builder::MAX_PRESETS {
+        chart_builder::activate(chart_builder::SAVE, &mut d, &sim.plane, &mut edits);
+    }
+    chart_builder::activate(chart_builder::SAVE, &mut d, &sim.plane, &mut edits);
+    chart_builder::activate(chart_builder::DUPLICATE, &mut d, &sim.plane, &mut edits);
+    assert_eq!(
+        d.presets.len(),
+        chart_builder::MAX_PRESETS,
+        "at most the most"
+    );
     while d.presets.len() > 1 {
         d.preset = Some(0);
-        chart_builder::activate(chart_builder::DELETE, &mut d, plane, &mut edits);
-        assert_eq!(d.preset, None);
+        chart_builder::activate(chart_builder::DELETE, &mut d, &sim.plane, &mut edits);
     }
     d.preset = Some(0);
-    chart_builder::activate(chart_builder::DELETE, &mut d, plane, &mut edits);
+    chart_builder::activate(chart_builder::DELETE, &mut d, &sim.plane, &mut edits);
     assert_eq!(d.presets.len(), 1, "the last preset kept");
-    // Save with none chosen names it "my chart"; Duplicate with none chosen does nothing.
     d.preset = None;
-    chart_builder::activate(chart_builder::DUPLICATE, &mut d, plane, &mut edits);
+    chart_builder::activate(chart_builder::DUPLICATE, &mut d, &sim.plane, &mut edits);
     assert_eq!(d.presets.len(), 1);
-    chart_builder::activate(chart_builder::SAVE, &mut d, plane, &mut edits);
+    chart_builder::activate(chart_builder::SAVE, &mut d, &sim.plane, &mut edits);
     assert_eq!(d.presets[1].name, "my chart");
     assert!(edits.is_empty(), "presets send no SetField");
-    let capped = |n: usize| assert!(n <= chart_builder::MAX_PRESETS, "{n} presets");
-    capped(d.presets.len());
-    rejects("a preset past the most", || {
-        capped(chart_builder::MAX_PRESETS + 1)
+    // The settings keep a user preset, and read it back whole.
+    for p in [&coordinate, &whole] {
+        assert_eq!(
+            chart_builder::Preset::from_json(&p.to_json()).as_ref(),
+            Some(p)
+        );
+    }
+    // The control: a preset whose resets fall back to another preset's values reads the wrong ones.
+    let builtin = chart_builder::builtin();
+    let other = &builtin[1];
+    rejects(
+        "a saved preset whose resets read another preset's values",
+        || assert_eq!(command(&on_pair, other), command(&on_pair, &coordinate)),
+    );
+    rejects("a Home that reads another preset's values", || {
+        assert_eq!(
+            reset::home(Charted {
+                sim: &on_pair,
+                saved: None,
+                preset: Some(other.reset_home())
+            }),
+            home
+        )
+    });
+    rejects("a duplicate that lost its home", || {
+        let mut lost = copy.clone();
+        lost.home = other.home.clone();
+        assert_eq!(lost.home, coordinate.home)
+    });
+}
+
+/// 03_chartbuilder.png's defaults, and §G7's table of the built-in presets' home values.
+#[test]
+fn mock_windows_open_chart_builder_defaults_are_the_artboards() {
+    use chart_builder::axes;
+    let d = chart_builder::Draft::default();
+    let axis = &d.axes[1];
+    assert_eq!(axes::quantities()[axis.quantity].0, "L_z");
+    assert_eq!(axis.range, [-0.40, 0.40]);
+    assert_eq!((axis.m, axis.n), (3, 2));
+    assert_eq!(
+        engine::chart_preview::euclid_triple(axis.m, axis.n),
+        Some([5, 12, 13])
+    );
+    assert_eq!(
+        chart_builder::quick_render::label(),
+        "quick render 64 × 64 · t 20"
+    );
+    assert_eq!(axes::DEFAULT_QUANTITY, "L_z");
+    let rows: Vec<(String, f64, [f64; 2])> = d
+        .presets
+        .iter()
+        .map(|p| (p.name.clone(), p.home.window, p.home.centre))
+        .collect();
+    let z0 = crate::defaults::Z0;
+    let want = [
+        ("z_α × z_β", 1.0, [0.180, z0[1]]),
+        ("z_q0 × z_q1", 0.5, [0.125, -0.250]),
+        ("z_q2 × z_q3", 1.0, [0.0, 0.312]),
+        ("z_μ1 × z_μ2", 1.0, [0.333, 0.333]),
+        ("z_α × z_μ1", 1.0, [0.180, 0.333]),
+        ("z_q3 × z_μ1", 1.0, [0.312, 0.333]),
+    ];
+    assert_eq!(rows.len(), want.len());
+    for ((name, window, centre), (w_name, w_window, w_centre)) in rows.iter().zip(want) {
+        assert_eq!(name, w_name);
+        assert_eq!(*window, w_window, "{name}");
+        assert_eq!(*centre, w_centre, "{name}");
+    }
+    rejects("a default of another quantity", || {
+        assert_eq!(axes::quantities()[0].0, "L_z")
     });
 }
 
@@ -935,50 +1154,193 @@ fn mock_windows_open_chart_builder_components_and_checks() {
     let mut d = chart_builder::Draft::default();
     let ids = &chart_builder::AXIS_IDS[0];
     let (lo, hi) = chart_builder::COMPONENT_RANGE;
-    d.q[0][1] = 0.0;
+    d.axes[0].q[1] = 0.0;
     chart_builder::adjust(&adjust(ids.components[1], StepKind::Bounded, 1.0), &mut d);
-    assert!((d.q[0][1] - 0.01 * (hi - lo)).abs() < 1e-12);
-    assert_eq!(d.preset, None);
+    assert!((d.axes[0].q[1] - 0.01 * (hi - lo)).abs() < 1e-12);
+    assert!(d.edited);
     for _ in 0..30 {
         chart_builder::adjust(&adjust(ids.components[1], StepKind::Bounded, 10.0), &mut d);
     }
-    assert_eq!(d.q[0][1], hi);
+    assert_eq!(d.axes[0].q[1], hi);
     for _ in 0..30 {
         chart_builder::adjust(&adjust(ids.components[1], StepKind::Bounded, -10.0), &mut d);
     }
-    assert_eq!(d.q[0][1], lo);
-    let before = d.clone();
+    assert_eq!(d.axes[0].q[1], lo);
+    let before = d.axes.clone();
     chart_builder::adjust(&adjust(ids.components[1], StepKind::Angle, 1.0), &mut d);
     chart_builder::adjust(&adjust(run::T_HORIZON, StepKind::Bounded, 1.0), &mut d);
-    assert_eq!(d, before);
-    // Normalise.
-    let mut edits = Vec::new();
-    let (sim, _) = state(0.0);
-    d.q[0] = [0.0; engine::contract::sim_config::LATENT_DIM];
-    d.q[0][0] = 3.0;
-    d.q[0][1] = 4.0;
-    chart_builder::activate(ids.normalise, &mut d, &sim.plane, &mut edits);
-    assert!((d.q[0][0] - 0.6).abs() < 1e-12 && (d.q[0][1] - 0.8).abs() < 1e-12);
-    // q₁ · q₂ and the hidden directions.
+    assert_eq!(d.axes, before);
+    // The hidden directions of two latent axes.
     let mut q = [[0.0; engine::contract::sim_config::LATENT_DIM]; 2];
     q[0][0] = 1.0;
     q[1][1] = 2.0;
-    assert_eq!(chart_builder::cross_dot(&q), 0.0);
     assert_eq!(
-        chart_builder::hidden(&q).len(),
+        chart_builder::footer::hidden_latent(&q).len(),
         engine::contract::sim_config::LATENT_DIM - 2
     );
     q[1][0] = 2.0;
-    assert!((chart_builder::cross_dot(&q) - std::f64::consts::FRAC_1_SQRT_2).abs() < 1e-12);
     assert_eq!(
-        chart_builder::hidden(&q).len(),
+        chart_builder::footer::hidden_latent(&q).len(),
         engine::contract::sim_config::LATENT_DIM - 2
     );
     rejects("an axis it touches called hidden", || {
         assert_eq!(
-            chart_builder::hidden(&q).len(),
+            chart_builder::footer::hidden_latent(&q).len(),
             engine::contract::sim_config::LATENT_DIM
         )
+    });
+}
+
+#[test]
+fn mock_windows_open_chart_builder_pick_keeps_the_view_and_apply_follows_the_preview() {
+    let plane = &crate::mock::MockEngine::new().plane().clone();
+    let mut d = chart_builder::Draft::default();
+    d.seed(plane);
+    let (scales, z0) = (d.scales, d.z0);
+    d.pick(1);
+    assert_eq!(
+        (d.scales, d.z0),
+        (scales, z0),
+        "a pick keeps the zoom and the centre"
+    );
+    let mut edits = Vec::new();
+    chart_builder::activate(chart_builder::APPLY, &mut d, plane, &mut edits);
+    let [a, b] = [0, 1].map(|k| {
+        let along = d.presets[1].axes[k]
+            .q
+            .iter()
+            .position(|v| *v != 0.0)
+            .expect("a coordinate");
+        crate::explore::manifold_view::axis(along, scales[k])
+    });
+    assert_eq!(edits, [crate::explore::manifold_view::basis_edit((a, b))]);
+    assert!(
+        d.applied_home.is_some(),
+        "the picked preset's home is read by the resets"
+    );
+    chart_builder::activate(chart_builder::REVERT, &mut d, plane, &mut edits);
+    assert_eq!(d.applied_home, None, "Revert drops it");
+    // The registered pair (z_μ1, α) builds at the view's scale, not only at the unit one.
+    let mut mixed = chart_builder::Draft {
+        scales: [0.5, 0.5],
+        axes: [
+            chart_builder::AxisDraft::along(6),
+            chart_builder::AxisDraft::along(0),
+        ],
+        ..Default::default()
+    };
+    mixed.axes[1].kind = chart_builder::Kind::Physical;
+    mixed.axes[1].quantity = chart_builder::axes::quantities()
+        .iter()
+        .position(|(name, _)| *name == "α")
+        .expect("α is a quantity");
+    let preview = chart_builder::domain_preview::Preview::of(&mixed.engine(), false);
+    assert!(preview.built.is_ok(), "{:?}", preview.built.as_ref().err());
+    rejects("a draft built only at the unit scale", || {
+        mixed.axes[1].kind = chart_builder::Kind::Latent;
+        let both = chart_builder::domain_preview::Preview::of(&mixed.engine(), false);
+        assert!(
+            both.built.is_err(),
+            "two latent axes at the view's scale refuse nothing"
+        );
+    });
+}
+
+#[test]
+fn normalise_unit_q() {
+    let (sim, _) = state(0.0);
+    let ids = &chart_builder::AXIS_IDS[0];
+    let mut d = chart_builder::Draft::default();
+    let mut edits = Vec::new();
+    d.axes[0].q = [0.0; engine::contract::sim_config::LATENT_DIM];
+    d.axes[0].q[0] = 3.0;
+    d.axes[0].q[1] = 4.0;
+    chart_builder::activate(ids.normalise, &mut d, &sim.plane, &mut edits);
+    let q = d.axes[0].q;
+    assert!((q[0] - 0.6).abs() < 1e-12 && (q[1] - 0.8).abs() < 1e-12);
+    let norm = crate::explore::manifold_view::norm(&q);
+    assert!((norm - 1.0).abs() < 1e-12, "|q| = {norm}");
+    // A mix of length 3 comes out at length 1, and left alone it is not.
+    d.axes[0].q = [0.0; engine::contract::sim_config::LATENT_DIM];
+    d.axes[0].q[..3].copy_from_slice(&[1.0, 2.0, 2.0]);
+    let before = d.axes[0].q;
+    chart_builder::activate(ids.normalise, &mut d, &sim.plane, &mut edits);
+    let norm = crate::explore::manifold_view::norm(&d.axes[0].q);
+    assert!((norm - 1.0).abs() < 1e-12, "|q| = {norm}");
+    rejects("a mix left unnormalised", || {
+        assert!((crate::explore::manifold_view::norm(&before) - 1.0).abs() < 1e-12)
+    });
+    // A zero mix has no direction to normalise: it stays zero, not unit.
+    d.axes[0].q = [0.0; engine::contract::sim_config::LATENT_DIM];
+    chart_builder::activate(ids.normalise, &mut d, &sim.plane, &mut edits);
+    rejects("a zero mix normalised to unit", || {
+        assert!((crate::explore::manifold_view::norm(&d.axes[0].q) - 1.0).abs() < 1e-12)
+    });
+}
+
+/// A draft with a NaN field is the same render on every frame: the job's key compares bits, where `==` would start a
+/// thread each frame.
+#[test]
+fn quick_render_key_ignores_nan() {
+    use chart_builder::quick_render::Job;
+    let ctx = egui::Context::default();
+    let mut draft = chart_builder::Draft::default().engine();
+    draft.z0[0] = f64::NAN;
+    let mut job = Job::default();
+    assert!(job.changed(&draft, false, [4, 4]), "no render yet");
+    job.update(&ctx, &draft, false, [4, 4]);
+    assert!(!job.changed(&draft, false, [4, 4]), "the same NaN draft");
+    assert!(job.changed(&draft, true, [4, 4]), "another neighbourhood");
+    assert!(job.changed(&draft, false, [5, 4]), "another size");
+    draft.z0[1] = 0.5;
+    assert!(job.changed(&draft, false, [4, 4]), "another draft");
+    let kept = draft.clone();
+    let mut nan = kept.clone();
+    nan.z0[0] = f64::NAN;
+    rejects("== calls a NaN draft unchanged", || {
+        assert!(nan == nan.clone())
+    });
+}
+
+#[test]
+fn footer_orthogonality() {
+    use chart_builder::footer;
+    let plane = crate::mock::MockEngine::new().plane().clone();
+    let mut edits = Vec::new();
+    let mut d = chart_builder::Draft::default();
+    d.seed(&plane);
+    let prior = d.axes.clone();
+    let line = |d: &chart_builder::Draft| footer::line(&d.axes, None);
+    let d_of = |d: &chart_builder::Draft| footer::cross_dot(&d.axes).expect("two latent axes");
+    assert_eq!(d_of(&d), 0.0);
+    assert!(line(&d).contains("0.000 ✔"), "{}", line(&d));
+    // Non-orthogonal axes: the check fails.
+    d.axes[0].q = [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+    d.axes[1].q = [0.6, 0.8, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+    assert!((d_of(&d) - 0.6).abs() < 1e-12);
+    assert!(line(&d).contains("0.600 ✖"), "{}", line(&d));
+    // At the tolerance: a dot of 0.9e-6 passes and one of 1.1e-6 fails (ORTHOGONAL is 1e-6).
+    d.axes[0].q = [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+    d.axes[1].q = [0.9e-6, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+    assert!(line(&d).contains('✔'), "{}", line(&d));
+    d.axes[1].q[0] = 1.1e-6;
+    assert!(line(&d).contains('✖'), "{}", line(&d));
+    rejects("a dot past the tolerance marked orthogonal", || {
+        assert!(line(&d).contains('✔'))
+    });
+    d.axes[0].q = [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+    d.axes[1].q = [0.6, 0.8, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+    // Revert restores the prior chart.
+    chart_builder::activate(chart_builder::REVERT, &mut d, &plane, &mut edits);
+    assert_eq!(d.axes, prior);
+    assert!(line(&d).contains("0.000 ✔"));
+    // Apply emits the chart's SetField.
+    chart_builder::activate(chart_builder::APPLY, &mut d, &plane, &mut edits);
+    assert_eq!(edits.len(), 1, "{:?}", d.note);
+    assert_eq!(Some(&edits[0]), d.applied().ok().as_ref());
+    rejects("a tilted pair marked orthogonal", || {
+        d.axes[1].q = d.axes[0].q;
+        assert!(line(&d).contains("✔"))
     });
 }
 
@@ -1291,7 +1653,14 @@ fn mock_windows_open_chart_builder_presets_join_the_tree() {
         chart_builder::DUPLICATE,
         chart_builder::DELETE,
     ];
-    for (n, shown) in [(0, 0), (1, 1), (7, 7), (8, 8), (9, 8)] {
+    let most = chart_builder::MAX_PRESETS;
+    for (n, shown) in [
+        (0, 0),
+        (1, 1),
+        (most - 1, most - 1),
+        (most, most),
+        (most + 1, most),
+    ] {
         chart_builder::join_presets(&mut tree, n);
         let children = tree.children(Some(chart_builder::PRESETS_SECTION));
         assert_eq!(children.len(), shown + 3, "{n} presets");
@@ -1300,11 +1669,11 @@ fn mock_windows_open_chart_builder_presets_join_the_tree() {
     }
     chart_builder::join_presets(&mut tree, 2);
     assert_eq!(tree.get("cb_preset_1").unwrap().label, "preset 2");
-    rejects("a ninth preset scope", || {
-        chart_builder::join_presets(&mut tree, 9);
+    rejects("a scope past the most presets", || {
+        chart_builder::join_presets(&mut tree, most + 1);
         assert_eq!(
             tree.children(Some(chart_builder::PRESETS_SECTION)).len(),
-            12
+            most + 4
         )
     });
 }
@@ -1347,22 +1716,27 @@ fn mock_windows_open_chart_builder_seed_reads_the_chart() {
     use engine::contract::sim_config::LATENT_DIM;
     let mut plane = crate::mock::MockEngine::new().plane().clone();
     let presets = chart_builder::builtin();
+    let (a2, b2, b3) = (
+        presets[2].axes[0].q,
+        presets[2].axes[1].q,
+        presets[3].axes[1].q,
+    );
     // The chart on preset 2's axes, at lengths 2 and 0.5.
-    plane.q1 = presets[2].q1.map(|x| 2.0 * x);
-    plane.q2 = presets[2].q2.map(|x| 0.5 * x);
+    plane.q1 = a2.map(|x| 2.0 * x);
+    plane.q2 = b2.map(|x| 0.5 * x);
     let mut d = chart_builder::Draft::default();
-    d.kind[1] = chart_builder::Kind::Burrau;
-    d.note = Some("old");
+    d.axes[1].kind = chart_builder::Kind::Burrau;
+    d.note = Some("old".into());
     d.seed(&plane);
-    assert_eq!(d.q, [presets[2].q1, presets[2].q2]);
-    assert_eq!(d.kind, [chart_builder::Kind::Latent; 2]);
+    assert_eq!(d.axes.clone().map(|a| a.q), [a2, b2]);
+    assert_eq!(
+        d.axes.clone().map(|a| a.kind),
+        [chart_builder::Kind::Latent; 2]
+    );
     assert_eq!(d.preset, Some(2));
     assert_eq!(d.note, None);
     // Only q₁ matching a preset, or only q₂, chooses none.
-    for (q1, q2) in [
-        (presets[2].q1, presets[3].q2),
-        (presets[3].q1, presets[2].q2),
-    ] {
+    for (q1, q2) in [(a2, b3), (presets[3].axes[0].q, b2)] {
         let mut p = plane.clone();
         p.q1 = q1;
         p.q2 = q2;
@@ -1370,21 +1744,25 @@ fn mock_windows_open_chart_builder_seed_reads_the_chart() {
         assert_eq!(d.preset, None, "a half match");
     }
     d.seed(&plane);
-    let Some(edit) = d.applied(&plane) else {
+    let Ok(edit) = d.applied() else {
         panic!("latent axes apply")
     };
     let want = crate::explore::manifold_view::basis_edit((plane.q1, plane.q2));
     assert_eq!(edit, want, "the lengths kept");
     // A tilted pair: q₁ · q₂ of the unit axes.
-    let mut q = [[0.0; LATENT_DIM]; 2];
-    q[0][0] = 3.0;
-    q[1][0] = 3.0;
-    q[1][1] = 4.0;
-    assert!((chart_builder::cross_dot(&q) - 0.6).abs() < 1e-12);
+    let mut tilted = [
+        chart_builder::AxisDraft::latent([0.0; LATENT_DIM]),
+        chart_builder::AxisDraft::latent([0.0; LATENT_DIM]),
+    ];
+    tilted[0].q[0] = 3.0;
+    tilted[1].q[0] = 3.0;
+    tilted[1].q[1] = 4.0;
+    let dot = chart_builder::footer::cross_dot(&tilted).expect("latent");
+    assert!((dot - 0.6).abs() < 1e-12);
     rejects("a seed that kept the old axes", || {
         let mut d = chart_builder::Draft::default();
         d.seed(&plane);
-        assert_eq!(d.q, chart_builder::Draft::default().q)
+        assert_eq!(d.axes[0].q, chart_builder::Draft::default().axes[0].q)
     });
 }
 
@@ -1414,7 +1792,8 @@ fn mock_windows_open_chart_builder_marks_the_chosen_preset_and_kinds() {
     let ctx = h.ctx.clone();
     app.open_window(&ctx, Window::ChartBuilder, None);
     app.windows.chart.preset = Some(1);
-    app.windows.chart.kind = [chart_builder::KINDS[1].0, chart_builder::KINDS[2].0];
+    app.windows.chart.axes[0].kind = chart_builder::KINDS[1].0;
+    app.windows.chart.axes[1].kind = chart_builder::KINDS[2].0;
     settle(&mut h, &mut app);
     let output = h.frame(&mut app, Vec::new());
     let names: Vec<String> = app
@@ -1453,7 +1832,8 @@ fn mock_windows_open_chart_builder_marks_the_chosen_preset_and_kinds() {
     // A latent axis's eight components are enabled, any other kind's disabled.
     let latent = chart_builder::KINDS[0].0;
     let mut disabled = |kind: [chart_builder::Kind; 2]| -> usize {
-        app.windows.chart.kind = kind;
+        app.windows.chart.axes[0].kind = kind[0];
+        app.windows.chart.axes[1].kind = kind[1];
         let output = h.frame(&mut app, Vec::new());
         let update = output
             .platform_output
@@ -1488,23 +1868,31 @@ fn mock_windows_open_the_chart_builder_is_seeded_when_it_opens() {
     let plane = app.snapshot().sim.plane.clone();
     let mut want = chart_builder::Draft::default();
     want.seed(&plane);
-    app.windows.chart.kind[1] = chart_builder::Kind::Burrau;
-    app.windows.chart.note = Some("old");
-    app.windows.chart.q = [[0.5; engine::contract::sim_config::LATENT_DIM]; 2];
+    app.windows.chart.axes[1].kind = chart_builder::Kind::Burrau;
+    app.windows.chart.note = Some("old".into());
+    app.windows.chart.axes[0].q = [0.5; engine::contract::sim_config::LATENT_DIM];
+    app.windows.chart.axes[1].q = [0.5; engine::contract::sim_config::LATENT_DIM];
     let seeded = |d: &chart_builder::Draft| {
-        assert_eq!(d.q, want.q, "the chart's unit axes");
-        assert_eq!(d.kind, [chart_builder::Kind::Latent; 2]);
+        assert_eq!(
+            d.axes.clone().map(|a| a.q),
+            want.axes.clone().map(|a| a.q),
+            "the chart's unit axes"
+        );
+        assert_eq!(
+            d.axes.clone().map(|a| a.kind),
+            [chart_builder::Kind::Latent; 2]
+        );
         assert_eq!(d.note, None);
     };
     app.open_window(&ctx, Window::ChartBuilder, None);
     seeded(&app.windows.chart);
     // Opened again while open, the draft is kept.
-    app.windows.chart.note = Some("kept");
+    app.windows.chart.note = Some("kept".into());
     app.open_window(&ctx, Window::ChartBuilder, None);
-    assert_eq!(app.windows.chart.note, Some("kept"));
+    assert_eq!(app.windows.chart.note.as_deref(), Some("kept"));
     rejects("an unseeded draft", || {
         seeded(&chart_builder::Draft {
-            note: Some("old"),
+            note: Some("old".into()),
             ..Default::default()
         })
     });
@@ -1577,7 +1965,7 @@ fn mock_windows_open_each_window_keeps_its_opener() {
 /// q₁ · q₂'s check: ✔ within ORTHOGONAL either side of zero, the bound itself included, ✖ past it; the window draws it.
 #[test]
 fn mock_windows_open_chart_builder_marks_orthogonal_axes() {
-    use chart_builder::{mark, ORTHOGONAL};
+    use chart_builder::footer::{mark, ORTHOGONAL};
     for d in [0.0, ORTHOGONAL, -ORTHOGONAL] {
         assert_eq!(mark(d), "✔", "{d}");
     }
@@ -1588,10 +1976,16 @@ fn mock_windows_open_chart_builder_marks_orthogonal_axes() {
     q[0][0] = 1.0;
     q[1][0] = 1.0;
     q[1][1] = 1.0;
-    let tilted = drawn(Window::ChartBuilder, |app| app.windows.chart.q = q);
+    let tilted = drawn(Window::ChartBuilder, |app| {
+        app.windows.chart.axes[0].q = q[0];
+        app.windows.chart.axes[1].q = q[1];
+    });
     check_has(&tilted, &["0.707 ✖"], "a tilted pair");
     q[1][0] = 0.0;
-    let square = drawn(Window::ChartBuilder, |app| app.windows.chart.q = q);
+    let square = drawn(Window::ChartBuilder, |app| {
+        app.windows.chart.axes[0].q = q[0];
+        app.windows.chart.axes[1].q = q[1];
+    });
     check_has(&square, &["0.000 ✔"], "an orthogonal pair");
     // Both marks have a glyph in the monospace font the line is drawn in, so neither draws as a box.
     let ctx = egui::Context::default();
