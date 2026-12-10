@@ -127,7 +127,7 @@ Nothing below is in the prototype; each item keeps a home in the new model. "Bui
 **Controls and shaders.** An image picker control; `@control` declarations on a node's own WGSL; Your shaders with Update, Duplicate, Save to your file, import and export, hot reload, and a permission gate for shaders from outside; keyboard navigation across the whole editor.
 
 **Image effects that are not the stain's.**
-- Boundary lines (quads, tiles or both; width, opacity, colour) and colour by depth are overlays: the Overlays menu, Debug group, drawn by the overlay pass.
+- Boundary lines (the Overlays menu's tile bounds, with the texel grid, labels, queue ranks, cancelled tiles and cache state) and colour by depth are overlays: the Overlays menu, Debug group, drawn by the overlay pass as lines of the line engine. The stain graph has no boundary-lines node.
 - The pending hatch, fallback tint, the "not yet" style, the not-a-system background, the forbidden hatch and the ftle-valid gate are fixed validity passes in the compositor: no node, no overlay.
 - The Print graph's styles stay in the Print graph.
 

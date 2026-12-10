@@ -22,13 +22,11 @@ visible-set and locked/stale overlays are defined in debug_tooling_plan
 - `docs/design/principia_dd_generation_root.md` § "3.7a `RenderQuad` — the CPU-written quad record"
 
 ## Deliverables
-- `docs/design/principia_debug_tooling_plan.md` §F: the legal state-transition table, with the "Removed
-  lines" note.
+- `docs/design/principia_debug_tooling_plan.md` §F: the legal state-transition table (built: `engine::tile::state`).
 - `docs/design/principia_debug_tooling_plan.md` §F: what the visible-set and locked/stale overlays mark per visible
-  quad, each reading cited from the corpus, with the "Removed lines" note; both overlays on the
-  Tier 3 path.
+  quad, each reading cited from the corpus, both overlays on the Tier 3 path.
 - `crates/engine/src/debug/quad_meta_buffer.rs` (packed only while an overlay is on); `crates/render` Tier 3 views.
-- `crates/engine/tests/quad_state.rs`: only listed transitions occur over scripted sessions.
+- `crates/engine/src/tile/tests.rs` (`quad_state_transitions`): only listed transitions occur over scripted sessions, and every listed one does.
 - `cargo xtask bench tile-debug-off` (no upload or pass when off).
 
 ## Acceptance tests

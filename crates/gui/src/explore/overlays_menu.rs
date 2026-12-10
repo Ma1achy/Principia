@@ -1,17 +1,17 @@
-//! Overlays ▾ (render_gui_spec §G2; 01_main.png): the top bar's menu of the overlay set's fifteen toggles, in their
-//! four groups, each with its Alt+digit shortcut, then **all off** and **save as default**. A toggle, or all off, is one
-//! `SetField` on `RenderState`'s overlay set, undoable (R-69); the engine draws what is on (the mock, tile bounds over
-//! its stand-in), and the GUI draws nothing over the figure. The menu is a popup the user opens over the figure, not a
-//! toast or label in §G1's sense (RQ-246, RQ-249, RQ-250, decided per R-369). The menu is the top bar's `overlays`
-//! scope: Enter opens it on its first entry, the arrows move between the entries, Enter on one acts as its click.
+//! Overlays ▾: the top bar's menu of the overlay set's twenty toggles, in their three groups, each with its Alt+digit
+//! shortcut where it has one, then **all off** and **save as default**. A toggle, or all off, is one `SetField` on
+//! `RenderState`'s overlay set, undoable; what is on is drawn by the overlay pass of the line engine (the mock, tile
+//! bounds over its stand-in), and the GUI draws nothing else over the figure. The Debug group holds the six tile
+//! toggles ([`crate::explore::tile_overlay`]) before the diagnostics of the integrator. The menu is a popup the user
+//! opens over the figure. It is the top bar's `overlays` scope: Enter opens it on its first entry, the arrows move between
+//! the entries, Enter on one acts as its click.
 //! The line system's entries follow the toggles; on the free-fall plane they include two of its own, its landmarks and
 //! its equator ([`LANDMARKS`], [`EQUATOR`]), listed on that chart only.
 //!
-//! **The shortcuts** (applied per R-369, a look silence under R-390): §G2 gives each toggle an Alt+digit, 01_main.png
-//! shows Alt+1 to Alt+9 on the first nine and none on the Chart and Stain groups, and ten digits cannot give fifteen
-//! toggles one each. So the first nine take Alt+1 to Alt+9 as drawn, the tenth Alt+0, and the last five Alt+Shift+1 to
-//! Alt+Shift+5 ([`SHORTCUT_KEYS`]). They act whenever the egui layer is shown and no text field holds the keyboard.
-//! They are read from key events, never from text, since macOS's Option+digit types a character.
+//! **The shortcuts**: ten digits cannot give twenty toggles one each. Tile bounds takes Alt+1, the diagnostics after the
+//! tile toggles Alt+2 to Alt+9 then Alt+0, the chart and stain groups Alt+Shift+1 to Alt+Shift+5 ([`SHORTCUT_KEYS`]),
+//! and the five tile toggles that hang on tile bounds have none. They act whenever the egui layer is shown and no text
+//! field holds the keyboard. They are read from key events, never from text, since macOS's Option+digit types a character.
 
 use std::sync::OnceLock;
 
@@ -29,8 +29,13 @@ use crate::keyboard::Keyboard;
 pub const MENU: ScopeId = "overlays";
 
 /// The fifteen toggles' scopes and labels, in §G2's order.
-pub const TOGGLES: [(ScopeId, &str); 15] = [
+pub const TOGGLES: [(ScopeId, &str); 20] = [
     ("ov_tile_bounds", "tile bounds"),
+    ("ov_texel_grid", "texel grid"),
+    ("ov_tile_labels", "tile address and level"),
+    ("ov_queue_ranks", "queue rank"),
+    ("ov_cancelled_tiles", "cancelled tiles"),
+    ("ov_cache_state", "cache state"),
     ("ov_depth_colouring", "depth colouring"),
     ("ov_priority_heatmap", "priority heatmap"),
     ("ov_refine_flagged", "refine_flagged"),
@@ -48,11 +53,12 @@ pub const TOGGLES: [(ScopeId, &str); 15] = [
 ];
 
 /// The grid's place among [`TOGGLES`].
-pub const GRID_INDEX: usize = 10;
+pub const GRID_INDEX: usize = 15;
 
-/// The groups, each a heading and how many toggles of [`TOGGLES`] it holds, in order (nine, four, two). The first is
-/// every diagnostic of the quadtree and the integrator; the chart's grid is the one the line system draws.
-pub const GROUPS: [(&str, usize); 3] = [("DEBUG", 9), ("CHART", 4), ("STAIN", 2)];
+/// The groups, each a heading and how many toggles of [`TOGGLES`] it holds, in order (fourteen, four, two). The first is
+/// every diagnostic of the quadtree (the tile bounds and what hangs on them) and the integrator; the chart's grid is the
+/// one the line system draws.
+pub const GROUPS: [(&str, usize); 3] = [("DEBUG", 14), ("CHART", 4), ("STAIN", 2)];
 
 /// Show or hide every line.
 pub const ALL_LINES: (ScopeId, &str) = ("lines_all", "all lines");
@@ -135,34 +141,41 @@ pub const POINTS_SAVE: (ScopeId, &str) = ("points_save", "save point");
 /// The name to save the pixel as.
 pub const POINTS_NAME: (ScopeId, &str) = ("points_name", "point name");
 
-/// Each toggle's shortcut: its digit key and whether Shift is held with Alt.
-pub const SHORTCUT_KEYS: [(Key, bool); 15] = [
-    (Key::Num1, false),
-    (Key::Num2, false),
-    (Key::Num3, false),
-    (Key::Num4, false),
-    (Key::Num5, false),
-    (Key::Num6, false),
-    (Key::Num7, false),
-    (Key::Num8, false),
-    (Key::Num9, false),
-    (Key::Num0, false),
-    (Key::Num1, true),
-    (Key::Num2, true),
-    (Key::Num3, true),
-    (Key::Num4, true),
-    (Key::Num5, true),
+/// Each toggle's shortcut: its digit key and whether Shift is held with Alt, or none. Ten digits and the same five with
+/// Shift give fifteen, so the five tile toggles after tile bounds have none: they are for reading one tile at a time,
+/// reached by the menu and the keyboard's arrows.
+pub const SHORTCUT_KEYS: [Option<(Key, bool)>; 20] = [
+    Some((Key::Num1, false)),
+    None,
+    None,
+    None,
+    None,
+    None,
+    Some((Key::Num2, false)),
+    Some((Key::Num3, false)),
+    Some((Key::Num4, false)),
+    Some((Key::Num5, false)),
+    Some((Key::Num6, false)),
+    Some((Key::Num7, false)),
+    Some((Key::Num8, false)),
+    Some((Key::Num9, false)),
+    Some((Key::Num0, false)),
+    Some((Key::Num1, true)),
+    Some((Key::Num2, true)),
+    Some((Key::Num3, true)),
+    Some((Key::Num4, true)),
+    Some((Key::Num5, true)),
 ];
 
-/// Toggle `i`'s shortcut as the menu shows it: "Alt+1", or "Alt+Shift+1".
-pub fn shortcut_label(i: usize) -> String {
-    let (key, shift) = SHORTCUT_KEYS[i];
+/// Toggle `i`'s shortcut as the menu shows it: "Alt+1", or "Alt+Shift+1"; none where it has none.
+pub fn shortcut_label(i: usize) -> Option<String> {
+    let (key, shift) = SHORTCUT_KEYS[i]?;
     let digit = key.name();
-    if shift {
+    Some(if shift {
         format!("Alt+Shift+{digit}")
     } else {
         format!("Alt+{digit}")
-    }
+    })
 }
 
 /// Joins the menu's entries to `tree`, under the top bar's Overlays ▾: the toggles, the line system's entries, then
@@ -194,7 +207,7 @@ pub fn register(tree: &mut ScopeTree) {
     tree.register(Some(MENU), Scope::control(SAVE_DEFAULT.0, SAVE_DEFAULT.1));
     tree.register_shortcut(
         "Alt+1 … Alt+0, Alt+Shift+1 … 5",
-        "toggle an overlay, in Overlays ▾'s order",
+        "toggle an overlay that has one, in Overlays ▾'s order",
     );
 }
 
@@ -202,20 +215,25 @@ pub fn register(tree: &mut ScopeTree) {
 pub fn flag(overlays: &mut Overlays, i: usize) -> &mut bool {
     match i {
         0 => &mut overlays.tile_bounds,
-        1 => &mut overlays.depth_colouring,
-        2 => &mut overlays.priority_heatmap,
-        3 => &mut overlays.refine_flagged,
-        4 => &mut overlays.split_merge_activity,
-        5 => &mut overlays.substep_density,
-        6 => &mut overlays.substep_cap_hits,
-        7 => &mut overlays.nan_invalid_pixels,
-        8 => &mut overlays.energy_drift,
-        9 => &mut overlays.forbidden_region,
-        10 => &mut overlays.grid,
-        11 => &mut overlays.burrau_lattice,
-        12 => &mut overlays.clamped_saturated,
-        13 => &mut overlays.class_edges,
-        14 => &mut overlays.t_end_contours,
+        1 => &mut overlays.texel_grid,
+        2 => &mut overlays.tile_labels,
+        3 => &mut overlays.queue_ranks,
+        4 => &mut overlays.cancelled_tiles,
+        5 => &mut overlays.cache_state,
+        6 => &mut overlays.depth_colouring,
+        7 => &mut overlays.priority_heatmap,
+        8 => &mut overlays.refine_flagged,
+        9 => &mut overlays.split_merge_activity,
+        10 => &mut overlays.substep_density,
+        11 => &mut overlays.substep_cap_hits,
+        12 => &mut overlays.nan_invalid_pixels,
+        13 => &mut overlays.energy_drift,
+        14 => &mut overlays.forbidden_region,
+        15 => &mut overlays.grid,
+        16 => &mut overlays.burrau_lattice,
+        17 => &mut overlays.clamped_saturated,
+        18 => &mut overlays.class_edges,
+        19 => &mut overlays.t_end_contours,
         _ => panic!("no overlay {i}: there are {}", TOGGLES.len()),
     }
 }
@@ -259,7 +277,7 @@ pub fn shortcut_of(key: Key, modifiers: Modifiers) -> Option<usize> {
     }
     SHORTCUT_KEYS
         .iter()
-        .position(|(k, shift)| *k == key && *shift == modifiers.shift)
+        .position(|s| *s == Some((key, modifiers.shift)))
 }
 
 /// Enter on the menu's entry `id`, as its click: a toggle flips its overlay, all off clears them, save as default
@@ -314,7 +332,9 @@ pub fn show(
             let row = ui.horizontal(|row| {
                 let check = row.checkbox(&mut on, label);
                 row.with_layout(egui::Layout::right_to_left(egui::Align::Center), |r| {
-                    r.label(RichText::new(shortcut_label(i)).monospace().weak());
+                    if let Some(label) = shortcut_label(i) {
+                        r.label(RichText::new(label).monospace().weak());
+                    }
                 });
                 check
             });

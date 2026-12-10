@@ -111,6 +111,14 @@
 //!   with the left cell held and the right shown from the quarter of an ancestor at its texel (1, 2), the right block is
 //!   all that texel's outcome and the left is its own tile. Control: the part's rectangle ignored (the ancestor copied
 //!   whole), which makes the block the ancestor's own texels.
+//!
+//! The quad states (`state`), criteria fixed before the runs:
+//!
+//! - The planner, a source and the cache, driven through scripted camera paths (a fill, a zoom in past a budget of six
+//!   tiles, a jump away, a return, a pan), move a tile only along the table: every `(state, event, state)` observed is
+//!   in [`MOVES`], and every move of [`MOVES`] is observed in some path, so the table is equal to what the planner and
+//!   the cache do. Over every `(state, event)` pair, `after` gives exactly the table's targets. Controls: the table
+//!   missing any one of its moves is rejected, and so is the table with a move added that nothing does.
 
 use super::cache::{TileCache, TileKey};
 use crate::contract::sim_config::{ChartId, KernelVariant, Mapping, Stepper};
@@ -3431,6 +3439,374 @@ validation::negative_control!(
     expected = "the prefetch reaches two view widths at most",
     check_reach(f64::INFINITY)
 );
+
+// ── the quad states ──────────────────────────────────────────────────────────────
+
+mod quad_states {
+    use std::collections::{BTreeSet, HashMap, HashSet};
+
+    use super::super::draw::{draw_list, pin_draws};
+    use super::super::planner::{plan, Delivery};
+    use super::super::state::{Event, Facts, QuadState, MOVES};
+    use super::*;
+
+    type Move = (QuadState, Event, QuadState);
+
+    /// A source that delivers an error for the addresses in `bad`, the stand-in's tiles for the rest.
+    struct Flaky {
+        inner: StandIn,
+        bad: Vec<QuadAddress>,
+        jobs: HashMap<JobId, QuadAddress>,
+    }
+
+    impl TileSource for Flaky {
+        fn submit(&mut self, request: &Request) -> JobId {
+            let job = self.inner.submit(request);
+            self.jobs.insert(job, request.tile.address);
+            job
+        }
+        fn poll(&mut self, budget: usize) -> Vec<Delivery> {
+            let mut out = self.inner.poll(budget);
+            for d in &mut out {
+                if self.bad.contains(&self.jobs[&d.job]) {
+                    d.result = Err("a pass that failed".to_owned());
+                }
+            }
+            out
+        }
+        fn cancel(&mut self, job: JobId) {
+            self.inner.cancel(job);
+        }
+        fn busy(&self) -> bool {
+            self.inner.busy()
+        }
+    }
+
+    const N: usize = 2;
+
+    /// The planner, the source and the cache as the app runs them, with every tile's facts watched.
+    struct Run {
+        cache: TileCache,
+        source: Flaky,
+        flight: Vec<(JobId, TileKey)>,
+        failed: Vec<TileKey>,
+        ranked: Vec<QuadAddress>,
+        cells: Vec<QuadAddress>,
+        seen: Vec<QuadAddress>,
+        before: HashMap<QuadAddress, Facts>,
+        observed: BTreeSet<Move>,
+        settings: Settings,
+    }
+
+    fn key(a: QuadAddress) -> TileKey {
+        TileKey::from(&sim(2.0), &Tile { address: a, n: N }, Source::StandIn)
+    }
+
+    impl Run {
+        fn new(tiles_held: usize, bad: Vec<QuadAddress>) -> Self {
+            let mut probe = TileCache::default();
+            assert!(probe.insert(
+                key(lvl(0, 0, 0)),
+                Body::Outcomes {
+                    field: StandIn::field(lvl(0, 0, 0), N),
+                    why: FieldError::NoRecords,
+                }
+            ));
+            Self {
+                cache: TileCache::with_budget(probe.bytes() * tiles_held),
+                source: Flaky {
+                    inner: StandIn::new(1, 3),
+                    bad,
+                    jobs: HashMap::new(),
+                },
+                flight: Vec::new(),
+                failed: Vec::new(),
+                ranked: Vec::new(),
+                cells: Vec::new(),
+                seen: Vec::new(),
+                before: HashMap::new(),
+                observed: BTreeSet::new(),
+                // Foveation off: a cell is asked for as itself, so the ranked cells are the keys asked for.
+                settings: Settings {
+                    source: Source::StandIn,
+                    foveation: Foveation {
+                        on: false,
+                        weight: 0.0,
+                    },
+                    ..Settings::default()
+                },
+            }
+        }
+
+        fn facts(&self, a: QuadAddress, standing: &HashSet<QuadAddress>) -> Facts {
+            let k = key(a);
+            Facts {
+                held: self.cache.contains(&k),
+                in_flight: self.flight.iter().any(|(_, f)| *f == k),
+                failed: self.failed.contains(&k),
+                ranked: self.ranked.contains(&a),
+                standing_in: standing.contains(&a),
+            }
+        }
+
+        /// Reads every tile's facts and records the move of each whose state changed since the last read, as the one
+        /// event whose fact flipped that the state's move is explained by.
+        fn observe(&mut self) {
+            let draws = draw_list(&self.cells, &self.cache, &key);
+            let standing: HashSet<QuadAddress> =
+                draws.iter().filter(|d| d.stale).map(|d| d.from).collect();
+            for a in self.cells.iter().chain(standing.iter()) {
+                if !self.seen.contains(a) {
+                    self.seen.push(*a);
+                }
+            }
+            for a in self.seen.clone() {
+                let now = self.facts(a, &standing);
+                let was = self.before.insert(a, now).unwrap_or_default();
+                let (from, to) = (QuadState::of(was), QuadState::of(now));
+                if from == to {
+                    continue;
+                }
+                let flips = [
+                    (was.held && !now.held, Event::Evict),
+                    (!was.held && now.held, Event::Deliver),
+                    (!was.failed && now.failed, Event::Fail),
+                    (was.failed && !now.failed, Event::Forget),
+                    (!was.in_flight && now.in_flight, Event::Submit),
+                    (was.in_flight && !now.in_flight, Event::Cancel),
+                    (!was.ranked && now.ranked, Event::Rank),
+                    (was.ranked && !now.ranked, Event::Unrank),
+                    (!was.standing_in && now.standing_in, Event::Cover),
+                    (was.standing_in && !now.standing_in, Event::Uncover),
+                ];
+                // Of the facts that flipped, the event the planner and the cache would call it: the last listed that
+                // the table could not tell apart is not guessed, the first that explains `from → to` is taken.
+                let event = flips
+                    .iter()
+                    .filter(|(flipped, _)| *flipped)
+                    .map(|(_, e)| *e)
+                    .find(|e| MOVES.contains(&(from, *e, to)))
+                    .or_else(|| flips.iter().find(|(f, _)| *f).map(|(_, e)| *e))
+                    .expect("a state changed with no fact");
+                self.observed.insert((from, event, to));
+            }
+        }
+
+        /// One frame: the plan for `view` at `level`, its cancels, its submits, a poll, and the frame's draws pinned,
+        /// each step read.
+        fn frame(&mut self, view: [f64; 4], level: i32) {
+            self.cells = Grid::covering(view, level, 64).cells();
+            let wanted = wanted_cells(&self.cells);
+            let camera = Camera {
+                view,
+                pointer: None,
+                rested: true,
+            };
+            let failed = self.failed.clone();
+            let p = plan(
+                &self.settings,
+                &sim(2.0),
+                N,
+                &Now {
+                    camera: &camera,
+                    wanted: &wanted,
+                    cache: &self.cache,
+                    in_flight: &self.flight,
+                    failed: &|k| failed.contains(k),
+                },
+            );
+            self.ranked = p.rank.clone();
+            self.observe();
+            for job in p.cancel {
+                self.source.cancel(job);
+                self.flight.retain(|(j, _)| *j != job);
+                self.observe();
+            }
+            for r in &p.submit {
+                let job = self.source.submit(r);
+                self.flight.push((job, r.key.clone()));
+                self.observe();
+            }
+            for d in self.source.poll(99) {
+                let at = self.flight.iter().position(|(j, _)| *j == d.job).unwrap();
+                let (_, k) = self.flight.remove(at);
+                match d.result {
+                    Ok(body) => {
+                        self.cache.insert(k, body);
+                    }
+                    Err(_) => self.failed.push(k),
+                }
+                self.observe();
+            }
+            let draws = draw_list(&self.cells, &self.cache, &key);
+            pin_draws(&draws, &mut self.cache, &key);
+            self.observe();
+        }
+
+        fn frames(&mut self, count: usize, view: [f64; 4], level: i32) {
+            for _ in 0..count {
+                self.frame(view, level);
+            }
+        }
+
+        /// A recompute's forgetting of failures.
+        fn forget(&mut self) {
+            self.failed.clear();
+            self.observe();
+        }
+    }
+
+    /// The scripted camera paths, and what they observed.
+    fn scripts() -> BTreeSet<Move> {
+        let home = [0.0, 0.0, 1.0, 1.0];
+        let mut observed = BTreeSet::new();
+        // Six tiles held: the sixteen cells of level 2 thrash it, so ranked tiles are evicted and re-queued, and the
+        // level-1 tiles drawn in place of their cells are stood in for. A tile fails and is forgotten at the end.
+        let mut run = Run::new(6, vec![lvl(1, 1, 0), lvl(2, 1, 2)]);
+        run.frames(4, home, 1);
+        run.frames(6, [4.0, 4.0, 5.0, 5.0], 1);
+        run.frames(10, home, 2);
+        run.forget();
+        run.frames(6, home, 2);
+        // A jump away cancels what is in flight and leaves the held tiles unranked; the return finds some evicted.
+        run.frames(1, [8.0, 8.0, 9.0, 9.0], 2);
+        run.frames(6, [8.0, 8.0, 9.0, 9.0], 2);
+        run.frames(6, home, 1);
+        run.frames(6, [0.5, 0.0, 1.5, 1.0], 1);
+        observed.extend(run.observed);
+        // Room for every tile: nothing is evicted, a zoom in stands the level-1 tiles in until the finer arrive.
+        let mut run = Run::new(100, Vec::new());
+        run.frames(4, home, 1);
+        run.frames(1, home, 2);
+        run.frames(6, home, 2);
+        run.frames(2, [0.25, 0.25, 1.25, 1.25], 2);
+        run.frames(5, [3.0, 3.0, 4.0, 4.0], 1);
+        run.frames(1, home, 2);
+        observed.extend(run.observed);
+        observed
+    }
+
+    fn check_table(table: &[Move]) {
+        let observed = scripts();
+        for m in &observed {
+            assert!(
+                table.contains(m),
+                "a move the planner or the cache made is not in the table: {m:?}"
+            );
+        }
+        for m in table {
+            assert!(
+                observed.contains(m),
+                "a move of the table nothing in the scripts does: {m:?}"
+            );
+        }
+    }
+
+    fn check_pairs(table: &[Move]) {
+        for from in QuadState::ALL {
+            for event in Event::ALL {
+                let listed: BTreeSet<QuadState> = table
+                    .iter()
+                    .filter(|(f, e, _)| *f == from && *e == event)
+                    .map(|(_, _, t)| *t)
+                    .collect();
+                let got: BTreeSet<QuadState> = from.after(event).collect();
+                assert_eq!(got, listed, "({from:?}, {event:?}) is not the table's");
+            }
+        }
+    }
+
+    #[test]
+    fn quad_state_transitions() {
+        check_table(MOVES);
+        check_pairs(MOVES);
+        // The table must reject: missing a move, or listing one nothing does.
+        for k in 0..MOVES.len() {
+            let mut missing = MOVES.to_vec();
+            missing.remove(k);
+            rejects("a table missing a move", || check_table(&missing));
+        }
+        let mut extra = MOVES.to_vec();
+        extra.push((QuadState::Held, Event::Deliver, QuadState::Held));
+        rejects("a table with a move nothing makes", || check_table(&extra));
+        let mut other = MOVES.to_vec();
+        other.pop();
+        rejects("a table that `after` does not read", || check_pairs(&other));
+    }
+
+    fn check_classes(of: &dyn Fn(Facts) -> QuadState) {
+        let on = |held, in_flight, failed, ranked, standing_in| {
+            of(Facts {
+                held,
+                in_flight,
+                failed,
+                ranked,
+                standing_in,
+            })
+        };
+        assert_eq!(on(false, false, false, false, false), QuadState::NotHeld);
+        assert_eq!(on(false, false, false, true, false), QuadState::Queued);
+        assert_eq!(on(false, true, false, true, false), QuadState::InFlight);
+        assert_eq!(on(true, false, false, true, false), QuadState::Held);
+        assert_eq!(on(true, false, false, false, true), QuadState::Stale);
+        assert_eq!(on(false, false, true, true, false), QuadState::Failed);
+        // A tile held is held whatever else is said of it.
+        assert_eq!(
+            on(true, true, true, true, false),
+            QuadState::Held,
+            "a tile held is held whatever else is said of it"
+        );
+    }
+
+    #[test]
+    fn the_classifier_names_each_state() {
+        check_classes(&QuadState::of);
+        // A classifier that reads a job before the cache calls a held tile in flight.
+        rejects("a classifier that ranks a job above the cache", || {
+            check_classes(&|f| {
+                if f.in_flight {
+                    QuadState::InFlight
+                } else {
+                    QuadState::of(f)
+                }
+            })
+        });
+        rejects("a classifier that forgets stale", || {
+            check_classes(&|f| {
+                QuadState::of(Facts {
+                    standing_in: false,
+                    ..f
+                })
+            })
+        });
+    }
+
+    #[cfg(feature = "controls")]
+    validation::negative_control!(
+        the_classifier_names_each_state,
+        "a classifier that reads a job before the cache",
+        expected = "a tile held is held whatever else is said of it",
+        check_classes(&|f| if f.in_flight {
+            QuadState::InFlight
+        } else {
+            QuadState::of(f)
+        })
+    );
+
+    #[cfg(feature = "controls")]
+    validation::negative_control!(
+        quad_state_transitions,
+        "a table missing the eviction of a held tile",
+        expected = "a move the planner or the cache made is not in the table",
+        check_table(
+            &MOVES
+                .iter()
+                .copied()
+                .filter(|m| *m != (QuadState::Held, Event::Evict, QuadState::NotHeld))
+                .collect::<Vec<_>>()
+        )
+    );
+}
 
 // ---- The free-fall plane's tiles. ----------------------------------------------------------------------------------
 //

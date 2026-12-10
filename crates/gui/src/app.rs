@@ -2317,28 +2317,19 @@ impl<S: EngineSide> App<S> {
         if let Some(ground) = self.side.figure_ground([r, g, b]) {
             let axes = explore::axis_labels::axes_of(&self.snapshot.sim, drawn.span);
             let scalars = self.side.figure_scalars();
-            // The tile lines are lines of the engine like the grid's: the same pass draws them.
+            // The tile lines are lines of the engine like the grid's: the same pass draws them, each toggle its own.
             let tiles = explore::tile_overlay::requests(
-                self.snapshot.render.overlays.tile_bounds,
-                &self.lines.library,
+                &self.snapshot.render.overlays,
                 self.side.tile_overlay().as_ref(),
-                layout.window,
-                drawn.placement,
-                clip,
-                ctx.pixels_per_point(),
-            );
-            let tiles = [
-                tiles,
-                explore::tile_overlay::queue_requests(
-                    self.snapshot.render.overlays.tile_bounds,
-                    &self.lines.library,
-                    self.side.tile_queue().as_ref(),
-                    layout.window,
-                    drawn.placement,
+                self.side.tile_queue().as_ref(),
+                &explore::tile_overlay::Frame {
+                    library: &self.lines.library,
+                    window: layout.window,
+                    placement: drawn.placement,
                     clip,
-                ),
-            ]
-            .concat();
+                    pixels_per_point: ctx.pixels_per_point(),
+                },
+            );
             explore::lines::paint_figure(
                 &self.lines,
                 &painter,

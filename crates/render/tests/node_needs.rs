@@ -149,7 +149,7 @@ fn hand_list() -> BTreeMap<&'static str, &'static [&'static str]> {
         m.insert(leak(format!("debug/{id}")), &["range", "quad"]);
     }
     m.insert("debug/s_state", &["quad"]);
-    for id in ["edge_line", "fallback_tint", "pending_hatch"] {
+    for id in ["fallback_tint", "pending_hatch"] {
         m.insert(leak(format!("recolour/{id}")), &["quad"]);
     }
     // A field ramp as the shipped file holds it, on the field it defaults to, the FTLE with its measured range; each

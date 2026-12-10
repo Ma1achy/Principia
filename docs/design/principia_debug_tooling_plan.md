@@ -128,6 +128,12 @@ These certify the **CPU brain** — a wrong view here exonerates the GPU and poi
 | **quadtree boundaries / leaf outlines** | overlay (overlay pass + `ctx.uv`) | active leaf set correct; pinned chain never evicted |
 | fallback ancestor tint / pending hatch | overlay | slippy-map fallback shown, never blank |
 
+**The tile state table (`engine::tile::state`).** A tile's place between the planner and the cache is one of not held,
+queued, in flight, held, stale (held and drawn in place of a finer cell not yet computed) or failed; the legal moves are
+rank, unrank, submit, deliver, fail, cancel, evict, cover, uncover and forget, listed in `MOVES`, and a test drives the
+real planner, source and cache through scripted camera paths and holds the moves it sees equal to the list. Refinable
+and terminal come with the refinement of M6 and join the table then. The overlay's cache-state labels read it.
+
 **The structural overlays' styling (REQ-TOOL-124; R-72, written by TASK-M1-13; colours, widths and opacity proposed,
 R-71, confirmed by the human at the M1 gate).** Both are post occupants reading `ctx.quad` (RQ-239), drawn over the
 colour beneath, never in its place:
@@ -146,8 +152,8 @@ pending or fallback quad never reads as NaN (PIT-8, R-136). REQ-COL-055's no-col
 same palettes in OKLab, gives these distances. `#0000FF` is 0.137 from its nearest entry (Cool-warm, at its stop 0),
 and 0.230 and 0.546 from the hatch's violet and cyan. `#FF69FF` is 0.124 from its nearest (the outcome palette's
 `#E034C6`), and 0.235 and 0.390 from violet and cyan. Each is farther than the 0.101 that R-16's flat magenta,
-`#FF00FF`, lies from `#E034C6`. The quad boundaries and leaf outlines are render_gui_spec §12.1's Tier-1 `edge_line`
-overlay, drawn by the overlay pass from the Overlays menu's Debug group.
+`#FF00FF`, lies from `#E034C6`. The quad boundaries and leaf outlines are the Overlays menu's tile bounds (Debug group), lines of the line engine's
+overlay pass.
 
 ---
 
