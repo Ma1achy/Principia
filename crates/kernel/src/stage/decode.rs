@@ -55,8 +55,8 @@ use crate::chart::physical::{AxisVirial, MixedEnergy};
 use crate::chart::warp::{AxisWarp, WarpKind};
 use crate::chart::{
     Burrau, BurrauLattice, BurrauThetaDeltaM, BurrauThetaK, BurrauThetaLz, Chart, ChartDecode,
-    EuclidPlane, InvariantLE, InvariantLK, Latent, MassSimplex, Mixed, ShapeMap, ShapeSphere,
-    ThirdBody,
+    EuclidPlane, InvariantLE, InvariantLK, JacobiAc, Latent, MassSimplex, Mixed, ShapeMap,
+    ShapeSphere, ThirdBody,
 };
 use crate::decode::{descriptor, energy_norm, Degenerate, Ic};
 use crate::generated::links::{
@@ -554,6 +554,31 @@ impl UniformChart for ThirdBody<f32> {
     }
 }
 
+/// The collinear-perpendicular Jacobi plane's uniform: row 0 `(L, 0, 0, 0)`, row 2 the window `(centre, half)` over
+/// `(a, c)`, the other rows zero.
+impl UniformChart for JacobiAc<f32> {
+    #[inline]
+    fn from_uniform(r: &[Vec4; 6]) -> Self {
+        JacobiAc {
+            l: r[0].x,
+            centre: [r[2].x, r[2].y],
+            half: [r[2].z, r[2].w],
+        }
+    }
+
+    #[inline]
+    fn uniform(&self) -> [Vec4; 6] {
+        [
+            Vec4::new(self.l, 0.0, 0.0, 0.0),
+            Vec4::ZERO,
+            Vec4::new(self.centre[0], self.centre[1], self.half[0], self.half[1]),
+            Vec4::ZERO,
+            Vec4::ZERO,
+            Vec4::ZERO,
+        ]
+    }
+}
+
 /// One chart and link set the kernel is built for: the chart, the selection, and the name of its compute entry point
 /// in the WGSL, as naga names it from the wrapper's module path.
 pub trait DecodeVariant {
@@ -694,6 +719,15 @@ impl DecodeVariant for ThirdBodyDefaults {
     type Chart = ThirdBody<f32>;
     type Links = Defaults;
     const ENTRY: &'static str = "stage_decode_third_body_defaults";
+}
+
+/// The collinear-perpendicular Jacobi plane `(a, c; L)` under the default links, which it does not read.
+pub struct JacobiAcDefaults;
+
+impl DecodeVariant for JacobiAcDefaults {
+    type Chart = JacobiAc<f32>;
+    type Links = Defaults;
+    const ENTRY: &'static str = "stage_decode_jacobi_ac_defaults";
 }
 
 /// The Burrau integer lattice under the default links, which it does not read: both axes quantised to cells.
@@ -1190,6 +1224,20 @@ pub fn third_body_defaults(
     #[spirv(storage_buffer, descriptor_set = 0, binding = 4)] descriptors: &mut [u32],
 ) {
     entry::<ThirdBodyDefaults>(id.x, uniforms, uv, ic, tags, descriptors);
+}
+
+/// The decode stage's compute entry point for [`JacobiAcDefaults`], as [`latent_defaults`] is for the latent chart.
+#[cfg(any(not(target_arch = "spirv"), feature = "base"))]
+#[spirv(compute(threads(64)))]
+pub fn jacobi_ac_defaults(
+    #[spirv(global_invocation_id)] id: UVec3,
+    #[spirv(uniform, descriptor_set = 0, binding = 0)] uniforms: &DecodeUniforms,
+    #[spirv(storage_buffer, descriptor_set = 0, binding = 1)] uv: &[f32],
+    #[spirv(storage_buffer, descriptor_set = 0, binding = 2)] ic: &mut [u32],
+    #[spirv(storage_buffer, descriptor_set = 0, binding = 3)] tags: &mut [u32],
+    #[spirv(storage_buffer, descriptor_set = 0, binding = 4)] descriptors: &mut [u32],
+) {
+    entry::<JacobiAcDefaults>(id.x, uniforms, uv, ic, tags, descriptors);
 }
 
 /// The decode stage's compute entry point for [`BurrauLatticeDefaults`], as [`latent_defaults`] is for the latent chart.

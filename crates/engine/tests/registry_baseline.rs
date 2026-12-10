@@ -88,6 +88,14 @@ pub fn words(flip: fn(&mut Ic<f64>)) -> BTreeMap<String, String> {
             "MassSimplex".into(),
             word(&charts::mass_simplex::<f64>(), &w, flip),
         ),
+        (
+            "JacobiAc".into(),
+            word(
+                &charts::jacobi_ac::<f64>(),
+                &path_support::jacobi_window(),
+                flip,
+            ),
+        ),
     ])
 }
 

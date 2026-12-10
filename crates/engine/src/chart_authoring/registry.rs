@@ -444,6 +444,16 @@ fn log_m2_over_m0(ic: &Ic<f64>) -> f64 {
     kernel::chart::mass_ratio::axes_of(ic.m)[1]
 }
 
+/// The collinear-perpendicular Jacobi plane's `a`, the state's own (`kernel::chart::jacobi_ac::coords_of`).
+fn jacobi_a(ic: &Ic<f64>) -> f64 {
+    kernel::chart::jacobi_ac::coords_of(ic)[0]
+}
+
+/// The plane's `c`, in the paper's units (`b = 1`).
+fn jacobi_c(ic: &Ic<f64>) -> f64 {
+    kernel::chart::jacobi_ac::coords_of(ic)[1]
+}
+
 /// `m₁/m₀`.
 fn m1_over_m0(ic: &Ic<f64>) -> f64 {
     ic.m[1] / ic.m[0]
@@ -503,7 +513,7 @@ fn virial(ic: &Ic<f64>) -> f64 {
 }
 
 /// `I = Σ mᵢ‖rᵢ‖²`.
-fn inertia(ic: &Ic<f64>) -> f64 {
+pub fn inertia(ic: &Ic<f64>) -> f64 {
     (0..3)
         .map(|i| ic.m[i] * (ic.r[i][0] * ic.r[i][0] + ic.r[i][1] * ic.r[i][1]))
         .sum()
@@ -860,6 +870,15 @@ fn dplane_eta(ic: &Ic<Dual>) -> Dual {
     kernel::chart::third_body::plane_at(ic)[1]
 }
 
+/// `coords_of` is generic, so the dual forward is the same source; `ξ = 0` is `a`'s pole (`b = 0`).
+fn djacobi_a(ic: &Ic<Dual>) -> Dual {
+    kernel::chart::jacobi_ac::coords_of(ic)[0]
+}
+
+fn djacobi_c(ic: &Ic<Dual>) -> Dual {
+    kernel::chart::jacobi_ac::coords_of(ic)[1]
+}
+
 fn dshape(ic: &Ic<Dual>) -> [Dual; 3] {
     let (rho_t, lambda_t) = weighted_jacobi(ic.r, ic.m);
     shape_vec(rho_t, lambda_t)
@@ -1134,7 +1153,7 @@ const fn no_slope(row: Row) -> Row {
 }
 
 /// The registry's rows (the module's note).
-pub static ROWS: [Row; 44] = [
+pub static ROWS: [Row; 46] = [
     exact(
         latent("z_α", Block::Config, z_alpha, set_z_alpha),
         dz_0,
@@ -1393,6 +1412,37 @@ pub static ROWS: [Row; 44] = [
         },
         dlog_m2_over_m0,
         &[],
+    ),
+    exact(
+        Row {
+            forward: Some(jacobi_a),
+            extension: Extension::Affine,
+            ..on_pair(
+                "a",
+                AxisKind::DerivedInBlock,
+                CONFIG,
+                "JacobiAc",
+                "equal masses, η = 0 and L",
+            )
+        },
+        djacobi_a,
+        &[Kink::Pole],
+    ),
+    exact(
+        Row {
+            forward: Some(jacobi_c),
+            extension: Extension::Affine,
+            scale: Scale::Gauge,
+            ..on_pair(
+                "c",
+                AxisKind::DerivedInBlock,
+                MOMENTUM,
+                "JacobiAc",
+                "equal masses, η = 0, a and L",
+            )
+        },
+        djacobi_c,
+        &[Kink::Pole],
     ),
     exact(
         Row {
@@ -1655,7 +1705,7 @@ impl ChartSpec {
 
 /// The registered pairs: today's charts, each a pair of rows closed together, by chart name (`kernel::chart::REGISTRY`'s,
 /// or the third-body chart's). The latent chart's pairs are uniform, not listed.
-pub static PAIRS: [(&str, &str, &str); 13] = [
+pub static PAIRS: [(&str, &str, &str); 14] = [
     ("θ", "φ", "ShapeSphere"),
     ("ν", "K", "Burrau"),
     ("m", "ν", "EuclidPlane"),
@@ -1669,6 +1719,7 @@ pub static PAIRS: [(&str, &str, &str); 13] = [
     ("α", "Q", "Mixed"),
     ("ξ", "η", "ThirdBody"),
     ("log₁₀ m₁/m₀", "log₁₀ m₂/m₀", "MassRatio"),
+    ("a", "c", "JacobiAc"),
 ];
 
 /// The chart registered for the pair `(h, v)`, in that order.

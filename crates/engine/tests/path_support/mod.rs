@@ -387,6 +387,14 @@ pub fn sphere() -> kernel::chart::ShapeSphere<f64> {
 }
 
 /// A window of half-width `h` about `centre`.
+/// The Jacobi plane's pictured window: wide enough that the 3-unit horizon shows escapes and a collision, not one outcome.
+pub fn jacobi_window() -> Window {
+    Window {
+        centre: [0.9, -1.5],
+        half: [0.85, 1.5],
+    }
+}
+
 pub fn window(centre: [f64; 2], h: f64) -> Window {
     Window {
         centre,
@@ -482,6 +490,7 @@ pub fn each_chart(v: &mut impl Visit) {
     v.chart("InvariantLE", le, w);
     v.chart("InvariantLK", invariant_lk(), sq);
     v.chart("MassSimplex", charts::mass_simplex::<f64>(), sq);
+    v.chart("JacobiAc", charts::jacobi_ac::<f64>(), jacobi_window());
     let m = mixed();
     let w = switched(&m);
     v.chart("Mixed", m, w);

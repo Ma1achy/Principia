@@ -10,6 +10,7 @@ use std::process::Command;
 
 use kernel::payload::SimState;
 use render::present::Rgb;
+use validation::decode_preset::twin_margin;
 use validation::golden_scene::{self, encode_image, scene, tie_margin, Colouring, Look, Scene};
 use validation::gpu::GpuHarness;
 use validation::negative_control;
@@ -323,6 +324,21 @@ fn golden_scene_tie_margin_measures_the_nearest_tie() {
     check_margin(&[[0.0, 0.0, 0.0], [0.0, 10.4 / 255.0, 0.0]], 0.1);
     check_margin(&[], f64::INFINITY);
 }
+
+#[test]
+fn golden_twin_margin_leaves_out_only_an_exact_half() {
+    let near = 0.5 + 1e-6;
+    assert_eq!(twin_margin(&[[0.5, 0.5, 0.5]]), 0.5);
+    assert!(twin_margin(&[[0.5, near, 0.0]]) < 1e-3);
+    assert!(twin_margin(&[[0.5, 0.2, 0.0]]) > 0.0);
+}
+
+negative_control!(
+    golden_twin_margin_leaves_out_only_an_exact_half,
+    "a channel one part in a million off a half is a tie",
+    expected = "assertion",
+    assert!(twin_margin(&[[0.5, 0.5 + 1e-6, 0.0]]) >= 0.02)
+);
 
 negative_control!(
     golden_scene_tie_margin_measures_the_nearest_tie,

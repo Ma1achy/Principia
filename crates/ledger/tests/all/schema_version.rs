@@ -714,6 +714,18 @@ const BLEND: [&str; 8] = [
     "align_iterations",
 ];
 
+/// The collinear-perpendicular Jacobi plane's preset: its home `L`, the window the preset opens on, and the two
+/// landmark values of `a`, which place a view and its lines, never what a stored bit means, so they are not hashed.
+const JACOBI_AC: [&str; 7] = [
+    "jacobi_ac_home_l",
+    "jacobi_ac_a_min",
+    "jacobi_ac_a_max",
+    "jacobi_ac_c_min",
+    "jacobi_ac_c_max",
+    "jacobi_ac_a_midpoint",
+    "jacobi_ac_a_collision",
+];
+
 /// The Chazy classifier's parameters (TASK-M7-35; chazy drill-down §3.3): the classifier is derived at read, so they
 /// decide no stored bit's meaning and are not hashed. `I_max`'s levels need no register entry: they are exact powers
 /// of two above the IC's `I_0`.
@@ -780,6 +792,7 @@ fn schema_version_hashes_the_registers_stored_bits_entries() {
                 || SCHEDULING.contains(&k.name)
                 || BLEND.contains(&k.name)
                 || CHAZY.contains(&k.name)
+                || JACOBI_AC.contains(&k.name)
                 || TRACE.contains(&k.name),
             "`{}` is neither a stored-bits entry nor a chart constant, so it is not hashed",
             k.name
@@ -885,6 +898,12 @@ fn schema_version_hashes_the_registers_stored_bits_entries() {
         assert!(
             REGISTER.iter().any(|k| k.name == name) && !STORED_BITS.contains(&name),
             "the scheduling unit `{name}` is not an unhashed register entry"
+        );
+    }
+    for name in JACOBI_AC {
+        assert!(
+            REGISTER.iter().any(|k| k.name == name) && !STORED_BITS.contains(&name),
+            "the Jacobi plane's preset constant `{name}` is not an unhashed register entry"
         );
     }
     for name in CHAZY {

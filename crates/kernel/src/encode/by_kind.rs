@@ -102,8 +102,8 @@ use crate::chart::invariant::{l_max, InvariantChart, InvariantLE, InvariantLK, W
 use crate::chart::mixed::{Coordinate, Quantity};
 use crate::chart::warp::AxisWarp;
 use crate::chart::{
-    ChartDecode, Constraint, Latent, MassRatio, MassSimplex, Mixed, ShapeMap, ShapeSphere,
-    ThirdBody,
+    ChartDecode, Constraint, JacobiAc, Latent, MassRatio, MassSimplex, Mixed, ShapeMap,
+    ShapeSphere, ThirdBody,
 };
 use crate::decode::config::{self, Config};
 use crate::decode::descriptor::pi_image;
@@ -807,6 +807,28 @@ where
             Coord::At((p[k] - (w(self.centre[k]) - h)) / (h + h))
         };
         [at(0), at(1)]
+    }
+}
+
+/// The collinear-perpendicular Jacobi plane: both axes kind 2, `a` in the configuration block and `c` in the momentum
+/// block, the state's `(a, c)` ([`crate::chart::jacobi_ac::coords_of`]) through the window's affine map. The held `L`,
+/// the equal masses, `η = 0` and the zero momenta along the line are [`encode_into`]'s comparison.
+impl<P: Copy> ByKind for JacobiAc<P>
+where
+    f64: From<P>,
+{
+    fn coords<S, R>(&self, e: &Encoded<R>) -> [Coord<R>; 2]
+    where
+        S: Selection,
+        R: LinkReal + PayloadReal + From<P>,
+    {
+        let w = <R as From<P>>::from;
+        let [a, c, _] = crate::chart::jacobi_ac::coords_of(&e.canonical.ic);
+        let at = |k: usize, x: R| {
+            let h = w(self.half[k]);
+            Coord::At((x - (w(self.centre[k]) - h)) / (h + h))
+        };
+        [at(0, a), at(1, c)]
     }
 }
 

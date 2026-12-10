@@ -29,7 +29,7 @@ use kernel::chart::mixed::{Coordinate, Quantity};
 use kernel::chart::physical::{AxisE, AxisK, AxisKE, AxisLz, AxisVirial, EnergyAxis};
 use kernel::chart::{
     BlockTouch, Burrau, BurrauThetaDeltaM, BurrauThetaK, BurrauThetaLz, Chart, EuclidPlane, FixedK,
-    InvariantLE, InvariantLK, Latent, Mapped, MassRatio, MassSimplex, Mixed, MixedEnergy,
+    InvariantLE, InvariantLK, JacobiAc, Latent, Mapped, MassRatio, MassSimplex, Mixed, MixedEnergy,
     MixedMassRatio, ShapeMap, ShapeSphere, SystemImage, ThirdBody,
 };
 
@@ -330,6 +330,45 @@ where
             }],
             system_image: SystemImage::Bijective,
             has_feasibility_boundary: true,
+            coupling: Coupling::none(),
+            annotation: false,
+        }
+    }
+}
+
+impl<P> Authored for JacobiAc<P>
+where
+    JacobiAc<P>: Chart,
+{
+    /// `a`, kind 2 in the configuration with the collinear line `η = 0` its residual; `c`, kind 2 in the momentum
+    /// block with the other three momentum DOF its residual (no momentum along the line, and the perpendicular
+    /// partner `d = L − ac` at the held `L`); equal masses held. Bijective on `a > 0`, the paper's half-line.
+    fn descriptor(&self) -> ChartDescriptor {
+        ChartDescriptor {
+            axes: [
+                AxisDescriptor::derived(
+                    "a",
+                    Block::Config,
+                    None,
+                    Residual {
+                        pins: 1,
+                        statement: "collinear: the third body on the line of the pair, η = 0",
+                    },
+                ),
+                AxisDescriptor::derived(
+                    "c",
+                    Block::Momentum,
+                    None,
+                    Residual {
+                        pins: 3,
+                        statement: "no momentum along the line, and d = L − ac at the held L",
+                    },
+                ),
+            ],
+            slice: frozen(|c| Block::of(c) == Block::Mass),
+            conventions: vec![],
+            system_image: SystemImage::Bijective,
+            has_feasibility_boundary: false,
             coupling: Coupling::none(),
             annotation: false,
         }
