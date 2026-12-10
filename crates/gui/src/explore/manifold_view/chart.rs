@@ -3,8 +3,8 @@
 //! and the chart's kind. A preset keeps the zoom; locked, it turns about the pin, as every basis edit does
 //! ([`super::about_the_pin`], §G4). A preset, or a basis edit, whose plane takes the slice normal moves it off the
 //! plane by the slice-axis rule in the same edit, a target following ([`super::plane_edit`]; R-459 G4). The shape
-//! sphere's projection selector and hemisphere toggle are REQ-GUI-161's, TASK-M8-06's: the mock's charts are all
-//! affine.
+//! sphere's projection selector is a later task's, and there is no hemisphere toggle (the chart is the whole sphere): the
+//! mock's charts are all affine.
 //!
 //! After Chart builder…, Save view as chart ([`super::saved`]): the preset selector's Saved group lists the saved charts
 //! under the presets, each with its provenance; while one is active the header shows its provenance, and the selector's
