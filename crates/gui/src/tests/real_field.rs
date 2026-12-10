@@ -499,23 +499,28 @@ mod tile_screen {
 
     /// The overlay's geometry. Pass criteria, written before the run: the tile's rectangle for view `[0, 0, 1, 1]` in a
     /// 200 × 100 window at `FIGURE` is x 75 to 175, y 31.25 to 81.25; a 320-point square of 32 texels at one pixel per
-    /// point has 31 lines each way, one of 256 texels (1.25 px) has none; a tile's label names its address and its state
-    /// (computed, from cache, computing, queued, failed), each state a name of its own; the summary names the tile
-    /// count, the texels of a tile and the cache.
+    /// point has 31 lines each way, one of 256 texels (1.25 px) has none; the address label names the level and the
+    /// cell; the cache label of a held tile names whether it was computed here or came from the cache, each state of
+    /// the overlay a label of its own, and a cell drawn from an ancestor says so; the summary names the tile count, the
+    /// texels of a tile and the cache.
     #[test]
     fn the_tile_overlay_is_where_the_tile_is() {
         use crate::explore::tile_overlay::{
-            grid_lines, screen_rect, state_name, summary, tile_label,
+            address_label, cache_label, grid_lines, rank_label, screen_rect, summary,
         };
         use crate::side::{OverlayTile, TileOverlay, TileState};
         use eframe::egui::{pos2, Rect};
+        use engine::tile::state::QuadState;
         use engine::tile::QuadAddress;
-        let overlay = |n, state| TileOverlay {
-            tiles: vec![OverlayTile {
-                rect: [0.0, 0.0, 1.0, 1.0],
-                address: QuadAddress::root(),
-                state,
-            }],
+        let tile = |state, quad, stale_from| OverlayTile {
+            rect: [0.0, 0.0, 1.0, 1.0],
+            address: QuadAddress::root(),
+            state,
+            quad,
+            stale_from,
+        };
+        let overlay = |n, state, quad| TileOverlay {
+            tiles: vec![tile(state, quad, None)],
             level: 0,
             n,
             cache: Default::default(),
@@ -535,48 +540,83 @@ mod tile_screen {
         assert_eq!(lines(32), (31, 31), "the grid of 32 texels");
         assert_eq!(lines(256), (0, 0), "no grid under six pixels a texel");
         let states = [
-            TileState::Computed,
-            TileState::FromCache,
-            TileState::Computing,
-            TileState::Queued,
-            TileState::Failed,
+            (TileState::Computed, QuadState::Held),
+            (TileState::FromCache, QuadState::Held),
+            (TileState::Computing, QuadState::InFlight),
+            (TileState::Queued, QuadState::Queued),
+            (TileState::Failed, QuadState::Failed),
         ];
-        let names: std::collections::HashSet<_> = states.map(state_name).into_iter().collect();
-        assert_eq!(names.len(), states.len(), "two states share a name");
+        let names: std::collections::HashSet<_> = states
+            .map(|(s, q)| cache_label(&tile(s, q, None)))
+            .into_iter()
+            .collect();
+        assert_eq!(names.len(), states.len(), "two states share a label");
+        assert_eq!(address_label(QuadAddress::root()), "L0 · 0/0");
+        assert_eq!(rank_label(0), "#1");
         assert_eq!(
-            tile_label(QuadAddress::root(), TileState::FromCache),
-            "0/0/0 · from cache"
+            cache_label(&tile(TileState::FromCache, QuadState::Held, None)),
+            "held · from cache"
         );
-        assert!(summary(&overlay(32, TileState::Computed), 10.0, 1.0)
-            .starts_with("1 tiles of 32×32 texels · level 0 · 10.0 px/texel"));
+        assert_eq!(
+            cache_label(&tile(
+                TileState::Queued,
+                QuadState::Queued,
+                Some(QuadAddress {
+                    level: -1,
+                    i: 0,
+                    j: 0
+                })
+            )),
+            "queued · stale draw from L-1"
+        );
+        assert!(summary(
+            &overlay(32, TileState::Computed, QuadState::Held),
+            10.0,
+            1.0
+        )
+        .starts_with("1 tiles of 32×32 texels · level 0 · 10.0 px/texel"));
         rejects("a grid at 1.25 px a texel", || {
             assert_eq!(lines(256), (255, 255), "the grid of 256 texels")
         });
         rejects("a label of the wrong state", || {
             assert_eq!(
-                tile_label(QuadAddress::root(), TileState::Computed),
-                "0/0/0 · from cache"
+                cache_label(&tile(TileState::Computed, QuadState::Held, None)),
+                "held · from cache"
             )
         });
     }
 }
 
-/// The tile lines are the line engine's. Pass criteria, written before the run: with "tile bounds" on, the overlay's
-/// lines (two tiles of 8 texels in a 400 × 200 window, the second half off the figure) come out of the engine's `build`
-/// as meshes, the texel grid's lines inside the figure (7 each way in the first tile) and a closed border of each, and labels reading each tile's address and state; with it
-/// off there are no lines; the part drawn by egui (the summary readout) puts no stroked line or rectangle on the
-/// screen. Each check also runs on an input it must reject.
+/// The tile lines are the line engine's, a toggle each. Pass criteria, written before the run: over two tiles of 8 texels
+/// in a 400 × 200 window (the second half off the figure, the first held, the second queued and drawn stale), a queue
+/// of one tile to compute (the second) and one cancelled (the first):
+/// - tile bounds alone gives one closed, unlabelled border for each tile (2);
+/// - the texel grid alone gives the texel lines inside the figure (14 in the first tile, 7 + 7 of the second's that
+///   are on the figure), none labelled;
+/// - tile labels alone gives one labelled mark for each tile (2), reading its level and address;
+/// - queue ranks alone gives one mark for the one tile to compute, reading `#1`;
+/// - cancelled tiles alone gives one closed border, reading its address and `cancelled`;
+/// - cache state alone gives one labelled mark for each tile (2), reading its state;
+/// - no two toggles give a line in common, all on gives exactly the lines of the six together, and none on gives none;
+/// - with no tile data there are no lines, with tile data but the toggle off there are none, and the lines go through
+///   the engine's `build` to a mesh and labels; the part drawn by egui (the summary readout) puts no stroked line or
+///   rectangle on the screen.
+///
+/// Each check also runs on an input it must reject: a toggle that shows another toggle's lines.
 mod tile_lines {
     use super::rejects;
     use crate::explore::tile_overlay::{
-        grid_lines, paint_summary, requests, screen_rect, tile_label,
+        address_label, cache_label, grid_lines, paint_summary, rank_label, requests, screen_rect,
+        Frame,
     };
     use crate::layout::Placement;
-    use crate::side::{OverlayTile, TileOverlay, TileState};
+    use crate::side::{OverlayTile, TileOverlay, TileQueue, TileState};
     use eframe::egui::{self, pos2, Rect, Shape};
-    use engine::render::lines::draw::build;
+    use engine::contract::render_state::Overlays;
+    use engine::render::lines::draw::{build, Request};
     use engine::render::lines::ink::Func;
     use engine::render::lines::model::Library;
+    use engine::tile::state::QuadState;
     use engine::tile::QuadAddress;
 
     const FIGURE: Placement = Placement {
@@ -584,16 +624,34 @@ mod tile_lines {
         half: [0.5, 1.0],
     };
 
+    fn address(i: i32) -> QuadAddress {
+        QuadAddress { level: 0, i, j: 0 }
+    }
+
+    const RECTS: [[f64; 4]; 2] = [[0.0, 0.0, 1.0, 1.0], [-1.0, 0.0, 0.0, 1.0]];
+
     fn overlay() -> TileOverlay {
-        let tile = |rect, i, state| OverlayTile {
+        let tile = |rect, i, state, quad, stale_from| OverlayTile {
             rect,
-            address: QuadAddress { level: 0, i, j: 0 },
+            address: address(i),
             state,
+            quad,
+            stale_from,
         };
         TileOverlay {
             tiles: vec![
-                tile([0.0, 0.0, 1.0, 1.0], 0, TileState::Computed),
-                tile([-1.0, 0.0, 0.0, 1.0], -1, TileState::Queued),
+                tile(RECTS[0], 0, TileState::Computed, QuadState::Held, None),
+                tile(
+                    RECTS[1],
+                    -1,
+                    TileState::Queued,
+                    QuadState::Queued,
+                    Some(QuadAddress {
+                        level: -1,
+                        i: -1,
+                        j: 0,
+                    }),
+                ),
             ],
             level: 0,
             n: 8,
@@ -601,20 +659,171 @@ mod tile_lines {
         }
     }
 
+    fn queue() -> TileQueue {
+        TileQueue {
+            ranked: vec![(address(-1), RECTS[1])],
+            cancelled: vec![(address(0), RECTS[0])],
+            in_flight: 0,
+        }
+    }
+
     fn window() -> Rect {
         Rect::from_min_max(pos2(0.0, 0.0), pos2(400.0, 200.0))
     }
 
-    fn lines(on: bool) -> Vec<engine::render::lines::draw::Request> {
+    /// The overlay set with only the toggle `i` of the six on, in the menu's order.
+    fn only(i: usize) -> Overlays {
+        let mut o = Overlays::default();
+        *crate::explore::overlays_menu::flag(&mut o, i) = true;
+        o
+    }
+
+    /// The lines for `overlays` over the two tiles and the queue.
+    fn lines(overlays: &Overlays) -> Vec<Request> {
+        let library = Library::default();
         requests(
-            on,
-            &Library::default(),
+            overlays,
             Some(&overlay()),
-            window(),
-            FIGURE,
-            window(),
-            1.0,
+            Some(&queue()),
+            &Frame {
+                library: &library,
+                window: window(),
+                placement: FIGURE,
+                clip: window(),
+                pixels_per_point: 1.0,
+            },
         )
+    }
+
+    /// A line as it is told apart from the others: its points, whether it closes, and its text.
+    type Print = (Vec<[i64; 2]>, bool, Option<String>);
+
+    fn print(r: &Request) -> Print {
+        let at = |p: &[f64; 2]| {
+            [
+                (p[0] * 1000.0).round() as i64,
+                (p[1] * 1000.0).round() as i64,
+            ]
+        };
+        (
+            r.line.points.iter().map(at).collect(),
+            r.line.closed,
+            r.text.clone(),
+        )
+    }
+
+    fn inside(rect: [f64; 4]) -> usize {
+        let (xs, ys) = grid_lines(screen_rect(rect, window(), FIGURE), 8, window(), 1.0);
+        xs.len() + ys.len()
+    }
+
+    /// The toggles of the six, in the menu's order, with the lines each gives over the fixture.
+    fn check_toggles(lines_of: &dyn Fn(&Overlays) -> Vec<Request>) {
+        let counts = [2, inside(RECTS[0]) + inside(RECTS[1]), 2, 1, 1, 2];
+        assert_eq!(inside(RECTS[0]), 14, "7 texel lines each way");
+        // The menu's order: tile bounds, texel grid, tile labels, queue ranks, cancelled tiles, cache state.
+        let mut seen: Vec<Print> = Vec::new();
+        for (i, want) in counts.into_iter().enumerate() {
+            let got = lines_of(&only(i));
+            assert_eq!(got.len(), want, "toggle {i} gives {} lines", got.len());
+            for r in &got {
+                let p = print(r);
+                assert!(!seen.contains(&p), "toggle {i} gives a line another gives");
+                seen.push(p);
+            }
+        }
+        let mut all = Overlays::default();
+        for i in 0..6 {
+            *crate::explore::overlays_menu::flag(&mut all, i) = true;
+        }
+        let got: Vec<Print> = lines_of(&all).iter().map(print).collect();
+        assert_eq!(got.len(), seen.len(), "all on is not the six together");
+        for p in &seen {
+            assert!(got.contains(p), "all on lacks a line of a toggle");
+        }
+        assert!(
+            lines_of(&Overlays::default()).is_empty(),
+            "a toggle off still shows lines"
+        );
+    }
+
+    #[test]
+    fn each_tile_toggle_gives_its_own_lines_and_no_other() {
+        check_toggles(&lines);
+        // Tile bounds that also draws the labels: the labels are another toggle's.
+        rejects("tile bounds drawing the labels", || {
+            check_toggles(&|o| {
+                lines(&Overlays {
+                    tile_labels: o.tile_labels || o.tile_bounds,
+                    ..o.clone()
+                })
+            })
+        });
+        // Cache state that leaves its lines off.
+        rejects("cache state drawing nothing", || {
+            check_toggles(&|o| {
+                lines(&Overlays {
+                    cache_state: false,
+                    ..o.clone()
+                })
+            })
+        });
+    }
+
+    #[test]
+    fn no_tile_data_is_no_tile_lines() {
+        let library = Library::default();
+        let frame = Frame {
+            library: &library,
+            window: window(),
+            placement: FIGURE,
+            clip: window(),
+            pixels_per_point: 1.0,
+        };
+        let mut all = Overlays::default();
+        for i in 0..6 {
+            *crate::explore::overlays_menu::flag(&mut all, i) = true;
+        }
+        assert!(requests(&all, None, None, &frame).is_empty());
+        assert!(!requests(&all, Some(&overlay()), None, &frame).is_empty());
+        rejects("lines with no tile data", || {
+            assert!(!requests(&all, None, None, &frame).is_empty())
+        });
+    }
+
+    fn check_through_the_engine(overlays: &Overlays) {
+        let reqs = lines(overlays);
+        assert!(!reqs.is_empty(), "no tile lines for the engine");
+        let measure = |t: &str, size: f64| [t.chars().count() as f64 * size * 0.6, size * 1.2];
+        let drawing = build(&reqs, &Func(|_| [0.1; 3]), &measure);
+        assert!(!drawing.items.is_empty(), "the engine drew no mesh");
+        let texts: Vec<&str> = drawing
+            .labels
+            .iter()
+            .map(|t| t.placed.text.as_str())
+            .collect();
+        let mut want = Vec::new();
+        for tile in &overlay().tiles {
+            want.push(address_label(tile.address));
+            want.push(cache_label(tile));
+        }
+        want.push(rank_label(0));
+        want.push(format!("{} · cancelled", address(0)));
+        for w in want {
+            assert!(texts.contains(&w.as_str()), "no label {w}: {texts:?}");
+        }
+    }
+
+    #[test]
+    fn the_tile_lines_are_drawn_by_the_line_engine() {
+        let mut all = Overlays::default();
+        for i in 0..6 {
+            *crate::explore::overlays_menu::flag(&mut all, i) = true;
+        }
+        check_through_the_engine(&all);
+        rejects("the toggles off, with no lines", || {
+            check_through_the_engine(&Overlays::default())
+        });
     }
 
     /// The strokes egui itself draws for `paint` over one frame: line segments, stroked paths and stroked rectangles.
@@ -634,53 +843,6 @@ mod tile_lines {
         }
         output.textures_delta.clear();
         output.shapes.iter().map(|c| count(&c.shape)).sum()
-    }
-
-    fn check_through_the_engine(on: bool) {
-        let reqs = lines(on);
-        assert!(!reqs.is_empty(), "no tile lines for the engine");
-        let measure = |t: &str, size: f64| [t.chars().count() as f64 * size * 0.6, size * 1.2];
-        let drawing = build(&reqs, &Func(|_| [0.1; 3]), &measure);
-        assert!(!drawing.items.is_empty(), "the engine drew no mesh");
-        let texts: Vec<&str> = drawing
-            .labels
-            .iter()
-            .map(|t| t.placed.text.as_str())
-            .collect();
-        for tile in &overlay().tiles {
-            let want = tile_label(tile.address, tile.state);
-            assert!(texts.contains(&want.as_str()), "no label {want}: {texts:?}");
-        }
-        let borders = reqs.iter().filter(|r| r.line.closed).count();
-        assert_eq!(borders, 2, "a closed border for each tile");
-        // The second tile is half off the figure: only its lines inside it are drawn.
-        let inside = |rect| {
-            let (xs, ys) = grid_lines(screen_rect(rect, window(), FIGURE), 8, window(), 1.0);
-            xs.len() + ys.len()
-        };
-        assert_eq!(inside([0.0, 0.0, 1.0, 1.0]), 14, "7 texel lines each way");
-        assert_eq!(
-            reqs.len() - borders,
-            inside([0.0, 0.0, 1.0, 1.0]) + inside([-1.0, 0.0, 0.0, 1.0]),
-            "the texel lines of the tiles"
-        );
-    }
-
-    #[test]
-    fn the_tile_lines_are_drawn_by_the_line_engine() {
-        check_through_the_engine(true);
-        rejects("the toggle off, with no lines", || {
-            check_through_the_engine(false)
-        });
-    }
-
-    #[test]
-    fn the_debug_toggle_shows_and_hides_the_tile_lines() {
-        assert!(!lines(true).is_empty(), "tile bounds on shows no lines");
-        assert!(lines(false).is_empty(), "tile bounds off still shows lines");
-        rejects("lines expected with the toggle off", || {
-            assert!(!lines(false).is_empty(), "tile bounds off shows no lines")
-        });
     }
 
     fn check_egui_draws_no_line(extra: bool) {

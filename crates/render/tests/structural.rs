@@ -9,8 +9,6 @@
 //!   mirror alike; each differs from `debug_invalid`'s hatch in pattern and in colours; and REQ-COL-055's no-collision
 //!   measurement, rerun with their colours, finds each farther from every palette entry than R-16's flat magenta
 //!   (`structural_styling_*`);
-//! - REQ-RENDER-024: `edge_line`'s pixel size reads `1 / cell size` across a cell edge, where §12.1's `fwidth(d)` reads
-//!   0 (`structural_edge_*`);
 //! - colour_composition §6: `s_impurity`'s ramp, the prelude's `ramp_magma`, reads the published magma table
 //!   (`structural_impurity_*`);
 //! - the CPU mirror the goldens hold the occupants to reads and computes as worked by hand (`structural_mirror_*`).
@@ -29,7 +27,6 @@ use validation::synthetic::simstate_words;
 use super::palettes;
 
 const CONTEXT: &str = include_str!("../shaders/wgsl/stain/context.wgsl");
-const EDGE_LINE: &str = include_str!("../shaders/wgsl/frag/recolour/edge_line.wgsl");
 const TINT: &str = include_str!("../shaders/wgsl/frag/recolour/fallback_tint.wgsl");
 const PENDING: &str = include_str!("../shaders/wgsl/frag/recolour/pending_hatch.wgsl");
 const S_STATE: &str = include_str!("../shaders/wgsl/frag/debug/s_state.wgsl");
@@ -406,74 +403,6 @@ negative_control!(
     })
 );
 
-// ── edge_line (REQ-RENDER-024) ──────────────────────────────────────────────────────────────────────────────────────
-
-/// `edge_line.wgsl`'s pixel size and §12.1's `fwidth(d)`, each drawn on a 4 × 1 target where an 8 px cell's edge
-/// falls inside a 2 × 2 block (cells from x = 1): the coverage at pixels 0 to 3, one channel each.
-const EDGE_ENTRY: &str = r"
-fn spec_edge_line(uv: vec2<f32>, width_px: f32) -> f32 {
-    let d = min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y));
-    let w = fwidth(d);
-    return 1.0 - smoothstep(0.0, w * width_px, d);
-}
-
-@fragment
-fn t_edge(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<u32> {
-    // Cells 8 px wide from x = 1, so the edge at x = 1 splits the block of pixels 0 and 1; v mid-cell.
-    let uv = vec2<f32>(fract((pos.x - 1.0) / 8.0), 0.5 + pos.y / 64.0);
-    return vec4<u32>(bitcast<u32>(edge_line(uv, 2.0)), bitcast<u32>(spec_edge_line(uv, 2.0)), 0u, 0u);
-}
-";
-
-/// The coverages at pixels 0 to 3 of [`EDGE_ENTRY`]'s line, built over `edge`'s functions: `(this, §12.1's)`.
-fn edge_coverages(h: &GpuHarness, edge: &str) -> Vec<(f32, f32)> {
-    let functions = &edge[..edge.find("fn recolour(").expect("the recolour")];
-    let source = format!("{functions}{EDGE_ENTRY}");
-    let kernel = h
-        .fragment(&source, "t_edge", &[], 4, 1)
-        .unwrap_or_else(|e| panic!("{e}"));
-    kernel
-        .draw(&[])
-        .unwrap_or_else(|e| panic!("{e}"))
-        .into_iter()
-        .map(|p| (f32::from_bits(p[0]), f32::from_bits(p[1])))
-        .collect()
-}
-
-/// Checks that across the cell edge between pixels 0 and 1, which share a 2 × 2 block, each pixel half a pixel from
-/// the edge is covered as `smoothstep` places it, 1 − smoothstep(0, 2, ½), where §12.1's `fwidth(d)` reads 0.
-fn check_straddle(got: &[(f32, f32)]) {
-    let want = 1.0 - mirror::smoothstep(0.0, 2.0, 0.5);
-    for (x, (cov, _)) in got.iter().enumerate().take(2) {
-        assert!(
-            (f64::from(*cov) - want).abs() < 1e-5,
-            "pixel {x}, ½ px from the edge, is covered {cov}, not {want}"
-        );
-    }
-    eprintln!(
-        "§12.1's fwidth(d) at the straddled edge: pixels 0 and 1 covered {} and {}",
-        got[0].1, got[1].1
-    );
-}
-
-#[test]
-fn structural_edge_line_reads_the_pixel_across_a_cell_edge() {
-    let h = GpuHarness::new().unwrap_or_else(|e| panic!("{e}"));
-    check_straddle(&edge_coverages(&h, EDGE_LINE));
-}
-
-negative_control!(
-    structural_edge_line_reads_the_pixel_across_a_cell_edge,
-    "§12.1's fwidth(d) leaves the straddled edge's pixels uncovered",
-    expected = "½ px from the edge, is covered",
-    {
-        let h = GpuHarness::new().unwrap_or_else(|e| panic!("{e}"));
-        let got = edge_coverages(&h, EDGE_LINE);
-        let spec: Vec<(f32, f32)> = got.iter().map(|&(_, s)| (s, s)).collect();
-        check_straddle(&spec);
-    }
-);
-
 // ── The s_impurity ramp ─────────────────────────────────────────────────────────────────────────────────────────────
 
 /// Checks that `stops`, the prelude's magma as the CPU mirror reads it, is the published table the palette measurement
@@ -652,43 +581,6 @@ fn check_mirror(words: &[u32]) {
         "s_depth absent"
     );
 
-    assert_eq!(
-        mirror::smoothstep(0.0, 2.0, 1.0),
-        0.5,
-        "smoothstep's middle"
-    );
-    assert_eq!(
-        mirror::smoothstep(0.0, 4.0, 1.0),
-        0.15625,
-        "smoothstep at a quarter"
-    );
-    assert_eq!(
-        mirror::smoothstep(1.0, 3.0, 2.5),
-        0.84375,
-        "smoothstep at three quarters, offset"
-    );
-    assert_eq!(mirror::smoothstep(0.0, 2.0, -1.0), 0.0, "smoothstep below");
-    assert_eq!(mirror::smoothstep(0.0, 2.0, 3.0), 1.0, "smoothstep above");
-    assert_eq!(
-        mirror::edge_line([0.5, 0.015625], 64.0, 2.0),
-        0.5,
-        "1 px from the bottom edge"
-    );
-    assert_eq!(
-        mirror::edge_line([0.984375, 0.5], 64.0, 2.0),
-        0.5,
-        "1 px from the right edge"
-    );
-    assert_eq!(
-        mirror::edge_line([0.5, 0.5], 64.0, 2.0),
-        0.0,
-        "the cell's middle"
-    );
-    assert_eq!(
-        mirror::edge_line([0.0078125, 0.5], 64.0, 2.0),
-        0.84375,
-        "half a pixel from the left edge"
-    );
     assert_eq!(
         mirror::mix([1.0, 0.0, 2.0], [3.0, 2.0, 0.0], 0.25),
         [1.5, 0.5, 1.5],

@@ -37,11 +37,14 @@ enum Cover {
     Preset(&'static str, fn() -> Result<StainGraph, GraphError>),
     /// A flag check of this file, by its test's name.
     Flag(&'static str),
+    /// A toggle of the overlay set (`engine::contract::render_state::Overlays`), by its field's name: lines of the line
+    /// engine's overlay pass, never a node of the stain graph.
+    Overlay(&'static str),
     /// Split off the M1 checklist: the requirement that holds it and the task that closes that requirement.
     Held(&'static str, &'static str),
 }
 
-use Cover::{Flag, Held, Preset, Views};
+use Cover::{Flag, Held, Overlay, Preset, Views};
 
 /// One row of Part 6's field-view table: the start of its view group, and its cells, each named as the row's text
 /// names it, with how it is ticked.
@@ -221,9 +224,9 @@ const COVERAGE: &[Row] = &[
     Row {
         group: "Structural overlays",
         cells: &[
-            ("quadtree boundaries", Views(&["recolour/edge_line"])),
-            // `edge_line`'s header: the leaf outlines are the quad boundaries of the quads drawn.
-            ("active leaf outlines", Views(&["recolour/edge_line"])),
+            ("quadtree boundaries", Overlay("tile_bounds")),
+            // The leaf outlines are the borders of the tiles drawn.
+            ("active leaf outlines", Overlay("tile_bounds")),
             ("fallback tint", Views(&["recolour/fallback_tint"])),
             ("pending hatch", Views(&["recolour/pending_hatch"])),
             // R-425.
@@ -309,6 +312,15 @@ fn check_coverage(contract: &str, rows: &[Row], ids: &[String], this: &str, _pla
                 Preset(name, stain) => {
                     stain().unwrap_or_else(|e| panic!("`{cell}`: the preset `{name}`: {e}"));
                 }
+                Overlay(toggle) => {
+                    let set =
+                        serde_json::to_value(engine::contract::render_state::Overlays::default())
+                            .expect("the overlay set");
+                    assert!(
+                        set.get(toggle).is_some(),
+                        "`{cell}`: the overlay set has no `{toggle}`"
+                    );
+                }
                 Flag(test) => assert!(
                     this.contains(&format!("#[test]\nfn {test}()")),
                     "`{cell}`: this file has no test `{test}`"
@@ -370,6 +382,56 @@ negative_control!(
             &root().join("plan"),
         );
     }
+);
+
+/// The rows of [`COVERAGE`] with the structural overlays row's cells replaced by `cells`.
+fn with_overlay_cells(cells: &'static [(&'static str, Cover)]) -> Vec<Row> {
+    COVERAGE
+        .iter()
+        .map(|r| Row {
+            group: r.group,
+            cells: if r.group == "Structural overlays" {
+                cells
+            } else {
+                r.cells
+            },
+        })
+        .collect()
+}
+
+/// The structural overlays row's two boundary cells are ticked by the overlay set's tile bounds, a toggle that exists.
+#[test]
+fn part6_boundary_cells_are_overlay_toggles() {
+    let overlay_cells: Vec<&str> = COVERAGE
+        .iter()
+        .flat_map(|r| r.cells)
+        .filter(|(_, c)| matches!(c, Overlay(_)))
+        .map(|(name, _)| *name)
+        .collect();
+    assert_eq!(
+        overlay_cells,
+        ["quadtree boundaries", "active leaf outlines"]
+    );
+    check_coverage(
+        &contract(),
+        &with_overlay_cells(&[("quadtree boundaries", Overlay("tile_bounds"))]),
+        &registry_ids(),
+        THIS,
+        &root().join("plan"),
+    );
+}
+
+negative_control!(
+    part6_boundary_cells_are_overlay_toggles,
+    "a boundary cell ticked by a toggle the overlay set does not have",
+    expected = "the overlay set has no `no_such_toggle`",
+    check_coverage(
+        &contract(),
+        &with_overlay_cells(&[("quadtree boundaries", Overlay("no_such_toggle"))]),
+        &registry_ids(),
+        THIS,
+        &root().join("plan"),
+    )
 );
 
 // ── The quad fields row's flags (R-424) ──────────────────────────────────────────────────────────────────────────

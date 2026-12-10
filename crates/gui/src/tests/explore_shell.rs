@@ -271,10 +271,14 @@ fn explore_shell_a_cut_breadcrumbs_accessible_name_is_whole() {
     let least = crate::layout::LEAST_WINDOW.map(|side| (side * 1.5).ceil() as u32);
     let mut h = Headless::new(least, 1.5);
     let _ = h.frame(&mut app, Vec::new());
+    let burrau = crate::explore::overlays_menu::TOGGLES
+        .iter()
+        .position(|(id, _)| *id == "ov_burrau_lattice")
+        .expect("the Burrau toggle");
     for key in [Key::Tab, Key::Enter, Key::ArrowRight, Key::ArrowRight]
         .into_iter()
         .chain([Key::ArrowRight, Key::Enter])
-        .chain([Key::ArrowDown; 11])
+        .chain(std::iter::repeat_n(Key::ArrowDown, burrau))
     {
         press(&mut h, &mut app, key, Modifiers::NONE);
     }

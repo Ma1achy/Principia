@@ -142,8 +142,10 @@ many are on; its lines groups (contour sets, axes) below the toggles, the all-li
 measured not to work, that pair's warning, the integrator contract's measured text (R-615, closing RQ-525: "the
 Problems panel" of R-561 is the status line and the Run window).
 
-**Overlays ▾** holds the toggles, grouped, each with an Alt+digit shortcut, plus **all off** and **save as default**:
-- Quadtree: tile bounds (the quad lines and boundaries).
+**Overlays ▾** holds the toggles, grouped, the first fifteen each with an Alt+digit shortcut (the five tile toggles after tile bounds have none), plus **all off** and **save as default**:
+- Quadtree (the Debug group's first entries): tile bounds (each tile's border, coloured by where the tile is, so a tile in flight is the
+  Computing colour), texel grid, tile labels (address and level), queue ranks, cancelled tiles, cache state (held, from the cache, drawn
+  stale from an ancestor). Each is lines of the overlay pass, never a node of the stain graph.
 - Debug: the diagnostics, each off by default: depth colouring, priority heatmap, `refine_flagged`, split / merge
   activity, substep density, substep-cap hits, NaN / invalid pixels, energy drift.
 - Chart: forbidden region (the chart's domain function, R-26), Burrau lattice (primitive triples), outline the
@@ -2498,8 +2500,10 @@ other is where the value comes from, and that alone decides what plumbing one ne
 | **2 · resident** | already on the GPU | sim shader, no new crossing | `QuadReduction` aggregates: depth, impurity, priority, coherence, valid-count |
 | **3 · scheduler verdict** | a CPU decision, nowhere else | tile debug shader: a small CPU→GPU buffer, read in the overlay pass | refine decision, dirty, resident, generation, budget, ancestor gap |
 
-**Tier 1.** Boundary-ness is a pure function of position within the quad, so the overlay pass draws it from `ctx.quad.uv`
-and `ctx.tile.uv` with no data source, no buffer and no CPU involvement:
+**Tier 1.** Boundary-ness is a pure function of position within the quad. Tile boundaries are drawn today as lines of
+the line engine (the Overlays menu's tile bounds, from the tiles' rectangles), never as a stain node; a shader that draws
+the boundaries of quads from `ctx.quad.uv` and `ctx.tile.uv` needs no data source, no buffer and no CPU involvement, and
+its core is:
 
 ```wgsl
 fn edge_line(uv: vec2<f32>, width_px: f32) -> f32 {
@@ -2510,12 +2514,11 @@ fn edge_line(uv: vec2<f32>, width_px: f32) -> f32 {
 ```
 
 `fwidth` converts a UV distance into a pixel distance, so a line is the same width at any quad size, depth and zoom.
-Thresholding UV directly (`u < 0.01`) would give fat borders on coarse quads and hairlines on deep ones. The shipped
-`edge_line` converts to pixels with `fwidth(uv)`, each derivative taken modulo the cell (`dpdx(uv) − round(dpdx(uv))`, and so
-for `dpdy`), and divides each axis's edge distance by its own pixel size before taking the nearer; don't use `fwidth(d)`
-there: `d` is equal on both sides of an edge that a 2 × 2 pixel block straddles, so it reads 0 and no line is drawn. The
-width is the line's full width across the edge at half coverage. The width, opacity, colour and level of each overlay are
-settings in the Overlays menu.
+Thresholding UV directly (`u < 0.01`) would give fat borders on coarse quads and hairlines on deep ones. Convert to
+pixels with `fwidth(uv)`, each derivative taken modulo the cell (`dpdx(uv) − round(dpdx(uv))`, and so for `dpdy`), and
+divide each axis's edge distance by its own pixel size before taking the nearer; don't use `fwidth(d)` there: `d` is
+equal on both sides of an edge that a 2 × 2 pixel block straddles, so it reads 0 and no line is drawn. The width is the
+line's full width across the edge at half coverage. The style of each overlay is set in the Overlays menu.
 
 The visible-set and locked/stale overlays are Tier 3 by this test: they are values attached to a quad, not functions of
 position within it. The fallback tint, pending hatch, "not yet" style, not-a-system background, forbidden hatch and the

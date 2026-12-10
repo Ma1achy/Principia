@@ -1012,7 +1012,7 @@ fn check_overlay_and_hover_messages(all: Overlays, at: [f64; 2]) {
         render(RenderField::Hover(Hover { at: Some(at) }), true),
         render(RenderField::Hover(Hover { at: None }), true),
     ]);
-    let names = "tile_bounds, depth_colouring, priority_heatmap, refine_flagged, split_merge_activity, \
+    let names = "tile_bounds, texel_grid, tile_labels, queue_ranks, cancelled_tiles, cache_state, depth_colouring, priority_heatmap, refine_flagged, split_merge_activity, \
                  substep_density, substep_cap_hits, nan_invalid_pixels, energy_drift, forbidden_region, grid, \
                  burrau_lattice, clamped_saturated, class_edges, t_end_contours";
     assert_eq!(
@@ -1029,6 +1029,11 @@ fn check_overlay_and_hover_messages(all: Overlays, at: [f64; 2]) {
 fn all_on() -> Overlays {
     Overlays {
         tile_bounds: true,
+        texel_grid: true,
+        tile_labels: true,
+        queue_ranks: true,
+        cancelled_tiles: true,
+        cache_state: true,
         depth_colouring: true,
         priority_heatmap: true,
         refine_flagged: true,
@@ -1050,10 +1055,15 @@ fn all_on() -> Overlays {
 fn store_logs_overlay_and_hover_edits() {
     check_overlay_and_hover_messages(all_on(), [0.25, 0.5]);
     // One overlay left off: its name is missing from the line.
-    for i in 0..15 {
+    for i in 0..20 {
         let mut one_off = all_on();
         let flags = [
             &mut one_off.tile_bounds,
+            &mut one_off.texel_grid,
+            &mut one_off.tile_labels,
+            &mut one_off.queue_ranks,
+            &mut one_off.cancelled_tiles,
+            &mut one_off.cache_state,
             &mut one_off.depth_colouring,
             &mut one_off.priority_heatmap,
             &mut one_off.refine_flagged,
@@ -1069,7 +1079,7 @@ fn store_logs_overlay_and_hover_edits() {
             &mut one_off.class_edges,
             &mut one_off.t_end_contours,
         ];
-        *flags.into_iter().nth(i).expect("fifteen") = false;
+        *flags.into_iter().nth(i).expect("twenty") = false;
         let failed =
             std::panic::catch_unwind(|| check_overlay_and_hover_messages(one_off, [0.25, 0.5]))
                 .is_err();

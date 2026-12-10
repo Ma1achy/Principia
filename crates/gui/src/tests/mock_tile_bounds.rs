@@ -1,5 +1,5 @@
-//! `mock_tile_bounds` (REQ-GUI-172; render_gui_spec §G2; R-69): Overlays ▾ holds the overlay set's fourteen toggles in
-//! their four groups, each with its Alt+digit; a toggle, by the menu, by Enter or by its shortcut, is one undoable
+//! `mock_tile_bounds` (render_gui_spec §G2): Overlays ▾ holds the overlay set's twenty toggles in
+//! their three groups, each with its Alt+digit where it has one; a toggle, by the menu, by Enter or by its shortcut, is one undoable
 //! `SetField` on `RenderState`'s overlay set; with tile bounds on, the mock draws its fake quads' bounds into its
 //! stand-in, and the GUI draws nothing over the figure; a pan moves the drawn bounds with the figure. Each check also
 //! runs on an input it must reject (R-176, through `rejects`).
@@ -81,8 +81,9 @@ fn mock_tile_bounds_toggle_is_one_setfield_on_the_overlay_set() {
         assert!(texts.iter().any(|t| t == heading), "the group {heading}");
     }
     for i in 0..TOGGLES.len() {
-        let label = shortcut_label(i);
-        assert!(texts.contains(&label), "the shortcut {label}");
+        if let Some(label) = shortcut_label(i) {
+            assert!(texts.contains(&label), "the shortcut {label}");
+        }
     }
     click(&mut h, &mut app, "tile bounds");
     let texts = frame_texts(&mut h, &mut app);
@@ -108,6 +109,36 @@ fn mock_tile_bounds_toggle_is_one_setfield_on_the_overlay_set() {
     );
 }
 
+/// Each of the six tile toggles, clicked in the menu, is one undoable `SetField` that turns on its flag alone, and undo
+/// turns it off again. Pass criterion, written before the run: after the click the overlay set is the default with that
+/// one flag on and the undo depth is 1; after undo the set is the default again. Control: a set that stays on after undo
+/// is rejected.
+#[test]
+fn mock_tile_toggles_round_trip_through_undo() {
+    for (i, (id, label)) in TOGGLES.iter().enumerate().take(6) {
+        let (mut app, mut h) = fresh();
+        let from = app.console().len();
+        click(&mut h, &mut app, "Overlays ▾ 0");
+        click(&mut h, &mut app, label);
+        let _ = frame_texts(&mut h, &mut app);
+        let on = toggled(&Overlays::default(), i);
+        assert_eq!(app.snapshot().render.overlays, on, "{}", id);
+        assert_eq!(app.snapshot().history.undo_depth, 1, "{}", id);
+        assert_eq!(overlay_lines(&app, from).len(), 1, "{}", id);
+        app.undo();
+        let _ = frame_texts(&mut h, &mut app);
+        assert_eq!(
+            app.snapshot().render.overlays,
+            Overlays::default(),
+            "undo turns {} off",
+            id
+        );
+        rejects("a toggle that survives undo", || {
+            assert_eq!(app.snapshot().render.overlays, on)
+        });
+    }
+}
+
 #[test]
 fn mock_tile_bounds_menu_entries_act() {
     // Each toggle flips its own flag and only it.
@@ -127,7 +158,7 @@ fn mock_tile_bounds_menu_entries_act() {
     for i in 0..TOGGLES.len() {
         all = toggled(&all, i);
     }
-    assert_eq!(count_on(&all), 15);
+    assert_eq!(count_on(&all), 20);
     let mut actions = Actions::default();
     activate(ALL_OFF.0, &all, &mut actions);
     assert_eq!(actions.overlays, Some(Overlays::default()), "all off");
@@ -146,13 +177,13 @@ fn mock_tile_bounds_menu_entries_act() {
         activate(TOGGLES[0].0, &Overlays::default(), &mut actions);
         assert!(actions.overlays.unwrap().depth_colouring)
     });
-    // There is no sixteenth flag.
+    // There is no twenty-first flag.
     let past = std::panic::catch_unwind(|| {
         let mut o = Overlays::default();
         *flag(&mut o, TOGGLES.len()) = true;
     });
-    assert!(past.is_err(), "flag 15 exists");
-    // The groups hold the fifteen: nine, four and two.
+    assert!(past.is_err(), "flag 20 exists");
+    // The groups hold the twenty: fourteen, four and two.
     assert_eq!(GROUPS.iter().map(|(_, n)| n).sum::<usize>(), TOGGLES.len());
     // Save as default keeps the set, and all off through the menu clears it in one SetField.
     let (mut app, mut h) = fresh();
@@ -298,16 +329,34 @@ fn key(key: Key, modifiers: Modifiers, repeat: bool) -> Event {
 
 #[test]
 fn mock_tile_bounds_shortcuts_toggle_in_order() {
-    for (i, (k, shift)) in SHORTCUT_KEYS.iter().enumerate() {
-        let modifiers = if *shift { ALT | Modifiers::SHIFT } else { ALT };
-        assert_eq!(shortcut_of(*k, modifiers), Some(i), "{}", shortcut_label(i));
-        let other = if *shift { ALT } else { ALT | Modifiers::SHIFT };
-        assert_ne!(shortcut_of(*k, other), Some(i), "Shift chooses the group");
+    let with: Vec<usize> = (0..SHORTCUT_KEYS.len())
+        .filter(|i| SHORTCUT_KEYS[*i].is_some())
+        .collect();
+    assert_eq!(with.len(), 15, "fifteen toggles have a shortcut");
+    for (i, (k, shift)) in SHORTCUT_KEYS
+        .iter()
+        .enumerate()
+        .filter_map(|(i, s)| s.map(|s| (i, s)))
+    {
+        let modifiers = if shift { ALT | Modifiers::SHIFT } else { ALT };
+        assert_eq!(
+            shortcut_of(k, modifiers),
+            Some(i),
+            "{:?}",
+            shortcut_label(i)
+        );
+        let other = if shift { ALT } else { ALT | Modifiers::SHIFT };
+        assert_ne!(shortcut_of(k, other), Some(i), "Shift chooses the group");
     }
-    assert_eq!(shortcut_label(0), "Alt+1");
-    assert_eq!(shortcut_label(9), "Alt+0");
-    assert_eq!(shortcut_label(10), "Alt+Shift+1");
-    assert_eq!(shortcut_label(14), "Alt+Shift+5");
+    // The five tile toggles after tile bounds have none; the others keep the digits they had.
+    for (i, (id, _)) in TOGGLES.iter().enumerate().take(6).skip(1) {
+        assert_eq!(shortcut_label(i), None, "{id}");
+    }
+    assert_eq!(shortcut_label(0).as_deref(), Some("Alt+1"));
+    assert_eq!(shortcut_label(6).as_deref(), Some("Alt+2"));
+    assert_eq!(shortcut_label(14).as_deref(), Some("Alt+0"));
+    assert_eq!(shortcut_label(15).as_deref(), Some("Alt+Shift+1"));
+    assert_eq!(shortcut_label(19).as_deref(), Some("Alt+Shift+5"));
     for modifiers in [
         NONE,
         Modifiers::CTRL | ALT,
@@ -336,9 +385,9 @@ fn mock_tile_bounds_shortcuts_toggle_in_order() {
         key(Key::Num5, ALT | Modifiers::SHIFT, false),
         Event::Text("¡".into()),
     ];
-    assert_eq!(shortcut_presses(&events), [0, 14]);
+    assert_eq!(shortcut_presses(&events), [0, 19]);
     rejects("a repeat that toggles", || {
-        assert_eq!(shortcut_presses(&events), [0, 1, 14])
+        assert_eq!(shortcut_presses(&events), [0, 6, 19])
     });
     // In the app: Alt+1 turns tile bounds on, one SetField; Alt+Shift+5 the t_end contours.
     let (mut app, mut h) = fresh();
@@ -1471,6 +1520,11 @@ mod time_and_tiles {
     const G2_GROUPS: [&[&str]; 3] = [
         &[
             "tile bounds",
+            "texel grid",
+            "tile address",
+            "queue rank",
+            "cancelled tiles",
+            "cache state",
             "depth colouring",
             "priority heatmap",
             "refine_flagged",
@@ -1495,7 +1549,7 @@ mod time_and_tiles {
         norm(a).contains(&norm(b))
     }
 
-    /// The menu's texts, top to bottom, hold §G2's fourteen toggles in order and in their three groups (a heading before
+    /// The menu's texts, top to bottom, hold §G2's twenty toggles in order and in their three groups (a heading before
     /// each group), then all off and save as default.
     fn check_menu(texts: &[String]) {
         let mut pos = 0;

@@ -8,7 +8,7 @@
 use engine::contract::stain::assembled::{assemble, Tier};
 use engine::presets::{self, CoordinateMode};
 use engine::stain::StainGraph;
-use engine::structural::{self, Level};
+use engine::structural;
 use validation::golden_scene::{render_stain, row_scene, scene, showcase, Colouring, Scene};
 use validation::gpu::GpuHarness;
 use validation::negative_control;
@@ -45,13 +45,6 @@ fn graphs() -> Vec<(String, StainGraph)> {
     );
     for id in structural::VIEWS {
         push(format!("structural/{id}"), structural::view(id));
-    }
-    for (name, level) in [
-        ("quad", Level::Quad),
-        ("tile", Level::Tile),
-        ("both", Level::Both),
-    ] {
-        push(format!("boundaries/{name}"), structural::boundaries(level));
     }
     for e in engine::contract::stain::assembled::library().unwrap_or_else(|e| panic!("{e}")) {
         if let Some(g) = e.graph {
@@ -95,19 +88,23 @@ negative_control!(
     "a preset whose graph has one parameter changed no longer matches its pin",
     expected = "a preset's code moved",
     {
-        let mut g = structural::boundaries(Level::Quad).expect("boundaries");
-        let lines = g
-            .nodes()
-            .find(|n| n.occupant == engine::stain::Occupant::Named("edge_line".into()))
-            .map(|n| n.id)
-            .expect("the boundary lines");
-        g.set_param(lines, "level", vec![2.0]).expect("param");
+        // A view with a recolour appended is not the view that was pinned.
+        let mut g = structural::view("s_state").expect("a view");
+        structural::overlay(
+            &mut g,
+            engine::stain::Occupant::Named("fallback_tint".into()),
+        )
+        .expect("an overlay");
         let stored = std::fs::read_to_string(FILE).expect("the pin file");
         let pinned = stored
             .lines()
-            .find(|l| l.starts_with("boundaries/quad "))
-            .expect("the quad pin");
-        assert_eq!(pinned, line("boundaries/quad", &g), "a preset's code moved");
+            .find(|l| l.starts_with("structural/s_state "))
+            .expect("the view's pin");
+        assert_eq!(
+            pinned,
+            line("structural/s_state", &g),
+            "a preset's code moved"
+        );
     }
 );
 

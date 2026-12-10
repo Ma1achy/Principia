@@ -14,7 +14,7 @@ use engine::tile::planner::{Delivery, JobId, Request, TileSource};
 use crate::clock::time::Instant;
 
 /// What a frame spends on the field, of the 16.7 ms a 60 Hz page has: the rest is the page's own.
-// The plan is unclear here (it names no share); chose 10 ms because the controls stay under a frame of lag.
+// 10 ms keeps the controls under a frame of lag.
 pub const FRAME_BUDGET: Duration = Duration::from_millis(10);
 
 /// The share of the first frame, before any has been timed.

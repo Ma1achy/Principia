@@ -160,8 +160,6 @@ Presentation registry debug/word/symbol_at_k: 57f28f6b067c0bc7 nodes [0] inputs 
 Debug registry debug/word/symbol_at_k: f95579dc699289ec nodes [0] inputs [(1, 0)] uniforms [] fields []
 Presentation registry debug/word/truncated: 872d1bd234873d2f nodes [0] inputs [(1, 0)] uniforms [] fields []
 Debug registry debug/word/truncated: a9254b009d3f58a8 nodes [0] inputs [(1, 0)] uniforms [] fields []
-Presentation registry recolour/edge_line: 206563c774afc0c9 nodes [] inputs [(2, 0)] uniforms [] fields []
-Debug registry recolour/edge_line: 669ccc06c8fa2153 nodes [] inputs [(2, 0)] uniforms [] fields []
 Presentation registry recolour/fallback_tint: 9d4e7f111f27e373 nodes [] inputs [(2, 0)] uniforms [] fields []
 Debug registry recolour/fallback_tint: 0e0e61b93debfa33 nodes [] inputs [(2, 0)] uniforms [] fields []
 Presentation registry recolour/field_styles: 1e2df7d56e9bee34 nodes [] inputs [(2, 0)] uniforms [] fields []
