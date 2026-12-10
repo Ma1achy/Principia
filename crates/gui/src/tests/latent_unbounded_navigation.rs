@@ -10,9 +10,9 @@
 //! which has a square to leave, tells a clamped chart from an unbounded one.
 
 use eframe::egui::{self, Event, Key, Modifiers, MouseWheelUnit, PointerButton};
+use engine::chart_preview::{Chart, MassSimplex, ValidationResult};
 use engine::contract::sim_config::Plane;
 use engine::field::Marcher;
-use kernel::chart::{Chart, MassSimplex, ValidationResult};
 
 use super::mock_manifold_resets::{step, Rig};
 use super::mock_manifold_view::type_at;

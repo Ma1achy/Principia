@@ -18,10 +18,8 @@
 
 use kernel::chart::invariant::Invariant;
 use kernel::chart::mixed::{Alpha, Quantity, ZMu1};
-pub use kernel::chart::Constraint;
-use kernel::chart::{
-    Chart, EuclidPlane, InvariantLE, Latent as LatentChart, Mixed, ValidationResult,
-};
+pub use kernel::chart::{Chart, Constraint, MassSimplex, ValidationResult};
+use kernel::chart::{EuclidPlane, InvariantLE, Latent as LatentChart, Mixed};
 use kernel::generated::links::Defaults;
 use ledger::constants::{
     BURRAU_VIEW_HALF, EUCLID_M_MAX, EUCLID_M_MIN, EUCLID_NU_MAX, EUCLID_NU_MIN, GAMMA_K, K_MAX,
