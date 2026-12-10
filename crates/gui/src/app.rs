@@ -2255,6 +2255,8 @@ impl<S: EngineSide> App<S> {
             foveation: self.windows.run.foveation,
             focus_weight: self.windows.run.focus_weight,
             stand_in: self.windows.run.stand_in,
+            motion: self.windows.run.motion,
+            time: ctx.input(|i| i.time),
         });
         self.side.show_span(drawn.span);
         let background = clear_colour(&ctx.global_style().visuals).to_array();

@@ -2621,3 +2621,161 @@ validation::negative_control!(
     expected = "the filled cell is not the ancestor's texel",
     check_fill(true)
 );
+
+// --- Motion --------------------------------------------------------------------------------------------------------
+
+use super::motion::{coarse_cover, prefetch_rect, Motion, MotionSettings};
+
+fn check_gesture(settings: MotionSettings) {
+    let mut motion = Motion::new(settings);
+    let view = [0.0, 0.0, 1.0, 1.0];
+    assert!(
+        !motion.observe(0.0, view).moving,
+        "a camera not yet seen is at rest"
+    );
+    let g = motion.observe(0.1, [0.1, 0.0, 1.1, 1.0]);
+    assert!(g.moving, "a view that changed is not in a gesture");
+    assert!(
+        (g.velocity[0] - 1.0).abs() < 1e-9 && g.velocity[1] == 0.0,
+        "the velocity is a tenth of a view in a tenth of a second"
+    );
+    let held = [0.1, 0.0, 1.1, 1.0];
+    assert!(
+        motion.observe(0.1 + settings.debounce * 0.5, held).moving,
+        "the gesture ended before the debounce"
+    );
+    let rested = motion.observe(0.1 + settings.debounce * 1.5, held);
+    assert!(!rested.moving, "the gesture never ended");
+    assert_eq!(rested.velocity, [0.0; 2], "a rested view has a velocity");
+}
+
+#[test]
+fn a_gesture_lasts_until_the_view_holds_still_for_the_debounce() {
+    check_gesture(MotionSettings::default());
+}
+
+#[cfg(feature = "controls")]
+validation::negative_control!(
+    a_gesture_lasts_until_the_view_holds_still_for_the_debounce,
+    "no debounce",
+    expected = "a view that changed is not in a gesture",
+    check_gesture(MotionSettings {
+        debounce: 0.0,
+        ..MotionSettings::default()
+    })
+);
+
+fn check_cover(offset: i32) {
+    let cells: Vec<QuadAddress> = (0..4)
+        .flat_map(|j| (0..4).map(move |i| lvl(2, i, j)))
+        .collect();
+    let cover = coarse_cover(&cells, offset);
+    assert_eq!(
+        cover,
+        vec![lvl(0, 0, 0)],
+        "sixteen level-2 cells are one root's cover two levels up"
+    );
+    let finer = coarse_cover(&cells, 1);
+    assert_eq!(finer.len(), 4, "one level up is a quarter of the cells");
+    assert!(
+        finer.iter().all(|c| c.level == 1),
+        "the cover is of the level asked for"
+    );
+}
+
+#[test]
+fn the_cover_in_motion_is_the_cells_ancestors_each_once() {
+    check_cover(2);
+}
+
+#[cfg(feature = "controls")]
+validation::negative_control!(
+    the_cover_in_motion_is_the_cells_ancestors_each_once,
+    "no levels up",
+    expected = "sixteen level-2 cells are one root's cover two levels up",
+    check_cover(0)
+);
+
+fn check_prefetch(lookahead: f64) {
+    let view = [0.0, 0.0, 1.0, 1.0];
+    let ahead = prefetch_rect(view, [2.0, -1.0], lookahead, 2.0);
+    assert_eq!(
+        ahead,
+        [0.0, -0.5, 1.0 + 1.0, 1.0],
+        "the view reaches along its velocity and no further behind"
+    );
+    assert_eq!(
+        prefetch_rect(view, [0.0; 2], lookahead, 2.0),
+        view,
+        "a view at rest is its own prefetch"
+    );
+}
+
+#[test]
+fn the_prefetch_reaches_along_the_velocity() {
+    check_prefetch(0.5);
+}
+
+#[cfg(feature = "controls")]
+validation::negative_control!(
+    the_prefetch_reaches_along_the_velocity,
+    "no look ahead",
+    expected = "the view reaches along its velocity and no further behind",
+    check_prefetch(0.0)
+);
+
+fn check_instant_pair(min_interval: f64) {
+    let mut motion = Motion::new(MotionSettings {
+        min_interval,
+        ..MotionSettings::default()
+    });
+    motion.observe(0.0, [0.0, 0.0, 1.0, 1.0]);
+    let first = motion.observe(0.1, [0.1, 0.0, 1.1, 1.0]);
+    assert!(
+        (first.velocity[0] - 1.0).abs() < 1e-12,
+        "a tenth of a unit in a tenth of a second is one unit a second"
+    );
+    // The view changes again at the same instant: that is no velocity, and the last one stands.
+    let again = motion.observe(0.1, [0.2, 0.0, 1.2, 1.0]);
+    assert!(again.moving, "the change is still a gesture");
+    assert_eq!(
+        again.velocity, first.velocity,
+        "two views at one instant give no runaway velocity"
+    );
+}
+
+#[test]
+fn two_views_at_one_instant_give_no_velocity() {
+    check_instant_pair(MotionSettings::default().min_interval);
+}
+
+#[cfg(feature = "controls")]
+validation::negative_control!(
+    two_views_at_one_instant_give_no_velocity,
+    "every interval gives a velocity",
+    expected = "two views at one instant give no runaway velocity",
+    check_instant_pair(0.0)
+);
+
+fn check_reach(reach: f64) {
+    let view = [0.0, 0.0, 1.0, 1.0];
+    let ahead = prefetch_rect(view, [1e6, -1e6], 0.5, reach);
+    assert_eq!(
+        ahead,
+        [0.0, -2.0, 3.0, 1.0],
+        "the prefetch reaches two view widths at most"
+    );
+}
+
+#[test]
+fn the_prefetch_stays_within_a_few_view_widths() {
+    check_reach(MotionSettings::default().reach);
+}
+
+#[cfg(feature = "controls")]
+validation::negative_control!(
+    the_prefetch_stays_within_a_few_view_widths,
+    "no reach limit",
+    expected = "the prefetch reaches two view widths at most",
+    check_reach(f64::INFINITY)
+);

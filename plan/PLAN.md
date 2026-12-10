@@ -382,7 +382,7 @@ table.
 - Checkerboard in the frame loop: live set only, render resolution, three-state control, dt ceiling (TASK-M5-23)
 - Loop hygiene: never wait, the planner's per-frame submit budget and its focus stop, background priority,
   backgrounding (TASK-M5-24). The per-frame budget and the in-flight limit are built; the rest is not
-- The two-regime scheduler: in-motion coarse cover, debounce and the backdrop reference (TASK-M5-25)
+- The two-regime scheduler: in-motion coarse cover, debounce and the backdrop reference (TASK-M5-25). The gesture, the debounce, the coarse cover and the prefetch are built (`engine::tile::motion`); the backdrop reference is not
 - Compositor: the stale backdrop, blur as the one signal, never blank (TASK-M5-26)
 - No compile on the gesture path: the variant set as built, loaded on first use, and a lint that fails if a gesture handler reaches pipeline creation (TASK-M5-27)
 - The frame record, percentiles and the bounded telemetry file (TASK-M5-28)
