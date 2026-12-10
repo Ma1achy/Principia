@@ -158,8 +158,8 @@ computed axes. Every chart is a registered map. Each piece lands with its contro
 - Named L ≠ 0 outcome presets: one on the (L_z, E) chart and one on the latent or mass-simplex chart at a fixed
   L ≠ 0, each showing outcome, escaper and t_end per pixel, with the escape criterion in its provenance
   (TASK-M2-113)
-- The prin-rs and principia-ii charts as named presets in the switcher: config_stability, config_basin, shape,
-  prho, plambda and shape_pl, their constants from principia-ii's frag.glsl (MU_MAX = 5, Q_MAX = 2) and their
+- The prin-rs charts as named presets in the switcher: config_stability, config_basin, shape,
+  prho, plambda and shape_pl, their constants from prin-rs's reference/glsl_port.py (MU_MAX = 5, Q_MAX = 2) and their
   windows from prin-rs's Chart::default_half (TASK-M2-114)
 - An extreme-mass-ratio preset: a log mass-ratio chart, through the existing log warp on the mass-ratio axis,
   reaching the near-restricted limit past the latent chart's e⁵ cap and the mass simplex's 10⁻⁴ floor, covering

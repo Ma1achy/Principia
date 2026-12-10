@@ -1646,3 +1646,82 @@ fn a_pinch_out_zooms_in_by_the_octaves_of_its_factor() {
         assert_eq!(wheel_octaves(&[eframe::egui::Event::Zoom(1.0)]), 1.0)
     });
 }
+
+mod reference_picker {
+    //! The picker's group of prin-rs charts, and a latent preset picked from one of them.
+    //!
+    //! **Criteria, fixed before the first run.**
+    //! - Picking a reference preset sends one command; written onto the key it leaves the key on that preset
+    //!   (`reference::of` names it, its chart id the preset's), and sets the horizon where the preset sets one
+    //!   (`config_stability`: 50).
+    //! - Picking a latent preset (`z_α × z_β`) with the key on the reference chart sends the chart edit to `Latent`
+    //!   before the plane edit, so the picked plane is read as the latent chart reads it; from the latent chart it sends
+    //!   the plane edit alone.
+    //!
+    //! Controls (through `rejects`): the same check on a key the pick was not written onto, and on a key whose chart
+    //!   was left on the reference chart.
+    use super::*;
+    use crate::explore::manifold_view::chart::{pick_preset, pick_reference};
+    use crate::tests::support::state;
+    use engine::chart_authoring::reference;
+    use engine::contract::sim_config::{ChartId, SimConfig};
+    use engine::contract::store::write_sim;
+
+    /// `sim` after the commands `out` holds, each edit written in order.
+    fn written(mut sim: SimConfig, out: &Out) -> SimConfig {
+        for field in out.commands.iter().flatten().chain(&out.edits) {
+            if let Edit::Sim(edit) = &field.edit {
+                write_sim(&mut sim, edit.clone());
+            }
+        }
+        sim
+    }
+
+    fn check_reference_pick(name: &str, after: &SimConfig) {
+        let preset = reference::preset(name).expect("a preset");
+        assert_eq!(
+            reference::of(after).map(|p| p.name),
+            Some(preset.name),
+            "the key is not on {name}"
+        );
+        assert_eq!(after.chart.id, preset.chart_id(), "{name}'s chart");
+        if let Some(o) = preset.overrides {
+            assert_eq!(after.horizon.t, o.horizon, "{name}'s horizon");
+        }
+    }
+
+    #[test]
+    fn picking_a_reference_preset_puts_the_key_on_it() {
+        for preset in reference::presets() {
+            let before = state(0.0).0;
+            let (mut scratch, mut out) = (Scratch::default(), Out::default());
+            pick_reference(&before, &preset, &mut scratch, &mut out);
+            assert_eq!(out.commands.len(), 1, "{}: one command", preset.name);
+            check_reference_pick(preset.name, &written(before, &out));
+        }
+        let unpicked = state(0.0).0;
+        rejects("a key the pick was not written onto", || {
+            check_reference_pick("shape", &unpicked)
+        });
+    }
+
+    fn picked_latent_from(sim: SimConfig) -> SimConfig {
+        let (mut scratch, mut out) = (Scratch::default(), Out::default());
+        pick_preset(&sim, 0, &mut scratch, &mut out);
+        written(sim, &out)
+    }
+
+    #[test]
+    fn a_latent_preset_picked_off_the_reference_chart_is_read_as_latent() {
+        let mut on_reference = state(0.0).0;
+        on_reference.chart.id = ChartId::PrincipiaII;
+        assert_eq!(picked_latent_from(on_reference).chart.id, ChartId::Latent);
+        let latent = state(0.0).0;
+        assert_eq!(picked_latent_from(latent).chart.id, ChartId::Latent);
+        rejects("a key left on the reference chart", || {
+            let mut left = state(0.0).0;
+            left.chart.id = ChartId::PrincipiaII;
+            assert_eq!(left.chart.id, ChartId::Latent);
+        });
+    }
+}

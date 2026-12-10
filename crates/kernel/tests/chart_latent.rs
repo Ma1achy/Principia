@@ -1506,12 +1506,12 @@ mod chart_trait {
 }
 
 mod principia_ii_chart {
-    //! The principia-ii chart (`kernel::chart::principia_ii`): the plane in the original app's and prin-rs's latent
+    //! The principia-ii chart (`kernel::chart::principia_ii`): the plane in prin-rs's reference port's latent
     //! coordinates, decoded through this crate's default links by the conversion at the controls.
     //!
     //! **The criteria, fixed before the first run.** Slots below are this decoder's: `(α, β, q0…q3, μ₁, μ₂)`.
     //! - `principia_ii_matches_reference_decode`: at each of the eight reference points (prin-rs
-    //!   `reference/glsl_port.py`, a NumPy port of the original's `decodeIC`, at prin-rs `57a7f5e`, run in f64; the
+    //!   `reference/glsl_port.py`, a NumPy port of the reference shader's `decodeIC`, at prin-rs `57a7f5e`, run in f64; the
     //!   ten-slot input is mapped `z′₀ ← glsl[1]`, `z′₁ ← glsl[0]`, the dead slots dropped, so the two angles are
     //!   swapped back), the chart's decode at `(½, ½)` of the plane `z₀′ = z′`, `q = 0` agrees with the reference's masses,
     //!   positions and momenta to `1e-12` at f64 and `3e-5` at f32 (positions and momenta are O(1)). Controls: the same
@@ -1533,7 +1533,7 @@ mod principia_ii_chart {
     use kernel::chart::PrincipiaII;
     use kernel::encode;
 
-    /// One reference point: `(name, ten-slot z in the original's order, masses, positions, momenta)`.
+    /// One reference point: `(name, ten-slot z in the port's order, masses, positions, momenta)`.
     type Point = (
         &'static str,
         [f64; 10],
@@ -1666,7 +1666,7 @@ mod principia_ii_chart {
         ),
     ];
 
-    /// The ten-slot `z` of the original's order as this decoder's eight controls.
+    /// The ten-slot `z` of the port's order as this decoder's eight controls.
     fn spec(g: [f64; 10]) -> [f64; 8] {
         [g[1], g[0], g[4], g[5], g[6], g[7], g[8], g[9]]
     }
@@ -1835,7 +1835,7 @@ mod principia_ii_chart {
     );
 
     /// The plane through `z₀′` with directions `q₁′ = e₁ + e₄` (`β` with `p_λx`) and `q₂′ = e₀ + e₅` (`α` with
-    /// `p_λy`), the original's `shape_pl` in this decoder's slots; `crossed` pairs `α` with `p_λx` instead.
+    /// `p_λy`), prin-rs's `shape_pl` pairing in this decoder's slots; `crossed` pairs `α` with `p_λx` instead.
     fn shape_pl_plane<R: P + kernel::chart::principia_ii::Held>(crossed: bool) -> PrincipiaII<R> {
         let e = |i: usize| {
             let mut v = [0.0; 8];

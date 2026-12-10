@@ -47,8 +47,8 @@ pub fn links_tooltip(links: &engine::contract::sim_config::Links) -> String {
 
 /// The picker's heading over the outcome presets.
 pub const OUTCOME_GROUP: &str = "Outcome presets (L ≠ 0)";
-/// The picker's group of the original app's and prin-rs's charts.
-pub const REFERENCE_GROUP: &str = "prin-rs and principia-ii charts";
+/// The picker's group of prin-rs's charts.
+pub const REFERENCE_GROUP: &str = "prin-rs charts";
 /// The label of the held `L_z` row.
 pub const HELD_LABEL: &str = "held L_z";
 /// The label of the free-fall plane's masses row, which stands where the held `L_z` row is.
@@ -146,25 +146,39 @@ pub fn pick_reference(
 /// differs from the active links sends the pin with it, one command, one history entry, and posts a notice.
 pub fn pick_preset(sim: &SimConfig, preset: usize, scratch: &mut Scratch, out: &mut Out) {
     let edit = preset_edit(sim, View::read(sim), preset);
+    // The presets' planes are in the latent chart's coordinates: off the reference chart, whose own they are not.
+    let to_latent = (sim.chart.id == ChartId::PrincipiaII).then(|| SetField {
+        edit: engine::contract::set_field::Edit::Sim(engine::contract::set_field::SimField::Chart(
+            engine::contract::sim_config::Chart {
+                id: ChartId::Latent,
+                ..sim.chart.clone()
+            },
+        )),
+        no_history: false,
+    });
     let name = preset_name(preset);
     let pin = saved::pinned(
         scratch.charts.preset_pins.get(&name),
         &sim.links,
         &format!("Preset '{name}'"),
     );
+    let mut edits: Vec<SetField> = to_latent.into_iter().collect();
+    edits.push(edit);
     if scratch.charts.is_marked() {
-        let mut command = agreeing(about_the_pin(vec![edit], sim), sim);
+        let mut command = agreeing(about_the_pin(edits, sim), sim);
         if let Some((links, notice)) = pin {
             command.push(links);
             out.notices.push(notice);
         }
         out.chart = Some(Switch::Leave(command));
     } else if let Some((links, notice)) = pin {
-        let mut command = agreeing(about_the_pin(vec![edit], sim), sim);
+        let mut command = agreeing(about_the_pin(edits, sim), sim);
         command.push(links);
         out.send_command(command);
         out.notices.push(notice);
-    } else {
+    } else if edits.len() > 1 {
+        out.send_command(edits);
+    } else if let Some(edit) = edits.pop() {
         out.edit(edit, None, scratch);
     }
 }
@@ -243,7 +257,10 @@ pub fn show(ui: &mut Ui, section: Rect, h: f32, clip: Rect, panel: &mut Panel<'_
     let mut row1 = row_ui(ui, row(section, h, 1));
     row1.add_sized([LABEL_W, h], egui::Label::new("preset"));
     selector(&mut row1, clip, panel);
-    if panel.snapshot.sim.chart.id != ChartId::Latent {
+    if !matches!(
+        panel.snapshot.sim.chart.id,
+        ChartId::Latent | ChartId::PrincipiaII
+    ) {
         outcome_rows(ui, section, h, panel);
     } else {
         basis_rows(ui, section, h, clip, panel);
@@ -485,7 +502,7 @@ fn picker(
         (false, Some(p)) => p.name().to_owned(),
         (false, None) if sim.chart.id == ChartId::PrincipiaII => reference_on
             .as_ref()
-            .map_or("prin-rs and principia-ii plane", |p| p.name)
+            .map_or("prin-rs plane", |p| p.name)
             .to_owned(),
         (false, None) => "chart off the presets".to_owned(),
         (true, _) => charts.label(sim).map_or_else(|| view.name(), str::to_owned),

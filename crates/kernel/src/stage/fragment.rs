@@ -300,7 +300,7 @@ pub fn decode_jacobi_ac_defaults(
     decode_at::<JacobiAc<f32>, Defaults>(uniforms, words);
 }
 
-/// The fragment's decode of the reference plane, the original app's and prin-rs's latent coordinates ([`decode_at`]).
+/// The fragment's decode of the reference plane, prin-rs's reference port's latent coordinates ([`decode_at`]).
 #[cfg(any(not(target_arch = "spirv"), feature = "base"))]
 #[spirv(compute(threads(1)))]
 pub fn decode_principia_ii_defaults(

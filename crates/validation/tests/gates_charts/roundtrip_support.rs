@@ -322,11 +322,12 @@ negative_control!(
 
 // ── The registry ─────────────────────────────────────────────────────────────────────────────────────────────────
 
-/// The registry: its seventeen keys in chart_reference §5.1's order, each a chart of its type that decodes, the key
+/// The registry: its keys in chart_reference §5.1's order, each a chart of its type that decodes, the key
 /// its own; no chart for an unknown key.
 fn check_registry(listed: Vec<&'static str>) {
     let want = [
         ("latent", "Latent"),
+        ("principia_ii", "PrincipiaII"),
         ("shape_sphere", "ShapeSphere"),
         ("shape_sphere_exponential", "ShapeSphere"),
         ("burrau", "Burrau"),
@@ -404,7 +405,7 @@ type Pin = (&'static str, [f64; 3], [[f64; 2]; 3], [[f64; 2]; 3]);
 /// `burrau_theta_k`, `burrau_theta_lz`, `invariant_le`, `invariant_lk`, `mixed_energy` and `mapped_invariant_lk` are
 /// now the expansion seed's, `vᵢ = (ω·J + λ)·rᵢ`; their masses, positions, `K` and `L_z` are unchanged, and the
 /// measurement was redone (`cargo xtask gate encode-eps-phys`, every input its expected outcome).
-const PINS: [Pin; 19] = [
+const PINS: [Pin; 20] = [
     (
         "latent",
         [0.6272664253929692, 0.21246580628066192, 0.16026776832636883],
@@ -416,6 +417,22 @@ const PINS: [Pin; 19] = [
         [
             [-1.146663749315629, -0.002265705973316212],
             [0.8488936820689928, -1.0859884917338185],
+            [0.2977700672466361, 1.0882541977071347],
+        ],
+    ),
+    (
+        // The oblique plane `latent` holds, read as prin-rs's reference latent coordinates: decoded by
+        // `reference/glsl_port.py` (prin-rs 57a7f5e, f64) at the same `(u, v)`, not by this crate.
+        "principia_ii",
+        [0.4814477180452704, 0.27838506824614384, 0.2401672137085856],
+        [
+            [-0.7403757182321552, -0.3465965181984094],
+            [1.1171441145771697, -0.3465965181984094],
+            [0.18926796359810955, 1.0965501663401518],
+        ],
+        [
+            [-1.1129083517089036, 0.12109945789443388],
+            [0.8151382844622675, -1.2093536556015685],
             [0.2977700672466361, 1.0882541977071347],
         ],
     ),

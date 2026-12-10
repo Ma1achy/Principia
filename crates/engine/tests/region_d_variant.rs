@@ -10,8 +10,8 @@
 //!   uniform is the chart's own, bit for bit, at every pixel of a 32 × 32 lattice over the window; every pixel below
 //!   `η = 0`, half the lattice, keeps `λ̃_y < 0`.
 //!
-//! - `region_d_variant_in_registry`: the third-body chart is the last entry of `kernel::chart::REGISTRY`, so what reads
-//!   a chart by its registry name finds it: the path's kernel map (index 11, after every earlier chart's), the edge
+//! - `region_d_variant_in_registry`: the third-body chart is an entry of `kernel::chart::REGISTRY`, so what reads
+//!   a chart by its registry name finds it: the path's kernel map (its index in the registry), the edge
 //!   table (all four edges affine, clamp offered), and a saved curved chart whose parent is its index reads back and
 //!   names no parent for a chart that is not it (refused, never a panic); the composition of the pair with no chart
 //!   supplied is still `NoChart`.
@@ -154,9 +154,12 @@ fn check_in_registry(name: &'static str) {
     assert_eq!(
         map,
         Ok(KernelMap {
-            registry: REGISTRY.len() as u32 - 1
+            registry: REGISTRY
+                .iter()
+                .position(|n| *n == NAME)
+                .expect("the registry names the third-body chart") as u32
         }),
-        "{name} has no kernel map at the registry's end"
+        "{name} has no kernel map at the third-body chart's registry index"
     );
     let row = declared(name).unwrap_or_else(|| panic!("{name} has no edge row"));
     for edge in row.iter().flatten() {
@@ -217,7 +220,7 @@ fn region_d_variant_in_registry() {
 negative_control!(
     region_d_variant_in_registry,
     "the name of a chart the registry does not hold",
-    expected = "has no kernel map at the registry's end",
+    expected = "has no kernel map at the third-body chart's registry index",
     check_in_registry("BurrauLattice")
 );
 

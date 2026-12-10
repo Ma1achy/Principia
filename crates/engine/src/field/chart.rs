@@ -59,7 +59,7 @@ pub enum Held {
     MassSimplex(MassSimplex<f32>),
     /// The third-body plane at rest.
     ThirdBody(ThirdBody<f32>),
-    /// The reference plane: the key's plane read in the original app's and prin-rs's coordinates.
+    /// The reference plane: the key's plane read in prin-rs's reference port's coordinates.
     PrincipiaII(PrincipiaII<f32>),
 }
 

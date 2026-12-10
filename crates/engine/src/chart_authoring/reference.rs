@@ -1,30 +1,31 @@
-//! The prin-rs and principia-ii charts as named presets: `config_stability`, `config_basin`, `shape`, `prho`, `plambda`
-//! and `shape_pl`, each a plane `z₀ + (2s − 1)·q₁ + (2t − 1)·q₂` of the eight latent coordinates, its window baked into
-//! `z₀` and `q` (the view's pan and zoom edit them as they edit any latent plane), and the chart that decodes it.
+//! The prin-rs charts as named presets: `config_stability`, `config_basin`, `shape`, `prho`, `plambda` and `shape_pl`,
+//! each a plane `z₀ + (2s − 1)·q₁ + (2t − 1)·q₂` of the eight latent coordinates, its window baked into `z₀` and `q` (the
+//! view's pan and zoom edit them as they edit any latent plane), and the chart that decodes it.
 //!
-//! **Slots** are this decoder's: `(z_α, z_β, z_q0…z_q3, z_μ1, z_μ2)`. The original app's ten slots are `z0 = β`, `z1 = α`,
+//! **Sources.** Public prin-rs at `57a7f5e` only: `reference/glsl_port.py` for the decode (its links and constants
+//! `μ_max = 5`, `q_max = 2`, `α_min = 0.05`), `src/grid.rs` for each preset's plane and window (`preset_shape`,
+//! `preset_prho`, `preset_plambda`, `preset_shape_pl`, `config_stability`, `config_basin`, `Chart::default_half`).
+//!
+//! **Slots** are this decoder's: `(z_α, z_β, z_q0…z_q3, z_μ1, z_μ2)`. The reference port's ten slots are `z0 = β`, `z1 = α`,
 //! `z2, z3` dead, `z4, z5 = p_ρ`, `z6, z7 = p_λ`, `z8, z9 = μ₁, μ₂`; the two angles are swapped on the way in and each
-//! partner goes with its coordinate (the one place it matters is `shape_pl`: `β` with `p_λx`, `α` with `p_λy`).
+//! partner goes with its coordinate (the one place it matters is `shape_pl`: `α` with `p_λy`, `β` with `p_λx`).
 //!
-//! **Which chart decodes a plane.** The original's links differ from this crate's defaults in `α`, `β` and the masses
+//! **Which chart decodes a plane.** The port's links differ from this crate's defaults in `α`, `β` and the masses
 //! ([`kernel::chart::principia_ii`]), so a plane that sweeps one of them is [`Basis::PrincipiaII`], its coordinates the
-//! original's; decoded as plain latent coordinates it would be another system. `prho` and `plambda` sweep momenta only,
+//! port's; decoded as plain latent coordinates it would be another system. `prho` and `plambda` sweep momenta only,
 //! whose link is the same, and sit at `z₀ = 0`, which every link decodes to the equilateral triangle at equal masses: they
 //! are [`Basis::Latent`].
 //!
-//! **Orientation** (the first axis is horizontal): the original's `q₁` is horizontal, so `shape` is `β` across and `α`
-//! up; prin-rs's own `preset_shape` is `(α, β)`, the transpose, and its `shape_pl` is `(e_α + e_pλy, e_β + e_pλx)`, the
-//! same pairing with the axes exchanged. The presets follow the original (the names come from it). Both saved
-//! configuration slices have `β` across and `α` up in both.
+//! **Orientation** (the first axis is horizontal): prin-rs's. `shape` is `α` across and `β` up, `shape_pl` is
+//! `(e_α + e_pλy, e_β + e_pλx)`, and the two saved configuration slices have `β` across and `α` up.
 //!
 //! **Windows.** The latent presets span `±`[`REFERENCE_LATENT_HALF`] along each basis vector, `z = z₀ + u·q̂₁ + v·q̂₂`,
-//! `u, v ∈ [−3, 3]`, `q̂` as the original defines it (`shape_pl`'s are the sums, norm `√2`, not normalised). The two
-//! configuration slices carry prin-rs's window rule exactly: centre `2·pan − 1 + zoom`, half-width `zoom`, in units of the
-//! basis `mag·ê`. prin-rs flags that rule, a lower-left-corner reading of `pan`, as possibly a defect and keeps it; so
-//! does this.
+//! `u, v ∈ [−3, 3]` (`shape_pl`'s are the sums, norm `√2`, not normalised). The two configuration slices carry prin-rs's
+//! window rule exactly: centre `2·pan − 1 + zoom`, half-width `zoom`, in units of the basis `mag·ê`. prin-rs flags that
+//! rule, a lower-left-corner reading of `pan`, as possibly a defect and keeps it; so does this.
 //!
 //! **Not carried.** The collision radius `r_coll` and the escape distance `r_esc` of the two configuration slices are
-//! recorded in their provenance: neither is a sim-key field, and the original's escape rule is not this crate's.
+//! recorded in their provenance: neither is a sim-key field, and prin-rs's escape rule is not this crate's.
 
 use crate::contract::set_field::SimField;
 use crate::contract::sim_config::{Chart, ChartId, Horizon, Latent, Plane, SimConfig, Window};
@@ -45,7 +46,7 @@ pub const P_LAMBDA: usize = Coordinate::ZQ2 as usize;
 pub enum Basis {
     /// The latent chart, `kernel::chart::Latent`.
     Latent,
-    /// The original's coordinates, `kernel::chart::PrincipiaII`.
+    /// The reference port's coordinates, `kernel::chart::PrincipiaII`.
     PrincipiaII,
 }
 
@@ -65,7 +66,7 @@ pub struct Preset {
     pub basis: Basis,
     /// `z₀, q₁, q₂`, the window baked in, in `basis`'s coordinates.
     pub plane: Plane,
-    /// What the horizontal and vertical axes are, in the original's words.
+    /// What the horizontal and vertical axes are.
     pub axes: [&'static str; 2],
     /// The sim-key values the preset sets, where it sets any.
     pub overrides: Option<Overrides>,
@@ -95,7 +96,7 @@ fn latent_plane(h: Latent, v: Latent) -> Plane {
     }
 }
 
-/// The original's saved Config-chart slice from its own ten-slot `z₀`, `zoom`, `pan` and `mag`: `z₀` moved to the
+/// prin-rs's saved Config-chart slice from its own ten-slot `z₀`, `zoom`, `pan` and `mag`: `z₀` moved to the
 /// window's centre `2·pan − 1 + zoom` along `mag·ê_β` (horizontal) and `mag·ê_α` (vertical), `q` the half-width `zoom`.
 fn config_slice(z_glsl: [f64; 10], zoom: f64, pan: [f64; 2], mag: f64) -> Plane {
     let mut z0 = [
@@ -153,12 +154,11 @@ pub fn presets() -> [Preset; 6] {
         Preset {
             name: "shape",
             basis: Basis::PrincipiaII,
-            plane: latent_plane(e(BETA), e(ALPHA)),
-            axes: ["β", "α"],
+            plane: latent_plane(e(ALPHA), e(BETA)),
+            axes: ["α", "β"],
             overrides: None,
             provenance: &[
-                "principia-ii state.ts shape: q₁ = e_β, q₂ = e_α; window ±3 (prin-rs Chart::default_half)",
-                "prin-rs preset_shape is (α, β): the transpose",
+                "prin-rs 57a7f5e src/grid.rs preset_shape: q₁ = e_α, q₂ = e_β; window ±3 (Chart::default_half)",
             ],
         },
         Preset {
@@ -168,7 +168,7 @@ pub fn presets() -> [Preset; 6] {
             axes: ["p_ρx", "p_ρy"],
             overrides: None,
             provenance: &[
-                "principia-ii state.ts prho: q₁ = e_p_ρx, q₂ = e_p_ρy; window ±3",
+                "prin-rs 57a7f5e src/grid.rs preset_prho: q₁ = e_p_ρx, q₂ = e_p_ρy; window ±3",
                 "constant configuration: every pixel one triangle released at another velocity",
             ],
         },
@@ -179,19 +179,18 @@ pub fn presets() -> [Preset; 6] {
             axes: ["p_λx", "p_λy"],
             overrides: None,
             provenance: &[
-                "principia-ii state.ts plambda: q₁ = e_p_λx, q₂ = e_p_λy; window ±3",
+                "prin-rs 57a7f5e src/grid.rs preset_plambda: q₁ = e_p_λx, q₂ = e_p_λy; window ±3",
                 "constant configuration: every pixel one triangle released at another velocity",
             ],
         },
         Preset {
             name: "shape_pl",
             basis: Basis::PrincipiaII,
-            plane: latent_plane(plus(e(BETA), e(P_LAMBDA)), plus(e(ALPHA), e(P_LAMBDA + 1))),
-            axes: ["β + p_λx", "α + p_λy"],
+            plane: latent_plane(plus(e(ALPHA), e(P_LAMBDA + 1)), plus(e(BETA), e(P_LAMBDA))),
+            axes: ["α + p_λy", "β + p_λx"],
             overrides: None,
             provenance: &[
-                "principia-ii state.ts shape_pl: q₁ = e_β + e_p_λx, q₂ = e_α + e_p_λy, each of norm √2; window ±3",
-                "prin-rs preset_shape_pl is (e_α + e_p_λy, e_β + e_p_λx): the same pairing, axes exchanged",
+                "prin-rs 57a7f5e src/grid.rs preset_shape_pl: q₁ = e_α + e_p_λy, q₂ = e_β + e_p_λx, each of norm √2; window ±3",
             ],
         },
     ]
@@ -257,12 +256,11 @@ mod tests {
 
     /// Each preset decoded by prin-rs itself (commit 57a7f5e, `decode_state` on its own `Chart` of the same name) at two
     /// points `(u, v)` of the view, `u` along the first axis: the three masses, the six positions and the six momenta.
-    /// prin-rs's `shape` and `shape_pl` take `(α, β)`, so its coordinates are this table's `(v, u)`.
     const PRIN_RS: [(&str, f64, f64, [f64; 15]); 12] = [
         (
             "shape",
-            0.2,
             0.7,
+            0.2,
             [
                 0.3333333333333333,
                 0.3333333333333333,
@@ -327,8 +325,8 @@ mod tests {
         ),
         (
             "shape_pl",
-            0.2,
             0.7,
+            0.2,
             [
                 0.3333333333333333,
                 0.3333333333333333,
@@ -393,8 +391,8 @@ mod tests {
         ),
         (
             "shape",
-            0.85,
             0.35,
+            0.85,
             [
                 0.3333333333333333,
                 0.3333333333333333,
@@ -459,8 +457,8 @@ mod tests {
         ),
         (
             "shape_pl",
-            0.85,
             0.35,
+            0.85,
             [
                 0.3333333333333333,
                 0.3333333333333333,
@@ -592,20 +590,20 @@ mod tests {
 
     validation::negative_control!(
         presets_decode_as_prin_rs_does_the_partners,
-        "shape_pl's partners crossed: q₁ = e_β + e_p_λy and q₂ = e_α + e_p_λx",
+        "shape_pl's partners crossed: q₁ = e_α + e_p_λx and q₂ = e_β + e_p_λy",
         expected = "is not prin-rs's",
         matches_prin_rs(|n| edited(n, |p| {
             if n == "shape_pl" {
                 let half = REFERENCE_LATENT_HALF.number();
-                p.plane.q1 = plus(basis(BETA, half), basis(P_LAMBDA + 1, half));
-                p.plane.q2 = plus(basis(ALPHA, half), basis(P_LAMBDA, half));
+                p.plane.q1 = plus(basis(ALPHA, half), basis(P_LAMBDA, half));
+                p.plane.q2 = plus(basis(BETA, half), basis(P_LAMBDA + 1, half));
             }
         }))
     );
 
     validation::negative_control!(
         presets_decode_as_prin_rs_does_the_basis,
-        "the original's coordinates read as plain latent ones",
+        "the reference port's coordinates read as plain latent ones",
         expected = "is not prin-rs's",
         matches_prin_rs(|n| edited(n, |p| p.basis = Basis::Latent))
     );
@@ -742,7 +740,7 @@ mod tests {
 
     validation::negative_control!(
         presets_round_trip,
-        "the original's coordinates read back as plain latent ones: the encode is by the wrong chart's links",
+        "the reference port's coordinates read back as plain latent ones: the encode is by the wrong chart's links",
         expected = "comes back at",
         round_trip(|_| Basis::Latent)
     );

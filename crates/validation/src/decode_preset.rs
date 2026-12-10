@@ -108,10 +108,11 @@ pub fn uniforms(chart: DecodeChart) -> DecodeUniforms {
             }
             .uniform()
         }
-        // The `config_stability` preset's plane: the reference's coordinates, its saved configuration slice.
+        // The `shape` preset's plane: prin-rs's reference coordinates, its shape slice. (`config_stability` is flat enough
+        // that no quad finds a cell clear of a rounding tie.)
         DecodeChart::PrincipiaII => {
-            let plane = engine::chart_authoring::reference::preset("config_stability")
-                .expect("the config_stability preset")
+            let plane = engine::chart_authoring::reference::preset("shape")
+                .expect("the shape preset")
                 .plane;
             let n = |v: [f64; 8]| v.map(|x| x as f32);
             PrincipiaII {

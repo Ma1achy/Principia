@@ -1,4 +1,4 @@
-//! `PrincipiaII { z0, q1, q2 }`: the latent plane of the original app and of prin-rs, held in their
+//! `PrincipiaII { z0, q1, q2 }`: the latent plane of prin-rs's reference port, held in its
 //! coordinates and decoded here.
 //!
 //! **The plane.** `z′(u, v) = z₀ + (2u − 1)·q₁ + (2v − 1)·q₂`, affine in the reference's own latent coordinates
