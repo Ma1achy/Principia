@@ -537,7 +537,15 @@ mod outcome_presets {
             "L* moved"
         );
         for p in Preset::ALL {
-            assert_eq!(p.window(), Window::SQUARE, "{} window moved", p.id());
+            let window = match p {
+                Preset::FreeFall => Window {
+                    centre: [0.0; 2],
+                    half: [1.5; 2],
+                },
+                _ => Window::SQUARE,
+            };
+            assert_eq!(p.window(), window, "{} window moved", p.id());
+            assert_eq!(p.sim().chart.window, window, "{} key window moved", p.id());
             assert_eq!(p.horizon(), 50.0, "{} horizon moved", p.id());
             assert!(p.stop_on_escape(), "{} no longer stops on escape", p.id());
             let sim = p.sim();
@@ -557,6 +565,10 @@ mod outcome_presets {
             Preset::RotatingSimplex.sim().chart.id,
             ChartId::MassSimplex { .. }
         ));
+        assert!(matches!(
+            Preset::FreeFall.chart(),
+            PresetChart::ThirdBody(_)
+        ));
     }
 
     #[test]
@@ -569,6 +581,240 @@ mod outcome_presets {
         "a held L* moved from the preset's is not the preset's",
         expected = "L* moved",
         check_pins(0.192_450_09, 0.5)
+    );
+
+    // Pass criteria for the free-fall preset, written before the run.
+    // - **The key names the chosen masses.** The preset opens at equal masses: its key's chart id is exactly
+    //   `ChartId::third_body([1, 1, 1])`, its window is ±1.5 about the origin and it holds no `L_z`. For the ratio 3:4:5
+    //   (`masses_edit`) the id is `ThirdBody { masses: [3/12, 4/12, 5/12] }` bit for bit, and `Preset::of` reads the key
+    //   as the free-fall preset at any masses. Control: an id rebuilt from the held f32 chart (`SliceChart::id`),
+    //   which normalises the widened f32 masses again, is not the key's.
+    // - **One system is one key.** 3:4:5 and 6:8:10 give equal sim keys. Control: masses stored as typed.
+    // - **The masses of a key that is not a system are refused.** A zero, negative, NaN or f32-subnormal mass makes no
+    //   edit. Control: an accepted mass of 1e-60 (a ratio the f32 chart cannot hold).
+    // - **The preset is a field.** Its key marches 8 × 8 samples with none failing to decode. Control: masses stored as
+    //   typed are refused by the field.
+
+    fn free_fall_key(ratio: [f64; 3], spelling: Spelling) -> SimConfig {
+        use engine::contract::set_field::SimField;
+        let base = Preset::FreeFall.sim();
+        let SimField::Chart(chart) =
+            engine::outcome_presets::masses_edit(&base, ratio).expect("a ratio of positive masses")
+        else {
+            panic!("the masses edit is not a chart edit");
+        };
+        let id = match spelling {
+            Spelling::Key => chart.id,
+            Spelling::AsTyped => ChartId::ThirdBody { masses: ratio },
+            Spelling::HeldF32 => {
+                use engine::first_slice::SliceChart;
+                let ChartId::ThirdBody { masses } = chart.id else {
+                    panic!("not the free-fall plane");
+                };
+                engine::field::chart::third_body(masses).id()
+            }
+        };
+        SimConfig {
+            chart: engine::contract::sim_config::Chart { id, ..chart },
+            ..base
+        }
+    }
+
+    /// How the key's masses are written: the key's own, or a spelling only a control uses.
+    #[derive(Clone, Copy)]
+    #[cfg_attr(not(feature = "controls"), allow(dead_code))]
+    enum Spelling {
+        Key,
+        AsTyped,
+        HeldF32,
+    }
+
+    fn check_free_fall_key(spelling: Spelling) {
+        let open = Preset::FreeFall.sim();
+        assert_eq!(
+            open.chart.id,
+            ChartId::third_body([1.0; 3]).expect("masses"),
+            "the preset does not open at equal masses"
+        );
+        assert_eq!(open.chart.lz_star, None, "the free-fall plane holds an L_z");
+        let key = free_fall_key([3.0, 4.0, 5.0], spelling);
+        let want = ChartId::ThirdBody {
+            masses: [3.0 / 12.0, 4.0 / 12.0, 5.0 / 12.0],
+        };
+        let (ChartId::ThirdBody { masses: got }, ChartId::ThirdBody { masses: want }) =
+            (key.chart.id, want)
+        else {
+            panic!("the key is not the free-fall plane");
+        };
+        assert_eq!(
+            got.map(f64::to_bits),
+            want.map(f64::to_bits),
+            "the key's masses are not the chosen 3:4:5"
+        );
+        assert_eq!(
+            key.chart.window,
+            Preset::FreeFall.window(),
+            "the window moved"
+        );
+        assert_eq!(
+            Preset::of(&key),
+            Some(Preset::FreeFall),
+            "the key is not read as the free-fall preset"
+        );
+    }
+
+    #[test]
+    fn the_free_fall_preset_names_the_chosen_masses() {
+        check_free_fall_key(Spelling::Key);
+    }
+
+    negative_control!(
+        the_free_fall_preset_names_the_chosen_masses,
+        "the id rebuilt from the held f32 chart",
+        expected = "the key's masses are not the chosen 3:4:5",
+        check_free_fall_key(Spelling::HeldF32)
+    );
+
+    fn check_one_key(spelling: Spelling) {
+        assert_eq!(
+            free_fall_key([3.0, 4.0, 5.0], spelling),
+            free_fall_key([6.0, 8.0, 10.0], spelling),
+            "two spellings of one system are two keys"
+        );
+    }
+
+    #[test]
+    fn the_free_fall_masses_ratio_is_one_key() {
+        check_one_key(Spelling::Key);
+    }
+
+    negative_control!(
+        the_free_fall_masses_ratio_is_one_key,
+        "masses stored as typed",
+        expected = "two spellings of one system are two keys",
+        check_one_key(Spelling::AsTyped)
+    );
+
+    // Pass criterion, written before the run: `masses_edit` refuses a zero, a negative, a NaN and a 1e-60 mass. The
+    // last is a valid f64 key (`ChartId::third_body` alone accepts it) that the f32 chart cannot hold, so only
+    // `masses_edit`'s own check refuses it. Control: the same masses through `ChartId::third_body` alone, which makes a
+    // key out of 1e-60.
+    fn check_refusals(by_id_alone: bool) {
+        let base = Preset::FreeFall.sim();
+        let edit = |r: [f64; 3]| {
+            if by_id_alone {
+                engine::contract::sim_config::ChartId::third_body(r).is_some()
+            } else {
+                engine::outcome_presets::masses_edit(&base, r).is_some()
+            }
+        };
+        for bad in [
+            [1.0, 0.0, 1.0],
+            [1.0, -1.0, 1.0],
+            [1.0, f64::NAN, 1.0],
+            [1.0, 1e-60, 1.0],
+        ] {
+            assert!(!edit(bad), "the masses {bad:?} made a key");
+        }
+    }
+
+    #[test]
+    fn free_fall_masses_that_are_no_system_are_refused() {
+        check_refusals(false);
+    }
+
+    negative_control!(
+        free_fall_masses_that_are_no_system_are_refused,
+        "the id alone, which holds a mass of 1e-60",
+        expected = "made a key",
+        check_refusals(true)
+    );
+
+    fn check_free_fall_field(spelling: Spelling) {
+        let key = free_fall_key([3.0, 4.0, 5.0], spelling);
+        let st = stored(&key, 8);
+        assert!(
+            st.field
+                .outcomes
+                .iter()
+                .all(|o| o.state != STATE_DECODE_FAILED),
+            "a free-fall sample failed to decode"
+        );
+    }
+
+    #[test]
+    fn the_free_fall_preset_is_a_field() {
+        check_free_fall_field(Spelling::Key);
+    }
+
+    negative_control!(
+        the_free_fall_preset_is_a_field,
+        "masses stored as typed, which the field refuses",
+        expected = "a field",
+        check_free_fall_field(Spelling::AsTyped)
+    );
+
+    // Pass criteria for the save and the load: the view record of the free-fall preset at 3:4:5 restores to the same
+    // key (equal as a value, equal in its canonical text, and the masses and window equal bit for bit), and the
+    // restored key's tile is the original's. Control: a record of 3:4:6 does not reproduce the 3:4:5 view.
+
+    fn check_round_trip(record_of: [f64; 3]) {
+        use engine::contract::view_state::{export, restore};
+        let sim = free_fall_key([3.0, 4.0, 5.0], Spelling::Key);
+        let record = export(&free_fall_key(record_of, Spelling::Key)).expect("a canonical text");
+        let back = restore(&record).expect("the record restores");
+        assert_eq!(back, sim, "the record does not reproduce the view");
+        assert_eq!(
+            export(&back).expect("a canonical text"),
+            export(&sim).expect("a canonical text"),
+            "the record does not reproduce the view: its text differs"
+        );
+        let (ChartId::ThirdBody { masses: a }, ChartId::ThirdBody { masses: b }) =
+            (back.chart.id, sim.chart.id)
+        else {
+            panic!("the restored chart is not the free-fall plane");
+        };
+        assert_eq!(
+            a.map(f64::to_bits),
+            b.map(f64::to_bits),
+            "the record does not reproduce the view: masses"
+        );
+        assert_eq!(
+            engine::tile::Tile::root(8).sim(&back),
+            engine::tile::Tile::root(8).sim(&sim),
+            "the record does not reproduce the view: tile"
+        );
+    }
+
+    #[test]
+    fn a_saved_free_fall_view_round_trips() {
+        check_round_trip([3.0, 4.0, 5.0]);
+    }
+
+    negative_control!(
+        a_saved_free_fall_view_round_trips,
+        "a record of other masses",
+        expected = "the record does not reproduce the view",
+        check_round_trip([3.0, 4.0, 6.0])
+    );
+
+    // Pass criterion: the sonified run is decoded from a checked chart only, so `Run::at` on the free-fall key is an
+    // error. Control: the same call on the `(L_z, E)` key, which it does decode, is not an error.
+    fn check_run_refused(preset: Preset) {
+        let refused = engine::inspector::sonify::Run::at(&preset.sim(), [0.5, 0.5]).is_err();
+        assert!(refused, "the run of {} was not refused", preset.id());
+    }
+
+    #[test]
+    fn the_free_fall_run_is_refused() {
+        check_run_refused(Preset::FreeFall);
+    }
+
+    negative_control!(
+        the_free_fall_run_is_refused,
+        "a chart the run is decoded from",
+        expected = "was not refused",
+        check_run_refused(Preset::LzEnergy)
     );
 
     /// The `(L_z, E)` preset's frozen shape is the equilateral triangle: the decoded potential is `−1/(3√3)` at equal

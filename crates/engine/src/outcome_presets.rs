@@ -2,7 +2,7 @@
 //! (which carries the escaper's body), and the time the march ended, per pixel (the production stain
 //! [`STAIN`], `Outcome × t_end`).
 //!
-//! **The two presets.**
+//! **The presets.**
 //! - [`Preset::LzEnergy`], the `(L_z, E)` chart over the equilateral triangle at equal masses: each pixel is an
 //!   `(L_z, E)` pair at that one shape, `E` from the triangle's potential `U` up to 0 (`K_max = |U|`, `γ_K = 1`), so every
 //!   pixel is a bound-energy start and `L_z = (2s − 1)·√(2K)`: every pixel but the column `s = ½` has `L_z ≠ 0`. The
@@ -11,6 +11,9 @@
 //! - [`Preset::RotatingSimplex`], the mass simplex at the Burrau shape (`ν₀ = ½`, the 3:4:5 triangle) with `L_z` held at
 //!   `L* = ¼`: every mass triple of the simplex released from the rigid rotation `v = (L*/I)·J r` of that triangle
 //!   (the chart decodes at rest and the hold turns a rest start into the rotation).
+//! - [`Preset::FreeFall`], the free-fall plane `(ξ, η)`: body 2's position over the window ±1.5, every start released from
+//!   rest at `I = 1`. The masses are the sim key's own (any positive ratio, normalised by [`ChartId::third_body`], so
+//!   3:4:5 and 6:8:10 are one key); the preset opens at equal masses and [`masses_edit`] sets others. Nothing is held.
 //!
 //! **Units.** Every decode is in the canonical gauge, `Σm = 1`, `I = 1`, `G = 1`, so `L*` and `K_max` are in those units.
 //!
@@ -23,7 +26,7 @@
 //! system is bound; `running` is a march whose step budget ran out, undecided.
 
 use kernel::chart::invariant::Invariant;
-use kernel::chart::{InvariantLE, MassSimplex};
+use kernel::chart::{InvariantLE, MassSimplex, ThirdBody};
 use kernel::generated::constants::CHAZY_DELTA;
 
 use kernel::payload::STATE_RUNNING;
@@ -31,6 +34,7 @@ use kernel::payload::STATE_RUNNING;
 use crate::contract::set_field::SimField;
 use crate::contract::sim_config::{Chart, ChartId, Escape, EscapeRule, SimConfig, Window};
 use crate::contract::sim_uniforms::SimUniforms;
+use crate::field::chart::third_body;
 use crate::field::Field;
 use crate::first_slice::Quad;
 
@@ -44,6 +48,8 @@ pub enum Preset {
     LzEnergy,
     /// The mass simplex at the Burrau shape, `L_z` held.
     RotatingSimplex,
+    /// The free-fall plane `(ξ, η)`, released from rest, at the key's masses.
+    FreeFall,
 }
 
 /// The chart a preset decodes, at f32 as the field and the GPU's uniform hold it.
@@ -53,17 +59,20 @@ pub enum PresetChart {
     LzEnergy(InvariantLE<f32>),
     /// The mass simplex.
     MassSimplex(MassSimplex<f32>),
+    /// The free-fall plane at the preset's opening (equal) masses; the live masses are the sim key's.
+    ThirdBody(ThirdBody<f32>),
 }
 
 impl Preset {
     /// Every preset, in the switcher's order.
-    pub const ALL: [Preset; 2] = [Preset::LzEnergy, Preset::RotatingSimplex];
+    pub const ALL: [Preset; 3] = [Preset::LzEnergy, Preset::RotatingSimplex, Preset::FreeFall];
 
     /// The preset's id, as a saved record names it.
     pub fn id(self) -> &'static str {
         match self {
             Preset::LzEnergy => "outcome_lz_energy",
             Preset::RotatingSimplex => "outcome_rotating_simplex",
+            Preset::FreeFall => "outcome_free_fall_plane",
         }
     }
 
@@ -72,6 +81,7 @@ impl Preset {
         match self {
             Preset::LzEnergy => "L_z × E, equilateral",
             Preset::RotatingSimplex => "Masses at L_z = ¼, Burrau shape",
+            Preset::FreeFall => "Free-fall plane (third body at rest)",
         }
     }
 
@@ -90,19 +100,27 @@ impl Preset {
                 nu0: 0.5,
                 eps_m: 1e-4,
             }),
+            Preset::FreeFall => PresetChart::ThirdBody(third_body([1.0; 3])),
         }
     }
 
-    /// The window on the chart's coordinates: the chart's whole square.
+    /// The window on the chart's coordinates: the chart's whole square, and on the free-fall plane the `(ξ, η)`
+    /// rectangle `±1.5` about the origin (the chart's own window is the identity, so this is the one).
     pub fn window(self) -> Window {
-        Window::SQUARE
+        match self {
+            Preset::FreeFall => Window {
+                centre: [0.0; 2],
+                half: [1.5; 2],
+            },
+            _ => Window::SQUARE,
+        }
     }
 
     /// The `L_z` the decode holds, in the canonical gauge; `None` where the chart's own axis is `L_z`. Exact at f32, so the
     /// CPU's f64 hold and the GPU's f32 uniform name one number.
     pub fn lz_star(self) -> Option<f64> {
         match self {
-            Preset::LzEnergy => None,
+            Preset::LzEnergy | Preset::FreeFall => None,
             Preset::RotatingSimplex => Some(0.25),
         }
     }
@@ -118,17 +136,26 @@ impl Preset {
     }
 
     /// The preset whose chart `sim` names, with any `L_z` held: the chart decides, so an edited `L*` still reads as the
-    /// preset's chart.
+    /// preset's chart. The free-fall plane is read by its kind alone, whatever its masses.
     pub fn of(sim: &SimConfig) -> Option<Preset> {
-        Preset::ALL
-            .into_iter()
-            .find(|p| p.sim().chart.id == sim.chart.id)
+        Preset::ALL.into_iter().find(|p| {
+            let own = p.sim().chart.id;
+            match (own, sim.chart.id) {
+                (ChartId::ThirdBody { .. }, ChartId::ThirdBody { .. }) => true,
+                _ => own == sim.chart.id,
+            }
+        })
     }
 
     /// The edits that make `sim` this preset's: the chart group (its axes' mappings kept), the horizon, and the escape
-    /// group with the stop option on, the rule kept. One command, one history entry.
+    /// group with the stop option on, the rule kept. One command, one history entry. Where `sim` is already on the
+    /// free-fall plane its masses are kept.
     pub fn edits(self, sim: &SimConfig) -> Vec<SimField> {
-        let own = self.sim();
+        let mut own = self.sim();
+        if let (ChartId::ThirdBody { .. }, ChartId::ThirdBody { .. }) = (own.chart.id, sim.chart.id)
+        {
+            own.chart.id = sim.chart.id;
+        }
         vec![
             SimField::Chart(Chart {
                 mapping: sim.chart.mapping,
@@ -158,11 +185,48 @@ impl Preset {
                 size: [1, 1],
             }
             .sim_key(),
+            // The key's masses are the f64 ratio normalised once; the f32 chart's `id()` would normalise the widened
+            // f32 masses again, which is not bit-equal for most ratios.
+            PresetChart::ThirdBody(chart) => {
+                let mut sim = Quad {
+                    chart,
+                    window: self.window(),
+                    size: [1, 1],
+                }
+                .sim_key();
+                sim.chart.id =
+                    ChartId::third_body([1.0; 3]).expect("the equal masses are positive");
+                sim
+            }
         };
         sim.chart.lz_star = self.lz_star();
         sim.horizon.t = self.horizon();
         sim.escape.stop_on_escape = self.stop_on_escape();
         sim
+    }
+}
+
+/// The edit that puts `sim` on the free-fall plane at the masses in the ratio `ratio`, its window and every other
+/// field kept; `None` for a mass that is not positive and finite, or one that does not survive narrowing to f32
+/// (the field holds the chart at f32). Two spellings of one ratio (3:4:5, 6:8:10) are one key.
+pub fn masses_edit(sim: &SimConfig, ratio: [f64; 3]) -> Option<SimField> {
+    let id = ChartId::third_body(ratio)?;
+    let ChartId::ThirdBody { masses } = id else {
+        return None;
+    };
+    masses.iter().all(|m| (*m as f32).is_normal()).then(|| {
+        SimField::Chart(Chart {
+            id,
+            ..sim.chart.clone()
+        })
+    })
+}
+
+/// The masses of a free-fall key as a ratio: the key's own normalised triple.
+pub fn masses_of(sim: &SimConfig) -> Option<[f64; 3]> {
+    match sim.chart.id {
+        ChartId::ThirdBody { masses } => Some(masses),
+        _ => None,
     }
 }
 
@@ -210,7 +274,10 @@ pub fn provenance(preset: Preset, sim: &SimConfig, tally: Option<Tally>) -> Vec<
             format!("chart: mass simplex at ν₀ = {nu0}, buffer ε_m = {eps_m}")
         }
         ChartId::Latent => "chart: latent".to_owned(),
-        ChartId::ThirdBody { masses } => format!("chart: third-body plane (ξ, η) at masses {masses:?}"),
+        ChartId::ThirdBody { masses } => format!(
+            "chart: free-fall plane (ξ, η): body 2 at (ξ, η) with bodies 0 and 1 at (−½, 0) and (+½, 0), released from rest and rescaled to I = 1; masses m₀:m₁:m₂ = {}:{}:{} (normalised); a start with body 2 on body 0 or body 1 is a collision at t = 0",
+            masses[0], masses[1], masses[2]
+        ),
     });
     lines.push(match (sim.chart.id, sim.chart.lz_star) {
         (_, Some(l)) => format!(

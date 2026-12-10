@@ -2779,3 +2779,159 @@ validation::negative_control!(
     expected = "the prefetch reaches two view widths at most",
     check_reach(f64::INFINITY)
 );
+
+// ---- The free-fall plane's tiles. ----------------------------------------------------------------------------------
+//
+// Pass criteria, written before the run. The anchor is the free-fall preset at masses 3:4:5, its window the preset's
+// ±1.5 about the origin.
+// - **The tile is a cell of the anchor's window.** For every texel of the root and of two finer cells, the (ξ, η) the
+//   tile's window gives at the texel's quad UV equals the anchor window's point at the texel's plane point, within
+//   1e-12; the root tile's window is the anchor's bit for bit. Control: the tile's window is the cell's own
+//   rectangle on the unit square (the window every other chart's tile takes), which samples (ξ, η) ∈ [0, 1]².
+// - **Two windows are two keys.** Anchors that differ only in their window have different tile keys on this chart.
+//   Control: a key that resets the window to the unit square gives the two anchors one key.
+// - **The key keeps the user's masses bit for bit.** The tile's sim key and the cache key carry the anchor's
+//   `ChartId` exactly. Control: the id rebuilt from the held f32 chart, which normalises the widened f32 masses again
+//   and drifts from the f64 key at 3:4:5.
+
+fn free_fall_anchor() -> SimConfig {
+    use crate::outcome_presets::{masses_edit, Preset};
+    let base = Preset::FreeFall.sim();
+    let Some(crate::contract::set_field::SimField::Chart(chart)) =
+        masses_edit(&base, [3.0, 4.0, 5.0])
+    else {
+        panic!("3:4:5 is a valid ratio");
+    };
+    SimConfig { chart, ..base }
+}
+
+fn free_fall_cells() -> [QuadAddress; 3] {
+    [
+        QuadAddress::root(),
+        QuadAddress {
+            level: 1,
+            i: 0,
+            j: 1,
+        },
+        QuadAddress {
+            level: 3,
+            i: 5,
+            j: 2,
+        },
+    ]
+}
+
+fn check_tile_is_a_cell(cell_alone: bool) {
+    let anchor = free_fall_anchor();
+    assert_eq!(
+        anchor.chart.window,
+        Window {
+            centre: [0.0; 2],
+            half: [1.5; 2]
+        },
+        "the preset's window moved"
+    );
+    for address in free_fall_cells() {
+        let tile = Tile { address, n: 4 };
+        let window = if cell_alone {
+            address.window()
+        } else {
+            tile.sim(&anchor).chart.window
+        };
+        if address == QuadAddress::root() && !cell_alone {
+            assert_eq!(
+                window, anchor.chart.window,
+                "the root tile is not the anchor's window"
+            );
+        }
+        for (x, y) in [(0, 0), (1, 2), (3, 3)] {
+            let uv = tile.texel_uv(x, y);
+            let got = window.at(uv[0], uv[1]);
+            let want = anchor
+                .chart
+                .window
+                .at(tile.sample(x, y)[0], tile.sample(x, y)[1]);
+            assert!(
+                (got[0] - want[0]).abs() < 1e-12 && (got[1] - want[1]).abs() < 1e-12,
+                "the tile {address:?} samples {got:?} at texel ({x}, {y}), not the anchor window's {want:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_free_fall_tile_is_a_cell_of_the_anchors_window() {
+    check_tile_is_a_cell(false);
+}
+
+validation::negative_control!(
+    a_free_fall_tile_is_a_cell_of_the_anchors_window,
+    "the tile's window is the cell's own rectangle on the unit square",
+    expected = "not the anchor window's",
+    check_tile_is_a_cell(true)
+);
+
+fn check_window_in_key(reset: bool) {
+    let a = free_fall_anchor();
+    let mut b = a.clone();
+    b.chart.window.half = [0.75; 2];
+    let tile = Tile::root(4);
+    let key = |s: &SimConfig| {
+        let mut k = TileKey::new(s, &tile);
+        if reset {
+            k.sim.chart.window = Window::SQUARE;
+        }
+        k
+    };
+    assert_ne!(key(&a), key(&b), "two free-fall windows share one tile key");
+}
+
+#[test]
+fn free_fall_windows_are_separate_tile_keys() {
+    check_window_in_key(false);
+}
+
+validation::negative_control!(
+    free_fall_windows_are_separate_tile_keys,
+    "a key that resets the window",
+    expected = "share one tile key",
+    check_window_in_key(true)
+);
+
+fn check_masses_kept(rebuild_from_f32: bool) {
+    use crate::first_slice::SliceChart;
+    let anchor = free_fall_anchor();
+    let ChartId::ThirdBody { masses } = anchor.chart.id else {
+        panic!("the anchor is not on the free-fall plane");
+    };
+    for address in free_fall_cells() {
+        let tile = Tile { address, n: 4 };
+        let mut sim = tile.sim(&anchor);
+        if rebuild_from_f32 {
+            sim.chart.id = crate::field::chart::third_body(masses).id();
+        }
+        let key = TileKey::new(&anchor, &tile);
+        for id in [sim.chart.id, key.sim.chart.id] {
+            let ChartId::ThirdBody { masses: got } = id else {
+                panic!("the tile left the free-fall plane");
+            };
+            assert_eq!(
+                got.map(f64::to_bits),
+                masses.map(f64::to_bits),
+                "the tile's masses are not the user's"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_free_fall_tile_keeps_the_users_masses_bit_for_bit() {
+    check_masses_kept(false);
+}
+
+validation::negative_control!(
+    a_free_fall_tile_keeps_the_users_masses_bit_for_bit,
+    "the id rebuilt from the held f32 chart",
+    expected = "the tile's masses are not the user's",
+    check_masses_kept(true)
+);

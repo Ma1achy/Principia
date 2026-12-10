@@ -931,6 +931,84 @@ negative_control!(
     check_free_fall_start(true)
 );
 
+// Pass criteria for a pinned IC and the free-fall plane, written before the run:
+// - A pinned IC is a latent point, so `trace_ic` of a free-fall key (which reads no plane) is refused with an error
+//   naming the latent chart, not marched from the window's centre. Control: the same call on the latent chart is not
+//   refused.
+// - A hover trace under a free-fall tile's key starts at the texel's point in the anchor's ±1.5 window, within 1e-7, on
+//   the root and a finer tile. Control: the key whose window is the cell's own rectangle on the unit square starts
+//   inside [0, 1]².
+
+fn check_pin_refused(latent: bool) {
+    let mut sim = anchor(4.0);
+    if !latent {
+        sim.chart.id =
+            crate::contract::sim_config::ChartId::third_body([3.0, 4.0, 5.0]).expect("masses");
+    }
+    let refused = trace_ic(&sim, [0.0; 8], &never).is_err();
+    assert!(refused, "the pinned start was not refused on this chart");
+}
+
+#[test]
+fn a_pinned_start_is_refused_off_the_latent_chart() {
+    check_pin_refused(false);
+}
+
+negative_control!(
+    a_pinned_start_is_refused_off_the_latent_chart,
+    "the latent chart, where a pinned start is traced",
+    expected = "was not refused",
+    check_pin_refused(true)
+);
+
+fn check_tile_hover(cell_alone: bool) {
+    let mut sim = anchor(4.0);
+    sim.chart.id =
+        crate::contract::sim_config::ChartId::third_body([3.0, 4.0, 5.0]).expect("masses");
+    sim.chart.window = Window {
+        centre: [0.0; 2],
+        half: [1.5; 2],
+    };
+    for address in [
+        crate::tile::QuadAddress::root(),
+        crate::tile::QuadAddress {
+            level: 1,
+            i: 1,
+            j: 0,
+        },
+    ] {
+        let tile = Tile { address, n: 16 };
+        let texel = [3, 12];
+        let mut k = coarse(key(&sim, 16, texel, Some(2)));
+        k.sim = tile.sim(&sim);
+        if cell_alone {
+            k.sim.chart.window = address.window();
+        }
+        let t = trace(&k, &never).expect("a trace");
+        let plane = tile.sample(texel[0], texel[1]);
+        let want = sim.chart.window.at(plane[0], plane[1]);
+        let Some(Some(p)) = t.points.first().copied() else {
+            panic!("no first point");
+        };
+        assert!(
+            (p[0] - want[0]).abs() < 1e-7 && (p[1] - want[1]).abs() < 1e-7,
+            "the tile {address:?} starts the line at {p:?}, not at the anchor window's {want:?}"
+        );
+    }
+}
+
+#[test]
+fn a_free_fall_tiles_trace_starts_in_the_anchors_window() {
+    check_tile_hover(false);
+}
+
+negative_control!(
+    a_free_fall_tiles_trace_starts_in_the_anchors_window,
+    "the cell's own rectangle on the unit square as the tile's window",
+    expected = "not at the anchor window's",
+    check_tile_hover(true)
+);
+
 // Pass criteria for the line through a near-collision, written before the run: two vertices, the second with bodies 0
 // and 1 10⁻⁶ apart (placed at |ξ| up to 10⁹, far outside the view) and the first well apart. `line` returns (it ends: the
 // recursion is cut by its depth and point limits), with `depth ≤ MAX_DEPTH`, `points ≤ MAX_POINTS + 1 + vertices`, and

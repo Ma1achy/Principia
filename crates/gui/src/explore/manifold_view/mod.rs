@@ -1267,6 +1267,10 @@ pub struct Scratch {
     pub charts: saved::Charts,
     /// The pin the last lock's leaf returned, with the plane and lock it made ([`dispatch::Pinned`]).
     pub pinned: Option<dispatch::Pinned>,
+    /// The masses as typed on the free-fall plane, a ratio: the key holds them normalised, and a drag edits one of the
+    /// typed values, not the normalised ones, which would move under the pointer. Re-read from the key when the key's
+    /// masses are not this ratio's.
+    pub masses: [f64; 3],
 }
 
 /// Closes the popup of `control`, open, once the console reaches the control: its layer is above the console's, so it
