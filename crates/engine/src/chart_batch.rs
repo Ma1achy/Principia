@@ -583,7 +583,7 @@ impl BatchChart {
         ]
     }
 
-    fn solve(&self, uv: [f64; 2]) -> Option<Record> {
+    pub(crate) fn solve(&self, uv: [f64; 2]) -> Option<Record> {
         let forward = self.pair.forward;
         let f: &Forward = &forward;
         let p = self.pair.problem(f, self.slice)?;
