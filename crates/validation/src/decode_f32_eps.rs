@@ -379,6 +379,17 @@ pub fn decode_both(
 ) -> Result<Decodes, String> {
     let stage = DecodeStage::<LatentDefaults>::new(h.device(), wgsl, FastMath::default())
         .map_err(|e| e.to_string())?;
+    decode_both_on(h, &stage, batches, perturb)
+}
+
+/// [`decode_both`] through a stage already made: the pipeline is the cost, and a caller that decodes several times
+/// makes it once.
+pub fn decode_both_on(
+    h: &GpuHarness,
+    stage: &DecodeStage<LatentDefaults>,
+    batches: &[Batch],
+    perturb: Option<Perturb>,
+) -> Result<Decodes, String> {
     let key = physics_key();
     let mut gpu = Vec::new();
     let mut cpu = Vec::new();
@@ -501,6 +512,24 @@ pub fn kernel_wgsl(root: &Path) -> Result<String, String> {
     })
 }
 
+/// The points `input` decodes, or the refusal of an input that decodes none or perturbs no component.
+fn batches_of(input: &Input) -> Result<Vec<Batch>, String> {
+    if let Some(p) = input.perturb {
+        if p.component >= 8 || !p.by.is_finite() || p.by == 0.0 {
+            return Err(format!(
+                "refused: the perturbation {p:?} names no latent component (0–7) or changes nothing"
+            ));
+        }
+    }
+    match input.points {
+        Points::Golden => Ok(golden()),
+        Points::Interior(f) if f.charts == 0 || f.per_chart == 0 => {
+            Err(format!("refused: the fuzz {f:?} draws no samples"))
+        }
+        Points::Interior(f) => Ok(interior(f)),
+    }
+}
+
 /// The `decode-f32-eps` gate. It reads the kernel from the workspace root the runner is given ([`DecodeF32EpsGate::root`]).
 pub struct DecodeF32EpsGate;
 
@@ -520,24 +549,37 @@ impl DecodeF32EpsGate {
         input: &Input,
         wgsl: &str,
     ) -> Result<GateReport, String> {
-        if let Some(p) = input.perturb {
-            if p.component >= 8 || !p.by.is_finite() || p.by == 0.0 {
-                return Err(format!(
-                    "refused: the perturbation {p:?} names no latent component (0–7) or changes nothing"
-                ));
-            }
-        }
-        let batches = match input.points {
-            Points::Golden => golden(),
-            Points::Interior(f) if f.charts == 0 || f.per_chart == 0 => {
-                return Err(format!("refused: the fuzz {f:?} draws no samples"));
-            }
-            Points::Interior(f) => interior(f),
-        };
+        let batches = batches_of(input)?;
         let h = GpuHarness::new().map_err(|e| format!("refused: {e}"))?;
-        let (gpu, cpu) = decode_both(&h, wgsl, &batches, input.perturb)?;
+        let stage = DecodeStage::<LatentDefaults>::new(h.device(), wgsl, FastMath::default())
+            .map_err(|e| e.to_string())?;
+        Self::report(config, name, input, &h, &stage, &batches)
+    }
+
+    /// [`judge`](Self::judge) on a device and decode stage already made, for a caller that judges several inputs of
+    /// one kernel: opening the device and compiling the stage are most of a judgement's time.
+    pub fn judge_on(
+        config: &GateConfig,
+        name: &str,
+        input: &Input,
+        h: &GpuHarness,
+        stage: &DecodeStage<LatentDefaults>,
+    ) -> Result<GateReport, String> {
+        let batches = batches_of(input)?;
+        Self::report(config, name, input, h, stage, &batches)
+    }
+
+    fn report(
+        config: &GateConfig,
+        name: &str,
+        input: &Input,
+        h: &GpuHarness,
+        stage: &DecodeStage<LatentDefaults>,
+        batches: &[Batch],
+    ) -> Result<GateReport, String> {
+        let (gpu, cpu) = decode_both_on(h, stage, batches, input.perturb)?;
         let m = measure(&gpu, &cpu)?;
-        let native = measure(&decode_native_f32(&batches), &cpu)?;
+        let native = measure(&decode_native_f32(batches), &cpu)?;
         let threshold = config.threshold.value;
         let (max, k) = m.max();
         let (native_max, native_k) = native.max();

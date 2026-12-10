@@ -1861,16 +1861,36 @@ fn tanh_entry(@builtin(global_invocation_id) id: vec3<u32>) {
         serde_json::from_value(v).expect("a decode-f32-eps input")
     }
 
+    /// The device and the defaults' decode stage every judgement below runs on. Don't give each judgement its own:
+    /// opening the device and compiling the stage is most of a judgement's time, and a test judges a dozen times.
+    fn judged_on() -> &'static (GpuHarness, DecodeStage<LatentDefaults>) {
+        static ON: std::sync::OnceLock<(GpuHarness, DecodeStage<LatentDefaults>)> =
+            std::sync::OnceLock::new();
+        ON.get_or_init(|| {
+            let h = harness();
+            let stage =
+                DecodeStage::<LatentDefaults>::new(h.device(), &wgsl(), FastMath::default())
+                    .expect("the stage");
+            (h, stage)
+        })
+    }
+
+    /// `input` judged against `config` on the shared device.
+    fn judge(config: &GateConfig, name: &str, input: &Input) -> validation::gate::GateReport {
+        let (h, stage) = judged_on();
+        DecodeF32EpsGate::judge_on(config, name, input, h, stage).expect("judged")
+    }
+
     /// The checked-in perturbed input fails the gate; the interior passes it.
     fn check_fixtures(perturbed: &Input, interior: &Input) {
-        let (c, w) = (config(), wgsl());
-        let bad = DecodeF32EpsGate::judge(&c, "perturbed.json", perturbed, &w).expect("judged");
+        let c = config();
+        let bad = judge(&c, "perturbed.json", perturbed);
         assert_eq!(
             bad.verdict,
             Verdict::Fail,
             "the perturbed input passed the gate"
         );
-        let good = DecodeF32EpsGate::judge(&c, "interior.json", interior, &w).expect("judged");
+        let good = judge(&c, "interior.json", interior);
         assert_eq!(good.verdict, Verdict::Pass, "the interior failed the gate");
     }
 
@@ -1911,7 +1931,7 @@ fn tanh_entry(@builtin(global_invocation_id) id: vec3<u32>) {
     fn worst(input: &Input, threshold: f64) -> (Verdict, f64) {
         let mut c = config();
         c.threshold.value = threshold;
-        let r = DecodeF32EpsGate::judge(&c, "test", input, &wgsl()).expect("judged");
+        let r = judge(&c, "test", input);
         let line = r
             .scatter
             .iter()

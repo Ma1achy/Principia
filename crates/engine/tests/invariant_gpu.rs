@@ -19,7 +19,11 @@
 //! **Domain** (pitfalls §10): the construction alone, its inputs held fixed; no trajectory. **PIT-10:** the claim is for
 //! identical inputs; the GPU's continuous values (`a`, `w`, `p`) may differ from the CPU's in their last bits.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock};
+
+use engine::compute::ComputeKernel;
 
 use engine::contract::fast_math::FastMath;
 use kernel::decode::invariant::{self, construct_expansion, infeasible, ExactSign, Outcome};
@@ -40,26 +44,46 @@ fn wgsl() -> String {
         .expect("target/spirv/kernel.wgsl: run `cargo xtask build-kernel` first")
 }
 
-fn harness() -> GpuHarness {
-    GpuHarness::new().expect("a GPU device")
+/// The device every test in this binary dispatches on, opened once.
+fn harness() -> &'static GpuHarness {
+    static HARNESS: OnceLock<GpuHarness> = OnceLock::new();
+    HARNESS.get_or_init(|| GpuHarness::new().expect("a GPU device"))
+}
+
+/// `entry`'s pipeline on [`harness`], compiled the first time and kept. Don't compile per dispatch: the kernel's module
+/// is most of a test's time, and a test dispatches an entry over several inputs.
+fn kernel(entry: &'static str) -> Arc<ComputeKernel> {
+    static KERNELS: OnceLock<Mutex<HashMap<&'static str, Arc<ComputeKernel>>>> = OnceLock::new();
+    let mut made = KERNELS
+        .get_or_init(Mutex::default)
+        .lock()
+        .unwrap_or_else(|p| p.into_inner());
+    Arc::clone(made.entry(entry).or_insert_with(|| {
+        Arc::new(
+            engine::compute::pipeline(
+                harness().device(),
+                &engine::compute::ComputeShader {
+                    label: entry,
+                    wgsl: &wgsl(),
+                    entry,
+                },
+                FastMath::default(),
+            )
+            .expect("the entry point's pipeline"),
+        )
+    }))
 }
 
 /// The words `entry` writes for `input`, `ins` words per sample in and `outs` out, dispatched in chunks of at most
 /// 65535 workgroups of 64.
-fn gpu(h: &GpuHarness, entry: &str, input: &[u32], ins: usize, outs: usize) -> Vec<u32> {
+fn gpu(h: &GpuHarness, entry: &'static str, input: &[u32], ins: usize, outs: usize) -> Vec<u32> {
     use wgpu::util::DeviceExt;
+    assert!(
+        std::ptr::eq(h, harness()),
+        "gpu() dispatches on the shared device, and `h` is another"
+    );
     let d = h.device();
-    let wgsl = wgsl();
-    let kernel = engine::compute::pipeline(
-        d,
-        &engine::compute::ComputeShader {
-            label: entry,
-            wgsl: &wgsl,
-            entry,
-        },
-        FastMath::default(),
-    )
-    .expect("the entry point's pipeline");
+    let kernel = kernel(entry);
     let bytes = |v: &[u32]| v.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<u8>>();
     let mut out = Vec::new();
     for chunk in input.chunks(65535 * 64 * ins) {
@@ -318,7 +342,7 @@ fn check_branch(ts: &[[f32; 3]], gpu: &[bool]) {
 fn invariant_infeasible_branch() {
     let h = harness();
     let (all, tiny) = families();
-    let branches = gpu_branch(&h, &all);
+    let branches = gpu_branch(h, &all);
     check_branch(&all, &branches);
     let short = branches.iter().filter(|&&b| b).count();
     // The unnormalised form, unflushed, is exact on the tiny triples: its control fails by the flushing alone.
@@ -503,7 +527,7 @@ fn invariant_infeasible_construct() {
     let s = samples();
     let input: Vec<u32> = s.iter().flatten().map(|x| x.to_bits()).collect();
     let out = gpu(
-        &h,
+        h,
         "decode_invariant_construct_defaults",
         &input,
         invariant::construct_in_words(),
@@ -522,7 +546,7 @@ negative_control!(
         let input: Vec<u32> = s.iter().flatten().map(|x| x.to_bits()).collect();
         let n = invariant::construct_out_words();
         let mut out = gpu(
-            &h,
+            h,
             "decode_invariant_construct_defaults",
             &input,
             invariant::construct_in_words(),
@@ -546,7 +570,7 @@ mod construct_nan {
             let input: Vec<u32> = s.iter().flatten().map(|x| x.to_bits()).collect();
             let n = invariant::construct_out_words();
             let mut out = gpu(
-                &h,
+                h,
                 "decode_invariant_construct_defaults",
                 &input,
                 invariant::construct_in_words(),
@@ -622,7 +646,7 @@ fn gpu_construct(samples: &[[f32; 6]]) -> Vec<u32> {
     let h = harness();
     let input: Vec<u32> = samples.iter().flatten().map(|x| x.to_bits()).collect();
     gpu(
-        &h,
+        h,
         "decode_invariant_construct_defaults",
         &input,
         invariant::construct_in_words(),

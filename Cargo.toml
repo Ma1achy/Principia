@@ -36,5 +36,10 @@ opt-level = 3
 [profile.dev.package.dashu-float]
 opt-level = 3
 
+# naga parses and validates the kernel's WGSL (megabytes) for every compute pipeline a test creates, wgpu's own copy and
+# the engine's, and `xtask lint wgsl` parses every shader file with it. Unoptimised it is most of a GPU test's time.
+[profile.dev.package.naga]
+opt-level = 3
+
 [profile.test]
 debug = "line-tables-only"
