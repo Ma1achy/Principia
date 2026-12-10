@@ -41,7 +41,17 @@ fn controls(foveation: bool) -> PlannerControls {
         foveation,
         focus_weight: 1.0,
         stand_in: true,
+        time: 0.0,
+        motion: true,
     }
+}
+
+/// The frame's time, in seconds: a view that changed is a gesture for the debounce after it.
+fn at(side: &mut RealSide, foveation: bool, time: f64) {
+    side.set_planner(PlannerControls {
+        time,
+        ..controls(foveation)
+    });
 }
 
 /// A side over a canvas, drawing the stand-in's tiles at `N` texels.
@@ -117,6 +127,10 @@ fn nine(foveation: bool) -> (RealSide, engine::contract::sim_config::Plane) {
     settle(&mut side);
     let anchor = side.engine().snapshot().sim.plane;
     zoom_to(&mut side, 2.0);
+    // The zoom is a gesture; the view then holds still past the debounce, and the full plan runs.
+    at(&mut side, foveation, 1.0);
+    frame(&mut side);
+    at(&mut side, foveation, 2.0);
     (side, anchor)
 }
 
@@ -194,7 +208,7 @@ fn foveation_starts_under_the_pointer_and_off_it_starts_at_the_centre() {
 
 /// Pass criteria: after the first four jobs are in flight, a pan of `tiles` tile widths cancels them if it takes them
 /// off the view, and none if it does not.
-fn cancelled_after_pan(tiles: f64) -> usize {
+fn cancelled_after_pan(tiles: f64) -> (Vec<QuadAddress>, Vec<QuadAddress>) {
     let (mut side, anchor) = nine(false);
     frame(&mut side);
     assert_eq!(
@@ -202,6 +216,16 @@ fn cancelled_after_pan(tiles: f64) -> usize {
         4,
         "four jobs in flight before the pan"
     );
+    let addresses = |side: &RealSide| {
+        side.tile_queue()
+            .expect("a queue")
+            .cancelled
+            .iter()
+            .map(|(a, _)| *a)
+            .collect::<Vec<_>>()
+    };
+    let before = addresses(&side);
+    // The gesture `nine` ran cancelled its cover jobs, and the list persists: the pan is judged by what it adds.
     let mut z0 = anchor.z0;
     let now = side.engine().snapshot().sim.plane;
     for (z, q) in z0.iter_mut().zip(now.q1) {
@@ -212,19 +236,21 @@ fn cancelled_after_pan(tiles: f64) -> usize {
         no_history: false,
     });
     frame(&mut side);
-    side.tile_queue().expect("a queue").cancelled.len()
+    (before, addresses(&side))
 }
 
 #[test]
 fn a_pan_off_the_tiles_in_flight_cancels_exactly_those_jobs() {
-    assert_eq!(
-        cancelled_after_pan(200.0),
-        4,
+    let (before, after) = cancelled_after_pan(200.0);
+    assert!(
+        after.len() == 4 && after != before,
         "the four jobs are not cancelled"
     );
-    assert_eq!(cancelled_after_pan(0.05), 0, "a small pan cancelled a job");
+    let (before, after) = cancelled_after_pan(0.05);
+    assert_eq!(after, before, "a small pan cancelled a job");
     rejects("the small pan claimed to cancel", || {
-        assert_eq!(cancelled_after_pan(0.05), 4, "claimed");
+        let (before, after) = cancelled_after_pan(0.05);
+        assert!(after.len() == 4 && after != before, "claimed");
     });
 }
 
@@ -438,5 +464,112 @@ fn zooming_in_draws_the_held_tile_before_the_finer_ones_arrive() {
     check_zoom_in_fills_from_the_held_tile(QuadAddress::root());
     rejects("another tile's texels", || {
         check_zoom_in_fills_from_the_held_tile(QuadAddress::root().children().expect("children")[1])
+    });
+}
+
+/// The levels of the jobs in flight a frame into a zoom (the view just changed) and a frame after it has held still.
+fn flight_levels(motion: bool) -> (Vec<i32>, Vec<i32>) {
+    let mut side = side(false);
+    settle(&mut side);
+    let off = |side: &mut RealSide, time| {
+        side.set_planner(PlannerControls {
+            time,
+            motion,
+            ..controls(false)
+        })
+    };
+    zoom_to(&mut side, 2.0);
+    let levels = |side: &RealSide| {
+        side.jobs_in_flight()
+            .iter()
+            .map(|a| a.level)
+            .collect::<Vec<_>>()
+    };
+    off(&mut side, 1.0);
+    frame(&mut side);
+    let moving = levels(&side);
+    off(&mut side, 2.0);
+    frame(&mut side);
+    (moving, levels(&side))
+}
+
+fn check_coarse_in_motion(compare_moving: bool, motion: bool) {
+    let (moving, rested) = flight_levels(motion);
+    let screen = *rested.iter().min().expect("jobs once the view rests");
+    assert!(!moving.is_empty(), "nothing is asked for in a gesture");
+    let judged = if compare_moving { &moving } else { &rested };
+    assert!(
+        judged.iter().all(|&l| l < screen),
+        "a job in flight is not coarser than the screen's level"
+    );
+}
+
+#[test]
+fn a_gesture_asks_only_for_the_coarse_cover_and_the_full_plan_resumes_after_it() {
+    check_coarse_in_motion(true, true);
+    rejects("a rested view's jobs claimed to be coarse", || {
+        check_coarse_in_motion(false, true)
+    });
+    rejects("a view with motion off was asked for coarsely", || {
+        check_coarse_in_motion(true, false)
+    });
+}
+
+/// The jobs in flight a frame into a zoom by `scale` from a view whose root tile is held.
+fn jobs_after_zoom(scale: f64) -> usize {
+    let mut side = side(false);
+    settle(&mut side);
+    zoom_to(&mut side, scale);
+    at(&mut side, false, 1.0);
+    frame(&mut side);
+    side.jobs_in_flight().len()
+}
+
+#[test]
+fn a_zoom_in_on_a_held_tile_asks_for_nothing_but_a_zoom_out_does() {
+    assert_eq!(
+        jobs_after_zoom(0.25),
+        0,
+        "a zoom in on a held tile asked for a coarser one"
+    );
+    assert!(jobs_after_zoom(2.0) > 0, "a zoom out asked for nothing");
+    rejects("a zoom out claimed to ask for nothing", || {
+        assert_eq!(jobs_after_zoom(2.0), 0, "claimed")
+    });
+}
+
+/// Pass criteria, written before the run: after a zoom out from a held root tile, frames drawn only while the side
+/// is computing (the app asks for no other: `computing` is its one repaint request) take the view from its gesture to
+/// every tile of it held, with no input between. Control: the same run cut short after a few frames leaves tiles
+/// missing, which the check refuses.
+fn check_gesture_resolves_by_itself(frames: usize) {
+    let mut side = side(false);
+    settle(&mut side);
+    zoom_to(&mut side, 2.0);
+    let mut time = 1.0;
+    for _ in 0..frames {
+        at(&mut side, false, time);
+        frame(&mut side);
+        time += 0.01;
+        if !side.computing() {
+            break;
+        }
+    }
+    let overlay = side.tile_overlay().expect("an overlay");
+    assert!(
+        overlay
+            .tiles
+            .iter()
+            .all(|t| matches!(t.state, TileState::FromCache | TileState::Computed)),
+        "the view still has tiles missing: {:?}",
+        overlay.tiles.iter().map(|t| t.state).collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn a_gesture_resolves_by_itself_with_no_further_input() {
+    check_gesture_resolves_by_itself(2000);
+    rejects("a view cut short claimed to be resolved", || {
+        check_gesture_resolves_by_itself(3)
     });
 }

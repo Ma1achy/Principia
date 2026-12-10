@@ -26,6 +26,7 @@ use crate::contract::sim_config::{Plane, SimConfig, Window};
 pub mod cache;
 pub mod draw;
 pub mod grid;
+pub mod motion;
 pub mod planner;
 
 /// A quad's address in the slice plane's frame: `i` columns right and `j` rows up of the origin at `level`, whose

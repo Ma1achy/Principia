@@ -242,7 +242,7 @@ fn mock_figure_navigation_a_drag_is_one_setfield_on_z0() {
 }
 
 #[test]
-fn mock_figure_navigation_the_wheel_is_one_setfield_on_the_basis() {
+fn mock_figure_navigation_the_wheel_is_one_undoable_command_about_the_cursor() {
     let mut rig = rig();
     let before = rig.snapshot();
     let entries = rig.contract_entries();
@@ -251,15 +251,27 @@ fn mock_figure_navigation_the_wheel_is_one_setfield_on_the_basis() {
     assert_eq!(
         after.history.undo_depth,
         before.history.undo_depth + 1,
-        "one undoable SetField"
+        "one undoable command"
     );
-    assert_eq!(rig.contract_entries(), entries + 1, "one SetField logged");
-    only_the_plane_changed(&before, &after, false);
+    // The basis, and the centring that keeps the cursor's point: the cursor is off the field's centre.
+    assert_eq!(
+        rig.contract_entries(),
+        entries + 2,
+        "the zoom and the centring logged"
+    );
+    // Apart from where the centring put z₀, the zoom changed the basis and nothing else.
+    let mut zoomed = after.clone();
+    zoomed.sim.plane.z0 = before.sim.plane.z0;
+    only_the_plane_changed(&before, &zoomed, false);
     // Eight lines are one octave: the basis halves.
     let half = before.sim.plane.q1.map(|v| v / 2.0);
     assert_eq!(after.sim.plane.q1, half, "eight notches zoom in one octave");
+    assert_ne!(
+        after.sim.plane.z0, before.sim.plane.z0,
+        "a zoom about a point off the centre moves the centre"
+    );
     rejects("a pan, which is not a zoom", || {
-        only_the_plane_changed(&before, &after, true)
+        only_the_plane_changed(&before, &zoomed, true)
     });
 }
 
