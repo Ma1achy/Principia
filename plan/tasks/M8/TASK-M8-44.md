@@ -41,3 +41,8 @@ The shape sphere chart is the whole sphere, so past `[0,1]²` it has no hemisphe
 - This task depends on TASK-M2-28 for the whole-sphere render, and through it on TASK-M2-43's signed decode.
 - Split from TASK-M8-05. TASK-M8-55 and TASK-M8-56 depend on it.
 - A statistic measured under one hemisphere says so.
+- Built on the engine as it stands: the extension types and classifier (`chart::extension`), the signed decode and the
+  pixel-pair fixtures (`shape_sphere_mirror_runs_pairs`) exist; the tests are `chart_extension_whole_sphere` and
+  `area_stats_primary_range_whole_sphere` (`tests/energy_axes.rs`) and `area_stats_whole_sphere` (`tests/shape_sphere.rs`,
+  on the rest and held fixtures of the pair arm, the pairs `(s, t)`, `(s, 1 − t)` as the equator-symmetric grid).
+  The held `p_λ,y ≠ 0` arm counts as it comes, asserting no symmetry.

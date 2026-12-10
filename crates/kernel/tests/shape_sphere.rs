@@ -2695,6 +2695,177 @@ mod mirror_runs_pairs_px_turned {
     );
 }
 
+// ── The area statistics over the whole sphere ───────────────────────────────────────────────────────────────────────
+
+/// How a statistic reads the lower half of the sphere: its own pixels, or one of the two folds a whole-sphere count
+/// must not make.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[cfg_attr(not(feature = "controls"), allow(dead_code))]
+enum Lower {
+    /// Each lower pixel is its own system, integrated once and counted once.
+    Own,
+    /// Only `w ≥ 0` is counted: the lower pixels are in the total and in no class.
+    Dropped,
+    /// The lower pixel's record is copied from its upper twin's run, a fold copying the upper half.
+    Copied,
+}
+
+/// The classes of one half: outcome classes `(state, detail)`, which a mirror leaves alone, and the sign of the
+/// frame's winding, `[positive, negative]`, which it swaps.
+#[derive(Default, Debug)]
+struct Half {
+    pixels: usize,
+    outcome: std::collections::BTreeMap<(u32, u32), usize>,
+    winding: [usize; 2],
+}
+
+impl Half {
+    fn add(&mut self, fate: (u32, u32, u32), winding: f64) {
+        *self.outcome.entry((fate.0, fate.1)).or_default() += 1;
+        self.winding[usize::from(winding < 0.0)] += 1;
+    }
+}
+
+/// The area statistics of the fixture `fx` over the grid of its pairs: each upper pixel `(s, t)` and its mirror
+/// `(s, 1 − t)`, so the grid is symmetric about the equator, every pixel integrated once by Heggie × RK4 and counted once
+/// by `lower`. Returns `(upper, lower)`; a lower pixel not counted is still in `lower.pixels`, the whole sphere's total.
+fn whole_sphere_stats(fx: &PairFixture, lower: Lower) -> (Half, Half) {
+    let (mut up, mut low) = (Half::default(), Half::default());
+    for &(s, t) in fx.pairs {
+        let a = run::<HeggieRk4, f64>(&decode_ic(&fx.chart, s, t), fx.horizon);
+        let (fate_a, w_a) = (fate(&a.out), frame_of(&a));
+        up.pixels += 1;
+        up.add(fate_a, w_a);
+        low.pixels += 1;
+        match lower {
+            Lower::Own => {
+                let b = run::<HeggieRk4, f64>(&decode_ic(&fx.chart, s, 1.0 - t), fx.horizon);
+                low.add(fate(&b.out), frame_of(&b));
+            }
+            Lower::Dropped => {}
+            Lower::Copied => low.add(fate_a, w_a),
+        }
+    }
+    (up, low)
+}
+
+/// The whole-sphere rule on the fixture `fx`, which must first be shown non-chaotic over its horizon (the pair arm's
+/// separation bound). Criterion, written before the run: every pixel is counted once, so each half's classes sum to
+/// its pixels; on a mirror-equivariant fixture each outcome class's count over the whole sphere is twice its count over
+/// the upper half, its fraction the same, and the lower half's count of positive winding is the upper half's of
+/// negative and the reverse; both signs' counts are not both zero.
+fn check_whole_sphere(fx: &PairFixture, lower: Lower) {
+    pair_arm::<HeggieRk4>(fx, decode_ic);
+    let (up, low) = whole_sphere_stats(fx, lower);
+    assert_eq!(
+        up.outcome.values().sum::<usize>(),
+        up.pixels,
+        "{}: an upper pixel is not counted once",
+        fx.name
+    );
+    assert_eq!(
+        low.outcome.values().sum::<usize>(),
+        low.pixels,
+        "{}: a pixel of the whole sphere is not counted once: the lower half counts {} of {} pixels",
+        fx.name,
+        low.outcome.values().sum::<usize>(),
+        low.pixels
+    );
+    let whole = up.pixels + low.pixels;
+    for (class, &n_up) in &up.outcome {
+        let n_whole = n_up + low.outcome.get(class).copied().unwrap_or(0);
+        assert!(
+            n_whole == 2 * n_up && n_whole * up.pixels == n_up * whole,
+            "{}: outcome class {class:?} counts {n_whole} of {whole} over the whole sphere, {n_up} of {} over the \
+             upper half: not twice, or not the same fraction",
+            fx.name,
+            up.pixels
+        );
+    }
+    assert!(
+        up.winding[0] + up.winding[1] > 0,
+        "{}: no signed class",
+        fx.name
+    );
+    assert!(
+        low.winding == [up.winding[1], up.winding[0]],
+        "{}: the lower half's signed classes {:?} are not the upper half's {:?} mirrored",
+        fx.name,
+        low.winding,
+        up.winding
+    );
+}
+
+#[test]
+fn area_stats_whole_sphere() {
+    check_whole_sphere(&rest_fixture(), Lower::Own);
+    check_whole_sphere(&held_fixture(), Lower::Own);
+}
+
+mod area_stats_whole_sphere_upper_only {
+    use super::*;
+    negative_control!(
+        area_stats_whole_sphere,
+        "a count folded to w ≥ 0 against the whole sphere's total halves every fraction, so it must fail",
+        expected = "is not counted once",
+        check_whole_sphere(&rest_fixture(), Lower::Dropped)
+    );
+}
+
+mod area_stats_whole_sphere_copied {
+    use super::*;
+    negative_control!(
+        area_stats_whole_sphere,
+        "a fold copying the lower half from its upper twins keeps the winding's sign, so it must fail",
+        expected = "mirrored",
+        check_whole_sphere(&rest_fixture(), Lower::Copied)
+    );
+}
+
+/// With a held momentum that is not mirror-equivariant ([`LAMBDA_Y`]) the two halves are different systems: the counts
+/// are taken as they come, every pixel integrated and counted once, and no symmetry is asserted. Criterion: each half's
+/// classes sum to its pixels, and the lower pixel's decode is not the upper pixel's mirror on at least one pair (the
+/// case the test is in).
+fn check_held_not_equivariant(z_mom: [f64; 4]) {
+    let fx = PairFixture {
+        name: "the p_λ,y fixture",
+        chart: runs_chart(z_mom),
+        pairs: &[(0.25, 0.75), (0.65, 0.55), (0.15, 0.65)],
+        horizon: 5_000,
+        bound: SEP_BOUND,
+    };
+    assert_eq!(
+        classify(&fx.chart),
+        MirrorCase::DoesNotApply,
+        "the case does not apply: the held momentum is mirror-equivariant"
+    );
+    let apart = fx.pairs.iter().any(|&(s, t)| {
+        let (a, b) = (decode_ic(&fx.chart, s, t), decode_ic(&fx.chart, s, 1.0 - t));
+        separation(&reflected(&(a.r, a.p)), &(b.r, b.p)) > 1e-6
+    });
+    assert!(apart, "every pair is a mirror pair");
+    let (up, low) = whole_sphere_stats(&fx, Lower::Own);
+    assert_eq!(up.outcome.values().sum::<usize>(), up.pixels);
+    assert_eq!(low.outcome.values().sum::<usize>(), low.pixels);
+    eprintln!(
+        "area_stats_whole_sphere: held p_λ,y ≠ 0: upper {:?}, lower {:?}, no symmetry asserted",
+        up.outcome, low.outcome
+    );
+}
+
+#[test]
+fn area_stats_whole_sphere_held_not_equivariant() {
+    check_held_not_equivariant(LAMBDA_Y);
+}
+
+negative_control!(
+    area_stats_whole_sphere_held_not_equivariant,
+    "a held momentum with zero y-components is mirror-equivariant, where the counts would be asserted symmetric, so it \
+     must fail",
+    expected = "the case does not apply",
+    check_held_not_equivariant(X_ONLY)
+);
+
 // ── The frame's winding (chart_reference §3.3) ─────────────────────────────────────────────────────────────────────
 
 /// `θ̃`, the wrapper's unwrapped shape longitude, in the winding's place (a control's).
