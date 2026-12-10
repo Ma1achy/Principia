@@ -1,0 +1,9 @@
+{
+  "name": "stable_corner",
+  "chaotic": false,
+  "centre": [0.03, 0.03],
+  "half": [0.03, 0.03],
+  "size": [8, 8],
+  "horizon": 50.0,
+  "why": "Lanes, 8 Halton-shifted planes of this 8 x 8 window: 0 of 64 pixels change label on any plane, all 64 the same pair-collision class."
+}

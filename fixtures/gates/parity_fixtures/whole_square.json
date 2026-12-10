@@ -1,0 +1,9 @@
+{
+  "name": "whole_square",
+  "chaotic": true,
+  "centre": [0.5, 0.5],
+  "half": [0.5, 0.5],
+  "size": [16, 16],
+  "horizon": 50.0,
+  "why": "Lanes, 8 Halton-shifted planes of the whole square at 16 x 16: 0.4844 of the pixels change label between a pair of shifted planes."
+}

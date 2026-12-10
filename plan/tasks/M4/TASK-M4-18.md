@@ -25,8 +25,8 @@ The parity suite becomes permanent: a native in-process `#[test]` in CI on every
 - `docs/contracts/principia_canonical_spec.md` § "11. Still open / downstream (not yet fully in the corpus)"
 
 ## Deliverables
-- `crates/validation/tests/parity_suite.rs`: the full CPU-vs-GPU `SimState` diff, per field tagged with its tier.
-- Fixture set with the non-chaotic / chaotic marking (`fixtures/gates/parity_fixtures`).
+- `crates/validation/src/survey/parity.rs` and the `parity_suite` module of `crates/validation/tests/cross_backend_cpu`: the `SimState` diff of one fixture on two `Dispatch` values (`Lanes`, `Device`), per field tagged with its tier.
+- Fixture set with the non-chaotic / chaotic marking (`fixtures/gates/parity_fixtures`, measured: a fixture is non-chaotic only where every pixel keeps its label on all Halton-shifted grids).
 - `xtask` gate `label-flip-report`: full-trajectory run on two GPU backends (Metal on GitHub-hosted `macos-15`, and lavapipe), the flip rate and, per flip, the stateless agreement of the branch operation; report header states the domain.
 - CI: the parity job on every commit, on `macos-15` (Metal) and on lavapipe; the browser build (M8) depends on it.
 
