@@ -3,7 +3,7 @@
 //! from the chart's own `validate(u, v)` (`engine::chart_preview`), on a grid cached until the draft changes.
 
 use eframe::egui::{self, pos2, vec2, Color32, Rect, Shape, Stroke, Ui};
-use engine::chart_preview::{self, Built, Constraint, Count, Draft};
+use engine::chart_preview::{self, Built, Constraint, Count, Draft, Square};
 use engine::contract::sim_config::Window;
 
 /// The cells across the hatch grid.
@@ -32,6 +32,10 @@ pub struct Preview {
     pub view: Count,
     /// The constraints the failing cells name, the boundary's formula.
     pub constraints: Vec<Constraint>,
+    /// The cells of `[0,1]²` the chart does not take.
+    pub square: Square,
+    /// Whether a failure inside `[0,1]²` is a decoder bug to warn of: every physical-quantity axis warped.
+    pub warns: bool,
 }
 
 impl Default for Preview {
@@ -46,6 +50,11 @@ impl Default for Preview {
                 total: 0,
             },
             constraints: Vec::new(),
+            square: Square {
+                failing: 0,
+                first: None,
+            },
+            warns: false,
         }
     }
 }
@@ -76,6 +85,21 @@ impl Preview {
         {
             return;
         }
+        self.refresh(draft, around, &|_, _| false);
+    }
+
+    /// Recomputes with `forced` failing the chart's points where it says so: the test hook that puts a failure inside
+    /// `[0,1]²` where a warped chart has none.
+    pub fn update_forcing(
+        &mut self,
+        draft: &Draft,
+        around: bool,
+        forced: &dyn Fn(f64, f64) -> bool,
+    ) {
+        self.refresh(draft, around, forced);
+    }
+
+    fn refresh(&mut self, draft: &Draft, around: bool, forced: &dyn Fn(f64, f64) -> bool) {
         self.key = Some((draft.clone(), around));
         self.built = chart_preview::build(draft, around);
         self.why = chart_preview::explain(draft);
@@ -95,6 +119,21 @@ impl Preview {
         });
         self.view = chart_preview::count(&view);
         self.constraints = chart_preview::failed_constraints(&self.hatch);
+        self.square = chart_preview::square_failures(chart, SHARE_GRID, forced);
+        self.warns = chart_preview::warns_in_square(draft);
+    }
+
+    /// The console's decoder-bug warning for the chart named `name`, where the chart fails inside `[0,1]²` and the
+    /// failure is a bug: the text the canvas's own warning has. A chart with a linear
+    /// physical-quantity axis has infeasible pixels there by design and gives none.
+    pub fn warning(&self, name: &str) -> Option<String> {
+        let ([x, y], [s, t]) = self.square.first.filter(|_| self.warns)?;
+        let (s, t) = (s as f32, t as f32);
+        Some(format!(
+            "decoder bug: chart {name} fails validity inside [0,1]² at pixel ({x}, {y}), (s, t) = ({s:.4}, {t:.4}); {} \
+             pixels in this view",
+            self.square.failing
+        ))
     }
 
     /// The boundary as the formulas the failing cells name, `None` where nothing fails.

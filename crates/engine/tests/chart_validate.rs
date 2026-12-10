@@ -312,7 +312,8 @@ mod forbidden_energy_normalisation {
 mod chart_preview {
     use engine::chart_preview::{
         build, count, describe, euclid_triple, explain, failed_constraints, forbidden_grid,
-        quick_render, Axis, Composition, Count, Draft, PairMap, Warp,
+        kept_range, quick_render, square_failures, warns_in_square, Axis, Composition, Count,
+        Draft, PairMap, Warp,
     };
     use engine::contract::sim_config::{Latent as Z, Window};
     use kernel::chart::mixed::{Alpha, ZMu1};
@@ -557,6 +558,203 @@ mod chart_preview {
         )
     );
 
+    /// `(z_μ1, α)` with `α` typed over `[0.25, 3.0]`, past its domain `[0, π/2]`, under `warp`.
+    fn alpha_over(warp: Warp) -> Draft {
+        let mut mu = [0.0; 8];
+        mu[6] = 1.0;
+        let mut draft = Draft {
+            axes: [
+                Axis::Latent(mu),
+                Axis::Physical {
+                    quantity: "α".into(),
+                    range: [0.25, 3.0],
+                },
+            ],
+            composition: Composition::default(),
+            z0: FROZEN,
+        };
+        draft.composition.warps[1] = warp;
+        draft
+    }
+
+    fn check_square(warp: Warp, fails: bool) {
+        let draft = alpha_over(warp);
+        let built = build(&draft, false).unwrap_or_else(|e| panic!("the draft is refused: {e}"));
+        let square = square_failures(&built, 64, &|_, _| false);
+        assert_eq!(
+            square.failing > 0,
+            fails,
+            "{} of 4096 cells of the square fail",
+            square.failing
+        );
+        assert_eq!(
+            warns_in_square(&draft),
+            warp != Warp::Linear,
+            "only a chart with every physical axis warped warns"
+        );
+        let forced = square_failures(&built, 64, &|_, v| v < 0.1);
+        assert!(forced.failing >= 6 * 64, "the hook forces its rows");
+        assert_eq!(
+            forced.first.map(|f| f.0),
+            Some([0, 0]),
+            "the first failing pixel in row order from the bottom-left"
+        );
+    }
+
+    #[test]
+    fn a_warped_physical_axis_keeps_the_square_valid_and_a_linear_one_does_not() {
+        check_square(Warp::Feasibility, false);
+        check_square(Warp::Linear, true);
+        // No physical axis, nothing to warn of.
+        assert!(!warns_in_square(&latent_draft(0, 1)));
+    }
+
+    negative_control!(
+        a_warped_physical_axis_keeps_the_square_valid_and_a_linear_one_does_not,
+        "a linear axis is expected to keep the square valid",
+        expected = "cells of the square fail",
+        check_square(Warp::Linear, false)
+    );
+
+    /// `(L_z, E)` under `warp` on both axes: a registered pair that maps its range linearly nowhere.
+    fn le_draft(warp: Warp) -> Draft {
+        let mut draft = Draft {
+            axes: [physical("L_z"), physical("E")],
+            composition: Composition::default(),
+            z0: FROZEN,
+        };
+        draft.composition.warps = [warp, warp];
+        draft
+    }
+
+    fn check_linear_le(linear_builds: bool) {
+        assert_eq!(
+            build(&le_draft(Warp::Linear), false).is_ok(),
+            linear_builds,
+            "a linear (L_z, E) draft is not the registered chart"
+        );
+    }
+
+    #[test]
+    fn a_linear_warp_is_refused_on_every_pair_but_the_mixed_one() {
+        let default = Draft {
+            composition: Composition::default(),
+            ..le_draft(Warp::Linear)
+        };
+        assert!(build(&default, false).is_ok(), "the default warp builds");
+        check_linear_le(false);
+    }
+
+    negative_control!(
+        a_linear_warp_is_refused_on_every_pair_but_the_mixed_one,
+        "a linear (L_z, E) draft is expected to build",
+        expected = "a linear (L_z, E) draft is not the registered chart",
+        check_linear_le(true)
+    );
+
+    #[test]
+    fn a_reversed_or_outside_range_keeps_its_flip_or_falls_to_the_domain() {
+        let top = <kernel::chart::mixed::Alpha as kernel::chart::mixed::Quantity>::DOMAIN[1];
+        assert_eq!(
+            kept_range("α", [1.0, 0.2], Warp::Feasibility),
+            [1.0, 0.2],
+            "a reversed range keeps its order"
+        );
+        assert_eq!(
+            kept_range("α", [3.0, 0.5], Warp::Feasibility),
+            [top, 0.5],
+            "a reversed range past the domain is clamped end by end"
+        );
+        let domain = <kernel::chart::mixed::Alpha as kernel::chart::mixed::Quantity>::DOMAIN;
+        assert_eq!(
+            kept_range("α", [2.0, 3.0], Warp::Feasibility),
+            domain,
+            "a range wholly outside the domain gives the domain"
+        );
+    }
+
+    negative_control!(
+        a_reversed_or_outside_range_keeps_its_flip_or_falls_to_the_domain,
+        "a reversed range is expected to be flipped back",
+        expected = "a reversed range keeps its order",
+        assert_eq!(
+            kept_range("α", [1.0, 0.2], Warp::Feasibility),
+            [0.2, 1.0],
+            "a reversed range keeps its order"
+        )
+    );
+
+    fn check_kept(alpha_clamped: bool) {
+        let top = <kernel::chart::mixed::Alpha as kernel::chart::mixed::Quantity>::DOMAIN[1];
+        let got = kept_range("α", [0.25, 3.0], Warp::Feasibility);
+        assert_eq!(
+            got == [0.25, top],
+            alpha_clamped,
+            "α under a warp keeps to its domain: {got:?}"
+        );
+        assert_eq!(kept_range("α", [0.25, 3.0], Warp::Linear), [0.25, 3.0]);
+        assert_eq!(
+            kept_range("z_μ1", [-5.0, 5.0], Warp::Feasibility),
+            [-5.0, 5.0],
+            "a quantity with no domain keeps its range"
+        );
+    }
+
+    #[test]
+    fn a_warp_clamps_alpha_alone() {
+        check_kept(true);
+    }
+
+    negative_control!(
+        a_warp_clamps_alpha_alone,
+        "α is expected to keep a typed range past its domain under a warp",
+        expected = "α under a warp keeps to its domain",
+        check_kept(false)
+    );
+
+    /// The masses of the mass-ratio plane at every pixel of a grid over `x, y ∈ [-3, 3]` (decades): positive, summing
+    /// to 1 within `tol`; `masses` is what is read at each pixel.
+    fn check_masses(masses: impl Fn(f64, f64) -> [f64; 3], tol: f64) {
+        for i in 0..64 {
+            for j in 0..64 {
+                let (x, y) = (
+                    -3.0 + 6.0 * (i as f64 + 0.5) / 64.0,
+                    -3.0 + 6.0 * (j as f64 + 0.5) / 64.0,
+                );
+                let m = masses(x, y);
+                assert!(
+                    m.iter().all(|&m| m > 0.0),
+                    "a mass is not positive at ({x}, {y})"
+                );
+                assert!(
+                    (m.iter().sum::<f64>() - 1.0).abs() <= tol,
+                    "the masses do not sum to 1 at ({x}, {y})"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn mass_ratio_axes_give_positive_masses_summing_to_one() {
+        check_masses(
+            kernel::chart::mass_ratio::masses_at::<f64>,
+            4.0 * f64::EPSILON,
+        );
+    }
+
+    negative_control!(
+        mass_ratio_axes_give_positive_masses_summing_to_one,
+        "masses with the central one left at 1 are expected to sum to 1",
+        expected = "the masses do not sum to 1",
+        check_masses(
+            |x, y| {
+                let [_, m1, m2] = kernel::chart::mass_ratio::masses_at::<f64>(x, y);
+                [1.0, m1, m2]
+            },
+            4.0 * f64::EPSILON
+        )
+    );
+
     fn check_quick(draft: &Draft, forbidden: bool) {
         let built = build(draft, false).expect("the draft builds");
         let a = quick_render(&built, [3, 3], 20.0, &|| true).expect("a horizon of 20 is accepted");
@@ -594,7 +792,11 @@ mod chart_preview {
                     range: ALPHA,
                 },
             ],
-            composition: Composition::default(),
+            // Linear: a warped axis keeps to where `α` exists, so only the linear option leaves it.
+            composition: Composition {
+                warps: [Warp::Feasibility, Warp::Linear],
+                ..Composition::default()
+            },
             z0: FROZEN,
         };
         check_quick(&beyond, true);

@@ -17,7 +17,7 @@
 //! values, each cell's outcome class. A cell the chart forbids has none, and the job stops between cells when asked.
 
 use kernel::chart::invariant::Invariant;
-use kernel::chart::mixed::{Alpha, ZMu1};
+use kernel::chart::mixed::{Alpha, Quantity, ZMu1};
 pub use kernel::chart::Constraint;
 use kernel::chart::{
     Chart, EuclidPlane, InvariantLE, Latent as LatentChart, Mixed, ValidationResult,
@@ -323,6 +323,34 @@ pub fn spec_of(draft: &Draft) -> ChartSpec {
     spec
 }
 
+/// The spec as the registered charts are matched against it. Only the registered `(z_μ1, α)` maps the range typed
+/// linearly, so a linear warp on its `α` axis is the registered chart itself, and `Warp::Feasibility` is that chart
+/// with the range kept to where `α` exists ([`reach`]). Don't match the registry on the spec as typed: any non-default
+/// warp sends the pair to the CPU batch and the linear option could not be drawn. Don't rewrite any other pair: a
+/// linear warp there is refused, and rewriting would build the warped chart behind the linear label.
+fn registered_spec(spec: &ChartSpec) -> ChartSpec {
+    let mut spec = spec.clone();
+    let mu_alpha = match &spec.axes[..] {
+        [h, v] => {
+            let mu = match &h.primitive {
+                Primitive::Direction(q) => *q == unit_of(6),
+                Primitive::Pick(name) => name == "z_μ1",
+                _ => false,
+            };
+            mu && matches!(&v.primitive, Primitive::Pick(name) if name == "α")
+        }
+        _ => false,
+    };
+    if mu_alpha {
+        for axis in &mut spec.axes {
+            if matches!(axis.primitive, Primitive::Pick(_)) && axis.warp == Warp::Linear {
+                axis.warp = Warp::Feasibility;
+            }
+        }
+    }
+    spec
+}
+
 /// Why a pair is refused: the refusal's name and its words, both the validator's.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Refused {
@@ -335,16 +363,17 @@ pub struct Refused {
 /// What the validator says of `draft`: the labels of a pair that runs, each in the words the lowering gives it, or the
 /// refusal. The one place the preview reads them, so neither is written twice.
 pub fn explain(draft: &Draft) -> Result<Vec<String>, Refused> {
-    let valid = validate_spec(&Registry::standard(), &spec_of(draft)).map_err(|r| {
-        let debug = format!("{r:?}");
-        let end = debug
-            .find(|c: char| !c.is_alphanumeric())
-            .unwrap_or(debug.len());
-        Refused {
-            name: debug[..end].to_owned(),
-            text: r.to_string(),
-        }
-    })?;
+    let valid =
+        validate_spec(&Registry::standard(), &registered_spec(&spec_of(draft))).map_err(|r| {
+            let debug = format!("{r:?}");
+            let end = debug
+                .find(|c: char| !c.is_alphanumeric())
+                .unwrap_or(debug.len());
+            Refused {
+                name: debug[..end].to_owned(),
+                text: r.to_string(),
+            }
+        })?;
     Ok(resolve_spec(&valid)
         .labels
         .iter()
@@ -386,7 +415,7 @@ fn euclid_point(m: u32, n: u32, plane: &EuclidPlane<f64>) -> [f64; 2] {
 /// The chart of `draft`, or why it is not built: the authoring layer's refusal, or the pair's lowering when this module
 /// does not construct it. `around_burrau` opens a Burrau draft on the neighbourhood of its `(m, n)`.
 pub fn build(draft: &Draft, around_burrau: bool) -> Result<Built, String> {
-    let spec = spec_of(draft);
+    let spec = registered_spec(&spec_of(draft));
     let valid = validate_spec(&Registry::standard(), &spec).map_err(|r| r.to_string())?;
     let lowering = resolve_spec(&valid).lowering;
     let square = Window::SQUARE;
@@ -424,12 +453,13 @@ pub fn build(draft: &Draft, around_burrau: bool) -> Result<Built, String> {
             )
         }
         (Lowering::Registered { chart: "Mixed" }, [h, v]) if is_mu_alpha(h, v) => {
-            let range = |a: &Axis, dflt: [f64; 2]| match a {
-                Axis::Physical { range, .. } => *range,
+            let warps = &draft.composition.warps;
+            let range = |a: &Axis, k: usize, dflt: [f64; 2]| match a {
+                Axis::Physical { quantity, range } => kept_range(quantity, *range, warps[k]),
                 Axis::Latent(_) | Axis::Burrau { .. } => dflt,
             };
-            let h_range = range(h, [-1.0, 1.0]);
-            let v_range = range(v, [0.0, 1.0]);
+            let h_range = range(h, 0, [-1.0, 1.0]);
+            let v_range = range(v, 1, [0.0, 1.0]);
             (
                 Kernel::Mixed(Mixed::new(draft.z0, h_range, v_range)),
                 square,
@@ -472,6 +502,79 @@ pub fn build(draft: &Draft, around_burrau: bool) -> Result<Built, String> {
         residual,
         nonlinear,
     })
+}
+
+/// The range a physical axis on `quantity` is built over: the typed `range` under the linear option, and under a warp
+/// the part of it inside the quantity's domain. Only `α` has a domain here: don't read the domain off the chart's
+/// other axis, a latent coordinate's is the whole line.
+pub fn kept_range(quantity: &str, range: [f64; 2], warp: Warp) -> [f64; 2] {
+    if warp == Warp::Linear || quantity != "α" {
+        range
+    } else {
+        reach(range, <Alpha as Quantity>::DOMAIN)
+    }
+}
+
+/// The part of `range` inside the axis's `domain`, each end clamped and the order kept, so a reversed range stays
+/// flipped. A range wholly outside the domain clamps both ends to one edge, and the whole domain is used.
+///
+/// Don't rely on the grid the square is sampled on: a warped axis is feasible at every pixel because of this clamp.
+/// A linear axis keeps the range it was typed, and the pixels past the domain are infeasible by design.
+fn reach(range: [f64; 2], domain: [f64; 2]) -> [f64; 2] {
+    let clamp = |x: f64| x.clamp(domain[0], domain[1]);
+    let kept = [clamp(range[0]), clamp(range[1])];
+    if kept[0] == kept[1] {
+        domain
+    } else {
+        kept
+    }
+}
+
+/// Whether the draft's failure inside `[0,1]²` is a decoder bug to warn of (render_gui_spec §G12): it has a
+/// physical-quantity axis and every one is warped, so the square is valid by construction. A chart with any such axis
+/// linear has infeasible pixels inside the square by design and warns of none.
+pub fn warns_in_square(draft: &Draft) -> bool {
+    let mut warped = draft
+        .axes
+        .iter()
+        .zip(&draft.composition.warps)
+        .filter(|(a, _)| matches!(a, Axis::Physical { .. }))
+        .map(|(_, w)| *w != Warp::Linear)
+        .peekable();
+    warped.peek().is_some() && warped.all(|w| w)
+}
+
+/// The cells of `[0,1]²` a chart does not take.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Square {
+    /// How many cells fail.
+    pub failing: usize,
+    /// The first failing cell in row order from the bottom-left: its `(column, row)` and its point `(s, t)` in the
+    /// square.
+    pub first: Option<([usize; 2], [f64; 2])>,
+}
+
+/// The cells of a `cells × cells` grid over `[0,1]²` that `chart` fails or `forced` fails: a hook for a test to put a
+/// failure where the chart has none, since a warped chart has none.
+pub fn square_failures(chart: &Built, cells: usize, forced: &dyn Fn(f64, f64) -> bool) -> Square {
+    let mut square = Square {
+        failing: 0,
+        first: None,
+    };
+    for row in 0..cells {
+        for column in 0..cells {
+            let (s, t) = (
+                (column as f64 + 0.5) / cells as f64,
+                (row as f64 + 0.5) / cells as f64,
+            );
+            let [u, v] = Window::SQUARE.at(s, t);
+            if chart.validate(u, v) != ValidationResult::Valid || forced(u, v) {
+                square.failing += 1;
+                square.first.get_or_insert(([column, row], [s, t]));
+            }
+        }
+    }
+    square
 }
 
 /// Whether the pair is the registered `(z_μ1, α)`.
