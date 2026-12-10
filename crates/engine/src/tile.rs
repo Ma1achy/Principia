@@ -9,7 +9,7 @@
 //! **The texels.** A tile's texel `(x, y)`, `y` up from the bottom row, is one simulation, at the centre of its cell:
 //! quad UV `((x + ½)/N, (y + ½)/N)`, plane point [`Tile::sample`]. That is the point `first_slice::Quad::at`
 //! decodes, so the tile's samples are the engine's samples: [`Tile::sim`] is the anchor's sim key with the quad's
-//! rectangle as the chart's window, and the field service keys on it. `N` changes how finely the same rectangle is
+//! rectangle as the chart's window, and a tile job is keyed on it. `N` changes how finely the same rectangle is
 //! sampled, never which rectangle.
 //!
 //! **The view.** The figure shows the plane of the sim key as it stands, `(s, t) ∈ [0, 1]²` over its rect. A pan or a
@@ -26,6 +26,7 @@ use crate::contract::sim_config::{Plane, SimConfig, Window};
 pub mod cache;
 pub mod draw;
 pub mod grid;
+pub mod march;
 pub mod motion;
 pub mod planner;
 pub mod repeat;
@@ -227,7 +228,7 @@ impl Tile {
         }
     }
 
-    /// The samples across and up, `[n, n]`: the field service's size.
+    /// The samples across and up, `[n, n]`: the size a tile job marches at.
     pub fn size(&self) -> [usize; 2] {
         [self.n; 2]
     }

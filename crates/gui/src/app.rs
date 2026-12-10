@@ -813,7 +813,6 @@ impl<S: EngineSide> App<S> {
     /// console and every control read the edit at once.
     pub fn ui(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
-        self.side.work();
         if self.is_open(Window::Measure) {
             self.dimension.follow(&self.snapshot.sim);
             if self.dimension.run() {

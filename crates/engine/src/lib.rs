@@ -266,7 +266,7 @@ pub mod backwards_table;
 // documented in the module itself, whose links resolve there.
 pub mod field;
 
-/// The field service: the sim key in, frames out, stale work cancelled.
+/// What a tile job delivers ([`Body`](field_service::Body)) and how it fails; the sources that run jobs are `tile::march`.
 pub mod field_service;
 /// The hover trace: a texel marched as the field marches it, its path on the plane, on a worker.
 pub mod hover;

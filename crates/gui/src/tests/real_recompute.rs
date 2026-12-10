@@ -1,4 +1,4 @@
-//! The real app's tile follows the sim key: the key the store holds anchors the tile, the service computes the tile at
+//! The real app's tile follows the sim key: the key the store holds anchors the tile, the real march computes the tile at
 //! its texel resolution, and the picture on the canvas is that field. Pass criteria, written before the runs:
 //!
 //! - An edit of the sim key that is no pan or zoom (the horizon) replaces the picture on the canvas with the tile of the
@@ -31,7 +31,7 @@
 //!   once after it; on the GPU tier it is entered with no OK asked. Control: a start whose side is not held enters the
 //!   backend while the prompt is up.
 //!
-//! The service's own properties (the trigger, the cancel) are `engine`'s `field_service` tests.
+//! The source's own properties (cancel, failures, bits, concurrency) are `engine`'s `tile::march` tests.
 
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -40,7 +40,8 @@ use engine::contract::interface::EngineInterface;
 use engine::contract::set_field::{Edit, RenderField, SetField, SimField};
 use engine::contract::sim_config::Horizon;
 use engine::field::{Cancel, Cpu, Field, FieldBackend, Outcome, Stored};
-use engine::field_service::FieldService;
+use engine::tile::march::Threaded;
+use engine::tile::planner::TileSource;
 use engine::tile::Tile;
 
 use super::support::{click_scope, headless, rejects};
@@ -57,7 +58,7 @@ const N: usize = 16;
 const VIEWPORT: [u32; 2] = [48, 32];
 const HALF: [f32; 2] = [0.5, 0.5];
 
-/// The side on the start view at a short horizon, over a canvas holding a 2 × 2 field, following the service when
+/// The side on the start view at a short horizon, over a canvas holding a 2 × 2 field, following the real march when
 /// `follow`, the figure told its size.
 fn side(follow: bool) -> (RealSide, Arc<RealCanvas>) {
     let (mut sim, render) = start();
@@ -71,7 +72,7 @@ fn side(follow: bool) -> (RealSide, Arc<RealCanvas>) {
     );
     let mut side = RealSide::with_canvas(sim, render, canvas.clone());
     if follow {
-        side = side.following(FieldService::new(Arc::new(Cpu)));
+        side = side.following(Threaded::new(Arc::new(Cpu)));
     }
     side.set_tile_resolution(N);
     resize(&mut side, VIEWPORT);
@@ -91,7 +92,7 @@ fn resize(side: &mut RealSide, size: [u32; 2]) {
     });
 }
 
-/// Frames until the service has delivered what it will for the key as it stands.
+/// Frames until the source has delivered what it will for the key as it stands.
 fn settle(side: &mut RealSide) {
     let end = Instant::now() + Duration::from_secs(120);
     loop {
@@ -468,7 +469,7 @@ impl FieldBackend for Probe {
         self.entered.fetch_add(1, SeqCst);
         self.active.fetch_add(1, SeqCst);
         let out = loop {
-            // Don't call `self.stored` here: it ignores `cancel`, and dropping the service joins its worker, so a pass in
+            // Don't call `self.stored` here: it ignores `cancel`, and dropping the source joins its workers, so a pass in
             // flight at the end of a test would block that drop until the whole field was computed.
             if !self.hold.load(SeqCst) {
                 break Cpu.stored_until(sim, size, cancel);
@@ -495,7 +496,7 @@ fn app_on(probe: &Arc<Probe>) -> (App<RealSide>, crate::headless::Headless, Arc<
         })
         .expect("a GPU adapter for the real canvas"),
     );
-    let service = FieldService::new(probe.clone());
+    let service = Threaded::new(probe.clone());
     let side = RealSide::with_canvas(sim, render, canvas.clone()).following(service);
     let mut app = App::new(side, FORMAT);
     app.windows.run.tile_n = N;
@@ -694,7 +695,7 @@ impl FieldBackend for Whole {
 /// The side following `backend`, as `side` follows the CPU one.
 fn side_on(backend: &Arc<Whole>) -> (RealSide, Arc<RealCanvas>) {
     let (side, canvas) = self::side(false);
-    let mut side = side.following(FieldService::new(backend.clone()));
+    let mut side = side.following(Threaded::new(backend.clone()));
     side.set_tile_resolution(N);
     resize(&mut side, VIEWPORT);
     (side, canvas)
@@ -915,7 +916,7 @@ impl Drop for Deadline {
     }
 }
 
-/// A backend whose pass ignores its cancel until `released`: what a hung pass looks like to the service's drop.
+/// A backend whose pass ignores its cancel until `released`: what a hung pass looks like to the source's drop.
 #[derive(Default)]
 struct Stuck {
     entered: std::sync::atomic::AtomicBool,
@@ -959,9 +960,14 @@ impl FieldBackend for Stuck {
 fn drop_over_stuck_pass_fires(arm: bool) -> bool {
     use std::sync::atomic::Ordering::SeqCst;
     let backend = Arc::new(Stuck::default());
-    let service = FieldService::new(backend.clone());
+    let mut service = Threaded::new(backend.clone());
     let (sim, _) = start();
-    service.restart(&sim, [N, N]);
+    let tile = Tile::root(N);
+    service.submit(&engine::tile::planner::Request {
+        tile,
+        sim: tile.sim(&sim),
+        key: engine::tile::cache::TileKey::new(&sim, &tile),
+    });
     let end = Instant::now() + Duration::from_secs(60);
     while !backend.entered.load(SeqCst) {
         assert!(Instant::now() < end, "the pass never began");
@@ -970,13 +976,9 @@ fn drop_over_stuck_pass_fires(arm: bool) -> bool {
     let fired = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let flag = fired.clone();
     let watch = arm.then(|| {
-        Deadline::arm_with(
-            "the service's drop",
-            Duration::from_millis(300),
-            move |_| {
-                flag.store(true, SeqCst);
-            },
-        )
+        Deadline::arm_with("the source's drop", Duration::from_millis(300), move |_| {
+            flag.store(true, SeqCst);
+        })
     });
     let freed = backend.clone();
     let release = std::thread::spawn(move || {
@@ -990,7 +992,7 @@ fn drop_over_stuck_pass_fires(arm: bool) -> bool {
 }
 
 #[test]
-fn a_service_dropped_over_a_pass_that_will_not_stop_trips_the_deadline() {
+fn a_source_dropped_over_a_pass_that_will_not_stop_trips_the_deadline() {
     assert!(
         drop_over_stuck_pass_fires(true),
         "the deadline did not fire while the drop was blocked"

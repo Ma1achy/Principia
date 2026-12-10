@@ -424,6 +424,38 @@ pub const SURVEY_QUAD_SIDE: ConstantBuilder = ConstantBuilder {
     provisional: None,
 };
 
+/// The march's worker threads, 4: the tile jobs `engine::tile::march` runs at once, each on its own thread, the CPU
+/// backend's own pool marching its lanes. It matches the planner's default of jobs in flight, so every job the planner
+/// submits has a worker. A scheduling bound, no physical value: which thread marches a tile changes no bit it holds.
+/// Admissible as expressed in canonical units: a thread count.
+pub const MARCH_WORKERS: ConstantBuilder = ConstantBuilder {
+    name: "march_workers",
+    value: Some(Value::Exact(4.0)),
+    class: Some(Admissibility::CanonicalUnits),
+    citation: Some(Citation::Corpus {
+        file: "docs/contracts/principia_scheduler_contract.md",
+        section: "Part 6 — The settled policy",
+    }),
+    relative_basis: None,
+    provisional: None,
+};
+
+/// The coarsest lattice spacing of the calling-thread march's first pass, 8 samples: each later pass halves it down to 1,
+/// the whole field (`engine::tile::march::strides`), so the first picture comes from 1/64 of the work. A schedule, no
+/// physical value: the order the samples are computed in changes no bit of any. Admissible as expressed in canonical
+/// units: a sample count, no unit.
+pub const MARCH_FIRST_STRIDE: ConstantBuilder = ConstantBuilder {
+    name: "march_first_stride",
+    value: Some(Value::Exact(8.0)),
+    class: Some(Admissibility::CanonicalUnits),
+    citation: Some(Citation::Corpus {
+        file: "docs/contracts/principia_scheduler_contract.md",
+        section: "Part 8 — Continuous refinement & the live-to-live handoff",
+    }),
+    relative_basis: None,
+    provisional: None,
+};
+
 /// The tile cache's byte budget, 128 MiB: the computed tiles `engine::tile::cache` keeps for a view to come back to,
 /// least recently used out first once their stored words and outcomes exceed it. A memory bound, no physical value:
 /// which tiles are resident changes no bit a tile holds. Admissible as expressed in canonical units: a byte count.
@@ -2139,6 +2171,8 @@ pub const REGISTER: &[ConstantBuilder] = &[
     FORWARD_TABLE_CHUNK,
     SURVEY_QUAD_SIDE,
     TILE_CACHE_BYTES,
+    MARCH_WORKERS,
+    MARCH_FIRST_STRIDE,
     DISPATCH_CHUNK_SUBSTEPS,
     BLEND_HOLD_STEPS,
     FOLD_AREA_FLOOR,

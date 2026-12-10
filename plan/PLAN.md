@@ -39,10 +39,10 @@ Open the app and see a real three-body field. The smallest piece, and nothing el
   and the control (the mock's field swapped in) fails. Screenshot in the PR.
 - **TASK-C1-02 A golden frame.** A fixed 64² frame of a fixed chart window, stored as an image and its class
   histogram, checked in CI, so a regression is caught by a test and not by eye.
-- **TASK-C1-03 The real app's picture follows the view (the field service).** `engine::field_service` takes the sim key and a size and
-  delivers one pass on a worker, cancelling older work when the key changes; `RealSide` hands it the tile's key each
-  frame and the real canvas swaps in the field. The tiled refinement of C5 to C6 replaces the one tile behind the same
-  trigger. The figure keeps a square plane-to-screen scale in every window shape: the field's `[0, 1]²` is the largest
+- **TASK-C1-03 The real app's picture follows the view (the real march).** `engine::tile::march` is the real
+  `TileSource`: it takes a tile's sim key and size and delivers its pass from a worker, several jobs at once, each
+  cancelled by its own id; `RealSide` plans the tiles each frame, submits those it lacks and the real canvas swaps in
+  what is delivered. The figure keeps a square plane-to-screen scale in every window shape: the field's `[0, 1]²` is the largest
   square centred in the default figure rect, the free space left bare, and no button floats over the figure.
 
 **Vertical slice (a grid of tiles).** The app shows the tiles of the slice plane that cover the view: at the start the root quad alone, `N × N` texels with `N`
@@ -52,10 +52,9 @@ a pan or zoom moves the tile on the figure and recomputes nothing, while any oth
 a chart choice) or Recompute anchors a new tile; a resize of the figure changes no texel. `engine::tile` holds the
 address, the rectangle, the texel mappings and the view's map of the plane, `gui::real::tile` the screen's pixel ↔ view
 pair and the tile's placement; the "tile bounds" overlay (Overlays ▾, Debug group) draws the border, the texel grid where texels are at least six
-pixels wide, and the address, as lines of the line engine (`render::lines`: styles, labels clear of each other). The browser build runs the same tile through its stepped backend. **The tile cache** (`engine::tile::cache`) keeps each
+pixels wide, and the address, as lines of the line engine (`render::lines`: styles, labels clear of each other). The browser build runs the same tile through the stepped march (`engine::tile::march::Stepped`). **The tile cache** (`engine::tile::cache`) keeps each
 computed tile under `(sim key, quad address, N)`, the sim key with the anchor's window reset since the address is the
-rectangle; `RealSide` looks the tile up when the key changes, draws a hit on that frame with no pass (the field service
-and the stepped backend are told the key stands, `settle`) and keeps each finished pass. A least-recently-used byte
+rectangle; `RealSide` looks the tile up when the key changes, draws a hit on that frame with no pass and keeps each finished pass. A least-recently-used byte
 budget (`TILE_CACHE_BYTES`, 128 MiB, counting outcomes and stored records) evicts; only whole `N × N` tiles are kept, and
 a cancelled pass delivers nothing, so it leaves no entry. It is in memory, the same code native and in the browser; the
 tile bounds overlay says whether each tile came from the cache and how full it is. Of the full cache (the sim key and
@@ -74,14 +73,14 @@ tile's size on screen that is chosen, not a texel size, so the Run window's `N` 
 view): each tile is a pass and the cache holds `128 MiB / (N² × record size)` of them, which the cap also keeps under (a
 view that needs more than the cache would evict its own tiles and compute them again each frame), and the canvas's
 `max_samples` bounds the one picture. Past the cap the grid is the block around the view's centre and the rest of the
-figure is blank where the cap holds the view past it. `RealSide` asks the field service for one missing tile at a
-time, nearest the view's centre first; a pass in hand finishes while the view still shows its tile and is cancelled when
+figure is blank where the cap holds the view past it. `RealSide` asks its source for the missing tiles, up to the planner's in-flight limit (4),
+nearest the view's centre first; a pass in hand finishes while the view still shows its tile and is cancelled when
 it does not; a tile already in the cache is drawn on the frame it enters the grid, with no pass, and a pan by a tile
 width computes only the new column. The canvas draws one picture, `grid::assemble`: each held tile's block of
 texels where it belongs on the one lattice `s/N` apart across seams, a blank texel for a tile not yet computed. Cancel
 halts the queue until the grid moves; a tile whose pass failed is not asked for again until the view's key changes. The
 overlay draws every tile's border (by state: computed, from cache, computing, queued, failed), its address and the cache
-use. The browser build's stepped backend runs the same queue. Not built: the refinement within a level (the
+use. The browser build's stepped march runs the same planner, a share of samples a frame. Not built: the refinement within a level (the
 quadtree's refine and coarsen by the planner), the stain-graph quad lines on the overlay pass. Next slice step: the stain
 graph colouring the real tiles (their records, not the outcome palette alone).
 
@@ -368,8 +367,8 @@ table.
 - Blast radius: what each knob invalidates, and r_coll on the sim key (TASK-M5-12)
 - Navigation as chart-uniform edits: in-plane re-addressing and new identities (TASK-M5-13)
 - The tile source seam: submit, poll and cancel by job; a source never blocks, the browser's read is `Poll::Pending`,
-  and the planner holds the in-flight limit (TASK-M5-14). The seam, the field service and the stepped march behind
-  it and the stand-in source are built; the GPU backend's positional readback and the measurement path are not
+  and the planner holds the in-flight limit (TASK-M5-14). The seam, the real march on worker threads and on the calling thread (several jobs in flight, each cancelled by
+  its own id, `engine::tile::march`), and the stand-in source are built; the GPU backend's positional readback and the measurement path are not
 - Baseline-first tier and display-only ancestor fallback (TASK-M5-15). The ancestor fallback is built as a draw list
   (a missing cell is drawn from its finest held ancestor, marked stale); the baseline-first tier is not
 - Ensemble copies: Halton offsets and copies as scheduler leaves (TASK-M5-16)

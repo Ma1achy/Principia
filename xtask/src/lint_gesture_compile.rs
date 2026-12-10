@@ -13,8 +13,7 @@
 //! and fails, printing the chain, on reaching a creating function.
 //!
 //! **Hand-offs.** [`HAND_OFFS`] are the functions where a gesture's work leaves the gesture's call graph for a worker:
-//! the search does not follow their calls, so the pipeline a worker makes for a new sim key, inside the
-//! re-integration, is not a gesture's. Each carries the reason. Don't widen the list to make a finding go away: a
+//! the search does not follow their calls, so a pipeline a worker makes, inside a re-integration, is not a gesture's. Each carries the reason. Don't widen the list to make a finding go away: a
 //! function belongs in it only if it returns before the work runs. A root or hand-off that matches no function fails
 //! the lint, and so does a hand-off no gesture reaches, so the lists cannot go stale.
 
@@ -105,21 +104,11 @@ pub const GESTURES: [Named; 9] = [
     },
 ];
 
-/// Functions the search does not enter: the call returns to the gesture before the compile runs.
-pub const HAND_OFFS: [Named; 2] = [
-    Named {
-        path: "crates/engine/src/field_service.rs",
-        owner: Some("FieldService"),
-        name: "request",
-        why: "queues the march for the service's worker and returns; the worker makes a variant's pipeline on first use, inside the re-integration",
-    },
-    Named {
-        path: "crates/engine/src/field_service.rs",
-        owner: Some("FieldService"),
-        name: "restart",
-        why: "supersedes the queued march and returns; the same worker runs the next one",
-    },
-];
+/// Functions the search does not enter: the call returns to the gesture before the compile runs. None: the tile
+/// source a gesture submits to is a trait object (`TileSource`), which a call graph by name does not follow into a
+/// worker's march, so no gesture's graph reaches the march's backend; add an entry only where a graph does reach one.
+/// The stepped march runs on the calling thread inside a gesture's frame, but creates no pipeline.
+pub const HAND_OFFS: [Named; 0] = [];
 
 /// One function: where it is, whose impl it is in, its line and its body, comments and strings blanked.
 #[derive(Clone, Debug)]
