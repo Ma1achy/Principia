@@ -586,6 +586,10 @@ fn check_declarations_agree(sphere_types: Option<[Sides; 2]>) {
             {
                 let equal = match kind {
                     Kind::Affine => Some(ExtensionType::Affine),
+                    // The latent chart's formula continues past the unit square on every axis whatever the plane; where
+                    // the plane's own mapping repeats (a period of `z_β`), the repeat is the decoded system's, read
+                    // from the plane's repetition and reduced before decoding, so the chart's type stays affine.
+                    Kind::Wrap if name == "Latent" => Some(ExtensionType::Affine),
                     Kind::Wrap => Some(ExtensionType::Periodic),
                     Kind::PoleCrossing => Some(ExtensionType::PoleCrossing),
                     _ => None,

@@ -262,7 +262,7 @@ R-865, R-898, R-919). The definitions the full-circle `β` rests on:
   where `2π·e_β` lies in the plane's span (on the latent `z_α × z_β` chart, every lift lies on the plane), and where
   the minimising `k` falls halfway between two integers, the residual being a quadratic in `k` (a plane with no `e_β`
   component and centre `z_β = 0`, at a collinear state on the `−x` half-axis: `E(x)[β] = π̂`, and `k = 0` and `k = −1`
-  give `π̂` and `π̂ − 2π`, the same size at f64, so the tie goes to `k = −1`, the `(u, v)` being the same). *14 Nov 2026
+  give `π̂` and `π̂ − 2π`, the same size at f64, so the tie goes to `k = −1`, the `(u, v)` being the same). A caller that knows the pixel a state came from (a landing at `t = 0`) gives that pixel's `(u, v)` as the point the tie is nearest, in place of the centre (`Latent::coords_near`): the system lands on its own pixel on every period of `z_β`, not on the middle one. *14 Nov 2026
   (R-898; TASK-M2-107; physics review 5907871580 of PR #533, P6), a correction of the definition's claim, the tie rule
   unchanged:* *Was:* "ties occur only where `2π·e_β` lies in the plane's span (on the latent `z_α × z_β` chart, every
   lift lies on the plane)." So a state

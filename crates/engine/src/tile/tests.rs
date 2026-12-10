@@ -119,7 +119,7 @@ use crate::field_service::Body;
 
 use super::{QuadAddress, Tile, ViewMap};
 use crate::contract::sim_config::{Horizon, Plane, SimConfig, Window};
-use crate::field::{Cpu, Field, FieldBackend, Outcome};
+use crate::field::{Cpu, Field, FieldBackend, Outcome, Stored};
 use crate::first_slice::Quad;
 use kernel::chart::Latent;
 
@@ -2620,6 +2620,658 @@ validation::negative_control!(
     "the part's rectangle ignored",
     expected = "the filled cell is not the ancestor's texel",
     check_fill(true)
+);
+
+// ---- Reuse from the axes' repetition. ------------------------------------------------------------------------------
+//
+// Criteria, written before the first run:
+//
+// - The canonical address is read off the plane's axes. On the plane `z_α × z_β` with `q₂ = π·ê_β` the period of `v` is
+//   exactly one cell at level 0, so the cells `(0, 0, j)` for every `j` have the canonical address `(0, 0, 0)`, and at
+//   level 1 the cell `(i, j)` has `(i, j mod 2)`; a cell inside the first period is its own. On the plane with
+//   `q₂ = ê_β` the period `π` is no whole number of cells at any level 0..=30, and no cell has an image. Control: a
+//   period read as the next whole number of cells puts the cells of the second period in the first.
+// - A period copy equals the tile computed directly at the image address, on the latent plane at `N = 6`, levels 0 and
+//   1, images one and two periods on each side. The engine holds the plane at f32 (`field::latent`), so `q₂ = π` is
+//   `π(1 + ρ)` with `|ρ| ≤ 2⁻²⁴`, and the image's `z_β` is the canonical texel's plus `2kπ(1 + ρ)`, not `2kπ`: the copy
+//   is off by `δ = 2kπ·2⁻²⁴·2` (twice the half-ulp bound, `k` the periods between the two tiles) in `z_β`. The criteria: every
+//   one of the twelve f32 words of the `ICDescriptor` differs by at most `4δ·max(1, |word|)` plus 2 ulps; the outcome
+//   `(state, detail)` of a copy differs from the direct tile's on at most 5% of the texels. The bit-identical count, the
+//   largest difference against its bound and the outcome mismatches are printed. Control: a copy offset by one texel row.
+// - A pole crossing on the spherical shape sphere's real decode and march: the tile at the image address of level 1
+//   and 2 (rows past `t = 1` and below `t = 0`, columns inside and past the root) has each texel's decoded state, in
+//   f64, within 1e-9 of the canonical tile's texel the image names (rows reversed, columns half a period on), and each
+//   outcome equal where the narrowed records are bit-identical (at least 90% are). Controls: a straight copy of the
+//   canonical tile's rows, and the canonical tile without the half shift.
+// - At level 0 a pole crossing is no image (half a period is half a cell): the cell is its own canonical tile.
+// - The cache keys on the canonical address: the three cells `(0, 0, −1..=1)` of the latent plane ask for one tile, and
+//   the picture of the three held cells, the one tile stored, has the tile's block in each. Control: a key on the raw
+//   address asks for three.
+// - Copied pixels are repeats: a cell that is an image counts as `Count::Repeat`, which the area statistics do not
+//   count, and its own cell as a system; of the three cells, two are repeats. Control: every cell counted a system.
+
+use super::grid::{cell_bodies, count_of, is_reused, reused_cells};
+use super::repeat::{Image, Repeats};
+use crate::chart_authoring::Repetition;
+use crate::edge::area;
+use crate::edge::{Count, Resolved};
+use crate::field::{Marcher, Record};
+use crate::first_slice::{narrow, outcome as march_outcome, records, uniforms};
+use crate::first_slice::{HeggieRk4, Outcome as Fate};
+use kernel::chart::{ShapeMap, ShapeSphere};
+
+const PI: f64 = core::f64::consts::PI;
+const REUSE_HORIZON: f64 = 2.0;
+
+fn e_vec(k: usize, c: f64) -> [f64; 8] {
+    core::array::from_fn(|i| if i == k { c } else { 0.0 })
+}
+
+/// The plane `z_α × z_β` with `z_β = (2v − 1)·scale`: a period of `π/scale` in `v`.
+fn beta_plane(scale: f64) -> Plane {
+    Plane {
+        z0: [0.0; 8],
+        q1: e_vec(0, 1.0),
+        q2: e_vec(1, scale),
+    }
+}
+
+fn beta_anchor(scale: f64) -> SimConfig {
+    SimConfig {
+        plane: beta_plane(scale),
+        ..sim(REUSE_HORIZON)
+    }
+}
+
+fn at(level: i32, i: i32, j: i32) -> QuadAddress {
+    QuadAddress { level, i, j }
+}
+
+fn check_aligned(repeats: &Repeats) {
+    for j in -3..=4 {
+        assert_eq!(
+            repeats.image(at(0, 0, j)).canonical,
+            at(0, 0, 0),
+            "canonical: level 0, row {j}"
+        );
+    }
+    for (j, want) in [(-2, 0), (-1, 1), (0, 0), (1, 1), (2, 0), (3, 1), (4, 0)] {
+        assert_eq!(
+            repeats.image(at(1, 1, j)).canonical,
+            at(1, 1, want),
+            "canonical: level 1, row {j}"
+        );
+    }
+}
+
+#[test]
+fn reuse_canonical_address_from_the_axes() {
+    check_aligned(&Repeats::of_plane(&beta_plane(PI)));
+}
+
+validation::negative_control!(
+    reuse_canonical_address_from_the_axes,
+    "a plane whose axes do not repeat",
+    expected = "canonical: level 0",
+    check_aligned(&Repeats::none())
+);
+
+/// A third-body sim whose plane would repeat if it were the latent chart's.
+fn third_body_anchor() -> SimConfig {
+    let latent = beta_anchor(PI);
+    SimConfig {
+        chart: crate::contract::sim_config::Chart {
+            id: ChartId::third_body([1.0, 1.0, 1.0]).expect("positive masses"),
+            ..latent.chart
+        },
+        ..latent
+    }
+}
+
+fn check_no_repeats_off_the_latent_chart(repeats: &dyn Fn(&SimConfig) -> Repeats) {
+    let anchor = third_body_anchor();
+    let repeats = repeats(&anchor);
+    assert!(repeats.is_none(), "a third-body chart has latent repeats");
+    for address in [at(0, 0, 1), at(0, 0, -2), at(1, 1, 3), at(1, 0, -2)] {
+        assert_eq!(
+            repeats.image(address).canonical,
+            address,
+            "a third-body cell {address} has a canonical tile"
+        );
+    }
+}
+
+#[test]
+fn reuse_reads_the_chart_that_declares_it() {
+    // Criterion, written before the run: a third-body sim has no repetition and no reuse, at every call site; the
+    // same plane under the latent chart repeats.
+    check_no_repeats_off_the_latent_chart(&|s| Repeats::of_sim(s));
+    let anchor = third_body_anchor();
+    for address in [at(0, 0, 1), at(1, 1, 3)] {
+        assert!(!is_reused(&anchor, address), "reused: {address}");
+        let key = |a: QuadAddress| TileKey::new(&anchor, &Tile { address: a, n: 4 });
+        assert_ne!(key(address), key(at(0, 0, 0)), "keyed as another tile");
+    }
+    let grid = Grid::covering([0.0, -4.0, 1.0, 4.0], 0, 64);
+    assert_eq!(reused_cells(&grid, &anchor)[0], 0, "reused cells");
+    // The latent chart over the same plane does repeat: the property is not vacuous.
+    assert!(!Repeats::of_sim(&beta_anchor(PI)).is_none());
+    assert!(
+        reused_cells(&grid, &beta_anchor(PI))[0] > 0,
+        "no latent reuse"
+    );
+}
+
+validation::negative_control!(
+    reuse_reads_the_chart_that_declares_it,
+    "the chart check removed: the plane read as the latent chart's",
+    expected = "has latent repeats",
+    check_no_repeats_off_the_latent_chart(&|s| Repeats::of_plane(&s.plane))
+);
+
+fn check_misaligned(repeats: &dyn Fn(i32) -> Repeats) {
+    for level in 0..=30 {
+        for j in [-2, -1, 1, 2, 5] {
+            let a = at(level, 0, j);
+            assert_eq!(
+                repeats(level).image(a).canonical,
+                a,
+                "misaligned: the cell {a} of a period that is no whole number of cells has an image"
+            );
+        }
+    }
+}
+
+#[test]
+fn reuse_refuses_a_period_off_the_lattice() {
+    let plane = beta_plane(1.0);
+    check_misaligned(&|_| Repeats::of_plane(&plane));
+}
+
+validation::negative_control!(
+    reuse_refuses_a_period_off_the_lattice,
+    "the period rounded up to a whole number of cells",
+    expected = "misaligned:",
+    check_misaligned(&|level| {
+        let cells = (PI * (1u64 << level) as f64).ceil();
+        Repeats::new([
+            Repetition::none(),
+            Repetition::periodic(cells / (1u64 << level) as f64),
+        ])
+    })
+);
+
+/// The index of `rho_angle` among [`ic_of`]'s words.
+const RHO_ANGLE: usize = 7;
+
+/// The twelve f32 words of a record's `ICDescriptor`.
+fn ic_of(r: &Record) -> [f32; 12] {
+    let i = &r.ic;
+    [
+        i.m0,
+        i.m1,
+        i.m2,
+        i.q_mass,
+        i.rho_mag,
+        i.lambda_mag,
+        i.rho_ratio,
+        i.rho_angle,
+        i.K_0,
+        i.V_0,
+        i.virial_ratio,
+        i.r_min_pair_0,
+    ]
+}
+
+fn stored_tile(anchor: &SimConfig, address: QuadAddress, n: usize) -> Stored {
+    let tile = Tile { address, n };
+    Cpu.stored(&tile.sim(anchor), tile.size()).expect("a tile")
+}
+
+/// What a period copy is compared on, over every image tile.
+#[derive(Debug, Default)]
+struct Measured {
+    texels: usize,
+    identical: usize,
+    /// The largest difference over its bound.
+    worst_ratio: f64,
+    fate_mismatches: usize,
+}
+
+fn compare_period(image_of: &dyn Fn(&Repeats, QuadAddress) -> Image, shift_rows: bool) -> Measured {
+    let (n, anchor) = (6, beta_anchor(PI));
+    let repeats = Repeats::of_plane(&anchor.plane);
+    let mut m = Measured::default();
+    for address in [
+        at(0, 0, -2),
+        at(0, 0, -1),
+        at(0, 0, 1),
+        at(0, 0, 2),
+        at(1, 0, 2),
+        at(1, 1, 3),
+        at(1, 1, -1),
+        at(1, 0, -2),
+    ] {
+        let image = image_of(&repeats, address);
+        let direct = stored_tile(&anchor, address, n);
+        let source = stored_tile(&anchor, image.canonical, n);
+        let Body::Stored(copy) = image.apply(&Body::Stored(source), n) else {
+            panic!("a stored tile copies to a stored tile");
+        };
+        // The periods between the two tiles, in cells over the period's.
+        let side = f64::from(address.level);
+        let periods = ((address.j - image.canonical.j) as f64 / 2f64.powf(side))
+            .abs()
+            .max(1.0);
+        let delta = 2.0 * periods * PI * 2f64.powi(-24) * 2.0;
+        for k in 0..n * n {
+            // A copy offset by one texel row, for the control.
+            let k_copy = if shift_rows { (k + n) % (n * n) } else { k };
+            let (a, b) = (ic_of(&direct.records[k]), ic_of(&copy.records[k_copy]));
+            let mut identical = true;
+            for (w, (x, y)) in a.iter().zip(&b).enumerate() {
+                let mut gap = f64::from((x - y).abs());
+                // `ρ`'s angle is read modulo 2π: a direction on the cut is `0` in one tile and `2π − ε` in the other.
+                if w == RHO_ANGLE {
+                    gap = gap.min((2.0 * PI - gap).abs());
+                }
+                let size = f64::from(x.abs()).max(1.0);
+                let bound = (4.0 * delta + 2.0 * f64::from(f32::EPSILON)) * size;
+                identical &= x == y;
+                m.worst_ratio = m.worst_ratio.max(gap / bound);
+                assert!(
+                    gap <= bound,
+                    "period: texel {k} of {address} (copy of {}) differs by {gap:e} in word {w}, bound {bound:e}",
+                    image.canonical
+                );
+            }
+            m.texels += 1;
+            m.identical += usize::from(identical);
+            m.fate_mismatches +=
+                usize::from(direct.field.outcomes[k] != copy.field.outcomes[k_copy]);
+        }
+    }
+    assert!(
+        m.fate_mismatches * 20 <= m.texels,
+        "period: {} of {} outcomes differ",
+        m.fate_mismatches,
+        m.texels
+    );
+    m
+}
+
+#[test]
+fn reuse_period_copy_equals_the_direct_tile() {
+    let m = compare_period(&|r, a| r.image(a), false);
+    println!("period copy: {m:?}");
+}
+
+validation::negative_control!(
+    reuse_period_copy_equals_the_direct_tile,
+    "a copy offset by one texel row",
+    expected = "period:",
+    {
+        compare_period(&|r, a| r.image(a), true);
+    }
+);
+
+/// The repeat tiles compared with their sources on whole records, and the counts of what differs.
+#[derive(Debug, Default)]
+struct Equal {
+    samples: usize,
+    unequal: usize,
+    /// The largest difference over the word's own size, over every word of every unequal record.
+    worst: f64,
+    /// Where the first one is.
+    first: Option<String>,
+}
+
+/// Every sample of each repeat tile decoded and marched on its own, against the same sample of its canonical tile:
+/// each record equal bit for bit (`Record`'s own `==`: `SimState`, word and `ICDescriptor`), the outcomes equal.
+/// `marcher` is the march a tile's samples take.
+fn compare_repeat_tiles(
+    marcher: &dyn Fn(&SimConfig, [usize; 2]) -> Marcher,
+    scales: &[f64],
+) -> Equal {
+    let n = 4;
+    let mut e = Equal::default();
+    for &scale in scales {
+        let anchor = beta_anchor(scale);
+        let repeats = Repeats::of_plane(&anchor.plane);
+        // Rows past the first period, below and above, at levels 2 and 3, across the whole of two periods.
+        for level in [2, 3] {
+            for j in -9..=9 {
+                let address = at(level, 1, j);
+                let image = repeats.image(address);
+                if image.canonical == address {
+                    continue;
+                }
+                let tile = |a: QuadAddress| {
+                    let t = Tile { address: a, n };
+                    let sim = t.sim(&anchor);
+                    let m = marcher(&sim, t.size());
+                    (0..n * n)
+                        .map(|i| m.sample(i).expect("a sample"))
+                        .collect::<Vec<_>>()
+                };
+                let (own, source) = (tile(address), tile(image.canonical));
+                for (i, (a, b)) in own.iter().zip(&source).enumerate() {
+                    e.samples += 1;
+                    if a != b {
+                        e.unequal += 1;
+                        let (x, y) = (ic_of(&a.1), ic_of(&b.1));
+                        for (p, q) in x.iter().zip(&y) {
+                            e.worst = e
+                                .worst
+                                .max(f64::from((p - q).abs()) / f64::from(p.abs()).max(1.0));
+                        }
+                        e.first.get_or_insert_with(|| {
+                            format!(
+                                "scale {scale:.4}, {address} sample {i} against {}",
+                                image.canonical
+                            )
+                        });
+                    }
+                }
+            }
+        }
+    }
+    e
+}
+
+fn reduced_march(sim: &SimConfig, size: [usize; 2]) -> Marcher {
+    Marcher::new(sim, size, false).expect("a march")
+}
+
+const PERIOD_SCALES: [f64; 3] = [PI, 2.0 * PI, 4.0 * PI];
+
+#[test]
+fn reuse_reduction_makes_a_repeat_decode_bit_equal() {
+    let e = compare_repeat_tiles(&reduced_march, &PERIOD_SCALES);
+    assert!(e.samples > 0, "no repeat tile was compared");
+    assert_eq!(
+        e.unequal, 0,
+        "reduced: {} of {} samples differ from their source, first {:?}",
+        e.unequal, e.samples, e.first
+    );
+}
+
+validation::negative_control!(
+    reuse_reduction_makes_a_repeat_decode_bit_equal,
+    "a decode at the sample's own coordinate, with no reduction",
+    expected = "reduced:",
+    {
+        let e = compare_repeat_tiles(&|s, n| reduced_march(s, n).unreduced(), &PERIOD_SCALES);
+        println!(
+            "unreduced: {} of {} samples differ, worst relative word difference {:e}, first {:?}",
+            e.unequal, e.samples, e.worst, e.first
+        );
+        assert_eq!(
+            e.unequal, 0,
+            "reduced: {} of {} samples differ from their source",
+            e.unequal, e.samples
+        );
+    }
+);
+
+/// The shape sphere under the spherical map at f64: the identity at a pole holds to the rounding of `π`, so the chart
+/// is held at the width the comparison is made at (at f32 the copy is off by the f32 `π`'s own error, 5e-8).
+fn sphere_f64() -> ShapeSphere<f64> {
+    ShapeSphere {
+        map: ShapeMap::Spherical,
+        n0: [0.0, 0.6, 0.8],
+        e1: [1.0, 0.0, 0.0],
+        e2: [0.0, -0.8, 0.6],
+        scale: 1.0,
+        inertia: 1.0,
+        phase: 0.3,
+        z_mass: [0.2, -0.4],
+        z_mom: [0.1, -0.2, 0.3, 0.4],
+    }
+}
+
+/// The spherical shape sphere's samples of the tile `address`: each texel's decoded state at f64, its narrowed record
+/// words and its outcome.
+fn sphere_tile(address: QuadAddress, n: usize) -> Vec<(Vec<f64>, Vec<u32>, Fate)> {
+    let tile = Tile { address, n };
+    let chart = sphere_f64();
+    let key = uniforms(REUSE_HORIZON).expect("a horizon");
+    (0..n * n)
+        .map(|k| {
+            let [u, v] = tile.sample(k % n, k / n);
+            let ic = kernel::chart::Chart::decode::<kernel::generated::links::Defaults, f64>(
+                &chart, u, v,
+            )
+            .ic;
+            let words = records(core::slice::from_ref(&ic));
+            let state =
+                ic.m.iter()
+                    .copied()
+                    .chain(ic.r.iter().flatten().copied())
+                    .chain(ic.p.iter().flatten().copied())
+                    .collect();
+            (state, words, march_outcome::<HeggieRk4>(&narrow(&ic), &key))
+        })
+        .collect()
+}
+
+/// The pole-crossing image `modify` makes of the cell `address` against the tile computed directly there.
+fn compare_pole(modify: &dyn Fn(QuadAddress, Image) -> Image) -> (usize, usize) {
+    let n = 5;
+    let poles = Repeats::new(Repetition::shape_sphere(ShapeMap::Spherical));
+    let (mut texels, mut identical) = (0, 0);
+    for address in [
+        at(1, 0, 2),
+        at(1, 1, 2),
+        at(1, 0, 3),
+        at(1, 1, -1),
+        at(2, 3, 5),
+        at(2, 1, -2),
+        at(2, 0, 7),
+    ] {
+        let image = modify(address, poles.image(address));
+        let direct = sphere_tile(address, n);
+        let source = sphere_tile(image.canonical, n);
+        for (k, own) in direct.iter().enumerate() {
+            let (x, y) = image.source(k % n, k / n, n);
+            let from = &source[y * n + x];
+            let gap = own
+                .0
+                .iter()
+                .zip(&from.0)
+                .map(|(a, b)| (a - b).abs())
+                .fold(0.0, f64::max);
+            assert!(
+                gap <= 1e-9,
+                "pole: texel {k} of {address} differs from {}'s ({x}, {y}) by {gap:e}",
+                image.canonical
+            );
+            texels += 1;
+            if own.1 == from.1 {
+                identical += 1;
+                assert_eq!(
+                    own.2, from.2,
+                    "pole: texel {k} of {address}: the outcomes differ where the records are bit-identical"
+                );
+            }
+        }
+    }
+    (texels, identical)
+}
+
+#[test]
+fn reuse_pole_crossing_reverses_rows_and_shifts_half_a_period() {
+    let (texels, identical) = compare_pole(&|_, i| i);
+    println!("pole crossing: {identical} of {texels} texels bit-identical");
+    assert!(
+        identical * 10 >= texels * 9,
+        "pole: only {identical} of {texels} texels bit-identical"
+    );
+}
+
+validation::negative_control!(
+    reuse_pole_crossing_reverses_rows_and_shifts_half_a_period,
+    "a straight copy of the rows",
+    expected = "pole:",
+    {
+        compare_pole(&|_, i| Image {
+            reverse: [false; 2],
+            ..i
+        });
+    }
+);
+
+#[test]
+fn reuse_pole_crossing_shifts_half_a_period() {
+    compare_pole(&|_, i| i);
+}
+
+validation::negative_control!(
+    reuse_pole_crossing_shifts_half_a_period,
+    "the half shift dropped",
+    expected = "pole:",
+    {
+        compare_pole(&|a, i| Image {
+            canonical: QuadAddress {
+                i: a.i,
+                ..i.canonical
+            },
+            ..i
+        });
+    }
+);
+
+#[test]
+fn reuse_pole_crossing_needs_whole_cells() {
+    let poles = Repeats::new(Repetition::shape_sphere(ShapeMap::Spherical));
+    // Level 0: half a period of θ is half a cell, so a cell across a pole is its own tile.
+    for j in [-2, -1, 1, 2] {
+        let a = at(0, 0, j);
+        assert_eq!(poles.image(a).canonical, a, "half shift: {a} has an image");
+    }
+    // Level 1: the cell `(i, 2)` past `t = 1` is `(i + 1, 1)` read backwards.
+    let image = poles.image(at(1, 0, 2));
+    assert_eq!(image.canonical, at(1, 1, 1), "half shift: level 1");
+    assert_eq!(image.reverse, [false, true]);
+}
+
+validation::negative_control!(
+    reuse_pole_crossing_needs_whole_cells,
+    "a repeat with no partner period",
+    expected = "half shift:",
+    {
+        let no_partner = Repeats::new([Repetition::none(), Repetition::pole_crossing(0.0, 1.0)]);
+        let image = no_partner.image(at(1, 0, 2));
+        assert_eq!(image.canonical, at(1, 1, 1), "half shift: level 1");
+    }
+);
+
+#[test]
+fn reuse_cache_key_is_the_canonical_address() {
+    let (n, anchor) = (4, beta_anchor(PI));
+    let order = [at(0, 0, 0), at(0, 0, 1), at(0, 0, -1)];
+    let mut cache = TileCache::default();
+    let todo = missing(&order, &anchor, n, &cache);
+    assert_eq!(
+        todo.len(),
+        1,
+        "reuse: the three cells ask for {} tiles",
+        todo.len()
+    );
+    assert_eq!(todo[0].0.address, at(0, 0, 0));
+    let body = Body::Stored(stored_tile(&anchor, at(0, 0, 0), n));
+    assert!(cache.insert(todo[0].1.clone(), body.clone()));
+    assert!(missing(&order, &anchor, n, &cache).is_empty());
+    let grid = Grid {
+        level: 0,
+        first: [0, -1],
+        across: [1, 3],
+    };
+    let held = cell_bodies(&grid, &anchor, n, &cache);
+    assert!(held.iter().all(Option::is_some), "reuse: a cell is blank");
+    let refs: Vec<Option<&Body>> = held.iter().map(|b| b.as_deref()).collect();
+    let Some(Body::Stored(picture)) = assemble(&grid, n, &refs) else {
+        panic!("no picture")
+    };
+    let Body::Stored(tile) = body else {
+        panic!("stored")
+    };
+    for block in 0..3 {
+        assert_eq!(
+            picture.field.outcomes[block * n * n..(block + 1) * n * n],
+            tile.field.outcomes[..],
+            "reuse: block {block} is not the tile's"
+        );
+    }
+}
+
+validation::negative_control!(
+    reuse_cache_key_is_the_canonical_address,
+    "keys on the raw address",
+    expected = "reuse: the three cells ask for 3 tiles",
+    {
+        let (n, anchor) = (4, beta_anchor(PI));
+        let order = [at(0, 0, 0), at(0, 0, 1), at(0, 0, -1)];
+        let cache = TileCache::default();
+        let todo: Vec<_> = order
+            .iter()
+            .map(|&address| TileKey {
+                sim: {
+                    let mut s = anchor.clone();
+                    s.chart.window = Window::SQUARE;
+                    s
+                },
+                address,
+                n,
+                source: Source::Real,
+            })
+            .filter(|key| !cache.contains(key))
+            .collect();
+        assert_eq!(
+            todo.len(),
+            1,
+            "reuse: the three cells ask for {} tiles",
+            todo.len()
+        );
+    }
+);
+
+fn check_counts(count: &dyn Fn(&SimConfig, QuadAddress) -> Count) {
+    let anchor = beta_anchor(PI);
+    let grid = Grid {
+        level: 0,
+        first: [0, -1],
+        across: [1, 3],
+    };
+    let systems = grid
+        .cells()
+        .into_iter()
+        .filter(|&a| {
+            let r = Resolved {
+                count: count(&anchor, a),
+                ..Resolved::own([0.5, 0.5])
+            };
+            area::count(&r, false, true) == kernel::chart::energy::Count::System
+        })
+        .count();
+    assert_eq!(systems, 1, "counts: {systems} of 3 cells count as systems");
+    assert_eq!(
+        reused_cells(&grid, &anchor),
+        [2, 1],
+        "counts: the reused cells"
+    );
+}
+
+#[test]
+fn reuse_copied_pixels_are_repeats() {
+    check_counts(&count_of);
+}
+
+validation::negative_control!(
+    reuse_copied_pixels_are_repeats,
+    "every cell counted a system",
+    expected = "counts:",
+    check_counts(&|_, _| Count::System)
 );
 
 // --- Motion --------------------------------------------------------------------------------------------------------

@@ -55,6 +55,7 @@ use crate::contract::sim_config::{
 use crate::contract::sim_uniforms::{dt_macro_for, SimUniforms};
 use crate::decode_dispatch::decode_only_with;
 use crate::dispatch::validate::{validate, DispatchError};
+use crate::tile::repeat::Repeats;
 
 /// One quad: the chart, today's window on it, and its samples, `size = [w, h]`.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -94,6 +95,19 @@ impl<C> Quad<C> {
 }
 
 impl<C: SliceChart> Quad<C> {
+    /// The repetition of the quad's chart axes ([`crate::tile::repeat::Repeats`]): the latent plane's from the
+    /// coordinate each direction moves, none on a chart that holds no plane.
+    pub fn repeats(&self) -> Repeats {
+        Repeats::of_chart(&self.chart.id(), &self.chart.plane())
+    }
+
+    /// The chart point a decode takes for sample `i`: [`Quad::uv`] reduced to the first period of each repeating axis
+    /// by `repeats` (`self.repeats()`, hoisted by a caller that decodes many). Every sample of one system decodes at
+    /// one coordinate, so the records of images agree to the bit; a point already in the first period is unchanged.
+    pub fn decode_uv(&self, repeats: &Repeats, i: usize) -> [f64; 2] {
+        repeats.reduce(self.uv(i))
+    }
+
     /// The physics sim key this quad decodes under: the chart's id, the window and, on the latent chart, the plane.
     pub fn sim_key(&self) -> SimConfig {
         SimConfig {
@@ -227,8 +241,10 @@ pub fn forward_table_into<C: SliceChart>(
     let key = quad.sim_key();
     table.clear();
     table.reserve(quad.len());
+    let repeats = quad.repeats();
     for i in 0..quad.len() {
-        table.push(decode_only_with::<C, Defaults>(&quad.chart, quad.uv(i), &key, None)?.ic);
+        let uv = quad.decode_uv(&repeats, i);
+        table.push(decode_only_with::<C, Defaults>(&quad.chart, uv, &key, None)?.ic);
     }
     Ok(())
 }

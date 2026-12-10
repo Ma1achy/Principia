@@ -1340,6 +1340,8 @@ the chart addendum's N12 rewrites it per edge, each replaced line kept as *Was*
 (`plan/charts/m2-chart-addendum-extensions-axes.md` § A.11)."; "whether the rule reaches η_E's unreachable pixels
 (R-598): it does not, R-598 standing, … (R-955 …; *was:* "is RQ-784, R-598 standing meanwhile")".
 
+**Edges derive from the axes' repetition.** Each axis declares how its chart parameter repeats (none; a period; a mirror about a centre; a pole crossing) from its domain mapping, and the table's wrap and pole-crossing edges are that declaration read per side: an axis with a period wraps on both sides, a pole-crossing axis crosses and shifts its partner by half the partner's period, and any other axis keeps the kinds of its row. A direction that mixes a repeating coordinate with one that does not has no repetition. Tile reuse reads the same declaration. A CPU decode reads it too: the chart point of a sample is reduced to the first period of each repeating axis before it is decoded (`Repeats::reduce`), so every sample of one system decodes at one coordinate and the records of a period's images agree to the bit, where the period is a whole number of cells.
+
 The rule is `principia_chart_decoder_contract.md` Part 3's (§ "Past the unit square — each axis's extension type
 (R-407)"): **each edge declares a kind**, **affine** (the formula continues), **wrap** (R-407's periodic: the coordinate
 repeats), **pole-crossing** (continues over the pole, the partner axis shifted by half its period), **unfold** (onto the
@@ -1366,7 +1368,7 @@ kinds allowed beside `map` (*was:* "declares each axis's type beside `map`"). Ea
 | chart | edge | default kind | past the edge | may also be | count (R-408, R-932) |
 |---|---|---|---|---|---|
 | `Latent` (§1.1), every flat or axis-aligned slice, `BodyPlane` | none: the plane | affine | `z₀ + (2s−1)·q₁ + (2t−1)·q₂` continues; the links saturate far out (R-570, REQ-CHART-087); no pixel is clamped (*17 Nov 2026 (R-1024, RQ-827 (a)):* except a pixel whose inner masses sum below `ε_M01`, clamped to the fence, `M₀₁` held at `ε_M01`, § 5.4) | — | every visible pixel counts (unbounded); a validity failure is forbidden, η_E's unreachable pixel among them (R-598, R-955) |
-| | a latent `z_β` axis, once R-898's periodic `β` is in force (TASK-M2-57) | wrap, period `2π` in `β` | the same systems | blank | one period |
+| | a plane axis along `z_β` alone (the latent `z_α × z_β` chart's `z_β`): `β = z_β + π/2` is read modulo `2π` | wrap, period `2π` in `z_β` (`π/|c|` in the chart parameter of an axis `c·ê_β`); no pole, no affine edge | the same systems; `z_β ↦ π − z_β` is the mirror-image system at zero momentum, declared and drawn, never folded | blank | one period |
 | | the `M₀₁` fence under the edge-reaching simplex link (`M₀₁ < 10⁻⁵`, R-597), inside the plane | clamp, to the fence (R-1024, RQ-827 (a); *was:* "saturate (R-932; physics review 5851141196 of PR #478, F3)") | the fence system: `M₀₁ = ε_M01`, `m₀ : m₁` kept, `m₂ = 1 − ε_M01`, the rest decoded there (*was:* "its definition is RQ-827; until it is ruled R-597's arm stands, not a system with the reason in the readout") | — | not counted, as a clamp; on the sim key (R-1025) (*was:* "as RQ-827 rules") |
 | `ShapeSphere`, spherical map (§3.3) | θ at `s = 0, 1` | wrap (periodic) | the same shapes | blank | one period, the chart's `[0,1]` span |
 | | φ at the poles `t = 0, 1` | pole-crossing (θ shifted by π) | the same shapes over the pole | blank | pole to pole, the chart's `[0,1]` span, the whole sphere (R-544) |

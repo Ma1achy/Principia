@@ -28,6 +28,7 @@ pub mod draw;
 pub mod grid;
 pub mod motion;
 pub mod planner;
+pub mod repeat;
 
 /// A quad's address in the slice plane's frame: `i` columns right and `j` rows up of the origin at `level`, whose
 /// cells have side `2^-level` of the root's. The lattice of a level goes on past the root, so `i` and `j` are signed:
