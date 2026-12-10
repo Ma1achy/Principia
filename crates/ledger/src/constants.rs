@@ -1696,16 +1696,14 @@ pub const ESCAPE_DISTANCE_FLOOR: ConstantBuilder = ConstantBuilder {
     provisional: None,
 };
 
-/// The escape settling threshold `tau`, `10⁻³`, a bound on `|Δn̂|`, a pure number: Part 3 gives no value, and R-173
-/// rules this one, the provisional `tau` (REQ-EVT-024), prin-rs's `CLOSURE_TAU`, inside the recorded range
-/// `7.04·10⁻⁵ … 2.70·10⁻²` and near its geometric mean. The confirmed `tau`, REQ-EVT-025's calibration inside the
-/// re-measured gap, replaces it at the M3 gate, so the entry is provisional until M3 and cites that requirement
-/// (R-427; dd_generation_root §3.8). Re-measured by TASK-M3-34 (`cargo xtask gate tau-gap --propose`): no false positive
-/// up to 1.353e-2, but the gap its criterion reads is 1.08× and its middle half holds no one-figure value, so the
-/// value stays at 1e-3 until the owner settles it.
+/// The escape settling threshold `tau`, `10⁻²`, a bound on `|Δn̂|`, a pure number. Set from the gap measurement
+/// (`cargo xtask gate tau-gap --propose`): no false positive up to 1.353e-2, but the gap the rule reads is 1.08× wide
+/// and its middle half holds no one-figure value, so `10⁻²` is the largest round number below the false-positive edge,
+/// not a gap midpoint. It misses wide hierarchies (`d/a < 3`); the hierarchy condition that would recover them is a
+/// separate task, so the entry stays provisional until that measurement.
 pub const TAU: ConstantBuilder = proposed(
     "tau",
-    1e-3,
+    1e-2,
     Admissibility::CanonicalUnits,
     "REQ-EVT-025",
     "M3",

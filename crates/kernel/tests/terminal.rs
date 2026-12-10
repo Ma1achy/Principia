@@ -1445,7 +1445,7 @@ impl<R: P> Cadence<R> for PastEscape<R> {
 }
 
 const DT: f64 = 0.05;
-const N_RENORM: u32 = 1000;
+const N_RENORM: u32 = 200;
 
 fn params() -> BenettinParams<f64> {
     BenettinParams {
@@ -1491,7 +1491,7 @@ fn read_ftle(s: &SimStateFTLEOf<f64>) -> f64 {
     ftle_read(s, &params(), DT)
 }
 
-/// The ejection at the FTLE tier, KDK at `dt = 0.05`, `n_renorm = 1000`, `‖δ₀‖ = 10⁻⁶`: escape fires off a
+/// The ejection at the FTLE tier, KDK at `dt = 0.05`, `n_renorm = 200`, `‖δ₀‖ = 10⁻⁶`: escape fires off a
 /// renormalisation boundary after at least one, with the partial interval's growth `|ln(δ/δ₀)| ≥ 0.01`; the loop ends
 /// at the firing step; `S` advanced while the sample ran; three later dispatches under longer horizons leave every
 /// word, and so `S`, `t_end_step`, the latches and the derived FTLE, as they were; and the derived FTLE read by `read`

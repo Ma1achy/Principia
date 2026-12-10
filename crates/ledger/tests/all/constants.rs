@@ -826,10 +826,10 @@ negative_control!(
     }
 );
 
-/// `k` is `tau` as R-173 and R-427 make it: `10⁻³`, provisional until the M3 gate, citing REQ-EVT-025, the calibration
+/// `k` is `tau` as the register holds it: `10⁻²`, provisional until the M3 gate, citing REQ-EVT-025, the calibration
 /// that confirms it there.
 fn check_tau(k: &ConstantBuilder) {
-    assert_eq!(k.value, Some(Value::Exact(1e-3)), "`tau`'s value");
+    assert_eq!(k.value, Some(Value::Exact(1e-2)), "`tau`'s value");
     assert_eq!(k.provisional, Some("M3"), "`tau`'s mark");
     assert_eq!(
         k.citation,
@@ -2128,12 +2128,12 @@ negative_control!(
     check_values_unhashed(&["f16_finite_max"])
 );
 
-/// `k` holds the provisional number, inside its recorded range.
+/// `k` holds the register's number, inside its recorded range.
 fn check_tau_value(k: &ConstantBuilder) {
     let Some(Value::Exact(v)) = k.value else {
         panic!("`tau` holds no exact number: {:?}", k.value)
     };
-    assert_eq!(v, 1e-3, "`tau` is not its provisional number");
+    assert_eq!(v, 1e-2, "`tau` is not the register's number");
     assert!(
         (7.04e-5..=2.70e-2).contains(&v),
         "`tau` {v} is outside the recorded range"
@@ -2141,7 +2141,7 @@ fn check_tau_value(k: &ConstantBuilder) {
 }
 
 #[test]
-fn tau_is_the_provisional_number() {
+fn tau_is_the_registers_number() {
     check_tau_value(&register_tau());
     assert_eq!(
         ledger::constants::TAU.value,
@@ -2151,11 +2151,11 @@ fn tau_is_the_provisional_number() {
 }
 
 negative_control!(
-    tau_is_the_provisional_number,
-    "a `tau` of 1e-2, in the range but not the provisional number, fails",
-    expected = "not its provisional number",
+    tau_is_the_registers_number,
+    "a `tau` of 1e-3, in the range but not the register's number, fails",
+    expected = "not the register's number",
     check_tau_value(&ConstantBuilder {
-        value: Some(Value::Exact(1e-2)),
+        value: Some(Value::Exact(1e-3)),
         ..register_tau()
     })
 );

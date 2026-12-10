@@ -83,10 +83,10 @@ use crate::real::IeeeBits;
 use crate::shape::shape;
 use crate::Real;
 
-/// The provisional settling threshold `tau`, `10⁻³`, a chord on the unit shape sphere, so a pure number: the
-/// register's `tau`, which is prin-rs's `CLOSURE_TAU` (`src/outcome.rs:263` at `8600d45`), inside the recorded gap
-/// between escapers and bound trajectories, `7.04·10⁻⁵ … 2.70·10⁻²`. Provisional until the gap is re-measured with
-/// this `E_rel` and the confirmed value replaces it.
+/// The settling threshold `tau`, `10⁻²`, a chord on the unit shape sphere, so a pure number: the register's `tau`,
+/// set just under the false-positive edge `1.353·10⁻²` that `cargo xtask gate tau-gap` measured. Escapes from wide
+/// hierarchies (`d/a < 3`) still settle too slowly to be caught at it. Provisional until the hierarchy condition that
+/// would catch them is measured.
 pub const TAU_PROVISIONAL: f64 = TAU;
 
 /// The float type the detector runs at: the shape map's, with a sampling index converted and compared ([`Count`]), a

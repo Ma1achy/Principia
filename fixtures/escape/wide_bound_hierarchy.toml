@@ -1,0 +1,17 @@
+# An escape-detector fixture. Units G = 1. The state is built in the centre-of-mass frame by
+# crates/kernel/tests/escape.rs from these values: "Binary(a)" is bodies 0 and 1 on a circular orbit of separation a
+# about their own centre of mass, relative speed sqrt((m0 + m1)/a); the third body's d and speed are relative to that
+# pair's centre of mass. The window is 0.4 time units and tau the register's 1e-2.
+# Bound (E_rel = 0.5*0.01 - 3/200 = -0.010) and wide (d/a = 200): its window chord, about 0.558/d, is under tau, so
+# only the energy condition holds it back.
+name = "wide_bound_hierarchy"
+m = [1.0, 1.0, 1.0]
+construction = "binary_third"
+binary_a = 1.0
+d = 200.0
+speed_squared = 0.01
+direction = "tangential"
+e_rel = -0.010
+run = "marched"
+t_end = 20.0
+fires = false

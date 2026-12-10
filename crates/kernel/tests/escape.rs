@@ -27,15 +27,18 @@
 //! - `escape_window_grid`: the window's marks fall on the macro-step grid under KDK and Yoshida and on the sync grid
 //!   under Aarseth–Zare, Heggie and logH, at several quanta, each mark the first sampling point at or after `k·0.4`.
 //!   Control: a window held as a fixed count of sampling points.
-//! - `escape_tau_provisional`: `tau` is `10⁻³`, inside the recorded gap, and its comment names its source. Control: a
-//!   `tau` outside the gap.
+//! - `escape_tau_provisional`: `tau` is `10⁻²`, inside the recorded range, and its comment names its source. Control: a
+//!   `tau` outside it.
+//! - `escape_tau_splits_escaper_from_bound_hierarchy`: at `tau = 10⁻²` a hyperbolic ejection fires by `t = 60` and a
+//!   wide bound hierarchy, its window chord under `tau`, does not. Control: the rule held back to `tau = 10⁻³`, which
+//!   fires the ejection only at `t = 529`.
 //! - `lagged_nhat_sampling`: the lagged register is `n̂(0)` until the first mark and changes only at a mark, to that
 //!   sampling point's shape; the `SimState` stores it. Control: a register refreshed at every sampling point.
 //! - `lagged_nhat_reboot`: a march re-booted mid-window from its `SimState` goes on as the uncut one. Control: a
 //!   re-boot that does not reload the register.
 //!
 //! **Domain** (pitfalls §10): these fixtures, at f64, the default occupant's step-control values those of
-//! `tests/heggie_seam.rs` at `Δ_sync = 0.1`, the window 0.4 and `tau` the provisional `10⁻³`. The marches show the
+//! `tests/heggie_seam.rs` at `Δ_sync = 0.1`, the window 0.4 and `tau` the register's `10⁻²`. The marches show the
 //! detector's reading of them; none is a measurement of precision, recall or the `tau` gap.
 //!
 //! parity-tier: L (detector labels)
@@ -699,6 +702,43 @@ negative_control!(
     check_never("settled_bound_hierarchy", no_energy)
 );
 
+/// The detector's rule held back to the old `tau`, `10⁻³`: it fires only where the chord is also under that.
+#[cfg(feature = "controls")]
+fn old_tau(s: &State<f64>, n_lag: [f64; 3], e_0: f64) -> Verdict {
+    let v = real(s, n_lag, e_0);
+    let n = shape(s.r, s.m);
+    verdict(v.fired && chord(n, n_lag) < 1e-3, v.escaper, v.detail)
+}
+
+/// Under `rule` with `tau` the threshold it applies: the hyperbolic ejection fires by `t = 60` (its chord is about
+/// `0.558/d`, so `tau = 10⁻²` fires it at `t = 33.6` and `10⁻³` at `t = 529`), and the wide bound hierarchy, whose
+/// window chord is under `tau` at every mark after the first, never fires: the energy condition alone holds it.
+fn check_split(rule: Rule, tau: f64) {
+    let ejection = marched("hyperbolic_ejection", rule);
+    let t = ejection.t_fired().unwrap_or(f64::INFINITY);
+    assert!(t < 60.0, "the ejection did not fire by t = 60 (fired at {t})");
+    let bound = marched("wide_bound_hierarchy", rule);
+    assert!(bound.fired.is_none(), "the wide bound hierarchy fired");
+    let settled_marks = bound.marks.iter().skip(1).filter(|m| m.chord < tau).count();
+    assert_eq!(
+        settled_marks,
+        bound.marks.len() - 1,
+        "the bound hierarchy's chord is not under tau = {tau:e} at every mark, so the energy condition is not what holds it"
+    );
+}
+
+#[test]
+fn escape_tau_splits_escaper_from_bound_hierarchy() {
+    check_split(real, escape::tau::<f64>());
+}
+
+negative_control!(
+    escape_tau_splits_escaper_from_bound_hierarchy,
+    "the rule held back to tau = 1e-3, which fires the ejection only at t = 529",
+    expected = "did not fire by t = 60",
+    check_split(old_tau, 1e-3)
+);
+
 // ── The two conditions ─────────────────────────────────────────────────────────────────────────────────────────
 
 /// `rule` fires on a settled unbound body, receding or approaching, not on a settled bound hierarchy, and not
@@ -1345,16 +1385,16 @@ negative_control!(
 /// `tau` is the provisional `10⁻³`, inside the recorded gap `7.04·10⁻⁵ … 2.70·10⁻²`.
 fn check_tau(tau: f64) {
     assert!(
-        tau == 1e-3 && tau > 7.04e-5 && tau < 2.70e-2,
-        "tau = {tau:e} is not the provisional 1e-3 inside 7.04e-05 … 2.70e-02"
+        tau == 1e-2 && tau > 7.04e-5 && tau < 2.70e-2,
+        "tau = {tau:e} is not the register's 1e-2 inside 7.04e-05 … 2.70e-02"
     );
 }
 
 #[test]
 fn escape_tau_provisional() {
     check_tau(TAU_PROVISIONAL);
-    assert_eq!(escape::tau::<f64>(), 1e-3);
-    assert_eq!(escape::tau::<f32>(), 1e-3f32);
+    assert_eq!(escape::tau::<f64>(), 1e-2);
+    assert_eq!(escape::tau::<f32>(), 1e-2f32);
     // The detector decides with it: a chord just under it has settled, one just over has not.
     let m: [f64; 3] = [0.2, 0.3, 0.5];
     let r: [[f64; 2]; 3] = [[-0.4, 0.1], [0.5, 0.3], [0.1, -0.7]];
@@ -1364,14 +1404,14 @@ fn escape_tau_provisional() {
     let t = [a[0] - dot * n[0], a[1] - dot * n[1], a[2] - dot * n[2]];
     let len = (t[0] * t[0] + t[1] * t[1] + t[2] * t[2]).sqrt();
     let lag = |chord: f64| [0, 1, 2].map(|k| n[k] - chord * t[k] / len);
-    assert!(settled(&m, &r, lag(0.999e-3)) && !settled(&m, &r, lag(1.001e-3)));
+    assert!(settled(&m, &r, lag(0.999e-2)) && !settled(&m, &r, lag(1.001e-2)));
     // The constant's comment names its source and says it is provisional.
     let source = include_str!("../src/detect/escape.rs");
     let at = source
         .find("pub const TAU_PROVISIONAL")
         .expect("the constant");
     let comment = &source[source[..at].rfind("\n\n").expect("its comment")..at];
-    for needle in ["CLOSURE_TAU", "8600d45", "Provisional until"] {
+    for needle in ["gate tau-gap", "Provisional until"] {
         assert!(comment.contains(needle), "tau's comment lacks `{needle}`");
     }
 }
@@ -1379,7 +1419,7 @@ fn escape_tau_provisional() {
 negative_control!(
     escape_tau_provisional,
     "a tau outside the recorded gap",
-    expected = "is not the provisional 1e-3",
+    expected = "is not the register's 1e-2",
     check_tau(5e-2)
 );
 
@@ -1552,25 +1592,25 @@ impl Cadence<f64> for NoReload {
     }
 }
 
-/// A KDK march of the hyperbolic ejection cut mid-window, at `t = 120.35`, and re-booted from its stored `SimState`
+/// A KDK march of the hyperbolic ejection cut mid-window, at `t = 32.95`, and re-booted from its stored `SimState`
 /// with a fresh cadence, the register reloaded by the wrapper's re-boot hook or not (`reload`), run on past the mark at
-/// `t = 120.4`: it goes on as the uncut march, which has not fired there (its chord is 0.558/d, about `4·10⁻³`), to
+/// `t = 33.2`: it goes on as the uncut march, which has not fired there (its chord is 0.558/d, `1.0022·10⁻²`), to
 /// the same state and register. The caller does not reload the register: the wrapper hands the stored state to the
 /// cadence ([`Cadence::resume`]). Under the stop option, so a firing the re-boot's wrong window makes ends the march
 /// and shows; live, it would be re-read at the next mark.
 fn check_reboot(reload: bool) {
     let s = state("hyperbolic_ejection");
     let ic = ic_of(&s);
-    let (dt, cut, end) = (0.05, 2407, 2420);
+    let (dt, cut, end) = (0.05, 659, 664);
     let uncut = stopping::<Kdk, f64>(&ic, &key(dt, end, 1), CollisionRadius::none());
     assert_eq!(
         sd_state(uncut.packed_a),
         STATE_BOUNDED,
-        "the uncut march has not fired by t = 121"
+        "the uncut march has not fired by t = 33.2"
     );
     let stored = stopping::<Kdk, f64>(&ic, &key(dt, cut, 1), CollisionRadius::none());
     assert_eq!(tm_t_end_step(stored.times), cut);
-    // The stored register is the mark's at `t = 120`, not the cut state's shape: the cut is mid-window.
+    // The stored register is the mark's at `t = 32.8`, not the cut state's shape: the cut is mid-window.
     let held = [stored._nhat_lag_0, stored._nhat_lag_1, stored._nhat_lag_2];
     assert!(chord(held, shape(stored.r, s.m)) > 1e-4);
     let fresh = WrapperCadence::<f64, kernel::detect::escape_rule::Closure<f64>>::with_rule(
