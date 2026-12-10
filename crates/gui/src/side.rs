@@ -585,6 +585,7 @@ pub struct RealSide {
     level: Option<i32>,
     /// Levels finer than the screen's the view has been refined by at rest, and what they were chosen for: a pan, a
     /// zoom, a new anchor or another `N` forgets them, so a gesture never waits behind fine tiles.
+    /// Whether a view at rest refines: the app's Run window sets it; a side nothing sets it on keeps the screen's level.
     refining: bool,
     refine: i32,
     refined_for: Option<(u64, usize, [f64; 4])>,
@@ -633,7 +634,7 @@ impl RealSide {
             layer_shown: false,
             figure_px: [1000.0, 1000.0],
             level: None,
-            refining: true,
+            refining: false,
             refine: 0,
             refined_for: None,
             covered: [0.0, 0.0, 1.0, 1.0],
@@ -691,7 +692,7 @@ impl RealSide {
             layer_shown: false,
             figure_px: [1000.0, 1000.0],
             level: None,
-            refining: true,
+            refining: false,
             refine: 0,
             refined_for: None,
             covered: [0.0, 0.0, 1.0, 1.0],
