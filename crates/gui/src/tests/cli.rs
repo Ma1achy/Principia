@@ -174,4 +174,3 @@ fn cli_capture_tile_is_one_of_the_offered_resolutions() {
         assert_eq!(parse("48"), Ok(Some(48)))
     });
 }
-

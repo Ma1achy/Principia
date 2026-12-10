@@ -189,8 +189,8 @@ pub mod real {
         }
         let context = crate::device::open("gui real canvas")?;
         let canvas = Arc::new(RealCanvas::on(context, crate::real::blank()));
-        let side = RealSide::with_canvas(sim, render, canvas.clone())
-            .following(Threaded::new(backend));
+        let side =
+            RealSide::with_canvas(sim, render, canvas.clone()).following(Threaded::new(backend));
         Ok((side, canvas))
     }
 

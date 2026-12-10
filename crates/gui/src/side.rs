@@ -472,7 +472,11 @@ impl Refinement {
                 self.tiles,
                 self.computing,
                 self.texel_px,
-                if self.can_refine { ", a finer level due" } else { "" },
+                if self.can_refine {
+                    ", a finer level due"
+                } else {
+                    ""
+                },
             )
         })
     }
@@ -928,7 +932,11 @@ impl RealSide {
             screen_level: self.level.unwrap_or(level),
             texel_px: self.texel_px(level, w.n),
             tiles: w.grid.len(),
-            held: w.order.iter().filter(|a| self.cache.contains(&w.keys[a])).count(),
+            held: w
+                .order
+                .iter()
+                .filter(|a| self.cache.contains(&w.keys[a]))
+                .count(),
             computing: self.flight.len(),
             can_refine: self.refinable(),
             halted: self.halted || self.held,

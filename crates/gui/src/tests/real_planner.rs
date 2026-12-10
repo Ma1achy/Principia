@@ -824,8 +824,8 @@ fn settle_refinement(side: &mut RealSide) -> crate::side::Refinement {
 /// of 65 536 so at most 256 tiles:
 /// - on a 48 px figure the view ends at level 2 (4 × 4 tiles, 64 texels across, 0.75 px a texel, under the target of
 ///   1 px), every tile held, none computing, settled;
-/// - on a 1000 px figure the target is out of reach (level 6 is 4096 tiles), so it ends where the budget does: level 4,
-///   256 tiles, 3.9 px a texel, settled, with no finer level due;
+/// - on a 1000 px figure with tiles of 64 texels the target is out of reach (level 4 is 256 tiles of the 16 the budget
+///   allows), so it ends where the budget does: level 2, 16 tiles, 3.9 px a texel, settled, with no finer level due;
 /// - the first frame is not settled: a capture taken then is refused by `capture::finished`, and the settled one is
 ///   let through;
 /// - a zoom forgets the refinement: the first frame after it draws at the screen's own level.
@@ -862,10 +862,11 @@ fn a_view_at_rest_refines_to_the_texel_target_or_the_budget() {
         assert_eq!(zoomed.level, r.level + 1, "{zoomed:?}")
     });
     let mut large = refining_side(1000);
+    large.set_tile_resolution(64);
     let b = settle_refinement(&mut large);
-    assert_eq!((b.level, b.tiles), (4, 256), "{b:?}");
+    assert_eq!((b.level, b.tiles), (2, 16), "{b:?}");
     assert!(b.settled() && b.texel_px > 1.0, "{b:?}");
-    rejects("a budget passed", || assert!(b.tiles > 256, "{b:?}"));
+    rejects("a budget passed", || assert!(b.level > 2, "{b:?}"));
     rejects("a view that reached the target past the budget", || {
         assert!(b.texel_px <= 1.0, "{b:?}")
     });
@@ -892,11 +893,28 @@ fn a_capture_is_refused_unless_every_tile_is_held_and_nothing_is_due() {
     assert!(crate::capture::finished(None).is_ok());
     for (what, broken) in [
         ("tiles missing", Refinement { held: 15, ..done }),
-        ("a job running", Refinement { computing: 1, ..done }),
-        ("a finer level due", Refinement { can_refine: true, ..done }),
+        (
+            "a job running",
+            Refinement {
+                computing: 1,
+                ..done
+            },
+        ),
+        (
+            "a finer level due",
+            Refinement {
+                can_refine: true,
+                ..done
+            },
+        ),
     ] {
         let message = crate::capture::finished(Some(broken)).expect_err(what);
-        assert!(message.contains("refused") && message.contains("tiles held"), "{message}");
-        rejects(what, || crate::capture::finished(Some(broken)).expect("finished"));
+        assert!(
+            message.contains("refused") && message.contains("tiles held"),
+            "{message}"
+        );
+        rejects(what, || {
+            crate::capture::finished(Some(broken)).expect("finished")
+        });
     }
 }
