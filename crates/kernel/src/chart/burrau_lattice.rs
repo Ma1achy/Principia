@@ -11,8 +11,8 @@
 //! **An invalid cell** decodes at `ν` clamped into `[1/M, (M − 1)/M]`: a decode must be total, while
 //! [`Chart::validate`] rejects the cell and no per-cell dispatch integrates it.
 //!
-//! **Not in [`super::REGISTRY`]**, as [`super::ThirdBody`] is: a registry name also brings a digest row, an edge row
-//! and a saved-chart parent index, none of which this chart has.
+//! **Not in [`super::REGISTRY`]**: a registry name also brings a digest row, an edge row and a saved-chart parent
+//! index, none of which this chart has.
 //!
 //! The gcd is a bounded `while`, as the GPU build holds every loop to.
 

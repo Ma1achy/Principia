@@ -445,23 +445,38 @@ differing from `t = 4`): the comparison sees the patch. The intercept is a few u
 landings differ (the reference stops within `1e-14·dt_left`, the kernel lands exactly), and the reference carries
 velocities where the kernel carries momenta, an ulp-sized difference injected at each boundary.
 
-**The f64 figure and the method (R-119).** The method: fit `ln max|Δ| = b + λt` by least squares, and read the horizon
-where the fitted divergence reaches the system's size, `R = √5`: `t = (ln R − b)/λ`. The GPU measurement applies the same
-fit to a CPU-f64 against GPU-f32 table. On the cross-implementation table over `t ≥ 2`: `λ = 0.37`, `e^b = 7.7e-15`,
-`t = 91`, from four points to `t = 13`. To reach further without Python, the kernel alone was run against itself
-(`cargo xtask gate change10-rerun --shadow`): the same nine trajectories against copies with the moved body's `x`
-shifted by `1e-14`, on the production grid `Δ_sync = 13/32`. (A one-ulp shift was erased at the first registration,
-the Levi-Civita inverse's `(|R| + x)/2` rounding it away, so both copies stayed bitwise equal to `t = 40`: measured.)
+**The f64 figure and the method.** The method: fit `ln|Δ| = b + λt` by least squares to a divergence table and read the
+horizon where the fitted line reaches the system's size, `R = √5`: `t = (ln R − b)/λ`. The GPU measurement applies the same
+fit to a CPU-f64 against GPU-f32 table. On the cross-implementation table over `t ≥ 2` (four points, to `t = 13`):
+`λ = 0.37`, `e^b = 7.7e-15`, `t = 91`: too few points to quote.
 
-| t | 2.0 | 4.1 | 8.1 | 13 | 15.8 | 19.9 | 26 | 32.1 | 39.8 |
-|---|---|---|---|---|---|---|---|---|---|
-| max \|Δ\| | 1.1e-14 | 3.0e-14 | 1.7e-13 | 8.4e-13 | 1.5e-11 | 1.0e-10 | 1.8e-11 | 1.8e-11 | 2.6e-5 |
+The figure comes from the kernel run against itself (`cargo xtask gate change10-rerun --shadow`): 16 × 16 start positions of
+the moved body over the near-field window (half-width 0.05 about `(1, 3)`), each against a copy with that body's `x` shifted
+by the seed, on the production grid `Δ_sync = 13/32`, to `t = 39`; the fit follows the median and the 90th percentile over the
+256 pairs of the largest position or velocity difference, from `t = 4`. A quantile, not the maximum: the maximum over nine
+trajectories jumped from one to another as they passed through hierarchical, non-chaotic phases and was not monotone. Two
+measured facts fix the seed. A one-ulp shift is erased at the first registration (the Levi-Civita inverse's `(|R| + x)/2`
+rounds it away): both copies stay bitwise equal. At `1e-14` the landing's own round-off adds to the seed, and the response is
+not proportional to it (the median at `t = 13` is 11× the seed there, 1.9× at `1e-12` and `1e-11`); from `1e-12` up it is linear.
+The run uses `1e-12`.
 
-At `t = 13` the shadow's `8.4e-13` from a `1e-14` seed matches the cross-implementation `1.0e-12`: the two
-implementations differ by amplified round-off of that size, not by their algebra. The criterion set before the shadow
-run, that its `λ` over `t ≥ 4` fall in §7.2's 0.6–0.8, **is not met**: `λ = 0.45`, `e^b = 3.2e-15`, `t = 77`, and the
-curve is not monotone (it falls between `t = 20` and `t = 32`, the maximum over nine trajectories passing from one to
-another as they pass through hierarchical, non-chaotic phases). So this re-run does not supply an f64 horizon to quote.
-The stated figure stays §7.2's `t_f64 ≈ 52` until a measurement over many more trajectories fits a rate consistent with
-it; any figure quoted past it cites its precision or shadowing evidence (§5.1), and escape statistics at `t = 240` stay
+| t | 3.25 | 6.50 | 9.75 | 13.0 | 19.5 | 26.0 | 32.5 | 39.0 |
+|---|---|---|---|---|---|---|---|---|
+| median \|Δ\| | 7.0e-13 | 7.0e-13 | 5.0e-12 | 1.9e-12 | 4.8e-12 | 1.4e-12 | 8.6e-12 | 1.6e-10 |
+| 90th percentile \|Δ\| | 7.5e-13 | 9.3e-13 | 1.9e-11 | 2.5e-12 | 7.3e-12 | 4.7e-12 | 1.5e-11 | 5.7e-9 |
+
+All 256 pairs are still marching at `t = 39`. The fits: typical pair `λ = 0.111`, worst tenth `λ = 0.185`, both over
+`t` in [4, 39]. The criterion set before the earlier nine-trajectory run, `λ` in §7.2's 0.6–0.8, **is not met in this
+window**, and the run is not an exponential: growth comes in bursts at close encounters and the difference falls between
+them (the median is flat near 1e-12 to `t = 30`, then rises twenty-fold in the last nine time units), so the fitted rate
+depends on where the run ends (median `λ` 0.046, 0.083, 0.111 and 90th percentile 0.074, 0.126, 0.185 for fits ending at `t` = 32, 36, 39). What the run supports is a floor,
+not a rate or a crossing time: **at `t = 39` nine in ten start positions in this window agree with their shifted copy to
+better than `6e-9`**. Fitted crossing times (265 and 160 for a seed of `1e-12`) are extrapolations to four to seven times
+the run's length and are not a prediction. They are not rescaled to a round-off-sized seed: below `1e-12` the response is
+not proportional to the seed, so the linear rescale does not hold there. The same fit on a CPU-f64 against GPU-f32 table
+gives the f32 horizon (the GPU measurement).
+
+One window, near the Burrau start, is not the field: §7.2's `t_f64 ≈ 52` was fitted to an ensemble across the field in the
+bound phase and is not contradicted for other regions; it stays the figure to plan with, and it is conservative for this
+window. Any figure quoted past it cites its precision or shadowing evidence (§5.1), and escape statistics at `t = 240` stay
 indicative (§7.6).

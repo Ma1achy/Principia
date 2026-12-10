@@ -14,6 +14,9 @@
 //! - `old_records_are_refused_by_name`: a ViewState record with no `schema`, and an embedded record with no
 //!   `build.format`, are each refused with `principia-view-state-v1` or `principia-image-record-v1` and the format this
 //!   build reads in the message, not a missing field's.
+//! - `third_body_chart_roundtrips`: the free-fall plane, a registry chart named by its id, goes through the ViewState
+//!   record and the embedded payload with its masses (3:4:5, normalised) in the sim key's chart id; the record reads back
+//!   equal and the masses read back to the same bits. Control: a sim key naming the latent chart in the masses' place.
 //! - Each has a control that writes only the chart's id: the chart read back is not the one written and the states
 //!   differ.
 
@@ -27,7 +30,7 @@ use engine::chart_authoring::registry::{
 use engine::chart_authoring::validate::validate_spec;
 use engine::chart_record::{Chart, ChartRecord};
 use engine::contract::render_state::{Hover, Overlays, Palette, Playhead, RenderState, StainGraph};
-use engine::contract::sim_config::{Plane, SimConfig};
+use engine::contract::sim_config::{ChartId, Plane, SimConfig, Window};
 use engine::contract::sim_uniforms::SimUniforms;
 use engine::contract::view_state::{export_chart, restore_chart};
 use engine::edge::key::EdgeKinds;
@@ -36,7 +39,7 @@ use engine::edge::Kind;
 use engine::embed_payload::{chart_of, payload_for, Settings};
 use engine::path::blend::{Blend, ChartLeaves, LatentLeaves};
 use engine::path::saved::Saved;
-use engine::path::{BlendPath, Map, Segment, View};
+use engine::path::{BlendPath, KernelMap, Map, Segment, View};
 use engine::path::{TiltMap, TiltSpec};
 use kernel::chart::{Latent, ShapeSphere};
 use kernel::generated::links::Defaults;
@@ -162,6 +165,7 @@ fn render_state() -> RenderState {
         playhead: Playhead { t: 0.0 },
         hover: Hover::default(),
         debug_view: false,
+        time_axis: None,
     }
 }
 
@@ -583,7 +587,9 @@ mod view_state_roundtrip {
         SimConfig {
             chart: Chart {
                 window,
+                id: Default::default(),
                 mapping: Default::default(),
+                lz_star: None,
             },
             plane,
             slice: Slice {
@@ -616,6 +622,7 @@ mod view_state_roundtrip {
                 palette: Palette {},
                 playhead: Playhead { t: 0.0 },
                 debug_view: false,
+                time_axis: None,
             },
         )
     }
@@ -1471,3 +1478,67 @@ mod view_state_roundtrip {
         })
     );
 }
+
+/// The free-fall plane as a view: the registry chart `ThirdBody` over `[−1.5, 1.5]²`, its masses 3:4:5 in the sim key.
+fn free_fall_sim(latent_instead: bool) -> SimConfig {
+    let mut s = sim(Plane {
+        z0: [0.0; 8],
+        q1: [0.0; 8],
+        q2: [0.0; 8],
+    });
+    s.chart.window = Window {
+        centre: [0.0; 2],
+        half: [1.5; 2],
+    };
+    if !latent_instead {
+        s.chart.id = ChartId::third_body([3.0, 4.0, 5.0]).expect("positive masses");
+    }
+    s
+}
+
+fn check_third_body_roundtrip(latent_instead: bool) {
+    let written = ChartRecord {
+        chart: Chart::Map(Map::Kernel(
+            KernelMap::named("ThirdBody").expect("the registry names the free-fall plane"),
+        )),
+        edges: EdgeKinds::default(),
+    };
+    let sim = free_fall_sim(latent_instead);
+    let want = free_fall_sim(false).chart;
+    let record = export_chart(&sim, &written).expect("a record");
+    let (sim_back, chart_back) = restore_chart(&record).expect("the record restores");
+    assert!(
+        chart_back == written,
+        "the chart read back is not the one written"
+    );
+    assert_eq!(
+        sim_back.chart, want,
+        "the masses read back are not the ones written"
+    );
+    let uniforms = SimUniforms::default();
+    let payload =
+        payload_for(&sim, &written, &render_state(), &settings(&uniforms)).expect("a payload");
+    let read = Payload::from_bytes(&payload.to_bytes().expect("bytes")).expect("the payload reads");
+    assert!(
+        chart_of(&read).expect("the chart reads") == written,
+        "the payload's chart is not the one written"
+    );
+    let params: engine::contract::sim_config::Chart =
+        serde_json::from_value(read.slice.chart.params.clone()).expect("the chart params read");
+    assert_eq!(
+        params, want,
+        "the masses read back are not the ones written"
+    );
+}
+
+#[test]
+fn third_body_chart_roundtrips() {
+    check_third_body_roundtrip(false);
+}
+
+negative_control!(
+    third_body_chart_roundtrips,
+    "a sim key that names the latent chart in the masses' place",
+    expected = "the masses read back are not the ones written",
+    check_third_body_roundtrip(true)
+);

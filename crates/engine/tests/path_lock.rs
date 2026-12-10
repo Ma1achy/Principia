@@ -1243,18 +1243,114 @@ negative_control!(
     })
 );
 
-/// A time-axis chart to an IC-only chart slides with no jump: TASK-M2-83's pair, not yet on main.
+// ── A time-axis chart's lock: the anchor is (IC, t) ────────────────────────────────────────────────────────────────
+
+use engine::time_coordinate::{Axis, TimedPlane};
+use engine::time_path::{LockedEnd as TimeEnd, TimeBlend, TimeLock};
+
+/// The horizon of both ends' march.
+const TIME_T: f64 = 13.0;
+/// Where the time-axis pair's lock is pinned.
+const TIME_PIN: [f64; 2] = [0.3, 0.65];
+/// The IC-only end's playhead: every pixel of it reads this time.
+const FLAT_T: f64 = 3.0;
+
+/// `A`, a time-axis chart (time on the vertical axis, the IC axis `z_α` across), and `B`, an IC-only chart on other
+/// coordinates reading one time everywhere, `FLAT_T`.
+fn time_pair() -> (TimedPlane, TimedPlane) {
+    let a = TimedPlane::untilted(frame_plane(GATE_Z0, 0, 1, 0.5), TIME_T, 0.5 * TIME_T)
+        .unwrap()
+        .home_time_axis(Axis::Vertical)
+        .unwrap();
+    let b = TimedPlane::untilted(
+        frame_plane([-0.3, 0.5, 0.2, 0.1, -0.2, 0.15, -0.4, 0.3], 2, 3, 0.5),
+        TIME_T,
+        FLAT_T,
+    )
+    .unwrap();
+    (a, b)
+}
+
+/// The ends of the time pair's lock at the pin: `A` holds the anchor's `t`, `B` slides at its own playhead.
+fn time_ends() -> (TimeLock, TimeEnd, TimeEnd) {
+    let (a, b) = time_pair();
+    let lock = TimeLock::record(&a, TIME_PIN).unwrap();
+    (lock, lock.end(&a), lock.end(&b))
+}
+
+/// The pin's time on a frame, the module's or a control's.
+type PinTime = fn(&TimeEnd, &TimeEnd, f64) -> f64;
+
+fn blended_pin_time(a: &TimeEnd, b: &TimeEnd, s: f64) -> f64 {
+    TimeBlend::new(&a.view, &b.view, s)
+        .unwrap()
+        .time_at(TIME_PIN[0], TIME_PIN[1])
+}
+
+/// Criterion: on the time-axis pair under a lock at the pin, the pin shows `t` at `s = 0` and `B`'s own time at
+/// `s = 1` bit for bit; between, on each of 64 frames, the line between them within `8ε` of the larger time (the slide
+/// the lock prescribes, `B` holding nothing in time); the largest step between frames falls to at most 0.6 of the last
+/// as the frame step halves, over 16, 32 and 64 frames (no jump); and the IC part of the lock holds at both ends: `A`'s
+/// pin reads the anchor's latent point bit for bit and `B`, re-held, reads it where a float does.
+fn check_time_slide(pin_time: PinTime) {
+    let (lock, a, b) = time_ends();
+    let scale = lock.t.abs().max(FLAT_T);
+    assert_eq!(pin_time(&a, &b, 0.0).to_bits(), lock.t.to_bits());
+    assert_eq!(pin_time(&a, &b, 1.0).to_bits(), FLAT_T.to_bits());
+    let mut last = f64::INFINITY;
+    for n in [16u32, 32, 64] {
+        let mut worst: f64 = 0.0;
+        for k in 0..=n {
+            let s = f64::from(k) / f64::from(n);
+            let t = pin_time(&a, &b, s);
+            let line = (1.0 - s) * lock.t + s * FLAT_T;
+            assert!(
+                (t - line).abs() <= 8.0 * f64::EPSILON * scale,
+                "the pin's time {t} at s = {s} is off the slide's line {line}"
+            );
+            if k > 0 {
+                let before = pin_time(&a, &b, f64::from(k - 1) / f64::from(n));
+                worst = worst.max((t - before).abs());
+            }
+        }
+        assert!(
+            worst <= 0.6 * last,
+            "the pin jumps: the largest step {worst} does not fall with the frame step"
+        );
+        last = worst;
+    }
+    let (time_a, time_b) = time_pair();
+    let anchor = engine::lock::point(&time_a.plane, TIME_PIN[0], TIME_PIN[1]);
+    let held = engine::path::hold_plane(&time_b.plane, TIME_PIN, &anchor);
+    let moved = Plane {
+        z0: held.0,
+        ..time_b.plane.clone()
+    };
+    let got = engine::lock::point(&moved, TIME_PIN[0], TIME_PIN[1]);
+    for i in 0..8 {
+        assert!(
+            (got[i] - anchor[i]).abs() <= 2.0 * f64::EPSILON * (1.0 + anchor[i].abs()),
+            "B's plane does not reach the anchor's latent point at coordinate {i}"
+        );
+        if held.1[i] {
+            assert_eq!(got[i].to_bits(), anchor[i].to_bits());
+        }
+    }
+}
+
 #[test]
-#[ignore = "waits on TASK-M2-83"]
 fn path_lock_centre_slide_time_axis() {
-    panic!("the time-axis pair is TASK-M2-83's");
+    check_time_slide(blended_pin_time);
 }
 
 negative_control!(
     path_lock_centre_slide_time_axis,
-    "waits on TASK-M2-83",
-    expected = "time-axis pair",
-    panic!("the time-axis pair is TASK-M2-83's")
+    "a jump on a time-axis chart to an IC-only chart: the pin takes B's time from the share 0.5",
+    expected = "off the slide's line",
+    check_time_slide(|a, b, s| match s < 0.5 {
+        true => blended_pin_time(a, b, 0.0),
+        false => blended_pin_time(a, b, 1.0),
+    })
 );
 
 // ── The owner's gate test: lock → morph A → B → tilt → slice → morph back ─────────────────────────────────────────
@@ -5742,4 +5838,266 @@ negative_control!(
     "Lean each axis is no rigid turn: the Gram entries move",
     expected = "the Gram entry",
     check_saved_tilt(TiltMap::Lean)
+);
+
+/// Under Lean each axis the area statistics multiply each pixel's area by the Gram factor of the skewed basis. At
+/// τ₁ = 40°, τ₂ = 25°, X = Y: an absolute area equals the factor times the untilted pixel area sum to 1e-12, with
+/// the factor read independently as √(1 − sin²τ₁ sin²τ₂); the forbidden share is unchanged (to 1e-15); under Tip as
+/// sheet the factor is 1 to 1e-15. `weighted` false leaves the factor out of the sum.
+fn lean_gram(weighted: bool) {
+    use engine::path::{share, TiltMap, TiltSpec};
+    let spec = |map| TiltSpec {
+        tau1: 40.0,
+        tau2: 25.0,
+        map,
+        x: 2,
+        y: 2,
+    };
+    let untilted = TiltSpec {
+        tau1: 0.0,
+        tau2: 0.0,
+        map: TiltMap::Lean,
+        x: 2,
+        y: 2,
+    };
+    let n = 32;
+    let pixel = 1.0 / (n * n) as f64;
+    // Every pixel counts; the forbidden ones are the columns left of 0.25. The weight is the same at every pixel, so
+    // an area is the weight times the pixel count times the pixel's area: summing a thousand rounded terms instead
+    // would move the share by a few 1e-15 with no tilt in it.
+    let area = |spec: &TiltSpec| {
+        let w = if weighted { spec.area_weight() } else { 1.0 };
+        let forbidden = (0..n)
+            .filter(|i| ((*i as f64 + 0.5) / n as f64) < 0.25)
+            .count()
+            * n;
+        (w * pixel * forbidden as f64, w * pixel * (n * n) as f64)
+    };
+    let (f0, t0) = area(&untilted);
+    let (f1, t1) = area(&spec(TiltMap::Lean));
+    let (s1, s2) = (40.0_f64.to_radians().sin(), 25.0_f64.to_radians().sin());
+    let gram = (1.0 - s1 * s1 * s2 * s2).sqrt();
+    assert!(
+        (t1 - gram * t0).abs() < 1e-12,
+        "the factor is left out of the area: {t1} against {}",
+        gram * t0
+    );
+    let (a, b) = (
+        share(f1, t1).expect("a share"),
+        share(f0, t0).expect("a share"),
+    );
+    assert!(
+        (a - b).abs() < 1e-15,
+        "the forbidden share moved: {a} against {b}"
+    );
+    assert!((spec(TiltMap::Sheet).area_weight() - 1.0).abs() < 1e-15);
+}
+
+#[test]
+fn lean_gram_factor() {
+    lean_gram(true);
+}
+
+negative_control!(
+    lean_gram_factor,
+    "the factor left out gives an area off by √(1 − sin²τ₁ sin²τ₂), so it must fail",
+    expected = "the factor is left out",
+    lean_gram(false)
+);
+
+// ── The gate's time arm: lock → morph A → B → tilt → slice → morph back, on the time-axis pair ─────────────────────
+//
+// Pass, with `A` a time-axis chart and `B` an IC-only chart under one lock: on every frame of the morph to `s = 0.4`, the
+// tilt toward time of both ends about the pin (16 frames to 20°), the slice along time (16 frames) and the morph back,
+// the pin's time is the slide's line from the anchor's `t` (which `A` holds) to `B`'s own pin time at that frame's
+// share, within `8ε` of the larger time, with `A` reading `t` bit for bit where its re-centre is exact; the return to
+// `s = 0` reads `A` exactly as the same tilt and slice applied directly to `A` about the pin do, every field bit for
+// bit (gating).
+
+/// Where the time arm's morph is paused for the tilt and the slice.
+const TIME_MID: f64 = 0.4;
+/// The tilt toward time, in degrees, and the time the slice sets `B`'s playhead to.
+const TIME_TILT: f64 = 20.0;
+const TIME_SLICED: f64 = 8.0;
+
+/// What a control changes in the time arm.
+#[derive(Clone, Copy, PartialEq)]
+#[cfg_attr(not(feature = "controls"), allow(dead_code))]
+enum TimeArm {
+    Plain,
+    /// The lock dropped on the tilt: the ends are tilted and not re-centred at the pin.
+    LockDropped,
+    /// A time coordinate invented for the blend: `B` treated as holding the anchor's time.
+    BHolds,
+}
+
+fn bits_of(v: &TimedPlane) -> Vec<u64> {
+    let mut w: Vec<u64> = v.plane.z0.iter().map(|x| x.to_bits()).collect();
+    w.extend(v.plane.q1.iter().chain(&v.plane.q2).map(|x| x.to_bits()));
+    w.extend([v.time.horizon, v.time.playhead].map(f64::to_bits));
+    w.extend(v.time.column.map(f64::to_bits));
+    w
+}
+
+fn tilted_end(arm: TimeArm, end: &TimeEnd, u: f64) -> TimeEnd {
+    let degrees = TIME_TILT * u;
+    match arm {
+        TimeArm::LockDropped => TimeEnd {
+            view: end
+                .view
+                .tilt_toward_time(Axis::Horizontal, degrees)
+                .unwrap(),
+            ..end.clone()
+        },
+        _ => end.tilt(TIME_PIN, Axis::Horizontal, degrees).unwrap(),
+    }
+}
+
+fn check_time_round_trip(arm: TimeArm) {
+    let (lock, a0, mut b0) = time_ends();
+    if arm == TimeArm::BHolds {
+        // B given a time coordinate before the lock takes it: its window leans toward time, so it holds.
+        let (_, b) = time_pair();
+        b0 = lock.end(&b.tilt_toward_time(Axis::Vertical, 10.0).unwrap());
+    }
+    let scale = lock.t.abs().max(FLAT_T).max(TIME_SLICED);
+    let check = |what: &str, a: &TimeEnd, b: &TimeEnd, s: f64, b_own: f64| {
+        let t = blended_pin_time(a, b, s);
+        let line = (1.0 - s) * lock.t + s * b_own;
+        assert!(
+            (t - line).abs() <= 8.0 * f64::EPSILON * scale,
+            "{what} at s = {s}: the pin's time {t} is off the slide's line {line}"
+        );
+        let at = a.view.time_at(TIME_PIN[0], TIME_PIN[1]);
+        assert!(
+            (at - lock.t).abs() <= 8.0 * f64::EPSILON * scale,
+            "{what} at s = {s}: A's pin drifts from the anchor's time: {at} against {}",
+            lock.t
+        );
+        if a.exact {
+            assert_eq!(
+                at.to_bits(),
+                lock.t.to_bits(),
+                "{what}: A's exact hold missed"
+            );
+        }
+    };
+    for k in 0..=16 {
+        let s = TIME_MID * f64::from(k) / 16.0;
+        check("the morph", &a0, &b0, s, FLAT_T);
+    }
+    let mut a = a0.clone();
+    let mut b = b0.clone();
+    for k in 0..=16 {
+        let u = f64::from(k) / 16.0;
+        a = tilted_end(arm, &a0, u);
+        b = tilted_end(arm, &b0, u);
+        check("the tilt", &a, &b, TIME_MID, FLAT_T);
+    }
+    let mut b_final = FLAT_T;
+    for k in 0..=16 {
+        let u = f64::from(k) / 16.0;
+        let sa = a.slice(TIME_PIN, 0.5 * TIME_T + u * 2.0).unwrap();
+        let sb = b
+            .slice(TIME_PIN, FLAT_T + u * (TIME_SLICED - FLAT_T))
+            .unwrap();
+        check("the slice", &sa, &sb, TIME_MID, sb.pin_time);
+        if k == 16 {
+            b_final = sb.pin_time;
+            (a, b) = (sa, sb);
+        }
+    }
+    for k in 0..=16 {
+        let u = f64::from(k) / 16.0;
+        let s = TIME_MID * (1.0 - u);
+        check("the morph back", &a, &b, s, b_final);
+    }
+    let direct = a0
+        .tilt(TIME_PIN, Axis::Horizontal, TIME_TILT)
+        .unwrap()
+        .slice(TIME_PIN, 0.5 * TIME_T + 2.0)
+        .unwrap();
+    assert_eq!(
+        bits_of(&a.view),
+        bits_of(&direct.view),
+        "the return's end A differs from the direct tilt and slice"
+    );
+    assert_eq!(
+        blended_pin_time(&a, &b, 0.0).to_bits(),
+        direct.view.time_at(TIME_PIN[0], TIME_PIN[1]).to_bits(),
+        "the return's pin time differs from the direct edit's"
+    );
+}
+
+#[test]
+fn path_lock_round_trip_time_axis() {
+    check_time_round_trip(TimeArm::Plain);
+}
+
+negative_control!(
+    path_lock_round_trip_time_axis,
+    "the lock dropped on the tilt: the ends turn about the window's centre, not the pin",
+    expected = "off the slide's line",
+    check_time_round_trip(TimeArm::LockDropped)
+);
+
+#[test]
+fn path_lock_round_trip_time_axis_slides() {
+    // `B` slides: its pin keeps its own time, so a morph treating it as holding the anchor's `t` is not the slide.
+    let (lock, a, b) = time_ends();
+    assert!(a.holds && !b.holds);
+    assert_ne!(b.pin_time.to_bits(), lock.t.to_bits());
+    check_time_round_trip(TimeArm::Plain);
+}
+
+negative_control!(
+    path_lock_round_trip_time_axis_slides,
+    "a time coordinate invented for the blend: B treated as holding the anchor's time",
+    expected = "off the slide's line",
+    check_time_round_trip(TimeArm::BHolds)
+);
+
+/// Criterion: on every one of 17 frames of the tilt toward time of both ends about the pin, and after the slice, the pin
+/// of `A` (holding) and of `B` (sliding) reads the anchor's latent point within `2ε(1 + |z|)` per coordinate.
+fn check_time_round_trip_ic(tilt: fn(&TimeEnd, f64) -> TimeEnd) {
+    let (lock, a0, b0) = time_ends();
+    for k in 0..=16 {
+        let u = f64::from(k) / 16.0;
+        for (name, end) in [("A", tilt(&a0, u)), ("B", tilt(&b0, u))] {
+            let end = if k == 16 {
+                end.slice(TIME_PIN, 0.5 * TIME_T + 2.0).unwrap()
+            } else {
+                end
+            };
+            let z = end.view.point(TIME_PIN[0], TIME_PIN[1]);
+            for (i, (got, want)) in z.iter().zip(&lock.z).enumerate() {
+                assert!(
+                    (got - want).abs() <= 2.0 * f64::EPSILON * (1.0 + want.abs()),
+                    "{name}'s pin drifts from the anchor's IC at coordinate {i}, u = {u}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn path_lock_round_trip_time_axis_ic() {
+    check_time_round_trip_ic(|e, u| e.tilt(TIME_PIN, Axis::Horizontal, TIME_TILT * u).unwrap());
+}
+
+negative_control!(
+    path_lock_round_trip_time_axis_ic,
+    "a tilt that re-centres the playhead and leaves z₀ where the tilt put it",
+    expected = "drifts from the anchor's IC",
+    check_time_round_trip_ic(|e, u| {
+        let view = e
+            .view
+            .tilt_toward_time(Axis::Horizontal, TIME_TILT * u)
+            .unwrap();
+        let drift = e.pin_time - view.time_at(TIME_PIN[0], TIME_PIN[1]);
+        TimeEnd {
+            view: view.with_playhead(view.time.playhead + drift).unwrap(),
+            ..e.clone()
+        }
+    })
 );

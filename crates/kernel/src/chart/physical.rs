@@ -504,6 +504,14 @@ where
         }
     }
 
+    /// The horizontal latent axis continues; the vertical quantity axis takes its type under its mapping.
+    fn axis_extension(&self) -> [Sides; 2] {
+        [
+            Sides::both(super::energy::ExtensionType::Affine),
+            self.extension(),
+        ]
+    }
+
     fn name(&self) -> &str {
         "Mixed"
     }
@@ -1052,6 +1060,14 @@ where
             )
         };
         ChartOut { z: Latent::new(z) }
+    }
+
+    /// The horizontal latent axis continues; the mass-ratio axis takes its type under its mapping.
+    fn axis_extension(&self) -> [Sides; 2] {
+        [
+            Sides::both(super::energy::ExtensionType::Affine),
+            self.extension(),
+        ]
     }
 
     fn name(&self) -> &str {

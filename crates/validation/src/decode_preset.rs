@@ -15,8 +15,8 @@ use engine::synthetic::Synthetic;
 use kernel::generated::links::Defaults;
 use kernel::stage::decode::{
     BurrauLatticeDefaults, BurrauThetaKDefaults, DecodeMode, DecodeOut, DecodeUniforms,
-    DecodeVariant, EuclidPlaneDefaults, InvariantLEDefaults, InvariantLKDefaults, LatentDefaults,
-    MassSimplexDefaults, ShapeSphereDefaults, ThirdBodyDefaults, UniformChart,
+    DecodeVariant, EuclidPlaneDefaults, InvariantLEDefaults, InvariantLKDefaults, JacobiAcDefaults,
+    LatentDefaults, MassSimplexDefaults, ShapeSphereDefaults, ThirdBodyDefaults, UniformChart,
 };
 use kernel::stage::fragment::FragmentChart;
 use render::bind::{self, Context, ViewOutput};
@@ -32,7 +32,7 @@ use crate::decode_f32_eps::physics_key;
 pub fn uniforms(chart: DecodeChart) -> DecodeUniforms {
     use kernel::chart::{
         invariant::Invariant, BurrauLattice, BurrauThetaK, EuclidPlane, InvariantLE, InvariantLK,
-        Latent, MassSimplex, ShapeMap, ShapeSphere, ThirdBody,
+        JacobiAc, Latent, MassSimplex, ShapeMap, ShapeSphere, ThirdBody,
     };
     let k_max = crate::K_MAX.number() as f32;
     let gamma_k = crate::GAMMA_K.number() as f32;
@@ -96,6 +96,17 @@ pub fn uniforms(chart: DecodeChart) -> DecodeUniforms {
         }
         .uniform(),
         // Region D's preset at exact rest and equal masses: the window holding the lens, unmasked.
+        // The BHH plane at its home window and `L`.
+        DecodeChart::JacobiAc => {
+            let c = engine::chart_authoring::jacobi_ac::JacobiAcPreset::home().chart();
+            let n = |v: f64| v as f32;
+            JacobiAc {
+                l: n(c.l),
+                centre: c.centre.map(n),
+                half: c.half.map(n),
+            }
+            .uniform()
+        }
         DecodeChart::ThirdBody => {
             let c = engine::chart_authoring::region_d::RegionD::equal(
                 engine::chart_authoring::region_d::Velocities::Rest,
@@ -183,6 +194,7 @@ pub fn reference(
         DecodeChart::EuclidPlane => reference_of::<EuclidPlane<f32>>(u, uv),
         DecodeChart::BurrauThetaK => reference_of::<BurrauThetaK<f32>>(u, uv),
         DecodeChart::ThirdBody => reference_of::<ThirdBody<f32>>(u, uv),
+        DecodeChart::JacobiAc => reference_of::<JacobiAc<f32>>(u, uv),
         DecodeChart::BurrauLattice => reference_of::<BurrauLattice<f32>>(u, uv),
     }
 }
@@ -519,6 +531,7 @@ pub fn stage(
             stage_of::<BurrauThetaKDefaults>(device, queue, wgsl, u, points)
         }
         DecodeChart::ThirdBody => stage_of::<ThirdBodyDefaults>(device, queue, wgsl, u, points),
+        DecodeChart::JacobiAc => stage_of::<JacobiAcDefaults>(device, queue, wgsl, u, points),
         DecodeChart::BurrauLattice => {
             stage_of::<BurrauLatticeDefaults>(device, queue, wgsl, u, points)
         }
@@ -711,6 +724,18 @@ impl Scene {
     }
 }
 
+/// [`crate::golden_scene::tie_margin`] of the CPU twin `colours`, leaving out channels that are exactly `0.5`. The
+/// view squashes a coordinate through `0.5 + 0.5·x/(1 + |x|)`, so a coordinate that is zero by construction (the
+/// collinear chart's `y` row) shows as exactly `0.5`, which f32 and f64 round alike; a nonzero coordinate that is only
+/// near zero is not left out, as its channel is not exactly `0.5`.
+pub fn twin_margin(colours: &[[f64; 3]]) -> f64 {
+    let kept: Vec<[f64; 3]> = colours
+        .iter()
+        .map(|c| c.map(|v| if v == 0.5 { 0.0 } else { v }))
+        .collect();
+    crate::golden_scene::tie_margin(&kept)
+}
+
 /// The golden scene of `chart`: [`GOLDEN_QUADS`] quads of [`GOLDEN_TILE_PX`]-pixel tiles at depth [`GOLDEN_DEPTH`],
 /// each quad at the first cell of its tries whose tile's CPU twin keeps [`GOLDEN_MARGIN`] from every rounding tie.
 pub fn golden(chart: DecodeChart) -> Result<Scene, String> {
@@ -733,7 +758,7 @@ pub fn golden(chart: DecodeChart) -> Result<Scene, String> {
                 .iter()
                 .map(|&(x, y)| scene.expected_at(x, y))
                 .collect::<Result<Vec<_>, _>>()?;
-            if crate::golden_scene::tie_margin(&colours) >= GOLDEN_MARGIN {
+            if twin_margin(&colours) >= GOLDEN_MARGIN {
                 placed = true;
                 break;
             }

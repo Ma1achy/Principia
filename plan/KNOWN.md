@@ -3,6 +3,14 @@
 Carried over from the old repository's review follow-ups and open threads. Fix one when you're in that code;
 delete its line when it's done.
 
+- **The time-axis chart is held and read out by the GUI, but the figure does not draw it.** The state
+  (`RenderState.time_axis`, undoable entry), the controls, keys, badges, hover, lock and builder are built and tested
+  without an adapter (`explore::time_mode`). What needs the real field service and a GPU adapter is one piece:
+  drawing the axis on the figure (rows from `engine::field::rows::Column` driven through the real march, its ticks and
+  `paper scale differs` drawn on it) and its screenshots. No GUI writer of the export block exists to call
+  `TimeAxis::export_block`; it is wired when the export window writes `range_policy`.
+- **The Sequence has no window to draw in.** `time_mode::sequence_lane` and `keyframe_playhead_policy` give the Playhead
+  lane's and a keyframe policy's dimmed standing and are tested, but nothing draws them until the Sequence window exists.
 - **Two stains can still hand a browser a NaN constant.** Chrome's WGSL compiler folds `bitcast<f32>(<u32 constant>)` and
   rejects a NaN result; naga accepts it, so native never shows it. `crates/render/wgsl/table_route.wgsl:176` still writes
   `bitcast<f32>(0x7fc00000u)`, and `crates/render/tests/stain_graph.rs:793` hands the assembler a user stain with the
@@ -76,9 +84,10 @@ delete its line when it's done.
 - **The lock's gate test does not run every G9 pair through its tilt and slice** (TASK-M2-65, PR #59). It runs latent
   to latent, the mixed chart to the mixed chart and latent to the mass simplex at rest (the rest chart's end untilted);
   latent to the exponential shape sphere and the `(L_z, K)` chart to latent run only as locked morphs; a mixed or
-  invariant chart to a rest chart and to Burrau do not run through the gate at all. Region D and the time-axis pair
-  wait on TASK-M2-68 and TASK-M2-83 (ignored placeholders in `path_lock.rs`, whose controls are bare panics because
-  the controls lint needs one per test). The gui's chart switch under a lock still takes `Segment::chart_switch`'s
+  invariant chart to a rest chart and to Burrau do not run through the gate at all. Region D waits on TASK-M2-68 (an
+  ignored placeholder in `path_lock.rs`, whose control is a bare panic because the controls lint needs one per test).
+  The time-axis pair runs its time arm and the IC arm of its anchor only on the ends, not through the blend's frames:
+  the time and the latent parts are carried beside each other (`engine::time_path`). The gui's chart switch under a lock still takes `Segment::chart_switch`'s
   labelled jump; `Segment::locked_switch` needs the chart's leaves in the gui adapter.
 - **The GPU path does not read the stop option** (`SimUniforms::stop_on_escape`): neither the dispatch nor the WGSL
   kernel carries it, so the CPU and GPU fields agree today only because `SimConfig` cannot set it. The GPU path must
@@ -135,3 +144,13 @@ delete its line when it's done.
   the engine having no inverse of `lock::point`. The leaves for pan, zoom, control and tilt are given the plane alone;
   `Out::sends` turns their basis edits about the pin through `leaf::rebase`.
 - **The line engine is built to the boards except the trace and a few settings.** Not yet drawn in the real app: the hover and pinned trace (yellow curves in `overview.png`, `trace*.png`), its markers, icon sets, arrows, time ticks, fade and sound (the trace sessions); the area contour set (the records carry no triangle area, so the second default set is the starting closest-pair distance); the Print preset's through-the-medium drawing order; colour-vision simulation of the lines (no mode in the render state yet); the lines' settings are not saved with the view. The web build of the lines is unverified (no wasm target on the build machine).
+- **The extreme-mass-ratio chart's f32 energy drift below 10⁻⁴ has no known mechanism.** With one small body beside two large ones, `decode_blocks::mass_ladder` reads f32 drift 5·10⁻⁵ at 10⁻⁵, 6·10⁻³ at 10⁻⁶ and 0.14 at 10⁻⁷ while f64 stays under 10⁻⁹ to 10⁻⁷; the chart clamps f32 at −4. Refined four times (64 steps of period/64) the f64 drift at 10⁻⁸ falls from 5·10⁻⁸ to 1·10⁻¹⁰, so that failure is step control; the f32 drift and the f64 drift at 10⁻⁷ do not fall (3·10⁻¹⁰ either way, f32 0.2 at 10⁻⁷ and 10⁻⁸), so they are not step-limited. Ratios above 0 (body 1 or 2 the large one) are unmeasured and clamped at 0.
+- **The hatch and the decoded image can disagree.** The axis extension types (`kernel::chart::extension`) hatch the
+  mass simplex's negative-mass pixels and the invariant warp past its spin edges and below `t = 0`, while the
+  evaluator's edge kinds (`engine::edge`) saturate the simplex and clamp the invariant there, decoding a system. Nothing
+  in the app calls the classifier yet; its first consumer must pick one of the two, or the hatch and the decoded image
+  disagree on the same pixel.
+- **The free-fall plane's Compass panel and hover readout still read the latent chart.** On that preset the panel
+  and the hover show latent coordinates, not the plane's (ξ, η); the other two outcome presets' axes and slice blocks
+  probably do the same (not checked). Landmark labels are 0-based (Euler 0 is the middle body 0, as the masses row
+  numbers them), where the kernel's landmark check and the plan text number bodies from 1.

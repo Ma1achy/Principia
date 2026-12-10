@@ -510,8 +510,8 @@ fn entries() -> Vec<EntryBuilder> {
         f32_at("E_0", 28, Scale::Diverging),
         f32_at("Lz_0", 29, Scale::Diverging),
         ubits("total_substeps", 33).range(u32s),
-        // Unset before departure, the minimum of an empty set, is +∞, with `closure_step` 0 and the departed bit clear
-        // (RQ-835 (a); payload §1, §2): a view draws it "not yet", as `d_min`'s (R-271).
+        // Unset until the shape has departed and turned back, the minimum of an empty set, is +∞, with `closure_step` 0
+        // (payload §1): a view draws it "not yet", as it does `d_min`'s unset value.
         f32_at("closure_min", 36, Scale::Log)
             .range(from_zero)
             .sentinel(f64::INFINITY),
@@ -536,7 +536,8 @@ fn entries() -> Vec<EntryBuilder> {
         // to 2¹⁶, saturating at 31; 0 is the fresh latch, `I_0`, and a failed sample's (`kernel::chazy::i_max_code`).
         descriptor("I_max", 10, 5, Scale::Lin, 31),
         // R-37's departed bit (R-545, RQ-310): sticky, set at the first macro-step whose `|n̂(t) − n̂(0)|` exceeds
-        // `δ_dep`; `closure_min` and `closure_step` are a minimum only where it is set (payload §1, §2).
+        // `δ_dep`; `closure_min` and `closure_step` are a minimum only where it is set and the shape has turned back
+        // (payload §1, §2).
         descriptor("departed", 15, 1, Scale::Flag, 1),
         // Unset, the minimum of an empty set, is f16 +∞: a failed sample's, and any sample's before its first step
         // (R-271, payload §1). A stored value is never 0.0: one below f16's smallest positive subnormal is stored as it.
@@ -1004,7 +1005,7 @@ pub struct ReductionMember {
 /// positional), the latch `running_max_divergence` (per footprint, R-99) and the conditional `spread_t_end` ("not yet
 /// included"). §3.7's one row `` `escape_time_min` / `_max` ``, typed `f16 × 2`, is its two members, each f16.
 /// `n_unresolved`, the count of the quad's unresolved footprints, latched ones included (the latch's verdict, R-142),
-/// is u16 like `valid_sample_count` (R-315). `class_histogram`'s bins are u32 (R-410).
+/// is u16 like `valid_sample_count` (R-315). `n_seam`, the quad's seam-flagged footprints (at most N²), is u16 too. `class_histogram`'s bins are u32 (R-410).
 pub const QUAD_REDUCTION: &[ReductionMember] = &[
     reduction("level", "u8", "Identity"),
     reduction("class_histogram[N]", "u32 × N", "Outcome"),
@@ -1022,6 +1023,7 @@ pub const QUAD_REDUCTION: &[ReductionMember] = &[
     reduction("running_mean_divergence", "f32", "Temporal accumulators"),
     reduction("first_divergence_t", "f32", "Temporal accumulators"),
     reduction("n_unresolved", "u16", "Temporal accumulators"),
+    reduction("n_seam", "u16", "Temporal accumulators"),
     reduction("suspect_fraction", "f16", "Validity and diagnostics"),
     reduction("saturated_fraction", "f16", "Validity and diagnostics"),
     reduction("valid_sample_count", "u16", "Validity and diagnostics"),

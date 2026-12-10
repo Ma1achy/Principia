@@ -37,8 +37,8 @@ use kernel::chart::mixed::{Alpha, PRhoX, ZMu1, ZQ2};
 use kernel::chart::physical::AxisE;
 use kernel::chart::{
     Burrau, BurrauThetaDeltaM, BurrauThetaK, BurrauThetaLz, EuclidPlane, InvariantLE, InvariantLK,
-    Latent, Mapped, Mapping, MassSimplex, Mixed, MixedEnergy, MixedMassRatio, PrincipiaII,
-    ShapeMap, ShapeSphere, ThirdBody,
+    JacobiAc, Latent, Mapped, Mapping, MassSimplex, Mixed, MixedEnergy, MixedMassRatio,
+    PrincipiaII, ShapeMap, ShapeSphere, ThirdBody,
 };
 use kernel::decode::{self, Decoded, Ic};
 use kernel::encode::{encode, Encoded, SimplexClamp};
@@ -291,7 +291,8 @@ on_section!(
     InvariantLE,
     InvariantLK,
     MassSimplex,
-    ThirdBody
+    ThirdBody,
+    JacobiAc
 );
 
 impl<H, V, P> Reference for Mixed<H, V, P> {
@@ -399,6 +400,7 @@ macro_rules! registered_charts {
         $m!(mixed_mass_ratio);
         $m!(mapped_invariant_lk);
         $m!(third_body);
+        $m!(jacobi_ac);
     };
 }
 
@@ -597,6 +599,16 @@ pub mod charts {
         }
     }
 
+    /// The collinear-perpendicular Jacobi plane over the paper's window at `L = 0.9`.
+    pub fn jacobi_ac<P: Precision>() -> JacobiAc<P> {
+        let c = engine::chart_authoring::jacobi_ac::JacobiAcPreset::home().chart();
+        JacobiAc {
+            l: P::of(c.l),
+            centre: of(c.centre),
+            half: of(c.half),
+        }
+    }
+
     /// `(L_z, K)` with its `K` axis linear (TASK-M2-37).
     pub fn mapped_invariant_lk<P: Precision>() -> Mapped<InvariantLK<P>, Defaults> {
         Mapped::new(InvariantLK(invariant()), [Mapping::Warped, Mapping::Linear])
@@ -746,5 +758,6 @@ pub fn composed() -> Vec<Box<dyn Registered>> {
         at!("composed invariant_lk", "InvariantLK", invariant_lk),
         at!("composed mass_simplex", "MassSimplex", mass_simplex),
         at!("composed mixed", "Mixed", mixed_mu1_alpha),
+        at!("composed jacobi_ac", "JacobiAc", jacobi_ac),
     ]
 }

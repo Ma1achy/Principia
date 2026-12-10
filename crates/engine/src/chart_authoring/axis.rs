@@ -2,8 +2,10 @@
 //! validator needs"; REQ-CHART-004, REQ-CHART-012): the decoder's three blocks, the closed set of four axis kinds, and
 //! the axis descriptor carrying every field Part 5 lists.
 
+use core::f64::consts::{FRAC_PI_2, PI};
+
 use kernel::chart::mixed::Coordinate;
-use kernel::chart::{AxisMeta, BlockTouch};
+use kernel::chart::{AxisMeta, BlockTouch, ShapeMap};
 
 use crate::contract::sim_config::{Latent, LATENT_DIM};
 
@@ -267,6 +269,132 @@ impl PartialEq for CurveMeta {
     }
 }
 
+/// How an axis repeats: what its chart parameter `p` does to the system it decodes. The one declaration that the edge
+/// kinds ([`crate::edge::table`]) and tile reuse ([`crate::tile::repeat`]) both read. Each field is in the axis's own
+/// chart parameter (`s` or `u`, the `[0, 1]` span of the chart), and is derived from the axis's domain mapping, never
+/// from a chart's name.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Repetition {
+    /// `p` and `p + k·period` decode to the same system.
+    pub period: Option<f64>,
+    /// `p` and `2c − p` decode to mirror-image systems (the reflected state), not the same one.
+    pub mirror: Option<f64>,
+    /// Past a pole the parameter reflects back and the partner axis shifts by half its period.
+    pub pole: Option<PoleCrossing>,
+}
+
+/// A pole-crossing axis (the shape sphere's polar angle): its two poles, in the axis's chart parameter. Crossing the
+/// pole `a` takes `p` to `2a − p` and moves the partner by half its period; crossing both returns the partner a whole
+/// period, so the axis repeats with period `2·(poles[1] − poles[0])`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PoleCrossing {
+    /// The parameter values of the two poles, lower first.
+    pub poles: [f64; 2],
+}
+
+impl PoleCrossing {
+    /// The period of the reflection pair: a point and its image under both poles in turn are the same system with the
+    /// partner back where it began.
+    pub fn period(&self) -> f64 {
+        2.0 * (self.poles[1] - self.poles[0])
+    }
+}
+
+impl Repetition {
+    /// An axis that does not repeat.
+    pub fn none() -> Self {
+        Self::default()
+    }
+
+    /// An axis of period `period`.
+    pub fn periodic(period: f64) -> Self {
+        Repetition {
+            period: Some(period),
+            ..Self::default()
+        }
+    }
+
+    /// A pole-crossing axis with its poles at `lower` and `upper`.
+    pub fn pole_crossing(lower: f64, upper: f64) -> Self {
+        Repetition {
+            pole: Some(PoleCrossing {
+                poles: [lower, upper],
+            }),
+            ..Self::default()
+        }
+    }
+
+    /// The same with the mirror about `centre`.
+    pub fn mirrored(self, centre: f64) -> Self {
+        Repetition {
+            mirror: Some(centre),
+            ..self
+        }
+    }
+
+    /// Whether the axis repeats in no way.
+    pub fn is_none(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// The repetition of the plane axis along `direction`, where the plane is `z = z₀ + (2p − 1)·direction`: derived
+    /// from the one coordinate the direction moves, `None` where it moves several or none (a tilt mixes a repeating
+    /// coordinate with one that does not, so no repeat survives it). `z0` places the mirror: without it, the mirror is
+    /// not declared.
+    pub fn along(direction: &Latent, z0: Option<&Latent>) -> Self {
+        let mut moved = COORDINATES
+            .iter()
+            .filter(|&&c| direction[c as usize] != 0.0);
+        let (Some(&coordinate), None) = (moved.next(), moved.next()) else {
+            return Self::none();
+        };
+        let Some(own) = coordinate_repetition(coordinate) else {
+            return Self::none();
+        };
+        let c = direction[coordinate as usize];
+        if !c.is_finite() {
+            return Self::none();
+        }
+        // `z_k = z0_k + (2p − 1)·c`: a period `P` of the coordinate is `P / 2|c|` of the parameter.
+        let period = own.period / (2.0 * c.abs());
+        let mirror = z0.map(|z0| 0.5 + (own.mirror - z0[coordinate as usize]) / (2.0 * c));
+        Repetition {
+            period: Some(period),
+            mirror,
+            pole: None,
+        }
+    }
+
+    /// The shape sphere's two axes under `map`: the spherical map's `θ = 2π·s` repeats with period 1 in `s`, and its
+    /// `φ = π·(1 − t)` crosses the poles at `t = 0` and `t = 1`. The exponential map repeats by its own map past
+    /// `r = π` ([`crate::edge::Kind::Repeat`]), which no axis carries.
+    pub fn shape_sphere(map: ShapeMap) -> [Self; 2] {
+        match map {
+            ShapeMap::Spherical => [Self::periodic(1.0), Self::pole_crossing(0.0, 1.0)],
+            ShapeMap::Exponential => [Self::none(); 2],
+        }
+    }
+}
+
+/// A latent coordinate's own repetition, in its own units: its period and the centre of its mirror.
+struct CoordinateRepetition {
+    period: f64,
+    mirror: f64,
+}
+
+/// The repetition of a latent coordinate, `None` for one that does not repeat. `z_β` is the offset link `β = z_β + π/2`
+/// read modulo `2π`, so `z_β` and `z_β + 2πk` are the same system and the reflection `β ↦ −β` of the plane is
+/// `z_β ↦ π − z_β`.
+fn coordinate_repetition(coordinate: Coordinate) -> Option<CoordinateRepetition> {
+    match coordinate {
+        Coordinate::ZBeta => Some(CoordinateRepetition {
+            period: 2.0 * PI,
+            mirror: FRAC_PI_2,
+        }),
+        _ => None,
+    }
+}
+
 /// One axis's metadata (chart_decoder_contract Part 5): its kind, block-touch set, annotation-only flag, invariant,
 /// residual convention and curve. Built only by its constructors, one per kind, so the fields agree with the kind.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -279,6 +407,7 @@ pub struct AxisDescriptor {
     invariant: Option<InvariantMeta>,
     residual: Option<Residual>,
     curve: Option<CurveMeta>,
+    repetition: Repetition,
 }
 
 /// The blocks a latent direction has a nonzero component in.
@@ -309,6 +438,7 @@ impl AxisDescriptor {
             invariant: None,
             residual: None,
             curve: None,
+            repetition: Repetition::none(),
         }
     }
 
@@ -367,6 +497,16 @@ impl AxisDescriptor {
             annotation: true,
             ..Self::blank(name, None, no_blocks())
         }
+    }
+
+    /// The axis with its repetition declared.
+    pub fn repeating(self, repetition: Repetition) -> Self {
+        AxisDescriptor { repetition, ..self }
+    }
+
+    /// How the axis repeats: what the edges and tile reuse read.
+    pub fn repetition(&self) -> Repetition {
+        self.repetition
     }
 
     /// The axis's name.

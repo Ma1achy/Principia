@@ -3,7 +3,7 @@
 // §3.7): its layout and the read accessors of its packed words. An f16 member is one binary16 value, read widened
 // to f32 (R-312, R-317).
 
-/// `QuadReduction`: 176 B, aligned to 4 (dd_generation_root §3.7, "Layout and §3.8 entries").
+/// `QuadReduction`: 180 B, aligned to 4 (dd_generation_root §3.7, "Layout and §3.8 entries").
 #[repr(C, align(4))]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct QuadReduction {
@@ -17,13 +17,14 @@ pub struct QuadReduction {
     pub qr_w6: u32,
     pub qr_w7: u32,
     pub qr_w8: u32,
+    pub qr_w9: u32,
     pub running_mean_divergence: f32,
     pub first_divergence_t: f32,
     pub coherence: f32,
 }
 
 /// `QuadReduction`'s size in bytes (dd_generation_root §3.7).
-pub const QUAD_REDUCTION_SIZE: usize = 176;
+pub const QUAD_REDUCTION_SIZE: usize = 180;
 
 /// `class_histogram`'s bin count, one bin per `class ⊕ detail` code (dd_generation_root §3.7, REQ-PAY-075).
 pub const CLASS_HISTOGRAM_BINS: usize = 32;
@@ -160,6 +161,12 @@ pub fn qr_retrograde_fraction(w: u32) -> f32 {
 #[inline]
 pub fn qr_mean_orbit_count_spread(w: u32) -> f32 {
     f16_bits_to_f32(qr_extract(w, 16, 16) as u16)
+}
+
+/// `n_seam`: bits 0–15 of `qr_w9` (dd_generation_root §3.7).
+#[inline]
+pub fn qr_n_seam(w: u32) -> u32 {
+    qr_extract(w, 0, 16)
 }
 
 /// `escape_time_min`'s sentinel as its binary16 bits (dd_generation_root §3.7, R-418).

@@ -1,0 +1,411 @@
+//! The planner: which tiles to ask for, in what order, and which jobs to drop; and the seam the tiles come through.
+//!
+//! **Pure.** Time and the pointer are inputs, never read: [`plan`] is a function of the [`Camera`], the [`Settings`],
+//! the tiles the view wants, what the cache holds and the jobs in flight. The same inputs give the same [`Plan`] on
+//! every platform and in the browser, which is what lets one test guard both backends.
+//!
+//! **The seam** ([`TileSource`]): `submit` a [`Request`] for a [`JobId`], `poll` for what has finished, `cancel` a job.
+//! A source has no clock: a poll is a unit of work, and `budget` bounds the deliveries one poll hands back. The real
+//! march ([`Threaded`](super::march::Threaded) on worker threads, [`Stepped`](super::march::Stepped) on the calling
+//! thread) and the [`StandIn`] are sources, each holding several jobs at once; the planner does not know which it is
+//! feeding.
+//!
+//! **Priority** (`P_tile`, the scheduler contract's Part 6): `w_v·P_visible + w_z·P_zoom + w_c·P_complexity +
+//! w_f·P_focus`. `P_visible` is 1 for a tile any of which is in the view and 0 for a margin tile, so margin tiles
+//! rank last; don't make it the visible fraction: with no pointer the order must be [`Grid::centre_first`](super::grid::Grid::centre_first).
+//! `P_zoom` is 1 for a tile at the screen's level; `P_complexity` is what the wanted tile carries (0 where unknown);
+//! `P_focus = 1 / (1 + (d / r_f)²)` with `d` the distance of the tile's centre from the focus, in view widths.
+//! The focus is the pointer where foveation is on and the pointer is in the view, else the view's centre. Ties go to the
+//! nearer the view's centre, then the lower row, then the lower column: with no pointer the order is [`Grid::centre_first`](super::grid::Grid::centre_first).
+//!
+//! **Foveation** is an option, not a navigation: on, tiles under the pointer go first and, while the camera has not
+//! rested, the periphery is asked for coarser, one level per `r_f` of distance, at most [`Settings::max_drop`] below the
+//! screen's level; at rest every tile is at the screen's level. Don't read the pointer anywhere but [`Camera::pointer`].
+
+use super::cache::{Source, TileCache, TileKey};
+use super::{QuadAddress, Tile};
+use crate::contract::sim_config::SimConfig;
+use crate::field::{Field, FieldError, Outcome};
+use crate::field_service::Body;
+
+/// A job a source holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct JobId(pub u64);
+
+/// A tile to compute: what the source is asked for.
+#[derive(Clone, Debug)]
+pub struct Request {
+    /// The tile.
+    pub tile: Tile,
+    /// The sim key the tile is computed under: the anchor's, the tile's window applied.
+    pub sim: SimConfig,
+    /// The cache key the result is kept under.
+    pub key: TileKey,
+}
+
+/// One finished job.
+#[derive(Clone, Debug)]
+pub struct Delivery {
+    /// The job.
+    pub job: JobId,
+    /// The whole tile, or why there is none.
+    pub result: Result<Body, String>,
+}
+
+/// Where tiles come from. No clock: `poll` is a unit of work, not a span of time.
+pub trait TileSource {
+    /// Starts a job for `request`.
+    fn submit(&mut self, request: &Request) -> JobId;
+    /// Takes the jobs finished since the last poll, at most `budget` of them, oldest first; also gives the source its
+    /// unit of work. A job cancelled is never delivered.
+    fn poll(&mut self, budget: usize) -> Vec<Delivery>;
+    /// Drops `job`: nothing is delivered for it, and a pass in hand stops.
+    fn cancel(&mut self, job: JobId);
+    /// Whether a job is held or a result waits to be polled, so a front end keeps drawing until its tiles are in.
+    fn busy(&self) -> bool;
+    /// The samples done and to march, `(done, total)`, summed over the jobs held; none where there is nothing to
+    /// count, as a source with no march has none.
+    fn progress(&self) -> Option<(u64, u64)> {
+        None
+    }
+}
+
+/// What the camera shows, in the anchor plane's coordinates.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Camera {
+    /// The view's rectangle, `[u₀, v₀, u₁, v₁]`.
+    pub view: [f64; 4],
+    /// The pointer, a plane point; `None` outside the view.
+    pub pointer: Option<[f64; 2]>,
+    /// The camera has held still: the periphery completes to the screen's level.
+    pub rested: bool,
+}
+
+/// Foveation: the Run window's option.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Foveation {
+    /// Whether the pointer is the focus.
+    pub on: bool,
+    /// `w_f`, the focus's weight.
+    pub weight: f64,
+}
+
+/// The planner's knobs.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Settings {
+    /// Jobs in flight at most.
+    pub in_flight: usize,
+    /// Requests one plan submits at most.
+    pub budget: usize,
+    /// `w_v`.
+    pub w_visible: f64,
+    /// `w_z`.
+    pub w_zoom: f64,
+    /// `w_c`.
+    pub w_complexity: f64,
+    /// `r_f`, in view widths.
+    pub focus_radius: f64,
+    /// Foveation.
+    pub foveation: Foveation,
+    /// Levels the periphery may drop below the screen's while the camera has not rested.
+    pub max_drop: i32,
+    /// What computes the tiles: the key's source.
+    pub source: Source,
+}
+
+impl Default for Settings {
+    /// The weights are the contract's 10, 2, 3, 1; `r_f` a quarter of a view; foveation on at weight 1.
+    fn default() -> Self {
+        Self {
+            in_flight: 4,
+            budget: 4,
+            w_visible: 10.0,
+            w_zoom: 2.0,
+            w_complexity: 3.0,
+            focus_radius: 0.25,
+            foveation: Foveation {
+                on: true,
+                weight: 1.0,
+            },
+            max_drop: 2,
+            source: Source::Real,
+        }
+    }
+}
+
+/// A tile the view wants.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Wanted {
+    /// Its cell, at the screen's level.
+    pub address: QuadAddress,
+    /// `P_complexity`, 0 where nothing is known.
+    pub complexity: f64,
+}
+
+/// What to do.
+#[derive(Clone, Debug, Default)]
+pub struct Plan {
+    /// The requests to submit, first first.
+    pub submit: Vec<Request>,
+    /// The jobs in flight to drop: those whose tile nothing wants.
+    pub cancel: Vec<JobId>,
+    /// The wanted cells in priority order (the cell asked for, not an ancestor standing in for it): the queue's rank.
+    pub rank: Vec<QuadAddress>,
+}
+
+/// The overlap of two rectangles `[u₀, v₀, u₁, v₁]`, `None` where they share no area.
+fn overlap(a: [f64; 4], b: [f64; 4]) -> Option<[f64; 4]> {
+    let r = [
+        a[0].max(b[0]),
+        a[1].max(b[1]),
+        a[2].min(b[2]),
+        a[3].min(b[3]),
+    ];
+    (r[2] > r[0] && r[3] > r[1]).then_some(r)
+}
+
+/// How a wanted cell ranks: its priority, the squared distance in view widths of its centre from the focus and from
+/// the view's centre (the tie-break, which the pointer does not move). A cell
+/// is visible or it is not: a cell the view covers in part ranks as one it covers whole, so the order with no pointer
+/// is the cells' distance from the view's centre and nothing else.
+fn priority(camera: &Camera, settings: &Settings, wanted: &Wanted) -> (f64, f64, f64) {
+    let rect = wanted.address.rect();
+    let visible = overlap(rect, camera.view).is_some();
+    let width = (camera.view[2] - camera.view[0]).max(f64::MIN_POSITIVE);
+    let centre = [
+        0.5 * (camera.view[0] + camera.view[2]),
+        0.5 * (camera.view[1] + camera.view[3]),
+    ];
+    let (focus, weight) = match camera.pointer.filter(|_| settings.foveation.on) {
+        Some(p) => (p, settings.foveation.weight),
+        None => (centre, 1.0),
+    };
+    // Distances are formed as `Grid::centre_first` forms them, so the two orders agree to the last bit; the width
+    // divides afterwards.
+    let from = |at: [f64; 2]| {
+        (0..2)
+            .map(|k| (0.5 * (rect[k] + rect[k + 2]) - at[k]).powi(2))
+            .sum::<f64>()
+            / (width * width)
+    };
+    let (d2, d2_centre) = (from(focus), from(centre));
+    let r2 = settings.focus_radius * settings.focus_radius;
+    let p_focus = 1.0 / (1.0 + d2 / r2);
+    let p = settings.w_visible * f64::from(u8::from(visible))
+        + settings.w_zoom
+        + settings.w_complexity * wanted.complexity
+        + weight * p_focus;
+    (p, d2, d2_centre)
+}
+
+/// The levels the periphery drops: one per `r_f` of distance, none where the foveation is off or the camera has rested.
+fn drop_of(camera: &Camera, settings: &Settings, d2: f64) -> i32 {
+    if !settings.foveation.on || camera.pointer.is_none() || camera.rested {
+        return 0;
+    }
+    let r2 = settings.focus_radius * settings.focus_radius;
+    (1..=settings.max_drop)
+        .take_while(|&k| d2 >= f64::from(k) * f64::from(k) * r2)
+        .count() as i32
+}
+
+/// What the plan is of: the camera, the tiles the view wants, what is held, what is in flight and what failed.
+#[derive(Clone, Copy)]
+pub struct Now<'a> {
+    /// The camera.
+    pub camera: &'a Camera,
+    /// The cells the view needs.
+    pub wanted: &'a [Wanted],
+    /// What is held.
+    pub cache: &'a TileCache,
+    /// The jobs a source holds, with the key each computes.
+    pub in_flight: &'a [(JobId, TileKey)],
+    /// The keys not to ask for again.
+    pub failed: &'a dyn Fn(&TileKey) -> bool,
+}
+
+/// The plan for `camera`: `wanted` are the cells the view needs, `cache` what is held, `in_flight` the jobs a source
+/// holds with the key each computes, `failed` the keys not to ask for again.
+///
+/// A job whose key no wanted tile has is cancelled. Of the rest, up to [`Settings::in_flight`] less those kept, and
+/// [`Settings::budget`], the highest priority tiles not held, not in flight and not failed are submitted. A tile whose
+/// ancestor stands in for it (the periphery's drop) is asked for as that ancestor, once.
+pub fn plan(settings: &Settings, anchor: &SimConfig, n: usize, now: &Now) -> Plan {
+    let Now {
+        camera,
+        wanted,
+        cache,
+        in_flight,
+        failed,
+    } = *now;
+    let key_of = |address: QuadAddress| {
+        let tile = Tile { address, n };
+        (tile, TileKey::from(anchor, &tile, settings.source))
+    };
+    let mut ranked: Vec<(f64, f64, f64, &Wanted)> = wanted
+        .iter()
+        .map(|w| {
+            let (p, d2, d2_centre) = priority(camera, settings, w);
+            (p, d2, d2_centre, w)
+        })
+        .collect();
+    // Highest priority first; ties go to the nearer the view's centre, then the lower row, then the lower column.
+    ranked.sort_by(|a, b| {
+        b.0.total_cmp(&a.0)
+            .then(a.2.total_cmp(&b.2))
+            .then(a.3.address.j.cmp(&b.3.address.j))
+            .then(a.3.address.i.cmp(&b.3.address.i))
+    });
+    // What the wanted cells are asked for as, in rank order, each once.
+    let mut asked: Vec<(Tile, TileKey)> = Vec::new();
+    for (_, d2, _, w) in &ranked {
+        let level = w
+            .address
+            .level
+            .saturating_sub(drop_of(camera, settings, *d2));
+        let address = w.address.ancestor_at(level).unwrap_or(w.address);
+        let (tile, key) = key_of(address);
+        if !asked.iter().any(|(_, k)| *k == key) {
+            asked.push((tile, key));
+        }
+    }
+    let mut plan = Plan {
+        rank: ranked.iter().map(|(_, _, _, w)| w.address).collect(),
+        ..Plan::default()
+    };
+    let mut kept = 0;
+    for (job, key) in in_flight {
+        if asked.iter().any(|(_, k)| k == key) {
+            kept += 1;
+        } else {
+            plan.cancel.push(*job);
+        }
+    }
+    let room = settings.in_flight.saturating_sub(kept).min(settings.budget);
+    for (tile, key) in asked {
+        if plan.submit.len() >= room {
+            break;
+        }
+        if cache.contains(&key) || failed(&key) || in_flight.iter().any(|(_, k)| *k == key) {
+            continue;
+        }
+        let sim = tile.sim(anchor);
+        plan.submit.push(Request { tile, sim, key });
+    }
+    plan
+}
+
+/// A source with no engine behind it: a tile finishes after `base + hash(address) % spread` polls, counted and not
+/// timed, so a run is the same everywhere and needs no thread. The body is an ordinary outcomes tile whose class comes
+/// from integer hashing of `(level, i, j)` and a texel checker, so level and address show as colour through the real
+/// payload, stain, palette and cache. Its keys are [`Source::StandIn`]: never a real tile's.
+#[derive(Debug)]
+pub struct StandIn {
+    base: u32,
+    spread: u32,
+    next: u64,
+    jobs: Vec<(JobId, Request, u32)>,
+}
+
+/// SplitMix64's finaliser: an integer hash of `x`.
+fn mix(mut x: u64) -> u64 {
+    x = (x ^ (x >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    x ^ (x >> 31)
+}
+
+/// The hash of an address.
+fn hash_of(a: QuadAddress) -> u64 {
+    mix(mix(a.level as u32 as u64) ^ (u64::from(a.i as u32) << 32 | u64::from(a.j as u32)))
+}
+
+impl StandIn {
+    /// A stand-in finishing a job after `base` to `base + spread - 1` polls (a `spread` of 0 is 1).
+    pub fn new(base: u32, spread: u32) -> Self {
+        Self {
+            base,
+            spread: spread.max(1),
+            next: 0,
+            jobs: Vec::new(),
+        }
+    }
+
+    /// The polls `address` takes.
+    pub fn delay(&self, address: QuadAddress) -> u32 {
+        self.base + (hash_of(address) % u64::from(self.spread)) as u32
+    }
+
+    /// The tile of `address` at `n` texels: the address's class, a checker over the texels.
+    pub fn field(address: QuadAddress, n: usize) -> Field {
+        let class = (hash_of(address) % 4) as u32;
+        let outcomes = (0..n * n)
+            .map(|k| {
+                let (x, y) = (k % n, k / n);
+                Outcome {
+                    state: class,
+                    detail: u32::from((x + y) % 2 == 0),
+                }
+            })
+            .collect();
+        Field {
+            size: [n, n],
+            outcomes,
+        }
+    }
+
+    /// The jobs held.
+    pub fn len(&self) -> usize {
+        self.jobs.len()
+    }
+
+    /// Whether no job is held.
+    pub fn is_empty(&self) -> bool {
+        self.jobs.is_empty()
+    }
+
+    /// Drops every job held.
+    pub fn cancel_all(&mut self) {
+        self.jobs.clear();
+    }
+}
+
+impl TileSource for StandIn {
+    fn submit(&mut self, request: &Request) -> JobId {
+        let id = JobId(self.next);
+        self.next += 1;
+        let left = self.delay(request.tile.address);
+        self.jobs.push((id, request.clone(), left));
+        id
+    }
+
+    fn poll(&mut self, budget: usize) -> Vec<Delivery> {
+        for job in &mut self.jobs {
+            job.2 = job.2.saturating_sub(1);
+        }
+        let mut out = Vec::new();
+        let mut at = 0;
+        while at < self.jobs.len() && out.len() < budget {
+            if self.jobs[at].2 == 0 {
+                let (job, request, _) = self.jobs.remove(at);
+                out.push(Delivery {
+                    job,
+                    result: Ok(Body::Outcomes {
+                        field: Self::field(request.tile.address, request.tile.n),
+                        why: FieldError::NoRecords,
+                    }),
+                });
+            } else {
+                at += 1;
+            }
+        }
+        out
+    }
+
+    fn cancel(&mut self, job: JobId) {
+        self.jobs.retain(|(id, _, _)| *id != job);
+    }
+
+    fn busy(&self) -> bool {
+        !self.jobs.is_empty()
+    }
+}

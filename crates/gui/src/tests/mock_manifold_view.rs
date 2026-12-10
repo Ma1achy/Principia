@@ -31,7 +31,7 @@ use crate::headless::Headless;
 use crate::keyboard::keymap::Direction;
 use crate::keyboard::scopes::{Adjust, Arrows};
 use crate::mock::{MockEngine, MOCK_Q1, MOCK_Q2, MOCK_Z0};
-use crate::side::MockSide;
+use crate::side::{EngineSide, MockSide};
 use engine::contract::sim_config::TiltMap;
 
 const NONE: Modifiers = Modifiers::NONE;
@@ -81,6 +81,7 @@ fn one_setfield_moving(out: &Out, plane: &Plane, what: &str) {
         | SimField::Integrator(_)
         | SimField::Links(_)
         | SimField::Window(_)
+        | SimField::Chart(_)
         | SimField::SliceFrame { .. } => {
             unreachable!("sim_field passes z₀ and the basis only")
         }
@@ -1448,7 +1449,12 @@ fn mock_manifold_view_the_anchor_marks_each_rails_centre() {
 }
 
 /// Clicks the field at `at`, selects its text and types `text`, then Enter.
-pub(super) fn type_at(h: &mut Headless, app: &mut App<MockSide>, at: egui::Pos2, text: &str) {
+pub(super) fn type_at<S: EngineSide>(
+    h: &mut Headless,
+    app: &mut App<S>,
+    at: egui::Pos2,
+    text: &str,
+) {
     for events in crate::capture::click(at) {
         let _ = h.frame(app, events);
     }
@@ -2104,6 +2110,15 @@ mod view_values {
         Rig::new(app)
     }
 
+    /// The app on the real engine's state store at the start state, no canvas.
+    fn real() -> Rig<RealSide> {
+        let (sim, render) = crate::real::start();
+        let mut app = App::new(RealSide::new(sim, render), FORMAT);
+        app.lines
+            .set_axes(engine::render::lines::axes::Preset::EndsOnly);
+        Rig::new(app)
+    }
+
     impl<S: EngineSide> Rig<S> {
         fn new(app: App<S>) -> Self {
             let mut rig = Self { app, h: headless() };
@@ -2374,7 +2389,7 @@ mod view_values {
         out
     }
 
-    fn manifold_view_id(rig: &Rig<MockSide>) -> &'static str {
+    fn manifold_view_id<S: EngineSide>(rig: &Rig<S>) -> &'static str {
         let tree = rig.app.keyboard.tree(Mode::Explore);
         tree.children(None)
             .into_iter()
@@ -2809,7 +2824,8 @@ mod view_values {
 
     #[test]
     fn mock_figure_navigation_a_zoom_is_one_set_field_on_the_basis() {
-        let figure = layout().figure;
+        // The cursor at the field's centre: the zoom about it is the zoom about the centre, one SetField.
+        let figure = layout().field;
         let mut rig = mock();
         let before = rig.snap();
         check_one_set_field_on_z0_or_basis(&mut rig, "the wheel up", |r| {
@@ -3065,9 +3081,13 @@ mod view_values {
     }
 
     #[test]
-    fn mock_axis_labels_ends_follow_a_pan() {
+    fn axis_labels_ends_follow_a_pan() {
+        ends_follow_a_pan(mock());
+        ends_follow_a_pan(real());
+    }
+
+    fn ends_follow_a_pan<S: EngineSide>(mut rig: Rig<S>) {
         let lay = layout();
-        let mut rig = mock();
         let p0 = rig.snap().sim.plane;
         let t0 = rig.texts();
         check_ends(&t0, &lay, &p0);
@@ -3121,9 +3141,13 @@ mod view_values {
     }
 
     #[test]
-    fn mock_manifold_view_one_group_sections_in_order() {
+    fn manifold_view_one_group_sections_in_order() {
+        one_group_sections_in_order(mock());
+        one_group_sections_in_order(real());
+    }
+
+    fn one_group_sections_in_order<S: EngineSide>(mut rig: Rig<S>) {
         let lay = layout();
-        let mut rig = mock();
         let texts = rig.texts();
         let panel = lay.manifold_view;
         check_order(&texts, panel);
@@ -3192,7 +3216,9 @@ mod view_values {
         let sim = SimConfig {
             chart: Chart {
                 window: engine::contract::sim_config::Window::SQUARE,
+                id: Default::default(),
                 mapping: Default::default(),
+                lz_star: None,
             },
             plane: Plane {
                 z0: [0.1; 8],
@@ -3224,6 +3250,7 @@ mod view_values {
             palette: Palette {},
             playhead: Playhead { t: 0.0 },
             debug_view: false,
+            time_axis: None,
         };
         Rig::new(App::new(RealSide::new(sim, render), FORMAT))
     }

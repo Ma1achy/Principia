@@ -148,6 +148,8 @@ pub struct App<S: EngineSide> {
     console_auto_opened: bool,
     /// Where the GUI's settings are kept (R-461 I4).
     store: Store,
+    /// The Chart builder's saved presets as last written, to write them again when the list changes.
+    saved_chart_presets: Vec<crate::windows::chart_builder::Preset>,
     /// Whether a save of the settings has failed this session: it is logged once.
     save_failed: bool,
     /// Whether Export & share's present mode hides all chrome (render_gui_spec §G5); Esc returns.
@@ -197,6 +199,17 @@ pub struct App<S: EngineSide> {
     format: wgpu::TextureFormat,
     /// Listen: the hovered IC's run heard, and its window.
     pub(crate) listen: crate::listen::Listen,
+    /// The chart's time axis while it is one: the playhead's controls dim and `RenderState`'s playhead is not written.
+    pub time_axis: Option<explore::time_mode::TimeAxis>,
+    /// The time axis as last sent to the engine, so a pan or zoom of the window is sent once, as navigation.
+    time_sent: Option<engine::contract::render_state::TimeAxisSpec>,
+    /// Set by an undo or a redo: the next snapshot's time axis is the chart's, entered or left by that step.
+    adopt_time_axis: bool,
+    /// The lock badge after leaving a time axis while the lock stands: the IC kept, `t` dropped.
+    left_lock: Option<String>,
+    /// The time the pinned sample's column was read at, the hovered row's boundary: Open full viewer and the IC
+    /// Inspector open at it.
+    pinned_t: Option<f64>,
 }
 
 /// The app's actions from one frame's controls.
@@ -230,6 +243,8 @@ pub struct Actions {
     pub f3_fill: Option<engine::contract::view_ui::F3Fill>,
     /// What Overlays ▾ asked for: display settings the app holds, never the engine.
     pub lines: Vec<explore::lines::Act>,
+    /// What Overlays ▾ asked of the points of interest.
+    pub points: Vec<explore::points::Act>,
 }
 
 impl<S: EngineSide> App<S> {
@@ -240,6 +255,8 @@ impl<S: EngineSide> App<S> {
         let snapshot = side.engine().snapshot();
         let errored = absorb(&snapshot, &mut console, &mut counts);
         let latest = explore::footer::latest(&snapshot.log).cloned();
+        let mut windows = windows::State::default();
+        windows.run.stand_in = side.stand_in();
         Self {
             side,
             view: initial_view(),
@@ -250,13 +267,14 @@ impl<S: EngineSide> App<S> {
             device_prompt: None,
             console_open: errored,
             about_open: false,
-            windows: windows::State::default(),
+            windows,
             places: Default::default(),
             splits: Splits::default(),
             splitting: None,
             console_drag: None,
             console_auto_opened: false,
             store: Store::default(),
+            saved_chart_presets: Vec::new(),
             save_failed: false,
             present: false,
             scrolled_to: (Vec::new(), 0),
@@ -284,6 +302,11 @@ impl<S: EngineSide> App<S> {
             stepped: false,
             format,
             listen: crate::listen::Listen::new(),
+            time_axis: None,
+            time_sent: None,
+            adopt_time_axis: false,
+            left_lock: None,
+            pinned_t: None,
         }
     }
 
@@ -298,6 +321,10 @@ impl<S: EngineSide> App<S> {
         app.manifold.centre_on_pin = loaded.settings.centre_on_pin;
         app.manifold.charts.set_list(loaded.settings.saved_charts);
         app.manifold.charts.preset_pins = loaded.settings.preset_pins;
+        app.windows
+            .chart
+            .set_user_presets(loaded.settings.chart_presets);
+        app.saved_chart_presets = app.windows.chart.user_presets().cloned().collect();
         app.store = store;
         if let Some(line) = loaded.ignored {
             app.log_warning(line);
@@ -367,6 +394,7 @@ impl<S: EngineSide> App<S> {
             layout: self.splits,
             centre_on_pin: self.manifold.centre_on_pin,
             saved_charts: self.manifold.charts.list().cloned().collect(),
+            chart_presets: self.windows.chart.user_presets().cloned().collect(),
             preset_pins: self.manifold.charts.preset_pins.clone(),
         }
     }
@@ -498,9 +526,151 @@ impl<S: EngineSide> App<S> {
         }
     }
 
+    /// Makes the chart a time axis: one undoable chart change, the transport stopped and the playhead left as it is, so
+    /// leaving restores it exactly.
+    pub fn enter_time_axis(&mut self, chart: explore::time_mode::TimeAxis) {
+        self.view.transport.playing = false;
+        self.left_lock = None;
+        let spec = chart.spec();
+        self.time_axis = Some(chart);
+        self.time_sent = Some(spec.clone());
+        self.send_fresh(vec![time_axis_edit(Some(spec), false)]);
+    }
+
+    /// Leaves the time axis: one undoable chart change, the transport paused and the playhead the one entry found. A
+    /// lock keeps its IC and drops its `t`, and says so.
+    pub fn leave_time_axis(&mut self) {
+        self.view.transport.playing = false;
+        if let Some(chart) = self.time_axis.take() {
+            if chart.lock.is_some() {
+                let ic = format!("{} {:.3}", chart.ic_axis, chart.lock_ic().unwrap_or(0.0));
+                let held = self.snapshot.render.playhead.t;
+                let text = explore::time_mode::TimeAxis::lock_badge_left(&ic, held);
+                self.log_info(text.clone());
+                self.left_lock = Some(text);
+            }
+            self.time_sent = None;
+            self.pinned_t = None;
+            self.send_fresh(vec![time_axis_edit(None, false)]);
+        }
+    }
+
+    /// Each frame: the horizon `T` followed, and a pan or zoom of the window sent once as navigation (no history).
+    fn sync_time_axis(&mut self) {
+        let horizon = self.snapshot.sim.horizon.t;
+        let Some(chart) = self.time_axis.as_mut() else {
+            return;
+        };
+        if chart.horizon != horizon && horizon > 0.0 {
+            let _ = chart.set_horizon(horizon);
+        }
+        let spec = chart.spec();
+        if self.time_sent.as_ref() != Some(&spec) {
+            self.time_sent = Some(spec.clone());
+            self.side
+                .engine()
+                .set_field(time_axis_edit(Some(spec), true));
+        }
+    }
+
+    /// After an undo or redo: the held chart is the snapshot's.
+    fn adopt_time_axis_from_snapshot(&mut self) {
+        let sim = &self.snapshot.sim;
+        let spec = self.snapshot.render.time_axis.clone();
+        self.time_axis = spec.as_ref().and_then(|s| {
+            explore::time_mode::TimeAxis::from_spec(sim.plane.clone(), sim.horizon.t, s).ok()
+        });
+        if self.time_axis.is_some() {
+            self.view.transport.playing = false;
+        }
+        self.time_sent = spec;
+    }
+
+    /// The Chart builder's Time button on screen axis `axis`: leaves the time axis if it is that axis, otherwise enters
+    /// it there over the whole of `[0, T]`, the IC axis named by the plane's computed axis.
+    fn builder_time(&mut self, axis: engine::time_coordinate::Axis) {
+        use engine::time_coordinate::Axis;
+        if let Some(chart) = &self.time_axis {
+            if chart.time_on == axis {
+                self.leave_time_axis();
+            } else {
+                self.log_info(explore::time_mode::ONE_TIME_AXIS.to_owned());
+            }
+            return;
+        }
+        let sim = &self.snapshot.sim;
+        let ic = match axis {
+            Axis::Horizontal => 1,
+            Axis::Vertical => 0,
+        };
+        let name = explore::axis_labels::axes(&sim.plane)[ic].name.clone();
+        let range = explore::time_mode::Range {
+            t_lo: 0.0,
+            t_hi: sim.horizon.t,
+            warp: explore::time_mode::Warp::Linear,
+            rows: explore::time_mode::DEFAULT_ROWS,
+        };
+        match explore::time_mode::TimeAxis::new(
+            sim.plane.clone(),
+            &name,
+            sim.horizon.t,
+            axis,
+            range,
+        ) {
+            Ok(chart) => self.enter_time_axis(chart),
+            Err(refused) => self.log_warning(format!("time axis refused: {refused:?}")),
+        }
+    }
+
+    /// The Figure's arrows and zoom keys on a time-axis chart (§G3): an arrow along the time axis pans time, Ctrl with
+    /// `+` or `−` zooms time, and the figure's own handler keeps the IC axis. A zoom stopped at one boundary says why.
+    fn time_axis_keys(&mut self, events: &[egui::Event]) {
+        use explore::time_mode::Route;
+        let Some(chart) = self.time_axis.as_mut() else {
+            return;
+        };
+        let mut floor = None;
+        for event in events {
+            let egui::Event::Key {
+                key,
+                pressed: true,
+                modifiers,
+                ..
+            } = event
+            else {
+                continue;
+            };
+            match key {
+                Key::Plus | Key::Equals | Key::Minus
+                    if explore::time_mode::TimeAxis::zoom_route(*modifiers) == Route::Time =>
+                {
+                    let steps = if *key == Key::Minus { -1.0 } else { 1.0 };
+                    if let Ok(zoom) =
+                        chart.zoom_time(steps * explore::time_mode::multiplier(*modifiers))
+                    {
+                        floor = zoom.floor.or(floor);
+                    }
+                }
+                _ => {}
+            }
+        }
+        if let Some(reason) = floor {
+            self.log_info(reason);
+        }
+    }
+
+    /// Posts the reason the playhead's controls are dimmed to the footer, once per call.
+    fn post_held_reason(&mut self) {
+        if let Some(chart) = &self.time_axis {
+            let reason = chart.reason().to_owned();
+            self.log_info(reason);
+        }
+    }
+
     /// Requests undo, rereading the snapshot next frame.
     pub fn undo(&mut self) {
         self.side.engine().undo();
+        self.adopt_time_axis = true;
         self.manifold.charts.undone();
         self.clock.resync();
         self.reread = true;
@@ -510,6 +680,7 @@ impl<S: EngineSide> App<S> {
     /// Requests redo, rereading the snapshot next frame.
     pub fn redo(&mut self) {
         self.side.engine().redo();
+        self.adopt_time_axis = true;
         self.manifold.charts.redone();
         self.clock.resync();
         self.reread = true;
@@ -522,6 +693,9 @@ impl<S: EngineSide> App<S> {
     fn read(&mut self) {
         let before = std::mem::replace(&mut self.snapshot, self.side.engine().snapshot());
         self.manifold.charts.follow(&self.snapshot);
+        if std::mem::take(&mut self.adopt_time_axis) {
+            self.adopt_time_axis_from_snapshot();
+        }
         let (was, is) = (
             &before.render.stain_graph,
             &self.snapshot.render.stain_graph,
@@ -576,6 +750,10 @@ impl<S: EngineSide> App<S> {
                         &self.view.kept_orbits,
                     );
                     self.windows.inspector.seed(shown);
+                    // Opened from a pin on a time-axis chart, it opens at the row's boundary time.
+                    if let (Some(t), true) = (self.pinned_t, self.time_axis.is_some()) {
+                        self.windows.inspector.t = t;
+                    }
                 }
                 _ => {}
             }
@@ -635,7 +813,6 @@ impl<S: EngineSide> App<S> {
     /// console and every control read the edit at once.
     pub fn ui(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
-        self.side.work();
         if self.is_open(Window::Measure) {
             self.dimension.follow(&self.snapshot.sim);
             if self.dimension.run() {
@@ -677,6 +854,20 @@ impl<S: EngineSide> App<S> {
     /// The frame's work on the root `ui`, between the hold's start and end.
     fn frame(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
+        // Ctrl +/- zooms time on a time-axis chart, so egui's own UI zoom on those keys stands aside; and no path
+        // leaves the transport playing, as time is the axis then.
+        if let Some(axis) = self.windows.chart.time_click.take() {
+            self.builder_time(axis);
+        }
+        if let Some(warning) = self.windows.chart.warning.take() {
+            self.log_warning(warning);
+        }
+        self.sync_time_axis();
+        let held = self.time_axis.is_some();
+        ctx.options_mut(|o| o.zoom_with_keyboard = !held);
+        if held {
+            self.view.transport.playing = false;
+        }
         if !self.present && ctx.input(|i| i.key_pressed(Key::F3)) {
             self.shown = !self.shown;
         }
@@ -841,19 +1032,46 @@ impl<S: EngineSide> App<S> {
             explore::top_bar::activate(id, &mut actions);
             explore::overlays_menu::activate(id, &self.snapshot.render.overlays, &mut actions);
             explore::manifold_view::activate(id, &self.snapshot, &mut self.manifold, &mut out);
-            explore::time::activate(id, &self.snapshot, &mut self.view.transport, &mut edits);
+            if self.time_axis.is_none() {
+                explore::time::activate(id, &self.snapshot, &mut self.view.transport, &mut edits);
+            }
             explore::trajectory::activate(id, &mut self.view.kept_orbits, &mut self.trajectory);
             let graph = &self.snapshot.render.stain_graph;
             stain::activate(id, &mut self.stain, graph, content.as_ref(), &mut stain_out);
         }
         for adjust in self.keyboard.adjusted().to_vec() {
+            let tilt_mode = self.manifold.compass.mode == explore::manifold_view::Touch::Tilt
+                && self.manifold.compass.view == explore::compass::views::CompassView::Cube;
+            match self
+                .time_axis
+                .as_mut()
+                .map_or(explore::time_mode::Taken::Pass, |c| {
+                    c.take(&adjust, tilt_mode)
+                }) {
+                explore::time_mode::Taken::Panned => continue,
+                explore::time_mode::Taken::Refused(reason) => {
+                    self.log_info(reason.to_owned());
+                    continue;
+                }
+                explore::time_mode::Taken::Pass => {}
+            }
             explore::manifold_view::adjust(&adjust, &self.snapshot, &mut self.manifold, &mut out);
-            explore::time::adjust(
-                &adjust,
-                &self.snapshot,
-                &mut self.view.transport,
-                &mut edits,
-            );
+            if self.time_axis.is_none() {
+                explore::time::adjust(
+                    &adjust,
+                    &self.snapshot,
+                    &mut self.view.transport,
+                    &mut edits,
+                );
+            } else if matches!(adjust.scope, explore::time::SCRUBBER | explore::time::SPEED) {
+                // ← → on Time do nothing and say why, once while the reason is the footer's latest line.
+                let reason = self.time_axis.as_ref().map(|c| c.reason().to_owned());
+                if let Some(reason) = reason {
+                    if self.latest.as_ref().map(|l| l.message.as_str()) != Some(reason.as_str()) {
+                        self.log_info(reason);
+                    }
+                }
+            }
             explore::trajectory::adjust(&adjust, span, &mut self.trajectory);
             windows::run::adjust(&adjust, &mut self.windows.run);
             windows::chart_builder::adjust(&adjust, &mut self.windows.chart);
@@ -961,6 +1179,14 @@ impl<S: EngineSide> App<S> {
         if std::mem::take(&mut self.windows.run.cancel) {
             self.side.cancel_compute();
         }
+        // Pane 1's edit, once over: its latent point integrated through `computeIC`, and the orbit handed back.
+        if let Some(z) = self.windows.inspector.take_request() {
+            let at = self.windows.inspector.sample.as_ref().map(|s| s.at);
+            match at.and_then(|at| self.side.compute_ic(&z, at)) {
+                Some(sample) => self.windows.inspector.integrated(sample),
+                None => self.windows.inspector.unintegrated = true,
+            }
+        }
         // A move or resize ended: the places are saved (R-461 I4).
         if !held && self.places.release() {
             self.save_settings();
@@ -1030,7 +1256,10 @@ impl<S: EngineSide> App<S> {
             self.log_warning(line);
         }
         self.notices.append(&mut out.notices);
-        if std::mem::take(&mut out.save_settings) {
+        self.manifold.charts.preset_home = self.windows.chart.applied_home;
+        let presets: Vec<_> = self.windows.chart.user_presets().cloned().collect();
+        if std::mem::take(&mut out.save_settings) || presets != self.saved_chart_presets {
+            self.saved_chart_presets = presets;
             self.save_settings();
         }
         // The windows asked for, each with the control that opened it: a click, Enter, or the Manifold view's and the
@@ -1101,6 +1330,7 @@ impl<S: EngineSide> App<S> {
                 transport: &mut self.view.transport,
                 keyboard: &mut self.keyboard,
                 edits,
+                held: self.time_axis.as_ref().map(|c| c.reason()),
             },
         );
         explore::legend::show(
@@ -1153,6 +1383,30 @@ impl<S: EngineSide> App<S> {
             targeted = snapshot;
             &targeted
         };
+        let locked = self.snapshot.sim.lock.locked;
+        // The lock edit lands a read later: keep the pin until the snapshot says locked.
+        let pin = if locked {
+            self.manifold.lock_at.take()
+        } else {
+            None
+        };
+        self.manifold.time_lock_text = self.time_axis.as_mut().and_then(|chart| {
+            chart.follow(&self.snapshot.sim.plane);
+            match (locked, pin) {
+                (false, _) => chart.lock = None,
+                (true, Some(pin)) => {
+                    let _ = chart.lock_at(pin);
+                }
+                (true, None) => {}
+            }
+            chart.lock_badge_held()
+        });
+        if self.time_axis.is_none() {
+            if !locked {
+                self.left_lock = None;
+            }
+            self.manifold.time_lock_text = self.left_lock.clone();
+        }
         let mut panel = explore::manifold_view::Panel {
             snapshot: shown,
             scratch: &mut self.manifold,
@@ -1182,19 +1436,35 @@ impl<S: EngineSide> App<S> {
         let span = layout.span(true);
         let sim = &self.snapshot.sim;
         let ticks = self.lines.visible && !self.lines.axes.ends_only;
+        let figure_axes = self.figure_axes(canvas, span);
         if !ticks {
-            explore::axis_labels::show(ui, layout.axis_x, layout.axis_y, canvas, &sim.plane, span);
+            let labels = figure_axes
+                .labels()
+                .unwrap_or_else(|| explore::axis_labels::axes_of(sim, span));
+            explore::axis_labels::show(ui, layout.axis_x, layout.axis_y, canvas, &labels);
         }
-        let chart = explore::manifold_view::View::read(sim).name();
+        explore::axis_labels::hover(ui, layout.axis_x, layout.axis_y, canvas, &figure_axes);
+        let chart = explore::axis_labels::chart_name(sim);
         let off = !engine::contract::links::off_default(&sim.links).is_empty();
-        let text = explore::badge::text(&chart, &sim.links);
+        let mut text = explore::badge::text(&chart, &sim.links);
+        if let Some(mode) = &self.time_axis {
+            text = format!("{text}   [{}]", mode.badge(self.snapshot.render.playhead.t));
+        }
+        let strip_item = self.time_axis.as_ref().map(|m| m.strip());
         let tooltip = explore::badge::tooltip(&sim.links);
         explore::badge::show(ui, layout.header, &text, off, tooltip);
+        if let Some(item) = strip_item {
+            explore::time_mode::strip_item(ui, layout.header, &item);
+        }
         if ticks {
             // The strips' share of the ticks; the figure's layer draws the share over the figure.
-            let axes = explore::axis_labels::axes_over(&sim.plane, span);
             for strip in [layout.axis_x, layout.axis_y] {
-                explore::lines::paint_axes(&self.lines, &ui.painter_at(strip), canvas, &axes);
+                explore::lines::paint_axes(
+                    &self.lines,
+                    &ui.painter_at(strip),
+                    canvas,
+                    &figure_axes.scales,
+                );
             }
         }
         // The splitters' handles, after the panels, so they take the pointer at the boundaries; a double-click resets
@@ -1227,6 +1497,7 @@ impl<S: EngineSide> App<S> {
                 .and_then(|p| ctx.layer_id_at(p))
                 .is_none_or(|layer| layer == ui.layer_id());
         // The figure point is read in the field, over the whole canvas.
+        self.lines.points.last_hover = self.hover_sent.or(self.lines.points.last_hover);
         self.send_hover(explore::hover_label::figure_point(
             uncovered,
             field,
@@ -1236,11 +1507,16 @@ impl<S: EngineSide> App<S> {
         if let (Some(sample), Some(cursor), Some(_)) =
             (&self.snapshot.sample, pointer, self.hover_sent)
         {
-            let text = explore::hover_label::text(
+            let mut text = explore::hover_label::text(
                 sample,
                 self.snapshot.render.playhead.t,
                 self.snapshot.sim.horizon.t,
             );
+            if let (Some(mode), Some([s, u])) = (&self.time_axis, self.hover_sent) {
+                if let Some(line) = mode.hover_line(s, u) {
+                    text = format!("{line}\n{text}");
+                }
+            }
             if self.windows.display.crosshair {
                 explore::hover_label::crosshair(&ctx, uncovered, cursor);
             }
@@ -1369,6 +1645,46 @@ impl<S: EngineSide> App<S> {
             self.view.focus.path = tree.window_landing(windows::console::WINDOW);
             self.view.focus.mode = KeyMode::Navigation;
         }
+    }
+
+    /// The requests of the points of interest over the figure `clip` showing `span`: a star for each saved point and the
+    /// contours of the properties picked, through the line system like every other line.
+    pub(crate) fn points_requests(
+        &self,
+        clip: egui::Rect,
+        span: [f64; 4],
+    ) -> Vec<engine::render::lines::draw::Request> {
+        let points = &self.lines.points;
+        if !points.show || points.store.points().is_empty() {
+            return Vec::new();
+        }
+        let plane = &self.snapshot.sim.plane;
+        let stars = points.stars(plane);
+        let mut requests =
+            explore::points::similar_requests(points, &self.lines.library, plane, clip, span);
+        requests.extend(explore::points::star_requests(
+            &self.lines.library,
+            &stars,
+            clip,
+            span,
+        ));
+        requests
+    }
+
+    /// The computed axes of the figure at `figure` showing `span`: the chart is the latent one until a chart switch or a
+    /// blend puts another in the view's place ([`explore::axis_labels::FigureChart`]).
+    fn figure_axes(&self, figure: egui::Rect, span: [f64; 4]) -> explore::axis_labels::FigureAxes {
+        use engine::render::lines::model::Major;
+        let min_px = match self.lines.axes.major.which {
+            Major::Auto(px) => px,
+            _ => 56.0,
+        };
+        explore::axis_labels::FigureAxes::compute(
+            &explore::axis_labels::FigureChart::of(&self.snapshot.sim),
+            span,
+            [f64::from(figure.width()), f64::from(figure.height())],
+            min_px,
+        )
     }
 
     /// The figure's canvas as it shows: `canvas`, less what an open console covers (R-463 K2). The figure and its marks
@@ -1572,6 +1888,10 @@ impl<S: EngineSide> App<S> {
     /// integrated through the engine side's `computeIC`, held as `ViewUI` state, sending no `SetField` (R-453 D1, D5).
     /// Nothing when the engine side has no `computeIC`.
     pub fn pin_at(&mut self, at: [f64; 2]) {
+        self.pinned_t = self
+            .time_axis
+            .as_ref()
+            .and_then(|c| c.open_at(at[0], at[1]));
         let ic = explore::manifold_view::point(&self.snapshot.sim.plane, at[0], at[1]);
         if let Some(sample) = self.side.compute_ic(&ic, at) {
             let inputs = explore::trajectory::Inputs::of(&self.snapshot);
@@ -1652,6 +1972,7 @@ impl<S: EngineSide> App<S> {
                 }
             }
         }
+        let mut held_space = false;
         if pressed(Key::Space) {
             match scope {
                 Some(explore::FIGURE) => {
@@ -1661,6 +1982,7 @@ impl<S: EngineSide> App<S> {
                         &mut self.trajectory,
                     );
                 }
+                Some(explore::time::TIME) if self.time_axis.is_some() => held_space = true,
                 Some(explore::time::TIME) => {
                     explore::time::toggle_play(&self.snapshot, &mut self.view.transport, edits)
                 }
@@ -1675,6 +1997,13 @@ impl<S: EngineSide> App<S> {
         }
         if pressed(Key::L) && scope == Some(explore::FIGURE) {
             self.trajectory.listen = !self.trajectory.listen;
+        }
+        let in_figure = scope == Some(explore::FIGURE);
+        if held_space {
+            self.post_held_reason();
+        }
+        if in_figure && self.view.focus.mode == KeyMode::Interaction {
+            self.time_axis_keys(&events);
         }
     }
 
@@ -1719,7 +2048,6 @@ impl<S: EngineSide> App<S> {
         let ppp = ctx.pixels_per_point();
         let view_px =
             [layout.figure.width(), layout.figure.height()].map(|v| (v * ppp).round() as u32);
-        let quick = self.side.canvas().map(|c| (c, self.format));
         let console_rect = self.console_rect(layout);
         let mut keys = windows::Keys {
             keyboard: &mut self.keyboard,
@@ -1749,6 +2077,7 @@ impl<S: EngineSide> App<S> {
             let w = &mut self.windows;
             let dimension = &mut self.dimension;
             let snapshot = &self.snapshot;
+            let time_axis = &self.time_axis;
             let still = windows::frame(
                 ctx,
                 e,
@@ -1759,7 +2088,14 @@ impl<S: EngineSide> App<S> {
                     Window::Run => {
                         w.run.mirror(&snapshot.sim.escape);
                         w.run.mirror_occupant(&snapshot.sim.integrator);
-                        windows::run::show(ui, keys, &mut w.run, &snapshot.sim.horizon, edits)
+                        windows::run::show(
+                            ui,
+                            keys,
+                            &mut w.run,
+                            &snapshot.sim.horizon,
+                            time_axis.as_ref(),
+                            edits,
+                        )
                     }
                     Window::Profiler => {
                         windows::profiler::show(ui, keys, &mut w.profiler, self.side.trace())
@@ -1777,8 +2113,8 @@ impl<S: EngineSide> App<S> {
                     Window::ChartBuilder => {
                         let view = windows::chart_builder::View {
                             plane: &snapshot.sim.plane,
-                            quick: quick.clone(),
                             viewport: layout.figure.size(),
+                            time_axis: time_axis.as_ref(),
                         };
                         windows::chart_builder::show(ui, keys, &mut w.chart, &view, edits)
                     }
@@ -1886,6 +2222,9 @@ impl<S: EngineSide> App<S> {
         for act in &actions.lines {
             self.lines.apply(act);
         }
+        for act in &actions.points {
+            self.lines.points.apply(act, &self.snapshot.sim.plane);
+        }
         if actions.shortcuts {
             self.keyboard.shortcuts_open = true;
         }
@@ -1913,6 +2252,14 @@ impl<S: EngineSide> App<S> {
         let drawn = layout.drawn(shown, self.view.f3_fill, ctx.pixels_per_point());
         self.side.fit(drawn.fit);
         self.side.set_tile_resolution(self.windows.run.tile_n);
+        self.side.layer_shown(shown);
+        self.side.set_planner(crate::side::PlannerControls {
+            foveation: self.windows.run.foveation,
+            focus_weight: self.windows.run.focus_weight,
+            stand_in: self.windows.run.stand_in,
+            motion: self.windows.run.motion,
+            time: ctx.input(|i| i.time),
+        });
         self.side.show_span(drawn.span);
         let background = clear_colour(&ctx.global_style().visuals).to_array();
         let [r, g, b, _] = background;
@@ -1968,8 +2315,30 @@ impl<S: EngineSide> App<S> {
         painter.add(callback);
         let grid = self.snapshot.render.overlays.grid;
         if let Some(ground) = self.side.figure_ground([r, g, b]) {
-            let axes = explore::axis_labels::axes_over(&self.snapshot.sim.plane, drawn.span);
+            let axes = explore::axis_labels::axes_of(&self.snapshot.sim, drawn.span);
             let scalars = self.side.figure_scalars();
+            // The tile lines are lines of the engine like the grid's: the same pass draws them.
+            let tiles = explore::tile_overlay::requests(
+                self.snapshot.render.overlays.tile_bounds,
+                &self.lines.library,
+                self.side.tile_overlay().as_ref(),
+                layout.window,
+                drawn.placement,
+                clip,
+                ctx.pixels_per_point(),
+            );
+            let tiles = [
+                tiles,
+                explore::tile_overlay::queue_requests(
+                    self.snapshot.render.overlays.tile_bounds,
+                    &self.lines.library,
+                    self.side.tile_queue().as_ref(),
+                    layout.window,
+                    drawn.placement,
+                    clip,
+                ),
+            ]
+            .concat();
             explore::lines::paint_figure(
                 &self.lines,
                 &painter,
@@ -1977,21 +2346,41 @@ impl<S: EngineSide> App<S> {
                 drawn.span,
                 &axes,
                 grid,
-                (&ground, scalars.as_ref()),
+                (
+                    &ground,
+                    scalars.as_ref(),
+                    tiles
+                        .into_iter()
+                        .chain(self.points_requests(clip, drawn.span))
+                        .chain(explore::landmarks::requests(
+                            &self.lines.library,
+                            &self.snapshot.sim,
+                            (self.lines.landmarks, self.lines.equator),
+                            clip,
+                            drawn.span,
+                        ))
+                        .collect(),
+                ),
             );
         }
         // The part of the ticks that lies over the figure (inside, across and framed ticks and inside labels) goes on
         // the figure's layer, above its lines; the rest, in the strips beside it, is the panel's (see `show`).
         if shown && self.lines.visible && !self.lines.axes.ends_only {
-            let axes = explore::axis_labels::axes_over(&self.snapshot.sim.plane, drawn.span);
-            explore::lines::paint_axes(&self.lines, &painter, layout.figure, &axes);
+            let axes = self.figure_axes(layout.figure, drawn.span);
+            explore::lines::paint_axes(&self.lines, &painter, layout.figure, &axes.scales);
         }
         if self.is_open(Window::Measure) {
             self.dimension.paint(&painter, layout.field);
         }
         if self.snapshot.render.overlays.tile_bounds {
             if let Some(tile) = self.side.tile_overlay() {
-                explore::tile_overlay::paint(&painter, &tile, layout.window, drawn.placement, clip);
+                explore::tile_overlay::paint_summary(
+                    &painter,
+                    &tile,
+                    layout.window,
+                    drawn.placement,
+                    clip,
+                );
             }
         }
     }
@@ -2020,7 +2409,7 @@ fn absorb(snapshot: &Snapshot, console: &mut Vec<LogEntry>, counts: &mut Counts)
 }
 
 /// The figure, drawn by the canvas into egui-wgpu's pass with its viewport set to the callback's rect: the figure's,
-/// or the Chart builder's quick render's.
+/// or the Stain editor's preview's.
 pub(crate) struct FigureCallback {
     pub(crate) canvas: Arc<dyn Canvas>,
     pub(crate) format: wgpu::TextureFormat,
@@ -2048,5 +2437,19 @@ impl<S: EngineSide + 'static> eframe::App for App<S> {
 
     fn clear_color(&self, visuals: &egui::Visuals) -> [f32; 4] {
         clear_colour(visuals).to_normalized_gamma_f32()
+    }
+}
+
+/// The `RenderState` edit that sets the time axis: entering and leaving are chart changes, one undo entry each; a pan or
+/// zoom of the window is navigation, `no_history`.
+fn time_axis_edit(
+    spec: Option<engine::contract::render_state::TimeAxisSpec>,
+    no_history: bool,
+) -> SetField {
+    SetField {
+        edit: engine::contract::set_field::Edit::Render(
+            engine::contract::set_field::RenderField::TimeAxis(spec),
+        ),
+        no_history,
     }
 }

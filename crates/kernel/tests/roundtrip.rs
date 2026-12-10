@@ -243,14 +243,15 @@ fn chart_types() -> Vec<String> {
                 "HeldK",
                 "Paired",
                 "ThirdBody",
+                "MassRatio",
                 "BurrauLattice",
             ]
             .contains(&t.as_str())
         }));
     }
-    // `FixedK`, the third-body plane at a fixed virial coefficient, has no registry entry (`kernel::chart::fixed_k`);
-    // `engine`'s `fixed_k_chart` covers its decode. It is declared `Authored` too, so it is dropped after both scans.
-    types.retain(|t| t != "FixedK");
+    // `FixedK`, the third-body plane at a fixed virial coefficient, and `MassRatio`, the log mass-ratio plane, have no registry entry;
+    // `engine`'s `fixed_k_chart` and `mass_ratio_chart` cover their decodes. Both are declared `Authored` too, so they are dropped after both scans.
+    types.retain(|t| t != "FixedK" && t != "MassRatio");
     types.sort();
     types.dedup();
     types

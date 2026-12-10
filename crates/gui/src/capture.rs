@@ -91,6 +91,53 @@ pub enum Step {
     OpenPalette,
     /// Open the Run window on its Refinement section and apply the case's quality choice.
     Run(RunCase),
+    /// Pin the IC under [`HOVER_AT`] and open the Inspector on it, pane 1 as the case sets it.
+    Inspector(InspectorCase),
+}
+
+/// The Inspector's pane 1 cases (05_inspectors).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InspectorCase {
+    /// `inspector_pane1`: the IC as the pinned pixel gives it, its velocities drawn.
+    Pane1,
+    /// `inspector_fit_large`: the same shape at 10⁴ times the size.
+    FitLarge,
+    /// `inspector_fit_small`: the same shape at 10⁻⁴ times the size.
+    FitSmall,
+}
+
+impl InspectorCase {
+    /// The scale of the bodies' positions the case draws at.
+    pub fn scale(self) -> f64 {
+        match self {
+            Self::Pane1 => 1.0,
+            Self::FitLarge => 1e4,
+            Self::FitSmall => 1e-4,
+        }
+    }
+}
+
+/// Opens the Inspector on the IC at the figure point `at` and sets pane 1 as `case` does: bodies given the velocities
+/// a pixel at rest has none of (an arrow to see), then their positions scaled; the orbit integrated for what was set.
+pub fn inspector_case<S: crate::side::EngineSide>(
+    app: &mut crate::app::App<S>,
+    headless: &mut Headless,
+    at: [f64; 2],
+    case: InspectorCase,
+) {
+    let ctx = headless.ctx.clone();
+    app.pin_at(at);
+    app.open_window(&ctx, engine::contract::view_ui::Window::Inspector, None);
+    let inspector = &mut app.windows.inspector;
+    inspector.turn = false;
+    if let Some(ic) = &mut inspector.ic {
+        if ic.v.iter().flatten().all(|v| v.abs() < 1e-9) {
+            ic.v = [[0.35, 0.1], [-0.2, 0.3], [0.05, -0.4]];
+        }
+        let k = case.scale();
+        ic.r = ic.r.map(|r| r.map(|x| x * k));
+        inspector.edit.stale = true;
+    }
 }
 
 /// The Run window's quality cases: what the selector and its fields show.
@@ -193,7 +240,7 @@ pub const LOCK_AT: (f32, f32) = (0.35, 0.6);
 
 /// The steps by name: the closed list (RQ-253), with the keyboard's keys (TASK-M6-25), the Manifold view's
 /// (TASK-M6-26), the hover, Alt+1 and Space (TASK-M6-27), and R-451 B8's compass cases (TASK-M6-33).
-pub const STEPS: [(&str, Step); 36] = [
+pub const STEPS: [(&str, Step); 39] = [
     ("f3", Step::F3),
     ("raise_warning", Step::RaiseWarning),
     ("raise_error", Step::RaiseError),
@@ -236,9 +283,24 @@ pub const STEPS: [(&str, Step); 36] = [
     ("run_edit_e", Step::Run(RunCase::EditE)),
     ("listen", Step::Listen),
     ("listen_controls", Step::ListenControls),
+    ("inspector_pane1", Step::Inspector(InspectorCase::Pane1)),
+    (
+        "inspector_fit_large",
+        Step::Inspector(InspectorCase::FitLarge),
+    ),
+    (
+        "inspector_fit_small",
+        Step::Inspector(InspectorCase::FitSmall),
+    ),
 ];
 
 impl Step {
+    /// Whether the step can edit the state: the hover and Listen leave the sim key as it is, so a capture of only
+    /// those shows the field it was opened on, and any other step may ask for another.
+    pub fn edits(&self) -> bool {
+        !matches!(self, Step::Hover | Step::Listen | Step::ListenControls)
+    }
+
     /// The step named `name`.
     pub fn parse(name: &str) -> Result<Self, String> {
         STEPS
@@ -460,64 +522,10 @@ pub fn shoot_case(
             let _ = headless.frame(&mut app, events);
         }
         match step {
-            Step::F3 => frames.extend(key(Key::F3, Modifiers::NONE)),
-            Step::Listen => app.trajectory.listen = true,
-            Step::ListenControls => app.listen.controls_first = true,
-            Step::Tab => frames.extend(key(Key::Tab, Modifiers::NONE)),
-            Step::ShiftTab => frames.extend(key(Key::Tab, Modifiers::SHIFT)),
-            Step::Enter => frames.extend(key(Key::Enter, Modifiers::NONE)),
-            Step::Escape => frames.extend(key(Key::Escape, Modifiers::NONE)),
-            Step::ArrowUp => frames.extend(key(Key::ArrowUp, Modifiers::NONE)),
-            Step::ArrowDown => frames.extend(key(Key::ArrowDown, Modifiers::NONE)),
-            Step::ArrowLeft => frames.extend(key(Key::ArrowLeft, Modifiers::NONE)),
-            Step::ArrowRight => frames.extend(key(Key::ArrowRight, Modifiers::NONE)),
-            Step::Shortcuts => frames.extend(key(Key::Questionmark, Modifiers::SHIFT)),
-            Step::ShiftArrowUp => frames.extend(key(Key::ArrowUp, Modifiers::SHIFT)),
-            Step::ShiftArrowRight => frames.extend(key(Key::ArrowRight, Modifiers::SHIFT)),
-            Step::Lock => {
-                frames.push(vec![Event::PointerMoved(lock_point(layout.field))]);
-                frames.extend(key(Key::K, Modifiers::NONE));
-            }
-            Step::Hover => frames.push(vec![Event::PointerMoved(hover_point(layout.field))]),
-            Step::Alt1 => frames.extend(key(Key::Num1, Modifiers::ALT)),
-            Step::Space => frames.extend(key(Key::Space, Modifiers::NONE)),
             Step::RaiseWarning => app.side().engine().raise_warning(),
             Step::RaiseError => app.side().engine().raise_error(),
-            Step::ClickFooter => frames.extend(click(footer_point(layout.footer))),
-            Step::ClickNode => frames.extend(click(node_point(&layout, PIXELS_PER_POINT))),
-            Step::Compass(case) => {
-                for edit in case.edits(&app.snapshot().sim) {
-                    app.set_field(edit);
-                }
-                app.manifold.compass.mode = case.parameters().2;
-            }
-            Step::View(view) => app.stain.view = *view,
-            Step::RemoveBrightness => {
-                frames.extend(click(brightness_point(&layout, PIXELS_PER_POINT)));
-                frames.extend(key(Key::Delete, Modifiers::NONE));
-            }
-            Step::SelectWire => frames.extend(click(wire_point(&layout, PIXELS_PER_POINT))),
-            Step::OpenPalette => {
-                frames.extend(right_click(palette_point(&layout, PIXELS_PER_POINT)))
-            }
-            Step::Run(case) => run_case(&mut app, &mut headless, *case),
-            Step::Decoder => {
-                use engine::contract::links;
-                use engine::contract::set_field::{Edit, SetField, SimField};
-                let mut l = app.snapshot().sim.links.clone();
-                l.mass = links::at_defaults("stick_breaking");
-                l.momenta = links::with_param(&l.momenta, "q_max", 3.0);
-                app.set_field(SetField {
-                    edit: Edit::Sim(SimField::Links(l.clone())),
-                    no_history: false,
-                });
-                l.alpha = links::at_defaults("tanh_alpha");
-                app.windows.decoder.staged = Some(l);
-                app.view
-                    .windows
-                    .open
-                    .push(engine::contract::view_ui::Window::Decoder);
-            }
+            other => play(&mut app, &mut headless, &layout, &mut frames, other)
+                .expect("a step every engine side plays"),
         }
         frames.extend([Vec::new(), Vec::new()]);
     }
@@ -541,11 +549,84 @@ pub fn shoot_case(
     (shot, compass)
 }
 
-/// The app on the real engine's `side`, its canvas `canvas`, rendered on `screen` (`02_stain` in Stain mode) after two
-/// frames with no input: the capture of the real app on the state `side` holds, the capture's view from the binary
-/// (`crate::cli::real::open_capture`). The real side takes no steps yet: its engine has no
-/// warning to raise and no plane edit applies to its field, which is computed once. Your shaders are `shaders`, read by
-/// the time it is rendered.
+/// One `step` on any engine side: the key and pointer events it sends are queued in `frames`, the frames after it,
+/// and the edits it makes are made now. The warning and error steps raise one on the mock and are the mock's own
+/// ([`shoot_case`]); here they are refused.
+fn play<S: crate::side::EngineSide>(
+    app: &mut crate::app::App<S>,
+    headless: &mut Headless,
+    layout: &crate::layout::Layout,
+    frames: &mut Vec<Vec<Event>>,
+    step: &Step,
+) -> Result<(), String> {
+    match step {
+        Step::F3 => frames.extend(key(Key::F3, Modifiers::NONE)),
+        Step::Listen => app.trajectory.listen = true,
+        Step::ListenControls => app.listen.controls_first = true,
+        Step::Tab => frames.extend(key(Key::Tab, Modifiers::NONE)),
+        Step::ShiftTab => frames.extend(key(Key::Tab, Modifiers::SHIFT)),
+        Step::Enter => frames.extend(key(Key::Enter, Modifiers::NONE)),
+        Step::Escape => frames.extend(key(Key::Escape, Modifiers::NONE)),
+        Step::ArrowUp => frames.extend(key(Key::ArrowUp, Modifiers::NONE)),
+        Step::ArrowDown => frames.extend(key(Key::ArrowDown, Modifiers::NONE)),
+        Step::ArrowLeft => frames.extend(key(Key::ArrowLeft, Modifiers::NONE)),
+        Step::ArrowRight => frames.extend(key(Key::ArrowRight, Modifiers::NONE)),
+        Step::Shortcuts => frames.extend(key(Key::Questionmark, Modifiers::SHIFT)),
+        Step::ShiftArrowUp => frames.extend(key(Key::ArrowUp, Modifiers::SHIFT)),
+        Step::ShiftArrowRight => frames.extend(key(Key::ArrowRight, Modifiers::SHIFT)),
+        Step::Lock => {
+            frames.push(vec![Event::PointerMoved(lock_point(layout.field))]);
+            frames.extend(key(Key::K, Modifiers::NONE));
+        }
+        Step::RaiseWarning | Step::RaiseError => {
+            return Err(format!("capture: `{step:?}` raises on the mock only"));
+        }
+        Step::Hover => frames.push(vec![Event::PointerMoved(hover_point(layout.field))]),
+        Step::Alt1 => frames.extend(key(Key::Num1, Modifiers::ALT)),
+        Step::Space => frames.extend(key(Key::Space, Modifiers::NONE)),
+        Step::ClickFooter => frames.extend(click(footer_point(layout.footer))),
+        Step::ClickNode => frames.extend(click(node_point(layout, PIXELS_PER_POINT))),
+        Step::Compass(case) => {
+            for edit in case.edits(&app.snapshot().sim) {
+                app.set_field(edit);
+            }
+            app.manifold.compass.mode = case.parameters().2;
+        }
+        Step::View(view) => app.stain.view = *view,
+        Step::RemoveBrightness => {
+            frames.extend(click(brightness_point(layout, PIXELS_PER_POINT)));
+            frames.extend(key(Key::Delete, Modifiers::NONE));
+        }
+        Step::SelectWire => frames.extend(click(wire_point(layout, PIXELS_PER_POINT))),
+        Step::OpenPalette => frames.extend(right_click(palette_point(layout, PIXELS_PER_POINT))),
+        Step::Run(case) => run_case(app, headless, *case),
+        Step::Inspector(case) => inspector_case(app, headless, [0.4, 0.6], *case),
+        Step::Decoder => {
+            use engine::contract::links;
+            use engine::contract::set_field::{Edit, SetField, SimField};
+            let mut l = app.snapshot().sim.links.clone();
+            l.mass = links::at_defaults("stick_breaking");
+            l.momenta = links::with_param(&l.momenta, "q_max", 3.0);
+            app.set_field(SetField {
+                edit: Edit::Sim(SimField::Links(l.clone())),
+                no_history: false,
+            });
+            l.alpha = links::at_defaults("tanh_alpha");
+            app.windows.decoder.staged = Some(l);
+            app.view
+                .windows
+                .open
+                .push(engine::contract::view_ui::Window::Decoder);
+        }
+    }
+    Ok(())
+}
+
+/// The app on the real engine's `side`, its canvas `canvas`, rendered on `screen` (`02_stain` in Stain mode) after the
+/// `steps`: the capture of the real app on the state `side` holds, the capture's view from the binary
+/// (`crate::cli::real::open_capture`). The side follows the sim key, so each step's edit is computed on the CPU before
+/// the next step and the shot shows the field the state asks for. The raise-warning and raise-error steps are the
+/// mock's. Your shaders are `shaders`, read by the time it is rendered.
 #[allow(clippy::too_many_arguments)]
 pub fn shoot_real(
     side: crate::side::RealSide,
@@ -555,9 +636,11 @@ pub fn shoot_real(
     (tile_overlay, grid, lines): (bool, bool, crate::explore::lines::LinesState),
     check: Option<&crate::device::Check>,
     light: bool,
+    tile_n: usize,
     steps: &[Step],
 ) -> Result<Shot, String> {
     let mut app = crate::app::App::new(side, FORMAT).with_shaders(shaders);
+    app.windows.run.tile_n = tile_n;
     if let Some(check) = check {
         app = app.with_device_check(check);
     }
@@ -586,9 +669,14 @@ pub fn shoot_real(
         let _ = headless.frame(&mut app, Vec::new());
         app.shaders.wait();
     }
-    // The real side's steps: the cursor on the figure and Listen on, then frames until its analysis has landed.
+    // The real side's steps: the cursor on the figure, and every step the mock plays too. An edit's field is computed
+    // before the next step, so the shot is of the picture the edit asks for.
     let layout = Layout::new(headless.screen(), PIXELS_PER_POINT);
+    let mut frames: Vec<Vec<Event>> = Vec::new();
     for step in steps {
+        for events in frames.drain(..) {
+            let _ = headless.frame(&mut app, events);
+        }
         match step {
             Step::Hover => {
                 // The frames run until the worker has marched the pixel to its end, so the shot is of the whole
@@ -607,14 +695,21 @@ pub fn shoot_real(
                     assert!(waited < 3000, "the hover trace never completed");
                 }
             }
-            Step::Listen => app.trajectory.listen = true,
-            Step::ListenControls => app.listen.controls_first = true,
             other => {
-                return Err(format!(
-                    "capture: the real engine takes no `{other:?}` step yet"
-                ))
+                play(&mut app, &mut headless, &layout, &mut frames, other)?;
+                // The inspector's pane settles over a few frames before the next step's edit.
+                if matches!(other, Step::Inspector(_)) {
+                    for _ in 0..6 {
+                        let _ = headless.frame(&mut app, Vec::new());
+                    }
+                }
             }
         }
+        frames.extend([Vec::new(), Vec::new()]);
+        for events in frames.drain(..) {
+            let _ = headless.frame(&mut app, events);
+        }
+        settle_field(&mut app, &mut headless)?;
     }
     if steps.contains(&Step::Listen) {
         let begun = crate::clock::time::Instant::now();
@@ -632,6 +727,28 @@ pub fn shoot_real(
     }
     Ok(render_frame_on(canvas, &mut app, &mut headless))
 }
+
+/// Frames until the side has no field job running: the figure shows what the state as it stands asks for.
+fn settle_field(
+    app: &mut crate::app::App<crate::side::RealSide>,
+    headless: &mut Headless,
+) -> Result<(), String> {
+    let begun = crate::clock::time::Instant::now();
+    while app.side().computing() {
+        if begun.elapsed().as_secs() > FIELD_WAIT_SECONDS {
+            return Err(format!(
+                "capture: the field was not computed in {FIELD_WAIT_SECONDS} s"
+            ));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        let _ = headless.frame(app, Vec::new());
+    }
+    let _ = headless.frame(app, Vec::new());
+    Ok(())
+}
+
+/// The most a capture waits for one field.
+const FIELD_WAIT_SECONDS: u64 = 600;
 
 /// The Measure screen: the window open, a square dragged over the middle of the figure, the count run to its end.
 fn measure_region(app: &mut crate::app::App<crate::side::RealSide>, headless: &mut Headless) {
@@ -851,6 +968,9 @@ pub struct Args {
     pub lines: (Option<String>, Option<String>),
     /// The real engine's screenshot in the light theme (`--theme light`), for the screenshots; the app is dark.
     pub light: bool,
+    /// The outcome preset the real engine's screenshot is taken on (`--preset <id>`), picked as the chart picker picks
+    /// it; none shoots the capture's view.
+    pub preset: Option<engine::outcome_presets::Preset>,
 }
 
 impl Args {
@@ -858,7 +978,7 @@ impl Args {
     pub fn parse(args: &[String]) -> Result<Self, String> {
         let (mut screen, mut steps, mut out, mut shaders, mut tile, mut theme, mut grid) =
             (None, None, None, None, None, None, None);
-        let (mut lines, mut axes) = (None, None);
+        let (mut lines, mut axes, mut preset) = (None, None, None);
         let mut it = args.iter();
         while let Some(flag) = it.next() {
             let slot = match flag.as_str() {
@@ -871,6 +991,7 @@ impl Args {
                 "--grid" => &mut grid,
                 "--lines" => &mut lines,
                 "--axes" => &mut axes,
+                "--preset" => &mut preset,
                 other => return Err(format!("capture: unknown argument `{other}`")),
             };
             let value = it
@@ -898,6 +1019,17 @@ impl Args {
                 Some(other) => return Err(format!("capture: --grid is on or off, not `{other}`")),
             },
             lines: (lines, axes),
+            preset: preset
+                .map(|id| {
+                    engine::outcome_presets::Preset::ALL
+                        .into_iter()
+                        .find(|p| p.id() == id)
+                        .ok_or(format!(
+                            "capture: --preset is one of {:?}",
+                            engine::outcome_presets::Preset::ALL.map(|p| p.id())
+                        ))
+                })
+                .transpose()?,
             light: match theme.as_deref() {
                 None | Some("dark") => false,
                 Some("light") => true,

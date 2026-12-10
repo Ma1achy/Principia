@@ -287,6 +287,8 @@ pub struct TickText {
     pub size: f64,
     pub halo: Option<Halo>,
     pub colour: [u8; 3],
+    /// The ruler's share: the label fades with it.
+    pub opacity: f64,
 }
 
 /// What the axes draw: the frame and ticks as lines, and the labels.
@@ -296,15 +298,87 @@ pub struct AxesDrawing {
     pub texts: Vec<TickText>,
 }
 
+/// What a mark on an edge asks the figure to show.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MarkKind {
+    /// A seam or a fold: one taller tick at `from`.
+    Landmark,
+    /// A run of constant numbers over `from..to`: no ticks there, one label of its value.
+    Constant,
+    /// A saturated stretch over `from..to`: the axis line thicker there.
+    Saturated,
+}
+
+/// One mark on one ruler, at fractions `from..to` of the edge, from its low end.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct EdgeMark {
+    pub kind: MarkKind,
+    pub from: f64,
+    pub to: f64,
+    /// The coefficient of the term the mark belongs to, `1` on an untilted edge: the mark is that much fainter.
+    pub strength: f64,
+    /// A constant run's number.
+    pub value: f64,
+}
+
+/// One ruler of a side's axis line: the values at the edge's two ends, the round values the computed axis ticks, the
+/// share it draws at, and its marks.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Scale {
+    /// The value at the edge's low end (left, or bottom).
+    pub low: f64,
+    /// The value at its high end.
+    pub high: f64,
+    /// The computed axis's round values. `None`, or any preset rule but the automatic one, takes the preset's rule
+    /// over `low..high`.
+    pub majors: Option<Vec<f64>>,
+    /// `1` for a chart alone; a blend's end draws at its share.
+    pub fade: f64,
+    pub marks: Vec<EdgeMark>,
+}
+
+impl Scale {
+    /// A plain ruler over `low..high`, the preset's rule choosing the ticks.
+    pub fn range(low: f64, high: f64) -> Self {
+        Scale {
+            low,
+            high,
+            majors: None,
+            fade: 1.0,
+            marks: Vec::new(),
+        }
+    }
+}
+
 /// The gap between a tick's end and its label, base px.
 const LABEL_GAP: f64 = 5.0;
+/// The length of a seam's or a fold's tick, base px.
+pub const LANDMARK_LENGTH_PX: f64 = 14.0;
+/// The width of the axis line over a saturated stretch, base px.
+pub const SATURATED_WIDTH_PX: f64 = 3.0;
+/// How far a constant run's line stands off the edge, base px.
+const RUN_OFFSET_PX: f64 = 3.0;
+/// The halo a label inside the figure takes where the style has none.
+const INSIDE_HALO: Halo = Halo {
+    colour: [0x0B, 0x0B, 0x0E],
+    width: 1.5,
+};
 
-/// Draws `axes` round the figure `rect = [x0, y0, x1, y1]` (screen, y down) whose horizontal axis runs over
-/// `ranges[0]` from left to right and vertical axis over `ranges[1]` from bottom to top. `resolve` turns a line
-/// reference into its style.
+/// `style` drawn at `opacity` of its own.
+fn faded(style: &super::model::LineStyle, opacity: f64) -> super::model::LineStyle {
+    let mut s = style.clone();
+    s.stroke.opacity *= opacity.clamp(0.0, 1.0);
+    s
+}
+
+/// Draws `axes` round the figure `rect = [x0, y0, x1, y1]` (screen, y down). `sides` holds each side's rulers, bottom,
+/// left, top, right: the horizontal sides run over their scale's `low..high` from left to right, the vertical ones
+/// from bottom to top. One ruler draws as the preset says; two or more are a dual ruler on one axis line, the first
+/// ruler's ticks and labels outside the figure, the second's inside, each fading with its share. `resolve` turns a
+/// line reference into its style.
 pub fn build(
     axes: &Axes,
-    ranges: [[f64; 2]; 2],
+    sides: &[Vec<Scale>; 4],
     rect: [f64; 4],
     resolve: &dyn Fn(&LineRef) -> Option<super::model::LineStyle>,
 ) -> AxesDrawing {
@@ -318,6 +392,7 @@ pub fn build(
             line: Polyline::rect([x0, y0, x1, y1]),
             style: frame,
             label: None,
+            text: None,
         });
     }
     let (Some(major_style), minor) = (
@@ -326,20 +401,15 @@ pub fn build(
     ) else {
         return out;
     };
-    // Bottom, left, top, right; the first and third run along the horizontal axis.
-    let sides = [&axes.bottom, &axes.left, &axes.top, &axes.right];
-    for (k, side) in sides.iter().enumerate() {
+    let sides_on = [&axes.bottom, &axes.left, &axes.top, &axes.right];
+    for (k, side) in sides_on.iter().enumerate() {
         if matches!(side, Side::Off) {
             continue;
         }
         let horizontal = k % 2 == 0;
-        let [low, high] = ranges[usize::from(!horizontal)];
         let px = if horizontal { x1 - x0 } else { y1 - y0 };
-        let majors = major_values(&axes.major.which, low, high, px);
-        let span = high - low;
-        // The point of value `v` on this side's edge.
-        let on_edge = |v: f64| -> Pt {
-            let f = (v - low) / span;
+        // The point at the fraction `f` of this side's edge, from its low end.
+        let at_f = |f: f64| -> Pt {
             match k {
                 0 => [x0 + f * (x1 - x0), y1],
                 1 => [x0, y1 - f * (y1 - y0)],
@@ -354,8 +424,8 @@ pub fn build(
             2 => [0.0, -1.0],
             _ => [1.0, 0.0],
         };
-        let tick = |v: f64, length: f64, direction: Direction| -> Polyline {
-            let p = on_edge(v);
+        let tick = |f: f64, length: f64, direction: Direction| -> Polyline {
+            let p = at_f(f);
             let (a, b) = match direction {
                 Direction::Out => (0.0, length),
                 Direction::In => (-length, 0.0),
@@ -366,72 +436,178 @@ pub fn build(
                 [p[0] + out_of[0] * b, p[1] + out_of[1] * b],
             ])
         };
-        if let Some((m, Some(style))) = &minor {
-            for v in minor_values(&majors, m.per_major) {
+        let dual = sides[k].len() > 1;
+        for (n_ruler, scale) in sides[k].iter().enumerate() {
+            let (low, high) = (scale.low, scale.high);
+            let span = high - low;
+            if !span.is_finite() || span == 0.0 {
+                continue;
+            }
+            let direction = match (dual, n_ruler) {
+                (false, _) => axes.major.direction,
+                (true, 0) => Direction::Out,
+                (true, _) => Direction::In,
+            };
+            let inside = axes.labels.inside || (dual && n_ruler > 0);
+            let fraction = |v: f64| (v - low) / span;
+            let in_run = |f: f64| {
+                scale
+                    .marks
+                    .iter()
+                    .any(|m| m.kind == MarkKind::Constant && f > m.from && f < m.to)
+            };
+            let majors: Vec<f64> = match (&axes.major.which, &scale.majors) {
+                (Major::Auto(_), Some(values)) => values.clone(),
+                (which, _) => major_values(which, low, high, px),
+            }
+            .into_iter()
+            .filter(|v| !in_run(fraction(*v)))
+            .collect();
+            let make = |style: &super::model::LineStyle, strength: f64| {
+                faded(style, scale.fade * strength)
+            };
+            if let Some((m, Some(style))) = &minor {
+                let style = make(style, 1.0);
+                for v in minor_values(&majors, m.per_major) {
+                    if in_run(fraction(v)) {
+                        continue;
+                    }
+                    out.requests.push(Request {
+                        line: tick(fraction(v), m.length_px, direction),
+                        style: style.clone(),
+                        label: None,
+                        text: None,
+                    });
+                }
+            }
+            let ruler_style = make(&major_style, 1.0);
+            for &v in &majors {
                 out.requests.push(Request {
-                    line: tick(v, m.length_px, axes.major.direction),
-                    style: style.clone(),
+                    line: tick(fraction(v), axes.major.length_px, direction),
+                    style: ruler_style.clone(),
                     label: None,
+                    text: None,
                 });
             }
-        }
-        for &v in &majors {
-            out.requests.push(Request {
-                line: tick(v, axes.major.length_px, axes.major.direction),
-                style: major_style.clone(),
-                label: None,
-            });
-        }
-        if axes.labels.on[k] {
-            let step = majors
-                .windows(2)
-                .map(|w| w[1] - w[0])
-                .fold(f64::INFINITY, f64::min);
-            let precision = if step.is_finite() && step > 0.0 {
-                (-libm::floor(libm::log10(step))).clamp(0.0, 9.0) as usize
-            } else {
-                3
-            };
-            for (n, &v) in majors.iter().enumerate() {
-                if n % axes.labels.stride.max(1) != 0 {
-                    continue;
+            for m in &scale.marks {
+                let strength = m.strength.clamp(0.0, 1.0);
+                match m.kind {
+                    MarkKind::Landmark => out.requests.push(Request {
+                        line: tick(m.from, LANDMARK_LENGTH_PX, direction),
+                        style: make(&major_style, strength),
+                        label: None,
+                        text: None,
+                    }),
+                    MarkKind::Saturated => {
+                        let mut style = make(&major_style, strength);
+                        style.stroke.width = SATURATED_WIDTH_PX;
+                        out.requests.push(Request {
+                            line: Polyline::open(vec![at_f(m.from), at_f(m.to)]),
+                            style,
+                            label: None,
+                            text: None,
+                        });
+                    }
+                    MarkKind::Constant => {
+                        let stand_off = |f: f64| {
+                            let p = at_f(f);
+                            [
+                                p[0] + out_of[0] * RUN_OFFSET_PX,
+                                p[1] + out_of[1] * RUN_OFFSET_PX,
+                            ]
+                        };
+                        let mut style = make(&major_style, strength);
+                        style.dash = super::model::Dash::Dotted;
+                        out.requests.push(Request {
+                            line: Polyline::open(vec![stand_off(m.from), stand_off(m.to)]),
+                            style,
+                            label: None,
+                            text: None,
+                        });
+                        if axes.labels.on[k] {
+                            let p = at_f(0.5 * (m.from + m.to));
+                            let reach = RUN_OFFSET_PX + LABEL_GAP;
+                            out.texts.push(TickText {
+                                text: format_value(m.value, precision_of(&[m.value]), true),
+                                at: [p[0] + out_of[0] * reach, p[1] + out_of[1] * reach],
+                                anchor: [0.5 - 0.5 * out_of[0], 0.5 - 0.5 * out_of[1]],
+                                size: axes.labels.style.size,
+                                halo: axes.labels.style.halo.clone(),
+                                colour: AXIS_INK,
+                                opacity: scale.fade * strength,
+                            });
+                        }
+                    }
                 }
-                // The label sits past the tick's outer end, or at its inner end when inside the figure.
-                let length = axes.major.length_px;
-                let reach = match (axes.labels.inside, axes.major.direction) {
-                    (false, Direction::Out) => length + LABEL_GAP,
-                    (false, Direction::Across) => length / 2.0 + LABEL_GAP,
-                    (false, Direction::In) => LABEL_GAP,
-                    (true, Direction::Out) => -LABEL_GAP,
-                    (true, Direction::Across) => -(length / 2.0) - LABEL_GAP,
-                    (true, Direction::In) => -(length + LABEL_GAP),
-                };
-                let p = on_edge(v);
-                let at = [p[0] + out_of[0] * reach, p[1] + out_of[1] * reach];
-                // Where the label's box touches `at`: the side of it facing the figure for an outside label, the
-                // side facing the edge for an inside one.
-                let facing = if axes.labels.inside {
-                    [-out_of[0], -out_of[1]]
+            }
+            if axes.labels.on[k] {
+                let step = majors
+                    .windows(2)
+                    .map(|w| w[1] - w[0])
+                    .fold(f64::INFINITY, f64::min);
+                let precision = if step.is_finite() && step > 0.0 {
+                    (-libm::floor(libm::log10(step))).clamp(0.0, 9.0) as usize
                 } else {
-                    out_of
+                    3
                 };
-                let anchor = [0.5 - 0.5 * facing[0], 0.5 - 0.5 * facing[1]];
-                out.texts.push(TickText {
-                    text: format_value(v, precision, true),
-                    at,
-                    anchor,
-                    size: axes.labels.style.size,
-                    halo: axes.labels.style.halo.clone(),
-                    colour: if axes.labels.inside {
-                        [255; 3]
+                for (n, &v) in majors.iter().enumerate() {
+                    if n % axes.labels.stride.max(1) != 0 {
+                        continue;
+                    }
+                    // The label sits past the tick's outer end, or at its inner end when inside the figure.
+                    let length = axes.major.length_px;
+                    let reach = match (inside, direction) {
+                        (false, Direction::Out) => length + LABEL_GAP,
+                        (false, Direction::Across) => length / 2.0 + LABEL_GAP,
+                        (false, Direction::In) => LABEL_GAP,
+                        (true, Direction::Out) => -LABEL_GAP,
+                        (true, Direction::Across) => -(length / 2.0) - LABEL_GAP,
+                        (true, Direction::In) => -(length + LABEL_GAP),
+                    };
+                    let p = at_f(fraction(v));
+                    let at = [p[0] + out_of[0] * reach, p[1] + out_of[1] * reach];
+                    // Where the label's box touches `at`: the side of it facing the figure for an outside label, the
+                    // side facing the edge for an inside one.
+                    let facing = if inside {
+                        [-out_of[0], -out_of[1]]
                     } else {
-                        AXIS_INK
-                    },
-                });
+                        out_of
+                    };
+                    let anchor = [0.5 - 0.5 * facing[0], 0.5 - 0.5 * facing[1]];
+                    out.texts.push(TickText {
+                        text: format_value(v, precision, true),
+                        at,
+                        anchor,
+                        size: axes.labels.style.size,
+                        halo: if inside {
+                            axes.labels.style.halo.clone().or(Some(INSIDE_HALO))
+                        } else {
+                            axes.labels.style.halo.clone()
+                        },
+                        colour: if inside { [255; 3] } else { AXIS_INK },
+                        opacity: scale.fade,
+                    });
+                }
             }
         }
     }
     out
+}
+
+/// Decimals enough to write `values`' own digits: none for an integer, at most nine.
+fn precision_of(values: &[f64]) -> usize {
+    values
+        .iter()
+        .map(|v| {
+            (0..=9usize)
+                .find(|d| {
+                    let scaled = v * libm::pow(10.0, *d as f64);
+                    (scaled - libm::round(scaled)).abs() < 1e-9
+                })
+                .unwrap_or(9)
+        })
+        .max()
+        .unwrap_or(0)
 }
 
 #[cfg(test)]
@@ -442,9 +618,12 @@ mod tests {
 
     fn drawing(axes: &Axes) -> AxesDrawing {
         let lib = Library::default();
-        build(axes, [[-1.0, 1.0]; 2], [50.0, 40.0, 300.0, 290.0], &|l| {
-            lib.resolve(l)
-        })
+        build(
+            axes,
+            &std::array::from_fn(|_| vec![Scale::range(-1.0, 1.0)]),
+            [50.0, 40.0, 300.0, 290.0],
+            &|l| lib.resolve(l),
+        )
     }
 
     fn texts(d: &AxesDrawing) -> Vec<String> {
@@ -542,5 +721,165 @@ mod tests {
         "outward ticks drawn inward",
         expected = "reaches out",
         directions(true)
+    );
+
+    /// The bottom side holds `scales`; the others none.
+    fn bottom(scales: Vec<Scale>) -> [Vec<Scale>; 4] {
+        [scales, vec![], vec![], vec![]]
+    }
+
+    fn draw(scales: Vec<Scale>) -> AxesDrawing {
+        let lib = Library::default();
+        let mut axes = Axes::preset(Preset::Screen);
+        axes.minor = None;
+        build(&axes, &bottom(scales), [50.0, 40.0, 300.0, 290.0], &|l| {
+            lib.resolve(l)
+        })
+    }
+
+    fn ruler(majors: &[f64], fade: f64, marks: Vec<EdgeMark>) -> Scale {
+        Scale {
+            low: -1.0,
+            high: 1.0,
+            majors: Some(majors.to_vec()),
+            fade,
+            marks,
+        }
+    }
+
+    fn mark(kind: MarkKind, from: f64, to: f64, strength: f64, value: f64) -> EdgeMark {
+        EdgeMark {
+            kind,
+            from,
+            to,
+            strength,
+            value,
+        }
+    }
+
+    /// The edge marks: a taller tick at a seam or a fold, constant numbers on a clamp run (no tick inside it, one label of
+    /// its number), a thicker axis line on a saturated stretch, each mark fainter by its coefficient. `suppress` draws
+    /// the same ruler with its marks left out.
+    fn edge_marks_hold(suppress: bool) {
+        let marks = if suppress {
+            Vec::new()
+        } else {
+            vec![
+                mark(MarkKind::Landmark, 0.25, 0.25, 1.0, 0.0),
+                mark(MarkKind::Constant, 0.5, 0.9, 1.0, 3.0),
+                mark(MarkKind::Saturated, 0.1, 0.2, 0.5, 0.0),
+            ]
+        };
+        let d = draw(vec![ruler(&[-1.0, -0.6, -0.2, 0.2, 0.6, 1.0], 1.0, marks)]);
+        let at = |x: f64| {
+            d.requests
+                .iter()
+                .find(|r| (r.line.points[0][0] - x).abs() < 1e-9 && r.line.points.len() == 2)
+        };
+        let seam = at(50.0 + 0.25 * 250.0).expect("a tick at the seam");
+        let long = (seam.line.points[1][1] - seam.line.points[0][1]).abs();
+        assert!(
+            (long - LANDMARK_LENGTH_PX).abs() < 1e-9,
+            "the seam's tick is not the taller one"
+        );
+        // The ticks of 0.6 (fraction 0.8) lie in the run 0.5..0.9, and so does none other.
+        assert!(
+            at(50.0 + 0.8 * 250.0).is_none(),
+            "a tick stands on the clamp run"
+        );
+        let labels: Vec<String> = d.texts.iter().map(|t| t.text.clone()).collect();
+        assert!(
+            labels.contains(&"3".to_owned()),
+            "the clamp run's number is not labelled"
+        );
+        let thick = d
+            .requests
+            .iter()
+            .find(|r| (r.style.stroke.width - SATURATED_WIDTH_PX).abs() < 1e-9)
+            .expect("a thicker axis line on the saturated stretch");
+        assert!(
+            (thick.style.stroke.opacity - 0.5).abs() < 1e-9,
+            "the mark is not fainter by its coefficient"
+        );
+    }
+
+    #[test]
+    fn axis_edge_marks() {
+        edge_marks_hold(false);
+    }
+
+    negative_control!(
+        axis_edge_marks,
+        "the marks left out",
+        expected = "a tick at the seam",
+        edge_marks_hold(true)
+    );
+
+    /// A dual ruler is one axis line: the first ruler's ticks and labels outside the figure, the second's inside, each at
+    /// its share. `one` draws the first ruler alone.
+    fn dual_ruler_holds(one: bool) {
+        let mut rulers = vec![ruler(&[-1.0, 0.0, 1.0], 0.7, vec![])];
+        if !one {
+            rulers.push(ruler(&[-0.5, 0.5], 0.3, vec![]));
+        }
+        let d = draw(rulers);
+        let inside: Vec<_> = d
+            .requests
+            .iter()
+            .filter(|r| r.line.points.iter().all(|p| p[1] <= 290.0))
+            .collect();
+        assert_eq!(inside.len(), 2, "the second ruler's ticks are not inside");
+        assert!(inside
+            .iter()
+            .all(|r| (r.style.stroke.opacity - 0.3).abs() < 1e-9));
+        let outside = d.requests.len() - inside.len();
+        assert_eq!(outside, 3, "the first ruler's ticks are not outside");
+        let faint = d.texts.iter().filter(|t| t.opacity == 0.3).count();
+        assert_eq!(faint, 2, "the second ruler's labels do not fade with it");
+    }
+
+    /// A value just under a round one needs no more decimals than the round one: its distance to the nearest integer,
+    /// not its fractional part, is what counts.
+    fn decimals(values: &[f64], round: bool) -> usize {
+        if round {
+            precision_of(values)
+        } else {
+            values
+                .iter()
+                .map(|v| {
+                    (0..=9usize)
+                        .find(|d| (v * libm::pow(10.0, *d as f64)).fract().abs() < 1e-9)
+                        .unwrap_or(9)
+                })
+                .max()
+                .unwrap_or(0)
+        }
+    }
+
+    #[test]
+    fn axis_precision() {
+        let values = [2.9999999999999996, 0.5];
+        assert_eq!(decimals(&values, true), 1);
+        assert_eq!(precision_of(&[1.0, 2.0, 3.0]), 0);
+        assert_eq!(precision_of(&[0.125]), 3);
+    }
+
+    negative_control!(
+        axis_precision,
+        "the fractional part read where the distance to the round value is meant",
+        expected = "left: 9",
+        assert_eq!(decimals(&[2.9999999999999996, 0.5], false), 1)
+    );
+
+    #[test]
+    fn axis_dual_ruler() {
+        dual_ruler_holds(false);
+    }
+
+    negative_control!(
+        axis_dual_ruler,
+        "the target's ruler left out",
+        expected = "the second ruler's ticks are not inside",
+        dual_ruler_holds(true)
     );
 }

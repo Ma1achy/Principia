@@ -32,6 +32,8 @@ pub struct Labelled {
     pub line: Polyline,
     pub style: LabelStyle,
     pub value: f64,
+    /// Shown in place of the formatted value.
+    pub text: Option<String>,
 }
 
 /// A placed label.
@@ -104,11 +106,13 @@ pub fn place(
         }
         let length = it.line.length();
         let spacing = it.style.spacing.max(1.0);
-        let text = format!(
-            "{}{}",
-            it.style.prefix,
-            format_value(it.value, it.style.precision, it.style.trim_zeros)
-        );
+        let text = it.text.clone().unwrap_or_else(|| {
+            format!(
+                "{}{}",
+                it.style.prefix,
+                format_value(it.value, it.style.precision, it.style.trim_zeros)
+            )
+        });
         let size = measure(&text, it.style.size);
         let mut s = spacing / 2.0;
         while s < length {
@@ -222,6 +226,7 @@ mod tests {
             line: Polyline::open(points),
             style,
             value,
+            text: None,
         }
     }
 
@@ -312,5 +317,32 @@ mod tests {
         "placement in reverse list order keeps the lower set's label",
         expected = "the top set lost a label",
         labels_hold(true)
+    );
+
+    /// A line given words to show labels with exactly those words, never the value's number and prefix: a line of
+    /// value 3 with the text "1/3/2" is labelled "1/3/2" at every spacing, and the box measured is the text's.
+    fn text_replaces_the_number(use_text: bool) {
+        let mut l = item(vec![[0.0, 0.0], [400.0, 0.0]], 3.0, 100.0);
+        if use_text {
+            l.text = Some("1/3/2".to_owned());
+        }
+        let placed = place(std::slice::from_ref(&l), &[0], &measure);
+        assert!(!placed.is_empty(), "no label placed");
+        for p in &placed {
+            assert_eq!(p.text, "1/3/2", "the label shows its number, not its text");
+            assert_eq!(p.size, measure("1/3/2", l.style.size));
+        }
+    }
+
+    #[test]
+    fn a_label_can_be_words() {
+        text_replaces_the_number(true);
+    }
+
+    negative_control!(
+        a_label_can_be_words,
+        "a line with no text shows its number",
+        expected = "not its text",
+        text_replaces_the_number(false)
     );
 }

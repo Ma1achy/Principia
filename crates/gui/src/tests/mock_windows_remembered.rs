@@ -372,3 +372,87 @@ fn mock_windows_remembered_the_settings_file_is_under_the_platform_config_direct
         assert!(Path::new(FILE).ends_with(Path::new(DIR).join(FILE)))
     });
 }
+
+/// A chart preset the user saved, its axes and home values, is written with the settings and read back whole by the
+/// next GUI; one that is not saved is not there.
+#[test]
+fn mock_windows_remembered_a_saved_chart_preset_survives_a_restart() {
+    use crate::windows::chart_builder::{self, AxisDraft, Home, Preset};
+    let dir = scratch("chart_presets");
+    let path = dir.join(FILE);
+    let mut plane = MockEngine::new().plane().clone();
+    plane.q2 = plane.q2.map(|x| 0.25 * x);
+    let mut axes = [AxisDraft::along(0), AxisDraft::along(1)];
+    axes[1].kind = chart_builder::Kind::Physical;
+    let preset = Preset {
+        name: "my physical".to_owned(),
+        home: Home::of(&axes, &plane),
+        axes,
+        composition: Default::default(),
+        builtin: false,
+    };
+    assert!(
+        preset.home.whole.is_some(),
+        "a physical axis stores the whole triple"
+    );
+    let mut first = gui(&path);
+    first.windows.chart.presets.push(preset.clone());
+    first.save_settings();
+    let second = gui(&path);
+    let kept: Vec<&Preset> = second.windows.chart.user_presets().collect();
+    assert_eq!(kept, [&preset]);
+    assert_eq!(kept[0].edits(), preset.edits());
+    let fresh = gui(&dir.join("elsewhere.json"));
+    rejects("a preset kept with no settings", || {
+        assert_eq!(fresh.windows.chart.user_presets().count(), 1)
+    });
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn mock_windows_remembered_composition_panels_a_saved_composed_chart_reopens_bitwise() {
+    use engine::chart_preview::{Composition, Constraints, Extension, PairMap, Warp};
+    let dir = scratch("composed_chart");
+    let path = dir.join(FILE);
+    let composed = Composition {
+        warps: [Warp::Power(1.0 / 3.0), Warp::Log],
+        extensions: [Some(Extension::Periodic), None],
+        pair_map: PairMap::Polar {
+            pole_crossing: true,
+        },
+        constraints: Constraints {
+            hold_e: Some(-0.7123456789012345),
+            hold_lz: None,
+        },
+    };
+    let mut first = gui(&path);
+    first.windows.chart.composition = composed.clone();
+    first.windows.chart.save();
+    first.save_settings();
+    let second = gui(&path);
+    let kept: Vec<_> = second.windows.chart.user_presets().collect();
+    assert_eq!(kept.len(), 1);
+    let (got, want) = (&kept[0].composition, &composed);
+    assert_eq!(got, want);
+    let bits = |c: &Composition| {
+        let power = |w: &Warp| match w {
+            Warp::Power(g) => g.to_bits(),
+            _ => 0,
+        };
+        [
+            power(&c.warps[0]),
+            power(&c.warps[1]),
+            c.constraints.hold_e.map_or(0, f64::to_bits),
+            c.constraints.hold_lz.map_or(0, f64::to_bits),
+        ]
+    };
+    assert_eq!(bits(got), bits(want), "the numbers come back bit for bit");
+    // The control: a save that rounds a number to single precision does not come back the same.
+    let mut lossy = composed.clone();
+    lossy.constraints.hold_e = composed.constraints.hold_e.map(|e| f64::from(e as f32));
+    lossy.warps[0] = Warp::Power(f64::from((1.0f64 / 3.0) as f32));
+    rejects("a composition saved in single precision", || {
+        assert_eq!(bits(got), bits(&lossy))
+    });
+    let _ = std::fs::remove_dir_all(&dir);
+}

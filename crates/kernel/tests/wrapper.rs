@@ -38,7 +38,7 @@ use kernel::chart::invariant::{Invariant, WarpReal};
 use kernel::chart::mixed::{Alpha, ZMu1};
 use kernel::chart::{
     BurrauThetaDeltaM, BurrauThetaK, BurrauThetaLz, Chart, ChartDecode, InvariantLE, InvariantLK,
-    Latent, MassSimplex, Mixed, PrincipiaII, ShapeMap, ShapeSphere, REGISTRY,
+    JacobiAc, Latent, MassSimplex, Mixed, PrincipiaII, ShapeMap, ShapeSphere, ThirdBody, REGISTRY,
 };
 use kernel::decode::{self, Ic};
 use kernel::driver::advance::{Advance, AdvanceParams, AdvanceReal, Advanced, Cadence};
@@ -950,11 +950,22 @@ fn every_chart(v: &mut impl Visit) {
         nu0: 0.5,
         eps_m: MASS_SIMPLEX_EPS_M.number() as f32,
     });
+    v.chart(&ThirdBody {
+        m: [0.25, 0.375, 0.375],
+        q: [0.3, -0.2, 0.1, 0.4],
+        centre: [0.0, 0.0],
+        half: [1.5, 1.5],
+    });
     v.chart(&Mixed::<ZMu1, Alpha, f32>::new(
         [0.3, -0.2, 0.1, 0.4, -0.3, 0.2, 0.5, -0.1],
         [-2.0, 2.0],
         [0.1, 1.4],
     ));
+    v.chart(&JacobiAc {
+        l: 0.9,
+        centre: [0.2, -2.0],
+        half: [0.09, 0.9],
+    });
 }
 
 /// What drives a decoded IC through the integrator: given the IC and the name of the chart that decoded it.

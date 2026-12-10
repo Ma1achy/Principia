@@ -27,7 +27,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use kernel::chart::Latent;
+use crate::field::chart::Held;
 use kernel::decode::Ic;
 use kernel::detect::t0::t0;
 use kernel::encode::encode;
@@ -36,7 +36,7 @@ use kernel::generated::links::Defaults;
 use kernel::occupant::State;
 use kernel::payload::STATE_DECODE_FAILED;
 
-use crate::contract::sim_config::SimConfig;
+use crate::contract::sim_config::{SimConfig, Window};
 use crate::field::occupant::bind;
 use crate::field::record::Tap;
 use crate::field::{FieldError, Marcher, Outcome};
@@ -130,6 +130,9 @@ pub struct Trace {
     pub steps: u64,
     /// The least distance between two bodies at any step of the f64 march.
     pub closest: f64,
+    /// The F₂ word of the f32 march, the field's own stored word; none where the march was cut short, which decided
+    /// nothing.
+    pub word: Option<[u32; 4]>,
 }
 
 /// The distance on the plane at which the f32 and f64 paths are said to have parted.
@@ -146,15 +149,20 @@ fn widen(s: &State<f32>) -> Ic<f64> {
 
 /// `ic` through the forward map onto `chart`'s `(q₁, q₂)`: the plane's `(u, v)` where the state has a value there.
 /// Don't mark a state with no value by a NaN: it breaks the line, the same as a state the chart leaves.
-pub fn plane_point(chart: &Latent<f32>, ic: &Ic<f64>) -> Option<[f64; 2]> {
+pub fn plane_point(chart: &Held, ic: &Ic<f64>) -> Option<[f64; 2]> {
     let e = encode::<Defaults, f64>(ic);
-    let projected = project::<Defaults, f64, _>(chart, &e, 0.0);
+    let projected = match chart {
+        Held::Latent(c) => project::<Defaults, f64, _>(c, &e, 0.0),
+        Held::ThirdBody(c) => project::<Defaults, f64, _>(c, &e, 0.0),
+        Held::InvariantLe(c) => project::<Defaults, f64, _>(c, &e, 0.0),
+        Held::MassSimplex(c) => project::<Defaults, f64, _>(c, &e, 0.0),
+    };
     projected.placed.then_some(projected.point)
 }
 
 /// What the f32 march's boundaries are recorded into, and what stops it.
 struct Watch<'a> {
-    chart: &'a Latent<f32>,
+    chart: &'a Held,
     budget: Option<u32>,
     stop: &'a dyn Fn() -> bool,
     cut: Cell<bool>,
@@ -189,8 +197,16 @@ pub fn trace(key: &HoverKey, stop: &dyn Fn() -> bool) -> Result<Trace, HoverErro
     }
     let i = y * w + x;
     let marcher = Marcher::new(&key.sim, key.size, false)?;
+    let chart = marcher.chart();
+    // The line is placed on the latent chart or the third-body plane; a key naming another chart is refused, not
+    // placed wrongly.
+    if !matches!(chart, Held::Latent(_) | Held::ThirdBody(_)) {
+        return Err(HoverError::Field(FieldError::Decode(
+            "the hover trace places states on the latent chart or the third-body plane only".into(),
+        )));
+    }
     let mut watch = Watch {
-        chart: marcher.chart(),
+        chart,
         budget: key.budget,
         stop,
         cut: Cell::new(false),
@@ -222,7 +238,7 @@ pub fn trace(key: &HoverKey, stop: &dyn Fn() -> bool) -> Result<Trace, HoverErro
     if t0(&ic64, decoded.degenerate, &march.radius).state != STATE_DECODE_FAILED {
         (bound.march64)(&ic64, &march, &mut collect);
     }
-    let line = path::line(marcher.chart(), &collect.vertices, key.gap, key.view);
+    let line = path::line(chart, &collect.vertices, key.gap, key.view);
     let boundaries: Vec<&Vertex> = collect.vertices.iter().filter(|v| v.t.is_some()).collect();
     let times: Vec<f64> = boundaries.iter().filter_map(|v| v.t).collect();
     let states: Vec<Ic<f64>> = boundaries.iter().map(|v| path::ic_of(&v.state)).collect();
@@ -234,6 +250,13 @@ pub fn trace(key: &HoverKey, stop: &dyn Fn() -> bool) -> Result<Trace, HoverErro
         apart.then(|| times[k + 1])
     });
     let (points, ink) = line.points.iter().map(|p| (p.at, p.ink)).unzip();
+    // The word is the field's: a second march of the same texel that carries it, run only where the first ran to its
+    // end (a trace cut short by the budget or a newer request has no use for it, and the cursor moving pays nothing).
+    let word = if complete {
+        Some(Marcher::new(&key.sim, key.size, true)?.sample(i)?.1.word)
+    } else {
+        None
+    };
     Ok(Trace {
         texel: key.texel,
         uv: marcher.uv(i),
@@ -250,7 +273,39 @@ pub fn trace(key: &HoverKey, stop: &dyn Fn() -> bool) -> Result<Trace, HoverErro
         seams: line.seams,
         steps: collect.steps,
         closest: collect.closest,
+        word,
     })
+}
+
+/// The trace of the IC `z` (`computeIC`, trajectory_viewing §1): the same marches as a texel's, of a one-texel field
+/// whose only sample decodes to `z`. Its plane line is not drawn, so it is read at a gap no pair of points exceeds.
+/// `z` is rounded once to f32, as the field's chart is.
+pub fn trace_ic(
+    sim: &SimConfig,
+    z: [f64; 8],
+    stop: &dyn Fn() -> bool,
+) -> Result<Trace, HoverError> {
+    // `z` is a latent point, set as the plane's origin: a chart that does not read the plane would march its window's
+    // centre instead and say it was `z`.
+    if sim.chart.id != crate::contract::sim_config::ChartId::Latent {
+        return Err(HoverError::Field(FieldError::Decode(
+            "an initial condition is a latent point; it is traced on the latent chart only".into(),
+        )));
+    }
+    let mut sim = sim.clone();
+    sim.chart.window = Window::SQUARE;
+    sim.plane.z0 = z;
+    trace(
+        &HoverKey {
+            sim,
+            size: [1, 1],
+            texel: [0, 0],
+            budget: None,
+            gap: f64::MAX,
+            view: [0.0, 0.0, 1.0, 1.0],
+        },
+        stop,
+    )
 }
 
 /// What a worker runs for a key: [`trace`] in the service, a test's own where it needs one.

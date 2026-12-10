@@ -451,7 +451,7 @@ mod quad_reduction_layout {
     // The layout, transcribed from §3.7's "Layout and §3.8 entries".
 
     /// The struct's members in order with their 4-byte slot and their slot count.
-    const SLOTS: [(&str, usize, usize); 13] = [
+    const SLOTS: [(&str, usize, usize); 14] = [
         ("class_histogram", 0, 32),
         ("qr_w0", 32, 1),
         ("qr_w1", 33, 1),
@@ -462,21 +462,22 @@ mod quad_reduction_layout {
         ("qr_w6", 38, 1),
         ("qr_w7", 39, 1),
         ("qr_w8", 40, 1),
-        ("running_mean_divergence", 41, 1),
-        ("first_divergence_t", 42, 1),
-        ("coherence", 43, 1),
+        ("qr_w9", 41, 1),
+        ("running_mean_divergence", 42, 1),
+        ("first_divergence_t", 43, 1),
+        ("coherence", 44, 1),
     ];
 
-    /// The aligned sum of the member list with `bin_bytes`-byte histogram bins: 32 bins, nine u32 words, three f32s,
+    /// The aligned sum of the member list with `bin_bytes`-byte histogram bins: 32 bins, ten u32 words, three f32s,
     /// rounded up to the alignment 4.
     fn member_list_size(bin_bytes: usize) -> usize {
-        let sum = 32 * bin_bytes + 9 * 4 + 3 * 4;
+        let sum = 32 * bin_bytes + 10 * 4 + 3 * 4;
         sum.div_ceil(4) * 4
     }
 
     /// The compiled struct is `size` bytes, aligned to 4, with each member at byte 4·slot.
     fn check_size(size: usize, offsets: &[(&str, usize)]) {
-        assert_eq!(size, 176, "QuadReduction is {size} B, not §3.7's 176 B");
+        assert_eq!(size, 180, "QuadReduction is {size} B, not §3.7's 180 B");
         assert_eq!(
             size,
             member_list_size(4),
@@ -509,6 +510,7 @@ mod quad_reduction_layout {
             ("qr_w6", offset_of!(QuadReduction, qr_w6)),
             ("qr_w7", offset_of!(QuadReduction, qr_w7)),
             ("qr_w8", offset_of!(QuadReduction, qr_w8)),
+            ("qr_w9", offset_of!(QuadReduction, qr_w9)),
             (
                 "running_mean_divergence",
                 offset_of!(QuadReduction, running_mean_divergence),
@@ -522,14 +524,14 @@ mod quad_reduction_layout {
     }
 
     #[test]
-    fn quad_reduction_size_is_176_aligned_4() {
+    fn quad_reduction_size_is_180_aligned_4() {
         check_size(size_of::<QuadReduction>(), &offsets());
         assert_eq!(
             align_of::<QuadReduction>(),
             4,
             "QuadReduction is aligned to 4"
         );
-        assert_eq!(QUAD_REDUCTION_SIZE, 176, "QUAD_REDUCTION_SIZE is not 176");
+        assert_eq!(QUAD_REDUCTION_SIZE, 180, "QUAD_REDUCTION_SIZE is not 180");
         assert_eq!(CLASS_HISTOGRAM_BINS, 32, "the bin count is 2⁵ = 32");
         assert_eq!(
             size_of::<[u32; CLASS_HISTOGRAM_BINS]>(),
@@ -539,20 +541,20 @@ mod quad_reduction_layout {
     }
 
     negative_control!(
-        quad_reduction_size_is_176_aligned_4,
-        "the struct §3.7 described with u8 bins (80 B) is not the u32-binned 176 B",
-        expected = "QuadReduction is 80 B, not §3.7's 176 B",
+        quad_reduction_size_is_180_aligned_4,
+        "the struct §3.7 described with u8 bins (84 B) is not the u32-binned 180 B",
+        expected = "QuadReduction is 84 B, not §3.7's 180 B",
         check_size(member_list_size(1), &offsets())
     );
 
     negative_control!(
         quad_reduction_member_off_its_slot,
-        "coherence at byte 168 is off slot 43",
-        expected = "`coherence` is at byte 168, not 4·43",
+        "coherence at byte 172 is off slot 44",
+        expected = "`coherence` is at byte 172, not 4·44",
         {
             let mut o = offsets();
-            o[12].1 = 168;
-            check_size(176, &o);
+            o[13].1 = 172;
+            check_size(180, &o);
         }
     );
 

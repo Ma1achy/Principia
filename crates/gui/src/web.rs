@@ -26,9 +26,9 @@ pub fn title() -> String {
 pub fn field_outcomes() -> Result<Vec<u32>, JsValue> {
     let (sim, _) = crate::real::capture_view();
     let mut progress =
-        crate::real::progress::Progress::new(&sim, crate::real::FIELD_SIZE).map_err(fail)?;
+        engine::tile::march::Progress::new(&sim, crate::real::FIELD_SIZE).map_err(fail)?;
     loop {
-        if let Some(picture) = progress.step(std::time::Duration::MAX).map_err(fail)? {
+        if let Some(picture) = progress.step(usize::MAX).map_err(fail)? {
             if picture.finished {
                 return Ok(picture
                     .stored
@@ -71,6 +71,7 @@ struct Announced<A> {
 
 impl<A: eframe::App> eframe::App for Announced<A> {
     fn ui(&mut self, ui: &mut eframe::egui::Ui, frame: &mut eframe::Frame) {
+        publish_field(ui);
         self.app.ui(ui, frame);
         if let Some(ready) = self.ready.take() {
             if let Err(e) = ready.call0(&JsValue::NULL) {
@@ -90,6 +91,25 @@ impl<A: eframe::App> eframe::App for Announced<A> {
     fn clear_color(&self, visuals: &eframe::egui::Visuals) -> [f32; 4] {
         self.app.clear_color(visuals)
     }
+}
+
+/// The field's rectangle, `[x, y, width, height]` in the canvas's physical pixels, as `window.__principiaField`: where
+/// the page's browser check measures that the field keeps its aspect in every window shape. It is the field of the
+/// layout's default splits, which is the one a fresh page draws; a saved split would move it.
+fn publish_field(ui: &eframe::egui::Ui) {
+    let ppp = ui.ctx().pixels_per_point();
+    let field = crate::layout::Layout::new(ui.max_rect(), ppp).field;
+    let values = js_sys::Array::of4(
+        &JsValue::from_f64(f64::from(field.min.x * ppp)),
+        &JsValue::from_f64(f64::from(field.min.y * ppp)),
+        &JsValue::from_f64(f64::from(field.width() * ppp)),
+        &JsValue::from_f64(f64::from(field.height() * ppp)),
+    );
+    let _ = js_sys::Reflect::set(
+        &js_sys::global(),
+        &JsValue::from_str("__principiaField"),
+        &values,
+    );
 }
 
 /// Tells the loader's `step` that the start-up has reached `name`.

@@ -1,15 +1,16 @@
-//! The browser's backend of the field service ([`Stepped`]): no worker threads, so the same one pass behind the same
-//! view-changed trigger is marched on the calling thread a share a frame. Pass criteria, written before the runs:
+//! The browser's march in the real side: the stepped source, paced to the frame, behind the same planner as the
+//! desktop's. The source's own properties (bits, cancel, budget, progress) are `engine`'s `tile::march` tests. Pass
+//! criteria, written before the runs:
 //!
-//! - A job delivers one frame at the key's size, equal to a one-shot compute at that size bit for bit; the lattice
-//!   pictures of the march's own schedule are never delivered. Control: the field of another size is not it.
-//! - A key change in the middle of a job drops it: only the new key's frames are delivered, the last equal to the new
-//!   key's one-shot field. Control: the old key's field is not it.
-//! - The same key asked again starts nothing (the frame loop asks every frame); a changed key, a restart, and a
-//!   changed size do. Control: a key that changed starts one.
-//! - Cancel drops the job and its frames, and the same key asked again after it still starts nothing.
-//! - A page's side asks through the one trigger: the canvas ends on the tile's field at `N`, a pan of the view starts no
-//!   job, and an edit of the horizon does. Control: the pan starts one where the horizon edit's job is asserted absent.
+//! - A side that follows the paced march, polled once a frame by the planner's pass, ends on the tile's field at `N`
+//!   bit for bit, a zoom in starts no job, a pan to the next tile does, and an edit of the horizon does. Control: the
+//!   pan claimed to start none.
+//! - The progress the side reports runs from nothing to the whole job: it never goes down within a job and passes
+//!   through a part of it. Control: a total of another size.
+//! - A job that starts on an idle source is paced afresh: a share calibrated on earlier, cheaper samples goes back to
+//!   the first share. Control: the share claimed to be the first before the job is submitted.
+//! - The share of samples a frame spends scales to the frame budget: a poll twice as slow as the budget halves the
+//!   share, one twice as quick doubles it, and no poll more than doubles it. Control: a share that ignores the time.
 
 use std::time::Duration;
 
@@ -17,14 +18,12 @@ use engine::contract::interface::EngineInterface;
 use engine::contract::set_field::{Edit, SetField, SimField};
 use engine::contract::sim_config::Horizon;
 use engine::field::{Cpu, Field, FieldBackend};
-use engine::field_service::Frame;
 use engine::tile::Tile;
 
 use super::support::rejects;
+use crate::real::paced::{next_share, Paced, FRAME_BUDGET};
 use crate::real::start;
-use crate::real::stepped::Stepped;
 
-const FULL: [usize; 2] = [8, 6];
 const N: usize = 16;
 
 fn sim_at(horizon: f64) -> engine::contract::sim_config::SimConfig {
@@ -33,96 +32,15 @@ fn sim_at(horizon: f64) -> engine::contract::sim_config::SimConfig {
     sim
 }
 
-/// Steps, a share a time, until the backend is idle, returning every frame.
-fn run(stepped: &mut Stepped) -> Vec<Frame> {
-    let mut frames = Vec::new();
-    let mut shares = 0;
-    while stepped.busy() {
-        stepped.step(Duration::from_millis(1));
-        frames.extend(stepped.drain());
-        shares += 1;
-        assert!(shares < 1_000_000, "the march never finished");
-    }
-    frames.extend(stepped.drain());
-    frames
-}
-
 fn one_shot(sim: &engine::contract::sim_config::SimConfig, size: [usize; 2]) -> Field {
     Cpu.field(sim, size).expect("a field")
 }
 
-#[test]
-fn real_stepped_a_job_is_one_pass_and_the_one_shot() {
-    let sim = sim_at(4.0);
-    let mut stepped = Stepped::new();
-    assert!(stepped.request(&sim, FULL));
-    let frames = run(&mut stepped);
-    assert_eq!(frames.len(), 1, "exactly one pass");
-    assert_eq!(frames[0].size, FULL);
-    let full = one_shot(&sim, FULL);
-    assert_eq!(*frames[0].field(), full, "the pass is the one-shot");
-    rejects("the field of another size", || {
-        assert_eq!(*frames[0].field(), one_shot(&sim, [FULL[0] + 1, FULL[1]]));
-    });
-}
-
-#[test]
-fn real_stepped_a_key_change_drops_the_job_in_hand() {
-    let old = sim_at(4.0);
-    let mut new = sim_at(4.0);
-    new.plane.z0[0] += 0.25;
-    let mut stepped = Stepped::new();
-    stepped.request(&old, FULL);
-    stepped.step(Duration::from_millis(1));
-    assert!(stepped.busy(), "the old job is mid-march");
-    assert!(stepped.request(&new, FULL));
-    let frames = run(&mut stepped);
-    assert_eq!(frames.len(), 1);
-    let last = frames[0].field().clone();
-    assert_eq!(last, one_shot(&new, FULL), "the new key's field");
-    rejects("the old key's field", || {
-        assert_eq!(last, one_shot(&old, FULL));
-    });
-}
-
-#[test]
-fn real_stepped_the_same_key_starts_nothing() {
-    let sim = sim_at(4.0);
-    let mut stepped = Stepped::new();
-    assert!(stepped.request(&sim, FULL));
-    run(&mut stepped);
-    assert!(!stepped.request(&sim, FULL), "the frame loop's repeat");
-    assert!(!stepped.busy());
-    rejects("a changed key", || {
-        assert!(!stepped.request(&sim_at(5.0), FULL));
-    });
-    run(&mut stepped);
-    assert!(
-        stepped.request(&sim_at(5.0), [FULL[0] + 1, FULL[1]]),
-        "a new size"
-    );
-    stepped.restart(&sim_at(5.0), [FULL[0] + 1, FULL[1]]);
-    assert!(stepped.busy(), "a restart starts afresh");
-}
-
-#[test]
-fn real_stepped_cancel_drops_the_job_and_keeps_the_key() {
-    let sim = sim_at(4.0);
-    let mut stepped = Stepped::new();
-    stepped.request(&sim, FULL);
-    stepped.step(Duration::from_millis(1));
-    stepped.cancel();
-    assert!(!stepped.busy());
-    assert!(stepped.drain().is_empty(), "no frame of the cancelled job");
-    assert!(
-        !stepped.request(&sim, FULL),
-        "the same key does not start again"
-    );
-    rejects("a job still in hand", || assert!(stepped.busy()));
-}
-
-#[test]
-fn real_stepped_a_side_follows_the_key_through_it() {
+/// A side over a canvas following the paced march at `N` texels, the figure told its size.
+fn paced_side() -> (
+    crate::side::RealSide,
+    std::sync::Arc<crate::real::RealCanvas>,
+) {
     use crate::layout::Placement;
     use crate::real::RealCanvas;
     use crate::side::{EngineSide, FigureView, RealSide};
@@ -137,8 +55,9 @@ fn real_stepped_a_side_follows_the_key_through_it() {
         })
         .expect("a GPU adapter for the real canvas"),
     );
-    let mut side =
-        RealSide::with_canvas(sim, render, canvas.clone()).following_stepped(Stepped::new());
+    let mut side = RealSide::with_canvas(sim, render, canvas.clone())
+        .following(Paced::new())
+        .tracing_hover_inline();
     side.set_tile_resolution(N);
     side.figure_view(FigureView {
         size: [16, 12],
@@ -149,11 +68,18 @@ fn real_stepped_a_side_follows_the_key_through_it() {
         clip: [0, 0, 16, 12],
         background: [0, 0, 0],
     });
-    let settle = |side: &mut RealSide| {
+    (side, canvas)
+}
+
+#[test]
+fn real_stepped_a_side_follows_the_key_through_it() {
+    use crate::side::EngineSide;
+
+    let (mut side, canvas) = paced_side();
+    let settle = |side: &mut crate::side::RealSide| {
         let mut frames = 0;
         loop {
             side.show_span([0.0, 0.0, 1.0, 1.0]);
-            side.work();
             if !side.computing() {
                 break;
             }
@@ -197,45 +123,31 @@ fn real_stepped_a_side_follows_the_key_through_it() {
     assert!(side.computing(), "the edit started a job");
 }
 
-#[test]
-fn real_stepped_settle_holds_the_key_with_no_job() {
-    let (a, b) = (sim_at(4.0), sim_at(5.0));
-    let mut stepped = Stepped::new();
-    stepped.request(&a, FULL);
-    stepped.step(Duration::from_millis(1));
-    stepped.settle(&b, FULL);
-    assert!(!stepped.busy(), "settle left a job");
-    assert!(!stepped.request(&b, FULL), "the settled key starts nothing");
-    assert!(stepped.request(&a, FULL), "the key it left computes");
-    rejects("cancel in place of settle", || {
-        let mut stepped = Stepped::new();
-        stepped.request(&a, FULL);
-        stepped.cancel();
-        assert!(stepped.request(&b, FULL) && !stepped.request(&a, FULL));
-    });
-}
+/// The progress the side reports after each frame of a march.
+fn progress_of_run(total_of: u64) -> Vec<(u64, u64)> {
+    use crate::side::EngineSide;
 
-/// The progress seen after every share of a run, ending with the one after the last.
-fn progress_of_run(stepped: &mut Stepped) -> Vec<(u64, u64)> {
-    let mut seen = Vec::new();
-    while stepped.busy() {
-        stepped.step(Duration::from_millis(1));
-        stepped.drain();
-        seen.extend(stepped.progress());
+    let (mut side, _) = paced_side();
+    side.show_span([0.0, 0.0, 1.0, 1.0]);
+    let first = side.progress().expect("a job in hand reports progress");
+    assert_eq!(
+        first.0, 0,
+        "a job not started has not the whole job's samples to march"
+    );
+    assert_eq!(first.1, total_of, "the total is not the jobs' samples");
+    let mut seen = vec![first];
+    let mut frames = 0;
+    while side.computing() {
+        side.show_span([0.0, 0.0, 1.0, 1.0]);
+        seen.extend(side.progress());
+        frames += 1;
+        assert!(frames < 1_000_000, "the march never finished");
     }
     seen
 }
 
 fn check_progress(total_of: u64) {
-    let mut stepped = Stepped::new();
-    assert_eq!(stepped.progress(), None, "an idle backend reports progress");
-    stepped.request(&sim_at(4.0), FULL);
-    assert_eq!(
-        stepped.progress(),
-        Some((0, total_of)),
-        "a job not started has not the whole job's samples to march"
-    );
-    let seen = progress_of_run(&mut stepped);
+    let seen = progress_of_run(total_of);
     assert!(
         seen.windows(2).all(|w| w[0].0 <= w[1].0),
         "done went backwards: {seen:?}"
@@ -245,7 +157,58 @@ fn check_progress(total_of: u64) {
 
 #[test]
 fn real_stepped_progress_runs_from_nothing_to_the_whole_job() {
-    // The 8 x 6 target's 48 samples.
-    check_progress(48);
+    // The `N` x `N` tile's samples: the root tile is the one asked for first.
+    check_progress((N * N) as u64);
     rejects("a total of another size", || check_progress(16));
+}
+
+fn check_share(share: usize, took: Duration, want: usize) {
+    assert_eq!(next_share(share, took), want, "the share ignored the time");
+}
+
+#[test]
+fn real_stepped_the_share_scales_to_the_frame_budget() {
+    check_share(100, FRAME_BUDGET * 2, 50);
+    check_share(100, FRAME_BUDGET / 2, 200);
+    // A very quick poll grows the share by at most a factor.
+    check_share(100, Duration::from_nanos(1), 200);
+    // A share is never nothing.
+    check_share(1, FRAME_BUDGET * 100, 1);
+    rejects("a share that ignores the time", || {
+        check_share(100, FRAME_BUDGET * 2, 100)
+    });
+    assert_eq!(Paced::new().share(), crate::real::paced::FIRST_SHARE);
+}
+
+/// A source paced on earlier work starts the next job on the first share.
+fn check_share_resets(claim_before_submit: bool) {
+    use crate::real::paced::FIRST_SHARE;
+    use engine::tile::cache::TileKey;
+    use engine::tile::planner::{Request, TileSource};
+
+    let sim = sim_at(4.0);
+    let tile = Tile::root(N);
+    let request = Request {
+        tile,
+        sim: tile.sim(&sim),
+        key: TileKey::new(&sim, &tile),
+    };
+    let mut paced = Paced::starting_at(1000);
+    if claim_before_submit {
+        assert_eq!(paced.share(), FIRST_SHARE, "the share is not the first");
+    }
+    paced.submit(&request);
+    assert_eq!(
+        paced.share(),
+        FIRST_SHARE,
+        "a job on an idle source kept the old share"
+    );
+}
+
+#[test]
+fn real_stepped_a_job_on_an_idle_source_is_paced_afresh() {
+    check_share_resets(false);
+    rejects("the share claimed to be the first before the job", || {
+        check_share_resets(true)
+    });
 }

@@ -1,0 +1,40 @@
+# The built site in headless Chromium (software WebGPU) and headless WebKit, the criteria of web/skeleton/runner/smoke.mjs,
+# then every control: each breaks one thing and must fail in its own check. The site must be built already.
+name: web-smoke
+description: The built site, in Chromium and WebKit, with its controls
+inputs:
+  site:
+    description: The directory `cargo xtask web-skeleton --out` wrote
+    required: true
+  shots:
+    description: Where the screenshots go
+    required: true
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      working-directory: web/skeleton/runner
+      run: |
+        npm ci
+        npx playwright install --with-deps chromium webkit
+    - name: The page in WebKit and in Chromium
+      shell: bash
+      working-directory: web/skeleton/runner
+      run: |
+        status=0
+        for browser in webkit chromium; do
+          node smoke.mjs "${{ inputs.site }}" --browser "$browser" --shots "${{ inputs.shots }}" || status=1
+        done
+        exit $status
+    - name: Every control fails in its own check
+      shell: bash
+      working-directory: web/skeleton/runner
+      run: |
+        status=0
+        for browser in webkit chromium; do
+          for control in $(node smoke.mjs --list-controls | cut -f1); do
+            echo "== $browser $control"
+            node smoke.mjs "${{ inputs.site }}" --browser "$browser" --control "$control" || status=1
+          done
+        done
+        exit $status

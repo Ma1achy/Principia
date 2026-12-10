@@ -69,7 +69,9 @@ fn sim(plane: Plane) -> SimConfig {
     SimConfig {
         chart: Chart {
             window: Window::SQUARE,
+            id: Default::default(),
             mapping: Default::default(),
+            lz_star: None,
         },
         plane,
         slice: Slice {
@@ -99,6 +101,7 @@ fn store(plane: Plane) -> StateStore {
             palette: Palette {},
             playhead: Playhead { t: 0.0 },
             debug_view: false,
+            time_axis: None,
         },
     )
 }
@@ -1529,7 +1532,9 @@ mod navigation_checks {
         SimConfig {
             chart: Chart {
                 window: engine::contract::sim_config::Window::SQUARE,
+                id: Default::default(),
                 mapping: Default::default(),
+                lz_star: None,
             },
             plane,
             slice: Slice {
@@ -1562,6 +1567,7 @@ mod navigation_checks {
                 palette: Palette {},
                 playhead: Playhead { t: 0.0 },
                 debug_view: false,
+                time_axis: None,
             },
         )
     }

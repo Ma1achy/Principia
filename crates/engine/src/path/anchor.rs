@@ -492,6 +492,11 @@ fn spec_at(target: f64) -> Spec<f64> {
     spec
 }
 
+/// The solver's settings for a mark's nearest-point route: the re-solve's own.
+pub fn mark_spec() -> Spec<f64> {
+    spec()
+}
+
 /// One frame of the slide on `b` toward `anchor` at `s`, solved directly from `seed` with the re-solve's settings (and
 /// the probe's switches): a measurement's reach into the follow's own solve.
 #[cfg(feature = "controls")]

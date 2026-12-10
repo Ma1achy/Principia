@@ -43,6 +43,22 @@
 //!   outcome, the masses of a present record) elsewhere, none where nothing is present. Control: blank records with
 //!   no masses.
 //!
+//! The quadtree and the level choice, criteria fixed before the runs:
+//!
+//! - Parent and children: for cells at levels -4 to 24 (columns and rows negative, zero, large), `parent` of each of
+//!   `children` is the cell, the four rectangles are pairwise disjoint and their union is the cell's rectangle bit for
+//!   bit, and `ancestor_at` over k levels is `parent` k times. At the finest level there are no children and at the
+//!   coarsest no parent. Control: a list whose second child is the first again.
+//! - The frame at signed levels: level -2's cell (0, 0) is `[0, 0, 4, 4]` and holds the root; level -1's cell (-1, 0) is
+//!   `[-2, 0, 0, 2]`; at levels -30 and 30 every window is finite and `plane_to_uv` and `uv_to_plane` invert each other
+//!   to within 1e-12. Control: a window that treats a negative level as its magnitude.
+//! - The level from the screen, band `[512, 1280)` points: a zoom of 16 octaves in steps of 1/16 octave, each from the
+//!   level before, keeps the tile's size in the band at every step, never lowers the level, and changes it between 15
+//!   and 17 times; a root of 1000 points with no level before it is level 0, 400 points is level -1, 5000 is level 2; a
+//!   root with no size keeps the level. A zoom jittering by ±10 % about a tile of 1280 points (the band's top edge) changes
+//!   the level 0 times, over 2000 steps of a fixed pseudo-random sequence. Controls: a band of exactly one octave changes the level under that jitter; a rule that
+//!   re-derives the level from scratch each step does too; a band narrower than an octave is refused.
+//!
 //! The tile cache (`cache`):
 //!
 //! - A hit returns the stored body it was given, bit for bit (outcomes, records, and the three payload buffers' bytes),
@@ -57,15 +73,53 @@
 //!   does not renew a tile; an eviction that takes the newest.
 //! - A body that is not `N × N` samples is never kept, and a pass cancelled before it finished delivers no body, so
 //!   it leaves no entry. Control: a cache that keeps a partial body.
+//!
+//! The planner and the stand-in (`planner`), criteria fixed before the runs:
+//!
+//! - Priority: over a view `[0, 0, 1, 1]` with wanted level-1 cells (0,0), (1,0) carrying complexity 1, (0,1), (1,1) and
+//!   (2,0) (a margin cell, none of it visible), `P_tile = 10·visible + 2 + 3·complexity + w_f/(1 + (d/r_f)²)` ranks
+//!   them (1,0), (0,0), (0,1), (1,1), (2,0): the three equal ones by row then column. With `w_f = 0` the pointer moves
+//!   nothing. Controls: the weights ignored (by index); a pointer that moves the order at `w_f = 0`.
+//! - Foveation on, the pointer at a corner of a 4 × 4 view: the first 4 submissions cover the four cells nearest it, the
+//!   first being the finest tile under it; the camera moving, the finest request is at the screen's level `L` and none
+//!   is below `L − 2`, those far from the pointer below `L`; at rest every request is at `L`. Off, the first 4 are the four central cells. Controls: priority
+//!   by index; the pointer used with foveation off; the drop kept at rest.
+//! - No pointer: the rank equals `Grid::centre_first` of the view's centre, for aligned and unaligned views. A pointer
+//!   that has left (`None`) is the centre within the one plan. Controls: a pointer kept from the plan before.
+//! - Stale jobs: a jump leaves jobs whose tile nothing wants; exactly those are cancelled, the rest kept and not
+//!   submitted again. Control: a plan with its cancels dropped.
+//! - Limits: over 1000 seeded random cameras, wanted sets and jobs in flight, jobs kept plus submitted is at most `K`
+//!   and the submissions of a plan at most the budget. Control: a plan whose limit is ignored.
+//! - The stand-in: a job of address `a` is delivered at exactly the `base + hash(a) % spread`-th poll after it was
+//!   submitted, never before; two runs of one request log give one delivery log; a cancelled job is never delivered; a
+//!   body is `n × n` with a class from the address and a checker over the texels; its cache key is never a real tile's.
+//!   Controls: a source with no delay; a stand-in key built as a real one.
+//!
+//! The cache's pins and ancestors, and the draw list (`draw`), criteria fixed before the runs:
+//!
+//! - Pins: on a budget of three tiles, a pinned tile and its pinned ancestor are still held after 1000 inserts of
+//!   other tiles; the unpinned ones are not. Control: a cache that evicts pinned tiles as the rest.
+//! - Cost: with costs equal the victim is the least recently used; a tile of cost 10 inserted first outlives, on a
+//!   budget of three tiles, three cost-1 tiles inserted after it. Control: a cache that ignores cost evicts it.
+//! - Nearest ancestor: of a cell with its parent and its root held, the parent; with only the root held, the root; with
+//!   none held, none; the finer cell itself is never its own ancestor. Control: the coarsest held ancestor.
+//! - Draw list: a held cell is drawn whole and fresh; a missing cell with a held ancestor two levels up is drawn from
+//!   that ancestor with the `uv` of its place in it (the quarter of a quarter) and marked stale, before the fresh draws;
+//!   a missing cell with no ancestor is not drawn; the cells' uv rectangles of one ancestor tile it exactly. Controls:
+//!   an ancestor drawn whole into the cell; stale draws after the fresh ones.
+//! - The filled picture: a cell shown from an ancestor is a block of that ancestor's texels repeated: on a 2 × 1 grid
+//!   with the left cell held and the right shown from the quarter of an ancestor at its texel (1, 2), the right block is
+//!   all that texel's outcome and the left is its own tile. Control: the part's rectangle ignored (the ancestor copied
+//!   whole), which makes the block the ancestor's own texels.
 
 use super::cache::{TileCache, TileKey};
-use crate::contract::sim_config::{KernelVariant, Mapping, Stepper};
+use crate::contract::sim_config::{ChartId, KernelVariant, Mapping, Stepper};
 use crate::field::{Cancel, FieldError};
 use crate::field_service::Body;
 
 use super::{QuadAddress, Tile, ViewMap};
 use crate::contract::sim_config::{Horizon, Plane, SimConfig, Window};
-use crate::field::{Cpu, Field, FieldBackend, Outcome};
+use crate::field::{Cpu, Field, FieldBackend, Outcome, Stored};
 use crate::first_slice::Quad;
 use kernel::chart::Latent;
 
@@ -637,6 +691,12 @@ fn sim_variants() -> Vec<(&'static str, SimConfig)> {
         out.push((name, s));
     };
     with("chart.mapping", &|s| s.chart.mapping[0] = Mapping::Linear);
+    with("chart.id", &|s| {
+        s.chart.id = ChartId::third_body([1.0; 3]).expect("positive masses")
+    });
+    with("chart.id's masses", &|s| {
+        s.chart.id = ChartId::third_body([3.0, 4.0, 5.0]).expect("positive masses")
+    });
     with("plane", &|s| s.plane.z0[2] += 0.25);
     with("slice", &|s| s.slice.frame.tau1 += 0.5);
     with("lock", &|s| s.lock.locked = !s.lock.locked);
@@ -844,10 +904,10 @@ validation::negative_control!(
 
 // ---- The grid. -----------------------------------------------------------------------------------------------------
 
-use super::grid::{assemble, missing, Grid};
+use super::grid::{assemble, assemble_from, missing, Grid};
 
 /// The rectangle of the cells' union and the cells' own, as a list of addresses gives them.
-fn check_tiles_the_view(cells_of: &dyn Fn([f64; 4], u32) -> Vec<QuadAddress>) {
+fn check_tiles_the_view(cells_of: &dyn Fn([f64; 4], i32) -> Vec<QuadAddress>) {
     let tol = 1e-9;
     let views: [[f64; 4]; 7] = [
         [0.0, 0.0, 1.0, 1.0],
@@ -858,8 +918,8 @@ fn check_tiles_the_view(cells_of: &dyn Fn([f64; 4], u32) -> Vec<QuadAddress>) {
         [-0.5, 0.0, 3.5, 0.5],
         [0.1, -3.2, 1.0, 2.0],
     ];
-    for level in 0..=3 {
-        let side = 1.0 / f64::from(1u32 << level);
+    for level in -3..=3 {
+        let side = super::pow2(-level);
         for view in views {
             let cells = cells_of(view, level);
             let rects: Vec<[f64; 4]> = cells.iter().map(QuadAddress::rect).collect();
@@ -954,7 +1014,7 @@ validation::negative_control!(
 
 // ---- The cap. ------------------------------------------------------------------------------------------------------
 
-fn check_cap(cover: &dyn Fn([f64; 4], u32, usize) -> Grid) {
+fn check_cap(cover: &dyn Fn([f64; 4], i32, usize) -> Grid) {
     let view = [-3.2, -4.9, 6.7, 5.1];
     let centre = [0.5 * (view[0] + view[2]), 0.5 * (view[1] + view[3])];
     for max in [1, 4, 9, 25] {
@@ -1324,4 +1384,2206 @@ validation::negative_control!(
     "blank records with no masses",
     expected = "masses",
     check_blank_where_missing(true)
+);
+
+// ---- Parents, children and signed levels. --------------------------------------------------------------------------
+
+use super::{level_for, pow2, TileBand};
+
+const BAND: TileBand = TileBand {
+    lo: 512.0,
+    hi: 1280.0,
+};
+
+fn check_children(children_of: &dyn Fn(&QuadAddress) -> [QuadAddress; 4]) {
+    for level in -4..=24 {
+        for i in [-5, -1, 0, 1, 3, 1000] {
+            for j in [-2, 0, 1, 7] {
+                let cell = QuadAddress { level, i, j };
+                let kids = children_of(&cell);
+                for kid in kids {
+                    assert_eq!(
+                        kid.parent(),
+                        Some(cell),
+                        "the parent of {kid} is not {cell}"
+                    );
+                    assert_eq!(
+                        kid.ancestor_at(level),
+                        Some(cell),
+                        "{kid}'s ancestor at {level}"
+                    );
+                }
+                let r = cell.rect();
+                let rects = kids.map(|k| k.rect());
+                for (a, ra) in rects.iter().enumerate() {
+                    for rb in rects.iter().skip(a + 1) {
+                        let overlap = (ra[2].min(rb[2]) - ra[0].max(rb[0])).max(0.0)
+                            * (ra[3].min(rb[3]) - ra[1].max(rb[1])).max(0.0);
+                        assert_eq!(overlap, 0.0, "the children of {cell} overlap");
+                    }
+                }
+                let union = [
+                    rects.iter().map(|k| k[0]).fold(f64::INFINITY, f64::min),
+                    rects.iter().map(|k| k[1]).fold(f64::INFINITY, f64::min),
+                    rects.iter().map(|k| k[2]).fold(f64::NEG_INFINITY, f64::max),
+                    rects.iter().map(|k| k[3]).fold(f64::NEG_INFINITY, f64::max),
+                ];
+                assert_eq!(union, r, "the children of {cell} do not tile it");
+                let area: f64 = rects.iter().map(|k| (k[2] - k[0]) * (k[3] - k[1])).sum();
+                assert_eq!(
+                    area,
+                    (r[2] - r[0]) * (r[3] - r[1]),
+                    "the children of {cell} do not tile it"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn children_tile_their_parent_and_name_it() {
+    check_children(&|c| c.children().expect("a cell with children"));
+    let deepest = QuadAddress::deepest();
+    let finest = QuadAddress {
+        level: deepest,
+        i: 3,
+        j: 3,
+    };
+    let coarsest = QuadAddress {
+        level: -deepest,
+        i: 0,
+        j: 0,
+    };
+    assert_eq!(finest.children(), None, "the finest level has no children");
+    assert_eq!(coarsest.parent(), None, "the coarsest level has no parent");
+    let wide = QuadAddress {
+        level: 5,
+        i: i32::MAX / 2 + 1,
+        j: 0,
+    };
+    assert_eq!(wide.children(), None, "a column past i32 has no children");
+    let cell = QuadAddress {
+        level: 3,
+        i: -3,
+        j: 5,
+    };
+    let twice = cell.parent().and_then(|p| p.parent());
+    assert_eq!(
+        cell.ancestor_at(1),
+        twice,
+        "ancestor_at is parent, repeated"
+    );
+    assert_eq!(cell.ancestor_at(4), None, "no ancestor finer than the cell");
+}
+
+#[cfg(feature = "controls")]
+validation::negative_control!(
+    children_tile_their_parent_and_name_it,
+    "a list whose second child is the first again overlaps",
+    expected = "overlap",
+    check_children(&|c| {
+        let mut kids = c.children().expect("a cell with children");
+        kids[1] = kids[0];
+        kids
+    })
+);
+
+fn check_signed_frame(window_of: &dyn Fn(&QuadAddress) -> [f64; 4]) {
+    let at = |level, i, j| QuadAddress { level, i, j };
+    assert_eq!(
+        window_of(&at(-2, 0, 0)),
+        [0.0, 0.0, 4.0, 4.0],
+        "level -2's cell (0, 0)"
+    );
+    assert_eq!(
+        window_of(&at(-1, -1, 0)),
+        [-2.0, 0.0, 0.0, 2.0],
+        "level -1's cell (-1, 0)"
+    );
+    let root = at(0, 0, 0).rect();
+    let held = window_of(&at(-2, 0, 0));
+    assert!(
+        held[0] <= root[0] && held[1] <= root[1] && held[2] >= root[2] && held[3] >= root[3],
+        "level -2's cell (0, 0) holds the root"
+    );
+    for level in [-30, -3, 3, 30] {
+        let address = at(level, 1, 1);
+        let tile = Tile { address, n: 8 };
+        assert!(
+            window_of(&address).iter().all(|c| c.is_finite()),
+            "{address}'s window is not finite"
+        );
+        for uv in [[0.0, 0.0], [0.25, 0.75], [1.0, 1.0]] {
+            let back = tile.plane_to_uv(tile.uv_to_plane(uv));
+            same(back, uv, 1e-12, &format!("{address} uv {uv:?}"));
+        }
+    }
+    assert!(
+        !at(-1, 0, 0).is_valid(),
+        "a coarse cell is not inside the root"
+    );
+}
+
+#[test]
+fn signed_levels_are_coarser_cells_of_the_same_frame() {
+    check_signed_frame(&|a| a.rect());
+}
+
+#[cfg(feature = "controls")]
+validation::negative_control!(
+    signed_levels_are_coarser_cells_of_the_same_frame,
+    "a window that reads a negative level as its magnitude is a finer cell",
+    expected = "level -2's cell (0, 0)",
+    check_signed_frame(&|a| {
+        let mirrored = QuadAddress {
+            level: a.level.abs(),
+            ..*a
+        };
+        mirrored.rect()
+    })
+);
+
+/// The level after each zoom step of `roots`, each from the one before; `rule` takes the root's size and the previous
+/// level.
+fn levels_through(roots: &[f64], rule: &dyn Fn(f64, Option<i32>) -> i32) -> Vec<i32> {
+    let mut levels = Vec::new();
+    let mut previous = None;
+    for &root in roots {
+        let level = rule(root, previous);
+        levels.push(level);
+        previous = Some(level);
+    }
+    levels
+}
+
+fn check_zoom_sweep(rule: &dyn Fn(f64, Option<i32>) -> i32) {
+    // 16 octaves in 256 steps of 1/16 octave: each step is the sixteenth root of two, 2^(1/16) = 1.0442737824274138
+    // (a literal: no power function).
+    let step = 1.044_273_782_427_413_8_f64;
+    let mut roots = vec![100.0];
+    for _ in 0..256 {
+        roots.push(roots.last().copied().unwrap() * step);
+    }
+    let levels = levels_through(&roots, rule);
+    for (k, (&root, &level)) in roots.iter().zip(&levels).enumerate() {
+        let tile = root * pow2(-level);
+        assert!(
+            (BAND.lo..BAND.hi).contains(&tile),
+            "step {k}: a tile of {tile} points at level {level} is outside the band"
+        );
+    }
+    assert!(
+        levels.windows(2).all(|w| w[0] <= w[1]),
+        "the level fell while zooming in"
+    );
+    let changes = levels.windows(2).filter(|w| w[0] != w[1]).count();
+    assert!(
+        (15..=17).contains(&changes),
+        "{changes} level changes over 16 octaves"
+    );
+}
+
+#[test]
+fn the_level_follows_the_zoom_with_the_tile_in_the_band() {
+    check_zoom_sweep(&|root, previous| level_for(root, BAND, previous));
+    assert_eq!(level_for(1000.0, BAND, None), 0);
+    assert_eq!(level_for(400.0, BAND, None), -1);
+    assert_eq!(level_for(5000.0, BAND, None), 2);
+    for none in [0.0, -3.0, f64::NAN, f64::INFINITY] {
+        assert_eq!(
+            level_for(none, BAND, Some(4)),
+            4,
+            "a root of {none} keeps the level"
+        );
+    }
+    assert_eq!(TileBand::new(512.0, 1000.0), None, "a band under an octave");
+    assert_eq!(TileBand::new(0.0, 1000.0), None, "a band from nothing");
+    assert_eq!(TileBand::new(512.0, 1280.0), Some(BAND));
+}
+
+#[cfg(feature = "controls")]
+validation::negative_control!(
+    the_level_follows_the_zoom_with_the_tile_in_the_band,
+    "a level that never goes finer leaves the tile out of the band",
+    expected = "outside the band",
+    check_zoom_sweep(&|root, previous| level_for(root, BAND, previous).min(previous.unwrap_or(0)))
+);
+
+fn check_no_flap(rule: &dyn Fn(f64, Option<i32>) -> i32) {
+    // A fixed pseudo-random zoom jitter of ±10 %: the factor is 1 + d/20 for d in -2..=2.
+    let mut state = 0x9E37_79B9_u32;
+    let roots: Vec<f64> = (0..2000)
+        .map(|_| {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            1280.0 * (1.0 + f64::from((state % 5) as i32 - 2) / 20.0)
+        })
+        .collect();
+    let levels = levels_through(&roots, rule);
+    let changes = levels.windows(2).filter(|w| w[0] != w[1]).count();
+    assert_eq!(
+        changes, 0,
+        "the level changed {changes} times under a jittering zoom"
+    );
+}
+
+#[test]
+fn the_level_does_not_flap_under_a_jittering_zoom() {
+    check_no_flap(&|root, previous| level_for(root, BAND, previous));
+    rejects("a level with no memory", || {
+        check_no_flap(&|root, _| level_for(root, BAND, None))
+    });
+}
+
+#[cfg(feature = "controls")]
+validation::negative_control!(
+    the_level_does_not_flap_under_a_jittering_zoom,
+    "a band of exactly one octave flaps at its edge",
+    expected = "level changed",
+    check_no_flap(&|root, previous| {
+        let one_octave = TileBand {
+            lo: 640.0,
+            hi: 1280.0,
+        };
+        level_for(root, one_octave, previous)
+    })
+);
+
+// --- The planner and the stand-in ---------------------------------------------------------------------------------
+
+use super::cache::Source;
+use super::planner::{
+    plan, Camera, Foveation, JobId, Now, Plan, Request, Settings, StandIn, TileSource, Wanted,
+};
+
+fn lvl(level: i32, i: i32, j: i32) -> QuadAddress {
+    QuadAddress { level, i, j }
+}
+
+fn wanted_cells(cells: &[QuadAddress]) -> Vec<Wanted> {
+    cells
+        .iter()
+        .map(|&address| Wanted {
+            address,
+            complexity: 0.0,
+        })
+        .collect()
+}
+
+fn unit_camera(pointer: Option<[f64; 2]>) -> Camera {
+    Camera {
+        view: [0.0, 0.0, 1.0, 1.0],
+        pointer,
+        rested: false,
+    }
+}
+
+/// The plan over an empty cache with nothing in flight and nothing failed.
+fn plan_of(camera: &Camera, settings: &Settings, wanted: &[Wanted]) -> Plan {
+    plan_with(camera, settings, wanted, &[])
+}
+
+fn plan_with(
+    camera: &Camera,
+    settings: &Settings,
+    wanted: &[Wanted],
+    in_flight: &[(JobId, TileKey)],
+) -> Plan {
+    let cache = TileCache::default();
+    plan(
+        settings,
+        &sim(2.0),
+        16,
+        &Now {
+            camera,
+            wanted,
+            cache: &cache,
+            in_flight,
+            failed: &|_| false,
+        },
+    )
+}
+
+/// What a way of ranking the wanted cells gives.
+type Ranker<'a> = dyn Fn(&Camera, &Settings, &[Wanted]) -> Vec<QuadAddress> + 'a;
+
+fn rank_by_plan(camera: &Camera, settings: &Settings, wanted: &[Wanted]) -> Vec<QuadAddress> {
+    plan_of(camera, settings, wanted).rank
+}
+
+fn check_priority(rank: &Ranker<'_>) {
+    let mut cells = wanted_cells(&[
+        lvl(1, 0, 0),
+        lvl(1, 1, 0),
+        lvl(1, 0, 1),
+        lvl(1, 1, 1),
+        lvl(1, 2, 0),
+    ]);
+    cells[1].complexity = 1.0;
+    let settings = Settings::default();
+    let want = [
+        lvl(1, 1, 0),
+        lvl(1, 0, 0),
+        lvl(1, 0, 1),
+        lvl(1, 1, 1),
+        lvl(1, 2, 0),
+    ];
+    assert_eq!(
+        rank(&unit_camera(None), &settings, &cells),
+        want,
+        "the cells are not in the order of P_tile"
+    );
+}
+
+#[test]
+fn the_planner_ranks_by_the_priority_formula() {
+    check_priority(&rank_by_plan);
+    rejects("the weights ignored", || {
+        check_priority(&|_, _, w| w.iter().map(|w| w.address).collect())
+    });
+}
+
+fn check_no_focus_at_zero_weight(rank: &Ranker<'_>) {
+    let cells = wanted_cells(&Grid::covering([0.0, 0.0, 1.0, 1.0], 2, 99).cells());
+    let off = Settings {
+        foveation: Foveation {
+            on: true,
+            weight: 0.0,
+        },
+        ..Settings::default()
+    };
+    let at = |p: [f64; 2]| rank(&unit_camera(Some(p)), &off, &cells);
+    assert_eq!(
+        at([0.95, 0.95]),
+        at([0.05, 0.05]),
+        "the pointer moves the order at w_f = 0"
+    );
+}
+
+#[test]
+fn a_zero_focus_weight_removes_the_pointer() {
+    check_no_focus_at_zero_weight(&rank_by_plan);
+    rejects("a pointer that moves the order at zero weight", || {
+        check_no_focus_at_zero_weight(&|c, s, w| {
+            let on = Settings {
+                foveation: Foveation {
+                    on: true,
+                    weight: 1.0,
+                },
+                ..*s
+            };
+            rank_by_plan(c, &on, w)
+        })
+    });
+}
+
+fn submitted(plan: &Plan) -> Vec<QuadAddress> {
+    plan.submit.iter().map(|r| r.tile.address).collect()
+}
+
+fn check_foveation(on: bool, submit_order: &Ranker<'_>) {
+    let cells = wanted_cells(&Grid::covering([0.0, 0.0, 1.0, 1.0], 2, 99).cells());
+    let settings = Settings {
+        foveation: Foveation { on, weight: 1.0 },
+        ..Settings::default()
+    };
+    let order = submit_order(&unit_camera(Some([0.95, 0.95])), &settings, &cells);
+    let first4 = &order[..4.min(order.len())];
+    let nearest: [QuadAddress; 4] = if on {
+        [lvl(2, 3, 3), lvl(2, 2, 3), lvl(2, 3, 2), lvl(2, 2, 2)]
+    } else {
+        [lvl(2, 1, 1), lvl(2, 2, 1), lvl(2, 1, 2), lvl(2, 2, 2)]
+    };
+    // Each of the four nearest cells is asked for, itself or as the coarser ancestor standing in for it.
+    for c in nearest {
+        assert!(
+            first4.iter().any(|s| c.ancestor_at(s.level) == Some(*s)),
+            "foveation {on}: {c:?} is not among the first 4 submissions {first4:?}"
+        );
+    }
+    if on {
+        assert_eq!(
+            order[0],
+            lvl(2, 3, 3),
+            "the finest tile under the pointer is not first"
+        );
+    } else {
+        assert!(
+            first4.iter().all(|s| s.level == 2),
+            "foveation off still drops the periphery"
+        );
+    }
+}
+
+fn by_plan(camera: &Camera, settings: &Settings, wanted: &[Wanted]) -> Vec<QuadAddress> {
+    submitted(&plan_of(camera, settings, wanted))
+}
+
+#[test]
+fn foveation_puts_the_pointers_tiles_first_and_off_the_centres() {
+    check_foveation(true, &by_plan);
+    check_foveation(false, &by_plan);
+    rejects("priority by index with foveation on", || {
+        check_foveation(true, &|_, _, w| w.iter().map(|w| w.address).collect())
+    });
+    rejects("the pointer used with foveation off", || {
+        check_foveation(false, &|c, s, w| {
+            let on = Settings {
+                foveation: Foveation {
+                    on: true,
+                    ..s.foveation
+                },
+                ..*s
+            };
+            by_plan(c, &on, w)
+        })
+    });
+}
+
+fn check_periphery(rest_camera: &dyn Fn(Camera) -> Camera) {
+    let cells = wanted_cells(&Grid::covering([0.0, 0.0, 1.0, 1.0], 2, 99).cells());
+    let settings = Settings {
+        in_flight: 99,
+        budget: 99,
+        ..Settings::default()
+    };
+    let moving = unit_camera(Some([0.95, 0.95]));
+    let levels = |camera: &Camera| -> Vec<i32> {
+        plan_of(camera, &settings, &cells)
+            .submit
+            .iter()
+            .map(|r| r.tile.address.level)
+            .collect()
+    };
+    let l = levels(&moving);
+    assert_eq!(
+        l.iter().max(),
+        Some(&2),
+        "the finest request is not at the screen's level"
+    );
+    assert!(
+        l.iter().all(|&k| k >= 0),
+        "a request is more than two levels below the screen's"
+    );
+    assert!(l.iter().any(|&k| k < 2), "the periphery was not dropped");
+    let rested = rest_camera(Camera {
+        rested: true,
+        ..moving
+    });
+    assert!(
+        levels(&rested).iter().all(|&k| k == 2),
+        "at rest the cover does not reach the screen's level"
+    );
+}
+
+#[test]
+fn the_periphery_drops_while_moving_and_completes_at_rest() {
+    check_periphery(&|c| c);
+    rejects("the drop kept at rest", || {
+        check_periphery(&|c| Camera { rested: false, ..c })
+    });
+}
+
+fn check_planner_centre_first(rank: &Ranker<'_>) {
+    for view in [
+        [0.0, 0.0, 1.0, 1.0],
+        [-0.3, 0.1, 1.9, 1.6],
+        [0.13, 0.27, 0.71, 0.55],
+    ] {
+        let grid = Grid::covering(view, 3, 99);
+        let centre = [0.5 * (view[0] + view[2]), 0.5 * (view[1] + view[3])];
+        let camera = Camera {
+            view,
+            pointer: None,
+            rested: false,
+        };
+        assert_eq!(
+            rank(&camera, &Settings::default(), &wanted_cells(&grid.cells())),
+            grid.centre_first(centre),
+            "the planner's order is not the centre first, view {view:?}"
+        );
+    }
+}
+
+#[test]
+fn with_no_pointer_the_order_is_centre_first() {
+    check_planner_centre_first(&rank_by_plan);
+    rejects("row-major order", || {
+        check_planner_centre_first(&|_, _, w| w.iter().map(|w| w.address).collect())
+    });
+}
+
+fn check_pointer_leaves(rank: &Ranker<'_>) {
+    let cells = wanted_cells(&Grid::covering([0.0, 0.0, 1.0, 1.0], 2, 99).cells());
+    let settings = Settings::default();
+    let _with = rank(&unit_camera(Some([0.95, 0.95])), &settings, &cells);
+    let after = rank(&unit_camera(None), &settings, &cells);
+    let centre = Grid::covering([0.0, 0.0, 1.0, 1.0], 2, 99).centre_first([0.5, 0.5]);
+    assert_eq!(
+        after, centre,
+        "the pointer left and the order is not the centre's"
+    );
+}
+
+#[test]
+fn a_pointer_that_leaves_is_the_centre_within_one_plan() {
+    check_pointer_leaves(&rank_by_plan);
+    rejects("a pointer kept from the plan before", || {
+        let last = std::cell::Cell::new(None);
+        check_pointer_leaves(&|c, s, w| {
+            let kept = Camera {
+                pointer: c.pointer.or(last.get()),
+                ..*c
+            };
+            last.set(kept.pointer);
+            rank_by_plan(&kept, s, w)
+        })
+    });
+}
+
+fn check_stale_cancel(cancel: &dyn Fn(Plan) -> Plan) {
+    let cells = wanted_cells(&Grid::covering([0.0, 0.0, 1.0, 1.0], 1, 99).cells());
+    let key = |a: QuadAddress| TileKey::from(&sim(2.0), &Tile { address: a, n: 16 }, Source::Real);
+    let flight = [
+        (JobId(1), key(lvl(1, 0, 0))),
+        (JobId(2), key(lvl(1, 5, 5))),
+        (JobId(3), key(lvl(1, 1, 1))),
+        (JobId(4), key(lvl(1, -3, 2))),
+    ];
+    let p = cancel(plan_with(
+        &unit_camera(None),
+        &Settings::default(),
+        &cells,
+        &flight,
+    ));
+    assert_eq!(
+        p.cancel,
+        vec![JobId(2), JobId(4)],
+        "the stale jobs are not the ones cancelled"
+    );
+    for r in &p.submit {
+        assert!(
+            r.tile.address != lvl(1, 0, 0) && r.tile.address != lvl(1, 1, 1),
+            "a tile in flight is asked for again"
+        );
+    }
+}
+
+#[test]
+fn a_jump_cancels_exactly_the_stale_jobs() {
+    check_stale_cancel(&|p| p);
+    rejects("a plan with its cancels dropped", || {
+        check_stale_cancel(&|p| Plan {
+            cancel: Vec::new(),
+            ..p
+        })
+    });
+}
+
+type Planner = dyn Fn(&Camera, &Settings, &[Wanted], &[(JobId, TileKey)]) -> Plan;
+
+fn check_limits(plan_of_it: &Planner) {
+    let settings = Settings {
+        in_flight: 3,
+        budget: 2,
+        ..Settings::default()
+    };
+    let mut state = 0x2545_F491_u32;
+    let mut next = move |m: u32| {
+        state ^= state << 13;
+        state ^= state >> 17;
+        state ^= state << 5;
+        state % m
+    };
+    for _ in 0..1000 {
+        let level = next(4) as i32;
+        let side = 1.0 / f64::from(1u32 << level);
+        let x = f64::from(next(40)) * 0.1 - 2.0;
+        let view = [
+            x,
+            x,
+            x + side * f64::from(1 + next(4)),
+            x + side * f64::from(1 + next(4)),
+        ];
+        let grid = Grid::covering(view, level, 25);
+        let cells = grid.cells();
+        let camera = Camera {
+            view,
+            pointer: (next(2) == 0).then(|| [view[0] + 0.3 * (view[2] - view[0]), view[1]]),
+            rested: next(2) == 0,
+        };
+        let flight: Vec<(JobId, TileKey)> = (0..next(settings.in_flight as u32 + 1))
+            .map(|k| {
+                let a = if next(2) == 0 {
+                    cells[next(cells.len() as u32) as usize]
+                } else {
+                    lvl(level, 100 + k as i32, 0)
+                };
+                (
+                    JobId(u64::from(k)),
+                    TileKey::from(&sim(2.0), &Tile { address: a, n: 16 }, Source::Real),
+                )
+            })
+            .collect();
+        let p = plan_of_it(&camera, &settings, &wanted_cells(&cells), &flight);
+        let kept = flight.len() - p.cancel.len();
+        assert!(
+            p.submit.len() <= settings.budget,
+            "{} submitted over the budget",
+            p.submit.len()
+        );
+        assert!(
+            kept + p.submit.len() <= settings.in_flight,
+            "{} in flight over the limit",
+            kept + p.submit.len()
+        );
+    }
+}
+
+#[test]
+fn the_planner_keeps_to_its_limits() {
+    check_limits(&plan_with);
+    rejects("a plan whose limit is ignored", || {
+        check_limits(&|c, s, w, f| {
+            plan_with(
+                c,
+                &Settings {
+                    in_flight: 99,
+                    budget: 99,
+                    ..*s
+                },
+                w,
+                f,
+            )
+        })
+    });
+}
+
+fn request_of(address: QuadAddress, n: usize) -> Request {
+    let tile = Tile { address, n };
+    Request {
+        tile,
+        sim: tile.sim(&sim(2.0)),
+        key: TileKey::from(&sim(2.0), &tile, Source::StandIn),
+    }
+}
+
+fn check_stand_in(base: u32) {
+    let mut source = StandIn::new(base, 5);
+    let cells = [lvl(2, 0, 0), lvl(2, 1, 0), lvl(2, -3, 7), lvl(0, 0, 0)];
+    let jobs: Vec<(JobId, QuadAddress)> = cells
+        .iter()
+        .map(|&a| (source.submit(&request_of(a, 4)), a))
+        .collect();
+    let mut seen: Vec<(u32, JobId)> = Vec::new();
+    for poll in 1..=12 {
+        for d in source.poll(99) {
+            seen.push((poll, d.job));
+            let body = d.result.expect("a tile");
+            let field = body.field();
+            assert_eq!(field.size, [4, 4]);
+            assert_eq!(field.outcomes.len(), 16);
+        }
+    }
+    for (job, address) in &jobs {
+        let at = seen.iter().find(|(_, j)| j == job).map(|(p, _)| *p);
+        assert_eq!(
+            at,
+            Some(3 + (StandIn::new(3, 5).delay(*address) - 3)),
+            "a job is delivered before its delay"
+        );
+    }
+}
+
+#[test]
+fn the_stand_in_delivers_after_its_counted_delay() {
+    check_stand_in(3);
+    rejects("a source with no delay", || check_stand_in(0));
+}
+
+fn check_stand_in_log(cancel_it: bool) {
+    let run = || {
+        let mut s = StandIn::new(2, 4);
+        let a = s.submit(&request_of(lvl(1, 0, 0), 2));
+        let b = s.submit(&request_of(lvl(1, 1, 0), 2));
+        if cancel_it {
+            s.cancel(a);
+        }
+        let mut log = Vec::new();
+        for _ in 0..10 {
+            for d in s.poll(99) {
+                log.push((d.job, d.result.expect("a tile").field().clone()));
+            }
+        }
+        assert!(
+            log.iter().all(|(j, _)| *j == b),
+            "a cancelled job was delivered"
+        );
+        log
+    };
+    assert_eq!(run(), run(), "two runs of one request log differ");
+}
+
+#[test]
+fn the_stand_in_is_deterministic_and_drops_what_is_cancelled() {
+    check_stand_in_log(true);
+    rejects("a cancelled job left in", || check_stand_in_log(false));
+}
+
+fn check_keys_apart(stand_in_key: Source) {
+    let tile = Tile {
+        address: lvl(0, 0, 0),
+        n: 4,
+    };
+    let mut cache = TileCache::default();
+    cache.insert(
+        TileKey::from(&sim(2.0), &tile, stand_in_key),
+        Body::Outcomes {
+            field: StandIn::field(tile.address, 4),
+            why: FieldError::NoRecords,
+        },
+    );
+    assert!(
+        !cache.contains(&TileKey::new(&sim(2.0), &tile)),
+        "a real tile is found under a stand-in's key"
+    );
+}
+
+#[test]
+fn a_stand_in_tile_is_never_a_real_one() {
+    check_keys_apart(Source::StandIn);
+    rejects("a stand-in key built as a real one", || {
+        check_keys_apart(Source::Real)
+    });
+}
+
+#[cfg(feature = "controls")]
+validation::negative_control!(
+    the_planner_ranks_by_the_priority_formula,
+    "cells ranked by index, not by P_tile",
+    expected = "not in the order of P_tile",
+    check_priority(&|_, _, w| w.iter().map(|w| w.address).collect())
+);
+
+#[cfg(feature = "controls")]
+validation::negative_control!(
+    a_zero_focus_weight_removes_the_pointer,
+    "a pointer that still moves the order at zero weight",
+    expected = "the pointer moves the order at w_f = 0",
+    check_no_focus_at_zero_weight(&|c, s, w| {
+        let on = Settings {
+            foveation: Foveation {
+                on: true,
+                weight: 1.0,
+            },
+            ..*s
+        };
+        rank_by_plan(c, &on, w)
+    })
+);
+
+#[cfg(feature = "controls")]
+validation::negative_control!(
+    foveation_puts_the_pointers_tiles_first_and_off_the_centres,
+    "priority by index with foveation on",
+    expected = "is not among the first 4 submissions",
+    check_foveation(true, &|_, _, w| w.iter().map(|w| w.address).collect())
+);
+
+#[cfg(feature = "controls")]
+validation::negative_control!(
+    the_periphery_drops_while_moving_and_completes_at_rest,
+    "the drop kept at rest",
+    expected = "at rest the cover does not reach the screen's level",
+    check_periphery(&|c| Camera { rested: false, ..c })
+);
+
+#[cfg(feature = "controls")]
+validation::negative_control!(
+    with_no_pointer_the_order_is_centre_first,
+    "row-major order",
+    expected = "the planner's order is not the centre first",
+    check_planner_centre_first(&|_, _, w| w.iter().map(|w| w.address).collect())
+);
+
+#[cfg(feature = "controls")]
+validation::negative_control!(
+    a_pointer_that_leaves_is_the_centre_within_one_plan,
+    "a pointer kept from the plan before",
+    expected = "the pointer left and the order is not the centre's",
+    {
+        let last = std::cell::Cell::new(None);
+        check_pointer_leaves(&|c, s, w| {
+            let kept = Camera {
+                pointer: c.pointer.or(last.get()),
+                ..*c
+            };
+            last.set(kept.pointer);
+            rank_by_plan(&kept, s, w)
+        })
+    }
+);
+
+#[cfg(feature = "controls")]
+validation::negative_control!(
+    a_jump_cancels_exactly_the_stale_jobs,
+    "a plan with its cancels dropped",
+    expected = "the stale jobs are not the ones cancelled",
+    check_stale_cancel(&|p| Plan {
+        cancel: Vec::new(),
+        ..p
+    })
+);
+
+#[cfg(feature = "controls")]
+validation::negative_control!(
+    the_planner_keeps_to_its_limits,
+    "a plan whose limits are ignored",
+    expected = "over the",
+    check_limits(&|c, s, w, f| {
+        plan_with(
+            c,
+            &Settings {
+                in_flight: 99,
+                budget: 99,
+                ..*s
+            },
+            w,
+            f,
+        )
+    })
+);
+
+#[cfg(feature = "controls")]
+validation::negative_control!(
+    the_stand_in_delivers_after_its_counted_delay,
+    "a source with no delay",
+    expected = "a job is delivered before its delay",
+    check_stand_in(0)
+);
+
+#[cfg(feature = "controls")]
+validation::negative_control!(
+    the_stand_in_is_deterministic_and_drops_what_is_cancelled,
+    "a cancelled job left in",
+    expected = "a cancelled job was delivered",
+    check_stand_in_log(false)
+);
+
+#[cfg(feature = "controls")]
+validation::negative_control!(
+    a_stand_in_tile_is_never_a_real_one,
+    "a stand-in key built as a real one",
+    expected = "a real tile is found under a stand-in's key",
+    check_keys_apart(Source::Real)
+);
+
+fn check_default_weights(settings: Settings) {
+    assert_eq!(
+        [
+            settings.w_visible,
+            settings.w_zoom,
+            settings.w_complexity,
+            settings.foveation.weight
+        ],
+        [10.0, 2.0, 3.0, 1.0],
+        "the weights are not the contract's 10, 2, 3, 1"
+    );
+    assert_eq!(
+        settings.focus_radius, 0.25,
+        "r_f is not a quarter of a view"
+    );
+    assert_eq!(
+        settings.max_drop, 2,
+        "the periphery drops at most two levels"
+    );
+}
+
+#[test]
+fn the_default_weights_are_the_contracts() {
+    check_default_weights(Settings::default());
+}
+
+#[cfg(feature = "controls")]
+validation::negative_control!(
+    the_default_weights_are_the_contracts,
+    "a weight changed from the contract's",
+    expected = "the weights are not the contract's",
+    check_default_weights(Settings {
+        w_complexity: 4.0,
+        ..Settings::default()
+    })
+);
+
+// --- Pins, cost, ancestors and the draw list -----------------------------------------------------------------------
+
+#[cfg(feature = "controls")]
+use super::cache::Fault;
+use super::draw::{draw_list, pin_draws, uv_of};
+
+fn tile_budget(n: usize, tiles: usize) -> usize {
+    tiles * n * n * size_of::<Outcome>()
+}
+
+fn check_pins(make: &dyn Fn(usize) -> TileCache) {
+    let n = 4;
+    let mut cache = make(tile_budget(n, 3));
+    let (baseline, ancestor) = (key_of(lvl(0, 0, 0), n), key_of(lvl(1, 0, 0), n));
+    assert!(cache.insert(baseline.clone(), outcomes_body(n)));
+    assert!(cache.insert(ancestor.clone(), outcomes_body(n)));
+    assert!(cache.pin(&baseline) && cache.pin(&ancestor));
+    for i in 0..1000 {
+        cache.insert(key_of(lvl(5, i, 0), n), outcomes_body(n));
+    }
+    assert!(
+        cache.contains(&baseline) && cache.contains(&ancestor),
+        "a pinned tile was evicted"
+    );
+    assert!(cache.bytes() <= tile_budget(n, 3), "the budget is past");
+    cache.unpin_all();
+    for i in 0..10 {
+        cache.insert(key_of(lvl(6, i, 0), n), outcomes_body(n));
+    }
+    assert!(
+        !cache.contains(&baseline),
+        "an unpinned tile outlived the inserts"
+    );
+}
+
+#[test]
+fn pinned_tiles_survive_the_inserts_that_evict_the_rest() {
+    check_pins(&TileCache::with_budget);
+}
+
+#[cfg(feature = "controls")]
+validation::negative_control!(
+    pinned_tiles_survive_the_inserts_that_evict_the_rest,
+    "a cache that evicts pinned tiles",
+    expected = "a pinned tile was evicted",
+    check_pins(&|b| TileCache::faulty(b, Fault::IgnorePins))
+);
+
+fn check_cost(make: &dyn Fn(usize) -> TileCache) {
+    let n = 4;
+    let mut cache = make(tile_budget(n, 3));
+    let dear = key_of(lvl(3, 0, 0), n);
+    assert!(cache.insert_costed(dear.clone(), outcomes_body(n), 10));
+    for i in 1..=3 {
+        assert!(cache.insert_costed(key_of(lvl(3, i, 0), n), outcomes_body(n), 1));
+    }
+    assert!(
+        cache.contains(&dear),
+        "the dear tile was evicted before cheap, newer ones"
+    );
+    // With equal costs it is the least recently used.
+    let mut plain = make(tile_budget(n, 3));
+    for i in 0..4 {
+        assert!(plain.insert(key_of(lvl(3, i, 0), n), outcomes_body(n)));
+    }
+    assert!(
+        !plain.contains(&key_of(lvl(3, 0, 0), n)),
+        "equal costs did not evict the least recently used"
+    );
+}
+
+#[test]
+fn a_dear_tile_outlives_cheaper_newer_ones() {
+    check_cost(&TileCache::with_budget);
+}
+
+#[cfg(feature = "controls")]
+validation::negative_control!(
+    a_dear_tile_outlives_cheaper_newer_ones,
+    "a cache that ignores cost",
+    expected = "the dear tile was evicted",
+    check_cost(&|b| TileCache::faulty(b, Fault::IgnoreCost))
+);
+
+type Nearest = dyn Fn(&TileCache, &TileKey) -> Option<QuadAddress>;
+
+fn check_nearest(nearest: &Nearest) {
+    let n = 4;
+    let mut cache = TileCache::default();
+    let cell = lvl(3, 5, 6);
+    let key = key_of(cell, n);
+    assert_eq!(nearest(&cache, &key), None, "an ancestor of nothing");
+    assert!(cache.insert(key_of(lvl(0, 0, 0), n), outcomes_body(n)));
+    assert_eq!(nearest(&cache, &key), Some(lvl(0, 0, 0)), "the root only");
+    assert!(cache.insert(key_of(lvl(2, 2, 3), n), outcomes_body(n)));
+    assert_eq!(
+        nearest(&cache, &key),
+        Some(lvl(2, 2, 3)),
+        "the parent is not the nearest"
+    );
+    assert!(cache.insert(key.clone(), outcomes_body(n)));
+    assert_eq!(
+        nearest(&cache, &key),
+        Some(lvl(2, 2, 3)),
+        "a cell is its own ancestor"
+    );
+}
+
+#[test]
+fn the_nearest_ancestor_is_the_finest_held_above_the_cell() {
+    check_nearest(&|c, k| c.nearest_ancestor(k).map(|(a, _)| a));
+}
+
+#[cfg(feature = "controls")]
+validation::negative_control!(
+    the_nearest_ancestor_is_the_finest_held_above_the_cell,
+    "the coarsest held ancestor",
+    expected = "the parent is not the nearest",
+    check_nearest(&|c, k| {
+        (0..=k.address.level - 1).find_map(|level| {
+            let a = k.address.ancestor_at(level)?;
+            c.contains(&TileKey {
+                address: a,
+                ..k.clone()
+            })
+            .then_some(a)
+        })
+    })
+);
+
+fn check_draw_list(order_stale_last: bool, whole_uv: bool) {
+    let n = 4;
+    let mut cache = TileCache::default();
+    let ancestor = lvl(1, 0, 0);
+    assert!(cache.insert(key_of(ancestor, n), outcomes_body(n)));
+    let held = lvl(3, 7, 7);
+    assert!(cache.insert(key_of(held, n), outcomes_body(n)));
+    let cells: Vec<QuadAddress> = ancestor
+        .children()
+        .expect("children")
+        .iter()
+        .flat_map(|c| c.children().expect("children"))
+        .collect();
+    let mut wanted = cells.clone();
+    wanted.push(held);
+    wanted.push(lvl(3, -9, -9));
+    let key = |a| key_of(a, n);
+    let mut draws = draw_list(&wanted, &cache, &key);
+    if order_stale_last {
+        draws.reverse();
+    }
+    assert_eq!(draws.len(), 17, "sixteen stale cells and the held one");
+    let first_fresh = draws.iter().position(|d| !d.stale).expect("a fresh draw");
+    assert!(
+        draws[first_fresh..].iter().all(|d| !d.stale) && first_fresh == 16,
+        "a stale draw is after a fresh one"
+    );
+    let fresh = draws[first_fresh];
+    assert_eq!(fresh.from, held);
+    assert_eq!(fresh.uv, [0.0, 0.0, 1.0, 1.0], "a held cell is drawn whole");
+    let mut area = 0.0;
+    for d in draws.iter().filter(|d| d.stale) {
+        let uv = if whole_uv { [0.0, 0.0, 1.0, 1.0] } else { d.uv };
+        assert_eq!(d.from, ancestor);
+        assert_eq!(
+            uv,
+            uv_of(d.cell, ancestor),
+            "a stale cell is not drawn from its place in the ancestor"
+        );
+        area += (uv[2] - uv[0]) * (uv[3] - uv[1]);
+    }
+    assert!(
+        (area - 1.0).abs() < 1e-12,
+        "the ancestor's parts do not tile it: {area}"
+    );
+}
+
+#[test]
+fn the_draw_list_draws_ancestors_stale_where_cells_are_missing() {
+    check_draw_list(false, false);
+}
+
+#[cfg(feature = "controls")]
+validation::negative_control!(
+    the_draw_list_draws_ancestors_stale_where_cells_are_missing,
+    "an ancestor drawn whole into every cell",
+    expected = "a stale cell is not drawn from its place",
+    check_draw_list(false, true)
+);
+
+#[test]
+fn stale_draws_go_before_fresh_ones() {
+    check_draw_list(false, false);
+    rejects("stale draws after the fresh ones", || {
+        check_draw_list(true, false)
+    });
+}
+
+#[cfg(feature = "controls")]
+validation::negative_control!(
+    stale_draws_go_before_fresh_ones,
+    "stale draws after the fresh ones",
+    expected = "a stale draw is after a fresh one",
+    check_draw_list(true, false)
+);
+
+type KeyOf<'a> = dyn Fn(QuadAddress) -> TileKey + 'a;
+type Pinner = dyn Fn(&[super::draw::Draw], &mut TileCache, &KeyOf<'_>);
+
+fn check_frame_pins(pin: &Pinner) {
+    let n = 4;
+    let mut cache = TileCache::default();
+    let (ancestor, held) = (lvl(1, 0, 0), lvl(3, 7, 7));
+    cache.insert(key_of(ancestor, n), outcomes_body(n));
+    cache.insert(key_of(held, n), outcomes_body(n));
+    cache.insert(key_of(lvl(4, 0, 0), n), outcomes_body(n));
+    let key = |a| key_of(a, n);
+    let draws = draw_list(&[lvl(3, 0, 0), held], &cache, &key);
+    pin(&draws, &mut cache, &key);
+    assert!(
+        cache.is_pinned(&key(ancestor)) && cache.is_pinned(&key(held)),
+        "a drawn tile is not pinned"
+    );
+    assert!(
+        !cache.is_pinned(&key(lvl(4, 0, 0))),
+        "an undrawn tile is pinned"
+    );
+}
+
+#[test]
+fn the_pins_of_a_frame_are_the_tiles_it_draws() {
+    check_frame_pins(&|d, c, k| pin_draws(d, c, k));
+}
+
+#[cfg(feature = "controls")]
+validation::negative_control!(
+    the_pins_of_a_frame_are_the_tiles_it_draws,
+    "a frame that pins nothing",
+    expected = "a drawn tile is not pinned",
+    check_frame_pins(&|_, cache, _| cache.unpin_all())
+);
+
+fn patterned(n: usize, base: u32) -> Body {
+    let outcomes = (0..n * n)
+        .map(|k| Outcome {
+            state: base + (k % n + n * (k / n)) as u32,
+            detail: 0,
+        })
+        .collect();
+    Body::Outcomes {
+        field: Field {
+            size: [n; 2],
+            outcomes,
+        },
+        why: FieldError::NoRecords,
+    }
+}
+
+fn check_fill(ignore_uv: bool) {
+    let n = 4;
+    let grid = Grid::covering([0.0, 0.0, 2.0, 1.0], 0, 99);
+    assert_eq!(grid.len(), 2, "two cells");
+    let (own, ancestor) = (patterned(n, 100), patterned(n, 200));
+    let quarter = [0.25, 0.5, 0.5, 0.75];
+    let uv = if ignore_uv {
+        [0.0, 0.0, 1.0, 1.0]
+    } else {
+        quarter
+    };
+    let picture = assemble_from(
+        &grid,
+        n,
+        &[Some((&own, [0.0, 0.0, 1.0, 1.0])), Some((&ancestor, uv))],
+    )
+    .expect("a picture");
+    let field = picture.field();
+    assert_eq!(field.size, [8, 4]);
+    for y in 0..n {
+        for x in 0..n {
+            assert_eq!(
+                field.outcomes[y * 8 + x].state,
+                100 + (x + n * y) as u32,
+                "the held cell is not its own tile at ({x}, {y})"
+            );
+            assert_eq!(
+                field.outcomes[y * 8 + n + x].state,
+                200 + (1 + n * 2) as u32,
+                "the filled cell is not the ancestor's texel (1, 2) at ({x}, {y})"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_cell_shown_from_an_ancestor_repeats_its_texels() {
+    check_fill(false);
+}
+
+#[cfg(feature = "controls")]
+validation::negative_control!(
+    a_cell_shown_from_an_ancestor_repeats_its_texels,
+    "the part's rectangle ignored",
+    expected = "the filled cell is not the ancestor's texel",
+    check_fill(true)
+);
+
+// ---- Reuse from the axes' repetition. ------------------------------------------------------------------------------
+//
+// Criteria, written before the first run:
+//
+// - The canonical address is read off the plane's axes. On the plane `z_α × z_β` with `q₂ = π·ê_β` the period of `v` is
+//   exactly one cell at level 0, so the cells `(0, 0, j)` for every `j` have the canonical address `(0, 0, 0)`, and at
+//   level 1 the cell `(i, j)` has `(i, j mod 2)`; a cell inside the first period is its own. On the plane with
+//   `q₂ = ê_β` the period `π` is no whole number of cells at any level 0..=30, and no cell has an image. Control: a
+//   period read as the next whole number of cells puts the cells of the second period in the first.
+// - A period copy equals the tile computed directly at the image address, on the latent plane at `N = 6`, levels 0 and
+//   1, images one and two periods on each side. The engine holds the plane at f32 (`field::latent`), so `q₂ = π` is
+//   `π(1 + ρ)` with `|ρ| ≤ 2⁻²⁴`, and the image's `z_β` is the canonical texel's plus `2kπ(1 + ρ)`, not `2kπ`: the copy
+//   is off by `δ = 2kπ·2⁻²⁴·2` (twice the half-ulp bound, `k` the periods between the two tiles) in `z_β`. The criteria: every
+//   one of the twelve f32 words of the `ICDescriptor` differs by at most `4δ·max(1, |word|)` plus 2 ulps; the outcome
+//   `(state, detail)` of a copy differs from the direct tile's on at most 5% of the texels. The bit-identical count, the
+//   largest difference against its bound and the outcome mismatches are printed. Control: a copy offset by one texel row.
+// - A pole crossing on the spherical shape sphere's real decode and march: the tile at the image address of level 1
+//   and 2 (rows past `t = 1` and below `t = 0`, columns inside and past the root) has each texel's decoded state, in
+//   f64, within 1e-9 of the canonical tile's texel the image names (rows reversed, columns half a period on), and each
+//   outcome equal where the narrowed records are bit-identical (at least 90% are). Controls: a straight copy of the
+//   canonical tile's rows, and the canonical tile without the half shift.
+// - At level 0 a pole crossing is no image (half a period is half a cell): the cell is its own canonical tile.
+// - The cache keys on the canonical address: the three cells `(0, 0, −1..=1)` of the latent plane ask for one tile, and
+//   the picture of the three held cells, the one tile stored, has the tile's block in each. Control: a key on the raw
+//   address asks for three.
+// - Copied pixels are repeats: a cell that is an image counts as `Count::Repeat`, which the area statistics do not
+//   count, and its own cell as a system; of the three cells, two are repeats. Control: every cell counted a system.
+
+use super::grid::{cell_bodies, count_of, is_reused, reused_cells};
+use super::repeat::{Image, Repeats};
+use crate::chart_authoring::Repetition;
+use crate::edge::area;
+use crate::edge::{Count, Resolved};
+use crate::field::{Marcher, Record};
+use crate::first_slice::{narrow, outcome as march_outcome, records, uniforms};
+use crate::first_slice::{HeggieRk4, Outcome as Fate};
+use kernel::chart::{ShapeMap, ShapeSphere};
+
+const PI: f64 = core::f64::consts::PI;
+const REUSE_HORIZON: f64 = 2.0;
+
+fn e_vec(k: usize, c: f64) -> [f64; 8] {
+    core::array::from_fn(|i| if i == k { c } else { 0.0 })
+}
+
+/// The plane `z_α × z_β` with `z_β = (2v − 1)·scale`: a period of `π/scale` in `v`.
+fn beta_plane(scale: f64) -> Plane {
+    Plane {
+        z0: [0.0; 8],
+        q1: e_vec(0, 1.0),
+        q2: e_vec(1, scale),
+    }
+}
+
+fn beta_anchor(scale: f64) -> SimConfig {
+    SimConfig {
+        plane: beta_plane(scale),
+        ..sim(REUSE_HORIZON)
+    }
+}
+
+fn at(level: i32, i: i32, j: i32) -> QuadAddress {
+    QuadAddress { level, i, j }
+}
+
+fn check_aligned(repeats: &Repeats) {
+    for j in -3..=4 {
+        assert_eq!(
+            repeats.image(at(0, 0, j)).canonical,
+            at(0, 0, 0),
+            "canonical: level 0, row {j}"
+        );
+    }
+    for (j, want) in [(-2, 0), (-1, 1), (0, 0), (1, 1), (2, 0), (3, 1), (4, 0)] {
+        assert_eq!(
+            repeats.image(at(1, 1, j)).canonical,
+            at(1, 1, want),
+            "canonical: level 1, row {j}"
+        );
+    }
+}
+
+#[test]
+fn reuse_canonical_address_from_the_axes() {
+    check_aligned(&Repeats::of_plane(&beta_plane(PI)));
+}
+
+validation::negative_control!(
+    reuse_canonical_address_from_the_axes,
+    "a plane whose axes do not repeat",
+    expected = "canonical: level 0",
+    check_aligned(&Repeats::none())
+);
+
+/// A third-body sim whose plane would repeat if it were the latent chart's.
+fn third_body_anchor() -> SimConfig {
+    let latent = beta_anchor(PI);
+    SimConfig {
+        chart: crate::contract::sim_config::Chart {
+            id: ChartId::third_body([1.0, 1.0, 1.0]).expect("positive masses"),
+            ..latent.chart
+        },
+        ..latent
+    }
+}
+
+fn check_no_repeats_off_the_latent_chart(repeats: &dyn Fn(&SimConfig) -> Repeats) {
+    let anchor = third_body_anchor();
+    let repeats = repeats(&anchor);
+    assert!(repeats.is_none(), "a third-body chart has latent repeats");
+    for address in [at(0, 0, 1), at(0, 0, -2), at(1, 1, 3), at(1, 0, -2)] {
+        assert_eq!(
+            repeats.image(address).canonical,
+            address,
+            "a third-body cell {address} has a canonical tile"
+        );
+    }
+}
+
+#[test]
+fn reuse_reads_the_chart_that_declares_it() {
+    // Criterion, written before the run: a third-body sim has no repetition and no reuse, at every call site; the
+    // same plane under the latent chart repeats.
+    check_no_repeats_off_the_latent_chart(&|s| Repeats::of_sim(s));
+    let anchor = third_body_anchor();
+    for address in [at(0, 0, 1), at(1, 1, 3)] {
+        assert!(!is_reused(&anchor, address), "reused: {address}");
+        let key = |a: QuadAddress| TileKey::new(&anchor, &Tile { address: a, n: 4 });
+        assert_ne!(key(address), key(at(0, 0, 0)), "keyed as another tile");
+    }
+    let grid = Grid::covering([0.0, -4.0, 1.0, 4.0], 0, 64);
+    assert_eq!(reused_cells(&grid, &anchor)[0], 0, "reused cells");
+    // The latent chart over the same plane does repeat: the property is not vacuous.
+    assert!(!Repeats::of_sim(&beta_anchor(PI)).is_none());
+    assert!(
+        reused_cells(&grid, &beta_anchor(PI))[0] > 0,
+        "no latent reuse"
+    );
+}
+
+validation::negative_control!(
+    reuse_reads_the_chart_that_declares_it,
+    "the chart check removed: the plane read as the latent chart's",
+    expected = "has latent repeats",
+    check_no_repeats_off_the_latent_chart(&|s| Repeats::of_plane(&s.plane))
+);
+
+fn check_misaligned(repeats: &dyn Fn(i32) -> Repeats) {
+    for level in 0..=30 {
+        for j in [-2, -1, 1, 2, 5] {
+            let a = at(level, 0, j);
+            assert_eq!(
+                repeats(level).image(a).canonical,
+                a,
+                "misaligned: the cell {a} of a period that is no whole number of cells has an image"
+            );
+        }
+    }
+}
+
+#[test]
+fn reuse_refuses_a_period_off_the_lattice() {
+    let plane = beta_plane(1.0);
+    check_misaligned(&|_| Repeats::of_plane(&plane));
+}
+
+validation::negative_control!(
+    reuse_refuses_a_period_off_the_lattice,
+    "the period rounded up to a whole number of cells",
+    expected = "misaligned:",
+    check_misaligned(&|level| {
+        let cells = (PI * (1u64 << level) as f64).ceil();
+        Repeats::new([
+            Repetition::none(),
+            Repetition::periodic(cells / (1u64 << level) as f64),
+        ])
+    })
+);
+
+/// The index of `rho_angle` among [`ic_of`]'s words.
+const RHO_ANGLE: usize = 7;
+
+/// The twelve f32 words of a record's `ICDescriptor`.
+fn ic_of(r: &Record) -> [f32; 12] {
+    let i = &r.ic;
+    [
+        i.m0,
+        i.m1,
+        i.m2,
+        i.q_mass,
+        i.rho_mag,
+        i.lambda_mag,
+        i.rho_ratio,
+        i.rho_angle,
+        i.K_0,
+        i.V_0,
+        i.virial_ratio,
+        i.r_min_pair_0,
+    ]
+}
+
+fn stored_tile(anchor: &SimConfig, address: QuadAddress, n: usize) -> Stored {
+    let tile = Tile { address, n };
+    Cpu.stored(&tile.sim(anchor), tile.size()).expect("a tile")
+}
+
+/// What a period copy is compared on, over every image tile.
+#[derive(Debug, Default)]
+struct Measured {
+    texels: usize,
+    identical: usize,
+    /// The largest difference over its bound.
+    worst_ratio: f64,
+    fate_mismatches: usize,
+}
+
+fn compare_period(image_of: &dyn Fn(&Repeats, QuadAddress) -> Image, shift_rows: bool) -> Measured {
+    let (n, anchor) = (6, beta_anchor(PI));
+    let repeats = Repeats::of_plane(&anchor.plane);
+    let mut m = Measured::default();
+    for address in [
+        at(0, 0, -2),
+        at(0, 0, -1),
+        at(0, 0, 1),
+        at(0, 0, 2),
+        at(1, 0, 2),
+        at(1, 1, 3),
+        at(1, 1, -1),
+        at(1, 0, -2),
+    ] {
+        let image = image_of(&repeats, address);
+        let direct = stored_tile(&anchor, address, n);
+        let source = stored_tile(&anchor, image.canonical, n);
+        let Body::Stored(copy) = image.apply(&Body::Stored(source), n) else {
+            panic!("a stored tile copies to a stored tile");
+        };
+        // The periods between the two tiles, in cells over the period's.
+        let side = f64::from(address.level);
+        let periods = ((address.j - image.canonical.j) as f64 / 2f64.powf(side))
+            .abs()
+            .max(1.0);
+        let delta = 2.0 * periods * PI * 2f64.powi(-24) * 2.0;
+        for k in 0..n * n {
+            // A copy offset by one texel row, for the control.
+            let k_copy = if shift_rows { (k + n) % (n * n) } else { k };
+            let (a, b) = (ic_of(&direct.records[k]), ic_of(&copy.records[k_copy]));
+            let mut identical = true;
+            for (w, (x, y)) in a.iter().zip(&b).enumerate() {
+                let mut gap = f64::from((x - y).abs());
+                // `ρ`'s angle is read modulo 2π: a direction on the cut is `0` in one tile and `2π − ε` in the other.
+                if w == RHO_ANGLE {
+                    gap = gap.min((2.0 * PI - gap).abs());
+                }
+                let size = f64::from(x.abs()).max(1.0);
+                let bound = (4.0 * delta + 2.0 * f64::from(f32::EPSILON)) * size;
+                identical &= x == y;
+                m.worst_ratio = m.worst_ratio.max(gap / bound);
+                assert!(
+                    gap <= bound,
+                    "period: texel {k} of {address} (copy of {}) differs by {gap:e} in word {w}, bound {bound:e}",
+                    image.canonical
+                );
+            }
+            m.texels += 1;
+            m.identical += usize::from(identical);
+            m.fate_mismatches +=
+                usize::from(direct.field.outcomes[k] != copy.field.outcomes[k_copy]);
+        }
+    }
+    assert!(
+        m.fate_mismatches * 20 <= m.texels,
+        "period: {} of {} outcomes differ",
+        m.fate_mismatches,
+        m.texels
+    );
+    m
+}
+
+#[test]
+fn reuse_period_copy_equals_the_direct_tile() {
+    let m = compare_period(&|r, a| r.image(a), false);
+    println!("period copy: {m:?}");
+}
+
+validation::negative_control!(
+    reuse_period_copy_equals_the_direct_tile,
+    "a copy offset by one texel row",
+    expected = "period:",
+    {
+        compare_period(&|r, a| r.image(a), true);
+    }
+);
+
+/// The repeat tiles compared with their sources on whole records, and the counts of what differs.
+#[derive(Debug, Default)]
+struct Equal {
+    samples: usize,
+    unequal: usize,
+    /// The largest difference over the word's own size, over every word of every unequal record.
+    worst: f64,
+    /// Where the first one is.
+    first: Option<String>,
+}
+
+/// Every sample of each repeat tile decoded and marched on its own, against the same sample of its canonical tile:
+/// each record equal bit for bit (`Record`'s own `==`: `SimState`, word and `ICDescriptor`), the outcomes equal.
+/// `marcher` is the march a tile's samples take.
+fn compare_repeat_tiles(
+    marcher: &dyn Fn(&SimConfig, [usize; 2]) -> Marcher,
+    scales: &[f64],
+) -> Equal {
+    let n = 4;
+    let mut e = Equal::default();
+    for &scale in scales {
+        let anchor = beta_anchor(scale);
+        let repeats = Repeats::of_plane(&anchor.plane);
+        // Rows past the first period, below and above, at levels 2 and 3, across the whole of two periods.
+        for level in [2, 3] {
+            for j in -9..=9 {
+                let address = at(level, 1, j);
+                let image = repeats.image(address);
+                if image.canonical == address {
+                    continue;
+                }
+                let tile = |a: QuadAddress| {
+                    let t = Tile { address: a, n };
+                    let sim = t.sim(&anchor);
+                    let m = marcher(&sim, t.size());
+                    (0..n * n)
+                        .map(|i| m.sample(i).expect("a sample"))
+                        .collect::<Vec<_>>()
+                };
+                let (own, source) = (tile(address), tile(image.canonical));
+                for (i, (a, b)) in own.iter().zip(&source).enumerate() {
+                    e.samples += 1;
+                    if a != b {
+                        e.unequal += 1;
+                        let (x, y) = (ic_of(&a.1), ic_of(&b.1));
+                        for (p, q) in x.iter().zip(&y) {
+                            e.worst = e
+                                .worst
+                                .max(f64::from((p - q).abs()) / f64::from(p.abs()).max(1.0));
+                        }
+                        e.first.get_or_insert_with(|| {
+                            format!(
+                                "scale {scale:.4}, {address} sample {i} against {}",
+                                image.canonical
+                            )
+                        });
+                    }
+                }
+            }
+        }
+    }
+    e
+}
+
+fn reduced_march(sim: &SimConfig, size: [usize; 2]) -> Marcher {
+    Marcher::new(sim, size, false).expect("a march")
+}
+
+const PERIOD_SCALES: [f64; 3] = [PI, 2.0 * PI, 4.0 * PI];
+
+#[test]
+fn reuse_reduction_makes_a_repeat_decode_bit_equal() {
+    let e = compare_repeat_tiles(&reduced_march, &PERIOD_SCALES);
+    assert!(e.samples > 0, "no repeat tile was compared");
+    assert_eq!(
+        e.unequal, 0,
+        "reduced: {} of {} samples differ from their source, first {:?}",
+        e.unequal, e.samples, e.first
+    );
+}
+
+validation::negative_control!(
+    reuse_reduction_makes_a_repeat_decode_bit_equal,
+    "a decode at the sample's own coordinate, with no reduction",
+    expected = "reduced:",
+    {
+        let e = compare_repeat_tiles(&|s, n| reduced_march(s, n).unreduced(), &PERIOD_SCALES);
+        println!(
+            "unreduced: {} of {} samples differ, worst relative word difference {:e}, first {:?}",
+            e.unequal, e.samples, e.worst, e.first
+        );
+        assert_eq!(
+            e.unequal, 0,
+            "reduced: {} of {} samples differ from their source",
+            e.unequal, e.samples
+        );
+    }
+);
+
+/// The shape sphere under the spherical map at f64: the identity at a pole holds to the rounding of `π`, so the chart
+/// is held at the width the comparison is made at (at f32 the copy is off by the f32 `π`'s own error, 5e-8).
+fn sphere_f64() -> ShapeSphere<f64> {
+    ShapeSphere {
+        map: ShapeMap::Spherical,
+        n0: [0.0, 0.6, 0.8],
+        e1: [1.0, 0.0, 0.0],
+        e2: [0.0, -0.8, 0.6],
+        scale: 1.0,
+        inertia: 1.0,
+        phase: 0.3,
+        z_mass: [0.2, -0.4],
+        z_mom: [0.1, -0.2, 0.3, 0.4],
+    }
+}
+
+/// The spherical shape sphere's samples of the tile `address`: each texel's decoded state at f64, its narrowed record
+/// words and its outcome.
+fn sphere_tile(address: QuadAddress, n: usize) -> Vec<(Vec<f64>, Vec<u32>, Fate)> {
+    let tile = Tile { address, n };
+    let chart = sphere_f64();
+    let key = uniforms(REUSE_HORIZON).expect("a horizon");
+    (0..n * n)
+        .map(|k| {
+            let [u, v] = tile.sample(k % n, k / n);
+            let ic = kernel::chart::Chart::decode::<kernel::generated::links::Defaults, f64>(
+                &chart, u, v,
+            )
+            .ic;
+            let words = records(core::slice::from_ref(&ic));
+            let state =
+                ic.m.iter()
+                    .copied()
+                    .chain(ic.r.iter().flatten().copied())
+                    .chain(ic.p.iter().flatten().copied())
+                    .collect();
+            (state, words, march_outcome::<HeggieRk4>(&narrow(&ic), &key))
+        })
+        .collect()
+}
+
+/// The pole-crossing image `modify` makes of the cell `address` against the tile computed directly there.
+fn compare_pole(modify: &dyn Fn(QuadAddress, Image) -> Image) -> (usize, usize) {
+    let n = 5;
+    let poles = Repeats::new(Repetition::shape_sphere(ShapeMap::Spherical));
+    let (mut texels, mut identical) = (0, 0);
+    for address in [
+        at(1, 0, 2),
+        at(1, 1, 2),
+        at(1, 0, 3),
+        at(1, 1, -1),
+        at(2, 3, 5),
+        at(2, 1, -2),
+        at(2, 0, 7),
+    ] {
+        let image = modify(address, poles.image(address));
+        let direct = sphere_tile(address, n);
+        let source = sphere_tile(image.canonical, n);
+        for (k, own) in direct.iter().enumerate() {
+            let (x, y) = image.source(k % n, k / n, n);
+            let from = &source[y * n + x];
+            let gap = own
+                .0
+                .iter()
+                .zip(&from.0)
+                .map(|(a, b)| (a - b).abs())
+                .fold(0.0, f64::max);
+            assert!(
+                gap <= 1e-9,
+                "pole: texel {k} of {address} differs from {}'s ({x}, {y}) by {gap:e}",
+                image.canonical
+            );
+            texels += 1;
+            if own.1 == from.1 {
+                identical += 1;
+                assert_eq!(
+                    own.2, from.2,
+                    "pole: texel {k} of {address}: the outcomes differ where the records are bit-identical"
+                );
+            }
+        }
+    }
+    (texels, identical)
+}
+
+#[test]
+fn reuse_pole_crossing_reverses_rows_and_shifts_half_a_period() {
+    let (texels, identical) = compare_pole(&|_, i| i);
+    println!("pole crossing: {identical} of {texels} texels bit-identical");
+    assert!(
+        identical * 10 >= texels * 9,
+        "pole: only {identical} of {texels} texels bit-identical"
+    );
+}
+
+validation::negative_control!(
+    reuse_pole_crossing_reverses_rows_and_shifts_half_a_period,
+    "a straight copy of the rows",
+    expected = "pole:",
+    {
+        compare_pole(&|_, i| Image {
+            reverse: [false; 2],
+            ..i
+        });
+    }
+);
+
+#[test]
+fn reuse_pole_crossing_shifts_half_a_period() {
+    compare_pole(&|_, i| i);
+}
+
+validation::negative_control!(
+    reuse_pole_crossing_shifts_half_a_period,
+    "the half shift dropped",
+    expected = "pole:",
+    {
+        compare_pole(&|a, i| Image {
+            canonical: QuadAddress {
+                i: a.i,
+                ..i.canonical
+            },
+            ..i
+        });
+    }
+);
+
+#[test]
+fn reuse_pole_crossing_needs_whole_cells() {
+    let poles = Repeats::new(Repetition::shape_sphere(ShapeMap::Spherical));
+    // Level 0: half a period of θ is half a cell, so a cell across a pole is its own tile.
+    for j in [-2, -1, 1, 2] {
+        let a = at(0, 0, j);
+        assert_eq!(poles.image(a).canonical, a, "half shift: {a} has an image");
+    }
+    // Level 1: the cell `(i, 2)` past `t = 1` is `(i + 1, 1)` read backwards.
+    let image = poles.image(at(1, 0, 2));
+    assert_eq!(image.canonical, at(1, 1, 1), "half shift: level 1");
+    assert_eq!(image.reverse, [false, true]);
+}
+
+validation::negative_control!(
+    reuse_pole_crossing_needs_whole_cells,
+    "a repeat with no partner period",
+    expected = "half shift:",
+    {
+        let no_partner = Repeats::new([Repetition::none(), Repetition::pole_crossing(0.0, 1.0)]);
+        let image = no_partner.image(at(1, 0, 2));
+        assert_eq!(image.canonical, at(1, 1, 1), "half shift: level 1");
+    }
+);
+
+#[test]
+fn reuse_cache_key_is_the_canonical_address() {
+    let (n, anchor) = (4, beta_anchor(PI));
+    let order = [at(0, 0, 0), at(0, 0, 1), at(0, 0, -1)];
+    let mut cache = TileCache::default();
+    let todo = missing(&order, &anchor, n, &cache);
+    assert_eq!(
+        todo.len(),
+        1,
+        "reuse: the three cells ask for {} tiles",
+        todo.len()
+    );
+    assert_eq!(todo[0].0.address, at(0, 0, 0));
+    let body = Body::Stored(stored_tile(&anchor, at(0, 0, 0), n));
+    assert!(cache.insert(todo[0].1.clone(), body.clone()));
+    assert!(missing(&order, &anchor, n, &cache).is_empty());
+    let grid = Grid {
+        level: 0,
+        first: [0, -1],
+        across: [1, 3],
+    };
+    let held = cell_bodies(&grid, &anchor, n, &cache);
+    assert!(held.iter().all(Option::is_some), "reuse: a cell is blank");
+    let refs: Vec<Option<&Body>> = held.iter().map(|b| b.as_deref()).collect();
+    let Some(Body::Stored(picture)) = assemble(&grid, n, &refs) else {
+        panic!("no picture")
+    };
+    let Body::Stored(tile) = body else {
+        panic!("stored")
+    };
+    for block in 0..3 {
+        assert_eq!(
+            picture.field.outcomes[block * n * n..(block + 1) * n * n],
+            tile.field.outcomes[..],
+            "reuse: block {block} is not the tile's"
+        );
+    }
+}
+
+validation::negative_control!(
+    reuse_cache_key_is_the_canonical_address,
+    "keys on the raw address",
+    expected = "reuse: the three cells ask for 3 tiles",
+    {
+        let (n, anchor) = (4, beta_anchor(PI));
+        let order = [at(0, 0, 0), at(0, 0, 1), at(0, 0, -1)];
+        let cache = TileCache::default();
+        let todo: Vec<_> = order
+            .iter()
+            .map(|&address| TileKey {
+                sim: {
+                    let mut s = anchor.clone();
+                    s.chart.window = Window::SQUARE;
+                    s
+                },
+                address,
+                n,
+                source: Source::Real,
+            })
+            .filter(|key| !cache.contains(key))
+            .collect();
+        assert_eq!(
+            todo.len(),
+            1,
+            "reuse: the three cells ask for {} tiles",
+            todo.len()
+        );
+    }
+);
+
+fn check_counts(count: &dyn Fn(&SimConfig, QuadAddress) -> Count) {
+    let anchor = beta_anchor(PI);
+    let grid = Grid {
+        level: 0,
+        first: [0, -1],
+        across: [1, 3],
+    };
+    let systems = grid
+        .cells()
+        .into_iter()
+        .filter(|&a| {
+            let r = Resolved {
+                count: count(&anchor, a),
+                ..Resolved::own([0.5, 0.5])
+            };
+            area::count(&r, false, true) == kernel::chart::energy::Count::System
+        })
+        .count();
+    assert_eq!(systems, 1, "counts: {systems} of 3 cells count as systems");
+    assert_eq!(
+        reused_cells(&grid, &anchor),
+        [2, 1],
+        "counts: the reused cells"
+    );
+}
+
+#[test]
+fn reuse_copied_pixels_are_repeats() {
+    check_counts(&count_of);
+}
+
+validation::negative_control!(
+    reuse_copied_pixels_are_repeats,
+    "every cell counted a system",
+    expected = "counts:",
+    check_counts(&|_, _| Count::System)
+);
+
+// --- Motion --------------------------------------------------------------------------------------------------------
+
+use super::motion::{coarse_cover, prefetch_rect, Motion, MotionSettings};
+
+fn check_gesture(settings: MotionSettings) {
+    let mut motion = Motion::new(settings);
+    let view = [0.0, 0.0, 1.0, 1.0];
+    assert!(
+        !motion.observe(0.0, view).moving,
+        "a camera not yet seen is at rest"
+    );
+    let g = motion.observe(0.1, [0.1, 0.0, 1.1, 1.0]);
+    assert!(g.moving, "a view that changed is not in a gesture");
+    assert!(
+        (g.velocity[0] - 1.0).abs() < 1e-9 && g.velocity[1] == 0.0,
+        "the velocity is a tenth of a view in a tenth of a second"
+    );
+    let held = [0.1, 0.0, 1.1, 1.0];
+    assert!(
+        motion.observe(0.1 + settings.debounce * 0.5, held).moving,
+        "the gesture ended before the debounce"
+    );
+    let rested = motion.observe(0.1 + settings.debounce * 1.5, held);
+    assert!(!rested.moving, "the gesture never ended");
+    assert_eq!(rested.velocity, [0.0; 2], "a rested view has a velocity");
+}
+
+#[test]
+fn a_gesture_lasts_until_the_view_holds_still_for_the_debounce() {
+    check_gesture(MotionSettings::default());
+}
+
+#[cfg(feature = "controls")]
+validation::negative_control!(
+    a_gesture_lasts_until_the_view_holds_still_for_the_debounce,
+    "no debounce",
+    expected = "a view that changed is not in a gesture",
+    check_gesture(MotionSettings {
+        debounce: 0.0,
+        ..MotionSettings::default()
+    })
+);
+
+fn check_cover(offset: i32) {
+    let cells: Vec<QuadAddress> = (0..4)
+        .flat_map(|j| (0..4).map(move |i| lvl(2, i, j)))
+        .collect();
+    let cover = coarse_cover(&cells, offset);
+    assert_eq!(
+        cover,
+        vec![lvl(0, 0, 0)],
+        "sixteen level-2 cells are one root's cover two levels up"
+    );
+    let finer = coarse_cover(&cells, 1);
+    assert_eq!(finer.len(), 4, "one level up is a quarter of the cells");
+    assert!(
+        finer.iter().all(|c| c.level == 1),
+        "the cover is of the level asked for"
+    );
+}
+
+#[test]
+fn the_cover_in_motion_is_the_cells_ancestors_each_once() {
+    check_cover(2);
+}
+
+#[cfg(feature = "controls")]
+validation::negative_control!(
+    the_cover_in_motion_is_the_cells_ancestors_each_once,
+    "no levels up",
+    expected = "sixteen level-2 cells are one root's cover two levels up",
+    check_cover(0)
+);
+
+fn check_prefetch(lookahead: f64) {
+    let view = [0.0, 0.0, 1.0, 1.0];
+    let ahead = prefetch_rect(view, [2.0, -1.0], lookahead, 2.0);
+    assert_eq!(
+        ahead,
+        [0.0, -0.5, 1.0 + 1.0, 1.0],
+        "the view reaches along its velocity and no further behind"
+    );
+    assert_eq!(
+        prefetch_rect(view, [0.0; 2], lookahead, 2.0),
+        view,
+        "a view at rest is its own prefetch"
+    );
+}
+
+#[test]
+fn the_prefetch_reaches_along_the_velocity() {
+    check_prefetch(0.5);
+}
+
+#[cfg(feature = "controls")]
+validation::negative_control!(
+    the_prefetch_reaches_along_the_velocity,
+    "no look ahead",
+    expected = "the view reaches along its velocity and no further behind",
+    check_prefetch(0.0)
+);
+
+fn check_instant_pair(min_interval: f64) {
+    let mut motion = Motion::new(MotionSettings {
+        min_interval,
+        ..MotionSettings::default()
+    });
+    motion.observe(0.0, [0.0, 0.0, 1.0, 1.0]);
+    let first = motion.observe(0.1, [0.1, 0.0, 1.1, 1.0]);
+    assert!(
+        (first.velocity[0] - 1.0).abs() < 1e-12,
+        "a tenth of a unit in a tenth of a second is one unit a second"
+    );
+    // The view changes again at the same instant: that is no velocity, and the last one stands.
+    let again = motion.observe(0.1, [0.2, 0.0, 1.2, 1.0]);
+    assert!(again.moving, "the change is still a gesture");
+    assert_eq!(
+        again.velocity, first.velocity,
+        "two views at one instant give no runaway velocity"
+    );
+}
+
+#[test]
+fn two_views_at_one_instant_give_no_velocity() {
+    check_instant_pair(MotionSettings::default().min_interval);
+}
+
+#[cfg(feature = "controls")]
+validation::negative_control!(
+    two_views_at_one_instant_give_no_velocity,
+    "every interval gives a velocity",
+    expected = "two views at one instant give no runaway velocity",
+    check_instant_pair(0.0)
+);
+
+fn check_reach(reach: f64) {
+    let view = [0.0, 0.0, 1.0, 1.0];
+    let ahead = prefetch_rect(view, [1e6, -1e6], 0.5, reach);
+    assert_eq!(
+        ahead,
+        [0.0, -2.0, 3.0, 1.0],
+        "the prefetch reaches two view widths at most"
+    );
+}
+
+#[test]
+fn the_prefetch_stays_within_a_few_view_widths() {
+    check_reach(MotionSettings::default().reach);
+}
+
+#[cfg(feature = "controls")]
+validation::negative_control!(
+    the_prefetch_stays_within_a_few_view_widths,
+    "no reach limit",
+    expected = "the prefetch reaches two view widths at most",
+    check_reach(f64::INFINITY)
+);
+
+// ---- The free-fall plane's tiles. ----------------------------------------------------------------------------------
+//
+// Pass criteria, written before the run. The anchor is the free-fall preset at masses 3:4:5, its window the preset's
+// ±1.5 about the origin.
+// - **The tile is a cell of the anchor's window.** For every texel of the root and of two finer cells, the (ξ, η) the
+//   tile's window gives at the texel's quad UV equals the anchor window's point at the texel's plane point, within
+//   1e-12; the root tile's window is the anchor's bit for bit. Control: the tile's window is the cell's own
+//   rectangle on the unit square (the window every other chart's tile takes), which samples (ξ, η) ∈ [0, 1]².
+// - **Two windows are two keys.** Anchors that differ only in their window have different tile keys on this chart.
+//   Control: a key that resets the window to the unit square gives the two anchors one key.
+// - **The key keeps the user's masses bit for bit.** The tile's sim key and the cache key carry the anchor's
+//   `ChartId` exactly. Control: the id rebuilt from the held f32 chart, which normalises the widened f32 masses again
+//   and drifts from the f64 key at 3:4:5.
+
+fn free_fall_anchor() -> SimConfig {
+    use crate::outcome_presets::{masses_edit, Preset};
+    let base = Preset::FreeFall.sim();
+    let Some(crate::contract::set_field::SimField::Chart(chart)) =
+        masses_edit(&base, [3.0, 4.0, 5.0])
+    else {
+        panic!("3:4:5 is a valid ratio");
+    };
+    SimConfig { chart, ..base }
+}
+
+fn free_fall_cells() -> [QuadAddress; 3] {
+    [
+        QuadAddress::root(),
+        QuadAddress {
+            level: 1,
+            i: 0,
+            j: 1,
+        },
+        QuadAddress {
+            level: 3,
+            i: 5,
+            j: 2,
+        },
+    ]
+}
+
+fn check_tile_is_a_cell(cell_alone: bool) {
+    let anchor = free_fall_anchor();
+    assert_eq!(
+        anchor.chart.window,
+        Window {
+            centre: [0.0; 2],
+            half: [1.5; 2]
+        },
+        "the preset's window moved"
+    );
+    for address in free_fall_cells() {
+        let tile = Tile { address, n: 4 };
+        let window = if cell_alone {
+            address.window()
+        } else {
+            tile.sim(&anchor).chart.window
+        };
+        if address == QuadAddress::root() && !cell_alone {
+            assert_eq!(
+                window, anchor.chart.window,
+                "the root tile is not the anchor's window"
+            );
+        }
+        for (x, y) in [(0, 0), (1, 2), (3, 3)] {
+            let uv = tile.texel_uv(x, y);
+            let got = window.at(uv[0], uv[1]);
+            let want = anchor
+                .chart
+                .window
+                .at(tile.sample(x, y)[0], tile.sample(x, y)[1]);
+            assert!(
+                (got[0] - want[0]).abs() < 1e-12 && (got[1] - want[1]).abs() < 1e-12,
+                "the tile {address:?} samples {got:?} at texel ({x}, {y}), not the anchor window's {want:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_free_fall_tile_is_a_cell_of_the_anchors_window() {
+    check_tile_is_a_cell(false);
+}
+
+validation::negative_control!(
+    a_free_fall_tile_is_a_cell_of_the_anchors_window,
+    "the tile's window is the cell's own rectangle on the unit square",
+    expected = "not the anchor window's",
+    check_tile_is_a_cell(true)
+);
+
+fn check_window_in_key(reset: bool) {
+    let a = free_fall_anchor();
+    let mut b = a.clone();
+    b.chart.window.half = [0.75; 2];
+    let tile = Tile::root(4);
+    let key = |s: &SimConfig| {
+        let mut k = TileKey::new(s, &tile);
+        if reset {
+            k.sim.chart.window = Window::SQUARE;
+        }
+        k
+    };
+    assert_ne!(key(&a), key(&b), "two free-fall windows share one tile key");
+}
+
+#[test]
+fn free_fall_windows_are_separate_tile_keys() {
+    check_window_in_key(false);
+}
+
+validation::negative_control!(
+    free_fall_windows_are_separate_tile_keys,
+    "a key that resets the window",
+    expected = "share one tile key",
+    check_window_in_key(true)
+);
+
+fn check_masses_kept(rebuild_from_f32: bool) {
+    use crate::first_slice::SliceChart;
+    let anchor = free_fall_anchor();
+    let ChartId::ThirdBody { masses } = anchor.chart.id else {
+        panic!("the anchor is not on the free-fall plane");
+    };
+    for address in free_fall_cells() {
+        let tile = Tile { address, n: 4 };
+        let mut sim = tile.sim(&anchor);
+        if rebuild_from_f32 {
+            sim.chart.id = crate::field::chart::third_body(masses).id();
+        }
+        let key = TileKey::new(&anchor, &tile);
+        for id in [sim.chart.id, key.sim.chart.id] {
+            let ChartId::ThirdBody { masses: got } = id else {
+                panic!("the tile left the free-fall plane");
+            };
+            assert_eq!(
+                got.map(f64::to_bits),
+                masses.map(f64::to_bits),
+                "the tile's masses are not the user's"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_free_fall_tile_keeps_the_users_masses_bit_for_bit() {
+    check_masses_kept(false);
+}
+
+validation::negative_control!(
+    a_free_fall_tile_keeps_the_users_masses_bit_for_bit,
+    "the id rebuilt from the held f32 chart",
+    expected = "the tile's masses are not the user's",
+    check_masses_kept(true)
 );

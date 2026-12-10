@@ -6,8 +6,10 @@
     "BurrauThetaLz": "ic=88d515073ba366d1",
     "EuclidPlane": "ic=2b0d90da2041d504",
     "InvariantLK": "ic=00dfaf51a92e24f7",
+    "JacobiAc": "ic=6cb1ca652426b298",
     "MassSimplex": "ic=8837ff219b1d340f",
-    "PrincipiaII": "ic=dbff298d43951998"
+    "PrincipiaII": "ic=dbff298d43951998",
+    "ThirdBody": "ic=c92bf1bd0895d5bb"
   },
   "command": "PRINCIPIA_BLESS_REGISTRY_BASELINE=1 cargo test -p engine --test goldens registry_baseline::",
   "what": "The kernel charts digest.json holds no case of, recorded from today's code before the primitive registry (TASK-M2-66): each chart's decoded states at path_support's 3 x 3 probe of the unit square, FNV-1a 64 (crates/engine/tests/registry_baseline.rs)."

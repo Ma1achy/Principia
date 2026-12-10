@@ -84,6 +84,11 @@ impl<P: Copy> Chart for Latent<P> {
         }
     }
 
+    /// Both axes continue the formula `z₀ + (2s−1)q₁ + (2t−1)q₂`.
+    fn axis_extension(&self) -> [crate::chart::energy::Sides; 2] {
+        [crate::chart::energy::Sides::both(crate::chart::energy::ExtensionType::Affine); 2]
+    }
+
     fn name(&self) -> &str {
         "Latent"
     }

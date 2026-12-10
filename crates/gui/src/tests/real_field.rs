@@ -247,7 +247,7 @@ fn check_capture(computed: &[SimConfig], shown: &SimConfig) {
 #[test]
 fn the_capture_shoots_the_origin_slice() {
     let backend = Recording::default();
-    let (mut side, _canvas) = open_capture(&backend, [1, 1]).expect("the capture's side");
+    let (mut side, _canvas) = open_capture(&backend, [1, 1], None).expect("the capture's side");
     let computed = backend.0.lock().expect("the record's lock").clone();
     let shown = side.engine().snapshot().sim;
     check_capture(&computed, &shown);
@@ -287,7 +287,9 @@ fn check_refused_horizon_shown(t: f64) {
 
     let (sim, render) = start();
     let start = sim.horizon.t;
-    let side = RealSide::new(sim, render).following_stepped(crate::real::stepped::Stepped::new());
+    let side = RealSide::new(sim, render)
+        .following(crate::real::paced::Paced::new())
+        .tracing_hover_inline();
     let mut app = App::new(side, FORMAT);
     let mut h = headless();
     let set = |app: &mut App<RealSide>, t: f64| {
@@ -405,6 +407,32 @@ mod tile_screen {
         });
     }
 
+    /// The level follows the view's size on screen. Pass criteria, written before the run: the root as large as the figure (the
+    /// start view) stays at level 0 whatever the figure's size, the band being 0.5 to 2.5 figures; a view of `[0, 0, 0.1, 0.5]` in a 1000 × 500 px figure shows
+    /// the root 10000 px across on its tighter axis (x), so its tile sizes at level 3, 1250 px in a band of 500 to 2500; a figure with no size
+    /// keeps the level.
+    fn check_level(root_px: &dyn Fn([f64; 4], [f64; 2]) -> f64) {
+        use crate::real::tile::tile_band;
+        let level =
+            |rect, px, before| engine::tile::level_for(root_px(rect, px), tile_band(px), before);
+        assert_eq!(level([0.0, 0.0, 1.0, 1.0], [1000.0, 1000.0], None), 0);
+        assert_eq!(level([0.0, 0.0, 1.0, 1.0], [48.0, 32.0], None), 0);
+        assert_eq!(level([0.0, 0.0, 0.1, 0.5], [1000.0, 500.0], None), 3);
+        assert_eq!(level([0.0, 0.0, 1.0, 1.0], [0.0, 0.0], Some(2)), 2);
+    }
+
+    #[test]
+    fn the_level_is_chosen_from_the_view_on_screen() {
+        check_level(&crate::real::tile::root_px);
+        rejects("the smaller axis's scale", || {
+            check_level(&|r, px| {
+                let a = px[0] / (r[2] - r[0]);
+                let b = px[1] / (r[3] - r[1]);
+                a.min(b)
+            })
+        });
+    }
+
     type ToTexel = dyn Fn([f64; 2], &ViewMap, &Tile) -> Option<[usize; 2]>;
 
     fn check_texel_chain(to_texel: &ToTexel) {
@@ -488,6 +516,7 @@ mod tile_screen {
                 address: QuadAddress::root(),
                 state,
             }],
+            level: 0,
             n,
             cache: Default::default(),
         };
@@ -519,7 +548,7 @@ mod tile_screen {
             "0/0/0 · from cache"
         );
         assert!(summary(&overlay(32, TileState::Computed), 10.0, 1.0)
-            .starts_with("1 tiles of 32×32 texels · 10.0 px/texel"));
+            .starts_with("1 tiles of 32×32 texels · level 0 · 10.0 px/texel"));
         rejects("a grid at 1.25 px a texel", || {
             assert_eq!(lines(256), (255, 255), "the grid of 256 texels")
         });
@@ -529,6 +558,150 @@ mod tile_screen {
                 "0/0/0 · from cache"
             )
         });
+    }
+}
+
+/// The tile lines are the line engine's. Pass criteria, written before the run: with "tile bounds" on, the overlay's
+/// lines (two tiles of 8 texels in a 400 × 200 window, the second half off the figure) come out of the engine's `build`
+/// as meshes, the texel grid's lines inside the figure (7 each way in the first tile) and a closed border of each, and labels reading each tile's address and state; with it
+/// off there are no lines; the part drawn by egui (the summary readout) puts no stroked line or rectangle on the
+/// screen. Each check also runs on an input it must reject.
+mod tile_lines {
+    use super::rejects;
+    use crate::explore::tile_overlay::{
+        grid_lines, paint_summary, requests, screen_rect, tile_label,
+    };
+    use crate::layout::Placement;
+    use crate::side::{OverlayTile, TileOverlay, TileState};
+    use eframe::egui::{self, pos2, Rect, Shape};
+    use engine::render::lines::draw::build;
+    use engine::render::lines::ink::Func;
+    use engine::render::lines::model::Library;
+    use engine::tile::QuadAddress;
+
+    const FIGURE: Placement = Placement {
+        centre: [0.0, 0.0],
+        half: [0.5, 1.0],
+    };
+
+    fn overlay() -> TileOverlay {
+        let tile = |rect, i, state| OverlayTile {
+            rect,
+            address: QuadAddress { level: 0, i, j: 0 },
+            state,
+        };
+        TileOverlay {
+            tiles: vec![
+                tile([0.0, 0.0, 1.0, 1.0], 0, TileState::Computed),
+                tile([-1.0, 0.0, 0.0, 1.0], -1, TileState::Queued),
+            ],
+            level: 0,
+            n: 8,
+            cache: Default::default(),
+        }
+    }
+
+    fn window() -> Rect {
+        Rect::from_min_max(pos2(0.0, 0.0), pos2(400.0, 200.0))
+    }
+
+    fn lines(on: bool) -> Vec<engine::render::lines::draw::Request> {
+        requests(
+            on,
+            &Library::default(),
+            Some(&overlay()),
+            window(),
+            FIGURE,
+            window(),
+            1.0,
+        )
+    }
+
+    /// The strokes egui itself draws for `paint` over one frame: line segments, stroked paths and stroked rectangles.
+    fn egui_strokes(paint: impl Fn(&egui::Painter)) -> usize {
+        let ctx = egui::Context::default();
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            paint(&ui.ctx().layer_painter(egui::LayerId::background()));
+        });
+        fn count(shape: &Shape) -> usize {
+            match shape {
+                Shape::Vec(v) => v.iter().map(count).sum(),
+                Shape::LineSegment { .. } => 1,
+                Shape::Path(p) => usize::from(p.stroke.width > 0.0),
+                Shape::Rect(r) => usize::from(r.stroke.width > 0.0),
+                _ => 0,
+            }
+        }
+        output.textures_delta.clear();
+        output.shapes.iter().map(|c| count(&c.shape)).sum()
+    }
+
+    fn check_through_the_engine(on: bool) {
+        let reqs = lines(on);
+        assert!(!reqs.is_empty(), "no tile lines for the engine");
+        let measure = |t: &str, size: f64| [t.chars().count() as f64 * size * 0.6, size * 1.2];
+        let drawing = build(&reqs, &Func(|_| [0.1; 3]), &measure);
+        assert!(!drawing.items.is_empty(), "the engine drew no mesh");
+        let texts: Vec<&str> = drawing
+            .labels
+            .iter()
+            .map(|t| t.placed.text.as_str())
+            .collect();
+        for tile in &overlay().tiles {
+            let want = tile_label(tile.address, tile.state);
+            assert!(texts.contains(&want.as_str()), "no label {want}: {texts:?}");
+        }
+        let borders = reqs.iter().filter(|r| r.line.closed).count();
+        assert_eq!(borders, 2, "a closed border for each tile");
+        // The second tile is half off the figure: only its lines inside it are drawn.
+        let inside = |rect| {
+            let (xs, ys) = grid_lines(screen_rect(rect, window(), FIGURE), 8, window(), 1.0);
+            xs.len() + ys.len()
+        };
+        assert_eq!(inside([0.0, 0.0, 1.0, 1.0]), 14, "7 texel lines each way");
+        assert_eq!(
+            reqs.len() - borders,
+            inside([0.0, 0.0, 1.0, 1.0]) + inside([-1.0, 0.0, 0.0, 1.0]),
+            "the texel lines of the tiles"
+        );
+    }
+
+    #[test]
+    fn the_tile_lines_are_drawn_by_the_line_engine() {
+        check_through_the_engine(true);
+        rejects("the toggle off, with no lines", || {
+            check_through_the_engine(false)
+        });
+    }
+
+    #[test]
+    fn the_debug_toggle_shows_and_hides_the_tile_lines() {
+        assert!(!lines(true).is_empty(), "tile bounds on shows no lines");
+        assert!(lines(false).is_empty(), "tile bounds off still shows lines");
+        rejects("lines expected with the toggle off", || {
+            assert!(!lines(false).is_empty(), "tile bounds off shows no lines")
+        });
+    }
+
+    fn check_egui_draws_no_line(extra: bool) {
+        let n = egui_strokes(|painter| {
+            paint_summary(painter, &overlay(), window(), FIGURE, window());
+            if extra {
+                painter.rect_stroke(
+                    window(),
+                    0.0,
+                    egui::Stroke::new(2.0, egui::Color32::RED),
+                    egui::StrokeKind::Middle,
+                );
+            }
+        });
+        assert_eq!(n, 0, "egui drew {n} stroked shapes of the tile overlay");
+    }
+
+    #[test]
+    fn egui_draws_no_tile_line() {
+        check_egui_draws_no_line(false);
+        rejects("a border drawn by egui", || check_egui_draws_no_line(true));
     }
 }
 
@@ -877,7 +1050,7 @@ fn check_hover_reads_the_tile_under_the_cursor(claim_other_tile: bool) {
         .expect("a GPU adapter for the real canvas"),
     );
     let mut side = RealSide::with_canvas(sim, render, canvas)
-        .following(engine::field_service::FieldService::new(Arc::new(Cpu)));
+        .following(engine::tile::march::Threaded::new(Arc::new(Cpu)));
     side.set_tile_resolution(16);
     side.figure_view(crate::side::FigureView {
         size: [48, 32],
@@ -1440,6 +1613,412 @@ mod measure_tool {
         check_placed(&app, false);
         rejects("a region kept after the window closed", || {
             check_placed(&app, true)
+        });
+    }
+}
+
+/// Points of interest on the real engine: a saved pixel's state, its star on the figure where the latent chart passes
+/// through it, the similar-systems contour through it, and none of it on the sim key.
+///
+/// Criteria, written before the first run: a point saved at pixel `a` is `Filled` with `|at − a| ≤ 1e-6` and an
+/// off-slice distance at most the lock's tolerance (`128·ε`); its star's centre is within 0.01 px of where `a` lies on
+/// the figure; a plane moved off the point's slice by 0.25 in a hidden coordinate gives `Hollow`, its distance above the
+/// tolerance, labelled on the star; the contour of the point's own property passes within 0.75 of a sample cell of the
+/// star's centre, on each of five frames of a path that keeps the point in its plane (zoom, pan, turn); saving and
+/// showing a point changes no byte of the sim key.
+mod points_of_interest {
+    use eframe::egui::{self, Rect};
+    use engine::contract::sim_config::{Plane, SimConfig};
+    use engine::points_of_interest::Mark;
+    use engine::render::lines::draw::Request;
+    use engine::render::lines::model::Library;
+
+    use super::rejects;
+    use crate::explore::points::{
+        similar_requests, star_requests, stars, Act, PointsState, CONTOUR_SAMPLES, FILL_RINGS,
+        STAR_RADIUS_PX,
+    };
+    use crate::real::capture_view;
+
+    const LOCK: f64 = 128.0 * f64::EPSILON;
+    const HOME: [f64; 4] = [0.0, 0.0, 1.0, 1.0];
+    const A: [f64; 2] = [0.3, 0.7];
+
+    fn clip() -> Rect {
+        Rect::from_min_max(egui::pos2(100.0, 50.0), egui::pos2(700.0, 650.0))
+    }
+
+    fn plane() -> Plane {
+        capture_view().0.plane
+    }
+
+    /// The state saved from pixel `A` of the capture's plane, under the name "a".
+    fn saved() -> PointsState {
+        let mut state = PointsState::default();
+        state.last_hover = Some(A);
+        state.apply(&Act::Save("a".to_owned()), &plane());
+        assert_eq!(state.note, None, "a first save is refused");
+        state
+    }
+
+    /// The screen position of the chart point `at` on `clip()` showing `span`.
+    fn screen(at: [f64; 2], span: [f64; 4]) -> [f64; 2] {
+        let c = clip();
+        [
+            f64::from(c.min.x) + (at[0] - span[0]) / (span[2] - span[0]) * f64::from(c.width()),
+            f64::from(c.max.y) - (at[1] - span[1]) / (span[3] - span[1]) * f64::from(c.height()),
+        ]
+    }
+
+    /// The centre of the star the requests draw first: its top vertex is one radius above it.
+    fn star_centre(requests: &[Request]) -> [f64; 2] {
+        let top = requests[0].line.points[0];
+        [top[0], top[1] + STAR_RADIUS_PX]
+    }
+
+    fn distance_to(requests: &[Request], p: [f64; 2]) -> f64 {
+        let mut best = f64::INFINITY;
+        for r in requests {
+            for w in r.line.points.windows(2) {
+                let (a, b) = (w[0], w[1]);
+                let d = [b[0] - a[0], b[1] - a[1]];
+                let len2 = d[0] * d[0] + d[1] * d[1];
+                let t = if len2 == 0.0 {
+                    0.0
+                } else {
+                    (((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]) / len2).clamp(0.0, 1.0)
+                };
+                let q = [a[0] + t * d[0], a[1] + t * d[1]];
+                best = best.min(libm::hypot(p[0] - q[0], p[1] - q[1]));
+            }
+        }
+        best
+    }
+
+    /// A point saved from a pixel is filled where the plane passes through it, its star at that pixel, one star's
+    /// rings for a filled star and one for a hollow, the distance on it.
+    fn filled(star_offset: f64) {
+        let state = saved();
+        let marks = stars(&state.store, &plane());
+        let Mark::Filled { at, off_slice, .. } = marks[0].mark else {
+            panic!(
+                "the plane through the point does not fill its star: {:?}",
+                marks[0].mark
+            );
+        };
+        assert!(
+            libm::hypot(at[0] - A[0], at[1] - A[1]) <= 1e-6 && off_slice <= LOCK,
+            "the star is not at its pixel within the lock's tolerance"
+        );
+        let requests = star_requests(&Library::default(), &marks, clip(), HOME);
+        assert_eq!(
+            requests.len(),
+            FILL_RINGS.len() + 1,
+            "a filled star's rings and its label"
+        );
+        assert_eq!(
+            requests.last().and_then(|r| r.label),
+            Some(off_slice),
+            "the distance is not on the star"
+        );
+        let drawing = engine::render::lines::draw::build(
+            &requests,
+            &engine::render::lines::ink::Func(|_| [0.0; 3]),
+            &|t: &str, size: f64| [t.chars().count() as f64 * size * 0.6, size],
+        );
+        assert_eq!(drawing.labels.len(), 1, "the star's label is not placed");
+        let c = star_centre(&requests);
+        let want = screen(A, HOME);
+        let off = libm::hypot(c[0] - want[0] - star_offset, c[1] - want[1]);
+        assert!(off <= 0.01, "the star is {off} px off its pixel");
+    }
+
+    #[test]
+    fn points_of_interest_filled_star_at_its_pixel() {
+        filled(0.0);
+        rejects("a star drawn one pixel off", || filled(1.0));
+    }
+
+    /// A plane moved off the slice gives a hollow star at the nearest chart point, labelled with its distance.
+    fn hollow(offset: f64) {
+        let state = saved();
+        let mut moved = plane();
+        moved.z0[5] += offset;
+        let marks = stars(&state.store, &moved);
+        let Mark::Hollow { off_slice, .. } = marks[0].mark else {
+            panic!(
+                "a plane off the slice by {offset} does not give a hollow star: {:?}",
+                marks[0].mark
+            );
+        };
+        assert!(off_slice > LOCK, "the distance is not above the tolerance");
+        let requests = star_requests(&Library::default(), &marks, clip(), HOME);
+        assert_eq!(
+            requests.len(),
+            2,
+            "a hollow star is one outline and its label"
+        );
+        assert_eq!(
+            requests.last().and_then(|r| r.label),
+            Some(off_slice),
+            "the distance is not on the star"
+        );
+    }
+
+    #[test]
+    fn points_of_interest_hollow_star_off_the_slice() {
+        hollow(0.25);
+        rejects("a plane that still holds the point", || hollow(0.0));
+    }
+
+    /// The contour of the point's own property passes through its star on each frame of a path that keeps it in its
+    /// plane: zoom, pan and turn. `other` draws the contour of a second point's value instead.
+    fn overlay_through_star(other: bool) {
+        let star_store = saved().store;
+        let mut state = saved();
+        state.similar = vec!["E".to_owned()];
+        if other {
+            let mut elsewhere = PointsState::default();
+            elsewhere.last_hover = Some([0.8, 0.2]);
+            elsewhere.apply(&Act::Save("b".to_owned()), &plane());
+            state.store = elsewhere.store;
+        }
+        let cell = f64::from(clip().width()) / CONTOUR_SAMPLES as f64;
+        for (k, frame) in frames().into_iter().enumerate() {
+            let mark = stars(&star_store, &frame)[0].mark;
+            let Mark::Filled { at, .. } = mark else {
+                panic!("frame {k}: the path left the point: {mark:?}");
+            };
+            let contours = similar_requests(&state, &Library::default(), &frame, clip(), HOME);
+            assert!(!contours.is_empty(), "frame {k}: no contour");
+            let d = distance_to(&contours, screen(at, HOME));
+            assert!(
+                d <= 0.75 * cell,
+                "frame {k}: the contour passes {d} px from the star, a cell is {cell}"
+            );
+        }
+    }
+
+    /// Five frames of one plane through the point: zoom, pan and turn, each within the same plane.
+    fn frames() -> Vec<Plane> {
+        let base = plane();
+        let scaled = |k: f64| {
+            let mut p = base.clone();
+            p.q1 = p.q1.map(|v| v * k);
+            p.q2 = p.q2.map(|v| v * k);
+            p
+        };
+        let mut panned = base.clone();
+        for i in 0..8 {
+            panned.z0[i] += 0.2 * base.q1[i];
+        }
+        let mut turned = base.clone();
+        let (c, s) = (libm::cos(0.3), libm::sin(0.3));
+        for i in 0..8 {
+            turned.q1[i] = c * base.q1[i] + s * base.q2[i];
+            turned.q2[i] = -s * base.q1[i] + c * base.q2[i];
+        }
+        vec![base.clone(), scaled(0.8), scaled(1.25), panned, turned]
+    }
+
+    #[test]
+    fn points_of_interest_overlay_passes_through_the_star() {
+        overlay_through_star(false);
+        rejects("another point's property value", || {
+            overlay_through_star(true)
+        });
+    }
+
+    /// Saving and showing a point changes no byte of the sim key, and a point held in the sim would.
+    fn off_the_key(into_sim: bool) {
+        let (mut sim, _) = capture_view();
+        let before = serde_json::to_string(&sim).expect("the key");
+        let mut state = saved();
+        state.apply(&Act::Show, &sim.plane);
+        state.apply(&Act::Similar("E".to_owned()), &sim.plane);
+        if into_sim {
+            sim.plane.z0[0] = state.store.points()[0].state.m[0];
+        }
+        let after = serde_json::to_string::<SimConfig>(&sim).expect("the key");
+        assert_eq!(before, after, "a point changed the sim key");
+    }
+
+    #[test]
+    fn points_of_interest_change_no_sim_key() {
+        off_the_key(false);
+        rejects("a point in the sim key", || off_the_key(true));
+    }
+
+    /// A refused input has its note, and a success none.
+    #[test]
+    fn points_of_interest_refusals_are_noted() {
+        let mut state = PointsState::default();
+        state.apply(&Act::Save("a".to_owned()), &plane());
+        assert_eq!(state.note.as_deref(), Some("no pixel was under the cursor"));
+        state.last_hover = Some(A);
+        state.apply(&Act::Save("  ".to_owned()), &plane());
+        assert_eq!(state.note.as_deref(), Some("a name is needed"));
+        state.apply(&Act::Save("a".to_owned()), &plane());
+        assert_eq!(state.note, None);
+        state.apply(&Act::Save("a".to_owned()), &plane());
+        assert_eq!(state.note.as_deref(), Some("that name is taken"));
+        rejects("a duplicate saved twice", || {
+            assert_eq!(state.store.points().len(), 2, "a duplicate was saved");
+        });
+    }
+
+    /// The real app, with the pointer over the figure (or not), then Overlays ▾ driven by clicks: the name typed in its
+    /// field and Save pressed. Pass criteria, written before the run: with the pointer over the figure, the point is
+    /// saved under the typed name and the overlay pass is handed requests for its star; with the pointer never over
+    /// the figure, nothing is saved, the note says so and no request is made.
+    fn save_through_the_menu(hover: bool) -> (PointsState, Vec<Request>) {
+        use crate::app::App;
+        use crate::explore::overlays_menu::{POINTS_NAME, POINTS_SAVE};
+        use crate::tests::support::{click, click_scope};
+
+        let (side, _, _) = super::hover_side();
+        let mut app = App::new(side, super::FORMAT);
+        let mut h = super::Headless::new(super::SIZE, super::PIXELS_PER_POINT);
+        let _ = h.frame(&mut app, Vec::new());
+        let layout = crate::layout::Layout::new(h.screen(), super::PIXELS_PER_POINT);
+        if hover {
+            let [s, t] = super::centre(12, 13);
+            let at = crate::explore::hover_label::figure_pos(layout.field, s, t);
+            let _ = h.frame(&mut app, vec![egui::Event::PointerMoved(at)]);
+            let begun = std::time::Instant::now();
+            while app.lines.points.last_hover.is_none() {
+                assert!(
+                    begun.elapsed() < std::time::Duration::from_secs(300),
+                    "the pointer over the figure gave no pixel"
+                );
+                std::thread::sleep(std::time::Duration::from_millis(2));
+                let _ = h.frame(&mut app, Vec::new());
+            }
+        }
+        click(&mut h, &mut app, "Overlays ▾ 0");
+        click_scope(&mut h, &mut app, POINTS_NAME.0);
+        let _ = h.frame(&mut app, vec![egui::Event::Text("a".to_owned())]);
+        let _ = h.frame(&mut app, Vec::new());
+        click_scope(&mut h, &mut app, POINTS_SAVE.0);
+        let _ = h.frame(&mut app, Vec::new());
+        let requests = app.points_requests(layout.field, HOME);
+        (std::mem::take(&mut app.lines.points), requests)
+    }
+
+    #[test]
+    fn the_menu_saves_the_hovered_pixel_and_the_overlay_pass_gets_its_star() {
+        let check = |hover: bool| {
+            let (state, requests) = save_through_the_menu(hover);
+            assert_eq!(state.note, None, "the save was refused");
+            assert_eq!(state.store.points().len(), 1, "no point was saved");
+            assert_eq!(state.store.points()[0].name, "a");
+            assert!(!requests.is_empty(), "no star request is made");
+        };
+        check(true);
+        rejects("a save with no pixel hovered", || check(false));
+        let (state, requests) = save_through_the_menu(false);
+        assert_eq!(state.note.as_deref(), Some("no pixel was under the cursor"));
+        assert!(requests.is_empty());
+    }
+
+    /// Pass criteria, written before the run: a star whose chart point is outside the view draws nothing, and the same
+    /// star inside the view draws its rings and label.
+    #[test]
+    fn a_star_off_the_view_draws_nothing() {
+        let state = saved();
+        let marks = stars(&state.store, &plane());
+        let library = Library::default();
+        let seen = star_requests(&library, &marks, clip(), HOME);
+        assert!(!seen.is_empty());
+        let away = [2.0, 2.0, 3.0, 3.0];
+        assert!(star_requests(&library, &marks, clip(), away).is_empty());
+        rejects("the view that holds the star drawing nothing", || {
+            assert!(star_requests(&library, &marks, clip(), HOME).is_empty())
+        });
+    }
+
+    /// Pass criteria, written before the run: the list holds `MAX_POINTS`, the next save is refused with a note, and
+    /// removing a place frees it.
+    #[test]
+    fn the_list_is_full_at_its_limit() {
+        use crate::explore::points::MAX_POINTS;
+        let mut state = PointsState::default();
+        state.last_hover = Some(A);
+        for i in 0..MAX_POINTS {
+            state.apply(&Act::Save(format!("p{i}")), &plane());
+        }
+        assert_eq!(state.store.points().len(), MAX_POINTS);
+        state.apply(&Act::Save("extra".to_owned()), &plane());
+        assert_eq!(state.note.as_deref(), Some("the list is full"));
+        assert_eq!(state.store.points().len(), MAX_POINTS);
+        state.apply(&Act::RemoveAt(0), &plane());
+        assert_eq!(state.store.points().len(), MAX_POINTS - 1);
+        state.apply(&Act::Save("extra".to_owned()), &plane());
+        assert_eq!(state.note, None);
+        rejects("a ninth point accepted", || {
+            assert_eq!(state.store.points().len(), MAX_POINTS + 1)
+        });
+    }
+}
+
+/// The chart the app is started on picks the backend its field is computed by: `area_perimeter` is the CPU batch chart
+/// over the plane's square, whose field is not the plane chart's, and a chart with no such name is refused, naming it.
+/// Criteria, written before the run: on the capture view at 8 × 8 and horizon 2, the two backends' stored records
+/// differ in at least one pixel's descriptor; `latent` is `Cpu`'s field bit for bit; `nonesuch` is refused.
+mod chart_choice {
+    use super::*;
+    use crate::cli::real::backend_named;
+
+    fn view() -> SimConfig {
+        let (mut sim, _) = capture_view();
+        sim.horizon.t = 2.0;
+        sim
+    }
+
+    type Pick<'a> = &'a dyn Fn(&str) -> Result<Arc<dyn FieldBackend>, String>;
+
+    fn check(pick: Pick) {
+        let sim = view();
+        let plane = Cpu.stored(&sim, [8, 8]).expect("the plane's field");
+        let latent = pick("latent")
+            .expect("latent")
+            .stored(&sim, [8, 8])
+            .expect("latent field");
+        assert_eq!(
+            latent.field, plane.field,
+            "latent is the plane chart's field"
+        );
+        let batch = pick("area_perimeter")
+            .expect("area_perimeter")
+            .stored(&sim, [8, 8])
+            .expect("the batch field");
+        let differs = batch
+            .records
+            .iter()
+            .zip(&plane.records)
+            .any(|(a, b)| a.ic.V_0.to_bits() != b.ic.V_0.to_bits());
+        assert!(
+            differs,
+            "the CPU batch chart's starts are the plane chart's"
+        );
+        let refused = pick("nonesuch").err().unwrap_or_default();
+        assert!(
+            refused.contains("nonesuch"),
+            "an unknown chart is refused by name: {refused:?}"
+        );
+    }
+
+    #[test]
+    fn the_chart_the_app_starts_on_picks_its_field() {
+        check(&backend_named);
+        rejects("every name taken for the plane chart", || {
+            check(&|name| {
+                if name == "nonesuch" {
+                    Err(name.to_owned())
+                } else {
+                    backend_named("latent")
+                }
+            })
         });
     }
 }

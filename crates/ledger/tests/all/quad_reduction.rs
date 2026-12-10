@@ -364,7 +364,7 @@ fn section_type(e: &Entry) -> &'static str {
 }
 
 /// REQ-REF-006's validity members and REQ-REF-052's `n_unresolved`, with their types.
-const VALIDITY: [(&str, &str); 9] = [
+const VALIDITY: [(&str, &str); 10] = [
     ("suspect_fraction", "f16"),
     ("saturated_fraction", "f16"),
     ("valid_sample_count", "u16"),
@@ -374,6 +374,7 @@ const VALIDITY: [(&str, &str); 9] = [
     ("retrograde_fraction", "f16"),
     ("mean_orbit_count_spread", "f16"),
     ("n_unresolved", "u16"),
+    ("n_seam", "u16"),
 ];
 
 /// The CPU-side quad metadata, §3.7's names and the engine's (REQ-REF-008), and the conditional `spread_t_end`
@@ -811,6 +812,7 @@ fn rust_layout() -> (Vec<Laid>, usize) {
             m("qr_w6", offset_of!(QuadReduction, qr_w6), "u32"),
             m("qr_w7", offset_of!(QuadReduction, qr_w7), "u32"),
             m("qr_w8", offset_of!(QuadReduction, qr_w8), "u32"),
+            m("qr_w9", offset_of!(QuadReduction, qr_w9), "u32"),
             m(
                 "running_mean_divergence",
                 offset_of!(QuadReduction, running_mean_divergence),
@@ -954,8 +956,8 @@ negative_control!(
 
 negative_control!(
     quad_reduction_layout_scalar_off_its_slot,
-    "a ledger with coherence at slot 40 is off the struct's member at byte 172",
-    expected = "`QuadReduction.coherence` at byte 172 is not its ledger word or entry",
+    "a ledger with coherence at slot 40 is off the struct's member at byte 176",
+    expected = "`QuadReduction.coherence` at byte 176 is not its ledger word or entry",
     {
         let mut l = reduction::ledger();
         entry(&mut l, "coherence").location = Some(Location::Scalar(40));
@@ -965,12 +967,12 @@ negative_control!(
 
 negative_control!(
     quad_reduction_layout_word_not_a_member,
-    "a ledger with a tenth word the struct does not store",
-    expected = "word `qr_w9` is not a QuadReduction member",
+    "a ledger with an eleventh word the struct does not store",
+    expected = "word `qr_w10` is not a QuadReduction member",
     {
         let mut l = reduction::ledger();
         let mut w = l.words[1].clone();
-        w.name = "qr_w9";
+        w.name = "qr_w10";
         w.reserved = vec![ledger::schema::Span {
             offset: 0,
             width: 32,
@@ -1066,6 +1068,7 @@ fn rust_accessors() -> Vec<(&'static str, Accessor)> {
         ("escape_time_max", Half(qr_escape_time_max)),
         ("retrograde_fraction", Half(qr_retrograde_fraction)),
         ("mean_orbit_count_spread", Half(qr_mean_orbit_count_spread)),
+        ("n_seam", Bits(qr_n_seam)),
     ]
 }
 
@@ -1642,8 +1645,17 @@ fn table() -> Vec<Row> {
             X::Saturate,
         ),
         (
+            "n_seam",
+            P("qr_w9", 0, 16),
+            UBits,
+            Lin,
+            Closed(0.0),
+            Closed(65535.0),
+            X::None,
+        ),
+        (
             "running_mean_divergence",
-            S(41),
+            S(42),
             F32,
             Lin,
             Closed(0.0),
@@ -1652,7 +1664,7 @@ fn table() -> Vec<Row> {
         ),
         (
             "first_divergence_t",
-            S(42),
+            S(43),
             F32,
             Lin,
             Closed(0.0),
@@ -1661,7 +1673,7 @@ fn table() -> Vec<Row> {
         ),
         (
             "coherence",
-            S(43),
+            S(44),
             F32,
             Lin,
             Closed(0.0),
@@ -1738,21 +1750,27 @@ fn check_transcribed_table(l: &Ledger) {
             );
         }
     }
-    // The packed words: qr_w0 … qr_w8, 32 bits each, with only qr_w0's bit 7 reserved.
+    // The packed words: qr_w0 … qr_w9, 32 bits each, with only qr_w0's bit 7 and qr_w9's upper half reserved.
     let names: Vec<&str> = l.words.iter().map(|w| w.name).collect();
     assert_eq!(
         names,
-        ["qr_w0", "qr_w1", "qr_w2", "qr_w3", "qr_w4", "qr_w5", "qr_w6", "qr_w7", "qr_w8"]
+        [
+            "qr_w0", "qr_w1", "qr_w2", "qr_w3", "qr_w4", "qr_w5", "qr_w6", "qr_w7", "qr_w8",
+            "qr_w9"
+        ]
     );
     for w in &l.words {
         assert_eq!(w.bits, 32, "`{}` is not 32 bits", w.name);
-        let want: Vec<Span> = if w.name == "qr_w0" {
-            vec![Span {
+        let want: Vec<Span> = match w.name {
+            "qr_w0" => vec![Span {
                 offset: 7,
                 width: 1,
-            }]
-        } else {
-            vec![]
+            }],
+            "qr_w9" => vec![Span {
+                offset: 16,
+                width: 16,
+            }],
+            _ => vec![],
         };
         assert_eq!(
             w.reserved, want,
@@ -2061,7 +2079,7 @@ negative_control!(
 // The generated WGSL struct.
 
 /// §3.7's struct: member, byte offset, WGSL type.
-const WGSL_STRUCT_LAYOUT: [(&str, u32, &str); 13] = [
+const WGSL_STRUCT_LAYOUT: [(&str, u32, &str); 14] = [
     ("class_histogram", 0, "array<u32, 32>"),
     ("qr_w0", 128, "u32"),
     ("qr_w1", 132, "u32"),
@@ -2072,9 +2090,10 @@ const WGSL_STRUCT_LAYOUT: [(&str, u32, &str); 13] = [
     ("qr_w6", 152, "u32"),
     ("qr_w7", 156, "u32"),
     ("qr_w8", 160, "u32"),
-    ("running_mean_divergence", 164, "f32"),
-    ("first_divergence_t", 168, "f32"),
-    ("coherence", 172, "f32"),
+    ("qr_w9", 164, "u32"),
+    ("running_mean_divergence", 168, "f32"),
+    ("first_divergence_t", 172, "f32"),
+    ("coherence", 176, "f32"),
 ];
 
 const WGSL_NOT_MEMBERS: [&str; 11] = [
@@ -2140,7 +2159,7 @@ fn check_wgsl_struct(source: &str) {
         .map(|&(n, o, t)| (n.to_owned(), o, t.to_owned()))
         .collect();
     assert_eq!(got, want, "the WGSL QuadReduction is not §3.7's layout");
-    assert_eq!(*span, 176, "the WGSL QuadReduction is {span} B, not 176");
+    assert_eq!(*span, 180, "the WGSL QuadReduction is {span} B, not 180");
     // The ledger names no excluded member either.
     for e in &reduction::ledger().entries {
         let n = e.name.unwrap_or_default();
@@ -2152,7 +2171,7 @@ fn check_wgsl_struct(source: &str) {
 }
 
 #[test]
-fn quad_reduction_size_wgsl_is_176_with_section_3_7_offsets() {
+fn quad_reduction_size_wgsl_is_180_with_section_3_7_offsets() {
     check_wgsl_struct(&checked_in(WGSL_PATH));
     // §3.7 and the docs citing it give the measured size.
     for path in [
@@ -2163,14 +2182,14 @@ fn quad_reduction_size_wgsl_is_176_with_section_3_7_offsets() {
     ] {
         let doc = checked_in(path);
         assert!(
-            doc.contains("176 B"),
-            "{path} does not state QuadReduction's 176 B"
+            doc.contains("180 B"),
+            "{path} does not state QuadReduction's 180 B"
         );
     }
 }
 
 negative_control!(
-    quad_reduction_size_wgsl_is_176_with_section_3_7_offsets,
+    quad_reduction_size_wgsl_is_180_with_section_3_7_offsets,
     "a WGSL struct with a spread_t_end member",
     expected = "`spread_t_end` is a WGSL QuadReduction member",
     check_wgsl_struct(&checked_in(WGSL_PATH).replace(
@@ -2256,7 +2275,7 @@ negative_control!(
 // and unsigned members at §3.7's bits.
 
 /// §3.7's packed members: name, offset, width, f16.
-const PACKED: [(&str, u32, u32, bool); 20] = [
+const PACKED: [(&str, u32, u32, bool); 21] = [
     ("dominant_outcome", 0, 5, false),
     ("spread_winner", 5, 2, false),
     ("level", 8, 8, false),
@@ -2277,6 +2296,7 @@ const PACKED: [(&str, u32, u32, bool); 20] = [
     ("escape_time_max", 16, 16, true),
     ("retrograde_fraction", 0, 16, true),
     ("mean_orbit_count_spread", 16, 16, true),
+    ("n_seam", 0, 16, false),
 ];
 
 /// Normal binary16 values and infinities with their f32 bits (IEEE 754); subnormals and NaN are left out, as a GPU

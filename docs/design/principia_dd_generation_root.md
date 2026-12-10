@@ -141,7 +141,7 @@ The word lives here, not in `SimState`. Specification:
 | `delta_Lz_max_abs` | log | ≥ 0 |
 | `E_0` | diverging | must equal `K₀+V₀` (cross-check view) |
 | `Lz_0` | diverging | invariant-chart gradient view input |
-| `closure_min` | log | ≥ 0, f32; the running minimum of `|n̂(t) − n̂(0)|` once the shape has departed by `δ_dep` (R-37, payload §1); unset before departure: `+∞`, its sentinel, with `closure_step` 0 and the departed bit clear (RQ-835 (a), 17 Nov 2026), drawn "not yet" as `d_min`'s unset value (R-271) |
+| `closure_min` | log | ≥ 0, f32; the running minimum of `|n̂(t) − n̂(0)|` once the shape has departed by `δ_dep` and turned back (payload §1); unset until then: `+∞`, its sentinel, with `closure_step` 0, drawn "not yet" as `d_min`'s unset value |
 | `closure_step` | lin | exact u16 step index of the minimum (the period label), same convention as `t_dmin_step`; Tier N/S with `closure_min`, the step following the float chord (parity contract § "Tier B"; 17 Nov 2026). *Was:* "binary-parity surface, same convention as `t_dmin_step`" |
 | `theta` | **cyclic** | the unwrapped phase `θ̃`, the shape sphere's equatorial longitude accumulated in radians (dd_integrator §3.7); an angle, so its view is cyclic, period 2π, on `ramp_twilight`, not a diverging ramp (R-423); `orbit_count` and `retrograde` derive from it |
 
@@ -213,7 +213,7 @@ stale — that source held only a prose sentence, not an enumeration. The member
 contract Part 6 names every field its predicates read) and **from measurement**: every inclusion and
 exclusion traces to `principia_dd_refinement_criterion.md`. Sections cited as `[RC §n]`.
 
-**Size.** **176 B, aligned to 4** (R-410; TASK-M5-01): the members below with u32 histogram bins, laid out as
+**Size.** **180 B, aligned to 4** (R-410; TASK-M5-01): the members below with u32 histogram bins, laid out as
 "Layout" (below) gives, and measured as `size_of::<QuadReduction>()` of the generated Rust struct and as naga's size
 of the generated WGSL struct. The bins are 128 B of it; §3.7's former u8 bins would have made it 80 B. The figure is
 **descriptive, not a cap**: a member added later changes it. There is no memory pressure: `QuadReduction` is per
@@ -414,6 +414,7 @@ Four properties of this block, all measured:
 | `running_mean_divergence` | f32 | diagnostic, not a split input (R-99) |
 | `first_divergence_t` | f32 | write-once; sentinel until crossed; diagnostic, not a split input (R-99) |
 | `n_unresolved` | u16 | the latch's verdict (R-142, below): the count of the quad's unresolved footprints, latched ones included; at most N², as `valid_sample_count` (R-315). A count, not an accumulator |
+| `n_seam` | u16 | the count of the quad's seam-flagged footprints, an unresolved flagged one included; at most N² (below) |
 
 **The latch is per footprint, not a `QuadReduction` member (R-99).** `running_max_divergence` (f32, max-updated,
 **latching**) is held per footprint with the resident quad, and goes when the cache evicts or merges the quad, so it
@@ -437,9 +438,7 @@ undetermined clause fires stays in `n_unresolved` as any other (policy §1, "The
 it, and it is not counted as resolved either.")*
 `QuadReduction` gains a count, `n_seam`, the quad's flagged footprints, evaluated with `n_unresolved` in the resolve pass
 and returned as its verdict is (R-142), at most N², shown in the readout; a quad with any flagged footprint and none
-unresolved, which would otherwise keep, takes policy §6's `Seam` decision. It adds a slot to `QuadReduction`'s 44 (REQ-PAY-077), a schema change that bumps the payload schema version
-and invalidates cached payloads, as R-603's was; its type, position and the ledger row are placed by the task that
-builds the seam flag, and until then the member table above stands as built. A chart of today's
+unresolved, which would otherwise keep, takes policy §6's `Seam` decision. It is the low half of `qr_w9`, the 45th slot, so adding it changed the payload schema version and invalidates cached payloads. A chart of today's
 `kernel::chart::REGISTRY` flags no footprint, so `n_seam` is 0 there and its payloads are bitwise today's.
 
 **`running_mean_divergence`'s formula and range (REQ-PAY-109; definition, R-72; R-545).** A footprint's divergence
@@ -554,10 +553,10 @@ confirmed at the M5 gate (R-418).
 
 #### Layout and §3.8 entries
 
-**Member order and packing (REQ-PAY-077; definition, R-72).** `QuadReduction` is 44 scalar slots of 4 bytes, 176 B,
-aligned to 4, with no padding: `class_histogram` first, bin `k` at slot `k` (slots 0–31, bytes 0–127); then nine packed
-words `qr_w0` … `qr_w8` (slots 32–40, bytes 128–163), the low half of each first: `qr_w0`'s low half holds the three
-members narrower than 16 bits, and the 16-bit members follow two to a word in §3.7's order; then the three f32 members in §3.7's order (slots 41–43, bytes 164–175). The 2-bit `spread_winner` and the
+**Member order and packing (REQ-PAY-077; definition, R-72).** `QuadReduction` is 45 scalar slots of 4 bytes, 180 B,
+aligned to 4, with no padding: `class_histogram` first, bin `k` at slot `k` (slots 0–31, bytes 0–127); then ten packed
+words `qr_w0` … `qr_w9` (slots 32–41, bytes 128–167), the low half of each first: `qr_w0`'s low half holds the three
+members narrower than 16 bits, and the 16-bit members follow two to a word in §3.7's order; then the three f32 members in §3.7's order (slots 42–44, bytes 168–179). The 2-bit `spread_winner` and the
 5-bit `dominant_outcome` share `qr_w0`'s low half with the u8 `level`: `dominant_outcome` in bits 0–4, where
 `RenderQuad` and `sample_descriptor` hold `class ⊕ detail` (§3.7a, §3.1), `spread_winner` in bits 5–6, bit 7 reserved,
 `level` in bits 8–15. An f16 member is one binary16 value at a packed 16-bit location (§3.8's `f16`, R-312): bits 0–15
@@ -598,9 +597,10 @@ its reduction's identity (above, "No escape (R-418)"), tested by their bits.
 | `escape_time_max` | (qr_w7, 16, 16) | f16 | lin | [0, ∞) | sentinel −∞ · overflow saturate |
 | `retrograde_fraction` | (qr_w8, 0, 16) | f16 | lin | [0, 1] | — |
 | `mean_orbit_count_spread` | (qr_w8, 16, 16) | f16 | lin | [0, ∞) | overflow saturate |
-| `running_mean_divergence` | scalar-index 41 | f32 | lin | [0, 1] | — |
-| `first_divergence_t` | scalar-index 42 | f32 | lin | [0, ∞) | sentinel +∞ |
-| `coherence` | scalar-index 43 | f32 | lin | [0, 1] | — |
+| `n_seam` | (qr_w9, 0, 16) | u-bits | lin | [0, 65535] | — |
+| `running_mean_divergence` | scalar-index 42 | f32 | lin | [0, 1] | — |
+| `first_divergence_t` | scalar-index 43 | f32 | lin | [0, ∞) | sentinel +∞ |
+| `coherence` | scalar-index 44 | f32 | lin | [0, 1] | — |
 
 *The three rows as built (R-545, RQ-278).* The `alpha_energy`, `running_mean_divergence` and `coherence` rows above are
 the ledger as built, which `crates/ledger/tests/all/quad_reduction.rs` parses against this table, so a row and its

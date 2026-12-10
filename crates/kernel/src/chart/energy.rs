@@ -189,6 +189,28 @@ pub(super) fn sides(quantity: Quantity, mapping: Mapping) -> Sides {
     }
 }
 
+/// An axis's primary range `[lo, hi]` under its types: affine unbounded on its side, every other type `[0, 1]`.
+pub fn primary_range(types: [Sides; 2]) -> [[f64; 2]; 2] {
+    let end = |t: ExtensionType, edge: f64, infinity: f64| {
+        if t == ExtensionType::Affine {
+            infinity
+        } else {
+            edge
+        }
+    };
+    // Don't `types.map(..)`: the array initialiser it expands to is a memset on structs, which the SPIR-V backend refuses.
+    [
+        [
+            end(types[0].below, 0.0, f64::NEG_INFINITY),
+            end(types[0].above, 1.0, f64::INFINITY),
+        ],
+        [
+            end(types[1].below, 0.0, f64::NEG_INFINITY),
+            end(types[1].above, 1.0, f64::INFINITY),
+        ],
+    ]
+}
+
 /// How a pixel of a chart's window counts in the area statistics, through its axes' types
 /// (chart_decoder_contract Part 3, "Area statistics past `[0,1]²`").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -665,6 +687,10 @@ macro_rules! mapped_invariant {
                 self.chart.lz_hold()
             }
 
+            fn axis_extension(&self) -> [Sides; 2] {
+                self.extension()
+            }
+
             fn name(&self) -> &str {
                 self.chart.name()
             }
@@ -860,6 +886,10 @@ macro_rules! mapped_k {
 
             fn lz_hold(&self) -> crate::chart::LzHold {
                 self.chart.lz_hold()
+            }
+
+            fn axis_extension(&self) -> [Sides; 2] {
+                self.extension()
             }
 
             fn name(&self) -> &str {

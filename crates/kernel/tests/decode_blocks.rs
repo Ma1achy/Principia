@@ -3676,3 +3676,294 @@ mod m01_rounded_sum {
         check_flush::<f32>(ratio_form)
     );
 }
+
+/// The mass ladder: how small a mass the extreme-mass-ratio chart's decode and the Heggie × RK4 march are trusted to.
+///
+/// **Pass lines, written before the first run.** One rung is a pixel `(x, y) = (log₁₀ m₁/m₀, log₁₀ m₂/m₀)` of
+/// [`MassRatio`] on its held start (the star, body 1 circular about it at the plane's unit separation, body 2 circular
+/// at its own radius), decoded at f32 and at f64 from the same inputs, and marched one period of body 1's orbit under
+/// Heggie × RK4 at `η = 0.01` with `Δ_sync` one sixteenth of the period (the separation-floor gate's `η` and a quantum
+/// that lands sixteen times). Two families, each `k = 1..=8`: `one small` `(−k, 0)` (body 1 small, bodies 0 and 2
+/// equal) and `both small` `(−k, −k)` (Bengochea's shape: two small bodies of one mass). Every axis is inside
+/// `[−k, 0]`, so a pixel is never below the rung it names. A rung passes iff all of:
+/// 1. the decode's 15 continuous values `(m, r, p)`, f32 against f64, are within **256 ulps** by the decode-f32-eps
+///    gate's measure `|x₃₂ − x₆₄|/(ε₃₂·max(|x₆₄|, 1))`;
+/// 2. the decoded masses read back the pixel: `|axes_of(m) − (x, y)| ≤ 64 ε·max(1, |x|)` at each precision;
+/// 3. where the third body is a perturbation (`m_third/m₀ ≤ 1e-2`) the f64 march's phase advance of body 1 about body 0
+///    over the period is `2π` to `1e-6 + 10·m_third/m₀`, the second term the third body's own pull, an upper bound
+///    with margin, so the line is Kepler's and not the perturbation's; the f32 march's phase (same condition) is within **1e-4** of the
+///    f64 march's, f32's own accuracy over about 600 steps at `η = 0.01`, measured at 8e-6 to 4e-5 on rungs 1 to 3
+///    and not a function of the mass;
+/// 4. the Cartesian energy's relative drift over the period is at most **1e-9** at f64 and **1e-5** at f32;
+/// 5. the march ends `Marching` at both precisions, and Heggie's floor never engaged (`floored == 0`: no `S`, `|qᵢ|` or
+///    `Rᵢ` was raised to `TINY`), the separation-floor gate's own reading.
+///
+/// Lines 1, 3's f32 clause, and every f32 reading of 2, 4 and 5 are f32's; the rest are f64's.
+///
+/// **The stated floors** are the lowest `log₁₀` ratios `limits()[0]` (f64's lines) and `limits_f32()[0]` (f32's lines) of
+/// [`MassRatio`]: every rung down to the floor passes in both families and the next rung below it fails at least one
+/// line, which is the control arm (a floor above a passing rung understates the trust, one at a failing rung
+/// overstates it). The measured rung table is printed.
+mod mass_ladder {
+    use kernel::chart::mass_ratio::{axes_of, limits, limits_f32};
+    use kernel::chart::{Chart, MassRatio};
+    use kernel::decode::Decoded;
+    use kernel::generated::links::Defaults;
+    use kernel::occupant::rk4::Rk4;
+    use kernel::occupant::State;
+    use kernel::regularisation::heggie::{self as hg, DEFAULT_TIME};
+    use validation::az::{at, energy, positions, Quiet, Width};
+    use validation::heggie::{hg_conditions, HgRecorder};
+    use validation::negative_control;
+
+    /// The held start the ladder runs on: body 2 at `(−½, 2)`, both small bodies circular.
+    fn chart<P: Copy>(x: P, y: P, pos: [P; 2], one: P, zero: P) -> MassRatio<P> {
+        MassRatio {
+            pos,
+            spin: [one, one],
+            centre: [x, y],
+            half: [zero, zero],
+        }
+    }
+
+    /// One precision's rung: the decode and the march of the pixel `(x, y)`.
+    struct Run {
+        axes: [f64; 2],
+        phase: f64,
+        drift: f64,
+        floored: u32,
+        marching: bool,
+    }
+
+    fn state_of<R: Copy + Into<f64> + kernel::payload::PayloadReal>(d: &Decoded<R>) -> [f64; 15] {
+        let mut v = [0.0; 15];
+        for i in 0..3 {
+            v[i] = d.ic.m[i].into();
+            for c in 0..2 {
+                v[3 + 2 * i + c] = d.ic.r[i][c].into();
+                v[9 + 2 * i + c] = d.ic.p[i][c].into();
+            }
+        }
+        v
+    }
+
+    /// The phase of body 1 about body 0, the angle of `r₁ − r₀`.
+    fn angle(r: &[[f64; 2]; 3]) -> f64 {
+        (r[1][1] - r[0][1]).atan2(r[1][0] - r[0][0])
+    }
+
+    fn march<R: Width + Copy>(s: State<R>, period: f64) -> (State<R>, u32, bool) {
+        let mut params = hg_conditions::<R>(validation::az::FLOOR_ETA, period / 16.0, DEFAULT_TIME);
+        params.delta_sync = at(period / 16.0);
+        let mut watch = HgRecorder::default();
+        let out = hg::march::<Rk4, R, Quiet, HgRecorder>(&s, 16, &params, &mut Quiet, &mut watch);
+        (
+            out.state,
+            out.count.floored,
+            out.count.end == kernel::regularisation::az::End::Marching,
+        )
+    }
+
+    fn run<R>(d: &Decoded<R>, period: f64, phase0: f64) -> Run
+    where
+        R: Width + kernel::generated::links::LinkReal + kernel::payload::PayloadReal,
+        R: Into<f64> + kernel::real::IeeeBits + Copy,
+    {
+        let s0 = State {
+            m: d.ic.m,
+            r: d.ic.r,
+            p: d.ic.p,
+        };
+        let e0 = energy(&s0);
+        let (end, floored, marching) = march::<R>(s0, period);
+        // One period returns the angle to its start; the phase error is that wrapped difference.
+        let advance = angle(&positions(&end)) - phase0;
+        let turns = (advance / std::f64::consts::TAU).round();
+        Run {
+            axes: axes_of([d.ic.m[0].into(), d.ic.m[1].into(), d.ic.m[2].into()]),
+            phase: advance - std::f64::consts::TAU * turns,
+            drift: ((energy(&end) - e0) / e0).abs(),
+            floored,
+            marching,
+        }
+    }
+
+    pub struct Rung {
+        pub label: String,
+        pub lines64: Vec<String>,
+        pub lines32: Vec<String>,
+        pub ulps: f64,
+        pub phase64: f64,
+        pub phase_gap: f64,
+        pub drift64: f64,
+        pub drift32: f64,
+    }
+
+    /// The rung `(x, y)` against the five lines; the failed lines are in `lines`.
+    pub fn rung(label: &str, x: f64, y: f64) -> Rung {
+        let (x32, y32) = (x as f32, y as f32);
+        let c32 = chart(x32, y32, [-0.5f32, 2.0], 1.0f32, 0.0f32);
+        let c64 = chart(f64::from(x32), f64::from(y32), [-0.5, 2.0], 1.0, 0.0);
+        let d32 = c32.decode::<Defaults, f32>(0.5, 0.5);
+        let d64 = c64.decode::<Defaults, f64>(0.5, 0.5);
+        let (p32, p64) = (state_of(&d32), state_of(&d64));
+        let ulps = p32
+            .iter()
+            .zip(&p64)
+            .map(|(a, b)| (a - b).abs() / (f64::from(f32::EPSILON) * b.abs().max(1.0)))
+            .fold(0.0, f64::max);
+        let m: [f64; 3] = d64.ic.m;
+        let d = ((d64.ic.r[1][0] - d64.ic.r[0][0]).powi(2)
+            + (d64.ic.r[1][1] - d64.ic.r[0][1]).powi(2))
+        .sqrt();
+        let period = std::f64::consts::TAU * (d.powi(3) / (m[0] + m[1])).sqrt();
+        let phase0 = angle(&d64.ic.r);
+        let (r64, r32) = (
+            run::<f64>(&d64, period, phase0),
+            run::<f32>(&d32, period, phase0),
+        );
+        // Lines 1, the f32 half of 2, 3's f32 clause, 4's and 5's f32 reading are the f32 floor's; the rest the f64's.
+        let (mut lines64, mut lines32) = (Vec::new(), Vec::new());
+        if ulps > 256.0 {
+            lines32.push(format!("1: decode f32 against f64 {ulps:.1} ulps"));
+        }
+        for (lines, name, r, eps) in [
+            (&mut lines64, "f64", &r64, f64::EPSILON),
+            (&mut lines32, "f32", &r32, f64::from(f32::EPSILON)),
+        ] {
+            let want = [x, y];
+            let miss = r
+                .axes
+                .iter()
+                .zip(want)
+                .map(|(g, w)| (g - w).abs() / (64.0 * eps * w.abs().max(1.0)))
+                .fold(0.0, f64::max);
+            if miss > 1.0 {
+                lines.push(format!(
+                    "2: {name} axes read back {miss:.1} of their budget"
+                ));
+            }
+            if !r.marching || r.floored != 0 {
+                lines.push(format!(
+                    "5: {name} march ended marching = {}, floored {}",
+                    r.marching, r.floored
+                ));
+            }
+        }
+        let third = m[2] / m[0];
+        let kepler = 1e-6 + 10.0 * third;
+        if third <= 1e-2 && r64.phase.abs() > kepler {
+            lines64.push(format!(
+                "3: f64 phase {:.3e} against Kepler's {kepler:.1e}",
+                r64.phase
+            ));
+        }
+        let gap = (r32.phase - r64.phase).abs();
+        if third <= 1e-2 && gap > 1e-4 {
+            lines32.push(format!("3: f32 phase {gap:.3e} from f64's"));
+        }
+        if r64.drift > 1e-9 {
+            lines64.push(format!("4: f64 energy drift {:.3e}", r64.drift));
+        }
+        if r32.drift > 1e-5 {
+            lines32.push(format!("4: f32 energy drift {:.3e}", r32.drift));
+        }
+        Rung {
+            label: label.to_owned(),
+            lines64,
+            lines32,
+            ulps,
+            phase64: r64.phase,
+            phase_gap: gap,
+            drift64: r64.drift,
+            drift32: r32.drift,
+        }
+    }
+
+    /// Every rung `k = 1..=8` of both families.
+    pub fn ladder() -> Vec<(u32, Rung, Rung)> {
+        (1..=8u32)
+            .map(|k| {
+                let k_f = f64::from(k);
+                (
+                    k,
+                    rung("one small", -k_f, 0.0),
+                    rung("both small", -k_f, -k_f),
+                )
+            })
+            .collect()
+    }
+
+    /// The stated floor against the ladder: every rung down to `floor` passes and the next below fails.
+    fn check_floor(
+        ladder: &[(u32, Rung, Rung)],
+        floor: f64,
+        lines: fn(&Rung) -> &Vec<String>,
+    ) -> Result<(), String> {
+        let k_floor = (-floor).round() as u32;
+        for (k, one, both) in ladder {
+            for r in [one, both] {
+                if *k <= k_floor && !lines(r).is_empty() {
+                    return Err(format!(
+                        "the stated floor 10^-{k_floor} fails at 10^-{k}, {}: {}",
+                        r.label,
+                        lines(r).join("; ")
+                    ));
+                }
+            }
+            if *k == k_floor + 1 && lines(one).is_empty() && lines(both).is_empty() {
+                return Err(format!(
+                    "the stated floor 10^-{k_floor} understates the trust: 10^-{k} passes every line"
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    fn at_f64(r: &Rung) -> &Vec<String> {
+        &r.lines64
+    }
+
+    fn at_f32(r: &Rung) -> &Vec<String> {
+        &r.lines32
+    }
+
+    #[test]
+    fn mass_ladder_floor() {
+        let ladder = ladder();
+        for (k, one, both) in &ladder {
+            for r in [one, both] {
+                eprintln!(
+                    "mass_ladder 10^-{k} {:>10}: decode {:.1} ulps, f64 phase {:.2e}, f32-f64 phase {:.2e}, drift f64 {:.2e} f32 {:.2e}; {}",
+                    r.label,
+                    r.ulps,
+                    r.phase64,
+                    r.phase_gap,
+                    r.drift64,
+                    r.drift32,
+                    [&r.lines64, &r.lines32]
+                        .iter()
+                        .map(|l| if l.is_empty() { "passes".to_owned() } else { l.join("; ") })
+                        .collect::<Vec<_>>()
+                        .join(" | f32: ")
+                );
+            }
+        }
+        check_floor(&ladder, limits()[0], at_f64).unwrap();
+        check_floor(&ladder, limits_f32()[0], at_f32).unwrap();
+    }
+
+    negative_control!(
+        mass_ladder_floor,
+        "an f64 floor one decade past the measured one must fail",
+        expected = "the stated floor",
+        check_floor(&ladder(), limits()[0] - 1.0, at_f64).unwrap()
+    );
+
+    negative_control!(
+        mass_ladder_floor_f32,
+        "an f32 floor one decade past the measured one must fail",
+        expected = "the stated floor",
+        check_floor(&ladder(), limits_f32()[0] - 1.0, at_f32).unwrap()
+    );
+}

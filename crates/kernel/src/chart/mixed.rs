@@ -529,6 +529,12 @@ where
         ChartOut { z: Latent::new(z) }
     }
 
+    /// Both axes are latent controls or derived quantities mapped linearly onto their range, so the formula continues
+    /// and `validate`'s axis domain hatches what it does not reach.
+    fn axis_extension(&self) -> [crate::chart::energy::Sides; 2] {
+        [crate::chart::energy::Sides::both(crate::chart::energy::ExtensionType::Affine); 2]
+    }
+
     fn name(&self) -> &str {
         "Mixed"
     }

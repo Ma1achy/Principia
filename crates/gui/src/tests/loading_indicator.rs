@@ -14,7 +14,7 @@
 //!   frames and a fill of the fraction asked, half the bar at 0.5. Control: the job asked about at another fraction.
 //! - **a job that has counted nothing shows no bar**: `fraction` is none for no job and for none done, and done over
 //!   total once a sample is counted. Control: a fraction that reports 0 for none done.
-//! - **the engine side's progress reaches the app**: the real side reports the field service's samples done over the
+//! - **the engine side's progress reaches the app**: the real side reports the tile source's samples done over the
 //!   samples it marches while a job runs, never more done than total, ending at total, and nothing when idle. Control:
 //!   a side with no job, which reports nothing mid-job.
 

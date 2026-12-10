@@ -2379,6 +2379,60 @@ negative_control!(
     }
 );
 
+// ── The landing lift at t = 0: a pixel's system lands on that pixel, at any period ───────────────────────────────────
+
+/// The plane `z_α × z_β`, `z = (2u − 1)·e_α + (2v − 1)·π·e_β`: one period of `z_β` per unit of `v`.
+fn alpha_beta_plane() -> Latent<f64> {
+    let mut q2 = [0.0; 8];
+    q2[1] = std::f64::consts::PI;
+    Latent {
+        z0: [0.0; 8],
+        q1: unit(0),
+        q2,
+    }
+}
+
+/// Where a state lands: the plane, `E(x)` and the pixel it came from.
+type Lands = dyn Fn(&Latent<f64>, &Encoded<f64>, [f64; 2]) -> [Coord<f64>; 2];
+
+/// Every pixel of `v ∈ (−2.5, 2.5)` (five periods), decoded and its state encoded with no time between: where it lands
+/// is `land(plane, E(x), (u, v))`; the criterion, written before the run: within `10⁻⁹` of `(u, v)` at every pixel.
+fn check_lands_on_itself(land: &Lands) {
+    let plane = alpha_beta_plane();
+    let mut worst = 0.0f64;
+    for iu in 0..3 {
+        let u = 0.25 + 0.25 * f64::from(iu);
+        for iv in 0..40 {
+            let v = -2.5 + (f64::from(iv) + 0.5) / 8.0;
+            let z: [f64; 8] = std::array::from_fn(|i| {
+                (2.0 * u - 1.0) * plane.q1[i] + (2.0 * v - 1.0) * plane.q2[i]
+            });
+            let enc = e(&d(z));
+            let [Coord::At(a), Coord::At(b)] = land(&plane, &enc, [u, v]) else {
+                panic!("pixel ({u}, {v}) is not placed");
+            };
+            worst = worst.max((a - u).abs()).max((b - v).abs());
+            assert!(
+                (a - u).abs() <= 1e-9 && (b - v).abs() <= 1e-9,
+                "self-landing: the pixel ({u}, {v}) lands at ({a}, {b})"
+            );
+        }
+    }
+    println!("self-landing: worst |landing − pixel| = {worst:e}");
+}
+
+#[test]
+fn landing_lift_returns_a_pixel_to_itself_on_every_period() {
+    check_lands_on_itself(&|plane, enc, near| plane.coords_near::<Defaults, f64>(enc, near));
+}
+
+negative_control!(
+    landing_lift_returns_a_pixel_to_itself_on_every_period,
+    "the lift nearest the plane's centre, which puts every pixel on the middle period",
+    expected = "self-landing:",
+    check_lands_on_itself(&|plane, enc, _| plane.coords::<Defaults, f64>(enc))
+);
+
 /// Lookup forms and the validation ladder, with random and fixed inputs.
 mod lookup_ladder {
     use engine::lookup::{

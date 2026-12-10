@@ -1,4 +1,4 @@
-//! The real app's tile follows the sim key: the key the store holds anchors the tile, the service computes the tile at
+//! The real app's tile follows the sim key: the key the store holds anchors the tile, the real march computes the tile at
 //! its texel resolution, and the picture on the canvas is that field. Pass criteria, written before the runs:
 //!
 //! - An edit of the sim key that is no pan or zoom (the horizon) replaces the picture on the canvas with the tile of the
@@ -31,7 +31,7 @@
 //!   once after it; on the GPU tier it is entered with no OK asked. Control: a start whose side is not held enters the
 //!   backend while the prompt is up.
 //!
-//! The service's own properties (the trigger, the cancel) are `engine`'s `field_service` tests.
+//! The source's own properties (cancel, failures, bits, concurrency) are `engine`'s `tile::march` tests.
 
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -40,7 +40,8 @@ use engine::contract::interface::EngineInterface;
 use engine::contract::set_field::{Edit, RenderField, SetField, SimField};
 use engine::contract::sim_config::Horizon;
 use engine::field::{Cancel, Cpu, Field, FieldBackend, Outcome, Stored};
-use engine::field_service::FieldService;
+use engine::tile::march::Threaded;
+use engine::tile::planner::TileSource;
 use engine::tile::Tile;
 
 use super::support::{click_scope, headless, rejects};
@@ -57,7 +58,7 @@ const N: usize = 16;
 const VIEWPORT: [u32; 2] = [48, 32];
 const HALF: [f32; 2] = [0.5, 0.5];
 
-/// The side on the start view at a short horizon, over a canvas holding a 2 × 2 field, following the service when
+/// The side on the start view at a short horizon, over a canvas holding a 2 × 2 field, following the real march when
 /// `follow`, the figure told its size.
 fn side(follow: bool) -> (RealSide, Arc<RealCanvas>) {
     let (mut sim, render) = start();
@@ -71,7 +72,7 @@ fn side(follow: bool) -> (RealSide, Arc<RealCanvas>) {
     );
     let mut side = RealSide::with_canvas(sim, render, canvas.clone());
     if follow {
-        side = side.following(FieldService::new(Arc::new(Cpu)));
+        side = side.following(Threaded::new(Arc::new(Cpu)));
     }
     side.set_tile_resolution(N);
     resize(&mut side, VIEWPORT);
@@ -91,7 +92,7 @@ fn resize(side: &mut RealSide, size: [u32; 2]) {
     });
 }
 
-/// Frames until the service has delivered what it will for the key as it stands.
+/// Frames until the source has delivered what it will for the key as it stands.
 fn settle(side: &mut RealSide) {
     let end = Instant::now() + Duration::from_secs(120);
     loop {
@@ -468,7 +469,7 @@ impl FieldBackend for Probe {
         self.entered.fetch_add(1, SeqCst);
         self.active.fetch_add(1, SeqCst);
         let out = loop {
-            // Don't call `self.stored` here: it ignores `cancel`, and dropping the service joins its worker, so a pass in
+            // Don't call `self.stored` here: it ignores `cancel`, and dropping the source joins its workers, so a pass in
             // flight at the end of a test would block that drop until the whole field was computed.
             if !self.hold.load(SeqCst) {
                 break Cpu.stored_until(sim, size, cancel);
@@ -495,7 +496,7 @@ fn app_on(probe: &Arc<Probe>) -> (App<RealSide>, crate::headless::Headless, Arc<
         })
         .expect("a GPU adapter for the real canvas"),
     );
-    let service = FieldService::new(probe.clone());
+    let service = Threaded::new(probe.clone());
     let side = RealSide::with_canvas(sim, render, canvas.clone()).following(service);
     let mut app = App::new(side, FORMAT);
     app.windows.run.tile_n = N;
@@ -694,7 +695,7 @@ impl FieldBackend for Whole {
 /// The side following `backend`, as `side` follows the CPU one.
 fn side_on(backend: &Arc<Whole>) -> (RealSide, Arc<RealCanvas>) {
     let (side, canvas) = self::side(false);
-    let mut side = side.following(FieldService::new(backend.clone()));
+    let mut side = side.following(Threaded::new(backend.clone()));
     side.set_tile_resolution(N);
     resize(&mut side, VIEWPORT);
     (side, canvas)
@@ -915,7 +916,7 @@ impl Drop for Deadline {
     }
 }
 
-/// A backend whose pass ignores its cancel until `released`: what a hung pass looks like to the service's drop.
+/// A backend whose pass ignores its cancel until `released`: what a hung pass looks like to the source's drop.
 #[derive(Default)]
 struct Stuck {
     entered: std::sync::atomic::AtomicBool,
@@ -959,9 +960,14 @@ impl FieldBackend for Stuck {
 fn drop_over_stuck_pass_fires(arm: bool) -> bool {
     use std::sync::atomic::Ordering::SeqCst;
     let backend = Arc::new(Stuck::default());
-    let service = FieldService::new(backend.clone());
+    let mut service = Threaded::new(backend.clone());
     let (sim, _) = start();
-    service.restart(&sim, [N, N]);
+    let tile = Tile::root(N);
+    service.submit(&engine::tile::planner::Request {
+        tile,
+        sim: tile.sim(&sim),
+        key: engine::tile::cache::TileKey::new(&sim, &tile),
+    });
     let end = Instant::now() + Duration::from_secs(60);
     while !backend.entered.load(SeqCst) {
         assert!(Instant::now() < end, "the pass never began");
@@ -970,13 +976,9 @@ fn drop_over_stuck_pass_fires(arm: bool) -> bool {
     let fired = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let flag = fired.clone();
     let watch = arm.then(|| {
-        Deadline::arm_with(
-            "the service's drop",
-            Duration::from_millis(300),
-            move |_| {
-                flag.store(true, SeqCst);
-            },
-        )
+        Deadline::arm_with("the source's drop", Duration::from_millis(300), move |_| {
+            flag.store(true, SeqCst);
+        })
     });
     let freed = backend.clone();
     let release = std::thread::spawn(move || {
@@ -990,7 +992,7 @@ fn drop_over_stuck_pass_fires(arm: bool) -> bool {
 }
 
 #[test]
-fn a_service_dropped_over_a_pass_that_will_not_stop_trips_the_deadline() {
+fn a_source_dropped_over_a_pass_that_will_not_stop_trips_the_deadline() {
     assert!(
         drop_over_stuck_pass_fires(true),
         "the deadline did not fire while the drop was blocked"
@@ -1135,6 +1137,9 @@ fn overlay_shot(on: bool) -> crate::capture::Shot {
     use engine::contract::set_field::RenderField;
     let probe = Arc::new(Probe::default());
     let (mut app, mut h, canvas) = app_on(&probe);
+    // The passes are counted as entered, and a coarse cover job cancelled as the view rests is one: the count is of the
+    // tiles the view asks for.
+    app.windows.run.motion = false;
     let edit = |app: &mut App<RealSide>, edit| {
         app.set_field(SetField {
             edit,
@@ -1342,5 +1347,138 @@ fn a_tile_that_leaves_the_view_cancels_its_pass() {
     );
     rejects("a tile still in view", || {
         assert!(leaving_cancels(0.25, Duration::from_secs(2)), "kept");
+    });
+}
+
+/// The tiles the side holds for `span` with the egui layer `shown` or hidden, once the passes are delivered: the overlay
+/// lists the grid drawn.
+fn tiles_for(span: [f64; 4], layer_shown: bool) -> usize {
+    let (mut side, _canvas) = side(true);
+    side.layer_shown(layer_shown);
+    let end = Instant::now() + Duration::from_secs(120);
+    loop {
+        side.show_span(span);
+        if !side.computing() {
+            break;
+        }
+        assert!(Instant::now() < end, "the field was never computed");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    side.show_span(span);
+    side.tile_overlay().expect("a tile wanted").tiles.len()
+}
+
+/// With the egui layer hidden the figure shows more of the plane, and the tiles follow it: the grid the side wants
+/// covers the span of the field shown. Shown, the tiles stay on `[0,1]²` whatever span the figure shows. Criterion: the
+/// shown span `[0,1]²` is one tile in both states; a span reaching half a unit past each side wants more tiles hidden
+/// and still one tile with the layer shown. Control: the shown span asked of a hidden layer leaves one tile, so a side
+/// that ignored the span fails the growth check; a layer shown that followed the span fails the one-tile check.
+fn check_tiles_follow_the_span(span: [f64; 4], layer_shown: bool) {
+    assert_eq!(
+        tiles_for([0.0, 0.0, 1.0, 1.0], layer_shown),
+        1,
+        "start view"
+    );
+    let got = tiles_for(span, layer_shown);
+    if layer_shown {
+        assert_eq!(
+            got, 1,
+            "{got} tiles for the span {span:?} with the layer shown"
+        );
+    } else {
+        assert!(
+            got > 1,
+            "{got} tiles for the span {span:?}, no more than one"
+        );
+    }
+}
+
+#[test]
+fn the_tiles_follow_the_span_of_the_field_shown() {
+    let wide = [-0.5, -0.5, 1.5, 1.5];
+    check_tiles_follow_the_span(wide, false);
+    check_tiles_follow_the_span(wide, true);
+    rejects("the shown span, which wants no more tiles", || {
+        check_tiles_follow_the_span([0.0, 0.0, 1.0, 1.0], false)
+    });
+    rejects("a layer shown whose tiles follow the span", || {
+        check_tiles_follow_the_span(wide, false);
+        assert_eq!(tiles_for(wide, false), 1, "followed the span");
+    });
+}
+
+/// Pass criteria, written before the run. On the real app switched to the free-fall plane (window ±1.5) the landmarks'
+/// markers are drawn in the points' ink where the plane puts them: the body-1 marker's diamond at `ξ = ½`, `η = 0`, and a
+/// Lagrange marker at `(0, √3/2)`, each with at least 40 ink pixels within 8 pixels of the point's expected pixel, which
+/// is the field rectangle's `(ξ + 3/2)/3` of its width and `(η + 3/2)/3` of its height up from the bottom (the field is
+/// the figure's, so this does not read the overlay's own placement). Controls: the pixel the unit square would put them
+/// at (half-width 1, the latent chart's window) has no ink; and with the landmarks switched off there is none at the
+/// right one.
+fn free_fall_marker_pixels(landmarks_on: bool) -> (usize, usize) {
+    use engine::outcome_presets::Preset;
+    let probe = Arc::new(Probe::default());
+    let (mut app, mut h, canvas) = app_on(&probe);
+    app.windows.run.motion = false;
+    app.lines.landmarks = landmarks_on;
+    app.set_field(SetField {
+        edit: Edit::Sim(SimField::Chart(Preset::FreeFall.sim().chart)),
+        no_history: false,
+    });
+    assert!(
+        frames_until(
+            &mut app,
+            &mut h,
+            || entered(&probe) >= 1 && probe.active.load(std::sync::atomic::Ordering::SeqCst) == 0,
+            Duration::from_secs(300)
+        ),
+        "the free-fall field was never computed"
+    );
+    for _ in 0..20 {
+        let _ = h.frame(&mut app, Vec::new());
+    }
+    let shot = render_frame_on(canvas.as_ref(), &mut app, &mut h);
+    let ppp = f64::from(PIXELS_PER_POINT);
+    let layout = crate::layout::Layout::new(h.screen(), PIXELS_PER_POINT);
+    let field = layout.field;
+    let ink = [0xF2, 0xC1, 0x4E];
+    let near = |at: [f64; 2]| -> usize {
+        let (cx, cy) = (at[0] * ppp, at[1] * ppp);
+        let mut n = 0;
+        for y in (cy as i64 - 8)..=(cy as i64 + 8) {
+            for x in (cx as i64 - 8)..=(cx as i64 + 8) {
+                let k = 4 * (y as usize * shot.size[0] as usize + x as usize);
+                if (0..3).all(|c| shot.rgba[k + c].abs_diff(ink[c]) <= 40) {
+                    n += 1;
+                }
+            }
+        }
+        n
+    };
+    let point = |xi: f64, eta: f64, half: f64| -> [f64; 2] {
+        [
+            f64::from(field.min.x) + (xi + half) / (2.0 * half) * f64::from(field.width()),
+            f64::from(field.max.y) - (eta + half) / (2.0 * half) * f64::from(field.height()),
+        ]
+    };
+    let h3 = 3f64.sqrt() / 2.0;
+    (
+        near(point(0.5, 0.0, 1.5)).min(near(point(0.0, h3, 1.5))),
+        near(point(0.5, 0.0, 1.0)).max(near(point(0.0, h3, 1.0))),
+    )
+}
+
+#[test]
+fn the_free_fall_markers_are_drawn_where_the_plane_puts_them_on_the_real_app() {
+    let (at_window, at_unit_square) = free_fall_marker_pixels(true);
+    assert!(
+        at_window >= 40,
+        "no marker at the plane's point: {at_window} ink pixels"
+    );
+    rejects("the pixel the unit square would put the markers at", || {
+        assert!(at_unit_square >= 40, "no marker at {at_unit_square}")
+    });
+    let (off, _) = free_fall_marker_pixels(false);
+    rejects("the landmarks switched off", || {
+        assert!(off >= 40, "no marker with the landmarks off: {off}")
     });
 }

@@ -174,3 +174,34 @@ fn cli_capture_tile_is_one_of_the_offered_resolutions() {
         assert_eq!(parse("48"), Ok(Some(48)))
     });
 }
+
+/// A real capture follows the sim key only when a step can edit it: the hover and Listen leave the field it was opened
+/// on, every other step may ask for another.
+#[test]
+fn cli_real_capture_follows_the_key_for_a_step_that_edits() {
+    use crate::capture::Step;
+    for name in ["hover", "listen", "listen_controls"] {
+        assert!(!Step::parse(name).expect("a step").edits(), "{name}");
+    }
+    for name in ["tab", "enter", "shift_arrow_right", "lock", "space"] {
+        assert!(Step::parse(name).expect("a step").edits(), "{name}");
+    }
+    let steps = |names: &[&str]| -> Vec<Step> {
+        names
+            .iter()
+            .map(|n| Step::parse(n).expect("a step"))
+            .collect()
+    };
+    assert!(crate::cli::real::follows(&steps(&[
+        "hover",
+        "shift_arrow_right"
+    ])));
+    assert!(!crate::cli::real::follows(&steps(&["hover", "listen"])));
+    assert!(!crate::cli::real::follows(&[]));
+    rejects("a capture of a pan that does not follow the key", || {
+        assert!(!crate::cli::real::follows(&steps(&["shift_arrow_right"])));
+    });
+    rejects("a capture of a hover that follows the key", || {
+        assert!(crate::cli::real::follows(&steps(&["hover"])));
+    });
+}

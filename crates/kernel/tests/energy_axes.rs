@@ -5285,3 +5285,726 @@ negative_control!(
     expected = "the shift decodes differently",
     check_wide([2, 3, 6, 7], [0.11, -0.07, 0.23, 0.05], true)
 );
+
+// ── chart_extension, area_stats_primary_range: past [0,1]² ────────────────────────────────────────────────────────────
+
+use kernel::chart::extension::{classify, fold, Classified};
+use kernel::chart::{ChartOut, Float, MassSimplex, ShapeMap, ShapeSphere};
+
+/// `inner` under another declaration of its axes' types: `Φ`, `validate` and the decode are `inner`'s.
+#[cfg_attr(not(feature = "controls"), allow(dead_code))]
+struct Typed<'a, C> {
+    inner: &'a C,
+    types: [Sides; 2],
+}
+
+impl<C: Chart<Param = f64>> Chart for Typed<'_, C> {
+    type Param = f64;
+
+    fn map<F: Float + From<f64>>(&self, u: F, v: F) -> ChartOut<F> {
+        self.inner.map(u, v)
+    }
+
+    fn name(&self) -> &str {
+        self.inner.name()
+    }
+
+    fn validate(&self, u: f64, v: f64) -> ValidationResult {
+        self.inner.validate(u, v)
+    }
+
+    fn phi_finite(&self, u: f64, v: f64) -> bool {
+        self.inner.phi_finite(u, v)
+    }
+
+    fn axis_extension(&self) -> [Sides; 2] {
+        self.types
+    }
+}
+
+/// A chart that declares no type, with scripted checks: `rejects` is layer 2 and `fails` is `Φ` not evaluating, each a
+/// function of the point `validate` and `phi_finite` read.
+struct Probe {
+    types: Option<[Sides; 2]>,
+    rejects: fn(f64, f64) -> bool,
+    fails: fn(f64, f64) -> bool,
+}
+
+impl Chart for Probe {
+    type Param = f64;
+
+    fn map<F: Float + From<f64>>(&self, _u: F, _v: F) -> ChartOut<F> {
+        ChartOut {
+            z: Latent::new([F::zero(); 8]),
+        }
+    }
+
+    fn name(&self) -> &str {
+        "Probe"
+    }
+
+    fn validate(&self, u: f64, v: f64) -> ValidationResult {
+        if (self.rejects)(u, v) {
+            ValidationResult::Reject {
+                failed: Constraint::AxisDomain,
+            }
+        } else {
+            ValidationResult::Valid
+        }
+    }
+
+    fn phi_finite(&self, u: f64, v: f64) -> bool {
+        !(self.fails)(u, v)
+    }
+
+    fn axis_extension(&self) -> [Sides; 2] {
+        self.types
+            .unwrap_or([Sides::both(ExtensionType::Bounded); 2])
+    }
+}
+
+fn both(t: ExtensionType) -> [Sides; 2] {
+    [Sides::both(t); 2]
+}
+
+fn sphere() -> ShapeSphere<f64> {
+    ShapeSphere {
+        map: ShapeMap::Spherical,
+        n0: [1.0, 0.0, 0.0],
+        e1: [0.0, 1.0, 0.0],
+        e2: [0.0, 0.0, 1.0],
+        scale: 1.0,
+        inertia: 1.0,
+        phase: 0.0,
+        z_mass: [0.3, -0.4],
+        z_mom: [0.2, -0.1, 0.15, 0.05],
+    }
+}
+
+fn latent_chart() -> kernel::chart::Latent<f64> {
+    kernel::chart::Latent {
+        z0: [0.1, -0.2, 0.3, 0.0, 0.5, -0.6, 0.7, 0.2],
+        q1: [0.5, 0.1, 0.0, 0.2, 0.0, 0.3, 0.0, 0.1],
+        q2: [0.0, 0.4, 0.2, 0.0, 0.1, 0.0, 0.6, 0.3],
+    }
+}
+
+fn wrap_unit(x: f64) -> f64 {
+    x - x.floor()
+}
+
+/// The latent chart continues `z₀ + (2s−1)q₁ + (2t−1)q₂` past each edge and past a corner: `Φ` is the formula, no
+/// type moves the point, and no such pixel is hatched. Criterion: the point comes back with its input bits, `Φ`
+/// agrees with the formula to 1e-15, and `hatched` is false.
+fn check_latent_continues(chart: &impl Chart<Param = f64>, l: &kernel::chart::Latent<f64>) {
+    for at in [
+        [-0.3, 0.4],
+        [1.4, 0.4],
+        [0.6, -0.7],
+        [0.6, 1.2],
+        [-0.2, 1.3],
+    ] {
+        let c = classify(chart, at);
+        assert!(
+            c.folded.at == at && !c.hatched,
+            "the latent chart does not continue past the edge at {at:?}: {c:?}"
+        );
+        let z = chart.map::<f64>(at[0], at[1]).z.z;
+        for (k, zk) in z.iter().enumerate() {
+            let want = l.z0[k] + (2.0 * at[0] - 1.0) * l.q1[k] + (2.0 * at[1] - 1.0) * l.q2[k];
+            assert!((zk - want).abs() < 1e-15, "z{k} at {at:?}");
+        }
+    }
+}
+
+#[test]
+fn chart_extension_latent_continues() {
+    let l = latent_chart();
+    check_latent_continues(&l, &l);
+}
+
+negative_control!(
+    chart_extension_latent_continues,
+    "the latent chart declared bounded is hatched past every edge, so it must fail",
+    expected = "does not continue past the edge",
+    check_latent_continues(
+        &Typed {
+            inner: &latent_chart(),
+            types: both(ExtensionType::Bounded)
+        },
+        &latent_chart()
+    )
+);
+
+/// The sphere's `θ = 2π·s` wraps and its `φ = π(1−t)` crosses the poles with `θ` shifted by half a period. `fold` is
+/// the types' step under test. Criteria, each to 1e-12: `s` and `s ± 1` fold to the same point; `t = 1 + δ` folds to
+/// `1 − δ` and `t = −δ` to `δ`, `s` moving by ½; and the unit vector the spherical map gives at the raw point (its
+/// formula continues over the pole) is the one it gives at the folded point.
+fn check_sphere(fold_at: &dyn Fn([f64; 2]) -> [f64; 2]) {
+    let c = sphere();
+    for s in [0.15, 0.6, 0.93] {
+        for t in [0.25, 0.7] {
+            for k in [-1.0, 1.0, 2.0] {
+                let at = fold_at([s + k, t]);
+                assert!(
+                    (at[0] - s).abs() < 1e-12 && (at[1] - t).abs() < 1e-12,
+                    "the periodic duplicate of ({s}, {t}) shifted by {k} lands at {at:?}"
+                );
+            }
+        }
+    }
+    for s in [0.15, 0.6, 0.93] {
+        for d in [0.05, 0.3, 0.9] {
+            for (raw, want_t) in [(1.0 + d, 1.0 - d), (-d, d)] {
+                let at = fold_at([s, raw]);
+                let want = [wrap_unit(s + 0.5), want_t];
+                assert!(
+                    (at[0] - want[0]).abs() < 1e-12 && (at[1] - want[1]).abs() < 1e-12,
+                    "past the pole at t = {raw}, ({s}, {raw}) folds to {at:?}, not {want:?}"
+                );
+                let (a, b) = (c.point(s, raw), c.point(at[0], at[1]));
+                assert!(
+                    (0..3).all(|k| (a[k] - b[k]).abs() < 1e-12),
+                    "past the pole the folded point is a different point of the sphere: {a:?} against {b:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn chart_extension_sphere_wraps_and_crosses() {
+    let c = sphere();
+    check_sphere(&|at| fold(c.axis_extension(), at).at);
+    assert_eq!(
+        c.axis_extension(),
+        [
+            Sides::both(ExtensionType::Periodic),
+            Sides::both(ExtensionType::PoleCrossing)
+        ]
+    );
+    // A pixel past a pole is a repeat that no `validate` rejects: not hatched.
+    let out = classify(&c, [0.3, 1.4]);
+    assert!(!out.hatched && out.folded.repeat, "{out:?}");
+}
+
+negative_control!(
+    chart_extension_sphere_wraps_and_crosses,
+    "a periodic axis built as affine leaves the duplicate where it is, so it must fail",
+    expected = "periodic duplicate",
+    check_sphere(&|at| fold(
+        [
+            Sides::both(ExtensionType::Affine),
+            Sides::both(ExtensionType::PoleCrossing)
+        ],
+        at
+    )
+    .at)
+);
+
+/// The pole-crossing fold with its half-period shift, the control's counterpart.
+#[test]
+fn chart_extension_sphere_pole_shift() {
+    let c = sphere();
+    check_sphere(&|at| fold(c.axis_extension(), at).at);
+}
+
+negative_control!(
+    chart_extension_sphere_pole_shift,
+    "a pole-crossing axis without the half-period shift folds to the other side of the sphere, so it must fail",
+    expected = "past the pole at t",
+    check_sphere(&|at| {
+        let y = at[1] - 2.0 * (at[1] / 2.0).floor();
+        let t = if y > 1.0 { 2.0 - y } else { y };
+        [wrap_unit(at[0]), t]
+    })
+);
+
+/// The invariant warp past its edges: the spin axis `s` and `t < 0` are the domain's end, hatched and not counted;
+/// `t > 1` continues (the warp's `K` is unbounded above). Criterion: `DomainEnd` and `hatched` at each sample of
+/// the first three edges, neither at the fourth, for both charts.
+fn check_invariant<C: Chart<Param = f64>>(chart: &C) {
+    for at in [[-0.2, 0.5], [1.3, 0.5], [0.5, -0.2], [-0.2, -0.2]] {
+        let c = classify(chart, at);
+        assert!(
+            c.hatched && c.count == Count::DomainEnd,
+            "the invariant warp is not hatched past the edge at {at:?}: {c:?}"
+        );
+    }
+    let c = classify(chart, [0.5, 1.3]);
+    assert!(
+        !c.folded.domain_end && c.folded.at == [0.5, 1.3],
+        "the warp does not continue past t = 1: {c:?}"
+    );
+}
+
+#[test]
+fn chart_extension_invariant_edges() {
+    check_invariant(&InvariantLE(invariant()));
+    check_invariant(&InvariantLK(invariant()));
+}
+
+negative_control!(
+    chart_extension_invariant_edges,
+    "an invariant warp whose axes continue is not hatched past its edges, so it must fail",
+    expected = "is not hatched past the edge",
+    check_invariant(&Typed {
+        inner: &InvariantLE(invariant()),
+        types: both(ExtensionType::Affine)
+    })
+);
+
+fn simplex(eps: f64) -> MassSimplex<f64> {
+    MassSimplex {
+        nu0: 0.5,
+        eps_m: eps,
+    }
+}
+
+/// The mass simplex continues, and layer 2's narrowed simplex (buffered `mᵢ ≥ ε_m`, exactly raw `mᵢ ≥ 0`) hatches the
+/// pixels whose mass goes negative from the edge itself. Criterion: at outward distances `p` of 1e-12, `ε_m/2`, `ε_m`
+/// and 0.1 past each edge `hatch` is true, and false on every sample inside `[0,1]²`.
+fn check_simplex_band(hatch: &dyn Fn(&MassSimplex<f64>, [f64; 2]) -> bool) {
+    let eps = 1e-3;
+    let c = simplex(eps);
+    for p in [1e-12, eps / 2.0, eps, 0.1] {
+        for at in [[-p, 0.4], [1.0 + p, 0.4], [0.4, -p], [0.4, 1.0 + p]] {
+            assert!(
+                hatch(&c, at),
+                "the band past the edge is not hatched at {at:?}"
+            );
+        }
+    }
+    for at in [[0.0, 0.4], [1.0, 0.4], [0.4, 0.0], [0.4, 1.0], [0.5, 0.5]] {
+        assert!(!hatch(&c, at), "a system is hatched at {at:?}");
+    }
+}
+
+#[test]
+fn chart_extension_simplex_band() {
+    check_simplex_band(&|c, at| classify(c, at).hatched);
+    let c = simplex(1e-3);
+    assert_eq!(c.axis_extension(), both(ExtensionType::Affine));
+}
+
+negative_control!(
+    chart_extension_simplex_band,
+    "a check of the buffered masses alone, mᵢ > 0, passes the band within ε_m of the edge, so it must fail",
+    expected = "the band past the edge",
+    check_simplex_band(&|c, at| !c.masses(at[0], at[1]).iter().all(|m| *m > 0.0))
+);
+
+/// A custom chart's undeclared axis is hatched past its edge and a declared affine one continues; every pixel
+/// the chart hatches is labelled and not integrated, which is the caller's reading of `hatched`. Criterion: `Probe`
+/// with no declaration is `DomainEnd` and hatched past each edge and a system inside.
+fn check_undeclared(types: Option<[Sides; 2]>) {
+    let chart = Probe {
+        types,
+        rejects: |_, _| false,
+        fails: |_, _| false,
+    };
+    for at in [[-0.1, 0.5], [1.1, 0.5], [0.5, -0.1], [0.5, 1.1]] {
+        let c = classify(&chart, at);
+        assert!(
+            c.hatched && c.count == Count::DomainEnd,
+            "the undeclared axis continues past its edge at {at:?}"
+        );
+    }
+    let c = classify(&chart, [0.5, 0.5]);
+    assert!(!c.hatched && c.count == Count::System, "{c:?}");
+}
+
+#[test]
+fn chart_extension_undeclared_axis() {
+    check_undeclared(None);
+}
+
+negative_control!(
+    chart_extension_undeclared_axis,
+    "an undeclared axis that continues is not hatched past its edge, so it must fail",
+    expected = "the undeclared axis continues",
+    check_undeclared(Some(both(ExtensionType::Affine)))
+);
+
+/// A physical-quantity axis mapped linearly continues past its edges and its unreachable pixels are hatched by
+/// `validate`. Criterion: on the lone `E` axis under the linear mapping no sample past `t = 0` or `t = 1` is the
+/// domain's end, `hatched` there is exactly `validate` rejecting, and at least one pixel past `t = 0` is rejected.
+fn check_quantity_axis(chart: &impl Chart<Param = f64>) {
+    let mut rejected = 0;
+    for u in [0.1, 0.3, 0.5, 0.7, 0.9] {
+        for v in [-0.4, -0.1, 1.1, 1.5] {
+            let c = classify(chart, [u, v]);
+            assert!(
+                c.count != Count::DomainEnd,
+                "the physical-quantity axis does not continue linearly at ({u}, {v})"
+            );
+            let rejects = chart.validate(u, v) != ValidationResult::Valid;
+            assert_eq!(c.hatched, rejects, "({u}, {v})");
+            rejected += usize::from(rejects && v < 0.0);
+        }
+    }
+    assert!(rejected > 0, "no unreachable pixel is hatched past t = 0");
+}
+
+#[test]
+fn chart_extension_quantity_axis() {
+    let chart = lone::<AxisE>(0.0, Mapping::Linear);
+    check_quantity_axis(&chart);
+    assert_eq!(
+        chart.axis_extension()[1],
+        Sides::both(ExtensionType::Affine)
+    );
+}
+
+negative_control!(
+    chart_extension_quantity_axis,
+    "a physical-quantity axis built as bounded is the domain's end past its edge, so it must fail",
+    expected = "does not continue linearly",
+    check_quantity_axis(&Typed {
+        inner: &lone::<AxisE>(0.0, Mapping::Linear),
+        types: both(ExtensionType::Bounded)
+    })
+);
+
+/// Inside `[0,1]²` the point keeps its bits and the pixel is hatched
+/// exactly where `validate` rejects or `Φ` fails to evaluate. `classify_at` is the classifier under test.
+fn check_inside<C: Chart<Param = f64>>(
+    chart: &C,
+    classify_at: &dyn Fn(&C, [f64; 2]) -> Classified,
+) {
+    for [u, v] in grid(0.0, 1.0) {
+        let c = classify_at(chart, [u, v]);
+        assert_eq!(
+            (c.folded.at[0].to_bits(), c.folded.at[1].to_bits()),
+            (u.to_bits(), v.to_bits()),
+            "the point moves inside the square"
+        );
+        let bad = chart.validate(u, v) != ValidationResult::Valid || !chart.phi_finite(u, v);
+        assert_eq!(c.hatched, bad, "{} at ({u}, {v})", chart.name());
+        assert!(!c.folded.repeat && !c.folded.domain_end);
+    }
+}
+
+#[test]
+fn chart_extension_inside_unchanged() {
+    check_inside(&latent_chart(), &|c, at| classify(c, at));
+    check_inside(&sphere(), &|c, at| classify(c, at));
+    check_inside(&simplex(1e-3), &|c, at| classify(c, at));
+    check_inside(&InvariantLE(invariant()), &|c, at| classify(c, at));
+    check_inside(&InvariantLK(invariant()), &|c, at| classify(c, at));
+    check_inside(&lone::<AxisE>(0.0, Mapping::Linear), &|c, at| {
+        classify(c, at)
+    });
+}
+
+negative_control!(
+    chart_extension_inside_unchanged,
+    "a classifier that wraps every coordinate moves the pixel at s = 1 inside the square, so it must fail",
+    expected = "the point moves inside the square",
+    check_inside(&sphere(), &|c, at| {
+        let mut k = classify(c, at);
+        k.folded.at[0] = wrap_unit(at[0]);
+        k
+    })
+);
+
+/// How each rule counts a classified pixel: out of the count and the total, in the total only, or forbidden.
+#[derive(Clone, Copy, PartialEq)]
+enum Tally {
+    Out,
+    Total,
+    Forbidden,
+}
+
+fn counted(c: &Classified) -> Tally {
+    match c.count {
+        Count::System => Tally::Total,
+        Count::Forbidden => Tally::Forbidden,
+        Count::DomainEnd | Count::NotCounted => Tally::Out,
+    }
+}
+
+/// `(forbidden, total)` over the pixel centres of the window `[lo, hi]` on each axis, `n` pixels per unit: `rule` says
+/// how each pixel counts.
+fn stat<C: Chart<Param = f64>>(
+    chart: &C,
+    [s0, s1, t0, t1]: [f64; 4],
+    n: usize,
+    rule: &dyn Fn(&Classified) -> Tally,
+) -> (usize, usize) {
+    let (mut forbidden, mut total) = (0, 0);
+    let (w, h) = (
+        ((s1 - s0) * n as f64) as usize,
+        ((t1 - t0) * n as f64) as usize,
+    );
+    for j in 0..h {
+        for i in 0..w {
+            let at = [
+                s0 + (i as f64 + 0.5) / n as f64,
+                t0 + (j as f64 + 0.5) / n as f64,
+            ];
+            match rule(&classify(chart, at)) {
+                Tally::Out => {}
+                Tally::Total => total += 1,
+                Tally::Forbidden => {
+                    total += 1;
+                    forbidden += 1;
+                }
+            }
+        }
+    }
+    (forbidden, total)
+}
+
+/// A sphere whose layer 2 rejects `s < 0.25` of its primary range: every duplicate or pole redraw of those
+/// pixels is a repeat, and none counts again.
+fn gated(c: &ShapeSphere<f64>) -> impl Chart<Param = f64> + '_ {
+    struct Gate<'a>(&'a ShapeSphere<f64>);
+    impl Chart for Gate<'_> {
+        type Param = f64;
+        fn map<F: Float + From<f64>>(&self, u: F, v: F) -> ChartOut<F> {
+            self.0.map(u, v)
+        }
+        fn name(&self) -> &str {
+            "Gate"
+        }
+        fn validate(&self, u: f64, _v: f64) -> ValidationResult {
+            if u < 0.25 {
+                ValidationResult::Reject {
+                    failed: Constraint::ShapeTheta,
+                }
+            } else {
+                ValidationResult::Valid
+            }
+        }
+        fn axis_extension(&self) -> [Sides; 2] {
+            self.0.axis_extension()
+        }
+    }
+    Gate(c)
+}
+
+const N16: usize = 16;
+
+/// The whole sphere: a window reaching past `[0,1]²` in `s` (a periodic duplicate) and in `t` (past a pole, `θ`
+/// shifted by π) gives the same forbidden count and total as `[0,1]²`. Criterion: `[0,1]²` has 64 forbidden of 256
+/// (the columns `s < 0.25`); each reaching window gives exactly `(64, 256)`.
+fn check_sphere_stat(rule: &dyn Fn(&Classified) -> Tally) {
+    let c = sphere();
+    let g = gated(&c);
+    let unit = stat(&g, [0.0, 1.0, 0.0, 1.0], N16, rule);
+    assert_eq!(unit, (64, 256), "the unit square's count");
+    assert_eq!(
+        stat(&g, [-0.5, 1.5, 0.0, 1.0], N16, rule),
+        unit,
+        "a periodic duplicate is counted again"
+    );
+    assert_eq!(
+        stat(&g, [0.0, 1.0, -0.5, 1.5], N16, rule),
+        unit,
+        "a pixel past a pole is counted again"
+    );
+}
+
+#[test]
+fn area_stats_primary_range_sphere() {
+    check_sphere_stat(&|k| counted(k));
+}
+
+negative_control!(
+    area_stats_primary_range_sphere,
+    "counting the pixel past a pole or the periodic duplicate by its own validity counts it again, so it must fail",
+    expected = "is counted again",
+    check_sphere_stat(&|k| if k.count == Count::DomainEnd {
+        Tally::Out
+    } else if k.hatched {
+        Tally::Forbidden
+    } else {
+        Tally::Total
+    })
+);
+
+/// The invariant warp: a window past the spin edges and `t < 0` gives the unit square's count and total, the
+/// domain-hatched band leaving both; past `t = 1` the continuation is counted. Criterion: `(0, 256)` for the
+/// window `[−0.25, 1.25] × [−0.25, 1]` minus nothing, and more than 256 once `t` reaches 1.25.
+fn check_invariant_stat(rule: &dyn Fn(&Classified) -> Tally) {
+    let c = InvariantLE(invariant());
+    let unit = stat(&c, [0.0, 1.0, 0.0, 1.0], N16, rule);
+    assert_eq!(unit, (0, 256), "the unit square's count");
+    assert_eq!(
+        stat(&c, [-0.25, 1.25, -0.25, 1.0], N16, rule),
+        unit,
+        "the domain's end is in the count or the total"
+    );
+    let above = stat(&c, [0.0, 1.0, 0.0, 1.25], N16, rule);
+    assert!(
+        above.1 > 256,
+        "the continuation past t = 1 is not counted: {above:?}"
+    );
+}
+
+#[test]
+fn area_stats_primary_range_invariant() {
+    check_invariant_stat(&|k| counted(k));
+}
+
+negative_control!(
+    area_stats_primary_range_invariant,
+    "the domain-hatched band counted as forbidden changes the count, so it must fail",
+    expected = "in the count or the total",
+    check_invariant_stat(&|k| if k.count == Count::DomainEnd {
+        Tally::Forbidden
+    } else {
+        counted(k)
+    })
+);
+
+#[test]
+fn area_stats_primary_range_invariant_total() {
+    check_invariant_stat(&|k| counted(k));
+}
+
+negative_control!(
+    area_stats_primary_range_invariant_total,
+    "the band dropped from the count but not the total changes the total, so it must fail",
+    expected = "in the count or the total",
+    check_invariant_stat(&|k| if k.count == Count::DomainEnd {
+        Tally::Total
+    } else {
+        counted(k)
+    })
+);
+
+/// The mass simplex: the window's negative-mass pixels are forbidden and the share rises. Criterion: over
+/// `[−0.25, 1.25]²` the forbidden count is the window's pixels with a raw mass below 0, computed from `m₁ = u`,
+/// `m₂ = (1−u)v`, `m₀ = (1−u)(1−v)` (the window holds 576 pixels), and that share exceeds the unit square's 0.
+fn check_simplex_stat(chart: &impl Chart<Param = f64>) {
+    let window = stat(chart, [-0.25, 1.25, -0.25, 1.25], N16, &|k| counted(k));
+    let mut want = 0;
+    for j in 0..24 {
+        for i in 0..24 {
+            let (u, v) = (
+                -0.25 + (i as f64 + 0.5) / 16.0,
+                -0.25 + (j as f64 + 0.5) / 16.0,
+            );
+            let m = [(1.0 - u) * (1.0 - v), u, (1.0 - u) * v];
+            want += usize::from(m.iter().any(|x| *x < 0.0));
+        }
+    }
+    assert_eq!(
+        window,
+        (want, 576),
+        "the negative-mass pixels are not forbidden"
+    );
+    assert!(
+        window.0 as f64 / window.1 as f64 > 0.0,
+        "the forbidden share does not rise"
+    );
+}
+
+#[test]
+fn area_stats_primary_range_simplex() {
+    check_simplex_stat(&simplex(1e-3));
+}
+
+negative_control!(
+    area_stats_primary_range_simplex,
+    "a simplex whose axes are bounded leaves the window's negative-mass pixels out of the count, so it must fail",
+    expected = "are not forbidden",
+    check_simplex_stat(&Typed { inner: &simplex(1e-3), types: both(ExtensionType::Bounded) })
+);
+
+/// A custom chart's unreachable physical-quantity pixels count as forbidden. Criterion: on the linear lone `E` axis
+/// the window `t ∈ [−0.5, 0]` has forbidden pixels, and none is the domain's end (the total is its 128 pixels).
+fn check_quantity_stat(chart: &impl Chart<Param = f64>) {
+    let (forbidden, total) = stat(chart, [0.0, 1.0, -0.5, 0.0], N16, &|k| counted(k));
+    assert!(
+        forbidden > 0 && total == 8 * N16,
+        "the unreachable pixels are not forbidden: ({forbidden}, {total})"
+    );
+}
+
+#[test]
+fn area_stats_primary_range_quantity_axis() {
+    check_quantity_stat(&lone::<AxisE>(0.0, Mapping::Linear));
+}
+
+negative_control!(
+    area_stats_primary_range_quantity_axis,
+    "a quantity axis built as bounded makes its unreachable pixels the domain's end, so it must fail",
+    expected = "the unreachable pixels are not forbidden",
+    check_quantity_stat(&Typed { inner: &lone::<AxisE>(0.0, Mapping::Linear), types: both(ExtensionType::Bounded) })
+);
+
+/// Part 3's order on a chart where no shipped one has the case: layer 2 before `Φ`. Criterion: a pixel where layer 2
+/// rejects and `Φ` is non-finite is forbidden; one where `Φ` fails and layer 2 accepts is the domain's end, out of
+/// the count and the total.
+fn check_order(classify_at: &dyn Fn(&Probe, [f64; 2]) -> Count) {
+    let chart = Probe {
+        types: Some(both(ExtensionType::Affine)),
+        rejects: |u, _| u < 0.3,
+        fails: |_, v| v < 0.3,
+    };
+    assert_eq!(
+        classify_at(&chart, [0.1, 0.1]),
+        Count::Forbidden,
+        "layer 2 rejects and Φ fails"
+    );
+    assert_eq!(
+        classify_at(&chart, [0.6, 0.1]),
+        Count::DomainEnd,
+        "Φ fails and layer 2 accepts"
+    );
+    assert_eq!(classify_at(&chart, [0.6, 0.6]), Count::System);
+}
+
+#[test]
+fn area_stats_primary_range_order() {
+    check_order(&|c, at| classify(c, at).count);
+}
+
+negative_control!(
+    area_stats_primary_range_order,
+    "a classifier running Φ before validate calls the doubly failing pixel the domain's end, so it must fail",
+    expected = "layer 2 rejects and Φ fails",
+    check_order(&|c, at| if !c.phi_finite(at[0], at[1]) {
+        Count::DomainEnd
+    } else if c.validate(at[0], at[1]) != ValidationResult::Valid {
+        Count::Forbidden
+    } else {
+        Count::System
+    })
+);
+
+/// Each type's primary range beside it: affine unbounded, every other type the chart's `[0, 1]` span.
+fn check_declared(sphere_types: Option<[Sides; 2]>) {
+    let inf = f64::INFINITY;
+    let sphere = sphere();
+    let got = match sphere_types {
+        None => sphere.primary_range(),
+        Some(types) => Typed {
+            inner: &sphere,
+            types,
+        }
+        .primary_range(),
+    };
+    assert_eq!(got, [[0.0, 1.0]; 2], "the sphere's primary range");
+    assert_eq!(latent_chart().primary_range(), [[-inf, inf]; 2]);
+    assert_eq!(
+        InvariantLE(invariant()).primary_range(),
+        [[0.0, 1.0], [0.0, inf]]
+    );
+    assert_eq!(simplex(1e-3).primary_range(), [[-inf, inf]; 2]);
+}
+
+#[test]
+fn area_stats_primary_range_declared() {
+    check_declared(None);
+}
+
+negative_control!(
+    area_stats_primary_range_declared,
+    "a sphere declared affine has an unbounded primary range, so it must fail",
+    expected = "the sphere's primary range",
+    check_declared(Some(both(ExtensionType::Affine)))
+);

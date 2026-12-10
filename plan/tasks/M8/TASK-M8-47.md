@@ -24,3 +24,11 @@ A Chart-builder chart whose physical-quantity axis's range leaves the slice's re
 ## Notes
 - A leaf task: nothing depends on it.
 - Every physical-quantity axis is warped by default, linear an option; the warning is logged only when the chart's physical-quantity axes are all warped.
+- Built: a warped physical-quantity axis keeps its typed range to where its quantity exists (the registered `(z_μ1, α)`
+  chart's feasibility), so the square has no failing pixel; the linear option keeps the typed range and its infeasible
+  pixels by design. The Domain preview counts the failing cells of `[0,1]²`, and the app logs the decoder-bug warning
+  once per chart when every physical-quantity axis is warped and a cell fails; a test hook forces one.
+- Not built (needs the real-engine debug view): the canvas's background and hatch for a builder chart, since a builder
+  chart with a physical axis cannot be applied yet, and a builder chart's warning from the engine's own classification of
+  the view. The Domain preview's hatch is the only drawing of the linear chart's infeasible pixels.
+

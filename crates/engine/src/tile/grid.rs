@@ -1,7 +1,7 @@
 //! A fixed grid of tiles: the cells of one level that cover the visible part of the slice plane, each its own quad
 //! address and rectangle, and the one picture their texels make.
 //!
-//! **The grid** ([`Grid`]) is a block of the level's lattice, whose cells tile the plane edge to edge: cell `(i, j)` is
+//! **The grid** ([`Grid`], the cover of a view at a level) is a block of the level's lattice, whose cells tile the plane edge to edge: cell `(i, j)` is
 //! `[i·s, (i+1)·s] × [j·s, (j+1)·s]` with `s = 2^-level`, every edge shared bit for bit with its neighbour's (the
 //! side is a power of two, so the corners are exact). It covers the view's rectangle with the fewest cells, and
 //! at most `max_tiles` of them: past that it is the block around the view's centre, and the view's outer part is
@@ -16,9 +16,13 @@
 //! rectangle ([`assemble`]): the picture a canvas draws, with a blank texel where a tile is not yet computed.
 //! Don't give a tile a window of its own that is not its cell's: the seams would shift a texel.
 
+use std::borrow::Cow;
+
 use super::cache::{TileCache, TileKey};
+use super::repeat::Repeats;
 use super::{QuadAddress, Tile};
 use crate::contract::sim_config::SimConfig;
+use crate::edge::Count;
 use crate::field::{Field, Outcome, Record, Stored};
 use crate::field_service::Body;
 
@@ -26,7 +30,7 @@ use crate::field_service::Body;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Grid {
     /// The level of every cell.
-    pub level: u32,
+    pub level: i32,
     /// The column and row of the lower left cell.
     pub first: [i32; 2],
     /// The columns and rows, at least one each.
@@ -35,13 +39,13 @@ pub struct Grid {
 
 impl Grid {
     /// The side of a cell, in the root's units.
-    fn side(level: u32) -> f64 {
-        1.0 / (1u64 << level) as f64
+    fn side(level: i32) -> f64 {
+        super::pow2(-level)
     }
 
     /// The grid that covers `rect`, `[u₀, v₀, u₁, v₁]` in plane coordinates, at `level`: whole cells, at most
     /// `max_tiles` of them (at least one), the block around the rectangle's centre where it is more.
-    pub fn covering(rect: [f64; 4], level: u32, max_tiles: usize) -> Self {
+    pub fn covering(rect: [f64; 4], level: i32, max_tiles: usize) -> Self {
         let side = Self::side(level);
         // A fraction of a cell: finer than a view edge is ever set, coarser than the rounding of a pan and back.
         let tol = 1e-9;
@@ -149,38 +153,111 @@ fn keep(first: i32, count: u32, centre: i32, keep: u32) -> (i32, u32) {
     (lo as i32, keep)
 }
 
-/// The cells of `order` whose tile `cache` does not hold, in order, each with its tile and the key it is cached under:
-/// what is left to compute. Looking tiles up changes no tile's recency.
+/// The tiles to compute for the cells of `order`, in order: each cell's canonical tile ([`Repeats::image`]) with the key
+/// it is cached under, where the cache does not hold it. Cells that are images of one tile ask for it once. Looking
+/// tiles up changes no tile's recency.
 pub fn missing(
     order: &[QuadAddress],
     anchor: &SimConfig,
     n: usize,
     cache: &TileCache,
 ) -> Vec<(Tile, TileKey)> {
-    order
-        .iter()
-        .map(|&address| {
-            let tile = Tile { address, n };
-            (tile, TileKey::new(anchor, &tile))
+    let mut todo: Vec<(Tile, TileKey)> = Vec::new();
+    for &address in order {
+        let key = TileKey::new(anchor, &Tile { address, n });
+        if cache.contains(&key) || todo.iter().any(|(_, k)| *k == key) {
+            continue;
+        }
+        let tile = Tile {
+            address: key.address,
+            n,
+        };
+        todo.push((tile, key));
+    }
+    todo
+}
+
+/// The bodies of the grid's cells, [`Grid::cells`]'s order, as [`assemble`] takes them: each cell's canonical tile from
+/// `cache`, copied through its [`Image`] where the cell is not its own canonical tile, `None` where the tile is not
+/// held. A canonical cell borrows its body; the full chart is drawn on every axis, so an image cell is filled, never
+/// dropped.
+pub fn cell_bodies<'a>(
+    grid: &Grid,
+    anchor: &SimConfig,
+    n: usize,
+    cache: &'a TileCache,
+) -> Vec<Option<Cow<'a, Body>>> {
+    let repeats = Repeats::of_sim(anchor);
+    grid.cells()
+        .into_iter()
+        .map(|address| {
+            let image = repeats.image(address);
+            let key = TileKey::new(anchor, &Tile { address, n });
+            cache.peek(&key).map(|body| {
+                if image.canonical == address {
+                    Cow::Borrowed(body)
+                } else {
+                    Cow::Owned(image.apply(body, n))
+                }
+            })
         })
-        .filter(|(_, key)| !cache.contains(key))
         .collect()
 }
 
+/// Whether the cell `address` is drawn from another tile: its canonical tile is a different cell.
+pub fn is_reused(anchor: &SimConfig, address: QuadAddress) -> bool {
+    Repeats::of_sim(anchor).image(address).canonical != address
+}
+
+/// How many of the grid's cells are drawn from another tile, and how many are their own tile: the area statistics count
+/// only the latter as systems, the former are repeats ([`Count::Repeat`]).
+pub fn reused_cells(grid: &Grid, anchor: &SimConfig) -> [usize; 2] {
+    let reused = grid
+        .cells()
+        .into_iter()
+        .filter(|&a| is_reused(anchor, a))
+        .count();
+    [reused, grid.len() - reused]
+}
+
+/// The count of the pixels of the cell `address`: a system where it is its own canonical tile, a repeat where it is an
+/// image of one.
+pub fn count_of(anchor: &SimConfig, address: QuadAddress) -> Count {
+    if is_reused(anchor, address) {
+        Count::Repeat
+    } else {
+        Count::System
+    }
+}
+
 /// The picture of the grid's tiles: `bodies` are the tiles' bodies, [`Grid::cells`]'s order, `None` where a tile is not
-/// held. The result is `nx·N × ny·N` samples with each tile's block where it belongs and a blank sample (the default
-/// outcome, a zero record that has the masses of one present) in the others. `None` where no tile is present.
+/// held. See [`assemble_from`], which this is with each tile drawn whole.
+pub fn assemble(grid: &Grid, n: usize, bodies: &[Option<&Body>]) -> Option<Body> {
+    let parts: Vec<Option<(&Body, [f64; 4])>> = bodies
+        .iter()
+        .map(|b| b.map(|b| (b, [0.0, 0.0, 1.0, 1.0])))
+        .collect();
+    assemble_from(grid, n, &parts)
+}
+
+/// The picture of the grid's cells: each part is a body and the rectangle of it, in its own `[0, 1]²`, that the cell
+/// shows (a cell's own tile is the whole of it; an ancestor standing in for the cell is the part it covers, its texels
+/// repeated). `None` where a cell has no part. The result is `nx·N × ny·N` samples with each cell's block where it
+/// belongs and a blank sample (the default outcome, a zero record that has the masses of one present) in the others.
+/// `None` where no cell has a part.
 ///
 /// All stored where every body present is: one picture of records, read at the first one's values (a tile whose values
-/// differ is left blank, never read at another's). Otherwise outcomes alone.
-pub fn assemble(grid: &Grid, n: usize, bodies: &[Option<&Body>]) -> Option<Body> {
-    assert_eq!(bodies.len(), grid.len(), "a body for each cell, or none");
+/// differ is left blank, never read at another's). Otherwise outcomes alone. A stand-in's records are a copy in this
+/// picture only: the cache holds the ancestor once.
+pub fn assemble_from(grid: &Grid, n: usize, parts: &[Option<(&Body, [f64; 4])>]) -> Option<Body> {
+    assert_eq!(parts.len(), grid.len(), "a part for each cell, or none");
     fn outcomes_of(b: &Body) -> &Field {
         match b {
             Body::Stored(s) => &s.field,
             Body::Outcomes { field, .. } => field,
         }
     }
+    let bodies: Vec<Option<&Body>> = parts.iter().map(|p| p.map(|(b, _)| b)).collect();
     let first = bodies.iter().flatten().next()?;
     let stored = bodies
         .iter()
@@ -220,13 +297,32 @@ pub fn assemble(grid: &Grid, n: usize, bodies: &[Option<&Body>]) -> Option<Body>
     }
     for (c, body) in bodies.iter().enumerate() {
         let Some(body) = body else { continue };
+        let uv = parts[c].map_or([0.0, 0.0, 1.0, 1.0], |(_, uv)| uv);
+        let whole = uv == [0.0, 0.0, 1.0, 1.0];
         let (cx, cy) = (c % nx, c / nx);
         let from = outcomes_of(body);
+        // The source texel under the middle of destination texel `k` along an axis.
+        let at = |k: usize, lo: f64, hi: f64| {
+            let u = lo + (k as f64 + 0.5) / n as f64 * (hi - lo);
+            ((u * n as f64).floor().max(0.0) as usize).min(n - 1)
+        };
         for y in 0..n {
-            let (dst, src) = ((cy * n + y) * width + cx * n, y * n);
-            field.outcomes[dst..dst + n].copy_from_slice(&from.outcomes[src..src + n]);
-            if let Body::Stored(s) = body {
-                records[dst..dst + n].copy_from_slice(&s.records[src..src + n]);
+            let dst = (cy * n + y) * width + cx * n;
+            if whole {
+                let src = y * n;
+                field.outcomes[dst..dst + n].copy_from_slice(&from.outcomes[src..src + n]);
+                if let Body::Stored(s) = body {
+                    records[dst..dst + n].copy_from_slice(&s.records[src..src + n]);
+                }
+                continue;
+            }
+            let row = at(y, uv[1], uv[3]) * n;
+            for x in 0..n {
+                let src = row + at(x, uv[0], uv[2]);
+                field.outcomes[dst + x] = from.outcomes[src];
+                if let Body::Stored(s) = body {
+                    records[dst + x] = s.records[src];
+                }
             }
         }
     }

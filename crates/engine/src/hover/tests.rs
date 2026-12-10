@@ -391,6 +391,7 @@ fn stub(key: &HoverKey) -> Trace {
         seams: 0,
         steps: 0,
         closest: f64::INFINITY,
+        word: None,
     }
 }
 
@@ -646,4 +647,446 @@ negative_control!(
     "the tail held at the last boundary's time",
     expected = "the tail's times are",
     check_tail_times(true)
+);
+
+/// Criteria for the Trajectory panel's sample, written before the runs:
+///
+/// - **The word is the field's.** For every texel of a 16 × 16 tile at horizon 12, the complete trace's word is, bit for
+///   bit, the word `Cpu::stored` records for that texel, and at least one texel's word is not empty (else the check
+///   proves nothing). Control: the word of the texel mirrored in `y`, which differs at some texel.
+/// - **The spelling.** `a·b` reads "ab"; `a·A` reduces to the empty word and reads "ε". Control: letters read in the
+///   order `a, b, A, B`.
+/// - **The pinned IC is the hovered texel's.** The trace of the IC a texel's sample reports (`computeIC`) starts at that
+///   IC within `PIN_TOL` (the latent z is rounded once to f32), ends in the same outcome and carries the same word.
+///   Control: the IC of the mirrored texel, whose start is farther than `PIN_TOL`.
+const PIN_TOL: f64 = 1e-5;
+
+fn check_word(mirror: bool) {
+    let sim = anchor(12.0);
+    let n = 16;
+    let tile = Tile::root(n);
+    let stored = crate::field::stored(&tile.sim(&sim), tile.size()).expect("a stored field");
+    let mut nonempty = 0;
+    for y in 0..n {
+        for x in 0..n {
+            let t = trace(&key(&sim, n, [x, y], None), &never).expect("a trace");
+            let at = if mirror { n - 1 - y } else { y };
+            let want = stored.record(x, at).word;
+            if want != [0; 4] {
+                nonempty += 1;
+            }
+            assert_eq!(
+                t.word,
+                Some(want),
+                "texel {x},{y}: the word is not the field's"
+            );
+        }
+    }
+    assert!(nonempty > 0, "no texel has a word: nothing was checked");
+}
+
+#[test]
+fn the_trace_word_is_the_fields() {
+    check_word(false);
+}
+
+negative_control!(
+    the_trace_word_is_the_fields,
+    "the stored word of the texel mirrored in y",
+    expected = "the word is not the field's",
+    check_word(true)
+);
+
+fn check_spelling(order: [char; 4]) {
+    let word = |symbols: &[u32]| {
+        let mut w = kernel::payload::fgw_pack([0; 4], 0);
+        let (mut prev, mut packed) = (kernel::payload::FGW_NO_SYMBOL, 0);
+        for &s in symbols {
+            let a = kernel::word::append::fgw_append(w, prev, packed, s);
+            (w, prev, packed) = (a.word, a.prev, a.packed_a);
+        }
+        w
+    };
+    let spell = |w| {
+        sample::spell(w)
+            .chars()
+            .map(|c| match c {
+                'a' => order[0],
+                'b' => order[1],
+                'A' => order[2],
+                'B' => order[3],
+                other => other,
+            })
+            .collect::<String>()
+    };
+    assert_eq!(spell(word(&[0, 2])), "ab", "the spelling is not a, b, A, B");
+    assert_eq!(spell(word(&[0, 1])), "ε", "the empty word is not ε");
+}
+
+#[test]
+fn a_word_is_spelled_in_its_letters() {
+    check_spelling(['a', 'b', 'A', 'B']);
+}
+
+negative_control!(
+    a_word_is_spelled_in_its_letters,
+    "the letters taken in the order a, A, b, B",
+    expected = "the spelling is not a, b, A, B",
+    check_spelling(['a', 'A', 'b', 'B'])
+);
+
+fn far(a: &kernel::decode::Ic<f64>, b: &kernel::decode::Ic<f64>) -> f64 {
+    bits_f(a)
+        .into_iter()
+        .zip(bits_f(b))
+        .map(|(x, y)| (x - y).abs())
+        .fold(0.0, f64::max)
+}
+
+fn bits_f(ic: &kernel::decode::Ic<f64>) -> Vec<f64> {
+    ic.m.iter()
+        .chain(ic.r.iter().flatten())
+        .chain(ic.p.iter().flatten())
+        .copied()
+        .collect()
+}
+
+fn check_pin(mirror: bool) {
+    let sim = anchor(12.0);
+    let n = 16;
+    for texel in [[3, 5], [8, 8], [12, 2], [6, 13]] {
+        let k = key(&sim, n, texel, None);
+        let hovered = trace(&k, &never).expect("a trace");
+        let from = if mirror {
+            trace(&key(&sim, n, [texel[0], n - 1 - texel[1]], None), &never).expect("a trace")
+        } else {
+            hovered.clone()
+        };
+        let z = sample::of(&from, [0.0; 2], 12.0, 12.0).ic;
+        let pinned = trace_ic(&k.sim, z, &never).expect("a pinned trace");
+        let d = far(&pinned.ic64, &hovered.ic64);
+        assert!(
+            d <= PIN_TOL,
+            "texel {texel:?}: the pinned start is {d:e} off"
+        );
+        assert_eq!(
+            pinned.outcome.map(|o| (o.state, o.detail)),
+            hovered.outcome.map(|o| (o.state, o.detail)),
+            "texel {texel:?}: the pinned outcome is not the hovered one"
+        );
+        assert_eq!(
+            pinned.word, hovered.word,
+            "texel {texel:?}: the pinned word"
+        );
+    }
+}
+
+#[test]
+fn a_pinned_ic_is_the_hovered_texels() {
+    check_pin(false);
+}
+
+negative_control!(
+    a_pinned_ic_is_the_hovered_texels,
+    "the IC of the texel mirrored in y",
+    expected = "the pinned start is",
+    check_pin(true)
+);
+
+/// **The shape path is signed.** Three equal masses on a line with the third body off it by `y`, `y` = +0.3, 0, −0.3: the
+/// sphere's polar angle φ is below π/2, π/2 within 1e-12 (collinear: `n₃ = 0`), and above π/2, and `z = cos φ` has the
+/// signs +, 0, −. Control: the path drawn from the canonical representative's `|n₃|`, which bounces at the equator.
+fn check_signed(fold: bool) {
+    let phis: Vec<f64> = [0.3, 0.0, -0.3]
+        .into_iter()
+        .map(|y| {
+            let ic = kernel::decode::Ic {
+                m: [1.0; 3],
+                r: [[-1.0, 0.0], [1.0, 0.0], [0.2, y]],
+                p: [[0.0; 2]; 3],
+            };
+            let phi = sample::shape_of(&ic)[1];
+            if fold {
+                core::f64::consts::FRAC_PI_2 - (core::f64::consts::FRAC_PI_2 - phi).abs()
+            } else {
+                phi
+            }
+        })
+        .collect();
+    let half = core::f64::consts::FRAC_PI_2;
+    assert!(phis[0] < half - 0.1, "φ before the syzygy: {}", phis[0]);
+    assert!(
+        (phis[1] - half).abs() < 1e-12,
+        "φ at the syzygy: {}",
+        phis[1]
+    );
+    assert!(
+        phis[2] > half + 0.1,
+        "the path does not cross the equator: φ after the syzygy is {}",
+        phis[2]
+    );
+}
+
+#[test]
+fn the_shape_path_crosses_a_syzygy_signed() {
+    check_signed(false);
+}
+
+negative_control!(
+    the_shape_path_crosses_a_syzygy_signed,
+    "φ from |n₃|, which bounces at the equator",
+    expected = "does not cross the equator",
+    check_signed(true)
+);
+
+// Pass criteria for the third-body chart's trace, written before the runs:
+//
+// - **The collision is the exit.** A state with bodies 0 and 1 together (`ρ = 0`) has no plane point: `plane_point` is
+//   `None`. The same state with them 10⁻⁹ apart is placed, far outside the window (`|ξ| > 10⁶`), never clamped to its
+//   edge. Control: a placement that takes `project`'s point whether or not it placed (0 at the collision).
+// - **The free-fall trace starts at the texel.** A trace of a free-fall key starts at the texel's `(ξ, η)` within
+//   `1e-7` (the held chart's f32 masses move the decode by 6·10⁻⁹); only the first point is checked. Control: the point mirrored in `η`.
+
+fn free_fall_held() -> Held {
+    let mut sim = anchor(4.0);
+    sim.chart.id =
+        crate::contract::sim_config::ChartId::third_body([1.0 / 3.0; 3]).expect("masses");
+    Held::of(&sim).expect("the chart")
+}
+
+fn pair_state(gap: f64) -> kernel::decode::Ic<f64> {
+    kernel::decode::Ic {
+        m: [1.0 / 3.0; 3],
+        r: [[0.0, 0.0], [gap, 0.0], [0.3, 1.0]],
+        p: [[0.0; 2]; 3],
+    }
+}
+
+fn check_collision_exit(ignore_unplaced: bool) {
+    let held = free_fall_held();
+    let place = |ic: &kernel::decode::Ic<f64>| {
+        if !ignore_unplaced {
+            return plane_point(&held, ic);
+        }
+        let e = encode::<Defaults, f64>(ic);
+        let Held::ThirdBody(c) = &held else {
+            unreachable!()
+        };
+        Some(project::<Defaults, f64, _>(c, &e, 0.0).point)
+    };
+    assert!(
+        place(&pair_state(0.0)).is_none(),
+        "the collision of bodies 0 and 1 was placed at {:?}",
+        place(&pair_state(0.0))
+    );
+    let near = place(&pair_state(1e-9)).expect("a state 1e-9 from the collision is placed");
+    assert!(
+        near[0].abs().max(near[1].abs()) > 1e6,
+        "the near-collision state is at {near:?}, not far outside the window"
+    );
+}
+
+#[test]
+fn the_third_body_trace_breaks_at_the_collision() {
+    check_collision_exit(false);
+}
+
+negative_control!(
+    the_third_body_trace_breaks_at_the_collision,
+    "a placement that ignores whether the state placed",
+    expected = "was placed at",
+    check_collision_exit(true)
+);
+
+fn check_free_fall_start(mirror: bool) {
+    let mut sim = anchor(4.0);
+    sim.chart.id =
+        crate::contract::sim_config::ChartId::third_body([1.0 / 3.0; 3]).expect("masses");
+    sim.chart.window = Window {
+        centre: [0.0; 2],
+        half: [1.5; 2],
+    };
+    for texel in [[3, 12], [8, 8], [15, 1]] {
+        let t = trace(&coarse(key(&sim, 16, texel, Some(2))), &never).expect("a trace");
+        let Some(Some(p)) = t.points.first().copied() else {
+            panic!("texel {texel:?}: no first point");
+        };
+        let at = if mirror { [t.uv[0], -t.uv[1]] } else { t.uv };
+        assert!(
+            (p[0] - at[0]).abs() < 1e-7 && (p[1] - at[1]).abs() < 1e-7,
+            "texel {texel:?}: the line starts at {p:?}, not at the hovered point {at:?}"
+        );
+    }
+}
+
+#[test]
+fn the_free_fall_trace_starts_at_the_texel() {
+    check_free_fall_start(false);
+}
+
+negative_control!(
+    the_free_fall_trace_starts_at_the_texel,
+    "the point mirrored in eta",
+    expected = "not at the hovered point",
+    check_free_fall_start(true)
+);
+
+// Pass criteria for a pinned IC and the free-fall plane, written before the run:
+// - A pinned IC is a latent point, so `trace_ic` of a free-fall key (which reads no plane) is refused with an error
+//   naming the latent chart, not marched from the window's centre. Control: the same call on the latent chart is not
+//   refused.
+// - A hover trace under a free-fall tile's key starts at the texel's point in the anchor's ±1.5 window, within 1e-7, on
+//   the root and a finer tile. Control: the key whose window is the cell's own rectangle on the unit square starts
+//   inside [0, 1]².
+
+fn check_pin_refused(latent: bool) {
+    let mut sim = anchor(4.0);
+    if !latent {
+        sim.chart.id =
+            crate::contract::sim_config::ChartId::third_body([3.0, 4.0, 5.0]).expect("masses");
+    }
+    let refused = trace_ic(&sim, [0.0; 8], &never).is_err();
+    assert!(refused, "the pinned start was not refused on this chart");
+}
+
+#[test]
+fn a_pinned_start_is_refused_off_the_latent_chart() {
+    check_pin_refused(false);
+}
+
+negative_control!(
+    a_pinned_start_is_refused_off_the_latent_chart,
+    "the latent chart, where a pinned start is traced",
+    expected = "was not refused",
+    check_pin_refused(true)
+);
+
+fn check_tile_hover(cell_alone: bool) {
+    let mut sim = anchor(4.0);
+    sim.chart.id =
+        crate::contract::sim_config::ChartId::third_body([3.0, 4.0, 5.0]).expect("masses");
+    sim.chart.window = Window {
+        centre: [0.0; 2],
+        half: [1.5; 2],
+    };
+    for address in [
+        crate::tile::QuadAddress::root(),
+        crate::tile::QuadAddress {
+            level: 1,
+            i: 1,
+            j: 0,
+        },
+    ] {
+        let tile = Tile { address, n: 16 };
+        let texel = [3, 12];
+        let mut k = coarse(key(&sim, 16, texel, Some(2)));
+        k.sim = tile.sim(&sim);
+        if cell_alone {
+            k.sim.chart.window = address.window();
+        }
+        let t = trace(&k, &never).expect("a trace");
+        let plane = tile.sample(texel[0], texel[1]);
+        let want = sim.chart.window.at(plane[0], plane[1]);
+        let Some(Some(p)) = t.points.first().copied() else {
+            panic!("no first point");
+        };
+        assert!(
+            (p[0] - want[0]).abs() < 1e-7 && (p[1] - want[1]).abs() < 1e-7,
+            "the tile {address:?} starts the line at {p:?}, not at the anchor window's {want:?}"
+        );
+    }
+}
+
+#[test]
+fn a_free_fall_tiles_trace_starts_in_the_anchors_window() {
+    check_tile_hover(false);
+}
+
+negative_control!(
+    a_free_fall_tiles_trace_starts_in_the_anchors_window,
+    "the cell's own rectangle on the unit square as the tile's window",
+    expected = "not at the anchor window's",
+    check_tile_hover(true)
+);
+
+// Pass criteria for the line through a near-collision, written before the run: two vertices, the second with bodies 0
+// and 1 10⁻⁶ apart (placed at |ξ| up to 10⁹, far outside the view) and the first well apart. `line` returns (it ends: the
+// recursion is cut by its depth and point limits), with `depth ≤ MAX_DEPTH`, `points ≤ MAX_POINTS + 1 + vertices`, and
+// more than 3 points (the piece was refined, not left a chord). Control: a cap of 3 points.
+
+fn check_near_collision(cap: usize) {
+    use super::path::{line, Vertex, MAX_DEPTH, MAX_POINTS};
+    let held = free_fall_held();
+    let state = |gap: f64| {
+        let ic = kernel::decode::Ic {
+            m: [1.0 / 3.0; 3],
+            r: [[0.0, 0.0], [gap, 0.0], [0.3, 1.0]],
+            p: [[0.0, 0.0], [0.0, 0.0], [0.0, 0.0]],
+        };
+        kernel::occupant::State {
+            m: ic.m,
+            r: ic.r,
+            p: ic.p,
+        }
+    };
+    let vertices = [
+        Vertex {
+            t: Some(0.0),
+            state: state(0.8),
+        },
+        Vertex {
+            t: Some(1.0),
+            state: state(1e-6),
+        },
+    ];
+    let out = line(&held, &vertices, 0.05, [-1.5, -1.5, 1.5, 1.5]);
+    assert!(out.depth <= MAX_DEPTH, "depth {} past the limit", out.depth);
+    assert!(
+        out.points.len() <= cap.min(MAX_POINTS + 1 + vertices.len()),
+        "the line has {} points, past the cap {cap}",
+        out.points.len()
+    );
+    assert!(out.points.len() > 3, "the piece was left a chord");
+}
+
+#[test]
+fn a_line_through_a_near_collision_ends() {
+    check_near_collision(usize::MAX);
+}
+
+negative_control!(
+    a_line_through_a_near_collision_ends,
+    "a cap of 3 points",
+    expected = "past the cap",
+    check_near_collision(3)
+);
+
+/// Pass criterion, written before the run: a trace of a key naming the mass simplex is refused with a decode error, as a
+/// key naming the latent chart is not. Control: the same key on the latent chart, which must trace.
+fn check_other_chart_refused(simplex: bool) {
+    let mut sim = anchor(1.0);
+    if simplex {
+        sim.chart.id = crate::contract::sim_config::ChartId::MassSimplex {
+            nu0: 0.3,
+            eps_m: 1e-4,
+        };
+    }
+    let out = trace(&key(&sim, 4, [1, 1], None), &never);
+    assert!(
+        matches!(&out, Err(HoverError::Field(FieldError::Decode(_)))),
+        "the trace of a key naming the mass simplex was not refused: {:?}",
+        out.as_ref().map(|_| ())
+    );
+}
+
+#[test]
+fn a_key_naming_another_chart_is_refused() {
+    check_other_chart_refused(true);
+}
+
+negative_control!(
+    a_key_naming_another_chart_is_refused,
+    "the same key on the latent chart",
+    expected = "was not refused",
+    check_other_chart_refused(false)
 );

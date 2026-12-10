@@ -15,7 +15,8 @@ use eframe::egui::{
     TextEdit, Ui,
 };
 use engine::contract::set_field::SetField;
-use engine::contract::sim_config::{Latent, SimConfig};
+use engine::contract::sim_config::{ChartId, Latent, SimConfig};
+use engine::outcome_presets::{escape_summary, masses_edit, masses_of, provenance, Preset};
 
 use super::saved::{self, Switch};
 use super::{
@@ -43,6 +44,20 @@ pub fn links_tooltip(links: &engine::contract::sim_config::Links) -> String {
     )
 }
 
+/// The picker's heading over the outcome presets.
+pub const OUTCOME_GROUP: &str = "Outcome presets (L ≠ 0)";
+/// The label of the held `L_z` row.
+pub const HELD_LABEL: &str = "held L_z";
+/// The label of the free-fall plane's masses row, which stands where the held `L_z` row is.
+pub const MASSES_LABEL: &str = "masses m₀:m₁:m₂";
+/// The label of the escape criterion row.
+pub const ESCAPE_LABEL: &str = "escape";
+/// The `L_z` a hold takes when it is first turned on: the simplex preset's.
+pub const HELD_DEFAULT: f64 = 0.25;
+
+/// The range a typed mass takes, as a ratio: any positive value, bounded so the normalised mass survives f32.
+const MASS_RANGE: std::ops::RangeInclusive<f64> = 0.001..=1000.0;
+
 /// The width of a row's label, in points (a look choice, R-390).
 pub const LABEL_W: f32 = 92.0;
 /// The width of a basis editor's field, in points (a look choice, R-390): four to a row fit the panel.
@@ -69,6 +84,37 @@ pub fn preset_edit(sim: &SimConfig, view: View, preset: usize) -> SetField {
 pub fn preset_name(preset: usize) -> String {
     let (a, b) = PRESETS[preset];
     format!("{} × {}", AXES[a], AXES[b])
+}
+
+/// The pick of the outcome preset `preset`: the chart, the horizon and the stop option as one command, one history entry.
+pub fn pick_outcome(
+    sim: &SimConfig,
+    preset: engine::outcome_presets::Preset,
+    scratch: &mut Scratch,
+    out: &mut Out,
+) {
+    let mut command: Vec<SetField> = preset
+        .edits(sim)
+        .into_iter()
+        .map(|field| SetField {
+            edit: engine::contract::set_field::Edit::Sim(field),
+            no_history: false,
+        })
+        .collect();
+    // The stain that shows the class and the time the march ended, as the preset's provenance states.
+    if let Ok(graph) = engine::presets::outcome_t_end() {
+        command.push(SetField {
+            edit: engine::contract::set_field::Edit::Render(
+                engine::contract::set_field::RenderField::StainGraph(graph),
+            ),
+            no_history: false,
+        });
+    }
+    if scratch.charts.is_marked() {
+        out.chart = Some(Switch::Leave(command));
+    } else {
+        out.send_command(command);
+    }
 }
 
 /// The pick of preset `preset`: its edit, or, off a saved chart, the change of the active chart. A preset whose pin
@@ -169,10 +215,116 @@ pub fn basis_text(q: &Latent) -> String {
 /// Draws Chart in `section`, rows `h` tall.
 pub fn show(ui: &mut Ui, section: Rect, h: f32, clip: Rect, panel: &mut Panel<'_>) {
     title(ui, section, h, panel);
-    let plane = panel.snapshot.sim.plane.clone();
     let mut row1 = row_ui(ui, row(section, h, 1));
     row1.add_sized([LABEL_W, h], egui::Label::new("preset"));
     selector(&mut row1, clip, panel);
+    if panel.snapshot.sim.chart.id != ChartId::Latent {
+        outcome_rows(ui, section, h, panel);
+    } else {
+        basis_rows(ui, section, h, clip, panel);
+    }
+    let mut last = row_ui(ui, row(section, h, 4));
+    let builder = last.add(Button::new("Chart builder…"));
+    if builder.clicked() {
+        panel
+            .out
+            .windows
+            .push(engine::contract::view_ui::Window::ChartBuilder);
+    }
+    panel.place(BUILDER, &builder, clip);
+    let save = last.add(Button::new(saved::SAVE_TEXT));
+    if save.clicked() {
+        panel.out.chart = Some(Switch::Save);
+    }
+    panel.place(saved::SAVE, &save, clip);
+    links_row(ui, row(section, h, 5), h, clip, panel);
+}
+
+/// The two rows an outcome preset's chart has where the latent chart has `q₁` and `q₂`: the held `L_z` (on the free-fall
+/// plane, which holds none, the masses), and the escape criterion the field is read under, whole in its tooltip.
+fn outcome_rows(ui: &mut Ui, section: Rect, h: f32, panel: &mut Panel<'_>) {
+    let sim = panel.snapshot.sim.clone();
+    let axis = matches!(sim.chart.id, ChartId::InvariantLe { .. });
+    let mut held = row_ui(ui, row(section, h, 2));
+    if let Some(key) = masses_of(&sim) {
+        held.add_sized([LABEL_W, h], egui::Label::new(MASSES_LABEL));
+        masses_row(&mut held, key, &sim, panel);
+    } else {
+        held.add_sized([LABEL_W, h], egui::Label::new(HELD_LABEL));
+        held_row(&mut held, axis, &sim, panel);
+    }
+    let mut line = row_ui(ui, row(section, h, 3));
+    line.add_sized([LABEL_W, h], egui::Label::new(ESCAPE_LABEL));
+    let text = escape_summary(&sim);
+    let tooltip = Preset::of(&sim)
+        .map(|p| provenance(p, &sim, None).join("\n"))
+        .unwrap_or_else(|| text.clone());
+    line.add(Label::new(RichText::new(text).small()).truncate())
+        .on_hover_text(tooltip);
+}
+
+/// The free-fall plane's masses: three typed values, a ratio, each a drag. A value that does not make a key (not
+/// positive, or too small for f32) is kept as typed and sent nowhere.
+fn masses_row(held: &mut Ui, key: [f64; 3], sim: &SimConfig, panel: &mut Panel<'_>) {
+    // The key is the truth: typed values that no longer normalise to it (an undo, a new preset) are replaced.
+    if ChartId::third_body(panel.scratch.masses) != Some(ChartId::ThirdBody { masses: key }) {
+        panel.scratch.masses = key;
+    }
+    let mut changed = false;
+    for m in &mut panel.scratch.masses {
+        changed |= held
+            .add(
+                DragValue::new(m)
+                    .speed(0.01)
+                    .range(MASS_RANGE)
+                    .max_decimals(3),
+            )
+            .changed();
+    }
+    if changed {
+        if let Some(edit) = masses_edit(sim, panel.scratch.masses) {
+            panel.out.send_edit(SetField {
+                edit: engine::contract::set_field::Edit::Sim(edit),
+                no_history: false,
+            });
+        }
+    }
+}
+
+/// The held `L_z` row's controls.
+fn held_row(held: &mut Ui, axis: bool, sim: &SimConfig, panel: &mut Panel<'_>) {
+    if axis {
+        held.label(RichText::new("L_z is the chart's horizontal axis").weak());
+    } else {
+        let mut on = sim.chart.lz_star.is_some();
+        let mut value = sim.chart.lz_star.unwrap_or(HELD_DEFAULT);
+        let toggled = held.checkbox(&mut on, "hold").changed();
+        let dragged = held
+            .add_enabled(
+                on,
+                egui::DragValue::new(&mut value)
+                    .speed(0.01)
+                    .range(-2.0..=2.0),
+            )
+            .changed();
+        if toggled || dragged {
+            let chart = engine::contract::sim_config::Chart {
+                lz_star: on.then_some(value),
+                ..sim.chart.clone()
+            };
+            panel.out.send_edit(SetField {
+                edit: engine::contract::set_field::Edit::Sim(
+                    engine::contract::set_field::SimField::Chart(chart),
+                ),
+                no_history: false,
+            });
+        }
+    }
+}
+
+/// The two rows the latent chart has: `q₁` and `q₂`, each with its edit button and components.
+fn basis_rows(ui: &mut Ui, section: Rect, h: f32, clip: Rect, panel: &mut Panel<'_>) {
+    let plane = panel.snapshot.sim.plane.clone();
     for (i, (label, q, edit, components)) in [
         ("horizontal q₁", plane.q1, Q1_EDIT, Q1_COMPONENTS),
         ("vertical q₂", plane.q2, Q2_EDIT, Q2_COMPONENTS),
@@ -203,21 +355,6 @@ pub fn show(ui: &mut Ui, section: Rect, h: f32, clip: Rect, panel: &mut Panel<'_
             }
         }
     }
-    let mut last = row_ui(ui, row(section, h, 4));
-    let builder = last.add(Button::new("Chart builder…"));
-    if builder.clicked() {
-        panel
-            .out
-            .windows
-            .push(engine::contract::view_ui::Window::ChartBuilder);
-    }
-    panel.place(BUILDER, &builder, clip);
-    let save = last.add(Button::new(saved::SAVE_TEXT));
-    if save.clicked() {
-        panel.out.chart = Some(Switch::Save);
-    }
-    panel.place(saved::SAVE, &save, clip);
-    links_row(ui, row(section, h, 5), h, clip, panel);
 }
 
 /// The Links row: the active links, tinted amber while any block is off its default, its tooltip naming them, and
@@ -308,13 +445,20 @@ fn picker(
 ) {
     let sim = &panel.snapshot.sim;
     let charts = &panel.scratch.charts;
-    let preset = view.preset.filter(|_| active.is_none());
+    let outcome = Preset::of(sim);
+    let latent = sim.chart.id == ChartId::Latent;
+    let preset = view.preset.filter(|_| active.is_none() && latent);
     let mut chosen = preset;
+    let mut picked = None;
     let mut opened = None;
     let mut deleted = None;
     let mut pin_preset = None;
     let mut pin_saved = None;
-    let name = charts.label(sim).map_or_else(|| view.name(), str::to_owned);
+    let name = match (latent, outcome) {
+        (false, Some(p)) => p.name().to_owned(),
+        (false, None) => "chart off the presets".to_owned(),
+        (true, _) => charts.label(sim).map_or_else(|| view.name(), str::to_owned),
+    };
     let combo = ComboBox::from_id_salt("chart preset")
         .selected_text(name)
         .width(width)
@@ -332,11 +476,10 @@ fn picker(
                     }
                 });
             }
-            if charts.entries().is_empty() {
-                return;
+            if !charts.entries().is_empty() {
+                ui.separator();
+                ui.label(RichText::new(saved::GROUP).weak());
             }
-            ui.separator();
-            ui.label(RichText::new(saved::GROUP).weak());
             for (id, chart) in charts.entries() {
                 let lines = chart.provenance();
                 ui.horizontal(|ui| {
@@ -358,11 +501,26 @@ fn picker(
                     }
                 });
             }
+            ui.separator();
+            ui.label(RichText::new(OUTCOME_GROUP).weak());
+            for p in Preset::ALL {
+                let lines = provenance(p, &p.sim(), None);
+                if ui
+                    .selectable_label(outcome == Some(p), p.name())
+                    .on_hover_text(lines.join("\n"))
+                    .clicked()
+                {
+                    picked = Some(p);
+                }
+            }
         });
     close_under_console(&combo.response, panel.scratch.console_top);
     panel.place(PRESET, &combo.response, clip);
     if let Some(preset) = chosen.filter(|p| Some(*p) != preset) {
         pick_preset(&panel.snapshot.sim, preset, panel.scratch, panel.out);
+    }
+    if let Some(p) = picked.filter(|p| outcome != Some(*p)) {
+        pick_outcome(&panel.snapshot.sim, p, panel.scratch, panel.out);
     }
     if let Some(id) = opened {
         panel.out.chart = Some(Switch::Open(id));

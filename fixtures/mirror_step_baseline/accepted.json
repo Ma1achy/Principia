@@ -102,6 +102,14 @@
     {
       "line": "sim key.slice.frame.tilt_map: recorded absent, now \"sheet\" (every golden)",
       "reason": "the sim key serialises the whole SimConfig, and the slice frame now records the tilt map and the angles as set (TASK-M6-48: a view saved before them reads as Lean each axis at 0); at the goldens' frame they are Tip as sheet at 0 and 0. No kernel reads the slice frame (the decode reads z0, q1, q2), so the goldens' pixels are unchanged; the key's text gains three fields. A difference by design, listed in TASK-M6-48's PR; accepted by the owner, 24 Nov 2026: \"accept\""
+    },
+    {
+      "line": "sim key.chart.id: recorded absent, now \"latent\" (every golden)",
+      "reason": "the sim key names the chart it decodes (the latent chart or the third-body plane), so the key has a field the record, taken before the third-body plane was a live chart, does not. The golden's decode and image are unchanged"
+    },
+    {
+      "line": "sim key.chart.lz_star: recorded absent, now null (every golden)",
+      "reason": "the sim key serialises the whole SimConfig, and the chart group now names the held L_z (`lz_star`, null when nothing is held); every golden holds nothing. The latent decode reads it only to hold, so the goldens' pixels are unchanged; the key's text gains one field. A difference by design, accepted with the change that adds the L ≠ 0 outcome presets"
     }
   ]
 }
