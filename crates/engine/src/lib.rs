@@ -180,6 +180,9 @@ pub mod dispatch {
 pub mod compute;
 pub mod gpu;
 
+/// What the Chart builder shows of a draft chart: the forbidden share of a view, the admissible region, the boundary's
+/// constraints and a quick render.
+pub mod chart_preview;
 /// The CPU validation pass's view-level check: a chart that forbids energy normalisation with any `Some(E*)`, and a
 /// non-finite `E*`, are refused before anything decodes (chart_reference §0.6; R-25, R-124; TASK-M2-12).
 pub mod chart_validate;
@@ -191,6 +194,15 @@ pub mod chart_authoring;
 // The CPU batch's numerical solves: a pair with a numerical inverse and the general solve of a typed combination, each
 // pixel's branch, convergence and tag, and the seams: documented in the module itself.
 pub mod chart_batch;
+
+/// The coarse cover of a blend: its decode at each sample, written as the forward table the integrator reads.
+pub mod blend_cover;
+
+/// Final-condition charts: a chart of the state at time `T`, and the start that reaches it, found by a backward run.
+pub mod final_condition;
+
+/// The seam clause of refinement: a footprint straddling a chart's seam is flagged and kept, never chased.
+pub mod seam;
 
 /// The chart as a saved record holds it: built in by id, otherwise by its full definition, with the edge kinds.
 pub mod chart_record;
@@ -234,6 +246,8 @@ pub mod variants;
 // module itself, whose links resolve there.
 pub mod first_slice;
 
+pub mod outcome_presets;
+
 /// The flat grid: layer 0's quads, their records and slots, and the survey's dispatch on the GPU.
 pub mod flat_grid;
 
@@ -252,7 +266,7 @@ pub mod backwards_table;
 // documented in the module itself, whose links resolve there.
 pub mod field;
 
-/// The field service: the sim key in, frames out, stale work cancelled.
+/// What a tile job delivers ([`Body`](field_service::Body)) and how it fails; the sources that run jobs are `tile::march`.
 pub mod field_service;
 /// The hover trace: a texel marched as the field marches it, its path on the plane, on a worker.
 pub mod hover;

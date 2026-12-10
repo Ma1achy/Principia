@@ -13,7 +13,9 @@ pub mod charts;
 pub mod composed;
 pub mod descriptor;
 pub mod fixed_k;
+pub mod jacobi_ac;
 pub mod lowering;
+pub mod mass_ratio;
 pub mod native;
 pub mod presets;
 pub mod region_d;
@@ -25,7 +27,7 @@ pub mod virial;
 
 pub use axis::{
     AxisDescriptor, AxisKind, Block, CurveMeta, CurvePoint, InvariantMeta, InvariantQuantity,
-    Residual,
+    PoleCrossing, Repetition, Residual,
 };
 pub use descriptor::{Authored, ChartDescriptor, ChartKind, Convention, Coupling, Frozen};
 pub use validate::{resolve, validate, Refusal, Resolved, Solve, ValidatedChart};

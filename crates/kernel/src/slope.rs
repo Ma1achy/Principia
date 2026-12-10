@@ -93,7 +93,7 @@ fn sphere_centre(u: f64, v: f64, h: f64) -> bool {
 use Kink::*;
 
 /// Every chart of [`REGISTRY`], in its order, with its declaration.
-pub const DECLARATIONS: [Declaration; 11] = [
+pub const DECLARATIONS: [Declaration; 13] = [
     Declaration {
         chart: "Latent",
         tier: Some(Tier::Exact),
@@ -167,6 +167,19 @@ pub const DECLARATIONS: [Declaration; 11] = [
         chart: "Mixed",
         tier: Some(Tier::Exact),
         kinks: &[Pole, KZero, NormaliseEdge],
+        sites: &[],
+    },
+    // Every finite `(ξ, η)` is a system and the decode has no branch: no kink.
+    Declaration {
+        chart: "ThirdBody",
+        tier: Some(Tier::Exact),
+        kinks: &[],
+        sites: &[],
+    },
+    Declaration {
+        chart: "JacobiAc",
+        tier: Some(Tier::Exact),
+        kinks: &[],
         sites: &[],
     },
 ];

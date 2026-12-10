@@ -107,6 +107,10 @@ The GUI requirement adds **no new state** — it says *expose all of it*. Conseq
   entry and one undo restores every field it set; a command with nothing to change sends nothing. Its values are the
   chart preset's (its base point, centre and window, R-72, REQ-GUI-224), read by the GUI; the engine reads only the
   `z₀` and basis it is sent.
+- **The time axis.** `RenderState`'s `time_axis: Option<TimeAxisSpec>` (which screen axis is time, the IC axis's name,
+  `t_lo`, `t_hi`, warp, rows) is `None` unless the chart has a time axis, and then absent from the canonical form. Its
+  `SetField` is `RenderField::TimeAxis`: entering and leaving are one undoable edit each, a pan or zoom of the window
+  the same edit marked no history. It is off the sim key (chart_composition § 18, § 19).
 - **The debug view and F3's fill mode (R-467, R-468; decided per R-369).** `RenderState`'s `debug_view: bool` is View ›
   Debug view (`principia_render_gui_spec.md` §G2): the engine reads it to draw the figure's non-system, failed and
   non-finite pixels in the debug styles and to count them for the legend's "Debug" key. Its `SetField` path is

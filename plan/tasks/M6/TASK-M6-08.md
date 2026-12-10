@@ -1,7 +1,7 @@
 # TASK-M6-08 — The decoder switchover and AT_F32_FLOOR: DECODE_MODE, collapse detection, the linear-path uniform
 
 - **Milestone:** M6
-- **Depends on:** TASK-M6-01, TASK-M6-02, TASK-M6-07, TASK-M4-07
+- **Depends on:** TASK-M6-01, TASK-M6-02, TASK-M6-07, TASK-M5-27
 - **Reviewers:** code, qa, physics, perf
 - **Pitfalls:** PIT-9
 - **Size:** ~430 lines

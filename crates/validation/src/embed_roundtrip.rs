@@ -74,7 +74,9 @@ pub fn payload(shader: Option<&str>) -> Result<Payload, String> {
                 centre: [0.3, 0.6],
                 half: [0.125, 0.25],
             },
+            id: Default::default(),
             mapping: Default::default(),
+            lz_star: None,
         },
         plane: Plane {
             z0: [0.25, -0.5, 0.125, -0.25, 0.375, 0.0625, -0.75, 0.5],
@@ -120,6 +122,7 @@ pub fn payload(shader: Option<&str>) -> Result<Payload, String> {
         playhead: Playhead { t: 0.0 },
         hover: Hover::default(),
         debug_view: false,
+        time_axis: None,
     };
     let uniforms = SimUniforms::default();
     engine_payload(

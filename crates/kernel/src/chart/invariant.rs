@@ -353,6 +353,16 @@ impl<P: Copy> Chart for InvariantLE<P> {
         true
     }
 
+    /// The feasibility warp's types: the spin axis bounded on both sides, the vertical bounded below `t = 0` and
+    /// continuing past `t = 1` (chart_reference §2.1, [`energy::extension`]'s warped row).
+    fn axis_extension(&self) -> [crate::chart::energy::Sides; 2] {
+        use crate::chart::energy::{sides, Mapping, Quantity};
+        [
+            sides(Quantity::Lz, Mapping::Warped),
+            sides(Quantity::E, Mapping::Warped),
+        ]
+    }
+
     fn name(&self) -> &str {
         "InvariantLE"
     }
@@ -415,6 +425,16 @@ impl<P: Copy> Chart for InvariantLK<P> {
     /// `true`: the construction fixes the energy (chart_reference §0.6).
     fn forbids_energy_normalisation(&self) -> bool {
         true
+    }
+
+    /// The feasibility warp's types: the spin axis bounded on both sides, the vertical bounded below `t = 0` and
+    /// continuing past `t = 1` (chart_reference §2.1, [`energy::extension`]'s warped row).
+    fn axis_extension(&self) -> [crate::chart::energy::Sides; 2] {
+        use crate::chart::energy::{sides, Mapping, Quantity};
+        [
+            sides(Quantity::Lz, Mapping::Warped),
+            sides(Quantity::K, Mapping::Warped),
+        ]
     }
 
     fn name(&self) -> &str {

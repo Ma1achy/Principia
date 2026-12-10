@@ -56,16 +56,9 @@ negative_control!(
 
 negative_control!(
     compute_fast_math_switch_acts,
-    "setting on required to show the other mode than the one its backend compiles: off on Metal, on on Vulkan",
+    "setting off required to show the compute stage compiled on, on every backend: off compiles off, so the mode check fires",
     expected = "the divisions do not show the compute stage compiled",
-    {
-        let h = harness();
-        let other = match h.adapter_info().backend {
-            wgpu::Backend::Metal => StageMode::Off,
-            _ => StageMode::On,
-        };
-        check_switch(&h, FastMath::On, other);
-    }
+    check_switch(&harness(), FastMath::Off, StageMode::On)
 );
 
 negative_control!(

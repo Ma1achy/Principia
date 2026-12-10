@@ -101,198 +101,198 @@ negative_control!(
 /// march was resumable: `(regularisation, stepper, rule, stop_on_escape, word, hash)`.
 #[rustfmt::skip]
 const MAIN: [(&str, &str, &str, bool, bool, u64); 192] = [
-    ("None", "Kdk", "Fewbody", false, false, 0xd2b6e983afb1d40d),
-    ("None", "Kdk", "Fewbody", false, true, 0xb1123b6a3dca6e80),
-    ("None", "Kdk", "Closure", false, false, 0x46a780bf184a53b5),
-    ("None", "Kdk", "Closure", false, true, 0x63a911908c3a681c),
-    ("None", "Kdk", "EnergyFloor", false, false, 0x04b493fa335e53e5),
-    ("None", "Kdk", "EnergyFloor", false, true, 0xfb21246837c48a6c),
-    ("None", "Kdk", "DistanceFloor", false, false, 0x04b493fa335e53e5),
-    ("None", "Kdk", "DistanceFloor", false, true, 0xfb21246837c48a6c),
-    ("None", "Kdk", "Chazy", false, false, 0xd2b6e983afb1d40d),
-    ("None", "Kdk", "Chazy", false, true, 0xb1123b6a3dca6e80),
-    ("None", "Kdk", "Fewbody", true, false, 0xd2b6e983afb1d40d),
-    ("None", "Kdk", "Fewbody", true, true, 0xb1123b6a3dca6e80),
-    ("None", "Yoshida4", "Fewbody", false, false, 0x6b6ec087337709ce),
-    ("None", "Yoshida4", "Fewbody", false, true, 0xc4d345acc7ede6d5),
-    ("None", "Yoshida4", "Closure", false, false, 0x9939cd350ec7869a),
-    ("None", "Yoshida4", "Closure", false, true, 0xa5f8543a7602e469),
-    ("None", "Yoshida4", "EnergyFloor", false, false, 0x17b2d7b6b79cc875),
-    ("None", "Yoshida4", "EnergyFloor", false, true, 0xabfc1ca621c90322),
-    ("None", "Yoshida4", "DistanceFloor", false, false, 0x17b2d7b6b79cc875),
-    ("None", "Yoshida4", "DistanceFloor", false, true, 0xabfc1ca621c90322),
-    ("None", "Yoshida4", "Chazy", false, false, 0x6b6ec087337709ce),
-    ("None", "Yoshida4", "Chazy", false, true, 0xc4d345acc7ede6d5),
-    ("None", "Yoshida4", "Fewbody", true, false, 0x6b6ec087337709ce),
-    ("None", "Yoshida4", "Fewbody", true, true, 0xc4d345acc7ede6d5),
-    ("None", "Yoshida6", "Fewbody", false, false, 0x4837b2b0a60c33ac),
-    ("None", "Yoshida6", "Fewbody", false, true, 0xb80e1a70a7c19ec2),
-    ("None", "Yoshida6", "Closure", false, false, 0xde3147d4fc67af8e),
-    ("None", "Yoshida6", "Closure", false, true, 0x0c397592c3cc37d0),
-    ("None", "Yoshida6", "EnergyFloor", false, false, 0xfd6ac2c802867327),
-    ("None", "Yoshida6", "EnergyFloor", false, true, 0x00828926586959e5),
-    ("None", "Yoshida6", "DistanceFloor", false, false, 0xfd6ac2c802867327),
-    ("None", "Yoshida6", "DistanceFloor", false, true, 0x00828926586959e5),
-    ("None", "Yoshida6", "Chazy", false, false, 0x4837b2b0a60c33ac),
-    ("None", "Yoshida6", "Chazy", false, true, 0xb80e1a70a7c19ec2),
-    ("None", "Yoshida6", "Fewbody", true, false, 0x4837b2b0a60c33ac),
-    ("None", "Yoshida6", "Fewbody", true, true, 0xb80e1a70a7c19ec2),
-    ("None", "Rk4", "Fewbody", false, false, 0x7777d00c54a2f427),
-    ("None", "Rk4", "Fewbody", false, true, 0x6f4f25d1719bed19),
-    ("None", "Rk4", "Closure", false, false, 0x6f3a40b303b595be),
-    ("None", "Rk4", "Closure", false, true, 0x32ef7e4b3f3686dc),
-    ("None", "Rk4", "EnergyFloor", false, false, 0x6ce2cb650570932c),
-    ("None", "Rk4", "EnergyFloor", false, true, 0xdaf747f2a01c934a),
-    ("None", "Rk4", "DistanceFloor", false, false, 0x6ce2cb650570932c),
-    ("None", "Rk4", "DistanceFloor", false, true, 0xdaf747f2a01c934a),
-    ("None", "Rk4", "Chazy", false, false, 0x7777d00c54a2f427),
-    ("None", "Rk4", "Chazy", false, true, 0x6f4f25d1719bed19),
-    ("None", "Rk4", "Fewbody", true, false, 0x7777d00c54a2f427),
-    ("None", "Rk4", "Fewbody", true, true, 0x6f4f25d1719bed19),
-    ("AarsethZare", "Kdk", "Fewbody", false, false, 0x7c53557bef55cac3),
-    ("AarsethZare", "Kdk", "Fewbody", false, true, 0xf8c9dfc336ce27a1),
-    ("AarsethZare", "Kdk", "Closure", false, false, 0x7c53557bef55cac3),
-    ("AarsethZare", "Kdk", "Closure", false, true, 0xf8c9dfc336ce27a1),
-    ("AarsethZare", "Kdk", "EnergyFloor", false, false, 0x7c53557bef55cac3),
-    ("AarsethZare", "Kdk", "EnergyFloor", false, true, 0xf8c9dfc336ce27a1),
-    ("AarsethZare", "Kdk", "DistanceFloor", false, false, 0x7c53557bef55cac3),
-    ("AarsethZare", "Kdk", "DistanceFloor", false, true, 0xf8c9dfc336ce27a1),
-    ("AarsethZare", "Kdk", "Chazy", false, false, 0x7c53557bef55cac3),
-    ("AarsethZare", "Kdk", "Chazy", false, true, 0xf8c9dfc336ce27a1),
-    ("AarsethZare", "Kdk", "Fewbody", true, false, 0x7c53557bef55cac3),
-    ("AarsethZare", "Kdk", "Fewbody", true, true, 0xf8c9dfc336ce27a1),
-    ("AarsethZare", "Yoshida4", "Fewbody", false, false, 0xec0cdb212b2127dc),
-    ("AarsethZare", "Yoshida4", "Fewbody", false, true, 0x53edd56e57f5130f),
-    ("AarsethZare", "Yoshida4", "Closure", false, false, 0xec0cdb212b2127dc),
-    ("AarsethZare", "Yoshida4", "Closure", false, true, 0x53edd56e57f5130f),
-    ("AarsethZare", "Yoshida4", "EnergyFloor", false, false, 0xec0cdb212b2127dc),
-    ("AarsethZare", "Yoshida4", "EnergyFloor", false, true, 0x53edd56e57f5130f),
-    ("AarsethZare", "Yoshida4", "DistanceFloor", false, false, 0xec0cdb212b2127dc),
-    ("AarsethZare", "Yoshida4", "DistanceFloor", false, true, 0x53edd56e57f5130f),
-    ("AarsethZare", "Yoshida4", "Chazy", false, false, 0xec0cdb212b2127dc),
-    ("AarsethZare", "Yoshida4", "Chazy", false, true, 0x53edd56e57f5130f),
-    ("AarsethZare", "Yoshida4", "Fewbody", true, false, 0xec0cdb212b2127dc),
-    ("AarsethZare", "Yoshida4", "Fewbody", true, true, 0x53edd56e57f5130f),
-    ("AarsethZare", "Yoshida6", "Fewbody", false, false, 0x8b71ef1fde5db990),
-    ("AarsethZare", "Yoshida6", "Fewbody", false, true, 0x0a1978eae7ebac72),
-    ("AarsethZare", "Yoshida6", "Closure", false, false, 0x8b71ef1fde5db990),
-    ("AarsethZare", "Yoshida6", "Closure", false, true, 0x0a1978eae7ebac72),
-    ("AarsethZare", "Yoshida6", "EnergyFloor", false, false, 0x8b71ef1fde5db990),
-    ("AarsethZare", "Yoshida6", "EnergyFloor", false, true, 0x0a1978eae7ebac72),
-    ("AarsethZare", "Yoshida6", "DistanceFloor", false, false, 0x8b71ef1fde5db990),
-    ("AarsethZare", "Yoshida6", "DistanceFloor", false, true, 0x0a1978eae7ebac72),
-    ("AarsethZare", "Yoshida6", "Chazy", false, false, 0x8b71ef1fde5db990),
-    ("AarsethZare", "Yoshida6", "Chazy", false, true, 0x0a1978eae7ebac72),
-    ("AarsethZare", "Yoshida6", "Fewbody", true, false, 0x8b71ef1fde5db990),
-    ("AarsethZare", "Yoshida6", "Fewbody", true, true, 0x0a1978eae7ebac72),
-    ("AarsethZare", "Rk4", "Fewbody", false, false, 0x571b46b6c0e53e27),
-    ("AarsethZare", "Rk4", "Fewbody", false, true, 0x0fc53c698b8a84ed),
-    ("AarsethZare", "Rk4", "Closure", false, false, 0x571b46b6c0e53e27),
-    ("AarsethZare", "Rk4", "Closure", false, true, 0x0fc53c698b8a84ed),
-    ("AarsethZare", "Rk4", "EnergyFloor", false, false, 0x571b46b6c0e53e27),
-    ("AarsethZare", "Rk4", "EnergyFloor", false, true, 0x0fc53c698b8a84ed),
-    ("AarsethZare", "Rk4", "DistanceFloor", false, false, 0x571b46b6c0e53e27),
-    ("AarsethZare", "Rk4", "DistanceFloor", false, true, 0x0fc53c698b8a84ed),
-    ("AarsethZare", "Rk4", "Chazy", false, false, 0x571b46b6c0e53e27),
-    ("AarsethZare", "Rk4", "Chazy", false, true, 0x0fc53c698b8a84ed),
-    ("AarsethZare", "Rk4", "Fewbody", true, false, 0x571b46b6c0e53e27),
-    ("AarsethZare", "Rk4", "Fewbody", true, true, 0x0fc53c698b8a84ed),
-    ("Heggie", "Kdk", "Fewbody", false, false, 0xc43541282576e7eb),
-    ("Heggie", "Kdk", "Fewbody", false, true, 0x39b4383df4b60975),
-    ("Heggie", "Kdk", "Closure", false, false, 0xc43541282576e7eb),
-    ("Heggie", "Kdk", "Closure", false, true, 0x39b4383df4b60975),
-    ("Heggie", "Kdk", "EnergyFloor", false, false, 0xc43541282576e7eb),
-    ("Heggie", "Kdk", "EnergyFloor", false, true, 0x39b4383df4b60975),
-    ("Heggie", "Kdk", "DistanceFloor", false, false, 0xc43541282576e7eb),
-    ("Heggie", "Kdk", "DistanceFloor", false, true, 0x39b4383df4b60975),
-    ("Heggie", "Kdk", "Chazy", false, false, 0xc43541282576e7eb),
-    ("Heggie", "Kdk", "Chazy", false, true, 0x39b4383df4b60975),
-    ("Heggie", "Kdk", "Fewbody", true, false, 0xc43541282576e7eb),
-    ("Heggie", "Kdk", "Fewbody", true, true, 0x39b4383df4b60975),
-    ("Heggie", "Yoshida4", "Fewbody", false, false, 0xf98abe2079f887ad),
-    ("Heggie", "Yoshida4", "Fewbody", false, true, 0x32800434012111d7),
-    ("Heggie", "Yoshida4", "Closure", false, false, 0xf98abe2079f887ad),
-    ("Heggie", "Yoshida4", "Closure", false, true, 0x32800434012111d7),
-    ("Heggie", "Yoshida4", "EnergyFloor", false, false, 0xf98abe2079f887ad),
-    ("Heggie", "Yoshida4", "EnergyFloor", false, true, 0x32800434012111d7),
-    ("Heggie", "Yoshida4", "DistanceFloor", false, false, 0xf98abe2079f887ad),
-    ("Heggie", "Yoshida4", "DistanceFloor", false, true, 0x32800434012111d7),
-    ("Heggie", "Yoshida4", "Chazy", false, false, 0xf98abe2079f887ad),
-    ("Heggie", "Yoshida4", "Chazy", false, true, 0x32800434012111d7),
-    ("Heggie", "Yoshida4", "Fewbody", true, false, 0xf98abe2079f887ad),
-    ("Heggie", "Yoshida4", "Fewbody", true, true, 0x32800434012111d7),
-    ("Heggie", "Yoshida6", "Fewbody", false, false, 0xb672859c8f75b35a),
-    ("Heggie", "Yoshida6", "Fewbody", false, true, 0xa8c663d0fea4e07b),
-    ("Heggie", "Yoshida6", "Closure", false, false, 0xb672859c8f75b35a),
-    ("Heggie", "Yoshida6", "Closure", false, true, 0xa8c663d0fea4e07b),
-    ("Heggie", "Yoshida6", "EnergyFloor", false, false, 0xb672859c8f75b35a),
-    ("Heggie", "Yoshida6", "EnergyFloor", false, true, 0xa8c663d0fea4e07b),
-    ("Heggie", "Yoshida6", "DistanceFloor", false, false, 0xb672859c8f75b35a),
-    ("Heggie", "Yoshida6", "DistanceFloor", false, true, 0xa8c663d0fea4e07b),
-    ("Heggie", "Yoshida6", "Chazy", false, false, 0xb672859c8f75b35a),
-    ("Heggie", "Yoshida6", "Chazy", false, true, 0xa8c663d0fea4e07b),
-    ("Heggie", "Yoshida6", "Fewbody", true, false, 0xb672859c8f75b35a),
-    ("Heggie", "Yoshida6", "Fewbody", true, true, 0xa8c663d0fea4e07b),
-    ("Heggie", "Rk4", "Fewbody", false, false, 0x30bec60e7f1a9bd6),
-    ("Heggie", "Rk4", "Fewbody", false, true, 0xd839f3b1338cda08),
-    ("Heggie", "Rk4", "Closure", false, false, 0x30bec60e7f1a9bd6),
-    ("Heggie", "Rk4", "Closure", false, true, 0xd839f3b1338cda08),
-    ("Heggie", "Rk4", "EnergyFloor", false, false, 0x30bec60e7f1a9bd6),
-    ("Heggie", "Rk4", "EnergyFloor", false, true, 0xd839f3b1338cda08),
-    ("Heggie", "Rk4", "DistanceFloor", false, false, 0x30bec60e7f1a9bd6),
-    ("Heggie", "Rk4", "DistanceFloor", false, true, 0xd839f3b1338cda08),
-    ("Heggie", "Rk4", "Chazy", false, false, 0x30bec60e7f1a9bd6),
-    ("Heggie", "Rk4", "Chazy", false, true, 0xd839f3b1338cda08),
-    ("Heggie", "Rk4", "Fewbody", true, false, 0x30bec60e7f1a9bd6),
-    ("Heggie", "Rk4", "Fewbody", true, true, 0xd839f3b1338cda08),
-    ("LogH", "Kdk", "Fewbody", false, false, 0x8eca37f9075fd8d4),
-    ("LogH", "Kdk", "Fewbody", false, true, 0xd3bb1fc20cbe6a36),
-    ("LogH", "Kdk", "Closure", false, false, 0x8eca37f9075fd8d4),
-    ("LogH", "Kdk", "Closure", false, true, 0xd3bb1fc20cbe6a36),
-    ("LogH", "Kdk", "EnergyFloor", false, false, 0x8eca37f9075fd8d4),
-    ("LogH", "Kdk", "EnergyFloor", false, true, 0xd3bb1fc20cbe6a36),
-    ("LogH", "Kdk", "DistanceFloor", false, false, 0x8eca37f9075fd8d4),
-    ("LogH", "Kdk", "DistanceFloor", false, true, 0xd3bb1fc20cbe6a36),
-    ("LogH", "Kdk", "Chazy", false, false, 0x8eca37f9075fd8d4),
-    ("LogH", "Kdk", "Chazy", false, true, 0xd3bb1fc20cbe6a36),
-    ("LogH", "Kdk", "Fewbody", true, false, 0x8eca37f9075fd8d4),
-    ("LogH", "Kdk", "Fewbody", true, true, 0xd3bb1fc20cbe6a36),
-    ("LogH", "Yoshida4", "Fewbody", false, false, 0x47f4a874f9e2400f),
-    ("LogH", "Yoshida4", "Fewbody", false, true, 0x3020ef4ed30897a5),
-    ("LogH", "Yoshida4", "Closure", false, false, 0x47f4a874f9e2400f),
-    ("LogH", "Yoshida4", "Closure", false, true, 0x3020ef4ed30897a5),
-    ("LogH", "Yoshida4", "EnergyFloor", false, false, 0x47f4a874f9e2400f),
-    ("LogH", "Yoshida4", "EnergyFloor", false, true, 0x3020ef4ed30897a5),
-    ("LogH", "Yoshida4", "DistanceFloor", false, false, 0x47f4a874f9e2400f),
-    ("LogH", "Yoshida4", "DistanceFloor", false, true, 0x3020ef4ed30897a5),
-    ("LogH", "Yoshida4", "Chazy", false, false, 0x47f4a874f9e2400f),
-    ("LogH", "Yoshida4", "Chazy", false, true, 0x3020ef4ed30897a5),
-    ("LogH", "Yoshida4", "Fewbody", true, false, 0x47f4a874f9e2400f),
-    ("LogH", "Yoshida4", "Fewbody", true, true, 0x3020ef4ed30897a5),
-    ("LogH", "Yoshida6", "Fewbody", false, false, 0x7e36d872485d95d1),
-    ("LogH", "Yoshida6", "Fewbody", false, true, 0xad3f2413ae7ce58f),
-    ("LogH", "Yoshida6", "Closure", false, false, 0x7e36d872485d95d1),
-    ("LogH", "Yoshida6", "Closure", false, true, 0xad3f2413ae7ce58f),
-    ("LogH", "Yoshida6", "EnergyFloor", false, false, 0x7e36d872485d95d1),
-    ("LogH", "Yoshida6", "EnergyFloor", false, true, 0xad3f2413ae7ce58f),
-    ("LogH", "Yoshida6", "DistanceFloor", false, false, 0x7e36d872485d95d1),
-    ("LogH", "Yoshida6", "DistanceFloor", false, true, 0xad3f2413ae7ce58f),
-    ("LogH", "Yoshida6", "Chazy", false, false, 0x7e36d872485d95d1),
-    ("LogH", "Yoshida6", "Chazy", false, true, 0xad3f2413ae7ce58f),
-    ("LogH", "Yoshida6", "Fewbody", true, false, 0x7e36d872485d95d1),
-    ("LogH", "Yoshida6", "Fewbody", true, true, 0xad3f2413ae7ce58f),
-    ("LogH", "Rk4", "Fewbody", false, false, 0x129f59e3d64de7d1),
-    ("LogH", "Rk4", "Fewbody", false, true, 0x3c1bc793f0097977),
-    ("LogH", "Rk4", "Closure", false, false, 0x129f59e3d64de7d1),
-    ("LogH", "Rk4", "Closure", false, true, 0x3c1bc793f0097977),
-    ("LogH", "Rk4", "EnergyFloor", false, false, 0x129f59e3d64de7d1),
-    ("LogH", "Rk4", "EnergyFloor", false, true, 0x3c1bc793f0097977),
-    ("LogH", "Rk4", "DistanceFloor", false, false, 0x129f59e3d64de7d1),
-    ("LogH", "Rk4", "DistanceFloor", false, true, 0x3c1bc793f0097977),
-    ("LogH", "Rk4", "Chazy", false, false, 0x129f59e3d64de7d1),
-    ("LogH", "Rk4", "Chazy", false, true, 0x3c1bc793f0097977),
-    ("LogH", "Rk4", "Fewbody", true, false, 0x129f59e3d64de7d1),
-    ("LogH", "Rk4", "Fewbody", true, true, 0x3c1bc793f0097977),
+    ("None", "Kdk", "Fewbody", false, false, 0x52e4ad317b74bc29),
+    ("None", "Kdk", "Fewbody", false, true, 0x4abcaeaa733553a8),
+    ("None", "Kdk", "Closure", false, false, 0x0f83a31ebce12999),
+    ("None", "Kdk", "Closure", false, true, 0xa9c5ab50e10cbb4c),
+    ("None", "Kdk", "EnergyFloor", false, false, 0x75f0ef47bd5a3cf9),
+    ("None", "Kdk", "EnergyFloor", false, true, 0x5fd9df6826ae384c),
+    ("None", "Kdk", "DistanceFloor", false, false, 0x75f0ef47bd5a3cf9),
+    ("None", "Kdk", "DistanceFloor", false, true, 0x5fd9df6826ae384c),
+    ("None", "Kdk", "Chazy", false, false, 0x52e4ad317b74bc29),
+    ("None", "Kdk", "Chazy", false, true, 0x4abcaeaa733553a8),
+    ("None", "Kdk", "Fewbody", true, false, 0x52e4ad317b74bc29),
+    ("None", "Kdk", "Fewbody", true, true, 0x4abcaeaa733553a8),
+    ("None", "Yoshida4", "Fewbody", false, false, 0xe27890ed0abe6494),
+    ("None", "Yoshida4", "Fewbody", false, true, 0xdd02def01149aa5b),
+    ("None", "Yoshida4", "Closure", false, false, 0xc28465c6d002aefc),
+    ("None", "Yoshida4", "Closure", false, true, 0xf2206c7736b993eb),
+    ("None", "Yoshida4", "EnergyFloor", false, false, 0x255cc67f4e4fcbfb),
+    ("None", "Yoshida4", "EnergyFloor", false, true, 0x1c4cc5addffbf708),
+    ("None", "Yoshida4", "DistanceFloor", false, false, 0x255cc67f4e4fcbfb),
+    ("None", "Yoshida4", "DistanceFloor", false, true, 0x1c4cc5addffbf708),
+    ("None", "Yoshida4", "Chazy", false, false, 0xe27890ed0abe6494),
+    ("None", "Yoshida4", "Chazy", false, true, 0xdd02def01149aa5b),
+    ("None", "Yoshida4", "Fewbody", true, false, 0xe27890ed0abe6494),
+    ("None", "Yoshida4", "Fewbody", true, true, 0xdd02def01149aa5b),
+    ("None", "Yoshida6", "Fewbody", false, false, 0x527d844b082718f3),
+    ("None", "Yoshida6", "Fewbody", false, true, 0xd917b534b5acc8f5),
+    ("None", "Yoshida6", "Closure", false, false, 0x0b220143501f8fbd),
+    ("None", "Yoshida6", "Closure", false, true, 0xc9e765aa2175424b),
+    ("None", "Yoshida6", "EnergyFloor", false, false, 0x8c6af5d4061266dc),
+    ("None", "Yoshida6", "EnergyFloor", false, true, 0x6976d43945d6713e),
+    ("None", "Yoshida6", "DistanceFloor", false, false, 0x8c6af5d4061266dc),
+    ("None", "Yoshida6", "DistanceFloor", false, true, 0x6976d43945d6713e),
+    ("None", "Yoshida6", "Chazy", false, false, 0x527d844b082718f3),
+    ("None", "Yoshida6", "Chazy", false, true, 0xd917b534b5acc8f5),
+    ("None", "Yoshida6", "Fewbody", true, false, 0x527d844b082718f3),
+    ("None", "Yoshida6", "Fewbody", true, true, 0xd917b534b5acc8f5),
+    ("None", "Rk4", "Fewbody", false, false, 0x2e1452f885bd4ea5),
+    ("None", "Rk4", "Fewbody", false, true, 0x263ae7999c6f3423),
+    ("None", "Rk4", "Closure", false, false, 0xb932f7b585c2ecf8),
+    ("None", "Rk4", "Closure", false, true, 0xfde4267d9f561272),
+    ("None", "Rk4", "EnergyFloor", false, false, 0xf1600cac1a7272c2),
+    ("None", "Rk4", "EnergyFloor", false, true, 0xbffffa7b0765e6bc),
+    ("None", "Rk4", "DistanceFloor", false, false, 0xf1600cac1a7272c2),
+    ("None", "Rk4", "DistanceFloor", false, true, 0xbffffa7b0765e6bc),
+    ("None", "Rk4", "Chazy", false, false, 0x2e1452f885bd4ea5),
+    ("None", "Rk4", "Chazy", false, true, 0x263ae7999c6f3423),
+    ("None", "Rk4", "Fewbody", true, false, 0x2e1452f885bd4ea5),
+    ("None", "Rk4", "Fewbody", true, true, 0x263ae7999c6f3423),
+    ("AarsethZare", "Kdk", "Fewbody", false, false, 0x956c625c3b8b6a21),
+    ("AarsethZare", "Kdk", "Fewbody", false, true, 0x7b7b37a7a2b04fcb),
+    ("AarsethZare", "Kdk", "Closure", false, false, 0x956c625c3b8b6a21),
+    ("AarsethZare", "Kdk", "Closure", false, true, 0x7b7b37a7a2b04fcb),
+    ("AarsethZare", "Kdk", "EnergyFloor", false, false, 0x956c625c3b8b6a21),
+    ("AarsethZare", "Kdk", "EnergyFloor", false, true, 0x7b7b37a7a2b04fcb),
+    ("AarsethZare", "Kdk", "DistanceFloor", false, false, 0x956c625c3b8b6a21),
+    ("AarsethZare", "Kdk", "DistanceFloor", false, true, 0x7b7b37a7a2b04fcb),
+    ("AarsethZare", "Kdk", "Chazy", false, false, 0x956c625c3b8b6a21),
+    ("AarsethZare", "Kdk", "Chazy", false, true, 0x7b7b37a7a2b04fcb),
+    ("AarsethZare", "Kdk", "Fewbody", true, false, 0x956c625c3b8b6a21),
+    ("AarsethZare", "Kdk", "Fewbody", true, true, 0x7b7b37a7a2b04fcb),
+    ("AarsethZare", "Yoshida4", "Fewbody", false, false, 0xce07e0a8c6cea276),
+    ("AarsethZare", "Yoshida4", "Fewbody", false, true, 0x0c1a40de0123867d),
+    ("AarsethZare", "Yoshida4", "Closure", false, false, 0xce07e0a8c6cea276),
+    ("AarsethZare", "Yoshida4", "Closure", false, true, 0x0c1a40de0123867d),
+    ("AarsethZare", "Yoshida4", "EnergyFloor", false, false, 0xce07e0a8c6cea276),
+    ("AarsethZare", "Yoshida4", "EnergyFloor", false, true, 0x0c1a40de0123867d),
+    ("AarsethZare", "Yoshida4", "DistanceFloor", false, false, 0xce07e0a8c6cea276),
+    ("AarsethZare", "Yoshida4", "DistanceFloor", false, true, 0x0c1a40de0123867d),
+    ("AarsethZare", "Yoshida4", "Chazy", false, false, 0xce07e0a8c6cea276),
+    ("AarsethZare", "Yoshida4", "Chazy", false, true, 0x0c1a40de0123867d),
+    ("AarsethZare", "Yoshida4", "Fewbody", true, false, 0xce07e0a8c6cea276),
+    ("AarsethZare", "Yoshida4", "Fewbody", true, true, 0x0c1a40de0123867d),
+    ("AarsethZare", "Yoshida6", "Fewbody", false, false, 0xc18361d89fd43d19),
+    ("AarsethZare", "Yoshida6", "Fewbody", false, true, 0xde5e9d62aeb3d2f7),
+    ("AarsethZare", "Yoshida6", "Closure", false, false, 0xc18361d89fd43d19),
+    ("AarsethZare", "Yoshida6", "Closure", false, true, 0xde5e9d62aeb3d2f7),
+    ("AarsethZare", "Yoshida6", "EnergyFloor", false, false, 0xc18361d89fd43d19),
+    ("AarsethZare", "Yoshida6", "EnergyFloor", false, true, 0xde5e9d62aeb3d2f7),
+    ("AarsethZare", "Yoshida6", "DistanceFloor", false, false, 0xc18361d89fd43d19),
+    ("AarsethZare", "Yoshida6", "DistanceFloor", false, true, 0xde5e9d62aeb3d2f7),
+    ("AarsethZare", "Yoshida6", "Chazy", false, false, 0xc18361d89fd43d19),
+    ("AarsethZare", "Yoshida6", "Chazy", false, true, 0xde5e9d62aeb3d2f7),
+    ("AarsethZare", "Yoshida6", "Fewbody", true, false, 0xc18361d89fd43d19),
+    ("AarsethZare", "Yoshida6", "Fewbody", true, true, 0xde5e9d62aeb3d2f7),
+    ("AarsethZare", "Rk4", "Fewbody", false, false, 0x5240c91b1372d5de),
+    ("AarsethZare", "Rk4", "Fewbody", false, true, 0xb8e13349e03027b8),
+    ("AarsethZare", "Rk4", "Closure", false, false, 0x5240c91b1372d5de),
+    ("AarsethZare", "Rk4", "Closure", false, true, 0xb8e13349e03027b8),
+    ("AarsethZare", "Rk4", "EnergyFloor", false, false, 0x5240c91b1372d5de),
+    ("AarsethZare", "Rk4", "EnergyFloor", false, true, 0xb8e13349e03027b8),
+    ("AarsethZare", "Rk4", "DistanceFloor", false, false, 0x5240c91b1372d5de),
+    ("AarsethZare", "Rk4", "DistanceFloor", false, true, 0xb8e13349e03027b8),
+    ("AarsethZare", "Rk4", "Chazy", false, false, 0x5240c91b1372d5de),
+    ("AarsethZare", "Rk4", "Chazy", false, true, 0xb8e13349e03027b8),
+    ("AarsethZare", "Rk4", "Fewbody", true, false, 0x5240c91b1372d5de),
+    ("AarsethZare", "Rk4", "Fewbody", true, true, 0xb8e13349e03027b8),
+    ("Heggie", "Kdk", "Fewbody", false, false, 0x9ca0de4c9e878f13),
+    ("Heggie", "Kdk", "Fewbody", false, true, 0x9fecbd8aa527715d),
+    ("Heggie", "Kdk", "Closure", false, false, 0x9ca0de4c9e878f13),
+    ("Heggie", "Kdk", "Closure", false, true, 0x9fecbd8aa527715d),
+    ("Heggie", "Kdk", "EnergyFloor", false, false, 0x9ca0de4c9e878f13),
+    ("Heggie", "Kdk", "EnergyFloor", false, true, 0x9fecbd8aa527715d),
+    ("Heggie", "Kdk", "DistanceFloor", false, false, 0x9ca0de4c9e878f13),
+    ("Heggie", "Kdk", "DistanceFloor", false, true, 0x9fecbd8aa527715d),
+    ("Heggie", "Kdk", "Chazy", false, false, 0x9ca0de4c9e878f13),
+    ("Heggie", "Kdk", "Chazy", false, true, 0x9fecbd8aa527715d),
+    ("Heggie", "Kdk", "Fewbody", true, false, 0x9ca0de4c9e878f13),
+    ("Heggie", "Kdk", "Fewbody", true, true, 0x9fecbd8aa527715d),
+    ("Heggie", "Yoshida4", "Fewbody", false, false, 0xf9eb244e12198fce),
+    ("Heggie", "Yoshida4", "Fewbody", false, true, 0x7ed0297dedac90a4),
+    ("Heggie", "Yoshida4", "Closure", false, false, 0xf9eb244e12198fce),
+    ("Heggie", "Yoshida4", "Closure", false, true, 0x7ed0297dedac90a4),
+    ("Heggie", "Yoshida4", "EnergyFloor", false, false, 0xf9eb244e12198fce),
+    ("Heggie", "Yoshida4", "EnergyFloor", false, true, 0x7ed0297dedac90a4),
+    ("Heggie", "Yoshida4", "DistanceFloor", false, false, 0xf9eb244e12198fce),
+    ("Heggie", "Yoshida4", "DistanceFloor", false, true, 0x7ed0297dedac90a4),
+    ("Heggie", "Yoshida4", "Chazy", false, false, 0xf9eb244e12198fce),
+    ("Heggie", "Yoshida4", "Chazy", false, true, 0x7ed0297dedac90a4),
+    ("Heggie", "Yoshida4", "Fewbody", true, false, 0xf9eb244e12198fce),
+    ("Heggie", "Yoshida4", "Fewbody", true, true, 0x7ed0297dedac90a4),
+    ("Heggie", "Yoshida6", "Fewbody", false, false, 0x320b70d6378b03a4),
+    ("Heggie", "Yoshida6", "Fewbody", false, true, 0x0ac5b2b6f4b8937d),
+    ("Heggie", "Yoshida6", "Closure", false, false, 0x320b70d6378b03a4),
+    ("Heggie", "Yoshida6", "Closure", false, true, 0x0ac5b2b6f4b8937d),
+    ("Heggie", "Yoshida6", "EnergyFloor", false, false, 0x320b70d6378b03a4),
+    ("Heggie", "Yoshida6", "EnergyFloor", false, true, 0x0ac5b2b6f4b8937d),
+    ("Heggie", "Yoshida6", "DistanceFloor", false, false, 0x320b70d6378b03a4),
+    ("Heggie", "Yoshida6", "DistanceFloor", false, true, 0x0ac5b2b6f4b8937d),
+    ("Heggie", "Yoshida6", "Chazy", false, false, 0x320b70d6378b03a4),
+    ("Heggie", "Yoshida6", "Chazy", false, true, 0x0ac5b2b6f4b8937d),
+    ("Heggie", "Yoshida6", "Fewbody", true, false, 0x320b70d6378b03a4),
+    ("Heggie", "Yoshida6", "Fewbody", true, true, 0x0ac5b2b6f4b8937d),
+    ("Heggie", "Rk4", "Fewbody", false, false, 0x9af40558e891b067),
+    ("Heggie", "Rk4", "Fewbody", false, true, 0x6535a5167ef1df91),
+    ("Heggie", "Rk4", "Closure", false, false, 0x9af40558e891b067),
+    ("Heggie", "Rk4", "Closure", false, true, 0x6535a5167ef1df91),
+    ("Heggie", "Rk4", "EnergyFloor", false, false, 0x9af40558e891b067),
+    ("Heggie", "Rk4", "EnergyFloor", false, true, 0x6535a5167ef1df91),
+    ("Heggie", "Rk4", "DistanceFloor", false, false, 0x9af40558e891b067),
+    ("Heggie", "Rk4", "DistanceFloor", false, true, 0x6535a5167ef1df91),
+    ("Heggie", "Rk4", "Chazy", false, false, 0x9af40558e891b067),
+    ("Heggie", "Rk4", "Chazy", false, true, 0x6535a5167ef1df91),
+    ("Heggie", "Rk4", "Fewbody", true, false, 0x9af40558e891b067),
+    ("Heggie", "Rk4", "Fewbody", true, true, 0x6535a5167ef1df91),
+    ("LogH", "Kdk", "Fewbody", false, false, 0x4eb4f4b3f52576f1),
+    ("LogH", "Kdk", "Fewbody", false, true, 0x9649c7a07b341697),
+    ("LogH", "Kdk", "Closure", false, false, 0x4eb4f4b3f52576f1),
+    ("LogH", "Kdk", "Closure", false, true, 0x9649c7a07b341697),
+    ("LogH", "Kdk", "EnergyFloor", false, false, 0x4eb4f4b3f52576f1),
+    ("LogH", "Kdk", "EnergyFloor", false, true, 0x9649c7a07b341697),
+    ("LogH", "Kdk", "DistanceFloor", false, false, 0x4eb4f4b3f52576f1),
+    ("LogH", "Kdk", "DistanceFloor", false, true, 0x9649c7a07b341697),
+    ("LogH", "Kdk", "Chazy", false, false, 0x4eb4f4b3f52576f1),
+    ("LogH", "Kdk", "Chazy", false, true, 0x9649c7a07b341697),
+    ("LogH", "Kdk", "Fewbody", true, false, 0x4eb4f4b3f52576f1),
+    ("LogH", "Kdk", "Fewbody", true, true, 0x9649c7a07b341697),
+    ("LogH", "Yoshida4", "Fewbody", false, false, 0x9fac2afbb4161272),
+    ("LogH", "Yoshida4", "Fewbody", false, true, 0x23022b85b2c200b0),
+    ("LogH", "Yoshida4", "Closure", false, false, 0x9fac2afbb4161272),
+    ("LogH", "Yoshida4", "Closure", false, true, 0x23022b85b2c200b0),
+    ("LogH", "Yoshida4", "EnergyFloor", false, false, 0x9fac2afbb4161272),
+    ("LogH", "Yoshida4", "EnergyFloor", false, true, 0x23022b85b2c200b0),
+    ("LogH", "Yoshida4", "DistanceFloor", false, false, 0x9fac2afbb4161272),
+    ("LogH", "Yoshida4", "DistanceFloor", false, true, 0x23022b85b2c200b0),
+    ("LogH", "Yoshida4", "Chazy", false, false, 0x9fac2afbb4161272),
+    ("LogH", "Yoshida4", "Chazy", false, true, 0x23022b85b2c200b0),
+    ("LogH", "Yoshida4", "Fewbody", true, false, 0x9fac2afbb4161272),
+    ("LogH", "Yoshida4", "Fewbody", true, true, 0x23022b85b2c200b0),
+    ("LogH", "Yoshida6", "Fewbody", false, false, 0x0ac6371ab84f8a74),
+    ("LogH", "Yoshida6", "Fewbody", false, true, 0x259389acc1aa4c6a),
+    ("LogH", "Yoshida6", "Closure", false, false, 0x0ac6371ab84f8a74),
+    ("LogH", "Yoshida6", "Closure", false, true, 0x259389acc1aa4c6a),
+    ("LogH", "Yoshida6", "EnergyFloor", false, false, 0x0ac6371ab84f8a74),
+    ("LogH", "Yoshida6", "EnergyFloor", false, true, 0x259389acc1aa4c6a),
+    ("LogH", "Yoshida6", "DistanceFloor", false, false, 0x0ac6371ab84f8a74),
+    ("LogH", "Yoshida6", "DistanceFloor", false, true, 0x259389acc1aa4c6a),
+    ("LogH", "Yoshida6", "Chazy", false, false, 0x0ac6371ab84f8a74),
+    ("LogH", "Yoshida6", "Chazy", false, true, 0x259389acc1aa4c6a),
+    ("LogH", "Yoshida6", "Fewbody", true, false, 0x0ac6371ab84f8a74),
+    ("LogH", "Yoshida6", "Fewbody", true, true, 0x259389acc1aa4c6a),
+    ("LogH", "Rk4", "Fewbody", false, false, 0x64834d0d6a979142),
+    ("LogH", "Rk4", "Fewbody", false, true, 0xb634f3d62f22266c),
+    ("LogH", "Rk4", "Closure", false, false, 0x64834d0d6a979142),
+    ("LogH", "Rk4", "Closure", false, true, 0xb634f3d62f22266c),
+    ("LogH", "Rk4", "EnergyFloor", false, false, 0x64834d0d6a979142),
+    ("LogH", "Rk4", "EnergyFloor", false, true, 0xb634f3d62f22266c),
+    ("LogH", "Rk4", "DistanceFloor", false, false, 0x64834d0d6a979142),
+    ("LogH", "Rk4", "DistanceFloor", false, true, 0xb634f3d62f22266c),
+    ("LogH", "Rk4", "Chazy", false, false, 0x64834d0d6a979142),
+    ("LogH", "Rk4", "Chazy", false, true, 0xb634f3d62f22266c),
+    ("LogH", "Rk4", "Fewbody", true, false, 0x64834d0d6a979142),
+    ("LogH", "Rk4", "Fewbody", true, true, 0xb634f3d62f22266c),
 ];
 
 fn fnv(h: u64, bytes: &[u8]) -> u64 {
@@ -586,5 +586,916 @@ negative_control!(
             .advance(&live, &slots, u32::MAX)
             .expect("a call");
         assert_eq!(before, slots.settled(), "a cancelled call advanced a slot");
+    }
+);
+
+// **The column march** (`SlotBuffers::want`, `Slot::want`): one march to the top, stopping on the rows asked for, each
+// row's record what a march to that row stores.
+//
+// **The criterion, written before the run:** for every sample of a 3 × 3 field at horizon 8, with the word, the record
+// and the outcome on each of a set of rows (the first boundaries, a few between, the one before the top and the top)
+// equal, field for field, those of a render whose march ends on that row: `Marcher::with_top(row)`, and for the
+// regularised occupant also the render whose horizon is that row's time (`row·Δ_sync`), which the two agree on. The
+// rows are taken in one march, advanced by a prime count of steps a call through `Lanes`, and again in one call, and the
+// two give the same records. No tolerance. The unregularised arm is the same under `Regularisation::None`, whose rows
+// are macro-steps. **Controls:** a row read one boundary off; a row re-integrated at a horizon past 65.535, where
+// `dt_macro` has changed.
+//
+// The word's column (`time_column_matches_playhead_word`): a sample is found, scanning an 8 × 8 field at horizon 50, whose
+// word at some row is longer than at the top, a later crossing having cancelled symbols, so that no row's word is a
+// prefix of the top's; its rows hold. **Control:** a row reading the column's final word.
+
+/// A column: each row's grid point, outcome and record.
+type Column = Vec<(u32, engine::field::Outcome, engine::field::Record)>;
+
+fn rows_of(top: u32) -> Vec<u32> {
+    let mut rows: Vec<u32> = [0, 1, 2, 3, 5, 8, 13, 21]
+        .into_iter()
+        .chain([top / 4, top / 2, top.saturating_sub(1), top])
+        .filter(|&r| r <= top)
+        .collect();
+    rows.sort_unstable();
+    rows.dedup();
+    rows
+}
+
+/// Sample `i`'s rows from one march of `sim`'s field, `work` steps a call.
+fn column_rows(sim: &SimConfig, size: [usize; 2], i: usize, rows: &[u32], work: u32) -> Column {
+    let marcher = Marcher::new(sim, size, true).expect("the march");
+    let slots = SlotBuffers::new(1, 1);
+    let (slot, descriptor) = marcher.begin(i, 0).expect("a slot");
+    slots.put(0, slot, descriptor);
+    slots.want(0, rows).expect("the rows");
+    let batch = Batch {
+        marcher: &marcher,
+        cancel: None,
+    };
+    while Lanes::inline()
+        .advance(&batch, &slots, work)
+        .expect("a call")
+        != Poll::Done
+    {}
+    slots.take(0)
+}
+
+fn render_at(
+    sim: &SimConfig,
+    size: [usize; 2],
+    i: usize,
+    row: u32,
+) -> (engine::field::Outcome, engine::field::Record) {
+    Marcher::new(sim, size, true)
+        .expect("the march")
+        .with_top(row)
+        .sample(i)
+        .expect("a render")
+}
+
+/// Every row of every sample's column against the render ending on it: how many rows differ, naming the first.
+fn column_mismatches(sim: &SimConfig, other: Option<&SimConfig>, shift: u32) -> Vec<String> {
+    let top = Marcher::new(sim, SMALL, true).expect("the march").top();
+    let rows = rows_of(top);
+    let mut bad = Vec::new();
+    for i in 0..SMALL[0] * SMALL[1] {
+        let whole = column_rows(sim, SMALL, i, &rows, u32::MAX);
+        let by_primes = column_rows(sim, SMALL, i, &rows, 13);
+        if whole != by_primes {
+            bad.push(format!(
+                "sample {i}: the column differs by the count of steps a call"
+            ));
+        }
+        for (row, outcome, record) in &whole {
+            let at = (row + shift).min(top);
+            let want = render_at(other.unwrap_or(sim), SMALL, i, at);
+            if (*outcome, *record) != want {
+                bad.push(format!(
+                    "sample {i}, row {row}: differs from the render ending on {at}"
+                ));
+            }
+        }
+    }
+    bad
+}
+
+#[test]
+fn time_column_matches_playhead() {
+    let sim = view(
+        Regularisation::Heggie,
+        Stepper::Rk4,
+        EscapeRule::Fewbody,
+        false,
+    );
+    let bad = column_mismatches(&sim, None, 0);
+    assert!(
+        bad.is_empty(),
+        "{} rows differ: {:#?}",
+        bad.len(),
+        &bad[..bad.len().min(6)]
+    );
+    // The render whose horizon is the row's time is the render ending on the row.
+    let marcher = Marcher::new(&sim, SMALL, true).expect("the march");
+    let top = marcher.top();
+    let delta = f64::from(kernel::regularisation::sync::delta_sync::<f32>());
+    // A horizon under the escape window (0.4) is refused, so the earliest rows have no render of their own to name.
+    for row in rows_of(top)
+        .into_iter()
+        .filter(|&r| f64::from(r) * delta >= 0.5)
+    {
+        let mut at = sim.clone();
+        at.horizon = Horizon {
+            t: f64::from(row) * delta,
+        };
+        let by_horizon = Marcher::new(&at, SMALL, true).expect("the march");
+        assert_eq!(
+            by_horizon.top(),
+            row,
+            "the horizon of row {row}'s time does not target it"
+        );
+        for i in 0..SMALL[0] * SMALL[1] {
+            assert_eq!(
+                by_horizon.sample(i).expect("a render"),
+                render_at(&sim, SMALL, i, row),
+                "sample {i}: the render at row {row}'s time is not the render ending on it"
+            );
+        }
+    }
+}
+
+negative_control!(
+    time_column_matches_playhead,
+    "a row read one boundary off",
+    expected = "differs from the render ending on",
+    {
+        let sim = view(
+            Regularisation::Heggie,
+            Stepper::Rk4,
+            EscapeRule::Fewbody,
+            false,
+        );
+        let bad = column_mismatches(&sim, None, 1);
+        assert!(
+            bad.is_empty(),
+            "{} rows differ from the render ending on the next: {bad:?}",
+            bad.len()
+        );
+    }
+);
+
+// **The unregularised column** (`time_column_matches_playhead_unregularised`): the same criterion under
+// `Regularisation::None`, whose rows are macro-steps of `dt_macro`. **Control:** each row read from a march whose horizon
+// is 70, past 65.535, where `dt_macro` has changed and the grids differ.
+
+#[test]
+fn time_column_matches_playhead_unregularised() {
+    let sim = view(
+        Regularisation::None,
+        Stepper::Rk4,
+        EscapeRule::Fewbody,
+        false,
+    );
+    let bad = column_mismatches(&sim, None, 0);
+    assert!(
+        bad.is_empty(),
+        "{} rows differ: {:#?}",
+        bad.len(),
+        &bad[..bad.len().min(6)]
+    );
+}
+
+negative_control!(
+    time_column_matches_playhead_unregularised,
+    "rows read from a march at another horizon past 65.535",
+    expected = "differs from the render ending on",
+    {
+        let sim = view(
+            Regularisation::None,
+            Stepper::Rk4,
+            EscapeRule::Fewbody,
+            false,
+        );
+        let mut late = sim.clone();
+        late.horizon = Horizon { t: 70.0 };
+        let bad = column_mismatches(&sim, Some(&late), 0);
+        assert!(
+            bad.is_empty(),
+            "{} rows differ from the render ending on the row: {bad:?}",
+            bad.len()
+        );
+    }
+);
+
+// **The word's column** (`time_column_matches_playhead_word`): a sample is found, scanning an 8 × 8 field at horizon 50,
+// whose word at some row is not a prefix of its word at the top, a later crossing having cancelled symbols; each of its
+// rows is the word of the render ending there. **Control:** each row read as the column's final word, which fails on the
+// cancelling sample.
+
+const WORDY: [usize; 2] = [8, 8];
+
+fn symbols(word: [u32; 4]) -> Vec<u32> {
+    kernel::word::fgw_decode(word).collect()
+}
+
+/// The first sample of the 8 × 8 field whose column has a row whose word is not a prefix of the top's, and its rows.
+fn cancelling_column(sim: &SimConfig) -> Option<(usize, Column)> {
+    let top = Marcher::new(sim, WORDY, true).expect("the march").top();
+    let rows = rows_of(top);
+    for i in 0..WORDY[0] * WORDY[1] {
+        let column = column_rows(sim, WORDY, i, &rows, u32::MAX);
+        let last = symbols(column.last().expect("the top row").2.word);
+        if column
+            .iter()
+            .any(|(_, _, r)| !last.starts_with(&symbols(r.word)))
+        {
+            return Some((i, column));
+        }
+    }
+    None
+}
+
+fn word_rows_differ(sim: &SimConfig, read_final: bool) -> Vec<String> {
+    let (i, column) =
+        cancelling_column(sim).expect("a column whose later crossing cancels symbols");
+    let final_word = column.last().expect("the top row").2.word;
+    let mut bad = Vec::new();
+    for (row, _, record) in &column {
+        let want = render_at(sim, WORDY, i, *row).1.word;
+        let got = if read_final { final_word } else { record.word };
+        if got != want {
+            bad.push(format!(
+                "row {row}: the word differs from the render ending on it"
+            ));
+        }
+    }
+    bad
+}
+
+#[test]
+fn time_column_matches_playhead_word() {
+    let mut sim = view(
+        Regularisation::Heggie,
+        Stepper::Rk4,
+        EscapeRule::Fewbody,
+        false,
+    );
+    sim.horizon = Horizon { t: 50.0 };
+    let bad = word_rows_differ(&sim, false);
+    assert!(bad.is_empty(), "{bad:?}");
+}
+
+negative_control!(
+    time_column_matches_playhead_word,
+    "a row reading the column's final word",
+    expected = "the word differs from the render ending on it",
+    {
+        let mut sim = view(
+            Regularisation::Heggie,
+            Stepper::Rk4,
+            EscapeRule::Fewbody,
+            false,
+        );
+        sim.horizon = Horizon { t: 50.0 };
+        let bad = word_rows_differ(&sim, true);
+        assert!(bad.is_empty(), "{bad:?}");
+    }
+);
+
+// **The extension** (`time_extend_continues`, `Slot::raise_top`): a column marched to a lower top and then raised to the
+// top of the horizon holds, on every row both reach, the bits of one march to that top. The regularised occupant's grid
+// never reads the horizon, so raising it is no change; the unregularised occupant's `dt_macro` follows the horizon past
+// 65.535, so a raise across it is refused as a new run. **Control:** the raise taken across that line by holding the old
+// grid, whose rows are not those of the march at the new horizon.
+
+fn extended(
+    low: &Marcher,
+    to: &engine::field::record::Grid,
+    i: usize,
+    lo: &[u32],
+    hi: &[u32],
+) -> Result<Column, engine::field::ColumnRefused> {
+    let slots = SlotBuffers::new(1, 1);
+    let (slot, descriptor) = low.begin(i, 0).expect("a slot");
+    slots.put(0, slot, descriptor);
+    slots.want(0, lo).expect("the rows");
+    let batch = Batch {
+        marcher: low,
+        cancel: None,
+    };
+    while Lanes::inline().advance(&batch, &slots, 13).expect("a call") != Poll::Done {}
+    let mut got = slots.take(0);
+    slots.raise_top(0, to)?;
+    slots.want(0, hi).expect("the rows");
+    while Lanes::inline().advance(&batch, &slots, 13).expect("a call") != Poll::Done {}
+    got.extend(slots.take(0));
+    Ok(got)
+}
+
+fn extension_differs(sim: &SimConfig, long: &SimConfig, hold_grid: bool) -> Vec<String> {
+    let high = Marcher::new(long, SMALL, true).expect("the march");
+    let low = Marcher::new(sim, SMALL, true).expect("the march");
+    let (top_lo, top_hi) = (low.top(), high.top());
+    let low = if hold_grid { low.with_top(top_lo) } else { low };
+    let hold = high.grid();
+    let lo = rows_of(top_lo);
+    let hi: Vec<u32> = rows_of(top_hi)
+        .into_iter()
+        .filter(|&r| r > top_lo)
+        .collect();
+    let all: Vec<u32> = lo.iter().chain(&hi).copied().collect();
+    let mut bad = Vec::new();
+    for i in 0..SMALL[0] * SMALL[1] {
+        let to = if hold_grid {
+            engine::field::record::Grid {
+                steps: top_hi,
+                ..*low.grid()
+            }
+        } else {
+            *hold
+        };
+        let got = match extended(&low, &to, i, &lo, &hi) {
+            Ok(g) => g,
+            Err(e) => {
+                bad.push(format!("sample {i}: the raise is refused: {e:?}"));
+                continue;
+            }
+        };
+        let want = column_rows(long, SMALL, i, &all, u32::MAX);
+        if got != want {
+            bad.push(format!(
+                "sample {i}: the extension differs from the one march"
+            ));
+        }
+    }
+    bad
+}
+
+#[test]
+fn time_extend_continues() {
+    let mut long = view(
+        Regularisation::Heggie,
+        Stepper::Rk4,
+        EscapeRule::Fewbody,
+        false,
+    );
+    long.horizon = Horizon { t: 20.0 };
+    let sim = view(
+        Regularisation::Heggie,
+        Stepper::Rk4,
+        EscapeRule::Fewbody,
+        false,
+    );
+    let bad = extension_differs(&sim, &long, false);
+    assert!(bad.is_empty(), "{bad:?}");
+
+    // Across 65.535 the unregularised grid is another grid: the raise is a new run, and is said to be.
+    let sim = view(
+        Regularisation::None,
+        Stepper::Rk4,
+        EscapeRule::Fewbody,
+        false,
+    );
+    let mut late = sim.clone();
+    late.horizon = Horizon { t: 70.0 };
+    let low = Marcher::new(&sim, SMALL, true).expect("the march");
+    let high = Marcher::new(&late, SMALL, true).expect("the march");
+    let refused = extended(&low, high.grid(), 0, &rows_of(low.top()), &[]);
+    assert!(
+        matches!(refused, Err(engine::field::ColumnRefused::NewRun)),
+        "a raise across the dt_macro change was not refused as a new run: {refused:?}"
+    );
+}
+
+negative_control!(
+    time_extend_continues,
+    "the old grid held across the dt_macro change",
+    expected = "the extension differs from the one march",
+    {
+        let sim = view(
+            Regularisation::None,
+            Stepper::Rk4,
+            EscapeRule::Fewbody,
+            false,
+        );
+        let mut late = sim.clone();
+        late.horizon = Horizon { t: 70.0 };
+        let bad = extension_differs(&sim, &late, true);
+        assert!(bad.is_empty(), "{bad:?}");
+    }
+);
+
+// **The refusals** (`time_column_refuses`): rows out of order, past the top, behind the march, or asked of a slot that
+// has not begun are refused by name, and a refusal leaves the column as it was. **Control:** a row behind the march
+// accepted.
+
+fn refusals(accept_behind: bool) -> Vec<String> {
+    let sim = view(
+        Regularisation::Heggie,
+        Stepper::Rk4,
+        EscapeRule::Fewbody,
+        false,
+    );
+    let marcher = Marcher::new(&sim, SMALL, true).expect("the march");
+    let top = marcher.top();
+    let slots = SlotBuffers::new(1, 1);
+    let mut bad = Vec::new();
+    if slots.want(0, &[1]) != Err(engine::field::ColumnRefused::NotMarching) {
+        bad.push("a slot that has not begun took rows".to_string());
+    }
+    let (slot, descriptor) = marcher.begin(0, 0).expect("a slot");
+    slots.put(0, slot, descriptor);
+    if slots.want(0, &[3, 3]) != Err(engine::field::ColumnRefused::Order) {
+        bad.push("rows not distinct were taken".to_string());
+    }
+    if !matches!(
+        slots.want(0, &[top + 1]),
+        Err(engine::field::ColumnRefused::PastTop { .. })
+    ) {
+        bad.push("a row past the top was taken".to_string());
+    }
+    slots.want(0, &[5, 40]).expect("the rows");
+    let batch = Batch {
+        marcher: &marcher,
+        cancel: None,
+    };
+    while Lanes::inline()
+        .advance(&batch, &slots, u32::MAX)
+        .expect("a call")
+        != Poll::Done
+    {}
+    let behind = slots.want(0, &[3]);
+    if accept_behind && behind.is_err() {
+        bad.push("a row behind the march was refused".to_string());
+    }
+    if !accept_behind && !matches!(behind, Err(engine::field::ColumnRefused::Behind { .. })) {
+        bad.push("a row behind the march was accepted".to_string());
+    }
+    bad
+}
+
+#[test]
+fn time_column_refuses() {
+    let bad = refusals(false);
+    assert!(bad.is_empty(), "{bad:?}");
+}
+
+negative_control!(
+    time_column_refuses,
+    "a row behind the march expected to be taken",
+    expected = "a row behind the march was refused",
+    {
+        let bad = refusals(true);
+        assert!(bad.is_empty(), "{bad:?}");
+    }
+);
+
+// **The row store** (`engine::field::rows`): per column, boundary states by boundary index, at most `K` of them.
+//
+// **The criterion, written before the run:** three columns of a 3 × 3 field (regularised, Fewbody, RK4) are driven by
+// 120 random events from a fixed seed: a pan or zoom of the time window, a change of rows or warp (linear or log), a
+// window moved to the top, `T` raised, `T` lowered, with the horizon one of 6, 8 and 12, and a random count of steps a
+// call after each. `K = 10`, and no window has more than 10 rows. After every call: the store holds at most `K` entries;
+// a required boundary below the front that is not held reads "arriving", never a record; every record a row reads is
+// bit-for-bit the render ending on its boundary. Settled (polled to done), every required boundary is held, and the
+// held required boundaries are the same in every column. **Controls:** no ceiling (the store cap 1000, `K` still the
+// bound); a row reading another held boundary's record in place of its own; and, for the eviction order, a store that
+// drops by age alone.
+
+const KEEP: usize = 10;
+
+struct Rng(u64);
+
+impl Rng {
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0
+    }
+
+    fn below(&mut self, n: u64) -> u64 {
+        self.next() % n
+    }
+}
+
+/// The boundaries a window of `h` rows over `[t_lo, t_hi]` reads, ascending and distinct, none above `top`.
+fn window_boundaries(t_lo: f64, t_hi: f64, h: u64, log: bool, top: u32) -> Vec<u32> {
+    let delta = f64::from(kernel::regularisation::sync::delta_sync::<f32>());
+    let mut out: Vec<u32> = (0..h)
+        .map(|i| {
+            let s = i as f64 / (h - 1).max(1) as f64;
+            let t = if log {
+                t_lo.max(delta) * (t_hi / t_lo.max(delta)).powf(s)
+            } else {
+                t_lo + (t_hi - t_lo) * s
+            };
+            kernel::regularisation::sync::boundary_at_or_before(t, delta)
+        })
+        .filter(|&k| k <= top)
+        .collect();
+    out.sort_unstable();
+    out.dedup();
+    out
+}
+
+/// The events run; every violation named. `cap` is the store's ceiling, `bound` the one the checks hold it to.
+fn drive_store(cap: usize, bound: usize, read_other: bool) -> Vec<String> {
+    use engine::field::rows::{Column, Row};
+    let horizons = [6.0, 8.0, 12.0];
+    let sims: Vec<SimConfig> = horizons
+        .iter()
+        .map(|&t| {
+            let mut s = view(
+                Regularisation::Heggie,
+                Stepper::Rk4,
+                EscapeRule::Fewbody,
+                false,
+            );
+            s.horizon = Horizon { t };
+            s
+        })
+        .collect();
+    let marchers: Vec<Marcher> = sims
+        .iter()
+        .map(|s| Marcher::new(s, SMALL, true).expect("the march"))
+        .collect();
+    let delta = f64::from(kernel::regularisation::sync::delta_sync::<f32>());
+    let mut rng = Rng(0x9e37_79b9_7f4a_7c15);
+    let mut cols: Vec<Column> = (0..3).map(|i| Column::new(i, cap)).collect();
+    let (mut h_now, mut now, mut log) = (6u64, 1usize, false);
+    let (mut t_lo, mut t_hi) = (0.0f64, 4.0f64);
+    let mut bad = Vec::new();
+    for step in 0..120 {
+        let top = marchers[now].top();
+        let reach = f64::from(top) * delta;
+        match rng.below(6) {
+            0 => {
+                t_lo = reach * (rng.below(60) as f64 / 100.0);
+                t_hi = (t_lo + reach * (0.1 + rng.below(70) as f64 / 100.0)).min(reach);
+            }
+            1 => h_now = 2 + rng.below(KEEP as u64 - 1),
+            2 => log = !log,
+            3 => {
+                t_lo = reach * 0.7;
+                t_hi = reach;
+            }
+            4 => {
+                let to = (now + 1).min(2);
+                if to != now {
+                    now = to;
+                    cols.iter_mut().for_each(|c| c.retarget(&marchers[now]));
+                }
+            }
+            _ => {
+                let to = now.saturating_sub(1);
+                if to != now {
+                    now = to;
+                    cols.iter_mut().for_each(|c| c.retarget(&marchers[now]));
+                }
+            }
+        }
+        let top = marchers[now].top();
+        let reach = f64::from(top) * delta;
+        let boundaries = window_boundaries(
+            t_lo.min(reach),
+            t_hi.min(reach).max(t_lo.min(reach)),
+            h_now,
+            log,
+            top,
+        );
+        for c in &mut cols {
+            if c.window(&boundaries).is_err() {
+                bad.push(format!(
+                    "step {step}: a window of {} boundaries refused",
+                    boundaries.len()
+                ));
+            }
+        }
+        let settle = step % 10 == 9;
+        for _ in 0..(if settle { 100_000 } else { rng.below(4) }) {
+            let work = 1 + rng.below(30) as u32;
+            let mut all = true;
+            for c in &mut cols {
+                all &= c.poll(&marchers[now], work).expect("a poll") == Poll::Done;
+            }
+            if all {
+                break;
+            }
+        }
+        for (j, c) in cols.iter_mut().enumerate() {
+            if c.store().len() > bound {
+                bad.push(format!(
+                    "step {step}, column {j}: {} entries over the ceiling {bound}",
+                    c.store().len()
+                ));
+            }
+            for k in c.store().arriving() {
+                if !matches!(c.row(k), Row::Arriving) {
+                    bad.push(format!("step {step}, column {j}: row {k} below the front read a record it does not hold"));
+                }
+            }
+            if settle && !c.store().missing().is_empty() {
+                bad.push(format!(
+                    "step {step}, column {j}: a required boundary is neither held nor arriving"
+                ));
+            }
+        }
+        if settle {
+            let held: Vec<Vec<u32>> = cols
+                .iter()
+                .map(|c| {
+                    boundaries
+                        .iter()
+                        .copied()
+                        .filter(|&k| c.store().holds(k))
+                        .collect()
+                })
+                .collect();
+            if held.windows(2).any(|w| w[0] != w[1]) {
+                bad.push(format!(
+                    "step {step}: the held required boundaries differ across columns"
+                ));
+            }
+        }
+        // One held row of one column against the render ending on its boundary.
+        let j = rng.below(3) as usize;
+        let keys = cols[j].store().keys();
+        if !keys.is_empty() {
+            let k = keys[rng.below(keys.len() as u64) as usize];
+            let source = if read_other {
+                keys.iter().copied().find(|&o| o != k).unwrap_or(k)
+            } else {
+                k
+            };
+            let got = match cols[j].row(source) {
+                Row::Ready(r) => *r,
+                Row::Arriving => continue,
+            };
+            if got != render_at(&sims[now], SMALL, j, k) {
+                bad.push(format!(
+                    "step {step}, column {j}: row {k} differs from the render ending on it"
+                ));
+            }
+        }
+    }
+    bad
+}
+
+#[test]
+fn time_memory_budget() {
+    let bad = drive_store(KEEP, KEEP, false);
+    assert!(
+        bad.is_empty(),
+        "{} violations: {:#?}",
+        bad.len(),
+        &bad[..bad.len().min(6)]
+    );
+}
+
+negative_control!(
+    time_memory_budget,
+    "a store with no ceiling",
+    expected = "entries over the ceiling",
+    {
+        let bad = drive_store(1000, KEEP, false);
+        assert!(bad.is_empty(), "{bad:?}");
+    }
+);
+
+#[test]
+fn time_column_matches_playhead_store() {
+    let bad = drive_store(KEEP, KEEP, false);
+    assert!(
+        !bad.iter().any(|b| b.contains("differs from the render")),
+        "{bad:?}"
+    );
+}
+
+negative_control!(
+    time_column_matches_playhead_store,
+    "a row reading another held boundary's record",
+    expected = "differs from the render ending on it",
+    {
+        let bad = drive_store(KEEP, KEEP, true);
+        assert!(bad.is_empty(), "{bad:?}");
+    }
+);
+
+// **The eviction order** (`time_memory_budget_evicts_outside_first`): at the ceiling a required boundary is never
+// dropped while one outside the window's set is held. **Control:** a store the window is never told of, which
+// drops by age alone.
+
+fn evicts_required(window_unread: bool) -> bool {
+    use engine::field::rows::RowStore;
+    let mut store: RowStore<u32> = RowStore::new(3);
+    store.require(&[1, 2, 3]).expect("within the ceiling");
+    for k in [1, 2, 3] {
+        store.put(k, k);
+    }
+    // The window moves to 1, 2, 4: boundary 3, the most recently stored, is now outside it. The defect is a store the
+    // window never tells, which can only drop by age, and drops boundary 1.
+    if !window_unread {
+        store.require(&[1, 2, 4]).expect("within the ceiling");
+    }
+    store.put(4, 4);
+    !(store.holds(1) && store.holds(2) && store.holds(4))
+}
+
+#[test]
+fn time_memory_budget_evicts_outside_first() {
+    assert!(
+        !evicts_required(false),
+        "a required boundary was evicted while one outside the set remained"
+    );
+}
+
+negative_control!(
+    time_memory_budget_evicts_outside_first,
+    "a store the window move is never told to",
+    expected = "a required boundary was evicted",
+    {
+        assert!(
+            !evicts_required(true),
+            "a required boundary was evicted while one outside the set remained"
+        );
+    }
+);
+
+// **The restart test reads where the march stands** (`time_column_restarts_behind_the_march`): a poll that runs out of
+// work part-way leaves the march past every row taken, and a window then asking for a row behind it restarts from
+// `t = 0` instead of being refused. **Control:** the same window change with the march still short of that row, which
+// the test's own precondition rejects (the case it guards was not reached).
+
+fn behind_the_march(work: u32) -> Result<(), String> {
+    use engine::field::rows::Column;
+    let mut sim = view(
+        Regularisation::Heggie,
+        Stepper::Rk4,
+        EscapeRule::Fewbody,
+        false,
+    );
+    sim.horizon = Horizon { t: 12.0 };
+    let marcher = Marcher::new(&sim, SMALL, true).expect("the march");
+    let mut col = Column::new(0, KEEP);
+    col.window(&[9]).map_err(|e| format!("{e:?}"))?;
+    col.poll(&marcher, work).map_err(|e| format!("{e:?}"))?;
+    if col.stands() < 2 || col.store().holds(9) {
+        return Err(format!(
+            "the march stands on {}: not part-way past row 1",
+            col.stands()
+        ));
+    }
+    col.window(&[1, 9]).map_err(|e| format!("{e:?}"))?;
+    for _ in 0..100_000 {
+        if col.poll(&marcher, 50).map_err(|e| format!("{e:?}"))? == Poll::Done {
+            break;
+        }
+    }
+    if col.store().holds(1) && col.store().holds(9) {
+        Ok(())
+    } else {
+        Err("rows 1 and 9 not both held".into())
+    }
+}
+
+#[test]
+fn time_column_restarts_behind_the_march() {
+    behind_the_march(450).expect("a row behind the march restarts it");
+}
+
+negative_control!(
+    time_column_restarts_behind_the_march,
+    "the march not yet past the row",
+    expected = "not part-way past row 1",
+    {
+        behind_the_march(40).expect("a row behind the march restarts it");
+    }
+);
+
+// **A row taken, evicted and asked for again** (`time_column_retakes_the_row_it_stands_on`): with room for one entry the
+// march stands on the row just taken; asking for that row again must still be served.
+
+fn retaken(cap: usize) {
+    use engine::field::rows::Column;
+    let mut sim = view(
+        Regularisation::Heggie,
+        Stepper::Rk4,
+        EscapeRule::Fewbody,
+        false,
+    );
+    sim.horizon = Horizon { t: 12.0 };
+    let marcher = Marcher::new(&sim, SMALL, true).expect("the march");
+    let mut col = Column::new(0, cap);
+    let settle = |col: &mut Column, row: u32| {
+        col.window(&[row]).expect("one row fits");
+        for _ in 0..100_000 {
+            if col.poll(&marcher, 50).expect("a poll") == Poll::Done {
+                return;
+            }
+        }
+        panic!("row {row} never settled");
+    };
+    settle(&mut col, 5);
+    settle(&mut col, 6);
+    assert!(!col.store().holds(5), "row 5 should have been evicted");
+    settle(&mut col, 5);
+    assert!(col.store().holds(5));
+}
+
+#[test]
+fn time_column_retakes_the_row_it_stands_on() {
+    retaken(1);
+}
+
+negative_control!(
+    time_column_retakes_the_row_it_stands_on,
+    "room for two entries, so nothing is evicted",
+    expected = "row 5 should have been evicted",
+    {
+        retaken(2);
+    }
+);
+
+// **The extension's store arm** (`time_extend_continues_store`): raising `T` on the regularised grid keeps every entry
+// the column holds and goes on from its front, and the rows it then reads are the renders ending on them; across the
+// unregularised `dt_macro` change it is a new run, empty. **Control:** the raise taken as a new run on the regularised
+// grid, which drops the entries.
+
+fn raised_column(drop_on_raise: bool) -> (usize, usize) {
+    use engine::field::rows::{Column, Row};
+    let mut low = view(
+        Regularisation::Heggie,
+        Stepper::Rk4,
+        EscapeRule::Fewbody,
+        false,
+    );
+    low.horizon = Horizon { t: 6.0 };
+    let mut high = low.clone();
+    high.horizon = Horizon { t: 12.0 };
+    let (a, b) = (
+        Marcher::new(&low, SMALL, true).expect("the march"),
+        Marcher::new(&high, SMALL, true).expect("the march"),
+    );
+    let mut col = Column::new(0, KEEP);
+    let near: Vec<u32> = rows_of(a.top()).into_iter().take(KEEP).collect();
+    col.window(&near).expect("a window");
+    while col.poll(&a, u32::MAX).expect("a poll") != Poll::Done {}
+    let held = col.store().len();
+    if drop_on_raise {
+        col.reset();
+    } else {
+        col.retarget(&b);
+    }
+    let kept = col.store().len();
+    let far: Vec<u32> = vec![a.top() + 3, b.top()];
+    col.window(&far).expect("a window");
+    while col.poll(&b, 7).expect("a poll") != Poll::Done {}
+    for &k in &far {
+        let Row::Ready(r) = col.row(k) else {
+            panic!("row {k} not held after the march");
+        };
+        assert_eq!(
+            *r,
+            render_at(&high, SMALL, 0, k),
+            "row {k} differs from the render ending on it"
+        );
+    }
+    (held, kept)
+}
+
+#[test]
+fn time_extend_continues_store() {
+    let (held, kept) = raised_column(false);
+    assert!(
+        held > 0 && kept == held,
+        "a raise lost entries: {held} held, {kept} kept"
+    );
+    // Across the unregularised grid change the entries are dropped.
+    use engine::field::rows::Column;
+    let mut sim = view(
+        Regularisation::None,
+        Stepper::Rk4,
+        EscapeRule::Fewbody,
+        false,
+    );
+    let early = Marcher::new(&sim, SMALL, true).expect("the march");
+    sim.horizon = Horizon { t: 70.0 };
+    let late = Marcher::new(&sim, SMALL, true).expect("the march");
+    let mut col = Column::new(0, KEEP);
+    col.window(&[1, 2]).expect("a window");
+    while col.poll(&early, u32::MAX).expect("a poll") != Poll::Done {}
+    assert_eq!(col.store().len(), 2);
+    col.retarget(&late);
+    assert_eq!(col.store().len(), 0, "a new run kept the old run's entries");
+}
+
+negative_control!(
+    time_extend_continues_store,
+    "a raise taken as a new run",
+    expected = "a raise lost entries",
+    {
+        let (held, kept) = raised_column(true);
+        assert!(
+            held > 0 && kept == held,
+            "a raise lost entries: {held} held, {kept} kept"
+        );
     }
 );

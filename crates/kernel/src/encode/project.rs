@@ -61,6 +61,15 @@ impl<P: Copy + spirv_std::num_traits::FloatConst> Leaving for crate::chart::Shap
     }
 }
 
+/// The third-body plane reads the position of body 3 off the state, not a clamped control: it leaves only by being
+/// unplaced (`ρ = 0`, the 0-1 collision, where the plane coordinate has no value).
+impl<P: Copy + spirv_std::num_traits::FloatConst> Leaving for crate::chart::ThirdBody<P> {
+    #[inline]
+    fn shown(&self) -> u32 {
+        0
+    }
+}
+
 /// The invariant charts read `L_z` and `E` or `K` off the state directly, with no latent control to clamp.
 macro_rules! invariant_leaving {
     ($chart:ident) => {

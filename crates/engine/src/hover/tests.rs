@@ -838,3 +838,255 @@ negative_control!(
     expected = "does not cross the equator",
     check_signed(true)
 );
+
+// Pass criteria for the third-body chart's trace, written before the runs:
+//
+// - **The collision is the exit.** A state with bodies 0 and 1 together (`ρ = 0`) has no plane point: `plane_point` is
+//   `None`. The same state with them 10⁻⁹ apart is placed, far outside the window (`|ξ| > 10⁶`), never clamped to its
+//   edge. Control: a placement that takes `project`'s point whether or not it placed (0 at the collision).
+// - **The free-fall trace starts at the texel.** A trace of a free-fall key starts at the texel's `(ξ, η)` within
+//   `1e-7` (the held chart's f32 masses move the decode by 6·10⁻⁹); only the first point is checked. Control: the point mirrored in `η`.
+
+fn free_fall_held() -> Held {
+    let mut sim = anchor(4.0);
+    sim.chart.id =
+        crate::contract::sim_config::ChartId::third_body([1.0 / 3.0; 3]).expect("masses");
+    Held::of(&sim).expect("the chart")
+}
+
+fn pair_state(gap: f64) -> kernel::decode::Ic<f64> {
+    kernel::decode::Ic {
+        m: [1.0 / 3.0; 3],
+        r: [[0.0, 0.0], [gap, 0.0], [0.3, 1.0]],
+        p: [[0.0; 2]; 3],
+    }
+}
+
+fn check_collision_exit(ignore_unplaced: bool) {
+    let held = free_fall_held();
+    let place = |ic: &kernel::decode::Ic<f64>| {
+        if !ignore_unplaced {
+            return plane_point(&held, ic);
+        }
+        let e = encode::<Defaults, f64>(ic);
+        let Held::ThirdBody(c) = &held else {
+            unreachable!()
+        };
+        Some(project::<Defaults, f64, _>(c, &e, 0.0).point)
+    };
+    assert!(
+        place(&pair_state(0.0)).is_none(),
+        "the collision of bodies 0 and 1 was placed at {:?}",
+        place(&pair_state(0.0))
+    );
+    let near = place(&pair_state(1e-9)).expect("a state 1e-9 from the collision is placed");
+    assert!(
+        near[0].abs().max(near[1].abs()) > 1e6,
+        "the near-collision state is at {near:?}, not far outside the window"
+    );
+}
+
+#[test]
+fn the_third_body_trace_breaks_at_the_collision() {
+    check_collision_exit(false);
+}
+
+negative_control!(
+    the_third_body_trace_breaks_at_the_collision,
+    "a placement that ignores whether the state placed",
+    expected = "was placed at",
+    check_collision_exit(true)
+);
+
+fn check_free_fall_start(mirror: bool) {
+    let mut sim = anchor(4.0);
+    sim.chart.id =
+        crate::contract::sim_config::ChartId::third_body([1.0 / 3.0; 3]).expect("masses");
+    sim.chart.window = Window {
+        centre: [0.0; 2],
+        half: [1.5; 2],
+    };
+    for texel in [[3, 12], [8, 8], [15, 1]] {
+        let t = trace(&coarse(key(&sim, 16, texel, Some(2))), &never).expect("a trace");
+        let Some(Some(p)) = t.points.first().copied() else {
+            panic!("texel {texel:?}: no first point");
+        };
+        let at = if mirror { [t.uv[0], -t.uv[1]] } else { t.uv };
+        assert!(
+            (p[0] - at[0]).abs() < 1e-7 && (p[1] - at[1]).abs() < 1e-7,
+            "texel {texel:?}: the line starts at {p:?}, not at the hovered point {at:?}"
+        );
+    }
+}
+
+#[test]
+fn the_free_fall_trace_starts_at_the_texel() {
+    check_free_fall_start(false);
+}
+
+negative_control!(
+    the_free_fall_trace_starts_at_the_texel,
+    "the point mirrored in eta",
+    expected = "not at the hovered point",
+    check_free_fall_start(true)
+);
+
+// Pass criteria for a pinned IC and the free-fall plane, written before the run:
+// - A pinned IC is a latent point, so `trace_ic` of a free-fall key (which reads no plane) is refused with an error
+//   naming the latent chart, not marched from the window's centre. Control: the same call on the latent chart is not
+//   refused.
+// - A hover trace under a free-fall tile's key starts at the texel's point in the anchor's ±1.5 window, within 1e-7, on
+//   the root and a finer tile. Control: the key whose window is the cell's own rectangle on the unit square starts
+//   inside [0, 1]².
+
+fn check_pin_refused(latent: bool) {
+    let mut sim = anchor(4.0);
+    if !latent {
+        sim.chart.id =
+            crate::contract::sim_config::ChartId::third_body([3.0, 4.0, 5.0]).expect("masses");
+    }
+    let refused = trace_ic(&sim, [0.0; 8], &never).is_err();
+    assert!(refused, "the pinned start was not refused on this chart");
+}
+
+#[test]
+fn a_pinned_start_is_refused_off_the_latent_chart() {
+    check_pin_refused(false);
+}
+
+negative_control!(
+    a_pinned_start_is_refused_off_the_latent_chart,
+    "the latent chart, where a pinned start is traced",
+    expected = "was not refused",
+    check_pin_refused(true)
+);
+
+fn check_tile_hover(cell_alone: bool) {
+    let mut sim = anchor(4.0);
+    sim.chart.id =
+        crate::contract::sim_config::ChartId::third_body([3.0, 4.0, 5.0]).expect("masses");
+    sim.chart.window = Window {
+        centre: [0.0; 2],
+        half: [1.5; 2],
+    };
+    for address in [
+        crate::tile::QuadAddress::root(),
+        crate::tile::QuadAddress {
+            level: 1,
+            i: 1,
+            j: 0,
+        },
+    ] {
+        let tile = Tile { address, n: 16 };
+        let texel = [3, 12];
+        let mut k = coarse(key(&sim, 16, texel, Some(2)));
+        k.sim = tile.sim(&sim);
+        if cell_alone {
+            k.sim.chart.window = address.window();
+        }
+        let t = trace(&k, &never).expect("a trace");
+        let plane = tile.sample(texel[0], texel[1]);
+        let want = sim.chart.window.at(plane[0], plane[1]);
+        let Some(Some(p)) = t.points.first().copied() else {
+            panic!("no first point");
+        };
+        assert!(
+            (p[0] - want[0]).abs() < 1e-7 && (p[1] - want[1]).abs() < 1e-7,
+            "the tile {address:?} starts the line at {p:?}, not at the anchor window's {want:?}"
+        );
+    }
+}
+
+#[test]
+fn a_free_fall_tiles_trace_starts_in_the_anchors_window() {
+    check_tile_hover(false);
+}
+
+negative_control!(
+    a_free_fall_tiles_trace_starts_in_the_anchors_window,
+    "the cell's own rectangle on the unit square as the tile's window",
+    expected = "not at the anchor window's",
+    check_tile_hover(true)
+);
+
+// Pass criteria for the line through a near-collision, written before the run: two vertices, the second with bodies 0
+// and 1 10⁻⁶ apart (placed at |ξ| up to 10⁹, far outside the view) and the first well apart. `line` returns (it ends: the
+// recursion is cut by its depth and point limits), with `depth ≤ MAX_DEPTH`, `points ≤ MAX_POINTS + 1 + vertices`, and
+// more than 3 points (the piece was refined, not left a chord). Control: a cap of 3 points.
+
+fn check_near_collision(cap: usize) {
+    use super::path::{line, Vertex, MAX_DEPTH, MAX_POINTS};
+    let held = free_fall_held();
+    let state = |gap: f64| {
+        let ic = kernel::decode::Ic {
+            m: [1.0 / 3.0; 3],
+            r: [[0.0, 0.0], [gap, 0.0], [0.3, 1.0]],
+            p: [[0.0, 0.0], [0.0, 0.0], [0.0, 0.0]],
+        };
+        kernel::occupant::State {
+            m: ic.m,
+            r: ic.r,
+            p: ic.p,
+        }
+    };
+    let vertices = [
+        Vertex {
+            t: Some(0.0),
+            state: state(0.8),
+        },
+        Vertex {
+            t: Some(1.0),
+            state: state(1e-6),
+        },
+    ];
+    let out = line(&held, &vertices, 0.05, [-1.5, -1.5, 1.5, 1.5]);
+    assert!(out.depth <= MAX_DEPTH, "depth {} past the limit", out.depth);
+    assert!(
+        out.points.len() <= cap.min(MAX_POINTS + 1 + vertices.len()),
+        "the line has {} points, past the cap {cap}",
+        out.points.len()
+    );
+    assert!(out.points.len() > 3, "the piece was left a chord");
+}
+
+#[test]
+fn a_line_through_a_near_collision_ends() {
+    check_near_collision(usize::MAX);
+}
+
+negative_control!(
+    a_line_through_a_near_collision_ends,
+    "a cap of 3 points",
+    expected = "past the cap",
+    check_near_collision(3)
+);
+
+/// Pass criterion, written before the run: a trace of a key naming the mass simplex is refused with a decode error, as a
+/// key naming the latent chart is not. Control: the same key on the latent chart, which must trace.
+fn check_other_chart_refused(simplex: bool) {
+    let mut sim = anchor(1.0);
+    if simplex {
+        sim.chart.id = crate::contract::sim_config::ChartId::MassSimplex {
+            nu0: 0.3,
+            eps_m: 1e-4,
+        };
+    }
+    let out = trace(&key(&sim, 4, [1, 1], None), &never);
+    assert!(
+        matches!(&out, Err(HoverError::Field(FieldError::Decode(_)))),
+        "the trace of a key naming the mass simplex was not refused: {:?}",
+        out.as_ref().map(|_| ())
+    );
+}
+
+#[test]
+fn a_key_naming_another_chart_is_refused() {
+    check_other_chart_refused(true);
+}
+
+negative_control!(
+    a_key_naming_another_chart_is_refused,
+    "the same key on the latent chart",
+    expected = "was not refused",
+    check_other_chart_refused(false)
+);

@@ -9,9 +9,11 @@
 //! anything the shared decoder does after `Φ`: its `DEGENERATE` tags and a non-finite decode never set it (R-446). It
 //! reads the chart alone, so the payload, its `decode_failed` detail among it, cannot reach it.
 //!
-//! **Past `[0,1]²`** the axes' extension types act first (chart_decoder_contract Part 3, R-407), and a bounded axis
-//! past its edge hatches the point: that is TASK-M8-05's (REQ-CHART-054), so
-//! [`forbidden`](crate::chart_class::forbidden) classifies no point outside the square and returns `None` there.
+//! **Past `[0,1]²`** the axes' extension types act first (chart_decoder_contract Part 3), a bounded axis past its edge
+//! hatches the point, and `validate` and `Φ` then read the point the types give: [`hatched_params`] is that
+//! classification, [`forbidden`](crate::chart_class::forbidden) classifies no point outside the square and returns
+//! `None` there. The primary ranges play no part in the hatch (they decide what the area statistics count,
+//! `kernel::chart::extension::classify`): a pixel past a pole is a repeat of a system and draws as one.
 //!
 //! **The active values** (chart_reference §0.1, "every chart reads the active value"; R-481 G4; REQ-DEC-048's
 //! host-side checks): the hatch reads the chart's check at the tunable link parameters `p`
@@ -54,8 +56,15 @@ pub fn forbidden_params<C: Chart<Param = f64>>(
     Some(!valid || !evaluated(&chart.map(u, v)))
 }
 
+/// Whether chart_decoder_contract Part 3 hatches the pixel at `at`, inside `[0,1]²` or past it, at the tunable
+/// parameters `p`: the domain's end, `validate` rejecting what the types gave, or `Φ` failing to evaluate. A hatched
+/// pixel is labelled `decode_failed` and never integrated; inside the square this is [`forbidden_params`].
+pub fn hatched_params<C: Chart<Param = f64>>(chart: &C, at: [f64; 2], p: &LinkParams<f64>) -> bool {
+    kernel::chart::extension::classify_params(chart, at, p).hatched
+}
+
 /// Fills `set`'s chart classification from `chart`: sample `i` at its chart point `at(i)`, inside `[0,1]²`. A point
-/// outside the square is refused, naming it: its classification is TASK-M8-05's.
+/// outside the square is refused, naming it: [`fill_extended`] classifies it.
 pub fn fill<C: Chart<Param = f64>>(
     set: &mut Synthetic,
     chart: &C,
@@ -79,4 +88,52 @@ pub fn fill_params<C: Chart<Param = f64>>(
         set.set_forbidden(i, f);
     }
     Ok(())
+}
+
+/// [`fill`] for a window that reaches past `[0,1]²`: each sample classified by [`hatched_params`], the extension types
+/// acting first, at the tunable parameters `p`. Inside the square the field is [`fill_params`]'s.
+pub fn fill_extended<C: Chart<Param = f64>>(
+    set: &mut Synthetic,
+    chart: &C,
+    at: impl Fn(u32) -> [f64; 2],
+    p: &LinkParams<f64>,
+) {
+    for i in 0..set.grid().sample_count() {
+        set.set_forbidden(i, hatched_params(chart, at(i), p));
+    }
+}
+
+/// How a window pixel is labelled: a system the field integrates, or the `decode_failed` output of a pixel Part 3
+/// hatches, which is never integrated.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Label {
+    /// A system: the march decides its outcome.
+    Integrate,
+    /// Hatched: the outcome `decode_failed` with this `detail`.
+    DecodeFailed(crate::field::Outcome),
+}
+
+/// The label of the window pixel at `at`, inside `[0,1]²` or past it, at the tunable parameters `p`. Every pixel has
+/// one, so none is dropped. A pixel `Φ` fails to evaluate is `NON_FINITE_DECODE_OUTPUT`; any other hatched pixel, the
+/// domain's end or a state `validate` rejects, is `INVALID_MASS_CONSTRUCTION`, the detail for a state that is no system.
+pub fn label_params<C: Chart<Param = f64>>(chart: &C, at: [f64; 2], p: &LinkParams<f64>) -> Label {
+    use kernel::payload::{
+        DETAIL_DECODE_FAILED_INVALID_MASS_CONSTRUCTION as NOT_A_SYSTEM,
+        DETAIL_DECODE_FAILED_NON_FINITE_DECODE_OUTPUT as NON_FINITE, STATE_DECODE_FAILED,
+    };
+    let c = kernel::chart::extension::classify_params(chart, at, p);
+    if !c.hatched {
+        return Label::Integrate;
+    }
+    let [u, v] = c.folded.at;
+    let evaluates_only_phi_failed =
+        !c.folded.domain_end && chart.validate_params(u, v, p) == ValidationResult::Valid;
+    Label::DecodeFailed(crate::field::Outcome {
+        state: STATE_DECODE_FAILED,
+        detail: if evaluates_only_phi_failed {
+            NON_FINITE
+        } else {
+            NOT_A_SYSTEM
+        },
+    })
 }

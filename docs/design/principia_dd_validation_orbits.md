@@ -358,7 +358,7 @@ The suite above validates. **The same quantity, stored per sample, turns the atl
 
 Specced as `closure_min: f32` + `closure_step: u16` in `SimState`
 (`principia_dd_simstate_payload.md` §1; pending change 9). The minimum starts once the shape has departed from
-`n̂(0)` by a measured threshold `δ_dep` (R-37).
+`n̂(0)` by a measured threshold `δ_dep` and turned back (the first later sample whose chord falls).
 
 ### 6.1 Why rendering beats searching
 

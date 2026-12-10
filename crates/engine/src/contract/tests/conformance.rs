@@ -24,7 +24,9 @@ fn store(t: f64) -> StateStore {
         SimConfig {
             chart: Chart {
                 window: Window::SQUARE,
+                id: Default::default(),
                 mapping: Default::default(),
+                lz_star: None,
             },
             plane: Plane {
                 z0: [0.0; 8],
@@ -53,6 +55,7 @@ fn store(t: f64) -> StateStore {
             playhead: Playhead { t },
             hover: Hover::default(),
             debug_view: false,
+            time_axis: None,
         },
     )
 }
@@ -1514,7 +1517,9 @@ mod conformance_cases {
         SimConfig {
             chart: Chart {
                 window: crate::contract::sim_config::Window::SQUARE,
+                id: Default::default(),
                 mapping: Default::default(),
+                lz_star: None,
             },
             plane: Plane {
                 z0: [0.0; 8],
@@ -1549,6 +1554,7 @@ mod conformance_cases {
             palette: Palette {},
             playhead: Playhead { t },
             debug_view: false,
+            time_axis: None,
         }
     }
 
@@ -1666,7 +1672,8 @@ mod conformance_cases {
         integrator: Integrator,
         stain_graph: StainGraph,
         debug_view: bool,
-        window: crate::contract::sim_config::Window,
+        chart: Chart,
+        time_axis: Option<crate::contract::render_state::TimeAxisSpec>,
         frame: crate::contract::sim_config::SliceFrame,
         undo: Vec<Vec<(Edit, Edit)>>,
         redo: Vec<Vec<(Edit, Edit)>>,
@@ -1692,7 +1699,8 @@ mod conformance_cases {
                 integrator: sim().integrator,
                 stain_graph: StainGraph::new(),
                 debug_view: false,
-                window: sim().chart.window,
+                chart: sim().chart,
+                time_axis: None,
                 frame: sim().slice.frame,
                 undo: Vec::new(),
                 redo: Vec::new(),
@@ -1720,9 +1728,14 @@ mod conformance_cases {
                     &mut self.lock,
                     lock.clone(),
                 ))),
-                Edit::Sim(SimField::Window(w)) => {
-                    Edit::Sim(SimField::Window(std::mem::replace(&mut self.window, *w)))
-                }
+                Edit::Sim(SimField::Window(w)) => Edit::Sim(SimField::Window(std::mem::replace(
+                    &mut self.chart.window,
+                    *w,
+                ))),
+                Edit::Sim(SimField::Chart(c)) => Edit::Sim(SimField::Chart(std::mem::replace(
+                    &mut self.chart,
+                    c.clone(),
+                ))),
                 Edit::Render(RenderField::Overlays(o)) => Edit::Render(RenderField::Overlays(
                     std::mem::replace(&mut self.overlays, o.clone()),
                 )),
@@ -1749,6 +1762,9 @@ mod conformance_cases {
                 )),
                 Edit::Render(RenderField::DebugView(on)) => Edit::Render(RenderField::DebugView(
                     std::mem::replace(&mut self.debug_view, *on),
+                )),
+                Edit::Render(RenderField::TimeAxis(t)) => Edit::Render(RenderField::TimeAxis(
+                    std::mem::replace(&mut self.time_axis, t.clone()),
                 )),
                 // gui_state_contract §2: the slice frame, with the basis where the same pick changes it, one edit.
                 Edit::Sim(SimField::SliceFrame { frame, basis }) => {
@@ -1939,10 +1955,7 @@ mod conformance_cases {
                     links: self.links.clone(),
                     escape: self.escape.clone(),
                     integrator: self.integrator,
-                    chart: Chart {
-                        window: self.window,
-                        mapping: Default::default(),
-                    },
+                    chart: self.chart.clone(),
                     slice: Slice { frame: self.frame },
                     ..sim()
                 },
@@ -1951,6 +1964,7 @@ mod conformance_cases {
                     hover: self.hover.clone(),
                     stain_graph: self.stain_graph.clone(),
                     debug_view: self.debug_view,
+                    time_axis: self.time_axis.clone(),
                     ..render(self.t)
                 },
                 tier: Tier {},
@@ -2356,7 +2370,9 @@ mod horizon_conformance {
         SimConfig {
             chart: Chart {
                 window: crate::contract::sim_config::Window::SQUARE,
+                id: Default::default(),
                 mapping: Default::default(),
+                lz_star: None,
             },
             plane: Plane {
                 z0: [0.25; 8],
@@ -2391,6 +2407,7 @@ mod horizon_conformance {
             palette: Palette {},
             playhead: Playhead { t: 3.5 },
             debug_view: false,
+            time_axis: None,
         }
     }
 
@@ -2636,7 +2653,9 @@ mod stain_graph_conformance {
         SimConfig {
             chart: Chart {
                 window: crate::contract::sim_config::Window::SQUARE,
+                id: Default::default(),
                 mapping: Default::default(),
+                lz_star: None,
             },
             plane: Plane {
                 z0: ZERO,
@@ -2671,6 +2690,7 @@ mod stain_graph_conformance {
             palette: Palette {},
             playhead: Playhead { t: 0.0 },
             debug_view: false,
+            time_axis: None,
         }
     }
 
@@ -3085,7 +3105,9 @@ mod drag_conformance {
         SimConfig {
             chart: Chart {
                 window: crate::contract::sim_config::Window::SQUARE,
+                id: Default::default(),
                 mapping: Default::default(),
+                lz_star: None,
             },
             plane: Plane {
                 z0: [0.0; 8],
@@ -3119,6 +3141,7 @@ mod drag_conformance {
             palette: Palette {},
             playhead: Playhead { t: 0.0 },
             debug_view: false,
+            time_axis: None,
         }
     }
 

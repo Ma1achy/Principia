@@ -338,6 +338,7 @@ In the formulas `r_ij = ‖r_i − r_j‖`, `γ_k` is the interior angle at body
 | side ratios `r₀₂/r₀₁`, `r₁₂/r₀₁` | `r_ij` | closed on the pair, § 8.3 | 2 | bounded | no | free |
 | Jacobi ratio `‖λ‖/‖ρ‖` | §0.2: `tan α·√(μ_ρ/μ_λ)` | closed, residual `β` | 2 | bounded | no | free |
 | mass ratio `m_b/m_a` | `m` | closed, through the link (R-506 W3) | 2 | bounded warped, affine linear | no | free |
+| log mass ratios `log₁₀(m₁/m₀)`, `log₁₀(m₂/m₀)` | `log₁₀ mₖ/m₀` | closed on the pair, from the masses alone | 2 | affine | no | free |
 | mass control `z_μ` | `z` | closed, assigned | 1 | affine | no | free |
 | Burrau `ν`, `θ` | §4.3 | closed, the embed | 4 | bounded | `θ` **yes** | free |
 | body position, `BodyPlane` | chart_reference | closed, the chart's | 2 | affine | no | free |
@@ -494,7 +495,7 @@ Papers held locally are never committed.
 | Šuvakov plane, `m₃` free and the middle-body-labelled-2 variant | § 3.1's row: `m₃` the middle body's mass in the catalogue's labels, whatever R-630's labelling calls that body, and the middle body `−2/m₃` times the outer velocity by `P = 0`; the variant is a relabelling | | | | | as § 3.1 | **stays one M9 task**; the variant is its preset |
 | Li & Liao 2017 generalised plane | `r₁ = −r₂ = (x₁, x₂)`, `r₃ = 0`, `ṙ₁ = ṙ₂ = (v₁, v₂)`, `ṙ₃ = −2ṙ₁`. the paper's PDF | | | | `(x₁, x₂)` are scale and rotation: **size-only and gauge** after `C` | LL's rows | **`SuvakovPlane` after `C`**: its only valid 2-plane is that plane. No new row |
 | Li–Li–Liao 2020 collinear `L = 0` `(x₁, v₁)`, `(m₁, m₂)` plane | `r = (x₁, 1, 0)` on `x`, perpendicular `v`, `v₂ = −m₁v₁x₁/m₂` (0.4531080538 reproduced), `v₃` by `P = 0`. the paper's PDF | closed | bounded | `L = 0`, collinear | any shape pair | LLL-1, "not scored: no continuation" | **axis pair**, unscored |
-| BHH collinear-perpendicular Jacobi `(a, c; L)` | definition unread: the Three Body Orbits snapshot (2026) `bhh2026`, an atlas note | | | | | atlas rows | **a definition requirement** |
+| BHH collinear-perpendicular Jacobi `(a, c; L)` | Janković, Dmitrašinović & Šuvakov 2020, Comput. Phys. Commun. 250, 107052, § 3.2 to § 3.3, pp. 5 to 7, eqs. 3 to 5. Equal masses, `G = 1`; `ρ = (r₁ − r₂)/√2`, `λ = (r₁ + r₂ − 2r₃)/√6` (p. 5). Collinear start `ρ₀ = (a, 0)`, `λ₀ = (b, 0)`, velocities perpendicular to the line, `ρ̇₀ = c ŷ`, `λ̇₀ = d ŷ`, so `Ṙ(0) = 0` (§ 3.2.2); `E = ½(c² + d²) − V` (eq. 5, with eq. 4's `V`) and `L = ac + bd`; size fixed by `b = 1` (§ 3.3, p. 6), so `d = L − ac` and the plane is `(a, c)` at a held `L`. Into the third-body plane's gauge: the paper's body 3 is body 2, body 1 body 1, body 2 body 0, so the start is the line `η = 0` at `ξ = −√3/(2a)`, with `q̄ = k·(0, c/√2, 0, −√(2/3)·d)`, `k = 3^(−3/2)(√2a)^(1/2)`. The paper's `L = \|ρ × ρ̇\| + \|λ × λ̇\|` (p. 6) is the signed `ac + bd` (Tables 3 to 6 have `c < 0` at `L > 0`); the printed `c₋ < c < c₊` (p. 7) is the band between the two roots, whichever is named lower; Table 3's caption names an `E` column the table does not have. Table 2 is not used. | closed: `ξ = plane_at` of the state, `a = −√3/(2ξ)`, then `c`, `d` from the Jacobi momenta rescaled to `b = 1`, `L = ac + d` (`kernel::chart::jacobi_ac::coords_of`); `a ≤ 0` is the same formulas rotated by `π` and is rejected as an axis | `a` bounded below at the 1–2 collision, `c` affine | equal masses, `η = 0`, `L` (a hidden coordinate: a tilt on it is a shift of `L`) | the third-body plane's line `η = 0`, exactly; it meets the Šuvakov plane on `a = 1/√3`, `L = 0` only | atlas rows (the Broucke A, R, rosette and r4new collinear starts, `fixtures/atlas/threebodyorbits_ics.csv`), Tables 3 to 6 | **axis pair** `(a, c)` at a held `L`, preset `L = 0.9` over `a ∈ [0.10, 0.29]`, `c ∈ [−2.9, −1.1]` (Figs. 7 and 8, p. 9). `L` in the paper's units is not the decode's (`I = 1` rescales): the invariant is `L²\|E\|/M⁵`, and `c` carries `paper scale differs`. Whether the atlas's own `bhh2026` note uses this convention is open: the definition is the paper's |
 | isosceles choreography `c₁…c₄` | `x₁ = −2c₁, x₂ = x₃ = c₁, y₂ = −y₃ = c₂, u₁ = 0, u₂ = −u₃ = c₃, v₁ = −2c₄, v₂ = v₃ = c₄`. the high-precision initial conditions (2026), Simó's normalisation | closed on a 2-plane | bounded | three DOF after `C`: `c₁`'s scale is gone | | Simó's rows | **axis pair** on a named 2-plane, any two of the three |
 | Titov isosceles, collinear | Li & Liao 2018's Tables A1 to A5; a locally held copy | closed | | unit masses; the paper's `h = −1` is a unit conversion (§ 20), not a chart hold | as McGehee | TI-1, proposed | **preset** of the row below |
 | Orlov collinear `(k, φ)`, at the paper's fixed `E` | virial `k = K/\|U\|` and a velocity angle, as the central body passes through the COM with all three on a line. **Two scans:** rectilinear, `tan φ = ṙ/ρ̇`, a locally held copy p. 933, eqs. 4 to 9, the research-batch data (2026); planar, `φ` the central body's velocity against the line, a locally held copy p. 2 | closed | `k` bounded in `(0, 1)`, `φ` periodic | shape and masses. **Not `E`:** at `I = 1` the shape fixes `U`, so `E_c = (k − 1)\|U\|` moves with `k`, and a hold `E*` is `AxisAndHold`. The paper's `h = −1` is a unit conversion (§ 20), per start: `ℓ(k) = G M²(1 − k)\|U_c\|/\|h\|`, `(5/√6)(1 − k)` at OR02-1's unit masses, with `t` and length by § 8.6, so its `t = 100` runs from 60.3 to 5.94·10⁴ in `t_c` and the chart carries `paper scale differs` | `Q = 2k` | OR02-1, proposed | planar: **polar view of the Šuvakov plane** at equal masses, unscored until TASK-M9-40. Rectilinear: **not that plane**; it is a pair on the collinear momentum block, `p_ρ` and `p_λ` along the line, `φ` the paper's angle and not the mass-weighted polar one, unscored, no task. The two meet only on Schubart's line, Orlov's `φ = 135°, 315°`, the planar `φ = 0` |
@@ -527,6 +528,27 @@ third-body ratio and a user's rest arm under hold `L*` (a rigid rotation at cons
 plane is never scored (R-846), and a rest chart under hold `L*` is labelled "not at rest" (R-841). *Was:* "It is in the
 repo, not in the 2015 paper REQ-VAL-326 names (RQ-731). A chart of it **is** R-669's refused "fixed-k velocity chart": it
 stays unbuilt and TS-2 stays "not scored". … and RQ-718 and RQ-722 name that neighbour."
+
+**Mass ratio, log (the extreme-mass-ratio chart, `kernel::chart::mass_ratio`).** Axes `(x, y) = (log₁₀(m₁/m₀), log₁₀(m₂/m₀))`,
+body 0 the large one. The masses are `m₀ = 1/(1 + q₁ + q₂)`, `m₁ = q₁m₀`, `m₂ = q₂m₀` with `qₖ = 10^x`, set directly
+(`decode::mass::from_masses`), not through the latent mass link, so neither the link's `e^μ_max` cap (`e⁵ ≈ 148` at the
+default, `e¹⁰` at the registered ceiling) nor the mass simplex's `10⁻⁴` floor applies. This is the log warp
+`lo·(hi/lo)^t` of the mass-ratio axis written in `log₁₀`: the pixel `(u, v)` is that warp's `t` and the window is its
+`[lo, hi]`. `(0, 0)` is `(⅓, ⅓, ⅓)`; the inverse reads `x, y` from a state's masses alone, so the round trip is closed.
+Window `[−6, 0]²`. The held start is the chart's own, since no source prints one for these masses: body 0 at rest in the
+third-body plane's gauge (bodies 0 and 1 at `(∓½, 0)`, body 2 at `(−½, 2)`), bodies 1 and 2 each at the circular speed of
+the pair `(0, k)` alone, `√((m₀ + mₖ)/rₖ)`, counter-clockwise; `C` then rescales to `I = 1` (lengths grow like
+`m^(−1/2)`, times like `m^(−3/4)`: the same system in other units). **Sources for the masses, not the start:** Bengochea,
+Falconi & Pérez-Chavela 2011, Ap&SS 333, 399: `(1, 3.5×10⁻⁴, 3.5×10⁻⁴)` (`x = y = −3.456`); Bengochea, Galán &
+Pérez-Chavela 2013, Ap&SS 348, 403, abstract and p. 2: `m₂/m₁ = 3.5×10⁻⁴`, `μ₃ = m₃/m₁` from `3.5×10⁻⁴` to `9.7×10⁻⁵`
+(`y = −4.013` at the light end). The values are transcribed from held text extracts, not re-read from the papers; the
+2013 text prints one sentence with `μ₃ = m₁/m₃` against `m₃/m₁` everywhere else (a misprint). ThreeBodyFractal's
+"Fractal image 02" (ToKiNoBug 2022, six decades of two masses) is not held as data: comparison with its picture is by
+structure only. **Trust.** Measured by `decode_blocks::mass_ladder` (Heggie × RK4, `η = 0.01`, one period): f64 is
+trusted to `10⁻⁷` of body 0's mass, f32 to `10⁻⁴` where one small body sits beside two large ones (its f32 energy drift is above the
+`10⁻⁵` line from `10⁻⁵` down and reaches 22 by `10⁻⁸`) and to `10⁻⁷` where both are small (the decode's 256 ulp line); Heggie's
+separation floor never engaged at either width over the ladder. The chart clamps each axis to `[−7, 0]` at f64
+and `[−4, 0]` for an f32 parameter type (`limits`, `limits_f32`): the ladder measures `m₁, m₂ ≤ m₀` only, so a ratio above 0 is not trusted. `M₀₁ < 10⁻⁵` tags the decode, so body 0 or 1 is the large one.
 
 **Rejected as axes, the longer list.** As § 3.1, and from the order's latest words: size-only includes **Chitan et al.'s
 mass/distance-unit maps** (a locally held copy), which rescale the same system; discrete labels
@@ -612,7 +634,7 @@ equations of motion in physical units, at `ε = 0`, a run's drift being integrat
 | § 3.2, line 271 | Šuvakov plane, `m₃` free | **state** |  |
 | § 3.2, line 272 | Li & Liao 2017 generalised plane | **state** |  |
 | § 3.2, line 273 | Li–Li–Liao 2020 collinear plane | **state** |  |
-| § 3.2, line 274 | BHH `(a, c; L)` | **unclassified** | definition unread |
+| § 3.2, line 274 | BHH `(a, c; L)` | **state** | the paper's definition, p. 5 to 7: `a` a shape ratio, `c` a velocity in the paper's units (`b = 1`) |
 | § 3.2, line 275 | isosceles choreography `c₁…c₄` | **state** |  |
 | § 3.2, line 276 | Titov isosceles, collinear | **state** |  |
 | § 3.2, line 277 | Orlov collinear `(k, φ)` | **state** | read at the passage through the COM, which is this chart's `t = 0`: a section chosen by the start, not an event found in a run |
@@ -1539,7 +1561,12 @@ would need a mask of its own.
   `T' = T/I_in^{3/4}`, not `T` (encode contract Part 2), `I_in` the moment of inertia before it. So the miss compares signed `C` of
   the forward state at `T'` with `D(ψ(u))`. The contract's `C` would mirror a lower-half `ψ(u)` and show a miss the size of the
   mirror on correct physics, and a mask built on that would drop the mirror half. It's measured per pixel, reported, and masked
-  where it's large.
+  where it's large. **On the sync grid the two halves of that miss are separate.** `T'` is off the grid, and the march
+  lands on the boundary nearest it, so the state it draws is off the target by the landing offset times the speed
+  (0.155 median at `T = 1` on the fixture, against the integrator's own 6·10⁻⁶): a mask on that would mask the grid, not
+  the integrator. The miss the mask reads is the start found marched forward for `T` itself, which is on the grid, then
+  through signed `C`, against signed `C` of `D(ψ(u))`; the drawn state's miss and the landing offset are reported beside
+  it. A GPU march with a per-pixel horizon lands off the grid only if its last step is shortened to the offset.
 
 **What RQ-734 decided, beyond whether to build it** (R-879's answers follow each item; *was* "What RQ-734 decides"):
 
@@ -3173,14 +3200,17 @@ Criterion, written before measuring: the chart-composition checks (2026). Stand-
 
 
 **Cost:** about 1.7 ms per column on this stand-in, 1.6 µs per row. A column costs one run to `t_hi`, against `H` runs at their rows, which on average take half of it, so about `H/2` times less than the naive reading: per column, not
-per pixel, as the order asks. The live cost per frame is `W` columns' `dt`, against `W × H` samples' for an ordinary chart. **The stand-in is an unregularised occupant, and C1 proves nothing for a regularised march. The re-measure on Heggie × RK4, the default (R-560), is owed**, with row spacing at `Δ_sync`, TASK-M8-114. **Also not measured:** the GPU, a built column
+per pixel, as the order asks. The live cost per frame is `W` columns' `dt`, against `W × H` samples' for an ordinary chart. **The stand-in is an unregularised occupant, and C1 proves nothing for a regularised march. The re-measure on Heggie × RK4, the default (R-560), at `Δ_sync` row spacing, is `cargo xtask bench time-column`: on the build container, 16 columns to `T = 13` (104 boundaries, a row on every one), a column costs 1.02 times one render (C2's limit is 1.05) and is worth 80 renders of single rows (C3 wants 26), one thread, CPU only; a held record is 256 B in memory. The Mac's run closes it.** **Also not measured:** the GPU, a built column
 entry (its size against the cap, § 11: it is an integrate entry, not a decode pair, and counts in C2), the colour pass with a per-pixel `t`, and Windows.
 
 ### 18.6 Tests
 
 Each with a control (R-176), TASK-M2-83 unless named (R-916; *was* "TASK-M8-113 unless named"), through § 18.7's trajectory
 interface on its exact fixtures. `time_column_matches_playhead` and `time_extend_continues` read the real march, so they are
-TASK-M8-113's (REQ-CHART-178), after M2, on the real integrator through the same interface (TASK-M3-67).
+TASK-M8-113's (REQ-CHART-178), after M2, on the real integrator through the same interface (TASK-M3-67). The real march is the one
+shared march of `engine::field`: a column is a slot asked for rows (`Slot::want`), which stops on each and stores the record
+a march ending there stores, and `Slot::raise_top` raises its top, a continuation where the grid is unchanged and a refused
+new run where it is not. Rows behind the march are refused: they are the row store's (TASK-M8-114).
 
 | Test | Asserts | Control |
 |---|---|---|
@@ -3247,11 +3277,10 @@ in the last bits); on the figure-eight every boundary row is its start, so such 
 
 ## 19. Time-axis mode in the GUI (order part D, UI)
 
-*Read under R-926 and R-950 (carried 14 Nov 2026).* Time is now the last coordinate of every map, put on a screen axis by
-a tilt (§ 18.1), and a time-axis chart morphs and slides under a lock like any other (§ 18.4). The table below is kept
-as written, for the record: where it says "mode", "the record is the mode" or a cut on leaving, the rulings govern, and
-TASK-M8-115 re-reads each row against them when it is built, under GUI review (applied per R-369: the record's reading,
-no row rewritten here).
+Time is the last coordinate of every map, put on a screen axis by a tilt (§ 18.1); a time-axis chart is a view with one
+screen axis tilted 90° toward time (`engine::time_coordinate::TimedPlane`), not a chart mode, and it morphs and slides
+under a lock like any other (§ 18.4). The table below is the design the GUI builds toward
+(`crates/gui/src/explore/time_mode.rs`); `plan/KNOWN.md` lists what is not drawn yet.
 
 Checked against `docs/gui/principia_render_gui_spec.md`, `docs/design/principia_sequence.md`, and `docs/design/principia_export_details.md`. **The rule: the
 playhead stops being a control and becomes the vertical axis.** The artboards are PNGs under `docs/gui/`; this document has no image form, so the mock-ups are text.
@@ -3261,22 +3290,22 @@ GUI review (⚑) where it's built.
 |---|---|---|
 | Playhead controls disabled, with the reason shown | Play, step, the scrubber, speed and their keys are dimmed, shown and never removed, each with the reason "time-axis chart: time is the vertical axis", beside the control, never over the figure | §G1 (shown disabled, R-303's pattern, R-571); §G9a's "disabled, each with the reason … shown … beside it, never over the figure" |
 | The horizon control becomes the time axis's range | Run's `T_horizon` stays the top of the axis, and the row gains the window `t_lo`, `t_hi ≤ T` and the warp. The strip's horizon item (R-621) reads `t 0.5–13`. `t_lo` is new; integration still starts at 0. Time zoom stops at one boundary, reading "one boundary: `Δ_sync`" | §G5 Run; R-621 |
-| Entering and leaving keep the playhead | `RenderState`'s playhead isn't written in the mode, so leaving restores it exactly. Transport stops on entry and stays paused on leaving (V27). The trace's own clock stops with it | §G2 Time; R-101, playback never enters undo. Entry is a chart change: one undo entry |
+| Entering and leaving keep the playhead | `RenderState`'s playhead isn't written on a time-axis chart, so leaving restores it exactly. Transport stops on entry and stays paused on leaving (V27). The trace's own clock stops with it | §G2 Time; R-101, playback never enters undo. Entry is a chart change: one undo entry |
 | Inspector and hover read `(IC, t)` | The hover readout's first line gains `t = 7.21` (the real boundary time). A click pins, and **Open full viewer…** opens at that `t` | §G2's pin order; §G8; trajectory viewing |
-| Builder offers time once per chart, linear or log | **Time** in the kind selector of either axis, once: on the other axis it is dimmed with "one time axis per chart". The row shows range, warp, rows | §G7, "Each axis has a kind": its sentence gains the mode; § 18.1 |
+| Builder offers time once per chart, linear or log | **Time** in the kind selector of either axis, once: on the other axis it is dimmed with "one time axis per chart". The row shows range, warp, rows | §G7, "Each axis has a kind": its sentence gains the time-axis chart; § 18.1 |
 | Ticks and a badge | Ticks in canonical time units; a `gauge` paper time isn't offered, and the axis carries `paper scale differs` where `ℓ` moves. A badge in the header strip, `Time axis · t 0.5–13 · playhead held at 7.20`, so a frozen playhead never reads as a fault | R-523's badge rule, as the result badge is |
 | Sequence | the Playhead lane is dimmed with the reason beside it. A keyframe's playhead policy is disabled. Its stored value is kept | §G9a's lanes; result view's precedent |
-| Lock shows `(IC, t)` | The badge reads `locked · IC … · t 7.20`, the gold reticle at that pixel; **open in Inspector** opens the IC at that `t`. Across a cut to IC-only the lock keeps the IC, `t` dropped, and the badge says so | §G4 |
-| Export sidecars | The export block gains `time_axis: { ic_axis, t_lo, t_hi, warp, rows }`, beside `range_policy: frozen`; `SimConfig` carries the mode, so the round trip is R-484's | export details § "export block"; gui_state_contract's sidecar; canonical serialisation |
+| Lock shows `(IC, t)` | The badge reads `locked · IC … · t 7.20`, the gold reticle at that pixel; **open in Inspector** opens the IC at that `t`. Sliding to an IC-only chart the lock keeps the IC, `t` dropped, and the badge says so | §G4 |
+| Export sidecars | The export block gains `time_axis: { ic_axis, t_lo, t_hi, warp, rows }`, beside `range_policy: frozen`; the block is a sidecar outside the round-trip identity, as `f3_fill` is | export details § "export block"; gui_state_contract's sidecar; canonical serialisation |
 | Keyboard, §G3 | Below | §G3; R-466; R-409 |
 
-**Keyboard (§G3).** Scope order is unchanged, as R-466 has for a dimmed control: "Enter on a reset acts as its click, and on a dimmed one does nothing, the order unchanged". In the mode:
+**Keyboard (§G3).** Scope order is unchanged, as R-466 has for a dimmed control: "Enter on a reset acts as its click, and on a dimmed one does nothing, the order unchanged". On a time-axis chart:
 
-| Key | Scope | Today | In the mode |
+| Key | Scope | Today | On a time-axis chart |
 |---|---|---|---|
 | Space | global | plays | **does nothing**, and posts the reason to the footer once per press, as `Alt+L`'s dimmed precedent (R-476) |
 | ← → | Time, interaction mode | step | do nothing, the same |
-| Tab | Time | scrubber, then strip | still reaches each control; dimmed ones announce the reason (accessibility text), unchanged order |
+| Tab | Time | scrubber, then strip | the controls keep their places in the order; the reason is drawn beside them |
 | arrows | Figure | pan | along the IC axis pans the IC, along the time axis pans time; Shift ×10, Alt ×0.1, R-409 |
 | + / − | Figure | zoom | zooms the IC axis; **Ctrl + / −** zooms time. New, a binding to be checked against §G3's table |
 | arrows | Compass, tilt mode | tilt | `τ₁` only; `τ₂` does nothing, with the reason |
@@ -3324,7 +3353,7 @@ Chart builder (§G7):
 │         stored rows 1×  ≈ 1.3 GB at this tier   [ 2× ]               │
 │ kinds:  Latent · Physical quantity · Burrau · Curve │ Time           │
 │         (on H: Time dimmed: one time axis per chart)                 │
-│ Pairing: tilt IC axis only · morph to IC-only: cut                   │
+│ Pairing: tilt IC axis only · morph to IC-only: slide                 │
 └──────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -3355,9 +3384,9 @@ Run window's horizon row (§G5):
 Sequence (§G9a):
 
 ```
- lanes  Navigate ─◆───◆──  Plane ─────  Chart ──◆──┃cut┃──◆
+ lanes  Navigate ─◆───◆──  Plane ─────  Chart ──◆───────◆
         Playhead  ░░░░░░░░ time-axis chart: time is the vertical axis
- segment  time → IC-only: cut (no morph or dissolve), TimeToIcCut
+ segment  time → IC-only: a slide, the pin keeps its IC
  keyframe  playhead policy: hold · advance · set  (dimmed, same reason)
 ```
 
@@ -3368,7 +3397,7 @@ export { range_policy: frozen,
          time_axis: { ic_axis: "ξ", t_lo: 0.5, t_hi: 13.0, warp: "log", rows: 1080 }, … }
 ```
 
-**Gaps.** "Time zoom" `Ctrl + / −` needs §G3's table checked by the gui reviewer. A morph between two time charts has no Sequence words yet beyond § 18.4.
+**Gaps.** "Time zoom" `Ctrl + / −` is added to §G3; egui's own Ctrl + / − UI zoom stands aside while the chart is a time axis. A morph between two time charts has no Sequence words yet beyond § 18.4.
 
 ---
 
@@ -3414,3 +3443,34 @@ a tolerance: a CPU batch rounds once to f32, so such a chart would integrate one
 **Gaps found here.** Region D's title in catalogue § 2.5 (§ 8.8). Li & Liao's "all possible configurations" at unequal masses (§ 8.8). REQ-VAL-326's pointer (RQ-731, corrected to the 2008 paper by R-891). R-884 (RQ-729 (a)) rules every gap of this
 section: presets where the papers are read, each tested against its paper; each remaining gap stays unbuilt, and a target
 that needs it reads "not scored" with the gap named. No frame is guessed. TARGETS's Lehto lens is inferred. Breen's sign slip. Order's Chazy path: it is `docs/design/principia_dd_chazy_final_motion.md`, not under `docs/read_first/`.
+
+## 21. Adding a chart
+
+A chart is not in the app until each of these is declared, one line each, with its test and that test's control. The
+third-body plane at rest (the free-fall plane) is the worked example: items 1, 2, 4 and 9 name where it went; the
+state map (item 6) and the morph wiring (item 5) are its later pull requests; its picker entry (item 8)
+is `Preset::FreeFall`, with the masses as a typed ratio, and its tiles are cells of the key's own (ξ, η) window
+(`tile::holds_window`). Its overlays (item 7) are `gui::explore::landmarks`: the two bodies, the Lagrange points and the
+Euler points (roots of Euler's quintic in the masses, so they move with them) as labelled markers, and the equator
+`η = 0`, each a request of the line system, switched in Overlays ▾ on this chart only. The figure's axes read `ξ` and
+`η` over the key's window, and the Slice centre and Tilt sections, which edit the latent plane, say they have nothing
+to edit.
+
+1. **Registry row.** Append the chart's name to `kernel::chart::REGISTRY`, last, so every earlier index holds; add its
+   `slope::DECLARATIONS` row. The tests that walk the registry (`decode_totality`, `wrapper`'s every-chart seam,
+   `chart_latent`'s wiring) name every chart and fail for one they do not visit.
+2. **Edges.** A row in `engine::edge::table::declared`, per axis and side: the kind the formula continues with, and the
+   kinds offered. An unbounded plane is Affine with Clamp offered, nothing else.
+3. **Repetition.** What an axis does past its range, or none.
+4. **Decode, on both sides.** The kernel decode, its `UniformChart` and WGSL entry (`stage::decode`, the generated
+   fragment section), `engine::first_slice::SliceChart` for the live field's CPU decode, and a CPU/GPU agreement test.
+   A chart with parameters of its own (masses) takes them from the sim key's `ChartId`, normalised on entry, so one
+   system is one key.
+5. **How it takes part in a morph.** `KernelMap` (the registry row) gives `ChartLeaves` its decode; add
+   `ParentParams` if it can be the parent of a saved curved chart (its words must fit `SAVED_PARENT_WORDS`).
+6. **State map.** `ByKind` for the encode back onto the chart, and `Leaving` for the point where a trace leaves it.
+7. **Overlays.** Its landmarks and its distinguished curves, drawn by the line engine.
+8. **Picker entry.** Its name, home window and parameter controls.
+9. **Pictures and records.** A per-chart golden picture row (`engine/tests/chart_pictures`), blessed by its generator, and
+   a `ChartRecord` round trip that carries its parameters.
+10. **Tests with controls.** Every test above has a `negative_control!` that fails when the property is broken.

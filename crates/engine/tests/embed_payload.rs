@@ -45,7 +45,9 @@ fn state() -> (SimConfig, RenderState) {
         SimConfig {
             chart: Chart {
                 window: Window::SQUARE,
+                id: Default::default(),
                 mapping: Default::default(),
+                lz_star: None,
             },
             plane: Plane {
                 z0: [0.1; 8],
@@ -74,6 +76,7 @@ fn state() -> (SimConfig, RenderState) {
             playhead: Playhead { t: 0.0 },
             hover: Hover::default(),
             debug_view: false,
+            time_axis: None,
         },
     )
 }
@@ -242,7 +245,9 @@ mod per_link {
             SimConfig {
                 chart: Chart {
                     window: Window::SQUARE,
+                    id: Default::default(),
                     mapping: Default::default(),
+                    lz_star: None,
                 },
                 plane: Plane {
                     z0: [0.1; 8],
@@ -271,6 +276,7 @@ mod per_link {
                 playhead: Playhead { t: 0.0 },
                 hover: Hover::default(),
                 debug_view: false,
+                time_axis: None,
             },
         )
     }

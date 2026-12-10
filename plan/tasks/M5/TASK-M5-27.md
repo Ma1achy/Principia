@@ -1,32 +1,30 @@
-# TASK-M5-27 — Precompiled pipelines: no compile on the gesture path
+# TASK-M5-27 — No compile on the gesture path
 
 - **Milestone:** M5
-- **Depends on:** TASK-M5-21, TASK-M4-07
-- **Reviewers:** code, perf
+- **Depends on:** TASK-M5-21
+- **Reviewers:** code
 - **Pitfalls:** none
-- **Size:** ~220 lines
+- **Size:** ~400 lines
 
 ## Goal
-A gesture never reaches the compiler: pipelines are created with the async creation APIs, the finite variant
-set is precompiled at startup, the last valid pipeline is kept while a new one compiles, moving values are uniforms, and
-re-integrating changes compile lazily within their own cost.
+A gesture never reaches the compiler. The compute side has no runtime source compiler: one SPIR-V module per integrator
+variant, loaded on first use and never keyed by chart, the set bounded by the rule in lowering Part 4. The fragment side
+creates pipelines on the compile worker, last-valid kept. A lint fails if a gesture handler's call graph reaches
+pipeline or shader-module creation.
 
 ## References
-- `docs/contracts/principia_caching_contract.md` § "Part 6 — The responsiveness invariant: the main thread never waits"
-- `docs/design/principia_systems_architecture.md` § "1. The rings — cross-cutting services"
-- `docs/design/principia_systems_architecture.md` § "3. The membrane — the deployment view (demoted, not diminished)"
-- `docs/design/principia_systems_architecture.md` § "5. The seam catalogue"
-- `docs/contracts/principia_lowering_contract.md` § "Compute side"
 - `docs/contracts/principia_lowering_contract.md` § "Part 4 — The precompile rule"
+- `docs/contracts/principia_caching_contract.md` § "Part 6 — The responsiveness invariant: the main thread never waits"
 
 ## Deliverables
-- `crates/engine/src/pipelines.rs`: startup precompile of the lowering table's variants; async creation; last-valid
-  fallback.
-- A CI lint (`cargo xtask lint gesture-compile`) that fails if a gesture handler reaches pipeline creation.
+- `docs/contracts/principia_lowering_contract.md` Part 4: the variant set as built and the rule that bounds it.
+- `xtask/src/lint_gesture_compile.rs` (`cargo xtask lint gesture-compile`): the gesture roots, the hand-offs, the chain
+  printed on a finding.
 
 ## Acceptance tests
-- Review checklist (code) — no synchronous pipeline creation on the gesture path.
-- Review checklist (code) — no gesture handler triggers pipeline compilation; all instant-toggle variants are precompiled at load.
+- A seeded chain from a gesture to a pipeline creation fails the lint; a hand-off stops it; a stale root fails.
+- `build_kernel_builds_one_module_per_integrator_variant`: the modules are the integrator variants and no more.
 
 ## Notes
-- Both requirements are review checklists; the lint installs the check so it holds after this PR.
+- Built already: `engine::variants` (the table, `VariantTable`, `module_builds`), `render::pipeline_cache` (async
+  compile, last valid), `compute::pipelines_created`.

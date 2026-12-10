@@ -102,7 +102,8 @@ use crate::chart::invariant::{l_max, InvariantChart, InvariantLE, InvariantLK, W
 use crate::chart::mixed::{Coordinate, Quantity};
 use crate::chart::warp::AxisWarp;
 use crate::chart::{
-    ChartDecode, Constraint, Latent, MassSimplex, Mixed, ShapeMap, ShapeSphere, ThirdBody,
+    ChartDecode, Constraint, JacobiAc, Latent, MassRatio, MassSimplex, Mixed, ShapeMap,
+    ShapeSphere, ThirdBody,
 };
 use crate::decode::config::{self, Config};
 use crate::decode::descriptor::pi_image;
@@ -457,16 +458,20 @@ fn lifted<R: LinkReal>(d: [R; 8], k: R) -> [R; 8] {
 
 /// The `k` of the lift `E(x) + 2πk·e_β` a latent plane `z₀ + u·q₁ + v·q₂` takes (dd_decoder § 3.2, "Stored reduced or
 /// unreduced, and where a wrap enters"): the `k` whose offset `d(k) = E(x) + 2πk·e_β − z₀` has the least plane
-/// residual, `d(k)`'s residual after its least-squares fit by `u·q₁ + v·q₂`; a tie to the `k` whose `(u, v)` is
-/// nearest the centre, `(0, 0)`, then to the smaller `k`. `d` is `d(0)`.
+/// residual, `d(k)`'s residual after its least-squares fit by `u·q₁ + v·q₂`; a tie to the `k` whose plane fit `(a, b)`
+/// is nearest `near`, then to the smaller `k`. `d` is `d(0)`.
+///
+/// `near` is where the caller already has the system: `(0, 0)` is the plane's centre `z₀`, the lift of a state with no
+/// place of its own; a pixel's own point `(2u − 1, 2v − 1)` is the lift a state that came from that pixel lands on, so
+/// the system at `t = 0` lands where it started on any period, not on the period nearest the centre.
 ///
 /// The residual is a quadratic in `k`, `‖r₀ + 2πk·n‖²`, `n` the residual of `e_β`, so its least lies at
 /// `k* = −⟨r₀, n⟩/(2π⟨n, n⟩)` and the integer `k` is `⌊k*⌋` or `⌈k*⌉`, compared by their residuals. Where `e_β` lies
 /// in the plane's span (`⟨n, n⟩ ≤ ε_R`, `n` the rounding of 0; the latent `z_α × z_β` chart), every lift ties in
-/// residual and `k*` is the least of `‖(u, v)(k)‖²`, also a quadratic in `k`. `None` where the plane's directions are
-/// dependent. Branch-free on the arms (gpu_determinism_note rule 5).
+/// residual and `k*` is the least of `‖(a, b)(k) − near‖²`, also a quadratic in `k`. `None` where the plane's directions
+/// are dependent. Branch-free on the arms (gpu_determinism_note rule 5).
 #[inline]
-fn plane_lift_of<R: LinkReal>(d: [R; 8], q1: [R; 8], q2: [R; 8]) -> (R, bool) {
+fn plane_lift_near_of<R: LinkReal>(d: [R; 8], q1: [R; 8], q2: [R; 8], near: [R; 2]) -> (R, bool) {
     let e_beta = [
         R::zero(),
         R::one(),
@@ -486,7 +491,9 @@ fn plane_lift_of<R: LinkReal>(d: [R; 8], q1: [R; 8], q2: [R; 8]) -> (R, bool) {
     let nn = dot(n, n);
     let in_span = nn <= <R as Float>::epsilon();
     let uv = Float::mul_add(ab, ab, bb * bb);
-    let k_uv = -Float::mul_add(a0, ab, b0 * bb) / (tau * select(uv > R::zero(), uv, R::one()));
+    // `x − 0 = x`: at `near = (0, 0)` every value below is the centre's own, bit for bit.
+    let k_uv = -Float::mul_add(a0 - near[0], ab, (b0 - near[1]) * bb)
+        / (tau * select(uv > R::zero(), uv, R::one()));
     let k_res = -dot(r0, n) / (tau * select(in_span, R::one(), nn));
     let k_star = select(in_span, k_uv, k_res);
     let lo = Float::floor(k_star);
@@ -495,12 +502,19 @@ fn plane_lift_of<R: LinkReal>(d: [R; 8], q1: [R; 8], q2: [R; 8]) -> (R, bool) {
         let dk = lifted(d, k);
         let (a, b, ok) = plane_of(dk, q1, q2);
         let (a, b) = (select(ok, a, R::zero()), select(ok, b, R::zero()));
-        (residual2(dk, q1, q2, a, b), Float::mul_add(a, a, b * b))
+        let (da, db) = (a - near[0], b - near[1]);
+        (residual2(dk, q1, q2, a, b), Float::mul_add(da, da, db * db))
     };
     let ((res_lo, uv_lo), (res_hi, uv_hi)) = (at(lo), at(hi));
     let by_uv = uv_lo <= uv_hi;
     let by_res = res_lo < res_hi || (res_lo == res_hi && by_uv);
     (select(select(in_span, by_uv, by_res), lo, hi), ok_d && ok_e)
+}
+
+/// [`plane_lift_near_of`] about the plane's centre.
+#[inline]
+fn plane_lift_of<R: LinkReal>(d: [R; 8], q1: [R; 8], q2: [R; 8]) -> (R, bool) {
+    plane_lift_near_of(d, q1, q2, [R::zero(), R::zero()])
 }
 
 /// [`plane_of`] on borrowed arrays. The by-value form is the one the SPIR-V build takes: rust-gpu cannot offset a
@@ -527,12 +541,31 @@ impl<P: Copy> ByKind for Latent<P> {
         S: Selection,
         R: LinkReal + PayloadReal + From<P>,
     {
+        self.coords_near::<S, R>(e, [R::one() / (R::one() + R::one()); 2])
+    }
+}
+
+impl<P: Copy> Latent<P> {
+    /// [`ByKind::coords`] where the state's `z_β` takes the lift nearest the chart point `near = (u, v)` (the pixel the
+    /// state came from) in place of the one nearest the plane's centre: where the plane's directions span `e_β`, every
+    /// lift fits the plane exactly and the choice is only which period the landing is on. A state at `t = 0` of a
+    /// pixel lands on that pixel at any period; `(½, ½)` is the centre, [`ByKind::coords`]'s own.
+    pub fn coords_near<S, R>(&self, e: &Encoded<R>, near: [R; 2]) -> [Coord<R>; 2]
+    where
+        S: Selection,
+        R: LinkReal + PayloadReal + From<P>,
+    {
         let wide = |q: [P; 8]| lanes!(i => <R as From<P>>::from(q[i]));
         let (z0, q1, q2) = (wide(self.z0), wide(self.q1), wide(self.q2));
         let z = e.z.z;
         let d = lanes!(i => z[i] - z0[i]);
         let half = R::one() / (R::one() + R::one());
-        let (k, ok_k) = plane_lift_of(d, q1, q2);
+        // The plane fit's `(a, b) = (2u − 1, 2v − 1)`; the centre `(½, ½)` is `(0, 0)` exactly.
+        let ab = [
+            (near[0] + near[0]) - R::one(),
+            (near[1] + near[1]) - R::one(),
+        ];
+        let (k, ok_k) = plane_lift_near_of(d, q1, q2, ab);
         let (a, b, ok_p) = plane_of(lifted(d, k), q1, q2);
         if ok_k && ok_p {
             [
@@ -784,6 +817,50 @@ impl<P: Copy> ByKind for ThirdBody<P> {
             Coord::At((p[k] - (w(self.centre[k]) - h)) / (h + h))
         };
         [at(0), at(1)]
+    }
+}
+
+/// The mass-ratio plane: both axes kind 2 in the mass block, the state's `log₁₀(m₁/m₀)` and `log₁₀(m₂/m₀)`
+/// (`crate::chart::mass_ratio::axes_of`) through the window's affine map. The held position and speed fractions are
+/// [`encode_into`]'s comparison.
+impl<P: Copy> ByKind for MassRatio<P>
+where
+    f64: From<P>,
+{
+    fn coords<S, R>(&self, e: &Encoded<R>) -> [Coord<R>; 2]
+    where
+        S: Selection,
+        R: LinkReal + PayloadReal + From<P>,
+    {
+        let w = <R as From<P>>::from;
+        let p = crate::chart::mass_ratio::axes_of(e.canonical.ic.m);
+        let at = |k: usize| {
+            let h = w(self.half[k]);
+            Coord::At((p[k] - (w(self.centre[k]) - h)) / (h + h))
+        };
+        [at(0), at(1)]
+    }
+}
+
+/// The collinear-perpendicular Jacobi plane: both axes kind 2, `a` in the configuration block and `c` in the momentum
+/// block, the state's `(a, c)` ([`crate::chart::jacobi_ac::coords_of`]) through the window's affine map. The held `L`,
+/// the equal masses, `η = 0` and the zero momenta along the line are [`encode_into`]'s comparison.
+impl<P: Copy> ByKind for JacobiAc<P>
+where
+    f64: From<P>,
+{
+    fn coords<S, R>(&self, e: &Encoded<R>) -> [Coord<R>; 2]
+    where
+        S: Selection,
+        R: LinkReal + PayloadReal + From<P>,
+    {
+        let w = <R as From<P>>::from;
+        let [a, c, _] = crate::chart::jacobi_ac::coords_of(&e.canonical.ic);
+        let at = |k: usize, x: R| {
+            let h = w(self.half[k]);
+            Coord::At((x - (w(self.centre[k]) - h)) / (h + h))
+        };
+        [at(0, a), at(1, c)]
     }
 }
 

@@ -4,6 +4,8 @@
 //! its stand-in), and the GUI draws nothing over the figure. The menu is a popup the user opens over the figure, not a
 //! toast or label in §G1's sense (RQ-246, RQ-249, RQ-250, decided per R-369). The menu is the top bar's `overlays`
 //! scope: Enter opens it on its first entry, the arrows move between the entries, Enter on one acts as its click.
+//! The line system's entries follow the toggles; on the free-fall plane they include two of its own, its landmarks and
+//! its equator ([`LANDMARKS`], [`EQUATOR`]), listed on that chart only.
 //!
 //! **The shortcuts** (applied per R-369, a look silence under R-390): §G2 gives each toggle an Alt+digit, 01_main.png
 //! shows Alt+1 to Alt+9 on the first nine and none on the Chart and Stain groups, and ten digits cannot give fifteen
@@ -11,12 +13,15 @@
 //! Alt+Shift+5 ([`SHORTCUT_KEYS`]). They act whenever the egui layer is shown and no text field holds the keyboard.
 //! They are read from key events, never from text, since macOS's Option+digit types a character.
 
+use std::sync::OnceLock;
+
 use eframe::egui::{self, Key, Modifiers, RichText, Ui};
 use engine::contract::render_state::Overlays;
 use engine::render::lines::axes::Preset;
 
 use crate::app::Actions;
 use crate::explore::lines::{Act, LinesState};
+use crate::explore::points::{Act as PointAct, PointsState};
 use crate::keyboard::scopes::{Scope, ScopeId, ScopeTree};
 use crate::keyboard::Keyboard;
 
@@ -52,6 +57,10 @@ pub const GROUPS: [(&str, usize); 3] = [("DEBUG", 9), ("CHART", 4), ("STAIN", 2)
 /// Show or hide every line.
 pub const ALL_LINES: (ScopeId, &str) = ("lines_all", "all lines");
 
+/// The free-fall plane's landmarks and equator, listed on that chart only.
+pub const LANDMARKS: (ScopeId, &str) = ("lines_landmarks", "landmarks");
+pub const EQUATOR: (ScopeId, &str) = ("lines_equator", "equator (η = 0)");
+
 /// The most contour sets the menu has entries for.
 pub const SET_IDS: [ScopeId; 4] = ["lines_set_0", "lines_set_1", "lines_set_2", "lines_set_3"];
 
@@ -75,8 +84,41 @@ pub const AXES: [(ScopeId, &str, Preset); 8] = [
 pub fn line_entries() -> Vec<ScopeId> {
     let mut ids = vec![ALL_LINES.0];
     ids.extend(SET_IDS);
+    ids.extend([LANDMARKS.0, EQUATOR.0]);
     ids.extend(AXES.iter().map(|(id, _, _)| *id));
+    ids.extend([POINTS_SHOW.0, POINTS_NAME.0, POINTS_SAVE.0]);
+    ids.extend(point_ids().iter().map(|(id, _)| *id));
+    ids.extend(similar_ids().iter().map(|(id, _, _)| *id));
     ids
+}
+
+/// The removal of the point in each place of the list, by place: the list holds at most `MAX_POINTS`.
+pub fn point_ids() -> &'static [(ScopeId, String)] {
+    static IDS: OnceLock<Vec<(ScopeId, String)>> = OnceLock::new();
+    IDS.get_or_init(|| {
+        (0..crate::explore::points::MAX_POINTS)
+            .map(|i| {
+                let id: ScopeId = Box::leak(format!("points_remove_{i}").into_boxed_str());
+                (id, format!("remove point {}", i + 1))
+            })
+            .collect()
+    })
+}
+
+/// The scope of each registry property's similar-systems switch, with the property it names and its label: not the bare
+/// property, which a row of the Manifold view may carry too.
+pub fn similar_ids() -> &'static [(ScopeId, &'static str, &'static str)] {
+    static IDS: OnceLock<Vec<(ScopeId, &'static str, &'static str)>> = OnceLock::new();
+    IDS.get_or_init(|| {
+        crate::explore::points::properties()
+            .into_iter()
+            .map(|name| {
+                let id: ScopeId = Box::leak(format!("points_similar_{name}").into_boxed_str());
+                let label: &'static str = Box::leak(format!("similar {name}").into_boxed_str());
+                (id, name, label)
+            })
+            .collect()
+    })
 }
 
 /// The menu's width, in points (a look choice, R-390).
@@ -86,6 +128,12 @@ pub const MENU_W: f32 = 320.0;
 pub const ALL_OFF: (ScopeId, &str) = ("ov_all_off", "all off");
 /// "save as default".
 pub const SAVE_DEFAULT: (ScopeId, &str) = ("ov_save_default", "save as default");
+
+/// The points of interest's switch and its save button.
+pub const POINTS_SHOW: (ScopeId, &str) = ("points_show", "points of interest");
+pub const POINTS_SAVE: (ScopeId, &str) = ("points_save", "save point");
+/// The name to save the pixel as.
+pub const POINTS_NAME: (ScopeId, &str) = ("points_name", "point name");
 
 /// Each toggle's shortcut: its digit key and whether Shift is held with Alt.
 pub const SHORTCUT_KEYS: [(Key, bool); 15] = [
@@ -127,7 +175,19 @@ pub fn register(tree: &mut ScopeTree) {
     for id in SET_IDS {
         tree.register(Some(MENU), Scope::control(id, "contour set"));
     }
+    for (id, label) in [LANDMARKS, EQUATOR] {
+        tree.register(Some(MENU), Scope::control(id, label));
+    }
     for (id, label, _) in AXES {
+        tree.register(Some(MENU), Scope::control(id, label));
+    }
+    for (id, label) in [POINTS_SHOW, POINTS_NAME, POINTS_SAVE] {
+        tree.register(Some(MENU), Scope::control(id, label));
+    }
+    for (id, label) in point_ids() {
+        tree.register(Some(MENU), Scope::control(id, label));
+    }
+    for (id, _, label) in similar_ids() {
         tree.register(Some(MENU), Scope::control(id, label));
     }
     tree.register(Some(MENU), Scope::control(ALL_OFF.0, ALL_OFF.1));
@@ -216,8 +276,20 @@ pub fn activate(id: &str, overlays: &Overlays, actions: &mut Actions) {
         actions.lines.push(Act::All);
     } else if let Some(i) = SET_IDS.iter().position(|s| *s == id) {
         actions.lines.push(Act::Set(i));
+    } else if id == LANDMARKS.0 {
+        actions.lines.push(Act::Landmarks);
+    } else if id == EQUATOR.0 {
+        actions.lines.push(Act::Equator);
     } else if let Some((_, _, preset)) = AXES.iter().find(|(s, _, _)| *s == id) {
         actions.lines.push(Act::Axes(*preset));
+    } else if id == POINTS_SHOW.0 {
+        actions.points.push(PointAct::Show);
+    } else if id == POINTS_SAVE.0 || id == POINTS_NAME.0 {
+        actions.points.push(PointAct::SaveDraft);
+    } else if let Some(i) = point_ids().iter().position(|(p, _)| *p == id) {
+        actions.points.push(PointAct::RemoveAt(i));
+    } else if let Some((_, name, _)) = similar_ids().iter().find(|(s, _, _)| *s == id) {
+        actions.points.push(PointAct::Similar((*name).to_owned()));
     }
 }
 
@@ -227,6 +299,7 @@ pub fn show(
     ui: &mut Ui,
     overlays: &Overlays,
     lines: &LinesState,
+    free_fall: bool,
     keyboard: &mut Keyboard,
     actions: &mut Actions,
 ) {
@@ -252,7 +325,8 @@ pub fn show(
             i += 1;
         }
     }
-    show_lines(ui, lines, overlays.grid, keyboard, actions);
+    show_lines(ui, lines, overlays.grid, free_fall, keyboard, actions);
+    show_points(ui, &lines.points, keyboard, actions);
     ui.separator();
     ui.horizontal(|row| {
         for (id, label) in [ALL_OFF, SAVE_DEFAULT] {
@@ -271,6 +345,7 @@ fn show_lines(
     ui: &mut Ui,
     state: &LinesState,
     grid: bool,
+    free_fall: bool,
     keyboard: &mut Keyboard,
     actions: &mut Actions,
 ) {
@@ -291,6 +366,20 @@ fn show_lines(
             actions.lines.push(Act::Set(i));
         }
     }
+    if free_fall {
+        ui.label(RichText::new("FREE-FALL PLANE").weak().small());
+        for ((id, label), on, act) in [
+            (LANDMARKS, state.landmarks, Act::Landmarks),
+            (EQUATOR, state.equator, Act::Equator),
+        ] {
+            let mut on = on;
+            let check = ui.checkbox(&mut on, label);
+            keyboard.place_widget(id, &check);
+            if check.changed() {
+                actions.lines.push(act);
+            }
+        }
+    }
     ui.label(RichText::new("AXES").weak().small());
     for (id, label, preset) in AXES {
         let response = ui.radio(state.preset == preset, label);
@@ -299,4 +388,62 @@ fn show_lines(
             actions.lines.push(Act::Axes(preset));
         }
     }
+}
+
+/// The points of interest's part of the menu: the switch for their stars and contours, the name to save the pixel last
+/// under the cursor as, each saved point with its removal, and the registry properties whose contours pass through them.
+/// A refused input has its note beside the name.
+fn show_points(ui: &mut Ui, state: &PointsState, keyboard: &mut Keyboard, actions: &mut Actions) {
+    ui.separator();
+    let mut on = state.show;
+    let check = ui.checkbox(&mut on, POINTS_SHOW.1);
+    keyboard.place_widget(POINTS_SHOW.0, &check);
+    if check.changed() {
+        actions.points.push(PointAct::Show);
+    }
+    ui.horizontal(|row| {
+        let mut draft = state.draft.clone();
+        let name = row.add(egui::TextEdit::singleline(&mut draft).desired_width(140.0));
+        keyboard.place_widget(POINTS_NAME.0, &name);
+        if name.changed() {
+            actions.points.push(PointAct::Draft(draft));
+        }
+        let save = row.button(POINTS_SAVE.1);
+        keyboard.place_widget(POINTS_SAVE.0, &save);
+        if save.clicked() {
+            actions.points.push(PointAct::SaveDraft);
+        }
+    });
+    if let Some(note) = &state.note {
+        ui.label(RichText::new(note).small());
+    }
+    for ((id, _), point) in point_ids().iter().zip(state.store.points()) {
+        ui.horizontal(|row| {
+            row.label(&point.name);
+            let remove = row.small_button("✕");
+            keyboard.place_widget(id, &remove);
+            if remove.clicked() {
+                actions.points.push(PointAct::Remove(point.name.clone()));
+            }
+        });
+    }
+    if state.store.points().is_empty() {
+        return;
+    }
+    ui.label(RichText::new("SIMILAR SYSTEMS").weak().small());
+    egui::ScrollArea::vertical()
+        .max_height(120.0)
+        .id_salt("similar_systems")
+        .show(ui, |ui| {
+            for (id, property, _) in similar_ids() {
+                let mut on = state.similar.iter().any(|s| s == property);
+                let check = ui.checkbox(&mut on, *property);
+                keyboard.place_widget(id, &check);
+                if check.changed() {
+                    actions
+                        .points
+                        .push(PointAct::Similar((*property).to_owned()));
+                }
+            }
+        });
 }

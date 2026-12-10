@@ -1,6 +1,6 @@
 //! The real side the browser's page opens on: the app's capture view (the chart `z_α × z_β` untilted over its default
 //! window, every slice offset 0) and the CPU march of it, computed a share a frame on the page's one thread
-//! ([`Progress`]) and drawn on the page's WebGPU device. Compiled natively too, so what the page chooses is tested
+//! ([`Paced`]) and drawn on the page's WebGPU device. Compiled natively too, so what the page chooses is tested
 //! where CI runs. Nothing here may fall back to the mock: a page with no WebGPU refuses ([`NEEDS_WEBGPU`]).
 //!
 //! Left out of the browser build, which has no worker threads: the shader editor's file watching (`Shaders`) and
@@ -13,8 +13,9 @@ use engine::contract::canvas::CanvasContext;
 use engine::contract::render_state::RenderState;
 use engine::contract::sim_config::SimConfig;
 
-use super::progress::Progress;
-use super::stepped::Stepped;
+use engine::tile::march::Progress;
+
+use super::paced::Paced;
 use super::{capture_view, Payload, RealCanvas, FIELD_SIZE};
 use crate::side::RealSide;
 
@@ -39,9 +40,7 @@ impl Start {
         let (sim, render) = capture_view();
         let mut progress = Progress::new(&sim, size).map_err(|e| e.to_string())?;
         let first = loop {
-            let step = progress
-                .step(std::time::Duration::MAX)
-                .map_err(|e| e.to_string())?;
+            let step = progress.step(usize::MAX).map_err(|e| e.to_string())?;
             if let Some(picture) = step {
                 break Payload::stored(picture.stored);
             }
@@ -65,13 +64,14 @@ impl Start {
         &self.first
     }
 
-    /// The real side on the device `context`, its canvas showing the first picture and the field service's browser
-    /// backend following the view: the tile at its texel resolution is marched by the frames that follow, behind the same
-    /// trigger as the desktop's.
+    /// The real side on the device `context`, its canvas showing the first picture and the stepped march following
+    /// the view: the tile at its texel resolution is marched by the frames that follow, under the same planner as the
+    /// desktop's.
     pub fn open(self, context: CanvasContext) -> (RealSide, Arc<RealCanvas>) {
         let canvas = Arc::new(RealCanvas::on(context, self.first));
         let side = RealSide::with_canvas(self.sim, self.render, canvas.clone())
-            .following_stepped(Stepped::new());
+            .following(Paced::new())
+            .tracing_hover_inline();
         (side, canvas)
     }
 }

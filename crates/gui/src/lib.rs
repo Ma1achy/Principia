@@ -73,6 +73,7 @@ mod tests {
     mod listen;
     mod loading_indicator;
     mod lock_moves_no_view;
+    mod manifold_panel;
     mod manifold_view_basis;
     mod mark_clamped_saturated;
     mod measure_display;
@@ -112,7 +113,6 @@ mod tests {
     mod mock_legend_keys;
     mod mock_live_drag;
     mod mock_lock_badge;
-    mod mock_manifold_panel;
     mod mock_manifold_resets;
     mod mock_manifold_sections;
     mod mock_manifold_view;
@@ -150,9 +150,10 @@ mod tests {
     mod saved_tilted_chart_tilt;
     mod scope_tab_order_mock;
     mod stain_off_thread;
-    mod support;
+    pub(crate) mod support;
     mod theme;
     mod tilt_targets;
+    mod time_mode;
     mod two_tilt_maps;
     mod web_real_field;
     mod your_shaders;

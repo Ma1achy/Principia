@@ -21,6 +21,8 @@ Commands:
                                   `hover-computeic` is a CPU bench, engine's example: computeIC at t = 50 on
                                   one core timed against a 60 fps frame, printed; no kernel build, trace or
                                   baseline, and it never fails on the number
+                                  `path_cover` is a CPU bench, engine's example: one coarse cover of a blend (240 x
+                                  135 samples) timed against its 4 ms chart-side target, and the whole frame; printed
                                   `dispatch-chunk` is engine's example on the GPU (kernel built first): the chunked
                                   survey's per-chunk durations on this machine's adapter against the chunk bound,
                                   printed, never gated; run it on the Mac (Metal), never on a hosted runner

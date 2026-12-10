@@ -76,12 +76,16 @@ pub mod burrau_lattice;
 pub mod construction;
 pub mod energy;
 pub mod exp_map;
+#[cfg(not(target_arch = "spirv"))]
+pub mod extension;
 pub mod fixed_k;
 pub mod hidden;
 pub mod invariant;
+pub mod jacobi_ac;
 pub mod latent;
 #[cfg(not(target_arch = "spirv"))]
 pub mod lock_solve;
+pub mod mass_ratio;
 pub mod mass_simplex;
 pub mod mixed;
 #[cfg(not(target_arch = "spirv"))]
@@ -108,7 +112,9 @@ pub use construction::{HeldK, HeldLz, RestStart};
 pub use energy::{Mapped, Mapping};
 pub use fixed_k::FixedK;
 pub use invariant::{InvariantLE, InvariantLK};
+pub use jacobi_ac::JacobiAc;
 pub use latent::Latent;
+pub use mass_ratio::MassRatio;
 pub use mass_simplex::MassSimplex;
 pub use mixed::Mixed;
 pub use physical::{MixedEnergy, MixedMassRatio};
@@ -128,7 +134,7 @@ use spirv_std::num_traits::FloatConst;
 /// saved and new tilts.
 ///
 /// [`BodyPlane`] (today's slice) is a `Φ` outside the `Chart` trait, so not here (`body_plane`'s note).
-pub const REGISTRY: [&str; 11] = [
+pub const REGISTRY: [&str; 13] = [
     "Latent",
     "ShapeSphere",
     "Burrau",
@@ -140,6 +146,8 @@ pub const REGISTRY: [&str; 11] = [
     "InvariantLK",
     "MassSimplex",
     "Mixed",
+    "JacobiAc",
+    "ThirdBody",
 ];
 
 /// What `Φ` hands the shared decoder (chart_reference §5.1: `ChartOut` is whatever `D` consumes). The latent chart
@@ -250,6 +258,21 @@ pub trait Chart {
 
     /// The chart's name, written in every dump header ([`write_dump_header`]).
     fn name(&self) -> &str;
+
+    /// Each axis's extension type past `[0,1]`, `[s, t]`, below and above (chart_decoder_contract Part 3's four types):
+    /// what the axis does where the view reaches past the chart's square. The default, bounded on every side, is what
+    /// an axis that declares nothing gets: past its edge the pixel is the domain's end, hatched. A chart declares
+    /// affine, periodic or pole-crossing only where its formula continues, wraps or crosses a pole.
+    fn axis_extension(&self) -> [energy::Sides; 2] {
+        [energy::Sides::both(energy::ExtensionType::Bounded); 2]
+    }
+
+    /// Each axis's primary range `[lo, hi]` in chart coordinates, beside its type: affine unbounded, every other
+    /// type its chart's `[0, 1]` span (one period of a periodic axis, pole to pole of a pole-crossing one, the
+    /// domain of a bounded one). The area statistics count a pixel only where every axis is inside its range.
+    fn primary_range(&self) -> [[f64; 2]; 2] {
+        energy::primary_range(self.axis_extension())
+    }
 
     /// Whether the chart's masses vary per pixel, so that a uniform mass (`SimUniforms.m[3]`) does not describe its
     /// pixels and the integrator must not read one (inverse_encode_contract § "Chart-aware validation", the chart

@@ -64,9 +64,15 @@ const PREVIEW: Rect = Rect {
     max: pos2(300.0, 300.0),
 };
 
+/// The chart `(z_μ1, α)` that forbids heights past `α`'s domain: the preview the checks below read.
+fn forbidding() -> chart_builder::domain_preview::Preview {
+    chart_builder::domain_preview::Preview::of(&super::mock_windows_open::beyond_domain(), false)
+}
+
 #[test]
 fn mock_windows_drawn_the_domain_previews_geometry() {
-    let at = |s, t| chart_builder::on_preview(PREVIEW, s, t);
+    use chart_builder::domain_preview::{boundary_edges, hatched, on_preview, HATCH_CELLS};
+    let at = |s, t| on_preview(PREVIEW, s, t);
     for ((s, t), want) in [
         ((-0.5, -0.5), pos2(100.0, 300.0)),
         ((1.5, 1.5), pos2(300.0, 100.0)),
@@ -75,10 +81,11 @@ fn mock_windows_drawn_the_domain_previews_geometry() {
     ] {
         assert!(close(at(s, t), want), "({s}, {t}) at {:?}", at(s, t));
     }
-    // The hatch: forbidden cell centres, every third diagonal, row by row from the bottom.
-    let n = chart_builder::HATCH_CELLS;
-    let cell = |v: f64| ((v + 0.5) * n as f64 / 2.0 - 0.5).round() as usize;
-    let hatch = chart_builder::hatched();
+    // The hatch: the failing cells' centres, every third diagonal, row by row from the bottom; a cell fails where the
+    // chart's `α` leaves its domain, which `forbids` states apart from the grid.
+    let preview = forbidding();
+    let n = HATCH_CELLS;
+    let hatch = hatched(&preview.hatch);
     let mut count = 0;
     for j in 0..n {
         for i in 0..n {
@@ -86,7 +93,7 @@ fn mock_windows_drawn_the_domain_previews_geometry() {
                 -0.5 + (2 * i + 1) as f64 / n as f64,
                 -0.5 + (2 * j + 1) as f64 / n as f64,
             );
-            if !chart_builder::admissible(s, t) && (i + j) % 3 == 0 {
+            if super::mock_windows_open::beyond_domain_forbids(t) && (i + j) % 3 == 0 {
                 assert_eq!(hatch[count], [s, t]);
                 count += 1;
             }
@@ -94,32 +101,13 @@ fn mock_windows_drawn_the_domain_previews_geometry() {
     }
     assert_eq!(hatch.len(), count);
     assert!(count > 0);
-    for [s, t] in &hatch {
-        assert_eq!((cell(*s) + cell(*t)) % 3, 0);
-    }
-    // The boundary: 65 samples a side; at s = −½ and 1½ the band is ±0.2, at s = ½ ±0.5.
-    let top = chart_builder::boundary(1.0);
-    let bottom = chart_builder::boundary(-1.0);
-    assert_eq!(
-        (top.len(), bottom.len()),
-        (chart_builder::BOUNDARY_SAMPLES + 1, 65)
-    );
-    for (k, s, up, down) in [
-        (0, -0.5, 0.7, 0.3),
-        (32, 0.5, 1.0, 0.0),
-        (64, 1.5, 0.7, 0.3),
-        (16, 0.0, 0.85, 0.15),
-    ] {
-        assert!(
-            (top[k][0] - s).abs() < 1e-12 && (bottom[k][0] - s).abs() < 1e-12,
-            "{k}"
-        );
-        assert!((top[k][1] - up).abs() < 1e-12, "top {k}: {:?}", top[k]);
-        assert!(
-            (bottom[k][1] - down).abs() < 1e-12,
-            "bottom {k}: {:?}",
-            bottom[k]
-        );
+    // The boundary: where a passing row meets a failing one, a horizontal edge across each of the n columns, two
+    // such rows.
+    let edges = boundary_edges(&preview.hatch);
+    assert_eq!(edges.len(), 2 * n, "two flips across {n} columns");
+    for [a, b] in &edges {
+        assert_eq!(a[1], b[1], "a horizontal edge");
+        assert!(a[0] >= -0.5 && b[0] <= 1.5);
     }
     rejects("a preview with t down", || {
         assert!(close(at(0.0, 1.0), pos2(150.0, 250.0)))
@@ -128,10 +116,14 @@ fn mock_windows_drawn_the_domain_previews_geometry() {
 
 #[test]
 fn mock_windows_drawn_the_domain_preview_paints_its_geometry() {
+    use chart_builder::domain_preview::{
+        boundary_edges, hatched, on_preview, show, FORBIDDEN, HATCH_CELLS,
+    };
+    let preview = forbidding();
     let mut visuals = None;
     let shapes = painted(|ui| {
         visuals = Some(ui.visuals().clone());
-        chart_builder::domain(ui, PREVIEW);
+        show(ui, PREVIEW, &preview);
     });
     let visuals = visuals.unwrap();
     // The background first, the preview's rect.
@@ -141,29 +133,26 @@ fn mock_windows_drawn_the_domain_preview_paints_its_geometry() {
         shapes[0]
     );
     // Each hatch stroke a diagonal of its cell, ↙ to ↗, about the cell's centre.
-    let half = 200.0 / chart_builder::HATCH_CELLS as f32 / 2.0;
-    let hatch = segments(&shapes, chart_builder::FORBIDDEN);
-    let want = chart_builder::hatched();
+    let half = 200.0 / HATCH_CELLS as f32 / 2.0;
+    let hatch = segments(&shapes, FORBIDDEN);
+    let want = hatched(&preview.hatch);
     assert_eq!(hatch.len(), want.len());
     for (seg, [s, t]) in hatch.iter().zip(&want) {
-        let c = chart_builder::on_preview(PREVIEW, *s, *t);
+        let c = on_preview(PREVIEW, *s, *t);
         assert!(
             close(seg[0], c + vec2(-half, half)) && close(seg[1], c + vec2(half, -half)),
             "{seg:?} about {c:?}"
         );
     }
-    // The boundary's two edges, on the preview.
-    let edges = paths(&shapes, visuals.hyperlink_color);
-    assert_eq!(edges.len(), 2);
-    for (edge, sign) in edges.iter().zip([1.0, -1.0]) {
-        let want: Vec<Pos2> = chart_builder::boundary(sign)
-            .iter()
-            .map(|&[s, t]| chart_builder::on_preview(PREVIEW, s, t))
-            .collect();
-        assert_eq!(edge.len(), want.len());
+    // The boundary's edges, on the preview.
+    let drawn = segments(&shapes, visuals.hyperlink_color);
+    let edges = boundary_edges(&preview.hatch);
+    assert_eq!(drawn.len(), edges.len());
+    for (seg, [a, b]) in drawn.iter().zip(&edges) {
         assert!(
-            edge.iter().zip(&want).all(|(a, b)| close(*a, *b)),
-            "edge {sign}"
+            close(seg[0], on_preview(PREVIEW, a[0], a[1]))
+                && close(seg[1], on_preview(PREVIEW, b[0], b[1])),
+            "{seg:?}"
         );
     }
     // The view [0, 1]² dashed: its dashes span the view's rect, (150, 150) to (250, 250).
@@ -187,7 +176,7 @@ fn mock_windows_drawn_the_domain_preview_paints_its_geometry() {
         }
     }
     rejects("a hatch stroke along the other diagonal", || {
-        let c = chart_builder::on_preview(PREVIEW, want[0][0], want[0][1]);
+        let c = on_preview(PREVIEW, want[0][0], want[0][1]);
         assert!(close(hatch[0][0], c + vec2(-half, -half)))
     });
 }
@@ -589,6 +578,7 @@ fn mock_windows_drawn_the_memory_tab() {
 
 use crate::explore::trajectory::{fit, on_square, BODY_COLOURS};
 use crate::windows::inspector;
+use engine::inspector::ic_edit::PlainIc;
 
 /// An orbit of some length: its bodies move, so each arrow and each separation has a size.
 fn a_sample() -> engine::contract::sample::Sample {
@@ -608,65 +598,90 @@ fn circles(shapes: &[Shape]) -> Vec<(Pos2, f32, Color32, Color32)> {
 }
 
 /// Where pane 1 puts `p` under `gauge`: the bodies' bounds onto `[−1, 1]²`, turned by the angle, scaled by
-/// 0.6 × the scale, shifted by the boost along x.
+/// 0.5 × the scale, shifted by the boost along x.
 fn pane_point(rect: Rect, bounds: [f64; 4], gauge: (f64, f64, f64), p: [f64; 2]) -> Pos2 {
     let [x0, y0, x1, y1] = bounds;
     let x = 2.0 * (p[0] - x0) / (x1 - x0) - 1.0;
     let y = 2.0 * (p[1] - y0) / (y1 - y0) - 1.0;
     let (sa, ca) = gauge.0.to_radians().sin_cos();
     let (x, y) = (x * ca - y * sa, x * sa + y * ca);
-    on_square(rect, [x * gauge.1 * 0.6 + gauge.2, y * gauge.1 * 0.6])
+    on_square(rect, [x * gauge.1 * 0.5 + gauge.2, y * gauge.1 * 0.5])
 }
 
+/// Pane 1 as it is drawn for `sample`'s IC (its `z` decoded to plain bodies) with no pointer on it, the ring at the
+/// playhead's point `i`.
+pub(crate) fn ic_pane(
+    ui: &egui::Ui,
+    rect: Rect,
+    sample: &engine::contract::sample::Sample,
+    gauge: (f64, f64, f64),
+    i: usize,
+) {
+    use crate::windows::inspector::pane_ic;
+    let ic = PlainIc::of_latent(&sample.ic);
+    let canvas = pane_ic::Canvas::fitted(rect, &ic, gauge);
+    pane_ic::draw(ui, &canvas, &ic, &pane_ic::ghosts(&ic, sample, i));
+}
+
+/// Pass criteria for pane 1's drawing, written before the run: for each gauge, the bodies' discs are filled circles in
+/// the bodies' colours at the fitted points of the IC's positions, with radius `11 · ∛(m / m_max)`; the triangle joins
+/// them in the weak colour; each velocity handle is a ring of 5 in the body's colour at the arrow's tip, `r + a·v`, `a`
+/// the arrow scale written out here (0.7 of the fitted half-extent over the larger of the fastest body's speed and the
+/// canonical orbital speed); a ring of 5 for the playhead's ghost; and the labels read 1, 2, 3.
 #[test]
 fn mock_windows_drawn_the_ic_pane() {
     let sample = a_sample();
+    let ic = PlainIc::of_latent(&sample.ic);
     let rect = Rect::from_min_size(pos2(50.0, 60.0), vec2(160.0, 160.0));
-    let bounds = fit(&sample.bodies);
+    let bounds = fit(&[ic.r.to_vec()]);
+    let half = (bounds[2] - bounds[0]) / 2.0;
+    let speed = ic.v.iter().map(|v| v[0].hypot(v[1])).fold(0.0, f64::max);
+    let arrow = 0.7 * half / speed.max((1.0 / (2.0 * half)).sqrt());
+    let top = ic.m.iter().copied().fold(0.0, f64::max);
     let i = 7;
     for gauge in [
         (0.0, 1.0, 0.0),
         (90.0, 2.0, 0.1),
         (inspector::ROTATE_DEG, inspector::SCALE, inspector::BOOST),
     ] {
-        let shapes = painted(|ui| inspector::ic_pane(ui, rect, &sample, gauge, i));
+        let shapes = painted(|ui| ic_pane(ui, rect, &sample, gauge, i));
         let at = |p: [f64; 2]| pane_point(rect, bounds, gauge, p);
-        let starts: Vec<Pos2> = sample.bodies.iter().map(|b| at(b[0])).collect();
-        // The triangle of the starts, in the weak colour.
+        let starts: Vec<Pos2> = ic.r.iter().map(|r| at(*r)).collect();
         let weak = visuals().weak_text_color();
         let edges = segments(&shapes, weak);
-        assert_eq!(edges.len(), 3);
-        for (k, e) in edges.iter().enumerate() {
+        for k in 0..3 {
             assert!(
-                close(e[0], starts[k]) && close(e[1], starts[(k + 1) % 3]),
-                "edge {k}"
+                edges
+                    .iter()
+                    .any(|e| close(e[0], starts[k]) && close(e[1], starts[(k + 1) % 3])),
+                "edge {k}, {gauge:?}"
             );
         }
         let round = circles(&shapes);
         for (b, colour) in BODY_COLOURS.iter().enumerate() {
-            let path = &sample.bodies[b];
-            // The velocity arrow: from the start, three times its step to the fifth point.
-            let (a, v) = (at(path[0]), at(path[4]));
-            assert!((v - a).length() > 1.0, "body {b} moves");
-            let arrow = segments(&shapes, *colour);
+            let tip = at([0, 1].map(|c| ic.r[b][c] + arrow * ic.v[b][c]));
+            let radius = 11.0 * (ic.m[b] / top).cbrt() as f32;
             assert!(
-                close(arrow[0][0], a) && close(arrow[0][1], a + (v - a) * 3.0),
-                "body {b}'s arrow, {gauge:?}"
+                round.iter().any(|c| close(c.0, starts[b])
+                    && (c.1 - radius).abs() < 1e-3
+                    && c.2 == *colour),
+                "disc {b}, {gauge:?}"
             );
-            // The body, filled, 8 across; the ghost at the playhead, a ring of 5.
+            assert!(
+                round.iter().any(|c| close(c.0, tip)
+                    && c.1 == 5.0
+                    && c.3 == *colour
+                    && c.2 == Color32::TRANSPARENT),
+                "handle {b}, {gauge:?}"
+            );
             assert!(
                 round
                     .iter()
-                    .any(|c| close(c.0, a) && c.1 == 8.0 && c.2 == *colour),
-                "body {b}"
+                    .filter(|c| c.1 == 5.0 && c.3 == *colour)
+                    .count()
+                    == 2,
+                "the handle and the ghost of body {b}"
             );
-            assert!(
-                round
-                    .iter()
-                    .any(|c| close(c.0, at(path[i])) && c.1 == 5.0 && c.3 == *colour),
-                "ghost {b}"
-            );
-            // Its label, the body's number as shown, 1-based (R-449): body 0 reads 1.
             assert!(
                 texts(&shapes)
                     .iter()
@@ -674,17 +689,21 @@ fn mock_windows_drawn_the_ic_pane() {
                 "label {}",
                 b + 1
             );
-            assert!(
-                !texts(&shapes).iter().any(|(t, _)| *t == "0"),
-                "a body labelled 0"
-            );
         }
+        assert!(
+            !texts(&shapes).iter().any(|(t, _)| *t == "0"),
+            "a body labelled 0"
+        );
     }
-    let shapes = painted(|ui| inspector::ic_pane(ui, rect, &sample, (0.0, 1.0, 0.0), i));
-    let first = segments(&shapes, BODY_COLOURS[0])[0][0];
-    rejects("pane 1 without its 0.6 margin", || {
+    let shapes = painted(|ui| ic_pane(ui, rect, &sample, (0.0, 1.0, 0.0), i));
+    let first = circles(&shapes)
+        .into_iter()
+        .find(|c| c.2 == BODY_COLOURS[0])
+        .expect("body 1's disc")
+        .0;
+    rejects("pane 1 without its 0.5 margin", || {
         let [x0, y0, x1, y1] = bounds;
-        let p = sample.bodies[0][0];
+        let p = ic.r[0];
         let full = on_square(
             rect,
             [
@@ -701,8 +720,9 @@ fn mock_windows_drawn_the_ic_pane() {
 #[test]
 fn mock_windows_drawn_the_gauge_ghost() {
     let sample = a_sample();
+    let ic = PlainIc::of_latent(&sample.ic);
     let rect = Rect::from_min_size(pos2(50.0, 60.0), vec2(160.0, 160.0));
-    let bounds = fit(&sample.bodies);
+    let bounds = fit(&[ic.r.to_vec()]);
     let faint = visuals()
         .weak_text_color()
         .gamma_multiply(inspector::GHOST_ALPHA);
@@ -710,12 +730,11 @@ fn mock_windows_drawn_the_gauge_ghost() {
         (0.0, 1.0, 0.0),
         (inspector::ROTATE_DEG, inspector::SCALE, inspector::BOOST),
     ] {
-        let shapes = painted(|ui| inspector::gauge_ghost(ui, rect, &sample, gauge));
-        let starts: Vec<Pos2> = sample
-            .bodies
-            .iter()
-            .map(|b| pane_point(rect, bounds, gauge, b[0]))
-            .collect();
+        let shapes = painted(|ui| inspector::gauge_ghost(ui, rect, &ic, gauge));
+        let starts: Vec<Pos2> =
+            ic.r.iter()
+                .map(|r| pane_point(rect, bounds, gauge, *r))
+                .collect();
         let edges = segments(&shapes, faint);
         assert_eq!(edges.len(), 3);
         for (k, e) in edges.iter().enumerate() {
@@ -736,14 +755,8 @@ fn mock_windows_drawn_the_gauge_ghost() {
             assert_eq!(ring.3, colour.gamma_multiply(inspector::GHOST_ALPHA));
         }
     }
-    // Under two bodies, no triangle: the rings alone.
-    let mut two = sample.clone();
-    two.bodies[2].clear();
-    let shapes = painted(|ui| inspector::gauge_ghost(ui, rect, &two, (0.0, 1.0, 0.0)));
-    assert!(segments(&shapes, faint).is_empty());
-    assert_eq!(circles(&shapes).len(), 2);
     rejects("the ghost at full strength", || {
-        let shapes = painted(|ui| inspector::gauge_ghost(ui, rect, &sample, (0.0, 1.0, 0.0)));
+        let shapes = painted(|ui| inspector::gauge_ghost(ui, rect, &ic, (0.0, 1.0, 0.0)));
         assert_eq!(circles(&shapes)[0].3, BODY_COLOURS[0])
     });
 }

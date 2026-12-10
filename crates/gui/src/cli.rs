@@ -67,7 +67,7 @@ pub mod real {
     use crate::settings::Store;
     use crate::shaders::Shaders;
     use crate::side::{EngineSide, RealSide};
-    use engine::field_service::FieldService;
+    use engine::tile::march::Threaded;
 
     /// What the binary says of a command the real engine does not run.
     pub fn unknown(command: &str) -> String {
@@ -94,11 +94,18 @@ pub mod real {
                 let forced = std::env::var(crate::device::CHECK_VAR).ok();
                 let (side, canvas, check) = match forced.as_deref() {
                     Some(value) => {
-                        let (side, canvas, check) = open_with(Arc::new(Cpu), Some(value))?;
+                        let (side, canvas, check) = open_with(chart_backend()?, Some(value))?;
                         (side, canvas, Some(check))
                     }
                     None => {
-                        let (side, canvas) = open_capture(&Cpu, size)?;
+                        let backend = chart_backend()?;
+                        let (side, canvas) = open_capture(backend.as_ref(), size, args.preset)?;
+                        // A step that edits the state asks for another field: the side follows the sim key.
+                        let side = if follows(&args.steps) {
+                            side.following(engine::tile::march::Threaded::new(backend))
+                        } else {
+                            side
+                        };
                         (side, canvas, None)
                     }
                 };
@@ -120,6 +127,7 @@ pub mod real {
                     ),
                     check.as_ref(),
                     args.light,
+                    size[0],
                     &args.steps,
                 )?;
                 capture::write(&shot, &args.out)
@@ -128,13 +136,33 @@ pub mod real {
         }
     }
 
-    /// The real side at its start state ([`start`]) over a blank canvas, following the tile through the field service
+    /// The real side at its start state ([`start`]) over a blank canvas, following the tiles through the threaded march
     /// on the CPU backend, and the device check's answer: what the app's window opens on. Nothing is computed here;
     /// the app's first frames compute the tile at the chosen resolution, after the device prompt's OK where there is
     /// one. [`crate::device::CHECK_VAR`] replaces the adapter's facts, for tests and screenshots.
     pub fn open() -> Result<(RealSide, Arc<RealCanvas>, Check), String> {
         let value = std::env::var(crate::device::CHECK_VAR).ok();
-        open_with(Arc::new(Cpu), value.as_deref())
+        open_with(chart_backend()?, value.as_deref())
+    }
+
+    /// The environment variable that names the chart the field is computed for: unset or `latent`, the plane's own
+    /// chart; `area_perimeter`, the CPU batch chart of a triangle's area and perimeter.
+    pub const CHART_VAR: &str = "PRIN_CHART";
+
+    /// The field backend `CHART_VAR` names.
+    pub fn chart_backend() -> Result<Arc<dyn FieldBackend>, String> {
+        backend_named(std::env::var(CHART_VAR).as_deref().unwrap_or(""))
+    }
+
+    /// The field backend for the chart `name`.
+    pub fn backend_named(name: &str) -> Result<Arc<dyn FieldBackend>, String> {
+        match name {
+            "" | "latent" => Ok(Arc::new(Cpu)),
+            "area_perimeter" => Ok(Arc::new(engine::chart_batch::Backend::area_perimeter())),
+            other => Err(format!(
+                "gui: no chart `{other}` in {CHART_VAR}; the charts are latent, area_perimeter"
+            )),
+        }
     }
 
     /// [`open`] with the field computed on `backend` and the facts' override `value`.
@@ -147,9 +175,14 @@ pub mod real {
         let check = crate::device::check(crate::device::facts_for(value, real)?.as_ref());
         let (sim, render) = start();
         let canvas = Arc::new(RealCanvas::on(context, crate::real::blank()));
-        let side = RealSide::with_canvas(sim, render, canvas.clone())
-            .following(FieldService::new(backend));
+        let side =
+            RealSide::with_canvas(sim, render, canvas.clone()).following(Threaded::new(backend));
         Ok((side, canvas, check))
+    }
+
+    /// Whether a real capture follows the sim key through the field service: only when a step can edit it.
+    pub(crate) fn follows(steps: &[capture::Step]) -> bool {
+        steps.iter().any(capture::Step::edits)
     }
 
     /// The real side the capture shoots: at the capture's view ([`capture_view`]), not the start state, its field of
@@ -157,8 +190,16 @@ pub mod real {
     pub fn open_capture(
         backend: &dyn FieldBackend,
         size: [usize; 2],
+        preset: Option<engine::outcome_presets::Preset>,
     ) -> Result<(RealSide, Arc<RealCanvas>), String> {
-        open_at(capture_view(), backend, size)
+        let (mut sim, mut render) = capture_view();
+        if let Some(preset) = preset {
+            for field in preset.edits(&sim) {
+                engine::contract::store::write_sim(&mut sim, field);
+            }
+            render.stain_graph = engine::presets::outcome_t_end().map_err(|e| e.to_string())?;
+        }
+        open_at((sim, render), backend, size)
     }
 
     /// The real side at the state `(sim, render)`, the field of `sim` at `size` samples computed through `backend`,

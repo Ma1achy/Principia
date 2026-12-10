@@ -1,11 +1,11 @@
 //! The chart as a saved record holds it: a built-in chart by its id, any other chart by its full definition, and the
-//! per-edge kinds the view asks for. `SimConfig` names no chart, so the ViewState record and the embedded image record
-//! carry this beside it.
+//! per-edge kinds the view asks for. `SimConfig` names only the latent chart or the third-body plane and its masses (`ChartId`), so the ViewState record
+//! and the embedded image record carry this beside it.
 //!
 //! **What is a definition.** A saved chart (Save view as chart, curved slices included), a blend of two views and a
 //! Chart builder chart (`chart_authoring::registry::ChartSpec`: its axes, warps, extensions, holds, pair map,
 //! constraints, slice, and the computed axes, `Primitive::Typed`). The latent chart and a registry chart are built in:
-//! the id and `SimConfig`'s chart params name them.
+//! the id and `SimConfig`'s chart params (a third-body plane's masses among them) name them.
 //!
 //! **The serialisation.** The plan is unclear here; chose the engine's own frame-record text (`path::record`: JSON,
 //! the saved chart's words and every other float written as the hex of its IEEE bits) for the definitions, not the

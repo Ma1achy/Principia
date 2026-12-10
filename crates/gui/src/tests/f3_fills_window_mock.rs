@@ -1292,6 +1292,61 @@ mod f3_placement {
         [r.min.x, r.min.y, r.max.x, r.max.y].map(|v| (v * PIXELS_PER_POINT).round() as usize)
     }
 
+    /// The horizon the Chart builder's quick render marches to.
+    const QUICK_HORIZON: f64 = crate::windows::chart_builder::quick_render::HORIZON;
+
+    /// The quick render's rect `corners` (fractional pixels, min and max) of the capture, shrunk by `inset`, against
+    /// `cells` (`grid` wide and high, `y` up) as the render draws them: nearest-sampled, a cell's colour its outcome's
+    /// palette entry. A blank cell shows the background and is not compared, nor is a pixel near a cell's edge, where
+    /// the rect's rounding to whole pixels decides the cell. Held to the same [`TOL`] and [`FLIPS`].
+    fn check_cells(
+        rgba: &[u8],
+        corners: [(f64, f64); 2],
+        inset: [usize; 4],
+        grid: [usize; 2],
+        cells: &[Option<engine::first_slice::Outcome>],
+        what: &str,
+    ) {
+        use crate::windows::chart_builder::quick_render::colour;
+        let ([x0, y0], [x1, y1]) = ([corners[0].0, corners[0].1], [corners[1].0, corners[1].1]);
+        let (lo, hi) = (
+            [x0.round() as usize, y0.round() as usize],
+            [x1.round() as usize, y1.round() as usize],
+        );
+        let (mut bad, mut compared) = (0, 0);
+        for y in lo[1] + inset[1]..hi[1] - inset[3] {
+            for x in lo[0] + inset[0]..hi[0] - inset[2] {
+                let u = (x as f64 + 0.5 - x0) / (x1 - x0) * grid[0] as f64;
+                let v = (y as f64 + 0.5 - y0) / (y1 - y0) * grid[1] as f64;
+                let edge = |t: f64| (t - t.round()).abs() < 0.2;
+                if edge(u) || edge(v) {
+                    continue;
+                }
+                let (col, row) = (u as usize, grid[1] - 1 - v as usize);
+                let Some(cell) = cells.get(row * grid[0] + col) else {
+                    continue;
+                };
+                if cell.is_none() {
+                    continue;
+                }
+                let want = colour(cell);
+                let a = px(rgba, x, y);
+                compared += 1;
+                if [want.r(), want.g(), want.b()]
+                    .iter()
+                    .enumerate()
+                    .any(|(c, w)| a[c].abs_diff(*w) > TOL)
+                {
+                    bad += 1;
+                }
+            }
+        }
+        assert!(
+            compared > 0 && bad * FLIPS <= compared,
+            "{what}: {bad} of {compared} pixels differ from the reference"
+        );
+    }
+
     /// The figure's placement, and a region flagged invalid past it, never reach the Chart builder's quick render or the
     /// Stain editor's preview, drawn in the same session after the figure: each is the field over its own viewport, as the
     /// canvas draws it alone (render_gui_spec §G7: "square, as the view"; Part II §1's preview of the figure).
@@ -1331,6 +1386,22 @@ mod f3_placement {
             settle(&mut h, &mut app);
         }
         assert!(in_view(&app), "the quick render never scrolled into view");
+        // The render is a CPU job off the UI thread: wait for it, then take the frame it is drawn in.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(240);
+        while std::time::Instant::now() < deadline {
+            if app.windows.chart.quick.texture().is_some() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            let _ = h.frame(&mut app, Vec::new());
+        }
+        let texture = app
+            .windows
+            .chart
+            .quick
+            .texture()
+            .expect("the quick render finished")
+            .size();
         let shot = render_frame(&canvas, &mut app, &mut h);
         let quick = app
             .windows
@@ -1343,9 +1414,12 @@ mod f3_placement {
             size[0] >= 32 && size[1] >= 32,
             "the quick render is {size:?}"
         );
-        // The reference: the engine side's canvas for the quick render, drawn alone over a viewport of its size.
-        let plain = app.side().canvas().expect("the mock's canvas");
-        let reference = offscreen(&canvas, size, &[(&*plain, [0, 0, size[0], size[1]])]);
+        // The reference: the same draft rendered alone on the engine, with no figure and no placement in the session.
+        let draft = &app.windows.chart;
+        let chart = engine::chart_preview::build(&draft.engine(), draft.around())
+            .expect("the draft builds");
+        let cells = engine::chart_preview::quick_render(&chart, texture, QUICK_HORIZON, &|| true)
+            .expect("the engine renders the draft");
         // Only the rows clear of the scroll area's bottom edge.
         let bottom = whole(frame)[3] - SCROLL_FADE;
         let mut inset = QUICK_INSET;
@@ -1354,15 +1428,24 @@ mod f3_placement {
             q[3] - inset[3] >= q[1] + 64,
             "fewer than 64 rows of the quick render in view"
         );
-        check_region(&shot.rgba, q, &reference, inset, "the quick render");
-        // Control: the figure's placed draw over the same viewport is another picture.
-        let placed = app
-            .side()
-            .figure(layout().placement())
-            .expect("the figure canvas");
-        let wrong = offscreen(&canvas, size, &[(&*placed, [0, 0, size[0], size[1]])]);
-        rejects("the placed figure as the quick render", || {
-            check_region(&shot.rgba, q, &wrong, inset, "placed")
+        let at = |x: f32, y: f32| ((x * PIXELS_PER_POINT) as f64, (y * PIXELS_PER_POINT) as f64);
+        let (min, max) = (at(quick.min.x, quick.min.y), at(quick.max.x, quick.max.y));
+        check_cells(
+            &shot.rgba,
+            [min, max],
+            inset,
+            texture,
+            &cells,
+            "the quick render",
+        );
+        // Control: the same cells with their rows reversed are another picture.
+        let mut flipped = Vec::new();
+        for row in cells.chunks(texture[0]).rev() {
+            flipped.extend_from_slice(row);
+        }
+        assert_ne!(cells, flipped, "the draft's picture is not row-symmetric");
+        rejects("the quick render's rows reversed", || {
+            check_cells(&shot.rgba, [min, max], inset, texture, &flipped, "reversed")
         });
         // The Stain editor's preview, after the placed figure was drawn hidden and shown.
         app.view.windows.open.clear();

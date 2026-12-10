@@ -92,18 +92,25 @@ pub fn at(value: f64, home: f64) -> bool {
     (value - home).abs() <= HOME_TOLERANCE
 }
 
-/// A chart with the home values its resets read: an active saved chart's, or, with none, the preset's that holds it.
+/// A chart with the home values its resets read: an active saved chart's, a Chart builder preset's, or, with neither, the
+/// built-in preset's that holds it.
 #[derive(Clone, Copy, Debug)]
 pub struct Charted<'a> {
     /// The state.
     pub sim: &'a SimConfig,
     /// The active saved chart.
     pub saved: Option<&'a SavedChart>,
+    /// The home values of a Chart builder preset the view is on, which a built-in preset's do not stand in for.
+    pub preset: Option<PresetHome>,
 }
 
 impl<'a> From<&'a SimConfig> for Charted<'a> {
     fn from(sim: &'a SimConfig) -> Self {
-        Self { sim, saved: None }
+        Self {
+            sim,
+            saved: None,
+            preset: None,
+        }
     }
 }
 
@@ -118,9 +125,10 @@ impl<'a> Active<'a> {
     /// The chart, if a preset holds it (K3) or it is a saved one.
     fn of(at: Charted<'a>) -> Option<Self> {
         let view = View::read(at.sim);
-        let home = match at.saved {
-            Some(chart) => chart.home(),
-            None => PRESET_HOMES[view.preset?],
+        let home = match (at.saved, at.preset) {
+            (Some(chart), _) => chart.home(),
+            (None, Some(home)) => home,
+            (None, None) => PRESET_HOMES[view.preset?],
         };
         Some(Self {
             view,

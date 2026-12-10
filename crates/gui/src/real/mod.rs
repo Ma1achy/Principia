@@ -1,17 +1,15 @@
 //! The real engine's figure: the field `engine::field` computes, its samples' stored records uploaded and drawn
 //! through the stain graph (`engine::contract::stain::view::StainView`) into the figure's rect at the placement the app
 //! gives, as the mock's canvas draws its stand-in. The canvas draws the latest payload set on it
-//! ([`RealCanvas::set_payload`]): `RealSide` hands the engine's field service the tile's sim key and texel resolution
-//! each frame and sets the field it delivers, drawn nearest-sampled into the tile's rectangle of the figure
+//! ([`RealCanvas::set_payload`]): `RealSide` plans the tiles each frame, asks its source for those it does not hold
+//! and sets the field they deliver, drawn nearest-sampled into the tile's rectangle of the figure
 //! ([`RealCanvas::set_placement`]), so a texel shows as a texel; nothing here decides when to recompute, and
 //! nothing does when the stain changes: an edit of the graph draws the same records another way. `field.wgsl` draws
 //! the outcome palette's image of a field with no stain, what the tests hold the outcome stain's picture to.
 
 pub mod hover;
-pub mod progress;
-pub mod source;
+pub mod paced;
 pub mod stain;
-pub mod stepped;
 pub mod tile;
 pub mod web;
 
@@ -146,11 +144,6 @@ fn inputs(read: &[f32; 2], counts: [u32; 2], ic: &[u8]) -> FrameInputs {
 }
 
 impl Payload {
-    /// What the field service delivered, as the canvas draws it.
-    pub fn of_frame(frame: engine::field_service::Frame) -> Result<Self, String> {
-        Self::of_body(frame.body)
-    }
-
     /// What a body of samples is as the canvas draws it.
     pub fn of_body(body: engine::field_service::Body) -> Result<Self, String> {
         use engine::field_service::Body;

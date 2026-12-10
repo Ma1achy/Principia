@@ -16,13 +16,16 @@ pub mod direction_label;
 pub mod footer;
 
 pub mod hover_label;
+pub mod landmarks;
 pub mod legend;
 pub mod lines;
 pub mod lock;
 pub mod manifold_view;
 pub mod overlays_menu;
+pub mod points;
 pub mod tile_overlay;
 pub mod time;
+pub mod time_mode;
 pub mod top_bar;
 pub mod trace_draw;
 pub mod trajectory;

@@ -10,13 +10,14 @@
 //!   taken in their precise forms: fast-math off. It is loaded through wgpu's passthrough, for this compute pipeline
 //!   only. Vertex and fragment pipelines, the display, keep wgpu's own path, and may keep fast-math on.
 //! - **Metal, setting on:** wgpu's own path, which compiles with fast-math on.
-//! - **Vulkan:** wgpu's own path, which compiles without fast-math and offers no switch, so off is that path, and on
-//!   compiles the same way: the compute stage is compiled off whatever the setting, and the session header records
-//!   both (telemetry §5).
+//! - **Vulkan, setting off:** Vulkan's division is allowed 2.5 ulp and the compile offers no switch, so the module is
+//!   rewritten first, each f32 division replaced by a correctly rounded one ([`division`]), and wgpu's own path
+//!   builds the result.
+//! - **Vulkan, setting on:** wgpu's own path on the module as it is: the driver's own division.
 //! - **DX12, setting off:** wgpu compiles HLSL with FXC or DXC, whichever it finds, with language strictness and no
 //!   IEEE strictness, and has no switch for it (its flags are fixed, for a WGSL module and an HLSL passthrough alike).
-//!   So the module is translated to HLSL here, with naga, compiled with FXC under IEEE strictness (the [`hlsl`]
-//!   module), and the bytecode loaded through wgpu's passthrough, for this compute pipeline only.
+//!   So the module is translated to HLSL here, with naga, compiled with DXC (shader model 6.0) under IEEE strictness
+//!   (the [`hlsl`] module), and the signed DXIL loaded through wgpu's passthrough, for this compute pipeline only.
 //! - **DX12, setting on:** wgpu's own path, whose compile is the relaxed one.
 //!
 //! [`compiled_modes`] states the same per backend, for a driver whose compile is measured; [`recorded_modes`] is what
@@ -33,6 +34,7 @@ use std::fmt;
 
 use naga::back::msl;
 
+mod division;
 mod hlsl;
 
 use crate::contract::fast_math::{CompiledModes, FastMath, StageMode};
@@ -108,10 +110,11 @@ pub fn recorded_modes(api: Api, name: &str, setting: FastMath) -> Option<(Compil
 /// [`pipeline`] does for the compute stage, and what wgpu's own path does for the display stages
 /// (telemetry §5). `None` for a session that opens no GPU. On Metal, compute follows the setting and the display
 /// stages compile with fast-math on (wgpu's default); on DX12, the same: compute follows the setting, and the display
-/// stages compile with wgpu's flags, which are not IEEE-strict, so on; on Vulkan, every stage compiles off; on a
-/// backend that gives no fast-math control and doesn't say, each is unknown. DX12's `On` says
-/// the compile is wgpu's, without the IEEE flag; it is not a measurement that the compiler reassociates. The Vulkan row holds for a driver on
-/// [`MEASURED`]; [`recorded_modes`] is the header's.
+/// stages compile with wgpu's flags, which are not IEEE-strict, so on; on Vulkan, the same: compute follows the setting (off is
+/// the rewrite with correctly rounded divisions) and the display stages are wgpu's, on; on a backend that gives no
+/// fast-math control and doesn't say, each is unknown. DX12's `On` says
+/// the compile is wgpu's, without the IEEE flag; it is not a measurement that the compiler reassociates. A driver's "off" is recorded
+/// only for one on [`MEASURED`]; [`recorded_modes`] is the header's.
 pub fn compiled_modes(api: Api, setting: FastMath) -> Option<CompiledModes> {
     let all = |mode| CompiledModes {
         compute: mode,
@@ -128,7 +131,14 @@ pub fn compiled_modes(api: Api, setting: FastMath) -> Option<CompiledModes> {
             vertex: StageMode::On,
             fragment: StageMode::On,
         }),
-        Api::Vulkan => Some(all(StageMode::Off)),
+        Api::Vulkan => Some(CompiledModes {
+            compute: match setting {
+                FastMath::Off => StageMode::Off,
+                FastMath::On => StageMode::On,
+            },
+            vertex: StageMode::On,
+            fragment: StageMode::On,
+        }),
         Api::Webgpu => Some(all(StageMode::Unknown)),
     }
 }
@@ -175,6 +185,8 @@ enum Path {
     Passthrough,
     Hlsl,
     Wgpu,
+    /// wgpu's own path on the module with its f32 divisions replaced by correctly rounded ones ([`division`]).
+    Strict,
 }
 
 /// The path for `setting` on `backend`, and the compute stage's mode as compiled; an error on a backend with no path
@@ -194,6 +206,7 @@ fn path(backend: wgpu::Backend, setting: FastMath) -> Result<(Path, StageMode), 
     let path = match (api, setting) {
         (Api::Metal, FastMath::Off) => Path::Passthrough,
         (Api::Dx12, FastMath::Off) => Path::Hlsl,
+        (Api::Vulkan, FastMath::Off) => Path::Strict,
         _ => Path::Wgpu,
     };
     Ok((path, mode))
@@ -426,6 +439,19 @@ fn size_words(
         .collect()
 }
 
+/// `buffer` bound at its own size, not as "the rest of the buffer": DX12 pads a buffer that can be a uniform up to 256
+/// bytes, and an unsized binding is the padded size, so the shader's `arrayLength` would read the padding as elements.
+fn whole(buffer: &wgpu::Buffer) -> wgpu::BindingResource<'_> {
+    match wgpu::BufferSize::new(buffer.size()) {
+        Some(size) => wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+            buffer,
+            offset: 0,
+            size: Some(size),
+        }),
+        None => buffer.as_entire_binding(),
+    }
+}
+
 /// The runtime-sized buffers' sizes, for the passthrough path: its own bind group, after the module's, holding one
 /// uniform buffer of one u32 per runtime-sized global, in declaration order.
 struct Sizes {
@@ -492,10 +518,13 @@ pub fn pipeline(
         Path::Passthrough => Some(Native::Msl(passthrough_msl(&module, &info, entry, &iface)?)),
         Path::Hlsl => {
             let (source, name) = hlsl::hlsl_source(&module, &info, entry, &iface)?;
-            Some(Native::Dxbc(hlsl::compile(&source, &name)?, name))
+            Some(Native::Dxil(hlsl::compile(&source, &name)?, name))
         }
-        Path::Wgpu => None,
+        Path::Wgpu | Path::Strict => None,
     };
+    let strict = (path == Path::Strict)
+        .then(|| division::strict_divisions(wgsl))
+        .transpose()?;
     let groups = iface.groups();
     let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
     let layouts: Vec<wgpu::BindGroupLayout> = groups
@@ -526,7 +555,16 @@ pub fn pipeline(
         immediate_size: 0,
     });
     let (shader_module, entry_point) = match native {
-        None => (validated, entry.to_owned()),
+        None => match strict {
+            None => (validated, entry.to_owned()),
+            Some(strict) => {
+                let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                    label: Some(label),
+                    source: wgpu::ShaderSource::Naga(std::borrow::Cow::Owned(strict.module)),
+                });
+                (module, entry.to_owned())
+            }
+        },
         Some(Native::Msl((msl, name))) => {
             let descriptor = passthrough_descriptor(label, msl, &name, iface.workgroup_size);
             // SAFETY: the MSL is naga's translation of the module wgpu validates above, its buffers at the indices
@@ -534,9 +572,9 @@ pub fn pipeline(
             let module = unsafe { device.create_shader_module_passthrough(descriptor) };
             (module, name)
         }
-        Some(Native::Dxbc(bytes, name)) => {
+        Some(Native::Dxil(bytes, name)) => {
             let descriptor = dxbc_descriptor(label, bytes, &name, iface.workgroup_size);
-            // SAFETY: the bytecode is FXC's compile of naga's translation of the module wgpu validates above, its
+            // SAFETY: the bytecode is DXC's compile of naga's translation of the module wgpu validates above, its
             // buffers at the registers wgpu's root signature gives them; nothing else is passed through.
             let module = unsafe { device.create_shader_module_passthrough(descriptor) };
             (module, name)
@@ -568,7 +606,7 @@ type PassthroughDescriptor<'a> = wgpu::ShaderModuleDescriptorPassthrough<'a>;
 /// A module's native code for the passthrough: MSL and its entry point's name, or shader bytecode and its name.
 enum Native {
     Msl((String, String)),
-    Dxbc(Vec<u8>, String),
+    Dxil(Vec<u8>, String),
 }
 
 /// The passthrough module of `msl`, labelled `label`, its one entry point `name` with its workgroup size: MSL alone,
@@ -593,7 +631,7 @@ fn passthrough_descriptor<'a>(
 }
 
 /// The passthrough module of `bytecode`, labelled `label`, its one entry point `name` with its workgroup size:
-/// shader bytecode alone, for DX12 (wgpu's `dxil` field takes it untouched, DXBC from FXC included).
+/// shader bytecode (a DXBC container) alone, for DX12 (wgpu's `dxil` field takes it untouched).
 fn dxbc_descriptor<'a>(
     label: &'a str,
     bytecode: Vec<u8>,
@@ -661,7 +699,7 @@ impl ComputeKernel {
                 .zip(given.iter())
                 .map(|(b, buffer)| wgpu::BindGroupEntry {
                     binding: b.binding,
-                    resource: buffer.as_entire_binding(),
+                    resource: whole(buffer),
                 })
                 .collect();
             groups.push(device.create_bind_group(&wgpu::BindGroupDescriptor {

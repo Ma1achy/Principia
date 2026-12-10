@@ -106,6 +106,24 @@ pub struct GuiSurface {
     /// The steps played before the capture, in order.
     #[serde(default)]
     pub steps: Vec<GuiStep>,
+    /// The engine the app runs on: the mock unless the case says `real`.
+    #[serde(default)]
+    pub engine: GuiEngine,
+    /// The real engine's tile resolution `N` (a field of `N × N` samples); the app's own when absent. The mock has
+    /// none.
+    #[serde(default)]
+    pub tile: Option<u32>,
+}
+
+/// The engine a `gui` case runs the app on.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GuiEngine {
+    /// The mock engine: `--features mock`.
+    #[default]
+    Mock,
+    /// The real engine: the app as it runs by default.
+    Real,
 }
 
 /// The one kind of an object surface.
@@ -190,6 +208,12 @@ pub enum GuiStep {
     RunQualityHigh,
     /// Open the Run window with `E` typed, which switches the quality to Custom.
     RunEditE,
+    /// The Inspector on the pinned IC, pane 1 as the pixel gives it.
+    InspectorPane1,
+    /// The Inspector's pane 1 at 10⁴ times the size.
+    InspectorFitLarge,
+    /// The Inspector's pane 1 at 10⁻⁴ times the size.
+    InspectorFitSmall,
 }
 
 impl GuiStep {
@@ -230,6 +254,9 @@ impl GuiStep {
             GuiStep::OpenPalette => "open_palette",
             GuiStep::RunQualityHigh => "run_quality_high",
             GuiStep::RunEditE => "run_edit_e",
+            GuiStep::InspectorPane1 => "inspector_pane1",
+            GuiStep::InspectorFitLarge => "inspector_fit_large",
+            GuiStep::InspectorFitSmall => "inspector_fit_small",
         }
     }
 }
@@ -523,8 +550,8 @@ pub struct GuiCapture {
     pub clipped: Vec<String>,
 }
 
-/// The command that captures `gui` into `out`: gui's headless capture mode on the mock, through the cargo running
-/// xtask, on xtask's own workspace.
+/// The command that captures `gui` into `out`: gui's headless capture mode on the engine the case names (the mock
+/// unless it says `real`), through the cargo running xtask, on xtask's own workspace.
 pub fn capture_command(gui: &GuiSurface, out: &Path) -> Command {
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join("../Cargo.toml");
     let steps: Vec<&str> = gui.steps.iter().map(|s| s.name()).collect();
@@ -532,16 +559,15 @@ pub fn capture_command(gui: &GuiSurface, out: &Path) -> Command {
     command
         .args(["run", "--quiet", "--manifest-path"])
         .arg(manifest)
-        .args([
-            "-p",
-            "gui",
-            "--features",
-            "mock",
-            "--",
-            "capture",
-            "--screen",
-        ])
-        .arg(&gui.screen)
+        .args(["-p", "gui"]);
+    if gui.engine == GuiEngine::Mock {
+        command.args(["--features", "mock"]);
+    }
+    command.args(["--", "capture", "--screen"]).arg(&gui.screen);
+    if let Some(tile) = gui.tile {
+        command.arg("--tile").arg(tile.to_string());
+    }
+    command
         .arg("--steps")
         .arg(steps.join(","))
         .arg("--out")

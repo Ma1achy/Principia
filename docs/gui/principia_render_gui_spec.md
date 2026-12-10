@@ -207,7 +207,8 @@ TASK-M8-54), and until that lands does not fade and its settings say so (*was:* 
 RQ-522, its metric on `z`, which RQ-341's ruling, R-550, leaves open; *was:* "waits on RQ-341")"); a trace's tick labels win
 over contour labels; class edges are a Lines preset; a new contour set takes Screen contour, smart ink opt-in.
 In the keyboard tree the lines entries are Overlays ▾'s own, after its toggles; the contour-set editor and the style library are windows (§G5), their sections reached with
-Tab. On the mock, which has no line system, the lines groups of Overlays ▾ are shown
+Tab. A chart may add lines of its own to the menu: the free-fall plane lists its landmarks and its equator (`η = 0`)
+under their own heading, on that chart only. On the mock, which has no line system, the lines groups of Overlays ▾ are shown
 dimmed, their count 0, the tooltip saying the line system draws on the real engine.
 
 **Trace settings (R-538).** The **`Trace…`** window (§G5) holds every trace setting, the Trajectory panel's Trace
@@ -611,6 +612,20 @@ badge, a fallback note or "Picture missing…".
   progressively, the scrubber's hover tip saying so. It is not instant, and its progress shows ("refining · 72%"). The scrubber sets the display time and never replays
   stored frames; the export contract's "no scrub" applies to exported animations only (R-66). While the scrubber is
   dragged the display time follows the drag every frame, the whole drag one undo entry (R-458).
+- **Time on a time-axis chart (`principia_chart_composition.md` § 19).** Time is the last coordinate of every map, and a
+  time-axis chart is a view with one screen axis tilted 90° toward time (`engine::time_coordinate::TimedPlane`); there is
+  no chart-mode arm. While the chart has one, the playhead stops being a control and becomes that axis. Play, step, the
+  scrubber, speed and their keys are dimmed, shown and never removed, each with the reason "time-axis chart: time is the
+  vertical axis" (the horizontal axis where time is there) beside the control, never over the figure; the controls keep their
+  places in the keyboard order. `RenderState`'s playhead is not written, so leaving restores it
+  exactly: the transport stops on entry and stays paused on leaving, and the trace's own clock stops with it. Entering
+  and leaving are chart changes, one undo entry each, held in `RenderState.time_axis`; a pan or zoom along time is
+  navigation, sent with no history, and raising or lowering `T` moves the axis's top with it. The header strip carries the badge `Time axis · t 0.5–13 · playhead held at 7.20`,
+  so a frozen playhead never reads as a fault, and its horizon item reads `t 0.5–13`. The hover readout's first line
+  gains `t = 7.21`, the real boundary time the row reads; a click pins, and **Open full viewer…** and the IC Inspector
+  open at that `t`. The axis's ticks are the computed axes' round values in canonical time units (a `gauge` paper time is
+  not offered; where `ℓ` moves the axis carries `paper scale differs`); zoom stops at one boundary, reading "one
+  boundary: Δ_sync".
 - **Listen in the band (R-541 G7).** The band is **Compass · Time · Legend**, 196 px high by default, the Compass at
   the left panel's width and the Legend 360 px by default (R-462's splitters, each height remembered; R-556, RQ-463 (a)). Listen
   adds to the Time column and nothing else:
@@ -889,7 +904,12 @@ R-404's `Pan` step and + / − zoom by its `ZoomLog2` step, and on the sphere th
 and + / − zoom; the unwrapped view, while shown in the sphere's place, is that element and takes the real-space view's
 keys (R-453, D6). Compass — in interaction mode, arrows tilt in tilt mode and move the slice along the
 plane's normal in slice mode, Shift ×10 and Alt ×0.1 as everywhere (R-409; there is no orbit, and no separate fine
-step). Time — Space plays; ← → step, in interaction mode on its scrubber (applied per R-369, R-409 F1); with sound on, Enter
+step). **On a time-axis chart** (§G2): Space does nothing and posts the reason to the footer once per press (a held key's
+repeats post none); ← → on Time do nothing, the same; the Figure's arrows pan the IC along the IC axis and time along the
+time axis, Shift ×10 and Alt ×0.1; **+ / −** zoom the IC axis and **Ctrl + / −** zoom time (egui's own Ctrl + / − UI zoom
+stands aside while the chart is a time axis; the figure's plain + / − ignore Ctrl); the compass's tilt arrows move `τ₁`
+only, the time axis's own doing nothing, with the reason "time is not tiltable here". K locks `(IC, t)`.
+Time — Space plays; ← → step, in interaction mode on its scrubber (applied per R-369, R-409 F1); with sound on, Enter
 reaches the `♪ strip ⏶` (`⏷` while expanded) and, expanded, its `Listen…` after the scrubber (R-541 G7; gui review
 5595359543 of PR #267, G2; applied per R-369). Legend is
 read-only.
@@ -1019,6 +1039,9 @@ right-click → lock here) recentres the view on that point and marks it with a 
   the anchor. The lock flag, the anchor and the excursion `δ` are `SimConfig` — lock is chart construction, so locking and unlocking
   are undoable (R-69; gui_state_contract §2); the lock itself edits no view field (R-866), and centring on the pin is a
   `SetField` on `z₀`. *Was (before R-866):* "recentring is a `SetField` on `z₀`".
+- **On a time-axis chart** the anchor is `(IC, t)`, `t` outside the sim key: the badge reads `locked · IC ξ 0.214 η 0.30
+  · t 7.20`, the gold reticle at that pixel, and **open in Inspector** opens the IC at that `t`. Morphing to an IC-only
+  chart slides: the lock keeps the IC, drops `t`, and the badge says so (`t dropped, playhead restored at 7.20`).
 - **Still works:** tilt, rotation, zoom and chart changes all turn about the pin.
 - **Unlocking:** the view as it stands becomes the new free start.
 - **The point:** affine charts compute `z_locked = z₀ + (2s−1)q₁ + (2t−1)q₂` directly (chart_decoder_contract Part 3, the
@@ -1140,6 +1163,9 @@ either file as schema v1 or v2 (R-534; *was:* "as schema v1").
 
 ### Export & share
 
+On a time-axis chart the export block gains `time_axis: { ic_axis, t_lo, t_hi, warp, rows }` beside `range_policy: frozen`
+(a time axis takes one colour window over all its rows; per-frame is refused).
+
 - **Image:** size (multiples of the view), format; **embed the view (pxpack)**, and optionally **the stain's WGSL**. The
   picture carries its own settings, so opening it recreates the view exactly (§G9).
   **What an image export fixes (R-581 to R-583; `principia_export_details.md`).** Every measured colour window is frozen
@@ -1222,6 +1248,11 @@ The display stage stays global and outside the pipeline (Part II §12). This win
 corpus's top display bar (R-67).
 
 ### Run — from the top bar
+
+On a time-axis chart the Integration section's horizon row gains the axis's range: `T_horizon` stays the top of the axis,
+beside the window `t_lo`, `t_hi ≤ T` and the warp (linear or log; log needs `t_lo` at one boundary or later). Integration
+still starts at `t = 0`; the strip's horizon item reads `t 0.5–13`. Regularised, one boundary is `Δ_sync`, the finest row;
+unregularised, past 65.535 the macro-step changes and raising `T` there is a new run.
 
 Rarely changed, so it lives in a window, not on the page. Every field is a `SimConfig` field (gui_state_contract §2).
 The window is titled "Run". **Its text is labels and values only:** no captions or explanatory lines; a few words
@@ -1441,12 +1472,19 @@ drawn on the edge when it has left (board 6)".
   `|q|`), physical quantity (energy, `L_z`, virial ratio, mass ratio…, with a range and what is **held fixed**, e.g. "z₀ along
   the other 7" — the kind-2 residual convention, chart_decoder_contract Part 3), or Burrau dimension (Euclid `(m, n)` → the
   primitive triple, and the neighbourhood swept, e.g. mass × momentum).
+- **Time, once per chart.** Time sits beside the kinds of either axis but is not a fifth kind (the four kinds map an axis
+  into `z`; time picks when to read): choosing it tilts that screen axis to 90° toward time. On the other axis it is dimmed
+  with "one time axis per chart". Its row shows the range, the warp and the rows, with the store's size at this tier
+  ("stored rows 1× ≈ 1.3 GB", 2× offered). Morphing to an IC-only chart is a slide, not a cut.
 - **Presets are saved pairs of axes and are editable:** Save, Duplicate, Delete. Each preset also carries the values
   the resets and Home read (§G2, R-466): a base point, a centre `(u, v)` and a window, defined by TASK-M6-45 (R-72,
   REQ-GUI-224); a saved preset stores them with its axes. Save of a chart within §G2's formulae, `q₁ = σ e_a`,
   `q₂ = σ e_b` on two latent coordinate axes, stores its `z₀` as the base point, so the centre its coordinates on the
-  axes, and its scale `σ` as the window, and that saved view is the preset's home view; any other chart's three values
-  are not yet defined (§G2, RQ-711). Duplicate copies the three. On the mock the presets are these, placeholder content (R-390), the real
+  axes, and its scale `σ` as the window, and that saved view is the preset's home view. Any other saved chart, a
+  physical or Burrau axis, a mix of components, or two scales, stores its whole saved triple `(z₀, q₁, q₂)` as its home
+  view: its base point is `z₀`, its centre the square's, its window 1, so the zoom row reads 1× at the saved view and
+  zoom is relative to what was saved. Duplicate copies the three, exactly. Save on a user preset whose axes were edited
+  writes over it; on a built-in one it adds a new preset. On the mock the presets are these, placeholder content, the real
   engine's being REQ-GUI-082's; at the decoder's default links, with `μ_max` in range and η_E off, each base point
   decodes to a system (chart_decoder_contract Part 4, R-570, R-597, R-598), the masses being `softmax(0, μ₁, μ₂)` with
   `μₖ = μ_max · tanh(z_μk)` and `M₀₁` above `ε_M01` (dd_decoder §3.1):
@@ -1459,6 +1497,15 @@ drawn on the edge when it has left (board 6)".
   | `z_μ1 × z_μ2` | 01_main.png's | `(0.333, 0.333)` | 1 |
   | `z_α × z_μ1` | 01_main.png's | `(0.180, 0.333)` | 1 |
   | `z_q3 × z_μ1` | 01_main.png's | `(0.312, 0.333)` | 1 |
+- **Where the builder's stores live.** All are the GUI's own, never in `SimConfig`, never undoable, and read back when
+  the next GUI starts. *Chart presets* and *saved charts* are in the GUI's settings file (`crate::settings`): the
+  user's saved pairs of axes after the six built-in ones, key `chart_presets`, each its two axes (kind, direction,
+  quantity and range, Euclid `(m, n)` and neighbourhood) and its home values, at most sixteen in all; and key
+  `saved_charts` (§G2's Save view as chart), the whole triple and the slice frame. A saved chart and a preset that stores
+  a whole triple read the same resets. *Your stains* (§11) are files in the stains folder beside your shaders', one per
+  stain, written as each change is made, at most 64 rows. *Warning suppression* (memory tiers §7) is a per-setting
+  choice to be kept in the settings file by the setting's id, so dismissing one risky choice silences no other; it is
+  not built yet.
 - **A preset may pin links (R-516).** Pinning is optional and off by default. **Pin the active links** is a toggle beside
   each entry in the preset selector (the builder's presets and the Saved group, §G2's Chart section) and beside each
   preset in this window's preset list (R-516 K2), reached from the keyboard as the entry's last control (§G3). A preset,
@@ -1577,6 +1624,9 @@ which belong to the decoder every chart passes through (R-478, W1;
 Explore's Trajectory panel (§G2); trajectory_viewing §4 says where each lives. The standalone IC Inspector tool is absorbed;
 its HTML (`docs/gui/reference/ic_inspector.html`) is prior art.
 
+- **On a time-axis chart** the Inspector opens on the column's IC, editable, with the state at the row's `t` read-only
+  ("State at t = 7.21"); an edit that leaves the chart's line is marked `off this chart`. The hover trace's marker moves
+  with the row, with no new run.
 - **Pane 1, the IC:** drag bodies 1, 2, 3 (internally 0, 1, 2; R-449) and their velocity arrows, with ghost markers at the playhead. **Right-click a
   body** for its properties popover (mass, position, velocity, momentum, distances, per-body share of P / L / E — all
   editable, in sync with dragging); each body's disc radius is ∝ ∛m (R-96; `ic_inspector_scratchpad.md`).
@@ -1711,6 +1761,10 @@ It is a real system, opened and read like any other; the label says only that it
 ## G9a. Sequence · Spotlights (no artboard; R-576 to R-578)
 
 ### Sequence — keyframed view animations (R-576, R-577)
+
+On a time-axis chart the Playhead lane is dimmed with "time-axis chart: time is the vertical axis" beside it, and a
+keyframe's playhead policy is disabled; its stored value is kept. A time axis morphs to an IC-only chart and back as any
+two views do.
 
 The screen that makes a keyframe spec (`principia_export_animation_contract.md` Part 3); the design is
 `docs/design/principia_sequence.md`.
@@ -2412,7 +2466,8 @@ confirmed at the M1 gate, R-433 and R-434: the grey `#4E4E4E`, 2 × 2 px dots of
   Production presets load editable.
 - The relation at load is one-way: preset → graph. Your stains (New, Rename, Save, Import, Export as
   `{format, version, name, graph}` JSON) are kept beside the shipped ones; Import and Export are the way a stain leaves or
-  enters the app.
+  enters the app. They are kept in the GUI's own store, never in the graph or `SimConfig` (§G7, "Where the builder's stores
+  live").
 - The locked Debug group is built from source and map nodes (a view with no node form is a built-in custom WGSL node);
   `stain_editor.md` §4e lists the presets and the views that must have a home.
 - **State map presets.** Classic shape colour (Shape n̂ → Site blend) and, on Chart position on any chart: Where, Graph

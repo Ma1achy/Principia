@@ -71,6 +71,8 @@ pub const CANCEL: ScopeId = "run_cancel";
 
 /// Foveation: the tiles under the pointer first, the periphery coarser while the camera moves.
 pub const FOVEATION: ScopeId = "run_foveation";
+/// Motion: a coarse cover only while the view moves.
+pub const MOTION: ScopeId = "run_motion";
 /// Tiles of hash colour after counted delays instead of the field.
 pub const STAND_IN: ScopeId = "run_stand_in";
 /// The focus's weight `w_f`, as the Tile section's selector offers it.
@@ -342,6 +344,8 @@ pub struct Draft {
     pub tile_n: usize,
     /// Foveation, on by default.
     pub foveation: bool,
+    /// A coarse cover only while the view moves, on by default.
+    pub motion: bool,
     /// The focus's weight `w_f`.
     pub focus_weight: f64,
     /// Tiles of hash colour instead of the field.
@@ -374,6 +378,7 @@ impl Default for Draft {
             quality: Quality::default(),
             tile_n: crate::real::TILE_N,
             foveation: true,
+            motion: true,
             focus_weight: 1.0,
             stand_in: false,
             progress: None,
@@ -442,6 +447,7 @@ pub fn register(tree: &mut ScopeTree) {
         add(TILE, Scope::control(id, label));
     }
     add(TILE, Scope::control(FOVEATION, "foveation"));
+    add(TILE, Scope::control(MOTION, "motion"));
     for (id, _, label) in FOCUS_WEIGHTS {
         add(TILE, Scope::control(id, label));
     }
@@ -588,6 +594,7 @@ pub fn activate(id: &str, draft: &mut Draft, horizon: &Horizon, edits: &mut Vec<
     } else {
         match id {
             FOVEATION => draft.foveation = !draft.foveation,
+            MOTION => draft.motion = !draft.motion,
             STAND_IN => draft.stand_in = !draft.stand_in,
             FAST_MATH => draft.fast_math = !draft.fast_math,
             STOP_ON_ESCAPE => {
@@ -749,6 +756,7 @@ pub fn show(
     keys: &mut Keys<'_>,
     draft: &mut Draft,
     horizon: &Horizon,
+    time_axis: Option<&crate::explore::time_mode::TimeAxis>,
     edits: &mut Vec<SetField>,
 ) {
     let dt = ui.input(|i| i.stable_dt).min(0.25);
@@ -757,7 +765,19 @@ pub fn show(
         ui.ctx().request_repaint();
     }
     section(ui, keys, INTEGRATION, "Integration", |ui, keys| {
-        integration(ui, keys, draft, horizon, edits)
+        integration(ui, keys, draft, horizon, edits);
+        // The horizon row of a time-axis chart: `T` stays the top of the axis, and the window and warp sit beside it.
+        if let Some(t) = time_axis {
+            ui.label(RichText::new(t.horizon_row()).monospace());
+            ui.label(
+                RichText::new(format!(
+                    "regularised: one boundary is Δ_sync, the finest row; strip reads {}",
+                    t.strip()
+                ))
+                .small()
+                .weak(),
+            );
+        }
     });
     section(ui, keys, ESCAPE, "Escape", |ui, keys| {
         if let Some(r) = selector(ui, keys, "rule", &ESCAPE_RULES, draft.escape.rule) {
@@ -786,6 +806,12 @@ pub fn show(
             draft.foveation = foveation;
         }
         keys.place(FOVEATION, &fovea);
+        let mut motion = draft.motion;
+        let moving = ui.add(Checkbox::new(&mut motion, "coarse cover in motion"));
+        if moving.changed() {
+            draft.motion = motion;
+        }
+        keys.place(MOTION, &moving);
         if let Some(w) = selector(ui, keys, "focus weight", &FOCUS_WEIGHTS, draft.focus_weight) {
             draft.focus_weight = w;
         }

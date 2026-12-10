@@ -1,0 +1,7 @@
+# ThirdBody: outcome histogram of 16 x 16 samples. To regenerate: crates/engine/tests/path_bitwise.rs (mod chart_pictures).
+# state detail samples
+bounded 0 188
+collision 0 32
+collision 1 32
+collision 2 4
+total 256

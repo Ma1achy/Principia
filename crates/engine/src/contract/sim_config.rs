@@ -53,11 +53,68 @@ pub struct SimConfig {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Chart {
+    /// Which chart the field decodes, and the parameters only that chart has.
+    pub id: ChartId,
     /// The window on a nonlinear chart's parameters; the affine chart reads `(z₀, q₁, q₂)` and not this.
     pub window: Window,
     /// The mapping of each axis, `[horizontal, vertical]`, `warped` by default (gui_state_contract §2); an axis that is
     /// not a physical quantity reads none, and holds the default.
     pub mapping: [Mapping; 2],
+    /// The angular momentum `L_z` the decode holds, in the canonical gauge (`Σm = I = G = 1`), where the chart leaves it
+    /// free (`kernel::chart::Chart::lz_hold`): each start is moved to the nearest one with this `L_z` (the rest start of
+    /// a chart becomes the rigid rotation). `None`, the default, holds nothing: a
+    /// key that holds nothing writes `null`, as every field is written. A chart with `L_z` as an axis refuses a hold
+    /// (`crate::chart_validate::validate_holds`).
+    pub lz_star: Option<f64>,
+}
+
+/// The chart the live field decodes (gui_state_contract §2, "chart id and params"), with the parameters that belong
+/// to that chart alone, so a latent key cannot carry a mass simplex's shape or masses.
+///
+/// Serialised `"latent"`, `{"invariant_le":{…}}`, `{"mass_simplex":{…}}` or `{"third_body":{"masses":[m₀,m₁,m₂]}}`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum ChartId {
+    /// The latent chart: its plane `(z₀, q₁, q₂)` is the view, and the window is the unit square.
+    #[default]
+    Latent,
+    /// The `(L_z, E)` chart over one frozen shape and mass pair: `window` is `(s, t)` in `[0, 1]²`.
+    InvariantLe {
+        /// The frozen configuration controls `(z_α, z_β)`.
+        z_cfg: [f64; 2],
+        /// The frozen mass controls `(z_μ₁, z_μ₂)`.
+        z_mass: [f64; 2],
+        /// `K_max`, the kinetic energy at `t = 1`.
+        k_max: f64,
+        /// `γ_K`, the warp's exponent.
+        gamma_k: f64,
+    },
+    /// The mass simplex at the Burrau shape `ν₀`, released at rest: `window` is `(u, v)` in `[0, 1]²`.
+    MassSimplex {
+        /// `ν₀ ∈ (0, 1)`.
+        nu0: f64,
+        /// `ε_m`, the interior buffer.
+        eps_m: f64,
+    },
+    /// The third-body plane `(ξ, η)` at rest (`q̄ = 0`): body 2's position with bodies 0 and 1 at `(∓½, 0)`, released
+    /// from rest, every start rescaled to `I = 1`; the free-fall plane. `window` is the `(ξ, η)` rectangle shown.
+    ThirdBody {
+        /// The masses, positive and summing to 1: one spelling per sim, so 3:4:5 and 6:8:10 are the same key
+        /// ([`ChartId::third_body`]).
+        masses: [f64; 3],
+    },
+}
+
+impl ChartId {
+    /// The third-body plane of the masses in the ratio `m`, normalised to sum 1; `None` for a mass that is not
+    /// positive and finite.
+    pub fn third_body(m: [f64; 3]) -> Option<Self> {
+        let sum = m[0] + m[1] + m[2];
+        let ok = m.iter().all(|x| x.is_finite() && *x > 0.0) && sum.is_finite();
+        ok.then(|| ChartId::ThirdBody {
+            masses: m.map(|x| x / sum),
+        })
+    }
 }
 
 /// How a physical-quantity axis maps `[0, 1]` onto its quantity (R-471 E1, E2; R-506): chart_reference §2.1's warp,

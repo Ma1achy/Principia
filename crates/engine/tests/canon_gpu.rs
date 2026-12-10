@@ -16,7 +16,7 @@
 //!   rotated `λ̃_y` is a rounding residue of either sign, subnormal residues included: the sweep's seam states and
 //!   states whose terms of the decision are exact, where both backends must read the axis. Every other test's
 //!   branches carry the case too (REQ-DEC-002).
-//! - `canonicaliser_scale_invariance`: 2000 generic states scaled by powers of two from `2^−60` to `2^60` and by
+//! - `canonicaliser_scale_invariance`: 2000 generic states and the free-fall plane's 2178 grid states scaled by powers of two from `2^−60` to `2^60` and by
 //!   `1e-8` to `1e18`: GPU-f32 leaves `λ̃_y` on CPU-f32's side and the f64 one at every scale, and its notices at a
 //!   power of two are those at `2⁰` (REQ-DEC-017).
 //! - `canonicaliser_hierarchy`: hierarchical collinear states, the inner pair `10⁻³` to `10⁻⁸` of the outer distance,
@@ -909,6 +909,32 @@ fn generic_seeded(n: usize, seed: u64) -> Vec<Ic<f64>> {
         .collect()
 }
 
+/// The free-fall plane's decoded states at equal masses and at 3:4:5 over a 33 × 33 grid of `[−1.5, 1.5]²`, at rest, so
+/// the scale arm also reads the states the free-fall field marches.
+fn free_fall_states() -> Vec<Ic<f64>> {
+    use kernel::chart::third_body::ThirdBody;
+    use kernel::chart::Chart;
+    let mut out = Vec::new();
+    for m in [[1.0; 3], [3.0, 4.0, 5.0]] {
+        let t: f64 = m.iter().sum();
+        for j in 0..33 {
+            for i in 0..33 {
+                let chart = ThirdBody {
+                    m: m.map(|x| x / t),
+                    q: [0.0; 4],
+                    centre: [-1.5 + 0.09375 * f64::from(i), -1.5 + 0.09375 * f64::from(j)],
+                    half: [0.0; 2],
+                };
+                out.push(chart.decode::<Defaults, f64>(0.5, 0.5).ic);
+            }
+        }
+    }
+    out
+}
+
+/// How many generic states lead the scale sweep; the free-fall states follow.
+const GENERIC_STATES: usize = 2000;
+
 /// The scales: powers of two near `1e±8`, `1e±9`, `1e±12` and `1e±18`, under which the f32 inputs scale exactly; and
 /// decimal ones, `1e-8`, `1e-9`, `1e-10`, `1e-12`, `1e16` and `1e18`, where the f32 inputs round anew.
 const POW2_SCALES: [i32; 8] = [-60, -40, -30, -27, 27, 30, 40, 60];
@@ -932,7 +958,8 @@ fn lower<R: LinkReal + IeeeBits>(x: &Ic<R>) -> bool {
 /// of the unscaled state; and, at the powers of two, its notices against GPU-f32's own at `2⁰`. The number with
 /// `λ̃_y < 0` at `2⁰`.
 fn check_scales(h: &GpuHarness, cpu: fn(&Ic<f32>) -> bool) -> usize {
-    let states = generic(2000);
+    let mut states = generic(GENERIC_STATES);
+    states.extend(free_fall_states());
     let truth: Vec<bool> = states.iter().map(lower).collect();
     let base = gpu(
         h,
@@ -957,11 +984,22 @@ fn check_scales(h: &GpuHarness, cpu: fn(&Ic<f32>) -> bool) -> usize {
                 "GPU-f32's side of λ̃_y at scale {name} is not the f64 one at state {j}"
             );
             if k.log2().fract() == 0.0 {
+                // The free-fall states sit at `I = 1`, where step 0 is skipped at `2⁰` and runs at every other power of
+                // two, so their `rescaled` notice (the word's first bit) is `k ≠ 1` by construction; the generic
+                // states are never at `I = 1`, so theirs is the same at every scale.
+                let from = if j >= GENERIC_STATES { 20 } else { 19 };
                 assert_eq!(
-                    bits(&g[j])[19..],
-                    bits(&base[j])[19..],
+                    bits(&g[j])[from..],
+                    bits(&base[j])[from..],
                     "GPU-f32's notices at scale {name} differ from 2⁰'s at state {j}"
                 );
+                if j >= GENERIC_STATES {
+                    assert_eq!(
+                        bits(&g[j])[19],
+                        u32::from(k != 1.0),
+                        "the free-fall state {j} at scale {name} has `rescaled` wrong"
+                    );
+                }
             }
         }
     }
@@ -972,12 +1010,13 @@ fn check_scales(h: &GpuHarness, cpu: fn(&Ic<f32>) -> bool) -> usize {
 fn canonicaliser_scale_invariance() {
     let h = harness();
     let below = check_scales(&h, lower);
+    let total = GENERIC_STATES + free_fall_states().len();
     assert!(
-        below > 0 && below < 2000,
-        "{below} of 2000 generic states with λ̃_y < 0, not both sides"
+        below > 0 && below < total,
+        "{below} of {total} generic and free-fall states with λ̃_y < 0, not both sides"
     );
     eprintln!(
-        "canonicaliser_scale_invariance: 2000 generic states, {below} with λ̃_y < 0; GPU-f32 leaves λ̃_y on the CPU's \
+        "canonicaliser_scale_invariance: {total} generic and free-fall states, {below} with λ̃_y < 0; GPU-f32 leaves λ̃_y on the CPU's \
          side and the f64 one at {} scales, 1e-8 and 1e-9 included",
         POW2_SCALES.len() + DECIMAL_SCALES.len()
     );

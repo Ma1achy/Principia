@@ -333,6 +333,17 @@ impl<A: Advance> March for Seam<'_, A> {
     }
 }
 
+/// Why a [`Journey::go_to`] call stopped.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Went {
+    /// The march has ended: its last grid point, a terminal, or the occupant's end.
+    Ended,
+    /// It stands on the grid point asked for, not ended there.
+    Until,
+    /// It took its count of steps.
+    Work,
+}
+
 /// A march through the seam that can stop between two counted steps and go on: [`Seam`]'s loop with its locals kept.
 /// A call to [`Journey::go`] takes `work` counted steps, at the most the step that reaches the count, and the calls
 /// concatenated are the one call with no bound, bit for bit: the loop is the same loop and its state is all here.
@@ -382,10 +393,26 @@ impl Journey {
         cadence: &mut C,
         work: u32,
     ) -> bool {
+        self.go_to::<A, C>(g, cadence, work, u32::MAX).0 == Went::Ended
+    }
+
+    /// [`Journey::go`] that also stops, between two steps, on grid point `until` where the march has not ended there:
+    /// the steps it took, and why it stopped. The loop is `go`'s, so calls that stop at different points and go on
+    /// are the one call with no bound, bit for bit.
+    pub fn go_to<A: Advance, C: Cadence<f32>>(
+        &mut self,
+        g: &Grid,
+        cadence: &mut C,
+        work: u32,
+        until: u32,
+    ) -> (Went, u32) {
         let mut used = 0u32;
         while self.k < g.steps && self.last == Reached::Target && !cadence.done() {
+            if self.k >= until {
+                return (Went::Until, used);
+            }
             if used >= work {
-                return false;
+                return (Went::Work, used);
             }
             // The substep law is asked once per grid step, where the step begins: a step resumed keeps its count.
             let params = self.pending.take().unwrap_or_else(|| AdvanceParams {
@@ -418,7 +445,7 @@ impl Journey {
             (self.s, self.geom) = (out.state, out.geom);
             if paused {
                 self.pending = Some(params);
-                return false;
+                return (Went::Work, used);
             }
             self.last = reached;
             if reached == Reached::Target {
@@ -428,7 +455,7 @@ impl Journey {
                 }
             }
         }
-        true
+        (Went::Ended, used)
     }
 
     /// How the march stands: [`Reached::Target`] only where it completed its grid.
@@ -531,7 +558,8 @@ pub enum Slot {
 
 impl Slot {
     /// Takes `work` counted steps under `tap`, settling the slot where its march ends; whether it is settled. A
-    /// settled slot is not marched again.
+    /// settled slot is not marched again. A slot in column mode is settled where it has no row left to stop on, and
+    /// is not finished: it is asked for more rows ([`Slot::want`]) and marched on.
     pub fn go(&mut self, work: u32, tap: &mut dyn Tap) -> bool {
         match self {
             Slot::Unstarted => false,
@@ -539,6 +567,9 @@ impl Slot {
             Slot::Marching(run) => {
                 if !run.go(work, tap) {
                     return false;
+                }
+                if run.is_column() {
+                    return true;
                 }
                 let Slot::Marching(run) = std::mem::replace(self, Slot::Unstarted) else {
                     unreachable!("the match arm is `Marching`");
@@ -549,9 +580,13 @@ impl Slot {
         }
     }
 
-    /// Whether the march has ended.
+    /// Whether the march has ended, or, in column mode, has no row left to stop on.
     pub fn settled(&self) -> bool {
-        matches!(self, Slot::Done(_))
+        match self {
+            Slot::Done(_) => true,
+            Slot::Marching(run) => run.idle(),
+            Slot::Unstarted => false,
+        }
     }
 
     /// The grid points the march has completed: the last boundary its record stands on; 0 before it begins.
@@ -559,6 +594,50 @@ impl Slot {
         match self {
             Slot::Marching(run) => run.boundary(),
             Slot::Unstarted | Slot::Done(_) => 0,
+        }
+    }
+
+    /// Puts a begun slot in column mode and asks for the record on each grid point of `rows`, ascending and distinct:
+    /// the march stops on each in turn, and what it stores there is what a march to that point stores
+    /// ([`Slot::take`]). A march to the grid's top is one run, so the rows are one column's: each of its rows is read
+    /// once, as the march passes it. A slot the dispatch-time label settled has the one record on every row.
+    pub fn want(&mut self, rows: &[u32]) -> Result<(), ColumnRefused> {
+        match self {
+            Slot::Unstarted => Err(ColumnRefused::NotMarching),
+            Slot::Marching(run) => run.want(rows),
+            Slot::Done(done) => {
+                if !rows.windows(2).all(|w| w[0] < w[1]) {
+                    return Err(ColumnRefused::Order);
+                }
+                let frozen = Frozen {
+                    sample: **done,
+                    rows: Rows {
+                        want: rows.iter().copied().collect(),
+                        taken: Vec::new(),
+                    },
+                };
+                *self = Slot::Marching(Box::new(frozen));
+                Ok(())
+            }
+        }
+    }
+
+    /// A begun march's top raised to `to`'s, which must be its grid with a higher top and nothing else changed (the
+    /// regularised occupants' grid never reads the horizon, and an unregularised one's does where `dt_macro` follows
+    /// it): the run goes on from where it stands, so the rows it takes after are the rows of the one march to the new
+    /// top, bit for bit. Refused as [`ColumnRefused::NewRun`] otherwise.
+    pub fn raise_top(&mut self, to: &Grid) -> Result<(), ColumnRefused> {
+        match self {
+            Slot::Marching(run) => run.raise_top(to),
+            Slot::Unstarted | Slot::Done(_) => Err(ColumnRefused::NotMarching),
+        }
+    }
+
+    /// The records a slot in column mode has taken, each on its grid point; none again.
+    pub fn take(&mut self) -> Vec<(u32, Sampled<Carried<f32>>)> {
+        match self {
+            Slot::Marching(run) => run.take(),
+            Slot::Unstarted | Slot::Done(_) => Vec::new(),
         }
     }
 
@@ -574,6 +653,55 @@ impl Slot {
     }
 }
 
+/// A sample the dispatch-time label settled, asked for rows: every row is its one record.
+struct Frozen {
+    sample: Sampled<Carried<f32>>,
+    rows: Rows,
+}
+
+impl Run for Frozen {
+    fn go(&mut self, _: u32, _: &mut dyn Tap) -> bool {
+        while let Some(row) = self.rows.want.pop_front() {
+            self.rows.taken.push((row, self.sample));
+        }
+        true
+    }
+
+    fn boundary(&self) -> u32 {
+        0
+    }
+
+    fn finish(self: Box<Self>) -> Sampled<Carried<f32>> {
+        self.sample
+    }
+
+    fn column(&mut self) {}
+
+    fn is_column(&self) -> bool {
+        true
+    }
+
+    fn want(&mut self, rows: &[u32]) -> Result<(), ColumnRefused> {
+        if !rows.windows(2).all(|w| w[0] < w[1]) {
+            return Err(ColumnRefused::Order);
+        }
+        self.rows.want = rows.iter().copied().collect();
+        Ok(())
+    }
+
+    fn idle(&self) -> bool {
+        self.rows.want.is_empty()
+    }
+
+    fn raise_top(&mut self, _: &Grid) -> Result<(), ColumnRefused> {
+        Ok(())
+    }
+
+    fn take(&mut self) -> Vec<(u32, Sampled<Carried<f32>>)> {
+        std::mem::take(&mut self.rows.taken)
+    }
+}
+
 /// A march in progress, behind the occupant and escape rule it was started with ([`start`]).
 pub trait Run: Send {
     /// Takes `work` counted steps under `tap`; whether the march has ended ([`Journey::go`]).
@@ -584,6 +712,50 @@ pub trait Run: Send {
 
     /// What the ended march stores.
     fn finish(self: Box<Self>) -> Sampled<Carried<f32>>;
+
+    /// Puts the march in column mode ([`Slot::want`]).
+    fn column(&mut self);
+
+    /// Whether the march is in column mode.
+    fn is_column(&self) -> bool;
+
+    /// Asks for the record on each grid point of `rows`, ascending and distinct, each not behind the march: a march
+    /// in column mode stops on them in turn.
+    fn want(&mut self, rows: &[u32]) -> Result<(), ColumnRefused>;
+
+    /// Whether a march in column mode has no row left to stop on.
+    fn idle(&self) -> bool;
+
+    /// The march's top raised to `to`'s, where `to` is this grid with a higher top and nothing else changed.
+    fn raise_top(&mut self, to: &Grid) -> Result<(), ColumnRefused>;
+
+    /// The records taken so far, each on its grid point, and none left to take again.
+    fn take(&mut self) -> Vec<(u32, Sampled<Carried<f32>>)>;
+}
+
+/// Why a row is refused.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ColumnRefused {
+    /// The rows are not ascending and distinct.
+    Order,
+    /// A row lies behind the grid point the march stands on: the march has gone past it, and keeps no history.
+    Behind { row: u32, at: u32 },
+    /// A row lies past the grid's last point, the march's top.
+    PastTop { row: u32, top: u32 },
+    /// The slot has not begun, or is not a march.
+    NotMarching,
+    /// The grid asked for is not this march's grid with a higher top: it steps on another quantum, its substep law is
+    /// another, or its top is lower. The march is not a part of the run that grid describes: a new run.
+    NewRun,
+}
+
+/// What a march in column mode asks for and has taken.
+#[derive(Clone, Debug, Default)]
+struct Rows {
+    /// The grid points still to stop on, ascending.
+    want: std::collections::VecDeque<u32>,
+    /// The records taken, in the order of the rows.
+    taken: Vec<(u32, Sampled<Carried<f32>>)>,
 }
 
 /// The sample `ic` begun as a slot under the occupant `A` over `grid` and the escape rule `rule`: the rule's type is
@@ -640,6 +812,8 @@ fn start_with<
                 walk: Journey::new(&live.state),
                 cadence,
                 boundaries: live.boundaries,
+                rows: None,
+                word,
                 occupant: core::marker::PhantomData,
             }))
         }
@@ -647,6 +821,7 @@ fn start_with<
 }
 
 /// The word's one element, owned: the crossing hook's index is always 0.
+#[derive(Clone)]
 struct OwnWord(FreeGroupWord);
 
 impl WordBuffer for OwnWord {
@@ -672,20 +847,90 @@ struct Marching<A, E> {
     walk: Journey,
     cadence: Cad<E>,
     boundaries: Boundaries,
+    /// `Some` in column mode.
+    rows: Option<Rows>,
+    /// The word's marched, so a record carries its own.
+    word: bool,
     occupant: core::marker::PhantomData<fn() -> A>,
 }
 
-impl<A: Advance, E: kernel::detect::escape_rule::EscapeRule<f32> + Send> Run for Marching<A, E> {
-    fn go(&mut self, work: u32, tap: &mut dyn Tap) -> bool {
+impl<A: Advance, E: kernel::detect::escape_rule::EscapeRule<f32> + Send> Marching<A, E> {
+    /// The march on to grid point `until` or `work` steps, whichever is first, or its end ([`Journey::go_to`]).
+    fn advance_to(&mut self, until: u32, work: u32, tap: &mut dyn Tap) -> (Went, u32) {
         let mut tap = tap;
         match &mut self.cadence {
             Cad::Plain(c) => {
                 let mut around = self.boundaries.around_tapped(c, &mut tap);
-                self.walk.go::<A, _>(&self.grid, &mut around, work)
+                self.walk
+                    .go_to::<A, _>(&self.grid, &mut around, work, until)
             }
             Cad::Worded(c) => {
                 let mut around = self.boundaries.around_tapped(c, &mut tap);
-                self.walk.go::<A, _>(&self.grid, &mut around, work)
+                self.walk
+                    .go_to::<A, _>(&self.grid, &mut around, work, until)
+            }
+        }
+    }
+
+    /// What the march stores if its horizon were grid point `row`: [`Run::finish`] on a copy, the grid ending at
+    /// `row`. A march that has not reached `row` has ended before it (a terminal), and says so as the march to `row`
+    /// would, its labels the cadence's.
+    fn record_at(&self, row: u32) -> Sampled<Carried<f32>> {
+        let grid = Grid {
+            steps: row,
+            ..self.grid
+        };
+        let ran = self.walk.ran(&grid);
+        let (cadence, word, last_symbol) = match &self.cadence {
+            Cad::Plain(c) => (*c, FGW_UNBOUND, 0),
+            Cad::Worded(c) => {
+                let last_symbol = c.mirror_last_symbol(0);
+                let (cadence, words) = c.clone().into_parts();
+                (cadence, words.0.free_group_word, last_symbol)
+            }
+        };
+        debug_assert!(self.word || word == FGW_UNBOUND);
+        conclude(
+            &self.boundaries,
+            &cadence,
+            ran,
+            self.walk.carried,
+            last_symbol,
+            word,
+        )
+    }
+}
+
+impl<A: Advance, E: kernel::detect::escape_rule::EscapeRule<f32> + Send> Run for Marching<A, E> {
+    fn go(&mut self, work: u32, tap: &mut dyn Tap) -> bool {
+        if self.rows.is_none() {
+            return self.advance_to(u32::MAX, work, tap).0 == Went::Ended;
+        }
+        let mut left = work;
+        loop {
+            let Some(&next) = self.rows.as_ref().and_then(|r| r.want.front()) else {
+                return true;
+            };
+            let (went, used) = self.advance_to(next, left, tap);
+            left = left.saturating_sub(used);
+            match went {
+                Went::Work => return false,
+                Went::Until => {
+                    let record = self.record_at(next);
+                    let rows = self.rows.as_mut().expect("column mode");
+                    rows.want.pop_front();
+                    rows.taken.push((next, record));
+                }
+                Went::Ended => {
+                    // Every row left reads where the march ended: past a terminal, the terminal's record.
+                    while let Some(&row) = self.rows.as_ref().and_then(|r| r.want.front()) {
+                        let record = self.record_at(row);
+                        let rows = self.rows.as_mut().expect("column mode");
+                        rows.want.pop_front();
+                        rows.taken.push((row, record));
+                    }
+                    return true;
+                }
             }
         }
     }
@@ -713,6 +958,55 @@ impl<A: Advance, E: kernel::detect::escape_rule::EscapeRule<f32> + Send> Run for
             last_symbol,
             word,
         )
+    }
+
+    fn column(&mut self) {
+        self.rows.get_or_insert_with(Rows::default);
+    }
+
+    fn is_column(&self) -> bool {
+        self.rows.is_some()
+    }
+
+    fn want(&mut self, rows: &[u32]) -> Result<(), ColumnRefused> {
+        if !rows.windows(2).all(|w| w[0] < w[1]) {
+            return Err(ColumnRefused::Order);
+        }
+        let at = self.walk.boundary();
+        let top = self.grid.steps;
+        if let Some(&row) = rows.iter().find(|&&r| r > top) {
+            return Err(ColumnRefused::PastTop { row, top });
+        }
+        // Rows behind the march are refused whether or not it has ended: no history is kept to read them from.
+        if let Some(&row) = rows.iter().find(|&&r| r < at) {
+            return Err(ColumnRefused::Behind { row, at });
+        }
+        let column = self.rows.get_or_insert_with(Rows::default);
+        column.want = rows.iter().copied().collect();
+        Ok(())
+    }
+
+    fn idle(&self) -> bool {
+        self.rows.as_ref().is_some_and(|r| r.want.is_empty())
+    }
+
+    fn raise_top(&mut self, to: &Grid) -> Result<(), ColumnRefused> {
+        let same_but_top = Grid {
+            steps: self.grid.steps,
+            ..*to
+        } == self.grid;
+        if !same_but_top || to.steps < self.grid.steps {
+            return Err(ColumnRefused::NewRun);
+        }
+        self.grid.steps = to.steps;
+        Ok(())
+    }
+
+    fn take(&mut self) -> Vec<(u32, Sampled<Carried<f32>>)> {
+        self.rows
+            .as_mut()
+            .map(|r| std::mem::take(&mut r.taken))
+            .unwrap_or_default()
     }
 }
 

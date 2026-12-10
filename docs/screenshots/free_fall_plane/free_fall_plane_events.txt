@@ -1,0 +1,10 @@
+# Free-fall plane at equal masses, window +-1.5, 1024 x 1024 samples: outcome histogram. To regenerate: cargo run --release -p engine --example free_fall_render
+# state detail samples
+escape 0 27368
+escape 1 27352
+escape 2 35866
+bounded 0 182362
+collision 0 252466
+collision 1 252816
+collision 2 270346
+total 1048576

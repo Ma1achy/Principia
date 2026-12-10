@@ -369,7 +369,9 @@ mod mock_engine_contract {
             SimConfig {
                 chart: Chart {
                     window: engine::contract::sim_config::Window::SQUARE,
+                    id: Default::default(),
                     mapping: Default::default(),
+                    lz_star: None,
                 },
                 plane: Plane {
                     z0: [0.0; 8],
@@ -401,6 +403,7 @@ mod mock_engine_contract {
                 palette: Palette {},
                 playhead: Playhead { t: 0.0 },
                 debug_view: false,
+                time_axis: None,
             },
         )
     }

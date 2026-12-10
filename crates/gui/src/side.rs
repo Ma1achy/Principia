@@ -19,16 +19,16 @@ use engine::contract::sim_config::{Latent, Plane, SimConfig};
 use engine::contract::snapshot::Snapshot;
 use engine::contract::store::StateStore;
 use engine::field::Field;
-use engine::field_service::{FieldKey, FieldService};
 use engine::hover::HoverKey;
 use engine::tile::cache::{Source as KeySource, TileCache, TileKey};
+use engine::tile::draw;
 use engine::tile::grid::{self, Grid};
+use engine::tile::motion::{self, Motion, MotionSettings};
 use engine::tile::planner::{self, JobId, Settings, StandIn, TileSource};
 use engine::tile::{QuadAddress, Tile, ViewMap};
 
 use crate::clock::TimeSource;
 use crate::layout::{Layout, Placement};
-use crate::real::source::{Engine, Source as Tiles};
 
 /// What the app needs from the engine side.
 pub trait EngineSide {
@@ -41,8 +41,7 @@ pub trait EngineSide {
     /// Whether the engine is the mock.
     fn is_mock(&self) -> bool;
 
-    /// The canvas the field is drawn through over its whole viewport, as the Chart builder's quick render draws it;
-    /// `None` draws none.
+    /// The canvas the field is drawn through over its whole viewport; `None` draws none.
     fn canvas(&self) -> Option<Arc<dyn Canvas>>;
 
     /// The canvas the figure is drawn through, the field at `placement` in its viewport (R-406); `None` draws no
@@ -151,14 +150,15 @@ pub trait EngineSide {
         None
     }
 
-    /// The engine side's own work for this frame, before the frame draws: a field computed a little at a time takes
-    /// its next share here. Nothing by default.
-    fn work(&mut self) {}
-
-    /// Holds (`true`) or releases (`false`) the field's computing: while held nothing is started or stepped, and a
+    /// Holds (`true`) or releases (`false`) the field's computing: while held nothing is submitted or polled, and a
     /// Recompute asked for meanwhile runs on release. The device prompt holds it until its OK. Nothing by default: the
     /// mock integrates nothing.
     fn hold_compute(&mut self, _held: bool) {}
+
+    /// Whether the egui layer is shown, told each frame before [`EngineSide::show_span`]. Shown, the real side's
+    /// tiles cover the field's `[0, 1]²` only, whatever span the figure shows; hidden, they cover the span. Nothing by
+    /// default: the mock follows the span either way.
+    fn layer_shown(&mut self, _shown: bool) {}
 
     /// The trajectory of the pixel under the cursor, traced on the figure, with that pixel's outcome label; `None`
     /// where the cursor is on no pixel of the field or the engine side traces nothing.
@@ -251,6 +251,10 @@ pub struct PlannerControls {
     pub focus_weight: f64,
     /// Tiles of hash colour after counted delays instead of the field.
     pub stand_in: bool,
+    /// The frame's time in seconds: what the gesture's debounce counts against.
+    pub time: f64,
+    /// Whether a gesture asks only for the coarse cover.
+    pub motion: bool,
 }
 
 /// The planner's queue on the figure: what the overlay shows beside each tile's state.
@@ -457,21 +461,30 @@ struct Wanted {
 }
 
 /// The real engine's data contract and, when one is open, its canvas, which shows the field `engine::field` computes
-/// for the sim key as it stands (`crate::real`), recomputed through the field service where the side follows it, and
+/// for the sim key as it stands (`crate::real`), computed through the tile source where the side follows it, and
 /// its stain's content, the store's graph through the real assembler (`crate::real::stain`). It has no time source and
 /// no trace: no frame loop, no telemetry stream.
 pub struct RealSide {
     store: StateStore,
     canvas: Option<Arc<crate::real::RealCanvas>>,
     stain: Mutex<crate::real::stain::Compiler>,
-    /// What computes the tiles when the sim key changes: the service, or the browser's backend behind the same trigger
-    /// (no worker threads, so the tile is marched a share a frame); none draws the one field the canvas holds.
-    source: Option<Tiles>,
+    /// What computes the tiles when the sim key changes: the march on worker threads, or on this thread a share a
+    /// frame where the build has none; none draws the one field the canvas holds.
+    source: Option<Box<dyn TileSource>>,
     /// The stand-in source and whether the tiles come from it.
-    stand_in: Option<Tiles>,
+    stand_in: Option<Box<dyn TileSource>>,
     use_stand_in: bool,
     /// The planner's knobs: the Run window's foveation and the source's limits.
     settings: Settings,
+    /// The camera's gesture: while the view moves only a coarse cover is asked for.
+    motion: Motion,
+    motion_settings: MotionSettings,
+    /// The frame's time, as the app last said; a side that is told none has no gestures.
+    time: Option<f64>,
+    /// Whether gestures are observed.
+    gestures: bool,
+    /// The cells to ask for in place of the view's own while a gesture lasts, and whether one does.
+    cover: Option<Vec<QuadAddress>>,
     /// The jobs the source holds, and the tile each computes.
     flight: Vec<(JobId, TileKey)>,
     /// The wanted tiles in the last plan's priority order, and the tiles it cancelled: what the overlay draws.
@@ -511,6 +524,8 @@ pub struct RealSide {
     hover: crate::real::hover::HoverTracer,
     /// The span of the view the figure shows and its size in pixels, as last told: what the line is smoothed to.
     span: [f64; 4],
+    /// Whether the egui layer is shown: the tiles cover `[0, 1]²` then, else `span`.
+    layer_shown: bool,
     figure_px: [f64; 2],
     /// The level of the grid's cells, as last chosen from the view's size on screen; kept so the choice has hysteresis,
     /// and forgotten when a new anchor starts ([`Self::anchored`]).
@@ -528,10 +543,14 @@ impl RealSide {
             stand_in: None,
             use_stand_in: false,
             settings: Settings {
-                in_flight: 1,
                 max_drop: 0,
                 ..Settings::default()
             },
+            motion: Motion::new(MotionSettings::default()),
+            motion_settings: MotionSettings::default(),
+            time: None,
+            gestures: true,
+            cover: None,
             flight: Vec::new(),
             rank: Vec::new(),
             cancelled: Vec::new(),
@@ -551,6 +570,7 @@ impl RealSide {
             failure: None,
             hover: crate::real::hover::HoverTracer::new(false),
             span: [0.0, 0.0, 1.0, 1.0],
+            layer_shown: false,
             figure_px: [1000.0, 1000.0],
             level: None,
         }
@@ -577,10 +597,14 @@ impl RealSide {
             stand_in: None,
             use_stand_in: false,
             settings: Settings {
-                in_flight: 1,
                 max_drop: 0,
                 ..Settings::default()
             },
+            motion: Motion::new(MotionSettings::default()),
+            motion_settings: MotionSettings::default(),
+            time: None,
+            gestures: true,
+            cover: None,
             flight: Vec::new(),
             rank: Vec::new(),
             cancelled: Vec::new(),
@@ -600,6 +624,7 @@ impl RealSide {
             failure: None,
             hover: crate::real::hover::HoverTracer::new(false),
             span: [0.0, 0.0, 1.0, 1.0],
+            layer_shown: false,
             figure_px: [1000.0, 1000.0],
             level: None,
         }
@@ -619,17 +644,15 @@ impl RealSide {
         self
     }
 
-    /// The side following the sim key through `service`: each frame the planner chooses the tiles to ask it for, and
+    /// The side following the sim key through `source`: each frame the planner chooses the tiles to ask it for, and
     /// the side draws what comes back.
-    pub fn following(mut self, service: FieldService) -> Self {
-        self.source = Some(Tiles::new(Engine::Service(service)));
+    pub fn following(mut self, source: impl TileSource + 'static) -> Self {
+        self.source = Some(Box::new(source));
         self
     }
 
-    /// The side following the sim key through the browser's backend: the same planner and tiles as
-    /// [`RealSide::following`], marched on this thread a share a frame ([`EngineSide::work`]).
-    pub fn following_stepped(mut self, stepped: crate::real::stepped::Stepped) -> Self {
-        self.source = Some(Tiles::new(Engine::Stepped(Box::new(stepped))));
+    /// The side tracing the hover on this thread, for a build with no worker threads.
+    pub fn tracing_hover_inline(mut self) -> Self {
         self.hover = crate::real::hover::HoverTracer::new(true);
         self
     }
@@ -650,33 +673,32 @@ impl RealSide {
         self.cancel_flight();
         self.use_stand_in = on;
         if on && self.stand_in.is_none() {
-            self.stand_in = Some(Tiles::new(Engine::StandIn(StandIn::new(2, 6))));
+            self.stand_in = Some(Box::new(StandIn::new(2, 6)));
         }
         self.settings.source = if on {
             KeySource::StandIn
         } else {
             KeySource::Real
         };
-        self.settings.in_flight = self.tiles().map_or(1, |t| t.capacity());
         self.halted = false;
         self.dirty = true;
     }
 
     /// The source the tiles come from, to read.
-    fn tiles_ref(&self) -> Option<&Tiles> {
+    fn tiles_ref(&self) -> Option<&dyn TileSource> {
         if self.use_stand_in {
-            self.stand_in.as_ref()
+            self.stand_in.as_deref()
         } else {
-            self.source.as_ref()
+            self.source.as_deref()
         }
     }
 
     /// The source the tiles come from.
-    fn tiles(&mut self) -> Option<&mut Tiles> {
+    fn tiles(&mut self) -> Option<&mut (dyn TileSource + 'static)> {
         if self.use_stand_in {
-            self.stand_in.as_mut()
+            self.stand_in.as_deref_mut()
         } else {
-            self.source.as_mut()
+            self.source.as_deref_mut()
         }
     }
 
@@ -688,11 +710,6 @@ impl RealSide {
                 tiles.cancel(job);
             }
         }
-    }
-
-    /// The field service, when the side follows the key through one.
-    pub fn service(&self) -> Option<&FieldService> {
-        self.source.as_ref().and_then(Tiles::service)
     }
 
     /// The sim key the tiles are computed under for the view `sim`: the anchor kept while `sim` is a pan and a zoom of
@@ -724,8 +741,8 @@ impl RealSide {
         crate::real::tile_resolution(self.tile_n, max)
     }
 
-    /// Plans the tiles to ask the source for, then draws the tiles held. One trigger for every source: the service, the
-    /// browser's stepped march and the stand-in differ only behind the seam.
+    /// Plans the tiles to ask the source for, then draws the tiles held. One planner for every source: the threaded
+    /// march, the stepped march and the stand-in differ only behind the seam.
     ///
     /// The view's rectangle of the anchor's plane is covered by a grid of cells ([`Grid`]); tiles the cache holds are
     /// drawn at once and the rest are asked for in the planner's order (nearest the focus, else the view's centre,
@@ -739,13 +756,12 @@ impl RealSide {
         let n = self.tile_n();
         let anchor = self.anchored(&view, restart);
         let map = ViewMap::between(&anchor.plane, &view.plane).unwrap_or(ViewMap::identity());
-        let corners = [[0.0, 0.0], [1.0, 1.0]].map(|st| map.view_to_plane(st));
-        let rect = [
-            corners[0][0].min(corners[1][0]),
-            corners[0][1].min(corners[1][1]),
-            corners[0][0].max(corners[1][0]),
-            corners[0][1].max(corners[1][1]),
-        ];
+        let covered = if self.layer_shown {
+            [0.0, 0.0, 1.0, 1.0]
+        } else {
+            self.span
+        };
+        let rect = crate::real::tile::span_rect(&map, covered);
         let budget = self.cache.budget();
         let samples = self.canvas.as_ref().map_or(usize::MAX, |c| c.max_samples());
         let max = crate::real::tile::max_tiles(n, budget, samples);
@@ -758,6 +774,22 @@ impl RealSide {
         let grid = Grid::covering(rect, level, max);
         let centre = map.view_to_plane([0.5, 0.5]);
         self.want(&anchor, grid, n, centre);
+        // In a gesture the view's own tiles are not asked for: a coarse cover of where it is heading is, so what a
+        // frame queues is never behind tiles the next frame throws away.
+        let gesture = self
+            .time
+            .filter(|_| self.gestures)
+            .map(|time| self.motion.observe(time, rect));
+        self.cover = gesture.filter(|g| g.moving).map(|g| {
+            let ahead = motion::prefetch_rect(
+                rect,
+                g.velocity,
+                self.motion_settings.lookahead,
+                self.motion_settings.reach,
+            );
+            let coarse = level.saturating_sub(self.motion_settings.cover_offset);
+            Grid::covering(ahead, coarse, max).cells()
+        });
         if restart {
             self.recompute_tiles();
         }
@@ -766,6 +798,12 @@ impl RealSide {
         self.schedule(&anchor, rect, pointer);
         self.show_tiles(&anchor);
         self.follow_hover();
+    }
+
+    /// The cells of the jobs the source holds.
+    #[cfg(test)]
+    pub(crate) fn jobs_in_flight(&self) -> Vec<QuadAddress> {
+        self.flight.iter().map(|(_, key)| key.address).collect()
     }
 
     /// The tiles the view needs: rebuilt where the anchor, the grid or `N` changed, the order only where the centre moved.
@@ -825,6 +863,31 @@ impl RealSide {
         self.dirty = true;
     }
 
+    /// Whether the cover cell `c` is worth asking for: not held, and not one whose every view cell below it is already
+    /// drawn from a held tile (a zoom in on held tiles asks for nothing coarser). A cell off the view, which the
+    /// prefetch wants, has no view cell below it and is wanted.
+    fn cover_needed(cache: &TileCache, anchor: &SimConfig, w: &Wanted, c: QuadAddress) -> bool {
+        let key_of =
+            |address: QuadAddress| TileKey::from(anchor, &Tile { address, n: w.n }, w.source);
+        if cache.contains(&key_of(c)) {
+            return false;
+        }
+        let below: Vec<QuadAddress> = w
+            .grid
+            .cells()
+            .into_iter()
+            .filter(|g| g.ancestor_at(c.level) == Some(c))
+            .collect();
+        if below.is_empty() {
+            return true;
+        }
+        let drawn: HashSet<QuadAddress> = draw::draw_list(&below, cache, &key_of)
+            .iter()
+            .map(|d| d.cell)
+            .collect();
+        below.iter().any(|g| !drawn.contains(g))
+    }
+
     /// Plans the tiles to ask the source for (the planner's order over the cells the view wants, the pointer's point
     /// as the focus), cancels the jobs it says nothing wants and submits the rest; leaves the source idle where the
     /// view's tiles are all held.
@@ -844,8 +907,23 @@ impl RealSide {
         if self.halted {
             return;
         }
-        let wanted: Vec<planner::Wanted> = w
-            .order
+        // In a gesture: the cover, and the view's own tiles already computing (they are not thrown away by a small
+        // pan; one the view has left is no longer among the view's and is cancelled).
+        let asked: Vec<QuadAddress> = match &self.cover {
+            None => w.order.clone(),
+            Some(cover) => cover
+                .iter()
+                .copied()
+                .filter(|c| Self::cover_needed(&self.cache, anchor, w, *c))
+                .chain(
+                    w.order
+                        .iter()
+                        .copied()
+                        .filter(|a| self.flight.iter().any(|(_, k)| *k == w.keys[a])),
+                )
+                .collect(),
+        };
+        let wanted: Vec<planner::Wanted> = asked
             .iter()
             .map(|&address| planner::Wanted {
                 address,
@@ -861,7 +939,7 @@ impl RealSide {
         let camera = planner::Camera {
             view: rect,
             pointer,
-            rested: true,
+            rested: self.cover.is_none(),
         };
         let plan = planner::plan(
             &self.settings,
@@ -881,7 +959,6 @@ impl RealSide {
             .filter_map(|job| self.flight.iter().find(|(j, _)| j == job))
             .map(|(_, key)| key.address)
             .collect();
-        let (first, n) = (w.order.first().copied(), w.n);
         drop(failed);
         self.rank = plan.rank;
         if !cancelled.is_empty() {
@@ -889,7 +966,6 @@ impl RealSide {
         } else if todo == 0 {
             self.cancelled.clear();
         }
-        let had_cancel = !plan.cancel.is_empty();
         let started = !plan.submit.is_empty();
         let mut jobs = Vec::new();
         if let Some(tiles) = self.tiles() {
@@ -906,17 +982,6 @@ impl RealSide {
         if started && self.failed.is_empty() {
             self.failure = None;
         }
-        // Everything is held: a job dropped for a tile the view no longer shows leaves the backend standing at the
-        // nearest tile held, so asking for it again starts nothing.
-        if todo == 0 && self.flight.is_empty() && (had_cancel || self.dirty) {
-            if let Some(first) = first {
-                let sim = Tile { address: first, n }.sim(anchor);
-                let key = FieldKey { sim, size: [n; 2] };
-                if let Some(tiles) = self.tiles() {
-                    tiles.settle(&key);
-                }
-            }
-        }
     }
 
     /// The trace of the texel under the cursor as the worker last delivered it, for the tests.
@@ -925,7 +990,7 @@ impl RealSide {
     }
 
     /// The texel under the cursor, found in whichever tile of the drawn grid holds it: the tile's sim key, its size,
-    /// the texel in it and the tile's field. None where the cursor is on no texel, or the tile that holds it has left
+    /// the texel in it and the tile's field. None where the cursor is on no texel, or no tile that holds it is in
     /// the cache (a trace needs its field's outcome).
     fn hover_site(&self) -> Option<([usize; 2], HoverKey, &Field)> {
         let at = self.store.render().hover.at?;
@@ -938,11 +1003,22 @@ impl RealSide {
         } else {
             let (anchor, n) = drawn.anchored.as_ref()?;
             // The cells tile the plane, so a point is in one of them (on a shared edge, the first).
-            let (tile, texel) = drawn.grid.cells().into_iter().find_map(|address| {
-                let tile = Tile { address, n: *n };
-                tile.texel_at(plane).map(|texel| (tile, texel))
+            let cell = drawn.grid.cells().into_iter().find(|address| {
+                Tile {
+                    address: *address,
+                    n: *n,
+                }
+                .texel_at(plane)
+                .is_some()
             })?;
-            let body = self.cache.peek(&TileKey::new(anchor, &tile))?;
+            // A cell not held is drawn from its finest held ancestor ([`draw::draw_list`]), so the texel on screen is
+            // that tile's: the trace is of the tile that is drawn, not of the one still to come.
+            let (tile, texel, body) = std::iter::successors(Some(cell), QuadAddress::parent)
+                .find_map(|address| {
+                    let tile = Tile { address, n: *n };
+                    let body = self.cache.peek(&TileKey::new(anchor, &tile))?;
+                    Some((tile, tile.texel_at(plane)?, body))
+                })?;
             (tile.sim(anchor), tile, texel, body.field())
         };
         let (gap, view) = self.smoothing(drawn);
@@ -1017,9 +1093,23 @@ impl RealSide {
         for address in w.order.iter().rev() {
             self.cache.get(&w.keys[address]);
         }
+        // A cell not held is drawn from its finest held ancestor, so a zoom never shows a blank where a coarser tile
+        // is held; the tiles drawn are pinned until the next frame.
+        let (n, source) = (w.n, w.source);
+        let key_of = |address: QuadAddress| TileKey::from(anchor, &Tile { address, n }, source);
         let cells = w.grid.cells();
-        let bodies: Vec<_> = cells.iter().map(|a| self.cache.peek(&w.keys[a])).collect();
-        let Some(body) = grid::assemble(&w.grid, w.n, &bodies) else {
+        let draws = draw::draw_list(&cells, &self.cache, &key_of);
+        draw::pin_draws(&draws, &mut self.cache, &key_of);
+        let by_cell: HashMap<QuadAddress, &draw::Draw> =
+            draws.iter().map(|d| (d.cell, d)).collect();
+        let parts: Vec<_> = cells
+            .iter()
+            .map(|a| {
+                let d = by_cell.get(a)?;
+                self.cache.peek(&key_of(d.from)).map(|body| (body, d.uv))
+            })
+            .collect();
+        let Some(body) = grid::assemble_from(&w.grid, n, &parts) else {
             return;
         };
         let (grid_now, plane, n) = (w.grid, anchor.plane.clone(), w.n);
@@ -1174,8 +1264,8 @@ impl EngineSide for RealSide {
         Some(self.stained()? as Arc<dyn Canvas>)
     }
 
-    /// The canvas, told the placement first, so it draws the field into the shown figure's rect; past `[0,1]²` the
-    /// canvas background (the fill past it, REQ-GUI-180, is TASK-M8-05's).
+    /// The canvas, told the placement first, so it draws the field into the shown figure's rect and the tiles
+    /// covering the figure's span around it ([`RealSide::follow`]); where no tile is drawn, the canvas background.
     fn figure(&self, placement: Placement) -> Option<Arc<dyn Canvas>> {
         let canvas = self.stained()?;
         // The tile drawn is placed in the figure by the view's map of its plane.
@@ -1204,8 +1294,8 @@ impl EngineSide for RealSide {
         ];
     }
 
-    /// The service handed the tile's sim key as it stands, which recomputes where the key or the resolution changed;
-    /// the span of the field shown is re-framed by the canvas, never a reason to compute.
+    /// Plans the tiles the span needs under the sim key as it stands and asks the source for those not held
+    /// (`follow`): a key or resolution that changed makes other tiles, a change of the span re-covers it.
     fn show_span(&mut self, span: [f64; 4]) {
         self.span = span;
         self.follow();
@@ -1288,6 +1378,8 @@ impl EngineSide for RealSide {
             weight: controls.focus_weight,
         };
         self.set_stand_in(controls.stand_in);
+        self.time = Some(controls.time);
+        self.gestures = controls.motion;
     }
 
     fn stand_in(&self) -> bool {
@@ -1318,13 +1410,14 @@ impl EngineSide for RealSide {
         self.held = held;
     }
 
+    fn layer_shown(&mut self, shown: bool) {
+        self.layer_shown = shown;
+    }
+
     fn cancel_compute(&mut self) {
         self.halted = true;
         self.queued = 0;
-        self.flight.clear();
-        if let Some(tiles) = self.tiles() {
-            tiles.cancel_all();
-        }
+        self.cancel_flight();
     }
 
     fn failure(&self) -> Option<String> {
@@ -1333,13 +1426,13 @@ impl EngineSide for RealSide {
 
     /// Whether the source has jobs still to come, so the app draws on until they are in.
     fn computing(&self) -> bool {
-        self.tiles_ref().is_some_and(Tiles::busy)
+        self.tiles_ref().is_some_and(TileSource::busy)
             || self.hover.pending()
             || (self.queued > 0 && !self.halted && !self.held)
     }
 
     fn progress(&self) -> Option<(u64, u64)> {
-        self.tiles_ref().and_then(Tiles::progress)
+        self.tiles_ref().and_then(TileSource::progress)
     }
 
     fn measure_region(&self, view: [f64; 4]) -> Option<RegionKey> {
@@ -1404,19 +1497,6 @@ impl EngineSide for RealSide {
     fn compiling(&self) -> bool {
         let drawn = self.canvas.as_ref().is_some_and(|c| c.drew_compiling());
         self.compiler().compiling() || drawn
-    }
-
-    /// The next share of the field where the backend is the browser's, and a picture of it on the canvas where a pass
-    /// has finished.
-    fn work(&mut self) {
-        if self.held {
-            return;
-        }
-        if let Some(tiles) = self.tiles().filter(|t| t.is_stepped()) {
-            tiles.step(crate::real::progress::FRAME_BUDGET);
-            // A finished pass is kept and the next tile asked for on the frame it ends.
-            self.follow();
-        }
     }
 
     /// The trace of the texel under the cursor, on the figure at the view's map of the drawn plane, so a pan or a zoom

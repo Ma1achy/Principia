@@ -37,7 +37,10 @@ use kernel::generated::links::Defaults;
 
 use crate::chart_authoring::registry::{Registry, RowError};
 use crate::chart_authoring::validate::{AxisInverse, ValidatedSpec};
-use crate::contract::sim_config::Latent;
+use crate::contract::sim_config::{Latent, SimConfig};
+use crate::field::{Cancel, Cpu, Field, FieldBackend, FieldError, IcSource, Marcher, Stored};
+use kernel::decode::degenerate::Degenerate;
+use kernel::stage::decode::DecodeOut;
 
 /// A pair's forward: the two axis values of a state, `None` where either is not finite or undefined.
 pub type Forward<'a> = dyn Fn(&Ic<f64>) -> Option<[f64; 2]> + 'a;
@@ -552,5 +555,182 @@ pub fn general_rule(slice: &Latent, coords: [usize; 2]) -> Rule {
         tie: 1e-9,
         period: [coordinate_period(coords[0]), coordinate_period(coords[1])],
         right_half: None,
+    }
+}
+
+// ── The field of a CPU batch chart ────────────────────────────────────────────────────────────────────────────────
+
+/// A numerical chart as the field draws it: the pair, the slice its other controls are held at, and the axis window
+/// `[0, 1]²` of the plane maps onto.
+#[derive(Clone, Copy, Debug)]
+pub struct BatchChart {
+    /// The pair whose inverse is solved per pixel.
+    pub pair: NumericalPair,
+    /// The eight controls; the two the pair solves for are overwritten.
+    pub slice: Latent,
+    /// The axis values of the plane point `(0, 0)`.
+    pub lo: [f64; 2],
+    /// The axis values of the plane point `(1, 1)`.
+    pub hi: [f64; 2],
+}
+
+impl BatchChart {
+    /// The axis values of the plane point `uv`.
+    pub fn target(&self, uv: [f64; 2]) -> [f64; 2] {
+        [
+            self.lo[0] + (self.hi[0] - self.lo[0]) * uv[0],
+            self.lo[1] + (self.hi[1] - self.lo[1]) * uv[1],
+        ]
+    }
+
+    pub(crate) fn solve(&self, uv: [f64; 2]) -> Option<Record> {
+        let forward = self.pair.forward;
+        let f: &Forward = &forward;
+        let p = self.pair.problem(f, self.slice)?;
+        Some(solve_pixel(&p, self.target(uv)))
+    }
+
+    /// A pixel's start as the march takes it. A pixel with no root has no start: it reads as a decode failure, the
+    /// kernel's label for a target the chart cannot realise, and keeps its tag in the batch's records.
+    fn start(&self, rec: &Record) -> DecodeOut<f64> {
+        let mut z = self.slice;
+        let x = rec.x.filter(|_| rec.tag == Tag::Solved);
+        if let Some(x) = x {
+            z[self.pair.coords[0]] = x[0];
+            z[self.pair.coords[1]] = x[1];
+        }
+        let d = decode::<Defaults, f64>(&Controls::new(z));
+        DecodeOut {
+            ic: d.ic,
+            descriptor: d.descriptor,
+            degenerate: x.map_or(Some(Degenerate::InvariantInfeasible), |_| d.degenerate),
+        }
+    }
+}
+
+/// A CPU batch chart's field: each pixel's outcome, and the batch's record of how its start was found.
+#[derive(Clone, Debug)]
+pub struct BatchField {
+    /// The outcome of each pixel, marched from the solved start.
+    pub field: Field,
+    /// Each pixel's solve: its branch, tag and seam mark.
+    pub solved: Vec<Record>,
+    /// Each pixel's stored record: the descriptor of its start and its march's end.
+    pub stored: Vec<crate::field::record::Record>,
+    /// What the records' read side needs.
+    pub read: kernel::payload::ReadParams,
+}
+
+/// The field of `chart` over `sim.chart.window`, `size` pixels: every pixel solved on the pool (a pixel's answer is a
+/// function of the pixel), the seams marked, and each start marched through the field's one march. Nothing past the
+/// start differs from the latent chart's field, so a GPU backend takes the same starts as a buffer and marches them.
+pub fn field(
+    sim: &SimConfig,
+    chart: &BatchChart,
+    size: [usize; 2],
+) -> Result<BatchField, FieldError> {
+    Ok(field_until(sim, chart, size, None)?.expect("a job with no cancel flag is never cancelled"))
+}
+
+/// [`field`], `None` where `cancel` was set before every pixel was marched.
+pub fn field_until(
+    sim: &SimConfig,
+    chart: &BatchChart,
+    size: [usize; 2],
+    cancel: Option<&Cancel>,
+) -> Result<Option<BatchField>, FieldError> {
+    let pool = crate::pool::shared().map_err(|e| FieldError::Pool(e.0))?;
+    let quad = crate::first_slice::Quad {
+        chart: crate::field::latent(sim),
+        window: sim.chart.window,
+        size,
+    };
+    let n = size[0] * size[1];
+    let mut solved = pool.map(n, |i| -> Result<Record, FieldError> {
+        let uv = crate::field::ensemble::point(&quad, i, 0);
+        chart
+            .solve(uv)
+            .ok_or_else(|| FieldError::Pipeline("the pair has no rule".to_owned()))
+    })?;
+    mark_seams(&mut solved, size[0]);
+    let starts: Vec<DecodeOut<f64>> = solved.iter().map(|r| chart.start(r)).collect();
+    let chart = *chart;
+    let source: IcSource = std::sync::Arc::new(move |i, copy, uv| {
+        if copy == 0 {
+            starts[i]
+        } else {
+            let rec = chart.solve(uv).expect("the pair has a rule");
+            chart.start(&rec)
+        }
+    });
+    let marcher = Marcher::with_source(sim, size, false, source)?;
+    let Some((outcomes, stored, read)) = Cpu.copies_with(pool, marcher, 0, cancel)? else {
+        return Ok(None);
+    };
+    Ok(Some(BatchField {
+        field: Field { size, outcomes },
+        solved,
+        stored,
+        read,
+    }))
+}
+
+/// The field backend of one CPU batch chart: what the app's field service runs when it is started on this chart. The
+/// chart is the backend's, as the sim key has no chart id yet; the plane's `[0, 1]²` is the chart's window.
+#[derive(Clone, Copy, Debug)]
+pub struct Backend(pub BatchChart);
+
+impl Backend {
+    /// The registered (area, perimeter) chart at its fixture slice and window.
+    pub fn area_perimeter() -> Self {
+        Backend(BatchChart {
+            pair: area_perimeter_pair(),
+            slice: area_perimeter_slice(),
+            lo: area_perimeter_window()[0],
+            hi: area_perimeter_window()[1],
+        })
+    }
+}
+
+/// The slice the (area, perimeter) chart is shown at: unequal masses `μ₁ = 0.3`, `μ₂ = −0.4`, the other controls 0,
+/// the configuration at the origin, where the pair's map folds.
+///
+/// A function, not a `const`: these are the chart's own view, not constants of the register.
+pub fn area_perimeter_slice() -> Latent {
+    [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.3, -0.4]
+}
+
+/// The (area, perimeter) window the plane maps onto: `[lo, hi]`, the image of the slice's fold.
+pub fn area_perimeter_window() -> [[f64; 2]; 2] {
+    [[1.5, 9.8], [3.5, 11.2]]
+}
+
+impl FieldBackend for Backend {
+    fn field(&self, sim: &SimConfig, size: [usize; 2]) -> Result<Field, FieldError> {
+        Ok(field(sim, &self.0, size)?.field)
+    }
+
+    fn stored(&self, sim: &SimConfig, size: [usize; 2]) -> Result<Stored, FieldError> {
+        let b = field(sim, &self.0, size)?;
+        Ok(Stored {
+            field: b.field,
+            records: b.stored,
+            read: b.read,
+        })
+    }
+
+    fn stored_until(
+        &self,
+        sim: &SimConfig,
+        size: [usize; 2],
+        cancel: &Cancel,
+    ) -> Result<Option<Stored>, FieldError> {
+        Ok(
+            field_until(sim, &self.0, size, Some(cancel))?.map(|b| Stored {
+                field: b.field,
+                records: b.stored,
+                read: b.read,
+            }),
+        )
     }
 }

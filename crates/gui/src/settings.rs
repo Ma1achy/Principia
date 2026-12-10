@@ -25,6 +25,7 @@ use serde_json::{json, Map, Value};
 
 use crate::explore::manifold_view::saved::{self, SavedChart};
 use crate::layout::{Splits, Splitter};
+use crate::windows::chart_builder::presets::{self, Preset};
 use crate::windows::{self, place::Places};
 
 /// The settings file's name.
@@ -41,6 +42,9 @@ pub const CENTRE_ON_PIN: &str = "centre_on_pin";
 
 /// The saved charts' name in the file.
 pub const SAVED_CHARTS: &str = "saved_charts";
+
+/// The Chart builder's presets' name in the file.
+pub const CHART_PRESETS: &str = "chart_presets";
 
 /// The presets' pins' name in the file: each pinned preset's whole `Links`, by the preset's name.
 pub const PRESET_PINS: &str = "preset_pins";
@@ -59,6 +63,8 @@ pub struct Settings {
     pub centre_on_pin: CentreOnPin,
     /// The saved charts (render_gui_spec §G2, Save view as chart), in order.
     pub saved_charts: Vec<SavedChart>,
+    /// The Chart builder's presets the user saved, after the built-in ones (render_gui_spec §G7).
+    pub chart_presets: Vec<Preset>,
     /// Each pinned preset's links, by the preset's name (render_gui_spec §G7's presets).
     pub preset_pins: std::collections::BTreeMap<String, engine::contract::sim_config::Links>,
 }
@@ -86,6 +92,9 @@ impl Settings {
         }
         if !self.saved_charts.is_empty() {
             root[SAVED_CHARTS] = self.saved_charts.iter().map(SavedChart::to_json).collect();
+        }
+        if !self.chart_presets.is_empty() {
+            root[CHART_PRESETS] = self.chart_presets.iter().map(Preset::to_json).collect();
         }
         if !self.preset_pins.is_empty() {
             let pins: Map<String, Value> = self
@@ -154,6 +163,9 @@ impl Settings {
         let saved_charts = root
             .get(SAVED_CHARTS)
             .map_or_else(|| Ok(Vec::new()), saved::read_list)?;
+        let chart_presets = root
+            .get(CHART_PRESETS)
+            .map_or_else(|| Ok(Vec::new()), presets::read_list)?;
         let preset_pins = match root.get(PRESET_PINS) {
             None => Default::default(),
             Some(pins) => serde_json::from_value(pins.clone())
@@ -164,6 +176,7 @@ impl Settings {
             layout,
             centre_on_pin,
             saved_charts,
+            chart_presets,
             preset_pins,
         })
     }

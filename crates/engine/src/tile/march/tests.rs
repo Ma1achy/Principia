@@ -1,0 +1,992 @@
+//! The real march as a tile source: jobs in flight, delivered by their own id, a cancelled one never delivered.
+//! Pass criteria, written before the runs:
+//!
+//! - A delivery is the backend's own result for the request of its job, bit for bit: the body of each job over the
+//!   `Cpu` backend equals `Cpu::stored` at the request's sim key and size, for the threaded source and the stepped one
+//!   alike, and the two agree. Control: a backend that changes one outcome, whose delivery differs.
+//! - Jobs march concurrently up to the worker count: with a gate shut, `workers` jobs are in the backend at once and no
+//!   more, and once it opens every job is delivered under the id it was submitted with, whatever the order they
+//!   finish. Control: one worker, so only one job is ever in the backend.
+//! - A cancel of one of several jobs stops that job (its flag is set, the backend sees it), delivers nothing for it,
+//!   and delivers the others, each its own. Control: a source whose cancel does nothing delivers the cancelled job.
+//! - A job whose march ignores its flag and finishes after its cancel is never delivered; nor is one that had finished
+//!   and not been polled when it was cancelled. Controls: the worker's re-check removed; a cancel that does nothing.
+//! - A refused tile and a backend that panics each come back as that job's `Err`, the refusal as its typed text and the
+//!   panic as `Lost`, and the worker marches the next job. Controls: a backend that refuses and panics nothing.
+//! - On the real CPU backend a cancel stops a marching job within `STOP_WITHIN`. Control: a source that cancels
+//!   nothing, whose job is never seen to stop.
+//! - A poll delivers at most its budget and holds the rest for the next poll; every job is delivered once. Control: a
+//!   source that ignores the budget.
+//! - The stepped source marches its jobs only as it is polled, by `per_poll` samples a poll, and reports the samples
+//!   done and to do summed over its jobs, none when idle. Control: a total of another size.
+//! - The threaded source reports a job busy until it is polled, and its samples summed over the jobs held.
+//!   Control: a total of another size.
+
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::{Duration, Instant};
+
+#[cfg(feature = "controls")]
+use super::Fault;
+use super::{Progress, Stepped, Threaded};
+use crate::contract::sim_config::{Horizon, SimConfig, Window};
+use crate::field::{Cancel, Cpu, Field, FieldBackend, FieldError, Stored};
+use crate::field_service::Body;
+use crate::first_slice::Quad;
+use crate::tile::cache::TileKey;
+use crate::tile::planner::{Delivery, JobId, Request, TileSource};
+use crate::tile::{QuadAddress, Tile};
+use kernel::chart::Latent;
+
+/// The tests run one at a time: they share the CPU backend's worker pool, and a job queued behind another test's
+/// samples would be timed as slow to stop.
+fn serial() -> std::sync::MutexGuard<'static, ()> {
+    static ONE: Mutex<()> = Mutex::new(());
+    ONE.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// How long a test waits for a delivery the source owes it.
+const WAIT: Duration = Duration::from_secs(120);
+
+/// How long a test waits for something that must already be happening.
+const SOON: Duration = Duration::from_secs(3);
+
+/// How long after the cancel that stopped it a marching job on the CPU backend may take to stop.
+const STOP_WITHIN: Duration = Duration::from_secs(1);
+
+/// The horizon the real CPU backend is timed at.
+const MEASURED_HORIZON: f64 = 10.0;
+
+/// A small tile's texels across, and a heavy one's.
+const SMALL: usize = 4;
+const HEAVY: usize = 32;
+
+/// The zero view at `horizon`.
+fn view(horizon: f64) -> SimConfig {
+    let e = |k: usize| core::array::from_fn(|i| if i == k { 1.0f32 } else { 0.0 });
+    let quad = Quad {
+        chart: Latent {
+            z0: [0.0; 8],
+            q1: e(0),
+            q2: e(1),
+        },
+        window: Window::SQUARE,
+        size: [1, 1],
+    };
+    SimConfig {
+        horizon: Horizon { t: horizon },
+        ..quad.sim_key()
+    }
+}
+
+/// The request for the tile at column `i` of level 1, `n` texels, under the view at `horizon`.
+fn request_at(horizon: f64, i: i32, n: usize) -> Request {
+    let anchor = view(horizon);
+    let tile = Tile {
+        address: QuadAddress { level: 1, i, j: 0 },
+        n,
+    };
+    Request {
+        tile,
+        sim: tile.sim(&anchor),
+        key: TileKey::new(&anchor, &tile),
+    }
+}
+
+fn request(i: i32) -> Request {
+    request_at(4.0, i, SMALL)
+}
+
+/// The backend's own result for `request`.
+fn direct(request: &Request) -> Stored {
+    Cpu.stored(&request.sim, request.tile.size())
+        .expect("a stored field")
+}
+
+fn stored(body: &Body) -> &Stored {
+    match body {
+        Body::Stored(s) => s,
+        Body::Outcomes { .. } => panic!("the CPU backend keeps records"),
+    }
+}
+
+/// Polls until `n` deliveries are in hand, whatever order they come in.
+fn collect(source: &mut dyn TileSource, n: usize) -> Vec<Delivery> {
+    let end = Instant::now() + WAIT;
+    let mut out = Vec::new();
+    while out.len() < n {
+        assert!(
+            Instant::now() < end,
+            "only {} of {n} jobs were delivered",
+            out.len()
+        );
+        out.extend(source.poll(8));
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    out
+}
+
+/// Polls for a while and says what was delivered: for what must never come.
+fn nothing_more(source: &mut dyn TileSource) -> Vec<Delivery> {
+    let mut out = Vec::new();
+    for _ in 0..50 {
+        out.extend(source.poll(8));
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    out
+}
+
+/// The delivery of `job`, if it came.
+fn of(deliveries: &[Delivery], job: JobId) -> Option<&Delivery> {
+    deliveries.iter().find(|d| d.job == job)
+}
+
+/// Waits until `held` is true.
+fn wait_for(what: &str, held: impl Fn() -> bool) {
+    let end = Instant::now() + SOON;
+    while !held() {
+        assert!(Instant::now() < end, "{what}");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+/// Counts what enters the backend, and holds a job at a gate while it is shut.
+struct Gated {
+    gate: Mutex<bool>,
+    open: Condvar,
+    entered: AtomicUsize,
+    /// The jobs in the backend now, and the most there have been at once.
+    active: AtomicUsize,
+    peak: AtomicUsize,
+    /// The jobs that saw their flag and stopped.
+    stopped: AtomicUsize,
+    /// The jobs that ran to the end.
+    finished: AtomicUsize,
+    /// Whether the backend never reads its flag, as a march that cannot be interrupted does not.
+    oblivious: bool,
+}
+
+impl Gated {
+    fn new(held: bool, oblivious: bool) -> Arc<Self> {
+        Arc::new(Self {
+            gate: Mutex::new(!held),
+            open: Condvar::new(),
+            entered: AtomicUsize::new(0),
+            active: AtomicUsize::new(0),
+            peak: AtomicUsize::new(0),
+            stopped: AtomicUsize::new(0),
+            finished: AtomicUsize::new(0),
+            oblivious,
+        })
+    }
+
+    fn release(&self) {
+        *self.gate.lock().unwrap() = true;
+        self.open.notify_all();
+    }
+
+    fn entered(&self) -> usize {
+        self.entered.load(Ordering::SeqCst)
+    }
+
+    fn stopped(&self) -> usize {
+        self.stopped.load(Ordering::SeqCst)
+    }
+
+    /// Waits until `n` jobs have entered the backend.
+    fn wait_entered(&self, n: usize) {
+        wait_for("too few jobs entered the backend", || self.entered() >= n);
+    }
+}
+
+impl FieldBackend for Gated {
+    fn field(&self, sim: &SimConfig, size: [usize; 2]) -> Result<Field, FieldError> {
+        Cpu.field(sim, size)
+    }
+
+    fn stored(&self, sim: &SimConfig, size: [usize; 2]) -> Result<Stored, FieldError> {
+        Cpu.stored(sim, size)
+    }
+
+    /// A job that finds the gate shut waits for it to open or for its flag, as a march checks its flag.
+    fn stored_until(
+        &self,
+        sim: &SimConfig,
+        size: [usize; 2],
+        cancel: &Cancel,
+    ) -> Result<Option<Stored>, FieldError> {
+        self.entered.fetch_add(1, Ordering::SeqCst);
+        let now = self.active.fetch_add(1, Ordering::SeqCst) + 1;
+        self.peak.fetch_max(now, Ordering::SeqCst);
+        let mut open = self.gate.lock().unwrap();
+        while !*open {
+            if cancel.is_set() && !self.oblivious {
+                self.stopped.fetch_add(1, Ordering::SeqCst);
+                self.active.fetch_sub(1, Ordering::SeqCst);
+                return Ok(None);
+            }
+            open = self
+                .open
+                .wait_timeout(open, Duration::from_millis(1))
+                .unwrap()
+                .0;
+        }
+        drop(open);
+        let out = if self.oblivious {
+            Cpu.stored(sim, size).map(Some)
+        } else {
+            Cpu.stored_until(sim, size, cancel)
+        };
+        self.finished.fetch_add(1, Ordering::SeqCst);
+        self.active.fetch_sub(1, Ordering::SeqCst);
+        out
+    }
+}
+
+/// A backend that changes one outcome of what it computes.
+#[cfg(feature = "controls")]
+struct Tweaked;
+
+#[cfg(feature = "controls")]
+impl FieldBackend for Tweaked {
+    fn field(&self, sim: &SimConfig, size: [usize; 2]) -> Result<Field, FieldError> {
+        Cpu.field(sim, size)
+    }
+
+    fn stored(&self, sim: &SimConfig, size: [usize; 2]) -> Result<Stored, FieldError> {
+        let mut s = Cpu.stored(sim, size)?;
+        s.field.outcomes[0].state ^= 1;
+        Ok(s)
+    }
+}
+
+// ---- A delivery is the backend's own result, bit for bit. ---------------------------------------------------------
+
+/// Each of three jobs, over `backend` and over the stepped march, is `Cpu`'s result for its own request.
+fn check_bits(backend: Arc<dyn FieldBackend>) {
+    let _one = serial();
+    let requests = [request(0), request(1), request_at(5.0, 0, 6)];
+    let mut threaded = Threaded::new(backend);
+    let mut stepped = Stepped::new(7);
+    for source in [&mut threaded as &mut dyn TileSource, &mut stepped] {
+        let jobs: Vec<JobId> = requests.iter().map(|r| source.submit(r)).collect();
+        let got = collect(source, jobs.len());
+        for (job, request) in jobs.iter().zip(&requests) {
+            let delivery = of(&got, *job).expect("a job was not delivered");
+            let body = delivery.result.as_ref().expect("the job failed");
+            assert_eq!(
+                stored(body),
+                &direct(request),
+                "a delivery differs from the backend's own result"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_delivery_is_the_backends_result_bit_for_bit() {
+    check_bits(Arc::new(Cpu));
+}
+
+validation::negative_control!(
+    a_delivery_is_the_backends_result_bit_for_bit,
+    "a backend that changes one outcome gives a delivery that is not the direct result",
+    expected = "a delivery differs from the backend's own result",
+    {
+        check_bits(Arc::new(Tweaked));
+    }
+);
+
+// ---- Jobs march concurrently, each delivered under its own id. ----------------------------------------------------
+
+/// With the gate shut, `expect` of four jobs are in the backend at once and no more; opened, every job is delivered
+/// under its own id.
+fn check_concurrent(workers: usize, expect: usize) {
+    let _one = serial();
+    let gated = Gated::new(true, false);
+    let mut source = Threaded::with_workers(gated.clone(), workers);
+    let requests: Vec<Request> = (0..4)
+        .map(|i| request_at(4.0 + f64::from(i), 0, SMALL))
+        .collect();
+    let jobs: Vec<JobId> = requests.iter().map(|r| source.submit(r)).collect();
+    gated.wait_entered(expect);
+    std::thread::sleep(Duration::from_millis(30));
+    assert_eq!(gated.entered(), expect, "jobs entered beyond the limit");
+    assert_eq!(
+        gated.peak.load(Ordering::SeqCst),
+        expect,
+        "the jobs did not march at once"
+    );
+    gated.release();
+    let got = collect(&mut source, jobs.len());
+    assert_eq!(got.len(), jobs.len(), "a job was delivered twice");
+    for (job, request) in jobs.iter().zip(&requests) {
+        let body = of(&got, *job)
+            .expect("a job was not delivered")
+            .result
+            .as_ref()
+            .expect("the job failed");
+        assert_eq!(stored(body), &direct(request), "a job under another's id");
+    }
+}
+
+#[test]
+fn jobs_march_at_once_up_to_the_workers_and_each_is_delivered_by_its_own_id() {
+    check_concurrent(3, 3);
+}
+
+validation::negative_control!(
+    jobs_march_at_once_up_to_the_workers_and_each_is_delivered_by_its_own_id,
+    "one worker marches one job at a time, not three",
+    expected = "too few jobs entered the backend",
+    {
+        check_concurrent(1, 3);
+    }
+);
+
+// ---- A cancel of one job delivers the others. ---------------------------------------------------------------------
+
+/// Three jobs march at once; the middle one is cancelled while it is held at the gate. Its flag is seen, and the
+/// others are delivered, each its own.
+fn check_cancel_one(source: &mut dyn TileSource, gated: &Gated) {
+    let requests = [request(0), request(1), request_at(5.0, 0, SMALL)];
+    let jobs: Vec<JobId> = requests.iter().map(|r| source.submit(r)).collect();
+    gated.wait_entered(3);
+    source.cancel(jobs[1]);
+    wait_for("the cancelled job was never stopped", || {
+        gated.stopped() == 1
+    });
+    gated.release();
+    let got = collect(source, 2);
+    assert!(of(&got, jobs[1]).is_none(), "a cancelled job was delivered");
+    for k in [0, 2] {
+        let body = of(&got, jobs[k])
+            .expect("a job the cancel did not name was lost")
+            .result
+            .as_ref()
+            .expect("the job failed");
+        assert_eq!(stored(body), &direct(&requests[k]));
+    }
+    assert!(
+        nothing_more(source).is_empty(),
+        "a cancelled job was delivered"
+    );
+}
+
+#[test]
+fn a_cancel_stops_one_job_and_delivers_the_others() {
+    let _one = serial();
+    let gated = Gated::new(true, false);
+    let mut source = Threaded::with_workers(gated.clone(), 3);
+    check_cancel_one(&mut source, &gated);
+}
+
+#[cfg(feature = "controls")]
+validation::negative_control!(
+    a_cancel_stops_one_job_and_delivers_the_others,
+    "a source whose cancel does nothing never stops the job",
+    expected = "the cancelled job was never stopped",
+    {
+        let _one = serial();
+        let gated = Gated::new(true, false);
+        let mut source = Threaded::faulty(gated.clone(), 3, Fault::NoCancel);
+        check_cancel_one(&mut source, &gated);
+    }
+);
+
+/// The stepped march: a job cancelled after some of its samples is never delivered, the others are.
+fn check_stepped_cancel(mut source: Stepped) {
+    let requests = [
+        request_at(4.0, 0, 8),
+        request_at(4.0, 1, 8),
+        request_at(5.0, 0, 8),
+    ];
+    let jobs: Vec<JobId> = requests.iter().map(|r| source.submit(r)).collect();
+    assert!(source.poll(8).is_empty(), "a job finished in a share of it");
+    source.cancel(jobs[0]);
+    let got = collect(&mut source, 2);
+    assert!(of(&got, jobs[0]).is_none(), "a cancelled job was delivered");
+    for k in [1, 2] {
+        let body = of(&got, jobs[k])
+            .expect("a job the cancel did not name was lost")
+            .result
+            .as_ref()
+            .expect("the job failed");
+        assert_eq!(stored(body), &direct(&requests[k]));
+    }
+    assert!(!source.busy(), "a job is left");
+}
+
+#[test]
+fn a_stepped_cancel_drops_one_job_and_delivers_the_others() {
+    let _one = serial();
+    check_stepped_cancel(Stepped::new(9));
+}
+
+#[cfg(feature = "controls")]
+validation::negative_control!(
+    a_stepped_cancel_drops_one_job_and_delivers_the_others,
+    "a source whose cancel does nothing delivers the cancelled job",
+    expected = "a cancelled job was delivered",
+    {
+        let _one = serial();
+        check_stepped_cancel(Stepped::faulty(9, Fault::NoCancel));
+    }
+);
+
+// ---- A job that finished after, or before, its cancel is never delivered. -----------------------------------------
+
+/// A march that ignores its flag finishes after the cancel; one worker, so a job submitted after it is delivered only
+/// once the first has been handed over or dropped. The first is never delivered.
+fn check_finished_after_cancel(source: &mut dyn TileSource, gated: &Gated) {
+    let first = source.submit(&request(0));
+    gated.wait_entered(1);
+    source.cancel(first);
+    gated.release();
+    let second = source.submit(&request(1));
+    let mut got = Vec::new();
+    while of(&got, second).is_none() {
+        got.extend(collect(source, 1));
+    }
+    assert!(
+        of(&got, first).is_none(),
+        "a job finished after its cancel was delivered"
+    );
+    assert!(
+        nothing_more(source).is_empty(),
+        "a job finished after its cancel was delivered"
+    );
+}
+
+#[test]
+fn a_job_finished_after_its_cancel_is_never_delivered() {
+    let _one = serial();
+    let gated = Gated::new(true, true);
+    let mut source = Threaded::with_workers(gated.clone(), 1);
+    check_finished_after_cancel(&mut source, &gated);
+}
+
+#[cfg(feature = "controls")]
+validation::negative_control!(
+    a_job_finished_after_its_cancel_is_never_delivered,
+    "with the worker's re-check removed the finished job of a cancel is delivered",
+    expected = "a job finished after its cancel was delivered",
+    {
+        let _one = serial();
+        let gated = Gated::new(true, true);
+        let mut source = Threaded::faulty(gated.clone(), 1, Fault::NoStaleGuard);
+        check_finished_after_cancel(&mut source, &gated);
+    }
+);
+
+/// A job that has finished and not been polled, then cancelled, is not delivered.
+fn check_finished_before_poll(source: &mut dyn TileSource) {
+    let job = source.submit(&request(0));
+    wait_for("the job never finished", || {
+        source.progress().is_some_and(|(done, total)| done == total)
+    });
+    // `progress` is `(n, n)` once the result is queued, under the lock the cancel takes.
+    std::thread::sleep(Duration::from_millis(50));
+    source.cancel(job);
+    assert!(
+        nothing_more(source).is_empty(),
+        "a finished job was delivered after its cancel"
+    );
+}
+
+#[test]
+fn a_finished_job_cancelled_before_its_poll_is_never_delivered() {
+    let _one = serial();
+    check_finished_before_poll(&mut Threaded::with_workers(Arc::new(Cpu), 1));
+}
+
+#[cfg(feature = "controls")]
+validation::negative_control!(
+    a_finished_job_cancelled_before_its_poll_is_never_delivered,
+    "a cancel that does nothing leaves the finished job to be polled",
+    expected = "a finished job was delivered after its cancel",
+    {
+        let _one = serial();
+        check_finished_before_poll(&mut Threaded::faulty(Arc::new(Cpu), 1, Fault::NoCancel));
+    }
+);
+
+// ---- Errors are values: per job, typed, and the worker lives on. --------------------------------------------------
+
+/// A backend that refuses at one horizon and panics at another, as a lost device does, and computes at any other.
+struct Fails;
+
+impl Fails {
+    const REFUSED: f64 = 7.0;
+    const LOST: f64 = 9.0;
+}
+
+impl FieldBackend for Fails {
+    fn field(&self, sim: &SimConfig, size: [usize; 2]) -> Result<Field, FieldError> {
+        if sim.horizon.t == Self::REFUSED {
+            return Err(FieldError::Shape("the key is refused".into()));
+        }
+        Cpu.field(sim, size)
+    }
+
+    fn stored(&self, sim: &SimConfig, size: [usize; 2]) -> Result<Stored, FieldError> {
+        Cpu.stored(sim, size)
+    }
+
+    fn stored_until(
+        &self,
+        sim: &SimConfig,
+        size: [usize; 2],
+        cancel: &Cancel,
+    ) -> Result<Option<Stored>, FieldError> {
+        assert!(sim.horizon.t != Self::LOST, "the device was lost");
+        if sim.horizon.t == Self::REFUSED {
+            return Err(FieldError::Shape("the key is refused".into()));
+        }
+        Cpu.stored_until(sim, size, cancel)
+    }
+}
+
+/// A job at `horizon` fails as `fail` says, and the job after it on the same one worker is the backend's result.
+fn check_failure(horizon: f64, fail: &str) {
+    let _one = serial();
+    let mut source = Threaded::with_workers(Arc::new(Fails), 1);
+    let bad = source.submit(&request_at(horizon, 0, SMALL));
+    let ok_request = request(1);
+    let ok = source.submit(&ok_request);
+    let got = collect(&mut source, 2);
+    let why = of(&got, bad)
+        .expect("the failed job delivered nothing")
+        .result
+        .as_ref()
+        .expect_err("no failure for the failing job");
+    assert!(why.contains(fail), "the failure is `{why}`, not `{fail}`");
+    let body = of(&got, ok)
+        .expect("the worker died with the failed job")
+        .result
+        .as_ref()
+        .expect("the next job failed");
+    assert_eq!(stored(body), &direct(&ok_request));
+}
+
+#[test]
+fn a_refused_tile_is_that_jobs_typed_error_and_the_worker_lives_on() {
+    // A refusal is the backend's typed text, shown as the stored march's refusal then the field's.
+    check_failure(Fails::REFUSED, "the key is refused");
+}
+
+validation::negative_control!(
+    a_refused_tile_is_that_jobs_typed_error_and_the_worker_lives_on,
+    "a backend that refuses nothing gives no failure",
+    expected = "no failure for the failing job",
+    {
+        check_failure(8.0, "the key is refused");
+    }
+);
+
+#[test]
+fn a_panicking_backend_is_lost_for_that_job_and_the_worker_lives_on() {
+    check_failure(Fails::LOST, "backend lost · the device was lost");
+}
+
+validation::negative_control!(
+    a_panicking_backend_is_lost_for_that_job_and_the_worker_lives_on,
+    "a backend that does not panic gives no failure",
+    expected = "no failure for the failing job",
+    {
+        check_failure(8.0, "backend lost");
+    }
+);
+
+/// A tile the stepped march cannot take is that job's error, and the next job is marched.
+fn check_stepped_failure(horizon: f64) {
+    let mut source = Stepped::new(1000);
+    let mut bad = request_at(4.0, 0, SMALL);
+    bad.sim.horizon.t = horizon;
+    let bad = source.submit(&bad);
+    let ok_request = request(1);
+    let ok = source.submit(&ok_request);
+    let got = collect(&mut source, 2);
+    got.iter()
+        .find(|d| d.job == bad)
+        .expect("the failed job delivered nothing")
+        .result
+        .as_ref()
+        .expect_err("no failure for the failing job");
+    let body = of(&got, ok)
+        .expect("the failed job held up the next")
+        .result
+        .as_ref()
+        .expect("the next job failed");
+    assert_eq!(stored(body), &direct(&ok_request));
+}
+
+#[test]
+fn a_tile_the_stepped_march_refuses_is_that_jobs_error() {
+    check_stepped_failure(f64::NAN);
+}
+
+validation::negative_control!(
+    a_tile_the_stepped_march_refuses_is_that_jobs_error,
+    "a horizon the march takes gives no failure",
+    expected = "no failure for the failing job",
+    {
+        check_stepped_failure(4.0);
+    }
+);
+
+// ---- A cancel stops a marching job promptly. ----------------------------------------------------------------------
+
+/// Notes when a job that saw its flag gave up.
+struct Timed {
+    stopped_at: Mutex<Option<Instant>>,
+}
+
+impl FieldBackend for Timed {
+    fn field(&self, sim: &SimConfig, size: [usize; 2]) -> Result<Field, FieldError> {
+        Cpu.field(sim, size)
+    }
+
+    fn stored(&self, sim: &SimConfig, size: [usize; 2]) -> Result<Stored, FieldError> {
+        Cpu.stored(sim, size)
+    }
+
+    fn stored_until(
+        &self,
+        sim: &SimConfig,
+        size: [usize; 2],
+        cancel: &Cancel,
+    ) -> Result<Option<Stored>, FieldError> {
+        let out = Cpu.stored_until(sim, size, cancel)?;
+        if out.is_none() {
+            *self.stopped_at.lock().unwrap() = Some(Instant::now());
+        }
+        Ok(out)
+    }
+}
+
+/// How long the heavy job is left to start marching before it is cancelled.
+const MARCHING_AFTER: Duration = Duration::from_millis(50);
+
+/// A heavy job on the one worker is cancelled while it marches; the small job after it is delivered, and the heavy one
+/// is seen to have stopped within `STOP_WITHIN` of the cancel.
+fn check_prompt_stop(faulty: bool) {
+    let _one = serial();
+    let timed = Arc::new(Timed {
+        stopped_at: Mutex::new(None),
+    });
+    let mut source = if faulty {
+        #[cfg(feature = "controls")]
+        {
+            Threaded::faulty(timed.clone(), 1, Fault::NoCancel)
+        }
+        #[cfg(not(feature = "controls"))]
+        unreachable!("a control without the feature")
+    } else {
+        Threaded::with_workers(timed.clone(), 1)
+    };
+    let heavy = source.submit(&request_at(MEASURED_HORIZON, 0, HEAVY));
+    std::thread::sleep(MARCHING_AFTER);
+    let asked = Instant::now();
+    source.cancel(heavy);
+    source.submit(&request_at(MEASURED_HORIZON, 1, SMALL));
+    let got = collect(&mut source, 1);
+    let stopped = timed
+        .stopped_at
+        .lock()
+        .unwrap()
+        .expect("the stale job never stopped");
+    assert!(of(&got, heavy).is_none(), "a cancelled job was delivered");
+    let latency = stopped.saturating_duration_since(asked);
+    eprintln!("cancel latency {latency:?}");
+    assert!(
+        latency < STOP_WITHIN,
+        "the stale job took {latency:?} to stop"
+    );
+}
+
+#[test]
+fn the_cancel_stops_a_marching_job_promptly() {
+    check_prompt_stop(false);
+}
+
+#[cfg(feature = "controls")]
+validation::negative_control!(
+    the_cancel_stops_a_marching_job_promptly,
+    "a source that cancels nothing runs the stale job on and never sees it stop",
+    expected = "the stale job never stopped",
+    {
+        check_prompt_stop(true);
+    }
+);
+
+// ---- A poll delivers at most its budget. --------------------------------------------------------------------------
+
+/// Five jobs are ready; polls of budget 2 deliver two, two, one, and every job once.
+fn check_budget(source: &mut dyn TileSource, ready: impl Fn(&mut dyn TileSource)) {
+    let requests: Vec<Request> = (0..5)
+        .map(|k| request_at(4.0 + f64::from(k), 0, SMALL))
+        .collect();
+    let jobs: Vec<JobId> = requests.iter().map(|r| source.submit(r)).collect();
+    ready(source);
+    let mut sizes = Vec::new();
+    let mut got = Vec::new();
+    let end = Instant::now() + WAIT;
+    while got.len() < jobs.len() {
+        assert!(Instant::now() < end, "a job was never delivered");
+        let now = source.poll(2);
+        assert!(now.len() <= 2, "a poll delivered more than its budget");
+        sizes.push(now.len());
+        got.extend(now);
+    }
+    assert_eq!(sizes[0], 2, "the poll held back what its budget allowed");
+    let mut ids: Vec<JobId> = got.iter().map(|d| d.job).collect();
+    ids.sort();
+    assert_eq!(ids, jobs, "a job was delivered twice or not at all");
+    assert!(nothing_more(source).is_empty());
+}
+
+fn all_marched_threaded(source: &mut dyn TileSource) {
+    wait_for("the jobs never finished", || {
+        source.progress().is_some_and(|(done, total)| done == total)
+    });
+    std::thread::sleep(Duration::from_millis(100));
+}
+
+#[test]
+fn a_poll_delivers_at_most_its_budget_and_holds_the_rest() {
+    let _one = serial();
+    // One poll's share marches all five jobs, so the first poll has five ready.
+    check_budget(&mut Stepped::new(1000), |_| {});
+    check_budget(
+        &mut Threaded::with_workers(Arc::new(Cpu), 2),
+        all_marched_threaded,
+    );
+}
+
+#[cfg(feature = "controls")]
+validation::negative_control!(
+    a_poll_delivers_at_most_its_budget_and_holds_the_rest,
+    "a source that ignores the budget hands back every finished job",
+    expected = "a poll delivered more than its budget",
+    {
+        let _one = serial();
+        check_budget(&mut Stepped::faulty(1000, Fault::NoBudget), |_| {});
+    }
+);
+
+// ---- The samples a source reports. --------------------------------------------------------------------------------
+
+/// The stepped source marches `per_poll` samples a poll over its jobs, oldest first, and reports `(done, total)` summed.
+fn check_stepped_progress(total: u64) {
+    let mut source = Stepped::new(10);
+    assert_eq!(source.progress(), None, "an idle source reports progress");
+    assert!(!source.busy());
+    source.submit(&request_at(4.0, 0, 8));
+    source.submit(&request_at(5.0, 0, 8));
+    assert_eq!(
+        source.progress(),
+        Some((0, total)),
+        "jobs not started have not the whole jobs' samples to march"
+    );
+    let mut seen = Vec::new();
+    while source.busy() {
+        source.poll(8);
+        seen.extend(source.progress());
+        assert!(seen.len() < 1000, "the march never finished");
+    }
+    assert_eq!(seen[0].0, 10, "a poll did not march its share");
+    assert!(
+        seen.windows(2).all(|w| w[0].0 <= w[1].0 || w[1].1 < w[0].1),
+        "done went backwards: {seen:?}"
+    );
+    assert_eq!(source.progress(), None, "a finished source still reports");
+}
+
+#[test]
+fn the_stepped_source_marches_a_share_a_poll_and_reports_the_sum() {
+    // Two 8 x 8 jobs of 64 samples each.
+    check_stepped_progress(128);
+}
+
+validation::negative_control!(
+    the_stepped_source_marches_a_share_a_poll_and_reports_the_sum,
+    "a total of another size is not the jobs' samples",
+    expected = "have not the whole jobs' samples to march",
+    {
+        check_stepped_progress(64);
+    }
+);
+
+/// The threaded source: a job is busy until polled, and `(done, total)` is summed over the jobs held while the gate is
+/// shut.
+fn check_threaded_progress(total: u64) {
+    let _one = serial();
+    let gated = Gated::new(true, false);
+    let mut source = Threaded::with_workers(gated.clone(), 2);
+    assert_eq!(source.progress(), None, "an idle source reports progress");
+    assert!(!source.busy());
+    source.submit(&request_at(4.0, 0, 8));
+    source.submit(&request_at(5.0, 0, 8));
+    gated.wait_entered(2);
+    assert_eq!(
+        source.progress(),
+        Some((0, total)),
+        "jobs held before their first sample have not the whole jobs' samples to march"
+    );
+    gated.release();
+    wait_for("the jobs never finished", || {
+        gated.finished.load(Ordering::SeqCst) == 2
+    });
+    std::thread::sleep(Duration::from_millis(50));
+    assert!(source.busy(), "a result not polled is not busy");
+    collect(&mut source, 2);
+    assert!(!source.busy(), "a polled job is still busy");
+    assert_eq!(source.progress(), None, "a finished source still reports");
+}
+
+#[test]
+fn the_threaded_source_is_busy_until_polled_and_reports_the_sum() {
+    // Two 8 x 8 jobs of 64 samples each.
+    check_threaded_progress(128);
+}
+
+validation::negative_control!(
+    the_threaded_source_is_busy_until_polled_and_reports_the_sum,
+    "a total of another size is not the jobs' samples",
+    expected = "have not the whole jobs' samples to march",
+    {
+        check_threaded_progress(64);
+    }
+);
+
+// ---- The march's passes. ------------------------------------------------------------------------------------------
+
+/// The passes' strides are the register's first halved down to 1.
+fn check_strides(want: &[usize]) {
+    assert_eq!(super::strides(), want, "the passes do not halve to 1");
+}
+
+#[test]
+fn the_passes_halve_down_to_the_whole_field() {
+    check_strides(&[8, 4, 2, 1]);
+}
+
+validation::negative_control!(
+    the_passes_halve_down_to_the_whole_field,
+    "a schedule that stops short of the whole field is not the passes",
+    expected = "the passes do not halve to 1",
+    {
+        check_strides(&[8, 4, 2]);
+    }
+);
+
+/// Every sample is computed once, and the last picture is the field's own.
+fn check_passes(drop_last: bool) {
+    let sim = request(0).sim;
+    let size = [8, 8];
+    let mut progress = Progress::new(&sim, size).expect("the march");
+    let mut last = None;
+    while !progress.finished() {
+        if let Some(picture) = progress.step(5).expect("a step") {
+            last = Some(picture);
+        }
+    }
+    assert_eq!(progress.computed(), progress.total());
+    let last = last.expect("no pass ended");
+    assert!(last.finished);
+    let mut want = Cpu.stored(&sim, size).expect("the one shot");
+    if drop_last {
+        want.field.outcomes[1].state ^= 1;
+    }
+    assert_eq!(last.stored, want, "the last pass is not the field's");
+}
+
+#[test]
+fn the_last_pass_is_the_field_bit_for_bit() {
+    check_passes(false);
+}
+
+validation::negative_control!(
+    the_last_pass_is_the_field_bit_for_bit,
+    "a field with one outcome changed is not the last pass",
+    expected = "the last pass is not the field's",
+    {
+        check_passes(true);
+    }
+);
+
+// ---- What the backends count. -------------------------------------------------------------------------------------
+
+fn check_cpu_ticks(backend: &dyn FieldBackend) {
+    let cancel = Cancel::default();
+    cancel.expect(16);
+    backend
+        .stored_until(&request(0).sim, [SMALL; 2], &cancel)
+        .expect("the march runs");
+    assert_eq!(
+        cancel.progress(),
+        (16, 16),
+        "the march did not count its samples"
+    );
+}
+
+#[test]
+fn the_cpu_march_counts_every_sample_it_marches() {
+    let _one = serial();
+    check_cpu_ticks(&Cpu);
+}
+
+/// A backend that marches without telling its flag, as the default `stored_until` does.
+#[cfg(feature = "controls")]
+struct Silent;
+
+#[cfg(feature = "controls")]
+impl FieldBackend for Silent {
+    fn field(&self, sim: &SimConfig, size: [usize; 2]) -> Result<Field, FieldError> {
+        Cpu.field(sim, size)
+    }
+
+    fn stored(&self, sim: &SimConfig, size: [usize; 2]) -> Result<Stored, FieldError> {
+        Cpu.stored(sim, size)
+    }
+}
+
+validation::negative_control!(
+    the_cpu_march_counts_every_sample_it_marches,
+    "a backend that never ticks leaves the count at nothing",
+    expected = "the march did not count its samples",
+    {
+        let _one = serial();
+        check_cpu_ticks(&Silent);
+    }
+);
+
+/// `ticked` samples counted past the total read as `over`.
+fn check_counting(over: u64) {
+    let cancel = Cancel::default();
+    cancel.expect(10);
+    for _ in 0..3 {
+        cancel.tick();
+    }
+    assert_eq!(cancel.progress(), (3, 10));
+    cancel.finished(4);
+    assert_eq!(cancel.progress(), (4, 10), "a delivered job counts whole");
+    for _ in 0..20 {
+        cancel.tick();
+    }
+    assert_eq!(cancel.progress().0, over, "done is not held to the total");
+}
+
+#[test]
+fn a_delivered_job_is_counted_whole_and_never_above_the_total() {
+    check_counting(10);
+}
+
+validation::negative_control!(
+    a_delivered_job_is_counted_whole_and_never_above_the_total,
+    "a count that runs past the total",
+    expected = "done is not held to the total",
+    check_counting(24)
+);

@@ -2197,8 +2197,8 @@ negative_control!(
     expected = "declares a range spanning zero",
     check_doc_rows(
         &doc().replace(
-            "| `coherence` | scalar-index 43 | f32 | lin | [0, 1] |",
-            "| `coherence` | scalar-index 43 | f32 | lin | (−∞, ∞) |",
+            "| `coherence` | scalar-index 44 | f32 | lin | [0, 1] |",
+            "| `coherence` | scalar-index 44 | f32 | lin | (−∞, ∞) |",
         ),
         &reduction()
     )

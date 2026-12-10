@@ -46,7 +46,6 @@ use kernel::chart::Latent;
 use kernel::decode::Ic;
 use kernel::detect::collision::CollisionRadius;
 use kernel::driver::carried::Carried;
-use kernel::generated::links::Defaults;
 use kernel::occupant::State;
 use kernel::regularisation::heggie::{HgAdvanced, HgParams, DEFAULT_TIME};
 use kernel::regularisation::sync::{boundary_at_or_before, delta_sync};
@@ -54,15 +53,16 @@ use kernel::stage::decode::DecodeOut;
 use render::colour::outcome::{shown, Shown, Swatch, K, SWATCHES};
 
 use crate::contract::sim_config::SimConfig;
-use crate::decode_dispatch::decode_only_with;
 use crate::first_slice::{narrow, uniforms_for, MarchKey, Quad};
 
+pub mod chart;
 pub mod dispatch;
 pub mod ensemble;
 pub mod error;
 pub mod measured;
 pub mod occupant;
 pub mod record;
+pub mod rows;
 
 pub use dispatch::{Batch, Dispatch, Lanes, Poll, SlotBuffers, CHUNK_SUBSTEPS};
 
@@ -70,7 +70,7 @@ pub use ensemble::Supersampled;
 pub use error::{check_steps, FieldError};
 /// The escape rule a march takes when none is named, for a front end that shows the default.
 pub use kernel::detect::escape_rule::DefaultRule;
-pub use record::{Record, RecordBytes, Stored};
+pub use record::{ColumnRefused, Record, RecordBytes, Stored};
 
 /// How one sample ends: its outcome class's `state` and `detail` (payload §2).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -235,7 +235,7 @@ impl Cancel {
 }
 
 /// Every copy's outcomes and records, and the read side's values ([`Cpu::copies_on`]).
-type Copies = (Vec<Outcome>, Vec<Record>, kernel::payload::ReadParams);
+pub type Copies = (Vec<Outcome>, Vec<Record>, kernel::payload::ReadParams);
 
 /// The engine's shared worker pool, its failure to start a [`FieldError::Pool`].
 fn shared_pool() -> Result<&'static crate::pool::Pool, FieldError> {
@@ -458,7 +458,17 @@ impl Cpu {
         e: u32,
         cancel: Option<&Cancel>,
     ) -> Result<Option<Copies>, FieldError> {
-        let marcher = Marcher::new(sim, size, word)?;
+        self.copies_with(pool, Marcher::new(sim, size, word)?, e, cancel)
+    }
+
+    /// [`Cpu::copies_until`] over `marcher`, whose starts the caller chose.
+    pub fn copies_with(
+        &self,
+        pool: &crate::pool::Pool,
+        marcher: Marcher,
+        e: u32,
+        cancel: Option<&Cancel>,
+    ) -> Result<Option<Copies>, FieldError> {
         let n = marcher.len();
         let slots = SlotBuffers::new(n * (e as usize + 1), n);
         let batch = Batch {
@@ -499,7 +509,8 @@ impl Cpu {
 /// the samples in a schedule of its own (the browser's, which has no worker threads and must keep its page
 /// responsive). [`Cpu`]'s records are these, bit for bit, in whatever order they are asked for.
 pub struct Marcher {
-    quad: Quad<Latent<f32>>,
+    source: Option<IcSource>,
+    quad: Quad<chart::Held>,
     decode_key: SimConfig,
     key: MarchKey,
     rule: crate::contract::sim_config::EscapeRule,
@@ -507,7 +518,14 @@ pub struct Marcher {
     grid: record::Grid,
     word: bool,
     horizon: f64,
+    /// The plane's repetition: a sample decodes at its canonical coordinate ([`crate::tile::repeat::Repeats::reduce`]).
+    repeats: crate::tile::repeat::Repeats,
 }
+
+/// Where a CPU batch chart's starts come from: the decode of sample `i`'s copy `k`, given the plane point
+/// `[u, v]` the sample's copy sits at. The march past it is the latent chart's, unchanged, so a GPU backend marches
+/// the same starts uploaded as a buffer.
+pub type IcSource = std::sync::Arc<dyn Fn(usize, u32, [f64; 2]) -> DecodeOut<f64> + Send + Sync>;
 
 impl Marcher {
     /// The march of `sim`'s chart over its own window (`sim.chart.window`), `size` samples, by `sim`'s occupant ([`occupant::bind`]), the words
@@ -518,15 +536,16 @@ impl Marcher {
         let occupant = occupant::bind(sim.integrator)?;
         let grid = record::Grid::of(occupant.own_sampling, &key, sim.horizon.t);
         let quad = Quad {
-            chart: latent(sim),
+            chart: chart::Held::of(sim)?,
             window: sim.chart.window,
             size,
         };
-        let decode_key = SimConfig {
-            kernel_variant: sim.kernel_variant,
-            ..quad.sim_key()
-        };
+        quad.chart.check_hold(sim.chart.lz_star)?;
+        let decode_key = sim.clone();
+        // The sim's own plane (f64), not the f32 chart's: its period is the exact `2π / 2|c|`.
+        let repeats = crate::tile::repeat::Repeats::of_sim(sim);
         Ok(Self {
+            source: None,
             quad,
             decode_key,
             key,
@@ -535,7 +554,47 @@ impl Marcher {
             grid,
             word,
             horizon: sim.horizon.t,
+            repeats,
         })
+    }
+
+    /// The march decoding each sample at its own chart point, with no reduction to the first period: what a decode
+    /// did before a repeat shared its source's coordinate. For a control that shows what the reduction removes.
+    pub fn unreduced(mut self) -> Self {
+        self.repeats = crate::tile::repeat::Repeats::none();
+        self
+    }
+
+    /// [`Marcher::new`], the starts from `source` instead of the latent chart's decode.
+    pub fn with_source(
+        sim: &SimConfig,
+        size: [usize; 2],
+        word: bool,
+        source: IcSource,
+    ) -> Result<Self, FieldError> {
+        Ok(Self {
+            source: Some(source),
+            ..Self::new(sim, size, word)?
+        })
+    }
+
+    /// The march's top set to grid point `steps`: the march a sample takes ends there, as a render whose horizon is
+    /// that point does, with the occupant's grid and the sim key's values as they were. For an occupant that owns its
+    /// time mapping the horizon only sets this point, so a march to `steps` is the render at the horizon of that
+    /// boundary; for one that does not, `dt_macro` follows the horizon, so only this holds the grid fixed.
+    pub fn with_top(mut self, steps: u32) -> Self {
+        self.grid.steps = steps;
+        self
+    }
+
+    /// The grid the march is on: its quantum, top and substep law.
+    pub fn grid(&self) -> &record::Grid {
+        &self.grid
+    }
+
+    /// The grid points the march targets: the top of its columns.
+    pub fn top(&self) -> u32 {
+        self.grid.steps
     }
 
     /// How many samples the field has, `w·h`.
@@ -594,13 +653,14 @@ impl Marcher {
 
     /// Copy `copy` of sample `i`'s decode at f64, the IC the field narrows and marches.
     fn decoded_copy(&self, i: usize, copy: u32) -> Result<DecodeOut<f64>, FieldError> {
-        decode_only_with::<Latent<f32>, Defaults>(
-            &self.quad.chart,
-            ensemble::point(&self.quad, i, copy),
-            &self.decode_key,
-            None,
-        )
-        .map_err(|e| FieldError::Decode(e.0))
+        use chart::Decode;
+        let at = ensemble::point(&self.quad, i, copy);
+        if let Some(source) = &self.source {
+            return Ok(source(i, copy, at));
+        }
+        self.quad
+            .chart
+            .decode(self.repeats.reduce(at), &self.decode_key)
     }
 
     /// Sample `i`'s decode at f64: the IC the field marches, widened from the f32 it narrows to.
@@ -613,8 +673,8 @@ impl Marcher {
         ensemble::point(&self.quad, i, 0)
     }
 
-    /// The latent chart the field decodes, at f32.
-    pub fn chart(&self) -> &Latent<f32> {
+    /// The chart the field decodes, at f32.
+    pub fn chart(&self) -> &chart::Held {
         &self.quad.chart
     }
 
@@ -628,18 +688,28 @@ impl Marcher {
     ) -> Result<(Outcome, Ic<f32>), FieldError> {
         let out = self.decoded_copy(i, 0)?;
         let ic = narrow(&out.ic);
+        Ok((self.traced_ic(&ic, out.degenerate, tap), ic))
+    }
+
+    /// The march [`Marcher::traced`] runs, from the IC `ic` rather than a sample's decode: a start moved by an ulp, to
+    /// measure how a sample answers to rounding.
+    pub fn traced_ic(
+        &self,
+        ic: &Ic<f32>,
+        degenerate: Option<kernel::decode::Degenerate>,
+        tap: &mut dyn record::Tap,
+    ) -> Outcome {
         let mut slot = (self.occupant.start)(
             self.rule,
             &self.grid,
-            &ic,
-            out.degenerate,
+            ic,
+            degenerate,
             self.key.radius,
             self.key.stop_on_escape,
             self.word,
         );
         slot.go(u32::MAX, tap);
-        let s = slot.finish();
-        Ok((s.outcome, ic))
+        slot.finish().outcome
     }
 
     /// Sample `i`: [`Marcher::copy`] 0.

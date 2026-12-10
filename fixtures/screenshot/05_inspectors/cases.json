@@ -4,6 +4,21 @@
       "name": "mock_inspector",
       "surface": { "kind": "gui", "screen": "01_main", "steps": ["hover", "tab", "tab", "tab", "tab", "enter", "arrow_down", "arrow_down", "arrow_down", "arrow_down", "arrow_down", "arrow_down", "arrow_down", "arrow_down", "arrow_down", "arrow_down", "enter"] },
       "artboard": "docs/gui/design/05_inspectors.png"
+    },
+    {
+      "name": "pane1",
+      "surface": { "kind": "gui", "screen": "01_main", "steps": ["inspector_pane1"] },
+      "artboard": "docs/gui/design/05_inspectors.png"
+    },
+    {
+      "name": "fit_large",
+      "surface": { "kind": "gui", "screen": "01_main", "steps": ["inspector_fit_large"] },
+      "artboard": "docs/gui/design/05_inspectors.png"
+    },
+    {
+      "name": "fit_small",
+      "surface": { "kind": "gui", "screen": "01_main", "steps": ["inspector_fit_small"] },
+      "artboard": "docs/gui/design/05_inspectors.png"
     }
   ]
 }

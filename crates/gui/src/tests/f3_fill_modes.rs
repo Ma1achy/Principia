@@ -1520,3 +1520,63 @@ mod fill_mode_row {
         });
     }
 }
+
+/// `f3_fill_labels`: with the egui layer hidden the real engine's figure fills the window at the shown figure's scale
+/// (the labels are `chart_class_every_window_pixel_is_labelled`).
+mod fill_labels {
+    use engine::contract::view_ui::F3Fill;
+    use engine::tile::grid::Grid;
+    use engine::tile::ViewMap;
+
+    use super::super::f3_fills_window_mock::layout;
+    use super::super::support::rejects;
+    use crate::capture::PIXELS_PER_POINT;
+    use crate::real::tile::{span_rect, MAX_TILES, START_LEVEL};
+
+    /// With F3 off the figure is more of the plane at the shown scale. Criterion: the placement of the field is the
+    /// same with the layer hidden as shown (the same scale, nothing stretched); the hidden span holds the shown one
+    /// and reaches past it on at least one side; and the grid of tiles covering the hidden span, at the same level,
+    /// holds every cell of the shown grid and more.
+    fn check_fill(fill: F3Fill) {
+        let l = layout();
+        let (on, off) = (
+            l.drawn(true, F3Fill::Extend, PIXELS_PER_POINT),
+            l.drawn(false, fill, PIXELS_PER_POINT),
+        );
+        assert_eq!(
+            on.placement, off.placement,
+            "the figure is not at the shown scale"
+        );
+        let holds = off.span[0] <= on.span[0]
+            && off.span[1] <= on.span[1]
+            && off.span[2] >= on.span[2]
+            && off.span[3] >= on.span[3];
+        assert!(
+            holds && off.span != on.span,
+            "the hidden figure does not reach past the shown one: {:?} against {:?}",
+            off.span,
+            on.span
+        );
+        let map = ViewMap::identity();
+        let cover = |span| Grid::covering(span_rect(&map, span), START_LEVEL, MAX_TILES);
+        let (shown, window) = (cover(on.span), cover(off.span));
+        assert!(
+            window.len() > shown.len(),
+            "no more cells than the shown grid's"
+        );
+        for cell in shown.cells() {
+            assert!(
+                window.position(cell).is_some(),
+                "the shown cell {cell:?} is not in the fill"
+            );
+        }
+    }
+
+    #[test]
+    fn f3_fill_labels_scale() {
+        check_fill(F3Fill::Extend);
+        rejects("the shown view stretched to the window", || {
+            check_fill(F3Fill::Fit)
+        });
+    }
+}

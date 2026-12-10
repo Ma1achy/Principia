@@ -11,7 +11,6 @@
 //!
 //! **E by tier** ([`copies`]): 0 for Potato and Low, then 1, 3, 7 and 15 for Medium, High, Ultra and Extreme.
 
-use kernel::chart::Latent;
 pub use kernel::occupant::table::Tier;
 use kernel::payload::{ReadParams, SimState};
 
@@ -63,7 +62,7 @@ pub fn offset(k: u32) -> [f64; 2] {
 
 /// The chart point of copy `k` of `quad`'s sample `i` (the module's note): copy 0 is the sample's own point,
 /// `Quad::uv`'s, taken as it is; copy `k` the window's point at the sample's centre moved by [`offset`]`(k)` footprints.
-pub fn point(quad: &Quad<Latent<f32>>, i: usize, k: u32) -> [f64; 2] {
+pub fn point<C>(quad: &Quad<C>, i: usize, k: u32) -> [f64; 2] {
     if k == 0 {
         return quad.uv(i);
     }
