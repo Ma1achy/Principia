@@ -125,7 +125,8 @@ computed axes. Every chart is a registered map. Each piece lands with its contro
 - Region D on the CPU: the third-body pair, its preset, its velocities and the closed round trips; and the same
   (ξ, η) chart in the app as the free-fall plane: registered with its edges, the live field decoding it on CPU and
   GPU, any masses m₁ : m₂ : m₃, the window ±1.5, the landmarks and the equator as overlays, the hover trace
-  breaking at the 1–2 collision, and an event-class render (TASK-M2-68)
+  breaking at the 1–2 collision, and an event-class render (1024², equal masses, ±1.5: `cargo run --release -p engine
+  --example free_fall_render`, committed in `docs/screenshots/free_fall_plane/`) (TASK-M2-68)
 - Hold L_z on any chart, on the CPU (TASK-M2-69)
 - The virial pair: its axis kind, descriptor and entry (TASK-M2-70)
 - Warps as options, polar and log-polar pair maps, and a statistic's measure (TASK-M2-71)

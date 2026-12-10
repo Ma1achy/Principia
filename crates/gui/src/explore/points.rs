@@ -27,8 +27,12 @@ use crate::side::FigureScalars;
 
 /// The star's outer radius, base px.
 pub const STAR_RADIUS_PX: f64 = 9.0;
+/// The half-width of a marker's diamond, points.
+const MARKER_RADIUS_PX: f64 = 5.0;
 /// Half the length of the line a star's label rides, base px.
 const LABEL_REACH_PX: f64 = 100.0;
+/// Room a marker's name needs either side of its centre, base px: a label nearer a clip's side edge is moved in.
+const LABEL_HALF_WIDTH_PX: f64 = 30.0;
 /// How far above the star's top the label's line runs, base px.
 const LABEL_LIFT_PX: f64 = 8.0;
 /// The inner radius over the outer one.
@@ -294,26 +298,85 @@ pub fn star_requests(
                 text: None,
             });
         }
-        // The label rides an unseen line above the star: a label placed along the star's own small outline would turn
-        // with it and collide with it. The line is as long as its one label's spacing, so there is exactly one.
-        let mut carrier = style.clone();
-        carrier.stroke.opacity = 0.0;
-        carrier.outline = None;
-        carrier.label.spacing = 2.0 * LABEL_REACH_PX;
-        carrier.label.position = Position::OnLine;
-        carrier.label.offset_px = 0.0;
-        let y = centre[1] - STAR_RADIUS_PX - LABEL_LIFT_PX;
-        out.push(Request {
-            line: Polyline::open(vec![
-                [centre[0] - LABEL_REACH_PX, y],
-                [centre[0] + LABEL_REACH_PX + 1.0, y],
-            ]),
-            style: carrier,
-            label: Some(off_slice),
-            text: None,
-        });
+        out.push(label_over(&style, centre, Some(off_slice), None));
     }
     out
+}
+
+/// A label riding an unseen line above `centre`, reading `value` or, where given, `text` in its place: a label placed
+/// along a small outline would turn with it and collide with it. The line is as long as its one label's spacing, so
+/// there is exactly one.
+pub(crate) fn label_over(
+    style: &engine::render::lines::model::LineStyle,
+    centre: Pt,
+    value: Option<f64>,
+    text: Option<String>,
+) -> Request {
+    let mut carrier = style.clone();
+    carrier.stroke.opacity = 0.0;
+    carrier.outline = None;
+    carrier.label.spacing = 2.0 * LABEL_REACH_PX;
+    carrier.label.position = Position::OnLine;
+    carrier.label.offset_px = 0.0;
+    let y = centre[1] - STAR_RADIUS_PX - LABEL_LIFT_PX;
+    Request {
+        line: Polyline::open(vec![
+            [centre[0] - LABEL_REACH_PX, y],
+            [centre[0] + LABEL_REACH_PX + 1.0, y],
+        ]),
+        style: carrier,
+        label: value.or(Some(0.0)),
+        text,
+    }
+}
+
+/// The style of a label drawn by [`label_over`]: the points' ink, its text what the request gives.
+pub(crate) fn label_style(library: &Library) -> Option<engine::render::lines::model::LineStyle> {
+    style(library, SCREEN_CONTOUR, String::new())
+}
+
+/// A marker: a small diamond about `centre` (screen, y down) with `name` above it, in the points' ink, through the line
+/// system like a star. Nothing for a centre outside `clip`.
+pub fn marker_requests(library: &Library, centre: Pt, name: &str, clip: Rect) -> Vec<Request> {
+    let reach = MARKER_RADIUS_PX;
+    if centre[0] < f64::from(clip.min.x) - reach
+        || centre[0] > f64::from(clip.max.x) + reach
+        || centre[1] < f64::from(clip.min.y) - reach
+        || centre[1] > f64::from(clip.max.y) + reach
+    {
+        return Vec::new();
+    }
+    let Some(style) = style(library, SCREEN_CONTOUR, String::new()) else {
+        return Vec::new();
+    };
+    // The label is moved in from the clip's side edges so a marker on an edge keeps its whole name; the marker stays put.
+    let (lo, hi) = (
+        f64::from(clip.min.x) + LABEL_HALF_WIDTH_PX,
+        f64::from(clip.max.x) - LABEL_HALF_WIDTH_PX,
+    );
+    let label_centre = if lo <= hi {
+        [centre[0].clamp(lo, hi), centre[1]]
+    } else {
+        centre
+    };
+    let diamond = vec![
+        [centre[0], centre[1] - reach],
+        [centre[0] + reach, centre[1]],
+        [centre[0], centre[1] + reach],
+        [centre[0] - reach, centre[1]],
+    ];
+    vec![
+        Request {
+            line: Polyline {
+                points: diamond,
+                closed: true,
+            },
+            style: style.clone(),
+            label: None,
+            text: None,
+        },
+        label_over(&style, label_centre, None, Some(name.to_owned())),
+    ]
 }
 
 /// The requests of the similar-systems contours of every point, one set per property: the line where the property

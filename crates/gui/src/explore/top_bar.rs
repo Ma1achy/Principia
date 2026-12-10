@@ -311,7 +311,14 @@ pub fn show(
     let (overlays, _) = MenuButton::from_button(Button::new(overlays))
         .config(config)
         .ui(&mut bar, |ui| {
-            crate::explore::overlays_menu::show(ui, set, bar_state.lines, keyboard, actions)
+            crate::explore::overlays_menu::show(
+                ui,
+                set,
+                bar_state.lines,
+                engine::outcome_presets::masses_of(&snapshot.sim).is_some(),
+                keyboard,
+                actions,
+            )
         });
     keyboard.place_widget("overlays", &overlays);
     for (id, name) in [

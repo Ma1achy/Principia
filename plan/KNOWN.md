@@ -150,3 +150,7 @@ delete its line when it's done.
   evaluator's edge kinds (`engine::edge`) saturate the simplex and clamp the invariant there, decoding a system. Nothing
   in the app calls the classifier yet; its first consumer must pick one of the two, or the hatch and the decoded image
   disagree on the same pixel.
+- **The free-fall plane's Compass panel and hover readout still read the latent chart.** On that preset the panel
+  and the hover show latent coordinates, not the plane's (ξ, η); the other two outcome presets' axes and slice blocks
+  probably do the same (not checked). Landmark labels are 0-based (Euler 0 is the middle body 0, as the masses row
+  numbers them), where the kernel's landmark check and the plan text number bodies from 1.

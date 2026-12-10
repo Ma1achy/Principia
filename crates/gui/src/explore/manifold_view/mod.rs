@@ -35,7 +35,7 @@ use eframe::egui::{
 };
 use engine::contract::set_field::{Edit, SetField, SimField};
 use engine::contract::sim_config::{
-    Latent, Lock, Plane, SimConfig, SliceFrame, TiltMap, LATENT_DIM,
+    ChartId, Latent, Lock, Plane, SimConfig, SliceFrame, TiltMap, LATENT_DIM,
 };
 use engine::contract::snapshot::Snapshot;
 use engine::contract::view_ui::Window;
@@ -1674,14 +1674,38 @@ pub fn show(ui: &mut Ui, rect: Rect, panel: &mut Panel<'_>) {
     panel.keyboard.place(crate::explore::MANIFOLD_VIEW, rect);
     let h = row_height(rect);
     let [chart_rect, navigate_rect, centre_rect, slice_rect] = sections(rect);
-    for ((id, _), section) in crate::explore::MANIFOLD_SECTIONS.iter().zip(sections(rect)) {
-        panel.keyboard.place(id, section);
+    let no_slice = has_no_slice(&panel.snapshot.sim);
+    for (k, ((id, _), section)) in crate::explore::MANIFOLD_SECTIONS
+        .iter()
+        .zip(sections(rect))
+        .enumerate()
+    {
+        // The slice sections that are not drawn have no place: the keyboard cannot land on them.
+        if !(no_slice && k >= 2) {
+            panel.keyboard.place(id, section);
+        }
     }
     let clip = rect;
     chart::show(ui, chart_rect, h, clip, panel);
     navigate::show(ui, navigate_rect, h, clip, panel);
+    if no_slice {
+        header(ui, centre_rect, h, SECTION_TITLES[2], NO_SLICE_CENTRE);
+        header(ui, slice_rect, h, SECTION_TITLES[3], NO_TILT);
+        return;
+    }
     centre::show(ui, centre_rect, h, clip, panel);
     tilt::show(ui, slice_rect, h, clip, panel);
+}
+
+/// The note beside Slice centre's heading where the chart has no slice.
+pub const NO_SLICE_CENTRE: &str = "none: every start is at rest, set by the window";
+/// The note beside Tilt's heading where the chart has no slice.
+pub const NO_TILT: &str = "none: the plane is the chart's own";
+
+/// Whether `sim`'s chart has no slice through the eight latent coordinates, so Slice centre and Tilt, which edit the
+/// latent plane, have nothing to edit: the free-fall plane places body 2 directly, its masses a part of the key.
+pub fn has_no_slice(sim: &SimConfig) -> bool {
+    matches!(sim.chart.id, ChartId::ThirdBody { .. })
 }
 
 /// Draws a section's header in row 0 of `section`: its title, and a weak note beside it.
@@ -1730,4 +1754,50 @@ pub fn header_with_reset(
     panel.place(section.scope(), &button, clip);
     let left = Rect::from_min_max(line.min, pos2(button.rect.min.x, line.max.y));
     title_in(ui, left, section.title(), note);
+}
+
+#[cfg(test)]
+mod no_slice_tests {
+    use super::*;
+    use crate::tests::support::{frame_texts, headless, rejects, state};
+    use engine::outcome_presets::Preset;
+
+    // Pass criteria, written before the run. On the free-fall plane the panel has no Slice centre sliders and no Tilt
+    // sliders (no `z_q3` row, no `τ₁`), and says so beside each heading; on the latent chart both are there and the
+    // notes are not. Control: the check "the sliders are absent" fails on the latent chart.
+    fn texts_of(sim: SimConfig) -> Vec<String> {
+        let (_, render) = state(0.0);
+        let mut app = crate::app::App::new(
+            crate::side::RealSide::new(sim, render),
+            crate::tests::support::FORMAT,
+        );
+        frame_texts(&mut headless(), &mut app)
+    }
+
+    fn check_absent(texts: &[String]) {
+        for name in ["z_q3", "τ₁", "tilt τ₁ into"] {
+            assert!(
+                !texts.iter().any(|t| t == name),
+                "`{name}` is on the panel of a chart with no slice"
+            );
+        }
+    }
+
+    #[test]
+    fn the_free_fall_plane_has_no_slice_centre_or_tilt() {
+        assert!(has_no_slice(&Preset::FreeFall.sim()));
+        assert!(!has_no_slice(&state(0.0).0));
+        let free_fall = texts_of(Preset::FreeFall.sim());
+        check_absent(&free_fall);
+        assert!(
+            free_fall.iter().any(|t| t.contains(NO_SLICE_CENTRE)),
+            "no note beside Slice centre in {free_fall:?}"
+        );
+        let latent = texts_of(state(0.0).0);
+        assert!(
+            latent.iter().any(|t| t == "z_q3"),
+            "the latent panel has its sliders"
+        );
+        rejects("the latent chart's panel", || check_absent(&latent));
+    }
 }

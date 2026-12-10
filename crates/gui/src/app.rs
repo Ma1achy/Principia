@@ -1440,11 +1440,11 @@ impl<S: EngineSide> App<S> {
         if !ticks {
             let labels = figure_axes
                 .labels()
-                .unwrap_or_else(|| explore::axis_labels::axes_over(&sim.plane, span));
+                .unwrap_or_else(|| explore::axis_labels::axes_of(sim, span));
             explore::axis_labels::show(ui, layout.axis_x, layout.axis_y, canvas, &labels);
         }
         explore::axis_labels::hover(ui, layout.axis_x, layout.axis_y, canvas, &figure_axes);
-        let chart = explore::manifold_view::View::read(sim).name();
+        let chart = explore::axis_labels::chart_name(sim);
         let off = !engine::contract::links::off_default(&sim.links).is_empty();
         let mut text = explore::badge::text(&chart, &sim.links);
         if let Some(mode) = &self.time_axis {
@@ -1680,7 +1680,7 @@ impl<S: EngineSide> App<S> {
             _ => 56.0,
         };
         explore::axis_labels::FigureAxes::compute(
-            &explore::axis_labels::FigureChart::latent(&self.snapshot.sim.plane),
+            &explore::axis_labels::FigureChart::of(&self.snapshot.sim),
             span,
             [f64::from(figure.width()), f64::from(figure.height())],
             min_px,
@@ -2315,7 +2315,7 @@ impl<S: EngineSide> App<S> {
         painter.add(callback);
         let grid = self.snapshot.render.overlays.grid;
         if let Some(ground) = self.side.figure_ground([r, g, b]) {
-            let axes = explore::axis_labels::axes_over(&self.snapshot.sim.plane, drawn.span);
+            let axes = explore::axis_labels::axes_of(&self.snapshot.sim, drawn.span);
             let scalars = self.side.figure_scalars();
             // The tile lines are lines of the engine like the grid's: the same pass draws them.
             let tiles = explore::tile_overlay::requests(
@@ -2352,6 +2352,13 @@ impl<S: EngineSide> App<S> {
                     tiles
                         .into_iter()
                         .chain(self.points_requests(clip, drawn.span))
+                        .chain(explore::landmarks::requests(
+                            &self.lines.library,
+                            &self.snapshot.sim,
+                            (self.lines.landmarks, self.lines.equator),
+                            clip,
+                            drawn.span,
+                        ))
                         .collect(),
                 ),
             );
