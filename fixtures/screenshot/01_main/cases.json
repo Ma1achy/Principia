@@ -159,12 +159,12 @@
     },
     {
       "name": "real_manifold_view",
-      "surface": { "kind": "gui", "screen": "01_main", "engine": "real", "tile": 16, "steps": [] },
+      "surface": { "kind": "gui", "screen": "01_main", "engine": "real", "steps": [] },
       "artboard": "docs/gui/design/01_main.png"
     },
     {
       "name": "real_axis_labels",
-      "surface": { "kind": "gui", "screen": "01_main", "engine": "real", "tile": 16, "steps": ["tab", "tab", "tab", "enter", "shift_arrow_right", "escape", "escape"] },
+      "surface": { "kind": "gui", "screen": "01_main", "engine": "real", "steps": ["tab", "tab", "tab", "enter", "shift_arrow_right", "escape", "escape"] },
       "artboard": "docs/gui/design/01_main.png"
     }
   ]
