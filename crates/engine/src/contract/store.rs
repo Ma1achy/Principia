@@ -179,6 +179,7 @@ fn overlays(o: &Overlays) -> String {
         (o.grid, "grid"),
         (o.burrau_lattice, "burrau_lattice"),
         (o.clamped_saturated, "clamped_saturated"),
+        (o.chart_outline, "chart_outline"),
         (o.class_edges, "class_edges"),
         (o.t_end_contours, "t_end_contours"),
     ]

@@ -56,7 +56,7 @@ fn on(look: Look) -> Uniform {
     uniform(
         &Overlays {
             clamped_saturated: true,
-            ..Overlays::default()
+            ..Overlays::off()
         },
         look,
     )
@@ -64,8 +64,8 @@ fn on(look: Look) -> Uniform {
 
 #[test]
 fn mark_clamped_saturated_is_off_by_default_and_flips_alone() {
-    assert!(!Overlays::default().clamped_saturated);
-    assert_eq!(uniform(&Overlays::default(), Look::Dim).on, 0);
+    assert!(!Overlays::off().clamped_saturated);
+    assert_eq!(uniform(&Overlays::off(), Look::Dim).on, 0);
     let i = TOGGLES
         .iter()
         .position(|(id, _)| *id == ID)
@@ -75,19 +75,19 @@ fn mark_clamped_saturated_is_off_by_default_and_flips_alone() {
         (chart..chart + GROUPS[1].1).contains(&i),
         "in the Chart group"
     );
-    let flipped = toggled(&Overlays::default(), i);
+    let flipped = toggled(&Overlays::off(), i);
     assert!(flipped.clamped_saturated);
     assert_eq!(
         flipped,
         Overlays {
             clamped_saturated: true,
-            ..Overlays::default()
+            ..Overlays::off()
         }
     );
     assert_eq!(uniform(&flipped, Look::Hatch), Uniform { on: 1, look: 1 });
     assert_eq!(overlays_menu::count_on(&flipped), 1);
     rejects("a toggle that flips another flag", || {
-        let mut wrong = Overlays::default();
+        let mut wrong = Overlays::off();
         *flag(&mut wrong, i + 1) = true;
         assert_eq!(wrong, flipped);
     });
@@ -138,7 +138,7 @@ fn mark_clamped_saturated_draws_only_marked_pixels_and_only_when_on() {
             0.9 - 0.01 * (k % 5) as f32,
         ]
     };
-    let off = uniform(&Overlays::default(), Look::Dim);
+    let off = uniform(&Overlays::off(), Look::Dim);
     for (k, m) in marks.iter().enumerate() {
         let xy = [(k % N) as u32, (k / N) as u32];
         assert_eq!(shade(rgb(k), *m, off, xy), rgb(k), "off changes pixel {k}");

@@ -1014,11 +1014,11 @@ fn check_overlay_and_hover_messages(all: Overlays, at: [f64; 2]) {
     ]);
     let names = "tile_bounds, depth_colouring, priority_heatmap, refine_flagged, split_merge_activity, \
                  substep_density, substep_cap_hits, nan_invalid_pixels, energy_drift, forbidden_region, grid, \
-                 burrau_lattice, clamped_saturated, class_edges, t_end_contours";
+                 burrau_lattice, clamped_saturated, chart_outline, class_edges, t_end_contours";
     assert_eq!(
         got,
         [
-            format!("SetField Overlays [] → [{names}]"),
+            format!("SetField Overlays [chart_outline] → [{names}]"),
             "SetField Hover.at none → (0.2500, 0.5000) (no history)".to_owned(),
             "SetField Hover.at (0.2500, 0.5000) → none (no history)".to_owned(),
         ]
@@ -1041,6 +1041,7 @@ fn all_on() -> Overlays {
         grid: true,
         burrau_lattice: true,
         clamped_saturated: true,
+        chart_outline: true,
         class_edges: true,
         t_end_contours: true,
     }
@@ -1050,7 +1051,7 @@ fn all_on() -> Overlays {
 fn store_logs_overlay_and_hover_edits() {
     check_overlay_and_hover_messages(all_on(), [0.25, 0.5]);
     // One overlay left off: its name is missing from the line.
-    for i in 0..15 {
+    for i in 0..16 {
         let mut one_off = all_on();
         let flags = [
             &mut one_off.tile_bounds,
@@ -1066,10 +1067,11 @@ fn store_logs_overlay_and_hover_edits() {
             &mut one_off.grid,
             &mut one_off.burrau_lattice,
             &mut one_off.clamped_saturated,
+            &mut one_off.chart_outline,
             &mut one_off.class_edges,
             &mut one_off.t_end_contours,
         ];
-        *flags.into_iter().nth(i).expect("fifteen") = false;
+        *flags.into_iter().nth(i).expect("sixteen") = false;
         let failed =
             std::panic::catch_unwind(|| check_overlay_and_hover_messages(one_off, [0.25, 0.5]))
                 .is_err();

@@ -67,7 +67,7 @@ pub use crate::stain::{
 /// group. Its `SetField` path is [`RenderField::Overlays`](crate::contract::set_field::RenderField::Overlays): one
 /// toggle, or "all off", is one edit of the whole set, undoable (R-69). Added for the dev GUI's Overlays menu (R-390,
 /// "Contract fields"); each overlay's drawing is its own requirement's (Part II §12.1's tiers; TASK-M8-08).
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Overlays {
     /// Quadtree: tile bounds.
@@ -96,10 +96,47 @@ pub struct Overlays {
     pub burrau_lattice: bool,
     /// Chart: marks the pixels an edge kind class clamped or saturated.
     pub clamped_saturated: bool,
+    /// Chart: the outline of the chart's primary square `[0,1]²`, in the chart's own parameters, wherever its edge is in
+    /// view. On by default, the one toggle that is.
+    pub chart_outline: bool,
     /// Stain: class edges.
     pub class_edges: bool,
     /// Stain: `t_end` contours.
     pub t_end_contours: bool,
+}
+
+impl Overlays {
+    /// Every toggle off, the chart's outline too.
+    pub fn off() -> Self {
+        Self {
+            tile_bounds: false,
+            depth_colouring: false,
+            priority_heatmap: false,
+            refine_flagged: false,
+            split_merge_activity: false,
+            substep_density: false,
+            substep_cap_hits: false,
+            nan_invalid_pixels: false,
+            energy_drift: false,
+            forbidden_region: false,
+            grid: false,
+            burrau_lattice: false,
+            clamped_saturated: false,
+            chart_outline: false,
+            class_edges: false,
+            t_end_contours: false,
+        }
+    }
+}
+
+impl Default for Overlays {
+    /// Every toggle off but the chart's outline.
+    fn default() -> Self {
+        Self {
+            chart_outline: true,
+            ..Self::off()
+        }
+    }
 }
 
 /// Palette and compaction params (gui_state_contract §2).

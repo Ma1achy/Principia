@@ -2327,7 +2327,19 @@ impl<S: EngineSide> App<S> {
                 clip,
                 ctx.pixels_per_point(),
             );
+            let outline = explore::chart_outline::requests(
+                explore::chart_outline::on(
+                    &self.snapshot.render.overlays,
+                    self.snapshot.render.debug_view,
+                ),
+                &self.lines.library,
+                self.side.chart_square(),
+                layout.window,
+                drawn.placement,
+                clip,
+            );
             let tiles = [
+                outline,
                 tiles,
                 explore::tile_overlay::queue_requests(
                     self.snapshot.render.overlays.tile_bounds,

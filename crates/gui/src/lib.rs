@@ -62,6 +62,7 @@ mod tests {
     mod degenerate_tilt_guards;
     mod display_real;
     mod explore_shell;
+    mod extension_outline;
     mod f3_fallback_mock;
     mod f3_fill_modes;
     mod f3_fills_window_mock;

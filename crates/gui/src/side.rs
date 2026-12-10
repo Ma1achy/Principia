@@ -84,6 +84,13 @@ pub trait EngineSide {
         None
     }
 
+    /// The chart's primary square `[0,1]²` of its own parameters as the figure shows it, `[s₀, t₀, s₁, t₁]` in the
+    /// figure's coordinates, past `[0, 1]` wherever the view is panned or zoomed off it; `None` where the side has no
+    /// chart square to show. Not the view's own square, which is `[0, 1]²` of the figure whatever the pan.
+    fn chart_square(&self) -> Option<[f64; 4]> {
+        None
+    }
+
     /// The time source the app's clock reads; `None` holds the clock.
     fn time_source(&mut self) -> Option<&mut dyn TimeSource>;
 
@@ -1384,6 +1391,11 @@ impl EngineSide for RealSide {
 
     fn stand_in(&self) -> bool {
         self.use_stand_in
+    }
+
+    fn chart_square(&self) -> Option<[f64; 4]> {
+        let drawn = self.drawn.as_ref()?;
+        Some(self.view_map(drawn).rect_in_view([0.0, 0.0, 1.0, 1.0]))
     }
 
     fn tile_queue(&self) -> Option<TileQueue> {

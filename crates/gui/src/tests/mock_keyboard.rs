@@ -429,7 +429,7 @@ fn mock_keyboard_mouse_opened_menu_follows_the_keys() {
         "egui's focus kept the keys"
     );
     // Overlays ▾ (TASK-M6-27): clicked open, the focus is on its first toggle, and Esc closes it, back on Overlays ▾.
-    let overlays = format!("Overlays ▾ {}", 0);
+    let overlays = format!("Overlays ▾ {}", 1);
     mouse(&mut h, &mut app, &overlays);
     assert_eq!(focus(&app), ["top_bar", "overlays", "ov_tile_bounds"]);
     assert_eq!(app.keyboard.open_menu(), Some("overlays"));

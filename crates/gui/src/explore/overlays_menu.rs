@@ -1,4 +1,4 @@
-//! Overlays ▾ (render_gui_spec §G2; 01_main.png): the top bar's menu of the overlay set's fifteen toggles, in their
+//! Overlays ▾ (render_gui_spec §G2; 01_main.png): the top bar's menu of the overlay set's sixteen toggles, in their
 //! four groups, each with its Alt+digit shortcut, then **all off** and **save as default**. A toggle, or all off, is one
 //! `SetField` on `RenderState`'s overlay set, undoable (R-69); the engine draws what is on (the mock, tile bounds over
 //! its stand-in), and the GUI draws nothing over the figure. The menu is a popup the user opens over the figure, not a
@@ -8,9 +8,9 @@
 //! its equator ([`LANDMARKS`], [`EQUATOR`]), listed on that chart only.
 //!
 //! **The shortcuts** (applied per R-369, a look silence under R-390): §G2 gives each toggle an Alt+digit, 01_main.png
-//! shows Alt+1 to Alt+9 on the first nine and none on the Chart and Stain groups, and ten digits cannot give fifteen
-//! toggles one each. So the first nine take Alt+1 to Alt+9 as drawn, the tenth Alt+0, and the last five Alt+Shift+1 to
-//! Alt+Shift+5 ([`SHORTCUT_KEYS`]). They act whenever the egui layer is shown and no text field holds the keyboard.
+//! shows Alt+1 to Alt+9 on the first nine and none on the Chart and Stain groups, and ten digits cannot give sixteen
+//! toggles one each. So the first nine take Alt+1 to Alt+9 as drawn, the tenth Alt+0, and the last six Alt+Shift+1 to
+//! Alt+Shift+6 ([`SHORTCUT_KEYS`]). They act whenever the egui layer is shown and no text field holds the keyboard.
 //! They are read from key events, never from text, since macOS's Option+digit types a character.
 
 use std::sync::OnceLock;
@@ -28,8 +28,8 @@ use crate::keyboard::Keyboard;
 /// The menu's scope, the top bar's control.
 pub const MENU: ScopeId = "overlays";
 
-/// The fifteen toggles' scopes and labels, in §G2's order.
-pub const TOGGLES: [(ScopeId, &str); 15] = [
+/// The sixteen toggles' scopes and labels, in §G2's order.
+pub const TOGGLES: [(ScopeId, &str); 16] = [
     ("ov_tile_bounds", "tile bounds"),
     ("ov_depth_colouring", "depth colouring"),
     ("ov_priority_heatmap", "priority heatmap"),
@@ -43,6 +43,7 @@ pub const TOGGLES: [(ScopeId, &str); 15] = [
     ("ov_grid", "grid"),
     ("ov_burrau_lattice", "Burrau lattice (primitive triples)"),
     ("ov_clamped_saturated", "clamped / saturated areas"),
+    ("ov_chart_outline", "outline the chart's primary square"),
     ("ov_class_edges", "class edges"),
     ("ov_t_end_contours", "t_end contours"),
 ];
@@ -50,9 +51,9 @@ pub const TOGGLES: [(ScopeId, &str); 15] = [
 /// The grid's place among [`TOGGLES`].
 pub const GRID_INDEX: usize = 10;
 
-/// The groups, each a heading and how many toggles of [`TOGGLES`] it holds, in order (nine, four, two). The first is
+/// The groups, each a heading and how many toggles of [`TOGGLES`] it holds, in order (nine, five, two). The first is
 /// every diagnostic of the quadtree and the integrator; the chart's grid is the one the line system draws.
-pub const GROUPS: [(&str, usize); 3] = [("DEBUG", 9), ("CHART", 4), ("STAIN", 2)];
+pub const GROUPS: [(&str, usize); 3] = [("DEBUG", 9), ("CHART", 5), ("STAIN", 2)];
 
 /// Show or hide every line.
 pub const ALL_LINES: (ScopeId, &str) = ("lines_all", "all lines");
@@ -136,7 +137,7 @@ pub const POINTS_SAVE: (ScopeId, &str) = ("points_save", "save point");
 pub const POINTS_NAME: (ScopeId, &str) = ("points_name", "point name");
 
 /// Each toggle's shortcut: its digit key and whether Shift is held with Alt.
-pub const SHORTCUT_KEYS: [(Key, bool); 15] = [
+pub const SHORTCUT_KEYS: [(Key, bool); 16] = [
     (Key::Num1, false),
     (Key::Num2, false),
     (Key::Num3, false),
@@ -152,6 +153,7 @@ pub const SHORTCUT_KEYS: [(Key, bool); 15] = [
     (Key::Num3, true),
     (Key::Num4, true),
     (Key::Num5, true),
+    (Key::Num6, true),
 ];
 
 /// Toggle `i`'s shortcut as the menu shows it: "Alt+1", or "Alt+Shift+1".
@@ -214,8 +216,9 @@ pub fn flag(overlays: &mut Overlays, i: usize) -> &mut bool {
         10 => &mut overlays.grid,
         11 => &mut overlays.burrau_lattice,
         12 => &mut overlays.clamped_saturated,
-        13 => &mut overlays.class_edges,
-        14 => &mut overlays.t_end_contours,
+        13 => &mut overlays.chart_outline,
+        14 => &mut overlays.class_edges,
+        15 => &mut overlays.t_end_contours,
         _ => panic!("no overlay {i}: there are {}", TOGGLES.len()),
     }
 }
@@ -269,7 +272,7 @@ pub fn activate(id: &str, overlays: &Overlays, actions: &mut Actions) {
     if let Some(i) = TOGGLES.iter().position(|(t, _)| *t == id) {
         actions.overlays = Some(toggled(overlays, i));
     } else if id == ALL_OFF.0 {
-        actions.overlays = Some(Overlays::default());
+        actions.overlays = Some(Overlays::off());
     } else if id == SAVE_DEFAULT.0 {
         actions.save_overlays = true;
     } else if id == ALL_LINES.0 {

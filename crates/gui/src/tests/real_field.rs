@@ -1895,7 +1895,7 @@ mod points_of_interest {
                 let _ = h.frame(&mut app, Vec::new());
             }
         }
-        click(&mut h, &mut app, "Overlays ▾ 0");
+        click(&mut h, &mut app, "Overlays ▾ 1");
         click_scope(&mut h, &mut app, POINTS_NAME.0);
         let _ = h.frame(&mut app, vec![egui::Event::Text("a".to_owned())]);
         let _ = h.frame(&mut app, Vec::new());
