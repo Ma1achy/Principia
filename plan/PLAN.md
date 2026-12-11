@@ -343,6 +343,8 @@ only integrates the starting systems the CPU hands it.
 - V1's decode time on the GPU; no baked chart pairs and no axis cap (TASK-M4-33)
 - Region D on the GPU: the third-body chart's decode entry, its lowering row and its GPU reference (TASK-M4-34)
 - Per-backend accuracy of cos near π/2 against f64 (TASK-M4-38)
+- The render pipelines' loops on Metal and DX12 as WGSL runs them: the decode, project and encode WGSL's continuing
+  blocks pinned before naga's MSL and HLSL writers, as the compute pipelines' are (TASK-M4-39)
 
 ## C5 — Tiles and caching
 

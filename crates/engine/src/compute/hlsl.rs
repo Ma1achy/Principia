@@ -73,6 +73,7 @@ pub(super) fn hlsl_source(
     entry: &str,
     iface: &Interface,
 ) -> Result<(String, String), ComputeError> {
+    let (module, info) = super::continuing::pin(module, info)?;
     let options = hlsl::Options {
         shader_model: hlsl::ShaderModel::V6_0,
         binding_map: register_map(&iface.bindings),
@@ -90,7 +91,7 @@ pub(super) fn hlsl_source(
     };
     let mut source = String::new();
     let reflection = hlsl::Writer::new(&mut source, &options, &pipeline_options)
-        .write(module, info, None)
+        .write(&module, &info, None)
         .map_err(|e| error(format!("HLSL translation of `{entry}`: {e}")))?;
     let name = reflection
         .entry_point_names
