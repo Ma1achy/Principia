@@ -630,7 +630,17 @@ fn solves(d: &ChartDescriptor) -> Vec<Solve> {
 /// The pair table (§ 6.1, § 5.5): every pair of registered rows that is rank 1 over the coordinates the two axes
 /// write, the other blocks frozen by the slice, so one quantity: refused as `SameQuantity`. `pair_table_complete`
 /// estimates every registered pair's rank on a grid and holds this table to it in both directions. Each entry says why.
-pub const SAME_QUANTITY: [(&str, &str, &str); 43] = [
+pub const SAME_QUANTITY: [(&str, &str, &str); 45] = [
+    (
+        "z_q2",
+        "p₁",
+        "p₁ is the outer-body velocity's x component, a multiple of z_q2 at the frozen masses",
+    ),
+    (
+        "z_q3",
+        "p₂",
+        "p₂ is the outer-body velocity's y component, a multiple of z_q3 at the frozen masses",
+    ),
     ("z_α", "α", "α is the α link of z_α"),
     (
         "z_α",

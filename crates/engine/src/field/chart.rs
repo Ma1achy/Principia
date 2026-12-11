@@ -10,7 +10,7 @@
 //! places a sample on the `(ξ, η)` plane. Don't give the chart a window of its own as well: the two would compose.
 
 use kernel::chart::invariant::Invariant;
-use kernel::chart::{InvariantLE, Latent, MassSimplex, ThirdBody};
+use kernel::chart::{InvariantLE, Latent, MassSimplex, SuvakovPlane, ThirdBody};
 use kernel::generated::links::Defaults;
 use kernel::stage::decode::DecodeOut;
 
@@ -48,6 +48,16 @@ pub fn third_body(masses: [f64; 3]) -> ThirdBody<f32> {
     }
 }
 
+/// The Šuvakov plane at middle mass `m3`, held at f32 with its own window the identity: the chart's `(p₁, p₂)` is the
+/// view's `(u, v)`, and the key's window alone places a sample on the velocity plane.
+pub fn suvakov_plane(m3: f64) -> SuvakovPlane<f32> {
+    SuvakovPlane {
+        m3: m3 as f32,
+        centre: [0.5; 2],
+        half: [0.5; 2],
+    }
+}
+
 /// The chart a sim key names, at f32.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Held {
@@ -59,6 +69,8 @@ pub enum Held {
     MassSimplex(MassSimplex<f32>),
     /// The third-body plane at rest.
     ThirdBody(ThirdBody<f32>),
+    /// The Šuvakov plane at one middle mass.
+    SuvakovPlane(SuvakovPlane<f32>),
 }
 
 impl Held {
@@ -95,6 +107,14 @@ impl Held {
                 }
                 Held::ThirdBody(third_body(masses))
             }
+            ChartId::SuvakovPlane { m3 } => {
+                if ChartId::suvakov_plane(m3).is_none() || !(m3 as f32).is_normal() {
+                    return Err(FieldError::Decode(format!(
+                        "the Šuvakov plane's middle mass {m3} is not positive and normal at f32"
+                    )));
+                }
+                Held::SuvakovPlane(suvakov_plane(m3))
+            }
         })
     }
 
@@ -107,6 +127,7 @@ impl Held {
             Held::InvariantLe(c) => validate_holds(c, None, lz_star),
             Held::MassSimplex(c) => validate_holds(c, None, lz_star),
             Held::ThirdBody(c) => validate_holds(c, None, lz_star),
+            Held::SuvakovPlane(c) => validate_holds(c, None, lz_star),
         }
         .map_err(refused)
     }
@@ -127,6 +148,7 @@ impl Decode for Held {
             Held::InvariantLe(c) => c.decode(uv, key),
             Held::MassSimplex(c) => c.decode(uv, key),
             Held::ThirdBody(c) => c.decode(uv, key),
+            Held::SuvakovPlane(c) => c.decode(uv, key),
         }
     }
 }

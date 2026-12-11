@@ -224,6 +224,8 @@ computed axes. Every chart is a registered map. Each piece lands with its contro
 - The same-frame slips D19 and D23, fixed in the GUI's adapters onto the chart-path leaves (TASK-M8-129)
 - The figure draws the computed axes: the dual ruler, the edge marks, mixed names (TASK-M8-130)
 - Marking clamped and saturated areas: a toggle, off by default (TASK-M8-131)
+- The Šuvakov-plane chart, at equal masses and at the eight values of m₃, defined and built, with GPU parity as the
+  one baked pair
 - Last, after every chart task above has merged, and never per chart during C2: the chart comparison pass, for the
   owner's eye. One row of images per preset, the prin-rs and principia-ii presets (TASK-M2-114) included: ours,
   prin-rs's (Ma1achy/prin-rs, the physics reference, at its production config) and the original app's

@@ -44,7 +44,7 @@ use kernel::chart::physical::{AxisVirial, MixedEnergy};
 use kernel::chart::{
     Burrau, BurrauLattice, BurrauThetaDeltaM, BurrauThetaK, BurrauThetaLz, Chart, EuclidPlane,
     InvariantLE, InvariantLK, JacobiAc, Latent, MassSimplex, Mixed, ShapeMap, ShapeSphere,
-    ThirdBody, REGISTRY,
+    SuvakovPlane, ThirdBody, REGISTRY,
 };
 use kernel::decode::degenerate::Degenerate;
 use kernel::decode::energy_norm::largest;
@@ -58,7 +58,7 @@ use kernel::stage::decode::{
     BurrauThetaLzDefaults, DecodeMode, DecodeOut, DecodeVariant, EuclidPlaneDefaults,
     InvariantLEDefaults, InvariantLKDefaults, JacobiAcDefaults, LatentDefaults,
     LatentStickBreaking, MassSimplexDefaults, MixedAlphaVirialDefaults, MixedMu1AlphaDefaults,
-    ShapeSphereDefaults, ThirdBodyDefaults, UniformChart,
+    ShapeSphereDefaults, SuvakovPlaneDefaults, ThirdBodyDefaults, UniformChart,
 };
 use kernel::Real;
 use validation::decode_f32_eps::{
@@ -150,6 +150,7 @@ impl Case for BurrauThetaDeltaM<f32> {}
 impl Case for BurrauLattice<f32> {}
 impl Case for ShapeSphere<f32> {}
 impl Case for ThirdBody<f32> {}
+impl Case for SuvakovPlane<f32> {}
 impl Case for JacobiAc<f32> {}
 
 fn short<R: Q + kernel::chart::invariant::WarpReal>(k: R, lz: R) -> Option<Degenerate> {
@@ -798,6 +799,7 @@ fn warm() {
             BurrauThetaDeltaMDefaults,
             ShapeSphereDefaults,
             ThirdBodyDefaults,
+            SuvakovPlaneDefaults,
             JacobiAcDefaults
         );
     });
@@ -985,6 +987,23 @@ fn run_all(taint: Taint, energy: bool) -> Report {
         run::<ThirdBodyDefaults>(h, &wgsl, &mut r, ("fuzz", &planes), t, energy);
         lambda_poles.retain(|(_, uv)| !uv.is_empty());
         run::<ThirdBodyDefaults>(h, &wgsl, &mut r, (LAMBDA_POLE, &lambda_poles), t, energy);
+    }
+    {
+        // The eight middle masses of the atlas, each over its own quadrant window; no pixel is a pole or a collision.
+        let planes: Vec<_> = engine::chart_authoring::suvakov::m3_values()
+            .iter()
+            .map(|&m3| {
+                let c = engine::chart_authoring::suvakov::SuvakovPreset { m3 }.chart();
+                let n = |v: f64| v as f32;
+                let chart = SuvakovPlane {
+                    m3: n(c.m3),
+                    centre: c.centre.map(n),
+                    half: c.half.map(n),
+                };
+                (chart, points(&mut rng, 64))
+            })
+            .collect();
+        run::<SuvakovPlaneDefaults>(h, &wgsl, &mut r, ("fuzz", &planes), t, energy);
     }
     run::<ShapeSphereDefaults>(h, &wgsl, &mut r, (POLE, &pole), t, energy);
     for (domain, (e, k, at)) in &r.worst {
