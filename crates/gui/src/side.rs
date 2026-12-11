@@ -590,10 +590,10 @@ pub struct RealSide {
     /// The level of the grid's cells, as last chosen from the view's size on screen; kept so the choice has hysteresis,
     /// and forgotten when a new anchor starts ([`Self::anchored`]).
     level: Option<i32>,
-    /// Levels finer than the screen's the view has been refined by at rest, and what they were chosen for: a pan, a
-    /// zoom, a new anchor or another `N` forgets them, so a gesture never waits behind fine tiles.
     /// Whether a view at rest refines: the app's Run window sets it; a side nothing sets it on keeps the screen's level.
     refining: bool,
+    /// Levels finer than the screen's the view has been refined by at rest, and what they were chosen for: a pan, a
+    /// zoom, a new anchor or another `N` forgets them, so a gesture never waits behind fine tiles.
     refine: i32,
     refined_for: Option<(u64, usize, [f64; 4])>,
     /// The rectangle of the plane the view covered at the last frame, for the refinement's next level.
@@ -926,6 +926,7 @@ impl RealSide {
             && self.queued == 0
             && self.flight.is_empty()
             && self.failed.is_empty()
+            && w.order.iter().all(|a| self.cache.contains(&w.keys[a]))
             && self.texel_px(level, w.n) > crate::real::tile::TARGET_TEXEL_PX
             && next <= QuadAddress::deepest()
             && Grid::covering(self.covered, next, usize::MAX).len() <= cap

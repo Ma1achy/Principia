@@ -194,9 +194,9 @@ pub mod real {
         Ok((side, canvas))
     }
 
-    /// A real side at the capture's view with its field of `size` samples computed first, blocking, for tests that
-    /// need a drawn picture at once. The side: at the capture's view ([`capture_view`]), not the start state, its field of
-    /// `size` samples computed through `backend` from that view, so the figure and the panels show the one slice.
+    /// A real side at the capture's view ([`capture_view`]), not the start state, its field of `size` samples computed
+    /// first through `backend`, blocking, so the figure and the panels show the one slice at once: for tests that need a
+    /// drawn picture. The capture itself uses [`open_capture_following`].
     pub fn open_capture(
         backend: &dyn FieldBackend,
         size: [usize; 2],
