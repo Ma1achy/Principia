@@ -19,6 +19,36 @@
       "name": "fit_small",
       "surface": { "kind": "gui", "screen": "01_main", "steps": ["inspector_fit_small"] },
       "artboard": "docs/gui/design/05_inspectors.png"
+    },
+    {
+      "name": "pane2_bodies",
+      "surface": { "kind": "gui", "screen": "01_main", "steps": ["inspector_pane2_bodies"] },
+      "artboard": "docs/gui/design/05_inspectors.png"
+    },
+    {
+      "name": "pane2_sphere",
+      "surface": { "kind": "gui", "screen": "01_main", "steps": ["inspector_pane2_sphere"] },
+      "artboard": "docs/gui/design/05_inspectors.png"
+    },
+    {
+      "name": "ghost_stage1",
+      "surface": { "kind": "gui", "screen": "01_main", "steps": ["inspector_ghost_stage1"] },
+      "artboard": "docs/gui/design/05_inspectors.png"
+    },
+    {
+      "name": "ghost_stage2",
+      "surface": { "kind": "gui", "screen": "01_main", "steps": ["inspector_ghost_stage2"] },
+      "artboard": "docs/gui/design/05_inspectors.png"
+    },
+    {
+      "name": "ghost_stage3",
+      "surface": { "kind": "gui", "screen": "01_main", "steps": ["inspector_ghost_stage3"] },
+      "artboard": "docs/gui/design/05_inspectors.png"
+    },
+    {
+      "name": "ghost_stage4",
+      "surface": { "kind": "gui", "screen": "01_main", "steps": ["inspector_ghost_stage4"] },
+      "artboard": "docs/gui/design/05_inspectors.png"
     }
   ]
 }
