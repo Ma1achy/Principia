@@ -1783,6 +1783,264 @@ mod control_shares {
     );
 }
 
+// ── Pane 2: the canonical representative, the gauge and the round-trip ghost ─────────────────────────────────────
+//
+// Pass criteria, fixed before the first run:
+// - **`canonical_rep`**: over 200 random ICs, each after a random run of edits (a mass, a position, a velocity, a
+//   handle), the representative has `|Σ mᵢrᵢ| ≤ 1e-14`, `|Σ pᵢ| ≤ 1e-14`, `|ρ̃_y| ≤ 1e-14` with `ρ̃_x > 0`, and
+//   `|I − 1| ≤ 1e-14` (`τ_I` is 3.6e-15 and the scale step is two roundings more); and the gauge's fourth stage is
+//   that representative, positions and velocities within 1e-12. Control: the state one stage short of each fixing
+//   (not translated, not boosted, not turned, not scaled) fails the check named for it.
+// - **`gauge_invariance`**: over proptest cases (`validation::prop`), Rotate, Scale, Boost and translate each leave the
+//   representative within 1e-9 (positions and velocities, absolute, the size being 1) and `z` within 1e-9
+//   (`z_gap`, `z_β` on its circle). Control: a shear (not a similarity) moves the representative.
+// - **`roundtrip_ghost`**: over 200 random ICs, both hemispheres present, the ghost is within 1e-9 of the dragged
+//   state (offset over its size `ℓ`); a decode that returns the bodies turned by 0.05 rad (an offset of 0.05·|r|, the
+//   order of a visible one) fails the same check at 1e-3.
+
+mod pane2 {
+    use super::*;
+    use engine::inspector::canonical::{canonical, ghost, hopf, round_trip_ghost, Gauge};
+    use engine::inspector::ic_edit::{PlainIc, SplitMix};
+    use proptest::prelude::*;
+    use validation::inspector::z_gap;
+    use validation::prop::run;
+
+    /// A random IC after a random run of edits: masses, positions and velocities redrawn one at a time, then the
+    /// four handles at random.
+    fn edited(rng: &mut SplitMix) -> PlainIc {
+        let mut ic = PlainIc::random(rng);
+        for _ in 0..(rng.next_u64() % 6) {
+            let k = (rng.next_u64() % 3) as usize;
+            match rng.next_u64() % 3 {
+                0 => ic.m[k] = rng.range(0.3, 2.5),
+                1 => ic.r[k] = [rng.range(-1.5, 1.5), rng.range(-1.5, 1.5)],
+                _ => ic.v[k] = [rng.range(-1.0, 1.0), rng.range(-1.0, 1.0)],
+            }
+        }
+        ic.translate([rng.range(-5.0, 5.0), rng.range(-5.0, 5.0)]);
+        ic.boost([rng.range(-1.0, 1.0), rng.range(-1.0, 1.0)]);
+        ic.rotate(rng.range(-3.0, 3.0), [0.0, 0.0]);
+        ic.scale(rng.range(0.1, 10.0), [0.0, 0.0]);
+        ic
+    }
+
+    fn check_rep(rep: &PlainIc) {
+        let c = rep.centre();
+        assert!(
+            c[0].abs() <= 1e-14 && c[1].abs() <= 1e-14,
+            "the centre of mass is not at the origin: {c:?}"
+        );
+        // The raw `Σ mv`, not `momentum(k)`, which has the boost taken out and so sums to 0 by construction.
+        let p = (0..3).fold([0.0; 2], |s, k| {
+            [s[0] + rep.m[k] * rep.v[k][0], s[1] + rep.m[k] * rep.v[k][1]]
+        });
+        assert!(
+            p[0].abs() <= 1e-14 && p[1].abs() <= 1e-14,
+            "the net momentum is not 0: {p:?}"
+        );
+        let m = rep.m;
+        let (rho, _) = kernel::shape::weighted_jacobi(rep.r, m);
+        assert!(
+            rho[1].abs() <= 1e-14 && rho[0] > 0.0,
+            "rho is not on +x: {rho:?}"
+        );
+        let i = rep.inertia();
+        assert!((i - 1.0).abs() <= 1e-14, "I is not 1: {i}");
+    }
+
+    #[test]
+    fn canonical_rep() {
+        let mut rng = SplitMix(1);
+        for _ in 0..200 {
+            let ic = edited(&mut rng);
+            let c = canonical(&ic).expect("a representative");
+            check_rep(&c.ic);
+            let stage = Gauge::of(&ic).expect("a gauge").stage(4);
+            for k in 0..3 {
+                for a in 0..2 {
+                    assert!(
+                        (stage.r[k][a] - c.ic.r[k][a]).abs() <= 1e-12
+                            && (stage.v[k][a] - c.ic.v[k][a]).abs() <= 1e-12,
+                        "the fourth stage is not the representative: {stage:?} against {:?}",
+                        c.ic
+                    );
+                }
+            }
+        }
+    }
+
+    negative_control!(
+        canonical_rep,
+        "the state one stage short of the scale step is not at I = 1",
+        expected = "I is not 1",
+        check_rep(&Gauge::of(&edited(&mut SplitMix(1))).unwrap().stage(3))
+    );
+
+    /// Each gauge fixing is checked on its own: the state one stage short of it fails the check, and on the assertion
+    /// named for it (`named` pairs a stage with the words of that assertion's message).
+    fn check_each_fixing(named: [(usize, &str); 4]) {
+        let mut rng = SplitMix(2);
+        let ic = edited(&mut rng);
+        let g = Gauge::of(&ic).unwrap();
+        for (stage, what) in named {
+            let short = g.stage(stage);
+            let r = std::panic::catch_unwind(|| check_rep(&short));
+            let msg = match r {
+                Err(e) => e.downcast_ref::<String>().cloned().unwrap_or_default(),
+                Ok(()) => panic!("stage {stage} passed the representative's check"),
+            };
+            assert!(
+                msg.contains(what),
+                "stage {stage} failed on `{msg}`, not on `{what}`"
+            );
+        }
+        check_rep(&g.stage(4));
+    }
+
+    const FIXINGS: [(usize, &str); 4] = [
+        (0, "centre of mass"),
+        (1, "net momentum"),
+        (2, "rho is not on"),
+        (3, "I is not 1"),
+    ];
+
+    #[test]
+    fn canonical_rep_each_fixing() {
+        check_each_fixing(FIXINGS);
+    }
+
+    negative_control!(
+        canonical_rep_each_fixing,
+        "the fixings paired with each other's assertions: the state short of one fails another's check",
+        expected = "failed on",
+        check_each_fixing([
+            (0, "net momentum"),
+            (1, "centre of mass"),
+            (2, "I is not 1"),
+            (3, "rho is not on"),
+        ])
+    );
+
+    /// A random IC and a handle's size, for `gauge_invariance`.
+    fn strategy() -> impl Strategy<Value = (u64, f64, f64, f64, f64)> {
+        (
+            any::<u64>(),
+            -5.0..5.0f64,
+            -1.0..1.0f64,
+            -3.0..3.0f64,
+            0.1..10.0f64,
+        )
+    }
+
+    /// The four handles on `ic`, then the representative and `z` compared with `ic`'s own.
+    fn check_invariant(ic: &PlainIc, moved: &PlainIc, tol: f64) {
+        let (a, b) = (canonical(ic).unwrap(), canonical(moved).unwrap());
+        for k in 0..3 {
+            for c in 0..2 {
+                assert!(
+                    (a.ic.r[k][c] - b.ic.r[k][c]).abs() <= tol
+                        && (a.ic.v[k][c] - b.ic.v[k][c]).abs() <= tol,
+                    "the representative moved: {:?} to {:?}",
+                    a.ic,
+                    b.ic
+                );
+            }
+        }
+        let gap = z_gap(a.z.unwrap(), b.z.unwrap());
+        assert!(gap <= tol, "z moved by {gap}");
+    }
+
+    #[test]
+    fn gauge_invariance() {
+        run(&strategy(), |(seed, shift, boost, turn, scale)| {
+            let ic = PlainIc::random(&mut SplitMix(seed));
+            let c = ic.centre();
+            for handle in 0..4 {
+                let mut moved = ic;
+                match handle {
+                    0 => moved.translate([shift, -0.5 * shift]),
+                    1 => moved.boost([boost, 0.5 * boost]),
+                    2 => moved.rotate(turn, c),
+                    _ => moved.scale(scale, c),
+                }
+                check_invariant(&ic, &moved, 1e-9);
+            }
+            Ok(())
+        });
+    }
+
+    negative_control!(
+        gauge_invariance,
+        "a shear of the positions is not a similarity: the representative moves",
+        expected = "the representative moved",
+        {
+            let ic = PlainIc::random(&mut SplitMix(7));
+            let mut moved = ic;
+            for r in &mut moved.r {
+                r[0] += 0.2 * r[1];
+            }
+            check_invariant(&ic, &moved, 1e-9);
+        }
+    );
+
+    /// The check of `roundtrip_ghost`: the ghost of `ic` under `decode` is within `bound`.
+    fn check_ghost(ic: &PlainIc, decode: impl Fn(&[f64; 8]) -> PlainIc, bound: f64) {
+        let g = round_trip_ghost(ic, decode).expect("a ghost");
+        assert!(
+            g.error <= bound,
+            "the ghost is {} from the dragged state, over {bound}",
+            g.error
+        );
+    }
+
+    #[test]
+    fn roundtrip_ghost() {
+        let mut rng = SplitMix(3);
+        let (mut upper, mut lower, mut kept, mut worst) = (0, 0, 0, 0.0f64);
+        for _ in 0..200 {
+            let ic = edited(&mut rng);
+            if hopf(ic.m, ic.r).unwrap().n[2] < 0.0 {
+                lower += 1;
+            } else {
+                upper += 1;
+            }
+            check_ghost(&ic, PlainIc::of_latent, 1e-9);
+            let d = PlainIc::of_latent(&ic.latent().unwrap());
+            kept += usize::from(
+                (hopf(d.m, d.r).unwrap().n[2] < 0.0) == (hopf(ic.m, ic.r).unwrap().n[2] < 0.0),
+            );
+            worst = worst.max(ghost(&ic).unwrap().error);
+        }
+        let off = round_trip_ghost(&edited(&mut SplitMix(3)), broken)
+            .unwrap()
+            .error;
+        assert!(
+            off > 1e-3,
+            "a deliberately broken decode shows no offset: {off}"
+        );
+        eprintln!("roundtrip_ghost: upper {upper}, lower {lower}, decode kept the hemisphere {kept}, worst error {worst:e}");
+        assert!(
+            upper >= 40 && lower >= 40,
+            "the sample covers one hemisphere: {upper} upper, {lower} lower"
+        );
+    }
+
+    /// A decode that turns the bodies by 0.05 rad about the origin.
+    fn broken(z: &[f64; 8]) -> PlainIc {
+        let mut ic = PlainIc::of_latent(z);
+        ic.rotate(0.05, [0.0, 0.0]);
+        ic
+    }
+
+    negative_control!(
+        roundtrip_ghost,
+        "a decode turned by 0.05 rad leaves the ghost off the dragged state",
+        expected = "from the dragged state",
+        check_ghost(&edited(&mut SplitMix(3)), broken, 1e-3)
+    );
+}
+
 /// A run is decoded from the latent chart only: a key naming the third-body plane is refused, a latent key is not.
 fn check_run_refuses_other_charts(id: engine::contract::sim_config::ChartId) {
     let mut sim = key(2.0);

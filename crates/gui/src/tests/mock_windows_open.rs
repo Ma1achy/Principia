@@ -1562,24 +1562,21 @@ fn mock_windows_open_inspector_controls() {
     s.seed(Some(&sample));
     for (id, check) in [
         (inspector::CREATE, (true, false, false)),
-        (inspector::UNWRAPPED, (true, true, false)),
+        (inspector::SPHERE, (true, true, false)),
         (inspector::LISTEN, (true, true, true)),
         (inspector::INSPECT, (false, true, true)),
-        (inspector::SPHERE, (false, false, true)),
+        (inspector::BODIES, (false, false, true)),
         (inspector::LISTEN, (false, false, false)),
     ] {
         inspector::activate(id, &mut s, &mut kept, &mut edits);
-        assert_eq!((s.create, s.unwrapped, s.listen), check, "{id}");
+        assert_eq!((s.create, s.sphere, s.listen), check, "{id}");
     }
+    // The gauge buttons are tested on the IC, in `gauge_buttons`' own test.
+    let before = s.ic;
     inspector::activate("in_rotate", &mut s, &mut kept, &mut edits);
-    inspector::activate("in_scale", &mut s, &mut kept, &mut edits);
-    inspector::activate("in_boost", &mut s, &mut kept, &mut edits);
-    assert_eq!(
-        s.gauge,
-        (inspector::ROTATE_DEG, inspector::SCALE, inspector::BOOST)
-    );
+    assert_ne!(s.ic, before, "Rotate moved nothing");
     inspector::activate("in_reset", &mut s, &mut kept, &mut edits);
-    assert_eq!(s.gauge, (0.0, 1.0, 0.0));
+    assert_eq!(s.ic, before, "Reset did not restore the IC");
     inspector::activate("in_centre", &mut s, &mut kept, &mut edits);
     assert_eq!(edits, [crate::explore::manifold_view::z0_edit(sample.ic)]);
     // Keep keeps once, up to the most the panel holds.
@@ -1598,11 +1595,11 @@ fn mock_windows_open_inspector_controls() {
     }
     inspector::activate("in_keep", &mut s, &mut full, &mut edits);
     assert_eq!(full.orbits.len(), crate::explore::trajectory::MAX_KEPT);
-    // Seeding resets the gauge and the timeline.
+    // Seeding resets the IC and the timeline.
     s.t = 3.0;
-    s.gauge.0 = 30.0;
+    inspector::activate("in_rotate", &mut s, &mut kept, &mut edits);
     s.seed(Some(&sample));
-    assert_eq!((s.t, s.gauge), (0.0, (0.0, 1.0, 0.0)));
+    assert_eq!((s.t, s.ic), (0.0, before));
     rejects("Keep keeping twice", || assert_eq!(kept.orbits.len(), 2));
 }
 
@@ -2250,7 +2247,7 @@ fn mock_windows_open_console_filters_carry_their_counts() {
     rejects("a warnings filter without its count", || exact("warnings"));
 }
 
-/// The Inspector marks its tab and its sphere or unwrapped view: one of each pair selected.
+/// The Inspector marks its tab and its bodies or sphere view: one of each pair selected.
 #[test]
 fn mock_windows_open_inspector_marks_its_tab_and_view() {
     let (mut app, mut h) = fresh();
@@ -2261,7 +2258,7 @@ fn mock_windows_open_inspector_marks_its_tab_and_view() {
         assert_eq!(t.len(), 1, "{label}: {t:?}");
         t[0]
     };
-    // The Trajectory panel has its own sphere and unwrapped: the window's are the ones at its places.
+    // The Trajectory panel has its own sphere: the window's is the one at its place.
     let at = |app: &App<MockSide>, output: &egui::FullOutput, id: &str, label: &str| -> bool {
         let c = app.keyboard.place_of(id).expect("placed").rect.center();
         let update = output
@@ -2283,22 +2280,22 @@ fn mock_windows_open_inspector_marks_its_tab_and_view() {
         assert_eq!(hits.len(), 1, "{label} at {c:?}: {hits:?}");
         hits[0]
     };
-    for (create, unwrapped) in [(false, true), (true, false)] {
+    for (create, sphere) in [(false, true), (true, false)] {
         app.windows.inspector.create = create;
-        app.windows.inspector.unwrapped = unwrapped;
+        app.windows.inspector.sphere = sphere;
         settle(&mut h, &mut app);
         let output = h.frame(&mut app, Vec::new());
         let got = [
             marked(&output, "Inspect"),
             marked(&output, "Create & locate"),
+            at(&app, &output, inspector::BODIES, "bodies"),
             at(&app, &output, inspector::SPHERE, "sphere"),
-            at(&app, &output, inspector::UNWRAPPED, "unwrapped"),
         ];
-        assert_eq!(got, [!create, create, !unwrapped, unwrapped]);
+        assert_eq!(got, [!create, create, !sphere, sphere]);
     }
     rejects("both views selected", || {
         let output = h.frame(&mut app, Vec::new());
-        assert!(at(&app, &output, inspector::UNWRAPPED, "unwrapped"))
+        assert!(at(&app, &output, inspector::SPHERE, "sphere"))
     });
 }
 
@@ -2316,7 +2313,7 @@ fn geometry(shapes: &[egui::Shape]) -> Vec<String> {
 }
 
 /// The Inspector's three panes: square, side by side a spacing apart, a third of the window each; pane 1 the IC, pane
-/// 2 the sphere or its unwrapping, pane 3 real space, each drawn by its function on its rect.
+/// 2 the canonical representative as bodies or the sphere, pane 3 real space, each drawn by its function on its rect.
 #[test]
 fn mock_windows_open_inspector_panes_drawn_by_their_functions() {
     use crate::explore::trajectory;
@@ -2327,21 +2324,16 @@ fn mock_windows_open_inspector_panes_drawn_by_their_functions() {
     let sample = crate::mock::sample::sample(&sim.plane, [0.4, 0.6], 0.0, 10.0);
     app.windows.inspector.seed(Some(&sample));
     app.windows.inspector.t = 0.3 * sample.path_t;
-    // The sphere held at its angle, so the frame and the function draw it alike.
-    app.windows.inspector.turn = false;
-    app.windows.inspector.angle = 40.0;
     let window = windows::rect(Window::Inspector, &layout(&h));
     let spacing = egui::Context::default()
         .global_style()
         .spacing
         .item_spacing
         .x;
-    for unwrapped in [false, true] {
-        app.windows.inspector.unwrapped = unwrapped;
+    for sphere in [false, true] {
+        app.windows.inspector.sphere = sphere;
         settle(&mut h, &mut app);
-        let angle = app.windows.inspector.angle;
         let drawn = geometry(&super::support::shapes(&mut h, &mut app));
-        assert_eq!(app.windows.inspector.angle, angle, "the sphere held still");
         let pane = |k: usize| {
             app.keyboard
                 .place_of(inspector::PANE_IDS[k].0)
@@ -2368,14 +2360,11 @@ fn mock_windows_open_inspector_panes_drawn_by_their_functions() {
         let i = trajectory::index_at(st.t, s.path_t, s.shape.len());
         let want = [
             geometry(&super::mock_windows_drawn::painted(|ui| {
-                super::mock_windows_drawn::ic_pane(ui, panes[0], &s, st.gauge, i)
+                super::mock_windows_drawn::ic_pane(ui, panes[0], &s, i)
             })),
             geometry(&super::mock_windows_drawn::painted(|ui| {
-                if unwrapped {
-                    trajectory::unwrapped(ui, panes[1], &s, i, &Default::default())
-                } else {
-                    trajectory::sphere(ui, panes[1], &s, angle, i, &Default::default())
-                }
+                let ic = st.ic.expect("pane 1 holds an IC");
+                inspector::draw_pane_2(ui, panes[1], &ic, sphere, None)
             })),
             geometry(&super::mock_windows_drawn::painted(|ui| {
                 trajectory::real_space(ui, panes[2], &s, i, &Default::default())
@@ -2386,7 +2375,7 @@ fn mock_windows_open_inspector_panes_drawn_by_their_functions() {
             for g in want {
                 assert!(
                     drawn.contains(g),
-                    "pane {k} (unwrapped {unwrapped}): {g} not drawn"
+                    "pane {k} (sphere {sphere}): {g} not drawn"
                 );
             }
         };
@@ -2930,12 +2919,13 @@ fn mock_windows_open_run_t_horizon_is_the_contracts_horizon() {
     rejects("a Recompute that sends nothing", || sent(t0));
 }
 
-/// The Inspector's own turn, play and step (§G8; gui review 5529720235, finding 4): turn turns its sphere at the
-/// panel's rate, unwrapped or off holds it; play runs the timeline at one `t` a second to the orbit's end and stops,
-/// play at the end starting over; step moves a point of the path, kept on it, and pauses; with no IC none acts.
+/// The Inspector's own ghost, play and step (§G8): the gauge ghost runs on the frames'
+/// seconds, a step a second and a second held, wrapping, and a held stage keeps still; play runs the timeline at one `t` a
+/// second to the orbit's end and stops, play at the end starting over; step moves a point of the path, kept on it, and
+/// pauses; with no IC none acts.
 #[test]
-fn mock_windows_open_inspector_turn_play_and_step() {
-    use crate::explore::trajectory::TURN_DEG_PER_S;
+fn mock_windows_open_inspector_ghost_play_and_step() {
+    use crate::windows::inspector::pane_canonical::{stage_at, HOLD_END};
     let (sim, _) = state(0.0);
     let sample = crate::mock::sample::sample(&sim.plane, [0.4, 0.6], 0.0, 10.0);
     let (span, n) = (sample.path_t, sample.shape.len());
@@ -2943,32 +2933,41 @@ fn mock_windows_open_inspector_turn_play_and_step() {
     let mut s = inspector::State::default();
     s.seed(Some(&sample));
     let (mut kept, mut edits) = (Default::default(), Vec::new());
-    // turn: on by default, the sphere turning with the seconds.
-    assert!(s.turn && s.moving());
+    // The ghost: off, nothing moves; on, it runs with the seconds.
+    assert!(!s.moving());
+    inspector::activate(inspector::GHOST, &mut s, &mut kept, &mut edits);
+    assert!(s.ghost && s.moving());
     s.advance(10.0);
     s.advance(11.5);
-    assert!((s.angle - 1.5 * TURN_DEG_PER_S).abs() < 1e-9, "{}", s.angle);
-    let turned = s.angle;
-    inspector::activate(inspector::TURN, &mut s, &mut kept, &mut edits);
-    assert!(!s.turn && !s.moving());
+    assert!((s.ghost_clock - 1.5).abs() < 1e-9, "{}", s.ghost_clock);
+    assert_eq!(s.ghost_at(), (1, 0.5));
+    assert_eq!(
+        stage_at(4.5),
+        (4, 0.0),
+        "the last second holds the representative"
+    );
+    assert_eq!(stage_at(HOLD_END + 0.25), (0, 0.25), "it wraps");
+    // A held stage keeps still, and the window asks for no frames for it.
+    s.ghost_stage = Some(2);
+    assert!(!s.moving());
+    let held = s.ghost_clock;
     s.advance(13.0);
-    assert_eq!(s.angle, turned, "turn off holds the sphere");
-    inspector::activate(inspector::TURN, &mut s, &mut kept, &mut edits);
-    s.unwrapped = true;
-    assert!(!s.moving(), "unwrapped, nothing turns");
-    s.advance(14.0);
-    assert_eq!(s.angle, turned, "unwrapped holds the sphere");
-    // Ghost toggles.
+    assert_eq!((s.ghost_clock, s.ghost_at()), (held, (2, 0.0)));
+    s.ghost_stage = None;
+    s.advance(13.0 + HOLD_END);
+    assert!(
+        (s.ghost_clock - held).abs() < 1e-9,
+        "a full run returns to the start"
+    );
     inspector::activate(inspector::GHOST, &mut s, &mut kept, &mut edits);
-    assert!(s.ghost);
-    inspector::activate(inspector::GHOST, &mut s, &mut kept, &mut edits);
-    assert!(!s.ghost);
+    assert!(!s.ghost && !s.moving());
     // Play to the end, then stop; play at the end starts over.
     inspector::activate(inspector::PLAY, &mut s, &mut kept, &mut edits);
     assert!(s.playing && s.moving());
-    s.advance(14.5);
+    let base = 13.0 + HOLD_END;
+    s.advance(base + 0.5);
     assert!((s.t - 0.5).abs() < 1e-12, "{}", s.t);
-    s.advance(14.5 + span);
+    s.advance(base + 0.5 + span);
     assert_eq!((s.t, s.playing), (span, false));
     inspector::activate(inspector::PLAY, &mut s, &mut kept, &mut edits);
     assert_eq!((s.t, s.playing), (0.0, true));
@@ -3022,7 +3021,7 @@ fn mock_windows_open_inspector_turn_play_and_step() {
     });
 }
 
-/// In the app, the open Inspector plays and turns by the frames' seconds, and asks for frames while it moves; closed,
+/// In the app, the open Inspector plays by the frames' seconds, and asks for frames while it moves; closed,
 /// it asks for none.
 #[test]
 fn mock_windows_open_inspector_plays_in_the_app() {
@@ -3034,7 +3033,6 @@ fn mock_windows_open_inspector_plays_in_the_app() {
     let sample = crate::mock::sample::sample(&sim.plane, [0.4, 0.6], 0.0, 10.0);
     app.open_window(&ctx, Window::Inspector, None);
     app.windows.inspector.seed(Some(&sample));
-    app.windows.inspector.turn = false;
     app.windows.inspector.playing = true;
     // The Trajectory panel shows no orbit (the pointer is off the figure), so only the Inspector moves.
     app.trajectory.turn = false;
@@ -3164,8 +3162,9 @@ fn mock_windows_open_inspector_readouts_and_energy_error() {
     });
 }
 
-/// Ghost the gauge transform (§G8 pane 2): on, pane 2 carries the IC as the gauge buttons left it, drawn by
-/// `gauge_ghost` on its rect, over the canonical sphere; off, none of it.
+/// Ghost the gauge transform (§G8 pane 2): on, pane 2 carries the IC stepped through the gauge, drawn by
+/// `draw_pane_2` at the ghost's stage on its rect, in place of the bodies; off, none of it. The held stage is moved
+/// off the canonical gauge by the IC's own offset, so the ghost's geometry differs from the bodies'.
 #[test]
 fn mock_windows_open_inspector_ghosts_the_gauge_on_pane_2() {
     let (mut app, mut h) = fresh();
@@ -3174,8 +3173,12 @@ fn mock_windows_open_inspector_ghosts_the_gauge_on_pane_2() {
     let (sim, _) = state(0.0);
     let sample = crate::mock::sample::sample(&sim.plane, [0.4, 0.6], 0.0, 10.0);
     app.windows.inspector.seed(Some(&sample));
-    app.windows.inspector.turn = false;
-    app.windows.inspector.gauge = (inspector::ROTATE_DEG, inspector::SCALE, inspector::BOOST);
+    let mut ic = app.windows.inspector.ic.expect("an IC");
+    ic.translate([0.7, -0.3]);
+    ic.rotate(0.6, [0.0, 0.0]);
+    ic.scale(3.0, [0.0, 0.0]);
+    app.windows.inspector.ic = Some(ic);
+    app.windows.inspector.ghost_stage = Some(2);
     let mut ghost_of = |on: bool| {
         app.windows.inspector.ghost = on;
         settle(&mut h, &mut app);
@@ -3185,24 +3188,35 @@ fn mock_windows_open_inspector_ghosts_the_gauge_on_pane_2() {
             .place_of(inspector::PANE_IDS[1].0)
             .expect("pane 2 placed")
             .rect;
-        let gauge = app.windows.inspector.gauge;
-        let want = geometry(&super::mock_windows_drawn::painted(|ui| {
-            inspector::gauge_ghost(
-                ui,
-                pane,
-                &engine::inspector::ic_edit::PlainIc::of_latent(&sample.ic),
-                gauge,
-            )
+        let bodies = geometry(&super::mock_windows_drawn::painted(|ui| {
+            inspector::draw_pane_2(ui, pane, &ic, false, None)
         }));
-        assert_eq!(want.len(), 6, "three rings and three edges");
-        want.iter().filter(|g| drawn.contains(g)).count()
+        let want: Vec<String> = geometry(&super::mock_windows_drawn::painted(|ui| {
+            inspector::draw_pane_2(ui, pane, &ic, false, Some((2, 0.0)))
+        }))
+        .into_iter()
+        .filter(|g| !bodies.contains(g))
+        .collect();
+        assert!(
+            want.len() > 6,
+            "the ghost draws its own figure: {}",
+            want.len()
+        );
+        (
+            want.iter().filter(|g| drawn.contains(g)).count(),
+            want.len(),
+        )
     };
-    assert_eq!(ghost_of(true), 6, "the ghost on pane 2");
-    assert_eq!(ghost_of(false), 0, "no ghost while off");
-    rejects("a ghost drawn while off", || assert_eq!(ghost_of(false), 6));
+    let (on, total) = ghost_of(true);
+    assert_eq!(on, total, "the ghost on pane 2");
+    assert_eq!(ghost_of(false).0, 0, "no ghost while off");
+    rejects("a ghost drawn while off", || {
+        let (n, total) = ghost_of(false);
+        assert_eq!(n, total)
+    });
 }
 
-/// The Inspector with an IC draws §G8's controls and readouts: turn and the ghost toggle by the panes, play and step on
+/// The Inspector with an IC draws §G8's controls and readouts: the ghost toggle by the panes, play and step on
 /// the timeline, every readout of `readouts`, and the energy error and pair separation plots' headings; the transport's
 /// glyphs are in the font its buttons use.
 #[test]
@@ -3213,7 +3227,6 @@ fn mock_windows_open_inspector_draws_its_controls_and_readouts() {
         app.windows.inspector.seed(Some(&sample))
     });
     let mut wants = vec![
-        "turn",
         "ghost the gauge transform",
         "⏵",
         "⏴ step",
@@ -4803,7 +4816,7 @@ mod footer_and_windows {
 //   0.01 points, each inside the pane. Control: a fixed unit scale puts the large one outside it.
 
 use engine::inspector::ic_edit::PlainIc;
-use inspector::pane_ic::{self, Canvas, Change, Fields};
+use inspector::pane_ic::{self, Change, Fields};
 
 fn pane_1(app: &App<MockSide>) -> egui::Rect {
     app.keyboard
@@ -4818,7 +4831,6 @@ fn open_with_sample() -> (App<MockSide>, Headless, engine::contract::sample::Sam
     app.open_window(&ctx, Window::Inspector, None);
     let sample = a_sample();
     app.windows.inspector.seed(Some(&sample));
-    app.windows.inspector.turn = false;
     settle(&mut h, &mut app);
     (app, h, sample)
 }
@@ -4863,12 +4875,7 @@ fn disc_radius() {
     };
     let rect = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(200.0, 200.0));
     let shapes = super::mock_windows_drawn::painted(|ui| {
-        pane_ic::draw(
-            ui,
-            &Canvas::fitted(rect, &ic, (0.0, 1.0, 0.0)),
-            &ic,
-            &[None; 3],
-        )
+        pane_ic::draw(ui, &pane_ic::canvas_of(rect, &ic), &ic, &[None; 3])
     });
     let colours = crate::explore::trajectory::BODY_COLOURS;
     let (small, big) = (
@@ -4894,7 +4901,6 @@ fn disc_radius() {
 fn body_popover_sync() {
     let (mut app, mut h, _) = open_with_sample();
     let rect = pane_1(&app);
-    let gauge = app.windows.inspector.gauge;
     let mut ic = app.windows.inspector.ic.expect("an IC");
     // The mass, edited as the popover edits it.
     assert!(pane_ic::apply(&mut ic, Change::Mass(0, 4.0)));
@@ -4910,7 +4916,7 @@ fn body_popover_sync() {
     app.windows.inspector.ic = Some(ic);
     // The drag of body 1's disc: from where it is drawn to a point beside it.
     let before = Fields::of(&ic, 0).position;
-    let canvas = Canvas::fitted(rect, &ic, gauge);
+    let canvas = pane_ic::canvas_of(rect, &ic);
     let (a, b) = (
         canvas.to(ic.r[0]),
         canvas.to(ic.r[0]) + egui::vec2(18.0, -12.0),
@@ -4918,7 +4924,7 @@ fn body_popover_sync() {
     settle(&mut h, &mut app);
     drag(&mut h, &mut app, a, b);
     let after = app.windows.inspector.ic.expect("an IC");
-    let held = pane_ic::Canvas::fitted(rect, &ic, gauge);
+    let held = pane_ic::canvas_of(rect, &ic);
     let dropped = held.from(b);
     let popover = Fields::of(&after, 0).position;
     let check = |read: [f64; 2]| {
@@ -4936,13 +4942,12 @@ fn body_popover_sync() {
 fn pane_1_arrow_drag() {
     let (mut app, mut h, sample) = open_with_sample();
     let rect = pane_1(&app);
-    let gauge = app.windows.inspector.gauge;
     // The mock's IC is at rest; give the bodies velocities, with a net momentum.
     let mut ic = app.windows.inspector.ic.expect("an IC");
     ic.v = [[0.9, 0.2], [-0.5, 0.7], [0.1, -0.8]];
     app.windows.inspector.ic = Some(ic);
     settle(&mut h, &mut app);
-    let canvas = Canvas::fitted(rect, &ic, gauge);
+    let canvas = pane_ic::canvas_of(rect, &ic);
     // The fastest body's handle is the one furthest out of its disc; no disc is under it.
     let k = (0..3)
         .max_by(|&p, &q| {
@@ -4952,8 +4957,8 @@ fn pane_1_arrow_drag() {
         })
         .unwrap();
     let (a, b) = (
-        canvas.tip(&ic, k),
-        canvas.tip(&ic, k) + egui::vec2(-20.0, 25.0),
+        pane_ic::tip(&canvas, &ic, k),
+        pane_ic::tip(&canvas, &ic, k) + egui::vec2(-20.0, 25.0),
     );
     assert!(
         (0..3).all(|j| (canvas.to(ic.r[j]) - a).length() > 11.0 + 5.0),
@@ -5034,7 +5039,7 @@ fn pane_1_fit() {
     };
     let centres = |canvas: &dyn Fn(&PlainIc) -> Vec<egui::Pos2>, scale: f64| canvas(&shape(scale));
     let fitted = |ic: &PlainIc| -> Vec<egui::Pos2> {
-        let c = Canvas::fitted(rect, ic, (0.0, 1.0, 0.0));
+        let c = pane_ic::canvas_of(rect, ic);
         ic.r.iter().map(|r| c.to(*r)).collect()
     };
     let (large, small) = (centres(&fitted, 1e4), centres(&fitted, 1e-4));
@@ -5084,17 +5089,21 @@ fn pane_1_defaults() {
         ),
         (
             "positions' share of the pane's half-width",
-            pane_ic::FILL,
+            crate::widgets::body_canvas::FILL,
             0.5,
         ),
         (
             "longest arrow, share of the fitted half-extent",
-            pane_ic::ARROW_REACH,
+            crate::widgets::body_canvas::ARROW_REACH,
             0.7,
         ),
         ("Rotate step, degrees", inspector::ROTATE_DEG, 15.0),
         ("Scale step", inspector::SCALE, 1.25),
-        ("Boost step", inspector::BOOST, 0.1),
+        (
+            "Boost step, share of the system's own speed",
+            inspector::BOOST,
+            0.25,
+        ),
     ];
     for (name, got, want) in table {
         assert_eq!(got, want, "{name}");
@@ -5136,4 +5145,528 @@ fn an_edit_with_no_orbit_is_flagged() {
     rejects("a valid edit flagged", || {
         assert!(app.windows.inspector.unintegrated)
     });
+}
+
+// ── Inspector pane 2: the unwrapped shape sphere, the gauge buttons, the shared body canvas ──────────────────────────
+//
+// Pass criteria, written before the runs:
+// - `unwrap_landmarks`: for the masses (1, 1, 1) and (1, 2, 3), each binary-collision landmark is drawn within 0.01
+//   points of `θ` across and the equator down, `θ` the PoC's mass-weighted `atan2(2ρ̃λ̃, ρ̃² − λ̃²)` of the collinear
+//   configuration with that pair coincident, written out here, not the engine's; `L⁺` of equal masses is on the top
+//   edge and `L⁻` on the bottom; a collinear IC is on the equator; a clockwise IC is below the equator at the `φ` its
+//   `n₃ = 2ρ̃×λ̃/I` gives, written out here; the drawing of the lower IC has no filled rectangle and no text naming a
+//   fold, and is the drawing of its mirror twin but for the marker and its guides. Controls: a mapping that folds `n₃`
+//   to `|n₃|` puts the clockwise IC above the equator; a shaded lower half; a "mirror-folded" label.
+// - `gauge_buttons`: Rotate, Scale and Boost each move the IC (positions or velocities by over 1e-3 of their size),
+//   leave the canonical representative and `z` within 1e-9 and the edit un-stale, and pane 2 as it was drawn (every circle
+//   within 0.01 points); Reset, Randomise and Burrau-ish change `z` and mark the edit stale; Burrau-ish is the 3-4-5
+//   system at rest with masses in the ratio 5 : 4 : 3; a seed replays Randomise. Controls: a shear of the IC moves the
+//   representative; Reset that does nothing leaves the rotated IC.
+// - `pane_2_bodies`: pane 2 is the representative of the IC pane 1 holds, not of the sample: after an edit of the
+//   IC alone it draws differently; its momentum arrows are labelled p1, p2 and p3, the stamp reads `√I = 1.000`, and
+//   the shared figure's ρ, λ, CoM and angle labels are on both panes; a shape at 10⁴ and at 10⁻⁴ of the size draws pane 2
+//   alike, each body within the pane. Controls: a fixed unit scale draws the large one off the pane; angles read off
+//   the wrong vertex are not the triangle's.
+
+mod pane_2 {
+    use super::*;
+    use crate::windows::inspector::pane_canonical::{draw_sphere, SphereMap};
+    use engine::inspector::canonical::{canonical, hopf, landmarks};
+
+    const TAU: f64 = std::f64::consts::TAU;
+
+    fn rect() -> egui::Rect {
+        egui::Rect::from_min_size(egui::pos2(20.0, 30.0), egui::vec2(300.0, 300.0))
+    }
+
+    /// The PoC's `collisionPhi`: `θ` of the binary collision of `pair` under masses `m`, from the collinear
+    /// configuration with that pair at one point and the third at 1.
+    fn collision_theta(pair: [usize; 2], m: [f64; 3]) -> f64 {
+        let c = (0..3).find(|k| !pair.contains(k)).unwrap();
+        let mut x = [0.0; 3];
+        x[pair[0]] = -m[c] / (m[pair[0]] + m[pair[1]]);
+        x[pair[1]] = x[pair[0]];
+        x[c] = 1.0;
+        let m01 = m[0] + m[1];
+        let rho = x[1] - x[0];
+        let lambda = x[2] - (m[0] * x[0] + m[1] * x[1]) / m01;
+        let rt = (m[0] * m[1] / m01).sqrt() * rho;
+        let lt = (m[2] * m01).sqrt() * lambda;
+        (2.0 * rt * lt).atan2(rt * rt - lt * lt).rem_euclid(TAU)
+    }
+
+    /// `n₃ = 2ρ̃×λ̃ / I` of the bodies, from the definitions.
+    fn n3(ic: &PlainIc) -> f64 {
+        let big: f64 = ic.m.iter().sum();
+        let m = ic.m.map(|m| m / big);
+        let m01 = m[0] + m[1];
+        let rho = [ic.r[1][0] - ic.r[0][0], ic.r[1][1] - ic.r[0][1]];
+        let lambda = [0, 1].map(|c| ic.r[2][c] - (m[0] * ic.r[0][c] + m[1] * ic.r[1][c]) / m01);
+        let (a, b) = ((m[0] * m[1] / m01).sqrt(), (m[2] * m01).sqrt());
+        let (rt, lt) = (rho.map(|x| a * x), lambda.map(|x| b * x));
+        let i = rt[0] * rt[0] + rt[1] * rt[1] + lt[0] * lt[0] + lt[1] * lt[1];
+        2.0 * (rt[0] * lt[1] - rt[1] * lt[0]) / i
+    }
+
+    fn triangle(m: [f64; 3], r: [[f64; 2]; 3]) -> PlainIc {
+        PlainIc {
+            m,
+            r,
+            v: [[0.0; 2]; 3],
+        }
+    }
+
+    fn filled_rects(shapes: &[egui::Shape]) -> usize {
+        shapes
+            .iter()
+            .filter(|s| matches!(s, egui::Shape::Rect(r) if r.fill != egui::Color32::TRANSPARENT))
+            .count()
+    }
+
+    fn texts_of(shapes: &[egui::Shape]) -> Vec<String> {
+        shapes
+            .iter()
+            .filter_map(|s| match s {
+                egui::Shape::Text(t) => Some(t.galley.text().to_owned()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The drawing carries no shading and no word of a fold.
+    fn check_no_fold(shapes: &[egui::Shape]) {
+        assert_eq!(filled_rects(shapes), 0, "the map is shaded");
+        let words = texts_of(shapes);
+        assert!(
+            !words
+                .iter()
+                .any(|t| t.contains("fold") || t.contains("unreachable")),
+            "a label names a fold: {words:?}"
+        );
+    }
+
+    /// Where the landmarks and the ICs fall on the map, against the formulas.
+    fn check_landmarks(place: &dyn Fn(&PlainIc) -> egui::Pos2) {
+        let area = SphereMap::new(rect()).area;
+        let (x_of, y_of) = (
+            |theta: f64| area.left() + area.width() * (theta / TAU) as f32,
+            |phi: f64| area.top() + area.height() * (phi / std::f64::consts::PI) as f32,
+        );
+        let near = |a: f32, b: f32, what: &str| {
+            assert!((a - b).abs() < 0.01, "{what}: {a} is not {b}");
+        };
+        for m in [[1.0, 1.0, 1.0], [1.0, 2.0, 3.0]] {
+            // The formulas take `Σm = 1`: `μ_λ = m₂M₀₁` is not scale-free.
+            let m = m.map(|x| x / m.iter().sum::<f64>());
+            let map = SphereMap::new(rect());
+            let l = landmarks(m).expect("landmarks");
+            for (k, h) in l.bc.iter().enumerate() {
+                let pair = [(k + 1) % 3, (k + 2) % 3];
+                let at = map.landmark(h);
+                near(
+                    at.x,
+                    x_of(collision_theta(pair, m)),
+                    &format!("BC {pair:?} at {m:?}: θ"),
+                );
+                near(
+                    at.y,
+                    area.center().y,
+                    &format!("BC {pair:?} at {m:?}: on the equator"),
+                );
+            }
+        }
+        // The equilateral triangle at equal masses is the pole: the top edge; its mirror the bottom.
+        let up = [[0.0, 0.0], [1.0, 0.0], [0.5, 0.75f64.sqrt()]];
+        let eq = triangle([1.0; 3], up);
+        near(
+            place(&eq).y,
+            area.top(),
+            "L⁺ at equal masses is on the top edge",
+        );
+        let down = triangle([1.0; 3], up.map(|p| [p[0], -p[1]]));
+        near(
+            place(&down).y,
+            area.bottom(),
+            "L⁻ at equal masses is on the bottom edge",
+        );
+        // Collinear: the equator, at any masses.
+        for m in [[1.0; 3], [1.0, 2.0, 3.0]] {
+            let line = triangle(m, [[0.0, 0.0], [1.0, 0.0], [2.7, 0.0]]);
+            near(
+                place(&line).y,
+                area.center().y,
+                &format!("collinear at {m:?}"),
+            );
+        }
+        // A clockwise IC, below the equator at the φ its n₃ gives.
+        let cw = triangle([1.0, 2.0, 3.0], [[0.0, 0.0], [1.0, 0.3], [0.2, -0.9]]);
+        let phi = n3(&cw).clamp(-1.0, 1.0).acos();
+        assert!(
+            n3(&cw) < 0.0 && phi > std::f64::consts::FRAC_PI_2,
+            "the IC is not clockwise"
+        );
+        near(place(&cw).y, y_of(phi), "a clockwise IC at its signed n̂: φ");
+        let ccw = triangle([1.0, 2.0, 3.0], cw.r.map(|p| [p[0], -p[1]]));
+        near(
+            place(&ccw).y,
+            y_of(std::f64::consts::PI - phi),
+            "its mirror twin: φ",
+        );
+        near(place(&cw).x, place(&ccw).x, "the twin shares θ");
+    }
+
+    fn engine_place(ic: &PlainIc) -> egui::Pos2 {
+        SphereMap::new(rect()).at(&hopf(ic.m, ic.r).expect("a point"))
+    }
+
+    #[test]
+    fn unwrap_landmarks() {
+        check_landmarks(&engine_place);
+        let cw = triangle([1.0, 2.0, 3.0], [[0.0, 0.0], [1.0, 0.3], [0.2, -0.9]]);
+        let ccw = triangle([1.0, 2.0, 3.0], cw.r.map(|p| [p[0], -p[1]]));
+        let draw = |ic: &PlainIc| {
+            super::super::mock_windows_drawn::painted(|ui| draw_sphere(ui, rect(), ic))
+        };
+        let (lower, upper) = (draw(&cw), draw(&ccw));
+        check_no_fold(&lower);
+        check_no_fold(&upper);
+        // Both halves alike: the drawings differ by the marker, its guides and the readout of its angles only.
+        let guide = egui::Context::default()
+            .global_style()
+            .visuals
+            .hyperlink_color
+            .gamma_multiply(0.6);
+        let static_part = |shapes: &[egui::Shape]| -> Vec<String> {
+            shapes
+                .iter()
+                .filter_map(|s| match s {
+                    egui::Shape::Circle(c) if c.radius != 5.0 => {
+                        Some(format!("circle {:?} {}", c.center, c.radius))
+                    }
+                    egui::Shape::Text(t) if !t.galley.text().starts_with("IC ") => {
+                        Some(format!("text {} {:?}", t.galley.text(), t.pos))
+                    }
+                    egui::Shape::LineSegment { points, stroke } if stroke.color != guide => {
+                        Some(format!("segment {points:?}"))
+                    }
+                    egui::Shape::Rect(r) => Some(format!("rect {:?}", r.rect)),
+                    _ => None,
+                })
+                .collect()
+        };
+        assert_eq!(
+            static_part(&lower),
+            static_part(&upper),
+            "the halves are drawn unlike"
+        );
+        let marker = |shapes: &[egui::Shape]| {
+            shapes.iter().find_map(|s| match s {
+                egui::Shape::Circle(c)
+                    if c.radius == 5.0 && c.fill != egui::Color32::TRANSPARENT =>
+                {
+                    Some(c.center)
+                }
+                _ => None,
+            })
+        };
+        let equator = SphereMap::new(rect()).area.center().y;
+        assert!(
+            marker(&lower).expect("a marker").y > equator,
+            "the clockwise IC is not below the equator"
+        );
+        assert!(marker(&upper).expect("a marker").y < equator);
+        // Controls.
+        rejects("a mapping that folds n₃ to |n₃|", || {
+            let folded = |ic: &PlainIc| {
+                let mut h = hopf(ic.m, ic.r).unwrap();
+                h = engine::inspector::canonical::Hopf::of_n([h.n[0], h.n[1], h.n[2].abs()]);
+                SphereMap::new(rect()).at(&h)
+            };
+            check_landmarks(&folded)
+        });
+        rejects("a shaded lower half", || {
+            let mut shaded = lower.clone();
+            let area = SphereMap::new(rect()).area;
+            shaded.push(egui::Shape::rect_filled(
+                egui::Rect::from_min_max(egui::pos2(area.left(), equator), area.max),
+                0.0,
+                egui::Color32::from_black_alpha(20),
+            ));
+            check_no_fold(&shaded)
+        });
+        rejects("a label of a mirror-folded half", || {
+            let mut labelled = lower.clone();
+            labelled.extend(super::super::mock_windows_drawn::painted(|ui| {
+                ui.painter().text(
+                    egui::pos2(60.0, 300.0),
+                    egui::Align2::LEFT_BOTTOM,
+                    "mirror-folded (unreachable)",
+                    egui::FontId::monospace(9.0),
+                    egui::Color32::GRAY,
+                );
+            }));
+            check_no_fold(&labelled)
+        });
+    }
+
+    fn the_ic() -> PlainIc {
+        PlainIc {
+            m: [1.0, 2.0, 1.5],
+            r: [[0.1, 0.2], [1.3, 0.4], [0.5, 1.6]],
+            v: [[0.3, -0.2], [-0.1, 0.4], [0.2, 0.1]],
+        }
+    }
+
+    fn pane_2_circles(ic: &PlainIc) -> Vec<(egui::Pos2, f32)> {
+        let shapes = super::super::mock_windows_drawn::painted(|ui| {
+            inspector::draw_pane_2(ui, rect(), ic, false, None)
+        });
+        shapes
+            .iter()
+            .filter_map(|s| match s {
+                egui::Shape::Circle(c) => Some((c.center, c.radius)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn state_with(ic: PlainIc) -> inspector::State {
+        let mut s = inspector::State::default();
+        let (sim, _) = state(0.0);
+        s.seed(Some(&crate::mock::sample::sample(
+            &sim.plane,
+            [0.4, 0.6],
+            0.0,
+            10.0,
+        )));
+        s.ic = Some(ic);
+        s.home = Some(ic);
+        s.edit.stale = false;
+        s
+    }
+
+    /// The representative and `z` of the IC pane 1 holds, and what pane 2 draws of it.
+    fn check_gauge_leaves(before: &inspector::State, after: &inspector::State) {
+        let (a, b) = (before.ic.unwrap(), after.ic.unwrap());
+        let (ra, rb) = (canonical(&a).unwrap(), canonical(&b).unwrap());
+        for k in 0..3 {
+            for c in 0..2 {
+                assert!(
+                    (ra.ic.r[k][c] - rb.ic.r[k][c]).abs() < 1e-9
+                        && (ra.ic.v[k][c] - rb.ic.v[k][c]).abs() < 1e-9,
+                    "the representative moved"
+                );
+            }
+        }
+        let gap = validation_gap(ra.z.unwrap(), rb.z.unwrap());
+        assert!(gap < 1e-9, "z moved by {gap}");
+        assert!(!after.edit.stale, "a gauge move marked the edit stale");
+        let (ca, cb) = (pane_2_circles(&a), pane_2_circles(&b));
+        assert_eq!(ca.len(), cb.len());
+        for (p, q) in ca.iter().zip(&cb) {
+            assert!(
+                (p.0 - q.0).length() < 0.01 && (p.1 - q.1).abs() < 0.01,
+                "pane 2 moved: {p:?} to {q:?}"
+            );
+        }
+    }
+
+    /// `‖a − b‖` on `z`, `z_β` on its circle.
+    fn validation_gap(a: [f64; 8], b: [f64; 8]) -> f64 {
+        (0..8)
+            .map(|k| {
+                let d = a[k] - b[k];
+                let d = if k == 1 {
+                    d - TAU * (d / TAU).round()
+                } else {
+                    d
+                };
+                d * d
+            })
+            .sum::<f64>()
+            .sqrt()
+    }
+
+    #[test]
+    fn gauge_buttons() {
+        let start = state_with(the_ic());
+        for id in ["in_rotate", "in_scale", "in_boost"] {
+            let mut s = start.clone();
+            let (mut kept, mut edits) = (Default::default(), Vec::new());
+            inspector::activate(id, &mut s, &mut kept, &mut edits);
+            let (a, b) = (start.ic.unwrap(), s.ic.unwrap());
+            let moved = (0..3)
+                .flat_map(|k| (0..2).map(move |c| (k, c)))
+                .map(|(k, c)| (a.r[k][c] - b.r[k][c]).abs() + (a.v[k][c] - b.v[k][c]).abs())
+                .fold(0.0, f64::max);
+            assert!(moved > 1e-3, "{id} moved nothing: {moved}");
+            check_gauge_leaves(&start, &s);
+        }
+        rejects("a shear of the IC", || {
+            let mut s = start.clone();
+            let mut ic = s.ic.unwrap();
+            for r in &mut ic.r {
+                r[0] += 0.3 * r[1];
+            }
+            s.ic = Some(ic);
+            check_gauge_leaves(&start, &s)
+        });
+        // The presets replace the IC: z changes and the engine is asked to integrate.
+        let mut rotated = start.clone();
+        let (mut kept, mut edits) = (Default::default(), Vec::new());
+        inspector::activate("in_rotate", &mut rotated, &mut kept, &mut edits);
+        inspector::activate("in_reset", &mut rotated, &mut kept, &mut edits);
+        assert_eq!(
+            rotated.ic, start.home,
+            "Reset restores the IC the window opened on"
+        );
+        assert!(rotated.edit.stale, "Reset is an edit");
+        for id in ["in_randomise", "in_burrau"] {
+            let mut s = start.clone();
+            inspector::activate(id, &mut s, &mut kept, &mut edits);
+            assert!(s.edit.stale, "{id} is an edit");
+            assert_ne!(s.ic, start.ic, "{id} left the IC");
+            let z =
+                s.ic.unwrap()
+                    .latent()
+                    .expect("a valid IC has a latent point");
+            assert_ne!(Some(z), start.ic.unwrap().latent(), "{id} left z");
+        }
+        let mut s = start.clone();
+        inspector::activate("in_burrau", &mut s, &mut kept, &mut edits);
+        let ic = s.ic.unwrap();
+        let ratio = [ic.m[0] / ic.m[2], ic.m[1] / ic.m[2]];
+        assert!(
+            (ratio[0] - 5.0 / 3.0).abs() < 1e-12 && (ratio[1] - 4.0 / 3.0).abs() < 1e-12,
+            "the masses are not 5 : 4 : 3: {ratio:?}"
+        );
+        assert!(
+            ic.v.iter().flatten().all(|v| *v == 0.0),
+            "Burrau-ish is at rest"
+        );
+        let sides = [ic.distance(1, 2), ic.distance(0, 2), ic.distance(0, 1)];
+        let mut sorted = sides;
+        sorted.sort_by(f64::total_cmp);
+        assert!(
+            (sorted[0] / sorted[2] - 0.6).abs() < 1e-12
+                && (sorted[1] / sorted[2] - 0.8).abs() < 1e-12,
+            "the sides are not 3 : 4 : 5: {sides:?}"
+        );
+        // A seed replays Randomise; the next press is another IC.
+        let (mut a, mut b) = (start.clone(), start.clone());
+        inspector::activate("in_randomise", &mut a, &mut kept, &mut edits);
+        inspector::activate("in_randomise", &mut b, &mut kept, &mut edits);
+        assert_eq!(a.ic, b.ic, "one seed, two draws");
+        let first = a.ic;
+        inspector::activate("in_randomise", &mut a, &mut kept, &mut edits);
+        assert_ne!(a.ic, first, "the second press repeats the first");
+        rejects("a Reset that does nothing", || {
+            let mut s = start.clone();
+            inspector::activate("in_rotate", &mut s, &mut kept, &mut edits);
+            assert_eq!(s.ic, start.home)
+        });
+    }
+
+    #[test]
+    fn pane_2_bodies() {
+        let ic = the_ic();
+        let draw = |ic: &PlainIc, sphere: bool| {
+            super::super::mock_windows_drawn::painted(|ui| {
+                inspector::draw_pane_2(ui, rect(), ic, sphere, None)
+            })
+        };
+        let words = texts_of(&draw(&ic, false));
+        for want in [
+            "p1",
+            "p2",
+            "p3",
+            "√I = 1.000  (I = |ρ̃|²+|λ̃|²)",
+            "CoM",
+            "ρ",
+            "λ",
+        ] {
+            assert!(
+                words.iter().any(|t| t == want),
+                "no `{want}` on pane 2: {words:?}"
+            );
+        }
+        let pane_1 = texts_of(&super::super::mock_windows_drawn::painted(|ui| {
+            let canvas = inspector::pane_ic::canvas_of(rect(), &ic);
+            inspector::pane_ic::draw(ui, &canvas, &ic, &[None; 3]);
+        }));
+        for want in ["CoM", "ρ", "λ"] {
+            assert!(
+                pane_1.iter().any(|t| t == want),
+                "no `{want}` on pane 1: {pane_1:?}"
+            );
+        }
+        // Angles: the labels are the triangle's interior angles, which sum to 180°.
+        let angles = crate::widgets::body_canvas::vertex_angles(&ic.r);
+        assert!((angles.iter().sum::<f64>() - 180.0).abs() < 1e-9);
+        for pane in [&words, &pane_1] {
+            for a in angles {
+                let label = format!("{a:.0}°");
+                assert!(pane.contains(&label), "no angle `{label}` in {pane:?}");
+            }
+        }
+        rejects("angles read off the wrong vertex", || {
+            let r = ic.r;
+            let wrong = crate::widgets::body_canvas::vertex_angles(&[r[0], r[0], r[2]]);
+            assert!((wrong.iter().sum::<f64>() - 180.0).abs() < 1e-9)
+        });
+        // Recomputed from the IC pane 1 holds: an edit of it alone redraws pane 2.
+        let mut edited = ic;
+        edited.v[1] = [-0.9, 0.0];
+        assert_ne!(
+            geometry(&draw(&ic, false)),
+            geometry(&draw(&edited, false)),
+            "an edit of the IC did not redraw pane 2"
+        );
+        // Large and small configurations draw alike, inside the pane.
+        let sized = |k: f64| {
+            let mut s = ic;
+            s.scale(k, [0.0, 0.0]);
+            s
+        };
+        let discs = |ic: &PlainIc| -> Vec<egui::Pos2> {
+            let canvas = crate::windows::inspector::pane_canonical::canvas_of(
+                crate::windows::inspector::pane_canonical::under_caption(rect()),
+                &canonical(ic).unwrap().ic,
+            );
+            canonical(ic)
+                .unwrap()
+                .ic
+                .r
+                .iter()
+                .map(|r| canvas.to(*r))
+                .collect()
+        };
+        let (large, small) = (discs(&sized(1e4)), discs(&sized(1e-4)));
+        for (l, s) in large.iter().zip(&small) {
+            assert!(
+                rect().contains(*l) && rect().contains(*s),
+                "a body left the pane: {l:?} {s:?}"
+            );
+            assert!(
+                (*l - *s).length() < 0.01,
+                "the fit moved with the scale: {l:?} {s:?}"
+            );
+        }
+        let stamped = texts_of(&draw(&sized(1e4), false));
+        assert!(
+            stamped.iter().any(|t| t.starts_with("√I = 1.000")),
+            "the large one has no stamp"
+        );
+        rejects("a fixed unit scale", || {
+            let unit = |ic: &PlainIc| -> Vec<egui::Pos2> {
+                ic.r.iter()
+                    .map(|r| crate::explore::trajectory::on_square(rect(), [r[0], r[1]]))
+                    .collect()
+            };
+            assert!(
+                unit(&sized(1e4)).iter().all(|p| rect().contains(*p)),
+                "outside the pane"
+            )
+        });
+    }
 }

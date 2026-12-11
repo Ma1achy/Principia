@@ -165,3 +165,123 @@ impl PlainIc {
         z.iter().all(|x| x.is_finite()).then_some(z)
     }
 }
+
+/// The similarity transforms of the gauge (`dd_encode`'s group action without the mirror): each is one step of the
+/// reduction `encode` runs, so none of them moves [`PlainIc::latent`] or the canonical representative
+/// ([`crate::inspector::canonical`]).
+impl PlainIc {
+    /// Every position moved by `by`.
+    pub fn translate(&mut self, by: [f64; 2]) {
+        for r in &mut self.r {
+            *r = [r[0] + by[0], r[1] + by[1]];
+        }
+    }
+
+    /// Every velocity moved by `by`, the whole system boosted.
+    pub fn boost(&mut self, by: [f64; 2]) {
+        for v in &mut self.v {
+            *v = [v[0] + by[0], v[1] + by[1]];
+        }
+    }
+
+    /// Positions and velocities turned by `angle` radians about `about`.
+    pub fn rotate(&mut self, angle: f64, about: [f64; 2]) {
+        let (s, c) = libm::sincos(angle);
+        for r in &mut self.r {
+            let d = [r[0] - about[0], r[1] - about[1]];
+            *r = [
+                about[0] + c * d[0] - s * d[1],
+                about[1] + s * d[0] + c * d[1],
+            ];
+        }
+        for v in &mut self.v {
+            *v = [c * v[0] - s * v[1], s * v[0] + c * v[1]];
+        }
+    }
+
+    /// The similarity of factor `s > 0` about `about`: positions scale by `s`, velocities by `s^{−1/2}` (`r → λr`,
+    /// `t → λ^{3/2}t`). Don't scale the velocities by `s` or `√s`: Kepler's third law is then broken and the orbit
+    /// is another orbit, not the same one at another size.
+    pub fn scale(&mut self, s: f64, about: [f64; 2]) {
+        let k = 1.0 / libm::sqrt(s);
+        for r in &mut self.r {
+            *r = [
+                about[0] + s * (r[0] - about[0]),
+                about[1] + s * (r[1] - about[1]),
+            ];
+        }
+        for v in &mut self.v {
+            *v = [k * v[0], k * v[1]];
+        }
+    }
+
+    /// The moment of inertia about the centre of mass, `Σ mₖ|rₖ − R|² / Σ mₖ`: `|ρ̃|² + |λ̃|²` once the masses sum
+    /// to 1.
+    pub fn inertia(&self) -> f64 {
+        let (c, big) = (self.centre(), self.total_mass());
+        (0..3)
+            .map(|k| self.m[k] * ((self.r[k][0] - c[0]).powi(2) + (self.r[k][1] - c[1]).powi(2)))
+            .sum::<f64>()
+            / big
+    }
+
+    /// The speed the system's own scale gives, `I^{−1/4}`: a velocity that scales as a velocity does (`s^{−1/2}`),
+    /// so a boost of a share of it reads the same at any size.
+    pub fn speed_unit(&self) -> f64 {
+        let i = self.inertia();
+        if i > 0.0 && i.is_finite() {
+            1.0 / libm::sqrt(libm::sqrt(i))
+        } else {
+            1.0
+        }
+    }
+
+    /// The Pythagorean 3–4–5 system at rest in the Burrau convention (`kernel::burrau`, normalised: each mass its
+    /// opposite side, `(5, 4, 3)/12`, the right angle at body 0).
+    pub fn burrau() -> Self {
+        let sys = kernel::burrau::Triple { a: 3, b: 4, c: 5 }.burrau::<f64>();
+        let mut ic = Self {
+            m: sys.m,
+            r: sys.r,
+            v: [[0.0; 2]; 3],
+        };
+        let c = ic.centre();
+        ic.translate([-c[0], -c[1]]);
+        ic
+    }
+
+    /// A random valid IC from `rng`: masses on `[0.4, 1.8]`, positions on `[−0.9, 0.9]²`, velocities on
+    /// `[−0.6, 0.6]²`, redrawn while two bodies are within 0.05 of each other (a collision has no latent point).
+    pub fn random(rng: &mut SplitMix) -> Self {
+        loop {
+            let ic = Self {
+                m: std::array::from_fn(|_| rng.range(0.4, 1.8)),
+                r: std::array::from_fn(|_| [rng.range(-0.9, 0.9), rng.range(-0.9, 0.9)]),
+                v: std::array::from_fn(|_| [rng.range(-0.6, 0.6), rng.range(-0.6, 0.6)]),
+            };
+            if (0..3).all(|j| (j + 1..3).all(|k| ic.distance(j, k) > 0.05)) {
+                return ic;
+            }
+        }
+    }
+}
+
+/// SplitMix64: a seeded generator whose whole state is one `u64`, so the Inspector can hold it and a run replays.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SplitMix(pub u64);
+
+impl SplitMix {
+    /// The next 64 bits.
+    pub fn next_u64(&mut self) -> u64 {
+        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    }
+
+    /// A uniform draw on `[lo, hi)` from the next 53 bits.
+    pub fn range(&mut self, lo: f64, hi: f64) -> f64 {
+        lo + (hi - lo) * ((self.next_u64() >> 11) as f64 / (1u64 << 53) as f64)
+    }
+}

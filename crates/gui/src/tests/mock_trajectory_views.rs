@@ -670,16 +670,16 @@ fn mock_trajectory_views_the_inspector_panes_take_the_pointer() {
         close(got[0], want) && got[1] == 0.0,
         "{got:?}, not [{want}, 0]"
     );
-    assert!(app.windows.inspector.turn);
+    // Pane 2 is the canonical representative, drawn from the IC: a drag on it moves no view.
+    let panned = app.windows.inspector.views.real;
     drag(&mut h, &mut app, sphere.center(), vec2(8.0, 0.0));
-    assert!(close(
-        app.windows.inspector.views.sphere.yaw,
-        8.0 * ORBIT_DEG_PER_POINT
-    ));
-    assert!(
-        !app.windows.inspector.turn,
-        "a drag on pane 2 turned turn off"
-    );
+    let still = |app: &App<MockSide>, want: PanZoom| {
+        assert_eq!(
+            app.windows.inspector.views.real, want,
+            "a drag moved pane 3's view"
+        )
+    };
+    still(&app, panned);
     double_click(&mut h, &mut app, real.center());
     assert_eq!(app.windows.inspector.views.real, PanZoom::default());
     // Pane 1 is the IC: a drag on it moves no view.
@@ -690,19 +690,9 @@ fn mock_trajectory_views_the_inspector_panes_take_the_pointer() {
         PanZoom::default(),
         "a drag on the IC pane panned the real-space view"
     );
-    // Pane 2 unwrapped pans by its own half-widths.
-    app.windows.inspector.unwrapped = true;
-    let _ = h.frame(&mut app, Vec::new());
-    let flat = rect_of(&app, 1);
-    drag(&mut h, &mut app, flat.center(), vec2(10.0, -8.0));
-    let got = app.windows.inspector.views.unwrapped.centre;
-    let (hx, hy) = (flat.width() / 2.0, flat.height() / 2.0);
-    assert!(
-        close(got[0], -f64::from(10.0 / hx)) && close(got[1], f64::from(8.0 / hy)),
-        "{got:?}"
-    );
-    rejects("a pane that only paints", || {
-        assert_eq!(app.windows.inspector.views.sphere, Orbit::default())
+    rejects("a drag on pane 3", || {
+        drag(&mut h, &mut app, real.center(), vec2(12.0, 0.0));
+        still(&app, PanZoom::default())
     });
     sent_nothing(&app);
 }
