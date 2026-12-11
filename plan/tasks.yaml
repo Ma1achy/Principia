@@ -998,6 +998,11 @@
   milestone: C4
   title: Per-backend accuracy of cos near π/2 against f64
   depends_on: []
+- id: TASK-M4-39
+  milestone: C4
+  title: 'The render pipelines'' loops on Metal and DX12 as WGSL runs them: the decode, project and encode WGSL''s continuing blocks pinned before naga''s MSL and HLSL writers, as the compute pipelines'' are'
+  depends_on:
+  - TASK-M4-28
 - id: TASK-M5-02
   milestone: C5
   title: Quality tiers and the one settings struct

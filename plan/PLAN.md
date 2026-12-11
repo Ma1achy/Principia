@@ -224,6 +224,8 @@ computed axes. Every chart is a registered map. Each piece lands with its contro
 - The same-frame slips D19 and D23, fixed in the GUI's adapters onto the chart-path leaves (TASK-M8-129)
 - The figure draws the computed axes: the dual ruler, the edge marks, mixed names (TASK-M8-130)
 - Marking clamped and saturated areas: a toggle, off by default (TASK-M8-131)
+- The Šuvakov-plane chart, at equal masses and at the eight values of m₃, defined and built, with GPU parity as the
+  one baked pair
 - Last, after every chart task above has merged, and never per chart during C2: the chart comparison pass, for the
   owner's eye. One row of images per preset, the prin-rs and principia-ii presets (TASK-M2-114) included: ours,
   prin-rs's (Ma1achy/prin-rs, the physics reference, at its production config) and the original app's
@@ -341,6 +343,8 @@ only integrates the starting systems the CPU hands it.
 - V1's decode time on the GPU; no baked chart pairs and no axis cap (TASK-M4-33)
 - Region D on the GPU: the third-body chart's decode entry, its lowering row and its GPU reference (TASK-M4-34)
 - Per-backend accuracy of cos near π/2 against f64 (TASK-M4-38)
+- The render pipelines' loops on Metal and DX12 as WGSL runs them: the decode, project and encode WGSL's continuing
+  blocks pinned before naga's MSL and HLSL writers, as the compute pipelines' are (TASK-M4-39)
 
 ## C5 — Tiles and caching
 

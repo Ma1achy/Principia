@@ -270,6 +270,13 @@ fn place(chart: &Held, ic: &Ic<f64>) -> Point {
                 ink: 1.0,
             }
         }
+        Held::SuvakovPlane(c) => {
+            let p = project::<Defaults, f64, _>(c, &e, 0.0);
+            Point {
+                at: p.placed.then_some(p.point),
+                ink: 1.0,
+            }
+        }
     }
 }
 

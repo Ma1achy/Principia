@@ -33,7 +33,7 @@
 //!
 //! **Domain** (pitfalls §10): a decode and a march from its record, the chart and the window held fixed.
 
-use kernel::chart::{InvariantLE, Latent, MassSimplex, ShapeSphere, ThirdBody};
+use kernel::chart::{InvariantLE, Latent, MassSimplex, ShapeSphere, SuvakovPlane, ThirdBody};
 use kernel::decode::Ic;
 use kernel::detect::collision::CollisionRadius;
 use kernel::detect::escape_rule::DefaultRule;
@@ -44,7 +44,8 @@ use kernel::payload::{sd_detail, sd_state, tm_t_end_step, SimStateBase};
 use kernel::regularisation::pairs::DefaultOccupant;
 use kernel::stage::decode::{
     ic_words, sample_with, write_ic, DecodeOut, DecodeVariant, InvariantLEDefaults, LatentDefaults,
-    MassSimplexDefaults, ShapeSphereDefaults, ThirdBodyDefaults, UniformChart,
+    MassSimplexDefaults, ShapeSphereDefaults, SuvakovPlaneDefaults, ThirdBodyDefaults,
+    UniformChart,
 };
 
 use crate::compute::ComputeError;
@@ -176,6 +177,16 @@ impl SliceChart for Latent<f32> {
 impl SliceChart for ShapeSphere<f32> {
     type Variant = ShapeSphereDefaults;
     const NAME: &'static str = "shape-sphere-exponential";
+}
+
+impl SliceChart for SuvakovPlane<f32> {
+    type Variant = SuvakovPlaneDefaults;
+    const NAME: &'static str = "suvakov-plane";
+
+    fn id(&self) -> ChartId {
+        ChartId::suvakov_plane(f64::from(self.m3))
+            .expect("a Šuvakov-plane chart held with a positive, finite middle mass")
+    }
 }
 
 /// The third-body plane at rest. A quad's window is the one window on `(ξ, η)`, so the chart's own must be the

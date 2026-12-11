@@ -70,6 +70,17 @@ impl<P: Copy + spirv_std::num_traits::FloatConst> Leaving for crate::chart::Thir
     }
 }
 
+/// The Šuvakov plane reads the outer bodies' velocity off the momenta, not a clamped control.
+impl<P: Copy> Leaving for crate::chart::SuvakovPlane<P>
+where
+    f64: From<P>,
+{
+    #[inline]
+    fn shown(&self) -> u32 {
+        0
+    }
+}
+
 /// The invariant charts read `L_z` and `E` or `K` off the state directly, with no latent control to clamp.
 macro_rules! invariant_leaving {
     ($chart:ident) => {

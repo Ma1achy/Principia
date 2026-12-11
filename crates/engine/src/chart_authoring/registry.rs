@@ -454,6 +454,17 @@ fn jacobi_c(ic: &Ic<f64>) -> f64 {
     kernel::chart::jacobi_ac::coords_of(ic)[1]
 }
 
+/// The Šuvakov plane's `p₁`, the outer bodies' velocity the state's momenta name
+/// (`kernel::chart::suvakov_plane::coords_of`).
+fn suvakov_p1(ic: &Ic<f64>) -> f64 {
+    kernel::chart::suvakov_plane::coords_of(ic)[0]
+}
+
+/// The plane's `p₂`.
+fn suvakov_p2(ic: &Ic<f64>) -> f64 {
+    kernel::chart::suvakov_plane::coords_of(ic)[1]
+}
+
 /// `m₁/m₀`.
 fn m1_over_m0(ic: &Ic<f64>) -> f64 {
     ic.m[1] / ic.m[0]
@@ -879,6 +890,15 @@ fn djacobi_c(ic: &Ic<Dual>) -> Dual {
     kernel::chart::jacobi_ac::coords_of(ic)[1]
 }
 
+/// `coords_of` is generic, so the dual forward is the same source.
+fn dsuvakov_p1(ic: &Ic<Dual>) -> Dual {
+    kernel::chart::suvakov_plane::coords_of(ic)[0]
+}
+
+fn dsuvakov_p2(ic: &Ic<Dual>) -> Dual {
+    kernel::chart::suvakov_plane::coords_of(ic)[1]
+}
+
 fn dshape(ic: &Ic<Dual>) -> [Dual; 3] {
     let (rho_t, lambda_t) = weighted_jacobi(ic.r, ic.m);
     shape_vec(rho_t, lambda_t)
@@ -1153,7 +1173,7 @@ const fn no_slope(row: Row) -> Row {
 }
 
 /// The registry's rows (the module's note).
-pub static ROWS: [Row; 46] = [
+pub static ROWS: [Row; 48] = [
     exact(
         latent("z_α", Block::Config, z_alpha, set_z_alpha),
         dz_0,
@@ -1446,6 +1466,38 @@ pub static ROWS: [Row; 46] = [
     ),
     exact(
         Row {
+            forward: Some(suvakov_p1),
+            extension: Extension::Affine,
+            scale: Scale::Gauge,
+            ..on_pair(
+                "p₁",
+                AxisKind::DerivedInBlock,
+                MOMENTUM,
+                "SuvakovPlane",
+                "the masses, the collinear configuration and the pair's momentum multiple",
+            )
+        },
+        dsuvakov_p1,
+        &[],
+    ),
+    exact(
+        Row {
+            forward: Some(suvakov_p2),
+            extension: Extension::Affine,
+            scale: Scale::Gauge,
+            ..on_pair(
+                "p₂",
+                AxisKind::DerivedInBlock,
+                MOMENTUM,
+                "SuvakovPlane",
+                "the masses, the collinear configuration, p₁ and the pair's momentum multiple",
+            )
+        },
+        dsuvakov_p2,
+        &[],
+    ),
+    exact(
+        Row {
             kind: Some(AxisKind::CrossBlockInvariant),
             scale: Scale::Gauge,
             warp_written: false,
@@ -1705,7 +1757,7 @@ impl ChartSpec {
 
 /// The registered pairs: today's charts, each a pair of rows closed together, by chart name (`kernel::chart::REGISTRY`'s,
 /// or the third-body chart's). The latent chart's pairs are uniform, not listed.
-pub static PAIRS: [(&str, &str, &str); 14] = [
+pub static PAIRS: [(&str, &str, &str); 15] = [
     ("θ", "φ", "ShapeSphere"),
     ("ν", "K", "Burrau"),
     ("m", "ν", "EuclidPlane"),
@@ -1720,6 +1772,7 @@ pub static PAIRS: [(&str, &str, &str); 14] = [
     ("ξ", "η", "ThirdBody"),
     ("log₁₀ m₁/m₀", "log₁₀ m₂/m₀", "MassRatio"),
     ("a", "c", "JacobiAc"),
+    ("p₁", "p₂", "SuvakovPlane"),
 ];
 
 /// The chart registered for the pair `(h, v)`, in that order.

@@ -16,7 +16,9 @@ use eframe::egui::{
 };
 use engine::contract::set_field::SetField;
 use engine::contract::sim_config::{ChartId, Latent, SimConfig};
-use engine::outcome_presets::{escape_summary, masses_edit, masses_of, provenance, Preset};
+use engine::outcome_presets::{
+    escape_summary, masses_edit, masses_of, provenance, suvakov_edit, suvakov_m3_of, Preset,
+};
 
 use super::saved::{self, Switch};
 use super::{
@@ -50,6 +52,8 @@ pub const OUTCOME_GROUP: &str = "Outcome presets (L ≠ 0)";
 pub const HELD_LABEL: &str = "held L_z";
 /// The label of the free-fall plane's masses row, which stands where the held `L_z` row is.
 pub const MASSES_LABEL: &str = "masses m₀:m₁:m₂";
+/// The label of the Šuvakov plane's middle-mass row.
+pub const MIDDLE_MASS_LABEL: &str = "middle mass m₃";
 /// The label of the escape criterion row.
 pub const ESCAPE_LABEL: &str = "escape";
 /// The `L_z` a hold takes when it is first turned on: the simplex preset's.
@@ -57,6 +61,9 @@ pub const HELD_DEFAULT: f64 = 0.25;
 
 /// The range a typed mass takes, as a ratio: any positive value, bounded so the normalised mass survives f32.
 const MASS_RANGE: std::ops::RangeInclusive<f64> = 0.001..=1000.0;
+
+/// The range a typed middle mass takes, in units of the outer bodies' mass: the atlas's eight values lie inside.
+const MIDDLE_MASS_RANGE: std::ops::RangeInclusive<f64> = 0.01..=100.0;
 
 /// The width of a row's label, in points (a look choice, R-390).
 pub const LABEL_W: f32 = 92.0;
@@ -249,6 +256,9 @@ fn outcome_rows(ui: &mut Ui, section: Rect, h: f32, panel: &mut Panel<'_>) {
     if let Some(key) = masses_of(&sim) {
         held.add_sized([LABEL_W, h], egui::Label::new(MASSES_LABEL));
         masses_row(&mut held, key, &sim, panel);
+    } else if let Some(m3) = suvakov_m3_of(&sim) {
+        held.add_sized([LABEL_W, h], egui::Label::new(MIDDLE_MASS_LABEL));
+        middle_mass_row(&mut held, m3, &sim, panel);
     } else {
         held.add_sized([LABEL_W, h], egui::Label::new(HELD_LABEL));
         held_row(&mut held, axis, &sim, panel);
@@ -283,6 +293,34 @@ fn masses_row(held: &mut Ui, key: [f64; 3], sim: &SimConfig, panel: &mut Panel<'
     }
     if changed {
         if let Some(edit) = masses_edit(sim, panel.scratch.masses) {
+            panel.out.send_edit(SetField {
+                edit: engine::contract::set_field::Edit::Sim(edit),
+                no_history: false,
+            });
+        }
+    }
+}
+
+/// The Šuvakov plane's middle mass: one drag value, the outer bodies' mass 1. A value that does not make a key (not
+/// positive, or too small for f32) is kept as typed and sent nowhere; a mass that does moves the window with it, to the
+/// quadrant that holds the bound disc at that mass.
+fn middle_mass_row(held: &mut Ui, m3: f64, sim: &SimConfig, panel: &mut Panel<'_>) {
+    // The key is the truth: a typed value that is no longer the key's (an undo, a new preset) is replaced.
+    if suvakov_edit(sim, panel.scratch.middle_mass).is_none()
+        || ChartId::suvakov_plane(panel.scratch.middle_mass) != Some(ChartId::SuvakovPlane { m3 })
+    {
+        panel.scratch.middle_mass = m3;
+    }
+    let changed = held
+        .add(
+            DragValue::new(&mut panel.scratch.middle_mass)
+                .speed(0.01)
+                .range(MIDDLE_MASS_RANGE)
+                .max_decimals(3),
+        )
+        .changed();
+    if changed {
+        if let Some(edit) = suvakov_edit(sim, panel.scratch.middle_mass) {
             panel.out.send_edit(SetField {
                 edit: engine::contract::set_field::Edit::Sim(edit),
                 no_history: false,

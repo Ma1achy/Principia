@@ -154,6 +154,7 @@ pub fn plane_point(chart: &Held, ic: &Ic<f64>) -> Option<[f64; 2]> {
     let projected = match chart {
         Held::Latent(c) => project::<Defaults, f64, _>(c, &e, 0.0),
         Held::ThirdBody(c) => project::<Defaults, f64, _>(c, &e, 0.0),
+        Held::SuvakovPlane(c) => project::<Defaults, f64, _>(c, &e, 0.0),
         Held::InvariantLe(c) => project::<Defaults, f64, _>(c, &e, 0.0),
         Held::MassSimplex(c) => project::<Defaults, f64, _>(c, &e, 0.0),
     };
