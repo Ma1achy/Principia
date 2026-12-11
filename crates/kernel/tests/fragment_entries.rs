@@ -16,7 +16,7 @@
 
 use kernel::chart::{
     BurrauThetaK, EuclidPlane, InvariantLE, InvariantLK, Latent, MassSimplex, ShapeSphere,
-    ThirdBody,
+    SuvakovPlane, ThirdBody,
 };
 use kernel::decode::{descriptor, Ic};
 use kernel::generated::links::Defaults;
@@ -73,6 +73,11 @@ fn charts() -> Vec<(DecodeChart, Entry, Source)> {
             DecodeChart::ThirdBody,
             decode_third_body_defaults,
             expected::<ThirdBody<f32>>,
+        ),
+        (
+            DecodeChart::SuvakovPlane,
+            decode_suvakov_plane_defaults,
+            expected::<SuvakovPlane<f32>>,
         ),
     ]
 }

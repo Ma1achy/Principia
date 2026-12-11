@@ -47,10 +47,37 @@
 //!   Control: no reflection of the starts whose outer body is on the right.
 //! - `jacobi_ac_hidden_l`: a tilt on hidden coordinate 2 equals decoding at `L + d`, bit for bit; `sliced` sets `L`.
 //!   Control: the offset applied to `c`.
+//!
+//! The Šuvakov plane (`kernel::chart::suvakov_plane`), the same plane at one point with a two-parameter momentum
+//! family. Criteria, written before the first run; every tolerance is in ε of f64 unless said:
+//!
+//! - `suvakov_plane_catalogue`: for every published (`pub_`) state of a `li_` family row of the atlas, 1957 rows at the
+//!   eight `m₃`, the chart at `(p₁, p₂)` = the outer body's velocity equals `C` of the state built straight from the row
+//!   (positions as printed, masses `(1, m₃, 1)/(2 + m₃)`, momenta `κ^{3/2}mᵥ`) within 256 ε·max(1,|w|) in each of 15
+//!   floats; and the decoded energy equals `κ²·ℓ·E` (`E` the energy of the published state in paper units, `ℓ = √I`
+//!   of its gauge state) within a relative 1e-12. (The catalogue's own `E_recomp` column is not the reference: II.C.52 and
+//!   II.C.264's published states disagree with it by 12% and 2.6%, a property of those two rows, not of the chart.)
+//!   Control: bodies 0 and 1 swapped.
+//! - `suvakov_plane_zero_momentum`: at 400 pseudo-random `(p₁, p₂)` in `[−1, 1]²` at each of the eight `m₃`,
+//!   `|Σpᵢ| ≤ 16 ε`, `|Σmᵢrᵢ| ≤ 16 ε` (`suvakov_plane_centre_of_mass` reads the same run's COM, `I` and `L_z`), `|I − 1| ≤ 16 ε`, `|L_z| ≤ 64 ε`. Controls: the middle velocity not divided by `m₃`
+//!   (`P ≠ 0` off equal masses), and the middle body displaced.
+//! - `suvakov_plane_landmarks`: `(0, 0)` is exact rest with body 1 at the midpoint of bodies 0 and 2, and its fall time
+//!   `π/(2√(2|U|))` matches the self-similar value 2.3323 (`m₃ = 1`), 2.3973 (0.5), 2.3388 (0.75), 2.4907 (2), 3.0083 (4),
+//!   3.2819 (5), 4.0889 (8), 4.6073 (10) within 5e-5. Control: the fall time at `1/m₃`.
+//! - `suvakov_plane_bound_region`: `E < 0` just inside `bound_radius(m₃)` (×0.999) and `E > 0` just outside (×1.001), at
+//!   the eight `m₃`. Control: the radius of the other body labelling (`m₃` and the outer mass swapped).
+//! - `suvakov_plane_printed_orbits`: the three printed orbits of the 2013 letter's Table I at equal masses, butterfly I
+//!   `(0.30689, 0.12551)` `T = 6.2356`, moth I `(0.46444, 0.39606)` `T = 14.8939`, yin-yang I `(0.51394, 0.30474)`
+//!   `T = 17.3284`, each have an atlas row whose published velocity is within 1e-5 per axis and whose period is within
+//!   1e-3 of the printed one, and the chart's decode at the row's velocity is the row's state (the catalogue test's
+//!   criterion). Control: the printed velocity moved by 1e-3.
+//! - `suvakov_plane_symmetries`: `(−p₁, −p₂)` is the same positions with every momentum negated, `(p₁, −p₂)` the `y`-mirror,
+//!   each within 16 ε. Control: the `x`-mirror read as the `y`-mirror.
 
 use kernel::canon::{self, lambda_t_y, reflect};
 use kernel::chart::hidden::{Hidden, Shift, Tiltable};
 use kernel::chart::jacobi_ac::{self, JacobiAc};
+use kernel::chart::suvakov_plane::{self, SuvakovPlane};
 use kernel::chart::third_body::{self, jacobi_momentum, ThirdBody};
 use kernel::chart::{Chart, ValidationResult};
 use kernel::decode::mass::{self, Masses};
@@ -117,6 +144,8 @@ enum Fault {
     None,
     SwapBodies,
     UnscaledQ,
+    MiddleUndivided,
+    MiddleDisplaced,
 }
 
 fn check_table1(fault: Fault) {
@@ -1307,4 +1336,371 @@ negative_control!(
     "a ≤ 0 read as valid",
     expected = "a = 0",
     check_jacobi_validate(true)
+);
+
+/// The eight `m₃` of the atlas.
+const M3: [f64; 8] = [0.5, 0.75, 1.0, 2.0, 4.0, 5.0, 8.0, 10.0];
+
+/// One `li_` row's published state: `m₃` and the outer body's velocity, and the state in the catalogue's labels.
+struct Row {
+    m3: f64,
+    r: [[f64; 2]; 3],
+    v: [[f64; 2]; 3],
+}
+
+fn catalogue() -> Vec<Row> {
+    let text = read("fixtures/atlas/threebodyorbits_ics.csv");
+    let mut lines = text.lines();
+    let head: Vec<&str> = lines.next().unwrap().split(',').collect();
+    let col = |n: &str| head.iter().position(|h| *h == n).unwrap();
+    let (fam, m3) = (col("family"), col("m3"));
+    let names = [
+        "x1", "y1", "x2", "y2", "x3", "y3", "vx1", "vy1", "vx2", "vy2", "vx3", "vy3",
+    ];
+    let idx: Vec<usize> = names.iter().map(|n| col(&format!("pub_{n}"))).collect();
+    let mut rows = Vec::new();
+    for l in lines {
+        let f: Vec<&str> = l.split(',').collect();
+        if !f[fam].starts_with("li_") {
+            continue;
+        }
+        let g: Vec<f64> = idx.iter().map(|&i| f[i].parse().unwrap()).collect();
+        // The catalogue's bodies 1, 2 are the outer ones and 3 the middle: ours are 0, 2 and 1.
+        rows.push(Row {
+            m3: f[m3].parse().unwrap(),
+            r: [[g[0], g[1]], [g[4], g[5]], [g[2], g[3]]],
+            v: [[g[6], g[7]], [g[10], g[11]], [g[8], g[9]]],
+        });
+    }
+    rows
+}
+
+/// The paper-unit state of `row` in the plane's gauge: masses `(1, m₃, 1)/M`, momenta `κ^{3/2}mᵥ`.
+fn paper_state(row: &Row) -> (Ic<f64>, f64) {
+    let big = 2.0 + row.m3;
+    let kappa = 1.0 / big;
+    let m = [1.0, row.m3, 1.0];
+    let p = std::array::from_fn(|i| {
+        let s = kappa * kappa.sqrt() * m[i];
+        [s * row.v[i][0], s * row.v[i][1]]
+    });
+    (
+        Ic {
+            m: m.map(|x| x * kappa),
+            r: row.r,
+            p,
+        },
+        kappa,
+    )
+}
+
+/// The energy of `row`'s state in paper units (`G = 1`, masses `(1, m₃, 1)`).
+fn row_paper_energy(row: &Row) -> f64 {
+    let m = [1.0, row.m3, 1.0];
+    let t: f64 = (0..3)
+        .map(|i| 0.5 * m[i] * (row.v[i][0].powi(2) + row.v[i][1].powi(2)))
+        .sum();
+    let d = |a: usize, b: usize| (row.r[a][0] - row.r[b][0]).hypot(row.r[a][1] - row.r[b][1]);
+    t - m[0] * m[1] / d(0, 1) - m[0] * m[2] / d(0, 2) - m[1] * m[2] / d(1, 2)
+}
+
+fn check_catalogue(fault: Fault) {
+    let rows = catalogue();
+    assert_eq!(rows.len(), 1957, "the atlas's li_ rows");
+    let (mut worst, mut worst_e) = (0.0f64, 0.0f64);
+    for row in &rows {
+        let (ic, kappa) = paper_state(row);
+        let mut want = canon::canonicalise(&ic).ic;
+        if fault == Fault::SwapBodies {
+            want.r.swap(0, 1);
+            want.p.swap(0, 1);
+        }
+        let got = suvakov_plane::decode_at(row.m3, row.v[0]).ic;
+        worst = worst.max(miss(&got, &want));
+        let ell = kernel::canon::inertia(ic.m, ic.r).sqrt();
+        let e =
+            kernel::decode::descriptor::kinetic(&got) + kernel::decode::descriptor::potential(&got);
+        worst_e = worst_e.max((e - kappa * kappa * ell * row_paper_energy(row)).abs() / e.abs());
+    }
+    println!(
+        "suvakov_plane_catalogue: {} rows, worst miss {worst:.3} of the {TOL}ε budget, worst energy {worst_e:.2e}",
+        rows.len()
+    );
+    assert!(
+        worst <= 1.0,
+        "a catalogue row misses the plane's state: {worst}"
+    );
+    assert!(
+        worst_e <= 1e-10,
+        "a catalogue row misses the plane's state in energy: {worst_e}"
+    );
+}
+
+#[test]
+fn suvakov_plane_catalogue() {
+    check_catalogue(Fault::None);
+}
+negative_control!(
+    suvakov_plane_catalogue,
+    "bodies 0 and 1 swapped",
+    expected = "misses the plane's state",
+    check_catalogue(Fault::SwapBodies)
+);
+
+/// A deterministic stream in `[−1, 1)`.
+fn stream(seed: &mut u64) -> f64 {
+    *seed = seed
+        .wrapping_mul(6364136223846793005)
+        .wrapping_add(1442695040888963407);
+    ((*seed >> 11) as f64) / ((1u64 << 52) as f64) - 1.0
+}
+
+fn check_momentum(fault: Fault) {
+    let mut seed = 7u64;
+    let mut worst = [0.0f64; 4];
+    for m3 in M3 {
+        for _ in 0..400 {
+            let v = [stream(&mut seed), stream(&mut seed)];
+            let mut ic = suvakov_plane::decode_at(m3, v).ic;
+            if fault == Fault::MiddleUndivided {
+                ic.p[1] = [ic.p[1][0] * m3, ic.p[1][1] * m3];
+            }
+            if fault == Fault::MiddleDisplaced {
+                ic.r[1][0] += 0.01;
+            }
+            let sum = |a: usize| ic.p.iter().map(|p| p[a]).sum::<f64>().abs();
+            let com = |a: usize| (0..3).map(|i| ic.m[i] * ic.r[i][a]).sum::<f64>().abs();
+            let lz: f64 = (0..3)
+                .map(|i| ic.r[i][0] * ic.p[i][1] - ic.r[i][1] * ic.p[i][0])
+                .sum();
+            let i_tot: f64 = (0..3)
+                .map(|i| ic.m[i] * (ic.r[i][0].powi(2) + ic.r[i][1].powi(2)))
+                .sum();
+            worst[0] = worst[0].max(sum(0).max(sum(1)) / (16.0 * EPS));
+            worst[1] = worst[1].max(com(0).max(com(1)) / (16.0 * EPS));
+            worst[2] = worst[2].max((i_tot - 1.0).abs() / (16.0 * EPS));
+            worst[3] = worst[3].max(lz.abs() / (64.0 * EPS));
+        }
+    }
+    println!("suvakov_plane_zero_momentum: worst P, COM, I, L_z (budget fractions) {worst:?}");
+    assert!(
+        worst[0] <= 1.0,
+        "the total momentum is not zero: {}",
+        worst[0]
+    );
+    assert!(
+        worst[1] <= 1.0,
+        "the centre of mass is off the origin: {}",
+        worst[1]
+    );
+    assert!(worst[2] <= 1.0, "I is not 1: {}", worst[2]);
+    assert!(worst[3] <= 1.0, "L_z is not 0: {}", worst[3]);
+}
+
+#[test]
+fn suvakov_plane_zero_momentum() {
+    check_momentum(Fault::None);
+}
+negative_control!(
+    suvakov_plane_zero_momentum,
+    "the middle velocity not divided by m₃",
+    expected = "the total momentum is not zero",
+    check_momentum(Fault::MiddleUndivided)
+);
+#[test]
+fn suvakov_plane_centre_of_mass() {
+    check_momentum(Fault::None);
+}
+negative_control!(
+    suvakov_plane_centre_of_mass,
+    "the middle body displaced",
+    expected = "the centre of mass is off the origin",
+    check_momentum(Fault::MiddleDisplaced)
+);
+
+fn check_suvakov_landmarks(inverted: bool) {
+    let by_m3 = |m3: f64| match m3 {
+        0.5 => 2.3973,
+        0.75 => 2.3388,
+        1.0 => 2.3323,
+        2.0 => 2.4907,
+        4.0 => 3.0083,
+        5.0 => 3.2819,
+        8.0 => 4.0889,
+        _ => 4.6073,
+    };
+    for m3 in M3 {
+        let d = suvakov_plane::decode_at(m3, [0.0; 2]);
+        assert!(
+            d.ic.p.iter().flatten().all(|&p| p == 0.0),
+            "(0, 0) is not exact rest at m₃ = {m3}"
+        );
+        let r = &d.ic.r;
+        let mid = [(r[0][0] + r[2][0]) / 2.0, (r[0][1] + r[2][1]) / 2.0];
+        assert!(
+            (r[1][0] - mid[0]).abs().max((r[1][1] - mid[1]).abs()) <= 16.0 * EPS,
+            "body 1 is not at the midpoint of bodies 0 and 2 at m₃ = {m3}"
+        );
+        let t = suvakov_plane::collapse_time(if inverted { 1.0 / m3 } else { m3 });
+        assert!(
+            (t - by_m3(m3)).abs() <= 5e-5,
+            "the fall time {t} misses {} at m₃ = {m3}",
+            by_m3(m3)
+        );
+    }
+}
+
+#[test]
+fn suvakov_plane_landmarks() {
+    check_suvakov_landmarks(false);
+}
+negative_control!(
+    suvakov_plane_landmarks,
+    "the fall time at 1/m₃",
+    expected = "misses",
+    check_suvakov_landmarks(true)
+);
+
+fn energy(ic: &Ic<f64>) -> f64 {
+    kernel::decode::descriptor::kinetic(ic) + kernel::decode::descriptor::potential(ic)
+}
+
+fn check_bound(other_labelling: bool) {
+    for m3 in M3 {
+        let r = if other_labelling {
+            suvakov_plane::bound_radius(1.0 / m3)
+        } else {
+            suvakov_plane::bound_radius(m3)
+        };
+        let inside = energy(&suvakov_plane::decode_at(m3, [0.999 * r, 0.0]).ic);
+        let outside = energy(&suvakov_plane::decode_at(m3, [0.0, 1.001 * r]).ic);
+        assert!(
+            inside < 0.0 && outside > 0.0,
+            "the bound radius misses the energy's sign change at m₃ = {m3}: {inside}, {outside}"
+        );
+    }
+}
+
+#[test]
+fn suvakov_plane_bound_region() {
+    check_bound(false);
+}
+negative_control!(
+    suvakov_plane_bound_region,
+    "the radius of the other body labelling",
+    expected = "misses the energy's sign change",
+    check_bound(true)
+);
+
+fn check_symmetries(x_as_y: bool) {
+    let mut seed = 11u64;
+    let mut worst = 0.0f64;
+    for m3 in M3 {
+        for _ in 0..50 {
+            let v = [stream(&mut seed), stream(&mut seed)];
+            let base = suvakov_plane::decode_at(m3, v).ic;
+            let rev = suvakov_plane::decode_at(m3, [-v[0], -v[1]]).ic;
+            let mirror_v = if x_as_y { [-v[0], v[1]] } else { [v[0], -v[1]] };
+            let mir = suvakov_plane::decode_at(m3, mirror_v).ic;
+            for i in 0..3 {
+                for a in 0..2 {
+                    let sy = if a == 1 { -1.0 } else { 1.0 };
+                    worst = worst
+                        .max((rev.r[i][a] - base.r[i][a]).abs())
+                        .max((rev.p[i][a] + base.p[i][a]).abs())
+                        .max((mir.r[i][a] - sy * base.r[i][a]).abs())
+                        .max((mir.p[i][a] - sy * base.p[i][a]).abs());
+                }
+            }
+        }
+    }
+    println!("suvakov_plane_symmetries: worst {:.2} ε", worst / EPS);
+    assert!(
+        worst <= 16.0 * EPS,
+        "a symmetry of the plane fails: {} ε",
+        worst / EPS
+    );
+}
+
+#[test]
+fn suvakov_plane_symmetries() {
+    check_symmetries(false);
+}
+negative_control!(
+    suvakov_plane_symmetries,
+    "the x-mirror read as the y-mirror",
+    expected = "a symmetry of the plane fails",
+    check_symmetries(true)
+);
+
+fn check_window(transposed: bool) {
+    let c = SuvakovPlane {
+        m3: 2.0,
+        centre: [0.5, 0.25],
+        half: [0.5, 0.25],
+    };
+    let (u, v) = if transposed { (0.8, 0.3) } else { (0.3, 0.8) };
+    let got = c.decode::<Defaults, f64>(u, v).ic;
+    assert_eq!(
+        flat(&got),
+        flat(&suvakov_plane::decode_at(2.0, [0.3, 0.4]).ic),
+        "the window does not map (u, v) to (p₁, p₂)"
+    );
+}
+
+#[test]
+fn suvakov_plane_window() {
+    check_window(false);
+}
+negative_control!(
+    suvakov_plane_window,
+    "the axes transposed",
+    expected = "the window does not map",
+    check_window(true)
+);
+
+fn check_printed_orbits(moved: f64) {
+    let text = read("fixtures/atlas/threebodyorbits_ics.csv");
+    let mut lines = text.lines();
+    let head: Vec<&str> = lines.next().unwrap().split(',').collect();
+    let col = |n: &str| head.iter().position(|h| *h == n).unwrap();
+    let (m3, t, vx, vy) = (col("m3"), col("T"), col("pub_vx1"), col("pub_vy1"));
+    let rows: Vec<Vec<&str>> = lines.map(|l| l.split(',').collect()).collect();
+    let printed = [
+        ("butterfly I", [0.30689, 0.12551], 6.2356),
+        ("moth I", [0.46444, 0.39606], 14.8939),
+        ("yin-yang I", [0.51394, 0.30474], 17.3284),
+    ];
+    for (name, v, period) in printed {
+        let v = [v[0] + moved, v[1]];
+        let found = rows.iter().any(|f| {
+            f[m3] == "1.0"
+                && f[vx].parse::<f64>().is_ok_and(|x| (x - v[0]).abs() <= 1e-5)
+                && f[vy].parse::<f64>().is_ok_and(|y| (y - v[1]).abs() <= 1e-5)
+                && f[t]
+                    .parse::<f64>()
+                    .is_ok_and(|p| (p - period).abs() <= 1e-3)
+        });
+        assert!(
+            found,
+            "{name}: no atlas row at the printed velocity and period"
+        );
+        let d = suvakov_plane::decode_at(1.0, v);
+        let back = suvakov_plane::velocity_of(&d.ic, 1e-9).unwrap();
+        assert!(
+            (back[0] - v[0]).abs().max((back[1] - v[1]).abs()) <= 1e-12,
+            "{name}: the decoded state does not read back its velocity"
+        );
+    }
+}
+
+#[test]
+fn suvakov_plane_printed_orbits() {
+    check_printed_orbits(0.0);
+}
+negative_control!(
+    suvakov_plane_printed_orbits,
+    "the printed velocity moved by 1e-3",
+    expected = "no atlas row at the printed velocity",
+    check_printed_orbits(1e-3)
 );

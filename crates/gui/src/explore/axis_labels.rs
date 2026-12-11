@@ -63,8 +63,19 @@ pub fn axes_over(plane: &Plane, span: [f64; 4]) -> [Axis; 2] {
 /// The free-fall plane's window over `(ξ, η)`, body 2's position (bodies 0 and 1 sit at `(∓½, 0)`): the key's own
 /// window, which is what the tiles are cells of. `None` on every other chart.
 pub fn third_body_window(sim: &SimConfig) -> Option<LinearWindow> {
-    matches!(sim.chart.id, ChartId::ThirdBody { .. })
-        .then(|| LinearWindow::chart(["ξ", "η"], sim.chart.window.centre, sim.chart.window.half))
+    plane_axes(sim).map(|(_, names)| {
+        LinearWindow::chart(names, sim.chart.window.centre, sim.chart.window.half)
+    })
+}
+
+/// The registry name and the axis names of the plane `sim`'s chart shows through its own window: the free-fall plane's
+/// `(ξ, η)` and the Šuvakov plane's `(p₁, p₂)`; `None` on every other chart.
+fn plane_axes(sim: &SimConfig) -> Option<(&'static str, [&'static str; 2])> {
+    match sim.chart.id {
+        ChartId::ThirdBody { .. } => Some(("ThirdBody", ["ξ", "η"])),
+        ChartId::SuvakovPlane { .. } => Some(("SuvakovPlane", ["p₁", "p₂"])),
+        _ => None,
+    }
 }
 
 /// The chart's name by its axes, as the badge over the figure reads it: "ξ × η" on the free-fall plane, else the
@@ -143,8 +154,9 @@ impl FigureChart {
         let Some(window) = third_body_window(sim) else {
             return Self::latent(&sim.plane);
         };
-        let kinds = engine::edge::table::declared("ThirdBody")
-            .expect("the registry declares the free-fall plane")
+        let (registered, _) = plane_axes(sim).expect("a window names a plane");
+        let kinds = engine::edge::table::declared(registered)
+            .expect("the registry declares the chart")
             .map(|axis| axis.map(|edge| edge.default));
         FigureChart::Window(Box::new(ChartLeaf {
             window,

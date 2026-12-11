@@ -32,8 +32,8 @@ use kernel::chart::physical::{
 };
 use kernel::chart::{
     BurrauThetaDeltaM, BurrauThetaK, BurrauThetaLz, Chart, Float, InvariantLE, InvariantLK,
-    JacobiAc, Latent, MassSimplex, Mixed, ShapeMap, ShapeSphere, ThirdBody, ValidationResult,
-    REGISTRY,
+    JacobiAc, Latent, MassSimplex, Mixed, ShapeMap, ShapeSphere, SuvakovPlane, ThirdBody,
+    ValidationResult, REGISTRY,
 };
 use kernel::decode::degenerate::{
     Degenerate, ALL, DETAIL_DECODE_FAILED_DEGENERATE_CONFIGURATION,
@@ -117,6 +117,7 @@ impl Totality for BurrauThetaDeltaM<f32> {}
 impl Totality for MassSimplex<f32> {}
 impl Totality for ThirdBody<f32> {}
 impl Totality for JacobiAc<f32> {}
+impl Totality for SuvakovPlane<f32> {}
 impl<H: kernel::chart::mixed::Quantity, V: kernel::chart::mixed::Quantity> Totality
     for Mixed<H, V, f32>
 {
@@ -381,6 +382,14 @@ fn every_chart(v: &mut impl Visit) {
         },
         Links::Defaults,
     );
+    v.chart(
+        &SuvakovPlane {
+            m3: 1.0,
+            centre: [0.5, 0.5],
+            half: [0.5, 0.5],
+        },
+        Links::Defaults,
+    );
     physical(v, &mut rng);
     mapped(v, &mut rng);
 }
@@ -619,7 +628,7 @@ impl Visit for Names {
 /// name the chart's (`kernel::chart::construction`); and `Paired`, a chart seen through a pair map, its name
 /// and decode the chart's at the mapped point (`kernel::chart::paired`); and `ThirdBody`, a plane outside the registry
 /// (`kernel::chart::third_body`; `region_d_plane` covers its decode, `engine`'s `region_d_variant` its baked entry);
-/// `FixedK`, the same plane at a fixed virial coefficient, outside the registry (`engine`'s `fixed_k_chart` covers its
+/// `SuvakovPlane`, the same plane's collinear momentum family, outside it too (`region_d_plane` covers its decode, `engine`'s `region_d_variant` its baked entry); `FixedK`, the same plane at a fixed virial coefficient, outside the registry (`engine`'s `fixed_k_chart` covers its
 /// decode); and `BurrauLattice`, outside it too (`chart_lowering_rows` covers its decode).
 fn impls() -> BTreeSet<String> {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/chart");
@@ -1191,7 +1200,7 @@ mod failure_tags {
     use kernel::chart::mixed::{Alpha, PRhoX, ZMu1};
     use kernel::chart::{
         BurrauThetaDeltaM, BurrauThetaK, BurrauThetaLz, Chart, InvariantLE, InvariantLK, JacobiAc,
-        Latent, MassSimplex, Mixed, ShapeMap, ShapeSphere, ThirdBody, REGISTRY,
+        Latent, MassSimplex, Mixed, ShapeMap, ShapeSphere, SuvakovPlane, ThirdBody, REGISTRY,
     };
     use kernel::decode::degenerate::{Degenerate, ALL};
     use kernel::decode::energy_norm::decode_chart;
@@ -1416,6 +1425,11 @@ mod failure_tags {
             l: rng.uniform(-0.9, 0.9),
             centre: [rng.uniform(0.15, 1.5), rng.uniform(-2.0, 2.0)],
             half: [0.1, 0.9],
+        });
+        e.on(&SuvakovPlane {
+            m3: rng.uniform(0.5, 10.0),
+            centre: [rng.uniform(0.0, 1.0), rng.uniform(0.0, 1.0)],
+            half: [0.5, 0.5],
         });
     }
 

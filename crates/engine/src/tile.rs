@@ -196,10 +196,11 @@ impl std::fmt::Display for QuadAddress {
 }
 
 /// Whether the chart's own window is the rectangle of its coordinates the view shows: the free-fall plane's `(ξ, η)`
-/// window, which the chart (itself the identity there) cannot supply. On the other charts the anchor's window is the
+/// window and the Šuvakov plane's `(p₁, p₂)` rectangle, which the chart (itself the identity there) cannot supply. On the other charts the anchor's window is the
 /// unit square and the quad's replaces it, so it is not part of what a tile computes.
 pub fn holds_window(id: &crate::contract::sim_config::ChartId) -> bool {
-    matches!(id, crate::contract::sim_config::ChartId::ThirdBody { .. })
+    use crate::contract::sim_config::ChartId;
+    matches!(id, ChartId::ThirdBody { .. } | ChartId::SuvakovPlane { .. })
 }
 
 /// The cell `cell`, a window on the unit square, read inside `outer`: `outer`'s centre and half-width at the cell's

@@ -30,7 +30,7 @@ use kernel::chart::physical::{AxisE, AxisK, AxisKE, AxisLz, AxisVirial, EnergyAx
 use kernel::chart::{
     BlockTouch, Burrau, BurrauThetaDeltaM, BurrauThetaK, BurrauThetaLz, Chart, EuclidPlane, FixedK,
     InvariantLE, InvariantLK, JacobiAc, Latent, Mapped, MassRatio, MassSimplex, Mixed, MixedEnergy,
-    MixedMassRatio, ShapeMap, ShapeSphere, SystemImage, ThirdBody,
+    MixedMassRatio, ShapeMap, ShapeSphere, SuvakovPlane, SystemImage, ThirdBody,
 };
 
 use super::axis::{
@@ -333,6 +333,35 @@ where
             }],
             system_image: SystemImage::Bijective,
             has_feasibility_boundary: true,
+            coupling: Coupling::none(),
+            annotation: false,
+        }
+    }
+}
+
+impl<P> Authored for SuvakovPlane<P>
+where
+    SuvakovPlane<P>: Chart,
+{
+    /// The outer bodies' velocity `(p₁, p₂)`, both kind 2 in the momentum block, each pinning the Jacobi momentum of the
+    /// inner pair at the fixed multiple `−(2 + m₃)/(1 + m₃)` of the outer one, so the plane's momentum is two
+    /// numbers in four; the masses and the collinear configuration held. Bijective: a velocity and its negative are
+    /// the time-reversed pair of systems.
+    fn descriptor(&self) -> ChartDescriptor {
+        let tied = Residual {
+            pins: 1,
+            statement:
+                "the inner pair's Jacobi momentum is −(2 + m₃)/(1 + m₃) times the outer body's",
+        };
+        ChartDescriptor {
+            axes: [
+                AxisDescriptor::derived("p₁", Block::Momentum, None, tied),
+                AxisDescriptor::derived("p₂", Block::Momentum, None, tied),
+            ],
+            slice: frozen(|c| Block::of(c) != Block::Momentum),
+            conventions: vec![],
+            system_image: SystemImage::Bijective,
+            has_feasibility_boundary: false,
             coupling: Coupling::none(),
             annotation: false,
         }
