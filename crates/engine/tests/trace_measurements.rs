@@ -31,6 +31,11 @@
 //! (the route difference between the encode and the blend), and each vertex placed alone from 25 seeds (a continuation
 //! in a local minimum); P4's blend share is also EXPLAINED where the 25-seed gaps meet the references.
 //!
+//! *Unplaced tally (diagnostic, no pass line; criterion written before its run).* Per pair, for the traces at
+//! `s = 0`, `s = 1e-6` and each blend share, the vertices by outcome: placed, placed but not finite, `Left`,
+//! `IllConditioned`. The tally is complete when its four counts sum to the vertices placed; a tally that drops an
+//! outcome fails that sum.
+//!
 //! The plan is unclear here on three points; chose (1) the Lagrange fixtures, one member pair per pixel, taking the
 //! pixel's masses, because a fixture refuses any other start and the figure-eight's quantum is its period (every
 //! boundary is its start, one distinct vertex, no gaps); (2) the gap as the address distance, a picture taken square
@@ -139,6 +144,7 @@ struct Vertex {
     folded: bool,
     /// Placed, finite.
     ok: bool,
+    status: Status,
 }
 
 impl<L: Leaves, A: Place, B: Place> Pair for Frame<L, A, B> {
@@ -214,6 +220,7 @@ impl<L: Leaves, A: Place, B: Place> Pair for Frame<L, A, B> {
                     residual,
                     folded: count > 1,
                     ok,
+                    status,
                 }
             })
             .collect()
@@ -528,6 +535,16 @@ fn measure(pair: &dyn Pair_, displaced: bool, pixels: usize) -> Run {
         )
         .unwrap();
     }
+    writeln!(out, "\n**Unplaced, by outcome**\n").unwrap();
+    out.push_str(&tally_line("s = 0", &zero));
+    out.push_str(&tally_line("s = 1e-6", &near_zero));
+    out.push_str(&tally_line("s = 1", &one));
+    for s in SHARES {
+        out.push_str(&tally_line(
+            &format!("s = {s}"),
+            &placed(pair, &pair.blend(s), &traces, Mode::Chain),
+        ));
+    }
     writeln!(
         out,
         "\n**P4** (gaps between neighbouring vertices, fraction of width)\n"
@@ -661,6 +678,31 @@ fn measure(pair: &dyn Pair_, displaced: bool, pixels: usize) -> Run {
     }
 }
 
+/// The vertices of `traces` by outcome: placed, placed but not finite, `Left`, `IllConditioned`.
+fn tally(traces: &[Vec<Vertex>], skip_ill: bool) -> [usize; 4] {
+    let mut n = [0; 4];
+    for v in traces.iter().flatten() {
+        match (v.status, v.ok) {
+            (Status::Placed, true) => n[0] += 1,
+            (Status::Placed, false) => n[1] += 1,
+            (Status::Left, _) => n[2] += 1,
+            (Status::IllConditioned, _) if !skip_ill => n[3] += 1,
+            _ => {}
+        }
+    }
+    n
+}
+
+fn tally_line(label: &str, traces: &[Vec<Vertex>]) -> String {
+    let n = tally(traces, false);
+    let total: usize = traces.iter().map(Vec::len).sum();
+    assert_eq!(n.iter().sum::<usize>(), total, "the tally misses vertices");
+    format!(
+        "- {label}: {total} vertices: {} placed, {} placed not finite, {} left, {} ill-conditioned\n",
+        n[0], n[1], n[2], n[3]
+    )
+}
+
 fn shares(g: &[f64]) -> String {
     WIDTHS
         .iter()
@@ -738,6 +780,7 @@ fn units(width_for_px: f64) {
                 residual: 0.0,
                 folded: false,
                 ok: true,
+                status: Status::Placed,
             })
             .collect()
     };
@@ -842,4 +885,38 @@ negative_control!(
     "a stated length one over the trace's must fail the length check",
     expected = "not the stated",
     length(config().1 + 1)
+);
+
+#[test]
+fn trace_tally_is_complete() {
+    let v = |status| Vertex {
+        point: [0.5, 0.5],
+        residual: 0.0,
+        folded: false,
+        ok: status == Status::Placed,
+        status,
+    };
+    let t = [vec![
+        v(Status::Placed),
+        v(Status::Left),
+        v(Status::IllConditioned),
+    ]];
+    assert_eq!(tally(&t, false).iter().sum::<usize>(), 3);
+}
+
+negative_control!(
+    trace_tally_is_complete,
+    "a tally that drops an outcome must not sum to the vertices",
+    expected = "assertion `left == right` failed",
+    {
+        let v = |status| Vertex {
+            point: [0.5, 0.5],
+            residual: 0.0,
+            folded: false,
+            ok: false,
+            status,
+        };
+        let t = [vec![v(Status::IllConditioned), v(Status::Left)]];
+        assert_eq!(tally(&t, true).iter().sum::<usize>(), 2);
+    }
 );
