@@ -1,6 +1,6 @@
 ## Traces on a blend: P2, P4 and P3
 
-Full run of `crates/engine/tests/trace_measurements.rs` (`TRACE_FULL=1 TRACE_REPORT_OUT=<path> cargo test -p engine --release --test measurements trace_ -- --nocapture`), on a Linux x86 container, not the Mac: the P3 times are owed on the Mac. Reported, never gates; the criteria are in the test's header.
+Full run of `crates/engine/tests/trace_measurements.rs` (`TRACE_FULL=1 TRACE_REPORT_OUT=<path> cargo test -p engine --release --test trace_measurements -- --nocapture`), on a Linux x86 container, not the Mac: the P3 times are owed on the Mac. Reported, never gates; the criteria are in the test's header.
 
 ### latent to shape sphere
 
@@ -11,15 +11,6 @@ Full run of `crates/engine/tests/trace_measurements.rs` (`TRACE_FULL=1 TRACE_REP
 - s = 0 vs 1e-6: 8224 of 8224 vertices placed at both; median 6.056e-1 (310.0775 / 620.1549 / 1162.7905 px), worst 8.327e-1 (426.3360 / 852.6719 / 1598.7599 px); 8224 over 1 px at 1920; end residual: 0 vertices on the image (within 2.84e-14), their worst jump NaN; EXPLAINED DIVERGENCE
 - s = 0 read by the nearest point vs 1e-6: 8224 of 8224 vertices placed at both; median 2.639e-7 (0.0001 / 0.0003 / 0.0005 px), worst 5.020e-7 (0.0003 / 0.0005 / 0.0010 px); 0 over 1 px at 1920; end residual: 0 vertices on the image (within 2.84e-14), their worst jump NaN; PASS
 - s = 1 vs 1 − 1e-6: 8224 of 8224 vertices placed at both; median 1.026e-6 (0.0005 / 0.0011 / 0.0020 px), worst 1.865e-6 (0.0010 / 0.0019 / 0.0036 px); 0 over 1 px at 1920; end residual: 0 vertices on the image (within 2.84e-14), their worst jump NaN; PASS
-
-**Unplaced, by outcome**
-
-- s = 0: 8224 vertices: 8224 placed, 0 placed not finite, 0 left, 0 ill-conditioned
-- s = 1e-6: 8224 vertices: 8224 placed, 0 placed not finite, 0 left, 0 ill-conditioned
-- s = 1: 8224 vertices: 8224 placed, 0 placed not finite, 0 left, 0 ill-conditioned
-- s = 0.25: 8224 vertices: 8216 placed, 0 placed not finite, 8 left, 0 ill-conditioned
-- s = 0.5: 8224 vertices: 8185 placed, 0 placed not finite, 39 left, 0 ill-conditioned
-- s = 0.75: 8224 vertices: 8223 placed, 0 placed not finite, 1 left, 0 ill-conditioned
 
 **P4** (gaps between neighbouring vertices, fraction of width)
 
@@ -44,15 +35,6 @@ Full run of `crates/engine/tests/trace_measurements.rs` (`TRACE_FULL=1 TRACE_REP
 - s = 0 read by the nearest point vs 1e-6: 1836 of 8224 vertices placed at both; median 7.934e-6 (0.0041 / 0.0081 / 0.0152 px), worst 7.193e-1 (368.3039 / 736.6078 / 1381.1397 px); 87 over 1 px at 1920; end residual: 0 vertices on the image (within 2.84e-14), their worst jump NaN; UNEXPLAINED
 - s = 1 vs 1 − 1e-6: 8224 of 8224 vertices placed at both; median 5.885e-7 (0.0003 / 0.0006 / 0.0011 px), worst 5.939e-7 (0.0003 / 0.0006 / 0.0011 px); 0 over 1 px at 1920; end residual: 0 vertices on the image (within 2.84e-14), their worst jump NaN; PASS
 
-**Unplaced, by outcome**
-
-- s = 0: 8224 vertices: 8224 placed, 0 placed not finite, 0 left, 0 ill-conditioned
-- s = 1e-6: 8224 vertices: 2161 placed, 0 placed not finite, 6063 left, 0 ill-conditioned
-- s = 1: 8224 vertices: 8224 placed, 0 placed not finite, 0 left, 0 ill-conditioned
-- s = 0.25: 8224 vertices: 3396 placed, 0 placed not finite, 4828 left, 0 ill-conditioned
-- s = 0.5: 8224 vertices: 8224 placed, 0 placed not finite, 0 left, 0 ill-conditioned
-- s = 0.75: 8224 vertices: 8224 placed, 0 placed not finite, 0 left, 0 ill-conditioned
-
 **P4** (gaps between neighbouring vertices, fraction of width)
 
 - end A (s = 0): 8192 gaps; min 0.000e0, median 2.465e-5, p90 1.795e-3, p99 2.978e-3, max 2.997e-3; share over 8 px at 512 / 1024 / 1920: 0.0000 / 0.0000 / 0.0000
@@ -68,5 +50,5 @@ Full run of `crates/engine/tests/trace_measurements.rs` (`TRACE_FULL=1 TRACE_REP
 
 ### P3: time to place a trace on a blend frame, s = 0.5
 
-- latent to shape sphere: 5000 vertices (4690 placed), slowest of 5 warm runs 2.6924 s, 538.5 µs per vertex (one thread; no pass line)
-- (L_z, E) to shape sphere: 5000 vertices (5000 placed), slowest of 5 warm runs 1.0173 s, 203.5 µs per vertex (one thread; no pass line)
+- latent to shape sphere: 5000 vertices (4690 placed), slowest of 5 warm runs 2.7500 s, 550.0 µs per vertex (one thread; no pass line)
+- (L_z, E) to shape sphere: 5000 vertices (5000 placed), slowest of 5 warm runs 0.9458 s, 189.2 µs per vertex (one thread; no pass line)
