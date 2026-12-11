@@ -85,6 +85,11 @@ thread_local! {
     static GATE: RefCell<Option<Arc<Gate>>> = const { RefCell::new(None) };
 }
 
+thread_local! {
+    /// Whether the sides this test builds refine at rest; off, so a test of the planner's choice sees the screen's level.
+    static REFINING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 /// Runs `body` with the side following the real march, its jobs held by [`hold`] once the root tile is in.
 fn real<R>(body: impl FnOnce() -> R) -> R {
     GATE.with(|g| {
@@ -119,6 +124,7 @@ fn controls(foveation: bool) -> PlannerControls {
         stand_in: !real_march(),
         time: 0.0,
         motion: true,
+        refine: REFINING.with(std::cell::Cell::get),
     }
 }
 
@@ -786,6 +792,131 @@ fn a_gesture_resolves_by_itself_with_no_further_input() {
     rejects("a view cut short claimed to be resolved", || {
         check_gesture_resolves_by_itself(3)
     });
+}
+
+// ── refinement at rest ───────────────────────────────────────────────────────────────────────────────────────────
+
+/// A side over a figure `figure` pixels across, refining at rest, its tiles from the stand-in or the real march.
+fn refining_side(figure: u32) -> RealSide {
+    REFINING.with(|r| r.set(true));
+    let mut side = side(false);
+    REFINING.with(|r| r.set(false));
+    let size = [figure, figure];
+    side.figure_view(FigureView {
+        size,
+        placement: Placement {
+            centre: [0.0, 0.0],
+            half: [0.5, 0.5],
+        },
+        clip: [0, 0, figure, figure],
+        background: [0, 0, 0],
+    });
+    side
+}
+
+/// Frames until the side has nothing in flight, nothing queued and no finer level due.
+fn settle_refinement(side: &mut RealSide) -> crate::side::Refinement {
+    settle(side);
+    side.refinement().expect("the side has asked for tiles")
+}
+
+/// Pass criteria, written before the run. A view at rest on the default window, tiles of 16 texels, REFINE_SAMPLES
+/// of 65 536 so at most 256 tiles:
+/// - on a 48 px figure the view ends at level 2 (4 × 4 tiles, 64 texels across, 0.75 px a texel, under the target of
+///   1 px), every tile held, none computing, settled;
+/// - on a 1000 px figure with tiles of 64 texels the target is out of reach (level 4 is 256 tiles of the 16 the budget
+///   allows), so it ends where the budget does: level 2, 16 tiles, 3.9 px a texel, settled, with no finer level due;
+/// - the first frame is not settled: a capture taken then is refused by `capture::finished`, and the settled one is
+///   let through;
+/// - a zoom forgets the refinement: the first frame after it draws at the screen's own level.
+///
+/// Controls: a side that stops one level early, a budget that is passed, a capture of the first frame, a refinement that
+/// survives a zoom, each checked against the criterion it breaks.
+#[test]
+fn a_view_at_rest_refines_to_the_texel_target_or_the_budget() {
+    let mut small = refining_side(48);
+    frame(&mut small);
+    let first = small.refinement().expect("tiles asked for");
+    assert!(
+        crate::capture::finished(Some(first)).is_err(),
+        "a capture of the first frame was let through: {first:?}"
+    );
+    let r = settle_refinement(&mut small);
+    assert_eq!(r.level, 2, "{r:?}");
+    assert!(r.texel_px <= 1.0, "{r:?}");
+    assert_eq!((r.held, r.tiles, r.computing), (16, 16, 0), "{r:?}");
+    assert!(r.settled() && crate::capture::finished(Some(r)).is_ok());
+    rejects("a capture of the first frame", || {
+        crate::capture::finished(Some(first)).expect("settled");
+    });
+    rejects("a refinement that stops a level early", || {
+        assert_eq!(r.level, 1, "{r:?}");
+    });
+    // A zoom is a new view: the finer tiles stay in the cache, the view starts at the screen's level again.
+    let screen = r.screen_level;
+    zoom_to(&mut small, 0.5);
+    frame(&mut small);
+    let zoomed = small.refinement().expect("tiles asked for");
+    assert!(zoomed.level <= screen + 1, "{zoomed:?}");
+    rejects("a refinement that survives a zoom", || {
+        assert_eq!(zoomed.level, r.level + 1, "{zoomed:?}")
+    });
+    let mut large = refining_side(1000);
+    large.set_tile_resolution(64);
+    let b = settle_refinement(&mut large);
+    assert_eq!((b.level, b.tiles), (2, 16), "{b:?}");
+    assert!(b.settled() && b.texel_px > 1.0, "{b:?}");
+    rejects("a budget passed", || assert!(b.level > 2, "{b:?}"));
+    rejects("a view that reached the target past the budget", || {
+        assert!(b.texel_px <= 1.0, "{b:?}")
+    });
+}
+
+/// A capture is refused where the field is cancelled or a tile failed, whatever else is held: the picture would not
+/// complete by itself. Criterion: `finished` is an error naming the missing tiles for a halted status, and Ok only for
+/// every tile held with no job and no finer level due. Controls: each broken status let through.
+#[test]
+fn a_capture_is_refused_unless_every_tile_is_held_and_nothing_is_due() {
+    use crate::side::Refinement;
+    let done = Refinement {
+        level: 2,
+        screen_level: 0,
+        texel_px: 0.75,
+        tiles: 16,
+        held: 16,
+        computing: 0,
+        can_refine: false,
+        halted: false,
+        failed: 0,
+    };
+    assert!(crate::capture::finished(Some(done)).is_ok());
+    assert!(crate::capture::finished(None).is_ok());
+    for (what, broken) in [
+        ("tiles missing", Refinement { held: 15, ..done }),
+        (
+            "a job running",
+            Refinement {
+                computing: 1,
+                ..done
+            },
+        ),
+        (
+            "a finer level due",
+            Refinement {
+                can_refine: true,
+                ..done
+            },
+        ),
+    ] {
+        let message = crate::capture::finished(Some(broken)).expect_err(what);
+        assert!(
+            message.contains("refused") && message.contains("tiles held"),
+            "{message}"
+        );
+        rejects(what, || {
+            crate::capture::finished(Some(broken)).expect("finished")
+        });
+    }
 }
 
 /// Pass criteria, written before the run: the chart's primary square the side hands the outline is the anchor

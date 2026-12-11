@@ -263,6 +263,8 @@ pub struct PlannerControls {
     pub time: f64,
     /// Whether a gesture asks only for the coarse cover.
     pub motion: bool,
+    /// Whether a view at rest goes on to finer levels until its texels reach the target.
+    pub refine: bool,
 }
 
 /// The planner's queue on the figure: what the overlay shows beside each tile's state.
@@ -441,6 +443,52 @@ fn pow2_floor(x: f64) -> f64 {
     }
 }
 
+/// How far the view's refinement at rest has got: what a capture waits on before it writes an image.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Refinement {
+    /// The level of the grid the view draws now, and the level the screen alone asks for.
+    pub level: i32,
+    pub screen_level: i32,
+    /// A texel's size on screen, in physical pixels.
+    pub texel_px: f64,
+    /// The cells of the grid, and how many are held.
+    pub tiles: usize,
+    pub held: usize,
+    /// The jobs in flight.
+    pub computing: usize,
+    /// A finer level is due: the view is at rest with this level held and its texels still larger than the target.
+    pub can_refine: bool,
+    /// Computing is cancelled or held, or tiles failed: the picture will not complete by itself.
+    pub halted: bool,
+    pub failed: usize,
+}
+
+impl Refinement {
+    /// Whether the view shows its finished field: every cell held, no job, no finer level due.
+    pub fn settled(&self) -> bool {
+        self.held == self.tiles && self.computing == 0 && !self.can_refine
+    }
+
+    /// Why the view is not finished, or `None` where it is.
+    pub fn unfinished(&self) -> Option<String> {
+        (!self.settled()).then(|| {
+            format!(
+                "level {} with {} of {} tiles held, {} computing, {:.1} px/texel{}",
+                self.level,
+                self.held,
+                self.tiles,
+                self.computing,
+                self.texel_px,
+                if self.can_refine {
+                    ", a finer level due"
+                } else {
+                    ""
+                },
+            )
+        })
+    }
+}
+
 /// The picture on the canvas: the grid of tiles it is made of and the plane of the key they were computed under.
 struct Drawn {
     plane: Plane,
@@ -542,6 +590,14 @@ pub struct RealSide {
     /// The level of the grid's cells, as last chosen from the view's size on screen; kept so the choice has hysteresis,
     /// and forgotten when a new anchor starts ([`Self::anchored`]).
     level: Option<i32>,
+    /// Whether a view at rest refines: the app's Run window sets it; a side nothing sets it on keeps the screen's level.
+    refining: bool,
+    /// Levels finer than the screen's the view has been refined by at rest, and what they were chosen for: a pan, a
+    /// zoom, a new anchor or another `N` forgets them, so a gesture never waits behind fine tiles.
+    refine: i32,
+    refined_for: Option<(u64, usize, [f64; 4])>,
+    /// The rectangle of the plane the view covered at the last frame, for the refinement's next level.
+    covered: [f64; 4],
 }
 
 impl RealSide {
@@ -585,6 +641,10 @@ impl RealSide {
             layer_shown: false,
             figure_px: [1000.0, 1000.0],
             level: None,
+            refining: false,
+            refine: 0,
+            refined_for: None,
+            covered: [0.0, 0.0, 1.0, 1.0],
         }
     }
 
@@ -639,6 +699,10 @@ impl RealSide {
             layer_shown: false,
             figure_px: [1000.0, 1000.0],
             level: None,
+            refining: false,
+            refine: 0,
+            refined_for: None,
+            covered: [0.0, 0.0, 1.0, 1.0],
         }
     }
 
@@ -777,12 +841,24 @@ impl RealSide {
         let budget = self.cache.budget();
         let samples = self.canvas.as_ref().map_or(usize::MAX, |c| c.max_samples());
         let max = crate::real::tile::max_tiles(n, budget, samples);
-        let level = engine::tile::level_for(
+        let screen_level = engine::tile::level_for(
             crate::real::tile::root_px(rect, self.figure_px),
             crate::real::tile::tile_band(self.figure_px),
             self.level,
         );
-        self.level = Some(level);
+        self.level = Some(screen_level);
+        self.covered = rect;
+        let refined_for = (self.anchors, n, rect);
+        if restart || self.refined_for != Some(refined_for) {
+            self.refine = 0;
+            self.refined_for = Some(refined_for);
+        }
+        let level = screen_level + self.refine;
+        let max = if self.refine > 0 {
+            max.max(self.refine_cap(n))
+        } else {
+            max
+        };
         let grid = Grid::covering(rect, level, max);
         let centre = map.view_to_plane([0.5, 0.5]);
         self.want(&anchor, grid, n, centre);
@@ -810,6 +886,71 @@ impl RealSide {
         self.schedule(&anchor, rect, pointer);
         self.show_tiles(&anchor);
         self.follow_hover();
+        // At rest with every tile of this level held, the next level goes finer; the coarser tiles stand in until the
+        // finer ones arrive.
+        if self.refinable() {
+            self.refine += 1;
+            self.follow();
+        }
+    }
+
+    /// The most tiles a refined level may cover: the samples the refinement is budgeted, the cache's budget (a tile
+    /// the view shows must not be evicted by another it shows) and the canvas's `max_samples`.
+    fn refine_cap(&self, n: usize) -> usize {
+        let samples = self.canvas.as_ref().map_or(usize::MAX, |c| c.max_samples());
+        let per = engine::tile::cache::tile_bytes(n).max(1);
+        (crate::real::tile::REFINE_SAMPLES / n.saturating_mul(n).max(1))
+            .min(self.cache.budget() / per)
+            .min(samples / n.saturating_mul(n).max(1))
+            .max(1)
+    }
+
+    /// The texels' size on screen in physical pixels at `level`.
+    fn texel_px(&self, level: i32, n: usize) -> f64 {
+        crate::real::tile::root_px(self.covered, self.figure_px) * engine::tile::pow2(-level)
+            / n as f64
+    }
+
+    /// Whether the view is at rest with every tile of its level held and a finer level would still show texels larger
+    /// than [`crate::real::tile::TARGET_TEXEL_PX`] and fit [`Self::refine_cap`]: the refinement has a next level.
+    fn refinable(&self) -> bool {
+        let Some(w) = &self.wanted else { return false };
+        let level = w.grid.level;
+        let next = level + 1;
+        let cap = self.refine_cap(w.n);
+        self.refining
+            && self.tiles_ref().is_some()
+            && self.cover.is_none()
+            && !self.held
+            && !self.halted
+            && self.queued == 0
+            && self.flight.is_empty()
+            && self.failed.is_empty()
+            && w.order.iter().all(|a| self.cache.contains(&w.keys[a]))
+            && self.texel_px(level, w.n) > crate::real::tile::TARGET_TEXEL_PX
+            && next <= QuadAddress::deepest()
+            && Grid::covering(self.covered, next, usize::MAX).len() <= cap
+    }
+
+    /// Where the refinement stands, `None` before the view has asked for any tile: what a capture waits on.
+    pub fn refinement(&self) -> Option<Refinement> {
+        let w = self.wanted.as_ref()?;
+        let level = w.grid.level;
+        Some(Refinement {
+            level,
+            screen_level: self.level.unwrap_or(level),
+            texel_px: self.texel_px(level, w.n),
+            tiles: w.grid.len(),
+            held: w
+                .order
+                .iter()
+                .filter(|a| self.cache.contains(&w.keys[a]))
+                .count(),
+            computing: self.flight.len(),
+            can_refine: self.refinable(),
+            halted: self.halted || self.held,
+            failed: self.failed.len(),
+        })
     }
 
     /// The cells of the jobs the source holds.
@@ -1415,6 +1556,7 @@ impl EngineSide for RealSide {
         self.set_stand_in(controls.stand_in);
         self.time = Some(controls.time);
         self.gestures = controls.motion;
+        self.refining = controls.refine;
     }
 
     fn stand_in(&self) -> bool {
@@ -1467,6 +1609,7 @@ impl EngineSide for RealSide {
     /// Whether the source has jobs still to come, so the app draws on until they are in.
     fn computing(&self) -> bool {
         self.tiles_ref().is_some_and(TileSource::busy)
+            || self.refinable()
             || self.hover.pending()
             || (self.queued > 0 && !self.halted && !self.held)
     }
