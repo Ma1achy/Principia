@@ -642,10 +642,11 @@ negative_control!(
 struct FieldValues;
 
 impl HgConfig for FieldValues {
-    fn params<R: AzReal>() -> HgParams<R> {
+    fn params<R: AzReal>(delta_sync: R, eta: R) -> HgParams<R> {
         HgParams {
-            eta: R::at_width(0.01, 0.01),
-            delta_sync: delta_sync::<R>(),
+            eta,
+            delta_sync,
+            delta_ref: kernel::regularisation::sync::delta_ref::<R>(),
             tiny: R::at_width(1e-37, 1e-300),
             predictive_f: R::at_width(0.02, 0.02),
             step_budget_rate: R::at_width(4e4, 4e4),

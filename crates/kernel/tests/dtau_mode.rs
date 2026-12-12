@@ -24,6 +24,7 @@ fn heggie(limit_and_clamp: bool) -> HgParams<f64> {
     HgParams {
         eta: 0.01,
         delta_sync: 0.125,
+        delta_ref: 0.125,
         tiny: 1e-300,
         predictive_f: if limit_and_clamp { 0.02 } else { 0.0 },
         step_budget_rate: 1e7,

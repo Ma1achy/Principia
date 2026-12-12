@@ -298,11 +298,14 @@ negative_control!(
 struct Values;
 
 impl kernel::regularisation::heggie::HgConfig for Values {
-    fn params<R: kernel::regularisation::az::AzReal>() -> kernel::regularisation::heggie::HgParams<R>
-    {
+    fn params<R: kernel::regularisation::az::AzReal>(
+        delta_sync: R,
+        eta: R,
+    ) -> kernel::regularisation::heggie::HgParams<R> {
         kernel::regularisation::heggie::HgParams {
-            eta: R::at_width(0.01, 0.01),
-            delta_sync: R::at_width(0.125, 0.125),
+            eta,
+            delta_sync,
+            delta_ref: R::at_width(0.125, 0.125),
             tiny: R::at_width(1e-37, 1e-300),
             predictive_f: R::at_width(0.02, 0.02),
             step_budget_rate: R::at_width(1e7, 1e7),

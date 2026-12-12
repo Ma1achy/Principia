@@ -189,6 +189,7 @@ pub fn params(rate: f64, n_min: u32) -> HgParams<f32> {
     HgParams {
         eta: 0.01,
         delta_sync: delta_sync::<f32>(),
+        delta_ref: kernel::regularisation::sync::delta_ref::<f32>(),
         tiny: 1e-37,
         predictive_f: 0.02,
         step_budget_rate: rate as f32,

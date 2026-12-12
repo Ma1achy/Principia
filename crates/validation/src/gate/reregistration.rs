@@ -1210,12 +1210,14 @@ pub fn propose_level(default_p50: f64, az_p50: f64) -> Option<f64> {
 
 // ── The wedges under the doubled count ─────────────────────────────────────────────────────────────────────────
 
-/// The f32 field's Heggie values (`engine::field::heggie_params`) on `Δ_sync/factor` at `eta`.
+/// The f32 field's Heggie values (`engine::field::heggie_params`) on `Δ_sync/factor` at `eta`, its steps sized from
+/// `Δ_ref/factor`, so that `eta` alone holds the step count flat across the doubling.
 pub fn field_params(eta: f32, factor: u32) -> HgParams<f32> {
     let ship = engine::field::heggie_params();
     HgParams {
         eta,
         delta_sync: ship.delta_sync / factor as f32,
+        delta_ref: ship.delta_ref / factor as f32,
         ..ship
     }
 }

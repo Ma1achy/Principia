@@ -90,10 +90,11 @@ fn run<A: Advance>(ic: &Ic<f32>, key: &WrapperUniforms<f32>) -> SimStateBase {
 struct Production;
 
 impl HgConfig for Production {
-    fn params<R: AzReal>() -> HgParams<R> {
+    fn params<R: AzReal>(delta_sync: R, eta: R) -> HgParams<R> {
         HgParams {
-            eta: R::at_width(0.01, 0.01),
-            delta_sync: R::at_width(0.125, 0.125),
+            eta,
+            delta_sync,
+            delta_ref: R::at_width(0.125, 0.125),
             tiny: R::at_width(1e-37, 1e-300),
             predictive_f: R::at_width(0.02, 0.02),
             step_budget_rate: R::at_width(4e4, 4e4),
@@ -804,6 +805,7 @@ fn lh_params() -> LhParams<f32> {
     LhParams {
         eta: 0.01,
         delta_sync: 0.125,
+        delta_ref: 0.125,
         tiny: 1e-37,
         predictive_f: 0.02,
         step_budget_rate: 4e4,
@@ -849,7 +851,7 @@ fn reg_cause(nan: bool, march: fn(&State<f32>, &mut Told)) -> u32 {
 
 fn heggie_march(s: &State<f32>, c: &mut Told) {
     let out =
-        hg::march::<RegPoisoned, f32, _, _>(s, 4, &Production::params(), c, &mut az::ExplicitTest);
+        hg::march::<RegPoisoned, f32, _, _>(s, 4, &Production::seam(), c, &mut az::ExplicitTest);
     assert_eq!(
         out.count.end,
         az::End::NonFinite,
@@ -910,13 +912,8 @@ fn failure_is_measurement_regularised_cause() {
         p: c.p,
     };
     let mut told = Told::default();
-    let out = hg::march::<Rk4, f32, _, _>(
-        &s,
-        1,
-        &Production::params(),
-        &mut told,
-        &mut az::ExplicitTest,
-    );
+    let out =
+        hg::march::<Rk4, f32, _, _>(&s, 1, &Production::seam(), &mut told, &mut az::ExplicitTest);
     assert_eq!(
         out.count.end,
         az::End::NonFinite,
@@ -974,7 +971,7 @@ negative_control!(
         let out = hg::march::<RegPoisoned, f32, _, _>(
             &s,
             4,
-            &Production::params(),
+            &Production::seam(),
             &mut Told::default(),
             &mut az::ExplicitTest,
         );
@@ -1137,6 +1134,7 @@ fn check_logh_coincident<R: AzReal + std::fmt::Debug>(coincide: bool) {
         let params = LhParams {
             eta: of(0.01),
             delta_sync: of(0.125),
+            delta_ref: of(0.125),
             tiny: R::at_width(1e-37, 1e-300),
             predictive_f: of(0.02),
             step_budget_rate: of(1e7),

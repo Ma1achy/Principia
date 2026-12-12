@@ -1308,7 +1308,7 @@ fn check_values(values: HgParams<f32>) {
 
 #[test]
 fn first_slice_default_occupant_values() {
-    check_values(FieldValues::params::<f32>());
+    check_values(FieldValues::seam::<f32>());
 }
 
 negative_control!(
@@ -1317,7 +1317,7 @@ negative_control!(
     expected = "the default occupant's Heggie values are not the CPU field's",
     check_values(HgParams {
         eta: 0.02,
-        ..FieldValues::params::<f32>()
+        ..FieldValues::seam::<f32>()
     })
 );
 

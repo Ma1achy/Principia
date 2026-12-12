@@ -22,6 +22,9 @@
 //! - `sync_quantum_bitwise_budget`: on a step budget that runs out after a few boundaries, live calls by a frame end
 //!   where one call ends, bitwise: the running step total crosses the calls in the carried buffer, for
 //!   Aarseth–Zare too. Control: a seam that starts the total afresh at each call.
+//! - `sync_quantum_reference`: Heggie × RK4 and logH × RK4 on the figure-eight, steps sized from `Δ_ref = 1/8`: the
+//!   states at the common times of `Δ_sync = 1/8` and `1/16` differ by less than a quarter of the march's own error.
+//!   Control: the `1/16` arm's steps sized from its `Δ_sync`.
 //!
 //! Each number a check reads is printed.
 
@@ -75,6 +78,7 @@ fn hg_values<R: AzReal>(delta: f64) -> HgParams<R> {
     HgParams {
         eta: R::at_width(0.01, 0.01),
         delta_sync: R::at_width(delta as f32, delta),
+        delta_ref: R::at_width(delta as f32, delta),
         tiny: R::at_width(1e-37, 1e-300),
         predictive_f: R::at_width(0.02, 0.02),
         step_budget_rate: R::at_width(1e7, 1e7),
@@ -108,6 +112,7 @@ fn lh_values<R: AzReal>(delta: f64) -> LhParams<R> {
     LhParams {
         eta: v.eta,
         delta_sync: v.delta_sync,
+        delta_ref: v.delta_ref,
         tiny: v.tiny,
         predictive_f: v.predictive_f,
         step_budget_rate: v.step_budget_rate,
@@ -136,20 +141,44 @@ macro_rules! quantum {
         }
 
         impl HgConfig for $name {
-            fn params<R: AzReal>() -> HgParams<R> {
-                hg_values($delta)
+            fn controls<R: AzReal>() -> (R, R) {
+                (R::at_width($delta as f32, $delta), kernel::regularisation::sync::eta::<R>())
+            }
+
+            fn params<R: AzReal>(delta_sync: R, eta: R) -> HgParams<R> {
+                HgParams {
+                    eta,
+                    delta_sync,
+                    ..hg_values($delta)
+                }
             }
         }
 
         impl AzConfig for $name {
-            fn params<R: AzReal>() -> AzParams<R> {
-                az_values($delta)
+            fn controls<R: AzReal>() -> (R, R) {
+                (R::at_width($delta as f32, $delta), kernel::regularisation::sync::eta::<R>())
+            }
+
+            fn params<R: AzReal>(delta_sync: R, eta: R) -> AzParams<R> {
+                AzParams {
+                    eta,
+                    delta_sync,
+                    ..az_values($delta)
+                }
             }
         }
 
         impl LhConfig for $name {
-            fn params<R: AzReal>() -> LhParams<R> {
-                lh_values($delta)
+            fn controls<R: AzReal>() -> (R, R) {
+                (R::at_width($delta as f32, $delta), kernel::regularisation::sync::eta::<R>())
+            }
+
+            fn params<R: AzReal>(delta_sync: R, eta: R) -> LhParams<R> {
+                LhParams {
+                    eta,
+                    delta_sync,
+                    ..lh_values($delta)
+                }
             }
         }
     };
@@ -212,7 +241,7 @@ fn direct<Q: Quantum, R: P, C: Cadence<R>>(
             let out = hg::march::<Rk4, R, C, ExplicitTest>(
                 s,
                 k_target,
-                &<Q as HgConfig>::params(),
+                &<Q as HgConfig>::seam(),
                 cadence,
                 &mut ExplicitTest,
             );
@@ -224,7 +253,7 @@ fn direct<Q: Quantum, R: P, C: Cadence<R>>(
                 0,
                 k_target,
                 AzCount::new(),
-                &<Q as AzConfig>::params(),
+                &<Q as AzConfig>::seam(),
                 cadence,
                 &mut ExplicitTest,
             );
@@ -234,7 +263,7 @@ fn direct<Q: Quantum, R: P, C: Cadence<R>>(
             let out = lh::march::<Rk4, R, C, ExplicitTest>(
                 s,
                 k_target,
-                &<Q as LhConfig>::params(),
+                &<Q as LhConfig>::seam(),
                 cadence,
                 &mut ExplicitTest,
             );
@@ -711,7 +740,8 @@ impl<Q: Quantum> Advance for FrameSized<Q> {
         let span = R::count(t_target) * params.dt_macro - R::count(t_now) * params.dt_macro;
         let values = HgParams {
             delta_sync: span,
-            ..<Q as HgConfig>::params::<R>()
+            delta_ref: span,
+            ..<Q as HgConfig>::seam::<R>()
         };
         if carried.registered == 0 {
             let fresh = hg::register(state, values.tiny, values.time);
@@ -1059,8 +1089,10 @@ impl Quantum for Tight {
 }
 
 impl HgConfig for Tight {
-    fn params<R: AzReal>() -> HgParams<R> {
+    fn params<R: AzReal>(delta_sync: R, eta: R) -> HgParams<R> {
         HgParams {
+            eta,
+            delta_sync,
             n_min: TIGHT_STEPS,
             step_budget_rate: R::default(),
             ..hg_values(DELTA_SYNC)
@@ -1069,8 +1101,10 @@ impl HgConfig for Tight {
 }
 
 impl AzConfig for Tight {
-    fn params<R: AzReal>() -> AzParams<R> {
+    fn params<R: AzReal>(delta_sync: R, eta: R) -> AzParams<R> {
         AzParams {
+            eta,
+            delta_sync,
             n_min: TIGHT_STEPS,
             step_budget_rate: R::default(),
             ..az_values(DELTA_SYNC)
@@ -1079,8 +1113,10 @@ impl AzConfig for Tight {
 }
 
 impl LhConfig for Tight {
-    fn params<R: AzReal>() -> LhParams<R> {
+    fn params<R: AzReal>(delta_sync: R, eta: R) -> LhParams<R> {
         LhParams {
+            eta,
+            delta_sync,
             n_min: TIGHT_STEPS,
             step_budget_rate: R::default(),
             ..lh_values(DELTA_SYNC)
@@ -1524,10 +1560,10 @@ mod seam_end {
     struct Grid;
 
     impl AzConfig for Grid {
-        fn params<R: AzReal>() -> AzParams<R> {
+        fn params<R: AzReal>(delta_sync: R, eta: R) -> AzParams<R> {
             AzParams {
-                eta: R::at_width(0.01, 0.01),
-                delta_sync: R::at_width(0.125, 0.125),
+                eta,
+                delta_sync,
                 tiny: R::at_width(1e-37, 1e-300),
                 predictive_f: R::at_width(0.02, 0.02),
                 step_budget_rate: R::at_width(1e7, 1e7),
@@ -2178,10 +2214,10 @@ mod target_boundary_terminal {
     struct Grid;
 
     impl AzConfig for Grid {
-        fn params<R: AzReal>() -> AzParams<R> {
+        fn params<R: AzReal>(delta_sync: R, eta: R) -> AzParams<R> {
             AzParams {
-                eta: R::at_width(0.01, 0.01),
-                delta_sync: R::at_width(0.125, 0.125),
+                eta,
+                delta_sync,
                 tiny: R::at_width(1e-37, 1e-300),
                 predictive_f: R::at_width(0.02, 0.02),
                 step_budget_rate: R::at_width(1e7, 1e7),
@@ -2335,5 +2371,145 @@ mod target_boundary_terminal {
             check::<DoneIsShort<AzRk4>, f32>,
             check::<DoneIsShort<AzRk4>, f64>,
         )
+    );
+}
+
+// ── sync_quantum_reference ─────────────────────────────────────────────────────────────────────────────────────
+
+/// Heggie's and logH's steps sized from the fixed reference quantum `Δ_ref`, not from `Δ_sync`: at `Δ_ref = 1/8`, the
+/// marches at `Δ_sync = 1/8` and `1/16` reach the same states at their common times `k/8`, up to the extra landings.
+mod sync_quantum_reference {
+    use super::*;
+    use validation::az::{self as vaz, Quiet};
+
+    /// The step factor. Off the floor and the cap, a step is `η·Δ_ref` of physical time, so `η = 0.04` takes 12.5
+    /// steps per `1/16` interval: the extra landing's clamped step is a few percent of the steps, which the line
+    /// assumes, while RK4's error to `t = 4` stays near `1e-10`, far above round-off. At `η = 0.32` (1.5 steps per
+    /// `1/16` interval) the clamped steps are a third of all steps and the arms differ by 0.30 of the error.
+    const ETA: f64 = 0.04;
+
+    /// The reference run's step factor: 16 times finer, so its own error is about `16⁴` times smaller.
+    const TRUTH_ETA: f64 = ETA / 16.0;
+
+    /// The common times, `k/8` for `k` in `1..=BOUNDARIES`: to `t = 4`.
+    const BOUNDARIES: u32 = 32;
+
+    /// The pass line, written before the first run: at every common time the two `Δ_sync` arms' states differ by less
+    /// than a quarter of the coarse march's largest error against the reference. Sized from `Δ_ref`, the steps between
+    /// landings are the same in both arms and only the extra clamped step in each `1/16` interval moves the state, a
+    /// few percent of the error; sized from `Δ_sync`, the steps of the `1/16` arm halve, its error falls about 16-fold,
+    /// and the arms differ by about 15/16 of the error.
+    const LINE: f64 = 0.25;
+
+    /// The largest component difference of positions and momenta.
+    fn apart(a: &State<f64>, b: &State<f64>) -> f64 {
+        let mut d = 0.0f64;
+        for i in 0..3 {
+            for c in 0..2 {
+                d = d.max((a.r[i][c] - b.r[i][c]).abs());
+                d = d.max((a.p[i][c] - b.p[i][c]).abs());
+            }
+        }
+        d
+    }
+
+    /// Where a march ended: the state, its kept steps and its entry-cap hits.
+    type Reached = (State<f64>, u32, u32);
+
+    /// A regulariser's march from `s` to boundary `k` at `(Δ_sync, Δ_ref, η)`, the predictive limit off so the step is
+    /// the `η` rule's alone.
+    type Marcher = fn(&State<f64>, u32, f64, f64, f64) -> Reached;
+
+    fn heggie(s: &State<f64>, k: u32, delta_sync: f64, delta_ref: f64, eta: f64) -> Reached {
+        let p = HgParams {
+            eta,
+            delta_sync,
+            delta_ref,
+            predictive_f: 0.0,
+            ..hg_values::<f64>(DELTA_SYNC)
+        };
+        let out =
+            hg::march::<Rk4, f64, Quiet, ExplicitTest>(s, k, &p, &mut Quiet, &mut ExplicitTest);
+        assert_eq!(
+            (out.boundary, out.count.end),
+            (k, End::Marching),
+            "Heggie lands on boundary {k}"
+        );
+        (out.state, out.count.accepted, out.count.cap_hits)
+    }
+
+    fn logh(s: &State<f64>, k: u32, delta_sync: f64, delta_ref: f64, eta: f64) -> Reached {
+        let p = LhParams {
+            eta,
+            delta_sync,
+            delta_ref,
+            predictive_f: 0.0,
+            ..lh_values::<f64>(DELTA_SYNC)
+        };
+        let out =
+            lh::march::<Rk4, f64, Quiet, ExplicitTest>(s, k, &p, &mut Quiet, &mut ExplicitTest);
+        assert_eq!(
+            (out.boundary, out.count.end),
+            (k, End::Marching),
+            "logH lands on boundary {k}"
+        );
+        (out.state, out.count.accepted, out.count.cap_hits)
+    }
+
+    /// `march` on the figure-eight at `Δ_sync = 1/8` and `1/16`, the second arm's steps sized from `Δ_ref = 1/8`, or,
+    /// with `from_sync`, from its own `Δ_sync`; every common time's error and difference printed, and the line checked.
+    fn check(name: &str, march: Marcher, from_sync: bool) {
+        let o = vaz::orbit().expect("the figure-eight fixture");
+        let s0 = vaz::figure_eight::<f64>(&o);
+        let (coarse, fine) = (DELTA_SYNC, DELTA_SYNC / 2.0);
+        let fine_ref = if from_sync { fine } else { coarse };
+        let (mut worst_error, mut worst_apart) = (0.0f64, 0.0f64);
+        for k in 1..=BOUNDARIES {
+            let (truth, _, _) = march(&s0, k, coarse, coarse, TRUTH_ETA);
+            let (a, a_kept, a_caps) = march(&s0, k, coarse, coarse, ETA);
+            let (b, b_kept, b_caps) = march(&s0, 2 * k, fine, fine_ref, ETA);
+            let (error, gap) = (apart(&a, &truth), apart(&a, &b));
+            println!(
+                "{name}: t = {:.3}: error {error:.3e}, Δ_sync 1/8 against 1/16 {gap:.3e}; kept steps {a_kept} \
+                 against {b_kept}, cap hits {a_caps} against {b_caps}",
+                f64::from(k) * coarse
+            );
+            worst_error = worst_error.max(error);
+            worst_apart = worst_apart.max(gap);
+        }
+        let line = LINE * worst_error;
+        println!(
+            "{name}: largest difference {worst_apart:.3e} ({:.3} of the error), line {line:.3e} ({LINE} of the largest \
+             error {worst_error:.3e})",
+            worst_apart / worst_error
+        );
+        assert!(
+            worst_apart < line,
+            "{name}: Δ_sync 1/8 and 1/16 differ by {worst_apart:.3e}, past the line {line:.3e}"
+        );
+    }
+
+    #[test]
+    fn sync_quantum_reference_heggie() {
+        check("Heggie × RK4", heggie, false);
+    }
+
+    negative_control!(
+        sync_quantum_reference_heggie,
+        "Heggie's 1/16 arm's steps sized from its own Δ_sync must move its states by most of the error and fail",
+        expected = "Heggie × RK4: Δ_sync 1/8 and 1/16 differ by",
+        check("Heggie × RK4", heggie, true)
+    );
+
+    #[test]
+    fn sync_quantum_reference_logh() {
+        check("logH × RK4", logh, false);
+    }
+
+    negative_control!(
+        sync_quantum_reference_logh,
+        "logH's 1/16 arm's steps sized from its own Δ_sync must move its states by most of the error and fail",
+        expected = "logH × RK4: Δ_sync 1/8 and 1/16 differ by",
+        check("logH × RK4", logh, true)
     );
 }
