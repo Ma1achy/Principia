@@ -142,9 +142,15 @@ fn of(deliveries: &[Delivery], job: JobId) -> Option<&Delivery> {
     deliveries.iter().find(|d| d.job == job)
 }
 
-/// Waits until `held` is true.
+/// Waits until `held` is true, for something that must already be happening.
 fn wait_for(what: &str, held: impl Fn() -> bool) {
-    let end = Instant::now() + SOON;
+    wait_within(SOON, what, held);
+}
+
+/// Waits until `held` is true, for jobs the source owes: their marching takes real time, and a loaded CI shard can
+/// stretch it well past `SOON`.
+fn wait_within(within: Duration, what: &str, held: impl Fn() -> bool) {
+    let end = Instant::now() + within;
     while !held() {
         assert!(Instant::now() < end, "{what}");
         std::thread::sleep(Duration::from_millis(1));
@@ -483,7 +489,7 @@ validation::negative_control!(
 /// A job that has finished and not been polled, then cancelled, is not delivered.
 fn check_finished_before_poll(source: &mut dyn TileSource) {
     let job = source.submit(&request(0));
-    wait_for("the job never finished", || {
+    wait_within(WAIT, "the job never finished", || {
         source.progress().is_some_and(|(done, total)| done == total)
     });
     // `progress` is `(n, n)` once the result is queued, under the lock the cancel takes.
@@ -748,7 +754,7 @@ fn check_budget(source: &mut dyn TileSource, ready: impl Fn(&mut dyn TileSource)
 }
 
 fn all_marched_threaded(source: &mut dyn TileSource) {
-    wait_for("the jobs never finished", || {
+    wait_within(WAIT, "the jobs never finished", || {
         source.progress().is_some_and(|(done, total)| done == total)
     });
     std::thread::sleep(Duration::from_millis(100));
@@ -836,7 +842,7 @@ fn check_threaded_progress(total: u64) {
         "jobs held before their first sample have not the whole jobs' samples to march"
     );
     gated.release();
-    wait_for("the jobs never finished", || {
+    wait_within(WAIT, "the jobs never finished", || {
         gated.finished.load(Ordering::SeqCst) == 2
     });
     std::thread::sleep(Duration::from_millis(50));

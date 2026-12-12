@@ -693,6 +693,9 @@ const COUNT_CAST: [&str; 1] = ["u32_range_end"];
 /// no stored bit's meaning, so it is not hashed.
 const EXACT_ARITHMETIC: [&str; 1] = ["exact_root_start_floats"];
 
+/// The sim key's version byte, which keys a march's outputs and decides no stored bit's meaning, so it is not hashed.
+const SIM_KEY: [&str; 1] = ["sim_key_version"];
+
 /// The forward table's chunk (TASK-M2-89; R-926 item 6): the samples one thread fills at a time when the CPU builds a
 /// quad's table, which changes no bit the table holds, so it is not hashed; and the survey's quad side, which lane marches
 /// a sample, which changes no bit either; the dispatch chunk's substep bound, which splits a march and changes no bit; and
@@ -802,7 +805,8 @@ fn schema_version_hashes_the_registers_stored_bits_entries() {
                 || BLEND.contains(&k.name)
                 || CHAZY.contains(&k.name)
                 || JACOBI_AC.contains(&k.name)
-                || TRACE.contains(&k.name),
+                || TRACE.contains(&k.name)
+                || SIM_KEY.contains(&k.name),
             "`{}` is neither a stored-bits entry nor a chart constant, so it is not hashed",
             k.name
         );

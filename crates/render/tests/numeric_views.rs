@@ -1042,7 +1042,8 @@ mod numeric_view_colours {
         ] {
             let mut sh = [[0.0f32; 2]; 3];
             sh[0][0] = 1e-6;
-            s.set.sample(i).times(100, 0).S(sv).r_sh(sh);
+            // Tick 1000: 8 landings, the scenes' 2-landing renormalisation completed four times.
+            s.set.sample(i).times(1000, 0).S(sv).r_sh(sh);
         }
         s
     }
@@ -1110,17 +1111,18 @@ mod numeric_view_colours {
 
     fn diffusion_scene() -> Scene {
         let mut s = fresh(Colouring::View("diffusion"));
-        for (i, n, c) in [
+        // Each sample's `t_end_step`, a tick of 0.001: `t / 125` landings, so 0, 1, 2, 3, 5, 8, 13 and 1.
+        for (i, t, c) in [
             (0u32, 0u32, 2.0e-4f32),
-            (1, 1, 2.0e-4),
-            (2, 2, 4.0e-5),
-            (3, 3, -9.0e-4),
-            (4, 5, 3.0e-4),
-            (5, 8, 1.1e-3),
-            (6, 13, 2.6e-3),
-            (7, 1, -5.0e-4),
+            (1, 125, 2.0e-4),
+            (2, 250, 4.0e-5),
+            (3, 435, -9.0e-4),
+            (4, 625, 3.0e-4),
+            (5, 1003, 1.1e-3),
+            (6, 1625, 2.6e-3),
+            (7, 249, -5.0e-4),
         ] {
-            s.set.sample(i).times(n, 0).C_ty(c);
+            s.set.sample(i).times(t, 0).C_ty(c);
         }
         s
     }

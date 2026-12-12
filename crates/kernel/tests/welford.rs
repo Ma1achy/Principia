@@ -24,7 +24,8 @@ use kernel::generated::nsub_thresholds::NSUB_TABLE_ROWS;
 use kernel::occupant::kdk::Kdk;
 use kernel::occupant::{Geom, State};
 use kernel::payload::{
-    diffusion_c_tt, diffusion_slope, diffusion_slope_valid, tm_t_end_step, SimStateBaseOf,
+    diffusion_c_tt, diffusion_slope, diffusion_slope_valid, landing_tick, landings, tm_t_end_step,
+    SimStateBaseOf, SYNC_QUANTUM,
 };
 use kernel::shape::shape;
 use proptest::prelude::*;
@@ -337,23 +338,32 @@ fn y_after<R: WrapperReal + From<f32> + Into<f64>>(ic: &Ic<R>, dt: f32, k: u32) 
     welford::y(s.r, ic.m, shape(ic.r, ic.m)).into()
 }
 
-/// Checks that the wrapper's `mean_y` and slope after `n` macro-steps are the mean and the least-squares slope of
-/// `y_k = ‖n̂(r_k, m) − n̂(r_0, m)‖²` over `k = 1 … n`, each taken from the state a `k`-step run returns, within `tol`
-/// of the slope's scale; `out` is the run's `SimState`.
+/// The macro-steps of `dt` at which the landings of a march of `n` macro-steps complete: landing `k` at tick
+/// `⌈kΔ_sync/dt⌉`, the read side's form.
+fn landing_steps(dt: f32, n: u32) -> Vec<u32> {
+    (1..=landings(n, SYNC_QUANTUM, dt))
+        .map(|k| landing_tick(k, SYNC_QUANTUM, dt))
+        .collect()
+}
+
+/// Checks that the wrapper's `mean_y` and slope are the mean and the least-squares slope, at spacing `Δ_sync`, of
+/// `y_k = ‖n̂(r_k, m) − n̂(r_0, m)‖²` over the landings `k = 1 … n_land`, each taken from the state the run reaching
+/// that landing's macro-step returns, within `tol` of the slope's scale; `out` is the run's `SimState` at step `dt`.
 fn check_wrapper_streams_y<R: WrapperReal + From<f32> + Into<f64>>(
     out: &SimStateBaseOf<R>,
     ys: &[f64],
-    h: f32,
+    dt: f32,
     tol: f64,
 ) {
-    let n = tm_t_end_step(out.times);
-    assert_eq!(n as usize, ys.len(), "t_end_step is not the samples taken");
+    let h = SYNC_QUANTUM;
+    let n = landings(tm_t_end_step(out.times), SYNC_QUANTUM, dt);
+    assert_eq!(n as usize, ys.len(), "n_land is not the samples taken");
     let (want, scale) = least_squares(f64::from(h), ys);
     let mean = ys.iter().sum::<f64>() / ys.len() as f64;
     let mean_y: f64 = out.mean_y.into();
     assert!(
         (mean_y - mean).abs() <= tol * 4.0,
-        "the wrapper's mean_y {mean_y} is not the mean {mean} of y over the completed macro-steps"
+        "the wrapper's mean_y {mean_y} is not the mean {mean} of y over the landings"
     );
     let c_ty: f64 = out.C_ty.into();
     let got = c_ty / c_tt(n, f64::from(h));
@@ -365,16 +375,22 @@ fn check_wrapper_streams_y<R: WrapperReal + From<f32> + Into<f64>>(
 
 #[test]
 fn welford_slope_wrapper_streams_y() {
-    let (dt, n) = (0.01, 200);
+    let (dt, n) = (0.01, 400);
     let ic = scalene::<f64>();
-    let ys: Vec<f64> = (1..=n).map(|k| y_after(&ic, dt, k)).collect();
+    let ys: Vec<f64> = landing_steps(dt, n)
+        .into_iter()
+        .map(|k| y_after(&ic, dt, k))
+        .collect();
     assert!(
         ys.iter().any(|&y| y > 1e-3),
         "the shape does not move, so the test shows nothing"
     );
     check_wrapper_streams_y(&integrate::<Kdk, f64>(&ic, &uniforms(dt, n)), &ys, dt, 1e-9);
     let ic = scalene::<f32>();
-    let ys: Vec<f64> = (1..=n).map(|k| y_after(&ic, dt, k)).collect();
+    let ys: Vec<f64> = landing_steps(dt, n)
+        .into_iter()
+        .map(|k| y_after(&ic, dt, k))
+        .collect();
     check_wrapper_streams_y(&integrate::<Kdk, f32>(&ic, &uniforms(dt, n)), &ys, dt, 1e-3);
 }
 
@@ -383,9 +399,10 @@ negative_control!(
     "a y taken against the IC's shape at the wrong sign (its antipode) misses the wrapper's mean_y",
     expected = "is not the mean",
     {
-        let (dt, n) = (0.01, 200);
+        let (dt, n) = (0.01, 400);
         let ic = scalene::<f64>();
-        let ys: Vec<f64> = (1..=n)
+        let ys: Vec<f64> = landing_steps(dt, n)
+            .into_iter()
             .map(|k| {
                 let s = integrate::<Kdk, f64>(&ic, &uniforms(dt, k));
                 chord2(shape(s.r, ic.m), shape(ic.r, ic.m).map(|x| -x))
@@ -412,7 +429,9 @@ impl<R: WrapperReal> Cadence<R> for StopAfter<R> {
 }
 
 /// Checks that a run `done` stops part-way through macro-step `stop + 1` (`N_sub = 4`) takes samples for its `stop`
-/// completed macro-steps only: its `mean_y` and `C_ty` are a `stop`-step horizon's, bit for bit.
+/// completed macro-steps only: its `mean_y` and `C_ty` are a `stop`-step horizon's, bit for bit. Samples are taken at
+/// landings, so the cut macro-step is the one that ends on landing 2 (`⌈0.25/0.01⌉ = 25`): the control's horizon one
+/// macro-step longer takes that landing's sample.
 fn check_cut_short(skip_cut: bool) {
     let mut key = uniforms::<f64>(0.01, 40);
     key.n_max = 4;
@@ -420,7 +439,7 @@ fn check_cut_short(skip_cut: bool) {
         rows: [UVec4::splat(f32::MAX.to_bits()); NSUB_TABLE_ROWS],
     };
     let ic = scalene::<f64>();
-    let stop = 17;
+    let stop = 24;
     let mut cadence = StopAfter {
         inner: WrapperCadence::new(&ic.m, &ic.r, &ic.p),
         limit: 4 * stop + 2,

@@ -2096,7 +2096,7 @@ mod regularised_variants {
 
     /// The digest of the default pair's lane's words, held so that the regularised entries leave the default entry's
     /// march bitwise what it was. It changes only when the stored words do (the closure's minimum rule).
-    const DEFAULT_LANE_DIGEST: u64 = 0xa977_c4e1_8cef_729c;
+    const DEFAULT_LANE_DIGEST: u64 = 0xdf30_8a78_f2cd_3317;
 
     #[test]
     fn regularised_variants_default_lane_is_unchanged() {

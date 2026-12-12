@@ -82,6 +82,7 @@ fn hand_list() -> BTreeMap<&'static str, &'static [&'static str]> {
         "debug/generated/budget_exhausted",
         "debug/generated/departed",
         "debug/generated/detail",
+        "debug/generated/interval_capped",
         "debug/generated/saturated",
         "debug/generated/state",
     ] {

@@ -1735,8 +1735,8 @@ mod seam_end {
         integrate_with::<A, f64, C>(ic, uniforms, cadence)
     }
 
-    /// The script's states after its first `n` calls, and the Welford co-moments of those `n` as completed macro-steps at
-    /// `dt_macro = 1/16` (payload §4: the sample `y` of the state reached, `n` the completed count).
+    /// The script's states after its first `n` calls, and the Welford co-moments of those `n` macro-steps at
+    /// `dt_macro = 1/16`: a sample at every landing, every second macro-step (`Δ_sync = 1/8`), its count the landings.
     fn model(n: u32) -> (State<f64>, Welford<f64>) {
         let ic = burrau::<f64>();
         let n_0 = shape(ic.r, ic.m);
@@ -1748,7 +1748,9 @@ mod seam_end {
         let mut w = Welford::default();
         for k in 1..=n {
             s = moved(&s);
-            w = w.update(welford::y(s.r, s.m, n_0), k, 1.0 / 16.0);
+            if k.is_multiple_of(2) {
+                w = w.update(welford::y(s.r, s.m, n_0), k / 2, 1.0 / 8.0);
+            }
         }
         (s, w)
     }
@@ -1780,9 +1782,9 @@ mod seam_end {
         assert_eq!(
             (out.mean_y.to_bits(), out.C_ty.to_bits()),
             (w.mean_y.to_bits(), w.c_ty.to_bits()),
-            "one Welford sample per completed macro-step, none for the one that ended"
+            "one Welford sample per landing, none for the interval that ended"
         );
-        assert!(w.c_ty != 0.0, "the samples see the shape move");
+        assert!(w.mean_y != 0.0, "the sample sees the shape move");
     }
 
     // ── Tests ──────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -1963,20 +1965,21 @@ mod seam_end {
             rp_bits(&at_1_2.r, &at_1_2.p),
             "the two grid times differ"
         );
-        // At dt_macro = 3/16 the two completed macro-steps sample the boundary states t = 1/8 and t = 3/8.
+        // At dt_macro = 1/16 the two landings, every second macro-step, sample the boundary states t = 1/8 and t = 1/4,
+        // at spacing Δ_sync.
         let ic = burrau::<R>();
         let n_0 = shape(ic.r, ic.m);
         let b1 = run(&ic, &key(0.125, 1));
-        let b3 = run(&ic, &key(0.125, 3));
-        let h = R::of(0.1875);
+        let b2 = run(&ic, &key(0.125, 2));
+        let h = R::of(0.125);
         let w = Welford::default()
             .update(welford::y(b1.r, ic.m, n_0), 1, h)
-            .update(welford::y(b3.r, ic.m, n_0), 2, h);
-        let out = run(&ic, &key(0.1875, 2));
+            .update(welford::y(b2.r, ic.m, n_0), 2, h);
+        let out = run(&ic, &key(0.0625, 4));
         assert_eq!(
         (out.mean_y.bits(), out.C_ty.bits()),
         (w.mean_y.bits(), w.c_ty.bits()),
-        "one Welford sample per completed macro-step, on the boundary state it reached: {:?} {:?} against {:?} {:?}",
+        "one Welford sample per landing, on the boundary state it reached: {:?} {:?} against {:?} {:?}",
         out.mean_y,
         out.C_ty,
         w.mean_y,
@@ -2511,5 +2514,84 @@ mod sync_quantum_reference {
         "logH's 1/16 arm's steps sized from its own Δ_sync must move its states by most of the error and fail",
         expected = "logH × RK4: Δ_sync 1/8 and 1/16 differ by",
         check("logH × RK4", logh, true)
+    );
+}
+
+/// The event ticks (`kernel::driver::ticks`; docs/design/principia_one_march.md, "Event times keep 0.001
+/// resolution"): every tick the march can store inside interval `k`, from its landing's to the clamp's end, reads back
+/// as `k` landings completed through the read side's `n_land = ⌊t·τ/Δ_sync⌋` (`kernel::payload::landings`), at the
+/// default `Δ_sync = 1/8` (`Δ_sync/τ = 125`) and at the figure-eight's `Δ_sync = T/n` (not a whole number of ticks), at
+/// both widths and at a stretched tick. Control: a tick unclamped at an interval's end, one interval's ticks past its
+/// landing, reads one landing too many.
+mod ticks {
+    use kernel::driver::ticks::Ticks;
+    use validation::negative_control;
+
+    /// The figure-eight's period over 50, `T/n`, and the stretched tick of `T = 100`.
+    const EIGHT: f64 = 6.325_913_985_258_88 / 50.0;
+
+    /// Every interval to `landings` under `(delta, tau)`: its landing's tick, each offset into it up to past its end,
+    /// the clamp's or (`unclamped`) the raw sum, read back.
+    fn check<R: kernel::driver::wrapper::WrapperReal>(
+        delta: R,
+        tau: R,
+        landings: u32,
+        unclamped: bool,
+    ) {
+        let ticks = Ticks::new(delta, tau);
+        let mut last = 0;
+        for k in 0..landings {
+            let span = ticks.span(k);
+            assert!(span.hi > span.lo, "interval {k} holds no tick");
+            assert!(
+                k == 0 || span.lo > last,
+                "landing {k}'s tick is not after the last"
+            );
+            last = span.lo;
+            assert_eq!(ticks.landings(span.lo), k, "landing {k}'s own tick");
+            for off in [0, 1, span.hi - span.lo - 1, span.hi - span.lo, u32::MAX] {
+                let t = if unclamped {
+                    span.lo.saturating_add(off)
+                } else {
+                    span.inside(off)
+                };
+                assert_eq!(
+                    ticks.landings(t),
+                    k,
+                    "a tick {off} into interval {k} reads another interval"
+                );
+            }
+        }
+    }
+
+    fn all(unclamped: bool) {
+        check::<f32>(0.125, 0.001, 400, unclamped);
+        check::<f64>(0.125, 0.001, 400, unclamped);
+        check::<f32>(EIGHT as f32, 0.001, 500, unclamped);
+        check::<f64>(EIGHT, 0.001, 500, unclamped);
+        check::<f32>(0.125, (100.0 / 65535.0) as f32, 800, unclamped);
+        check::<f64>(0.125, 100.0 / 65535.0, 800, unclamped);
+    }
+
+    #[test]
+    fn ticks_stay_in_their_interval() {
+        // The default's integer form and the `T/n` grid's ceilings, each printed once.
+        let d = Ticks::<f32>::new(0.125, 0.001);
+        let e = Ticks::<f64>::new(EIGHT, 0.001);
+        println!(
+            "default: landing 1 at tick {}, 80 at {}; T/n: landing 1 at {}, 50 at {}",
+            d.landing(1),
+            d.landing(80),
+            e.landing(1),
+            e.landing(50)
+        );
+        all(false);
+    }
+
+    negative_control!(
+        ticks_stay_in_their_interval,
+        "an unclamped tick at an interval's end reads one landing too many",
+        expected = "reads another interval",
+        all(true)
     );
 }

@@ -83,6 +83,7 @@ fn distinct() -> SimState {
         budget_exhausted: true,
         floor_hits: next() as u32,
         cap_hits: next() as u32,
+        interval_capped: true,
         dE_reg_final: next(),
         dE_reg_max: next(),
         closure_min: next(),

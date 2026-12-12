@@ -1119,7 +1119,7 @@ fn derived_locals(field: &str) -> (String, String) {
         "let reference = probe(None);".to_owned(),
         "let s = &reference.s;".to_owned(),
     ];
-    if expr.contains("params") {
+    if expr.contains("params") || expr.contains("n_land") {
         locals.push("let params = &reference.params;".to_owned());
     }
     if expr.contains("masses") {
@@ -1128,10 +1128,16 @@ fn derived_locals(field: &str) -> (String, String) {
     if expr.contains(" n,") || expr.contains("ftle_ok") {
         locals.push("let n = tm_t_end_step(s.times);".to_owned());
     }
+    if expr.contains("n_land") || expr.contains("ftle_ok") {
+        if !expr.contains(" n,") && !expr.contains("ftle_ok") {
+            locals.push("let n = tm_t_end_step(s.times);".to_owned());
+        }
+        locals.push("let n_land = landings(n, SYNC_QUANTUM, params.dt_macro);".to_owned());
+    }
     if expr.contains("ftle_ok") {
         locals.push(
             "let ftle_ok = ftle_valid(\n        s.packed_a,\n        true,\n        n,\n        \
-             completed_renorms(n, params.n_renorm),\n        s.S,\n    );"
+             completed_renorms(n_land, params.n_renorm),\n        s.S,\n    );"
                 .to_owned(),
         );
     }

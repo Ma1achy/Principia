@@ -532,6 +532,9 @@ pub const DESCRIPTIONS: &[Description] = &[
         .unit("steps")
         .about("Steps at which the regularised entry size met its cap; saturated, it reads at least.")
         .search(&["cap"]),
+    d("ctx.sample.interval_capped", "Interval step cap hit?", EFFORT)
+        .about("Yes once an interval took the most steps allowed.")
+        .search(&["cap", "interval"]),
     d("ctx.sample.coll_floor", "Collision-test floor", EFFORT)
         .unit("code")
         .about("The floor the collision test used, as a code: 2^(code − 41), from 1.")

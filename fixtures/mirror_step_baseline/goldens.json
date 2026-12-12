@@ -47583,7 +47583,7 @@
     },
     {
       "decodes": "none",
-      "image_sha256": "015357a58b5a11ac83eed526ad5b4b7b8ce1753a164d160200c6b3cc92460086",
+      "image_sha256": "46c34e114557a6a55765ec2386370b50d5a5fbdc8040c2aa14672ac1b9700738",
       "kind": "golden",
       "name": "debug-views/accumulators-diffusion_slope"
     },
@@ -47643,7 +47643,7 @@
     },
     {
       "decodes": "none",
-      "image_sha256": "0be79c028e246cf5647f7329be3e460d70ec62606c03e54b421ac856f67cd97a",
+      "image_sha256": "a43a38a8b4874e04cda94854af799af59126943812145feccf88d32f14c5bd59",
       "kind": "golden",
       "name": "debug-views/generated-C_ty"
     },
@@ -47721,7 +47721,7 @@
     },
     {
       "decodes": "none",
-      "image_sha256": "d3e44732f4a913ac39e112355812e388aa7beabee94719cd48889f5d986f7939",
+      "image_sha256": "df937d1a83b4cc6c3bc48c6b51857bc804f24f13caef17a44e8ac7594399a68a",
       "kind": "golden",
       "name": "debug-views/generated-diffusion"
     },

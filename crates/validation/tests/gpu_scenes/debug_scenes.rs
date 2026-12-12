@@ -82,9 +82,8 @@ fn check_references(cases: &[DebugCase], scene_of: &dyn Fn(&'static DebugCase) -
 #[test]
 fn debug_scenes_render_their_references() {
     let cases = debug_cases().unwrap_or_else(|e| panic!("{e}"));
-    // 71 since TASK-M3-41 added the views of `budget_exhausted`, `floor_hits`, `cap_hits`, `dE_reg_final` and
-    // `dE_reg_max`; 72 since TASK-M7-35 added `I_max`'s.
-    assert_eq!(cases.len(), 72);
+    // One case per debug view but the structural ones, and the extra cases: 73 with `interval_capped`'s view.
+    assert_eq!(cases.len(), 73);
     for c in cases {
         let by_name = scene(&c.name).unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(by_name.name, c.name, "`{}` names another scene", c.name);
@@ -95,7 +94,7 @@ fn debug_scenes_render_their_references() {
 negative_control!(
     debug_scenes_render_their_references,
     "every case rendered at the next nudge",
-    expected = "`accumulators-drift_max_vs_final`'s render differs from its reference",
+    expected = "`accumulators-diffusion_slope`'s render differs from its reference",
     {
         let cases: Vec<DebugCase> = debug_cases()
             .unwrap_or_else(|e| panic!("{e}"))

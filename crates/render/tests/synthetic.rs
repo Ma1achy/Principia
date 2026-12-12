@@ -27,10 +27,10 @@ fn grid() -> Grid {
 
 fn context(grid: Grid) -> Context {
     Context {
-        dt_macro: 0.01,
+        dt_macro: 0.001,
         delta_0: 1e-6,
-        n_renorm: 16,
-        horizon_steps: 1000,
+        n_renorm: 2,
+        horizon_steps: 10_000,
         z: [0.5, -0.25, 0.125, 1.0, 2.0, -3.0, 0.75, 0.0625],
         grid,
         chart_id: 7,
@@ -884,11 +884,19 @@ fn steps_n(grid: Grid, i: u32) -> u32 {
     (i / (grid.e + 1)) % 4
 }
 
-/// A set where sample `i` has `t_end_step`, the `n` of the diffusion slope, [`steps_n`], or `n` for every sample.
+/// The tick of `n` landings at the context's tick 0.001, 125 ticks a landing: the landing's own tick, but `n = 1` at
+/// the last tick before landing 2, the boundary of `n ≥ 2` from below.
+fn landing_tick(n: u32) -> u32 {
+    n * 125 + if n == 1 { 124 } else { 0 }
+}
+
+/// A set where sample `i` has `t_end_step` the [`landing_tick`] of the `n` of the diffusion slope, [`steps_n`], or of
+/// `n` for every sample.
 fn steps_set(grid: Grid, n: Option<u32>) -> Synthetic {
     let mut set = Synthetic::flat(grid, 0);
     for i in 0..grid.sample_count() {
-        set.sample(i).times(n.unwrap_or(steps_n(grid, i)), 0);
+        set.sample(i)
+            .times(landing_tick(n.unwrap_or(steps_n(grid, i))), 0);
     }
     set
 }

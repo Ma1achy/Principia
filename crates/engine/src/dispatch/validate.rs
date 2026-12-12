@@ -51,7 +51,9 @@ use core::fmt;
 use kernel::detect::collision::CollisionRadius;
 use kernel::driver::nsub_table::{thresholds, NsubTableError};
 use kernel::driver::wrapper::WrapperUniforms;
-use ledger::constants::{DELTA_SYNC, G, HORIZON_STEPS_MAX, M_TOTAL, T_HORIZON_MAX};
+use ledger::constants::{
+    DELTA_SYNC, DISPATCH_CHUNK_SUBSTEPS, G, HORIZON_STEPS_MAX, M_TOTAL, T_HORIZON_MAX,
+};
 
 use crate::contract::sim_uniforms::{horizon_steps, SimUniforms};
 
@@ -157,6 +159,21 @@ pub enum DispatchError {
         /// The `N_max` carried.
         n_max: u32,
     },
+    /// Under `none`, `Δ_sync` is not a whole number of `dt_step` blocks.
+    NoneBlocks {
+        /// `Δ_sync`.
+        delta_sync: f64,
+        /// `dt_step`.
+        dt_step: f64,
+    },
+    /// Under `none`, an interval's most steps, `M × N_max`, are above the interval step cap, so it could be landed
+    /// early.
+    NoneInterval {
+        /// `M = Δ_sync/dt_step`.
+        blocks: u32,
+        /// The `N_max` carried.
+        n_max: u32,
+    },
 }
 
 impl fmt::Display for DispatchError {
@@ -257,6 +274,19 @@ impl fmt::Display for DispatchError {
                 "horizon_steps × N_max = {horizon_steps} × {n_max} is above 2^32 − 1, which the exact \
                  total_substeps u32 cannot hold"
             ),
+            Self::NoneBlocks {
+                delta_sync,
+                dt_step,
+            } => write!(
+                f,
+                "delta_sync {delta_sync} is refused under none: it is not a whole number of dt_step {dt_step} blocks"
+            ),
+            Self::NoneInterval { blocks, n_max } => write!(
+                f,
+                "N_max {n_max} is refused under none: an interval's {blocks} × {n_max} steps are above the interval \
+                 step cap, {}",
+                DISPATCH_CHUNK_SUBSTEPS.number()
+            ),
         }
     }
 }
@@ -319,6 +349,29 @@ impl Validated {
     pub fn collision_radius(&self) -> CollisionRadius {
         CollisionRadius::from_r_coll(self.uniforms.r_coll)
     }
+}
+
+/// `none`'s interval (docs/design/principia_one_march.md, "The regulariser, the outer box"): `Δ_sync` a whole number
+/// `M` of `dt_step` blocks, to within `10⁻⁹` of a block, and `M × N_max` at most the interval step cap, so `none` never
+/// lands an interval early. Returns `M`.
+pub fn check_none_interval(
+    delta_sync: f64,
+    dt_step: f64,
+    n_max: u32,
+) -> Result<u32, DispatchError> {
+    let ratio = delta_sync / dt_step;
+    let blocks = ratio.round();
+    if !(ratio.is_finite() && blocks >= 1.0 && (ratio - blocks).abs() <= 1e-9 * blocks) {
+        return Err(DispatchError::NoneBlocks {
+            delta_sync,
+            dt_step,
+        });
+    }
+    let blocks = blocks as u32;
+    if u64::from(blocks) * u64::from(n_max) > DISPATCH_CHUNK_SUBSTEPS.number() as u64 {
+        return Err(DispatchError::NoneInterval { blocks, n_max });
+    }
+    Ok(blocks)
 }
 
 /// The joint bound `horizon_steps × N_max ≤ 2³² − 1` (Part 5; payload §8), in exact integer arithmetic.

@@ -34,11 +34,12 @@ use validation::gpu::{BindingKind, GpuHarness};
 use validation::negative_control;
 
 /// A test entry: shades sample 0 at the pixel, with `ensemble_spread` 0.25, unit masses and fixed read params
-/// (`dt_macro` 0.01, `delta_0` 1e-6, `n_renorm` 16, `horizon_steps` 1000), and returns the colour's bits.
+/// (the tick `dt_macro` 0.001, `delta_0` 1e-6, `n_renorm` 2 landings, `horizon_steps` 10000), and returns the colour's
+/// bits.
 const ENTRY: &str = r"
 @fragment
 fn t_stain(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<u32> {
-    let rgb = shade_sample(0u, pos.xy, 0.25, vec3<f32>(1.0, 1.0, 1.0), ReadParams(0.01, 1e-6, 16u, 1000u));
+    let rgb = shade_sample(0u, pos.xy, 0.25, vec3<f32>(1.0, 1.0, 1.0), ReadParams(0.001, 1e-6, 2u, 10000u));
     return vec4<u32>(bitcast<vec3<u32>>(rgb), 0u);
 }
 ";
@@ -794,8 +795,8 @@ fn layout(tier: Tier) -> Vec<(String, u32, u32)> {
     out
 }
 
-/// One stored sample at `tier`: `S = 2`, `t_end_step = 100`, state escape, and a shadow `delta_0` from the state, so
-/// `ftle = (S + ln(δ/δ₀))/(n·dt) = 2/(100 · 0.01)` (payload §5).
+/// One stored sample at `tier`: `S = 2`, `t_end_step = 1000` (8 landings, 4 renormalisations), state escape, and a
+/// shadow `delta_0` from the state, so `ftle = (S + ln(δ/δ₀))/(n·τ) = 2/(1000 · 0.001)` (payload §5).
 fn stored(tier: Tier) -> Vec<u32> {
     let l = layout(tier);
     let size = l.last().map_or(0, |m| m.2) as usize / 4;
@@ -807,7 +808,7 @@ fn stored(tier: Tier) -> Vec<u32> {
             .expect(m)
     };
     words[at("S")] = 2.0f32.to_bits();
-    words[at("times")] = 100;
+    words[at("times")] = 1000;
     if tier.has_ftle {
         words[at("r_sh")] = 1e-6f32.to_bits();
     }
@@ -2821,11 +2822,12 @@ mod assemble_graph {
         g
     }
 
-    /// Our own entry: shades sample 0 with ensemble spread 0.25, unit masses, dt 0.01, δ₀ 1e-6, n_renorm 16, horizon 1000.
+    /// Our own entry: shades sample 0 with ensemble spread 0.25, unit masses, the tick 0.001, δ₀ 1e-6, n_renorm 2
+    /// landings, horizon 10000.
     const ENTRY: &str = r"
     @fragment
     fn qa_entry(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<u32> {
-        let rgb = shade_sample(0u, pos.xy, 0.25, vec3<f32>(1.0, 1.0, 1.0), ReadParams(0.01, 1e-6, 16u, 1000u));
+        let rgb = shade_sample(0u, pos.xy, 0.25, vec3<f32>(1.0, 1.0, 1.0), ReadParams(0.001, 1e-6, 2u, 10000u));
         return vec4<u32>(bitcast<vec3<u32>>(rgb), 0u);
     }
     ";
@@ -2848,14 +2850,15 @@ mod assemble_graph {
         )
     }
 
-    /// One stored sample: `S` = 2, `t_end_step` = 100, shadow offset δ = 1e-6 = δ₀ when the shadow is stored, else zero.
+    /// One stored sample: `S` = 2, `t_end_step` = 1000 (8 landings), shadow offset δ = 1e-6 = δ₀ when the shadow is
+    /// stored, else zero.
     /// Payload §5: ftle = (S + ln(δ/δ₀)) / (n·dt) = 2 / (100 · 0.01) = 2.
     fn stored_sample(tier: Tier) -> Vec<u32> {
         let (layout, size) = stored_layout(tier);
         let mut w = vec![0u32; size as usize / 4];
         let at = |m: &str| layout.iter().find(|x| x.0 == m).expect(m).1 as usize / 4;
         w[at("S")] = 2.0f32.to_bits();
-        w[at("times")] = 100;
+        w[at("times")] = 1000;
         if tier.has_ftle {
             w[at("r_sh")] = 1e-6f32.to_bits();
         }

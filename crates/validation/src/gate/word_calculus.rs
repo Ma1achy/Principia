@@ -66,7 +66,8 @@ use ledger::constants::{R_COLL, T_HORIZON_DEFAULT};
 use super::ablation::latent_slice;
 use super::report::Verdict;
 use super::{MeasurementConfig, MeasurementControl, MeasurementGate};
-use crate::ground_truth::DefaultOccupant;
+use crate::ground_truth::{tiers, DefaultOccupant};
+use crate::{import, reversibility};
 
 // ── The gallery ────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -734,6 +735,102 @@ pub fn gallery_starts(orbits: &[Orbit]) -> Vec<Start> {
         .collect()
 }
 
+// ── The validation fixtures ────────────────────────────────────────────────────────────────────────────────────────
+
+/// The ground-truth set's starts beside the gallery, each in its source's units: the figure-eight, Lagrange's
+/// equilateral and Euler's collinear relative equilibria, Burrau's problem (`fixtures/ground_truth/fixtures.json`) and
+/// the free-fall orbits (`fixtures/ground_truth/free_fall/`).
+///
+/// The plan is unclear here (which fixtures are "the validation fixtures"); chose the gallery and these, because they
+/// are the repository's fixtures with published starts; the conservation tier is the figure-eight's own run.
+pub fn fixture_sources(root: &Path) -> Result<Vec<import::Start>, String> {
+    let rigid = |name: &str, citation: &str, ic: Ic<f64>| import::Start {
+        name: name.into(),
+        citation: citation.into(),
+        g: 1.0,
+        m: ic.m,
+        r: ic.r,
+        v: std::array::from_fn(|i| ic.p[i].map(|p| p / ic.m[i])),
+    };
+    let mut out = vec![
+        tiers::figure_eight(),
+        rigid(
+            "lagrange_equilateral",
+            "Lagrange 1772",
+            tiers::lagrange(LAGRANGE_MASSES).start,
+        ),
+        rigid("euler_collinear", "Euler 1767", tiers::euler().start),
+        tiers::burrau(),
+    ];
+    for o in reversibility::orbits(root)? {
+        let s = o.start()?;
+        out.push(import::Start {
+            name: o.name.clone(),
+            citation: "Hristov, Hristova, Dmitrasinovic & Tanikawa 2024".into(),
+            g: 1.0,
+            m: s.m,
+            r: s.r,
+            v: std::array::from_fn(|i| s.p[i].map(|p| p / s.m[i])),
+        });
+    }
+    Ok(out)
+}
+
+/// The masses of `fixtures/ground_truth/fixtures.json`'s `lagrange_equilateral`.
+pub const LAGRANGE_MASSES: [f64; 3] = [0.2, 0.3, 0.5];
+
+/// How a published start is taken to the pixel gauge: [`pixel_gauge`], or a control's faulty rescale.
+pub type Gauge = fn(&import::Start) -> Result<Ic<f64>, String>;
+
+/// `s` in the pixel gauge, the gallery's ([`start`]): `G = 1` and `Σmᵢ = 1` ([`import::unit_state`]), the centre of
+/// mass at rest at the origin, then `I = 1` (lengths `·k`, velocities `/√k`, `k = I^{−1/2}`).
+///
+/// The plan is unclear here (how a fixture enters the march); chose this rescale over encoding to `z` and decoding,
+/// because Euler's solution sits on the `α = 0` pole, where the encode clamps (it enters Path B), and one route keeps the
+/// seven comparable.
+pub fn pixel_gauge(s: &import::Start) -> Result<Ic<f64>, String> {
+    let x = import::unit_state(s)?;
+    let com = [0, 1].map(|k| x.m[0] * x.r[0][k] + x.m[1] * x.r[1][k] + x.m[2] * x.r[2][k]);
+    let mom = [0, 1].map(|k| x.p[0][k] + x.p[1][k] + x.p[2][k]);
+    let r = x.r.map(|ri| [ri[0] - com[0], ri[1] - com[1]]);
+    let p: [[f64; 2]; 3] = std::array::from_fn(|i| [0, 1].map(|k| x.p[i][k] - x.m[i] * mom[k]));
+    let inertia: f64 = (0..3)
+        .map(|i| x.m[i] * (r[i][0] * r[i][0] + r[i][1] * r[i][1]))
+        .sum();
+    if !(inertia > 0.0 && inertia.is_finite()) {
+        return Err(format!("{}: no extent to scale", s.name));
+    }
+    let k = inertia.sqrt().recip();
+    let root_k = k.sqrt();
+    Ok(Ic {
+        m: x.m,
+        r: r.map(|ri| ri.map(|c| c * k)),
+        p: p.map(|pi| pi.map(|c| c / root_k)),
+    })
+}
+
+/// The scale-free invariants of a start: `E·R/(G·M²)` and `L_z/(M·√(G·M·R))`, `R = √(I/M)`, which any rescale of
+/// `G`, masses, lengths and times leaves as they are.
+pub fn scale_free(g: f64, m: [f64; 3], r: [[f64; 2]; 3], v: [[f64; 2]; 3]) -> [f64; 2] {
+    let total = m[0] + m[1] + m[2];
+    let i = import::invariants(g, m, r, v);
+    [
+        i.e * i.hyper / (g * total * total),
+        i.lz / (total * (g * total * i.hyper).sqrt()),
+    ]
+}
+
+/// The fixtures' starts at f32 under `gauge`, with their names.
+pub fn fixture_starts(
+    sources: &[import::Start],
+    gauge: Gauge,
+) -> Result<Vec<(String, Start)>, String> {
+    sources
+        .iter()
+        .map(|s| Ok((s.name.clone(), Some((narrow(&gauge(s)?), None)))))
+        .collect()
+}
+
 /// The control population that must read every word truncated: tight binaries, pair (0, 1), each turning more than
 /// enough times to pass the cap over [`SPIN_HORIZON`], the third body at rest one length away. Masses `1/3`, `G = 1`.
 pub fn spinning_binaries() -> Vec<Start> {
@@ -817,11 +914,13 @@ fn tally_row(name: &str, t: &Tally) -> String {
     )
 }
 
+/// The outcome classes by `state`, 0 to 4.
+const STATES: [&str; 5] = ["escape", "bounded", "collision", "running", "sim_failed"];
+
 /// The report's tables over the named populations.
 pub fn report(populations: &[(String, Tally)]) -> String {
-    const STATES: [&str; 5] = ["escape", "bounded", "collision", "running", "sim_failed"];
     let mut s = format!(
-        "Proposed threshold (REQ-PAY-083): a truncated fraction of marched samples at most {PROPOSED_RATE} on every \
+        "Proposed threshold: a truncated fraction of marched samples at most {PROPOSED_RATE} on every \
          population. Rates measured at the production horizon T = {}, the default occupant at f32.\n\n\
          | population | samples | undecoded | settled at t = 0 | marched | truncated | rate | 95% Wilson | vs proposed |\n\
          |---|---|---|---|---|---|---|---|---|\n",
@@ -894,8 +993,9 @@ pub fn reference_tallies(root: &Path, n: usize) -> Result<Vec<(String, Tally)>, 
         .collect()
 }
 
-/// `--propose`: the rate over the gallery at the production horizon, the reference charts at [`PROPOSE_RASTER`] and the
-/// survey, against [`PROPOSED_RATE`], and whether 76 symbols suffice under it. Asserts nothing.
+/// `--propose`: the rate over the gallery and the ground-truth fixtures at the production horizon, the reference
+/// charts at [`PROPOSE_RASTER`] and the survey, against [`PROPOSED_RATE`], whether 76 symbols suffice under it, and
+/// each fixture's outcome and word. Asserts nothing.
 pub fn propose(root: &Path) -> Result<String, String> {
     let (u, radius) = production_key()?;
     let march = read_word::<DefaultOccupant, f32>;
@@ -909,6 +1009,15 @@ pub fn propose(root: &Path) -> Result<String, String> {
             sentinel,
         ),
     )];
+    let fixtures = fixture_starts(&fixture_sources(root)?, pixel_gauge)?;
+    let starts: Vec<Start> = fixtures.iter().map(|(_, s)| *s).collect();
+    populations.push((
+        format!(
+            "ground-truth fixtures to T = {}",
+            T_HORIZON_DEFAULT.number()
+        ),
+        tally(&starts, &u, radius, march, sentinel),
+    ));
     populations.extend(reference_tallies(root, PROPOSE_RASTER)?);
     populations.push((
         format!("survey, {SURVEY_SAMPLES} latent points"),
@@ -916,11 +1025,47 @@ pub fn propose(root: &Path) -> Result<String, String> {
     ));
     let suffice = populations.iter().all(|(_, t)| t.rate() <= PROPOSED_RATE);
     Ok(format!(
-        "# {WORD_TRUNCATION}: --propose\n\n{}\n76 symbols suffice under the proposed threshold: {}. A measurement: the \
-         threshold is the owner's to confirm (REQ-PAY-083); nothing here passes or fails on the rate.\n",
+        "# {WORD_TRUNCATION}: --propose\n\n{}\n{}\n76 symbols suffice under the proposed threshold: {}. A measurement: the \
+         threshold is the owner's to confirm; nothing here passes or fails on the rate.\n",
         report(&populations),
+        fixture_table(&fixtures, &u, radius),
         if suffice { "yes" } else { "no" }
     ))
+}
+
+/// Each ground-truth fixture's march at the production horizon: how it ended and its word.
+fn fixture_table(
+    fixtures: &[(String, Start)],
+    u: &WrapperUniforms<f32>,
+    radius: CollisionRadius,
+) -> String {
+    let mut s = "### The ground-truth fixtures, one by one\n\n| fixture | outcome | t_end_step | length | truncated | word |\n\
+                 |---|---|---|---|---|---|\n"
+        .to_owned();
+    for (name, start) in fixtures {
+        let Some((ic, degenerate)) = start else {
+            s += &format!("| {name} | undecoded | - | - | - | - |\n");
+            continue;
+        };
+        if t0(ic, *degenerate, &radius).state != STATE_RUNNING {
+            s += &format!("| {name} | settled at t = 0 | - | - | - | - |\n");
+            continue;
+        }
+        let run = read_word::<DefaultOccupant, f32>(ic, u, radius);
+        s += &format!(
+            "| {name} | {} | {} | {} | {} | {} |\n",
+            STATES[(run.state as usize).min(4)],
+            run.steps,
+            if run.truncated() {
+                "127".to_owned()
+            } else {
+                fgw_length_raw(run.word).to_string()
+            },
+            if run.truncated() { "yes" } else { "no" },
+            letters(&run.symbols())
+        );
+    }
+    s
 }
 
 // ── The gate ───────────────────────────────────────────────────────────────────────────────────────────────────────

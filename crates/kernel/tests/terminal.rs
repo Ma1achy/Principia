@@ -1445,7 +1445,8 @@ impl<R: P> Cadence<R> for PastEscape<R> {
 }
 
 const DT: f64 = 0.05;
-const N_RENORM: u32 = 1000;
+/// In landings: 400 landings of `Δ_sync = 1/8` are 1000 macro-steps of `DT`.
+const N_RENORM: u32 = 400;
 
 fn params() -> BenettinParams<f64> {
     BenettinParams {
@@ -1511,20 +1512,25 @@ fn check_freeze(read: Read, latched: bool) {
         let d: f64 = (by_hand(&stored) * t_esc as f64 * DT) - stored.S;
         d
     };
-    let renorms = completed_renorms(t_esc, N_RENORM);
+    let tick = |k: u32| kernel::payload::landing_tick(k, kernel::payload::SYNC_QUANTUM, DT as f32);
+    let renorms = completed_renorms(
+        kernel::payload::landings(t_esc, kernel::payload::SYNC_QUANTUM, DT as f32),
+        N_RENORM,
+    );
+    let last = tick(renorms * N_RENORM);
     println!(
         "escape_freezes_accumulators: escape at step {t_esc} (t = {:.2}), {renorms} renormalisations, {} steps past \
          the last; S = {:.6}, partial ln(δ/δ₀) = {partial:.6}",
         t_esc as f64 * DT,
-        t_esc % N_RENORM,
+        t_esc - last,
         stored.S
     );
     assert!(
-        renorms >= 1 && !t_esc.is_multiple_of(N_RENORM) && partial.abs() >= 0.01,
+        renorms >= 1 && t_esc != last && partial.abs() >= 0.01,
         "the fixture does not fire off a renormalisation boundary after one, with a clearly nonzero partial interval"
     );
     // `S` advanced while the sample ran: it differs between the first renormalisation and the escape.
-    let (early, _) = ftle_run(N_RENORM + 1, false);
+    let (early, _) = ftle_run(tick(N_RENORM) + 1, false);
     assert_eq!(sd_state(early.packed_a), STATE_BOUNDED);
     assert!(
         early.S != 0.0 && early.S != stored.S,

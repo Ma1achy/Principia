@@ -100,33 +100,34 @@ fn probe(alter: Option<&str>) -> Probe {
         15,
     );
     s.budget_bits = insert(s.budget_bits, pick(alter, "cap_hits", 16384, 16385), 16, 15);
+    s.budget_bits = insert(s.budget_bits, pick(alter, "interval_capped", 1, 0), 31, 1);
     s.dE_reg = insert(
         s.dE_reg,
-        u32::from(f32_to_log16(pick(alter, "dE_reg_final", 6.75, 7.0))),
+        u32::from(f32_to_log16(pick(alter, "dE_reg_final", 7.0, 7.25))),
         0,
         16,
     );
     s.dE_reg = insert(
         s.dE_reg,
-        u32::from(f32_to_log16(pick(alter, "dE_reg_max", 7.0, 7.25))),
+        u32::from(f32_to_log16(pick(alter, "dE_reg_max", 7.25, 7.5))),
         16,
         16,
     );
     s.times = insert(s.times, pick(alter, "t_end_step", 32768, 32769), 0, 16);
     s.times = insert(s.times, pick(alter, "t_dmin_step", 32768, 32769), 16, 16);
     s.coll_floor_bits = insert(s.coll_floor_bits, pick(alter, "coll_floor", 73, 74), 0, 8);
-    ic.m0 = pick(alter, "m0", 9.25, 9.5);
-    ic.m1 = pick(alter, "m1", 9.5, 9.75);
-    ic.m2 = pick(alter, "m2", 9.75, 10.0);
-    ic.q_mass = pick(alter, "q_mass", 10.0, 10.25);
-    ic.rho_mag = pick(alter, "rho_mag", 10.25, 10.5);
-    ic.lambda_mag = pick(alter, "lambda_mag", 10.5, 10.75);
-    ic.rho_ratio = pick(alter, "rho_ratio", 10.75, 11.0);
-    ic.rho_angle = pick(alter, "rho_angle", 11.0, 11.25);
-    ic.K_0 = pick(alter, "K_0", 11.25, 11.5);
-    ic.V_0 = pick(alter, "V_0", 11.5, 11.75);
-    ic.virial_ratio = pick(alter, "virial_ratio", 11.75, 12.0);
-    ic.r_min_pair_0 = pick(alter, "r_min_pair_0", 12.0, 12.25);
+    ic.m0 = pick(alter, "m0", 9.5, 9.75);
+    ic.m1 = pick(alter, "m1", 9.75, 10.0);
+    ic.m2 = pick(alter, "m2", 10.0, 10.25);
+    ic.q_mass = pick(alter, "q_mass", 10.25, 10.5);
+    ic.rho_mag = pick(alter, "rho_mag", 10.5, 10.75);
+    ic.lambda_mag = pick(alter, "lambda_mag", 10.75, 11.0);
+    ic.rho_ratio = pick(alter, "rho_ratio", 11.0, 11.25);
+    ic.rho_angle = pick(alter, "rho_angle", 11.25, 11.5);
+    ic.K_0 = pick(alter, "K_0", 11.5, 11.75);
+    ic.V_0 = pick(alter, "V_0", 11.75, 12.0);
+    ic.virial_ratio = pick(alter, "virial_ratio", 12.0, 12.25);
+    ic.r_min_pair_0 = pick(alter, "r_min_pair_0", 12.25, 12.5);
     word[3] = insert(word[3], pick(alter, "payload", 16777216, 16777217), 0, 25);
     word[3] = insert(word[3], pick(alter, "length", 38, 39), 25, 7);
     let params = ReadParams {
@@ -735,12 +736,34 @@ negative_control!(
     check_cap_hits(&probe(Some("cap_hits")))
 );
 
+/// `interval_capped`, read through the Rust twin of its view's accessor, is the value the probe stored.
+fn check_interval_capped(p: &Probe) {
+    let read = read(p);
+    expect(
+        read.interval_capped,
+        true,
+        "`interval_capped` does not read back the value stored",
+    );
+}
+
+#[test]
+fn catalogue_view_interval_capped() {
+    check_interval_capped(&probe(None));
+}
+
+negative_control!(
+    catalogue_view_interval_capped,
+    "a probe storing another `interval_capped` reads another `interval_capped`",
+    expected = "does not read back the value stored",
+    check_interval_capped(&probe(Some("interval_capped")))
+);
+
 /// `dE_reg_final`, read through the Rust twin of its view's accessor, is the value the probe stored.
 fn check_de_reg_final(p: &Probe) {
     let read = read(p);
     expect(
         read.dE_reg_final.to_bits(),
-        6.75_f32.to_bits(),
+        7.0_f32.to_bits(),
         "`dE_reg_final` does not read back the value stored",
     );
 }
@@ -762,7 +785,7 @@ fn check_de_reg_max(p: &Probe) {
     let read = read(p);
     expect(
         read.dE_reg_max.to_bits(),
-        7.0_f32.to_bits(),
+        7.25_f32.to_bits(),
         "`dE_reg_max` does not read back the value stored",
     );
 }
@@ -852,11 +875,12 @@ fn check_ftle(p: &Probe) {
     let s = &reference.s;
     let params = &reference.params;
     let n = tm_t_end_step(s.times);
+    let n_land = landings(n, SYNC_QUANTUM, params.dt_macro);
     let ftle_ok = ftle_valid(
         s.packed_a,
         true,
         n,
-        completed_renorms(n, params.n_renorm),
+        completed_renorms(n_land, params.n_renorm),
         s.S,
     );
     let delta = benettin_delta(s.r, s.p, s.r_sh, s.p_sh);
@@ -998,7 +1022,8 @@ fn check_diffusion(p: &Probe) {
     let s = &reference.s;
     let params = &reference.params;
     let n = tm_t_end_step(s.times);
-    let expected: f32 = diffusion_slope(s.C_ty, n, params.dt_macro);
+    let n_land = landings(n, SYNC_QUANTUM, params.dt_macro);
+    let expected: f32 = diffusion_slope(s.C_ty, n_land, SYNC_QUANTUM);
     expect(
         read.diffusion.to_bits(),
         expected.to_bits(),
@@ -1049,7 +1074,7 @@ fn check_m0(p: &Probe) {
     let ic = &p.ic;
     expect(
         ic.m0.to_bits(),
-        9.25_f32.to_bits(),
+        9.5_f32.to_bits(),
         "`m0` does not read back the value stored",
     );
 }
@@ -1071,7 +1096,7 @@ fn check_m1(p: &Probe) {
     let ic = &p.ic;
     expect(
         ic.m1.to_bits(),
-        9.5_f32.to_bits(),
+        9.75_f32.to_bits(),
         "`m1` does not read back the value stored",
     );
 }
@@ -1093,7 +1118,7 @@ fn check_m2(p: &Probe) {
     let ic = &p.ic;
     expect(
         ic.m2.to_bits(),
-        9.75_f32.to_bits(),
+        10.0_f32.to_bits(),
         "`m2` does not read back the value stored",
     );
 }
@@ -1115,7 +1140,7 @@ fn check_q_mass(p: &Probe) {
     let ic = &p.ic;
     expect(
         ic.q_mass.to_bits(),
-        10.0_f32.to_bits(),
+        10.25_f32.to_bits(),
         "`q_mass` does not read back the value stored",
     );
 }
@@ -1137,7 +1162,7 @@ fn check_rho_mag(p: &Probe) {
     let ic = &p.ic;
     expect(
         ic.rho_mag.to_bits(),
-        10.25_f32.to_bits(),
+        10.5_f32.to_bits(),
         "`rho_mag` does not read back the value stored",
     );
 }
@@ -1159,7 +1184,7 @@ fn check_lambda_mag(p: &Probe) {
     let ic = &p.ic;
     expect(
         ic.lambda_mag.to_bits(),
-        10.5_f32.to_bits(),
+        10.75_f32.to_bits(),
         "`lambda_mag` does not read back the value stored",
     );
 }
@@ -1181,7 +1206,7 @@ fn check_rho_ratio(p: &Probe) {
     let ic = &p.ic;
     expect(
         ic.rho_ratio.to_bits(),
-        10.75_f32.to_bits(),
+        11.0_f32.to_bits(),
         "`rho_ratio` does not read back the value stored",
     );
 }
@@ -1203,7 +1228,7 @@ fn check_rho_angle(p: &Probe) {
     let ic = &p.ic;
     expect(
         ic.rho_angle.to_bits(),
-        11.0_f32.to_bits(),
+        11.25_f32.to_bits(),
         "`rho_angle` does not read back the value stored",
     );
 }
@@ -1225,7 +1250,7 @@ fn check_k_0(p: &Probe) {
     let ic = &p.ic;
     expect(
         ic.K_0.to_bits(),
-        11.25_f32.to_bits(),
+        11.5_f32.to_bits(),
         "`K_0` does not read back the value stored",
     );
 }
@@ -1247,7 +1272,7 @@ fn check_v_0(p: &Probe) {
     let ic = &p.ic;
     expect(
         ic.V_0.to_bits(),
-        11.5_f32.to_bits(),
+        11.75_f32.to_bits(),
         "`V_0` does not read back the value stored",
     );
 }
@@ -1269,7 +1294,7 @@ fn check_virial_ratio(p: &Probe) {
     let ic = &p.ic;
     expect(
         ic.virial_ratio.to_bits(),
-        11.75_f32.to_bits(),
+        12.0_f32.to_bits(),
         "`virial_ratio` does not read back the value stored",
     );
 }
@@ -1291,7 +1316,7 @@ fn check_r_min_pair_0(p: &Probe) {
     let ic = &p.ic;
     expect(
         ic.r_min_pair_0.to_bits(),
-        12.0_f32.to_bits(),
+        12.25_f32.to_bits(),
         "`r_min_pair_0` does not read back the value stored",
     );
 }

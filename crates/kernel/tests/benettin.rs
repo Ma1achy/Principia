@@ -512,7 +512,7 @@ impl<R: WrapperReal> CoMarch<R> for Reference<'_, R> {
     fn after_macro<A: Advance>(
         &mut self,
         _start: &State<R>,
-        end: &State<R>,
+        _end: &State<R>,
         t_now: u32,
         params: &AdvanceParams<R>,
         taken: u32,
@@ -531,6 +531,10 @@ impl<R: WrapperReal> CoMarch<R> for Reference<'_, R> {
         assert_eq!(out.substeps, taken);
         self.shadow = out.state;
         self.geom = out.geom;
+    }
+
+    /// At every `n_renorm`-th landing, the renormalisation at the landing's state.
+    fn on_landing(&mut self, end: &State<R>) {
         self.since += 1;
         if self.since == self.params.n_renorm {
             self.since = 0;
@@ -627,6 +631,10 @@ where
                 *at = 0;
             }
             self.co.base_log.borrow_mut().clear();
+        }
+
+        fn on_landing(&mut self, end: &State<R>) {
+            self.co.on_landing(end);
         }
     }
     let mut cadence = Both {
@@ -842,12 +850,13 @@ fn benettin_ftle() {
     let orbit = burrau();
     let (ic, key) = setup::<f32>(&orbit, 0.25);
     let dt = key.dt_macro;
+    // `n_renorm` in landings: 250 macro-steps are 2.
     for (horizon, n_renorm, valid) in [
-        (0, 100, false),
-        (250, 251, false),
+        (0, 1, false),
+        (250, 3, false),
         (250, 0, false),
-        (250, 250, true),
-        (250, 100, true),
+        (250, 2, true),
+        (250, 1, true),
     ] {
         let key = WrapperUniforms {
             horizon_steps: horizon,
@@ -879,7 +888,10 @@ fn benettin_ftle() {
             "horizon {horizon}, n_renorm {n_renorm}: {mine}"
         );
         assert_eq!(mine.to_bits(), read.ftle.to_bits());
-        assert_eq!(completed_renorms(horizon, n_renorm) > 0, valid);
+        assert_eq!(
+            completed_renorms(horizon / macros_per_landing(1e-3), n_renorm) > 0,
+            valid
+        );
         // A failed sample reads NaN whatever its renormalisations.
         let failed = SimStateFTLEOf {
             packed_a: set_state(s.packed_a, STATE_SIM_FAILED),
@@ -930,6 +942,10 @@ impl<F: ShadowForm> CoMarch<f64> for FullMacro<F> {
         self.0
             .after_macro::<A>(start, end, t_now, params, params.n_sub);
     }
+
+    fn on_landing(&mut self, end: &State<f64>) {
+        self.0.on_landing(end);
+    }
 }
 
 /// A close circular pair, so the substep law takes `N_sub = 3` throughout (`d = 0.03`, `(0.05/0.03)^1.5 ≈ 2.15`), and
@@ -946,12 +962,13 @@ fn close_pair() -> Ic<f64> {
 /// The run of the close pair with the sample stopped after `stop` substeps (`N_sub = 3`, so 4 stops part-way through the
 /// second macro-step and 6 at its end), `n_renorm = 2`, its shadow in the form `F`: the substeps the sample took, the
 /// shadow's, and `S`; `full` hands the shadow the whole macro-step ([`FullMacro`]).
-fn lockstep<F: ShadowForm>(stop: u32, full: bool) -> (u32, u32, f64) {
+fn lockstep<F: ShadowForm>(stop: u32, full: bool, horizon_steps: u32) -> (u32, u32, f64) {
     let ic = close_pair();
-    let key = sim_key::<f64>(1.0);
+    let mut key = sim_key::<f64>(1.0);
+    key.horizon_steps = horizon_steps;
     let params = BenettinParams {
         delta_0: 1e-6,
-        n_renorm: 2,
+        n_renorm: 1,
     };
     let mut base = StopAfter {
         inner: WrapperCadence::new(&ic.m, &ic.r, &ic.p),
@@ -996,25 +1013,39 @@ impl<F: ShadowForm> CoMarch<f64> for FullMacroOr<F> {
             Self::Full(f) => f.after_macro::<A>(start, end, t_now, params, taken),
         }
     }
+
+    fn on_landing(&mut self, end: &State<f64>) {
+        match self {
+            Self::Kernel(b) => b.on_landing(end),
+            Self::Full(f) => f.on_landing(end),
+        }
+    }
 }
 
+/// The renormalisation is at the first landing (`n_renorm = 1`), the end of the macro-step that completes it: one
+/// substep short of it, `done` cuts that macro-step and no renormalisation is counted; one past it, the landing
+/// renormalised.
 fn check_lockstep_in<F: ShadowForm>(form: &str, full: bool) {
-    let (taken, shadow, s) = lockstep::<F>(4, full);
-    assert_eq!(taken, 4, "{form}");
+    let horizon = sim_key::<f64>(1.0).horizon_steps;
+    let (landing, _, _) = lockstep::<F>(u32::MAX, full, macros_per_landing(1e-3));
+    let (taken, shadow, s) = lockstep::<F>(landing - 1, full, horizon);
+    assert_eq!(taken, landing - 1, "{form}");
     assert_eq!(
         shadow, taken,
         "the shadow ran past the substeps the sample took ({form})"
     );
     assert_eq!(
         s, 0.0,
-        "the macro-step `done` cut short was counted towards a renormalisation ({form})"
+        "the landing `done` cut short was counted towards a renormalisation ({form})"
     );
-    let (taken, shadow, s) = lockstep::<F>(6, full);
-    assert_eq!((taken, shadow), (6, 6), "{form}");
-    assert_ne!(
-        s, 0.0,
-        "the second completed macro-step did not renormalise ({form})"
-    );
+    let (taken, shadow, s) = lockstep::<F>(landing + 1, full, horizon);
+    assert_eq!((taken, shadow), (landing + 1, landing + 1), "{form}");
+    assert_ne!(s, 0.0, "the first landing did not renormalise ({form})");
+}
+
+/// The macro-steps of `dt_macro` in one landing interval `Δ_sync`.
+fn macros_per_landing(dt_macro: f64) -> u32 {
+    (kernel::generated::constants::DELTA_SYNC / dt_macro).round() as u32
 }
 
 /// Each form in turn: the displacement forms march by the joint step, stopped by their own count as the
@@ -1109,7 +1140,7 @@ fn kernel_run(
 fn pair_params() -> BenettinParams<f64> {
     BenettinParams {
         delta_0: 1e-3,
-        n_renorm: 10,
+        n_renorm: 1,
     }
 }
 
@@ -1187,6 +1218,12 @@ impl CoMarch<f64> for Frozen {
             self.0.after_macro::<A>(start, end, t_now, params, taken);
         }
     }
+
+    fn on_landing(&mut self, end: &State<f64>) {
+        if !self.0.cadence().done() {
+            self.0.on_landing(end);
+        }
+    }
 }
 
 negative_control!(
@@ -1206,13 +1243,13 @@ negative_control!(
 
 /// The close pair at a nonzero `r_coll` that neither the sample nor the shadow comes inside (`r_coll = 0.01`, the pair
 /// at 0.03), its shadow at `‖δ₀‖ = 0`, so `δ = 0` and the sum goes non-finite (`ln(0/0)`): at the first
-/// renormalisation (`n_renorm = 10`), or only in the finalised sum at write (`n_renorm` beyond the run). Each run
+/// renormalisation (`n_renorm = 1`, the first landing), or only in the finalised sum at write (`n_renorm` beyond the run). Each run
 /// through `write`, beside the base tier's at that `r_coll`.
 fn failed_runs(write: Writer) -> Vec<(u32, SimStateFTLEOf<f64>, SimStateBaseOf<f64>)> {
     let ic = close_pair();
     let key = sim_key::<f64>(1.0);
     let radius = CollisionRadius::from_squared(1e-4);
-    [10, 100_000]
+    [1, 100_000]
         .into_iter()
         .map(|n_renorm| {
             let params = BenettinParams {
@@ -1292,7 +1329,7 @@ fn shadow_failed_sum() {
     let key = sim_key::<f32>(1.0);
     let params = BenettinParams {
         delta_0: 0.0f32,
-        n_renorm: 10,
+        n_renorm: 1,
     };
     let s = integrate_ftle::<Yoshida4, f32>(
         &ic32,
@@ -1309,7 +1346,7 @@ fn shadow_failed_sum() {
     let rp = ReadParams {
         dt_macro: key.dt_macro,
         delta_0: 1e-3,
-        n_renorm: 10,
+        n_renorm: 1,
         horizon_steps: key.horizon_steps,
     };
     let read = sim_state_from_ftle(&s, [0; 4], false, 0.0, false, ic32.m, &rp);
@@ -1786,6 +1823,16 @@ mod shadow_spec {
                 sample_calls: self.sample_substeps,
             });
         }
+
+        /// The renormalisation at a landing, after the macro-step's entry: the entry rewritten to the state it left.
+        fn on_landing(&mut self, end: &State<f64>) {
+            self.b.on_landing(end);
+            if let Some(last) = self.log.last_mut() {
+                last.shadow = (self.view)(&self.b, end);
+                last.s_sum = self.b.s_sum();
+                last.sep = self.b.separation(end);
+            }
+        }
     }
 
     /// Marches `orbit` for `steps` macro-steps at f64 with a recorded shadow.
@@ -2085,14 +2132,15 @@ mod shadow_spec {
         }
     );
 
-    /// `S` changes exactly at the end of each `k`-th macro-step, where the separation is reset to `δ₀`; elsewhere it is
-    /// unchanged, bit for bit; the changes number `steps / k`.
+    /// `S` changes exactly at the end of the macro-step that completes each `k`-th landing, where the separation is
+    /// reset to `δ₀`; elsewhere it is unchanged, bit for bit; the changes number `landings / k`.
     fn check_cadence(log: &[Step], k: u32, delta_0: f64) {
+        let m = super::macros_per_landing(1e-3);
         let mut prev = 0.0f64;
         let mut changes = 0u32;
         for (i, s) in log.iter().enumerate() {
             let n = i as u32 + 1;
-            let boundary = k != 0 && n.is_multiple_of(k);
+            let boundary = k != 0 && n.is_multiple_of(m) && (n / m).is_multiple_of(k);
             let changed = s.s_sum.to_bits() != prev.to_bits();
             assert_eq!(
             changed, boundary,
@@ -2116,21 +2164,21 @@ mod shadow_spec {
             }
             prev = s.s_sum;
         }
-        let steps = log.len() as u32;
-        assert_eq!(changes, completed_renorms(steps, k));
-        assert_eq!(changes, steps.checked_div(k).unwrap_or(0));
+        let landings = log.len() as u32 / m;
+        assert_eq!(changes, completed_renorms(landings, k));
+        assert_eq!(changes, landings.checked_div(k).unwrap_or(0));
     }
 
     #[test]
     fn renorm_cadence() {
-        for k in [1, 7, 100, 0] {
+        for k in [1, 3, 7, 0] {
             let (rec, _) =
-                record::<Absolute>(&burrau(), 1000, params(PROPOSED_DELTA_0, k), |b, x| {
+                record::<Absolute>(&burrau(), 3000, params(PROPOSED_DELTA_0, k), |b, x| {
                     b.shadow(x)
                 });
             check_cadence(&rec.log, k, PROPOSED_DELTA_0);
             let (rec, _) =
-                record::<Displacement>(&burrau(), 1000, params(PROPOSED_DELTA_0, k), |b, x| {
+                record::<Displacement>(&burrau(), 3000, params(PROPOSED_DELTA_0, k), |b, x| {
                     b.shadow(x)
                 });
             check_cadence(&rec.log, k, PROPOSED_DELTA_0);
@@ -2139,11 +2187,11 @@ mod shadow_spec {
 
     negative_control!(
         renorm_cadence,
-        "a shadow renormalised every 7 steps read as if every 8 must fail",
+        "a shadow renormalised every 7 landings read as if every 8 must fail",
         expected = "not renormalised every n_renorm steps",
         {
             let (rec, _) =
-                record::<Absolute>(&burrau(), 200, params(PROPOSED_DELTA_0, 7), |b, x| {
+                record::<Absolute>(&burrau(), 1000, params(PROPOSED_DELTA_0, 7), |b, x| {
                     b.shadow(x)
                 });
             check_cadence(&rec.log, 8, PROPOSED_DELTA_0);
@@ -2206,7 +2254,8 @@ mod shadow_spec {
     where
         f64: AsR<R>,
     {
-        let (d0, k, dt) = (0.25f64, 300u32, 1e-3f64);
+        // `k` in landings: 2 landings are 250 ticks of `dt`.
+        let (d0, k, dt) = (0.25f64, 2u32, 1e-3f64);
         let prm = params::<R>(d0, k);
         let dtr: R = dt.to_r();
         // Valid: (S + ln(δ/δ₀)) / (n·dt), δ = 4δ₀ = 1, S = 2.
@@ -2224,7 +2273,7 @@ mod shadow_spec {
             ("step_count = 0", hand::<R>(1.0, 0.0, 0, 0), k),
             (
                 "no completed renormalisation",
-                hand::<R>(1.0, 2.0, 299, 0),
+                hand::<R>(1.0, 2.0, 249, 0),
                 k,
             ),
             ("n_renorm = 0", hand::<R>(1.0, 2.0, 600, 0), 0),
@@ -2251,7 +2300,7 @@ mod shadow_spec {
         // The generated read side agrees with the kernel's read, NaN included.
         for (n, state, sep, s) in [
             (600u32, 0u32, 1.0f64, 2.0f64),
-            (299, 0, 1.0, 2.0),
+            (249, 0, 1.0, 2.0),
             (0, 0, 1.0, 0.0),
             (600, STATE_SIM_FAILED, 1.0, 2.0),
             (1234, 1, 0.01, -3.0),
@@ -2260,11 +2309,11 @@ mod shadow_spec {
             let rp = ReadParams {
                 dt_macro: 1e-3,
                 delta_0: 0.25,
-                n_renorm: 300,
+                n_renorm: 2,
                 horizon_steps: 65535,
             };
             let read = sim_state_from_ftle(&x, [0; 4], false, 0.0, false, [1.0 / 3.0; 3], &rp);
-            let kernel_read = ftle_read::<f32>(&x, &params(0.25, 300), 1e-3);
+            let kernel_read = ftle_read::<f32>(&x, &params(0.25, 2), 1e-3);
             assert!(
                 read.ftle.to_bits() == kernel_read.to_bits()
                     || (read.ftle.is_nan() && kernel_read.is_nan()),
@@ -2299,8 +2348,9 @@ mod shadow_spec {
     }
 
     fn check_not_biased_low(orbit: &Orbit, read: Reader<f64>) {
-        let k = 100u32;
-        let prm = params::<f64>(PROPOSED_DELTA_0, k);
+        // A renormalisation every landing: its boundaries are every `Δ_sync/dt` macro-steps.
+        let prm = params::<f64>(PROPOSED_DELTA_0, 1);
+        let k = super::macros_per_landing(1e-3);
         let (mut finalised_gap, mut plain_gap) = (0.0, 0.0);
         for m in 2..=9u32 {
             let (at_boundary, plain_boundary) = reads_at(orbit, m * k, prm, read);
@@ -2828,7 +2878,7 @@ mod shadow_projection {
     fn pair_params() -> BenettinParams<f32> {
         BenettinParams {
             delta_0: 1e-3,
-            n_renorm: 10,
+            n_renorm: 1,
         }
     }
 
@@ -2909,6 +2959,12 @@ mod shadow_projection {
         ) {
             if !self.0.cadence().detector().fired() {
                 self.0.after_macro::<A>(start, end, t_now, params, taken);
+            }
+        }
+
+        fn on_landing(&mut self, end: &State<f32>) {
+            if !self.0.cadence().detector().fired() {
+                self.0.on_landing(end);
             }
         }
     }
@@ -3034,7 +3090,7 @@ mod shadow_projection {
 
     fn check_aggregate_drops(read: Reader) {
         let ic = pair();
-        let healthy: Vec<(SimStateFTLE, ReadParams)> = [(1e-3, 10), (2e-3, 10), (1e-3, 20)]
+        let healthy: Vec<(SimStateFTLE, ReadParams)> = [(1e-3, 1), (2e-3, 1), (1e-3, 2)]
             .into_iter()
             .map(|(delta_0, n_renorm)| {
                 let params = BenettinParams { delta_0, n_renorm };

@@ -41,9 +41,9 @@
 //! payload §5's `S` is the stored sum or the mark. The mark is the smallest that changes no other field: no new field
 //! and no new bit, the descriptor's 16 bits being assigned.
 //!
-//! **Renormalisation** at the end of every `n_renorm`-th completed macro-step, counted by an integer counter, so the
-//! decision is a comparison of integers (integrator_contract Part 4): `completed_renorms = step_count / n_renorm`, as
-//! the read side derives it. `n_renorm = 0` never renormalises, and the read side reads no completed renorm.
+//! **Renormalisation** at every `n_renorm`-th landing on the sync grid ([`CoMarch::on_landing`]), counted by an integer
+//! counter, so the decision is a comparison of integers (integrator_contract Part 4): `completed_renorms = n_land /
+//! n_renorm`, `n_land` the landings `t_end_step` holds, as the read side derives it. `n_renorm = 0` never renormalises, and the read side reads no completed renorm.
 //!
 //! **Two forms of the held shadow** (payload §8). [`Absolute`] holds `x'` and marches it by the
 //! occupant's own `ADVANCE`: the payload's form, `r_sh`, `p_sh`. [`Displacement`] holds `δ⃗ = x' − x` and marches it
@@ -83,7 +83,7 @@ use crate::real::Real;
 pub struct BenettinParams<R> {
     /// `‖δ₀‖`, the separation the shadow starts at and is reset to.
     pub delta_0: R,
-    /// `n_renorm`, the completed macro-steps between renormalisations.
+    /// `n_renorm`, the landings between renormalisations.
     pub n_renorm: u32,
 }
 
@@ -277,7 +277,7 @@ pub fn ftle<R: WrapperReal>(s_sum: R, delta: R, delta_0: R, n: u32, dt_macro: R)
     (s_sum + Real::logarithm(delta / delta_0)) / (R::count(n) * dt_macro)
 }
 
-/// The renormalisations completed by step `n` (payload §5): the generated read side's, one source for the kernel's
+/// The renormalisations completed by landing `n` (payload §5): the generated read side's, one source for the kernel's
 /// count and the read's.
 pub use crate::payload::completed_renorms;
 
@@ -306,9 +306,11 @@ pub fn ftle_read<R: WrapperReal>(
     dt_macro: R,
 ) -> R {
     let n = tm_t_end_step(s.times);
-    // `step_count ≥ 1` is implied: a completed renormalisation needs `n ≥ n_renorm ≥ 1`.
-    let valid =
-        !sd_is_failed(s.packed_a) && completed_renorms(n, params.n_renorm) > 0 && !sum_failed(s.S);
+    let n_land = crate::payload::landings(n, crate::payload::SYNC_QUANTUM, dt_macro.quantise());
+    // `step_count ≥ 1` is implied: a completed renormalisation needs a landing.
+    let valid = !sd_is_failed(s.packed_a)
+        && completed_renorms(n_land, params.n_renorm) > 0
+        && !sum_failed(s.S);
     if valid {
         let d = delta(&s.r, &s.p, &s.r_sh, &s.p_sh);
         ftle(s.S, d, params.delta_0, n, dt_macro)
@@ -401,7 +403,7 @@ pub struct Benettin<R, F: ShadowForm> {
     params: BenettinParams<R>,
     /// `S`, the sum of `ln(δ/δ₀)` over the renormalisations so far.
     s_sum: R,
-    /// The completed macro-steps since the last renormalisation.
+    /// The landings since the last renormalisation.
     since: u32,
     form: F::Tag,
 }
@@ -604,23 +606,26 @@ pub fn ftle_of<R: WrapperReal>(
 
 impl<R: WrapperReal, F: ShadowForm> CoMarch<R> for Benettin<R, F> {
     /// The shadow's macro-step beside the sample's, in its form ([`ShadowForm::march`]): `N_sub` as the sample's and at
-    /// most `taken` substeps; then, at the end of every `n_renorm`-th completed macro-step, the renormalisation at `end`.
+    /// most `taken` substeps.
     #[inline]
     fn after_macro<A: Advance>(
         &mut self,
         start: &State<R>,
-        end: &State<R>,
+        _end: &State<R>,
         t_now: u32,
         params: &AdvanceParams<R>,
         taken: u32,
     ) {
         F::march::<A, R>(self, start, t_now, params, taken);
-        if taken == params.n_sub {
-            self.since += 1;
-            if self.since == self.params.n_renorm {
-                self.renormalise(end);
-                self.since = 0;
-            }
+    }
+
+    /// At every `n_renorm`-th landing, the renormalisation at the landing's state `end`.
+    #[inline]
+    fn on_landing(&mut self, end: &State<R>) {
+        self.since += 1;
+        if self.since == self.params.n_renorm {
+            self.renormalise(end);
+            self.since = 0;
         }
     }
 }
