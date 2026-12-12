@@ -97,6 +97,7 @@ fn values<R: AzReal>(time: HeggieTime) -> HgParams<R> {
     HgParams {
         eta: R::at_width(0.01, 0.01),
         delta_sync: R::at_width(0.125, 0.125),
+        delta_ref: R::at_width(0.125, 0.125),
         tiny: R::at_width(1e-37, 1e-300),
         predictive_f: R::at_width(0.02, 0.02),
         step_budget_rate: R::at_width(1e7, 1e7),
@@ -112,8 +113,12 @@ fn values<R: AzReal>(time: HeggieTime) -> HgParams<R> {
 struct Eq22;
 
 impl HgConfig for Eq22 {
-    fn params<R: AzReal>() -> HgParams<R> {
-        values(DEFAULT_TIME)
+    fn params<R: AzReal>(delta_sync: R, eta: R) -> HgParams<R> {
+        HgParams {
+            eta,
+            delta_sync,
+            ..values(DEFAULT_TIME)
+        }
     }
 }
 
@@ -121,8 +126,12 @@ impl HgConfig for Eq22 {
 struct Eq20;
 
 impl HgConfig for Eq20 {
-    fn params<R: AzReal>() -> HgParams<R> {
-        values(HeggieTime::Eq20)
+    fn params<R: AzReal>(delta_sync: R, eta: R) -> HgParams<R> {
+        HgParams {
+            eta,
+            delta_sync,
+            ..values(HeggieTime::Eq20)
+        }
     }
 }
 
@@ -130,8 +139,10 @@ impl HgConfig for Eq20 {
 struct Spent;
 
 impl HgConfig for Spent {
-    fn params<R: AzReal>() -> HgParams<R> {
+    fn params<R: AzReal>(delta_sync: R, eta: R) -> HgParams<R> {
         HgParams {
+            eta,
+            delta_sync,
             n_min: 4,
             step_budget_rate: R::default(),
             ..values(DEFAULT_TIME)
@@ -148,8 +159,10 @@ const TIGHT_STEPS: u32 = 1000;
 struct Tight;
 
 impl HgConfig for Tight {
-    fn params<R: AzReal>() -> HgParams<R> {
+    fn params<R: AzReal>(delta_sync: R, eta: R) -> HgParams<R> {
         HgParams {
+            eta,
+            delta_sync,
             n_min: TIGHT_STEPS,
             step_budget_rate: R::default(),
             ..values(DEFAULT_TIME)
@@ -162,8 +175,10 @@ impl HgConfig for Tight {
 struct Overshot;
 
 impl HgConfig for Overshot {
-    fn params<R: AzReal>() -> HgParams<R> {
+    fn params<R: AzReal>(delta_sync: R, eta: R) -> HgParams<R> {
         HgParams {
+            eta,
+            delta_sync,
             secant_tries: 0,
             bisect_tries: 0,
             ..values(DEFAULT_TIME)
@@ -175,10 +190,10 @@ impl HgConfig for Overshot {
 struct AzValues;
 
 impl AzConfig for AzValues {
-    fn params<R: AzReal>() -> AzParams<R> {
+    fn params<R: AzReal>(delta_sync: R, eta: R) -> AzParams<R> {
         AzParams {
-            eta: R::at_width(0.01, 0.01),
-            delta_sync: R::at_width(0.125, 0.125),
+            eta,
+            delta_sync,
             tiny: R::at_width(1e-37, 1e-300),
             predictive_f: R::at_width(0.02, 0.02),
             step_budget_rate: R::at_width(1e7, 1e7),
@@ -430,7 +445,7 @@ fn check_exhausted_stops<A: Advance, R: P>() {
     let mut cadence = Counting::default();
     let out = run_by::<A, R>(&ic_of(&s), &key(1.0 / 16.0, 8, 4), &mut cadence);
     let reported = reaching::<A, R>(&s);
-    let (once, _) = direct::<R>(8, &Spent::params());
+    let (once, _) = direct::<R>(8, &Spent::seam());
     assert_eq!(
         (once.count.end, once.boundary),
         (End::Exhausted, 0),
@@ -689,7 +704,7 @@ type TightRk4 = DefaultOccupant<Tight>;
 /// On a budget the direct march spends after its first landing and before its last, the seam's march, one sync
 /// interval per call, spends it at the same step: the same call, the state bitwise, the same step total.
 fn check_budget<R: P>(call: SeamCall<R>) {
-    let (want, _) = direct::<R>(8, &Tight::params());
+    let (want, _) = direct::<R>(8, &Tight::seam());
     let (free, _) = direct::<R>(8, &values(DEFAULT_TIME));
     assert_eq!(
         want.count.end,
@@ -1386,11 +1401,12 @@ macro_rules! by_stepper {
 struct LhValues<const TTL: bool>;
 
 impl<const TTL: bool> LhConfig for LhValues<TTL> {
-    fn params<R: AzReal>() -> LhParams<R> {
+    fn params<R: AzReal>(delta_sync: R, eta: R) -> LhParams<R> {
         let v = values::<R>(DEFAULT_TIME);
         LhParams {
-            eta: v.eta,
-            delta_sync: v.delta_sync,
+            eta,
+            delta_sync,
+            delta_ref: v.delta_ref,
             tiny: v.tiny,
             predictive_f: v.predictive_f,
             step_budget_rate: v.step_budget_rate,

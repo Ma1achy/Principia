@@ -66,10 +66,12 @@ const HORIZONS: [f64; 2] = [1.0, 10.0];
 struct Eq20Values;
 
 impl HgConfig for Eq20Values {
-    fn params<R: AzReal>() -> HgParams<R> {
+    fn params<R: AzReal>(delta_sync: R, eta: R) -> HgParams<R> {
         HgParams {
+            eta,
+            delta_sync,
             time: HeggieTime::Eq20,
-            ..<FieldValues as HgConfig>::params::<R>()
+            ..<FieldValues as HgConfig>::params::<R>(delta_sync, eta)
         }
     }
 }
@@ -79,10 +81,12 @@ impl HgConfig for Eq20Values {
 struct TtlValues;
 
 impl LhConfig for TtlValues {
-    fn params<R: AzReal>() -> LhParams<R> {
+    fn params<R: AzReal>(delta_sync: R, eta: R) -> LhParams<R> {
         LhParams {
+            eta,
+            delta_sync,
             mode: LogHMode::Ttl,
-            ..<FieldLogH as LhConfig>::params::<R>()
+            ..<FieldLogH as LhConfig>::params::<R>(delta_sync, eta)
         }
     }
 }
@@ -892,7 +896,7 @@ fn direct_matches(family: Family, nudge: bool) {
             };
             match family {
                 Family::Heggie => {
-                    let mut hg = <FieldValues as HgConfig>::params::<$r>();
+                    let mut hg = <FieldValues as HgConfig>::seam::<$r>();
                     hg.eta = nudged(hg.eta);
                     let eq20 = HgParams {
                         time: HeggieTime::Eq20,
@@ -916,9 +920,9 @@ fn direct_matches(family: Family, nudge: bool) {
                     );
                 }
                 Family::LogH => {
-                    let mut lh = <FieldLogH as LhConfig>::params::<$r>();
+                    let mut lh = <FieldLogH as LhConfig>::seam::<$r>();
                     lh.eta = nudged(lh.eta);
-                    let mut ttl = <TtlValues as LhConfig>::params::<$r>();
+                    let mut ttl = <TtlValues as LhConfig>::seam::<$r>();
                     ttl.eta = nudged(ttl.eta);
                     let d = direct(&ic, &key, |s, c| {
                         logh::march::<$s, $r, _, _>(s, k, &lh, c, &mut az::ExplicitTest);
@@ -939,7 +943,7 @@ fn direct_matches(family: Family, nudge: bool) {
                 }
                 Family::Az => {
                     let mut params =
-                        <FieldAz as kernel::regularisation::az::AzConfig>::params::<$r>();
+                        <FieldAz as kernel::regularisation::az::AzConfig>::seam::<$r>();
                     params.eta = nudged(params.eta);
                     let d = direct(&ic, &key, |s, c| {
                         az::march::<$s, $r, _, _>(

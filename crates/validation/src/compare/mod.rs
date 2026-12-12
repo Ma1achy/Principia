@@ -91,6 +91,7 @@ impl StepControl {
         HgParams {
             eta: self.eta,
             delta_sync: d.delta_sync,
+            delta_ref: d.delta_sync,
             tiny: self.tiny,
             predictive_f: self.predictive_f,
             step_budget_rate: self.step_budget_rate,
@@ -107,6 +108,7 @@ impl StepControl {
         LhParams {
             eta: self.eta,
             delta_sync: d.delta_sync,
+            delta_ref: d.delta_sync,
             tiny: self.tiny,
             predictive_f: self.predictive_f,
             step_budget_rate: self.step_budget_rate,
