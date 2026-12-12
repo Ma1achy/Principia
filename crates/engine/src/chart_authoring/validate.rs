@@ -630,7 +630,7 @@ fn solves(d: &ChartDescriptor) -> Vec<Solve> {
 /// The pair table (§ 6.1, § 5.5): every pair of registered rows that is rank 1 over the coordinates the two axes
 /// write, the other blocks frozen by the slice, so one quantity: refused as `SameQuantity`. `pair_table_complete`
 /// estimates every registered pair's rank on a grid and holds this table to it in both directions. Each entry says why.
-pub const SAME_QUANTITY: [(&str, &str, &str); 45] = [
+pub const SAME_QUANTITY: [(&str, &str, &str); 51] = [
     (
         "z_q2",
         "p₁",
@@ -705,6 +705,28 @@ pub const SAME_QUANTITY: [(&str, &str, &str); 45] = [
     ("k", "K", "k = K/|U|, U frozen with the configuration"),
     ("k", "KE", "k = KE/|U|, U frozen with the configuration"),
     ("k", "E", "k = (E − U)/|U|, U frozen with the configuration"),
+    ("k", "Q₁", "Q₁ = √(1 − k), signed past k = 1"),
+    ("Q", "Q₁", "Q₁ = √(1 − Q/2), signed past Q = 2"),
+    (
+        "K",
+        "Q₁",
+        "Q₁ = √(1 − K/|U|), U frozen with the configuration",
+    ),
+    (
+        "KE",
+        "Q₁",
+        "Q₁ = √(1 − KE/|U|), U frozen with the configuration",
+    ),
+    (
+        "E",
+        "Q₁",
+        "Q₁ = √(−E/|U|), U frozen with the configuration",
+    ),
+    (
+        "z_q0",
+        "P₁",
+        "ρ lies on +x in the canonical frame, so P₁ = p_ρ,x/√(2μ_ρ|U|) at the frozen configuration and masses",
+    ),
     (
         "z_q1",
         "L_ρ",

@@ -19,8 +19,8 @@ use kernel::Real;
 
 use super::{
     angular_momentum, dangular_momentum, denergy, dinertia, djacobi, dkinetic, dnorm, dpotential,
-    energy, exact, inertia, invariant, jacobi, kinetic, norm, potential, set_angular_momentum,
-    Extension, Hold, Row, Scale,
+    energy, exact, inertia, invariant, jacobi, kinetic, no_slope, norm, potential,
+    set_angular_momentum, Extension, Hold, Row, Scale,
 };
 
 pub(super) type V = [f64; 2];
@@ -602,6 +602,69 @@ const fn free(row: Row) -> Row {
 const V_HOLD: &str = "the heading, and the other Jacobi vector";
 const H_HOLD: &str = "the speed, and the other Jacobi vector";
 
+// ── Zare & Chesley's isosceles section `(Q₁, P₁)` ───────────────────────────────────────────────────────────────
+
+/// `Q₁ = √(1 − T/|U|)`, the virial coefficient read as Zare & Chesley's Levi-Civita base coordinate on their section
+/// (`kernel::chart::isosceles`), and `−√(T/|U| − 1)` past `E = 0`.
+/// The plan is unclear here; chose `−√(k − 1)` past `E = 0`, where the paper has no `Q₁`, so the row is finite on every
+/// state and a monotone warp of `k`; the chart rejects `Q₁ ≤ 0`.
+fn zc_q1(ic: &Ic<f64>) -> f64 {
+    let d = 1.0 - virial_coefficient(ic);
+    if d < 0.0 {
+        -(-d).sqrt()
+    } else {
+        d.sqrt()
+    }
+}
+
+/// `ρ̂` and `p_ρ`'s part along it.
+fn rho_along(ic: &Ic<f64>) -> Option<(V, f64)> {
+    let (rho, _) = jacobi(ic);
+    let n = norm(rho);
+    (n > 0.0).then_some(())?;
+    let u = scaled(rho, 1.0 / n);
+    Some((u, dot(jacobi_momenta(ic).0, u)))
+}
+
+/// `P₁ = (p_ρ·ρ̂)/√(2μ_ρ|U|)`: the pair's kinetic energy along its line over `|U|`, signed by the pair separating. On the
+/// section `P₁² + Q₁² ≤ 1`.
+fn zc_p1(ic: &Ic<f64>) -> f64 {
+    rho_along(ic).map_or(f64::NAN, |(_, a)| {
+        a / (2.0 * mu_rho(ic) * -potential(ic)).sqrt()
+    })
+}
+
+/// `ic` with `p_ρ`'s part along `ρ` set to `along` and the rest of the momenta (`p_ρ` across `ρ`, and `p_λ`) scaled as one
+/// so that `T = t`. `None` where the rest has no energy, or `t` leaves it none to have.
+fn with_pair_part(ic: &Ic<f64>, along: f64, t: f64) -> Option<Ic<f64>> {
+    let (u, a) = rho_along(ic)?;
+    let (p_rho, p_lambda) = jacobi_momenta(ic);
+    let across = add(p_rho, scaled(u, -a));
+    let rest = (dot(across, across) / mu_rho(ic) + dot(p_lambda, p_lambda) / mu_lambda(ic)) / 2.0;
+    let then = t - along * along / (2.0 * mu_rho(ic));
+    (rest > 0.0 && then >= 0.0 && then.is_finite()).then_some(())?;
+    let c = (then / rest).sqrt();
+    Some(with_jacobi_momenta(
+        ic,
+        add(scaled(across, c), scaled(u, along)),
+        scaled(p_lambda, c),
+    ))
+}
+
+/// `Q₁ = x`, `P₁` held: the rest of the momenta scaled so that `T/|U| = 1 − x²`. `None` off `[0, 1]` and past the disc.
+fn set_zc_q1(ic: &Ic<f64>, x: f64) -> Option<Ic<f64>> {
+    (0.0..=1.0).contains(&x).then_some(())?;
+    let (_, a) = rho_along(ic)?;
+    with_pair_part(ic, a, (1.0 - x * x) * -potential(ic))
+}
+
+/// `P₁ = x`, `Q₁` held: `p_ρ`'s part along `ρ` set, and the rest of the momenta scaled to keep `T`. `None` past the disc.
+fn set_zc_p1(ic: &Ic<f64>, x: f64) -> Option<Ic<f64>> {
+    x.is_finite().then_some(())?;
+    let along = x * (2.0 * mu_rho(ic) * -potential(ic)).sqrt();
+    with_pair_part(ic, along, kinetic(ic))
+}
+
 /// The rows of this module.
 pub static ROWS: &[Row] = &[
     exact(
@@ -758,4 +821,19 @@ pub static ROWS: &[Row] = &[
         dvirial_coefficient,
         &[],
     ),
+    no_slope(Row {
+        fixed_by: Some(Hold::E),
+        ..free(invariant(
+            "Q₁",
+            zc_q1,
+            set_zc_q1,
+            "P₁, and the direction of p_ρ's part across ρ with p_λ, as one",
+        ))
+    }),
+    no_slope(affine(free(invariant(
+        "P₁",
+        zc_p1,
+        set_zc_p1,
+        "T, and the direction of p_ρ's part across ρ with p_λ, as one",
+    )))),
 ];

@@ -13,6 +13,7 @@ pub mod charts;
 pub mod composed;
 pub mod descriptor;
 pub mod fixed_k;
+pub mod isosceles;
 pub mod jacobi_ac;
 pub mod lowering;
 pub mod mass_ratio;
