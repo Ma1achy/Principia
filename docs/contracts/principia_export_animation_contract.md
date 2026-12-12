@@ -6,7 +6,7 @@
 
 ## Part 1 — Playback is the temporal mechanism
 
-Time in Principia is a **live march**, not a stored dimension. The global playhead advances by fixed `dt` (frame loop); every visible pixel's `SimState` marches with it; the fragment stage colours the current state. There is no scrub — the playhead is a clock, not a slider over stored data. That applies to exported animations only: the dev GUI's time scrubber sets the display time and re-integrates progressively, and never replays stored frames (R-66).
+Time in Principia is a **live march**, not a stored dimension. The global playhead advances by whole landings, `Δ_sync` each (frame loop); every visible pixel's `SimState` marches with it; the fragment stage colours the current state. There is no scrub — the playhead is a clock, not a slider over stored data. That applies to exported animations only: the dev GUI's time scrubber sets the display time and re-integrates progressively, and never replays stored frames.
 
 **Transport controls (free from statelessness):**
 
@@ -15,7 +15,7 @@ Time in Principia is a **live march**, not a stored dimension. The global playhe
 | **play / pause** | pause freezes the *playhead*, not the compute: the live set holds coherently at the frozen `t`; navigation still works (reveals catch up to the frozen `t` in the background and promote) |
 | **restart** | playhead → 0, live-set states discarded and re-decoded. Cheap — there is no history to manage |
 | **loop** | auto-restart at `t_end` (the horizon `T`, or when every visible sample has latched terminal) |
-| **speed** | a `dt`-per-wall-second setting read by the GUI's clock — never tied to device frame rate (determinism, Part 5) |
+| **speed** | landings per frame, read by the GUI's clock — every state shown is a whole landing, whatever the device's frame rate (determinism, Part 5) |
 
 *12 Nov 2026 (R-926 item 5; the chart audit's F16):* a restart's "re-decoded. Cheap" reads as re-evaluated on the CPU, priced by the cost model's CPU-evaluation term (`principia_sequence.md`'s estimate). *Was:* the row as written.
 
@@ -261,9 +261,9 @@ Export runs the **same frame loop** as interactive playback with **one policy ch
 
 ## Part 5 — Determinism & reproducibility
 
-Fixed `dt`, deterministic schedule, and **branch decisions pinned by the comparison-only rule** (integrator contract — bucket lookups against the sim key's f32 thresholds, generated on the host and shipped bit-exact, R-502, not runtime-computed on the device; *was:* "against frozen f32 constants") ⇒ **the same spec object re-renders the same video** on the same backend, and matches across backends up to the parity contract's cross-backend f32 tolerances (values may differ at tolerance; branch decisions are identical on identical inputs, per step; terminal labels and outcome classes on chaotic trajectories may differ across precisions — `principia_parity_contract.md` governs, R-84). The exported artefact carries its full provenance (Part 6), so any figure or animation can be re-run and interrogated.
+Integer landings on one sync grid, a deterministic schedule, and **branch decisions pinned by the comparison-only rule** (integrator contract — bucket lookups against the sim key's f32 thresholds, generated on the host and shipped bit-exact, not runtime-computed on the device) ⇒ **the same spec object re-renders the same video** on the same adapter, driver and module, bit for bit, and agrees across backends structurally (values may differ at tolerance; branch decisions may differ and are reported; terminal labels and outcome classes on chaotic trajectories may differ across precisions — `principia_parity_contract.md` § "Three kinds of agreement" governs). The exported artefact carries its full provenance (Part 6), so any figure or animation can be re-run and interrogated.
 
-Frame-loop speed settings do not affect exported content — export ignores wall-clock pacing entirely and steps `dt` exactly per the spec object.
+Frame-loop speed settings do not affect exported content — export ignores wall-clock pacing entirely and steps whole landings exactly per the spec object.
 
 **The round trip (R-484).** "The same spec re-renders the same video" holds only if the spec read back is the spec
 written: importing a spec object is the identity on each keyframe's `SimConfig` and `RenderState`, field for field and

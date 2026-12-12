@@ -6,32 +6,32 @@
 
 ## Part 1 — The shape: a swappable `step()` slot inside a fixed wrapper
 
-Same pattern as the render pipeline's swappable colour/brightness slots. The integrator is **not** a monolith; it is one small swappable piece inside a fixed loop. *(The occupant seam is `ADVANCE(state, t_now, t_target, params)`, Part 2a, R-19. For a stepper with no regularisation, `ADVANCE` is the loop below.)*
+Same pattern as the render pipeline's swappable colour/brightness slots. The integrator is **not** a monolith: two nested swappable boxes inside one fixed loop (`docs/design/principia_one_march.md`). The **regulariser** (none, Aarseth–Zare, Heggie, logH) owns time and takes the trajectory from sync boundary `k` to `k + 1`; the **stepper** (KDK, Yoshida-4/6, RK4) takes one step. Every caller, CPU and GPU, every pair, marches through this loop:
 
 ```
-integrate(ic, params):
-    state ← ic                      # (m, r, p) from the decoder
-    done ← false                    # terminal flag — the ONLY loop-exit mechanism
-    macro ← 0
-    while macro < N_macro and not done:              # WRAPPER owns the loop
-        N_sub ← substep_bucket(d²(state), params)     # WRAPPER — table lookup, §Part 4 / integrator dd §3.3
-        s ← 0
-        while s < N_sub and not done:
-            state ← STEP(state, dt_macro / N_sub, params)   # OCCUPANT — the only swappable line
-            state ← project_com(state)          # WRAPPER — per STEP (Part 1, COM projection)
-            update_invariants(state)            # WRAPPER — per STEP, post-projection
-            done ← detect_terminal(state, params)   # WRAPPER — per STEP; sets the flag on collision or escape (R-103), never breaks
-            s ← s + 1
-        expose_state_readout(macro)                     # WRAPPER — live n(t) derived, nothing stored
-        macro ← macro + 1
+march(ic, params, start, end, work_bound):
+    k ← start; done ← false; work ← 0                   # done: the ONLY loop-exit mechanism
+    while k < end and not done and work < work_bound:   # the LOOP — boundaries are integer indices
+        landing ← REGULARISER.advance_interval(carried, state, k)
+            # inside: step until landing on (k+1)·Δ_sync, each step
+            #   state ← STEPPER.step(state, h)            # the only swappable line of the inner box
+            #   project_com, update_invariants, detect_terminal, closure  # per-step watchers
+            #   co-march hook (the FTLE shadow)
+            # none: M = Δ_sync/dt_step blocks, N_sub(d²) chosen once per block (Part 4)
+            # an interval step cap forces the landing (Part 6)
+        work ← work + landing.steps
+        if landing.landed:
+            k ← k + 1                                    # only a landed interval is completed
+            done ← consumers.on_landing(landing, k)      # Welford, θ̃, escape window, FTLE renorm count
+        done ← done or landing.end                       # an outcome fired, on the landing step or before it
     return SimState
 ```
 
-**Loop shape is load-bearing for the GPU, not a stylistic choice.** Terminal exit is via a **`done` flag tested in each loop condition — zero `break` statements**, and both loops are `while`, never `for s in 0..N_sub` (a counted loop with a mid-body exit lowers, through rust-gpu → SPIR-V → naga → WGSL, to the multi-level-exit shape that **miscompiles** — wgpu#4449). The spike validated *this exact shape* through SPIR-V→MSL and SPIR-V→WGSL→Tint at 100 macro-steps in one dispatch; `break both loops` (the earlier pseudocode) is the shape that fails. See `principia_gpu_determinism_note.md` for the full loop/indexing discipline.
+**Loop shape is load-bearing for the GPU, not a stylistic choice.** Terminal exit is via a **`done` flag tested in each loop condition — zero `break` statements**, and both loops are `while`, never `for s in 0..N_sub` (a counted loop with a mid-body exit lowers, through rust-gpu → SPIR-V → naga → WGSL, to the multi-level-exit shape that **miscompiles** — wgpu#4449). The spike validated *this exact shape* through SPIR-V→MSL and SPIR-V→WGSL→Tint at 100 steps in one dispatch; `break both loops` (the earlier pseudocode) is the shape that fails. See `principia_gpu_determinism_note.md` for the full loop/indexing discipline.
 
-**The occupant is `ADVANCE(state, t_now, t_target, params) → state'` and nothing else (Part 2a, R-19).** KDK/Yoshida implement `ADVANCE` as the loop above, around their `STEP`; a KDK `STEP` is literally the three-line kick-drift-kick. Everything else — the loop, adaptive substepping, COM projection, invariant monitoring, terminal detection, the state readout — is the **shared wrapper**, identical regardless of which occupant is bound.
+**The occupant seam is the regulariser's `advance_interval(carried, state, k) → Landing` around the stepper's `step(state, h) → state` (Part 2a).** `Landing` holds `landed` (it reached `k + 1`) and `end` (an outcome fired); both can be true. The work bound is tested between intervals only: a chunk ends at a landing, never inside an interval. A KDK `step` is literally the three-line kick-drift-kick. Everything else — the loop, adaptive substepping, COM projection, invariant monitoring, terminal detection, the state readout — is the **shared wrapper**, identical regardless of which occupant is bound.
 
-**Cadence (pinned).** Projection and invariant accumulation run **after every `STEP` invocation** — per substep, not per macro-step: after the final half-kick in KDK, or after all Yoshida stages. Per-step max-accumulation is the point: it catches close-encounter drift spikes that recover before termination — the regime where Burrau is most interesting. Terminal detection is pinned per `STEP` too: collision must break mid-macro-step (integrating on through `r < r_coll` at near-singular forces for the remainder of a macro-step manufactures `SIM_FAILED` noise, and `r_min` is computed every substep anyway). Escape has no persistence counter (change 11, R-29): its window rule is in Part 7. The shape readout stays on the macro schedule (derived live; nothing stored — lockstep).
+**Cadence (pinned).** Projection and invariant accumulation run **after every `STEP` invocation** — per step, not per interval: after the final half-kick in KDK, or after all Yoshida stages. Per-step max-accumulation is the point: it catches close-encounter drift spikes that recover before termination — the regime where Burrau is most interesting. Terminal detection is pinned per `STEP` too: collision ends the march mid-interval (integrating on through `r < r_coll` at near-singular forces for the rest of an interval manufactures `SIM_FAILED` noise, and `r_min` is computed every step anyway). Closure is tracked per step (per block under `none`). Escape has no persistence counter (change 11): its window rule is in Part 7. The shape readout `θ̃`, Welford and the escape window run once per landing.
 
 ### COM projection and invariant monitoring
 
@@ -174,7 +174,7 @@ error. Measured on the gate's radial collision passage (`cargo xtask gate separa
 
 The radial-collision gate (REQ-VAL-045) runs Heggie and Aarseth–Zare and has no logH arm.
 
-This factoring is load-bearing: it puts all the shared, determinism-critical machinery in one place, and keeps occupants trivially simple and interchangeable. Adaptive substepping lives in the **wrapper**, not the integrator — the wrapper calls `STEP` `N_sub` times at `dt_macro/N_sub`. RK4-as-validation and the inspector's f64 run are just "different occupant + different precision," no special path.
+This factoring is load-bearing: it puts all the shared, determinism-critical machinery in one place, and keeps occupants trivially simple and interchangeable. Adaptive substepping lives in the regulariser `none`, not the stepper — `none` calls `step` `N_sub` times at `dt_step/N_sub` per block. RK4-as-validation and the inspector's f64 run are just "different occupant + different precision," no special path.
 
 ---
 
@@ -248,11 +248,11 @@ from an occupant's name:
 - *Cost.* A run made `total_substeps · force_evals` force evaluations, so its cost in `log₂` is
   `total_substeps_log2 + log₂ force_evals`, to within the floor's 1. Effort compares across occupants in this form,
   never as the bare count.
-- *The error exponent.* dd_integrator §3.3's law, `N_sub = ⌈(r_sub/r_min)^{γ_sub}⌉` clamped to `[1, N_max]`, at the
+- *The error exponent.* Under `none`, whose law it is, dd_integrator §3.3's law, `N_sub = ⌈(r_sub/r_min)^{γ_sub}⌉` clamped to `[1, N_max]`, at the
   default `γ_sub = 1.5` scales as the two-body time at the closest approach, `τ_local = √(r_min³ / (G m_pair))`,
-  `m_pair = mᵢ + mⱼ` the masses of the closest pair, so an unsaturated substep `h_sub = dt_macro / N_sub` holds
-  `h_sub / τ_local` near the fixed ratio `κ = dt_macro · √(G m_pair / r_sub³)` (below it by the ceiling's rounding, and
-  below it where `N_sub = 1`), however deep the encounter. `κ` is fixed per pair, set by the sim key's `dt_macro` and
+  `m_pair = mᵢ + mⱼ` the masses of the closest pair, so an unsaturated substep `h_sub = dt_step / N_sub` holds
+  `h_sub / τ_local` near the fixed ratio `κ = dt_step · √(G m_pair / r_sub³)` (below it by the ceiling's rounding, and
+  below it where `N_sub = 1`), however deep the encounter. `κ` is fixed per pair, set by `none`'s `dt_step` and
   `r_sub` and by the pair's mass: mass is a latent direction of each sample, never an external global (canonical_spec
   §1), so `κ` varies across the samples of one sim key on a chart with a mass axis, and within one unequal-mass
   trajectory takes up to three values, one per closest pair. An order-`p` step's relative error per local dynamical time is then `O(κ^p)` at every
@@ -263,11 +263,7 @@ from an occupant's name:
   growing as `(r_sub/r_min)^{3/2} / N_max`, and the exponent no longer bounds the step: that is the integration floor,
   a confidence gradient, not a terminal (Part 6; deep_zoom § "Reserved: the integration floor"). At a `γ_sub` other
   than 1.5 the ratio is not fixed, `h_sub / τ_local ∝ r_min^{γ_sub − 3/2}`, and the exponent compares occupants at
-  one `r_min` only. *Was (fix round 1, physics re-check 5607961477 P7: `κ` is fixed per pair, not per sim key, and
-  `m_pair` was not defined):* "`τ_local = √(r_min³ / (G m_pair))`, so an unsaturated substep `h_sub = dt_macro / N_sub`
-  holds `h_sub / τ_local` near the sim key's fixed ratio `κ = dt_macro · √(G m_pair / r_sub³)` (below it by the
-  ceiling's rounding, and below it where `N_sub = 1`), however deep the encounter." and "It ranks occupants at one sim
-  key's `κ` only up to each one's error constant;".
+  one `r_min` only.
 
 **FTLE confidence** is the triple `(symplectic, saturated, order)`. The FTLE (payload §5) is read off the Benettin
 shadow, integrated by the same occupant. On a `symplectic: true` occupant the step preserves phase-space volume, so its
@@ -279,20 +275,7 @@ an unsaturated one was stepped at `κ`, where `order` grades the occupant. `tota
 reads encounter stress, and a saturated run has the most substeps. Whether the FTLE has a value at all stays
 `ftle_valid`'s (payload §6; R-253, R-254). `kernel::occupant::CapabilityProfile` reads them (`force_evaluations`,
 `error_exponent`, `ftle_confidence` given the `saturated` bit), with `drift_reads_dynamics` (`symplectic`) and the two
-reversibility gates (`step_reversible`, `run_reversible`). *Was (TASK-M3-02's first draft, physics review 5607707487
-P3: under the substep law the extra substeps measure encounter depth, so `ρ` ranked a saturated run, the
-lowest-confidence state, highest):* "in three readings" (the third): "*Resolution.* A `STEP` of size `h` of an
-order-`p` occupant commits a local error `O(h^{p+1})`, and a run of mean step `h̄` a global error `O(h̄^p)`. With
-`step_count` macro-steps taken (payload §5), `h̄ = dt_macro · step_count / total_substeps`, so each doubling of the
-steps per macro-step is worth `p` bits of accuracy: 1 for Euler, 2 for KDK, 4 for Yoshida-4 and RK4, 6 for Yoshida-6.
-The run's **resolution** is `ρ = order · (total_substeps_log2 − ⌊log₂ step_count⌋)`, in bits, at least 0 (a
-difference the two floors invert reads 0) and within `order` of `order · log₂(total_substeps / step_count)`. It is
-ordinal: it ranks the runs of one occupant by how much finer than the macro-step they were integrated, and compares
-occupants only up to each one's error constant; it is not an error bound, and no threshold is set on it (a threshold
-would be a calibration, R-71). Bits past the precision's own (24 at f32, 53 at f64) carry nothing." and "**FTLE
-confidence** is the pair `(symplectic, ρ)`. … so its error does not bias the exponent in kind, and `ρ` grades the run;
-… so the FTLE is marked integrator-biased whatever its `ρ` … `kernel::occupant::CapabilityProfile` reads all three
-(`force_evaluations`, `resolution_bits`, `ftle_confidence`)".
+reversibility gates (`step_reversible`, `run_reversible`).
 
 **Euler is kept deliberately, as a debug occupant.** It makes energy drift blow up violently and visibly, which makes "energy-drift view + Euler" a *test that the diagnostic plumbing works* — you *want* to see it explode. It is not a production option; it is the integrator-side analogue of a debug shader. The profile (`symplectic: false`) is what stops it being mistaken for one.
 
@@ -1467,6 +1450,10 @@ STEP(state, dt, params)                   -> state'    # the earlier seam
 ADVANCE(state, t_now, t_target, params)   -> state'    # the occupant seam (R-19)
 ```
 
+On the one loop (Part 1; `docs/design/principia_one_march.md`) the seam is the regulariser's
+`advance_interval(carried, state, k) → Landing` around the stepper's `step(state, h)`; `ADVANCE` below is
+`advance_interval` to the next boundary. What follows is why the regulariser owns time.
+
 The seam moves from *"advance by `dt`"* to *"advance to `t`"*. **The wrapper owns the target; the
 occupant owns how it gets there.** KDK/Yoshida implement `ADVANCE` as the loop they already run — a
 rename, no behaviour change. AZ implements it by stepping in `tau` until it lands on `t_target`.
@@ -1494,10 +1481,10 @@ with (`regularised_state_carried_logh`, `…_logh_ttl`). What makes it so is `B`
 mode, and the running step total where the budget binds: a seam that re-freezes `B`, or resets `W` to `Ω(r)`, at each
 call is not the direct march. logH's clock is redundant as Heggie's is (`regularised_state_carried_logh_clock`).
 
-Only a call that ended on a boundary can be marched on. A march that ended between boundaries (not finite, its budget
-spent, or a terminal mid-interval) leaves a mid-interval state in the buffer, which a further call would take as
-standing on a boundary. That is safe only because such a march is never marched on: a failed or terminal run is not
-resumed, and a spent budget stays spent, the carried total being checked before any further step.
+A chunk ends only at a landing, so the carried buffer always stands on a boundary when a march goes on. A march that
+ended between boundaries (not finite, its budget spent, or a terminal mid-interval) is finished and never marched on:
+its latched state is stored off-grid, and that interval is not completed. Nothing pauses mid-interval: there is no
+resume state inside an interval.
 
 The profile gains **`owns_time_mapping: bool`** — the honest name, because the question is not "is it
 regularised" but **"does the wrapper still know how far a step goes"**. It is reported for the **composed occupant**
@@ -1519,12 +1506,11 @@ chart.
 function of `(IC, sim key, playhead t)` — identical whether reached by continuous marching, catch-up,
 or re-boot after eviction"*. That is a statement about **targets**, not steps. An `advance-to-t`
 signature says the same thing in its own types. Caching, re-addressing under in-plane pan and zoom (R-92) and live-to-live
-handoff are unaffected. For a regularised occupant the three reach the same state **bitwise**, because its march stops
-only on the fixed sync grid (R-565, below).
+handoff are unaffected. For every pair the three reach the same state **bitwise** on one device and on the CPU,
+because the march stops only at landings on the fixed sync grid (below).
 
-**Preserved — determinism**, with the count-bound relocated: *"fixed `dt`, deterministic schedule,
-count-bound never wall-clock"* becomes *"fixed `tau`-schedule, count-bound never wall-clock"*. Same
-guarantee; the occupant declares its own schedule.
+**Preserved — determinism**: every pair marches integer landings on the one sync grid, each interval's steps
+bounded by its cap, never by wall-clock; the regulariser declares its own step schedule inside an interval.
 
 **Preserved — the refinement machinery**, which compares reductions at a shared playhead. The
 playhead is exactly what the new signature makes explicit.
@@ -1570,10 +1556,13 @@ Aarseth–Zare, re-register (Part 2b). **The sync grid is a fixed quantum of phy
 run, independent of the horizon `T` and of frame timing.** The boundaries are `t = k·Δ_sync`, never `t_max / n_sync`.
 *Was:* the grid was `t_max / n_sync` (REQ-INT-080's "the number of sync boundaries `n_sync` over the horizon"; prin-rs
 `EnsembleCfg`), so a run at another horizon was another discretisation.
-- **Steps are sized from `Δ_sync`**, never from the target a call asks for: the step control (Part 2b, R-160) sizes each
-  interval's steps from the interval `Δ_sync`, and Aarseth–Zare's `dt_left` (REQ-INT-080) is `Δ_sync`.
-- **The march stops only on the grid.** `ADVANCE(state, t_now, t_target, params)` advances to the latest boundary at or
-  before `t_target`; it never stops between boundaries. So live march, catch-up and re-boot after eviction reach the
+- **Heggie's and logH's steps are sized from the reference quantum `Δ_ref`** (default 1/8), never from the target a call
+  asks for: the step control (Part 2b) sizes each step as `η·Δ_ref/d`, so `Δ_sync` sets how often the march is looked
+  at and `η` how accurately it integrates. Landings still depend on `Δ_sync` (the clamp, the landing retakes), so
+  states at common times are not bitwise equal across `Δ_sync`. Aarseth–Zare's `dt_left` is `Δ_sync`: it re-registers
+  at every boundary, so its accuracy depends on `Δ_sync` whatever the step rule.
+- **The march stops only on the grid.** The loop advances by whole intervals to the latest boundary at or before its
+  end; it never stops between boundaries, and a chunk (a dispatch's share of a march) is whole intervals. So live march, catch-up and re-boot after eviction reach the
   same state at the same grid time, bitwise. The rule governs where `ADVANCE` returns for a copy still marching: a
   terminal event (a collision, a non-finite state, the step budget run out, Part 6 and Part 7) still latches at the
   step it fires on, as before, and the copy's march ends there, between boundaries or not; escape is sampled at the
@@ -1584,8 +1573,8 @@ run, independent of the horizon `T` and of frame timing.** The boundaries are `t
   7, R-29), sampled at the boundaries inside it.
 - **The standing rule** "a diagnostic must reuse the original discretisation" (pitfalls §3; `n_sync` fixed while
   `t_max` varies compares different discretisations) **holds by construction**: there is one grid.
-- **`Δ_sync` is a calibration value** (R-71, REQ-INT-080), a constant of the build, read from the constants register
-  as `r_pole` is, so a change re-integrates (applied per R-369). Measured under Heggie with the physical step held fixed
+- **`Δ_sync` is a runtime setting, default 1/8**, on the sim key and the cache key, so a change re-integrates. It is
+  the one sampling grid for every pair; the 16-bit tick adds no refusal; `T`'s own range is unchanged (landing counts are u32). Measured under Heggie with the physical step held fixed
   and the closure window held fixed in time, against the production grid (`t_max / n_sync = 13/32`): a grid 4× finer
   (0.10) costs 1–3% more steps, 16× (0.025) 17–25%, 32× (0.0125, about a display frame) 40–52%; the shape changes by
   about 1e-11 to 1e-10 (about 1e-6 on `far`), and 0, at most 1 and at most 4 outcome labels of 1024 flip (prin-rs
@@ -1593,10 +1582,11 @@ run, independent of the horizon `T` and of frame timing.** The boundaries are `t
   smaller than Aarseth–Zare's. That holds through the seam because Heggie's state is carried across `ADVANCE` calls,
   registered once at `t = 0`.
 
-R-565 is the sync grid only (R-602, closing RQ-524): the unregularised occupants' macro-step grid, `dt_macro =
-max(1e-3, T/65535)` (Part 3, R-132), which depends on `T` above `T = 65.535`, stays R-132's, unchanged. *Was:* "Whether
-the unregularised occupants' macro-step grid, `dt_macro = max(1e-3, T/65535)` (Part 3, R-132), which depends on `T`
-above `T = 65.535`, follows the same rule is RQ-524."
+The sync grid is the grid of every pair, `none` included. Under `none` an interval is `M = Δ_sync/dt_step` integer
+blocks of `dt_step` (default 0.001, so `M = 125`), `N_sub` chosen once per block; under `none`, the config refuses a
+`Δ_sync` that isn't a whole multiple of `dt_step`, and `M × N_max` above the interval step cap
+(`DISPATCH_CHUNK_SUBSTEPS` = 16384), so `none` never force-lands. Regularised pairs need no `M`: event ticks follow one rule for
+every pair (Part 6, the event-time invariant). `dt_step` does not stretch with `T`.
 
 #### The table gains two rows
 
@@ -1639,13 +1629,14 @@ measured not to work carry a warning (R-561)"). **A reversible occupant exists: 
 | Parameter | Default | Role | Owner |
 |---|---|---|---|
 | `T_horizon` | default 50, raised or lowered: ∈ [0.4, 200] (R-132, R-575, R-610): the floor one escape window (0.4 provisional, R-29; the floor follows the window's value), below which the escape arm cannot fire, the cap 200 until long horizons are measured for cost (*was:* "∈ (0, 200] meanwhile (R-132, R-575; its range RQ-555)"; *was:* "∈ [50, 200], default 50 (R-132)") | when to stop (physical time, §5) | wrapper loop bound |
-| `dt_macro` | `max(1e-3, T/65535)` (**fixed** for a given `T`, §5; R-132) — so `⌈T/dt_macro⌉ ≤ 65535` and the u16 step indices stay exact (R-86) | base macro step | wrapper loop bound |
-| `N_max` | tunable (default 64), at most the threshold table's maximum length (a calibration value, R-502), refused above it | substep cap per macro-step — **user-adjustable** (raising it resolves more close-encounter structure before the integration floor; saturation is the stored sticky `saturated` bit, set when `N_sub == N_max` occurs — payload §2; the exact cumulative work lives in the `total_substeps` u32). The substepper also exposes the **live current `N_sub`** per macro-step (an already-computed intermediate) for the animated effort view — render Part 5 | wrapper substepper |
+| `dt_step` | 1e-3 (`none` only), with `Δ_sync` an integer multiple of it | `none`'s block: an interval is `M = Δ_sync/dt_step` blocks; the tick of the stored event times | the regulariser `none` |
+| `N_max` | tunable (default 64), at most the threshold table's maximum length (a calibration value), refused above it | substep cap per block of `none` — **user-adjustable** (raising it resolves more close-encounter structure before the integration floor; saturation is the stored sticky `saturated` bit, set when `N_sub == N_max` occurs — payload §2; the exact cumulative work lives in the `total_substeps` u32). The substepper also exposes the **live current `N_sub`** per block (an already-computed intermediate), and every pair the current interval's step count, for the animated effort view — render Part 5. A non-default `dt_step`'s `N_sub` thresholds are uncalibrated and shown as such | wrapper substepper |
 | `r_sub`, `gamma_sub` | 0.05, 1.5 | produce `N_sub` from `r_min`: with `N_max` they generate the threshold table on the host, per sim key, shipped in `SimUniforms` (Part 4, R-502) | wrapper substepper |
 | `r_coll` | — | collision threshold — **user-exposed sim-key** (Part 7, collision: definitional regularisation choice, not precision) | wrapper detector |
 | `epsilon` | 0 | Plummer softening length: a fraction of the initial hyperradius `R`, fixed at `t = 0`, never co-moving, on the sim key, where the gauge's `R₀ = √(I₀/M) = 1` (Part 5) makes the fraction and the length one number, read as given and never recomputed from the state; `ε ≠ 0` refused at dispatch until TASK-M9-39 lands (Part 7, R-654) | wrapper dispatch |
-| `tau`, escape window | —, 0.4 (provisional) | escape settling threshold (not tuned; to re-measure) and the window `|Δn̂|` is taken over, in time units, sampled at macro-step boundaries (unregularised occupants) or sync boundaries (regularised ones, on the fixed grid `Δ_sync`, R-565) (R-29, R-95) | wrapper detector |
-| `Δ_sync` | a calibration value (R-71, REQ-INT-080); 0.1 costs about 2% more steps than the production grid, 0.0125 about 50% (Part 2a) | the sync grid of the regularised occupants: a fixed quantum of physical time, the same for every run, independent of `T` and of frame timing; steps are sized from it and the march stops only on it (R-565, Part 2a § "The sync grid is a fixed quantum of physical time (R-565)") | wrapper loop bound (a constant of the build) |
+| `tau`, escape window | —, 0.4 (provisional) | escape settling threshold (not tuned; to re-measure) and the window `|Δn̂|` is taken over, in time units, sampled at the sync boundaries, `Δ_sync` apart, for every pair | per-landing consumer |
+| `Δ_sync` | 1/8, a runtime setting (under `none`, a whole multiple of `dt_step`) | the one sampling grid, every pair: a fixed quantum of physical time, independent of `T` and of frame timing; the march lands only on it (Part 2a § "The sync grid is a fixed quantum of physical time") | the loop |
+| `Δ_ref` | 1/8 | the reference quantum Heggie's and logH's step is sized from (`η·Δ_ref/d`), so `Δ_sync` is sampling only | the regulariser |
 | `step_budget_rate` | a calibration value starting at about 4e4 steps per unit physical time per copy (R-71, R-564, REQ-INT-103) | a regularised occupant's step budget, a rate: steps per unit physical time, per ensemble copy, so it is defined for a live playhead with no fixed end; running out makes the copy undetermined (Part 6, R-563). Accounted every step (R-604, closing RQ-527): a copy's running total of steps is checked at every step against `max(N_min, step_budget_rate · t_elapsed)`, `t_elapsed` its physical time since `t = 0`, and the copy is exhausted when it exceeds it (*was:* "How the rate is accounted along a run is RQ-527") | wrapper loop bound |
 | `N_min` | a calibration value (R-71, R-604, REQ-INT-108), confirmed at the M3 gate | the step budget's floor: the allowance below which the budget never falls, so that an early close encounter is not cut before `step_budget_rate · t_elapsed` has grown | wrapper loop bound |
 | `TINY` | a calibration value, one per working precision (R-71, REQ-INT-105); the corpus sets no value, and the reference set names `T::TINY` and states its prin-rs values only in a comment (`driver.rs:244-245`) (*was, corrected 11 Nov 2026 by the review of PR #488:* "in neither the corpus nor the reference set"). *11 Nov 2026 (R-953):* its values in prin-rs, which the owner states as "1e-37 at f32, 1e-300 at f64" (prin-rs `src/real.rs:61` and `:77` at `b1e6006`, read by the physics consult; not imported; the set's own `driver.rs:244-245` states them in a comment), are recorded as the reference's values; the calibration is still proposed with its evidence and confirmed at the M3 gate (REQ-INT-105) | the floor of the regularised occupants' time-transformation denominators: Heggie's `S` and `dt/dτ` (its `Rᵢ` are tested against it, not floored; *was:* "Heggie's `Rᵢ`, `S` and `dt/dτ`"), Aarseth–Zare's `A` and `B`, logH's drift denominator; a step taken at the floor is a counted, non-terminal signal (Part 6, R-563). Also, by the reference code (R-953): the Levi-Civita inverse's guards, `u₀ > TINY` and `|u₁| > TINY` (Part 2b, the conditioned inverse; `lc.rs:55`, `:63`), which compare a component of `u` (a length to the power ½) with it, a different use from a denominator's floor; and Aarseth–Zare's three separations in its energy, floored at it (`system.rs:109-111`). A branch on `TINY` is Part 2c rule 1's one exception (R-953) | occupant (regularisation) |
@@ -1656,7 +1647,7 @@ measured not to work carry a warning (R-561)"). **A reversible occupant exists: 
 
 **3. Occupant + tier flags.** Which `STEP` is bound, plus the co-computation selection (`FTLE_ENABLED` — the forward-pass shadow rides the wrapper). These select **baked variants** (lowering Part 3 — per-thread state costs occupancy even branched off), never runtime uniforms. Also sim key. The ensemble is **not** a baked variant: `copy_index` is a uniform, and each copy is the same kernel dispatched again (R-102, R-89).
 
-The occupant needs almost nothing — `(m,r,p)`, `dt`, `G`. Horizon, substepping, and termination are **wrapper** responsibilities, because adaptive substepping is a wrapper concern: it's what turns one fixed `dt_macro` into `N_sub` calls of `STEP`.
+The stepper needs almost nothing — `(m,r,p)`, `h`, `G`. Horizon, sampling and termination belong to the loop; the substep law belongs to the regulariser `none`, which turns each fixed block `dt_step` into `N_sub` calls of `step`.
 
 ---
 
@@ -1667,22 +1658,22 @@ The occupant needs almost nothing — `(m,r,p)`, `dt`, `G`. Horizon, substepping
 Core-design axiom 1: physics defined once, compiled twice — *structurally*, one Rust source — so the f32/f64 gap is *only* precision **for continuous values** (branch decisions must match on identical inputs, below) and the CPU/GPU divergence is honest. Making the occupant swappable splits the determinism contract cleanly:
 
 - **The `STEP` is the occupant's business** — its arithmetic differs by precision across CPU/GPU, and that difference is the honest divergence the inspector witnesses.
-- **The wrapper must be bitwise-consistent across CPU/GPU regardless of occupant** — because it decides *control flow*, not just values.
+- **The wrapper must be bitwise-consistent on one device and on the CPU regardless of occupant**, and structurally consistent across backends (parity contract § "Three kinds of agreement") — because it decides *control flow*, not just values.
 
-The trap, and it is the single highest-value thing in this doc: **`N_sub = min(N_max, max(1, ⌈(r_sub/r_min)^γ_sub⌉))` is a branch decision, and a branch that forks across backends is a divergence source that is neither precision nor chaos — it is two `pow` implementations disagreeing, and it makes the CPU sanity-check a *different discretisation* than the GPU ran.** The naïve reading — "compute it in f32 on both sides so the integers match" — **does not survive real compilers** (spike, `principia_spike_brief.md`): the culprit is not fast-math or FMA but *inherent cross-implementation transcendental latitude* (GPU `pow` vs libm `powf` differ 1–3 ulp at integer boundaries, in every math mode), so no runtime `pow`/`sqrt`/`div` feeding a `ceil` can be made backend-stable by matched rounding.
+The trap, and it is the single highest-value thing in this doc: **`N_sub = min(N_max, max(1, ⌈(r_sub/r_min)^γ_sub⌉))` is a branch decision, and a branch that forks across backends is a divergence source that is neither precision nor chaos — it is two `pow` implementations disagreeing, and it makes the CPU sanity-check a *different discretisation* than the GPU ran.** The naïve reading — "compute it in f32 on both sides so the integers match" — **does not survive real compilers** (spike, `principia_spike_brief.md`): the culprit is not fast-math or FMA but *inherent cross-implementation transcendental latitude* (GPU `pow` vs libm `powf` differ 1–3 ulp at integer boundaries, in every math mode), so no runtime `pow`/`sqrt`/`div` feeding a `ceil` can be made backend-stable by matched rounding. The rule below keeps the decision exact on one device and on the CPU and keeps the GPU on the CPU's grid away from bucket edges; across backends the GPU's shipped math mode forms the comparison's input its own way, and a fork is measured by the three-arm test (TASK-M4-47).
 
 **Rule (the determinism pin, replacing the f32-evaluation framing — full spec in integrator dd §3.3): a branch decision may depend only on comparisons against compile-time constants, or against values every backend receives bit-identically (the sim key's threshold table, R-502), and single-rounded arithmetic — never a runtime transcendental.** `N_sub` is a **bucket lookup**: `d²` compared against the sim key's f32 thresholds `THR[n] = round_f32((r_sub·n^{−1/γ_sub})²)`, `(r_sub/n^{2/3})²` at the default `γ_sub = 1.5`, via a generated comparison tree — no runtime sqrt/div/pow/loop/dynamic index. The thresholds are generated per sim key on the host from its `r_sub`, `γ_sub` and `N_max`, shipped in `SimUniforms` as exact f32 bit patterns and read by constant index; the host computes the `pow` with a pinned pure-software libm, so the native and the wasm hosts give identical bits; `N_max` above the table's maximum length, a calibration value, is refused (R-502, closing RQ-370; dd §3.3). *Was:* "compared against 64 build-time-frozen f32 thresholds `THR[n] = round_f32((r_sub/n^{2/3})²)` … The `pow` moves to build time (into the constants)". The `pow` leaves the device (into the host's table); the sole float feeding the sole branch is `d²`, built **position-quantised** (f32 positions, lone-sub, then only operations every IEEE backend rounds alike (a condition on the driver, R-690), with no intermediate that can be subnormal; R-547, *was* "lone-mul, explicit `fma`") so it too is bit-identical everywhere. Clamp in f32 *before* the float→int cast (out-of-range `OpConvertFToU` is GPU UB). This is the *same* law as the read-side NaN/predicate rule (render Part 4, lowering Part 3a): **a control-flow decision is frozen at build time or reduced to a comparison — never left hostage to a floating-point op the backend computes its own way** (`principia_gpu_determinism_note.md`). Same discipline for the terminal comparisons whose control flow must not diverge:
 
-- Escape comparisons (`|Δn̂| < tau`, `E_rel > 0`; R-29) — shared branches whose inputs are multi-op arithmetic. The old persistence counter that absorbed single-step flips is gone (change 11), so nothing forgives a rounding flip near threshold; these inputs take rule 6's treatment (R-34). *4 Nov 2026 (R-670; physics review 5771183527 of PR #408, F4):* at `ε ≠ 0`, `E_rel > 0` and the ionisation gate's pair energies take `√(d² + ε²)` in the potential term and are the same kind of branch input, so they are enumerated too, and the `sqrt` is never taken at the decision: both sides are positive, so `E_rel > 0` is decided as `|Δv|⁴·(d² + ε²) > 4·(M_pair + m_b)²`, under R-547's rule for a branch input. The gate's third input, total `E > 0`, which R-654 softens, reads the stored `E_0` (softened at `ε ≠ 0`), its sign decided once per trajectory at `t = 0`, an enumerated exception (R-710, below). *Was:* "follows RQ-697: what it reads, its form and how it is listed are that ruling's."
-- `SIM_FAILED` raising, the horizon-reached branch (`t ≥ T` ⇒ `bounded` — there is no separate timeout state, payload §2), and the **substep-cap decision** (`N_sub == N_max`) — shared branches. The cap decision leads to *advance with the best-available (under-resolved) step*, not a terminal; the sticky **`saturated`** bit (descriptor bit 5 — a STORED flag set at the point the cap fires, payload §2; the old peak-`substep_log2`-then-derive mechanism is gone) records that it happened. The capped step is computed identically both sides (count-bound, deterministic — never wall-clock), so parity holds through the saturation, not just up to it. **`N_max` is a sim-key tunable** — both pipelines must use the same value (as with `r_coll`), so the shared-branch decision stays bit-identical.
+- Escape comparisons (`|Δn̂| < tau`, `E_rel > 0`) — shared branches whose inputs are multi-op arithmetic. No persistence counter absorbs a single-step flip, so nothing forgives a rounding flip near threshold; under the shipped math mode these inputs take their plain forms (TASK-M4-48), exact on one device, a cross-backend flip near threshold reported. At `ε ≠ 0`, `E_rel > 0` and the ionisation gate's pair energies take `√(d² + ε²)` in the potential term and are the same kind of branch input, so they are enumerated too, and the `sqrt` is never taken at the decision: both sides are positive, so `E_rel > 0` is decided as `|Δv|⁴·(d² + ε²) > 4·(M_pair + m_b)²`, under the branch-input rule (parity contract, "The driver condition"). The gate's third input, total `E > 0`, softened, reads the stored `E_0` (softened at `ε ≠ 0`), its sign decided once per trajectory at `t = 0`, an enumerated exception (below).
+- `SIM_FAILED` raising, the horizon-reached branch (`t ≥ T` ⇒ `bounded` — there is no separate timeout state, payload §2), and the **substep-cap decision** (`N_sub == N_max`) — shared branches. The cap decision leads to *advance with the best-available (under-resolved) step*, not a terminal; the sticky **`saturated`** bit (descriptor bit 5 — a STORED flag set at the point the cap fires, payload §2; the old peak-`substep_log2`-then-derive mechanism is gone) records that it happened. The capped step is computed by the same rule on both sides (count-bound, deterministic — never wall-clock), so agreement holds through the saturation, not just up to it: bit for bit on one device, structurally across backends. **`N_max` is a sim-key tunable** — both pipelines must use the same value (as with `r_coll`).
 
-State the boundary explicitly in code: values may diverge by precision; **branch decisions in the wrapper may not, on identical inputs** — each step's decision is identical given that step's inputs (`principia_parity_contract.md` Tier L, R-84). Along a chaotic trajectory the inputs themselves diverge by precision, so its labels may differ across precisions; that is reported, not suppressed.
+State the boundary explicitly in code: values may diverge by precision; **branch decisions in the wrapper may not, on identical inputs, on one device or on the CPU** — each step's decision is identical given that step's inputs (`principia_parity_contract.md` Tier L); across backends a decision on identical inputs may differ and is reported. Along a chaotic trajectory the inputs themselves diverge by precision, so its labels may differ across precisions; that is reported, not suppressed.
 
 ---
 
 *4 Nov 2026 (R-694, closing RQ-685):* `E_rel` (R-29) holds a division and a `√` through `d`, and `|Δn̂|` a division through `n̂` and a `√` in its magnitude. Each decision takes a written form that uses no driver division or `√`, for example a squared or multiplied-through comparison: REQ-INT-112, TASK-M4-29. The quantities are unchanged. R-670's softened form above is this form at `ε ≠ 0`. The ionisation gate's total `E > 0` is not among these two (R-710).
 
-**The written forms** (`kernel::detect::escape`; test `branch_forms`). Each is built on `canon::Wide`, so every float it rounds is a mantissa product or an aligned sum, 0 or normal, and no backend rounds it differently; with finite inputs no intermediate overflows or goes subnormal, whatever the scale (the exponent is an integer). A value that is not finite fires nothing.
+**The written forms** (`kernel::detect::escape`; test `branch_forms`). TASK-M4-48 replaces them with the plain forms, since GPU-against-CPU agreement is structural; the kernel builds them as below until it lands. Each is built on `canon::Wide`, so every float it rounds is a mantissa product or an aligned sum, 0 or normal, and no backend rounds it differently; with finite inputs no intermediate overflows or goes subnormal, whatever the scale (the exponent is an integer). A value that is not finite fires nothing.
 
 - **`E_rel > 0`**, for the candidate `b` against the pair `i, j` (`M = mᵢ + mⱼ`, total mass `M + m_b`). Let `D = mᵢ(r_b − rᵢ) + mⱼ(r_b − rⱼ) = M·d⃗` and `W = M·p_b − m_b(pᵢ + pⱼ) = M·m_b·Δv⃗`, from pair differences, so no centre of mass is formed. `E_rel > 0 ⟺ ½v² > (M + m_b)/d ⟺ v²d > 2(M + m_b)` (`d > 0`; at `d = 0` `E_rel = −∞`, and the form gives `0 > positive`, false) `⟺ v⁴d² > 4(M + m_b)²` (both sides positive) `⟺ |W|⁴·|D|² > 4(M + m_b)²·m_b⁴·M⁶` (multiplied by `(m_b·M)⁴·M²`, positive for positive masses). The farthest body is chosen the same way: `|D_a|²·M_b² > |D_b|²·M_a²` is `d_a² > d_b²`.
 - **`|Δn̂| < tau`**, with `n̂ = N/J`: `ρ = r₁ − r₀`, `Λ = m₀(r₂ − r₀) + m₁(r₂ − r₁)` (`= M₀₁·λ`), `J = m₀m₁|ρ|² + m₂|Λ|²` (`= M₀₁·I`), `N = (m₀m₁|ρ|² − m₂|Λ|², 2s·ρ·Λ, 2s·ρ∧Λ)`, `s = √(m₀m₁m₂)` (`= √(μ_ρμ_λ)`, since `μ_ρμ_λ = m₀m₁m₂`). With `J > 0`, `|n̂ − n̂_lag|² < tau² ⟺ Σ(Nₖ − J·n̂_lagₖ)² < tau²·J²`; the differences are formed before they are squared, so the cancellation is a shape point's, not a square's. `s` is `canon::wide_sqrt`, a software root from `+ − ×` alone (Newton on `x^{−1/2}`, six steps, then Karp's correction), within a few ulp of the correctly rounded root and the same on every backend. `n̂_lag` is read as stored, a register input like the state. `J = 0` (all bodies coincident) is not settled.
@@ -1704,14 +1695,14 @@ Consequence, worth stating so an agent doesn't add a per-IC time rescale: becaus
 *8 Nov 2026 (R-879, RQ-734):* one labelled exception: a final-condition chart, which works back from a state at time `T` and so meets the rescale to `I = 1` after the flow, where it doesn't commute with it, may use a per-pixel horizon, labelled. Every other chart keeps the single global horizon above.
 
 - **`T` is physical time in these units, not a step count.** Default 50, and it can be raised or lowered (R-575, amending R-132): `T ∈ [0.4, 200]` (R-610, closing RQ-555): the floor is one escape window (0.4 provisional, R-29; the floor follows the window's value), below which the escape arm cannot fire, and the settings say so; the cap stays at 200 until long horizons are measured for cost. *Was:* "`T ∈ (0, 200]` meanwhile, the lowest value and the cap being RQ-555". Tens to a couple hundred dynamical (crossing) times, the window in which Burrau resolves into binary + escaper, at the default and above. *Was:* "`T ∈ [50, 200]`, default 50 (R-132)".
-- **The macro-step schedule length is derived and deterministic**: `⌈T / dt_macro⌉` macro-steps (× `N_sub` near encounters) — 5×10⁴ at the default `T = 50`, and never more than 65535, since `dt_macro = max(1e-3, T/65535)` (R-132). With `dt_macro` fixed for a given `T`, this length is identical CPU/GPU — **this is the schedule the reversibility work replays** (§ below).
+- **The interval schedule is derived and deterministic**: `⌊T / Δ_sync⌋` intervals, 400 at the default `T = 50`, counted in u32. Under `none` each is `M` blocks of `dt_step`, × `N_sub` near encounters — **this is the schedule the reversibility work replays** (§ below). A horizon that is not a multiple of `Δ_sync` ends at `⌊T/Δ_sync⌋·Δ_sync` and labels as reaching the horizon.
 - **CoM re-projection is part of the deterministic step**: each step is *integrate → re-project to CoM* (removes accumulated centre-of-mass / total-linear-momentum drift). The projection is on the parity surface — CPU and GPU must project with identical arithmetic and order. It manages CoM/linear-momentum only; energy and `L_z` remain genuine conservation diagnostics. The integrator works in **CoM-frame particle coordinates** (3 bodies); Jacobi is the chart/IC representation, converted to particles once at decode.
-- **Exact step-index timing invariant**: `t_end_step` stores `step_count` (the completed-macro-step count — running: current, terminal: latched, initial: 0; payload §2), as an exact u16. **Requires `horizon_steps = ⌈T/dt_macro⌉ ≤ 65535`, ENFORCED at dispatch** (single format, no Q0.16 fallback); over-limit `(T, dt_macro)` is rejected — use coarser `dt_macro` or march epochs. Also assert the joint `horizon_steps × N_max ≤ 2³²−1` for the exact `total_substeps` counter.
+- **Event-time invariant**: the stored event times, `t_end_step` (running: current, terminal: latched, initial: 0; payload §2), `t_dmin_step` and `closure_step`, are u16 ticks `τ`: `dt_step` (0.001 by default), or `T/65535` past `T = 65535·dt_step`, for storage only. One rule for every pair and every `τ`: landing `k` is tick `⌈kΔ_sync/τ⌉`; an event or an unlanded stop in interval `k` is `⌈kΔ_sync/τ⌉ + ⌊t_local/τ⌋`, `t_local` the interval's own clock (under `none`, the block), clamped into `[⌈kΔ_sync/τ⌉, ⌈(k+1)Δ_sync/τ⌉ − 1]` before the cast, so `n_land = ⌊t_end_step·τ/Δ_sync⌋` exactly. Where `M = Δ_sync/τ` is an integer this is `k·M + min(⌊t_local/τ⌋, M − 1)`, and `n_land = ⌊t_end_step/M⌋`. Raising `T` past it rescales the stored ticks with no restart; integration and the landing and step counts (u32, internal) are unaffected, and the 16-bit tick adds no refusal; `T`'s own range is unchanged. Also assert intervals × `M` × `N_max` ≤ 2³²−1 for the exact `total_substeps` counter.
 - **t=0 terminals are real outcomes, not decode failures**: at dispatch, before the first step, evaluate the terminal detectors on the decoded IC. A valid IC already inside `r_coll` → `state=collision, t_end_step=0`; escape has no t = 0 case, because its settling test needs a window of history (R-29), so an IC that is already escaping is classified when its window completes (RQ-19). `decode_failed` is reserved for the decoder failing to produce a valid physical IC (non-finite / degenerate / invalid mass), never a dynamical t=0 terminal.
   *10 Nov 2026 (R-933, the owner's rule on starting collided):* a start whose bodies are already collided, one pair or
   more, a double or a triple, is this `t = 0` collision, and its least separation and its pair are recorded as for any
   collision: `d_min` with its pair, and `detail` (the pair's id, or 3 for two or more pairs inside `r_coll`).
-- **Branch-cut crossing detection (free-group word, payload §3)**: run detection at **every accepted adaptive substep** (not per-macro-step) — the word mutation is event-only/cold, but detection must be substep-granular to catch multiple/recrossing events. Order simultaneous crossings **chronologically by crossing fraction** `τ = d₀/(d₀−d₁)` (sort ascending); fixed cut-ID priority is a **tie-break only** when `τ` values are equal within tolerance. **Endpoint-on-cut: half-open sign convention** — count iff `negative → non-negative`; fixed and identical CPU/GPU. These branch decisions are Tier-L/Tier-B (parity contract): word content is only as deterministic as they are.
+- **Branch-cut crossing detection (free-group word, payload §3)**: run detection at **every accepted step** (not per interval) — the word mutation is event-only/cold, but detection must be substep-granular to catch multiple/recrossing events. Order simultaneous crossings **chronologically by crossing fraction** `τ = d₀/(d₀−d₁)` (sort ascending); fixed cut-ID priority is a **tie-break only** when `τ` values are equal within tolerance. **Endpoint-on-cut: half-open sign convention** — count iff `negative → non-negative`; fixed and identical CPU/GPU as a rule. These branch decisions are Tier-L/Tier-B (parity contract): word content is only as deterministic as they are — exact on one device, structural across backends.
   **The τ tie rule (R-72, REQ-INT-079; a definition, written by TASK-M3-16, physics-reviewed before merge).** An
   accepted substep is a segment from its start state to its end state. Each cut `c`, cut `a` = 0 and cut `b` = 1 (the
   cut IDs; symbolic-dynamics contract §1), has a signed distance `d₀` at the segment's start and `d₁` at its end,
@@ -1779,25 +1770,25 @@ Consequence, worth stating so an agent doesn't add a per-IC time rescale: becaus
     - **`P₀₂`:** under §1's cuts a substep passing `P₀₂` across both cuts flips `d` twice and reads nothing, losing the
       `aB` of that loop. §1's cuts lose this case rather than misorder it, which is the case payload §3's `τ`-sort
       paragraph is about.
-  - The word identical CPU/GPU, and the GPU arm of the half-open test, are REQ-VAL-072's at M4 (R-113, R-150).
-- **FTLE partial-interval finalisation (payload §5)**: the Benettin sum `S` accumulates only at renormalisation boundaries. At read/terminalisation, **finalise the partial interval** — `S_final = S + log(δ_current/δ₀)`, then `ftle = S_final / (step_count · dt_macro)` (divide by full elapsed). Do NOT divide the boundary-only `S` by full elapsed time (systematically too small). `completed_renorms = step_count / renorm_interval_steps` (derived; uniform schedule).
+  - The word's agreement CPU/GPU (structural across backends, exact on one device) and the GPU arm of the half-open test are M4's.
+- **FTLE partial-interval finalisation (payload §5)**: the Benettin sum `S` accumulates only at renormalisation boundaries. At read/terminalisation, **finalise the partial interval** — `S_final = S + log(δ_current/δ₀)`, then `ftle = S_final / (t_end_step · tick)` (divide by the full elapsed time, the latched `t_end_step` in ticks). Do NOT divide the boundary-only `S` by full elapsed time (systematically too small). `completed_renorms = n_land / n_renorm`, `n_land` the landings completed (from `t_end_step`, payload §2) (derived; uniform schedule, `n_renorm` in landings, re-measured; the shortest renormalisation interval is one `Δ_sync`).
 - **`t_end` (SimState termination time) is in the same units**, so it is directly comparable across pixels, quads, and charts. This is what makes the Lehto decay-time map a straight render of `t_end` — the unit system is what lets "decay time" be a chart at all.
 
 ---
 
 ## Part 6 — Three boundaries stated honestly (deferred work lands here)
 
-**Reversibility.** The shared Lehto/Trani diagnostic (validation doc) needs a genuinely time-symmetric integrator, and **the current stack is symplectic but not cleanly reversible as a run**: state-dependent adaptive substepping (the substep sequence isn't symmetric under reversal) and per-step COM projection (a non-symplectic nudge) break naive "integrate → negate → integrate." The symmetric steppers (KDK, Yoshida-4, Yoshida-6) do not: a symmetric composition with a negative weight (Yoshida-4's `w₀`, Yoshida-6's `w₁`) is still reversible at a fixed step, which dd_integrator §5 test 3 checks (R-500, closing RQ-369). *Was:* "Yoshida's `w₂ < 0` middle step, state-dependent adaptive substepping …, and per-step COM projection … all break naive …" (R-57 fixed the label; R-500 withdraws the claim). Not a bug for the *survey* (symplecticity is what matters there). But the reversibility diagnostic must either (a) record the macro-step + substep schedule and replay it exactly in reverse — feasible precisely because the schedule is deterministic (§5) — or (b) bind a fixed-step reversible occupant with COM projection disabled. Both routes gate on the `step_reversible` capability flag (§2; *was:* "The `reversible` capability flag (§2) gates which occupants qualify"); `run_reversible` marks the one occupant whose whole run is time-symmetric, logH's TTL time mode (R-162, R-500). Stated now so the deferred work doesn't discover it late.
+**Reversibility.** The shared Lehto/Trani diagnostic (validation doc) needs a genuinely time-symmetric integrator, and **the current stack is symplectic but not cleanly reversible as a run**: state-dependent adaptive substepping (the substep sequence isn't symmetric under reversal) and per-step COM projection (a non-symplectic nudge) break naive "integrate → negate → integrate." The symmetric steppers (KDK, Yoshida-4, Yoshida-6) do not: a symmetric composition with a negative weight (Yoshida-4's `w₀`, Yoshida-6's `w₁`) is still reversible at a fixed step, which dd_integrator §5 test 3 checks. Not a bug for the *survey* (symplecticity is what matters there). But the reversibility diagnostic must either (a) record the interval + step schedule and replay it exactly in reverse — feasible precisely because the schedule is deterministic (§5) — or (b) bind a fixed-step reversible occupant with COM projection disabled. Both routes gate on the `step_reversible` capability flag (§2); `run_reversible` marks the one occupant whose whole run is time-symmetric, logH's TTL time mode. Stated now so the deferred work doesn't discover it late.
 
 **Regularisation and the integration floor.** **Regularisation is v1** (R-562): the regularisation occupants of Part 2b (`none`, Aarseth–Zare, Heggie, logH) ship, and Heggie × RK4 is the default (R-560). Kustaanheimo–Stiefel (KS) is not one of them, and is not built (R-607, closing RQ-530): Part 2b's four are the
 regularisations, and a later method is added by its own ruling. *Was:* "whether it has a place is RQ-530". **The integration floor follows the occupant the user chose (R-563):**
 - **Regularisation off:** the substep machinery is unchanged. Close approaches are handled by substepping capped at `N_max`, and **substep-saturated regions are exactly where the integration floor bites** — the deepest collision-manifold structure is substep-limited, not resolved. This is the concrete cause of the deep-zoom note's second floor. It is a **confidence gradient, not a terminal wall**: saturated trajectories *continue* to their real outcomes (flagged as under-resolved, the sticky `saturated` bit), so the close-encounter structure is *computed* (degraded) rather than *cut off*.
-- **Regularised** (Aarseth–Zare, Heggie, logH): there is no `N_sub` and no `N_max`. The bound is a **step budget**, a rate of steps per unit physical time per copy (R-564, Part 3's `step_budget_rate`), so every loop stays bounded (Part 2c, rule 3). **Running out of the budget makes the result undetermined, never discarded:** the copy stops, is not finite, and its footprint reads undetermined (`principia_dd_refinement_policy.md` §1). **The separation floor and the entry-cap hits are counted, non-terminal signals;** each lets the run advance under-resolved, and each is counted, never ending the run. Per occupant, each transcribed from its prin-rs driver (applied per R-369, physics review 5605806092 of PR #277, F3; *was:* "the separation floor fires when a pair separation `Rᵢ` falls below the floor `TINY`, so the time transformation's denominator `R₁R₂R₃` is floored and the step advances anyway (prin-rs `r_floored`), and an entry-cap hit is a step whose size is held at the interval's entry cap, `η·Δ_sync` over `dt/dτ` at the interval's entry (prin-rs `n_cap_hits`)"):
+- **Regularised** (Aarseth–Zare, Heggie, logH): there is no `N_sub` and no `N_max`. The bound is a **step budget**, a rate of steps per unit physical time per copy (Part 3's `step_budget_rate`), so every loop stays bounded (Part 2c, rule 3). **Every interval also has a step cap**, `DISPATCH_CHUNK_SUBSTEPS` = 16384 steps, so one interval fits under the device watchdog (`none`'s interval is at most `M × N_max` steps, refused above the cap, so only a regulariser force-lands): on hitting it the interval lands on the boundary with the remaining step taken at once and the march goes on, the pixel not labelled undetermined; bit 31 of `budget_bits` records the cap hit, and a non-finite result is still caught by the failure check. **Running out of the budget makes the result undetermined, never discarded:** the copy stops, is not finite, and its footprint reads undetermined (`principia_dd_refinement_policy.md` §1). **The separation floor and the entry-cap hits are counted, non-terminal signals;** each lets the run advance under-resolved, and each is counted, never ending the run. Per occupant, each transcribed from its prin-rs driver:
   - **The floor `TINY`** is one value per working precision, a calibration (R-71, REQ-INT-105): the corpus sets no value, and the reference set names it (`T::TINY`) and states its prin-rs values, `1e-300` at f64 and `1e-37` at f32, only in a comment (`driver.rs:244-245`). *Was (corrected 11 Nov 2026 by the review of PR #488):* "it is in neither the corpus nor the reference set, which names it only (`T::TINY`)".
   - **Heggie:** the quantity floored is `dt/dτ`, at `TINY`: `R₁R₂R₃` under Eq. 20, and `R₁R₂R₃ / S^{3/2}` under the default, Eq. 22 (R-161), with `S` itself floored at `TINY` first; `Rᵢ` is tested, never floored. **The signal counts every step on which the floor acts:** it fires when `dt/dτ < TINY` or (under Eq. 22) `S < TINY`, and also when any pair separation `Rᵢ < TINY`, the reference's own test. This differs from the reference, whose `r_floored` fires on `Rᵢ < TINY` only (`heggie/driver.rs`): `dt/dτ` can fall below `TINY` while every `Rᵢ ≥ TINY` (under Eq. 20 with one `Rᵢ` just above `TINY` and the other two's product below 1; under Eq. 22 near a binary collision, where `dt/dτ ≈ R₁/√(R₂R₃)`, whenever `R₂R₃ > 1`), and such a step advances on a fabricated denominator. Counting it keeps "each is counted" true, as logH's bullet does (applied per R-369, physics review 5606990734 of PR #277, P1). *Was:* "the signal fires when any pair separation `Rᵢ < TINY` (prin-rs `r_floored`)".
   - **Aarseth–Zare:** the signal fires when `A < TINY` or `B < TINY` (prin-rs `ab_floored`); each factor is floored at `TINY`, and the denominator is the product `A·B` of the floored factors. At f32 `TINY·TINY` can underflow, so a step with both factors floored is recorded by the proposal of REQ-INT-105. *11 Nov 2026 (R-953, the owner's follow-up on RQ-756):* the guard that catches such a doubly degenerate state is the march's explicit finiteness test (Part 2b, the Aarseth–Zare step control, step 7; `driver.rs:1000-1001`), not the floor: at f32 `dτ = η·dt_left/(A·B)`, `A·B` the product of the floored factors, is not finite whenever that product is below about `η·dt_left/FLT_MAX` (about `3e-43` at `η·dt_left ≈ 1e-4`, both factors near `5e-22` for example), when neither factor is floored and `ab_floored` does not fire; `1e-37 × 1e-37` underflowing to `0` is one case of it. *Was (corrected 11 Nov 2026 by the physics review of PR #488):* "`1e-37 × 1e-37` underflows to `0` at f32, the denominator `A·B` of the floored factors is `0`, and `dτ = η·dt_left/(A·B)` is infinite." Its test arm (REQ-INT-105's, built by TASK-M3-68) exercises that finiteness test on a state degenerate at the interval's entry, since a state degenerate only mid-interval takes a finite step under step 3's per-step rule and never reaches it.
   - **logH:** it floors its own drift denominator at `TINY` (`K + B` in the logH time mode, the carried `W` in the TTL mode), so `dt/ds` is `1 / max(drift, TINY)`. The signal fires when that drift denominator is below `TINY` or either denominator, drift or kick, is not positive (prin-rs records the second, `den_degenerate`; the first is counted too, so every floored step is counted, applied per R-369). This floor is not a separation floor: the drift denominator grows at a close approach (`K + B` follows `U`, `W` follows `Ω`), and over the floor's fixtures its least value is the registration's in 27 of 32 runs, at least 36 decades above `TINY` at f32 and 299 at f64, no step floored (`cargo xtask gate separation-floor --propose`, logH's arm). The separations themselves are floored only inside TTL's `Ω` and `Ω̇`.
-  - **An entry-cap hit**, every regularised occupant: the step-size rule in force sizes each step as `η·Δ_sync / (dt/dτ)` from the current state and caps it at the interval's entry size, `dτ_entry = η·Δ_sync / (dt/dτ at the interval's entry)`, each `dt/dτ` the occupant's floored one above. A hit is counted when the per-step size asks for more than the entry cap (prin-rs `capped = cons[0] > cons[1]`, counted into `n_cap_hits`), before the predictive step limit (Part 2b), which may cut the step further, and before the landing clamp, which is never counted as a hit. prin-rs counts it under Aarseth–Zare only; Heggie's and logH's drivers apply the same cap uncounted, and here it is counted under each.
+  - **An entry-cap hit**, every regularised occupant: the step-size rule in force sizes each step as `η·Δ_ref / (dt/dτ)` from the current state and caps it at the interval's entry size, `dτ_entry = η·Δ_ref / (dt/dτ at the interval's entry)` (`Δ_ref` the reference quantum, so `Δ_sync` is sampling only), each `dt/dτ` the occupant's floored one above. A hit is counted when the per-step size asks for more than the entry cap (prin-rs `capped = cons[0] > cons[1]`, counted into `n_cap_hits`), before the predictive step limit (Part 2b), which may cut the step further, and before the landing clamp, which is never counted as a hit. prin-rs counts it under Aarseth–Zare only; Heggie's and logH's drivers apply the same cap uncounted, and here it is counted under each.
 
   **How they are stored and drive the floor (R-603, closing RQ-526: a flag bit plus counters, and the tile doesn't split).** Budget exhaustion sets a sticky flag, `budget_exhausted`, the copy's `state` latched as it stood and its footprint undetermined at read; the `saturated` bit is set when either counted signal fires. The flag and the two counts are kept together in the hot payload word `budget_bits`, not in `sample_descriptor`, whose sixteen bits are all assigned (R-545; payload §1; REQ-PAY-110, whose bits are a definition), a schema change. *Was (code review 5662211284 of PR #293, applied per R-369):* "Budget exhaustion sets a sticky descriptor flag, `budget_exhausted`, beside `saturated`, … and the two counts are kept in a payload word (a schema change; the bit's and the counters' layout are REQ-PAY-110, a definition)." An undetermined-by-budget footprint is undetermined: never discarded and never treated as resolved, and it takes the refinement policy's `Undetermined` decision, never a split, since halving the cell does not help it (`principia_dd_refinement_policy.md` §1, §6). Its remedy is finer steps, as an explicit re-run the user asks for, never an automatic one. The scheduler's integration-floor stop reads `saturated` and `suspect_fraction` for every occupant (`principia_scheduler_contract.md` Part 4). *Was:* "How budget exhaustion and the two counts are stored in `SimState`, and how they drive the scheduler's integration-floor stop, is RQ-526." Measured over 35 charts at `t = 13` with a whole-run budget of 480,000 steps (prin-rs `results/step_budget/`): running out of the budget was the only failure mechanism present, every chart cleared at 480,000, and a too-small budget **manufactures work**, truncated footprints reading undetermined and splitting. `error_ratio` is blind to a truncated run (it reads its converged 1.0000), so the budget's outcome is read directly, never inferred from drift. At `t = 50` the same 480,000 left 42 of 576 pixels of `burrau_nu_k` exhausted, and the step rate (p99 over pixels, per unit time) was nearly the same at 13 and at 50: about 1.8e4 on `burrau_nu_k`, 4.5e3 on `latent_mixed_h3`, 1.1e3 on `config_stability` and 3e2 on `latent_shape`, the control that never binds; rates are averaged over a pixel's copies and the budget applies per copy, so the worst copy needs more (prin-rs `budget_horizon_probe`, PR #34). Hence a rate, starting at about 4e4 per unit time per copy, about twice the worst measured pixel mean, confirmed at its gate (R-564).
 
@@ -1854,9 +1845,9 @@ Escape and collision are where the categorical outcome comes from — every outc
     - *Parity.* The record is formed from comparisons and exponent fields of the f32-cast positions, so on identical
       positions it is the same on every backend and precision; along a trajectory it follows the positions, Tier N/S
       (parity contract), as `d_min` does, and CPU-f64 and GPU-f32 may differ.
-    - *A resume.* The detector does not resume yet: every march starts from the IC. A resume that reloads the byte as
-      both the near-firing maximum and the `d_min` state's floor gives at least the unbroken march's value, never
-      less; an exact resume needs the near-firing maximum kept apart from the byte.
+    - *A chunk boundary.* Chunks end at landings, and the detector's state goes on from the slot: the near-firing
+      maximum is kept apart from the byte, so a chunked march gives the unbroken march's value exactly (guard 2,
+      `docs/design/principia_one_march.md`).
     *The placement, applied per R-369:* the record takes its own 8 B, not a share of TASK-M3-41's: TASK-M3-41's bits are
     its own to define (REQ-PAY-110, REQ-PAY-111) and are not built, and one u32 of theirs alone would leave an implicit
     4 B hole before `closure_min` at f64 (R-86).
@@ -1872,8 +1863,8 @@ ruling RQ-708 (a)).
   - `E_rel = ½|Δv|² − (M_pair + m_b)/d` is the relative two-body energy of the candidate escaper `b` about the centre of
     mass of the other two: `Δv` and `d` are `b`'s velocity and distance relative to that centre of mass, and `M_pair` is the
     pair's mass (`G = 1`). It uses the **total** mass. An `M_pair`-only form (prin-rs) biases toward escape.
-  - **The window:** `|Δn̂|` is taken over 0.4 time units (**provisional**), sampled at macro-step boundaries for
-    unregularised occupants and at sync boundaries for regularised ones (R-95). One lagged
+  - **The window:** `|Δn̂|` is taken over 0.4 time units (**provisional**), sampled at the sync boundaries, `Δ_sync`
+    apart, for every pair. One lagged
     register holds `n̂`, set to `n̂(0)` at `t = 0`; at the first sampling point at or after each `k·0.4` the test reads
     `|n̂ − n̂_lag|` and the register takes `n̂`, so the test runs once a window and the window spans within one sampling
     quantum of 0.4, exactly 0.4 where the quantum divides it (`kernel::detect::escape`).

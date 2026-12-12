@@ -7,7 +7,7 @@
 - **Size:** ~300 lines
 
 ## Goal
-Hold `L_z`'s GPU side: the outcome tags bit-identical on Metal and lavapipe beside TASK-M2-69's CPU, and the calibration of `τ`, provisional at M2.
+Hold `L_z`'s GPU side: the outcome tags, integers decided from floats in a one-shot decode (not the march), exact run to run on one device, and across Metal, lavapipe and TASK-M2-69's CPU agreeing outside a band of `τ` about each threshold, the flips inside it reported, and the calibration of `τ`, provisional at M2.
 
 ## References
 - `docs/design/principia_chart_composition.md` § "5.3 Constraints: hold `E`, and new: hold `L_z`"
@@ -22,7 +22,7 @@ Hold `L_z`'s GPU side: the outcome tags bit-identical on Metal and lavapipe besi
 - `crates/engine/tests/hold_cross_backend.rs`, package `engine`, with the tests `hold_outcomes_cross_backend`, `hold_outcomes`' GPU arm, and `hold_rigid_tau_tags`, the bench's lavapipe leg; a step running that binary in both the `gpu-metal suites` and `gpu-lavapipe suites` jobs of `.github/workflows/ci.yml`, since those jobs run only the selectors named in their steps; and its entries in `.config/nextest.toml`, as `engine::decode_cross_backend` has.
 
 ## Acceptance tests
-- `cargo nextest run -p engine --test hold_cross_backend hold_outcomes_cross_backend` and hold_rigid_tau_tags, in CI's gpu-metal suites and gpu-lavapipe suites jobs — the tags bit-identical across backends; control: a tag from s = 0 and K̂ = 0 differs on the rigid draws.
+- `cargo nextest run -p engine --test hold_cross_backend hold_outcomes_cross_backend` and hold_rigid_tau_tags, in CI's gpu-metal suites and gpu-lavapipe suites jobs — the tags agree across backends outside the band about each threshold and the flips inside it are reported; on one device two runs are bit-identical; control: a tag from s = 0 and K̂ = 0 differs on the rigid draws.
 - `cargo xtask bench hold-rigid-tau` — against a criterion written before measuring, the proposal shows τ at masses log-uniform to 10⁻³, on the two GPU backends, and the kernel routine's cost. The Metal leg and the cost run on the human's Mac and wait for that run; the lavapipe leg is a tag measurement, no timing, and runs as `hold_rigid_tau_tags` in that same step of CI's `gpu-lavapipe suites` job (`PRIN_GPU_BACKEND=vulkan`), where the plan sets lavapipe up. A reviewer checks it, the human confirms it at the M8 gate.
 
 ## Notes

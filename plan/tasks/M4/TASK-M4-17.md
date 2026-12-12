@@ -16,7 +16,7 @@ The test that certifies "the picture is the same": over a uniform grid (not quad
 - `docs/read_first/principia_00_philosophy.md` § "3. The consequence people get wrong"
 
 ## Deliverables
-- `crates/engine/src/prebake.rs`: the prebake entry point over uniform tiles (chunked dispatch, TASK-M4-09), asserting refinement disabled and no camera/frame budget consulted.
+- `crates/engine/src/prebake.rs`: the prebake entry point over uniform tiles (dispatch chunked at landings, TASK-M4-09), asserting refinement disabled and no camera/frame budget consulted.
 - `xtask` gate `aggregate-survey` (nightly and before release, headless) and `survey-statistic` (the calibration measurement: sampling noise vs grid resolution).
 
 ## Acceptance tests

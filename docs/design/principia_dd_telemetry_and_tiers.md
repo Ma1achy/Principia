@@ -230,14 +230,14 @@ A tier that lowers `N` on a bandwidth-bound device is optimising the wrong axis.
   a courtesy and the reason they will actually send it.
 - **Self-contained.** It must carry the build hash and the full config, or it cannot be interpreted
   six weeks later — the same provenance rule that `refine_flagged` propagation made non-negotiable.
-- **The header records the compute fast-math setting and each shader stage's fast-math mode (R-297):** the setting
-  asked for, which is the sim key's, off by default; and the mode of each stage, compute, vertex and fragment, as
-  compiled on the running backend. The two can differ: Vulkan's compile offers no switch and its division is allowed
-  2.5 ulp, so the setting off builds wgpu's pipeline on the module with every f32 division replaced by a correctly
-  rounded one, and the setting on builds it as it is, with the driver's own division; the header shows both. The
-  display stages may keep fast-math on (`principia_parity_contract.md` §4). In the browser build, where WebGPU offers
-  no fast-math control, the header records the setting asked for and each stage's compiled mode as "unknown" (R-303).
-  *4 Nov 2026 (R-694):* on a native backend the compute stage records "Off" only for a driver measured; any other records wgpu's path with "driver unverified" (REQ-TOOL-221).
+- **The header records the compute math mode and each shader stage's mode:** the mode asked for, which is the sim
+  key's, the shipped mode by default (fused and reassociated, NaN and infinity honoured; TASK-M4-48); and the mode of
+  each stage, compute, vertex and fragment, as compiled on the running backend. The two can differ, and the header shows
+  both. Every division is the backend's own. The display stages may keep fast math on (`principia_parity_contract.md`
+  §4). In the browser build, where WebGPU offers no math-mode control, the header records the mode asked for and each
+  stage's compiled mode as "unknown". On a native backend a driver not measured records "driver unverified"; the cache
+  key carries the adapter, driver and module identity (TASK-M4-49), so the header is a report, not what agreement rests
+  on.
 - **Format: JSON Lines, profiler schema v1 (R-56, R-286).** At the top level, §2's frame record and its five stages;
   beneath them, nested scopes, GPU passes, allocations and events. The dev GUI's profiler and `prin profile` read and
   write it (`principia_render_gui_spec.md` §G5). JSON Lines is plain text, so the file stays readable by the sender:
@@ -340,11 +340,11 @@ device     gpu (model), cpu (model), cpu_cores_available (the cores this process
 backend    api ("metal" / "vulkan" / "dx12" / "webgpu" / "none"), driver (its version)
 precision  f32, f64 (supported: true / false), f64_rate (the reported f64 rate as a fraction of the f32 rate;
            null when not reported)
-fast_math  setting ("off" / "on": the compute shaders' fast-math setting asked for, the sim key's; off by default),
-           compiled: {compute, vertex, fragment}, each stage's mode as compiled on the running backend ("off" / "on" /
-           "unknown"); compiled is null for a session that opens no GPU (R-297, R-303, R-308). "off" is recorded only for a
-           driver on the measured list (`engine::compute::MEASURED`); any other driver records every stage "unknown" and
-           `driver_unverified: true` (not measured; the Run control stays enabled)
+math_mode  setting ("shipped" / "strict": the compute shaders' math mode asked for, the sim key's; shipped by
+           default), compiled: {compute, vertex, fragment}, each stage's mode as compiled on the running backend
+           ("shipped" / "strict" / "unknown"); compiled is null for a session that opens no GPU. A driver not on the
+           measured list (`engine::compute::MEASURED`) records `driver_unverified: true` (not measured; the Run control
+           stays enabled)
 build      commit (the hash), profile (the release profile), features ([flag, ...])
 display    width_px, height_px, refresh_hz, dpi_scale; null for a headless run
 config     the run's full configuration, a JSON object, in the canonical serialisation (R-309)
@@ -549,7 +549,9 @@ per-quad `QuadReduction` counted at every `N` (R-422; memory_tiers §3). So:
 ### 6.3 Device loss, timeouts, driver resets
 
 A long compute dispatch can trip a watchdog. **Bound the dispatch, do not bound the work** — split
-into chunks small enough to return, and carry the state between them. That is the same structure the
+into chunks small enough to return, and carry the state between them. A chunk is whole sync intervals: it ends at a
+landing, never inside an interval, and every interval has a step cap that fits under the watchdog
+(`principia_one_march.md` § "Chunks end only at landings"). That is the same structure the
 tiled prebake (§7.2, philosophy) already needs, so it is not a special case.
 
 On an actual device loss: **the payload is a pure function of `(IC, sim key, playhead t)`**, so

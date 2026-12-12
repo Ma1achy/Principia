@@ -49,13 +49,13 @@ delete its line when it's done.
   `0.34 < m·D/(M·a) < 0.5` (the physics review's band: below it the far member's `E_rel < 0`, above it the heavy
   body is the farthest and is bound); the measured case is at 0.4, and 300 and 150 are 0.3 and 0.15. For the
   same reason, when a heavy single leaves a light pair the escape's `detail` can name a member of the pair.
-- **A stepper's collision test steps over `r_coll` inside one macro-step.** `N_sub` is chosen from the separation
-  at the macro-step's start (`crates/kernel/src/driver/wrapper.rs`, the `march` loop), so an encounter that begins
-  and ends inside one macro-step is taken in a few substeps that jump across `r_coll`, and the sample is labelled
+- **A stepper's collision test steps over `r_coll` inside one block of `none`.** `N_sub` is chosen from the separation
+  at the block's start (once per block of `dt_step`), so an encounter that begins
+  and ends inside one block is taken in a few substeps that jump across `r_coll`, and the sample is labelled
   `bounded` or `escape` instead of `collision`. Measured on 48 fuzzed ICs (`tests/terminal.rs`'s totality seed),
-  KDK at `N_max = 64`: at the production key (`dt_macro = 1e-3`, `r_coll = 1e-3`, 10 time units) 9 collisions,
-  against 18 at `dt = 2.5e-4` and 17 at `1e-4`, where the count has converged, so about half are missed. At
-  `r_coll = 0.01` over 30 time units: 1 at `dt = 0.02` (`N_max` 3 and 64 alike), 20 at 0.005 (12 at `N_max = 3`)
+  KDK at `N_max = 64`: at the production key (`dt_step = 1e-3`, `r_coll = 1e-3`, 10 time units) 9 collisions,
+  against 18 at `dt_step = 2.5e-4` and 17 at `1e-4`, where the count has converged, so about half are missed. At
+  `r_coll = 0.01` over 30 time units: 1 at `dt_step = 0.02` (`N_max` 3 and 64 alike), 20 at 0.005 (12 at `N_max = 3`)
   and 30 at 0.002 (29). The engine's field marches Heggie, whose collision test runs after every regularised step,
   so the shipped picture is less exposed; the steppers are the occupants affected.
 - **The inverse encode's T2 range.** `docs/contracts/principia_inverse_encode_contract.md` Part 1 still
@@ -68,10 +68,10 @@ delete its line when it's done.
   passage through the whole gate. Add one before relying on the gate at a checkpoint.
 - **Windows Vulkan:** four suites are reported rather than asserted on the PC runner, pending the NVIDIA
   driver investigation (see `win-gpu.yml`).
-- **No test probes fused multiply-add contraction.** The compute fast-math probes divide; the IEEE-strict flag on
-  DX12 (and the pragma on Metal) is also meant to stop a multiply and an add compiling to one rounding, and nothing
-  measures that on either. Explicit `fma` calls also become `mad` in naga's HLSL (D3D leaves its rounding open), so
-  a kernel that relies on exactly fused `fma` can differ on DX12 off. Add a probe where a fused and an unfused `x * x - c` differ, and run it on every GPU job.
+- **The shipped math mode's error is not yet measured.** The GPU fuses and reassociates (TASK-M4-48), so whether a
+  backend contracts `x * x - c` to one rounding no longer decides agreement; what matters is the error against CPU
+  f64, which TASK-M4-48 measures and TASK-M4-47's three-arm test bounds structurally. Until both run, the GPU's error
+  is unmeasured on every backend.
 - **The docs carry old ruling ids and *Was* blocks** (about 10,000 ids, 900 blocks across `docs/contracts`
   and `docs/design`). They are correct, just noisy. Clean a passage when you next edit it; don't run a
   mechanical sweep, because the reasons in them matter.
@@ -130,7 +130,8 @@ delete its line when it's done.
   job's lavapipe, 148 470 pixels gave no refusal and no band refusal. A GPU arm of the f32 band label needs a refusal in
   the shader first; the CPU arm (`kernel/tests/f32_band_label.rs`) stands.
 - **Every pair runs on the GPU, each in a module of its own** (`engine::variants::plain_entry`; `cargo xtask build-kernel` writes `target/spirv/variants/<regularisation>/<stepper>/survey[_ftle].{spv,wgsl}`), the pair table's measured-bad ones too, with the CPU's warning. The chunked entry (`survey_chunk`) and the word buffer's (`survey_word`) are Heggie × RK4's alone, so
-  another pair's march is one dispatch with no chunk bound (`Survey::run_chunked` refuses it), and a regularised pair
+  another pair's march is one dispatch with no chunk bound (`Survey::run_chunked` refuses it) until each pair module
+  has its one chunked entry on the one loop (TASK-M4-43), and a regularised pair
   has no FTLE entry (its joint shadow march is not built). The trajectory interface (`engine::trajectory::Integrated`)
   marches Heggie × RK4 whatever the sim key names.
 - **Recreating a record is not yet wired into the GUI's record reading.** `engine::embed_payload::recreate` and `Recreation::reuse_stored` have no caller outside tests, so a refused record or a stored payload not to be reused is not yet acted on by the app.

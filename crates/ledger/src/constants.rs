@@ -486,9 +486,9 @@ pub const TILE_CACHE_BYTES: ConstantBuilder = ConstantBuilder {
 };
 
 /// The substeps one thread takes in one survey dispatch before it stops at the next macro-step boundary, 16384: the bound
-/// that keeps a dispatch under a driver's watchdog (`engine::chunking`). It counts the substeps taken, so it holds
-/// whatever the occupant's steps per macro-step; a thread's work in one dispatch is under the bound plus one
-/// macro-step's. Chunking changes no word the march writes, so the value decides no stored bit. Admissible as expressed
+/// that keeps a dispatch under a driver's watchdog (`engine::flat_grid::Survey::run_chunked`). It counts the substeps
+/// taken, so it holds whatever the occupant's steps per macro-step; a thread's work in one dispatch is under the bound
+/// plus one macro-step's. Chunking changes no word the march writes, so the value decides no stored bit. Admissible as expressed
 /// in canonical units: a substep count, no unit.
 pub const DISPATCH_CHUNK_SUBSTEPS: ConstantBuilder = ConstantBuilder {
     name: "dispatch_chunk_substeps",

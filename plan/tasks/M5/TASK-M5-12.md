@@ -8,7 +8,7 @@
 
 ## Goal
 Every knob invalidates exactly its caching Part 2 blast radius: render/palette nothing, colour params the bake
-only, T / dt_macro / thresholds / eps floors / occupant / links / chart-decode version all sim buffers, quality tier only
+only, T / Δ_sync / η / dt_step / thresholds / eps floors / math mode / occupant / links / chart-decode version all sim buffers, quality tier only
 its sim-key components (N, FTLE, word), E, MAX_REL_DEPTH, render_scale, lock-to-native, transport and scheduler knobs
 nothing. A link or axis-warp change re-integrates; a colour compactification change only recolours. `r_coll` is a
 user-exposed sim-key parameter (default 1e-3 of R) passed identically to both pipelines, and the treatment of the

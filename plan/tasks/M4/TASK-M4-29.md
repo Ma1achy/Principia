@@ -7,7 +7,7 @@
 - **Size:** ~250 lines
 
 ## Goal
-Cross-backend bit-identity is read as bit-identical branch decisions, and that holds only if the escape branch's two inputs reach their decisions through no driver's division or root. This task writes both forms, in the integrator contract, and builds them, so TASK-M4-03 enumerates and tests them.
+Cross-backend bit-identity is read as bit-identical branch decisions, and that holds only if the escape branch's two inputs reach their decisions through no driver's division or root. This task writes both forms, in the integrator contract, and builds them, so TASK-M4-03 enumerates and tests them. Under speed first GPU against CPU is structural (TASK-M4-47), and TASK-M4-48 replaces both forms with the plain ones once guard 2 holds on the shipped math mode.
 
 ## References
 - `docs/contracts/principia_integrator_contract.md` § "Part 4 — Determinism, and the substep as the subtle seam"

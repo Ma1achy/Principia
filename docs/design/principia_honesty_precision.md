@@ -64,11 +64,10 @@ point.
 
 **What the four runs cost** (perf review 5627960807 of PR #283, P1, P2; applied per R-369). The runs are on by default
 (§3.4), so their dispatch is bounded and their cost measured:
-- **The f32 traces are chunked.** Each f32 run, and its nudged twin, dispatches in bounded chunks that return and
-  carry state between them, interleaved with frames, never one dispatch to the horizon
-  (`principia_dd_telemetry_and_tiers.md` §6.3 and § "GPU": "Bound the dispatch, not just the total work"; REQ-PERF-010's
-  mechanism, REQ-TOOL-127). At `T = 200` a single dispatch would march up to 65535 macro steps on the queue the frame
-  loop's march uses.
+- **The f32 traces are chunked.** Each f32 run, and its nudged twin, dispatches in bounded chunks of whole landings
+  that return, interleaved with frames, never one dispatch to the horizon and never resumed mid-interval
+  (`principia_dd_telemetry_and_tiers.md` §6.3 and § "GPU": "Bound the dispatch, not just the total work").
+  At `T = 200` a single dispatch would march 1600 landings on the queue the frame loop's march uses.
 - **The f64 runs run on the inspector worker** (`principia_trajectory_viewing.md` §1; render contract Part 7), never
   the main thread or the render-loop worker.
 - **Runs start only when needed.** A pin, or showing a kept orbit, starts exactly two f32 traces and two `computeIC`
@@ -81,8 +80,8 @@ point.
   §3), its frames during motion, with the pin re-issued each time its runs finish so that four runs are in flight
   throughout (perf review 5628071919 of PR #283, Q3; applied per R-369).
 - **Each chunk is within the planner's bound.** The trace's chunks come from TASK-M4-09's chunk planner: every
-  dispatch's macro steps are at or under its per-dispatch bound (REQ-PERF-081's calibration), and the count is
-  ⌈steps / bound⌉; a split that is merely "more than one dispatch" does not satisfy it (Q2).
+  dispatch ends at a landing, its steps tested against the per-dispatch bound only at landings (the bound a
+  calibration), and the count is the planner's; a split that is merely "more than one dispatch" does not satisfy it (Q2).
 
 **One integrator for all four runs** (physics review 5627073272 of PR #283, F3; applied per R-369). Both f64 runs, and
 both nudged runs, take the f32 run's sim key: the same occupant (stepper × regularisation), coefficients and step rule,
@@ -263,8 +262,7 @@ The default horizon stays 50, and it can be **raised or lowered**, not floored a
 `T_horizon ∈ [50, 200]` (render_gui_spec § "Run — from the top bar") and R-132 (R-575). The lowest horizon, and
 whether 200 still caps it, are ruled (R-610, closing RQ-555): `T_horizon ∈ [0.4, 200]`, default 50, the floor one escape
 window (0.4 provisional, R-29; the floor follows the window's value), below which the escape arm cannot fire, and the
-cap 200 until long horizons are measured for cost, with `dt_macro = max(10⁻³, T/65535)` unchanged. *Was:* "are
-RQ-555; meanwhile `T_horizon ∈ (0, 200]`"
+cap 200 until long horizons are measured for cost, with the one clock `Δ_sync` unchanged by `T` (`docs/design/principia_one_march.md`).
 
 ### 3.7 The README line
 
