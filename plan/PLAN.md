@@ -299,6 +299,8 @@ The non-visual validation runs alongside C2, never instead of it.
 - The FTLE field's chart independence (TASK-M3-69)
 - LogH, Heggie's and logH's seam, and the visible re-registration count (TASK-M3-75)
 - Heggie's landing-order check: the figure-eight convergence order under R-1021's criterion (TASK-M3-79)
+- The regularised FTLE shadow's joint march on the one loop: Heggie × RK4 first, then one regulariser at a time
+  (TASK-M3-74)
 - Inspector window and pane 1: the editable IC on the physical canvas (05_inspectors.png) (TASK-M8-14)
 - Inspector pane 2: the canonical representative, the gauge buttons, the round-trip ghost, the JS oracle
   (TASK-M8-15)
@@ -311,26 +313,27 @@ The non-visual validation runs alongside C2, never instead of it.
 
 ## C4 — GPU
 
-The same field from the GPU kernel, matching the CPU within the parity contract, at interactive speed. The GPU
+The same field from the GPU kernel, agreeing with the CPU structurally and with itself exactly on one device, at
+interactive speed. The GPU
 only integrates the starting systems the CPU hands it.
 
 - The shared kernel compiled to f32 SPIR-V and WGSL, under the compile-discipline lint (TASK-M4-01)
 - The native in-process wgpu parity harness: GPU stepOnce and decodeOnly on shared states (TASK-M4-02)
-- Tier L: branch decisions bit-identical on identical inputs, at the enumerated branch inputs (TASK-M4-03)
+- Tier L: branch decisions on identical inputs, at the enumerated branch inputs, compared across backends and reported (TASK-M4-03)
 - Tier B and Tier N: integer fields exact, continuous values within measured native-wgpu tolerances (TASK-M4-04)
 - Flat-grid compute: in-kernel decode from chart uniforms, one workgroup per quad, an in-place march (TASK-M4-05)
 - The baked compute variants: regularisation × stepper × FTLE, each its own precompiled module loaded on first use, every pair on the GPU, with copy_index a uniform (TASK-M4-06)
 - The sim key, the render key and resolve() (TASK-M4-08)
-- Bounded dispatch: chunked marches that return before a watchdog (TASK-M4-09)
-- The fixed-timestep frame loop over the flat grid (TASK-M4-10)
+- Bounded dispatch: marches chunked at landings that return before a watchdog (TASK-M4-09)
+- The frame loop over the flat grid, advancing whole landings (TASK-M4-10)
 - Checkerboard march: a per-pixel phase mask over whole sample bundles (TASK-M4-11)
 - Checkerboard self-erasing: catch-up at rest, the three-state control and export force-off (TASK-M4-12)
 - FTLE on the GPU: the f32 shadow form and the horizon map (TASK-M4-13)
-- Seam cross-check views on GPU payloads, and the live substep heatmap (TASK-M4-14)
+- Seam cross-check views on GPU payloads, and the live steps-per-interval heatmap (TASK-M4-14)
 - The closure field on the Config α×β z_q = 0 plane: free-fall orbits light up (TASK-M4-15)
 - The pixel inspector's engine side: f64 trace, f32 GPU trace and the divergence overlay (TASK-M4-16)
 - The uniform-grid survey: CPU↔GPU aggregate agreement, and the prebake path (TASK-M4-17)
-- The permanent parity suite in CI: trajectories, Tier S and the label-flip report (TASK-M4-18)
+- The permanent parity suite in CI: the three-arm test, Tier N, Tier S and the label-flip report (TASK-M4-18)
 - First kernel benchmarks: the march's bottleneck, N = 8 vs 16, and one quad thread-count constant (TASK-M4-19)
 - Compute fast-math on against off: the march's speed, and the differences measured and reported (TASK-M4-20)
 - Link parameters on the GPU: the uniform, bitwise today's at the defaults, and a parameter change that moves only
@@ -345,6 +348,23 @@ only integrates the starting systems the CPU hands it.
 - Per-backend accuracy of cos near π/2 against f64 (TASK-M4-38)
 - The render pipelines' loops on Metal and DX12 as WGSL runs them: the decode, project and encode WGSL's continuing
   blocks pinned before naga's MSL and HLSL writers, as the compute pipelines' are (TASK-M4-39)
+- The one march (`docs/design/principia_one_march.md`): today's march pinned for every pair at f32 and f64, the frames
+  harness and the GPU's code-size and dispatch-size measurements (TASK-M4-40)
+- Runtime `Δ_sync` and `η` at the kernel level, and the reference quantum `Δ_ref` (TASK-M4-41)
+- The regulariser skeleton and the one loop in the kernel: none in M blocks, landings, consumers, the interval cap
+  with its forced landing, event ticks, the co-march hook; no `Resume`, `advance_work` or `march_on_work` (TASK-M4-42)
+- One GPU entry per pair module on the loop, compaction through an index buffer, the settled check on the GPU, and
+  the hot/cold decision after the stripped-kernel experiment (TASK-M4-43)
+- Every caller on the loop: the field, `Direct`'s callers and the validation sites (TASK-M4-44)
+- `Δ_sync` as a setting: uniforms, sim key, cache key, ledger and GUI, with the schema bump (TASK-M4-45)
+- The regularisation matrix: per-pair defaults measured across each pair's controls (TASK-M4-46)
+- GPU against CPU structurally: three arms (GPU f32, CPU f32, CPU f64) on one grid, the regular mask, the histogram and
+  boundary placement blocking, the flip rate reported (TASK-M4-47)
+- The GPU math mode: fused and reassociated, NaN and infinity honoured; no cross-backend bit-identical branch inputs
+  and no Vulkan division rewrite on the default path (TASK-M4-48)
+- The tile cache key carries the adapter, driver and module identity (TASK-M4-49)
+- The precision ladder over `Real`: GPU emulated double, CPU arbitrary precision for long horizons and `prin batch`
+  cluster runs (TASK-M4-50)
 
 ## C5 — Tiles and caching
 
@@ -386,7 +406,7 @@ table.
 - SSAA colour resolve: colour per sample, average last, no interpolation (TASK-M5-20)
 - Frame loop: the live set, off-loop catch-up and atomic promotion (TASK-M5-21)
 - Transport: pause, restart, loop and the playhead clock (TASK-M5-22)
-- Checkerboard in the frame loop: live set only, render resolution, three-state control, dt ceiling (TASK-M5-23)
+- Checkerboard in the frame loop: live set only, render resolution, three-state control, landings-per-frame ceiling (TASK-M5-23)
 - Loop hygiene: never wait, the planner's per-frame submit budget and its focus stop, background priority,
   backgrounding (TASK-M5-24). The per-frame budget and the in-flight limit are built; the rest is not
 - The two-regime scheduler: in-motion coarse cover, debounce and the backdrop reference (TASK-M5-25). The gesture, the debounce, the coarse cover and the prefetch are built (`engine::tile::motion`); the backdrop reference is not
@@ -652,7 +672,7 @@ sequences, measurement and research tools, the browser build and the release che
 - Release gates: the non-Metal parity run, the seam test index, the atlas horizon label, v1 web on GitHub Pages
   (TASK-M8-41)
 - Screen sweep: every artboard screen present, every schema field exposed (TASK-M8-42)
-- The compute fast-math setting in the GUI: the Run window control and the Profiler's fast-math line (TASK-M8-43)
+- The compute math mode in the GUI: the Run window control and the Profiler's math-mode line (TASK-M8-43)
 - The round-trip rule: every export the identity on `SimConfig` and `RenderState`, no empty struct, every
   destination carrying the links, and the tiers reported in the GUI (TASK-M8-53)
 - Listen, 2: the voices, the 39 instruments and makeVoice, strikes on the trajectory's beats, the events and the

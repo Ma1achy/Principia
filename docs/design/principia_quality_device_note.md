@@ -52,7 +52,7 @@ Each leg covers the others' blind spot. **Limits gate (anti-crash), probe measur
 2. PROBE — throughput, the real per-device measurement
    warm up (throwaway dispatches — discard: first dispatches measure shader
    COMPILATION + cold GPU, not steady state) → then measure
-   cost-per-dt-per-sample on a SPREAD of quads (cheap interior + expensive
+   cost-per-landing-per-sample on a SPREAD of quads (cheap interior + expensive
    Burrau-adjacent), at REAL trajectory count (~2(E+1)/pixel, or base × known
    factor), over ~a few hundred dt (so per-step cost dominates dispatch
    overhead), using WebGPU timestamp queries where available else batched
@@ -70,7 +70,7 @@ Each leg covers the others' blind spot. **Limits gate (anti-crash), probe measur
 
 4. SOLVE
    cost model: samples affordable per frame = frame_budget /
-   (cost_per_dt_per_sample × steps_per_frame). Bounds N (samples per quad axis), E,
+   (cost_per_landing_per_sample × landings_per_frame). Bounds N (samples per quad axis), E,
    live-set size, and MAX_REL_DEPTH (deeper zoom = larger frontier) TOGETHER
    from ONE base measurement — a calculation, not a per-knob search.
    → CLAMP every solved knob to the step-1 hard limits.
@@ -140,7 +140,7 @@ The device's `adapter.limits` are authoritative for **all** modes — custom *re
 The steady-state measurement and the transition measurement are **sensors, not controllers**. They feed one shared model; **a single policy owns every knob write**. Fighting is impossible because there is no second writer — the conflict problem is dissolved structurally, not managed with min-rules.
 
 ### 2. Model-based, not reactive
-Maintain one slowly-varying scalar — **device throughput (cost-per-dt-per-sample)** — initialised by the boot probe, continuously refined by both sensors. Knobs are a **pure function of the model**: given throughput + frame budget, *solve* for settings (the boot solve, reused live). Measurements update the model; the model determines the knobs. Converges instead of hunting: you estimate a physical quantity that changes slowly (thermal drift, minutes), and when it moves you jump *directly* to the predicted-correct setting rather than stepping toward it through a noisy feedback chain.
+Maintain one slowly-varying scalar — **device throughput (cost-per-landing-per-sample)** — initialised by the boot probe, continuously refined by both sensors. Knobs are a **pure function of the model**: given throughput + frame budget, *solve* for settings (the boot solve, reused live). Measurements update the model; the model determines the knobs. Converges instead of hunting: you estimate a physical quantity that changes slowly (thermal drift, minutes), and when it moves you jump *directly* to the predicted-correct setting rather than stepping toward it through a noisy feedback chain.
 
 ### 3. The quality ladder
 Collapse the knob space: design offline an ordered ladder of **~8–12 rungs**, each a complete preset (N, E, depth, render_scale, FTLE/word gating, live-set size) with monotonic cost and roughly just-noticeable perceptual steps — degrading what eyes notice least first (E/edge quality, render_scale) before structural sample density. **The policy's whole output is one integer: the rung.** (The Print graph's print stage is excluded from the rung solve, and its post level is never part of the rung: R-557, rulings RQ-479 and RQ-495; `principia_print_graph.md` §8.) Kills multi-knob interaction dead, makes hysteresis trivial, persists and debugs as one number. The perceptual craft lives in the ladder's *design*, done once offline — not in live logic.

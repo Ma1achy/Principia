@@ -146,9 +146,8 @@ ESCAPE  <=>  |Δn̂| over a window < tau    AND    E_rel > 0
   mass of the other two: `Δv` and `d` are `b`'s velocity and distance relative to that centre of mass, and `M_pair` is the
   pair's mass (`G = 1`). It uses the **total** mass. An `M_pair`-only form (prin-rs) biases toward escape.
   *4 Nov 2026 (R-670):* at `ε ≠ 0`, `d` reads `√(d² + ε²)` in the potential term only (integrator contract Part 7).
-- **The window:** `|Δn̂|` is taken over 0.4 time units (**provisional**), sampled at macro-step boundaries for
-  unregularised occupants and at sync boundaries for regularised ones (R-95), on the fixed grid `Δ_sync`, the window
-  stated in physical time (R-565).
+- **The window:** `|Δn̂|` is taken over 0.4 time units (**provisional**), sampled at the sync boundaries for
+  every pair, on the fixed grid `Δ_sync`, the window stated in physical time.
 - **The escaper** is the body with `E_rel > 0` and the largest separation from the other two: its distance `d` to their
   centre of mass, the same `d` as in `E_rel` (R-61).
 - **To re-measure:** precision, recall and the `tau` gap were measured before `E_rel` was fixed. Re-validate them with
@@ -545,9 +544,10 @@ reproduces the word, and a `sqrt` one float low reproduces it for every choice.*
 driver's root is not the CPU's. Separately, fusing alone moves the map's words on 190, 138 and 106 of 256 samples
 (words 27, 28, 29), so a root fix alone would not have held.
 
-**The rule: a float a resumed march recomputes from stored words, and the live march formed another way, is the same
-bits only if its arithmetic is.** A multiply that feeds an add may be fused at one site and not at another;
-`sqrt`, `/` and `fma` have ulp bounds. The shape map (`kernel::shape::shape`) therefore forms every such product and its
-root with `kernel::exact` (integer arithmetic, IEEE's result, the CPU's bits), and the engine rewrites every f32
-division on Vulkan (`engine::compute::division`). Don't write a product that feeds a sum in the map as `*`, or its
-root as `sqrt`.
+**The rule: chunked equals whole, on one device.** A float that a chunk's re-entry recomputes from stored words, and
+the whole march formed at another site, is the same bits only if the two sites compile the same arithmetic: a multiply
+that feeds an add may be fused at one site and not at another, and `sqrt`, `/` and `fma` have ulp bounds. So a
+value carried across a chunk boundary is either stored, or recomputed by the one function the whole march calls at the
+same point of the loop (chunks end only at landings, so the per-landing consumers run at the same site either way).
+Guard 2 (whole equals chunked, compacted equals uncompacted, exact on Metal under the shipped math mode) is the test.
+Across backends the bits are not required to match the CPU's; the three-arm test judges them on the picture.

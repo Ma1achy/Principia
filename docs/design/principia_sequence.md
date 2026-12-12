@@ -273,7 +273,7 @@ R-520; a dissolve is two renders) and its estimated time." (a morph's flag added
   segment's cost is its trajectory-steps, as "The estimate's unit, defined" below gives them (*was:* "A segment's cost
   is the samples it marches (the export's pixels times its copies, `E + 1`) times the steps each is marched (the
   physical time of the march over `dt`)."; fix round 14 of PR #286, perf review 5634410814, P8). The planner prices it with **the one throughput model the app keeps**,
-  `principia_quality_device_note.md` § "2. Model-based, not reactive" ("device throughput (cost-per-dt-per-sample)"),
+  `principia_quality_device_note.md` § "2. Model-based, not reactive" ("device throughput (cost-per-landing-per-sample)"),
   read under its provenance signature (§ "9. Persist the model, not just the rung"): the estimate prices the cost
   with that scalar, as defined below, one value, shown with its provenance key, since the model gives one value, not a range. No second estimator
   is built from frame records. With no model under a matching provenance it reads "no measurement on this machine
@@ -283,11 +283,11 @@ R-520; a dissolve is two renders) and its estimated time." (a morph's flag added
   trajectories, shadows and ensemble
   (`principia_quality_device_note.md`, the device-characterisation section's step 2, "PROBE"; REQ-PERF-051), so:
   - the cost per trajectory-step is `c_traj = c_model / (2(E_probe + 1))`, `c_model` the model's
-    cost-per-dt-per-sample and `E_probe` the `E` it was measured at;
+    cost-per-landing-per-sample and `E_probe` the `E` it was measured at;
   - the export's trajectory-steps are `S_export × 2(E_export + 1) × steps`, where `S_export` is the export tier's
     samples per quad times the quads its refinement puts over the frame (Part 4: the export tier's extra samples per
     quad and depth are "priced into the estimate"), `E_export` the export's full `E` (no motion gating in export,
-    scheduler Part 9), and `steps` the march's physical time over `dt` (Part 2's class: (a) one march to the
+    scheduler Part 9), and `steps` the march's landings, its physical time over `Δ_sync` (Part 2's class: (a) one march to the
     segment's end, (b) `0 → t_frame` per frame, (c) none);
   - the sustained derating: the estimate divides by the same thermal headroom the solve applies to the probe (step 4,
     "apply thermal headroom ... of raw cold measurement"; its value is REQ-PERF-088's calibration, no new number), since
