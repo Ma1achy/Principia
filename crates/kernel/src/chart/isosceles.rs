@@ -2,6 +2,12 @@
 //! across an axis, the third on it, velocities mirrored, `L_z = 0`, started where the third body crosses the pair's
 //! line, `(Q₁, P₁)` on the half-disc `Q₁² + P₁² ≤ 1`, `Q₁ > 0`.
 //!
+//! **The circle.** The paper's return map is the open half-disc: on the circle `Q₁² + P₁² = 1` the apex's velocity
+//! relative to the pair is zero, so it stays at the pair's centre of mass and never crosses the section again, while the
+//! pair still moves along its line where `P₁ ≠ 0`. That is the homothetic collinear motion into the triple collision.
+//! It is a valid start, and this chart includes it as the closed half-disc's boundary; it is not part of the return
+//! map's domain.
+//!
 //! **Their eq. 11.** With `x` the base half-width, `y` the apex height, `u = ẋ`, `v = ẏ`, `α = m₃/M` and energy `h`
 //! per `2m₁`: `h = ½(u² + αv²) − Gm₁/(4x) − Gm₃/√(x² + y²)`. Levi-Civita on the base, `x = Q₁²`, `P₁ = 2Q₁u`,
 //! `Q₂ = y`, `P₂ = αv`. On `Q₂ = 0`, `P₂ = ±(√α/(2Q₁))(8hQ₁² + 2Gm₁ + 8Gm₃ − P₁²)^{1/2}`, and their units
@@ -115,7 +121,8 @@ pub fn coordinates(ic: &Ic<f64>) -> Option<[f64; 2]> {
     })
 }
 
-/// Whether `(Q₁, P₁)` is on the paper's half-disc `Q₁ > 0`, `Q₁² + P₁² ≤ 1`. `Q₁ = 0` is the triple collision at the
+/// Whether `(Q₁, P₁)` is on the chart's closed half-disc `Q₁ > 0`, `Q₁² + P₁² ≤ 1`: the paper's open return-map domain and
+/// the homothetic boundary (the module's note). `Q₁ = 0` is the triple collision at the
 /// paper's `h`.
 #[inline]
 pub fn in_domain(q1: f64, p1: f64) -> bool {
@@ -191,7 +198,7 @@ where
             .all(|x| x.is_finite())
     }
 
-    /// Valid on the half-disc at a mirrored pair (`m₀ = m₁`), rejected elsewhere.
+    /// Valid on the closed half-disc at a mirrored pair (`m₀ = m₁`), rejected elsewhere.
     fn validate(&self, u: f64, v: f64) -> ValidationResult {
         let [q1, p1] = self.point(u, v);
         if in_domain(q1, p1) && f64::from(self.m[0]) == f64::from(self.m[1]) {

@@ -1,5 +1,6 @@
 //! The isosceles preset (design `principia_chart_composition.md` § 3.2, "isosceles families with matched velocities"):
-//! the chart of `kernel::chart::isosceles` over Zare & Chesley 1998's section, the half-disc `Q₁² + P₁² ≤ 1`, `Q₁ > 0`,
+//! the chart of `kernel::chart::isosceles` over Zare & Chesley 1998's section, the half-disc `Q₁² + P₁² ≤ 1`, `Q₁ > 0` (the paper's open return-map domain and
+//! the homothetic boundary circle, which this preset includes as starts),
 //! at equal masses.
 //!
 //! **The window** `Q₁ ∈ [0, 1]`, `P₁ ∈ [−1, 1]` holds the half-disc; a pixel outside it is rejected by the chart, not
