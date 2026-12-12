@@ -97,9 +97,21 @@ fn generated_read(c: &Case) -> SimState {
     }
 }
 
-/// A bounded sample at step `n` whose shadow sits `ratio · δ₀` (δ₀ = 1e-6) from it along `r[0].x`, `S` = 2, `C_ty` = 3,
-/// `E_0` = −1, `Lz_0` = 0.1, read from the FTLE variant with the word bound, E ≥ 1, masses (0.25, 0.35, 0.4),
-/// `dt_macro` 0.01, `n_renorm` 16 and horizon 1000.
+/// The ticks in one landing at the default tick `τ` = 0.001 and `Δ_sync` = 1/8: 125, so the landings a tick `t` has
+/// completed are `t / 125` (docs/design/principia_one_march.md, "Event times keep 0.001 resolution").
+const M: u32 = 125;
+
+/// The landings completed by tick `t` at the default tick: `⌊t·τ/Δ_sync⌋ = ⌊t/125⌋`.
+fn n_land(t: u32) -> u32 {
+    t / M
+}
+
+/// The tick most fixtures sit at: 1000, landing 8, four renormalisations of [`marching`]'s two landings.
+const AT: u32 = 1000;
+
+/// A bounded sample at tick `n` whose shadow sits `ratio · δ₀` (δ₀ = 1e-6) from it along `r[0].x`, `S` = 2, `C_ty` = 3,
+/// `E_0` = −1, `Lz_0` = 0.1, read from the FTLE variant with the word bound, E ≥ 1, masses (0.25, 0.35, 0.4), the tick
+/// `dt_macro` 0.001, `n_renorm` 2 landings and horizon 10000 ticks.
 fn marching(n: u32, ratio: f32) -> Case {
     let r = [[0.5, -0.25], [-0.75, 0.125], [0.25, 0.125]];
     let p = [[0.1, 0.2], [-0.3, 0.05], [0.2, -0.25]];
@@ -132,15 +144,15 @@ fn marching(n: u32, ratio: f32) -> Case {
         spread: 0.5,
         has_ensemble: true,
         params: ReadParams {
-            dt_macro: 0.01,
+            dt_macro: 0.001,
             delta_0: 1e-6,
-            n_renorm: 16,
-            horizon_steps: 1000,
+            n_renorm: 2,
+            horizon_steps: 10_000,
         },
     }
 }
 
-/// `c` at step `n` (`t_end_step`), `t_dmin_step` kept.
+/// `c` at tick `n` (`t_end_step`), `t_dmin_step` kept.
 fn at_step(mut c: Case, n: u32) -> Case {
     c.state.times = (c.state.times & 0xffff_0000) | n;
     c
@@ -163,7 +175,7 @@ fn ftle_reference(c: &Case) -> (f64, f64) {
     (s_final / n_dt, ftle_bound(l, s_final, n_dt))
 }
 
-/// `C_ty / C_tt(n)`, `C_tt(n) = h²·n(n²−1)/12`, in f64 (payload §4).
+/// `C_ty / C_tt(n)`, `C_tt(n) = h²·n(n²−1)/12`, `n` the landings and `h = Δ_sync`, in f64 (payload §4).
 fn diffusion_reference(c_ty: f32, n: u32, h: f32) -> f64 {
     let (n, h) = (f64::from(n), f64::from(h));
     f64::from(c_ty) / (h * h * n * (n * n - 1.0) / 12.0)
@@ -217,9 +229,9 @@ fn check_ftle_reference(read: Read, cases: &[Case]) {
     }
 }
 
-/// Payload §5's example: renormalised every 16 steps, read between boundaries.
+/// Payload §5's example: renormalised every 2 landings, read between renormalisations and between landings.
 fn partial_interval() -> Vec<Case> {
-    [17, 30, 31, 47].map(|n| marching(n, 50.0)).to_vec()
+    [300, 610, 999, 1130].map(|n| marching(n, 50.0)).to_vec()
 }
 
 #[test]
@@ -243,7 +255,8 @@ negative_control!(
 );
 
 /// 64 cases from `seed`: positions and momenta in [−2, 2], the shadow `ratio · δ₀` off along a random direction, `S`,
-/// `δ₀`, `n`, `n_renorm` and `dt` drawn; each state a resolved outcome or running.
+/// `δ₀`, the tick `n` and `n_renorm` (landings, at most 64) drawn, `n` at least `n_renorm` landings; each state a
+/// resolved outcome or running. The tick is the default's, where `n_land = n / 125` exactly on both targets.
 fn random_cases(seed: u64) -> Vec<Case> {
     let mut state = seed;
     let mut next = move || {
@@ -255,7 +268,7 @@ fn random_cases(seed: u64) -> Vec<Case> {
     };
     (0..64)
         .map(|_| {
-            let mut c = marching(40, 50.0);
+            let mut c = marching(AT, 50.0);
             let mut v = [[[0f32; 2]; 3]; 2];
             v.iter_mut()
                 .flatten()
@@ -271,7 +284,7 @@ fn random_cases(seed: u64) -> Vec<Case> {
                 *x = (f64::from(*x) + ratio * delta_0 * dir[k] / norm) as f32;
             }
             let n_renorm = 1 + (next() * 64.0) as u32;
-            let n = n_renorm + (next() * f64::from(65535 - n_renorm)) as u32;
+            let n = n_renorm * M + (next() * f64::from(65535 - n_renorm * M)) as u32;
             (c.state.r, c.state.p, c.state.r_sh, c.state.p_sh) = (v[0], v[1], sh[0], sh[1]);
             c.state.S = (50.0 * next()) as f32;
             c.state.theta = (200.0 * next() - 100.0) as f32;
@@ -279,7 +292,6 @@ fn random_cases(seed: u64) -> Vec<Case> {
             c.state.total_substeps = (next() * f64::from(u32::MAX)) as u32;
             c.params.delta_0 = delta_0 as f32;
             c.params.n_renorm = n_renorm;
-            c.params.dt_macro = (1e-3 + 0.1 * next()) as f32;
             c.params.horizon_steps = n + (next() * f64::from(65535 - n)) as u32;
             c.masses = [0, 1, 2].map(|_| (0.05 + 0.95 * next()) as f32);
             c.state.E_0 = (8.0 * next() - 4.0) as f32;
@@ -304,8 +316,9 @@ negative_control!(
     check_ftle_reference(
         |c| {
             let mut s = generated_read(c);
-            let n = tm_t_end_step(c.state.times);
-            s.ftle *= n as f32 / (n - n % c.params.n_renorm) as f32;
+            let land = n_land(tm_t_end_step(c.state.times));
+            let done = (land - land % c.params.n_renorm) * M;
+            s.ftle *= tm_t_end_step(c.state.times) as f32 / done as f32;
             s
         },
         &partial_interval()
@@ -317,7 +330,7 @@ negative_control!(
 /// A sample with every other `ftle_valid` clause true, read from `SimStateBase`: `ftle` is the canonical quiet NaN and
 /// `ftle_valid` false.
 fn check_ftle_baked_out(read: Read) {
-    let mut c = marching(40, 50.0);
+    let mut c = marching(AT, 50.0);
     c.ftle_variant = false;
     let got = read(&c);
     assert!(!got.ftle_valid, "ftle_valid is true with FTLE baked out");
@@ -351,7 +364,7 @@ negative_control!(
 /// `ftle`, `ftle_valid` and the shadow agrees, and the variant without the shadow reads `ftle` and every component of
 /// `r_sh` and `p_sh` as the canonical quiet NaN (lowering Part 3a).
 fn check_both_tiers(read: Read) {
-    let on = marching(40, 50.0);
+    let on = marching(AT, 50.0);
     let off = Case {
         ftle_variant: false,
         ..on
@@ -437,7 +450,7 @@ fn check_resume(read: Read, start: u32, n_sub: &[u32], split: usize) {
     let (done, rest) = n_sub.split_at(split);
     let stored = start + done.iter().sum::<u32>();
     for ftle_variant in [true, false] {
-        let mut c = marching(40, 50.0);
+        let mut c = marching(AT, 50.0);
         c.ftle_variant = ftle_variant;
         c.state.total_substeps = stored;
         let got = read(&c);
@@ -535,52 +548,79 @@ negative_control!(
 
 // ── diffusion_slope ───────────────────────────────────────────────────────────────────────────────────────────────
 
-/// At `n` = 0 and 1, `diffusion` is the canonical quiet NaN and `diffusion_slope_valid` false.
-fn check_diffusion_invalid(read: Read) {
-    for n in [0, 1] {
-        let got = read(&at_step(marching(40, 50.0), n));
+/// The ticks of fewer than two landings: none, one tick, the last tick before landing 1, landing 1, and the last tick
+/// before landing 2.
+const BELOW_TWO: [u32; 5] = [0, 1, M - 1, M, 2 * M - 1];
+
+/// At each tick of `ticks`, fewer than two landings in, `diffusion` is the canonical quiet NaN and
+/// `diffusion_slope_valid` false.
+fn check_diffusion_invalid(read: Read, ticks: &[u32]) {
+    for &n in ticks {
+        let got = read(&at_step(marching(AT, 50.0), n));
         assert!(
             !got.diffusion_slope_valid,
-            "diffusion_slope_valid is true at n = {n}"
+            "diffusion_slope_valid is true at tick {n}"
         );
         assert_eq!(
             got.diffusion.to_bits(),
             QNAN,
-            "diffusion at n = {n} is not NaN"
+            "diffusion at tick {n} is not NaN"
         );
     }
 }
 
 #[test]
 fn diffusion_slope_rust_reads_nan_below_two() {
-    check_diffusion_invalid(generated_read);
+    check_diffusion_invalid(generated_read, &BELOW_TWO);
 }
 
 negative_control!(
     diffusion_slope_rust_reads_nan_below_two,
-    "a fit valid from n = 1 must fail",
-    expected = "diffusion_slope_valid is true at n = 1",
-    check_diffusion_invalid(|c| {
-        let mut s = generated_read(c);
-        s.diffusion_slope_valid = tm_t_end_step(c.state.times) >= 1;
-        s
-    })
+    "a fit valid from one landing must fail",
+    expected = "diffusion_slope_valid is true at tick 125",
+    check_diffusion_invalid(
+        |c| {
+            let mut s = generated_read(c);
+            s.diffusion_slope_valid = n_land(tm_t_end_step(c.state.times)) >= 1;
+            s
+        },
+        &BELOW_TWO
+    )
 );
 
-/// A sample latched at step 40 (an escape) and one running at step 100, the horizon 1000: each slope is
-/// `C_ty / C_tt` at its own `t_end_step`, and valid.
+mod diffusion_slope_rust_reads_nan_below_two_landings {
+    use super::*;
+
+    negative_control!(
+        diffusion_slope_rust_reads_nan_below_two,
+        "a fit counted in ticks, the per-step form, must fail",
+        expected = "diffusion_slope_valid is true at tick 124",
+        check_diffusion_invalid(
+            |c| {
+                let mut s = generated_read(c);
+                s.diffusion_slope_valid = tm_t_end_step(c.state.times) >= 2;
+                s
+            },
+            &BELOW_TWO
+        )
+    );
+}
+
+/// A sample latched mid-interval at tick 400 (an escape, 3 landings) and one running at tick 1250 (landing 10), the
+/// horizon 10000: each slope is `C_ty / C_tt` at its own landings `n = t_end_step / 125`, `h = Δ_sync`, and valid.
 fn check_diffusion_own_n(read: Read) {
-    let mut latched = at_step(marching(40, 50.0), 40);
+    let mut latched = at_step(marching(AT, 50.0), 400);
     latched.state.packed_a = set_state(latched.state.packed_a, STATE_ESCAPE);
-    let mut running = at_step(marching(40, 50.0), 100);
+    let mut running = at_step(marching(AT, 50.0), 1250);
     running.state.packed_a = set_state(running.state.packed_a, STATE_RUNNING);
     for c in [latched, running] {
-        let n = tm_t_end_step(c.state.times);
+        let t = tm_t_end_step(c.state.times);
+        let n = n_land(t);
         let got = read(&c);
-        let want = diffusion_reference(c.state.C_ty, n, c.params.dt_macro);
+        let want = diffusion_reference(c.state.C_ty, n, SYNC_QUANTUM);
         assert!(
             got.diffusion_slope_valid,
-            "diffusion_slope_valid is false at n = {n}"
+            "diffusion_slope_valid is false at tick {t}"
         );
         assert!(
             close(got.diffusion, want, DIFFUSION_REL * want.abs()),
@@ -601,23 +641,25 @@ negative_control!(
     expected = "is not C_ty/C_tt at the sample's own n",
     check_diffusion_own_n(|c| {
         let mut s = generated_read(c);
-        let h = c.params.horizon_steps;
-        s.diffusion = diffusion_slope(c.state.C_ty, h, c.params.dt_macro);
+        let h = n_land(c.params.horizon_steps);
+        s.diffusion = diffusion_slope(c.state.C_ty, h, SYNC_QUANTUM);
         s
     })
 );
 
-const SLOPE_NS: [u32; 6] = [2, 3, 17, 1000, 40000, 65535];
+/// Ticks from two landings to the u16's end: on a landing, mid-interval, and the last tick of an interval.
+const SLOPE_NS: [u32; 7] = [250, 374, 2125, 2188, 30_000, 40_000, 65_535];
 
-/// At each `n`, `diffusion` is [`diffusion_reference`]'s.
+/// At each tick `t`, `diffusion` is [`diffusion_reference`]'s at the landings `t / 125`, `h = Δ_sync`.
 fn check_diffusion_reference(read: Read, ns: &[u32]) {
-    for &n in ns {
-        let c = at_step(marching(40, 50.0), n);
-        let want = diffusion_reference(c.state.C_ty, n, c.params.dt_macro);
+    for &t in ns {
+        let c = at_step(marching(AT, 50.0), t);
+        let n = n_land(t);
+        let want = diffusion_reference(c.state.C_ty, n, SYNC_QUANTUM);
         let got = read(&c).diffusion;
         assert!(
             close(got, want, DIFFUSION_REL * want.abs()),
-            "diffusion {got} at n = {n} differs from C_ty/C_tt(n) = {want}"
+            "diffusion {got} at tick {t} differs from C_ty/C_tt(n) = {want}, n = {n}"
         );
     }
 }
@@ -641,19 +683,78 @@ negative_control!(
     )
 );
 
+mod diffusion_slope_rust_matches_the_closed_form_per_tick {
+    use super::*;
+
+    negative_control!(
+        diffusion_slope_rust_matches_the_closed_form,
+        "the per-step form, the slope over every tick at h = τ, must fail",
+        expected = "at tick 250 differs from C_ty/C_tt(n)",
+        check_diffusion_reference(
+            |c| {
+                let mut s = generated_read(c);
+                let t = tm_t_end_step(c.state.times);
+                s.diffusion = diffusion_slope(c.state.C_ty, t, c.params.dt_macro);
+                s
+            },
+            &SLOPE_NS
+        )
+    );
+}
+
+/// At a stretched tick, `τ = 100/65535` (`T = 100`), where `Δ_sync/τ ≈ 81.9` is not whole: each tick mid-interval
+/// reads `n = ⌊t·τ/Δ_sync⌋` landings, from the design's form in f64, and the slope there.
+fn check_stretched(read: Read) {
+    let tau = 100.0f64 / 65535.0;
+    for t in [200u32, 1000, 8000, 65_000] {
+        let x = f64::from(t) * f64::from(tau as f32) / 0.125;
+        assert!(
+            (x - x.round()).abs() > 0.01,
+            "tick {t} is within 0.01 of a landing: the case is a test input, off the landings"
+        );
+        let mut c = at_step(marching(AT, 50.0), t);
+        c.params.dt_macro = tau as f32;
+        c.params.horizon_steps = 65_535;
+        let n = x.floor() as u32;
+        let want = diffusion_reference(c.state.C_ty, n, SYNC_QUANTUM);
+        let got = read(&c).diffusion;
+        assert!(
+            close(got, want, DIFFUSION_REL * want.abs()),
+            "diffusion {got} at the stretched tick {t} differs from C_ty/C_tt(n) = {want}, n = {n}"
+        );
+    }
+}
+
+#[test]
+fn diffusion_slope_rust_stretched_tick_reads_its_landings() {
+    check_stretched(generated_read);
+}
+
+negative_control!(
+    diffusion_slope_rust_stretched_tick_reads_its_landings,
+    "landings read at the default's 125 ticks a landing, not the stretched tick's, must fail",
+    expected = "at the stretched tick",
+    check_stretched(|c| {
+        let mut s = generated_read(c);
+        let n = n_land(tm_t_end_step(c.state.times));
+        s.diffusion = diffusion_slope(c.state.C_ty, n, SYNC_QUANTUM);
+        s
+    })
+);
+
 // ── ftle_valid_truth_table ────────────────────────────────────────────────────────────────────────────────────────
 
-/// Every tier, state code 0–7, `n`, `n_renorm` and `S` (a sum, or the mark `S_FAILED_BITS`) of the table:
-/// `ftle_valid` is the tier on, the state not failed, `n > 0`, `n / n_renorm > 0` (none when `n_renorm` is 0) and `S`
-/// not the mark; `ftle` is the canonical quiet NaN exactly when it is false; and the state predicates
-/// follow the code (payload §6).
+/// Every tier, state code 0–7, tick `n`, `n_renorm` (landings) and `S` (a sum, or the mark `S_FAILED_BITS`) of the
+/// table: `ftle_valid` is the tier on, the state not failed, `n > 0`, the completed renormalisations
+/// `(n / 125) / n_renorm > 0` (none when `n_renorm` is 0) and `S` not the mark; `ftle` is the canonical quiet NaN
+/// exactly when it is false; and the state predicates follow the code (payload §6).
 fn check_truth_table(read: Read) {
     for tier in [true, false] {
         for state in 0..8 {
-            for n in [0, 1, 15, 16, 17, 40, 65535] {
+            for n in [0, 1, M - 1, M, 2 * M - 1, 2 * M, 16 * M - 1, 16 * M, 65535] {
                 for n_renorm in [0, 1, 16] {
                     for marked in [false, true] {
-                        let mut c = at_step(marching(40, 50.0), n);
+                        let mut c = at_step(marching(AT, 50.0), n);
                         c.state.packed_a = set_state(c.state.packed_a, state);
                         c.ftle_variant = tier;
                         c.params.n_renorm = n_renorm;
@@ -661,10 +762,10 @@ fn check_truth_table(read: Read) {
                             c.state.S = f32::from_bits(S_FAILED_BITS);
                         }
                         let got = read(&c);
-                        let renorms = n.checked_div(n_renorm).unwrap_or(0);
+                        let renorms = n_land(n).checked_div(n_renorm).unwrap_or(0);
                         let valid = tier && state <= 3 && n > 0 && renorms > 0 && !marked;
                         let row = format!(
-                        "tier {tier}, state {state}, n {n}, n_renorm {n_renorm}, S marked {marked}"
+                        "tier {tier}, state {state}, tick {n}, n_renorm {n_renorm}, S marked {marked}"
                     );
                         assert_eq!(got.ftle_valid, valid, "ftle_valid at {row}");
                         assert_eq!(
@@ -699,18 +800,36 @@ negative_control!(
     check_truth_table(|c| {
         let mut s = generated_read(c);
         let n = tm_t_end_step(c.state.times);
-        let renorms = completed_renorms(n, c.params.n_renorm);
+        let renorms = completed_renorms(n_land(n), c.params.n_renorm);
         s.ftle_valid = ftle_valid(STATE_BOUNDED, c.ftle_variant, n, renorms, c.state.S);
         s
     })
 );
+
+mod ftle_valid_truth_table_rust_per_tick {
+    use super::*;
+
+    negative_control!(
+        ftle_valid_truth_table_rust_over_tier_state_n_and_renorms,
+        "renormalisations counted in ticks, the per-step form, must fail",
+        expected = "ftle_valid at tier true, state 0, tick 1, n_renorm 1",
+        check_truth_table(|c| {
+            let mut s = generated_read(c);
+            let n = tm_t_end_step(c.state.times);
+            let renorms = completed_renorms(n, c.params.n_renorm);
+            let state = sd_state(c.state.packed_a);
+            s.ftle_valid = ftle_valid(state, c.ftle_variant, n, renorms, c.state.S);
+            s
+        })
+    );
+}
 
 #[test]
 fn ftle_valid_rust_false_on_the_failed_sum() {
     check_failed_sum(generated_read);
 }
 
-/// A sample valid on every other clause (the FTLE tier, bounded, step 40, `n_renorm` 16): with `S` the mark
+/// A sample valid on every other clause (the FTLE tier, bounded, tick 1000, `n_renorm` 2 landings): with `S` the mark
 /// `S_FAILED_BITS`, `ftle_valid` is false and `ftle` the canonical quiet NaN; with `S` the largest
 /// finite value below it, or a plain sum, it is valid and `ftle` not NaN: the clause is the mark's bits alone.
 fn check_failed_sum(read: Read) {
@@ -720,8 +839,8 @@ fn check_failed_sum(read: Read) {
         (2f32.to_bits(), false),
         ((-2f32).to_bits(), false),
     ] {
-        let mut c = at_step(marching(40, 50.0), 40);
-        c.params.n_renorm = 16;
+        let mut c = at_step(marching(AT, 50.0), AT);
+        c.params.n_renorm = 2;
         c.state.S = f32::from_bits(bits);
         let got = read(&c);
         assert_eq!(
@@ -743,7 +862,7 @@ negative_control!(
     check_failed_sum(|c| {
         let mut s = generated_read(c);
         let n = tm_t_end_step(c.state.times);
-        let renorms = completed_renorms(n, c.params.n_renorm);
+        let renorms = completed_renorms(n_land(n), c.params.n_renorm);
         let state = sd_state(c.state.packed_a);
         s.ftle_valid = ftle_valid(state, c.ftle_variant, n, renorms, 2.0);
         s
@@ -804,7 +923,7 @@ negative_control!(
 fn check_tier_absent(read: Read) {
     assert_eq!(CANONICAL_QNAN_BITS, QNAN, "CANONICAL_QNAN_BITS");
     assert_eq!(FGW_UNBOUND, UNBOUND, "FGW_UNBOUND");
-    let present = marching(40, 50.0);
+    let present = marching(AT, 50.0);
     let base = read(&Case {
         ftle_variant: false,
         ..present
@@ -877,7 +996,7 @@ const FRACTIONS: [FractionCase; 4] = [
 /// Each case's fractions, bit for bit: 0 at a zero horizon, exactly 1.0 at it (payload §2, §6).
 fn check_fractions(read: Read, fractions: &[FractionCase]) {
     for &(end, dmin, horizon, e, d) in fractions {
-        let mut c = marching(40, 50.0);
+        let mut c = marching(AT, 50.0);
         c.state.times = end | dmin << 16;
         c.params.horizon_steps = horizon;
         let got = read(&c);
@@ -1074,8 +1193,8 @@ fn continuous_bound(k: usize, c: &Case, a: f64, g: f64) -> f64 {
     match k {
         0 => 2.0 * ftle_reference(c).1,
         2 => {
-            let n = tm_t_end_step(c.state.times);
-            2.0 * DIFFUSION_REL * diffusion_reference(c.state.C_ty, n, c.params.dt_macro).abs()
+            let n = n_land(tm_t_end_step(c.state.times));
+            2.0 * DIFFUSION_REL * diffusion_reference(c.state.C_ty, n, SYNC_QUANTUM).abs()
         }
         _ => 7.0 * U * a.abs().max(g.abs()),
     }
@@ -1198,7 +1317,7 @@ fn drift_case(
     lz_0: f32,
     ftle: bool,
 ) -> Case {
-    let mut c = marching(40, 50.0);
+    let mut c = marching(AT, 50.0);
     let mut r_sh = r;
     r_sh[0][0] += 50.0 * 1e-6;
     (c.state.r, c.state.p, c.state.r_sh, c.state.p_sh) = (r, p, r_sh, p);
@@ -1555,7 +1674,7 @@ fn shape_cases(seed: u64) -> Vec<Case> {
         [[0.0, 0.0], [1.0, 0.0], [0.5, h]],
         [[0.25, 0.5], [0.25, 0.5], [-1.0, 0.75]],
     ] {
-        let mut c = marching(40, 50.0);
+        let mut c = marching(AT, 50.0);
         c.state.r = r;
         c.masses = [1.0 / 3.0; 3];
         out.push(c);

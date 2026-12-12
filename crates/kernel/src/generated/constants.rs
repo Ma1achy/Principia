@@ -222,6 +222,15 @@ pub const CHAZY_DELTA: f64 = 1e-5;
 /// `t = k·Δ_sync`, the same for every run (integrator_contract Part 2a; provisional until M3).
 pub const DELTA_SYNC: f64 = 0.125;
 
+/// The register's `dt_macro_floor` = 0.001: `none`'s step `dt_step` and the unstretched tick `τ` the event times
+/// are stored in (docs/design/principia_one_march.md, "Event times keep 0.001 resolution").
+pub const DT_STEP: f64 = 0.001;
+
+/// The register's `dispatch_chunk_substeps` = 16384: the steps one sync interval may take before its cap: it
+/// lands with one step to the boundary, or ends exhausted (docs/design/principia_one_march.md, "Chunks end only
+/// at landings").
+pub const DISPATCH_CHUNK_SUBSTEPS: u32 = 16384;
+
 /// The register's `escape_distance_floor` = 10.0: the distance floor's reach in units of the initial hyperradius
 /// `R_0` (prin-rs's naive distance baseline; TASK-M3-34).
 pub const ESCAPE_DISTANCE_FLOOR: f64 = 10.0;

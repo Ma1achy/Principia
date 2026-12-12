@@ -408,11 +408,12 @@ mod fields_shown {
 
     // ── SimState scalars (Part 6: `ctx.sample`) ──────────────────────────────────────────────────────────────────────
 
-    /// A sample stepped 100 macro-steps, the shadow `δ₀` from the state, so its `ftle` and `diffusion` are valid.
+    /// A sample at tick 1000, 8 landings, the shadow `δ₀` from the state, so its `ftle` and `diffusion` are valid and
+    /// on their views' default ranges.
     fn stepped(set: &mut Synthetic, i: u32) {
         let mut sh = [[0.0f32; 2]; 3];
         sh[0][0] = 1e-6;
-        set.sample(i).times(100, 0).S(1.0).C_ty(1.0).r_sh(sh);
+        set.sample(i).times(1000, 0).S(1.0).C_ty(0.1).r_sh(sh);
     }
 
     /// One scalar's case: its field, and the change to sample 1 that moves it (from [`stepped`]).
@@ -427,8 +428,9 @@ mod fields_shown {
         ("ftle", |s| {
             s.sample(1).S(5.0);
         }),
+        // `C_tt(8)` at `h = Δ_sync` is 0.65625: slopes 0.15 and 0.76, inside the view's default range.
         ("diffusion", |s| {
-            s.sample(1).C_ty(5.0);
+            s.sample(1).C_ty(0.5);
         }),
         ("dE_max", |s| {
             s.sample(0).drift_max(1e-6, 1e-6);

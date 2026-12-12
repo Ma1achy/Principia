@@ -12,7 +12,8 @@
 //! their departure gate ([`closure`]). The regularised state an occupant carries from one `ADVANCE` call to the next,
 //! in a buffer beside `SimState` ([`carried`]). The payload's producer, which joins the march, the word and the shadow
 //! into one call that writes every stored field ([`producer`]; seam 5). Like the physics layer, it allocates nothing
-//! (Part 2c rule 5; `cargo xtask lint no-alloc`).
+//! (Part 2c rule 5; `cargo xtask lint no-alloc`). The one loop every pair is moving to, around the regulariser box, and
+//! the event ticks it stores ([`march`], [`ticks`]).
 
 pub mod advance;
 pub mod benettin;
@@ -21,6 +22,7 @@ pub mod carried;
 pub mod closure;
 pub mod failure;
 pub mod latch;
+pub mod march;
 pub mod monitor;
 #[cfg(not(target_arch = "spirv"))]
 pub mod nsub_table;
@@ -29,5 +31,6 @@ pub mod project;
 pub mod shape;
 pub mod substep;
 pub mod terminal;
+pub mod ticks;
 pub mod welford;
 pub mod wrapper;

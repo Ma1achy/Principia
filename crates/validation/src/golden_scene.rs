@@ -97,7 +97,6 @@ use render::present::{self, Rgb};
 use render::raster::Grid;
 use render::registry::{self, Catalogue, Category, ZERO_SOURCE};
 
-use kernel::payload::diffusion_c_tt;
 /// The kernel's read side and f16 packing, for the render crate's tests, which reach the kernel only through this
 /// dev-dependency (systems_architecture §7.1), as they reach the synthetic harness; and the word's append and symbol
 /// read (payload §3), for the word inspector's tests.
@@ -105,6 +104,7 @@ pub use kernel::payload::{
     angular_momentum_z, f16_bits_to_f32, f32_to_f16_bits, fgw_length_raw, fgw_symbol, hamiltonian,
     shape, SimState, FGW_NO_SYMBOL, STATE_DECODE_FAILED, STATE_SIM_FAILED,
 };
+use kernel::payload::{diffusion_c_tt, SYNC_QUANTUM};
 pub use kernel::word::fgw_append;
 
 /// The scenes, by name.
@@ -506,17 +506,21 @@ pub struct Scene {
     pub colouring: Colouring,
 }
 
-/// The scenes' macro-step, `dt_macro`.
-const DT_MACRO: f32 = 0.01;
+/// The scenes' tick `τ` (`dt_macro`), the default 0.001: `Δ_sync/τ` = 125 ticks a landing, so the read side's
+/// `n_land` is `t_end_step / 125`, exactly.
+const TICK: f32 = 0.001;
 
-/// The context every scene reads with: `dt_macro` 0.01, `δ₀` 10⁻⁶, a renormalisation every 16 steps, a horizon of
-/// 1000 steps, E = 0; the shape-sphere scenes' too (`crate::shape_scene`).
+/// The ticks in one landing at [`TICK`].
+const TICKS_PER_LANDING: u32 = 125;
+
+/// The context every scene reads with: the tick 0.001, `δ₀` 10⁻⁶, a renormalisation every 2 landings, a horizon of
+/// 10000 ticks (`T = 10`), E = 0; the shape-sphere scenes' too (`crate::shape_scene`).
 pub fn context(grid: Grid) -> Context {
     Context {
-        dt_macro: DT_MACRO,
+        dt_macro: TICK,
         delta_0: 1e-6,
-        n_renorm: 16,
-        horizon_steps: 1000,
+        n_renorm: 2,
+        horizon_steps: 10_000,
         z: [0.0; 8],
         grid,
         chart_id: 0,
@@ -545,7 +549,7 @@ pub fn row_scene(name: &'static str, samples: u32, colouring: Colouring) -> Resu
     })
 }
 
-/// Sample `i` stepped `n` times with the shadow `δ₀` from the state, so `ftle = S/(n · dt)` (payload §5).
+/// Sample `i` at tick `n` with the shadow `δ₀` from the state, so `ftle = S/(n · τ)` (payload §5).
 fn stepped(set: &mut Synthetic, i: u32, n: u32, s: f32) {
     let mut sh = [[0.0f32; 2]; 3];
     sh[0][0] = 1e-6;
@@ -638,29 +642,31 @@ pub fn scene(name: &str) -> Result<Scene, String> {
             Colouring::View("detail")
         }
         "ftle" => {
-            // `ftle = S/(n · dt)` with n = 100, dt = 0.01: S itself.
+            // `ftle = S/(n · τ)` with n = 1000 ticks, τ = 0.001: S itself, after 8 landings and 4 renormalisations.
             set.sample(0).times(0, 0);
-            stepped(&mut set, 1, 100, 1.0);
+            stepped(&mut set, 1, 1000, 1.0);
             set.sample(1).state(STATE_SIM_FAILED);
             for (k, s) in [0.15f32, 0.4, 0.85, 1.35, 2.15, 3.05]
                 .into_iter()
                 .enumerate()
             {
-                stepped(&mut set, 2 + k as u32, 100, s);
+                stepped(&mut set, 2 + k as u32, 1000, s);
             }
             Colouring::View("ftle")
         }
         "diffusion" => {
-            // n = 0 and n = 1, below R-245's n ≥ 2, then n = 2, the first valid fit, and five more. The slope is
-            // `C_ty / C_tt(n)`; what it reads is the kernel's (`diffusion_slope`).
-            set.sample(0).times(0, 0).C_ty(0.25e-3);
-            set.sample(1).times(1, 0).C_ty(0.25e-3);
-            set.sample(2).times(2, 0).C_ty(0.3e-4);
-            for (k, c_ty) in [-1.2e-3f32, 0.2e-3, 0.7e-3, 1.5e-3, 3.1e-3]
+            // n = 0 and n = 1 landings, below the fit's n ≥ 2, then n = 2, the first valid fit, and five more at
+            // n = 10; `n = t_end_step / 125`. The slope is `C_ty / C_tt(n)`, `h = Δ_sync`; what it reads is the
+            // kernel's (`diffusion_slope`).
+            let at = |n: u32| n * TICKS_PER_LANDING;
+            set.sample(0).times(at(0), 0).C_ty(0.039_062_5);
+            set.sample(1).times(at(1), 0).C_ty(0.039_062_5);
+            set.sample(2).times(at(2), 0).C_ty(0.004_687_5);
+            for (k, c_ty) in [-0.1875f32, 0.03125, 0.109_375, 0.234_375, 0.484_375]
                 .into_iter()
                 .enumerate()
             {
-                set.sample(3 + k as u32).times(10, 0).C_ty(c_ty);
+                set.sample(3 + k as u32).times(at(10), 0).C_ty(c_ty);
             }
             Colouring::View("diffusion")
         }
@@ -787,14 +793,15 @@ pub fn appended(symbols: &[u32]) -> ([u32; 4], Option<u32>) {
 /// body 2's x. Each stepped sample's current drifts lie within its latched maxima, `E_0 = H(r, p) − e` and `Lz_0 =
 /// L_z(r, p) − l` with `|e| < dE_max`, `|l| < dLz_max`, as a march leaves them, but the failed samples 4 and 5,
 /// whose latches are the defined `0.0` and `d_min` `+inf` (R-271). Each stepped sample's `C_ty` is its own slope times
-/// `C_tt(n)`, so the diffusion slopes spread whatever the step counts. A nonzero `nudge`, at most 6, moves the
-/// stepped samples' values a little and unevenly, so that no auto range absorbs it: `0.0137·nudge·(1 + i mod 3)` on
-/// sample `i`'s place in each order, on `θ̃` and on `S`; `nudge·(i mod 3)` steps on `t_end_step`, `nudge·(i mod 2)`
-/// more on `t_dmin_step`, `7919` times the first on `total_substeps`; the first amount over 8.2 on the drifts' shares.
-/// It moves every sample's masses, the unstepped sample 0's included: `0.0011·nudge·(1 + i mod 3)` of mass from the
+/// `C_tt(n)`, `n = t_end_step / 125` its landings, so the diffusion slopes spread whatever the landing counts. The
+/// event times are ticks of 0.001, each a multiple of 10. A nonzero `nudge`, at most 6, moves the stepped samples'
+/// values a little and unevenly, so that no auto range absorbs it: `0.0137·nudge·(1 + i mod 3)` on sample `i`'s place
+/// in each order, on `θ̃` and on `S`; `10·nudge·(i mod 3)` ticks on `t_end_step`, `10·nudge·(i mod 2)` more on
+/// `t_dmin_step`, `791.9` times the first on `total_substeps`; the first amount over 8.2 on the drifts' shares. It
+/// moves every sample's masses, the unstepped sample 0's included: `0.0011·nudge·(1 + i mod 3)` of mass from the
 /// second body to the first and third, and every recorded `coll_floor` code `nudge·(1 + i mod 3)` codes up. The states
-/// and words are unchanged, and the sample stepped 3 times stays short
-/// of a completed renormalisation. The departed bit (R-545) is set on five of the seven stepped samples, in a pattern
+/// and words are unchanged, and sample 5, 30 ticks in, stays short of its first landing, so it has no completed
+/// renormalisation and no diffusion fit. The departed bit is set on five of the seven stepped samples, in a pattern
 /// that is not `saturated`'s, so the two flag views' renders differ. The Chazy latch's level is 0 on samples 0, 4 and 5
 /// and spread over 1–31 on the others.
 pub fn showcase(set: &mut Synthetic, nudge: u32) {
@@ -833,10 +840,10 @@ pub fn showcase(set: &mut Synthetic, nudge: u32) {
     ];
     const TOTAL_SUBSTEPS: [u32; 8] = [0, 1, 37, 1000, 65536, 3, 123_456, 999_999];
     const STATES: [u32; 8] = [3, 1, 0, 2, 4, 5, 1, 0];
-    const T_END: [u32; 8] = [0, 40, 100, 250, 37, 3, 999, 512];
+    const T_END: [u32; 8] = [0, 400, 1000, 2500, 370, 30, 9990, 5120];
     const THETA: [f32; 8] = [0.0, 3.5, -8.2, 15.9, -1.3, 0.4, 40.1, -22.7];
     const S: [f32; 8] = [0.0, 0.4, 1.7, 3.1, 0.9, 0.05, 6.2, 2.4];
-    const SLOPE: [f32; 8] = [0.0, -3.0, 1.2, -0.4, 4.0, 5.0, -0.05, 0.07];
+    const SLOPE: [f32; 8] = [0.0, -3.0, 1.1, -0.4, 4.0, 5.0, -0.05, 0.07];
     const WORDS: [&[u32]; 8] = [
         &[],
         &[0],
@@ -861,6 +868,7 @@ pub fn showcase(set: &mut Synthetic, nudge: u32) {
         let k = i as usize;
         // Uneven over the samples, so that no auto range absorbs the nudge.
         let t_nudge = nudge * (i % 3);
+        let n = T_END[k] + 10 * t_nudge;
         let g: f32 = if i > 0 {
             0.0137 * (nudge * (1 + i % 3)) as f32
         } else {
@@ -903,15 +911,17 @@ pub fn showcase(set: &mut Synthetic, nudge: u32) {
                 -sign * dlz_max * (f32::from(ORDER[16][k]) + 0.5 + g) / 8.2,
             ),
         };
-        // The Welford fit: none on the unstepped sample (payload §4: y is sampled after each completed step); else
-        // `C_ty` the sample's slope times `C_tt(n)` (the read side's own, `n = t_end_step`), so that each sample's
-        // slope, not its step count, sets its diffusion. `C_tt` grows as `n³`, so the slopes shrink as `n` grows,
+        // The Welford fit: none on the unstepped sample (payload §4: y is sampled at each landing); else `C_ty` the
+        // sample's slope times `C_tt(n)` (the read side's own, `n` the landings, `h = Δ_sync`), so that each
+        // sample's slope, not its landing count, sets its diffusion. `C_tt` grows as `n³`, so the slopes shrink as `n` grows,
         // which keeps both the slopes and `C_ty` spread. `mean_y` in `[0, 4]`, the range of payload §4's `y`, a squared
         // shape-sphere chord (REQ-PAY-073, REQ-PAY-098).
-        let n = T_END[k] + t_nudge;
         let (mean_y, c_ty) = match i {
             0 => (0.0, 0.0),
-            _ => (at(0.41, 0.45, 17), SLOPE[k] * diffusion_c_tt(n, DT_MACRO)),
+            _ => (
+                at(0.41, 0.45, 17),
+                SLOPE[k] * diffusion_c_tt(n / TICKS_PER_LANDING, SYNC_QUANTUM),
+            ),
         };
         // Samples 3, 4 and 7 hold long words, 76, 76 and 74 symbols cycling from different starts, whose top limbs,
         // `payload`, spread across its range.
@@ -937,7 +947,7 @@ pub fn showcase(set: &mut Synthetic, nudge: u32) {
             .Lz_0(angular_momentum_z(r, p) - lz_drift)
             .total_substeps(TOTAL_SUBSTEPS[k] + 7919 * t_nudge)
             .closure_min(10f32.powf(at(-4.0, 0.6, 19)))
-            .closure_step([0, 7, 33, 120, 15, 2, 640, 300][k])
+            .closure_step([0, 70, 330, 1200, 150, 20, 6400, 3000][k])
             // The collision floor's codes (payload §2; R-973): 0, not recorded, on the two failed samples (4 and 5),
             // and codes across the range, 1 to 145, on the others, each moved `nudge·(1 + i mod 3)` codes.
             .coll_floor(match [18, 17, 1, 139, 0, 0, 19, 40][k] {
@@ -950,7 +960,7 @@ pub fn showcase(set: &mut Synthetic, nudge: u32) {
             // R-37's departed bit (payload §2, bit 15; R-545): clear on the fresh sample 0 and on samples 3 and 5.
             .departed([false, true, true, false, true, false, true, true][k])
             .dmin_pair(if i == 0 { 3 } else { i % 3 })
-            .times(n, n / 3 + nudge * (i % 2))
+            .times(n, 10 * (n / 30 + nudge * (i % 2)))
             .word_raw(word);
         if let Some(s) = last {
             sample.last_symbol(s);
@@ -975,6 +985,8 @@ pub fn showcase(set: &mut Synthetic, nudge: u32) {
             [0, 0, 3, 41, 0, 9, 1200, 32_767][k],
             [0, 12, 400, 9000, 2, 31_000, 77, 32_767][k],
         );
+        // The interval cap's flag (`budget_bits` bit 31) on three stepped samples, in a pattern that is no other flag's.
+        sample.interval_capped([false, false, true, true, false, false, true, false][k]);
         // The Chazy latch's level (payload §2, bits 10–14; R-545): 0 on the fresh sample 0 and the failed samples 4 and
         // 5, as a fresh latch and a failed sample store it, and levels across 1–31 on the others, each moved
         // `nudge·(1 + i mod 3)` levels, at most 31 (TASK-M7-35).
@@ -1098,6 +1110,7 @@ impl Scene {
             "budget_exhausted" => (f32::from(u8::from(read.budget_exhausted)), true),
             "floor_hits" => (read.floor_hits as f32, true),
             "cap_hits" => (read.cap_hits as f32, true),
+            "interval_capped" => (f32::from(u8::from(read.interval_capped)), true),
             "d_min" => (read.d_min, true),
             "dmin_pair" => (read.dmin_pair as f32, true),
             "saturated" => (f32::from(u8::from(read.saturated)), true),

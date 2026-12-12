@@ -90,7 +90,8 @@ fn descriptor_in(
     entry(name, packed(word, offset, width), FieldType::UBits, scale).range(Range::int(0, hi))
 }
 
-/// An exact macro-step index, at most `horizon_steps_max` (§3.1, R-86).
+/// An exact event time in ticks `τ` (`dt_step`, stretched to `T/65535` past `T = 65535·dt_step`), at most
+/// `horizon_steps_max` (docs/design/principia_one_march.md, "Event times keep 0.001 resolution").
 fn step(name: &'static str, location: Location) -> EntryBuilder {
     let max = HORIZON_STEPS_MAX.number() as i64;
     entry(name, location, FieldType::UBits, Scale::Lin).range(Range::int(0, max))
@@ -273,7 +274,7 @@ pub const PROVISIONAL: [(&str, &str); 0] = [];
 
 /// The other declared ranges, each with where it is given: the payload's packed and integer fields, `V_0`,
 /// `rho_angle` and `n`.
-pub const DECLARED: [(&str, &str); 20] = [
+pub const DECLARED: [(&str, &str); 21] = [
     (
         "V_0",
         "dd_generation_root §3.6: `V_0` (lin, (−∞, 0]); dd_decoder §3.6: `V₀ = −Σ_{i<j} mᵢmⱼ / ‖rᵢ − rⱼ‖` (R-403)",
@@ -294,17 +295,17 @@ pub const DECLARED: [(&str, &str); 20] = [
     ),
     (
         "closure_step",
-        "dd_generation_root §3.4: `closure_step`, an exact u16 step index, as `t_dmin_step`; at most \
+        "dd_generation_root §3.4: `closure_step`, an exact u16 tick, as `t_dmin_step`; at most \
          `horizon_steps_max` (§3.1, R-86)",
     ),
     (
         "t_end_step",
-        "dd_generation_root §3.4: `t_end_step`, [0, T] via `/horizon_steps`, an exact u16; at most \
-         `horizon_steps_max` (§3.1, R-86)",
+        "dd_generation_root §3.4: `t_end_step`, an exact u16 tick, landing `k` at `⌈kΔ_sync/τ⌉`, [0, T] via \
+         `/horizon_steps`; at most `horizon_steps_max` (§3.1)",
     ),
     (
         "t_dmin_step",
-        "an exact u16 step index, at most `horizon_steps_max` (dd_generation_root §3.1, R-86)",
+        "an exact u16 tick, at most `horizon_steps_max` (dd_generation_root §3.1)",
     ),
     (
         "state",
@@ -342,6 +343,11 @@ pub const DECLARED: [(&str, &str); 20] = [
         "cap_hits",
         "dd_simstate_payload §2, `budget_bits`: the entry-cap hits, bits 16–30, a count saturating at 2¹⁵ − 1 (R-603; \
          REQ-PAY-110)",
+    ),
+    (
+        "interval_capped",
+        "docs/design/principia_one_march.md, \"Chunks end only at landings\": `budget_bits` bit 31, a sticky flag, 0 \
+         or 1",
     ),
     (
         "coll_floor",
@@ -458,15 +464,9 @@ fn words() -> Vec<Word> {
         word("packed_a", vec![]),
         word("packed_b", vec![]),
         word("times", vec![]),
-        // Bit 0 `budget_exhausted`, bits 1–15 the floor hits, 16–30 the entry-cap hits, bit 31 reserved (payload §2;
-        // R-603).
-        word(
-            "budget_bits",
-            vec![Span {
-                offset: 31,
-                width: 1,
-            }],
-        ),
+        // Bit 0 `budget_exhausted`, bits 1–15 the floor hits, 16–30 the entry-cap hits, bit 31 `interval_capped`
+        // (payload §2).
+        word("budget_bits", vec![]),
         // Bits 0–15 the regularised drift's final value, 16–31 its maximum, each `log16` (payload §2; R-605).
         word("dE_reg", vec![]),
         // Bits 0–7 `coll_floor`, 8–31 reserved (payload §2; R-973).
@@ -551,6 +551,9 @@ fn entries() -> Vec<EntryBuilder> {
         descriptor_in("budget_exhausted", "budget_bits", 0, 1, Scale::Flag, 1),
         descriptor_in("floor_hits", "budget_bits", 1, 15, Scale::Lin, (1 << 15) - 1),
         descriptor_in("cap_hits", "budget_bits", 16, 15, Scale::Lin, (1 << 15) - 1),
+        // A sticky flag: some interval of the march hit the step cap `dispatch_chunk_substeps`
+        // (docs/design/principia_one_march.md, "Chunks end only at landings").
+        descriptor_in("interval_capped", "budget_bits", 31, 1, Scale::Flag, 1),
         // R-605's regularised drift latches (payload §1, §2, §5; REQ-PAY-111): the final drift, signed, and the
         // maximum magnitude, each `log16`. Under `none` the two energies are one, and they hold the Cartesian drift.
         entry(

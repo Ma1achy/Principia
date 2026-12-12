@@ -488,8 +488,11 @@ pub const TILE_CACHE_BYTES: ConstantBuilder = ConstantBuilder {
 /// The substeps one thread takes in one survey dispatch before it stops at the next macro-step boundary, 16384: the bound
 /// that keeps a dispatch under a driver's watchdog (`engine::flat_grid::Survey::run_chunked`). It counts the substeps
 /// taken, so it holds whatever the occupant's steps per macro-step; a thread's work in one dispatch is under the bound
-/// plus one macro-step's. Chunking changes no word the march writes, so the value decides no stored bit. Admissible as expressed
-/// in canonical units: a substep count, no unit.
+/// plus one macro-step's. It is also the one march's step cap per sync interval, retakes counted: an interval that
+/// reaches it lands with one step to the boundary, so it takes at most the cap and one step, or ends exhausted where
+/// the step rule's own step falls short, and sets `budget_bits` bit 31
+/// (docs/design/principia_one_march.md, "Chunks end only at landings"), so under a regulariser it decides the march
+/// past a cap hit. Admissible as expressed in canonical units: a substep count, no unit.
 pub const DISPATCH_CHUNK_SUBSTEPS: ConstantBuilder = ConstantBuilder {
     name: "dispatch_chunk_substeps",
     value: Some(Value::Exact(16384.0)),
@@ -515,6 +518,21 @@ pub const BLEND_HOLD_STEPS: ConstantBuilder = ConstantBuilder {
     value: Some(Value::Exact(64.0)),
     class: Some(Admissibility::CanonicalUnits),
     citation: Some(COMPOSITION_HONESTY),
+    relative_basis: None,
+    provisional: None,
+};
+
+/// The version of what a sim key's outputs mean, the first byte of the sim key: raised with every change to how a key's
+/// march or its stored words read, so no output of an older march is taken for a newer one's. 2: the one march's event
+/// ticks, Welford per landing and `budget_bits` bit 31. A label, no unit.
+pub const SIM_KEY_VERSION: ConstantBuilder = ConstantBuilder {
+    name: "sim_key_version",
+    value: Some(Value::Exact(2.0)),
+    class: Some(Admissibility::CanonicalUnits),
+    citation: Some(Citation::Corpus {
+        file: "docs/design/principia_one_march.md",
+        section: "What changes in stored results",
+    }),
     relative_basis: None,
     provisional: None,
 };
@@ -2190,6 +2208,7 @@ pub const REGISTER: &[ConstantBuilder] = &[
     MARCH_FIRST_STRIDE,
     DISPATCH_CHUNK_SUBSTEPS,
     BLEND_HOLD_STEPS,
+    SIM_KEY_VERSION,
     FOLD_AREA_FLOOR,
     PATH_PROBE_SIDE,
     RETIME_KNOTS,

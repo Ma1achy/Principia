@@ -1,13 +1,13 @@
-//! The Welford streaming diffusion (dd_simstate_payload §4; dd_integrator §3.5): the per-macro-step update of
+//! The Welford streaming diffusion (dd_simstate_payload §4; dd_integrator §3.5): the per-landing update of
 //! the per-sample co-moments `mean_y` and `C_ty`, the time-only moments derived in closed form, and the per-sample `y`
 //! the regression fits.
 //!
 //! **The time-only moments are derived, never a mutable shared global** (payload §4): a GPU dispatch has
 //! no dispatch-wide barrier to publish one mid-dispatch, and none is needed. The samples are taken at `h, 2h, …, nh`,
-//! `h = dt_macro`, `n` the completed macro-steps, so `mean_t = (n + 1)·h/2` ([`mean_t`]) and
+//! `h = Δ_sync`, `n` the completed landings, so `mean_t = (n + 1)·h/2` ([`mean_t`]) and
 //! `C_tt(n) = h²·n(n² − 1)/12` ([`c_tt`]) are functions of `(n, h)` alone, which every sample computes for itself.
 //!
-//! **The per-sample update** ([`Welford::update`]), after the macro-step that makes the count `n`: with
+//! **The per-sample update** ([`Welford::update`]), after the landing that makes the count `n`: with
 //! the old-mean time deviation `δ_t = t_n − mean_t(n − 1) = 0.5·n·h` ([`delta_t`]), never the post-insertion one,
 //! `mean_y += (y − mean_y)/n`, then `C_ty += δ_t·(y − mean_y)` with the new `mean_y`. Two accumulators of the sample's
 //! own float type, f32 on the GPU, and nothing else: no stored `(t, y)` point and no raw sum. The slope
@@ -15,8 +15,8 @@
 //! `diffusion_slope`), so nothing here divides by `C_tt`.
 //!
 //! **`y`** ([`y`]; payload §4's definition): the squared shape-sphere chord between the
-//! sample's shape now and its IC's, `‖n̂(r_k, m) − n̂(r_0, m)‖²`, in `[0, 4]`. The wrapper takes it after each completed
-//! macro-step, on the post-projection state, with `n̂(r_0, m)` derived once from the sample's own IC
+//! sample's shape now and its IC's, `‖n̂(r_k, m) − n̂(r_0, m)‖²`, in `[0, 4]`. The march takes it at each landing, on the
+//! post-projection state, with `n̂(r_0, m)` derived once from the sample's own IC
 //! (`super::wrapper`).
 //!
 //! Generic over the kernel's `Real`; the step count is converted by [`Count`], so no float constant is written.
@@ -78,7 +78,7 @@ pub struct Welford<R> {
 }
 
 impl<R: Real + Count> Welford<R> {
-    /// The co-moments after the sample `y` taken at the completed macro-step that makes the count `n`, `n ≥ 1`
+    /// The co-moments after the sample `y` taken at the landing that makes the count `n`, `n ≥ 1`
     /// (payload §4): `mean_y += (y − mean_y)/n`, then `C_ty += δ_t·(y − mean_y)`, the new `mean_y`'s deviation times
     /// the old-mean time deviation [`delta_t`]. A pure function of the sample's own state and `(y, n, h)`: no shared
     /// state is read or written.

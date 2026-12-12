@@ -30,6 +30,8 @@ use kernel::payload::FreeGroupWord;
 use kernel::payload::{
     sd_detail, sd_state, tm_t_end_step, SimStateBase, SimStateFTLE, STATE_ESCAPE,
 };
+#[cfg(feature = "controls")]
+use kernel::payload::{ticks_per_landing, SYNC_QUANTUM};
 use validation::negative_control;
 
 /// `last_symbol`'s bits in `packed_a`, 8–9 (payload §2).
@@ -342,8 +344,9 @@ fn check_ftle(path: &str, ftle: FtleMarch) {
 
 /// Criterion (written before the run): under the option, the FTLE-tier march `ftle`, named `path`, freezes `S` at the
 /// first label: its `S` is, bit for bit, the `S` of the live FTLE entry whose horizon is the label's `t_end_step` plus
-/// `offset` (every other loop value the key's), where the co-march ends on the same macro-step. The control's
-/// `offset` 1 runs the live reference one macro-step past the label, and its `S` must differ.
+/// `offset` (every other loop value the key's), where the co-march ends on the same macro-step. `S` grows only at
+/// landings, so the control's `offset` is one landing's macro-steps: the live reference runs one landing past the
+/// label, and its `S` must differ.
 fn check_frozen_s(path: &str, ftle: FtleMarch, offset: u32) {
     let ic = spreading(10.0);
     let k = key(true);
@@ -375,9 +378,13 @@ fn stop_option_ftle_frozen_s() {
 
 negative_control!(
     stop_option_ftle_frozen_s,
-    "the live reference run one macro-step past the label",
+    "the live reference run one landing past the label",
     expected = "is not the live run's to its label",
-    check_frozen_s("the FTLE entry", ftle_entry, 1)
+    check_frozen_s(
+        "the FTLE entry",
+        ftle_entry,
+        ticks_per_landing(SYNC_QUANTUM, key(false).loop_values.dt_macro)
+    )
 );
 
 /// The FTLE entry at the key.

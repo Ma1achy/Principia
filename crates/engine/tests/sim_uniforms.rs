@@ -7,6 +7,8 @@
 //!   is accepted; the other refusals' edges; the joint `total_substeps` bound; and a terminal sample's `t_end_step` is
 //!   the latched step count (REQ-PAY-037). A non-finite or negative `r_coll` or `r_close`, and a `tau`, `eps_E` or
 //!   `eps_L` not finite and positive (±0 included), each refused with its reason; `r_coll = 0` accepted (Part 7).
+//! - `none_interval_refusal`: under none, a `Δ_sync` that is not a whole multiple of `dt_step`, and `M × N_max` above
+//!   the interval step cap, are refused.
 //! - `collision_softening_defaults`: `r_coll` nonzero and `epsilon` 0 by default, no co-moving field, and `epsilon > 0`
 //!   tagged in the provenance and on the sim key (REQ-SYS-018); dispatch refuses every `epsilon` other than 0 until
 //!   softened gravity is built (RQ-627).
@@ -22,7 +24,7 @@ use std::cell::Cell;
 
 use engine::contract::sim_uniforms::{dt_macro_for, horizon_steps, SimUniforms, Softening};
 use engine::dispatch::validate::{
-    check_total_substeps, dispatch, validate, DispatchError, Validated,
+    check_none_interval, check_total_substeps, dispatch, validate, DispatchError, Validated,
 };
 use kernel::decode::{self, Latent};
 use kernel::driver::nsub_table::{pack, threshold_bits, NsubConfig, NsubTableError};
@@ -495,6 +497,50 @@ negative_control!(
     })
 );
 
+/// `check` gives none's `M = Δ_sync / dt_step` blocks when `Δ_sync` is a whole multiple of `dt_step` and
+/// `M × N_max` fits under the interval step cap (16384), and refuses otherwise.
+fn check_none_interval_bound(check: &dyn Fn(f64, f64, u32) -> Result<u32, DispatchError>) {
+    for (d, dt, n, m) in [
+        (0.125, 0.001, 64, 125),
+        (0.125, 0.001, 131, 125),
+        (0.125, 0.125, 16384, 1),
+        (0.1, 0.001, 1, 100),
+    ] {
+        assert_eq!(
+            check(d, dt, n),
+            Ok(m),
+            "Δ_sync {d}, dt_step {dt}, N_max {n} is refused"
+        );
+    }
+    for (d, dt, n) in [(0.125, 0.001, 132), (0.125, 0.125, 16385)] {
+        assert!(
+            matches!(check(d, dt, n), Err(DispatchError::NoneInterval { .. })),
+            "Δ_sync {d}, dt_step {dt}, N_max {n} above the cap is not refused"
+        );
+    }
+    for (d, dt) in [(0.125, 0.0003), (0.125, 0.25), (0.125, 0.0012)] {
+        assert!(
+            matches!(check(d, dt, 1), Err(DispatchError::NoneBlocks { .. })),
+            "Δ_sync {d} not a whole multiple of dt_step {dt} is not refused"
+        );
+    }
+}
+
+#[test]
+fn none_interval_refusal() {
+    check_none_interval_bound(&check_none_interval);
+}
+
+negative_control!(
+    none_interval_refusal,
+    "a check that floors Δ_sync / dt_step accepts a Δ_sync that is not a whole multiple",
+    expected = "is not refused",
+    check_none_interval_bound(&|d: f64, dt: f64, n: u32| {
+        let blocks = (d / dt).floor().max(1.0);
+        check_none_interval(blocks * dt, dt, n)
+    })
+);
+
 /// A carried length or threshold dispatch refuses with its own reason (physics review of PR #348, F2).
 #[derive(Clone, Copy, Debug)]
 enum Carried {
@@ -871,8 +917,13 @@ fn check_collision_softening(u: &SimUniforms) {
     let plain = u.sim_key_bytes();
     assert_eq!(
         plain.len(),
-        2 * 8 + 4 + 12 * 8 + 1 + 1 + 1 + 1,
+        1 + 2 * 8 + 4 + 12 * 8 + 1 + 1 + 1 + 1,
         "the sim key's bytes"
+    );
+    assert_eq!(
+        plain[0],
+        engine::contract::sim_uniforms::SIM_KEY_VERSION,
+        "the sim key's version byte"
     );
     // The stop option (escape-live-label) is on the sim key: off by default, its byte before the softening tag.
     assert!(

@@ -2,7 +2,7 @@
 
 /// The payload schema version: the 64-bit FNV-1a hash of the canonicalised ledger, computed at generation
 /// and never bumped by hand (R-36, R-63; `ledger::version`).
-pub const PAYLOAD_SCHEMA_VERSION: u64 = 0x60221e878bf88767;
+pub const PAYLOAD_SCHEMA_VERSION: u64 = 0x57f5b9603899399d;
 
 /// `SimStateFTLE` at the `Real` `R`: 176 B aligned to 8 at f32, 312 B aligned to 8 at f64.
 /// Its f32 members are `R`; `_tail` is its declared tail padding (dd_simstate_payload §1; philosophy §7.1; R-86).
@@ -794,16 +794,34 @@ pub fn set_cap_hits(w: u32, v: u32) -> u32 {
     insert(w, v, 16, 15)
 }
 
+/// `interval_capped`: bit 31 of `budget_bits` (payload §2, §6).
+#[inline]
+pub fn bb_interval_capped(w: u32) -> bool {
+    extract(w, 31, 1) == 1
+}
+
+/// `budget_bits` with `interval_capped` set to `v`; every other bit kept.
+#[inline]
+pub fn set_interval_capped(w: u32, v: bool) -> u32 {
+    insert(w, u32::from(v), 31, 1)
+}
+
 /// `budget_bits`'s reserved spans, `(offset, width)`, as the ledger declares them: never written, decoded as zero
 /// (payload §2; dd_generation_root §5 test 1).
-pub const BUDGET_BITS_RESERVED: [(u32, u32); 1] = [(31, 1)];
+pub const BUDGET_BITS_RESERVED: [(u32, u32); 0] = [];
 
 /// `budget_bits` from its fields, each written in bit order over zero, so its reserved bits are zero (payload §2).
 #[inline]
-pub fn pack_budget_bits(budget_exhausted: bool, floor_hits: u32, cap_hits: u32) -> u32 {
+pub fn pack_budget_bits(
+    budget_exhausted: bool,
+    floor_hits: u32,
+    cap_hits: u32,
+    interval_capped: bool,
+) -> u32 {
     let w = set_budget_exhausted(0, budget_exhausted);
     let w = set_floor_hits(w, floor_hits);
-    set_cap_hits(w, cap_hits)
+    let w = set_cap_hits(w, cap_hits);
+    set_interval_capped(w, interval_capped)
 }
 
 /// `dE_reg_final`: bits 0–15 of `dE_reg` (payload §2, §6).
