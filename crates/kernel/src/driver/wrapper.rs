@@ -71,10 +71,10 @@
 //! where no collision fires.
 //!
 //! **The Welford diffusion** (dd_simstate_payload §4; dd_integrator §3.5; [`super::welford`]): after each completed
-//! macro-step, on the state the occupant returns (post-projection), the wrapper takes the sample `y` against the IC's
-//! shape `n̂(r_0, m)`, which it derives once from `ic` before the loop, and updates `mean_y` and `C_ty` with the count
-//! `n` that macro-step makes. A macro-step that `done` cut short is not completed and takes no sample, so the samples
-//! taken are `t_end_step`'s count, the `n` the read side's slope divides by.
+//! macro-step that completes a landing on the sync grid, on the state the occupant returns (post-projection), the
+//! wrapper takes the sample `y` against the IC's shape `n̂(r_0, m)`, which it derives once from `ic` before the loop,
+//! and updates `mean_y` and `C_ty` with the landing count `n` and `h = Δ_sync`, the one march's forms
+//! ([`super::march`]), so the read side's `n_land` of `t_end_step` is the count its slope divides by.
 //!
 //! **The shape readout** (dd_integrator §3.7; Part 1's `expose_state_readout`; [`super::shape`]): after each completed
 //! macro-step, on the same state, the wrapper derives the shape point from the positions and masses and advances `θ̃`
@@ -118,12 +118,14 @@ use crate::detect::label::{precedence, Events, Fired};
 use crate::generated::links::LinkReal;
 use crate::occupant::{Geom, State};
 use crate::payload::{
-    pack_times, sd_detail, sd_is_failed, sd_saturated, sd_state, set_I_max, set_coll_floor,
-    set_d_min_unset, set_dmin_pair, set_saturated, set_t_dmin_step, tm_t_dmin_step, tm_t_end_step,
-    DminCounters, PayloadReal, SimStateBaseOf, SD_DMIN_PAIR_SENTINEL, STATE_BOUNDED,
+    bb_budget_exhausted, pack_times, sd_detail, sd_is_failed, sd_saturated, sd_state, set_I_max,
+    set_coll_floor, set_d_min_unset, set_dmin_pair, set_saturated, set_t_dmin_step, tm_t_dmin_step,
+    tm_t_end_step, DminCounters, PayloadReal, SimStateBaseOf, SD_DMIN_PAIR_SENTINEL, STATE_BOUNDED,
 };
+use crate::payload::{landings, SYNC_QUANTUM};
 use crate::real::IeeeBits;
 use crate::regularisation::budget::latch_exhausted;
+use crate::regularisation::sync::delta_sync;
 use crate::shape::shape;
 use crate::word::WordBuffer;
 
@@ -272,10 +274,18 @@ fn written<R: WrapperReal, E: EscapeRule<R>>(
     } else {
         Fired::none()
     };
+    // An exhausted march is undetermined, `running` (`crate::regularisation::budget`): an escape the cadence holds
+    // pending is not written over it.
+    let pending = cadence.events();
     let events = Events {
         failed: failure,
         horizon: sd_state(out.packed_a) == STATE_BOUNDED,
-        ..cadence.events()
+        escape: if bb_budget_exhausted(out.budget_bits) {
+            Fired::none()
+        } else {
+            pending.escape
+        },
+        ..pending
     };
     // `saturated` is set when either of the regularised march's counted signals fired.
     let signals = cadence.signal_counts();
@@ -526,6 +536,11 @@ pub trait CoMarch<R: AdvanceReal> {
         params: &AdvanceParams<R>,
         taken: u32,
     );
+
+    /// Runs at each landing on the sync grid, on the state `end` the sample landed with: the per-landing consumer of
+    /// a trajectory beside the sample (the Benettin shadow's renormalisation count).
+    #[inline]
+    fn on_landing(&mut self, _end: &State<R>) {}
 }
 
 /// No trajectory beside the sample's.
@@ -744,6 +759,8 @@ struct MacroLoop<R: WrapperReal> {
     completed: u32,
     readout: Readout<R>,
     diffusion: Welford<R>,
+    /// The landings on the sync grid the completed macro-steps hold, `n_land` of `completed`.
+    landed: u32,
     last: Reached,
 }
 
@@ -763,6 +780,7 @@ impl<R: WrapperReal> MacroLoop<R> {
             completed: start.completed,
             readout: start.readout,
             diffusion: start.diffusion,
+            landed: 0,
             last: Reached::Target,
         }
     }
@@ -824,11 +842,18 @@ impl<R: WrapperReal> MacroLoop<R> {
         };
         if reached == Reached::Target {
             self.completed += 1;
-            self.diffusion = self.diffusion.update(
-                welford::y(self.state.r, self.state.m, self.readout.n_0),
-                self.completed,
-                uniforms.dt_macro,
-            );
+            // The read side's forms are the one march's: Welford samples and renormalisations at landings, `h = Δ_sync`
+            // (`super::march`). The macro-step that completes a landing takes them here.
+            let landed = landings(self.completed, SYNC_QUANTUM, uniforms.dt_macro.quantise());
+            if landed > self.landed {
+                self.landed = landed;
+                self.diffusion = self.diffusion.update(
+                    welford::y(self.state.r, self.state.m, self.readout.n_0),
+                    landed,
+                    delta_sync::<R>(),
+                );
+                co.on_landing(&self.state);
+            }
             self.readout
                 .after_macro(self.state.r, self.state.m, self.completed);
             // The escape window's sampling point under an occupant that marches the macro-step grid; one that owns
@@ -860,6 +885,7 @@ fn march<A: Advance, R: WrapperReal, C: Cadence<R>, M: CoMarch<R>>(
 ) -> (SimStateBaseOf<R>, C) {
     let mut cadence = Recorder::new(cadence, &start.state);
     let mut registers = MacroLoop::new(&start);
+    registers.landed = landings(start.completed, SYNC_QUANTUM, uniforms.dt_macro.quantise());
     while registers.running(end, cadence.done(), work) {
         registers.step::<A, C, M>(uniforms, &mut cadence, co, carried);
     }

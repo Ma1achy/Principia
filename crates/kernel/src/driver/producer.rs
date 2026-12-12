@@ -148,6 +148,8 @@ pub const WRITERS: &[Writer] = &[
         "regularisation/budget.rs",
         "latch_exhausted",
     ),
+    // The step cap's flag: only the one loop's march writes it.
+    w("interval_capped", "driver/march.rs", "finish"),
     // The shape readout's registers and the departed bit.
     w("theta", "driver/shape.rs", "store"),
     w("closure_min", "driver/shape.rs", "store"),

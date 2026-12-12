@@ -11,8 +11,7 @@
 use render::assemble::Shape;
 use render::debug_bake::DebugViews;
 use render::ftle_provisional::{
-    entry_legend_line, entry_legend_line_with, shows_ftle, statement, CONFIRMED_BY, R976_QUOTE,
-    STATEMENT,
+    entry_legend_line, entry_legend_line_with, shows_ftle, statement, CONFIRMED_BY, STATEMENT,
 };
 use render::registry::{self, Catalogue, Category, Entry};
 use validation::measure::benettin::{PROPOSED_DELTA_0, PROPOSED_N_RENORM, PROPOSED_TOLERANCE};
@@ -167,22 +166,18 @@ fn ftle_views_state_provisional() {
     // One copy of the text: no view's WGSL holds the statement or its quotation.
     for e in &reg {
         assert!(
-            !e.source.contains(R976_QUOTE) && !e.source.contains("FTLE provisional"),
+            !e.source.contains("FTLE provisional"),
             "`{}` holds a copy of the statement",
             e.id
         );
     }
 
-    // Its numbers are REQ-INT-076's proposal, and its quotation R-976's words.
+    // Its numbers are the calibration's proposal, `n_renorm` in landings.
     let values = format!("({PROPOSED_DELTA_0:e}, {PROPOSED_N_RENORM}, {PROPOSED_TOLERANCE})");
-    assert_eq!(values, "(3e-3, 300, 0.2)", "REQ-INT-076's proposal");
+    assert_eq!(values, "(3e-3, 1, 0.2)", "the calibration's proposal");
     assert!(
         STATEMENT.contains(&format!("= {values}")),
         "{STATEMENT:?} does not give {values}"
-    );
-    assert!(
-        STATEMENT.contains(&format!("(R-976: \"{R976_QUOTE}\")")),
-        "{STATEMENT:?} does not cite R-976's words"
     );
 }
 

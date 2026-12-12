@@ -299,14 +299,15 @@ impl Test10 {
 /// extended to `10⁻²` and by half-decades, before the rule below was applied.
 pub const GRID_DELTA_0: [f64; 7] = [1e-2, 3e-3, 1e-3, 3e-4, 1e-4, 1e-5, 1e-6];
 
-/// The candidate `n_renorm`s, in macro-steps: the grid first written was 1, 10, 100, extended as [`GRID_DELTA_0`].
-pub const GRID_N_RENORM: [u32; 6] = [1, 10, 30, 100, 300, 1000];
+/// The candidate `n_renorm`s, in landings on the sync grid (`Δ_sync` = 1/8 apart): one landing to 1 time unit, the span
+/// the macro-step grid `1 … 1000` covered.
+pub const GRID_N_RENORM: [u32; 4] = [1, 2, 3, 8];
 
 /// The proposed `‖δ₀‖` (REQ-INT-076, R-71; proposed, to be confirmed at the M3 gate): [`select`]'s pick on the grid.
 pub const PROPOSED_DELTA_0: f64 = 3e-3;
 
-/// The proposed `n_renorm` (REQ-INT-076, R-71; proposed, to be confirmed at the M3 gate): [`select`]'s pick.
-pub const PROPOSED_N_RENORM: u32 = 300;
+/// The proposed `n_renorm`, in landings (proposed, to be confirmed at the M3 gate): [`select`]'s pick.
+pub const PROPOSED_N_RENORM: u32 = 1;
 
 /// The proposed tolerance of dd test 10's change ([`Test10::change`]; REQ-INT-076, R-71; proposed, to be confirmed at
 /// the M3 gate): [`tolerance`] of the selected candidate's worst change, the gate's provisional threshold.
@@ -715,12 +716,12 @@ pub fn eight_orbit_report(
         config,
         name,
         format!(
-            "{description}: reported, not gated (R-649; the verdict is the report's completeness alone). Over the \
+            "{description}: reported, not gated (the verdict is the report's completeness alone). Over the \
              {} starting conditions the rule picks ‖δ₀‖ = {:e}, n_renorm = {} (worst change {:.4}), tolerance {}: \
-             the re-run's proposal from its evidence, in this shadow form. In force, provisional (R-976): ‖δ₀‖ = \
+             the re-run's proposal from its evidence, in this shadow form. In force, provisional: ‖δ₀‖ = \
              {PROPOSED_DELTA_0:e}, n_renorm = {PROPOSED_N_RENORM}, tolerance {PROPOSED_TOLERANCE}, {provisional}; \
-             the owner confirms REQ-INT-076's values at the M3 gate. Bias is against f64 at ‖δ₀‖ = \
-             {REFERENCE_DELTA_0:e} at the same n_renorm. Proposed (R-976): min_regions ≥ {PROPOSED_MIN_REGIONS}, the \
+             the owner confirms these values at the M3 gate. Bias is against f64 at ‖δ₀‖ = \
+             {REFERENCE_DELTA_0:e} at the same n_renorm. Proposed: min_regions ≥ {PROPOSED_MIN_REGIONS}, the \
              chaotic orbits, for the owner at the M3 gate; its evidence, this report's {} regions and the pick with \
              each left out (its negative results)",
             orbits.len(),

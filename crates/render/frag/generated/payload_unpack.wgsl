@@ -3,8 +3,8 @@
 // f64, f16 pairs through core `unpack2x16float` (no `enable f16`).
 
 // The payload schema version: the 64-bit FNV-1a hash of the canonicalised ledger (R-36, R-63; the Rust
-// PAYLOAD_SCHEMA_VERSION, 0x60221e878bf88767). WGSL has no u64: .x is its low 32 bits, .y its high 32 (R-343).
-const PAYLOAD_SCHEMA_VERSION: vec2<u32> = vec2<u32>(0x8bf88767u, 0x60221e87u);
+// PAYLOAD_SCHEMA_VERSION, 0x57f5b9603899399d). WGSL has no u64: .x is its low 32 bits, .y its high 32 (R-343).
+const PAYLOAD_SCHEMA_VERSION: vec2<u32> = vec2<u32>(0x3899399du, 0x57f5b960u);
 
 // `SimStateFTLE`: 176 B, aligned to 8 (payload §1; dd_generation_root §3.3a, §3.6).
 struct SimStateFTLE {
@@ -166,6 +166,9 @@ fn bb_floor_hits(w: u32) -> u32 { return extractBits(w, 1u, 15u); }
 
 // `cap_hits`: bits 16–30 of `budget_bits` (payload §2, §6).
 fn bb_cap_hits(w: u32) -> u32 { return extractBits(w, 16u, 15u); }
+
+// `interval_capped`: bit 31 of `budget_bits` (payload §2, §6).
+fn bb_interval_capped(w: u32) -> bool { return extractBits(w, 31u, 1u) == 1u; }
 
 // `dE_reg_final`: bits 0–15 of `dE_reg` (payload §2, §6).
 fn dr_dE_reg_final(w: u32) -> f32 { return log16_to_f32(extractBits(w, 0u, 16u)); }

@@ -53,10 +53,11 @@ fn march() -> MarchKey {
     uniforms(1.0).expect("a valid horizon")
 }
 
+/// `‖δ₀‖ = 10⁻⁵`, renormalised every 2 landings: 4 renormalisations by `T = 1`.
 fn params() -> BenettinParams<f32> {
     BenettinParams {
         delta_0: 1e-5,
-        n_renorm: 10,
+        n_renorm: 2,
     }
 }
 

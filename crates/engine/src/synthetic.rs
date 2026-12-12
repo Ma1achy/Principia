@@ -37,8 +37,8 @@
 use kernel::payload::{
     fgw_pack, pack_budget_bits, pack_dE_reg, pack_packed_b, pack_times, set_coll_floor,
     set_dE_reg_max, set_d_min, set_d_min_unset, set_departed, set_detail, set_dmin_pair,
-    set_last_symbol, set_saturated, set_state, DminCounters, ICDescriptor, SimStateFTLE,
-    SD_DMIN_PAIR_SENTINEL, STATE_RUNNING,
+    set_interval_capped, set_last_symbol, set_saturated, set_state, DminCounters, ICDescriptor,
+    SimStateFTLE, SD_DMIN_PAIR_SENTINEL, STATE_RUNNING,
 };
 use ledger::gen::rust::offsets;
 use ledger::quad::RENDER_QUAD;
@@ -630,9 +630,15 @@ impl Sample<'_> {
         self
     }
 
-    /// `budget_bits`' flag and two counts, through `pack_budget_bits` (payload §2; R-603).
+    /// `budget_bits`' flag and two counts, through `pack_budget_bits` (payload §2); no interval capped.
     pub fn budget(&mut self, exhausted: bool, floor_hits: u32, cap_hits: u32) -> &mut Self {
-        self.s.budget_bits = pack_budget_bits(exhausted, floor_hits, cap_hits);
+        self.s.budget_bits = pack_budget_bits(exhausted, floor_hits, cap_hits, false);
+        self
+    }
+
+    /// `budget_bits`' bit 31, `interval_capped`, every other bit kept.
+    pub fn interval_capped(&mut self, capped: bool) -> &mut Self {
+        self.s.budget_bits = set_interval_capped(self.s.budget_bits, capped);
         self
     }
 

@@ -300,8 +300,8 @@ impl Case {
         }
     }
 
-    /// `sample` in the FTLE variant, the word bound, E ≥ 1, masses (0.25, 0.35, 0.4), `dt_macro` 0.01, `δ₀` 1e-6,
-    /// `n_renorm` 16, horizon 1000.
+    /// `sample` in the FTLE variant, the word bound, E ≥ 1, masses (0.25, 0.35, 0.4), the tick `dt_macro` 0.001, `δ₀`
+    /// 1e-6, `n_renorm` 2 landings, horizon 10000 ticks.
     fn new(sample: Sample) -> Self {
         Case {
             sample,
@@ -311,15 +311,30 @@ impl Case {
             has_word: true,
             spread: 0.5,
             has_ensemble: true,
-            dt: 0.01,
+            dt: 0.001,
             delta_0: 1e-6,
-            n_renorm: 16,
-            horizon: 1000,
+            n_renorm: 2,
+            horizon: 10_000,
         }
     }
 }
 
-/// A bounded sample at step `n` whose shadow sits `ratio · δ₀` (δ₀ = 1e-6) from it along `r[0].x`, `S` = 2.
+/// The ticks in one landing at the default tick `τ` = 0.001 and `Δ_sync` = 1/8: 125, so the landings a tick `t` has
+/// completed are `t / 125` (docs/design/principia_one_march.md, "Event times keep 0.001 resolution").
+const M: u32 = 125;
+
+/// The landings completed by tick `t` at the default tick: `⌊t·τ/Δ_sync⌋ = ⌊t/125⌋`.
+fn n_land(t: u32) -> u32 {
+    t / M
+}
+
+/// The compiled-in `Δ_sync`, the Welford samples' spacing `h`.
+const SYNC_QUANTUM: f32 = 0.125;
+
+/// The tick most fixtures sit at: 1000, landing 8, four renormalisations of [`Case::new`]'s two landings.
+const AT: u32 = 1000;
+
+/// A bounded sample at tick `n` whose shadow sits `ratio · δ₀` (δ₀ = 1e-6) from it along `r[0].x`, `S` = 2.
 fn marching(n: u32, ratio: f32) -> Sample {
     let r = [[0.5, -0.25], [-0.75, 0.125], [0.25, 0.125]];
     let p = [[0.1, 0.2], [-0.3, 0.05], [0.2, -0.25]];
@@ -420,7 +435,7 @@ fn ftle_reference(c: &Case) -> (f64, f64) {
     (s_final / n_dt, ftle_bound(l, s_final, n_dt))
 }
 
-/// `C_ty / C_tt(n)`, `C_tt(n) = h²·n(n²−1)/12`, in f64 (payload §4).
+/// `C_ty / C_tt(n)`, `C_tt(n) = h²·n(n²−1)/12`, `n` the landings and `h = Δ_sync`, in f64 (payload §4).
 fn diffusion_reference(c_ty: f32, n: u32, h: f32) -> f64 {
     let (n, h) = (f64::from(n), f64::from(h));
     f64::from(c_ty) / (h * h * n * (n * n - 1.0) / 12.0)
@@ -593,9 +608,9 @@ fn check_ftle_reference(gpu: &GpuHarness, generated: Gen, cases: &[Case]) {
     }
 }
 
-/// Payload §5's example: renormalised every 16 steps, read at step 30, between boundaries.
+/// Payload §5's example: renormalised every 2 landings, read between renormalisations and between landings.
 fn partial_interval() -> Vec<Case> {
-    [17, 30, 31, 47]
+    [300, 610, 999, 1130]
         .map(|n| Case::new(marching(n, 50.0)))
         .to_vec()
 }
@@ -617,7 +632,8 @@ negative_control!(
 );
 
 /// 64 cases from `seed`: positions and momenta in [−2, 2], the shadow `ratio · δ₀` off along a random direction, `S`,
-/// `δ₀`, `n`, `n_renorm` and `dt` drawn.
+/// `δ₀`, the tick `n` and `n_renorm` (landings, at most 64) drawn, `n` at least `n_renorm` landings, at the default
+/// tick.
 fn random_cases(seed: u64) -> Vec<Case> {
     let mut state = seed;
     let mut next = move || {
@@ -651,12 +667,11 @@ fn random_cases(seed: u64) -> Vec<Case> {
                 p_sh: sh[1],
                 s: (50.0 * next()) as f32,
                 state: (next() * 4.0) as u32,
-                t_end_step: n_renorm + (next() * f64::from(65535 - n_renorm)) as u32,
+                t_end_step: n_renorm * M + (next() * f64::from(65535 - n_renorm * M)) as u32,
                 ..Sample::default()
             });
             c.delta_0 = delta_0 as f32;
             c.n_renorm = n_renorm;
-            c.dt = (1e-3 + 0.1 * next()) as f32;
             c
         })
         .collect()
@@ -677,7 +692,10 @@ negative_control!(
     expected = "differs from the finalised reference",
     check_ftle_reference(
         &gpu(),
-        mutated("(f32(n) * dt_macro)", "(f32(n - n % 16u) * dt_macro)"),
+        mutated(
+            "(f32(n) * dt_macro)",
+            "(f32((n / 125u - (n / 125u) % 2u) * 125u) * dt_macro)"
+        ),
         &partial_interval()
     )
 );
@@ -687,7 +705,7 @@ negative_control!(
 /// A sample with every other `ftle_valid` clause true, read from `SimStateBase`: `ftle` is the canonical quiet NaN and
 /// `ftle_valid` false.
 fn check_ftle_baked_out(gpu: &GpuHarness, generated: Gen) {
-    let mut c = Case::new(marching(40, 50.0));
+    let mut c = Case::new(marching(AT, 50.0));
     c.ftle_variant = false;
     let got = &read_members(gpu, generated, &[c], &[FTLE, FTLE_VALID])[0];
     assert_eq!(got[1], 0, "ftle_valid is true with FTLE baked out");
@@ -718,8 +736,8 @@ negative_control!(
 /// One sample read at each tier: at the FTLE tier the shadow's first and last components are the stored ones; at the
 /// base tier, which stores no shadow, both are the canonical quiet NaN.
 fn check_shadow_read(gpu: &GpuHarness, generated: Gen) {
-    let on = Case::new(marching(40, 50.0));
-    let mut off = Case::new(marching(40, 50.0));
+    let on = Case::new(marching(AT, 50.0));
+    let mut off = Case::new(marching(AT, 50.0));
     off.ftle_variant = false;
     let got = read_members(gpu, generated, &[on, off], &SHADOW);
     let s = &on.sample;
@@ -855,7 +873,7 @@ negative_control!(
 /// At the tier `has_ftle`, a sample with every `ftle_valid` clause true: with `has_ftle = false` it reads
 /// `SimStateBase`, and `ftle` is the canonical quiet NaN.
 fn check_ftle_off_reads_nan(gpu: &GpuHarness, has_ftle: bool) {
-    let mut c = Case::new(marching(40, 50.0));
+    let mut c = Case::new(marching(AT, 50.0));
     c.ftle_variant = has_ftle;
     let got = &read_members(gpu, generated(), &[c], &[FTLE])[0];
     assert_eq!(
@@ -894,7 +912,7 @@ fn log2_reference(total: u32) -> u32 {
 fn check_resume(gpu: &GpuHarness, generated: Gen, start: u32, n_sub: &[u32], split: usize) {
     let (done, rest) = n_sub.split_at(split);
     let stored = start + done.iter().sum::<u32>();
-    let mut sample = marching(40, 50.0);
+    let mut sample = marching(AT, 50.0);
     sample.total_substeps = stored;
     let got = &read_members(gpu, generated, &[Case::new(sample)], &[TOTAL, LOG2])[0];
     let resumed = got[0] + rest.iter().sum::<u32>();
@@ -952,7 +970,7 @@ fn check_proxy(gpu: &GpuHarness, generated: Gen, totals: &[u32]) {
     let cases: Vec<Case> = totals
         .iter()
         .map(|&t| {
-            let mut s = marching(40, 50.0);
+            let mut s = marching(AT, 50.0);
             s.total_substeps = t;
             Case::new(s)
         })
@@ -1017,15 +1035,20 @@ negative_control!(
 
 // ── diffusion_slope (REQ-PAY-030) ─────────────────────────────────────────────────────────────────────────────────
 
-/// At `n` = 0 and 1, `diffusion` is the canonical quiet NaN and `diffusion_slope_valid` false (R-245).
+/// The ticks of fewer than two landings: none, one tick, the last tick before landing 1, landing 1, and the last tick
+/// before landing 2.
+const BELOW_TWO: [u32; 5] = [0, 1, M - 1, M, 2 * M - 1];
+
+/// At each tick of [`BELOW_TWO`], fewer than two landings in, `diffusion` is the canonical quiet NaN and
+/// `diffusion_slope_valid` false: fewer than two landings is no fit.
 fn check_diffusion_invalid(gpu: &GpuHarness, generated: Gen) {
-    let cases = [0, 1].map(|n| Case::new(marching(n, 50.0)));
+    let cases = BELOW_TWO.map(|n| Case::new(marching(n, 50.0)));
     let got = read_members(gpu, generated, &cases, &[DIFFUSION, DIFFUSION_VALID]);
-    for (n, g) in [0, 1].iter().zip(&got) {
-        assert_eq!(g[1], 0, "diffusion_slope_valid is true at n = {n}");
+    for (n, g) in BELOW_TWO.iter().zip(&got) {
+        assert_eq!(g[1], 0, "diffusion_slope_valid is true at tick {n}");
         assert_eq!(
             g[0], QNAN,
-            "diffusion reads {:#010x} at n = {n}, not NaN",
+            "diffusion reads {:#010x} at tick {n}, not NaN",
             g[0]
         );
     }
@@ -1038,23 +1061,38 @@ fn diffusion_slope_reads_nan_below_two() {
 
 negative_control!(
     diffusion_slope_reads_nan_below_two,
-    "a fit valid from n = 1 must fail",
-    expected = "diffusion_slope_valid is true at n = 1",
+    "a fit valid from one landing must fail",
+    expected = "diffusion_slope_valid is true at tick 125",
     check_diffusion_invalid(&gpu(), mutated("return n >= 2u;", "return n >= 1u;"))
 );
 
-/// A sample latched at step 40 (an escape) and one running at step 100, the horizon 1000, the same `C_ty`: each
-/// slope is `C_ty / C_tt` at its own `t_end_step`, and valid.
+mod diffusion_slope_reads_nan_below_two_landings {
+    use super::*;
+
+    negative_control!(
+        diffusion_slope_reads_nan_below_two,
+        "a fit counted in ticks, the per-step form, must fail",
+        expected = "diffusion_slope_valid is true at tick 124",
+        check_diffusion_invalid(
+            &gpu(),
+            mutated("diffusion_slope_valid(n_land)", "diffusion_slope_valid(n)")
+        )
+    );
+}
+
+/// A sample latched mid-interval at tick 400 (an escape, 3 landings) and one running at tick 1250 (landing 10), the
+/// horizon 10000, the same `C_ty`: each slope is `C_ty / C_tt` at its own landings `n = t_end_step / 125`,
+/// `h = Δ_sync`, and valid.
 fn check_diffusion_own_n(gpu: &GpuHarness, generated: Gen) {
-    let mut latched = marching(40, 50.0);
+    let mut latched = marching(400, 50.0);
     latched.state = 0;
-    let mut running = marching(100, 50.0);
+    let mut running = marching(1250, 50.0);
     running.state = 3;
     let cases = [Case::new(latched), Case::new(running)];
     let got = read_members(gpu, generated, &cases, &[DIFFUSION, DIFFUSION_VALID]);
     for (c, g) in cases.iter().zip(&got) {
-        let n = c.sample.t_end_step;
-        let want = diffusion_reference(c.sample.c_ty, n, c.dt);
+        let n = n_land(c.sample.t_end_step);
+        let want = diffusion_reference(c.sample.c_ty, n, SYNC_QUANTUM);
         assert_eq!(g[1], 1, "diffusion_slope_valid is false at n = {n}");
         assert!(
             close(g[0], want, DIFFUSION_REL * want.abs()),
@@ -1076,28 +1114,31 @@ negative_control!(
     check_diffusion_own_n(
         &gpu(),
         mutated(
-            "diffusion_slope(s_C_ty, n, params.dt_macro)",
-            "diffusion_slope(s_C_ty, params.horizon_steps, params.dt_macro)"
+            "diffusion_slope(s_C_ty, n_land, SYNC_QUANTUM)",
+            "diffusion_slope(s_C_ty, params.horizon_steps / 125u, SYNC_QUANTUM)"
         )
     )
 );
 
-/// At `n` from 2 to the u16 limit, `diffusion` is [`diffusion_reference`]'s.
+/// At each tick `t` from two landings to the u16 limit, `diffusion` is [`diffusion_reference`]'s at the landings
+/// `t / 125`, `h = Δ_sync`.
 fn check_diffusion_reference(gpu: &GpuHarness, generated: Gen, ns: &[u32]) {
     let cases: Vec<Case> = ns.iter().map(|&n| Case::new(marching(n, 50.0))).collect();
     let got = read_members(gpu, generated, &cases, &[DIFFUSION]);
     for (c, g) in cases.iter().zip(&got) {
-        let n = c.sample.t_end_step;
-        let want = diffusion_reference(c.sample.c_ty, n, c.dt);
+        let t = c.sample.t_end_step;
+        let n = n_land(t);
+        let want = diffusion_reference(c.sample.c_ty, n, SYNC_QUANTUM);
         assert!(
             close(g[0], want, DIFFUSION_REL * want.abs()),
-            "diffusion {} at n = {n} differs from C_ty/C_tt(n) = {want}",
+            "diffusion {} at tick {t} differs from C_ty/C_tt(n) = {want}, n = {n}",
             f32::from_bits(g[0])
         );
     }
 }
 
-const SLOPE_NS: [u32; 6] = [2, 3, 17, 1000, 40000, 65535];
+/// Ticks from two landings to the u16's end: on a landing, mid-interval, and the last tick of an interval.
+const SLOPE_NS: [u32; 7] = [250, 374, 2125, 2188, 30_000, 40_000, 65_535];
 
 #[test]
 fn diffusion_slope_matches_the_closed_form() {
@@ -1111,16 +1152,85 @@ negative_control!(
     check_diffusion_reference(&gpu(), mutated("(m + 1.0) / 12.0", "(m + 1.0)"), &SLOPE_NS)
 );
 
+mod diffusion_slope_matches_the_closed_form_per_tick {
+    use super::*;
+
+    negative_control!(
+        diffusion_slope_matches_the_closed_form,
+        "the per-step form, the slope over every tick at h = τ, must fail",
+        expected = "at tick 250 differs from C_ty/C_tt(n)",
+        check_diffusion_reference(
+            &gpu(),
+            mutated(
+                "diffusion_slope(s_C_ty, n_land, SYNC_QUANTUM)",
+                "diffusion_slope(s_C_ty, n, params.dt_macro)"
+            ),
+            &SLOPE_NS
+        )
+    );
+}
+
+/// At a stretched tick, `τ = 100/65535` (`T = 100`), where `Δ_sync/τ ≈ 81.9` is not whole: each tick mid-interval
+/// reads `n = ⌊t·τ/Δ_sync⌋` landings, from the design's form in f64, and the slope there.
+fn check_stretched(gpu: &GpuHarness, generated: Gen) {
+    let tau = (100.0f64 / 65535.0) as f32;
+    let ticks = [200u32, 1000, 8000, 65_000];
+    let cases: Vec<Case> = ticks
+        .iter()
+        .map(|&t| {
+            let mut c = Case::new(marching(t, 50.0));
+            c.dt = tau;
+            c.horizon = 65_535;
+            c
+        })
+        .collect();
+    let got = read_members(gpu, generated, &cases, &[DIFFUSION]);
+    for (c, g) in cases.iter().zip(&got) {
+        let t = c.sample.t_end_step;
+        let x = f64::from(t) * f64::from(tau) / 0.125;
+        assert!(
+            (x - x.round()).abs() > 0.01,
+            "tick {t} is within 0.01 of a landing: the case is a test input, off the landings"
+        );
+        let n = x.floor() as u32;
+        let want = diffusion_reference(c.sample.c_ty, n, SYNC_QUANTUM);
+        assert!(
+            close(g[0], want, DIFFUSION_REL * want.abs()),
+            "diffusion {} at the stretched tick {t} differs from C_ty/C_tt(n) = {want}, n = {n}",
+            f32::from_bits(g[0])
+        );
+    }
+}
+
+#[test]
+fn diffusion_slope_stretched_tick_reads_its_landings() {
+    check_stretched(&gpu(), generated());
+}
+
+negative_control!(
+    diffusion_slope_stretched_tick_reads_its_landings,
+    "landings read at the default's 125 ticks a landing, not the stretched tick's, must fail",
+    expected = "at the stretched tick",
+    check_stretched(
+        &gpu(),
+        mutated(
+            "return select(down, t / max(m, 1u), m > 0u);",
+            "return t / 125u;"
+        )
+    )
+);
+
 // ── ftle_valid_truth_table (REQ-PAY-032) ──────────────────────────────────────────────────────────────────────────
 
-/// Every tier (variant), state code 0–7, `n` and `n_renorm` of the table: `ftle_valid` is the tier on, the state not
-/// failed, `n > 0` and `n / n_renorm > 0` (none when `n_renorm` is 0); `ftle` is the canonical quiet NaN exactly when
-/// it is false (R-254); and the state predicates follow the code (payload §6).
+/// Every tier (variant), state code 0–7, tick `n` and `n_renorm` (landings) of the table: `ftle_valid` is the tier
+/// on, the state not failed, `n > 0` and the completed renormalisations `(n / 125) / n_renorm > 0` (none when
+/// `n_renorm` is 0); `ftle` is the canonical quiet NaN exactly when it is false; and the state predicates follow
+/// the code (payload §6).
 fn check_truth_table(gpu: &GpuHarness, generated: Gen) {
     let mut cases = Vec::new();
     for tier in [true, false] {
         for state in 0..8 {
-            for n in [0, 1, 15, 16, 17, 40, 65535] {
+            for n in [0, 1, M - 1, M, 2 * M - 1, 2 * M, 16 * M - 1, 16 * M, 65535] {
                 for n_renorm in [0, 1, 16] {
                     let mut sample = marching(n, 50.0);
                     sample.state = state;
@@ -1143,10 +1253,10 @@ fn check_truth_table(gpu: &GpuHarness, generated: Gen) {
     let got = read_members(gpu, generated, &cases, &members);
     for (c, g) in cases.iter().zip(&got) {
         let (state, n) = (c.sample.state, c.sample.t_end_step);
-        let renorms = n.checked_div(c.n_renorm).unwrap_or(0);
+        let renorms = n_land(n).checked_div(c.n_renorm).unwrap_or(0);
         let valid = c.ftle_variant && state <= 3 && n > 0 && renorms > 0;
         let row = format!(
-            "tier {}, state {state}, n {n}, n_renorm {}",
+            "tier {}, state {state}, tick {n}, n_renorm {}",
             c.ftle_variant, c.n_renorm
         );
         assert_eq!(g[1], u32::from(valid), "ftle_valid at {row}");
@@ -1183,10 +1293,27 @@ negative_control!(
     )
 );
 
+mod ftle_valid_truth_table_per_tick {
+    use super::*;
+
+    negative_control!(
+        ftle_valid_truth_table_over_tier_state_n_and_renorms,
+        "renormalisations counted in ticks, the per-step form, must fail",
+        expected = "ftle_valid at tier true, state 0, tick 1, n_renorm 1",
+        check_truth_table(
+            &gpu(),
+            mutated(
+                "completed_renorms(n_land, params.n_renorm)",
+                "completed_renorms(n, params.n_renorm)"
+            )
+        )
+    );
+}
+
 // ── ftle_valid_failed_sum (R-972) ─────────────────────────────────────────────────────────────────────────────────
 
-/// A sample valid on every other clause (the FTLE tier, bounded, step 40, `n_renorm` 16), its `S` set to each of the
-/// bit patterns: `ftle_valid` is false, and `ftle` the canonical quiet NaN, exactly where `S` is the mark
+/// A sample valid on every other clause (the FTLE tier, bounded, tick 1000, `n_renorm` 2 landings), its `S` set to each
+/// of the bit patterns: `ftle_valid` is false, and `ftle` the canonical quiet NaN, exactly where `S` is the mark
 /// `S_FAILED_BITS`, `f32::MAX`'s bits, of a shadow whose sum went non-finite (payload §6; R-972, R-254); the largest
 /// finite value below it and a plain sum stay valid.
 fn check_failed_sum(gpu: &GpuHarness, generated: Gen) {
@@ -1199,7 +1326,7 @@ fn check_failed_sum(gpu: &GpuHarness, generated: Gen) {
     let cases: Vec<Case> = rows
         .iter()
         .map(|&(bits, _)| {
-            let mut sample = marching(40, 50.0);
+            let mut sample = marching(AT, 50.0);
             sample.s = f32::from_bits(bits);
             Case::new(sample)
         })
@@ -1239,12 +1366,12 @@ negative_control!(
 /// A no-FTLE read's `ftle`, and `ensemble_spread` at E = 0, are the canonical quiet NaN's bits, and an unbound word
 /// reads the unbound word; at E ≥ 1 and with the word bound, the values pass through.
 fn check_tier_absent(gpu: &GpuHarness, generated: Gen) {
-    let mut base = Case::new(marching(40, 50.0));
+    let mut base = Case::new(marching(AT, 50.0));
     base.ftle_variant = false;
-    let mut absent = Case::new(marching(40, 50.0));
+    let mut absent = Case::new(marching(AT, 50.0));
     absent.has_ensemble = false;
     absent.has_word = false;
-    let present = Case::new(marching(40, 50.0));
+    let present = Case::new(marching(AT, 50.0));
     let members = [FTLE, SPREAD, WORD[0], WORD[1], WORD[2], WORD[3]];
     let got = read_members(gpu, generated, &[base, absent, present], &members);
     assert_eq!(
@@ -2237,7 +2364,7 @@ fn needs(field: &str, tier: Tier) -> Option<(Vec<&'static str>, Vec<char>)> {
         | "is_finished" => st(&["packed_a"]),
         "dE_max" | "dLz_max" => st(&["packed_b"]),
         // The budget word and the regularised drift (payload §1, §2)
-        "budget_exhausted" | "floor_hits" | "cap_hits" => st(&["budget_bits"]),
+        "budget_exhausted" | "floor_hits" | "cap_hits" | "interval_capped" => st(&["budget_bits"]),
         "dE_reg_final" | "dE_reg_max" => st(&["dE_reg"]),
         "t_end_step"
         | "t_dmin_step"
@@ -3411,8 +3538,8 @@ negative_control!(
     check_diffusion(
         &broken(
             Tier::FULL,
-            "diffusion_slope(s_C_ty, n, params.dt_macro)",
-            "diffusion_slope(s_C_ty, params.horizon_steps, params.dt_macro)"
+            "diffusion_slope(s_C_ty, n_land, SYNC_QUANTUM)",
+            "diffusion_slope(s_C_ty, landings(params.horizon_steps, SYNC_QUANTUM, params.dt_macro), SYNC_QUANTUM)"
         ),
         Tier::FULL
     )

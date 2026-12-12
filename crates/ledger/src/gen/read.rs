@@ -262,8 +262,8 @@ pub(crate) fn rust_derived(name: &str, shadow: bool) -> String {
         "ftle" if shadow => "ftle(s.S, delta, params.delta_0, n, params.dt_macro, ftle_ok)".into(),
         "ftle" => "canonical_nan()".into(),
         "ftle_valid" => "ftle_ok".into(),
-        "diffusion" => "diffusion_slope(s.C_ty, n, params.dt_macro)".into(),
-        "diffusion_slope_valid" => "diffusion_slope_valid(n)".into(),
+        "diffusion" => "diffusion_slope(s.C_ty, n_land, SYNC_QUANTUM)".into(),
+        "diffusion_slope_valid" => "diffusion_slope_valid(n_land)".into(),
         "total_substeps_log2" => "total_substeps_log2(s.total_substeps)".into(),
         "t_end_fraction" => "tm_t_end_fraction(s.times, params.horizon_steps)".into(),
         "t_dmin_fraction" => "tm_t_dmin_fraction(s.times, params.horizon_steps)".into(),
@@ -358,6 +358,7 @@ pub struct SimState {{
         let _ = writeln!(out, "    pub {}: {},", m.name, m.rust);
     }
     out.push_str("}\n");
+    out.push_str(&sync_quantum("pub const SYNC_QUANTUM: f32", "///"));
     out.push_str(RUST_HELPERS);
     out.push_str(&suspect_rust());
     for variant in variants(&crate::payload::structs()) {
@@ -400,7 +401,8 @@ fn rust_unpack(s: &Struct, members: &[ReadMember]) -> String {
          #[inline]\n\
          pub fn {}(\n    s: &{},\n    word: [u32; 4],\n    has_word: bool,\n    ensemble_spread: f32,\n    has_ensemble: bool,\n    \
          masses: [f32; 3],\n    params: &ReadParams,\n) -> SimState {{\n    let n = tm_t_end_step(s.times);\n    \
-         let ftle_ok = ftle_valid(\n        s.packed_a,\n        {shadow},\n        n,\n        completed_renorms(n, params.n_renorm),\n        s.S,\n    );\n",
+         let n_land = landings(n, SYNC_QUANTUM, params.dt_macro);\n    \
+         let ftle_ok = ftle_valid(\n        s.packed_a,\n        {shadow},\n        n,\n        completed_renorms(n_land, params.n_renorm),\n        s.S,\n    );\n",
         unpack_name(s),
         s.name,
     );
@@ -429,9 +431,71 @@ fn rust_unpack(s: &Struct, members: &[ReadMember]) -> String {
     out
 }
 
+/// The compiled-in `Δ_sync` at f32, the landing spacing the read side's forms take: `n_land`, Welford's `h` and the
+/// FTLE's `completed_renorms` (docs/design/principia_one_march.md, "What changes in stored results").
+fn sync_quantum(item: &str, comment: &str) -> String {
+    let v = crate::constants::DELTA_SYNC.number();
+    format!(
+        "\n{comment} The compiled-in sync quantum `Δ_sync` = {v:?}, the landing spacing of `n_land`, the Welford samples and the\n\
+         {comment} renormalisations.\n{item} = {v:?};\n"
+    )
+}
+
 /// The Rust derived accessors (payload §4–§6).
 const RUST_HELPERS: &str = r#"
-/// The renormalisations completed by step `n`, `n / n_renorm` under the uniform schedule (payload §5); none when
+/// The ticks in one landing interval where `Δ_sync/τ` is a whole number, to within `Δ_sync/65536`, else 0: the
+/// integer form of the tick rule (docs/design/principia_one_march.md, "Event times keep 0.001 resolution"). The float
+/// is clamped before the cast.
+#[inline]
+pub fn ticks_per_landing(delta: f32, tau: f32) -> u32 {
+    let r = Float::floor(delta / tau + 0.5);
+    let m = Float::min(Float::max(r, 0.0), 65535.0) as u32;
+    let whole =
+        Float::abs(m as f32 * tau - delta) <= delta * (1.0 / 65536.0) && m >= 1 && r <= 65535.0;
+    if whole {
+        m
+    } else {
+        0
+    }
+}
+
+/// The tick of landing `k`, `⌈kΔ_sync/τ⌉`: `k·M` where `M = Δ_sync/τ` is whole ([`ticks_per_landing`]), else the
+/// ceiling, clamped before the cast.
+#[inline]
+pub fn landing_tick(k: u32, delta: f32, tau: f32) -> u32 {
+    let m = ticks_per_landing(delta, tau);
+    if m > 0 {
+        k * m
+    } else {
+        let x = Float::ceil(k as f32 * delta / tau);
+        Float::min(Float::max(x, 0.0), 4_294_967_040.0) as u32
+    }
+}
+
+/// The landings completed by the tick `t`, `n_land = ⌊t·τ/Δ_sync⌋`: the largest `k` whose [`landing_tick`] is at most
+/// `t`. The float estimate is corrected against [`landing_tick`] itself, so the writer's ticks read back exactly.
+#[inline]
+pub fn landings(t: u32, delta: f32, tau: f32) -> u32 {
+    let m = ticks_per_landing(delta, tau);
+    if let Some(n) = t.checked_div(m) {
+        n
+    } else {
+        let x = Float::floor(t as f32 * tau / delta);
+        let est = Float::min(Float::max(x, 0.0), 65535.0) as u32;
+        let up = if landing_tick(est + 1, delta, tau) <= t {
+            est + 1
+        } else {
+            est
+        };
+        if up > 0 && landing_tick(up, delta, tau) > t {
+            up - 1
+        } else {
+            up
+        }
+    }
+}
+
+/// The renormalisations completed by landing `n`, `n / n_renorm` under the uniform schedule (payload §5); none when
 /// `n_renorm` is 0.
 #[inline]
 pub fn completed_renorms(n: u32, n_renorm: u32) -> u32 {
@@ -950,11 +1014,11 @@ fn wgsl_derived(name: &str, tier: Tier, needs: &mut Needs) -> String {
         "diffusion" => {
             needs.load("C_ty");
             needs.n();
-            "diffusion_slope(s_C_ty, n, params.dt_macro)".into()
+            "diffusion_slope(s_C_ty, n_land, SYNC_QUANTUM)".into()
         }
         "diffusion_slope_valid" => {
             needs.n();
-            "diffusion_slope_valid(n)".into()
+            "diffusion_slope_valid(n_land)".into()
         }
         "total_substeps_log2" => {
             needs.load("total_substeps");
@@ -1123,12 +1187,13 @@ fn sample_read(members: &[ReadMember], tier: Tier, fields: &[&str]) -> Result<St
     }
     if needs.n {
         out.push_str("    let n = tm_t_end_step(s_times);\n");
+        out.push_str("    let n_land = landings(n, SYNC_QUANTUM, params.dt_macro);\n");
     }
     if needs.ftle_ok {
         // The tier as the assembler bakes it, `has_ftle` (lowering Part 3a): `ftle_valid`'s tier clause.
         let _ = writeln!(
             out,
-            "    let ftle_ok = ftle_valid(s_packed_a, {}, n, completed_renorms(n, params.n_renorm), s_S);",
+            "    let ftle_ok = ftle_valid(s_packed_a, {}, n, completed_renorms(n_land, params.n_renorm), s_S);",
             tier.has_ftle
         );
     }
@@ -1229,6 +1294,7 @@ struct SimState {{
         let _ = writeln!(out, "    {}: {},", m.name, m.wgsl);
     }
     out.push_str("}\n");
+    out.push_str(&sync_quantum("const SYNC_QUANTUM: f32", "//"));
     out.push_str(WGSL_HELPERS);
     out.push_str(&suspect_wgsl());
     out.push_str(SHAPE_WGSL);
@@ -1260,7 +1326,33 @@ pub fn assemble(
 /// The WGSL derived accessors, as [`RUST_HELPERS`]'s. `select` evaluates both arms; the invalid arm's arithmetic is
 /// discarded, and its result is the canonical NaN's bits either way.
 const WGSL_HELPERS: &str = r"
-// The renormalisations completed by step `n`, `n / n_renorm` under the uniform schedule (payload §5); none when
+// The ticks in one landing interval where `Δ_sync/τ` is a whole number, else 0: the Rust read side's. The test reads
+// the count `m` back as a float: don't test the float quotient, Metal's compiler reads it off a whole number as whole
+// (82 ticks at τ = 100/65535).
+fn ticks_per_landing(delta: f32, tau: f32) -> u32 {
+    let r = floor(delta / tau + 0.5);
+    let m = u32(min(max(r, 0.0), 65535.0));
+    let whole = abs(f32(m) * tau - delta) <= delta * (1.0 / 65536.0) && m >= 1u && r <= 65535.0;
+    return select(0u, m, whole);
+}
+
+// The tick of landing `k`, `⌈kΔ_sync/τ⌉`: the Rust read side's.
+fn landing_tick(k: u32, delta: f32, tau: f32) -> u32 {
+    let m = ticks_per_landing(delta, tau);
+    let x = u32(min(max(ceil(f32(k) * delta / tau), 0.0), 4294967040.0));
+    return select(x, k * m, m > 0u);
+}
+
+// The landings completed by the tick `t`, `⌊t·τ/Δ_sync⌋`, corrected against `landing_tick`: the Rust read side's.
+fn landings(t: u32, delta: f32, tau: f32) -> u32 {
+    let m = ticks_per_landing(delta, tau);
+    let est = u32(min(max(floor(f32(t) * tau / delta), 0.0), 65535.0));
+    let up = select(est, est + 1u, landing_tick(est + 1u, delta, tau) <= t);
+    let down = select(up, up - 1u, up > 0u && landing_tick(up, delta, tau) > t);
+    return select(down, t / max(m, 1u), m > 0u);
+}
+
+// The renormalisations completed by landing `n`, `n / n_renorm` under the uniform schedule (payload §5); none when
 // `n_renorm` is 0.
 fn completed_renorms(n: u32, n_renorm: u32) -> u32 { return select(0u, n / max(n_renorm, 1u), n_renorm > 0u); }
 

@@ -51,12 +51,14 @@ use kernel::driver::advance::{Advance, Cadence};
 use kernel::driver::benettin::{integrate_ftle, s_failed, BenettinParams};
 use kernel::driver::cadence::WrapperCadence;
 use kernel::driver::failure::failed_shadow;
+use kernel::driver::march::{march_detecting, LoopUniforms};
 use kernel::driver::nsub_table::{thresholds, NsubConfig};
 use kernel::driver::producer::{produce, Writer, WRITERS};
 use kernel::driver::substep::Quantise;
 use kernel::driver::wrapper::{
     integrate_detecting, integrate_with, integrate_word, monitored, WrapperReal, WrapperUniforms,
 };
+use kernel::generated::constants::DISPATCH_CHUNK_SUBSTEPS;
 use kernel::generated::links::LinkReal;
 use kernel::occupant::euler::Euler;
 use kernel::occupant::rk4::Rk4;
@@ -72,6 +74,7 @@ use kernel::real::IeeeBits;
 use kernel::regularisation::az::AzReal;
 use kernel::regularisation::heggie::{Heggie, HgConfig, HgParams, DEFAULT_TIME};
 use kernel::regularisation::Composed;
+use kernel::stage::survey::FieldValues;
 use ledger::schema::{Bound, Entry, FieldType, Location, Provenance, Range, Scale};
 use validation::drift::{self, sim_key, AsR};
 use validation::measure::benettin as orbits;
@@ -524,14 +527,58 @@ where
     }
 }
 
-/// The ledger walk's samples at `R`: every fixture's and the decoded survey's, produced by `by`.
+/// The ledger walk's samples at `R`: every fixture's, the decoded survey's, produced by `by`, and the one loop's
+/// capped march ([`produce_capped`]).
 fn walk_samples<R: P>(by: ProducerFn<R>) -> Vec<(Fixture, Produced<R>)>
 where
     f64: AsR<R>,
 {
     let mut all = produce_all::<R>(by);
     all.extend(produce_survey::<R>(by));
+    all.push(produce_capped::<R>(DISPATCH_CHUNK_SUBSTEPS));
     all
+}
+
+/// The one loop's march (`kernel::driver::march`) of the figure-eight by Heggie (Eq. 22) × Yoshida-4 at the survey's
+/// values to `T = 1`, under the interval cap `cap`, its shadow the failed one: the march that writes `interval_capped`.
+/// At the cap `DISPATCH_CHUNK_SUBSTEPS` an interval of it reaches the cap, at f32 and f64 (`march_pins.rs`: the
+/// wrapper spends its whole step budget inside one interval, the second at f32 and the sixth at f64); with no cap it
+/// never does.
+fn produce_capped<R: P>(cap: u32) -> (Fixture, Produced<R>)
+where
+    f64: AsR<R>,
+{
+    let f = fixture(
+        "figure-eight, one loop",
+        drift::figure_eight().ic,
+        1.0,
+        0.0,
+        Occupant::Yoshida4,
+    );
+    let ic = at::<R>(&f.ic);
+    let u = LoopUniforms {
+        interval_cap: cap,
+        ..LoopUniforms::defaults(&sim_key::<R>(f.horizon))
+    };
+    let radius = CollisionRadius::from_r_coll(f.r_coll);
+    let base = march_detecting::<Composed<Yoshida4, Heggie<FieldValues>>, R>(
+        &ic,
+        &u,
+        radius,
+        false,
+        u32::MAX,
+    );
+    let s = failed_shadow(base);
+    let masses = ic.m;
+    (
+        f,
+        Produced {
+            s,
+            word: [0; 4],
+            masses,
+            descriptor: None,
+        },
+    )
 }
 
 // ── producer_joins_the_tiers ────────────────────────────────────────────────────────────────────────────────────
@@ -836,6 +883,10 @@ const EXCEPTIONS: &[(&str, &str, &str)] = &[
     ("t_dmin_step", "stage/survey.rs", "the fresh slot the host writes before any march, no step taken"),
     ("payload", "stage/survey.rs", "the empty word a sample starts from"),
     ("length", "stage/survey.rs", "the empty word a sample starts from"),
+    ("dmin_pair", "driver/march.rs", "the one loop's march, beside the wrapper's: its pair's sentinel"),
+    ("d_min", "driver/march.rs", "the one loop's march, beside the wrapper's: `d_min` unset"),
+    ("t_end_step", "driver/march.rs", "the one loop's march, beside the wrapper's: its stop's tick"),
+    ("t_dmin_step", "driver/march.rs", "the one loop's march, beside the wrapper's: no latch yet"),
     (
         "dmin_pair",
         "detect/collision.rs",
@@ -1109,6 +1160,17 @@ negative_control!(
     "the FTLE tier as it stood before the producer: integrate_ftle alone, no word",
     expected = "no real march writes",
     check_written(&walk_samples::<f64>(ftle_only::<f64>))
+);
+
+negative_control!(
+    every_field_written_on_real_marches_at_the_cap,
+    "the one loop's march under no interval cap",
+    expected = "no real march writes [\"interval_capped\"]",
+    {
+        let mut samples = walk_samples::<f64>(producer::<f64>);
+        *samples.last_mut().expect("the capped march") = produce_capped::<f64>(u32::MAX);
+        check_written(&samples)
+    }
 );
 
 /// Whether `v` is within `range`.

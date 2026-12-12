@@ -205,13 +205,24 @@ fn constants_file(chart: &[Param], tunables: &[Tunable]) -> String {
 /// which `kernel::regularisation::sync` reads at the march's width. Not hashed: it decides which state a run reaches,
 /// never what a stored bit means; the engine carries it on the sim key.
 fn sync_grid() -> String {
-    use crate::constants::DELTA_SYNC;
+    use crate::constants::{DELTA_SYNC, DISPATCH_CHUNK_SUBSTEPS, DT_MACRO_FLOOR};
     format!(
         "\n/// The register's `delta_sync` = {v:?}: the sync quantum `Δ_sync`, the regularised occupants' sync grid\n\
          /// `t = k·Δ_sync`, the same for every run (integrator_contract Part 2a; provisional until M3).\n\
          pub const DELTA_SYNC: f64 = {lit};\n",
         v = DELTA_SYNC.number(),
         lit = literal(DELTA_SYNC.number(), "f64"),
+    ) + &format!(
+        "\n/// The register's `dt_macro_floor` = {d:?}: `none`'s step `dt_step` and the unstretched tick `τ` the event times\n\
+         /// are stored in (docs/design/principia_one_march.md, \"Event times keep 0.001 resolution\").\n\
+         pub const DT_STEP: f64 = {dlit};\n\
+         \n/// The register's `dispatch_chunk_substeps` = {c}: the steps one sync interval may take before its cap: it\n\
+         /// lands with one step to the boundary, or ends exhausted (docs/design/principia_one_march.md, \"Chunks end only\n\
+         /// at landings\").\n\
+         pub const DISPATCH_CHUNK_SUBSTEPS: u32 = {c};\n",
+        d = DT_MACRO_FLOOR.number(),
+        dlit = literal(DT_MACRO_FLOOR.number(), "f64"),
+        c = DISPATCH_CHUNK_SUBSTEPS.number() as u32,
     )
 }
 

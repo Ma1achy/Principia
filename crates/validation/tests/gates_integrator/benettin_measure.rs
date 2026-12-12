@@ -226,7 +226,8 @@ fn test10_change() {
     check_change(Test10::change);
     // Its four runs are at the candidate, at half its ‖δ₀‖, at twice its n_renorm, and at both: a short orbit.
     let orbit = lagrange("short", [0.5, 0.3, 0.2], 1.0);
-    let (d, n) = (1e-3, 10);
+    // `n` in landings: `T = 1` holds 8, so `n` and `2n` both renormalise.
+    let (d, n) = (1e-3, 2);
     let at = |d: f64, n: u32| lambda(&orbit, Precision::F64, d, n).to_bits();
     let t = Test10::run(&orbit, Precision::F64, d, n);
     assert_eq!(
@@ -325,17 +326,18 @@ fn calibration_rule() {
     check_rule(tolerance);
     assert_eq!(tolerance(0.0944), PROPOSED_TOLERANCE);
     // The sweep confirms the gate only when every part holds; each case below breaks one part alone.
-    assert!(sweep_confirms(&cand(3e-3, 300, 0.0944), 0.2));
+    let n = PROPOSED_N_RENORM;
+    assert!(sweep_confirms(&cand(3e-3, n, 0.0944), 0.2));
     for (c, tol, part) in [
-        (cand(1e-3, 300, 0.0944), 0.2, "‖δ₀‖ is not the proposal"),
-        (cand(3e-3, 100, 0.0944), 0.2, "n_renorm is not the proposal"),
+        (cand(1e-3, n, 0.0944), 0.2, "‖δ₀‖ is not the proposal"),
+        (cand(3e-3, 8, 0.0944), 0.2, "n_renorm is not the proposal"),
         (
-            cand(3e-3, 300, 0.3),
+            cand(3e-3, n, 0.3),
             0.2,
             "the rule's tolerance is not the gate's",
         ),
         (
-            cand(3e-3, 300, 0.3),
+            cand(3e-3, n, 0.3),
             0.6,
             "the gate's tolerance is not the proposal",
         ),
@@ -377,7 +379,7 @@ fn check_gate_test10(expect_control: Verdict) {
     assert_eq!(run(input(serde_json::json!({}))), Ok(Verdict::Pass));
     assert_eq!(
         run(input(
-            serde_json::json!({ "orbit": "burrau", "precision": "f32", "delta_0": 1e-4, "n_renorm": 10 })
+            serde_json::json!({ "orbit": "burrau", "precision": "f32", "delta_0": 1e-4, "n_renorm": 1 })
         )),
         Ok(expect_control),
         "the control is not told apart"
@@ -413,7 +415,7 @@ fn calibration_gate() {
         run(serde_json::json!({ "kind": "sweep", "description": "t" })),
         Ok(Verdict::Pass)
     );
-    assert_eq!((PROPOSED_DELTA_0, PROPOSED_N_RENORM), (3e-3, 300));
+    assert_eq!((PROPOSED_DELTA_0, PROPOSED_N_RENORM), (3e-3, 1));
 }
 
 negative_control!(
@@ -1279,12 +1281,12 @@ fn check_eight_orbit_gate(expect_control: Verdict) {
     assert_eq!(
         report.description,
         format!(
-            "d: reported, not gated (R-649; the verdict is the report's completeness alone). Over the 3 starting \
+            "d: reported, not gated (the verdict is the report's completeness alone). Over the 3 starting \
              conditions the rule picks ‖δ₀‖ = 1e-6, n_renorm = 1 (worst change 0.0000), tolerance 0: the re-run's \
-             proposal from its evidence, in this shadow form. In force, provisional (R-976): ‖δ₀‖ = 3e-3, n_renorm = \
-             300, tolerance {PROPOSED_TOLERANCE}, not in this sweep; the owner confirms REQ-INT-076's values at the M3 \
-             gate. Bias is against f64 at ‖δ₀‖ = 1e-6 at the same n_renorm. Proposed (R-976): min_regions ≥ 6, the \
-             chaotic orbits, for the owner at the M3 gate; its evidence, this report's 2 regions and the pick with \
+             proposal from its evidence, in this shadow form. In force, provisional: ‖δ₀‖ = 3e-3, n_renorm = 1, \
+             tolerance {PROPOSED_TOLERANCE}, not in this sweep; the owner confirms these values at the M3 gate. \
+             Bias is against f64 at ‖δ₀‖ = 1e-6 at the same n_renorm. Proposed: min_regions ≥ 6, the chaotic \
+             orbits, for the owner at the M3 gate; its evidence, this report's 2 regions and the pick with \
              each left out (its negative results)"
         )
     );
@@ -1369,13 +1371,14 @@ mod coincident_shadow {
         ]
     }
 
-    /// The f32 displacement form's measurement on `orbit` at `delta_0`, renormalised every macro-step.
+    /// The f32 displacement form's measurement on `orbit` at `delta_0`, renormalised every landing.
     fn displacement(orbit: &Orbit, delta_0: f64) -> Ftle {
         measure::<Yoshida4, f32, Displacement>(orbit, delta_0, 1)
     }
 
     fn check_coincident(read: Read) {
-        let orbit = figure_eight(0.01);
+        // Two landings, so the sum is renormalised.
+        let orbit = figure_eight(0.25);
         // ‖δ₀‖ far below half an ulp of the figure-eight's coordinates (order 0.1 to 1): 1e-20 at f32 (ulp(0.1) ≈ 7.5e-9),
         // 1e-40 at f64 (ulp(0.1) ≈ 1.4e-17).
         for (name, f) in runs(&orbit, 1e-20, 1e-40) {

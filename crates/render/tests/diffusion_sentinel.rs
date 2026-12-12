@@ -1,10 +1,10 @@
 //! The diffusion view reads the ledger's streaming slope (REQ-RENDER-028; R-17, R-245; dd_simstate_payload §4, §5):
 //! a fixture whose co-moments `mean_y` and `C_ty` are streamed through the kernel's Welford update
-//! (`kernel::driver::welford`) from series of known slope, one per sample, at step counts `n = 0, 1, 2, 3, 10, 64,
-//! 300, 1000`:
-//! - `diffusion_sentinel_streaming_reads_the_slope`: through the read side, the predicate `n ≥ 2` reads the ledger's
-//!   `n`, the sample's own `t_end_step`: `n = 0` and `n = 1` read the canonical NaN and are invalid, whatever `C_ty`
-//!   holds, and every `n ≥ 2` is valid and reads its series' slope.
+//! (`kernel::driver::welford`) from series of known slope, one per sample, sampled at the landings, `h = Δ_sync`, at
+//! landing counts `n = 0, 1, 2, 3, 10, 40, 64, 80`, each sample's `t_end_step` a tick of 0.001 in its last interval:
+//! - `diffusion_sentinel_streaming_reads_the_slope`: through the read side, the predicate `n ≥ 2` reads the landings
+//!   of the sample's own `t_end_step`, `n = ⌊t_end_step·τ/Δ_sync⌋`: `n = 0` and `n = 1` read the canonical NaN and are
+//!   invalid, whatever `C_ty` holds, and every `n ≥ 2` is valid and reads its series' slope.
 //! - `diffusion_sentinel_streaming_renders_the_hatch`: on the GPU, the view hatches `n = 0` and `n = 1` and draws
 //!   every valid slope on its ramp, the image its CPU twin.
 //!
@@ -19,20 +19,29 @@ use validation::welford::Welford;
 /// The canonical quiet NaN an invalid fit reads (R-245; lowering Part 3a).
 const QNAN: u32 = 0x7fc0_0000;
 
-/// The fixture's step counts, one per sample: R-245's two invalid counts, the first valid fit, and five more up to
-/// the scenes' horizon of 1000.
-const N: [u32; 8] = [0, 1, 2, 3, 10, 64, 300, 1000];
+/// The ticks of one landing at the scenes' tick 0.001 and `Δ_sync` = 1/8: a tick `t` has completed `t / 125` landings.
+const M: u32 = 125;
+
+/// The compiled-in `Δ_sync`, the Welford samples' spacing.
+const H: f32 = 0.125;
+
+/// The fixture's landing counts, one per sample: the two invalid counts (fewer than two landings is no fit), the first valid fit, and five more up to
+/// the scenes' horizon of 10000 ticks, 80 landings.
+const N: [u32; 8] = [0, 1, 2, 3, 10, 40, 64, 80];
+
+/// Each sample's ticks past its last landing: some on the landing, some inside the interval, one at its last tick.
+const PAST: [u32; 8] = [0, M - 1, 0, 60, 7, 0, 100, 0];
 
 /// Each sample's series, `y_k = y₀ + b·t_k` at `t_k = k·h`, `k = 1 … n`: its start `y₀` and slope `b`, signed, with
 /// every `y` in `[0, 4]`, the range of payload §4's `y` (a squared shape-sphere chord).
 const SERIES: [(f32, f32); 8] = [
     (1.0, 7.0),
     (1.5, -9.0),
-    (1.0, 25.0),
-    (2.0, -40.0),
-    (1.0, 12.0),
-    (3.0, -3.0),
-    (1.0, 0.8),
+    (1.0, 10.0),
+    (3.5, -8.0),
+    (1.0, 2.0),
+    (3.5, -0.6),
+    (1.0, 0.35),
     (1.0, 0.2),
 ];
 
@@ -43,18 +52,17 @@ fn kernel_update(w: Welford<f32>, y: f32, n: u32, h: f32) -> Welford<f32> {
     w.update(y, n, h)
 }
 
-/// The fixture: the `diffusion` golden scene with each sample's `t_end_step`, `mean_y` and `C_ty` those of its
-/// series streamed through `update` at the scene's `dt_macro`.
+/// The fixture: the `diffusion` golden scene with each sample's `t_end_step` inside its `n`-th interval, and `mean_y`
+/// and `C_ty` those of its series streamed through `update` at the landings, `h = Δ_sync`.
 fn fixture(update: Update) -> Scene {
     let mut s = scene("diffusion").unwrap_or_else(|e| panic!("{e}"));
-    let h = s.context.dt_macro;
-    for (i, (&n, &(y0, b))) in N.iter().zip(&SERIES).enumerate() {
+    for (i, ((&n, &(y0, b)), &past)) in N.iter().zip(&SERIES).zip(&PAST).enumerate() {
         let w = (1..=n).fold(Welford::default(), |w, k| {
-            update(w, y0 + b * (k as f32 * h), k, h)
+            update(w, y0 + b * (k as f32 * H), k, H)
         });
         s.set
             .sample(i as u32)
-            .times(n, 0)
+            .times(n * M + past, 0)
             .mean_y(w.mean_y)
             .C_ty(w.c_ty);
     }
@@ -63,8 +71,8 @@ fn fixture(update: Update) -> Scene {
 }
 
 /// Checks that, through the read side, `n < 2` reads NaN and is invalid, and each `n ≥ 2` is valid and reads its
-/// series' slope `b` within `10⁻⁴` relative, f32 rounding: the kernel's stream is within `1.3·10⁻⁵` of every slope
-/// here, and the post-insertion deviation off by a share of the slope (the control).
+/// series' slope `b` within `10⁻⁴` relative, f32 rounding: the kernel's stream is within `10⁻⁶` of every slope here,
+/// and the post-insertion deviation off by a share of the slope (the control).
 fn check_reads(s: &Scene) {
     for (i, (&n, &(_, b))) in N.iter().zip(&SERIES).enumerate() {
         let r = s.read(i as u32);
@@ -190,16 +198,23 @@ mod diffusion_reads_t_end {
     const U32: f64 = f32::EPSILON as f64 / 2.0;
     const TOL: f64 = 1e-5;
 
-    /// Per sample: `t_end_step`, the other time field `t_dmin_step`, and `C_ty`.
+    /// The ticks of one landing at the scenes' tick 0.001: a tick `t` has completed `t / 125` landings.
+    const M: u32 = 125;
+
+    /// The compiled-in `Δ_sync`, the Welford samples' spacing `h`.
+    const H: f64 = 0.125;
+
+    /// Per sample: `t_end_step`, the other time field `t_dmin_step`, each a tick, and `C_ty`; the landings of the two
+    /// differ on every sample.
     const SAMPLES: [(u32, u32, f32); 8] = [
-        (0, 7, 3.5e2),
-        (1, 9, -2.0e-1),
-        (2, 1, 4.0e-6),
-        (3, 40, -7.5e-5),
-        (11, 2, 2.2e-3),
-        (97, 500, -1.3e-1),
-        (512, 3, 9.0e1),
-        (1000, 999, 4.4e2),
+        (0, 7 * M + 30, 3.5e2),
+        (M + 10, 9 * M, -2.0e-1),
+        (2 * M + 3, M, 4.0e-6),
+        (3 * M, 40 * M, -7.5e-5),
+        (11 * M + 90, 2 * M, 2.2e-3),
+        (50 * M + 1, 4 * M, -1.3e-1),
+        (64 * M, 3 * M, 9.0e1),
+        (80 * M, 80 * M - 1, 4.4e2),
     ];
 
     fn fixture() -> Scene {
@@ -217,10 +232,9 @@ mod diffusion_reads_t_end {
         h * h * n * (n * n - 1.0) / 12.0
     }
 
-    /// Checks each sample's read against the slope over the count `count(t_end_step, t_dmin_step)`: NaN below 2, else
-    /// `C_ty/C_tt` within `7u` relative (five roundings of `C_tt`, its division, and the f32 `h`'s square is exact input).
+    /// Checks each sample's read against the slope over the landings `count(t_end_step, t_dmin_step)`: NaN below 2,
+    /// else `C_ty/C_tt` within `7u` relative (five roundings of `C_tt`, its division, and `h`'s square is exact).
     fn check_reads(s: &Scene, count: fn(u32, u32) -> u32) {
-        let h = f64::from(s.context.dt_macro);
         for (i, &(n_end, other, c)) in SAMPLES.iter().enumerate() {
             let n = count(n_end, other);
             let r = s.read(i as u32);
@@ -228,7 +242,7 @@ mod diffusion_reads_t_end {
                 assert!(!r.diffusion_slope_valid, "sample {i}, n = {n}: valid");
                 assert_eq!(r.diffusion.to_bits(), QNAN, "sample {i}, n = {n}: not NaN");
             } else {
-                let want = f64::from(c) / c_tt(n, h);
+                let want = f64::from(c) / c_tt(n, H);
                 assert!(r.diffusion_slope_valid, "sample {i}, n = {n}: invalid");
                 assert!(
                     (f64::from(r.diffusion) - want).abs() <= 7.0 * U32 * want.abs(),
@@ -241,15 +255,26 @@ mod diffusion_reads_t_end {
 
     #[test]
     fn diffusion_reads_t_end_step() {
-        check_reads(&fixture(), |n, _| n);
+        check_reads(&fixture(), |t, _| t / M);
     }
 
     negative_control!(
         diffusion_reads_t_end_step,
         "the slope over the sample's other time field, t_dmin_step, is not what it reads",
         expected = "sample 0, n = 7",
-        check_reads(&fixture(), |_, other| other)
+        check_reads(&fixture(), |_, other| other / M)
     );
+
+    mod per_tick {
+        use super::*;
+
+        negative_control!(
+            diffusion_reads_t_end_step,
+            "the slope over every tick, the per-step form, is not what it reads",
+            expected = "sample 1, n = 135",
+            check_reads(&fixture(), |t, _| t)
+        );
+    }
 
     fn gpu() -> GpuHarness {
         GpuHarness::new().unwrap_or_else(|e| panic!("{e}"))
@@ -272,10 +297,12 @@ mod diffusion_reads_t_end {
         present::debug_invalid([f64::from(x) + 0.5, f64::from(y) + 0.5])
     }
 
-    /// Checks that the samples `hatched` are drawn with the hatch at every pixel, and every other sample off it at some.
+    /// Checks that the samples whose landings are `hatched` are drawn with the hatch at every pixel, and every other
+    /// sample off it at some.
     fn check_hatch(s: &Scene, image: &[Rgb], hatched: fn(u32) -> bool) {
         let width = s.size().0;
-        for (i, &(n, ..)) in SAMPLES.iter().enumerate() {
+        for (i, &(t, ..)) in SAMPLES.iter().enumerate() {
+            let n = t / M;
             let px = s.pixels(i as u32);
             let on = px
                 .iter()

@@ -319,13 +319,24 @@ pub struct MarchKey {
 
 /// The march key of `sim`: its horizon and its escape group's stop option, every other field Part 3's default. The one
 /// place a `SimConfig`'s stop option becomes the engine's `SimUniforms::stop_on_escape`.
+///
+/// Under `none` the key's `Δ_sync` and `N_max` must make whole blocks within the interval step cap
+/// ([`crate::dispatch::validate::check_none_interval`]).
 pub fn uniforms_for(sim: &SimConfig) -> Result<MarchKey, DispatchError> {
-    march_key(&SimUniforms {
+    let key = SimUniforms {
         t_horizon: sim.horizon.t,
         dt_macro: dt_macro_for(sim.horizon.t),
         stop_on_escape: sim.escape.stop_on_escape,
         ..SimUniforms::default()
-    })
+    };
+    if sim.integrator.regularisation == crate::contract::sim_config::Regularisation::None {
+        crate::dispatch::validate::check_none_interval(
+            key.delta_sync,
+            ledger::constants::DT_MACRO_FLOOR.number(),
+            key.n_max,
+        )?;
+    }
+    march_key(&key)
 }
 
 /// The sim key with horizon `t` and every other field Part 3's default, `dt_macro` the horizon's (R-132), as dispatch

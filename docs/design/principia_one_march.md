@@ -1,8 +1,9 @@
 # The one march: a regulariser box around a stepper box
 
-**Built:** the pins (TASK-M4-40); run-time `Δ_sync` and `η` for the regularised marches, with `Δ_ref` in Heggie's and
-logH's step rule (TASK-M4-41). The loop is TASK-M4-42 to TASK-M4-45; until they merge, the code is the wrapper
-described under "Why one march".
+**Built:** the pins; run-time `Δ_sync` and `η` for the regularised marches, with `Δ_ref` in Heggie's and logH's step
+rule; the regulariser skeleton and the one loop in the kernel beside the wrapper (`driver/march.rs`,
+`regularisation/interval.rs`). The GPU entries on the loop and the wrapper's removal are still to come; until then
+the app marches through the wrapper described under "Why one march".
 
 Every trajectory, on the CPU and the GPU, for every regulariser × stepper pair, is marched by one loop. The
 regulariser owns time and lands on a fixed sync grid; the stepper takes one step; the loop counts landings. The
@@ -146,10 +147,15 @@ landings only.
 - Every interval has a step cap, `DISPATCH_CHUNK_SUBSTEPS` = 16384 steps, so one interval fits under the watchdog.
   None's interval is at most `M × N_max` = 8,000 steps at the defaults, and the config refuses `M × N_max` above the
   cap, so none never force-lands.
-- On hitting the cap, the interval lands on the boundary with the remaining step taken at once, and the march
-  continues; the pixel is not labelled undetermined. This happens only under a regulariser. A cap hit sets bit 31 of `budget_bits`, so a stain or overlay
-  can show where it happened. A non-finite result is still caught by the failure check. How each regulariser takes
-  the forced landing is checked in physics review.
+- The cap counts every step: a landing's secant retakes and bisection halvings stop at it too, and the decision
+  below is taken from the state saved before them. No interval takes more than the cap and one forced step.
+- On hitting the cap, where the step rule's own step reaches the boundary, the interval lands with one step sized
+  to the boundary (`(Δ − t)/d` in the chart's time, kept with no retake, the landing taken whatever the clock then
+  reads), and the march continues. Where the rule's step falls short of the boundary, the interval ends at the cap
+  with its budget exhausted: a step to the boundary there would be thousands of the rule's steps in one, across a
+  close pair, and its state off the trajectory. This happens only under a regulariser. A cap hit sets bit 31 of
+  `budget_bits`, so a stain or overlay can show where it happened. A non-finite result is still caught by the
+  failure check.
 - There is no `Resume`, `advance_work` or `march_on_work`: the loop is added beside the wrapper (TASK-M4-42), and
   TASK-M4-44 deletes them.
 
