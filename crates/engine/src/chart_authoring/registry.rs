@@ -1173,7 +1173,7 @@ const fn no_slope(row: Row) -> Row {
 }
 
 /// The registry's rows (the module's note).
-pub static ROWS: [Row; 48] = [
+pub static ROWS: [Row; 47] = [
     exact(
         latent("z_α", Block::Config, z_alpha, set_z_alpha),
         dz_0,
@@ -1578,10 +1578,6 @@ pub static ROWS: [Row; 48] = [
     no_slope(Row {
         class: Class::Unclassified,
         ..base("BHH (a, c; L)", NONE)
-    }),
-    no_slope(Row {
-        class: Class::Unclassified,
-        ..base("Mikkola–Hietarinta (R, θ)", NONE)
     }),
 ];
 

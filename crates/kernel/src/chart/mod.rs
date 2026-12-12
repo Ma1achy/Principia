@@ -87,6 +87,7 @@ pub mod latent;
 pub mod lock_solve;
 pub mod mass_ratio;
 pub mod mass_simplex;
+pub mod mikkola_hietarinta;
 pub mod mixed;
 #[cfg(not(target_arch = "spirv"))]
 pub mod nav;
@@ -117,6 +118,7 @@ pub use jacobi_ac::JacobiAc;
 pub use latent::Latent;
 pub use mass_ratio::MassRatio;
 pub use mass_simplex::MassSimplex;
+pub use mikkola_hietarinta::MikkolaHietarinta;
 pub use mixed::Mixed;
 pub use physical::{MixedEnergy, MixedMassRatio};
 pub use shape_sphere::{ShapeMap, ShapeSphere};

@@ -16,6 +16,7 @@ pub mod fixed_k;
 pub mod jacobi_ac;
 pub mod lowering;
 pub mod mass_ratio;
+pub mod mikkola_hietarinta;
 pub mod native;
 pub mod presets;
 pub mod region_d;
