@@ -22,6 +22,7 @@ pub mod region_d;
 pub mod registry;
 pub mod scattering;
 pub mod suvakov;
+pub mod symmetry;
 pub mod validate;
 pub mod virial;
 

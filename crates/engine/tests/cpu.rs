@@ -108,6 +108,7 @@ mod statistic_measure;
 mod stop_option;
 mod structural;
 mod supersample;
+mod symmetry_filter;
 mod sync_quantum;
 mod synthetic;
 mod time_coordinate;
