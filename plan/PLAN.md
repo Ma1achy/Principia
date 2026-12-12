@@ -150,8 +150,10 @@ computed axes. Every chart is a registered map. Each piece lands with its contro
   a held source, the task stops and reports what is missing (TASK-M2-111)
 - Isosceles families with matched velocities, which the fixed-k chart does not define: the planar isosceles
   problem (two equal masses mirrored across an axis, the third on it, velocities mirrored), from Zare & Chesley
-  1998 eq. 11 if that is what it defines, then a registry row and a preset; otherwise the task stops and reports
-  what eq. 11 is (TASK-M2-112)
+  1998 eq. 11, then a registry row and a preset. Built: the kernel chart on their section `(Q₁, P₁)`, the `Q₁` and
+  `P₁` rows and the preset, marched on the CPU at f64 under Aarseth–Zare at `r_coll = 0`. Not built: a sim-key chart
+  id, the switcher entry and the live field, since every start's pair meets head-on and the march passes those
+  meetings at f64 only, not at the GPU's f32 (TASK-M2-112)
 - The Šuvakov-plane chart, at equal masses and at the eight values of m₃, defined and built, with GPU parity as
   the one baked pair; unequal m₃ by zero total momentum (v₃ = −2v/m₃) if that is all it takes, else from Li, Li &
   Liao 2018 if held, never from an unattributed table; otherwise the unequal part stops (TASK-M9-40)

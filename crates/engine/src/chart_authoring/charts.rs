@@ -29,9 +29,9 @@ use kernel::chart::mixed::{Coordinate, Quantity};
 use kernel::chart::physical::{AxisE, AxisK, AxisKE, AxisLz, AxisVirial, EnergyAxis};
 use kernel::chart::{
     BlockTouch, Burrau, BurrauThetaDeltaM, BurrauThetaK, BurrauThetaLz, Chart, EuclidPlane, FixedK,
-    InvariantLE, InvariantLK, JacobiAc, Latent, Mapped, MassRatio, MassSimplex, MikkolaHietarinta,
-    Mixed, MixedEnergy, MixedMassRatio, ShapeMap, ShapeSphere, SuvakovPlane, SystemImage,
-    ThirdBody,
+    InvariantLE, InvariantLK, Isosceles, JacobiAc, Latent, Mapped, MassRatio, MassSimplex,
+    MikkolaHietarinta, Mixed, MixedEnergy, MixedMassRatio, ShapeMap, ShapeSphere, SuvakovPlane,
+    SystemImage, ThirdBody,
 };
 
 use super::axis::{
@@ -331,6 +331,37 @@ where
                 block: Block::Momentum,
                 pins: Block::Momentum.dof(),
                 statement: "the rigid rotation v = ωJr at the held k, ω² = 2k|U|/I",
+            }],
+            system_image: SystemImage::Bijective,
+            has_feasibility_boundary: true,
+            coupling: Coupling::none(),
+            annotation: false,
+        }
+    }
+}
+
+impl<P> Authored for Isosceles<P>
+where
+    Isosceles<P>: Chart,
+{
+    /// `Q₁ = √(1 − T/|U|)`, the virial coefficient solved into the momenta, and `P₁`, the pair's signed share of `|U|`
+    /// along its line, kind 2 in the momenta; the configuration is the one shape of the section (the third body midway on
+    /// the pair's line), frozen by the slice, and the mirror pins the momentum block's part off it.
+    fn descriptor(&self) -> ChartDescriptor {
+        let other = Residual {
+            pins: 0,
+            statement: "the momentum block's other DOF in the mirror is the chart's other axis",
+        };
+        ChartDescriptor {
+            axes: [
+                invariant("Q₁", InvariantQuantity::Q),
+                AxisDescriptor::derived("P₁", Block::Momentum, None, other),
+            ],
+            slice: frozen(|c| Block::of(c) != Block::Momentum),
+            conventions: vec![Convention {
+                block: Block::Momentum,
+                pins: 2,
+                statement: "the mirror: p_ρ along the pair's line, p_λ across it",
             }],
             system_image: SystemImage::Bijective,
             has_feasibility_boundary: true,

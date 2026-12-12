@@ -630,7 +630,7 @@ fn solves(d: &ChartDescriptor) -> Vec<Solve> {
 /// The pair table (§ 6.1, § 5.5): every pair of registered rows that is rank 1 over the coordinates the two axes
 /// write, the other blocks frozen by the slice, so one quantity: refused as `SameQuantity`. `pair_table_complete`
 /// estimates every registered pair's rank on a grid and holds this table to it in both directions. Each entry says why.
-pub const SAME_QUANTITY: [(&str, &str, &str); 50] = [
+pub const SAME_QUANTITY: [(&str, &str, &str); 57] = [
     (
         "z_q2",
         "p₁",
@@ -705,6 +705,29 @@ pub const SAME_QUANTITY: [(&str, &str, &str); 50] = [
     ("k", "K", "k = K/|U|, U frozen with the configuration"),
     ("k", "KE", "k = KE/|U|, U frozen with the configuration"),
     ("k", "E", "k = (E − U)/|U|, U frozen with the configuration"),
+    ("k", "Q₁", "Q₁ = √(1 − k), signed past k = 1"),
+    ("Q", "Q₁", "Q₁ = √(1 − Q/2), signed past Q = 2"),
+    (
+        "K",
+        "Q₁",
+        "Q₁ = √(1 − K/|U|), U frozen with the configuration",
+    ),
+    (
+        "KE",
+        "Q₁",
+        "Q₁ = √(1 − KE/|U|), U frozen with the configuration",
+    ),
+    (
+        "E",
+        "Q₁",
+        "Q₁ = √(−E/|U|), U frozen with the configuration",
+    ),
+    (
+        "z_q0",
+        "P₁",
+        "ρ lies on +x in the canonical frame, so P₁ = p_ρ,x/√(2μ_ρ|U|) at the frozen configuration and masses",
+    ),
+    ("Q₁", "R_MH", "R_MH = (5/2)·Q₁² for k ≤ 1, both functions of the virial ratio k"),
     ("k", "R_MH", "R_MH = (5/2)(1 − k)"),
     ("Q", "R_MH", "R_MH = (5/2)(1 − Q/2)"),
     (
@@ -794,7 +817,7 @@ pub const SAME_QUANTITY: [(&str, &str, &str); 50] = [
 /// Pairs that are rank 1 only under a hold (§ 5.5 rows 17 and 18): the hold fixes a sum or a product of the pair, so
 /// the second axis is a function of the first. Without the hold the pair is free. `pair_table_complete`'s
 /// under-hold arm estimates every pair's rank on the hold's level set and holds this table to it in both directions.
-pub const SAME_UNDER_HOLD: [(&str, &str, Hold, &str); 21] = [
+pub const SAME_UNDER_HOLD: [(&str, &str, Hold, &str); 22] = [
     ("K_ρ", "K_λ", Hold::E, "K_ρ + K_λ = K, which the hold fixes"),
     (
         "L_ρ",
@@ -903,6 +926,12 @@ pub const SAME_UNDER_HOLD: [(&str, &str, Hold, &str); 21] = [
         "L²E",
         Hold::Lz,
         "L²E = −L_z²·E, and Q = 2(E − U)/|U| at the frozen configuration",
+    ),
+    (
+        "Q₁",
+        "L²E",
+        Hold::Lz,
+        "L²E = −L_z²·E, and Q₁² = −E/|U| at the frozen configuration",
     ),
     (
         "z_q1",
