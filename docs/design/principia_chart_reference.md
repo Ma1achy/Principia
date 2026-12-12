@@ -1788,8 +1788,8 @@ needs physics review (R-407 clause 3).
 `ε = 0`, `L_z`, `L²E` and Hill's distance at frozen masses, Routh's `γ`. Conserved, approximate (labelled
 `approximate`): the inner and outer elements `a, e, ω`, the periapsis ratio, the distance from Mardling–Aarseth,
 Donnison's pairs, `v_∞/v_crit`, `b/b_max` and the parabolic `(q/a, apsidal angle)`. Unclassified, so a definition
-requirement and no axis: the orientation `u`, BHH's `(a, c; L)` and Mikkola–Hietarinta's `(R, θ)`. Zare & Chesley's
-isosceles `(Q₁, P₁)` are state functions. Every other row of § 6.1 and § 6.2 is a state function. `I`, `R` and `ℓ` are state
+requirement and no axis: the orientation `u` and BHH's `(a, c; L)`. Mikkola–Hietarinta's `R_MH` and `θ_MH` are
+state functions at `t = 0`, and Zare & Chesley's isosceles `(Q₁, P₁)` are state functions. Every other row of § 6.1 and § 6.2 is a state function. `I`, `R` and `ℓ` are state
 functions fixed at `t = 0` by the gauge and not conserved. At `ε ≠ 0` the `E` axis is the Newtonian energy, which
 softened dynamics doesn't conserve (R-791). No row with an inverse reads a trajectory functional.
 
@@ -1859,8 +1859,8 @@ its domain at `a_in ≤ 0` or `e_out ≥ 1`), the distance from Mardling–Aarse
 `a_out > 0` and `e_out < 1`; R-668 parks hierarchical triples), the binding ratio `b = q/(1 + q)`, `q = K/|U|` of the pair 0, 1 (row `binding ratio b`), the tidal ratio (row `tidal ratio`) and
 the homology radius outside D (row `homology radius R_H`). Aliases: `K_rot` of `L_z`, `K_dil` of `h`, `Ψ` at `t = 0` of `∠p_λ`, the hierarchy ratio `ρ₂` of
 `‖λ‖/‖ρ‖`, the homology radius in D of `r₁₂/r₀₁`, the McGehee-type coordinates of the shape arc and `h`. Definition
-requirements, no axis until written: the elliptic Lagrange `(e, γ)` preset's start, Donnison's pairs, BHH's `(a, c; L)`
-and Mikkola–Hietarinta's `(R, θ)`.
+requirements, no axis until written: the elliptic Lagrange `(e, γ)` preset's start, Donnison's pairs and BHH's
+`(a, c; L)`. Mikkola–Hietarinta's `(R, θ)` is the pair `R_MH`, `θ_MH`, each with a closed inverse.
 
 ### 6.3 Warps and pair maps
 

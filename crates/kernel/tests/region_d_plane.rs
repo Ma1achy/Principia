@@ -1704,3 +1704,255 @@ negative_control!(
     expected = "no atlas row at the printed velocity",
     check_printed_orbits(1e-3)
 );
+
+// ── The Mikkola–Hietarinta collinear chart (`kernel::chart::mikkola_hietarinta`) ─────────────────────────────────────
+//
+// Criteria, written before their first run; `TOL` is this file's 256 ε.
+//
+// - `mh_chart_eqs_5_6`: at `R ∈ {0.3, 1.3, 2.3}` and `θ ∈ {20°, 70°, 90°, 160°}`, equal masses, the decode equals the state
+//   built from the paper's own equations (Mikkola & Hietarinta 1989, pp. 2–3, eqs. 2, 5 and 6: unit masses, `x₁ = −R`,
+//   `x₀ = 0`, `x₂ = R`, `T = 2.5/R − 1`, `q̇₁ = 2√T cos(θ − π/3)`, `q̇₂ = 2√T cos(θ + π/3)`, centre-of-mass velocity zero),
+//   relabelled (their bodies 1, 2, 0 are this chart's 0, 1, 2), the masses brought to `Σ = 1` and `C` applied: each of the
+//   15 floats within `TOL·ε·max(1, |want|)`. Control: their `q̇₁` and `q̇₂` exchanged.
+// - `mh_chart_virial`: the decoded state's `T/|U|` is `1 − R/2.5` within `64 ε`, every `y` is exactly 0 and `L_z = 0`.
+//   Control: `R_MAX` read as 2.
+// - `mh_chart_landmarks`: at `θ = 0` and `π` the middle body's momentum is exactly 0 and the outer two are opposite and
+//   outward (`0`) or inward (`π`), the homothetic Euler motion; at `θ = π/2` `ρ̇ = 0`: `p₀ = p₁ = −p₂/2`; at `R = 5/2` every
+//   momentum is 0, each within `64 ε·max|p|`. Control: `θ` moved by 0.01 rad.
+// - `mh_chart_round_trip`: `coordinates(decode_at(R, θ)) = (R, θ)` at f64 within `64 ε·max(1, |x|)` and at f32 within
+//   `256 ε₃₂·max(1, |x|)`, `θ` taken modulo `2π`, on 8 × 12 points of `R ∈ (0, 5/2)`, `θ ∈ (−π, π]`; a state off the chart
+//   (a third-body plane point off `(0, 0)`, or a momentum with a `y` part) has no coordinates. Control: the two axes
+//   transposed.
+// - `mh_chart_domain`: `R ≤ 5/2` is valid and `R > 5/2` rejected, where `T` would be imaginary. Control: the validity
+//   read with `R_MAX = 3`.
+
+use kernel::chart::mikkola_hietarinta::{coordinates, decode_at as mh_decode};
+use kernel::chart::MikkolaHietarinta;
+
+const MH_RS: [f64; 3] = [0.3, 1.3, 2.3];
+const MH_DEG: [f64; 4] = [20.0, 70.0, 90.0, 160.0];
+
+/// The chart whose single pixel is `(R, θ)`, equal masses.
+fn mh_at(r: f64, theta: f64) -> MikkolaHietarinta<f64> {
+    let t = 1.0 / 3.0;
+    MikkolaHietarinta {
+        m: [t, t, t],
+        centre: [r, theta],
+        half: [0.0, 0.0],
+    }
+}
+
+fn mh_state(r: f64, theta: f64) -> Ic<f64> {
+    mh_at(r, theta).decode::<Defaults, f64>(0.5, 0.5).ic
+}
+
+/// The paper's state, `q̇₁` and `q̇₂` from eq. 6 (`swap` exchanges them), relabelled onto this chart's bodies and
+/// canonicalised. The masses are `1/3` each, so a velocity scales by `√(1/3)` and a unit-mass momentum by `(1/3)^{3/2}`.
+fn mh_paper(r: f64, theta: f64, swap: bool) -> Ic<f64> {
+    use std::f64::consts::FRAC_PI_3;
+    let t = 2.5 / r - 1.0;
+    let (mut q1, mut q2) = (
+        2.0 * t.sqrt() * (theta - FRAC_PI_3).cos(),
+        2.0 * t.sqrt() * (theta + FRAC_PI_3).cos(),
+    );
+    if swap {
+        std::mem::swap(&mut q1, &mut q2);
+    }
+    // Their bodies 1, 0, 2 left to right, velocities of zero total.
+    let v1 = -(2.0 * q1 + q2) / 3.0;
+    let v0 = (q1 - q2) / 3.0;
+    let v2 = (q1 + 2.0 * q2) / 3.0;
+    let kappa = 1.0 / 3.0;
+    let mom = |v: f64| [kappa * f64::sqrt(kappa) * v, 0.0];
+    let ic = Ic {
+        m: [kappa; 3],
+        r: [[-r, 0.0], [r, 0.0], [0.0, 0.0]],
+        p: [mom(v1), mom(v2), mom(v0)],
+    };
+    canon::canonicalise(&ic).ic
+}
+
+fn check_mh_paper(swap: bool) {
+    let mut worst = 0.0f64;
+    for r in MH_RS {
+        for d in MH_DEG {
+            let th = d.to_radians();
+            worst = worst.max(miss(&mh_state(r, th), &mh_paper(r, th, swap)));
+        }
+    }
+    println!("mh_chart_eqs_5_6: worst miss {worst:.3} of the {TOL}ε budget");
+    assert!(
+        worst <= 1.0,
+        "the decode misses the paper's eq. 6 state: {worst}"
+    );
+}
+
+#[test]
+fn mh_chart_eqs_5_6() {
+    check_mh_paper(false);
+}
+negative_control!(
+    mh_chart_eqs_5_6,
+    "q̇₁ and q̇₂ exchanged",
+    expected = "misses the paper's eq. 6 state",
+    check_mh_paper(true)
+);
+
+fn mh_kinetic(ic: &Ic<f64>) -> f64 {
+    (0..3)
+        .map(|i| (ic.p[i][0].powi(2) + ic.p[i][1].powi(2)) / (2.0 * ic.m[i]))
+        .sum()
+}
+
+fn mh_potential(ic: &Ic<f64>) -> f64 {
+    let d = |i: usize, j: usize| (ic.r[i][0] - ic.r[j][0]).hypot(ic.r[i][1] - ic.r[j][1]);
+    ic.m[0] * ic.m[1] / d(0, 1) + ic.m[0] * ic.m[2] / d(0, 2) + ic.m[1] * ic.m[2] / d(1, 2)
+}
+
+fn check_mh_virial(r_max: f64) {
+    let mut worst = 0.0f64;
+    for r in MH_RS {
+        for d in MH_DEG {
+            let ic = mh_state(r, d.to_radians());
+            let k = mh_kinetic(&ic) / mh_potential(&ic);
+            worst = worst.max((k - (1.0 - r / r_max)).abs() / EPS);
+            assert!(
+                ic.r.iter().chain(&ic.p).all(|v| v[1] == 0.0),
+                "a y component is not 0 at R = {r}, θ = {d}°"
+            );
+            assert!(lz(&ic) == 0.0, "L_z is not 0 at R = {r}, θ = {d}°");
+        }
+    }
+    println!("mh_chart_virial: worst |T/|U| − (1 − R/R_MAX)| = {worst:.2} ε (limit 64)");
+    assert!(worst <= 64.0, "T/|U| is not 1 − R/R_MAX: {worst} ε");
+}
+
+#[test]
+fn mh_chart_virial() {
+    check_mh_virial(2.5);
+}
+negative_control!(
+    mh_chart_virial,
+    "R_MAX read as 2",
+    expected = "T/|U| is not 1 − R/R_MAX",
+    check_mh_virial(2.0)
+);
+
+fn check_mh_landmarks(shift: f64) {
+    let big = |ic: &Ic<f64>| ic.p.iter().flatten().fold(0.0f64, |a, x| a.max(x.abs()));
+    let r = 1.3;
+    for (theta, sign) in [(0.0, 1.0), (std::f64::consts::PI, -1.0)] {
+        let ic = mh_state(r, theta + shift);
+        let b = big(&ic);
+        assert!(
+            ic.p[2][0].abs() <= 64.0 * EPS * b && (ic.p[0][0] + ic.p[1][0]).abs() <= 64.0 * EPS * b,
+            "the Euler motion at θ = {theta} is not homothetic: p = {:?}",
+            ic.p
+        );
+        assert!(
+            sign * ic.p[1][0] > 0.0 && sign * ic.p[0][0] < 0.0,
+            "the Euler motion at θ = {theta} does not go {}",
+            if sign > 0.0 { "outward" } else { "inward" }
+        );
+    }
+    let ic = mh_state(r, std::f64::consts::FRAC_PI_2 + shift);
+    let b = big(&ic);
+    assert!(
+        (ic.p[0][0] - ic.p[1][0]).abs() <= 64.0 * EPS * b
+            && (ic.p[2][0] + 2.0 * ic.p[0][0]).abs() <= 64.0 * EPS * b,
+        "ρ̇ is not 0 at θ = π/2: p = {:?}",
+        ic.p
+    );
+    let rest = mh_state(2.5, 1.0 + shift);
+    assert!(
+        rest.p.iter().flatten().all(|x| x.abs() <= 64.0 * EPS),
+        "the start at R = 5/2 is not at rest"
+    );
+}
+
+#[test]
+fn mh_chart_landmarks() {
+    check_mh_landmarks(0.0);
+}
+negative_control!(
+    mh_chart_landmarks,
+    "θ moved by 0.01 rad",
+    expected = "is not",
+    check_mh_landmarks(0.01)
+);
+
+/// `(R, θ)` read back through `coordinates` from the decode at f64 and at f32; `transposed` reads the pair as `(θ, R)`.
+fn check_mh_round_trip(transposed: bool) {
+    use std::f64::consts::PI;
+    let (mut w64, mut w32) = (0.0f64, 0.0f64);
+    let wrap = |x: f64| (x + PI).rem_euclid(2.0 * PI) - PI;
+    for i in 0..8 {
+        for j in 0..12 {
+            let r = 2.5 * (i as f64 + 0.5) / 8.0;
+            let th = -PI + 2.0 * PI * (j as f64 + 1.0) / 12.0;
+            let want = if transposed { [th, r] } else { [r, th] };
+            let got = coordinates(&mh_state(r, th), 1e-9).expect("a chart state has coordinates");
+            let scale = [want[0].abs().max(1.0), want[1].abs().max(1.0)];
+            w64 = w64
+                .max((got[0] - want[0]).abs() / (EPS * scale[0]))
+                .max(wrap(got[1] - want[1]).abs() / (EPS * scale[1]));
+            let t = 1.0f32 / 3.0;
+            let d32 = mh_decode::<f32>(&mass::from_masses([t, t, t]), r as f32, th as f32);
+            let got32 = coordinates(&d32.ic, 1e-4).expect("a chart state has coordinates at f32");
+            let e32 = f64::from(f32::EPSILON);
+            w32 = w32
+                .max((f64::from(got32[0]) - f64::from(want[0] as f32)).abs() / (e32 * scale[0]))
+                .max(
+                    wrap(f64::from(got32[1]) - f64::from(want[1] as f32)).abs() / (e32 * scale[1]),
+                );
+        }
+    }
+    println!("mh_chart_round_trip: worst {w64:.2} ε (64) at f64, {w32:.2} ε (256) at f32");
+    assert!(
+        w64 <= 64.0 && w32 <= 256.0,
+        "the round trip misses: {w64} ε at f64, {w32} ε at f32"
+    );
+    // Off the chart: a plane point off (0, 0), and a momentum with a y part.
+    let m = equal();
+    let off = decode(&at(&m, [0.3, 0.0, 0.2, 0.0], 0.2, 0.0)).ic;
+    assert!(coordinates(&off, 1e-9).is_none(), "ξ ≠ 0 has coordinates");
+    let up = decode(&at(&m, [0.3, 0.1, 0.2, 0.0], 0.0, 0.0)).ic;
+    assert!(
+        coordinates(&up, 1e-9).is_none(),
+        "a y momentum has coordinates"
+    );
+}
+
+#[test]
+fn mh_chart_round_trip() {
+    check_mh_round_trip(false);
+}
+negative_control!(
+    mh_chart_round_trip,
+    "the two axes transposed",
+    expected = "the round trip misses",
+    check_mh_round_trip(true)
+);
+
+fn check_mh_domain(r_max: f64) {
+    for (r, want) in [(0.0, true), (1.0, true), (2.5, true), (2.6, false)] {
+        let c = mh_at(r, 1.0);
+        let valid = c.validate(0.5, 0.5) == ValidationResult::Valid;
+        let read = r <= r_max;
+        assert!(
+            valid == want && read == want,
+            "R = {r}: the chart says valid = {valid}, the domain's R_MAX = {r_max} says {read}, want {want}"
+        );
+    }
+}
+
+#[test]
+fn mh_chart_domain() {
+    check_mh_domain(2.5);
+}
+negative_control!(
+    mh_chart_domain,
+    "the validity read with R_MAX = 3",
+    expected = "the domain's R_MAX",
+    check_mh_domain(3.0)
+);

@@ -665,6 +665,60 @@ fn set_zc_p1(ic: &Ic<f64>, x: f64) -> Option<Ic<f64>> {
     with_pair_part(ic, along, kinetic(ic))
 }
 
+// ── Mikkola–Hietarinta `(R, θ)` ─────────────────────────────────────────────────────────────────────────────────
+
+/// `R_MAX`, `R` at `k = 0`: Mikkola & Hietarinta 1989's `|U| = 2.5/R` at their unit masses and `E = −1`.
+fn mh_r_max() -> f64 {
+    2.0 + 1.0 / 2.0
+}
+
+/// `R = R_MAX·(1 − k)`, the virial coefficient read as the paper's start distance.
+fn mh_r(ic: &Ic<f64>) -> f64 {
+    mh_r_max() * (1.0 - virial_coefficient(ic))
+}
+
+/// The momenta scaled whole, so `T/|U|` is `1 − x/R_MAX` and every direction is held. `None` past `R_MAX` (no real
+/// `T`) and where the state has no momentum to scale.
+fn set_mh_r(ic: &Ic<f64>, x: f64) -> Option<Ic<f64>> {
+    let (now, then) = (virial_coefficient(ic), 1.0 - x / mh_r_max());
+    (now > 0.0 && then >= 0.0 && then.is_finite()).then_some(())?;
+    Some(scale_about(ic, [[0.0; 2]; 3], (then / now).sqrt()))
+}
+
+/// The mass-weighted momentum block along `ρ̂`: `(p_ρ·ρ̂/√μ_ρ, p_λ·ρ̂/√μ_λ)`, the pair whose polar angle is `θ`.
+fn mh_block(ic: &Ic<f64>) -> Option<([f64; 2], f64, f64)> {
+    let (rho, _) = jacobi(ic);
+    let n = norm(rho);
+    (n > 0.0).then_some(())?;
+    let u = scaled(rho, 1.0 / n);
+    let (p_rho, p_lambda) = jacobi_momenta(ic);
+    Some((
+        u,
+        dot(p_rho, u) / mu_rho(ic).sqrt(),
+        dot(p_lambda, u) / mu_lambda(ic).sqrt(),
+    ))
+}
+
+/// `θ`, the polar angle of the mass-weighted momentum block along `ρ̂`: `atan2(p̃_λ, p̃_ρ)`. `θ = 0, π` is `λ̇ = 0`, the
+/// homothetic Euler motion; `π/2` is `ρ̇ = 0`.
+fn mh_theta(ic: &Ic<f64>) -> f64 {
+    mh_block(ic).map_or(f64::NAN, |(_, a, b)| libm::atan2(b, a))
+}
+
+/// The block's polar angle moved to `x` at its own length, so `T` and the parts off `ρ̂` are held.
+fn set_mh_theta(ic: &Ic<f64>, x: f64) -> Option<Ic<f64>> {
+    let (u, a, b) = mh_block(ic)?;
+    let s = libm::hypot(a, b);
+    (s > 0.0 && x.is_finite()).then_some(())?;
+    let (p_rho, p_lambda) = jacobi_momenta(ic);
+    let (da, db) = (s * libm::cos(x) - a, s * libm::sin(x) - b);
+    Some(with_jacobi_momenta(
+        ic,
+        add(p_rho, scaled(u, da * mu_rho(ic).sqrt())),
+        add(p_lambda, scaled(u, db * mu_lambda(ic).sqrt())),
+    ))
+}
+
 /// The rows of this module.
 pub static ROWS: &[Row] = &[
     exact(
@@ -836,4 +890,20 @@ pub static ROWS: &[Row] = &[
         set_zc_p1,
         "T, and the direction of p_ρ's part across ρ with p_λ, as one",
     )))),
+    no_slope(Row {
+        fixed_by: Some(Hold::E),
+        also_fixed_by: Some(Hold::Lz),
+        ..free(invariant(
+            "R_MH",
+            mh_r,
+            set_mh_r,
+            "the momenta's direction, every part of it",
+        ))
+    }),
+    no_slope(angle(invariant(
+        "θ_MH",
+        mh_theta,
+        set_mh_theta,
+        "T, and the momenta's parts off ρ̂",
+    ))),
 ];

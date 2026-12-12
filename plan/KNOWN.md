@@ -3,8 +3,14 @@
 Carried over from the old repository's review follow-ups and open threads. Fix one when you're in that code;
 delete its line when it's done.
 
-- **Exact head-on meetings pass at f64 only, and Heggie fails on more of them than Aarseth–Zare.** On the isosceles
-  section (`kernel::chart::isosceles`, equal masses, a 16 × 16 grid of the half-disc, 202 starts, RK4, `r_coll = 0`),
+- **No occupant passes the collinear problem's exact binary collisions, so the Mikkola–Hietarinta chart is defined but
+  not marched.** Every start of the collinear problem meets repeated head-on binary collisions. Under the default `r_coll` each ends at the
+  first meeting, a collision; at `r_coll = 0` (f64, RK4, horizon 5, 9 pixels of the chart's window) Heggie and
+  Aarseth–Zare end `sim_failed` and logH `running`, its step budget spent: 0 of 27 marches end `bounded` or `escape`.
+  `MikkolaHietarintaPreset::marchable` refuses, and `collision_radius`'s `exact_collision_refused` fails the day an
+  occupant passes, which is when the refusal lifts.
+- **On the isosceles section the exact head-on meetings pass, at f64 only, and Heggie fails on more of them than
+  Aarseth–Zare.** On that section (`kernel::chart::isosceles`, equal masses, a 16 × 16 grid of the half-disc, 202 starts, RK4, `r_coll = 0`),
   at horizon 20: at f64 Aarseth–Zare ends 173 bounded, 5 escape, 18 running, 6 `sim_failed`, and Heggie 126 bounded,
   1 running, 75 `sim_failed`; at f32 Aarseth–Zare ends 131 and Heggie 113 `sim_failed`. At horizon 50, f64: Aarseth–Zare
   158 bounded, 10 escape, 24 running, 10 failed; Heggie 91 bounded, 110 failed. Where both end bounded (123 at

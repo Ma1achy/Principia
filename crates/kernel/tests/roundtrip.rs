@@ -249,10 +249,13 @@ fn chart_types() -> Vec<String> {
             .contains(&t.as_str())
         }));
     }
-    // `FixedK`, the third-body plane at a fixed virial coefficient, `MassRatio`, the log mass-ratio plane, and `Isosceles`,
-    // Zare & Chesley's isosceles section, have no registry entry; `engine`'s `fixed_k_chart` and `mass_ratio_chart` and
-    // kernel's `isosceles_chart` cover their decodes. Each is declared `Authored` too, so they are dropped after both scans.
-    types.retain(|t| t != "FixedK" && t != "MassRatio" && t != "Isosceles");
+    // `FixedK`, the third-body plane at a fixed virial coefficient, `MassRatio`, the log mass-ratio plane,
+    // `MikkolaHietarinta`, the collinear chart, and `Isosceles`, Zare & Chesley's isosceles section, have no registry
+    // entry; `engine`'s chart tests and kernel's `isosceles_chart` cover their decodes. All are declared `Authored` too,
+    // so they are dropped after both scans.
+    types.retain(|t| {
+        t != "FixedK" && t != "MassRatio" && t != "MikkolaHietarinta" && t != "Isosceles"
+    });
     types.sort();
     types.dedup();
     types
