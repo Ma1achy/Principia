@@ -257,10 +257,10 @@ pub fn heggie_out_words() -> usize {
     heggie_result_words() + heggie_in_words()
 }
 
-/// The words of Heggie's parameters, in [`HgParams`]' order.
+/// The words of Heggie's parameters ([`read_heggie_params`]).
 #[inline]
 pub fn heggie_params_words() -> usize {
-    10
+    11
 }
 
 /// The words of a registration's output: the carried buffer's fourteen, then the echo of its `(m, r, p)`.
@@ -374,8 +374,8 @@ pub fn read_heggie_in(words: &[u32], i: usize) -> HeggieIn<f32> {
     }
 }
 
-/// Heggie's parameters from `words`, in [`HgParams`]' order: the clamp 1 on, the time transformation 1 for Eq. 22 and 0
-/// for Eq. 20.
+/// Heggie's parameters from `words`, in [`HgParams`]' order but with `Δ_ref` last: the clamp 1 on, the time
+/// transformation 1 for Eq. 22 and 0 for Eq. 20.
 #[inline]
 pub fn read_heggie_params(words: &[u32]) -> HgParams<f32> {
     HgParams {
@@ -393,6 +393,7 @@ pub fn read_heggie_params(words: &[u32]) -> HgParams<f32> {
         } else {
             HeggieTime::Eq22
         },
+        delta_ref: get(words, 10),
     }
 }
 

@@ -134,8 +134,12 @@ fn params<R: AzReal>() -> AzParams<R> {
 struct TestConfig;
 
 impl AzConfig for TestConfig {
-    fn params<R: AzReal>() -> AzParams<R> {
-        params()
+    fn params<R: AzReal>(delta_sync: R, eta: R) -> AzParams<R> {
+        AzParams {
+            eta,
+            delta_sync,
+            ..params()
+        }
     }
 }
 
@@ -2656,8 +2660,10 @@ negative_control!(
 struct Spent;
 
 impl AzConfig for Spent {
-    fn params<R: AzReal>() -> AzParams<R> {
+    fn params<R: AzReal>(delta_sync: R, eta: R) -> AzParams<R> {
         let mut p = params::<R>();
+        p.delta_sync = delta_sync;
+        p.eta = eta;
         p.n_min = 4;
         p.step_budget_rate = R::default();
         p
@@ -4007,10 +4013,10 @@ mod occupant_spec {
     struct Cfg;
 
     impl AzConfig for Cfg {
-        fn params<R: AzReal>() -> AzParams<R> {
+        fn params<R: AzReal>(delta_sync: R, eta: R) -> AzParams<R> {
             AzParams {
-                eta: R::at_width(0.01, 0.01),
-                delta_sync: R::at_width(0.125, 0.125),
+                eta,
+                delta_sync,
                 tiny: R::at_width(1e-37, 1e-300),
                 predictive_f: R::at_width(0.02, 0.02),
                 step_budget_rate: R::at_width(1e7, 1e7),

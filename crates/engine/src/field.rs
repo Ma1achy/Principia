@@ -254,6 +254,7 @@ pub fn heggie_params() -> HgParams<f32> {
     HgParams {
         eta: 0.01,
         delta_sync: delta_sync(),
+        delta_ref: kernel::regularisation::sync::delta_ref(),
         tiny: 1e-37,
         predictive_f: 0.02,
         step_budget_rate: 4e4,

@@ -1,6 +1,7 @@
 # The one march: a regulariser box around a stepper box
 
-**Built:** the pins (TASK-M4-40). The loop is TASK-M4-41 to TASK-M4-45; until they merge, the code is the wrapper
+**Built:** the pins (TASK-M4-40); run-time `Δ_sync` and `η` for the regularised marches, with `Δ_ref` in Heggie's and
+logH's step rule (TASK-M4-41). The loop is TASK-M4-42 to TASK-M4-45; until they merge, the code is the wrapper
 described under "Why one march".
 
 Every trajectory, on the CPU and the GPU, for every regulariser × stepper pair, is marched by one loop. The
@@ -112,8 +113,10 @@ while k < end && !done && work < work_bound:                  // flags in the co
 
 - The landing count and the step counts are u32 and internal. The 16-bit tick adds no refusal; `T`'s own range is
   unchanged.
-- The kernel's direct marches already take `Δ_sync` and `η` at run time (`HgParams`). On the CPU a uniform gives the
-  same bits as the folded constant; the pins check it.
+- The kernel's marches take `Δ_sync` and `η` at run time: the direct marches through their parameters, and each
+  regulariser's configuration through `params(Δ_sync, η)`. The occupant seam, which carries neither, marches at the
+  configuration's `controls()`, the defaults. On the CPU a uniform gives the same bits as the folded constant; the pins
+  check it.
 - A horizon that is not a multiple of `Δ_sync` ends at `⌊T/Δ_sync⌋·Δ_sync` and labels as reaching the horizon.
 
 ### Event times keep 0.001 resolution

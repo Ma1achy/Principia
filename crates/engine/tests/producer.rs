@@ -280,6 +280,7 @@ fn hg_values<R: AzReal>(tiny: (f32, f64), rate: f64, n_min: u32) -> HgParams<R> 
     HgParams {
         eta: R::at_width(0.01, 0.01),
         delta_sync: R::at_width(0.125, 0.125),
+        delta_ref: R::at_width(0.125, 0.125),
         tiny: R::at_width(tiny.0, tiny.1),
         predictive_f: R::at_width(0.02, 0.02),
         step_budget_rate: R::at_width(rate as f32, rate),
@@ -302,16 +303,24 @@ const FLOOR_TINY: f64 = 0.01;
 struct Tight;
 
 impl HgConfig for Tight {
-    fn params<R: AzReal>() -> HgParams<R> {
-        hg_values((1e-37, 1e-300), 0.0, TIGHT_STEPS)
+    fn params<R: AzReal>(delta_sync: R, eta: R) -> HgParams<R> {
+        HgParams {
+            eta,
+            delta_sync,
+            ..hg_values((1e-37, 1e-300), 0.0, TIGHT_STEPS)
+        }
     }
 }
 
 struct Floored;
 
 impl HgConfig for Floored {
-    fn params<R: AzReal>() -> HgParams<R> {
-        hg_values((FLOOR_TINY as f32, FLOOR_TINY), 0.0, TIGHT_STEPS)
+    fn params<R: AzReal>(delta_sync: R, eta: R) -> HgParams<R> {
+        HgParams {
+            eta,
+            delta_sync,
+            ..hg_values((FLOOR_TINY as f32, FLOOR_TINY), 0.0, TIGHT_STEPS)
+        }
     }
 }
 

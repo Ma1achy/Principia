@@ -874,14 +874,15 @@ or `R₀R₁R₂/S^{3/2}` with `S` floored at `TINY`, unfloored itself (`driver.
    (`driver.rs:327-329`). There is no landing tolerance (R-1007; step 8). *Was (13 Nov 2026, until TASK-M3-77, the
    reference's landing; physics review 5895439304 of #522):* "(`driver.rs:327-329`); the landing tolerance is
    `dt_left·LAND_EPS_REL` with the clamp on and `0` with it off (`driver.rs:328`)."
-3. **The entry size.** `dτ_entry = η·dt_left/(dt/dτ)` at the interval's entry; an entry `dt/dτ` that is not positive or
-   not finite ends the march not finite (`driver.rs:331-336`).
+3. **The entry size.** `dτ_entry = η·Δ_ref/(dt/dτ)` at the interval's entry, `Δ_ref` the fixed reference quantum (1/8,
+   the default `Δ_sync`, at every `Δ_sync`), so `Δ_sync` sets where the march lands and `η` how finely it steps; an
+   entry `dt/dτ` that is not positive or not finite ends the march not finite (`driver.rs:331-336`).
 4. **Each step's guards** (`driver.rs:338-352`): the explicit finiteness test of the whole state, "`is_finite`
    explicitly: `NaN >= x` is false"; the landing exit `t ≥ dt_left`, with no tolerance (step 8); the step budget (here
    Part 6's, R-604: the running total of steps since `t = 0` against `max(N_min, step_budget_rate·t_elapsed)`). *Was
    (until TASK-M3-77):* "the landing exit `t ≥ dt_left − tol`; the step budget (here Part 6's, R-604)."
 5. **Each step's size** (`driver.rs:354-372`): the floor signal (Part 6, the Heggie bullet); `d = max(dt/dτ, TINY)`;
-   `dτ = min(η·dt_left/d, dτ_entry)`, an entry-cap hit counted when `η·dt_left/d > dτ_entry` (Part 6); the predictive
+   `dτ = min(η·Δ_ref/d, dτ_entry)`, an entry-cap hit counted when `η·Δ_ref/d > dτ_entry` (Part 6); the predictive
    limit, `dτ = lim` where `lim < dτ`; then the landing clamp, `dτ = min(dτ, max(dt_left − t, 0)/d)`, with the same `d`
    the sizing used ("recomputing it here would let the clamp and the step disagree"). `dt/dτ` here is computed by the
    same expression as the rate by which the equations of motion advance `t`, bitwise: under Eq. 22,
@@ -1081,8 +1082,8 @@ of the reference's.
    this one, registered once at `t = 0`, bitwise.
 2. **The interval.** `dt_left = Δ_sync`, the interval clock `t` set to `0` at each interval's start (`driver.rs:337-339`).
    There is no landing tolerance.
-3. **The entry size.** `ds_entry = η·dt_left/(dt/ds)` at the interval's entry; an entry `dt/ds` that is not positive
-   or not finite ends the march not finite (`driver.rs:341-347`).
+3. **The entry size.** `ds_entry = η·Δ_ref/(dt/ds)` at the interval's entry, `Δ_ref` Heggie's; an entry `dt/ds` that
+   is not positive or not finite ends the march not finite (`driver.rs:341-347`).
 4. **Each step's guards** (`driver.rs:350-363`), in the order the kernel tests them, which is Heggie's: the explicit
    finiteness test of the whole state, `W` included; the step budget (Part 6's: the running total of steps since
    `t = 0` against `max(N_min, step_budget_rate·t_elapsed)`); the cadence's `done`; then the landing exit
@@ -1090,8 +1091,8 @@ of the reference's.
    The two ends are reported apart: not finite, and exhausted. The reference marks an exhausted march not finite too
    (`driver.rs:359-362`); that is not transcribed.
 5. **Each step's size** (`driver.rs:365-384`): the floor signal (Part 6: the drift denominator below `TINY`, or either
-   denominator not positive); `d = dt/ds`; `ds = min(η·dt_left/d, ds_entry)`, an entry-cap hit counted when
-   `η·dt_left/d > ds_entry`; the predictive limit, `ds = lim` where `lim < ds`; then the landing clamp,
+   denominator not positive); `d = dt/ds`; `ds = min(η·Δ_ref/d, ds_entry)`, an entry-cap hit counted when
+   `η·Δ_ref/d > ds_entry`; the predictive limit, `ds = lim` where `lim < ds`; then the landing clamp,
    `ds = min(ds, max(dt_left − t, 0)/d)`, with the same `d`.
 6. **The predictive limit** (`driver.rs:243-267`): `lim = f·d_min/(v_max·dt/ds)`, `d_min` the least pair separation
    and `v_max` the largest relative speed `|vⱼ − vᵢ|`, read off the state; `+∞` when `f ≤ 0`, the denominator is not

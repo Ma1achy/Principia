@@ -475,6 +475,7 @@ impl Width for f64 {
         HgParams {
             eta: f64::from(p.eta),
             delta_sync: f64::from(p.delta_sync),
+            delta_ref: f64::from(p.delta_ref),
             tiny: 1e-300,
             predictive_f: f64::from(p.predictive_f),
             step_budget_rate: f64::from(p.step_budget_rate),
