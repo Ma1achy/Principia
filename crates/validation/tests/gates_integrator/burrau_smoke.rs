@@ -5,10 +5,15 @@
 //!   (SP-1 under the default occupant passes, Yoshida-4 unregularised fails). Control: the Yoshida-4 input relabelled
 //!   `pass`.
 //! - `burrau_smoke_sp1`: SP-1 at `t_max = 65` of S&P's units: binary plus the lightest body escaping, read from the
-//!   march's own end state, and the escape label's criterion on the march to 100; `t_max` outside 60–65 refused.
+//!   march's own end state, and the escape label's criterion on the march to 100; `t_max` outside 61–65 refused.
 //!   Control: Yoshida-4 unregularised in the default occupant's place (it fails on the label arm: escape at 28.2).
 //! - `burrau_smoke_sp1_structural`: SP-1's structural arm alone, the label set aside. Control: the heaviest body read
 //!   as the escaper.
+//! - `burrau_smoke_sp1_sweep`: the structural read at every whole `t_max` from 61 to 65, each binary plus the lightest
+//!   body escaping, whatever the binary's phase. Control: the march read at 40 of S&P's units, in the interplay before
+//!   the break-up, which must not read as binary plus escaper.
+//! - `burrau_smoke_sp1_hierarchy`: the read's hierarchy clause at 61, the range's lower edge, the other clauses holding.
+//!   Control: the read at 60, where only the hierarchy fails.
 //! - `burrau_smoke_sp1_label_body`: the escape label is scored with its body counted. Control: the label naming body 1
 //!   (the right class, the wrong body).
 //! - `burrau_smoke_sp2_unperturbed`: SP-2's unperturbed run on the convergence reference, against Table 2 at 100, the
@@ -30,8 +35,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use validation::gate::burrau::{
-    self, pl8a, sp1, sp2, table2, Sp2Options, Sp2Run, Width, NAME, PL8A_LADDER, SP1_T_MAX,
-    SP2_LADDER,
+    self, burrau_at, pl8a, sp1, sp2, table2, Breakup, Sp2Options, Sp2Run, Width, NAME, PL8A_LADDER,
+    SP1_T_MAX, SP1_T_MAX_RANGE, SP2_LADDER,
 };
 use validation::gate::{self};
 use validation::ground_truth::DefaultOccupant;
@@ -94,11 +99,11 @@ fn check_sp1(run: Result<burrau::Sp1, String>) {
     if let Err(e) = r.verdict() {
         panic!("{e}");
     }
-    for t in [59.9, 65.1] {
+    for t in [SP1_T_MAX_RANGE[0] - 0.1, SP1_T_MAX_RANGE[1] + 0.1] {
         let refused = sp1::<DefaultOccupant>("Heggie × RK4", t);
         assert!(
             refused.as_ref().is_err_and(|e| e.contains("refused")),
-            "SP-1 at t_max = {t}, outside 60–65, is not refused"
+            "SP-1 at t_max = {t}, outside {SP1_T_MAX_RANGE:?}, is not refused"
         );
     }
 }
@@ -118,13 +123,18 @@ negative_control!(
     ))
 );
 
-/// SP-1's structural arm alone, the label's verdict set aside: the class and escaper at `t_max`, with `escaper` in the
-/// run's own read's place where given (the control's single change).
-fn check_sp1_structural(escaper: Option<Option<usize>>) {
+/// SP-1's structural arm alone, the label set aside: the class and escaper at `t_max`, with body `escaper` read as the
+/// escaper in the lightest body's place where given (the control's single change).
+fn check_sp1_structural(escaper: Option<usize>) {
     let mut r = sp1::<DefaultOccupant>("Heggie × RK4", SP1_T_MAX).expect("SP-1 runs");
+    assert_eq!(
+        burrau_at::<DefaultOccupant>(SP1_T_MAX).expect("the march runs"),
+        r.end,
+        "burrau_at, which the sweep reads, is not SP-1's own march"
+    );
     r.label = Ok(());
-    if let Some(e) = escaper {
-        r.outcome.escaper = e;
+    if let Some(k) = escaper {
+        r.breakup = Breakup::of(&r.end, k);
     }
     if let Err(e) = r.verdict() {
         panic!("{e}");
@@ -139,8 +149,84 @@ fn burrau_smoke_sp1_structural() {
 negative_control!(
     burrau_smoke_sp1_structural,
     "the heaviest body read as the escaper",
-    expected = "is not binary plus the lightest body escaping",
-    check_sp1_structural(Some(Some(2)))
+    expected = "is not binary plus the lightest body",
+    check_sp1_structural(Some(2))
+);
+
+/// SP-1's read at each horizon in `times` (S&P's units), the lightest body as the escaper. Pass criterion: every one is
+/// binary plus the lightest body escaping ([`Breakup::met`]).
+fn check_sp1_sweep(times: &[f64]) {
+    let lightest =
+        validation::ground_truth::tiers::lightest(validation::ground_truth::tiers::burrau().m);
+    let mut failed = Vec::new();
+    for &t in times {
+        let read = Breakup::of(
+            &burrau_at::<DefaultOccupant>(t).expect("the march runs"),
+            lightest,
+        );
+        println!(
+            "sp1 sweep at {t}: {} — {}",
+            read.line(),
+            if read.met() { "met" } else { "not met" }
+        );
+        if !read.met() {
+            failed.push(t);
+        }
+    }
+    assert!(
+        failed.is_empty(),
+        "SP-1's read is not binary plus the lightest body escaping at t_max = {failed:?} of S&P's units"
+    );
+}
+
+#[test]
+fn burrau_smoke_sp1_sweep() {
+    let [lo, hi] = SP1_T_MAX_RANGE;
+    let times: Vec<f64> = (lo as u32..=hi as u32).map(f64::from).collect();
+    assert_eq!(times.len(), 5, "the sweep covers 61, 62, …, 65");
+    check_sp1_sweep(&times);
+}
+
+negative_control!(
+    burrau_smoke_sp1_sweep,
+    "the march read at 40 of S&P's units, in the interplay before the break-up",
+    expected = "is not binary plus the lightest body escaping at t_max = [40.0]",
+    check_sp1_sweep(&[40.0])
+);
+
+/// SP-1's hierarchy clause alone, at the range's lower edge `t` (S&P's units): the read's other clauses must hold there,
+/// so a failure is the hierarchy's. Pass criterion: the escaper is more than [`burrau::SP1_HIERARCHY`] semi-major axes
+/// out.
+fn check_sp1_hierarchy(t: f64) {
+    let lightest =
+        validation::ground_truth::tiers::lightest(validation::ground_truth::tiers::burrau().m);
+    let read = Breakup::of(
+        &burrau_at::<DefaultOccupant>(t).expect("the march runs"),
+        lightest,
+    );
+    println!("sp1 hierarchy at {t}: {}", read.line());
+    assert!(
+        read.pair_energy < 0.0 && read.escaper_energy > 0.0 && read.radial_velocity > 0.0,
+        "SP-1 at {t}: a clause other than the hierarchy fails: {}",
+        read.line()
+    );
+    assert!(
+        read.met(),
+        "SP-1 at {t}: short of the hierarchy: {}",
+        read.line()
+    );
+}
+
+#[test]
+fn burrau_smoke_sp1_hierarchy() {
+    check_sp1_hierarchy(SP1_T_MAX_RANGE[0]);
+}
+
+negative_control!(
+    burrau_smoke_sp1_hierarchy,
+    "the read at 60, the break-up under way: bound pair, escaper unbound and receding, under ten semi-major axes out",
+    expected = "SP-1 at 60: short of the hierarchy",
+    check_sp1_hierarchy(60.0)
 );
 
 /// SP-1's label arm on the escaping body: the label is scored with its body counted, so an escape naming any body but

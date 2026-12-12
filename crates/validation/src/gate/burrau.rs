@@ -4,16 +4,21 @@
 //!
 //! **SP-1** ([`sp1`]): the classical Burrau rest start through Path A, marched by an occupant at the benchmark's
 //! `r_coll = 0` to its own horizon `t_max` (a parameter in [`SP1_T_MAX_RANGE`], [`SP1_T_MAX`] by default; the sim key's
-//! default horizon is untouched), read structurally at `t_max`: binary plus escaper, the escaper the lightest body. The
-//! escape label and its `t_end` window stay on the march to [`BURRAU_HORIZON`] ([`tiers::burrau_live`]).
+//! default horizon is untouched), read structurally at `t_max` ([`Breakup`]): binary plus escaper, the escaper the
+//! lightest body. The escape label and its `t_end` window stay on the march to [`BURRAU_HORIZON`]
+//! ([`tiers::burrau_live`]).
 //!
 //! The plan is unclear here: it asks SP-1 at `t_max` 60–65 to assert the outcome class and a `t_end` window, but the
-//! default rule (Fewbody) first labels Burrau's escape at 77.22 of S&P's units (measured), so at any horizon in 60–65
+//! default rule (Fewbody) first labels Burrau's escape at 77.22 of S&P's units (measured), so at any horizon in 61–65
 //! the label is `bounded` and `t_end` is the horizon itself, which no window can test. Chose to read SP-1's class and
-//! escaper at `t_max` from the march's own end state, independently of the detector ([`tiers::outcome`]: the lightest
-//! body unbound and ten pair separations out, the pair bound), and to keep the label and its window on the march to
-//! 100, where they can fail; the label at `t_max` is reported. `t_max = 65` because the structural read's ten pair
-//! separations depend on the binary's phase (a ratio near 12 at 63, none at 62, measured).
+//! escaper at `t_max` from the march's own end state, independently of the detector, and to keep the label and its
+//! window on the march to 100, where they can fail; the label at `t_max` is reported.
+//!
+//! **SP-1's read.** At `t_max`, with `k` the lightest body and `(i, j)` the other
+//! two: the pair is bound (`E_ij < 0`), `k` is unbound about the pair's centre of mass (`E_rel > 0`) and receding from
+//! it (`d·ḋ > 0`), and it is more than [`SP1_HIERARCHY`] of the pair's semi-major axes `a = mᵢmⱼ/(2|E_ij|)` away. Don't
+//! measure the distance against the pair's separation: the separation swings between `a(1 − e)` and `a(1 + e)` with the
+//! binary's phase, so a horizon in range can fail on correct physics; `a` is the binary's size whatever its phase.
 //!
 //! **SP-2** ([`sp2`]): the same start on the convergence reference (`reference::brutus`), unperturbed and perturbed
 //! (`x₃ + 10⁻¹⁰`, exact at the rung's precision), to `t = 100`; every velocity reversed there, on to `t = 200`.
@@ -70,8 +75,98 @@ pub const NAME: &str = "burrau-smoke";
 /// SP-1's horizon by default, in S&P's units (the module's note).
 pub const SP1_T_MAX: f64 = 65.0;
 
-/// The horizons SP-1 takes, in S&P's units: the target's own break-up (dd_validation_orbits §1.5).
-pub const SP1_T_MAX_RANGE: [f64; 2] = [60.0, 65.0];
+/// The horizons SP-1 takes, in S&P's units: the target's own break-up (dd_validation_orbits §1.5) once the escaper is
+/// clear of the pair. Don't widen it to 60: there the escaper is unbound and receding but under [`SP1_HIERARCHY`]
+/// semi-major axes out, the break-up still under way, so the read fails on correct physics.
+pub const SP1_T_MAX_RANGE: [f64; 2] = [61.0, 65.0];
+
+/// How many of the pair's semi-major axes the escaper must be away for SP-1's read: a hierarchy, so the escaper's and
+/// the pair's two-body energies are the system's own and not a snapshot of an encounter.
+pub const SP1_HIERARCHY: f64 = 10.0;
+
+/// SP-1's structural read of a state with body `escaper` taken as the escaper (the module's note).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Breakup {
+    /// The body read as the escaper.
+    pub escaper: usize,
+    /// The other two bodies' two-body energy, `½μ|Δv|² − mᵢmⱼ/r`; negative where bound.
+    pub pair_energy: f64,
+    /// The pair's semi-major axis `mᵢmⱼ/(2|E_ij|)`; infinite where the pair is unbound.
+    pub pair_axis: f64,
+    /// The pair's separation now (reported; it swings with the binary's phase).
+    pub pair_separation: f64,
+    /// The escaper's two-body energy about the pair's centre of mass ([`tiers::e_rel`]).
+    pub escaper_energy: f64,
+    /// The escaper's distance from the pair's centre of mass.
+    pub distance: f64,
+    /// The escaper's radial velocity away from the pair's centre of mass.
+    pub radial_velocity: f64,
+}
+
+impl Breakup {
+    /// The read of `x` with body `escaper` taken as the escaper.
+    pub fn of(x: &Ic<f64>, escaper: usize) -> Self {
+        let (i, j) = ((escaper + 1) % 3, (escaper + 2) % 3);
+        let mp = x.m[i] + x.m[j];
+        let com = [0, 1].map(|c| (x.m[i] * x.r[i][c] + x.m[j] * x.r[j][c]) / mp);
+        let vcom = [0, 1].map(|c| (x.p[i][c] + x.p[j][c]) / mp);
+        let d = [0, 1].map(|c| x.r[escaper][c] - com[c]);
+        let dv = [0, 1].map(|c| x.p[escaper][c] / x.m[escaper] - vcom[c]);
+        let distance = d[0].hypot(d[1]);
+        let pair_energy = pair_energy(x, i, j);
+        Breakup {
+            escaper,
+            pair_energy,
+            pair_axis: if pair_energy < 0.0 {
+                x.m[i] * x.m[j] / (2.0 * -pair_energy)
+            } else {
+                f64::INFINITY
+            },
+            pair_separation: (x.r[i][0] - x.r[j][0]).hypot(x.r[i][1] - x.r[j][1]),
+            escaper_energy: tiers::e_rel(x, escaper),
+            distance,
+            radial_velocity: (d[0] * dv[0] + d[1] * dv[1]) / distance,
+        }
+    }
+
+    /// Binary plus escaper: the pair bound, the escaper unbound, receding and [`SP1_HIERARCHY`] semi-major axes out.
+    pub fn met(&self) -> bool {
+        self.pair_energy < 0.0
+            && self.escaper_energy > 0.0
+            && self.radial_velocity > 0.0
+            && self.distance > SP1_HIERARCHY * self.pair_axis
+    }
+
+    /// The read's numbers on one line.
+    pub fn line(&self) -> String {
+        format!(
+            "escaper body {}: E_rel {:+.4e}, radial velocity {:+.4e}, distance {:.3} = {:.2} pair semi-major axes \
+             (the pair's separation {:.3}, axis {:.4}, energy {:+.4e})",
+            self.escaper,
+            self.escaper_energy,
+            self.radial_velocity,
+            self.distance,
+            self.distance / self.pair_axis,
+            self.pair_separation,
+            self.pair_axis,
+            self.pair_energy
+        )
+    }
+}
+
+/// The Burrau march under the occupant `A` at the benchmark's `r_coll` to `t` of S&P's units, its end state (any `t`:
+/// SP-1's range is [`sp1`]'s).
+pub fn burrau_at<A: Advance>(t: f64) -> Result<Ic<f64>, String> {
+    let x = unit_state(&tiers::burrau())?;
+    let c = path_a::check1::<Defaults>(&x);
+    let key = march_key(t * burrau_time_scale(), BENCHMARK_R_COLL).map_err(|e| format!("{e:?}"))?;
+    let f = path_a::forward::<Defaults, A>(&c.z, &key).map_err(|e| format!("{e:?}"))?;
+    Ok(Ic {
+        m: f.start.m,
+        r: f.state.r,
+        p: f.state.p,
+    })
+}
 
 /// SP-1's run: the march to `t_max`, read structurally, and the label's march to [`BURRAU_HORIZON`].
 #[derive(Clone, Debug)]
@@ -80,12 +175,10 @@ pub struct Sp1 {
     pub occupant: &'static str,
     /// The horizon, S&P's units.
     pub t_max: f64,
-    /// The march's end state at `t_max`, read structurally.
-    pub outcome: tiers::Outcome,
-    /// The two-body energy of the pair left behind (the two bodies other than the lightest); negative where bound.
-    pub pair_energy: f64,
-    /// The lightest body's two-body energy about the pair.
-    pub escaper_energy: f64,
+    /// The march's end state at `t_max`.
+    pub end: Ic<f64>,
+    /// The end state read with the lightest body as the escaper.
+    pub breakup: Breakup,
     /// The label at `t_max`, `(state, detail)` (reported).
     pub label_at_t_max: (u32, u32),
     /// The stop option's first label on the march to [`BURRAU_HORIZON`], `(state, detail, t in S&P's units)`.
@@ -104,18 +197,13 @@ impl Sp1 {
     /// The verdict: the class and escaper at `t_max`, then the label's criterion; `Err` naming what failed.
     pub fn verdict(&self) -> Result<(), String> {
         let lightest = tiers::lightest(tiers::burrau().m);
-        if self.outcome.escaper != Some(lightest) || self.pair_energy >= 0.0 {
+        if self.breakup.escaper != lightest || !self.breakup.met() {
             return Err(format!(
                 "SP-1 under {}: the Burrau march at t_max = {} of S&P's units is not binary plus the lightest body \
-                 escaping: escaper {:?} (the lightest is body {lightest}), escaper energy {:e}, the pair's energy {:e}, \
-                 distance {:.3} against the pair's separation {:.3}",
+                 (body {lightest}) escaping: {}",
                 self.occupant,
                 self.t_max,
-                self.outcome.escaper,
-                self.escaper_energy,
-                self.pair_energy,
-                self.outcome.distance,
-                self.outcome.pair_separation
+                self.breakup.line()
             ));
         }
         self.label
@@ -130,15 +218,7 @@ impl Sp1 {
                 "occupant {}, t_max {} of S&P's units, r_coll {BENCHMARK_R_COLL}",
                 self.occupant, self.t_max
             ),
-            format!(
-                "at t_max: escaper {:?}, its distance {:.3} from the pair, the pair's separation {:.3}, its energy {:e}, \
-                 the pair's {:e}",
-                self.outcome.escaper,
-                self.outcome.distance,
-                self.outcome.pair_separation,
-                self.escaper_energy,
-                self.pair_energy
-            ),
+            format!("at t_max: {}", self.breakup.line()),
             format!(
                 "the label at t_max (reported): state {}, detail {}",
                 self.label_at_t_max.0, self.label_at_t_max.1
@@ -195,15 +275,13 @@ pub fn sp1<A: Advance>(occupant: &'static str, t_max: f64) -> Result<Sp1, String
         p: at.state.p,
     };
     let lightest = tiers::lightest(start.m);
-    let (i, j) = ((lightest + 1) % 3, (lightest + 2) % 3);
     let (stopped, dt) = forward(BURRAU_HORIZON, true)?;
     let (live, _) = forward(BURRAU_HORIZON, false)?;
     Ok(Sp1 {
         occupant,
         t_max,
-        outcome: tiers::outcome(&end),
-        pair_energy: pair_energy(&end, i, j),
-        escaper_energy: tiers::e_rel(&end, lightest),
+        breakup: Breakup::of(&end, lightest),
+        end,
         label_at_t_max: (sd_state(at.state.packed_a), sd_detail(at.state.packed_a)),
         first_label: (
             sd_state(stopped.state.packed_a),
