@@ -629,8 +629,9 @@ impl Visit for Names {
 /// and decode the chart's at the mapped point (`kernel::chart::paired`); and `ThirdBody`, a plane outside the registry
 /// (`kernel::chart::third_body`; `region_d_plane` covers its decode, `engine`'s `region_d_variant` its baked entry);
 /// `SuvakovPlane`, the same plane's collinear momentum family, outside it too (`region_d_plane` covers its decode, `engine`'s `region_d_variant` its baked entry); `FixedK`, the same plane at a fixed virial coefficient, outside the registry (`engine`'s `fixed_k_chart` covers its
-/// decode); `MikkolaHietarinta`, the plane's collinear point, outside it (`region_d_plane`'s `mh_chart_*` cover its
-/// decode); and `BurrauLattice`, outside it too (`chart_lowering_rows` covers its decode).
+/// decode); `Isosceles`, Zare & Chesley's isosceles section, outside it too (`isosceles_chart` covers its decode);
+/// `MikkolaHietarinta`, the plane's collinear point, outside it (`region_d_plane`'s `mh_chart_*` cover its decode); and
+/// `BurrauLattice`, outside it too (`chart_lowering_rows` covers its decode).
 fn impls() -> BTreeSet<String> {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/chart");
     let mut out = BTreeSet::new();
@@ -646,6 +647,7 @@ fn impls() -> BTreeSet<String> {
                     "Paired",
                     "MassRatio",
                     "FixedK",
+                    "Isosceles",
                     "MikkolaHietarinta",
                     "BurrauLattice",
                 ]

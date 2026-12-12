@@ -3,12 +3,21 @@
 Carried over from the old repository's review follow-ups and open threads. Fix one when you're in that code;
 delete its line when it's done.
 
-- **No occupant passes an exact binary collision, so the Mikkola–Hietarinta chart is defined but not marched.** Every
-  start of the collinear problem meets repeated head-on binary collisions. Under the default `r_coll` each ends at the
+- **No occupant passes the collinear problem's exact binary collisions, so the Mikkola–Hietarinta chart is defined but
+  not marched.** Every start of the collinear problem meets repeated head-on binary collisions. Under the default `r_coll` each ends at the
   first meeting, a collision; at `r_coll = 0` (f64, RK4, horizon 5, 9 pixels of the chart's window) Heggie and
   Aarseth–Zare end `sim_failed` and logH `running`, its step budget spent: 0 of 27 marches end `bounded` or `escape`.
   `MikkolaHietarintaPreset::marchable` refuses, and `collision_radius`'s `exact_collision_refused` fails the day an
   occupant passes, which is when the refusal lifts.
+- **On the isosceles section the exact head-on meetings pass, at f64 only, and Heggie fails on more of them than
+  Aarseth–Zare.** On that section (`kernel::chart::isosceles`, equal masses, a 16 × 16 grid of the half-disc, 202 starts, RK4, `r_coll = 0`),
+  at horizon 20: at f64 Aarseth–Zare ends 173 bounded, 5 escape, 18 running, 6 `sim_failed`, and Heggie 126 bounded,
+  1 running, 75 `sim_failed`; at f32 Aarseth–Zare ends 131 and Heggie 113 `sim_failed`. At horizon 50, f64: Aarseth–Zare
+  158 bounded, 10 escape, 24 running, 10 failed; Heggie 91 bounded, 110 failed. Where both end bounded (123 at
+  horizon 20) their final positions agree within 1e-3, `|ΔE/E| ≤ 1.2e-7` and the mirror holds to 1.7e-9. The failures
+  near the circle and near `(Q₁, P₁) = (1, 0)` are the triple collision; Heggie's in the interior are not (one row,
+  `P₁ ≈ 0.19`, fails 13 of 16 where Aarseth–Zare decides 15 and runs one out of budget). So the isosceles preset is CPU-only at f64 under
+  Aarseth–Zare, with no sim-key chart id or GPU decode.
 - **The time-axis chart is held and read out by the GUI, but the figure does not draw it.** The state
   (`RenderState.time_axis`, undoable entry), the controls, keys, badges, hover, lock and builder are built and tested
   without an adapter (`explore::time_mode`). What needs the real field service and a GPU adapter is one piece:

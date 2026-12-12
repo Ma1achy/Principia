@@ -63,6 +63,7 @@ mod hold_class;
 mod hold_encode;
 mod inspector;
 mod invariant_second_sheet_mc;
+mod isosceles_chart;
 mod link_params_lookup;
 mod lock;
 mod lock_moves_no_view;

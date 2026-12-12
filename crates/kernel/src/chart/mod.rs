@@ -81,6 +81,7 @@ pub mod extension;
 pub mod fixed_k;
 pub mod hidden;
 pub mod invariant;
+pub mod isosceles;
 pub mod jacobi_ac;
 pub mod latent;
 #[cfg(not(target_arch = "spirv"))]
@@ -114,6 +115,7 @@ pub use construction::{HeldK, HeldLz, RestStart};
 pub use energy::{Mapped, Mapping};
 pub use fixed_k::FixedK;
 pub use invariant::{InvariantLE, InvariantLK};
+pub use isosceles::Isosceles;
 pub use jacobi_ac::JacobiAc;
 pub use latent::Latent;
 pub use mass_ratio::MassRatio;
