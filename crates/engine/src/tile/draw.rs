@@ -4,9 +4,9 @@
 //! ancestor, drawn as the part of it the cell covers and marked stale; else nothing (the cell is blank and the planner
 //! has asked for it). The ancestors are the cell's own (its address's parents, each through `key_of`, so one that is an
 //! image is the canonical tile's entry), never the ancestors of its canonical tile: a copy past the square lies
-//! somewhere else, and the coarse tile that covers it is the one over its own place. The picture is one lattice, so the app fills a stale cell with the ancestor's texels
-//! ([`super::grid::assemble_from`]) and the fresh tile replaces them the frame it arrives. Stale draws come first so a
-//! fresh tile is never under one.
+//! somewhere else, and the coarse tile that covers it is the one over its own place. The picture is one lattice, so the
+//! app fills a stale cell with the ancestor's texels ([`super::grid::assemble_from`]) and the fresh tile replaces them
+//! the frame it arrives. Stale draws come first so a fresh tile is never under one.
 //!
 //! Pure: it reads the cache without touching recency and no clock, so the same inputs give the same list everywhere.
 

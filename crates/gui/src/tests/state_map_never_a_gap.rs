@@ -1,18 +1,18 @@
 //! `state_map_never_a_gap`: panning or zooming into the extension past the chart's square never shows an uncovered
 //! pixel. Two things can leave one on the real route, each measured here through the functions the side calls
-//! (`level_for`, `Grid::covering`, `draw_list`), with no device:
+//! (`level_for`, `level_within`, `Grid::covering`, `draw_list`), with no device:
 //!
-//! - the grid's cap: the grid holds at most `max_tiles` cells, and a view that needs more shows the block around its
-//!   centre and leaves the rest blank;
-//! - the coarse fill: a cell whose own tile is not held is drawn from the finest held ancestor of its canonical tile,
-//!   and a cell with none is blank until its tile arrives.
+//! - the grid's cap: the grid holds at most `max_tiles` cells, and a view that needs more would show the block around
+//!   its centre and leave the rest blank;
+//! - the coarse fill: a cell whose own tile is not held is drawn from its finest held ancestor, and a cell with none
+//!   is blank until its tile arrives.
 //!
 //! Pass criteria, written before the run. Over a sweep of centres into the extension (the square, 7 squares out, `10⁴`
 //! out), widths from `2⁻⁶` to `2²⁴` squares, three figure shapes and every tile resolution:
 //! (cap) the grid at the level `follow` draws at holds the whole view, at every resolution (at the largest the cache's
-//! byte budget allows 7 cells and the band's level can need 9); (fill) with the gesture's cover held (the level two coarser over the view, as `follow` asks for it
-//! in motion), every cell of the grid has a draw. Controls: the band's level with no regard to the cap fails the first;
-//! an empty cache fails the second.
+//! byte budget allows 7 cells and the band's level can need 9); (fill) with the gesture's cover held (the level two
+//! coarser over the view, as `follow` asks for it in motion), every cell of the grid has a draw. Controls: the band's
+//! level with no regard to the cap fails the first; an empty cache fails the second.
 
 use engine::contract::sim_config::{ChartId, Plane, SimConfig};
 use engine::field::{Field, Outcome};
