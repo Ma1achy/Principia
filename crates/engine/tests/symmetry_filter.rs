@@ -1,0 +1,1297 @@
+//! The symmetry filter's maths (`engine::chart_authoring::symmetry`, design § 10.4).
+//!
+//! **Criteria, written before the first run.**
+//!
+//! 1. *Display only* (`symmetry_filter_display_only`). Building the mask of a view changes no byte of the sim key's
+//!    serialisation, of a synthetic payload's buffers, and no field of a statistic over the view's flat grid. A chart's
+//!    list takes a new entry (a swap written afresh in the test) and the mask is the built-in entry's, bit for bit.
+//! 2. *Fixed velocity* (`symmetry_filter_fixed_velocity`). On the spherical shape sphere at equal masses with fixed
+//!    `p_ρ = (0.1, 0.1)`, `p_λ = 0`: after signed `C`, the mirror image of a pixel's state differs from it by at least
+//!    0.05 in a block coordinate (`Π·p ≠ p`); the full-sphere mask blanks nothing and the legend reads "no duplicates in
+//!    this chart". At `p_ρ = (0.1, 0)` the same view blanks exactly the pixels with `t < ½`, and a view holding only
+//!    `t ∈ (0, 0.4)` blanks every pixel (the partners are out of the view, in the domain), one holding only `t > 0.6`
+//!    blanks none. On the third-body plane at three unequal masses, at rest, and at equal masses with eq. 3's
+//!    velocities, a declaration of the three swaps alone blanks nothing.
+//! 3. *Mirror pairs* (`mirror_pairs_statistic_*`). On the third-body plane at rest, equal masses, the mirror declared,
+//!    over an odd number of rows so the mirror line holds pixels: the default count is every start; the option is off by
+//!    default; with it on, `2·paired − on_line = full`; the legend and the sidecar both carry the statement.
+//! 4. *Synthetic payload* (`symmetry_mask_synthetic`). A synthetic payload whose rows `j` and `H − 1 − j` carry mirrored
+//!    fields, blanked by the mask and filled from the kept half through the declared fields' maps, is the full payload
+//!    bitwise: outcome and body fields equal, the signed field flipped.
+//! 5. *Region D's area* (`symmetry_region_d_area`). On the lens with the mirror and the three swaps declared, the kept
+//!    pixels' area is within `perimeter·diagonal` of `π/6 − √3/8`: D's perimeter `½ + √3/2 + π/3` (the axis `η = 0`, the
+//!    axis `ξ = 0`, and the lens's arc), times one pixel's diagonal, since only the pixels the boundary crosses can
+//!    be misclassified and each errs by at most its own area, the band being at most one diagonal wide.
+//! 6. *A blend* (`symmetry_mask_blend`). On the blend below at `s = 0.5` with the sphere at rest, the mirror declared:
+//!    the mask blanks exactly the pixels with `t < ½`, each blank pixel has a kept partner pixel in the view, and the
+//!    partner relation is symmetric at the tolerance. When the sphere holds `p_ρ = (0.1, 0.1)`, which breaks the mirror
+//!    at both ends, nothing is blanked.
+//!
+//! 7. *Orbits of more than two* (`mirror_pairs_statistic_orbits`). On region D's lens with the mirror and the three swaps,
+//!    over the half `ξ < 0`, the paired count is one start per orbit: `(n + m) / 2` for `n` counted pixels of which `m`
+//!    are on `η = 0`, since each orbit there is a mirror pair or a pixel on the line.
+//! 8. *The poles* (`symmetry_mask_poles`). On the rest-velocity sphere at `p_ρ = (0.1, 0)`, a view of the pixel rows
+//!    within `t < 0.002` of a pole blanks every pixel: the partner is found at any resolution, not only below a few
+//!    hundred rows.
+//!
+//! The partner tolerance is `64·ε` in the block metric (the register's `ε_phys`), two chart points nearer than `1e-9`
+//! are one point; on a blend, `256·ε`, twice the lock's tolerance `place` holds its point to, since the check adds the
+//! decode's own rounding. The blend of criterion 6 is the spherical shape sphere over its whole square to the same chart
+//! over the band `t ∈ [¼, ¾]` (the one registry chart under two windows, both symmetric about `t = ½`), so the
+//! mirror's partner of the address `(s, t)` is `(s, 1 − t)`.
+
+use engine::chart_authoring::region_d::{RegionD, Velocities};
+use engine::chart_authoring::symmetry::{
+    count, greatest, orbit, partners, relation_symmetric, swap_01, swap_02, swap_12, BlendFrame,
+    Declaration, Fields, Frame, Mask, Restore, ShapeSphereFrame, StatisticOption, Symmetry,
+    ThirdBodyFrame, Tolerances, View, MIRROR, PAIRED_STATEMENT,
+};
+use engine::contract::sim_config::Plane;
+use engine::statistic::{fraction, FlatGrid, Sample, Weighting};
+use engine::synthetic::{row, Synthetic};
+use kernel::canon;
+use kernel::chart::shape_sphere::ShapeMap;
+use kernel::chart::third_body::ThirdBody;
+use kernel::chart::ShapeSphere;
+use kernel::decode::Ic;
+use kernel::encode::place::blocks;
+use kernel::generated::links::LinkParams;
+use validation::negative_control;
+
+const EPS: f64 = f64::EPSILON;
+
+fn tol() -> Tolerances {
+    Tolerances {
+        partner: ledger::constants::EPS_PHYS.number() * EPS,
+        distinct: 1e-9,
+    }
+}
+
+fn third_body(m: [f64; 3], q: [f64; 4]) -> ThirdBody<f64> {
+    ThirdBody {
+        m,
+        q,
+        centre: [0.0, 0.0],
+        half: [0.5, 3f64.sqrt() / 2.0],
+    }
+}
+
+fn equal_rest() -> ThirdBody<f64> {
+    let t = 1.0 / 3.0;
+    third_body([t, t, t], [0.0; 4])
+}
+
+/// The logit that the default momentum link inverts: `q = q_max·(2σ(z) − 1)`.
+fn z_of(p: f64) -> f64 {
+    let x = p / LinkParams::<f64>::DEFAULT.q_max;
+    if x == 0.0 {
+        0.0
+    } else {
+        ((1.0 + x) / (1.0 - x)).ln()
+    }
+}
+
+fn sphere(p_rho: [f64; 2], p_lambda: [f64; 2]) -> ShapeSphere<f64> {
+    ShapeSphere {
+        map: ShapeMap::Spherical,
+        n0: [0.0, 0.0, 1.0],
+        e1: [1.0, 0.0, 0.0],
+        e2: [0.0, 1.0, 0.0],
+        scale: 1.0,
+        inertia: 1.0,
+        phase: 0.0,
+        z_mass: [0.0, 0.0],
+        z_mom: [
+            z_of(p_rho[0]),
+            z_of(p_rho[1]),
+            z_of(p_lambda[0]),
+            z_of(p_lambda[1]),
+        ],
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// 1. Display only.
+
+/// The sim key's bytes, a synthetic payload's buffers and a statistic over the view's grid.
+fn observed(view: &View) -> (Vec<u8>, Vec<Vec<u8>>, String) {
+    let plane = Plane {
+        z0: [0.0; 8],
+        q1: [0.0; 8],
+        q2: [0.0; 8],
+    };
+    let key = serde_json::to_vec(&crate::path_shim::sim_of(&plane)).expect("the key serialises");
+    let payload = Synthetic::flat(row(16).expect("a row"), 0).bytes();
+    let buffers = vec![
+        payload.simstate,
+        payload.word,
+        payload.ic,
+        payload.quad,
+        payload.quad_frame,
+        payload.chart_forbidden,
+    ];
+    let grid = FlatGrid {
+        width: view.width,
+        height: view.height,
+    };
+    let samples: Vec<Sample> = grid
+        .centres()
+        .enumerate()
+        .map(|(k, (u, v))| Sample {
+            u,
+            v,
+            counted: true,
+            inside: k % 3 == 0,
+        })
+        .collect();
+    let share = fraction(grid, &samples, Weighting::PerPixel).expect("a flat grid");
+    (key, buffers, format!("{share:?}"))
+}
+
+fn run_display_only(feed_statistic: bool) {
+    let frame = ThirdBodyFrame {
+        chart: equal_rest(),
+        lens: false,
+    };
+    let view = View::unit(12, 14);
+    let before = observed(&view);
+    let mask = Mask::build(&frame, &Declaration::third_body(&frame.chart), view, &tol());
+    assert!(
+        mask.blanked() > 0,
+        "the filter blanks nothing: the test would not see a change"
+    );
+    let mut after = observed(&view);
+    if feed_statistic {
+        let grid = FlatGrid {
+            width: view.width,
+            height: view.height,
+        };
+        let samples: Vec<Sample> = grid
+            .centres()
+            .enumerate()
+            .map(|(k, (u, v))| Sample {
+                u,
+                v,
+                counted: !mask.blank[k],
+                inside: k % 3 == 0,
+            })
+            .collect();
+        after.2 = format!(
+            "{:?}",
+            fraction(grid, &samples, Weighting::PerPixel).expect("a flat grid")
+        );
+    }
+    assert_eq!(before.0, after.0, "the sim key changed");
+    assert_eq!(before.1, after.1, "the payload changed");
+    assert_eq!(before.2, after.2, "the statistic changed");
+}
+
+#[test]
+fn symmetry_filter_display_only() {
+    run_display_only(false);
+}
+
+negative_control!(
+    symmetry_filter_display_only,
+    "a filter whose mask is read into the statistic changes the statistic",
+    expected = "the statistic changed",
+    run_display_only(true)
+);
+
+/// A swap of bodies 0 and 1 written in the test: a new list entry, with the filter unchanged.
+fn new_swap_01() -> Symmetry {
+    fn image(ic: &Ic<f64>) -> Ic<f64> {
+        let mut out = *ic;
+        out.m.swap(0, 1);
+        out.r.swap(0, 1);
+        out.p.swap(0, 1);
+        out
+    }
+    Symmetry {
+        name: "a new swap 0-1",
+        image,
+        fields: |f| f,
+    }
+}
+
+fn run_new_entry(entry: Symmetry) {
+    let frame = ThirdBodyFrame {
+        chart: equal_rest(),
+        lens: false,
+    };
+    let view = View::unit(12, 12);
+    let built_in = Mask::build(&frame, &Declaration(vec![swap_01()]), view, &tol());
+    let added = Mask::build(&frame, &Declaration(vec![entry]), view, &tol());
+    assert!(built_in.blanked() > 0, "the built-in swap blanks nothing");
+    assert_eq!(
+        built_in.blank, added.blank,
+        "the new entry's mask is not the built-in's"
+    );
+}
+
+#[test]
+fn symmetry_filter_display_only_new_entry() {
+    run_new_entry(new_swap_01());
+}
+
+negative_control!(
+    symmetry_filter_display_only_new_entry,
+    "an entry that is the identity image is every pixel's own partner and blanks nothing",
+    expected = "the new entry's mask is not the built-in's",
+    run_new_entry(Symmetry {
+        name: "identity",
+        image: |ic| *ic,
+        fields: |f| f,
+    })
+);
+
+// ---------------------------------------------------------------------------------------------------------------------
+// 2. Fixed velocity.
+
+fn t_of(k: usize, view: &View) -> f64 {
+    view.centre(k)[1]
+}
+
+/// The mirror image of a canonical state, taken through signed `C` again.
+fn mirrored_blocks(ic: &Ic<f64>) -> [f64; 9] {
+    let c = canon::canonicalise(ic).ic;
+    let image = canon::canonicalise(&(MIRROR.image)(&c)).ic;
+    blocks(&image)
+}
+
+/// What a blanking rule is: a pixel's blank flag, for a view, on the sphere.
+type Rule<'a> = &'a dyn Fn(&ShapeSphere<f64>, &View) -> Vec<bool>;
+
+fn filter_rule(chart: &ShapeSphere<f64>, view: &View) -> Vec<bool> {
+    Mask::build(
+        &ShapeSphereFrame(*chart),
+        &Declaration::shape_sphere(),
+        *view,
+        &tol(),
+    )
+    .blank
+}
+
+/// The map's `(θ, π − φ)` alone: blanks the lower half, whatever the velocities.
+#[cfg(feature = "controls")]
+fn map_alone_rule(_: &ShapeSphere<f64>, view: &View) -> Vec<bool> {
+    (0..view.width * view.height)
+        .map(|k| t_of(k, view) > 0.5)
+        .collect()
+}
+
+fn run_fixed_velocity(rule: Rule<'_>) {
+    let broken = sphere([0.1, 0.1], [0.0, 0.0]);
+    let view = View::unit(16, 16);
+
+    // `Π·p ≠ p` after signed C first.
+    let frame = ShapeSphereFrame(broken);
+    let state = frame.decode([0.3, 0.8]).expect("a state");
+    let a = blocks(&canon::canonicalise(&state).ic);
+    let b = mirrored_blocks(&state);
+    let apart = a
+        .iter()
+        .zip(b)
+        .map(|(x, y)| (x - y).abs())
+        .fold(0.0, f64::max);
+    assert!(
+        apart >= 0.05,
+        "the mirror image of the held momentum is its own: {apart}"
+    );
+
+    let blank = rule(&broken, &view);
+    assert!(
+        !blank.iter().any(|b| *b),
+        "the filter blanked {} pixels where the held velocities break the mirror",
+        blank.iter().filter(|b| **b).count()
+    );
+    let mask = Mask::build(&frame, &Declaration::shape_sphere(), view, &tol());
+    assert_eq!(mask.legend(), "no duplicates in this chart");
+}
+
+#[test]
+fn symmetry_filter_fixed_velocity() {
+    run_fixed_velocity(&filter_rule);
+}
+
+negative_control!(
+    symmetry_filter_fixed_velocity,
+    "blanking by the map's (θ, π − φ) alone, with no partner check, blanks a chart whose velocities break the mirror",
+    expected = "where the held velocities break the mirror",
+    run_fixed_velocity(&map_alone_rule)
+);
+
+fn run_fixed_velocity_holds(rule: Rule<'_>) {
+    let own_mirror = sphere([0.1, 0.0], [0.0, 0.0]);
+    let full = View::unit(16, 16);
+    let blank = rule(&own_mirror, &full);
+    for (k, b) in blank.iter().enumerate() {
+        assert_eq!(
+            *b,
+            t_of(k, &full) < 0.5,
+            "pixel {k}: the mirror holds at p_ρ = (0.1, 0)"
+        );
+    }
+    // The partner is out of the view and in the domain: still blank. And a view that holds only the kept half, none.
+    let lower = View {
+        y: [0.0, 0.4],
+        ..full
+    };
+    let upper = View {
+        y: [0.6, 1.0],
+        ..full
+    };
+    assert!(
+        rule(&own_mirror, &lower).iter().all(|b| *b),
+        "a partner out of the view must still blank"
+    );
+    assert!(
+        rule(&own_mirror, &upper).iter().all(|b| !*b),
+        "the kept half blanked"
+    );
+}
+
+#[test]
+fn symmetry_filter_fixed_velocity_holds() {
+    run_fixed_velocity_holds(&filter_rule);
+}
+
+negative_control!(
+    symmetry_filter_fixed_velocity_holds,
+    "a rule that blanks only where the partner is in the view fails the out-of-view case",
+    expected = "a partner out of the view must still blank",
+    run_fixed_velocity_holds(&|chart, view| {
+        // Blank where the partner pixel is itself inside the view.
+        let f = filter_rule(chart, view);
+        let full = View::unit(view.width, view.height);
+        f.iter()
+            .enumerate()
+            .map(|(k, b)| {
+                *b && full
+                    .pixel_of([view.centre(k)[0], 1.0 - view.centre(k)[1]])
+                    .is_some_and(|_| {
+                        let u = [view.centre(k)[0], 1.0 - view.centre(k)[1]];
+                        view.pixel_of(u).is_some()
+                    })
+            })
+            .collect()
+    })
+);
+
+fn swaps_blank(chart: ThirdBody<f64>) -> usize {
+    let frame = ThirdBodyFrame { chart, lens: false };
+    let decl = Declaration(vec![swap_01(), swap_02(), swap_12()]);
+    Mask::build(&frame, &decl, View::unit(14, 14), &tol()).blanked()
+}
+
+fn run_swaps_need_equal_rest(equal_masses_rest: bool) {
+    assert_eq!(
+        swaps_blank(third_body([0.2, 0.3, 0.5], [0.0; 4])),
+        0,
+        "a swap blanked at unequal masses"
+    );
+    let eq3 = RegionD::equal(Velocities::Eq3).chart();
+    assert_eq!(
+        swaps_blank(eq3),
+        0,
+        "a swap blanked at eq. 3's near-rest start"
+    );
+    if equal_masses_rest {
+        assert_eq!(
+            swaps_blank(equal_rest()),
+            0,
+            "a swap blanked at equal masses and exact rest"
+        );
+    }
+}
+
+#[test]
+fn symmetry_filter_fixed_velocity_swaps() {
+    run_swaps_need_equal_rest(false);
+}
+
+negative_control!(
+    symmetry_filter_fixed_velocity_swaps,
+    "at equal masses and exact rest the swaps do blank, so the same assertion fails there",
+    expected = "a swap blanked at equal masses and exact rest",
+    run_swaps_need_equal_rest(true)
+);
+
+// ---------------------------------------------------------------------------------------------------------------------
+// 3. Mirror pairs counted once.
+
+const ODD_ROWS: usize = 21;
+
+fn mirror_mask() -> Mask {
+    let frame = ThirdBodyFrame {
+        chart: equal_rest(),
+        lens: false,
+    };
+    Mask::build(
+        &frame,
+        &Declaration(vec![MIRROR]),
+        View::unit(12, ODD_ROWS),
+        &tol(),
+    )
+}
+
+fn on_line(mask: &Mask) -> u64 {
+    (0..mask.blank.len())
+        .filter(|k| (mask.view.centre(*k)[1] - 0.5).abs() < 1e-9)
+        .count() as u64
+}
+
+fn run_default_counts_every_start(default: StatisticOption) {
+    let mask = mirror_mask();
+    let all = vec![true; mask.blank.len()];
+    assert_eq!(
+        count(&mask, &all, default),
+        all.len() as u64,
+        "the default count is not every start"
+    );
+    assert!(
+        !StatisticOption::default().paired || default.paired,
+        "the option is on by default"
+    );
+}
+
+#[test]
+fn mirror_pairs_statistic_default() {
+    run_default_counts_every_start(StatisticOption::default());
+    assert!(
+        !StatisticOption::default().paired,
+        "the option is on by default"
+    );
+}
+
+negative_control!(
+    mirror_pairs_statistic_default,
+    "an option on by default counts pairs once and so not every start",
+    expected = "the default count is not every start",
+    run_default_counts_every_start(StatisticOption { paired: true })
+);
+
+fn run_paired(drop_a_start: bool) {
+    let mut mask = mirror_mask();
+    if drop_a_start {
+        // A self-partner on the mirror line, given a partner that is not its image: a start dropped from the count.
+        let k = (0..mask.blank.len())
+            .find(|k| (mask.view.centre(*k)[1] - 0.5).abs() < 1e-9)
+            .expect("a line pixel");
+        // Listed as an orbit member of the last pixel, which is greater: the count drops the start though no pixel
+        // shows it twice.
+        let last = mask.blank.len() - 1;
+        mask.orbit[k].push((last, mask.view.centre(last)));
+    }
+    let all = vec![true; mask.blank.len()];
+    let full = count(&mask, &all, StatisticOption::default());
+    let paired = count(&mask, &all, StatisticOption { paired: true });
+    let line = on_line(&mask);
+    assert!(line > 0, "no pixel is on the mirror line");
+    assert_eq!(
+        2 * paired - line,
+        full,
+        "the paired count is not half the full count up to the mirror line"
+    );
+}
+
+#[test]
+fn mirror_pairs_statistic_paired() {
+    run_paired(false);
+}
+
+negative_control!(
+    mirror_pairs_statistic_paired,
+    "a paired count that drops a start of the computed chart is not half the full count",
+    expected = "the paired count is not half the full count",
+    run_paired(true)
+);
+
+fn run_sidecar(strip: bool) {
+    let on = StatisticOption { paired: true };
+    let mut sidecar = on.sidecar();
+    let mut legend = on.legend();
+    if strip {
+        sidecar = sidecar.replace(PAIRED_STATEMENT, "");
+    }
+    assert!(
+        sidecar.contains(PAIRED_STATEMENT),
+        "the sidecar does not say the pairs are counted once"
+    );
+    legend = legend.trim().to_owned();
+    assert!(
+        legend.contains(PAIRED_STATEMENT),
+        "the legend does not say the pairs are counted once"
+    );
+}
+
+#[test]
+fn mirror_pairs_statistic_sidecar() {
+    run_sidecar(false);
+}
+
+negative_control!(
+    mirror_pairs_statistic_sidecar,
+    "a sidecar without the statement fails",
+    expected = "the sidecar does not say",
+    run_sidecar(true)
+);
+
+// ---------------------------------------------------------------------------------------------------------------------
+// 4. Synthetic payload.
+
+const W: usize = 16;
+const H: usize = 16;
+
+/// A payload whose pixel `(i, j)` and its mirror row `(i, H − 1 − j)` carry mirrored fields.
+fn payload() -> Vec<Fields> {
+    let mut f = vec![
+        Fields {
+            outcome: 0,
+            body: 0,
+            signed: 0.0
+        };
+        W * H
+    ];
+    for j in 0..H / 2 {
+        for i in 0..W {
+            let base = Fields {
+                outcome: (7 * i + 13 * j) as u32 % 5,
+                body: ((i + j) % 3) as u8,
+                signed: 0.25 + (i * H + j) as f64,
+            };
+            f[j * W + i] = base;
+            f[(H - 1 - j) * W + i] = Fields {
+                signed: -base.signed,
+                ..base
+            };
+        }
+    }
+    f
+}
+
+fn run_synthetic(declaration: &Declaration, shift_a_row: bool) {
+    let frame = ThirdBodyFrame {
+        chart: equal_rest(),
+        lens: false,
+    };
+    let mut mask = Mask::build(&frame, &Declaration(vec![MIRROR]), View::unit(W, H), &tol());
+    if shift_a_row {
+        mask.blank.rotate_left(W);
+        mask.restore.rotate_left(W);
+    }
+    let full = payload();
+    let mut filtered: Vec<Fields> = full
+        .iter()
+        .zip(&mask.blank)
+        .map(|(f, b)| {
+            if *b {
+                Fields {
+                    outcome: u32::MAX,
+                    body: u8::MAX,
+                    signed: f64::NAN,
+                }
+            } else {
+                *f
+            }
+        })
+        .collect();
+    mask.fill(declaration, &mut filtered);
+    for (k, (a, b)) in filtered.iter().zip(&full).enumerate() {
+        let same =
+            a.outcome == b.outcome && a.body == b.body && a.signed.to_bits() == b.signed.to_bits();
+        assert!(same, "pixel {k}: the filtered chart plus its mirror is not the full chart: {a:?} against {b:?}");
+    }
+}
+
+#[test]
+fn symmetry_mask_synthetic() {
+    run_synthetic(&Declaration(vec![MIRROR]), false);
+}
+
+negative_control!(
+    symmetry_mask_synthetic,
+    "a mirror whose signed field is not flipped does not restore the full chart",
+    expected = "is not the full chart",
+    run_synthetic(
+        &Declaration(vec![Symmetry {
+            fields: |f| f,
+            ..MIRROR
+        }]),
+        false
+    )
+);
+
+#[test]
+fn symmetry_mask_synthetic_canonical_row() {
+    run_synthetic(&Declaration(vec![MIRROR]), false);
+    let frame = ThirdBodyFrame {
+        chart: equal_rest(),
+        lens: false,
+    };
+    let mask = Mask::build(&frame, &Declaration(vec![MIRROR]), View::unit(W, H), &tol());
+    // The kept half is the rows of the greatest `v`, the last half of the rows: the half `η ≥ 0`.
+    for k in 0..W * H {
+        assert_eq!(
+            mask.blank[k],
+            k / W < H / 2,
+            "pixel {k}: the canonical half is not the last rows"
+        );
+    }
+}
+
+negative_control!(
+    symmetry_mask_synthetic_canonical_row,
+    "a canonical side off by one row does not restore the full chart",
+    expected = "is not the full chart",
+    run_synthetic(&Declaration(vec![MIRROR]), true)
+);
+
+// ---------------------------------------------------------------------------------------------------------------------
+// 5. Region D's area.
+
+fn kept_area(decl: &Declaration, width: usize) -> (f64, f64) {
+    let chart = RegionD::equal(Velocities::Rest).chart();
+    let frame = ThirdBodyFrame { chart, lens: true };
+    let height = (width as f64 * 3f64.sqrt()).round() as usize;
+    let view = View::unit(width, height);
+    let mask = Mask::build(&frame, decl, view, &tol());
+    let (dx, dy) = (1.0 / width as f64, 3f64.sqrt() / height as f64);
+    let kept = (0..width * height)
+        .filter(|k| frame.in_domain(view.centre(*k)) && !mask.blank[*k])
+        .count();
+    (kept as f64 * dx * dy, dx.hypot(dy))
+}
+
+fn run_region_d(decl: &Declaration) {
+    let chart = RegionD::equal(Velocities::Rest).chart();
+    assert_eq!(
+        Declaration::third_body(&chart).0.len(),
+        4,
+        "the equal-mass rest declaration is not the mirror and three swaps"
+    );
+    let (area, diagonal) = kept_area(decl, 64);
+    let want = core::f64::consts::PI / 6.0 - 3f64.sqrt() / 8.0;
+    let perimeter = 0.5 + 3f64.sqrt() / 2.0 + core::f64::consts::PI / 3.0;
+    let bound = perimeter * diagonal;
+    eprintln!("region D: kept area {area:.6}, D {want:.6}, bound {bound:.6}");
+    assert!(
+        (area - want).abs() <= bound,
+        "the kept area {area} is outside the pixel bound {bound} of {want}"
+    );
+}
+
+/// Every kept pixel of the lens, outside a one-pixel band, has `ξ ≥ 0` and `η ≥ 0`: the kept quarter is D itself, not
+/// its reflection. `reflected` reads each kept pixel at the opposite chart point, which is the ascending order's kept set.
+fn run_lens_quadrant(reflected: bool) {
+    let chart = RegionD::equal(Velocities::Rest).chart();
+    let frame = ThirdBodyFrame { chart, lens: true };
+    let (width, height) = (64, (64.0 * 3f64.sqrt()).round() as usize);
+    let view = View::unit(width, height);
+    let mask = Mask::build(&frame, &Declaration::third_body(&chart), view, &tol());
+    let band = (1.0 / width as f64).hypot(3f64.sqrt() / height as f64);
+    let mut kept = 0;
+    for k in 0..width * height {
+        let u = view.centre(k);
+        if mask.blank[k] || !frame.in_domain(u) {
+            continue;
+        }
+        kept += 1;
+        let at = if reflected {
+            [1.0 - u[0], 1.0 - u[1]]
+        } else {
+            u
+        };
+        let [xi, eta] = chart.point::<f64>(at[0], at[1]);
+        assert!(
+            xi >= -band && eta >= -band,
+            "pixel {k}: kept at (xi, eta) = ({xi}, {eta}), outside D"
+        );
+    }
+    assert!(kept > 0, "nothing is kept");
+}
+
+#[test]
+fn symmetry_region_d_quadrant() {
+    run_lens_quadrant(false);
+}
+
+negative_control!(
+    symmetry_region_d_quadrant,
+    "the ascending order keeps D's reflection, whose pixels have xi, eta below zero",
+    expected = "outside D",
+    run_lens_quadrant(true)
+);
+
+#[test]
+fn symmetry_region_d_area() {
+    run_region_d(&Declaration::third_body(
+        &RegionD::equal(Velocities::Rest).chart(),
+    ));
+}
+
+negative_control!(
+    symmetry_region_d_area,
+    "with the swap of bodies 0 and 1 undeclared the filter keeps the half lens, not D",
+    expected = "outside the pixel bound",
+    run_region_d(&Declaration(vec![MIRROR, swap_02(), swap_12()]))
+);
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The relations: the partner check is symmetric, the orbit's greatest member is the kept one, no pair loses both members.
+
+/// A frame whose inverse answers only from the upper half: a partner is found one way and not back.
+#[cfg(feature = "controls")]
+struct UpperOnly(ThirdBodyFrame);
+
+#[cfg(feature = "controls")]
+impl Frame for UpperOnly {
+    fn decode(&self, u: [f64; 2]) -> Option<Ic<f64>> {
+        self.0.decode(u)
+    }
+    fn locate(&self, state: &Ic<f64>, near: [f64; 2]) -> Vec<[f64; 2]> {
+        if near[1] < 0.5 {
+            return Vec::new();
+        }
+        self.0.locate(state, near)
+    }
+    fn in_domain(&self, u: [f64; 2]) -> bool {
+        self.0.in_domain(u)
+    }
+}
+
+fn run_relation<F: Frame>(frame: &F, chart: &ThirdBody<f64>) {
+    let view = View::unit(24, 42);
+    let decl = Declaration::third_body(chart);
+    for k in 0..view.width * view.height {
+        let u = view.centre(k);
+        if !frame.in_domain(u) {
+            continue;
+        }
+        for g in &decl.0 {
+            assert!(
+                relation_symmetric(frame, g, u, &tol()),
+                "the partner relation of {} is not symmetric at {u:?}",
+                g.name
+            );
+        }
+        let members = orbit(frame, &decl, u, &tol(), 64);
+        let points: Vec<[f64; 2]> = members.iter().map(|m| m.0).collect();
+        let kept = points[greatest(&points, &tol())];
+        let mut reversed = points.clone();
+        reversed.reverse();
+        assert_eq!(
+            kept,
+            reversed[greatest(&reversed, &tol())],
+            "pixel {k}: the kept member depends on the order found"
+        );
+    }
+}
+
+#[test]
+fn symmetry_filter_relation() {
+    let chart = RegionD::equal(Velocities::Rest).chart();
+    run_relation(&ThirdBodyFrame { chart, lens: true }, &chart);
+}
+
+negative_control!(
+    symmetry_filter_relation,
+    "an inverse that answers from one half only gives a partner relation that is not symmetric",
+    expected = "is not symmetric",
+    {
+        let chart = RegionD::equal(Velocities::Rest).chart();
+        run_relation(&UpperOnly(ThirdBodyFrame { chart, lens: true }), &chart)
+    }
+);
+
+fn run_pairs_once(naive: bool) {
+    let frame = ThirdBodyFrame {
+        chart: equal_rest(),
+        lens: false,
+    };
+    let view = View::unit(8, 10);
+    let decl = Declaration(vec![MIRROR]);
+    let mask = Mask::build(&frame, &decl, view, &tol());
+    let blank: Vec<bool> = (0..view.width * view.height)
+        .map(|k| {
+            if naive {
+                // Blank wherever a partner is shown, with no order: both members of a pair go.
+                let others = partners(&frame, &MIRROR, view.centre(k), &tol());
+                others.iter().any(|v| !tol_same(*v, view.centre(k)))
+            } else {
+                mask.blank[k]
+            }
+        })
+        .collect();
+    for k in 0..blank.len() {
+        let u = view.centre(k);
+        for v in partners(&frame, &MIRROR, u, &tol()) {
+            let j = view.pixel_of(v).expect("the partner is in the view");
+            assert!(
+                !(blank[k] && blank[j]),
+                "pixels {k} and {j}: a pair with both members blanked"
+            );
+        }
+    }
+}
+
+fn tol_same(a: [f64; 2], b: [f64; 2]) -> bool {
+    (a[0] - b[0]).abs().max((a[1] - b[1]).abs()) <= tol().distinct
+}
+
+#[test]
+fn symmetry_filter_pairs_once() {
+    run_pairs_once(false);
+}
+
+negative_control!(
+    symmetry_filter_pairs_once,
+    "a rule that blanks wherever a partner is shown, with no order, blanks both members",
+    expected = "a pair with both members blanked",
+    run_pairs_once(true)
+);
+
+// ---------------------------------------------------------------------------------------------------------------------
+// 6. A blend of two mirror-declaring charts.
+
+use engine::contract::sim_config::Window;
+use engine::path::blend::{Blend, ChartLeaves};
+use engine::path::{BlendPath, View as PathView};
+use kernel::chart::lock_solve::{Damping, Spec};
+use kernel::encode::place::{Reading, Settings};
+use kernel::generated::links::Defaults;
+
+fn place_settings() -> Settings {
+    Settings {
+        solve: Spec::new(
+            64,
+            32.0 * EPS,
+            1e-10,
+            1e-12,
+            Damping {
+                initial: 1e-3,
+                increase: 10.0,
+                decrease: 0.1,
+                ceiling: 1e12,
+            },
+        ),
+        tolerance: 128.0 * EPS,
+        distinct: 1e-6,
+        reading: Reading::Signed,
+        params: LinkParams::DEFAULT,
+        curve_tolerance: 0.0,
+    }
+}
+
+fn run_blend(chart: ShapeSphere<f64>, expect_blank: bool) {
+    let plane = Plane {
+        z0: [0.0; 8],
+        q1: [0.0; 8],
+        q2: [0.0; 8],
+    };
+    let mut full = crate::path_shim::sim_of(&plane);
+    full.chart.window = Window::SQUARE;
+    let mut band = full.clone();
+    band.chart.window = Window {
+        centre: [0.5, 0.5],
+        half: [0.5, 0.25],
+    };
+    let a = PathView::kernel(&chart, full).expect("a registry chart");
+    let b = PathView::kernel(&chart, band).expect("a registry chart");
+    let blend = Blend::new(a, b, BlendPath::BlockLine, 0.5).expect("a blend");
+    let leaves = ChartLeaves::<_, Defaults>::new(chart).expect("a registry chart");
+    let frame = BlendFrame {
+        blend: &blend,
+        leaves: &leaves,
+        ends: (&chart, &chart),
+        step: 1e-6,
+        settings: place_settings(),
+    };
+    let tolerances = Tolerances {
+        partner: 256.0 * EPS,
+        distinct: 1e-9,
+    };
+    let view = View::unit(6, 8);
+    let decl = Declaration::shape_sphere();
+    let mask = Mask::build(&frame, &decl, view, &tolerances);
+    let blanked = mask.blanked();
+    if expect_blank {
+        for k in 0..view.width * view.height {
+            assert_eq!(
+                mask.blank[k],
+                view.centre(k)[1] < 0.5,
+                "pixel {k}: the blend's mask is not the half t < 1/2"
+            );
+            assert_eq!(
+                mask.restore[k].is_some(),
+                mask.blank[k],
+                "pixel {k}: a blank pixel has no kept partner in the view"
+            );
+            assert!(
+                relation_symmetric(&frame, &MIRROR, view.centre(k), &tolerances),
+                "pixel {k}: the partner relation is not symmetric"
+            );
+        }
+        assert_eq!(blanked, view.width * view.height / 2);
+    } else {
+        assert_eq!(
+            blanked, 0,
+            "the blend that breaks the mirror blanked {blanked} pixels"
+        );
+    }
+}
+
+#[test]
+fn symmetry_mask_blend() {
+    run_blend(sphere([0.0; 2], [0.0; 2]), true);
+}
+
+negative_control!(
+    symmetry_mask_blend,
+    "a blend that breaks the mirror, read as if the mirror held, blanks nothing and fails the blanking check",
+    expected = "the blend's mask is not the half",
+    run_blend(sphere([0.1, 0.1], [0.0, 0.0]), true)
+);
+
+#[test]
+fn symmetry_mask_blend_broken() {
+    run_blend(sphere([0.1, 0.1], [0.0, 0.0]), false);
+}
+
+negative_control!(
+    symmetry_mask_blend_broken,
+    "a blend that keeps the mirror blanks, so the 'blanks nothing' check fails on it",
+    expected = "the blend that breaks the mirror blanked",
+    run_blend(sphere([0.0; 2], [0.0; 2]), false)
+);
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The representative does not depend on the order the orbit was found in.
+
+/// Three points each within `distinct` of the next in row, but the first and last a row apart: a pairwise tolerant
+/// order cycles on them (A after B and B after C by column, C after A by row).
+const CHAIN: [[f64; 2]; 3] = [[0.75, 0.25], [0.5, 0.34375], [0.25, 0.4375]];
+
+fn run_permutations(pairwise: bool) {
+    let tolerances = Tolerances {
+        partner: 0.0,
+        distinct: 0.125,
+    };
+    let orders = [
+        [0, 1, 2],
+        [0, 2, 1],
+        [1, 0, 2],
+        [1, 2, 0],
+        [2, 0, 1],
+        [2, 1, 0],
+    ];
+    let kept: Vec<[f64; 2]> = orders
+        .iter()
+        .map(|o| {
+            let points = o.map(|i| CHAIN[i]);
+            if pairwise {
+                // The fold over a pairwise tolerant `precedes`: keeps whichever point the fold meets last.
+                let before = |a: [f64; 2], b: [f64; 2]| {
+                    let far = (a[1] - b[1]).abs() > tolerances.distinct;
+                    if far {
+                        a[1] > b[1]
+                    } else {
+                        a[0] > b[0]
+                    }
+                };
+                points
+                    .iter()
+                    .fold(points[0], |a, m| if before(*m, a) { *m } else { a })
+            } else {
+                points[greatest(&points, &tolerances)]
+            }
+        })
+        .collect();
+    assert!(
+        kept.iter().all(|k| *k == kept[0]),
+        "the kept member depends on the order the orbit was found in: {kept:?}"
+    );
+}
+
+#[test]
+fn symmetry_filter_representative_order() {
+    run_permutations(false);
+}
+
+negative_control!(
+    symmetry_filter_representative_order,
+    "a pairwise tolerant order keeps a different point for different discovery orders",
+    expected = "depends on the order the orbit was found in",
+    run_permutations(true)
+);
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The paired statistic on a view that shows only the blank half, and the restore of a two-symmetry chain.
+
+/// A start counted once each: every pixel of a view showing only the blank half is counted, since its kept partner is
+/// outside the view. `dropped` is the rule that drops every blank pixel.
+fn run_half_view(dropped: bool) {
+    let frame = ThirdBodyFrame {
+        chart: equal_rest(),
+        lens: false,
+    };
+    let view = View {
+        x: [0.0, 1.0],
+        y: [0.0, 0.5],
+        width: W,
+        height: H / 2,
+    };
+    let mut mask = Mask::build(&frame, &Declaration(vec![MIRROR]), view, &tol());
+    assert_eq!(mask.blanked(), W * H / 2, "the half view is not all blank");
+    if dropped {
+        // Each start listed as the orbit member of its right neighbour: pairs that are not images.
+        for k in (0..W * H / 2).step_by(2) {
+            let (a, b) = (mask.view.centre(k), mask.view.centre(k + 1));
+            mask.orbit[k].push((k + 1, b));
+            mask.orbit[k + 1].push((k, a));
+        }
+    }
+    let all = vec![true; W * H / 2];
+    let paired = count(&mask, &all, StatisticOption { paired: true });
+    assert_eq!(
+        paired,
+        count(&mask, &all, StatisticOption::default()),
+        "the paired count of the half view drops starts whose partner is not shown"
+    );
+}
+
+#[test]
+fn mirror_pairs_statistic_half_view() {
+    run_half_view(false);
+}
+
+negative_control!(
+    mirror_pairs_statistic_half_view,
+    "starts listed as each other's orbit members are counted once, not each",
+    expected = "drops starts whose partner is not shown",
+    run_half_view(true)
+);
+
+fn run_chain(chain: Vec<usize>) {
+    let decl = Declaration(vec![swap_01(), swap_12()]);
+    let mask = Mask {
+        view: View::unit(2, 1),
+        blank: vec![false, true],
+        restore: vec![None, Some(Restore { from: 0, chain })],
+        declared: vec!["0<->1", "1<->2"],
+        orbit: vec![Vec::new(); 2],
+        tolerances: tol(),
+    };
+    let mut fields = vec![
+        Fields {
+            outcome: 0,
+            body: 0,
+            signed: 1.0,
+        };
+        2
+    ];
+    mask.fill(&decl, &mut fields);
+    // From the kept member the way back is the chain reversed: swap 1<->2 (body 0 stays), then swap 0<->1 (body 1).
+    assert_eq!(fields[1].body, 1, "the chain is not restored in reverse");
+}
+
+#[test]
+fn symmetry_filter_chain_reversal() {
+    run_chain(vec![0, 1]);
+}
+
+negative_control!(
+    symmetry_filter_chain_reversal,
+    "a chain given in the forward order restores a different body",
+    expected = "the chain is not restored in reverse",
+    run_chain(vec![1, 0])
+);
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Equal columns in one row: the pick does not depend on the input order.
+
+/// Two points tie on the greatest `u` and sit in one row by the chain, a row's tolerance apart in raw `v`.
+const TIED: [[f64; 2]; 3] = [[0.75, 0.25], [0.25, 0.34375], [0.75, 0.4375]];
+
+fn run_tied_columns(tie_break: bool) {
+    let tolerances = Tolerances {
+        partner: 0.0,
+        distinct: 0.125,
+    };
+    let orders = [
+        [0, 1, 2],
+        [0, 2, 1],
+        [1, 0, 2],
+        [1, 2, 0],
+        [2, 0, 1],
+        [2, 1, 0],
+    ];
+    let kept: Vec<[f64; 2]> = orders
+        .iter()
+        .map(|o| {
+            let points = o.map(|i| TIED[i]);
+            if tie_break {
+                points[greatest(&points, &tolerances)]
+            } else {
+                // The same row and column order with the first of equals kept: the input order decides.
+                let best = points
+                    .iter()
+                    .fold(points[0], |a, m| if m[0] > a[0] { *m } else { a });
+                best
+            }
+        })
+        .collect();
+    assert!(
+        kept.iter().all(|k| *k == kept[0]),
+        "equal columns: the kept member depends on the input order: {kept:?}"
+    );
+}
+
+#[test]
+fn symmetry_filter_tied_columns() {
+    run_tied_columns(true);
+}
+
+negative_control!(
+    symmetry_filter_tied_columns,
+    "keeping the first of equal columns depends on the input order",
+    expected = "depends on the input order",
+    run_tied_columns(false)
+);
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The paired count with orbits of more than two members.
+
+/// The number of classes of the counted pixels, two being one class when one is in the other's orbit: the starts the
+/// paired count must give, found by joining pixels, not by the count's own rule.
+fn classes(mask: &Mask, inside: &[bool]) -> u64 {
+    let mut parent: Vec<usize> = (0..inside.len()).collect();
+    fn root(parent: &mut [usize], mut k: usize) -> usize {
+        while parent[k] != k {
+            parent[k] = parent[parent[k]];
+            k = parent[k];
+        }
+        k
+    }
+    for k in (0..inside.len()).filter(|k| inside[*k]) {
+        for m in mask.orbit[k].iter().filter(|m| inside[m.0]) {
+            let (a, b) = (root(&mut parent, k), root(&mut parent, m.0));
+            parent[a] = b;
+        }
+    }
+    (0..inside.len())
+        .filter(|k| inside[*k] && root(&mut parent, *k) == *k)
+        .count() as u64
+}
+
+/// What counting a start once for each pixel whose kept member is counted gives: the rule that drops a blank pixel
+/// when its kept member is counted.
+fn kept_member_rule(mask: &Mask, inside: &[bool]) -> u64 {
+    (0..inside.len())
+        .filter(|&k| {
+            let covered = mask.restore[k]
+                .as_ref()
+                .is_some_and(|r| inside[r.from] && !mask.blank[r.from]);
+            inside[k] && !(mask.blank[k] && covered)
+        })
+        .count() as u64
+}
+
+fn run_orbit_count(kept_member: bool) {
+    let chart = RegionD::equal(Velocities::Rest).chart();
+    let frame = ThirdBodyFrame { chart, lens: true };
+    let (width, height) = (32, (32.0 * 3f64.sqrt()).round() as usize);
+    let view = View::unit(width, height);
+    let decl = Declaration::third_body(&chart);
+    let mask = Mask::build(&frame, &decl, view, &tol());
+    // The half of the lens with xi < 0: its orbits hold a mirror pair whose kept member (xi > 0) is outside it.
+    let inside: Vec<bool> = (0..width * height)
+        .map(|k| frame.in_domain(view.centre(k)) && view.centre(k)[0] < 0.5)
+        .collect();
+    assert!(
+        mask.orbit.iter().any(|o| o.len() > 2),
+        "no orbit of more than two members in the view"
+    );
+    let want = classes(&mask, &inside);
+    // Closed form: each orbit over xi < 0 is a pair {(-xi, eta), (-xi, -eta)}, or one pixel on eta = 0.
+    let n = inside.iter().filter(|i| **i).count() as u64;
+    let on_axis = (0..width * height)
+        .filter(|k| {
+            inside[*k] && chart.point::<f64>(view.centre(*k)[0], view.centre(*k)[1])[1].abs() < 1e-9
+        })
+        .count() as u64;
+    assert_eq!(
+        want,
+        (n + on_axis) / 2,
+        "the orbits of the mask are not the lens's (±xi, ±eta)"
+    );
+    let got = if kept_member {
+        kept_member_rule(&mask, &inside)
+    } else {
+        count(&mask, &inside, StatisticOption { paired: true })
+    };
+    assert_eq!(got, want, "the paired count is not one per orbit");
+}
+
+#[test]
+fn mirror_pairs_statistic_orbits() {
+    run_orbit_count(false);
+}
+
+negative_control!(
+    mirror_pairs_statistic_orbits,
+    "dropping a blank pixel when its kept member is counted counts a mirror pair twice",
+    expected = "the paired count is not one per orbit",
+    run_orbit_count(true)
+);
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The poles: the partner is found a few thousandths of the sphere from its pole.
+
+/// The sphere's inverse by `acos`, whose error grows as `ε / sin θ` towards the poles.
+#[cfg(feature = "controls")]
+struct AcosSphere(ShapeSphereFrame);
+
+#[cfg(feature = "controls")]
+impl Frame for AcosSphere {
+    fn decode(&self, u: [f64; 2]) -> Option<Ic<f64>> {
+        self.0.decode(u)
+    }
+
+    fn locate(&self, state: &Ic<f64>, _near: [f64; 2]) -> Vec<[f64; 2]> {
+        let c = canon::canonicalise(state).ic;
+        let n = kernel::shape::shape(c.r, c.m);
+        let turn = core::f64::consts::TAU;
+        let s = libm::atan2(n[1], n[0]).rem_euclid(turn) / turn;
+        let t = 1.0 - libm::acos(n[2].clamp(-1.0, 1.0)) / core::f64::consts::PI;
+        vec![[s, t]]
+    }
+}
+
+fn run_poles<F: Frame>(frame: &F) {
+    // Two rows with centres at t = 0.0005 and 0.0015: as close to the pole as the rows of a 1000-row view.
+    let view = View {
+        x: [0.0, 1.0],
+        y: [0.0, 0.002],
+        width: 8,
+        height: 2,
+    };
+    let mask = Mask::build(frame, &Declaration::shape_sphere(), view, &tol());
+    let missed = mask.blank.iter().filter(|b| !**b).count();
+    assert_eq!(missed, 0, "{missed} pole pixels lost their partner");
+}
+
+#[test]
+fn symmetry_mask_poles() {
+    run_poles(&ShapeSphereFrame(sphere([0.1, 0.0], [0.0, 0.0])));
+}
+
+negative_control!(
+    symmetry_mask_poles,
+    "an inverse by acos loses the partner on the pole rows",
+    expected = "pole pixels lost their partner",
+    run_poles(&AcosSphere(ShapeSphereFrame(sphere(
+        [0.1, 0.0],
+        [0.0, 0.0]
+    ))))
+);

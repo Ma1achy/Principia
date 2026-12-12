@@ -1592,9 +1592,9 @@ The owner's order of 7 Nov, verbatim in RQ-736: "a display option applied after 
 maths and TASK-M8-120 the display, the defaults and the toggle (R-916). *Was:* "TASK-M8-120 builds it." It is the rule of § 6.6's "declared, optional view". *[mirror-step removal, ruled 8 Nov 2026, conditional (R-865): § 6.6]*
 
 - **What it does.** An optional toggle, in the GUI and on export, that draws as transparent every pixel whose **starting state** is the symmetry image of another start present in the same chart, keeping one canonical representative of each pair. A self-partner (`η = 0`) is kept.
-- **Its symmetries are declared per chart, and extensible.** The mirror, whole system, positions and velocities; body-label swaps where the masses make them exact. A chart's declaration is a list on `ChartSpec`, off the sim key, so a new symmetry is a new entry. A chart may declare fewer than are exact, as Anosova's preset does (the table below). Under a swap a body-indexed outcome field (the escaper, the binary pair, the collision pair) is permuted, the rest equal; under the mirror outcome fields are equal and signed fields flipped.
+- **Its symmetries are declared per chart, and extensible.** The mirror, whole system, positions and velocities; body-label swaps where the masses make them exact. A chart's declaration is a list of entries in `engine::chart_authoring::symmetry`, off the sim key, so a new symmetry is a new entry. A chart may declare fewer than are exact, as Anosova's preset does (the table below). Under a swap a body-indexed outcome field (the escaper, the binary pair, the collision pair) is permuted, the rest equal; under the mirror outcome fields are equal and signed fields flipped.
 - **The correctness rule.** "Blank a pixel only if its partner is actually in the chart's domain (check via the chart's own map)." For a pixel `u`: form `g·D(φ(u))` and take it through signed `C` (§ 10.3: translation, rotation and scale removed, the mirror step not taken), then the chart's own axis inverses (§ 3's registry, never `Enc`) to `u'`, and blank only if `u'` is in the chart's domain and signed `C` of `D(φ(u'))` is signed `C` of `g·D(φ(u))` within `ε_phys`. Compared raw, a swap's partner never matches: on the third-body pair the 1↔2 image is the chart's pixel turned by `π`, body 3 at `(−ξ, −η)`, and the 1↔3 and 2↔3 images are rescaled to `A₁A₂ = 1`. Never the contract's `C`, nor `Enc`: their mirror makes `C(x) = C(Π·x)`, so `u' = u` would pass and every pixel would be its own partner. **The shape sphere's frame:** `p_fixed` is relative to `ρ̃` on `+x`, unmirrored, `λ̃` in either half-plane (`principia_chart_reference.md` § 3, R-538 J9's frame rule), so `Π` maps that frame onto itself and the partner of `(θ, φ)` is `(θ, π − φ)`, present exactly where `p_fixed` is its own mirror image (`p_ρ,y = p_λ,y = 0`). On a chart that holds something breaking the symmetry, a shape-sphere chart with fixed non-zero velocities or a held `L* ≠ 0`, partners are absent and nothing is blanked. The toggle then reads **"no duplicates in this chart"**, not an empty toggle. A partner outside the view but inside the domain still counts (V43).
-- **The canonical choice is stated** in the legend and the export sidecar, for example "mirror pairs shown once: eta >= 0".
+- **The canonical choice is stated** in the legend and the export sidecar, for example "symmetry pairs shown once (mirror): the greatest (row v, then column u) of each orbit kept", which on an end chart is `η ≥ 0` then `ξ ≥ 0`.
 - **Default.** Off, except on the paper-frame presets: region D's and § 20's presets render the full disc with the filter on. That gives region D's quarter disc, the Anosova half-disc and the half shape sphere at rest, so the papers' figures are reproducible with the full disc still computed underneath.
 - **Later, not built here:** a "skip computing duplicates" export setting for speed, off by default and labelled. No task owes it.
 
@@ -1619,15 +1619,36 @@ to five points, which it must state:
 
 - (a) the order is a strict total order on chart points in the frame's window coordinates (row first, then column), not
   on a resolution-dependent pixel index, so it is unchanged by pan, zoom and picture size;
-- (b) the rule is "blank `u` iff an equivalent point strictly precedes it", so the least member of each orbit is kept:
+- (b) the rule is "blank `u` iff it is not the greatest member of its orbit", so the greatest member of each orbit is kept:
   with a body swap and the mirror both declared an orbit has more than two members, and where a blend folds `place`
   returns several points;
 - (c) a self-partner is kept, as on an end;
 - (d) the partner relation is tested to be symmetric at the tolerance, the control a pair with both members blanked;
 - (e) the legend names the rule, as "The canonical choice is stated" above requires.
 
+**The canonical representative, as built** (`engine::chart_authoring::symmetry`). A pixel's orbit is its
+chart point's closure under the declared symmetries, each hop through the correctness rule above.
+
+- (a) The order is `(v, u)` on the chart points of the frame's own window coordinates, row `v` first and then column `u`,
+  never a pixel index, so pan, zoom and the picture's size do not change it. Rows are found first: the orbit's
+  points sorted by `v` share a row where each is within a stated tolerance of the next, because a partner found by an
+  inverse lands a rounding off its image's row and comparing bits would let that noise decide the kept point. The rows
+  depend on the set of points, not on the order the orbit was found in; a pairwise tolerant comparison is not transitive
+  and would keep whichever point a fold met last.
+- (b) `u` is blank iff it is not the greatest member of its orbit: the greatest member of each orbit is kept, orbits of
+  more than two members (a swap and the mirror) and a fold's several points are covered.
+- (c) A member within the tolerance of `u` is `u`: a self-partner is kept.
+- (d) The partner relation is tested symmetric at the tolerance (`relation_symmetric`), and no pair loses both members.
+- (e) The legend names the rule: "symmetry pairs shown once (mirror, …): the greatest (row v, then column u) of each orbit
+  kept", or "no duplicates in this chart" where nothing is blanked.
+
+On the lens of region D at equal masses and exact rest, the kept member is the greatest, `η ≥ 0` and then `ξ ≥ 0`, so the
+filtered lens is D (area 0.3071); the other two swaps' images leave the lens, so they change nothing there. The paired
+statistic counts one start per orbit: the greatest of the orbit's members that are counted pixels of the view, so a view
+showing only the blank half counts every start, and an orbit of four counts once whichever of its members are counted.
+
 Two things follow from the owner's own rulings and are theirs to know, not physics: with the filter on, the kept half of
-a mirror pair changes from `η ≥ 0` at `s = 0` to the row-major half at `s = 0⁺`, and it depends on the window's
+a mirror pair is `η ≥ 0` at `s = 0` and the greatest-row half at `s = 0⁺`, and it depends on the window's
 in-plane rotation.
 
 **Display only.** Nothing computed changes: not the sim key, the payload, refinement, an outcome or a statistic. It is a mask read by the display pass and the export writer, built on the CPU from the chart's map, off the sim key. So **R-408's statistics are unchanged**: a transparent pixel is still counted, and the optional "mirror pairs counted once" is R-874's statistic, off by default and stated wherever used, not this.
@@ -1637,7 +1658,7 @@ in-plane rotation.
 
 | Chart | Declares | Partners | The filter gives |
 |---|---|---|---|
-| Region D's preset, equal masses, exact rest | the mirror and all three swaps, the window R-871 rules (*was*, 14 Nov 2026, Codex's finding on PR #528, "all three swaps, the window R-871 rules"; *was* "the mirror and the 1↔2 swap, or all three swaps, as RQ-736 rules the window") | present | on the lens, D; on the box with one swap, the box's quadrant `ξ, η ≥ 0`, not D (`(0.5, 0.8)`: outside D, no image in the lens); with the mirror and all three swaps, exactly D (R-871) (*was* "with all three swaps, exactly D"). Stated "mirror pairs shown once: eta >= 0" and the swaps' |
+| Region D's preset, equal masses, exact rest | the mirror and all three swaps, on the lens window | present | on the lens, D; on the box with one swap, the box's quadrant `ξ, η ≥ 0`, not D (`(0.5, 0.8)`: outside D, no image in the lens); with the mirror and all three swaps, exactly D. Stated "symmetry pairs shown once (…): the greatest (row v, then column u) of each orbit kept", which on the lens is `η ≥ 0` then `ξ ≥ 0` |
 | The same, eq. 3 near-rest | the mirror only: eq. 3 has `ẋ ≠ 0`, and the 1↔2 image needs a turn by `π`, which reverses every `ẋ`, so no swap's image is on the chart | the mirror's | `η ≥ 0`; `ξ < 0` stays (§ 8.8) |
 | Anosova's half-disc, `R = 10`, at (3, 3, 1) | the mirror only, although the 1↔2 swap is exact at rest there: the paper keeps both signs of `ξ′`, and declaring the swap would give a quarter | the mirror's | `η ≥ 0` of the full disc |
 | Li & Liao's unequal sets, at rest | the mirror only | the mirror's | `η ≥ 0`; D a contour (§ 8.8) |
