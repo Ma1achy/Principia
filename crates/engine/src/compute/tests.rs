@@ -1026,3 +1026,389 @@ mod dxc {
         check_no_contraction(|s, e| hlsl::compile_with(s, e, false), EXPLICIT_MAD)
     );
 }
+
+/// Two loops. The first's continuing block reads three of its body's values: `c` after the continuing block's own
+/// store to `i` (in `i = c + 1u`, `prev = c` and the `break if`), and `d` after the body's own later store to `j`. The
+/// second's `break if` reads a value its continuing block takes before storing to `x`. In WGSL each read is the value
+/// where it is taken: four passes of each (`c` and `a` = 0 to 3), so `out` is `[4, 3, 30, 4, 4]`. Read where naga's
+/// MSL writer evaluates them, `c` is the next pass's `i`, `d` is `j` after `+ 10` and `a` is `x` after `+ 1`: three
+/// passes of each and `[3, 3, 30, 3, 3]`.
+const CONTINUING: &str = r"
+@group(0) @binding(0) var<storage, read_write> out: array<u32, 5>;
+@compute @workgroup_size(1)
+fn passes() {
+    var i: u32 = 0u;
+    var j: u32 = 0u;
+    var n: u32 = 0u;
+    var prev: u32 = 99u;
+    var last: u32 = 99u;
+    loop {
+        let c = i;
+        let d = j;
+        j = d + 10u;
+        n = n + 1u;
+        continuing {
+            i = c + 1u;
+            prev = c;
+            last = d;
+            break if !(c < 3u);
+        }
+    }
+    var x: u32 = 0u;
+    var m: u32 = 0u;
+    loop {
+        m = m + 1u;
+        continuing {
+            let a = x;
+            x = a + 1u;
+            break if a >= 3u;
+        }
+    }
+    out[0] = n;
+    out[1] = prev;
+    out[2] = last;
+    out[3] = i;
+    out[4] = m;
+}
+";
+
+/// `CONTINUING`'s source in one shading language, or a control's.
+type Source = fn(&str, &str) -> String;
+
+fn words(s: &str) -> Vec<String> {
+    s.split(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_'))
+        .filter(|w| !w.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
+/// Each continuing block as `text` prints it above its loop's body, between `if (!loop_init` and the gate's `= false`:
+/// its break reads the pinned locals and none of `i`, `j`, `x`; its stores to `i`, `prev` and `last` read neither `i`
+/// nor `j`; and the body stores the pinned locals.
+fn check_continuing(source: Source, lang: &str) {
+    check_hoisted(source(CONTINUING, "passes"), lang, 2);
+}
+
+/// [`check_continuing`] on `text`, which holds `loops` loops; with `loops` 2, `CONTINUING`'s, whose first loop's body
+/// stores pinned locals.
+fn check_hoisted(text: String, lang: &str, loops: usize) {
+    let mut hoisted = Vec::new();
+    let mut from = 0;
+    while let Some(at) = text[from..].find("if (!loop_init") {
+        let start = from + at;
+        let gate = &text[start + "if (!".len()..];
+        let gate = &gate[..gate.find(')').unwrap_or(0)];
+        let end = start
+            + text[start..]
+                .find(&format!("{gate} = false"))
+                .unwrap_or_else(|| {
+                    panic!("{lang}: a hoisted continuing block has no end:\n{text}")
+                });
+        hoisted.push(&text[start..end]);
+        from = end;
+    }
+    assert_eq!(
+        hoisted.len(),
+        loops,
+        "{lang}: not the loops' hoisted continuing blocks:\n{text}"
+    );
+    for block in hoisted {
+        // A pinned local read more than once is first copied into a temporary of the hoisted block, `uint _e36 =
+        // continuing_in;`: reading that is reading the local.
+        let mut pinned = Vec::new();
+        for line in block.lines().skip(1) {
+            let w = words(line);
+            if w.len() == 3 && w[2].starts_with("continuing_") && line.contains('=') {
+                pinned.push(w[1].clone());
+            }
+        }
+        for line in block.lines().skip(1).map(str::trim) {
+            let reads =
+                |vars: &[&str], rhs: &str| words(rhs).iter().any(|w| vars.contains(&w.as_str()));
+            if let Some(condition) = line.strip_prefix("if (") {
+                assert!(
+                    !reads(&["i", "j", "x"], condition),
+                    "{lang}: the break reads a variable, not the value WGSL tests: `{line}`\n{block}"
+                );
+                assert!(
+                    words(condition)
+                        .iter()
+                        .any(|w| w.starts_with("continuing_") || pinned.contains(w)),
+                    "{lang}: the break does not read the pinned local: `{line}`\n{block}"
+                );
+            }
+            for store in ["i = ", "prev = ", "last = "] {
+                if let Some(rhs) = line.strip_prefix(store) {
+                    assert!(
+                        !reads(&["i", "j"], rhs),
+                        "{lang}: the continuing block reads a variable, not the body's value: `{line}`\n{block}"
+                    );
+                }
+            }
+        }
+    }
+    assert!(
+        loops < 2 || text.matches("continuing_in").count() > 2,
+        "{lang}: the body does not store the pinned locals:\n{text}"
+    );
+}
+
+/// `CONTINUING`'s second loop alone: its `break if` reads a value the continuing block takes before its store to `x`,
+/// which naga's MSL writer, leaving the block before it prints the break, reads as `x`.
+const BREAK_AFTER_STORE: &str = r"
+@group(0) @binding(0) var<storage, read_write> out: array<u32, 1>;
+@compute @workgroup_size(1)
+fn passes() {
+    var x: u32 = 0u;
+    var m: u32 = 0u;
+    loop {
+        m = m + 1u;
+        continuing {
+            let a = x;
+            x = a + 1u;
+            break if a >= 3u;
+        }
+    }
+    out[0] = m;
+}
+";
+
+/// [`BREAK_AFTER_STORE`]'s MSL, or a control's: its break reads the local the continuing block stored last, not `x`.
+fn check_break_after_store(source: Source) {
+    check_hoisted(source(BREAK_AFTER_STORE, "passes"), "MSL", 1);
+}
+
+#[test]
+fn compute_entry_break_after_store_msl() {
+    check_break_after_store(msl_text);
+}
+
+validation::negative_control!(
+    compute_entry_break_after_store_msl,
+    "naga's MSL of the module as parsed",
+    expected = "MSL: the break reads a variable",
+    check_break_after_store(naga_msl)
+);
+
+fn msl_text(wgsl: &str, entry: &str) -> String {
+    translate(wgsl, entry).unwrap_or_else(|e| panic!("{e}")).0
+}
+
+fn hlsl_text(wgsl: &str, entry: &str) -> String {
+    translate_hlsl(wgsl, entry)
+        .unwrap_or_else(|e| panic!("{e}"))
+        .0
+}
+
+/// naga's MSL writer on the module as parsed, without the pinning.
+#[cfg(feature = "controls")]
+fn naga_msl(wgsl: &str, entry: &str) -> String {
+    let (module, info, _) = interface(wgsl, entry).unwrap_or_else(|e| panic!("{e}"));
+    let options = msl::Options {
+        lang_version: (3, 2),
+        ..Default::default()
+    };
+    msl::write_string(&module, &info, &options, &Default::default())
+        .unwrap_or_else(|e| panic!("{e}"))
+        .0
+}
+
+/// naga's HLSL writer on the module as parsed, without the pinning.
+#[cfg(feature = "controls")]
+fn naga_hlsl(wgsl: &str, entry: &str) -> String {
+    let (module, info, _) = interface(wgsl, entry).unwrap_or_else(|e| panic!("{e}"));
+    let mut text = String::new();
+    naga::back::hlsl::Writer::new(
+        &mut text,
+        &Default::default(),
+        &naga::back::hlsl::PipelineOptions {
+            entry_point: Some((naga::ShaderStage::Compute, entry.to_owned())),
+        },
+    )
+    .write(&module, &info, None)
+    .unwrap_or_else(|e| panic!("{e}"));
+    text
+}
+
+#[test]
+fn compute_entry_continuing_reads_the_body_msl() {
+    check_continuing(msl_text, "MSL");
+}
+
+validation::negative_control!(
+    compute_entry_continuing_reads_the_body_msl,
+    "naga's MSL of the module as parsed",
+    expected = "MSL: the",
+    check_continuing(naga_msl, "MSL")
+);
+
+#[test]
+fn compute_entry_continuing_reads_the_body_hlsl() {
+    check_continuing(hlsl_text, "HLSL");
+}
+
+validation::negative_control!(
+    compute_entry_continuing_reads_the_body_hlsl,
+    "naga's HLSL of the module as parsed",
+    expected = "HLSL: the",
+    check_continuing(naga_hlsl, "HLSL")
+);
+
+/// `CONTINUING` built through the entry point on the run's GPU under `setting` and dispatched: `out` is WGSL's
+/// `[4, 3, 30, 4, 4]`, `want` for a control.
+fn check_continuing_dispatch(setting: FastMath, want: [u32; 5]) {
+    use wgpu::util::DeviceExt;
+    let h = validation::gpu::GpuHarness::new().unwrap_or_else(|e| panic!("{e}"));
+    let device = h.device();
+    let shader = ComputeShader {
+        label: "passes",
+        wgsl: CONTINUING,
+        entry: "passes",
+    };
+    let kernel = pipeline(device, &shader, setting).unwrap_or_else(|e| panic!("{e}"));
+    let out = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: None,
+        contents: &[0u8; 20],
+        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+    });
+    let bindings = kernel
+        .bind(device, &[&[&out]])
+        .unwrap_or_else(|e| panic!("{e}"));
+    let got = dispatch(&h, &kernel, &bindings, &out);
+    assert_eq!(
+        got,
+        want,
+        "{:?}, setting {setting:?}: the loop's passes and the values its continuing block read are not WGSL's",
+        h.adapter_info().backend
+    );
+}
+
+#[test]
+fn compute_entry_continuing_dispatch() {
+    for setting in [FastMath::Off, FastMath::On] {
+        check_continuing_dispatch(setting, [4, 3, 30, 4, 4]);
+    }
+}
+
+validation::negative_control!(
+    compute_entry_continuing_dispatch,
+    "the values read where naga's writers print the continuing block expected",
+    expected = "are not WGSL's",
+    check_continuing_dispatch(FastMath::Off, [3, 3, 30, 3, 3])
+);
+
+/// A loop whose `continue` skips the `let` its continuing block reads, which WGSL forbids and naga accepts.
+const CONTINUE_SKIPS: &str = r"
+@group(0) @binding(0) var<storage, read_write> out: array<u32, 1>;
+@compute @workgroup_size(1)
+fn passes() {
+    var k: u32 = 0u;
+    loop {
+        if (k > 5u) { break; }
+        if (k == 2u) { k = k + 2u; continue; }
+        let c = k;
+        continuing { k = c + 1u; }
+    }
+    out[0] = k;
+}
+";
+
+/// The same loop with the `let` before the `continue`, which WGSL allows.
+#[cfg(feature = "controls")]
+const CONTINUE_AFTER: &str = r"
+@group(0) @binding(0) var<storage, read_write> out: array<u32, 1>;
+@compute @workgroup_size(1)
+fn passes() {
+    var k: u32 = 0u;
+    loop {
+        if (k > 5u) { break; }
+        let c = k;
+        if (k == 2u) { k = k + 2u; continue; }
+        continuing { k = c + 1u; }
+    }
+    out[0] = k;
+}
+";
+
+/// `wgsl`, which naga accepts, is refused by the MSL and HLSL translations: its continuing block would read a value a
+/// `continue` skipped.
+fn check_continue_refused(wgsl: &str) {
+    assert!(
+        interface(wgsl, "passes").is_ok(),
+        "naga refuses the module itself"
+    );
+    for (lang, translate) in [("MSL", translate as Translate), ("HLSL", translate_hlsl)] {
+        let err = translate(wgsl, "passes").err().unwrap_or_else(|| {
+            panic!("{lang}: a continue that skips the continuing block's value is translated")
+        });
+        assert!(err.0.contains("a `continue` skips"), "{lang}: {err}");
+    }
+}
+
+#[test]
+fn compute_entry_continue_skipping_a_pinned_value_is_refused() {
+    check_continue_refused(CONTINUE_SKIPS);
+}
+
+validation::negative_control!(
+    compute_entry_continue_skipping_a_pinned_value_is_refused,
+    "the loop with its let before the continue",
+    expected = "is translated",
+    check_continue_refused(CONTINUE_AFTER)
+);
+
+/// `a * b + c` from a buffer, so the compiler can't fold it.
+const MULTIPLY_ADD_PROBE: &str = r"
+@group(0) @binding(0) var<storage, read_write> v: array<f32, 4>;
+@compute @workgroup_size(1)
+fn mad() {
+    v[3] = v[0] * v[1] + v[2];
+}
+";
+
+/// [`MULTIPLY_ADD_PROBE`] on the run's GPU with the setting off, at `a = b = 1 + 2⁻¹²`, `c = −(1 + 2⁻¹¹)`: the
+/// product rounds to `1 + 2⁻¹¹` and the sum to 0, as the CPU's two roundings give; a fused multiply-add gives `2⁻²⁴`.
+/// `want` is a control's.
+fn check_no_fused_multiply_add(want: fn(f32, f32, f32) -> f32) {
+    use wgpu::util::DeviceExt;
+    let h = validation::gpu::GpuHarness::new().unwrap_or_else(|e| panic!("{e}"));
+    let device = h.device();
+    let shader = ComputeShader {
+        label: "mad",
+        wgsl: MULTIPLY_ADD_PROBE,
+        entry: "mad",
+    };
+    let kernel = pipeline(device, &shader, FastMath::Off).unwrap_or_else(|e| panic!("{e}"));
+    let (a, c) = (1.0 + 2f32.powi(-12), -(1.0 + 2f32.powi(-11)));
+    let input: Vec<u8> = [a, a, c, 0.0]
+        .iter()
+        .flat_map(|x| x.to_le_bytes())
+        .collect();
+    let v = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: None,
+        contents: &input,
+        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+    });
+    let bindings = kernel
+        .bind(device, &[&[&v]])
+        .unwrap_or_else(|e| panic!("{e}"));
+    let got = f32::from_bits(dispatch(&h, &kernel, &bindings, &v)[3]);
+    assert_eq!(
+        got.to_bits(),
+        want(a, a, c).to_bits(),
+        "{:?}: a * b + c is {got:e}, not the CPU's two roundings",
+        h.adapter_info().backend
+    );
+}
+
+#[test]
+fn compute_entry_multiply_add_rounds_twice() {
+    check_no_fused_multiply_add(|a, b, c| a * b + c);
+}
+
+validation::negative_control!(
+    compute_entry_multiply_add_rounds_twice,
+    "a fused multiply-add expected",
+    expected = "not the CPU's two roundings",
+    check_no_fused_multiply_add(f32::mul_add)
+);

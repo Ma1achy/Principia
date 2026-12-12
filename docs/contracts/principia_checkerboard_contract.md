@@ -6,7 +6,7 @@
 
 ## 1. What this is (and what it is NOT)
 
-**What it is: a per-frame compute halver during playhead advance.** Under lockstep, each render pixel's nominal sample (and its bundle — see below) is marched one `dt` per frame. Checkerboard marches the samples of **half** the render pixels each frame (a checkerboard mask over render pixels), leaving the other half showing their value from the previous frame — one `dt` stale. Next frame the parity flips: the previously-stale half marches, the previously-fresh half holds. So every pixel advances every *other* frame, and per-frame integration cost is **~2×** lower. This raises frame rate during motion/playback — directly attacking the stutter and high-resolution responsiveness problem (the reason the render loop moved to a worker; caching Part 6a).
+**What it is: a per-frame compute halver during playhead advance.** Under lockstep, each render pixel's nominal sample (and its bundle — see below) is marched one landing (`Δ_sync`) per live-set step. Checkerboard marches the samples of **half** the render pixels each frame (a checkerboard mask over render pixels), leaving the other half showing their value from the previous landing — one `Δ_sync` stale. Next frame the parity flips: the previously-stale half marches, the previously-fresh half holds. So every pixel advances every *other* frame, and per-frame integration cost is **~2×** lower. This raises frame rate during motion/playback — directly attacking the stutter and high-resolution responsiveness problem (the reason the render loop moved to a worker; caching Part 6a).
 
 **Bundle atomicity (load-bearing):** a render pixel's *entire* sample bundle — the nominal sample, its E ensemble copies, and every Benettin shadow — **shares one checkerboard phase**: all march or all hold, together. The copies exist to be resolved and spread-reduced *against each other at one `t`*; letting them straddle phases would put mixed time *inside a single pixel's resolve* — corrupting SSAA, spread, and FTLE at once. The mask is per-pixel, never per-trajectory.
 
@@ -25,14 +25,14 @@
 
 ## 2. The mechanism: reconstruct-from-previous, resolved through SSAA
 
-A checkerboard-stale pixel shows its **own value from `t − dt`** — its previous computed colour, held one frame. This is *temporal* reconstruction (reuse this pixel's last value), **not spatial interpolation** (never invent a pixel from its neighbours — that remains forbidden; it would smooth over filamentary structure). The pixel is real; it is simply one `dt` behind.
+A checkerboard-stale pixel shows its **own value from `t − Δ_sync`**, the previous landing — its previous computed colour, held one frame. This is *temporal* reconstruction (reuse this pixel's last value), **not spatial interpolation** (never invent a pixel from its neighbours — that remains forbidden; it would smooth over filamentary structure). The pixel is real; it is simply one landing behind.
 
 The reconstruction quality depends entirely on **SSAA/ensembles**, which is why the two are coupled:
 
 - **With SSAA (`E ≥ 1`):** the pixel's E+1 ensemble sub-samples sit at distinct sub-pixel IC offsets (Halton (2,3), sampling note). Near a boundary these sub-samples straddle it — some flip class, some don't — and the SSAA resolve averages them. **Averaging E+1 straddling sub-samples pulls the reconstructed pixel to within a fraction of one 8-bit level of the true value** (§7). SSAA is the mechanism that makes checkerboard imperceptible.
 - **Without SSAA (`E = 0`, Potato/Low):** one sample, no averaging, so a stale pixel is cruder (a hard stale value, no boundary softening). Checkerboard **still functions** — it is still a valid ~2× compute win — it is just *rougher* at boundaries. **SSAA is a quality multiplier on checkerboard, NOT a gate:** checkerboard runs at every tier; it is nearly-perfect where ensembles exist and functional-but-rough where they don't. The pure-`E=0` case is the honest fallback, not a disabled state.
 
-**Optional: spread-extrapolation (extra quality where affordable).** Instead of holding the stale value flat, nudge it forward: `value(t) ≈ value(t−dt) + dt · rate`, where `rate` is the pixel's local rate of change (a by-product available from the integration). Measured to cut reconstruction error a further ~69% (§7). A refinement, not required; gated to where the rate is cheaply available.
+**Optional: spread-extrapolation (extra quality where affordable).** Instead of holding the stale value flat, nudge it forward: `value(t) ≈ value(t − Δ_sync) + Δ_sync · rate`, where `rate` is the pixel's local rate of change (a by-product available from the integration). Measured to cut reconstruction error a further ~69% (§7). A refinement, not required; gated to where the rate is cheaply available.
 
 ---
 
@@ -48,7 +48,7 @@ A single user setting, three states. **Default: On (permanent).** The default is
 
 **Scope: checkerboard applies to the live-set march only.** Catch-up marches (newly revealed/split quads racing `0→playhead`, or resumes) are **never checkerboarded** — they are background work, not presented until promoted, so there is nothing to reconstruct; skipping their steps would only delay promotion. Checkerboard halves the cost of advancing the *presented, barrier-synced live set*.
 
-**The trigger is playhead advance, not merely camera motion** — checkerboard staleness comes from the playhead moving between frames (`t` vs `t−dt`), which happens during both camera-driven catch-up *and* playback. So:
+**The trigger is playhead advance, not merely camera motion** — checkerboard staleness comes from the playhead moving between frames (`t` vs `t − Δ_sync`), which happens during both camera-driven catch-up *and* playback. So:
 - **Permanent** gates on *playhead advances at all* → covers motion and playback; a no-op at true rest.
 - **Motion-only** gates on *camera motion specifically* → so static playback (the "watching evolution carefully" moment) stays full. This is the *sole* behavioural difference between Permanent and Motion-only: whether static playback checkerboards.
 
@@ -70,9 +70,9 @@ Checkerboard applies **at render resolution**, before the render→display upsca
 The insight that makes "permanent" safe: **a checkerboard-stale pixel is a pixel not computed *yet* this frame — and "yet" becomes "now" the moment there is compute slack.** Checkerboard is therefore a *transient half-frame time-debt*, not a permanent state of the frame, and it **amortises itself to zero whenever the playhead is stationary.**
 
 **Mechanics of the fill-in (cheap — one step, not a re-integration):**
-- While advancing, the fresh half is at `t_now`, the stale half at `t_now − dt`.
-- When the playhead **stops** (rest / pause), march the stale half **one `dt`** to reach `t_now`. Both halves now at `t_now`; promote at the next barrier. Full frame, single playhead, pristine.
-- This is **one `dt` for half the pixels** — tiny, instant at rest, not a march from zero. It reuses the existing catch-up machinery (the *moving fallback* → *promote at a time-sync barrier* pattern, temporal note) at **pixel granularity** — the same code path as quad catch-up after a pan.
+- While advancing, the fresh half is at `t_now`, the stale half at `t_now − Δ_sync`.
+- When the playhead **stops** (rest / pause), march the stale half **one landing** to reach `t_now`. Both halves now at `t_now`; promote at the next barrier. Full frame, single playhead, pristine.
+- This is **one landing for half the pixels** — tiny, instant at rest, not a march from zero. It reuses the existing catch-up machinery (the *moving fallback* → *promote at a time-sync barrier* pattern, temporal note) at **pixel granularity** — the same code path as quad catch-up after a pan.
 
 **Where the fill-in fires:**
 - **At rest** (playhead paused, camera still): stale half catches up → full frame.
@@ -88,9 +88,9 @@ The insight that makes "permanent" safe: **a checkerboard-stale pixel is a pixel
 
 The temporal architecture rests on **never presenting mixed time** — every visible pixel at one `t`, enforced by the barrier (temporal note: "the only thing that reaches the screen is a set known to be at one `t`"). Checkerboard is the **one deliberate, bounded relaxation** of this:
 
-> **Single playhead at every quiescent moment; a bounded one-`dt` half-frame skew only while the playhead advances.** During advance, the screen carries two adjacent times — half at `t`, half at `t − dt`. The skew is **exactly one `dt`** (not unbounded), it exists **only while advancing**, and it **collapses to zero** whenever the playhead stops (§5). At rest, pause, and endpoints the strict single-playhead invariant holds unchanged.
+> **Single playhead at every quiescent moment; a bounded one-landing half-frame skew only while the playhead advances.** During advance, the screen carries two adjacent times — half at `t`, half at `t − Δ_sync`. The skew is **exactly one landing** (not unbounded), it exists **only while advancing**, and it **collapses to zero** whenever the playhead stops (§5). At rest, pause, and endpoints the strict single-playhead invariant holds unchanged.
 
-This is a genuine concession and is named as such. Its justification is threefold: the skew is **bounded** (one `dt`), **imperceptible** while it exists (§7 — the moving eye cannot resolve sub-8-bit-level per-pixel differences), and **self-erasing** at every moment fidelity matters (§5). The `Off` state restores the strict invariant unconditionally for anyone who wants it. Export never relaxes it. This mixed-time is categorically different from the *glitches* the barrier designs out (frozen rectangle in a live field, region snapping forward): those were **unbounded, arbitrary** time mismatches presented as coherent; this is a **uniform, bounded, one-`dt`** skew that is measured-imperceptible and dissolves on cue.
+This is a genuine concession and is named as such. Its justification is threefold: the skew is **bounded** (one landing), **imperceptible** while it exists (§7 — the moving eye cannot resolve sub-8-bit-level per-pixel differences), and **self-erasing** at every moment fidelity matters (§5). The `Off` state restores the strict invariant unconditionally for anyone who wants it. Export never relaxes it. This mixed-time is categorically different from the *glitches* the barrier designs out (frozen rectangle in a live field, region snapping forward): those were **unbounded, arbitrary** time mismatches presented as coherent; this is a **uniform, bounded, one-landing** skew that is measured-imperceptible and dissolves on cue.
 
 ---
 
@@ -98,7 +98,7 @@ This is a genuine concession and is named as such. Its justification is threefol
 
 Tested on a planar-3-body IC velocity slice (softened forces, crude classifier, RGB-as-side-lengths stand-in for the real VMF/OKLAB shape colouring — so treat *magnitudes* as indicative, *structure* as robust). Error = reconstruction difference vs the true frame, converted to **8-bit display levels** (one level = 1/255 per channel; below one level, a pixel is *the same colour on screen*). SSAA-resolved, `E+1 = 8` (High tier), reconstructed (stale) pixels only:
 
-| dt | mean error | mean in 8-bit levels | verdict |
+| skew (proxy `dt`) | mean error | mean in 8-bit levels | verdict |
 |---|---|---|---|
 | 0.02 | 0.0052 | **0.77 level** | below quantisation floor — *literally the same on-screen colour* for the typical pixel |
 | 0.05 | 0.0125 | **1.84 levels** | imperceptible, especially in motion |
@@ -108,7 +108,7 @@ Tested on a planar-3-body IC velocity slice (softened forces, crude classifier, 
 
 **Single-sample (no SSAA) for contrast:** mean error ~0.27 ≈ **~40 levels** — the visible "tearing." **SSAA is the entire difference between unusable and below-the-display-floor.** This is why §2 frames SSAA as the quality mechanism.
 
-**Error scales smoothly with `dt`** (no cliff), which makes a **`dt` ceiling** the clean gate: checkerboard stays comfortably sub-2-levels for `dt ≲ 0.05`. Above that the mean creeps visible. Recommended: **disable (or reduce the checkerboard fraction) when the per-frame playhead advance exceeds ~`0.05`** in the relevant time units — i.e. checkerboard only when one playhead step is small enough that the mean reconstruction error stays ≲ 2 levels. (Exact ceiling is a build-time tune against the real colour mapping and integrator `dt` scaling; the *existence* of a smooth, gateable threshold is the robust finding.)
+**The skew is one landing, `Δ_sync` (1/8 at the default), so this evidence is re-measured at a `Δ_sync` skew.** The proxy rows above put 0.10 already at 3.39 levels, so at the default the proxy predicts a skew above the ~2-level line; TASK-M5-23's measurement on the real render decides whether checkerboard stays on by default at `Δ_sync = 1/8`, or needs a finer `Δ_sync` or the ramp. **Error scales smoothly with the skew** (no cliff), which makes a **`dt` ceiling** the clean gate: checkerboard stays comfortably sub-2-levels for `dt ≲ 0.05`. Above that the mean creeps visible. Recommended: **disable (or reduce the checkerboard fraction) when the per-frame playhead advance exceeds ~`0.05`** in the relevant time units — i.e. checkerboard only when one playhead step is small enough that the mean reconstruction error stays ≲ 2 levels. (Exact ceiling is a build-time tune against the real colour mapping, in landings per frame; the *existence* of a smooth, gateable threshold is the robust finding.)
 
 **Render-scale composition** (§4) and **spread-extrapolation** (§2) both *reduce* error further (upscale blurs seams; extrapolation −69%), so the figures above are the *unaided* SSAA baseline — the floor, not the ceiling, of achievable quality.
 
@@ -116,12 +116,12 @@ Tested on a planar-3-body IC velocity slice (softened forces, crude classifier, 
 
 ## 8. Build-time settles (measure on the real system)
 
-- **The exact `dt` ceiling** — §7's ~0.05 is from the proxy; the real VMF/OKLAB colour mapping could amplify small state differences into more levels (a more sensitive mapping → lower ceiling), and the real integrator's `dt` scaling differs. Confirm where the mean crosses ~2 levels on the real render.
-- **Checkerboard-fraction ramp vs `dt`** — instead of a hard on/off at the ceiling, optionally *ramp* the stale fraction down as `dt` approaches the ceiling (fewer stale pixels when staleness is riskier). Whether a ramp is worth the complexity over a hard gate is a feel call, so it is made at the gate: the task captures both the hard gate and the ramp at the ceiling, and the human chooses at the M5 gate (✱ R-128).
+- **The exact ceiling, in landings per frame** — §7's ~0.05 is from the proxy, below one default landing (0.125); the real VMF/OKLAB colour mapping could amplify small state differences into more levels (a more sensitive mapping → lower ceiling). Measure the error at a one-`Δ_sync` skew on the real render and confirm where the mean crosses ~2 levels.
+- **Checkerboard-fraction ramp vs landings per frame** — instead of a hard on/off at the ceiling, optionally *ramp* the stale fraction down as the advance approaches the ceiling (fewer stale pixels when staleness is riskier). Whether a ramp is worth the complexity over a hard gate is a feel call, so it is made at the gate: the task captures both the hard gate and the ramp at the ceiling, and the human chooses at the M5 gate.
 - **Spread-extrapolation on/off default** — the −69% is real but it costs the rate term; decide whether it is on by default or a further opt-in.
 - **Catch-up granularity at rest** — filling the whole stale half in one frame at rest is the simple policy; if that one-frame catch-up ever costs a visible hitch on weak devices, spread it over 2–3 frames (still sub-perceptual since the playhead is stopped). Measure.
 - **Interaction with the controller's other motion levers** — checkerboard, coarser-refinement-during-motion, and E-reduction-under-motion all fire during motion; confirm they compose without over-degrading. (The arbiter **accounts for** checkerboard's ~2× in its cost model but **never toggles it** — it is a user-owned setting, not an arbiter knob; quality/device note, memory-tiers §5.)
 
 ---
 
-*Checkerboard is a bounded, self-erasing, one-`dt` half-frame time-debt taken on only while the playhead advances, resolved through SSAA to below the 8-bit display floor, dissolved to a full frame at every rest/pause/endpoint, forced off in export, and switchable off entirely. It buys ~2× per-frame compute during motion — a throughput lever for the responsiveness problem, saving no memory (that is the tiers' and render_scale's job). Sharp means true; the skew is imperceptible and never outlives the motion that caused it.*
+*Checkerboard is a bounded, self-erasing, one-landing half-frame time-debt taken on only while the playhead advances, resolved through SSAA to below the 8-bit display floor, dissolved to a full frame at every rest/pause/endpoint, forced off in export, and switchable off entirely. It buys ~2× per-frame compute during motion — a throughput lever for the responsiveness problem, saving no memory (that is the tiers' and render_scale's job). Sharp means true; the skew is imperceptible and never outlives the motion that caused it.*

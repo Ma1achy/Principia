@@ -426,7 +426,7 @@ fn harness_shared_state_heggie_params_round_trip() {
 }
 
 fn heggie_params_round_trip(swap: bool) {
-    let [eta, delta_sync, tiny, predictive_f, step_budget_rate] = distinct(1);
+    let [eta, delta_sync, tiny, predictive_f, step_budget_rate, delta_ref] = distinct(1);
     for (clamp, time) in [
         (true, HeggieTime::Eq20),
         (false, HeggieTime::Eq22),
@@ -444,6 +444,7 @@ fn heggie_params_round_trip(swap: bool) {
             secant_tries: 8,
             bisect_tries: 9,
             time,
+            delta_ref,
         };
         let words = heggie_words(&params);
         every_field(&words, 0..words.len(), swap, |w| {

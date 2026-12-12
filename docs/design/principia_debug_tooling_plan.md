@@ -42,16 +42,16 @@ One view + one test per field. Generated from the ledger, conformed to the paylo
 |---|---|---|
 | `state` (0–2) | six-colour `dbg_cat` categorical palette, **6 states** (escape/bounded/collision/running/sim_failed/decode_failed) — not the outcome palette, which R-77 sets at `state ⊕ detail` grain (R-115) | `sd_state(w)` round-trips 0–5; union legend switches on it; `running`(3) shows in-flight; the three failure/lifecycle states render distinctly |
 | `detail` (3–4) | **legend keyed by state** (escape→body, collision→pair, sim/decode_failed→failure category — the 4-state union, payload §2; blank for running); the keys are the one display function's names, body 1–3 and a pair by its two bodies, never "body 0" or a pair id (R-449; payload §2, "What a person reads") | correct code per state; **the three-colours-bug regression test** — detail is read, not dropped; undefined-when-running handled |
-| `saturated` (5) | boolean overlay | set iff `N_sub == N_max` occurred at some macro-step (sticky; R-86) |
+| `saturated` (5) | boolean overlay | set iff `N_sub == N_max` occurred under `none`, or a regularised floor or entry-cap signal fired (sticky) |
 | `dmin_pair` (6–7) | categorical(3), its legend naming each pair by its two bodies, 1-based (R-449) | round-trips; matches the pair that achieved `d_min` (a latched fact, not the word) |
 | `last_symbol` (8–9) | categorical(4) — the word's final symbol (`a=0, A=1, b=2, B=3`); invalid-styled when the word is empty or truncated | equals the last symbol of `fgw_decode(word)` whenever `sd_last_symbol_valid(fgw_length_raw(word))` — the cache stays coherent with the sidecar word (payload §3) |
 | *reserved* (10–15) | — | decode as zero (payload §2) |
 | `total_substeps_log2` (derived, not a descriptor field) | scalar (log) — cumulative work / complexity | matches `⌊log₂ Σ N_sub⌋` (0 for a total ≤ 1; R-86), derived at read via `countLeadingZeros` from the exact `total_substeps` u32 (payload §2); the *complexity* proxy (not peak — peak was dropped) |
 | `fgw_truncated` (the **length sentinel** `length_raw == 127` in the word buffer's `.w` — NO flag bit; bit 24 is payload, payload §3) | flag view | fires iff a push arrives at length 76 — the length cap is the normative trigger, not numeric overflow (payload §3); word-derived quantities styled invalid once truncated |
-| `t_end_step` / `t_dmin_step` (in `times`, exact u16) | scalar ramp (fraction via the `horizon_steps` uniform) | exact-index round-trip; `t_dmin_step` absolute; **bit-identical CPU/GPU** (parity); dispatch refuses `⌈T/dt_macro⌉ > 65535` (R-86) |
+| `t_end_step` / `t_dmin_step` (in `times`, exact u16 ticks of `dt_step`) | scalar ramp (fraction via the `horizon_steps` uniform) | exact-tick round-trip; `t_dmin_step` absolute; **bit-exact on one device, structural CPU/GPU** (parity contract § "Three kinds of agreement"); the tick stretches past `T = 65.535`, and the 16-bit tick adds no refusal; `T`'s own range is unchanged |
 | `d_min`, `dE_max`, `dLz_max` (f16, packed) | scalar ramp | `unpack2x16float` round-trips within f16 eps; sentinels shown as their literal values on the ramp, never scaled (R-136); `d_min`'s unset value (+inf, bits `0x7C00`, R-271) drawn in the neutral "not yet" grey of `running` samples, not on the ramp and not hatched (R-96, R-280) |
 | **DERIVED views (not descriptor bits):** `orbit_count`/`retrograde` (from `theta`), the **reduced crossing count** (`fgw_reduced_length`, valid iff not truncated) / `enc_XY`/`dominant_pair` (topological word read — symbolic-dynamics contract; v2, since per-pair views are out of v1 — R-125), `ftle = S_final/(step_count·dt)` (partial renorm finalised — payload §5, never plain `S/t`), current drift (`H(r,p)−E_0`) | computed in the fragment from stored state/word | each matches a reference computed the same way; the word-derived tallies use the generator→pair mapping, not a histogram |
-| **live current-substep count** *(live view, not a descriptor bit)* | **animated heatmap of substeps this macro-step** — read off the marching state | the substepper's live effort; close encounters propagate across the manifold in time (Part-5 live views) |
+| **live current-interval step count** *(live view, not a descriptor bit)* | **animated heatmap of steps this interval (`landing.steps`)** — read off the marching state | the substepper's live effort; close encounters propagate across the manifold in time (Part-5 live views) |
 | **whole-word hash** | `dbg_hash(w)` — "is it changing at all" | distinct words → distinct colours | 
 
 `d_min`'s unset value is drawn in the "not yet" style (R-399): the neutral grey of `running` samples with a fine dot
@@ -81,7 +81,7 @@ Regenerated from the ledger's §3.4 rows (R-86); the storage column is the paylo
 |---|---|---|---|
 | `t_end_step` | `times` low u16 (exact) | lin [0,T] via `horizon_steps` | completed-step count at all times, latched at termination (payload §2) |
 | `d_min` | f16, `packed_a` high half | log | > 0; = min over trajectory |
-| `ftle` | derived: `S_final/(step_count·dt_macro)`; NaN whenever `ftle_valid` is false (R-253, R-254) | lin (tier) | ≈0 on Kepler-embedded, large on Burrau |
+| `ftle` | derived: `S_final/(t_end_step·tick)`; NaN whenever `ftle_valid` is false | lin (tier) | ≈0 on Kepler-embedded, large on Burrau |
 | `energy_drift` | derived: `H(r,p) − E_0` | **diverging** | oscillates (symplectic) vs drifts (Euler/RK4) |
 | `diffusion` | derived: `C_ty/C_tt(n)` | lin, an invalid fit (`n < 2`) reads NaN and gets the hatch (R-245) | NaN iff `n < 2`; never scaled |
 | `delta_E_max_abs` | f16, `packed_b` low (`dE_max`) | log | ≥ the final absolute drift (spike-that-recovered) |
@@ -104,7 +104,7 @@ Regenerated from the ledger's §3.4 rows (R-86); the storage column is the paylo
 | `q_mass`, `rho_mag`, `lambda_mag`, `virial_ratio`, `rho_ratio`(log), `rho_angle`(cyclic), `K_0`(lin, [0, ∞)), `V_0`(lin, (−∞, 0]; R-403), `r_min_pair_0`(log) | scalar per scale | = f64 decode values |
 | `E₀` (derived, `K_0 + V_0`) | diverging | = `SimState.E_0` (the energy-agreement cross-check, §G) |
 | **live shape views** `u_mode` | mode 0: `½(n+1)` dir-cosines RGB of current derived `n`; mode 1: running phase `θ̃` cyclic; mode 2: `|n|−1` error | `‖n‖=1` (flat-zero — derived fresh each step); `θ̃` continuous (no 2π jumps); terminal-latched samples frozen |
-| accumulator views | FTLE-running `S/t` (live approx — the finalised read is `S_final/(step_count·dt)`, payload §5); diffusion slope `C_ty/C_tt(n)` (Welford, derived time-moments); drift max-vs-final | accumulator bookkeeping, live |
+| accumulator views | FTLE-running `S/t` (live approx — the finalised read is `S_final/(t_end_step·tick)`, payload §5); diffusion slope `C_ty/C_tt(n)` (Welford, derived time-moments); drift max-vs-final | accumulator bookkeeping, live |
 
 *ICDescriptor views certify the **decoder**, independent of any integration.*
 

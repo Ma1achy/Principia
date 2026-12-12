@@ -174,12 +174,12 @@ finding a nearby periodic solution."*
 a qualitative sanity check, not a quantitative test. The *nearby periodic solution* they found is
 the more useful object.
 
-*30 Oct 2026 (R-649 and the owner's clarification 1 of that ruling; R-650):* SP-1 runs to its own break-up, `t_max`
-between 60 and 65 as a per-test parameter, and the default horizon stays 50 (R-610): running a target at its natural
-horizon is not a default change. It is an anchor smoke test, continuous and blocking, for gross breakage only:
-outcome class, escaper and a coarse `t_end` window (REQ-VAL-034, REQ-VAL-132). Its structural comparison with
-Szebehely & Peters is scored in M9 (REQ-VAL-335). SP-2, the converged reference at `t = 100` and `t = 200`, is the
-second Burrau anchor (REQ-VAL-336).
+SP-1 runs to its own break-up, `t_max` between 61 and 65 as a per-test parameter, and the default horizon stays 50:
+running a target at its natural horizon is not a default change. At 60 the escaper is unbound and receding but under
+ten of the pair's semi-major axes out, so a structural read of binary plus escaper cannot pass there. It is an anchor
+smoke test, continuous and blocking, for gross breakage only: outcome class, escaper and a coarse `t_end` window. Its
+structural comparison with Szebehely & Peters is scored in M9. SP-2, the converged reference at `t = 100` and
+`t = 200`, is the second Burrau anchor.
 
 ### 1.6 Agekyan–Anosova region D — the near-rest starts (R-592)
 

@@ -15,6 +15,8 @@ mod baked_cap_gpu;
 mod branch_read_gpu;
 mod canon_gpu;
 mod chunked_march_gpu;
+mod continuing_march_gpu;
+mod continuing_pins;
 mod cos_half_pi_gpu;
 mod decode_cross_backend;
 mod decode_stage_gpu;

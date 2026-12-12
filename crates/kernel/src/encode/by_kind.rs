@@ -103,7 +103,7 @@ use crate::chart::mixed::{Coordinate, Quantity};
 use crate::chart::warp::AxisWarp;
 use crate::chart::{
     ChartDecode, Constraint, JacobiAc, Latent, MassRatio, MassSimplex, Mixed, ShapeMap,
-    ShapeSphere, ThirdBody,
+    ShapeSphere, SuvakovPlane, ThirdBody,
 };
 use crate::decode::config::{self, Config};
 use crate::decode::descriptor::pi_image;
@@ -861,6 +861,28 @@ where
             Coord::At((x - (w(self.centre[k]) - h)) / (h + h))
         };
         [at(0, a), at(1, c)]
+    }
+}
+
+/// The Šuvakov plane: both axes kind 2 in the momentum block, the outer bodies' velocity `(p₁, p₂)`
+/// ([`crate::chart::suvakov_plane::coords_of`]) through the window's affine map. The held masses, `η = 0`, the position
+/// `(3/2, 0)` and `q̄_ρ = −((2 + m₃)/(1 + m₃))q̄_λ` are [`encode_into`]'s comparison.
+impl<P: Copy> ByKind for SuvakovPlane<P>
+where
+    f64: From<P>,
+{
+    fn coords<S, R>(&self, e: &Encoded<R>) -> [Coord<R>; 2]
+    where
+        S: Selection,
+        R: LinkReal + PayloadReal + From<P>,
+    {
+        let w = <R as From<P>>::from;
+        let v = crate::chart::suvakov_plane::coords_of(&e.canonical.ic);
+        let at = |k: usize| {
+            let h = w(self.half[k]);
+            Coord::At((v[k] - (w(self.centre[k]) - h)) / (h + h))
+        };
+        [at(0), at(1)]
     }
 }
 

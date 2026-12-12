@@ -7,7 +7,7 @@
 - **Size:** ~300 lines
 
 ## Goal
-Checkerboard motion acceleration's compute half: while the playhead advances, only the samples of half the render pixels march each frame — a per-render-pixel mask whose parity flips each frame — and the other half hold their value from t − dt. A pixel's whole bundle (nominal, E copies, every Benettin shadow) shares one phase; the mask is per pixel, never per trajectory. It runs at every E including 0, allocates nothing extra, and keeps every stale `SimState` resident.
+Checkerboard motion acceleration's compute half: while the playhead advances, only the samples of half the render pixels march each frame — a per-render-pixel mask whose parity flips each frame — and the other half hold their value from the previous landing, one `Δ_sync` back. A pixel's whole bundle (nominal, E copies, every Benettin shadow) shares one phase; the mask is per pixel, never per trajectory. It runs at every E including 0, allocates nothing extra, and keeps every stale `SimState` resident.
 
 ## References
 - `docs/contracts/principia_checkerboard_contract.md` § "1. What this is (and what it is NOT)"

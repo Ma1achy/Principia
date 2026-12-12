@@ -28,7 +28,7 @@
 //! **The march** ([`march`]) is Heggie's step control on logH's clock ([`super::heggie`]): registered once at `t = 0`,
 //! `B` and `W` carried across every boundary of the sync grid; the interval clock reset at each interval's start; an
 //! entry `dt/ds` that is not positive or not finite ends the march not finite; each step's size
-//! `min(η·dt_left/d, ds_entry)`, cut by the predictive limit `f·d_min/(v_max·dt/ds)`, then by the landing clamp; the
+//! `min(η·Δ_ref/d, ds_entry)`, cut by the predictive limit `f·d_min/(v_max·dt/ds)`, then by the landing clamp; the
 //! landing with no tolerance, a step past the boundary retaken from its saved state by a secant and then a bisection,
 //! so the state stored at a boundary has the boundary's own clock; the explicit finiteness exit and the step budget
 //! ([`super::az::over_allowance`]), which end the march [`End::NonFinite`] and [`End::Exhausted`] apart. The floor
@@ -58,7 +58,7 @@ use super::az::{
 use super::dt_max::DtMax;
 use super::form::{Flow, Form};
 use super::pairs::LogHMode;
-use super::sync::boundary_of_step;
+use super::sync::{boundary_of_step, delta_sync, eta};
 use super::{Kind, Regularisation};
 use crate::driver::advance::{AdvanceParams, AdvanceReal, Advanced, Cadence, Reached};
 use crate::driver::carried::{Carried, Resume};
@@ -674,10 +674,14 @@ pub fn profile<S: LhStepper>(mode: LogHMode) -> CapabilityProfile {
 /// The values logH's step control reads, each supplied by the caller.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LhParams<R> {
-    /// The step factor `η`.
+    /// The step factor `η`: how accurately the march integrates.
     pub eta: R,
-    /// The sync quantum `Δ_sync`, the interval `dt_left`.
+    /// The sync quantum `Δ_sync`, the interval `dt_left`: where the march lands, read by the landing clamp, the landing
+    /// and the overshoot count.
     pub delta_sync: R,
+    /// The reference quantum `Δ_ref` the step limit `η·Δ_ref/d`, the entry size and the cap hit read
+    /// ([`super::sync::delta_ref`]).
+    pub delta_ref: R,
     /// The floor `TINY`.
     pub tiny: R,
     /// The predictive limit's `f`; the limit is off where it is not positive. The reference records that the limit
@@ -709,13 +713,13 @@ pub struct LhCount<R> {
     pub accepted: u32,
     /// The steps on which the floor acts: the drift denominator below `TINY`, or either denominator not positive.
     pub floored: u32,
-    /// The steps whose per-step size asked for more than the entry cap, `η·dt_left/d > ds_entry`.
+    /// The steps whose per-step size asked for more than the entry cap, `η·Δ_ref/d > ds_entry`.
     pub cap_hits: u32,
     /// The steps whose size the predictive limit cut.
     pub predictive_bound: u32,
     /// The intervals whose entry `dt/ds` was not positive or not finite, which end the march.
     pub non_finite_entries: u32,
-    /// The steps that carried the interval clock past `2·dt_left` with the clamp on.
+    /// The steps that carried the interval clock past `2·Δ_sync` with the clamp on.
     pub overshoots: u32,
     /// The intervals whose landing kept a step short of the boundary, closed by a further clamped step.
     pub closings: u32,
@@ -820,7 +824,7 @@ pub struct LhStepSize<R> {
     pub h: R,
     /// The floor signal: the drift denominator below `TINY`, or either denominator not positive.
     pub floored: bool,
-    /// The entry-cap hit: `η·dt_left/d > ds_entry`.
+    /// The entry-cap hit: `η·Δ_ref/d > ds_entry`.
     pub cap_hit: bool,
     /// Whether the predictive limit cut the size.
     pub by_limit: bool,
@@ -852,7 +856,7 @@ pub fn predictive<R: AzReal>(system: &LhSystem<R>, g: &PairGeom<R>, p: &LhP<R>, 
 }
 
 /// The size of the step from `(q, p)` in an interval whose entry size is `entry` (`driver.rs:365-384`): the floor
-/// signal; `d = dt/ds`, floored; `min(η·dt_left/d, entry)`, a cap hit where the first is the larger; cut by the
+/// signal; `d = dt/ds`, floored; `min(η·Δ_ref/d, entry)`, a cap hit where the first is the larger; cut by the
 /// predictive limit where it is smaller; then, with the clamp on, `min(ds, max(dt_left − t, 0)/d)`, the same `d`.
 #[inline]
 pub fn step_size<R: AzReal>(
@@ -868,7 +872,7 @@ pub fn step_size<R: AzReal>(
     let kick = system.kick_raw(&g);
     let positive = drift > zero && kick > zero;
     let d = system.dt_ds(p);
-    let c0 = params.eta * params.delta_sync / d;
+    let c0 = params.eta * params.delta_ref / d;
     let mut h = least(c0, entry);
     let mut by_limit = false;
     let (lim, on) = predictive(system, &g, p, params.predictive_f);
@@ -1046,7 +1050,7 @@ fn interval<S: LhStepper, R: AzReal, C: Cadence<R>, X: LhWatch<R>>(
                 paused: false,
             };
         }
-        entry = params.eta * dt_left / entry_rate;
+        entry = params.eta * params.delta_ref / entry_rate;
         (q, p) = (q0, p0);
         (kept_q, kept_p) = (q, p);
         stepped = false;
@@ -1336,10 +1340,24 @@ pub fn march_on_work<S: LhStepper, R: AzReal, C: Cadence<R>, X: LhWatch<R>>(
 // ── The occupant seam ──────────────────────────────────────────────────────────────────────────────────────────
 
 /// Where logH's values come from: the occupant's configuration, a type, so that the composed occupant stays a type
-/// (Part 2b). Its values are calibrations, the time mode among them ([`LhParams::mode`]).
+/// (Part 2b). Its values are calibrations, the time mode among them ([`LhParams::mode`]); `Δ_sync` and `η` are the
+/// caller's, at run time.
 pub trait LhConfig {
-    /// The step control's values at `R`.
-    fn params<R: AzReal>() -> LhParams<R>;
+    /// The step control's values at `R` on the sync quantum `delta_sync` at the step factor `eta`.
+    fn params<R: AzReal>(delta_sync: R, eta: R) -> LhParams<R>;
+
+    /// The `Δ_sync` and `η` the occupant seam marches at, which carries neither: the default `Δ_sync` and `η`.
+    #[inline]
+    fn controls<R: AzReal>() -> (R, R) {
+        (delta_sync::<R>(), eta::<R>())
+    }
+
+    /// [`LhConfig::params`] at [`LhConfig::controls`].
+    #[inline]
+    fn seam<R: AzReal>() -> LhParams<R> {
+        let (delta_sync, eta) = Self::controls::<R>();
+        Self::params::<R>(delta_sync, eta)
+    }
 }
 
 /// logH with the values of `C`, in the time mode `C` names.
@@ -1458,7 +1476,7 @@ fn advance_seam_work<C: LhConfig, S: Stepper, R: AdvanceReal, Cd: Cadence<R>>(
     work: u32,
     resume: &mut Resume<R>,
 ) -> (Advanced<R>, Reached, bool) {
-    let values = C::params::<R>();
+    let values = C::seam::<R>();
     let k_now = boundary_of_step(t_now, params.dt_macro, values.delta_sync);
     let k_target = boundary_of_step(t_target, params.dt_macro, values.delta_sync);
     if carried.registered == 0 {
@@ -1521,7 +1539,7 @@ impl<C: LhConfig> Regularisation for LogH<C> {
     /// f32; it is the same at every width.
     #[inline]
     fn profile<S: Stepper>() -> CapabilityProfile {
-        Slot::<S>::pair_profile(C::params::<f32>().mode)
+        Slot::<S>::pair_profile(C::seam::<f32>().mode)
     }
 
     /// The seam's `ADVANCE` with nothing carried: the call registers `state` and marches from it. It is the march

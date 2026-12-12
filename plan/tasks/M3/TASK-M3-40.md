@@ -7,7 +7,7 @@
 - **Size:** ~250 lines, the tests included
 
 ## Goal
-The regularised occupants' sync grid is a fixed quantum of physical time, `Δ_sync`, the same for every run and independent of the horizon and of frame timing. Steps are sized from `Δ_sync`, never from the target a call asks for; the march stops only on a boundary `t = k·Δ_sync`, `ADVANCE` reaching the latest boundary at or before its target; so live march, catch-up and re-boot reach the same state bitwise. `Δ_sync` is a constant of the build, read from the constants register, its value a calibration proposed by TASK-M3-68.
+Every pair's sync grid is a fixed quantum of physical time (`none` marching it as `M = Δ_sync/dt_step` blocks), `Δ_sync`, the same for every run and independent of the horizon and of frame timing. Steps are sized from `Δ_ref`, never from the target a call asks for or from `Δ_sync`; the march stops only on a boundary `t = k·Δ_sync`, each chunk of the one loop ending at the latest landing at or before its target; so live march, catch-up and re-boot reach the same state bitwise. `Δ_sync` is a runtime setting with default 1/8 (TASK-M4-45).
 
 ## References
 - `docs/contracts/principia_integrator_contract.md` § "The sync grid is a fixed quantum of physical time"
@@ -28,4 +28,4 @@ The regularised occupants' sync grid is a fixed quantum of physical time, `Δ_sy
 - The cost and label-flip evidence for `Δ_sync` is prin-rs's `sync_grid_probe` (`docs/incoming/2026-10-21_gap_sweep_integrator/`, a record). The value is proposed by TASK-M3-68 and confirmed at the M3 gate; until then the tests run at the proposal's value and at a second one.
 - The frame loop's side, the live set advancing by whole quanta, is TASK-M5-21's.
 - TASK-M3-08 is scoped to Heggie, registered once at `t = 0`, and the radial collision gate; logH, the seam wiring into `integrate_with` and the visible re-registration count are TASK-M3-75's. This task depends on both.
-- The unregularised macro-step grid is unchanged: `dt_macro`.
+- `none` marches the same grid, as blocks of `dt_step` (TASK-M4-42); there is no separate macro-step grid.

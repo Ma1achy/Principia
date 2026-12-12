@@ -30,6 +30,7 @@ pub mod shaders;
 pub mod side;
 pub mod stain;
 pub mod theme;
+pub mod widgets;
 pub mod windows;
 
 pub mod mock;

@@ -375,6 +375,7 @@ fn hg_params(delta_sync: f64) -> HgParams<f64> {
     HgParams {
         eta: 0.01,
         delta_sync,
+        delta_ref: delta_sync,
         tiny: 1e-300,
         predictive_f: 0.02,
         step_budget_rate: 1e7,
@@ -393,10 +394,18 @@ const DELTA_SYNC: f64 = 0.1;
 struct Tenth;
 
 impl HgConfig for Tenth {
-    fn params<R: AzReal>() -> HgParams<R> {
+    fn controls<R: AzReal>() -> (R, R) {
+        (
+            R::at_width(0.1, 0.1),
+            kernel::regularisation::sync::eta::<R>(),
+        )
+    }
+
+    fn params<R: AzReal>(delta_sync: R, eta: R) -> HgParams<R> {
         HgParams {
-            eta: R::at_width(0.01, 0.01),
-            delta_sync: R::at_width(0.1, 0.1),
+            eta,
+            delta_sync,
+            delta_ref: R::at_width(0.1, 0.1),
             tiny: R::at_width(1e-37, 1e-300),
             predictive_f: R::at_width(0.02, 0.02),
             step_budget_rate: R::at_width(1e7, 1e7),
@@ -413,10 +422,17 @@ impl HgConfig for Tenth {
 type Default10 = DefaultOccupant<Tenth>;
 
 impl AzConfig for Tenth {
-    fn params<R: AzReal>() -> AzParams<R> {
+    fn controls<R: AzReal>() -> (R, R) {
+        (
+            R::at_width(0.1, 0.1),
+            kernel::regularisation::sync::eta::<R>(),
+        )
+    }
+
+    fn params<R: AzReal>(delta_sync: R, eta: R) -> AzParams<R> {
         AzParams {
-            eta: R::at_width(0.01, 0.01),
-            delta_sync: R::at_width(0.1, 0.1),
+            eta,
+            delta_sync,
             tiny: R::at_width(1e-37, 1e-300),
             predictive_f: R::at_width(0.02, 0.02),
             step_budget_rate: R::at_width(1e7, 1e7),
@@ -429,10 +445,18 @@ impl AzConfig for Tenth {
 }
 
 impl LhConfig for Tenth {
-    fn params<R: AzReal>() -> LhParams<R> {
+    fn controls<R: AzReal>() -> (R, R) {
+        (
+            R::at_width(0.1, 0.1),
+            kernel::regularisation::sync::eta::<R>(),
+        )
+    }
+
+    fn params<R: AzReal>(delta_sync: R, eta: R) -> LhParams<R> {
         LhParams {
-            eta: R::at_width(0.01, 0.01),
-            delta_sync: R::at_width(0.1, 0.1),
+            eta,
+            delta_sync,
+            delta_ref: R::at_width(0.1, 0.1),
             tiny: R::at_width(1e-37, 1e-300),
             predictive_f: R::at_width(0.02, 0.02),
             step_budget_rate: R::at_width(1e7, 1e7),
@@ -1120,6 +1144,7 @@ fn lh_params(delta_sync: f64) -> LhParams<f64> {
     LhParams {
         eta: 0.01,
         delta_sync,
+        delta_ref: delta_sync,
         tiny: 1e-300,
         predictive_f: 0.02,
         step_budget_rate: 1e7,

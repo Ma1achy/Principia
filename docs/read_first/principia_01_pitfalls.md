@@ -146,9 +146,8 @@ ESCAPE  <=>  |Δn̂| over a window < tau    AND    E_rel > 0
   mass of the other two: `Δv` and `d` are `b`'s velocity and distance relative to that centre of mass, and `M_pair` is the
   pair's mass (`G = 1`). It uses the **total** mass. An `M_pair`-only form (prin-rs) biases toward escape.
   *4 Nov 2026 (R-670):* at `ε ≠ 0`, `d` reads `√(d² + ε²)` in the potential term only (integrator contract Part 7).
-- **The window:** `|Δn̂|` is taken over 0.4 time units (**provisional**), sampled at macro-step boundaries for
-  unregularised occupants and at sync boundaries for regularised ones (R-95), on the fixed grid `Δ_sync`, the window
-  stated in physical time (R-565).
+- **The window:** `|Δn̂|` is taken over 0.4 time units (**provisional**), sampled at the sync boundaries for
+  every pair, on the fixed grid `Δ_sync`, the window stated in physical time.
 - **The escaper** is the body with `E_rel > 0` and the largest separation from the other two: its distance `d` to their
   centre of mass, the same `d` as in `E_rel` (R-61).
 - **To re-measure:** precision, recall and the `tau` gap were measured before `E_rel` was fixed. Re-validate them with
@@ -534,3 +533,21 @@ unchanged, bit for bit, because IEEE's `atan2` reads neither zero's sign when `y
   its test passes, so a future compiler fold shows up as a red test.
 - **A sign error masked by a later symmetry step is still an error.** When a fold, mirror or gauge is
   removed, re-run every cross-backend check it sat downstream of.
+
+---
+
+## 12. A VALUE RECOMPUTED AT A RESUME ROUNDS AT A DIFFERENT SITE
+
+The Windows Vulkan run (NVIDIA) stored `_nhat_lag_1` one float low against the CPU's. Replaying the first sample's
+shape map on the CPU with each candidate showed the cause: **no choice of which sums of products a driver fuses
+reproduces the word, and a `sqrt` one float low reproduces it for every choice.** WGSL gives `sqrt` a few ulp, so a
+driver's root is not the CPU's. Separately, fusing alone moves the map's words on 190, 138 and 106 of 256 samples
+(words 27, 28, 29), so a root fix alone would not have held.
+
+**The rule: chunked equals whole, on one device.** A float that a chunk's re-entry recomputes from stored words, and
+the whole march formed at another site, is the same bits only if the two sites compile the same arithmetic: a multiply
+that feeds an add may be fused at one site and not at another, and `sqrt`, `/` and `fma` have ulp bounds. So a
+value carried across a chunk boundary is either stored, or recomputed by the one function the whole march calls at the
+same point of the loop (chunks end only at landings, so the per-landing consumers run at the same site either way).
+Guard 2 (whole equals chunked, compacted equals uncompacted, exact on Metal under the shipped math mode) is the test.
+Across backends the bits are not required to match the CPU's; the three-arm test judges them on the picture.

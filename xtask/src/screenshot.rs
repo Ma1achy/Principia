@@ -214,6 +214,18 @@ pub enum GuiStep {
     InspectorFitLarge,
     /// The Inspector's pane 1 at 10⁻⁴ times the size.
     InspectorFitSmall,
+    /// The Inspector's canonical pane as bodies with momentum arrows.
+    InspectorPane2Bodies,
+    /// The Inspector's canonical pane as the shape sphere.
+    InspectorPane2Sphere,
+    /// The Inspector's gauge ghost held after step 1, translate.
+    InspectorGhostStage1,
+    /// The gauge ghost held after step 2, boost.
+    InspectorGhostStage2,
+    /// The gauge ghost held after step 3, rotate.
+    InspectorGhostStage3,
+    /// The gauge ghost held after step 4, scale: the representative.
+    InspectorGhostStage4,
 }
 
 impl GuiStep {
@@ -257,6 +269,12 @@ impl GuiStep {
             GuiStep::InspectorPane1 => "inspector_pane1",
             GuiStep::InspectorFitLarge => "inspector_fit_large",
             GuiStep::InspectorFitSmall => "inspector_fit_small",
+            GuiStep::InspectorPane2Bodies => "inspector_pane2_bodies",
+            GuiStep::InspectorPane2Sphere => "inspector_pane2_sphere",
+            GuiStep::InspectorGhostStage1 => "inspector_ghost_stage1",
+            GuiStep::InspectorGhostStage2 => "inspector_ghost_stage2",
+            GuiStep::InspectorGhostStage3 => "inspector_ghost_stage3",
+            GuiStep::InspectorGhostStage4 => "inspector_ghost_stage4",
         }
     }
 }

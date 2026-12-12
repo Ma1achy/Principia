@@ -93,6 +93,7 @@ fn values<R: AzReal>(mode: LogHMode) -> LhParams<R> {
     LhParams {
         eta: R::at_width(0.01, 0.01),
         delta_sync: R::at_width(0.125, 0.125),
+        delta_ref: R::at_width(0.125, 0.125),
         tiny: R::at_width(1e-37, 1e-300),
         predictive_f: R::at_width(0.02, 0.02),
         step_budget_rate: R::at_width(1e7, 1e7),
@@ -108,8 +109,12 @@ fn values<R: AzReal>(mode: LogHMode) -> LhParams<R> {
 struct Values<const TTL: bool>;
 
 impl<const TTL: bool> LhConfig for Values<TTL> {
-    fn params<R: AzReal>() -> LhParams<R> {
-        values(mode_of(TTL))
+    fn params<R: AzReal>(delta_sync: R, eta: R) -> LhParams<R> {
+        LhParams {
+            eta,
+            delta_sync,
+            ..values(mode_of(TTL))
+        }
     }
 }
 
@@ -117,8 +122,10 @@ impl<const TTL: bool> LhConfig for Values<TTL> {
 struct Spent<const TTL: bool>;
 
 impl<const TTL: bool> LhConfig for Spent<TTL> {
-    fn params<R: AzReal>() -> LhParams<R> {
+    fn params<R: AzReal>(delta_sync: R, eta: R) -> LhParams<R> {
         LhParams {
+            eta,
+            delta_sync,
             n_min: 4,
             step_budget_rate: R::default(),
             ..values(mode_of(TTL))
@@ -136,8 +143,10 @@ const TIGHT_STEPS: u32 = 1000;
 struct Tight<const TTL: bool>;
 
 impl<const TTL: bool> LhConfig for Tight<TTL> {
-    fn params<R: AzReal>() -> LhParams<R> {
+    fn params<R: AzReal>(delta_sync: R, eta: R) -> LhParams<R> {
         LhParams {
+            eta,
+            delta_sync,
             n_min: TIGHT_STEPS,
             step_budget_rate: R::default(),
             ..values(mode_of(TTL))
@@ -152,8 +161,10 @@ impl<const TTL: bool> LhConfig for Tight<TTL> {
 struct Loose<const TTL: bool>;
 
 impl<const TTL: bool> LhConfig for Loose<TTL> {
-    fn params<R: AzReal>() -> LhParams<R> {
+    fn params<R: AzReal>(delta_sync: R, eta: R) -> LhParams<R> {
         LhParams {
+            eta,
+            delta_sync,
             clamp: false,
             secant_tries: 0,
             bisect_tries: 0,
@@ -180,7 +191,7 @@ impl Defined for Rk4 {
 
 /// The pair's name at `R`: "logH × KDK (f64)", "logH-TTL × RK4 (f32)".
 fn name<S: Defined, C: LhConfig, R: P>() -> String {
-    let mode = match C::params::<R>().mode {
+    let mode = match C::seam::<R>().mode {
         LogHMode::LogH => "logH",
         LogHMode::Ttl => "logH-TTL",
     };
@@ -255,7 +266,7 @@ fn direct_from<S: Defined, C: LhConfig, R: P>(s: &State<R>, k: u32) -> (LhAdvanc
     let out = lh::march::<S, R, Counting, ExplicitTest>(
         s,
         k,
-        &C::params(),
+        &C::seam(),
         &mut cadence,
         &mut ExplicitTest,
     );

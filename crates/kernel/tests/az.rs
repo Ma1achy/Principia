@@ -134,8 +134,12 @@ fn params<R: AzReal>() -> AzParams<R> {
 struct TestConfig;
 
 impl AzConfig for TestConfig {
-    fn params<R: AzReal>() -> AzParams<R> {
-        params()
+    fn params<R: AzReal>(delta_sync: R, eta: R) -> AzParams<R> {
+        AzParams {
+            eta,
+            delta_sync,
+            ..params()
+        }
     }
 }
 
@@ -2590,7 +2594,10 @@ fn replay() -> (State<f64>, u32, Welford<f64>) {
         );
         s = out.state;
         steps += out.substeps;
-        w = w.update(welford::y(s.r, s.m, n_0), k + 1, 1.0 / 16.0);
+        // A landing every second macro-step (`Δ_sync = 2·dt_macro`): the sample there, its count the landings.
+        if (k + 1).is_multiple_of(2) {
+            w = w.update(welford::y(s.r, s.m, n_0), k.div_ceil(2), 1.0 / 8.0);
+        }
     }
     (s, steps, w)
 }
@@ -2622,7 +2629,7 @@ fn check_completes(run: WrapperRun<f64, Counting>) {
     assert_eq!(
         (out.mean_y.to_bits(), out.C_ty.to_bits()),
         (w.mean_y.to_bits(), w.c_ty.to_bits()),
-        "the diffusion takes one sample per completed macro-step: {} {} against {} {}",
+        "the diffusion takes one sample per landing: {} {} against {} {}",
         out.mean_y,
         out.C_ty,
         w.mean_y,
@@ -2656,8 +2663,10 @@ negative_control!(
 struct Spent;
 
 impl AzConfig for Spent {
-    fn params<R: AzReal>() -> AzParams<R> {
+    fn params<R: AzReal>(delta_sync: R, eta: R) -> AzParams<R> {
         let mut p = params::<R>();
+        p.delta_sync = delta_sync;
+        p.eta = eta;
         p.n_min = 4;
         p.step_budget_rate = R::default();
         p
@@ -3020,12 +3029,16 @@ fn check_done_on_target(boundaries: u32, reach: Reach, run: WrapperRun<f64, Done
         (1, STATE_RUNNING),
         "the macro-step is completed"
     );
-    let y = welford::y(free.state.r, s.m, shape(s.r, s.m));
-    assert_eq!(
-        (got.mean_y.to_bits(), got.C_ty.to_bits()),
-        (y.to_bits(), 0f64.to_bits()),
-        "its Welford sample is taken on the landing state"
-    );
+    // Welford samples at landings: one macro-step of several landings holds the last one's state alone, so the
+    // sample is checked where the macro-step is one landing.
+    if boundaries == 1 {
+        let y = welford::y(free.state.r, s.m, shape(s.r, s.m));
+        assert_eq!(
+            (got.mean_y.to_bits(), got.C_ty.to_bits()),
+            (y.to_bits(), 0f64.to_bits()),
+            "its Welford sample is taken on the landing state"
+        );
+    }
 }
 
 #[test]
@@ -4007,10 +4020,10 @@ mod occupant_spec {
     struct Cfg;
 
     impl AzConfig for Cfg {
-        fn params<R: AzReal>() -> AzParams<R> {
+        fn params<R: AzReal>(delta_sync: R, eta: R) -> AzParams<R> {
             AzParams {
-                eta: R::at_width(0.01, 0.01),
-                delta_sync: R::at_width(0.125, 0.125),
+                eta,
+                delta_sync,
                 tiny: R::at_width(1e-37, 1e-300),
                 predictive_f: R::at_width(0.02, 0.02),
                 step_budget_rate: R::at_width(1e7, 1e7),

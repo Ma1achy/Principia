@@ -71,6 +71,7 @@ pub struct SimState {
     pub budget_exhausted: bool,
     pub floor_hits: u32,
     pub cap_hits: u32,
+    pub interval_capped: bool,
     pub dE_reg_final: f32,
     pub dE_reg_max: f32,
     pub closure_min: f32,
@@ -96,7 +97,63 @@ pub struct SimState {
     pub n: [f32; 3],
 }
 
-/// The renormalisations completed by step `n`, `n / n_renorm` under the uniform schedule (payload §5); none when
+/// The compiled-in sync quantum `Δ_sync` = 0.125, the landing spacing of `n_land`, the Welford samples and the
+/// renormalisations.
+pub const SYNC_QUANTUM: f32 = 0.125;
+
+/// The ticks in one landing interval where `Δ_sync/τ` is a whole number, to within `Δ_sync/65536`, else 0: the
+/// integer form of the tick rule (docs/design/principia_one_march.md, "Event times keep 0.001 resolution"). The float
+/// is clamped before the cast.
+#[inline]
+pub fn ticks_per_landing(delta: f32, tau: f32) -> u32 {
+    let r = Float::floor(delta / tau + 0.5);
+    let m = Float::min(Float::max(r, 0.0), 65535.0) as u32;
+    let whole =
+        Float::abs(m as f32 * tau - delta) <= delta * (1.0 / 65536.0) && m >= 1 && r <= 65535.0;
+    if whole {
+        m
+    } else {
+        0
+    }
+}
+
+/// The tick of landing `k`, `⌈kΔ_sync/τ⌉`: `k·M` where `M = Δ_sync/τ` is whole ([`ticks_per_landing`]), else the
+/// ceiling, clamped before the cast.
+#[inline]
+pub fn landing_tick(k: u32, delta: f32, tau: f32) -> u32 {
+    let m = ticks_per_landing(delta, tau);
+    if m > 0 {
+        k * m
+    } else {
+        let x = Float::ceil(k as f32 * delta / tau);
+        Float::min(Float::max(x, 0.0), 4_294_967_040.0) as u32
+    }
+}
+
+/// The landings completed by the tick `t`, `n_land = ⌊t·τ/Δ_sync⌋`: the largest `k` whose [`landing_tick`] is at most
+/// `t`. The float estimate is corrected against [`landing_tick`] itself, so the writer's ticks read back exactly.
+#[inline]
+pub fn landings(t: u32, delta: f32, tau: f32) -> u32 {
+    let m = ticks_per_landing(delta, tau);
+    if let Some(n) = t.checked_div(m) {
+        n
+    } else {
+        let x = Float::floor(t as f32 * tau / delta);
+        let est = Float::min(Float::max(x, 0.0), 65535.0) as u32;
+        let up = if landing_tick(est + 1, delta, tau) <= t {
+            est + 1
+        } else {
+            est
+        };
+        if up > 0 && landing_tick(up, delta, tau) > t {
+            up - 1
+        } else {
+            up
+        }
+    }
+}
+
+/// The renormalisations completed by landing `n`, `n / n_renorm` under the uniform schedule (payload §5); none when
 /// `n_renorm` is 0.
 #[inline]
 pub fn completed_renorms(n: u32, n_renorm: u32) -> u32 {
@@ -390,11 +447,12 @@ pub fn sim_state_from_ftle(
     params: &ReadParams,
 ) -> SimState {
     let n = tm_t_end_step(s.times);
+    let n_land = landings(n, SYNC_QUANTUM, params.dt_macro);
     let ftle_ok = ftle_valid(
         s.packed_a,
         true,
         n,
-        completed_renorms(n, params.n_renorm),
+        completed_renorms(n_land, params.n_renorm),
         s.S,
     );
     let delta = benettin_delta(s.r, s.p, s.r_sh, s.p_sh);
@@ -425,6 +483,7 @@ pub fn sim_state_from_ftle(
         budget_exhausted: bb_budget_exhausted(s.budget_bits),
         floor_hits: bb_floor_hits(s.budget_bits),
         cap_hits: bb_cap_hits(s.budget_bits),
+        interval_capped: bb_interval_capped(s.budget_bits),
         dE_reg_final: dr_dE_reg_final(s.dE_reg),
         dE_reg_max: dr_dE_reg_max(s.dE_reg),
         closure_min: s.closure_min,
@@ -433,8 +492,8 @@ pub fn sim_state_from_ftle(
         word: if has_word { word } else { FGW_UNBOUND },
         ftle: ftle(s.S, delta, params.delta_0, n, params.dt_macro, ftle_ok),
         ftle_valid: ftle_ok,
-        diffusion: diffusion_slope(s.C_ty, n, params.dt_macro),
-        diffusion_slope_valid: diffusion_slope_valid(n),
+        diffusion: diffusion_slope(s.C_ty, n_land, SYNC_QUANTUM),
+        diffusion_slope_valid: diffusion_slope_valid(n_land),
         total_substeps_log2: total_substeps_log2(s.total_substeps),
         t_end_fraction: tm_t_end_fraction(s.times, params.horizon_steps),
         t_dmin_fraction: tm_t_dmin_fraction(s.times, params.horizon_steps),
@@ -471,11 +530,12 @@ pub fn sim_state_from_base(
     params: &ReadParams,
 ) -> SimState {
     let n = tm_t_end_step(s.times);
+    let n_land = landings(n, SYNC_QUANTUM, params.dt_macro);
     let ftle_ok = ftle_valid(
         s.packed_a,
         false,
         n,
-        completed_renorms(n, params.n_renorm),
+        completed_renorms(n_land, params.n_renorm),
         s.S,
     );
     SimState {
@@ -505,6 +565,7 @@ pub fn sim_state_from_base(
         budget_exhausted: bb_budget_exhausted(s.budget_bits),
         floor_hits: bb_floor_hits(s.budget_bits),
         cap_hits: bb_cap_hits(s.budget_bits),
+        interval_capped: bb_interval_capped(s.budget_bits),
         dE_reg_final: dr_dE_reg_final(s.dE_reg),
         dE_reg_max: dr_dE_reg_max(s.dE_reg),
         closure_min: s.closure_min,
@@ -513,8 +574,8 @@ pub fn sim_state_from_base(
         word: if has_word { word } else { FGW_UNBOUND },
         ftle: canonical_nan(),
         ftle_valid: ftle_ok,
-        diffusion: diffusion_slope(s.C_ty, n, params.dt_macro),
-        diffusion_slope_valid: diffusion_slope_valid(n),
+        diffusion: diffusion_slope(s.C_ty, n_land, SYNC_QUANTUM),
+        diffusion_slope_valid: diffusion_slope_valid(n_land),
         total_substeps_log2: total_substeps_log2(s.total_substeps),
         t_end_fraction: tm_t_end_fraction(s.times, params.horizon_steps),
         t_dmin_fraction: tm_t_dmin_fraction(s.times, params.horizon_steps),

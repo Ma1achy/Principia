@@ -193,6 +193,7 @@ fn constants_file(chart: &[Param], tunables: &[Tunable]) -> String {
     s.push_str(&sinc());
     s.push_str(&u32_range());
     s.push_str(&shape_readout());
+    s.push_str(&exact_root());
     s.push_str(&coll_floor());
     s.push_str(&chazy());
     s.push_str(&sync_grid());
@@ -204,13 +205,24 @@ fn constants_file(chart: &[Param], tunables: &[Tunable]) -> String {
 /// which `kernel::regularisation::sync` reads at the march's width. Not hashed: it decides which state a run reaches,
 /// never what a stored bit means; the engine carries it on the sim key.
 fn sync_grid() -> String {
-    use crate::constants::DELTA_SYNC;
+    use crate::constants::{DELTA_SYNC, DISPATCH_CHUNK_SUBSTEPS, DT_MACRO_FLOOR};
     format!(
         "\n/// The register's `delta_sync` = {v:?}: the sync quantum `Δ_sync`, the regularised occupants' sync grid\n\
          /// `t = k·Δ_sync`, the same for every run (integrator_contract Part 2a; provisional until M3).\n\
          pub const DELTA_SYNC: f64 = {lit};\n",
         v = DELTA_SYNC.number(),
         lit = literal(DELTA_SYNC.number(), "f64"),
+    ) + &format!(
+        "\n/// The register's `dt_macro_floor` = {d:?}: `none`'s step `dt_step` and the unstretched tick `τ` the event times\n\
+         /// are stored in (docs/design/principia_one_march.md, \"Event times keep 0.001 resolution\").\n\
+         pub const DT_STEP: f64 = {dlit};\n\
+         \n/// The register's `dispatch_chunk_substeps` = {c}: the steps one sync interval may take before its cap: it\n\
+         /// lands with one step to the boundary, or ends exhausted (docs/design/principia_one_march.md, \"Chunks end only\n\
+         /// at landings\").\n\
+         pub const DISPATCH_CHUNK_SUBSTEPS: u32 = {c};\n",
+        d = DT_MACRO_FLOOR.number(),
+        dlit = literal(DT_MACRO_FLOOR.number(), "f64"),
+        c = DISPATCH_CHUNK_SUBSTEPS.number() as u32,
     )
 }
 
@@ -389,6 +401,22 @@ fn sinc() -> String {
         a = series[0],
         b = series[1],
         c = series[2],
+    )
+}
+
+/// The floats a backend's f32 `sqrt` may be off the correctly rounded one, the register's `exact_root_start_floats`,
+/// which `kernel::exact` sizes its integer corrections by. Not a chart constant, and not hashed.
+fn exact_root() -> String {
+    use crate::constants::EXACT_ROOT_START_FLOATS;
+    let floats = EXACT_ROOT_START_FLOATS.number();
+    assert!(
+        floats.fract() == 0.0 && (1.0..=64.0).contains(&floats),
+        "exact_root_start_floats = {floats:?} is not a small count"
+    );
+    format!(
+        "\n/// The register's `exact_root_start_floats`: how many floats a backend's f32 `sqrt` may be off the correctly\n\
+         /// rounded root, which `kernel::exact::root` corrects (gpu_determinism_note, \"The discipline\").\n\
+         pub const EXACT_ROOT_START_FLOATS: u32 = {floats};\n"
     )
 }
 

@@ -7,7 +7,7 @@
 - **Size:** ~500 lines
 
 ## Goal
-The label writer: `state` holds escape / bounded / collision / running / sim_failed / decode_failed, mutually exclusive, with no timeout state (reaching T is `bounded`) and no MAX_SUBSTEPS terminal — the `N_max` cap advances under-resolved with `saturated` set, identically on both pipelines. Precedence: sim_failed first, then the earlier event in time with a same-time tie to collision, triple ejection as a detail of escape. `detail` is written with `state` as the union keyed by it. On termination the sample latches: `done` is set and the production loop ends, the state stops advancing, accumulators freeze (the derived FTLE, S_final/(step_count·dt_macro) with the partial renorm interval finalised from the shadow's δ at the firing step, is frozen at t_esc), `t_end_step` is latched at the firing step. The post-escape march never touches the payload.
+The label writer: `state` holds escape / bounded / collision / running / sim_failed / decode_failed, mutually exclusive, with no timeout state (reaching T is `bounded`) and no MAX_SUBSTEPS terminal — the `N_max` cap advances under-resolved with `saturated` set, identically on both pipelines. Precedence: sim_failed first, then the earlier event in time with a same-time tie to collision, triple ejection as a detail of escape. `detail` is written with `state` as the union keyed by it. On termination the sample latches: `done` is set and the production loop ends, the state stops advancing, accumulators freeze (the derived FTLE, S_final/(t_end_step·tick) with the partial renorm interval finalised from the shadow's δ at the firing step, is frozen at t_esc), `t_end_step` is latched at the firing step. The post-escape march never touches the payload.
 
 ## References
 - `docs/contracts/principia_canonical_spec.md` § "9. The load-bearing invariants (the walls — the primary comparison checklist)"
@@ -21,12 +21,12 @@ The label writer: `state` holds escape / bounded / collision / running / sim_fai
 - `docs/read_first/principia_01_pitfalls.md` § "2.4 Should it terminate?"
 - `docs/contracts/principia_integrator_contract.md` § "Part 1 — The shape: a swappable `step()` slot inside a fixed wrapper"
 - `docs/design/principia_dd_integrator.md` § "6. Deferred / flagged"
-- `docs/contracts/principia_parity_contract.md` § "Tier L — exact, no tolerance (the bulk of the suite)"
+- `docs/contracts/principia_parity_contract.md` § "Tier L — exact on one device and on the CPU, reported across backends (the bulk of the suite)"
 - `docs/contracts/principia_integrator_contract.md` § "Part 6 — Three boundaries stated honestly (deferred work lands here)"
 - `docs/design/principia_dd_simstate_payload.md` § "`sample_descriptor` (low 16 bits of `packed_a`) — 10 used, rest reserved"
 - `docs/design/principia_dd_generation_root.md` § "3.1 `sample_descriptor` (u32)"
 - `docs/contracts/principia_render_contract.md` § "Part 1 — The payload (render input)"
-- `docs/design/principia_dd_integrator.md` § "3.7 The shape readout and winding (live, per macro-step — lockstep, ratified)"
+- `docs/design/principia_dd_integrator.md` § "3.7 The shape readout and winding (live, per landing)"
 - `docs/design/principia_dd_generation_root.md` § "3.5 The live-state block (replaces the checkpoint array — lockstep, ratified)"
 - `docs/design/principia_dd_generation_root.md` § "3.4 `SimState` scalars — with presentation metadata"
 - `docs/design/principia_dd_simstate_payload.md` § "5. Derived — computed at read, NOT stored"
@@ -49,10 +49,10 @@ The label writer: `state` holds escape / bounded / collision / running / sim_fai
 - `cargo test -p kernel detail_union` — for each state, pack/unpack each detail code and assert the decoded meaning.
 - Review (code): no `timeout` or `survived_horizon` state exists; the horizon T is part of the sim key.
 - `cargo test -p kernel t_end_step_counter` — property test: running and terminal states, t_end_step equals the step counter (latched at the escape firing step); t_dmin_step equals the argmin step.
-- `cargo test -p kernel escape_freezes_accumulators` — on a fixture escaper at the FTLE tier, its escape firing off a renorm boundary, after at least one completed renorm (else the derived FTLE reads NaN) and with the partial interval's growth log(δ_current/δ₀) at the firing step clearly nonzero: the production loop ends at the firing step; S advances while the sample runs; state, t_end_step, S and the other accumulators and latches are unchanged by later dispatches; and the derived FTLE (S_final/(step_count·dt_macro), the partial renorm interval finalised from the shadow's δ at the firing step, TASK-M3-14's shadow) is frozen at t_esc; control: a plain S/t variant, the partial interval left unfinalised, fails (the harness byte-identity arm is TASK-M3-33's).
+- `cargo test -p kernel escape_freezes_accumulators` — on a fixture escaper at the FTLE tier, its escape firing off a renorm boundary, after at least one completed renorm (else the derived FTLE reads NaN) and with the partial interval's growth log(δ_current/δ₀) at the firing step clearly nonzero: the production loop ends at the firing step; S advances while the sample runs; state, t_end_step, S and the other accumulators and latches are unchanged by later dispatches; and the derived FTLE (S_final/(t_end_step·tick), the partial renorm interval finalised from the shadow's δ at the firing step, TASK-M3-14's shadow) is frozen at t_esc; control: a plain S/t variant, the partial interval left unfinalised, fails (the harness byte-identity arm is TASK-M3-33's).
 
 ## Notes
 - In production `done` is set when escape fires; the §2.4 checks run only in `crates/validation` on the harness's own state (TASK-M3-33).
 - Regularisation is v1: there is no KS state representation; saturated regions continuing to their outcome stays tested by `nmax_cap_continues` and `totality_labels`. A regularised copy that runs out of its step budget is undetermined, not a label (TASK-M3-41).
-- The CPU and GPU taking the same capped step is not tested in M3; M4 covers it.
-- TASK-M3-14, the Benettin FTLE shadow, stays in Depends on, and `escape_freezes_accumulators` asserts the derived-FTLE arm here, on TASK-M3-14's shadow, in the S_final/(step_count·dt_macro) form. The fixture escaper fires off a renorm boundary, after at least one completed renorm (else the derived FTLE reads NaN), with the partial interval's growth clearly nonzero, so the plain S/t control can fail.
+- The CPU and GPU taking the same capped step is not tested in M3; M4 covers it structurally (TASK-M4-47).
+- TASK-M3-14, the Benettin FTLE shadow, stays in Depends on, and `escape_freezes_accumulators` asserts the derived-FTLE arm here, on TASK-M3-14's shadow, in the S_final/(t_end_step·tick) form, `n_land` the landings completed. The fixture escaper fires off a renorm boundary, after at least one completed renorm (else the derived FTLE reads NaN), with the partial interval's growth clearly nonzero, so the plain S/t control can fail.

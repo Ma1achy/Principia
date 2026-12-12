@@ -38,3 +38,5 @@ control, off against off, reports exactly zero.
   exact. Only its control asserts: off against off is exactly zero.
 - PIT-10: a per-step fork count is not a trajectory result; the outcome-class fractions are the survey-level view
   (parity contract §5).
+- TASK-M4-48 renames the bench and gate to `math-mode` and `math-mode-error`, adds the CPU f64 arm and records the
+  error in the run header, as the shipped math mode becomes the default.

@@ -79,6 +79,7 @@ pub fn hg_conditions<R: Width>(eta: f64, delta_sync: f64, time: HeggieTime) -> H
     HgParams {
         eta: c.eta,
         delta_sync: c.delta_sync,
+        delta_ref: c.delta_sync,
         tiny: c.tiny,
         predictive_f: c.predictive_f,
         step_budget_rate: c.step_budget_rate,

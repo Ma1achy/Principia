@@ -12,6 +12,10 @@
 //!
 //! The equator is `η = 0`, every collinear start. An Euler label is the index of the middle body, as the masses row
 //! (m₀ : m₁ : m₂) numbers the bodies.
+//!
+//! **The Šuvakov plane** ([`suvakov_requests`]) has its own: the markers of its preset (the rest start, a triple collision,
+//! and at equal masses the three orbits printed in Šuvakov & Dmitrašinović 2013), each at its velocity `(p₁, p₂)` of the
+//! plane, and the quarter circle `|p| = r` that bounds the region of negative energy, on the same two toggles.
 
 use eframe::egui::Rect;
 use engine::contract::sim_config::SimConfig;
@@ -179,7 +183,7 @@ pub fn requests(
     span: [f64; 4],
 ) -> Vec<Request> {
     let Some(m) = engine::outcome_presets::masses_of(sim) else {
-        return Vec::new();
+        return suvakov_requests(library, sim, (landmarks_on, equator_on), clip, span);
     };
     let mut out = Vec::new();
     if equator_on {
@@ -218,6 +222,67 @@ pub fn requests(
             out.extend(marker_requests(
                 library,
                 to_screen(sim, l.at, clip, span),
+                l.name,
+                clip,
+            ));
+        }
+    }
+    out
+}
+
+/// The label of the edge of the Šuvakov plane's bound region.
+pub const BOUND_EDGE_LABEL: &str = "E = 0";
+
+/// The points the bound edge is drawn through: a quarter circle in 96 chords.
+const EDGE_CHORDS: usize = 96;
+
+/// The requests of the Šuvakov plane's markers and bound edge over the figure `clip` showing `span`: each landmark a
+/// marker with its name, the bound edge `|p| = r` a dashed arc, labelled a fifth of the way along. None on another chart.
+pub fn suvakov_requests(
+    library: &Library,
+    sim: &SimConfig,
+    (landmarks_on, edge_on): (bool, bool),
+    clip: Rect,
+    span: [f64; 4],
+) -> Vec<Request> {
+    use engine::chart_authoring::suvakov::SuvakovPreset;
+    let Some(m3) = engine::outcome_presets::suvakov_m3_of(sim) else {
+        return Vec::new();
+    };
+    let preset = SuvakovPreset { m3 };
+    let mut out = Vec::new();
+    if edge_on {
+        let r = preset.radius();
+        let arc: Vec<Pt> = (0..=EDGE_CHORDS)
+            .map(|k| {
+                let a = core::f64::consts::FRAC_PI_2 * k as f64 / EDGE_CHORDS as f64;
+                to_screen(sim, [r * libm::cos(a), r * libm::sin(a)], clip, span)
+            })
+            .collect();
+        if let (Some(style), Some(label)) = (
+            library.resolve(&LineRef::named(DASHED_SECONDARY)),
+            label_style(library),
+        ) {
+            let at = arc[EDGE_CHORDS / 5];
+            out.push(Request {
+                line: Polyline::open(arc),
+                style: style.clone(),
+                label: None,
+                text: None,
+            });
+            out.push(label_over(
+                &label,
+                [at[0] + 6.0, at[1] - 7.0],
+                None,
+                Some(BOUND_EDGE_LABEL.to_owned()),
+            ));
+        }
+    }
+    if landmarks_on {
+        for l in preset.landmarks() {
+            out.extend(marker_requests(
+                library,
+                to_screen(sim, l.p, clip, span),
                 l.name,
                 clip,
             ));

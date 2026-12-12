@@ -702,17 +702,21 @@ negative_control!(
     })
 );
 
-/// The finalised FTLE in f64 from the stored f32 values, `S_final/(n · dt)` with `S_final = S + ln(δ/δ₀)` (payload
-/// §5), and the f32 read's bound against it, `crates/kernel/tests/derived.rs`'s `ftle_bound`,
-/// `U·(32 + 8·|L| + 10·|S_final|)/(n·dt)`; `None` where `ftle_valid` is false: a failed state, `n = 0` or no completed
-/// renormalisation (payload §6; R-253, R-254).
+/// The ticks of one landing at the scenes' tick 0.001 and `Δ_sync` = 1/8: a tick `t` has completed `t / 125` landings
+/// (docs/design/principia_one_march.md, "Event times keep 0.001 resolution").
+const TICKS_PER_LANDING: u32 = 125;
+
+/// The finalised FTLE in f64 from the stored f32 values, `S_final/(n · τ)` with `S_final = S + ln(δ/δ₀)` and `n` the
+/// tick (payload §5), and the f32 read's bound against it, `crates/kernel/tests/derived.rs`'s `ftle_bound`,
+/// `U·(32 + 8·|L| + 10·|S_final|)/(n·τ)`; `None` where `ftle_valid` is false: a failed state, `n = 0` or no completed
+/// renormalisation, `(n / 125) / n_renorm = 0` (payload §6).
 fn ftle_reference(s: &Scene, i: u32) -> Option<(f64, f64)> {
     let st = s.set.simstate(i);
     let read = s.read(i);
     let failed = read.state >= 4;
     let n = read.t_end_step;
     let c = &s.context;
-    if failed || n == 0 || n / c.n_renorm == 0 {
+    if failed || n == 0 || n / TICKS_PER_LANDING / c.n_renorm == 0 {
         return None;
     }
     let sq = |a: &[[f32; 2]; 3], b: &[[f32; 2]; 3]| -> f64 {
@@ -1400,11 +1404,11 @@ mod derived_views {
     /// `crates/kernel/tests/derived.rs`'s drift tolerance: 1e-6 relative to `|K| + |V| + |E_0|`.
     const DRIFT_TOL: f64 = 1e-6;
 
-    /// The scene context's `dt_macro` as the fragment reads it, an f32, its `δ₀` and renormalisation interval
-    /// (`validation::golden_scene`'s `context`).
-    const DT: f64 = 0.01f32 as f64;
+    /// The scene context's tick `dt_macro` as the fragment reads it, an f32, its `δ₀` and renormalisation interval in
+    /// landings (`validation::golden_scene`'s `context`).
+    const DT: f64 = 0.001f32 as f64;
     const DELTA_0: f64 = 1e-6;
-    const N_RENORM: u32 = 16;
+    const N_RENORM: u32 = 2;
 
     const TWO_PI: f64 = std::f64::consts::TAU;
 
@@ -1920,21 +1924,22 @@ mod derived_views {
         check_reduced(|q| ((q.iter().copied().take(76).collect()), q.len() > 76))
     );
 
-    /// The ftle cases: `(n, S, δ/δ₀, failed)`.
+    /// The ftle cases: `(n, S, δ/δ₀, failed)`, `n` the tick: from the first renormalisation, at tick 250, on; one
+    /// landing and the last tick before the first renormalisation, invalid.
     const FTLE_CASES: [(u32, f32, f32, bool); 9] = [
-        (16, 0.5, 3.0, false),
-        (30, 1.2, 0.7, false),
-        (100, 2.4, 40.0, false),
-        (999, 6.0, 1.0, false),
-        (17, -0.3, 2.5, false),
+        (250, 0.5, 3.0, false),
+        (400, 1.2, 0.7, false),
+        (1000, 2.4, 40.0, false),
+        (9990, 6.0, 1.0, false),
+        (260, -0.3, 2.5, false),
         (0, 0.0, 1.0, false),
-        (10, 0.2, 2.0, false),
-        (15, 0.2, 2.0, false),
-        (64, 1.0, 2.0, true),
+        (125, 0.2, 2.0, false),
+        (249, 0.2, 2.0, false),
+        (800, 1.0, 2.0, true),
     ];
 
-    /// `ftle = S_final/(n·dt)`, `S_final = S + ln(δ/δ₀)`, valid iff not failed, `n > 0` and `n/16 > 0` (payload §5, §6),
-    /// against its view's value, within `derived.rs`'s `ftle_bound`; NaN and the hatch otherwise.
+    /// `ftle = S_final/(n·τ)`, `S_final = S + ln(δ/δ₀)`, valid iff not failed, `n > 0` and `(n/125)/2 > 0` (payload §5,
+    /// §6), against its view's value, within `derived.rs`'s `ftle_bound`; NaN and the hatch otherwise.
     fn check_ftle(finalise: bool) {
         let h = gpu();
         let fill = |c: Colouring| {
@@ -1971,7 +1976,7 @@ mod derived_views {
                 .sum();
             let l = (d2.sqrt() / DELTA_0).ln();
             let got = red(&sp, &ip, i);
-            let valid = !failed && n > 0 && n / N_RENORM > 0;
+            let valid = !failed && n > 0 && n / super::TICKS_PER_LANDING / N_RENORM > 0;
             if !valid {
                 assert!(
                     got.is_nan(),

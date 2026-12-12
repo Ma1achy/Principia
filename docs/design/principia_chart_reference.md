@@ -1788,8 +1788,8 @@ needs physics review (R-407 clause 3).
 `ε = 0`, `L_z`, `L²E` and Hill's distance at frozen masses, Routh's `γ`. Conserved, approximate (labelled
 `approximate`): the inner and outer elements `a, e, ω`, the periapsis ratio, the distance from Mardling–Aarseth,
 Donnison's pairs, `v_∞/v_crit`, `b/b_max` and the parabolic `(q/a, apsidal angle)`. Unclassified, so a definition
-requirement and no axis: the isosceles families with matched velocities, the orientation `u`, BHH's `(a, c; L)` and
-Mikkola–Hietarinta's `(R, θ)`. Every other row of § 6.1 and § 6.2 is a state function. `I`, `R` and `ℓ` are state
+requirement and no axis: the isosceles families with matched velocities, the orientation `u` and BHH's `(a, c; L)`.
+Mikkola–Hietarinta's `R_MH` and `θ_MH` are state functions at `t = 0`. Every other row of § 6.1 and § 6.2 is a state function. `I`, `R` and `ℓ` are state
 functions fixed at `t = 0` by the gauge and not conserved. At `ε ≠ 0` the `E` axis is the Newtonian energy, which
 softened dynamics doesn't conserve (R-791). No row with an inverse reads a trajectory functional.
 
@@ -1859,7 +1859,8 @@ its domain at `a_in ≤ 0` or `e_out ≥ 1`), the distance from Mardling–Aarse
 the homology radius outside D (row `homology radius R_H`). Aliases: `K_rot` of `L_z`, `K_dil` of `h`, `Ψ` at `t = 0` of `∠p_λ`, the hierarchy ratio `ρ₂` of
 `‖λ‖/‖ρ‖`, the homology radius in D of `r₁₂/r₀₁`, the McGehee-type coordinates of the shape arc and `h`. Definition
 requirements (R-72), no axis until written: the isosceles families with matched velocities, the elliptic Lagrange
-`(e, γ)` preset's start, Donnison's pairs, BHH's `(a, c; L)` and Mikkola–Hietarinta's `(R, θ)`.
+`(e, γ)` preset's start, Donnison's pairs and BHH's `(a, c; L)`. Mikkola–Hietarinta's `(R, θ)` is the pair `R_MH`,
+`θ_MH`, each with a closed inverse.
 
 ### 6.3 Warps and pair maps
 
@@ -2069,3 +2070,20 @@ is the seam.
 
 A copy that straddles a seam is flagged and kept, its spread read as `seam-contaminated`, and the seam masked from the
 refinement criterion (`principia_dd_refinement_policy.md` § 1, § 6).
+
+### 6.8 The Šuvakov plane `(p₁, p₂)`
+
+Šuvakov & Dmitrašinović, Phys. Rev. Lett. 110, 114301 (2013), Table I caption: bodies at `(−1, 0)`, `(0, 0)`, `(1, 0)`,
+the outer two of mass 1 and velocity `v = (p₁, p₂)`; at equal masses the middle body's velocity is `−2v`. The middle
+body is body 1. At a middle mass `m₃` the one choice that keeps `P = 0` is `−2v/m₃` (`2v + m₃w = 0`); the centre of mass
+stays at the origin and `L_z = 0` at every `m₃`.
+
+The plane sits inside the third-body plane (§ 6.6): bodies 0 and 1 give `ρ = (1, 0)`, and body 2 is at
+`(ξ, η) = (3/2, 0)` for every `m₃`. The Jacobi momenta are `p_λ = v` and `p_ρ = −((2 + m₃)/(1 + m₃))v`, scaled by
+`κ^{3/2}`, `κ = 1/(2 + m₃)`, in the unit-mass gauge; the shared canonicalisation then rescales by `√ℓ`. The inverse reads
+the point back and refuses a state off `(3/2, 0)` or off the `p_ρ` relation.
+
+The window is the quadrant `[0, r]²` with `r² = (½ + 2m₃)/(1 + 2/m₃)`, the bound disc's radius (`E < 0`); `(−p₁, −p₂)`
+is time reversal and `(p₁, −p₂)` the `y`-mirror, so a quadrant is the whole picture. All four edges are affine, the
+formula continuing, and each pixel is its own system. Landmarks are the rest start at the origin (a triple collision) and,
+at equal masses, the three orbits printed in Table I.

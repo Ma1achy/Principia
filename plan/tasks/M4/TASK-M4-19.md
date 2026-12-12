@@ -7,7 +7,7 @@
 - **Size:** ~300 lines
 
 ## Goal
-The first measurements of the kernel the corpus leaves to the build. The march kernel is profiled at production dispatch granularity to confirm whether it is bandwidth- or arithmetic/occupancy/register-bound and whether it spills. N = 8 vs N = 16 is measured on a WebGPU target and recorded, with workgroup limits measured from the adapter rather than quoted; a validation check asserts N² ≤ `maxComputeInvocationsPerWorkgroup` for every N the tiers can select. One constant for the quad thread count lives in the shared source, and the docs that state it agree.
+The first measurements of the kernel the corpus leaves to the build. The march kernel is profiled at production dispatch granularity to confirm whether it is bandwidth- or arithmetic/occupancy/register-bound and whether it spills. N = 8 vs N = 16 is measured on a WebGPU target and recorded, with workgroup limits measured from the adapter rather than quoted; a validation check asserts N² ≤ `maxComputeInvocationsPerWorkgroup` for every N the tiers can select. One constant for the quad thread count lives in the shared source, and the docs that state it agree. The bottleneck and spill measurement is folded into the one march's register and spill work (`docs/design/principia_one_march.md` § "Register and spill work"): it profiles each per-pair module after TASK-M4-43, not the survey's one module.
 
 ## References
 - `docs/design/principia_dd_simstate_payload.md` § "3. The word buffer — `free_group_word`"
@@ -25,7 +25,7 @@ The first measurements of the kernel the corpus leaves to the build. The march k
 - `crates/kernel`: the single quad-thread-count constant; doc edits conforming systems_architecture §5.5, memory_tiers §4, the scheduler and lowering contracts and the quality device note, with the "Removed lines" note.
 
 ## Acceptance tests
-- `cargo xtask bench march-bottleneck` — the march kernel profiled at production dispatch granularity; bound type and spill counts recorded.
+- `cargo xtask bench march-bottleneck` — each per-pair march module profiled at production dispatch granularity; bound type, spill counts and loop-header phi counts recorded.
 - `cargo xtask bench quad-n` — N = 8 vs N = 16 profiled on a WebGPU target and the result recorded; `cargo test -p engine workgroup_limits` asserts N² ≤ `maxComputeInvocationsPerWorkgroup` (measured) for every tier and Custom value.
 - `cargo test -p kernel quad_thread_constant` plus perf review — one constant for the quad thread count in the shared source; all docs/config reference it.
 - `cargo test -p engine tier_n_cap` — Ultra and Extreme have N = 16 (N² = 256); proposal: their E and render scale with evidence (the N = 8 vs 16 benchmark, the memory estimator), reviewer-checked, confirmed by the human at the M4 gate.

@@ -902,7 +902,7 @@ negative_control!(
 /// The f64 march of the f32 regularised state `(q, p)` at boundary `b`, under the f32 run's frozen `h` widened, one sync
 /// interval on: its relative positions at `b + 1`, `None` where it did not land.
 fn restart_qp(system: &HgSystem<f32>, q: &HgQ<f32>, p: &HgP<f32>, b: u32) -> Option<[[f64; 2]; 3]> {
-    let params = FieldHeggie::params::<f64>();
+    let params = FieldHeggie::seam::<f64>();
     let sys = HgSystem::new(
         system.m.map(Into::into),
         system.h.into(),
@@ -1575,7 +1575,7 @@ negative_control!(
 /// Reading B's one-interval reference: the f64 march registered from the f32 image `s` at boundary `b`, one interval
 /// on: its relative positions `|qᵢ|` at `b + 1`.
 fn restart_image(s: &State<f32>, b: u32) -> Option<[f64; 3]> {
-    let params = FieldHeggie::params::<f64>();
+    let params = FieldHeggie::seam::<f64>();
     let s = widen_state(s);
     let reg = register(&s, params.tiny, params.time);
     let from = HgStanding {
@@ -1891,7 +1891,7 @@ fn check_widened(ic: &Ic<f32>, used: &Ic<f64>) {
 fn closure_outcomes_f32_against_f64_by_gap() {
     let (samples, radius) = view();
     let p32 = heggie_params();
-    let p64 = FieldHeggie::params::<f64>();
+    let p64 = FieldHeggie::seam::<f64>();
     let rows = parallel(samples.len(), |n| {
         let s = &samples[n];
         if !marched(s, radius) {
@@ -1970,7 +1970,7 @@ negative_control!(
 fn closure_field_before_and_after() {
     let (samples, radius) = view();
     let p32 = heggie_params();
-    let p64 = FieldHeggie::params::<f64>();
+    let p64 = FieldHeggie::seam::<f64>();
     let rows = parallel(samples.len(), |n| {
         let s = &samples[n];
         if !marched(s, radius) {

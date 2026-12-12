@@ -43,10 +43,11 @@ const RESOLUTION: f64 = 1.0 / 512.0;
 struct Field;
 
 impl HgConfig for Field {
-    fn params<R: AzReal>() -> HgParams<R> {
+    fn params<R: AzReal>(delta_sync: R, eta: R) -> HgParams<R> {
         HgParams {
-            eta: R::at_width(0.01, 0.01),
-            delta_sync: R::at_width(0.125, 0.125),
+            eta,
+            delta_sync,
+            delta_ref: R::at_width(0.125, 0.125),
             tiny: R::at_width(1e-37, 1e-300),
             predictive_f: R::at_width(0.02, 0.02),
             step_budget_rate: R::at_width(1e7, 1e7),
@@ -449,11 +450,11 @@ negative_control!(
 struct Every;
 
 impl kernel::regularisation::az::AzConfig for Every {
-    fn params<R: AzReal>() -> kernel::regularisation::az::AzParams<R> {
-        let v = <Field as HgConfig>::params::<R>();
+    fn params<R: AzReal>(delta_sync: R, eta: R) -> kernel::regularisation::az::AzParams<R> {
+        let v = <Field as HgConfig>::params::<R>(delta_sync, eta);
         kernel::regularisation::az::AzParams {
-            eta: v.eta,
-            delta_sync: v.delta_sync,
+            eta,
+            delta_sync,
             tiny: v.tiny,
             predictive_f: v.predictive_f,
             step_budget_rate: v.step_budget_rate,
@@ -466,11 +467,12 @@ impl kernel::regularisation::az::AzConfig for Every {
 }
 
 impl kernel::regularisation::logh::LhConfig for Every {
-    fn params<R: AzReal>() -> kernel::regularisation::logh::LhParams<R> {
-        let v = <Field as HgConfig>::params::<R>();
+    fn params<R: AzReal>(delta_sync: R, eta: R) -> kernel::regularisation::logh::LhParams<R> {
+        let v = <Field as HgConfig>::params::<R>(delta_sync, eta);
         kernel::regularisation::logh::LhParams {
-            eta: v.eta,
-            delta_sync: v.delta_sync,
+            eta,
+            delta_sync,
+            delta_ref: v.delta_ref,
             tiny: v.tiny,
             predictive_f: v.predictive_f,
             step_budget_rate: v.step_budget_rate,

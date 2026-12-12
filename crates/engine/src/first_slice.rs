@@ -33,7 +33,7 @@
 //!
 //! **Domain** (pitfalls §10): a decode and a march from its record, the chart and the window held fixed.
 
-use kernel::chart::{InvariantLE, Latent, MassSimplex, ShapeSphere, ThirdBody};
+use kernel::chart::{InvariantLE, Latent, MassSimplex, ShapeSphere, SuvakovPlane, ThirdBody};
 use kernel::decode::Ic;
 use kernel::detect::collision::CollisionRadius;
 use kernel::detect::escape_rule::DefaultRule;
@@ -44,7 +44,8 @@ use kernel::payload::{sd_detail, sd_state, tm_t_end_step, SimStateBase};
 use kernel::regularisation::pairs::DefaultOccupant;
 use kernel::stage::decode::{
     ic_words, sample_with, write_ic, DecodeOut, DecodeVariant, InvariantLEDefaults, LatentDefaults,
-    MassSimplexDefaults, ShapeSphereDefaults, ThirdBodyDefaults, UniformChart,
+    MassSimplexDefaults, ShapeSphereDefaults, SuvakovPlaneDefaults, ThirdBodyDefaults,
+    UniformChart,
 };
 
 use crate::compute::ComputeError;
@@ -178,6 +179,16 @@ impl SliceChart for ShapeSphere<f32> {
     const NAME: &'static str = "shape-sphere-exponential";
 }
 
+impl SliceChart for SuvakovPlane<f32> {
+    type Variant = SuvakovPlaneDefaults;
+    const NAME: &'static str = "suvakov-plane";
+
+    fn id(&self) -> ChartId {
+        ChartId::suvakov_plane(f64::from(self.m3))
+            .expect("a Šuvakov-plane chart held with a positive, finite middle mass")
+    }
+}
+
 /// The third-body plane at rest. A quad's window is the one window on `(ξ, η)`, so the chart's own must be the
 /// identity (centre and half `½`, [`crate::field::chart::third_body`]): two windows would compose.
 impl SliceChart for ThirdBody<f32> {
@@ -308,13 +319,24 @@ pub struct MarchKey {
 
 /// The march key of `sim`: its horizon and its escape group's stop option, every other field Part 3's default. The one
 /// place a `SimConfig`'s stop option becomes the engine's `SimUniforms::stop_on_escape`.
+///
+/// Under `none` the key's `Δ_sync` and `N_max` must make whole blocks within the interval step cap
+/// ([`crate::dispatch::validate::check_none_interval`]).
 pub fn uniforms_for(sim: &SimConfig) -> Result<MarchKey, DispatchError> {
-    march_key(&SimUniforms {
+    let key = SimUniforms {
         t_horizon: sim.horizon.t,
         dt_macro: dt_macro_for(sim.horizon.t),
         stop_on_escape: sim.escape.stop_on_escape,
         ..SimUniforms::default()
-    })
+    };
+    if sim.integrator.regularisation == crate::contract::sim_config::Regularisation::None {
+        crate::dispatch::validate::check_none_interval(
+            key.delta_sync,
+            ledger::constants::DT_MACRO_FLOOR.number(),
+            key.n_max,
+        )?;
+    }
+    march_key(&key)
 }
 
 /// The sim key with horizon `t` and every other field Part 3's default, `dt_macro` the horizon's (R-132), as dispatch

@@ -40,7 +40,6 @@ pub use engine::precision::MarchKey64;
 use kernel::detect::collision::CollisionRadius;
 use kernel::regularisation::az::AzReal;
 use kernel::regularisation::heggie::{HgConfig, HgParams, DEFAULT_TIME};
-use kernel::regularisation::sync::delta_sync;
 
 /// The benchmark collision radius, proposed: `0`, no collision terminal (integrator contract Part 7's "refuse to
 /// regularise" end, under a regularised occupant, which integrates the encounters through).
@@ -154,10 +153,11 @@ pub fn latent_sim_key(z: [f64; 8]) -> SimConfig {
 pub struct FieldHeggie;
 
 impl HgConfig for FieldHeggie {
-    fn params<R: AzReal>() -> HgParams<R> {
+    fn params<R: AzReal>(delta_sync: R, eta: R) -> HgParams<R> {
         HgParams {
-            eta: R::at_width(0.01, 0.01),
-            delta_sync: delta_sync(),
+            eta,
+            delta_sync,
+            delta_ref: kernel::regularisation::sync::delta_ref(),
             tiny: R::at_width(1e-37, 1e-300),
             predictive_f: R::at_width(0.02, 0.02),
             step_budget_rate: R::at_width(4e4, 4e4),

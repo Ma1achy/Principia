@@ -17,6 +17,7 @@ pub mod driver;
 #[cfg(not(target_arch = "spirv"))]
 pub mod dual;
 pub mod encode;
+pub mod exact;
 pub mod generated;
 pub mod occupant;
 pub mod payload;

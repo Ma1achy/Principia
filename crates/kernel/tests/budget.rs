@@ -71,6 +71,7 @@ fn values<R: AzReal>(rate: f64, n_min: u32) -> HgParams<R> {
     HgParams {
         eta: R::at_width(0.01, 0.01),
         delta_sync: R::at_width(0.125, 0.125),
+        delta_ref: R::at_width(0.125, 0.125),
         tiny: R::at_width(1e-37, 1e-300),
         predictive_f: R::at_width(0.02, 0.02),
         step_budget_rate: R::at_width(rate as f32, rate),
@@ -86,8 +87,12 @@ fn values<R: AzReal>(rate: f64, n_min: u32) -> HgParams<R> {
 struct Loose;
 
 impl HgConfig for Loose {
-    fn params<R: AzReal>() -> HgParams<R> {
-        values(1e7, 100_000_000)
+    fn params<R: AzReal>(delta_sync: R, eta: R) -> HgParams<R> {
+        HgParams {
+            eta,
+            delta_sync,
+            ..values(1e7, 100_000_000)
+        }
     }
 }
 
@@ -101,8 +106,12 @@ const TIGHT_STEPS: u32 = 1000;
 struct Tight;
 
 impl HgConfig for Tight {
-    fn params<R: AzReal>() -> HgParams<R> {
-        values(0.0, TIGHT_STEPS)
+    fn params<R: AzReal>(delta_sync: R, eta: R) -> HgParams<R> {
+        HgParams {
+            eta,
+            delta_sync,
+            ..values(0.0, TIGHT_STEPS)
+        }
     }
 }
 
@@ -412,8 +421,12 @@ const RATED_RATE: f64 = 2000.0;
 struct Rated;
 
 impl HgConfig for Rated {
-    fn params<R: AzReal>() -> HgParams<R> {
-        values(RATED_RATE, RATED_N_MIN)
+    fn params<R: AzReal>(delta_sync: R, eta: R) -> HgParams<R> {
+        HgParams {
+            eta,
+            delta_sync,
+            ..values(RATED_RATE, RATED_N_MIN)
+        }
     }
 }
 
@@ -432,8 +445,12 @@ struct FloorAlone;
 
 #[cfg(feature = "controls")]
 impl HgConfig for FloorAlone {
-    fn params<R: AzReal>() -> HgParams<R> {
-        values(0.0, RATED_N_MIN)
+    fn params<R: AzReal>(delta_sync: R, eta: R) -> HgParams<R> {
+        HgParams {
+            eta,
+            delta_sync,
+            ..values(0.0, RATED_N_MIN)
+        }
     }
 }
 
@@ -836,6 +853,7 @@ fn logh_ends(n_min: u32, at: u32) -> (End, u32) {
     let params = LhParams {
         eta: v.eta,
         delta_sync: v.delta_sync,
+        delta_ref: v.delta_ref,
         tiny: v.tiny,
         predictive_f: v.predictive_f,
         step_budget_rate: v.step_budget_rate,

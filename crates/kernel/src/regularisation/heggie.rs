@@ -18,10 +18,10 @@
 //!
 //! **The step control** ([`march`]), Part 2b's: the interval `dt_left = Δ_sync` with the interval clock reset at its
 //! start; an entry `dt/dτ` that is not positive or not finite ends the march not finite; each step's size
-//! `min(η·dt_left/d, dτ_entry)`, `d` the floored `dt/dτ`, cut by the predictive limit `f·d_min/(v_max·dt/dτ)` on the
+//! `min(η·Δ_ref/d, dτ_entry)`, `d` the floored `dt/dτ`, `Δ_ref` the reference quantum, cut by the predictive limit `f·d_min/(v_max·dt/dτ)` on the
 //! relative velocities of Heggie's Eq. 7, then by the landing clamp; one step of the stepper; the landing; the explicit
 //! finiteness exit and the step budget ([`super::az::over_allowance`]). The floor signal (`dt/dτ < TINY`, `S < TINY`
-//! under Eq. 22, or any `Rᵢ < TINY`) and the entry-cap hit (`η·dt_left/d > dτ_entry`) are counted, non-terminal
+//! under Eq. 22, or any `Rᵢ < TINY`) and the entry-cap hit (`η·Δ_ref/d > dτ_entry`) are counted, non-terminal
 //! signals (Part 6). Each step's physical increment is fed to `dt_max` ([`super::dt_max`]).
 //!
 //! **The landing** (Part 2b, Heggie's step 8): no landing tolerance. A step that
@@ -50,7 +50,7 @@ use super::az::reached;
 use super::dt_max::DtMax;
 use super::form::Flow;
 use super::pairs::HeggieTime;
-use super::sync::boundary_of_step;
+use super::sync::{boundary_of_step, delta_sync, eta};
 use super::{Kind, Regularisation};
 use crate::driver::advance::{AdvanceParams, AdvanceReal, Advanced, Cadence, Reached};
 use crate::driver::carried::{Carried, Resume};
@@ -685,10 +685,14 @@ pub fn profile<S: HgStepper>() -> CapabilityProfile {
 /// The values Heggie's step control reads (integrator_contract Part 2b, Part 3), each supplied by the caller.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct HgParams<R> {
-    /// The step factor `η` (a calibration).
+    /// The step factor `η`: how accurately the march integrates.
     pub eta: R,
-    /// The sync quantum `Δ_sync`, the interval `dt_left` (a calibration).
+    /// The sync quantum `Δ_sync`, the interval `dt_left`: where the march lands, read by the landing clamp, the landing
+    /// and the overshoot count.
     pub delta_sync: R,
+    /// The reference quantum `Δ_ref` the step limit `η·Δ_ref/d`, the entry size and the cap hit read
+    /// ([`super::sync::delta_ref`]).
+    pub delta_ref: R,
     /// The floor `TINY` (Part 3, Part 6; a calibration).
     pub tiny: R,
     /// The predictive limit's `f` (callers use 0.02); the limit is off where it is not positive.
@@ -721,13 +725,13 @@ pub struct HgCount<R> {
     pub accepted: u32,
     /// The steps on which the floor acts: `dt/dτ < TINY`, `S < TINY` under Eq. 22, or any `Rᵢ < TINY` (Part 6).
     pub floored: u32,
-    /// The steps whose per-step size asked for more than the entry cap, `η·dt_left/d > dτ_entry` (Part 6).
+    /// The steps whose per-step size asked for more than the entry cap, `η·Δ_ref/d > dτ_entry` (Part 6).
     pub cap_hits: u32,
     /// The steps whose size the predictive limit cut.
     pub predictive_bound: u32,
     /// The intervals whose entry `dt/dτ` was not positive or not finite, which end the march.
     pub non_finite_entries: u32,
-    /// The steps that carried the interval clock past `2·dt_left` with the clamp on.
+    /// The steps that carried the interval clock past `2·Δ_sync` with the clamp on.
     pub overshoots: u32,
     /// The intervals whose landing kept a step short of the boundary, so that the march closed them with a further
     /// clamped step (Part 2b, Heggie's step 8).
@@ -836,7 +840,7 @@ pub struct HgStepSize<R> {
     pub h: R,
     /// The floor signal: `dt/dτ < TINY`, `S < TINY` under Eq. 22, or any `Rᵢ < TINY`.
     pub floored: bool,
-    /// The entry-cap hit: `η·dt_left/d > dτ_entry`.
+    /// The entry-cap hit: `η·Δ_ref/d > dτ_entry`.
     pub cap_hit: bool,
     /// Whether the predictive limit cut the size.
     pub by_limit: bool,
@@ -861,7 +865,7 @@ pub fn predictive<R: AzReal>(system: &HgSystem<R>, q: &HgQ<R>, p: &HgP<R>, f: R)
 }
 
 /// The size of the step from `(q, p)` in an interval whose entry size is `entry` (Part 2b, step 5): the floor signal;
-/// `d = max(dt/dτ, TINY)`; `min(η·dt_left/d, entry)`, a cap hit where the first is the larger; cut by the predictive
+/// `d = max(dt/dτ, TINY)`; `min(η·Δ_ref/d, entry)`, a cap hit where the first is the larger; cut by the predictive
 /// limit where it is smaller; then, with the clamp on, `min(dτ, max(dt_left − t, 0)/d)`.
 #[inline]
 pub fn step_size<R: AzReal>(
@@ -893,7 +897,7 @@ pub fn step_size_in<R: AzReal>(
     // `Rᵢ < TINY` does.
     let floored_signal = dt_dtau < tiny || r[0] < tiny || r[1] < tiny || r[2] < tiny;
     let d = floored(dt_dtau, tiny);
-    let c0 = params.eta * params.delta_sync / d;
+    let c0 = params.eta * params.delta_ref / d;
     let mut h = if per_step { least(c0, entry) } else { entry };
     let mut by_limit = false;
     let (lim, on) = predictive(system, q, p, params.predictive_f);
@@ -1066,7 +1070,7 @@ fn interval<S: HgStepper, R: AzReal, C: Cadence<R>, X: HgWatch<R>>(
                 paused: false,
             };
         }
-        entry = params.eta * dt_left / entry_rate;
+        entry = params.eta * params.delta_ref / entry_rate;
         (q, p) = (q0, p0);
         (kept_q, kept_p) = (q, p);
         stepped = false;
@@ -1361,10 +1365,23 @@ pub fn march_on_work<S: HgStepper, R: AzReal, C: Cadence<R>, X: HgWatch<R>>(
 
 /// Where Heggie's values come from: the occupant's configuration, a type, so that the composed occupant stays a type
 /// (Part 2b). Its values are calibrations (the module's note), the time transformation among them ([`DEFAULT_TIME`]
-/// the default's, Eq. 20 selectable).
+/// the default's, Eq. 20 selectable); `Δ_sync` and `η` are the caller's, at run time.
 pub trait HgConfig {
-    /// The step control's values at `R`.
-    fn params<R: AzReal>() -> HgParams<R>;
+    /// The step control's values at `R` on the sync quantum `delta_sync` at the step factor `eta`.
+    fn params<R: AzReal>(delta_sync: R, eta: R) -> HgParams<R>;
+
+    /// The `Δ_sync` and `η` the occupant seam marches at, which carries neither: the default `Δ_sync` and `η`.
+    #[inline]
+    fn controls<R: AzReal>() -> (R, R) {
+        (delta_sync::<R>(), eta::<R>())
+    }
+
+    /// [`HgConfig::params`] at [`HgConfig::controls`].
+    #[inline]
+    fn seam<R: AzReal>() -> HgParams<R> {
+        let (delta_sync, eta) = Self::controls::<R>();
+        Self::params::<R>(delta_sync, eta)
+    }
 }
 
 /// Heggie with the values of `C`.
@@ -1458,7 +1475,7 @@ fn advance_seam_work<C: HgConfig, S: Stepper, R: AdvanceReal, Cd: Cadence<R>>(
     work: u32,
     resume: &mut Resume<R>,
 ) -> (Advanced<R>, Reached, bool) {
-    let values = C::params::<R>();
+    let values = C::seam::<R>();
     let k_now = boundary_of_step(t_now, params.dt_macro, values.delta_sync);
     let k_target = boundary_of_step(t_target, params.dt_macro, values.delta_sync);
     if carried.registered == 0 {

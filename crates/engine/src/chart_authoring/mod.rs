@@ -16,11 +16,14 @@ pub mod fixed_k;
 pub mod jacobi_ac;
 pub mod lowering;
 pub mod mass_ratio;
+pub mod mikkola_hietarinta;
 pub mod native;
 pub mod presets;
 pub mod region_d;
 pub mod registry;
 pub mod scattering;
+pub mod suvakov;
+pub mod symmetry;
 pub mod validate;
 pub mod virial;
 

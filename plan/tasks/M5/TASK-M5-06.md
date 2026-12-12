@@ -8,11 +8,11 @@
 
 ## Goal
 The two keys and the cache key exist as typed values. The sim key holds chart id + params, the slice plane
-(z₀'s out-of-plane part, span{q₁, q₂}, in-plane orientation), warps, link ids, occupant, T / dt / thresholds, the tier's
+(z₀'s out-of-plane part, span{q₁, q₂}, in-plane orientation), warps, link ids, occupant, T / Δ_sync / η / dt_step / thresholds, the math mode, the tier's
 sim-key components (N, FTLE, word) and the schema; the render key holds the stain graph, node params, overlays and
 palette/compaction; the playhead, in-plane pan and zoom, the lock and E are in neither. Cache identity is
 `(chart id + params, slice plane) + QuadID`; the compatibility signature carries chart/decode version, link ids,
-occupant + config (incl. `owns_time_mapping`), T, tier flags, thresholds, `copy_index` for a copy (the nominal's excluding
+occupant + config (incl. `owns_time_mapping`), T, Δ_sync, η, dt_step, the math mode, the backend and the adapter, driver and module identity, taken from TASK-M4-49, its one owner, tier flags, thresholds, `copy_index` for a copy (the nominal's excluding
 E) and the ledger content hash; lookup requires identity and signature match. v1 has no IC-keyed lookup.
 
 ## References
@@ -40,6 +40,7 @@ E) and the ledger content hash; lookup requires identity and signature match. v1
 - `cargo test -p engine signature_occupant` — change only the occupant (or the regularisation) -> compatibility hash changes -> payload re-integrated.
 - `cargo test -p engine stale_schema` — flip one bit offset → hash and signature change; the cache test serves zero stale-schema payloads.
 - Review checklist (code) — no IC-keyed lookup in v1.
+- `cargo test -p engine signature_device` — the same view computed on two adapters, drivers or modules gives two signatures; control: a signature without the device identity serves one device's payload to the other.
 - `cargo test -p engine sim_key_link_params` — two views differing only in a link parameter (e.g. `μ_max`) never share a cache entry.
 
 ## Notes

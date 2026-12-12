@@ -981,9 +981,8 @@ mod field_ramp_node_views {
         for part in [
             "‖δ₀‖",
             "n_renorm",
-            "3e-3",
-            "300",
-            "0.2",
+            "(3e-3, 1, 0.2)",
+            "landings",
             "provisional",
             "unsupported",
             "close-encounter chaotic orbits",

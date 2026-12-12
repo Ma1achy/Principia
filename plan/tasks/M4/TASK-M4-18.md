@@ -1,13 +1,13 @@
-# TASK-M4-18 — The permanent parity suite in CI: trajectories, Tier S and the label-flip report
+# TASK-M4-18 — The permanent parity suite in CI: the three-arm test, Tier N, Tier S and the label-flip report
 
 - **Milestone:** M4
-- **Depends on:** TASK-M4-03, TASK-M4-04, TASK-M4-06, TASK-M3-27, TASK-M3-35
+- **Depends on:** TASK-M4-03, TASK-M4-04, TASK-M4-06, TASK-M3-27, TASK-M3-35, TASK-M4-47
 - **Reviewers:** code, qa, physics
 - **Pitfalls:** PIT-10, PIT-9
 - **Size:** ~400 lines
 
 ## Goal
-The parity suite becomes permanent: a native in-process `#[test]` in CI on every commit that instantiates the CPU-f64 kernel, dispatches the GPU build via native `wgpu`, reads back `SimState` and diffs it — branch decisions bit-exact on identical per-step inputs, continuous words within envelope, and labels on chaotic trajectories reported, not failed. Full trajectories are compared structurally only (Tier S): outcome class only on fixtures marked non-chaotic, `t_end` in a window, consistent divergence-onset time. A label-flip report over full trajectories on two backends states its domain. Native parity is green before any browser work begins.
+The parity suite becomes permanent: a native in-process `#[test]` in CI on every commit that instantiates the CPU-f64 kernel, dispatches the GPU build via native `wgpu`, reads back `SimState` and compares it structurally by TASK-M4-47's three-arm test (GPU f32 against CPU f32 and CPU f64): on the regular mask labels, detail, the `t_end` window and substeps agree and block; label flips are reported; Tier N (one decode, one step) blocks. Full trajectories are compared structurally only (Tier S): outcome class only on fixtures marked non-chaotic, `t_end` in a window, consistent divergence-onset time. A label-flip report over full trajectories on two backends states its domain. Native parity is green before any browser work begins.
 
 ## References
 - `docs/contracts/principia_canonical_spec.md` § "2. The determinism law (the other defining decision)"
@@ -25,15 +25,15 @@ The parity suite becomes permanent: a native in-process `#[test]` in CI on every
 - `docs/contracts/principia_canonical_spec.md` § "11. Still open / downstream (not yet fully in the corpus)"
 
 ## Deliverables
-- `crates/validation/tests/parity_suite.rs`: the full CPU-vs-GPU `SimState` diff, per field tagged with its tier.
+- `crates/validation/tests/parity_suite.rs`: TASK-M4-47's three-arm test and Tier N, run as one suite, per field tagged with its tier.
 - Fixture set with the non-chaotic / chaotic marking (`fixtures/gates/parity_fixtures`).
-- `xtask` gate `label-flip-report`: full-trajectory run on two GPU backends (Metal on GitHub-hosted `macos-15`, and lavapipe), the flip rate and, per flip, the stateless agreement of the branch operation; report header states the domain.
+- `xtask` gate `label-flip-report`: full-trajectory run on two GPU backends (Metal on GitHub-hosted `macos-15`, and lavapipe), the flip rate inside and outside the regular mask; report header states the domain.
 - CI: the parity job on every commit, on `macos-15` (Metal) and on lavapipe; the browser build (M8) depends on it.
 
 ## Acceptance tests
-- `cargo test -p validation parity_suite` — `cargo test` runs the CPU-vs-GPU `SimState` diff; branch decisions exact on shared per-step inputs; continuous words within the windowed tolerance; chaotic-trajectory label flips are reported, not asserted equal.
+- `cargo test -p validation parity_suite` — the three-arm test: regular-mask agreement blocks, with TASK-M4-47's controls red; Tier N blocks; chaotic-trajectory label flips are reported, not asserted equal.
 - `cargo test -p validation tier_s_structural` plus QA review — no pointwise end-state assertion exists for chaotic pixels; outcome-class equality is asserted only on fixtures marked non-chaotic.
-- `cargo xtask gate label-flip-report` — parity run over full trajectories on two backends — Metal on GitHub-hosted `macos-15` and lavapipe; the label-flip rate and, for each flip, that the branch operation itself agreed on identical inputs (705 boundary states, 0 forks); the report header states the domain (fixed inputs vs trajectory).
+- `cargo xtask gate label-flip-report` — parity run over full trajectories on two backends — Metal on GitHub-hosted `macos-15` and lavapipe; the label-flip rate, reported, with flips on the regular mask listed; the report header states the domain (fixed inputs vs trajectory).
 - Code reviewer on the CI config — the native parity/determinism test is green and gating before browser work.
 
 ## Notes

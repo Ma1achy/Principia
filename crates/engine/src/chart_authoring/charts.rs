@@ -29,8 +29,9 @@ use kernel::chart::mixed::{Coordinate, Quantity};
 use kernel::chart::physical::{AxisE, AxisK, AxisKE, AxisLz, AxisVirial, EnergyAxis};
 use kernel::chart::{
     BlockTouch, Burrau, BurrauThetaDeltaM, BurrauThetaK, BurrauThetaLz, Chart, EuclidPlane, FixedK,
-    InvariantLE, InvariantLK, JacobiAc, Latent, Mapped, MassRatio, MassSimplex, Mixed, MixedEnergy,
-    MixedMassRatio, ShapeMap, ShapeSphere, SystemImage, ThirdBody,
+    InvariantLE, InvariantLK, JacobiAc, Latent, Mapped, MassRatio, MassSimplex, MikkolaHietarinta,
+    Mixed, MixedEnergy, MixedMassRatio, ShapeMap, ShapeSphere, SuvakovPlane, SystemImage,
+    ThirdBody,
 };
 
 use super::axis::{
@@ -331,6 +332,73 @@ where
                 pins: Block::Momentum.dof(),
                 statement: "the rigid rotation v = ωJr at the held k, ω² = 2k|U|/I",
             }],
+            system_image: SystemImage::Bijective,
+            has_feasibility_boundary: true,
+            coupling: Coupling::none(),
+            annotation: false,
+        }
+    }
+}
+
+impl<P> Authored for SuvakovPlane<P>
+where
+    SuvakovPlane<P>: Chart,
+{
+    /// The outer bodies' velocity `(p₁, p₂)`, both kind 2 in the momentum block, each pinning the Jacobi momentum of the
+    /// inner pair at the fixed multiple `−(2 + m₃)/(1 + m₃)` of the outer one, so the plane's momentum is two
+    /// numbers in four; the masses and the collinear configuration held. Bijective: a velocity and its negative are
+    /// the time-reversed pair of systems.
+    fn descriptor(&self) -> ChartDescriptor {
+        let tied = Residual {
+            pins: 1,
+            statement:
+                "the inner pair's Jacobi momentum is −(2 + m₃)/(1 + m₃) times the outer body's",
+        };
+        ChartDescriptor {
+            axes: [
+                AxisDescriptor::derived("p₁", Block::Momentum, None, tied),
+                AxisDescriptor::derived("p₂", Block::Momentum, None, tied),
+            ],
+            slice: frozen(|c| Block::of(c) != Block::Momentum),
+            conventions: vec![],
+            system_image: SystemImage::Bijective,
+            has_feasibility_boundary: false,
+            coupling: Coupling::none(),
+            annotation: false,
+        }
+    }
+}
+
+impl<P> Authored for MikkolaHietarinta<P>
+where
+    MikkolaHietarinta<P>: Chart,
+{
+    /// The start distance `R`, the virial coefficient solved into the momenta, and the polar angle `θ` of the
+    /// mass-weighted momentum block, kind 2 in the momenta; the configuration is the one collinear point and pinned
+    /// whole, and so is the momentum block's part off the line.
+    fn descriptor(&self) -> ChartDescriptor {
+        let other = Residual {
+            pins: 0,
+            statement: "the momentum block's other DOF along the line is the chart's other axis",
+        };
+        ChartDescriptor {
+            axes: [
+                invariant("R", InvariantQuantity::Q),
+                AxisDescriptor::derived("θ", Block::Momentum, None, other),
+            ],
+            slice: frozen(|c| Block::of(c) != Block::Momentum),
+            conventions: vec![
+                Convention {
+                    block: Block::Config,
+                    pins: Block::Config.dof(),
+                    statement: "the middle body midway between the outer two, on a line",
+                },
+                Convention {
+                    block: Block::Momentum,
+                    pins: 2,
+                    statement: "p_ρ and p_λ along the line: every y momentum zero",
+                },
+            ],
             system_image: SystemImage::Bijective,
             has_feasibility_boundary: true,
             coupling: Coupling::none(),

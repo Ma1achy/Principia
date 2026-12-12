@@ -40,7 +40,7 @@ Compute-side lowering, per lowering Part 3 and its appendix: chart type, link se
 ## Notes
 - The shape sphere's row is bijective over the whole sphere, and its baked decode skips canonicalise's mirror step; `DoubleCover` stays only for the full-range Burrau chart.
 - H and σ²_T stay in TASK-M5-18; the trajectories-per-pixel check is parameterised by (E, FTLE on/off), the tier names being checked in M5.
-- Every compute pipeline is created through TASK-M0-44's entry point, which takes the fast-math setting (off by default); the setting joins the sim key in TASK-M4-08.
+- Every compute pipeline is created through TASK-M0-44's entry point, which takes the math mode (the shipped mode by default, TASK-M4-48); the mode joins the sim key in TASK-M4-08.
 - Link parameters are a uniform, not a variant axis; the link ids stay baked. The uniform is TASK-M4-21's.
 - On the f32 charts, a refusal inside the band one float wide at the warp's floor is labelled rounding, never drawn as the edge, and the edge walk is repeated on the GPU when the shader decodes these charts. This task's golden reads `in_region_d` with region D drawn as a contour until TASK-M8-120 lands.
 - The GPU reference that reads region D, the Anosova physical-frame chart's DECODE-preset golden, is TASK-M4-34's; this task keeps the Burrau int lattice's golden. The Anosova physical-frame row is region D's third-body pair (chart_composition § 8.2), so TASK-M4-34 lowers it through `region_d_variant`, unmasked and never folded to `(ξ, −η)`. This task waits on no task of the chart composition design.

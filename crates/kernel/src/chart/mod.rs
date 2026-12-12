@@ -87,6 +87,7 @@ pub mod latent;
 pub mod lock_solve;
 pub mod mass_ratio;
 pub mod mass_simplex;
+pub mod mikkola_hietarinta;
 pub mod mixed;
 #[cfg(not(target_arch = "spirv"))]
 pub mod nav;
@@ -95,6 +96,7 @@ pub mod paired;
 pub mod parent;
 pub mod physical;
 pub mod shape_sphere;
+pub mod suvakov_plane;
 pub mod third_body;
 pub mod warp;
 
@@ -116,9 +118,11 @@ pub use jacobi_ac::JacobiAc;
 pub use latent::Latent;
 pub use mass_ratio::MassRatio;
 pub use mass_simplex::MassSimplex;
+pub use mikkola_hietarinta::MikkolaHietarinta;
 pub use mixed::Mixed;
 pub use physical::{MixedEnergy, MixedMassRatio};
 pub use shape_sphere::{ShapeMap, ShapeSphere};
+pub use suvakov_plane::SuvakovPlane;
 pub use third_body::ThirdBody;
 
 use crate::decode::{self, Decoded};
@@ -134,7 +138,7 @@ use spirv_std::num_traits::FloatConst;
 /// saved and new tilts.
 ///
 /// [`BodyPlane`] (today's slice) is a `Φ` outside the `Chart` trait, so not here (`body_plane`'s note).
-pub const REGISTRY: [&str; 13] = [
+pub const REGISTRY: [&str; 14] = [
     "Latent",
     "ShapeSphere",
     "Burrau",
@@ -148,6 +152,7 @@ pub const REGISTRY: [&str; 13] = [
     "Mixed",
     "JacobiAc",
     "ThirdBody",
+    "SuvakovPlane",
 ];
 
 /// What `Φ` hands the shared decoder (chart_reference §5.1: `ChartOut` is whatever `D` consumes). The latent chart

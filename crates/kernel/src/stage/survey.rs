@@ -56,7 +56,7 @@ use crate::regularisation::heggie::{HgConfig, HgParams, DEFAULT_TIME};
 use crate::regularisation::logh::{LhConfig, LhParams};
 use crate::regularisation::pairs::DefaultOccupant;
 use crate::regularisation::pairs::LogHMode;
-use crate::regularisation::sync::delta_sync;
+use crate::regularisation::sync::delta_ref;
 use crate::stage::decode::{ic_words, read_ic_at};
 use crate::word::WordBuffer;
 
@@ -68,10 +68,11 @@ use crate::word::WordBuffer;
 pub struct FieldValues;
 
 impl HgConfig for FieldValues {
-    fn params<R: AzReal>() -> HgParams<R> {
+    fn params<R: AzReal>(delta_sync: R, eta: R) -> HgParams<R> {
         HgParams {
-            eta: R::at_width(0.01, 0.01),
-            delta_sync: delta_sync::<R>(),
+            eta,
+            delta_sync,
+            delta_ref: delta_ref::<R>(),
             tiny: R::at_width(1e-37, 1e-300),
             predictive_f: R::at_width(0.02, 0.02),
             step_budget_rate: R::at_width(4e4, 4e4),
@@ -91,8 +92,8 @@ impl HgConfig for FieldValues {
 pub struct FieldAz;
 
 impl AzConfig for FieldAz {
-    fn params<R: AzReal>() -> AzParams<R> {
-        let v = <FieldValues as HgConfig>::params::<R>();
+    fn params<R: AzReal>(delta_sync: R, eta: R) -> AzParams<R> {
+        let v = <FieldValues as HgConfig>::params::<R>(delta_sync, eta);
         AzParams {
             eta: v.eta,
             delta_sync: v.delta_sync,
@@ -112,11 +113,12 @@ impl AzConfig for FieldAz {
 pub struct FieldLogH;
 
 impl LhConfig for FieldLogH {
-    fn params<R: AzReal>() -> LhParams<R> {
-        let v = <FieldValues as HgConfig>::params::<R>();
+    fn params<R: AzReal>(delta_sync: R, eta: R) -> LhParams<R> {
+        let v = <FieldValues as HgConfig>::params::<R>(delta_sync, eta);
         LhParams {
             eta: v.eta,
             delta_sync: v.delta_sync,
+            delta_ref: v.delta_ref,
             tiny: v.tiny,
             predictive_f: v.predictive_f,
             step_budget_rate: v.step_budget_rate,

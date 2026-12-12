@@ -56,6 +56,7 @@ pub fn scalar(s: &SimState, name: &str) -> Option<f32> {
         "budget_exhausted" => b(s.budget_exhausted),
         "floor_hits" => s.floor_hits as f32,
         "cap_hits" => s.cap_hits as f32,
+        "interval_capped" => b(s.interval_capped),
         "dE_reg_final" => s.dE_reg_final,
         "dE_reg_max" => s.dE_reg_max,
         "closure_min" => s.closure_min,

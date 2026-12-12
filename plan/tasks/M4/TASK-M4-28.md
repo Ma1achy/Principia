@@ -13,6 +13,12 @@ results, collision and escape decisions and step counts, not pixels. It reports 
 with no tolerance chosen to make it pass. It is a measurement. TASK-M4-05 delivers the march it runs. The rate
 alone does not answer the owner's question; the bits at identical operands do, and they test the driver condition (Notes).
 
+Under the speed-first rule (`docs/design/principia_one_march.md` § "Speed first on the GPU, error measured";
+parity contract § "Three kinds of agreement") GPU against CPU agreement is structural: this gate and its fixed-input
+arm are reports, never a block, and once TASK-M4-48 retires the bit-identical branch-input forms (`branch_inputs.rs`,
+`IeeeBits::product`, `Wide`) a fork on near-identical inputs is reported, not a driver failure. The blocking CPU/GPU
+check is TASK-M4-47's three-arm test.
+
 ## References
 - `docs/contracts/principia_parity_contract.md` § "4. Tolerance — and the cross-backend reality"
 - `docs/contracts/principia_parity_contract.md` § "Tier S — structural only (asserting the pointwise gap would assert a falsehood)"
@@ -33,7 +39,7 @@ alone does not answer the owner's question; the bits at identical operands do, a
 - Two arms, each on all four backends (parity contract §3). **Decoded:** the march from the same chart uniforms, each backend
   decoding its own start state, through TASK-M4-05's survey entry, built for each occupant, each IC one texel of its own quad, since that march takes no IC buffer. **Shared:** CPU f32's decoded state's bits, written once to `fixtures/gates/cross-backend-march/shared_starts/` by `--write-inputs` and committed, since every other record needs them first, as every
   backend's start, marched by the pass entry below, and on CPU f32 by the same body at f32. An IC held as `(m, r, p)` with no chart point runs on the shared arm alone, and the report says so.
-- Two occupants, each through both arms: the default, Heggie × RK4, since that is the real kernel; and Yoshida-4, named in the header, since `N_sub`, `N_max` and the bucket exist only without regularisation (integrator contract § "Part 6 — Three boundaries stated honestly (deferred work lands here)"). The record's key gains the occupant and the sim key (`dt_macro`, the horizon, `r_coll`, `N_max` or the step budget), and a pair over different ones is refused, as a pair over different inputs is. Below, a **pass** is one macro-step, or under Heggie one sync interval.
+- Two occupants, each through both arms: the default, Heggie × RK4, since that is the real kernel; and Yoshida-4, named in the header, since `N_sub`, `N_max` and the bucket exist only without regularisation (integrator contract § "Part 6 — Three boundaries stated honestly (deferred work lands here)"). The record's key gains the occupant and the sim key (`Δ_sync`, `dt_step`, the horizon, `r_coll`, `N_max` or the step budget), and a pair over different ones is refused, as a pair over different inputs is. Below, a **pass** is one sync interval of the one loop, for every pair.
 - The pass entry. `gpu_step_once` is one STEP (parity contract § "1. The principle"): no `N_sub`, projection or detection, so iterating it isn't a march, and choosing `N_sub`
   on the host would put the CPU's branch in the GPU's record. So one compute entry per occupant, baked as every occupant is, never an occupant uniform, in `crates/kernel/src/stage/branch_read.rs`, dispatched by `gpu_macro_pass` in `crates/validation/src/harness/`, calls TASK-M4-09's one loop body on its one carried-state type, with no second list of registers. It takes and returns that carried state, and also returns the pass's branch words. Under Yoshida-4 those are `N_sub`, `state` and the collision and escape decisions. Under Heggie there is no `N_sub`: they are the steps taken, the budget flag, the budget's two counted signals, `state`, the collision decision and escape's sync-boundary sample.
 - The IC set, fixed before the first run and the same bits on all four: `fixtures/gates/parity_fixtures` (TASK-M4-18), with its

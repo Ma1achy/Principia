@@ -17,6 +17,7 @@ use super::latent::Latent;
 use super::mass_simplex::MassSimplex;
 use super::mixed;
 use super::shape_sphere::{ShapeMap, ShapeSphere};
+use super::suvakov_plane::SuvakovPlane;
 use crate::generated::constants::SAVED_PARENT_WORDS;
 
 /// The words a parent's params take ([`ParentParams`]): its form, then the longest params, the shape sphere's (the
@@ -375,6 +376,22 @@ impl ParentParams for JacobiAc<f64> {
     fn read(r: &mut Reader<'_>) -> Option<Self> {
         Some(JacobiAc {
             l: r.take()?,
+            centre: r.array()?,
+            half: r.array()?,
+        })
+    }
+}
+
+/// `m₃`, the window's centre and half-widths.
+impl ParentParams for SuvakovPlane<f64> {
+    fn write(&self, w: &mut Writer<'_>) {
+        w.put(self.m3);
+        w.all(&self.centre);
+        w.all(&self.half);
+    }
+    fn read(r: &mut Reader<'_>) -> Option<Self> {
+        Some(SuvakovPlane {
+            m3: r.take()?,
             centre: r.array()?,
             half: r.array()?,
         })

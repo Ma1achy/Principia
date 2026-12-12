@@ -587,9 +587,10 @@ impl<S: Stepper> AzStepper for S {
 /// [`AzConfig`].
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AzParams<R> {
-    /// The step factor `η` (a calibration).
+    /// The step factor `η`.
     pub eta: R,
-    /// The sync quantum `Δ_sync`, the interval `dt_left` (a calibration).
+    /// The sync quantum `Δ_sync`, the interval `dt_left`, which the step limit and the entry size also read: a
+    /// re-registration at every boundary ties Aarseth–Zare's accuracy to `Δ_sync` whatever its step rule (pitfalls §4).
     pub delta_sync: R,
     /// The floor `TINY` (Part 3, Part 6; a calibration).
     pub tiny: R,
@@ -1288,10 +1289,23 @@ pub fn march_work<S: AzStepper, R: AzReal, C: Cadence<R>, X: Watch<R>>(
 pub use super::sync::boundary_at_or_before;
 
 /// Where Aarseth–Zare's values come from: the occupant's configuration, a type, so that the composed occupant stays a
-/// type (Part 2b). Its values are calibrations (the module's note).
+/// type (Part 2b). Its values are calibrations (the module's note); `Δ_sync` and `η` are the caller's, at run time.
 pub trait AzConfig {
-    /// The step control's values at `R`.
-    fn params<R: AzReal>() -> AzParams<R>;
+    /// The step control's values at `R` on the sync quantum `delta_sync` at the step factor `eta`.
+    fn params<R: AzReal>(delta_sync: R, eta: R) -> AzParams<R>;
+
+    /// The `Δ_sync` and `η` the occupant seam marches at, which carries neither: the default `Δ_sync` and `η`.
+    #[inline]
+    fn controls<R: AzReal>() -> (R, R) {
+        (super::sync::delta_sync::<R>(), super::sync::eta::<R>())
+    }
+
+    /// [`AzConfig::params`] at [`AzConfig::controls`].
+    #[inline]
+    fn seam<R: AzReal>() -> AzParams<R> {
+        let (delta_sync, eta) = Self::controls::<R>();
+        Self::params::<R>(delta_sync, eta)
+    }
 }
 
 /// Aarseth–Zare with the values of `C`.
@@ -1333,7 +1347,7 @@ impl<C: AzConfig> AarsethZare<C> {
         work: u32,
         resume: &mut Resume<R>,
     ) -> (AzAdvanced<R>, bool) {
-        let params = C::params::<R>();
+        let params = C::seam::<R>();
         march_work::<S, R, Cd, ExplicitTest>(
             state,
             boundary_at_or_before(t_now, params.delta_sync),
@@ -1510,7 +1524,7 @@ fn advance_seam<C: AzConfig, S: Stepper, R: AdvanceReal, Cd: Cadence<R>>(
     work: u32,
     resume: &mut Resume<R>,
 ) -> (Advanced<R>, Reached, u32, AzCount<R>, bool) {
-    let delta_sync = C::params::<R>().delta_sync;
+    let delta_sync = C::seam::<R>().delta_sync;
     let t_now = R::count(t_now) * params.dt_macro;
     let t_target = R::count(t_target) * params.dt_macro;
     let count = AzCount {

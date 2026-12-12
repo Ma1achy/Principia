@@ -315,7 +315,7 @@ pub fn show(
                 ui,
                 set,
                 bar_state.lines,
-                engine::outcome_presets::masses_of(&snapshot.sim).is_some(),
+                plane_overlays(&snapshot.sim),
                 keyboard,
                 actions,
             )
@@ -369,3 +369,15 @@ pub fn show(
 
 /// Help's entry that opens the `?` shortcuts (RQ-250).
 pub const KEYS_ENTRY: &str = "Keys (?)";
+
+/// The chart-specific overlays the Overlays menu lists for `sim`'s chart, where it has them.
+fn plane_overlays(
+    sim: &engine::contract::sim_config::SimConfig,
+) -> Option<crate::explore::overlays_menu::PlaneOverlays> {
+    use crate::explore::overlays_menu::PlaneOverlays;
+    if engine::outcome_presets::masses_of(sim).is_some() {
+        Some(PlaneOverlays::FreeFall)
+    } else {
+        engine::outcome_presets::suvakov_m3_of(sim).map(|_| PlaneOverlays::Suvakov)
+    }
+}

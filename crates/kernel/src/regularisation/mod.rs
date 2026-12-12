@@ -35,6 +35,7 @@ pub mod dt_max;
 pub mod form;
 pub mod heggie;
 pub mod heggie_joint;
+pub mod interval;
 pub mod logh;
 pub mod pairs;
 pub mod sync;

@@ -93,7 +93,7 @@ fn sphere_centre(u: f64, v: f64, h: f64) -> bool {
 use Kink::*;
 
 /// Every chart of [`REGISTRY`], in its order, with its declaration.
-pub const DECLARATIONS: [Declaration; 13] = [
+pub const DECLARATIONS: [Declaration; 14] = [
     Declaration {
         chart: "Latent",
         tier: Some(Tier::Exact),
@@ -178,6 +178,13 @@ pub const DECLARATIONS: [Declaration; 13] = [
     },
     Declaration {
         chart: "JacobiAc",
+        tier: Some(Tier::Exact),
+        kinks: &[],
+        sites: &[],
+    },
+    // The decode has no branch: a velocity is a system at every finite `(p₁, p₂)`, the collision-free line of the plane.
+    Declaration {
+        chart: "SuvakovPlane",
         tier: Some(Tier::Exact),
         kinks: &[],
         sites: &[],

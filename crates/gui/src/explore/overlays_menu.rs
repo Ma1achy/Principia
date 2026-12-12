@@ -67,6 +67,17 @@ pub const ALL_LINES: (ScopeId, &str) = ("lines_all", "all lines");
 /// The free-fall plane's landmarks and equator, listed on that chart only.
 pub const LANDMARKS: (ScopeId, &str) = ("lines_landmarks", "landmarks");
 pub const EQUATOR: (ScopeId, &str) = ("lines_equator", "equator (η = 0)");
+/// The Šuvakov plane's second overlay, on the equator's toggle: the edge of the bound region, `E = 0`.
+pub const BOUND_EDGE: (ScopeId, &str) = ("lines_equator", "bound edge (E = 0)");
+
+/// The chart whose own overlays the menu lists, where it has them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PlaneOverlays {
+    /// The free-fall plane: its landmarks and its equator.
+    FreeFall,
+    /// The Šuvakov plane: its orbit markers and the edge of its bound region.
+    Suvakov,
+}
 
 /// The most contour sets the menu has entries for.
 pub const SET_IDS: [ScopeId; 4] = ["lines_set_0", "lines_set_1", "lines_set_2", "lines_set_3"];
@@ -320,7 +331,7 @@ pub fn show(
     ui: &mut Ui,
     overlays: &Overlays,
     lines: &LinesState,
-    free_fall: bool,
+    free_fall: Option<PlaneOverlays>,
     keyboard: &mut Keyboard,
     actions: &mut Actions,
 ) {
@@ -368,7 +379,7 @@ fn show_lines(
     ui: &mut Ui,
     state: &LinesState,
     grid: bool,
-    free_fall: bool,
+    free_fall: Option<PlaneOverlays>,
     keyboard: &mut Keyboard,
     actions: &mut Actions,
 ) {
@@ -389,11 +400,15 @@ fn show_lines(
             actions.lines.push(Act::Set(i));
         }
     }
-    if free_fall {
-        ui.label(RichText::new("FREE-FALL PLANE").weak().small());
+    if let Some(plane) = free_fall {
+        let (heading, second) = match plane {
+            PlaneOverlays::FreeFall => ("FREE-FALL PLANE", EQUATOR),
+            PlaneOverlays::Suvakov => ("ŠUVAKOV PLANE", BOUND_EDGE),
+        };
+        ui.label(RichText::new(heading).weak().small());
         for ((id, label), on, act) in [
             (LANDMARKS, state.landmarks, Act::Landmarks),
-            (EQUATOR, state.equator, Act::Equator),
+            (second, state.equator, Act::Equator),
         ] {
             let mut on = on;
             let check = ui.checkbox(&mut on, label);

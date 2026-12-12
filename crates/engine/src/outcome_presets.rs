@@ -15,6 +15,10 @@
 //!   rest at `I = 1`. The masses are the sim key's own (any positive ratio, normalised by [`ChartId::third_body`], so
 //!   3:4:5 and 6:8:10 are one key); the preset opens at equal masses and [`masses_edit`] sets others. Nothing is held.
 //!
+//! - [`Preset::SuvakovPlane`], the Šuvakov plane `(p₁, p₂)`: the outer bodies' velocity over the quadrant `[0, r]²`, `r` the
+//!   bound radius at the key's middle mass, every start at the collinear configuration with total momentum zero. The
+//!   preset opens at equal masses and [`suvakov_edit`] sets another middle mass and its window together.
+//!
 //! **Units.** Every decode is in the canonical gauge, `Σm = 1`, `I = 1`, `G = 1`, so `L*` and `K_max` are in those units.
 //!
 //! **The escape criterion** ([`provenance`]) is printed from the live sim key, never from the preset's own text: the
@@ -26,7 +30,8 @@
 //! system is bound; `running` is a march whose step budget ran out, undecided.
 
 use kernel::chart::invariant::Invariant;
-use kernel::chart::{InvariantLE, MassSimplex, ThirdBody};
+use kernel::chart::suvakov_plane::bound_radius;
+use kernel::chart::{InvariantLE, MassSimplex, SuvakovPlane, ThirdBody};
 use kernel::generated::constants::CHAZY_DELTA;
 
 use kernel::payload::STATE_RUNNING;
@@ -34,7 +39,7 @@ use kernel::payload::STATE_RUNNING;
 use crate::contract::set_field::SimField;
 use crate::contract::sim_config::{Chart, ChartId, Escape, EscapeRule, SimConfig, Window};
 use crate::contract::sim_uniforms::SimUniforms;
-use crate::field::chart::third_body;
+use crate::field::chart::{suvakov_plane, third_body};
 use crate::field::Field;
 use crate::first_slice::Quad;
 
@@ -50,6 +55,8 @@ pub enum Preset {
     RotatingSimplex,
     /// The free-fall plane `(ξ, η)`, released from rest, at the key's masses.
     FreeFall,
+    /// The Šuvakov plane `(p₁, p₂)`, at the key's middle mass.
+    SuvakovPlane,
 }
 
 /// The chart a preset decodes, at f32 as the field and the GPU's uniform hold it.
@@ -61,11 +68,18 @@ pub enum PresetChart {
     MassSimplex(MassSimplex<f32>),
     /// The free-fall plane at the preset's opening (equal) masses; the live masses are the sim key's.
     ThirdBody(ThirdBody<f32>),
+    /// The Šuvakov plane at the preset's opening (equal) middle mass; the live mass is the sim key's.
+    SuvakovPlane(SuvakovPlane<f32>),
 }
 
 impl Preset {
     /// Every preset, in the switcher's order.
-    pub const ALL: [Preset; 3] = [Preset::LzEnergy, Preset::RotatingSimplex, Preset::FreeFall];
+    pub const ALL: [Preset; 4] = [
+        Preset::LzEnergy,
+        Preset::RotatingSimplex,
+        Preset::FreeFall,
+        Preset::SuvakovPlane,
+    ];
 
     /// The preset's id, as a saved record names it.
     pub fn id(self) -> &'static str {
@@ -73,6 +87,7 @@ impl Preset {
             Preset::LzEnergy => "outcome_lz_energy",
             Preset::RotatingSimplex => "outcome_rotating_simplex",
             Preset::FreeFall => "outcome_free_fall_plane",
+            Preset::SuvakovPlane => "outcome_suvakov_plane",
         }
     }
 
@@ -82,6 +97,7 @@ impl Preset {
             Preset::LzEnergy => "L_z × E, equilateral",
             Preset::RotatingSimplex => "Masses at L_z = ¼, Burrau shape",
             Preset::FreeFall => "Free-fall plane (third body at rest)",
+            Preset::SuvakovPlane => "Šuvakov plane (outer-body velocity)",
         }
     }
 
@@ -101,6 +117,7 @@ impl Preset {
                 eps_m: 1e-4,
             }),
             Preset::FreeFall => PresetChart::ThirdBody(third_body([1.0; 3])),
+            Preset::SuvakovPlane => PresetChart::SuvakovPlane(suvakov_plane(1.0)),
         }
     }
 
@@ -112,6 +129,7 @@ impl Preset {
                 centre: [0.0; 2],
                 half: [1.5; 2],
             },
+            Preset::SuvakovPlane => suvakov_window(1.0),
             _ => Window::SQUARE,
         }
     }
@@ -120,7 +138,7 @@ impl Preset {
     /// CPU's f64 hold and the GPU's f32 uniform name one number.
     pub fn lz_star(self) -> Option<f64> {
         match self {
-            Preset::LzEnergy | Preset::FreeFall => None,
+            Preset::LzEnergy | Preset::FreeFall | Preset::SuvakovPlane => None,
             Preset::RotatingSimplex => Some(0.25),
         }
     }
@@ -142,6 +160,7 @@ impl Preset {
             let own = p.sim().chart.id;
             match (own, sim.chart.id) {
                 (ChartId::ThirdBody { .. }, ChartId::ThirdBody { .. }) => true,
+                (ChartId::SuvakovPlane { .. }, ChartId::SuvakovPlane { .. }) => true,
                 _ => own == sim.chart.id,
             }
         })
@@ -152,9 +171,13 @@ impl Preset {
     /// free-fall plane its masses are kept.
     pub fn edits(self, sim: &SimConfig) -> Vec<SimField> {
         let mut own = self.sim();
-        if let (ChartId::ThirdBody { .. }, ChartId::ThirdBody { .. }) = (own.chart.id, sim.chart.id)
-        {
-            own.chart.id = sim.chart.id;
+        match (own.chart.id, sim.chart.id) {
+            (ChartId::ThirdBody { .. }, ChartId::ThirdBody { .. }) => own.chart.id = sim.chart.id,
+            (ChartId::SuvakovPlane { .. }, ChartId::SuvakovPlane { m3 }) => {
+                own.chart.id = sim.chart.id;
+                own.chart.window = suvakov_window(m3);
+            }
+            _ => {}
         }
         vec![
             SimField::Chart(Chart {
@@ -180,6 +203,12 @@ impl Preset {
             }
             .sim_key(),
             PresetChart::MassSimplex(chart) => Quad {
+                chart,
+                window: self.window(),
+                size: [1, 1],
+            }
+            .sim_key(),
+            PresetChart::SuvakovPlane(chart) => Quad {
                 chart,
                 window: self.window(),
                 size: [1, 1],
@@ -220,6 +249,38 @@ pub fn masses_edit(sim: &SimConfig, ratio: [f64; 3]) -> Option<SimField> {
             ..sim.chart.clone()
         })
     })
+}
+
+/// The window on the Šuvakov plane at middle mass `m3`: the quadrant `(p₁, p₂) ∈ [0, r]²`, `r` the bound radius, the
+/// square that holds the bound disc's quarter.
+pub fn suvakov_window(m3: f64) -> Window {
+    let h = bound_radius(m3) / 2.0;
+    Window {
+        centre: [h; 2],
+        half: [h; 2],
+    }
+}
+
+/// The edit that puts `sim` on the Šuvakov plane at middle mass `m3`, its window the quadrant that holds the bound
+/// disc at that mass and every other field kept; `None` for a mass that is not positive and finite, or one that does not
+/// survive narrowing to f32 (the field holds the chart at f32).
+pub fn suvakov_edit(sim: &SimConfig, m3: f64) -> Option<SimField> {
+    let id = ChartId::suvakov_plane(m3)?;
+    (m3 as f32).is_normal().then(|| {
+        SimField::Chart(Chart {
+            id,
+            window: suvakov_window(m3),
+            ..sim.chart.clone()
+        })
+    })
+}
+
+/// The middle mass of a Šuvakov-plane key.
+pub fn suvakov_m3_of(sim: &SimConfig) -> Option<f64> {
+    match sim.chart.id {
+        ChartId::SuvakovPlane { m3 } => Some(m3),
+        _ => None,
+    }
 }
 
 /// The masses of a free-fall key as a ratio: the key's own normalised triple.
@@ -274,12 +335,18 @@ pub fn provenance(preset: Preset, sim: &SimConfig, tally: Option<Tally>) -> Vec<
             format!("chart: mass simplex at ν₀ = {nu0}, buffer ε_m = {eps_m}")
         }
         ChartId::Latent => "chart: latent".to_owned(),
+        ChartId::SuvakovPlane { m3 } => format!(
+            "chart: Šuvakov plane (p₁, p₂): bodies at (−1, 0), (0, 0) and (1, 0), the outer bodies of mass 1 with velocity (p₁, p₂) and the middle body of mass {m3} with −2(p₁, p₂)/{m3}; the total momentum and L_z are zero, and each start is rescaled to I = 1"
+        ),
         ChartId::ThirdBody { masses } => format!(
             "chart: free-fall plane (ξ, η): body 2 at (ξ, η) with bodies 0 and 1 at (−½, 0) and (+½, 0), released from rest and rescaled to I = 1; masses m₀:m₁:m₂ = {}:{}:{} (normalised); a start with body 2 on body 0 or body 1 is a collision at t = 0",
             masses[0], masses[1], masses[2]
         ),
     });
     lines.push(match (sim.chart.id, sim.chart.lz_star) {
+        (ChartId::SuvakovPlane { .. }, None) => {
+            "held: none; the outer bodies' velocity is the start, the total momentum zero".to_owned()
+        }
         (_, Some(l)) => format!(
             "held: L_z = {l} (canonical gauge, Σm = I = G = 1); a rest start becomes the rigid rotation (L*/I)·J r"
         ),

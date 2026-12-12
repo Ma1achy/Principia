@@ -141,19 +141,19 @@ negative_control!(
 /// worsts within `k`.
 fn check_rows(i: &Input, k: f64) {
     let got = rows(i);
-    // 19 registered charts (validation::roundtrip) at f64 and f32, 38 rows, then the latent draws' two.
-    assert_eq!(got.len(), 40, "the rows");
+    // 20 registered charts (validation::roundtrip) at f64 and f32, 40 rows, then the latent draws' two.
+    assert_eq!(got.len(), 42, "the rows");
     for (n, r) in got.iter().enumerate() {
         assert_eq!(
             r.bits,
             if n % 2 == 0 { 64 } else { 32 },
             "row {n}'s precision"
         );
-        let want = if n >= 38 { i.fuzz } else { i.per_chart } as usize;
+        let want = if n >= 40 { i.fuzz } else { i.per_chart } as usize;
         assert_eq!(r.samples, want, "{}'s samples", r.source);
         assert!(!fails(r, k), "{} f{} fails: {r:?}", r.source, r.bits);
     }
-    assert_eq!(got[38].source, "latent z (8-D)");
+    assert_eq!(got[40].source, "latent z (8-D)");
 }
 
 #[test]
@@ -209,8 +209,8 @@ fn check_judge(judge: Judge) {
         "no margin {margin}: {:?}",
         pass.scatter
     );
-    // The 38 chart rows' 64 points each and the two latent rows' 256.
-    let n = 38 * 64 + 2 * 256;
+    // The 40 chart rows' 64 points each and the two latent rows' 256.
+    let n = 40 * 64 + 2 * 256;
     assert_eq!(
         pass.regions.map(|r| r.count),
         Some(RegionCount::Recorded(n))
@@ -238,7 +238,7 @@ fn check_judge(judge: Judge) {
     );
     assert_eq!(
         fail.negative_results[0].matches(" (CoM ").count(),
-        40,
+        42,
         "every row named"
     );
 }

@@ -370,27 +370,27 @@ mod exact_pi_step_control {
 // ── The disc's edge ─────────────────────────────────────────────────────────────────────────────────────────────────
 
 /// A float's neighbours, for the disc's edge.
-trait Ulp: Real + Float + FloatConst + std::fmt::Debug {
+trait Ulp: Real + Float + FloatConst + kernel::real::IeeeBits + std::fmt::Debug {
     /// The next float below `self`, `self` positive.
-    fn below(self) -> Self;
+    fn ulp_below(self) -> Self;
     /// The next float above `self`, `self` positive.
-    fn above(self) -> Self;
+    fn ulp_above(self) -> Self;
 }
 
 impl Ulp for f64 {
-    fn below(self) -> Self {
+    fn ulp_below(self) -> Self {
         f64::from_bits(self.to_bits() - 1)
     }
-    fn above(self) -> Self {
+    fn ulp_above(self) -> Self {
         f64::from_bits(self.to_bits() + 1)
     }
 }
 
 impl Ulp for f32 {
-    fn below(self) -> Self {
+    fn ulp_below(self) -> Self {
         f32::from_bits(self.to_bits() - 1)
     }
-    fn above(self) -> Self {
+    fn ulp_above(self) -> Self {
         f32::from_bits(self.to_bits() + 1)
     }
 }
@@ -405,9 +405,9 @@ fn unit_w<R: Ulp>(rho2: R) -> R {
             return w;
         }
         w = if i2 > R::one() {
-            w.below()
+            w.ulp_below()
         } else {
-            w + (w - w.below())
+            w + (w - w.ulp_below())
         };
     }
     panic!("no w puts I² at exactly 1 for ρ²_I = {rho2:?}")
@@ -428,10 +428,10 @@ fn on_rho2<R: Ulp>(rho2: R) -> [R; 3] {
                 if got > rho2 {
                     break;
                 }
-                v = v + (v - v.below()).max(R::min_positive_value());
+                v = v + (v - v.ulp_below()).max(R::min_positive_value());
             }
         }
-        u = u.below();
+        u = u.ulp_below();
     }
     panic!("no point has ρ²_I = {rho2:?} exactly")
 }
@@ -444,7 +444,7 @@ fn check_squared_edge<R: Ulp>(disc: fn([R; 3], R) -> bool) {
     let sixteen: R = real(16.0);
     for (rho2, inside, side) in [
         (r2, false, "exactly r_pole²"),
-        (r2.below(), true, "just below r_pole²"),
+        (r2.ulp_below(), true, "just below r_pole²"),
     ] {
         let n = on_rho2(rho2);
         assert_eq!(
@@ -487,7 +487,7 @@ mod squared_edge_control {
 
     /// The disc of the next float below `r_pole`.
     fn narrow_disc(n: [f32; 3], r_pole: f32) -> bool {
-        in_pole_disc(n, r_pole.below())
+        in_pole_disc(n, r_pole.ulp_below())
     }
 
     negative_control!(
@@ -565,13 +565,13 @@ fn on_edge<R: Ulp>(m: [f64; 3]) -> ([[R; 2]; 3], [R; 3], R) {
         let d = disc_input(r, mr);
         let mut r_pole = Float::sqrt(d.rho2 / d.i2);
         for _ in 0..8 {
-            r_pole = r_pole.below();
+            r_pole = r_pole.ulp_below();
         }
         for _ in 0..16 {
             if r_pole * r_pole * d.i2 == d.rho2 {
                 return (r, mr, r_pole);
             }
-            r_pole = r_pole.above();
+            r_pole = r_pole.ulp_above();
         }
     }
     panic!("no configuration of masses {m:?} lies exactly on a squared edge")
@@ -588,7 +588,7 @@ fn check_config_edge<R: Ulp>(disc: fn(DiscInput<R>, R) -> bool) {
             "masses {m:?}: a configuration with ρ²_I exactly r_pole²·I² is inside"
         );
         let below = DiscInput {
-            rho2: d.rho2.below(),
+            rho2: d.rho2.ulp_below(),
             ..d
         };
         assert!(
@@ -596,9 +596,9 @@ fn check_config_edge<R: Ulp>(disc: fn(DiscInput<R>, R) -> bool) {
             "masses {m:?}: ρ²_I one float below r_pole²·I² is outside"
         );
         // The next r_pole whose squared edge moves: r_pole·r_pole·I² can round to ρ²_I one float above r_pole too.
-        let mut wider = r_pole.above();
+        let mut wider = r_pole.ulp_above();
         while wider * wider * d.i2 == d.rho2 {
-            wider = wider.above();
+            wider = wider.ulp_above();
         }
         assert!(
             disc(d, wider),
@@ -690,7 +690,7 @@ fn check_edge<R: Ulp>(step: Step<R>) {
         R::FRAC_PI_2(),
         "a point at exactly r_pole is held, not outside"
     );
-    let below = r_pole.below();
+    let below = r_pole.ulp_below();
     let inside = [R::zero(), below, unit_w(below * below)];
     let t = step(Theta::start(), from, inside, r_pole);
     assert_eq!(t.theta, R::zero(), "a point just inside r_pole is not held");
@@ -912,7 +912,7 @@ fn theta_unwrap_r_pole_evidence() {
 
 /// The shape map weighted with the wrong masses, equal thirds, whose `μ_λ/μ_ρ` is 4/3, not 2.
 #[cfg(feature = "controls")]
-fn unweighted<R: Real + Float>(r: [[R; 2]; 3], _m: [R; 3]) -> [R; 3] {
+fn unweighted<R: Real + Float + kernel::real::IeeeBits>(r: [[R; 2]; 3], _m: [R; 3]) -> [R; 3] {
     let one = R::one();
     let third = one / (one + one + one);
     shape(r, [third, third, third])

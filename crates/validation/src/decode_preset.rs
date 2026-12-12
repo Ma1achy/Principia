@@ -16,7 +16,8 @@ use kernel::generated::links::Defaults;
 use kernel::stage::decode::{
     BurrauLatticeDefaults, BurrauThetaKDefaults, DecodeMode, DecodeOut, DecodeUniforms,
     DecodeVariant, EuclidPlaneDefaults, InvariantLEDefaults, InvariantLKDefaults, JacobiAcDefaults,
-    LatentDefaults, MassSimplexDefaults, ShapeSphereDefaults, ThirdBodyDefaults, UniformChart,
+    LatentDefaults, MassSimplexDefaults, ShapeSphereDefaults, SuvakovPlaneDefaults,
+    ThirdBodyDefaults, UniformChart,
 };
 use kernel::stage::fragment::FragmentChart;
 use render::bind::{self, Context, ViewOutput};
@@ -32,7 +33,7 @@ use crate::decode_f32_eps::physics_key;
 pub fn uniforms(chart: DecodeChart) -> DecodeUniforms {
     use kernel::chart::{
         invariant::Invariant, BurrauLattice, BurrauThetaK, EuclidPlane, InvariantLE, InvariantLK,
-        JacobiAc, Latent, MassSimplex, ShapeMap, ShapeSphere, ThirdBody,
+        JacobiAc, Latent, MassSimplex, ShapeMap, ShapeSphere, SuvakovPlane, ThirdBody,
     };
     let k_max = crate::K_MAX.number() as f32;
     let gamma_k = crate::GAMMA_K.number() as f32;
@@ -96,6 +97,16 @@ pub fn uniforms(chart: DecodeChart) -> DecodeUniforms {
         }
         .uniform(),
         // Region D's preset at exact rest and equal masses: the window holding the lens, unmasked.
+        DecodeChart::SuvakovPlane => {
+            let c = engine::chart_authoring::suvakov::SuvakovPreset::equal().chart();
+            let n = |v: f64| v as f32;
+            SuvakovPlane {
+                m3: n(c.m3),
+                centre: c.centre.map(n),
+                half: c.half.map(n),
+            }
+            .uniform()
+        }
         // The BHH plane at its home window and `L`.
         DecodeChart::JacobiAc => {
             let c = engine::chart_authoring::jacobi_ac::JacobiAcPreset::home().chart();
@@ -194,6 +205,7 @@ pub fn reference(
         DecodeChart::EuclidPlane => reference_of::<EuclidPlane<f32>>(u, uv),
         DecodeChart::BurrauThetaK => reference_of::<BurrauThetaK<f32>>(u, uv),
         DecodeChart::ThirdBody => reference_of::<ThirdBody<f32>>(u, uv),
+        DecodeChart::SuvakovPlane => reference_of::<SuvakovPlane<f32>>(u, uv),
         DecodeChart::JacobiAc => reference_of::<JacobiAc<f32>>(u, uv),
         DecodeChart::BurrauLattice => reference_of::<BurrauLattice<f32>>(u, uv),
     }
@@ -531,6 +543,9 @@ pub fn stage(
             stage_of::<BurrauThetaKDefaults>(device, queue, wgsl, u, points)
         }
         DecodeChart::ThirdBody => stage_of::<ThirdBodyDefaults>(device, queue, wgsl, u, points),
+        DecodeChart::SuvakovPlane => {
+            stage_of::<SuvakovPlaneDefaults>(device, queue, wgsl, u, points)
+        }
         DecodeChart::JacobiAc => stage_of::<JacobiAcDefaults>(device, queue, wgsl, u, points),
         DecodeChart::BurrauLattice => {
             stage_of::<BurrauLatticeDefaults>(device, queue, wgsl, u, points)

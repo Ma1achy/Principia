@@ -44,7 +44,7 @@ runs could not be built there, since the stepper (TASK-M3-02), the wrapper (TASK
 - `docs/design/principia_chart_reference.md` § "3. Shape-sphere chart `(θ, φ)`"
 - `docs/contracts/principia_chart_decoder_contract.md` § "Part 5 — Well-posedness and the validation contract"
 - `docs/contracts/principia_inverse_encode_contract.md` § "Part 1 — What encode is: a quotient map onto a section"
-- `docs/design/principia_dd_integrator.md` § "3.7 The shape readout and winding (live, per macro-step — lockstep, ratified)"
+- `docs/design/principia_dd_integrator.md` § "3.7 The shape readout and winding (live, per landing)"
 - `docs/read_first/principia_00_philosophy.md` § "4.4 A test that cannot fail is not a test"
 
 ## Deliverables

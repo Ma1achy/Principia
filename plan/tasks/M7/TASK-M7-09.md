@@ -15,7 +15,7 @@ FieldRamp's ScalarField sources, each returning (value, valid) through `ctx`: pa
 - `docs/design/principia_colour_composition.md` § "1.2 Family B — field-ramp  →  `vec3` or `f32`"
 - `docs/design/principia_colour_composition.md` § "2. Site-set kinds"
 - `docs/design/principia_dd_colouring.md` § "3.4 Physics overlay (blob blend) and the house encoding (stability × hue)"
-- `docs/design/principia_dd_integrator.md` § "3.7 The shape readout and winding (live, per macro-step — lockstep, ratified)"
+- `docs/design/principia_dd_integrator.md` § "3.7 The shape readout and winding (live, per landing)"
 
 ## Deliverables
 - `crates/render/shaders/wgsl/lib/fields_nhat.wgsl`, `lib/noise.wgsl`, `lib/lattice.wgsl`, `lib/physics_sites.wgsl`.

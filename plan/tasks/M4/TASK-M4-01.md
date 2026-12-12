@@ -20,7 +20,7 @@ The whole M3 physics kernel — decode, canonicalise, the wrapper with its detec
 - `docs/contracts/principia_lowering_contract.md` § "Part 4 — The precompile rule"
 - `docs/design/principia_dd_integrator.md` § "1. What it is"
 - `docs/design/principia_dd_integrator.md` § "2. Consolidated contract"
-- `docs/contracts/principia_parity_contract.md` § "Tier L — exact, no tolerance (the bulk of the suite)"
+- `docs/contracts/principia_parity_contract.md` § "Tier L — exact on one device and on the CPU, reported across backends (the bulk of the suite)"
 - `docs/contracts/principia_parity_contract.md` § "1. The principle"
 - `docs/contracts/principia_canonical_spec.md` § "2. The determinism law (the other defining decision)"
 - `docs/design/principia_systems_architecture.md` § "2. Component inventory, by rung"

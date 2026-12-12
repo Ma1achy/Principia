@@ -7,7 +7,7 @@
 - **Size:** ~400 lines
 
 ## Goal
-Two or three free-fall (brake) periodic orbits from Hristov et al. 2023 or the Three-body Gallery are chosen and committed as fixtures for the reversibility test. The reversibility diagnostic exists — replaying the recorded macro-step + substep schedule in reverse, or binding a fixed-step reversible occupant with COM projection disabled — and refuses occupants whose profile has `reversible: false`. The reversibility measure `xi` is defined in dd_validation_orbits and the brake-orbit reversibility test runs on the reversible occupant, logH's TTL time mode.
+Two or three free-fall (brake) periodic orbits from Hristov et al. 2023 or the Three-body Gallery are chosen and committed as fixtures for the reversibility test. The reversibility diagnostic exists — replaying the recorded interval + step schedule in reverse, or binding a fixed-step reversible occupant with COM projection disabled — and refuses occupants whose profile has `reversible: false`. The reversibility measure `xi` is defined in dd_validation_orbits and the brake-orbit reversibility test runs on the reversible occupant, logH's TTL time mode.
 
 ## References
 - `docs/design/principia_dd_validation_orbits.md` § "3. Proposed suite"

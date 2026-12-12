@@ -38,7 +38,7 @@ use kernel::chart::invariant::{Invariant, WarpReal};
 use kernel::chart::mixed::{Alpha, ZMu1};
 use kernel::chart::{
     BurrauThetaDeltaM, BurrauThetaK, BurrauThetaLz, Chart, ChartDecode, InvariantLE, InvariantLK,
-    JacobiAc, Latent, MassSimplex, Mixed, ShapeMap, ShapeSphere, ThirdBody, REGISTRY,
+    JacobiAc, Latent, MassSimplex, Mixed, ShapeMap, ShapeSphere, SuvakovPlane, ThirdBody, REGISTRY,
 };
 use kernel::decode::{self, Ic};
 use kernel::driver::advance::{Advance, AdvanceParams, AdvanceReal, Advanced, Cadence};
@@ -960,6 +960,11 @@ fn every_chart(v: &mut impl Visit) {
         l: 0.9,
         centre: [0.2, -2.0],
         half: [0.09, 0.9],
+    });
+    v.chart(&SuvakovPlane {
+        m3: 1.0,
+        centre: [0.5, 0.5],
+        half: [0.5, 0.5],
     });
 }
 

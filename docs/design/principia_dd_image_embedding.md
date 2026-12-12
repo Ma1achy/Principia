@@ -225,11 +225,11 @@ slice               chart id + params (and its definition where it is not built 
                     with the edge kinds), z₀ (the 8-D latent), q₁, q₂ (the basis; zoom is their
                     common scale, R-83), slice values, lock flag, z_locked, δ,
                     links (per-block id and parameters, R-483)
-sim                 T_horizon, dt_macro, N_max, r_sub, gamma_sub, r_coll, r_close,
+sim                 T_horizon, Δ_sync, dt_step, η, N_max, r_sub, gamma_sub, r_coll, r_close,
                     eps_E, eps_L, tau and the escape window, the escape rule and its
                     stop option,
                     the integrator occupant (stepper × REGULARISATION),
-                    the compute shaders' fast-math setting (R-297)
+                    the compute shaders' math mode
 ensemble            E, N
 colour              mode + every parameter: kernel, temperature, blend space, site set,
                     brightness field AND ITS POLARITY, and THE RAMP WINDOW

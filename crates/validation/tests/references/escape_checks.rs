@@ -42,11 +42,15 @@ const HARNESS_STEPS: u32 = 60_000;
 struct Sixteenth;
 
 impl HgConfig for Sixteenth {
-    fn params<R: AzReal>() -> HgParams<R> {
-        HgParams {
-            delta_sync: R::at_width(0.0625, 0.0625),
-            ..validation::ground_truth::FieldHeggie::params::<R>()
-        }
+    fn controls<R: AzReal>() -> (R, R) {
+        (
+            R::at_width(0.0625, 0.0625),
+            kernel::regularisation::sync::eta::<R>(),
+        )
+    }
+
+    fn params<R: AzReal>(delta_sync: R, eta: R) -> HgParams<R> {
+        validation::ground_truth::FieldHeggie::params::<R>(delta_sync, eta)
     }
 }
 

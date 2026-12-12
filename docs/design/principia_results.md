@@ -81,8 +81,8 @@ for resumability without its VRAM tiling, which stays parked.
   the window ends (perf review 5628071919 of PR #283, Q3; applied per R-369).
 - **The f64 pool leaves at least one core free**, configurable (telemetry § "CPU", "Leave cores"; REQ-PERF-003).
 - **The f32 path's dispatches are bounded.** A row of `nx` pixels marched to `T` in one dispatch is the long dispatch
-  telemetry §6.3 forbids, so each row is split in time as well, carrying state between chunks (REQ-PERF-010's
-  mechanism), every chunk at or under TASK-M4-09's chunk planner's bound and ⌈steps / bound⌉ of them (Q2); its live states are sized from `(E+1) × sizeof` (philosophy §7.2, "Tiled prebake").
+  telemetry §6.3 forbids, so each row is split in time as well, in chunks of whole landings (TASK-M4-09's chunk planner,
+  the bound tested only at landings); its live states are sized from `(E+1) × sizeof` (philosophy §7.2, "Tiled prebake").
 - **payload.prin is streamed.** It is written row by row as rows finish, so peak process memory does not depend on
   `nx·ny`, and the job's memory is budgeted before it is allocated (telemetry §6.2a, "Budget before allocating"); a
   job that does not fit is refused with its reason before it starts.
@@ -170,8 +170,10 @@ Inspector. Applied there by R-572.
 
 - **R-265 holds.** The §2 edit is R-572's, since R-265 amended §7.1 and §7.7 only.
 - **REQ-SYS-007 is amended** (R-572): §7.3's reduced tier is unparked as the Result's payload, and its per-copy tier
-  as the copies option. Resuming by rows borrows §7.2's argument without its VRAM tiling; tiled prebake, extended
-  precision, headless datasets, the regularisation matrix and the GPU-port lever stay parked.
+  as the copies option. Resuming by rows borrows §7.2's argument without its VRAM tiling; tiled prebake, headless
+  datasets and the GPU-port lever stay parked. The regularisation matrix (per-pair defaults measured on the one
+  march, TASK-M4-46) and extended precision (the precision ladder over `Real`, TASK-M4-50) are planned
+  (`principia_one_march.md`).
 - **R-484:** `result.json` and the image import as the identity on `SimConfig` and `RenderState`. The `run` block is
   in tier 1 of the embedding (`principia_dd_image_embedding.md` §6), and `crates/engine/src/contract/tiers.rs`
   assigns it a tier like every other field (REQ-TOOL-181).

@@ -848,7 +848,7 @@ fn mock_hover_inspector_bodies_read_1_2_3() {
     let s = sample(&plane(), [0.4, 0.6], 0.0, 10.0);
     let rect = Rect::from_min_size(pos2(50.0, 60.0), vec2(160.0, 160.0));
     let shapes = super::mock_windows_drawn::painted(|ui| {
-        super::mock_windows_drawn::ic_pane(ui, rect, &s, (0.0, 1.0, 0.0), 7)
+        super::mock_windows_drawn::ic_pane(ui, rect, &s, 7)
     });
     let texts: Vec<String> = shapes
         .iter()
@@ -856,6 +856,8 @@ fn mock_hover_inspector_bodies_read_1_2_3() {
             egui::Shape::Text(t) => Some(t.galley.text().to_owned()),
             _ => None,
         })
+        // The figure's other labels (ρ, λ, CoM, the angles in degrees) are not numbers.
+        .filter(|t| t.chars().all(|c| c.is_ascii_digit()))
         .collect();
     let check =
         |texts: &[String]| assert_eq!(texts, display::body_numbers(), "pane 1's body labels");

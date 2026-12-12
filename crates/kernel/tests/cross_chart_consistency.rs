@@ -11,13 +11,15 @@
 //! - `cross_chart_consistency_state`: the partner's decode through the latent chart, `y`, is `x` within the encode's
 //!   tolerance, `‖y − x‖_phys ≤ ε_phys` (`validation::roundtrip::{phys, eps_phys}`), at f64. Control: the partner one
 //!   latent pixel off, `(33, 32)`, whose state is `h·2/65` away in `z_α`, fails it.
-//! - `cross_chart_consistency_payload`: the shape-sphere pixel's own decode `x` and its latent partner's `y`, each
-//!   narrowed once to f32 as the CPU field narrows its decode, give the same f32 IC bit for bit and the same
-//!   degenerate tag; then they produce the same stored sample bit for bit, every byte of the FTLE tier's `SimState`
-//!   and every word of the free-group word, under the default occupant, Heggie × RK4, at the CPU field's Heggie
-//!   values; so the same outcome class. Also asserted: the free decode of the encoded `z` and the latent chart's pixel
-//!   path produce the same sample. Control: the latent partner one pixel off, whose f32 IC differs from the shape
-//!   pixel's.
+//! - `cross_chart_consistency_ic`: the shape-sphere pixel's own decode `x` and its latent partner's `y`, each narrowed
+//!   once to f32 as the CPU field narrows its decode, are the same f32 IC bit for bit with the same degenerate tag.
+//!   Control: the partner one latent pixel off.
+//! - `cross_chart_consistency_payload`: `x` and `y`, narrowed, produce the same stored sample bit for bit, every byte
+//!   of the FTLE tier's `SimState` and every word of the free-group word, under the default occupant, Heggie × RK4, at
+//!   the CPU field's Heggie values; so the same outcome class. Control: the partner one latent pixel off, compared on
+//!   the marched samples alone, so it does not lean on the IC arm.
+//! - `cross_chart_consistency_payload_one_z`: the free decode of the encoded `z` and the latent chart's pixel path
+//!   produce the same sample. Control: the latent pixel one off.
 //!
 //! **Bit for bit across the charts** is the task's criterion. `x` and `y` are `ε_phys` apart at f64, not equal, but
 //! both are narrowed to f32 before the march, so they are the same f32 IC unless a component of `x` sits within
@@ -43,11 +45,9 @@ use kernel::driver::producer::produce;
 use kernel::encode::encode;
 use kernel::generated::links::Defaults;
 use kernel::payload::{sd_detail, sd_state, FreeGroupWord, SimStateFTLE};
-use kernel::regularisation::az::AzReal;
-use kernel::regularisation::heggie::{HgConfig, HgParams, DEFAULT_TIME};
 use kernel::regularisation::pairs::DefaultOccupant;
-use kernel::regularisation::sync::delta_sync;
 use validation::drift::sim_key;
+use validation::ground_truth::FieldHeggie;
 use validation::negative_control;
 use validation::roundtrip::{charts, eps_phys, phys};
 
@@ -199,31 +199,10 @@ negative_control!(
 
 // ── The payload ──────────────────────────────────────────────────────────────────────────────────────────────────
 
-/// Heggie's values as the engine's CPU field runs them, copied by hand from `engine::field::heggie_params`, which the
-/// kernel's tests cannot reach: they go stale silently if the field's change. The field marches through
-/// `engine::field::outcome`, not `produce`; both sides of every comparison here use the same `produce`, so the copy
-/// changes what is marched, not whether the comparison is fair.
-struct FieldValues;
-
-impl HgConfig for FieldValues {
-    fn params<R: AzReal>() -> HgParams<R> {
-        HgParams {
-            eta: R::at_width(0.01, 0.01),
-            delta_sync: delta_sync::<R>(),
-            tiny: R::at_width(1e-37, 1e-300),
-            predictive_f: R::at_width(0.02, 0.02),
-            step_budget_rate: R::at_width(4e4, 4e4),
-            n_min: 100_000,
-            clamp: true,
-            secant_tries: 4,
-            bisect_tries: 64,
-            time: DEFAULT_TIME,
-        }
-    }
-}
-
-/// The default occupant at the CPU field's Heggie values.
-type Occupant = DefaultOccupant<FieldValues>;
+/// The default occupant at the CPU field's Heggie values (`validation::ground_truth::FieldHeggie`, held to
+/// `engine::field::heggie_params` by `ground_truth_heggie_is_the_field_backend_s`). The field marches through
+/// `engine::field::outcome`, not `produce`; both sides of every comparison here use the same `produce`.
+type Occupant = DefaultOccupant<FieldHeggie>;
 
 /// A produced sample: its `SimState`'s bytes and its word.
 #[derive(Clone, PartialEq, Eq)]
@@ -285,67 +264,126 @@ fn payload(d: &Decoded<f64>) -> Payload {
     }
 }
 
-/// The payload arm at every shape pixel against its latent pixel `latent_pixel`: the shape pixel's own decode and the
-/// latent chart's decode at that pixel produce the same sample, and so do the free decode of the encoded `z` and the
-/// latent chart's. Prints the outcome histogram.
-fn payload_arm(latent_pixel: (u32, u32)) {
+/// The IC arm at every shape pixel against its latent pixel `latent_pixel`: the shape pixel's own decode and the latent
+/// chart's decode there, each narrowed to f32, are the same f32 IC bit for bit with the same degenerate tag.
+fn ic_arm(latent_pixel: (u32, u32)) {
+    let pixels = shape_pixels();
+    let differing: Vec<_> = pixels
+        .iter()
+        .filter(|pixel| {
+            let p = pair(**pixel, latent_pixel);
+            let chart = p.latent.decode_at::<Defaults, f64>(p.at.0, p.at.1);
+            ic_bits(&narrow(&p.shape.ic)) != ic_bits(&narrow(&chart.ic))
+                || p.shape.degenerate != chart.degenerate
+        })
+        .collect();
+    assert!(
+        differing.is_empty(),
+        "the f32 ICs differ across the charts at {} of {} pixels, first {:?}",
+        differing.len(),
+        pixels.len(),
+        differing.first()
+    );
+    eprintln!(
+        "IC arm: {} pixels, f32 ICs and degenerate tags bit-identical",
+        pixels.len()
+    );
+}
+
+/// Which two samples a payload arm compares at each shape pixel: one side is the latent chart's decode at the arm's
+/// latent pixel, the other is fixed at the partner.
+#[derive(Clone, Copy)]
+enum Against {
+    /// The shape-sphere pixel's own decode.
+    Shape,
+    /// The free decode of the encoded `z`.
+    FreeZ,
+}
+
+/// The payload arm at every shape pixel: the latent chart's decode at `latent_pixel` against `against`, marched, the
+/// same bytes and word at every pixel. Prints the outcome histogram. The ICs are not compared here, so a control that
+/// moves the latent pixel trips this arm's own assertion, on the marched samples.
+fn payload_arm(latent_pixel: (u32, u32), against: Against) {
     let mut classes = std::collections::BTreeMap::<(u32, u32), usize>::new();
+    let mut differing = Vec::new();
     let pixels = shape_pixels();
     for pixel in &pixels {
         let p = pair(*pixel, latent_pixel);
-        let free = decode::decode::<Defaults, f64>(&decode::Latent::new(p.z));
-        let chart = p.latent.decode_at::<Defaults, f64>(p.at.0, p.at.1);
-        // The cross-chart claim that does not depend on the march: the same f32 IC and the same degenerate tag. Adopted
-        // after the first run measured 64/64 bit-identical f32 ICs; justified by the ulp argument in the module's
-        // note (‖y − x‖ ≲ 10⁻¹⁵ against an f32 half-ulp of ~6·10⁻⁸), not by that run.
-        let same_ic = ic_bits(&narrow(&p.shape.ic)) == ic_bits(&narrow(&chart.ic));
-        assert!(
-            same_ic && p.shape.degenerate == chart.degenerate,
-            "the f32 ICs differ across the charts: pixel {:?}, f32 ICs bit-identical: {same_ic}, degenerate tags {:?} \
-             against {:?}",
-            p.pixel,
-            p.shape.degenerate,
-            chart.degenerate
-        );
-        let (own, from_z, from_chart) = (payload(&p.shape), payload(&free), payload(&chart));
-        assert!(
-            own == from_chart,
-            "the payloads differ across the charts: pixel {:?}, f32 ICs bit-identical: {same_ic}, outcome \
-             (state, detail) {:?} against {:?}",
-            p.pixel,
-            (own.state, own.detail),
-            (from_chart.state, from_chart.detail)
-        );
-        assert!(
-            from_z == from_chart,
-            "the payloads differ from the one z: pixel {:?}, outcome (state, detail) {:?} against {:?}",
-            p.pixel,
-            (from_z.state, from_z.detail),
-            (from_chart.state, from_chart.detail)
-        );
-        *classes
-            .entry((from_chart.state, from_chart.detail))
-            .or_default() += 1;
+        let reference = match against {
+            Against::Shape => payload(&p.shape),
+            Against::FreeZ => payload(&decode::decode::<Defaults, f64>(&decode::Latent::new(p.z))),
+        };
+        let chart = payload(&p.latent.decode_at::<Defaults, f64>(p.at.0, p.at.1));
+        if reference != chart {
+            differing.push((
+                p.pixel,
+                (reference.state, reference.detail),
+                (chart.state, chart.detail),
+            ));
+        }
+        *classes.entry((chart.state, chart.detail)).or_default() += 1;
     }
+    let what = match against {
+        Against::Shape => "the payloads differ across the charts",
+        Against::FreeZ => "the payloads differ from the one z",
+    };
+    assert!(
+        differing.is_empty(),
+        "{what} at {} of {} pixels; first (pixel, outcome (state, detail), against the chart's) {:?}",
+        differing.len(),
+        pixels.len(),
+        differing.first()
+    );
     eprintln!(
-        "payload arm: {} pixels bitwise across the charts and from the one z; outcome (state, detail) histogram \
-         {classes:?}",
+        "payload arm: {} pixels bitwise; outcome (state, detail) histogram {classes:?}",
         pixels.len()
     );
 }
 
 #[test]
+fn cross_chart_consistency_ic() {
+    // Pass criterion, before the run: at every one of the 64 pixels, the shape pixel's f32 IC and its latent partner's
+    // are bit-identical, with the same degenerate tag.
+    ic_arm((MIDDLE, MIDDLE));
+}
+
+negative_control!(
+    cross_chart_consistency_ic,
+    "the latent pixel one step off its partner gives a different f32 IC from the shape pixel's",
+    expected = "the f32 ICs differ across the charts",
+    {
+        ic_arm((MIDDLE + 1, MIDDLE));
+    }
+);
+
+#[test]
 fn cross_chart_consistency_payload() {
     // Pass criterion, before the run: at every one of the 64 pixels, the shape pixel and its latent partner store the
-    // same bytes and word, and so do the two routes from the one z.
-    payload_arm((MIDDLE, MIDDLE));
+    // same bytes and word.
+    payload_arm((MIDDLE, MIDDLE), Against::Shape);
 }
 
 negative_control!(
     cross_chart_consistency_payload,
     "the latent pixel one step off its partner gives a different payload from the shape pixel's",
-    expected = "differ across the charts",
+    expected = "the payloads differ across the charts",
     {
-        payload_arm((MIDDLE + 1, MIDDLE));
+        payload_arm((MIDDLE + 1, MIDDLE), Against::Shape);
+    }
+);
+
+#[test]
+fn cross_chart_consistency_payload_one_z() {
+    // Pass criterion, before the run: at every one of the 64 pixels, the free decode of the encoded z and the latent
+    // chart's pixel path store the same bytes and word.
+    payload_arm((MIDDLE, MIDDLE), Against::FreeZ);
+}
+
+negative_control!(
+    cross_chart_consistency_payload_one_z,
+    "the latent pixel one step off gives a different payload from the free decode of the encoded z",
+    expected = "the payloads differ from the one z",
+    {
+        payload_arm((MIDDLE + 1, MIDDLE), Against::FreeZ);
     }
 );

@@ -7,8 +7,8 @@
 //! **The canvas.** Positions are fitted into the pane's square ([`Frame::fit`]), whatever their scale; the arrows are
 //! drawn at one length per unit of velocity ([`Frame::arrow`]), chosen so the fastest body's arrow is 0.7 of the fitted
 //! half-extent. A drag freezes the frame ([`Edit::frozen`]), so the figure does not rescale under the pointer, and
-//! lets it re-fit when the pointer is released. The gauge buttons' transform ([`Canvas::gauge`]) is applied on top, to
-//! the drawing only, and every drag is mapped back through it ([`Canvas::from`]).
+//! lets it re-fit when the pointer is released. The figure's triangle, Jacobi frame, vertex angles and centre of mass
+//! are the shared body canvas's ([`crate::widgets::body_canvas`]), the same as pane 2's.
 //!
 //! **The centre-of-mass frame is always on.** Each body's arrow is its velocity as the removed boost plus its
 //! centre-of-mass-frame residual: a thin grey segment of `v_com` from the body, then the residual in the body's colour
@@ -20,118 +20,36 @@
 //! across, the others scaled by `∛(m / m_max)`.
 
 use eframe::egui::{
-    self, vec2, Align2, Area, Color32, FontId, Frame as UiFrame, Id, Order, Pos2, Rect, Sense,
-    Stroke, Ui,
+    self, vec2, Align2, Area, FontId, Frame as UiFrame, Id, Order, Pos2, Rect, Sense, Stroke, Ui,
 };
 use engine::contract::display;
 use engine::contract::sample::Sample;
 use engine::inspector::ic_edit::PlainIc;
 
-use crate::explore::trajectory::{fit, on_square, BODY_COLOURS};
+use crate::explore::trajectory::BODY_COLOURS;
+pub use crate::widgets::body_canvas::{disc_radii, Canvas, Frame, DISC_MAX, DISC_MIN};
+use crate::widgets::body_canvas::{draw_disc, draw_figure};
 
-/// The largest body's disc radius, in points.
-pub const DISC_MAX: f32 = 11.0;
-/// The smallest a disc is drawn, so a body 10⁵ times lighter than the heaviest is still there to grab.
-pub const DISC_MIN: f32 = 3.0;
-/// A velocity handle's radius, in points.
+/// The frame that fits `ic`'s positions with its velocities as the arrows ([`Frame::fit`]).
+pub fn frame_of(ic: &PlainIc) -> Frame {
+    Frame::fit(&ic.r, &ic.v)
+}
+
+/// The canvas fitted to `ic` in `rect`.
+pub fn canvas_of(rect: Rect, ic: &PlainIc) -> Canvas {
+    Canvas {
+        rect,
+        frame: frame_of(ic),
+    }
+}
+
+/// Where body `k`'s velocity handle is: its arrow's tip, `r + arrow · v`.
+pub fn tip(canvas: &Canvas, ic: &PlainIc, k: usize) -> Pos2 {
+    canvas.reach(ic.r[k], ic.v[k])
+}
+
+/// The handle's radius, in points.
 pub const HANDLE: f32 = 5.0;
-/// The share of the pane's half-width the fitted positions fill: the rest holds the arrows and the discs.
-pub const FILL: f64 = 0.5;
-/// The longest arrow, as a share of the fitted half-extent.
-pub const ARROW_REACH: f64 = 0.7;
-
-/// The discs' radii, in points, for the masses `m`: `∝ ∛m`, the largest [`DISC_MAX`], none under [`DISC_MIN`] (the
-/// floor leaves the ratio alone until two masses are over `(DISC_MAX / DISC_MIN)³ ≈ 49` apart).
-pub fn disc_radii(m: [f64; 3]) -> [f32; 3] {
-    let top = m.iter().copied().fold(f64::MIN_POSITIVE, f64::max);
-    m.map(|m| ((DISC_MAX as f64 * libm::cbrt((m / top).max(0.0))) as f32).max(DISC_MIN))
-}
-
-/// What of the pane scales with the IC: where its positions sit and how long its arrows are.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Frame {
-    /// The world point at the pane's centre.
-    pub centre: [f64; 2],
-    /// The world half-extent of the fitted square.
-    pub half: f64,
-    /// World length of an arrow per unit of velocity.
-    pub arrow: f64,
-}
-
-impl Frame {
-    /// The frame that fits `ic`'s positions (a square about their bounds, a little larger; the unit square about a lone
-    /// point) with the fastest arrow [`ARROW_REACH`] of its half-extent. A body at rest everywhere has the arrows of
-    /// the speed the three would orbit at in the canonical gauge, `Σm = 1`, `I = 1`, so a handle is still there to
-    /// pull.
-    pub fn fit(ic: &PlainIc) -> Self {
-        let [x0, y0, x1, y1] = fit(&[ic.r.to_vec()]);
-        let half = (x1 - x0) / 2.0;
-        let speed =
-            ic.v.iter()
-                .map(|v| libm::hypot(v[0], v[1]))
-                .fold(0.0, f64::max);
-        let v_ref = (1.0 / (2.0 * half)).sqrt();
-        Self {
-            centre: [(x0 + x1) / 2.0, (y0 + y1) / 2.0],
-            half,
-            arrow: ARROW_REACH * half / speed.max(v_ref),
-        }
-    }
-}
-
-/// The pane's map between the world and its square `rect` under the gauge transform `gauge`, `(rotation in degrees,
-/// scale, boost)` (as [`State::gauge`](super::State::gauge)): fit to `[−1, 1]²`, turned, scaled by [`FILL`] × the scale
-/// and shifted along `x` by the boost.
-#[derive(Clone, Copy, Debug)]
-pub struct Canvas {
-    /// The pane.
-    pub rect: Rect,
-    /// The fit.
-    pub frame: Frame,
-    /// The gauge buttons' transform of the drawing.
-    pub gauge: (f64, f64, f64),
-}
-
-impl Canvas {
-    /// The canvas fitted to `ic`: the frame [`Frame::fit`] finds, in `rect` under `gauge`.
-    pub fn fitted(rect: Rect, ic: &PlainIc, gauge: (f64, f64, f64)) -> Self {
-        Self {
-            rect,
-            frame: Frame::fit(ic),
-            gauge,
-        }
-    }
-
-    /// Where the world point `p` is drawn.
-    pub fn to(&self, p: [f64; 2]) -> Pos2 {
-        let (sa, ca) = libm::sincos(self.gauge.0.to_radians());
-        let x = (p[0] - self.frame.centre[0]) / self.frame.half;
-        let y = (p[1] - self.frame.centre[1]) / self.frame.half;
-        let (x, y) = (x * ca - y * sa, x * sa + y * ca);
-        let k = FILL * self.gauge.1;
-        on_square(self.rect, [x * k + self.gauge.2, y * k])
-    }
-
-    /// The world point drawn at `at`: [`Canvas::to`] undone.
-    pub fn from(&self, at: Pos2) -> [f64; 2] {
-        let r = (self.rect.width().min(self.rect.height()) / 2.0) as f64;
-        let c = self.rect.center();
-        let k = FILL * self.gauge.1;
-        let x = ((at.x - c.x) as f64 / r - self.gauge.2) / k;
-        let y = (-(at.y - c.y) as f64 / r) / k;
-        let (sa, ca) = libm::sincos(self.gauge.0.to_radians());
-        let (x, y) = (x * ca + y * sa, -x * sa + y * ca);
-        [
-            self.frame.centre[0] + x * self.frame.half,
-            self.frame.centre[1] + y * self.frame.half,
-        ]
-    }
-
-    /// Where body `k`'s velocity handle is: its arrow's tip, `r + arrow · v`.
-    pub fn tip(&self, ic: &PlainIc, k: usize) -> Pos2 {
-        self.to([0, 1].map(|c| ic.r[k][c] + self.frame.arrow * ic.v[k][c]))
-    }
-}
 
 /// An edit of the IC, from a drag or the popover.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -298,29 +216,10 @@ pub fn ghosts(ic: &PlainIc, sample: &Sample, i: usize) -> [Option<[f64; 2]>; 3] 
 pub fn draw(ui: &Ui, canvas: &Canvas, ic: &PlainIc, ghosts: &[Option<[f64; 2]>; 3]) {
     let painter = ui.painter_at(canvas.rect);
     let weak = ui.visuals().weak_text_color();
-    let starts = [0, 1, 2].map(|k| canvas.to(ic.r[k]));
-    for k in 0..3 {
-        painter.line_segment([starts[k], starts[(k + 1) % 3]], Stroke::new(1.0, weak));
-    }
+    draw_figure(&painter, canvas, ic.m, &ic.r, weak);
     let boost = ic.v_com();
-    let reach = |p: [f64; 2], v: [f64; 2]| {
-        canvas.to([
-            p[0] + canvas.frame.arrow * v[0],
-            p[1] + canvas.frame.arrow * v[1],
-        ])
-    };
-    let centre = ic.centre();
-    let c = canvas.to(centre);
-    let cross = 4.0;
-    painter.line_segment(
-        [c - vec2(cross, 0.0), c + vec2(cross, 0.0)],
-        Stroke::new(1.0, weak),
-    );
-    painter.line_segment(
-        [c - vec2(0.0, cross), c + vec2(0.0, cross)],
-        Stroke::new(1.0, weak),
-    );
-    let v_com_tip = reach(centre, boost);
+    let c = canvas.to(ic.centre());
+    let v_com_tip = canvas.reach(ic.centre(), boost);
     if (v_com_tip - c).length() > 1.0 {
         painter.arrow(c, v_com_tip - c, Stroke::new(2.0, weak));
         painter.text(
@@ -333,20 +232,13 @@ pub fn draw(ui: &Ui, canvas: &Canvas, ic: &PlainIc, ghosts: &[Option<[f64; 2]>; 
     }
     let radii = disc_radii(ic.m);
     for (k, colour) in BODY_COLOURS.iter().enumerate() {
-        let a = starts[k];
-        let removed = reach(ic.r[k], boost);
-        let tip = canvas.tip(ic, k);
+        let a = canvas.to(ic.r[k]);
+        let removed = canvas.reach(ic.r[k], boost);
+        let tip = tip(canvas, ic, k);
         painter.line_segment([a, removed], Stroke::new(1.0, weak));
         painter.arrow(removed, tip - removed, Stroke::new(1.5, *colour));
         painter.circle_stroke(tip, HANDLE, Stroke::new(1.0, *colour));
-        painter.circle_filled(a, radii[k], *colour);
-        painter.text(
-            a,
-            Align2::CENTER_CENTER,
-            display::body_numbers()[k],
-            FontId::monospace(9.0),
-            Color32::BLACK,
-        );
+        draw_disc(&painter, a, radii[k], *colour, k);
         if let Some(g) = ghosts[k] {
             painter.circle_stroke(canvas.to(g), 5.0, Stroke::new(1.0, *colour));
         }
@@ -369,7 +261,7 @@ pub fn interact(ui: &Ui, canvas: &Canvas, ic: &mut PlainIc, edit: &mut Edit) -> 
     for grab in grabs {
         let (centre, reach) = match grab {
             Grab::Body(k) => (canvas.to(ic.r[k]), radii[k].max(HANDLE) + 2.0),
-            Grab::Handle(k) => (canvas.tip(ic, k), HANDLE + 2.0),
+            Grab::Handle(k) => (tip(canvas, ic, k), HANDLE + 2.0),
         };
         let id = Id::new((
             "inspector pane 1",

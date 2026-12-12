@@ -1272,6 +1272,9 @@ pub struct Scratch {
     /// typed values, not the normalised ones, which would move under the pointer. Re-read from the key when the key's
     /// masses are not this ratio's.
     pub masses: [f64; 3],
+    /// The Šuvakov plane's middle mass as typed: the key holds it, and a typed value that does not make a key (not
+    /// positive, or too small for f32) is kept as typed. Re-read from the key when the key's mass is not this one.
+    pub middle_mass: f64,
 }
 
 /// Closes the popup of `control`, open, once the console reaches the control: its layer is above the console's, so it
@@ -1704,9 +1707,12 @@ pub const NO_SLICE_CENTRE: &str = "none: every start is at rest, set by the wind
 pub const NO_TILT: &str = "none: the plane is the chart's own";
 
 /// Whether `sim`'s chart has no slice through the eight latent coordinates, so Slice centre and Tilt, which edit the
-/// latent plane, have nothing to edit: the free-fall plane places body 2 directly, its masses a part of the key.
+/// latent plane, have nothing to edit: the free-fall plane places body 2 directly, its masses a part of the key, and the Šuvakov plane reads the outer bodies' velocity, its middle mass a part of the key.
 pub fn has_no_slice(sim: &SimConfig) -> bool {
-    matches!(sim.chart.id, ChartId::ThirdBody { .. })
+    matches!(
+        sim.chart.id,
+        ChartId::ThirdBody { .. } | ChartId::SuvakovPlane { .. }
+    )
 }
 
 /// Draws a section's header in row 0 of `section`: its title, and a weak note beside it.

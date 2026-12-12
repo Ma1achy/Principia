@@ -182,6 +182,7 @@ pub fn lh_conditions<R: Width>(
     LhParams {
         eta: c.eta,
         delta_sync: c.delta_sync,
+        delta_ref: c.delta_sync,
         tiny: c.tiny,
         predictive_f: f.map_or(c.predictive_f, at),
         step_budget_rate: c.step_budget_rate,

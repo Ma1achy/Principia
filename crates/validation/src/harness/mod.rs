@@ -121,6 +121,7 @@ pub fn heggie_words(p: &HgParams<f32>) -> Vec<u32> {
         p.secant_tries,
         p.bisect_tries,
         u32::from(p.time == HeggieTime::Eq22),
+        p.delta_ref.to_bits(),
     ];
     debug_assert_eq!(words.len(), parity::heggie_params_words());
     words
@@ -404,6 +405,7 @@ pub fn widened_params<R: From<f32>>(p: &HgParams<f32>) -> HgParams<R> {
     HgParams {
         eta: p.eta.into(),
         delta_sync: p.delta_sync.into(),
+        delta_ref: p.delta_ref.into(),
         tiny: p.tiny.into(),
         predictive_f: p.predictive_f.into(),
         step_budget_rate: p.step_budget_rate.into(),

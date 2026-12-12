@@ -266,17 +266,31 @@ fn preset_pictures_hold() {
         return;
     }
     let stored = std::fs::read_to_string(PICTURES_FILE).expect("the pictures file");
+    // Every line that differs is printed whole, so a backend's pictures can be re-pinned from its log: the pins are
+    // bitwise, and each backend draws its own bits.
+    let pinned: std::collections::HashMap<String, &str> = stored
+        .lines()
+        .skip(1)
+        .map(|l| (l.split(' ').take(2).collect::<Vec<_>>().join(" "), l))
+        .collect();
+    let mut moved = Vec::new();
+    for a in now.lines().skip(1) {
+        let name = a.split(' ').take(2).collect::<Vec<_>>().join(" ");
+        let held = pinned.get(&name).map(|b| holds(a, b));
+        if held.is_none_or(|(ok, _)| !ok) {
+            eprintln!("PICTURE {a}");
+            moved.push((name, held.map(|(_, worst)| worst)));
+        }
+    }
     assert_eq!(
         stored.lines().count(),
         now.lines().count(),
         "a preset was added or lost"
     );
-    for (a, b) in now.lines().zip(stored.lines()).skip(1) {
-        let (ok, worst) = holds(a, b);
-        assert!(
-            ok,
-            "a preset's picture moved: {} (largest OKLab distance {worst})",
-            a.split(' ').take(2).collect::<Vec<_>>().join(" ")
+    if let Some((name, worst)) = moved.first() {
+        panic!(
+            "a preset's picture moved: {name} (largest OKLab distance {worst:?}), and {} more",
+            moved.len() - 1
         );
     }
 }

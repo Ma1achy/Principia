@@ -475,7 +475,7 @@ fn continued<R: Width, E: EscapeRule<R>>(
 /// Heggie's values the field backend marches with, at `R` (`FieldHeggie`, `engine::field::heggie_params` at f32), its
 /// `η` scaled by `eta_scale`.
 fn params_at<R: Width>(eta_scale: f64) -> HgParams<R> {
-    let p = FieldHeggie::params::<R>();
+    let p = FieldHeggie::seam::<R>();
     let eta: f64 = p.eta.into();
     HgParams {
         eta: R::from(eta * eta_scale).expect("η at R"),

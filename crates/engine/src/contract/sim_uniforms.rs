@@ -44,6 +44,9 @@ use ledger::constants::{
     M_TOTAL, R_CLOSE, R_COLL, TAU, T_HORIZON_DEFAULT,
 };
 
+/// The version of what a sim key's outputs mean, the first byte of [`SimUniforms::sim_key_bytes`].
+pub const SIM_KEY_VERSION: u8 = ledger::constants::SIM_KEY_VERSION.number() as u8;
+
 /// The wrapper's loop parameters (integrator_contract Part 3), with the `N_sub` threshold table generated from three
 /// of them (R-502).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -218,13 +221,13 @@ impl SimUniforms {
         }
     }
 
-    /// `SimUniforms`' contribution to the sim key's bytes: each field in declaration order, a float by its f64 bits
+    /// `SimUniforms`' contribution to the sim key's bytes: first [`SIM_KEY_VERSION`], then each field in declaration order, a float by its f64 bits
     /// and an integer as a u32, big-endian; an optional field as a presence byte, 0 or 1, then its value when present;
     /// then `stop_on_escape` as a byte, 0 or 1; and last the softening tag, [`Softening`] as a byte. The threshold
     /// table is derived from `r_sub`, `gamma_sub` and `N_max`, so it adds nothing (R-502). The sim key's full
     /// composition is REQ-SCHED-007's (M4).
     pub fn sim_key_bytes(&self) -> Vec<u8> {
-        let mut out = Vec::new();
+        let mut out = vec![SIM_KEY_VERSION];
         for x in [self.t_horizon, self.dt_macro] {
             out.extend(x.to_bits().to_be_bytes());
         }

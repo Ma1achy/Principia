@@ -591,7 +591,7 @@ mod fixture_set_note {
 fn check_heggie(field: &kernel::regularisation::heggie::HgParams<f32>) {
     use kernel::regularisation::heggie::HgConfig;
     assert_eq!(
-        format!("{:?}", FieldHeggie::params::<f32>()),
+        format!("{:?}", FieldHeggie::seam::<f32>()),
         format!("{field:?}"),
         "the suite's Heggie values are not the field backend's"
     );

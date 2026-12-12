@@ -3755,6 +3755,7 @@ mod mass_ladder {
     fn march<R: Width + Copy>(s: State<R>, period: f64) -> (State<R>, u32, bool) {
         let mut params = hg_conditions::<R>(validation::az::FLOOR_ETA, period / 16.0, DEFAULT_TIME);
         params.delta_sync = at(period / 16.0);
+        params.delta_ref = params.delta_sync;
         let mut watch = HgRecorder::default();
         let out = hg::march::<Rk4, R, Quiet, HgRecorder>(&s, 16, &params, &mut Quiet, &mut watch);
         (

@@ -8,7 +8,7 @@
 
 ## Goal
 render_contract Part 6's uniform echo row is built here,
-after TASK-M5-02 (`quality_tier`) and TASK-M3-06 (`SimUniforms`): flat swatches of `quality_tier`, `n_renorm`
+after TASK-M5-02 (`quality_tier`) and TASK-M3-06 (`SimUniforms`): flat swatches of `quality_tier`, `n_renorm` (in landings)
 and the thresholds as currently bound, so that a slider moved but not rebound shows. This task names the thresholds
 the echo shows, and the binding it reads `quality_tier` from, since TASK-M3-06's `SimUniforms` holds no tier.
 

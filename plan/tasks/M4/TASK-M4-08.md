@@ -7,7 +7,7 @@
 - **Size:** ~480 lines
 
 ## Goal
-The recompute rule made mechanical. The sim key holds chart id + params, the slice plane (z₀'s out-of-plane part, span{q₁, q₂}, the in-plane orientation), warps, link ids, integrator config including the bound occupant and `N_max`, the compute shaders' fast-math setting (off by default), T, event thresholds, the tier's sim-key components (N, FTLE, word — not depth, not E) and the ledger content hash; a change re-boots the march from t = 0. Everything on the render key only recolours: no compute dispatch, sim buffers byte-identical. `resolve(ViewState, SimKey, RenderConfig)` runs engine-side in Rust and returns the compute key and uniforms, the fragment key and uniforms, and the dispatch plan.
+The recompute rule made mechanical. The sim key holds chart id + params, the slice plane (z₀'s out-of-plane part, span{q₁, q₂}, the in-plane orientation), warps, link ids, integrator config including the bound occupant, `N_max`, `Δ_sync`, `η` and `dt_step`, the compute shaders' math mode (the shipped mode by default), T, event thresholds, the tier's sim-key components (N, FTLE, word — not depth, not E) and the ledger content hash; a change re-boots the march from t = 0. Everything on the render key only recolours: no compute dispatch, sim buffers byte-identical. `resolve(ViewState, SimKey, RenderConfig)` runs engine-side in Rust and returns the compute key and uniforms, the fragment key and uniforms, and the dispatch plan.
 
 ## References
 - `docs/contracts/principia_integrator_contract.md` § "The table gains two rows"
@@ -33,7 +33,7 @@ The recompute rule made mechanical. The sim key holds chart id + params, the sli
 
 ## Deliverables
 - `crates/engine`: `SimKey` (hashable, every component above) and the render key.
-- `crates/engine`: the compute fast-math setting on the sim key; a change binds the compute pipelines compiled with the new setting (TASK-M0-44's entry point) and re-boots the march.
+- `crates/engine`: the compute math mode on the sim key; a change binds the compute pipelines compiled with the new mode (TASK-M0-44's entry point) and re-boots the march. The device identity in the cache key is TASK-M4-49's, its one owner; this task leaves room for it.
 - `crates/engine/src/resolve.rs`: `resolve` with the five outputs of lowering Part 5 (flat-grid dispatch plan).
 - `crates/engine`: sim-key change → re-boot to t = 0; render-key change → fragment rebind only.
 
@@ -44,11 +44,11 @@ The recompute rule made mechanical. The sim key holds chart id + params, the sli
 - `cargo test -p engine n_max_sim_key` — changing `N_max` changes the sim key; the parity harness passes `N_max` identically to both instantiations.
 - `cargo test -p engine render_swap_no_dispatch` — swapping the colour occupant mid-march issues no compute dispatch and leaves the sim buffers byte-identical.
 - `cargo test -p engine render_key_property` (proptest; dd_colouring test 12 / seam "render key") — with the playhead held, cycle every render mode, stain-graph node, uniform and palette: zero compute dispatches and an unchanged sim-buffer hash.
-- `cargo test -p engine fast_math_sim_key` — toggling the compute fast-math setting changes the sim key and the payload signature, binds the compute pipelines compiled with the other setting and re-boots the state to t = 0; the default key has it off; no render-key edit changes it.
-- `cargo test -p engine sim_key_build_constants` — the full sim key carries the payload-shaping build constants `r_pole`, `δ_dep` and `Δ_sync` as a digest of their constants-register values: changing each one's register value changes the key, and an unchanged register leaves it unchanged; negative control: a key built without the digest fails when `r_pole` changes (caching contract Part 2, `r_pole`'s sentence: changing it invalidates all sim buffers and payloads computed under an earlier value are never served; integrator contract Part 3, "2. Wrapper config", whose parameters are on the sim key, `Δ_sync` "a constant of the build" among them; `δ_dep` added on the same ground, as it decides the departed bit, `closure_min` and `closure_step`).
+- `cargo test -p engine math_mode_sim_key` — changing the compute math mode changes the sim key and the payload signature, binds the compute pipelines compiled with the other mode and re-boots the state to t = 0; the default key has the shipped mode; no render-key edit changes it.
+- `cargo test -p engine sim_key_build_constants` — the full sim key carries the payload-shaping build constants `r_pole` and `δ_dep` as a digest of their constants-register values: changing each one's register value changes the key, and an unchanged register leaves it unchanged; negative control: a key built without the digest fails when `r_pole` changes (caching contract Part 2, `r_pole`'s sentence: changing it invalidates all sim buffers and payloads computed under an earlier value are never served; integrator contract Part 3, "2. Wrapper config", whose parameters are on the sim key; `Δ_sync`, `η` and `dt_step` are runtime settings, keyed as such by `sim_key_components`; `δ_dep` added on the same ground, as it decides the departed bit, `closure_min` and `closure_step`).
 - `cargo test -p engine resolve_outputs` — `resolve` on a fixture config returns all five outputs; it is Rust, not TS.
 
 ## Notes
 - The frame loop (TASK-M4-10) consumes the re-boot; this task tests it with the playhead held, driving the march directly.
-- The compute fast-math setting is a sim-key component (render contract Part 3; caching contract Parts 1 and 2); this task builds it with the sim key (~30 lines).
+- The compute math mode is a sim-key component (render contract Part 3; caching contract Parts 1 and 2); this task builds it with the sim key (~30 lines).
 - A link swap's sim-key change includes a parameter change (TASK-M5-06).

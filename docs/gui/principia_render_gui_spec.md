@@ -54,8 +54,7 @@ data. The two words name one object. The **figure** is the rendered slice.
 - **v1 web is this GUI (R-571).** In the browser the app is the same: the same windows, controls, features and stains,
   with no separate interface design. Where the browser cannot do something the native app does, the app says so where
   the native app has the feature: the control is shown disabled, with a note that the browser cannot do it, as the
-  Run window's fast-math control is (R-303); it is never removed, moved or redesigned (REQ-SYS-086; applied per R-369:
-  "says so in the app" is read as R-303's pattern). Which features those are follows from what v1 web may cross, two lists enforced in CI: the three engine-state crossings and the platform list (R-619, closing RQ-550; `principia_systems_architecture.md` §3). The gaps with no native control to disable are crossed (applied per R-369 under R-619): runtime-authored colour occupants come from files the user picks or drops, the browser having no folder to scan, kept in the page's storage; persistence across reloads is the page's storage; `prin profile query --live` reaches the page by its own transport (REQ-SYS-091). *Was:* "Which features those are waits on what v1 web may cross, RQ-550. A gap with no native control to disable (runtime-authored colour occupants from the scanned filesystem, persistence across reloads, `prin profile query --live`) is RQ-550's to settle (applied per R-369, gui review 5608379011 of PR #282)."
+  Run window's math-mode control is; it is never removed, moved or redesigned. Which features those are follows from what v1 web may cross, two lists enforced in CI: the three engine-state crossings and the platform list (`principia_systems_architecture.md` §3). The gaps with no native control to disable are crossed: runtime-authored colour occupants come from files the user picks or drops, the browser having no folder to scan, kept in the page's storage; persistence across reloads is the page's storage; `prin profile query --live` reaches the page by its own transport.
 - **With the layer hidden, the figure fills the window (R-406), by one of two modes (R-468).** **Extend**, the
   default and R-406's fill: F3 hiding egui makes the figure fill the whole window, showing more of the field at the
   same scale in every direction, never the shown view stretched: each point of the field keeps the screen position it
@@ -1079,8 +1078,8 @@ rung, headroom, recent decisions and why; `principia_quality_device_note.md`, R-
 - a flame chart of nested scopes on the main thread; GPU timestamps per pass;
 - memory (heap, GPU, tile cache) over time; live allocations by type, with their change over 60 s;
 - a **leak detector** that flags steady growth while idle;
-- the compute shaders' fast-math setting, from the session header, with the compute stage's mode as compiled beside it
-  where the two differ (telemetry §5; R-297).
+- the compute shaders' math mode, from the session header, with the compute stage's mode as compiled beside it
+  where the two differ (telemetry §5).
 
 **Schema v1 (R-56):** telemetry §2's frame record and its **five stages** (integrate / reduce / colour / upload / present)
 at the top level; nested scopes, GPU passes, allocations and events beneath them. JSON. Leak flags and hot-path summaries
@@ -1253,8 +1252,7 @@ corpus's top display bar (R-67).
 
 On a time-axis chart the Integration section's horizon row gains the axis's range: `T_horizon` stays the top of the axis,
 beside the window `t_lo`, `t_hi ≤ T` and the warp (linear or log; log needs `t_lo` at one boundary or later). Integration
-still starts at `t = 0`; the strip's horizon item reads `t 0.5–13`. Regularised, one boundary is `Δ_sync`, the finest row;
-unregularised, past 65.535 the macro-step changes and raising `T` there is a new run.
+still starts at `t = 0`; the strip's horizon item reads `t 0.5–13`.
 
 Rarely changed, so it lives in a window, not on the page. Every field is a `SimConfig` field (gui_state_contract §2).
 The window is titled "Run". **Its text is labels and values only:** no captions or explanatory lines; a few words
@@ -1265,7 +1263,7 @@ appear beside a field only when an entry is refused ("min 0.4"), and a cryptic n
   provisional, R-29; the floor follows the window's value), below which the escape arm cannot fire, the cap 200 until
   long horizons are measured for cost; *was:* "`∈ (0, 200]` meanwhile, … its range RQ-555"; *was:* "`∈ [50, 200]`,
   default 50"),
-  `dt_macro` (derived, not editable: shown read-only as its value, from the rule `max(1e-3, T/65535)`, R-138), `N_max` (default 64; at most the substep table's maximum length, a larger value refused with its reason, R-502), `r_sub` / `gamma_sub` (editable: the substep thresholds are generated from them per sim key, R-502), `r_coll` (a user-exposed sim key, Part 7), `r_close`,
+  `Δ_sync` (default 1/8), `dt_step` (`none`'s block, default 0.001; under `none`, `Δ_sync` a whole multiple of it; a non-default value's `N_sub` thresholds shown as uncalibrated) and `η` (the regularisers' accuracy), editable runtime settings on the sim key, `N_max` (default 64; at most the substep table's maximum length, a larger value refused with its reason), `r_sub` / `gamma_sub` (editable: the substep thresholds are generated from them per sim key), `r_coll` (a user-exposed sim key, Part 7), `r_close`,
   `eps_E` / `eps_L` — and the integrator occupant (stepper × regularisation; Heggie × RK4 is the default (R-560),
   Aarseth–Zare is kept for benchmarks; Part 2b). The regularisation (`none` included) and the stepper are two
   selectors, and every pair can be chosen (the Euler pairs in the debug selection only, Euler never being a production
@@ -1274,9 +1272,10 @@ appear beside a field only when an entry is refused ("min 0.4"), and a cryptic n
   status line (R-615, closing RQ-525: "the Problems panel" is the status line and the Run window; *was:* "Problems
   panel (which panel is RQ-525)") and in each export's settings (§ "Export & share"). *Was:* "Heggie with KDK
   leapfrog is the general default".
-- **Compute fast-math** (R-297): off by default; on is an opt-in optimisation for speed, and while it is on, parity
-  is measured, not exact (`principia_parity_contract.md` §4). It is on the sim key, so changing it re-integrates. In
-  the browser build the control is shown disabled, with a note that the browser chooses the mode (R-303).
+- **Compute math mode:** the shipped mode (fused and reassociated, NaN and infinity honoured) is the default; the
+  GPU agrees with the CPU structurally and with itself exactly on one device (`principia_parity_contract.md`, three
+  kinds of agreement). The mode is on the sim key and the cache key, so changing it re-integrates. In the browser
+  build the control is shown disabled, with a note that the browser chooses the mode.
 - **Escape:** the escape rule, by the kernel's names (`kernel::detect::escape_rule`: Fewbody by default, Closure (shape
   closure + energy sign, R-29), Energy floor, Distance floor, Chazy), whether the first label stops the march (off by default:
   the label is live), `tau` and the escape window (0.4 time units, provisional).
@@ -1301,7 +1300,7 @@ sets `T` to the Alt step, 0.2, if `T` is above 0.2, and otherwise leaves `T` unc
 at `T = 10` gives 0.2, and ↓ at `T = 0.2` leaves 0.2."
 
 The surfaces with no artboard (the Custom quality fields, the utilisation ceiling, the Profiler's Arbiter tab, the
-passive-logging switch and indicator, the compute fast-math control and the Profiler's fast-math line, R-297) are checked by presence only, not layout, until the M8 dev GUI (R-129).
+passive-logging switch and indicator, the compute math-mode control and the Profiler's math-mode line) are checked by presence only, not layout, until the M8 dev GUI.
 
 ### Result… — the full-precision batch run (R-572)
 

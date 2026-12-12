@@ -1,0 +1,6 @@
+# SuvakovPlane: outcome histogram of 16 x 16 samples. To regenerate: crates/engine/tests/path_bitwise.rs (mod chart_pictures).
+# state detail samples
+bounded 0 252
+collision 0 3
+collision 2 1
+total 256

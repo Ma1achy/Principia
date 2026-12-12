@@ -66,6 +66,7 @@ fn params(mode: LogHMode, eta: f64, delta_sync: f64, predictive_f: f64) -> LhPar
     LhParams {
         eta,
         delta_sync,
+        delta_ref: delta_sync,
         tiny: tiny(),
         predictive_f,
         step_budget_rate: 1e7,

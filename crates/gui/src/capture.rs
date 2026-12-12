@@ -104,13 +104,20 @@ pub enum InspectorCase {
     FitLarge,
     /// `inspector_fit_small`: the same shape at 10⁻⁴ times the size.
     FitSmall,
+    /// `inspector_pane2_bodies`: the canonical pane as bodies with momentum arrows, the IC moved off its canonical
+    /// gauge so the two panes differ.
+    Pane2Bodies,
+    /// `inspector_pane2_sphere`: the canonical pane as the shape sphere, the IC in the lower hemisphere.
+    Pane2Sphere,
+    /// `inspector_ghost_stage1` to `4`: the gauge ghost held after step 1 to 4 (translate, boost, rotate, scale).
+    GhostStage(usize),
 }
 
 impl InspectorCase {
     /// The scale of the bodies' positions the case draws at.
     pub fn scale(self) -> f64 {
         match self {
-            Self::Pane1 => 1.0,
+            Self::Pane1 | Self::Pane2Bodies | Self::Pane2Sphere | Self::GhostStage(_) => 1.0,
             Self::FitLarge => 1e4,
             Self::FitSmall => 1e-4,
         }
@@ -129,13 +136,37 @@ pub fn inspector_case<S: crate::side::EngineSide>(
     app.pin_at(at);
     app.open_window(&ctx, engine::contract::view_ui::Window::Inspector, None);
     let inspector = &mut app.windows.inspector;
-    inspector.turn = false;
     if let Some(ic) = &mut inspector.ic {
         if ic.v.iter().flatten().all(|v| v.abs() < 1e-9) {
             ic.v = [[0.35, 0.1], [-0.2, 0.3], [0.05, -0.4]];
         }
         let k = case.scale();
         ic.r = ic.r.map(|r| r.map(|x| x * k));
+        // The pane 2 and ghost cases show what the gauge removes, so the IC is moved off the canonical gauge by the
+        // four handles: translated, boosted, turned and scaled.
+        if matches!(
+            case,
+            InspectorCase::Pane2Bodies | InspectorCase::Pane2Sphere | InspectorCase::GhostStage(_)
+        ) {
+            ic.translate([0.6, -0.4]);
+            ic.boost([0.25, 0.15]);
+            ic.rotate(0.7, [0.0, 0.0]);
+            ic.scale(2.5, [0.0, 0.0]);
+        }
+        // A clockwise IC for the sphere: its point is in the lower half.
+        if case == InspectorCase::Pane2Sphere {
+            for r in &mut ic.r {
+                r[1] = -r[1];
+            }
+            for v in &mut ic.v {
+                v[1] = -v[1];
+            }
+            inspector.sphere = true;
+        }
+        if let InspectorCase::GhostStage(stage) = case {
+            inspector.ghost = true;
+            inspector.ghost_stage = Some(stage);
+        }
         inspector.edit.stale = true;
     }
 }
@@ -240,7 +271,7 @@ pub const LOCK_AT: (f32, f32) = (0.35, 0.6);
 
 /// The steps by name: the closed list (RQ-253), with the keyboard's keys (TASK-M6-25), the Manifold view's
 /// (TASK-M6-26), the hover, Alt+1 and Space (TASK-M6-27), and R-451 B8's compass cases (TASK-M6-33).
-pub const STEPS: [(&str, Step); 39] = [
+pub const STEPS: [(&str, Step); 45] = [
     ("f3", Step::F3),
     ("raise_warning", Step::RaiseWarning),
     ("raise_error", Step::RaiseError),
@@ -291,6 +322,30 @@ pub const STEPS: [(&str, Step); 39] = [
     (
         "inspector_fit_small",
         Step::Inspector(InspectorCase::FitSmall),
+    ),
+    (
+        "inspector_pane2_bodies",
+        Step::Inspector(InspectorCase::Pane2Bodies),
+    ),
+    (
+        "inspector_pane2_sphere",
+        Step::Inspector(InspectorCase::Pane2Sphere),
+    ),
+    (
+        "inspector_ghost_stage1",
+        Step::Inspector(InspectorCase::GhostStage(1)),
+    ),
+    (
+        "inspector_ghost_stage2",
+        Step::Inspector(InspectorCase::GhostStage(2)),
+    ),
+    (
+        "inspector_ghost_stage3",
+        Step::Inspector(InspectorCase::GhostStage(3)),
+    ),
+    (
+        "inspector_ghost_stage4",
+        Step::Inspector(InspectorCase::GhostStage(4)),
     ),
 ];
 

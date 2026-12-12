@@ -3140,3 +3140,103 @@ mod handles_through_the_runner {
         check_passes_below("low_pass", json!(1e-30))
     );
 }
+
+/// `js_oracle_n`: the standalone Inspector page, run under Node, is an independent implementation of the shape-sphere
+/// map; its point and the engine's agree on random ICs.
+///
+/// Criteria, before the first run: over 300 random ICs (masses on [0.4, 1.8], any gauge by a random similarity, at least
+/// 60 of them clockwise), every component of the page's `n` is within 1e-12 of the engine's, the engine's `n₃` folded to
+/// `|n₃|` as the page's mirror makes it (two f64 evaluations of one quantity by different routes: the page scales and
+/// turns before it reads the angles, so a few ulps, and 1e-12 is far under any difference of a wrong map). The fold
+/// hides the one bit on which the page and the engine differ, the hemisphere, so that bit is read apart from the page
+/// (`js_oracle_n_orientation`): the engine's `n₃` has the sign of the triangle's signed area for every IC. Controls: the
+/// signed point, unfolded, which a clockwise IC's `n₃` fails by `2|n₃|`, with the engine's folded points standing in for
+/// the page where Node is absent; and the engine's `n₃` negated, which the orientation read fails. The comparison with
+/// the page is skipped, with a message, where Node is absent.
+mod js_oracle {
+    use super::*;
+    use engine::inspector::canonical::hopf;
+    use engine::inspector::ic_edit::{PlainIc, SplitMix as Rng};
+    use validation::js_oracle::{compare, orientation_agrees};
+
+    fn states() -> Vec<PlainIc> {
+        let mut rng = Rng(11);
+        (0..300)
+            .map(|_| {
+                let mut ic = PlainIc::random(&mut rng);
+                ic.rotate(rng.range(-3.0, 3.0), [0.0, 0.0]);
+                ic.scale(rng.range(0.1, 10.0), [0.0, 0.0]);
+                ic.boost([rng.range(-1.0, 1.0), rng.range(-1.0, 1.0)]);
+                ic.translate([rng.range(-3.0, 3.0), rng.range(-3.0, 3.0)]);
+                ic
+            })
+            .collect()
+    }
+
+    fn check_clockwise(ics: &[PlainIc]) {
+        let clockwise = ics
+            .iter()
+            .filter(|ic| hopf(ic.m, ic.r).is_some_and(|h| h.n[2] < 0.0))
+            .count();
+        assert!(clockwise >= 60, "only {clockwise} clockwise ICs");
+    }
+
+    fn check_gap(gap: f64, n: usize) {
+        eprintln!("js_oracle_n: largest gap {gap:e} over {n} ICs");
+        assert!(
+            gap <= 1e-12,
+            "the page's point and the engine's disagree by {gap}"
+        );
+    }
+
+    #[test]
+    fn js_oracle_n() {
+        let ics = states();
+        check_clockwise(&ics);
+        match compare(&ics, true).expect("the oracle ran") {
+            None => eprintln!("js_oracle_n: skipped (no node)"),
+            Some(g) => check_gap(g, ics.len()),
+        }
+    }
+
+    negative_control!(
+        js_oracle_n,
+        "the signed point against the page's folded one: a clockwise IC's n3 differs",
+        expected = "the page's point and the engine's disagree",
+        {
+            let ics = states();
+            check_clockwise(&ics);
+            let page = match validation::js_oracle::node() {
+                Some(node) => validation::js_oracle::page_points(&node, &ics).unwrap(),
+                None => validation::js_oracle::stand_in(&ics).unwrap(),
+            };
+            check_gap(
+                validation::js_oracle::gap(&ics, &page, false).unwrap(),
+                ics.len(),
+            );
+        }
+    );
+
+    fn check_orientation(ics: &[PlainIc], flip: bool) {
+        let agree = orientation_agrees(ics, flip).expect("a point");
+        assert!(
+            agree == ics.len(),
+            "the hemisphere is the triangle's orientation for only {agree} of {} ICs",
+            ics.len()
+        );
+    }
+
+    #[test]
+    fn js_oracle_n_orientation() {
+        let ics = states();
+        check_clockwise(&ics);
+        check_orientation(&ics, false);
+    }
+
+    negative_control!(
+        js_oracle_n_orientation,
+        "n3 negated: the hemisphere is the opposite of the triangle's orientation",
+        expected = "the hemisphere is the triangle's orientation for only",
+        check_orientation(&states(), true)
+    );
+}

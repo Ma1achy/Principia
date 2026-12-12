@@ -12,9 +12,12 @@
 //! targets asked for and whatever `dt_macro` the horizon gives. A terminal still latches at the step it fires on,
 //! between boundaries or not (Part 7).
 //!
-//! **Steps are sized from `Δ_sync`**, never from a call's target: each march's interval is `dt_left = Δ_sync`, its
-//! entry size and step limit read it, and Aarseth–Zare's `dt_left` is `Δ_sync` (`az::march`, `heggie::march`,
-//! `logh::march`, each taking it from its configuration's `delta_sync`).
+//! **`Δ_sync` is when the march is looked at; `η` and `Δ_ref` size its steps.** Each march's interval is
+//! `dt_left = Δ_sync`, which the landing clamp and the landing read. Heggie's and logH's step limit and entry size read
+//! the fixed reference quantum `Δ_ref` ([`delta_ref`]) in its place, `η·Δ_ref/d`, so a finer `Δ_sync` adds landings
+//! without shrinking the steps between them. Aarseth–Zare's read `Δ_sync`: it re-registers at every boundary, so its
+//! accuracy follows `Δ_sync` whatever its step rule (pitfalls §4). `Δ_sync` and `η` reach each configuration at run
+//! time (`HgConfig::params`, `LhConfig::params`, `AzConfig::params`).
 //!
 //! The unregularised occupants' macro-step grid, `dt_macro = max(10⁻³, T/65535)`, is not this grid.
 
@@ -26,6 +29,20 @@ use crate::generated::constants::DELTA_SYNC;
 #[inline]
 pub fn delta_sync<R: Width>() -> R {
     R::at_width(const { DELTA_SYNC as f32 }, DELTA_SYNC)
+}
+
+/// The reference quantum `Δ_ref` at the width `R`: 1/8, exact at both widths. Heggie's and logH's steps are sized from
+/// it, not from `Δ_sync`. Don't tie it to `Δ_sync`: it is 1/8 at every `Δ_sync`, so that `Δ_sync` changes only where
+/// the march lands; equal to the default `Δ_sync`, so the defaults march bitwise as when steps were sized from it.
+#[inline]
+pub fn delta_ref<R: Width>() -> R {
+    R::at_width(0.125, 0.125)
+}
+
+/// The default step factor `η` at the width `R`: 0.01, the field's.
+#[inline]
+pub fn eta<R: Width>() -> R {
+    R::at_width(0.01, 0.01)
 }
 
 /// The physical time of boundary `k`, `k·Δ_sync`: one product, so boundary `k` is the same time however it was reached.

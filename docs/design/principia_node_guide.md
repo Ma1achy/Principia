@@ -184,6 +184,7 @@ What a `field` parameter picks, from the ledger. A new field appears here when t
 | `budget_exhausted` | `budget_exhausted` | a categorical field. |
 | `floor_hits` | `floor_hits` | a scalar field. |
 | `cap_hits` | `cap_hits` | a scalar field. |
+| `interval_capped` | `interval_capped` | a categorical field. |
 | `dE_reg_final` | `dE_reg_final` | a scalar field. |
 | `dE_reg_max` | `dE_reg_max` | a scalar field. |
 | `closure_min` | `closure_min` | a scalar field. |

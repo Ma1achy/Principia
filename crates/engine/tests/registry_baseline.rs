@@ -89,6 +89,14 @@ pub fn words(flip: fn(&mut Ic<f64>)) -> BTreeMap<String, String> {
             word(&charts::mass_simplex::<f64>(), &w, flip),
         ),
         (
+            "SuvakovPlane".into(),
+            word(
+                &engine::chart_authoring::suvakov::SuvakovPreset::equal().chart(),
+                &w,
+                flip,
+            ),
+        ),
+        (
             "JacobiAc".into(),
             word(
                 &charts::jacobi_ac::<f64>(),

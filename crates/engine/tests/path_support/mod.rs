@@ -497,6 +497,12 @@ pub fn each_chart(v: &mut impl Visit) {
     // The free-fall plane: the third-body plane at rest, equal masses, its own window the identity so that the view's
     // window alone places a pixel on `(ξ, η)`, here `[−1.5, 1.5]²`.
     v.chart("ThirdBody", free_fall_plane(), free_fall_window());
+    // The Šuvakov plane at equal masses: its chart holds its window, so the unit square reads all of it.
+    v.chart(
+        "SuvakovPlane",
+        engine::chart_authoring::suvakov::SuvakovPreset::equal().chart(),
+        sq,
+    );
 }
 
 /// The free-fall plane's window: `(ξ, η) ∈ [−1.5, 1.5]²`.

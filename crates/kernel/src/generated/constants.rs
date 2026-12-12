@@ -188,6 +188,10 @@ pub const TAU: f64 = 0.001;
 /// Part 7; provisional).
 pub const ESCAPE_WINDOW: f64 = 0.4;
 
+/// The register's `exact_root_start_floats`: how many floats a backend's f32 `sqrt` may be off the correctly
+/// rounded root, which `kernel::exact::root` corrects (gpu_determinism_note, "The discipline").
+pub const EXACT_ROOT_START_FLOATS: u32 = 6;
+
 /// The register's `floor_exp_min`: the least collision floor's exponent, `2⁻⁴⁰` (Part 7; R-973).
 pub const FLOOR_EXP_MIN: i32 = -40;
 
@@ -217,6 +221,15 @@ pub const CHAZY_DELTA: f64 = 1e-5;
 /// The register's `delta_sync` = 0.125: the sync quantum `Δ_sync`, the regularised occupants' sync grid
 /// `t = k·Δ_sync`, the same for every run (integrator_contract Part 2a; provisional until M3).
 pub const DELTA_SYNC: f64 = 0.125;
+
+/// The register's `dt_macro_floor` = 0.001: `none`'s step `dt_step` and the unstretched tick `τ` the event times
+/// are stored in (docs/design/principia_one_march.md, "Event times keep 0.001 resolution").
+pub const DT_STEP: f64 = 0.001;
+
+/// The register's `dispatch_chunk_substeps` = 16384: the steps one sync interval may take before its cap: it
+/// lands with one step to the boundary, or ends exhausted (docs/design/principia_one_march.md, "Chunks end only
+/// at landings").
+pub const DISPATCH_CHUNK_SUBSTEPS: u32 = 16384;
 
 /// The register's `escape_distance_floor` = 10.0: the distance floor's reach in units of the initial hyperradius
 /// `R_0` (prin-rs's naive distance baseline; TASK-M3-34).

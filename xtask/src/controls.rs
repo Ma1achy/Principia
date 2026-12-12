@@ -192,6 +192,12 @@ pub fn parse_list(stdout: &str) -> Vec<String> {
 /// separate binaries, so one name can run in several of them (two targets each registering
 /// `negative_control!(doubles, ...)`); each run keeps its own outcome, in the order reported. A control is
 /// `#[should_panic]`, so it passes when it makes its test's check fail.
+///
+/// A line whose outcome is not one of libtest's (`ok`, `FAILED`, `ignored`) records nothing. libtest writes a
+/// result line in separate `write` calls (`test <name> ... `, the outcome, the time, the newline), and a test's
+/// child process that inherited stdout can write between them, so the line reads `test <name> ... <child's text>`
+/// or `test <name> ... ok<child's text>`. Reading that as a failed outcome made a control that had fired look like
+/// one that left its test passing; [`unreported`] finds the runs left without a result and the caller reruns them.
 pub fn parse_results(stdout: &str) -> BTreeMap<String, Vec<bool>> {
     let mut results: BTreeMap<String, Vec<bool>> = BTreeMap::new();
     for line in stdout.lines() {
@@ -201,6 +207,9 @@ pub fn parse_results(stdout: &str) -> BTreeMap<String, Vec<bool>> {
         else {
             continue;
         };
+        if !matches!(outcome, "ok" | "FAILED" | "ignored") {
+            continue;
+        }
         let name = name.strip_suffix(" - should panic").unwrap_or(name);
         results
             .entry(name.to_owned())
@@ -208,6 +217,22 @@ pub fn parse_results(stdout: &str) -> BTreeMap<String, Vec<bool>> {
             .push(outcome == "ok");
     }
     results
+}
+
+/// The controls of `mine` that `results` holds fewer outcomes for than `listed` has targets registering them, with
+/// how many runs are missing: the runs whose result line a child's output split ([`parse_results`]).
+pub fn unreported<'a>(
+    listed: &[String],
+    mine: &BTreeSet<&'a String>,
+    results: &BTreeMap<String, Vec<bool>>,
+) -> Vec<(&'a str, usize)> {
+    mine.iter()
+        .filter_map(|control| {
+            let registered = listed.iter().filter(|name| name == control).count();
+            let reported = results.get(control.as_str()).map_or(0, Vec::len);
+            (reported < registered).then_some((control.as_str(), registered - reported))
+        })
+        .collect()
 }
 
 /// The controls libtest reports in `stdout` as panicking without their expected message (R-212), each with libtest's
@@ -675,6 +700,28 @@ pub fn run_packages(
                     cargo_test_timed(manifest, mode, resolution, name, &harness)?
                 };
                 results.extend(parse_results(&stdout));
+                // A run whose result line a child's output split is run again alone, judged by cargo's exit
+                // status, which no output can garble: it succeeds exactly when every run of the control passed.
+                for (control, missing) in unreported(&listed, &mine, &results) {
+                    eprintln!(
+                        "xtask controls: {name}: `{control}`: its result line was split by a child's output; \
+                         running it again"
+                    );
+                    let passed = cargo_test(
+                        manifest,
+                        mode,
+                        resolution,
+                        name,
+                        "--tests",
+                        &["--exact", control],
+                    )?
+                    .status
+                    .success();
+                    results
+                        .entry(control.to_owned())
+                        .or_default()
+                        .extend(std::iter::repeat_n(passed, missing));
+                }
                 let found = findings(&listed, &results).map_err(|e| format!("{name}: {e}"))?;
                 outputs = parse_outputs(&stdout);
                 name_wrong_panics(found, &parse_wrong_panics(&stdout))
@@ -1169,5 +1216,75 @@ mod tests {
         "the same run with the control's header renamed, so no output is the control's",
         expected = "the control's output is not in the message",
         check_output_kept(&run().replace("---- t::", "---- u::"))
+    );
+
+    /// libtest's report of a run in which a test's child process wrote to the shared stdout between the pieces of
+    /// two result lines: after the name (`a`), and after the outcome (`b`). `c` is whole.
+    const SPLIT: &str =
+        "running 3 tests\ntest a::negative_control - should panic ... gate x: threshold 1\n\
+                         ok\ntest b::negative_control - should panic ... okgate y: threshold 2\n\n\
+                         test c::negative_control - should panic ... ok\n";
+
+    type Missing = fn(&[String], &BTreeSet<&String>, &BTreeMap<String, Vec<bool>>) -> Vec<String>;
+
+    /// A result line split by a child's output is not read as an outcome, and the run it leaves without one is
+    /// reported for a rerun, so a control that fired is never read as one that left its test passing.
+    fn check_split_result(parse: fn(&str) -> BTreeMap<String, Vec<bool>>, missing: Missing) {
+        let results = parse(SPLIT);
+        assert_eq!(
+            results.get("c::negative_control"),
+            Some(&vec![true]),
+            "a whole line was not read"
+        );
+        for split in ["a::negative_control", "b::negative_control"] {
+            assert_eq!(
+                results.get(split),
+                None,
+                "a split result line of `{split}` was read as an outcome"
+            );
+        }
+        let listed: Vec<String> = ["a", "b", "c"]
+            .iter()
+            .map(|t| format!("{t}::negative_control"))
+            .collect();
+        let mine: BTreeSet<&String> = listed.iter().collect();
+        assert_eq!(
+            missing(&listed, &mine, &results),
+            ["a::negative_control", "b::negative_control"],
+            "the controls without a result are not the split ones"
+        );
+    }
+
+    #[test]
+    fn controls_split_result_line_is_rerun_not_read_as_a_leak() {
+        check_split_result(parse_results, |l, m, r| {
+            let rerun = unreported(l, m, r);
+            rerun.into_iter().map(|(c, _)| c.to_owned()).collect()
+        });
+    }
+
+    validation::negative_control!(
+        controls_split_result_line_is_rerun_not_read_as_a_leak,
+        "a parser that reads any outcome other than ok as a failure, as a child's text in a result line is",
+        expected = "a split result line of",
+        check_split_result(
+            |stdout| {
+                let mut results: BTreeMap<String, Vec<bool>> = BTreeMap::new();
+                for line in stdout.lines() {
+                    if let Some((name, outcome)) = line
+                        .strip_prefix("test ")
+                        .and_then(|rest| rest.rsplit_once(" ... "))
+                    {
+                        let name = name.strip_suffix(" - should panic").unwrap_or(name);
+                        results
+                            .entry(name.to_owned())
+                            .or_default()
+                            .push(outcome == "ok");
+                    }
+                }
+                results
+            },
+            |_, _, _| Vec::new()
+        )
     );
 }

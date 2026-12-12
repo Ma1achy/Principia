@@ -597,15 +597,12 @@ fn circles(shapes: &[Shape]) -> Vec<(Pos2, f32, Color32, Color32)> {
         .collect()
 }
 
-/// Where pane 1 puts `p` under `gauge`: the bodies' bounds onto `[−1, 1]²`, turned by the angle, scaled by
-/// 0.5 × the scale, shifted by the boost along x.
-fn pane_point(rect: Rect, bounds: [f64; 4], gauge: (f64, f64, f64), p: [f64; 2]) -> Pos2 {
+/// Where pane 1 puts `p`: the bodies' bounds onto `[−1, 1]²`, scaled by 0.5.
+fn pane_point(rect: Rect, bounds: [f64; 4], p: [f64; 2]) -> Pos2 {
     let [x0, y0, x1, y1] = bounds;
     let x = 2.0 * (p[0] - x0) / (x1 - x0) - 1.0;
     let y = 2.0 * (p[1] - y0) / (y1 - y0) - 1.0;
-    let (sa, ca) = gauge.0.to_radians().sin_cos();
-    let (x, y) = (x * ca - y * sa, x * sa + y * ca);
-    on_square(rect, [x * gauge.1 * 0.5 + gauge.2, y * gauge.1 * 0.5])
+    on_square(rect, [x * 0.5, y * 0.5])
 }
 
 /// Pane 1 as it is drawn for `sample`'s IC (its `z` decoded to plain bodies) with no pointer on it, the ring at the
@@ -614,16 +611,15 @@ pub(crate) fn ic_pane(
     ui: &egui::Ui,
     rect: Rect,
     sample: &engine::contract::sample::Sample,
-    gauge: (f64, f64, f64),
     i: usize,
 ) {
     use crate::windows::inspector::pane_ic;
     let ic = PlainIc::of_latent(&sample.ic);
-    let canvas = pane_ic::Canvas::fitted(rect, &ic, gauge);
+    let canvas = pane_ic::canvas_of(rect, &ic);
     pane_ic::draw(ui, &canvas, &ic, &pane_ic::ghosts(&ic, sample, i));
 }
 
-/// Pass criteria for pane 1's drawing, written before the run: for each gauge, the bodies' discs are filled circles in
+/// Pass criteria for pane 1's drawing, written before the run: the bodies' discs are filled circles in
 /// the bodies' colours at the fitted points of the IC's positions, with radius `11 · ∛(m / m_max)`; the triangle joins
 /// them in the weak colour; each velocity handle is a ring of 5 in the body's colour at the arrow's tip, `r + a·v`, `a`
 /// the arrow scale written out here (0.7 of the fitted half-extent over the larger of the fastest body's speed and the
@@ -639,13 +635,9 @@ fn mock_windows_drawn_the_ic_pane() {
     let arrow = 0.7 * half / speed.max((1.0 / (2.0 * half)).sqrt());
     let top = ic.m.iter().copied().fold(0.0, f64::max);
     let i = 7;
-    for gauge in [
-        (0.0, 1.0, 0.0),
-        (90.0, 2.0, 0.1),
-        (inspector::ROTATE_DEG, inspector::SCALE, inspector::BOOST),
-    ] {
-        let shapes = painted(|ui| ic_pane(ui, rect, &sample, gauge, i));
-        let at = |p: [f64; 2]| pane_point(rect, bounds, gauge, p);
+    {
+        let shapes = painted(|ui| ic_pane(ui, rect, &sample, i));
+        let at = |p: [f64; 2]| pane_point(rect, bounds, p);
         let starts: Vec<Pos2> = ic.r.iter().map(|r| at(*r)).collect();
         let weak = visuals().weak_text_color();
         let edges = segments(&shapes, weak);
@@ -654,7 +646,7 @@ fn mock_windows_drawn_the_ic_pane() {
                 edges
                     .iter()
                     .any(|e| close(e[0], starts[k]) && close(e[1], starts[(k + 1) % 3])),
-                "edge {k}, {gauge:?}"
+                "edge {k}"
             );
         }
         let round = circles(&shapes);
@@ -665,14 +657,14 @@ fn mock_windows_drawn_the_ic_pane() {
                 round.iter().any(|c| close(c.0, starts[b])
                     && (c.1 - radius).abs() < 1e-3
                     && c.2 == *colour),
-                "disc {b}, {gauge:?}"
+                "disc {b}"
             );
             assert!(
                 round.iter().any(|c| close(c.0, tip)
                     && c.1 == 5.0
                     && c.3 == *colour
                     && c.2 == Color32::TRANSPARENT),
-                "handle {b}, {gauge:?}"
+                "handle {b}"
             );
             assert!(
                 round
@@ -695,7 +687,7 @@ fn mock_windows_drawn_the_ic_pane() {
             "a body labelled 0"
         );
     }
-    let shapes = painted(|ui| ic_pane(ui, rect, &sample, (0.0, 1.0, 0.0), i));
+    let shapes = painted(|ui| ic_pane(ui, rect, &sample, i));
     let first = circles(&shapes)
         .into_iter()
         .find(|c| c.2 == BODY_COLOURS[0])
@@ -712,52 +704,6 @@ fn mock_windows_drawn_the_ic_pane() {
             ],
         );
         assert!(close(first, full))
-    });
-}
-
-/// The gauge ghost (§G8 pane 2): pane 1's three starts under the gauge, as faint rings of 8 in the bodies' colours,
-/// joined by faint edges; nothing filled.
-#[test]
-fn mock_windows_drawn_the_gauge_ghost() {
-    let sample = a_sample();
-    let ic = PlainIc::of_latent(&sample.ic);
-    let rect = Rect::from_min_size(pos2(50.0, 60.0), vec2(160.0, 160.0));
-    let bounds = fit(&[ic.r.to_vec()]);
-    let faint = visuals()
-        .weak_text_color()
-        .gamma_multiply(inspector::GHOST_ALPHA);
-    for gauge in [
-        (0.0, 1.0, 0.0),
-        (inspector::ROTATE_DEG, inspector::SCALE, inspector::BOOST),
-    ] {
-        let shapes = painted(|ui| inspector::gauge_ghost(ui, rect, &ic, gauge));
-        let starts: Vec<Pos2> =
-            ic.r.iter()
-                .map(|r| pane_point(rect, bounds, gauge, *r))
-                .collect();
-        let edges = segments(&shapes, faint);
-        assert_eq!(edges.len(), 3);
-        for (k, e) in edges.iter().enumerate() {
-            assert!(
-                close(e[0], starts[k]) && close(e[1], starts[(k + 1) % 3]),
-                "edge {k}"
-            );
-        }
-        let rings = circles(&shapes);
-        assert_eq!(rings.len(), 3);
-        for (b, colour) in BODY_COLOURS.iter().enumerate() {
-            let ring = rings[b];
-            assert!(
-                close(ring.0, starts[b]) && ring.1 == 8.0,
-                "ring {b}: {ring:?}"
-            );
-            assert_eq!(ring.2, Color32::TRANSPARENT, "ring {b} unfilled");
-            assert_eq!(ring.3, colour.gamma_multiply(inspector::GHOST_ALPHA));
-        }
-    }
-    rejects("the ghost at full strength", || {
-        let shapes = painted(|ui| inspector::gauge_ghost(ui, rect, &ic, (0.0, 1.0, 0.0)));
-        assert_eq!(circles(&shapes)[0].3, BODY_COLOURS[0])
     });
 }
 

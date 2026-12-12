@@ -7,10 +7,10 @@
 - **Size:** ~300 lines
 
 ## Goal
-Transport works on the lockstep loop: the global playhead advances by fixed dt with every visible pixel's
+Transport works on the lockstep loop: the global playhead advances one landing (`Δ_sync`) per step, with every visible pixel's
 `SimState` marching with it and no stored temporal data; pause freezes the playhead but not compute (revealed quads catch
 up to the frozen t and promote); restart sets the playhead to 0 and discards and re-decodes the live set; loop restarts
-at t_end, the horizon T or when every visible sample has latched terminal. The GUI's clock advances `RenderState`'s
+at t_end, the horizon T or when every visible sample has latched terminal. Playback speed is in landings per frame. The GUI's clock advances `RenderState`'s
 playhead each frame through a `SetField` marked "no history"; transport is `ViewUI` state and invalidates nothing.
 
 ## References
@@ -28,7 +28,7 @@ playhead each frame through a `SetField` marked "no history"; transport is `View
 
 ## Acceptance tests
 - `cargo test -p engine transport_semantics` — pause then pan: new quads promote at the frozen t; restart zeroes t and clears live state; loop wraps at t_end; play/pause/speed/loop leave the sim key and every cache entry unchanged; playback adds no undo entry.
-- `cargo test -p engine playhead_fixed_dt` — no per-pixel history buffer exists; the playhead advances dt per step.
+- `cargo test -p engine playhead_per_landing` — no per-pixel history buffer exists; the playhead advances one landing per step, and a speed of k landings per frame advances k; control: a playhead that advances a fraction of `Δ_sync` fails.
 - `cargo test -p engine pause_catch_up_promotes` — pause, pan: new quads catch up to the frozen t and promote; the playhead stays fixed.
 - `cargo test -p engine restart_redecodes` — after restart all visible SimStates equal fresh decodes at t = 0.
 - `cargo test -p engine loop_restarts_on_latch` — a region that fully latches before T restarts at the latch time.

@@ -9,6 +9,8 @@
 //! - `word_braid_class_comparator`: the comparison accepts each symmetry and no other orbit's class.
 //! - `word_braid_class_gallery_fixture`: the gallery's rows are Table I's as the replay fixture holds them.
 //! - `word_truncation_counter`: tight binaries read every word truncated and the gallery, one period each, none.
+//! - `word_truncation_fixture_gauge`, `word_truncation_fixture_invariants`: the ground-truth fixtures `--propose`
+//!   marches are in the pixel gauge, and are their sources' states as the scale-free invariants see them.
 //!
 //! Each check takes what it checks as an argument, so its negative control runs the same check on a faulty one.
 
@@ -16,8 +18,9 @@ use std::path::Path;
 
 use kernel::occupant::rk4::Rk4;
 use validation::gate::word_calculus::{
-    braid_row, braid_table, class_of, codes, control_holds, control_reads, gallery, letters,
-    read_word, sentinel, BraidRow, Counter, Orbit, Reading, Symmetry, WordMarch, WordReal,
+    braid_row, braid_table, class_of, codes, control_holds, control_reads, fixture_sources,
+    gallery, letters, pixel_gauge, read_word, scale_free, sentinel, BraidRow, Counter, Gauge,
+    Orbit, Reading, Symmetry, WordMarch, WordReal,
 };
 use validation::ground_truth::DefaultOccupant;
 use validation::negative_control;
@@ -271,4 +274,102 @@ negative_control!(
     "a counter of reduced lengths above the cap reads no word as truncated",
     expected = "the counter does not read",
     check_counter(validation::gate::word_calculus::reduced_length)
+);
+
+// ── word_truncation_fixture_gauge, word_truncation_fixture_invariants ────────────────────────────────────────────
+
+/// Each ground-truth fixture under `gauge`, with its source; seven sources: four tiers and three free-fall orbits.
+fn gauged(gauge: Gauge) -> Vec<(validation::import::Start, kernel::decode::Ic<f64>)> {
+    let sources = fixture_sources(&root()).expect("the fixtures");
+    assert_eq!(sources.len(), 7, "the fixture set has another count");
+    sources
+        .into_iter()
+        .map(|s| {
+            let x = gauge(&s).expect("the gauge");
+            (s, x)
+        })
+        .collect()
+}
+
+/// Each fixture under `gauge` is in the pixel gauge: `Σmᵢ = 1` to 4 ulp, the centre of mass and the total momentum
+/// under 1e-14, `I = 1` to 1e-12.
+fn check_fixture_gauge(gauge: Gauge) {
+    for (s, x) in gauged(gauge) {
+        let total: f64 = x.m.iter().sum();
+        let com = [0, 1].map(|k| (0..3).map(|i| x.m[i] * x.r[i][k]).sum::<f64>());
+        let mom = [0, 1].map(|k| (0..3).map(|i| x.p[i][k]).sum::<f64>());
+        let inertia: f64 = (0..3)
+            .map(|i| x.m[i] * (x.r[i][0] * x.r[i][0] + x.r[i][1] * x.r[i][1]))
+            .sum();
+        println!(
+            "{}: Σm = {total}, centre of mass {com:?}, momentum {mom:?}, I = {inertia}",
+            s.name
+        );
+        assert!(
+            (total - 1.0).abs() <= 4.0 * f64::EPSILON
+                && com.iter().chain(&mom).all(|c| c.abs() < 1e-14)
+                && (inertia - 1.0).abs() < 1e-12,
+            "{}: not in the pixel gauge",
+            s.name
+        );
+    }
+}
+
+#[test]
+fn word_truncation_fixture_gauge() {
+    check_fixture_gauge(pixel_gauge);
+}
+
+/// The unit state alone: `G = 1` and `Σmᵢ = 1`, the centre of mass left where it is and `I` unscaled.
+#[cfg(feature = "controls")]
+fn unit_state_only(s: &validation::import::Start) -> Result<kernel::decode::Ic<f64>, String> {
+    validation::import::unit_state(s)
+}
+
+negative_control!(
+    word_truncation_fixture_gauge,
+    "a gauge that never scales to I = 1 leaves the starts off the pixel gauge",
+    expected = "not in the pixel gauge",
+    check_fixture_gauge(unit_state_only)
+);
+
+/// Each fixture under `gauge` is its source's state as far as the scale-free invariants see: `E·R/(G·M²)` agrees to
+/// 1e-12 relative and `L_z/(M·√(G·M·R))` to 1e-12 absolute.
+fn check_fixture_invariants(gauge: Gauge) {
+    for (s, x) in gauged(gauge) {
+        let v: [[f64; 2]; 3] = std::array::from_fn(|i| x.p[i].map(|p| p / x.m[i]));
+        let got = scale_free(1.0, x.m, x.r, v);
+        let want = scale_free(s.g, s.m, s.r, s.v);
+        println!(
+            "{}: E·R/(GM²) {:.15} against {:.15}; L_z term {:.3e} against {:.3e}",
+            s.name, got[0], want[0], got[1], want[1]
+        );
+        assert!(
+            (got[0] - want[0]).abs() <= 1e-12 * want[0].abs() && (got[1] - want[1]).abs() <= 1e-12,
+            "{}: the gauge changed the state's scale-free invariants",
+            s.name
+        );
+    }
+}
+
+#[test]
+fn word_truncation_fixture_invariants() {
+    check_fixture_invariants(pixel_gauge);
+}
+
+/// A rescale that takes the masses to `Σmᵢ = 1` and forgets the velocities' `1/√(GM)`.
+#[cfg(feature = "controls")]
+fn unscaled_velocities(s: &validation::import::Start) -> Result<kernel::decode::Ic<f64>, String> {
+    let total: f64 = s.m.iter().sum();
+    let mut t = s.clone();
+    t.g = 1.0;
+    t.v = std::array::from_fn(|i| s.v[i].map(|v| v * (s.g * total).sqrt()));
+    pixel_gauge(&t)
+}
+
+negative_control!(
+    word_truncation_fixture_invariants,
+    "a gauge that forgets the velocities' 1/sqrt(GM) changes the figure-eight's energy",
+    expected = "changed the state's scale-free invariants",
+    check_fixture_invariants(unscaled_velocities)
 );

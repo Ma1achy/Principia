@@ -1482,3 +1482,81 @@ fn the_free_fall_markers_are_drawn_where_the_plane_puts_them_on_the_real_app() {
         assert!(off >= 40, "no marker with the landmarks off: {off}")
     });
 }
+
+/// Pass criteria, written before the run. On the real app switched to the Šuvakov plane at equal masses (window
+/// `[0, r]²`, `r` the bound radius √(5/6)) the landmarks' markers are drawn in the points' ink where the plane puts them:
+/// butterfly I at the velocity `(0.30689, 0.12551)` and moth I at `(0.46444, 0.39606)`, each with at least 40 ink pixels
+/// within 8 pixels of the point's expected pixel, which is the field rectangle's `p₁/r` of its width and `p₂/r` of its
+/// height up from the bottom. Controls: the pixel the axes swapped would put them at has no ink (its distance from the
+/// true one is far over the 8 pixels), and with the landmarks switched off there is none at the right one.
+fn suvakov_marker_pixels(landmarks_on: bool) -> (usize, usize) {
+    use engine::outcome_presets::Preset;
+    let probe = Arc::new(Probe::default());
+    let (mut app, mut h, canvas) = app_on(&probe);
+    app.windows.run.motion = false;
+    app.lines.landmarks = landmarks_on;
+    app.set_field(SetField {
+        edit: Edit::Sim(SimField::Chart(Preset::SuvakovPlane.sim().chart)),
+        no_history: false,
+    });
+    assert!(
+        frames_until(
+            &mut app,
+            &mut h,
+            || entered(&probe) >= 1 && probe.active.load(std::sync::atomic::Ordering::SeqCst) == 0,
+            Duration::from_secs(300)
+        ),
+        "the Šuvakov field was never computed"
+    );
+    for _ in 0..20 {
+        let _ = h.frame(&mut app, Vec::new());
+    }
+    let shot = render_frame_on(canvas.as_ref(), &mut app, &mut h);
+    let ppp = f64::from(PIXELS_PER_POINT);
+    let layout = crate::layout::Layout::new(h.screen(), PIXELS_PER_POINT);
+    let field = layout.field;
+    let ink = [0xF2, 0xC1, 0x4E];
+    let near = |at: [f64; 2]| -> usize {
+        let (cx, cy) = (at[0] * ppp, at[1] * ppp);
+        let mut n = 0;
+        for y in (cy as i64 - 8)..=(cy as i64 + 8) {
+            for x in (cx as i64 - 8)..=(cx as i64 + 8) {
+                let k = 4 * (y as usize * shot.size[0] as usize + x as usize);
+                if (0..3).all(|c| shot.rgba[k + c].abs_diff(ink[c]) <= 40) {
+                    n += 1;
+                }
+            }
+        }
+        n
+    };
+    let r = engine::chart_authoring::suvakov::SuvakovPreset::equal().radius();
+    let point = |p: [f64; 2]| -> [f64; 2] {
+        [
+            f64::from(field.min.x) + p[0] / r * f64::from(field.width()),
+            f64::from(field.max.y) - p[1] / r * f64::from(field.height()),
+        ]
+    };
+    let butterfly = [0.30689, 0.12551];
+    let moth = [0.46444, 0.39606];
+    (
+        near(point(butterfly)).min(near(point(moth))),
+        near(point([butterfly[1], butterfly[0]])).max(near(point([moth[1], moth[0]]))),
+    )
+}
+
+#[test]
+fn the_suvakov_markers_are_drawn_where_the_plane_puts_them_on_the_real_app() {
+    let (at_velocity, swapped) = suvakov_marker_pixels(true);
+    assert!(
+        at_velocity >= 40,
+        "no marker at the plane's point: {at_velocity} ink pixels"
+    );
+    rejects(
+        "the pixel the swapped axes would put the markers at",
+        || assert!(swapped >= 40, "no marker at {swapped}"),
+    );
+    let (off, _) = suvakov_marker_pixels(false);
+    rejects("the landmarks switched off", || {
+        assert!(off >= 40, "no marker with the landmarks off: {off}")
+    });
+}

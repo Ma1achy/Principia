@@ -9,7 +9,8 @@
 //!   given an in-source math-mode pragma, `#pragma METAL fp math_mode(safe)`, with the standard library's math functions
 //!   taken in their precise forms: fast-math off. It is loaded through wgpu's passthrough, for this compute pipeline
 //!   only. Vertex and fragment pipelines, the display, keep wgpu's own path, and may keep fast-math on.
-//! - **Metal, setting on:** wgpu's own path, which compiles with fast-math on.
+//! - **Metal, setting on:** wgpu's own path, which compiles with fast-math on, given the module with its loops'
+//!   continuing blocks pinned ([`continuing`]), as every Metal and DX12 translation here is.
 //! - **Vulkan, setting off:** Vulkan's division is allowed 2.5 ulp and the compile offers no switch, so the module is
 //!   rewritten first, each f32 division replaced by a correctly rounded one ([`division`]), and wgpu's own path
 //!   builds the result.
@@ -18,7 +19,7 @@
 //!   IEEE strictness, and has no switch for it (its flags are fixed, for a WGSL module and an HLSL passthrough alike).
 //!   So the module is translated to HLSL here, with naga, compiled with DXC (shader model 6.0) under IEEE strictness
 //!   (the [`hlsl`] module), and the signed DXIL loaded through wgpu's passthrough, for this compute pipeline only.
-//! - **DX12, setting on:** wgpu's own path, whose compile is the relaxed one.
+//! - **DX12, setting on:** wgpu's own path, whose compile is the relaxed one, given the pinned module.
 //!
 //! [`compiled_modes`] states the same per backend, for a driver whose compile is measured; [`recorded_modes`] is what
 //! the session header records, and withholds "Off" from a driver that is not on [`MEASURED`].
@@ -34,17 +35,21 @@ use std::fmt;
 
 use naga::back::msl;
 
+mod continuing;
 mod division;
 mod hlsl;
 
 use crate::contract::fast_math::{CompiledModes, FastMath, StageMode};
 use crate::contract::profile::Api;
 
-/// The pragma that compiles our MSL with fast-math off (MSL 3.2's math-mode pragma), and the line that takes the
-/// standard library's math functions in their precise forms, as `MTLCompileOptions` with fast-math off does: the
-/// library picks its fast forms only while the compiler defines `__METAL_MATH_FP32_FUNCTIONS_FAST__`.
+/// The pragma that compiles our MSL with fast-math off (MSL 3.2's math-mode pragma), the one that keeps each multiply
+/// and add its own rounding, and the line that takes the standard library's math functions in their precise forms, as
+/// `MTLCompileOptions` with fast-math off does: the library picks its fast forms only while the compiler defines
+/// `__METAL_MATH_FP32_FUNCTIONS_FAST__`. Don't drop `contract(off)`: the safe math mode still fuses `a * b + c`, and
+/// fuses one inlined copy of a function and not another, so a march resumed from a chunk boundary leaves the one
+/// long dispatch's words.
 pub const FAST_MATH_OFF_PRELUDE: &str =
-    "#pragma METAL fp math_mode(safe)\n#undef __METAL_MATH_FP32_FUNCTIONS_FAST__\n";
+    "#pragma METAL fp math_mode(safe)\n#pragma METAL fp contract(off)\n#undef __METAL_MATH_FP32_FUNCTIONS_FAST__\n";
 
 /// A driver whose compute compile has been measured: the probe's divisions (`(x + 0.5) / 255.0` and a fuzzed set) match
 /// the CPU's correctly rounded f32 division bit for bit with the setting off. Only a driver on this list is recorded as
@@ -370,6 +375,7 @@ fn msl_source(
     iface: &Interface,
     sizes: Option<u8>,
 ) -> Result<(String, String), ComputeError> {
+    let (module, info) = continuing::pin(module, info)?;
     let mut resources = msl::BindingMap::new();
     for (slot, b) in iface.bindings.iter().enumerate() {
         let target = msl::BindTarget {
@@ -405,7 +411,7 @@ fn msl_source(
     };
     // The module holds this entry point alone ([`interface`] reduced it), so every entry point is this one.
     let pipeline_options = msl::PipelineOptions::default();
-    let (source, translated) = msl::write_string(module, info, &options, &pipeline_options)
+    let (source, translated) = msl::write_string(&module, &info, &options, &pipeline_options)
         .map_err(|e| error(format!("MSL translation of `{entry}`: {e}")))?;
     let name = translated
         .entry_point_names
@@ -488,6 +494,24 @@ pub fn pipelines_created() -> u64 {
     CREATED.with(Cell::get)
 }
 
+/// Each loop of the WGSL module `wgsl` that naga's MSL or HLSL writer would misread, one line each: its continuing block
+/// or `break if` reads a value the loop's body computes, which the writers re-evaluate after the continuing block's
+/// stores, or its `break if` is evaluated after the continuing block, where the MSL writer re-evaluates the block's own
+/// values. In the module as parsed, or with `pinned`, as the Metal and DX12 paths translate it, where there are none.
+pub fn continuing_misreads(wgsl: &str, pinned: bool) -> Result<Vec<String>, ComputeError> {
+    let module = naga::front::wgsl::parse_str(wgsl).map_err(|e| error(e.emit_to_string(wgsl)))?;
+    if !pinned {
+        return continuing::hazards(&module);
+    }
+    let info = naga::valid::Validator::new(
+        naga::valid::ValidationFlags::all(),
+        naga::valid::Capabilities::all(),
+    )
+    .validate(&module)
+    .map_err(|e| error(e.emit_to_string(wgsl)))?;
+    continuing::hazards(&continuing::pin(&module, &info)?.0)
+}
+
 /// Creates the compute pipeline for `shader` on `device` under the fast-math `setting`. On Metal with the
 /// setting off, the module is compiled from our own MSL with fast-math off and loaded through wgpu's passthrough; on
 /// DX12 with the setting off, from our own HLSL compiled with IEEE strictness and loaded the same way; the
@@ -501,7 +525,8 @@ pub fn pipeline(
     setting: FastMath,
 ) -> Result<ComputeKernel, ComputeError> {
     CREATED.with(|n| n.set(n.get() + 1));
-    let (path, mode) = path(device.adapter_info().backend, setting)?;
+    let backend = device.adapter_info().backend;
+    let (path, mode) = path(backend, setting)?;
     let ComputeShader { label, wgsl, entry } = *shader;
     // wgpu validates the module first, against the device's features, as it does any module; only a module it accepts
     // is translated.
@@ -525,6 +550,12 @@ pub fn pipeline(
     let strict = (path == Path::Strict)
         .then(|| division::strict_divisions(wgsl))
         .transpose()?;
+    // wgpu's own path on Metal and DX12 runs the same MSL and HLSL writers, so it is handed the pinned module too.
+    // Vulkan's SPIR-V keeps a continuing block's values the body's, and is left as it is.
+    let pinned = (path == Path::Wgpu
+        && matches!(backend, wgpu::Backend::Metal | wgpu::Backend::Dx12))
+    .then(|| continuing::pin(&module, &info))
+    .transpose()?;
     let groups = iface.groups();
     let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
     let layouts: Vec<wgpu::BindGroupLayout> = groups
@@ -556,7 +587,16 @@ pub fn pipeline(
     });
     let (shader_module, entry_point) = match native {
         None => match strict {
-            None => (validated, entry.to_owned()),
+            None => match pinned {
+                None => (validated, entry.to_owned()),
+                Some((pinned, _)) => {
+                    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                        label: Some(label),
+                        source: wgpu::ShaderSource::Naga(std::borrow::Cow::Owned(pinned)),
+                    });
+                    (module, entry.to_owned())
+                }
+            },
             Some(strict) => {
                 let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
                     label: Some(label),

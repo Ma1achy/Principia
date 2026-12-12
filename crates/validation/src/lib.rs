@@ -33,6 +33,7 @@ pub mod heggie;
 pub mod import;
 pub mod inspector;
 pub mod invariant_gradient;
+pub mod js_oracle;
 pub mod link_variation;
 pub mod logh;
 pub mod measure;

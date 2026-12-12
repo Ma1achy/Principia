@@ -391,6 +391,20 @@ pub const U32_RANGE_END: ConstantBuilder = maximum(
     },
 );
 
+/// The floats a backend's f32 `sqrt` may be off the correctly rounded one, 6: WGSL gives `sqrt` `inverseSqrt`'s 2 ulp and
+/// the reciprocal's 2.5, under 5 floats, and reading the start as an integer truncates it by one more.
+/// `kernel::exact::root` corrects a start this far off to the root by integer residuals, twice as many steps down and up
+/// as floats, since a float above a power of two is two integers of the root's scale. Admissible as the format's
+/// achievable extreme: a count of floats, no unit.
+pub const EXACT_ROOT_START_FLOATS: ConstantBuilder = maximum(
+    "exact_root_start_floats",
+    6.0,
+    Citation::Corpus {
+        file: "docs/notes/principia_gpu_determinism_note.md",
+        section: "The discipline (each rule = one measured failure)",
+    },
+);
+
 /// The samples in one chunk of a quad's forward table, 1024: the unit one thread fills at a time when the CPU builds
 /// the table (R-926 item 6; `engine::forward_table`, TASK-M2-89). A scheduling unit, chosen before any run (applied per
 /// R-369): which thread evaluates a sample changes nothing it writes, so the table is bitwise the same at any chunk
@@ -472,10 +486,13 @@ pub const TILE_CACHE_BYTES: ConstantBuilder = ConstantBuilder {
 };
 
 /// The substeps one thread takes in one survey dispatch before it stops at the next macro-step boundary, 16384: the bound
-/// that keeps a dispatch under a driver's watchdog (`engine::chunking`). It counts the substeps taken, so it holds
-/// whatever the occupant's steps per macro-step; a thread's work in one dispatch is under the bound plus one
-/// macro-step's. Chunking changes no word the march writes, so the value decides no stored bit. Admissible as expressed
-/// in canonical units: a substep count, no unit.
+/// that keeps a dispatch under a driver's watchdog (`engine::flat_grid::Survey::run_chunked`). It counts the substeps
+/// taken, so it holds whatever the occupant's steps per macro-step; a thread's work in one dispatch is under the bound
+/// plus one macro-step's. It is also the one march's step cap per sync interval, retakes counted: an interval that
+/// reaches it lands with one step to the boundary, so it takes at most the cap and one step, or ends exhausted where
+/// the step rule's own step falls short, and sets `budget_bits` bit 31
+/// (docs/design/principia_one_march.md, "Chunks end only at landings"), so under a regulariser it decides the march
+/// past a cap hit. Admissible as expressed in canonical units: a substep count, no unit.
 pub const DISPATCH_CHUNK_SUBSTEPS: ConstantBuilder = ConstantBuilder {
     name: "dispatch_chunk_substeps",
     value: Some(Value::Exact(16384.0)),
@@ -501,6 +518,21 @@ pub const BLEND_HOLD_STEPS: ConstantBuilder = ConstantBuilder {
     value: Some(Value::Exact(64.0)),
     class: Some(Admissibility::CanonicalUnits),
     citation: Some(COMPOSITION_HONESTY),
+    relative_basis: None,
+    provisional: None,
+};
+
+/// The version of what a sim key's outputs mean, the first byte of the sim key: raised with every change to how a key's
+/// march or its stored words read, so no output of an older march is taken for a newer one's. 2: the one march's event
+/// ticks, Welford per landing and `budget_bits` bit 31. A label, no unit.
+pub const SIM_KEY_VERSION: ConstantBuilder = ConstantBuilder {
+    name: "sim_key_version",
+    value: Some(Value::Exact(2.0)),
+    class: Some(Admissibility::CanonicalUnits),
+    citation: Some(Citation::Corpus {
+        file: "docs/design/principia_one_march.md",
+        section: "What changes in stored results",
+    }),
     relative_basis: None,
     provisional: None,
 };
@@ -2168,6 +2200,7 @@ pub const REGISTER: &[ConstantBuilder] = &[
     F16_FINITE_MAX,
     F16_MIN_SUBNORMAL,
     U32_RANGE_END,
+    EXACT_ROOT_START_FLOATS,
     FORWARD_TABLE_CHUNK,
     SURVEY_QUAD_SIDE,
     TILE_CACHE_BYTES,
@@ -2175,6 +2208,7 @@ pub const REGISTER: &[ConstantBuilder] = &[
     MARCH_FIRST_STRIDE,
     DISPATCH_CHUNK_SUBSTEPS,
     BLEND_HOLD_STEPS,
+    SIM_KEY_VERSION,
     FOLD_AREA_FLOOR,
     PATH_PROBE_SIDE,
     RETIME_KNOTS,

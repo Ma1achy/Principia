@@ -834,11 +834,13 @@ use kernel::regularisation::Composed;
 struct Spent;
 
 impl HgConfig for Spent {
-    fn params<R: AzReal>() -> HgParams<R> {
+    fn params<R: AzReal>(delta_sync: R, eta: R) -> HgParams<R> {
         HgParams {
+            eta,
+            delta_sync,
             step_budget_rate: R::at_width(1.0, 1.0),
             n_min: SPENT_N_MIN,
-            ..<FieldValues as HgConfig>::params::<R>()
+            ..<FieldValues as HgConfig>::params::<R>(delta_sync, eta)
         }
     }
 }
@@ -896,7 +898,7 @@ fn check_seam_is_direct(direct: HgParams<f32>) {
 
 #[test]
 fn the_seams_march_is_the_direct_march_to_a_spent_budget() {
-    check_seam_is_direct(Spent::params::<f32>());
+    check_seam_is_direct(Spent::seam::<f32>());
 }
 
 negative_control!(
@@ -905,7 +907,7 @@ negative_control!(
     expected = "the seam's march is not the direct march",
     check_seam_is_direct(HgParams {
         n_min: SPENT_N_MIN + 1,
-        ..Spent::params::<f32>()
+        ..Spent::seam::<f32>()
     })
 );
 

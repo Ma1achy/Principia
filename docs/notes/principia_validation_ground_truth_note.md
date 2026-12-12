@@ -147,7 +147,7 @@ inject::<A>(m: [f64; 3], r: [[f64; 2]; 3], p: [[f64; 2]; 3], key: &MarchKey64) -
   mass at the origin and at rest. The gauge is **checked, never imposed**: a start off it by more than 16 ulp of its own
   extent, a mass that is not positive, masses not summing to 1, or a value that is not finite is refused, so the march
   sees the closed form's own numbers. `I = 1` is not required (the march is scale-covariant). `A` is the occupant, a
-  type; `key` carries the horizon, the macro-step and the collision radius.
+  type; `key` carries the horizon, `Δ_sync`, `dt_step`, `η` and the collision radius.
 - **Bypassed:** the chart (no `(u, v)`, no window), the decode `D` (no `z`, no link selection), the encode `E`, and
   canonicalisation `C`.
 - **Kept:** the dispatch-time label of the start, the wrapper's march at f64 with its cadence, detectors, monitor and

@@ -21,6 +21,7 @@
 //!
 //! **Domain** (pitfalls §10): one IC, the chart, the sim key, the occupant and the reference's tolerances held fixed.
 
+pub mod canonical;
 pub mod ic_edit;
 pub mod sonify;
 

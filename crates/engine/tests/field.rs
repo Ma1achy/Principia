@@ -542,6 +542,7 @@ mod outcome_presets {
                     centre: [0.0; 2],
                     half: [1.5; 2],
                 },
+                Preset::SuvakovPlane => engine::outcome_presets::suvakov_window(1.0),
                 _ => Window::SQUARE,
             };
             assert_eq!(p.window(), window, "{} window moved", p.id());
@@ -673,6 +674,100 @@ mod outcome_presets {
         "the id rebuilt from the held f32 chart",
         expected = "the key's masses are not the chosen 3:4:5",
         check_free_fall_key(Spelling::HeldF32)
+    );
+
+    // Pass criteria for the Šuvakov-plane preset, written before the run.
+    // - **The key names the chosen middle mass.** The preset opens at m₃ = 1 on `ChartId::SuvakovPlane { m3: 1 }`
+    //   holding no `L_z`; the edit at 4 gives `SuvakovPlane { m3: 4 }` over the quadrant `[0, r(4)]²`, `r` the bound
+    //   radius, `Preset::of` reads it as this preset and `suvakov_m3_of` returns 4 exactly. Control: the window left
+    //   at the m₃ = 1 quadrant is not the mass's own.
+    // - **A mass that is not a system is refused.** Zero, negative, NaN, infinite or f32-subnormal makes no edit.
+    //   Control: an accepted 1e-60.
+
+    fn check_suvakov_key(stale_window: bool) {
+        use engine::contract::set_field::SimField;
+        use engine::outcome_presets::{suvakov_edit, suvakov_m3_of, suvakov_window};
+        let open = Preset::SuvakovPlane.sim();
+        assert_eq!(
+            open.chart.id,
+            ChartId::suvakov_plane(1.0).expect("a mass"),
+            "the preset does not open at m₃ = 1"
+        );
+        assert_eq!(open.chart.lz_star, None, "the Šuvakov plane holds an L_z");
+        let SimField::Chart(chart) = suvakov_edit(&open, 4.0).expect("a positive mass") else {
+            panic!("the edit is not a chart edit");
+        };
+        let key = SimConfig {
+            chart: if stale_window {
+                engine::contract::sim_config::Chart {
+                    window: suvakov_window(1.0),
+                    ..chart
+                }
+            } else {
+                chart
+            },
+            ..open
+        };
+        assert_eq!(suvakov_m3_of(&key), Some(4.0), "the key's mass moved");
+        assert_eq!(
+            key.chart.window,
+            suvakov_window(4.0),
+            "the key's window is not the mass's own quadrant"
+        );
+        assert_eq!(
+            Preset::of(&key),
+            Some(Preset::SuvakovPlane),
+            "the key is not read as the Šuvakov preset"
+        );
+        for bad in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+            assert!(suvakov_edit(&key, bad).is_none(), "{bad} made an edit");
+        }
+    }
+
+    #[test]
+    fn the_suvakov_preset_names_the_chosen_middle_mass() {
+        check_suvakov_key(false);
+    }
+
+    negative_control!(
+        the_suvakov_preset_names_the_chosen_middle_mass,
+        "the window left at the equal-mass quadrant",
+        expected = "the key's window is not the mass's own quadrant",
+        check_suvakov_key(true)
+    );
+
+    #[test]
+    fn the_suvakov_edit_refuses_a_mass_f32_cannot_hold() {
+        let open = Preset::SuvakovPlane.sim();
+        assert!(engine::outcome_presets::suvakov_edit(&open, 1e-60).is_none());
+    }
+
+    negative_control!(
+        the_suvakov_edit_refuses_a_mass_f32_cannot_hold,
+        "an accepted 1e-60 is the failure",
+        expected = "assertion",
+        assert!(engine::outcome_presets::suvakov_edit(&Preset::SuvakovPlane.sim(), 1.0).is_none())
+    );
+
+    // A key read straight from a saved file skips the editor's guard, so the field refuses a middle mass the held f32
+    // chart cannot hold: 1e-50 is positive and finite at f64 and rounds to zero at f32. Control: a mass f32 holds.
+    fn check_suvakov_key_read_directly(m3: f64) {
+        let mut sim = Preset::SuvakovPlane.sim();
+        sim.chart.id = ChartId::SuvakovPlane { m3 };
+        let refused = engine::field::stored(&sim, [4, 4]).is_err();
+        assert!(refused, "the field accepted the middle mass {m3:e}");
+    }
+
+    #[test]
+    fn a_saved_suvakov_key_with_an_f32_zero_mass_is_refused() {
+        check_suvakov_key_read_directly(1e-50);
+    }
+
+    negative_control!(
+        a_saved_suvakov_key_with_an_f32_zero_mass_is_refused,
+        "a mass f32 holds is not refused",
+        expected = "the field accepted the middle mass",
+        check_suvakov_key_read_directly(2.0)
     );
 
     fn check_one_key(spelling: Spelling) {

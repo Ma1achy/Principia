@@ -6,16 +6,37 @@
 //! - `dispatch_collision_threshold_finite`: an `r_coll` whose square rounded to f32 is `+∞` is refused with its reason,
 //!   at the exact edge, where the f64 square is the midpoint between `f32::MAX` and `2¹²⁸` and rounds up, and above it;
 //!   the `r_coll` one below the edge is accepted with the threshold `f32::MAX` (gpu_determinism_note rule 4).
+//! - `exact_collision_refused`: a start whose pair meets head-on, the Mikkola–Hietarinta chart's every pixel, ends in
+//!   a collision under the default `r_coll` (the reason `r_coll = 0` is needed); at `r_coll = 0`, at f64 to horizon 5
+//!   from 9 pixels of the chart's window, no occupant (Heggie, Aarseth–Zare, logH, each × RK4) ends `bounded` or
+//!   `escape`: each ends `sim_failed` or `running`, so the preset is refused (`marchable`). The refusal lifts, and this
+//!   test fails, the day one occupant passes a pixel. Control: a start with no head-on pair (the fixed-`k` chart at
+//!   `k = 0.4`, one pixel) ends `bounded` or `escape` under each of them.
 //!
 //! **Domain** (pitfalls §10): the sim key's value handed through; the detector's own tests are kernel's `collision.rs`.
 
-use engine::contract::sim_uniforms::SimUniforms;
+use engine::chart_authoring::fixed_k::FixedKPreset;
+use engine::chart_authoring::mikkola_hietarinta::MikkolaHietarintaPreset;
+use engine::contract::sim_uniforms::{dt_macro_for, SimUniforms};
 use engine::dispatch::validate::{validate, DispatchError, Validated};
+use kernel::chart::Chart;
 use kernel::decode::Ic;
 use kernel::detect::collision::CollisionRadius;
-use kernel::driver::wrapper::integrate_detecting;
+use kernel::detect::escape_rule::DefaultRule;
+use kernel::driver::advance::Advance;
+use kernel::driver::wrapper::{integrate_detecting, integrate_detecting_rule};
+use kernel::generated::links::Defaults;
 use kernel::occupant::kdk::Kdk;
-use kernel::payload::{sd_state, tm_t_end_step, STATE_COLLISION};
+use kernel::occupant::rk4::Rk4;
+use kernel::payload::{
+    sd_state, tm_t_end_step, STATE_BOUNDED, STATE_COLLISION, STATE_ESCAPE, STATE_RUNNING,
+    STATE_SIM_FAILED,
+};
+use kernel::regularisation::az::AarsethZare;
+use kernel::regularisation::heggie::Heggie;
+use kernel::regularisation::logh::LogH;
+use kernel::regularisation::Composed;
+use kernel::stage::survey::{FieldAz, FieldLogH, FieldValues};
 use validation::negative_control;
 
 /// The threshold `radius` gives an accepted sim key is `r_coll`'s, at three values of `r_coll`, and a run from an IC
@@ -323,3 +344,104 @@ mod dispatch_collision {
         })
     );
 }
+
+/// The state each of the three regularised occupants ends in from `ic` at f64, horizon 5, under `r_coll`.
+fn ends(ic: &Ic<f64>, r_coll: f64) -> [u32; 3] {
+    let v = validate(&SimUniforms {
+        t_horizon: 5.0,
+        dt_macro: dt_macro_for(5.0),
+        r_coll,
+        ..SimUniforms::default()
+    })
+    .expect("the key is accepted");
+    let march = |ic: &Ic<f64>| {
+        let (u, r) = (v.wrapper_uniforms_f64(), v.collision_radius());
+        [
+            state_of::<Composed<Rk4, Heggie<FieldValues>>>(ic, &u, r),
+            state_of::<Composed<Rk4, AarsethZare<FieldAz>>>(ic, &u, r),
+            state_of::<Composed<Rk4, LogH<FieldLogH>>>(ic, &u, r),
+        ]
+    };
+    march(ic)
+}
+
+fn state_of<A: Advance>(
+    ic: &Ic<f64>,
+    u: &kernel::driver::wrapper::WrapperUniforms<f64>,
+    r: CollisionRadius,
+) -> u32 {
+    sd_state(integrate_detecting_rule::<A, f64, DefaultRule<f64>>(ic, u, r, false).packed_a)
+}
+
+/// How many of `starts`' marches end `bounded` or `escape` under `r_coll`, over the three occupants.
+fn passes(starts: &[Ic<f64>], r_coll: f64) -> usize {
+    starts
+        .iter()
+        .flat_map(|ic| ends(ic, r_coll))
+        .filter(|s| matches!(*s, STATE_BOUNDED | STATE_ESCAPE))
+        .count()
+}
+
+fn check_exact_collision(starts: &[Ic<f64>]) {
+    let preset = MikkolaHietarintaPreset::equal();
+    let collinear: Vec<Ic<f64>> = [1.0 / 6.0, 0.5, 5.0 / 6.0]
+        .into_iter()
+        .flat_map(|u| {
+            [1.0 / 6.0, 0.5, 5.0 / 6.0].map(|v| preset.chart().decode::<Defaults, f64>(u, v).ic)
+        })
+        .collect();
+    for ic in &collinear {
+        assert!(
+            ends(ic, 1e-3).iter().all(|s| matches!(*s, STATE_COLLISION)),
+            "a collinear start does not end in a collision under the default r_coll"
+        );
+        assert!(
+            ends(ic, 0.0)
+                .iter()
+                .all(|s| matches!(*s, STATE_SIM_FAILED | STATE_RUNNING)),
+            "an occupant ends a collinear start at r_coll = 0 somewhere other than sim_failed or running"
+        );
+    }
+    let n = passes(starts, 0.0);
+    println!(
+        "exact_collision_refused: {n} of {} marches pass",
+        3 * starts.len()
+    );
+    assert!(
+        n == 0,
+        "{n} marches pass an exact collision: lift the preset's refusal"
+    );
+    assert!(preset.marchable().is_err());
+}
+
+#[test]
+fn exact_collision_refused() {
+    let at_rest = FixedKPreset::equal(0.4).chart();
+    let mover = at_rest.decode::<Defaults, f64>(1.0 / 3.0, 0.8).ic;
+    // The control's own starts pass, so the count above can see a pass.
+    assert!(
+        passes(&[mover], 0.0) > 0,
+        "the control start does not pass: the count cannot see a pass"
+    );
+    let preset = MikkolaHietarintaPreset::equal();
+    let collinear: Vec<Ic<f64>> = [1.0 / 6.0, 0.5, 5.0 / 6.0]
+        .into_iter()
+        .flat_map(|u| {
+            [1.0 / 6.0, 0.5, 5.0 / 6.0].map(|v| preset.chart().decode::<Defaults, f64>(u, v).ic)
+        })
+        .collect();
+    check_exact_collision(&collinear);
+}
+
+negative_control!(
+    exact_collision_refused,
+    "a start with no head-on pair in the place of the collinear ones",
+    expected = "marches pass an exact collision",
+    {
+        let mover = FixedKPreset::equal(0.4)
+            .chart()
+            .decode::<Defaults, f64>(1.0 / 3.0, 0.8)
+            .ic;
+        check_exact_collision(&[mover])
+    }
+);

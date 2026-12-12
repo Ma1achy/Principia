@@ -66,6 +66,7 @@ fn params<R: AzReal>(time: HeggieTime) -> HgParams<R> {
     HgParams {
         eta: v(0.01),
         delta_sync: v(0.125),
+        delta_ref: v(0.125),
         tiny: R::at_width(1e-37, 1e-300),
         predictive_f: v(0.02),
         step_budget_rate: v(1e7),
@@ -693,6 +694,7 @@ fn scripted(factors: &[f64], tries: u32, halvings: u32, clamp: bool) -> (HgAdvan
     let mut pr = params::<f64>(HeggieTime::Eq20);
     pr.eta = 1.0;
     pr.delta_sync = system.dt_dtau(&q) / 8.0;
+    pr.delta_ref = pr.delta_sync;
     pr.predictive_f = 0.0;
     pr.secant_tries = tries;
     pr.bisect_tries = halvings;
@@ -1026,6 +1028,7 @@ fn eight(eta: f64, retakes: bool) -> HgAdvanced<f64> {
     let p = HgParams {
         eta,
         delta_sync: o.period / f64::from(INTERVALS),
+        delta_ref: o.period / f64::from(INTERVALS),
         tiny: 1e-300,
         predictive_f: PREDICTIVE_F,
         step_budget_rate: 0.0,
@@ -1716,6 +1719,7 @@ mod step_control {
         HgParams {
             eta: 0.02,
             delta_sync: 0.1,
+            delta_ref: 0.1,
             tiny: 1e-300,
             predictive_f: 0.02,
             step_budget_rate: 0.0,
@@ -1731,6 +1735,7 @@ mod step_control {
         HgParams {
             eta: 0.02,
             delta_sync: 0.1,
+            delta_ref: 0.1,
             tiny: 1e-37,
             predictive_f: 0.02,
             step_budget_rate: 0.0,
@@ -2357,6 +2362,7 @@ mod step_control {
         };
         let mut pr = params64(HeggieTime::Eq20);
         pr.delta_sync = 0.004;
+        pr.delta_ref = 0.004;
         pr.eta = 0.05;
         let mut probe = Recorder::new();
         march::<Rk4, f64, Counting, Recorder<f64>>(
