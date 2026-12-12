@@ -344,8 +344,8 @@ where
     Isosceles<P>: Chart,
 {
     /// `Q₁ = √(1 − T/|U|)`, the virial coefficient solved into the momenta, and `P₁`, the pair's signed share of `|U|`
-    /// along its line, kind 2 in the momenta; the configuration is the one shape of the section, pinned whole, and the
-    /// mirror pins the momentum block's part off it.
+    /// along its line, kind 2 in the momenta; the configuration is the one shape of the section (the third body midway on
+    /// the pair's line), frozen by the slice, and the mirror pins the momentum block's part off it.
     fn descriptor(&self) -> ChartDescriptor {
         let other = Residual {
             pins: 0,
@@ -357,18 +357,11 @@ where
                 AxisDescriptor::derived("P₁", Block::Momentum, None, other),
             ],
             slice: frozen(|c| Block::of(c) != Block::Momentum),
-            conventions: vec![
-                Convention {
-                    block: Block::Config,
-                    pins: Block::Config.dof(),
-                    statement: "the third body midway between the mirrored pair, on its line",
-                },
-                Convention {
-                    block: Block::Momentum,
-                    pins: 2,
-                    statement: "the mirror: p_ρ along the pair's line, p_λ across it",
-                },
-            ],
+            conventions: vec![Convention {
+                block: Block::Momentum,
+                pins: 2,
+                statement: "the mirror: p_ρ along the pair's line, p_λ across it",
+            }],
             system_image: SystemImage::Bijective,
             has_feasibility_boundary: true,
             coupling: Coupling::none(),

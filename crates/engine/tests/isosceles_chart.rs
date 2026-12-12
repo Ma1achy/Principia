@@ -3,24 +3,26 @@
 //!
 //! - `isosceles_preset`: the window is the half-disc's box, `(Q₁, P₁) = (0, −1)`, `(1, −1)`, `(0, 1)`, `(1, 1)`, `(½, 0)` at
 //!   the corners and the centre within 1e-15; the masses are equal and sum to 1 within 4ε; the run is Aarseth–Zare ×
-//!   RK4 at `r_coll = 0`, f64 only. Control: a window centred at `P₁ = ½`.
+//!   RK4 at `r_coll = 0`, f64 only; the chart's descriptor names `Q₁`, `P₁` and the mirror, and `validate` accepts the
+//!   chart. Control: a window centred at `P₁ = ½`.
+//! - `isosceles_descriptor`: the descriptor names its axes and the mirror. Control: its conventions cleared.
 //! - `isosceles_rows`: at every grid point of the open half-disc the registry's `Q₁` and `P₁` forwards read the chart's
 //!   decode back to `(Q₁, P₁)` within 1e-12, and the pair is accepted bare and refused under hold `E`, which fixes `Q₁`;
 //!   on 12 latent decodes, each scaled to `T/|U| = 1/4`, the two inverses commute, `Q₁` then `P₁` against `P₁` then `Q₁`: each momentum within
 //!   `64ε·max|p|`, and each target read back within `64ε·max(1, |x|)`, wherever both orders exist. Control: `Q₁`'s target
 //!   handed to `P₁`'s inverse.
 //! - `isosceles_march`: over the 14 points `Q₁ ∈ {0.2, 0.4, 0.6, 0.8}`, `P₁ ∈ {−0.6, −0.2, 0.2, 0.6}` with
-//!   `Q₁² + P₁² ≤ 0.8`, decoded at f64 and marched to `t = 20` under Aarseth–Zare × RK4 (the preset's run): at least one
-//!   start ends `collision` under the default `r_coll` and `bounded` or `escape` at `r_coll = 0` (why the preset sets 0;
-//!   not every start, since a pair flying apart near `E = 0` first meets after `t = 20`); at `r_coll = 0` at least half
-//!   end `bounded` or `escape`; and every start that ends `bounded` keeps the mirror, `|ρ·λ|/(|ρ||λ|) ≤ 1e-6`, and its energy, `|ΔE/E| ≤
+//!   `Q₁² + P₁² ≤ 0.8`, decoded at f64 under Aarseth–Zare × RK4 (the preset's run): under the default `r_coll` every
+//!   start ends `collision` by `t = 50` (why the preset sets 0; by `t = 50`, since a pair flying apart near `E = 0` first
+//!   meets after `t = 20`); at `r_coll = 0`, marched to `t = 20`, at least half end `bounded` or `escape`; and every start that ends `bounded` keeps the mirror, `|ρ·λ|/(|ρ||λ|) ≤ 1e-6`, and its energy, `|ΔE/E| ≤
 //!   1e-5`, with at least one such start checked. The mirror bound: an exact mirror is broken only by rounding, `1e-16`
 //!   per step grown by the flow's divergence over 20 time units; `1e-6` leaves ten decades. Control: every start with
 //!   body 2 given a momentum `0.05·|p_λ|` along the pair's line, off the mirror.
 
+use engine::chart_authoring::descriptor::Authored;
 use engine::chart_authoring::isosceles::IsoscelesPreset;
 use engine::chart_authoring::registry::{AxisSpec, ChartSpec, Registry};
-use engine::chart_authoring::validate::{validate_spec, Refusal};
+use engine::chart_authoring::validate::{validate as validate_chart, validate_spec, Refusal};
 use engine::contract::sim_config::{Regularisation, Stepper};
 use engine::contract::sim_uniforms::{dt_macro_for, SimUniforms};
 use engine::dispatch::validate::validate;
@@ -81,12 +83,41 @@ fn check_preset(centre_p: f64) {
     assert_eq!(run.integrator.regularisation, Regularisation::AarsethZare);
     assert_eq!(run.integrator.stepper, Stepper::Rk4);
     assert!(run.r_coll == 0.0 && run.f64_only);
+    check_descriptor(&p.chart().descriptor());
+    if let Err(e) = validate_chart(p.chart(), None) {
+        panic!("the preset's chart is refused: {e:?}");
+    }
+}
+
+fn check_descriptor(d: &engine::chart_authoring::descriptor::ChartDescriptor) {
+    assert_eq!(d.axes[0].name(), "Q₁");
+    assert_eq!(d.axes[1].name(), "P₁");
+    assert!(
+        d.conventions.iter().any(|c| c.statement.contains("mirror")),
+        "the descriptor does not name the mirror"
+    );
 }
 
 #[test]
 fn isosceles_preset() {
     check_preset(0.0);
 }
+
+#[test]
+fn isosceles_descriptor() {
+    check_descriptor(&IsoscelesPreset::equal().chart().descriptor());
+}
+
+negative_control!(
+    isosceles_descriptor,
+    "a descriptor without the mirror",
+    expected = "does not name the mirror",
+    {
+        let mut d = IsoscelesPreset::equal().chart().descriptor();
+        d.conventions.clear();
+        check_descriptor(&d)
+    }
+);
 
 negative_control!(
     isosceles_preset,
@@ -215,11 +246,11 @@ fn off_mirror(m: [f64; 3], r: [[f64; 2]; 3]) -> f64 {
     (rho[0] * lam[0] + rho[1] * lam[1]).abs() / (rho[0].hypot(rho[1]) * lam[0].hypot(lam[1]))
 }
 
-/// The state Aarseth–Zare × RK4 ends `ic` in at f64 by `t = 20` under `r_coll`, with its final positions and momenta.
-fn march(ic: &Ic<f64>, r_coll: f64) -> (u32, [[f64; 2]; 3], [[f64; 2]; 3]) {
+/// The state Aarseth–Zare × RK4 ends `ic` in at f64 by `horizon` under `r_coll`, with its final positions and momenta.
+fn march(ic: &Ic<f64>, r_coll: f64, horizon: f64) -> (u32, [[f64; 2]; 3], [[f64; 2]; 3]) {
     let v = validate(&SimUniforms {
-        t_horizon: 20.0,
-        dt_macro: dt_macro_for(20.0),
+        t_horizon: horizon,
+        dt_macro: dt_macro_for(horizon),
         r_coll,
         ..SimUniforms::default()
     })
@@ -254,16 +285,15 @@ fn check_march(kick: f64) {
         }
     }
     assert_eq!(starts.len(), 14);
-    let (mut decided, mut checked, mut passed) = (0, 0, Vec::new());
+    let (mut decided, mut checked, mut missed) = (0, 0, Vec::new());
     let (mut worst_mirror, mut worst_e) = (0.0f64, 0.0f64);
     for ((q1, p1), ic) in &starts {
-        let default = march(ic, 1e-3).0;
-        let (state, r, p) = march(ic, 0.0);
+        if march(ic, 1e-3, 50.0).0 != STATE_COLLISION {
+            missed.push((*q1, *p1));
+        }
+        let (state, r, p) = march(ic, 0.0, 20.0);
         if matches!(state, STATE_BOUNDED | STATE_ESCAPE) {
             decided += 1;
-            if default == STATE_COLLISION {
-                passed.push((*q1, *p1));
-            }
         }
         if state == STATE_BOUNDED {
             checked += 1;
@@ -284,12 +314,8 @@ fn check_march(kick: f64) {
     );
     assert!(worst_e <= 1e-5, "the energy is not kept: {worst_e:e}");
     assert!(
-        !passed.is_empty(),
-        "no start ends in a collision under the default r_coll and passes it at r_coll = 0"
-    );
-    println!(
-        "isosceles_march: {} pass a meeting that ends them under the default r_coll",
-        passed.len()
+        missed.is_empty(),
+        "{missed:?} do not end in a collision by t = 50 under the default r_coll"
     );
 }
 
