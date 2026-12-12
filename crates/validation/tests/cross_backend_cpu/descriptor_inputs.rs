@@ -991,6 +991,9 @@ mod rho_angle {
                 DecodeChart::ThirdBody => {
                     check_chart::<kernel::chart::ThirdBody<f32>>(which, expect)
                 }
+                DecodeChart::SuvakovPlane => {
+                    check_chart::<kernel::chart::SuvakovPlane<f32>>(which, expect)
+                }
                 DecodeChart::BurrauLattice => {
                     check_chart::<kernel::chart::BurrauLattice<f32>>(which, expect)
                 }

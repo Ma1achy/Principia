@@ -38,7 +38,7 @@ use kernel::chart::physical::AxisE;
 use kernel::chart::{
     Burrau, BurrauThetaDeltaM, BurrauThetaK, BurrauThetaLz, EuclidPlane, InvariantLE, InvariantLK,
     JacobiAc, Latent, Mapped, Mapping, MassSimplex, Mixed, MixedEnergy, MixedMassRatio, ShapeMap,
-    ShapeSphere, ThirdBody,
+    ShapeSphere, SuvakovPlane, ThirdBody,
 };
 use kernel::decode::{self, Decoded, Ic};
 use kernel::encode::{encode, Encoded, SimplexClamp};
@@ -291,7 +291,8 @@ on_section!(
     InvariantLK,
     MassSimplex,
     ThirdBody,
-    JacobiAc
+    JacobiAc,
+    SuvakovPlane
 );
 
 impl<H, V, P> Reference for Mixed<H, V, P> {
@@ -399,6 +400,7 @@ macro_rules! registered_charts {
         $m!(mapped_invariant_lk);
         $m!(third_body);
         $m!(jacobi_ac);
+        $m!(suvakov_plane);
     };
 }
 
@@ -596,6 +598,16 @@ pub mod charts {
         }
     }
 
+    /// The Šuvakov plane at equal masses over its quadrant `[0, r]²`, `r` the bound radius.
+    pub fn suvakov_plane<P: Precision>() -> SuvakovPlane<P> {
+        let c = engine::chart_authoring::suvakov::SuvakovPreset::equal().chart();
+        SuvakovPlane {
+            m3: P::of(c.m3),
+            centre: of(c.centre),
+            half: of(c.half),
+        }
+    }
+
     /// `(L_z, K)` with its `K` axis linear (TASK-M2-37).
     pub fn mapped_invariant_lk<P: Precision>() -> Mapped<InvariantLK<P>, Defaults> {
         Mapped::new(InvariantLK(invariant()), [Mapping::Warped, Mapping::Linear])
@@ -746,5 +758,6 @@ pub fn composed() -> Vec<Box<dyn Registered>> {
         at!("composed mass_simplex", "MassSimplex", mass_simplex),
         at!("composed mixed", "Mixed", mixed_mu1_alpha),
         at!("composed jacobi_ac", "JacobiAc", jacobi_ac),
+        at!("composed suvakov_plane", "SuvakovPlane", suvakov_plane),
     ]
 }

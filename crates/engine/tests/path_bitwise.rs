@@ -1630,7 +1630,8 @@ mod chart_pictures {
                 "MassSimplex",
                 "JacobiAc",
                 "Mixed",
-                "ThirdBody"
+                "ThirdBody",
+                "SuvakovPlane"
             ],
             "the charts the pictures cover"
         );

@@ -2069,3 +2069,20 @@ is the seam.
 
 A copy that straddles a seam is flagged and kept, its spread read as `seam-contaminated`, and the seam masked from the
 refinement criterion (`principia_dd_refinement_policy.md` § 1, § 6).
+
+### 6.8 The Šuvakov plane `(p₁, p₂)`
+
+Šuvakov & Dmitrašinović, Phys. Rev. Lett. 110, 114301 (2013), Table I caption: bodies at `(−1, 0)`, `(0, 0)`, `(1, 0)`,
+the outer two of mass 1 and velocity `v = (p₁, p₂)`; at equal masses the middle body's velocity is `−2v`. The middle
+body is body 1. At a middle mass `m₃` the one choice that keeps `P = 0` is `−2v/m₃` (`2v + m₃w = 0`); the centre of mass
+stays at the origin and `L_z = 0` at every `m₃`.
+
+The plane sits inside the third-body plane (§ 6.6): bodies 0 and 1 give `ρ = (1, 0)`, and body 2 is at
+`(ξ, η) = (3/2, 0)` for every `m₃`. The Jacobi momenta are `p_λ = v` and `p_ρ = −((2 + m₃)/(1 + m₃))v`, scaled by
+`κ^{3/2}`, `κ = 1/(2 + m₃)`, in the unit-mass gauge; the shared canonicalisation then rescales by `√ℓ`. The inverse reads
+the point back and refuses a state off `(3/2, 0)` or off the `p_ρ` relation.
+
+The window is the quadrant `[0, r]²` with `r² = (½ + 2m₃)/(1 + 2/m₃)`, the bound disc's radius (`E < 0`); `(−p₁, −p₂)`
+is time reversal and `(p₁, −p₂)` the `y`-mirror, so a quadrant is the whole picture. All four edges are affine, the
+formula continuing, and each pixel is its own system. Landmarks are the rest start at the origin (a triple collision) and,
+at equal masses, the three orbits printed in Table I.

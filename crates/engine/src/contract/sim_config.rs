@@ -71,7 +71,8 @@ pub struct Chart {
 /// The chart the live field decodes (gui_state_contract §2, "chart id and params"), with the parameters that belong
 /// to that chart alone, so a latent key cannot carry a mass simplex's shape or masses.
 ///
-/// Serialised `"latent"`, `{"invariant_le":{…}}`, `{"mass_simplex":{…}}` or `{"third_body":{"masses":[m₀,m₁,m₂]}}`.
+/// Serialised `"latent"`, `{"invariant_le":{…}}`, `{"mass_simplex":{…}}`, `{"third_body":{"masses":[m₀,m₁,m₂]}}` or
+/// `{"suvakov_plane":{"m3":m₃}}`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum ChartId {
@@ -103,6 +104,13 @@ pub enum ChartId {
         /// ([`ChartId::third_body`]).
         masses: [f64; 3],
     },
+    /// The Šuvakov plane `(p₁, p₂)`: the outer bodies at `∓1` with the middle body of mass `m₃` between them, the
+    /// outer bodies' velocity `(p₁, p₂)` and the middle body's `−2v/m₃`; `window` is the `(p₁, p₂)` rectangle shown.
+    SuvakovPlane {
+        /// The middle body's mass, in units of the outer bodies', positive and finite
+        /// ([`ChartId::suvakov_plane`]).
+        m3: f64,
+    },
 }
 
 impl ChartId {
@@ -114,6 +122,13 @@ impl ChartId {
         ok.then(|| ChartId::ThirdBody {
             masses: m.map(|x| x / sum),
         })
+    }
+}
+
+impl ChartId {
+    /// The Šuvakov plane at middle mass `m3`; `None` for a mass that is not positive and finite.
+    pub fn suvakov_plane(m3: f64) -> Option<Self> {
+        (m3.is_finite() && m3 > 0.0).then_some(ChartId::SuvakovPlane { m3 })
     }
 }
 

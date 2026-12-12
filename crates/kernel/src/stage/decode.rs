@@ -56,7 +56,7 @@ use crate::chart::warp::{AxisWarp, WarpKind};
 use crate::chart::{
     Burrau, BurrauLattice, BurrauThetaDeltaM, BurrauThetaK, BurrauThetaLz, Chart, ChartDecode,
     EuclidPlane, InvariantLE, InvariantLK, JacobiAc, Latent, MassSimplex, Mixed, ShapeMap,
-    ShapeSphere, ThirdBody,
+    ShapeSphere, SuvakovPlane, ThirdBody,
 };
 use crate::decode::{descriptor, energy_norm, Degenerate, Ic};
 use crate::generated::links::{
@@ -554,6 +554,31 @@ impl UniformChart for ThirdBody<f32> {
     }
 }
 
+/// The Šuvakov plane's uniform: row 0 `(m₃, 0, 0, 0)`, row 1 the window `(centre, half)`, rows 2–5 zero.
+impl UniformChart for SuvakovPlane<f32> {
+    #[inline]
+    fn from_uniform(r: &[Vec4; 6]) -> Self {
+        SuvakovPlane {
+            m3: r[0].x,
+            centre: [r[1].x, r[1].y],
+            half: [r[1].z, r[1].w],
+        }
+    }
+
+    #[inline]
+    fn uniform(&self) -> [Vec4; 6] {
+        let zero = Vec4::ZERO;
+        [
+            Vec4::new(self.m3, 0.0, 0.0, 0.0),
+            Vec4::new(self.centre[0], self.centre[1], self.half[0], self.half[1]),
+            zero,
+            zero,
+            zero,
+            zero,
+        ]
+    }
+}
+
 /// The collinear-perpendicular Jacobi plane's uniform: row 0 `(L, 0, 0, 0)`, row 2 the window `(centre, half)` over
 /// `(a, c)`, the other rows zero.
 impl UniformChart for JacobiAc<f32> {
@@ -719,6 +744,15 @@ impl DecodeVariant for ThirdBodyDefaults {
     type Chart = ThirdBody<f32>;
     type Links = Defaults;
     const ENTRY: &'static str = "stage_decode_third_body_defaults";
+}
+
+/// The Šuvakov plane under the default links, which it does not read.
+pub struct SuvakovPlaneDefaults;
+
+impl DecodeVariant for SuvakovPlaneDefaults {
+    type Chart = SuvakovPlane<f32>;
+    type Links = Defaults;
+    const ENTRY: &'static str = "stage_decode_suvakov_plane_defaults";
 }
 
 /// The collinear-perpendicular Jacobi plane `(a, c; L)` under the default links, which it does not read.
@@ -1224,6 +1258,20 @@ pub fn third_body_defaults(
     #[spirv(storage_buffer, descriptor_set = 0, binding = 4)] descriptors: &mut [u32],
 ) {
     entry::<ThirdBodyDefaults>(id.x, uniforms, uv, ic, tags, descriptors);
+}
+
+/// The decode stage's compute entry point for [`SuvakovPlaneDefaults`], as [`latent_defaults`] is for the latent chart.
+#[cfg(any(not(target_arch = "spirv"), feature = "base"))]
+#[spirv(compute(threads(64)))]
+pub fn suvakov_plane_defaults(
+    #[spirv(global_invocation_id)] id: UVec3,
+    #[spirv(uniform, descriptor_set = 0, binding = 0)] uniforms: &DecodeUniforms,
+    #[spirv(storage_buffer, descriptor_set = 0, binding = 1)] uv: &[f32],
+    #[spirv(storage_buffer, descriptor_set = 0, binding = 2)] ic: &mut [u32],
+    #[spirv(storage_buffer, descriptor_set = 0, binding = 3)] tags: &mut [u32],
+    #[spirv(storage_buffer, descriptor_set = 0, binding = 4)] descriptors: &mut [u32],
+) {
+    entry::<SuvakovPlaneDefaults>(id.x, uniforms, uv, ic, tags, descriptors);
 }
 
 /// The decode stage's compute entry point for [`JacobiAcDefaults`], as [`latent_defaults`] is for the latent chart.

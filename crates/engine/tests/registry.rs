@@ -641,6 +641,11 @@ fn jacobi_ac() -> kernel::chart::JacobiAc<f64> {
     engine::chart_authoring::jacobi_ac::JacobiAcPreset::home().chart()
 }
 
+/// The Šuvakov plane at equal masses over its home window.
+fn suvakov() -> kernel::chart::SuvakovPlane<f64> {
+    engine::chart_authoring::suvakov::SuvakovPreset::equal().chart()
+}
+
 /// Region D's preset at eq. 3's velocities, so the held `q̄` is not zero.
 fn region_d() -> kernel::chart::ThirdBody<f64> {
     use engine::chart_authoring::region_d::{RegionD, Velocities};
@@ -691,6 +696,7 @@ fn declared_kinds(name: &str, h: &str) -> [Option<engine::chart_authoring::AxisK
         "ThirdBody" => region_d().descriptor(),
         "MassRatio" => mass_ratio().descriptor(),
         "JacobiAc" => jacobi_ac().descriptor(),
+        "SuvakovPlane" => suvakov().descriptor(),
         other => panic!("{other}: no descriptor"),
     };
     d.axes.map(|a| a.kind())
@@ -1060,7 +1066,7 @@ impl Case {
 }
 
 /// Every case: the table each later row with an inverse adds to (§ 12, `round_trip_complete`).
-const CASES: [Case; 34] = [
+const CASES: [Case; 36] = [
     Case::Row("z_α", Holds::Controls(&[0])),
     Case::Row("z_β", Holds::Controls(&[1])),
     Case::Row("z_q0", Holds::Controls(&[2])),
@@ -1095,6 +1101,8 @@ const CASES: [Case; 34] = [
     Case::Pair("log₁₀ m₂/m₀", "MassRatio", PairAxis::V),
     Case::Pair("a", "JacobiAc", PairAxis::U),
     Case::Pair("c", "JacobiAc", PairAxis::V),
+    Case::Pair("p₁", "SuvakovPlane", PairAxis::U),
+    Case::Pair("p₂", "SuvakovPlane", PairAxis::V),
 ];
 
 /// How a case is broken, for the controls.
@@ -1302,6 +1310,7 @@ fn run_case(registry: &Registry, case: Case, m: Mutation) -> Result<(f64, f64), 
             "ThirdBody" => pair_round_trip(&region_d(), axis, m),
             "MassRatio" => pair_round_trip(&mass_ratio(), axis, m),
             "JacobiAc" => pair_round_trip(&jacobi_ac(), axis, m),
+            "SuvakovPlane" => pair_round_trip(&suvakov(), axis, m),
             other => Err(format!("{other}: no round trip")),
         },
     }
