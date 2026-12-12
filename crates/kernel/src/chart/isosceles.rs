@@ -20,8 +20,8 @@
 //! The plan is unclear here; chose the `+` root of eq. 11 (`v ≥ 0`, the third body leaving the line towards `+y`),
 //! because the `−` root is its mirror image across the pair's line, the same orbits reflected.
 //! The plan is unclear here; chose to keep this chart out of [`super::REGISTRY`] and the GPU decode stage, as
-//! [`super::FixedK`] is kept, because its starts meet exact binary collisions that no march passes yet (the engine
-//! preset's `marchable`), so a baked GPU entry would draw nothing.
+//! [`super::FixedK`] is kept, because every start meets exact binary collisions, which the march passes at f64 under
+//! `r_coll = 0` but mostly fails at the GPU's f32 (the engine preset's note), so a baked GPU entry would draw failures.
 
 use spirv_std::num_traits::Float;
 
