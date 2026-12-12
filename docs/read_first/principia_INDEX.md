@@ -43,7 +43,7 @@ and **`Policy::Tolerance`**.
 | `docs/contracts/principia_scheduler_contract.md` | descent, veto, decision variants |
 | `docs/contracts/principia_render_contract.md` | colour is a pure function of payload |
 | `docs/contracts/principia_caching_contract.md` | payload purity; tilt re-addresses, never invalidates |
-| `docs/contracts/principia_parity_contract.md` | what must be bitwise across backends |
+| `docs/contracts/principia_parity_contract.md` | exact on one device, structural across backends, strict on the CPU |
 | `docs/contracts/principia_chart_decoder_contract.md` | `z → (m, r, p)`, the one seam |
 | `docs/contracts/principia_gui_state_contract.md` | typed state, snapshot/emit, one-way flow |
 | `docs/contracts/principia_lowering_contract.md`, `docs/contracts/principia_checkerboard_contract.md`, `docs/contracts/principia_inverse_encode_contract.md`, `docs/contracts/principia_symbolic_dynamics_contract.md` | |
@@ -57,6 +57,7 @@ and **`Policy::Tolerance`**.
 - `docs/design/principia_dd_decoder.md`, `docs/design/principia_dd_encode.md`, `docs/design/principia_chart_reference.md` — the charts
 - `docs/design/principia_dd_simstate_payload.md` — the byte layout, closure, `footprint_undetermined`
 - `docs/design/principia_dd_integrator.md`, `docs/design/principia_dd_predictability_horizon.md` — *both carry a Heggie banner*
+- `docs/design/principia_one_march.md` — the one march: a regulariser box around a stepper box, landings at `Δ_sync`, one loop for every caller, per-pair compiled modules, its guards and its speed target
 - `docs/design/principia_dd_validation_orbits.md` — closure tests, periodic-orbit detection
 - `docs/design/principia_dd_replication.md` — the replication and verification suite: published three-body results (periodic-orbit catalogues, maps, statistics, the prototype's numbers) as engine tests, one requirement per target with its calibrated tolerance; extends `principia_dd_validation_orbits.md` (adopted by R-594 and R-629; RQ-591 to RQ-598 queued); since 30 Oct 2026 every external target is a measurement, never a gate, with a tier and one of three outcomes, scored in M9 (R-649, R-650; its § 12)
 - `docs/verification/peek_log.md` — the peek log: external targets scored early, information only, never a gate (R-650 addendum)

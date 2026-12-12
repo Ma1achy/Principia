@@ -56,7 +56,7 @@ struct SimStateFTLE {
     p_sh : array<vec2<f32>, 3>,   //   marches in lockstep, also re-projected to CoM each step
 
     // ── ACCUMULATORS (f32 — summed, MUST stay f32) ──────────  16 B
-    S      : f32,                 // Benettin sum → ftle = S_final/(step_count·dt); finalise partial interval at read (§5)
+    S      : f32,                 // Benettin sum → ftle = S_final/(t_end_step·tick); finalise partial interval at read (§5)
     theta  : f32,                 // unwrapped phase     → orbit_count, retrograde
     mean_y : f32,                 // Welford diffusion (per-sample)
     C_ty   : f32,                 // Welford diffusion (per-sample)
@@ -125,8 +125,7 @@ struct SimStateFTLE {
     // ── THE ESCAPE RULE'S LAGGED n̂ (f32 ×3; TASK-M3-12) ─────  12 B
     _nhat_lag_0 : f32,            // The shape point n̂ at the last window mark of the escape rule (integrator
     _nhat_lag_1 : f32,            //   contract Part 7): set to n̂(0) at t = 0; at the first sampling point at or
-    _nhat_lag_2 : f32,            //   after each k·0.4 (macro-step boundaries under an unregularised occupant,
-                                  //   sync boundaries under a regularised one) the escape test reads
+    _nhat_lag_2 : f32,            //   after each k·0.4 (the sync boundaries, every pair) the escape test reads
                                   //   |n̂ − n̂_lag| and the register takes n̂. March state, read only by the
                                   //   kernel: `_`-named, as _reserved is, so no ledger entry, field or view.
                                   //   Three scalar members, the layout having no three-vector storage. They
@@ -284,11 +283,11 @@ draws it in the neutral "not yet" grey, not the invalid colour, which stays NaN'
 A sample whose squared chord is not finite, tested on its bits, is no sample: it neither sets the departed bit nor
 turns nor moves `closure_min` or `closure_step`, and the sample after it has no previous chord to turn from.
 
-**Coordinate pipeline (resolves the "Jacobi" naming):** Jacobi coordinates (2 position + 2 momentum vectors, the minimal 8D symmetry-reduced set) are the **chart / IC** representation — where configurations are *defined*. The **integrator** works in **CoM-frame particle coordinates** (3 bodies) — where the force loop is direct (no per-substep Jacobi↔particle conversion; the potential depends on pairwise particle separations, which are ugly in Jacobi). Conversion happens **once at IC decode** (Jacobi → 3 particles). **After each step the state is re-projected to the CoM** so numerical error doesn't let the centre of mass drift. This re-projection is **part of the deterministic fixed-`dt` step** (integrate → project). Re-projection manages CoM position / total linear momentum; it **does not explicitly restore energy or `L_z`** — but note that subtracting the spurious CoM *velocity* removes bulk kinetic energy, so the projection **does numerically affect the evaluated energy** (and, in principle, `L_z`). The correct framing: the projection does not explicitly restore E or `L_z`; any change from removing accumulated CoM position/momentum drift **remains visible in the post-projection invariant diagnostics** (which is what those diagnostics are for).
+**Coordinate pipeline (resolves the "Jacobi" naming):** Jacobi coordinates (2 position + 2 momentum vectors, the minimal 8D symmetry-reduced set) are the **chart / IC** representation — where configurations are *defined*. The **integrator** works in **CoM-frame particle coordinates** (3 bodies) — where the force loop is direct (no per-substep Jacobi↔particle conversion; the potential depends on pairwise particle separations, which are ugly in Jacobi). Conversion happens **once at IC decode** (Jacobi → 3 particles). **After each step the state is re-projected to the CoM** so numerical error doesn't let the centre of mass drift. This re-projection is **part of the deterministic step** (integrate → project). Re-projection manages CoM position / total linear momentum; it **does not explicitly restore energy or `L_z`** — but note that subtracting the spurious CoM *velocity* removes bulk kinetic energy, so the projection **does numerically affect the evaluated energy** (and, in principle, `L_z`). The correct framing: the projection does not explicitly restore E or `L_z`; any change from removing accumulated CoM position/momentum drift **remains visible in the post-projection invariant diagnostics** (which is what those diagnostics are for).
 
 > **Parity: the float trajectory is NOT bit-identical CPU↔GPU** (see the parity contract's Tier B/N/S model — this summarises).
 > WGSL permits operation-specific floating-point error, FMA/fused ops, and binary16 subnormal flushing; JS uses f64; GPU backends differ. So promising bit-identical *particle state* across CPU and GPU is impossible. Split it:
-> - **Binary parity (exact):** packed descriptors (except the departed bit, bit 15, Tier N/S with `closure_min`: parity contract § "Tier B"; 17 Nov 2026), the integer step counts (`t_end_step`, `t_dmin_step`), `total_substeps`, enum/`state` values, and the **word arithmetic** (integer mixed-radix) must match bit-for-bit CPU↔GPU **given identical inputs** — exact given the same branch decisions (parity contract Tier B); along a chaotic trajectory the branch decisions, and so these fields, may differ across precisions (R-84). These are the fields the cache/export/parity machinery compares exactly.
+> - **Binary parity (exact):** packed descriptors (except the departed bit, bit 15, Tier N/S with `closure_min`: parity contract § "Tier B"; 17 Nov 2026), the integer ticks (`t_end_step`, `t_dmin_step`), `total_substeps`, enum/`state` values, and the **word arithmetic** (integer mixed-radix) match bit-for-bit **given identical inputs and the same branch decisions** (parity contract Tier B): on one device and on the CPU always; across backends the branch decisions, and so these fields, may differ, and are compared structurally. These are the fields the cache/export machinery compares exactly on one device.
 > - **Numerical parity (within declared tolerance):** particle state `r,p`, energy, `L_z`, and any trajectory-derived quantity must match within stated tolerances, **not** bit-for-bit.
 > The high-precision locked inspector (f64 CPU) is a **higher-precision validation path** — its purpose is to *check* the GPU trajectory to tolerance, **not** to reproduce it bit-for-bit. (It is the *shared kernel* at f64: its value is **precision**, not independence — it shares source with the survey; the shared-bug-immune reference is the *separate* convergence integrator, `principia_validation_ground_truth_note.md` / Precision ring.) The re-projection being "on the parity surface" means it must be applied **identically in structure** (same operation, same order) on both sides so the *numerical* comparison is apples-to-apples — it does **not** mean the float results are bit-identical.
 
@@ -301,7 +300,7 @@ turns nor moves `closure_min` or `closure_step`, and the sample after it has no 
 - **f16 packing does NOT require the `shader-f16` feature.** `pack2x16float`/`unpack2x16float` take/return `vec2<f32>` and are core WGSL — available everywhere. The `shader-f16` extension is only needed for *native f16 types* (`f16` scalars/vectors), which this design does not use. So the f16-packed scalars are **not tier-gated** — no f32 fallback needed.
 - **Pack requires clamp/canonicalise first:** `pack2x16float` gives an **indeterminate** result when an input is outside binary16's finite range (±65504). The packer must clamp or canonicalise before packing. **Failed-state contents are defined:** for `sim_failed`/`decode_failed` samples, the `dE_max`/`dLz_max` halves hold **0.0**, and the `d_min` half holds **+inf** (R-271, below) (0.0 is a canonical sentinel — the `state` field already marks the sample untrusted, so the scalar values are not read for those states; 0.0 is chosen over clamped-65504 or NaN so a stray read is visibly-null rather than plausibly-real or `isNan`-unreliable). Valid-state values are clamped to ±65504 before packing (a drift exceeding 65504 in normalised units is already pathological and the sample would be flagged). **`d_min` (R-271):** its unset value is f16 +inf (bits `0x7C00`), the minimum of an empty set: a failed sample's, and any sample's before its first step. A valid `d_min` below f16's smallest positive subnormal (2⁻²⁴ ≈ 5.96e-8) is stored as that subnormal, so 0.0 never appears. The packer writes the +inf and subnormal bit patterns itself, since `pack2x16float` is indeterminate outside the finite range and may flush subnormals. Readers test the unset value by its bits, not by a float comparison. A field view draws an unset `d_min` in the neutral "not yet" grey that `running` samples show (R-96, R-280): not the invalid colour, which stays NaN's, and not a place on the ramp.
 - **Storage never holds NaN (R-79).** A blown-up sample stores the defined failed-state values, never the non-finite values that failed it; the failed-state value of each f32 field is the table below, written by one writer (`crates/kernel/src/driver/failure.rs`). A tier-absent (derived) field reads NaN at unpack (§5). Every colouring maps NaN or a sentinel to its invalid colour; debug fields show the literal stored values, and NaN still goes to the invalid colour.
-- **A failure is a measurement (philosophy §4.3).** A march ends on its first non-finite step, read every step: on the state the step left, before the COM projection (so a `±∞` is read as itself, not as the NaN `∞ − ∞` makes of it), then on the projected state, then on the energy and `L_z` (a non-finite `E_0` or `Lz_0` at the IC fails before the first step, unless the IC is already a collision at t = 0, a real outcome). A regularised march's own finiteness test (integrator contract Part 2b, step 7) reports its cause to the same record. The sample is stored `sim_failed` with that cause (§2), counted like any outcome, and never dropped, masked or filtered by drift. The macro-step it failed in is not completed: `t_end_step` counts the macro-steps before it, and the Welford co-moments, `θ̃` and the closure registers are those of those macro-steps; `total_substeps` counts every step taken, the failing one included.
+- **A failure is a measurement (philosophy §4.3).** A march ends on its first non-finite step, read every step: on the state the step left, before the COM projection (so a `±∞` is read as itself, not as the NaN `∞ − ∞` makes of it), then on the projected state, then on the energy and `L_z` (a non-finite `E_0` or `Lz_0` at the IC fails before the first step, unless the IC is already a collision at t = 0, a real outcome). A regularised march's own finiteness test (integrator contract Part 2b, step 7) reports its cause to the same record. The sample is stored `sim_failed` with that cause (§2), counted like any outcome, and never dropped, masked or filtered by drift. The interval it failed in is not completed: `t_end_step` holds the last landing before it, and the Welford co-moments, `θ̃` and the closure registers are those of the landings before it; `total_substeps` counts every step taken, the failing one included.
 - **The failed-state values.** Each f32 field of a failed sample, and of the FTLE tier's shadow. "Kept" means the value the march measured, where it is finite; the sentinel replaces it otherwise. No value in the table is NaN, and none is the non-finite value that failed the sample.
 
   | Field | `sim_failed` | `decode_failed` |
@@ -309,10 +308,10 @@ turns nor moves `closure_min` or `closure_step`, and the sample after it has no 
   | `r`, `p` | the last finite state the march reached: a regularised march's step-7 exit stores the state it latched (integrator contract Part 2b, the dated line of 13 Nov 2026); any other failure stores the last state the cadence was handed and found finite, after its projection, the IC where no step was taken. Kept whole: where any of the twelve is not finite, all twelve are 0.0 | 0.0 |
   | `r_sh`, `p_sh` (FTLE tier) | the sample's stored `r`, `p` | the sample's stored `r`, `p` (0.0) |
   | `S` | `S_FAILED`, `Real`'s largest finite value (§5, R-972's mark) | `S_FAILED` |
-  | `theta` | `θ̃` of the last completed macro-step, kept; else 0.0 | 0.0 |
-  | `mean_y`, `C_ty` | the Welford co-moments over the `t_end_step` completed macro-steps, kept; else 0.0 | 0.0 |
+  | `theta` | `θ̃` of the last completed interval (landing), kept; else 0.0 | 0.0 |
+  | `mean_y`, `C_ty` | the Welford co-moments over the `n_land` completed intervals (from `t_end_step`, §2), kept; else 0.0 | 0.0 |
   | `E_0`, `Lz_0` | the IC's, kept; else 0.0 | 0.0 |
-  | `closure_min` | the register of the last completed macro-step, `+∞` (unset) before departure, kept unless NaN; `+∞` where NaN | `+∞` (unset), `closure_step` 0, `_reserved` 0xFFFF |
+  | `closure_min` | the register as it stood (closure is tracked per step), `+∞` (unset) before departure, kept unless NaN; `+∞` where NaN | `+∞` (unset), `closure_step` 0, `_reserved` 0xFFFF |
   | `_nhat_lag_0`, `_1`, `_2` | the escape register as it stood, kept; else 0.0 | 0.0 |
   | `packed_b`'s `dE_max`, `dLz_max` (`log16`, R-632) | 0.0 | 0.0 |
   | `dE_reg`'s `dE_reg_final`, `dE_reg_max` (`log16`, R-605) | 0.0 | 0.0 |
@@ -405,22 +404,23 @@ would be one more row, as philosophy §7.1 says, and the generator would not for
 
 A sample's stored `SimState` and carried buffer are a pure function of `(IC, sim key, t)` on one backend
 (scheduler_contract Part 1): continuous march, catch-up in dispatches of any frame budget, eviction and re-boot, and any
-visit order store the same bits (`kernel/tests/payload_purity.rs`). So everything the march keeps across macro-steps is
+visit order store the same bits (`kernel/tests/payload_purity.rs`). A dispatch's share of a march is whole sync
+intervals: it starts and ends at a landing, never inside an interval. So everything the march keeps across landings is
 either recomputed from the stored state or stored exactly, and a re-boot reloads it before its first step
 (`kernel::driver::cadence`, "A re-boot"): the monitor's `E_0`, `Lz_0`, `packed_b`'s maxima and `dE_reg`'s last value;
-the collision detector at the stored positions (so the first macro-step's `N_sub` reads the stored state's `d²`, not
+the collision detector at the stored positions (so the first block's `N_sub` reads the stored state's `d²`, not
 the IC's); `dmin_pair` and `t_dmin_step`; the escape register; the budget word's counts. Three things no stored word
 held exactly, so the payload gained two u32s for them:
 
 - **`_dmin_d2`**, the `d_min` latch's least `d²`. `d_min` is its `√` rounded to binary16, and a latch reloaded from
   that rounding sits off the true least `d²` by up to half an f16 spacing: a later step's `d²` between the two is
   latched by one route and not the other, so `dmin_pair`, `t_dmin_step` and `coll_floor` would fork with the persist
-  boundaries (`kernel/tests/payload_purity.rs`' closing pair, split at every macro-step, forks under such a latch:
+  boundaries (`kernel/tests/payload_purity.rs`' closing pair, split at every landing, forks under such a latch:
   the test's control).
 - **`_march_bits`' two floor codes**: `coll_floor` is the larger of the near-firing code and the latched state's code,
   and the larger alone does not say what a later, smaller latched code gives.
 - **`_march_bits`' `reported` bit**: whether `dE_reg` holds the regularised drift or the Cartesian one, which a
-  regularised macro-step that takes no kept step cannot otherwise tell.
+  regularised interval that takes no kept step cannot otherwise tell.
 
 ## 2. Bit layouts (the packed u32s)
 
@@ -437,11 +437,11 @@ held exactly, so the payload gained two u32s for them:
 |---|---|---|---|
 | `state` | 0–2 | 3 | **enum(6), mutually-exclusive**: 0 escape · 1 bounded · 2 collision · 3 running · 4 sim_failed · 5 decode_failed. **Codes 6–7 reserved** — a binary decoder treats **unknown non-running states as conservatively finished and untrusted** (forward-compat). `detail` meaningful when state ∈ {escape, collision, sim_failed, decode_failed} (enum below) |
 | `detail` | 3–4 | 2 | **union keyed by state** — 4 codes per state. escape → body id (0–2), `3` = **triple ejection**; collision → pair id (0–2), `3` = **triple collision** — one rule, *3 means all three* (pending change 7); sim_failed / decode_failed → failure category |
-| `saturated` | 5 | 1 | sticky — **`N_sub == N_max` occurred** at some macro-step (substep cap hit; advance-and-flag, never terminates) |
+| `saturated` | 5 | 1 | sticky — **`N_sub == N_max` occurred** in some block under `none` (substep cap hit; advance-and-flag, never terminates), or a regularised floor or entry-cap signal fired; the substep law counts only under `none` |
 | `dmin_pair` | 6–7 | 2 | categorical(3) — which pair achieved `d_min` (pair id 0–2 per the map below, `3`=unset/invalid; latched, NOT from the word) |
 | `last_symbol` | 8–9 | 2 | **final symbol of the free-group word**, cached from the append loop for O(1) fragment read (frozen codes `a=0, A=1, b=2, B=3`). Redundant with the sidecar word `W` (recoverable there only in O(length)); kept coherent by the march (§3). **No in-band "none" code** — validity gates on the sidecar `length`: meaningful iff `length ≥ 1 && length ≠ 127` (empty word → no last symbol; truncated → invalid, like every word-derived read). Written by `set_last_symbol` wherever the loop mutates `prev` (§3, §6) |
 | `I_max` | 10–14 | 5 | **the Chazy latch `I_max`** (`principia_dd_chazy_final_motion.md` §6), log-quantised in half-octaves, 32 levels to 2¹⁶; a deliberate, versioned assignment like `last_symbol`'s (R-545, RQ-310), spent by TASK-M7-35 (REQ-PAY-105, REQ-PAY-106). The level `c` is the number of whole half-octaves `I_max` lies above the IC's `I_0`, `2^(c/2) ≤ I_max/I_0 < 2^((c+1)/2)`, saturating at 31 (`2^15.5` and above), decided on `(I_max/I_0)²` against the exact powers `2^c`; it decodes to its lower edge `I_0·2^(c/2)`, so level 0 is `I_0` and a decoded latch is never above the latch stored. The read side recovers `I_0 = M·R_0²` (`kernel::chazy::i_max_code`, `i_max_decode`). Raised at every internal step of the march, never by a shadow's; a resumed march takes the stored level as its floor and stores the greater of it and its own maximum's level, so a split march stores the uncut one's. A `sim_failed` or `decode_failed` sample's is 0 |
-| `departed` | 15 | 1 | **the per-sample departed bit** (the closure minimum's departure latch), sticky: set at the first completed macro-step whose chord `|n̂(t) − n̂(0)|` exceeds `δ_dep`, never cleared; a fresh sample's is 0. While it is clear, `closure_min` holds its unset `+∞` and `closure_step` 0; while it is set the minimum may still be unset, until the shape turns back (§1). |
+| `departed` | 15 | 1 | **the per-sample departed bit** (the closure minimum's departure latch), sticky: set at the first step whose chord `|n̂(t) − n̂(0)|` exceeds `δ_dep`, never cleared; a fresh sample's is 0. While it is clear, `closure_min` holds its unset `+∞` and `closure_step` 0; while it is set the minimum may still be unset, until the shape turns back (§1). |
 
 *Was (before R-545):* "| *reserved* | 10–15 | 6 | `total_substeps_log2` derived at read from the exact `total_substeps` u32 (§1), not stored (a log accumulator is not resumable). Reserved, decode as zero, never opportunistically reused |". `total_substeps_log2` is still derived at read from the exact `total_substeps` u32 (§1), not stored (a log accumulator is not resumable).
 
@@ -565,17 +565,17 @@ to 5.7e-13 at f64, 3.1e-5 to 6.5e-5 at f32), which linear binary16 (floor 6e-8) 
  bit  31 ··················· 16 | 15 ··················· 0
       └── t_dmin_step : u16 ───┘ | └── t_end_step : u16 ──┘
 ```
-**Exact unsigned 16-bit macro-step indices** — the *only* format (no Q0.16 fallback; single meaning per bit pattern so cache/export decode never depends on external mode metadata).
+**Unsigned 16-bit ticks** — the *only* format. `t_end_step`, `t_dmin_step` and `closure_step` count ticks of `dt_step` (0.001 by default; `principia_one_march.md` § "Event times keep 0.001 resolution"). Past `T = 65535·dt_step` the tick stretches to `T/65535`, for storage only (no Q0.16 fallback; single meaning per bit pattern so cache/export decode never depends on external mode metadata).
 
-**`t_end_step` normative meaning = `step_count`: the number of COMPLETED macro-steps, at all times.** This resolves the running-sample ambiguity — the field is not "only meaningful at termination":
-- **running:** current completed-step count (advances each step);
-- **terminal:** the count latched at terminalisation (stops advancing) — for escape, at the step it fires, where the production loop ends (R-103; the pitfalls §2.4 checks march on in the validation harness only, on their own state);
+**`t_end_step` normative meaning: the elapsed time in ticks, at all times.** The field is not "only meaningful at termination":
+- **running:** the last landing, `n_land × M` ticks unstretched (advances at each landing);
+- **terminal:** the time latched at terminalisation (stops advancing): a landing, or an off-grid stop in a regulariser's interval as `⌊t/tick⌋`; for escape, the landing it fires at, where the production loop ends (the pitfalls §2.4 checks march on in the validation harness only, on their own state);
 - **initial:** 0.
-So Welford `n` (§4), current elapsed time (`step_count · dt_macro`), resume, and termination all read this one self-contained field — consistent with the `f(IC, sim key, t)` lifecycle (the payload carries its own clock, not depending on an external playhead). The bit name stays `t_end_step` for the binary format; the meaning is "completed-step count, latched at termination."
+Welford `n` (§4) is the landings completed, `n_land = ⌊t_end_step·tick/Δ_sync⌋` (`⌊t_end_step/M⌋` while the tick is `dt_step`), exact because an unlanded stop's tick is clamped into its interval: in interval `k`, `k·M + min(⌊t_local/dt_step⌋, M − 1)`, and past `T = 65.535` the same clamp into `[⌈kΔ_sync/τ⌉, ⌈(k+1)Δ_sync/τ⌉ − 1]`, landing `k` stored at the range's start. Raising `T` past 65.535 rescales the stored ticks, one integer operation per field, with no restart. The elapsed time, `t_end_step · tick`,  a chunk's next start and termination all read this one self-contained field, consistent with the `f(IC, sim key, t)` lifecycle (the payload carries its own clock, not an external playhead). The landing count itself is u32 and internal to the march.
 
-`t_dmin_step` = absolute macro-step index of closest approach (the old `t_dmin_frac`-needing-`t_end` form is gone — undefined mid-march). Display fraction derived with the `horizon_steps` uniform: `f32(t_end_step)/f32(horizon_steps)`, exactly 1 when `t_end_step == horizon_steps` and 0 when `horizon_steps` is 0 (§6, R-361). Exact indices → exact CPU/GPU **binary** parity (no rounding contract). `total_steps` redundant (`step_count` at termination *is* it).
+`t_dmin_step` = the tick (`⌊t/dt_step⌋`) of closest approach (the old `t_dmin_frac`-needing-`t_end` form is gone — undefined mid-march). Display fraction derived with the `horizon_steps` uniform: `f32(t_end_step)/f32(horizon_steps)`, exactly 1 when `t_end_step == horizon_steps` and 0 when `horizon_steps` is 0 (§6). Exact ticks: exact on one device, and structural across backends (parity contract, three kinds of agreement).
 
-> **Enforced dispatch invariant: `horizon_steps = ⌈T/dt_macro⌉ ≤ 65535`.** Dispatch **refuses** a configuration with `⌈T/dt_macro⌉ > 65535` (R-86) — **not** a soft fallback. Long integrations that would exceed it must use a **coarser `dt_macro`**, **multiple march epochs**, or a future widened layout — the binary format stays single-meaning. (Schedules can reach ~2×10⁵ macro-steps, so this genuinely constrains `(T, dt_macro)` and the refusal must fire on violation.)
+> **The 16-bit tick adds no refusal; `T`'s own range is unchanged.** `horizon_steps` is the horizon in ticks, at most 65535; past `T = 65.535` (at the default `dt_step`) the tick stretches to `T/65535` for storage only, and integration and the landing and step counts are unaffected. The binary format stays single-meaning: the tick is a function of the sim key.
 
 ### `_reserved` (u16) — `θ̃`'s frozen pole reference (R-397)
 
@@ -756,7 +756,7 @@ fn fgw_retained_prefix_length(w:vec4u)->u32 { return select(fgw_length_raw(w), 7
 
 Slope of spread `y` on time `t` (the diffusion coefficient), computed as **centered co-moments** — stable, no catastrophic cancellation (unlike raw moments `Σt,Σt²,Σy,Σty,Σy²` whose slope `(nΣty−ΣtΣy)/(nΣt²−(Σt)²)` subtracts large near-equal products).
 
-**Indexing convention (fixed, normative):** `step_count = 0` at the initial state; sample `y` **after each completed macro-step**; sample times are `h, 2h, …, nh` where `h = dt_macro`; **`n = step_count`** (the count *after* completing the current step).
+**Indexing convention (fixed, normative):** `n_land = 0` at the initial state; sample `y` **at each landing on a sync boundary**; sample times are `h, 2h, …, nh` where `h = Δ_sync`, for every pair; **`n = n_land`** (the landings completed, *after* the current one).
 
 **What `y` is, per sample (definition, R-72; REQ-PAY-073).** `y` is the squared chord on the shape sphere between the
 sample's shape now and its shape at the IC:
@@ -765,11 +765,10 @@ y_k = ‖n̂(r_k, m) − n̂(r_0, m)‖²  =  (u_k − u_0)² + (v_k − v_0)² 
 ```
 - `n̂(r, m) = (u, v, w)/I` is the shape-sphere point of dd_integrator §3.7 (Montgomery's map of the mass-weighted
   Jacobi vectors; the derived `n` of §5), a unit vector.
-- `r_k` is `SimState.r` after completed macro-step `k` (`k = 1 … n`, post-projection, the state the next macro-step
-  starts from); `r_0` is the IC's decoded positions; `m` is the sample's masses (`ICDescriptor`'s `m0, m1, m2`).
-- `n̂(r_0, m)` is not stored: the march derives it from the sample's own IC, as closure's `n̂(0)` is (§1, R-37). A
-  macro-step that a terminal cuts short is not completed, so it takes no sample, and `n = t_end_step` counts the
-  samples taken.
+- `r_k` is `SimState.r` at landing `k` (`k = 1 … n`, post-projection, the state the next interval starts from); `r_0` is the IC's decoded positions; `m` is the sample's masses (`ICDescriptor`'s `m0, m1, m2`).
+- `n̂(r_0, m)` is not stored: the march derives it from the sample's own IC, as closure's `n̂(0)` is (§1). An
+  interval that a terminal cuts short is not completed, so it takes no sample, and `n = n_land` (from `t_end_step`, §2)
+  counts the samples taken.
 - So `y` is `|n̂(t) − n̂(0)|²`, closure's distance squared: rotation and scale are quotiented out, so `y` is
   dimensionless and inherits no gauge. It is `0` at the IC's own shape, `4` at its antipode, and `2` on average over
   the sphere.
@@ -781,18 +780,18 @@ y_k = ‖n̂(r_k, m) − n̂(r_0, m)‖²  =  (u_k − u_0)² + (v_k − v_0)² 
   therefore measures spreading on the window's own timescale, and a shape that has mixed early in the window reads a
   smaller slope than one still spreading at its end.
 
-**The time-only moments are DERIVED, not a mutable shared global.** An earlier draft had one invocation update shared `n, mean_t, C_tt` and broadcast to all samples per macro-step — **impossible in a GPU dispatch** (synchronisation is workgroup-scoped; no dispatch-wide barrier to publish a global mid-dispatch — the same on Rust → SPIR-V as it was on WGSL). No mutable global is needed: for uniform sampling the time-only quantities are **closed-form**:
+**The time-only moments are DERIVED, not a mutable shared global.** An earlier draft had one invocation update shared `n, mean_t, C_tt` and broadcast to all samples per landing — **impossible in a GPU dispatch** (synchronisation is workgroup-scoped; no dispatch-wide barrier to publish a global mid-dispatch — the same on Rust → SPIR-V as it was on WGSL). No mutable global is needed: samples are taken once per landing, uniform at `h = Δ_sync` for every pair. For uniform sampling the time-only quantities are **closed-form**:
 ```
-n       = step_count                          // from the playhead (t_end_step for a latched sample)
+n       = n_land                              // ⌊t_end_step·tick / Δ_sync⌋ (§2)
 mean_t  = (n+1)·h / 2                          // mean of t_1..t_n = h,2h,…,nh
 C_tt(n) = h² · n(n²−1) / 12                    // Σ(t_i − mean_t)²  — independent of start offset
 ```
 
 **Per-sample update — the covariance term uses the deviation from the OLD (pre-insertion) time mean**, `δ_t = t_n − mean_{n−1}`, which for uniform sampling is **`δ_t = 0.5·n·h`** (NOT `t_n − mean_n`; using the post-insertion mean gives a systematically wrong `C_ty`):
 ```
-// PER-SAMPLE, after completing the step that makes the count = step_count (= n):
-let n_f     = f32(step_count);        // count AFTER this step
-let delta_t = 0.5 * n_f * dt_macro;   // t_n − mean_{n−1}  (OLD-mean deviation — the Welford cross-term)
+// PER-SAMPLE, at the landing that makes the count = n_land (= n):
+let n_f     = f32(n_land);            // count AFTER this landing
+let delta_t = 0.5 * n_f * delta_sync; // t_n − mean_{n−1}, h = Δ_sync  (OLD-mean deviation — the Welford cross-term)
 let delta_y = y - state.mean_y;
 state.mean_y += delta_y / n_f;
 state.C_ty   += delta_t * (y - state.mean_y);   // OLD time-dev × NEW y-dev
@@ -804,7 +803,7 @@ Per-sample state: **`mean_y, C_ty`** (2 × f32, in `SimState`). No shared mutabl
 
 > **`n < 2` guard.** `C_tt(0) = C_tt(1) = 0` (zero or one time-point has no time-variance). The read accessor **must return an invalid slope (NaN, R-245), not divide by zero** — e.g. `slope_valid = (n ≥ 2)`, and NaN when `n < 2` (R-245: no `−1` marker).
 
-> **Terminal-sample subtlety.** A latched (terminated) sample stops at *its* terminal step, so its denominator uses **its own `n = t_end_step`** (exact, §2), not the current playhead — handled by construction since `n` is derived per-sample from `t_end_step`, and `C_tt` is evaluated at *that* `n`.
+> **Terminal-sample subtlety.** A latched (terminated) sample stops at *its* terminal step, so its denominator uses **its own `n = n_land`** (exact from `t_end_step`, §2), not the current playhead — handled by construction since `n` is derived per-sample from `t_end_step`, and `C_tt` is evaluated at *that* `n`.
 
 > **`(mean_t, C_tt)` for a non-uniform schedule** → a small read-only **precomputed prefix table** indexed by `n`, replacing the closed form. Still no barrier, still no mutable global.
 
@@ -818,7 +817,7 @@ Everything that is a function of stored state is a shader helper, zero storage:
 
 | Derived quantity | From | Note |
 |---|---|---|
-| `ftle` | `S_final / (step_count · dt_macro)` — see FTLE note | **NOT simply `S/t`**: `S` only contains growth through the last *completed* renormalisation, so at read the **partial interval must be finalised** first. Validity conditional (§6 `ftle_valid`); reads NaN whenever `ftle_valid` is false — `step_count = 0` or no completed renorm included — never 0/0 or a value beside a false flag (R-253, R-254) |
+| `ftle` | `S_final / (t_end_step · tick)` — see FTLE note | **NOT simply `S/t`**: `S` only contains growth through the last *completed* renormalisation, so at read the **partial interval must be finalised** first. Validity conditional (§6 `ftle_valid`); reads NaN whenever `ftle_valid` is false — `t_end_step = 0` or no completed renorm included — never 0/0 or a value beside a false flag |
 | `diffusion_slope` | `C_ty / C_tt(n)` | `C_tt(n)=h²n(n²−1)/12`. **Invalid for `n < 2`** (`C_tt=0`) → reads NaN (R-245), never divide-by-zero (§4, §6) |
 | `orbit_count` | `⌊|theta| / 2π⌋` | winding count |
 | `retrograde` | `theta < 0` | winding sense |
@@ -838,14 +837,14 @@ R-443 adds `chazy_escaper` and `chazy_qk[k]`, from the live state and the `ICDes
 > **FTLE denominator — finalise the partial renormalisation interval.** The Benettin sum `S` accumulates `log(δ/δ₀)` **only at renormalisation boundaries**. If renorm occurs every `M_renorm` steps and a sample reads/terminates at a step that is *not* a boundary (renorm every 16, terminate at step 30), `S` contains growth only through step 16 — dividing by the full elapsed `30·h` gives a systematically **too-small** FTLE. The contract **finalises the partial interval at read/terminalisation**:
 > ```
 > S_final = S + log(δ_current / δ₀)              // fold in the unfinished interval's growth
-> ftle    = S_final / (step_count · dt_macro)    // divide by FULL elapsed time
+> ftle    = S_final / (t_end_step · tick)          // FULL elapsed time, the latched time in ticks
 > ```
-> (Alternative — ignore the partial interval and divide by `N_renorm · M_renorm · h` — is rejected: it discards real growth and makes the denominator not simply `step_count·dt`.) `completed_renorms` need not be stored under a uniform schedule: `completed_renorms = step_count / renorm_interval_steps` (derived). `ftle_valid` requires `completed_renorms > 0` (§6). `ftle` reads NaN whenever `ftle_valid` is false, with no sentinel: at `step_count = 0`, where the quotient is 0/0 (`ftle_valid`'s `n > 0` clause), and before the first completed renorm alike, so no consumer sees a value beside a false validity flag (R-253, R-254; the form R-245 gives `diffusion`).
+> (Alternative — ignore the partial interval and divide by `N_renorm · M_renorm · h` — is rejected: it discards real growth and makes the denominator not simply the elapsed time.) `completed_renorms` need not be stored under a uniform schedule: `completed_renorms = n_land / n_renorm`, `n_renorm` in landings (derived). `ftle_valid` requires `completed_renorms > 0` (§6). `ftle` reads NaN whenever `ftle_valid` is false, with no sentinel: at `t_end_step = 0`, where the quotient is 0/0 (`ftle_valid`'s `n > 0` clause), and before the first completed renorm alike, so no consumer sees a value beside a false validity flag (the form `diffusion` has).
 
 *12 Nov 2026 (R-972; TASK-M3-14's mark, applied per R-369, under physics review):* once a shadow's finalised sum
 `S + log(δ_current/δ₀)` is non-finite, the sample stores `S = S_FAILED`, `f32::MAX` (bits `0x7f7f_ffff`; `f64::MAX` at
 f64), and `r_sh`, `p_sh` its own `r`, `p`: failed-state values, never NaN (R-79). A real `S` stays far below it
-(`|S| ≤ 65535 · 103 ≈ 6.8e6`: at most one renorm per macro-step, each `|log(δ/δ₀)| ≤ 103` for finite nonzero f32 `δ`
+(`|S| ≤ 65535 · 103 ≈ 6.8e6`: at most one renorm per interval, each `|log(δ/δ₀)| ≤ 103` for finite nonzero f32 `δ`
 and `δ₀` in `[1e-6, 1e-2]`), so the mark is derived from `S` alone, with no new field or bit; §6's `ftle_valid` reads
 it by its bits (`S_FAILED_BITS`). *Was:* no failed-state value for `S`.
 
@@ -965,7 +964,7 @@ fn set_last_symbol(packed_a: u32, sym: u32) -> u32 {
 > 168 / 120 B: an FTLE-on row's hot part is its 160 B figure times 168/160, an FTLE-off row's its 112 B figure times
 > 120/112.
 
-**The carried buffer adds 72 B per sample at f32** under a regularised occupant that carries its state (§1), `×(E+1)` like the word buffer. The default occupant, Heggie × RK4, is one, and so is logH (which uses three of its fourteen floats and pays the same element), so by default every sample pays it: **+45%** on the 160 B FTLE-on `SimState` and **+64%** on the 112 B FTLE-off one. Only a run under a stepper alone pays nothing. On the table's rows that is 0.597 GB at 1080p E=3, 0.299 GB at 1080p E=1, 2.389 GB at 4K E=3 and 1.194 GB at 4K E=1, on top of each row's total (72 B × (E+1) × pixels; decimal GB). The rows below are without it. A Benettin shadow marched beside a regularised sample would need an element of its own, which is not counted here. **It does not have one yet**: the absolute-form shadow (`kernel::driver::benettin`) marches by the seam's uncarried call, so under Heggie it would re-register at every macro-step, uncounted, beside a sample registered once. Nothing runs the FTLE tier under Heggie today; it must carry the shadow's state, or refuse to build, before it does.
+**The carried buffer adds 72 B per sample at f32** under a regularised occupant that carries its state (§1), `×(E+1)` like the word buffer. The default occupant, Heggie × RK4, is one, and so is logH (which uses three of its fourteen floats and pays the same element), so by default every sample pays it: **+45%** on the 160 B FTLE-on `SimState` and **+64%** on the 112 B FTLE-off one. Only a run under a stepper alone pays nothing. On the table's rows that is 0.597 GB at 1080p E=3, 0.299 GB at 1080p E=1, 2.389 GB at 4K E=3 and 1.194 GB at 4K E=1, on top of each row's total (72 B × (E+1) × pixels; decimal GB). The rows below are without it. A Benettin shadow marched beside a regularised sample would need an element of its own, which is not counted here. **It does not have one yet**: the absolute-form shadow (`kernel::driver::benettin`) marches by the seam's uncarried call, so under Heggie it would re-register at every call, uncounted, beside a sample registered once. Nothing runs the FTLE tier under Heggie today; it must carry the shadow's state, or refuse to build, before it does.
 
 Per-sample: hot `SimState` **176 B (FTLE-on) / 128 B (FTLE-off)** effective with the re-boot's two u32s (TASK-M3-21; 168 / 120 B before them; at 176 / 128 B the hot parts are 1.460 / 1.062 / 0.531 / 5.839 / 2.123 GB), with the lagged `n̂` register (TASK-M3-12) and R-603's and R-605's two words (TASK-M3-41); 160 / 112 B before the two words, 152 / 104 B before the register; the table below is at 152 / 104 B, and at 168 / 120 B its hot parts are 1.393 / 0.995 / 0.498 / 5.574 / 1.991 GB + word buffer **16 B** (when symbolic features active; separable — also `×(E+1)`, no shadow, appended in place). Scales as `bytes × (E+1) × live_pixels`. Exact figures (decimal GB, 1920×1080 / 3840×2160):
 
@@ -977,9 +976,9 @@ Per-sample: hot `SimState` **176 B (FTLE-on) / 128 B (FTLE-off)** effective with
 | 4K E=3 FTLE-on (High-like) | 5.043 GB | 0.531 | **5.574 GB** |
 | 4K E=1 FTLE-off | 1.725 GB | 0.265 | **1.991 GB** |
 
-Span ~96 MB (phone: FTLE-off E=0 720p, hot only) to ~5.6 GB (4K FTLE-on E=3) as generated, at 152 / 104 B with the collision floor's 8 B, and ~103 MB to ~5.8 GB from TASK-M3-41 on, at 160 / 112 B (*was* "from TASK-M3-41 on (*was*, and as generated until then, ~88 MB to ~5.3 GB at 144 / 96 B)" before the collision floor's 8 B, 15 Nov 2026, TASK-M3-71, R-973, applied per R-369), managed by the quality/device controller. **These rows are payload-only at the stated render resolution** — tier totals including render targets and each tier's `render_scale` are in `principia_memory_tiers.md` §4 (whose High@4K payload split is 5.57 GB at the generated 152 B width, matching the row here, and 5.84 GB at the 160 B width from TASK-M3-41 on, which that task's recheck writes there — R-40 / D6; *was* "5.57 GB at the 152 B width of TASK-M3-41 on, 5.31 GB until then" before the collision floor's 8 B, 15 Nov 2026, TASK-M3-71, R-973, applied per R-369; and "5.31 GB at the 144 B width"). Unified-memory devices (Apple Silicon) get a different budget heuristic than discrete-VRAM (build-time note).
+Span ~96 MB (phone: FTLE-off E=0 720p, hot only) to ~5.6 GB (4K FTLE-on E=3) as generated, at 152 / 104 B with the collision floor's 8 B, and ~103 MB to ~5.8 GB from TASK-M3-41 on, at 160 / 112 B, managed by the quality/device controller. **These rows are payload-only at the stated render resolution** — tier totals including render targets and each tier's `render_scale` are in `principia_memory_tiers.md` §4 (whose High@4K payload split is 5.57 GB at the generated 152 B width, matching the row here, and 5.84 GB at the 160 B width from TASK-M3-41 on, which that task's recheck writes there). Unified-memory devices (Apple Silicon) get a different budget heuristic than discrete-VRAM (build-time note).
 
-> **The payload budget is NOT the process budget.** These figures are the *logical payload only*. They exclude render targets, quad metadata, staging/readback buffers, transient allocations during export or resize, shader/driver overhead, and the browser + OS. So "1080p E=4 FTLE-on fits in 1.8 GB" (1.74 GB at the generated 152 B, with the collision floor's 8 B; 1.82 GB at 160 B from TASK-M3-41 on, past 1.8 GB, so that task's recheck restates the example; *was* "1.74 GB at 152 B, from TASK-M3-41 on" before the collision floor's 8 B, 16 Nov 2026, TASK-M3-71, R-973, applied per R-369; 1.7 GB at 144 B; 1.6 GB at 136 B) means the *payload* fits — the full process budget on, e.g., a 16 GB unified-memory machine is viable but **needs measurement**, not assumed-comfortable. Do not claim large headroom from the payload figure alone.
+> **The payload budget is NOT the process budget.** These figures are the *logical payload only*. They exclude render targets, quad metadata, staging/readback buffers, transient allocations during export or resize, shader/driver overhead, and the browser + OS. So "1080p E=4 FTLE-on fits in 1.8 GB" (1.74 GB at the generated 152 B, with the collision floor's 8 B; 1.82 GB at 160 B from TASK-M3-41 on, past 1.8 GB, so that task's recheck restates the example) means the *payload* fits — the full process budget on, e.g., a 16 GB unified-memory machine is viable but **needs measurement**, not assumed-comfortable. Do not claim large headroom from the payload figure alone.
 
 **WebGPU allocation — logical buffers are SHARDED.** WebGPU guaranteed defaults: **`maxStorageBufferBindingSize` = 128 MiB, `maxBufferSize` = 256 MiB** (adapters may expose larger, but the baseline must be assumed for reach). So "the `SimState` buffer" and "the word buffer" are **logical** entities implemented as *many* physical quad/chunk buffers — a multi-GB payload cannot be one `GPUBuffer` and cannot be bound in one binding, regardless of available memory. Sharding is per-quad (natural — quads are the compute/eviction unit already); the allocator hands out chunk buffers and the scheduler tracks which quad lives in which chunk. Hard constraint, not an optimisation.
 
@@ -988,7 +987,7 @@ Span ~96 MB (phone: FTLE-off E=0 720p, hot only) to ~5.6 GB (4K FTLE-on E=3) as 
 ## 8. Build-time settles (measure / specify once running)
 
 - **`enc_XY`/`dominant_pair` attribution algorithm (BLOCKING for those quantities)** — specify the generator↔cut convention, punctured-sphere relation, and third-pair attribution before per-pair tallies or `dominant_pair` are deterministic (§5). The convention is transcribed at M3; the rest is v2, since per-pair views are out of v1 (R-125).
-- **`horizon_steps ≤ 65535` — ENFORCED** (single time format, no fallback; §2). Dispatch refuses a configuration over it (R-86); long integrations use coarser `dt_macro`/epochs. Also assert the joint `horizon_steps × N_max ≤ 2³²−1` for the `total_substeps` counter.
+- **`horizon_steps ≤ 65535`, by the stretched tick** (single time format; §2); `horizon_steps = ⌊T/tick⌋`, and the 16-bit tick adds no refusal; `T`'s own range is unchanged. Also assert intervals × `M` × `N_max` ≤ 2³²−1 for the `total_substeps` counter.
 - **Bottleneck confirmation** — the march may be bandwidth-bound *or* arithmetic/occupancy/register-pressure-bound depending on dispatch granularity (per-substep vs per-dispatch storage traffic). Confirm by measurement, and check for register spilling; the mixed-radix "free compute" argument is contingent on this (§3).
 - Word truncation rate (drives whether 76 symbols suffices; mixed-radix is the alternative to widening).
 - Crossing distribution (whether symbolic-spread `S_word` is additive to outcome-impurity).

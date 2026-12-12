@@ -783,6 +783,11 @@
   milestone: C3
   title: LogH, Heggie's and logH's seam, and the visible re-registration count
   depends_on: []
+- id: TASK-M3-74
+  milestone: C3
+  title: The regularised FTLE shadow's joint march on the one loop
+  depends_on:
+  - TASK-M4-42
 - id: TASK-M3-79
   milestone: C3
   title: 'Heggie''s landing-order check: the figure-eight convergence order under R-1021''s criterion'
@@ -841,7 +846,7 @@
   - TASK-M3-21
 - id: TASK-M4-03
   milestone: C4
-  title: 'Tier L: branch decisions bit-identical on identical inputs, at the enumerated branch inputs'
+  title: 'Tier L: branch decisions on identical inputs, at the enumerated branch inputs, compared across backends and reported'
   depends_on:
   - TASK-M4-02
   - TASK-M4-29
@@ -870,7 +875,7 @@
   - TASK-M3-21
 - id: TASK-M4-09
   milestone: C4
-  title: 'Bounded dispatch: chunked marches that return before a watchdog'
+  title: 'Bounded dispatch: marches chunked at landings that return before a watchdog'
   depends_on:
   - TASK-M4-05
   - TASK-M4-02
@@ -878,7 +883,7 @@
   - TASK-M3-41
 - id: TASK-M4-10
   milestone: C4
-  title: The fixed-timestep frame loop over the flat grid
+  title: The frame loop over the flat grid, advancing whole landings
   depends_on:
   - TASK-M4-08
   - TASK-M4-09
@@ -902,7 +907,7 @@
   - TASK-M3-36
 - id: TASK-M4-14
   milestone: C4
-  title: Seam cross-check views on GPU payloads, and the live substep heatmap
+  title: Seam cross-check views on GPU payloads, and the live steps-per-interval heatmap
   depends_on:
   - TASK-M4-10
   - TASK-M3-22
@@ -931,13 +936,14 @@
   - TASK-M3-34
 - id: TASK-M4-18
   milestone: C4
-  title: 'The permanent parity suite in CI: trajectories, Tier S and the label-flip report'
+  title: 'The permanent parity suite in CI: the three-arm test, Tier N, Tier S and the label-flip report'
   depends_on:
   - TASK-M4-03
   - TASK-M4-04
   - TASK-M4-06
   - TASK-M3-27
   - TASK-M3-35
+  - TASK-M4-47
 - id: TASK-M4-19
   milestone: C4
   title: 'First kernel benchmarks: the march''s bottleneck, N = 8 vs 16, and one quad thread-count constant'
@@ -1003,6 +1009,64 @@
   title: 'The render pipelines'' loops on Metal and DX12 as WGSL runs them: the decode, project and encode WGSL''s continuing blocks pinned before naga''s MSL and HLSL writers, as the compute pipelines'' are'
   depends_on:
   - TASK-M4-28
+- id: TASK-M4-40
+  milestone: C4
+  title: 'The one march: today''s march pinned for every pair, the frames harness and the GPU measurements'
+  depends_on: []
+- id: TASK-M4-41
+  milestone: C4
+  title: Runtime Δ_sync and η at the kernel level, and the reference quantum Δ_ref
+  depends_on:
+  - TASK-M4-40
+- id: TASK-M4-42
+  milestone: C4
+  title: The regulariser skeleton and the one loop in the kernel
+  depends_on:
+  - TASK-M4-41
+- id: TASK-M4-43
+  milestone: C4
+  title: One GPU entry per pair module on the loop, compaction and the settled check on the GPU
+  depends_on:
+  - TASK-M4-42
+- id: TASK-M4-44
+  milestone: C4
+  title: Every caller on the loop
+  depends_on:
+  - TASK-M4-42
+  - TASK-M4-43
+- id: TASK-M4-45
+  milestone: C4
+  title: Δ_sync as a setting, with the schema bump
+  depends_on:
+  - TASK-M4-43
+  - TASK-M4-44
+- id: TASK-M4-46
+  milestone: C4
+  title: The regularisation matrix of per-pair defaults
+  depends_on:
+  - TASK-M4-45
+- id: TASK-M4-47
+  milestone: C4
+  title: 'GPU against CPU structurally: the three-arm agreement test'
+  depends_on:
+  - TASK-M4-43
+  - TASK-M4-44
+- id: TASK-M4-48
+  milestone: C4
+  title: 'The GPU math mode: fused, NaN and infinity honoured, no cross-backend bit-identical branch inputs'
+  depends_on:
+  - TASK-M4-42
+  - TASK-M4-43
+  - TASK-M4-47
+- id: TASK-M4-49
+  milestone: C4
+  title: The tile cache key carries the adapter, driver and module identity
+  depends_on: []
+- id: TASK-M4-50
+  milestone: C4
+  title: The precision ladder over Real
+  depends_on:
+  - TASK-M4-48
 - id: TASK-M5-02
   milestone: C5
   title: Quality tiers and the one settings struct
@@ -1128,7 +1192,7 @@
   - TASK-M5-21
 - id: TASK-M5-23
   milestone: C5
-  title: 'Checkerboard in the frame loop: live set only, render resolution, three-state control, dt ceiling'
+  title: 'Checkerboard in the frame loop: live set only, render resolution, three-state control, landings-per-frame ceiling'
   depends_on:
   - TASK-M5-02
   - TASK-M5-20
@@ -2151,6 +2215,7 @@
   depends_on:
   - TASK-M8-38
   - TASK-M7-18
+  - TASK-M4-47
 - id: TASK-M8-41
   milestone: C8
   title: 'Release gates: the non-Metal parity run, the seam test index, the atlas horizon label, v1 web on GitHub Pages'
@@ -2193,11 +2258,12 @@
   - TASK-M8-43
 - id: TASK-M8-43
   milestone: C8
-  title: 'The compute fast-math setting in the GUI: the Run window control and the Profiler''s fast-math line'
+  title: 'The compute math mode in the GUI: the Run window control and the Profiler''s math-mode line'
   depends_on:
   - TASK-M8-95
   - TASK-M8-28
   - TASK-M4-08
+  - TASK-M4-48
 - id: TASK-M8-53
   milestone: C8
   title: 'The round-trip rule: every export the identity on `SimConfig` and `RenderState`, no empty struct, every destination carrying the links, and the tiers reported in the GUI'

@@ -26,7 +26,7 @@ v1 web's build exists (the whole native app, compiled to run in the browser, its
 - `web/` — `package.json`, `index.html`, `coi-serviceworker.js` (vendored), `src/main.ts` (shell), `src/engine.worker.ts` (loads the wasm engine), `src/resize.ts`.
 - `crates/engine/src/wasm/entry.rs` — the worker entry, surface from the transferred OffscreenCanvas.
 - `crates/engine/src/wasm/bake.rs` — the debounced bake upload.
-- The session header's browser rule: the header writer takes the running backend's fast-math capability, and the browser build (`crates/engine/src/wasm/entry.rs`) passes one that exposes no control, so each stage's compiled mode is written as "unknown".
+- The session header's browser rule: the header writer takes the running backend's math-mode capability, and the browser build (`crates/engine/src/wasm/entry.rs`) passes one that exposes no control, so each stage's compiled mode is written as "unknown".
 - Tests: `resize_one_message`, `bake_outside_raf`, `session_header_browser_fast_math`.
 - The memory estimator's v1-web term: the GUI's main-thread canvas counted as one more display-res surface, `k_d + 1` (memory_tiers §3), and the startup's record of the canvas's allocation.
 
@@ -39,11 +39,11 @@ v1 web's build exists (the whole native app, compiled to run in the browser, its
 - `npm --prefix web test -- resize_one_message` — resize event yields one message and one reconfigure.
 - Review checklist (code reviewer) — deployment contains the script; no CDN.
 - `npm --prefix web test -- bake_outside_raf` — bake upload scheduled outside the rAF callback.
-- `cargo test -p engine session_header_browser_fast_math` — a header written for a backend with no fast-math control, as the browser build's WebGPU is, records the compute setting as asked for, off and on, and the compute, vertex and fragment modes as "unknown"; a native header never records "unknown".
-- Review checklist (code reviewer) — the browser entry (`crates/engine/src/wasm/entry.rs`) passes the no-control fast-math capability that the header writer and the Run window read.
+- `cargo test -p engine session_header_browser_fast_math` — a header written for a backend with no math-mode control, as the browser build's WebGPU is, records the compute mode as asked for, each mode, and the compute, vertex and fragment modes as "unknown"; a native header never records "unknown".
+- Review checklist (code reviewer) — the browser entry (`crates/engine/src/wasm/entry.rs`) passes the no-control math-mode capability that the header writer and the Run window read.
 
 ## Notes
-- In the browser build each shader stage's compiled fast-math mode is recorded as "unknown", since WebGPU offers no fast-math control.
+- In the browser build each shader stage's compiled math mode is recorded as "unknown", since WebGPU offers no math-mode control.
 - `web/` unit tests run under Vitest (`npm --prefix web test` runs `vitest run`); the browser suites run under Playwright.
 - The second (inspector) wasm instance is started here and wired in TASK-M8-38.
 - The M5 native loop runs on a dedicated render thread; the wasm-engine worker clause is closed here.

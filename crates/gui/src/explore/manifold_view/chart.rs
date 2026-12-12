@@ -46,6 +46,8 @@ pub fn links_tooltip(links: &engine::contract::sim_config::Links) -> String {
     )
 }
 
+/// The picker's heading over the reference apps' charts.
+pub const REFERENCE_GROUP: &str = "Reference charts (prin-rs, principia-ii)";
 /// The picker's heading over the outcome presets.
 pub const OUTCOME_GROUP: &str = "Outcome presets (L ≠ 0)";
 /// The label of the held `L_z` row.
@@ -117,6 +119,28 @@ pub fn pick_outcome(
             no_history: false,
         });
     }
+    if scratch.charts.is_marked() {
+        out.chart = Some(Switch::Leave(command));
+    } else {
+        out.send_command(command);
+    }
+}
+
+/// The pick of the reference chart `preset`: the plane, its slice frame and the horizon as one command, one history entry.
+pub fn pick_reference(
+    sim: &SimConfig,
+    preset: engine::chart_presets::ChartPreset,
+    scratch: &mut Scratch,
+    out: &mut Out,
+) {
+    let command: Vec<SetField> = preset
+        .edits(sim)
+        .into_iter()
+        .map(|field| SetField {
+            edit: engine::contract::set_field::Edit::Sim(field),
+            no_history: false,
+        })
+        .collect();
     if scratch.charts.is_marked() {
         out.chart = Some(Switch::Leave(command));
     } else {
@@ -484,10 +508,12 @@ fn picker(
     let sim = &panel.snapshot.sim;
     let charts = &panel.scratch.charts;
     let outcome = Preset::of(sim);
+    let reference = engine::chart_presets::ChartPreset::of(sim);
     let latent = sim.chart.id == ChartId::Latent;
     let preset = view.preset.filter(|_| active.is_none() && latent);
     let mut chosen = preset;
     let mut picked = None;
+    let mut picked_reference = None;
     let mut opened = None;
     let mut deleted = None;
     let mut pin_preset = None;
@@ -495,7 +521,10 @@ fn picker(
     let name = match (latent, outcome) {
         (false, Some(p)) => p.name().to_owned(),
         (false, None) => "chart off the presets".to_owned(),
-        (true, _) => charts.label(sim).map_or_else(|| view.name(), str::to_owned),
+        (true, _) => charts.label(sim).map_or_else(
+            || reference.map_or_else(|| view.name(), |p| p.name().to_owned()),
+            str::to_owned,
+        ),
     };
     let combo = ComboBox::from_id_salt("chart preset")
         .selected_text(name)
@@ -540,6 +569,17 @@ fn picker(
                 });
             }
             ui.separator();
+            ui.label(RichText::new(REFERENCE_GROUP).weak());
+            for p in engine::chart_presets::ChartPreset::ALL {
+                if ui
+                    .selectable_label(latent && reference == Some(p), p.name())
+                    .on_hover_text(p.provenance().join("\n"))
+                    .clicked()
+                {
+                    picked_reference = Some(p);
+                }
+            }
+            ui.separator();
             ui.label(RichText::new(OUTCOME_GROUP).weak());
             for p in Preset::ALL {
                 let lines = provenance(p, &p.sim(), None);
@@ -556,6 +596,9 @@ fn picker(
     panel.place(PRESET, &combo.response, clip);
     if let Some(preset) = chosen.filter(|p| Some(*p) != preset) {
         pick_preset(&panel.snapshot.sim, preset, panel.scratch, panel.out);
+    }
+    if let Some(p) = picked_reference.filter(|p| !latent || reference != Some(*p)) {
+        pick_reference(&panel.snapshot.sim, p, panel.scratch, panel.out);
     }
     if let Some(p) = picked.filter(|p| outcome != Some(*p)) {
         pick_outcome(&panel.snapshot.sim, p, panel.scratch, panel.out);
@@ -669,5 +712,44 @@ fn editor(
             None,
             panel.scratch,
         );
+    }
+}
+
+#[cfg(test)]
+mod reference_chart_tests {
+    use crate::tests::support::{frame_texts, headless, rejects, state};
+    use engine::chart_presets::ChartPreset;
+
+    // Pass criteria, written before the run. A latent key on the plane of each reference chart shows that chart's name in
+    // the picker's closed box; the default key does not show any of them. Control: the name check fails on the default key.
+    fn texts_of(sim: engine::contract::sim_config::SimConfig) -> Vec<String> {
+        let (_, render) = state(0.0);
+        let mut app = crate::app::App::new(
+            crate::side::RealSide::new(sim, render),
+            crate::tests::support::FORMAT,
+        );
+        frame_texts(&mut headless(), &mut app)
+    }
+
+    fn check_named(p: ChartPreset, texts: &[String]) {
+        assert!(
+            texts.iter().any(|t| t == p.name()),
+            "the picker does not show `{}`",
+            p.name()
+        );
+    }
+
+    #[test]
+    fn the_picker_names_the_reference_chart_the_key_holds() {
+        for p in ChartPreset::ALL {
+            let mut sim = state(0.0).0;
+            sim.plane = p.plane();
+            sim.slice.frame = p.frame();
+            check_named(p, &texts_of(sim));
+        }
+        let plain = texts_of(state(0.0).0);
+        rejects("the default key's picker", || {
+            check_named(ChartPreset::ConfigBasin, &plain)
+        });
     }
 }

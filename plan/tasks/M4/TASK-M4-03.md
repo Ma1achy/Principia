@@ -1,4 +1,4 @@
-# TASK-M4-03 — Tier L: branch decisions bit-identical on identical inputs, at the enumerated branch inputs
+# TASK-M4-03 — Tier L: branch decisions on identical inputs, at the enumerated branch inputs, compared across backends and reported
 
 - **Milestone:** M4
 - **Depends on:** TASK-M4-02, TASK-M4-29
@@ -7,7 +7,7 @@
 - **Size:** ~450 lines
 
 ## Goal
-The determinism pin, held and tested. Every branch input of the kernel is enumerated in the source: `d²` for the substep bucket and collision, the windowed `|Δn̂|` and `E_rel` for escape, the cap and horizon decisions, and the rest. Each multi-op branch input is built only from operations every IEEE backend rounds alike, with no intermediate that can be subnormal, in a fixed written form this task writes and proves, and `d²` is position-quantised. The stateless no-fork suite then feeds identical inputs to CPU-f64, CPU-f32 and the native GPU and asserts every Tier L decision equal, against a control that must fork. Descriptor determinism is audited at the inputs that feed it, not at the packing expression.
+The determinism pin, held and tested. Every branch input of the kernel is enumerated in the source: `d²` for the substep bucket and collision, the windowed `|Δn̂|` and `E_rel` for escape, the cap and horizon decisions, and the rest. Each multi-op branch input is built only from operations every IEEE backend rounds alike, with no intermediate that can be subnormal, in a fixed written form this task writes and proves, and `d²` is position-quantised. The stateless suite then feeds identical inputs to CPU-f64, CPU-f32 and the native GPU and reports every Tier L decision that differs, against a control that must fork; GPU against CPU is structural (TASK-M4-47), so the cross-backend fork count is a report, and on one device the decisions are exact. Descriptor determinism is audited at the inputs that feed it, not at the packing expression.
 
 ## References
 - `docs/contracts/principia_canonical_spec.md` § "2. The determinism law (the other defining decision)"
@@ -21,7 +21,7 @@ The determinism pin, held and tested. Every branch input of the kernel is enumer
 - `docs/contracts/principia_integrator_contract.md` § "Part 2 — Occupants and the capability profile"
 - `docs/design/principia_dd_integrator.md` § "2. Consolidated contract"
 - `docs/notes/principia_gpu_determinism_note.md` § "Why branches are special (continuous divergence is fine; branch divergence is not)"
-- `docs/contracts/principia_parity_contract.md` § "Tier L — exact, no tolerance (the bulk of the suite)"
+- `docs/contracts/principia_parity_contract.md` § "Tier L — exact on one device and on the CPU, reported across backends (the bulk of the suite)"
 - `docs/contracts/principia_integrator_contract.md` § "Rules the new kernel must hold by construction"
 - `docs/design/principia_dd_integrator.md` § "3.3 Substep law — and the determinism pin, made concrete"
 - `docs/notes/principia_gpu_determinism_note.md` § "The one-line law"
@@ -40,10 +40,10 @@ The determinism pin, held and tested. Every branch input of the kernel is enumer
 - `crates/validation/tests/descriptor_inputs.rs`: for each descriptor field, fork-tests at its branch inputs (per the enumerated list), plus a packing-level control that must read 0 forks where the input-level test finds them (pitfalls §9's 0 vs 83).
 
 ## Acceptance tests
-- `cargo test -p validation tier_l_d2` — `d²` computed on every backend is bit-identical for fuzzed position pairs, separations whose squares fall below f32's smallest normal included; control: the superseded lone-multiply-and-fma form, evaluated on the CPU under an unfused or flush-to-zero emulation, gives a different `d²` or bucket on at least one pair.
-- `cargo test -p validation tier_l_collision` — fuzzed pairs near `r_coll` on CPU and GPU: the collision decision is bit-identical; control: the superseded explicit-fma `d²` under an unfused or flush-to-zero CPU emulation decides at least one pair differently.
-- `cargo test -p validation tier_l_branches` — identical per-step inputs (fuzzed states) dispatched on GPU-f32, with the compute shaders' fast-math off (the default), and CPU-f64: `N_sub`, cap, collision, escape, horizon, `SIM_FAILED` and terminal decisions bit-exact; no code adjusts continuous values toward agreement; no test asserts label equality along a chaotic trajectory.
-- `cargo test -p validation tier_l_boundary_states` — stateless test over boundary states: `N_sub`, terminal label and precedence, `state`, escaper identity, collision pair, feasibility and degenerate branch + reason, mirror-tie choice, coincident-pair rejection, decode-mode selection and loop iteration structure identical, but for the ionisation gate's `E_0` sign, which `tier_l_e0_sign` reports, across CPU-f64, CPU-f32 and native GPU (GitHub-hosted `macos-15` for Metal, and lavapipe as the second native backend); spike baseline 705 states, 0 forks; the runtime-`pow` control forks on the same inputs.
+- `cargo test -p validation tier_l_d2` — `d²` computed on every backend is compared for fuzzed position pairs and the differences reported (bit-identical under the strict forms; TASK-M4-48 replaces them with the plain form), separations whose squares fall below f32's smallest normal included; control: the superseded lone-multiply-and-fma form, evaluated on the CPU under an unfused or flush-to-zero emulation, gives a different `d²` or bucket on at least one pair.
+- `cargo test -p validation tier_l_collision` — fuzzed pairs near `r_coll` on CPU and GPU: the collision decisions compared, the differing ones reported; control: the superseded explicit-fma `d²` under an unfused or flush-to-zero CPU emulation decides at least one pair differently.
+- `cargo test -p validation tier_l_branches` — identical per-step inputs (fuzzed states) dispatched on GPU-f32 and CPU-f64: `N_sub`, cap, collision, escape, horizon, `SIM_FAILED` and terminal decisions compared, the differing ones reported; no code adjusts continuous values toward agreement; no test asserts label equality along a chaotic trajectory.
+- `cargo test -p validation tier_l_boundary_states` — stateless test over boundary states: `N_sub`, terminal label and precedence, `state`, escaper identity, collision pair, feasibility and degenerate branch + reason, mirror-tie choice, coincident-pair rejection, decode-mode selection and loop iteration structure compared, the ionisation gate's `E_0` sign by `tier_l_e0_sign`, across CPU-f64, CPU-f32 and native GPU (GitHub-hosted `macos-15` for Metal, and lavapipe as the second native backend), the fork count reported (spike baseline 705 states); the runtime-`pow` control forks on the same inputs.
 - `cargo test -p validation tier_l_e0_sign` — boundary states either side of `E_0 = 0` on CPU-f64, CPU-f32, gpu-metal and gpu-lavapipe: a differing ionisation decision is reported with its distance from 0 in ulps of the larger of `|K_0|` and `|V_0|`, and no code reconciles it; the proposal for the width of the ionisation gate's `E_0` sign comes from this measurement; control: a stored `E_0` perturbed past the width on one backend is reported as past it.
 - Physics reviewer, against `branch_inputs.rs`: an enumerated list of branch inputs exists; each multi-op input's form is built to that rule, written and proved by this task, `E_rel`'s and `|Δn̂|`'s by TASK-M4-29; nothing relies on per-backend FP-contraction settings or on `fma` being fused; every branch input is enumerated and none is fed by runtime `pow`/`sqrt`/`div`, the spike control absent, `E_0`'s sign the only exception, so marked.
 - `cargo test -p validation descriptor_input_forks` — the parity audit enumerates the branch inputs feeding each descriptor field (per the enumerated list) and fork-tests those; the packing-level control reads 0 forks against the input-level 83.
@@ -51,6 +51,6 @@ The determinism pin, held and tested. Every branch input of the kernel is enumer
 ## Notes
 - Domain statement required in the test output: fixed inputs, per step (pitfalls §10).
 - This task is the native half of GPU parity (Metal and lavapipe); its browser-GPU leg is closed at M8 (TASK-M8-40). It also carries the native-GPU legs dropped from M3: `N_sub` and the capped step.
-- The bit-identity of the branch decisions holds with the compute shaders' fast-math off, the default; with it on, parity is measured, not exact, and TASK-M4-20 reports the differences.
-- `|Δn̂|`'s and `E_rel`'s fixed forms are TASK-M4-29's, so this task depends on it; the branch decisions and the Tier B fields are what bit-identity means with the setting off.
+- Across backends the decisions are reported, not asserted: GPU against CPU is structural (TASK-M4-47), and the shipped math mode is the default (TASK-M4-48). TASK-M4-20 measures the math mode's error against CPU f64.
+- `|Δn̂|`'s and `E_rel`'s fixed forms are TASK-M4-29's, so this task depends on it. TASK-M4-48 replaces the written forms (`IeeeBits::product`, the `Wide` escape tests, `branch_inputs.rs`) with the plain ones; clamp before cast, the loop shape, the NaN → `sim_failed` control, the `−0` tests and integer arithmetic stay pinned.
 - The width of the ionisation gate's `E_0` sign is proposed here, for the human to confirm.

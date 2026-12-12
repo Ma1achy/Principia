@@ -212,7 +212,7 @@ refusals are genuine contradictions, each with a named reason. Reduced capabilit
    Mardling–Aarseth aren't axes, since a ruling parks them. The scattering set conflicts with R-669 and stays definitions until
    ruled. The rejected list is stated there.
 8. `(ξ, η)` is geometric at every mass: `ξ + iη = d + λ/ρ` (§ 8.8). `d` stays. Anosova 1969 isn't region D.
-9. Time as an axis is a chart mode, no fifth kind. Visible rows cost a normal payload but still amend the temporal note; dense output on the macro-step grid conflicts with the core. The default occupant resolves time only to `Δ_sync`, and its re-measure is owed (§ 18, § 19).
+9. Time as an axis is a chart mode, no fifth kind. Visible rows cost a normal payload but still amend the temporal note; dense output on the `dt_step` grid conflicts with the core. The default occupant resolves time only to `Δ_sync`, and its re-measure is owed (§ 18, § 19).
 10. Paper frames are presets, § 20; several listed gaps are readable, others remain.
 
 *14 Nov 2026, the ten lines as ruled (the lines above kept as written, as their Was):* item 2, the virial ratio is kind 3
@@ -1592,9 +1592,9 @@ The owner's order of 7 Nov, verbatim in RQ-736: "a display option applied after 
 maths and TASK-M8-120 the display, the defaults and the toggle (R-916). *Was:* "TASK-M8-120 builds it." It is the rule of § 6.6's "declared, optional view". *[mirror-step removal, ruled 8 Nov 2026, conditional (R-865): § 6.6]*
 
 - **What it does.** An optional toggle, in the GUI and on export, that draws as transparent every pixel whose **starting state** is the symmetry image of another start present in the same chart, keeping one canonical representative of each pair. A self-partner (`η = 0`) is kept.
-- **Its symmetries are declared per chart, and extensible.** The mirror, whole system, positions and velocities; body-label swaps where the masses make them exact. A chart's declaration is a list on `ChartSpec`, off the sim key, so a new symmetry is a new entry. A chart may declare fewer than are exact, as Anosova's preset does (the table below). Under a swap a body-indexed outcome field (the escaper, the binary pair, the collision pair) is permuted, the rest equal; under the mirror outcome fields are equal and signed fields flipped.
+- **Its symmetries are declared per chart, and extensible.** The mirror, whole system, positions and velocities; body-label swaps where the masses make them exact. A chart's declaration is a list of entries in `engine::chart_authoring::symmetry`, off the sim key, so a new symmetry is a new entry. A chart may declare fewer than are exact, as Anosova's preset does (the table below). Under a swap a body-indexed outcome field (the escaper, the binary pair, the collision pair) is permuted, the rest equal; under the mirror outcome fields are equal and signed fields flipped.
 - **The correctness rule.** "Blank a pixel only if its partner is actually in the chart's domain (check via the chart's own map)." For a pixel `u`: form `g·D(φ(u))` and take it through signed `C` (§ 10.3: translation, rotation and scale removed, the mirror step not taken), then the chart's own axis inverses (§ 3's registry, never `Enc`) to `u'`, and blank only if `u'` is in the chart's domain and signed `C` of `D(φ(u'))` is signed `C` of `g·D(φ(u))` within `ε_phys`. Compared raw, a swap's partner never matches: on the third-body pair the 1↔2 image is the chart's pixel turned by `π`, body 3 at `(−ξ, −η)`, and the 1↔3 and 2↔3 images are rescaled to `A₁A₂ = 1`. Never the contract's `C`, nor `Enc`: their mirror makes `C(x) = C(Π·x)`, so `u' = u` would pass and every pixel would be its own partner. **The shape sphere's frame:** `p_fixed` is relative to `ρ̃` on `+x`, unmirrored, `λ̃` in either half-plane (`principia_chart_reference.md` § 3, R-538 J9's frame rule), so `Π` maps that frame onto itself and the partner of `(θ, φ)` is `(θ, π − φ)`, present exactly where `p_fixed` is its own mirror image (`p_ρ,y = p_λ,y = 0`). On a chart that holds something breaking the symmetry, a shape-sphere chart with fixed non-zero velocities or a held `L* ≠ 0`, partners are absent and nothing is blanked. The toggle then reads **"no duplicates in this chart"**, not an empty toggle. A partner outside the view but inside the domain still counts (V43).
-- **The canonical choice is stated** in the legend and the export sidecar, for example "mirror pairs shown once: eta >= 0".
+- **The canonical choice is stated** in the legend and the export sidecar, for example "symmetry pairs shown once (mirror): the greatest (row v, then column u) of each orbit kept", which on an end chart is `η ≥ 0` then `ξ ≥ 0`.
 - **Default.** Off, except on the paper-frame presets: region D's and § 20's presets render the full disc with the filter on. That gives region D's quarter disc, the Anosova half-disc and the half shape sphere at rest, so the papers' figures are reproducible with the full disc still computed underneath.
 - **Later, not built here:** a "skip computing duplicates" export setting for speed, off by default and labelled. No task owes it.
 
@@ -1619,15 +1619,36 @@ to five points, which it must state:
 
 - (a) the order is a strict total order on chart points in the frame's window coordinates (row first, then column), not
   on a resolution-dependent pixel index, so it is unchanged by pan, zoom and picture size;
-- (b) the rule is "blank `u` iff an equivalent point strictly precedes it", so the least member of each orbit is kept:
+- (b) the rule is "blank `u` iff it is not the greatest member of its orbit", so the greatest member of each orbit is kept:
   with a body swap and the mirror both declared an orbit has more than two members, and where a blend folds `place`
   returns several points;
 - (c) a self-partner is kept, as on an end;
 - (d) the partner relation is tested to be symmetric at the tolerance, the control a pair with both members blanked;
 - (e) the legend names the rule, as "The canonical choice is stated" above requires.
 
+**The canonical representative, as built** (`engine::chart_authoring::symmetry`). A pixel's orbit is its
+chart point's closure under the declared symmetries, each hop through the correctness rule above.
+
+- (a) The order is `(v, u)` on the chart points of the frame's own window coordinates, row `v` first and then column `u`,
+  never a pixel index, so pan, zoom and the picture's size do not change it. Rows are found first: the orbit's
+  points sorted by `v` share a row where each is within a stated tolerance of the next, because a partner found by an
+  inverse lands a rounding off its image's row and comparing bits would let that noise decide the kept point. The rows
+  depend on the set of points, not on the order the orbit was found in; a pairwise tolerant comparison is not transitive
+  and would keep whichever point a fold met last.
+- (b) `u` is blank iff it is not the greatest member of its orbit: the greatest member of each orbit is kept, orbits of
+  more than two members (a swap and the mirror) and a fold's several points are covered.
+- (c) A member within the tolerance of `u` is `u`: a self-partner is kept.
+- (d) The partner relation is tested symmetric at the tolerance (`relation_symmetric`), and no pair loses both members.
+- (e) The legend names the rule: "symmetry pairs shown once (mirror, …): the greatest (row v, then column u) of each orbit
+  kept", or "no duplicates in this chart" where nothing is blanked.
+
+On the lens of region D at equal masses and exact rest, the kept member is the greatest, `η ≥ 0` and then `ξ ≥ 0`, so the
+filtered lens is D (area 0.3071); the other two swaps' images leave the lens, so they change nothing there. The paired
+statistic counts one start per orbit: the greatest of the orbit's members that are counted pixels of the view, so a view
+showing only the blank half counts every start, and an orbit of four counts once whichever of its members are counted.
+
 Two things follow from the owner's own rulings and are theirs to know, not physics: with the filter on, the kept half of
-a mirror pair changes from `η ≥ 0` at `s = 0` to the row-major half at `s = 0⁺`, and it depends on the window's
+a mirror pair is `η ≥ 0` at `s = 0` and the greatest-row half at `s = 0⁺`, and it depends on the window's
 in-plane rotation.
 
 **Display only.** Nothing computed changes: not the sim key, the payload, refinement, an outcome or a statistic. It is a mask read by the display pass and the export writer, built on the CPU from the chart's map, off the sim key. So **R-408's statistics are unchanged**: a transparent pixel is still counted, and the optional "mirror pairs counted once" is R-874's statistic, off by default and stated wherever used, not this.
@@ -1637,7 +1658,7 @@ in-plane rotation.
 
 | Chart | Declares | Partners | The filter gives |
 |---|---|---|---|
-| Region D's preset, equal masses, exact rest | the mirror and all three swaps, the window R-871 rules (*was*, 14 Nov 2026, Codex's finding on PR #528, "all three swaps, the window R-871 rules"; *was* "the mirror and the 1↔2 swap, or all three swaps, as RQ-736 rules the window") | present | on the lens, D; on the box with one swap, the box's quadrant `ξ, η ≥ 0`, not D (`(0.5, 0.8)`: outside D, no image in the lens); with the mirror and all three swaps, exactly D (R-871) (*was* "with all three swaps, exactly D"). Stated "mirror pairs shown once: eta >= 0" and the swaps' |
+| Region D's preset, equal masses, exact rest | the mirror and all three swaps, on the lens window | present | on the lens, D; on the box with one swap, the box's quadrant `ξ, η ≥ 0`, not D (`(0.5, 0.8)`: outside D, no image in the lens); with the mirror and all three swaps, exactly D. Stated "symmetry pairs shown once (…): the greatest (row v, then column u) of each orbit kept", which on the lens is `η ≥ 0` then `ξ ≥ 0` |
 | The same, eq. 3 near-rest | the mirror only: eq. 3 has `ẋ ≠ 0`, and the 1↔2 image needs a turn by `π`, which reverses every `ẋ`, so no swap's image is on the chart | the mirror's | `η ≥ 0`; `ξ < 0` stays (§ 8.8) |
 | Anosova's half-disc, `R = 10`, at (3, 3, 1) | the mirror only, although the 1↔2 swap is exact at rest there: the paper keeps both signs of `ξ′`, and declaring the swap would give a quarter | the mirror's | `η ≥ 0` of the full disc |
 | Li & Liao's unequal sets, at rest | the mirror only | the mirror's | `η ≥ 0`; D a contour (§ 8.8) |
@@ -1975,7 +1996,7 @@ Each with a control (R-176), named here and owned by a task.
 | `hold_outcomes` | § 5.3's six outcomes in order, each on an exact fixture; a tagged pixel's momenta unchanged; a rest pixel on the floor becomes `(L*/I)·Jr`; at f32, above the floor and on it, the state the second projection leaves at `K̂ = 0`: masses `(0.25, 0.25, 0.5)`, positions `(∓√2, 0)`, `(0, 0)`, `v = 0.005·Jr`. Under RQ-715's option (i), ruled by R-836: the outcome tags bit-identical at f32 and f64, Metal and lavapipe beside the CPU, on identical `(m, r, v)` across a fixture grid on both sides of `τ`, that state and exactly rigid draws included; no NaN on any arm. Under (ii), not taken (R-836), its arm not built and kept for the record: rigid draws are exempt from test 12's tag equality; each float's outcome is finite | the order swapped at 2 and 3; under (i), a tag from `s = 0` and `K̂ = 0` differs on the rigid draws; under (ii), not built, the `K̂ = 0` test removed gives NaN | TASK-M2-69, its Metal and lavapipe arm TASK-M8-118 (REQ-CHART-179) (R-916; *was* TASK-M8-118) |
 | `hold_rank` | a momentum plane containing `Jr`, one through rest under hold `E` alone, and one through rest and one through a rigid rotation with both held, each report `ray-degenerate`; a generic plane doesn't | the label removed; a plane through a rigid rotation under hold `E` alone reporting rank loss | TASK-M2-69 (R-916; *was* TASK-M8-118) |
 | `hold_encode` | Part 6 step 4 reads the held decode; a state off `{L_z = L*}` gets the stated outcome | step 4 on the unheld decode lands on a wrong pixel | TASK-M2-69 (R-916; *was* TASK-M8-118) |
-| `trajectory_polar_unfolded` | the figure-eight, run by the kernel: `φ = acos(n_w)` from the signed `n̂` at every macro-step lies on both sides of 90°, crosses it at every syzygy, and the sign of `n_w` matches the triangle's signed area from the positions; R-544, the owner's second rider to RQ-736 | the polar angle folded, `min(φ, π − φ)` | TASK-M8-58 |
+| `trajectory_polar_unfolded` | the figure-eight, run by the kernel: `φ = acos(n_w)` from the signed `n̂` at every landing lies on both sides of 90°, crosses it at every syzygy, and the sign of `n_w` matches the triangle's signed area from the positions | the polar angle folded, `min(φ, π − φ)` | TASK-M8-58 |
 | `symmetry_filter_display_only` | filter on and off: one sim key, payload and statistic, bit for bit; the toggle on the GUI and on export | the filter feeding a statistic | TASK-M2-84 (R-916; *was* TASK-M8-120) |
 | `symmetry_filter_rest_reconstructs` | the owner's: on a rest chart, filtered + its mirror reproduces the full chart bitwise, outcome fields equal, signed fields flipped; fixture a third-body rest chart declaring the mirror only, one copy, whose pairs decode to exact mirrors | a signed field not flipped; the canonical side off by one row | TASK-M8-120 on real runs; on a synthetic payload TASK-M2-84 (REQ-CHART-175) (R-916; *was* TASK-M8-120) |
 | `symmetry_filter_fixed_velocity` | the owner's: on a fixed-velocity shape-sphere chart, the `p_ρ = (0.1, 0.1)`, `p_λ = (0, 0)` fixture relative to `ρ̃` on `+x`, the test first asserts `Π·p ≠ p` after signed `C`, then that the filter blanks nothing and reads "no duplicates in this chart"; the same chart at `p_ρ = (0.1, 0)` does blank | the partner check removed, blanking by the map's `(θ, π − φ)` alone | TASK-M2-84 (R-916; *was* TASK-M8-120) |
@@ -3089,9 +3110,9 @@ the target time to an integer index, beside TASK-M2-61's type sketch and TASK-M2
 |---|---|---|
 | Integrate by column | core seam 3, "map → z → decode → (m, r, p) → integrate" | Holds: each column runs once from `t = 0`, decoding in the kernel on a baked axis. An IC axis on CPU batch, nearly every § 3.1 and § 3.2 row, takes RQ-719's IC buffer exception (R-839), moot under R-926: every view is filled from the CPU's f64 evaluation (§ 7.2) |
 | Never re-integrate per row | the order | Holds. It isn't a discretisation question any more where the order thinks: R-565 made the sync grid `t = k·Δ_sync`, "never `t_max / n_sync`", so **`n_sync` no longer exists as a parameter** |
-| Rows as boundaries, **per occupant** | integrator contract, "the march stops only on the grid"; "the playhead reads boundary states"; R-602 | A row reads the latest boundary at or before its time: unregularised, the macro-step grid; regularised, `Δ_sync`. There is no clamp to add and **a row can't land between boundaries**. Rows are kept as **integer boundary indices**, since `⌊(k·10⁻³)/10⁻³⌋ ≠ k` for 731 of the 65,535 `k` in f64. Ticks read the real times |
-| The default occupant's resolution | R-560, Heggie × RK4; REQ-INT-080, `Δ_sync` uncalibrated, 0.1 to 0.0125 measured, 13/32 the old grid | **Time resolves only to `Δ_sync`.** At `H = 1080`, `T = 13`: 32 boundaries at 0.406, 34 rows each; 130 at 0.1, 8 rows each; 1040 at 0.0125, 1 row each. At `T = 50`: 123, 500 and 4000. So a chart shows bands, everywhere, not just near `t_lo`. **Time zoom floors at one boundary**, said in the UI ("one boundary: `Δ_sync`"): re-integrating lands on the same boundaries, and nothing finer exists short of a build constant. So this mode now bears on REQ-INT-080's value, whose cost is 2% at 0.1 and about 50% at 0.0125 |
-| The horizon does still move one grid, unregularised only | integrator contract Part 3, `dt_macro = max(1e-3, T/65535)`; R-602 | **For an unregularised occupant, past `T = 65.535`, `dt_macro` changes with `T`.** So the order's "changing `t_max` compares different discretisations" holds there: raising `T` past that line is a new run from `t = 0`, labelled. A regularised occupant, the default, has no such line |
+| Rows as boundaries, **per occupant** | integrator contract, "the march stops only on the grid"; "the playhead reads boundary states" | A row reads the latest boundary at or before its time, `Δ_sync` apart, for every pair (`docs/design/principia_one_march.md`). There is no clamp to add and **a row can't land between boundaries**. Rows are kept as **integer boundary indices**, since `⌊(k·10⁻³)/10⁻³⌋ ≠ k` for 731 of the 65,535 `k` in f64. Ticks read the real times |
+| The default occupant's resolution | Heggie × RK4; `Δ_sync` uncalibrated, 0.1 to 0.0125 measured, 13/32 the old grid | **Time resolves only to `Δ_sync`.** At `H = 1080`, `T = 13`: 32 boundaries at 0.406, 34 rows each; 130 at 0.1, 8 rows each; 1040 at 0.0125, 1 row each. At `T = 50`: 123, 500 and 4000. So a chart shows bands, everywhere, not just near `t_lo`. **Time zoom floors at one boundary**, said in the UI ("one boundary: `Δ_sync`"): re-integrating lands on the same boundaries, and nothing finer exists short of a smaller `Δ_sync`, a sim-key change. So this mode now bears on `Δ_sync`'s value, whose cost is 2% at 0.1 and about 50% at 0.0125 |
+| The horizon moves no grid | integrator contract Part 3, `Δ_sync` and `dt_step` independent of `T` | No pair's grid depends on `T`, so raising `T` is a continuation for every pair (past `T = 65535·dt_step` the stored ticks are rescaled: `principia_one_march.md` § "Event times keep 0.001 resolution") |
 | Terminal states | Part 6, Part 7 | A terminal latches at its step, between boundaries or not; every later row holds that state, as the playhead past `t_end` does. Escape is sampled at boundaries |
 | Warps | § 4 | Linear and log. Log needs `t_lo ≥` one boundary. Rows that floor to one boundary show one state: a stack of equal rows is true, not a fault |
 | Jitter | sampling note; R-102 | `copy_index` offsets the IC coordinate `u` only, whichever screen axis it's on (§ 18.1). A copy is a column, so `(E + 1)` columns per pixel; never `t`. There is no time anti-aliasing, and fast binaries alias in `t`: labelled |
@@ -3107,7 +3128,7 @@ the target time to an integer index, beside TASK-M2-61's type sketch and TASK-M2
 **Cache keys (physics note 3, C1).** The mode is on the sim key, through its new arm, so no old key moves. `T` is the march's top and stays on the key; the window is a view, off it,
 `t_hi ≤ T`, so changing `t_lo`, `t_hi` or the warp is **navigation**, off the key: re-addressing where held and, past a column's front, a march with `T` unchanged, which moves no key (§ 18.3). **Raising `T` amends the caching contract:** its table says of `T`, "**All sim buffers** (signature
 change; the march re-boots from `t = 0`)", so a continuation needs a carved exception. The physics is fine: below the line no step reads `T`, and only `bounded` at the top row belongs to it.
-The exception holds for regularised occupants always and for unregularised ones while `dt_macro` is unchanged, up to R-610's cap, `T ≤ 200`. R-842 rules it (*was* "RQ-727 names it"). A column's state at a row is independent of `rows`, so a cache of
+The exception holds for every pair, up to the horizon's cap, `T ≤ 200`. A column's state at a row is independent of `rows`, so a cache of
 columns is shareable across row sets, at a later version. The bitwise test: **`time_column_matches_playhead`** at the same `T`.
 
 ### 18.3 Stored rows and dense output: the conflict, plainly
@@ -3125,15 +3146,15 @@ Budget at 1920 × 1080, `H = 1080` rows, 152 B per sample (memory tiers § 3; 10
 | **Visible rows** | 1920 × 1080 × 152 B = `payload_mem` of the same tier | **315 MB** | **1.26 GB** |
 | 2 × rows | twice that | 630 MB | 2.52 GB |
 | 4 × rows | four times | 1.26 GB | 5.04 GB |
-| Dense, `T = 13`, `dt = 10⁻³`, every macro-step | 13,000 × 1920 × 152 B | **3.79 GB** | **15.2 GB** |
+| Dense, `T = 13`, `dt = 10⁻³`, every block | 13,000 × 1920 × 152 B | **3.79 GB** | **15.2 GB** |
 | Dense, `T = 50`, the default | 50,000 × 1920 × 152 B | **14.6 GB** | **58.4 GB** |
-| Dense, `T = 200`, the 65,535 steps | 65,535 × 1920 × 152 B | **19.1 GB** | **76.5 GB** |
+| Dense, `T = 200`, 200,000 blocks | 200,000 × 1920 × 152 B | **58.4 GB** | **233.5 GB** |
 | Dense, `r` and `p` only, `T = 13` | 13,000 × 1920 × 48 B | 1.20 GB | 4.79 GB, and no accumulator: no stain but position works |
 
 The first two rows are the point: **the visible rows cost what an ordinary chart's payload costs**, one `SimState` per render pixel, with no breach of the tier model. **But it is
 history in the note's words** (physics note 3, C4): "store no history — discard each step's state after rendering", and `H` past states of one trajectory is that, at one per
 screen row. So **every option amends the note**, the recommended one bounded by `payload_mem`. `K > H` is footgun 4 almost word for word: "the 'cache a bit of history for smoothness' temptation";
-at High, 1080p, a margin of `H` is 1.26 GB on a 1.44 GB tier total. Dense output on the macro-step grid exceeds High's whole payload by twelve times at `T = 13` and is the V2 design back.
+at High, 1080p, a margin of `H` is 1.26 GB on a 1.44 GB tier total. Dense output on the `dt_step` grid exceeds High's whole payload by twelve times at `T = 13` and is the V2 design back.
 **That dense output conflicts with the core, and it isn't what part D's rows-as-boundaries needs.** Reading a row at a boundary needs that boundary's state once, as the march crosses it.
 
 **Store by distinct boundary** (C2). Rows that floor to one boundary share a slot, so the store per column is `min(H, B)`, `B` the boundaries in the window. Under the default occupant that is
@@ -3147,14 +3168,14 @@ small: at 152 B, 1920 columns, per copy, `T = 50`:
 
 Those are hot bytes. With symbolic features active each stored row also keeps its own word (§ 18.2), 16 B, so 168 B a row, as the payload's +Word column: visible rows are 348 MB per copy and 1.39 GB at E = 3, High, and the three boundary rows above 40 MB, 161 MB and 1.29 GB.
 
-So for Heggie × RK4 "dense" output on its own grid fits inside `payload_mem` unless `Δ_sync` is calibrated small: **the size conflict is the unregularised occupants', and the word conflict with the note is everyone's.**
+So "dense" output on the one landing grid fits inside `payload_mem` for every pair unless `Δ_sync` is set small; the `dt_step` rows above are none's blocks, which are never stored. **The word conflict with the note is everyone's.**
 
 **The design, ruled by R-842** (*was* "recommended in RQ-727"): the store is a per-column cache of boundary states, keyed by integer boundary index, at most `K` entries, default **`K = H`** (V26), the option closest to the note. An entry is `f(IC, k, sim key)`, so what a column holds decides what is ready, never what a row shows: a row reads its own boundary (§ 18.2), from an entry or from a march, and no other. **The required set** is the boundaries the window's rows read, at or below the column's front `f`: a function of `(t_lo, t_hi, warp, rows)` and the occupant's grid, at most `min(H, B)`, so never above `K`, the same for every column up to its front, and independent of `T` and of the order of visits. A march stores what it crosses while there is room. Entries outside the required set go first at `K`, least recently read; that order moves no value and is the build's. `f ≤ T` is the column's march front: a new column's is `t_hi` (§ 18.4), and a terminal latches it (§ 18.2). Beside the entries a column keeps one live state at `f`. `bounded` isn't stored: a read sets it at `T`'s own boundary, since nothing else in an entry reads `T` (§ 18.2). `T` is the stored top and the label says so, so the march never passes the axis's horizon. `K = 2H` is a labelled extra under the tier's budget and the "are you sure?" system.
 
 | Event | Required set | Entries | March |
 |---|---|---|---|
 | Pan or zoom of the window, a change of warp or rows, a finer window | follows the window | kept; one read again is a re-read | a required boundary below `f` not held re-integrates the column from `t = 0`, progressively, saying so ("refining · 72%"), as scrub-back under R-66, its rows "arriving" until then |
-| Window past `f`, `T` unchanged | the cut rises | gains the new rows | on from `f`: the order's "extending the window to later t integrates further per column". It is the same run, so no exception and no 65.535 line applies, and the build doesn't gate it on § 18.2's exception. A column pays only for the part it reaches, and § 18.5's cost stands |
+| Window past `f`, `T` unchanged | the cut rises | gains the new rows | on from `f`: the order's "extending the window to later t integrates further per column". It is the same run, so no exception applies, and the build doesn't gate it on § 18.2's exception. A column pays only for the part it reaches, and § 18.5's cost stands |
 | Raising `T` | unchanged: the window hasn't moved | kept where § 18.2's exception holds; otherwise a new run, empty, labelled | none until the window passes `f` |
 | Lowering `T` | `t_hi` follows it, `t_hi ≤ T` | dropped: the caching contract's `T` row stands, R-842's exception being for raising only | a new run from `t = 0` |
 | IC pan or zoom | the same as its neighbours' | a new column, empty | from `t = 0` to `t_hi` |
@@ -3198,7 +3219,7 @@ Criterion, written before measuring: the chart-composition checks (2026). Stand-
 
 
 **Cost:** about 1.7 ms per column on this stand-in, 1.6 µs per row. A column costs one run to `t_hi`, against `H` runs at their rows, which on average take half of it, so about `H/2` times less than the naive reading: per column, not
-per pixel, as the order asks. The live cost per frame is `W` columns' `dt`, against `W × H` samples' for an ordinary chart. **The stand-in is an unregularised occupant, and C1 proves nothing for a regularised march. The re-measure on Heggie × RK4, the default (R-560), at `Δ_sync` row spacing, is `cargo xtask bench time-column`: on the build container, 16 columns to `T = 13` (104 boundaries, a row on every one), a column costs 1.02 times one render (C2's limit is 1.05) and is worth 80 renders of single rows (C3 wants 26), one thread, CPU only; a held record is 256 B in memory. The Mac's run closes it.** **Also not measured:** the GPU, a built column
+per pixel, as the order asks. The live cost per frame is `W` columns' landing, against `W × H` samples' for an ordinary chart. **The stand-in was an unregularised occupant on its old step grid, and C1 proves nothing for a march on landings. The re-measure on Heggie × RK4, the default, at `Δ_sync` row spacing, is `cargo xtask bench time-column`: on the build container, 16 columns to `T = 13` (104 boundaries, a row on every one), a column costs 1.02 times one render (C2's limit is 1.05) and is worth 80 renders of single rows (C3 wants 26), one thread, CPU only; a held record is 256 B in memory. The Mac's run closes it.** **Also not measured:** the GPU, a built column
 entry (its size against the cap, § 11: it is an integrate entry, not a decode pair, and counts in C2), the colour pass with a per-pixel `t`, and Windows.
 
 ### 18.6 Tests
@@ -3236,7 +3257,7 @@ to the maths that reads it.
 
 | Item | Definition |
 |---|---|
-| The boundary grid | integer boundary indices `k = 0, 1, …`, per occupant, at the quantum the provider declares; on the real integrator R-565's fixed sync quantum (TASK-M3-40), or the macro-step grid for an unregularised occupant (§ 18.2). A row's time maps to the latest boundary at or before it by index arithmetic, never a float division (§ 18.2's 731 `k`) |
+| The boundary grid | integer boundary indices `k = 0, 1, …`, per occupant, at the quantum the provider declares; on the real integrator the fixed sync quantum `Δ_sync`, for every pair (§ 18.2). A row's time maps to the latest boundary at or before it by index arithmetic, never a float division (§ 18.2's 731 `k`) |
 | The state at a boundary | the signed state at boundary `k`, `(m, r, p)` in the start's gauge, the mirror never folded (R-854) |
 | The terminal | none, or the boundary index at which the trajectory latches and its kind (Part 6's classes); every later boundary reads the terminal state (§ 18.2) |
 | Purity | the same bits for the same `(start, T, k)`, in any order of reads and after any other read |
@@ -3375,8 +3396,6 @@ Run window's horizon row (§G5):
 
 ```
  Horizon T [13]  window t_lo [0.5] t_hi [13]  warp [log ▾]   integration starts at t = 0
-          regularised: one boundary is Δ_sync, the finest row
-          unregularised: past 65.535 the macro-step changes: a new run
 ```
 
 Sequence (§G9a):

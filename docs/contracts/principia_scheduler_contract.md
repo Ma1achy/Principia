@@ -10,7 +10,7 @@ Every prior doc held one invariant: the physics is deterministic; only precision
 
 **The load-bearing rule:**
 
-> A quad's `SimState` is a pure function of `(IC, sim key, playhead t)` — the march is fixed-`dt` deterministic (frame loop, Part 7), so the state at any `t` is identical whether reached by continuous marching, catch-up after reveal, or re-boot after eviction; at frame 3 or frame 300; on any device. The scheduler decides *which* ICs get computed and *when*. It must never influence what any given IC computes *to*.
+> A quad's `SimState` is a pure function of `(IC, sim key, playhead t)` — the march lands on the one sync grid, `Δ_sync` apart, for every pair (frame loop, Part 7), so the state at any landing is identical whether reached by continuous marching, catch-up after reveal, or re-boot after eviction; at frame 3 or frame 300; bit for bit on one device, structurally across devices. The scheduler decides *which* ICs get computed and *when*. It must never influence what any given IC computes *to*.
 
 This is the CPU-brain twin of the CPU/GPU divergence rule. It makes the non-determinism a matter of *the map filling in differently on screen*, never *different answers*. The violations an agent will reach for, all forbidden:
 
@@ -114,7 +114,7 @@ split(C) ⟺ in_view(C) ∧ tile_size(C) > pixel_size                       # mu
 
 These are **different gates**. An agent working from the old absolute form will silently cap the zoom. The rename forces the predicate to be rewritten.
 
-**`MAX_REL_DEPTH` is not on the sim key.** It is view-relative scheduler state, exactly like `frame_budget` and the in-flight-job limit. Lowering it while zoomed invalidates *no payload* — it just stops *scheduling* deeper quads; already-computed quads stay valid and cached. It sits cleanly on the "what we look at" side of the Part 1 firewall, never the "what we compute" side. It belongs with the scheduler knobs, never with `T` / `dt_macro` / thresholds.
+**`MAX_REL_DEPTH` is not on the sim key.** It is view-relative scheduler state, exactly like `frame_budget` and the in-flight-job limit. Lowering it while zoomed invalidates *no payload* — it just stops *scheduling* deeper quads; already-computed quads stay valid and cached. It sits cleanly on the "what we look at" side of the Part 1 firewall, never the "what we compute" side. It belongs with the scheduler knobs, never with `T` / `Δ_sync` / thresholds.
 
 ### The absolute floor is emergent
 
@@ -217,21 +217,21 @@ tiers' `N` is 8 or 16 (R-132 caps Ultra and Extreme at 16; memory-tiers §4).
 
 ```
 LIVE SET     quads at the playhead. March together, barrier-synced,
-             presented coherently every frame. Cheap — one dt/frame each.
+             presented coherently every frame. Cheap — one landing per live-set step.
 CATCHING-UP  newly-revealed / newly-split quads marching 0→playhead (or
              resume-point→playhead, caching Part 7) in the BACKGROUND.
              Shown via the moving fallback (blurred live ancestor, animating).
              On reaching the playhead → PROMOTED at the next barrier, atomically.
 
 frame loop (fixed timestep):
-  advance every LIVE-SET quad one fixed dt        // cheap, uniform
+  advance every LIVE-SET quad one landing (Δ_sync) // cheap, uniform
   BARRIER over the live set only                   // coherence
   promote catching-up quads with quad.t == playhead // atomic, synced
   present                                           // one shared t
   advance playhead                                  // written by the GUI's clock: a SetField marked "no history" (R-101)
 ```
 
-- **Fixed `dt` per sim-step, decoupled from render frames** (accumulate wall-clock, take fixed steps, render when ready). **Under a regularised occupant the quantum is the sync grid `Δ_sync` (R-565):** each frame advances the live set to the latest sync boundary at or before the playhead, zero or more whole quanta, never to a point between boundaries (a terminal event still latches at the step it fires on and ends that copy's march there, as Part 4 and integrator contract Part 7 have it; the rule governs where the advance returns for a copy still marching, applied per R-369, physics review 5605806092 of PR #277, F8); the playhead shows that boundary's state; catch-up marches to the same boundary, and promotion's `quad.t == playhead` reads as the quad standing on the playhead's boundary. So the live march, catch-up and a re-boot reach the same state bitwise (integrator contract Part 2a). Playback speed is a `dt`-per-second setting (`ViewUI` transport, read by the GUI's clock, R-101) — never device frame rate — so two runs reproduce and the parity determinism firewall holds.
+- **One landing per sim-step, decoupled from render frames** (accumulate wall-clock, take whole landings, render when ready). **The quantum is the sync grid `Δ_sync` for every pair:** each frame advances the live set to the latest landing at or before the playhead, zero or more whole quanta, never to a point between landings (a terminal event still latches at the step it fires on and ends that copy's march there, as Part 4 and integrator contract Part 7 have it; the rule governs where the advance returns for a copy still marching); the playhead shows that landing's state; catch-up marches to the same landing, and promotion's `quad.t == playhead` reads as the quad standing on the playhead's landing. So the live march, catch-up and a re-boot reach the same state bitwise on one device (integrator contract Part 2a). Playback speed is set in landings per frame (`ViewUI` transport, read by the GUI's clock); every state shown is a whole landing whatever the device's frame rate, so two runs reproduce.
 - **Promotion is gated on time-sync (`quad.t == playhead` at a barrier), never on completion** — the playhead is momentarily stationary at the barrier, so the child-chasing-a-moving-target race cannot occur.
 - **Transport controls are free from statelessness:** pause freezes the *playhead*, not the compute (reveals still catch up to the frozen `t` and promote); restart = playhead→0 + discard state; loop = auto-restart at `t_end`. Pausing at `t_end` = the full integration = equal-or-cheaper than the old eager system, at every earlier frame strictly cheaper.
 - **Three failure modes, three owners:** *glitch* → the barrier; *stall* → off-loop catch-up; *lie* → blur. This unifies the blur grammar: spatially stale, temporally behind, and being-refined are all one honest signal — **sharp is real, fuzzy is arriving.**
@@ -272,4 +272,4 @@ Transiently both parent and children integrate (bounded by the mid-split count) 
 
 ---
 
-*The scheduler is arbitrary about what it looks at and exact about what it sees: states are pure functions of `(IC, sim key, t)` under a fixed-`dt` march, so eviction, re-order, catch-up, and re-boot are all free. Adaptive density is for viewing; uniform sampling is for measuring. Infinite zoom is the default; `MAX_REL_DEPTH` is a view-relative window that rewrites the split gate; absolute depth is emergent from the two floors. The frame loop presents only the barrier-synced live set; catch-up and refinement run off-loop and promote in atomically; refinement splits where a footprint is unresolved — its spread over `eps` now, or its latched running maximum ever (R-91) — and hands off live-to-live — the screen is never mixed-time, never frozen, never lying.*
+*The scheduler is arbitrary about what it looks at and exact about what it sees: states are pure functions of `(IC, sim key, t)` under a march that lands on one fixed grid, so eviction, re-order, catch-up, and re-boot are all free. Adaptive density is for viewing; uniform sampling is for measuring. Infinite zoom is the default; `MAX_REL_DEPTH` is a view-relative window that rewrites the split gate; absolute depth is emergent from the two floors. The frame loop presents only the barrier-synced live set; catch-up and refinement run off-loop and promote in atomically; refinement splits where a footprint is unresolved — its spread over `eps` now, or its latched running maximum ever — and hands off live-to-live — the screen is never mixed-time, never frozen, never lying.*
