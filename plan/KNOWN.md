@@ -3,6 +3,12 @@
 Carried over from the old repository's review follow-ups and open threads. Fix one when you're in that code;
 delete its line when it's done.
 
+- **No occupant passes an exact binary collision, so the Mikkola–Hietarinta chart is defined but not marched.** Every
+  start of the collinear problem meets repeated head-on binary collisions. Under the default `r_coll` each ends at the
+  first meeting, a collision; at `r_coll = 0` (f64, RK4, horizon 5, 9 pixels of the chart's window) Heggie and
+  Aarseth–Zare end `sim_failed` and logH `running`, its step budget spent: 0 of 27 marches end `bounded` or `escape`.
+  `MikkolaHietarintaPreset::marchable` refuses, and `collision_radius`'s `exact_collision_refused` fails the day an
+  occupant passes, which is when the refusal lifts.
 - **The time-axis chart is held and read out by the GUI, but the figure does not draw it.** The state
   (`RenderState.time_axis`, undoable entry), the controls, keys, badges, hover, lock and builder are built and tested
   without an adapter (`explore::time_mode`). What needs the real field service and a GPU adapter is one piece:
