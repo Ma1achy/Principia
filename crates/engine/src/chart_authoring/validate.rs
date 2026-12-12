@@ -799,7 +799,7 @@ pub const SAME_QUANTITY: [(&str, &str, &str); 51] = [
 /// Pairs that are rank 1 only under a hold (§ 5.5 rows 17 and 18): the hold fixes a sum or a product of the pair, so
 /// the second axis is a function of the first. Without the hold the pair is free. `pair_table_complete`'s
 /// under-hold arm estimates every pair's rank on the hold's level set and holds this table to it in both directions.
-pub const SAME_UNDER_HOLD: [(&str, &str, Hold, &str); 21] = [
+pub const SAME_UNDER_HOLD: [(&str, &str, Hold, &str); 22] = [
     ("K_ρ", "K_λ", Hold::E, "K_ρ + K_λ = K, which the hold fixes"),
     (
         "L_ρ",
@@ -908,6 +908,12 @@ pub const SAME_UNDER_HOLD: [(&str, &str, Hold, &str); 21] = [
         "L²E",
         Hold::Lz,
         "L²E = −L_z²·E, and Q = 2(E − U)/|U| at the frozen configuration",
+    ),
+    (
+        "Q₁",
+        "L²E",
+        Hold::Lz,
+        "L²E = −L_z²·E, and Q₁² = −E/|U| at the frozen configuration",
     ),
     (
         "z_q1",
