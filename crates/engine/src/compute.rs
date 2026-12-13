@@ -43,10 +43,11 @@ use crate::contract::fast_math::{CompiledModes, FastMath, StageMode};
 use crate::contract::profile::Api;
 
 /// The pragma that compiles our MSL with fast-math off (MSL 3.2's math-mode pragma), the one that keeps each multiply
-/// and add its own rounding, and the line that takes the standard library's math functions in their precise forms, as
-/// `MTLCompileOptions` with fast-math off does: the library picks its fast forms only while the compiler defines
-/// `__METAL_MATH_FP32_FUNCTIONS_FAST__`. Don't drop `contract(off)`: the safe math mode still fuses `a * b + c`, and
-/// fuses one inlined copy of a function and not another, so a march resumed from a chunk boundary leaves the one
+/// and add its own rounding, and the line that asks for the standard library's math functions in their precise forms,
+/// as `MTLCompileOptions` with fast-math off does: the library picks its fast forms only while the compiler defines
+/// `__METAL_MATH_FP32_FUNCTIONS_FAST__`. That line alone does not reach `metal::sqrt`, so the calls are also named in
+/// their precise forms ([`precise_calls`]). Don't drop `contract(off)`: the safe math mode still fuses `a * b + c`,
+/// and fuses one inlined copy of a function and not another, so a march resumed from a chunk boundary leaves the one
 /// long dispatch's words.
 pub const FAST_MATH_OFF_PRELUDE: &str =
     "#pragma METAL fp math_mode(safe)\n#pragma METAL fp contract(off)\n#undef __METAL_MATH_FP32_FUNCTIONS_FAST__\n";
@@ -419,7 +420,53 @@ fn msl_source(
         .next()
         .ok_or_else(|| error(format!("MSL translation of `{entry}` wrote no entry point")))?
         .map_err(|e| error(format!("MSL translation of `{entry}`: {e}")))?;
-    Ok((format!("{FAST_MATH_OFF_PRELUDE}{source}"), name))
+    Ok((
+        format!("{FAST_MATH_OFF_PRELUDE}{}", precise_calls(&source)),
+        name,
+    ))
+}
+
+/// The standard library's float functions whose fast and precise forms differ, as naga's MSL calls them
+/// (`metal::name(`).
+const PRECISE_FORMS: [&str; 23] = [
+    "sqrt",
+    "rsqrt",
+    "exp",
+    "exp2",
+    "log",
+    "log2",
+    "pow",
+    "sin",
+    "cos",
+    "tan",
+    "asin",
+    "acos",
+    "atan",
+    "atan2",
+    "sinh",
+    "cosh",
+    "tanh",
+    "asinh",
+    "acosh",
+    "atanh",
+    "length",
+    "distance",
+    "normalize",
+];
+
+/// `source` with each call of a [`PRECISE_FORMS`] function named in its precise form, `metal::precise::name(`. Don't
+/// rely on the prelude's `#undef` for this: with it, `metal::sqrt` is still up to 2 ulp off the correctly rounded root
+/// on an Apple M3 Pro (28 % of a fuzzed set), where `metal::precise::sqrt` matches it bit for bit, and one ulp in the
+/// energy a regulariser freezes at registration grows over a march.
+fn precise_calls(source: &str) -> String {
+    let mut out = source.to_owned();
+    for name in PRECISE_FORMS {
+        out = out.replace(
+            &format!("metal::{name}("),
+            &format!("metal::precise::{name}("),
+        );
+    }
+    out
 }
 
 /// The byte size of each runtime-sized global's buffer, in declaration order, as naga's MSL reads them: `members`
@@ -445,16 +492,39 @@ fn size_words(
         .collect()
 }
 
-/// `buffer` bound at its own size, not as "the rest of the buffer": DX12 pads a buffer that can be a uniform up to 256
-/// bytes, and an unsized binding is the padded size, so the shader's `arrayLength` would read the padding as elements.
-fn whole(buffer: &wgpu::Buffer) -> wgpu::BindingResource<'_> {
-    match wgpu::BufferSize::new(buffer.size()) {
-        Some(size) => wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+/// A buffer's bytes `offset..offset + size`, as one binding sees them.
+#[derive(Clone, Copy, Debug)]
+pub struct Range<'a> {
+    /// The buffer.
+    pub buffer: &'a wgpu::Buffer,
+    /// The first byte, a multiple of the device's offset alignment.
+    pub offset: u64,
+    /// The bytes.
+    pub size: u64,
+}
+
+impl<'a> Range<'a> {
+    /// The whole of `buffer`.
+    pub fn whole(buffer: &'a wgpu::Buffer) -> Self {
+        Range {
             buffer,
             offset: 0,
-            size: Some(size),
-        }),
-        None => buffer.as_entire_binding(),
+            size: buffer.size(),
+        }
+    }
+
+    /// The range bound at its own size, not as "the rest of the buffer": DX12 pads a buffer that can be a uniform up
+    /// to 256 bytes, and an unsized binding is the padded size, so the shader's `arrayLength` would read the padding as
+    /// elements.
+    fn resource(&self) -> wgpu::BindingResource<'a> {
+        match wgpu::BufferSize::new(self.size) {
+            Some(size) => wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                buffer: self.buffer,
+                offset: self.offset,
+                size: Some(size),
+            }),
+            None => self.buffer.as_entire_binding(),
+        }
     }
 }
 
@@ -718,6 +788,20 @@ impl ComputeKernel {
         device: &wgpu::Device,
         buffers: &[&[&wgpu::Buffer]],
     ) -> Result<Bindings, ComputeError> {
+        let ranges: Vec<Vec<Range<'_>>> = buffers
+            .iter()
+            .map(|group| group.iter().map(|&b| Range::whole(b)).collect())
+            .collect();
+        let groups: Vec<&[Range<'_>]> = ranges.iter().map(Vec::as_slice).collect();
+        self.bind_ranges(device, &groups)
+    }
+
+    /// [`ComputeKernel::bind`] with each buffer bound over a range of its bytes ([`Range`]).
+    pub fn bind_ranges(
+        &self,
+        device: &wgpu::Device,
+        buffers: &[&[Range<'_>]],
+    ) -> Result<Bindings, ComputeError> {
         if buffers.len() != self.groups.len() {
             return Err(error(format!(
                 "{} bind groups given; the entry point has {}",
@@ -737,9 +821,9 @@ impl ComputeKernel {
             let entries: Vec<_> = bindings
                 .iter()
                 .zip(given.iter())
-                .map(|(b, buffer)| wgpu::BindGroupEntry {
+                .map(|(b, range)| wgpu::BindGroupEntry {
                     binding: b.binding,
-                    resource: whole(buffer),
+                    resource: range.resource(),
                 })
                 .collect();
             groups.push(device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -751,12 +835,41 @@ impl ComputeKernel {
         if let Some(sizes) = &self.sizes {
             let bytes: Vec<Vec<u64>> = buffers
                 .iter()
-                .map(|group| group.iter().map(|b| b.size()).collect())
+                .map(|group| group.iter().map(|r| r.size).collect())
                 .collect();
             let words = size_words(&sizes.members, &self.groups, &bytes)?;
             groups.push(sizes_group(device, &sizes.layout, &words));
         }
         Ok(Bindings { groups })
+    }
+
+    /// [`ComputeKernel::bind_ranges`] for an entry of one group whose buffers are given by binding number: `buffers[b]`
+    /// is binding `b`'s. A binding the entry does not read is skipped: naga drops an unread binding from the module, so
+    /// one entry of a family (a pair whose march reads no `N_sub` table) binds fewer than its declaration lists, and a
+    /// positional bind would shift every buffer after it.
+    pub fn bind_by_binding(
+        &self,
+        device: &wgpu::Device,
+        buffers: &[Range<'_>],
+    ) -> Result<Bindings, ComputeError> {
+        if self.groups.len() != 1 {
+            return Err(error(format!(
+                "one bind group given; the entry point has {}",
+                self.groups.len()
+            )));
+        }
+        let mut used = Vec::new();
+        for b in &self.groups[0] {
+            let range = buffers.get(b.binding as usize).ok_or_else(|| {
+                error(format!(
+                    "binding {} read by the entry point; {} buffers given",
+                    b.binding,
+                    buffers.len()
+                ))
+            })?;
+            used.push(*range);
+        }
+        self.bind_ranges(device, &[&used])
     }
 
     /// Sets the pipeline and `bindings` on `pass`, ready to dispatch.

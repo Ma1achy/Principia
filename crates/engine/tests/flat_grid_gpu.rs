@@ -31,7 +31,7 @@ use engine::contract::fast_math::FastMath;
 use engine::contract::sim_config::{Horizon, SimConfig, Window};
 use engine::field::latent;
 use engine::first_slice::{narrow, uniforms, MarchKey, Quad};
-use engine::flat_grid::{plan, survey_uniforms, FlatGrid, Slots, Step, Survey, SurveyPipelines};
+use engine::flat_grid::{survey_uniforms, FlatGrid, Slots, Survey, SurveyPipelines};
 use kernel::chart::Latent;
 use kernel::decode::Ic;
 use kernel::payload::{
@@ -73,6 +73,12 @@ fn pipelines() -> &'static SurveyPipelines {
 
 /// The horizon: short, so a march stays near its pre-divergence stretch, and lavapipe marches a grid in seconds.
 const T: f64 = 1.0;
+
+/// The landings to `k`'s horizon: what a record's stop index counts.
+#[cfg(feature = "controls")]
+fn landings(k: &MarchKey) -> u32 {
+    kernel::driver::march::LoopUniforms::defaults(&k.loop_values).landings
+}
 
 fn key() -> MarchKey {
     uniforms(T).unwrap_or_else(|e| panic!("{e}"))
@@ -164,7 +170,7 @@ fn close(a: f32, b: f32, rel: f32) -> bool {
 /// with CPU sample `i + shift`, 0 for the check itself.
 fn check_grid(h: &GpuHarness, shift: usize) -> String {
     let (g, slots) = grid();
-    let u = survey_uniforms(&key(), g.samples() as u32, 0).expect("the survey uniform");
+    let u = survey_uniforms(&key(), g.samples() as u32).expect("the survey uniform");
     let (_, gpu, dt) = gpu_frame(h, &g, &slots, 0, false);
     let t = Instant::now();
     let cpu = cpu_frame(&slots, &u);
@@ -335,7 +341,7 @@ fn n0_bound(ic: &Ic<f32>) -> f64 {
 /// `1e-6·max(1, |x|)`, and `_nhat_lag_0`, held to [`n0_bound`]. `shift` as in [`check_grid`].
 fn check_t0_words(h: &GpuHarness, shift: usize) -> String {
     let (g, slots) = grid_at_t0();
-    let u = survey_uniforms(&key(), g.samples() as u32, 0).expect("the survey uniform");
+    let u = survey_uniforms(&key(), g.samples() as u32).expect("the survey uniform");
     let (_, gpu, _) = gpu_frame(h, &g, &slots, 0, false);
     let cpu = cpu_frame(&slots, &u);
     let n = g.samples();
@@ -519,7 +525,7 @@ fn check_fixtures(h: &GpuHarness, k_stop: u32, nudge: f32) -> String {
         slots.push(ic, None, k.radius, k.loop_values.horizon_steps);
     }
     let (_, gpu, _) = gpu_frame(h, &g, &slots, 0, false);
-    let u = survey_uniforms(&k, g.samples() as u32, 0).expect("the survey uniform");
+    let u = survey_uniforms(&k, g.samples() as u32).expect("the survey uniform");
     let mut report = String::new();
     for (i, (name, ic)) in fixtures().iter().enumerate() {
         let gs = load_state(&gpu, i * state_words());
@@ -577,7 +583,7 @@ negative_control!(
     expected = "differs from the CPU's",
     {
         let h = harness();
-        check_fixtures(h, key().loop_values.horizon_steps / 2, 0.0);
+        check_fixtures(h, landings(&key()) / 2, 0.0);
     }
 );
 
@@ -647,7 +653,7 @@ fn check_words(h: &GpuHarness) {
         .expect("the word buffer");
     assert_eq!(words.len(), g.samples() * 4);
     let bytes = on.state_bytes();
-    on.free_words();
+    on.free_words(h.device(), h.queue());
     assert!(!on.has_words(), "the word buffer was not freed");
     let after = on
         .states(h.device(), h.queue())
@@ -709,18 +715,18 @@ negative_control!(
 );
 
 /// The resolve pass writes every word of every quad's reduction (the host fills the buffer with `u32::MAX` first), and
-/// two copies dispatch: copy 1's slots are written too. `keep` filters the plan's dispatches, all kept for the check.
-fn check_resolve(h: &GpuHarness, keep: fn(&Step) -> bool) {
+/// two copies march: copy 1's slots are written too. `resolve` runs the pass after the march, as a frame does.
+fn check_resolve(h: &GpuHarness, resolve: bool) {
     let (g, slots) = grid();
     let two = slots.repeated(1);
     let p = pipelines();
     let s = Survey::new(h.device(), &g, &key(), 1, &two, false).unwrap_or_else(|e| panic!("{e}"));
-    let steps: Vec<Step> = plan(g.quads.len() as u32, 1)
-        .into_iter()
-        .filter(keep)
-        .collect();
-    s.run_steps(h.device(), h.queue(), p, &steps)
+    s.march(h.device(), h.queue(), p)
         .unwrap_or_else(|e| panic!("{e}"));
+    if resolve {
+        s.resolve(h.device(), h.queue(), p)
+            .unwrap_or_else(|e| panic!("{e}"));
+    }
     let states = s
         .states(h.device(), h.queue())
         .unwrap_or_else(|e| panic!("{e}"));
@@ -741,14 +747,14 @@ fn check_resolve(h: &GpuHarness, keep: fn(&Step) -> bool) {
 
 #[test]
 fn resolve_pass_writes_each_reduction_after_the_copies() {
-    check_resolve(harness(), |_| true);
+    check_resolve(harness(), true);
 }
 
 negative_control!(
     resolve_pass_writes_each_reduction_after_the_copies,
     "a frame with the resolve pass left out",
     expected = "a reduction word the resolve pass did not write",
-    check_resolve(harness(), |s| !matches!(s, Step::Resolve { .. }))
+    check_resolve(harness(), false)
 );
 
 /// The neutral band's `k'` on a GPU-computed reference (render contract Part 5, "The neutral band"): the
@@ -840,7 +846,7 @@ mod survey_variants_gpu {
     //! **Every pair's agreement criteria, fixed before the first GPU run** (`survey_variants_regularised_gpu`, and the
     //! `none` pairs inside `survey_variants_gpu`): each of the fifteen pairs but the default (the default's are the bitwise
     //! suite's), marching the figure-eight and the hierarchical triple in two runs, one to the horizon of `T = 1` and one
-    //! stopped at macro-step [`STOPPED_AT`] (the records' stop index), against the pair's own CPU lane. The bound is the
+    //! stopped at landing [`STOPPED_AT`] (the records' stop index), against the pair's own CPU lane. The bound is the
     //! pair's own: [`BOUND_MARGIN`] times the largest relative change in the final `(r, p)` that a one-ulp change of one
     //! start component made to that pair's CPU lane in that run (measured on the host in the same test, before any GPU
     //! dispatch), never less than [`BOUND_FLOOR`]; where a one-ulp change flips a fixture's label or detail, or changes
@@ -867,12 +873,14 @@ mod survey_variants_gpu {
     use engine::contract::sim_config::{Horizon, Regularisation, SimConfig, Window};
     use engine::field::latent;
     use engine::first_slice::{uniforms, MarchKey, Quad};
-    use engine::flat_grid::{survey_uniforms, FlatGrid, Slots};
+    use engine::flat_grid::{cpu_rounds, survey_uniforms, FlatGrid, Slots};
     use engine::variants::{plain_lane, SurveyVariant, SurveyVariantPipelines};
     use kernel::chart::Latent;
     use kernel::driver::benettin::BenettinParams;
     use kernel::payload::{sd_state, STATE_DECODE_FAILED};
-    use kernel::stage::survey::{load_state, record_words, state_words, SurveyUniforms};
+    use kernel::stage::survey::{
+        load_state, mark_words, record_words, state_words, SurveyUniforms,
+    };
     use kernel::stage::survey_variants::{ftle_lane, shadow_words, FtleUniforms};
     use validation::gpu::GpuHarness;
     use validation::negative_control;
@@ -958,11 +966,14 @@ mod survey_variants_gpu {
         params: BenettinParams<f32>,
     ) -> (Vec<u32>, Vec<u32>) {
         let n = slots.len();
-        let u = survey_uniforms(key, n as u32, 0).unwrap_or_else(|e| panic!("{e}"));
+        let u = survey_uniforms(key, n as u32).unwrap_or_else(|e| panic!("{e}"));
         let rw = wgpu::BufferUsages::STORAGE
             | wgpu::BufferUsages::COPY_SRC
             | wgpu::BufferUsages::COPY_DST;
-        let uw: Vec<u32> = [u.key, u.slice].iter().flat_map(|r| r.to_array()).collect();
+        let uw: Vec<u32> = [u.key, u.slice, u.chunk, u.sync]
+            .iter()
+            .flat_map(|r| r.to_array())
+            .collect();
         let tw: Vec<u32> = key
             .loop_values
             .thresholds
@@ -979,7 +990,15 @@ mod survey_variants_gpu {
             buffer(h.device(), &slots.states, rw),
         );
         let shadows = buffer(h.device(), &vec![0u32; n * shadow_words().max(1)], rw);
-        let f = FtleUniforms::new(params);
+        let f = FtleUniforms::new(params, key.loop_values.horizon_steps);
+        let marks = buffer(h.device(), &vec![0u32; n * mark_words()], rw);
+        let words = buffer(h.device(), &vec![0u32; n * 4], rw);
+        let mut list = vec![0u32; 4 + n];
+        list[3] = n as u32;
+        for (j, w) in list[4..].iter_mut().enumerate() {
+            *w = j as u32;
+        }
+        let lb = buffer(h.device(), &list, wgpu::BufferUsages::STORAGE);
         let fb = buffer(
             h.device(),
             &f.shadow.to_array(),
@@ -991,7 +1010,19 @@ mod survey_variants_gpu {
         let bound = if variant.ftle {
             kernel.bind(h.device(), &[&[&ub, &tb, &rb, &sb, &shadows, &fb]])
         } else {
-            kernel.bind(h.device(), &[&[&ub, &tb, &rb, &sb]])
+            let whole = engine::compute::Range::whole;
+            kernel.bind_by_binding(
+                h.device(),
+                &[
+                    whole(&ub),
+                    whole(&tb),
+                    whole(&rb),
+                    whole(&sb),
+                    whole(&marks),
+                    whole(&words),
+                    whole(&lb),
+                ],
+            )
         }
         .unwrap_or_else(|e| panic!("{e}"));
         let mut enc = h.device().create_command_encoder(&Default::default());
@@ -1020,11 +1051,14 @@ mod survey_variants_gpu {
         use engine::contract::sim_config::Stepper as S;
         use kernel::occupant::{kdk::Kdk, rk4::Rk4, yoshida4::Yoshida4, yoshida6::Yoshida6};
         use kernel::regularisation::{Composed, NoRegularisation};
+        let t = &key.loop_values.thresholds;
+        if !variant.ftle {
+            let lane = plain_lane(variant.integrator).expect("a lane");
+            return cpu_rounds(lane, u, t, slots, |_, _| true).0.states;
+        }
         let mut states = slots.states.clone();
         let mut shadows = vec![0u32; slots.len() * shadow_words()];
-        let t = &key.loop_values.thresholds;
-        let f = FtleUniforms::new(params());
-        let plain = plain_lane(variant.integrator);
+        let f = FtleUniforms::new(params(), key.loop_values.horizon_steps);
         for i in 0..slots.len() as u32 {
             macro_rules! shadowed {
                 ($a:ty) => {
@@ -1039,15 +1073,11 @@ mod survey_variants_gpu {
                     )
                 };
             }
-            if variant.ftle {
-                match variant.integrator.stepper {
-                    S::Kdk => shadowed!(Kdk),
-                    S::Yoshida4 => shadowed!(Yoshida4),
-                    S::Yoshida6 => shadowed!(Yoshida6),
-                    S::Rk4 => shadowed!(Rk4),
-                }
-            } else {
-                plain.expect("a lane")(i, u, t, &slots.records, &mut states);
+            match variant.integrator.stepper {
+                S::Kdk => shadowed!(Kdk),
+                S::Yoshida4 => shadowed!(Yoshida4),
+                S::Yoshida6 => shadowed!(Yoshida6),
+                S::Rk4 => shadowed!(Rk4),
             }
         }
         states
@@ -1094,7 +1124,7 @@ mod survey_variants_gpu {
     fn survey_variants_gpu() {
         let h = GpuHarness::new().unwrap_or_else(|e| panic!("{e}"));
         let (slots, key) = bench(1.0);
-        let u = survey_uniforms(&key, slots.len() as u32, 0).unwrap_or_else(|e| panic!("{e}"));
+        let u = survey_uniforms(&key, slots.len() as u32).unwrap_or_else(|e| panic!("{e}"));
         let mut pipes = SurveyVariantPipelines::new(modules(), FastMath::default());
         let wanted = unregularised();
         pipes
@@ -1111,7 +1141,7 @@ mod survey_variants_gpu {
             } else {
                 assert_eq!(
                     v.bindings(),
-                    4,
+                    7,
                     "{v:?}: a shadow-off variant binds a shadow buffer"
                 );
                 check_pair(&h, &mut pipes, v);
@@ -1126,7 +1156,7 @@ mod survey_variants_gpu {
         expected = "off the CPU's",
         {
             let (slots, key) = bench(1.0);
-            let u = survey_uniforms(&key, slots.len() as u32, 0).unwrap_or_else(|e| panic!("{e}"));
+            let u = survey_uniforms(&key, slots.len() as u32).unwrap_or_else(|e| panic!("{e}"));
             let v = SurveyVariant::all()[1];
             let states = cpu(v, &slots, &key, &u);
             check_tier_n(&states, &states, &slots, 1);
@@ -1176,12 +1206,78 @@ mod survey_variants_gpu {
         pipes
             .prepare(h.device(), &wanted)
             .unwrap_or_else(|e| panic!("{e}"));
+        let (whole, _) = bench(1.0);
+        let last = at_last_landing(&whole, &key);
         for (o, off) in pairs {
             let (a, _) = gpu(&h, &mut pipes, o, &slots, &key, params());
             let (b, _) = gpu(&h, &mut pipes, off, &slots, &key, params());
             check_shadow_changes_nothing(&a, &b, slots.len());
+            let (a, _) = gpu(&h, &mut pipes, o, &last, &key, params());
+            let (b, _) = gpu(&h, &mut pipes, off, &last, &key, params());
+            check_reaches_the_horizon(&a, &b, last.len());
         }
     }
+
+    /// `slots` with every record's stop at the last landing: a march that is not shortened.
+    fn at_last_landing(slots: &Slots, key: &MarchKey) -> Slots {
+        let landings = survey_uniforms(key, 1)
+            .unwrap_or_else(|e| panic!("{e}"))
+            .landings();
+        let mut s = slots.clone();
+        for i in 0..s.len() {
+            s.records[(i + 1) * record_words() - 1] = landings;
+        }
+        s
+    }
+
+    /// A record stopped at the last landing reaches the horizon with the shadow on as with it off: no sample the
+    /// shadow-off march labels `bounded` is `running` with the shadow on, and at least one is `bounded`. The two marches
+    /// are the wrapper's and the loop's, so only the label is compared, not the words.
+    fn check_reaches_the_horizon(on: &[u32], off: &[u32], n: usize) {
+        use kernel::payload::{STATE_BOUNDED, STATE_RUNNING};
+        let mut bounded = 0;
+        for i in 0..n {
+            let (a, b) = (
+                sd_state(load_state(on, i * state_words()).packed_a),
+                sd_state(load_state(off, i * state_words()).packed_a),
+            );
+            if b == STATE_BOUNDED {
+                bounded += 1;
+                assert_ne!(
+                    a, STATE_RUNNING,
+                    "sample {i}: the shadow-on march stopped at the last landing reads running"
+                );
+            }
+        }
+        assert!(bounded > 0, "no sample reached the horizon bounded");
+    }
+
+    negative_control!(
+        survey_variants_gpu_shadow_last_landing,
+        "the shadow-on lane relabelled by its stop in landings against the horizon in ticks",
+        expected = "reads running",
+        {
+            let (whole, key) = bench(1.0);
+            let last = at_last_landing(&whole, &key);
+            let u = survey_uniforms(&key, last.len() as u32).unwrap_or_else(|e| panic!("{e}"));
+            let all = SurveyVariant::all();
+            let on = *all.iter().find(|v| v.ftle).expect("a shadow-on variant");
+            let off = SurveyVariant::new(on.integrator, false).expect("compiled");
+            let mut a = cpu(on, &last, &key, &u);
+            let landings = u.landings();
+            for i in 0..last.len() {
+                let mut s = load_state(&a, i * state_words());
+                if landings < key.loop_values.horizon_steps
+                    && sd_state(s.packed_a) == kernel::payload::STATE_BOUNDED
+                {
+                    s.packed_a =
+                        kernel::payload::set_state(s.packed_a, kernel::payload::STATE_RUNNING);
+                    kernel::stage::survey::store_state(&mut a, i * state_words(), &s);
+                }
+            }
+            check_reaches_the_horizon(&a, &cpu(off, &last, &key, &u), last.len());
+        }
+    );
 
     negative_control!(
         survey_variants_gpu_shadow_changes_nothing,
@@ -1189,8 +1285,8 @@ mod survey_variants_gpu {
         expected = "the shadow changed the sample",
         {
             let (slots, key) = bench(1.0);
-            let u = survey_uniforms(&key, slots.len() as u32, 0).unwrap_or_else(|e| panic!("{e}"));
-            // One macro-step, so two occupants' states differ.
+            let u = survey_uniforms(&key, slots.len() as u32).unwrap_or_else(|e| panic!("{e}"));
+            // One landing, so two occupants' states differ.
             let mut one = slots.clone();
             for i in 0..one.len() {
                 one.records[(i + 1) * record_words() - 1] = 1;
@@ -1222,8 +1318,9 @@ mod survey_variants_gpu {
             .collect()
     }
 
-    /// The macro-step the stopped run's records stop at.
-    const STOPPED_AT: u32 = 3;
+    /// The landing the stopped run's records stop at: the first, the shortest stop a record holds, so every pair's
+    /// stopped run fits one dispatch's budget.
+    const STOPPED_AT: u32 = 1;
     /// Times the largest one-ulp change of a pair's own lane: a pair's GPU–CPU bound.
     const BOUND_MARGIN: f32 = 4.0;
     /// The least bound: ten times the largest GPU–CPU difference the default survey showed on these fixtures (6e-8 to
@@ -1234,7 +1331,7 @@ mod survey_variants_gpu {
     const SENSITIVITY_CEILING: f32 = 1e-3;
 
     /// One quad: the figure-eight and the hierarchical triple in its first two lanes, the figure-eight again in the rest,
-    /// each marched to the horizon of `T = 1`, or stopped at macro-step `stop`.
+    /// each marched to the horizon of `T = 1`, or stopped at landing `stop`.
     fn fixture_slots(stop: Option<u32>) -> (Slots, MarchKey) {
         let key = uniforms(1.0).unwrap_or_else(|e| panic!("{e}"));
         let g = FlatGrid::new(0);
@@ -1271,17 +1368,10 @@ mod survey_variants_gpu {
                 slots.push(&moved, None, key.radius, k_stop);
             }
         }
-        let u = survey_uniforms(&key, slots.len() as u32, 0).unwrap_or_else(|e| panic!("{e}"));
-        let mut states = slots.states.clone();
-        for i in 0..slots.len() as u32 {
-            lane(
-                i,
-                &u,
-                &key.loop_values.thresholds,
-                &slots.records,
-                &mut states,
-            );
-        }
+        let u = survey_uniforms(&key, slots.len() as u32).unwrap_or_else(|e| panic!("{e}"));
+        let states = cpu_rounds(lane, &u, &key.loop_values.thresholds, &slots, |_, _| true)
+            .0
+            .states;
         std::array::from_fn(|f| {
             let base = load_state(&states, f * 13 * state_words());
             let mut worst = 0f32;
@@ -1380,7 +1470,7 @@ mod survey_variants_gpu {
     fn check_ceiling(v: SurveyVariant, bounds: [Option<f32>; 2]) {
         assert!(
             bounds.iter().flatten().next().is_some(),
-            "{:?}: no fixture has a bound at macro-step {STOPPED_AT}: {bounds:?}",
+            "{:?}: no fixture has a bound at landing {STOPPED_AT}: {bounds:?}",
             v.integrator
         );
     }
@@ -1389,7 +1479,7 @@ mod survey_variants_gpu {
     fn check_compared(compared: usize, what: &str) {
         assert!(
             compared > 0,
-            "{what}: no fixture was compared as numbers at macro-step {STOPPED_AT}"
+            "{what}: no fixture was compared as numbers at landing {STOPPED_AT}"
         );
     }
 
@@ -1402,7 +1492,7 @@ mod survey_variants_gpu {
         let lane = plain_lane(v.integrator).expect("a lane");
         let bounds = sensitivity(lane, stop).map(bound_of);
         let (slots, key) = fixture_slots(stop);
-        let u = survey_uniforms(&key, slots.len() as u32, 0).unwrap_or_else(|e| panic!("{e}"));
+        let u = survey_uniforms(&key, slots.len() as u32).unwrap_or_else(|e| panic!("{e}"));
         let states = cpu(v, &slots, &key, &u);
         if stop.is_some() {
             check_ceiling(v, bounds);
@@ -1415,25 +1505,32 @@ mod survey_variants_gpu {
     /// test dispatch, however slow the card, may approach it.
     const DISPATCH_BUDGET: u32 = engine::field::CHUNK_SUBSTEPS;
 
-    /// What the two fixtures' marches to the horizon cost on `variant`'s CPU lane: per fixture, the macro-steps it
-    /// completed and the substeps it took (a march that ran out of its step budget reports the budget it spent).
+    /// What the two fixtures' marches to the horizon cost on `variant`'s CPU lane: per fixture, the landings it
+    /// completed and the steps it took (a march that ran out of its step budget reports the budget it spent).
     fn horizon_cost(variant: SurveyVariant) -> [(u32, u32); 2] {
         let key = uniforms(1.0).unwrap_or_else(|e| panic!("{e}"));
         let mut slots = Slots::with_capacity(2);
         for (_, ic) in &super::fixtures()[..2] {
             slots.push(ic, None, key.radius, key.loop_values.horizon_steps);
         }
-        let u = survey_uniforms(&key, 2, 0).unwrap_or_else(|e| panic!("{e}"));
+        let u = survey_uniforms(&key, 2).unwrap_or_else(|e| panic!("{e}"));
         let states = cpu(variant, &slots, &key, &u);
+        let ticks = kernel::driver::ticks::Ticks::new(
+            kernel::regularisation::sync::delta_sync::<f32>(),
+            key.loop_values.dt_macro,
+        );
         std::array::from_fn(|i| {
             let s = load_state(&states, i * state_words());
-            (kernel::payload::tm_t_end_step(s.times), s.total_substeps)
+            (
+                ticks.landings(kernel::payload::tm_t_end_step(s.times)),
+                s.total_substeps,
+            )
         })
     }
 
     /// The substeps a dispatch of the fixtures stopped at `stop` (`None`: the horizon) takes on the worse fixture, from
     /// the march to the horizon. A running march reports no substep count, so the cost is taken as even over the
-    /// macro-steps the march completed. Don't read the count off a stopped CPU run: it is 0 until the march ends.
+    /// landings the march completed. Don't read the count off a stopped CPU run: it is 0 until the march ends.
     fn projected_work(cost: [(u32, u32); 2], stop: Option<u32>) -> u32 {
         cost.into_iter()
             .map(|(done, work)| match stop {
@@ -1446,8 +1543,8 @@ mod survey_variants_gpu {
             .unwrap_or(0)
     }
 
-    /// The macro-step the horizon run of `variant` stops at: `None` where the whole march fits in
-    /// [`DISPATCH_BUDGET`], else the deepest macro-step at which it still does. A pair that spends its whole step
+    /// The landing the horizon run of `variant` stops at: `None` where the whole march fits in [`DISPATCH_BUDGET`], else
+    /// the deepest landing at which it still does. A pair that spends its whole step
     /// budget (100 000 substeps) is cut here, where it would otherwise hold one thread for six chunks.
     fn horizon_stop(variant: SurveyVariant) -> Option<u32> {
         let cost = horizon_cost(variant);
@@ -1545,7 +1642,7 @@ mod survey_variants_gpu {
     /// The frame `Survey::marching` dispatches is the pair's entry's, word for word.
     #[test]
     fn survey_variants_regularised_gpu_production_path() {
-        use engine::flat_grid::{Step, Survey, SurveyPipelines};
+        use engine::flat_grid::{Survey, SurveyPipelines};
         let h = GpuHarness::new().unwrap_or_else(|e| panic!("{e}"));
         let pair = engine::contract::sim_config::Integrator {
             regularisation: Regularisation::LogH,
@@ -1567,25 +1664,17 @@ mod survey_variants_gpu {
             .map(|s| s.marching(pair))
             .unwrap_or_else(|e| panic!("{e}"));
         survey
-            .run_steps(
-                h.device(),
-                h.queue(),
-                &p,
-                &[Step::Survey {
-                    copy_index: 0,
-                    workgroups: 1,
-                }],
-            )
+            .march(h.device(), h.queue(), &p)
             .unwrap_or_else(|e| panic!("{e}"));
         let by_survey = survey
             .states(h.device(), h.queue())
             .unwrap_or_else(|e| panic!("{e}"));
         check_same_words(&by_survey, &by_table);
-        // Only the pair's own entry was created: the survey step needs nothing else.
+        // The pair's own entry and the list's three passes: the march needs nothing else.
         assert_eq!(
             p.created(),
-            1,
-            "the survey created more than the pair's entry"
+            4,
+            "the march created more than the pair's entry and the list's passes"
         );
     }
 
@@ -1611,7 +1700,7 @@ mod survey_variants_gpu {
     /// pairs' fresh states differ, so the comparison tells a restart from a reuse).
     #[test]
     fn survey_variants_integrator_change_restarts() {
-        use engine::flat_grid::{Step, Survey, SurveyPipelines};
+        use engine::flat_grid::{Survey, SurveyPipelines};
         let h = GpuHarness::new().unwrap_or_else(|e| panic!("{e}"));
         let (slots, key) = fixture_slots(None);
         let [a, b] = restart_pairs();
@@ -1622,16 +1711,8 @@ mod survey_variants_gpu {
         let p = SurveyPipelines::new(h.device(), &base, modules(), FastMath::default())
             .unwrap_or_else(|e| panic!("{e}"));
         let run = |s: &Survey| {
-            s.run_steps(
-                h.device(),
-                h.queue(),
-                &p,
-                &[Step::Survey {
-                    copy_index: 0,
-                    workgroups: 1,
-                }],
-            )
-            .unwrap_or_else(|e| panic!("{e}"));
+            s.march(h.device(), h.queue(), &p)
+                .unwrap_or_else(|e| panic!("{e}"));
             s.states(h.device(), h.queue())
                 .unwrap_or_else(|e| panic!("{e}"))
         };
@@ -1661,22 +1742,18 @@ mod survey_variants_gpu {
             // `lane` over `slots` on top of `states`, as the lane's dispatch does: a slot already finished is left as it is.
             fn host_run(
                 lane: kernel::stage::survey_variants::PlainLane,
-                mut states: Vec<u32>,
+                states: Vec<u32>,
                 slots: &Slots,
                 key: &MarchKey,
             ) -> Vec<u32> {
-                let u =
-                    survey_uniforms(key, slots.len() as u32, 0).unwrap_or_else(|e| panic!("{e}"));
-                for i in 0..slots.len() as u32 {
-                    lane(
-                        i,
-                        &u,
-                        &key.loop_values.thresholds,
-                        &slots.records,
-                        &mut states,
-                    );
-                }
-                states
+                let u = survey_uniforms(key, slots.len() as u32).unwrap_or_else(|e| panic!("{e}"));
+                let on_top = Slots {
+                    records: slots.records.clone(),
+                    states,
+                };
+                cpu_rounds(lane, &u, &key.loop_values.thresholds, &on_top, |_, _| true)
+                    .0
+                    .states
             }
             let (slots, key) = fixture_slots(None);
             let [a, b] = restart_pairs();
@@ -1714,7 +1791,7 @@ mod survey_variants_gpu {
     negative_control!(
         survey_variants_pair_bounds,
         "a pair that amplifies a one-ulp change past the ceiling at the stopped run",
-        expected = "no fixture has a bound at macro-step",
+        expected = "no fixture has a bound at landing",
         {
             check_ceiling(
                 regularised()[0],
@@ -1729,7 +1806,7 @@ mod survey_variants_gpu {
         expected = "is off the CPU's",
         {
             let (slots, key) = fixture_slots(None);
-            let u = survey_uniforms(&key, slots.len() as u32, 0).unwrap_or_else(|e| panic!("{e}"));
+            let u = survey_uniforms(&key, slots.len() as u32).unwrap_or_else(|e| panic!("{e}"));
             let rk4 = |regularisation| {
                 SurveyVariant::new(
                     engine::contract::sim_config::Integrator {
@@ -1757,7 +1834,7 @@ mod survey_variants_gpu {
         {
             let v = regularised()[0];
             let (slots, key) = fixture_slots(None);
-            let u = survey_uniforms(&key, slots.len() as u32, 0).unwrap_or_else(|e| panic!("{e}"));
+            let u = survey_uniforms(&key, slots.len() as u32).unwrap_or_else(|e| panic!("{e}"));
             let cpu_states = cpu(v, &slots, &key, &u);
             let mut moved = cpu_states.clone();
             let mut s = load_state(&moved, 0);
@@ -1780,7 +1857,7 @@ mod survey_variants_gpu {
         {
             let v = regularised()[0];
             let (slots, key) = fixture_slots(Some(STOPPED_AT));
-            let u = survey_uniforms(&key, slots.len() as u32, 0).unwrap_or_else(|e| panic!("{e}"));
+            let u = survey_uniforms(&key, slots.len() as u32).unwrap_or_else(|e| panic!("{e}"));
             let states = cpu(v, &slots, &key, &u);
             let (_, compared) = check_regularised(&states, &states, "no bounds", [None; 2], true);
             check_compared(compared, "no bounds");
@@ -1793,7 +1870,7 @@ mod survey_variants_gpu {
         expected = "are not the pair's entry's",
         {
             let (slots, key) = fixture_slots(None);
-            let u = survey_uniforms(&key, slots.len() as u32, 0).unwrap_or_else(|e| panic!("{e}"));
+            let u = survey_uniforms(&key, slots.len() as u32).unwrap_or_else(|e| panic!("{e}"));
             let at = |regularisation| {
                 SurveyVariant::new(
                     engine::contract::sim_config::Integrator {

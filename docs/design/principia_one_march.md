@@ -2,8 +2,9 @@
 
 **Built:** the pins; run-time `Δ_sync` and `η` for the regularised marches, with `Δ_ref` in Heggie's and logH's step
 rule; the regulariser skeleton and the one loop in the kernel beside the wrapper (`driver/march.rs`,
-`regularisation/interval.rs`). The GPU entries on the loop and the wrapper's removal are still to come; until then
-the app marches through the wrapper described under "Why one march".
+`regularisation/interval.rs`); the GPU survey on the loop, one entry per pair module, chunked at landings, with the
+live-slot list and the settled count built on the GPU (`stage/survey.rs`, `engine::flat_grid`). The CPU field and the
+FTLE entries still march through the wrapper described under "Why one march"; its removal is still to come.
 
 Every trajectory, on the CPU and the GPU, for every regulariser × stepper pair, is marched by one loop. The
 regulariser owns time and lands on a fixed sync grid; the stepper takes one step; the loop counts landings. The

@@ -406,10 +406,10 @@ negative_control!(
     }
 );
 
-/// The survey's entries in the base module, 4 of them (`survey`, `survey_word`, `survey_chunk`, `resolve`), are in `survey`
-/// alone: the production module holds none, and no variant's entry is in the base module (each has a module of its own,
-/// `build_kernel_variant_modules_hold_one_entry_each`).
-const SURVEY_ENTRY_COUNT: usize = 4;
+/// The survey's entries in the base module, 5 of them (the default pair's march, the list's count, scan and scatter, and
+/// `resolve`), are in `survey` alone: the production module holds none, and no other pair's entry is in the base module
+/// (each has a module of its own, `build_kernel_variant_modules_hold_one_entry_each`).
+const SURVEY_ENTRY_COUNT: usize = 5;
 
 fn check_survey_parted(production: &str, survey: &str) {
     let entry = format!("fn {SURVEY_ENTRIES}");
@@ -1308,7 +1308,8 @@ fn check_module_table(builds: &[engine::variants::ModuleBuild]) {
 #[test]
 fn build_kernel_builds_every_variant_feature_of_the_kernel() {
     check_module_table(&engine::variants::module_builds());
-    assert_eq!(engine::variants::module_builds().len(), 19);
+    // The 19 pair and shadow modules, and the stripped measurement's.
+    assert_eq!(engine::variants::module_builds().len(), 20);
 }
 
 negative_control!(
@@ -1335,12 +1336,21 @@ fn check_one_module_per_variant(modules: usize) {
 
 #[test]
 fn build_kernel_builds_one_module_per_integrator_variant() {
-    check_one_module_per_variant(engine::variants::module_builds().len());
+    check_one_module_per_variant(variant_modules());
+}
+
+/// The modules built for an integrator variant: every module but the stripped measurement's, which the app never loads.
+fn variant_modules() -> usize {
+    let stripped = engine::variants::stripped_build().feature;
+    engine::variants::module_builds()
+        .iter()
+        .filter(|b| b.feature != stripped)
+        .count()
 }
 
 negative_control!(
     build_kernel_builds_one_module_per_integrator_variant,
     "a module built for each of three charts as well",
     expected = "a module is built for something that is not an integrator variant",
-    check_one_module_per_variant(engine::variants::module_builds().len() * 3)
+    check_one_module_per_variant(variant_modules() * 3)
 );

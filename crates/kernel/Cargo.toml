@@ -67,6 +67,7 @@ variant_logh_kdk_plain = []
 variant_logh_yoshida4_plain = []
 variant_logh_yoshida6_plain = []
 variant_logh_rk4_plain = []
+variant_stripped_heggie_rk4 = []
 
 # proc-macro2 is the compile-discipline lint's for its `span-locations` feature alone, which no source names.
 [package.metadata.cargo-machete]

@@ -4,8 +4,7 @@
 //!
 //! **What it times.** A grid of quads whose samples are a perturbed figure-eight, each its own start (a spread of
 //! outcomes: bounded, collision, escape), marched by `Survey::run_chunked` at the register's chunk and at a quarter and
-//! four times it. Each round is one submission waited on, as the chunked march submits it, so a round's wall time is
-//! what a watchdog sees. The slowest round of each size is the number to set against the device's limit: the bound is
+//! four times it. A chunk ends at the first landing past its bound, so a round's wall time is what a watchdog sees. The slowest round of each size is the number to set against the device's limit: the bound is
 //! right where the slowest round at the register's chunk sits well under it.
 
 use std::path::Path;
@@ -14,7 +13,7 @@ use std::time::Instant;
 use engine::contract::fast_math::FastMath;
 use engine::field::CHUNK_SUBSTEPS;
 use engine::first_slice::{narrow, uniforms};
-use engine::flat_grid::{FlatGrid, Slots, Survey, SurveyPipelines};
+use engine::flat_grid::{Chunk, FlatGrid, Slots, Survey, SurveyPipelines};
 use validation::gpu::GpuHarness;
 
 /// The grid's depth: `4^depth` quads of 64 samples.
@@ -36,9 +35,6 @@ fn main() -> Result<(), String> {
         FastMath::default(),
     )
     .map_err(|e| e.to_string())?;
-    if !pipelines.chunked() {
-        return Err("the kernel's survey module has no chunked entry".into());
-    }
     let key = uniforms(T).map_err(|e| e.to_string())?;
     let (horizon, n_max) = (key.loop_values.horizon_steps, key.loop_values.n_max);
     let grid = FlatGrid::new(DEPTH);
@@ -58,15 +54,13 @@ fn main() -> Result<(), String> {
         ("the bound", CHUNK_SUBSTEPS),
         ("four times the bound", CHUNK_SUBSTEPS * 4),
     ] {
-        let mut survey =
+        let survey =
             Survey::new(h.device(), &grid, &key, 0, &slots, false).map_err(|e| e.to_string())?;
-        survey
-            .enable_chunking(h.device(), work)
-            .map_err(|e| e.to_string())?;
+        let chunk = Chunk::work(work).map_err(|e| e.to_string())?;
         let mut round = Instant::now();
         let mut ms = Vec::new();
         survey
-            .run_chunked(h.device(), h.queue(), &pipelines, |_| {
+            .run_chunked(h.device(), h.queue(), &pipelines, chunk, |_, _| {
                 ms.push(round.elapsed().as_secs_f64() * 1000.0);
                 round = Instant::now();
                 true

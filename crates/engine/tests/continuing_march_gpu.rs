@@ -4,16 +4,16 @@
 //! on any other backend these tests print that they skipped; no CI job runs them.
 //!
 //! **The criteria, fixed before the run:**
-//! - `regularised_march_returns`: a quad of figure-eights at `T = 1`, stop index 1000, marched by Heggie × KDK,
-//!   Aarseth–Zare × RK4 and logH × RK4: the dispatch returns within 120 s, and every lane ends at `t_end_step` 1000
-//!   with the CPU lane's label and exactly the CPU lane's `total_substeps`.
+//! - `regularised_march_returns`: a quad of figure-eights at `T = 1`, to the horizon's landing 8 (tick 1000), marched
+//!   by Heggie × KDK, Aarseth–Zare × RK4 and logH × RK4: the march returns within 120 s, and every lane ends at
+//!   `t_end_step` 1000 with the CPU lane's label and exactly the CPU lane's `total_substeps`.
 //! - `inertia_accumulates`: a hierarchical triple whose third body, off the centre of mass, flies outward, marched by
 //!   none × RK4 to the same stop: every lane's stored `I_max` level, a ratio of two moments of inertia, is the CPU
 //!   lane's, and so are its label and `t_end_step`. A moment of inertia that lost its last body's term would store
 //!   another level: the test first checks, on the CPU, that it does for this start.
 //!
-//! **Controls**, on the CPU so that they fail on every backend: the CPU lanes stopped at half the stop index taken as
-//! the words under test, and the CPU lanes with the level of the inertia without the third body's term.
+//! **Controls**, on the CPU so that they fail on every backend: the CPU lanes stopped at landing 4 taken as the words
+//! under test, and the CPU lanes with the level of the inertia without the third body's term.
 
 use std::path::{Path, PathBuf};
 use std::sync::{mpsc, OnceLock};
@@ -22,7 +22,7 @@ use std::time::{Duration, Instant};
 use engine::contract::fast_math::FastMath;
 use engine::contract::sim_config::{Integrator, Regularisation, Stepper};
 use engine::first_slice::{narrow, uniforms, MarchKey};
-use engine::flat_grid::{survey_uniforms, FlatGrid, Slots, Survey, SurveyPipelines};
+use engine::flat_grid::{cpu_rounds, survey_uniforms, FlatGrid, Slots, Survey, SurveyPipelines};
 use engine::variants::plain_lane;
 use kernel::chazy::{i_max_code, inertia};
 use kernel::decode::Ic;
@@ -31,7 +31,12 @@ use kernel::stage::survey::{load_state, state_words};
 use validation::gpu::GpuHarness;
 use validation::negative_control;
 
+/// The horizon's tick at `T = 1`: landing 8 of `Δ_sync = 1/8` at a tick of 0.001.
 const STOP: u32 = 1000;
+
+/// Halfway, in landings.
+#[cfg(feature = "controls")]
+const HALF: u32 = 4;
 const WATCHDOG: Duration = Duration::from_secs(120);
 
 fn root() -> PathBuf {
@@ -124,18 +129,10 @@ fn cpu(integrator: Integrator, slots: &Slots, ic: &Ic<f32>, stop: u32) -> Vec<u3
     } else {
         quad(ic, stop)
     };
-    let u = survey_uniforms(&k, slots.len() as u32, 0).unwrap_or_else(|e| panic!("{e}"));
-    let mut states = slots.states.clone();
-    for i in 0..slots.len() as u32 {
-        lane(
-            i,
-            &u,
-            &k.loop_values.thresholds,
-            &slots.records,
-            &mut states,
-        );
-    }
-    states
+    let u = survey_uniforms(&k, slots.len() as u32).unwrap_or_else(|e| panic!("{e}"));
+    cpu_rounds(lane, &u, &k.loop_values.thresholds, &slots, |_, _| true)
+        .0
+        .states
 }
 
 fn lanes(words: &[u32]) -> Vec<SimStateBase> {
@@ -201,9 +198,9 @@ fn regularised_march_returns() {
 
 negative_control!(
     regularised_march_returns,
-    "the CPU lanes stopped at half the stop index as the words under test",
+    "the CPU lanes stopped at landing 4 as the words under test",
     expected = "differ from the CPU's",
-    check_regularised(|integrator, slots, ic| Some(cpu(integrator, &slots, ic, STOP / 2)))
+    check_regularised(|integrator, slots, ic| Some(cpu(integrator, &slots, ic, HALF)))
 );
 
 /// A hierarchical triple, `m = (0.45, 0.45, 0.1)`: a binary of separation 0.2 and the third body at distance 1 from

@@ -312,6 +312,46 @@ validation::negative_control!(
     })
 );
 
+/// Every function of [`PRECISE_FORMS`], on a scalar and on a vector.
+const MATH: &str = r"
+@group(0) @binding(0) var<storage, read_write> out: array<f32>;
+@compute @workgroup_size(1)
+fn math(@builtin(global_invocation_id) id: vec3<u32>) {
+    let x = out[id.x];
+    let v = vec2<f32>(x, 0.5);
+    out[id.x] = sqrt(x) + inverseSqrt(x) + exp(x) + exp2(x) + log(x) + log2(x) + pow(x, 0.5) + sin(x) + cos(x) + tan(x)
+        + asin(x) + acos(x) + atan(x) + atan2(x, 0.5) + sinh(x) + cosh(x) + tanh(x) + asinh(x) + acosh(x) + atanh(x)
+        + length(v) + distance(v, v) + normalize(v).x + sqrt(v).y;
+}
+";
+
+/// Each standard-library function with a fast and a precise form is called in its precise form, and none in the form
+/// the compile's fast-math default picks.
+fn check_precise(translate: Translate) {
+    let (msl, _) = translate(MATH, "math").expect("MATH is not translated");
+    for name in PRECISE_FORMS {
+        assert!(
+            msl.contains(&format!("metal::precise::{name}("))
+                && !msl.contains(&format!("metal::{name}(")),
+            "`{name}` is not called in its precise form:\n{msl}"
+        );
+    }
+}
+
+#[test]
+fn compute_entry_msl_precise_functions() {
+    check_precise(translate);
+}
+
+validation::negative_control!(
+    compute_entry_msl_precise_functions,
+    "MSL as naga writes it, the library's functions unqualified",
+    expected = "is not called in its precise form",
+    check_precise(|wgsl, entry| {
+        translate(wgsl, entry).map(|(msl, name)| (msl.replace("metal::precise::", "metal::"), name))
+    })
+);
+
 /// The passthrough's module descriptor under test, or a control's broken one.
 type Describe = for<'a> fn(&'a str, String, &'a str, [u32; 3]) -> PassthroughDescriptor<'a>;
 

@@ -1,34 +1,33 @@
-//! The survey entry: deep zoom's layer 0 on the GPU (deep_zoom §3; systems_architecture §5.5). A flat grid of equal
-//! quads covers the view, each quad dispatched as one workgroup of `N² = 64` threads (`N = 8`), one thread per texel,
-//! so lane `l` of workgroup `q` is sample `64·q + l` of the copy, the quad's texels row by row.
+//! The survey: deep zoom's layer 0 on the GPU (deep_zoom §3; systems_architecture §5.5), marched by the one loop
+//! (`crate::driver::march`), chunked at landings. Each pair module has one march entry ([`super::survey_variants`]);
+//! this module holds what they share: the slot layouts, the uniform, the chunk's march ([`march_chunk`]), the lane
+//! ([`pair_lane`]), the live-slot list's three passes and the resolve pass.
 //!
 //! **Records in, never a decode** (lowering Part 3, "The record and table contract"). Each sample's starting state is
-//! its record, `(m, r, p)` formed on the CPU in f64 and narrowed once, followed by its stop index `k_stop`
+//! its record, `(m, r, p)` formed on the CPU in f64 and narrowed once, followed by its stop index `k_stop` in landings
 //! ([`record_words`]). The entry reads the record and integrates it; nothing here maps a window point, evaluates a
 //! chart or decodes, and `tests/discipline_lint.rs` holds the entry's call graph to that.
 //!
-//! **One copy per dispatch** (systems_architecture §5.5). The `SimState` buffer holds every copy, copy-major: slot
-//! `copy_index·samples + i`. `copy_index` is a uniform ([`SurveyUniforms::slice`]); the entry has no loop over copies,
-//! and the host dispatches it once per copy. [`resolve`] runs after the copies, the only writer of the quad's
-//! `QuadReduction`.
+//! **Slots** (systems_architecture §5.5). The `SimState` buffer holds every copy, copy-major, and a slot is a global
+//! index into it: lane `l` of a workgroup marches the slot the live-slot list gives it. Beside each slot, keyed by the
+//! same index: the record, the word, and the mark ([`mark_words`]), which holds the carried regularised state and the
+//! loop's [`Mark`], what the next chunk starts from. State never moves between slots.
 //!
-//! **In place** (scheduler_contract Part 1). The march writes each sample's own slot of the `SimState` buffer; there is
-//! no second `SimState` buffer. A slot the latch calls finished (`crate::driver::terminal::finished`) is not touched,
-//! so a `sim_failed`, `decode_failed` or `collision` sample, or one `bounded` at the horizon, is never marched again.
-//! The host writes every slot before the first dispatch: [`fresh`] for a sample to march, the decode's failed state for
-//! one whose decode failed, so the kernel reads no decode tag. The plan is unclear here (the march is in place and
-//! re-dispatch is gated); chose to march an unfinished slot from its record to `k_stop` on each dispatch of the
-//! unchunked entries, because resuming Heggie without its carried state re-registers (pitfalls §4). A march cut
-//! across dispatches is [`survey_chunk`]'s, which keeps the carried state in a buffer of its own.
+//! **Chunks end at landings.** A dispatch marches each listed slot from the landing its last chunk stopped on, for at
+//! most the uniform's intervals and until its work bound in steps is passed, tested at landings. "Whole" is the
+//! unbounded chunk. Concatenated, the chunks are the whole march word for word ([`march_chunk`]).
 //!
-//! **The word buffer** is its own binding, bound only by [`survey_word`]: the same march through
-//! `integrate_word_owned_to`, crossing detection at every accepted substep, the sample's word kept in a local ([`OneWord`])
-//! and stored at its slot when the march ends. [`survey`] binds no word buffer and its `SimState` words are the
-//! same.
+//! **The live-slot list and the settled count on the GPU** ([`count_lane`], [`scan_lane`], [`scatter_lane`]). After a
+//! round, the slots still to march are listed by three passes over blocks of 64 slots: each block counts its live
+//! slots, one thread turns the counts into offsets per tile, and each block writes its slots' indices at its offset.
+//! The list is in slot order, so lanes of one SIMD group hold neighbouring samples. The host reads the total, one word,
+//! never the slots. The list's layout ([`list_header`], [`segment_words`]): a header whose word 0 is the total, then one
+//! segment per tile, each 64-word aligned so a tile's dispatch binds its own: the indirect dispatch's three words, the
+//! tile's count, then its slots.
 //!
-//! **No workgroup memory**: nothing here is shared between lanes. The passthrough path that compiles Metal's compute
-//! with fast-math off gives workgroup memory no length (`engine::compute`), so declaring any would refuse the
-//! pipeline there.
+//! **No workgroup memory and no atomics**: nothing here is shared between lanes. The passthrough path that compiles
+//! Metal's compute with fast-math off gives workgroup memory no length (`engine::compute`), so declaring any would refuse
+//! the pipeline there; the scan's one thread does what a shared prefix sum would.
 //!
 //! **The occupant** is the default, Heggie × RK4 under Eq. 22, at [`FieldValues`], the values the CPU field marches
 //! with.
@@ -38,17 +37,17 @@ use spirv_std::spirv;
 
 use crate::decode::Ic;
 use crate::detect::collision::CollisionRadius;
-use crate::driver::advance::Advance;
-use crate::driver::cadence::WrapperCadence;
+use crate::driver::advance::Cadence;
+use crate::driver::cadence::{WordCadence, WrapperCadence};
 use crate::driver::carried::Carried;
+use crate::driver::march::{march_from, LoopUniforms, Mark, Pair, Start};
 use crate::driver::substep::NsubThresholds;
 use crate::driver::terminal::finished;
-use crate::driver::wrapper::{
-    integrate_detecting_to, integrate_owned_for_work, integrate_resumed_owned_work,
-    integrate_word_owned_to, monitored, WrapperUniforms,
-};
+use crate::driver::ticks::Ticks;
+use crate::driver::wrapper::monitored;
+use crate::generated::constants::DISPATCH_CHUNK_SUBSTEPS;
 use crate::payload::{
-    half, pack_times, set_d_min_unset, set_dmin_pair, set_state, tm_t_end_step, SimStateBase,
+    fgw_pack, half, pack_times, set_d_min_unset, set_dmin_pair, set_state, SimStateBase,
     SD_DMIN_PAIR_SENTINEL, SIM_STATE_BASE_SIZE, STATE_RUNNING,
 };
 use crate::regularisation::az::{AzConfig, AzParams, AzReal};
@@ -134,51 +133,99 @@ impl LhConfig for FieldLogH {
 /// The survey's occupant: Heggie × RK4 under Eq. 22 at [`FieldValues`].
 pub type SurveyOccupant = DefaultOccupant<FieldValues>;
 
-/// The survey's per-dispatch uniform, two 16-byte rows of words.
+/// The survey's per-dispatch uniform, four 16-byte rows of words: the loop's values, the collision threshold, the stop
+/// option, the slots and the chunk.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 #[repr(C)]
 pub struct SurveyUniforms {
-    /// `x`: `dt_macro`'s f32 bits; `y`: `horizon_steps`; `z`: `N_max`; `w`: the stop option, 1 on and 0 off.
+    /// `x`: the tick `τ`'s f32 bits; `y`: the landings to the horizon; `z`: `N_max`; `w`: the stop option, 1 on and 0
+    /// off.
     pub key: UVec4,
-    /// `x`: the samples in one copy, `64 ×` the quads; `y`: `copy_index`; `z`: `r_coll²`'s f32 bits; `w`: its root's.
+    /// `x`: the slots, every copy's; `y`: the horizon's tick, the last landing's; `z`: `r_coll²`'s f32 bits; `w`: its
+    /// root's.
     pub slice: UVec4,
+    /// `x`: the intervals a chunk takes at most; `y`: its work bound in steps, tested at landings; `z`: 1 where the word
+    /// is marched; `w`: the slots of a tile, a multiple of 64.
+    pub chunk: UVec4,
+    /// `x`: `Δ_sync`'s f32 bits; `y`: `η`'s; `z`: `dt_step`'s; `w`: `none`'s blocks per interval, `M`.
+    pub sync: UVec4,
 }
 
 impl SurveyUniforms {
-    /// The uniform of the loop values `loop_values` (their thresholds bound apart), the collision threshold `radius`,
-    /// the stop option, `samples` per copy and the copy `copy_index`.
+    /// The uniform of the loop values `values` (their thresholds bound apart), the collision threshold `radius`, the
+    /// stop option and `slots` slots in tiles of `tile`: the whole march in one chunk, the word not marched.
     #[inline]
     pub fn new(
-        loop_values: &WrapperUniforms<f32>,
+        values: &LoopUniforms<f32>,
         radius: CollisionRadius,
         stop_on_escape: bool,
-        samples: u32,
-        copy_index: u32,
+        slots: u32,
+        tile: u32,
     ) -> Self {
+        let horizon = Ticks::new(values.delta_sync, values.tick).landing(values.landings);
         SurveyUniforms {
             key: UVec4::new(
-                loop_values.dt_macro.to_bits(),
-                loop_values.horizon_steps,
-                loop_values.n_max,
+                values.tick.to_bits(),
+                values.landings,
+                values.n_max,
                 u32::from(stop_on_escape),
             ),
             slice: UVec4::new(
-                samples,
-                copy_index,
+                slots,
+                horizon,
                 radius.squared().to_bits(),
                 radius.root().to_bits(),
             ),
+            chunk: UVec4::new(u32::MAX, u32::MAX, 0, tile),
+            sync: UVec4::new(
+                values.delta_sync.to_bits(),
+                values.eta.to_bits(),
+                values.dt_step.to_bits(),
+                values.blocks,
+            ),
+        }
+    }
+
+    /// With chunks of at most `intervals` intervals, each ended at the first landing past `work` steps.
+    #[inline]
+    pub fn chunked(self, intervals: u32, work: u32) -> Self {
+        SurveyUniforms {
+            chunk: UVec4::new(intervals, work, self.chunk.z, self.chunk.w),
+            ..self
+        }
+    }
+
+    /// In tiles of `tile` slots, a positive multiple of 64.
+    #[inline]
+    pub fn tiled(self, tile: u32) -> Self {
+        SurveyUniforms {
+            chunk: UVec4::new(self.chunk.x, self.chunk.y, self.chunk.z, tile),
+            ..self
+        }
+    }
+
+    /// With the word marched or not.
+    #[inline]
+    pub fn marching_words(self, on: bool) -> Self {
+        SurveyUniforms {
+            chunk: UVec4::new(self.chunk.x, self.chunk.y, u32::from(on), self.chunk.w),
+            ..self
         }
     }
 
     /// The loop values, with `thresholds` the dispatch's table.
     #[inline]
-    pub fn loop_values(&self, thresholds: &NsubThresholds) -> WrapperUniforms<f32> {
-        WrapperUniforms {
-            dt_macro: f32::from_bits(self.key.x),
-            horizon_steps: self.key.y,
+    pub fn loop_values(&self, thresholds: &NsubThresholds) -> LoopUniforms<f32> {
+        LoopUniforms {
+            delta_sync: f32::from_bits(self.sync.x),
+            eta: f32::from_bits(self.sync.y),
+            dt_step: f32::from_bits(self.sync.z),
+            blocks: self.sync.w,
+            tick: f32::from_bits(self.key.x),
+            landings: self.key.y,
             n_max: self.key.z,
             thresholds: *thresholds,
+            interval_cap: DISPATCH_CHUNK_SUBSTEPS,
         }
     }
 
@@ -194,16 +241,46 @@ impl SurveyUniforms {
         self.key.w != 0
     }
 
-    /// The samples in one copy.
+    /// The landings to the horizon.
     #[inline]
-    pub fn samples(&self) -> u32 {
+    pub fn landings(&self) -> u32 {
+        self.key.y
+    }
+
+    /// The horizon's tick: a stored `t_end_step` there is the horizon reached.
+    #[inline]
+    pub fn horizon_tick(&self) -> u32 {
+        self.slice.y
+    }
+
+    /// The slots, every copy's.
+    #[inline]
+    pub fn slots(&self) -> u32 {
         self.slice.x
     }
 
-    /// The copy this dispatch marches.
+    /// The intervals a chunk takes at most.
     #[inline]
-    pub fn copy_index(&self) -> u32 {
-        self.slice.y
+    pub fn intervals(&self) -> u32 {
+        self.chunk.x
+    }
+
+    /// The chunk's work bound in steps.
+    #[inline]
+    pub fn work(&self) -> u32 {
+        self.chunk.y
+    }
+
+    /// Whether the word is marched.
+    #[inline]
+    pub fn words(&self) -> bool {
+        self.chunk.z != 0
+    }
+
+    /// The slots of a tile.
+    #[inline]
+    pub fn tile(&self) -> u32 {
+        self.chunk.w
     }
 }
 
@@ -324,54 +401,102 @@ pub fn load_state(words: &[u32], at: usize) -> SimStateBase {
     }
 }
 
-/// Whether the slot from word `at` of `states` is finished under `u` (`crate::driver::terminal::finished`): the gate
-/// every dispatch reads before it marches.
+/// The words of one slot's mark: its carried regularised state ([`carried_words`]), then the loop's [`Mark`] (the
+/// landings, then the positions and momenta the cadence last left), then 1 once the slot has been marched.
 #[inline]
-pub fn slot_finished(states: &[u32], at: usize, u: &SurveyUniforms) -> bool {
-    let s = load_state(states, at);
+pub fn mark_words() -> usize {
+    32
+}
+
+/// One slot's mark (the module's note): what the next chunk starts from beside the slot's `SimState`.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct SlotMark {
+    /// The carried regularised state.
+    pub carried: Carried<f32>,
+    /// Where the loop stopped.
+    pub mark: Mark<f32>,
+    /// Whether the slot has been marched: a slot never marched starts from its record.
+    pub marched: bool,
+}
+
+/// Writes `m` into `out` from word `at`, in [`mark_words`]' order.
+#[inline]
+pub fn store_mark(out: &mut [u32], at: usize, m: &SlotMark) {
+    store_carried(out, at, &m.carried);
+    let at = at + carried_words();
+    out[at] = m.mark.k;
+    put(out, at + 1, m.mark.r[0][0]);
+    put(out, at + 2, m.mark.r[0][1]);
+    put(out, at + 3, m.mark.r[1][0]);
+    put(out, at + 4, m.mark.r[1][1]);
+    put(out, at + 5, m.mark.r[2][0]);
+    put(out, at + 6, m.mark.r[2][1]);
+    put(out, at + 7, m.mark.p[0][0]);
+    put(out, at + 8, m.mark.p[0][1]);
+    put(out, at + 9, m.mark.p[1][0]);
+    put(out, at + 10, m.mark.p[1][1]);
+    put(out, at + 11, m.mark.p[2][0]);
+    put(out, at + 12, m.mark.p[2][1]);
+    out[at + 13] = u32::from(m.marched);
+}
+
+/// The mark from word `at` of `words`, [`store_mark`]'s inverse.
+#[inline]
+pub fn load_mark(words: &[u32], at: usize) -> SlotMark {
+    let c = at + carried_words();
+    SlotMark {
+        carried: load_carried(words, at),
+        mark: Mark {
+            k: words[c],
+            r: [
+                [get(words, c + 1), get(words, c + 2)],
+                [get(words, c + 3), get(words, c + 4)],
+                [get(words, c + 5), get(words, c + 6)],
+            ],
+            p: [
+                [get(words, c + 7), get(words, c + 8)],
+                [get(words, c + 9), get(words, c + 10)],
+                [get(words, c + 11), get(words, c + 12)],
+            ],
+        },
+        marched: words[c + 13] != 0,
+    }
+}
+
+/// Whether slot `s` is settled under `u`: finished (`crate::driver::terminal::finished`, at the horizon's tick), or
+/// marched to the landing it stops at, `min(k_stop, landings)`. A slot never marched is settled only when finished,
+/// so a stop of 0 is still marched once, which writes its monitored fields. The gate every lane reads before it marches,
+/// and what the live-slot list leaves out. Reads the five words it needs, not the slots.
+#[inline]
+pub fn slot_settled(
+    records: &[u32],
+    states: &[u32],
+    marks: &[u32],
+    s: usize,
+    u: &SurveyUniforms,
+) -> bool {
+    let at = s * state_words();
+    let k_stop = records[s * record_words() + ic_words()];
+    let mark = s * mark_words() + carried_words();
+    let limit = if k_stop < u.landings() {
+        k_stop
+    } else {
+        u.landings()
+    };
+    let marched = marks[mark + 13] != 0;
     finished(
-        s.packed_a,
-        s.times,
-        s.budget_bits,
-        u.key.y,
+        states[at + 18],
+        states[at + 20],
+        states[at + 22],
+        u.horizon_tick(),
         u.stop_on_escape(),
-    )
+    ) || (marched && marks[mark] >= limit)
 }
 
 /// The record from word `at` of `records`: its `(m, r, p)` and `k_stop`.
 #[inline]
 pub fn read_record(records: &[u32], at: usize) -> (Ic<f32>, u32) {
     (read_ic_at(records, at), records[at + ic_words()])
-}
-
-/// The march of one record, `ic` to `k_stop`, under `u` and `thresholds`: the wrapper's, at f32, with its own
-/// cadence, the default escape rule and the key's collision threshold and stop option. The CPU reference calls this
-/// same function.
-#[inline]
-pub fn march(
-    ic: &Ic<f32>,
-    k_stop: u32,
-    u: &SurveyUniforms,
-    thresholds: &NsubThresholds,
-) -> SimStateBase {
-    march_ordinary::<SurveyOccupant>(ic, k_stop, u, thresholds)
-}
-
-/// [`march`] by the occupant `A`: the baked variants' march ([`super::survey_variants`]).
-#[inline]
-pub fn march_ordinary<A: Advance>(
-    ic: &Ic<f32>,
-    k_stop: u32,
-    u: &SurveyUniforms,
-    thresholds: &NsubThresholds,
-) -> SimStateBase {
-    integrate_detecting_to::<A, f32>(
-        ic,
-        &u.loop_values(thresholds),
-        u.radius(),
-        k_stop,
-        u.stop_on_escape(),
-    )
 }
 
 /// The words of one sample's carried regularised state ([`Carried`] at f32): its fourteen floats, then its four counts.
@@ -410,147 +535,115 @@ pub fn load_carried(words: &[u32], at: usize) -> Carried<f32> {
     c
 }
 
-/// The chunked survey's per-dispatch uniform: [`SurveyUniforms`]' two rows, then `chunk.x`, the substeps a thread may
-/// take in one dispatch before it stops at the next macro-step boundary.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-#[repr(C)]
-pub struct ChunkUniforms {
-    /// [`SurveyUniforms::key`].
-    pub key: UVec4,
-    /// [`SurveyUniforms::slice`].
-    pub slice: UVec4,
-    /// `x`: the work bound in substeps; `y`, `z`, `w` zero.
-    pub chunk: UVec4,
-}
-
-impl ChunkUniforms {
-    /// `survey` with a bound of `work` substeps a thread per dispatch.
-    #[inline]
-    pub fn new(survey: &SurveyUniforms, work: u32) -> Self {
-        ChunkUniforms {
-            key: survey.key,
-            slice: survey.slice,
-            chunk: UVec4::new(work, 0, 0, 0),
-        }
-    }
-
-    /// The survey uniform inside.
-    #[inline]
-    pub fn survey(&self) -> SurveyUniforms {
-        SurveyUniforms {
-            key: self.key,
-            slice: self.slice,
-        }
-    }
-}
-
-/// Whether the slot at word `at` needs no further chunk: finished, or at the macro-step it stops on, `k_stop` or the
-/// horizon. A slot not yet marched at all is never settled by this alone (a stop of 0 is settled before its first
-/// march): the host runs one dispatch before it asks.
+/// One chunk of a slot's march by the pair `P`: from the landing `mark` holds (or from the record `ic` where the slot was
+/// never marched), at most `u.intervals()` intervals and no further than `k_stop` and the horizon, ending at the first
+/// landing past `u.work()` steps. `stored` is the slot as the last chunk left it; `mark` and `word` are updated in place.
+/// Concatenated, the chunks are the whole march word for word: the cadence built from the record is handed `stored`
+/// ([`Cadence::resume`]), the loop starts from [`Start::resumed`], and the carried state goes on from the mark. Don't
+/// start a chunk's carried state unregistered: Heggie and logH would re-register at its first landing and leave the
+/// whole march's trajectory.
 #[inline]
-pub fn slot_settled(states: &[u32], at: usize, k_stop: u32, u: &SurveyUniforms) -> bool {
-    let limit = if k_stop < u.key.y { k_stop } else { u.key.y };
-    let completed = tm_t_end_step(load_state(states, at).times);
-    slot_finished(states, at, u) || completed >= limit
-}
-
-/// One chunk of a record's march: from `stored`, the slot as the last chunk left it, with `carried`, its regularised
-/// state, until `work` substeps have been taken or the march reaches `k_stop` or the horizon, whichever is first. The
-/// chunk ends at a macro-step boundary: the first at which `work` substeps have been taken, so a thread's work in one
-/// dispatch is under `work` plus one macro-step's. A macro-step is the unit: an occupant that owns its time mapping
-/// (Heggie) takes as many steps in one as its step rule asks, bounded only by its own cumulative budget, so the bound
-/// is on the work between boundaries and not a per-macro-step cap. Concatenated, the chunks are [`march`] to `k_stop`
-/// word for word: a slot at its first macro-step with nothing registered starts from the record, as [`march`] does, and
-/// any other resumes through `integrate_resumed_owned_work`, which reloads every register the loop keeps between
-/// macro-steps from the slot. Don't march a slot from its record on every chunk: the cost is then quadratic in the
-/// chunks and a chunk no longer bounds the dispatch.
-#[inline]
-pub fn march_chunk(
+pub fn march_chunk<P: Pair>(
     ic: &Ic<f32>,
     k_stop: u32,
-    work: u32,
     u: &SurveyUniforms,
     thresholds: &NsubThresholds,
     stored: &SimStateBase,
-    carried: &mut Carried<f32>,
+    mark: &mut SlotMark,
+    word: &mut OneWord,
 ) -> SimStateBase {
-    let completed = tm_t_end_step(stored.times);
-    let limit = if k_stop < u.key.y { k_stop } else { u.key.y };
-    let fresh_start = completed == 0 && carried.registered == 0;
-    if completed >= limit && !fresh_start {
-        return *stored;
-    }
-    // Every macro-step still to take: the work bound, not a macro-step count, ends the chunk.
-    let steps = limit - completed;
-    let loop_values = u.loop_values(thresholds);
-    let cadence = WrapperCadence::with_radius(&ic.m, &ic.r, &ic.p, u.radius())
-        .stopping_on_escape(u.stop_on_escape());
-    // Both arms own the cadence: a borrowed one is a pointer in a struct, which naga refuses.
-    let (out, cadence) = if fresh_start {
-        integrate_owned_for_work::<SurveyOccupant, f32, _>(
-            ic,
-            &loop_values,
-            cadence,
-            carried,
-            steps,
-            work,
-        )
+    let values = u.loop_values(thresholds);
+    let fresh = !mark.marched;
+    let start = if fresh {
+        Start::fresh(ic)
     } else {
-        integrate_resumed_owned_work::<SurveyOccupant, f32, _>(
-            ic,
-            &loop_values,
-            cadence,
-            stored,
-            carried,
-            steps,
-            work,
-        )
+        Start::resumed(ic, stored, &mark.mark)
     };
-    monitored(out, &cadence)
-}
-
-/// The lane of the copy's sample `i` for [`survey_chunk`]: [`survey_lane`] marching one chunk of the slot.
-#[inline]
-pub fn survey_chunk_lane(
-    i: u32,
-    u: &ChunkUniforms,
-    thresholds: &NsubThresholds,
-    records: &[u32],
-    states: &mut [u32],
-    carried: &mut [u32],
-) {
-    let survey = u.survey();
-    let (s, inside) = slot(i, &survey);
-    let at = s * state_words();
-    if inside && !slot_finished(states, at, &survey) {
-        let (ic, k_stop) = read_record(records, s * record_words());
-        let stored = load_state(states, at);
-        let mut c = load_carried(carried, s * carried_words());
-        let out = march_chunk(&ic, k_stop, u.chunk.x, &survey, thresholds, &stored, &mut c);
-        store_state(states, at, &out);
-        store_carried(carried, s * carried_words(), &c);
+    let mut carried = if fresh {
+        Carried::unregistered()
+    } else {
+        mark.carried
+    };
+    let mut cadence = WrapperCadence::with_radius(&ic.m, &ic.r, &ic.p, u.radius())
+        .stopping_on_escape(u.stop_on_escape());
+    if !fresh {
+        Cadence::resume(&mut cadence, stored);
     }
+    let seed = if fresh { 0 } else { stored.packed_a };
+    let cadence = WordCadence::resumed(cadence, &start.seen_r(), 0, *word, seed).live(u.words());
+    let limit = if k_stop < values.landings {
+        k_stop
+    } else {
+        values.landings
+    };
+    let k = start.landings();
+    // Written out, not `saturating_sub`: rust-gpu leaves that intrinsic unlowered (`crate::driver::advance`).
+    #[allow(clippy::implicit_saturating_sub)]
+    let room = if limit > k { limit - k } else { 0 };
+    let end = k + if u.intervals() < room {
+        u.intervals()
+    } else {
+        room
+    };
+    let (out, cadence, m) = march_from::<P::Reg, P::Step, f32, _, ()>(
+        &values,
+        cadence,
+        &mut (),
+        &mut carried,
+        start,
+        end,
+        u.work(),
+    );
+    let packed_a = cadence.mirror_last_symbol(out.packed_a);
+    let (cadence, marched) = cadence.into_parts();
+    *word = marched;
+    *mark = SlotMark {
+        carried,
+        mark: m,
+        marched: true,
+    };
+    monitored(SimStateBase { packed_a, ..out }, &cadence)
 }
 
-/// The chunked survey entry: [`survey`] taking at most about `chunk.x` substeps a thread per dispatch ([`march_chunk`]),
-/// the slot and the carried buffer holding the march between dispatches. The host dispatches it until every slot is
-/// settled ([`slot_settled`]); a slot finished or at its stop is not touched.
-#[cfg(any(not(target_arch = "spirv"), feature = "base"))]
-#[spirv(compute(threads(64)))]
-pub fn survey_chunk(
-    #[spirv(global_invocation_id)] id: UVec3,
-    #[spirv(uniform, descriptor_set = 0, binding = 0)] u: &ChunkUniforms,
-    #[spirv(uniform, descriptor_set = 0, binding = 1)] thresholds: &NsubThresholds,
-    #[spirv(storage_buffer, descriptor_set = 0, binding = 2)] records: &[u32],
-    #[spirv(storage_buffer, descriptor_set = 0, binding = 3)] states: &mut [u32],
-    #[spirv(storage_buffer, descriptor_set = 0, binding = 4)] carried: &mut [u32],
-) {
-    survey_chunk_lane(id.x, u, thresholds, records, states, carried);
+/// The whole march of one record by the pair `P`, `ic` to `k_stop` landings, no word: [`march_chunk`] from a slot never
+/// marched, in the unbounded chunk. The CPU reference of a whole round.
+#[inline]
+pub fn march_record<P: Pair>(
+    ic: &Ic<f32>,
+    k_stop: u32,
+    u: &SurveyUniforms,
+    thresholds: &NsubThresholds,
+) -> SimStateBase {
+    let whole = u.chunked(u32::MAX, u32::MAX).marching_words(false);
+    let mut mark = SlotMark::default();
+    let mut word = OneWord {
+        word: fgw_pack([0; 4], 0),
+    };
+    march_chunk::<P>(
+        ic,
+        k_stop,
+        &whole,
+        thresholds,
+        &fresh(),
+        &mut mark,
+        &mut word,
+    )
+}
+
+/// [`march_record`] by the default pair.
+#[inline]
+pub fn march(
+    ic: &Ic<f32>,
+    k_stop: u32,
+    u: &SurveyUniforms,
+    thresholds: &NsubThresholds,
+) -> SimStateBase {
+    march_record::<SurveyOccupant>(ic, k_stop, u, thresholds)
 }
 
 /// One sample's word, the word buffer at the sample's own index, held in a local for the march. The march reaches the
 /// buffer only through [`WordBuffer`], and a cadence holding a storage slice is a slice pointer in a struct, which naga
-/// refuses, so the entry loads the word into this, marches, and stores it back.
+/// refuses, so the lane loads the word into this, marches, and stores it back.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct OneWord {
     /// The word.
@@ -569,108 +662,201 @@ impl WordBuffer for OneWord {
     }
 }
 
-/// [`march`] with its word: crossing detection at every accepted substep, the crossings appended to `word`, which
-/// starts empty. The `SimState` is [`march`]'s but for `last_symbol`, which mirrors the word.
+/// The lane `i` of a march dispatch by the pair `P` over `list`, one tile's segment of the live-slot list (the module's
+/// note): the slot `list[4 + i]`, where `i` is below the segment's count, marched one chunk ([`march_chunk`]) unless
+/// it is settled ([`slot_settled`]), its `SimState`, mark and (where marched) word written back. The CPU reference
+/// calls this same function.
 #[inline]
-pub fn march_word(
-    ic: &Ic<f32>,
-    k_stop: u32,
-    u: &SurveyUniforms,
-    thresholds: &NsubThresholds,
-    word: &mut OneWord,
-) -> SimStateBase {
-    let cadence = WrapperCadence::with_radius(&ic.m, &ic.r, &ic.p, u.radius())
-        .stopping_on_escape(u.stop_on_escape());
-    let (out, _, marched) = integrate_word_owned_to::<SurveyOccupant, f32, _, _>(
-        ic,
-        &u.loop_values(thresholds),
-        cadence,
-        0,
-        *word,
-        k_stop,
-    );
-    *word = marched;
-    out
-}
-
-/// The slot of the copy's sample `i`, and whether `i` is a sample of the copy.
-#[inline]
-fn slot(i: u32, u: &SurveyUniforms) -> (usize, bool) {
-    ((u.copy_index() * u.samples() + i) as usize, i < u.samples())
-}
-
-/// The lane of the copy's sample `i` ([`survey`]): the sample's slot marched in place unless the gate finds it
-/// finished.
-#[inline]
-pub fn survey_lane(
+#[allow(clippy::too_many_arguments)]
+pub fn pair_lane<P: Pair>(
     i: u32,
     u: &SurveyUniforms,
     thresholds: &NsubThresholds,
     records: &[u32],
     states: &mut [u32],
-) {
-    let (s, inside) = slot(i, u);
-    let at = s * state_words();
-    if inside && !slot_finished(states, at, u) {
-        let (ic, k_stop) = read_record(records, s * record_words());
-        let out = march(&ic, k_stop, u, thresholds);
-        store_state(states, at, &out);
-    }
-}
-
-/// One lane of [`survey_word`]: [`survey_lane`] with the sample's word marched and stored at its slot.
-#[inline]
-pub fn survey_word_lane(
-    i: u32,
-    u: &SurveyUniforms,
-    thresholds: &NsubThresholds,
-    records: &[u32],
-    states: &mut [u32],
+    marks: &mut [u32],
     words: &mut [u32],
+    list: &[u32],
 ) {
-    let (s, inside) = slot(i, u);
-    let at = s * state_words();
-    if inside && !slot_finished(states, at, u) {
-        let (ic, k_stop) = read_record(records, s * record_words());
-        let mut word = OneWord {
-            word: crate::payload::fgw_pack([0; 4], 0),
-        };
-        let out = march_word(&ic, k_stop, u, thresholds, &mut word);
-        store_state(states, at, &out);
-        let w = s * 4;
-        words[w] = word.word[0];
-        words[w + 1] = word.word[1];
-        words[w + 2] = word.word[2];
-        words[w + 3] = word.word[3];
+    if i < list[3] {
+        let s = list[4 + i as usize] as usize;
+        if s < u.slots() as usize && !slot_settled(records, states, marks, s, u) {
+            let at = s * state_words();
+            let (ic, k_stop) = read_record(records, s * record_words());
+            let stored = load_state(states, at);
+            let mut mark = load_mark(marks, s * mark_words());
+            let on = u.words();
+            let w = s * 4;
+            let mut word = OneWord {
+                word: if on {
+                    [words[w], words[w + 1], words[w + 2], words[w + 3]]
+                } else {
+                    fgw_pack([0; 4], 0)
+                },
+            };
+            let out = march_chunk::<P>(&ic, k_stop, u, thresholds, &stored, &mut mark, &mut word);
+            store_state(states, at, &out);
+            store_mark(marks, s * mark_words(), &mark);
+            if on {
+                words[w] = word.word[0];
+                words[w + 1] = word.word[1];
+                words[w + 2] = word.word[2];
+                words[w + 3] = word.word[3];
+            }
+        }
     }
 }
 
-/// The survey entry, symbolic features off: one workgroup per quad, one lane per texel, so the invocation's global
-/// `x`, `64·quad + lane`, is the copy's sample; no word buffer bound.
-#[cfg(any(not(target_arch = "spirv"), feature = "base"))]
-#[spirv(compute(threads(64)))]
-pub fn survey(
-    #[spirv(global_invocation_id)] id: UVec3,
-    #[spirv(uniform, descriptor_set = 0, binding = 0)] u: &SurveyUniforms,
-    #[spirv(uniform, descriptor_set = 0, binding = 1)] thresholds: &NsubThresholds,
-    #[spirv(storage_buffer, descriptor_set = 0, binding = 2)] records: &[u32],
-    #[spirv(storage_buffer, descriptor_set = 0, binding = 3)] states: &mut [u32],
-) {
-    survey_lane(id.x, u, thresholds, records, states);
+/// The words of the live-slot list's header: its word 0 is the total of live slots, the one word the host reads. One
+/// 256-byte segment, a structural size of the layout, not a register constant.
+#[inline]
+pub fn list_header() -> usize {
+    64
 }
 
-/// The survey entry, symbolic features on: [`survey`] with the word buffer bound as its own binding.
+/// The words of one tile's segment of the list: the indirect dispatch's three words, the count, then a slot index per
+/// slot of the tile, rounded up to 64 words so each segment is bound at a 256-byte offset.
+#[inline]
+pub fn segment_words(tile: u32) -> usize {
+    (4 + tile as usize).div_ceil(64) * 64
+}
+
+/// The word of the list at which tile `t`'s segment starts.
+#[inline]
+pub fn segment_at(t: u32, tile: u32) -> usize {
+    list_header() + t as usize * segment_words(tile)
+}
+
+/// The blocks of 64 slots the list's passes run over: one thread each.
+#[inline]
+pub fn blocks(slots: u32) -> u32 {
+    slots.div_ceil(64)
+}
+
+/// The count pass over block `b`: its live slots counted into `counts[b]`.
+#[inline]
+pub fn count_lane(
+    b: u32,
+    u: &SurveyUniforms,
+    records: &[u32],
+    states: &[u32],
+    marks: &[u32],
+    counts: &mut [u32],
+) {
+    let n = u.slots();
+    if b < blocks(n) {
+        let mut live = 0;
+        let mut j = 0;
+        while j < 64 {
+            let s = b * 64 + j;
+            if s < n && !slot_settled(records, states, marks, s as usize, u) {
+                live += 1;
+            }
+            j += 1;
+        }
+        counts[b as usize] = live;
+    }
+}
+
+/// The scan, one thread (lane 0): each tile's block counts turned into offsets within its segment, the segment's
+/// header written (`⌈count/64⌉` workgroups, 1, 1, then the count), and the total at the list's word 0.
+#[inline]
+pub fn scan_lane(i: u32, u: &SurveyUniforms, counts: &mut [u32], list: &mut [u32]) {
+    if i == 0 {
+        let n = blocks(u.slots());
+        let per_tile = u.tile() / 64;
+        let (mut b, mut t, mut total) = (0u32, 0u32, 0u32);
+        while b < n {
+            let last = if (t + 1) * per_tile < n {
+                (t + 1) * per_tile
+            } else {
+                n
+            };
+            let mut offset = 0;
+            while b < last {
+                let c = counts[b as usize];
+                counts[b as usize] = offset;
+                offset += c;
+                b += 1;
+            }
+            let at = segment_at(t, u.tile());
+            list[at] = offset.div_ceil(64);
+            list[at + 1] = 1;
+            list[at + 2] = 1;
+            list[at + 3] = offset;
+            total += offset;
+            t += 1;
+        }
+        list[0] = total;
+    }
+}
+
+/// The scatter pass over block `b`: its live slots' indices written, in slot order, at its offset in its tile's
+/// segment.
+#[inline]
+pub fn scatter_lane(
+    b: u32,
+    u: &SurveyUniforms,
+    records: &[u32],
+    states: &[u32],
+    marks: &[u32],
+    offsets: &[u32],
+    list: &mut [u32],
+) {
+    let n = u.slots();
+    if b < blocks(n) {
+        let mut at = segment_at(b * 64 / u.tile(), u.tile()) + 4 + offsets[b as usize] as usize;
+        let mut j = 0;
+        while j < 64 {
+            let s = b * 64 + j;
+            if s < n && !slot_settled(records, states, marks, s as usize, u) {
+                list[at] = s;
+                at += 1;
+            }
+            j += 1;
+        }
+    }
+}
+
+/// The count pass's entry: one lane per block of 64 slots.
 #[cfg(any(not(target_arch = "spirv"), feature = "base"))]
 #[spirv(compute(threads(64)))]
-pub fn survey_word(
+pub fn compact_count(
     #[spirv(global_invocation_id)] id: UVec3,
     #[spirv(uniform, descriptor_set = 0, binding = 0)] u: &SurveyUniforms,
-    #[spirv(uniform, descriptor_set = 0, binding = 1)] thresholds: &NsubThresholds,
-    #[spirv(storage_buffer, descriptor_set = 0, binding = 2)] records: &[u32],
-    #[spirv(storage_buffer, descriptor_set = 0, binding = 3)] states: &mut [u32],
-    #[spirv(storage_buffer, descriptor_set = 0, binding = 4)] words: &mut [u32],
+    #[spirv(storage_buffer, descriptor_set = 0, binding = 1)] records: &[u32],
+    #[spirv(storage_buffer, descriptor_set = 0, binding = 2)] states: &[u32],
+    #[spirv(storage_buffer, descriptor_set = 0, binding = 3)] marks: &[u32],
+    #[spirv(storage_buffer, descriptor_set = 0, binding = 4)] counts: &mut [u32],
 ) {
-    survey_word_lane(id.x, u, thresholds, records, states, words);
+    count_lane(id.x, u, records, states, marks, counts);
+}
+
+/// The scan's entry: one workgroup, its lane 0 the scan.
+#[cfg(any(not(target_arch = "spirv"), feature = "base"))]
+#[spirv(compute(threads(64)))]
+pub fn compact_scan(
+    #[spirv(global_invocation_id)] id: UVec3,
+    #[spirv(uniform, descriptor_set = 0, binding = 0)] u: &SurveyUniforms,
+    #[spirv(storage_buffer, descriptor_set = 0, binding = 1)] counts: &mut [u32],
+    #[spirv(storage_buffer, descriptor_set = 0, binding = 2)] list: &mut [u32],
+) {
+    scan_lane(id.x, u, counts, list);
+}
+
+/// The scatter pass's entry: one lane per block of 64 slots.
+#[cfg(any(not(target_arch = "spirv"), feature = "base"))]
+#[spirv(compute(threads(64)))]
+pub fn compact_scatter(
+    #[spirv(global_invocation_id)] id: UVec3,
+    #[spirv(uniform, descriptor_set = 0, binding = 0)] u: &SurveyUniforms,
+    #[spirv(storage_buffer, descriptor_set = 0, binding = 1)] records: &[u32],
+    #[spirv(storage_buffer, descriptor_set = 0, binding = 2)] states: &[u32],
+    #[spirv(storage_buffer, descriptor_set = 0, binding = 3)] marks: &[u32],
+    #[spirv(storage_buffer, descriptor_set = 0, binding = 4)] offsets: &[u32],
+    #[spirv(storage_buffer, descriptor_set = 0, binding = 5)] list: &mut [u32],
+) {
+    scatter_lane(id.x, u, records, states, marks, offsets, list);
 }
 
 /// The resolve pass's uniform: `x` the quads, `y` the copies dispatched, `z` and `w` zero.

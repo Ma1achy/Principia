@@ -58,9 +58,7 @@ pub fn ftle_entry(integrator: Integrator) -> Option<&'static str> {
 pub fn plain_lane(integrator: Integrator) -> Option<kernel::stage::survey_variants::PlainLane> {
     let entry = plain_entry(integrator)?;
     if entry == crate::flat_grid::SURVEY_ENTRY {
-        return Some(
-            kernel::stage::survey_variants::variant_lane::<kernel::stage::survey::SurveyOccupant>,
-        );
+        return Some(kernel::stage::survey::pair_lane::<kernel::stage::survey::SurveyOccupant>);
     }
     let name = entry.strip_prefix("stage_survey_variants_")?;
     kernel::stage::survey_variants::PLAIN_LANES
@@ -160,13 +158,13 @@ impl SurveyVariant {
         }
     }
 
-    /// The buffers the entry binds: the uniform, the thresholds, the records and the `SimState` slots, then with the
-    /// shadow on its buffer and its Benettin uniform.
+    /// The buffers the entry binds: the uniform, the thresholds, the records and the `SimState` slots; then with the
+    /// shadow on its buffer and its Benettin uniform, and with it off the marks, the words and the live-slot list.
     pub fn bindings(self) -> usize {
         if self.ftle {
             6
         } else {
-            4
+            7
         }
     }
 }
@@ -198,7 +196,8 @@ pub struct ModuleBuild {
     pub wgsl: String,
 }
 
-/// Every variant module the kernel builds beyond the base module, in a fixed order.
+/// Every variant module the kernel builds beyond the base module, in a fixed order, the stripped measurement's last
+/// (`kernel::stage::survey_variants::STRIPPED_MODULE`).
 pub fn module_builds() -> Vec<ModuleBuild> {
     let all = || {
         Regularisation::ALL.iter().flat_map(|&regularisation| {
@@ -226,7 +225,25 @@ pub fn module_builds() -> Vec<ModuleBuild> {
                 wgsl: path("wgsl"),
             }
         })
+        .chain(std::iter::once(stripped_build()))
         .collect()
+}
+
+/// The stripped measurement's module: Heggie × RK4 on the loop under a cadence that does nothing, never the app's.
+pub fn stripped_build() -> ModuleBuild {
+    let m = kernel::stage::survey_variants::STRIPPED_MODULE;
+    let path = |ext| {
+        format!(
+            "target/spirv/variants/{}/{}/survey.{ext}",
+            m.regularisation, m.stepper
+        )
+    };
+    ModuleBuild {
+        feature: m.feature,
+        entry: m.entry,
+        spv: path("spv"),
+        wgsl: path("wgsl"),
+    }
 }
 
 /// The trajectories one render pixel integrates: `E + 1` samples, each with its shadow where the FTLE variant is
