@@ -19,11 +19,11 @@ use scratch::Scratch;
 use validation::negative_control;
 use validation::spawn::Spawn;
 use xtask::jobq::{
-    archivable, group_members, heavy, leader_is_jobs, lock_holder, may_signal_group, next_job,
-    parse_etime, parse_ps, parse_submit, pid_alive, record_start, run_order, runner_settings,
-    running_for, snapshot_env, spawn_too_soon, start_time, target_key, timed_out, utc, violations,
-    Config, Job, Priority, Proc, Queue, RunnerLock, State, ARCHIVE_AFTER, MAX_ATTEMPTS, SPAWN_GAP,
-    START_SLACK,
+    archivable, group_members, heavy, leader_is_jobs, lock_holder, lock_holds, lock_start,
+    may_signal_group, next_job, parse_etime, parse_ps, parse_submit, pid_alive, record_start,
+    run_order, runner_settings, running_for, snapshot_env, spawn_too_soon, start_time, target_key,
+    timed_out, utc, violations, Config, Job, Priority, Proc, Queue, RunnerLock, State,
+    ARCHIVE_AFTER, MAX_ATTEMPTS, SPAWN_GAP, START_SLACK,
 };
 
 /// A job that waits for the file `go`, 40 s at most: its queue's drop can miss it, should the test die, and a gate with
@@ -1715,6 +1715,24 @@ negative_control!(
     }
 );
 
+/// A job exiting 7: `wait` must say how it ended and how long it ran, and the runner's log its start and its end as
+/// `exited <logged>`. The runner logs an end just after saving it, and `wait` returns on the save, so the log is
+/// waited for, not read at once.
+fn check_end_logged(q: &Q, logged: i32) {
+    let id = q.submit("peek", "seven", &[], &["sh", "-c", "exit 7"]);
+    let (_, out) = q.wait(id);
+    let read = || std::fs::read_to_string(q.dir.join("runner.log")).unwrap_or_default();
+    let end = format!("job {id}: exited {logged} after ");
+    let ended = until(30, || read().contains(&end));
+    let runner_log = read();
+    assert!(
+        out.starts_with(&format!("job {id} (seven): exited 7 after "))
+            && runner_log.contains(&format!("job {id}: started"))
+            && ended,
+        "wait status wrong: wait printed {out:?}, the runner logged {runner_log:?}"
+    );
+}
+
 /// `job wait`'s status for each end, and the status, cancel and install commands, on a live queue.
 fn check_statuses(q: &Q, cases: &[(&[&str], i32)]) {
     for (command, expected) in cases {
@@ -1737,16 +1755,6 @@ fn jobq_wait_status_cancel_and_install() {
             (&["sh", "-c", "kill -9 $$"], 137),
             (&["/nonexistent/command"], 126),
         ],
-    );
-    // `wait` says how the job ended and how long it ran; the runner's log has its start and end.
-    let id = q.submit("peek", "seven", &[], &["sh", "-c", "exit 7"]);
-    let (_, out) = q.wait(id);
-    let runner_log = std::fs::read_to_string(q.dir.join("runner.log")).unwrap_or_default();
-    assert!(
-        out.starts_with(&format!("job {id} (seven): exited 7 after "))
-            && runner_log.contains(&format!("job {id}: started"))
-            && runner_log.contains(&format!("job {id}: exited 7 after ")),
-        "wait status wrong: wait printed {out:?}, the runner logged {runner_log:?}"
     );
     // A queued job cancelled behind a running one; then the running one.
     let running = q.submit("peek", "hold", &[], &["sleep", "60"]);
@@ -1808,6 +1816,30 @@ fn jobq_wait_status_cancel_and_install() {
         "wait status wrong: the log's time"
     );
 }
+
+#[test]
+fn jobq_wait_and_the_runners_log_tell_a_jobs_end() {
+    let q = Q::new("jobq_end_logged", "");
+    let checked = std::panic::catch_unwind(|| check_end_logged(&q, 7));
+    q.finish();
+    if let Err(panic) = checked {
+        std::panic::resume_unwind(panic);
+    }
+}
+
+negative_control!(
+    jobq_wait_and_the_runners_log_tell_a_jobs_end,
+    "the runner's log never says a job exiting 7 exited 8, however long it is waited for",
+    expected = "wait status wrong",
+    {
+        let q = Q::new("jobq_status_log_control", "");
+        let checked = std::panic::catch_unwind(|| check_end_logged(&q, 8));
+        q.finish();
+        if let Err(panic) = checked {
+            std::panic::resume_unwind(panic);
+        }
+    }
+);
 
 negative_control!(
     jobq_wait_status_cancel_and_install,
@@ -2223,6 +2255,240 @@ negative_control!(
     "a runner that still holds its lock keeps running",
     expected = "superseded runner wrong",
     superseded_case("jobq_superseded_control", false)
+);
+
+// --- A stalled runner is not taken over, so its jobs run once -------------------------------------------------------
+
+/// Stops `runner` (SIGSTOP) at a moment it doesn't hold the state lock, so that a `submit` meanwhile can take it.
+fn stop_outside_the_state_lock(q: &Q, runner: i32) {
+    let path = q.dir.join("state.lock");
+    let free = || {
+        let file = std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(&path)
+            .expect("state lock opened");
+        file.try_lock().is_ok()
+    };
+    let stopped = until(30, || {
+        kill("-STOP", runner);
+        if free() {
+            return true;
+        }
+        kill("-CONT", runner);
+        false
+    });
+    assert!(stopped, "the runner never stopped outside the state lock");
+}
+
+/// A job starts, adding a line to `starts`, and waits for the gate; its runner is stopped (SIGSTOP) until its heartbeat
+/// is past `stale`, as a slow pass, a loaded machine or a sleep leaves it; then a `submit` looks for a live runner. The
+/// stalled runner still runs the job, so none may take its lock over: the job must start once. With `forget_start`, the
+/// start time is dropped from the lock first, so it can be judged by its heartbeat alone: a second runner takes it
+/// over, queues the job again and runs it twice.
+fn stalled_runner_case(tag: &str, forget_start: bool) {
+    let q = Q::new(tag, "");
+    let stale = 3;
+    let id = q.submit(
+        "peek",
+        "stalled",
+        &[],
+        &["sh", "-c", &format!("echo $$ >> starts; {GATE}")],
+    );
+    assert!(
+        until(30, || q
+            .queue()
+            .load(id)
+            .is_ok_and(|j| j.state == State::Running)),
+        "never ran"
+    );
+    let lock = q.dir.join("runner.lock");
+    let runner = q
+        .queue()
+        .runner_lock()
+        .expect("a runner holds the lock")
+        .pid;
+    stop_outside_the_state_lock(&q, runner);
+    if forget_start {
+        let text = std::fs::read_to_string(&lock).expect("lock read");
+        let kept: String = text
+            .lines()
+            .filter(|line| !line.starts_with("start "))
+            .map(|line| format!("{line}\n"))
+            .collect();
+        std::fs::write(&lock, kept).expect("lock rewritten");
+    }
+    let expired = until(30, || {
+        q.queue()
+            .runner_lock()
+            .is_some_and(|lock| xtask::jobq::now().saturating_sub(lock.heartbeat) >= stale)
+    });
+    // No spawn gap may hide a takeover: `submit` starts a runner whenever it finds the lock expired.
+    std::fs::remove_file(q.dir.join("runner.spawned")).ok();
+    let after = q.submit("peek", "after", &[], &["true"]);
+    let spawned = q.dir.join("runner.spawned").exists();
+    // A runner started is let take the lock before the stalled one wakes, which would beat again in time.
+    let taken = spawned
+        && until(30, || {
+            q.queue()
+                .runner_lock()
+                .is_some_and(|lock| lock.pid != runner)
+        });
+    kill("-CONT", runner);
+    std::fs::write(q.work().join("go"), "").expect("gate opened");
+    let (code, _) = q.wait(id);
+    q.wait(after);
+    let starts = std::fs::read_to_string(q.work().join("starts")).unwrap_or_default();
+    let job = q.queue().load(id).expect("job file");
+    q.finish();
+    assert!(
+        expired && code == 0 && starts.lines().count() == 1 && job.attempts == 1,
+        "a stalled runner's job ran twice: heartbeat expired {expired}, runner started {spawned}, lock taken {taken}, \
+         status {code}, starts {:?}, attempts {}",
+        starts.lines().collect::<Vec<_>>(),
+        job.attempts
+    );
+}
+
+#[test]
+fn jobq_a_stalled_runner_keeps_its_lock_and_its_jobs_run_once() {
+    stalled_runner_case("jobq_stalled", false);
+}
+
+negative_control!(
+    jobq_a_stalled_runner_keeps_its_lock_and_its_jobs_run_once,
+    "a lock judged by its heartbeat alone is taken over from a live runner, whose job then runs twice",
+    expected = "a stalled runner's job ran twice",
+    stalled_runner_case("jobq_stalled_control", true)
+);
+
+/// `lock_holds` for a lock with a heartbeat at 1000, `stale` 60, read at `now`: its pid alive or not, the start time
+/// it records, and the pid's start time now.
+fn check_holds(now: u64, alive: bool, recorded: Option<&str>, start: Option<&str>, holds: bool) {
+    let lock = RunnerLock {
+        pid: 7,
+        heartbeat: 1000,
+    };
+    assert_eq!(
+        lock_holds(
+            lock,
+            recorded,
+            now,
+            60,
+            |_| alive,
+            |_| start.map(str::to_owned)
+        ),
+        holds,
+        "lock holding wrong at {now}, alive {alive}, recorded {recorded:?}, start {start:?}"
+    );
+}
+
+#[test]
+fn jobq_a_live_runners_lock_holds_past_its_heartbeat() {
+    let t = Some("Sat Dec 12 10:00:00 2026");
+    let other = Some("Sat Dec 12 11:00:00 2026");
+    // Fresh: holds by the heartbeat, whatever the start says.
+    check_holds(1059, true, t, other, true);
+    check_holds(1059, true, None, None, true);
+    // Stale: holds only while the pid is alive and is the runner that wrote the lock.
+    check_holds(1060, true, t, t, true);
+    check_holds(5000, true, t, t, true);
+    check_holds(1060, true, t, other, false);
+    check_holds(1060, true, t, None, false);
+    check_holds(1060, true, None, t, false);
+    // A dead pid has expired, fresh or not.
+    check_holds(1000, false, t, t, false);
+    check_holds(1060, false, t, t, false);
+    assert_eq!(
+        lock_start("pid 7\nstart Sat Dec 12 10:00:00 2026\nheartbeat 1000\n"),
+        t,
+        "lock start misread"
+    );
+    assert_eq!(
+        lock_start("pid 7\nheartbeat 1000\n"),
+        None,
+        "lock start misread"
+    );
+    assert_eq!(lock_start("pid 7\nstart \n"), None, "lock start misread");
+}
+
+negative_control!(
+    jobq_a_live_runners_lock_holds_past_its_heartbeat,
+    "a stale lock whose pid now started at another time is another process's",
+    expected = "lock holding wrong",
+    check_holds(
+        1060,
+        true,
+        Some("Sat Dec 12 10:00:00 2026"),
+        Some("Sat Dec 12 11:00:00 2026"),
+        true
+    )
+);
+
+// --- A runner's idle exit leaves no job queued with no runner --------------------------------------------------------
+
+/// A runner runs a job under a spawn gap set an hour ahead (`runner.spawned`), so that by the gap's clock no `submit`
+/// may start another, then exits idle; a job submitted after must run with no `wait` to start a runner. With
+/// `replant`, the gap is set again after the exit, as a runner that never took the lock would leave it: the job stays
+/// queued.
+fn idle_exit_case(tag: &str, replant: bool) {
+    let q = Q::new(tag, "");
+    let gate = q.submit(
+        "peek",
+        "gate",
+        &[],
+        &["sh", "-c", &format!(": > up; {GATE}")],
+    );
+    assert!(
+        until(30, || q.work().join("up").exists()),
+        "the gate never started"
+    );
+    let ahead = format!("{}\n", xtask::jobq::now() + 3600);
+    let spawned = q.dir.join("runner.spawned");
+    std::fs::write(&spawned, &ahead).expect("gap set");
+    std::fs::write(q.work().join("go"), "").expect("gate opened");
+    assert_eq!(q.wait(gate).0, 0, "the gate job failed");
+    q.finish();
+    assert!(
+        !q.dir.join("runner.lock").exists(),
+        "the runner never exited idle"
+    );
+    // The runner clears the gap after its lock and logs its exit last: a gap set again before that would be cleared.
+    assert!(
+        until(30, || std::fs::read_to_string(q.dir.join("runner.log"))
+            .is_ok_and(|log| log.contains("; exiting"))),
+        "the runner never exited idle"
+    );
+    if replant {
+        std::fs::write(&spawned, &ahead).expect("gap set again");
+    }
+    let id = q.submit("peek", "after", &[], &["true"]);
+    let ran = until(30, || {
+        q.queue()
+            .load(id)
+            .is_ok_and(|job| job.state == State::Exited)
+    });
+    if !ran {
+        q.run(&["cancel", &id.to_string()]);
+    }
+    q.finish();
+    assert!(
+        ran,
+        "a job submitted after the runner's idle exit never ran"
+    );
+}
+
+#[test]
+fn jobq_a_job_submitted_after_an_idle_exit_runs() {
+    idle_exit_case("jobq_idle_exit", false);
+}
+
+negative_control!(
+    jobq_a_job_submitted_after_an_idle_exit_runs,
+    "under a spawn gap still in force, a submit starts no runner, and nothing runs its job",
+    expected = "a job submitted after the runner's idle exit never ran",
+    idle_exit_case("jobq_idle_exit_control", true)
 );
 
 // --- The runner reads ps every `sample` seconds, not every pass -----------------------------------------------------
