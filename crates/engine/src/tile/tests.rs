@@ -3963,3 +3963,283 @@ validation::negative_control!(
     expected = "the tile's masses are not the user's",
     check_masses_kept(true)
 );
+
+// --- The state map's source side: copies and the scheduler's firewall ------------------------------------------------
+//
+// Chart position colours a pixel by its system alone, so a copy in the extension is coloured as its canonical sample
+// only if it is that sample. There is no Chart position colour on the CPU (it is derived in the fragment stage from the
+// record's state, masses and playhead), so the colour's inputs stand in for it: the whole `Record` (`SimState`, word
+// and `ICDescriptor`), compared bit for bit.
+//
+// - `chart_position_copies`: on the latent chart's lattice images (a period that is a whole number of cells, the
+//   dyadic scales `π`, `2π`, `4π` of this plane), every texel of a cell past the first period, decoded on its own and
+//   marched, equals bit for bit the texel `Image::source` names of the canonical tile read through `cell_bodies`, and
+//   the cache keys the cell on the canonical address. Control: the same decode with no reduction (each copy decoded
+//   from its own coordinate) differs. A plane whose period is off the lattice has no image: its cells are their own
+//   tiles, never a copy that is not bitwise.
+// - `state_map_firewall`: the scheduler's decisions (rank, the keys submitted in order, the jobs cancelled) are
+//   identical whatever stain graph the render state holds, because a stain edit writes no sim field and the plan reads
+//   the sim key alone. Control: a scheduler that lets the stain choose the kernel variant (the one colour-side sim-key
+//   field) decides differently.
+
+use super::cache::TileKey as Key;
+use crate::contract::render_state::{Hover, Overlays, Palette, Playhead, RenderState, StainGraph};
+use crate::contract::set_field::{Edit, RenderField};
+use crate::contract::store::write;
+
+/// The march a stored tile's samples take: the words marched too, as the field's own are.
+fn worded_march(sim: &SimConfig, size: [usize; 2]) -> Marcher {
+    Marcher::new(sim, size, true).expect("a march")
+}
+
+/// The copies of one scale's cells past the first period against the canonical tiles through the production route:
+/// `(texels compared, texels unequal, cells keyed off their canonical address)`.
+fn copies_are_canonical(
+    marcher: &dyn Fn(&SimConfig, [usize; 2]) -> Marcher,
+    scale: f64,
+) -> (usize, usize, usize) {
+    let n = 4;
+    let anchor = beta_anchor(scale);
+    let repeats = Repeats::of_sim(&anchor);
+    let (mut texels, mut unequal, mut mis_keyed) = (0, 0, 0);
+    for level in [2, 3] {
+        for j in -9..=9 {
+            let cell = at(level, 1, j);
+            let image = repeats.image(cell);
+            if image.canonical == cell {
+                continue;
+            }
+            mis_keyed += usize::from(
+                Key::new(&anchor, &Tile { address: cell, n }).address != image.canonical,
+            );
+            // The canonical tile held, as the cache holds it, and the cell read through its image.
+            let mut cache = TileCache::default();
+            let canonical = Tile {
+                address: image.canonical,
+                n,
+            };
+            let body = Body::Stored(stored_tile(&anchor, image.canonical, n));
+            assert!(cache.insert(Key::new(&anchor, &canonical), body));
+            let grid = Grid::covering(cell.rect(), level, 1);
+            assert_eq!(grid.cells(), vec![cell], "the grid of one cell");
+            let bodies = cell_bodies(&grid, &anchor, n, &cache);
+            let Some(Some(Body::Stored(copy))) = bodies.first().map(|b| b.as_deref()) else {
+                panic!("copies: the cell {cell} is not filled from its canonical tile");
+            };
+            let tile = Tile { address: cell, n };
+            let direct = marcher(&tile.sim(&anchor), tile.size());
+            for (k, record) in copy.records.iter().enumerate() {
+                let (_, own) = direct.sample(k).expect("a sample");
+                texels += 1;
+                unequal += usize::from(own != *record);
+            }
+        }
+    }
+    (texels, unequal, mis_keyed)
+}
+
+#[test]
+fn chart_position_copies() {
+    for scale in PERIOD_SCALES {
+        let (texels, unequal, mis_keyed) = copies_are_canonical(&worded_march, scale);
+        assert!(texels > 0, "copies: no copy was compared at scale {scale}");
+        assert_eq!(
+            (unequal, mis_keyed),
+            (0, 0),
+            "copies: of {texels} texels at scale {scale}, {unequal} differ from their canonical sample, {mis_keyed} cells are keyed off it"
+        );
+    }
+    // Off the lattice a cell is its own tile.
+    let off = Repeats::of_sim(&beta_anchor(1.0));
+    for j in -9..=9 {
+        assert_eq!(
+            off.image(at(3, 1, j)).canonical,
+            at(3, 1, j),
+            "copies: a period off the lattice has no image"
+        );
+    }
+}
+
+validation::negative_control!(
+    chart_position_copies,
+    "each copy decoded from its own coordinate",
+    expected = "copies:",
+    {
+        let (texels, unequal, mis_keyed) =
+            copies_are_canonical(&|s, n| worded_march(s, n).unreduced(), 2.0 * PI);
+        assert_eq!(
+            (unequal, mis_keyed),
+            (0, 0),
+            "copies: of {texels} texels, {unequal} differ from their canonical sample"
+        );
+    }
+);
+
+/// The render state holding `stain`.
+fn render_with(stain: StainGraph) -> RenderState {
+    RenderState {
+        stain_graph: stain,
+        overlays: Overlays::default(),
+        palette: Palette {},
+        playhead: Playhead { t: 0.0 },
+        hover: Hover::default(),
+        debug_view: false,
+        time_axis: None,
+    }
+}
+
+/// What the scheduler decided: the rank, the submitted tiles with their keys in order, the cancelled jobs.
+type Decisions = (Vec<QuadAddress>, Vec<(QuadAddress, Key)>, Vec<JobId>);
+
+/// The decisions for a view over the extension, with a tile held and a job in flight, under the state `sim` and
+/// `render` are. `leak` is the control: a scheduler that reads the stain.
+fn decisions(sim: &SimConfig, render: &RenderState, leak: bool) -> Decisions {
+    let mut anchor = sim.clone();
+    if leak && render.stain_graph != StainGraph::new() {
+        anchor.kernel_variant = KernelVariant::BringUp;
+    }
+    let n = 8;
+    let grid = Grid::covering([-2.5, -1.5, 3.5, 2.5], 1, 64);
+    let cells = grid.cells();
+    let wanted = wanted_cells(&cells);
+    let camera = Camera {
+        view: [-2.5, -1.5, 3.5, 2.5],
+        pointer: Some([0.4, 0.3]),
+        rested: false,
+    };
+    let mut cache = TileCache::default();
+    let held = Tile {
+        address: cells[3],
+        n,
+    };
+    assert!(cache.insert(Key::new(&anchor, &held), outcomes_body(n)));
+    let flying = Tile {
+        address: cells[5],
+        n,
+    };
+    let in_flight = [(JobId(7), Key::new(&anchor, &flying))];
+    let plan = plan(
+        &Settings::default(),
+        &anchor,
+        n,
+        &Now {
+            camera: &camera,
+            wanted: &wanted,
+            cache: &cache,
+            in_flight: &in_flight,
+            failed: &|_| false,
+        },
+    );
+    (
+        plan.rank,
+        plan.submit
+            .into_iter()
+            .map(|r| (r.tile.address, r.key))
+            .collect(),
+        plan.cancel,
+    )
+}
+
+/// The decisions under each of `stains`, each written into the render state as a stain edit is, against the
+/// first's; the number of stains that decide otherwise.
+fn firewall_breaks(leak: bool) -> usize {
+    let stains = [
+        StainGraph::new(),
+        crate::presets::outcome().expect("the outcome stain"),
+        crate::presets::uv_quad().expect("the quad stain"),
+    ];
+    let (sim, mut render) = (beta_anchor(PI), render_with(StainGraph::new()));
+    let base = decisions(&sim, &render, leak);
+    assert!(
+        !base.1.is_empty() && base.1.len() < base.0.len(),
+        "firewall: the view submits some tiles and not all"
+    );
+    let mut differ = 0;
+    for stain in stains {
+        let mut s = sim.clone();
+        write(
+            &mut s,
+            &mut render,
+            Edit::Render(RenderField::StainGraph(stain)),
+        );
+        assert_eq!(s, sim, "firewall: a stain edit wrote a sim field");
+        differ += usize::from(decisions(&s, &render, leak) != base);
+    }
+    differ
+}
+
+#[test]
+fn state_map_firewall() {
+    assert_eq!(
+        firewall_breaks(false),
+        0,
+        "firewall: the stain changed the scheduler's decisions"
+    );
+}
+
+validation::negative_control!(
+    state_map_firewall,
+    "a scheduler that reads the stain",
+    expected = "firewall:",
+    {
+        let differ = firewall_breaks(true);
+        assert_eq!(
+            differ, 0,
+            "firewall: {differ} stains changed the scheduler's decisions"
+        );
+    }
+);
+
+// A cell past the square whose own coarse tile is the held one is drawn from it: the draw list walks the cell's own
+// ancestors through the key, not its canonical tile's. At levels 0 and 1 the plane's period is not a whole number of
+// the coarser cells, so the cover (levels -2 and -1) is held under raw addresses and no ancestor of the canonical tile
+// is held. Control: the canonical tile's ancestors, which hold nothing here.
+fn check_image_cell_fill(canonical_lineage: bool) {
+    let (n, anchor) = (4, beta_anchor(PI));
+    let key = |a: QuadAddress| Key::new(&anchor, &Tile { address: a, n });
+    let cell = at(1, 3, 6);
+    let image = Repeats::of_sim(&anchor).image(cell);
+    assert_ne!(image.canonical, cell, "fill: the cell is an image");
+    let held = cell.ancestor_at(-1).expect("an ancestor");
+    assert_ne!(
+        key(held).address,
+        image.canonical.ancestor_at(-1).expect("an ancestor")
+    );
+    let mut cache = TileCache::default();
+    assert!(cache.insert(key(held), outcomes_body(n)));
+    let draws = if canonical_lineage {
+        cache
+            .nearest_ancestor(&key(cell))
+            .map(|(from, _)| super::draw::Draw {
+                cell,
+                from,
+                uv: super::draw::uv_of(cell, from),
+                stale: true,
+            })
+            .into_iter()
+            .collect()
+    } else {
+        draw_list(&[cell], &cache, &key)
+    };
+    let [d] = draws[..] else {
+        panic!("fill: the image cell {cell} has no draw");
+    };
+    assert_eq!(
+        (d.from, d.stale),
+        (held, true),
+        "fill: drawn from its own ancestor"
+    );
+    assert_eq!(d.uv, super::draw::uv_of(cell, held));
+}
+
+#[test]
+fn a_cell_past_the_square_is_drawn_from_its_own_coarse_ancestor() {
+    check_image_cell_fill(false);
+}
+
+validation::negative_control!(
+    a_cell_past_the_square_is_drawn_from_its_own_coarse_ancestor,
+    "the ancestors of the canonical tile",
+    expected = "fill:",
+    check_image_cell_fill(true)
+);
