@@ -853,7 +853,10 @@ impl RealSide {
             self.refine = 0;
             self.refined_for = Some(refined_for);
         }
-        let level = screen_level + self.refine;
+        // Refinement starts from the level whose grid holds the whole view within `max`, not the screen's own: a view
+        // needing more cells than `max` would leave its margin blank. Each finer level is checked against the refine
+        // cap before it is taken (`refinable`).
+        let level = crate::real::tile::level_within(rect, screen_level, max) + self.refine;
         let max = if self.refine > 0 {
             max.max(self.refine_cap(n))
         } else {
@@ -1469,13 +1472,17 @@ impl EngineSide for RealSide {
         };
         let in_hand: Vec<&TileKey> = self.flight.iter().map(|(_, key)| key).collect();
         // The cell not held is drawn from its finest held ancestor: the draw list says which.
-        let stale: HashMap<QuadAddress, QuadAddress> = w.map_or_else(HashMap::new, |w| {
-            draw::draw_list(&cells, &self.cache, &|a| w.keys[&a].clone())
-                .into_iter()
-                .filter(|d| d.stale)
-                .map(|d| (d.cell, d.from))
-                .collect()
-        });
+        let stale: HashMap<QuadAddress, QuadAddress> =
+            w.zip(self.anchor.as_ref())
+                .map_or_else(HashMap::new, |(w, anchor)| {
+                    let key_of =
+                        |address| TileKey::from(anchor, &Tile { address, n: w.n }, w.source);
+                    draw::draw_list(&cells, &self.cache, &key_of)
+                        .into_iter()
+                        .filter(|d| d.stale)
+                        .map(|d| (d.cell, d.from))
+                        .collect()
+                });
         let tiles = cells
             .into_iter()
             .map(|address| {
