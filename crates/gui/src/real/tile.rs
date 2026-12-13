@@ -108,15 +108,28 @@ pub const TILE_FIGURES_HI: f64 = 2.5;
 /// `rect` are at most `max`. A view that needs more cells than the grid may hold would show the block around its
 /// centre and leave the rest of the figure blank, so it is drawn at a coarser level instead. Hold the band's level, not
 /// this one, as the next frame's previous level: the band chooses it again.
+///
+/// A view straddling a cell edge on both axes needs at least 2×2 cells at every level, so a `max` under 4 fits none:
+/// the walk stops once a coarser level no longer lowers the count and the band's level is returned. Don't walk on to
+/// the coarsest level: a tile `2^30` roots wide is no cover of anything.
 pub fn level_within(rect: [f64; 4], level: i32, max: usize) -> i32 {
     let deepest = engine::tile::QuadAddress::deepest();
-    let mut level = level;
-    while level > -deepest
-        && engine::tile::grid::Grid::covering(rect, level, usize::MAX).len() > max
-    {
-        level -= 1;
+    let count = |level: i32| engine::tile::grid::Grid::covering(rect, level, usize::MAX).len();
+    let mut coarser = level;
+    let mut cells = count(coarser);
+    while cells > max && coarser > -deepest {
+        let next = count(coarser - 1);
+        if next >= cells {
+            return level;
+        }
+        coarser -= 1;
+        cells = next;
     }
-    level
+    if cells > max {
+        level
+    } else {
+        coarser
+    }
 }
 
 /// The band the level is chosen in for a figure `figure_px` physical pixels across and up; a figure with no size is a

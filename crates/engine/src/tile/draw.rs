@@ -3,14 +3,18 @@
 //! For each cell the view wants, in order: the tile of that cell where the cache holds it, else the finest held
 //! ancestor, drawn as the part of it the cell covers and marked stale; else nothing (the cell is blank and the planner
 //! has asked for it). The ancestors are the cell's own (its address's parents, each through `key_of`, so one that is an
-//! image is the canonical tile's entry), never the ancestors of its canonical tile: a copy past the square lies
-//! somewhere else, and the coarse tile that covers it is the one over its own place. The picture is one lattice, so the
+//! image is the canonical tile's entry): a copy past the square lies somewhere else, and the coarse tile that covers
+//! it is the one over its own place. Where none of those is held, a copy that is a plain image (no pole reflects its
+//! rows or columns) is drawn from the finest held ancestor of its canonical tile, the part that the canonical tile's
+//! cell covers: the copy is the same system, so those texels are its own. A reflected copy is left blank: a stand-in
+//! drawn unmirrored would be wrong. The picture is one lattice, so the
 //! app fills a stale cell with the ancestor's texels ([`super::grid::assemble_from`]) and the fresh tile replaces them
 //! the frame it arrives. Stale draws come first so a fresh tile is never under one.
 //!
 //! Pure: it reads the cache without touching recency and no clock, so the same inputs give the same list everywhere.
 
 use super::cache::{TileCache, TileKey};
+use super::repeat::Repeats;
 use super::QuadAddress;
 
 /// One tile drawn into one cell.
@@ -54,6 +58,20 @@ fn finest_held_ancestor(
     }
 }
 
+/// The finest held ancestor of the canonical tile of `cell`, where `cell` is a copy of it that reads it unreflected.
+fn finest_held_canonical_ancestor(
+    cell: QuadAddress,
+    key: &TileKey,
+    cache: &TileCache,
+    key_of: &dyn Fn(QuadAddress) -> TileKey,
+) -> Option<(QuadAddress, QuadAddress)> {
+    let image = Repeats::of_sim(&key.sim).image(cell);
+    if image.canonical == cell || image.reverse != [false; 2] {
+        return None;
+    }
+    finest_held_ancestor(image.canonical, cache, key_of).map(|from| (image.canonical, from))
+}
+
 /// The draws for `cells`, stale ones first: `key_of` names the cache key of a cell.
 pub fn draw_list(
     cells: &[QuadAddress],
@@ -76,6 +94,15 @@ pub fn draw_list(
                 cell,
                 from,
                 uv: uv_of(cell, from),
+                stale: true,
+            });
+        } else if let Some((canonical, from)) =
+            finest_held_canonical_ancestor(cell, &key, cache, key_of)
+        {
+            stale.push(Draw {
+                cell,
+                from,
+                uv: uv_of(canonical, from),
                 stale: true,
             });
         }

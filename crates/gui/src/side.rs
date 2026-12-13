@@ -598,6 +598,9 @@ pub struct RealSide {
     refined_for: Option<(u64, usize, [f64; 4], [f64; 2])>,
     /// The rectangle of the plane the view covered at the last frame, for the refinement's next level.
     covered: [f64; 4],
+    /// Test control: the grid is drawn at the screen's level whatever the cap, as a side with no `level_within` would.
+    #[cfg(test)]
+    unfitted: bool,
 }
 
 impl RealSide {
@@ -645,6 +648,8 @@ impl RealSide {
             refine: 0,
             refined_for: None,
             covered: [0.0, 0.0, 1.0, 1.0],
+            #[cfg(test)]
+            unfitted: false,
         }
     }
 
@@ -703,6 +708,8 @@ impl RealSide {
             refine: 0,
             refined_for: None,
             covered: [0.0, 0.0, 1.0, 1.0],
+            #[cfg(test)]
+            unfitted: false,
         }
     }
 
@@ -856,7 +863,10 @@ impl RealSide {
         // Refinement starts from the level whose grid holds the whole view within `max`, not the screen's own: a view
         // needing more cells than `max` would leave its margin blank. Each finer level is checked against the refine
         // cap before it is taken (`refinable`).
-        let level = crate::real::tile::level_within(rect, screen_level, max) + self.refine;
+        let fitted = crate::real::tile::level_within(rect, screen_level, max);
+        #[cfg(test)]
+        let fitted = if self.unfitted { screen_level } else { fitted };
+        let level = fitted + self.refine;
         let max = if self.refine > 0 {
             max.max(self.refine_cap(n))
         } else {
@@ -954,6 +964,18 @@ impl RealSide {
             halted: self.halted || self.held,
             failed: self.failed.len(),
         })
+    }
+
+    /// The grid the view wants as of the last frame, and the rectangle of the plane it was asked to cover.
+    #[cfg(test)]
+    pub(crate) fn wanted_grid(&self) -> Option<(Grid, [f64; 4])> {
+        self.wanted.as_ref().map(|w| (w.grid, self.covered))
+    }
+
+    /// Draws the grid at the screen's level whatever the cap: the control for the fit.
+    #[cfg(test)]
+    pub(crate) fn without_level_fit(&mut self) {
+        self.unfitted = true;
     }
 
     /// The cells of the jobs the source holds.

@@ -2408,52 +2408,6 @@ validation::negative_control!(
     check_cost(&|b| TileCache::faulty(b, Fault::IgnoreCost))
 );
 
-type Nearest = dyn Fn(&TileCache, &TileKey) -> Option<QuadAddress>;
-
-fn check_nearest(nearest: &Nearest) {
-    let n = 4;
-    let mut cache = TileCache::default();
-    let cell = lvl(3, 5, 6);
-    let key = key_of(cell, n);
-    assert_eq!(nearest(&cache, &key), None, "an ancestor of nothing");
-    assert!(cache.insert(key_of(lvl(0, 0, 0), n), outcomes_body(n)));
-    assert_eq!(nearest(&cache, &key), Some(lvl(0, 0, 0)), "the root only");
-    assert!(cache.insert(key_of(lvl(2, 2, 3), n), outcomes_body(n)));
-    assert_eq!(
-        nearest(&cache, &key),
-        Some(lvl(2, 2, 3)),
-        "the parent is not the nearest"
-    );
-    assert!(cache.insert(key.clone(), outcomes_body(n)));
-    assert_eq!(
-        nearest(&cache, &key),
-        Some(lvl(2, 2, 3)),
-        "a cell is its own ancestor"
-    );
-}
-
-#[test]
-fn the_nearest_ancestor_is_the_finest_held_above_the_cell() {
-    check_nearest(&|c, k| c.nearest_ancestor(k).map(|(a, _)| a));
-}
-
-#[cfg(feature = "controls")]
-validation::negative_control!(
-    the_nearest_ancestor_is_the_finest_held_above_the_cell,
-    "the coarsest held ancestor",
-    expected = "the parent is not the nearest",
-    check_nearest(&|c, k| {
-        (0..=k.address.level - 1).find_map(|level| {
-            let a = k.address.ancestor_at(level)?;
-            c.contains(&TileKey {
-                address: a,
-                ..k.clone()
-            })
-            .then_some(a)
-        })
-    })
-);
-
 fn check_draw_list(order_stale_last: bool, whole_uv: bool) {
     let n = 4;
     let mut cache = TileCache::default();
@@ -4140,9 +4094,10 @@ fn decisions(sim: &SimConfig, render: &RenderState, leak: bool) -> Decisions {
     )
 }
 
-/// The decisions under each of `stains`, each written into the render state as a stain edit is, against the
-/// first's; the number of stains that decide otherwise.
-fn firewall_breaks(leak: bool) -> usize {
+/// The decisions under each of `stains`, each written into the render state by `edit_of` (a stain edit, as the app
+/// makes one), against the first's; the number of stains that decide otherwise. A write that changes a sim field fails
+/// the check that the sim is as it was.
+fn firewall_breaks(leak: bool, edit_of: &dyn Fn(StainGraph) -> Edit) -> usize {
     let stains = [
         StainGraph::new(),
         crate::presets::outcome().expect("the outcome stain"),
@@ -4157,21 +4112,21 @@ fn firewall_breaks(leak: bool) -> usize {
     let mut differ = 0;
     for stain in stains {
         let mut s = sim.clone();
-        write(
-            &mut s,
-            &mut render,
-            Edit::Render(RenderField::StainGraph(stain)),
-        );
+        write(&mut s, &mut render, edit_of(stain));
         assert_eq!(s, sim, "firewall: a stain edit wrote a sim field");
         differ += usize::from(decisions(&s, &render, leak) != base);
     }
     differ
 }
 
+fn stain_edit(stain: StainGraph) -> Edit {
+    Edit::Render(RenderField::StainGraph(stain))
+}
+
 #[test]
 fn state_map_firewall() {
     assert_eq!(
-        firewall_breaks(false),
+        firewall_breaks(false, &stain_edit),
         0,
         "firewall: the stain changed the scheduler's decisions"
     );
@@ -4182,11 +4137,32 @@ validation::negative_control!(
     "a scheduler that reads the stain",
     expected = "firewall:",
     {
-        let differ = firewall_breaks(true);
+        let differ = firewall_breaks(true, &stain_edit);
         assert_eq!(
             differ, 0,
             "firewall: {differ} stains changed the scheduler's decisions"
         );
+    }
+);
+
+#[test]
+fn a_stain_edit_writes_no_sim_field() {
+    assert_eq!(firewall_breaks(false, &stain_edit), 0);
+}
+
+validation::negative_control!(
+    a_stain_edit_writes_no_sim_field,
+    "a stain edit that writes a sim field",
+    expected = "a stain edit wrote a sim field",
+    {
+        let horizon = |_: StainGraph| {
+            Edit::Sim(crate::contract::set_field::SimField::Horizon(
+                crate::contract::sim_config::Horizon {
+                    t: REUSE_HORIZON + 1.0,
+                },
+            ))
+        };
+        firewall_breaks(false, &horizon);
     }
 );
 
@@ -4208,9 +4184,10 @@ fn check_image_cell_fill(canonical_lineage: bool) {
     let mut cache = TileCache::default();
     assert!(cache.insert(key(held), outcomes_body(n)));
     let draws = if canonical_lineage {
-        cache
-            .nearest_ancestor(&key(cell))
-            .map(|(from, _)| super::draw::Draw {
+        // The canonical tile's own lineage: no ancestor of it is held here.
+        std::iter::successors(image.canonical.parent(), |a| a.parent())
+            .find(|a| cache.contains(&key(*a)))
+            .map(|from| super::draw::Draw {
                 cell,
                 from,
                 uv: super::draw::uv_of(cell, from),
@@ -4242,4 +4219,51 @@ validation::negative_control!(
     "the ancestors of the canonical tile",
     expected = "fill:",
     check_image_cell_fill(true)
+);
+
+// A cell past the square whose own coarse ancestors are not held, though the canonical tile's coarse ancestor is (the
+// view was over the first period, then moved off it), is drawn from that ancestor: the copy is the same system, so
+// the part of it the canonical cell covers is its texels. Measured first: at level 1 the plane's period is not a
+// whole number of level -1 cells, so the cell's own ancestor is a different tile from the canonical's, and the draw
+// list drew nothing there before the fallback. The control takes the uv against the copy's own cell, where the
+// ancestor holds another place.
+fn check_canonical_fallback(uv_against_copy: bool) {
+    let (n, anchor) = (4, beta_anchor(PI));
+    let key = |a: QuadAddress| Key::new(&anchor, &Tile { address: a, n });
+    let cell = at(1, 3, 6);
+    let canonical = Repeats::of_sim(&anchor).image(cell).canonical;
+    assert_ne!(canonical, cell, "fallback: the cell is an image");
+    let own = cell.ancestor_at(-1).expect("an ancestor");
+    let held = canonical.ancestor_at(-1).expect("an ancestor");
+    assert_ne!(key(own).address, held, "fallback: the lineages differ");
+    let mut cache = TileCache::default();
+    assert!(cache.insert(key(held), outcomes_body(n)));
+    assert!(!cache.contains(&key(own)));
+    let draws = draw_list(&[cell], &cache, &key);
+    let [d] = draws[..] else {
+        panic!("fallback: the image cell {cell} has no draw");
+    };
+    let uv = if uv_against_copy {
+        super::draw::uv_of(cell, d.from)
+    } else {
+        d.uv
+    };
+    assert_eq!((d.from, d.stale), (held, true), "fallback: the stand-in");
+    assert_eq!(
+        uv,
+        super::draw::uv_of(canonical, held),
+        "fallback: uv is the canonical cell's part of the ancestor"
+    );
+}
+
+#[test]
+fn a_copy_with_no_held_ancestor_is_drawn_from_its_canonical_tiles() {
+    check_canonical_fallback(false);
+}
+
+validation::negative_control!(
+    a_copy_with_no_held_ancestor_is_drawn_from_its_canonical_tiles,
+    "a uv taken against the copy's own cell",
+    expected = "fallback: uv is",
+    check_canonical_fallback(true)
 );

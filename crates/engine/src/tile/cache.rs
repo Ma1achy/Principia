@@ -20,7 +20,7 @@
 //! **Pins** ([`TileCache::pin`]) hold the tiles the view draws and the ancestors that stand in for missing ones: a
 //! pinned tile is never a victim, so a budget that is too small for the view overflows rather than blanking it. The
 //! caller re-pins each frame ([`TileCache::unpin_all`], then `pin`): a pin is a lease on the frame, not a property of
-//! the tile. [`TileCache::nearest_ancestor`] finds the finest held tile that contains a missing one.
+//! the tile. The draw list ([`super::draw::draw_list`]) finds the stand-in for a missing one.
 //!
 //! In memory only, and the same code in the browser: nothing here touches a file or a clock.
 
@@ -323,23 +323,6 @@ impl TileCache {
     /// Whether the tile `key` names is held and pinned.
     pub fn is_pinned(&self, key: &TileKey) -> bool {
         self.position(key).is_some_and(|at| self.entries[at].pinned)
-    }
-
-    /// The finest held tile that contains the one `key` names (its parent, else its grandparent, and so on to the
-    /// coarsest level there is), with its address and no change of recency: what stands in for a tile not yet computed.
-    pub fn nearest_ancestor(&self, key: &TileKey) -> Option<(QuadAddress, &Body)> {
-        let mut level = key.address.level;
-        loop {
-            level = level.checked_sub(1)?;
-            let address = key.address.ancestor_at(level)?;
-            let held = TileKey {
-                address,
-                ..key.clone()
-            };
-            if let Some(body) = self.peek(&held) {
-                return Some((address, body));
-            }
-        }
     }
 
     #[cfg(feature = "controls")]
