@@ -19,16 +19,22 @@
 //!
 //! The state lives under `<root>`, `$PRINCIPIA_JOBQ` or [`DEFAULT_ROOT`], outside the repository: `jobs/<id>.json`, one
 //! file per job, moved to `archive/` a day after it ends; `logs/<id>.log`, each job's output; `runner.lock`, the
-//! runner's pid, heartbeat, concurrency and cores per job; `state.lock`, an advisory file lock (`flock`) every change to
+//! runner's pid, start time, heartbeat, concurrency and cores per job; `runner.spawned`, when `submit` or `wait` last
+//! started a runner; `state.lock`, an advisory file lock (`flock`) every change to
 //! the state holds briefly, naming its holder, released by the kernel if its holder dies; `config`, optional settings
 //! ([`Config`]); `runner.log`, the runner's own log; `violations.log`.
 //!
-//! A runner lock whose pid is dead, or whose heartbeat is older than `stale` seconds, has expired: the next `submit`
-//! or `wait` starts a runner, which takes the lock over. A new runner ends the process group of every job still marked
-//! running (a dead runner's), unless its leader is alive and not the job's ([`leader_is_jobs`]), then queues it again,
-//! or marks it lost after [`MAX_ATTEMPTS`] starts. A job runs in a
-//! process group of its own; past its timeout, or when cancelled, the runner sends the group SIGTERM, then SIGKILL
-//! after `grace` seconds; and whenever the job's own process ends, the runner kills what is left of its group. A runner with nothing queued or running for `idle` seconds exits, so none is left behind.
+//! A runner lock has expired when its pid is dead, or when its heartbeat is older than `stale` seconds and its pid is
+//! not the runner that wrote it, by the start time the lock records ([`lock_holds`]): the next `submit` or `wait` starts
+//! a runner, which takes the lock over. A live runner is never taken over, however long a slow pass, a stopped process
+//! or a sleeping machine keeps it from beating: the new runner would queue its running jobs again and run them twice.
+//! A hung runner is ended by hand (`status` shows its pid and its heartbeat's age). A new runner ends the process group
+//! of every job still marked running (a dead runner's), unless its leader is alive and not the job's
+//! ([`leader_is_jobs`]), then queues it again, or marks it lost after [`MAX_ATTEMPTS`] starts. A job runs in a process
+//! group of its own; past its timeout, or when cancelled, the runner sends the group SIGTERM, then SIGKILL
+//! after `grace` seconds; and whenever the job's own process ends, the runner kills what is left of its group. A runner
+//! with nothing queued or running for `idle` seconds exits, so none is left behind, and clears `runner.spawned`, so the
+//! next `submit` starts a runner at once rather than leave its job queued with none until a `wait` comes.
 //! Every group signal passes [`may_signal_group`], and a pass starts at most `concurrency` jobs.
 //!
 //! Two limits of that recovery. A runner killed between a job's spawn and its save leaves that start untracked: the
@@ -265,7 +271,8 @@ pub struct Config {
     pub concurrency: usize,
     /// A job's timeout when its submit gives none, in seconds.
     pub timeout: u64,
-    /// The age, in seconds, past which a runner lock's heartbeat has expired.
+    /// The age, in seconds, past which a runner lock's heartbeat has expired, unless its pid is still the runner that
+    /// wrote it ([`lock_holds`]).
     pub stale: u64,
     /// Seconds between two readings of `ps` for violations.
     pub sample: u64,
@@ -422,6 +429,32 @@ impl RunnerLock {
     pub fn is_live(self, now: u64, stale: u64, alive: impl Fn(i32) -> bool) -> bool {
         alive(self.pid) && now.saturating_sub(self.heartbeat) < stale
     }
+}
+
+/// The start time a runner lock's text records for its runner (`start <lstart>`), as [`start_time`] read it.
+pub fn lock_start(text: &str) -> Option<&str> {
+    text.lines()
+        .find_map(|line| line.strip_prefix("start "))
+        .map(str::trim)
+        .filter(|start| !start.is_empty())
+}
+
+/// Whether a runner lock holds at `now`: by its heartbeat ([`RunnerLock::is_live`]), or, past `stale`, while its pid is
+/// alive and still the process that wrote it, `start_of(pid)` (a live, non-zombie process's start time) being the
+/// `recorded` one. A stalled runner is still running its jobs, and a takeover would queue them again and run them
+/// twice. Only a lock whose runner can't be told by its start (none recorded, or `ps` can't read it) falls back to the
+/// heartbeat alone; a pid reused by another process starts at another time, and so expires.
+pub fn lock_holds(
+    lock: RunnerLock,
+    recorded: Option<&str>,
+    now: u64,
+    stale: u64,
+    alive: impl Fn(i32) -> bool,
+    start_of: impl Fn(i32) -> Option<String>,
+) -> bool {
+    lock.is_live(now, stale, &alive)
+        || (alive(lock.pid)
+            && recorded.is_some_and(|recorded| start_of(lock.pid).as_deref() == Some(recorded)))
 }
 
 /// The runner's own settings, from its lock's text: `concurrency <n>, <m> cores per job`, a `?` for each it doesn't
@@ -692,10 +725,19 @@ impl Queue {
             .and_then(RunnerLock::parse)
     }
 
-    /// Whether a live runner holds the lock now.
+    /// Whether a live runner holds the lock now ([`lock_holds`]).
     fn runner_live(&self, config: &Config) -> bool {
-        self.runner_lock()
-            .is_some_and(|lock| lock.is_live(now(), config.stale, pid_alive))
+        let text = fs::read_to_string(self.lock_path()).unwrap_or_default();
+        RunnerLock::parse(&text).is_some_and(|lock| {
+            lock_holds(
+                lock,
+                lock_start(&text),
+                now(),
+                config.stale,
+                pid_alive,
+                live_start_time,
+            )
+        })
     }
 
     /// Queues `command` to run in `worktree`, returning its id; starts the runner if none is alive.
@@ -779,7 +821,8 @@ impl Queue {
     ///
     /// It starts at most one runner per [`SPAWN_GAP`] seconds, whatever the lock says, by the time of the last start
     /// it records in `runner.spawned`: a runner that cannot take the lock, or a lock that never reads as live, can't
-    /// make every call start another. The runner is reaped by a thread of this process, or, once this process exits, by
+    /// make every call start another. A runner that exits idle clears the record, so that a job submitted just after
+    /// is not left queued with no runner. The runner is reaped by a thread of this process, or, once this process exits, by
     /// launchd, so none is left a zombie.
     fn ensure_runner_held(&self, config: &Config) -> Result<(), String> {
         if self.runner_live(config) {
@@ -865,7 +908,7 @@ impl Queue {
         let now = now();
         let mut out = String::new();
         match self.runner_lock() {
-            Some(lock) if lock.is_live(now, config.stale, pid_alive) => out.push_str(&format!(
+            Some(lock) if self.runner_live(&config) => out.push_str(&format!(
                 "runner: pid {}, heartbeat {} s ago, {}\n",
                 lock.pid,
                 now.saturating_sub(lock.heartbeat),
@@ -931,6 +974,7 @@ impl Queue {
         let mut runner = Runner {
             queue: self.clone(),
             me,
+            start: start_time(me),
             children: HashMap::new(),
             logged: HashSet::new(),
             unrecorded: Vec::new(),
@@ -942,7 +986,7 @@ impl Queue {
                 return Ok(());
             }
             self.ensure()?;
-            self.write_lock(me, &config)?;
+            self.write_lock(me, runner.start.as_deref(), &config)?;
             log(&format!("runner {me}: started"));
             self.jobs()?
                 .into_iter()
@@ -984,18 +1028,23 @@ impl Queue {
                         return Ok(());
                     }
                 }
-                self.write_lock(me, &config)?;
+                self.write_lock(me, runner.start.as_deref(), &config)?;
                 // A pass that fails (the state directory unreadable) is logged and tried again, and counts as idle, so a
                 // runner that can do nothing exits.
-                let busy = runner.pass(&config).unwrap_or_else(|message| {
+                let pass = runner.pass(&config).inspect_err(|message| {
                     log(&format!("runner {me}: {message}"));
-                    false
                 });
-                if busy {
+                if pass == Ok(true) {
                     idle_since = Instant::now();
                 } else if idle_since.elapsed() >= Duration::from_secs(config.idle) {
                     fs::remove_file(self.lock_path())
                         .map_err(|e| format!("job: cannot remove the lock: {e}"))?;
+                    // A runner that ran its passes and found nothing to do has shown that runners start: the next
+                    // submit may start one at once. Don't clear it after a failed pass: a runner that can't work would
+                    // then be started again on every `wait` poll, which the gap is there to stop.
+                    if pass.is_ok() {
+                        let _ = fs::remove_file(self.root.join("runner.spawned"));
+                    }
                     log(&format!("runner {me}: idle for {} s; exiting", config.idle));
                     return Ok(());
                 }
@@ -1011,15 +1060,17 @@ impl Queue {
         }
     }
 
-    /// Writes the runner lock: `pid`, the heartbeat, and the runner's own concurrency and cores per job, which
-    /// `status` shows (a client built with other defaults would otherwise show its own).
-    fn write_lock(&self, pid: i32, config: &Config) -> Result<(), String> {
+    /// Writes the runner lock: `pid`, its `start` time ([`lock_holds`]), the heartbeat, and the runner's own
+    /// concurrency and cores per job, which `status` shows (a client built with other defaults would otherwise show its
+    /// own).
+    fn write_lock(&self, pid: i32, start: Option<&str>, config: &Config) -> Result<(), String> {
         let lock = RunnerLock {
             pid,
             heartbeat: now(),
         };
+        let start = start.map_or_else(String::new, |start| format!("start {start}\n"));
         let text = format!(
-            "{}concurrency {}\ncores {}\n",
+            "{}{start}concurrency {}\ncores {}\n",
             lock.text(),
             config.concurrency,
             config.cores
@@ -1136,6 +1187,9 @@ struct Running {
 struct Runner {
     queue: Queue,
     me: i32,
+    /// This runner's start time, as [`start_time`] reads it, which its lock records so that no one takes a live
+    /// runner's lock over by its heartbeat alone ([`lock_holds`]).
+    start: Option<String>,
     children: HashMap<u64, Running>,
     /// The violations logged, by pid and command, so each is logged once.
     logged: HashSet<(i32, String)>,
@@ -1162,7 +1216,8 @@ impl Runner {
             ));
             return Ok(false);
         }
-        self.queue.write_lock(self.me, config)?;
+        self.queue
+            .write_lock(self.me, self.start.as_deref(), config)?;
         let mut job = self.queue.load(left.id)?;
         if job.state != State::Running || job.runner_pid != left.runner_pid {
             return Ok(true);
@@ -1523,6 +1578,21 @@ pub fn start_time(pid: i32) -> Option<String> {
         .ok()?;
     let text = String::from_utf8_lossy(&out.stdout).trim().to_owned();
     (!text.is_empty()).then_some(text)
+}
+
+/// [`start_time`] of `pid` while it is a live process, not a zombie: a runner killed while its parent has gone is a
+/// zombie until something reaps it, its pid alive and its start time unchanged, but it runs nothing.
+pub fn live_start_time(pid: i32) -> Option<String> {
+    let out = Command::new("ps")
+        .args(["-o", "stat=", "-p", &pid.to_string()])
+        .env("LC_ALL", "C")
+        .output()
+        .ok()?;
+    let stat = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+    if stat.is_empty() || stat.starts_with('Z') {
+        return None;
+    }
+    start_time(pid)
 }
 
 /// The members of process group `pgid`.
