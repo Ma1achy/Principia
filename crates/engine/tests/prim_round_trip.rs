@@ -144,6 +144,31 @@ fn parts(ic: &Ic<f64>) -> ([V; 3], [V; 3]) {
     )
 }
 
+/// The momenta's rest beside `p_ρ`'s part along `ρ`, mass-weighted as one unit vector: `(p_ρ⊥/√μ_ρ, p_λ/√μ_λ)`.
+fn pair_rest_unit(ic: &Ic<f64>) -> Vec<f64> {
+    let (rho, _, p_rho, p_lam) = jac(ic);
+    let [m0, m1, m2] = ic.m;
+    let (mu_rho, mu_lam) = (m0 * m1 / (m0 + m1), m2 * (m0 + m1) / (m0 + m1 + m2));
+    let u = unit(rho);
+    let a = dot(p_rho, u);
+    let across = [p_rho[0] - a * u[0], p_rho[1] - a * u[1]];
+    let v = [
+        across[0] / mu_rho.sqrt(),
+        across[1] / mu_rho.sqrt(),
+        p_lam[0] / mu_lam.sqrt(),
+        p_lam[1] / mu_lam.sqrt(),
+    ];
+    let n = v.iter().map(|x| x * x).sum::<f64>().sqrt();
+    v.iter().map(|x| x / n).collect()
+}
+
+/// Zare & Chesley's `P₁`: `p_ρ`'s part along `ρ` over `√(2μ_ρ|U|)`.
+fn zc_p1(ic: &Ic<f64>) -> f64 {
+    let (rho, _, p_rho, _) = jac(ic);
+    let [m0, m1, _] = ic.m;
+    dot(p_rho, unit(rho)) / (2.0 * m0 * m1 / (m0 + m1) * -pot(ic)).sqrt()
+}
+
 fn flat3(v: [V; 3]) -> Vec<f64> {
     v.iter().flatten().copied().collect()
 }
@@ -201,6 +226,9 @@ fn held(row: &str, ic: &Ic<f64>) -> Vec<f64> {
         "L²E" => [vec![kin(ic) + pot(ic)], rest_unit].concat(),
         // The rigid rotation is rebuilt whole: the positions and masses are all it holds.
         "k" => vec![],
+        // Each of Zare & Chesley's pair holds the other, and the rest of the momenta turns as one.
+        "Q₁" => [vec![zc_p1(ic)], pair_rest_unit(ic)].concat(),
+        "P₁" => [vec![kin(ic)], pair_rest_unit(ic)].concat(),
         // `R_MH` scales the momenta whole: their direction, as one vector, is held.
         "R_MH" => {
             let v = flat3([ic.p[0], ic.p[1], ic.p[2]]);
@@ -492,6 +520,11 @@ fn oracle(row: &str, ic: &Ic<f64>) -> f64 {
         "K_shape" => kin(ic) - radial(ic).powi(2) / (2.0 * i) - lz(ic).powi(2) / (2.0 * i),
         "L²E" => -lz(ic).powi(2) * (kin(ic) + pot(ic)),
         "k" => kin(ic) / -pot(ic),
+        "Q₁" => {
+            let d = 1.0 - kin(ic) / -pot(ic);
+            d.signum() * d.abs().sqrt()
+        }
+        "P₁" => zc_p1(ic),
         "R_MH" => 2.5 * (1.0 + kin(ic) / pot(ic)),
         "θ_MH" => {
             let (_, a, b) = mh_block(ic);
@@ -578,8 +611,12 @@ fn run(row: &Row, inverse: Inverse, w: Width, m: Mutation) -> Result<(f64, f64, 
         } else {
             decoded64(z)
         };
-        // `L²E` is read where the system is bound: the momenta scaled to `Q = 0.5` (`E = U/2`).
-        let ic = if row.name == "L²E" { bound(&ic) } else { ic };
+        // `L²E` and Zare & Chesley's pair are read where the system is bound: the momenta scaled to `Q = 0.5` (`E = U/2`).
+        let ic = if matches!(row.name, "L²E" | "Q₁" | "P₁") {
+            bound(&ic)
+        } else {
+            ic
+        };
         // The independent oracle must agree with the registered forward.
         let now = f(&ic);
         let want = oracle(row.name, &ic);
@@ -686,6 +723,9 @@ fn feasible(row: &str, ic: &Ic<f64>, x: f64) -> bool {
     use std::f64::consts::{PI, TAU};
     match row {
         "L²E" => l2e_feasible(ic, x),
+        // The rest beside the pair's part along its line keeps energy: `P₁² < 1 − Q₁²`.
+        "Q₁" => (0.0..=1.0).contains(&x) && zc_p1(ic).powi(2) < 1.0 - x * x,
+        "P₁" => x * x < kin(ic) / -pot(ic),
         "γ₀" | "γ₁" | "γ₂" => {
             let i = match row {
                 "γ₀" => 0,

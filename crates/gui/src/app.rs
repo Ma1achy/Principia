@@ -2258,6 +2258,7 @@ impl<S: EngineSide> App<S> {
             focus_weight: self.windows.run.focus_weight,
             stand_in: self.windows.run.stand_in,
             motion: self.windows.run.motion,
+            refine: self.windows.run.refine,
             time: ctx.input(|i| i.time),
         });
         self.side.show_span(drawn.span);
