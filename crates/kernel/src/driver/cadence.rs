@@ -556,6 +556,8 @@ pub struct WordCadence<R, C, B> {
     words: B,
     /// The last crossing's `packed_a`: only `last_symbol` is read from it ([`Self::mirror_last_symbol`]).
     packed_a: u32,
+    /// Whether crossings are detected at all: off, the word and the mirror are left as they are.
+    live: bool,
 }
 
 impl<R: LinkReal + IeeeBits, C, B: WordBuffer> WordCadence<R, C, B> {
@@ -568,7 +570,33 @@ impl<R: LinkReal + IeeeBits, C, B: WordBuffer> WordCadence<R, C, B> {
             hook: CrossingHook::new(index),
             words,
             packed_a: 0,
+            live: true,
         }
+    }
+
+    /// The cadence of a march going on from positions `start`, the word at `index` in `words` as far as the march
+    /// took it, and `packed_a` the descriptor it stored: the mirror goes on from its `last_symbol`, and so does the
+    /// hook's last symbol, which the append reads only while the word is neither empty nor truncated, and then the
+    /// mirror holds it. `packed_a` 0 is a march from its start, its word empty.
+    #[inline]
+    pub fn resumed(inner: C, start: &[[R; 2]; 3], index: usize, words: B, packed_a: u32) -> Self {
+        Self {
+            inner,
+            detector: CrossingDetector::new(state_cuts(start)),
+            hook: CrossingHook {
+                index,
+                prev: sd_last_symbol(packed_a),
+            },
+            words,
+            packed_a,
+            live: true,
+        }
+    }
+
+    /// With crossing detection on or off (the symbolic features).
+    #[inline]
+    pub fn live(self, live: bool) -> Self {
+        Self { live, ..self }
     }
 
     /// `packed_a` with `last_symbol` as this march's crossings left it, every other bit kept: the wrapper writes the
@@ -591,7 +619,7 @@ impl<R: LinkReal + IeeeBits, C: Cadence<R>, B: WordBuffer> Cadence<R> for WordCa
     /// no crossing (`super::failure`).
     fn after_step(&mut self, state: &mut State<R>, geom: &mut Geom<R>) {
         self.inner.after_step(state, geom);
-        if !self.inner.failure().fired {
+        if self.live && !self.inner.failure().fired {
             self.packed_a = self.detector.accept_into(
                 state_cuts(&state.r),
                 &mut self.hook,

@@ -171,8 +171,10 @@ pub trait Chart<R: AzReal> {
     fn leave(carried: &mut Carried<R>, sys: &Self::System, q: &Self::Q, p: &Self::P, steps: u32);
 }
 
-/// The landing's phases. Compared by `matches!`, a plain `match` on the GPU: no derived equality.
+/// The landing's phases. Compared by `matches!`, a plain `match` on the GPU: no derived equality. Don't drop the
+/// `repr(u32)`: the default discriminant is a `u8`, which the SPIR-V module has no capability for.
 #[derive(Clone, Copy)]
+#[repr(u32)]
 enum Phase {
     /// An ordinary step.
     Top,

@@ -438,6 +438,22 @@ pub const SURVEY_QUAD_SIDE: ConstantBuilder = ConstantBuilder {
     provisional: None,
 };
 
+/// The side of one tile of the GPU survey's march, 64: a tile is `64² = 4096` slots, each tile's segment of the
+/// live-slot list one dispatch, the tiles one after another (`engine::flat_grid`). Measured on the Mac's Metal against
+/// 128 and 256 on the same lanes, the fastest kept. A dispatch shape, no physical value: which dispatch marches a slot
+/// changes nothing it writes. Admissible as expressed in canonical units: a slot count, no unit.
+pub const SURVEY_TILE_SIDE: ConstantBuilder = ConstantBuilder {
+    name: "survey_tile_side",
+    value: Some(Value::Exact(64.0)),
+    class: Some(Admissibility::CanonicalUnits),
+    citation: Some(Citation::Corpus {
+        file: "docs/design/principia_one_march.md",
+        section: "Register and spill work",
+    }),
+    relative_basis: None,
+    provisional: None,
+};
+
 /// The march's worker threads, 4: the tile jobs `engine::tile::march` runs at once, each on its own thread, the CPU
 /// backend's own pool marching its lanes. It matches the planner's default of jobs in flight, so every job the planner
 /// submits has a worker. A scheduling bound, no physical value: which thread marches a tile changes no bit it holds.
@@ -2203,6 +2219,7 @@ pub const REGISTER: &[ConstantBuilder] = &[
     EXACT_ROOT_START_FLOATS,
     FORWARD_TABLE_CHUNK,
     SURVEY_QUAD_SIDE,
+    SURVEY_TILE_SIDE,
     TILE_CACHE_BYTES,
     MARCH_WORKERS,
     MARCH_FIRST_STRIDE,

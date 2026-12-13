@@ -12,7 +12,13 @@
 //! ```
 //!
 //! The regulariser `G` and the stepper `S` are type parameters, never a runtime switch, so a module compiled for one
-//! pair holds that pair's code alone. It sits beside the wrapper (`super::wrapper`), whose callers move to it later.
+//! pair holds that pair's code alone. The GPU survey marches on it (`crate::stage::survey`); the CPU field is still on
+//! the wrapper (`super::wrapper`).
+//!
+//! **Chunks** ([`march_from`]): the loop starts at a landing from a [`Start`], fresh or resumed from what the last
+//! chunk stored, and returns the [`Mark`] the next chunk resumes from. Chunks cut at any landings are the uncut march,
+//! bit for bit: the stored `SimState` holds every register the loop carries across landings, but for the carried
+//! regularised state (the caller's) and the state the cadence last left, which the mark holds.
 //!
 //! **Per step** (inside the interval): the cadence (failure, projection, energy and `L_z`, `I_max`, collision and the
 //! `d_min` latch, word crossings), each step's tick ([`Cadence::clock`]) and the closure registers ([`Closing`]); per
@@ -44,8 +50,8 @@ use crate::driver::cadence::WrapperCadence;
 use crate::generated::constants::{DISPATCH_CHUNK_SUBSTEPS, DT_STEP};
 use crate::occupant::{State, Stepper};
 use crate::payload::{
-    bb_interval_capped, pack_times, set_d_min_unset, set_dmin_pair, set_interval_capped,
-    SimStateBaseOf, SD_DMIN_PAIR_SENTINEL,
+    bb_interval_capped, pack_times, sd_departed, sd_saturated, set_d_min_unset, set_dmin_pair,
+    set_interval_capped, SimStateBaseOf, SD_DMIN_PAIR_SENTINEL,
 };
 use crate::regularisation::budget::latch_exhausted;
 use crate::regularisation::interval::{Regulariser, StepWatch};
@@ -154,6 +160,130 @@ struct Winding<R> {
     prev_inside: bool,
 }
 
+/// Where a march starts: from `t = 0`, or from the landing a chunk stopped on ([`Start::resumed`]). The loop's registers
+/// at a landing, each of them either stored in the slot or recomputed bitwise from it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Start<R> {
+    state: State<R>,
+    seen: State<R>,
+    k: u32,
+    total: u32,
+    capped: bool,
+    substep: SubstepState,
+    closing: Closing<R>,
+    winding: Winding<R>,
+    diffusion: Welford<R>,
+}
+
+impl<R: WrapperReal> Start<R> {
+    /// The march of `ic` from `t = 0`.
+    #[inline]
+    pub fn fresh(ic: &Ic<R>) -> Self {
+        let state = State {
+            m: ic.m,
+            r: ic.r,
+            p: ic.p,
+        };
+        let n_0 = shape(ic.r, ic.m);
+        Start {
+            state,
+            seen: state,
+            k: 0,
+            total: 0,
+            capped: false,
+            substep: SubstepState::default(),
+            closing: Closing {
+                closure: Closure::fresh(),
+                n_prev: n_0,
+                n_0,
+            },
+            winding: Winding {
+                theta: R::default(),
+                code: NO_REFERENCE,
+                n_prev: n_0,
+                prev_inside: config_in_disc(ic.r, ic.m, r_pole()),
+            },
+            diffusion: Welford::default(),
+        }
+    }
+
+    /// The march of `ic` going on from the landing `mark.k`, which the last chunk stopped on and wrote as `stored`.
+    ///
+    /// The stored state is the interval's image, which the next interval starts from; the per-step watchers last saw
+    /// the cadence's projection of it, `mark.seen`, and only the mark holds that (under a regulariser the two differ in
+    /// their last bits). So the closure watcher's previous shape and the failure record's last finite state are
+    /// `mark.seen`'s; `θ̃`'s previous shape is the stored state's, as the landing took it. The cadence is the caller's
+    /// to hand `stored` ([`Cadence::resume`]), the carried state the caller's to keep.
+    #[inline]
+    pub fn resumed(ic: &Ic<R>, stored: &SimStateBaseOf<R>, mark: &Mark<R>) -> Self {
+        let state = State {
+            m: ic.m,
+            r: stored.r,
+            p: stored.p,
+        };
+        let seen = State {
+            m: ic.m,
+            r: mark.r,
+            p: mark.p,
+        };
+        let n_0 = shape(ic.r, ic.m);
+        Start {
+            state,
+            seen,
+            k: mark.k,
+            total: stored.total_substeps,
+            capped: bb_interval_capped(stored.budget_bits),
+            substep: SubstepState {
+                saturated: sd_saturated(stored.packed_a),
+                ..SubstepState::default()
+            },
+            closing: Closing {
+                closure: Closure {
+                    min: stored.closure_min,
+                    step: u32::from(stored.closure_step),
+                    departed: sd_departed(stored.packed_a),
+                },
+                n_prev: shape(mark.r, ic.m),
+                n_0,
+            },
+            winding: Winding {
+                theta: stored.theta,
+                code: u32::from(stored._reserved),
+                n_prev: shape(stored.r, ic.m),
+                prev_inside: config_in_disc(stored.r, ic.m, r_pole()),
+            },
+            diffusion: Welford {
+                mean_y: stored.mean_y,
+                c_ty: stored.C_ty,
+            },
+        }
+    }
+
+    /// The landings completed at the start.
+    #[inline]
+    pub fn landings(&self) -> u32 {
+        self.k
+    }
+
+    /// The positions the per-step watchers last saw: where a word's crossing detector starts.
+    #[inline]
+    pub fn seen_r(&self) -> [[R; 2]; 3] {
+        self.seen.r
+    }
+}
+
+/// What a chunk of the loop leaves beside the stored `SimState` and the carried state, for the next chunk to start from
+/// ([`Start::resumed`]): the landings completed, and the state the cadence last left.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Mark<R> {
+    /// The landings completed.
+    pub k: u32,
+    /// The positions the cadence last left.
+    pub r: [[R; 2]; 3],
+    /// The momenta.
+    pub p: [[R; 2]; 3],
+}
+
 /// The march of `ic` by the pair `G × S` under `u`, from `t = 0` to landing `end` (at most `u.landings`), stopping at
 /// the first landing past `work` counted steps (the module's note). `cadence` is owned and handed back, `co` marched
 /// beside it, `carried` the trajectory's regularised state, started unregistered.
@@ -169,31 +299,42 @@ pub fn march<G: Regulariser, S: Stepper, R: WrapperReal, C: Cadence<R>, M: CoMar
     work_bound: u32,
 ) -> (SimStateBaseOf<R>, C) {
     *carried = Carried::unregistered();
-    let start = State {
-        m: ic.m,
-        r: ic.r,
-        p: ic.p,
-    };
+    let (out, cadence, _) =
+        march_from::<G, S, R, C, M>(u, cadence, co, carried, Start::fresh(ic), end, work_bound);
+    (out, cadence)
+}
+
+/// The loop from `start` to landing `end` (at most `u.landings`), stopping at the first landing past `work_bound`
+/// counted steps: [`march`]'s loop, from `t = 0` or from a chunk's landing, with the [`Mark`] the next chunk starts
+/// from. A march cut into chunks at any landings is the uncut march, bit for bit, where each chunk after the first
+/// starts from [`Start::resumed`] with the cadence handed the stored state and the carried state the last chunk left.
+#[inline]
+#[allow(clippy::too_many_arguments)]
+pub fn march_from<G: Regulariser, S: Stepper, R: WrapperReal, C: Cadence<R>, M: CoMarch<R>>(
+    u: &LoopUniforms<R>,
+    cadence: C,
+    co: &mut M,
+    carried: &mut Carried<R>,
+    start: Start<R>,
+    end: u32,
+    work_bound: u32,
+) -> (SimStateBaseOf<R>, C, Mark<R>) {
     let ticks = Ticks::new(u.delta_sync, u.tick);
     let end = if end < u.landings { end } else { u.landings };
-    let mut cadence = Recorder::new(cadence, &start);
-    let mut substep = SubstepState::default();
-    let n_0 = shape(ic.r, ic.m);
-    let mut closing = Closing {
-        closure: Closure::fresh(),
-        n_prev: n_0,
-        n_0,
+    let mut cadence = Recorder::new(cadence, &start.seen);
+    let mut substep = start.substep;
+    let n_0 = start.closing.n_0;
+    let mut closing = start.closing;
+    let mut winding = start.winding;
+    let mut diffusion = start.diffusion;
+    let mut state = start.state;
+    let (mut k, mut work, mut total) = (start.k, 0u32, start.total);
+    let mut t_end = if start.k == 0 {
+        0
+    } else {
+        ticks.landing(start.k)
     };
-    let mut winding = Winding {
-        theta: R::default(),
-        code: NO_REFERENCE,
-        n_prev: n_0,
-        prev_inside: config_in_disc(ic.r, ic.m, r_pole()),
-    };
-    let mut diffusion = Welford::<R>::default();
-    let mut state = start;
-    let (mut k, mut work, mut total) = (0u32, 0u32, 0u32);
-    let (mut t_end, mut capped) = (0u32, false);
+    let mut capped = start.capped;
     let (mut done, mut failed, mut exhausted) = (cadence.done(), false, false);
     while k < end && !done && work < work_bound {
         let out = G::advance_interval::<S, R, _, _, M>(
@@ -241,7 +382,8 @@ pub fn march<G: Regulariser, S: Stepper, R: WrapperReal, C: Cadence<R>, M: CoMar
         }
         done = out.end || failed || !out.landed || cadence.done();
     }
-    finish(
+    let last = *cadence.last();
+    let (out, cadence) = finish(
         cadence,
         &state,
         Finish {
@@ -258,6 +400,15 @@ pub fn march<G: Regulariser, S: Stepper, R: WrapperReal, C: Cadence<R>, M: CoMar
             theta: winding.theta,
             code: winding.code,
             n_0,
+        },
+    );
+    (
+        out,
+        cadence,
+        Mark {
+            k,
+            r: last.r,
+            p: last.p,
         },
     )
 }

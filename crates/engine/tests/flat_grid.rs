@@ -1,7 +1,8 @@
 //! The flat grid's CPU-side guards (`engine::flat_grid`, `kernel::stage::survey`): the dispatch's shape read off the
-//! kernel's WGSL, the `total_substeps` bound asserted at dispatch, the finished gate, the slot's word layout, the word
-//! buffer's separability on the CPU arm, and the owned march the GPU runs against the borrowed one the host runs. The
-//! GPU's arms are `tests/flat_grid_gpu.rs`.
+//! kernel's WGSL, the tile's workgroup limit, the `total_substeps` bound asserted at dispatch, the settled gate, the
+//! slot's word layout, the word buffer's separability on the CPU arm, the chunked march against the whole one for
+//! every pair, and the live-slot list's passes. The GPU's arms are `tests/flat_grid_gpu.rs` and
+//! `tests/chunked_march_gpu.rs`.
 //!
 //! `dispatch_shape` reads `target/spirv/survey.wgsl`, which `cargo xtask build-kernel` writes; it opens no device.
 
@@ -12,26 +13,25 @@ use engine::dispatch::validate::DispatchError;
 use engine::field::FieldError;
 use engine::first_slice::{uniforms, MarchKey};
 use engine::flat_grid::{
-    check_workgroups, plan, survey_uniforms, FlatGrid, Step, QUAD_SIDE, QUAD_TEXELS, RESOLVE_ENTRY,
-    SURVEY_ENTRY, SURVEY_WORD_ENTRY,
+    check_tile, survey_uniforms, FlatGrid, COUNT_ENTRY, QUAD_SIDE, QUAD_TEXELS, RESOLVE_ENTRY,
+    SCAN_ENTRY, SCATTER_ENTRY, SURVEY_ENTRY,
 };
 use kernel::decode::Ic;
 use kernel::detect::label::Fired;
 use kernel::driver::advance::{Cadence, Lent};
-use kernel::driver::cadence::WrapperCadence;
 use kernel::driver::carried::Carried;
 use kernel::driver::failure::sim_failed;
-use kernel::driver::wrapper::{
-    integrate_carrying_for, integrate_owned_for, integrate_word_to, monitored,
-};
+#[cfg(feature = "controls")]
+use kernel::driver::march::LoopUniforms;
+use kernel::driver::wrapper::{integrate_carrying_for, integrate_owned_for};
 use kernel::occupant::{Geom, State};
 use kernel::payload::{
     pack_times, sd_is_failed, sd_is_finished, sd_is_resolved_outcome, sd_is_running, set_state,
-    FreeGroupWord, SimStateBase, STATE_BOUNDED, STATE_ESCAPE,
+    SimStateBase, STATE_BOUNDED, STATE_ESCAPE,
 };
 use kernel::stage::survey::{
-    fresh, load_state, march, march_word, record_words, state_words, store_state, survey_lane,
-    OneWord, SurveyOccupant, SurveyUniforms,
+    fresh, load_state, march_chunk, mark_words, pair_lane, record_words, state_words, store_state,
+    OneWord, SlotMark, SurveyOccupant, SurveyUniforms,
 };
 use validation::negative_control;
 
@@ -98,15 +98,16 @@ fn shape(wgsl: &str, entry: &str) -> Shape {
     }
 }
 
-/// The checks: the survey entries and the resolve pass at `N²` lanes with no workgroup
-/// memory, so shared memory is independent of `E`; the survey entries write the slots (binding 3) and the words
-/// (binding 4) and nothing else, the resolve pass the reductions alone (binding 1); a frame's plan for `E` copies is
-/// `E + 1` survey dispatches, one per `copy_index`, of one workgroup per quad, so one texel per lane, then the resolve
-/// pass, last, once.
-fn check_shape(wgsl: &str, frame: impl Fn(u32, u32) -> Vec<Step>) {
+/// The checks: the default pair's march, the list's three passes and the resolve pass at 64 lanes with no workgroup
+/// memory, so shared memory is independent of the tile; the march writes the slots, the marks and the words
+/// (bindings 3–5) and nothing else, the count pass the block counts (4), the scan the offsets and the list (1, 2), the
+/// scatter the list (5), the resolve pass the reductions alone (1).
+fn check_shape(wgsl: &str) {
     for (entry, writes) in [
-        (SURVEY_ENTRY, vec![3]),
-        (SURVEY_WORD_ENTRY, vec![3, 4]),
+        (SURVEY_ENTRY, vec![3, 4, 5]),
+        (COUNT_ENTRY, vec![4]),
+        (SCAN_ENTRY, vec![1, 2]),
+        (SCATTER_ENTRY, vec![5]),
         (RESOLVE_ENTRY, vec![1]),
     ] {
         let s = shape(wgsl, entry);
@@ -124,36 +125,6 @@ fn check_shape(wgsl: &str, frame: impl Fn(u32, u32) -> Vec<Step>) {
             "dispatch shape: `{entry}` writes other bindings"
         );
     }
-    for (quads, copies) in [(1, 0), (4, 0), (4, 1), (16, 3), (65, 2)] {
-        let steps = frame(quads, copies);
-        let surveys: Vec<(u32, u32)> = steps
-            .iter()
-            .filter_map(|s| match *s {
-                Step::Survey {
-                    copy_index,
-                    workgroups,
-                } => Some((copy_index, workgroups)),
-                Step::Resolve { .. } => None,
-            })
-            .collect();
-        let want: Vec<(u32, u32)> = (0..=copies).map(|k| (k, quads)).collect();
-        assert_eq!(
-            surveys, want,
-            "dispatch shape: the copies' dispatches at E = {copies}"
-        );
-        assert_eq!(
-            steps.last(),
-            Some(&Step::Resolve {
-                workgroups: quads.div_ceil(QUAD_TEXELS)
-            }),
-            "dispatch shape: the resolve pass is not last"
-        );
-        assert_eq!(
-            steps.len(),
-            copies as usize + 2,
-            "dispatch shape: more than one resolve pass"
-        );
-    }
 }
 
 fn survey_wgsl() -> String {
@@ -164,53 +135,55 @@ fn survey_wgsl() -> String {
 #[test]
 fn dispatch_shape() {
     assert_eq!(QUAD_SIDE * QUAD_SIDE, QUAD_TEXELS);
-    check_shape(&survey_wgsl(), plan);
+    check_shape(&survey_wgsl());
+}
+
+/// `wgsl` with a workgroup accumulator declared and written in the body of `entry`.
+#[cfg(feature = "controls")]
+fn with_accumulator(wgsl: &str, entry: &str) -> String {
+    let at = wgsl
+        .find(&format!("fn {entry}("))
+        .unwrap_or_else(|| panic!("no entry `{entry}`"));
+    let body = wgsl[at..].find('{').expect("a body") + at + 1;
+    let mut seeded = String::from("var<workgroup> acc: array<u32, 64>;\n");
+    seeded.push_str(&wgsl[..body]);
+    seeded.push_str("\n    acc[0] = 1u;\n");
+    seeded.push_str(&wgsl[body..]);
+    seeded
 }
 
 negative_control!(
     dispatch_shape,
-    "a plan that resolves before the last copy is dispatched",
+    "a march entry that keeps an accumulator in workgroup memory",
     expected = "dispatch shape",
-    check_shape(&survey_wgsl(), |quads, copies| {
-        let mut steps = plan(quads, copies);
-        let resolve = steps.pop().expect("a resolve pass");
-        steps.insert(0, resolve);
-        steps
-    })
+    check_shape(&with_accumulator(&survey_wgsl(), SURVEY_ENTRY))
 );
 
 negative_control!(
-    dispatch_shape_workgroup_memory,
-    "a survey entry that keeps an accumulator in workgroup memory",
+    dispatch_shape_scan,
+    "a scan that keeps an accumulator in workgroup memory",
     expected = "dispatch shape",
-    {
-        let wgsl = survey_wgsl();
-        let at = wgsl
-            .find("fn stage_survey_survey(")
-            .unwrap_or_else(|| panic!("no survey entry"));
-        let body = wgsl[at..].find('{').expect("a body") + at + 1;
-        let mut seeded = String::from("var<workgroup> acc: array<u32, 64>;\n");
-        seeded.push_str(&wgsl[..body]);
-        seeded.push_str("\n    acc[0] = 1u;\n");
-        seeded.push_str(&wgsl[body..]);
-        check_shape(&seeded, plan);
-    }
+    check_shape(&with_accumulator(&survey_wgsl(), SCAN_ENTRY))
 );
 
 // ── the workgroup limit ───────────────────────────────────────────────────────────────────────────────────────
 
-/// A frame of `quads` quads against wgpu's default per-dimension limit, 65535: accepted up to it, refused past it.
+/// A tile against wgpu's default per-dimension limit, 65535: a tile of 65535 workgroups accepted, one more refused.
 /// `limit` is the limit the check is handed, the default's for the check itself.
 fn check_limit(limit: u32) {
     let default = wgpu::Limits::default().max_compute_workgroups_per_dimension;
     assert_eq!(default, 65535);
     assert!(
-        check_workgroups(&plan(default, 2), limit).is_ok(),
-        "workgroups: a frame at the limit refused"
+        check_tile(64 * default, limit).is_ok(),
+        "workgroups: a tile at the limit refused"
     );
-    let err = check_workgroups(&plan(default + 1, 2), limit)
-        .expect_err("workgroups: a frame past the limit was not refused");
+    let err = check_tile(64 * (default + 1), limit)
+        .expect_err("workgroups: a tile past the limit was not refused");
     assert!(err.0.contains("dispatch refused"), "{err}");
+    assert!(
+        check_tile(96, limit).is_err(),
+        "a tile of 96 slots accepted"
+    );
 }
 
 #[test]
@@ -221,7 +194,7 @@ fn survey_workgroups_within_the_device_limit() {
 negative_control!(
     survey_workgroups_within_the_device_limit,
     "the check handed no limit",
-    expected = "workgroups: a frame past the limit was not refused",
+    expected = "workgroups: a tile past the limit was not refused",
     check_limit(u32::MAX)
 );
 
@@ -238,12 +211,12 @@ fn key_at(horizon_steps: u32, n_max: u32) -> MarchKey {
 /// Panics unless `build` returns an error, not a panic, for a key past the bound and a value for one on it:
 /// `horizon_steps × N_max` of `2³² − 1` exactly (65535 × 65537) is held, one more macro-step's worth is refused as
 /// the total-substeps refusal, with the numbers it was asked at.
-fn check_bound(build: fn(&MarchKey, u32, u32) -> Result<SurveyUniforms, FieldError>) {
+fn check_bound(build: fn(&MarchKey, u32) -> Result<SurveyUniforms, FieldError>) {
     assert!(
-        build(&key_at(65_535, 65_537), 64, 0).is_ok(),
+        build(&key_at(65_535, 65_537), 64).is_ok(),
         "the bound: 65535 × 65537 is on it and was refused"
     );
-    let past = std::panic::catch_unwind(|| build(&key_at(65_535, 65_538), 64, 0))
+    let past = std::panic::catch_unwind(|| build(&key_at(65_535, 65_538), 64))
         .expect("the bound: a key past it panicked instead of returning an error");
     assert_eq!(
         past.err(),
@@ -264,12 +237,12 @@ negative_control!(
     horizon_substep_bound,
     "a dispatch with no check on the bound",
     expected = "was not refused",
-    check_bound(|k, samples, copy| Ok(SurveyUniforms::new(
-        &k.loop_values,
+    check_bound(|k, slots| Ok(SurveyUniforms::new(
+        &LoopUniforms::defaults(&k.loop_values),
         k.radius,
         k.stop_on_escape,
-        samples,
-        copy
+        slots,
+        64
     )))
 );
 
@@ -291,17 +264,40 @@ fn check_predicates(finished: fn(u32) -> bool) {
     }
 }
 
-/// One sample's lane over a slot holding `slot`, from the figure-eight's record: the slot's words after it.
-fn lane_over(slot: &SimStateBase) -> (Vec<u32>, Vec<u32>) {
-    let u = survey_uniforms(&key(), 1, 0).expect("the survey uniform");
+/// The default pair's lane once over slot 0 of `states`, never marched, from `records`: the slots' words after it.
+fn lane_once(u: &SurveyUniforms, records: &[u32], mut states: Vec<u32>) -> Vec<u32> {
+    let mut marks = vec![0; mark_words()];
+    let mut words = kernel::payload::fgw_pack([0; 4], 0).to_vec();
+    let list = [0, 0, 0, 1, 0];
+    pair_lane::<SurveyOccupant>(
+        0,
+        u,
+        &key().loop_values.thresholds,
+        records,
+        &mut states,
+        &mut marks,
+        &mut words,
+        &list,
+    );
+    states
+}
+
+/// The figure-eight's record, stopping at the horizon.
+fn figure_eight_record(u: &SurveyUniforms) -> Vec<u32> {
     let mut records = vec![0; record_words()];
     kernel::stage::decode::write_ic_at(&mut records, 0, &figure_eight());
-    records[record_words() - 1] = u.key.y;
+    records[record_words() - 1] = u.landings();
+    records
+}
+
+/// One sample's lane over a slot holding `slot`, from the figure-eight's record: the slot's words after it.
+fn lane_over(slot: &SimStateBase) -> (Vec<u32>, Vec<u32>) {
+    let u = survey_uniforms(&key(), 1).expect("the survey uniform");
     let mut states = vec![0; state_words()];
     store_state(&mut states, 0, slot);
     let before = states.clone();
-    survey_lane(0, &u, &key().loop_values.thresholds, &records, &mut states);
-    (before, states)
+    let after = lane_once(&u, &figure_eight_record(&u), states);
+    (before, after)
 }
 
 /// A `sim_failed` slot is not marched: every word as it was. A fresh one is, so the lane writes slots at all.
@@ -348,7 +344,9 @@ fn stored_at(state: u32, t_end_step: u32) -> SimStateBase {
 /// check itself.
 fn check_gate_lane(wire: fn(&mut SurveyUniforms)) {
     let k = key();
-    let horizon = k.loop_values.horizon_steps;
+    let horizon = survey_uniforms(&k, 1)
+        .expect("the survey uniform")
+        .horizon_tick();
     let cases = [
         ("bounded at the horizon", STATE_BOUNDED, horizon, true, true),
         (
@@ -374,15 +372,14 @@ fn check_gate_lane(wire: fn(&mut SurveyUniforms)) {
         ),
     ];
     for (name, state, t_end, stop, kept) in cases {
-        let mut u = SurveyUniforms::new(&k.loop_values, k.radius, stop, 1, 0);
+        let mut u = survey_uniforms(&k, 1).expect("the survey uniform");
+        u.key.w = u32::from(stop);
+        let records = figure_eight_record(&u);
         wire(&mut u);
-        let mut records = vec![0; record_words()];
-        kernel::stage::decode::write_ic_at(&mut records, 0, &figure_eight());
-        records[record_words() - 1] = horizon;
         let mut states = vec![0; state_words()];
         store_state(&mut states, 0, &stored_at(state, t_end));
         let before = states.clone();
-        survey_lane(0, &u, &k.loop_values.thresholds, &records, &mut states);
+        let states = lane_once(&u, &records, states);
         assert_eq!(
             states == before,
             kept,
@@ -399,9 +396,9 @@ fn finished_gate_lane() {
 
 negative_control!(
     finished_gate_lane,
-    "the lane reading a horizon one step on from the key's",
+    "the lane reading a horizon one tick on from the key's",
     expected = "the gate: bounded at the horizon was marched on",
-    check_gate_lane(|u| u.key.y += 1)
+    check_gate_lane(|u| u.slice.y += 1)
 );
 
 negative_control!(
@@ -456,13 +453,25 @@ negative_control!(
 /// the word; and the word non-empty, the figure-eight crossing its cuts.
 fn check_separable(compare_last_symbol: bool) {
     let k = key();
-    let u = survey_uniforms(&k, 1, 0).expect("the survey uniform");
+    let u = survey_uniforms(&k, 1).expect("the survey uniform");
     let ic = figure_eight();
-    let plain = march(&ic, u.key.y, &u, &k.loop_values.thresholds);
-    let mut word = OneWord {
-        word: kernel::payload::fgw_pack([0; 4], 0),
+    let whole = |on: bool| {
+        let mut word = OneWord {
+            word: kernel::payload::fgw_pack([0; 4], 0),
+        };
+        let out = march_chunk::<SurveyOccupant>(
+            &ic,
+            u.landings(),
+            &u.marching_words(on),
+            &k.loop_values.thresholds,
+            &fresh(),
+            &mut SlotMark::default(),
+            &mut word,
+        );
+        (out, word)
     };
-    let with = march_word(&ic, u.key.y, &u, &k.loop_values.thresholds, &mut word);
+    let (plain, _) = whole(false);
+    let (with, word) = whole(true);
     let mask = |s: &SimStateBase| {
         if compare_last_symbol {
             *s
@@ -493,96 +502,13 @@ negative_control!(
     check_separable(true)
 );
 
-// ── the owned march ───────────────────────────────────────────────────────────────────────────────────────────
-
-/// Records over several outcomes: the figure-eight, and its momenta scaled down (a close approach) and up (an escape).
-fn records() -> Vec<Ic<f32>> {
-    let f = figure_eight();
-    [1.0f32, 0.5, 0.8, 1.6]
-        .iter()
-        .map(|&s| Ic {
-            p: f.p.map(|b| b.map(|x| x * s)),
-            ..f
-        })
-        .collect()
-}
+// ── the cadence forwarding ────────────────────────────────────────────────────────────────────────────────
 
 /// A `SimStateBase`'s words, so NaN-free equality is not assumed.
 fn words_of(s: &SimStateBase) -> [u32; 32] {
     // SAFETY: as in `distinct`.
     unsafe { std::mem::transmute::<SimStateBase, [u32; 32]>(*s) }
 }
-
-/// The GPU's path (the cadence and the word owned, `survey::march` and `march_word`) and the host's (a caller's `&mut`
-/// cadence and word buffer, wrapped in `Lent`) give the same `SimState`, word for word, and the same word, on every
-/// record; the owned arm marched to `k_stop - short`.
-fn check_owned(short: u32) {
-    let k = key();
-    let u = survey_uniforms(&k, 1, 0).expect("the survey uniform");
-    let th = &k.loop_values.thresholds;
-    let loop_values = u.loop_values(th);
-    let k_stop = u.key.y;
-    for (n, ic) in records().iter().enumerate() {
-        let cadence = || {
-            WrapperCadence::with_radius(&ic.m, &ic.r, &ic.p, u.radius())
-                .stopping_on_escape(u.stop_on_escape())
-        };
-        let owned = march(ic, k_stop - short, &u, th);
-        let mut lent = cadence();
-        let mut carried = Carried::unregistered();
-        let out = integrate_carrying_for::<SurveyOccupant, f32, _>(
-            ic,
-            &loop_values,
-            &mut lent,
-            &mut carried,
-            k_stop,
-        );
-        let borrowed = monitored(out, &lent);
-        assert_eq!(
-            words_of(&owned),
-            words_of(&borrowed),
-            "the owned march differs from the borrowed one at record {n}"
-        );
-
-        let mut word = OneWord {
-            word: kernel::payload::fgw_pack([0; 4], 0),
-        };
-        let owned = march_word(ic, k_stop - short, &u, th, &mut word);
-        let mut buffer = [FreeGroupWord {
-            free_group_word: kernel::payload::fgw_pack([0; 4], 0),
-        }];
-        let mut lent = cadence();
-        let borrowed = integrate_word_to::<SurveyOccupant, f32, _, _>(
-            ic,
-            &loop_values,
-            &mut lent,
-            0,
-            &mut buffer[..],
-            k_stop,
-        );
-        assert_eq!(
-            words_of(&owned),
-            words_of(&borrowed),
-            "the owned march differs from the borrowed one with its word at record {n}"
-        );
-        assert_eq!(
-            word.word, buffer[0].free_group_word,
-            "the owned march differs from the borrowed one in the word at record {n}"
-        );
-    }
-}
-
-#[test]
-fn owned_march_is_the_borrowed_march() {
-    check_owned(0);
-}
-
-negative_control!(
-    owned_march_is_the_borrowed_march,
-    "the owned arm stopped one macro-step short",
-    expected = "the owned march differs",
-    check_owned(1)
-);
 
 /// The cadence methods, in the order [`drive`] calls them.
 const METHODS: [&str; 13] = [
@@ -698,8 +624,7 @@ fn check_forwarding(wrap: fn(&mut Counting)) {
     }
 
     let k = key();
-    let u = survey_uniforms(&k, 1, 0).expect("the survey uniform");
-    let loop_values = u.loop_values(&k.loop_values.thresholds);
+    let loop_values = k.loop_values;
     let ic = figure_eight();
     let mut borrowed = Counting::default();
     let mut carried = Carried::unregistered();
@@ -708,14 +633,14 @@ fn check_forwarding(wrap: fn(&mut Counting)) {
         &loop_values,
         &mut borrowed,
         &mut carried,
-        u.key.y,
+        k.loop_values.horizon_steps,
     );
     let (by_value, owned) = integrate_owned_for::<SurveyOccupant, f32, _>(
         &ic,
         &loop_values,
         Counting::default(),
         &mut carried,
-        u.key.y,
+        k.loop_values.horizon_steps,
     );
     assert_eq!(
         borrowed.counts(),
@@ -973,19 +898,17 @@ mod ftle_off_no_shadow {
     //! `kernel::stage::survey_variants`).
     //!
     //! **The criteria, fixed before the first run.**
-    //! - every shadow-off variant has zero shadow words and four bindings (the uniform, the thresholds, the records, the
-    //!   slots); every shadow-on one has the shadow's words and six; in the kernel's source the shadow-off entry's
-    //!   parameters name no `shadows` buffer and no Benettin uniform;
+    //! - every shadow-off variant has zero shadow words and seven bindings (the uniform, the thresholds, the records, the
+    //!   slots, the marks, the words, the list); every shadow-on one has the shadow's words and six; in the kernel's
+    //!   source the shadow-off entry's parameters name no `shadows` buffer and no Benettin uniform;
     //! - no kernel survey entry is named for the ensemble or the copies: every entry is the default or an occupant's, with
     //!   the shadow off or on;
-    //! - E = 0 dispatches no copy beside copy 0: the plan holds one survey step, `copy_index` 0.
     //!
     //! **Controls.** A shadow-off variant with shadow words; a shadow-off entry that binds `shadows`; an entry named for
-    //! the ensemble; a plan at E = 0 that dispatches a copy.
+    //! the ensemble.
 
     use std::path::Path;
 
-    use engine::flat_grid::{plan, Step};
     use engine::variants::SurveyVariant;
     use validation::negative_control;
 
@@ -1010,8 +933,8 @@ mod ftle_off_no_shadow {
             } else {
                 assert_eq!(
                     v.bindings(),
-                    4,
-                    "a shadow-off variant binds more than four buffers"
+                    7,
+                    "a shadow-off variant binds other than seven buffers"
                 );
                 assert_eq!(
                     shadow_words(v),
@@ -1085,29 +1008,6 @@ mod ftle_off_no_shadow {
         expected = "an entry is named for the ensemble",
         check_no_ensemble(&["stage_survey_survey", "stage_survey_ensemble"])
     );
-
-    fn check_e0(steps: &[Step]) {
-        let copies: Vec<u32> = steps
-            .iter()
-            .filter_map(|s| match s {
-                Step::Survey { copy_index, .. } => Some(*copy_index),
-                Step::Resolve { .. } => None,
-            })
-            .collect();
-        assert_eq!(copies, [0], "E = 0 dispatches a copy beside copy 0");
-    }
-
-    #[test]
-    fn ftle_off_e0_dispatches_no_copy() {
-        check_e0(&plan(64, 0));
-    }
-
-    negative_control!(
-        ftle_off_e0_dispatches_no_copy,
-        "a plan at E = 0 that dispatches a copy",
-        expected = "E = 0 dispatches a copy beside copy 0",
-        check_e0(&plan(64, 1))
-    );
 }
 
 mod occupant_ftle_baked {
@@ -1118,14 +1018,17 @@ mod occupant_ftle_baked {
     //! - `occupant_ftle_baked`: every compiled (regularisation, stepper, shadow) names its own entry, twenty of them, and each entry is
     //!   a function in the kernel's source; the default occupant with the shadow is refused.
     //! - `occupant_ftle_baked_no_branch`: no `if` in the kernel's variant lanes reads the shadow, the occupant or a
-    //!   variant, and the per-dispatch uniform (`SurveyUniforms`) is the two rows it was, with no field for either.
-    //! - `occupant_ftle_baked_e`: E = 0 and E = 3 dispatch the one entry: the plans' survey steps differ only in
-    //!   `copy_index`, and the selected variant is the same.
+    //!   variant, and the per-dispatch uniform (`SurveyUniforms`) is its four rows, with no field for either.
+    //! - `occupant_ftle_baked_e`: E = 0 and E = 3 dispatch the one entry: the selection's entry is the same at either E
+    //!   (the copies are slots of the one dispatch).
     //! - `occupant_ftle_baked_same_sample`: for each stepper, a march with the shadow on writes the `SimState` the
-    //!   march with it off writes, word for word but the `S` word, which holds the shadow's sum, on the same records.
+    //!   wrapper's march with it off writes, word for word but the `S` word, which holds the shadow's sum, on the same
+    //!   records, every odd one stopped at the last landing (a march not shortened, labelled as one to the horizon). The shadow's entries march through the wrapper (`kernel::stage::survey_variants`), so the wrapper is
+    //!   the march it must leave alone.
     //!
-    //! **Controls.** Two pairs sharing an entry; an `if` on the shadow in a lane; a plan whose copy 3 names another
-    //! entry; a shadow-on march compared with another occupant's shadow-off march.
+    //! **Controls.** Two pairs sharing an entry; an `if` on the shadow in a lane; a selector that names another entry at
+    //! E = 3; a shadow-on march compared with another occupant's shadow-off march; a shadow-on march relabelled by its
+    //! stop in landings against the horizon in ticks.
 
     use std::collections::BTreeSet;
     use std::path::Path;
@@ -1134,17 +1037,18 @@ mod occupant_ftle_baked {
     use engine::contract::sim_config::{SimConfig, Window};
     use engine::field::latent;
     use engine::first_slice::{uniforms, Quad};
-    use engine::flat_grid::{plan, survey_uniforms, FlatGrid, Slots, Step};
+    use engine::flat_grid::{survey_uniforms, FlatGrid, Slots};
     use engine::variants::{Selection, SurveyVariant};
     use kernel::chart::Latent;
     use kernel::driver::advance::Advance;
     use kernel::driver::benettin::BenettinParams;
+    use kernel::driver::wrapper::integrate_detecting_to;
     use kernel::occupant::kdk::Kdk;
     use kernel::occupant::rk4::Rk4;
     use kernel::occupant::yoshida4::Yoshida4;
     use kernel::occupant::yoshida6::Yoshida6;
-    use kernel::stage::survey::{load_state, read_record, record_words, state_words};
-    use kernel::stage::survey_variants::{ftle_lane, shadow_words, variant_lane, FtleUniforms};
+    use kernel::stage::survey::{load_state, read_record, record_words, state_words, store_state};
+    use kernel::stage::survey_variants::{ftle_lane, shadow_words, FtleUniforms};
     use validation::negative_control;
 
     fn kernel_source() -> String {
@@ -1163,7 +1067,9 @@ mod occupant_ftle_baked {
         for e in entries.iter().filter(|e| e.contains("_variants_")) {
             let f = e.trim_start_matches("stage_survey_variants_");
             assert!(
-                source.contains(&format!("{f},")) || source.contains(&format!(", {f};")),
+                source.contains(&format!("{f},"))
+                    || source.contains(&format!(", {f};"))
+                    || source.contains(&format!("pub fn {f}(")),
                 "the kernel names no entry {f}"
             );
         }
@@ -1232,8 +1138,8 @@ mod occupant_ftle_baked {
         }
         assert_eq!(
             std::mem::size_of::<kernel::stage::survey::SurveyUniforms>(),
-            32,
-            "the per-dispatch uniform grew a field"
+            64,
+            "the per-dispatch uniform grew a row"
         );
     }
 
@@ -1253,41 +1159,8 @@ mod occupant_ftle_baked {
         }
     );
 
-    fn survey_steps(steps: &[Step]) -> Vec<u32> {
-        steps
-            .iter()
-            .filter_map(|s| match s {
-                Step::Survey { copy_index, .. } => Some(*copy_index),
-                Step::Resolve { .. } => None,
-            })
-            .collect()
-    }
-
-    /// Every survey step's entry, given the entry of copy `k` by `entry_of`.
-    fn entries_of(
-        steps: &[Step],
-        entry_of: impl Fn(u32) -> &'static str,
-    ) -> BTreeSet<&'static str> {
-        survey_steps(steps).into_iter().map(entry_of).collect()
-    }
-
-    fn check_e(entry_of: impl Fn(u32) -> &'static str) {
-        for e in [0, 3] {
-            assert_eq!(
-                survey_steps(&plan(16, e)),
-                (0..=e).collect::<Vec<_>>(),
-                "the plan's copies differ by more than copy_index"
-            );
-            assert_eq!(
-                entries_of(&plan(16, e), &entry_of).len(),
-                1,
-                "the copies dispatch more than one entry"
-            );
-        }
-    }
-
-    #[test]
-    fn occupant_ftle_baked_e() {
+    /// The entry `entry_of` names for a selection at E = 0 and at E = 3: the same.
+    fn check_e(entry_of: impl Fn(Selection) -> &'static str) {
         let sel = Selection {
             integrator: Integrator {
                 regularisation: Regularisation::None,
@@ -1296,22 +1169,26 @@ mod occupant_ftle_baked {
             ftle: true,
             copies: 3,
         };
-        let v = sel.variant().expect("compiled");
         assert_eq!(
-            v,
-            Selection { copies: 0, ..sel }.variant().expect("compiled")
+            entry_of(sel),
+            entry_of(Selection { copies: 0, ..sel }),
+            "E = 0 and E = 3 dispatch different entries"
         );
-        check_e(|_| v.entry());
+    }
+
+    #[test]
+    fn occupant_ftle_baked_e() {
+        check_e(|s| s.variant().expect("compiled").entry());
     }
 
     negative_control!(
         occupant_ftle_baked_e,
-        "a copy that dispatches another entry",
-        expected = "the copies dispatch more than one entry",
-        check_e(|k| if k == 3 {
+        "a selector that names another entry at E = 3",
+        expected = "E = 0 and E = 3 dispatch different entries",
+        check_e(|s| if s.copies == 3 {
             "stage_survey_variants_survey_none_kdk_plain"
         } else {
-            "stage_survey_variants_survey_none_rk4_plain"
+            s.variant().expect("compiled").entry()
         })
     );
 
@@ -1346,7 +1223,34 @@ mod occupant_ftle_baked {
                 key.loop_values.horizon_steps,
             )
             .expect("records");
-        (s, key)
+        (at_last_landing(s, &key), key)
+    }
+
+    /// `slots` with every odd record's stop at the last landing, the horizon in landings: a march that is not shortened,
+    /// labelled as one that reaches the horizon.
+    fn at_last_landing(mut s: Slots, key: &engine::first_slice::MarchKey) -> Slots {
+        let landings = survey_uniforms(key, 1).expect("uniform").landings();
+        for i in (1..s.len()).step_by(2) {
+            s.records[(i + 1) * record_words() - 1] = landings;
+        }
+        s
+    }
+
+    /// The relabel that compared a stop in landings with the horizon in ticks: `running` over every `bounded` record
+    /// whose stop is below the horizon's tick.
+    #[cfg(feature = "controls")]
+    fn landings_against_ticks(on: &mut [u32], slots: &Slots, key: &engine::first_slice::MarchKey) {
+        for i in 0..slots.len() {
+            let (_, k_stop) = read_record(&slots.records, i * record_words());
+            let mut st = load_state(on, i * state_words());
+            if k_stop < key.loop_values.horizon_steps
+                && kernel::payload::sd_state(st.packed_a) == kernel::payload::STATE_BOUNDED
+            {
+                st.packed_a =
+                    kernel::payload::set_state(st.packed_a, kernel::payload::STATE_RUNNING);
+                store_state(on, i * state_words(), &st);
+            }
+        }
     }
 
     fn marches<A: Advance>(
@@ -1354,15 +1258,35 @@ mod occupant_ftle_baked {
         key: &engine::first_slice::MarchKey,
     ) -> (Vec<u32>, Vec<u32>, Vec<u32>) {
         let n = slots.len();
-        let u = survey_uniforms(key, n as u32, 0).unwrap_or_else(|e| panic!("{e}"));
-        let f = FtleUniforms::new(BenettinParams {
-            delta_0: 1e-5,
-            n_renorm: 10,
-        });
+        let u = survey_uniforms(key, n as u32).unwrap_or_else(|e| panic!("{e}"));
+        let f = FtleUniforms::new(
+            BenettinParams {
+                delta_0: 1e-5,
+                n_renorm: 10,
+            },
+            key.loop_values.horizon_steps,
+        );
         let (mut off, mut on) = (slots.states.clone(), slots.states.clone());
         let mut shadows = vec![0u32; n * shadow_words()];
+        let ticks = kernel::driver::ticks::Ticks::new(
+            u.loop_values(&key.loop_values.thresholds).delta_sync,
+            key.loop_values.dt_macro,
+        );
         for i in 0..n as u32 {
-            variant_lane::<A>(i, &u, &key.loop_values.thresholds, &slots.records, &mut off);
+            let (ic, k_stop) = read_record(&slots.records, i as usize * record_words());
+            let steps = if k_stop < u.landings() {
+                ticks.landing(k_stop)
+            } else {
+                key.loop_values.horizon_steps
+            };
+            let plain = integrate_detecting_to::<A, f32>(
+                &ic,
+                &key.loop_values,
+                u.radius(),
+                steps,
+                u.stop_on_escape(),
+            );
+            store_state(&mut off, i as usize * state_words(), &plain);
             ftle_lane::<A>(
                 i,
                 &u,
@@ -1411,7 +1335,7 @@ mod occupant_ftle_baked {
         each!(Kdk, Yoshida4, Yoshida6, Rk4);
     }
 
-    /// The records stopped at macro-step 3, short of the horizon: the shadow-on march labels them as the plain survey does.
+    /// The records stopped at landing 3, short of the horizon: the shadow-on march labels them as the plain survey does.
     fn stopped_short(slots: &Slots) -> Slots {
         let mut s = slots.clone();
         for i in 0..s.len() {
@@ -1451,6 +1375,18 @@ mod occupant_ftle_baked {
     );
 
     negative_control!(
+        occupant_ftle_baked_same_sample_last_landing,
+        "the shadow-on march relabelled by its stop in landings against the horizon in ticks",
+        expected = "the shadow changed the sample",
+        {
+            let (slots, key) = records();
+            let (off, mut on, _) = marches::<Rk4>(&slots, &key);
+            landings_against_ticks(&mut on, &slots, &key);
+            check_same_sample(&off, &on, slots.len());
+        }
+    );
+
+    negative_control!(
         occupant_ftle_baked_same_sample,
         "the shadow-on march compared with another occupant's",
         expected = "the shadow changed the sample",
@@ -1461,61 +1397,23 @@ mod occupant_ftle_baked {
             check_same_sample(&off, &on, slots.len());
         }
     );
-
-    #[allow(dead_code)]
-    fn unused() {
-        let _ = read_record;
-    }
 }
 
 mod trajectories_per_pixel {
-    //! Trajectories per render pixel (`engine::variants::trajectories_per_pixel`, `engine::flat_grid::plan`).
+    //! Trajectories per render pixel (`engine::variants::trajectories_per_pixel`).
     //!
     //! **The criteria, fixed before the first run.** For E in 0, 1, 3, 7, 15 and the shadow off or on, the trajectories a
-    //! pixel integrates are `E + 1` off and `2(E + 1)` on, and the frame's dispatched samples agree: the survey steps the
-    //! plan holds, each over `samples` records, with one shadow per marched sample where the variant carries one, count
-    //! `samples · (E + 1)` samples and `samples · (E + 1) · (1 + [shadow])` trajectories.
+    //! pixel integrates are `E + 1` off and `2(E + 1)` on.
     //!
     //! **Controls.** A count that ignores the shadow; a count that ignores E.
 
-    use engine::contract::sim_config::{Integrator, Regularisation, Stepper};
-    use engine::flat_grid::{plan, Step};
-    use engine::variants::{trajectories_per_pixel as count_of, SurveyVariant};
+    use engine::variants::trajectories_per_pixel as count_of;
     use validation::negative_control;
 
-    const SAMPLES: u32 = 64;
-
-    fn none(stepper: Stepper) -> Integrator {
-        Integrator {
-            regularisation: Regularisation::None,
-            stepper,
-        }
-    }
-
-    fn dispatched(steps: &[Step], variant: SurveyVariant) -> u32 {
-        let surveys = steps
-            .iter()
-            .filter(|s| matches!(s, Step::Survey { .. }))
-            .count() as u32;
-        surveys * SAMPLES * if variant.ftle { 2 } else { 1 }
-    }
-
     fn check(count: impl Fn(u32, bool) -> u32) {
-        let off = SurveyVariant::new(none(Stepper::Rk4), false).expect("compiled");
-        let on = SurveyVariant::new(none(Stepper::Rk4), true).expect("compiled");
         for e in [0, 1, 3, 7, 15] {
             assert_eq!(count(e, false), e + 1, "E = {e}, shadow off");
             assert_eq!(count(e, true), 2 * (e + 1), "E = {e}, shadow on");
-            assert_eq!(
-                dispatched(&plan(1, e), off),
-                count(e, false) * SAMPLES,
-                "E = {e}: dispatched, off"
-            );
-            assert_eq!(
-                dispatched(&plan(1, e), on),
-                count(e, true) * SAMPLES,
-                "E = {e}: dispatched, on"
-            );
         }
     }
 
@@ -1540,7 +1438,7 @@ mod trajectories_per_pixel {
 }
 
 mod variant_selection {
-    //! Which edits select a survey variant (`engine::variants`, `engine::flat_grid::plan`), on the CPU.
+    //! Which edits select a survey variant (`engine::variants`), on the CPU.
     //!
     //! **The criteria, fixed before the first run.** Starting from the Potato tier with the shadow off:
     //! - a navigation edit selects the same variant and the table makes no pipeline;
@@ -1782,9 +1680,9 @@ mod regularised_variants {
     //!   march;
     //! - the types: in the kernel's source each entry's row is `Composed<S, G>` of its own pair's stepper and
     //!   regularisation, so a row cannot name another pair's type;
-    //! - the lanes: the default's lane is `survey_lane`'s, word for word; a `none` pair's is the bare stepper's, word for
-    //!   word; and any two pairs' lanes differ in at least one word of a sample marched three macro-steps, so no entry is
-    //!   another pair's march under its name.
+    //! - the lanes: the default's lane is `pair_lane`'s at the survey's occupant, word for word; a `none` pair's is the
+    //!   bare stepper's under no regularisation, word for word; and any two pairs' lanes differ in at least one word, so
+    //!   no entry is another pair's march under its name.
     //!
     //! **Controls.** A table that refuses a measured-bad pair on the GPU; a row swapped with another pair's; the lane of
     //! another stepper compared with the bare one; one pair's lane compared with itself as if it were another's.
@@ -1799,8 +1697,9 @@ mod regularised_variants {
     use kernel::occupant::rk4::Rk4;
     use kernel::occupant::yoshida4::Yoshida4;
     use kernel::occupant::yoshida6::Yoshida6;
-    use kernel::stage::survey::{state_words, survey_lane};
-    use kernel::stage::survey_variants::{variant_lane, PlainLane};
+    use kernel::regularisation::{Composed, NoRegularisation};
+    use kernel::stage::survey::{pair_lane, state_words, SurveyOccupant};
+    use kernel::stage::survey_variants::PlainLane;
     use validation::negative_control;
 
     /// Every pair of the Run window's selectors; [`baked`] those the survey has an entry of.
@@ -1958,18 +1857,10 @@ mod regularised_variants {
         slots: &engine::flat_grid::Slots,
         key: &engine::first_slice::MarchKey,
     ) -> Vec<u32> {
-        let u = engine::flat_grid::survey_uniforms(key, slots.len() as u32, 0).expect("uniform");
-        let mut states = slots.states.clone();
-        for i in 0..slots.len() as u32 {
-            lane(
-                i,
-                &u,
-                &key.loop_values.thresholds,
-                &slots.records,
-                &mut states,
-            );
-        }
-        states
+        let u = engine::flat_grid::survey_uniforms(key, slots.len() as u32).expect("uniform");
+        engine::flat_grid::cpu_rounds(lane, &u, &key.loop_values.thresholds, slots, |_, _| true)
+            .0
+            .states
     }
 
     fn check_same(a: &[u32], b: &[u32], what: &str) {
@@ -1982,17 +1873,27 @@ mod regularised_variants {
         assert!(slots.len() * state_words() > 0);
         let lane = |i| plain_lane(i).expect("a lane");
         let default = states_of(lane(Integrator::default()), &slots, &key);
-        let by_survey = states_of(survey_lane, &slots, &key);
-        check_same(&default, &by_survey, "the default's lane and survey_lane");
+        let by_survey = states_of(pair_lane::<SurveyOccupant>, &slots, &key);
+        check_same(
+            &default,
+            &by_survey,
+            "the default's lane and the survey's occupant's",
+        );
         let none = |stepper| Integrator {
             regularisation: Regularisation::None,
             stepper,
         };
         let bare: [(Stepper, PlainLane); 4] = [
-            (Stepper::Kdk, variant_lane::<Kdk>),
-            (Stepper::Yoshida4, variant_lane::<Yoshida4>),
-            (Stepper::Yoshida6, variant_lane::<Yoshida6>),
-            (Stepper::Rk4, variant_lane::<Rk4>),
+            (Stepper::Kdk, pair_lane::<Composed<Kdk, NoRegularisation>>),
+            (
+                Stepper::Yoshida4,
+                pair_lane::<Composed<Yoshida4, NoRegularisation>>,
+            ),
+            (
+                Stepper::Yoshida6,
+                pair_lane::<Composed<Yoshida6, NoRegularisation>>,
+            ),
+            (Stepper::Rk4, pair_lane::<Composed<Rk4, NoRegularisation>>),
         ];
         for (stepper, bare) in bare {
             check_same(
@@ -2027,7 +1928,7 @@ mod regularised_variants {
             };
             check_same(
                 &states_of(plain_lane(kdk).expect("a lane"), &slots, &key),
-                &states_of(variant_lane::<Rk4>, &slots, &key),
+                &states_of(pair_lane::<Composed<Rk4, NoRegularisation>>, &slots, &key),
                 "KDK under none and bare RK4",
             );
         }
@@ -2044,13 +1945,13 @@ mod regularised_variants {
                 &slots,
                 &key,
             );
-            let b = states_of(survey_lane, &slots, &key);
+            let b = states_of(pair_lane::<SurveyOccupant>, &slots, &key);
             assert!(a != b, "the default and the default share a lane's words");
         }
     );
 
     /// FNV-1a of the words of `lane` over the depth-1 grid's 256 samples at the horizon of 1, every odd one stopped at
-    /// macro-step 3.
+    /// landing 3.
     fn digest(lane: PlainLane) -> u64 {
         use engine::contract::sim_config::{Horizon, SimConfig, Window};
         use engine::first_slice::{uniforms, Quad};
@@ -2094,9 +1995,10 @@ mod regularised_variants {
         h
     }
 
-    /// The digest of the default pair's lane's words, held so that the regularised entries leave the default entry's
-    /// march bitwise what it was. It changes only when the stored words do (the closure's minimum rule).
-    const DEFAULT_LANE_DIGEST: u64 = 0xdf30_8a78_f2cd_3317;
+    /// The digest of the default pair's lane's words, held so that the other pairs' entries leave the default entry's
+    /// march bitwise what it was. It changes only when the march's stored words do, and `survey_is_the_pinned_loop` holds
+    /// the lane to the loop `march_pins` pins.
+    const DEFAULT_LANE_DIGEST: u64 = 0x8b8c_d2d3_c767_976d;
 
     #[test]
     fn regularised_variants_default_lane_is_unchanged() {
@@ -2122,5 +2024,283 @@ mod regularised_variants {
                 "the default lane's words changed"
             );
         }
+    );
+}
+
+mod chunked_march {
+    //! The chunked march is the whole march, on the CPU (`kernel::stage::survey::march_chunk`, `engine::flat_grid::cpu_rounds`):
+    //! the GPU's arm is `tests/chunked_march_gpu.rs`.
+    //!
+    //! **The criteria, fixed before the first run.** For every pair, over a quad of fixtures (the figure-eight, a
+    //! hierarchical triple, a close encounter and a perturbed figure-eight) to `T = 2`, sixteen landings, with the word
+    //! marched, rounds of 1, 2, 3 and 7 intervals a chunk leave the `SimState` slots, the marks and the words the one
+    //! unbounded chunk leaves, word for word; and a chunked run takes more than one round.
+    //!
+    //! And the whole march of each pair's lane is the pinned loop's (`kernel::driver::march::march_detecting`, what
+    //! `march_pins` pins), every `SimState` word, on the same records.
+    //!
+    //! **Controls.** Chunks that start each round unregistered (the carried state cleared between rounds) leave Heggie ×
+    //! RK4's and logH × RK4's march. The pinned loop stopped one landing short leaves the lane's.
+
+    use engine::contract::sim_config::{Integrator, Regularisation, Stepper};
+    use engine::first_slice::{narrow, uniforms, MarchKey};
+    use engine::flat_grid::{cpu_rounds, survey_uniforms, CpuSurvey, Slots};
+    use engine::variants::plain_lane;
+    use kernel::decode::Ic;
+    use validation::negative_control;
+
+    pub(super) fn hierarchy() -> Ic<f64> {
+        let m: [f64; 3] = [0.45, 0.45, 0.1];
+        let a: f64 = 0.2;
+        let v = ((m[0] + m[1]) / a).sqrt();
+        let mut ic = Ic {
+            m,
+            r: [[-a / 2.0, 0.0], [a / 2.0, 0.0], [3.0, 0.0]],
+            p: [[0.0, -m[0] * v / 2.0], [0.0, m[1] * v / 2.0], [0.0, 0.0]],
+        };
+        let total: f64 = m.iter().sum();
+        let com = [0, 1].map(|k| (0..3).map(|j| m[j] * ic.r[j][k]).sum::<f64>() / total);
+        for r in &mut ic.r {
+            r[0] -= com[0];
+            r[1] -= com[1];
+        }
+        kernel::canon::canonicalise(&ic).ic
+    }
+
+    /// The figure-eight, a hierarchical triple, a close encounter and a perturbed figure-eight, a slot each, to `T = 2`,
+    /// sixteen landings: the GPU arm's fixtures, without the repeats that fill its quad.
+    fn records() -> (Slots, MarchKey) {
+        let key = uniforms(2.0).expect("the march key");
+        let eight = validation::drift::figure_eight().ic;
+        let mut perturbed = eight;
+        perturbed.p[2][0] += 0.12;
+        let ics = [
+            narrow(&eight),
+            narrow(&hierarchy()),
+            narrow(&validation::drift::close_encounter().ic),
+            narrow(&perturbed),
+        ];
+        let mut slots = Slots::with_capacity(ics.len());
+        for ic in &ics {
+            slots.push(ic, None, key.radius, u32::MAX);
+        }
+        (slots, key)
+    }
+
+    fn pairs() -> Vec<Integrator> {
+        Regularisation::ALL
+            .into_iter()
+            .flat_map(|regularisation| {
+                Stepper::ALL.into_iter().map(move |stepper| Integrator {
+                    regularisation,
+                    stepper,
+                })
+            })
+            .collect()
+    }
+
+    /// Every slot's carried state cleared to unregistered, as a chunk that re-registers would start.
+    #[cfg(feature = "controls")]
+    fn reregister(b: &mut CpuSurvey) {
+        use kernel::stage::survey::{load_mark, mark_words, store_mark};
+        for s in 0..b.marks.len() / mark_words() {
+            let mut m = load_mark(&b.marks, s * mark_words());
+            m.carried = kernel::driver::carried::Carried::unregistered();
+            store_mark(&mut b.marks, s * mark_words(), &m);
+        }
+    }
+
+    /// `pair` marched in chunks of each of `chunks` intervals against the whole march; `fault` runs between rounds.
+    fn check(pair: Integrator, chunks: &[u32], fault: fn(&mut CpuSurvey)) {
+        let (slots, key) = records();
+        let lane = plain_lane(pair).expect("a lane");
+        let u = survey_uniforms(&key, slots.len() as u32)
+            .expect("uniform")
+            .marching_words(true);
+        let th = &key.loop_values.thresholds;
+        let (whole, rounds) = cpu_rounds(lane, &u, th, &slots, |_, _| true);
+        assert_eq!(rounds, 1, "{pair:?}: the whole march took {rounds} rounds");
+        for &n in chunks {
+            let (chunked, rounds) =
+                cpu_rounds(lane, &u.chunked(n, u32::MAX), th, &slots, |_, b| {
+                    fault(b);
+                    true
+                });
+            assert!(rounds > 1, "{pair:?}: chunks of {n} took one round");
+            assert!(
+                chunked.states == whole.states,
+                "{pair:?}: chunks of {n} left other SimState words than the whole march"
+            );
+            assert!(
+                chunked.words == whole.words,
+                "{pair:?}: chunks of {n} left other words than the whole march"
+            );
+            assert!(
+                chunked.marks == whole.marks,
+                "{pair:?}: chunks of {n} left other marks than the whole march"
+            );
+        }
+    }
+
+    #[test]
+    fn chunked_equals_whole_every_pair_cpu() {
+        for pair in pairs() {
+            check(pair, &[1, 2, 3, 7], |_| {});
+        }
+    }
+
+    negative_control!(
+        chunked_equals_whole_every_pair_cpu,
+        "Heggie × RK4's chunks re-registering at each round",
+        expected = "left other SimState words than the whole march",
+        check(Integrator::default(), &[1], reregister)
+    );
+
+    negative_control!(
+        chunked_equals_whole_every_pair_cpu_logh,
+        "logH × RK4's chunks re-registering at each round",
+        expected = "left other SimState words than the whole march",
+        check(
+            Integrator {
+                regularisation: Regularisation::LogH,
+                stepper: Stepper::Rk4,
+            },
+            &[1],
+            reregister
+        )
+    );
+}
+
+mod survey_is_the_pinned_loop {
+    //! The survey's whole march of each pair is the pinned loop's (`kernel::driver::march::march_detecting`), word for
+    //! word: the lane adds the word cadence and the mark around the same loop, and with the word off neither writes a
+    //! `SimState` word.
+    //!
+    //! **The criteria, fixed before the first run.** For every pair, over the fixtures of `chunked_march` (the figure-eight,
+    //! the hierarchical triple, a close encounter and a perturbed figure-eight) to `T = 2`, the `SimState` slots the pair's
+    //! lane leaves in one whole round equal `march_detecting` of each record to the horizon, every word.
+    //!
+    //! **Control.** The loop stopped one landing short.
+
+    use engine::contract::sim_config::{Integrator, Regularisation, Stepper};
+    use engine::first_slice::{narrow, uniforms};
+    use engine::flat_grid::{cpu_rounds, survey_uniforms, Slots};
+    use engine::variants::plain_lane;
+    use kernel::decode::Ic;
+    use kernel::detect::collision::CollisionRadius;
+    use kernel::driver::march::{march_detecting, LoopUniforms};
+    use kernel::occupant::kdk::Kdk;
+    use kernel::occupant::rk4::Rk4;
+    use kernel::occupant::yoshida4::Yoshida4;
+    use kernel::occupant::yoshida6::Yoshida6;
+    use kernel::payload::SimStateBase;
+    use kernel::regularisation::az::AarsethZare;
+    use kernel::regularisation::heggie::Heggie;
+    use kernel::regularisation::logh::LogH;
+    use kernel::regularisation::{Composed, NoRegularisation};
+    use kernel::stage::survey::{
+        load_state, read_record, record_words, state_words, FieldAz, FieldLogH, FieldValues,
+    };
+    use validation::negative_control;
+
+    type Loop = fn(&Ic<f32>, &LoopUniforms<f32>, CollisionRadius, bool, u32) -> SimStateBase;
+
+    macro_rules! pairs {
+        ($($reg:ident, $step:ident, $g:ty, $s:ty;)*) => {
+            [$((
+                Integrator {
+                    regularisation: Regularisation::$reg,
+                    stepper: Stepper::$step,
+                },
+                march_detecting::<Composed<$s, $g>, f32> as Loop,
+            ),)*]
+        };
+    }
+
+    fn pairs() -> [(Integrator, Loop); 16] {
+        pairs![
+            None, Kdk, NoRegularisation, Kdk;
+            None, Yoshida4, NoRegularisation, Yoshida4;
+            None, Yoshida6, NoRegularisation, Yoshida6;
+            None, Rk4, NoRegularisation, Rk4;
+            AarsethZare, Kdk, AarsethZare<FieldAz>, Kdk;
+            AarsethZare, Yoshida4, AarsethZare<FieldAz>, Yoshida4;
+            AarsethZare, Yoshida6, AarsethZare<FieldAz>, Yoshida6;
+            AarsethZare, Rk4, AarsethZare<FieldAz>, Rk4;
+            Heggie, Kdk, Heggie<FieldValues>, Kdk;
+            Heggie, Yoshida4, Heggie<FieldValues>, Yoshida4;
+            Heggie, Yoshida6, Heggie<FieldValues>, Yoshida6;
+            Heggie, Rk4, Heggie<FieldValues>, Rk4;
+            LogH, Kdk, LogH<FieldLogH>, Kdk;
+            LogH, Yoshida4, LogH<FieldLogH>, Yoshida4;
+            LogH, Yoshida6, LogH<FieldLogH>, Yoshida6;
+            LogH, Rk4, LogH<FieldLogH>, Rk4;
+        ]
+    }
+
+    fn records() -> Slots {
+        let key = uniforms(2.0).expect("the march key");
+        let eight = validation::drift::figure_eight().ic;
+        let mut perturbed = eight;
+        perturbed.p[2][0] += 0.12;
+        let ics = [
+            narrow(&eight),
+            narrow(&super::chunked_march::hierarchy()),
+            narrow(&validation::drift::close_encounter().ic),
+            narrow(&perturbed),
+        ];
+        let mut slots = Slots::with_capacity(ics.len());
+        for ic in &ics {
+            slots.push(ic, None, key.radius, u32::MAX);
+        }
+        slots
+    }
+
+    /// Each pair's lane against its loop stopped `short` landings before the horizon.
+    fn check(short: u32, only: Option<Integrator>) {
+        let key = uniforms(2.0).expect("the march key");
+        let slots = records();
+        let u = survey_uniforms(&key, slots.len() as u32).expect("uniform");
+        let th = &key.loop_values.thresholds;
+        let values = u.loop_values(th);
+        for (pair, pinned) in pairs() {
+            if only.is_some_and(|o| o != pair) {
+                continue;
+            }
+            let lane = plain_lane(pair).expect("a lane");
+            let (whole, _) = cpu_rounds(lane, &u, th, &slots, |_, _| true);
+            for s in 0..slots.len() {
+                let (ic, _) = read_record(&slots.records, s * record_words());
+                let by_loop = pinned(
+                    &ic,
+                    &values,
+                    u.radius(),
+                    u.stop_on_escape(),
+                    u.landings() - short,
+                );
+                let by_lane = load_state(&whole.states, s * state_words());
+                assert!(
+                    words(&by_lane) == words(&by_loop),
+                    "{pair:?}, record {s}: the lane's march is not the pinned loop's"
+                );
+            }
+        }
+    }
+
+    fn words(s: &SimStateBase) -> [u32; 32] {
+        // SAFETY: `SimStateBase` is 128 B of f32, u32 and u16 members, any bit pattern a value of each.
+        unsafe { std::mem::transmute::<SimStateBase, [u32; 32]>(*s) }
+    }
+
+    #[test]
+    fn survey_is_the_pinned_loop() {
+        check(0, None);
+    }
+
+    negative_control!(
+        survey_is_the_pinned_loop,
+        "the default pair's loop stopped one landing short",
+        expected = "the lane's march is not the pinned loop's",
+        check(1, Some(Integrator::default()))
     );
 }

@@ -1,11 +1,13 @@
 //! The compute fast-math switch, measured through the entry point on the run's GPU: with the setting off, `(x + 0.5) /
 //! 255.0` for every x in 0..256 and a fuzzed set of f32 divisions match the CPU's correctly rounded f32 division bit
-//! for bit (the jobs that measure it: Metal, lavapipe and DX12; reported on any other driver); on Metal with the
-//! setting on, at least one input differs; the session header records the setting asked for and each stage's mode as
-//! compiled. The expectations per backend are written here, not read from the entry point's own table. The probe
-//! kernels are written here, not taken from the harness. Each test registers its negative control.
+//! for bit, and a fuzzed set of square roots the CPU's correctly rounded root (the jobs that measure it: Metal,
+//! lavapipe and DX12; reported on any other driver); on Metal with the setting on, at least one input differs; the
+//! session header records the setting asked for and each stage's mode as compiled. The expectations per backend are
+//! written here, not read from the entry point's own table. The probe kernels are written here, not taken from the
+//! harness. Each test registers its negative control.
 //!
-//! The probe is stateless (pitfalls §10): it certifies single divisions given identical inputs, not a trajectory.
+//! The probe is stateless (pitfalls §10): it certifies single divisions and roots given identical inputs, not a
+//! trajectory.
 
 #[path = "../support/harness_checks.rs"]
 mod harness_checks;
@@ -287,6 +289,97 @@ negative_control!(
         ds[7] = 1;
         check_fuzzed_set(&ns, &ds);
     }
+);
+
+/// `sqrt(x)` for the bits of each word.
+const QA_SQRT: &str = r"
+@group(0) @binding(0) var<storage, read> xs: array<u32>;
+@group(0) @binding(1) var<storage, read_write> out: array<u32>;
+@compute @workgroup_size(64)
+fn qa_sqrt(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let i = gid.x;
+    if (i < arrayLength(&xs)) {
+        out[i] = bitcast<u32>(sqrt(bitcast<f32>(xs[i])));
+    }
+}
+";
+
+/// A reference square root: the CPU's correctly rounded one, or a control's stand-in.
+type Root = fn(f32) -> f32;
+
+fn correctly_rounded_root(x: f32) -> f32 {
+    x.sqrt()
+}
+
+/// `x · (1/√x)`: a fast-math form of the root, off correct rounding on part of the set.
+#[cfg(feature = "controls")]
+fn reciprocal_root(x: f32) -> f32 {
+    x * (1.0 / x.sqrt())
+}
+
+/// A fuzzed set of f32 square roots, as bits: 2^16 positive normal operands, random significands, exponents within
+/// 2^±50 (xorshift64*, a fixed seed); and, for 2^12 roots `r`, the operands within two floats of `m²`, `m` the midpoint
+/// between `r` and the next float, where a root that rounds the wrong way shows.
+fn fuzzed_roots() -> Vec<u32> {
+    let mut s = 0x5EED_0F5C_A1E5_u64;
+    let mut next = move || {
+        s ^= s >> 12;
+        s ^= s << 25;
+        s ^= s >> 27;
+        s.wrapping_mul(0x2545_F491_4F6C_DD1D)
+    };
+    let mut operand = move || {
+        let r = next();
+        let exp = (127 - 50 + ((r >> 40) % 101) as u32) << 23;
+        exp | (r as u32 & 0x007F_FFFF)
+    };
+    let mut xs: Vec<u32> = (0..(1 << 16)).map(|_| operand()).collect();
+    for _ in 0..(1 << 12) {
+        let r = f32::from_bits(operand());
+        let m = (f64::from(r) + f64::from(f32::from_bits(r.to_bits() + 1))) / 2.0;
+        let target = ((m * m) as f32).to_bits();
+        xs.extend((-2..=2i32).map(|step| target.wrapping_add_signed(step)));
+    }
+    xs
+}
+
+/// With the setting off, every fuzzed square root is the CPU's correctly rounded one, bit for bit.
+fn check_off_roots(h: &GpuHarness, reference: Root) {
+    let xs = fuzzed_roots();
+    let got = h.run_wgsl_with(QA_SQRT, "qa_sqrt", &[&xs], FastMath::Off);
+    let bad: Vec<usize> = (0..xs.len())
+        .filter(|&i| got[i] != reference(f32::from_bits(xs[i])).to_bits())
+        .collect();
+    eprintln!(
+        "qa compute_fast_math: {:?}, setting off: {} of {} fuzzed square roots differ from the CPU's",
+        h.adapter_info().backend,
+        bad.len(),
+        xs.len()
+    );
+    let first: Vec<_> = bad
+        .iter()
+        .take(8)
+        .map(|&i| (f32::from_bits(xs[i]), f32::from_bits(got[i])))
+        .collect();
+    assert!(
+        bad.is_empty(),
+        "with compute fast-math off, {} of {} fuzzed square roots differ from the CPU's correctly rounded root \
+         (first: {first:?})",
+        bad.len(),
+        xs.len()
+    );
+}
+
+#[test]
+fn compute_fast_math_off_sqrt_exact() {
+    check_off_roots(&harness(), correctly_rounded_root);
+}
+
+negative_control!(
+    compute_fast_math_off_sqrt_exact,
+    "the fuzzed roots compared with x times the reciprocal of the root",
+    expected = "with compute fast-math off,",
+    check_off_roots(&harness(), reciprocal_root)
 );
 
 // ------------------------------------------------------------------------------------------------------------------

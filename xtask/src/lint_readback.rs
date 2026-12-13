@@ -32,7 +32,8 @@ pub const READS: [&str; 4] = [
 /// What an allowed read is for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Purpose {
-    /// The survey's slot states, words and reductions, read back as one buffer or between chunks of a march.
+    /// The survey's slot states, marks, words and reductions, read back as one buffer, and the live-slot total after a
+    /// chunk.
     Snapshot,
     /// A capture of the screen or of an offscreen render, written to a file or compared by a test.
     Capture,
@@ -53,9 +54,21 @@ pub struct Allowed {
 pub const ALLOWED: [Allowed; 8] = [
     Allowed {
         path: "crates/engine/src/flat_grid.rs",
-        names: &["read", "states", "words", "reductions", "carried", "run_chunked"],
+        names: &[
+            "read",
+            "read_word",
+            "states",
+            "marks",
+            "words",
+            "reductions",
+            "list",
+            "rounds",
+            "march",
+            "run",
+            "run_chunked",
+        ],
         purpose: Purpose::Snapshot,
-        why: "the survey's one buffer reader, its public reads, and the chunked march that carries state between dispatches",
+        why: "the survey's buffer readers, its public reads, and the rounds that read the live-slot total, one word, after each chunk",
     },
     Allowed {
         path: "crates/engine/src/decode_dispatch.rs",

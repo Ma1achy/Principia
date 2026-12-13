@@ -144,10 +144,13 @@ delete its line when it's done.
 - **The GPU edge walk has nothing to label.** The stage decode never refuses a pixel the f64 chart accepts: on the GPU
   job's lavapipe, 148 470 pixels gave no refusal and no band refusal. A GPU arm of the f32 band label needs a refusal in
   the shader first; the CPU arm (`kernel/tests/f32_band_label.rs`) stands.
-- **Every pair runs on the GPU, each in a module of its own** (`engine::variants::plain_entry`; `cargo xtask build-kernel` writes `target/spirv/variants/<regularisation>/<stepper>/survey[_ftle].{spv,wgsl}`), the pair table's measured-bad ones too, with the CPU's warning. The chunked entry (`survey_chunk`) and the word buffer's (`survey_word`) are Heggie × RK4's alone, so
-  another pair's march is one dispatch with no chunk bound (`Survey::run_chunked` refuses it) until each pair module
-  has its one chunked entry on the one loop (TASK-M4-43), and a regularised pair
-  has no FTLE entry (its joint shadow march is not built). The trajectory interface (`engine::trajectory::Integrated`)
+- **Every pair runs on the GPU, each in a module of its own** (`engine::variants::plain_entry`; `cargo xtask build-kernel` writes `target/spirv/variants/<regularisation>/<stepper>/survey[_ftle].{spv,wgsl}`), the pair table's measured-bad ones too, with the CPU's warning, each module one entry on the one loop, chunked at
+  landings. The FTLE entries (the `none` pairs') still march through the wrapper, whole and unchunked: the shadow's
+  state between chunks is not kept in a slot. So switching the shadow on moves a `none` pair's sample from the loop to
+  the wrapper, and the fields the march pins let move between them change with it: the Welford co-moments, `θ̃`, and
+  the escape registers and label, which the loop samples at landings and the wrapper at macro-steps. The loop takes a
+  co-march (`kernel::driver::march`), so the fix is the FTLE entry on the loop with the shadow as its co-march, held
+  to the wrapper's shadow first. A regularised pair has no FTLE entry (its joint shadow march is not built). The trajectory interface (`engine::trajectory::Integrated`)
   marches Heggie × RK4 whatever the sim key names.
 - **Recreating a record is not yet wired into the GUI's record reading.** `engine::embed_payload::recreate` and `Recreation::reuse_stored` have no caller outside tests, so a refused record or a stored payload not to be reused is not yet acted on by the app.
 - **The kernel's `stage::decode` entries (`*Defaults::ENTRY`) are still compiled per chart.** No pair is baked in the engine any more (the lowering names a registered chart, nothing counts entries), but the entries stay as the GPU's test and parity entries (`baked_cap_gpu`, `region_d_variant_gpu`, the decode-stage cross-backend checks). Deleting them is a kernel change with a WGSL re-emit, and takes those GPU tests with it.

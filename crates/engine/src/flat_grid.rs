@@ -1,21 +1,23 @@
 //! The flat grid: deep zoom's layer 0 on the GPU (deep_zoom §3; systems_architecture §5.5, "The shape"). Equal quads at
-//! one depth cover the view, each `N × N` texels ([`QUAD_SIDE`], the register's `survey_quad_side`), and each is
-//! dispatched as one workgroup of `N²` threads, one per texel, through the kernel's survey entry
-//! (`kernel::stage::survey`). No texels-per-thread parameter exists: a thread marches one sample.
+//! one depth cover the view, each `N × N` texels ([`QUAD_SIDE`], the register's `survey_quad_side`), each sample one
+//! slot marched by one thread through the pair's march entry (`kernel::stage::survey`). No texels-per-thread parameter
+//! exists: a thread marches one sample.
 //!
 //! **What the CPU does per frame** is form the records, write them, and dispatch. A record is a sample's starting state,
-//! `(m, r, p)` evaluated on the CPU in f64 and narrowed once, and its stop index ([`FlatGrid::latent_records`]); the
-//! GPU reads records and decodes nothing. A sample whose decode failed is written into its slot as `decode_failed`
+//! `(m, r, p)` evaluated on the CPU in f64 and narrowed once, and its stop index in landings ([`FlatGrid::latent_records`]);
+//! the GPU reads records and decodes nothing. A sample whose decode failed is written into its slot as `decode_failed`
 //! before the first dispatch ([`Slots`]), so the march's gate skips it and the kernel reads no decode tag.
 //!
-//! **The buffers** ([`Survey`]): the records, the `SimState` slots (every copy, copy-major), the word buffer, a separate
-//! allocation made only when symbolic features are on and freed without touching the slots
-//! ([`Survey::free_words`]), and one `QuadReduction` per quad. The march writes each slot in place; there is no second
-//! `SimState` buffer.
+//! **The buffers** ([`Survey`]): the records, the `SimState` slots (every copy, copy-major), the marks (each slot's
+//! carried state and where its march stopped), the word buffer, a separate allocation made only when symbolic features
+//! are on and freed without touching the slots ([`Survey::free_words`]), the live-slot list, and one `QuadReduction` per
+//! quad. The march writes each slot in place; there is no second `SimState` buffer.
 //!
-//! **The dispatch** ([`plan`], [`Survey::run`]): copy `0..=E`, each the same survey pipeline with `copy_index` in its
-//! own uniform, `quads` workgroups each, then the resolve pass, `⌈quads/64⌉` workgroups, the reduction buffer's only
-//! writer. Before any of it the joint bound `horizon_steps × N_max ≤ 2³² − 1` is checked ([`survey_uniforms`]).
+//! **The dispatch** ([`Survey::rounds`]): rounds, each one chunk of the march (at most so many intervals, ended at a
+//! landing) of the slots the live-slot list holds, one dispatch per tile of [`DEFAULT_TILE`] slots, the tiles one after
+//! another; then the list rebuilt on the GPU and its total read back, four bytes, until it is 0. The resolve pass runs
+//! after the last round, `⌈quads/64⌉` workgroups, the reduction buffer's only writer. Before any of it the joint bound
+//! `horizon_steps × N_max ≤ 2³² − 1` is checked ([`survey_uniforms`]).
 //!
 //! **Domain** (pitfalls §10): one frame of one chart, its window, horizon and sim key held fixed.
 
@@ -24,18 +26,20 @@ use kernel::decode::Ic;
 use kernel::detect::collision::CollisionRadius;
 use kernel::detect::t0::t0;
 use kernel::driver::failure::decode_failed;
+use kernel::driver::march::LoopUniforms;
 use kernel::driver::substep::NsubThresholds;
 use kernel::generated::links::Defaults;
 use kernel::payload::{SimStateBase, STATE_DECODE_FAILED};
 use kernel::stage::decode::write_ic_at;
 use kernel::stage::survey::{
-    carried_words, fresh, record_words, state_words, store_state, ChunkUniforms, SurveyUniforms,
+    blocks, fresh, mark_words, record_words, segment_at, segment_words, state_words, store_state,
+    SurveyUniforms,
 };
-use ledger::constants::SURVEY_QUAD_SIDE;
+use ledger::constants::{SURVEY_QUAD_SIDE, SURVEY_TILE_SIDE};
 
 use std::sync::{Mutex, OnceLock};
 
-use crate::compute::{pipeline, ComputeError, ComputeKernel, ComputeShader};
+use crate::compute::{pipeline, ComputeError, ComputeKernel, ComputeShader, Range};
 use crate::contract::fast_math::FastMath;
 use crate::contract::sim_config::{Integrator, Regularisation, SimConfig, Stepper, Window};
 use crate::decode_dispatch::decode_only_with;
@@ -51,15 +55,17 @@ pub const QUAD_SIDE: u32 = SURVEY_QUAD_SIDE.number() as u32;
 /// The texels of one quad and the threads of its workgroup, `N²`.
 pub const QUAD_TEXELS: u32 = QUAD_SIDE * QUAD_SIDE;
 
-/// The survey entry with symbolic features off, as naga names it.
-pub const SURVEY_ENTRY: &str = "stage_survey_survey";
+/// The list's count pass, as naga names it.
+pub const COUNT_ENTRY: &str = "stage_survey_compact_count";
 
-/// The survey entry with the word buffer bound.
-pub const SURVEY_WORD_ENTRY: &str = "stage_survey_survey_word";
+/// The list's scan.
+pub const SCAN_ENTRY: &str = "stage_survey_compact_scan";
 
-/// The chunked survey entry: [`SURVEY_ENTRY`] marching a bounded number of macro-steps per dispatch, with the carried
-/// regularised state in a buffer of its own (`engine::field::CHUNK_SUBSTEPS`).
-pub const SURVEY_CHUNK_ENTRY: &str = "stage_survey_survey_chunk";
+/// The list's scatter pass.
+pub const SCATTER_ENTRY: &str = "stage_survey_compact_scatter";
+
+/// The default pair's march entry, in the base module.
+pub const SURVEY_ENTRY: &str = "stage_survey_variants_survey_heggie_rk4_plain";
 
 /// The resolve pass's entry.
 pub const RESOLVE_ENTRY: &str = "stage_survey_resolve";
@@ -221,108 +227,78 @@ impl Slots {
     }
 }
 
-/// The survey's uniform for copy `copy_index` of `samples` per copy, under `key`: the loop values, the collision
-/// threshold and the stop option. An error where `horizon_steps × N_max` passes `2³² − 1`, which the exact
-/// `total_substeps` u32 cannot hold (integrator_contract Part 5): the dispatch's bound, checked before anything is
-/// dispatched. Don't turn it back into an assert: the key comes from a user's horizon.
-pub fn survey_uniforms(
-    key: &MarchKey,
-    samples: u32,
-    copy_index: u32,
-) -> Result<SurveyUniforms, FieldError> {
+/// The slots of one tile by default: each march dispatch covers one tile's segment of the live-slot list, the tiles one
+/// after another, so the threads in flight at once are a tile's at most.
+pub const DEFAULT_TILE: u32 = TILE_SIDE * TILE_SIDE;
+
+/// The side of a default tile, `ledger::constants::SURVEY_TILE_SIDE`.
+pub const TILE_SIDE: u32 = SURVEY_TILE_SIDE.number() as u32;
+
+/// The survey's uniform for `slots` slots in tiles of [`DEFAULT_TILE`] under `key`: the loop values (`kernel::driver::march`'s,
+/// at the default `Δ_sync` and `η`), the collision threshold and the stop option, the whole march in one chunk. An error
+/// where `horizon_steps × N_max` passes `2³² − 1`, which the exact `total_substeps` u32 cannot hold (integrator_contract
+/// Part 5): the dispatch's bound, checked before anything is dispatched. Don't turn it back into an assert: the key comes
+/// from a user's horizon.
+pub fn survey_uniforms(key: &MarchKey, slots: u32) -> Result<SurveyUniforms, FieldError> {
     let l = &key.loop_values;
     check_total_substeps(l.horizon_steps, l.n_max)?;
     Ok(SurveyUniforms::new(
-        l,
+        &LoopUniforms::defaults(l),
         key.radius,
         key.stop_on_escape,
-        samples,
-        copy_index,
+        slots,
+        DEFAULT_TILE,
     ))
 }
 
-/// One step of a frame's dispatch.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Step {
-    /// The survey pipeline over every quad, one workgroup each, for one copy.
-    Survey {
-        /// The copy, its uniform's `copy_index`.
-        copy_index: u32,
-        /// Workgroups: the quads.
-        workgroups: u32,
-    },
-    /// The resolve pass, one lane per quad.
-    Resolve {
-        /// Workgroups: `⌈quads/64⌉`.
-        workgroups: u32,
-    },
-}
-
-/// A frame's dispatches for `quads` quads and `copies` copies beside copy 0, in order: one survey dispatch per copy,
-/// then the resolve pass.
-pub fn plan(quads: u32, copies: u32) -> Vec<Step> {
-    let mut steps: Vec<Step> = (0..=copies)
-        .map(|copy_index| Step::Survey {
-            copy_index,
-            workgroups: quads,
-        })
-        .collect();
-    steps.push(Step::Resolve {
-        workgroups: quads.div_ceil(QUAD_TEXELS),
-    });
-    steps
-}
-
-impl Step {
-    /// The workgroups the step dispatches on `x`.
-    pub fn workgroups(&self) -> u32 {
-        match *self {
-            Step::Survey { workgroups, .. } | Step::Resolve { workgroups } => workgroups,
-        }
+/// A tile of `tile` slots on a device of at most `limit` workgroups a dimension: a positive multiple of 64 whose march
+/// dispatch, one workgroup per 64 slots, is within the limit. The list's passes and the resolve are far inside it.
+pub fn check_tile(tile: u32, limit: u32) -> Result<(), ComputeError> {
+    if tile == 0 || !tile.is_multiple_of(64) {
+        return Err(ComputeError(format!(
+            "a tile of {tile} slots: a positive multiple of 64"
+        )));
     }
+    if tile / 64 > limit {
+        return Err(ComputeError(format!(
+            "dispatch refused: a tile of {tile} slots is {} workgroups, past the device's {limit}",
+            tile / 64
+        )));
+    }
+    Ok(())
 }
 
-/// `Err` where a step of `steps` dispatches more workgroups than the device's `max_per_dimension`
-/// (`max_compute_workgroups_per_dimension`, 65535 by default): one workgroup per quad, so a grid past it is refused,
-/// never dispatched short.
-pub fn check_workgroups(steps: &[Step], max_per_dimension: u32) -> Result<(), ComputeError> {
-    match steps.iter().find(|s| s.workgroups() > max_per_dimension) {
-        Some(s) => Err(ComputeError(format!(
-            "dispatch refused: {s:?} needs {} workgroups on x, past the device's {max_per_dimension}",
-            s.workgroups()
-        ))),
-        None => Ok(()),
-    }
+/// Which slots a round's march dispatch is given.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Index {
+    /// The live-slot list the GPU built after the last round: the slots still to march, in slot order.
+    Compacted,
+    /// Every slot, in slot order: each lane's own gate skips the settled ones.
+    Every,
+    /// Every slot through a map: lane `j` of the tiles' segments marches slot `map[j]`. A permutation of the slots
+    /// marches what [`Index::Every`] marches; anything else is a test's fault.
+    Mapped(Vec<u32>),
 }
 
 /// One of the survey module's entries.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Which {
-    Survey,
+    /// The march entry of a pair: the default's in the base module, any other's in its own.
+    March(Integrator),
+    Count,
+    Scan,
+    Scatter,
     Resolve,
-    Word,
-    Chunk,
-    /// The baked plain entry of a pair other than the default.
-    Pair(Integrator),
 }
 
 impl Which {
-    /// The plain survey entry that marches `integrator`: the default's own, or its pair's baked entry.
-    fn plain(integrator: Integrator) -> Which {
-        if integrator == Integrator::default() {
-            Which::Survey
-        } else {
-            Which::Pair(integrator)
-        }
-    }
-
     fn entry(self) -> Result<&'static str, ComputeError> {
         Ok(match self {
-            Which::Survey => SURVEY_ENTRY,
+            Which::Count => COUNT_ENTRY,
+            Which::Scan => SCAN_ENTRY,
+            Which::Scatter => SCATTER_ENTRY,
             Which::Resolve => RESOLVE_ENTRY,
-            Which::Word => SURVEY_WORD_ENTRY,
-            Which::Chunk => SURVEY_CHUNK_ENTRY,
-            Which::Pair(integrator) => plain_entry(integrator).ok_or_else(|| {
+            Which::March(integrator) => plain_entry(integrator).ok_or_else(|| {
                 ComputeError(format!(
                     "the survey has no entry of {} × {}",
                     integrator.regularisation.label(),
@@ -358,23 +334,22 @@ struct Slot {
 
 /// The survey's pipelines, each created on first use and then kept, and shareable across threads: a thread that wants an
 /// entry another is compiling waits for it. Don't create entries up front: a pipeline is a full shader compile (the
-/// survey's is the longest the GPU tests wait on), and a frame uses two of the four.
+/// march's is the longest the GPU tests wait on), and a frame uses the march, the list's three passes and the resolve.
 pub struct SurveyPipelines {
     device: wgpu::Device,
     wgsl: String,
     modules: ModuleLoader,
     setting: FastMath,
+    /// The list's three passes and the resolve, in [`Which`]'s order.
     slots: [Slot; 4],
-    /// The baked entry of each pair other than the default, in [`pair_index`]'s order.
+    /// The march entry of each pair, in [`pair_index`]'s order.
     pairs: [Slot; PAIRS],
-    /// Whether the module holds the chunked entry ([`SurveyPipelines::chunked`]).
-    has_chunk: bool,
 }
 
 impl SurveyPipelines {
-    /// The pipelines from the base survey module `wgsl` (`target/spirv/survey.wgsl`: the default pair's entries, the
-    /// resolve, the word buffer's and the chunked entry) and `modules`, which gives each other pair's own module when
-    /// that pair is first marched, under the fast-math `setting`; none is created yet and no pair's module is read.
+    /// The pipelines from the base survey module `wgsl` (`target/spirv/survey.wgsl`: the default pair's march, the list's
+    /// passes and the resolve) and `modules`, which gives each other pair's own module when that pair is first marched,
+    /// under the fast-math `setting`; none is created yet and no pair's module is read.
     pub fn new(
         device: &wgpu::Device,
         wgsl: &str,
@@ -388,15 +363,7 @@ impl SurveyPipelines {
             setting,
             slots: Default::default(),
             pairs: std::array::from_fn(|_| Slot::default()),
-            // A module built before the chunked entry existed has none; the chunked march is then unavailable, not
-            // an error for the unchunked survey.
-            has_chunk: wgsl.contains(&format!("fn {SURVEY_CHUNK_ENTRY}(")),
         })
-    }
-
-    /// Whether the module holds the chunked entry.
-    pub fn chunked(&self) -> bool {
-        self.has_chunk
     }
 
     /// How many entries have been created.
@@ -410,11 +377,11 @@ impl SurveyPipelines {
 
     fn slot(&self, which: Which) -> &Slot {
         match which {
-            Which::Survey => &self.slots[0],
-            Which::Resolve => &self.slots[1],
-            Which::Word => &self.slots[2],
-            Which::Chunk => &self.slots[3],
-            Which::Pair(integrator) => &self.pairs[pair_index(integrator)],
+            Which::Count => &self.slots[0],
+            Which::Scan => &self.slots[1],
+            Which::Scatter => &self.slots[2],
+            Which::Resolve => &self.slots[3],
+            Which::March(integrator) => &self.pairs[pair_index(integrator)],
         }
     }
 
@@ -430,7 +397,7 @@ impl SurveyPipelines {
         }
         let entry = which.entry()?;
         let kernel = match which {
-            Which::Pair(integrator) => {
+            Which::March(integrator) if integrator != Integrator::default() => {
                 let variant = SurveyVariant::new(integrator, false).map_err(|e| {
                     ComputeError(format!("no survey variant of {:?}", e.integrator))
                 })?;
@@ -469,17 +436,19 @@ impl SurveyPipelines {
             }),
         }
     }
+}
 
-    /// The chunked entry's pipeline; `None` where the module has no such entry.
-    fn chunk(&self) -> Result<Option<&ComputeKernel>, ComputeError> {
-        if !self.has_chunk {
-            return Ok(None);
-        }
-        self.get(Which::Chunk).map(Some)
+impl SurveyPipelines {
+    /// Creates the march entries of `pairs` not yet created, concurrently: what a caller that marches several pairs
+    /// waits on once.
+    pub fn prepare_marches(&self, pairs: &[Integrator]) -> Result<(), ComputeError> {
+        let wanted: Vec<Which> = pairs.iter().map(|&i| Which::March(i)).collect();
+        self.prepare(&wanted)
     }
 }
 
-fn make_entry(
+/// `entry`'s pipeline from the module `wgsl`, under the fast-math `setting`.
+pub fn make_entry(
     device: &wgpu::Device,
     wgsl: &str,
     setting: FastMath,
@@ -496,28 +465,26 @@ fn make_entry(
     )
 }
 
-/// What the chunked march adds to a [`Survey`]: the carried-state buffer, every copy's slot, and one uniform per copy
-/// holding the chunk's work bound in substeps.
-struct Chunking {
-    carried: wgpu::Buffer,
-    uniforms: Vec<wgpu::Buffer>,
-}
-
 /// One frame's buffers (the module's note).
 pub struct Survey {
     quads: u32,
-    copies: u32,
+    uniform: SurveyUniforms,
+    uniform_buffer: wgpu::Buffer,
     records: wgpu::Buffer,
     states: wgpu::Buffer,
-    words: Option<wgpu::Buffer>,
+    marks: wgpu::Buffer,
+    /// The word buffer where symbolic features are on, else a stand-in no lane reads.
+    words: wgpu::Buffer,
+    words_on: bool,
     reductions: wgpu::Buffer,
     thresholds: wgpu::Buffer,
-    uniforms: Vec<wgpu::Buffer>,
-    survey_uniforms: Vec<SurveyUniforms>,
-    /// Each slot's stop index, from its record: what the chunked march's settled test reads.
-    k_stops: Vec<u32>,
+    /// The per-block counts, then offsets, of the list's passes.
+    counts: wgpu::Buffer,
+    /// The live-slot list the passes build.
+    list: wgpu::Buffer,
+    /// A list the host writes for [`Index::Every`] and [`Index::Mapped`].
+    fixed: wgpu::Buffer,
     resolve_uniform: wgpu::Buffer,
-    chunking: Option<Chunking>,
     /// The pair the frame marches, the default until [`Survey::marching`] says otherwise.
     integrator: Integrator,
 }
@@ -537,18 +504,54 @@ fn buffer(
     })
 }
 
+fn bytes(words: &[u32]) -> Vec<u8> {
+    words.iter().flat_map(|w| w.to_le_bytes()).collect()
+}
+
 fn uniform_words(u: &SurveyUniforms) -> Vec<u32> {
-    [u.key, u.slice].iter().flat_map(|r| r.to_array()).collect()
+    [u.key, u.slice, u.chunk, u.sync]
+        .iter()
+        .flat_map(|r| r.to_array())
+        .collect()
 }
 
 fn threshold_words(t: &NsubThresholds) -> Vec<u32> {
     t.rows.iter().flat_map(|r| r.to_array()).collect()
 }
 
+/// The tiles of `slots` slots in tiles of `tile`.
+fn tiles(slots: u32, tile: u32) -> u32 {
+    slots.div_ceil(tile)
+}
+
+/// A list's words for `slots` slots in tiles of `tile` (the module's note in `kernel::stage::survey`).
+fn list_words(slots: u32, tile: u32) -> usize {
+    segment_at(tiles(slots, tile), tile)
+}
+
+/// The list giving lane `j` of the tiles' segments the slot `map[j]`, every segment full: what [`Index::Every`] and
+/// [`Index::Mapped`] dispatch.
+fn mapped_list(map: &[u32], tile: u32) -> Vec<u32> {
+    let slots = map.len() as u32;
+    let mut list = vec![0; list_words(slots, tile)];
+    list[0] = slots;
+    for t in 0..tiles(slots, tile) {
+        let at = segment_at(t, tile);
+        let first = (t * tile) as usize;
+        let here = map[first..map.len().min(first + tile as usize)].to_vec();
+        list[at] = (here.len() as u32).div_ceil(64);
+        list[at + 1] = 1;
+        list[at + 2] = 1;
+        list[at + 3] = here.len() as u32;
+        list[at + 4..at + 4 + here.len()].copy_from_slice(&here);
+    }
+    list
+}
+
 impl Survey {
     /// The buffers for `grid` under `key` with `copies` copies beside copy 0, from `slots`, which holds every copy's
-    /// records and slots, copy-major ([`Slots::repeated`]); the word buffer allocated, empty, where `words`. Refused as
-    /// [`survey_uniforms`] is.
+    /// records and slots, copy-major ([`Slots::repeated`]), in tiles of [`DEFAULT_TILE`]; the word buffer allocated,
+    /// empty, where `words`. Refused as [`survey_uniforms`] is.
     pub fn new(
         device: &wgpu::Device,
         grid: &FlatGrid,
@@ -557,6 +560,20 @@ impl Survey {
         slots: &Slots,
         words: bool,
     ) -> Result<Self, ComputeError> {
+        Self::tiled(device, grid, key, copies, slots, words, DEFAULT_TILE)
+    }
+
+    /// [`Survey::new`] in tiles of `tile` slots, a positive multiple of 64.
+    pub fn tiled(
+        device: &wgpu::Device,
+        grid: &FlatGrid,
+        key: &MarchKey,
+        copies: u32,
+        slots: &Slots,
+        words: bool,
+        tile: u32,
+    ) -> Result<Self, ComputeError> {
+        check_tile(tile, device.limits().max_compute_workgroups_per_dimension)?;
         let samples = grid.samples();
         let total = samples * (copies as usize + 1);
         if slots.len() != total {
@@ -566,31 +583,29 @@ impl Survey {
                 copies + 1
             )));
         }
-        let samples32 = u32::try_from(samples)
-            .map_err(|_| ComputeError(format!("{samples} samples: more than a u32 counts")))?;
+        let n = u32::try_from(total)
+            .map_err(|_| ComputeError(format!("{total} slots: more than a u32 counts")))?;
         let quads = grid.quads.len() as u32;
-        let survey_uniforms: Vec<SurveyUniforms> = (0..=copies)
-            .map(|k| survey_uniforms(key, samples32, k))
-            .collect::<Result<_, _>>()?;
-        let uniforms = survey_uniforms
-            .iter()
-            .map(|u| {
-                buffer(
-                    device,
-                    "survey uniform",
-                    &uniform_words(u),
-                    wgpu::BufferUsages::UNIFORM,
-                )
-            })
-            .collect();
-        // The resolve pass's uniform, `kernel::stage::survey::ResolveUniforms`: the quads and the copies.
-        let resolve = [quads, copies + 1, 0, 0];
+        let uniform = survey_uniforms(key, n)
+            .map_err(|e| ComputeError(e.to_string()))?
+            .tiled(tile)
+            .marching_words(words);
         let rw = wgpu::BufferUsages::STORAGE
             .union(wgpu::BufferUsages::COPY_SRC)
             .union(wgpu::BufferUsages::COPY_DST);
+        let listed = rw.union(wgpu::BufferUsages::INDIRECT);
+        let empty = kernel::payload::fgw_pack([0; 4], 0);
+        let word_slots = if words { total } else { 1 };
+        let every: Vec<u32> = (0..n).collect();
         Ok(Survey {
             quads,
-            copies,
+            uniform,
+            uniform_buffer: buffer(
+                device,
+                "survey uniform",
+                &uniform_words(&uniform),
+                wgpu::BufferUsages::UNIFORM.union(wgpu::BufferUsages::COPY_DST),
+            ),
             records: buffer(
                 device,
                 "survey records",
@@ -598,11 +613,14 @@ impl Survey {
                 wgpu::BufferUsages::STORAGE,
             ),
             states: buffer(device, "survey simstate", &slots.states, rw),
-            words: words.then(|| {
-                let empty = kernel::payload::fgw_pack([0; 4], 0);
-                let w: Vec<u32> = (0..total).flat_map(|_| empty).collect();
-                buffer(device, "survey words", &w, rw)
-            }),
+            marks: buffer(device, "survey marks", &vec![0; total * mark_words()], rw),
+            words: buffer(
+                device,
+                "survey words",
+                &(0..word_slots).flat_map(|_| empty).collect::<Vec<_>>(),
+                rw,
+            ),
+            words_on: words,
             reductions: buffer(
                 device,
                 "survey reductions",
@@ -615,169 +633,45 @@ impl Survey {
                 &threshold_words(&key.loop_values.thresholds),
                 wgpu::BufferUsages::UNIFORM,
             ),
-            uniforms,
-            survey_uniforms,
-            k_stops: (0..total)
-                .map(|i| kernel::stage::survey::read_record(&slots.records, i * record_words()).1)
-                .collect(),
+            counts: buffer(
+                device,
+                "survey block counts",
+                &vec![0; blocks(n) as usize],
+                rw,
+            ),
+            list: buffer(
+                device,
+                "survey live slots",
+                &vec![0; list_words(n, tile)],
+                listed,
+            ),
+            fixed: buffer(
+                device,
+                "survey fixed slots",
+                &mapped_list(&every, tile),
+                listed,
+            ),
             resolve_uniform: buffer(
                 device,
                 "resolve uniform",
-                &resolve,
+                &[quads, copies + 1, 0, 0],
                 wgpu::BufferUsages::UNIFORM,
             ),
-            chunking: None,
             integrator: Integrator::default(),
         })
     }
 
-    /// Allocates the chunked march's buffers for a bound of `work` substeps a thread per dispatch: every sample's carried
-    /// state, unregistered (all words 0), and one uniform per copy. The word buffer is not chunked: a symbolic frame runs
-    /// [`Survey::run`].
-    pub fn enable_chunking(
-        &mut self,
-        device: &wgpu::Device,
-        work: u32,
-    ) -> Result<(), ComputeError> {
-        crate::field::dispatch::check_work(work)?;
-        let rw = wgpu::BufferUsages::STORAGE
-            .union(wgpu::BufferUsages::COPY_SRC)
-            .union(wgpu::BufferUsages::COPY_DST);
-        let slots = self.states.size() as usize / (state_words() * 4);
-        let uniforms = self
-            .survey_uniforms
-            .iter()
-            .map(|u| {
-                let c = ChunkUniforms::new(u, work);
-                let words: Vec<u32> = [c.key, c.slice, c.chunk]
-                    .iter()
-                    .flat_map(|r| r.to_array())
-                    .collect();
-                buffer(
-                    device,
-                    "survey chunk uniform",
-                    &words,
-                    wgpu::BufferUsages::UNIFORM,
-                )
-            })
-            .collect();
-        self.chunking = Some(Chunking {
-            carried: buffer(
-                device,
-                "survey carried",
-                &vec![0; slots * carried_words()],
-                rw,
-            ),
-            uniforms,
-        });
-        Ok(())
-    }
-
-    /// Whether every slot of every copy is settled in `states` ([`kernel::stage::survey::slot_settled`]).
-    fn settled(&self, states: &[u32]) -> bool {
-        let n = self.survey_uniforms[0].samples() as usize;
-        (0..self.k_stops.len()).all(|i| {
-            let u = &self.survey_uniforms[i / n.max(1)];
-            kernel::stage::survey::slot_settled(states, i * state_words(), self.k_stops[i], u)
-        })
-    }
-
-    /// The chunked march: rounds of one submission each (every copy's chunk dispatch), the device waited on between
-    /// them, so no one submission holds the device longer than a chunk, until every slot is settled; the slots are read
-    /// back after each round to know. `after_round(rounds)` runs between rounds, the caller's chance to draw or stop
-    /// (`false`). A thread stops a chunk at the first macro-step boundary after its bound of substeps
-    /// ([`Survey::enable_chunking`]), so how many rounds a march takes is not known beforehand; each takes a macro-step
-    /// of every unsettled slot, so the horizon's is the most. The resolve pass runs once, after the last round. Errors
-    /// where [`Survey::enable_chunking`] was not called or the module has no chunked entry. Returns the rounds run.
-    pub fn run_chunked(
-        &self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        pipelines: &SurveyPipelines,
-        mut after_round: impl FnMut(u32) -> bool,
-    ) -> Result<u32, ComputeError> {
-        let chunking = self
-            .chunking
-            .as_ref()
-            .ok_or_else(|| ComputeError("run_chunked: enable_chunking was not called".into()))?;
-        // The chunked entry carries the default pair's regularised state; no other pair has a chunked entry, so its whole
-        // march is one dispatch, as the plain entries are.
-        self.check_default_only("the chunked march")?;
-        // Not before the guard below: preparing a module without the entry would compile a missing entry point.
-        if pipelines.chunked() {
-            pipelines.prepare(&[Which::Chunk, Which::Resolve])?;
-        }
-        let kernel = pipelines.chunk()?.ok_or_else(|| {
-            ComputeError(format!(
-                "run_chunked: the module has no {SURVEY_CHUNK_ENTRY}"
-            ))
-        })?;
-        let rounds = plan(self.quads, self.copies);
-        check_workgroups(
-            &rounds,
-            device.limits().max_compute_workgroups_per_dimension,
-        )?;
-        let most = self.survey_uniforms[0].key.y.max(1);
-        let mut done = 0;
-        while done < most {
-            let mut encoder = device.create_command_encoder(&Default::default());
-            for copy in 0..=self.copies {
-                let mut pass = encoder.begin_compute_pass(&Default::default());
-                let bindings = kernel.bind(
-                    device,
-                    &[&[
-                        &chunking.uniforms[copy as usize],
-                        &self.thresholds,
-                        &self.records,
-                        &self.states,
-                        &chunking.carried,
-                    ]],
-                )?;
-                kernel.set(&mut pass, &bindings);
-                pass.dispatch_workgroups(self.quads, 1, 1);
-            }
-            queue.submit([encoder.finish()]);
-            device
-                .poll(wgpu::PollType::wait_indefinitely())
-                .map_err(|e| ComputeError(format!("device poll failed: {e}")))?;
-            done += 1;
-            let states = self.states(device, queue)?;
-            let carry_on = after_round(done);
-            if self.settled(&states) || !carry_on {
-                break;
-            }
-        }
-        if let Some(&resolve) = rounds.last() {
-            self.run_steps(device, queue, pipelines, &[resolve])?;
-        }
-        Ok(done)
-    }
-
-    /// The carried states' words, every copy, copy-major, where chunking is enabled.
-    pub fn carried(
-        &self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-    ) -> Result<Option<Vec<u32>>, ComputeError> {
-        self.chunking
-            .as_ref()
-            .map(|c| read(device, queue, &c.carried))
-            .transpose()
-    }
-
-    /// The frame marched by the pair `integrator`: [`SurveyPipelines`] dispatches that pair's baked entry. The word buffer
-    /// and the chunked march are the default pair's alone ([`Survey::run_steps`], [`Survey::run_chunked`]).
+    /// The frame marched by the pair `integrator`: [`SurveyPipelines`] dispatches that pair's entry.
     pub fn marching(mut self, integrator: Integrator) -> Self {
         self.integrator = integrator;
         self
     }
 
     /// Changes the pair the frame marches to `integrator`, restarting the march from the initial conditions: every slot is
-    /// rewritten from `slots` (the frame's own, as [`Survey::new`] was given them) and the carried and reduced state
-    /// cleared, so the next [`Survey::run`] is a fresh run of the new pair from `t = 0`. Don't change the pair with
-    /// [`Survey::marching`] after a run: a slot the old pair finished is skipped by every later dispatch
-    /// (`kernel::stage::survey::slot_finished`), so the new pair would return the old one's result. The same pair is not a
-    /// change: the march is left where it is.
+    /// rewritten from `slots` (the frame's own, as [`Survey::new`] was given them), the marks, the words and the reduced
+    /// state cleared, so the next run is a fresh run of the new pair from `t = 0`. Don't change the pair with
+    /// [`Survey::marching`] after a run: a slot the old pair finished is settled for every later round, so the new pair
+    /// would return the old one's result. The same pair is not a change: the march is left where it is.
     pub fn restart_as(
         &mut self,
         queue: &wgpu::Queue,
@@ -787,8 +681,6 @@ impl Survey {
         if integrator == self.integrator {
             return Ok(());
         }
-        let bytes =
-            |words: &[u32]| -> Vec<u8> { words.iter().flat_map(|w| w.to_le_bytes()).collect() };
         if slots.states.len() as u64 * 4 != self.states.size() {
             return Err(ComputeError(format!(
                 "{} state words for a frame of {} bytes",
@@ -797,9 +689,10 @@ impl Survey {
             )));
         }
         queue.write_buffer(&self.states, 0, &bytes(&slots.states));
-        if let Some(c) = &self.chunking {
-            queue.write_buffer(&c.carried, 0, &vec![0u8; c.carried.size() as usize]);
-        }
+        queue.write_buffer(&self.marks, 0, &vec![0u8; self.marks.size() as usize]);
+        let empty = kernel::payload::fgw_pack([0; 4], 0);
+        let words: Vec<u32> = (0..self.words.size() / 16).flat_map(|_| empty).collect();
+        queue.write_buffer(&self.words, 0, &bytes(&words));
         queue.write_buffer(
             &self.reductions,
             0,
@@ -816,95 +709,236 @@ impl Survey {
 
     /// Whether the word buffer is allocated.
     pub fn has_words(&self) -> bool {
-        self.words.is_some()
+        self.words_on
     }
 
-    /// Frees the word buffer, symbolic features off: the `SimState` buffer is not touched, and later frames dispatch
-    /// the entry that binds no word buffer.
-    pub fn free_words(&mut self) {
-        if let Some(w) = self.words.take() {
-            w.destroy();
+    /// Frees the word buffer, symbolic features off: the `SimState` buffer is not touched, and later rounds march no
+    /// word.
+    pub fn free_words(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
+        if self.words_on {
+            self.words.destroy();
+            let empty = kernel::payload::fgw_pack([0; 4], 0);
+            self.words = buffer(
+                device,
+                "survey words",
+                &empty,
+                wgpu::BufferUsages::STORAGE.union(wgpu::BufferUsages::COPY_DST),
+            );
+            self.words_on = false;
+            self.uniform = self.uniform.marching_words(false);
+            queue.write_buffer(
+                &self.uniform_buffer,
+                0,
+                &bytes(&uniform_words(&self.uniform)),
+            );
         }
     }
 
-    /// One frame: [`plan`]'s dispatches, in one submission, the survey entry that binds the word buffer where it is
-    /// allocated. The uniforms were written at [`Survey::new`], so the frame writes nothing but the dispatch.
+    /// The frame to the end of every slot's march, whole, then the resolve pass: [`Survey::march`] then
+    /// [`Survey::resolve`].
     pub fn run(
         &self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         pipelines: &SurveyPipelines,
     ) -> Result<(), ComputeError> {
-        self.run_steps(device, queue, pipelines, &plan(self.quads, self.copies))
+        self.march(device, queue, pipelines)?;
+        self.resolve(device, queue, pipelines)
     }
 
-    /// [`Survey::run`] with the dispatches `steps` in place of [`plan`]'s: for a test that leaves one out.
-    pub fn run_steps(
+    /// Every slot marched whole: rounds of the unbounded chunk over the live-slot list until none is live.
+    pub fn march(
         &self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         pipelines: &SurveyPipelines,
-        steps: &[Step],
-    ) -> Result<(), ComputeError> {
-        check_workgroups(steps, device.limits().max_compute_workgroups_per_dimension)?;
-        let survey = if self.words.is_some() {
-            self.check_default_only("the word buffer")?;
-            Which::Word
-        } else {
-            Which::plain(self.integrator)
-        };
-        let wanted: Vec<Which> = steps
-            .iter()
-            .map(|s| match s {
-                Step::Survey { .. } => survey,
-                Step::Resolve { .. } => Which::Resolve,
-            })
-            .collect();
-        pipelines.prepare(&wanted)?;
-        let mut encoder = device.create_command_encoder(&Default::default());
-        for &step in steps {
-            let mut pass = encoder.begin_compute_pass(&Default::default());
-            match step {
-                Step::Survey {
-                    copy_index,
-                    workgroups,
-                } => {
-                    let u = &self.uniforms[copy_index as usize];
-                    let kernel = pipelines.get(survey)?;
-                    let bindings = match &self.words {
-                        Some(words) => kernel.bind(
-                            device,
-                            &[&[u, &self.thresholds, &self.records, &self.states, words]],
-                        )?,
-                        None => kernel.bind(
-                            device,
-                            &[&[u, &self.thresholds, &self.records, &self.states]],
-                        )?,
-                    };
-                    kernel.set(&mut pass, &bindings);
-                    pass.dispatch_workgroups(workgroups, 1, 1);
-                }
-                Step::Resolve { workgroups } => {
-                    let resolve = pipelines.get(Which::Resolve)?;
-                    let bindings =
-                        resolve.bind(device, &[&[&self.resolve_uniform, &self.reductions]])?;
-                    resolve.set(&mut pass, &bindings);
-                    pass.dispatch_workgroups(workgroups, 1, 1);
-                }
-            }
-        }
-        queue.submit([encoder.finish()]);
-        Ok(())
+    ) -> Result<u32, ComputeError> {
+        self.rounds(
+            device,
+            queue,
+            pipelines,
+            Chunk::WHOLE,
+            &Index::Compacted,
+            None,
+            |_, _| true,
+        )
     }
 
-    /// An error where the frame marches a pair other than the default, which has no entry of `what`.
-    fn check_default_only(&self, what: &str) -> Result<(), ComputeError> {
-        if self.integrator != Integrator::default() {
-            return Err(ComputeError(format!(
-                "{what} is baked for the default pair, and the frame marches another: {:?}",
-                self.integrator
-            )));
+    /// The chunked march: [`Survey::rounds`] at `chunk` over the live-slot list, then the resolve pass. Returns the
+    /// rounds run.
+    pub fn run_chunked(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        pipelines: &SurveyPipelines,
+        chunk: Chunk,
+        after_round: impl FnMut(u32, u32) -> bool,
+    ) -> Result<u32, ComputeError> {
+        let rounds = self.rounds(
+            device,
+            queue,
+            pipelines,
+            chunk,
+            &Index::Compacted,
+            None,
+            after_round,
+        )?;
+        self.resolve(device, queue, pipelines)?;
+        Ok(rounds)
+    }
+
+    /// Rounds of one submission each, until no slot is live or `after_round(round, live)` says stop (`false`): each
+    /// round one chunk ([`Chunk`]) of the slots `index` gives, a dispatch per tile, then the live-slot list rebuilt and
+    /// its total read back, four bytes, never the slots. The march entry is `kernel`'s where given (a measurement's
+    /// entry with the pair's bindings), else the pair's. Returns the rounds run.
+    #[allow(clippy::too_many_arguments)]
+    pub fn rounds(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        pipelines: &SurveyPipelines,
+        chunk: Chunk,
+        index: &Index,
+        kernel: Option<&ComputeKernel>,
+        mut after_round: impl FnMut(u32, u32) -> bool,
+    ) -> Result<u32, ComputeError> {
+        let mut wanted = vec![Which::Count, Which::Scan, Which::Scatter];
+        if kernel.is_none() {
+            wanted.push(Which::March(self.integrator));
         }
+        pipelines.prepare(&wanted)?;
+        let march = match kernel {
+            Some(k) => k,
+            None => pipelines.get(Which::March(self.integrator))?,
+        };
+        let u = self.uniform.chunked(chunk.intervals, chunk.work);
+        queue.write_buffer(&self.uniform_buffer, 0, &bytes(&uniform_words(&u)));
+        let marched_list = match index {
+            Index::Compacted => &self.list,
+            Index::Every => {
+                let every: Vec<u32> = (0..u.slots()).collect();
+                queue.write_buffer(&self.fixed, 0, &bytes(&mapped_list(&every, u.tile())));
+                &self.fixed
+            }
+            Index::Mapped(map) => {
+                if map.len() != u.slots() as usize {
+                    return Err(ComputeError(format!(
+                        "a map of {} slots for {}",
+                        map.len(),
+                        u.slots()
+                    )));
+                }
+                queue.write_buffer(&self.fixed, 0, &bytes(&mapped_list(map, u.tile())));
+                &self.fixed
+            }
+        };
+        let tile = u.tile();
+        let segment = segment_words(tile) as u64 * 4;
+        let marches = (0..tiles(u.slots(), tile))
+            .map(|t| {
+                march.bind_by_binding(
+                    device,
+                    &[
+                        Range::whole(&self.uniform_buffer),
+                        Range::whole(&self.thresholds),
+                        Range::whole(&self.records),
+                        Range::whole(&self.states),
+                        Range::whole(&self.marks),
+                        Range::whole(&self.words),
+                        Range {
+                            buffer: marched_list,
+                            offset: segment_at(t, tile) as u64 * 4,
+                            size: segment,
+                        },
+                    ],
+                )
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let (count, scan, scatter) = (
+            pipelines.get(Which::Count)?,
+            pipelines.get(Which::Scan)?,
+            pipelines.get(Which::Scatter)?,
+        );
+        let count_bind = count.bind(
+            device,
+            &[&[
+                &self.uniform_buffer,
+                &self.records,
+                &self.states,
+                &self.marks,
+                &self.counts,
+            ]],
+        )?;
+        let scan_bind = scan.bind(device, &[&[&self.uniform_buffer, &self.counts, &self.list]])?;
+        let scatter_bind = scatter.bind(
+            device,
+            &[&[
+                &self.uniform_buffer,
+                &self.records,
+                &self.states,
+                &self.marks,
+                &self.counts,
+                &self.list,
+            ]],
+        )?;
+        let block_groups = blocks(u.slots()).div_ceil(64);
+        let compact = |encoder: &mut wgpu::CommandEncoder| {
+            let mut pass = encoder.begin_compute_pass(&Default::default());
+            count.set(&mut pass, &count_bind);
+            pass.dispatch_workgroups(block_groups, 1, 1);
+            scan.set(&mut pass, &scan_bind);
+            pass.dispatch_workgroups(1, 1, 1);
+            scatter.set(&mut pass, &scatter_bind);
+            pass.dispatch_workgroups(block_groups, 1, 1);
+        };
+        let readback = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("survey live total"),
+            size: 4,
+            usage: wgpu::BufferUsages::MAP_READ.union(wgpu::BufferUsages::COPY_DST),
+            mapped_at_creation: false,
+        });
+        let mut round = 0;
+        loop {
+            let mut encoder = device.create_command_encoder(&Default::default());
+            if round == 0 && *index == Index::Compacted {
+                compact(&mut encoder);
+            }
+            for (t, bindings) in marches.iter().enumerate() {
+                let mut pass = encoder.begin_compute_pass(&Default::default());
+                march.set(&mut pass, bindings);
+                pass.dispatch_workgroups_indirect(
+                    marched_list,
+                    segment_at(t as u32, tile) as u64 * 4,
+                );
+            }
+            compact(&mut encoder);
+            encoder.copy_buffer_to_buffer(&self.list, 0, &readback, 0, 4);
+            queue.submit([encoder.finish()]);
+            let live = read_word(device, &readback)?;
+            round += 1;
+            if live == 0 || !after_round(round, live) {
+                return Ok(round);
+            }
+        }
+    }
+
+    /// The resolve pass, the reduction buffer's only writer, one lane per quad.
+    pub fn resolve(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        pipelines: &SurveyPipelines,
+    ) -> Result<(), ComputeError> {
+        pipelines.prepare(&[Which::Resolve])?;
+        let resolve = pipelines.get(Which::Resolve)?;
+        let bindings = resolve.bind(device, &[&[&self.resolve_uniform, &self.reductions]])?;
+        let mut encoder = device.create_command_encoder(&Default::default());
+        {
+            let mut pass = encoder.begin_compute_pass(&Default::default());
+            resolve.set(&mut pass, &bindings);
+            pass.dispatch_workgroups(self.quads.div_ceil(QUAD_TEXELS), 1, 1);
+        }
+        queue.submit([encoder.finish()]);
         Ok(())
     }
 
@@ -917,16 +951,31 @@ impl Survey {
         read(device, queue, &self.states)
     }
 
+    /// The marks' words ([`kernel::stage::survey::mark_words`] a slot): the carried states and where each march stopped.
+    pub fn marks(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+    ) -> Result<Vec<u32>, ComputeError> {
+        read(device, queue, &self.marks)
+    }
+
+    /// Writes `words` over the marks: a control's fault, or a march taken up from marks saved elsewhere.
+    pub fn write_marks(&self, queue: &wgpu::Queue, words: &[u32]) {
+        queue.write_buffer(&self.marks, 0, &bytes(words));
+    }
+
     /// The word buffer's words, where it is allocated.
     pub fn words(
         &self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
     ) -> Result<Option<Vec<u32>>, ComputeError> {
-        self.words
-            .as_ref()
-            .map(|w| read(device, queue, w))
-            .transpose()
+        if self.words_on {
+            read(device, queue, &self.words).map(Some)
+        } else {
+            Ok(None)
+        }
     }
 
     /// The `QuadReduction`s' words.
@@ -938,10 +987,75 @@ impl Survey {
         read(device, queue, &self.reductions)
     }
 
+    /// The live-slot list's words as the last round left them.
+    pub fn list(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+    ) -> Result<Vec<u32>, ComputeError> {
+        read(device, queue, &self.list)
+    }
+
     /// The `SimState` buffer's size in bytes.
     pub fn state_bytes(&self) -> u64 {
         self.states.size()
     }
+
+    /// The uniform the rounds dispatch under, but for the chunk each sets.
+    pub fn uniform(&self) -> SurveyUniforms {
+        self.uniform
+    }
+}
+
+/// A chunk: at most `intervals` intervals, ended at the first landing past `work` steps.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Chunk {
+    /// The intervals a chunk takes at most.
+    pub intervals: u32,
+    /// The steps after which a chunk ends at its next landing.
+    pub work: u32,
+}
+
+impl Chunk {
+    /// The unbounded chunk: the whole march.
+    pub const WHOLE: Chunk = Chunk {
+        intervals: u32::MAX,
+        work: u32::MAX,
+    };
+
+    /// At most `intervals` intervals, no work bound.
+    pub fn intervals(intervals: u32) -> Chunk {
+        Chunk {
+            intervals,
+            work: u32::MAX,
+        }
+    }
+
+    /// Ended at the first landing past `work` steps, refused at 0, which never advances the march.
+    pub fn work(work: u32) -> Result<Chunk, ComputeError> {
+        crate::field::dispatch::check_work(work)?;
+        Ok(Chunk {
+            intervals: u32::MAX,
+            work,
+        })
+    }
+}
+
+/// The one word of `b`, a mapped-read buffer the submitted work copies into.
+fn read_word(device: &wgpu::Device, b: &wgpu::Buffer) -> Result<u32, ComputeError> {
+    let slice = b.slice(..);
+    slice.map_async(wgpu::MapMode::Read, |r| r.expect("readback map failed"));
+    device
+        .poll(wgpu::PollType::wait_indefinitely())
+        .map_err(|e| ComputeError(format!("device poll failed: {e}")))?;
+    let word = {
+        let view = slice
+            .get_mapped_range()
+            .map_err(|e| ComputeError(format!("readback range: {e:?}")))?;
+        u32::from_le_bytes([view[0], view[1], view[2], view[3]])
+    };
+    b.unmap();
+    Ok(word)
 }
 
 /// `b`'s words, read back.
@@ -974,4 +1088,62 @@ fn read(
         .map(|c| u32::from_le_bytes(*c))
         .collect();
     Ok(words)
+}
+
+/// A survey's buffers on the CPU: the words of [`Survey::states`], [`Survey::marks`] and [`Survey::words`].
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct CpuSurvey {
+    /// The `SimState` slots.
+    pub states: Vec<u32>,
+    /// The marks.
+    pub marks: Vec<u32>,
+    /// The words, four a slot (empty words where the uniform marches none).
+    pub words: Vec<u32>,
+}
+
+/// The CPU arm of [`Survey::rounds`] over every slot ([`Index::Every`]): `lane`, a pair entry's own lane function
+/// (`crate::variants::plain_lane`), run on every slot of `slots` a round at a time under `u` until every slot is
+/// settled or `between(round, &mut buffers)` says stop (`false`); `between` may also change the buffers, a control's
+/// fault. Returns the buffers and the rounds run.
+pub fn cpu_rounds(
+    lane: kernel::stage::survey_variants::PlainLane,
+    u: &SurveyUniforms,
+    thresholds: &NsubThresholds,
+    slots: &Slots,
+    mut between: impl FnMut(u32, &mut CpuSurvey) -> bool,
+) -> (CpuSurvey, u32) {
+    let n = slots.len();
+    let empty = kernel::payload::fgw_pack([0; 4], 0);
+    let mut b = CpuSurvey {
+        states: slots.states.clone(),
+        marks: vec![0; n * mark_words()],
+        words: (0..n).flat_map(|_| empty).collect(),
+    };
+    let mut list = vec![0; 4 + n];
+    list[3] = n as u32;
+    for (j, s) in list[4..].iter_mut().enumerate() {
+        *s = j as u32;
+    }
+    let mut round = 0;
+    loop {
+        for i in 0..n as u32 {
+            lane(
+                i,
+                u,
+                thresholds,
+                &slots.records,
+                &mut b.states,
+                &mut b.marks,
+                &mut b.words,
+                &list,
+            );
+        }
+        round += 1;
+        let live = (0..n).any(|s| {
+            !kernel::stage::survey::slot_settled(&slots.records, &b.states, &b.marks, s, u)
+        });
+        if !live || !between(round, &mut b) {
+            return (b, round);
+        }
+    }
 }
