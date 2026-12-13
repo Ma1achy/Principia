@@ -73,6 +73,8 @@ pub const CANCEL: ScopeId = "run_cancel";
 pub const FOVEATION: ScopeId = "run_foveation";
 /// Motion: a coarse cover only while the view moves.
 pub const MOTION: ScopeId = "run_motion";
+/// Refine at rest: finer levels while the view holds still.
+pub const REFINE: ScopeId = "run_refine";
 /// Tiles of hash colour after counted delays instead of the field.
 pub const STAND_IN: ScopeId = "run_stand_in";
 /// The focus's weight `w_f`, as the Tile section's selector offers it.
@@ -346,6 +348,8 @@ pub struct Draft {
     pub foveation: bool,
     /// A coarse cover only while the view moves, on by default.
     pub motion: bool,
+    /// Finer levels at rest, on by default.
+    pub refine: bool,
     /// The focus's weight `w_f`.
     pub focus_weight: f64,
     /// Tiles of hash colour instead of the field.
@@ -379,6 +383,7 @@ impl Default for Draft {
             tile_n: crate::real::TILE_N,
             foveation: true,
             motion: true,
+            refine: true,
             focus_weight: 1.0,
             stand_in: false,
             progress: None,
@@ -448,6 +453,7 @@ pub fn register(tree: &mut ScopeTree) {
     }
     add(TILE, Scope::control(FOVEATION, "foveation"));
     add(TILE, Scope::control(MOTION, "motion"));
+    add(TILE, Scope::control(REFINE, "refine at rest"));
     for (id, _, label) in FOCUS_WEIGHTS {
         add(TILE, Scope::control(id, label));
     }
@@ -595,6 +601,7 @@ pub fn activate(id: &str, draft: &mut Draft, horizon: &Horizon, edits: &mut Vec<
         match id {
             FOVEATION => draft.foveation = !draft.foveation,
             MOTION => draft.motion = !draft.motion,
+            REFINE => draft.refine = !draft.refine,
             STAND_IN => draft.stand_in = !draft.stand_in,
             FAST_MATH => draft.fast_math = !draft.fast_math,
             STOP_ON_ESCAPE => {
@@ -812,6 +819,12 @@ pub fn show(
             draft.motion = motion;
         }
         keys.place(MOTION, &moving);
+        let mut refine = draft.refine;
+        let refining = ui.add(Checkbox::new(&mut refine, "refine at rest"));
+        if refining.changed() {
+            draft.refine = refine;
+        }
+        keys.place(REFINE, &refining);
         if let Some(w) = selector(ui, keys, "focus weight", &FOCUS_WEIGHTS, draft.focus_weight) {
             draft.focus_weight = w;
         }
