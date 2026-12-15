@@ -622,8 +622,8 @@ validation::negative_control!(
 type TranslateHlsl = fn(&str, &str) -> Result<(String, String), ComputeError>;
 
 fn translate_hlsl(wgsl: &str, entry: &str) -> Result<(String, String), ComputeError> {
-    let (module, info, iface) = interface(wgsl, entry)?;
-    hlsl::hlsl_source(&module, &info, entry, &iface)
+    let (_, _, iface) = interface(wgsl, entry)?;
+    hlsl::hlsl_source(wgsl, entry, &iface)
 }
 
 /// Each buffer is at the register of its class that wgpu's DX12 root signature gives it, counted on across groups in
@@ -1007,6 +1007,7 @@ validation::negative_control!(
             info,
             divisions: FLOAT_DIVISIONS,
             roots: 0,
+            tanhs: 0,
         })
     })
 );
@@ -1455,6 +1456,7 @@ validation::negative_control!(
             info,
             divisions: 1,
             roots: FLOAT_ROOTS,
+            tanhs: 0,
         })
     })
 );
@@ -1470,8 +1472,8 @@ mod dxc {
     /// `LENGTHS` compiles to a DXIL container, which begins `DXBC` like FXC's, and source that is not HLSL is an error
     /// naming DXC.
     fn check_compile(compile: Compile) {
-        let (module, info, iface) = interface(LENGTHS, "lengths").expect("LENGTHS is refused");
-        let (source, name) = hlsl::hlsl_source(&module, &info, "lengths", &iface).expect("HLSL");
+        let (_, _, iface) = interface(LENGTHS, "lengths").expect("LENGTHS is refused");
+        let (source, name) = hlsl::hlsl_source(LENGTHS, "lengths", &iface).expect("HLSL");
         let bytes = compile(&source, &name).unwrap_or_else(|e| panic!("{e}"));
         assert!(bytes.starts_with(b"DXBC"), "DXC wrote no DXIL container");
         let err = compile("not hlsl {", &name).expect_err("source that is not HLSL compiles");
@@ -2234,4 +2236,259 @@ validation::negative_control!(
     "each case its own group, a fall-through case testing its value for its own empty body",
     expected = "the chained module writes",
     check_switches_dispatch(|m| hlsl::switches::chain_with(m, false))
+);
+
+/// Square roots, `tanh` and a division of f32 scalars and vectors, in a function and an entry point.
+const DX12_STRICT: &str = r"
+@group(0) @binding(0) var<storage, read_write> out: array<f32>;
+fn link(z: f32) -> f32 { return 5.0 * tanh(z); }
+@compute @workgroup_size(1)
+fn dx12_strict(@builtin(global_invocation_id) id: vec3<u32>) {
+    let a = f32(id.x) + 0.5;
+    let t2 = tanh(vec2<f32>(a, -a));
+    let t3 = tanh(vec3<f32>(a, 0.25, -2.0));
+    let t4 = tanh(vec4<f32>(a, 0.25, -2.0, 9.0));
+    out[id.x] = link(a) + t2.y + t3.z + t4.w + sqrt(a) + sqrt(vec2<f32>(a, 2.0)).y + a / 3.0;
+}
+";
+
+/// The f32 `tanh` calls in [`DX12_STRICT`]: `link`'s and the three vectors.
+const FLOAT_TANHS: usize = 4;
+
+/// The DX12 path's rewrite, or a control's.
+type Dx12Rewrite = fn(&str) -> Result<division::Strict, ComputeError>;
+
+/// Criterion, written before the run: DX12's rewrite of [`DX12_STRICT`] leaves no f32 square root or `tanh` outside the
+/// helpers, counts its two roots and four `tanh`, and leaves its one division as it is; the HLSL the DX12 path writes
+/// for it calls both helpers and declares no division helper.
+fn check_dx12_rewrite(rewrite: Dx12Rewrite) {
+    let original = naga::front::wgsl::parse_str(DX12_STRICT).expect("the probe parses");
+    assert_eq!(
+        (
+            division::float_ops_left(&original),
+            division::tanh_left(&original)
+        ),
+        ((1, 2), FLOAT_TANHS),
+        "the probe's divisions, roots and tanh are not the ones counted"
+    );
+    let strict = rewrite(DX12_STRICT).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(
+        (
+            division::float_ops_left(&strict.module),
+            division::tanh_left(&strict.module)
+        ),
+        ((1, 0), 0),
+        "f32 square roots or tanh remain outside the helpers, or the division was replaced"
+    );
+    assert_eq!(
+        (strict.divisions, strict.roots, strict.tanhs),
+        (0, 2, FLOAT_TANHS),
+        "the rewrite counted the wrong number"
+    );
+}
+
+/// The probe's DX12 HLSL calls the tanh and square-root helpers and no division helper: the rewrite reaches the text
+/// DXC compiles.
+fn check_dx12_hlsl(translate: Translate) {
+    let (hlsl, _) = translate(DX12_STRICT, "dx12_strict").unwrap_or_else(|e| panic!("{e}"));
+    for (call, wanted) in [
+        ("principia_tanh(", true),
+        ("principia_sqrt(", true),
+        ("principia_div(", false),
+    ] {
+        assert_eq!(
+            hlsl.contains(call),
+            wanted,
+            "the DX12 path's HLSL {} `{call}`",
+            if wanted { "never calls" } else { "calls" }
+        );
+    }
+}
+
+#[test]
+fn compute_entry_dx12_rewrite() {
+    check_dx12_rewrite(|wgsl| division::strict_with(wgsl, division::DX12, &tanh::helpers()));
+}
+
+validation::negative_control!(
+    compute_entry_dx12_rewrite,
+    "a DX12 rewrite that replaces the roots and leaves tanh",
+    expected = "f32 square roots or tanh remain outside the helpers",
+    check_dx12_rewrite(|wgsl| {
+        let roots_only = division::Replaced {
+            tanh: false,
+            ..division::DX12
+        };
+        division::strict_with(wgsl, roots_only, &tanh::helpers())
+    })
+);
+
+#[test]
+fn compute_entry_dx12_hlsl_calls_the_helpers() {
+    check_dx12_hlsl(hlsl::dx12_hlsl);
+}
+
+validation::negative_control!(
+    compute_entry_dx12_hlsl_calls_the_helpers,
+    "HLSL translated from a module whose tanh were left",
+    expected = "never calls `principia_tanh(`",
+    check_dx12_hlsl(|wgsl, entry| {
+        let roots_only = division::Replaced {
+            tanh: false,
+            ..division::DX12
+        };
+        hlsl::dx12_hlsl_replacing(wgsl, entry, roots_only)
+    })
+);
+
+/// The tanh helper's WGSL, renamed out of the reserved prefix so the strict paths take it as a module's own code, with
+/// an entry that writes, for each `xs[i]`, the helper's result and the `exp` its large branch takes, `exp(2·min(|x|, 10))`.
+fn tanh_probe(helpers: &str) -> String {
+    format!(
+        "{}{}",
+        helpers.replace(tanh::PREFIX, "probe_tanh"),
+        r"
+@group(0) @binding(0) var<storage, read> xs: array<u32>;
+@group(0) @binding(1) var<storage, read_write> out: array<u32>;
+@compute @workgroup_size(64)
+fn tanh_probe(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let i = gid.x;
+    if (i < arrayLength(&xs)) {
+        let x = bitcast<f32>(xs[i]);
+        out[2u * i] = bitcast<u32>(probe_tanh(x));
+        out[2u * i + 1u] = bitcast<u32>(exp(2.0 * min(abs(x), 10.0)));
+    }
+}
+"
+    )
+}
+
+/// `got`'s distance from `want`, in units of the f32 spacing in `want`'s binade. Don't take the spacing above
+/// `want as f32` alone: a `want` just under a power of two rounds up to it, and the spacing above is twice its own.
+fn ulps(got: f32, want: f64) -> f64 {
+    let at = (want.abs() as f32).max(f32::MIN_POSITIVE);
+    let spacing = f64::from(if f64::from(at) > want.abs() {
+        at - f32::from_bits(at.to_bits() - 1)
+    } else {
+        f32::from_bits(at.to_bits() + 1) - at
+    });
+    (f64::from(got) - want).abs() / spacing
+}
+
+/// The probe's arguments: every 256th f32 of `[2^-20, 10]`, 4096 log-spaced ones down to 1e-30, the switch and its
+/// neighbours, each also negated; and ±0, ±∞, NaN and ±1e30.
+fn tanh_inputs() -> Vec<f32> {
+    let mut xs: Vec<f32> = (2f32.powi(-20).to_bits()..=10f32.to_bits())
+        .step_by(256)
+        .map(f32::from_bits)
+        .collect();
+    xs.extend((0..4096).map(|k| 10f32.powf(-30.0 + 29.0 * k as f32 / 4096.0)));
+    let switch = 0.625f32.to_bits();
+    xs.extend((switch - 2..=switch + 2).map(f32::from_bits));
+    let negated: Vec<f32> = xs.iter().map(|x| -x).collect();
+    xs.extend(negated);
+    xs.extend([
+        0.0,
+        -0.0,
+        f32::INFINITY,
+        f32::NEG_INFINITY,
+        f32::NAN,
+        1e30,
+        -1e30,
+    ]);
+    xs
+}
+
+/// Criterion, written before the run (the helper's bound, `tanh.rs`): through the compute entry point with the setting
+/// off on the run's GPU, the helper's `tanh` of every finite input is within `1.35 + 0.7·u` ulp of the f64 `tanh`,
+/// where `u` is the largest ulp error of the GPU's own `exp` at the arguments the helper's large branch takes, measured
+/// in the same dispatch; ±0 and ±∞ give ±0 and ±1 exactly and NaN gives NaN.
+fn check_tanh_on_gpu(helpers: &str) {
+    use wgpu::util::DeviceExt;
+    let h = validation::gpu::GpuHarness::new().unwrap_or_else(|e| panic!("{e}"));
+    let device = h.device();
+    let probe = tanh_probe(helpers);
+    let shader = ComputeShader {
+        label: "tanh probe",
+        wgsl: &probe,
+        entry: "tanh_probe",
+    };
+    let kernel = pipeline(device, &shader, FastMath::Off).unwrap_or_else(|e| panic!("{e}"));
+    let inputs = tanh_inputs();
+    let words = |w: &[u32]| {
+        device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: None,
+            contents: &w.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<u8>>(),
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+        })
+    };
+    let xs = words(&inputs.iter().map(|a| a.to_bits()).collect::<Vec<_>>());
+    let out = words(&vec![0; 2 * inputs.len()]);
+    let bindings = kernel
+        .bind(device, &[&[&xs, &out]])
+        .unwrap_or_else(|e| panic!("{e}"));
+    let got = dispatch_groups(
+        &h,
+        &kernel,
+        &bindings,
+        &out,
+        (inputs.len() as u32).div_ceil(64),
+    );
+    let backend = h.adapter_info().backend;
+    let mut exp_worst = 0f64;
+    for (&x, pair) in inputs.iter().zip(got.chunks(2)) {
+        let a = x.abs().min(10.0);
+        if x.is_finite() && a >= 0.625 {
+            let arg = f64::from(2.0 * a);
+            exp_worst = exp_worst.max(ulps(f32::from_bits(pair[1]), libm::exp(arg)));
+        }
+    }
+    let bound = 1.35 + 0.7 * exp_worst;
+    let mut worst = (0f64, 0f32);
+    let mut wrong = Vec::new();
+    for (&x, pair) in inputs.iter().zip(got.chunks(2)) {
+        let t = f32::from_bits(pair[0]);
+        if x.is_nan() {
+            if !t.is_nan() {
+                wrong.push((x, t));
+            }
+        } else if x == 0.0 || x.is_infinite() {
+            let want = if x == 0.0 { x } else { x.signum() };
+            if t.to_bits() != want.to_bits() {
+                wrong.push((x, t));
+            }
+        } else {
+            let e = ulps(t, libm::tanh(f64::from(x)));
+            if e > worst.0 {
+                worst = (e, x);
+            }
+            if e > bound {
+                wrong.push((x, t));
+            }
+        }
+    }
+    eprintln!(
+        "{backend:?}: the tanh helper's worst error {:.2} ulp at {:e}; the GPU's exp {exp_worst:.2} ulp at its large \
+         branch's arguments, so the bound {bound:.2} ulp",
+        worst.0, worst.1
+    );
+    assert!(
+        wrong.is_empty(),
+        "{backend:?}: {} of {} tanh off the helper's bound of {bound:.2} ulp or its special values (first: {:?})",
+        wrong.len(),
+        inputs.len(),
+        &wrong[..wrong.len().min(4)]
+    );
+}
+
+#[test]
+fn compute_entry_tanh_helper_on_gpu() {
+    check_tanh_on_gpu(&tanh::helpers());
+}
+
+validation::negative_control!(
+    compute_entry_tanh_helper_on_gpu,
+    "the helper with its series switched off, the exp form taken down to zero",
+    expected = "tanh off the helper's bound",
+    check_tanh_on_gpu(&tanh::helpers_switching_at("0.0"))
 );

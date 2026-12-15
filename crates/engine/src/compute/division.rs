@@ -1,5 +1,6 @@
 //! Vulkan compute with the setting off: every f32 division in the module is replaced by a correctly rounded one, and
-//! every f32 square root too ([`super::sqrt`], by the same pass).
+//! every f32 square root too ([`super::sqrt`], by the same pass). DX12's takes the same pass for its square roots and
+//! its `tanh` ([`super::tanh`]), not its divisions, which DXC's IEEE-strict compile already rounds correctly.
 //!
 //! Vulkan's `OpFDiv` is allowed 2.5 ulp of error, and NVIDIA's driver uses it (191 of 256 `(x + 0.5) / 255` differ from
 //! the CPU's IEEE quotient). The compile has no strictness switch, so the module is rewritten before wgpu sees it: each
@@ -27,7 +28,7 @@
 //! bit patterns, so NaN and the infinities fall outside it without a float compare. Don't let the helper's own `x / y`
 //! be rewritten: it is the starting quotient.
 
-use super::{error, sqrt, ComputeError};
+use super::{error, sqrt, tanh, ComputeError};
 
 /// The scalar helper, and the step it repeats.
 const SCALAR: &str = r"
@@ -108,7 +109,7 @@ fn helpers() -> String {
     out
 }
 
-/// A module with its f32 divisions and square roots replaced, and how many of each were.
+/// A module with its f32 divisions, square roots and `tanh` replaced, as [`Replaced`] asks, and how many of each were.
 #[derive(Debug)]
 pub(super) struct Strict {
     pub module: naga::Module,
@@ -117,13 +118,37 @@ pub(super) struct Strict {
     pub divisions: usize,
     #[cfg_attr(not(test), allow(dead_code))]
     pub roots: usize,
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub tanhs: usize,
 }
+
+/// Which f32 operations a strict path replaces with its helpers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Replaced {
+    pub divisions: bool,
+    pub roots: bool,
+    pub tanh: bool,
+}
+
+/// Vulkan's: its divisions and square roots.
+pub(super) const VULKAN: Replaced = Replaced {
+    divisions: true,
+    roots: true,
+    tanh: false,
+};
+
+/// DX12's: its square roots and `tanh`.
+pub(super) const DX12: Replaced = Replaced {
+    divisions: false,
+    roots: true,
+    tanh: true,
+};
 
 /// Whether `f` is one of the helpers, whose own division and root are the driver's starting values.
 fn is_helper(f: &naga::Function) -> bool {
-    f.name
-        .as_deref()
-        .is_some_and(|n| n.starts_with(PREFIX) || n.starts_with(sqrt::PREFIX))
+    f.name.as_deref().is_some_and(|n| {
+        n.starts_with(PREFIX) || n.starts_with(sqrt::PREFIX) || n.starts_with(tanh::PREFIX)
+    })
 }
 
 /// How an f32 division's operands are shaped: the width of each, 1 for a scalar.
@@ -140,25 +165,57 @@ fn float_shape(inner: &naga::TypeInner) -> Option<usize> {
 }
 
 /// `wgsl` parsed, its f32 divisions and square roots replaced by calls to the correctly rounded helpers, and
-/// validated again.
+/// validated again: Vulkan's rewrite.
 pub(super) fn strict(wgsl: &str) -> Result<Strict, ComputeError> {
-    for prefix in [PREFIX, sqrt::PREFIX] {
+    strict_with(wgsl, VULKAN, &tanh::helpers())
+}
+
+/// `wgsl` parsed, the f32 operations `which` names replaced by calls to their helpers, `tanh`'s from `tanh_helpers`,
+/// and validated again.
+pub(super) fn strict_with(
+    wgsl: &str,
+    which: Replaced,
+    tanh_helpers: &str,
+) -> Result<Strict, ComputeError> {
+    for prefix in [PREFIX, sqrt::PREFIX, tanh::PREFIX] {
         if wgsl.contains(prefix) {
             return Err(error(format!(
                 "the module uses the name `{prefix}`, which the correctly rounded arithmetic reserves"
             )));
         }
     }
-    // The helpers come first: naga allows a function to call only the ones before it.
-    let source = format!("{}{}\n{wgsl}", helpers(), sqrt::helpers());
-    let mut module =
-        naga::front::wgsl::parse_str(&source).map_err(|e| error(e.emit_to_string(&source)))?;
     let validator = || {
         naga::valid::Validator::new(
             naga::valid::ValidationFlags::all(),
             naga::valid::Capabilities::all(),
         )
     };
+    let parsed = naga::front::wgsl::parse_str(wgsl).map_err(|e| error(e.emit_to_string(wgsl)))?;
+    let parsed_info = validator()
+        .validate(&parsed)
+        .map_err(|e| error(e.emit_to_string(wgsl)))?;
+    // Only the helpers the module needs: one it does not call still renames the module's names that clash with its
+    // own, and adds its loops to the translation.
+    let [divides, roots, tanhs] = present(&parsed, &parsed_info);
+    let which = Replaced {
+        divisions: which.divisions && divides,
+        roots: which.roots && roots,
+        tanh: which.tanh && tanhs,
+    };
+    // The helpers come first: naga allows a function to call only the ones before it.
+    let mut source = String::new();
+    if which.divisions {
+        source.push_str(&helpers());
+    }
+    if which.roots {
+        source.push_str(&sqrt::helpers());
+    }
+    if which.tanh {
+        source.push_str(tanh_helpers);
+    }
+    let source = format!("{source}\n{wgsl}");
+    let mut module =
+        naga::front::wgsl::parse_str(&source).map_err(|e| error(e.emit_to_string(&source)))?;
     let info = validator()
         .validate(&module)
         .map_err(|e| error(e.emit_to_string(&source)))?;
@@ -171,25 +228,33 @@ pub(super) fn strict(wgsl: &str) -> Result<Strict, ComputeError> {
             .ok_or_else(|| error(format!("the helper `{name}` is missing")))
     };
     let mut table = Helpers::new();
-    for (lhs, rhs, width) in std::iter::once((false, false, 1))
-        .chain((2..=4).flat_map(|n| [(true, true, n), (true, false, n), (false, true, n)]))
-    {
-        let name = match (width, lhs, rhs) {
-            (1, ..) => PREFIX.to_owned(),
-            (n, true, true) => format!("{PREFIX}_vv{n}"),
-            (n, true, false) => format!("{PREFIX}_vs{n}"),
-            (n, false, true) => format!("{PREFIX}_sv{n}"),
-            _ => unreachable!("a vector division has a vector operand"),
-        };
-        table.insert(Op::Divide(lhs, rhs, width), helper(&name)?);
+    if which.divisions {
+        for (lhs, rhs, width) in std::iter::once((false, false, 1))
+            .chain((2..=4).flat_map(|n| [(true, true, n), (true, false, n), (false, true, n)]))
+        {
+            let name = match (width, lhs, rhs) {
+                (1, ..) => PREFIX.to_owned(),
+                (n, true, true) => format!("{PREFIX}_vv{n}"),
+                (n, true, false) => format!("{PREFIX}_vs{n}"),
+                (n, false, true) => format!("{PREFIX}_sv{n}"),
+                _ => unreachable!("a vector division has a vector operand"),
+            };
+            table.insert(Op::Divide(lhs, rhs, width), helper(&name)?);
+        }
     }
     for width in 1..=4 {
-        table.insert(Op::Sqrt(width), helper(&sqrt::helper_name(width))?);
+        if which.roots {
+            table.insert(Op::Sqrt(width), helper(&sqrt::helper_name(width))?);
+        }
+        if which.tanh {
+            table.insert(Op::Tanh(width), helper(&tanh::helper_name(width))?);
+        }
     }
-    let (mut divisions, mut roots) = (0, 0);
-    let mut count = |n: (usize, usize)| {
-        divisions += n.0;
-        roots += n.1;
+    let (mut divisions, mut roots, mut tanhs) = (0, 0, 0);
+    let mut count = |n: [usize; 3]| {
+        divisions += n[0];
+        roots += n[1];
+        tanhs += n[2];
     };
     let handles: Vec<_> = module.functions.iter().map(|(h, _)| h).collect();
     for h in handles {
@@ -220,21 +285,23 @@ pub(super) fn strict(wgsl: &str) -> Result<Strict, ComputeError> {
         info,
         divisions,
         roots,
+        tanhs,
     })
 }
 
-/// An operation a helper replaces: a division by whether each operand is a vector and the width, or a square root by
-/// the width.
+/// An operation a helper replaces: a division by whether each operand is a vector and the width, or a square root or
+/// `tanh` by the width.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum Op {
     Divide(bool, bool, usize),
     Sqrt(usize),
+    Tanh(usize),
 }
 
 type Helpers = std::collections::HashMap<Op, naga::Handle<naga::Function>>;
 
-/// Replaces each f32 division and square root of `function` with a call to the helper of its shape, and returns how
-/// many of each.
+/// Replaces each f32 division, square root and `tanh` of `function` that `helpers` has a helper for with a call to it,
+/// and returns how many of each.
 ///
 /// The operation's expression becomes the call's result, and the call goes where the operation was evaluated: an
 /// `Emit` range is split at it, so every expression before it is emitted before the call, and every expression after
@@ -244,40 +311,17 @@ fn rewrite_function(
     function: &mut naga::Function,
     info: &naga::valid::FunctionInfo,
     helpers: &Helpers,
-) -> (usize, usize) {
+) -> [usize; 3] {
     let mut calls = Calls::new();
-    let (mut divisions, mut roots) = (0, 0);
+    let mut counts = [0; 3];
     let shape =
         |e: naga::Handle<naga::Expression>| float_shape(info[e].ty.inner_with(&module.types));
     for (handle, expression) in function.expressions.iter() {
-        let (op, arguments) = match *expression {
-            naga::Expression::Binary {
-                op: naga::BinaryOperator::Divide,
-                left,
-                right,
-            } => {
-                let (Some(l), Some(r)) = (shape(left), shape(right)) else {
-                    continue;
-                };
-                (Op::Divide(l > 1, r > 1, l.max(r)), vec![left, right])
-            }
-            naga::Expression::Math {
-                fun: naga::MathFunction::Sqrt,
-                arg,
-                ..
-            } => {
-                let Some(n) = shape(arg) else {
-                    continue;
-                };
-                (Op::Sqrt(n), vec![arg])
-            }
-            _ => continue,
+        let Some((op, arguments)) = op_of(expression, shape) else {
+            continue;
         };
         if let Some(&callee) = helpers.get(&op) {
-            match op {
-                Op::Divide(..) => divisions += 1,
-                Op::Sqrt(_) => roots += 1,
-            }
+            counts[kind(op)] += 1;
             calls.insert(handle, (callee, arguments));
         }
     }
@@ -286,7 +330,69 @@ fn rewrite_function(
     }
     let body = std::mem::take(&mut function.body);
     function.body = rewrite_block(body, &calls);
-    (divisions, roots)
+    counts
+}
+
+/// The operation a helper could replace that `expression` is, and its operands: an f32 division, square root or `tanh`,
+/// `shape` giving each operand's width.
+fn op_of(
+    expression: &naga::Expression,
+    shape: impl Fn(naga::Handle<naga::Expression>) -> Option<usize>,
+) -> Option<(Op, Vec<naga::Handle<naga::Expression>>)> {
+    match *expression {
+        naga::Expression::Binary {
+            op: naga::BinaryOperator::Divide,
+            left,
+            right,
+        } => {
+            let (l, r) = (shape(left)?, shape(right)?);
+            Some((Op::Divide(l > 1, r > 1, l.max(r)), vec![left, right]))
+        }
+        naga::Expression::Math {
+            fun: fun @ (naga::MathFunction::Sqrt | naga::MathFunction::Tanh),
+            arg,
+            ..
+        } => {
+            let n = shape(arg)?;
+            let op = if fun == naga::MathFunction::Sqrt {
+                Op::Sqrt(n)
+            } else {
+                Op::Tanh(n)
+            };
+            Some((op, vec![arg]))
+        }
+        _ => None,
+    }
+}
+
+/// Which kinds of f32 operation `module` evaluates: divisions, square roots, `tanh`.
+fn present(module: &naga::Module, info: &naga::valid::ModuleInfo) -> [bool; 3] {
+    let mut seen = [false; 3];
+    let mut scan = |f: &naga::Function, fi: &naga::valid::FunctionInfo| {
+        let shape =
+            |e: naga::Handle<naga::Expression>| float_shape(fi[e].ty.inner_with(&module.types));
+        for (_, expression) in f.expressions.iter() {
+            if let Some((op, _)) = op_of(expression, shape) {
+                seen[kind(op)] = true;
+            }
+        }
+    };
+    for (h, f) in module.functions.iter() {
+        scan(f, &info[h]);
+    }
+    for (i, e) in module.entry_points.iter().enumerate() {
+        scan(&e.function, info.get_entry_point(i));
+    }
+    seen
+}
+
+/// `op`'s index in a count of divisions, square roots and `tanh`.
+fn kind(op: Op) -> usize {
+    match op {
+        Op::Divide(..) => 0,
+        Op::Sqrt(_) => 1,
+        Op::Tanh(_) => 2,
+    }
 }
 
 type Calls = std::collections::HashMap<
@@ -419,4 +525,41 @@ pub(super) fn float_ops_left(module: &naga::Module) -> (usize, usize) {
         .enumerate()
         .map(|(i, e)| count(&e.function, info.get_entry_point(i)))
         .fold(functions, sum)
+}
+
+/// The module's f32 `tanh` calls that a function other than a helper still evaluates, for a test of the rewrite.
+#[cfg(test)]
+pub(super) fn tanh_left(module: &naga::Module) -> usize {
+    let info = naga::valid::Validator::new(
+        naga::valid::ValidationFlags::all(),
+        naga::valid::Capabilities::all(),
+    )
+    .validate(module)
+    .expect("the module validates");
+    let count = |f: &naga::Function, fi: &naga::valid::FunctionInfo| {
+        f.expressions
+            .iter()
+            .filter(|&(h, e)| {
+                matches!(
+                    e,
+                    naga::Expression::Math {
+                        fun: naga::MathFunction::Tanh,
+                        ..
+                    }
+                ) && float_shape(fi[h].ty.inner_with(&module.types)).is_some()
+            })
+            .count()
+    };
+    module
+        .functions
+        .iter()
+        .filter(|(_, f)| !is_helper(f))
+        .map(|(h, f)| count(f, &info[h]))
+        .sum::<usize>()
+        + module
+            .entry_points
+            .iter()
+            .enumerate()
+            .map(|(i, e)| count(&e.function, info.get_entry_point(i)))
+            .sum::<usize>()
 }

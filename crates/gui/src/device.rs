@@ -1,6 +1,6 @@
-//! The `wgpu` device the app draws on, opened by `engine::gpu` like every other device in the workspace: on
-//! `PRIN_GPU_BACKEND`'s backend, or the platform's when it is unset. The app needs nothing of the backend beyond
-//! drawing, so it asks for no features.
+//! The `wgpu` device the app draws on, the process's one, opened by `engine::gpu` like every other device in the
+//! workspace: on `PRIN_GPU_BACKEND`'s backend, or the platform's when it is unset. The app needs nothing of the backend
+//! beyond drawing, so it asks for no features; the device has the compute entry point's where the adapter has them.
 
 use engine::contract::canvas::CanvasContext;
 

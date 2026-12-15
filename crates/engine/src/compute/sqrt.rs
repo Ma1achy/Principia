@@ -1,8 +1,10 @@
-//! Vulkan compute with the setting off: every f32 square root in the module is replaced by a correctly rounded one.
+//! Vulkan and DX12 compute with the setting off: every f32 square root in the module is replaced by a correctly rounded
+//! one.
 //!
 //! Vulkan's `Sqrt` is "inherited from 1.0 / inversesqrt()", and NVIDIA's driver uses the latitude (14531 of 86016
-//! fuzzed roots differ from the CPU's correctly rounded root, the ones shown one float low). The module is rewritten
-//! with the divisions ([`super::division`]): each `Math { Sqrt }` on an f32 scalar or vector becomes a call to
+//! fuzzed roots differ from the CPU's correctly rounded root, the ones shown one float low). DXIL's `Sqrt`, under
+//! DXC's IEEE strictness too, is the same driver's root. The module is rewritten with the
+//! divisions ([`super::division`]): each `Math { Sqrt }` on an f32 scalar or vector becomes a call to
 //! `principia_sqrt`, the driver's root followed by exact correction steps.
 //!
 //! The method, for a positive normal `x` and a normal candidate `q`. With significands `X`, `Q` (24 bits, the hidden
