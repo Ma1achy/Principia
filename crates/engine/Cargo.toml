@@ -37,8 +37,9 @@ libm = { version = "=0.2.16", default-features = false, features = ["force-soft-
 [dev-dependencies]
 # The canonical-form tests' control: ryu's own number layout, which JCS's format must not match.
 ryu = "1"
-# The strict Vulkan module read back by naga's own SPIR-V reader, which refuses a module out of order.
-naga = { version = "30", features = ["spv-in"] }
+# The strict Vulkan module read back by naga's own SPIR-V reader, which refuses a module out of order; and the switch
+# chaining's dispatch test writing the chained module back out as WGSL, for the compute entry point.
+naga = { version = "30", features = ["spv-in", "wgsl-out"] }
 # hold_class: exact rational arithmetic for the moves' bounds, already in the build under kernel's tests.
 num-bigint = "0.4"
 num-rational = "0.4"
