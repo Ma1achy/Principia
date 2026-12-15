@@ -1,11 +1,12 @@
-//! Vulkan compute with the setting off: every f32 division in the module is replaced by a correctly rounded one, and
-//! every f32 square root too ([`super::sqrt`], by the same pass). DX12's takes the same pass for its square roots and
-//! its `tanh` ([`super::tanh`]), not its divisions, which DXC's IEEE-strict compile already rounds correctly.
+//! Vulkan and DX12 compute with the setting off: every f32 division in the module is replaced by a correctly rounded
+//! one, and every f32 square root too ([`super::sqrt`], by the same pass); DX12's pass replaces its `tanh` as well
+//! ([`super::tanh`]).
 //!
 //! Vulkan's `OpFDiv` is allowed 2.5 ulp of error, and NVIDIA's driver uses it (191 of 256 `(x + 0.5) / 255` differ from
-//! the CPU's IEEE quotient). The compile has no strictness switch, so the module is rewritten before wgpu sees it: each
-//! `Binary { Divide }` on f32 scalars or vectors becomes a call to `principia_div`, the driver's quotient followed by
-//! three exact correction steps.
+//! the CPU's IEEE quotient). DXIL's `fdiv` has the same 2.5 ulp under DXC's IEEE strictness too, and NVIDIA's DX12
+//! driver uses it the same way: don't leave DX12's divisions to the compile. Neither compile has a switch for it, so the
+//! module is rewritten before it is translated: each `Binary { Divide }` on f32 scalars or vectors becomes a call to
+//! `principia_div`, the driver's quotient followed by three exact correction steps.
 //!
 //! The method, for positive normal `x`, `y` and a candidate `q` within three floats of `x / y`. With significands
 //! `X`, `Y`, `Q` (24 bits, the hidden bit set) the residual `x − q·y` is, in units of `2^(eq+ey−46)`, the integer
@@ -137,9 +138,9 @@ pub(super) const VULKAN: Replaced = Replaced {
     tanh: false,
 };
 
-/// DX12's: its square roots and `tanh`.
+/// DX12's: its divisions, square roots and `tanh`.
 pub(super) const DX12: Replaced = Replaced {
-    divisions: false,
+    divisions: true,
     roots: true,
     tanh: true,
 };

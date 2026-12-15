@@ -2258,9 +2258,8 @@ const FLOAT_TANHS: usize = 4;
 /// The DX12 path's rewrite, or a control's.
 type Dx12Rewrite = fn(&str) -> Result<division::Strict, ComputeError>;
 
-/// Criterion, written before the run: DX12's rewrite of [`DX12_STRICT`] leaves no f32 square root or `tanh` outside the
-/// helpers, counts its two roots and four `tanh`, and leaves its one division as it is; the HLSL the DX12 path writes
-/// for it calls both helpers and declares no division helper.
+/// Criterion, written before the run: DX12's rewrite of [`DX12_STRICT`] leaves no f32 division, square root or `tanh`
+/// outside the helpers, and counts its one division, two roots and four `tanh`.
 fn check_dx12_rewrite(rewrite: Dx12Rewrite) {
     let original = naga::front::wgsl::parse_str(DX12_STRICT).expect("the probe parses");
     assert_eq!(
@@ -2277,30 +2276,24 @@ fn check_dx12_rewrite(rewrite: Dx12Rewrite) {
             division::float_ops_left(&strict.module),
             division::tanh_left(&strict.module)
         ),
-        ((1, 0), 0),
-        "f32 square roots or tanh remain outside the helpers, or the division was replaced"
+        ((0, 0), 0),
+        "f32 divisions, square roots or tanh remain outside the helpers"
     );
     assert_eq!(
         (strict.divisions, strict.roots, strict.tanhs),
-        (0, 2, FLOAT_TANHS),
+        (1, 2, FLOAT_TANHS),
         "the rewrite counted the wrong number"
     );
 }
 
-/// The probe's DX12 HLSL calls the tanh and square-root helpers and no division helper: the rewrite reaches the text
-/// DXC compiles.
+/// Criterion, written before the run: the probe's DX12 HLSL calls the tanh, square-root and division helpers, so the
+/// rewrite reaches the text DXC compiles.
 fn check_dx12_hlsl(translate: Translate) {
     let (hlsl, _) = translate(DX12_STRICT, "dx12_strict").unwrap_or_else(|e| panic!("{e}"));
-    for (call, wanted) in [
-        ("principia_tanh(", true),
-        ("principia_sqrt(", true),
-        ("principia_div(", false),
-    ] {
-        assert_eq!(
+    for call in ["principia_tanh(", "principia_sqrt(", "principia_div("] {
+        assert!(
             hlsl.contains(call),
-            wanted,
-            "the DX12 path's HLSL {} `{call}`",
-            if wanted { "never calls" } else { "calls" }
+            "the DX12 path's HLSL never calls `{call}`"
         );
     }
 }
@@ -2312,14 +2305,14 @@ fn compute_entry_dx12_rewrite() {
 
 validation::negative_control!(
     compute_entry_dx12_rewrite,
-    "a DX12 rewrite that replaces the roots and leaves tanh",
-    expected = "f32 square roots or tanh remain outside the helpers",
+    "a DX12 rewrite that leaves the divisions to DXC's IEEE-strict compile",
+    expected = "f32 divisions, square roots or tanh remain outside the helpers",
     check_dx12_rewrite(|wgsl| {
-        let roots_only = division::Replaced {
-            tanh: false,
+        let divisions_left = division::Replaced {
+            divisions: false,
             ..division::DX12
         };
-        division::strict_with(wgsl, roots_only, &tanh::helpers())
+        division::strict_with(wgsl, divisions_left, &tanh::helpers())
     })
 );
 
