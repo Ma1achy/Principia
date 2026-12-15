@@ -22,7 +22,7 @@
 
 use engine::chart_authoring::composed::Composed;
 use kernel::decode::{Degenerate, Ic};
-use kernel::driver::advance::Advance;
+use kernel::driver::march::Pair;
 use kernel::encode::SimplexClamp;
 use kernel::generated::links::Selection;
 
@@ -83,7 +83,7 @@ pub struct Forward {
 pub fn forward<S, A>(z: &[f64; 8], key: &MarchKey64) -> Result<Forward, ComputeError>
 where
     S: Selection,
-    A: Advance,
+    A: Pair,
 {
     let chart = kernel::chart::Latent::<f64> {
         z0: *z,
@@ -128,7 +128,7 @@ pub fn run<S, A>(
 where
     S: Selection,
     S::MassLink: SimplexClamp,
-    A: Advance,
+    A: Pair,
 {
     let check1 = check1::<S>(x);
     let forward = forward::<S, A>(&check1.z, key)?;

@@ -3,10 +3,10 @@
 //! secularly, and Euler's drift lights `SUSPECT_ENERGY`, the pass condition of the debug occupant.
 //!
 //! **The fixture** is test 2's, [`crate::drift::figure_eight`]: the figure-eight in the sim's units, canonicalised, run
-//! to the horizon cap `T = 200` at the default sim key ([`crate::drift::sim_key`]), through the one wrapper
-//! (`integrate_with`) and its cadence, at f64. A [`Recording`] cadence wraps the wrapper's own and passes every call on
-//! unchanged, so the run is the one the drift view stores (the tests check it bitwise); it reads the relative energy
-//! error `δ(t) = (E(t) − E₀)/|E₀|` at every completed macro-step, `E₀` the IC's energy at f64.
+//! to the horizon cap `T = 200` at the default sim key's macro-step ([`crate::drift::sim_key`]), through the one loop
+//! on that macro-step grid (`kernel::driver::march::LoopUniforms::macro_steps`) and the wrapper's cadence, at f64. A
+//! [`Recording`] cadence wraps the wrapper's own and passes every call on unchanged; it reads the relative energy error
+//! `δ(t) = (E(t) − E₀)/|E₀|` at every completed macro-step, `E₀` the IC's energy at f64.
 //!
 //! **The statistic** ([`trend`]): `δ(t)` fitted by least squares to `a + s·t` over the run, with an intercept, since a
 //! symplectic error oscillates about an offset and not about zero. The trend over the run is `|s|·T_run`; the
@@ -48,10 +48,11 @@ use serde::Deserialize;
 
 use kernel::decode::Ic;
 use kernel::detect::label::Fired;
-use kernel::driver::advance::{Advance, Cadence};
+use kernel::driver::advance::{Cadence, Lent};
 use kernel::driver::cadence::WrapperCadence;
+use kernel::driver::march::{march_with, LoopUniforms, Pair};
 use kernel::driver::substep::Quantise;
-use kernel::driver::wrapper::{integrate_with, monitored};
+use kernel::driver::wrapper::{monitored, WrapperUniforms};
 use kernel::occupant::euler::Euler;
 use kernel::occupant::kdk::Kdk;
 use kernel::occupant::rk4::Rk4;
@@ -83,6 +84,8 @@ pub struct Recording<'a, C> {
     dt: f64,
     /// The last relative error a step left, not yet recorded.
     last: Option<f64>,
+    /// The tick last recorded.
+    tick: u32,
     /// `(t, δ)` at each completed macro-step.
     pub series: Vec<(f64, f64)>,
     /// Whether [`Cadence::clock`] is passed on: always, but for the tests' control, which shows the check that the
@@ -99,6 +102,7 @@ impl<'a, C> Recording<'a, C> {
             e0,
             dt,
             last: None,
+            tick: 0,
             series: Vec::new(),
             forward_clock: true,
         }
@@ -126,9 +130,14 @@ impl<C: Cadence<f64>> Cadence<f64> for Recording<'_, C> {
         self.inner.bucket_d2(r)
     }
 
+    /// The δ the step that ended a macro-step left, at its tick: a substep inside the macro-step is stamped with the
+    /// tick the macro-step began on, which is recorded already.
     fn clock(&mut self, completed: u32) {
-        if let Some(d) = self.last.take() {
-            self.series.push((f64::from(completed) * self.dt, d));
+        if completed > self.tick {
+            if let Some(d) = self.last.take() {
+                self.series.push((f64::from(completed) * self.dt, d));
+            }
+            self.tick = completed;
         }
         if self.forward_clock {
             self.inner.clock(completed);
@@ -180,18 +189,34 @@ pub fn ic_energy(ic: &Ic<f64>) -> f64 {
     energy(&ic.m, &ic.p, &PairGeom::new(&ic.r))
 }
 
-/// The run of the occupant `A` from `fixture` at its sim key with `dt_macro` scaled by `dt_scale` (and the horizon's
-/// step count with it), through the wrapper and its cadence, recorded. `forward_clock` is the recorder's (its note).
-pub fn record<A: Advance>(fixture: &Fixture, dt_scale: f64, forward_clock: bool) -> Recorded {
-    let ic = fixture.ic;
+/// `fixture`'s sim key with `dt_macro` scaled by `dt_scale`, and the horizon's step count with it.
+fn scaled_key(fixture: &Fixture, dt_scale: f64) -> WrapperUniforms<f64> {
     let mut key = sim_key::<f64>(fixture.horizon);
     key.dt_macro *= dt_scale;
     key.horizon_steps = (fixture.horizon / key.dt_macro).ceil() as u32;
+    key
+}
+
+/// [`record`]'s march with no recorder: the same loop, grid and cadence, its stored state.
+pub fn unrecorded<A: Pair>(fixture: &Fixture, dt_scale: f64) -> SimStateBaseOf<f64> {
+    let ic = fixture.ic;
+    let key = scaled_key(fixture, dt_scale);
+    let mut cadence = WrapperCadence::new(&ic.m, &ic.r, &ic.p);
+    let raw = march_with::<A, f64, _>(&ic, &LoopUniforms::macro_steps(&key), Lent(&mut cadence)).0;
+    monitored(raw, &cadence)
+}
+
+/// The run of the occupant `A` from `fixture` at its sim key with `dt_macro` scaled by `dt_scale` (and the horizon's
+/// step count with it), through the one loop on that macro-step grid and the wrapper's cadence, recorded.
+/// `forward_clock` is the recorder's (its note).
+pub fn record<A: Pair>(fixture: &Fixture, dt_scale: f64, forward_clock: bool) -> Recorded {
+    let ic = fixture.ic;
+    let key = scaled_key(fixture, dt_scale);
     let mut cadence = WrapperCadence::new(&ic.m, &ic.r, &ic.p);
     let (raw, series) = {
         let mut rec = Recording::new(&mut cadence, ic_energy(&ic), key.dt_macro);
         rec.forward_clock = forward_clock;
-        let raw = integrate_with::<A, f64, _>(&ic, &key, &mut rec);
+        let raw = march_with::<A, f64, _>(&ic, &LoopUniforms::macro_steps(&key), Lent(&mut rec)).0;
         (raw, rec.series)
     };
     Recorded {

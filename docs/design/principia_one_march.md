@@ -3,8 +3,10 @@
 **Built:** the pins; run-time `Δ_sync` and `η` for the regularised marches, with `Δ_ref` in Heggie's and logH's step
 rule; the regulariser skeleton and the one loop in the kernel beside the wrapper (`driver/march.rs`,
 `regularisation/interval.rs`); the GPU survey on the loop, one entry per pair module, chunked at landings, with the
-live-slot list and the settled count built on the GPU (`stage/survey.rs`, `engine::flat_grid`). The CPU field and the
-FTLE entries still march through the wrapper described under "Why one march"; its removal is still to come.
+live-slot list and the settled count built on the GPU (`stage/survey.rs`, `engine::flat_grid`); the CPU field, the
+inspector, the hover line, `first_slice`, `precision`, the trajectory interface and the validation sites on the loop,
+with `Resume`, `advance_work` and `march_on_work` deleted. The FTLE entries still march through the wrapper described
+under "Why one march"; they move with the shadow as the loop's co-march, and the wrapper goes with them.
 
 Every trajectory, on the CPU and the GPU, for every regulariser × stepper pair, is marched by one loop. The
 regulariser owns time and lands on a fixed sync grid; the stepper takes one step; the loop counts landings. The
@@ -75,7 +77,9 @@ block from the bucket law (`driver/nsub_table.rs`), with no clamped last step.
 
 - At the defaults (`Δ_sync = 1/8`, `dt_step = 0.001`, `M = 125`), `0.125/125 == 0.001` exactly at f32 and f64, so
   none's states are bitwise the wrapper's for `T ≤ 65.535`. Above that the wrapper stretches its step
-  (`dt_macro = max(1e-3, T/65535)`) and none does not, so long horizons are more accurate than the wrapper's.
+  (`dt_macro = max(1e-3, T/65535)`) and none does not, so long horizons have less truncation error than the wrapper's
+  and more f32 roundoff, from more steps: at `T = 200` (three times the steps), the figure-eight's stored f32 energy
+  drift under KDK is 8.0e-5 against the wrapper's 2.0e-5, and Euler's 0.134 against 0.278.
 - The `N_sub` thresholds are separations only, calibrated for 0.001. A non-default `dt_step`'s thresholds are
   uncalibrated and shown as such until they are re-measured.
 
@@ -157,8 +161,8 @@ landings only.
   close pair, and its state off the trajectory. This happens only under a regulariser. A cap hit sets bit 31 of
   `budget_bits`, so a stain or overlay can show where it happened. A non-finite result is still caught by the
   failure check.
-- There is no `Resume`, `advance_work` or `march_on_work`: the loop is added beside the wrapper (TASK-M4-42), and
-  TASK-M4-44 deletes them.
+- There is no `Resume`, `advance_work` or `march_on_work`: a chunk ends at a landing, and the next starts from the
+  slot's mark.
 
 ### The substep law belongs to none
 

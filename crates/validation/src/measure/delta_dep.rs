@@ -37,8 +37,9 @@
 //! must fail, does not. `--propose` prints the report (`fixtures/gates/delta-dep/REPORT.md`).
 //!
 //! **The conditions every run states.** The occupant is Yoshida4 (as `benettin`'s), the sim key `drift::sim_key` at
-//! the fixture's horizon, `r_coll = 0`; each sample is the state after a completed macro-step, read by one-step resumed
-//! calls of the wrapper (`kernel::driver::wrapper::integrate_resumed_with`), the march the payload's registers sample.
+//! the fixture's horizon, `r_coll = 0`; each sample is the state after a completed macro-step, read by one-landing
+//! chunks of the one loop on the macro-step grid (`kernel::driver::march::march_from`,
+//! `LoopUniforms::macro_steps`), the march the payload's registers sample.
 //!
 //! **A failed run is stated, never read.** The wrapper ends a march on its first non-finite step and stores it
 //! `sim_failed`, its state the last finite one, the macro-step it failed in not completed (`kernel::driver::failure`);
@@ -55,12 +56,13 @@ use serde::Deserialize;
 
 use kernel::decode::Ic;
 use kernel::driver::cadence::WrapperCadence;
+use kernel::driver::carried::Carried;
+use kernel::driver::march::{march_from, LoopUniforms, Mark, Start};
 use kernel::driver::welford::chord2;
-use kernel::driver::wrapper::{
-    integrate_resumed_with, integrate_with, WrapperReal, WrapperUniforms,
-};
+use kernel::driver::wrapper::WrapperReal;
 use kernel::occupant::yoshida4::Yoshida4;
-use kernel::payload::{sd_departed, sd_is_failed, tm_t_end_step};
+use kernel::payload::{sd_departed, sd_is_failed, SimStateBaseOf};
+use kernel::regularisation::NoRegularisation;
 use kernel::shape::shape;
 use ledger::constants::DELTA_DEP_VALUE;
 use ledger::schema::Location;
@@ -262,8 +264,8 @@ pub fn eight_shape_period() -> f64 {
     0.5 * eight_period()
 }
 
-/// The chords of `fixture` at `R` under its sim key at `horizon`: each completed macro-step's, by one-step resumed
-/// calls. The march stops at the first sample that is no sample ([`sample`]: a macro-step that does not complete, a
+/// The chords of `fixture` at `R` under its sim key at `horizon`: each completed macro-step's, by one-landing chunks of
+/// the loop on the macro-step grid. The march stops at the first sample that is no sample ([`sample`]: a macro-step that does not complete, a
 /// state or chord that is not finite), keeps no chord for it and records its step and cause in [`Run::failed`]; the
 /// wrapper does not stop it there, Yoshida4 reporting every step reached and nothing ending the march at `r_coll = 0`.
 pub fn run<R: WrapperReal + Into<f64>>(fixture: &Fixture, horizon: f64, width: &'static str) -> Run
@@ -272,18 +274,30 @@ where
 {
     let ic = ic_at::<R>(&fixture.ic);
     let key = sim_key::<R>(horizon);
+    let u = LoopUniforms::macro_steps(&key);
     let n_0 = shape(ic.r, ic.m);
-    let zero = WrapperUniforms {
-        horizon_steps: 0,
-        ..key
-    };
-    let mut s =
-        integrate_with::<Yoshida4, R, _>(&ic, &zero, &mut WrapperCadence::new(&ic.m, &ic.r, &ic.p));
+    let mut cadence = WrapperCadence::new(&ic.m, &ic.r, &ic.p);
+    let mut carried = Carried::unregistered();
+    let mut s = SimStateBaseOf::<R>::default();
+    let mut mark = Mark::default();
     let mut chords = Vec::with_capacity(key.horizon_steps as usize);
     let mut failed = None;
     for k in 1..=key.horizon_steps {
-        let mut cadence = WrapperCadence::new(&ic.m, &s.r, &s.p);
-        s = integrate_resumed_with::<Yoshida4, R, _>(&ic, &key, &mut cadence, &s, 1);
+        let start = if k == 1 {
+            Start::fresh(&ic)
+        } else {
+            Start::resumed(&ic, &s, &mark)
+        };
+        let (out, c, m) = march_from::<NoRegularisation, Yoshida4, R, _, ()>(
+            &u,
+            cadence,
+            &mut (),
+            &mut carried,
+            start,
+            k,
+            u32::MAX,
+        );
+        (s, cadence, mark) = (out, c, m);
         let state_finite =
             s.r.iter()
                 .chain(s.p.iter())
@@ -293,11 +307,7 @@ where
         // A sample the failure path stored `sim_failed` went not finite in this macro-step: its stored state is the
         // last finite one, and the macro-step it failed in is not completed.
         let failed_here = sd_is_failed(s.packed_a);
-        let reached = if failed_here {
-            k
-        } else {
-            tm_t_end_step(s.times)
-        };
+        let reached = if failed_here { k } else { mark.k };
         match sample(k, reached, state_finite && !failed_here, d2) {
             Ok(c) => chords.push(c),
             Err(f) => {

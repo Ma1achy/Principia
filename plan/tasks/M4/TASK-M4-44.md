@@ -7,16 +7,17 @@
 - **Size:** ~1200 lines
 
 ## Goal
-The engine's field, inspector, hover path, `first_slice`, `precision`, `ftle` and trajectory interface, and the
-validation sites, march through the one loop; `Journey`'s own grid and `Direct` are deleted.
+The engine's field, inspector, hover path, `first_slice`, `precision` and trajectory interface, and the validation
+sites, march through the one loop; `Journey`'s own grid and `Direct` are deleted. The FTLE (`engine::ftle`,
+`measure::benettin`, the GPU FTLE entries) stays on the wrapper until its shadow is the loop's co-march (plan/KNOWN.md).
 
 ## References
 - `docs/design/principia_one_march.md` § "Callers on the loop"
 
 ## Deliverables
 - Every caller listed in the design on the loop; per-block observers on the per-block hook.
-- `Journey::go_to`'s grid logic, `Direct` and the `OWN_SAMPLING` switch deleted; `Resume`, `advance_work` and
-  `march_on_work` deleted, this task landing after TASK-M4-43.
+- `Journey::go_to`'s grid logic and `Direct` deleted; `Resume`, `advance_work` and `march_on_work` deleted, this task
+  landing after TASK-M4-43. The wrapper and the `OWN_SAMPLING` switch go with the FTLE's move.
 
 ## Acceptance tests
 - The existing lavapipe word check stays green until TASK-M4-47 replaces it; not a new guard.

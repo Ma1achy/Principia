@@ -11,17 +11,17 @@
 //! - `symplectic_claims`: KDK, Yoshida-4 and Yoshida-6 read bounded, RK4 and Euler secular, and Euler lights
 //!   `SUSPECT_ENERGY`; each run resolvable above rounding, Yoshida-4, Yoshida-6 and RK4 at a coarser `dt_macro`
 //!   since at the default key they are below it; its control is RK4 claimed bounded.
-//! - `recorder_is_passive`: the recording cadence leaves the run bitwise the drift view's; its control drops one
+//! - `recorder_is_passive`: the recording cadence leaves the run bitwise the same march's unrecorded; its control drops one
 //!   forwarded call.
 
 use std::path::{Path, PathBuf};
 
-use validation::drift::{figure_eight, integrate_fixture};
+use validation::drift::figure_eight;
 use validation::gate::order_scaling::{
     judge, kepler_embedded, Input as OrderInput, Regime, REGIME,
 };
 use validation::gate::symplectic::{
-    measure, record, rounding_bound, trend, Claim, Measured, Trend,
+    measure, record, rounding_bound, trend, unrecorded, Claim, Measured, Trend,
 };
 use validation::gate::{self};
 use validation::negative_control;
@@ -331,15 +331,14 @@ negative_control!(
     )
 );
 
-/// The recorded run's stored state equals the drift view's run, bitwise.
+/// The recorded run's stored state equals the same march unrecorded, bitwise.
 fn check_passive(forward_clock: bool) {
     let orbit = figure_eight();
     let kdk = record::<Kdk>(&orbit, 1.0, forward_clock).out;
     let euler = record::<Euler>(&orbit, 1.0, forward_clock).out;
     assert!(
-        kdk == integrate_fixture::<Kdk, f64>(&orbit).0
-            && euler == integrate_fixture::<Euler, f64>(&orbit).0,
-        "the recorded run is not the drift view's"
+        kdk == unrecorded::<Kdk>(&orbit, 1.0) && euler == unrecorded::<Euler>(&orbit, 1.0),
+        "the recorded run is not the unrecorded march's"
     );
 }
 
@@ -351,6 +350,6 @@ fn recorder_is_passive() {
 negative_control!(
     recorder_is_passive,
     "a recorder that does not pass the clock on changes the stored run",
-    expected = "is not the drift view's",
+    expected = "is not the unrecorded march's",
     check_passive(false)
 );

@@ -23,29 +23,30 @@
 //!   collision of pair 2 (the pair opposite body 2) at index 11, the first boundary at or after `1.25 < t ≤ 1.375`;
 //!   rows 11 to 16 hold the latched state bit for bit, rows 0 to 11 differ pairwise, and the field's outcome for the
 //!   start is the terminal's class. Control: a terminal expected one boundary early.
+//! - `_terminal_index`: the terminal's index (`Ended::index`) is the first landing at or after where the march stopped:
+//!   for the radial collision, which latches between landings, the stored tick is in `[tick(k − 1), tick(k))`; for an
+//!   escape labelled at a landing under the stop option, and a march to the top, it is `tick(k)`. Control: the
+//!   landings completed alone.
 //! - `_reads_order_free`: two reads in either order, and after other reads, give one bit pattern.
 //! - `_refusals`: a start an f32 does not hold, a row past the cap, a refused horizon; the cap is the field's
 //!   (`T = 0.4` boundary 3, `T = 50` and `50.1` boundary 400). Control: a provider that takes any f64 start.
-//! - `_latched_index`: the terminal's index from where the march latched, decided on the interval clock: a latch
-//!   `10⁻⁷` past boundary 399 (under half an f32 ulp of `399·Δ_sync = 49.875`) is at index 400; a latch on a counted
-//!   landing at 399; a budget spent on the landing step, which leaves it uncounted, at 400; a latch at an interval's
-//!   entry at 399. Control: the index from the absolute time `k·Δ_sync + clock` at f32, which rounds the first back onto
-//!   boundary 399.
 
+use engine::field::occupant::FieldValues;
+use engine::field::record::Grid;
 use engine::field::{heggie_params, marched, Outcome};
 use engine::first_slice::narrow;
-use engine::trajectory::{
-    latched_index, same_bits, Integrated, Lagrange, Member, Provider, Refused, Trajectory,
-};
+use engine::trajectory::{same_bits, Integrated, Lagrange, Member, Provider, Refused, Trajectory};
 use kernel::decode::Ic;
 use kernel::detect::collision::CollisionRadius;
+use kernel::detect::label::Fired;
 use kernel::driver::advance::Cadence;
 use kernel::driver::cadence::WrapperCadence;
+use kernel::driver::carried::Carried;
+use kernel::driver::march::{march, LoopUniforms};
 use kernel::occupant::rk4::Rk4;
 use kernel::occupant::{Geom, State as KState};
 use kernel::payload::SimStateBaseOf;
-use kernel::regularisation::az::{End, ExplicitTest};
-use kernel::regularisation::heggie::{march, HgParams};
+use kernel::regularisation::heggie::Heggie;
 use ledger::display::{Detail, State};
 use validation::negative_control;
 
@@ -72,12 +73,15 @@ struct Between {
 impl Between {
     #[allow(dead_code)]
     fn new() -> Self {
-        let params = HgParams {
-            delta_sync: heggie_params().delta_sync / 2.0,
-            ..heggie_params()
+        let g = Grid::of(&engine::first_slice::uniforms(HORIZON + 1.0).expect("the horizon"));
+        let half = Grid {
+            values: LoopUniforms {
+                delta_sync: g.values.delta_sync / 2.0,
+                ..g.values
+            },
         };
         Self {
-            half: Integrated::with(params, radius(), false, HORIZON + 1.0).expect("a grid"),
+            half: Integrated::with(half, radius(), false, HORIZON + 1.0).expect("a grid"),
         }
     }
 }
@@ -147,24 +151,17 @@ fn check_field_rows<P: Provider>(p: &P) {
     let start = circular_start();
     let t = Trajectory::new(p, start, HORIZON).expect("a trajectory");
     for k in 0..=16 {
-        let out = marched(
-            &narrow(&start),
-            None,
-            radius(),
-            k as u32,
-            &heggie_params(),
-            false,
-        )
-        .end
-        .expect("a march");
+        let out = marched(&narrow(&start), None, radius(), k as u32, false);
+        let end = out.end.expect("a march");
         assert_eq!(
-            out.boundary, k as u32,
+            (end.landings, end.between),
+            (k as u32, false),
             "the march to {k} lands on boundary {k}"
         );
         let field = Ic {
             m: start.m,
-            r: out.state.r.map(|v| v.map(f64::from)),
-            p: out.state.p.map(|v| v.map(f64::from)),
+            r: out.sim.r.map(|v| v.map(f64::from)),
+            p: out.sim.p.map(|v| v.map(f64::from)),
         };
         assert!(
             same_bits(&row(&t, k), &field),
@@ -219,8 +216,17 @@ impl Cadence<f32> for Recorder {
     fn resume(&mut self, stored: &SimStateBaseOf<f32>) {
         self.inner.resume(stored);
     }
+    fn escape_final(&self) -> bool {
+        self.inner.escape_final()
+    }
     fn latched(&mut self) {
         self.inner.latched();
+    }
+    fn non_finite(&mut self, detail: u32) {
+        self.inner.non_finite(detail);
+    }
+    fn failure(&self) -> Fired {
+        self.inner.failure()
     }
     fn finish(&self, out: SimStateBaseOf<f32>) -> SimStateBaseOf<f32> {
         self.inner.finish(out)
@@ -230,18 +236,21 @@ impl Cadence<f32> for Recorder {
 /// Each of `p`'s rows 1 to 16 from `start` is the one march to boundary 16's landing on its boundary, bit for bit.
 fn check_one_march<P: Provider>(p: &P, start: &Ic<f64>) {
     let ic = narrow(start);
-    let mut recorder = Recorder {
+    let recorder = Recorder {
         inner: WrapperCadence::with_radius(&ic.m, &ic.r, &ic.p, radius()),
         image: None,
         rows: Vec::new(),
     };
-    let s = KState {
-        m: ic.m,
-        r: ic.r,
-        p: ic.p,
-    };
-    let out = march::<Rk4, f32, _, _>(&s, 16, &heggie_params(), &mut recorder, &mut ExplicitTest);
-    assert_eq!(out.boundary, 16);
+    let u = Grid::of(&engine::first_slice::uniforms(HORIZON).expect("the horizon")).values;
+    let (_, recorder) = march::<Heggie<FieldValues>, Rk4, f32, _, ()>(
+        &ic,
+        &u,
+        recorder,
+        &mut (),
+        &mut Carried::unregistered(),
+        16,
+        u32::MAX,
+    );
     let indices: Vec<u32> = recorder.rows.iter().map(|(k, _)| *k).collect();
     assert_eq!(
         indices,
@@ -297,11 +306,9 @@ const U32: f64 = 1.0 / 16_777_216.0;
 fn check_closed_form<P: Provider>(p: &P) -> f64 {
     let lagrange = circular();
     let start = circular_start();
-    let steps = marched(&narrow(&start), None, radius(), 16, &heggie_params(), false)
-        .end
-        .expect("a march")
-        .count
-        .steps;
+    let steps = marched(&narrow(&start), None, radius(), 16, false)
+        .sim
+        .total_substeps;
     let bound = (f64::from(steps) * U32).min(1e-4);
     let t = Trajectory::new(p, start, HORIZON).expect("a trajectory");
     let mut worst = 0.0f64;
@@ -438,6 +445,84 @@ negative_control!(
     check_terminal(10)
 );
 
+// ── The terminal's index ───────────────────────────────────────────────────────────────────────────────────────────
+
+/// Three equal bodies spreading from an equilateral triangle at speed 10: escape, labelled at a landing.
+fn spreading() -> Ic<f32> {
+    let dirs = [0.0f32, 2.0, 4.0].map(|k| {
+        let a = k * std::f32::consts::FRAC_PI_3;
+        [a.cos(), a.sin()]
+    });
+    let m = 1.0 / 3.0;
+    Ic {
+        m: [m; 3],
+        r: dirs,
+        p: dirs.map(|[x, y]| [m * 10.0 * x, m * 10.0 * y]),
+    }
+}
+
+/// The landing `index_of` reads off where a march ended is the first at or after where it stopped, read against the
+/// stored tick: the radial collision latches between landings, so its tick is in `[tick(k − 1), tick(k))`; the
+/// spreading escape is labelled on a landing and the circular member reaches the top, so each tick is `tick(k)`.
+fn check_terminal_index(index_of: fn(&engine::field::record::Ended) -> u32) {
+    let key = engine::first_slice::uniforms(HORIZON).expect("the horizon");
+    let grid = Grid::of(&key);
+    let top = grid.steps();
+    let cases = [
+        (
+            "the radial collision",
+            narrow(&radial_start()),
+            false,
+            kernel::payload::STATE_COLLISION,
+            true,
+        ),
+        (
+            "the spreading escape",
+            spreading(),
+            true,
+            kernel::payload::STATE_ESCAPE,
+            false,
+        ),
+        (
+            "the circular member",
+            narrow(&circular_start()),
+            false,
+            kernel::payload::STATE_BOUNDED,
+            false,
+        ),
+    ];
+    for (name, ic, stop, state, between) in cases {
+        let m = marched(&ic, None, radius(), top, stop);
+        assert_eq!(m.outcome.state, state, "{name}: the fixture's outcome");
+        let end = m.end.expect("a marched sample ends somewhere");
+        let k = index_of(&end);
+        let tick = kernel::payload::tm_t_end_step(m.sim.times);
+        let ok = if between {
+            k >= 1 && grid.tick_of(k - 1) <= tick && tick < grid.tick_of(k)
+        } else {
+            tick == grid.tick_of(k)
+        };
+        assert!(
+            ok,
+            "{name}: index {k} is not the first landing at or after its stop at tick {tick} (landings {}, between {})",
+            end.landings, end.between
+        );
+        assert!(k <= top, "{name}: index {k} past the top {top}");
+    }
+}
+
+#[test]
+fn trajectory_interface_integrator_terminal_index() {
+    check_terminal_index(|e| e.index());
+}
+
+negative_control!(
+    trajectory_interface_integrator_terminal_index,
+    "the landings completed alone, a stop between landings read one landing early",
+    expected = "is not the first landing at or after its stop",
+    check_terminal_index(|e| e.landings)
+);
+
 // ── Purity ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 #[test]
@@ -557,53 +642,4 @@ negative_control!(
     "a provider that takes any f64 start fails",
     expected = "is not refused",
     check_refusals(&Lenient(provider()))
-);
-
-// ── The terminal's index ───────────────────────────────────────────────────────────────────────────────────────────
-
-/// The index rule `index`, at the four latches of the module's note.
-fn check_latched_index(index: &dyn Fn(u32, f32, f32, End) -> u64) {
-    let d = heggie_params().delta_sync;
-    for (boundary, clock, end, want, what) in [
-        (399, 1e-7, End::Done, 400, "a latch 1e-7 past boundary 399"),
-        (399, d, End::Done, 399, "a latch on a counted landing"),
-        (
-            399,
-            d,
-            End::Exhausted,
-            400,
-            "a budget spent on the landing step",
-        ),
-        (
-            399,
-            0.0,
-            End::NonFinite,
-            399,
-            "a latch at an interval's entry",
-        ),
-        (10, 0.06, End::Done, 11, "a latch mid-interval"),
-    ] {
-        assert_eq!(index(boundary, clock, d, end), want, "the index of {what}");
-    }
-}
-
-#[test]
-fn trajectory_interface_integrator_latched_index() {
-    check_latched_index(&latched_index);
-}
-
-negative_control!(
-    trajectory_interface_integrator_latched_index,
-    "the index from the absolute time at f32 rounds a short latch back onto its boundary",
-    expected = "a latch 1e-7 past boundary 399",
-    check_latched_index(&|boundary, clock, d, end| {
-        // The first draft's rule on `march_on`'s own `t`: `k·Δ_sync + t_s` at f32, `t_s` 0 on a counted landing.
-        let t_s = if clock >= d && end == End::Done {
-            0.0
-        } else {
-            clock.min(d)
-        };
-        let t = boundary as f32 * d + t_s;
-        u64::from(boundary) + u64::from(f64::from(t) > f64::from(boundary) * f64::from(d))
-    })
 );

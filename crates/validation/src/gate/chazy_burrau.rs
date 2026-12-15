@@ -21,8 +21,9 @@ use kernel::chazy::{chazy_class, chazy_escaper, Motion};
 use kernel::decode::Ic;
 use kernel::detect::label::Fired;
 use kernel::driver::advance::Cadence;
+use kernel::driver::advance::Lent;
 use kernel::driver::cadence::WrapperCadence;
-use kernel::driver::wrapper::integrate_with;
+use kernel::driver::march::{march_with, LoopUniforms};
 use kernel::generated::links::Defaults;
 use kernel::occupant::{Geom, State};
 use kernel::payload::{sd_state, SimStateBaseOf, STATE_COLLISION};
@@ -224,7 +225,12 @@ pub fn run(r_coll: f64) -> Result<Run, String> {
         r_0,
         labels: Vec::new(),
     };
-    let out = integrate_with::<DefaultOccupant, f64, _>(&ic, &key.loop_values, &mut cadence);
+    let out = march_with::<DefaultOccupant, f64, _>(
+        &ic,
+        &LoopUniforms::defaults(&key.loop_values),
+        Lent(&mut cadence),
+    )
+    .0;
     let end = cadence.finish(out);
     Ok(Run {
         r_coll,

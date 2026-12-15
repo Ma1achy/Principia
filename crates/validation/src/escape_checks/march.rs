@@ -2,11 +2,11 @@
 //! no longer ending it, so a trajectory is followed past the step escape fired on, on the harness's own state.
 //!
 //! **One march, the production discretisation.** The harness does not restart from the stored `SimState`: a finished
-//! sample is handed back untouched by the wrapper's resumed entry points, and a fresh `integrate_ic` from the stored
+//! sample is not marched on, and a fresh `integrate_ic` from the stored
 //! `(r, p)` would re-register the regularised occupant, reset the escape window's register and restart the monitor:
 //! another discretisation, which is the trap pitfalls §3 names ("a diagnostic must reuse the original discretisation").
 //! Instead the trajectory is marched once from its IC by the same occupant, under the same key with only its
-//! `horizon_steps` extended, through the wrapper's own loop ([`integrate_with_co`]), with the production cadence
+//! `horizon_steps` extended, through the one loop (`kernel::driver::march::march`), with the production cadence
 //! ([`WrapperCadence`]) wrapped in [`Harness`]. Every hook is forwarded, so every step up to the firing is the
 //! production march's own; only [`Cadence::done`] differs, reporting a collision or a failure and never the escape.
 //! So the state at the firing step is the production state, bit for bit, and the march goes on from it as the
@@ -15,7 +15,7 @@
 //! **The payload never sees it.** [`harness`] reads the production buffer through a shared borrow and returns what it
 //! marched beside it; nothing it computes is written into a `SimState` the field holds.
 //!
-//! **What it records** at each of the occupant's sampling points (the sync boundaries under a regularised occupant):
+//! **What it records** at each landing:
 //! the time, each body's distance from the other two's centre of mass and each body's `E_rel` ([`Point`]). At each
 //! escape-window mark ([`is_mark`]) it records the window's chord `|Δn̂|`, from a register of its own that follows
 //! the detector's rule past the firing, where the detector's own register stops ([`Mark`]). At the firing, the
@@ -26,11 +26,12 @@ use std::rc::Rc;
 
 use kernel::decode::Ic;
 use kernel::detect::escape::{self, is_mark};
-use kernel::driver::advance::AdvanceParams;
-use kernel::driver::advance::{Advance, Cadence};
+use kernel::driver::advance::{Advance, AdvanceParams, Cadence};
 use kernel::driver::cadence::WrapperCadence;
+use kernel::driver::carried::Carried;
+use kernel::driver::march::{march, LoopUniforms, Pair};
 use kernel::driver::welford::chord2;
-use kernel::driver::wrapper::{integrate_with_co, CoMarch};
+use kernel::driver::wrapper::CoMarch;
 use kernel::occupant::{Geom, State};
 use kernel::payload::{
     sd_detail, sd_state, tm_t_end_step, SimStateBaseOf, STATE_COLLISION, STATE_ESCAPE,
@@ -231,10 +232,10 @@ impl Cadence<f64> for Harness {
     }
 }
 
-/// The state the macro-step the firing fell in returned: the wrapper's hook beside the march
-/// ([`CoMarch::after_macro`]), which sees each macro-step's end. The state an occupant hands the cadence at a sync
-/// boundary can differ in its last bits from the one it returns (measured: one ulp in a `y` component on
-/// `config_stability`), and production stores the returned one, so that is the one compared.
+/// The state the landing the firing fell on stored: the loop's per-landing hook beside the march
+/// ([`CoMarch::on_landing`]). The state a regularised interval hands the cadence at its landing can differ in its last
+/// bits from the image it lands (measured: one ulp in a `y` component on `config_stability`), and production stores the
+/// image, so that is the one compared.
 struct Returned {
     awaiting: Rc<Cell<bool>>,
     state: Option<State<f64>>,
@@ -244,36 +245,45 @@ impl CoMarch<f64> for Returned {
     fn after_macro<A: Advance>(
         &mut self,
         _start: &State<f64>,
-        end: &State<f64>,
+        _end: &State<f64>,
         _t_now: u32,
         _params: &AdvanceParams<f64>,
         _taken: u32,
     ) {
+    }
+
+    fn on_landing(&mut self, end: &State<f64>) {
         if self.awaiting.replace(false) {
             self.state = Some(*end);
         }
     }
 }
 
-/// `ic` marched by the occupant `A` under `key` with its horizon extended to `horizon_steps` macro-steps, escape not
-/// ending it (the module's note). The march is the wrapper's own loop from the IC, the trajectory's carried state
-/// unregistered at the start, as production's.
-pub fn march_past<A: Advance>(ic: &Ic<f64>, key: &MarchKey64, horizon_steps: u32) -> PostEscape {
+/// `ic` marched by the pair `A` under `key` with its horizon extended to `horizon_steps` ticks, escape not ending it
+/// (the module's note). The march is the one loop from the IC, the trajectory's carried state unregistered at the
+/// start, as production's.
+pub fn march_past<A: Pair>(ic: &Ic<f64>, key: &MarchKey64, horizon_steps: u32) -> PostEscape {
     let mut uniforms = key.loop_values;
     uniforms.horizon_steps = horizon_steps;
-    let mut harness = Harness::new(ic, key);
+    let harness = Harness::new(ic, key);
     let mut returned = Returned {
         awaiting: harness.awaiting.clone(),
         state: None,
     };
-    integrate_with_co::<A, f64, Harness, Returned>(ic, &uniforms, &mut harness, &mut returned);
+    let u = LoopUniforms::defaults(&uniforms);
+    let mut carried = Carried::unregistered();
+    let (_, harness) = march::<A::Reg, A::Step, f64, Harness, Returned>(
+        ic,
+        &u,
+        harness,
+        &mut returned,
+        &mut carried,
+        u.landings,
+        u32::MAX,
+    );
     let t_end = harness.points.last().map_or(0.0, |p| p.t);
-    // The sampling grid's quantum: the sync grid under an occupant that owns its time mapping, else the macro-step.
-    let quantum = if A::OWN_SAMPLING {
-        kernel::regularisation::sync::delta_sync::<f64>()
-    } else {
-        uniforms.dt_macro
-    };
+    // The sampling grid's quantum: the landings'.
+    let quantum = u.delta_sync;
     let stop = match harness.stop() {
         Stop::Horizon if t_end + quantum < f64::from(horizon_steps) * uniforms.dt_macro => {
             Stop::Short
@@ -343,9 +353,9 @@ pub fn same_discretisation(
 }
 
 /// The harness over a production buffer: for each sample `i`, `ics[i]` marched by `A` past escape under `keys[i]` to
-/// `horizon_steps[i]` macro-steps ([`march_past`]), checked against `buffer[i]` ([`same_discretisation`]). The buffer
+/// `horizon_steps[i]` ticks ([`march_past`]), checked against `buffer[i]` ([`same_discretisation`]). The buffer
 /// is read, never written. Runs on every available core.
-pub fn harness<A: Advance>(
+pub fn harness<A: Pair>(
     buffer: &[SimState64],
     ics: &[Ic<f64>],
     keys: &[MarchKey64],
@@ -374,7 +384,7 @@ pub fn harness<A: Advance>(
 /// under the closure rule, the detector these checks measure (the default is Fewbody since escape-live-label), on every
 /// available core, under the stop option: these checks measure the first firing, where that
 /// option ends the march (`kernel::driver::cadence`'s note).
-pub fn production<A: Advance>(ics: &[Ic<f64>], keys: &[MarchKey64]) -> Vec<SimState64> {
+pub fn production<A: Pair>(ics: &[Ic<f64>], keys: &[MarchKey64]) -> Vec<SimState64> {
     parallel(ics.len(), |i| {
         let key = MarchKey64 {
             stop_on_escape: true,
@@ -418,7 +428,7 @@ where
     out.into_iter().map(|(_, r)| r).collect()
 }
 
-/// The production run's end in physical time: its completed macro-steps times `dt_macro`.
+/// The production run's end in physical time: its `t_end_step` tick times the tick.
 pub fn production_end(state: &SimStateBaseOf<f64>, key: &MarchKey64) -> f64 {
     f64::from(tm_t_end_step(state.times)) * key.loop_values.dt_macro
 }

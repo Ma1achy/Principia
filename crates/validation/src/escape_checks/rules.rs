@@ -42,9 +42,9 @@ use kernel::detect::escape::{is_mark, Verdict};
 use kernel::detect::escape_rule::{
     pair_bound, Chazy, Closure, DistanceFloor, EnergyFloor, EscapeRule, Fewbody,
 };
-use kernel::driver::advance::{Advance, Cadence};
+use kernel::driver::advance::{Cadence, Lent};
 use kernel::driver::cadence::WrapperCadence;
-use kernel::driver::wrapper::integrate_with;
+use kernel::driver::march::{march_with, LoopUniforms, Pair};
 use kernel::generated::constants::CHAZY_DELTA;
 use kernel::occupant::{Geom, State};
 use kernel::payload::DETAIL_ESCAPE_ALL_THREE_TRIPLE_EJECTION;
@@ -467,19 +467,14 @@ pub struct Measured {
     pub series: Vec<Record>,
 }
 
-/// The run of `ic` by `A` under `key` with its horizon extended to `truth_steps` macro-steps, its evaluation horizon
+/// The run of `ic` by `A` under `key` with its horizon extended to `truth_steps` ticks, its evaluation horizon
 /// `t_eval` (the module's note).
-pub fn measure<A: Advance>(
-    ic: &Ic<f64>,
-    key: &MarchKey64,
-    t_eval: f64,
-    truth_steps: u32,
-) -> Measured {
+pub fn measure<A: Pair>(ic: &Ic<f64>, key: &MarchKey64, t_eval: f64, truth_steps: u32) -> Measured {
     let mut uniforms = key.loop_values;
     uniforms.horizon_steps = truth_steps;
     let mut h = RuleHarness::new(ic, key, t_eval);
     let e_0 = h.inner.monitor_state().e_0();
-    integrate_with::<A, f64, RuleHarness>(ic, &uniforms, &mut h);
+    march_with::<A, f64, _>(ic, &LoopUniforms::defaults(&uniforms), Lent(&mut h));
     let events = h.inner.events();
     let t_end = h.series.last().map_or(0.0, |r| r.t);
     let reached = h
@@ -524,7 +519,7 @@ pub fn measure<A: Advance>(
 
 /// Every pixel of a population measured, on every core: evaluation horizon `T_eval` its harness horizon,
 /// `T_truth = `[`TRUTH_FACTOR`]` · T_eval`.
-pub fn measure_population<A: Advance>(pop: &super::Population) -> Result<Vec<Measured>, String> {
+pub fn measure_population<A: Pair>(pop: &super::Population) -> Result<Vec<Measured>, String> {
     parallel(pop.ics.len(), |i| {
         let t_eval = pop.harness_horizon(i);
         let steps = (TRUTH_FACTOR * f64::from(pop.harness_steps[i])).round() as u32;
@@ -662,7 +657,7 @@ pub fn census(runs: &[Measured]) -> String {
 
 /// The production march of `ic` under `key` with the escape rule `rule`: `engine::precision::integrate_ic_rule` with
 /// that rule's kernel type.
-pub fn production<A: Advance>(
+pub fn production<A: Pair>(
     ic: &Ic<f64>,
     key: &MarchKey64,
     rule: RuleId,
@@ -682,7 +677,7 @@ pub fn production<A: Advance>(
 /// ends in escape on the macro-step holding the harness's first label with the same `detail`, or neither labels an
 /// escape. Live, the default: production's label at the horizon is the harness's last label by then, an escape with the
 /// same `detail` or none, a collision where the harness's march met one. `Err` says where they part.
-pub fn same_as_production<A: Advance>(
+pub fn same_as_production<A: Pair>(
     ic: &Ic<f64>,
     key: &MarchKey64,
     rule: RuleId,

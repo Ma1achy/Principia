@@ -15,10 +15,12 @@
 //!   the band is `w·u·S` with `w` the least power of two at or above 4 times the largest crossing-distance spread
 //!   measured on the measuring set (seed 11), `u = 2⁻²⁴`; on the held-out set (seed 12) every trajectory that stays
 //!   within `ONSET` of itself and whose margin is outside the band has equal `state`, `detail`, `saturated`, `dmin_pair`,
-//!   `last_symbol`, `t_end_step`, `t_dmin_step`, `total_substeps` and word at the two precisions. The set must give at
-//!   least 20 such trajectories, 10 of them with a crossing in the word, or it does not test the word. The GPU's reading
-//!   of each such word, symbol by symbol, is the CPU's. The departed bit and `closure_step` are not read: they are Tier
-//!   N/S. The plan is unclear here: it asks for "the packed descriptor except bit 15", which includes `I_max` (bits
+//!   `last_symbol`, `t_end_step`, `total_substeps` and word at the two precisions. The set must give at least 20 such
+//!   trajectories, 10 of them with a crossing in the word, or it does not test the word. The GPU's reading of each such
+//!   word, symbol by symbol, is the CPU's. The departed bit and `closure_step` are not read: they are Tier N/S.
+//!   `t_dmin_step` is counted, not asserted, across the precisions: the latch's step is a near-tie of float `d²` at a
+//!   flat minimum, which the cut band does not measure ([`validation::harness::band::Pair::dmin_step_agrees`]); it is
+//!   exact on one width, and `tier_b_fields` holds its packing. The plan is unclear here: it asks for "the packed descriptor except bit 15", which includes `I_max` (bits
 //!   10–14) and `d_min` (bits 16–31), both float-derived; chose the contract's list of Tier B fields.
 //!
 //! **Domain** (pitfalls §10): fixed inputs, and trajectories only before the two precisions part. Nothing here says a
@@ -443,6 +445,11 @@ fn fixture_set(w: f64, tamper: bool) {
         "the fixture set gives {} trajectories, {crossing} with a crossing: it does not test the word",
         kept.len()
     );
+    println!(
+        "t_dmin_step differs on {} of {} kept",
+        kept.iter().filter(|(p, _)| !p.dmin_step_agrees).count(),
+        kept.len()
+    );
     let mut disagree = kept.iter().filter(|(p, _)| !p.agree).count();
     if tamper {
         disagree += 1;
@@ -498,6 +505,13 @@ fn pair_reads_a_difference(flip_word: bool, claim_agree: bool) {
         other.fields.total_substeps ^= 1;
     }
     assert!(pair(&a, &a).agree, "a run disagrees with itself");
+    let mut stamped = a.clone();
+    stamped.fields.t_dmin_step ^= 1;
+    let p = pair(&a, &stamped);
+    assert!(
+        p.agree && !p.dmin_step_agrees,
+        "a flipped t_dmin_step is not counted apart from the asserted fields"
+    );
     assert_eq!(
         pair(&a, &other).agree,
         claim_agree,

@@ -1439,7 +1439,7 @@ mod chart_pictures {
                 let v = (y as f64 + 0.5) / h as f64;
                 let [cu, cv] = window.at(s, v);
                 let d = chart.decode_at::<Defaults, f64>(cu, cv);
-                let o = outcome(&narrow(&d.ic), d.degenerate, key.radius, k_target, &params);
+                let o = outcome(&narrow(&d.ic), d.degenerate, key.radius, k_target);
                 outcomes.push(Outcome {
                     state: o.state,
                     detail: o.detail,

@@ -2,10 +2,9 @@
 //!
 //! **The states** are the full f64 state at every step the march takes ([`Walker`] wraps the wrapper's own cadence, as
 //! the Inspector's recorder does, and changes nothing): each completed step the cadence reports, thinned to those a
-//! small distance apart so a close encounter's thousands of substeps stay a few, and every sync boundary, which alone
-//! has a physical time (`index · quantum`). Under an occupant that owns its time mapping the steps between two
-//! boundaries are in its own time, so they are given times by their share of the interval's path length, which is all
-//! the dense output below needs.
+//! small distance apart so a close encounter's thousands of substeps stay a few, and every landing, which alone has a
+//! physical time (`index · Δ_sync`). The steps between two landings are given times by their share of the interval's
+//! path length, which is all the dense output below needs.
 //!
 //! **The line** is the cubic Hermite through consecutive states (positions and velocities `p/m`) projected, split
 //! where two consecutive points are farther apart on the plane than `gap`, or the midpoint is farther than a quarter of
@@ -18,9 +17,10 @@ use kernel::chart::Latent;
 
 use crate::field::chart::Held;
 use kernel::decode::Ic;
-use kernel::driver::advance::{Advance, Cadence};
+use kernel::driver::advance::Cadence;
 use kernel::driver::cadence::WrapperCadence;
-use kernel::driver::wrapper::integrate_with;
+use kernel::driver::carried::Carried;
+use kernel::driver::march::{march, LoopUniforms, Pair};
 use kernel::occupant::{Geom, State};
 use kernel::payload::SimStateBaseOf;
 
@@ -101,15 +101,25 @@ impl Cadence<f64> for Walker<'_> {
     }
 }
 
-/// The f64 march of `ic` under the occupant `A`, `walk` told each step. One occupant's, bound in
+/// The f64 march of `ic` by the pair `P` on the one loop, `walk` told each step. One pair's, bound in
 /// `field::occupant::bind` beside the f32 march's.
-pub fn march64<A: Advance>(ic: &Ic<f64>, key: &MarchKey64, walk: &mut dyn Walk) {
-    let mut walker = Walker {
+pub fn march64<P: Pair>(ic: &Ic<f64>, key: &MarchKey64, walk: &mut dyn Walk) {
+    let walker = Walker {
         inner: WrapperCadence::with_radius(&ic.m, &ic.r, &ic.p, key.radius)
             .stopping_on_escape(key.stop_on_escape),
         walk,
     };
-    let _ = integrate_with::<A, f64, _>(ic, &key.loop_values, &mut walker);
+    let u = LoopUniforms::defaults(&key.loop_values);
+    let mut carried = Carried::unregistered();
+    let _ = march::<P::Reg, P::Step, f64, _, ()>(
+        ic,
+        &u,
+        walker,
+        &mut (),
+        &mut carried,
+        u.landings,
+        u32::MAX,
+    );
 }
 
 /// A state of the march: its time where it is a sync boundary.

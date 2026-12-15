@@ -23,7 +23,7 @@ use std::sync::OnceLock;
 use engine::contract::sim_config::{Horizon, SimConfig, Window};
 use engine::decode_dispatch::decode_only_with;
 use engine::field::ensemble::{copies, offset, Supersampled};
-use engine::field::record::{narrow_descriptor, sample, Record};
+use engine::field::record::{narrow_descriptor, sample_under, Record};
 use engine::field::{boundaries, heggie_params, latent, Cpu, Stored};
 use engine::first_slice::{narrow, uniforms, Quad};
 use engine::pool::Pool;
@@ -182,12 +182,12 @@ fn direct(window: Window, uv: [f64; 2], k_target: u32) -> (engine::field::Outcom
     };
     let out = decode_only_with::<Latent<f32>, Defaults>(&quad.chart, uv, &decode_key, None)
         .expect("the decode");
-    let marched = sample(
+    let marched = sample_under::<engine::first_slice::HeggieRk4>(
+        engine::contract::sim_config::EscapeRule::default(),
+        &engine::field::default_grid(k_target),
         &narrow(&out.ic),
         out.degenerate,
         key.radius,
-        k_target,
-        &heggie_params(),
         key.stop_on_escape,
         true,
     );

@@ -2,16 +2,15 @@
 //! RK45 reference beside it (philosophy, "The IC inspector — the prebake standard at a single point"; trajectory_viewing
 //! §1, "The single mechanism"). One type, [`Inspector`], serves both the IC Inspector and the trajectory viewer: they
 //! are two readings of one [`Inspection`], the IC Inspector's the fate, the time and the reference's divergence, the
-//! trajectory viewer's the full state at every macro-step projected into real space ([`Inspection::bodies`]). No
+//! trajectory viewer's the full state at every step projected into real space ([`Inspection::bodies`]). No
 //! window hosts it here; the GUI's Inspector window is a later task.
 //!
 //! **The mechanism** (trajectory_viewing §1): a click's canvas position through the convention's one flip to the
 //! post-flip UV ([`crate::picking::pick`]), the chart decoded there at f64 and integrated by the Precision ring's own
-//! march ([`crate::precision`]), the wrapper's `integrate_detecting` at f64, bit for bit the `SimState`
-//! [`crate::precision::compute_ic`] returns. The full state is recorded at each of the march's own sampling points
-//! (`kernel::driver::advance::Cadence::sample`): every completed macro-step under a stepper, every sync boundary landed
-//! on under an occupant that owns its time mapping (Heggie × RK4), each at its physical time `index · quantum`, by a
-//! cadence that wraps the wrapper's own, forwards every call to it and changes nothing.
+//! march ([`crate::precision`]), the one loop at f64, bit for bit the `SimState` [`crate::precision::compute_ic`]
+//! returns. The full state is recorded by the loop's per-step hook (`kernel::driver::march::march_watching`), at its
+//! physical time: every block of `dt_step` under `none`, every accepted step under a regulariser. The recorder reads
+//! the march and changes nothing.
 //!
 //! **The reference** ([`crate::precision::rk45`]): RK45 in f64, adaptive, from the same IC to each of the path's
 //! times, the same instants as the kernel's path (pitfalls §1: compare at a common time, and
@@ -28,12 +27,14 @@ pub mod sonify;
 use kernel::chart::ChartDecode;
 use kernel::decode::{Degenerate, Ic};
 use kernel::detect::t0::t0;
-use kernel::driver::advance::{Advance, Cadence};
 use kernel::driver::cadence::WrapperCadence;
-use kernel::driver::wrapper::{integrate_with, monitored};
+use kernel::driver::carried::Carried;
+use kernel::driver::march::{march_watching, LoopUniforms, Pair};
+use kernel::driver::wrapper::monitored;
 use kernel::generated::links::Selection as Links;
-use kernel::occupant::{Geom, State};
-use kernel::payload::{tm_t_end_step, SimStateBaseOf, STATE_DECODE_FAILED};
+use kernel::occupant::State;
+use kernel::payload::{tm_t_end_step, STATE_DECODE_FAILED};
+use kernel::regularisation::interval::StepWatch;
 use kernel::stage::decode::DecodeOut;
 
 use crate::compute::ComputeError;
@@ -67,34 +68,31 @@ pub struct Inspection {
     pub ic: Ic<f64>,
     /// The `SimState` the march ended in, [`crate::precision::compute_ic`]'s bit for bit.
     pub sim_state: SimState64,
-    /// The macro-step, `t_end_step · dt_macro` the time the march ended at.
+    /// The tick `τ` the event times are stored in, `t_end_step · dt_macro` the time the march ended at.
     pub dt_macro: f64,
-    /// The physical time of each state of the path: 0, then each sampling point's `index · quantum`.
+    /// The physical time of each state of the path: 0, then each recorded step's.
     pub times: Vec<f64>,
-    /// The kernel's state at each of `times`: the IC, then the state at each sampling point the march reached
-    /// (the module's note).
+    /// The kernel's state at each of `times`: the IC, then the state each recorded step left (the module's note).
     pub path: Vec<State<f64>>,
     /// The RK45 reference from the same IC at the same `times`.
     pub reference: Rk45Run,
 }
 
 impl Inspection {
-    /// The completed macro-steps, `t_end_step`.
+    /// The tick the march ended at, `t_end_step`.
     pub fn t_end_step(&self) -> u32 {
         tm_t_end_step(self.sim_state.times)
     }
 
-    /// `t_end_step · dt_macro`: the macro-step grid's time the wrapper counted the march to. Under a stepper that
-    /// reaches its horizon it is the last state's time; a terminal mid-macro-step leaves the `SimState` past the
-    /// path's last state, and under an occupant that owns its time mapping the march stands on the sync boundary at or
-    /// before it, so it can be up to one `Δ_sync` past `times.last()`, the last state's own time.
+    /// `t_end_step · dt_macro`: the time the march ended at, to its tick. A march that reached its horizon ends on its
+    /// last landing, the last state's time; one a terminal ended inside a block (or a step) is past the path's last
+    /// state.
     pub fn t_end(&self) -> f64 {
         f64::from(self.t_end_step()) * self.dt_macro
     }
 
-    /// The kernel's path in real space, body `k`'s positions at index `k`, one per state of the path (each completed
-    /// macro-step under a stepper, each sync boundary under an occupant that owns its time mapping): the trajectory
-    /// viewer's projection.
+    /// The kernel's path in real space, body `k`'s positions at index `k`, one per state of the path (each recorded step):
+    /// the trajectory viewer's projection.
     pub fn bodies(&self) -> [Vec<[f64; 2]>; 3] {
         [0, 1, 2].map(|k| self.path.iter().map(|s| s.r[k]).collect())
     }
@@ -142,55 +140,17 @@ pub fn nan_max(a: f64, b: f64) -> f64 {
     }
 }
 
-/// The wrapper's own cadence, with the state at each of its sampling points recorded: every call forwarded to it,
-/// so the march and its `SimState` are the wrapper's, bit for bit.
+/// The path: each kept step's state at its physical time, told by the loop's per-step hook (per block under `none`,
+/// per accepted step under a regulariser). It reads the march and changes nothing.
 struct Recorder {
-    inner: WrapperCadence<f64>,
     times: Vec<f64>,
     path: Vec<State<f64>>,
 }
 
-impl Cadence<f64> for Recorder {
-    fn after_step(&mut self, state: &mut State<f64>, geom: &mut Geom<f64>) {
-        self.inner.after_step(state, geom);
-    }
-
-    fn done(&self) -> bool {
-        self.inner.done()
-    }
-
-    fn sample(&mut self, state: &State<f64>, index: u32, quantum: f64) {
-        self.inner.sample(state, index, quantum);
-        self.times.push(f64::from(index) * quantum);
-        self.path.push(*state);
-    }
-
-    fn bucket_d2(&self, r: &[[f64; 2]; 3]) -> f32 {
-        self.inner.bucket_d2(r)
-    }
-
-    fn signals(&mut self, floored: bool, cap_hit: bool) {
-        self.inner.signals(floored, cap_hit);
-    }
-
-    fn regularised_drift(&mut self, drift: f64) {
-        self.inner.regularised_drift(drift);
-    }
-
-    fn clock(&mut self, completed: u32) {
-        self.inner.clock(completed);
-    }
-
-    fn resume(&mut self, stored: &SimStateBaseOf<f64>) {
-        self.inner.resume(stored);
-    }
-
-    fn latched(&mut self) {
-        self.inner.latched();
-    }
-
-    fn finish(&self, out: SimStateBaseOf<f64>) -> SimStateBaseOf<f64> {
-        self.inner.finish(out)
+impl StepWatch<f64> for Recorder {
+    fn step(&mut self, s: &State<f64>, _tick: u32, t: f64) {
+        self.times.push(t);
+        self.path.push(*s);
     }
 }
 
@@ -201,7 +161,7 @@ where
 {
     /// The click at the canvas position `at` (Y-down from the top-left, as a pointer event gives it) on `screen`: its
     /// post-flip UV ([`pick`]), then [`Inspector::inspect`] there. `None` outside the canvas.
-    pub fn click<S: Links, A: Advance>(
+    pub fn click<S: Links, A: Pair>(
         &self,
         screen: &Screen,
         at: [f64; 2],
@@ -213,7 +173,7 @@ where
     }
 
     /// The IC at `uv` under the link selection `S`, integrated by the occupant `A` at f64 (the module's note).
-    pub fn inspect<S: Links, A: Advance>(&self, uv: [f64; 2]) -> Result<Inspection, ComputeError> {
+    pub fn inspect<S: Links, A: Pair>(&self, uv: [f64; 2]) -> Result<Inspection, ComputeError> {
         let decoded = decode_only::<C, S>(&self.chart, uv, &self.sim_key)?;
         let mut out = self.run::<A>(&decoded.ic, decoded.degenerate)?;
         out.uv = Some(uv);
@@ -225,22 +185,19 @@ where
 impl<C> Inspector<C> {
     /// An IC given as its state, `(m, r, p)` in the canonical gauge, inspected as [`Inspector::inspect`] inspects a
     /// decoded one: parity_contract §1's `computeICState`, with the path and the reference.
-    pub fn inspect_state<A: Advance>(&self, ic: &Ic<f64>) -> Result<Inspection, ComputeError> {
+    pub fn inspect_state<A: Pair>(&self, ic: &Ic<f64>) -> Result<Inspection, ComputeError> {
         self.run::<A>(ic, None)
     }
 
     /// A state the IC constructor built, `as_built`, inspected from `C(as_built)` ([`built_ic`]): the march
     /// [`crate::precision::compute_built`] runs, its `SimState` bit for bit, with the path and the RK45 reference from
     /// the same canonical state. [`Inspection::ic`] is the state integrated.
-    pub fn inspect_built<A: Advance>(
-        &self,
-        as_built: &Ic<f64>,
-    ) -> Result<Inspection, ComputeError> {
+    pub fn inspect_built<A: Pair>(&self, as_built: &Ic<f64>) -> Result<Inspection, ComputeError> {
         self.run::<A>(&built_ic(as_built), None)
     }
 
     /// The march of `ic`, tagged `degenerate` or not, with its path and the reference (the module's note).
-    fn run<A: Advance>(
+    fn run<A: Pair>(
         &self,
         ic: &Ic<f64>,
         degenerate: Option<Degenerate>,
@@ -261,10 +218,10 @@ impl<C> Inspector<C> {
     }
 }
 
-/// The Precision ring's march of `ic` with its path: [`integrate_ic`]'s `SimState`, from the same wrapper call with the
+/// The Precision ring's march of `ic` with its path: [`integrate_ic`]'s `SimState`, from the same loop with the
 /// recorder wrapping its cadence, and the times and states of the path (the module's note). An IC labelled
 /// `decode_failed` is not marched; its path is the IC at time 0.
-fn march<A: Advance>(
+fn march<A: Pair>(
     ic: &Ic<f64>,
     degenerate: Option<Degenerate>,
     key: &MarchKey64,
@@ -276,13 +233,24 @@ fn march<A: Advance>(
             vec![state_of(ic)],
         );
     }
+    let cadence = WrapperCadence::with_radius(&ic.m, &ic.r, &ic.p, key.radius)
+        .stopping_on_escape(key.stop_on_escape);
     let mut recorder = Recorder {
-        inner: WrapperCadence::with_radius(&ic.m, &ic.r, &ic.p, key.radius)
-            .stopping_on_escape(key.stop_on_escape),
         times: vec![0.0],
         path: vec![state_of(ic)],
     };
-    let out = integrate_with::<A, f64, _>(ic, &key.loop_values, &mut recorder);
-    let sim_state = monitored(out, &recorder.inner);
+    let u = LoopUniforms::defaults(&key.loop_values);
+    let mut carried = Carried::unregistered();
+    let (out, cadence) = march_watching::<A::Reg, A::Step, f64, _, (), _>(
+        ic,
+        &u,
+        cadence,
+        &mut (),
+        &mut carried,
+        u.landings,
+        u32::MAX,
+        &mut recorder,
+    );
+    let sim_state = monitored(out, &cadence);
     (sim_state, recorder.times, recorder.path)
 }

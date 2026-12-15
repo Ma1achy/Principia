@@ -67,7 +67,7 @@ use kernel::decode::invariant::{
 };
 use kernel::decode::{descriptor, Decoded, Ic};
 use kernel::detect::collision::CollisionRadius;
-use kernel::driver::advance::Advance;
+use kernel::driver::march::Pair;
 use kernel::generated::links::{Defaults, LinkReal};
 use kernel::occupant::kdk::Kdk;
 use kernel::payload::{
@@ -417,7 +417,7 @@ fn state_bits(s: &SimStateBase) -> Vec<u32> {
 
 /// Records `a` and `b` of two runs, sample by sample on the sub-lattice, where equal, integrate to bitwise equal
 /// `SimState`s under `u`; `nudge` changes `b`'s record before its march (the control's).
-fn check_equal_march<A: Advance>(
+fn check_equal_march<A: Pair>(
     a: &[u32],
     b: &[u32],
     size: [usize; 2],
@@ -447,7 +447,7 @@ fn check_equal_march<A: Advance>(
     assert!(marched > 0, "no equal records were integrated");
 }
 
-fn check_charts_march<C: Preset, A: Advance>(nudge: fn(Ic<f32>) -> Ic<f32>) {
+fn check_charts_march<C: Preset, A: Pair>(nudge: fn(Ic<f32>) -> Ic<f32>) {
     for grid in [GRIDS[0], GRIDS[2]] {
         let q = quad::<C>(grid);
         check_equal_march::<A>(&host(&q), &host(&q), q.size, nudge);
@@ -668,7 +668,7 @@ fn nudged(ic: &Ic<f32>, k: usize) -> Ic<f32> {
 
 /// The march outcome of record `ic` on the occupant `A`, or `decode_failed` for a sample whose decode is `DEGENERATE`,
 /// which no march starts from.
-fn class<A: Advance>(ic: &Ic<f32>, degenerate: bool, u: &MarchKey) -> Outcome {
+fn class<A: Pair>(ic: &Ic<f32>, degenerate: bool, u: &MarchKey) -> Outcome {
     run::<A>(ic, degenerate, u).0
 }
 
@@ -688,7 +688,7 @@ fn energy(m: [f32; 3], r: [[f32; 2]; 3], p: [[f32; 2]; 3]) -> f64 {
 
 /// [`class`] with the `SimState`'s words ([`state_bits`]) the march ended in and its energy error at its end,
 /// `|E − E₀|/max(|E₀|, 10⁻³)`, `E₀` the record's; none and 0 where no march starts.
-fn run<A: Advance>(ic: &Ic<f32>, degenerate: bool, u: &MarchKey) -> (Outcome, Vec<u32>, f64) {
+fn run<A: Pair>(ic: &Ic<f32>, degenerate: bool, u: &MarchKey) -> (Outcome, Vec<u32>, f64) {
     if degenerate {
         let failed = Outcome {
             state: STATE_DECODE_FAILED,
@@ -729,7 +729,7 @@ struct Arms {
 /// The integrated arms on the occupant `A` over every `stride`th sample across and up of a quad of `size` (none at
 /// stride 0): each sample `inside` its chart's domain marched from its narrowed record, and where today's record
 /// differs, from today's and from the control's, the narrowed record one ulp up in one component.
-fn arms<A: Advance>(
+fn arms<A: Pair>(
     narrowed: &[u32],
     old: &[kernel::stage::decode::DecodeOut<f32>],
     inside: &[bool],
@@ -1197,7 +1197,7 @@ negative_control!(
 /// The march fires the collision branch at the key's `r_coll`, Part 3's default `1e-3`: the latent home record with
 /// body 1 moved to `5·10⁻⁴` of body 0, inside `r_coll`, ends `collision` at step 0 (integrator_contract Part 5), where at
 /// `r_coll = 0` it would march on.
-fn check_collides<A: Advance>(key: fn(MarchKey) -> MarchKey) {
+fn check_collides<A: Pair>(key: fn(MarchKey) -> MarchKey) {
     let u = uniforms(T).expect("T is a valid horizon");
     assert_eq!(
         u.radius,
@@ -1884,14 +1884,14 @@ mod first_slice_checks {
 
     /// A `SimState` as text: `Debug` prints each float's shortest round-trip form and each integer, so equal text is equal
     /// bits outside NaN payloads.
-    fn state_text<A: kernel::driver::advance::Advance>(ic: &Ic<f32>, t: f64) -> String {
+    fn state_text<A: kernel::driver::march::Pair>(ic: &Ic<f32>, t: f64) -> String {
         let u = uniforms(t).expect("a valid horizon");
         format!("{:?}", march::<A>(ic, &u))
     }
 
     /// The records of each chart's home quad, at 4 × 2 samples, from two separate evaluations: where equal, each marched
     /// on two threads at once on occupant `A` gives the same `SimState`; `nudge` changes the second's record first.
-    fn check_equal_march<A: kernel::driver::advance::Advance>(nudge: fn(Ic<f32>) -> Ic<f32>) {
+    fn check_equal_march<A: kernel::driver::march::Pair>(nudge: fn(Ic<f32>) -> Ic<f32>) {
         fn records<C: Preset + Send + Sync>() -> (Vec<u32>, Vec<u32>) {
             let q = C::quad(GRIDS[0], [4, 2]);
             let a = evaluate(&q).expect("the physics kernel decodes");

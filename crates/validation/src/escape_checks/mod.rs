@@ -463,7 +463,7 @@ pub fn deep_interior(n: usize, r_coll: f64) -> Population {
 
 /// A population's production buffer and its harness marches ([`march::production`], [`march::harness`]), under the
 /// occupant `A`.
-pub fn run<A: kernel::driver::advance::Advance>(
+pub fn run<A: kernel::driver::march::Pair>(
     pop: &Population,
 ) -> Result<(Vec<SimState64>, Vec<PostEscape>), String> {
     let buffer = march::production::<A>(&pop.ics, &pop.keys);

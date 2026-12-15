@@ -16,8 +16,6 @@
 
 use kernel::decode::Ic;
 use kernel::payload::{sd_state, tm_t_end_step, STATE_ESCAPE};
-use kernel::regularisation::az::AzReal;
-use kernel::regularisation::heggie::{HgConfig, HgParams};
 
 use engine::precision::{MarchKey64, SimState64};
 
@@ -37,29 +35,19 @@ fn firing_pixel() -> (Ic<f64>, MarchKey64) {
 /// The harness's horizon in these tests: 60, past the slice's 50 and the pixel's firing.
 const HARNESS_STEPS: u32 = 60_000;
 
-/// Heggie's field-backend values at another sync quantum, `Δ_sync = 1/16`.
-#[cfg_attr(not(feature = "controls"), allow(dead_code))]
-struct Sixteenth;
-
-impl HgConfig for Sixteenth {
-    fn controls<R: AzReal>() -> (R, R) {
-        (
-            R::at_width(0.0625, 0.0625),
-            kernel::regularisation::sync::eta::<R>(),
-        )
-    }
-
-    fn params<R: AzReal>(delta_sync: R, eta: R) -> HgParams<R> {
-        validation::ground_truth::FieldHeggie::params::<R>(delta_sync, eta)
-    }
+/// The pixel's production march at another sync quantum, `Δ_sync = 1/16`: `production`'s march with the loop's grid
+/// changed and nothing else.
+#[cfg(feature = "controls")]
+fn production_at_a_sixteenth(ic: &Ic<f64>, key: &MarchKey64) -> SimState64 {
+    use kernel::detect::escape_rule::Closure;
+    use kernel::driver::march::{march_rule, LoopUniforms};
+    let u = LoopUniforms::new(
+        &key.loop_values,
+        0.0625,
+        kernel::regularisation::sync::eta::<f64>(),
+    );
+    march_rule::<GroundTruthOccupant, f64, Closure<f64>>(ic, &u, key.radius, true, u.landings)
 }
-
-/// Heggie × RK4 at `Δ_sync = 1/16`.
-#[cfg_attr(not(feature = "controls"), allow(dead_code))]
-type OtherGrid = kernel::regularisation::Composed<
-    kernel::occupant::rk4::Rk4,
-    kernel::regularisation::heggie::Heggie<Sixteenth>,
->;
 
 /// `production`, the pixel's stored state, against the harness march: the same discretisation, a firing, and a march
 /// past it.
@@ -107,7 +95,7 @@ negative_control!(
     expected = "the harness march is not production's",
     {
         let (ic, key) = firing_pixel();
-        check_same(march::production::<OtherGrid>(&[ic], &[key])[0])
+        check_same(production_at_a_sixteenth(&ic, &key))
     }
 );
 

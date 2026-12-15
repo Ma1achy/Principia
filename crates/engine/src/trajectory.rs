@@ -443,12 +443,11 @@ impl Provider for Lagrange {
     }
 }
 
-/// The default integrator as a provider (§ 18.7; TASK-M3-67): Heggie × RK4 at f32, the CPU field's own march
-/// ([`crate::field::marched`]) at the field's step-control values ([`crate::field::heggie_params`]), on the sync grid,
-/// its quantum the register's fixed `Δ_sync` (R-565), the same for every horizon. Boundary `k` is the state the march
-/// to boundary `k` lands on, at `t = k·Δ_sync` exactly, and every read marches again from `t = 0`: the march sizes its
-/// steps from `Δ_sync` and its budget from the time elapsed, never from its target, so the march to `k` is the prefix
-/// of every longer one, and a read is pure.
+/// The default integrator as a provider (§ 18.7): Heggie × RK4 at f32, the CPU field's own march on the one loop
+/// ([`crate::field::record::sample_under`]) at the field's step-control values, on the sync grid, its quantum `Δ_sync`,
+/// the same for every horizon. Boundary `k` is the state the march to landing `k` lands on, at `t = k·Δ_sync` exactly,
+/// and every read marches again from `t = 0`: the march sizes its steps from `Δ_ref` and its budget from the time
+/// elapsed, never from its target, so the march to `k` is the prefix of every longer one, and a read is pure.
 ///
 /// **The start is the field's record.** The plan is unclear here on the width; chose the field's f32, because the
 /// outcome a row ends in is then the class the app draws: the provider takes only a start an f32 holds exactly
@@ -457,26 +456,25 @@ impl Provider for Lagrange {
 ///
 /// **The terminal** is what ends the march short of the cap, the sim key's horizon ([`Integrated::last`]; `terminal`
 /// takes no horizon, so the provider holds its own): a collision, a non-finite step (`sim_failed`) or a spent step
-/// budget (`running`, undetermined), each latched where it fired, at the first boundary at or after it; a start the
-/// dispatch-time label settles (`kernel::detect::t0`) at boundary 0. The task predates the live escape label: with the
-/// stop option off, the default, an escape ends no march and is no terminal; its class is the label at the horizon
-/// ([`Integrated::outcome`]). Under the stop option the first escape label is a terminal like a collision.
+/// budget (`running`, undetermined), each latched where it fired, at the first landing at or after it; a start the
+/// dispatch-time label settles (`kernel::detect::t0`) at landing 0. With the stop option off, the default, an escape
+/// ends no march and is no terminal; its class is the label at the horizon ([`Integrated::outcome`]). Under the stop
+/// option the first escape label is a terminal like a collision.
 #[derive(Clone, Copy, Debug)]
 pub struct Integrated {
-    params: kernel::regularisation::heggie::HgParams<f32>,
+    grid: crate::field::record::Grid,
     radius: kernel::detect::collision::CollisionRadius,
     stop_on_escape: bool,
-    last: u32,
 }
 
 impl Integrated {
     /// The provider of the sim key with horizon `horizon` and every other field the default (`first_slice::uniforms`):
-    /// its collision threshold and stop option, and the field's step-control values; refused ([`Refused::Horizon`])
-    /// where dispatch refuses the horizon.
+    /// its loop values, collision threshold and stop option; refused ([`Refused::Horizon`]) where dispatch refuses the
+    /// horizon.
     pub fn new(horizon: f64) -> Result<Self, Refused> {
         let key = crate::first_slice::uniforms(horizon).map_err(|_| Refused::Horizon)?;
         Self::with(
-            crate::field::heggie_params(),
+            crate::field::record::Grid::of(&key),
             key.radius,
             key.stop_on_escape,
             horizon,
@@ -488,7 +486,7 @@ impl Integrated {
     pub fn under(sim: &crate::contract::sim_config::SimConfig) -> Result<Self, Refused> {
         let key = crate::first_slice::uniforms_for(sim).map_err(|_| Refused::Horizon)?;
         Self::with(
-            crate::field::heggie_params(),
+            crate::field::record::Grid::of(&key),
             key.radius,
             key.stop_on_escape,
             sim.horizon.t,
@@ -500,10 +498,10 @@ impl Integrated {
         self.stop_on_escape
     }
 
-    /// The provider at `params`, `radius` and `stop_on_escape`, capped at the last boundary at or before `horizon` on
-    /// `params`' grid; refused where the horizon or the quantum is not one.
+    /// The provider on `grid`, at `radius` and `stop_on_escape`, capped at the last landing at or before `horizon` on
+    /// `grid`'s `Δ_sync`; refused where the horizon or the quantum is not one.
     pub fn with(
-        params: kernel::regularisation::heggie::HgParams<f32>,
+        grid: crate::field::record::Grid,
         radius: kernel::detect::collision::CollisionRadius,
         stop_on_escape: bool,
         horizon: f64,
@@ -511,23 +509,21 @@ impl Integrated {
         if !(horizon.is_finite() && horizon >= 0.0) {
             return Err(Refused::Horizon);
         }
-        let dt = f64::from(params.delta_sync);
+        let dt = f64::from(grid.quantum());
         if !(dt.is_finite() && dt > 0.0) {
             return Err(Refused::Grid);
         }
-        // The field's own cap, so that `outcome` is the field's march to the horizon's boundary.
-        let last = crate::field::boundaries(horizon, &params);
+        let last = kernel::regularisation::sync::boundary_at_or_before(horizon, dt);
         Ok(Self {
-            params,
+            grid: grid.with_top(last),
             radius,
             stop_on_escape,
-            last,
         })
     }
 
-    /// The cap: the last boundary the provider marches to, the sim key's horizon's.
+    /// The cap: the last landing the provider marches to, the sim key's horizon's.
     pub fn last(&self) -> u32 {
-        self.last
+        self.grid.steps()
     }
 
     /// `state` rounded once to f32, as the field narrows a decoded IC (`first_slice::narrow`), and widened exactly: a
@@ -544,7 +540,7 @@ impl Integrated {
         start: &Ic<f64>,
         degenerate: Option<kernel::decode::Degenerate>,
     ) -> Result<crate::field::Outcome, Refused> {
-        Ok(self.run(&narrowed(start)?, degenerate, self.last).outcome)
+        Ok(self.run(&narrowed(start)?, degenerate, self.last()).outcome)
     }
 
     fn run(
@@ -552,14 +548,15 @@ impl Integrated {
         ic: &Ic<f32>,
         degenerate: Option<kernel::decode::Degenerate>,
         k: u32,
-    ) -> crate::field::Marched {
-        crate::field::marched(
+    ) -> crate::field::record::Sampled {
+        crate::field::record::sample_under::<crate::first_slice::HeggieRk4>(
+            crate::contract::sim_config::EscapeRule::default(),
+            &self.grid.with_top(k),
             ic,
             degenerate,
             self.radius,
-            k,
-            &self.params,
             self.stop_on_escape,
+            false,
         )
     }
 }
@@ -582,43 +579,19 @@ fn narrowed(start: &Ic<f64>) -> Result<Ic<f32>, Refused> {
     }
 }
 
-/// The terminal's index from where Heggie's march ended (`kernel::regularisation::heggie::march_on`): `boundary`, the
-/// last boundary it counted, `clock`, the interval clock of the state it latched (`HgQ::t`, physical time since that
-/// boundary), and `end`, why it stopped. The first boundary at or after the latch:
-/// - `clock` 0, a latch at an interval's entry, before any step: `boundary`;
-/// - `0 < clock < Δ_sync`, a latch between boundaries: `boundary + 1`;
-/// - `clock` at `Δ_sync`, a latch on a landing step: `boundary` where the march counted that landing (a terminal,
-///   `End::Done`), `boundary + 1` where it did not (a budget spent on the landing step leaves it uncounted).
-///
-/// Decided on the clock, never on the absolute time `k·Δ_sync + clock` at f32, which rounds a clock under half an ulp
-/// of `k·Δ_sync` back onto the boundary (1.9·10⁻⁶ at `t ≈ 50`) and would put the index one boundary early.
-pub fn latched_index(
-    boundary: u32,
-    clock: f32,
-    delta_sync: f32,
-    end: kernel::regularisation::az::End,
-) -> u64 {
-    use kernel::regularisation::az::End;
-    let past = clock > 0.0 && (clock < delta_sync || end != End::Done);
-    u64::from(boundary) + u64::from(past)
-}
-
 impl Provider for Integrated {
     fn quantum(&self) -> f64 {
-        f64::from(self.params.delta_sync)
+        f64::from(self.grid.quantum())
     }
 
     fn terminal(&self, start: &Ic<f64>) -> Result<Option<Terminal>, Refused> {
-        use kernel::regularisation::az::End;
-        let marched = self.run(&narrowed(start)?, None, self.last);
-        let index = match marched.end {
-            None => 0,
-            Some(out) if out.count.end == End::Marching => return Ok(None),
-            Some(out) => {
-                latched_index(out.boundary, out.q.t, self.params.delta_sync, out.count.end)
-            }
-        };
+        let marched = self.run(&narrowed(start)?, None, self.last());
         let o = marched.outcome;
+        let live_escape = o.state == kernel::payload::STATE_ESCAPE && !self.stop_on_escape;
+        if o.state == kernel::payload::STATE_BOUNDED || live_escape {
+            return Ok(None);
+        }
+        let index = marched.end.map_or(0, |end| u64::from(end.index()));
         match (State::from_code(o.state), Detail::from_code(o.detail)) {
             (Some(state), Some(detail)) => Ok(Some(Terminal {
                 index,
@@ -633,17 +606,18 @@ impl Provider for Integrated {
     /// the cap.
     fn state(&self, start: &Ic<f64>, k: u64) -> Result<Ic<f64>, Refused> {
         let ic = narrowed(start)?;
-        if k > u64::from(self.last) {
+        if k > u64::from(self.last()) {
             return Err(Refused::PastHorizon {
                 k,
-                last: u64::from(self.last),
+                last: u64::from(self.last()),
             });
         }
-        Ok(match self.run(&ic, None, k as u32).end {
-            Some(out) => Ic {
+        let marched = self.run(&ic, None, k as u32);
+        Ok(match marched.end {
+            Some(_) => Ic {
                 m: start.m,
-                r: out.state.r.map(|v| v.map(f64::from)),
-                p: out.state.p.map(|v| v.map(f64::from)),
+                r: marched.sim.r.map(|v| v.map(f64::from)),
+                p: marched.sim.p.map(|v| v.map(f64::from)),
             },
             None => *start,
         })

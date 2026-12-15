@@ -19,27 +19,33 @@
 //! - **a failed decode through the field** (the plane's mass coordinate NaN): each record reads `decode_failed`, every
 //!   count 0, and holds the decode stage's own descriptor, narrowed once;
 //! - **the shape readout beside the wrapper's**: on an 8 × 8 zero view, every record whose outcome the kernel's wrapper
-//!   (`first_slice::march::<HeggieRk4>`) shares has the wrapper's `theta`, bit for bit.
+//!   (`first_slice::march::<HeggieRk4>`, on the loop) shares has the wrapper's `theta`, bit for bit;
+//! - **the field on the one loop**: every pair, and Heggie × RK4 with a step budget spent early, marched in the field's
+//!   slot from the figure-eight, the figure-eight nudged by `10⁻²`, Burrau's 3–4–5 and a thrown body, under both stop
+//!   options, whole, in chunks and at each row of a column, equals the kernel loop's march
+//!   (`kernel::stage::survey::march_chunk`, the GPU lane's CPU reference), every word; an escape and a spent budget are
+//!   among them.
 //!
 //! Each has a control arm: a word swapped, the rows flipped, one record changed under the other worker count, the shadow's
-//! failed mark replaced by a finite sum, the computed values zeroed, the descriptor zeroed, `theta` moved by one ulp.
+//! failed mark replaced by a finite sum, the computed values zeroed, the descriptor zeroed, `theta` moved by one ulp,
+//! the reference on the old macro-step grid.
 
 use std::num::NonZeroUsize;
 use std::sync::OnceLock;
 
+use engine::contract::sim_config::EscapeRule;
 use engine::contract::sim_config::{Horizon, SimConfig, Window};
-use engine::field::record::{read_params, sample, Record, TIER};
-use engine::field::{boundaries, heggie_params, Cpu, Stored};
-use engine::first_slice::{narrow, uniforms, Quad};
+use engine::field::record::{sample_under, Grid, Record, TIER};
+use engine::field::{Cpu, Stored};
+use engine::first_slice::{narrow, uniforms, HeggieRk4, Quad};
 use engine::pool::Pool;
 use kernel::chart::Latent;
 use kernel::decode::{Degenerate, Ic};
 use kernel::driver::cadence::WrapperCadence;
 use kernel::payload::{
-    energy_drift, fgw_length_raw, ReadParams, SimState, CANONICAL_QNAN_BITS, STATE_COLLISION,
-    STATE_DECODE_FAILED, STATE_SIM_FAILED,
+    energy_drift, fgw_length_raw, tm_t_end_step, ReadParams, SimState, CANONICAL_QNAN_BITS,
+    STATE_COLLISION, STATE_DECODE_FAILED, STATE_SIM_FAILED,
 };
-use kernel::regularisation::az::End;
 use ledger::gen::rust::offsets;
 use validation::negative_control;
 
@@ -312,9 +318,8 @@ fn ics() -> &'static Vec<(Ic<f32>, Option<Degenerate>)> {
 /// were compared.
 fn check_march_values(stored: &Stored) -> usize {
     let key = uniforms(HORIZON).expect("the horizon");
-    let params = heggie_params();
-    let k_target = boundaries(HORIZON, &params);
-    assert_eq!(stored.read, read_params(k_target, &params));
+    let grid = Grid::of(&key);
+    assert_eq!(stored.read, grid.read());
     let mut compared = 0;
     for (i, ((ic, degenerate), record)) in ics().iter().zip(&stored.records).enumerate() {
         let m = [record.ic.m0, record.ic.m1, record.ic.m2].map(f32::to_bits);
@@ -323,30 +328,33 @@ fn check_march_values(stored: &Stored) -> usize {
             ic.m.map(f32::to_bits),
             "sample {i}'s masses are not its IC's"
         );
-        let marched = sample(
+        let marched = sample_under::<HeggieRk4>(
+            EscapeRule::default(),
+            &grid,
             ic,
             *degenerate,
             key.radius,
-            k_target,
-            &params,
             key.stop_on_escape,
             true,
         );
-        let Some(end) = marched.end else { continue };
+        if marched.end.is_none() {
+            continue;
+        }
         let s: SimState = record.read(&stored.read);
-        if s.state == STATE_SIM_FAILED || end.count.end == End::NonFinite {
+        if s.state == STATE_SIM_FAILED {
             continue;
         }
         compared += 1;
+        let end = marched.sim;
         let v = |x: [[f32; 2]; 3]| x.map(|c| c.map(f32::to_bits));
         assert_eq!(
             (v(s.r), v(s.p)),
-            (v(end.state.r), v(end.state.p)),
+            (v(end.r), v(end.p)),
             "sample {i}'s stored state is not where its march ended"
         );
         assert_eq!(
             s.n.map(f32::to_bits),
-            kernel::shape::shape(end.state.r, ic.m).map(f32::to_bits),
+            kernel::shape::shape(end.r, ic.m).map(f32::to_bits),
             "sample {i}'s shape point is not its march's"
         );
         let e_0 = WrapperCadence::with_radius(&ic.m, &ic.r, &ic.p, key.radius)
@@ -359,16 +367,17 @@ fn check_march_values(stored: &Stored) -> usize {
         );
         assert_eq!(
             s.energy_drift.to_bits(),
-            energy_drift(end.state.r, end.state.p, ic.m, e_0).to_bits(),
+            energy_drift(end.r, end.p, ic.m, e_0).to_bits(),
             "sample {i}'s energy drift is not its march's"
         );
+        let t_end = tm_t_end_step(end.times);
         assert_eq!(
-            s.t_end_step, end.boundary,
+            s.t_end_step, t_end,
             "sample {i}'s t_end_step is not its march's end"
         );
         assert_eq!(
             s.t_end_fraction.to_bits(),
-            (end.boundary as f32 / k_target as f32).to_bits(),
+            (t_end as f32 / stored.read.horizon_steps as f32).to_bits(),
             "sample {i}'s t_end_fraction is not its end over the horizon"
         );
     }
@@ -534,14 +543,13 @@ fn close_start(gap: f32) -> Ic<f32> {
 /// The record of `ic`, tagged `degenerate`, unpacked: what a sample settled at dispatch stores.
 fn settled(ic: &Ic<f32>, degenerate: Option<Degenerate>) -> (engine::field::Outcome, SimState) {
     let key = uniforms(HORIZON).expect("the horizon");
-    let params = heggie_params();
-    let k = boundaries(HORIZON, &params);
-    let s = sample(
+    let grid = Grid::of(&key);
+    let s = sample_under::<HeggieRk4>(
+        EscapeRule::default(),
+        &grid,
         ic,
         degenerate,
         key.radius,
-        k,
-        &params,
         key.stop_on_escape,
         true,
     );
@@ -550,7 +558,7 @@ fn settled(ic: &Ic<f32>, degenerate: Option<Degenerate>) -> (engine::field::Outc
         word: s.word,
         ic: Default::default(),
     };
-    (s.outcome, record.read(&read_params(k, &params)))
+    (s.outcome, record.read(&grid.read()))
 }
 
 /// A start `gap` apart reads `collision` of pair 2 at `t_end_step` 0, with no march; a degenerate decode reads
@@ -818,16 +826,30 @@ negative_control!(
     })
 );
 
-// ── The selected occupant, through the seam ─────────────────────────────────────────────────────────────────────────
+// ── The field on the one loop ─────────────────────────────────────────────────────────────────────────
 
 use engine::contract::sim_config::{Integrator, Regularisation, Stepper};
 use engine::field::occupant::FieldValues;
-use engine::field::record::{sample_under, Grid};
+use engine::field::occupant::{FieldAz, FieldLogH};
+use engine::field::record::{self, NoTap, Sampled};
 use engine::field::Marcher;
+use engine::first_slice::MarchKey;
+use kernel::detect::collision::CollisionRadius;
 use kernel::driver::carried::Carried;
-use kernel::regularisation::az::AzReal;
+use kernel::driver::failure::failed_shadow;
+use kernel::driver::march::{LoopUniforms, Pair};
+use kernel::occupant::kdk::Kdk;
+use kernel::occupant::rk4::Rk4;
+use kernel::occupant::yoshida4::Yoshida4;
+use kernel::occupant::yoshida6::Yoshida6;
+use kernel::payload::{fgw_pack, STATE_ESCAPE};
+use kernel::regularisation::az::{AarsethZare, AzReal};
 use kernel::regularisation::heggie::{Heggie, HgConfig, HgParams};
-use kernel::regularisation::Composed;
+use kernel::regularisation::logh::LogH;
+use kernel::regularisation::{Composed, NoRegularisation};
+use kernel::stage::survey::{
+    fresh as survey_fresh, march_chunk, OneWord, SlotMark, SurveyUniforms,
+};
 
 /// Heggie's field values with a step budget spent within a few boundaries: most samples end `running`, the budget
 /// latched.
@@ -849,7 +871,7 @@ impl HgConfig for Spent {
 const SPENT_N_MIN: u32 = 300;
 
 /// `s`'s outcome and its record's words.
-fn sampled_bits<X>(s: &engine::field::record::Sampled<X>) -> (engine::field::Outcome, Vec<u32>) {
+fn sampled_bits(s: &Sampled) -> (engine::field::Outcome, Vec<u32>) {
     let r = Record {
         sim: s.sim,
         word: s.word,
@@ -858,57 +880,210 @@ fn sampled_bits<X>(s: &engine::field::record::Sampled<X>) -> (engine::field::Out
     (s.outcome, bits(&r))
 }
 
-/// The first 32 zero-view samples, marched by Heggie × RK4 under [`Spent`] through the seam and directly with
-/// `direct`'s values: the outcome, the `SimState` and the word equal, every bit. A spent budget is among them, or the
-/// check fails.
-fn check_seam_is_direct(direct: HgParams<f32>) {
-    let key = uniforms(HORIZON).expect("the horizon");
-    let grid = Grid::of(true, &key, HORIZON);
-    let mut exhausted = 0;
-    for (i, (ic, degenerate)) in ics().iter().take(32).enumerate() {
-        let seam = sample_under::<Composed<kernel::occupant::rk4::Rk4, Heggie<Spent>>>(
-            engine::contract::sim_config::EscapeRule::Fewbody,
-            &grid,
-            ic,
-            *degenerate,
-            key.radius,
-            key.stop_on_escape,
-            true,
-        );
-        let direct = sample(
-            ic,
-            *degenerate,
-            key.radius,
-            grid.steps,
-            &direct,
-            key.stop_on_escape,
-            true,
-        );
-        assert_eq!(
-            sampled_bits(&seam),
-            sampled_bits(&direct),
-            "sample {i}: the seam's march is not the direct march"
-        );
-        exhausted += usize::from(kernel::regularisation::budget::exhausted(
-            seam.sim.budget_bits,
-        ));
+/// The kernel's own march of `ic` by `P` to landing `k_stop` on `values`, the word marched: the GPU lane's CPU
+/// reference ([`march_chunk`]) in one unbounded chunk, as the field stores it ([`failed_shadow`]), its words.
+fn reference<P: Pair>(
+    ic: &Ic<f32>,
+    values: &LoopUniforms<f32>,
+    radius: CollisionRadius,
+    stop_on_escape: bool,
+    k_stop: u32,
+) -> Vec<u32> {
+    let u = SurveyUniforms::new(values, radius, stop_on_escape, 1, 64)
+        .chunked(u32::MAX, u32::MAX)
+        .marching_words(true);
+    let mut mark = SlotMark::default();
+    let mut word = OneWord {
+        word: fgw_pack([0; 4], 0),
+    };
+    let out = march_chunk::<P>(
+        ic,
+        k_stop,
+        &u,
+        &values.thresholds,
+        &survey_fresh(),
+        &mut mark,
+        &mut word,
+    );
+    bits(&Record {
+        sim: failed_shadow(out),
+        word: word.word,
+        ic: Default::default(),
+    })
+}
+
+/// The loop's starts: the figure-eight, the figure-eight nudged by `10⁻²`, Burrau's 3–4–5 at rest, and a body thrown
+/// out of a pair, which escapes.
+fn loop_starts() -> [(&'static str, Ic<f32>); 4] {
+    let (x, y) = (0.970_004_36_f64 as f32, -0.243_087_53_f64 as f32);
+    let (vx, vy) = (0.466_203_685_f64 as f32, 0.432_365_73_f64 as f32);
+    let eight = Ic {
+        m: [1.0; 3],
+        r: [[x, y], [-x, -y], [0.0, 0.0]],
+        p: [[vx, vy], [vx, vy], [-2.0 * vx, -2.0 * vy]],
+    };
+    let mut nudged = eight;
+    nudged.r[0][0] += 1e-2;
+    let b = kernel::burrau::Triple { a: 3, b: 4, c: 5 }.burrau::<f64>();
+    let c =
+        [0, 1].map(|k| (0..3).map(|i| b.m[i] * b.r[i][k]).sum::<f64>() / b.m.iter().sum::<f64>());
+    let burrau = Ic {
+        m: b.m.map(|m| m as f32),
+        r: b.r.map(|r| [(r[0] - c[0]) as f32, (r[1] - c[1]) as f32]),
+        p: [[0.0; 2]; 3],
+    };
+    let thrown = Ic {
+        m: [1.0; 3],
+        r: [[-0.5, 0.0], [0.5, 0.0], [0.0, 3.0]],
+        p: [[0.0, 0.7], [0.0, -0.7], [0.0, 3.0]],
+    };
+    [
+        ("figure-eight", eight),
+        ("figure-eight nudged", nudged),
+        ("Burrau", burrau),
+        ("thrown", thrown),
+    ]
+}
+
+/// The horizon the loop's starts are marched to.
+const LOOP_HORIZON: f64 = 12.0;
+
+/// The rows a column-mode slot is asked for: every seventh landing to the top.
+fn loop_rows(top: u32) -> Vec<u32> {
+    (1..=top).filter(|k| k % 7 == 0 || *k == top).collect()
+}
+
+/// Each of [`loop_starts`] marched by `P` in the CPU field's slot, under both stop options, equals the kernel loop's
+/// march of it on `reference_values`, every word: whole, in chunks of a few steps of work, and at each row of a
+/// column. Returns how many marches ended in an escape and how many spent their step budget.
+fn check_pair_on_loop<P: Pair + 'static>(
+    name: &str,
+    reference_values: fn(&MarchKey) -> LoopUniforms<f32>,
+) -> (usize, usize) {
+    let key = uniforms(LOOP_HORIZON).expect("the horizon");
+    let grid = Grid::of(&key);
+    let top = grid.steps();
+    let values = reference_values(&key);
+    let (mut escapes, mut spent) = (0, 0);
+    for (start_name, ic) in loop_starts() {
+        for stop in [false, true] {
+            let at = format!("{name}, {start_name}, stop {stop}");
+            let want = reference::<P>(&ic, &values, key.radius, stop, values.landings);
+            let begin = || {
+                record::start::<P>(
+                    EscapeRule::default(),
+                    &grid,
+                    &ic,
+                    None,
+                    key.radius,
+                    stop,
+                    true,
+                )
+            };
+            let whole = sample_under::<P>(
+                EscapeRule::default(),
+                &grid,
+                &ic,
+                None,
+                key.radius,
+                stop,
+                true,
+            );
+            assert!(
+                whole.end.is_some(),
+                "{at}: the start was settled with no march"
+            );
+            assert_eq!(
+                sampled_bits(&whole).1,
+                want,
+                "{at}: the field's march is not the loop's"
+            );
+            let mut slot = begin();
+            let mut chunks = 0;
+            while !slot.go(37, &mut NoTap) {
+                chunks += 1;
+            }
+            assert!(chunks > 1, "{at}: the march took one chunk");
+            assert_eq!(
+                sampled_bits(&slot.finish()).1,
+                want,
+                "{at}: the field's march in chunks is not the loop's"
+            );
+            let mut column = begin();
+            let rows = loop_rows(top);
+            column.want(&rows).expect("the rows");
+            while !column.go(u32::MAX, &mut NoTap) {}
+            let taken = column.take();
+            assert!(!taken.is_empty(), "{at}: no row taken");
+            for (row, s) in taken {
+                assert_eq!(
+                    sampled_bits(&s).1,
+                    reference::<P>(
+                        &ic,
+                        &LoopUniforms {
+                            landings: row,
+                            ..values
+                        },
+                        key.radius,
+                        stop,
+                        row
+                    ),
+                    "{at}, row {row}: the field's row is not the loop's march to it"
+                );
+            }
+            escapes += usize::from(whole.outcome.state == STATE_ESCAPE);
+            spent += usize::from(kernel::regularisation::budget::exhausted(
+                whole.sim.budget_bits,
+            ));
+        }
     }
-    assert!(exhausted > 0, "no sample spent its budget");
+    (escapes, spent)
+}
+
+/// Every pair of the Run window's selectors, and Heggie × RK4 with a step budget spent early ([`Spent`]), marched in
+/// the CPU field's slot equals the kernel loop's march on `reference_values`, every word. An escape and a spent budget
+/// are among the marches, or the check fails.
+fn check_field_on_loop(reference_values: fn(&MarchKey) -> LoopUniforms<f32>) {
+    let mut escapes = 0;
+    macro_rules! pairs {
+        ($($p:ty),* $(,)?) => {$(
+            escapes += check_pair_on_loop::<$p>(stringify!($p), reference_values).0;
+        )*};
+    }
+    pairs!(
+        Composed<Kdk, NoRegularisation>,
+        Composed<Yoshida4, NoRegularisation>,
+        Composed<Yoshida6, NoRegularisation>,
+        Composed<Rk4, NoRegularisation>,
+        Composed<Kdk, AarsethZare<FieldAz>>,
+        Composed<Yoshida4, AarsethZare<FieldAz>>,
+        Composed<Yoshida6, AarsethZare<FieldAz>>,
+        Composed<Rk4, AarsethZare<FieldAz>>,
+        Composed<Kdk, Heggie<FieldValues>>,
+        Composed<Yoshida4, Heggie<FieldValues>>,
+        Composed<Yoshida6, Heggie<FieldValues>>,
+        HeggieRk4,
+        Composed<Kdk, LogH<FieldLogH>>,
+        Composed<Yoshida4, LogH<FieldLogH>>,
+        Composed<Yoshida6, LogH<FieldLogH>>,
+        Composed<Rk4, LogH<FieldLogH>>,
+    );
+    assert!(escapes > 0, "no march ended in an escape");
+    let (_, spent) =
+        check_pair_on_loop::<Composed<Rk4, Heggie<Spent>>>("Heggie<Spent> x RK4", reference_values);
+    assert!(spent > 0, "no march spent its budget");
 }
 
 #[test]
-fn the_seams_march_is_the_direct_march_to_a_spent_budget() {
-    check_seam_is_direct(Spent::seam::<f32>());
+fn the_fields_march_is_the_kernel_loops() {
+    check_field_on_loop(|key| Grid::of(key).values);
 }
 
 negative_control!(
-    the_seams_march_is_the_direct_march_to_a_spent_budget,
-    "the direct march given one step more of budget",
-    expected = "the seam's march is not the direct march",
-    check_seam_is_direct(HgParams {
-        n_min: SPENT_N_MIN + 1,
-        ..Spent::seam::<f32>()
-    })
+    the_fields_march_is_the_kernel_loops,
+    "the reference marched on the old macro-step grid to the same horizon, a landing every macro-step",
+    expected = "is not the loop's",
+    check_field_on_loop(|key| LoopUniforms::macro_steps(&key.loop_values))
 );
 
 /// The regularisation whose numbers `carried` holds, as each occupant writes its own (`kernel::driver::carried`):
@@ -992,30 +1167,26 @@ const fn pair(regularisation: Regularisation, stepper: Stepper) -> Integrator {
     }
 }
 
-/// A `none` field counts the sim key's macro-steps, a regularised one sync boundaries (`Grid::of`): its read side's
-/// grid, as `read` gives it for a pair, is the wrapper's.
-fn check_none_grid(read: impl Fn(Integrator) -> kernel::payload::ReadParams) {
+/// Every pair's field is read in the loop's ticks: its read side's `dt_macro` is the sim key's tick and its
+/// `horizon_steps` the horizon's tick, as `read` gives them for a pair.
+fn check_ticks(read: impl Fn(Integrator) -> kernel::payload::ReadParams) {
     let key = uniforms(3.0).expect("the horizon");
-    let none = read(pair(Regularisation::None, Stepper::Yoshida4));
-    assert_eq!(
-        (none.dt_macro, none.horizon_steps),
-        (key.loop_values.dt_macro, key.loop_values.horizon_steps),
-        "the none field's grid is not the wrapper's"
-    );
-    let logh = read(pair(Regularisation::LogH, Stepper::Kdk));
-    assert_eq!(
-        (logh.dt_macro, logh.horizon_steps),
-        (
-            heggie_params().delta_sync,
-            boundaries(3.0, &heggie_params())
-        ),
-        "the logH field's grid is not the sync grid"
-    );
+    for regularisation in Regularisation::ALL {
+        for stepper in Stepper::ALL {
+            let i = pair(regularisation, stepper);
+            let got = read(i);
+            assert_eq!(
+                (got.dt_macro, got.horizon_steps),
+                (key.loop_values.dt_macro, key.loop_values.horizon_steps),
+                "{i:?}'s field is not read in the loop's ticks"
+            );
+        }
+    }
 }
 
 #[test]
-fn a_none_field_counts_the_wrappers_macro_steps() {
-    check_none_grid(|i| {
+fn every_field_is_read_in_the_loops_ticks() {
+    check_ticks(|i| {
         Marcher::new(&small_view(i), [1, 1], false)
             .expect("the march")
             .read()
@@ -1023,13 +1194,17 @@ fn a_none_field_counts_the_wrappers_macro_steps() {
 }
 
 negative_control!(
-    a_none_field_counts_the_wrappers_macro_steps,
-    "every occupant put on the sync grid, the substep law's grid ignored",
-    expected = "the none field's grid is not the wrapper's",
-    check_none_grid(|i| {
-        let sim = small_view(i);
-        let key = engine::first_slice::uniforms_for(&sim).expect("the horizon");
-        Grid::of(true, &key, sim.horizon.t).read()
+    every_field_is_read_in_the_loops_ticks,
+    "the read side counting landings of Δ_sync, not ticks",
+    expected = "is not read in the loop's ticks",
+    check_ticks(|i| {
+        let key = engine::first_slice::uniforms_for(&small_view(i)).expect("the horizon");
+        let g = Grid::of(&key);
+        kernel::payload::ReadParams {
+            dt_macro: g.quantum(),
+            horizon_steps: g.steps(),
+            ..g.read()
+        }
     })
 );
 

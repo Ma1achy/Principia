@@ -25,7 +25,7 @@
 //! and never lands on it, so the exact configuration enters here, below the chart.
 
 use kernel::decode::Ic;
-use kernel::driver::advance::Advance;
+use kernel::driver::march::Pair;
 use kernel::shape::shape;
 
 use engine::precision::{integrate_ic, MarchKey64, SimState64};
@@ -94,7 +94,7 @@ pub fn gauge(m: [f64; 3], r: [[f64; 2]; 3], p: [[f64; 2]; 3]) -> Result<Ic<f64>,
 }
 
 /// The Path B entry: `(m, r, p)` checked against the gauge, then marched by `A` under `key` (the module's note).
-pub fn inject<A: Advance>(
+pub fn inject<A: Pair>(
     m: [f64; 3],
     r: [[f64; 2]; 3],
     p: [[f64; 2]; 3],

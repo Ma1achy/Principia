@@ -1,6 +1,6 @@
 //! The drift measurements behind the drift suspect predicates' thresholds and the drift views' `lin` range
 //! (TASK-M3-05; REQ-INT-085, REQ-TOOL-150; R-71, R-381, R-382): every occupant's energy and `L_z` drift, final and max,
-//! through the one wrapper (`kernel::driver::wrapper`) and its monitor (`kernel::driver::monitor`), on dd_integrator §5
+//! through the one loop (`kernel::driver::march`) and its monitor (`kernel::driver::monitor`), on dd_integrator §5
 //! test 2's long bounded orbit and test 7's close-encounter IC, at CPU-f32 (standing in for GPU-f32, as REQ-INT-030
 //! does) and at CPU-f64.
 //!
@@ -25,10 +25,11 @@
 
 use kernel::canon::canonicalise;
 use kernel::decode::Ic;
-use kernel::driver::advance::Advance;
+use kernel::driver::advance::Lent;
 use kernel::driver::cadence::WrapperCadence;
+use kernel::driver::march::{march_with, LoopUniforms, Pair};
 use kernel::driver::nsub_table::{thresholds, NsubConfig};
-use kernel::driver::wrapper::{integrate_with, monitored, WrapperReal, WrapperUniforms};
+use kernel::driver::wrapper::{monitored, WrapperReal, WrapperUniforms};
 use kernel::occupant::euler::Euler;
 use kernel::occupant::kdk::Kdk;
 use kernel::occupant::rk4::Rk4;
@@ -212,10 +213,9 @@ where
     }
 }
 
-/// The integration of the occupant `A` at `R` from `fixture` at its sim key ([`sim_key`]), through the wrapper and
-/// its own cadence, as `kernel::driver::wrapper::integrate` runs it: the stored state, its monitored fields written,
-/// and the cadence it ran with.
-pub fn integrate_fixture<A: Advance, R: WrapperReal>(
+/// The integration of the pair `A` at `R` from `fixture` at its sim key ([`sim_key`]), through the one loop with the
+/// wrapper's own cadence: the stored state, its monitored fields written, and the cadence it ran with.
+pub fn integrate_fixture<A: Pair, R: WrapperReal>(
     fixture: &Fixture,
 ) -> (SimStateBaseOf<R>, WrapperCadence<R>)
 where
@@ -224,12 +224,16 @@ where
     let ic = ic_at::<R>(&fixture.ic);
     let key = sim_key::<R>(fixture.horizon);
     let mut cadence = WrapperCadence::new(&ic.m, &ic.r, &ic.p);
-    let out = monitored(integrate_with::<A, R, _>(&ic, &key, &mut cadence), &cadence);
+    let u = LoopUniforms::defaults(&key);
+    let out = monitored(
+        march_with::<A, R, _>(&ic, &u, Lent(&mut cadence)).0,
+        &cadence,
+    );
     (out, cadence)
 }
 
-/// A run of the occupant `A` at `R` from `fixture`, through the wrapper and its cadence.
-pub fn run<A: Advance, R: WrapperReal + Into<f64>>(fixture: &Fixture) -> Drifts
+/// A run of the pair `A` at `R` from `fixture`, through the one loop and the wrapper's cadence.
+pub fn run<A: Pair, R: WrapperReal + Into<f64>>(fixture: &Fixture) -> Drifts
 where
     f64: AsR<R>,
 {

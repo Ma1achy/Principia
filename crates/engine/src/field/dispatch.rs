@@ -1,14 +1,14 @@
 //! What advances a field's slots: the one switch between where the physics kernel runs.
 //!
-//! **Everything above this is shared.** A field's samples are decoded into [`Slot`]s, each a resumable march that
-//! takes a given number of counted steps per call and goes on from the step after. A [`Dispatch`] advances a batch of
-//! slots by that many steps: [`Lanes`] on the host, a device later. Decode, the records, cancel, progress,
-//! supersampling copies and the one-sample trace belong to the field, and none of them names the dispatch.
+//! **Everything above this is shared.** A field's samples are decoded into [`Slot`]s, each a resumable march on the one
+//! loop that stops at the first landing past a given number of steps per call and goes on from that landing. A
+//! [`Dispatch`] advances a batch of slots by that count: [`Lanes`] on the host, the GPU survey on a device. Decode,
+//! the records, cancel, progress, supersampling copies and the one-sample trace belong to the field, and none of them
+//! names the dispatch.
 //!
-//! **Uniform work.** A call advances every unsettled slot by the same count, wherever that leaves it, never to the next
-//! sync boundary: a lane that has to land on a boundary takes the regularised occupant's landing step and goes on inside
-//! its count ([`record::Journey`]), so no lane runs longer than another for where its boundaries fall. A slot the
-//! dispatch-time label settles (a decode failure, a start inside `r_coll`) is settled at its first call.
+//! **Chunks end at landings**, as the GPU's do: a call runs each unsettled slot to the first landing past its count, so
+//! a lane's work per call is its count and at most one interval more. A slot the dispatch-time label settles (a decode
+//! failure, a start inside `r_coll`) is settled at its first call.
 
 use std::sync::Mutex;
 
@@ -17,7 +17,6 @@ use ledger::constants::DISPATCH_CHUNK_SUBSTEPS;
 use super::record::{NoTap, Sampled, Slot};
 use super::{Cancel, FieldError, Marcher, Outcome, Record};
 use crate::compute::ComputeError;
-use kernel::driver::carried::Carried;
 
 /// The substeps one lane may march in one call, the register's `dispatch_chunk_substeps`: what a device that must
 /// return before its driver's watchdog takes per call.
@@ -127,7 +126,7 @@ impl SlotBuffers {
         cell.descriptor = Some(descriptor);
     }
 
-    /// Asks slot `j`, begun, for the record on each grid point of `rows` ([`Slot::want`]): the next [`Dispatch::advance`]
+    /// Asks slot `j`, begun, for the record on each landing of `rows` ([`Slot::want`]): the next [`Dispatch::advance`]
     /// marches it to them. Rows may be asked again once taken, further on.
     pub fn want(&self, j: usize, rows: &[u32]) -> Result<(), super::record::ColumnRefused> {
         self.cell(j).slot.want(rows)
@@ -142,7 +141,7 @@ impl SlotBuffers {
         self.cell(j).slot.raise_top(to)
     }
 
-    /// The records slot `j` has taken since they were last taken, each with its grid point.
+    /// The records slot `j` has taken since they were last taken, each with its landing.
     pub fn take(&self, j: usize) -> Vec<(u32, Outcome, Record)> {
         let mut cell = self.cell(j);
         let ic = cell.descriptor.expect("a slot with rows has been begun");
@@ -167,7 +166,7 @@ impl SlotBuffers {
             .into_iter()
             .map(|cell| {
                 let Cell { slot, descriptor } = cell.into_inner().expect("a slot's lock");
-                let s: Sampled<Carried<f32>> = slot.finish();
+                let s: Sampled = slot.finish();
                 let record = Record {
                     sim: s.sim,
                     word: s.word,

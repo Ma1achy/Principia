@@ -1,10 +1,10 @@
 //! The Precision ring's four entry points called natively (parity_contract §1; TASK-M3-19): `computeIC` returns a
-//! full-f64 `SimState`, the wrapper's own integration at f64; `computeQuad` returns the quad's samples, each
+//! full-f64 `SimState`, the one loop's march at f64; `computeQuad` returns the quad's samples, each
 //! `computeIC`'s; `stepOnce` takes one `STEP` of any bound stepper, the same step the wrapper's seam takes, of the
 //! occupant's order; `decodeOnly` returns `(m, r, p, ICDescriptor)` from the decode stage's source at f64.
 //!
 //! Pass criteria, fixed before the first run:
-//! - bitwise equality where the property is "the same computation" (the wrapper at f64, the seam's step, the decode
+//! - bitwise equality where the property is "the same computation" (the loop at f64, the seam's step, the decode
 //!   stage at f64, `computeIC` per sample);
 //! - "full f64": at least one position or momentum component of the result is not an f32 value, which a result
 //!   computed at f32 and widened never satisfies;
@@ -18,7 +18,7 @@
 use kernel::chart::Latent;
 use kernel::decode::Ic;
 use kernel::driver::advance::{Advance, AdvanceParams, Cadence};
-use kernel::driver::wrapper::integrate_detecting;
+use kernel::driver::march::{march_detecting, LoopUniforms};
 use kernel::generated::links::Defaults;
 use kernel::occupant::euler::Euler;
 use kernel::occupant::kdk::Kdk;
@@ -83,8 +83,8 @@ fn wider_than_f32(r: &[[f64; 2]; 3], p: &[[f64; 2]; 3]) -> bool {
 
 const UV: [f64; 2] = [0.3, 0.6];
 
-/// The wrapper's own integration at f64 of the f64 decode at `UV`, built here from its parts.
-fn wrapper_at_f64() -> SimState64 {
+/// The one loop's march at f64 of the f64 decode at `UV`, built here from its parts.
+fn loop_at_f64() -> SimState64 {
     let k = key();
     let out = sample_with::<Latent<f32>, Defaults, f64>(&latent(), UV[0], UV[1], None);
     let valid = validate(&SimUniforms {
@@ -94,11 +94,8 @@ fn wrapper_at_f64() -> SimState64 {
     })
     .unwrap();
     assert_eq!(k.horizon.t, T);
-    integrate_detecting::<Rk4, f64>(
-        &out.ic,
-        &valid.wrapper_uniforms_f64(),
-        valid.collision_radius(),
-    )
+    let u = LoopUniforms::defaults(&valid.wrapper_uniforms_f64());
+    march_detecting::<Rk4, f64>(&out.ic, &u, valid.collision_radius(), false, u.landings)
 }
 
 fn check_compute_ic(got: &SimState64) {
@@ -108,8 +105,8 @@ fn check_compute_ic(got: &SimState64) {
     );
     assert_eq!(
         bits(got),
-        bits(&wrapper_at_f64()),
-        "computeIC is not the wrapper's integration at f64, bit for bit"
+        bits(&loop_at_f64()),
+        "computeIC is not the loop's march at f64, bit for bit"
     );
 }
 
