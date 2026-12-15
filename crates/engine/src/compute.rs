@@ -46,6 +46,11 @@ mod division;
 mod hlsl;
 mod sqrt;
 
+pub use hlsl::{
+    compile as dx12_compile, compute_entries, dx12_hlsl, dx12_hlsl_switches_kept,
+    FLAGS as DXC_FLAGS, IEEE as DXC_IEEE, TARGET as DXC_TARGET,
+};
+
 use crate::contract::fast_math::{CompiledModes, FastMath, StageMode};
 use crate::contract::profile::Api;
 

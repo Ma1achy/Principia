@@ -409,6 +409,8 @@ jobs:
       - uses: taiki-e/install-action@c509219cf42fba86913069efd0ade2458c59337b # v2.90.1
         with:
           tool: cargo-nextest@0.9.146
+      - name: Install DXC (Linux), which compiles the compute path's HLSL in an engine kernel test
+        run: bash .github/scripts/install_dxc.sh "$RUNNER_TEMP/dxc" >> "$GITHUB_ENV"
       - name: The kernel's source hash
         id: kernel-src
         run: |
@@ -441,6 +443,13 @@ jobs:
       - name: Golden renders
         if: ${{ !cancelled() && matrix.golden == true }}
         run: cargo xtask golden --all
+      - name: Keep the HLSL DXC compiled
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: hlsl-dxc-${{ strategy.job-index }}
+          path: target/hlsl-dxc
+          if-no-files-found: ignore
 
   gpu-kernel:
     # Passes only when every shard gpu-touch asked for did: all of them when the kernel changed. Skipped only when

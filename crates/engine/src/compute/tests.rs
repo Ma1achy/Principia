@@ -2049,3 +2049,189 @@ validation::negative_control!(
         Ok(moved)
     })
 );
+
+/// Switches of every shape the DX12 path's chaining meets: rust-gpu's, a `u32` selector over `0..=7` setting two bools;
+/// an `i32` selector with grouped values and `default` grouped in the middle of the list; a switch nested in a case; a
+/// `continue` in a case; a case body ending in `break`; and one a `break` inside an `if` leaves, which stays a switch.
+/// Each of the 64 invocations runs them on its own selector, `i − 8`, and writes one word.
+const SWITCHES: &str = r"
+@group(0) @binding(0) var<storage, read_write> out: array<u32, 64>;
+fn phis(s: u32) -> u32 {
+    var a: bool;
+    var b: bool;
+    switch s {
+        case 0u: { a = true; b = false; }
+        case 1u: { a = true; b = false; }
+        case 2u: { a = true; b = false; }
+        case 3u: { a = false; b = true; }
+        case 4u: { a = false; b = false; }
+        case 5u: { a = true; b = false; }
+        case 6u: { a = false; b = true; }
+        case 7u: { a = true; b = false; }
+        default: { a = false; b = false; }
+    }
+    return select(0u, 1u, a) | select(0u, 2u, b);
+}
+fn grouped(s: i32) -> u32 {
+    var r = 0u;
+    switch s {
+        case -3, 1, 2: { r = 10u; }
+        case 5, default: { r = 20u; }
+        case 3: {
+            switch s - 3 {
+                case 0: { r = 31u; }
+                default: { r = 32u; }
+            }
+        }
+        case 7: { r = 70u; break; }
+        case 9: { r = 90u; }
+    }
+    return r;
+}
+fn looped(s: i32) -> u32 {
+    var r = 0u;
+    for (var k = 0; k < 4; k++) {
+        switch (s + k) & 3 {
+            case 0: { continue; }
+            case 1: { r += 1u; }
+            default: { r += 100u; }
+        }
+        r += 1000u;
+    }
+    switch s {
+        case 2: {
+            if (r > 0u) { break; }
+            r = 7u;
+        }
+        default: { r += 5u; }
+    }
+    return r;
+}
+@compute @workgroup_size(64)
+fn cases(@builtin(local_invocation_index) i: u32) {
+    let s = i32(i) - 8;
+    out[i] = phis(bitcast<u32>(s)) | (grouped(s) << 4u) | (looped(s) << 12u);
+}
+";
+
+/// The DX12 path's HLSL of [`SWITCHES`] holds no `switch` but the one a `break` leaves: rust-gpu's shape, which DXC
+/// before 1.10 makes a bitmap it then refuses, is an `if` chain.
+fn check_switches_chained(translate: TranslateHlsl) {
+    let (hlsl, _) = translate(SWITCHES, "cases").expect("SWITCHES is not translated");
+    let switches = hlsl.matches("switch(").count();
+    assert_eq!(
+        switches, 1,
+        "the HLSL holds {switches} switches, not the one a break leaves:\n{hlsl}"
+    );
+}
+
+#[test]
+fn compute_entry_hlsl_switches_chained() {
+    check_switches_chained(translate_hlsl);
+}
+
+validation::negative_control!(
+    compute_entry_hlsl_switches_chained,
+    "the HLSL with the switches kept",
+    expected = "switches, not the one a break leaves",
+    check_switches_chained(hlsl::dx12_hlsl_switches_kept)
+);
+
+/// `module`'s `cases`, written back out as WGSL, built through the entry point under `setting` and dispatched on the
+/// run's GPU: its 64 words.
+fn dispatch_module(
+    h: &validation::gpu::GpuHarness,
+    module: &naga::Module,
+    info: &naga::valid::ModuleInfo,
+    setting: FastMath,
+) -> Vec<u32> {
+    use wgpu::util::DeviceExt;
+    let wgsl = naga::back::wgsl::write_string(module, info, naga::back::wgsl::WriterFlags::empty())
+        .unwrap_or_else(|e| panic!("the chained module as WGSL: {e}"));
+    let device = h.device();
+    let shader = ComputeShader {
+        label: "cases",
+        wgsl: &wgsl,
+        entry: "cases",
+    };
+    let kernel = pipeline(device, &shader, setting).unwrap_or_else(|e| panic!("{e}"));
+    let out = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: None,
+        contents: &[0u8; 256],
+        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+    });
+    let bindings = kernel
+        .bind(device, &[&[&out]])
+        .unwrap_or_else(|e| panic!("{e}"));
+    dispatch(h, &kernel, &bindings, &out)
+}
+
+/// Whether the chaining keeps fall-through groups, or a control's rewrite that doesn't.
+type Chain = fn(&naga::Module) -> Result<(naga::Module, naga::valid::ModuleInfo), ComputeError>;
+
+/// [`SWITCHES`]'s word at selector `s`, as its WGSL reads.
+fn switches_word(s: i32) -> u32 {
+    let phis = match s as u32 {
+        0 | 1 | 2 | 5 | 7 => 1,
+        3 | 6 => 2,
+        _ => 0,
+    };
+    let grouped = match s {
+        -3 | 1 | 2 => 10,
+        3 => 31,
+        7 => 70,
+        9 => 90,
+        _ => 20,
+    };
+    let mut looped = 0u32;
+    for k in 0..4 {
+        match (s + k) & 3 {
+            0 => continue,
+            1 => looped += 1,
+            _ => looped += 100,
+        }
+        looped += 1000;
+    }
+    if s != 2 {
+        looped += 5;
+    }
+    phis | (grouped << 4) | (looped << 12)
+}
+
+/// [`SWITCHES`] with its switches chained by `chain` runs on the run's GPU, under both settings, to the words the WGSL
+/// gives at every selector from −8 to 55: the `if` chain takes the branch the switch takes. The words are compared
+/// with the WGSL's as read by hand ([`switches_word`]), not with the module as parsed run on the GPU: wgpu's own DX12
+/// compile of that may be a DXC that refuses its bool switch.
+fn check_switches_dispatch(chain: Chain) {
+    let parsed = naga::front::wgsl::parse_str(SWITCHES).expect("SWITCHES parses");
+    let (chained, info) = chain(&parsed).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(
+        hlsl::switches::count(&chained),
+        1,
+        "the chained module keeps switches other than the one a break leaves"
+    );
+    let h = validation::gpu::GpuHarness::new().unwrap_or_else(|e| panic!("{e}"));
+    for setting in [FastMath::Off, FastMath::On] {
+        let got = dispatch_module(&h, &chained, &info, setting);
+        for (i, g) in got.iter().enumerate() {
+            let s = i32::try_from(i).expect("in range") - 8;
+            let w = switches_word(s);
+            assert_eq!(
+                *g, w,
+                "setting {setting:?}, selector {s}: the chained module writes {g:#x}, the switch {w:#x}"
+            );
+        }
+    }
+}
+
+#[test]
+fn compute_entry_switches_chained_dispatch() {
+    check_switches_dispatch(hlsl::switches::chain_with_groups);
+}
+
+validation::negative_control!(
+    compute_entry_switches_chained_dispatch,
+    "each case its own group, a fall-through case testing its value for its own empty body",
+    expected = "the chained module writes",
+    check_switches_dispatch(|m| hlsl::switches::chain_with(m, false))
+);

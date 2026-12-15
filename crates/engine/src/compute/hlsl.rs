@@ -16,10 +16,43 @@ use naga::back::hlsl;
 
 use super::{error, Binding, ComputeError, Interface};
 
+pub(super) mod switches;
+
 /// The compile target of a compute entry point: DXC's first shader model, the lowest it compiles for, so that no
 /// driver is asked for more than it needs.
-#[cfg_attr(not(all(windows, feature = "dx12")), allow(dead_code))]
 pub const TARGET: &str = "cs_6_0";
+
+/// DXC's flags besides the entry point and target, in the order [`compile`] passes them: naga's HLSL is not written for
+/// HLSL 2021, so 2018; a warning is not a failure, the status is (wgpu's own compile fails on any message); language
+/// strictness (`-Ges`). [`IEEE`] follows when IEEE strictness is on.
+pub const FLAGS: [&str; 4] = ["-HV", "2018", "-no-warnings", "-Ges"];
+
+/// DXC's IEEE strictness flag, which [`compile`] passes.
+pub const IEEE: &str = "-Gis";
+
+/// The compute entry points of the WGSL module `wgsl`, by name, in the module's order.
+pub fn compute_entries(wgsl: &str) -> Result<Vec<String>, ComputeError> {
+    let module = naga::front::wgsl::parse_str(wgsl).map_err(|e| error(e.emit_to_string(wgsl)))?;
+    Ok(module
+        .entry_points
+        .iter()
+        .filter(|ep| ep.stage == naga::ShaderStage::Compute)
+        .map(|ep| ep.name.clone())
+        .collect())
+}
+
+/// The HLSL the DX12 path with the setting off hands DXC for `entry` of the WGSL module `wgsl`, and the entry point's
+/// name in it: what [`compile`] compiles, so a test can compile it with any DXC.
+pub fn dx12_hlsl(wgsl: &str, entry: &str) -> Result<(String, String), ComputeError> {
+    let (module, info, iface) = super::interface(wgsl, entry)?;
+    hlsl_source(&module, &info, entry, &iface)
+}
+
+/// [`dx12_hlsl`] with the module's switches left as switches, not made `if` chains: a control's translation.
+pub fn dx12_hlsl_switches_kept(wgsl: &str, entry: &str) -> Result<(String, String), ComputeError> {
+    let (module, info, iface) = super::interface(wgsl, entry)?;
+    translate(&module, &info, entry, &iface, false)
+}
 
 /// The HLSL register class a buffer binding lives in, as wgpu's DX12 layout assigns it: uniform buffers are constant
 /// buffer views, read-only storage is a shader resource view, read-write storage an unordered access view.
@@ -66,13 +99,27 @@ pub(super) fn register_map(bindings: &[Binding]) -> hlsl::BindingMap {
 
 /// `module`'s entry point `entry` as HLSL for [`TARGET`], its buffers at [`register_map`]'s registers, and the
 /// entry point's name in it. A runtime-sized buffer's length is read in the shader (`GetDimensions`), so no sizes
-/// buffer is bound.
+/// buffer is bound. Its switches are `if` chains ([`switches`]) and its continuing blocks pinned.
 pub(super) fn hlsl_source(
     module: &naga::Module,
     info: &naga::valid::ModuleInfo,
     entry: &str,
     iface: &Interface,
 ) -> Result<(String, String), ComputeError> {
+    translate(module, info, entry, iface, true)
+}
+
+/// [`hlsl_source`], its switches made `if` chains only with `chain`.
+fn translate(
+    module: &naga::Module,
+    info: &naga::valid::ModuleInfo,
+    entry: &str,
+    iface: &Interface,
+    chain: bool,
+) -> Result<(String, String), ComputeError> {
+    // Before the pinning, which then pins the chains' reads like any others.
+    let chained = chain.then(|| switches::chain(module)).transpose()?;
+    let (module, info) = chained.as_ref().map_or((module, info), |(m, i)| (m, i));
     let (module, info) = super::continuing::pin(module, info)?;
     let options = hlsl::Options {
         shader_model: hlsl::ShaderModel::V6_0,
@@ -214,7 +261,7 @@ fn compiler() -> Result<windows::Win32::Graphics::Direct3D::Dxc::IDxcCompiler3, 
 
 /// `source`'s entry point `entry` compiled for [`TARGET`] with IEEE strictness, as signed DXIL.
 #[cfg(all(windows, feature = "dx12"))]
-pub(super) fn compile(source: &str, entry: &str) -> Result<Vec<u8>, ComputeError> {
+pub fn compile(source: &str, entry: &str) -> Result<Vec<u8>, ComputeError> {
     compile_with(source, entry, true)
 }
 
@@ -222,36 +269,25 @@ pub(super) fn compile(source: &str, entry: &str) -> Result<Vec<u8>, ComputeError
 /// the shipped call.
 #[cfg(all(windows, feature = "dx12"))]
 pub(super) fn compile_with(source: &str, entry: &str, ieee: bool) -> Result<Vec<u8>, ComputeError> {
-    use windows::core::{w, PCWSTR};
+    use windows::core::PCWSTR;
     use windows::Win32::Graphics::Direct3D::Dxc::{
-        DxcBuffer, IDxcBlob, IDxcBlobUtf8, IDxcResult, DXC_ARG_ENABLE_STRICTNESS,
-        DXC_ARG_IEEE_STRICTNESS, DXC_CP_UTF8, DXC_OUT_ERRORS, DXC_OUT_OBJECT,
+        DxcBuffer, IDxcBlob, IDxcBlobUtf8, IDxcResult, DXC_CP_UTF8, DXC_OUT_ERRORS, DXC_OUT_OBJECT,
     };
 
     let compiler = compiler()?;
-    let wide = |s: &str| -> Vec<u16> { s.encode_utf16().chain([0]).collect() };
-    let (entry_w, target_w) = (wide(entry), wide(TARGET));
-    let mut args: Vec<PCWSTR> = vec![
-        w!("-E"),
-        PCWSTR(entry_w.as_ptr()),
-        w!("-T"),
-        PCWSTR(target_w.as_ptr()),
-        // naga's HLSL is not written for HLSL 2021.
-        w!("-HV"),
-        w!("2018"),
-        // A warning is not a failure; the status below is. wgpu's own compile fails on any message.
-        w!("-no-warnings"),
-        DXC_ARG_ENABLE_STRICTNESS,
-    ];
-    if ieee {
-        args.push(DXC_ARG_IEEE_STRICTNESS);
-    }
+    let wide: Vec<Vec<u16>> = ["-E", entry, "-T", TARGET]
+        .into_iter()
+        .chain(FLAGS)
+        .chain(ieee.then_some(IEEE))
+        .map(|s| s.encode_utf16().chain([0]).collect())
+        .collect();
+    let args: Vec<PCWSTR> = wide.iter().map(|w| PCWSTR(w.as_ptr())).collect();
     let buffer = DxcBuffer {
         Ptr: source.as_ptr().cast(),
         Size: source.len(),
         Encoding: DXC_CP_UTF8.0,
     };
-    // SAFETY: `buffer` and every argument string are alive for the call, which reads `source.len()` bytes.
+    // SAFETY: `buffer` and every argument string (`wide`) are alive for the call, which reads `source.len()` bytes.
     let result: IDxcResult = unsafe { compiler.Compile(&raw const buffer, Some(&args), None) }
         .map_err(|e| error(format!("DXC compile of `{entry}`: {e}")))?;
     let messages = || {
@@ -314,7 +350,7 @@ pub(super) fn disassemble(bytecode: &[u8]) -> Result<String, ComputeError> {
 
 /// Without the feature, or off Windows, there is no DX12 backend to compile for.
 #[cfg(not(all(windows, feature = "dx12")))]
-pub(super) fn compile(_source: &str, _entry: &str) -> Result<Vec<u8>, ComputeError> {
+pub fn compile(_source: &str, _entry: &str) -> Result<Vec<u8>, ComputeError> {
     Err(error(
         "DX12 compute compilation needs Windows and the `dx12` feature",
     ))
