@@ -16,14 +16,14 @@
 //! difference between the field's march and the survey's, and it marches the ten samples slowest on the CPU as one quad
 //! on the GPU first. It writes `<view>_check_128.txt` and both pictures. A measurement: it reports and never fails.
 //!
-//! `gpu_field_render probe T K_STOP whole|chunked|chunk:W` marches one quad of figure-eights under the horizon `T` to
-//! landing `K_STOP` and times it against the CPU: whole, by the chunked march, or by the chunked march at `W` steps a
-//! round with lane 0's slot and mark printed between rounds.
+//! `gpu_field_render probe T K_STOP chunked|chunk:W` marches one quad of figure-eights under the horizon `T` to
+//! landing `K_STOP` and times it against the CPU: by the chunked march, or by the chunked march at `W` steps a round
+//! (at most `CHUNK_SUBSTEPS`) with lane 0's slot and mark printed between rounds.
 //!
 //! `gpu_field_render frames VIEW N SPAN I,I,...` marches one `N × N` field of `VIEW` (`latent`, `free_fall` or `eight`,
 //! every sample the figure-eight) from `t = 0` as frames, one round of at most `I` intervals each, for each `I`, over
 //! the first `SPAN` landings ([`frames`]). Above 256 the field is surveys of 256 × 256, each a round a frame. Two
-//! experiments march every record `SPAN` landings whole: `frames VIEW N SPAN tiles`, the same lanes in tiles of 64², 128²
+//! experiments march every record towards landing `SPAN` in the register's chunk: `frames VIEW N SPAN tiles`, the same lanes in tiles of 64², 128²
 //! and 256² slots ([`tiles`]); `frames VIEW N SPAN stripped`, the stripped Heggie × RK4 entry against the full one and
 //! the CPU's full march of the same lanes, in steps a second ([`stripped`]).
 //!
@@ -154,7 +154,7 @@ impl Gpu {
 }
 
 /// One quad of figure-eights under the horizon `t`, stopped at `k_stop`, timed against the survey's march on the CPU.
-/// `how` is `whole` (the one long dispatch), `chunked` (the chunked march at [`CHUNK_SUBSTEPS`]) or `chunk:W` (the
+/// `how` is `chunked` (the chunked march at [`CHUNK_SUBSTEPS`]) or `chunk:W` (the
 /// chunked march at `W` substeps a round, lane 0's slot and carried state printed after the first rounds and from round 120, stopped after 130).
 fn probe(gpu: &Gpu, t: f64, k_stop: u32, how: &str) {
     let key = engine::first_slice::uniforms(t).expect("a march key");
@@ -182,19 +182,11 @@ fn probe(gpu: &Gpu, t: f64, k_stop: u32, how: &str) {
     };
     let gpu_class = match how {
         "chunked" => class(march_gpu(gpu, &key, &slots, "probe", true)[0]),
-        "whole" => {
-            let survey =
-                Survey::new(device, &FlatGrid::new(0), &key, 0, &slots, false).expect("the survey");
-            survey
-                .run(device, queue, &gpu.pipelines)
-                .expect("the one dispatch");
-            lane0(&survey.states(device, queue).expect("the readback"))
-        }
         _ => {
             let work: u32 = how
                 .strip_prefix("chunk:")
                 .and_then(|w| w.parse().ok())
-                .expect("whole, chunked or chunk:W");
+                .expect("chunked or chunk:W");
             let survey =
                 Survey::new(device, &FlatGrid::new(0), &key, 0, &slots, false).expect("the survey");
             survey
@@ -770,9 +762,15 @@ fn frames(gpu: &Gpu, view: &str, n: usize, span: u32, bounds: &[u32]) {
     }
 }
 
-/// `survey` marched whole by `kernel` where given, else by its pair's entry, over every slot in one round: the wall time
-/// in seconds, from the uniform's write to the live total read back.
-fn whole_round(gpu: &Gpu, survey: &Survey, kernel: Option<&engine::compute::ComputeKernel>) -> f64 {
+/// `survey` marched by `kernel` where given, else by its pair's entry, over every slot each round in rounds of the
+/// register's chunk, to its end where `whole`, else one round: the wall time in seconds, from the first uniform write to
+/// the last live total read back.
+fn timed_march(
+    gpu: &Gpu,
+    survey: &Survey,
+    kernel: Option<&engine::compute::ComputeKernel>,
+    whole: bool,
+) -> f64 {
     let (device, queue) = (gpu.h.device(), gpu.h.queue());
     let start = Instant::now();
     survey
@@ -780,17 +778,17 @@ fn whole_round(gpu: &Gpu, survey: &Survey, kernel: Option<&engine::compute::Comp
             device,
             queue,
             &gpu.pipelines,
-            Chunk::WHOLE,
+            Chunk::MARCH,
             &Index::Every,
             kernel,
-            |_, _| false,
+            |_, _| whole,
         )
-        .expect("the round");
+        .expect("the march");
     start.elapsed().as_secs_f64()
 }
 
-/// The same `n × n` lanes, every record stopped at landing `span`, marched whole in tiles of 64², 128² and 256² slots
-/// (each tile one dispatch, the tiles one after another): three frames each, alternating, and whether every tile size
+/// The same `n × n` lanes, every record stopped at landing `span`, marched in the register's chunk in tiles of 64², 128² and
+/// 256² slots (each tile a dispatch a round, the tiles one after another): three frames each, alternating, and whether every tile size
 /// leaves the same slots.
 fn tiles(gpu: &Gpu, view: &str, n: usize, span: u32) {
     let (key, slots) = frame_records(view, n, Some(span));
@@ -810,14 +808,14 @@ fn tiles(gpu: &Gpu, view: &str, n: usize, span: u32) {
     for (k, &side) in sizes.iter().enumerate() {
         let s =
             Survey::tiled(device, &grid, &key, 0, &slots, false, side * side).expect("a survey");
-        whole_round(gpu, &s, None);
+        timed_march(gpu, &s, None, true);
         words[k] = s.states(device, queue).expect("the readback");
     }
     for _ in 0..3 {
         for (k, &side) in sizes.iter().enumerate() {
             let s = Survey::tiled(device, &grid, &key, 0, &slots, false, side * side)
                 .expect("a survey");
-            times[k].push(whole_round(gpu, &s, None));
+            times[k].push(timed_march(gpu, &s, None, true));
         }
     }
     for (k, &side) in sizes.iter().enumerate() {
@@ -832,9 +830,11 @@ fn tiles(gpu: &Gpu, view: &str, n: usize, span: u32) {
     println!("slots identical across tile sizes: {same}");
 }
 
-/// The stripped Heggie × RK4 entry against the full one on the same `n × n` lanes, every record marched whole to
-/// landing `span`: three frames each, in accepted steps a second (the slots' `total_substeps` over the wall time), and the
-/// CPU's full march of the same lanes by the survey's own kernel function, every core, in the same unit.
+/// The stripped Heggie × RK4 entry against the full one on the same `n × n` lanes, every record stopped at landing `span`,
+/// one round of the register's chunk from `t = 0` each: three frames each, in accepted steps a second (the slots'
+/// `total_substeps` over the wall time), and the CPU's full march of the same lanes by the survey's own kernel function,
+/// every core, in the same unit. Don't march the stripped entry to its end: it writes no mark, so a later round starts
+/// again from the record and its slots never settle.
 fn stripped(gpu: &Gpu, view: &str, n: usize, span: u32) {
     let (key, slots) = frame_records(view, n, Some(span));
     let grid = grid_of(n * n);
@@ -859,12 +859,12 @@ fn stripped(gpu: &Gpu, view: &str, n: usize, span: u32) {
     };
     let arm = |k: Option<&engine::compute::ComputeKernel>| -> (Vec<f64>, u64) {
         let warm = Survey::new(device, &grid, &key, 0, &slots, false).expect("a survey");
-        whole_round(gpu, &warm, k);
+        timed_march(gpu, &warm, k, false);
         let mut times = Vec::new();
         let mut total = 0;
         for _ in 0..3 {
             let s = Survey::new(device, &grid, &key, 0, &slots, false).expect("a survey");
-            times.push(whole_round(gpu, &s, k));
+            times.push(timed_march(gpu, &s, k, false));
             total = steps(&s.states(device, queue).expect("the readback"));
         }
         (times, total)
@@ -918,7 +918,7 @@ fn main() {
         }
     }
     if which == "probe" {
-        let arg = |k: usize| args.get(k).expect("probe T K_STOP whole|chunked|chunk:W");
+        let arg = |k: usize| args.get(k).expect("probe T K_STOP chunked|chunk:W");
         probe(
             &Gpu::open(),
             arg(1).parse().expect("T"),

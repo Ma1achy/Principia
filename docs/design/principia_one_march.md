@@ -209,8 +209,8 @@ that is not rare, `θ̃` moves per step too.
   switch.
 - `Resume`, `advance_work`, `march_on_work`, and `Column::poll(work)` with a finite work bound.
 - The duplicated fresh and resumed arms of `survey_chunk`.
-- The separate `survey`, `survey_word` and `survey_chunk` entries: each module has one entry, and "whole" is the
-  unbounded chunk.
+- The separate `survey`, `survey_word` and `survey_chunk` entries: each module has one entry, and a whole march is
+  rounds of chunks, none past `dispatch_chunk_substeps` of work: an unbounded dispatch trips a driver's watchdog.
 - The `integrate*` entry points of the wrapper and `benettin.rs`, which collapse to the loop and one entry per use.
 - The three inlined `regularised_step` call sites per interval in Heggie: the landing has one step call site.
 

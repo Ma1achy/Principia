@@ -1131,6 +1131,7 @@ mod survey_variants_gpu {
             .prepare(h.device(), &wanted)
             .unwrap_or_else(|e| panic!("{e}"));
         for v in wanted.iter().copied() {
+            check_one_dispatch(v, &slots, &key);
             let (states, shadows) = gpu(&h, &mut pipes, v, &slots, &key, params());
             check_tier_n(&states, &cpu(v, &slots, &key, &u), &slots, 0);
             if v.ftle {
@@ -1209,6 +1210,8 @@ mod survey_variants_gpu {
         let (whole, _) = bench(1.0);
         let last = at_last_landing(&whole, &key);
         for (o, off) in pairs {
+            check_one_dispatch(o, &last, &key);
+            check_one_dispatch(off, &last, &key);
             let (a, _) = gpu(&h, &mut pipes, o, &slots, &key, params());
             let (b, _) = gpu(&h, &mut pipes, off, &slots, &key, params());
             check_shadow_changes_nothing(&a, &b, slots.len());
@@ -1598,6 +1601,58 @@ mod survey_variants_gpu {
                 .find(|&v| horizon_stop(v).is_some())
                 .expect("a pair whose horizon run is cut");
             check_within_budget(v, None);
+        }
+    );
+
+    /// Panics unless `variant`'s march of `slots` takes at most [`DISPATCH_BUDGET`] substeps on every slot: the bound a
+    /// test that dispatches `slots` once, unchunked, is held to. The cost is the CPU lane's `total_substeps`.
+    fn check_one_dispatch(variant: SurveyVariant, slots: &Slots, key: &MarchKey) {
+        let u = survey_uniforms(key, slots.len() as u32).unwrap_or_else(|e| panic!("{e}"));
+        let states = cpu(variant, slots, key, &u);
+        let work = (0..slots.len())
+            .map(|i| load_state(&states, i * state_words()).total_substeps)
+            .max()
+            .unwrap_or(0);
+        eprintln!(
+            "{:?} (shadow {}): one dispatch, at most {work} substeps a thread",
+            variant.integrator, variant.ftle
+        );
+        assert!(
+            work <= DISPATCH_BUDGET,
+            "{:?} (shadow {}): one dispatch takes {work} substeps a thread, over the dispatch budget of \
+             {DISPATCH_BUDGET}",
+            variant.integrator,
+            variant.ftle
+        );
+    }
+
+    /// The single dispatches of the `none` pairs' and the shadow tests (`survey_variants_gpu`,
+    /// `survey_variants_gpu_shadow_changes_nothing`) take at most [`DISPATCH_BUDGET`] substeps a thread.
+    /// Criterion, fixed before the run: every variant those tests dispatch, on their records (the bench quad to `T = 1`,
+    /// its own stops and stopped at the last landing), on the CPU lane.
+    #[test]
+    fn survey_variants_single_dispatch_budget() {
+        let (slots, key) = bench(1.0);
+        let last = at_last_landing(&slots, &key);
+        for v in unregularised() {
+            check_one_dispatch(v, &slots, &key);
+        }
+        for v in SurveyVariant::all().into_iter().filter(|v| v.ftle) {
+            let off = SurveyVariant::new(v.integrator, false).expect("compiled");
+            check_one_dispatch(v, &last, &key);
+            check_one_dispatch(off, &last, &key);
+        }
+    }
+
+    negative_control!(
+        survey_variants_single_dispatch_budget,
+        "the bench quad's default-pair march to T = 60 in one dispatch",
+        expected = "over the dispatch budget",
+        {
+            let (slots, key) = bench(60.0);
+            let v = SurveyVariant::new(engine::contract::sim_config::Integrator::default(), false)
+                .expect("compiled");
+            check_one_dispatch(v, &at_last_landing(&slots, &key), &key);
         }
     );
 

@@ -1746,3 +1746,263 @@ negative_control!(
     expected = "top-bottom: sample",
     check_top_bottom([1.0; 3], 0.01)
 );
+
+mod dispatch_bound {
+    //! Every chunk is bounded, and the survey's march never dispatches more than a bounded chunk's work
+    //! (`engine::flat_grid::Chunk`, `Survey::march`): a dispatch that runs for seconds trips a driver's watchdog, which
+    //! loses the device in every process on the card. The rounds are the CPU arm's (`engine::flat_grid::cpu_rounds`),
+    //! the pair entry's own lane under the uniform `Survey::rounds` writes, so no device is needed.
+    //!
+    //! **The criteria, fixed before the first run.**
+    //! - A chunk over [`CHUNK_SUBSTEPS`] is refused (`Chunk::work` at the bound and one past it, and at `u32::MAX`),
+    //!   and every chunk built, the register's and those of 1 to `u32::MAX` intervals, has a work bound of at most
+    //!   [`CHUNK_SUBSTEPS`].
+    //! - In the register's chunk ([`Chunk::MARCH`]), for every pair with a lane, every slot's accepted steps in every
+    //!   round are at most `2 · CHUNK_SUBSTEPS`: the march tests the bound before each interval, so it starts its last
+    //!   interval below the bound, and an interval takes at most the register's cap and one step. Accepted steps count
+    //!   no retakes, so they are at most the round's work. The default pair's march takes more than one round, so the
+    //!   bound is reached.
+    //! - For every pair with a lane, the march in the register's chunk leaves the `SimState` slots, the marks and the
+    //!   words the unbounded march leaves, word for word (the word marched); the default pair's takes more than one
+    //!   round.
+    //!
+    //! **Controls.** A constructor that lets a chunk over the bound through fails the first. The march in the unbounded
+    //! chunk fails the second: it takes every slot's whole march in one round. The default pair's chunks re-registering
+    //! at each round fail the third.
+
+    use engine::contract::sim_config::{Integrator, Regularisation, Stepper};
+    use engine::field::CHUNK_SUBSTEPS;
+    use engine::first_slice::{narrow, uniforms};
+    use engine::flat_grid::{cpu_rounds, survey_uniforms, Chunk, CpuSurvey, Slots};
+    use engine::variants::plain_lane;
+    use kernel::decode::Ic;
+    use kernel::stage::survey::{load_state, state_words, SurveyUniforms};
+    use validation::negative_control;
+
+    /// The horizon of the bound's fixtures: long enough that the hierarchical triple's tight binary takes several
+    /// chunks.
+    const T: f64 = 60.0;
+
+    /// Panics unless `make` refuses a chunk over the bound and builds one at it, and every chunk built holds the bound.
+    fn check_refused(make: fn(u32) -> Result<Chunk, engine::compute::ComputeError>) {
+        for over in [CHUNK_SUBSTEPS + 1, u32::MAX] {
+            assert!(
+                make(over).is_err(),
+                "a chunk of {over} substeps, over the bound of {CHUNK_SUBSTEPS}, was built"
+            );
+        }
+        let at = make(CHUNK_SUBSTEPS).unwrap_or_else(|e| panic!("{e}"));
+        let built = [
+            at,
+            Chunk::MARCH,
+            Chunk::intervals(1),
+            Chunk::intervals(u32::MAX),
+        ];
+        for c in built {
+            assert!(
+                c.work_bound() <= CHUNK_SUBSTEPS,
+                "{c:?}: a work bound over {CHUNK_SUBSTEPS}"
+            );
+        }
+    }
+
+    #[test]
+    fn chunk_over_the_bound_refused() {
+        check_refused(Chunk::work);
+    }
+
+    negative_control!(
+        chunk_over_the_bound_refused,
+        "a constructor that builds a chunk over the bound by clamping it",
+        expected = "over the bound of",
+        check_refused(|w| Chunk::work(w.min(CHUNK_SUBSTEPS)))
+    );
+
+    /// A hierarchical triple: a tight equal-mass binary, period about 0.6, with a light body far out.
+    fn hierarchy() -> Ic<f64> {
+        let m: [f64; 3] = [0.45, 0.45, 0.1];
+        let a: f64 = 0.2;
+        let v = ((m[0] + m[1]) / a).sqrt();
+        let mut ic = Ic {
+            m,
+            r: [[-a / 2.0, 0.0], [a / 2.0, 0.0], [3.0, 0.0]],
+            p: [[0.0, -m[0] * v / 2.0], [0.0, m[1] * v / 2.0], [0.0, 0.0]],
+        };
+        let total: f64 = m.iter().sum();
+        let com = [0, 1].map(|k| (0..3).map(|j| m[j] * ic.r[j][k]).sum::<f64>() / total);
+        for r in &mut ic.r {
+            r[0] -= com[0];
+            r[1] -= com[1];
+        }
+        kernel::canon::canonicalise(&ic).ic
+    }
+
+    /// The hierarchical triple and the figure-eight to `T`, a slot each, and their uniform.
+    fn fixtures() -> (
+        Slots,
+        SurveyUniforms,
+        kernel::driver::substep::NsubThresholds,
+    ) {
+        let key = uniforms(T).expect("the march key");
+        let ics = [
+            narrow(&hierarchy()),
+            narrow(&validation::drift::figure_eight().ic),
+        ];
+        let mut slots = Slots::with_capacity(ics.len());
+        for ic in &ics {
+            slots.push(ic, None, key.radius, u32::MAX);
+        }
+        let u = survey_uniforms(&key, slots.len() as u32).expect("uniform");
+        (slots, u, key.loop_values.thresholds)
+    }
+
+    /// Every pair with a lane, the default first.
+    fn pairs() -> Vec<Integrator> {
+        let mut all = vec![Integrator::default()];
+        for regularisation in Regularisation::ALL {
+            for stepper in Stepper::ALL {
+                let i = Integrator {
+                    regularisation,
+                    stepper,
+                };
+                if i != Integrator::default() && plain_lane(i).is_some() {
+                    all.push(i);
+                }
+            }
+        }
+        all
+    }
+
+    /// `pair`'s march of the fixtures, the word marched, in rounds of `chunk_of(u)`, `fault` run between rounds: where
+    /// `held`, panics unless every slot's accepted steps in every round are at most `2 · CHUNK_SUBSTEPS`. Returns what
+    /// the march left and the rounds it took.
+    fn march(
+        pair: Integrator,
+        chunk_of: fn(SurveyUniforms) -> SurveyUniforms,
+        held: bool,
+        fault: fn(&mut CpuSurvey),
+    ) -> (CpuSurvey, u32) {
+        let (slots, u, th) = fixtures();
+        let lane = plain_lane(pair).expect("a lane");
+        let n = slots.len();
+        let mut before = vec![0u32; n];
+        let mut worst = 0;
+        let mut check = |round: u32, states: &[u32]| {
+            for (s, last) in before.iter_mut().enumerate() {
+                let st = load_state(states, s * state_words());
+                let taken = st.total_substeps - *last;
+                *last = st.total_substeps;
+                worst = worst.max(taken);
+                // Twice the bound, not the bound: the march tests the bound before each interval, and one interval
+                // can take the cap, `CHUNK_SUBSTEPS`, plus one step.
+                assert!(
+                    !held || taken <= 2 * CHUNK_SUBSTEPS,
+                    "{pair:?} round {round}, slot {s}: {taken} accepted steps in one dispatch, over twice the bound of \
+                     {CHUNK_SUBSTEPS}"
+                );
+            }
+        };
+        let (b, rounds) = cpu_rounds(
+            lane,
+            &chunk_of(u.marching_words(true)),
+            &th,
+            &slots,
+            |round, b| {
+                check(round, &b.states);
+                fault(b);
+                true
+            },
+        );
+        check(rounds, &b.states);
+        let totals: Vec<u32> = (0..n)
+            .map(|s| load_state(&b.states, s * state_words()).total_substeps)
+            .collect();
+        eprintln!(
+            "{pair:?}: {rounds} rounds, the most accepted steps of a slot in one round {worst}, totals {totals:?}"
+        );
+        (b, rounds)
+    }
+
+    /// The register's chunk.
+    fn production(u: SurveyUniforms) -> SurveyUniforms {
+        Chunk::MARCH.applied_to(u)
+    }
+
+    /// The unbounded chunk: the CPU reference only, never a dispatch.
+    fn unbounded(u: SurveyUniforms) -> SurveyUniforms {
+        u.chunked(u32::MAX, u32::MAX)
+    }
+
+    /// Every pair's march in the register's chunk holds the bound in every round; the default pair's takes more than
+    /// one round.
+    fn check_bound(chunk_of: fn(SurveyUniforms) -> SurveyUniforms) {
+        for pair in pairs() {
+            let (_, rounds) = march(pair, chunk_of, true, |_| {});
+            if pair == Integrator::default() {
+                assert!(
+                    rounds > 1,
+                    "the default pair's march took one round: the bound was never reached"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn survey_march_dispatch_within_the_bound() {
+        check_bound(production);
+    }
+
+    negative_control!(
+        survey_march_dispatch_within_the_bound,
+        "the march in the unbounded chunk",
+        expected = "over twice the bound",
+        check_bound(unbounded)
+    );
+
+    /// Every slot's carried state cleared to unregistered, as a chunk that re-registers would start.
+    #[cfg(feature = "controls")]
+    fn reregister(b: &mut CpuSurvey) {
+        use kernel::stage::survey::{load_mark, mark_words, store_mark};
+        for s in 0..b.marks.len() / mark_words() {
+            let mut m = load_mark(&b.marks, s * mark_words());
+            m.carried = kernel::driver::carried::Carried::unregistered();
+            store_mark(&mut b.marks, s * mark_words(), &m);
+        }
+    }
+
+    /// `pairs`' marches in the register's chunk, `fault` run between rounds, against the unbounded march: panics unless
+    /// the `SimState` slots, the marks and the words are equal, word for word, and the chunked march took more than one
+    /// round.
+    fn check_words(pairs: &[Integrator], fault: fn(&mut CpuSurvey)) {
+        for &pair in pairs {
+            let (whole, one) = march(pair, unbounded, false, |_| {});
+            assert_eq!(one, 1, "{pair:?}: the unbounded march took {one} rounds");
+            let (cut, rounds) = march(pair, production, true, fault);
+            if pair == Integrator::default() {
+                assert!(rounds > 1, "{pair:?}: the register's chunk took one round");
+            }
+            for (what, a, b) in [
+                ("SimState", &cut.states, &whole.states),
+                ("mark", &cut.marks, &whole.marks),
+                ("word", &cut.words, &whole.words),
+            ] {
+                assert!(
+                    a == b,
+                    "{pair:?} in {rounds} rounds of the register's chunk: other {what} words than the unbounded march"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn production_chunk_leaves_the_unbounded_words_every_pair() {
+        check_words(&pairs(), |_| {});
+    }
+
+    negative_control!(
+        production_chunk_leaves_the_unbounded_words_every_pair,
+        "the default pair's chunks re-registering at each round",
+        expected = "other SimState words than the unbounded march",
+        check_words(&[Integrator::default()], reregister)
+    );
+}
