@@ -14,7 +14,7 @@ A Print graph's `device_px` nodes and the screen-anchored sheet run in a second 
 - `docs/design/principia_print_graph.md` § "6.3 Anchoring and stability under motion and playback"
 - `docs/contracts/principia_render_contract.md` § "Part 4 — Semantic rules"
 - `docs/design/principia_quality_device_note.md` § "5. Timescale cascade (each layer absorbs what's too fast for the one above)"
-- `docs/gui/principia_render_gui_spec.md` § "12.1 Structural overlays and tile debug shaders"
+- `docs/gui/principia_render_gui_spec.md` § "12.1 Structural overlays and quad debug shaders"
 - `docs/design/principia_benchmark.md` § "3. The suite"
 - `docs/design/principia_dd_telemetry_and_tiers.md` § "1.1 The fixed suite — comparability across devices"
 

@@ -270,7 +270,7 @@ impl PartialEq for CurveMeta {
 }
 
 /// How an axis repeats: what its chart parameter `p` does to the system it decodes. The one declaration that the edge
-/// kinds ([`crate::edge::table`]) and tile reuse ([`crate::tile::repeat`]) both read. Each field is in the axis's own
+/// kinds ([`crate::edge::table`]) and quad reuse ([`crate::quadtree::repeat`]) both read. Each field is in the axis's own
 /// chart parameter (`s` or `u`, the `[0, 1]` span of the chart), and is derived from the axis's domain mapping, never
 /// from a chart's name.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -504,7 +504,7 @@ impl AxisDescriptor {
         AxisDescriptor { repetition, ..self }
     }
 
-    /// How the axis repeats: what the edges and tile reuse read.
+    /// How the axis repeats: what the edges and quad reuse read.
     pub fn repetition(&self) -> Repetition {
         self.repetition
     }

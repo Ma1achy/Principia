@@ -20,7 +20,7 @@ pub struct Region {
 
 impl Region {
     /// The region `rect = [u₀, v₀, u₁, v₁]` of `anchor`'s plane, in the plane's own coordinates, at `base` cells
-    /// across at level 0. `anchor` is the sim key the tile it is read from was computed under: everything of it but
+    /// across at level 0. `anchor` is the sim key the quad it is read from was computed under: everything of it but
     /// the chart's window stays.
     pub fn new(anchor: &SimConfig, rect: [f64; 4], base: u32, parallel: bool) -> Self {
         let mut sim = anchor.clone();

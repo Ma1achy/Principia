@@ -67,7 +67,7 @@ pub mod real {
     use crate::settings::Store;
     use crate::shaders::Shaders;
     use crate::side::{EngineSide, RealSide};
-    use engine::tile::march::Threaded;
+    use engine::quadtree::march::Threaded;
 
     /// What the binary says of a command the real engine does not run.
     pub fn unknown(command: &str) -> String {
@@ -88,7 +88,7 @@ pub mod real {
             Some("--stand-in") => window(runner, true),
             Some("capture") => {
                 let args = capture::Args::parse(&args[1..])?;
-                let size = args.tile.map_or(FIELD_SIZE, |n| [n; 2]);
+                let size = args.quad.map_or(FIELD_SIZE, |n| [n; 2]);
                 // With the device check's override set the shot is of the window's own start: the blank canvas
                 // under the prompt the check asks for.
                 let forced = std::env::var(crate::device::CHECK_VAR).ok();
@@ -104,7 +104,7 @@ pub mod real {
                 };
                 let shaders = args.shaders.as_deref().map(Shaders::at);
                 let shaders = shaders.unwrap_or_default();
-                let overlay = args.tile.is_some();
+                let overlay = args.quad.is_some();
                 let shot = capture::shoot_real(
                     side,
                     canvas.as_ref(),
@@ -129,9 +129,9 @@ pub mod real {
         }
     }
 
-    /// The real side at its start state ([`start`]) over a blank canvas, following the tiles through the threaded march
+    /// The real side at its start state ([`start`]) over a blank canvas, following the quads through the threaded march
     /// on the CPU backend, and the device check's answer: what the app's window opens on. Nothing is computed here;
-    /// the app's first frames compute the tile at the chosen resolution, after the device prompt's OK where there is
+    /// the app's first frames compute the quad at the chosen resolution, after the device prompt's OK where there is
     /// one. [`crate::device::CHECK_VAR`] replaces the adapter's facts, for tests and screenshots.
     pub fn open() -> Result<(RealSide, Arc<RealCanvas>, Check), String> {
         let value = std::env::var(crate::device::CHECK_VAR).ok();
@@ -174,8 +174,8 @@ pub mod real {
     }
 
     /// The real side the capture shoots: at the capture's view ([`capture_view`]), not the start state, following the
-    /// tiles through the threaded march like the window does, over a blank canvas. Nothing is computed here: the
-    /// capture's first frames ask for the tiles and wait until the view is finished ([`capture::finished`]).
+    /// quads through the threaded march like the window does, over a blank canvas. Nothing is computed here: the
+    /// capture's first frames ask for the quads and wait until the view is finished ([`capture::finished`]).
     pub fn open_capture_following(
         backend: Arc<dyn FieldBackend>,
         preset: Option<engine::outcome_presets::Preset>,
@@ -230,8 +230,8 @@ pub mod real {
         );
         let field = payload.field.clone();
         let canvas = Arc::new(RealCanvas::of(payload)?);
-        let tile = engine::tile::Tile::root(size[0]).sim(&sim);
-        let side = RealSide::with_canvas(sim, render, canvas.clone()).drawing(tile, field);
+        let quad = engine::quadtree::Quad::root(size[0]).sim(&sim);
+        let side = RealSide::with_canvas(sim, render, canvas.clone()).drawing(quad, field);
         Ok((side, canvas))
     }
 
@@ -352,8 +352,8 @@ pub mod mock {
                 if args.shaders.is_some() {
                     return Err("capture: the mock takes no --shaders".to_owned());
                 }
-                if args.tile.is_some() {
-                    return Err("capture: the mock takes no --tile".to_owned());
+                if args.quad.is_some() {
+                    return Err("capture: the mock takes no --quad".to_owned());
                 }
                 let canvas = canvas()?;
                 let (shot, compass) = capture::shoot_case(canvas, &args.screen, &args.steps);

@@ -70,7 +70,7 @@ pub struct FrameRecord {
 
 /// The memory live at a frame's end, per pool (render_gui_spec § "Profiler": memory over time, live allocations by
 /// type). A snapshot, not a change, so a downsampled file still shows each kept frame's memory. The pools are disjoint:
-/// a tracked allocation counts in exactly one, and the tile cache's bytes count in `tile_cache` only, never also in
+/// a tracked allocation counts in exactly one, and the quad cache's bytes count in `quad_cache` only, never also in
 /// `heap` or `gpu`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -79,8 +79,8 @@ pub struct LiveMemory {
     pub heap: PoolLive,
     /// GPU memory.
     pub gpu: PoolLive,
-    /// The tile cache.
-    pub tile_cache: PoolLive,
+    /// The quad cache.
+    pub quad_cache: PoolLive,
 }
 
 /// One pool's live memory: `bytes` is the sum of `by_kind`'s bytes.
@@ -244,7 +244,7 @@ pub struct Allocation {
     pub bytes: u64,
 }
 
-/// The memory pools the profiler tracks: heap, GPU and tile cache (render_gui_spec § "Profiler").
+/// The memory pools the profiler tracks: heap, GPU and quad cache (render_gui_spec § "Profiler").
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Pool {
@@ -252,8 +252,8 @@ pub enum Pool {
     Heap,
     /// GPU memory.
     Gpu,
-    /// The tile cache.
-    TileCache,
+    /// The quad cache.
+    QuadCache,
 }
 
 /// An instant event.
@@ -319,7 +319,7 @@ pub fn blank(frame: u64) -> FrameRecord {
         live_memory: LiveMemory {
             heap: pool(),
             gpu: pool(),
-            tile_cache: pool(),
+            quad_cache: pool(),
         },
     }
 }

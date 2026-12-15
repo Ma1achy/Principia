@@ -14,7 +14,7 @@ pub struct Request {
     pub style: LineStyle,
     /// The value its labels show; `None` for a line with no labels.
     pub label: Option<f64>,
-    /// The text the label shows in place of `label`'s number, for a line named by words (a tile's address).
+    /// The text the label shows in place of `label`'s number, for a line named by words (a quad's address).
     pub text: Option<String>,
 }
 

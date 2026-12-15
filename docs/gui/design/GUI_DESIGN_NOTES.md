@@ -121,7 +121,7 @@ Every window is dragged by its title bar, resized from its edges and corners, ke
 position and size across sessions *(conformed to R-461)*.
 
 - **Profiler:** frame-time trace; where the frame goes (donut); stacked per-frame bars; substeps-per-pixel histogram; flame
-  chart of nested scopes; GPU timestamps per pass; memory (heap, GPU, tile cache) over time; live allocations by type with
+  chart of nested scopes; GPU timestamps per pass; memory (heap, GPU, quad cache) over time; live allocations by type with
   their change over 60 s; a leak detector that flags steady growth while idle. An Arbiter tab (the arbiter's debug overlay),
   and a passive-logging switch with its indicator in the footer *(conformed to R-129)*.
   - **For agents, the same data structured:** `prin profile --scenario … --json`, `prin profile diff base new --threshold`,

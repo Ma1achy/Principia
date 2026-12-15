@@ -69,7 +69,7 @@ pub enum Step {
     Lock,
     /// Move the pointer over the figure at [`HOVER_AT`]: the hover path and label (render_gui_spec §G2).
     Hover,
-    /// Press Alt+1: toggle tile bounds (Overlays ▾).
+    /// Press Alt+1: toggle quad lines (Overlays ▾).
     Alt1,
     /// Press Space: play in Time, keep the orbit in the Figure.
     Space,
@@ -682,26 +682,26 @@ pub fn shoot_real(
     canvas: &dyn Canvas,
     screen: &str,
     shaders: crate::shaders::Shaders,
-    (tile_overlay, grid, lines): (bool, bool, crate::explore::lines::LinesState),
+    (quad_overlay, grid, lines): (bool, bool, crate::explore::lines::LinesState),
     check: Option<&crate::device::Check>,
     light: bool,
-    tile_n: usize,
+    quad_n: usize,
     steps: &[Step],
 ) -> Result<Shot, String> {
     let mut app = crate::app::App::new(side, FORMAT).with_shaders(shaders);
-    app.windows.run.tile_n = tile_n;
+    app.windows.run.quad_n = quad_n;
     if let Some(check) = check {
         app = app.with_device_check(check);
     }
     app.lines = lines;
-    if tile_overlay || grid {
+    if quad_overlay || grid {
         let overlays = engine::contract::render_state::Overlays {
-            tile_bounds: tile_overlay,
-            texel_grid: tile_overlay,
-            tile_labels: tile_overlay,
-            queue_ranks: tile_overlay,
-            cancelled_tiles: tile_overlay,
-            cache_state: tile_overlay,
+            quad_lines: quad_overlay,
+            texel_grid: quad_overlay,
+            quad_labels: quad_overlay,
+            queue_ranks: quad_overlay,
+            cancelled_quads: quad_overlay,
+            cache_state: quad_overlay,
             grid,
             ..Default::default()
         };
@@ -785,7 +785,7 @@ pub fn shoot_real(
     Ok(shot)
 }
 
-/// Frames until the view shows its finished field ([`Refinement::settled`]): every tile held, no job running and no
+/// Frames until the view shows its finished field ([`Refinement::settled`]): every quad held, no job running and no
 /// finer level due. Refuses where it never does ([`finished`]), so a capture is never of a half-computed field.
 fn settle_field(
     app: &mut crate::app::App<crate::side::RealSide>,
@@ -804,12 +804,12 @@ fn settle_field(
         if let Some(r) = status.filter(|r| said != Some((r.level, r.held))) {
             said = Some((r.level, r.held));
             eprintln!(
-                "capture: {:.1} s · level {} (screen {}) · {}/{} tiles held · {:.2} px/texel",
+                "capture: {:.1} s · level {} (screen {}) · {}/{} quads held · {:.2} px/texel",
                 begun.elapsed().as_secs_f64(),
                 r.level,
                 r.screen_level,
                 r.held,
-                r.tiles,
+                r.quads,
                 r.texel_px
             );
         }
@@ -828,13 +828,13 @@ fn settle_field(
     }
 }
 
-/// Whether the settle loop has nothing to wait on: no tile was asked for and no job runs.
+/// Whether the settle loop has nothing to wait on: no quad was asked for and no job runs.
 pub fn nothing_to_wait_on(status: Option<Refinement>, computing: bool) -> bool {
     status.is_none() && !computing
 }
 
 /// Whether a capture may be written: the view's refinement is `status` and it is settled. The message says what is
-/// missing. A capture with no tiles asked for (a side that follows nothing) has nothing to wait on and passes.
+/// missing. A capture with no quads asked for (a side that follows nothing) has nothing to wait on and passes.
 pub fn finished(status: Option<Refinement>) -> Result<(), String> {
     match status.and_then(|r| r.unfinished()) {
         None => Ok(()),
@@ -1046,7 +1046,7 @@ pub fn write(shot: &Shot, out: &Path) -> Result<(), String> {
 }
 
 /// The capture command's arguments, after `capture`: `--screen <screen> --steps <steps> --out <dir>`, and
-/// `--shaders <dir>`, and on the real engine `--tile <N>` and `--theme light|dark`.
+/// `--shaders <dir>`, and on the real engine `--quad <N>` and `--theme light|dark`.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Args {
     /// The screen.
@@ -1057,8 +1057,8 @@ pub struct Args {
     pub out: std::path::PathBuf,
     /// The folder of shaders the app reads, never the person's own unless named; none reads none.
     pub shaders: Option<std::path::PathBuf>,
-    /// The real engine's tile resolution `N` to shoot with its debug overlay on; none shoots the opening tile.
-    pub tile: Option<usize>,
+    /// The real engine's quad resolution `N` to shoot with its debug overlay on; none shoots the opening quad.
+    pub quad: Option<usize>,
     /// The real engine's screenshot with the chart grid on (`--grid on`).
     pub grid: bool,
     /// The line system's state for the real engine's screenshot: the contour sets (`--lines`) and the axes (`--axes`).
@@ -1073,7 +1073,7 @@ pub struct Args {
 impl Args {
     /// Parses `args`; `--steps` may be empty or left out, and each flag is given once.
     pub fn parse(args: &[String]) -> Result<Self, String> {
-        let (mut screen, mut steps, mut out, mut shaders, mut tile, mut theme, mut grid) =
+        let (mut screen, mut steps, mut out, mut shaders, mut quad, mut theme, mut grid) =
             (None, None, None, None, None, None, None);
         let (mut lines, mut axes, mut preset) = (None, None, None);
         let mut it = args.iter();
@@ -1083,7 +1083,7 @@ impl Args {
                 "--steps" => &mut steps,
                 "--out" => &mut out,
                 "--shaders" => &mut shaders,
-                "--tile" => &mut tile,
+                "--quad" => &mut quad,
                 "--theme" => &mut theme,
                 "--grid" => &mut grid,
                 "--lines" => &mut lines,
@@ -1134,14 +1134,14 @@ impl Args {
                     return Err(format!("capture: --theme is light or dark, not `{other}`"))
                 }
             },
-            tile: tile
+            quad: quad
                 .map(|n| {
                     n.parse::<usize>()
                         .ok()
-                        .filter(|n| crate::real::TILE_RESOLUTIONS.contains(n))
+                        .filter(|n| crate::real::QUAD_RESOLUTIONS.contains(n))
                         .ok_or(format!(
-                            "capture: --tile is one of {:?}",
-                            crate::real::TILE_RESOLUTIONS
+                            "capture: --quad is one of {:?}",
+                            crate::real::QUAD_RESOLUTIONS
                         ))
                 })
                 .transpose()?,

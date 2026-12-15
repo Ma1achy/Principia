@@ -1,6 +1,6 @@
-//! What a tile job delivers and how a backend is run for it: the [`Body`] a job's samples come as, the [`JobError`] it
-//! fails with, and [`job_body`], which marches one tile through a [`FieldBackend`] under a guard. The sources that run
-//! jobs, on worker threads or on the calling thread, are `tile::march`; the planner decides which jobs are wanted.
+//! What a quad job delivers and how a backend is run for it: the [`Body`] a job's samples come as, the [`JobError`] it
+//! fails with, and [`job_body`], which marches one quad through a [`FieldBackend`] under a guard. The sources that run
+//! jobs, on worker threads or on the calling thread, are `quadtree::march`; the planner decides which jobs are wanted.
 //!
 //! **Errors are values**: a refusal ([`JobError::Refused`]) or a backend that panics, as a lost device does
 //! ([`JobError::Lost`]), is a job's failure, never the worker's death.
@@ -69,7 +69,7 @@ fn guarded<T>(call: impl FnOnce() -> T) -> Result<T, JobError> {
     })
 }
 
-/// The tile of `sim` at `size` through `backend`: its body, `None` where `cancel` stopped it.
+/// The quad of `sim` at `size` through `backend`: its body, `None` where `cancel` stopped it.
 pub(crate) fn job_body(
     backend: &dyn FieldBackend,
     sim: &SimConfig,

@@ -1,4 +1,4 @@
-//! The real march as a tile source: jobs in flight, delivered by their own id, a cancelled one never delivered.
+//! The real march as a quad source: jobs in flight, delivered by their own id, a cancelled one never delivered.
 //! Pass criteria, written before the runs:
 //!
 //! - A delivery is the backend's own result for the request of its job, bit for bit: the body of each job over the
@@ -11,7 +11,7 @@
 //!   and delivers the others, each its own. Control: a source whose cancel does nothing delivers the cancelled job.
 //! - A job whose march ignores its flag and finishes after its cancel is never delivered; nor is one that had finished
 //!   and not been polled when it was cancelled. Controls: the worker's re-check removed; a cancel that does nothing.
-//! - A refused tile and a backend that panics each come back as that job's `Err`, the refusal as its typed text and the
+//! - A refused quad and a backend that panics each come back as that job's `Err`, the refusal as its typed text and the
 //!   panic as `Lost`, and the worker marches the next job. Controls: a backend that refuses and panics nothing.
 //! - On the real CPU backend a cancel stops a marching job within `STOP_WITHIN`. Control: a source that cancels
 //!   nothing, whose job is never seen to stop.
@@ -32,10 +32,10 @@ use super::{Progress, Stepped, Threaded};
 use crate::contract::sim_config::{Horizon, SimConfig, Window};
 use crate::field::{Cancel, Cpu, Field, FieldBackend, FieldError, Stored};
 use crate::field_service::Body;
-use crate::first_slice::Quad;
-use crate::tile::cache::{Source, TileKey};
-use crate::tile::planner::{Delivery, JobId, Request, TileSource};
-use crate::tile::{QuadAddress, Tile};
+use crate::first_slice::Quad as SliceQuad;
+use crate::quadtree::cache::{QuadKey, Source};
+use crate::quadtree::planner::{Delivery, JobId, QuadSource, Request};
+use crate::quadtree::{Quad, QuadAddress};
 use kernel::chart::Latent;
 
 /// The tests run one at a time: they share the CPU backend's worker pool, and a job queued behind another test's
@@ -58,14 +58,14 @@ const STOP_WITHIN: Duration = Duration::from_secs(1);
 /// The horizon the real CPU backend is timed at.
 const MEASURED_HORIZON: f64 = 10.0;
 
-/// A small tile's texels across, and a heavy one's.
+/// A small quad's texels across, and a heavy one's.
 const SMALL: usize = 4;
 const HEAVY: usize = 32;
 
 /// The zero view at `horizon`.
 fn view(horizon: f64) -> SimConfig {
     let e = |k: usize| core::array::from_fn(|i| if i == k { 1.0f32 } else { 0.0 });
-    let quad = Quad {
+    let quad = SliceQuad {
         chart: Latent {
             z0: [0.0; 8],
             q1: e(0),
@@ -80,17 +80,17 @@ fn view(horizon: f64) -> SimConfig {
     }
 }
 
-/// The request for the tile at column `i` of level 1, `n` texels, under the view at `horizon`.
+/// The request for the quad at column `i` of level 1, `n` texels, under the view at `horizon`.
 fn request_at(horizon: f64, i: i32, n: usize) -> Request {
     let anchor = view(horizon);
-    let tile = Tile {
+    let quad = Quad {
         address: QuadAddress { level: 1, i, j: 0 },
         n,
     };
     Request {
-        tile,
-        sim: tile.sim(&anchor),
-        key: TileKey::from(&anchor, &tile, Source::cpu()),
+        quad,
+        sim: quad.sim(&anchor),
+        key: QuadKey::from(&anchor, &quad, Source::cpu()),
     }
 }
 
@@ -100,7 +100,7 @@ fn request(i: i32) -> Request {
 
 /// The backend's own result for `request`.
 fn direct(request: &Request) -> Stored {
-    Cpu.stored(&request.sim, request.tile.size())
+    Cpu.stored(&request.sim, request.quad.size())
         .expect("a stored field")
 }
 
@@ -112,7 +112,7 @@ fn stored(body: &Body) -> &Stored {
 }
 
 /// Polls until `n` deliveries are in hand, whatever order they come in.
-fn collect(source: &mut dyn TileSource, n: usize) -> Vec<Delivery> {
+fn collect(source: &mut dyn QuadSource, n: usize) -> Vec<Delivery> {
     let end = Instant::now() + WAIT;
     let mut out = Vec::new();
     while out.len() < n {
@@ -128,7 +128,7 @@ fn collect(source: &mut dyn TileSource, n: usize) -> Vec<Delivery> {
 }
 
 /// Polls for a while and says what was delivered: for what must never come.
-fn nothing_more(source: &mut dyn TileSource) -> Vec<Delivery> {
+fn nothing_more(source: &mut dyn QuadSource) -> Vec<Delivery> {
     let mut out = Vec::new();
     for _ in 0..50 {
         out.extend(source.poll(8));
@@ -275,7 +275,7 @@ fn check_bits(backend: Arc<dyn FieldBackend>) {
     let requests = [request(0), request(1), request_at(5.0, 0, 6)];
     let mut threaded = Threaded::new(backend);
     let mut stepped = Stepped::new(7);
-    for source in [&mut threaded as &mut dyn TileSource, &mut stepped] {
+    for source in [&mut threaded as &mut dyn QuadSource, &mut stepped] {
         let jobs: Vec<JobId> = requests.iter().map(|r| source.submit(r)).collect();
         let got = collect(source, jobs.len());
         for (job, request) in jobs.iter().zip(&requests) {
@@ -355,7 +355,7 @@ validation::negative_control!(
 
 /// Three jobs march at once; the middle one is cancelled while it is held at the gate. Its flag is seen, and the
 /// others are delivered, each its own.
-fn check_cancel_one(source: &mut dyn TileSource, gated: &Gated) {
+fn check_cancel_one(source: &mut dyn QuadSource, gated: &Gated) {
     let requests = [request(0), request(1), request_at(5.0, 0, SMALL)];
     let jobs: Vec<JobId> = requests.iter().map(|r| source.submit(r)).collect();
     gated.wait_entered(3);
@@ -445,7 +445,7 @@ validation::negative_control!(
 
 /// A march that ignores its flag finishes after the cancel; one worker, so a job submitted after it is delivered only
 /// once the first has been handed over or dropped. The first is never delivered.
-fn check_finished_after_cancel(source: &mut dyn TileSource, gated: &Gated) {
+fn check_finished_after_cancel(source: &mut dyn QuadSource, gated: &Gated) {
     let first = source.submit(&request(0));
     gated.wait_entered(1);
     source.cancel(first);
@@ -487,7 +487,7 @@ validation::negative_control!(
 );
 
 /// A job that has finished and not been polled, then cancelled, is not delivered.
-fn check_finished_before_poll(source: &mut dyn TileSource) {
+fn check_finished_before_poll(source: &mut dyn QuadSource) {
     let job = source.submit(&request(0));
     wait_within(WAIT, "the job never finished", || {
         source.progress().is_some_and(|(done, total)| done == total)
@@ -577,13 +577,13 @@ fn check_failure(horizon: f64, fail: &str) {
 }
 
 #[test]
-fn a_refused_tile_is_that_jobs_typed_error_and_the_worker_lives_on() {
+fn a_refused_quad_is_that_jobs_typed_error_and_the_worker_lives_on() {
     // A refusal is the backend's typed text, shown as the stored march's refusal then the field's.
     check_failure(Fails::REFUSED, "the key is refused");
 }
 
 validation::negative_control!(
-    a_refused_tile_is_that_jobs_typed_error_and_the_worker_lives_on,
+    a_refused_quad_is_that_jobs_typed_error_and_the_worker_lives_on,
     "a backend that refuses nothing gives no failure",
     expected = "no failure for the failing job",
     {
@@ -605,7 +605,7 @@ validation::negative_control!(
     }
 );
 
-/// A tile the stepped march cannot take is that job's error, and the next job is marched.
+/// A quad the stepped march cannot take is that job's error, and the next job is marched.
 fn check_stepped_failure(horizon: f64) {
     let mut source = Stepped::new(1000);
     let mut bad = request_at(4.0, 0, SMALL);
@@ -629,12 +629,12 @@ fn check_stepped_failure(horizon: f64) {
 }
 
 #[test]
-fn a_tile_the_stepped_march_refuses_is_that_jobs_error() {
+fn a_quad_the_stepped_march_refuses_is_that_jobs_error() {
     check_stepped_failure(f64::NAN);
 }
 
 validation::negative_control!(
-    a_tile_the_stepped_march_refuses_is_that_jobs_error,
+    a_quad_the_stepped_march_refuses_is_that_jobs_error,
     "a horizon the march takes gives no failure",
     expected = "no failure for the failing job",
     {
@@ -730,7 +730,7 @@ validation::negative_control!(
 // ---- A poll delivers at most its budget. --------------------------------------------------------------------------
 
 /// Five jobs are ready; polls of budget 2 deliver two, two, one, and every job once.
-fn check_budget(source: &mut dyn TileSource, ready: impl Fn(&mut dyn TileSource)) {
+fn check_budget(source: &mut dyn QuadSource, ready: impl Fn(&mut dyn QuadSource)) {
     let requests: Vec<Request> = (0..5)
         .map(|k| request_at(4.0 + f64::from(k), 0, SMALL))
         .collect();
@@ -753,7 +753,7 @@ fn check_budget(source: &mut dyn TileSource, ready: impl Fn(&mut dyn TileSource)
     assert!(nothing_more(source).is_empty());
 }
 
-fn all_marched_threaded(source: &mut dyn TileSource) {
+fn all_marched_threaded(source: &mut dyn QuadSource) {
     wait_within(WAIT, "the jobs never finished", || {
         source.progress().is_some_and(|(done, total)| done == total)
     });

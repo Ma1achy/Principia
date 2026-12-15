@@ -1,24 +1,24 @@
-//! The tile: one quad of the slice plane's frame, computed as `N × N` texels.
+//! The quadtree: the slice plane's frame cut into quads, each one square computed as `N × N` texels.
 //!
 //! **The frame.** A slice plane is the affine map `z(u, v) = z₀ + (2u − 1)·q₁ + (2v − 1)·q₂` of the anchor `(z₀, q₁,
-//! q₂)` the tile was addressed against (`Plane`); `(u, v)` are the plane's own coordinates, `v` up. A [`QuadAddress`]
+//! q₂)` the quad was addressed against (`Plane`); `(u, v)` are the plane's own coordinates, `v` up. A [`QuadAddress`]
 //! `(level, i, j)` names the square of side `2^-level` at column `i` and row `j` of that frame, so the root is the
-//! anchor's own `[0, 1]²` and an address never depends on where the view is, how many texels the tile has or how
+//! anchor's own `[0, 1]²` and an address never depends on where the view is, how many texels the quad has or how
 //! large the screen is.
 //!
-//! **The texels.** A tile's texel `(x, y)`, `y` up from the bottom row, is one simulation, at the centre of its cell:
-//! quad UV `((x + ½)/N, (y + ½)/N)`, plane point [`Tile::sample`]. That is the point `first_slice::Quad::at`
-//! decodes, so the tile's samples are the engine's samples: [`Tile::sim`] is the anchor's sim key with the quad's
-//! rectangle as the chart's window, and a tile job is keyed on it. `N` changes how finely the same rectangle is
+//! **The texels.** A quad's texel `(x, y)`, `y` up from the bottom row, is one simulation, at the centre of its cell:
+//! quad UV `((x + ½)/N, (y + ½)/N)`, plane point [`Quad::sample`]. That is the point `first_slice::Quad::at`
+//! decodes, so the quad's samples are the engine's samples: [`Quad::sim`] is the anchor's sim key with the quad's
+//! rectangle as the chart's window, and a quad job is keyed on it. `N` changes how finely the same rectangle is
 //! sampled, never which rectangle.
 //!
 //! **The view.** The figure shows the plane of the sim key as it stands, `(s, t) ∈ [0, 1]²` over its rect. A pan or a
 //! zoom of it is an affine map of the anchor's plane coordinates ([`ViewMap`]); a tilt or any other edit is not one,
-//! and the caller anchors a new tile there. Don't key the tile on the view: a pan then re-integrates a tile whose
+//! and the caller anchors a new quad there. Don't key the quad on the view: a pan then re-integrates a quad whose
 //! samples did not change.
 //!
 //! The mappings, each an invertible pair: figure/view `(s, t)` ↔ plane `(u, v)` ([`ViewMap`]); plane ↔ quad UV
-//! ([`Tile::plane_to_uv`], [`Tile::uv_to_plane`]); quad UV ↔ texel ([`Tile::uv_to_texel`], [`Tile::texel_uv`]). The
+//! ([`Quad::plane_to_uv`], [`Quad::uv_to_plane`]); quad UV ↔ texel ([`Quad::uv_to_texel`], [`Quad::texel_uv`]). The
 //! screen's pixel ↔ view pair is the front end's, with its placement.
 
 use crate::contract::sim_config::{Plane, SimConfig, Window};
@@ -26,12 +26,17 @@ use crate::contract::sim_config::{Plane, SimConfig, Window};
 pub mod cache;
 pub mod device;
 pub mod draw;
+mod generated;
 pub mod grid;
 pub mod march;
+pub mod meta;
 pub mod motion;
 pub mod planner;
 pub mod repeat;
 pub mod state;
+
+pub use generated::*;
+pub use meta::QuadMeta;
 
 /// A quad's address in the slice plane's frame: `i` columns right and `j` rows up of the origin at `level`, whose
 /// cells have side `2^-level` of the root's. The lattice of a level goes on past the root, so `i` and `j` are signed:
@@ -150,40 +155,40 @@ pub fn pow2(k: i32) -> f64 {
     f64::from_bits(((1023 + i64::from(k)) as u64) << 52)
 }
 
-/// The size band the level choice keeps a tile in on screen, in points: at least `lo` and under `hi` across. The band is
+/// The size band the level choice keeps a quad in on screen, in points: at least `lo` and under `hi` across. The band is
 /// at least an octave wide, so a zoom that makes a level go finer has to come back by the band's slack before it goes
 /// coarser again: a level does not flap under a jittering zoom.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct TileBand {
-    /// The smallest a tile is allowed on screen before the level goes coarser.
+pub struct QuadBand {
+    /// The smallest a quad is allowed on screen before the level goes coarser.
     pub lo: f64,
     /// The size at which the level goes finer.
     pub hi: f64,
 }
 
-impl TileBand {
-    /// The band `[lo, hi)`; `None` unless `0 < lo` and `hi ≥ 2·lo`: a band under an octave wide has no level whose tile
+impl QuadBand {
+    /// The band `[lo, hi)`; `None` unless `0 < lo` and `hi ≥ 2·lo`: a band under an octave wide has no level whose quad
     /// stays inside it.
     pub fn new(lo: f64, hi: f64) -> Option<Self> {
         (lo > 0.0 && hi >= 2.0 * lo && hi.is_finite()).then_some(Self { lo, hi })
     }
 }
 
-/// The level whose tiles are the size the screen wants, when the root is `root_px` points across: the one from `previous`
-/// (0 where there is none) moved finer while its tile is at least `band.hi` and coarser while it is under `band.lo`, so
-/// the tile ends in the band and a level already in it stays. A root with no size (zero, negative, not a number) keeps
+/// The level whose quads are the size the screen wants, when the root is `root_px` points across: the one from `previous`
+/// (0 where there is none) moved finer while its quad is at least `band.hi` and coarser while it is under `band.lo`, so
+/// the quad ends in the band and a level already in it stays. A root with no size (zero, negative, not a number) keeps
 /// `previous`. Compares against exact powers of two; no logarithm.
-pub fn level_for(root_px: f64, band: TileBand, previous: Option<i32>) -> i32 {
+pub fn level_for(root_px: f64, band: QuadBand, previous: Option<i32>) -> i32 {
     let deepest = QuadAddress::deepest();
     let mut level = previous.unwrap_or(0).clamp(-deepest, deepest);
     if !(root_px.is_finite() && root_px > 0.0) {
         return level;
     }
-    let tile = |l: i32| root_px * pow2(-l);
-    while level < deepest && tile(level) >= band.hi {
+    let quad = |l: i32| root_px * pow2(-l);
+    while level < deepest && quad(level) >= band.hi {
         level += 1;
     }
-    while level > -deepest && tile(level) < band.lo {
+    while level > -deepest && quad(level) < band.lo {
         level -= 1;
     }
     level
@@ -198,7 +203,7 @@ impl std::fmt::Display for QuadAddress {
 
 /// Whether the chart's own window is the rectangle of its coordinates the view shows: the free-fall plane's `(ξ, η)`
 /// window and the Šuvakov plane's `(p₁, p₂)` rectangle, which the chart (itself the identity there) cannot supply. On the other charts the anchor's window is the
-/// unit square and the quad's replaces it, so it is not part of what a tile computes.
+/// unit square and the quad's replaces it, so it is not part of what a quad computes.
 pub fn holds_window(id: &crate::contract::sim_config::ChartId) -> bool {
     use crate::contract::sim_config::ChartId;
     matches!(id, ChartId::ThirdBody { .. } | ChartId::SuvakovPlane { .. })
@@ -215,14 +220,14 @@ fn within(outer: &Window, cell: &Window) -> Window {
 
 /// One quad at a texel resolution: `n × n` simulations over the quad's rectangle.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct Tile {
+pub struct Quad {
     /// Which square of the anchor plane.
     pub address: QuadAddress,
     /// The texels across and up: independent of the screen's pixels.
     pub n: usize,
 }
 
-impl Tile {
+impl Quad {
     /// The root quad at `n × n` texels.
     pub fn root(n: usize) -> Self {
         Self {
@@ -231,13 +236,13 @@ impl Tile {
         }
     }
 
-    /// The samples across and up, `[n, n]`: the size a tile job marches at.
+    /// The samples across and up, `[n, n]`: the size a quad job marches at.
     pub fn size(&self) -> [usize; 2] {
         [self.n; 2]
     }
 
-    /// The sim key the tile computes under: `anchor` with the quad's rectangle as the chart's window, so the CPU
-    /// backend's sample `(x, y)` is [`Tile::sample`]. Everything else of the key, the plane included, is the anchor's.
+    /// The sim key the quad computes under: `anchor` with the quad's rectangle as the chart's window, so the CPU
+    /// backend's sample `(x, y)` is [`Quad::sample`]. Everything else of the key, the plane included, is the anchor's.
     pub fn sim(&self, anchor: &SimConfig) -> SimConfig {
         let mut sim = anchor.clone();
         sim.chart.window = self.address.window();
@@ -360,7 +365,7 @@ impl ViewMap {
         [0, 1].map(|k| (p[k] - self.origin[k]) / self.scale[k])
     }
 
-    /// The rectangle `[s₀, t₀, s₁, t₁]` in view coordinates that the plane rectangle `rect` occupies: where a tile is on
+    /// The rectangle `[s₀, t₀, s₁, t₁]` in view coordinates that the plane rectangle `rect` occupies: where a quad is on
     /// the figure.
     pub fn rect_in_view(&self, rect: [f64; 4]) -> [f64; 4] {
         let a = self.plane_to_view([rect[0], rect[1]]);

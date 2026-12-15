@@ -46,7 +46,7 @@ use crate::decode_dispatch::decode_only_with;
 use crate::dispatch::validate::check_total_substeps;
 use crate::field::{FieldError, CHUNK_SUBSTEPS};
 use crate::first_slice::{narrow, MarchKey};
-use crate::quad::QUAD_REDUCTION_SIZE;
+use crate::quadtree::QUAD_REDUCTION_SIZE;
 use crate::variants::{plain_entry, ModuleLoader, SurveyVariant};
 
 /// The quad side `N`, the register's `survey_quad_side`.

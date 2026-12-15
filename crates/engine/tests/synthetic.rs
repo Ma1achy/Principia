@@ -444,7 +444,7 @@ negative_control!(
 mod quad_reduction_layout {
     use std::mem::{align_of, offset_of, size_of};
 
-    use engine::quad::*;
+    use engine::quadtree::*;
     use validation::negative_control;
 
     // ---------------------------------------------------------------------------------------------------------------
@@ -940,7 +940,7 @@ mod quad_reduction_layout {
 /// The no-escape identities of the quad reduction.
 /// Each test has a registered negative control.
 mod quad_reduction_no_escape {
-    use engine::quad::*;
+    use engine::quadtree::*;
     use validation::negative_control;
 
     /// binary16 `h`'s value by IEEE 754 (sign, 5-bit exponent biased by 15, 10-bit significand), written here from the

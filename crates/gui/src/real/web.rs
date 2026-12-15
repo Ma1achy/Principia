@@ -13,7 +13,7 @@ use engine::contract::canvas::CanvasContext;
 use engine::contract::render_state::RenderState;
 use engine::contract::sim_config::SimConfig;
 
-use engine::tile::march::Progress;
+use engine::quadtree::march::Progress;
 
 use super::paced::Paced;
 use super::{capture_view, Payload, RealCanvas, FIELD_SIZE};
@@ -49,7 +49,7 @@ impl Start {
     }
 
     /// The page's start with nothing computed: the capture view over a blank first picture, so that no march starts
-    /// before the device prompt's OK. The tile's pass is marched by the frames that follow it.
+    /// before the device prompt's OK. The quad's pass is marched by the frames that follow it.
     pub fn opening() -> Self {
         let (sim, render) = capture_view();
         Self {
@@ -65,7 +65,7 @@ impl Start {
     }
 
     /// The real side on the device `context`, its canvas showing the first picture and the stepped march following
-    /// the view: the tile at its texel resolution is marched by the frames that follow, under the same planner as the
+    /// the view: the quad at its texel resolution is marched by the frames that follow, under the same planner as the
     /// desktop's.
     pub fn open(self, context: CanvasContext) -> (RealSide, Arc<RealCanvas>) {
         let canvas = Arc::new(RealCanvas::on(context, self.first));

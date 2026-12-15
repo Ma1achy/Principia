@@ -192,11 +192,11 @@
     "live_memory": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["heap", "gpu", "tile_cache"],
+      "required": ["heap", "gpu", "quad_cache"],
       "properties": {
         "heap": { "$ref": "#/$defs/pool_live" },
         "gpu": { "$ref": "#/$defs/pool_live" },
-        "tile_cache": { "$ref": "#/$defs/pool_live" }
+        "quad_cache": { "$ref": "#/$defs/pool_live" }
       }
     },
     "pool_live": {
@@ -282,7 +282,7 @@
       "required": ["kind", "pool", "count", "bytes"],
       "properties": {
         "kind": { "type": "string" },
-        "pool": { "enum": ["heap", "gpu", "tile_cache"] },
+        "pool": { "enum": ["heap", "gpu", "quad_cache"] },
         "count": { "$ref": "#/$defs/count" },
         "bytes": { "$ref": "#/$defs/count" }
       }

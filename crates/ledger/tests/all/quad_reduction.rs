@@ -1,5 +1,5 @@
 //! `QuadReduction`, the per-quad summary (dd_generation_root §3.7; TASK-M5-01), its ledger, its generated Rust struct
-//! (`crates/engine/src/quad/generated.rs`, included here as written) and its generated WGSL struct:
+//! (`crates/engine/src/quadtree/generated.rs`, included here as written) and its generated WGSL struct:
 //! - REQ-PAY-075: the bin count is the `class ⊕ detail` code space, each bin a u32 that counts Extreme's 16² × 16 copies
 //!   and the bound 2³² − 1 without wrapping (`quad_reduction_histogram_capacity`).
 //! - REQ-PAY-075: a copy's bin index reads `detail` only in a state payload §2 gives it a meaning, in the generated Rust
@@ -34,7 +34,7 @@ use Bound::{Closed, Unbounded};
 
 /// The generated Rust struct and accessors, as checked in.
 mod generated {
-    include!("../../../engine/src/quad/generated.rs");
+    include!("../../../engine/src/quadtree/generated.rs");
 }
 
 use generated::*;

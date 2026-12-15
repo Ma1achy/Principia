@@ -536,7 +536,7 @@ fn mock_windows_drawn_the_memory_tab() {
         [
             f.live_memory.heap.bytes,
             f.live_memory.gpu.bytes,
-            f.live_memory.tile_cache.bytes,
+            f.live_memory.quad_cache.bytes,
         ]
     };
     let top = trace.frames.iter().flat_map(pools).max().unwrap() as f32;

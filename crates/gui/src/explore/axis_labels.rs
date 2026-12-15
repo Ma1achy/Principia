@@ -61,7 +61,7 @@ pub fn axes_over(plane: &Plane, span: [f64; 4]) -> [Axis; 2] {
 }
 
 /// The free-fall plane's window over `(ξ, η)`, body 2's position (bodies 0 and 1 sit at `(∓½, 0)`): the key's own
-/// window, which is what the tiles are cells of. `None` on every other chart.
+/// window, which is what the quads are cells of. `None` on every other chart.
 pub fn third_body_window(sim: &SimConfig) -> Option<LinearWindow> {
     plane_axes(sim).map(|(_, names)| {
         LinearWindow::chart(names, sim.chart.window.centre, sim.chart.window.half)

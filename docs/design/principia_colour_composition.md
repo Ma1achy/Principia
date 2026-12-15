@@ -1055,7 +1055,7 @@ spec §16 names them, each pair read in order as `UV=RG` is, `u` → red and `v`
 the position within the cell, drawn by the overlay pass from `ctx.quad.uv` or `ctx.tile.uv`, with no data
 source, no buffer and no CPU work. It is §1.3's `bandmask` on the distance to the cell's edge, as
 §6 says, with that distance taken in pixels, so that a line is the same width at any quad size, depth and zoom and is
-antialiased. Today the tile boundaries are the Overlays menu's tile bounds, lines of the line engine's overlay pass
+antialiased. Today the quad boundaries are the Overlays menu's quad lines, lines of the line engine's overlay pass
 with the line engine's styles; they lie over any stain, and are neither a graph node nor a display-stage setting.
 
 ---

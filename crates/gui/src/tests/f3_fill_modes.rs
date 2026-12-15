@@ -14,7 +14,7 @@ use engine::contract::view_ui::F3Fill;
 
 use super::f3_fallback_mock::{check_background, check_hatched, debug_then};
 use super::f3_fills_window_mock::{
-    canvas, check_covers, check_same_over, clear, layout, pixel, shown_px, stand_in, tile_bounds_on,
+    canvas, check_covers, check_same_over, clear, layout, pixel, quad_lines_on, shown_px, stand_in,
 };
 use super::support::{click, focus, headless, mock_app, press, rejects};
 use crate::app::{clear_colour, App, FigureCallback};
@@ -576,9 +576,9 @@ fn f3_fill_modes_quads_finer_only_in_fit() {
     });
 }
 
-/// The capture draws the bounds at Fit's scale; `mock_tile_bounds` and Extend's stay at the shown scale.
+/// The capture draws the bounds at Fit's scale; `mock_quad_lines` and Extend's stay at the shown scale.
 #[test]
-fn f3_fill_modes_tile_bounds_finer_in_fit_only() {
+fn f3_fill_modes_quad_lines_finer_in_fit_only() {
     let canvas = canvas();
     let l = layout();
     let square = l.fit_rect(PIXELS_PER_POINT);
@@ -587,7 +587,7 @@ fn f3_fill_modes_tile_bounds_finer_in_fit_only() {
     steps.extend(fit_then_f3());
     let fit = shoot(canvas.clone(), &steps);
     let mut mock = MockEngine::frozen();
-    tile_bounds_on(&mut mock);
+    quad_lines_on(&mut mock);
     mock.set_fit(Some(l.fit_scale()));
     let finer = stand_in_clipped(&canvas, &mock, p, square, UNIT);
     assert_eq!(fit.rgba, finer, "the bounds at Fit's scale");
@@ -596,7 +596,7 @@ fn f3_fill_modes_tile_bounds_finer_in_fit_only() {
     rejects("quads left at the shown scale", || {
         assert_eq!(fit.rgba, coarse)
     });
-    // The shown capture and Extend's, tile bounds on, are at the shown scale: the mock_tile_bounds capture is as it was.
+    // The shown capture and Extend's, quad lines on, are at the shown scale: the mock_quad_lines capture is as it was.
     let extend = shoot(canvas.clone(), &[Step::Alt1, Step::F3]);
     let placed = stand_in(&canvas, &mock, l.placement());
     assert_eq!(extend.rgba, placed, "Extend's bounds");
@@ -1344,10 +1344,10 @@ mod fill_mode_row {
         });
     }
 
-    /// The tile-bounds capture, shown and in Extend, is the same before and after a trip through Fit, whose finer bounds
+    /// The quad-lines capture, shown and in Extend, is the same before and after a trip through Fit, whose finer bounds
     /// must not stay; and Fit's bounds are finer than the shown layout's, seen on the pixels.
     #[test]
-    fn quads_tile_bounds_unchanged_after_fit() {
+    fn quads_quad_lines_unchanged_after_fit() {
         let canvas = canvas();
         let shown = shoot(canvas.clone(), &[Step::Alt1]);
         let back = {
@@ -1357,7 +1357,7 @@ mod fill_mode_row {
             }
             settle(&mut h, &mut app);
             let before = render_frame(&canvas, &mut app, &mut h).rgba;
-            assert!(before == shown.rgba, "the tile bounds, shown");
+            assert!(before == shown.rgba, "the quad lines, shown");
             app.view.f3_fill = F3Fill::Fit;
             press(&mut h, &mut app, Key::F3);
             let fit = render_frame(&canvas, &mut app, &mut h).rgba;
@@ -1525,17 +1525,17 @@ mod fill_mode_row {
 /// (the labels are `chart_class_every_window_pixel_is_labelled`).
 mod fill_labels {
     use engine::contract::view_ui::F3Fill;
-    use engine::tile::grid::Grid;
-    use engine::tile::ViewMap;
+    use engine::quadtree::grid::Grid;
+    use engine::quadtree::ViewMap;
 
     use super::super::f3_fills_window_mock::layout;
     use super::super::support::rejects;
     use crate::capture::PIXELS_PER_POINT;
-    use crate::real::tile::{span_rect, MAX_TILES, START_LEVEL};
+    use crate::real::quadtree::{span_rect, MAX_QUADS, START_LEVEL};
 
     /// With F3 off the figure is more of the plane at the shown scale. Criterion: the placement of the field is the
     /// same with the layer hidden as shown (the same scale, nothing stretched); the hidden span holds the shown one
-    /// and reaches past it on at least one side; and the grid of tiles covering the hidden span, at the same level,
+    /// and reaches past it on at least one side; and the grid of quads covering the hidden span, at the same level,
     /// holds every cell of the shown grid and more.
     fn check_fill(fill: F3Fill) {
         let l = layout();
@@ -1558,7 +1558,7 @@ mod fill_labels {
             on.span
         );
         let map = ViewMap::identity();
-        let cover = |span| Grid::covering(span_rect(&map, span), START_LEVEL, MAX_TILES);
+        let cover = |span| Grid::covering(span_rect(&map, span), START_LEVEL, MAX_QUADS);
         let (shown, window) = (cover(on.span), cover(off.span));
         assert!(
             window.len() > shown.len(),

@@ -7,7 +7,7 @@
 //!   (`pending_hatch`), which read `ctx.quad`.
 //!
 //! The boundary lines of quads and tiles are not here: they are lines of the line engine's overlay pass (the Overlays
-//! menu's tile bounds), never a node of the stain graph.
+//! menu's quad lines), never a node of the stain graph.
 //!
 //! [`view`]: crate::structural::view
 //! [`overlay`]: crate::structural::overlay

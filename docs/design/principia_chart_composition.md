@@ -3452,8 +3452,8 @@ that needs it reads "not scored" with the gap named. No frame is guessed. TARGET
 A chart is not in the app until each of these is declared, one line each, with its test and that test's control. The
 third-body plane at rest (the free-fall plane) is the worked example: items 1, 2, 4 and 9 name where it went; the
 state map (item 6) and the morph wiring (item 5) are its later pull requests; its picker entry (item 8)
-is `Preset::FreeFall`, with the masses as a typed ratio, and its tiles are cells of the key's own (ξ, η) window
-(`tile::holds_window`). Its overlays (item 7) are `gui::explore::landmarks`: the two bodies, the Lagrange points and the
+is `Preset::FreeFall`, with the masses as a typed ratio, and its quads are cells of the key's own (ξ, η) window
+(`quadtree::holds_window`). Its overlays (item 7) are `gui::explore::landmarks`: the two bodies, the Lagrange points and the
 Euler points (roots of Euler's quintic in the masses, so they move with them) as labelled markers, and the equator
 `η = 0`, each a request of the line system, switched in Overlays ▾ on this chart only. The figure's axes read `ξ` and
 `η` over the key's window, and the Slice centre and Tilt sections, which edit the latent plane, say they have nothing

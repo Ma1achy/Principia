@@ -56,7 +56,7 @@ use crate::contract::sim_config::{
 use crate::contract::sim_uniforms::{dt_macro_for, SimUniforms};
 use crate::decode_dispatch::decode_only_with;
 use crate::dispatch::validate::{validate, DispatchError};
-use crate::tile::repeat::Repeats;
+use crate::quadtree::repeat::Repeats;
 
 /// One quad: the chart, today's window on it, and its samples, `size = [w, h]`.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -96,7 +96,7 @@ impl<C> Quad<C> {
 }
 
 impl<C: SliceChart> Quad<C> {
-    /// The repetition of the quad's chart axes ([`crate::tile::repeat::Repeats`]): the latent plane's from the
+    /// The repetition of the quad's chart axes ([`crate::quadtree::repeat::Repeats`]): the latent plane's from the
     /// coordinate each direction moves, none on a chart that holds no plane.
     pub fn repeats(&self) -> Repeats {
         Repeats::of_chart(&self.chart.id(), &self.chart.plane())

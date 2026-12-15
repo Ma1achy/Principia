@@ -14,7 +14,7 @@ The display stage (the Print graph; display scale, gamut clamp, CVD) is a set of
 - `docs/gui/principia_render_gui_spec.md` § "Display — the last stages"
 - `docs/gui/principia_render_gui_spec.md` § "2. The pipeline"
 - `docs/gui/principia_render_gui_spec.md` § "12. Display stage — global, outside the pipeline"
-- `docs/gui/principia_render_gui_spec.md` § "12.1 Structural overlays and tile debug shaders"
+- `docs/gui/principia_render_gui_spec.md` § "12.1 Structural overlays and quad debug shaders"
 - `docs/gui/principia_render_gui_spec.md` § "15. Settled decisions (record)"
 - `docs/contracts/principia_gui_state_contract.md` § "2. The editable state is the entire coupling surface"
 

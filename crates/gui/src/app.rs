@@ -2251,7 +2251,7 @@ impl<S: EngineSide> App<S> {
     fn paint_figure(&mut self, ctx: &egui::Context, layout: &Layout, shown: bool) {
         let drawn = layout.drawn(shown, self.view.f3_fill, ctx.pixels_per_point());
         self.side.fit(drawn.fit);
-        self.side.set_tile_resolution(self.windows.run.tile_n);
+        self.side.set_quad_resolution(self.windows.run.quad_n);
         self.side.layer_shown(shown);
         self.side.set_planner(crate::side::PlannerControls {
             foveation: self.windows.run.foveation,
@@ -2318,7 +2318,7 @@ impl<S: EngineSide> App<S> {
         if let Some(ground) = self.side.figure_ground([r, g, b]) {
             let axes = explore::axis_labels::axes_of(&self.snapshot.sim, drawn.span);
             let scalars = self.side.figure_scalars();
-            // The tile lines are lines of the engine like the grid's: the same pass draws them, each toggle its own.
+            // The quad lines are lines of the engine like the grid's: the same pass draws them, each toggle its own.
             let outline = explore::chart_outline::requests(
                 explore::chart_outline::on(
                     &self.snapshot.render.overlays,
@@ -2330,11 +2330,11 @@ impl<S: EngineSide> App<S> {
                 drawn.placement,
                 clip,
             );
-            let tiles = explore::tile_overlay::requests(
+            let quads = explore::quad_overlay::requests(
                 &self.snapshot.render.overlays,
-                self.side.tile_overlay().as_ref(),
-                self.side.tile_queue().as_ref(),
-                &explore::tile_overlay::Frame {
+                self.side.quad_overlay().as_ref(),
+                self.side.quad_queue().as_ref(),
+                &explore::quad_overlay::Frame {
                     library: &self.lines.library,
                     window: layout.window,
                     placement: drawn.placement,
@@ -2354,7 +2354,7 @@ impl<S: EngineSide> App<S> {
                     scalars.as_ref(),
                     outline
                         .into_iter()
-                        .chain(tiles)
+                        .chain(quads)
                         .chain(self.points_requests(clip, drawn.span))
                         .chain(explore::landmarks::requests(
                             &self.lines.library,
@@ -2376,11 +2376,11 @@ impl<S: EngineSide> App<S> {
         if self.is_open(Window::Measure) {
             self.dimension.paint(&painter, layout.field);
         }
-        if self.snapshot.render.overlays.tile_bounds {
-            if let Some(tile) = self.side.tile_overlay() {
-                explore::tile_overlay::paint_summary(
+        if self.snapshot.render.overlays.quad_lines {
+            if let Some(quad) = self.side.quad_overlay() {
+                explore::quad_overlay::paint_summary(
                     &painter,
-                    &tile,
+                    &quad,
                     layout.window,
                     drawn.placement,
                     clip,

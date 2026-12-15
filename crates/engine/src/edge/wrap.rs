@@ -41,7 +41,7 @@ pub fn spherical(at: [f64; 2], fold: Fold) -> Resolved {
         return Resolved::blank(at);
     }
     let [na, nb] = fold.normal_zero;
-    // The periods and poles are the axes' declared repetition, which the edge kinds and tile reuse both read.
+    // The periods and poles are the axes' declared repetition, which the edge kinds and quad reuse both read.
     let [theta, phi] = Repetition::shape_sphere(ShapeMap::Spherical);
     let (period, pole) = (
         theta.period.expect("the spherical map's θ repeats"),

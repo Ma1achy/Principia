@@ -1,30 +1,30 @@
-//! The planner: which tiles to ask for, in what order, and which jobs to drop; and the seam the tiles come through.
+//! The planner: which quads to ask for, in what order, and which jobs to drop; and the seam the quads come through.
 //!
 //! **Pure.** Time and the pointer are inputs, never read: [`plan`] is a function of the [`Camera`], the [`Settings`],
-//! the tiles the view wants, what the cache holds and the jobs in flight. The same inputs give the same [`Plan`] on
+//! the quads the view wants, what the cache holds and the jobs in flight. The same inputs give the same [`Plan`] on
 //! every platform and in the browser, which is what lets one test guard both backends.
 //!
-//! **The seam** ([`TileSource`]): `submit` a [`Request`] for a [`JobId`], `poll` for what has finished, `cancel` a job.
+//! **The seam** ([`QuadSource`]): `submit` a [`Request`] for a [`JobId`], `poll` for what has finished, `cancel` a job.
 //! A source has no clock: a poll is a unit of work, and `budget` bounds the deliveries one poll hands back. The real
 //! march ([`Threaded`](super::march::Threaded) on worker threads, [`Stepped`](super::march::Stepped) on the calling
 //! thread) and the [`StandIn`] are sources, each holding several jobs at once; the planner does not know which it is
 //! feeding.
 //!
-//! **Priority** (`P_tile`, the scheduler contract's Part 6): `w_v·P_visible + w_z·P_zoom + w_c·P_complexity +
-//! w_f·P_focus`. `P_visible` is 1 for a tile any of which is in the view and 0 for a margin tile, so margin tiles
+//! **Priority** (`P_quad`, the scheduler contract's Part 6): `w_v·P_visible + w_z·P_zoom + w_c·P_complexity +
+//! w_f·P_focus`. `P_visible` is 1 for a quad any of which is in the view and 0 for a margin quad, so margin quads
 //! rank last; don't make it the visible fraction: with no pointer the order must be [`Grid::centre_first`](super::grid::Grid::centre_first).
-//! `P_zoom` is 1 for a tile at the screen's level; `P_complexity` is what the wanted tile carries (0 where unknown);
-//! `P_focus = 1 / (1 + (d / r_f)²)` with `d` the distance of the tile's centre from the focus, in view widths.
+//! `P_zoom` is 1 for a quad at the screen's level; `P_complexity` is what the wanted quad carries (0 where unknown);
+//! `P_focus = 1 / (1 + (d / r_f)²)` with `d` the distance of the quad's centre from the focus, in view widths.
 //! The focus is the pointer where foveation is on and the pointer is in the view, else the view's centre. Ties go to the
 //! nearer the view's centre, then the lower row, then the lower column: with no pointer the order is [`Grid::centre_first`](super::grid::Grid::centre_first).
 //!
-//! **Foveation** is an option, not a navigation: on, tiles under the pointer go first and, while the camera has not
+//! **Foveation** is an option, not a navigation: on, quads under the pointer go first and, while the camera has not
 //! rested, the periphery is asked for coarser, one level per `r_f` of distance, at most [`Settings::max_drop`] below the
-//! screen's level; at rest every tile is at the screen's level. Don't read the pointer anywhere but [`Camera::pointer`].
+//! screen's level; at rest every quad is at the screen's level. Don't read the pointer anywhere but [`Camera::pointer`].
 
-use super::cache::{Source, TileCache, TileKey};
+use super::cache::{QuadCache, QuadKey, Source};
 use super::device::Device;
-use super::{QuadAddress, Tile};
+use super::{Quad, QuadAddress};
 use crate::contract::sim_config::SimConfig;
 use crate::field::{Field, FieldError, Outcome};
 use crate::field_service::Body;
@@ -33,15 +33,15 @@ use crate::field_service::Body;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct JobId(pub u64);
 
-/// A tile to compute: what the source is asked for.
+/// A quad to compute: what the source is asked for.
 #[derive(Clone, Debug)]
 pub struct Request {
-    /// The tile.
-    pub tile: Tile,
-    /// The sim key the tile is computed under: the anchor's, the tile's window applied.
+    /// The quad.
+    pub quad: Quad,
+    /// The sim key the quad is computed under: the anchor's, the quad's window applied.
     pub sim: SimConfig,
     /// The cache key the result is kept under.
-    pub key: TileKey,
+    pub key: QuadKey,
 }
 
 /// One finished job.
@@ -49,12 +49,12 @@ pub struct Request {
 pub struct Delivery {
     /// The job.
     pub job: JobId,
-    /// The whole tile, or why there is none.
+    /// The whole quad, or why there is none.
     pub result: Result<Body, String>,
 }
 
-/// Where tiles come from. No clock: `poll` is a unit of work, not a span of time.
-pub trait TileSource {
+/// Where quads come from. No clock: `poll` is a unit of work, not a span of time.
+pub trait QuadSource {
     /// Starts a job for `request`.
     fn submit(&mut self, request: &Request) -> JobId;
     /// Takes the jobs finished since the last poll, at most `budget` of them, oldest first; also gives the source its
@@ -62,10 +62,10 @@ pub trait TileSource {
     fn poll(&mut self, budget: usize) -> Vec<Delivery>;
     /// Drops `job`: nothing is delivered for it, and a pass in hand stops.
     fn cancel(&mut self, job: JobId);
-    /// Whether a job is held or a result waits to be polled, so a front end keeps drawing until its tiles are in.
+    /// Whether a job is held or a result waits to be polled, so a front end keeps drawing until its quads are in.
     fn busy(&self) -> bool;
-    /// What the source computes on: the device its tiles are keyed on. Don't give this a default: a GPU source that
-    /// forgot it would be keyed as the CPU and serve its tiles to a CPU view.
+    /// What the source computes on: the device its quads are keyed on. Don't give this a default: a GPU source that
+    /// forgot it would be keyed as the CPU and serve its quads to a CPU view.
     fn device(&self) -> Device;
     /// The samples done and to march, `(done, total)`, summed over the jobs held; none where there is nothing to
     /// count, as a source with no march has none.
@@ -113,7 +113,7 @@ pub struct Settings {
     pub foveation: Foveation,
     /// Levels the periphery may drop below the screen's while the camera has not rested.
     pub max_drop: i32,
-    /// What computes the tiles: the key's source.
+    /// What computes the quads: the key's source.
     pub source: Source,
 }
 
@@ -137,7 +137,7 @@ impl Default for Settings {
     }
 }
 
-/// A tile the view wants.
+/// A quad the view wants.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Wanted {
     /// Its cell, at the screen's level.
@@ -151,7 +151,7 @@ pub struct Wanted {
 pub struct Plan {
     /// The requests to submit, first first.
     pub submit: Vec<Request>,
-    /// The jobs in flight to drop: those whose tile nothing wants.
+    /// The jobs in flight to drop: those whose quad nothing wants.
     pub cancel: Vec<JobId>,
     /// The wanted cells in priority order (the cell asked for, not an ancestor standing in for it): the queue's rank.
     pub rank: Vec<QuadAddress>,
@@ -213,7 +213,7 @@ fn drop_of(camera: &Camera, settings: &Settings, d2: f64) -> i32 {
         .count() as i32
 }
 
-/// What the plan is of: the camera, the tiles the view wants, what is held, what is in flight and what failed.
+/// What the plan is of: the camera, the quads the view wants, what is held, what is in flight and what failed.
 #[derive(Clone, Copy)]
 pub struct Now<'a> {
     /// The camera.
@@ -221,18 +221,18 @@ pub struct Now<'a> {
     /// The cells the view needs.
     pub wanted: &'a [Wanted],
     /// What is held.
-    pub cache: &'a TileCache,
+    pub cache: &'a QuadCache,
     /// The jobs a source holds, with the key each computes.
-    pub in_flight: &'a [(JobId, TileKey)],
+    pub in_flight: &'a [(JobId, QuadKey)],
     /// The keys not to ask for again.
-    pub failed: &'a dyn Fn(&TileKey) -> bool,
+    pub failed: &'a dyn Fn(&QuadKey) -> bool,
 }
 
 /// The plan for `camera`: `wanted` are the cells the view needs, `cache` what is held, `in_flight` the jobs a source
 /// holds with the key each computes, `failed` the keys not to ask for again.
 ///
-/// A job whose key no wanted tile has is cancelled. Of the rest, up to [`Settings::in_flight`] less those kept, and
-/// [`Settings::budget`], the highest priority tiles not held, not in flight and not failed are submitted. A tile whose
+/// A job whose key no wanted quad has is cancelled. Of the rest, up to [`Settings::in_flight`] less those kept, and
+/// [`Settings::budget`], the highest priority quads not held, not in flight and not failed are submitted. A quad whose
 /// ancestor stands in for it (the periphery's drop) is asked for as that ancestor, once.
 pub fn plan(settings: &Settings, anchor: &SimConfig, n: usize, now: &Now) -> Plan {
     let Now {
@@ -243,8 +243,8 @@ pub fn plan(settings: &Settings, anchor: &SimConfig, n: usize, now: &Now) -> Pla
         failed,
     } = *now;
     let key_of = |address: QuadAddress| {
-        let tile = Tile { address, n };
-        (tile, TileKey::from(anchor, &tile, settings.source.clone()))
+        let quad = Quad { address, n };
+        (quad, QuadKey::from(anchor, &quad, settings.source.clone()))
     };
     let mut ranked: Vec<(f64, f64, f64, &Wanted)> = wanted
         .iter()
@@ -261,16 +261,16 @@ pub fn plan(settings: &Settings, anchor: &SimConfig, n: usize, now: &Now) -> Pla
             .then(a.3.address.i.cmp(&b.3.address.i))
     });
     // What the wanted cells are asked for as, in rank order, each once.
-    let mut asked: Vec<(Tile, TileKey)> = Vec::new();
+    let mut asked: Vec<(Quad, QuadKey)> = Vec::new();
     for (_, d2, _, w) in &ranked {
         let level = w
             .address
             .level
             .saturating_sub(drop_of(camera, settings, *d2));
         let address = w.address.ancestor_at(level).unwrap_or(w.address);
-        let (tile, key) = key_of(address);
+        let (quad, key) = key_of(address);
         if !asked.iter().any(|(_, k)| *k == key) {
-            asked.push((tile, key));
+            asked.push((quad, key));
         }
     }
     let mut plan = Plan {
@@ -286,23 +286,23 @@ pub fn plan(settings: &Settings, anchor: &SimConfig, n: usize, now: &Now) -> Pla
         }
     }
     let room = settings.in_flight.saturating_sub(kept).min(settings.budget);
-    for (tile, key) in asked {
+    for (quad, key) in asked {
         if plan.submit.len() >= room {
             break;
         }
         if cache.contains(&key) || failed(&key) || in_flight.iter().any(|(_, k)| *k == key) {
             continue;
         }
-        let sim = tile.sim(anchor);
-        plan.submit.push(Request { tile, sim, key });
+        let sim = quad.sim(anchor);
+        plan.submit.push(Request { quad, sim, key });
     }
     plan
 }
 
-/// A source with no engine behind it: a tile finishes after `base + hash(address) % spread` polls, counted and not
-/// timed, so a run is the same everywhere and needs no thread. The body is an ordinary outcomes tile whose class comes
+/// A source with no engine behind it: a quad finishes after `base + hash(address) % spread` polls, counted and not
+/// timed, so a run is the same everywhere and needs no thread. The body is an ordinary outcomes quad whose class comes
 /// from integer hashing of `(level, i, j)` and a texel checker, so level and address show as colour through the real
-/// payload, stain, palette and cache. Its keys are [`Source::StandIn`]: never a real tile's.
+/// payload, stain, palette and cache. Its keys are [`Source::StandIn`]: never a real quad's.
 #[derive(Debug)]
 pub struct StandIn {
     base: u32,
@@ -339,7 +339,7 @@ impl StandIn {
         self.base + (hash_of(address) % u64::from(self.spread)) as u32
     }
 
-    /// The tile of `address` at `n` texels: the address's class, a checker over the texels.
+    /// The quad of `address` at `n` texels: the address's class, a checker over the texels.
     pub fn field(address: QuadAddress, n: usize) -> Field {
         let class = (hash_of(address) % 4) as u32;
         let outcomes = (0..n * n)
@@ -373,11 +373,11 @@ impl StandIn {
     }
 }
 
-impl TileSource for StandIn {
+impl QuadSource for StandIn {
     fn submit(&mut self, request: &Request) -> JobId {
         let id = JobId(self.next);
         self.next += 1;
-        let left = self.delay(request.tile.address);
+        let left = self.delay(request.quad.address);
         self.jobs.push((id, request.clone(), left));
         id
     }
@@ -394,7 +394,7 @@ impl TileSource for StandIn {
                 out.push(Delivery {
                     job,
                     result: Ok(Body::Outcomes {
-                        field: Self::field(request.tile.address, request.tile.n),
+                        field: Self::field(request.quad.address, request.quad.n),
                         why: FieldError::NoRecords,
                     }),
                 });

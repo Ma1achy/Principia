@@ -1,7 +1,7 @@
 //! Each registry chart's edges: the kinds it declares per axis and side, and the default.
 //!
 //! An edge is `[axis][side]`, axis 0 the chart's `s` (`u`), axis 1 its `t` (`v`), side 0 past `0` and side 1 past `1`.
-//! An axis that repeats takes its edges from its [`Repetition`], the one declaration tile reuse reads too: a period
+//! An axis that repeats takes its edges from its [`Repetition`], the one declaration quad reuse reads too: a period
 //! wraps and a pole crossing crosses and shifts its partner ([`axis_edges`]). An axis that does not repeat keeps the
 //! kinds of the chart's rows (chart_reference §5.4's table). Blank is allowed on every edge ([`Edge::kind`]) and is
 //! no edge's default.

@@ -1,19 +1,19 @@
-//! Where a tile is between the planner and the cache, and the moves between those places.
+//! Where a quad is between the planner and the cache, and the moves between those places.
 //!
-//! A tile's [`QuadState`] is a function of five facts about its key ([`Facts`]): whether the cache holds it, whether a
+//! A quad's [`QuadState`] is a function of five facts about its key ([`Facts`]): whether the cache holds it, whether a
 //! job for it is in flight, whether its job failed, whether the plan ranks it, and whether a finer cell is drawn from
 //! it. [`QuadState::of`] classifies them, and the overlay's cache-state labels name the state of each cell's own key
-//! with it. [`MOVES`] is the one table of what the planner and the cache do to a tile: a fact flips, the state moves,
+//! with it. [`MOVES`] is the one table of what the planner and the cache do to a quad: a fact flips, the state moves,
 //! and the move is listed or it is a bug; the test over scripted camera paths drives the real planner, source and cache
 //! and holds every observed move to this table, and every move of the table to an observation. `Stale` is the state of a
 //! held ancestor: the overlay shows it on the cells the ancestor stands in for (a "stale draw" label), since the
 //! ancestor is not a cell of the grid.
 //!
-//! Don't add a state for "cancelled" or "evicted": a cancelled job and an evicted tile are, afterwards, a tile not held
+//! Don't add a state for "cancelled" or "evicted": a cancelled job and an evicted quad are, afterwards, a quad not held
 //! (the plan cancels only the jobs nothing wants), and the overlay's cancelled list is the planner's own record of the
 //! last plan.
 
-/// Where a tile is.
+/// Where a quad is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum QuadState {
     /// Not held, no job, not ranked: nothing has asked for it.
@@ -30,32 +30,32 @@ pub enum QuadState {
     Failed,
 }
 
-/// What happens to a tile.
+/// What happens to a quad.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Event {
-    /// The plan ranks the tile.
+    /// The plan ranks the quad.
     Rank,
     /// The plan no longer ranks it.
     Unrank,
     /// The plan submits its job.
     Submit,
-    /// The job delivers and the cache keeps the tile.
+    /// The job delivers and the cache keeps the quad.
     Deliver,
     /// The job's delivery is an error.
     Fail,
     /// The plan cancels the job.
     Cancel,
-    /// The cache drops the tile.
+    /// The cache drops the quad.
     Evict,
-    /// A finer cell not held is drawn from this tile.
+    /// A finer cell not held is drawn from this quad.
     Cover,
-    /// No cell is drawn from this tile any more.
+    /// No cell is drawn from this quad any more.
     Uncover,
-    /// A recompute forgets that the tile failed.
+    /// A recompute forgets that the quad failed.
     Forget,
 }
 
-/// What the planner and the cache say of one tile's key.
+/// What the planner and the cache say of one quad's key.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Facts {
     /// The cache holds it.
@@ -71,7 +71,7 @@ pub struct Facts {
 }
 
 impl QuadState {
-    /// The state the facts are. A tile held is held whatever else is said of it; failed beats a job, which beats the
+    /// The state the facts are. A quad held is held whatever else is said of it; failed beats a job, which beats the
     /// queue.
     pub fn of(f: Facts) -> Self {
         if f.held {
@@ -91,7 +91,7 @@ impl QuadState {
         }
     }
 
-    /// The states `event` may leave a tile in from this one: none where the table has no such move.
+    /// The states `event` may leave a quad in from this one: none where the table has no such move.
     pub fn after(self, event: Event) -> impl Iterator<Item = Self> {
         MOVES
             .iter()
@@ -138,9 +138,9 @@ impl Event {
     ];
 }
 
-/// The legal moves: from a state, on an event, to a state. A held tile may be ranked or unranked and stays held (the
-/// cache is not the queue), so a tile evicted, or a failure forgotten, is queued where the plan still ranks it and not
-/// held where it does not. A tile stood in for is an ancestor of the cells the plan ranks, never itself ranked, so its
+/// The legal moves: from a state, on an event, to a state. A held quad may be ranked or unranked and stays held (the
+/// cache is not the queue), so a quad evicted, or a failure forgotten, is queued where the plan still ranks it and not
+/// held where it does not. A quad stood in for is an ancestor of the cells the plan ranks, never itself ranked, so its
 /// eviction leaves it not held.
 pub const MOVES: &[(QuadState, Event, QuadState)] = &[
     (QuadState::NotHeld, Event::Rank, QuadState::Queued),

@@ -1,45 +1,45 @@
-//! The tile's mappings and its samples. Pass criteria, written before the runs:
+//! The quad's mappings and its samples. Pass criteria, written before the runs:
 //!
 //! - Texel centres: at `N = 16` texel `(0, 0)` is at quad UV `(1/32, 1/32)` and `(15, 15)` at `(31/32, 31/32)`, `y` up,
-//!   exactly; the plane point of every texel is `Quad::at`'s, bit for bit. Control: corners in place of centres.
+//!   exactly; the plane point of every texel is `first_slice::Quad::at`'s, bit for bit. Control: corners in place of centres.
 //! - Texel ↔ UV: `uv_to_texel(texel_uv(x, y)) = (x, y)` for every texel at `N ∈ {1, 16, 17, 256}`, and a UV outside
 //!   `[0, 1)` is no texel. Control: a texel lookup that rounds in place of flooring.
 //! - Plane ↔ UV: `uv_to_plane` and `plane_to_uv` invert each other to within 1e-12 on a grid of UVs at levels 0, 1, 3
 //!   and 20; the level-1 cell `(1, 0)` has the rectangle `[½, 0, 1, ½]`. Control: a UV that forgets the cell's size.
-//! - `N` does not move the tile: the rectangle is equal, bit for bit, at `N ∈ {16, 32, 64, 128, 256}`, and the first
-//!   and last texels' cells reach its corners to within 1e-15. Control: a tile whose rectangle follows `N`.
+//! - `N` does not move the quad: the rectangle is equal, bit for bit, at `N ∈ {16, 32, 64, 128, 256}`, and the first
+//!   and last texels' cells reach its corners to within 1e-15. Control: a quad whose rectangle follows `N`.
 //! - View ↔ plane: the view of the anchor itself is the identity; a pan by a quarter of the anchor's side moves the
 //!   origin by a quarter; a zoom to half the side shows the plane's `[¼, ¾]` in each axis; a tilt, a rotation, a slice
 //!   moved off the plane and a flip are no view; `view_to_plane` and `plane_to_view` invert each other to within
 //!   1e-12. Control: a zoom that scales about the corner in place of the centre.
-//! - A pan or a zoom of the view moves the tile on the figure and leaves its samples' latent points unchanged. Control:
-//!   a tile re-anchored on the view, whose samples follow it.
-//! - A child tile's field is the matching block of the root's at twice the resolution, bit for bit (outcomes): the
-//!   tile's samples are the engine's. Control: the neighbouring block.
+//! - A pan or a zoom of the view moves the quad on the figure and leaves its samples' latent points unchanged. Control:
+//!   a quad re-anchored on the view, whose samples follow it.
+//! - A child quad's field is the matching block of the root's at twice the resolution, bit for bit (outcomes): the
+//!   quad's samples are the engine's. Control: the neighbouring block.
 //!
 //! The grid (`grid`), criteria fixed before the runs:
 //!
 //! - The grid tiles the view: for views at levels 0 to 3 (an exact one, one a rounding past a seam, one a hair
 //!   past, one off the root into negative cells, a wide one) the cells' rectangles are pairwise disjoint (each shared
 //!   edge equal bit for bit, the areas sum to the union's exactly), the union holds the view to within `1e-9` of a cell,
-//!   and every cell overlaps the view by more than `1e-9` of a cell: no gap, no overlap, no tile nothing shows. An edge
+//!   and every cell overlaps the view by more than `1e-9` of a cell: no gap, no overlap, no quad nothing shows. An edge
 //!   `1e-12` past a seam adds no cell and one `1e-6` past adds one. Controls: a cover that drops its last column (a
-//!   gap), a list with one cell twice (an overlap), a cover that rounds up a view's edge on a seam (a tile nothing
+//!   gap), a list with one cell twice (an overlap), a cover that rounds up a view's edge on a seam (a quad nothing
 //!   shows).
 //! - A view wider than the cap is the block of at most `max` cells around its centre: at most `max` cells, the centre's
 //!   cell among them, the block's rectangle inside the view's cells. Control: a cover that ignores the cap.
-//! - Texel centres of neighbouring tiles are one lattice: for a 3 × 2 block at level 1 from a negative column, with `N` of
-//!   4 and 5, tile texel `(x, y)` of cell `(cx, cy)` is the point `origin + (cx·N + x + ½)·side/N`, within 1e-12, so the
-//!   step across a seam is the step inside a tile; and the picture of the tiles' real fields is, outcome for outcome,
-//!   the one field of the grid's rectangle at `nx·N × ny·N` samples. Controls: texels at the tile's corners; a
-//!   picture with its rows of tiles swapped.
-//! - A pan by one tile width of a 3 × 3 view reuses the six overlapping tiles: the backend is entered for the three new
+//! - Texel centres of neighbouring quads are one lattice: for a 3 × 2 block at level 1 from a negative column, with `N` of
+//!   4 and 5, quad texel `(x, y)` of cell `(cx, cy)` is the point `origin + (cx·N + x + ½)·side/N`, within 1e-12, so the
+//!   step across a seam is the step inside a quad; and the picture of the quads' real fields is, outcome for outcome,
+//!   the one field of the grid's rectangle at `nx·N × ny·N` samples. Controls: texels at the quad's corners; a
+//!   picture with its rows of quads swapped.
+//! - A pan by one quad width of a 3 × 3 view reuses the six overlapping quads: the backend is entered for the three new
 //!   ones alone and the six held bodies are the ones first computed, bit for bit. Control: a lister that ignores
 //!   the cache.
-//! - Tiles are listed nearest the view's centre first: each tile's centre is no nearer the view's than the one before,
+//! - Quads are listed nearest the view's centre first: each quad's centre is no nearer the view's than the one before,
 //!   the first is the cell holding the centre, and what is computed after a pan is in that order. Control: row-major
 //!   order.
-//! - The picture of a block with tiles missing has each present tile's block in place and a blank (the default
+//! - The picture of a block with quads missing has each present quad's block in place and a blank (the default
 //!   outcome, the masses of a present record) elsewhere, none where nothing is present. Control: blank records with
 //!   no masses.
 //!
@@ -53,13 +53,13 @@
 //!   `[-2, 0, 0, 2]`; at levels -30 and 30 every window is finite and `plane_to_uv` and `uv_to_plane` invert each other
 //!   to within 1e-12. Control: a window that treats a negative level as its magnitude.
 //! - The level from the screen, band `[512, 1280)` points: a zoom of 16 octaves in steps of 1/16 octave, each from the
-//!   level before, keeps the tile's size in the band at every step, never lowers the level, and changes it between 15
+//!   level before, keeps the quad's size in the band at every step, never lowers the level, and changes it between 15
 //!   and 17 times; a root of 1000 points with no level before it is level 0, 400 points is level -1, 5000 is level 2; a
-//!   root with no size keeps the level. A zoom jittering by ±10 % about a tile of 1280 points (the band's top edge) changes
+//!   root with no size keeps the level. A zoom jittering by ±10 % about a quad of 1280 points (the band's top edge) changes
 //!   the level 0 times, over 2000 steps of a fixed pseudo-random sequence. Controls: a band of exactly one octave changes the level under that jitter; a rule that
 //!   re-derives the level from scratch each step does too; a band narrower than an octave is refused.
 //!
-//! The tile cache (`cache`):
+//! The quad cache (`cache`):
 //!
 //! - A hit returns the stored body it was given, bit for bit (outcomes, records, and the three payload buffers' bytes),
 //!   and the pass that made it is not run again: a lookup computes nothing. Control: a lookup that flips one bit of one
@@ -68,39 +68,39 @@
 //!   differ (chart mapping, plane, slice, lock, links, integrator, kernel variant, horizon, escape), the address and
 //!   `N`; two anchors differing only in their window share one entry (the window is the address's). Controls: a cache
 //!   that ignores the sim key, the address or `N`.
-//! - Eviction under a budget of exactly three tiles: after a, b, c are held and a is looked up, inserting d evicts b
-//!   (then c), the bytes held never pass the budget, a tile larger than the budget is not kept. Controls: a lookup that
-//!   does not renew a tile; an eviction that takes the newest.
+//! - Eviction under a budget of exactly three quads: after a, b, c are held and a is looked up, inserting d evicts b
+//!   (then c), the bytes held never pass the budget, a quad larger than the budget is not kept. Controls: a lookup that
+//!   does not renew a quad; an eviction that takes the newest.
 //! - A body that is not `N × N` samples is never kept, and a pass cancelled before it finished delivers no body, so
 //!   it leaves no entry. Control: a cache that keeps a partial body.
 //!
 //! The planner and the stand-in (`planner`), criteria fixed before the runs:
 //!
 //! - Priority: over a view `[0, 0, 1, 1]` with wanted level-1 cells (0,0), (1,0) carrying complexity 1, (0,1), (1,1) and
-//!   (2,0) (a margin cell, none of it visible), `P_tile = 10·visible + 2 + 3·complexity + w_f/(1 + (d/r_f)²)` ranks
+//!   (2,0) (a margin cell, none of it visible), `P_quad = 10·visible + 2 + 3·complexity + w_f/(1 + (d/r_f)²)` ranks
 //!   them (1,0), (0,0), (0,1), (1,1), (2,0): the three equal ones by row then column. With `w_f = 0` the pointer moves
 //!   nothing. Controls: the weights ignored (by index); a pointer that moves the order at `w_f = 0`.
 //! - Foveation on, the pointer at a corner of a 4 × 4 view: the first 4 submissions cover the four cells nearest it, the
-//!   first being the finest tile under it; the camera moving, the finest request is at the screen's level `L` and none
+//!   first being the finest quad under it; the camera moving, the finest request is at the screen's level `L` and none
 //!   is below `L − 2`, those far from the pointer below `L`; at rest every request is at `L`. Off, the first 4 are the four central cells. Controls: priority
 //!   by index; the pointer used with foveation off; the drop kept at rest.
 //! - No pointer: the rank equals `Grid::centre_first` of the view's centre, for aligned and unaligned views. A pointer
 //!   that has left (`None`) is the centre within the one plan. Controls: a pointer kept from the plan before.
-//! - Stale jobs: a jump leaves jobs whose tile nothing wants; exactly those are cancelled, the rest kept and not
+//! - Stale jobs: a jump leaves jobs whose quad nothing wants; exactly those are cancelled, the rest kept and not
 //!   submitted again. Control: a plan with its cancels dropped.
 //! - Limits: over 1000 seeded random cameras, wanted sets and jobs in flight, jobs kept plus submitted is at most `K`
 //!   and the submissions of a plan at most the budget. Control: a plan whose limit is ignored.
 //! - The stand-in: a job of address `a` is delivered at exactly the `base + hash(a) % spread`-th poll after it was
 //!   submitted, never before; two runs of one request log give one delivery log; a cancelled job is never delivered; a
-//!   body is `n × n` with a class from the address and a checker over the texels; its cache key is never a real tile's.
+//!   body is `n × n` with a class from the address and a checker over the texels; its cache key is never a real quad's.
 //!   Controls: a source with no delay; a stand-in key built as a real one.
 //!
 //! The cache's pins and ancestors, and the draw list (`draw`), criteria fixed before the runs:
 //!
-//! - Pins: on a budget of three tiles, a pinned tile and its pinned ancestor are still held after 1000 inserts of
-//!   other tiles; the unpinned ones are not. Control: a cache that evicts pinned tiles as the rest.
-//! - Cost: with costs equal the victim is the least recently used; a tile of cost 10 inserted first outlives, on a
-//!   budget of three tiles, three cost-1 tiles inserted after it. Control: a cache that ignores cost evicts it.
+//! - Pins: on a budget of three quads, a pinned quad and its pinned ancestor are still held after 1000 inserts of
+//!   other quads; the unpinned ones are not. Control: a cache that evicts pinned quads as the rest.
+//! - Cost: with costs equal the victim is the least recently used; a quad of cost 10 inserted first outlives, on a
+//!   budget of three quads, three cost-1 quads inserted after it. Control: a cache that ignores cost evicts it.
 //! - Nearest ancestor: of a cell with its parent and its root held, the parent; with only the root held, the root; with
 //!   none held, none; the finer cell itself is never its own ancestor. Control: the coarsest held ancestor.
 //! - Draw list: a held cell is drawn whole and fresh; a missing cell with a held ancestor two levels up is drawn from
@@ -109,26 +109,26 @@
 //!   an ancestor drawn whole into the cell; stale draws after the fresh ones.
 //! - The filled picture: a cell shown from an ancestor is a block of that ancestor's texels repeated: on a 2 × 1 grid
 //!   with the left cell held and the right shown from the quarter of an ancestor at its texel (1, 2), the right block is
-//!   all that texel's outcome and the left is its own tile. Control: the part's rectangle ignored (the ancestor copied
+//!   all that texel's outcome and the left is its own quad. Control: the part's rectangle ignored (the ancestor copied
 //!   whole), which makes the block the ancestor's own texels.
 //!
 //! The quad states (`state`), criteria fixed before the runs:
 //!
 //! - The planner, a source and the cache, driven through scripted camera paths (a fill, a zoom in past a budget of six
-//!   tiles, a jump away, a return, a pan), move a tile only along the table: every `(state, event, state)` observed is
+//!   quads, a jump away, a return, a pan), move a quad only along the table: every `(state, event, state)` observed is
 //!   in [`MOVES`], and every move of [`MOVES`] is observed in some path, so the table is equal to what the planner and
 //!   the cache do. Over every `(state, event)` pair, `after` gives exactly the table's targets. Controls: the table
 //!   missing any one of its moves is rejected, and so is the table with a move added that nothing does.
 
-use super::cache::{TileCache, TileKey};
+use super::cache::{QuadCache, QuadKey};
 use crate::contract::sim_config::{ChartId, KernelVariant, Mapping, Stepper};
 use crate::field::{Cancel, FieldError};
 use crate::field_service::Body;
 
-use super::{QuadAddress, Tile, ViewMap};
+use super::{Quad, QuadAddress, ViewMap};
 use crate::contract::sim_config::{Horizon, Plane, SimConfig, Window};
 use crate::field::{Cpu, Field, FieldBackend, Outcome, Stored};
-use crate::first_slice::Quad;
+use crate::first_slice::Quad as SliceQuad;
 use kernel::chart::Latent;
 
 const RESOLUTIONS: [usize; 5] = [16, 32, 64, 128, 256];
@@ -153,7 +153,7 @@ fn anchor_plane() -> Plane {
 
 fn sim(horizon: f64) -> SimConfig {
     let e = |k: usize| core::array::from_fn(|i| if i == k { 1.0f32 } else { 0.0 });
-    let quad = Quad {
+    let quad = SliceQuad {
         chart: Latent {
             z0: [0.0; 8],
             q1: e(0),
@@ -177,39 +177,39 @@ fn latent(plane: &Plane, p: [f64; 2]) -> [f64; 8] {
 
 // ---- Texel centres. ------------------------------------------------------------------------------------------------
 
-fn check_centres(centre: &dyn Fn(&Tile, usize, usize) -> [f64; 2]) {
-    let tile = Tile::root(16);
+fn check_centres(centre: &dyn Fn(&Quad, usize, usize) -> [f64; 2]) {
+    let quad = Quad::root(16);
     same(
-        centre(&tile, 0, 0),
+        centre(&quad, 0, 0),
         [1.0 / 32.0, 1.0 / 32.0],
         0.0,
         "texel (0, 0)",
     );
     same(
-        centre(&tile, 15, 15),
+        centre(&quad, 15, 15),
         [31.0 / 32.0, 31.0 / 32.0],
         0.0,
         "texel (15, 15)",
     );
     same(
-        centre(&tile, 3, 12),
+        centre(&quad, 3, 12),
         [7.0 / 32.0, 25.0 / 32.0],
         0.0,
         "texel (3, 12), y up",
     );
-    let quad = Quad {
+    let slice = SliceQuad {
         chart: Latent {
             z0: [0.0f32; 8],
             q1: [0.0; 8],
             q2: [0.0; 8],
         },
-        window: tile.address.window(),
-        size: tile.size(),
+        window: quad.address.window(),
+        size: quad.size(),
     };
     for (x, y) in [(0, 0), (5, 9), (15, 15)] {
-        let want = quad.at(x as i64, y as i64);
+        let want = slice.at(x as i64, y as i64);
         assert_eq!(
-            tile.uv_to_plane(centre(&tile, x, y)),
+            quad.uv_to_plane(centre(&quad, x, y)),
             want,
             "texel ({x}, {y}) is not the engine's sample"
         );
@@ -231,15 +231,15 @@ validation::negative_control!(
 
 // ---- Texel ↔ UV. ---------------------------------------------------------------------------------------------------
 
-type TexelOf = dyn Fn(&Tile, [f64; 2]) -> Option<[usize; 2]>;
+type TexelOf = dyn Fn(&Quad, [f64; 2]) -> Option<[usize; 2]>;
 
 fn check_texel_round_trip(texel_of: &TexelOf) {
     for n in [1, 16, 17, 256] {
-        let tile = Tile::root(n);
+        let quad = Quad::root(n);
         for y in 0..n {
             for x in 0..n {
                 assert_eq!(
-                    texel_of(&tile, tile.texel_uv(x, y)),
+                    texel_of(&quad, quad.texel_uv(x, y)),
                     Some([x, y]),
                     "texel ({x}, {y}) of {n} does not round trip"
                 );
@@ -247,7 +247,7 @@ fn check_texel_round_trip(texel_of: &TexelOf) {
         }
         for outside in [[-0.001, 0.5], [0.5, 1.0], [1.5, 0.5], [0.5, -1e-12]] {
             assert_eq!(
-                texel_of(&tile, outside),
+                texel_of(&quad, outside),
                 None,
                 "{outside:?} is no texel of {n}"
             );
@@ -274,7 +274,7 @@ validation::negative_control!(
 
 // ---- Plane ↔ UV. ---------------------------------------------------------------------------------------------------
 
-fn check_plane_uv(plane_to_uv: &dyn Fn(&Tile, [f64; 2]) -> [f64; 2]) {
+fn check_plane_uv(plane_to_uv: &dyn Fn(&Quad, [f64; 2]) -> [f64; 2]) {
     for address in [
         QuadAddress::root(),
         QuadAddress {
@@ -293,11 +293,11 @@ fn check_plane_uv(plane_to_uv: &dyn Fn(&Tile, [f64; 2]) -> [f64; 2]) {
             j: 12_345,
         },
     ] {
-        let tile = Tile { address, n: 8 };
+        let quad = Quad { address, n: 8 };
         for a in 0..=4 {
             for b in 0..=4 {
                 let uv = [f64::from(a) / 4.0, f64::from(b) / 4.0];
-                let back = plane_to_uv(&tile, tile.uv_to_plane(uv));
+                let back = plane_to_uv(&quad, quad.uv_to_plane(uv));
                 same(back, uv, 1e-12, &format!("{address} uv {uv:?}"));
             }
         }
@@ -339,7 +339,7 @@ validation::negative_control!(
     })
 );
 
-// ---- N does not move the tile. -------------------------------------------------------------------------------------
+// ---- N does not move the quad. -------------------------------------------------------------------------------------
 
 fn check_extent(
     rect_of: &dyn Fn(usize) -> [f64; 4],
@@ -379,8 +379,8 @@ fn changing_n_keeps_the_rectangle() {
             j: 1,
         },
     ] {
-        check_extent(&|n| Tile { address, n }.rect(), &|n, x, y| {
-            Tile { address, n }.sample(x, y)
+        check_extent(&|n| Quad { address, n }.rect(), &|n, x, y| {
+            Quad { address, n }.sample(x, y)
         });
     }
 }
@@ -388,7 +388,7 @@ fn changing_n_keeps_the_rectangle() {
 #[cfg(feature = "controls")]
 validation::negative_control!(
     changing_n_keeps_the_rectangle,
-    "a tile whose rectangle follows N moves with it",
+    "a quad whose rectangle follows N moves with it",
     expected = "the rectangle at N",
     check_extent(
         &|n| {
@@ -497,48 +497,48 @@ validation::negative_control!(
     })
 );
 
-// ---- The view moves the tile and not its samples. -------------------------------------------------------------------
+// ---- The view moves the quad and not its samples. -------------------------------------------------------------------
 
-fn check_samples_stay(tile_of: &dyn Fn(&Plane, &Plane) -> (Plane, Tile)) {
+fn check_samples_stay(quad_of: &dyn Fn(&Plane, &Plane) -> (Plane, Quad)) {
     let anchor = anchor_plane();
-    let base = tile_of(&anchor, &anchor);
-    let samples = |(plane, tile): &(Plane, Tile)| {
-        [(0, 0), (7, 3), (15, 15)].map(|(x, y)| latent(plane, tile.sample(x, y)))
+    let base = quad_of(&anchor, &anchor);
+    let samples = |(plane, quad): &(Plane, Quad)| {
+        [(0, 0), (7, 3), (15, 15)].map(|(x, y)| latent(plane, quad.sample(x, y)))
     };
-    let on_screen = |view: &Plane, tile: &Tile| {
+    let on_screen = |view: &Plane, quad: &Quad| {
         ViewMap::between(&anchor, view)
             .expect("a pan and zoom")
-            .rect_in_view(tile.rect())
+            .rect_in_view(quad.rect())
     };
     for view in [panned([0.25, 0.125]), zoomed(0.5), zoomed(2.0)] {
-        let moved = tile_of(&anchor, &view);
+        let moved = quad_of(&anchor, &view);
         assert_eq!(
             samples(&moved),
             samples(&base),
-            "the view changed the tile's samples"
+            "the view changed the quad's samples"
         );
         assert_ne!(
             on_screen(&view, &moved.1),
             on_screen(&anchor, &base.1),
-            "the view did not move the tile on the figure"
+            "the view did not move the quad on the figure"
         );
     }
 }
 
 #[test]
-fn a_pan_or_zoom_moves_the_tile_and_not_its_samples() {
-    check_samples_stay(&|anchor, _view| (anchor.clone(), Tile::root(16)));
+fn a_pan_or_zoom_moves_the_quad_and_not_its_samples() {
+    check_samples_stay(&|anchor, _view| (anchor.clone(), Quad::root(16)));
 }
 
 #[cfg(feature = "controls")]
 validation::negative_control!(
-    a_pan_or_zoom_moves_the_tile_and_not_its_samples,
-    "a tile anchored on the view has its samples follow the view",
-    expected = "the view changed the tile's samples",
-    check_samples_stay(&|_anchor, view| (view.clone(), Tile::root(16)))
+    a_pan_or_zoom_moves_the_quad_and_not_its_samples,
+    "a quad anchored on the view has its samples follow the view",
+    expected = "the view changed the quad's samples",
+    check_samples_stay(&|_anchor, view| (view.clone(), Quad::root(16)))
 );
 
-// ---- The tile's samples are the engine's. --------------------------------------------------------------------------
+// ---- The quad's samples are the engine's. --------------------------------------------------------------------------
 
 fn block(field: &Field, at: [usize; 2], n: usize) -> Vec<Outcome> {
     (0..n)
@@ -550,22 +550,22 @@ fn check_child_is_a_block(child: QuadAddress) {
     let n = 4;
     let anchor = sim(4.0);
     let root = Cpu
-        .field(&Tile::root(2 * n).sim(&anchor), [2 * n; 2])
+        .field(&Quad::root(2 * n).sim(&anchor), [2 * n; 2])
         .expect("the root");
-    let tile = Tile { address: child, n };
+    let quad = Quad { address: child, n };
     let field = Cpu
-        .field(&tile.sim(&anchor), tile.size())
+        .field(&quad.sim(&anchor), quad.size())
         .expect("the child");
     let at = [n, 0];
     assert_eq!(
         field.outcomes,
         block(&root, at, n),
-        "the child tile 1/1/0 is not the root's block at twice the resolution"
+        "the child quad 1/1/0 is not the root's block at twice the resolution"
     );
 }
 
 #[test]
-fn a_child_tile_is_a_block_of_the_root_at_twice_the_resolution() {
+fn a_child_quad_is_a_block_of_the_root_at_twice_the_resolution() {
     check_child_is_a_block(QuadAddress {
         level: 1,
         i: 1,
@@ -575,7 +575,7 @@ fn a_child_tile_is_a_block_of_the_root_at_twice_the_resolution() {
 
 #[cfg(feature = "controls")]
 validation::negative_control!(
-    a_child_tile_is_a_block_of_the_root_at_twice_the_resolution,
+    a_child_quad_is_a_block_of_the_root_at_twice_the_resolution,
     "the neighbouring cell is not the root's block",
     expected = "is not the root's block",
     check_child_is_a_block(QuadAddress {
@@ -587,7 +587,7 @@ validation::negative_control!(
 
 // ---- The cache. ----------------------------------------------------------------------------------------------------
 
-/// A whole tile of `n × n` outcomes, no records: the cheapest body the cache holds, `n² · 8` bytes.
+/// A whole quad of `n × n` outcomes, no records: the cheapest body the cache holds, `n² · 8` bytes.
 fn outcomes_body(n: usize) -> Body {
     Body::Outcomes {
         field: Field {
@@ -598,13 +598,13 @@ fn outcomes_body(n: usize) -> Body {
     }
 }
 
-/// The key of `tile` under `anchor`, computed on the CPU.
-fn cpu_key(anchor: &SimConfig, tile: &Tile) -> TileKey {
-    TileKey::from(anchor, tile, Source::cpu())
+/// The key of `quad` under `anchor`, computed on the CPU.
+fn cpu_key(anchor: &SimConfig, quad: &Quad) -> QuadKey {
+    QuadKey::from(anchor, quad, Source::cpu())
 }
 
-fn key_of(address: QuadAddress, n: usize) -> TileKey {
-    cpu_key(&sim(2.0), &Tile { address, n })
+fn key_of(address: QuadAddress, n: usize) -> QuadKey {
+    cpu_key(&sim(2.0), &Quad { address, n })
 }
 
 fn cell(i: i32) -> QuadAddress {
@@ -640,25 +640,25 @@ impl FieldBackend for Counting {
     }
 }
 
-/// Keeps a tile the counting backend computed, then looks it up through `fetch` three times: each gives the body kept,
+/// Keeps a quad the counting backend computed, then looks it up through `fetch` three times: each gives the body kept,
 /// and the backend is not entered again.
-fn check_hit(fetch: &dyn Fn(&mut TileCache, &TileKey) -> Option<Body>) {
+fn check_hit(fetch: &dyn Fn(&mut QuadCache, &QuadKey) -> Option<Body>) {
     let n = 4;
     let backend = Counting(Default::default());
-    let tile = Tile::root(n);
+    let quad = Quad::root(n);
     let anchor = sim(2.0);
-    let key = cpu_key(&anchor, &tile);
-    let mut cache = TileCache::default();
+    let key = cpu_key(&anchor, &quad);
+    let mut cache = QuadCache::default();
     let computes = || backend.0.load(std::sync::atomic::Ordering::SeqCst);
     assert!(fetch(&mut cache, &key).is_none(), "an empty cache hit");
     let stored = backend
-        .stored(&tile.sim(&anchor), tile.size())
-        .expect("the tile's pass");
+        .stored(&quad.sim(&anchor), quad.size())
+        .expect("the quad's pass");
     let made = Body::Stored(stored);
-    assert!(cache.insert(key.clone(), made.clone()), "a whole tile kept");
+    assert!(cache.insert(key.clone(), made.clone()), "a whole quad kept");
     let before = computes();
     for _ in 0..3 {
-        let hit = fetch(&mut cache, &key).expect("a hit on the tile just kept");
+        let hit = fetch(&mut cache, &key).expect("a hit on the quad just kept");
         assert_eq!(
             words(&hit),
             words(&made),
@@ -671,7 +671,7 @@ fn check_hit(fetch: &dyn Fn(&mut TileCache, &TileKey) -> Option<Body>) {
         );
     }
     assert_eq!(computes(), before, "a hit computed");
-    assert_eq!(before, 1, "the one pass that made the tile");
+    assert_eq!(before, 1, "the one pass that made the quad");
 }
 
 #[test]
@@ -727,18 +727,18 @@ fn sim_variants() -> Vec<(&'static str, SimConfig)> {
     out
 }
 
-fn check_key_fields(make: &dyn Fn() -> TileCache) {
-    let tile = Tile {
+fn check_key_fields(make: &dyn Fn() -> QuadCache) {
+    let quad = Quad {
         address: cell(1),
         n: 8,
     };
-    let held = cpu_key(&sim(2.0), &tile);
+    let held = cpu_key(&sim(2.0), &quad);
     let mut cache = make();
     assert!(cache.insert(held.clone(), outcomes_body(8)), "kept");
     assert!(cache.get(&held).is_some(), "the key it was kept under");
-    let mut others: Vec<(String, TileKey)> = sim_variants()
+    let mut others: Vec<(String, QuadKey)> = sim_variants()
         .into_iter()
-        .map(|(name, s)| (format!("the sim key's {name}"), cpu_key(&s, &tile)))
+        .map(|(name, s)| (format!("the sim key's {name}"), cpu_key(&s, &quad)))
         .collect();
     others.push(("the address".into(), key_of(cell(2), 8)));
     others.push((
@@ -752,7 +752,7 @@ fn check_key_fields(make: &dyn Fn() -> TileCache) {
             8,
         ),
     ));
-    others.push(("N".into(), cpu_key(&sim(2.0), &Tile { n: 16, ..tile })));
+    others.push(("N".into(), cpu_key(&sim(2.0), &Quad { n: 16, ..quad })));
     for (what, other) in &others {
         assert!(cache.get(other).is_none(), "a key differing in {what} hits");
         assert!(cache.contains(&held), "the entry went when {what} missed");
@@ -764,14 +764,14 @@ fn check_key_fields(make: &dyn Fn() -> TileCache) {
         half: [0.1, 0.2],
     };
     assert!(
-        cache.get(&cpu_key(&moved, &tile)).is_some(),
+        cache.get(&cpu_key(&moved, &quad)).is_some(),
         "an anchor differing only in its window misses"
     );
 }
 
 #[test]
 fn a_key_differing_in_any_one_field_misses() {
-    check_key_fields(&TileCache::default);
+    check_key_fields(&QuadCache::default);
 }
 
 #[cfg(feature = "controls")]
@@ -779,7 +779,7 @@ validation::negative_control!(
     a_key_differing_in_any_one_field_misses,
     "a cache that ignores the sim key",
     expected = "a key differing in the sim key's",
-    check_key_fields(&|| TileCache::faulty(1 << 20, crate::tile::cache::Fault::IgnoreSim))
+    check_key_fields(&|| QuadCache::faulty(1 << 20, crate::quadtree::cache::Fault::IgnoreSim))
 );
 
 #[cfg(feature = "controls")]
@@ -791,65 +791,65 @@ mod key_controls {
         a_key_differing_in_any_one_field_misses_address,
         "a cache that ignores the address",
         expected = "a key differing in the address",
-        check_key_fields(&|| TileCache::faulty(1 << 20, Fault::IgnoreAddress))
+        check_key_fields(&|| QuadCache::faulty(1 << 20, Fault::IgnoreAddress))
     );
 
     validation::negative_control!(
         a_key_differing_in_any_one_field_misses_n,
         "a cache that ignores N",
         expected = "a key differing in N hits",
-        check_key_fields(&|| TileCache::faulty(1 << 20, Fault::IgnoreN))
+        check_key_fields(&|| QuadCache::faulty(1 << 20, Fault::IgnoreN))
     );
 }
 
-/// Three tiles of 4 × 4 outcomes fill the budget exactly.
-fn check_eviction(make: &dyn Fn(usize) -> TileCache) {
+/// Three quads of 4 × 4 outcomes fill the budget exactly.
+fn check_eviction(make: &dyn Fn(usize) -> QuadCache) {
     let n = 4;
-    let tile_bytes = n * n * size_of::<Outcome>();
-    let mut cache = make(3 * tile_bytes);
+    let quad_bytes = n * n * size_of::<Outcome>();
+    let mut cache = make(3 * quad_bytes);
     let key = |i| key_of(cell(i), n);
     let held =
-        |cache: &TileCache| -> Vec<QuadAddress> { cache.keys().map(|k| k.address).collect() };
+        |cache: &QuadCache| -> Vec<QuadAddress> { cache.keys().map(|k| k.address).collect() };
     for i in 0..3 {
-        assert!(cache.insert(key(i), outcomes_body(n)), "tile {i} kept");
+        assert!(cache.insert(key(i), outcomes_body(n)), "quad {i} kept");
     }
-    assert_eq!(cache.bytes(), 3 * tile_bytes, "three tiles fill the budget");
-    assert!(cache.get(&key(0)).is_some(), "tile 0 held");
-    assert!(cache.insert(key(3), outcomes_body(n)), "tile 3 kept");
+    assert_eq!(cache.bytes(), 3 * quad_bytes, "three quads fill the budget");
+    assert!(cache.get(&key(0)).is_some(), "quad 0 held");
+    assert!(cache.insert(key(3), outcomes_body(n)), "quad 3 kept");
     assert_eq!(
         held(&cache),
         [cell(2), cell(0), cell(3)],
-        "the least recently used tile (1) goes first, the one looked up stays"
+        "the least recently used quad (1) goes first, the one looked up stays"
     );
-    assert!(cache.get(&key(1)).is_none(), "the evicted tile hit");
-    assert!(cache.insert(key(4), outcomes_body(n)), "tile 4 kept");
+    assert!(cache.get(&key(1)).is_none(), "the evicted quad hit");
+    assert!(cache.insert(key(4), outcomes_body(n)), "quad 4 kept");
     assert_eq!(
         held(&cache),
         [cell(0), cell(3), cell(4)],
-        "the least recently used tile (2) goes next"
+        "the least recently used quad (2) goes next"
     );
     assert!(
         cache.bytes() <= cache.budget(),
         "the bytes held are past the budget"
     );
-    let mut small = make(tile_bytes - 1);
+    let mut small = make(quad_bytes - 1);
     assert!(
         !small.insert(key(0), outcomes_body(n)) && small.is_empty(),
-        "a tile larger than the budget is kept"
+        "a quad larger than the budget is kept"
     );
 }
 
 #[test]
 fn eviction_takes_the_least_recently_used_under_the_budget() {
-    check_eviction(&TileCache::with_budget);
+    check_eviction(&QuadCache::with_budget);
 }
 
 #[cfg(feature = "controls")]
 validation::negative_control!(
     eviction_takes_the_least_recently_used_under_the_budget,
-    "a lookup that does not renew the tile",
-    expected = "the least recently used tile (1) goes first",
-    check_eviction(&|b| TileCache::faulty(b, crate::tile::cache::Fault::NoTouch))
+    "a lookup that does not renew the quad",
+    expected = "the least recently used quad (1) goes first",
+    check_eviction(&|b| QuadCache::faulty(b, crate::quadtree::cache::Fault::NoTouch))
 );
 
 #[cfg(feature = "controls")]
@@ -859,18 +859,18 @@ mod eviction_controls {
 
     validation::negative_control!(
         eviction_takes_the_least_recently_used_under_the_budget_newest,
-        "an eviction that takes the newest tile",
-        expected = "the least recently used tile (1) goes first",
-        check_eviction(&|b| TileCache::faulty(b, Fault::EvictNewest))
+        "an eviction that takes the newest quad",
+        expected = "the least recently used quad (1) goes first",
+        check_eviction(&|b| QuadCache::faulty(b, Fault::EvictNewest))
     );
 }
 
-/// A pass cut short, and one cancelled, never become a tile a lookup draws.
-fn check_partial(make: &dyn Fn() -> TileCache) {
+/// A pass cut short, and one cancelled, never become a quad a lookup draws.
+fn check_partial(make: &dyn Fn() -> QuadCache) {
     let n = 4;
-    let tile = Tile::root(n);
+    let quad = Quad::root(n);
     let anchor = sim(2.0);
-    let key = cpu_key(&anchor, &tile);
+    let key = cpu_key(&anchor, &quad);
     let mut cache = make();
     // Samples of a pass that stopped part way.
     let short = Body::Outcomes {
@@ -886,7 +886,7 @@ fn check_partial(make: &dyn Fn() -> TileCache) {
     let cancel = Cancel::new();
     cancel.set();
     let cancelled = Cpu
-        .stored_until(&tile.sim(&anchor), tile.size(), &cancel)
+        .stored_until(&quad.sim(&anchor), quad.size(), &cancel)
         .expect("a cancelled pass is no error");
     assert!(cancelled.is_none(), "a cancelled pass delivered a body");
     if let Some(stored) = cancelled {
@@ -895,16 +895,16 @@ fn check_partial(make: &dyn Fn() -> TileCache) {
     assert!(cache.is_empty(), "a cancelled pass left an entry");
     // The same key, passed to the end, is kept and served.
     let stored = Cpu
-        .stored_until(&tile.sim(&anchor), tile.size(), &Cancel::new())
+        .stored_until(&quad.sim(&anchor), quad.size(), &Cancel::new())
         .expect("the pass")
         .expect("a pass not cancelled finishes");
     assert!(cache.insert(key.clone(), Body::Stored(stored)), "kept");
-    assert!(cache.get(&key).is_some(), "the finished tile is served");
+    assert!(cache.get(&key).is_some(), "the finished quad is served");
 }
 
 #[test]
 fn a_cancelled_or_partial_pass_is_never_served_as_complete() {
-    check_partial(&TileCache::default);
+    check_partial(&QuadCache::default);
 }
 
 #[cfg(feature = "controls")]
@@ -912,7 +912,7 @@ validation::negative_control!(
     a_cancelled_or_partial_pass_is_never_served_as_complete,
     "a cache that keeps a partial body",
     expected = "a partial body was kept",
-    check_partial(&|| TileCache::faulty(1 << 20, crate::tile::cache::Fault::StorePartial))
+    check_partial(&|| QuadCache::faulty(1 << 20, crate::quadtree::cache::Fault::StorePartial))
 );
 
 // ---- The grid. -----------------------------------------------------------------------------------------------------
@@ -1002,7 +1002,7 @@ fn the_grid_tiles_the_view_with_no_gap_or_overlap() {
             cells
         })
     });
-    rejects("a tile nothing shows", || {
+    rejects("a quad nothing shows", || {
         check_tiles_the_view(&|view, level| {
             let wide = [view[0] - 1e-6, view[1], view[2] + 1e-6, view[3]];
             Grid::covering(wide, level, usize::MAX).cells()
@@ -1079,7 +1079,7 @@ validation::negative_control!(
 
 // ---- One lattice across the seams. ---------------------------------------------------------------------------------
 
-type SampleOf = dyn Fn(&Tile, usize, usize) -> [f64; 2];
+type SampleOf = dyn Fn(&Quad, usize, usize) -> [f64; 2];
 
 fn check_one_lattice(sample_of: &SampleOf) {
     let grid = Grid {
@@ -1092,11 +1092,11 @@ fn check_one_lattice(sample_of: &SampleOf) {
     for n in [4, 5] {
         let pitch = side / n as f64;
         for (c, address) in grid.cells().into_iter().enumerate() {
-            let tile = Tile { address, n };
+            let quad = Quad { address, n };
             let (cx, cy) = (c % 3, c / 3);
             for y in 0..n {
                 for x in 0..n {
-                    let at = sample_of(&tile, x, y);
+                    let at = sample_of(&quad, x, y);
                     let want = [
                         origin[0] + ((cx * n + x) as f64 + 0.5) * pitch,
                         origin[1] + ((cy * n + y) as f64 + 0.5) * pitch,
@@ -1105,7 +1105,7 @@ fn check_one_lattice(sample_of: &SampleOf) {
                         at,
                         want,
                         1e-12,
-                        &format!("lattice: tile {address} texel ({x}, {y}) at N {n}"),
+                        &format!("lattice: quad {address} texel ({x}, {y}) at N {n}"),
                     );
                 }
             }
@@ -1113,7 +1113,7 @@ fn check_one_lattice(sample_of: &SampleOf) {
     }
 }
 
-/// The picture of the grid's tiles' real fields, against the one field of the grid's rectangle.
+/// The picture of the grid's quads' real fields, against the one field of the grid's rectangle.
 fn check_picture_is_one_field(swap_rows: bool) {
     let n = 4;
     let anchor = sim(2.0);
@@ -1126,8 +1126,8 @@ fn check_picture_is_one_field(swap_rows: bool) {
         .cells()
         .into_iter()
         .map(|address| {
-            let tile = Tile { address, n };
-            Body::Stored(Cpu.stored(&tile.sim(&anchor), tile.size()).expect("a tile"))
+            let quad = Quad { address, n };
+            Body::Stored(Cpu.stored(&quad.sim(&anchor), quad.size()).expect("a quad"))
         })
         .collect();
     let mut held: Vec<Option<&Body>> = bodies.iter().map(Some).collect();
@@ -1136,7 +1136,7 @@ fn check_picture_is_one_field(swap_rows: bool) {
         held.swap(1, 3);
     }
     let Some(Body::Stored(picture)) = assemble(&grid, n, &held) else {
-        panic!("no picture of four tiles");
+        panic!("no picture of four quads");
     };
     let r = grid.rect();
     let mut one = anchor.clone();
@@ -1150,29 +1150,29 @@ fn check_picture_is_one_field(swap_rows: bool) {
     assert_eq!(picture.field.size, [2 * n; 2], "the picture's size");
     assert_eq!(
         picture.field.outcomes, want.outcomes,
-        "picture: the tiles' fields are not the grid's one field"
+        "picture: the quads' fields are not the grid's one field"
     );
     assert_eq!(picture.records.len(), 4 * n * n, "a record for each texel");
 }
 
 #[test]
-fn neighbouring_tiles_texel_centres_are_one_lattice() {
+fn neighbouring_quads_texel_centres_are_one_lattice() {
     check_one_lattice(&|t, x, y| t.sample(x, y));
     check_picture_is_one_field(false);
-    rejects("rows of tiles swapped", || check_picture_is_one_field(true));
+    rejects("rows of quads swapped", || check_picture_is_one_field(true));
 }
 
 #[cfg(feature = "controls")]
 validation::negative_control!(
-    neighbouring_tiles_texel_centres_are_one_lattice,
-    "texels at the tile's corners step differently across a seam",
+    neighbouring_quads_texel_centres_are_one_lattice,
+    "texels at the quad's corners step differently across a seam",
     expected = "lattice",
     check_one_lattice(&|t, x, y| t.uv_to_plane([x, y].map(|k| k as f64 / t.n as f64)))
 );
 
-// ---- A pan reuses the tiles it still shows; centre first. ----------------------------------------------------------
+// ---- A pan reuses the quads it still shows; centre first. ----------------------------------------------------------
 
-type Lister = dyn Fn(&[QuadAddress], &SimConfig, usize, &TileCache) -> Vec<(Tile, TileKey)>;
+type Lister = dyn Fn(&[QuadAddress], &SimConfig, usize, &QuadCache) -> Vec<(Quad, QuadKey)>;
 
 fn centre_distance(a: QuadAddress, centre: [f64; 2]) -> f64 {
     let r = a.rect();
@@ -1186,7 +1186,7 @@ fn fill(
     lister: &Lister,
     order_of: &dyn Fn(&Grid, [f64; 2]) -> Vec<QuadAddress>,
     backend: &Counting,
-    cache: &mut TileCache,
+    cache: &mut QuadCache,
     view: [f64; 4],
 ) -> (Vec<QuadAddress>, [f64; 2]) {
     let (n, anchor) = (4, sim(2.0));
@@ -1194,26 +1194,26 @@ fn fill(
     let centre = [0.5 * (view[0] + view[2]), 0.5 * (view[1] + view[3])];
     let order = order_of(&grid, centre);
     let mut computed = Vec::new();
-    for (tile, key) in lister(&order, &anchor, n, cache) {
+    for (quad, key) in lister(&order, &anchor, n, cache) {
         let stored = backend
-            .stored(&tile.sim(&anchor), tile.size())
+            .stored(&quad.sim(&anchor), quad.size())
             .expect("a pass");
         cache.insert(key, Body::Stored(stored));
-        computed.push(tile.address);
+        computed.push(quad.address);
     }
     (computed, centre)
 }
 
 fn check_pan_reuses(lister: &Lister) {
     let backend = Counting(Default::default());
-    let mut cache = TileCache::default();
+    let mut cache = QuadCache::default();
     let order = |g: &Grid, c| g.centre_first(c);
     let entered = || backend.0.load(std::sync::atomic::Ordering::SeqCst);
     let first = fill(lister, &order, &backend, &mut cache, [0.0, 0.0, 3.0, 3.0]).0;
-    assert_eq!(first.len(), 9, "the 3 × 3 view's tiles");
-    assert_eq!(entered(), 9, "a pass for each of nine tiles");
+    assert_eq!(first.len(), 9, "the 3 × 3 view's quads");
+    assert_eq!(entered(), 9, "a pass for each of nine quads");
     let before = cache.keys().cloned().collect::<Vec<_>>();
-    let held = |cache: &mut TileCache| -> Vec<(QuadAddress, Vec<u8>)> {
+    let held = |cache: &mut QuadCache| -> Vec<(QuadAddress, Vec<u8>)> {
         before
             .iter()
             .filter(|k| k.address.i >= 1)
@@ -1221,46 +1221,46 @@ fn check_pan_reuses(lister: &Lister) {
             .collect()
     };
     let words_before = held(&mut cache);
-    // Panned by one tile width along the columns: six tiles overlap, three are new.
+    // Panned by one quad width along the columns: six quads overlap, three are new.
     let (second, _) = fill(lister, &order, &backend, &mut cache, [1.0, 0.0, 4.0, 3.0]);
     assert_eq!(
         entered(),
         9 + 3,
-        "recompute: the backend was entered for {} tiles after a pan, not the three new ones",
+        "recompute: the backend was entered for {} quads after a pan, not the three new ones",
         entered() - 9
     );
     assert!(
         second.iter().all(|a| a.i == 3),
-        "the new tiles are the new column: {second:?}"
+        "the new quads are the new column: {second:?}"
     );
     assert_eq!(
         held(&mut cache),
         words_before,
-        "a reused tile is not the one first computed"
+        "a reused quad is not the one first computed"
     );
 }
 
 #[test]
-fn a_pan_by_a_tile_reuses_the_overlapping_tiles() {
+fn a_pan_by_a_quad_reuses_the_overlapping_quads() {
     check_pan_reuses(&|order, anchor, n, cache| missing(order, anchor, n, &Source::cpu(), cache));
     rejects("a lister that ignores the cache", || {
         check_pan_reuses(&|order, anchor, n, _| {
-            missing(order, anchor, n, &Source::cpu(), &TileCache::default())
+            missing(order, anchor, n, &Source::cpu(), &QuadCache::default())
         })
     });
 }
 
 #[cfg(feature = "controls")]
 validation::negative_control!(
-    a_pan_by_a_tile_reuses_the_overlapping_tiles,
-    "a lister that ignores the cache computes the overlapping tiles again",
+    a_pan_by_a_quad_reuses_the_overlapping_quads,
+    "a lister that ignores the cache computes the overlapping quads again",
     expected = "recompute",
     check_pan_reuses(&|order, anchor, n, _| missing(
         order,
         anchor,
         n,
         &Source::cpu(),
-        &TileCache::default()
+        &QuadCache::default()
     ))
 );
 
@@ -1292,7 +1292,7 @@ fn check_centre_first(order_of: &dyn Fn(&Grid, [f64; 2]) -> Vec<QuadAddress>) {
             },
         ),
     ] {
-        let mut cache = TileCache::default();
+        let mut cache = QuadCache::default();
         let (computed, centre) = fill(
             &|order, anchor, n, cache| missing(order, anchor, n, &Source::cpu(), cache),
             order_of,
@@ -1302,7 +1302,7 @@ fn check_centre_first(order_of: &dyn Fn(&Grid, [f64; 2]) -> Vec<QuadAddress>) {
         );
         assert_eq!(
             computed[0], held,
-            "nearest: the first tile computed is not the one holding the centre"
+            "nearest: the first quad computed is not the one holding the centre"
         );
         for pair in computed.windows(2) {
             assert!(
@@ -1316,19 +1316,19 @@ fn check_centre_first(order_of: &dyn Fn(&Grid, [f64; 2]) -> Vec<QuadAddress>) {
 }
 
 #[test]
-fn tiles_compute_nearest_the_view_centre_first() {
+fn quads_compute_nearest_the_view_centre_first() {
     check_centre_first(&|g, c| g.centre_first(c));
 }
 
 #[cfg(feature = "controls")]
 validation::negative_control!(
-    tiles_compute_nearest_the_view_centre_first,
+    quads_compute_nearest_the_view_centre_first,
     "row-major order computes a corner before the centre",
     expected = "nearest",
     check_centre_first(&|g, _| g.cells())
 );
 
-// ---- The picture of a block with tiles missing. --------------------------------------------------------------------
+// ---- The picture of a block with quads missing. --------------------------------------------------------------------
 
 fn check_blank_where_missing(blank_masses: bool) {
     let (n, anchor) = (4, sim(2.0));
@@ -1338,13 +1338,13 @@ fn check_blank_where_missing(blank_masses: bool) {
         across: [2, 2],
     };
     let body = |address| {
-        let tile = Tile { address, n };
-        Body::Stored(Cpu.stored(&tile.sim(&anchor), tile.size()).expect("a tile"))
+        let quad = Quad { address, n };
+        Body::Stored(Cpu.stored(&quad.sim(&anchor), quad.size()).expect("a quad"))
     };
     let (a, b) = (body(grid.cell(1, 0)), body(grid.cell(0, 1)));
     let held = [None, Some(&a), Some(&b), None];
     let Some(Body::Stored(picture)) = assemble(&grid, n, &held) else {
-        panic!("no picture of two tiles");
+        panic!("no picture of two quads");
     };
     let Body::Stored(sa) = &a else { unreachable!() };
     let width = 2 * n;
@@ -1396,18 +1396,18 @@ fn check_blank_where_missing(blank_masses: bool) {
     }
     assert!(
         assemble(&grid, n, &[None; 4]).is_none(),
-        "a picture of no tile"
+        "a picture of no quad"
     );
 }
 
 #[test]
-fn a_picture_with_tiles_missing_is_blank_there_and_in_place_elsewhere() {
+fn a_picture_with_quads_missing_is_blank_there_and_in_place_elsewhere() {
     check_blank_where_missing(false);
 }
 
 #[cfg(feature = "controls")]
 validation::negative_control!(
-    a_picture_with_tiles_missing_is_blank_there_and_in_place_elsewhere,
+    a_picture_with_quads_missing_is_blank_there_and_in_place_elsewhere,
     "blank records with no masses",
     expected = "masses",
     check_blank_where_missing(true)
@@ -1415,9 +1415,9 @@ validation::negative_control!(
 
 // ---- Parents, children and signed levels. --------------------------------------------------------------------------
 
-use super::{level_for, pow2, TileBand};
+use super::{level_for, pow2, QuadBand};
 
-const BAND: TileBand = TileBand {
+const BAND: QuadBand = QuadBand {
     lo: 512.0,
     hi: 1280.0,
 };
@@ -1535,13 +1535,13 @@ fn check_signed_frame(window_of: &dyn Fn(&QuadAddress) -> [f64; 4]) {
     );
     for level in [-30, -3, 3, 30] {
         let address = at(level, 1, 1);
-        let tile = Tile { address, n: 8 };
+        let quad = Quad { address, n: 8 };
         assert!(
             window_of(&address).iter().all(|c| c.is_finite()),
             "{address}'s window is not finite"
         );
         for uv in [[0.0, 0.0], [0.25, 0.75], [1.0, 1.0]] {
-            let back = tile.plane_to_uv(tile.uv_to_plane(uv));
+            let back = quad.plane_to_uv(quad.uv_to_plane(uv));
             same(back, uv, 1e-12, &format!("{address} uv {uv:?}"));
         }
     }
@@ -1593,10 +1593,10 @@ fn check_zoom_sweep(rule: &dyn Fn(f64, Option<i32>) -> i32) {
     }
     let levels = levels_through(&roots, rule);
     for (k, (&root, &level)) in roots.iter().zip(&levels).enumerate() {
-        let tile = root * pow2(-level);
+        let quad = root * pow2(-level);
         assert!(
-            (BAND.lo..BAND.hi).contains(&tile),
-            "step {k}: a tile of {tile} points at level {level} is outside the band"
+            (BAND.lo..BAND.hi).contains(&quad),
+            "step {k}: a quad of {quad} points at level {level} is outside the band"
         );
     }
     assert!(
@@ -1611,7 +1611,7 @@ fn check_zoom_sweep(rule: &dyn Fn(f64, Option<i32>) -> i32) {
 }
 
 #[test]
-fn the_level_follows_the_zoom_with_the_tile_in_the_band() {
+fn the_level_follows_the_zoom_with_the_quad_in_the_band() {
     check_zoom_sweep(&|root, previous| level_for(root, BAND, previous));
     assert_eq!(level_for(1000.0, BAND, None), 0);
     assert_eq!(level_for(400.0, BAND, None), -1);
@@ -1623,15 +1623,15 @@ fn the_level_follows_the_zoom_with_the_tile_in_the_band() {
             "a root of {none} keeps the level"
         );
     }
-    assert_eq!(TileBand::new(512.0, 1000.0), None, "a band under an octave");
-    assert_eq!(TileBand::new(0.0, 1000.0), None, "a band from nothing");
-    assert_eq!(TileBand::new(512.0, 1280.0), Some(BAND));
+    assert_eq!(QuadBand::new(512.0, 1000.0), None, "a band under an octave");
+    assert_eq!(QuadBand::new(0.0, 1000.0), None, "a band from nothing");
+    assert_eq!(QuadBand::new(512.0, 1280.0), Some(BAND));
 }
 
 #[cfg(feature = "controls")]
 validation::negative_control!(
-    the_level_follows_the_zoom_with_the_tile_in_the_band,
-    "a level that never goes finer leaves the tile out of the band",
+    the_level_follows_the_zoom_with_the_quad_in_the_band,
+    "a level that never goes finer leaves the quad out of the band",
     expected = "outside the band",
     check_zoom_sweep(&|root, previous| level_for(root, BAND, previous).min(previous.unwrap_or(0)))
 );
@@ -1669,7 +1669,7 @@ validation::negative_control!(
     "a band of exactly one octave flaps at its edge",
     expected = "level changed",
     check_no_flap(&|root, previous| {
-        let one_octave = TileBand {
+        let one_octave = QuadBand {
             lo: 640.0,
             hi: 1280.0,
         };
@@ -1681,7 +1681,7 @@ validation::negative_control!(
 
 use super::cache::Source;
 use super::planner::{
-    plan, Camera, Foveation, JobId, Now, Plan, Request, Settings, StandIn, TileSource, Wanted,
+    plan, Camera, Foveation, JobId, Now, Plan, QuadSource, Request, Settings, StandIn, Wanted,
 };
 
 fn lvl(level: i32, i: i32, j: i32) -> QuadAddress {
@@ -1715,9 +1715,9 @@ fn plan_with(
     camera: &Camera,
     settings: &Settings,
     wanted: &[Wanted],
-    in_flight: &[(JobId, TileKey)],
+    in_flight: &[(JobId, QuadKey)],
 ) -> Plan {
-    let cache = TileCache::default();
+    let cache = QuadCache::default();
     plan(
         settings,
         &sim(2.0),
@@ -1759,7 +1759,7 @@ fn check_priority(rank: &Ranker<'_>) {
     assert_eq!(
         rank(&unit_camera(None), &settings, &cells),
         want,
-        "the cells are not in the order of P_tile"
+        "the cells are not in the order of P_quad"
     );
 }
 
@@ -1806,7 +1806,7 @@ fn a_zero_focus_weight_removes_the_pointer() {
 }
 
 fn submitted(plan: &Plan) -> Vec<QuadAddress> {
-    plan.submit.iter().map(|r| r.tile.address).collect()
+    plan.submit.iter().map(|r| r.quad.address).collect()
 }
 
 fn check_foveation(on: bool, submit_order: &Ranker<'_>) {
@@ -1833,7 +1833,7 @@ fn check_foveation(on: bool, submit_order: &Ranker<'_>) {
         assert_eq!(
             order[0],
             lvl(2, 3, 3),
-            "the finest tile under the pointer is not first"
+            "the finest quad under the pointer is not first"
         );
     } else {
         assert!(
@@ -1848,7 +1848,7 @@ fn by_plan(camera: &Camera, settings: &Settings, wanted: &[Wanted]) -> Vec<QuadA
 }
 
 #[test]
-fn foveation_puts_the_pointers_tiles_first_and_off_the_centres() {
+fn foveation_puts_the_pointers_quads_first_and_off_the_centres() {
     check_foveation(true, &by_plan);
     check_foveation(false, &by_plan);
     rejects("priority by index with foveation on", || {
@@ -1880,7 +1880,7 @@ fn check_periphery(rest_camera: &dyn Fn(Camera) -> Camera) {
         plan_of(camera, &settings, &cells)
             .submit
             .iter()
-            .map(|r| r.tile.address.level)
+            .map(|r| r.quad.address.level)
             .collect()
     };
     let l = levels(&moving);
@@ -1971,7 +1971,7 @@ fn a_pointer_that_leaves_is_the_centre_within_one_plan() {
 
 fn check_stale_cancel(cancel: &dyn Fn(Plan) -> Plan) {
     let cells = wanted_cells(&Grid::covering([0.0, 0.0, 1.0, 1.0], 1, 99).cells());
-    let key = |a: QuadAddress| TileKey::from(&sim(2.0), &Tile { address: a, n: 16 }, Source::cpu());
+    let key = |a: QuadAddress| QuadKey::from(&sim(2.0), &Quad { address: a, n: 16 }, Source::cpu());
     let flight = [
         (JobId(1), key(lvl(1, 0, 0))),
         (JobId(2), key(lvl(1, 5, 5))),
@@ -1991,8 +1991,8 @@ fn check_stale_cancel(cancel: &dyn Fn(Plan) -> Plan) {
     );
     for r in &p.submit {
         assert!(
-            r.tile.address != lvl(1, 0, 0) && r.tile.address != lvl(1, 1, 1),
-            "a tile in flight is asked for again"
+            r.quad.address != lvl(1, 0, 0) && r.quad.address != lvl(1, 1, 1),
+            "a quad in flight is asked for again"
         );
     }
 }
@@ -2008,7 +2008,7 @@ fn a_jump_cancels_exactly_the_stale_jobs() {
     });
 }
 
-type Planner = dyn Fn(&Camera, &Settings, &[Wanted], &[(JobId, TileKey)]) -> Plan;
+type Planner = dyn Fn(&Camera, &Settings, &[Wanted], &[(JobId, QuadKey)]) -> Plan;
 
 fn check_limits(plan_of_it: &Planner) {
     let settings = Settings {
@@ -2040,7 +2040,7 @@ fn check_limits(plan_of_it: &Planner) {
             pointer: (next(2) == 0).then(|| [view[0] + 0.3 * (view[2] - view[0]), view[1]]),
             rested: next(2) == 0,
         };
-        let flight: Vec<(JobId, TileKey)> = (0..next(settings.in_flight as u32 + 1))
+        let flight: Vec<(JobId, QuadKey)> = (0..next(settings.in_flight as u32 + 1))
             .map(|k| {
                 let a = if next(2) == 0 {
                     cells[next(cells.len() as u32) as usize]
@@ -2049,7 +2049,7 @@ fn check_limits(plan_of_it: &Planner) {
                 };
                 (
                     JobId(u64::from(k)),
-                    TileKey::from(&sim(2.0), &Tile { address: a, n: 16 }, Source::cpu()),
+                    QuadKey::from(&sim(2.0), &Quad { address: a, n: 16 }, Source::cpu()),
                 )
             })
             .collect();
@@ -2088,11 +2088,11 @@ fn the_planner_keeps_to_its_limits() {
 }
 
 fn request_of(address: QuadAddress, n: usize) -> Request {
-    let tile = Tile { address, n };
+    let quad = Quad { address, n };
     Request {
-        tile,
-        sim: tile.sim(&sim(2.0)),
-        key: TileKey::from(&sim(2.0), &tile, Source::StandIn),
+        quad,
+        sim: quad.sim(&sim(2.0)),
+        key: QuadKey::from(&sim(2.0), &quad, Source::StandIn),
     }
 }
 
@@ -2107,7 +2107,7 @@ fn check_stand_in(base: u32) {
     for poll in 1..=12 {
         for d in source.poll(99) {
             seen.push((poll, d.job));
-            let body = d.result.expect("a tile");
+            let body = d.result.expect("a quad");
             let field = body.field();
             assert_eq!(field.size, [4, 4]);
             assert_eq!(field.outcomes.len(), 16);
@@ -2140,7 +2140,7 @@ fn check_stand_in_log(cancel_it: bool) {
         let mut log = Vec::new();
         for _ in 0..10 {
             for d in s.poll(99) {
-                log.push((d.job, d.result.expect("a tile").field().clone()));
+                log.push((d.job, d.result.expect("a quad").field().clone()));
             }
         }
         assert!(
@@ -2159,26 +2159,26 @@ fn the_stand_in_is_deterministic_and_drops_what_is_cancelled() {
 }
 
 fn check_keys_apart(stand_in_key: Source) {
-    let tile = Tile {
+    let quad = Quad {
         address: lvl(0, 0, 0),
         n: 4,
     };
-    let mut cache = TileCache::default();
+    let mut cache = QuadCache::default();
     cache.insert(
-        TileKey::from(&sim(2.0), &tile, stand_in_key),
+        QuadKey::from(&sim(2.0), &quad, stand_in_key),
         Body::Outcomes {
-            field: StandIn::field(tile.address, 4),
+            field: StandIn::field(quad.address, 4),
             why: FieldError::NoRecords,
         },
     );
     assert!(
-        !cache.contains(&cpu_key(&sim(2.0), &tile)),
-        "a real tile is found under a stand-in's key"
+        !cache.contains(&cpu_key(&sim(2.0), &quad)),
+        "a real quad is found under a stand-in's key"
     );
 }
 
 #[test]
-fn a_stand_in_tile_is_never_a_real_one() {
+fn a_stand_in_quad_is_never_a_real_one() {
     check_keys_apart(Source::StandIn);
     rejects("a stand-in key built as a real one", || {
         check_keys_apart(Source::cpu())
@@ -2188,8 +2188,8 @@ fn a_stand_in_tile_is_never_a_real_one() {
 #[cfg(feature = "controls")]
 validation::negative_control!(
     the_planner_ranks_by_the_priority_formula,
-    "cells ranked by index, not by P_tile",
-    expected = "not in the order of P_tile",
+    "cells ranked by index, not by P_quad",
+    expected = "not in the order of P_quad",
     check_priority(&|_, _, w| w.iter().map(|w| w.address).collect())
 );
 
@@ -2212,7 +2212,7 @@ validation::negative_control!(
 
 #[cfg(feature = "controls")]
 validation::negative_control!(
-    foveation_puts_the_pointers_tiles_first_and_off_the_centres,
+    foveation_puts_the_pointers_quads_first_and_off_the_centres,
     "priority by index with foveation on",
     expected = "is not among the first 4 submissions",
     check_foveation(true, &|_, _, w| w.iter().map(|w| w.address).collect())
@@ -2300,9 +2300,9 @@ validation::negative_control!(
 
 #[cfg(feature = "controls")]
 validation::negative_control!(
-    a_stand_in_tile_is_never_a_real_one,
+    a_stand_in_quad_is_never_a_real_one,
     "a stand-in key built as a real one",
-    expected = "a real tile is found under a stand-in's key",
+    expected = "a real quad is found under a stand-in's key",
     check_keys_apart(Source::cpu())
 );
 
@@ -2349,13 +2349,13 @@ validation::negative_control!(
 use super::cache::Fault;
 use super::draw::{draw_list, pin_draws, uv_of};
 
-fn tile_budget(n: usize, tiles: usize) -> usize {
-    tiles * n * n * size_of::<Outcome>()
+fn quad_budget(n: usize, quads: usize) -> usize {
+    quads * n * n * size_of::<Outcome>()
 }
 
-fn check_pins(make: &dyn Fn(usize) -> TileCache) {
+fn check_pins(make: &dyn Fn(usize) -> QuadCache) {
     let n = 4;
-    let mut cache = make(tile_budget(n, 3));
+    let mut cache = make(quad_budget(n, 3));
     let (baseline, ancestor) = (key_of(lvl(0, 0, 0), n), key_of(lvl(1, 0, 0), n));
     assert!(cache.insert(baseline.clone(), outcomes_body(n)));
     assert!(cache.insert(ancestor.clone(), outcomes_body(n)));
@@ -2365,35 +2365,35 @@ fn check_pins(make: &dyn Fn(usize) -> TileCache) {
     }
     assert!(
         cache.contains(&baseline) && cache.contains(&ancestor),
-        "a pinned tile was evicted"
+        "a pinned quad was evicted"
     );
-    assert!(cache.bytes() <= tile_budget(n, 3), "the budget is past");
+    assert!(cache.bytes() <= quad_budget(n, 3), "the budget is past");
     cache.unpin_all();
     for i in 0..10 {
         cache.insert(key_of(lvl(6, i, 0), n), outcomes_body(n));
     }
     assert!(
         !cache.contains(&baseline),
-        "an unpinned tile outlived the inserts"
+        "an unpinned quad outlived the inserts"
     );
 }
 
 #[test]
-fn pinned_tiles_survive_the_inserts_that_evict_the_rest() {
-    check_pins(&TileCache::with_budget);
+fn pinned_quads_survive_the_inserts_that_evict_the_rest() {
+    check_pins(&QuadCache::with_budget);
 }
 
 #[cfg(feature = "controls")]
 validation::negative_control!(
-    pinned_tiles_survive_the_inserts_that_evict_the_rest,
-    "a cache that evicts pinned tiles",
-    expected = "a pinned tile was evicted",
-    check_pins(&|b| TileCache::faulty(b, Fault::IgnorePins))
+    pinned_quads_survive_the_inserts_that_evict_the_rest,
+    "a cache that evicts pinned quads",
+    expected = "a pinned quad was evicted",
+    check_pins(&|b| QuadCache::faulty(b, Fault::IgnorePins))
 );
 
-fn check_cost(make: &dyn Fn(usize) -> TileCache) {
+fn check_cost(make: &dyn Fn(usize) -> QuadCache) {
     let n = 4;
-    let mut cache = make(tile_budget(n, 3));
+    let mut cache = make(quad_budget(n, 3));
     let dear = key_of(lvl(3, 0, 0), n);
     assert!(cache.insert_costed(dear.clone(), outcomes_body(n), 10));
     for i in 1..=3 {
@@ -2401,10 +2401,10 @@ fn check_cost(make: &dyn Fn(usize) -> TileCache) {
     }
     assert!(
         cache.contains(&dear),
-        "the dear tile was evicted before cheap, newer ones"
+        "the dear quad was evicted before cheap, newer ones"
     );
     // With equal costs it is the least recently used.
-    let mut plain = make(tile_budget(n, 3));
+    let mut plain = make(quad_budget(n, 3));
     for i in 0..4 {
         assert!(plain.insert(key_of(lvl(3, i, 0), n), outcomes_body(n)));
     }
@@ -2415,23 +2415,23 @@ fn check_cost(make: &dyn Fn(usize) -> TileCache) {
 }
 
 #[test]
-fn a_dear_tile_outlives_cheaper_newer_ones() {
-    check_cost(&TileCache::with_budget);
+fn a_dear_quad_outlives_cheaper_newer_ones() {
+    check_cost(&QuadCache::with_budget);
 }
 
 #[cfg(feature = "controls")]
 validation::negative_control!(
-    a_dear_tile_outlives_cheaper_newer_ones,
+    a_dear_quad_outlives_cheaper_newer_ones,
     "a cache that ignores cost",
-    expected = "the dear tile was evicted",
-    check_cost(&|b| TileCache::faulty(b, Fault::IgnoreCost))
+    expected = "the dear quad was evicted",
+    check_cost(&|b| QuadCache::faulty(b, Fault::IgnoreCost))
 );
 
-type Nearest = dyn Fn(&TileCache, &TileKey) -> Option<QuadAddress>;
+type Nearest = dyn Fn(&QuadCache, &QuadKey) -> Option<QuadAddress>;
 
 fn check_nearest(nearest: &Nearest) {
     let n = 4;
-    let mut cache = TileCache::default();
+    let mut cache = QuadCache::default();
     let cell = lvl(3, 5, 6);
     let key = key_of(cell, n);
     assert_eq!(nearest(&cache, &key), None, "an ancestor of nothing");
@@ -2464,7 +2464,7 @@ validation::negative_control!(
     check_nearest(&|c, k| {
         (0..=k.address.level - 1).find_map(|level| {
             let a = k.address.ancestor_at(level)?;
-            c.contains(&TileKey {
+            c.contains(&QuadKey {
                 address: a,
                 ..k.clone()
             })
@@ -2475,7 +2475,7 @@ validation::negative_control!(
 
 fn check_draw_list(order_stale_last: bool, whole_uv: bool) {
     let n = 4;
-    let mut cache = TileCache::default();
+    let mut cache = QuadCache::default();
     let ancestor = lvl(1, 0, 0);
     assert!(cache.insert(key_of(ancestor, n), outcomes_body(n)));
     let held = lvl(3, 7, 7);
@@ -2549,12 +2549,12 @@ validation::negative_control!(
     check_draw_list(true, false)
 );
 
-type KeyOf<'a> = dyn Fn(QuadAddress) -> TileKey + 'a;
-type Pinner = dyn Fn(&[super::draw::Draw], &mut TileCache, &KeyOf<'_>);
+type KeyOf<'a> = dyn Fn(QuadAddress) -> QuadKey + 'a;
+type Pinner = dyn Fn(&[super::draw::Draw], &mut QuadCache, &KeyOf<'_>);
 
 fn check_frame_pins(pin: &Pinner) {
     let n = 4;
-    let mut cache = TileCache::default();
+    let mut cache = QuadCache::default();
     let (ancestor, held) = (lvl(1, 0, 0), lvl(3, 7, 7));
     cache.insert(key_of(ancestor, n), outcomes_body(n));
     cache.insert(key_of(held, n), outcomes_body(n));
@@ -2564,24 +2564,24 @@ fn check_frame_pins(pin: &Pinner) {
     pin(&draws, &mut cache, &key);
     assert!(
         cache.is_pinned(&key(ancestor)) && cache.is_pinned(&key(held)),
-        "a drawn tile is not pinned"
+        "a drawn quad is not pinned"
     );
     assert!(
         !cache.is_pinned(&key(lvl(4, 0, 0))),
-        "an undrawn tile is pinned"
+        "an undrawn quad is pinned"
     );
 }
 
 #[test]
-fn the_pins_of_a_frame_are_the_tiles_it_draws() {
+fn the_pins_of_a_frame_are_the_quads_it_draws() {
     check_frame_pins(&|d, c, k| pin_draws(d, c, k));
 }
 
 #[cfg(feature = "controls")]
 validation::negative_control!(
-    the_pins_of_a_frame_are_the_tiles_it_draws,
+    the_pins_of_a_frame_are_the_quads_it_draws,
     "a frame that pins nothing",
-    expected = "a drawn tile is not pinned",
+    expected = "a drawn quad is not pinned",
     check_frame_pins(&|_, cache, _| cache.unpin_all())
 );
 
@@ -2625,7 +2625,7 @@ fn check_fill(ignore_uv: bool) {
             assert_eq!(
                 field.outcomes[y * 8 + x].state,
                 100 + (x + n * y) as u32,
-                "the held cell is not its own tile at ({x}, {y})"
+                "the held cell is not its own quad at ({x}, {y})"
             );
             assert_eq!(
                 field.outcomes[y * 8 + n + x].state,
@@ -2658,21 +2658,21 @@ validation::negative_control!(
 //   level 1 the cell `(i, j)` has `(i, j mod 2)`; a cell inside the first period is its own. On the plane with
 //   `q₂ = ê_β` the period `π` is no whole number of cells at any level 0..=30, and no cell has an image. Control: a
 //   period read as the next whole number of cells puts the cells of the second period in the first.
-// - A period copy equals the tile computed directly at the image address, on the latent plane at `N = 6`, levels 0 and
+// - A period copy equals the quad computed directly at the image address, on the latent plane at `N = 6`, levels 0 and
 //   1, images one and two periods on each side. The engine holds the plane at f32 (`field::latent`), so `q₂ = π` is
 //   `π(1 + ρ)` with `|ρ| ≤ 2⁻²⁴`, and the image's `z_β` is the canonical texel's plus `2kπ(1 + ρ)`, not `2kπ`: the copy
-//   is off by `δ = 2kπ·2⁻²⁴·2` (twice the half-ulp bound, `k` the periods between the two tiles) in `z_β`. The criteria: every
+//   is off by `δ = 2kπ·2⁻²⁴·2` (twice the half-ulp bound, `k` the periods between the two quads) in `z_β`. The criteria: every
 //   one of the twelve f32 words of the `ICDescriptor` differs by at most `4δ·max(1, |word|)` plus 2 ulps; the outcome
-//   `(state, detail)` of a copy differs from the direct tile's on at most 5% of the texels. The bit-identical count, the
+//   `(state, detail)` of a copy differs from the direct quad's on at most 5% of the texels. The bit-identical count, the
 //   largest difference against its bound and the outcome mismatches are printed. Control: a copy offset by one texel row.
-// - A pole crossing on the spherical shape sphere's real decode and march: the tile at the image address of level 1
+// - A pole crossing on the spherical shape sphere's real decode and march: the quad at the image address of level 1
 //   and 2 (rows past `t = 1` and below `t = 0`, columns inside and past the root) has each texel's decoded state, in
-//   f64, within 1e-9 of the canonical tile's texel the image names (rows reversed, columns half a period on), and each
+//   f64, within 1e-9 of the canonical quad's texel the image names (rows reversed, columns half a period on), and each
 //   outcome equal where the narrowed records are bit-identical (at least 90% are). Controls: a straight copy of the
-//   canonical tile's rows, and the canonical tile without the half shift.
-// - At level 0 a pole crossing is no image (half a period is half a cell): the cell is its own canonical tile.
-// - The cache keys on the canonical address: the three cells `(0, 0, −1..=1)` of the latent plane ask for one tile, and
-//   the picture of the three held cells, the one tile stored, has the tile's block in each. Control: a key on the raw
+//   canonical quad's rows, and the canonical quad without the half shift.
+// - At level 0 a pole crossing is no image (half a period is half a cell): the cell is its own canonical quad.
+// - The cache keys on the canonical address: the three cells `(0, 0, −1..=1)` of the latent plane ask for one quad, and
+//   the picture of the three held cells, the one quad stored, has the quad's block in each. Control: a key on the raw
 //   address asks for three.
 // - Copied pixels are repeats: a cell that is an image counts as `Count::Repeat`, which the area statistics do not
 //   count, and its own cell as a system; of the three cells, two are repeats. Control: every cell counted a system.
@@ -2763,7 +2763,7 @@ fn check_no_repeats_off_the_latent_chart(repeats: &dyn Fn(&SimConfig) -> Repeats
         assert_eq!(
             repeats.image(address).canonical,
             address,
-            "a third-body cell {address} has a canonical tile"
+            "a third-body cell {address} has a canonical quad"
         );
     }
 }
@@ -2776,8 +2776,8 @@ fn reuse_reads_the_chart_that_declares_it() {
     let anchor = third_body_anchor();
     for address in [at(0, 0, 1), at(1, 1, 3)] {
         assert!(!is_reused(&anchor, address), "reused: {address}");
-        let key = |a: QuadAddress| cpu_key(&anchor, &Tile { address: a, n: 4 });
-        assert_ne!(key(address), key(at(0, 0, 0)), "keyed as another tile");
+        let key = |a: QuadAddress| cpu_key(&anchor, &Quad { address: a, n: 4 });
+        assert_ne!(key(address), key(at(0, 0, 0)), "keyed as another quad");
     }
     let grid = Grid::covering([0.0, -4.0, 1.0, 4.0], 0, 64);
     assert_eq!(reused_cells(&grid, &anchor)[0], 0, "reused cells");
@@ -2850,12 +2850,12 @@ fn ic_of(r: &Record) -> [f32; 12] {
     ]
 }
 
-fn stored_tile(anchor: &SimConfig, address: QuadAddress, n: usize) -> Stored {
-    let tile = Tile { address, n };
-    Cpu.stored(&tile.sim(anchor), tile.size()).expect("a tile")
+fn stored_quad(anchor: &SimConfig, address: QuadAddress, n: usize) -> Stored {
+    let quad = Quad { address, n };
+    Cpu.stored(&quad.sim(anchor), quad.size()).expect("a quad")
 }
 
-/// What a period copy is compared on, over every image tile.
+/// What a period copy is compared on, over every image quad.
 #[derive(Debug, Default)]
 struct Measured {
     texels: usize,
@@ -2880,12 +2880,12 @@ fn compare_period(image_of: &dyn Fn(&Repeats, QuadAddress) -> Image, shift_rows:
         at(1, 0, -2),
     ] {
         let image = image_of(&repeats, address);
-        let direct = stored_tile(&anchor, address, n);
-        let source = stored_tile(&anchor, image.canonical, n);
+        let direct = stored_quad(&anchor, address, n);
+        let source = stored_quad(&anchor, image.canonical, n);
         let Body::Stored(copy) = image.apply(&Body::Stored(source), n) else {
-            panic!("a stored tile copies to a stored tile");
+            panic!("a stored quad copies to a stored quad");
         };
-        // The periods between the two tiles, in cells over the period's.
+        // The periods between the two quads, in cells over the period's.
         let side = f64::from(address.level);
         let periods = ((address.j - image.canonical.j) as f64 / 2f64.powf(side))
             .abs()
@@ -2898,7 +2898,7 @@ fn compare_period(image_of: &dyn Fn(&Repeats, QuadAddress) -> Image, shift_rows:
             let mut identical = true;
             for (w, (x, y)) in a.iter().zip(&b).enumerate() {
                 let mut gap = f64::from((x - y).abs());
-                // `ρ`'s angle is read modulo 2π: a direction on the cut is `0` in one tile and `2π − ε` in the other.
+                // `ρ`'s angle is read modulo 2π: a direction on the cut is `0` in one quad and `2π − ε` in the other.
                 if w == RHO_ANGLE {
                     gap = gap.min((2.0 * PI - gap).abs());
                 }
@@ -2928,13 +2928,13 @@ fn compare_period(image_of: &dyn Fn(&Repeats, QuadAddress) -> Image, shift_rows:
 }
 
 #[test]
-fn reuse_period_copy_equals_the_direct_tile() {
+fn reuse_period_copy_equals_the_direct_quad() {
     let m = compare_period(&|r, a| r.image(a), false);
     println!("period copy: {m:?}");
 }
 
 validation::negative_control!(
-    reuse_period_copy_equals_the_direct_tile,
+    reuse_period_copy_equals_the_direct_quad,
     "a copy offset by one texel row",
     expected = "period:",
     {
@@ -2942,7 +2942,7 @@ validation::negative_control!(
     }
 );
 
-/// The repeat tiles compared with their sources on whole records, and the counts of what differs.
+/// The repeat quads compared with their sources on whole records, and the counts of what differs.
 #[derive(Debug, Default)]
 struct Equal {
     samples: usize,
@@ -2953,10 +2953,10 @@ struct Equal {
     first: Option<String>,
 }
 
-/// Every sample of each repeat tile decoded and marched on its own, against the same sample of its canonical tile:
+/// Every sample of each repeat quad decoded and marched on its own, against the same sample of its canonical quad:
 /// each record equal bit for bit (`Record`'s own `==`: `SimState`, word and `ICDescriptor`), the outcomes equal.
-/// `marcher` is the march a tile's samples take.
-fn compare_repeat_tiles(
+/// `marcher` is the march a quad's samples take.
+fn compare_repeat_quads(
     marcher: &dyn Fn(&SimConfig, [usize; 2]) -> Marcher,
     scales: &[f64],
 ) -> Equal {
@@ -2973,15 +2973,15 @@ fn compare_repeat_tiles(
                 if image.canonical == address {
                     continue;
                 }
-                let tile = |a: QuadAddress| {
-                    let t = Tile { address: a, n };
+                let quad = |a: QuadAddress| {
+                    let t = Quad { address: a, n };
                     let sim = t.sim(&anchor);
                     let m = marcher(&sim, t.size());
                     (0..n * n)
                         .map(|i| m.sample(i).expect("a sample"))
                         .collect::<Vec<_>>()
                 };
-                let (own, source) = (tile(address), tile(image.canonical));
+                let (own, source) = (quad(address), quad(image.canonical));
                 for (i, (a, b)) in own.iter().zip(&source).enumerate() {
                     e.samples += 1;
                     if a != b {
@@ -3014,8 +3014,8 @@ const PERIOD_SCALES: [f64; 3] = [PI, 2.0 * PI, 4.0 * PI];
 
 #[test]
 fn reuse_reduction_makes_a_repeat_decode_bit_equal() {
-    let e = compare_repeat_tiles(&reduced_march, &PERIOD_SCALES);
-    assert!(e.samples > 0, "no repeat tile was compared");
+    let e = compare_repeat_quads(&reduced_march, &PERIOD_SCALES);
+    assert!(e.samples > 0, "no repeat quad was compared");
     assert_eq!(
         e.unequal, 0,
         "reduced: {} of {} samples differ from their source, first {:?}",
@@ -3028,7 +3028,7 @@ validation::negative_control!(
     "a decode at the sample's own coordinate, with no reduction",
     expected = "reduced:",
     {
-        let e = compare_repeat_tiles(&|s, n| reduced_march(s, n).unreduced(), &PERIOD_SCALES);
+        let e = compare_repeat_quads(&|s, n| reduced_march(s, n).unreduced(), &PERIOD_SCALES);
         println!(
             "unreduced: {} of {} samples differ, worst relative word difference {:e}, first {:?}",
             e.unequal, e.samples, e.worst, e.first
@@ -3057,15 +3057,15 @@ fn sphere_f64() -> ShapeSphere<f64> {
     }
 }
 
-/// The spherical shape sphere's samples of the tile `address`: each texel's decoded state at f64, its narrowed record
+/// The spherical shape sphere's samples of the quad `address`: each texel's decoded state at f64, its narrowed record
 /// words and its outcome.
-fn sphere_tile(address: QuadAddress, n: usize) -> Vec<(Vec<f64>, Vec<u32>, Fate)> {
-    let tile = Tile { address, n };
+fn sphere_quad(address: QuadAddress, n: usize) -> Vec<(Vec<f64>, Vec<u32>, Fate)> {
+    let quad = Quad { address, n };
     let chart = sphere_f64();
     let key = uniforms(REUSE_HORIZON).expect("a horizon");
     (0..n * n)
         .map(|k| {
-            let [u, v] = tile.sample(k % n, k / n);
+            let [u, v] = quad.sample(k % n, k / n);
             let ic = kernel::chart::Chart::decode::<kernel::generated::links::Defaults, f64>(
                 &chart, u, v,
             )
@@ -3082,7 +3082,7 @@ fn sphere_tile(address: QuadAddress, n: usize) -> Vec<(Vec<f64>, Vec<u32>, Fate)
         .collect()
 }
 
-/// The pole-crossing image `modify` makes of the cell `address` against the tile computed directly there.
+/// The pole-crossing image `modify` makes of the cell `address` against the quad computed directly there.
 fn compare_pole(modify: &dyn Fn(QuadAddress, Image) -> Image) -> (usize, usize) {
     let n = 5;
     let poles = Repeats::new(Repetition::shape_sphere(ShapeMap::Spherical));
@@ -3097,8 +3097,8 @@ fn compare_pole(modify: &dyn Fn(QuadAddress, Image) -> Image) -> (usize, usize) 
         at(2, 0, 7),
     ] {
         let image = modify(address, poles.image(address));
-        let direct = sphere_tile(address, n);
-        let source = sphere_tile(image.canonical, n);
+        let direct = sphere_quad(address, n);
+        let source = sphere_quad(image.canonical, n);
         for (k, own) in direct.iter().enumerate() {
             let (x, y) = image.source(k % n, k / n, n);
             let from = &source[y * n + x];
@@ -3171,7 +3171,7 @@ validation::negative_control!(
 #[test]
 fn reuse_pole_crossing_needs_whole_cells() {
     let poles = Repeats::new(Repetition::shape_sphere(ShapeMap::Spherical));
-    // Level 0: half a period of θ is half a cell, so a cell across a pole is its own tile.
+    // Level 0: half a period of θ is half a cell, so a cell across a pole is its own quad.
     for j in [-2, -1, 1, 2] {
         let a = at(0, 0, j);
         assert_eq!(poles.image(a).canonical, a, "half shift: {a} has an image");
@@ -3197,16 +3197,16 @@ validation::negative_control!(
 fn reuse_cache_key_is_the_canonical_address() {
     let (n, anchor) = (4, beta_anchor(PI));
     let order = [at(0, 0, 0), at(0, 0, 1), at(0, 0, -1)];
-    let mut cache = TileCache::default();
+    let mut cache = QuadCache::default();
     let todo = missing(&order, &anchor, n, &Source::cpu(), &cache);
     assert_eq!(
         todo.len(),
         1,
-        "reuse: the three cells ask for {} tiles",
+        "reuse: the three cells ask for {} quads",
         todo.len()
     );
     assert_eq!(todo[0].0.address, at(0, 0, 0));
-    let body = Body::Stored(stored_tile(&anchor, at(0, 0, 0), n));
+    let body = Body::Stored(stored_quad(&anchor, at(0, 0, 0), n));
     assert!(cache.insert(todo[0].1.clone(), body.clone()));
     assert!(missing(&order, &anchor, n, &Source::cpu(), &cache).is_empty());
     let grid = Grid {
@@ -3220,14 +3220,14 @@ fn reuse_cache_key_is_the_canonical_address() {
     let Some(Body::Stored(picture)) = assemble(&grid, n, &refs) else {
         panic!("no picture")
     };
-    let Body::Stored(tile) = body else {
+    let Body::Stored(quad) = body else {
         panic!("stored")
     };
     for block in 0..3 {
         assert_eq!(
             picture.field.outcomes[block * n * n..(block + 1) * n * n],
-            tile.field.outcomes[..],
-            "reuse: block {block} is not the tile's"
+            quad.field.outcomes[..],
+            "reuse: block {block} is not the quad's"
         );
     }
 }
@@ -3235,14 +3235,14 @@ fn reuse_cache_key_is_the_canonical_address() {
 validation::negative_control!(
     reuse_cache_key_is_the_canonical_address,
     "keys on the raw address",
-    expected = "reuse: the three cells ask for 3 tiles",
+    expected = "reuse: the three cells ask for 3 quads",
     {
         let (n, anchor) = (4, beta_anchor(PI));
         let order = [at(0, 0, 0), at(0, 0, 1), at(0, 0, -1)];
-        let cache = TileCache::default();
+        let cache = QuadCache::default();
         let todo: Vec<_> = order
             .iter()
-            .map(|&address| TileKey {
+            .map(|&address| QuadKey {
                 sim: {
                     let mut s = anchor.clone();
                     s.chart.window = Window::SQUARE;
@@ -3257,7 +3257,7 @@ validation::negative_control!(
         assert_eq!(
             todo.len(),
             1,
-            "reuse: the three cells ask for {} tiles",
+            "reuse: the three cells ask for {} quads",
             todo.len()
         );
     }
@@ -3471,17 +3471,17 @@ mod quad_states {
 
     type Move = (QuadState, Event, QuadState);
 
-    /// A source that delivers an error for the addresses in `bad`, the stand-in's tiles for the rest.
+    /// A source that delivers an error for the addresses in `bad`, the stand-in's quads for the rest.
     struct Flaky {
         inner: StandIn,
         bad: Vec<QuadAddress>,
         jobs: HashMap<JobId, QuadAddress>,
     }
 
-    impl TileSource for Flaky {
+    impl QuadSource for Flaky {
         fn submit(&mut self, request: &Request) -> JobId {
             let job = self.inner.submit(request);
-            self.jobs.insert(job, request.tile.address);
+            self.jobs.insert(job, request.quad.address);
             job
         }
         fn poll(&mut self, budget: usize) -> Vec<Delivery> {
@@ -3499,19 +3499,19 @@ mod quad_states {
         fn busy(&self) -> bool {
             self.inner.busy()
         }
-        fn device(&self) -> crate::tile::device::Device {
+        fn device(&self) -> crate::quadtree::device::Device {
             self.inner.device()
         }
     }
 
     const N: usize = 2;
 
-    /// The planner, the source and the cache as the app runs them, with every tile's facts watched.
+    /// The planner, the source and the cache as the app runs them, with every quad's facts watched.
     struct Run {
-        cache: TileCache,
+        cache: QuadCache,
         source: Flaky,
-        flight: Vec<(JobId, TileKey)>,
-        failed: Vec<TileKey>,
+        flight: Vec<(JobId, QuadKey)>,
+        failed: Vec<QuadKey>,
         ranked: Vec<QuadAddress>,
         cells: Vec<QuadAddress>,
         seen: Vec<QuadAddress>,
@@ -3520,13 +3520,13 @@ mod quad_states {
         settings: Settings,
     }
 
-    fn key(a: QuadAddress) -> TileKey {
-        TileKey::from(&sim(2.0), &Tile { address: a, n: N }, Source::StandIn)
+    fn key(a: QuadAddress) -> QuadKey {
+        QuadKey::from(&sim(2.0), &Quad { address: a, n: N }, Source::StandIn)
     }
 
     impl Run {
-        fn new(tiles_held: usize, bad: Vec<QuadAddress>) -> Self {
-            let mut probe = TileCache::default();
+        fn new(quads_held: usize, bad: Vec<QuadAddress>) -> Self {
+            let mut probe = QuadCache::default();
             assert!(probe.insert(
                 key(lvl(0, 0, 0)),
                 Body::Outcomes {
@@ -3535,7 +3535,7 @@ mod quad_states {
                 }
             ));
             Self {
-                cache: TileCache::with_budget(probe.bytes() * tiles_held),
+                cache: QuadCache::with_budget(probe.bytes() * quads_held),
                 source: Flaky {
                     inner: StandIn::new(1, 3),
                     bad,
@@ -3571,7 +3571,7 @@ mod quad_states {
             }
         }
 
-        /// Reads every tile's facts and records the move of each whose state changed since the last read, as the one
+        /// Reads every quad's facts and records the move of each whose state changed since the last read, as the one
         /// event whose fact flipped that the state's move is explained by.
         fn observe(&mut self) {
             let draws = draw_list(&self.cells, &self.cache, &key);
@@ -3682,21 +3682,21 @@ mod quad_states {
     fn scripts() -> BTreeSet<Move> {
         let home = [0.0, 0.0, 1.0, 1.0];
         let mut observed = BTreeSet::new();
-        // Six tiles held: the sixteen cells of level 2 thrash it, so ranked tiles are evicted and re-queued, and the
-        // level-1 tiles drawn in place of their cells are stood in for. A tile fails and is forgotten at the end.
+        // Six quads held: the sixteen cells of level 2 thrash it, so ranked quads are evicted and re-queued, and the
+        // level-1 quads drawn in place of their cells are stood in for. A quad fails and is forgotten at the end.
         let mut run = Run::new(6, vec![lvl(1, 1, 0), lvl(2, 1, 2)]);
         run.frames(4, home, 1);
         run.frames(6, [4.0, 4.0, 5.0, 5.0], 1);
         run.frames(10, home, 2);
         run.forget();
         run.frames(6, home, 2);
-        // A jump away cancels what is in flight and leaves the held tiles unranked; the return finds some evicted.
+        // A jump away cancels what is in flight and leaves the held quads unranked; the return finds some evicted.
         run.frames(1, [8.0, 8.0, 9.0, 9.0], 2);
         run.frames(6, [8.0, 8.0, 9.0, 9.0], 2);
         run.frames(6, home, 1);
         run.frames(6, [0.5, 0.0, 1.5, 1.0], 1);
         observed.extend(run.observed);
-        // Room for every tile: nothing is evicted, a zoom in stands the level-1 tiles in until the finer arrive.
+        // Room for every quad: nothing is evicted, a zoom in stands the level-1 quads in until the finer arrive.
         let mut run = Run::new(100, Vec::new());
         run.frames(4, home, 1);
         run.frames(1, home, 2);
@@ -3772,18 +3772,18 @@ mod quad_states {
         assert_eq!(on(true, false, false, true, false), QuadState::Held);
         assert_eq!(on(true, false, false, false, true), QuadState::Stale);
         assert_eq!(on(false, false, true, true, false), QuadState::Failed);
-        // A tile held is held whatever else is said of it.
+        // A quad held is held whatever else is said of it.
         assert_eq!(
             on(true, true, true, true, false),
             QuadState::Held,
-            "a tile held is held whatever else is said of it"
+            "a quad held is held whatever else is said of it"
         );
     }
 
     #[test]
     fn the_classifier_names_each_state() {
         check_classes(&QuadState::of);
-        // A classifier that reads a job before the cache calls a held tile in flight.
+        // A classifier that reads a job before the cache calls a held quad in flight.
         rejects("a classifier that ranks a job above the cache", || {
             check_classes(&|f| {
                 if f.in_flight {
@@ -3807,7 +3807,7 @@ mod quad_states {
     validation::negative_control!(
         the_classifier_names_each_state,
         "a classifier that reads a job before the cache",
-        expected = "a tile held is held whatever else is said of it",
+        expected = "a quad held is held whatever else is said of it",
         check_classes(&|f| if f.in_flight {
             QuadState::InFlight
         } else {
@@ -3818,7 +3818,7 @@ mod quad_states {
     #[cfg(feature = "controls")]
     validation::negative_control!(
         quad_state_transitions,
-        "a table missing the eviction of a held tile",
+        "a table missing the eviction of a held quad",
         expected = "a move the planner or the cache made is not in the table",
         check_table(
             &MOVES
@@ -3830,17 +3830,17 @@ mod quad_states {
     );
 }
 
-// ---- The free-fall plane's tiles. ----------------------------------------------------------------------------------
+// ---- The free-fall plane's quads. ----------------------------------------------------------------------------------
 //
 // Pass criteria, written before the run. The anchor is the free-fall preset at masses 3:4:5, its window the preset's
 // ±1.5 about the origin.
-// - **The tile is a cell of the anchor's window.** For every texel of the root and of two finer cells, the (ξ, η) the
-//   tile's window gives at the texel's quad UV equals the anchor window's point at the texel's plane point, within
-//   1e-12; the root tile's window is the anchor's bit for bit. Control: the tile's window is the cell's own
-//   rectangle on the unit square (the window every other chart's tile takes), which samples (ξ, η) ∈ [0, 1]².
-// - **Two windows are two keys.** Anchors that differ only in their window have different tile keys on this chart.
+// - **The quad is a cell of the anchor's window.** For every texel of the root and of two finer cells, the (ξ, η) the
+//   quad's window gives at the texel's quad UV equals the anchor window's point at the texel's plane point, within
+//   1e-12; the root quad's window is the anchor's bit for bit. Control: the quad's window is the cell's own
+//   rectangle on the unit square (the window every other chart's quad takes), which samples (ξ, η) ∈ [0, 1]².
+// - **Two windows are two keys.** Anchors that differ only in their window have different quad keys on this chart.
 //   Control: a key that resets the window to the unit square gives the two anchors one key.
-// - **The key keeps the user's masses bit for bit.** The tile's sim key and the cache key carry the anchor's
+// - **The key keeps the user's masses bit for bit.** The quad's sim key and the cache key carry the anchor's
 //   `ChartId` exactly. Control: the id rebuilt from the held f32 chart, which normalises the widened f32 masses again
 //   and drifts from the f64 key at 3:4:5.
 
@@ -3871,7 +3871,7 @@ fn free_fall_cells() -> [QuadAddress; 3] {
     ]
 }
 
-fn check_tile_is_a_cell(cell_alone: bool) {
+fn check_quad_is_a_cell(cell_alone: bool) {
     let anchor = free_fall_anchor();
     assert_eq!(
         anchor.chart.window,
@@ -3882,69 +3882,69 @@ fn check_tile_is_a_cell(cell_alone: bool) {
         "the preset's window moved"
     );
     for address in free_fall_cells() {
-        let tile = Tile { address, n: 4 };
+        let quad = Quad { address, n: 4 };
         let window = if cell_alone {
             address.window()
         } else {
-            tile.sim(&anchor).chart.window
+            quad.sim(&anchor).chart.window
         };
         if address == QuadAddress::root() && !cell_alone {
             assert_eq!(
                 window, anchor.chart.window,
-                "the root tile is not the anchor's window"
+                "the root quad is not the anchor's window"
             );
         }
         for (x, y) in [(0, 0), (1, 2), (3, 3)] {
-            let uv = tile.texel_uv(x, y);
+            let uv = quad.texel_uv(x, y);
             let got = window.at(uv[0], uv[1]);
             let want = anchor
                 .chart
                 .window
-                .at(tile.sample(x, y)[0], tile.sample(x, y)[1]);
+                .at(quad.sample(x, y)[0], quad.sample(x, y)[1]);
             assert!(
                 (got[0] - want[0]).abs() < 1e-12 && (got[1] - want[1]).abs() < 1e-12,
-                "the tile {address:?} samples {got:?} at texel ({x}, {y}), not the anchor window's {want:?}"
+                "the quad {address:?} samples {got:?} at texel ({x}, {y}), not the anchor window's {want:?}"
             );
         }
     }
 }
 
 #[test]
-fn a_free_fall_tile_is_a_cell_of_the_anchors_window() {
-    check_tile_is_a_cell(false);
+fn a_free_fall_quad_is_a_cell_of_the_anchors_window() {
+    check_quad_is_a_cell(false);
 }
 
 validation::negative_control!(
-    a_free_fall_tile_is_a_cell_of_the_anchors_window,
-    "the tile's window is the cell's own rectangle on the unit square",
+    a_free_fall_quad_is_a_cell_of_the_anchors_window,
+    "the quad's window is the cell's own rectangle on the unit square",
     expected = "not the anchor window's",
-    check_tile_is_a_cell(true)
+    check_quad_is_a_cell(true)
 );
 
 fn check_window_in_key(reset: bool) {
     let a = free_fall_anchor();
     let mut b = a.clone();
     b.chart.window.half = [0.75; 2];
-    let tile = Tile::root(4);
+    let quad = Quad::root(4);
     let key = |s: &SimConfig| {
-        let mut k = cpu_key(s, &tile);
+        let mut k = cpu_key(s, &quad);
         if reset {
             k.sim.chart.window = Window::SQUARE;
         }
         k
     };
-    assert_ne!(key(&a), key(&b), "two free-fall windows share one tile key");
+    assert_ne!(key(&a), key(&b), "two free-fall windows share one quad key");
 }
 
 #[test]
-fn free_fall_windows_are_separate_tile_keys() {
+fn free_fall_windows_are_separate_quad_keys() {
     check_window_in_key(false);
 }
 
 validation::negative_control!(
-    free_fall_windows_are_separate_tile_keys,
+    free_fall_windows_are_separate_quad_keys,
     "a key that resets the window",
-    expected = "share one tile key",
+    expected = "share one quad key",
     check_window_in_key(true)
 );
 
@@ -3955,34 +3955,34 @@ fn check_masses_kept(rebuild_from_f32: bool) {
         panic!("the anchor is not on the free-fall plane");
     };
     for address in free_fall_cells() {
-        let tile = Tile { address, n: 4 };
-        let mut sim = tile.sim(&anchor);
+        let quad = Quad { address, n: 4 };
+        let mut sim = quad.sim(&anchor);
         if rebuild_from_f32 {
             sim.chart.id = crate::field::chart::third_body(masses).id();
         }
-        let key = cpu_key(&anchor, &tile);
+        let key = cpu_key(&anchor, &quad);
         for id in [sim.chart.id, key.sim.chart.id] {
             let ChartId::ThirdBody { masses: got } = id else {
-                panic!("the tile left the free-fall plane");
+                panic!("the quad left the free-fall plane");
             };
             assert_eq!(
                 got.map(f64::to_bits),
                 masses.map(f64::to_bits),
-                "the tile's masses are not the user's"
+                "the quad's masses are not the user's"
             );
         }
     }
 }
 
 #[test]
-fn a_free_fall_tile_keeps_the_users_masses_bit_for_bit() {
+fn a_free_fall_quad_keeps_the_users_masses_bit_for_bit() {
     check_masses_kept(false);
 }
 
 validation::negative_control!(
-    a_free_fall_tile_keeps_the_users_masses_bit_for_bit,
+    a_free_fall_quad_keeps_the_users_masses_bit_for_bit,
     "the id rebuilt from the held f32 chart",
-    expected = "the tile's masses are not the user's",
+    expected = "the quad's masses are not the user's",
     check_masses_kept(true)
 );
 
@@ -3995,26 +3995,26 @@ validation::negative_control!(
 //
 // - `chart_position_copies`: on the latent chart's lattice images (a period that is a whole number of cells, the
 //   dyadic scales `π`, `2π`, `4π` of this plane), every texel of a cell past the first period, decoded on its own and
-//   marched, equals bit for bit the texel `Image::source` names of the canonical tile read through `cell_bodies`, and
+//   marched, equals bit for bit the texel `Image::source` names of the canonical quad read through `cell_bodies`, and
 //   the cache keys the cell on the canonical address. Control: the same decode with no reduction (each copy decoded
 //   from its own coordinate) differs. A plane whose period is off the lattice has no image: its cells are their own
-//   tiles, never a copy that is not bitwise.
+//   quads, never a copy that is not bitwise.
 // - `state_map_firewall`: the scheduler's decisions (rank, the keys submitted in order, the jobs cancelled) are
 //   identical whatever stain graph the render state holds, because a stain edit writes no sim field and the plan reads
 //   the sim key alone. Control: a scheduler that lets the stain choose the kernel variant (the one colour-side sim-key
 //   field) decides differently.
 
-use super::cache::TileKey as Key;
+use super::cache::QuadKey as Key;
 use crate::contract::render_state::{Hover, Overlays, Palette, Playhead, RenderState, StainGraph};
 use crate::contract::set_field::{Edit, RenderField};
 use crate::contract::store::write;
 
-/// The march a stored tile's samples take: the words marched too, as the field's own are.
+/// The march a stored quad's samples take: the words marched too, as the field's own are.
 fn worded_march(sim: &SimConfig, size: [usize; 2]) -> Marcher {
     Marcher::new(sim, size, true).expect("a march")
 }
 
-/// The copies of one scale's cells past the first period against the canonical tiles through the production route:
+/// The copies of one scale's cells past the first period against the canonical quads through the production route:
 /// `(texels compared, texels unequal, cells keyed off their canonical address)`.
 fn copies_are_canonical(
     marcher: &dyn Fn(&SimConfig, [usize; 2]) -> Marcher,
@@ -4032,24 +4032,24 @@ fn copies_are_canonical(
                 continue;
             }
             mis_keyed += usize::from(
-                cpu_key(&anchor, &Tile { address: cell, n }).address != image.canonical,
+                cpu_key(&anchor, &Quad { address: cell, n }).address != image.canonical,
             );
-            // The canonical tile held, as the cache holds it, and the cell read through its image.
-            let mut cache = TileCache::default();
-            let canonical = Tile {
+            // The canonical quad held, as the cache holds it, and the cell read through its image.
+            let mut cache = QuadCache::default();
+            let canonical = Quad {
                 address: image.canonical,
                 n,
             };
-            let body = Body::Stored(stored_tile(&anchor, image.canonical, n));
+            let body = Body::Stored(stored_quad(&anchor, image.canonical, n));
             assert!(cache.insert(cpu_key(&anchor, &canonical), body));
             let grid = Grid::covering(cell.rect(), level, 1);
             assert_eq!(grid.cells(), vec![cell], "the grid of one cell");
             let bodies = cell_bodies(&grid, &anchor, n, &Source::cpu(), &cache);
             let Some(Some(Body::Stored(copy))) = bodies.first().map(|b| b.as_deref()) else {
-                panic!("copies: the cell {cell} is not filled from its canonical tile");
+                panic!("copies: the cell {cell} is not filled from its canonical quad");
             };
-            let tile = Tile { address: cell, n };
-            let direct = marcher(&tile.sim(&anchor), tile.size());
+            let quad = Quad { address: cell, n };
+            let direct = marcher(&quad.sim(&anchor), quad.size());
             for (k, record) in copy.records.iter().enumerate() {
                 let (_, own) = direct.sample(k).expect("a sample");
                 texels += 1;
@@ -4071,7 +4071,7 @@ fn chart_position_copies() {
             "copies: of {texels} texels at scale {scale}, {unequal} differ from their canonical sample, {mis_keyed} cells are keyed off it"
         );
     }
-    // Off the lattice a cell is its own tile.
+    // Off the lattice a cell is its own quad.
     let off = Repeats::of_sim(&beta_anchor(1.0));
     for j in -9..=9 {
         assert_eq!(
@@ -4110,10 +4110,10 @@ fn render_with(stain: StainGraph) -> RenderState {
     }
 }
 
-/// What the scheduler decided: the rank, the submitted tiles with their keys in order, the cancelled jobs.
+/// What the scheduler decided: the rank, the submitted quads with their keys in order, the cancelled jobs.
 type Decisions = (Vec<QuadAddress>, Vec<(QuadAddress, Key)>, Vec<JobId>);
 
-/// The decisions for a view over the extension, with a tile held and a job in flight, under the state `sim` and
+/// The decisions for a view over the extension, with a quad held and a job in flight, under the state `sim` and
 /// `render` are. `leak` is the control: a scheduler that reads the stain.
 fn decisions(sim: &SimConfig, render: &RenderState, leak: bool) -> Decisions {
     let mut anchor = sim.clone();
@@ -4129,13 +4129,13 @@ fn decisions(sim: &SimConfig, render: &RenderState, leak: bool) -> Decisions {
         pointer: Some([0.4, 0.3]),
         rested: false,
     };
-    let mut cache = TileCache::default();
-    let held = Tile {
+    let mut cache = QuadCache::default();
+    let held = Quad {
         address: cells[3],
         n,
     };
     assert!(cache.insert(cpu_key(&anchor, &held), outcomes_body(n)));
-    let flying = Tile {
+    let flying = Quad {
         address: cells[5],
         n,
     };
@@ -4156,7 +4156,7 @@ fn decisions(sim: &SimConfig, render: &RenderState, leak: bool) -> Decisions {
         plan.rank,
         plan.submit
             .into_iter()
-            .map(|r| (r.tile.address, r.key))
+            .map(|r| (r.quad.address, r.key))
             .collect(),
         plan.cancel,
     )
@@ -4174,7 +4174,7 @@ fn firewall_breaks(leak: bool) -> usize {
     let base = decisions(&sim, &render, leak);
     assert!(
         !base.1.is_empty() && base.1.len() < base.0.len(),
-        "firewall: the view submits some tiles and not all"
+        "firewall: the view submits some quads and not all"
     );
     let mut differ = 0;
     for stain in stains {
@@ -4212,13 +4212,13 @@ validation::negative_control!(
     }
 );
 
-// A cell past the square whose own coarse tile is the held one is drawn from it: the draw list walks the cell's own
-// ancestors through the key, not its canonical tile's. At levels 0 and 1 the plane's period is not a whole number of
-// the coarser cells, so the cover (levels -2 and -1) is held under raw addresses and no ancestor of the canonical tile
-// is held. Control: the canonical tile's ancestors, which hold nothing here.
+// A cell past the square whose own coarse quad is the held one is drawn from it: the draw list walks the cell's own
+// ancestors through the key, not its canonical quad's. At levels 0 and 1 the plane's period is not a whole number of
+// the coarser cells, so the cover (levels -2 and -1) is held under raw addresses and no ancestor of the canonical quad
+// is held. Control: the canonical quad's ancestors, which hold nothing here.
 fn check_image_cell_fill(canonical_lineage: bool) {
     let (n, anchor) = (4, beta_anchor(PI));
-    let key = |a: QuadAddress| cpu_key(&anchor, &Tile { address: a, n });
+    let key = |a: QuadAddress| cpu_key(&anchor, &Quad { address: a, n });
     let cell = at(1, 3, 6);
     let image = Repeats::of_sim(&anchor).image(cell);
     assert_ne!(image.canonical, cell, "fill: the cell is an image");
@@ -4227,7 +4227,7 @@ fn check_image_cell_fill(canonical_lineage: bool) {
         key(held).address,
         image.canonical.ancestor_at(-1).expect("an ancestor")
     );
-    let mut cache = TileCache::default();
+    let mut cache = QuadCache::default();
     assert!(cache.insert(key(held), outcomes_body(n)));
     let draws = if canonical_lineage {
         cache
@@ -4261,7 +4261,7 @@ fn a_cell_past_the_square_is_drawn_from_its_own_coarse_ancestor() {
 
 validation::negative_control!(
     a_cell_past_the_square_is_drawn_from_its_own_coarse_ancestor,
-    "the ancestors of the canonical tile",
+    "the ancestors of the canonical quad",
     expected = "fill:",
     check_image_cell_fill(true)
 );
@@ -4293,22 +4293,22 @@ fn lavapipe(driver: &str, module: ModuleHash) -> Device {
     .expect("a native adapter with a driver")
 }
 
-fn check_device_in_key(make: &dyn Fn() -> TileCache) {
-    let tile = Tile {
+fn check_device_in_key(make: &dyn Fn() -> QuadCache) {
+    let quad = Quad {
         address: cell(1),
         n: 8,
     };
     let module = ModuleHash::of(MODULE_A, FastMath::Off);
     let gpu = lavapipe("Mesa 24.0.5", module);
-    let on = |device: Device| TileKey::from(&sim(2.0), &tile, Source::Real(device));
+    let on = |device: Device| QuadKey::from(&sim(2.0), &quad, Source::Real(device));
     let native = |backend, name: &str, vendor, driver: &str, module| {
         Source::Real(
             Gpu::native(&adapter(backend, name, vendor), driver, module).expect("a native adapter"),
         )
     };
-    let key = |source: Source| TileKey::from(&sim(2.0), &tile, source);
+    let key = |source: Source| QuadKey::from(&sim(2.0), &quad, source);
     // Each differs from the held GPU's identity in one part alone.
-    let others: Vec<(&str, TileKey)> = vec![
+    let others: Vec<(&str, QuadKey)> = vec![
         ("the CPU", on(Device::Cpu)),
         (
             "the backend",
@@ -4365,26 +4365,26 @@ fn check_device_in_key(make: &dyn Fn() -> TileCache) {
     for (what, other) in &others {
         assert!(cache.get(other).is_none(), "a key differing in {what} hits");
     }
-    // And the reverse: a CPU tile never serves a GPU view.
+    // And the reverse: a CPU quad never serves a GPU view.
     let mut cache = make();
     assert!(cache.insert(on(Device::Cpu), outcomes_body(8)), "kept");
     assert!(cache.get(&on(Device::Cpu)).is_some(), "the CPU's own key");
     assert!(
         cache.get(&on(gpu)).is_none(),
-        "a CPU tile serves a GPU view"
+        "a CPU quad serves a GPU view"
     );
 }
 
 #[test]
 fn a_key_differs_when_any_part_of_the_device_does() {
-    check_device_in_key(&TileCache::default);
+    check_device_in_key(&QuadCache::default);
 }
 
 validation::negative_control!(
     a_key_differs_when_any_part_of_the_device_does,
-    "a key without the driver's version reuses a tile across a driver update",
+    "a key without the driver's version reuses a quad across a driver update",
     expected = "a key differing in the driver hits",
-    check_device_in_key(&|| TileCache::faulty(1 << 20, Fault::IgnoreDriver))
+    check_device_in_key(&|| QuadCache::faulty(1 << 20, Fault::IgnoreDriver))
 );
 
 fn check_module_hash(hash: &dyn Fn(&str, FastMath) -> ModuleHash) {

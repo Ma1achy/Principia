@@ -4,7 +4,7 @@
 //! frame ms, p50, p95, p99 and the worst frame (nearest rank, `engine::contract::profile::percentile`, the one
 //! percentile code, telemetry §5.5), where the frame goes over the five stages (a donut), stacked per-frame bars
 //! for the last 60, and the substeps-per-pixel histogram with the cap marked at `N_max`. Flame: the last frame's nested
-//! scopes under the five stages. GPU: its passes. Memory: heap, GPU and tile cache over the trace, the live allocations
+//! scopes under the five stages. GPU: its passes. Memory: heap, GPU and quad cache over the trace, the live allocations
 //! by type with their change, and the leak detector's flags. Counters: the frame record's counters. Arbiter: empty,
 //! TASK-M6-22's to fill (R-152).
 //!
@@ -388,11 +388,11 @@ pub(crate) fn memory(ui: &mut Ui, trace: &Trace) {
         [
             &f.live_memory.heap,
             &f.live_memory.gpu,
-            &f.live_memory.tile_cache,
+            &f.live_memory.quad_cache,
         ]
     }
     ui.horizontal(|ui| {
-        for ((name, p), colour) in ["heap", "GPU", "tile cache"]
+        for ((name, p), colour) in ["heap", "GPU", "quad cache"]
             .iter()
             .zip(pools(last))
             .zip(STAGE_COLOURS)

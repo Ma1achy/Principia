@@ -7,7 +7,7 @@
 //! pool; the browser has no worker threads, so there it is one simulation at a time and the batch stays small. Don't
 //! give the count a thread of its own: the page cannot, and one code path is the one the browser's check covers.
 //!
-//! **The region** is limited to the tile the figure draws (the plane's unit square): outside it the chart has no
+//! **The region** is limited to the quad the figure draws (the plane's unit square): outside it the chart has no
 //! picture and the decode refuses. It is dragged as a square on the screen and shown clipped, as the engine measures
 //! it. While the tool is armed (the window is open) the figure's pan and zoom are off, and any other edit of the sim
 //! key drops the region: its boundaries belong to the key it was measured under.

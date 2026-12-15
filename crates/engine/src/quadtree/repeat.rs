@@ -1,18 +1,18 @@
-//! Tile reuse from the axes' declared repetition ([`Repetition`]): a tile whose region is an image of another's under
-//! the axes' repeats is that tile's results again, never integrated twice.
+//! Quad reuse from the axes' declared repetition ([`Repetition`]): a quad whose region is an image of another's under
+//! the axes' repeats is that quad's results again, never integrated twice.
 //!
 //! **The canonical address.** [`Repeats::image`] takes a quad address to the address that is its whole period away
 //! into the first period (`[0, period)` in cells), or across a pole back to the first strip with the partner moved by
-//! half its period, and says whether the tile's rows or columns run backwards there ([`Image`]). The tile cache keys on
-//! it, so the image's lookup is the canonical tile's hit.
+//! half its period, and says whether the quad's rows or columns run backwards there ([`Image`]). The quad cache keys on
+//! it, so the image's lookup is the canonical quad's hit.
 //!
 //! **Reuse, never a fold.** The full chart is drawn on every axis: an image address is still a cell of the grid, filled
-//! from its canonical tile through [`Image::apply`]. Nothing is hidden or dropped.
+//! from its canonical quad through [`Image::apply`]. Nothing is hidden or dropped.
 //!
-//! **Whole cells only.** A period or a pole is used where it is a whole number of cells at the tile's level, decided on
+//! **Whole cells only.** A period or a pole is used where it is a whole number of cells at the quad's level, decided on
 //! the exact power-of-two arithmetic of the lattice (a period of `π` over a unit step is never a cell count). A partner
-//! shift of half a period is a whole number of cells only from level 1 on, so a level-0 tile across a pole is not an
-//! image. An axis whose repeat does not land on the lattice computes its own tiles.
+//! shift of half a period is a whole number of cells only from level 1 on, so a level-0 quad across a pole is not an
+//! image. An axis whose repeat does not land on the lattice computes its own quads.
 //!
 //! **What an image shares.** The same system at the same texel: the outcome and the whole stored record are copied as
 //! they are ([`FIELDS`]). A period or a pole crossing is the same system, so nothing in a record changes sign or
@@ -30,7 +30,7 @@ use kernel::chart::Latent;
 
 use super::QuadAddress;
 
-/// Every per-sample field of a stored tile and what reuse does to it: the one table, pinned by a test.
+/// Every per-sample field of a stored quad and what reuse does to it: the one table, pinned by a test.
 pub const FIELDS: [(&str, &str); 4] = [
     ("outcome", "copied: the same system ends the same way"),
     (
@@ -41,18 +41,18 @@ pub const FIELDS: [(&str, &str); 4] = [
     ("record.ic", "copied: the decode of the same system"),
 ];
 
-/// The axes' repetition, in the chart parameter `(u, v)` of the tile lattice.
+/// The axes' repetition, in the chart parameter `(u, v)` of the quad lattice.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Repeats {
     axes: [Repetition; 2],
 }
 
-/// An address's canonical tile and how its texels map onto it.
+/// An address's canonical quad and how its texels map onto it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Image {
-    /// The canonical address: the tile that is computed.
+    /// The canonical address: the quad that is computed.
     pub canonical: QuadAddress,
-    /// Whether the columns (`[0]`) or the rows (`[1]`) of the image read the canonical tile backwards: a pole reflects
+    /// Whether the columns (`[0]`) or the rows (`[1]`) of the image read the canonical quad backwards: a pole reflects
     /// its axis.
     pub reverse: [bool; 2],
 }
@@ -106,12 +106,12 @@ impl Repeats {
         Self::new(chart.descriptor().axes.map(|a| a.repetition()))
     }
 
-    /// Whether no axis repeats: every tile is its own.
+    /// Whether no axis repeats: every quad is its own.
     pub fn is_none(&self) -> bool {
         self.axes.iter().all(Repetition::is_none)
     }
 
-    /// The canonical tile of `address` and the texel map onto it. An address already canonical is its own image.
+    /// The canonical quad of `address` and the texel map onto it. An address already canonical is its own image.
     pub fn image(&self, address: QuadAddress) -> Image {
         let level = address.level;
         let mut cell = [i64::from(address.i), i64::from(address.j)];
@@ -211,7 +211,7 @@ impl Repeats {
 }
 
 impl Image {
-    /// The source texel `(x, y)` of the canonical tile for texel `(x, y)` of the image, `n` across.
+    /// The source texel `(x, y)` of the canonical quad for texel `(x, y)` of the image, `n` across.
     pub fn source(&self, x: usize, y: usize, n: usize) -> (usize, usize) {
         (
             if self.reverse[0] { n - 1 - x } else { x },
@@ -219,7 +219,7 @@ impl Image {
         )
     }
 
-    /// The image's body from the canonical tile's `body`, `n × n` texels: every sample from its source texel, the
+    /// The image's body from the canonical quad's `body`, `n × n` texels: every sample from its source texel, the
     /// record whole ([`FIELDS`]).
     pub fn apply(&self, body: &Body, n: usize) -> Body {
         let pick = |i: usize| {

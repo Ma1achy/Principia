@@ -1,9 +1,9 @@
-//! What computed a tile: the CPU, or a GPU adapter under one driver running one compiled module.
+//! What computed a quad: the CPU, or a GPU adapter under one driver running one compiled module.
 //!
 //! GPU-against-itself agreement is exact on one device only: the same adapter, driver and module give the same bits, and
-//! anything else may not. So a tile is reused only where every part of its [`Device`] is equal: a tile from another
-//! adapter, a driver update or a rebuilt module would seam against its neighbours, and a CPU tile never serves a GPU view
-//! nor the reverse. This is the one owner of device identity: the tile cache's key carries it, and any later cache key or
+//! anything else may not. So a quad is reused only where every part of its [`Device`] is equal: a quad from another
+//! adapter, a driver update or a rebuilt module would seam against its neighbours, and a CPU quad never serves a GPU view
+//! nor the reverse. This is the one owner of device identity: the quad cache's key carries it, and any later cache key or
 //! signature takes it from here.
 //!
 //! The CPU source fills [`Device::Cpu`]. A GPU source fills [`Device::Gpu`] from what it opened: natively the adapter's
@@ -16,7 +16,7 @@ use std::sync::Arc;
 use crate::contract::fast_math::FastMath;
 use crate::contract::profile::Api;
 
-/// What computed a tile ([the module](self)). Cheap to clone: a GPU's identity is shared.
+/// What computed a quad ([the module](self)). Cheap to clone: a GPU's identity is shared.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Device {
     /// The CPU: the f64 reference, reproducible across machines, so it carries no adapter.
@@ -80,7 +80,7 @@ impl Gpu {
     /// A native adapter's identity: its API, name and PCI vendor from `info`, the driver's version `driver` and the
     /// module `module`. `driver` is [`reported_driver`] where that is not empty; on Metal, which reports none, the
     /// caller passes the system's version, as the session header does. An empty `driver` is refused: a key with no
-    /// driver would serve a tile across a driver update. So is a backend that is not native.
+    /// driver would serve a quad across a driver update. So is a backend that is not native.
     pub fn native(
         info: &wgpu::AdapterInfo,
         driver: &str,
@@ -92,14 +92,14 @@ impl Gpu {
             wgpu::Backend::Dx12 => Api::Dx12,
             other => {
                 return Err(format!(
-                    "{other:?} is not a native backend a tile is keyed on"
+                    "{other:?} is not a native backend a quad is keyed on"
                 ))
             }
         };
         let driver = driver.trim();
         if driver.is_empty() {
             return Err(format!(
-                "the adapter {} reports no driver version for the tile key",
+                "the adapter {} reports no driver version for the quad key",
                 info.name
             ));
         }

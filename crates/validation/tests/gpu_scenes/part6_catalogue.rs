@@ -224,9 +224,9 @@ const COVERAGE: &[Row] = &[
     Row {
         group: "Structural overlays",
         cells: &[
-            ("quadtree boundaries", Overlay("tile_bounds")),
-            // The leaf outlines are the borders of the tiles drawn.
-            ("active leaf outlines", Overlay("tile_bounds")),
+            ("quadtree boundaries", Overlay("quad_lines")),
+            // The leaf outlines are the borders of the quads drawn.
+            ("active leaf outlines", Overlay("quad_lines")),
             ("fallback tint", Views(&["recolour/fallback_tint"])),
             ("pending hatch", Views(&["recolour/pending_hatch"])),
             // R-425.
@@ -399,7 +399,7 @@ fn with_overlay_cells(cells: &'static [(&'static str, Cover)]) -> Vec<Row> {
         .collect()
 }
 
-/// The structural overlays row's two boundary cells are ticked by the overlay set's tile bounds, a toggle that exists.
+/// The structural overlays row's two boundary cells are ticked by the overlay set's quad lines, a toggle that exists.
 #[test]
 fn part6_boundary_cells_are_overlay_toggles() {
     let overlay_cells: Vec<&str> = COVERAGE
@@ -414,7 +414,7 @@ fn part6_boundary_cells_are_overlay_toggles() {
     );
     check_coverage(
         &contract(),
-        &with_overlay_cells(&[("quadtree boundaries", Overlay("tile_bounds"))]),
+        &with_overlay_cells(&[("quadtree boundaries", Overlay("quad_lines"))]),
         &registry_ids(),
         THIS,
         &root().join("plan"),

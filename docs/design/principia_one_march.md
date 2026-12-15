@@ -304,8 +304,8 @@ What follows from it (TASK-M4-48, after the one loop, the GPU entries and guard 
   `−0` tests, and integer and word arithmetic.
 - **The exact-substep assertion of the MSL continuing-block fix** is at 1%, as the GPU tests are; `contract(off)` stays
   until guard 2 passes on Metal without it.
-- **The tile cache key carries the adapter, driver and module identity** (TASK-M4-49), so a driver update cannot seam
-  persisted tiles.
+- **The quad cache key carries the adapter, driver and module identity**, so a driver update cannot seam
+  persisted quads.
 - **Order:** the one loop and guard 2 first, then the math mode, then removing the exact forms. Each step keeps a
   standing (b) test.
 - **The precision ladder** over the kernel's `Real` (TASK-M4-50): GPU f32 (fast), GPU emulated double, CPU f64, and
@@ -328,8 +328,8 @@ cadence, one minute to `T` (about 9 frames a landing at `T = 50`), which needs f
     measured without the shadow until it does.
 - **The interim line:** at least 24 fps at 256², E = 0, no shadow (9× the measured rate). 1024² High tier is
   reported against the goal after each step.
-- **What playback rests on:** kernel throughput and compacting finished lanes. Tile reuse from the cache does not
-  lower playback cost; it lowers pan and zoom cost at a fixed playhead, since only new tiles march.
+- **What playback rests on:** kernel throughput and compacting finished lanes. Quad reuse from the cache does not
+  lower playback cost; it lowers pan and zoom cost at a fixed playhead, since only new quads march.
 - **A cold 1024² High-tier frame at 24 fps is not shown reachable** by anything measured.
 - **Dispatch size:** 256² as sixteen sequential 64² dispatches took 0.60–0.65× the time of one 256² dispatch on the
   same lanes (TASK-M4-40), so the cost per pixel grows with threads in flight. TASK-M4-43 measures 64², 128² and 256²

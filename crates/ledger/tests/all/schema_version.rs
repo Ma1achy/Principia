@@ -699,14 +699,14 @@ const SIM_KEY: [&str; 1] = ["sim_key_version"];
 /// The forward table's chunk (TASK-M2-89; R-926 item 6): the samples one thread fills at a time when the CPU builds a
 /// quad's table, which changes no bit the table holds, so it is not hashed; and the survey's quad side, which lane marches
 /// a sample, which changes no bit either; the dispatch chunk's substep bound, which splits a march and changes no bit; and
-/// the tile cache's byte budget, which decides which tiles stay resident and no bit one holds; and the march's worker
-/// count and first stride, which decide which thread marches a tile and in what order its samples are, and no bit one
+/// the quad cache's byte budget, which decides which quads stay resident and no bit one holds; and the march's worker
+/// count and first stride, which decide which thread marches a quad and in what order its samples are, and no bit one
 /// holds; and the survey's tile side, which decides which dispatch marches a slot, and no bit it writes.
 const SCHEDULING: [&str; 7] = [
     "forward_table_chunk",
     "survey_quad_side",
     "survey_tile_side",
-    "tile_cache_bytes",
+    "quad_cache_bytes",
     "dispatch_chunk_substeps",
     "march_workers",
     "march_first_stride",

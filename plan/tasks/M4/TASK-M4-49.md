@@ -1,4 +1,4 @@
-# TASK-M4-49 — The tile cache key carries the adapter, driver and module identity
+# TASK-M4-49 — The quad cache key carries the adapter, driver and module identity
 
 - **Milestone:** M4
 - **Depends on:** none
@@ -7,7 +7,7 @@
 - **Size:** ~200 lines
 
 ## Goal
-A cached or persisted tile is reused only on the backend, device, driver and compiled module that wrote it, so a driver update or a
+A cached or persisted quad is reused only on the backend, device, driver and compiled module that wrote it, so a driver update or a
 rebuilt module cannot seam a cached field: GPU-against-itself agreement is exact on one device only.
 
 ## References
@@ -21,5 +21,5 @@ rebuilt module cannot seam a cached field: GPU-against-itself agreement is exact
   from here.
 
 ## Acceptance tests
-- A key differs when any of the four changes (a CPU payload never serves a GPU view, nor the reverse); control: a key without the driver's version reuses a tile across a
+- A key differs when any of the four changes (a CPU payload never serves a GPU view, nor the reverse); control: a key without the driver's version reuses a quad across a
   driver change and fails.

@@ -1,6 +1,6 @@
-//! `mock_tile_bounds` (render_gui_spec §G2): Overlays ▾ holds the overlay set's twenty-one toggles in
+//! `mock_quad_lines` (render_gui_spec §G2): Overlays ▾ holds the overlay set's twenty-one toggles in
 //! their three groups, each with its Alt+digit where it has one; a toggle, by the menu, by Enter or by its shortcut, is one undoable
-//! `SetField` on `RenderState`'s overlay set; with tile bounds on, the mock draws its fake quads' bounds into its
+//! `SetField` on `RenderState`'s overlay set; with quad lines on, the mock draws its fake quads' bounds into its
 //! stand-in, and the GUI draws nothing over the figure; a pan moves the drawn bounds with the figure. Each check also
 //! runs on an input it must reject (R-176, through `rejects`).
 
@@ -23,7 +23,7 @@ use crate::headless::Headless;
 use crate::layout::Layout;
 use crate::mock::canvas::MockCanvas;
 use crate::mock::quads::{self, near_frontier, on_figure, MAX_DEPTH, MIN_DEPTH, ROOT};
-use crate::mock::{MockEngine, MOCK_Q1, MOCK_Q2, MOCK_Z0, TILE_BOUNDS_RGBA};
+use crate::mock::{MockEngine, MOCK_Q1, MOCK_Q2, MOCK_Z0, QUAD_LINES_RGBA};
 use crate::side::{EngineSide, MockSide};
 
 const NONE: Modifiers = Modifiers::NONE;
@@ -46,18 +46,18 @@ fn plane() -> Plane {
     }
 }
 
-/// Tile bounds on beside the launch set's chart outline.
-fn tile_bounds_at_start() -> Overlays {
+/// Quad lines on beside the launch set's chart outline.
+fn quad_lines_at_start() -> Overlays {
     Overlays {
-        tile_bounds: true,
+        quad_lines: true,
         ..Overlays::default()
     }
 }
 
-/// Only tile bounds on.
-fn tile_bounds_only() -> Overlays {
+/// Only quad lines on.
+fn quad_lines_only() -> Overlays {
     Overlays {
-        tile_bounds: true,
+        quad_lines: true,
         ..Overlays::off()
     }
 }
@@ -74,7 +74,7 @@ fn overlay_lines(app: &App<MockSide>, from: usize) -> Vec<String> {
 // --- The toggle: one undoable SetField on the overlay set -------------------------------------------------------------
 
 #[test]
-fn mock_tile_bounds_toggle_is_one_setfield_on_the_overlay_set() {
+fn mock_quad_lines_toggle_is_one_setfield_on_the_overlay_set() {
     let (mut app, mut h) = fresh();
     let from = app.console().len();
     click(&mut h, &mut app, &format!("Overlays ▾ {}", 1));
@@ -93,15 +93,15 @@ fn mock_tile_bounds_toggle_is_one_setfield_on_the_overlay_set() {
             assert!(texts.contains(&label), "the shortcut {label}");
         }
     }
-    click(&mut h, &mut app, "tile bounds");
+    click(&mut h, &mut app, "quad lines");
     let texts = frame_texts(&mut h, &mut app);
     let snapshot = app.snapshot().clone();
-    assert_eq!(snapshot.render.overlays, tile_bounds_at_start());
+    assert_eq!(snapshot.render.overlays, quad_lines_at_start());
     assert_eq!(snapshot.history.undo_depth, 1, "one undoable SetField");
     let lines = overlay_lines(&app, from);
     assert_eq!(lines.len(), 1, "{lines:?}");
     assert!(
-        lines[0].contains("[chart_outline] → [tile_bounds, chart_outline]"),
+        lines[0].contains("[chart_outline] → [quad_lines, chart_outline]"),
         "{}",
         lines[0]
     );
@@ -121,12 +121,12 @@ fn mock_tile_bounds_toggle_is_one_setfield_on_the_overlay_set() {
     );
 }
 
-/// Each of the six tile toggles, clicked in the menu, is one undoable `SetField` that turns on its flag alone, and undo
+/// Each of the six quad toggles, clicked in the menu, is one undoable `SetField` that turns on its flag alone, and undo
 /// turns it off again. Pass criterion, written before the run: after the click the overlay set is the default with that
 /// one flag on and the undo depth is 1; after undo the set is the default again. Control: a set that stays on after undo
 /// is rejected.
 #[test]
-fn mock_tile_toggles_round_trip_through_undo() {
+fn mock_quad_toggles_round_trip_through_undo() {
     for (i, (id, label)) in TOGGLES.iter().enumerate().take(6) {
         let (mut app, mut h) = fresh();
         let from = app.console().len();
@@ -152,7 +152,7 @@ fn mock_tile_toggles_round_trip_through_undo() {
 }
 
 #[test]
-fn mock_tile_bounds_menu_entries_act() {
+fn mock_quad_lines_menu_entries_act() {
     // Each toggle flips its own flag and only it.
     for (i, (id, _)) in TOGGLES.iter().enumerate() {
         let mut actions = Actions::default();
@@ -201,7 +201,7 @@ fn mock_tile_bounds_menu_entries_act() {
     let (mut app, mut h) = fresh();
     app.set_field(engine::contract::set_field::SetField {
         edit: engine::contract::set_field::Edit::Render(
-            engine::contract::set_field::RenderField::Overlays(tile_bounds_only()),
+            engine::contract::set_field::RenderField::Overlays(quad_lines_only()),
         ),
         no_history: false,
     });
@@ -209,7 +209,7 @@ fn mock_tile_bounds_menu_entries_act() {
     click(&mut h, &mut app, "Overlays ▾ 1");
     click(&mut h, &mut app, SAVE_DEFAULT.1);
     let _ = h.frame(&mut app, Vec::new());
-    assert_eq!(app.overlay_default, tile_bounds_only());
+    assert_eq!(app.overlay_default, quad_lines_only());
     let depth = app.snapshot().history.undo_depth;
     click(&mut h, &mut app, ALL_OFF.1);
     let _ = h.frame(&mut app, Vec::new());
@@ -218,7 +218,7 @@ fn mock_tile_bounds_menu_entries_act() {
 }
 
 #[test]
-fn mock_tile_bounds_menu_is_reached_by_the_keys() {
+fn mock_quad_lines_menu_is_reached_by_the_keys() {
     let (mut app, mut h) = fresh();
     app.view.focus.path = vec!["top_bar".to_owned(), "overlays".to_owned()];
     keys_on(&mut h, &mut app);
@@ -232,7 +232,7 @@ fn mock_tile_bounds_menu_is_reached_by_the_keys() {
     let _ = h.frame(&mut app, Vec::new());
     assert_eq!(
         app.snapshot().render.overlays,
-        tile_bounds_at_start(),
+        quad_lines_at_start(),
         "Enter acts as the click"
     );
     let tree = app.keyboard.tree(engine::contract::view_ui::Mode::Explore);
@@ -340,7 +340,7 @@ fn key(key: Key, modifiers: Modifiers, repeat: bool) -> Event {
 }
 
 #[test]
-fn mock_tile_bounds_shortcuts_toggle_in_order() {
+fn mock_quad_lines_shortcuts_toggle_in_order() {
     let with: Vec<usize> = (0..SHORTCUT_KEYS.len())
         .filter(|i| SHORTCUT_KEYS[*i].is_some())
         .collect();
@@ -360,7 +360,7 @@ fn mock_tile_bounds_shortcuts_toggle_in_order() {
         let other = if shift { ALT } else { ALT | Modifiers::SHIFT };
         assert_ne!(shortcut_of(k, other), Some(i), "Shift chooses the group");
     }
-    // The five tile toggles after tile bounds have none; the others keep the digits they had.
+    // The five quad toggles after quad lines have none; the others keep the digits they had.
     for (i, (id, _)) in TOGGLES.iter().enumerate().take(6).skip(1) {
         assert_eq!(shortcut_label(i), None, "{id}");
     }
@@ -401,11 +401,11 @@ fn mock_tile_bounds_shortcuts_toggle_in_order() {
     rejects("a repeat that toggles", || {
         assert_eq!(shortcut_presses(&events), [0, 6, 20])
     });
-    // In the app: Alt+1 turns tile bounds on, one SetField; Alt+Shift+6 the t_end contours.
+    // In the app: Alt+1 turns quad lines on, one SetField; Alt+Shift+6 the t_end contours.
     let (mut app, mut h) = fresh();
     press(&mut h, &mut app, Key::Num1, ALT);
     let _ = h.frame(&mut app, Vec::new());
-    assert_eq!(app.snapshot().render.overlays, tile_bounds_at_start());
+    assert_eq!(app.snapshot().render.overlays, quad_lines_at_start());
     assert_eq!(app.snapshot().history.undo_depth, 1);
     press(&mut h, &mut app, Key::Num6, ALT | Modifiers::SHIFT);
     let _ = h.frame(&mut app, Vec::new());
@@ -434,7 +434,7 @@ fn figure_shapes(h: &mut Headless, app: &mut App<MockSide>) -> Vec<String> {
 }
 
 #[test]
-fn mock_tile_bounds_drawn_by_the_mock_not_the_gui() {
+fn mock_quad_lines_drawn_by_the_mock_not_the_gui() {
     let mut mock = MockEngine::new();
     assert!(mock.marks().is_empty(), "off, no hover: no marks");
     let off = {
@@ -444,7 +444,7 @@ fn mock_tile_bounds_drawn_by_the_mock_not_the_gui() {
     let (mut app, mut h) = fresh();
     press(&mut h, &mut app, Key::Num1, ALT);
     let _ = h.frame(&mut app, Vec::new());
-    assert!(app.snapshot().render.overlays.tile_bounds);
+    assert!(app.snapshot().render.overlays.quad_lines);
     let on = figure_shapes(&mut h, &mut app);
     assert_eq!(on, off, "the GUI draws nothing new over the figure");
     let marks = app.side().engine().marks();
@@ -453,13 +453,13 @@ fn mock_tile_bounds_drawn_by_the_mock_not_the_gui() {
         "the mock draws the bounds: {}",
         marks.len()
     );
-    assert!(marks.iter().all(|m| m.rgba == TILE_BOUNDS_RGBA));
+    assert!(marks.iter().all(|m| m.rgba == QUAD_LINES_RGBA));
     rejects("a mock that draws no bounds", || {
         assert!(mock.marks().len() > 100)
     });
     mock.set_field(engine::contract::set_field::SetField {
         edit: engine::contract::set_field::Edit::Render(
-            engine::contract::set_field::RenderField::Overlays(tile_bounds_only()),
+            engine::contract::set_field::RenderField::Overlays(quad_lines_only()),
         ),
         no_history: false,
     });
@@ -481,7 +481,7 @@ fn found(a: &[[[f64; 2]; 2]], b: &[[[f64; 2]; 2]], shift: [f64; 2]) -> f64 {
 }
 
 #[test]
-fn mock_tile_bounds_move_with_a_pan() {
+fn mock_quad_lines_move_with_a_pan() {
     let before = plane();
     let mut after = before.clone();
     after.z0[0] += 0.05;
@@ -502,7 +502,7 @@ fn mock_tile_bounds_move_with_a_pan() {
 }
 
 #[test]
-fn mock_tile_bounds_pixels_change_in_the_figure_only() {
+fn mock_quad_lines_pixels_change_in_the_figure_only() {
     let canvas = Arc::new(MockCanvas::new().expect("a GPU adapter for the mock's canvas"));
     let shoot = |overlays: Overlays| -> (Shot, Layout) {
         let mut app = App::new(
@@ -523,7 +523,7 @@ fn mock_tile_bounds_pixels_change_in_the_figure_only() {
         (render_frame(&canvas, &mut app, &mut h), layout)
     };
     let (off, layout) = shoot(Overlays::off());
-    let (on, _) = shoot(tile_bounds_only());
+    let (on, _) = shoot(quad_lines_only());
     let px = |v: f32| (v * crate::capture::PIXELS_PER_POINT) as usize;
     let (f, bar, footer) = (layout.figure, layout.top_bar, layout.footer);
     // The pixels that differ, inside the figure and outside it, the top bar (whose count changes) and the footer (whose
@@ -574,7 +574,7 @@ fn mock_tile_bounds_pixels_change_in_the_figure_only() {
 // --- The fake quadtree ------------------------------------------------------------------------------------------------
 
 #[test]
-fn mock_tile_bounds_quads_refine_toward_the_frontier() {
+fn mock_quad_lines_quads_refine_toward_the_frontier() {
     let leaves = quads::quads(&plane());
     let width = |q: &[f64; 4]| q[2] - q[0];
     let widest = leaves.iter().map(width).fold(0.0, f64::max);
@@ -629,7 +629,7 @@ fn mock_tile_bounds_quads_refine_toward_the_frontier() {
     assert_eq!(quads::bounds(&plane()).len(), 4 * leaves.len());
 }
 
-mod time_and_tiles {
+mod time_and_quads {
     use std::sync::Arc;
 
     use crate::app::App;
@@ -1196,15 +1196,15 @@ mod time_and_tiles {
         });
     }
 
-    // --- tile bounds ---------------------------------------------------------------------------------------
+    // --- quad lines ---------------------------------------------------------------------------------------
 
-    /// The overlay set after a toggle: `before` with tile bounds flipped and nothing else.
+    /// The overlay set after a toggle: `before` with quad lines flipped and nothing else.
     fn check_toggled(before: &Overlays, after: &Overlays) {
         let want = Overlays {
-            tile_bounds: !before.tile_bounds,
+            quad_lines: !before.quad_lines,
             ..before.clone()
         };
-        assert_eq!(after, &want, "the toggle did not flip tile bounds alone");
+        assert_eq!(after, &want, "the toggle did not flip quad lines alone");
     }
 
     /// One SetField, on the overlay set, undoable.
@@ -1233,7 +1233,7 @@ mod time_and_tiles {
     }
 
     #[test]
-    fn tile_bounds_toggle_is_one_set_field_on_the_overlay_set() {
+    fn quad_lines_toggle_is_one_set_field_on_the_overlay_set() {
         let mut rig = frozen();
         rig.pointer_gone();
         let s0 = rig.snap();
@@ -1246,7 +1246,7 @@ mod time_and_tiles {
             overlays_button(&mut rig).ends_with('1'),
             "the count is not 1"
         );
-        // Alt+1: the first toggle, tile bounds (§G2's order; 01_main.png's Alt+1).
+        // Alt+1: the first toggle, quad lines (§G2's order; 01_main.png's Alt+1).
         let n0 = rig.contract().len();
         rig.key(Key::Num1, ALT);
         let s1 = rig.snap();
@@ -1274,7 +1274,7 @@ mod time_and_tiles {
             check_toggled(
                 &Overlays::off(),
                 &Overlays {
-                    tile_bounds: true,
+                    quad_lines: true,
                     grid: true,
                     ..Overlays::off()
                 },
@@ -1283,8 +1283,8 @@ mod time_and_tiles {
         rejects("a toggle of two SetFields", || {
             check_one_on_overlays(
                 &[
-                    "SetField Overlays [] → [tile_bounds]".to_owned(),
-                    "SetField Overlays [] → [tile_bounds]".to_owned(),
+                    "SetField Overlays [] → [quad_lines]".to_owned(),
+                    "SetField Overlays [] → [quad_lines]".to_owned(),
                 ],
                 0,
                 2,
@@ -1292,7 +1292,7 @@ mod time_and_tiles {
         });
         rejects("a toggle with no history", || {
             check_one_on_overlays(
-                &["SetField Overlays [] → [tile_bounds] (no history)".to_owned()],
+                &["SetField Overlays [] → [quad_lines] (no history)".to_owned()],
                 0,
                 0,
             )
@@ -1326,7 +1326,7 @@ mod time_and_tiles {
     }
 
     #[test]
-    fn tile_bounds_drawn_by_the_mock_not_the_gui() {
+    fn quad_lines_drawn_by_the_mock_not_the_gui() {
         let figure = layout().figure;
         let mut rig = frozen();
         rig.pointer_gone();
@@ -1337,14 +1337,14 @@ mod time_and_tiles {
             "the mock draws marks with no overlay and no hover"
         );
         rig.key(Key::Num1, ALT);
-        assert!(rig.snap().render.overlays.tile_bounds);
+        assert!(rig.snap().render.overlays.quad_lines);
         let on_shapes = rig.shapes();
         let on = over_figure(&on_shapes, figure);
         check_same_over_figure(&off, &on);
         let marks = rig.marks();
         assert!(
             !marks.is_empty(),
-            "with tile bounds on, the mock draws no bounds into its stand-in"
+            "with quad lines on, the mock draws no bounds into its stand-in"
         );
         // Every bound it draws is a line on the figure's chart, some of them inside the figure.
         assert!(
@@ -1444,7 +1444,7 @@ mod time_and_tiles {
     }
 
     #[test]
-    fn tile_bounds_pan_and_zoom_with_the_stand_in() {
+    fn quad_lines_pan_and_zoom_with_the_stand_in() {
         let figure = layout().figure;
         let mut rig = frozen();
         rig.key(Key::Num1, ALT);
@@ -1474,9 +1474,9 @@ mod time_and_tiles {
         });
     }
 
-    /// GPU: with tile bounds on, pixels change inside the figure only.
+    /// GPU: with quad lines on, pixels change inside the figure only.
     #[test]
-    fn tile_bounds_pixels_change_in_the_figure_only() {
+    fn quad_lines_pixels_change_in_the_figure_only() {
         let lay = layout();
         let canvas = Arc::new(MockCanvas::new().expect("a GPU adapter for the mock's canvas"));
         let mut rig = Rig::new(MockSide::new(MockEngine::frozen(), Some(canvas.clone())));
@@ -1497,10 +1497,10 @@ mod time_and_tiles {
     /// The overlay changed pixels of the figure and none outside it.
     fn check_figure_only(off: &Shot, on: &Shot, figure: Rect, skip: &[Rect]) {
         let (inside, outside) = changed_pixels(off, on, figure, skip);
-        assert!(inside > 0, "tile bounds changed no pixel of the figure");
+        assert!(inside > 0, "quad lines changed no pixel of the figure");
         assert_eq!(
             outside, 0,
-            "tile bounds changed {outside} pixels outside the figure"
+            "quad lines changed {outside} pixels outside the figure"
         );
     }
 
@@ -1531,11 +1531,11 @@ mod time_and_tiles {
     /// §G2's toggles, by group, as words each entry must carry.
     const G2_GROUPS: [&[&str]; 3] = [
         &[
-            "tile bounds",
+            "quad lines",
             "texel grid",
-            "tile address",
+            "quad address",
             "queue rank",
-            "cancelled tiles",
+            "cancelled quads",
             "cache state",
             "depth colouring",
             "priority heatmap",
@@ -1631,12 +1631,12 @@ mod time_and_tiles {
         });
         let texts: Vec<String> = menu.into_iter().map(|(t, _)| t).collect();
         check_menu(&texts);
-        // A click on tile bounds is one SetField; all off is one SetField turning every overlay off.
+        // A click on quad lines is one SetField; all off is one SetField turning every overlay off.
         let row = rig
             .texts()
             .into_iter()
-            .find(|(t, _)| t == "tile bounds")
-            .expect("no tile bounds entry")
+            .find(|(t, _)| t == "quad lines")
+            .expect("no quad lines entry")
             .1;
         let (s0, n0) = (rig.snap(), rig.contract().len());
         rig.click(row.center());

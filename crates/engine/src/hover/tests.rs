@@ -1,11 +1,11 @@
 //! The hover trace: the pixel under the cursor marched as the field marches it, its path on the plane, on a worker.
 //! Pass criteria, written before the runs:
 //!
-//! - **The IC is the engine's sample.** For every texel of a tile, the trace's start is, bit for bit, the f32 the field
-//!   narrows its decode of that texel to (the decode built here from `Quad::uv` and the field's decode key, not the
-//!   trace's own), widened, and its chart point is `Quad::uv`'s. Control: the same comparison against the texel
+//! - **The IC is the engine's sample.** For every texel of a quad, the trace's start is, bit for bit, the f32 the field
+//!   narrows its decode of that texel to (the decode built here from `first_slice::Quad::uv` and the field's decode key, not the
+//!   trace's own), widened, and its chart point is `first_slice::Quad::uv`'s. Control: the same comparison against the texel
 //!   mirrored in `y`, the flip a pointer mapping gets wrong.
-//! - **The trace ends where the field says.** For every texel of a 16 × 16 tile, and of an 8 × 8 tile under another
+//! - **The trace ends where the field says.** For every texel of a 16 × 16 quad, and of an 8 × 8 quad under another
 //!   occupant, the complete trace's outcome is the field's outcome for that texel, equal as `(state, detail)`. Control:
 //!   the field of a shorter horizon, whose outcomes differ at some texel.
 //! - **The path starts at the texel.** The first projected point is the texel's chart point within `START_TOL`,
@@ -18,7 +18,7 @@
 //!   outcome, shorter than the whole march. Control: a stop that never trips.
 //! - **The tap changes nothing.** The field's `Marcher::sample` outcome and the traced march's are equal bit for bit
 //!   at every texel (the same as the second criterion, but through the one march the field itself runs).
-//! - **The line is smooth.** On a fixed fixture (the anchor view's texel (8, 8) of a 16 × 16 tile, horizon 12), at a figure
+//! - **The line is smooth.** On a fixed fixture (the anchor view's texel (8, 8) of a 16 × 16 quad, horizon 12), at a figure
 //!   of 1000 px per plane unit, no two consecutive points are more than `GAP` (2 px) apart where the line is in the
 //!   view, and the line turns by at most `TURN_BOUND`, 0.6 rad, between two consecutive segments. Control: the same
 //!   line cut to its sync boundaries, which turns by far more and runs farther between points.
@@ -44,13 +44,13 @@ use super::*;
 use crate::contract::sim_config::{Horizon, Integrator, Regularisation, Stepper, Window};
 use crate::decode_dispatch::decode_only_with;
 use crate::field::{Cpu, FieldBackend};
-use crate::first_slice::{narrow, Quad};
-use crate::tile::Tile;
+use crate::first_slice::{narrow, Quad as SliceQuad};
+use crate::quadtree::Quad;
 
 /// The start view's eight values (01_main.png's `z₀`), `q₁ = z_α`, `q₂ = z_β`.
 fn anchor(horizon: f64) -> SimConfig {
     let unit = |k: usize| core::array::from_fn(|i| if i == k { 1.0f32 } else { 0.0 });
-    let quad = Quad {
+    let quad = SliceQuad {
         chart: Latent {
             z0: [0.18, 0.317_576_94, 0.0, -0.227, 0.0, 0.312, 0.333, 0.333],
             q1: unit(0),
@@ -68,12 +68,12 @@ fn anchor(horizon: f64) -> SimConfig {
 /// The farthest two points of a line may be apart: 2 px of a 1000 px figure over a unit window.
 const GAP: f64 = 0.002;
 
-/// The key of the root tile of `n × n` texels of `sim`, texel `texel`.
+/// The key of the root quad of `n × n` texels of `sim`, texel `texel`.
 fn key(sim: &SimConfig, n: usize, texel: [usize; 2], budget: Option<u32>) -> HoverKey {
-    let tile = Tile::root(n);
+    let quad = Quad::root(n);
     HoverKey {
-        sim: tile.sim(sim),
-        size: tile.size(),
+        sim: quad.sim(sim),
+        size: quad.size(),
         texel,
         budget,
         gap: GAP,
@@ -92,7 +92,7 @@ fn never() -> bool {
 
 /// The texel's chart point and its IC as the field decodes and narrows them, built from the quad, not from the trace.
 fn field_sample(key: &HoverKey, texel: [usize; 2]) -> ([f64; 2], kernel::decode::Ic<f64>) {
-    let quad = Quad {
+    let quad = SliceQuad {
         chart: crate::field::latent(&key.sim),
         window: key.sim.chart.window,
         size: key.size,
@@ -124,7 +124,7 @@ fn bits(ic: &kernel::decode::Ic<f64>) -> Vec<u64> {
         .collect()
 }
 
-/// Every texel of an 8 × 8 tile: the trace's start and chart point are the sample's at `sample_at(texel)`.
+/// Every texel of an 8 × 8 quad: the trace's start and chart point are the sample's at `sample_at(texel)`.
 fn check_ic(sample_at: impl Fn([usize; 2], usize) -> [usize; 2]) {
     let sim = anchor(2.0);
     let n = 8;
@@ -158,11 +158,11 @@ negative_control!(
     check_ic(|t, n| [t[0], n - 1 - t[1]])
 );
 
-/// Every complete trace of an `n × n` tile of `sim` ends as `field` says.
+/// Every complete trace of an `n × n` quad of `sim` ends as `field` says.
 fn check_outcomes(sim: &SimConfig, n: usize, field_of: &SimConfig) {
-    let tile = Tile::root(n);
+    let quad = Quad::root(n);
     let field = Cpu
-        .field(&tile.sim(field_of), tile.size())
+        .field(&quad.sim(field_of), quad.size())
         .expect("a field");
     for y in 0..n {
         for x in 0..n {
@@ -296,7 +296,7 @@ negative_control!(
     check_start(true)
 );
 
-/// A texel whose march runs past `at` boundaries: found by trying the tile's texels.
+/// A texel whose march runs past `at` boundaries: found by trying the quad's texels.
 fn long_texel(sim: &SimConfig, at: usize) -> [usize; 2] {
     let n = 8;
     for y in 0..n {
@@ -651,7 +651,7 @@ negative_control!(
 
 /// Criteria for the Trajectory panel's sample, written before the runs:
 ///
-/// - **The word is the field's.** For every texel of a 16 × 16 tile at horizon 12, the complete trace's word is, bit for
+/// - **The word is the field's.** For every texel of a 16 × 16 quad at horizon 12, the complete trace's word is, bit for
 ///   bit, the word `Cpu::stored` records for that texel, and at least one texel's word is not empty (else the check
 ///   proves nothing). Control: the word of the texel mirrored in `y`, which differs at some texel.
 /// - **The spelling.** `a·b` reads "ab"; `a·A` reduces to the empty word and reads "ε". Control: letters read in the
@@ -664,8 +664,8 @@ const PIN_TOL: f64 = 1e-5;
 fn check_word(mirror: bool) {
     let sim = anchor(12.0);
     let n = 16;
-    let tile = Tile::root(n);
-    let stored = crate::field::stored(&tile.sim(&sim), tile.size()).expect("a stored field");
+    let quad = Quad::root(n);
+    let stored = crate::field::stored(&quad.sim(&sim), quad.size()).expect("a stored field");
     let mut nonempty = 0;
     for y in 0..n {
         for x in 0..n {
@@ -935,8 +935,8 @@ negative_control!(
 // - A pinned IC is a latent point, so `trace_ic` of a free-fall key (which reads no plane) is refused with an error
 //   naming the latent chart, not marched from the window's centre. Control: the same call on the latent chart is not
 //   refused.
-// - A hover trace under a free-fall tile's key starts at the texel's point in the anchor's ±1.5 window, within 1e-7, on
-//   the root and a finer tile. Control: the key whose window is the cell's own rectangle on the unit square starts
+// - A hover trace under a free-fall quad's key starts at the texel's point in the anchor's ±1.5 window, within 1e-7, on
+//   the root and a finer quad. Control: the key whose window is the cell's own rectangle on the unit square starts
 //   inside [0, 1]².
 
 fn check_pin_refused(latent: bool) {
@@ -961,7 +961,7 @@ negative_control!(
     check_pin_refused(true)
 );
 
-fn check_tile_hover(cell_alone: bool) {
+fn check_quad_hover(cell_alone: bool) {
     let mut sim = anchor(4.0);
     sim.chart.id =
         crate::contract::sim_config::ChartId::third_body([3.0, 4.0, 5.0]).expect("masses");
@@ -970,43 +970,43 @@ fn check_tile_hover(cell_alone: bool) {
         half: [1.5; 2],
     };
     for address in [
-        crate::tile::QuadAddress::root(),
-        crate::tile::QuadAddress {
+        crate::quadtree::QuadAddress::root(),
+        crate::quadtree::QuadAddress {
             level: 1,
             i: 1,
             j: 0,
         },
     ] {
-        let tile = Tile { address, n: 16 };
+        let quad = Quad { address, n: 16 };
         let texel = [3, 12];
         let mut k = coarse(key(&sim, 16, texel, Some(2)));
-        k.sim = tile.sim(&sim);
+        k.sim = quad.sim(&sim);
         if cell_alone {
             k.sim.chart.window = address.window();
         }
         let t = trace(&k, &never).expect("a trace");
-        let plane = tile.sample(texel[0], texel[1]);
+        let plane = quad.sample(texel[0], texel[1]);
         let want = sim.chart.window.at(plane[0], plane[1]);
         let Some(Some(p)) = t.points.first().copied() else {
             panic!("no first point");
         };
         assert!(
             (p[0] - want[0]).abs() < 1e-7 && (p[1] - want[1]).abs() < 1e-7,
-            "the tile {address:?} starts the line at {p:?}, not at the anchor window's {want:?}"
+            "the quad {address:?} starts the line at {p:?}, not at the anchor window's {want:?}"
         );
     }
 }
 
 #[test]
-fn a_free_fall_tiles_trace_starts_in_the_anchors_window() {
-    check_tile_hover(false);
+fn a_free_fall_quads_trace_starts_in_the_anchors_window() {
+    check_quad_hover(false);
 }
 
 negative_control!(
-    a_free_fall_tiles_trace_starts_in_the_anchors_window,
-    "the cell's own rectangle on the unit square as the tile's window",
+    a_free_fall_quads_trace_starts_in_the_anchors_window,
+    "the cell's own rectangle on the unit square as the quad's window",
     expected = "not at the anchor window's",
-    check_tile_hover(true)
+    check_quad_hover(true)
 );
 
 // Pass criteria for the line through a near-collision, written before the run: two vertices, the second with bodies 0

@@ -78,7 +78,7 @@
       "artboard": "docs/gui/design/01_main.png"
     },
     {
-      "name": "mock_tile_bounds",
+      "name": "mock_quad_lines",
       "surface": { "kind": "gui", "screen": "01_main", "steps": ["alt_1"] },
       "artboard": "docs/gui/design/01_main.png"
     },

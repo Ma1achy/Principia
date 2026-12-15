@@ -460,7 +460,7 @@ fn check_surface_forms(cases: &str) {
             kind: screenshot::GuiKind::Gui,
             screen: "01_main".into(),
             engine: Default::default(),
-            tile: None,
+            quad: None,
             steps: vec![
                 screenshot::GuiStep::F3,
                 screenshot::GuiStep::RaiseWarning,
@@ -509,7 +509,7 @@ fn check_surface_shown(gui_shown: &str) {
         kind: screenshot::GuiKind::Gui,
         screen: "01_main".into(),
         engine: Default::default(),
-        tile: None,
+        quad: None,
         steps: Vec::new(),
     });
     assert_eq!(gui.to_string(), gui_shown, "the gui surface's name");
@@ -534,7 +534,7 @@ fn check_command(steps: Vec<screenshot::GuiStep>, want_steps: &str) {
         kind: screenshot::GuiKind::Gui,
         screen: "01_main".into(),
         engine: Default::default(),
-        tile: None,
+        quad: None,
         steps,
     };
     let command = screenshot::capture_command(&gui, Path::new("/out"));
@@ -681,7 +681,7 @@ fn check_flagging(flagged: Option<&str>, want: Option<Option<String>>) {
         kind: screenshot::GuiKind::Gui,
         screen: "01_main".into(),
         engine: Default::default(),
-        tile: None,
+        quad: None,
         steps: Vec::new(),
     };
     let command = screenshot::capture_command_flagging(&gui, flagged, Path::new("/out"));
@@ -1288,7 +1288,7 @@ mod surface_forms {
                 kind: GuiKind::Gui,
                 screen: "01_main".into(),
                 engine: Default::default(),
-                tile: None,
+                quad: None,
                 steps: vec![
                     GuiStep::ClickFooter,
                     GuiStep::F3,
@@ -1355,7 +1355,7 @@ mod surface_forms {
     /// The suite holds exactly these cases, each a gui surface on 01_main beside 01_main.png: `mock_shell` with no step,
     /// `mock_f3_off` pressing F3, and among them a raised warning and error and a footer click; `mock_manifold_view`,
     /// `mock_compass_slice`, `mock_compass_tilt` and `mock_axis_labels`; `mock_time`, `mock_trajectory_sphere`,
-    /// `mock_trajectory_unwrapped`, `mock_overlays_menu`, `mock_tile_bounds` and `mock_hover`; `mock_present`; the cube
+    /// `mock_trajectory_unwrapped`, `mock_overlays_menu`, `mock_quad_lines` and `mock_hover`; `mock_present`; the cube
     /// cases `mock_compass_cube_slice`, `mock_compass_cube_tilt_0`, `mock_compass_cube_tilt_rect` and
     /// `mock_compass_cube_tilt_hex`; `mock_trajectory_views`; `mock_compass_views` and `mock_compass_plucker`;
     /// `mock_debug_view`; `mock_f3_fit`; `mock_compass_jacobi` and `mock_compass_shape`, the compass's physical views;
@@ -1387,9 +1387,9 @@ mod surface_forms {
                 "mock_manifold_view",
                 "mock_overlays_menu",
                 "mock_present",
+                "mock_quad_lines",
                 "mock_saved_chart",
                 "mock_shell",
-                "mock_tile_bounds",
                 "mock_time",
                 "mock_trajectory_sphere",
                 "mock_trajectory_unwrapped",
@@ -1480,7 +1480,7 @@ mod surface_forms {
             kind: GuiKind::Gui,
             screen: "01_main".into(),
             engine: Default::default(),
-            tile: None,
+            quad: None,
             steps,
         };
         let command = screenshot::capture_command(&gui, out);
@@ -1538,19 +1538,19 @@ mod surface_forms {
     fn screenshot_capture_command_real() {
         check_real_command(
             Some(16),
-            &["--screen", "01_main", "--tile", "16", "--steps", "tab"],
+            &["--screen", "01_main", "--quad", "16", "--steps", "tab"],
         );
         check_real_command(None, &["--screen", "01_main", "--steps", "tab"]);
     }
 
-    /// A real case runs the app as it starts, with no `mock` feature, and hands the capture its tile resolution.
-    fn check_real_command(tile: Option<u32>, tail: &[&str]) {
+    /// A real case runs the app as it starts, with no `mock` feature, and hands the capture its quad resolution.
+    fn check_real_command(quad: Option<u32>, tail: &[&str]) {
         let gui = GuiSurface {
             kind: GuiKind::Gui,
             screen: "01_main".into(),
             steps: vec![GuiStep::Tab],
             engine: screenshot::GuiEngine::Real,
-            tile,
+            quad,
         };
         let command = screenshot::capture_command(&gui, Path::new("/out"));
         let args: Vec<String> = command
@@ -1567,9 +1567,9 @@ mod surface_forms {
 
     negative_control!(
         screenshot_capture_command_real,
-        "a real case's tile left off the command must not match",
+        "a real case's quad left off the command must not match",
         expected = "the command's arguments",
-        check_real_command(None, &["--tile", "16"])
+        check_real_command(None, &["--quad", "16"])
     );
 
     negative_control!(

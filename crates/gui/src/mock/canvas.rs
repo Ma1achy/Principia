@@ -1,7 +1,7 @@
 //! The mock's canvas (RQ-247): the `wgpu` device and queue it opens and hands the app, which builds egui-wgpu from
 //! them, and the figure's stand-in, smooth procedural noise (`noise.wgsl`), drawn into the app's pass for the mock's
 //! chart, which the engine side hands it before each draw (REQ-GUI-171), and over it the marks the mock draws into its
-//! stand-in, as the real compositor draws them: the hover path and, with tile bounds on, the fake quads' bounds
+//! stand-in, as the real compositor draws them: the hover path and, with quad lines on, the fake quads' bounds
 //! (`marks.wgsl`, one-pixel lines, their geometry computed in Rust by the mock). The Stain editor's preview is the same
 //! stand-in drawn in the look the mock takes from its stain graph (`noise.wgsl`'s `fs_stain`; `super::stain::look`),
 //! through [`PreviewCanvas`]. The figure is drawn through [`FigureCanvas`] at the placement the app gives it, the

@@ -270,7 +270,7 @@ fn overlay_and_hover_edits_show(engine: &mut dyn EngineInterface) -> Result<(), 
     let first = engine.snapshot();
     let (overlays, h0) = (first.render.overlays.clone(), first.history);
     let toggled = Overlays {
-        tile_bounds: !overlays.tile_bounds,
+        quad_lines: !overlays.quad_lines,
         ..overlays.clone()
     };
     engine.set_field(SetField {

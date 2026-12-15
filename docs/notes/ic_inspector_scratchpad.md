@@ -34,7 +34,7 @@ The round-trip test made continuous. Static checks sample points; dragging sweep
 2. **Visual function test** — you *see* the gauge bookkeeping hold or leak.
 3. **Research instrument** — inspect, perturb, and read out any physical IC; bridge a config you have in mind to where it lives in the fractal.
 
-No live-march, no tile scheduler, no barrier. Single sample, one `SimState`. Cheap to stand up as a standalone artefact in the dev-GUI phase.
+No live-march, no quad scheduler, no barrier. Single sample, one `SimState`. Cheap to stand up as a standalone artefact in the dev-GUI phase.
 
 ## The quotient set (the thing being audited)
 

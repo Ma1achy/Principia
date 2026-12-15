@@ -107,7 +107,7 @@ fn mock_hover_geometry_path_on_a_scaled_sheared_basis_is_pinned() {
 }
 
 #[test]
-fn mock_tile_bounds_geometry_off_the_unit_basis() {
+fn mock_quad_lines_geometry_off_the_unit_basis() {
     // A figure point on a scaled basis: (u, v) = (1, 0.25) on q₁ = 2 z_α, q₂ = 0.5 z_β is (s, t) = (0.75, 0.75).
     let p = plane([0.0; 8], axis(0, 2.0), axis(1, 0.5));
     let at = on_figure(&p, (1.0, 0.25)).expect("a point");

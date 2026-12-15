@@ -28,8 +28,8 @@ The rules below hold **within one device** and **on the CPU**; across backends t
 - **(c) The CPU is strict**: anchors, the f64 reference and the goldens.
 
 Pinned in every math mode: clamp before a float-to-integer cast (rule 3), the loop shape (rule 5), the NaN-mid-march
-→ `sim_failed` control, the `−0` tests, and integer and word arithmetic. The tile cache key carries the adapter, driver
-and module identity (TASK-M4-49), so a driver update cannot seam persisted tiles.
+→ `sim_failed` control, the `−0` tests, and integer and word arithmetic. The quad cache key carries the adapter, driver
+and module identity, so a driver update cannot seam persisted quads.
 
 ---
 
