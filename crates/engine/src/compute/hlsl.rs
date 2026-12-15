@@ -1,6 +1,6 @@
-//! DX12 compute with the setting off: naga's HLSL for the module, its square roots and `tanh` first replaced by
-//! helpers ([`super::sqrt`], [`super::tanh`]), compiled here by DXC with IEEE strictness, and the DXIL loaded through
-//! wgpu's passthrough.
+//! DX12 compute with the setting off: naga's HLSL for the module, its divisions, square roots and `tanh` first replaced
+//! by helpers ([`super::division`], [`super::sqrt`], [`super::tanh`]), compiled here by DXC with IEEE strictness, and
+//! the DXIL loaded through wgpu's passthrough.
 //!
 //! Don't hand the HLSL to wgpu's own HLSL passthrough: it reaches the same compile call as a WGSL module, whose flags
 //! (language strictness only, for FXC and for DXC alike) have no IEEE-strict switch, and compilers without it may
@@ -56,9 +56,9 @@ pub fn dx12_hlsl_switches_kept(wgsl: &str, entry: &str) -> Result<(String, Strin
     translate(&module, &info, entry, &iface, false)
 }
 
-/// `wgsl` with its f32 square roots and `tanh` replaced ([`super::division::DX12`]), `tanh`'s helpers from
+/// `wgsl` with its f32 divisions, square roots and `tanh` replaced ([`super::division::DX12`]), `tanh`'s helpers from
 /// `tanh_helpers`, reduced to the compute entry point `entry` with its overrides at their defaults, as wgpu does
-/// before translating. Its divisions are left: DXC's IEEE-strict compile rounds them correctly.
+/// before translating.
 pub(super) fn strict_module(
     wgsl: &str,
     entry: &str,
@@ -140,9 +140,9 @@ pub(super) fn register_map(bindings: &[Binding]) -> hlsl::BindingMap {
     map
 }
 
-/// `wgsl`'s entry point `entry` as HLSL for [`TARGET`], its square roots and `tanh` replaced ([`strict_module`]), its
-/// buffers at [`register_map`]'s registers, and the entry point's name in it. A runtime-sized buffer's length is read
-/// in the shader (`GetDimensions`), so no sizes buffer is bound. Its switches are `if` chains ([`switches`]) and its
+/// `wgsl`'s entry point `entry` as HLSL for [`TARGET`], its divisions, square roots and `tanh` replaced
+/// ([`strict_module`]), its buffers at [`register_map`]'s registers, and the entry point's name in it. A runtime-sized
+/// buffer's length is read in the shader (`GetDimensions`), so no sizes buffer is bound. Its switches are `if` chains ([`switches`]) and its
 /// continuing blocks pinned.
 pub(super) fn hlsl_source(
     wgsl: &str,

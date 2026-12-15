@@ -24,9 +24,10 @@
 //!   IEEE strictness, and has no switch for it (its flags are fixed, for a WGSL module and an HLSL passthrough alike).
 //!   So the module is translated to HLSL here, with naga, compiled with DXC (shader model 6.0) under IEEE strictness
 //!   (the [`hlsl`] module), and the signed DXIL loaded through wgpu's passthrough, for this compute pipeline only.
-//!   IEEE strictness rounds its divisions correctly, but its square root is the driver's, which need not be, and its
-//!   `tanh` the driver's `Htan`, which need not be close: the module is rewritten first, each f32 square root replaced
-//!   by a correctly rounded one ([`sqrt`]) and each `tanh` by one built from `exp` ([`tanh`]), by Vulkan's pass.
+//!   IEEE strictness stops reassociation and contraction, but its division and square root are the driver's, which need
+//!   not be correctly rounded, and its `tanh` the driver's `Htan`, which need not be close: the module is rewritten
+//!   first, each f32 division and square root replaced by a correctly rounded one ([`division`], [`sqrt`]) and each
+//!   `tanh` by one built from `exp` ([`tanh`]), by Vulkan's pass.
 //! - **DX12, setting on:** wgpu's own path, whose compile is the relaxed one, given the pinned module.
 //!
 //! [`compiled_modes`] states the same per backend, for a driver whose compile is measured; [`recorded_modes`] is what
