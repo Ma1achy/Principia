@@ -53,8 +53,9 @@ a chart choice) or Recompute anchors a new tile; a resize of the figure changes 
 address, the rectangle, the texel mappings and the view's map of the plane, `gui::real::tile` the screen's pixel ↔ view
 pair and the tile's placement; the "tile bounds" overlay (Overlays ▾, Debug group) draws the border, the texel grid where texels are at least six
 pixels wide, and the address, as lines of the line engine (`render::lines`: styles, labels clear of each other). The browser build runs the same tile through the stepped march (`engine::tile::march::Stepped`). **The tile cache** (`engine::tile::cache`) keeps each
-computed tile under `(sim key, quad address, N)`, the sim key with the anchor's window reset since the address is the
-rectangle; `RealSide` looks the tile up when the key changes, draws a hit on that frame with no pass and keeps each finished pass. A least-recently-used byte
+computed tile under `(sim key, quad address, N, device)`, the sim key with the anchor's window reset since the address is the
+rectangle, and the device (`engine::tile::device`: the CPU, or the GPU's API, adapter, vendor, driver and module hash,
+which its tile source reports) so a tile is served only to the device that wrote it; `RealSide` looks the tile up when the key changes, draws a hit on that frame with no pass and keeps each finished pass. A least-recently-used byte
 budget (`TILE_CACHE_BYTES`, 128 MiB, counting outcomes and stored records) evicts; only whole `N × N` tiles are kept, and
 a cancelled pass delivers nothing, so it leaves no entry. It is in memory, the same code native and in the browser; the
 tile bounds overlay says whether each tile came from the cache and how full it is. Of the full cache (the sim key and

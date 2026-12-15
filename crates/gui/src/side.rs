@@ -21,6 +21,7 @@ use engine::contract::store::StateStore;
 use engine::field::Field;
 use engine::hover::HoverKey;
 use engine::tile::cache::{Source as KeySource, TileCache, TileKey};
+use engine::tile::device::Device;
 use engine::tile::draw;
 use engine::tile::grid::{self, Grid};
 use engine::tile::motion::{self, Motion, MotionSettings};
@@ -289,6 +290,8 @@ pub struct TileOverlay {
     pub n: usize,
     /// The tiles the cache holds and their bytes.
     pub cache: CacheUse,
+    /// The device the tiles are keyed on: a tile another device computed is not drawn.
+    pub device: Device,
 }
 
 /// One tile of the grid on the overlay.
@@ -724,7 +727,26 @@ impl RealSide {
     /// the side draws what comes back.
     pub fn following(mut self, source: impl TileSource + 'static) -> Self {
         self.source = Some(Box::new(source));
+        if !self.use_stand_in {
+            self.settings.source = self.real_source();
+        }
         self
+    }
+
+    /// The key source of the field's tiles: the device the side's source computes on, the CPU where it follows none (the
+    /// field it was opened on is the CPU's).
+    fn real_source(&self) -> KeySource {
+        KeySource::Real(self.real_source_device())
+    }
+
+    fn real_source_device(&self) -> Device {
+        self.source.as_ref().map_or(Device::Cpu, |s| s.device())
+    }
+
+    /// The sources of the tiles the cache holds, least recently used first.
+    #[cfg(test)]
+    pub(crate) fn cache_sources(&self) -> Vec<KeySource> {
+        self.cache.keys().map(|k| k.source.clone()).collect()
     }
 
     /// The side tracing the hover on this thread, for a build with no worker threads.
@@ -754,7 +776,7 @@ impl RealSide {
         self.settings.source = if on {
             KeySource::StandIn
         } else {
-            KeySource::Real
+            self.real_source()
         };
         self.halted = false;
         self.dirty = true;
@@ -976,7 +998,10 @@ impl RealSide {
                 .into_iter()
                 .map(|address| {
                     let tile = Tile { address, n };
-                    (address, TileKey::from(anchor, &tile, self.settings.source))
+                    (
+                        address,
+                        TileKey::from(anchor, &tile, self.settings.source.clone()),
+                    )
                 })
                 .collect();
             // A tile that has left forgets whether it was computed here; a new anchor or resolution is other tiles.
@@ -994,7 +1019,7 @@ impl RealSide {
                 anchor: self.anchors,
                 grid,
                 n,
-                source: self.settings.source,
+                source: self.settings.source.clone(),
                 keys,
                 order: Vec::new(),
             });
@@ -1023,8 +1048,9 @@ impl RealSide {
     /// drawn from a held tile (a zoom in on held tiles asks for nothing coarser). A cell off the view, which the
     /// prefetch wants, has no view cell below it and is wanted.
     fn cover_needed(cache: &TileCache, anchor: &SimConfig, w: &Wanted, c: QuadAddress) -> bool {
-        let key_of =
-            |address: QuadAddress| TileKey::from(anchor, &Tile { address, n: w.n }, w.source);
+        let key_of = |address: QuadAddress| {
+            TileKey::from(anchor, &Tile { address, n: w.n }, w.source.clone())
+        };
         if cache.contains(&key_of(c)) {
             return false;
         }
@@ -1158,6 +1184,7 @@ impl RealSide {
             (opened.sim.clone(), tile, texel, &opened.field)
         } else {
             let (anchor, n) = drawn.anchored.as_ref()?;
+            let real = self.real_source();
             // The cells tile the plane, so a point is in one of them (on a shared edge, the first).
             let cell = drawn.grid.cells().into_iter().find(|address| {
                 Tile {
@@ -1172,7 +1199,9 @@ impl RealSide {
             let (tile, texel, body) = std::iter::successors(Some(cell), QuadAddress::parent)
                 .find_map(|address| {
                     let tile = Tile { address, n: *n };
-                    let body = self.cache.peek(&TileKey::new(anchor, &tile))?;
+                    let body = self
+                        .cache
+                        .peek(&TileKey::from(anchor, &tile, real.clone()))?;
                     Some((tile, tile.texel_at(plane)?, body))
                 })?;
             (tile.sim(anchor), tile, texel, body.field())
@@ -1251,8 +1280,9 @@ impl RealSide {
         }
         // A cell not held is drawn from its finest held ancestor, so a zoom never shows a blank where a coarser tile
         // is held; the tiles drawn are pinned until the next frame.
-        let (n, source) = (w.n, w.source);
-        let key_of = |address: QuadAddress| TileKey::from(anchor, &Tile { address, n }, source);
+        let (n, source) = (w.n, &w.source);
+        let key_of =
+            |address: QuadAddress| TileKey::from(anchor, &Tile { address, n }, source.clone());
         let cells = w.grid.cells();
         let draws = draw::draw_list(&cells, &self.cache, &key_of);
         draw::pin_draws(&draws, &mut self.cache, &key_of);
@@ -1475,8 +1505,9 @@ impl EngineSide for RealSide {
         let stale: HashMap<QuadAddress, QuadAddress> =
             w.zip(self.anchor.as_ref())
                 .map_or_else(HashMap::new, |(w, anchor)| {
-                    let key_of =
-                        |address| TileKey::from(anchor, &Tile { address, n: w.n }, w.source);
+                    let key_of = |address| {
+                        TileKey::from(anchor, &Tile { address, n: w.n }, w.source.clone())
+                    };
                     draw::draw_list(&cells, &self.cache, &key_of)
                         .into_iter()
                         .filter(|d| d.stale)
@@ -1528,6 +1559,7 @@ impl EngineSide for RealSide {
                 bytes: self.cache.bytes(),
                 budget: self.cache.budget(),
             },
+            device: self.real_source_device(),
         })
     }
 

@@ -95,4 +95,8 @@ impl TileSource for Paced {
     fn progress(&self) -> Option<(u64, u64)> {
         self.inner.progress()
     }
+
+    fn device(&self) -> engine::tile::device::Device {
+        self.inner.device()
+    }
 }

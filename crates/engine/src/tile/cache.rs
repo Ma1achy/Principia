@@ -1,11 +1,13 @@
-//! The tile cache: computed tiles kept by `(sim key, quad address, N)`, so a tile already computed is drawn at once
+//! The tile cache: computed tiles kept by `(sim key, quad address, N, source)`, so a tile already computed is drawn at once
 //! and an earlier key (an undone edit, a resolution switched back) shows its tile without a pass.
 //!
 //! **The key** is the anchor's sim key with its window reset, the quad's address and the texel resolution. The window is
 //! the address's own rectangle ([`Tile::sim`] sets it) and an anchor carries whichever one its view had, so it is
 //! reset: two anchors that differ only there compute the same tile and share its entry. The free-fall plane's window
 //! is its `(ξ, η)` rectangle ([`super::holds_window`]), what the tile is a cell of, so there it stays in the key. Every
-//! other field of the sim key, the render-side ones included, is in the key: a key that differs in any one misses.
+//! other field of the sim key, the render-side ones included, is in the key: a key that differs in any one misses. The
+//! source says what computed the tile, and a real tile's names its [`Device`]: the backend, adapter, driver and module,
+//! so a tile is served only to the device that wrote it.
 //!
 //! **Only whole tiles are held.** [`TileCache::insert`] refuses a body that is not `N × N` samples, so a partial pass is
 //! never served as a complete tile; a cancelled pass delivers no body, so it leaves no entry. Don't store a pass's
@@ -26,6 +28,7 @@
 
 use ledger::constants::TILE_CACHE_BYTES;
 
+use super::device::Device;
 use super::repeat::Repeats;
 use super::{QuadAddress, Tile};
 use crate::contract::sim_config::{SimConfig, Window};
@@ -49,22 +52,24 @@ pub struct TileKey {
 }
 
 /// What computes a tile.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Source {
-    /// The engine's field.
-    Real,
+    /// The engine's field, on the device named: a tile is never served to another device.
+    Real(Device),
     /// The planner's test and debug source ([`super::planner::StandIn`]): hash-coloured tiles that read no state.
     StandIn,
 }
 
-impl TileKey {
-    /// The key of `tile` computed under `anchor`: its canonical address ([`Repeats::image`]), so a tile that is an
-    /// image of another under the plane's repeats is the other's entry.
-    pub fn new(anchor: &SimConfig, tile: &Tile) -> Self {
-        Self::from(anchor, tile, Source::Real)
+impl Source {
+    /// The engine's field on the CPU.
+    pub fn cpu() -> Self {
+        Self::Real(Device::Cpu)
     }
+}
 
-    /// The key of `tile` computed under `anchor` by `source`.
+impl TileKey {
+    /// The key of `tile` computed under `anchor` by `source`: its canonical address ([`Repeats::image`]), so a tile that
+    /// is an image of another under the plane's repeats is the other's entry.
     pub fn from(anchor: &SimConfig, tile: &Tile, source: Source) -> Self {
         let mut sim = anchor.clone();
         if !super::holds_window(&anchor.chart.id) {
@@ -134,6 +139,8 @@ pub enum Fault {
     IgnoreAddress,
     /// A lookup ignores `N`.
     IgnoreN,
+    /// A lookup ignores the GPU's driver.
+    IgnoreDriver,
     /// A body is stored whole or not.
     StorePartial,
     /// A lookup does not make the tile the most recent.
@@ -144,6 +151,20 @@ pub enum Fault {
     IgnorePins,
     /// Eviction ignores each tile's cost: the least recently used goes.
     IgnoreCost,
+}
+
+/// `source` with its GPU's driver made unknown: what the [`Fault::IgnoreDriver`] control compares.
+#[cfg(feature = "controls")]
+fn without_driver(source: &Source) -> Source {
+    match source {
+        Source::Real(Device::Gpu(g)) => {
+            Source::Real(Device::Gpu(std::sync::Arc::new(super::device::Gpu {
+                driver: super::device::Driver::Unknown,
+                ..(**g).clone()
+            })))
+        }
+        other => other.clone(),
+    }
 }
 
 /// The cache ([the module](self)).
@@ -195,7 +216,11 @@ impl TileCache {
             (self.fault(Fault::IgnoreSim) || entry.key.sim == key.sim)
                 && (self.fault(Fault::IgnoreAddress) || entry.key.address == key.address)
                 && (self.fault(Fault::IgnoreN) || entry.key.n == key.n)
-                && entry.key.source == key.source
+                && if self.fault(Fault::IgnoreDriver) {
+                    without_driver(&entry.key.source) == without_driver(&key.source)
+                } else {
+                    entry.key.source == key.source
+                }
         }
         #[cfg(not(feature = "controls"))]
         {

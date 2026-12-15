@@ -119,7 +119,7 @@ fn body(n: usize) -> Body {
 fn fill_gaps(held: bool) -> (usize, usize) {
     let (anchor, n) = (anchor(), 16);
     let offset = MotionSettings::default().cover_offset;
-    let key_of = |address: QuadAddress| TileKey::from(&anchor, &Tile { address, n }, Source::Real);
+    let key_of = |address: QuadAddress| TileKey::from(&anchor, &Tile { address, n }, Source::cpu());
     let (mut cells, mut bare) = (0, 0);
     let mut previous = None;
     for (figure, rect) in views() {
