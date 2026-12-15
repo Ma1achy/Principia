@@ -2,10 +2,11 @@
 //! gate reads (REQ-VAL-037). The module is `validation::gate::word_calculus`; its note says what is marched and how.
 //!
 //! - `word_braid_class_f64`, `word_braid_class_f32`: each gallery orbit, marched for one period by the default occupant
-//!   through `integrate_word` at the sim key's default step, reads its published class, at either width; each row's
+//!   through the one loop's `march_word` at the sim key's default step, reads its published class, at either width; each row's
 //!   symmetry is the one `fixtures/crossings/prl_orbits.json` records from the replay of its bracketing states.
 //! - `word_braid_class_resolution`: a word misread at the default step is told from a convention failure. RK4 alone at
-//!   the default step misreads the yarn and reads it at half the step: a resolution failure, reported as one.
+//!   the sim key's step (`dt_macro ≈ 0.002` at the yarn's horizon, a fixture step under `none`) misreads the yarn and
+//!   reads it at half the step: a resolution failure, reported as one.
 //! - `word_braid_class_comparator`: the comparison accepts each symmetry and no other orbit's class.
 //! - `word_braid_class_gallery_fixture`: the gallery's rows are Table I's as the replay fixture holds them.
 //! - `word_truncation_counter`: tight binaries read every word truncated and the gallery, one period each, none.

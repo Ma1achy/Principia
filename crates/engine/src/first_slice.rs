@@ -21,11 +21,11 @@
 //! **Today's decode** ([`today`]): the same source at f32 (`kernel::stage::decode::sample_with::<…, f32>`), at the
 //! sample's `(u, v)` rounded once to f32, as the decode stage's dispatch takes it.
 //!
-//! **The integration** ([`outcome`]): `kernel::driver::wrapper::integrate_detecting_rule` at f32 under the default
-//! escape rule, a horizon's validated loop values, the key's collision threshold, Part 3's default `r_coll`, and the
-//! key's stop option ([`uniforms`], [`march_key`]), the occupant a type parameter. The wrapper's cadence labels
-//! collisions and escapes (`kernel::detect`), the escape label live unless the stop option is on; a march neither ends
-//! is `bounded` at the horizon, whatever the occupant.
+//! **The integration** ([`outcome`]): the one loop (`kernel::driver::march::march_rule`) at f32 under the default
+//! escape rule, a horizon's validated loop values at the default `Δ_sync` and `η`, the key's collision threshold, Part
+//! 3's default `r_coll`, and the key's stop option ([`uniforms`], [`march_key`]), the pair a type parameter. The
+//! wrapper's cadence labels collisions and escapes (`kernel::detect`), the escape label live unless the stop option is
+//! on; a march neither ends is `bounded` at the horizon, whatever the pair.
 //!
 //! **The default occupant** ([`HeggieRk4`]): Heggie × RK4 under Eq. 22 (`kernel::regularisation::pairs::Pair::DEFAULT`),
 //! at the step-control values the CPU field marches with ([`FieldValues`], `crate::field::heggie_params`'s). KDK,
@@ -37,8 +37,8 @@ use kernel::chart::{InvariantLE, Latent, MassSimplex, ShapeSphere, SuvakovPlane,
 use kernel::decode::Ic;
 use kernel::detect::collision::CollisionRadius;
 use kernel::detect::escape_rule::DefaultRule;
-use kernel::driver::advance::Advance;
-use kernel::driver::wrapper::{integrate_detecting_rule, WrapperUniforms};
+use kernel::driver::march::{march_rule, LoopUniforms, Pair};
+use kernel::driver::wrapper::WrapperUniforms;
 use kernel::generated::links::Defaults;
 use kernel::payload::{sd_detail, sd_state, tm_t_end_step, SimStateBase};
 use kernel::regularisation::pairs::DefaultOccupant;
@@ -380,21 +380,17 @@ pub use kernel::stage::survey::FieldValues;
 pub type HeggieRk4 = DefaultOccupant<FieldValues>;
 
 /// The record `ic` integrated by the CPU reference at f32 under `key`'s loop values and collision threshold, the
-/// occupant `A`: the `SimState` it ends in. The wrapper's cadence labels collision and escape, the escape label live
+/// pair `P`: the `SimState` it ends in. The wrapper's cadence labels collision and escape, the escape label live
 /// unless the key's stop option is on, when the first label ends the march; a march that ends in neither runs to the
 /// horizon `bounded`, unless a regularised march's budget ran out (`running`) or it went non-finite (`sim_failed`).
-pub fn march<A: Advance>(ic: &Ic<f32>, key: &MarchKey) -> SimStateBase {
-    integrate_detecting_rule::<A, f32, DefaultRule<f32>>(
-        ic,
-        &key.loop_values,
-        key.radius,
-        key.stop_on_escape,
-    )
+pub fn march<P: Pair>(ic: &Ic<f32>, key: &MarchKey) -> SimStateBase {
+    let u = LoopUniforms::defaults(&key.loop_values);
+    march_rule::<P, f32, DefaultRule<f32>>(ic, &u, key.radius, key.stop_on_escape, u.landings)
 }
 
 /// [`march`]'s [`Outcome`].
-pub fn outcome<A: Advance>(ic: &Ic<f32>, key: &MarchKey) -> Outcome {
-    outcome_of(&march::<A>(ic, key))
+pub fn outcome<P: Pair>(ic: &Ic<f32>, key: &MarchKey) -> Outcome {
+    outcome_of(&march::<P>(ic, key))
 }
 
 /// The [`Outcome`] a march ended in at `s`, read from its words.

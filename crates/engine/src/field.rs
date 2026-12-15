@@ -5,9 +5,9 @@
 //! `(x, y)` at the window's point `((x + ½)/w, (y + ½)/h)`, row by row from the bottom left): the chart decoded at f64
 //! and narrowed once to f32, as `first_slice` does; the dispatch-time label of that IC (`kernel::detect::t0`), which
 //! settles a decode failure or a start already inside `r_coll` with no march; otherwise the sim key's occupant
-//! ([`occupant`]; Heggie × RK4 by default) at f32, marched through the occupant seam over its grid
-//! ([`record::Seam`]): a regularised occupant registered once at `t = 0` and landing on the sync grid, `none` on the
-//! wrapper's macro-step grid under the substep law; with the wrapper's own cadence watching every step, so the collision detector, the projection and the invariant monitor run
+//! ([`occupant`]; Heggie × RK4 by default) at f32, marched by the one loop (`kernel::driver::march`, [`record`]) to
+//! the last landing at or before the horizon; with the wrapper's own cadence watching every step, so the collision
+//! detector, the projection and the invariant monitor run
 //! as they do under any occupant (`WrapperCadence`, labelled by `monitored`). A march that reaches the horizon is
 //! `bounded`; one whose step budget ran out is `running` (undetermined, as the wrapper labels it); one that went
 //! non-finite is `sim_failed`. **Escape** is the cadence's too (`kernel::detect::escape_rule`): at each sync boundary
@@ -19,7 +19,7 @@
 //! register's `δ`; with no bound pair, a triple ejection where every pair recedes and `E_0 > 0`.
 //!
 //! **The sync grid** is the register's `Δ_sync` (`kernel::regularisation::sync`), and the march stops on the latest
-//! boundary at or before the horizon ([`boundaries`]), never past it (integrator_contract Part 2a; R-565).
+//! landing at or before the horizon ([`boundaries`]), never past it (integrator_contract Part 2a).
 //!
 //! **Every occupant pair runs** ([`occupant::check_cpu`]), one the kernel's pair table measured not to work with its
 //! warning ([`occupant::warning`]).
@@ -46,8 +46,7 @@ use kernel::chart::Latent;
 use kernel::decode::Ic;
 use kernel::detect::collision::CollisionRadius;
 use kernel::driver::carried::Carried;
-use kernel::occupant::State;
-use kernel::regularisation::heggie::{HgAdvanced, HgParams, DEFAULT_TIME};
+use kernel::regularisation::heggie::{HgParams, DEFAULT_TIME};
 use kernel::regularisation::sync::{boundary_at_or_before, delta_sync};
 use kernel::stage::decode::DecodeOut;
 use render::colour::outcome::{shown, Shown, Swatch, K, SWATCHES};
@@ -284,15 +283,14 @@ pub fn latent(sim: &SimConfig) -> Latent<f32> {
 }
 
 /// How the IC `ic`, decoded with the tag `degenerate`, ends under the collision threshold `radius`, marched by Heggie ×
-/// RK4 at f32 over `k_target` sync boundaries with `params` (the module's note).
+/// RK4 at f32 to landing `k_target` at the field's values (the module's note).
 pub fn outcome(
     ic: &Ic<f32>,
     degenerate: Option<kernel::decode::degenerate::Degenerate>,
     radius: CollisionRadius,
     k_target: u32,
-    params: &HgParams<f32>,
 ) -> Outcome {
-    outcome_stopping(ic, degenerate, radius, k_target, params, false)
+    outcome_stopping(ic, degenerate, radius, k_target, false)
 }
 
 /// [`outcome`] under the stop option `stop_on_escape` (`SimUniforms::stop_on_escape`; `kernel::driver::cadence`'s
@@ -302,60 +300,58 @@ pub fn outcome_stopping(
     degenerate: Option<kernel::decode::degenerate::Degenerate>,
     radius: CollisionRadius,
     k_target: u32,
-    params: &HgParams<f32>,
     stop_on_escape: bool,
 ) -> Outcome {
-    marched(ic, degenerate, radius, k_target, params, stop_on_escape).outcome
+    marched(ic, degenerate, radius, k_target, stop_on_escape).outcome
 }
 
-/// One of the field's marches: its [`Outcome`], and where the march stood when it ended, `None` where the dispatch-time
-/// label settled the sample with no march.
+/// One of the field's marches: its [`Outcome`], its stored `SimState`, and where the march stood when it ended, `None`
+/// where the dispatch-time label settled the sample with no march.
 #[derive(Clone, Copy, Debug)]
 pub struct Marched {
     /// The sample's outcome, [`outcome_stopping`]'s.
     pub outcome: Outcome,
-    /// Heggie's march as it ended: the state at boundary `end.boundary` on a landing, or latched between boundaries
-    /// where a terminal, a non-finite step or the step budget ended it (`end.count.end`).
-    pub end: Option<HgAdvanced<f32>>,
+    /// The stored `SimState`: the state at landing `k_target`, or the one latched where a terminal, a non-finite step
+    /// or the step budget ended the march.
+    pub sim: kernel::payload::SimStateFTLE,
+    /// Where the march ended.
+    pub end: Option<record::Ended>,
 }
 
-/// The march [`outcome_stopping`] reads its outcome from, with where it ended: Heggie × RK4's direct march
-/// ([`record::Direct`]), which the trajectory interface's integrator (`crate::trajectory::Integrated`) reads. The
-/// field's default occupant through the seam is this march bit for bit (`tests/field_record.rs`), so a row the
-/// interface reads is a state the default field's march stands on. It is [`record::sample`]'s march, without the word.
+/// The default field's grid with its top at landing `k_target`: the loop's values of the default sim key at the
+/// horizon `k_target·Δ_sync`. A horizon shorter than a sim key takes (the escape window) is read on the key at
+/// `T = 1`: short horizons all share the floor tick, so only the top differs.
+pub fn default_grid(k_target: u32) -> record::Grid {
+    let t = f64::from(k_target) * f64::from(delta_sync::<f32>());
+    let key = crate::first_slice::uniforms(t)
+        .or_else(|_| crate::first_slice::uniforms(1.0))
+        .expect("a horizon of whole landings, or T = 1, is a sim key's");
+    record::Grid::of(&key).with_top(k_target)
+}
+
+/// The march [`outcome_stopping`] reads its outcome from, with where it ended: the default field's march, Heggie × RK4
+/// on the one loop to landing `k_target` ([`record::sample_under`]), without the word, which the trajectory interface's
+/// integrator (`crate::trajectory::Integrated`) reads.
 pub fn marched(
     ic: &Ic<f32>,
     degenerate: Option<kernel::decode::degenerate::Degenerate>,
     radius: CollisionRadius,
     k_target: u32,
-    params: &HgParams<f32>,
     stop_on_escape: bool,
 ) -> Marched {
-    let s = record::sample(
+    let s = record::sample_under::<crate::first_slice::HeggieRk4>(
+        crate::contract::sim_config::EscapeRule::default(),
+        &default_grid(k_target),
         ic,
         degenerate,
         radius,
-        k_target,
-        params,
         stop_on_escape,
         false,
     );
     Marched {
         outcome: s.outcome,
+        sim: s.sim,
         end: s.end,
-    }
-}
-
-/// `sim_failed`'s detail for a march that ended at `s` (payload §2): 0 for a NaN in the state, else 1 for a `±∞`,
-/// else 2, a non-finite quantity derived from a finite state.
-fn failed_detail(s: &State<f32>) -> u32 {
-    let values = || s.r.iter().chain(s.p.iter()).flatten();
-    if values().any(|x| x.is_nan()) {
-        0
-    } else if values().any(|x| x.is_infinite()) {
-        1
-    } else {
-        2
     }
 }
 
@@ -535,7 +531,7 @@ impl Marcher {
     pub fn new(sim: &SimConfig, size: [usize; 2], word: bool) -> Result<Self, FieldError> {
         let key = uniforms_for(sim)?;
         let occupant = occupant::bind(sim.integrator)?;
-        let grid = record::Grid::of(occupant.own_sampling, &key, sim.horizon.t);
+        let grid = record::Grid::of(&key);
         let quad = Quad {
             chart: chart::Held::of(sim)?,
             window: sim.chart.window,
@@ -579,23 +575,21 @@ impl Marcher {
         })
     }
 
-    /// The march's top set to grid point `steps`: the march a sample takes ends there, as a render whose horizon is
-    /// that point does, with the occupant's grid and the sim key's values as they were. For an occupant that owns its
-    /// time mapping the horizon only sets this point, so a march to `steps` is the render at the horizon of that
-    /// boundary; for one that does not, `dt_macro` follows the horizon, so only this holds the grid fixed.
+    /// The march's top set to landing `steps`: the march a sample takes ends there, as a render whose horizon is that
+    /// landing does, with the sim key's values as they were (the tick among them, which a longer horizon stretches).
     pub fn with_top(mut self, steps: u32) -> Self {
-        self.grid.steps = steps;
+        self.grid = self.grid.with_top(steps);
         self
     }
 
-    /// The grid the march is on: its quantum, top and substep law.
+    /// The grid the march is on: the loop's values, its top among them.
     pub fn grid(&self) -> &record::Grid {
         &self.grid
     }
 
-    /// The grid points the march targets: the top of its columns.
+    /// The landings the march targets: the top of its columns.
     pub fn top(&self) -> u32 {
-        self.grid.steps
+        self.grid.steps()
     }
 
     /// How many samples the field has, `w·h`.
@@ -629,7 +623,7 @@ impl Marcher {
             word: s.word,
             ic: descriptor,
         };
-        Ok((s.outcome, record, s.end))
+        Ok((s.outcome, record, s.end.map(|e| e.carried)))
     }
 
     /// Copy `copy` of sample `i` decoded and begun as a slot, with the descriptor its record stores: the unit a

@@ -6,7 +6,8 @@
 //!
 //! Every check starts from the sim key: `SimUniforms { stop_on_escape, .. }`, validated as dispatch validates it, and
 //! the march values read from the validated key. Each path is compared, bit for bit, with the one march that already
-//! honours the option, `integrate_detecting_rule` under the default rule, in both modes, and pinned on what the option
+//! honours the option under the default rule (the one loop's `march_rule` for the first slice, `integrate_detecting_rule`
+//! for the wrapper's paths), in both modes, and pinned on what the option
 //! means: on, the first escape label ends the march short of the horizon; off, the march goes on to the horizon (or to
 //! the per-sample stop). Each control runs the same check through the path with the option dropped on the way in, the
 //! bug this file guards against, and must fail.
@@ -22,6 +23,7 @@ use kernel::decode::Ic;
 use kernel::detect::escape_rule::DefaultRule;
 use kernel::driver::advance::Advance;
 use kernel::driver::benettin::{integrate_ftle, BenettinParams};
+use kernel::driver::march::{march_rule, LoopUniforms, Pair};
 use kernel::driver::producer::produce;
 use kernel::driver::wrapper::{integrate_detecting_rule, integrate_detecting_to};
 use kernel::occupant::kdk::Kdk;
@@ -79,6 +81,13 @@ fn reference<A: Advance>(ic: &Ic<f32>, k: &MarchKey, stop: bool) -> SimStateBase
     integrate_detecting_rule::<A, f32, DefaultRule<f32>>(ic, &k.loop_values, k.radius, stop)
 }
 
+/// The one loop's march under the default rule with the stop option `stop`, built here from its parts: the first
+/// slice's reference.
+fn loop_reference<P: Pair>(ic: &Ic<f32>, k: &MarchKey, stop: bool) -> SimStateBase {
+    let u = LoopUniforms::defaults(&k.loop_values);
+    march_rule::<P, f32, DefaultRule<f32>>(ic, &u, k.radius, stop, u.landings)
+}
+
 /// Pins what the option means on `s`, a march to `end` macro-steps under the option `stop`: an escape label in both
 /// modes; on, the march ended at the first label, short of `end`; off, it went on to `end`.
 fn pin(path: &str, s_state: u32, s_end: u32, end: u32, stop: bool) {
@@ -106,7 +115,7 @@ type SliceMarch = fn(&Ic<f32>, &MarchKey) -> SimStateBase;
 
 /// The first slice's march `m` under the occupant `A`, in both modes, from the sim key: pinned, and bit for bit the
 /// reference.
-fn check_first_slice<A: Advance>(name: &str, m: SliceMarch) {
+fn check_first_slice<A: Pair>(name: &str, m: SliceMarch) {
     let ic = spreading(10.0);
     for stop in [false, true] {
         let k = key(stop);
@@ -120,8 +129,8 @@ fn check_first_slice<A: Advance>(name: &str, m: SliceMarch) {
             stop,
         );
         assert!(
-            s == reference::<A>(&ic, &k, stop),
-            "{path} (stop option {stop}): differs from integrate_detecting_rule's march"
+            s == loop_reference::<A>(&ic, &k, stop),
+            "{path} (stop option {stop}): differs from the one loop's march"
         );
         println!(
             "{path}, stop option {stop}: escape (detail {}) at t_end_step {} of {}",

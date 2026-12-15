@@ -1,8 +1,7 @@
 //! The occupant the field marches: the sim key's [`Integrator`], a runtime pair, bound to its monomorphised type
 //! `kernel::regularisation::Composed<S, G>` by the one match in [`bind`], which hands back the one generic march,
-//! [`super::record::sample_under`] at that type. Nothing below the match reads which regularisation or stepper it is:
-//! the march sees only the occupant seam (`kernel::driver::advance::Advance`). Every one of the sixteen pairs has an
-//! arm.
+//! [`super::record::start`] at that type: the one loop (`kernel::driver::march`) with the pair's regulariser and
+//! stepper boxes. Every one of the sixteen pairs has an arm.
 //!
 //! **Every pair runs on the CPU** ([`check_cpu`]; integrator_contract Part 2b: "a pair measured not to work carries a
 //! warning, never a block"). A pair the kernel's pair table (`kernel::regularisation::pairs::PairTable::part_2b`)
@@ -21,7 +20,7 @@
 use std::fmt;
 
 use kernel::detect::collision::CollisionRadius;
-use kernel::driver::advance::Advance;
+use kernel::driver::march::Pair;
 use kernel::occupant::kdk::Kdk;
 use kernel::occupant::rk4::Rk4;
 use kernel::occupant::yoshida4::Yoshida4;
@@ -113,8 +112,7 @@ pub type StartFn = fn(
     bool,
 ) -> super::record::Slot;
 
-/// An occupant bound to its type: its march, and whether it samples on its own sync grid (`Advance::OWN_SAMPLING`),
-/// which decides the grid the march counts on ([`Grid::of`]).
+/// An occupant bound to its type: its marches.
 #[derive(Clone, Copy)]
 pub struct Bound {
     /// The sample begun as a resumable slot ([`super::record::start`]): the march every dispatch advances.
@@ -125,24 +123,19 @@ pub struct Bound {
         &crate::precision::MarchKey64,
         &mut dyn crate::hover::path::Walk,
     ),
-    /// `Advance::OWN_SAMPLING` of the bound type.
-    pub own_sampling: bool,
 }
 
 impl fmt::Debug for Bound {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Bound")
-            .field("own_sampling", &self.own_sampling)
-            .finish_non_exhaustive()
+        f.debug_struct("Bound").finish_non_exhaustive()
     }
 }
 
-/// The occupant `A` bound.
-pub fn bound<A: Advance + 'static>() -> Bound {
+/// The pair `P` bound.
+pub fn bound<P: Pair + 'static>() -> Bound {
     Bound {
-        start: super::record::start::<A>,
-        march64: crate::hover::path::march64::<A>,
-        own_sampling: A::OWN_SAMPLING,
+        start: super::record::start::<P>,
+        march64: crate::hover::path::march64::<P>,
     }
 }
 
@@ -230,28 +223,55 @@ mod tests {
         })
     );
 
-    /// Every pair bound by `bind` samples as its regularisation does: `none` on the wrapper's grid, every regularisation
-    /// on its own.
-    fn check_sampling(bind: impl Fn(Integrator) -> Result<Bound, OccupantRefused>) {
+    /// Every pair bound by `bind` marches its own regularisation: after a short march from the figure-eight, the carried
+    /// buffer is registered under every regularisation and untouched under `none`, and only Aarseth–Zare has
+    /// re-registered.
+    fn check_marches(bind: impl Fn(Integrator) -> Result<Bound, OccupantRefused>) {
+        let ic = crate::first_slice::narrow(&validation_free_figure_eight());
+        let key = crate::first_slice::uniforms(0.5).expect("the key");
+        let grid = super::super::record::Grid::of(&key);
         for i in every_pair() {
-            let own = i.regularisation != Regularisation::None;
+            let mut slot = (bind(i).unwrap().start)(
+                EscapeRule::default(),
+                &grid,
+                &ic,
+                None,
+                key.radius,
+                key.stop_on_escape,
+                false,
+            );
+            slot.go(u32::MAX, &mut super::super::record::NoTap);
+            let carried = slot.finish().end.expect("a march").carried;
+            let regularised = i.regularisation != Regularisation::None;
+            let az = i.regularisation == Regularisation::AarsethZare;
             assert_eq!(
-                bind(i).unwrap().own_sampling,
-                own,
-                "{i:?} does not sample as its regularisation"
+                (carried.registered == 1, carried.re_registrations > 0),
+                (regularised, az),
+                "{i:?} does not march its own regularisation"
             );
         }
     }
 
+    /// The figure-eight start (Chenciner–Montgomery), at f64.
+    fn validation_free_figure_eight() -> kernel::decode::Ic<f64> {
+        let (x, y) = (0.970_004_36, -0.243_087_53);
+        let (vx, vy) = (0.466_203_685, 0.432_365_73);
+        kernel::decode::Ic {
+            m: [1.0; 3],
+            r: [[x, y], [-x, -y], [0.0, 0.0]],
+            p: [[vx, vy], [vx, vy], [-2.0 * vx, -2.0 * vy]],
+        }
+    }
+
     #[test]
-    fn a_bound_pair_samples_as_its_regularisation_does() {
-        check_sampling(bind);
+    fn a_bound_pair_marches_its_own_regularisation() {
+        check_marches(bind);
     }
 
     validation::negative_control!(
-        a_bound_pair_samples_as_its_regularisation_does,
+        a_bound_pair_marches_its_own_regularisation,
         "a bind that ignores the selection and binds Heggie × RK4 for every pair",
-        expected = "does not sample as its regularisation",
-        check_sampling(|_| Ok(bound::<HeggieRk4>()))
+        expected = "does not march its own regularisation",
+        check_marches(|_| Ok(bound::<HeggieRk4>()))
     );
 }

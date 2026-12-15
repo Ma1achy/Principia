@@ -2,9 +2,9 @@
 //! Precision ring (`engine::precision`), each case's reference independent of the kernel's stepper: a closed form, a
 //! published value, or the RK45 reference.
 //!
-//! - `entry_paths_figure_eight` (tier 3, Path A): CHECK 1, then the figure-eight's closure after its period, by
-//!   Yoshida-4 and by the shipping occupant, Heggie × RK4 (the closure gate's ladder and order are
-//!   `tests/figure_eight_closure.rs`'s).
+//! - `entry_paths_figure_eight` (tier 3, Path A): CHECK 1, then the figure-eight asked for its period, by Yoshida-4
+//!   and by the shipping occupant, Heggie × RK4, against the reference where the loop lands (the closure, its ladder
+//!   and order are `tests/figure_eight_closure.rs`'s).
 //! - `entry_paths_burrau` (tier 4, Path A): CHECK 1, then Szebehely & Peters' outcome, structurally; `r_coll` pinned
 //!   and carried. Ignored until TASK-M3-34: its escape label fires near 158 of S&P's units.
 //! - `entry_paths_burrau_ejects_on_time` (tier 4): the march and the reference eject the lightest body in 60–65.
@@ -22,9 +22,8 @@
 //! - Closed forms (Lagrange, Euler) at half a turn: `phys ≤ 10⁻⁸`. The reference's own distance from them is at most
 //!   `2.8·10⁻¹²` at half a turn (measured, both tolerances), so the bound leaves Yoshida-4's error at `dt ≈ 10⁻³` three
 //!   decades of room and is still eight decades below a wrong force.
-//! - The figure-eight's closure: `phys ≤ 10⁻⁶`, against the reference's own closure of `4.1·10⁻⁸` (measured, the same
-//!   at `rtol = 10⁻¹¹`, `10⁻¹²`, `10⁻¹³`: it is the published digits', not the integrator's); the march against the
-//!   reference at the period: `phys ≤ 10⁻⁸`.
+//! - The figure-eight: the march against the reference at the last landing at or before the period: `phys ≤ 10⁻⁸`.
+//!   Its closure is reported (the reference's own is `4.1·10⁻⁸`, the published digits').
 //! - Conservation over the figure-eight's period: `|ΔE/E| ≤ 10⁻⁹`, `L_z` and `P` within `10⁻¹¹` of their scales.
 //! - Burrau: escape, the lightest body, between 50 and 100 of Szebehely & Peters' time units (the literature's
 //!   disruption near 60; the window is the anchor smoke test's coarse one, dd_validation_orbits §1.5, and its upper edge
@@ -40,7 +39,7 @@
 //! **Domain** (pitfalls §10): one start per case, one occupant and link selection, the stated horizon; CPU-f64 only.
 
 use kernel::decode::Ic;
-use kernel::driver::advance::Advance;
+use kernel::driver::march::Pair;
 use kernel::generated::links::Defaults;
 use kernel::occupant::yoshida4::Yoshida4;
 use kernel::payload::{pa_d_min, sd_detail, sd_state, tm_t_end_step};
@@ -61,9 +60,6 @@ const R_COLL_DEFAULT: f64 = 1e-3;
 
 /// A closed form's bound at half a turn (the module's note).
 const CLOSED_FORM_TOL: f64 = 1e-8;
-
-/// The figure-eight's closure bound (the module's note).
-const CLOSURE_TOL: f64 = 1e-6;
 
 /// The march against the RK45 reference at the figure-eight's period (the module's note).
 const REFERENCE_TOL: f64 = 1e-8;
@@ -109,7 +105,7 @@ fn check1(name: &str, a: &PathA) {
 // ── Tier 3, Path A: the figure-eight ─────────────────────────────────────────────────────────────────────────────
 
 /// The figure-eight from `start` through Path A, marched by `A` to its period: the run and the period.
-fn figure_eight_run<A: Advance>(start: &Start, occupant: &'static str) -> (PathA, f64) {
+fn figure_eight_run<A: Pair>(start: &Start, occupant: &'static str) -> (PathA, f64) {
     let x = unit_state(start).expect("the figure-eight's start");
     let c = path_a::check1::<Defaults>(&x);
     let period = tiers::figure_eight_period() * tiers::time_scale(start, c.lambda);
@@ -119,36 +115,10 @@ fn figure_eight_run<A: Advance>(start: &Start, occupant: &'static str) -> (PathA
     (run, period)
 }
 
-fn check_figure_eight<A: Advance>(start: &Start, occupant: &'static str) {
-    let (run, period) = figure_eight_run::<A>(start, occupant);
-    check1("figure_eight", &run);
-    let end = ic_of(&run.forward);
-    let start_state = run.check1.decoded;
-    let reference = tiers::reference(&start_state, &[period], &REFERENCE)
-        .expect("the reference reaches the period");
-    let closure = phys(&start_state, &end);
-    let against = phys(&reference[0], &end);
-    println!(
-        "figure_eight: {}; period {period:.6}, closure {closure:e} (≤ {CLOSURE_TOL:e}), reference's closure {:e}, march \
-         against the reference {against:e} (≤ {REFERENCE_TOL:e})",
-        run.provenance,
-        phys(&start_state, &reference[0])
-    );
-    assert!(
-        closure <= CLOSURE_TOL,
-        "the figure-eight does not close: {closure:e} after its period"
-    );
-    assert!(
-        against <= REFERENCE_TOL,
-        "the march is {against:e} from the RK45 reference at the period"
-    );
-}
-
 #[test]
 fn entry_paths_figure_eight() {
-    check_figure_eight::<Yoshida4>(&tiers::figure_eight(), "Yoshida-4");
-    // The shipping occupant through the same pixel path (TASK-M3-28): the wrapper's march, as a pixel runs it.
-    check_figure_eight_landed::<DefaultOccupant>(landed);
+    check_figure_eight::<Yoshida4>(&tiers::figure_eight(), "Yoshida-4", landed);
+    check_figure_eight::<DefaultOccupant>(&tiers::figure_eight(), "Heggie × RK4", landed);
     // Reported: the published labelling, on the α = 0 pole.
     let x = unit_state(&tiers::figure_eight_published()).unwrap();
     let c = path_a::check1::<Defaults>(&x);
@@ -158,28 +128,19 @@ fn entry_paths_figure_eight() {
     );
 }
 
-/// Where an occupant that owns its time mapping ends a march asked for `horizon`: on the last sync boundary at or before
-/// it, `⌊T/Δ_sync⌋·Δ_sync` (integrator_contract Part 2a: it stops only on the grid). Measured on the figure-eight
-/// (TASK-M3-28): asked for the period, `14.8509`, Heggie × RK4 ends at `14.75`, `1.8·10⁻¹²` from the RK45 reference
-/// there and `5.5·10⁻²` from it at the period, so its closure is the closure gate's to judge, on a grid that lands on
-/// the period (`validation::gate::figure_eight`).
+/// Where a march asked for `horizon` ends: on the last landing at or before it, `⌊T/Δ_sync⌋·Δ_sync` (the one loop
+/// stops only on the grid). Measured on the figure-eight: asked for the period, `14.8509`, Heggie × RK4 ends at
+/// `14.75`, `1.8·10⁻¹²` from the RK45 reference there and `5.5·10⁻²` from it at the period, so the closure itself is the
+/// closure gate's to judge, on a grid that lands on the period (`validation::gate::figure_eight`).
 fn landed(horizon: f64) -> f64 {
     let d = kernel::regularisation::sync::delta_sync::<f64>();
     (horizon / d).floor() * d
 }
 
-/// The figure-eight through Path A by `A`, an occupant that owns its time mapping, against the RK45 reference at
-/// `at(period)`: CHECK 1, then the march within [`REFERENCE_TOL`] of the reference there. Criterion written before the
-/// run: the reference tolerance the Yoshida-4 arm is held to.
-fn check_figure_eight_landed<A: Advance>(at: fn(f64) -> f64) {
-    assert!(
-        A::OWN_SAMPLING,
-        "the occupant does not own its time mapping"
-    );
-    let (run, period) = figure_eight_run::<A>(
-        &tiers::figure_eight(),
-        "Heggie × RK4 (field backend's values)",
-    );
+/// The figure-eight from `start` through Path A by `A`, asked for its period, against the RK45 reference at
+/// `at(period)`: CHECK 1, then the march within [`REFERENCE_TOL`] of the reference there; its closure reported.
+fn check_figure_eight<A: Pair>(start: &Start, occupant: &'static str, at: fn(f64) -> f64) {
+    let (run, period) = figure_eight_run::<A>(start, occupant);
     check1("figure_eight", &run);
     let end = ic_of(&run.forward);
     let t = at(period);
@@ -194,7 +155,7 @@ fn check_figure_eight_landed<A: Advance>(at: fn(f64) -> f64) {
     );
     assert!(
         against <= REFERENCE_TOL,
-        "the shipping occupant's march is {against:e} from the RK45 reference at t = {t:.6}"
+        "the march is {against:e} from the RK45 reference at t = {t:.6}"
     );
 }
 
@@ -203,8 +164,8 @@ mod figure_eight_default_at_period {
     negative_control!(
         entry_paths_figure_eight,
         "the shipping occupant compared at the period, which its march does not land on",
-        expected = "the shipping occupant's march is",
-        check_figure_eight_landed::<DefaultOccupant>(|t| t)
+        expected = "from the RK45 reference",
+        check_figure_eight::<DefaultOccupant>(&tiers::figure_eight(), "Heggie × RK4", |t| t)
     );
 }
 
@@ -214,7 +175,7 @@ mod figure_eight_published {
         entry_paths_figure_eight,
         "the published labelling, on the α = 0 pole, must be refused by CHECK 1",
         expected = "the encode clamped",
-        check_figure_eight::<Yoshida4>(&tiers::figure_eight_published(), "Yoshida-4")
+        check_figure_eight::<Yoshida4>(&tiers::figure_eight_published(), "Yoshida-4", landed)
     );
 }
 
@@ -223,14 +184,18 @@ mod figure_eight_first_order {
     negative_control!(
         entry_paths_figure_eight,
         "Euler's first-order occupant must not close the figure-eight",
-        expected = "the figure-eight does not close",
-        check_figure_eight::<kernel::occupant::euler::Euler>(&tiers::figure_eight(), "Euler")
+        expected = "from the RK45 reference",
+        check_figure_eight::<kernel::occupant::euler::Euler>(
+            &tiers::figure_eight(),
+            "Euler",
+            landed
+        )
     );
 }
 
 // ── Tier 1: conservation across the figure-eight ─────────────────────────────────────────────────────────────────
 
-fn check_conservation<A: Advance>(occupant: &'static str) {
+fn check_conservation<A: Pair>(occupant: &'static str) {
     let (run, _) = figure_eight_run::<A>(&tiers::figure_eight(), occupant);
     let d = tiers::conservation(&run.check1.decoded, &ic_of(&run.forward));
     println!(
@@ -260,7 +225,7 @@ negative_control!(
 
 // ── Tier 2: the closed forms ─────────────────────────────────────────────────────────────────────────────────────
 
-/// The march's state at half a turn of `rig` against the closed form.
+/// The march's state against the closed form at `t`, the landing it ended on (half a turn asked for).
 fn check_rigid(name: &str, rig: &Rigid, end: &Ic<f64>, t: f64) {
     let off = phys(&rig.at(t), end);
     println!(
@@ -272,7 +237,7 @@ fn check_rigid(name: &str, rig: &Rigid, end: &Ic<f64>, t: f64) {
     );
 }
 
-fn check_lagrange<A: Advance>(occupant: &'static str) {
+fn check_lagrange<A: Pair>(occupant: &'static str) {
     let rig = tiers::lagrange([0.2, 0.3, 0.5]);
     let t = rig.period() / 2.0;
     let key = landing_key(t, R_COLL_DEFAULT).unwrap();
@@ -285,7 +250,12 @@ fn check_lagrange<A: Advance>(occupant: &'static str) {
     .expect("the forward leg");
     check1("lagrange_equilateral", &run);
     println!("lagrange_equilateral: {}", run.provenance);
-    check_rigid("lagrange_equilateral", &rig, &ic_of(&run.forward), t);
+    check_rigid(
+        "lagrange_equilateral",
+        &rig,
+        &ic_of(&run.forward),
+        landed(t),
+    );
 }
 
 #[test]
@@ -300,7 +270,7 @@ negative_control!(
     check_lagrange::<kernel::occupant::euler::Euler>("Euler")
 );
 
-fn check_euler<A: Advance>(occupant: &'static str) {
+fn check_euler<A: Pair>(occupant: &'static str) {
     let rig = tiers::euler();
     // Its route: the encode reaches it only by clamping.
     let c = path_a::check1::<Defaults>(&rig.start);
@@ -325,7 +295,7 @@ fn check_euler<A: Advance>(occupant: &'static str) {
         r: b.state.r,
         p: b.state.p,
     };
-    check_rigid("euler_collinear", &rig, &end, t);
+    check_rigid("euler_collinear", &rig, &end, landed(t));
     let off = (0..3)
         .map(|k| (b.shape_end[k] - tiers::EULER_SHAPE[k]).abs())
         .fold(0.0f64, f64::max);
@@ -377,7 +347,7 @@ negative_control!(
 
 // ── Tier 4, Path A: Burrau ───────────────────────────────────────────────────────────────────────────────────────
 
-fn check_burrau<A: Advance>(occupant: &'static str, r_coll: f64) {
+fn check_burrau<A: Pair>(occupant: &'static str, r_coll: f64) {
     let start = tiers::burrau();
     let x = unit_state(&start).unwrap();
     let scale = burrau_time_scale();
@@ -460,7 +430,7 @@ negative_control!(
 ///
 /// Measured: both read 60.0, on the window's edge; at 0.05 resolution the reference's onset is 59.6, which the 0.5
 /// grid reads as 60.0. Reported, not moved.
-fn check_burrau_ejection<A: Advance>(occupant: &'static str) {
+fn check_burrau_ejection<A: Pair>(occupant: &'static str) {
     let start = tiers::burrau();
     let x = unit_state(&start).unwrap();
     let scale = burrau_time_scale();

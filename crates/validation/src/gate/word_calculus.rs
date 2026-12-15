@@ -3,12 +3,15 @@
 //!
 //! **The braid classes.** Ten periodic orbits of Šuvakov & Dmitrašinović's Table I (`fixtures/ground_truth/suvakov/`,
 //! [`gallery`]) are marched for one period from the table's initial conditions through
-//! [`kernel::driver::wrapper::integrate_word`], the word read by the crossing detector at the occupant's own accepted
-//! substeps, and each word is compared with the published one ([`class_of`]): equal, or equal up to conjugacy, the
+//! the one loop ([`kernel::driver::march::march_word`]), the word read by the crossing detector at the pair's own
+//! accepted steps, and each word is compared with the published one ([`class_of`]): equal, or equal up to conjugacy, the
 //! inverse, the `(a, b) ↔ (A, B)` exchange, or both, tried in that order, least first, and the first that holds
 //! recorded ([`Symmetry`]). The occupant is the default one, Heggie × RK4 at the CPU field's values
 //! ([`crate::ground_truth::DefaultOccupant`]), at the sim key's default step for a horizon of one period
-//! (`dt_macro = max(10⁻³, T/65535)`, R-132) and its default collision radius, at f64 and at f32, the GPU's width.
+//! (`dt_macro = max(10⁻³, T/65535)`) and its default collision radius, at f64 and at f32, the GPU's width. The grid
+//! lands on the period ([`on_period`]): the default grid stops at `⌊T/Δ_sync⌋·Δ_sync`, up to one `Δ_sync` of the
+//! word short. Under `none` that step is the march's `dt_step`, a fixture step: the app's `none` steps at `0.001`
+//! at every horizon, and the yarn's horizon stretches `dt_macro` to about `0.002`.
 //!
 //! **The gauge** ([`start`]): a pixel's, the one the decoder hands the march. The table's start (`G = 1`, unit masses)
 //! is taken to `Σmᵢ = 1` and then to `I = 1` by the recorded rescale (validation_orbits §2): masses `/3`, velocities
@@ -28,8 +31,8 @@
 //! and reports its distribution with it: the rate by outcome class, the word lengths' quantiles, and how many
 //! truncated words end in a spinning binary's tail ([`SPIN_TAIL`]).
 //!
-//! **What "production" means here.** `engine::field` binds no word buffer yet, so the word is read through the
-//! wrapper's march, `integrate_word`, under the field's occupant and values, not through the field's own call.
+//! **What "production" means here.** The word is read through the one loop's `march_word` at the default grid, under
+//! the field's pair and values, not through the field's own call.
 //!
 //! The plan is unclear here (the task names "the reference charts" and "a representative survey" and defines neither);
 //! chose the two named latent slices of `fixtures/slices.toml`, `config_stability` and `config_basin`
@@ -51,9 +54,10 @@ use kernel::decode::degenerate::Degenerate;
 use kernel::decode::Ic;
 use kernel::detect::collision::CollisionRadius;
 use kernel::detect::t0::t0;
-use kernel::driver::advance::Advance;
+use kernel::driver::advance::Lent;
 use kernel::driver::cadence::WrapperCadence;
-use kernel::driver::wrapper::{integrate_with, integrate_word, WrapperReal, WrapperUniforms};
+use kernel::driver::march::{march_with, march_word, LoopUniforms, Pair};
+use kernel::driver::wrapper::{WrapperReal, WrapperUniforms};
 use kernel::generated::links::{Defaults, LinkReal};
 use kernel::payload::{
     fgw_length_raw, fgw_reduced_length, fgw_reduced_length_valid, fgw_truncated, sd_state,
@@ -268,19 +272,19 @@ impl WordRun {
     }
 }
 
-/// How a run's word is read: through `integrate_word`, or a control's faulty march.
-pub type WordMarch<R> = fn(&Ic<R>, &WrapperUniforms<R>, CollisionRadius) -> WordRun;
+/// How a run's word is read: through `march_word`, or a control's faulty march.
+pub type WordMarch<R> = fn(&Ic<R>, &LoopUniforms<R>, CollisionRadius) -> WordRun;
 
-/// `ic` marched under `u` and `radius` by the occupant `A` through `integrate_word`, the word at index 0 of a buffer of
+/// `ic` marched under `u` and `radius` by the pair `A` on the one loop (`march_word`), the word at index 0 of a buffer of
 /// one, the cadence the wrapper's own.
-pub fn read_word<A: Advance, R: WordReal>(
+pub fn read_word<A: Pair, R: WordReal>(
     ic: &Ic<R>,
-    u: &WrapperUniforms<R>,
+    u: &LoopUniforms<R>,
     radius: CollisionRadius,
 ) -> WordRun {
     let mut words = [FreeGroupWord::default()];
     let mut cadence = WrapperCadence::with_radius(&ic.m, &ic.r, &ic.p, radius);
-    let out = integrate_word::<A, R, _, _>(ic, u, &mut cadence, 0, &mut words[..]);
+    let (out, _, _) = march_word::<A, R, _, _>(ic, u, Lent(&mut cadence), 0, Lent(&mut words[..]));
     WordRun {
         word: words[0].free_group_word,
         state: sd_state(out.packed_a),
@@ -290,13 +294,13 @@ pub fn read_word<A: Advance, R: WordReal>(
 }
 
 /// A control's march: the same run with no word buffer bound, so its word stays empty.
-pub fn unwired<A: Advance, R: WordReal>(
+pub fn unwired<A: Pair, R: WordReal>(
     ic: &Ic<R>,
-    u: &WrapperUniforms<R>,
+    u: &LoopUniforms<R>,
     radius: CollisionRadius,
 ) -> WordRun {
     let mut cadence = WrapperCadence::with_radius(&ic.m, &ic.r, &ic.p, radius);
-    let out = integrate_with::<A, R, _>(ic, u, &mut cadence);
+    let out = march_with::<A, R, _>(ic, u, Lent(&mut cadence)).0;
     WordRun {
         word: FreeGroupWord::default().free_group_word,
         state: sd_state(out.packed_a),
@@ -347,9 +351,9 @@ pub struct BraidRow {
     pub printed: String,
     /// The run.
     pub run: WordRun,
-    /// The step it was read at.
+    /// The step it was read at, `none`'s `dt_step`.
     pub dt_macro: f64,
-    /// The macro-steps asked for.
+    /// The steps of `dt_step` asked for, landings times blocks.
     pub horizon_steps: u32,
     /// The symmetry the comparison needed, `None` where the word is not the published class.
     pub symmetry: Option<Symmetry>,
@@ -375,6 +379,25 @@ pub enum Reading {
 /// The halvings of the default step a word that does not read its class is marched again at.
 pub const REFINEMENTS: u32 = 4;
 
+/// The loop on a grid that lands on `u`'s horizon `T = horizon_steps·dt_macro`: `n = ⌈T/Δ_sync⌉` landings of
+/// `Δ_sync = T/n`, each `M` blocks of `dt_step = Δ_sync/M`, `M` the whole number of `u.dt_macro` steps nearest
+/// `Δ_sync` doubled `halvings` times. The event ticks stay `u.dt_macro`'s.
+pub fn on_period<R: WordReal>(u: &WrapperUniforms<R>, halvings: u32) -> LoopUniforms<R> {
+    let base = LoopUniforms::defaults(u);
+    let dt = u.dt_macro.wide();
+    let t = f64::from(u.horizon_steps) * dt;
+    let n = (t / base.delta_sync.wide()).ceil();
+    let delta_sync = t / n;
+    let blocks = ((delta_sync / dt).round() as u32).max(1) << halvings;
+    LoopUniforms {
+        delta_sync: R::of(delta_sync),
+        dt_step: R::of(delta_sync / f64::from(blocks)),
+        blocks,
+        landings: n as u32,
+        ..base
+    }
+}
+
 /// `orbit` read at the default step `u` halved `halvings` times.
 fn row_at<R: WordReal>(
     orbit: &Orbit,
@@ -384,22 +407,15 @@ fn row_at<R: WordReal>(
     halvings: u32,
     march: WordMarch<R>,
 ) -> Result<BraidRow, String> {
-    let k = 1u32 << halvings;
-    // A diagnostic march only: past one halving the yarn's steps exceed the 65535 dispatch allows a sim key, which the
-    // wrapper does not enforce, and no pixel runs this key.
-    let fine = WrapperUniforms {
-        dt_macro: u.dt_macro / R::of(f64::from(k)),
-        horizon_steps: u.horizon_steps * k,
-        ..*u
-    };
-    let run = march(ic, &fine, radius);
+    let grid = on_period(u, halvings);
+    let run = march(ic, &grid, radius);
     let published = codes(&orbit.word)?;
     Ok(BraidRow {
         name: orbit.name.clone(),
         printed: orbit.printed.clone(),
         run,
-        dt_macro: fine.dt_macro.wide(),
-        horizon_steps: fine.horizon_steps,
+        dt_macro: grid.dt_step.wide(),
+        horizon_steps: grid.landings * grid.blocks,
         symmetry: if run.truncated() {
             None
         } else {
@@ -433,7 +449,7 @@ pub fn braid_row<R: WordReal>(
 /// A table of rows, markdown.
 pub fn braid_table(rows: &[(BraidRow, Reading)]) -> String {
     let mut s = String::from(
-        "| orbit | printed | read | symmetry | dt_macro | macro-steps | substeps | reading |\n|---|---|---|---|---|---|---|---|\n",
+        "| orbit | printed | read | symmetry | dt_step | steps | substeps | reading |\n|---|---|---|---|---|---|---|---|\n",
     );
     for (row, reading) in rows {
         let reading = match reading {
@@ -453,7 +469,7 @@ pub fn braid_table(rows: &[(BraidRow, Reading)]) -> String {
             letters(&row.run.symbols()),
             row.symmetry.map_or("none", Symmetry::word),
             row.dt_macro,
-            row.run.steps,
+            row.horizon_steps,
             row.run.substeps,
             reading
         );
@@ -634,7 +650,7 @@ fn one(
     if t0(ic, *degenerate, &radius).state != STATE_RUNNING {
         return Sample::AtT0;
     }
-    Sample::Marched(march(ic, u, radius))
+    Sample::Marched(march(ic, &LoopUniforms::defaults(u), radius))
 }
 
 /// The tally of `starts` marched under `u` and `radius` by `march`, read by `counter`; the samples run on the
@@ -1051,7 +1067,7 @@ fn fixture_table(
             s += &format!("| {name} | settled at t = 0 | - | - | - | - |\n");
             continue;
         }
-        let run = read_word::<DefaultOccupant, f32>(ic, u, radius);
+        let run = read_word::<DefaultOccupant, f32>(ic, &LoopUniforms::defaults(u), radius);
         s += &format!(
             "| {name} | {} | {} | {} | {} | {} |\n",
             STATES[(run.state as usize).min(4)],

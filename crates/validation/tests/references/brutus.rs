@@ -35,7 +35,7 @@
 //! nothing of another's, which is why the ladder runs per start and per horizon.
 
 use kernel::decode::Ic;
-use kernel::driver::advance::Advance;
+use kernel::driver::march::Pair;
 use kernel::generated::links::Defaults;
 use kernel::occupant::yoshida4::Yoshida4;
 use kernel::regularisation::sync::delta_sync;
@@ -145,7 +145,7 @@ fn ic_of_output(m: [f64; 3], o: &Output) -> Ic<f64> {
 }
 
 /// The figure-eight through Path A: its decoded start, its period in canonical time, and the march by `A` there.
-fn figure_eight_march<A: Advance>(occupant: &'static str) -> (Ic<f64>, f64, Ic<f64>) {
+fn figure_eight_march<A: Pair>(occupant: &'static str) -> (Ic<f64>, f64, Ic<f64>) {
     let s = tiers::figure_eight();
     let x = unit_state(&s).expect("the figure-eight's start");
     let c = path_a::check1::<Defaults>(&x);
@@ -196,20 +196,16 @@ negative_control!(
     })
 );
 
-/// Where a march by `A` stands when asked for `t`: `t` for an unregularised occupant; for a regularised one the sync
-/// boundary at or before it, `⌊t/Δ_sync⌋·Δ_sync`, where `ADVANCE` stops by design (`kernel::regularisation::sync`).
-fn stands_at(t: f64, regularised: bool) -> f64 {
-    if regularised {
-        let quantum: f64 = delta_sync();
-        (t / quantum).floor() * quantum
-    } else {
-        t
-    }
+/// Where a march asked for `t` stands: the landing at or before it, `⌊t/Δ_sync⌋·Δ_sync`, for every pair (the one loop
+/// stops only on the grid).
+fn stands_at(t: f64) -> f64 {
+    let quantum: f64 = delta_sync();
+    (t / quantum).floor() * quantum
 }
 
-fn check_march<A: Advance>(occupant: &'static str, regularised: bool) {
+fn check_march<A: Pair>(occupant: &'static str, read_at: fn(f64) -> f64) {
     let (start, period, end) = figure_eight_march::<A>(occupant);
-    let at = stands_at(period, regularised);
+    let at = read_at(period);
     let d = phys(&reference_at(&start, at), &end);
     println!(
         "{occupant}'s march against the reference at {at} (the figure-eight's period {period}): phys {d:e} (≤ \
@@ -223,24 +219,24 @@ fn check_march<A: Advance>(occupant: &'static str, regularised: bool) {
 
 #[test]
 fn brutus_kernel_march() {
-    check_march::<Yoshida4>("Yoshida-4", false);
-    check_march::<DefaultOccupant>("Heggie × RK4", true);
+    check_march::<Yoshida4>("Yoshida-4", stands_at);
+    check_march::<DefaultOccupant>("Heggie × RK4", stands_at);
 }
 
 negative_control!(
     brutus_kernel_march,
     "Euler's first-order occupant is not within 1e-8 of the reference",
     expected = "from the convergence reference",
-    check_march::<kernel::occupant::euler::Euler>("Euler", false)
+    check_march::<kernel::occupant::euler::Euler>("Euler", stands_at)
 );
 
 mod kernel_march_off_the_boundary {
     use super::*;
     negative_control!(
         brutus_kernel_march,
-        "Heggie × RK4 read at the period, not at the sync boundary where it stands, is not within 1e-8",
+        "a march read at the period, not at the landing where it stands, is not within 1e-8",
         expected = "from the convergence reference",
-        check_march::<DefaultOccupant>("Heggie × RK4", false)
+        check_march::<Yoshida4>("Yoshida-4", |t| t)
     );
 }
 

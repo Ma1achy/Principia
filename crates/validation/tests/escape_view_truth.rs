@@ -31,7 +31,7 @@ use engine::contract::sim_config::{
 };
 use engine::decode_dispatch::decode_only_with;
 use engine::field::{boundaries, heggie_params, latent, Field, Outcome};
-use engine::first_slice::{narrow, uniforms, Quad};
+use engine::first_slice::{narrow, uniforms, HeggieRk4, Quad};
 use kernel::chart::Latent;
 use kernel::chazy::{ma_stable, most_separated, others, Playhead};
 use kernel::decode::degenerate::Degenerate;
@@ -41,13 +41,14 @@ use kernel::detect::escape_rule::{Closure, DefaultRule, EscapeRule, Fewbody};
 use kernel::detect::t0::t0;
 use kernel::driver::advance::Cadence;
 use kernel::driver::cadence::WrapperCadence;
+use kernel::driver::march::march_rule;
 use kernel::driver::wrapper::{monitored, WrapperReal};
 use kernel::generated::links::Defaults;
 use kernel::occupant::rk4::Rk4;
 use kernel::occupant::{Geom, State};
 use kernel::payload::{
     sd_detail, sd_state, set_detail, set_state, SimStateBaseOf, STATE_BOUNDED, STATE_COLLISION,
-    STATE_ESCAPE, STATE_RUNNING, STATE_SIM_FAILED,
+    STATE_ESCAPE, STATE_RUNNING,
 };
 use kernel::regularisation::az::{AzReal, End, ExplicitTest};
 use kernel::regularisation::heggie::{march, HgConfig, HgParams};
@@ -142,31 +143,18 @@ fn cells(sim: &SimConfig, size: [usize; 2]) -> Vec<Cell> {
         .collect()
 }
 
-/// The field backend's march values for `sim`: the collision threshold, the horizon's sync boundary and Heggie's values.
-fn march_values(sim: &SimConfig) -> (CollisionRadius, u32, HgParams<f32>) {
+/// The field backend's march values for `sim`: the collision threshold and the horizon's landing.
+fn march_values(sim: &SimConfig) -> (CollisionRadius, u32) {
     let key = uniforms(sim.horizon.t).expect("the horizon dispatches");
-    let params = heggie_params();
-    (key.radius, boundaries(sim.horizon.t, &params), params)
+    (key.radius, boundaries(sim.horizon.t, &heggie_params()))
 }
 
-/// `sim_failed`'s detail for a march that ended at `s` (`engine::field`'s own).
-fn failed_detail<R: WrapperReal>(s: &State<R>) -> u32 {
-    let values = || s.r.iter().chain(s.p.iter()).flatten();
-    if values().any(|x| x.is_nan()) {
-        0
-    } else if values().any(|x| x.is_infinite()) {
-        1
-    } else {
-        2
-    }
-}
-
-/// `engine::field::outcome_stopping` under the escape rule `E`: the field backend's sample, its rule a parameter.
+/// `engine::field::outcome_stopping` under the escape rule `E`: the field backend's sample, its rule a parameter, as
+/// the kernel's one loop marches it.
 fn outcome_rule<E: EscapeRule<f32>>(
     c: &Cell,
     radius: CollisionRadius,
     k_target: u32,
-    params: &HgParams<f32>,
     stop_on_escape: bool,
 ) -> Outcome {
     let ic = &c.ic;
@@ -177,38 +165,19 @@ fn outcome_rule<E: EscapeRule<f32>>(
             detail: start.detail,
         };
     }
-    let mut cadence = WrapperCadence::<f32, E>::with_rule(&ic.m, &ic.r, &ic.p, radius)
-        .stopping_on_escape(stop_on_escape);
-    let state = State {
-        m: ic.m,
-        r: ic.r,
-        p: ic.p,
-    };
-    let out = march::<Rk4, f32, _, _>(&state, k_target, params, &mut cadence, &mut ExplicitTest);
-    let (code, detail) = match out.count.end {
-        End::NonFinite => (STATE_SIM_FAILED, failed_detail(&out.state)),
-        End::Exhausted => (STATE_RUNNING, 0),
-        End::Done | End::Marching if out.boundary >= k_target => (STATE_BOUNDED, 0),
-        End::Done | End::Marching => (STATE_RUNNING, 0),
-    };
-    let base = SimStateBaseOf::<f32> {
-        r: out.state.r,
-        p: out.state.p,
-        packed_a: set_detail(set_state(0, code), detail),
-        ..SimStateBaseOf::default()
-    };
-    let labelled = monitored(base, &cadence);
+    let grid = engine::field::default_grid(k_target);
+    let out = march_rule::<HeggieRk4, f32, E>(ic, &grid.values, radius, stop_on_escape, k_target);
     Outcome {
-        state: sd_state(labelled.packed_a),
-        detail: sd_detail(labelled.packed_a),
+        state: sd_state(out.packed_a),
+        detail: sd_detail(out.packed_a),
     }
 }
 
 /// The field of `cells` under the rule `E` and the stop option, on every core.
 fn field_rule<E: EscapeRule<f32>>(cells: &[Cell], sim: &SimConfig, stop: bool) -> Field {
-    let (radius, k, params) = march_values(sim);
+    let (radius, k) = march_values(sim);
     let outcomes = parallel(cells.len(), |i| {
-        Ok(outcome_rule::<E>(&cells[i], radius, k, &params, stop))
+        Ok(outcome_rule::<E>(&cells[i], radius, k, stop))
     })
     .expect("the field");
     Field {
@@ -559,18 +528,12 @@ const GUARD_CELLS: [usize; 3] = [160, 46, 188];
 fn check_replica<E: EscapeRule<f32>>() {
     let sim = capture_view();
     let all = cells(&sim, SIZE);
-    let (radius, k, params) = march_values(&sim);
+    let (radius, k) = march_values(&sim);
     for i in GUARD_CELLS {
         for stop in [false, true] {
-            let ours = outcome_rule::<E>(&all[i], radius, k, &params, stop);
-            let theirs = engine::field::outcome_stopping(
-                &all[i].ic,
-                all[i].degenerate,
-                radius,
-                k,
-                &params,
-                stop,
-            );
+            let ours = outcome_rule::<E>(&all[i], radius, k, stop);
+            let theirs =
+                engine::field::outcome_stopping(&all[i].ic, all[i].degenerate, radius, k, stop);
             assert_eq!(
                 ours, theirs,
                 "cell {i}, stop {stop}: the replica is not the field backend"
@@ -596,9 +559,9 @@ negative_control!(
 fn check_continued<E: EscapeRule<f32>>() {
     let sim = capture_view();
     let all = cells(&sim, SIZE);
-    let (radius, k, params) = march_values(&sim);
+    let (radius, k) = march_values(&sim);
     for i in GUARD_CELLS {
-        let field = engine::field::outcome(&all[i].ic, all[i].degenerate, radius, k, &params);
+        let field = engine::field::outcome(&all[i].ic, all[i].degenerate, radius, k);
         // Past the horizon by a few windows only: the guard reads the horizon, which does not depend on how far it goes.
         let run = continued::<f32, E>(&all[i].ic, radius, &params_at::<f32>(1.0), 0, HORIZON + 2.0);
         assert!(
@@ -1091,7 +1054,7 @@ fn e_rel(s: &State<f64>, b: usize) -> f64 {
 /// The continued runs of every cell, at f32 (the field's march) and f64 (the second column).
 fn runs_all(c: &[Cell]) -> (Vec<Run>, Vec<Run>) {
     let sim = capture_view();
-    let (radius, _, _) = march_values(&sim);
+    let (radius, _) = march_values(&sim);
     let (p32, p64) = (params_at::<f32>(1.0), params_at::<f64>(1.0));
     let r32 = parallel(c.len(), |i| {
         Ok(match t0(&c[i].ic, c[i].degenerate, &radius).state {
@@ -1349,10 +1312,10 @@ fn judge_labels(tally: &BTreeMap<Verdict, usize>) {
 fn relabelled_guards_scored() {
     let sim = capture_view();
     let all = cells(&sim, SIZE);
-    let (radius, k, params) = march_values(&sim);
+    let (radius, k) = march_values(&sim);
     let mut tally: BTreeMap<Verdict, usize> = BTreeMap::new();
     for i in GUARD_CELLS {
-        let o = outcome_rule::<DefaultRule<f32>>(&all[i], radius, k, &params, false);
+        let o = outcome_rule::<DefaultRule<f32>>(&all[i], radius, k, false);
         let run =
             continued::<f32, Fewbody<f32>>(&all[i].ic, radius, &params_at::<f32>(1.0), 0, T_TRUTH);
         assert!(
@@ -1423,7 +1386,7 @@ fn check_slot(
 ) {
     let sim = capture_view();
     let all = cells(&sim, SIZE);
-    let (radius, k, params) = march_values(&sim);
+    let (radius, k) = march_values(&sim);
     let p32 = params_at::<f32>(1.0);
     let at = |row: usize, col: usize| (SIZE[1] - 1 - row) * SIZE[0] + col;
     let mut late = 0;
@@ -1431,9 +1394,8 @@ fn check_slot(
     for &row in rows {
         for col in cols.clone() {
             let i = at(row, col);
-            let o = force.unwrap_or_else(|| {
-                outcome_rule::<DefaultRule<f32>>(&all[i], radius, k, &params, false)
-            });
+            let o = force
+                .unwrap_or_else(|| outcome_rule::<DefaultRule<f32>>(&all[i], radius, k, false));
             let run = continued::<f32, Fewbody<f32>>(&all[i].ic, radius, &p32, 0, T_TRUTH);
             let first = run.labels.iter().find(|(_, l)| l.is_some()).copied();
             let s = run.state_h;
@@ -1544,7 +1506,7 @@ fn run_outcome(run: &Run) -> Outcome {
 /// The pair `(i, mirror_index(i))` marched at `R` with `η` scaled by `eta_scale`, from the IC at that width.
 fn parting<R: Width>(a: &Ic<R>, b: &Ic<R>, eta_scale: f64, map: Mirror) -> Parting {
     let sim = capture_view();
-    let (radius, k_h, _) = march_values(&sim);
+    let (radius, k_h) = march_values(&sim);
     let p = params_at::<R>(eta_scale);
     let ra = continued::<R, Fewbody<R>>(a, radius, &p, k_h, HORIZON);
     let rb = continued::<R, Fewbody<R>>(b, radius, &p, k_h, HORIZON);

@@ -12,8 +12,8 @@
 //! ```
 //!
 //! The regulariser `G` and the stepper `S` are type parameters, never a runtime switch, so a module compiled for one
-//! pair holds that pair's code alone. The GPU survey marches on it (`crate::stage::survey`); the CPU field is still on
-//! the wrapper (`super::wrapper`).
+//! pair holds that pair's code alone. Every march but the FTLE's is on it: the GPU survey (`crate::stage::survey`), the
+//! CPU field, and the callers that record a path through [`march_watching`]'s per-step hook.
 //!
 //! **Chunks** ([`march_from`]): the loop starts at a landing from a [`Start`], fresh or resumed from what the last
 //! chunk stored, and returns the [`Mark`] the next chunk resumes from. Chunks cut at any landings are the uncut march,
@@ -46,18 +46,21 @@ use crate::decode::Ic;
 use crate::detect::collision::CollisionRadius;
 use crate::detect::escape_rule::{DefaultRule, EscapeRule};
 use crate::detect::label::{precedence, Events};
-use crate::driver::cadence::WrapperCadence;
+use crate::driver::cadence::{WordCadence, WrapperCadence};
 use crate::generated::constants::{DISPATCH_CHUNK_SUBSTEPS, DT_STEP};
+use crate::generated::links::LinkReal;
 use crate::occupant::{State, Stepper};
 use crate::payload::{
     bb_interval_capped, pack_times, sd_departed, sd_saturated, set_d_min_unset, set_dmin_pair,
     set_interval_capped, SimStateBaseOf, SD_DMIN_PAIR_SENTINEL,
 };
+use crate::real::IeeeBits;
 use crate::regularisation::budget::latch_exhausted;
 use crate::regularisation::interval::{Regulariser, StepWatch};
 use crate::regularisation::sync::{delta_sync, eta};
 use crate::regularisation::Composed;
 use crate::shape::{config_in_disc, shape};
+use crate::word::WordBuffer;
 
 /// The values the loop reads, constant across a dispatch.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -111,6 +114,24 @@ impl<R: WrapperReal> LoopUniforms<R> {
     pub fn defaults(w: &WrapperUniforms<R>) -> Self {
         Self::new(w, delta_sync::<R>(), eta::<R>())
     }
+
+    /// The loop on `w`'s macro-step grid: `Δ_sync`, `dt_step` and the tick all `w.dt_macro`, one block an interval, a
+    /// landing every macro-step to `w.horizon_steps`. A measurement of a stepper at a step other than the default's
+    /// marches here, its `none` steps then the macro-steps `w` names.
+    #[inline]
+    pub fn macro_steps(w: &WrapperUniforms<R>) -> Self {
+        LoopUniforms {
+            delta_sync: w.dt_macro,
+            eta: eta::<R>(),
+            dt_step: w.dt_macro,
+            blocks: 1,
+            tick: w.dt_macro,
+            landings: w.horizon_steps,
+            n_max: w.n_max,
+            thresholds: w.thresholds,
+            interval_cap: DISPATCH_CHUNK_SUBSTEPS,
+        }
+    }
 }
 
 /// A pair's two boxes, named from its composed occupant: [`Composed<S, G>`]'s regulariser and stepper.
@@ -123,6 +144,12 @@ pub trait Pair {
 
 impl<S: Stepper, G: Regulariser> Pair for Composed<S, G> {
     type Reg = G;
+    type Step = S;
+}
+
+/// A bare stepper is the `none` pair.
+impl<S: Stepper> Pair for S {
+    type Reg = crate::regularisation::NoRegularisation;
     type Step = S;
 }
 
@@ -141,13 +168,46 @@ impl<R: WrapperReal> StepWatch<R> for Closing<R> {
     /// A step's sample. A taken minimum's step is at least tick 1, so `closure_step ≠ 0` still reads "turned"
     /// (`super::closure`).
     #[inline]
-    fn step(&mut self, s: &State<R>, tick: u32) {
+    fn step(&mut self, s: &State<R>, tick: u32, _t: R) {
         let n = shape(s.r, s.m);
         let step = if tick > 1 { tick } else { 1 };
         self.closure = self
             .closure
             .sample(n, self.n_prev, self.n_0, step, delta_dep());
         self.n_prev = n;
+    }
+}
+
+/// The loop's per-step watchers: the closure registers, with or without a caller's.
+trait Watches<R>: StepWatch<R> {
+    fn closing(&self) -> &Closing<R>;
+}
+
+impl<R: WrapperReal> Watches<R> for Closing<R> {
+    #[inline]
+    fn closing(&self) -> &Closing<R> {
+        self
+    }
+}
+
+/// The closure registers and a caller's watcher, told each step in that order.
+struct Beside<'a, R, W> {
+    closing: Closing<R>,
+    extra: &'a mut W,
+}
+
+impl<R: WrapperReal, W: StepWatch<R>> StepWatch<R> for Beside<'_, R, W> {
+    #[inline]
+    fn step(&mut self, s: &State<R>, tick: u32, t: R) {
+        self.closing.step(s, tick, t);
+        self.extra.step(s, tick, t);
+    }
+}
+
+impl<R: WrapperReal, W: StepWatch<R>> Watches<R> for Beside<'_, R, W> {
+    #[inline]
+    fn closing(&self) -> &Closing<R> {
+        &self.closing
     }
 }
 
@@ -304,6 +364,38 @@ pub fn march<G: Regulariser, S: Stepper, R: WrapperReal, C: Cadence<R>, M: CoMar
     (out, cadence)
 }
 
+/// [`march`] with `watch` told every kept step's state, tick and physical time beside the loop's own watchers (per
+/// block under `none`, per accepted step under a regulariser): the dense path an orbit is drawn or played from.
+#[inline]
+#[allow(clippy::too_many_arguments)]
+pub fn march_watching<
+    G: Regulariser,
+    S: Stepper,
+    R: WrapperReal,
+    C: Cadence<R>,
+    M: CoMarch<R>,
+    W: StepWatch<R>,
+>(
+    ic: &Ic<R>,
+    u: &LoopUniforms<R>,
+    cadence: C,
+    co: &mut M,
+    carried: &mut Carried<R>,
+    end: u32,
+    work_bound: u32,
+    watch: &mut W,
+) -> (SimStateBaseOf<R>, C) {
+    *carried = Carried::unregistered();
+    let start = Start::fresh(ic);
+    let watching = Beside {
+        closing: start.closing,
+        extra: watch,
+    };
+    let (out, cadence, _) =
+        run::<G, S, R, C, M, _>(u, cadence, co, carried, start, watching, end, work_bound);
+    (out, cadence)
+}
+
 /// The loop from `start` to landing `end` (at most `u.landings`), stopping at the first landing past `work_bound`
 /// counted steps: [`march`]'s loop, from `t = 0` or from a chunk's landing, with the [`Mark`] the next chunk starts
 /// from. A march cut into chunks at any landings is the uncut march, bit for bit, where each chunk after the first
@@ -319,12 +411,28 @@ pub fn march_from<G: Regulariser, S: Stepper, R: WrapperReal, C: Cadence<R>, M: 
     end: u32,
     work_bound: u32,
 ) -> (SimStateBaseOf<R>, C, Mark<R>) {
+    let closing = start.closing;
+    run::<G, S, R, C, M, _>(u, cadence, co, carried, start, closing, end, work_bound)
+}
+
+/// [`march_from`]'s loop, `closing` the per-step watchers.
+#[inline]
+#[allow(clippy::too_many_arguments)]
+fn run<G: Regulariser, S: Stepper, R: WrapperReal, C: Cadence<R>, M: CoMarch<R>, W: Watches<R>>(
+    u: &LoopUniforms<R>,
+    cadence: C,
+    co: &mut M,
+    carried: &mut Carried<R>,
+    start: Start<R>,
+    mut closing: W,
+    end: u32,
+    work_bound: u32,
+) -> (SimStateBaseOf<R>, C, Mark<R>) {
     let ticks = Ticks::new(u.delta_sync, u.tick);
     let end = if end < u.landings { end } else { u.landings };
     let mut cadence = Recorder::new(cadence, &start.seen);
     let mut substep = start.substep;
     let n_0 = start.closing.n_0;
-    let mut closing = start.closing;
     let mut winding = start.winding;
     let mut diffusion = start.diffusion;
     let mut state = start.state;
@@ -396,7 +504,7 @@ pub fn march_from<G: Regulariser, S: Stepper, R: WrapperReal, C: Cadence<R>, M: 
             exhausted,
             capped,
             diffusion,
-            closure: closing.closure,
+            closure: closing.closing().closure,
             theta: winding.theta,
             code: winding.code,
             n_0,
@@ -483,6 +591,43 @@ fn finish<R: WrapperReal, C: Cadence<R>>(
 #[inline]
 pub fn interval_capped(budget_bits: u32) -> bool {
     bb_interval_capped(budget_bits)
+}
+
+/// The march of `ic` by the pair `P` under `u` to its horizon, `cadence` the caller's, owned and handed back
+/// ([`super::advance::Lent`] for a borrowed one): [`march`] from an unregistered carried state, no co-march, no work
+/// bound.
+#[inline]
+pub fn march_with<P: Pair, R: WrapperReal, C: Cadence<R>>(
+    ic: &Ic<R>,
+    u: &LoopUniforms<R>,
+    cadence: C,
+) -> (SimStateBaseOf<R>, C) {
+    let mut carried = Carried::unregistered();
+    march::<P::Reg, P::Step, R, C, ()>(ic, u, cadence, &mut (), &mut carried, u.landings, u32::MAX)
+}
+
+/// [`march_with`] with the word: `cadence` with crossing detection added at every step it follows
+/// ([`WordCadence`]), the sample's word at `index` in `words`, empty at the start; `last_symbol` mirrored from the
+/// word, then `cadence`'s own write ([`Cadence::finish`]).
+#[inline]
+pub fn march_word<P: Pair, R, C, B>(
+    ic: &Ic<R>,
+    u: &LoopUniforms<R>,
+    cadence: C,
+    index: usize,
+    words: B,
+) -> (SimStateBaseOf<R>, C, B)
+where
+    R: WrapperReal + LinkReal + IeeeBits,
+    C: Cadence<R>,
+    B: WordBuffer,
+{
+    let worded = WordCadence::new(cadence, &ic.r, index, words);
+    let (out, worded) = march_with::<P, R, _>(ic, u, worded);
+    let packed_a = worded.mirror_last_symbol(out.packed_a);
+    let (cadence, words) = worded.into_parts();
+    let out = cadence.finish(SimStateBaseOf { packed_a, ..out });
+    (out, cadence, words)
 }
 
 /// The march of `ic` by the pair `P` under `u` with the wrapper's own cadence at `radius` and the stop option, to

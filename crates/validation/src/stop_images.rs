@@ -59,10 +59,11 @@ use kernel::decode::{Degenerate, Ic};
 use kernel::detect::escape_rule::{DefaultRule, EnergyFloor, EscapeRule};
 use kernel::detect::label::Fired;
 use kernel::detect::t0::t0;
-use kernel::driver::advance::{Advance, Cadence};
+use kernel::driver::advance::{Cadence, Lent};
 use kernel::driver::cadence::WrapperCadence;
+use kernel::driver::march::{march_with, LoopUniforms, Pair};
 use kernel::driver::substep::Quantise;
-use kernel::driver::wrapper::{integrate_with, monitored};
+use kernel::driver::wrapper::monitored;
 use kernel::generated::links::Defaults;
 use kernel::occupant::{Geom, State};
 use kernel::payload::{
@@ -376,7 +377,8 @@ pub fn view_quad(view: &ViewSpec, n: usize) -> Quad<Latent<f32>> {
 
 /// The production cadence under the stop option, with escape no longer ending the march (the harness's march, the
 /// module's note): `done` reports only a collision or a failure, and every other hook is forwarded.
-/// It forwards only what [`harness`] needs (`finish`, `escape_final`, `resume` and `latched` keep their defaults), so it is no cadence for `integrate_word` or a resumed entry.
+/// It forwards only what [`harness`] needs (`finish`, `escape_final`, `resume` and `latched` keep their defaults), so it
+/// is no cadence for a word or a chunked march.
 pub struct PastLabel<E: EscapeRule<f64>>(pub WrapperCadence<f64, E>);
 
 impl<E: EscapeRule<f64>> Cadence<f64> for PastLabel<E> {
@@ -422,9 +424,9 @@ impl<E: EscapeRule<f64>> Cadence<f64> for PastLabel<E> {
 }
 
 /// The harness's march of `ic` (tagged `degenerate`) by the occupant `A` under `key` with the rule `E`: a start the
-/// dispatch-time label settles is production's; otherwise the wrapper's own loop under [`PastLabel`], then the
+/// dispatch-time label settles is production's; otherwise the one loop under [`PastLabel`], then the
 /// monitored fields of its cadence.
-pub fn harness<A: Advance, E: EscapeRule<f64>>(
+pub fn harness<A: Pair, E: EscapeRule<f64>>(
     ic: &Ic<f64>,
     degenerate: Option<Degenerate>,
     key: &MarchKey64,
@@ -436,7 +438,12 @@ pub fn harness<A: Advance, E: EscapeRule<f64>>(
         WrapperCadence::<f64, E>::with_rule(&ic.m, &ic.r, &ic.p, key.radius)
             .stopping_on_escape(true),
     );
-    let out = integrate_with::<A, f64, _>(ic, &key.loop_values, &mut cadence);
+    let out = march_with::<A, f64, _>(
+        ic,
+        &LoopUniforms::defaults(&key.loop_values),
+        Lent(&mut cadence),
+    )
+    .0;
     monitored(out, &cadence.0)
 }
 

@@ -1008,8 +1008,8 @@ mod proposal_conditions {
 /// The neutral band: a fresh sample renders neutral; a non-finite energy draws the hatch.
 mod neutral_band {
     use kernel::decode::{self, Ic, Latent};
-    use kernel::driver::advance::Advance;
     use kernel::driver::cadence::WrapperCadence;
+    use kernel::driver::march::Pair;
     use kernel::driver::monitor::Monitor;
     use kernel::driver::wrapper::WrapperReal;
     use kernel::generated::links::Defaults;
@@ -1434,7 +1434,7 @@ mod neutral_band {
     // ── Non-finite ────────────────────────────────────────────────────────────────────────────────────────────────────
 
     /// A failed run's stored marks, for the occupant `A` at `R` on `fixture`.
-    fn check_marked<A: Advance, R: WrapperReal>(what: &str, fixture: &Fixture, detail: u32)
+    fn check_marked<A: Pair, R: WrapperReal>(what: &str, fixture: &Fixture, detail: u32)
     where
         f64: AsR<R>,
     {
@@ -1481,7 +1481,7 @@ mod neutral_band {
         )
     }
 
-    fn check_every_occupant<A: Advance>(name: &str) {
+    fn check_every_occupant<A: Pair>(name: &str) {
         check_marked::<A, f32>(&format!("{name}, f32, coincident"), &coincident(), 2);
         check_marked::<A, f64>(&format!("{name}, f64, coincident"), &coincident(), 2);
         check_marked::<A, f32>(&format!("{name}, f32, L_z alone"), &lz_only(4e33), 2);

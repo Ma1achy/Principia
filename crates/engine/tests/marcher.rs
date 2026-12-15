@@ -10,12 +10,17 @@
 //! **The one march** (below `marcher_samples_are_the_cpus`). The criterion, written before the run: for every pair of
 //! the 16 (regularisation × stepper), every escape rule, with the stop-on-escape option on the default rule, with and
 //! without the word, a 3 × 3 field at horizon 8 hashes (FNV-1a over the outcomes and the three record buffers) to the
-//! value [`MAIN`] holds, taken from the CPU path before the march was resumable, and the same hash comes out
+//! value [`HELD`] holds, the one loop's records, and the same hash comes out
 //! - of the slots advanced whole, by a prime count, and by 1 step a call (on the default rule and word);
 //! - of lanes on the calling thread, on 1 worker and on 3;
 //! - of a batch cancelled part-way and advanced again to its end.
 //!
-//! No tolerance. **Controls:** a hash of `MAIN` with one bit flipped, and two slots swapped between calls, fail it.
+//! No tolerance. **Controls:** a hash of `HELD` with one bit flipped, and two slots swapped between calls, fail it.
+//!
+//! The held hashes move only where a stored field moves by design (the one march's guard 3): re-blessing them names the
+//! fields. Against the wrapper's march, the ticks, the closure registers, and under `none` Welford, `θ̃`, `saturated`
+//! and the escape registers moved; under Heggie and Aarseth–Zare × Yoshida-4 the samples whose interval hit the step
+//! cap (`budget_bits` bit 31) moved whole.
 
 use engine::contract::sim_config::{EscapeRule, Integrator, Regularisation, Stepper};
 use engine::contract::sim_config::{Horizon, SimConfig, Window};
@@ -97,202 +102,202 @@ negative_control!(
     )
 );
 
-/// The hash of every pair, rule, stop option and word at 3 × 3, horizon 8, from the CPU path as it was before the
-/// march was resumable: `(regularisation, stepper, rule, stop_on_escape, word, hash)`.
+/// The hash of every pair, rule, stop option and word at 3 × 3, horizon 8, from the one loop:
+/// `(regularisation, stepper, rule, stop_on_escape, word, hash)`.
 #[rustfmt::skip]
-const MAIN: [(&str, &str, &str, bool, bool, u64); 192] = [
-    ("None", "Kdk", "Fewbody", false, false, 0x52e4ad317b74bc29),
-    ("None", "Kdk", "Fewbody", false, true, 0x4abcaeaa733553a8),
-    ("None", "Kdk", "Closure", false, false, 0x0f83a31ebce12999),
-    ("None", "Kdk", "Closure", false, true, 0xa9c5ab50e10cbb4c),
-    ("None", "Kdk", "EnergyFloor", false, false, 0x75f0ef47bd5a3cf9),
-    ("None", "Kdk", "EnergyFloor", false, true, 0x5fd9df6826ae384c),
-    ("None", "Kdk", "DistanceFloor", false, false, 0x75f0ef47bd5a3cf9),
-    ("None", "Kdk", "DistanceFloor", false, true, 0x5fd9df6826ae384c),
-    ("None", "Kdk", "Chazy", false, false, 0x52e4ad317b74bc29),
-    ("None", "Kdk", "Chazy", false, true, 0x4abcaeaa733553a8),
-    ("None", "Kdk", "Fewbody", true, false, 0x52e4ad317b74bc29),
-    ("None", "Kdk", "Fewbody", true, true, 0x4abcaeaa733553a8),
-    ("None", "Yoshida4", "Fewbody", false, false, 0xe27890ed0abe6494),
-    ("None", "Yoshida4", "Fewbody", false, true, 0xdd02def01149aa5b),
-    ("None", "Yoshida4", "Closure", false, false, 0xc28465c6d002aefc),
-    ("None", "Yoshida4", "Closure", false, true, 0xf2206c7736b993eb),
-    ("None", "Yoshida4", "EnergyFloor", false, false, 0x255cc67f4e4fcbfb),
-    ("None", "Yoshida4", "EnergyFloor", false, true, 0x1c4cc5addffbf708),
-    ("None", "Yoshida4", "DistanceFloor", false, false, 0x255cc67f4e4fcbfb),
-    ("None", "Yoshida4", "DistanceFloor", false, true, 0x1c4cc5addffbf708),
-    ("None", "Yoshida4", "Chazy", false, false, 0xe27890ed0abe6494),
-    ("None", "Yoshida4", "Chazy", false, true, 0xdd02def01149aa5b),
-    ("None", "Yoshida4", "Fewbody", true, false, 0xe27890ed0abe6494),
-    ("None", "Yoshida4", "Fewbody", true, true, 0xdd02def01149aa5b),
-    ("None", "Yoshida6", "Fewbody", false, false, 0x527d844b082718f3),
-    ("None", "Yoshida6", "Fewbody", false, true, 0xd917b534b5acc8f5),
-    ("None", "Yoshida6", "Closure", false, false, 0x0b220143501f8fbd),
-    ("None", "Yoshida6", "Closure", false, true, 0xc9e765aa2175424b),
-    ("None", "Yoshida6", "EnergyFloor", false, false, 0x8c6af5d4061266dc),
-    ("None", "Yoshida6", "EnergyFloor", false, true, 0x6976d43945d6713e),
-    ("None", "Yoshida6", "DistanceFloor", false, false, 0x8c6af5d4061266dc),
-    ("None", "Yoshida6", "DistanceFloor", false, true, 0x6976d43945d6713e),
-    ("None", "Yoshida6", "Chazy", false, false, 0x527d844b082718f3),
-    ("None", "Yoshida6", "Chazy", false, true, 0xd917b534b5acc8f5),
-    ("None", "Yoshida6", "Fewbody", true, false, 0x527d844b082718f3),
-    ("None", "Yoshida6", "Fewbody", true, true, 0xd917b534b5acc8f5),
-    ("None", "Rk4", "Fewbody", false, false, 0x2e1452f885bd4ea5),
-    ("None", "Rk4", "Fewbody", false, true, 0x263ae7999c6f3423),
-    ("None", "Rk4", "Closure", false, false, 0xb932f7b585c2ecf8),
-    ("None", "Rk4", "Closure", false, true, 0xfde4267d9f561272),
-    ("None", "Rk4", "EnergyFloor", false, false, 0xf1600cac1a7272c2),
-    ("None", "Rk4", "EnergyFloor", false, true, 0xbffffa7b0765e6bc),
-    ("None", "Rk4", "DistanceFloor", false, false, 0xf1600cac1a7272c2),
-    ("None", "Rk4", "DistanceFloor", false, true, 0xbffffa7b0765e6bc),
-    ("None", "Rk4", "Chazy", false, false, 0x2e1452f885bd4ea5),
-    ("None", "Rk4", "Chazy", false, true, 0x263ae7999c6f3423),
-    ("None", "Rk4", "Fewbody", true, false, 0x2e1452f885bd4ea5),
-    ("None", "Rk4", "Fewbody", true, true, 0x263ae7999c6f3423),
-    ("AarsethZare", "Kdk", "Fewbody", false, false, 0x956c625c3b8b6a21),
-    ("AarsethZare", "Kdk", "Fewbody", false, true, 0x7b7b37a7a2b04fcb),
-    ("AarsethZare", "Kdk", "Closure", false, false, 0x956c625c3b8b6a21),
-    ("AarsethZare", "Kdk", "Closure", false, true, 0x7b7b37a7a2b04fcb),
-    ("AarsethZare", "Kdk", "EnergyFloor", false, false, 0x956c625c3b8b6a21),
-    ("AarsethZare", "Kdk", "EnergyFloor", false, true, 0x7b7b37a7a2b04fcb),
-    ("AarsethZare", "Kdk", "DistanceFloor", false, false, 0x956c625c3b8b6a21),
-    ("AarsethZare", "Kdk", "DistanceFloor", false, true, 0x7b7b37a7a2b04fcb),
-    ("AarsethZare", "Kdk", "Chazy", false, false, 0x956c625c3b8b6a21),
-    ("AarsethZare", "Kdk", "Chazy", false, true, 0x7b7b37a7a2b04fcb),
-    ("AarsethZare", "Kdk", "Fewbody", true, false, 0x956c625c3b8b6a21),
-    ("AarsethZare", "Kdk", "Fewbody", true, true, 0x7b7b37a7a2b04fcb),
-    ("AarsethZare", "Yoshida4", "Fewbody", false, false, 0xce07e0a8c6cea276),
-    ("AarsethZare", "Yoshida4", "Fewbody", false, true, 0x0c1a40de0123867d),
-    ("AarsethZare", "Yoshida4", "Closure", false, false, 0xce07e0a8c6cea276),
-    ("AarsethZare", "Yoshida4", "Closure", false, true, 0x0c1a40de0123867d),
-    ("AarsethZare", "Yoshida4", "EnergyFloor", false, false, 0xce07e0a8c6cea276),
-    ("AarsethZare", "Yoshida4", "EnergyFloor", false, true, 0x0c1a40de0123867d),
-    ("AarsethZare", "Yoshida4", "DistanceFloor", false, false, 0xce07e0a8c6cea276),
-    ("AarsethZare", "Yoshida4", "DistanceFloor", false, true, 0x0c1a40de0123867d),
-    ("AarsethZare", "Yoshida4", "Chazy", false, false, 0xce07e0a8c6cea276),
-    ("AarsethZare", "Yoshida4", "Chazy", false, true, 0x0c1a40de0123867d),
-    ("AarsethZare", "Yoshida4", "Fewbody", true, false, 0xce07e0a8c6cea276),
-    ("AarsethZare", "Yoshida4", "Fewbody", true, true, 0x0c1a40de0123867d),
-    ("AarsethZare", "Yoshida6", "Fewbody", false, false, 0xc18361d89fd43d19),
-    ("AarsethZare", "Yoshida6", "Fewbody", false, true, 0xde5e9d62aeb3d2f7),
-    ("AarsethZare", "Yoshida6", "Closure", false, false, 0xc18361d89fd43d19),
-    ("AarsethZare", "Yoshida6", "Closure", false, true, 0xde5e9d62aeb3d2f7),
-    ("AarsethZare", "Yoshida6", "EnergyFloor", false, false, 0xc18361d89fd43d19),
-    ("AarsethZare", "Yoshida6", "EnergyFloor", false, true, 0xde5e9d62aeb3d2f7),
-    ("AarsethZare", "Yoshida6", "DistanceFloor", false, false, 0xc18361d89fd43d19),
-    ("AarsethZare", "Yoshida6", "DistanceFloor", false, true, 0xde5e9d62aeb3d2f7),
-    ("AarsethZare", "Yoshida6", "Chazy", false, false, 0xc18361d89fd43d19),
-    ("AarsethZare", "Yoshida6", "Chazy", false, true, 0xde5e9d62aeb3d2f7),
-    ("AarsethZare", "Yoshida6", "Fewbody", true, false, 0xc18361d89fd43d19),
-    ("AarsethZare", "Yoshida6", "Fewbody", true, true, 0xde5e9d62aeb3d2f7),
-    ("AarsethZare", "Rk4", "Fewbody", false, false, 0x5240c91b1372d5de),
-    ("AarsethZare", "Rk4", "Fewbody", false, true, 0xb8e13349e03027b8),
-    ("AarsethZare", "Rk4", "Closure", false, false, 0x5240c91b1372d5de),
-    ("AarsethZare", "Rk4", "Closure", false, true, 0xb8e13349e03027b8),
-    ("AarsethZare", "Rk4", "EnergyFloor", false, false, 0x5240c91b1372d5de),
-    ("AarsethZare", "Rk4", "EnergyFloor", false, true, 0xb8e13349e03027b8),
-    ("AarsethZare", "Rk4", "DistanceFloor", false, false, 0x5240c91b1372d5de),
-    ("AarsethZare", "Rk4", "DistanceFloor", false, true, 0xb8e13349e03027b8),
-    ("AarsethZare", "Rk4", "Chazy", false, false, 0x5240c91b1372d5de),
-    ("AarsethZare", "Rk4", "Chazy", false, true, 0xb8e13349e03027b8),
-    ("AarsethZare", "Rk4", "Fewbody", true, false, 0x5240c91b1372d5de),
-    ("AarsethZare", "Rk4", "Fewbody", true, true, 0xb8e13349e03027b8),
-    ("Heggie", "Kdk", "Fewbody", false, false, 0x9ca0de4c9e878f13),
-    ("Heggie", "Kdk", "Fewbody", false, true, 0x9fecbd8aa527715d),
-    ("Heggie", "Kdk", "Closure", false, false, 0x9ca0de4c9e878f13),
-    ("Heggie", "Kdk", "Closure", false, true, 0x9fecbd8aa527715d),
-    ("Heggie", "Kdk", "EnergyFloor", false, false, 0x9ca0de4c9e878f13),
-    ("Heggie", "Kdk", "EnergyFloor", false, true, 0x9fecbd8aa527715d),
-    ("Heggie", "Kdk", "DistanceFloor", false, false, 0x9ca0de4c9e878f13),
-    ("Heggie", "Kdk", "DistanceFloor", false, true, 0x9fecbd8aa527715d),
-    ("Heggie", "Kdk", "Chazy", false, false, 0x9ca0de4c9e878f13),
-    ("Heggie", "Kdk", "Chazy", false, true, 0x9fecbd8aa527715d),
-    ("Heggie", "Kdk", "Fewbody", true, false, 0x9ca0de4c9e878f13),
-    ("Heggie", "Kdk", "Fewbody", true, true, 0x9fecbd8aa527715d),
-    ("Heggie", "Yoshida4", "Fewbody", false, false, 0xf9eb244e12198fce),
-    ("Heggie", "Yoshida4", "Fewbody", false, true, 0x7ed0297dedac90a4),
-    ("Heggie", "Yoshida4", "Closure", false, false, 0xf9eb244e12198fce),
-    ("Heggie", "Yoshida4", "Closure", false, true, 0x7ed0297dedac90a4),
-    ("Heggie", "Yoshida4", "EnergyFloor", false, false, 0xf9eb244e12198fce),
-    ("Heggie", "Yoshida4", "EnergyFloor", false, true, 0x7ed0297dedac90a4),
-    ("Heggie", "Yoshida4", "DistanceFloor", false, false, 0xf9eb244e12198fce),
-    ("Heggie", "Yoshida4", "DistanceFloor", false, true, 0x7ed0297dedac90a4),
-    ("Heggie", "Yoshida4", "Chazy", false, false, 0xf9eb244e12198fce),
-    ("Heggie", "Yoshida4", "Chazy", false, true, 0x7ed0297dedac90a4),
-    ("Heggie", "Yoshida4", "Fewbody", true, false, 0xf9eb244e12198fce),
-    ("Heggie", "Yoshida4", "Fewbody", true, true, 0x7ed0297dedac90a4),
-    ("Heggie", "Yoshida6", "Fewbody", false, false, 0x320b70d6378b03a4),
-    ("Heggie", "Yoshida6", "Fewbody", false, true, 0x0ac5b2b6f4b8937d),
-    ("Heggie", "Yoshida6", "Closure", false, false, 0x320b70d6378b03a4),
-    ("Heggie", "Yoshida6", "Closure", false, true, 0x0ac5b2b6f4b8937d),
-    ("Heggie", "Yoshida6", "EnergyFloor", false, false, 0x320b70d6378b03a4),
-    ("Heggie", "Yoshida6", "EnergyFloor", false, true, 0x0ac5b2b6f4b8937d),
-    ("Heggie", "Yoshida6", "DistanceFloor", false, false, 0x320b70d6378b03a4),
-    ("Heggie", "Yoshida6", "DistanceFloor", false, true, 0x0ac5b2b6f4b8937d),
-    ("Heggie", "Yoshida6", "Chazy", false, false, 0x320b70d6378b03a4),
-    ("Heggie", "Yoshida6", "Chazy", false, true, 0x0ac5b2b6f4b8937d),
-    ("Heggie", "Yoshida6", "Fewbody", true, false, 0x320b70d6378b03a4),
-    ("Heggie", "Yoshida6", "Fewbody", true, true, 0x0ac5b2b6f4b8937d),
-    ("Heggie", "Rk4", "Fewbody", false, false, 0x9af40558e891b067),
-    ("Heggie", "Rk4", "Fewbody", false, true, 0x6535a5167ef1df91),
-    ("Heggie", "Rk4", "Closure", false, false, 0x9af40558e891b067),
-    ("Heggie", "Rk4", "Closure", false, true, 0x6535a5167ef1df91),
-    ("Heggie", "Rk4", "EnergyFloor", false, false, 0x9af40558e891b067),
-    ("Heggie", "Rk4", "EnergyFloor", false, true, 0x6535a5167ef1df91),
-    ("Heggie", "Rk4", "DistanceFloor", false, false, 0x9af40558e891b067),
-    ("Heggie", "Rk4", "DistanceFloor", false, true, 0x6535a5167ef1df91),
-    ("Heggie", "Rk4", "Chazy", false, false, 0x9af40558e891b067),
-    ("Heggie", "Rk4", "Chazy", false, true, 0x6535a5167ef1df91),
-    ("Heggie", "Rk4", "Fewbody", true, false, 0x9af40558e891b067),
-    ("Heggie", "Rk4", "Fewbody", true, true, 0x6535a5167ef1df91),
-    ("LogH", "Kdk", "Fewbody", false, false, 0x4eb4f4b3f52576f1),
-    ("LogH", "Kdk", "Fewbody", false, true, 0x9649c7a07b341697),
-    ("LogH", "Kdk", "Closure", false, false, 0x4eb4f4b3f52576f1),
-    ("LogH", "Kdk", "Closure", false, true, 0x9649c7a07b341697),
-    ("LogH", "Kdk", "EnergyFloor", false, false, 0x4eb4f4b3f52576f1),
-    ("LogH", "Kdk", "EnergyFloor", false, true, 0x9649c7a07b341697),
-    ("LogH", "Kdk", "DistanceFloor", false, false, 0x4eb4f4b3f52576f1),
-    ("LogH", "Kdk", "DistanceFloor", false, true, 0x9649c7a07b341697),
-    ("LogH", "Kdk", "Chazy", false, false, 0x4eb4f4b3f52576f1),
-    ("LogH", "Kdk", "Chazy", false, true, 0x9649c7a07b341697),
-    ("LogH", "Kdk", "Fewbody", true, false, 0x4eb4f4b3f52576f1),
-    ("LogH", "Kdk", "Fewbody", true, true, 0x9649c7a07b341697),
-    ("LogH", "Yoshida4", "Fewbody", false, false, 0x9fac2afbb4161272),
-    ("LogH", "Yoshida4", "Fewbody", false, true, 0x23022b85b2c200b0),
-    ("LogH", "Yoshida4", "Closure", false, false, 0x9fac2afbb4161272),
-    ("LogH", "Yoshida4", "Closure", false, true, 0x23022b85b2c200b0),
-    ("LogH", "Yoshida4", "EnergyFloor", false, false, 0x9fac2afbb4161272),
-    ("LogH", "Yoshida4", "EnergyFloor", false, true, 0x23022b85b2c200b0),
-    ("LogH", "Yoshida4", "DistanceFloor", false, false, 0x9fac2afbb4161272),
-    ("LogH", "Yoshida4", "DistanceFloor", false, true, 0x23022b85b2c200b0),
-    ("LogH", "Yoshida4", "Chazy", false, false, 0x9fac2afbb4161272),
-    ("LogH", "Yoshida4", "Chazy", false, true, 0x23022b85b2c200b0),
-    ("LogH", "Yoshida4", "Fewbody", true, false, 0x9fac2afbb4161272),
-    ("LogH", "Yoshida4", "Fewbody", true, true, 0x23022b85b2c200b0),
-    ("LogH", "Yoshida6", "Fewbody", false, false, 0x0ac6371ab84f8a74),
-    ("LogH", "Yoshida6", "Fewbody", false, true, 0x259389acc1aa4c6a),
-    ("LogH", "Yoshida6", "Closure", false, false, 0x0ac6371ab84f8a74),
-    ("LogH", "Yoshida6", "Closure", false, true, 0x259389acc1aa4c6a),
-    ("LogH", "Yoshida6", "EnergyFloor", false, false, 0x0ac6371ab84f8a74),
-    ("LogH", "Yoshida6", "EnergyFloor", false, true, 0x259389acc1aa4c6a),
-    ("LogH", "Yoshida6", "DistanceFloor", false, false, 0x0ac6371ab84f8a74),
-    ("LogH", "Yoshida6", "DistanceFloor", false, true, 0x259389acc1aa4c6a),
-    ("LogH", "Yoshida6", "Chazy", false, false, 0x0ac6371ab84f8a74),
-    ("LogH", "Yoshida6", "Chazy", false, true, 0x259389acc1aa4c6a),
-    ("LogH", "Yoshida6", "Fewbody", true, false, 0x0ac6371ab84f8a74),
-    ("LogH", "Yoshida6", "Fewbody", true, true, 0x259389acc1aa4c6a),
-    ("LogH", "Rk4", "Fewbody", false, false, 0x64834d0d6a979142),
-    ("LogH", "Rk4", "Fewbody", false, true, 0xb634f3d62f22266c),
-    ("LogH", "Rk4", "Closure", false, false, 0x64834d0d6a979142),
-    ("LogH", "Rk4", "Closure", false, true, 0xb634f3d62f22266c),
-    ("LogH", "Rk4", "EnergyFloor", false, false, 0x64834d0d6a979142),
-    ("LogH", "Rk4", "EnergyFloor", false, true, 0xb634f3d62f22266c),
-    ("LogH", "Rk4", "DistanceFloor", false, false, 0x64834d0d6a979142),
-    ("LogH", "Rk4", "DistanceFloor", false, true, 0xb634f3d62f22266c),
-    ("LogH", "Rk4", "Chazy", false, false, 0x64834d0d6a979142),
-    ("LogH", "Rk4", "Chazy", false, true, 0xb634f3d62f22266c),
-    ("LogH", "Rk4", "Fewbody", true, false, 0x64834d0d6a979142),
-    ("LogH", "Rk4", "Fewbody", true, true, 0xb634f3d62f22266c),
+const HELD: [(&str, &str, &str, bool, bool, u64); 192] = [
+    ("None", "Kdk", "Fewbody", false, false, 0xd3a8edcb9a21496d),
+    ("None", "Kdk", "Fewbody", false, true, 0x834ad1a87ac40fd4),
+    ("None", "Kdk", "Closure", false, false, 0xf4c85255858a10f1),
+    ("None", "Kdk", "Closure", false, true, 0xc013958d52181544),
+    ("None", "Kdk", "EnergyFloor", false, false, 0x95580808f556f611),
+    ("None", "Kdk", "EnergyFloor", false, true, 0x74be5e3a7a671134),
+    ("None", "Kdk", "DistanceFloor", false, false, 0x95580808f556f611),
+    ("None", "Kdk", "DistanceFloor", false, true, 0x74be5e3a7a671134),
+    ("None", "Kdk", "Chazy", false, false, 0xd3a8edcb9a21496d),
+    ("None", "Kdk", "Chazy", false, true, 0x834ad1a87ac40fd4),
+    ("None", "Kdk", "Fewbody", true, false, 0xd3a8edcb9a21496d),
+    ("None", "Kdk", "Fewbody", true, true, 0x834ad1a87ac40fd4),
+    ("None", "Yoshida4", "Fewbody", false, false, 0xea946fbfdc122de4),
+    ("None", "Yoshida4", "Fewbody", false, true, 0x931c7d50ddf7ffb3),
+    ("None", "Yoshida4", "Closure", false, false, 0xdaf4bc45b086767c),
+    ("None", "Yoshida4", "Closure", false, true, 0x23618303f5f6b003),
+    ("None", "Yoshida4", "EnergyFloor", false, false, 0x5492c4eb2ab699cf),
+    ("None", "Yoshida4", "EnergyFloor", false, true, 0x0a6387b055cd10cc),
+    ("None", "Yoshida4", "DistanceFloor", false, false, 0x5492c4eb2ab699cf),
+    ("None", "Yoshida4", "DistanceFloor", false, true, 0x0a6387b055cd10cc),
+    ("None", "Yoshida4", "Chazy", false, false, 0xea946fbfdc122de4),
+    ("None", "Yoshida4", "Chazy", false, true, 0x931c7d50ddf7ffb3),
+    ("None", "Yoshida4", "Fewbody", true, false, 0xea946fbfdc122de4),
+    ("None", "Yoshida4", "Fewbody", true, true, 0x931c7d50ddf7ffb3),
+    ("None", "Yoshida6", "Fewbody", false, false, 0xac27930b7551976b),
+    ("None", "Yoshida6", "Fewbody", false, true, 0x1a3ca61de9316d41),
+    ("None", "Yoshida6", "Closure", false, false, 0x2566c8977bcc979d),
+    ("None", "Yoshida6", "Closure", false, true, 0xd5e0a6c15b793707),
+    ("None", "Yoshida6", "EnergyFloor", false, false, 0xc3a17ab297b02bf0),
+    ("None", "Yoshida6", "EnergyFloor", false, true, 0xc17d8bb26a96d7a6),
+    ("None", "Yoshida6", "DistanceFloor", false, false, 0xc3a17ab297b02bf0),
+    ("None", "Yoshida6", "DistanceFloor", false, true, 0xc17d8bb26a96d7a6),
+    ("None", "Yoshida6", "Chazy", false, false, 0xac27930b7551976b),
+    ("None", "Yoshida6", "Chazy", false, true, 0x1a3ca61de9316d41),
+    ("None", "Yoshida6", "Fewbody", true, false, 0xac27930b7551976b),
+    ("None", "Yoshida6", "Fewbody", true, true, 0x1a3ca61de9316d41),
+    ("None", "Rk4", "Fewbody", false, false, 0x5c0d310f60844b91),
+    ("None", "Rk4", "Fewbody", false, true, 0x83edc0c590ec0123),
+    ("None", "Rk4", "Closure", false, false, 0x3ef7da794bf51e28),
+    ("None", "Rk4", "Closure", false, true, 0x12cf471fb3063686),
+    ("None", "Rk4", "EnergyFloor", false, false, 0xeb20003b98b5a63e),
+    ("None", "Rk4", "EnergyFloor", false, true, 0x4a4a47c1429fef3c),
+    ("None", "Rk4", "DistanceFloor", false, false, 0xeb20003b98b5a63e),
+    ("None", "Rk4", "DistanceFloor", false, true, 0x4a4a47c1429fef3c),
+    ("None", "Rk4", "Chazy", false, false, 0x5c0d310f60844b91),
+    ("None", "Rk4", "Chazy", false, true, 0x83edc0c590ec0123),
+    ("None", "Rk4", "Fewbody", true, false, 0x5c0d310f60844b91),
+    ("None", "Rk4", "Fewbody", true, true, 0x83edc0c590ec0123),
+    ("AarsethZare", "Kdk", "Fewbody", false, false, 0xf0842c3eeecdcac9),
+    ("AarsethZare", "Kdk", "Fewbody", false, true, 0xcb5bfc346da670af),
+    ("AarsethZare", "Kdk", "Closure", false, false, 0xf0842c3eeecdcac9),
+    ("AarsethZare", "Kdk", "Closure", false, true, 0xcb5bfc346da670af),
+    ("AarsethZare", "Kdk", "EnergyFloor", false, false, 0xf0842c3eeecdcac9),
+    ("AarsethZare", "Kdk", "EnergyFloor", false, true, 0xcb5bfc346da670af),
+    ("AarsethZare", "Kdk", "DistanceFloor", false, false, 0xf0842c3eeecdcac9),
+    ("AarsethZare", "Kdk", "DistanceFloor", false, true, 0xcb5bfc346da670af),
+    ("AarsethZare", "Kdk", "Chazy", false, false, 0xf0842c3eeecdcac9),
+    ("AarsethZare", "Kdk", "Chazy", false, true, 0xcb5bfc346da670af),
+    ("AarsethZare", "Kdk", "Fewbody", true, false, 0xf0842c3eeecdcac9),
+    ("AarsethZare", "Kdk", "Fewbody", true, true, 0xcb5bfc346da670af),
+    ("AarsethZare", "Yoshida4", "Fewbody", false, false, 0xaf85f368827fdeb4),
+    ("AarsethZare", "Yoshida4", "Fewbody", false, true, 0x4ceb140b342989b6),
+    ("AarsethZare", "Yoshida4", "Closure", false, false, 0xaf85f368827fdeb4),
+    ("AarsethZare", "Yoshida4", "Closure", false, true, 0x4ceb140b342989b6),
+    ("AarsethZare", "Yoshida4", "EnergyFloor", false, false, 0xaf85f368827fdeb4),
+    ("AarsethZare", "Yoshida4", "EnergyFloor", false, true, 0x4ceb140b342989b6),
+    ("AarsethZare", "Yoshida4", "DistanceFloor", false, false, 0xaf85f368827fdeb4),
+    ("AarsethZare", "Yoshida4", "DistanceFloor", false, true, 0x4ceb140b342989b6),
+    ("AarsethZare", "Yoshida4", "Chazy", false, false, 0xaf85f368827fdeb4),
+    ("AarsethZare", "Yoshida4", "Chazy", false, true, 0x4ceb140b342989b6),
+    ("AarsethZare", "Yoshida4", "Fewbody", true, false, 0xaf85f368827fdeb4),
+    ("AarsethZare", "Yoshida4", "Fewbody", true, true, 0x4ceb140b342989b6),
+    ("AarsethZare", "Yoshida6", "Fewbody", false, false, 0x93e6e3e7595ef35b),
+    ("AarsethZare", "Yoshida6", "Fewbody", false, true, 0x4f83e25653f7ad9d),
+    ("AarsethZare", "Yoshida6", "Closure", false, false, 0x93e6e3e7595ef35b),
+    ("AarsethZare", "Yoshida6", "Closure", false, true, 0x4f83e25653f7ad9d),
+    ("AarsethZare", "Yoshida6", "EnergyFloor", false, false, 0x93e6e3e7595ef35b),
+    ("AarsethZare", "Yoshida6", "EnergyFloor", false, true, 0x4f83e25653f7ad9d),
+    ("AarsethZare", "Yoshida6", "DistanceFloor", false, false, 0x93e6e3e7595ef35b),
+    ("AarsethZare", "Yoshida6", "DistanceFloor", false, true, 0x4f83e25653f7ad9d),
+    ("AarsethZare", "Yoshida6", "Chazy", false, false, 0x93e6e3e7595ef35b),
+    ("AarsethZare", "Yoshida6", "Chazy", false, true, 0x4f83e25653f7ad9d),
+    ("AarsethZare", "Yoshida6", "Fewbody", true, false, 0x93e6e3e7595ef35b),
+    ("AarsethZare", "Yoshida6", "Fewbody", true, true, 0x4f83e25653f7ad9d),
+    ("AarsethZare", "Rk4", "Fewbody", false, false, 0x65c6b4c9ab8941c8),
+    ("AarsethZare", "Rk4", "Fewbody", false, true, 0x98e1b3f6a6d025ca),
+    ("AarsethZare", "Rk4", "Closure", false, false, 0x65c6b4c9ab8941c8),
+    ("AarsethZare", "Rk4", "Closure", false, true, 0x98e1b3f6a6d025ca),
+    ("AarsethZare", "Rk4", "EnergyFloor", false, false, 0x65c6b4c9ab8941c8),
+    ("AarsethZare", "Rk4", "EnergyFloor", false, true, 0x98e1b3f6a6d025ca),
+    ("AarsethZare", "Rk4", "DistanceFloor", false, false, 0x65c6b4c9ab8941c8),
+    ("AarsethZare", "Rk4", "DistanceFloor", false, true, 0x98e1b3f6a6d025ca),
+    ("AarsethZare", "Rk4", "Chazy", false, false, 0x65c6b4c9ab8941c8),
+    ("AarsethZare", "Rk4", "Chazy", false, true, 0x98e1b3f6a6d025ca),
+    ("AarsethZare", "Rk4", "Fewbody", true, false, 0x65c6b4c9ab8941c8),
+    ("AarsethZare", "Rk4", "Fewbody", true, true, 0x98e1b3f6a6d025ca),
+    ("Heggie", "Kdk", "Fewbody", false, false, 0x35969ef428572dfd),
+    ("Heggie", "Kdk", "Fewbody", false, true, 0xb1499d61dcfb544b),
+    ("Heggie", "Kdk", "Closure", false, false, 0x35969ef428572dfd),
+    ("Heggie", "Kdk", "Closure", false, true, 0xb1499d61dcfb544b),
+    ("Heggie", "Kdk", "EnergyFloor", false, false, 0x35969ef428572dfd),
+    ("Heggie", "Kdk", "EnergyFloor", false, true, 0xb1499d61dcfb544b),
+    ("Heggie", "Kdk", "DistanceFloor", false, false, 0x35969ef428572dfd),
+    ("Heggie", "Kdk", "DistanceFloor", false, true, 0xb1499d61dcfb544b),
+    ("Heggie", "Kdk", "Chazy", false, false, 0x35969ef428572dfd),
+    ("Heggie", "Kdk", "Chazy", false, true, 0xb1499d61dcfb544b),
+    ("Heggie", "Kdk", "Fewbody", true, false, 0x35969ef428572dfd),
+    ("Heggie", "Kdk", "Fewbody", true, true, 0xb1499d61dcfb544b),
+    ("Heggie", "Yoshida4", "Fewbody", false, false, 0x7ceb357d4a52678b),
+    ("Heggie", "Yoshida4", "Fewbody", false, true, 0x0d342f3026a3fe3a),
+    ("Heggie", "Yoshida4", "Closure", false, false, 0x7ceb357d4a52678b),
+    ("Heggie", "Yoshida4", "Closure", false, true, 0x0d342f3026a3fe3a),
+    ("Heggie", "Yoshida4", "EnergyFloor", false, false, 0x7ceb357d4a52678b),
+    ("Heggie", "Yoshida4", "EnergyFloor", false, true, 0x0d342f3026a3fe3a),
+    ("Heggie", "Yoshida4", "DistanceFloor", false, false, 0x7ceb357d4a52678b),
+    ("Heggie", "Yoshida4", "DistanceFloor", false, true, 0x0d342f3026a3fe3a),
+    ("Heggie", "Yoshida4", "Chazy", false, false, 0x7ceb357d4a52678b),
+    ("Heggie", "Yoshida4", "Chazy", false, true, 0x0d342f3026a3fe3a),
+    ("Heggie", "Yoshida4", "Fewbody", true, false, 0x7ceb357d4a52678b),
+    ("Heggie", "Yoshida4", "Fewbody", true, true, 0x0d342f3026a3fe3a),
+    ("Heggie", "Yoshida6", "Fewbody", false, false, 0x1422773754cba37a),
+    ("Heggie", "Yoshida6", "Fewbody", false, true, 0xc551bd659cec6e27),
+    ("Heggie", "Yoshida6", "Closure", false, false, 0x1422773754cba37a),
+    ("Heggie", "Yoshida6", "Closure", false, true, 0xc551bd659cec6e27),
+    ("Heggie", "Yoshida6", "EnergyFloor", false, false, 0x1422773754cba37a),
+    ("Heggie", "Yoshida6", "EnergyFloor", false, true, 0xc551bd659cec6e27),
+    ("Heggie", "Yoshida6", "DistanceFloor", false, false, 0x1422773754cba37a),
+    ("Heggie", "Yoshida6", "DistanceFloor", false, true, 0xc551bd659cec6e27),
+    ("Heggie", "Yoshida6", "Chazy", false, false, 0x1422773754cba37a),
+    ("Heggie", "Yoshida6", "Chazy", false, true, 0xc551bd659cec6e27),
+    ("Heggie", "Yoshida6", "Fewbody", true, false, 0x1422773754cba37a),
+    ("Heggie", "Yoshida6", "Fewbody", true, true, 0xc551bd659cec6e27),
+    ("Heggie", "Rk4", "Fewbody", false, false, 0x69f19f09c9e4baa5),
+    ("Heggie", "Rk4", "Fewbody", false, true, 0x87bd63827bfa32ff),
+    ("Heggie", "Rk4", "Closure", false, false, 0x69f19f09c9e4baa5),
+    ("Heggie", "Rk4", "Closure", false, true, 0x87bd63827bfa32ff),
+    ("Heggie", "Rk4", "EnergyFloor", false, false, 0x69f19f09c9e4baa5),
+    ("Heggie", "Rk4", "EnergyFloor", false, true, 0x87bd63827bfa32ff),
+    ("Heggie", "Rk4", "DistanceFloor", false, false, 0x69f19f09c9e4baa5),
+    ("Heggie", "Rk4", "DistanceFloor", false, true, 0x87bd63827bfa32ff),
+    ("Heggie", "Rk4", "Chazy", false, false, 0x69f19f09c9e4baa5),
+    ("Heggie", "Rk4", "Chazy", false, true, 0x87bd63827bfa32ff),
+    ("Heggie", "Rk4", "Fewbody", true, false, 0x69f19f09c9e4baa5),
+    ("Heggie", "Rk4", "Fewbody", true, true, 0x87bd63827bfa32ff),
+    ("LogH", "Kdk", "Fewbody", false, false, 0xae9edaecf17fbffc),
+    ("LogH", "Kdk", "Fewbody", false, true, 0x314f9646beb8dd36),
+    ("LogH", "Kdk", "Closure", false, false, 0xae9edaecf17fbffc),
+    ("LogH", "Kdk", "Closure", false, true, 0x314f9646beb8dd36),
+    ("LogH", "Kdk", "EnergyFloor", false, false, 0xae9edaecf17fbffc),
+    ("LogH", "Kdk", "EnergyFloor", false, true, 0x314f9646beb8dd36),
+    ("LogH", "Kdk", "DistanceFloor", false, false, 0xae9edaecf17fbffc),
+    ("LogH", "Kdk", "DistanceFloor", false, true, 0x314f9646beb8dd36),
+    ("LogH", "Kdk", "Chazy", false, false, 0xae9edaecf17fbffc),
+    ("LogH", "Kdk", "Chazy", false, true, 0x314f9646beb8dd36),
+    ("LogH", "Kdk", "Fewbody", true, false, 0xae9edaecf17fbffc),
+    ("LogH", "Kdk", "Fewbody", true, true, 0x314f9646beb8dd36),
+    ("LogH", "Yoshida4", "Fewbody", false, false, 0x2679885e8f7c0204),
+    ("LogH", "Yoshida4", "Fewbody", false, true, 0xee53012e1482abda),
+    ("LogH", "Yoshida4", "Closure", false, false, 0x2679885e8f7c0204),
+    ("LogH", "Yoshida4", "Closure", false, true, 0xee53012e1482abda),
+    ("LogH", "Yoshida4", "EnergyFloor", false, false, 0x2679885e8f7c0204),
+    ("LogH", "Yoshida4", "EnergyFloor", false, true, 0xee53012e1482abda),
+    ("LogH", "Yoshida4", "DistanceFloor", false, false, 0x2679885e8f7c0204),
+    ("LogH", "Yoshida4", "DistanceFloor", false, true, 0xee53012e1482abda),
+    ("LogH", "Yoshida4", "Chazy", false, false, 0x2679885e8f7c0204),
+    ("LogH", "Yoshida4", "Chazy", false, true, 0xee53012e1482abda),
+    ("LogH", "Yoshida4", "Fewbody", true, false, 0x2679885e8f7c0204),
+    ("LogH", "Yoshida4", "Fewbody", true, true, 0xee53012e1482abda),
+    ("LogH", "Yoshida6", "Fewbody", false, false, 0x481b901fb8044ce5),
+    ("LogH", "Yoshida6", "Fewbody", false, true, 0x37bcf5a21b7f92ef),
+    ("LogH", "Yoshida6", "Closure", false, false, 0x481b901fb8044ce5),
+    ("LogH", "Yoshida6", "Closure", false, true, 0x37bcf5a21b7f92ef),
+    ("LogH", "Yoshida6", "EnergyFloor", false, false, 0x481b901fb8044ce5),
+    ("LogH", "Yoshida6", "EnergyFloor", false, true, 0x37bcf5a21b7f92ef),
+    ("LogH", "Yoshida6", "DistanceFloor", false, false, 0x481b901fb8044ce5),
+    ("LogH", "Yoshida6", "DistanceFloor", false, true, 0x37bcf5a21b7f92ef),
+    ("LogH", "Yoshida6", "Chazy", false, false, 0x481b901fb8044ce5),
+    ("LogH", "Yoshida6", "Chazy", false, true, 0x37bcf5a21b7f92ef),
+    ("LogH", "Yoshida6", "Fewbody", true, false, 0x481b901fb8044ce5),
+    ("LogH", "Yoshida6", "Fewbody", true, true, 0x37bcf5a21b7f92ef),
+    ("LogH", "Rk4", "Fewbody", false, false, 0xe9f37050120d6693),
+    ("LogH", "Rk4", "Fewbody", false, true, 0xb339500be80967f5),
+    ("LogH", "Rk4", "Closure", false, false, 0xe9f37050120d6693),
+    ("LogH", "Rk4", "Closure", false, true, 0xb339500be80967f5),
+    ("LogH", "Rk4", "EnergyFloor", false, false, 0xe9f37050120d6693),
+    ("LogH", "Rk4", "EnergyFloor", false, true, 0xb339500be80967f5),
+    ("LogH", "Rk4", "DistanceFloor", false, false, 0xe9f37050120d6693),
+    ("LogH", "Rk4", "DistanceFloor", false, true, 0xb339500be80967f5),
+    ("LogH", "Rk4", "Chazy", false, false, 0xe9f37050120d6693),
+    ("LogH", "Rk4", "Chazy", false, true, 0xb339500be80967f5),
+    ("LogH", "Rk4", "Fewbody", true, false, 0xe9f37050120d6693),
+    ("LogH", "Rk4", "Fewbody", true, true, 0xb339500be80967f5),
 ];
 
 fn fnv(h: u64, bytes: &[u8]) -> u64 {
@@ -351,7 +356,7 @@ fn by_calls(
 }
 
 fn each_case(mut f: impl FnMut(&SimConfig, bool, u64, &str)) {
-    for (reg, step, rule, stop, word, want) in MAIN {
+    for (reg, step, rule, stop, word, want) in HELD {
         let find = |name: &str, all: &[Regularisation]| {
             all.iter().copied().find(|r| format!("{r:?}") == name)
         };
@@ -385,23 +390,23 @@ fn mismatches(work: u32) -> Vec<String> {
 }
 
 #[test]
-fn the_march_is_mains_whole_and_by_a_prime_count() {
+fn the_march_is_held_whole_and_by_a_prime_count() {
     for work in [u32::MAX, 13] {
         let bad = mismatches(work);
         assert!(
             bad.is_empty(),
-            "{} of 192 differ from main at {work} steps a call: {bad:#?}",
+            "{} of 192 differ from the held hashes at {work} steps a call: {bad:#?}",
             bad.len()
         );
     }
 }
 
 negative_control!(
-    the_march_is_mains_whole_and_by_a_prime_count,
+    the_march_is_held_whole_and_by_a_prime_count,
     "two slots swapped between 13-step calls",
-    expected = "differs from main",
+    expected = "differs from the held hash",
     {
-        let want = MAIN
+        let want = HELD
             .iter()
             .find(|m| (m.0, m.1, m.2, m.3, m.4) == ("Heggie", "Rk4", "Fewbody", false, true))
             .expect("a row")
@@ -423,16 +428,16 @@ negative_control!(
                 }
             },
         ));
-        assert_eq!(got, want, "differs from main");
+        assert_eq!(got, want, "differs from the held hash");
     }
 );
 
 #[test]
-fn one_step_a_call_is_mains() {
+fn one_step_a_call_is_held() {
     for reg in Regularisation::ALL {
         for step in Stepper::ALL {
             let sim = view(reg, step, EscapeRule::Fewbody, false);
-            let want = MAIN
+            let want = HELD
                 .iter()
                 .find(|m| {
                     (m.0, m.1, m.2, m.3, m.4)
@@ -453,7 +458,7 @@ fn one_step_a_call_is_mains() {
 }
 
 negative_control!(
-    one_step_a_call_is_mains,
+    one_step_a_call_is_held,
     "two slots swapped between calls",
     expected = "differs from the whole march",
     {
@@ -904,10 +909,7 @@ fn extension_differs(sim: &SimConfig, long: &SimConfig, hold_grid: bool) -> Vec<
     let mut bad = Vec::new();
     for i in 0..SMALL[0] * SMALL[1] {
         let to = if hold_grid {
-            engine::field::record::Grid {
-                steps: top_hi,
-                ..*low.grid()
-            }
+            low.grid().with_top(top_hi)
         } else {
             *hold
         };

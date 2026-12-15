@@ -921,7 +921,7 @@ fn map(n: usize, beyond_pull_in: bool) -> Vec<Option<(u32, u32)>> {
                 preset.setup.decode(p)
             };
             out.push(state.ok().map(|ic| {
-                let o = outcome(&narrow(&rescaled(&ic)), None, radius, k, &params);
+                let o = outcome(&narrow(&rescaled(&ic)), None, radius, k);
                 (o.state, o.detail)
             }));
         }

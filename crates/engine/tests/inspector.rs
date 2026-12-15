@@ -13,13 +13,14 @@
 //!   within `10⁻⁸` of it at every boundary. RK4's global error at that step is of order `10⁻¹¹` on this orbit and the
 //!   reference's below it, so `10⁻⁸` holds both with room; a first-order march (Euler) misses it by decades.
 //! - **Under an occupant that owns its time mapping** (Heggie × RK4, at the test values `kernel`'s `heggie_seam`
-//!   takes): the Inspector's `SimState` is `computeIC`'s under the same occupant, bit for bit; the path is at the sync
-//!   grid's boundaries, time `k·Δ_sync` for `k = 0, 1, …`, every one to the horizon (`T = 1`, eight boundaries of
-//!   `Δ_sync = 1/8`); and the reference reaches every one of them. The divergence is reported, not asserted.
+//!   takes): the Inspector's `SimState` is `computeIC`'s under the same occupant, bit for bit; the path has a state at
+//!   every accepted step, its times never decreasing, every sync boundary `k·Δ_sync` among them exactly, to the horizon
+//!   (`T = 1`, eight boundaries of `Δ_sync = 1/8`), and more than two states a boundary; and the reference reaches
+//!   every one of them. The divergence is reported, not asserted.
 //! - **A drift is never read off a NaN**: an IC with a NaN in a position has no `E₀`, so neither path reports an
 //!   energy drift (`None`), never a drift of 0; and the reductions keep a NaN (`nan_max`).
 //! - **Both views read one inspection**: the trajectory viewer's real-space paths are the path's positions, one per
-//!   boundary.
+//!   state.
 
 use kernel::chart::Latent;
 use kernel::generated::links::Defaults;
@@ -330,20 +331,14 @@ fn check_heggie(got: &Inspection, sim_state: &SimState64) {
         bits(sim_state),
         "the Inspector's SimState is not computeIC's under Heggie, bit for bit"
     );
-    let boundaries = (T / DELTA_SYNC) as usize;
+    check_heggie_times(&got.times);
     assert_eq!(
+        got.path.len(),
         got.times.len(),
-        boundaries + 1,
-        "the path has {} states for {boundaries} sync boundaries",
+        "the path has {} states for {} times",
+        got.path.len(),
         got.times.len()
     );
-    for (k, t) in got.times.iter().enumerate() {
-        assert_eq!(
-            *t,
-            k as f64 * DELTA_SYNC,
-            "the path's state {k} is not at sync boundary {k}"
-        );
-    }
     assert_eq!(
         got.reference.end,
         Rk45End::Reached,
@@ -353,6 +348,52 @@ fn check_heggie(got: &Inspection, sim_state: &SimState64) {
         got.reference.states.len(),
         got.path.len(),
         "the reference is not at every state of the path"
+    );
+}
+
+/// A regularised path's times, one per accepted step: from 0, never decreasing, every sync boundary among them at
+/// `k·Δ_sync` exactly, ending on the last, and steps between the boundaries.
+fn check_heggie_times(times: &[f64]) {
+    let boundaries = (T / DELTA_SYNC) as usize;
+    assert_eq!(times.first(), Some(&0.0), "the path does not start at 0");
+    // Not strictly: a landing's last bisected step can stop an ulp short of the boundary, and its time rounds onto it.
+    if let Some(i) = times.windows(2).position(|w| w[0] > w[1]) {
+        panic!(
+            "the path's times decrease: {} then {} at state {i}",
+            times[i],
+            times[i + 1]
+        );
+    }
+    for k in 0..=boundaries {
+        let at = k as f64 * DELTA_SYNC;
+        assert!(
+            times.contains(&at),
+            "the path has no state at sync boundary {k}"
+        );
+    }
+    assert_eq!(
+        times.last(),
+        Some(&(boundaries as f64 * DELTA_SYNC)),
+        "the path does not end on the last boundary"
+    );
+    assert!(
+        times.len() > 2 * (boundaries + 1),
+        "the path is not dense: {} states for {boundaries} sync boundaries",
+        times.len()
+    );
+}
+
+mod heggie_path_at_landings_only {
+    use super::*;
+    negative_control!(
+        inspector_shared_kernel_heggie,
+        "a path recorded at the sync boundaries alone",
+        expected = "the path is not dense",
+        check_heggie_times(
+            &(0..=(T / DELTA_SYNC) as usize)
+                .map(|k| k as f64 * DELTA_SYNC)
+                .collect::<Vec<_>>()
+        )
     );
 }
 

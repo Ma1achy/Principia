@@ -4,8 +4,8 @@
 //! - [`decode_only`] (`decodeOnly(chart, uv, simKey) → (m, r, p, ICDescriptor)`): the decode stage's source at f64,
 //!   built with the decode dispatch ([`crate::decode_dispatch::decode_only_with`]) and re-exported here.
 //! - [`compute_ic`] (`computeIC(chart, uv, simKey) → SimState`): that decode, the dispatch-time label of its IC
-//!   (`kernel::detect::t0`), then the wrapper's own integration, `kernel::driver::wrapper::integrate_detecting`, at
-//!   f64 under the sim key's horizon as dispatch validates it (its f64 loop values and its collision threshold).
+//!   (`kernel::detect::t0`), then the one loop (`kernel::driver::march::march_rule`) at f64 under the sim key's
+//!   horizon as dispatch validates it (its f64 loop values and its collision threshold).
 //! - [`compute_ic_state`] (`computeICState(state, simKey) → SimState`): the same march from an IC given as its state,
 //!   taken as given (no `C`), so computeIC's decoded state gives computeIC's `SimState` bit for bit. The IC
 //!   constructor reaches it through [`compute_built`], which first takes its built state to `C(as_built)`
@@ -13,7 +13,7 @@
 //! - [`compute_quad`] (`computeQuad(chart, quadID, simKey) → SimState[]`): [`compute_ic`] at each of a quad's samples.
 //! - [`step_once`] (`stepOnce(state, dt, params) → state'`): one `STEP` of the bound stepper at f64.
 //!
-//! **The occupant** is a type parameter `A: Advance`, as `first_slice::march`'s is, so the f64 march is the same
+//! **The pair** is a type parameter `A: Pair`, as `first_slice::march`'s is, so the f64 march is the same
 //! monomorphised source as the f32 one; the sim key's own (`SimConfig::integrator`) is not read here.
 //!
 //! **Not here: the RK45 reference** ([`rk45`]). It is the Inspector's independent adaptive reference (integrator
@@ -29,8 +29,8 @@ use kernel::chart::ChartDecode;
 use kernel::decode::{Degenerate, Ic};
 use kernel::detect::collision::CollisionRadius;
 use kernel::detect::t0::t0;
-use kernel::driver::advance::Advance;
-use kernel::driver::wrapper::{integrate_detecting_rule, WrapperUniforms};
+use kernel::driver::march::{march_rule, LoopUniforms, Pair};
+use kernel::driver::wrapper::WrapperUniforms;
 use kernel::generated::links::Selection as Links;
 use kernel::occupant::{Geom, Selection, State};
 use kernel::payload::{
@@ -80,15 +80,15 @@ pub fn march_key(sim_key: &SimConfig) -> Result<MarchKey64, ComputeError> {
 }
 
 /// The decoded IC `out` integrated by the occupant `A` at f64 under `key`: [`integrate_ic`] of its IC and tag.
-pub fn integrate<A: Advance>(out: &DecodeOut<f64>, key: &MarchKey64) -> SimState64 {
+pub fn integrate<A: Pair>(out: &DecodeOut<f64>, key: &MarchKey64) -> SimState64 {
     integrate_ic::<A>(&out.ic, out.degenerate, key)
 }
 
 /// `ic`, tagged `degenerate` by the decoder or not, integrated by the occupant `A` at f64 under `key`: an IC
 /// `kernel::detect::t0` labels `decode_failed` (a `DEGENERATE` tag or a non-finite value) is labelled so at step 0 and
-/// never marched; every other IC goes to the wrapper, whose own cadence labels a start already inside `r_coll` a
+/// never marched; every other IC goes to the one loop, whose cadence labels a start already inside `r_coll` a
 /// collision at step 0.
-pub fn integrate_ic<A: Advance>(
+pub fn integrate_ic<A: Pair>(
     ic: &Ic<f64>,
     degenerate: Option<Degenerate>,
     key: &MarchKey64,
@@ -97,16 +97,15 @@ pub fn integrate_ic<A: Advance>(
 }
 
 /// [`integrate_ic`] under the escape rule `E` (`kernel::detect::escape_rule`), selected as the occupant `A` is.
-pub fn integrate_ic_rule<A: Advance, E: kernel::detect::escape_rule::EscapeRule<f64>>(
+pub fn integrate_ic_rule<A: Pair, E: kernel::detect::escape_rule::EscapeRule<f64>>(
     ic: &Ic<f64>,
     degenerate: Option<Degenerate>,
     key: &MarchKey64,
 ) -> SimState64 {
     let start = t0(ic, degenerate, &key.radius);
     if start.state == STATE_DECODE_FAILED {
-        // `(r, p)` keep the IC as decoded, non-finite values included, as the wrapper's own `sim_failed` write keeps its
-        // march's; the failure path's defined failed-state contents (TASK-M3-18) must reach this write too.
-        // Written as the wrapper writes a march's own label: `d_min` unset and `dmin_pair` its sentinel, since no
+        // `(r, p)` keep the IC as decoded, non-finite values included, as the loop's own `sim_failed` write keeps its
+        // march's. Written as the loop writes a march's own label: `d_min` unset and `dmin_pair` its sentinel, since no
         // separation was observed (payload §1, "Failed-state contents are defined"); every other field its initial 0.
         let labelled = start.packed_a(0);
         return SimState64 {
@@ -116,13 +115,14 @@ pub fn integrate_ic_rule<A: Advance, E: kernel::detect::escape_rule::EscapeRule<
             ..SimState64::default()
         };
     }
-    integrate_detecting_rule::<A, f64, E>(ic, &key.loop_values, key.radius, key.stop_on_escape)
+    let u = LoopUniforms::defaults(&key.loop_values);
+    march_rule::<A, f64, E>(ic, &u, key.radius, key.stop_on_escape, u.landings)
 }
 
 /// parity_contract §1's `computeICState(state, simKey) → SimState`: one IC given as its state, `(m, r, p)` in the
 /// canonical gauge, integrated by the occupant `A` at f64 under `sim_key`'s horizon ([`integrate_ic`], no decoder
 /// tag).
-pub fn compute_ic_state<A: Advance>(
+pub fn compute_ic_state<A: Pair>(
     ic: &Ic<f64>,
     sim_key: &SimConfig,
 ) -> Result<SimState64, ComputeError> {
@@ -145,7 +145,7 @@ pub fn built_ic(as_built: &Ic<f64>) -> Ic<f64> {
 /// The IC constructor's integration of `as_built`: [`compute_ic_state`] of [`built_ic`], the same march as
 /// `computeIC`'s after its decode, from the state the constructor built rather than from a decode, since an off-slice
 /// state has no `uv` and decoding its `z` is not bitwise.
-pub fn compute_built<A: Advance>(
+pub fn compute_built<A: Pair>(
     as_built: &Ic<f64>,
     sim_key: &SimConfig,
 ) -> Result<SimState64, ComputeError> {
@@ -164,7 +164,7 @@ pub fn compute_ic<C, S, A>(
 where
     C: ChartDecode,
     S: Links,
-    A: Advance,
+    A: Pair,
     f64: From<C::Param>,
 {
     let key = march_key(sim_key)?;
@@ -185,7 +185,7 @@ pub fn compute_quad<C, A>(
 ) -> Result<Vec<SimState64>, ComputeError>
 where
     C: SliceChart,
-    A: Advance,
+    A: Pair,
     f64: From<C::Param>,
 {
     let key = march_key(sim_key)?;

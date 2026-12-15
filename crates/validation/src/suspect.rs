@@ -24,7 +24,7 @@ use std::path::Path;
 
 use serde::Deserialize;
 
-use kernel::driver::advance::Advance;
+use kernel::driver::march::Pair;
 use kernel::driver::wrapper::WrapperReal;
 use kernel::occupant::euler::Euler;
 use kernel::occupant::kdk::Kdk;
@@ -76,7 +76,7 @@ pub struct Read {
 }
 
 /// `A`'s run on `fixture` at `R`, read as the predicate reads it.
-pub fn read<A: Advance, R: WrapperReal + Into<f64>>(fixture: &Fixture) -> Read
+pub fn read<A: Pair, R: WrapperReal + Into<f64>>(fixture: &Fixture) -> Read
 where
     f64: AsR<R>,
 {
@@ -97,7 +97,7 @@ pub struct Row {
     pub reads: [Read; 4],
 }
 
-fn row<A: Advance>(occupant: &'static str, symplectic: bool) -> Row {
+fn row<A: Pair>(occupant: &'static str, symplectic: bool) -> Row {
     let (t2, t7) = (figure_eight(), close_encounter());
     Row {
         occupant,

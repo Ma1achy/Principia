@@ -32,7 +32,7 @@ fn radius() -> CollisionRadius {
 fn check_radial_collides(radius: CollisionRadius) {
     let f = validation::az::radial();
     let ic = ic32(f.state.m, f.state.r, f.state.p);
-    let got = outcome(&ic, None, radius, f.boundaries, &heggie_params());
+    let got = outcome(&ic, None, radius, f.boundaries);
     assert_eq!(
         got,
         Outcome {
@@ -55,13 +55,13 @@ negative_control!(
     check_radial_collides(CollisionRadius::none())
 );
 
-/// The figure-eight (validation's `figure_eight`), a bounded periodic orbit, marched to the default horizon with
-/// `params`: it must end `bounded`.
-fn check_figure_eight_bounded(params: engine::field::HgParams32) {
+/// The figure-eight (validation's `figure_eight`), a bounded periodic orbit, marched to the default horizon by `march`:
+/// it must end `bounded`.
+fn check_figure_eight_bounded(march: fn(&Ic<f32>, u32) -> Outcome) {
     let f = validation::drift::figure_eight();
     let ic = ic32(f.ic.m, f.ic.r, f.ic.p);
-    let k = engine::field::boundaries(50.0, &params);
-    let got = outcome(&ic, None, radius(), k, &params);
+    let k = engine::field::boundaries(50.0, &heggie_params());
+    let got = march(&ic, k);
     assert_eq!(
         got,
         Outcome {
@@ -74,17 +74,48 @@ fn check_figure_eight_bounded(params: engine::field::HgParams32) {
 
 #[test]
 fn figure_eight_is_bounded() {
-    check_figure_eight_bounded(heggie_params());
+    check_figure_eight_bounded(|ic, k| outcome(ic, None, radius(), k));
+}
+
+/// Heggie's field values with a step budget of ten steps.
+#[cfg(feature = "controls")]
+struct TenSteps;
+
+#[cfg(feature = "controls")]
+impl kernel::regularisation::heggie::HgConfig for TenSteps {
+    fn params<R: kernel::regularisation::az::AzReal>(
+        delta_sync: R,
+        eta: R,
+    ) -> kernel::regularisation::heggie::HgParams<R> {
+        use kernel::regularisation::heggie::{HgConfig, HgParams};
+        HgParams {
+            step_budget_rate: R::at_width(0.0, 0.0),
+            n_min: 10,
+            ..<engine::field::occupant::FieldValues as HgConfig>::params::<R>(delta_sync, eta)
+        }
+    }
 }
 
 negative_control!(
     figure_eight_is_bounded,
     "a step budget of ten steps leaves the march undetermined, `running`",
     expected = "does not end bounded",
-    check_figure_eight_bounded(engine::field::HgParams32 {
-        step_budget_rate: 0.0,
-        n_min: 10,
-        ..heggie_params()
+    check_figure_eight_bounded(|ic, k| {
+        engine::field::record::sample_under::<
+            kernel::regularisation::Composed<
+                kernel::occupant::rk4::Rk4,
+                kernel::regularisation::heggie::Heggie<TenSteps>,
+            >,
+        >(
+            engine::contract::sim_config::EscapeRule::default(),
+            &engine::field::default_grid(k),
+            ic,
+            None,
+            radius(),
+            false,
+            false,
+        )
+        .outcome
     })
 );
 

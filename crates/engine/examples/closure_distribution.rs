@@ -94,7 +94,7 @@ fn main() {
     let sim = zero_view(horizon);
     let key = uniforms_for(&sim).expect("the march key");
     let occupant = bind(sim.integrator).expect("the default occupant");
-    let grid = Grid::of(occupant.own_sampling, &key, horizon);
+    let grid = Grid::of(&key);
     let read = grid.read();
     println!("horizon {horizon}, {side} x {side} samples a chart");
 

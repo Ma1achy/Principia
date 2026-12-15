@@ -713,7 +713,7 @@ fn check_batch_field(neighbour: bool) {
                     r: ic.r.map(|v| v.map(|x| x as f32)),
                     p: ic.p.map(|v| v.map(|x| x as f32)),
                 };
-                outcome(&ic32, None, radius, k, &params)
+                outcome(&ic32, None, radius, k)
             }
             None => Outcome {
                 state: STATE_DECODE_FAILED,

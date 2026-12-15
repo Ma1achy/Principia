@@ -222,22 +222,22 @@ struct shape_map_words {
 }
 
 fn shape_map_f0_(param: shape_map_t3_, param_1: u32) -> u32 {
-    var phi_115361_: u32;
-    var phi_115364_: u32;
+    var phi_115359_: u32;
     var phi_115362_: u32;
-    var phi_115365_: u32;
-    var phi_115406_: u32;
-    var phi_115409_: u32;
+    var phi_115360_: u32;
+    var phi_115363_: u32;
+    var phi_115404_: u32;
     var phi_115407_: u32;
-    var phi_115410_: u32;
+    var phi_115405_: u32;
+    var phi_115408_: u32;
     var local: u32;
     var local_1: u32;
 
-    phi_115361_ = 0u;
-    phi_115364_ = param_1;
+    phi_115359_ = 0u;
+    phi_115362_ = param_1;
     loop {
-        let _e11 = phi_115361_;
-        let _e13 = phi_115364_;
+        let _e11 = phi_115359_;
+        let _e13 = phi_115362_;
         local_1 = _e13;
         let _e14 = (_e11 < 12u);
         if _e14 {
@@ -248,27 +248,27 @@ fn shape_map_f0_(param: shape_map_t3_, param_1: u32) -> u32 {
             let _e20 = (_e16 * _e17);
             let _e27 = (((_e18 >> bitcast<u32>(16i)) + (_e19 & 65535u)) + (_e20 & 65535u));
             let _e36 = ((((_e16 * _e16) + (_e19 >> bitcast<u32>(16i))) + (_e20 >> bitcast<u32>(16i))) + (_e27 >> bitcast<u32>(16i)));
-            phi_115362_ = (_e11 + 1u);
-            phi_115365_ = select(_e13, (_e13 - 1u), ((_e36 > param.member) || ((_e36 == param.member) && (((_e18 & 65535u) | (_e27 << bitcast<u32>(16i))) > param.member_1))));
+            phi_115360_ = (_e11 + 1u);
+            phi_115363_ = select(_e13, (_e13 - 1u), ((_e36 > param.member) || ((_e36 == param.member) && (((_e18 & 65535u) | (_e27 << bitcast<u32>(16i))) > param.member_1))));
         } else {
-            phi_115362_ = u32();
-            phi_115365_ = u32();
+            phi_115360_ = u32();
+            phi_115363_ = u32();
         }
-        let _e50 = phi_115362_;
-        let _e52 = phi_115365_;
+        let _e50 = phi_115360_;
+        let _e52 = phi_115363_;
         continue;
         continuing {
-            phi_115361_ = _e50;
-            phi_115364_ = _e52;
+            phi_115359_ = _e50;
+            phi_115362_ = _e52;
             break if !(_e14);
         }
     }
-    phi_115406_ = 0u;
+    phi_115404_ = 0u;
     let _e108 = local_1;
-    phi_115409_ = _e108;
+    phi_115407_ = _e108;
     loop {
-        let _e55 = phi_115406_;
-        let _e57 = phi_115409_;
+        let _e55 = phi_115404_;
+        let _e57 = phi_115407_;
         local = _e57;
         let _e58 = (_e55 < 12u);
         if _e58 {
@@ -280,18 +280,18 @@ fn shape_map_f0_(param: shape_map_t3_, param_1: u32) -> u32 {
             let _e65 = (_e61 * _e62);
             let _e72 = (((_e63 >> bitcast<u32>(16i)) + (_e64 & 65535u)) + (_e65 & 65535u));
             let _e81 = ((((_e61 * _e61) + (_e64 >> bitcast<u32>(16i))) + (_e65 >> bitcast<u32>(16i))) + (_e72 >> bitcast<u32>(16i)));
-            phi_115407_ = (_e55 + 1u);
-            phi_115410_ = select(_e57, _e59, !(((_e81 > param.member) || ((_e81 == param.member) && (((_e63 & 65535u) | (_e72 << bitcast<u32>(16i))) > param.member_1)))));
+            phi_115405_ = (_e55 + 1u);
+            phi_115408_ = select(_e57, _e59, !(((_e81 > param.member) || ((_e81 == param.member) && (((_e63 & 65535u) | (_e72 << bitcast<u32>(16i))) > param.member_1)))));
         } else {
-            phi_115407_ = u32();
-            phi_115410_ = u32();
+            phi_115405_ = u32();
+            phi_115408_ = u32();
         }
-        let _e95 = phi_115407_;
-        let _e97 = phi_115410_;
+        let _e95 = phi_115405_;
+        let _e97 = phi_115408_;
         continue;
         continuing {
-            phi_115406_ = _e95;
-            phi_115409_ = _e97;
+            phi_115404_ = _e95;
+            phi_115407_ = _e97;
             break if !(_e58);
         }
     }
@@ -300,8 +300,8 @@ fn shape_map_f0_(param: shape_map_t3_, param_1: u32) -> u32 {
 }
 
 fn shape_map_f1_(param_2: f32, param_3: f32) -> f32 {
-    var phi_115228_: shape_map_t3_;
-    var phi_115236_: shape_map_t3_;
+    var phi_115226_: shape_map_t3_;
+    var phi_115234_: shape_map_t3_;
 
     let _e24 = bitcast<u32>(param_2);
     let _e27 = bitcast<i32>((_e24 >> bitcast<u32>(23i)));
@@ -318,17 +318,17 @@ fn shape_map_f1_(param_2: f32, param_3: f32) -> f32 {
     let _e54 = (_e53 & 31u);
     let _e64 = (_e44 << bitcast<u32>((_e54 & 31u)));
     if (_e53 >= 32u) {
-        phi_115228_ = shape_map_t3_(_e64, 0u);
+        phi_115226_ = shape_map_t3_(_e64, 0u);
     } else {
-        phi_115228_ = shape_map_t3_(select((_e44 >> bitcast<u32>((((32u - _e54) & 31u) & 31u))), 0u, (_e54 == 0u)), _e64);
+        phi_115226_ = shape_map_t3_(select((_e44 >> bitcast<u32>((((32u - _e54) & 31u) & 31u))), 0u, (_e54 == 0u)), _e64);
     }
-    let _e70 = phi_115228_;
+    let _e70 = phi_115226_;
     if (_e53 >= 64u) {
-        phi_115236_ = shape_map_t3_(0u, 0u);
+        phi_115234_ = shape_map_t3_(0u, 0u);
     } else {
-        phi_115236_ = _e70;
+        phi_115234_ = _e70;
     }
-    let _e72 = phi_115236_;
+    let _e72 = phi_115234_;
     let _e77 = ((_e46 - _e52) >> bitcast<u32>(1i));
     let _e79 = (bitcast<u32>(param_3) & 2147483647u);
     let _e82 = bitcast<i32>((_e79 >> bitcast<u32>(23i)));
@@ -352,8 +352,8 @@ fn shape_map_f1_(param_2: f32, param_3: f32) -> f32 {
 }
 
 fn shape_map_f2_(param_4: f32, param_5: f32) -> f32 {
-    var phi_115063_: shape_map_t3_;
-    var phi_115071_: shape_map_t3_;
+    var phi_115061_: shape_map_t3_;
+    var phi_115069_: shape_map_t3_;
 
     let _e32 = bitcast<u32>(param_4);
     let _e33 = bitcast<u32>(param_5);
@@ -394,17 +394,17 @@ fn shape_map_f2_(param_4: f32, param_5: f32) -> f32 {
     let _e152 = (_e144 & 31u);
     let _e157 = (_e125 << bitcast<u32>(_e152));
     if (_e139 >= 32u) {
-        phi_115063_ = shape_map_t3_(_e157, 0u);
+        phi_115061_ = shape_map_t3_(_e157, 0u);
     } else {
-        phi_115063_ = shape_map_t3_(((_e121 << bitcast<u32>(_e152)) | select((_e125 >> bitcast<u32>((((32u - _e144) & 31u) & 31u))), 0u, (_e144 == 0u))), _e157);
+        phi_115061_ = shape_map_t3_(((_e121 << bitcast<u32>(_e152)) | select((_e125 >> bitcast<u32>((((32u - _e144) & 31u) & 31u))), 0u, (_e144 == 0u))), _e157);
     }
-    let _e163 = phi_115063_;
+    let _e163 = phi_115061_;
     if (_e139 >= 64u) {
-        phi_115071_ = shape_map_t3_(0u, 0u);
+        phi_115069_ = shape_map_t3_(0u, 0u);
     } else {
-        phi_115071_ = _e163;
+        phi_115069_ = _e163;
     }
-    let _e165 = phi_115071_;
+    let _e165 = phi_115069_;
     let _e168 = (_e143 + 126i);
     let _e169 = (_e168 >= 1i);
     let _e174 = select(select(bitcast<u32>((-125i - _e143)), 25u, (_e168 <= -24i)), 0u, _e169);

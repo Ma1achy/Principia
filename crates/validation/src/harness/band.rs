@@ -2,8 +2,8 @@
 //! expected to give the same integer fields and word as another, and how wide the band around a cut is where it cannot.
 //!
 //! A trajectory is run twice from one shared f32 IC, once at f32 and once at f64, by the kernel's own march with the
-//! word's cadence ([`integrate_word`]), and a recording cadence reads, after every internal step, the signed cut
-//! distance `d` and the positions. From them:
+//! word's cadence (`kernel::driver::march::march_word`), and a recording cadence reads, after every internal step, the
+//! signed cut distance `d` and the positions. From them:
 //! - the **margin** of a trajectory is the least `|d| / S` over its steps at f64, `S` the squared longest side: the
 //!   relative distance from the cut of its closest endpoint;
 //! - the **crossing-distance spread** is the largest `|d₃₂ − d₆₄| / S` over the steps the two runs share: how far apart
@@ -21,8 +21,10 @@ use kernel::decode::Ic;
 use kernel::detect::collision::CollisionRadius;
 use kernel::detect::label::Fired;
 use kernel::driver::advance::Cadence;
+use kernel::driver::advance::Lent;
 use kernel::driver::cadence::WrapperCadence;
-use kernel::driver::wrapper::{integrate_word, WrapperReal, WrapperUniforms};
+use kernel::driver::march::{march_word, LoopUniforms};
+use kernel::driver::wrapper::{WrapperReal, WrapperUniforms};
 use kernel::generated::links::LinkReal;
 use kernel::occupant::State;
 use kernel::payload::{
@@ -141,7 +143,7 @@ impl<R: WrapperReal + LinkReal + IeeeBits + Into<f64>, C: Cadence<R>> Cadence<R>
 /// The march of `ic` under `uniforms` by the occupant `A`, at `r_coll`, with its word and its recorded distances.
 pub fn run<A, R>(ic: &Ic<R>, uniforms: &WrapperUniforms<R>, r_coll: f64) -> Run
 where
-    A: kernel::driver::advance::Advance,
+    A: kernel::driver::march::Pair,
     R: WrapperReal + LinkReal + IeeeBits + Into<f64> + From<f32>,
 {
     let radius = CollisionRadius::from_r_coll(r_coll);
@@ -168,7 +170,8 @@ where
         _r: core::marker::PhantomData,
     };
     rec.record(&ic.r);
-    let end = integrate_word::<A, R, _, _>(ic, uniforms, &mut rec, 0, &mut words[..]);
+    let u = LoopUniforms::defaults(uniforms);
+    let (end, _, _) = march_word::<A, R, _, _>(ic, &u, Lent(&mut rec), 0, Lent(&mut words[..]));
     out.fields = Fields {
         state: sd_state(end.packed_a),
         detail: sd_detail(end.packed_a),
@@ -194,8 +197,12 @@ pub struct Pair {
     pub formation: f64,
     /// Whether the two runs stayed within [`ONSET`] over the steps both took, and took as many.
     pub pre_divergence: bool,
-    /// Whether every integer field and the word agree.
+    /// Whether every integer field but `t_dmin_step`, and the word, agree.
     pub agree: bool,
+    /// Whether `t_dmin_step` agrees. Across precisions it is not held: the latch keeps the step whose float `d²` is
+    /// least, and at a flat minimum two adjacent steps' `d²` lie within the precisions' spread of one another, each
+    /// step on its own tick, so the two widths can stamp neighbouring ticks however far the run is from a cut.
+    pub dmin_step_agrees: bool,
     /// The word's retained length at f64.
     pub word_length: u32,
 }
@@ -228,7 +235,14 @@ pub fn pair(f32s: &Run, f64s: &Run) -> Pair {
         spread,
         formation,
         pre_divergence: f32s.cuts.len() == f64s.cuts.len() && apart <= ONSET,
-        agree: f32s.fields == f64s.fields,
+        agree: Fields {
+            t_dmin_step: 0,
+            ..f32s.fields
+        } == Fields {
+            t_dmin_step: 0,
+            ..f64s.fields
+        },
+        dmin_step_agrees: f32s.fields.t_dmin_step == f64s.fields.t_dmin_step,
         word_length: kernel::payload::fgw_length_raw(f64s.fields.word),
     }
 }

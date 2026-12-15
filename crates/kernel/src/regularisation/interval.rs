@@ -71,17 +71,18 @@ pub struct Interval<R> {
     pub stop: u32,
 }
 
-/// The per-step watchers the loop keeps beside the cadence: told each kept step's state and tick (per block under
-/// `none`). The closure registers.
+/// The per-step watchers the loop keeps beside the cadence: told each kept step's state, tick and physical time (per
+/// block under `none`). The closure registers, and a caller's own (`crate::driver::march::march_watching`).
 pub trait StepWatch<R> {
-    /// After a kept step (a block under `none`) left `s` at tick `tick`.
-    fn step(&mut self, s: &State<R>, tick: u32);
+    /// After a kept step (a block under `none`) left `s` at tick `tick`, physical time `t`: `k·Δ_sync` at a landing,
+    /// `k·Δ_sync` plus the interval's clock between landings, and the blocks so far times `dt_step` under `none`.
+    fn step(&mut self, s: &State<R>, tick: u32, t: R);
 }
 
 /// No watcher.
 impl<R> StepWatch<R> for () {
     #[inline]
-    fn step(&mut self, _s: &State<R>, _tick: u32) {}
+    fn step(&mut self, _s: &State<R>, _tick: u32, _t: R) {}
 }
 
 /// The outer box: one sync interval of a regularisation, around the stepper box `S`.
@@ -238,13 +239,19 @@ pub fn skeleton<K: Chart<R>, S: Stepper, R: WrapperReal, C: Cadence<R>, W: StepW
                     let mut g = Geom::new(&s.m, &s.r);
                     cadence.after_step(&mut s, &mut g);
                     accepted += 1;
-                    let tick = if forcing || K::clock(&q) >= dt_left {
+                    let at_boundary = forcing || K::clock(&q) >= dt_left;
+                    let tick = if at_boundary {
                         span.hi
                     } else {
                         span.inside(ticks.offset(K::clock(&q)))
                     };
                     cadence.clock(tick);
-                    watch.step(&s, tick);
+                    let t = if at_boundary {
+                        R::count(k + 1) * dt_left
+                    } else {
+                        t0 + K::clock(&q)
+                    };
+                    watch.step(&s, tick, t);
                     seen = s;
                 }
                 kept_q = q;
@@ -835,7 +842,7 @@ impl Regulariser for NoRegularisation {
             accepted += taken;
             if taken == n_sub && !cadence.failure().fired {
                 j += 1;
-                watch.step(&s, end);
+                watch.step(&s, end, R::count(k * u.blocks + j) * u.dt_step);
             } else {
                 go = false;
             }

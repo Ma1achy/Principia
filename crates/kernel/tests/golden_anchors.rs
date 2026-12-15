@@ -7,7 +7,7 @@
 //! - `golden_anchors_burrau_encodes`: the Burrau construction (`kernel::burrau::euclid(2, 1)`, the normalised convention)
 //!   encodes to the anchor's `z` bit for bit, and its decode is the construction's canonical form within `ε_phys`.
 //! - `golden_anchors_z0_homothetic`: `z = 0` is the equilateral triangle at rest, so it collapses homothetically
-//!   (Lagrange's solution; `validation::ground_truth::tiers::Homothetic`). Marched by the wrapper at f64 to
+//!   (Lagrange's solution; `validation::ground_truth::tiers::Homothetic`). Marched on the one loop at f64 to
 //!   `t = 1.25` (half way to the collapse at `t_c = 2.532`), the state is the closed form's within `10⁻⁸` under
 //!   Yoshida-4, and within `10⁻⁶` under the default occupant, Heggie × RK4 at the field backend's values. The terminal
 //!   label of the march on to the collapse is reported, not asserted: the pairs enter `r_coll = 10⁻³` about `1.5·10⁻⁵`
@@ -32,12 +32,11 @@
 //! **Domain** (pitfalls §10): the two anchors, the default links, f64.
 
 use kernel::decode::{self, Ic, Latent};
-use kernel::driver::advance::Advance;
-use kernel::driver::wrapper::integrate_detecting;
+use kernel::driver::march::{march_detecting, LoopUniforms, Pair};
 use kernel::encode::encode;
 use kernel::generated::links::Defaults;
 use kernel::occupant::yoshida4::Yoshida4;
-use kernel::payload::{sd_detail, sd_state, tm_t_end_step};
+use kernel::payload::{sd_detail, sd_state, tm_t_end_step, SimStateBaseOf};
 
 use validation::ground_truth::tiers::{Homothetic, BURRAU_HORIZON};
 use validation::ground_truth::{
@@ -189,6 +188,13 @@ negative_control!(
 /// The time the homothetic check reads: ten sync quanta of `⅛`, half way to the collapse.
 const T_HOMOTHETIC: f64 = 1.25;
 
+/// The march of `ic` by the pair `A` on the one loop at the default `Δ_sync` under `key`, to its last landing, with the
+/// stop option `stop_on_escape`.
+fn on_loop<A: Pair>(ic: &Ic<f64>, key: &MarchKey64, stop_on_escape: bool) -> SimStateBaseOf<f64> {
+    let u = LoopUniforms::defaults(&key.loop_values);
+    march_detecting::<A, f64>(ic, &u, key.radius, stop_on_escape, u.landings)
+}
+
 /// The homothetic bounds (the module's note).
 const HOMOTHETIC_TOL_STEPPER: f64 = 1e-8;
 const HOMOTHETIC_TOL_DEFAULT: f64 = 1e-6;
@@ -204,11 +210,11 @@ fn homothetic_key() -> MarchKey64 {
     key
 }
 
-fn check_homothetic<A: Advance>(occupant: &str, tol: f64) {
+fn check_homothetic<A: Pair>(occupant: &str, tol: f64) {
     let z0 = anchors()[0].decoded;
     let closed = Homothetic::of(&z0);
     let key = homothetic_key();
-    let out = integrate_detecting::<A, f64>(&z0, &key.loop_values, key.radius);
+    let out = on_loop::<A>(&z0, &key, false);
     let end = Ic {
         m: z0.m,
         r: out.r,
@@ -235,7 +241,7 @@ fn golden_anchors_z0_homothetic() {
     // Reported: the march on to the collapse, at the default r_coll.
     let z0 = anchors()[0].decoded;
     let key = march_key(3.0, 1e-3).unwrap();
-    let out = integrate_detecting::<Yoshida4, f64>(&z0, &key.loop_values, key.radius);
+    let out = on_loop::<Yoshida4>(&z0, &key, false);
     println!(
         "z0 under Yoshida-4 to T = 3 (reported): state {}, detail {}, t_end {:.4} (t_c {:.4})",
         sd_state(out.packed_a),
@@ -254,17 +260,13 @@ negative_control!(
 
 // ── Burrau through the integrator: dd_integrator §5 test 12 ──────────────────────────────────────────────────────
 
-fn check_burrau<A: Advance>(occupant: &str) {
+fn check_burrau<A: Pair>(occupant: &str) {
     let x = anchors()[1].decoded;
     let scale = burrau_time_scale();
     let key = march_key(BURRAU_HORIZON * scale, BENCHMARK_R_COLL).expect("the sim key validates");
     // The label's time is the stop option's first label; the label at the horizon is the live march's (the default).
-    let out = kernel::driver::wrapper::integrate_detecting_rule::<
-        A,
-        f64,
-        kernel::detect::escape_rule::DefaultRule<f64>,
-    >(&x, &key.loop_values, key.radius, true);
-    let live = integrate_detecting::<A, f64>(&x, &key.loop_values, key.radius);
+    let out = on_loop::<A>(&x, &key, true);
+    let live = on_loop::<A>(&x, &key, false);
     println!(
         "burrau_345 under {occupant} at r_coll = {BENCHMARK_R_COLL}: first label state {}, detail {}, at {:.3} of S&P's \
          units; live at the horizon: state {}, detail {}",

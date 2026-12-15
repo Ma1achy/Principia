@@ -100,7 +100,7 @@ fn march(c: &Cover) -> usize {
                 return Ok(0);
             }
             let ic: Ic<f32> = kernel::stage::decode::read_ic(&c.words, i);
-            Ok(outcome(&ic, None, radius, k, &params).state)
+            Ok(outcome(&ic, None, radius, k).state)
         })
         .expect("the march");
     marched.len()

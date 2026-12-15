@@ -50,8 +50,8 @@
 use std::path::Path;
 
 use kernel::decode::Ic;
-use kernel::driver::advance::Advance;
-use kernel::driver::wrapper::{integrate_detecting, WrapperUniforms};
+use kernel::driver::march::{march_detecting, LoopUniforms, Pair};
+use kernel::driver::wrapper::WrapperUniforms;
 use kernel::generated::links::Defaults;
 use kernel::occupant::yoshida4::Yoshida4;
 use kernel::payload::{sd_detail, sd_state, tm_t_end_step};
@@ -156,7 +156,7 @@ impl Breakup {
 
 /// The Burrau march under the occupant `A` at the benchmark's `r_coll` to `t` of S&P's units, its end state (any `t`:
 /// SP-1's range is [`sp1`]'s).
-pub fn burrau_at<A: Advance>(t: f64) -> Result<Ic<f64>, String> {
+pub fn burrau_at<A: Pair>(t: f64) -> Result<Ic<f64>, String> {
     let x = unit_state(&tiers::burrau())?;
     let c = path_a::check1::<Defaults>(&x);
     let key = march_key(t * burrau_time_scale(), BENCHMARK_R_COLL).map_err(|e| format!("{e:?}"))?;
@@ -248,7 +248,7 @@ fn pair_energy(x: &Ic<f64>, i: usize, j: usize) -> f64 {
 
 /// SP-1 under the occupant `A`, named `occupant`, to `t_max` of S&P's units; `Err` refuses a `t_max` outside
 /// [`SP1_T_MAX_RANGE`] or a start the front end will not take.
-pub fn sp1<A: Advance>(occupant: &'static str, t_max: f64) -> Result<Sp1, String> {
+pub fn sp1<A: Pair>(occupant: &'static str, t_max: f64) -> Result<Sp1, String> {
     if !(SP1_T_MAX_RANGE[0]..=SP1_T_MAX_RANGE[1]).contains(&t_max) {
         return Err(format!(
             "SP-1 refused: t_max = {t_max} is outside {SP1_T_MAX_RANGE:?} of S&P's units, the target's own break-up"
@@ -871,7 +871,12 @@ pub fn pl8a(ladder: &Ladder, judged: Width) -> Result<Pl8a, String> {
                             horizon_steps: n,
                             ..key.loop_values
                         };
-                        let s = integrate_detecting::<DefaultOccupant, f64>(&x64, &u, key.radius);
+                        let s = {
+                            let l = LoopUniforms::defaults(&u);
+                            march_detecting::<DefaultOccupant, f64>(
+                                &x64, &l, key.radius, false, l.landings,
+                            )
+                        };
                         march_point(m, &s.r, &s.p)
                     }
                     Width::F32 => {
@@ -881,7 +886,12 @@ pub fn pl8a(ladder: &Ladder, judged: Width) -> Result<Pl8a, String> {
                             n_max: key.loop_values.n_max,
                             thresholds: key.loop_values.thresholds,
                         };
-                        let s = integrate_detecting::<DefaultOccupant, f32>(&x32, &u, key.radius);
+                        let s = {
+                            let l = LoopUniforms::defaults(&u);
+                            march_detecting::<DefaultOccupant, f32>(
+                                &x32, &l, key.radius, false, l.landings,
+                            )
+                        };
                         march_point(m, &s.r, &s.p)
                     }
                 };

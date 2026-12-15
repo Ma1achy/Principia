@@ -1976,12 +1976,12 @@ const DRIFT_MEASUREMENT: Citation = Citation::Corpus {
 };
 
 /// The energy-suspect threshold `τ_E` on the relative energy drift the stored latches give,
-/// `dE_max / max(ε_E, |E_0|) > τ_E` (dd_integrator §3.5; payload §5). REQ-INT-085's proposal (R-71), provisional until
-/// the M3 gate (R-427): 2⁻⁸ ≈ 3.91e-3, the power of two at the geometric middle of the gap on test 2's orbit between
-/// the symplectic occupants, at most 4.03e-5 (Yoshida-4 at f32), and Euler, 0.278 at f32 and f64. On test 2 Euler
-/// lights it and no symplectic occupant does at either precision, test 2's pass condition; RK4 reads 2.50e-5 at f32,
-/// unlit. On test 7's close encounter KDK's recovered spike reads 8.81e-3 at f32 and 8.89e-3 at f64 and lights it,
-/// recorded, not a criterion (REQ-INT-085); Yoshida-4 and Yoshida-6 read at most 1.87e-4, and Euler 1.70.
+/// `dE_max / max(ε_E, |E_0|) > τ_E` (dd_integrator §3.5; payload §5). A proposal, provisional until the M3 gate: 2⁻⁸ ≈
+/// 3.91e-3, the power of two at the geometric middle of the gap on test 2's orbit (marched at `dt_step = 0.001` to
+/// `T = 200`) between the symplectic occupants, at most 7.99e-5 (KDK at f32), and Euler, 0.134 at f32 and f64. On test 2
+/// Euler lights it and no symplectic occupant does at either precision, test 2's pass condition; RK4 reads 6.04e-5 at
+/// f32, unlit. On test 7's close encounter KDK's recovered spike reads 8.82e-3 at f32 and 8.89e-3 at f64 and lights it,
+/// recorded, not a criterion; Yoshida-4 and Yoshida-6 read at most 1.87e-4, and Euler 1.70.
 pub const SUSPECT_ENERGY_THRESHOLD: ConstantBuilder = ConstantBuilder {
     name: "suspect_energy_threshold",
     value: Some(Value::Threshold(1.0 / 256.0)),
@@ -1993,24 +1993,23 @@ pub const SUSPECT_ENERGY_THRESHOLD: ConstantBuilder = ConstantBuilder {
         below: Population {
             name: "test 2's orbit, KDK, Yoshida-4 and Yoshida-6 at f32 and f64: the stored dE_max / max(ε_E, |E_0|)",
             lo: 0.0,
-            hi: 4.0324e-5,
+            hi: 7.9883e-5,
             count: 6,
         },
         above: Population {
             name: "test 2's orbit, Euler at f32 and f64: the stored dE_max / max(ε_E, |E_0|)",
-            lo: 0.27755,
-            hi: 0.27755,
+            lo: 0.13433,
+            hi: 0.13433,
             count: 2,
         },
     }),
 };
 
 /// The `L_z`-suspect threshold `τ_L` on the absolute `L_z` drift the stored latch gives, `dLz_max > τ_L`
-/// (dd_integrator §3.5; payload §5). REQ-INT-085's proposal (R-71, R-382), provisional until the M3 gate (R-427):
-/// 2⁻¹⁴ ≈ 6.10e-5, the power of two at the geometric middle of the gap between the symplectic occupants' round-off on
-/// tests 2 and 7, at most 5.19e-6 (Yoshida-4 at f32, test 2), and Euler's drift on test 2, 7.26e-4 at f64. Euler lights
-/// it on test 2, and no symplectic occupant on either test at either precision, R-382's criterion; RK4 reads at most
-/// 2.68e-6, unlit, recorded with no requirement.
+/// (dd_integrator §3.5; payload §5). A proposal, provisional until the M3 gate: 2⁻¹⁴ ≈ 6.10e-5, the power of two at
+/// the geometric middle of the gap between the symplectic occupants' round-off on tests 2 and 7, at most 1.13e-5 (KDK
+/// at f32, test 2), and Euler's drift on test 2, 2.39e-4 at f32 and f64. Euler lights it on test 2, and no symplectic
+/// occupant on either test at either precision; RK4 reads at most 3.23e-6, unlit, recorded with no requirement.
 pub const SUSPECT_LZ_THRESHOLD: ConstantBuilder = ConstantBuilder {
     name: "suspect_lz_threshold",
     value: Some(Value::Threshold(1.0 / 16_384.0)),
@@ -2022,23 +2021,23 @@ pub const SUSPECT_LZ_THRESHOLD: ConstantBuilder = ConstantBuilder {
         below: Population {
             name: "tests 2 and 7, KDK, Yoshida-4 and Yoshida-6 at f32 and f64: the stored dLz_max",
             lo: 0.0,
-            hi: 5.1856e-6,
+            hi: 1.1265e-5,
             count: 12,
         },
         above: Population {
             name: "test 2's orbit, Euler at f32 and f64: the stored dLz_max",
-            lo: 7.2622e-4,
-            hi: 7.2670e-4,
+            lo: 2.3890e-4,
+            hi: 2.3937e-4,
             count: 2,
         },
     }),
 };
 
-/// The energy-drift view's `lin` range `R`, `range_norm(x, −R, R, false, ·)` (render contract Part 5; R-381).
-/// REQ-TOOL-150's proposal (R-71), provisional until the M3 gate (R-427): 2⁻⁴ = 0.0625, the smallest power of two that
-/// holds Euler's drift on test 2's orbit, final and max, 3.24e-2 at f32 and f64, so Euler's final drift sits at
-/// `t` ≈ 0.76, inside the ramp, and RK4's, 2.88e-6 at f32, at the neutral's side, a distinct pixel; the symplectic
-/// occupants read as the neutral `c0`, as REQ-TOOL-150 allows. Test 7's drifts, Euler's 0.29, saturate, recorded.
+/// The energy-drift view's `lin` range `R`, `range_norm(x, −R, R, false, ·)` (render contract Part 5). A proposal,
+/// provisional until the M3 gate: 2⁻⁴ = 0.0625, a power of two that holds Euler's drift on test 2's orbit, final and
+/// max, 1.57e-2 at f32 and f64, so Euler's final drift sits at `t` ≈ 0.63, inside the ramp, and RK4's, 6.88e-6 at f32,
+/// at the neutral's side, a distinct pixel; the symplectic occupants read as the neutral `c0`, as the proposal allows.
+/// Test 7's drifts, Euler's 0.29, saturate, recorded.
 pub const DRIFT_LIN_R_E: ConstantBuilder = proposed(
     "drift_lin_r_E",
     1.0 / 16.0,
@@ -2047,10 +2046,10 @@ pub const DRIFT_LIN_R_E: ConstantBuilder = proposed(
     "M3",
 );
 
-/// The `L_z`-drift view's `lin` range `R` (render contract Part 5; R-381). REQ-TOOL-150's proposal (R-71), provisional
-/// until the M3 gate (R-427): 2⁻¹⁰ ≈ 9.77e-4, the smallest power of two that holds Euler's `L_z` drift on test 2's
-/// orbit, final and max, at most 7.27e-4, so Euler's final drift, −1.13e-4 at f32 and −1.14e-4 at f64, sits at
-/// `t` ≈ 0.44 and RK4's, −2.44e-6 at f32, at `t` ≈ 0.499, distinct pixels; test 7's, Euler's 1.1e-2, saturates.
+/// The `L_z`-drift view's `lin` range `R` (render contract Part 5). A proposal, provisional until the M3 gate: 2⁻¹⁰ ≈
+/// 9.77e-4, a power of two that holds Euler's `L_z` drift on test 2's orbit, final and max, at most 2.39e-4, so
+/// Euler's final drift, 3.58e-5 at f32 and 3.21e-5 at f64, sits at `t` ≈ 0.52 and RK4's, −2.30e-6 at f32, at
+/// `t` ≈ 0.499, distinct pixels; test 7's, Euler's 1.1e-2, saturates.
 pub const DRIFT_LIN_R_LZ: ConstantBuilder = proposed(
     "drift_lin_r_Lz",
     1.0 / 1024.0,
