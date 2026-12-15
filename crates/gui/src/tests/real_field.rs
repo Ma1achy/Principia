@@ -524,6 +524,7 @@ mod tile_screen {
             level: 0,
             n,
             cache: Default::default(),
+            device: engine::tile::device::Device::Cpu,
         };
         let window = Rect::from_min_max(pos2(0.0, 0.0), pos2(200.0, 100.0));
         let r = screen_rect([0.0, 0.0, 1.0, 1.0], window, FIGURE);
@@ -575,6 +576,12 @@ mod tile_screen {
             1.0
         )
         .starts_with("1 tiles of 32×32 texels · level 0 · 10.0 px/texel"));
+        assert!(summary(
+            &overlay(32, TileState::Computed, QuadState::Held),
+            10.0,
+            1.0
+        )
+        .ends_with(" · keyed on CPU"));
         rejects("a grid at 1.25 px a texel", || {
             assert_eq!(lines(256), (255, 255), "the grid of 256 texels")
         });
@@ -656,6 +663,7 @@ mod tile_lines {
             level: 0,
             n: 8,
             cache: Default::default(),
+            device: engine::tile::device::Device::Cpu,
         }
     }
 

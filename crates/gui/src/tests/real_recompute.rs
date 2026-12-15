@@ -967,7 +967,7 @@ fn drop_over_stuck_pass_fires(arm: bool) -> bool {
     service.submit(&engine::tile::planner::Request {
         tile,
         sim: tile.sim(&sim),
-        key: engine::tile::cache::TileKey::new(&sim, &tile),
+        key: engine::tile::cache::TileKey::from(&sim, &tile, engine::tile::cache::Source::cpu()),
     });
     let end = Instant::now() + Duration::from_secs(60);
     while !backend.entered.load(SeqCst) {

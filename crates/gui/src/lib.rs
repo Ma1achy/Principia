@@ -140,6 +140,7 @@ mod tests {
     mod preset_window;
     mod preview_aspect;
     mod reachability;
+    mod real_device_key;
     mod real_field;
     mod real_planner;
     mod real_recompute;

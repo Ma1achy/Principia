@@ -100,14 +100,14 @@ pub fn grid_lines(rect: Rect, n: usize, clip: Rect, pixels_per_point: f32) -> (V
 }
 
 /// The summary line: the texels of each tile and the level they are at, how large a texel is on screen (`texel` points
-/// across, at `pixels_per_point`), and how full the cache is.
+/// across, at `pixels_per_point`), how full the cache is and the device its tiles are keyed on.
 pub fn summary(overlay: &TileOverlay, texel: f32, pixels_per_point: f32) -> String {
     let n = overlay.n;
     let mib = |bytes: usize| bytes as f64 / (1 << 20) as f64;
     let cache = overlay.cache;
     let count = |state| overlay.tiles.iter().filter(|t| t.state == state).count();
     format!(
-        "{} tiles of {n}×{n} texels · level {} · {:.1} px/texel · {} computing, {} queued · cache {} tiles {:.1} of {:.0} MiB",
+        "{} tiles of {n}×{n} texels · level {} · {:.1} px/texel · {} computing, {} queued · cache {} tiles {:.1} of {:.0} MiB · keyed on {}",
         overlay.tiles.len(),
         overlay.level,
         texel * pixels_per_point,
@@ -116,6 +116,7 @@ pub fn summary(overlay: &TileOverlay, texel: f32, pixels_per_point: f32) -> Stri
         cache.tiles,
         mib(cache.bytes),
         mib(cache.budget),
+        overlay.device,
     )
 }
 

@@ -33,7 +33,7 @@ use crate::contract::sim_config::{Horizon, SimConfig, Window};
 use crate::field::{Cancel, Cpu, Field, FieldBackend, FieldError, Stored};
 use crate::field_service::Body;
 use crate::first_slice::Quad;
-use crate::tile::cache::TileKey;
+use crate::tile::cache::{Source, TileKey};
 use crate::tile::planner::{Delivery, JobId, Request, TileSource};
 use crate::tile::{QuadAddress, Tile};
 use kernel::chart::Latent;
@@ -90,7 +90,7 @@ fn request_at(horizon: f64, i: i32, n: usize) -> Request {
     Request {
         tile,
         sim: tile.sim(&anchor),
-        key: TileKey::new(&anchor, &tile),
+        key: TileKey::from(&anchor, &tile, Source::cpu()),
     }
 }
 

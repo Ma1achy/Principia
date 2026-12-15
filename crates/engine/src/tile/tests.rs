@@ -598,8 +598,13 @@ fn outcomes_body(n: usize) -> Body {
     }
 }
 
+/// The key of `tile` under `anchor`, computed on the CPU.
+fn cpu_key(anchor: &SimConfig, tile: &Tile) -> TileKey {
+    TileKey::from(anchor, tile, Source::cpu())
+}
+
 fn key_of(address: QuadAddress, n: usize) -> TileKey {
-    TileKey::new(&sim(2.0), &Tile { address, n })
+    cpu_key(&sim(2.0), &Tile { address, n })
 }
 
 fn cell(i: i32) -> QuadAddress {
@@ -642,7 +647,7 @@ fn check_hit(fetch: &dyn Fn(&mut TileCache, &TileKey) -> Option<Body>) {
     let backend = Counting(Default::default());
     let tile = Tile::root(n);
     let anchor = sim(2.0);
-    let key = TileKey::new(&anchor, &tile);
+    let key = cpu_key(&anchor, &tile);
     let mut cache = TileCache::default();
     let computes = || backend.0.load(std::sync::atomic::Ordering::SeqCst);
     assert!(fetch(&mut cache, &key).is_none(), "an empty cache hit");
@@ -727,13 +732,13 @@ fn check_key_fields(make: &dyn Fn() -> TileCache) {
         address: cell(1),
         n: 8,
     };
-    let held = TileKey::new(&sim(2.0), &tile);
+    let held = cpu_key(&sim(2.0), &tile);
     let mut cache = make();
     assert!(cache.insert(held.clone(), outcomes_body(8)), "kept");
     assert!(cache.get(&held).is_some(), "the key it was kept under");
     let mut others: Vec<(String, TileKey)> = sim_variants()
         .into_iter()
-        .map(|(name, s)| (format!("the sim key's {name}"), TileKey::new(&s, &tile)))
+        .map(|(name, s)| (format!("the sim key's {name}"), cpu_key(&s, &tile)))
         .collect();
     others.push(("the address".into(), key_of(cell(2), 8)));
     others.push((
@@ -747,7 +752,7 @@ fn check_key_fields(make: &dyn Fn() -> TileCache) {
             8,
         ),
     ));
-    others.push(("N".into(), TileKey::new(&sim(2.0), &Tile { n: 16, ..tile })));
+    others.push(("N".into(), cpu_key(&sim(2.0), &Tile { n: 16, ..tile })));
     for (what, other) in &others {
         assert!(cache.get(other).is_none(), "a key differing in {what} hits");
         assert!(cache.contains(&held), "the entry went when {what} missed");
@@ -759,7 +764,7 @@ fn check_key_fields(make: &dyn Fn() -> TileCache) {
         half: [0.1, 0.2],
     };
     assert!(
-        cache.get(&TileKey::new(&moved, &tile)).is_some(),
+        cache.get(&cpu_key(&moved, &tile)).is_some(),
         "an anchor differing only in its window misses"
     );
 }
@@ -865,7 +870,7 @@ fn check_partial(make: &dyn Fn() -> TileCache) {
     let n = 4;
     let tile = Tile::root(n);
     let anchor = sim(2.0);
-    let key = TileKey::new(&anchor, &tile);
+    let key = cpu_key(&anchor, &tile);
     let mut cache = make();
     // Samples of a pass that stopped part way.
     let short = Body::Outcomes {
@@ -1237,9 +1242,11 @@ fn check_pan_reuses(lister: &Lister) {
 
 #[test]
 fn a_pan_by_a_tile_reuses_the_overlapping_tiles() {
-    check_pan_reuses(&missing);
+    check_pan_reuses(&|order, anchor, n, cache| missing(order, anchor, n, &Source::cpu(), cache));
     rejects("a lister that ignores the cache", || {
-        check_pan_reuses(&|order, anchor, n, _| missing(order, anchor, n, &TileCache::default()))
+        check_pan_reuses(&|order, anchor, n, _| {
+            missing(order, anchor, n, &Source::cpu(), &TileCache::default())
+        })
     });
 }
 
@@ -1248,7 +1255,13 @@ validation::negative_control!(
     a_pan_by_a_tile_reuses_the_overlapping_tiles,
     "a lister that ignores the cache computes the overlapping tiles again",
     expected = "recompute",
-    check_pan_reuses(&|order, anchor, n, _| missing(order, anchor, n, &TileCache::default()))
+    check_pan_reuses(&|order, anchor, n, _| missing(
+        order,
+        anchor,
+        n,
+        &Source::cpu(),
+        &TileCache::default()
+    ))
 );
 
 fn check_centre_first(order_of: &dyn Fn(&Grid, [f64; 2]) -> Vec<QuadAddress>) {
@@ -1280,7 +1293,13 @@ fn check_centre_first(order_of: &dyn Fn(&Grid, [f64; 2]) -> Vec<QuadAddress>) {
         ),
     ] {
         let mut cache = TileCache::default();
-        let (computed, centre) = fill(&missing, order_of, &backend, &mut cache, view);
+        let (computed, centre) = fill(
+            &|order, anchor, n, cache| missing(order, anchor, n, &Source::cpu(), cache),
+            order_of,
+            &backend,
+            &mut cache,
+            view,
+        );
         assert_eq!(
             computed[0], held,
             "nearest: the first tile computed is not the one holding the centre"
@@ -1779,7 +1798,7 @@ fn a_zero_focus_weight_removes_the_pointer() {
                     on: true,
                     weight: 1.0,
                 },
-                ..*s
+                ..s.clone()
             };
             rank_by_plan(c, &on, w)
         })
@@ -1842,7 +1861,7 @@ fn foveation_puts_the_pointers_tiles_first_and_off_the_centres() {
                     on: true,
                     ..s.foveation
                 },
-                ..*s
+                ..s.clone()
             };
             by_plan(c, &on, w)
         })
@@ -1952,7 +1971,7 @@ fn a_pointer_that_leaves_is_the_centre_within_one_plan() {
 
 fn check_stale_cancel(cancel: &dyn Fn(Plan) -> Plan) {
     let cells = wanted_cells(&Grid::covering([0.0, 0.0, 1.0, 1.0], 1, 99).cells());
-    let key = |a: QuadAddress| TileKey::from(&sim(2.0), &Tile { address: a, n: 16 }, Source::Real);
+    let key = |a: QuadAddress| TileKey::from(&sim(2.0), &Tile { address: a, n: 16 }, Source::cpu());
     let flight = [
         (JobId(1), key(lvl(1, 0, 0))),
         (JobId(2), key(lvl(1, 5, 5))),
@@ -2030,7 +2049,7 @@ fn check_limits(plan_of_it: &Planner) {
                 };
                 (
                     JobId(u64::from(k)),
-                    TileKey::from(&sim(2.0), &Tile { address: a, n: 16 }, Source::Real),
+                    TileKey::from(&sim(2.0), &Tile { address: a, n: 16 }, Source::cpu()),
                 )
             })
             .collect();
@@ -2059,7 +2078,7 @@ fn the_planner_keeps_to_its_limits() {
                 &Settings {
                     in_flight: 99,
                     budget: 99,
-                    ..*s
+                    ..s.clone()
                 },
                 w,
                 f,
@@ -2153,7 +2172,7 @@ fn check_keys_apart(stand_in_key: Source) {
         },
     );
     assert!(
-        !cache.contains(&TileKey::new(&sim(2.0), &tile)),
+        !cache.contains(&cpu_key(&sim(2.0), &tile)),
         "a real tile is found under a stand-in's key"
     );
 }
@@ -2162,7 +2181,7 @@ fn check_keys_apart(stand_in_key: Source) {
 fn a_stand_in_tile_is_never_a_real_one() {
     check_keys_apart(Source::StandIn);
     rejects("a stand-in key built as a real one", || {
-        check_keys_apart(Source::Real)
+        check_keys_apart(Source::cpu())
     });
 }
 
@@ -2185,7 +2204,7 @@ validation::negative_control!(
                 on: true,
                 weight: 1.0,
             },
-            ..*s
+            ..s.clone()
         };
         rank_by_plan(c, &on, w)
     })
@@ -2255,7 +2274,7 @@ validation::negative_control!(
             &Settings {
                 in_flight: 99,
                 budget: 99,
-                ..*s
+                ..s.clone()
             },
             w,
             f,
@@ -2284,7 +2303,7 @@ validation::negative_control!(
     a_stand_in_tile_is_never_a_real_one,
     "a stand-in key built as a real one",
     expected = "a real tile is found under a stand-in's key",
-    check_keys_apart(Source::Real)
+    check_keys_apart(Source::cpu())
 );
 
 fn check_default_weights(settings: Settings) {
@@ -2757,7 +2776,7 @@ fn reuse_reads_the_chart_that_declares_it() {
     let anchor = third_body_anchor();
     for address in [at(0, 0, 1), at(1, 1, 3)] {
         assert!(!is_reused(&anchor, address), "reused: {address}");
-        let key = |a: QuadAddress| TileKey::new(&anchor, &Tile { address: a, n: 4 });
+        let key = |a: QuadAddress| cpu_key(&anchor, &Tile { address: a, n: 4 });
         assert_ne!(key(address), key(at(0, 0, 0)), "keyed as another tile");
     }
     let grid = Grid::covering([0.0, -4.0, 1.0, 4.0], 0, 64);
@@ -3179,7 +3198,7 @@ fn reuse_cache_key_is_the_canonical_address() {
     let (n, anchor) = (4, beta_anchor(PI));
     let order = [at(0, 0, 0), at(0, 0, 1), at(0, 0, -1)];
     let mut cache = TileCache::default();
-    let todo = missing(&order, &anchor, n, &cache);
+    let todo = missing(&order, &anchor, n, &Source::cpu(), &cache);
     assert_eq!(
         todo.len(),
         1,
@@ -3189,13 +3208,13 @@ fn reuse_cache_key_is_the_canonical_address() {
     assert_eq!(todo[0].0.address, at(0, 0, 0));
     let body = Body::Stored(stored_tile(&anchor, at(0, 0, 0), n));
     assert!(cache.insert(todo[0].1.clone(), body.clone()));
-    assert!(missing(&order, &anchor, n, &cache).is_empty());
+    assert!(missing(&order, &anchor, n, &Source::cpu(), &cache).is_empty());
     let grid = Grid {
         level: 0,
         first: [0, -1],
         across: [1, 3],
     };
-    let held = cell_bodies(&grid, &anchor, n, &cache);
+    let held = cell_bodies(&grid, &anchor, n, &Source::cpu(), &cache);
     assert!(held.iter().all(Option::is_some), "reuse: a cell is blank");
     let refs: Vec<Option<&Body>> = held.iter().map(|b| b.as_deref()).collect();
     let Some(Body::Stored(picture)) = assemble(&grid, n, &refs) else {
@@ -3231,7 +3250,7 @@ validation::negative_control!(
                 },
                 address,
                 n,
-                source: Source::Real,
+                source: Source::cpu(),
             })
             .filter(|key| !cache.contains(key))
             .collect();
@@ -3479,6 +3498,9 @@ mod quad_states {
         }
         fn busy(&self) -> bool {
             self.inner.busy()
+        }
+        fn device(&self) -> crate::tile::device::Device {
+            self.inner.device()
         }
     }
 
@@ -3905,7 +3927,7 @@ fn check_window_in_key(reset: bool) {
     b.chart.window.half = [0.75; 2];
     let tile = Tile::root(4);
     let key = |s: &SimConfig| {
-        let mut k = TileKey::new(s, &tile);
+        let mut k = cpu_key(s, &tile);
         if reset {
             k.sim.chart.window = Window::SQUARE;
         }
@@ -3938,7 +3960,7 @@ fn check_masses_kept(rebuild_from_f32: bool) {
         if rebuild_from_f32 {
             sim.chart.id = crate::field::chart::third_body(masses).id();
         }
-        let key = TileKey::new(&anchor, &tile);
+        let key = cpu_key(&anchor, &tile);
         for id in [sim.chart.id, key.sim.chart.id] {
             let ChartId::ThirdBody { masses: got } = id else {
                 panic!("the tile left the free-fall plane");
@@ -4010,7 +4032,7 @@ fn copies_are_canonical(
                 continue;
             }
             mis_keyed += usize::from(
-                Key::new(&anchor, &Tile { address: cell, n }).address != image.canonical,
+                cpu_key(&anchor, &Tile { address: cell, n }).address != image.canonical,
             );
             // The canonical tile held, as the cache holds it, and the cell read through its image.
             let mut cache = TileCache::default();
@@ -4019,10 +4041,10 @@ fn copies_are_canonical(
                 n,
             };
             let body = Body::Stored(stored_tile(&anchor, image.canonical, n));
-            assert!(cache.insert(Key::new(&anchor, &canonical), body));
+            assert!(cache.insert(cpu_key(&anchor, &canonical), body));
             let grid = Grid::covering(cell.rect(), level, 1);
             assert_eq!(grid.cells(), vec![cell], "the grid of one cell");
-            let bodies = cell_bodies(&grid, &anchor, n, &cache);
+            let bodies = cell_bodies(&grid, &anchor, n, &Source::cpu(), &cache);
             let Some(Some(Body::Stored(copy))) = bodies.first().map(|b| b.as_deref()) else {
                 panic!("copies: the cell {cell} is not filled from its canonical tile");
             };
@@ -4112,12 +4134,12 @@ fn decisions(sim: &SimConfig, render: &RenderState, leak: bool) -> Decisions {
         address: cells[3],
         n,
     };
-    assert!(cache.insert(Key::new(&anchor, &held), outcomes_body(n)));
+    assert!(cache.insert(cpu_key(&anchor, &held), outcomes_body(n)));
     let flying = Tile {
         address: cells[5],
         n,
     };
-    let in_flight = [(JobId(7), Key::new(&anchor, &flying))];
+    let in_flight = [(JobId(7), cpu_key(&anchor, &flying))];
     let plan = plan(
         &Settings::default(),
         &anchor,
@@ -4196,7 +4218,7 @@ validation::negative_control!(
 // is held. Control: the canonical tile's ancestors, which hold nothing here.
 fn check_image_cell_fill(canonical_lineage: bool) {
     let (n, anchor) = (4, beta_anchor(PI));
-    let key = |a: QuadAddress| Key::new(&anchor, &Tile { address: a, n });
+    let key = |a: QuadAddress| cpu_key(&anchor, &Tile { address: a, n });
     let cell = at(1, 3, 6);
     let image = Repeats::of_sim(&anchor).image(cell);
     assert_ne!(image.canonical, cell, "fill: the cell is an image");
@@ -4242,4 +4264,234 @@ validation::negative_control!(
     "the ancestors of the canonical tile",
     expected = "fill:",
     check_image_cell_fill(true)
+);
+
+// ---- The device in the key. ----------------------------------------------------------------------------------------
+
+use super::device::{reported_driver, Device, Driver, Gpu, ModuleHash};
+use crate::contract::fast_math::FastMath;
+
+/// The WGSL the device tests hash: any text will do, two that differ by a character.
+const MODULE_A: &str = "@compute @workgroup_size(1) fn main() {}";
+const MODULE_B: &str = "@compute @workgroup_size(2) fn main() {}";
+
+/// A native adapter's report: `name` on `backend`, from `vendor`.
+fn adapter(backend: wgpu::Backend, name: &str, vendor: u32) -> wgpu::AdapterInfo {
+    let mut info = wgpu::AdapterInfo::new(wgpu::DeviceType::IntegratedGpu, backend);
+    info.name = name.to_owned();
+    info.vendor = vendor;
+    info
+}
+
+/// A Vulkan software adapter under `driver` running `module`.
+fn lavapipe(driver: &str, module: ModuleHash) -> Device {
+    Gpu::native(
+        &adapter(wgpu::Backend::Vulkan, "llvmpipe", 0x10005),
+        driver,
+        module,
+    )
+    .expect("a native adapter with a driver")
+}
+
+fn check_device_in_key(make: &dyn Fn() -> TileCache) {
+    let tile = Tile {
+        address: cell(1),
+        n: 8,
+    };
+    let module = ModuleHash::of(MODULE_A, FastMath::Off);
+    let gpu = lavapipe("Mesa 24.0.5", module);
+    let on = |device: Device| TileKey::from(&sim(2.0), &tile, Source::Real(device));
+    let native = |backend, name: &str, vendor, driver: &str, module| {
+        Source::Real(
+            Gpu::native(&adapter(backend, name, vendor), driver, module).expect("a native adapter"),
+        )
+    };
+    let key = |source: Source| TileKey::from(&sim(2.0), &tile, source);
+    // Each differs from the held GPU's identity in one part alone.
+    let others: Vec<(&str, TileKey)> = vec![
+        ("the CPU", on(Device::Cpu)),
+        (
+            "the backend",
+            key(native(
+                wgpu::Backend::Metal,
+                "llvmpipe",
+                0x10005,
+                "Mesa 24.0.5",
+                module,
+            )),
+        ),
+        (
+            "the adapter's name",
+            key(native(
+                wgpu::Backend::Vulkan,
+                "lavapipe",
+                0x10005,
+                "Mesa 24.0.5",
+                module,
+            )),
+        ),
+        (
+            "the adapter's vendor",
+            key(native(
+                wgpu::Backend::Vulkan,
+                "llvmpipe",
+                0x1002,
+                "Mesa 24.0.5",
+                module,
+            )),
+        ),
+        ("the driver", on(lavapipe("Mesa 24.1.0", module))),
+        (
+            "the module",
+            on(lavapipe(
+                "Mesa 24.0.5",
+                ModuleHash::of(MODULE_B, FastMath::Off),
+            )),
+        ),
+        (
+            "the module's fast-math setting",
+            on(lavapipe(
+                "Mesa 24.0.5",
+                ModuleHash::of(MODULE_A, FastMath::On),
+            )),
+        ),
+    ];
+    let mut cache = make();
+    assert!(cache.insert(on(gpu.clone()), outcomes_body(8)), "kept");
+    assert!(
+        cache.get(&on(gpu.clone())).is_some(),
+        "the device it was kept under"
+    );
+    for (what, other) in &others {
+        assert!(cache.get(other).is_none(), "a key differing in {what} hits");
+    }
+    // And the reverse: a CPU tile never serves a GPU view.
+    let mut cache = make();
+    assert!(cache.insert(on(Device::Cpu), outcomes_body(8)), "kept");
+    assert!(cache.get(&on(Device::Cpu)).is_some(), "the CPU's own key");
+    assert!(
+        cache.get(&on(gpu)).is_none(),
+        "a CPU tile serves a GPU view"
+    );
+}
+
+#[test]
+fn a_key_differs_when_any_part_of_the_device_does() {
+    check_device_in_key(&TileCache::default);
+}
+
+validation::negative_control!(
+    a_key_differs_when_any_part_of_the_device_does,
+    "a key without the driver's version reuses a tile across a driver update",
+    expected = "a key differing in the driver hits",
+    check_device_in_key(&|| TileCache::faulty(1 << 20, Fault::IgnoreDriver))
+);
+
+fn check_module_hash(hash: &dyn Fn(&str, FastMath) -> ModuleHash) {
+    let a = hash(MODULE_A, FastMath::Off);
+    assert_eq!(
+        a,
+        hash(MODULE_A, FastMath::Off),
+        "the same module hashes alike"
+    );
+    assert_ne!(a, hash(MODULE_B, FastMath::Off), "the module's text");
+    assert_ne!(a, hash(MODULE_A, FastMath::On), "the module's setting");
+}
+
+#[test]
+fn a_module_hash_differs_with_its_text_and_its_setting() {
+    check_module_hash(&ModuleHash::of);
+}
+
+validation::negative_control!(
+    a_module_hash_differs_with_its_text_and_its_setting,
+    "a hash of the text alone does not see the fast-math setting",
+    expected = "the module's setting",
+    check_module_hash(&|wgsl, _| ModuleHash::of(wgsl, FastMath::Off))
+);
+
+type Native = dyn Fn(&wgpu::AdapterInfo, &str, ModuleHash) -> Result<Device, String>;
+
+fn check_native(native: &Native) {
+    let module = ModuleHash::of(MODULE_A, FastMath::Off);
+    let vulkan = adapter(wgpu::Backend::Vulkan, "llvmpipe", 0x10005);
+    // Metal reports no driver, so its reported driver is empty and its caller must give the system's version.
+    let metal = adapter(wgpu::Backend::Metal, "Apple M2", 0);
+    assert_eq!(reported_driver(&metal), "", "Metal reports no driver");
+    assert!(
+        native(&metal, &reported_driver(&metal), module).is_err(),
+        "a native adapter with no driver version is keyed"
+    );
+    assert!(
+        native(&vulkan, "  ", module).is_err(),
+        "a native adapter with no driver version is keyed"
+    );
+    let gl = adapter(wgpu::Backend::Gl, "llvmpipe", 0x10005);
+    assert!(
+        native(&gl, "Mesa", module).is_err(),
+        "a GL adapter is keyed"
+    );
+    let mut reported = vulkan.clone();
+    reported.driver = "llvmpipe".to_owned();
+    reported.driver_info = "Mesa 24.0.5".to_owned();
+    assert_eq!(reported_driver(&reported), "llvmpipe Mesa 24.0.5");
+    let Ok(Device::Gpu(g)) = native(&vulkan, &reported_driver(&reported), module) else {
+        panic!("a Vulkan adapter with a driver is refused");
+    };
+    assert_eq!(g.driver, Driver::Version("llvmpipe Mesa 24.0.5".into()));
+}
+
+#[test]
+fn a_native_device_without_a_driver_is_refused() {
+    check_native(&Gpu::native);
+}
+
+validation::negative_control!(
+    a_native_device_without_a_driver_is_refused,
+    "a native adapter keyed with an unknown driver when it reports none",
+    expected = "a native adapter with no driver version is keyed",
+    check_native(&|info, driver, module| {
+        Gpu::native(info, driver, module).or_else(|_| {
+            Ok(Device::Gpu(std::sync::Arc::new(Gpu {
+                api: crate::contract::profile::Api::Metal,
+                adapter: info.name.clone(),
+                vendor: String::new(),
+                driver: Driver::Unknown,
+                module,
+            })))
+        })
+    })
+);
+
+fn check_web(web: &dyn Fn(&str, &str, ModuleHash) -> Device) {
+    let module = ModuleHash::of(MODULE_A, FastMath::Off);
+    let held = web("apple", "metal-3", module);
+    let Device::Gpu(g) = &held else {
+        panic!("the browser's device is the CPU");
+    };
+    assert_eq!(g.driver, Driver::Unknown, "the browser's driver");
+    assert_eq!(
+        held,
+        web("apple", "metal-3", module),
+        "the same browser adapter"
+    );
+    assert_ne!(held, web("nvidia", "metal-3", module), "the vendor");
+    assert_ne!(held, web("apple", "common-3", module), "the architecture");
+    let rebuilt = ModuleHash::of(MODULE_B, FastMath::Off);
+    assert_ne!(held, web("apple", "metal-3", rebuilt), "the module");
+    let native = lavapipe("Mesa 24.0.5", module);
+    assert_ne!(held, native, "a native adapter");
+    assert_ne!(held, Device::Cpu, "the CPU");
+}
+
+#[test]
+fn the_browser_keys_on_vendor_architecture_and_module() {
+    check_web(&Gpu::web);
+}
+
+validation::negative_control!(
+    the_browser_keys_on_vendor_architecture_and_module,
+    "a browser key without the architecture",
+    expected = "the architecture",
+    check_web(&|vendor, _, module| Gpu::web(vendor, "", module))
 );

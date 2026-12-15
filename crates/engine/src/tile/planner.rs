@@ -23,6 +23,7 @@
 //! screen's level; at rest every tile is at the screen's level. Don't read the pointer anywhere but [`Camera::pointer`].
 
 use super::cache::{Source, TileCache, TileKey};
+use super::device::Device;
 use super::{QuadAddress, Tile};
 use crate::contract::sim_config::SimConfig;
 use crate::field::{Field, FieldError, Outcome};
@@ -63,6 +64,9 @@ pub trait TileSource {
     fn cancel(&mut self, job: JobId);
     /// Whether a job is held or a result waits to be polled, so a front end keeps drawing until its tiles are in.
     fn busy(&self) -> bool;
+    /// What the source computes on: the device its tiles are keyed on. Don't give this a default: a GPU source that
+    /// forgot it would be keyed as the CPU and serve its tiles to a CPU view.
+    fn device(&self) -> Device;
     /// The samples done and to march, `(done, total)`, summed over the jobs held; none where there is nothing to
     /// count, as a source with no march has none.
     fn progress(&self) -> Option<(u64, u64)> {
@@ -91,7 +95,7 @@ pub struct Foveation {
 }
 
 /// The planner's knobs.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
     /// Jobs in flight at most.
     pub in_flight: usize,
@@ -128,7 +132,7 @@ impl Default for Settings {
                 weight: 1.0,
             },
             max_drop: 2,
-            source: Source::Real,
+            source: Source::cpu(),
         }
     }
 }
@@ -240,7 +244,7 @@ pub fn plan(settings: &Settings, anchor: &SimConfig, n: usize, now: &Now) -> Pla
     } = *now;
     let key_of = |address: QuadAddress| {
         let tile = Tile { address, n };
-        (tile, TileKey::from(anchor, &tile, settings.source))
+        (tile, TileKey::from(anchor, &tile, settings.source.clone()))
     };
     let mut ranked: Vec<(f64, f64, f64, &Wanted)> = wanted
         .iter()
@@ -407,5 +411,10 @@ impl TileSource for StandIn {
 
     fn busy(&self) -> bool {
         !self.jobs.is_empty()
+    }
+
+    /// The stand-in hashes on the CPU; its keys are [`Source::StandIn`] whatever its device.
+    fn device(&self) -> Device {
+        Device::Cpu
     }
 }

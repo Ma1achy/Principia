@@ -191,7 +191,7 @@ fn check_share_resets(claim_before_submit: bool) {
     let request = Request {
         tile,
         sim: tile.sim(&sim),
-        key: TileKey::new(&sim, &tile),
+        key: TileKey::from(&sim, &tile, engine::tile::cache::Source::cpu()),
     };
     let mut paced = Paced::starting_at(1000);
     if claim_before_submit {

@@ -21,6 +21,7 @@
 
 use std::collections::VecDeque;
 
+use super::device::Device;
 use super::planner::{Delivery, JobId, Request, TileSource};
 use crate::contract::sim_config::SimConfig;
 use crate::field::{FieldError, Marcher, Outcome, Record, Stored};
@@ -91,6 +92,7 @@ mod threaded {
 
     use ledger::constants::MARCH_WORKERS;
 
+    use super::super::device::Device;
     use super::super::planner::{Delivery, JobId, Request, TileSource};
     use super::{job_of, take, Faults};
     use crate::contract::sim_config::SimConfig;
@@ -236,6 +238,12 @@ mod threaded {
                     .map(Cancel::progress)
                     .fold((0, 0), |a, p| (a.0 + p.0, a.1 + p.1)),
             )
+        }
+
+        // The plan is unclear here; chose the CPU for every backend the march runs, because a field backend reports no
+        // device and the only one the app marches is the CPU's: the GPU's own source keys its tiles on its adapter.
+        fn device(&self) -> Device {
+            Device::Cpu
         }
     }
 
@@ -533,6 +541,11 @@ impl TileSource for Stepped {
                 a.1 + j.progress.total() as u64,
             )
         }))
+    }
+
+    /// The stepped march is the CPU's field.
+    fn device(&self) -> Device {
+        Device::Cpu
     }
 }
 

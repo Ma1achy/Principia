@@ -18,7 +18,7 @@
 
 use std::borrow::Cow;
 
-use super::cache::{TileCache, TileKey};
+use super::cache::{Source, TileCache, TileKey};
 use super::repeat::Repeats;
 use super::{QuadAddress, Tile};
 use crate::contract::sim_config::SimConfig;
@@ -155,16 +155,17 @@ fn keep(first: i32, count: u32, centre: i32, keep: u32) -> (i32, u32) {
 
 /// The tiles to compute for the cells of `order`, in order: each cell's canonical tile ([`Repeats::image`]) with the key
 /// it is cached under, where the cache does not hold it. Cells that are images of one tile ask for it once. Looking
-/// tiles up changes no tile's recency.
+/// tiles up changes no tile's recency. `source` is what computes them: a tile another source computed is missing.
 pub fn missing(
     order: &[QuadAddress],
     anchor: &SimConfig,
     n: usize,
+    source: &Source,
     cache: &TileCache,
 ) -> Vec<(Tile, TileKey)> {
     let mut todo: Vec<(Tile, TileKey)> = Vec::new();
     for &address in order {
-        let key = TileKey::new(anchor, &Tile { address, n });
+        let key = TileKey::from(anchor, &Tile { address, n }, source.clone());
         if cache.contains(&key) || todo.iter().any(|(_, k)| *k == key) {
             continue;
         }
@@ -180,11 +181,12 @@ pub fn missing(
 /// The bodies of the grid's cells, [`Grid::cells`]'s order, as [`assemble`] takes them: each cell's canonical tile from
 /// `cache`, copied through its [`Image`] where the cell is not its own canonical tile, `None` where the tile is not
 /// held. A canonical cell borrows its body; the full chart is drawn on every axis, so an image cell is filled, never
-/// dropped.
+/// dropped. Only the tiles `source` computed are drawn.
 pub fn cell_bodies<'a>(
     grid: &Grid,
     anchor: &SimConfig,
     n: usize,
+    source: &Source,
     cache: &'a TileCache,
 ) -> Vec<Option<Cow<'a, Body>>> {
     let repeats = Repeats::of_sim(anchor);
@@ -192,7 +194,7 @@ pub fn cell_bodies<'a>(
         .into_iter()
         .map(|address| {
             let image = repeats.image(address);
-            let key = TileKey::new(anchor, &Tile { address, n });
+            let key = TileKey::from(anchor, &Tile { address, n }, source.clone());
             cache.peek(&key).map(|body| {
                 if image.canonical == address {
                     Cow::Borrowed(body)
