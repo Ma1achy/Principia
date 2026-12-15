@@ -445,6 +445,19 @@ impl SurveyPipelines {
         let wanted: Vec<Which> = pairs.iter().map(|&i| Which::March(i)).collect();
         self.prepare(&wanted)
     }
+
+    /// Creates every entry a frame of `integrator` runs ([`Survey::run`]) not yet created, concurrently: its march, the
+    /// list's three passes and the resolve. A caller that times a frame calls this first, so the time is the dispatches'
+    /// and not the compiles'.
+    pub fn prepare_frame(&self, integrator: Integrator) -> Result<(), ComputeError> {
+        self.prepare(&[
+            Which::March(integrator),
+            Which::Count,
+            Which::Scan,
+            Which::Scatter,
+            Which::Resolve,
+        ])
+    }
 }
 
 /// `entry`'s pipeline from the module `wgsl`, under the fast-math `setting`.
