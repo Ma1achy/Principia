@@ -2847,43 +2847,29 @@ identity at `s = 1`, so at `s = 0` it has no weight and at `s = 1` it's gone. Pe
      and not only isolated pixels, have finite `(m, r, p)`: under R-933, R-60 and R-13 that is a collision at `t = 0`,
      recorded with the pair and the least separation, never a blank and never `decode_failed`. The antipodal case
      `n̂_B = −n̂_A` is § 17.2's declared tie.
-  2. **`M01_TINY` between two valid ends: the pixel saturates, never blank (R-975, RQ-787 (a)).** *12 Nov 2026 (R-975,
-     the owner's answer on RQ-787, option (a) with physics review's smooth hold):* such a pixel holds the blended
-     `m₁ : m₀` and lifts the light pair just to the allowed minimum, `M₀₁ = ε_M01`, the rest of the blend unchanged: a
-     valid system, continuous in `s` and across pixels, equal to the plain blend where the dip begins and ends (R-943).
-     How the lifted state sits against the guard, which fires strictly below `ε_M01`, is the building task's
-     definition under physics review. *Defined (TASK-M2-90, for physics review):* the pair's ratio is the blended `e^{μ₁}`;
-     `M₀₁` is set to `ε_M01`, `m₀ = M₀₁/(1 + e^{μ₁})`, `m₁ = M₀₁ − m₀`, `m₂ = 1 − M₀₁`, and `M₀₁` is stepped up an ulp
-     at a time until the decoder's own test on those masses (`from_masses`: the one rounded sum, against `ε_M01`)
-     passes, at most a few ulps. So the lifted state is untagged, sits on the guard's passing side within a few ulps of
-     `ε_M01`, and is `max(M₀₁(s), ε_M01)` along the path to that rounding. The pixel is flagged `m01_held`. *Was (the bullet's title):* "a blank can open mid-path, and what the pixel shows
-     is open (RQ-787)"; the account below is kept as it was written. The
-     masses blend linearly in `μ_k = ln(m_k/m₀)`. Then `M₀₁ = g/(1 + g)` with `g(s) = e^{−μ₂(s)} + e^{μ₁(s) − μ₂(s)}`,
-     a sum of exponentials of linear functions: convex in `s`, so it can dip below both ends. The physics review's
-     example: end A `μ = (−L, 0)` (`M₀₁ ≈ ½`), end B `μ = (L, L)` (`M₀₁ ≈ ½`); at `s = ½`, `μ = (0, L/2)` and
-     `M₀₁ = 2/(2 + e^{L/2})`, below `10⁻⁵` for `L > 24.4`. Both ends are valid pixels of a chart that sets its masses
-     directly (the edge-reaching simplex link); the midpoint raises `M01_TINY`, "on the emitted masses of every chart"
-     (`principia_dd_decoder.md` § 2), and no edge kind saturates a blend's interior pixel. Latent-link ends cannot
-     reach it (`|μ| ≤ 5` gives `g ≥ e^{−5}`). *11 Nov 2026 (the physics re-check of PR #482, review 5853427038,
-     finding P9):* that example is right but is not the typical case, and no extreme mass is needed. With
-     `r_k = m_k/m₂` the blend gives `r_k(s) = r_kA^(1−s)·r_kB^s`, and `g = r₀ + r₁`. Take two ends on or just outside
-     the band's edge, `g = g*`, whose light pair has the ratios `q` and `1/q`: then `g(½) = g*·2√q/(1 + q)`, below `g*`
-     for every `q ≠ 1`. In masses: end A ∝ `(1, 0.01, 10⁵)` and end B ∝ `(0.01, 1, 10⁵)` both have
-     `M₀₁ = 1.01·10⁻⁵`; the midpoint ∝ `(0.1, 0.1, 10⁵)` has `M₀₁ = 2·10⁻⁶`. The review's brute-force search over ends
-     with every mass at least `10⁻⁹` and `M₀₁ ≥ 10⁻⁵` finds midpoints down to `7·10⁻⁷`. It reaches saturated ends
-     too: by condition (i) of the table under "Tagged at an end" below, a saturated end blends its saturated state,
-     which sits on the band's edge, so wherever both ends saturate a pixel to states with different `m₁/m₀`, the
-     interior dips for every `0 < s < 1`. The region can be the whole overlap of the two ends' saturated bands, not a
-     few deep-zoom pixels, and its share of a frame is not known until measured. The blend chart's fixture therefore
-     has three arms: the `L > 24.4` example, the pair above at the band with modest ratios, and one where both ends
-     are saturated pixels with different `m₁/m₀`. What such a pixel shows is R-975's, above: it saturates, and the
-     fixture's arms assert the hold. *Was:* "No ruling says what such a pixel shows: it is the owner's, RQ-787, and
-     nothing is chosen here. Meanwhile the decoder's rule stands as written: the pixel is tagged `M01_TINY`, never
-     dropped and never NaN, and the blend chart's fixture for this case (TASK-M2-90) asserts, on each arm, the tag
-     and that both ends are valid, and nothing about what is drawn."
-     *(11 Nov 2026: the arm with both ends saturated is checked by TASK-M2-103, the task that builds the saturated
-     pixels it blends, under REQ-CHART-211; TASK-M2-90 checks the other two. What each arm asserts is unchanged.)*
-     *(12 Nov 2026, R-975: each arm now asserts the hold, not the tag.)*
+  2. **`M01_TINY` between two valid ends: the pixel saturates, never blank.** The masses blend linearly in
+     `μ_k = ln(m_k/m₀)`, so `M₀₁ = g/(1 + g)` with `g(s) = e^{−μ₂(s)} + e^{μ₁(s) − μ₂(s)}`, a sum of exponentials of
+     linear functions: convex in `s`, so it can dip below `ε_M01` between two valid ends. An extreme example: end A
+     `μ = (−L, 0)` and end B `μ = (L, L)`, both `M₀₁ ≈ ½`, give `μ = (0, L/2)` at `s = ½` and `M₀₁ = 2/(2 + e^{L/2})`,
+     below `10⁻⁵` for `L > 24.4`. No extreme mass is needed: with `r_k = m_k/m₂` the blend gives
+     `r_k(s) = r_kA^(1−s)·r_kB^s` and `g = r₀ + r₁`, so two ends on the band's edge, `g = g*`, whose light pair has the
+     ratios `q` and `1/q`, give `g(½) = g*·2√q/(1 + q)`, below `g*` for every `q ≠ 1`. In masses: ends ∝
+     `(1, 0.01, 10⁵)` and `(0.01, 1, 10⁵)` both have `M₀₁ = 1.01·10⁻⁵`, and their midpoint ∝ `(0.1, 0.1, 10⁵)` has
+     `M₀₁ = 2·10⁻⁶`; a brute-force search over ends with every mass at least `10⁻⁹` and `M₀₁ ≥ 10⁻⁵` finds midpoints
+     down to `7·10⁻⁷`. Saturated ends reach it too: a saturated end blends its saturated state, which sits on the
+     band's edge, so wherever both ends saturate a pixel to states with different `m₁/m₀` the interior dips for every
+     `0 < s < 1`, possibly over the whole overlap of the two ends' saturated bands. Latent-link ends cannot reach it
+     (`|μ| ≤ 5` gives `g ≥ e^{−5}`).
+     Such a pixel holds the blended `m₁ : m₀` and lifts the light pair just to the allowed minimum, the rest of the
+     blend unchanged: a valid system, continuous in `s` and across pixels, equal to the plain blend where the dip
+     begins and ends. Against the guard, which fires strictly below `ε_M01` on the one rounded sum: the pair's ratio is
+     the blended `e^{μ₁}`; `M₀₁` is set to `ε_M01`, `m₀ = M₀₁/(1 + e^{μ₁})`, `m₁ = M₀₁/(1 + e^{−μ₁})` (not
+     `M₀₁ − m₀`, which cancels when `m₁ ≪ m₀` and loses the ratio's digits), `m₂ = 1 − M₀₁`, and `M₀₁` is stepped up
+     an ulp at a time until the decoder's own test on those masses (`from_masses`) passes, at most a few ulps. So the
+     held pixel is untagged, sits on the guard's passing side within a few ulps of `ε_M01`, is `max(M₀₁(s), ε_M01)`
+     along the path to that rounding, and is flagged `m01_held`; the plain blend's masses there carry the tag. The
+     blend chart's fixture has three arms, the `L > 24.4` example, the pair at the band, and both ends saturated with
+     different `m₁/m₀`, each asserting that both ends are valid and that the interior is held.
 - **Blank or forbidden at an end.** A pixel in a morph frame is in only if it's in both ends. No state exists for a blank end
   to blend from, and substituting the other end invents a continuity (R-470, R-467). So the blank is held for every `0 < s <
   1` and resolves at the end frame, a step at each end. A region-D mask behaves so: outside D blank at every `s < 1`.
