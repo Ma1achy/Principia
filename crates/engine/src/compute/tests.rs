@@ -149,7 +149,7 @@ fn check_paths(path_of: PathOf) {
     );
     assert_eq!(
         required_features(wgpu::Backend::Vulkan),
-        wgpu::Features::empty()
+        wgpu::Features::PASSTHROUGH_SHADERS
     );
 }
 
@@ -984,8 +984,16 @@ validation::negative_control!(
     expected = "float divisions remain outside the helpers",
     check_rewrite(|wgsl| {
         let source = format!("{wgsl}\n");
+        let module = naga::front::wgsl::parse_str(&source).expect("parses");
+        let info = naga::valid::Validator::new(
+            naga::valid::ValidationFlags::all(),
+            naga::valid::Capabilities::all(),
+        )
+        .validate(&module)
+        .expect("validates");
         Ok(division::Strict {
-            module: naga::front::wgsl::parse_str(&source).expect("parses"),
+            module,
+            info,
             divisions: FLOAT_DIVISIONS,
         })
     })
@@ -1451,4 +1459,133 @@ validation::negative_control!(
     "a fused multiply-add expected",
     expected = "not the CPU's two roundings",
     check_no_fused_multiply_add(f32::mul_add)
+);
+
+/// Every float arithmetic form naga writes for ordinary WGSL: a negation, a sum, a difference, a product, a quotient
+/// (the division helpers' own), a remainder, a vector scaled, a matrix times a vector and a dot product, from buffers.
+const CONTRACTION_PROBE: &str = r"
+@group(0) @binding(0) var<storage, read_write> v: array<f32, 8>;
+@compute @workgroup_size(1)
+fn arithmetic() {
+    let s = -v[0] * v[1] + v[2] - v[3];
+    let q = s / v[4] % v[5];
+    let u = vec2<f32>(v[6], v[7]) * q;
+    let m = mat2x2<f32>(u, u.yx) * u;
+    v[0] = dot(m, u);
+}
+";
+
+/// The float arithmetic instructions [`CONTRACTION_PROBE`] must hold, so the check below sees each one decorated.
+const PROBE_ARITHMETIC: [::spirv::Op; 9] = [
+    ::spirv::Op::FNegate,
+    ::spirv::Op::FAdd,
+    ::spirv::Op::FSub,
+    ::spirv::Op::FMul,
+    ::spirv::Op::FDiv,
+    ::spirv::Op::FRem,
+    ::spirv::Op::VectorTimesScalar,
+    ::spirv::Op::MatrixTimesVector,
+    ::spirv::Op::Dot,
+];
+
+/// The strict Vulkan module under test, or a control's.
+type Strict = fn(&str, &str, &Interface) -> Result<Vec<u32>, ComputeError>;
+
+/// `strict`'s words for `entry` of `wgsl`, with the interface the pipeline reads.
+fn strict_words(strict: Strict, wgsl: &str, entry: &str) -> Vec<u32> {
+    let (_, _, iface) = interface(wgsl, entry).unwrap_or_else(|e| panic!("{e}"));
+    strict(wgsl, entry, &iface).unwrap_or_else(|e| panic!("{e}"))
+}
+
+/// Written before the run: the strict SPIR-V of [`CONTRACTION_PROBE`] holds each of [`PROBE_ARITHMETIC`]; every float
+/// arithmetic result id in it is decorated `NoContraction`, exactly once, and nothing else is; the decorations sit in
+/// the annotation section, before the first type.
+fn check_no_contraction(strict: Strict) {
+    let words = strict_words(strict, CONTRACTION_PROBE, "arithmetic");
+    let d = contraction::decorations(&words);
+    for op in PROBE_ARITHMETIC {
+        assert!(
+            d.results.iter().any(|&(o, _)| o == op as u32),
+            "the probe's SPIR-V holds no {op:?}"
+        );
+    }
+    let mut results: Vec<u32> = d.results.iter().map(|&(_, id)| id).collect();
+    let mut decorated = d.decorated.clone();
+    results.sort_unstable();
+    decorated.sort_unstable();
+    let undecorated: Vec<_> = d
+        .results
+        .iter()
+        .filter(|(_, id)| !decorated.contains(id))
+        .collect();
+    assert!(
+        undecorated.is_empty(),
+        "float arithmetic results left undecorated (opcode, id): {undecorated:?}"
+    );
+    assert_eq!(
+        decorated, results,
+        "the decorated ids are not the results, once each"
+    );
+    assert!(
+        d.last_decoration < d.first_type,
+        "a decoration after the annotation section: {d:?}"
+    );
+}
+
+#[test]
+fn compute_entry_strict_spirv_no_contraction() {
+    check_no_contraction(contraction::strict_spirv);
+}
+
+validation::negative_control!(
+    compute_entry_strict_spirv_no_contraction,
+    "the decoration pass skipped",
+    expected = "float arithmetic results left undecorated",
+    check_no_contraction(contraction::undecorated)
+);
+
+/// Written before the run: the strict SPIR-V of [`CONTRACTION_PROBE`] and of [`LENGTHS`] reads back through naga's
+/// SPIR-V reader, which refuses an instruction out of its section, and the module it reads validates, with the entry
+/// point there.
+fn check_reads_back(strict: Strict) {
+    for (wgsl, entry) in [(CONTRACTION_PROBE, "arithmetic"), (LENGTHS, "lengths")] {
+        let words = strict_words(strict, wgsl, entry);
+        let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+        let module = naga::front::spv::parse_u8_slice(&bytes, &Default::default())
+            .unwrap_or_else(|e| panic!("`{entry}`: the strict SPIR-V does not read back: {e:?}"));
+        naga::valid::Validator::new(
+            naga::valid::ValidationFlags::all(),
+            naga::valid::Capabilities::all(),
+        )
+        .validate(&module)
+        .unwrap_or_else(|e| panic!("`{entry}`: the module read back does not validate: {e:?}"));
+        assert!(
+            module.entry_points.iter().any(|e| e.name == entry),
+            "`{entry}` is missing from the module read back"
+        );
+    }
+}
+
+#[test]
+fn compute_entry_strict_spirv_reads_back() {
+    check_reads_back(contraction::strict_spirv);
+}
+
+// The control moves the decorations to the end of the module, among the functions, where the layout forbids them.
+validation::negative_control!(
+    compute_entry_strict_spirv_reads_back,
+    "the decorations placed after the functions",
+    expected = "does not read back",
+    check_reads_back(|wgsl, entry, iface| {
+        let plain = contraction::undecorated(wgsl, entry, iface)?;
+        let strict = contraction::strict_spirv(wgsl, entry, iface)?;
+        let added = strict.len() - plain.len();
+        let at = contraction::decorations(&strict)
+            .first_type
+            .expect("a type");
+        let mut moved = strict[..at - added].to_vec();
+        moved.extend_from_slice(&strict[at..]);
+        moved.extend_from_slice(&strict[at - added..at]);
+        Ok(moved)
+    })
 );

@@ -15,12 +15,14 @@ serde = { version = "1", features = ["derive"] }
 # `float_roundtrip` reads every float exactly, so a JCS number reads back to the same double; `raw_value` lets the
 # profiler header carry `config` as its canonical text (gui_state_contract §2, R-309, R-318; TASK-M0-18).
 serde_json = { version = "1", features = ["float_roundtrip", "raw_value"] }
-# The compute-pipeline entry point (R-297, TASK-M0-44): wgpu, at validation's version and backends; naga, wgpu's own
-# translator at its version, for the MSL it compiles with fast-math off and loads through wgpu's passthrough on Metal,
-# and the HLSL it compiles with IEEE strictness and loads through the passthrough on DX12;
-# pollster to read wgpu's error scope.
+# The compute-pipeline entry point: wgpu, at validation's version and backends; naga, wgpu's own translator at its
+# version, for the MSL it compiles with fast-math off and loads through wgpu's passthrough on Metal, the HLSL it
+# compiles with IEEE strictness and loads through the passthrough on DX12, and the SPIR-V it decorates against
+# contraction and loads through the passthrough on Vulkan; spirv, naga's own SPIR-V names at its version, for that
+# decoration; pollster to read wgpu's error scope.
 wgpu = { version = "30", default-features = false, features = ["std", "parking_lot", "wgsl", "naga-ir", "metal", "vulkan"] }
-naga = { version = "30", features = ["wgsl-in", "msl-out", "hlsl-out"] }
+naga = { version = "30", features = ["wgsl-in", "msl-out", "hlsl-out", "spv-out"] }
+spirv = "0.4"
 pollster = "1"
 # The CPU worker pool (`pool`, TASK-M3-20): a rayon pool of its own, sized from the cores less a reserve
 # (dd_telemetry_and_tiers §6, "CPU").
@@ -35,6 +37,8 @@ libm = { version = "=0.2.16", default-features = false, features = ["force-soft-
 [dev-dependencies]
 # The canonical-form tests' control: ryu's own number layout, which JCS's format must not match.
 ryu = "1"
+# The strict Vulkan module read back by naga's own SPIR-V reader, which refuses a module out of order.
+naga = { version = "30", features = ["spv-in"] }
 # hold_class: exact rational arithmetic for the moves' bounds, already in the build under kernel's tests.
 num-bigint = "0.4"
 num-rational = "0.4"

@@ -11,9 +11,11 @@
 //!   only. Vertex and fragment pipelines, the display, keep wgpu's own path, and may keep fast-math on.
 //! - **Metal, setting on:** wgpu's own path, which compiles with fast-math on, given the module with its loops'
 //!   continuing blocks pinned ([`continuing`]), as every Metal and DX12 translation here is.
-//! - **Vulkan, setting off:** Vulkan's division is allowed 2.5 ulp and the compile offers no switch, so the module is
-//!   rewritten first, each f32 division replaced by a correctly rounded one ([`division`]), and wgpu's own path
-//!   builds the result.
+//! - **Vulkan, setting off:** Vulkan's division is allowed 2.5 ulp, a driver may fuse a multiply and an add, and the
+//!   compile offers no switch for either. So the module is rewritten first, each f32 division replaced by a correctly
+//!   rounded one ([`division`]), then written to SPIR-V here, with naga, and every float arithmetic result decorated
+//!   `NoContraction` ([`contraction`]): no fused multiply-add, no reassociation. It is loaded through wgpu's passthrough, for
+//!   this compute pipeline only.
 //! - **Vulkan, setting on:** wgpu's own path on the module as it is: the driver's own division.
 //! - **DX12, setting off:** wgpu compiles HLSL with FXC or DXC, whichever it finds, with language strictness and no
 //!   IEEE strictness, and has no switch for it (its flags are fixed, for a WGSL module and an HLSL passthrough alike).
@@ -36,6 +38,7 @@ use std::fmt;
 use naga::back::msl;
 
 mod continuing;
+mod contraction;
 mod division;
 mod hlsl;
 
@@ -149,10 +152,12 @@ pub fn compiled_modes(api: Api, setting: FastMath) -> Option<CompiledModes> {
     }
 }
 
-/// The device features [`pipeline`] needs on `backend`: wgpu's passthrough on Metal and DX12, none elsewhere.
+/// The device features [`pipeline`] needs on `backend`: wgpu's passthrough on Metal, DX12 and Vulkan, none elsewhere.
 pub fn required_features(backend: wgpu::Backend) -> wgpu::Features {
     match backend {
-        wgpu::Backend::Metal | wgpu::Backend::Dx12 => wgpu::Features::PASSTHROUGH_SHADERS,
+        wgpu::Backend::Metal | wgpu::Backend::Dx12 | wgpu::Backend::Vulkan => {
+            wgpu::Features::PASSTHROUGH_SHADERS
+        }
         _ => wgpu::Features::empty(),
     }
 }
@@ -185,13 +190,15 @@ fn error(message: impl Into<String>) -> ComputeError {
 }
 
 /// How the pipeline is built: our own MSL with fast-math off through the passthrough (Metal), our own HLSL compiled
-/// with IEEE strictness through the passthrough (DX12), or wgpu's own path.
+/// with IEEE strictness through the passthrough (DX12), our own SPIR-V with no contraction through the passthrough
+/// (Vulkan), or wgpu's own path.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Path {
     Passthrough,
     Hlsl,
     Wgpu,
-    /// wgpu's own path on the module with its f32 divisions replaced by correctly rounded ones ([`division`]).
+    /// Our own SPIR-V of the module with its f32 divisions replaced by correctly rounded ones ([`division`]) and every
+    /// float arithmetic result decorated `NoContraction` ([`contraction`]).
     Strict,
 }
 
@@ -584,8 +591,9 @@ pub fn continuing_misreads(wgsl: &str, pinned: bool) -> Result<Vec<String>, Comp
 
 /// Creates the compute pipeline for `shader` on `device` under the fast-math `setting`. On Metal with the
 /// setting off, the module is compiled from our own MSL with fast-math off and loaded through wgpu's passthrough; on
-/// DX12 with the setting off, from our own HLSL compiled with IEEE strictness and loaded the same way; the
-/// device must have [`required_features`]. Otherwise wgpu's own path builds it. Either way wgpu validates the WGSL as
+/// DX12 with the setting off, from our own HLSL compiled with IEEE strictness and loaded the same way; on Vulkan with
+/// the setting off, from our own SPIR-V with no contraction, loaded the same way; the device must have
+/// [`required_features`]. Otherwise wgpu's own path builds it. Either way wgpu validates the WGSL as
 /// it does any module, and an error, from the WGSL, the translation or wgpu, is returned, not raised on the device.
 /// The layout is explicit: the entry point's buffers, by group and binding, `@group(n)` for each group up to the
 /// highest it uses. The passthrough paths bind buffers only, and Metal's no workgroup memory.
@@ -615,11 +623,11 @@ pub fn pipeline(
             let (source, name) = hlsl::hlsl_source(&module, &info, entry, &iface)?;
             Some(Native::Dxil(hlsl::compile(&source, &name)?, name))
         }
-        Path::Wgpu | Path::Strict => None,
+        Path::Strict => Some(Native::Spirv(contraction::strict_spirv(
+            wgsl, entry, &iface,
+        )?)),
+        Path::Wgpu => None,
     };
-    let strict = (path == Path::Strict)
-        .then(|| division::strict_divisions(wgsl))
-        .transpose()?;
     // wgpu's own path on Metal and DX12 runs the same MSL and HLSL writers, so it is handed the pinned module too.
     // Vulkan's SPIR-V keeps a continuing block's values the body's, and is left as it is.
     let pinned = (path == Path::Wgpu
@@ -656,21 +664,12 @@ pub fn pipeline(
         immediate_size: 0,
     });
     let (shader_module, entry_point) = match native {
-        None => match strict {
-            None => match pinned {
-                None => (validated, entry.to_owned()),
-                Some((pinned, _)) => {
-                    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-                        label: Some(label),
-                        source: wgpu::ShaderSource::Naga(std::borrow::Cow::Owned(pinned)),
-                    });
-                    (module, entry.to_owned())
-                }
-            },
-            Some(strict) => {
+        None => match pinned {
+            None => (validated, entry.to_owned()),
+            Some((pinned, _)) => {
                 let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
                     label: Some(label),
-                    source: wgpu::ShaderSource::Naga(std::borrow::Cow::Owned(strict.module)),
+                    source: wgpu::ShaderSource::Naga(std::borrow::Cow::Owned(pinned)),
                 });
                 (module, entry.to_owned())
             }
@@ -688,6 +687,13 @@ pub fn pipeline(
             // buffers at the registers wgpu's root signature gives them; nothing else is passed through.
             let module = unsafe { device.create_shader_module_passthrough(descriptor) };
             (module, name)
+        }
+        Some(Native::Spirv(words)) => {
+            let descriptor = spirv_descriptor(label, words, entry, iface.workgroup_size);
+            // SAFETY: the words are naga's SPIR-V of the module wgpu validates above (its divisions replaced), with
+            // decorations added and nothing else changed; its buffers at the sets and bindings wgpu's layout gives them.
+            let module = unsafe { device.create_shader_module_passthrough(descriptor) };
+            (module, entry.to_owned())
         }
     };
     let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
@@ -713,10 +719,12 @@ pub fn pipeline(
 /// wgpu's passthrough module descriptor, named here alone (`cargo xtask lint compute-pipelines`).
 type PassthroughDescriptor<'a> = wgpu::ShaderModuleDescriptorPassthrough<'a>;
 
-/// A module's native code for the passthrough: MSL and its entry point's name, or shader bytecode and its name.
+/// A module's native code for the passthrough: MSL and its entry point's name, shader bytecode and its name, or
+/// SPIR-V words, whose entry point keeps the module's name.
 enum Native {
     Msl((String, String)),
     Dxil(Vec<u8>, String),
+    Spirv(Vec<u32>),
 }
 
 /// The passthrough module of `msl`, labelled `label`, its one entry point `name` with its workgroup size: MSL alone,
@@ -757,6 +765,27 @@ fn dxbc_descriptor<'a>(
         }]
         .into(),
         dxil: Some(bytecode.into()),
+        ..Default::default()
+    }
+}
+
+/// The passthrough module of `words`, labelled `label`, its one entry point `name` with its workgroup size: SPIR-V
+/// alone, for Vulkan.
+fn spirv_descriptor<'a>(
+    label: &'a str,
+    words: Vec<u32>,
+    name: &'a str,
+    workgroup_size: [u32; 3],
+) -> PassthroughDescriptor<'a> {
+    let [x, y, z] = workgroup_size;
+    PassthroughDescriptor {
+        label: Some(label),
+        entry_points: vec![wgpu::PassthroughShaderEntryPoint {
+            name: name.into(),
+            workgroup_size: (x, y, z),
+        }]
+        .into(),
+        spirv: Some(words.into()),
         ..Default::default()
     }
 }

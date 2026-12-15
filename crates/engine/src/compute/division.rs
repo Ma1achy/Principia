@@ -111,6 +111,7 @@ fn helpers() -> String {
 #[derive(Debug)]
 pub(super) struct Strict {
     pub module: naga::Module,
+    pub info: naga::valid::ModuleInfo,
     #[cfg_attr(not(test), allow(dead_code))]
     pub divisions: usize,
 }
@@ -185,10 +186,14 @@ pub(super) fn strict_divisions(wgsl: &str) -> Result<Strict, ComputeError> {
         divisions += rewrite_function(&module, &mut function, info.get_entry_point(i), &table);
         module.entry_points[i].function = function;
     }
-    validator()
+    let info = validator()
         .validate(&module)
         .map_err(|e| error(format!("the module with its divisions replaced: {e:?}")))?;
-    Ok(Strict { module, divisions })
+    Ok(Strict {
+        module,
+        info,
+        divisions,
+    })
 }
 
 type Helpers = std::collections::HashMap<(bool, bool, usize), naga::Handle<naga::Function>>;
