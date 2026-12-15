@@ -69,7 +69,7 @@ impl fmt::Display for AdapterInfo {
 }
 
 /// A headless device (no surface) with no optional features but those the compute entry point needs on its backend
-/// (`engine::compute::required_features`: wgpu's passthrough on Metal).
+/// (`engine::compute::required_features`: wgpu's passthrough on Metal, DX12 and Vulkan).
 pub struct GpuHarness {
     device: wgpu::Device,
     queue: wgpu::Queue,
