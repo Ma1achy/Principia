@@ -5,8 +5,9 @@
 //!
 //! **The criteria, fixed before the run:**
 //! - `regularised_march_returns`: a quad of figure-eights at `T = 1`, to the horizon's landing 8 (tick 1000), marched
-//!   by Heggie × KDK, Aarseth–Zare × RK4 and logH × RK4: the march returns within 120 s, and every lane ends at
-//!   `t_end_step` 1000 with the CPU lane's label and exactly the CPU lane's `total_substeps`.
+//!   by Heggie × KDK, Aarseth–Zare × RK4 and logH × RK4: the march returns within 120 s of its first dispatch, the
+//!   frame's pipelines created before the clock starts, and every lane ends at `t_end_step` 1000 with the CPU lane's
+//!   label and exactly the CPU lane's `total_substeps`.
 //! - `inertia_accumulates`: a hierarchical triple whose third body, off the centre of mass, flies outward, marched by
 //!   none × RK4 to the same stop: every lane's stored `I_max` level, a ratio of two moments of inertia, is the CPU
 //!   lane's, and so are its label and `t_end_step`. A moment of inertia that lost its last body's term would store
@@ -91,8 +92,18 @@ fn quad(ic: &Ic<f32>, stop: u32) -> Slots {
     slots
 }
 
-/// The GPU's words after `integrator` marches `slots`, the dispatch cut off at [`WATCHDOG`].
+/// The GPU's words after `integrator` marches `slots`, the frame cut off at [`WATCHDOG`]. The frame's pipelines are
+/// created first, outside the watchdog: don't start the clock before [`SurveyPipelines::prepare_frame`], since DXC and
+/// the driver compile a march entry for minutes on a busy runner, and a slow compile is not a march that never returns.
 fn gpu(integrator: Integrator, slots: Slots) -> Vec<u32> {
+    let compiling = Instant::now();
+    pipelines()
+        .prepare_frame(integrator)
+        .unwrap_or_else(|e| panic!("{e}"));
+    eprintln!(
+        "{integrator:?}: the frame's pipelines created in {:.1} s",
+        compiling.elapsed().as_secs_f64()
+    );
     let (tx, rx) = mpsc::channel();
     let started = Instant::now();
     std::thread::spawn(move || {

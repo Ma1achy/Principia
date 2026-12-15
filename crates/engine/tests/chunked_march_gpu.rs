@@ -332,3 +332,41 @@ negative_control!(
     expected = "pipelines created by SurveyPipelines::new",
     check_lazy_pipelines(1)
 );
+
+/// Criterion, written before the run: after `prepare` on a new set, a whole frame of the default pair creates no
+/// pipeline, so a test that times a frame after `SurveyPipelines::prepare_frame` times dispatches, not compiles.
+fn check_frame_prepared(prepare: fn(&SurveyPipelines)) {
+    let h = harness();
+    let p = SurveyPipelines::new(h.device(), &wgsl(), modules(), FastMath::default())
+        .unwrap_or_else(|e| panic!("{e}"));
+    prepare(&p);
+    let before = p.created();
+    let k = key();
+    let (g, slots) = slots(&k);
+    let s = Survey::new(h.device(), &g, &k, 0, &slots, false).unwrap_or_else(|e| panic!("{e}"));
+    s.run(h.device(), h.queue(), &p)
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(
+        p.created(),
+        before,
+        "gpu chunk: a frame created a pipeline after the set was prepared"
+    );
+}
+
+#[test]
+fn survey_pipelines_prepare_a_whole_frame() {
+    check_frame_prepared(|p| {
+        p.prepare_frame(Integrator::default())
+            .unwrap_or_else(|e| panic!("{e}"))
+    });
+}
+
+negative_control!(
+    survey_pipelines_prepare_a_whole_frame,
+    "a set prepared with the march entry alone",
+    expected = "a frame created a pipeline after the set was prepared",
+    check_frame_prepared(|p| {
+        p.prepare_marches(&[Integrator::default()])
+            .unwrap_or_else(|e| panic!("{e}"))
+    })
+);
