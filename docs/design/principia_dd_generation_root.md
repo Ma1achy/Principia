@@ -547,7 +547,7 @@ confirmed at the M5 gate (R-418).
   That comparison **is** the `alpha` estimator and should be specified as such.
 - **`priority`, `cacheAge`, `lifecycle`, `computeCostMs`, `gentime`** are CPU-computed quad metadata,
   not GPU reductions. A fragment shader cannot read them from this struct; they reach the display via
-  tile debug shaders (render GUI spec §12.1). The engine holds them in `QuadMeta`, one per quad beside its reduction:
+  quad debug shaders (render GUI spec §12.1). The engine holds them in `QuadMeta`, one per quad beside its reduction:
   `priority`, `cache_age`, `lifecycle`, `compute_cost_ms` and `gentime` (TASK-M5-01).
 
 #### Layout and §3.8 entries

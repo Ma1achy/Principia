@@ -22,7 +22,7 @@ use crate::schema::{
 };
 
 /// Where the Rust struct is written, relative to the workspace root: the engine, which reads the reduction back.
-pub const RUST_PATH: &str = "crates/engine/src/quad/generated.rs";
+pub const RUST_PATH: &str = "crates/engine/src/quadtree/generated.rs";
 
 /// Where the WGSL struct is written, relative to the workspace root: one file the render and kernel sides both include.
 pub const WGSL_PATH: &str = "crates/render/frag/generated/quad_reduction.wgsl";

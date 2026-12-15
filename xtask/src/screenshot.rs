@@ -109,10 +109,10 @@ pub struct GuiSurface {
     /// The engine the app runs on: the mock unless the case says `real`.
     #[serde(default)]
     pub engine: GuiEngine,
-    /// The real engine's tile resolution `N` (a field of `N × N` samples); the app's own when absent. The mock has
+    /// The real engine's quad resolution `N` (a field of `N × N` samples); the app's own when absent. The mock has
     /// none.
     #[serde(default)]
-    pub tile: Option<u32>,
+    pub quad: Option<u32>,
 }
 
 /// The engine a `gui` case runs the app on.
@@ -172,7 +172,7 @@ pub enum GuiStep {
     Lock,
     /// Move the pointer over a point of the figure: the hover.
     Hover,
-    /// Press Alt+1: toggle tile bounds.
+    /// Press Alt+1: toggle quad lines.
     #[serde(rename = "alt_1")]
     Alt1,
     /// Press Space.
@@ -582,8 +582,8 @@ pub fn capture_command(gui: &GuiSurface, out: &Path) -> Command {
         command.args(["--features", "mock"]);
     }
     command.args(["--", "capture", "--screen"]).arg(&gui.screen);
-    if let Some(tile) = gui.tile {
-        command.arg("--tile").arg(tile.to_string());
+    if let Some(quad) = gui.quad {
+        command.arg("--quad").arg(quad.to_string());
     }
     command
         .arg("--steps")

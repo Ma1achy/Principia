@@ -5,7 +5,7 @@
 //! REQ-GUI-171). It raises the precision events from its zoom (R-54: the GUI reads the events, never a depth). It
 //! earns no privilege: the app reaches it only through the interface, as it reaches the real engine
 //! (gui_state_contract §1). It serves the legend's keys from its fake stain (`legend`), the sample under the cursor
-//! the hover names (`sample`), and draws into its stand-in the hover path and, with tile bounds on, its fake quads'
+//! the hover names (`sample`), and draws into its stand-in the hover path and, with quad lines on, its fake quads'
 //! bounds (`quads`), and gives the Profiler window a canned trace in profiler schema v1's shape (`profile`). It holds
 //! 02_stain.png's stain graph, serves the Stain editor's library, code and Problems, and draws its preview in a look
 //! taken from the graph, so an edit of the graph shows there (`stain`). It counts the pixels its invalid-pixel test
@@ -69,8 +69,8 @@ pub const MOCK_SWITCHOVER_OCTAVES: f64 = 20.0;
 /// The zoom from which the mock reports `AT_F32_FLOOR` (placeholder content).
 pub const MOCK_F32_FLOOR_OCTAVES: f64 = 23.0;
 
-/// The tile bounds' colour over the stand-in: white at half opacity (a look choice, R-390).
-pub const TILE_BOUNDS_RGBA: [f32; 4] = [1.0, 1.0, 1.0, 0.5];
+/// The quad lines' colour over the stand-in: white at half opacity (a look choice).
+pub const QUAD_LINES_RGBA: [f32; 4] = [1.0, 1.0, 1.0, 0.5];
 /// The hover path's colour, white as 01_main.png's, its opacity by its distance off the slice (a look choice, R-390).
 pub const HOVER_RGB: [f32; 3] = [1.0, 1.0, 1.0];
 
@@ -256,7 +256,7 @@ impl MockEngine {
     }
 
     /// The marks the mock draws into its stand-in: the hover path, while the hover is on the figure, and the fake
-    /// quads' bounds, while the overlay set has tile bounds on.
+    /// quads' bounds, while the overlay set has quad lines on.
     pub fn marks(&self) -> Vec<Line> {
         self.marks_over(quads::UNIT)
     }
@@ -266,13 +266,13 @@ impl MockEngine {
     pub fn marks_over(&self, span: [f64; 4]) -> Vec<Line> {
         let plane = &self.store.sim().plane;
         let mut lines = Vec::new();
-        if self.store.render().overlays.tile_bounds {
+        if self.store.render().overlays.quad_lines {
             lines.extend(
                 quads::bounds_at(plane, span, self.quad_scale())
                     .into_iter()
                     .map(|([a, b], outside)| Line {
                         ends: [a.map(|v| v as f32), b.map(|v| v as f32)],
-                        rgba: TILE_BOUNDS_RGBA,
+                        rgba: QUAD_LINES_RGBA,
                         outside,
                     }),
             );

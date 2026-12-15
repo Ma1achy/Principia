@@ -1,5 +1,5 @@
 //! **Motion.** The camera moves in a gesture (a drag, a wheel, a pinch) and rests between gestures. While it moves the
-//! scheduler asks only for a coarse cover of the view, so a frame never queues behind fine tiles the next frame throws
+//! scheduler asks only for a coarse cover of the view, so a frame never queues behind fine quads the next frame throws
 //! away; once the view has held still for the debounce, the full plan resumes. The same samples give the view's
 //! velocity, which the prefetch reads to look ahead of a pan.
 //!
@@ -108,7 +108,7 @@ pub fn coarse_cover(cells: &[QuadAddress], offset: i32) -> Vec<QuadAddress> {
 }
 
 /// `view` moved along `velocity` for `lookahead` seconds, and the view with it: the rectangle the prefetch wants
-/// tiles of, reaching at most `reach` view widths past the view on a side. A view at rest is its own prefetch.
+/// quads of, reaching at most `reach` view widths past the view on a side. A view at rest is its own prefetch.
 pub fn prefetch_rect(view: [f64; 4], velocity: [f64; 2], lookahead: f64, reach: f64) -> [f64; 4] {
     let (w, h) = (view[2] - view[0], view[3] - view[1]);
     let d = [

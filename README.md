@@ -73,7 +73,7 @@ The second is the time unit. Because scale is a gauge, time is measured in natur
 
 **Colouring.** Principia colours the manifold with a node graph rather than a fixed palette. Any property of an initial condition can drive it, whether that's how the system ends, how long it takes, or a conserved or dynamical quantity along the way, such as energy, angular momentum or the finite-time Lyapunov exponent. Shape is an input too: where a configuration sits on the shape sphere (the space of triangle shapes, with size and orientation factored out) can colour a point at the start or at any moment along its trajectory. The graph combines and remaps those signals into colour and brightness, and a composable post-process stage turns the result into the final image. The same slice can be read as a classification, a diagnostic, or a picture.
 
-**Rendering.** A three-layer adaptive scheme (flat grid, tile cache, adaptive quadtree refinement) concentrates integration effort where the boundary actually is. The Lyapunov exponent is computed with a Benettin shadow trajectory.
+**Rendering.** A three-layer adaptive scheme (flat grid, quad cache, adaptive quadtree refinement) concentrates integration effort where the boundary actually is. The Lyapunov exponent is computed with a Benettin shadow trajectory.
 
 ## Features
 

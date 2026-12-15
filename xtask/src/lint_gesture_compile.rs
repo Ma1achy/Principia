@@ -88,7 +88,7 @@ pub const GESTURES: [Named; 9] = [
         path: "crates/gui/src/side.rs",
         owner: Some("RealSide"),
         name: "show_span",
-        why: "the figure's window moved: tiles are wanted for it",
+        why: "the figure's window moved: quads are wanted for it",
     },
     Named {
         path: "crates/gui/src/side.rs",
@@ -104,8 +104,8 @@ pub const GESTURES: [Named; 9] = [
     },
 ];
 
-/// Functions the search does not enter: the call returns to the gesture before the compile runs. None: the tile
-/// source a gesture submits to is a trait object (`TileSource`), which a call graph by name does not follow into a
+/// Functions the search does not enter: the call returns to the gesture before the compile runs. None: the quad
+/// source a gesture submits to is a trait object (`QuadSource`), which a call graph by name does not follow into a
 /// worker's march, so no gesture's graph reaches the march's backend; add an entry only where a graph does reach one.
 /// The stepped march runs on the calling thread inside a gesture's frame, but creates no pipeline.
 pub const HAND_OFFS: [Named; 0] = [];

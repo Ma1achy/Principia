@@ -70,17 +70,17 @@ pub use crate::stain::{
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Overlays {
-    /// Quadtree: tile bounds: each tile's border, coloured by where the tile is (computing is the tile in flight).
-    pub tile_bounds: bool,
-    /// Quadtree: the texel grid inside each tile where the texels are large enough to see.
+    /// Quadtree: quad lines: each quad's border, coloured by where the quad is (computing is the quad in flight).
+    pub quad_lines: bool,
+    /// Quadtree: the texel grid inside each quad where the texels are large enough to see.
     pub texel_grid: bool,
-    /// Quadtree: each tile's address and level.
-    pub tile_labels: bool,
-    /// Quadtree: the queue's rank of each tile still to compute.
+    /// Quadtree: each quad's address and level.
+    pub quad_labels: bool,
+    /// Quadtree: the queue's rank of each quad still to compute.
     pub queue_ranks: bool,
-    /// Quadtree: the border of each tile whose job the last plan cancelled.
-    pub cancelled_tiles: bool,
-    /// Quadtree: each tile's cache state: held, from the cache, drawn stale from an ancestor, or not held.
+    /// Quadtree: the border of each quad whose job the last plan cancelled.
+    pub cancelled_quads: bool,
+    /// Quadtree: each quad's cache state: held, from the cache, drawn stale from an ancestor, or not held.
     pub cache_state: bool,
     /// Quadtree: depth colouring.
     pub depth_colouring: bool,
@@ -119,11 +119,11 @@ impl Overlays {
     /// Every toggle off, the chart's outline too.
     pub fn off() -> Self {
         Self {
-            tile_bounds: false,
+            quad_lines: false,
             texel_grid: false,
-            tile_labels: false,
+            quad_labels: false,
             queue_ranks: false,
-            cancelled_tiles: false,
+            cancelled_quads: false,
             cache_state: false,
             depth_colouring: false,
             priority_heatmap: false,

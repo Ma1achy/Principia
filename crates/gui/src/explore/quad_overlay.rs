@@ -1,50 +1,50 @@
-//! The tile debug overlay: lines of the line engine's overlay pass, one Debug-group toggle of the Overlays menu for each
-//! kind, drawn from the tiles the engine side reports ([`crate::side::TileOverlay`], [`crate::side::TileQueue`]) through
-//! the view mapping the canvas places the picture with ([`crate::real::tile`]), so the lines are on the texels' edges
+//! The quad debug overlay: lines of the line engine's overlay pass, one Debug-group toggle of the Overlays menu for each
+//! kind, drawn from the quads the engine side reports ([`crate::side::QuadOverlay`], [`crate::side::QuadQueue`]) through
+//! the view mapping the canvas places the picture with ([`crate::real::quadtree`]), so the lines are on the texels' edges
 //! whatever the pan and zoom:
 //!
-//! - **tile bounds** ([`bounds`]): each tile's border, coloured by where the tile is. A tile whose job runs is the
+//! - **quad lines** ([`bounds`]): each quad's border, coloured by where the quad is. A quad whose job runs is the
 //!   Computing colour, so "in flight" is this toggle's, not one of its own;
 //! - **texel grid** ([`texel_grid`]): the lines between texels, where a texel is at least [`MIN_GRID_PIXELS`] wide;
-//! - **tile labels** ([`labels`]): each tile's level and address;
-//! - **queue ranks** ([`ranks`]): a mark at the centre of each tile still to compute, labelled with its rank;
-//! - **cancelled tiles** ([`cancelled`]): the border of each tile whose job the last plan cancelled;
-//! - **cache state** ([`cache_state`]): each tile's [`QuadState`](engine::tile::state::QuadState), held (computed or
+//! - **quad labels** ([`labels`]): each quad's level and address;
+//! - **queue ranks** ([`ranks`]): a mark at the centre of each quad still to compute, labelled with its rank;
+//! - **cancelled quads** ([`cancelled`]): the border of each quad whose job the last plan cancelled;
+//! - **cache state** ([`cache_state`]): each quad's [`QuadState`](engine::quadtree::state::QuadState), held (computed or
 //!   from the cache), in flight, queued or failed, and where the picture draws it stale from an ancestor.
 //!
 //! Each is its own lines, so a toggle off leaves none of them. They are styled, dashed, inked and labelled like every
 //! other line and the engine places the labels clear of one another. Only the summary is text ([`paint_summary`]): it is
-//! a readout, not a line, and shows with tile bounds.
+//! a readout, not a line, and shows with quad lines.
 //!
 //! The stain graph's `s_state`, `s_depth`, `s_cache_age`, `s_priority` and `s_ancestor_gap` views stay stain data views
 //! (the shaders `frag/debug/s_*.wgsl`): each fills a quad's pixels with a colour from the quad's metadata, which a line
 //! engine cannot do. The same facts are in the overlay as labels (state, level, queue rank, cache state): the overlays
-//! are the way to read them per tile, the shaders the way to see them as a field.
+//! are the way to read them per quad, the shaders the way to see them as a field.
 
 use eframe::egui::{self, Color32, FontId, Pos2, Rect};
 use engine::contract::render_state::Overlays;
+use engine::quadtree::state::QuadState;
+use engine::quadtree::QuadAddress;
 use engine::render::lines::draw::Request;
 use engine::render::lines::model::{Ink, Library, LineRef, LineStyle, SCREEN_CONTOUR};
 use engine::render::lines::polyline::Polyline;
-use engine::tile::state::QuadState;
-use engine::tile::QuadAddress;
 
 use crate::layout::Placement;
-use crate::real::tile::view_to_pixel;
-use crate::side::{OverlayTile, TileOverlay, TileQueue, TileState};
+use crate::real::quadtree::view_to_pixel;
+use crate::side::{OverlayQuad, QuadOverlay, QuadQueue, QuadStatus};
 
-/// The border's colour by the tile's state, 8-bit sRGB.
-fn border(state: TileState) -> [u8; 3] {
+/// The border's colour by the quad's state, 8-bit sRGB.
+fn border(state: QuadStatus) -> [u8; 3] {
     match state {
-        TileState::Computed => [255, 200, 40],
-        TileState::FromCache => [60, 200, 255],
-        TileState::Computing => [255, 90, 60],
-        TileState::Queued => [170, 170, 170],
-        TileState::Failed => [255, 0, 160],
+        QuadStatus::Computed => [255, 200, 40],
+        QuadStatus::FromCache => [60, 200, 255],
+        QuadStatus::Computing => [255, 90, 60],
+        QuadStatus::Queued => [170, 170, 170],
+        QuadStatus::Failed => [255, 0, 160],
     }
 }
 
-/// The border of a tile whose job was cancelled, 8-bit sRGB.
+/// The border of a quad whose job was cancelled, 8-bit sRGB.
 const CANCELLED: [u8; 3] = [230, 70, 230];
 /// The texel grid's ink, 8-bit sRGB, and its opacity and width in base px.
 const TEXEL_INK: [u8; 3] = [150, 150, 150];
@@ -57,7 +57,7 @@ const LABEL_SIZE: f64 = 11.0;
 /// mark's middle: the engine places a label every spacing along the line from half a spacing in, and not past the end.
 const MARK_HALF: f64 = 6.0;
 const MARK_SPACING: f64 = 2.0 * MARK_HALF;
-/// Where in a tile's height, from its top, the marks of the labels sit: the address and level, the rank, the cache state.
+/// Where in a quad's height, from its top, the marks of the labels sit: the address and level, the rank, the cache state.
 const LABEL_AT: f64 = 0.25;
 const RANK_AT: f64 = 0.5;
 const CACHE_AT: f64 = 0.75;
@@ -65,10 +65,10 @@ const CACHE_AT: f64 = 0.75;
 const BACKING: Color32 = Color32::from_rgba_premultiplied(0, 0, 0, 170);
 
 /// How many physical pixels a texel is at least, for the grid to be drawn: finer lines are a blur, and there would be
-/// a line per texel of the tile.
+/// a line per texel of the quad.
 pub const MIN_GRID_PIXELS: f32 = 6.0;
 
-/// A tile's rectangle on screen, in points: `rect` is its `[s₀, t₀, s₁, t₁]` on the figure, `window` the viewport's rect
+/// A quad's rectangle on screen, in points: `rect` is its `[s₀, t₀, s₁, t₁]` on the figure, `window` the viewport's rect
 /// in points, `placement` the figure's shown rect in it.
 pub fn screen_rect(rect: [f64; 4], window: Rect, placement: Placement) -> Rect {
     let viewport = [f64::from(window.width()), f64::from(window.height())];
@@ -99,21 +99,21 @@ pub fn grid_lines(rect: Rect, n: usize, clip: Rect, pixels_per_point: f32) -> (V
     )
 }
 
-/// The summary line: the texels of each tile and the level they are at, how large a texel is on screen (`texel` points
-/// across, at `pixels_per_point`), how full the cache is and the device its tiles are keyed on.
-pub fn summary(overlay: &TileOverlay, texel: f32, pixels_per_point: f32) -> String {
+/// The summary line: the texels of each quad and the level they are at, how large a texel is on screen (`texel` points
+/// across, at `pixels_per_point`), how full the cache is and the device its quads are keyed on.
+pub fn summary(overlay: &QuadOverlay, texel: f32, pixels_per_point: f32) -> String {
     let n = overlay.n;
     let mib = |bytes: usize| bytes as f64 / (1 << 20) as f64;
     let cache = overlay.cache;
-    let count = |state| overlay.tiles.iter().filter(|t| t.state == state).count();
+    let count = |state| overlay.quads.iter().filter(|t| t.state == state).count();
     format!(
-        "{} tiles of {n}×{n} texels · level {} · {:.1} px/texel · {} computing, {} queued · cache {} tiles {:.1} of {:.0} MiB · keyed on {}",
-        overlay.tiles.len(),
+        "{} quads of {n}×{n} texels · level {} · {:.1} px/texel · {} computing, {} queued · cache {} quads {:.1} of {:.0} MiB · keyed on {}",
+        overlay.quads.len(),
         overlay.level,
         texel * pixels_per_point,
-        count(TileState::Computing),
-        count(TileState::Queued),
-        cache.tiles,
+        count(QuadStatus::Computing),
+        count(QuadStatus::Queued),
+        cache.quads,
         mib(cache.bytes),
         mib(cache.budget),
         overlay.device,
@@ -135,7 +135,7 @@ pub struct Frame<'a> {
 }
 
 impl Frame<'_> {
-    /// A tile's rectangle on screen, `None` where it is off the figure.
+    /// A quad's rectangle on screen, `None` where it is off the figure.
     fn on_screen(&self, rect: [f64; 4]) -> Option<Rect> {
         let rect = screen_rect(rect, self.window, self.placement);
         rect.intersects(self.clip).then_some(rect)
@@ -159,7 +159,7 @@ impl Frame<'_> {
 }
 
 /// A closed rectangle starting at the bottom edge's middle and going right, so half the perimeter on is the top edge's
-/// middle: one label a perimeter apart sits there, inside the tile.
+/// middle: one label a perimeter apart sits there, inside the quad.
 fn loop_of(rect: Rect) -> Polyline {
     let (x0, x1, y0, y1) = (
         f64::from(rect.min.x),
@@ -184,7 +184,7 @@ fn perimeter(rect: Rect) -> f64 {
     2.0 * f64::from(rect.width() + rect.height())
 }
 
-/// The short mark a label hangs from, `at` of the way down the tile, centred.
+/// The short mark a label hangs from, `at` of the way down the quad, centred.
 fn mark(rect: Rect, at: f64) -> Polyline {
     let (x, y) = (
         f64::from(rect.center().x),
@@ -204,38 +204,38 @@ fn labelled(line: Polyline, style: LineStyle, text: String) -> Request {
     }
 }
 
-/// A tile's level and address as its label says them.
+/// A quad's level and address as its label says them.
 pub fn address_label(address: QuadAddress) -> String {
     format!("L{} · {}/{}", address.level, address.i, address.j)
 }
 
-/// A tile's rank in the queue as its label says it (1 is next).
+/// A quad's rank in the queue as its label says it (1 is next).
 pub fn rank_label(rank: usize) -> String {
     format!("#{}", rank + 1)
 }
 
-/// A tile's cache state as its label says it: its [`QuadState`] (a held tile as computed in this view or from the
+/// A quad's cache state as its label says it: its [`QuadState`] (a held quad as computed in this view or from the
 /// cache), and where the picture draws it from an ancestor's texels, which ancestor.
-pub fn cache_label(tile: &OverlayTile) -> String {
-    let mut label = match (tile.quad, tile.state) {
-        (QuadState::Held, TileState::FromCache) => "held · from cache".to_owned(),
+pub fn cache_label(quad: &OverlayQuad) -> String {
+    let mut label = match (quad.quad_state, quad.state) {
+        (QuadState::Held, QuadStatus::FromCache) => "held · from cache".to_owned(),
         (QuadState::Held, _) => "held · computed".to_owned(),
-        (quad, _) => quad.name().to_owned(),
+        (state, _) => state.name().to_owned(),
     };
-    if let Some(from) = tile.stale_from {
+    if let Some(from) = quad.stale_from {
         label.push_str(&format!(" · stale draw from L{}", from.level));
     }
     label
 }
 
-/// Tile bounds: each tile's border, coloured by its state (Computing is the tile in flight), unlabelled.
-pub fn bounds(frame: &Frame, overlay: &TileOverlay) -> Vec<Request> {
+/// Quad lines: each quad's border, coloured by its state (Computing is the quad in flight), unlabelled.
+pub fn bounds(frame: &Frame, overlay: &QuadOverlay) -> Vec<Request> {
     let mut out = Vec::new();
-    for tile in &overlay.tiles {
-        let Some(rect) = frame.on_screen(tile.rect) else {
+    for quad in &overlay.quads {
+        let Some(rect) = frame.on_screen(quad.rect) else {
             continue;
         };
-        let Some(mut style) = frame.labelled(border(tile.state), 1.0) else {
+        let Some(mut style) = frame.labelled(border(quad.state), 1.0) else {
             return Vec::new();
         };
         style.label.show = false;
@@ -249,8 +249,8 @@ pub fn bounds(frame: &Frame, overlay: &TileOverlay) -> Vec<Request> {
     out
 }
 
-/// The texel grid: the lines between texels of each tile inside the figure.
-pub fn texel_grid(frame: &Frame, overlay: &TileOverlay) -> Vec<Request> {
+/// The texel grid: the lines between texels of each quad inside the figure.
+pub fn texel_grid(frame: &Frame, overlay: &QuadOverlay) -> Vec<Request> {
     let Some(mut texel) = frame
         .library
         .resolve(&LineRef::named(engine::render::lines::model::GRID))
@@ -264,8 +264,8 @@ pub fn texel_grid(frame: &Frame, overlay: &TileOverlay) -> Vec<Request> {
     texel.outline = None;
     texel.label.show = false;
     let mut out = Vec::new();
-    for tile in &overlay.tiles {
-        let Some(rect) = frame.on_screen(tile.rect) else {
+    for quad in &overlay.quads {
+        let Some(rect) = frame.on_screen(quad.rect) else {
             continue;
         };
         let (xs, ys) = grid_lines(rect, overlay.n, frame.clip, frame.pixels_per_point);
@@ -285,39 +285,39 @@ pub fn texel_grid(frame: &Frame, overlay: &TileOverlay) -> Vec<Request> {
     out
 }
 
-/// A label of each tile on a mark `at` of the way down it, `text` of the tile its words.
+/// A label of each quad on a mark `at` of the way down it, `text` of the quad its words.
 fn marked(
     frame: &Frame,
-    overlay: &TileOverlay,
+    overlay: &QuadOverlay,
     at: f64,
-    text: &dyn Fn(&OverlayTile) -> String,
+    text: &dyn Fn(&OverlayQuad) -> String,
 ) -> Vec<Request> {
     let mut out = Vec::new();
-    for tile in &overlay.tiles {
-        let Some(rect) = frame.on_screen(tile.rect) else {
+    for quad in &overlay.quads {
+        let Some(rect) = frame.on_screen(quad.rect) else {
             continue;
         };
-        let Some(style) = frame.labelled(border(tile.state), MARK_SPACING) else {
+        let Some(style) = frame.labelled(border(quad.state), MARK_SPACING) else {
             return Vec::new();
         };
-        out.push(labelled(mark(rect, at), style, text(tile)));
+        out.push(labelled(mark(rect, at), style, text(quad)));
     }
     out
 }
 
-/// Tile labels: each tile's level and address.
-pub fn labels(frame: &Frame, overlay: &TileOverlay) -> Vec<Request> {
+/// Quad labels: each quad's level and address.
+pub fn labels(frame: &Frame, overlay: &QuadOverlay) -> Vec<Request> {
     marked(frame, overlay, LABEL_AT, &|t| address_label(t.address))
 }
 
-/// Cache state: each tile's state in the cache and the queue.
-pub fn cache_state(frame: &Frame, overlay: &TileOverlay) -> Vec<Request> {
+/// Cache state: each quad's state in the cache and the queue.
+pub fn cache_state(frame: &Frame, overlay: &QuadOverlay) -> Vec<Request> {
     marked(frame, overlay, CACHE_AT, &cache_label)
 }
 
-/// Queue ranks: a mark at the centre of each tile still to compute, labelled with its rank (1 is next).
-pub fn ranks(frame: &Frame, queue: &TileQueue) -> Vec<Request> {
-    let Some(style) = frame.labelled(border(TileState::Queued), MARK_SPACING) else {
+/// Queue ranks: a mark at the centre of each quad still to compute, labelled with its rank (1 is next).
+pub fn ranks(frame: &Frame, queue: &QuadQueue) -> Vec<Request> {
+    let Some(style) = frame.labelled(border(QuadStatus::Queued), MARK_SPACING) else {
         return Vec::new();
     };
     queue
@@ -335,8 +335,8 @@ pub fn ranks(frame: &Frame, queue: &TileQueue) -> Vec<Request> {
         .collect()
 }
 
-/// Cancelled tiles: the border of each tile whose job the last plan cancelled, labelled so.
-pub fn cancelled(frame: &Frame, queue: &TileQueue) -> Vec<Request> {
+/// Cancelled quads: the border of each quad whose job the last plan cancelled, labelled so.
+pub fn cancelled(frame: &Frame, queue: &QuadQueue) -> Vec<Request> {
     queue
         .cancelled
         .iter()
@@ -361,8 +361,8 @@ pub fn cancelled(frame: &Frame, queue: &TileQueue) -> Vec<Request> {
 /// colour-vision handling.
 pub fn requests(
     overlays: &Overlays,
-    overlay: Option<&TileOverlay>,
-    queue: Option<&TileQueue>,
+    overlay: Option<&QuadOverlay>,
+    queue: Option<&QuadQueue>,
     frame: &Frame,
 ) -> Vec<Request> {
     let mut out = Vec::new();
@@ -370,18 +370,18 @@ pub fn requests(
         if overlays.texel_grid {
             out.extend(texel_grid(frame, overlay));
         }
-        if overlays.tile_bounds {
+        if overlays.quad_lines {
             out.extend(bounds(frame, overlay));
         }
     }
-    if let (Some(queue), true) = (queue, overlays.cancelled_tiles) {
+    if let (Some(queue), true) = (queue, overlays.cancelled_quads) {
         out.extend(cancelled(frame, queue));
     }
     if let (Some(queue), true) = (queue, overlays.queue_ranks) {
         out.extend(ranks(frame, queue));
     }
     if let Some(overlay) = overlay {
-        if overlays.tile_labels {
+        if overlays.quad_labels {
             out.extend(labels(frame, overlay));
         }
         if overlays.cache_state {
@@ -394,14 +394,14 @@ pub fn requests(
 /// The summary readout at the figure's top left, on a backing: the one part of the overlay that is text, not a line.
 pub fn paint_summary(
     painter: &egui::Painter,
-    overlay: &TileOverlay,
+    overlay: &QuadOverlay,
     window: Rect,
     placement: Placement,
     clip: Rect,
 ) {
     let ppp = painter.ctx().pixels_per_point();
     let texel = overlay
-        .tiles
+        .quads
         .iter()
         .map(|t| screen_rect(t.rect, window, placement))
         .find(|r| r.intersects(clip))

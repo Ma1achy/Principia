@@ -141,9 +141,9 @@ many are on; its lines groups (contour sets, axes) below the toggles, the all-li
 measured not to work, that pair's warning, the integrator contract's measured text (R-615, closing RQ-525: "the
 Problems panel" of R-561 is the status line and the Run window).
 
-**Overlays ▾** holds the toggles, grouped, the first fifteen each with an Alt+digit shortcut (the five tile toggles after tile bounds have none), plus **all off** and **save as default**:
-- Quadtree (the Debug group's first entries): tile bounds (each tile's border, coloured by where the tile is, so a tile in flight is the
-  Computing colour), texel grid, tile labels (address and level), queue ranks, cancelled tiles, cache state (held, from the cache, drawn
+**Overlays ▾** holds the toggles, grouped, the first fifteen each with an Alt+digit shortcut (the five quad toggles after quad lines have none), plus **all off** and **save as default**:
+- Quadtree (the Debug group's first entries): quad lines (each quad's border, coloured by where the quad is, so a quad in flight is the
+  Computing colour), texel grid, quad labels (address and level), queue ranks, cancelled quads, cache state (held, from the cache, drawn
   stale from an ancestor). Each is lines of the overlay pass, never a node of the stain graph.
 - Debug: the diagnostics, each off by default: depth colouring, priority heatmap, `refine_flagged`, split / merge
   activity, substep density, substep-cap hits, NaN / invalid pixels, energy drift.
@@ -168,7 +168,7 @@ system now, under Lines ▾ (R-476, L2). *Was (before R-509):* "- Stain: class e
 system's preset too (R-509), so Overlays ▾ has no Stain group.
 
 Each entry is drawn by the overlay pass, above the stain's image, and sorted by Part II §12.1's rule into the overlay pass's own shader (Tier 1, derived from the address), a sim shader (Tier 2,
-already resident) or a tile debug shader (Tier 3, a scheduler verdict). The Overlays menu and the Display window (§G5)
+already resident) or a quad debug shader (Tier 3, a scheduler verdict). The Overlays menu and the Display window (§G5)
 replace the corpus's global display bar (R-67). The Chart group's "forbidden region" and the Debug group's
 "NaN / invalid pixels" are diagnostics the person turns on, off by default, beside View › Debug view (R-467, applied per
 R-369); whether they stay beside it, go, or show only while it is on was RQ-374, ruled by R-470: **forbidden region**
@@ -1076,7 +1076,7 @@ rung, headroom, recent decisions and why; `principia_quality_device_note.md`, R-
   from the frame record's `substep_histogram` (telemetry §2; R-545, RQ-286): sixteen equal bins of width `N_max/16`
   over `[0, N_max)`, then the cap hits in a seventeenth bin of their own, the cap marked at its edge (R-614);
 - a flame chart of nested scopes on the main thread; GPU timestamps per pass;
-- memory (heap, GPU, tile cache) over time; live allocations by type, with their change over 60 s;
+- memory (heap, GPU, quad cache) over time; live allocations by type, with their change over 60 s;
 - a **leak detector** that flags steady growth while idle;
 - the compute shaders' math mode, from the session header, with the compute stage's mode as compiled beside it
   where the two differ (telemetry §5).
@@ -1881,7 +1881,7 @@ tool. The side panel shows:
 - Export CSV, Keep region, and **Make a result…** of the kept region (R-572; gui review 5627122883 of PR #283, G5,
   applied per R-369). *Was:* "Export CSV, Keep region."
 
-**What is built: the box count.** The square is limited to the tile the figure draws. Level 0 is a `32 × 32` grid of
+**What is built: the box count.** The square is limited to the quad the figure draws. Level 0 is a `32 × 32` grid of
 the region, each cell one simulation at its centre; each finer level halves the cells and is sampled only in the
 children of the boundary cells above it and of their 8 neighbours (`engine::measure`). A cell is a boundary cell where
 its outcome class differs from a neighbour's. `D` is the slope of `ln N` on `ln (1/ε)` over the levels, with the fit's
@@ -2486,7 +2486,7 @@ Plain, the identity, by default; figure only), render→display scale, gamut cla
 order. The Print graph is a node graph of its own, with its own registry, codegen and WGSL; the stain's codegen never sees it,
 and in the stain graph's terms it is a display setting.
 
-### 12.1 Structural overlays and tile debug shaders
+### 12.1 Structural overlays and quad debug shaders
 
 Overlays are not stain nodes. Quad lines, tile boundaries, contours, pins and every diagnostic overlay are toggles of the
 app's one Overlays menu, with the diagnostics under its Debug group, and are drawn by the overlay pass above the stain's
@@ -2497,10 +2497,10 @@ other is where the value comes from, and that alone decides what plumbing one ne
 |---|---|---|---|
 | **1 · derived** | a function of position or address | the overlay pass's fragment shader, zero data | quad and tile boundaries, Morton |
 | **2 · resident** | already on the GPU | sim shader, no new crossing | `QuadReduction` aggregates: depth, impurity, priority, coherence, valid-count |
-| **3 · scheduler verdict** | a CPU decision, nowhere else | tile debug shader: a small CPU→GPU buffer, read in the overlay pass | refine decision, dirty, resident, generation, budget, ancestor gap |
+| **3 · scheduler verdict** | a CPU decision, nowhere else | quad debug shader: a small CPU→GPU buffer, read in the overlay pass | refine decision, dirty, resident, generation, budget, ancestor gap |
 
-**Tier 1.** Boundary-ness is a pure function of position within the quad. Tile boundaries are drawn today as lines of
-the line engine (the Overlays menu's tile bounds, from the tiles' rectangles), never as a stain node; a shader that draws
+**Tier 1.** Boundary-ness is a pure function of position within the quad. Quad boundaries are drawn today as lines of
+the line engine (the Overlays menu's quad lines, from the quads' rectangles), never as a stain node; a shader that draws
 the boundaries of quads from `ctx.quad.uv` and `ctx.tile.uv` needs no data source, no buffer and no CPU involvement, and
 its core is:
 
@@ -2524,7 +2524,7 @@ position within it. The fallback tint, pending hatch, "not yet" style, not-a-sys
 ftle-valid gate are not overlays at all: they are fixed validity passes in the compositor, which no toggle removes.
 
 **Tier 3.** When such an overlay is active the CPU packs per-visible-quad data into a small buffer (about 16 KB for a typical
-viewport) and a tile debug shader reads it in the overlay pass; zero cost when off. These share the compilation pipeline and
+viewport) and a quad debug shader reads it in the overlay pass; zero cost when off. These share the compilation pipeline and
 prelude (§10.1) with the sim shaders. The membrane law is not in tension with this: "big data never crosses" governs
 per-sample records, and this is per-visible-quad metadata, hundreds of entries, uploaded only while the overlay is on. The
 16 KB is the design budget: a quantity that does not fit goes to inspector drill-down (click a quad, see its metadata as text).
@@ -2532,7 +2532,7 @@ per-sample records, and this is per-visible-quad metadata, hundreds of entries, 
 **Sorting rule.** Can the fragment shader compute it from the address alone? Tier 1. Already GPU-resident? Tier 2, a sim
 shader. Only if neither, Tier 3, and only then does it cost a buffer.
 
-Display-stage settings live in the Display window and apply uniformly to the main render and the preview; tile debug shaders
+Display-stage settings live in the Display window and apply uniformly to the main render and the preview; quad debug shaders
 are toggles in the Overlays menu but are shaders, not settings.
 
 ---

@@ -2,13 +2,13 @@
 //! pixel. Two things can leave one on the real route, each measured here through the functions the side calls
 //! (`level_for`, `level_within`, `Grid::covering`, `draw_list`), with no device:
 //!
-//! - the grid's cap: the grid holds at most `max_tiles` cells, and a view that needs more would show the block around
+//! - the grid's cap: the grid holds at most `max_quads` cells, and a view that needs more would show the block around
 //!   its centre and leave the rest blank;
-//! - the coarse fill: a cell whose own tile is not held is drawn from its finest held ancestor, and a cell with none
-//!   is blank until its tile arrives.
+//! - the coarse fill: a cell whose own quad is not held is drawn from its finest held ancestor, and a cell with none
+//!   is blank until its quad arrives.
 //!
 //! Pass criteria, written before the run. Over a sweep of centres into the extension (the square, 7 squares out, `10⁴`
-//! out), widths from `2⁻⁶` to `2²⁴` squares, three figure shapes and every tile resolution:
+//! out), widths from `2⁻⁶` to `2²⁴` squares, three figure shapes and every quad resolution:
 //! (cap) the grid at the level `follow` draws at holds the whole view, at every resolution (at the largest the cache's
 //! byte budget allows 7 cells and the band's level can need 9); (fill) with the gesture's cover held (the level two
 //! coarser over the view, as `follow` asks for it in motion), every cell of the grid has a draw. Controls: the band's
@@ -17,22 +17,22 @@
 use engine::contract::sim_config::{ChartId, Plane, SimConfig};
 use engine::field::{Field, Outcome};
 use engine::field_service::Body;
-use engine::tile::cache::{Source, TileCache, TileKey};
-use engine::tile::draw::draw_list;
-use engine::tile::grid::Grid;
-use engine::tile::motion::MotionSettings;
-use engine::tile::{level_for, QuadAddress, Tile};
+use engine::quadtree::cache::{QuadCache, QuadKey, Source};
+use engine::quadtree::draw::draw_list;
+use engine::quadtree::grid::Grid;
+use engine::quadtree::motion::MotionSettings;
+use engine::quadtree::{level_for, Quad, QuadAddress};
 
 use super::support::{mock_app, rejects};
-use crate::real::tile::{level_within, max_tiles, root_px, tile_band};
-use crate::real::{samples_held, TILE_RESOLUTIONS};
+use crate::real::quadtree::{level_within, max_quads, quad_band, root_px};
+use crate::real::{samples_held, QUAD_RESOLUTIONS};
 
 const FIGURES: [[f64; 2]; 3] = [[1000.0, 1000.0], [1600.0, 900.0], [3840.0, 400.0]];
 const CENTRES: [[f64; 2]; 4] = [[0.5, 0.5], [7.3, -4.1], [-1.25, 3.9], [1.0e4, -2.0e4]];
 /// The binding limit of a default device (`wgpu`'s `max_storage_buffer_binding_size`), 128 MiB.
 const BINDING: u64 = 134_217_728;
-/// The tile cache's byte budget where the app does not set one.
-const BUDGET: usize = engine::tile::cache::BUDGET;
+/// The quad cache's byte budget where the app does not set one.
+const BUDGET: usize = engine::quadtree::cache::BUDGET;
 
 /// An anchor on the latent chart whose second axis repeats with a period that is a whole number of cells from level 0.
 fn anchor() -> SimConfig {
@@ -75,13 +75,13 @@ fn views() -> Vec<([f64; 2], [f64; 4])> {
 /// view; `fit` draws a view too big for the grid at a coarser level, as `follow` does.
 fn cap_gaps(fit: bool) -> (usize, usize) {
     let (mut most, mut short) = (0, 0);
-    for n in TILE_RESOLUTIONS {
-        let max = max_tiles(n, BUDGET, samples_held(BINDING));
+    for n in QUAD_RESOLUTIONS {
+        let max = max_quads(n, BUDGET, samples_held(BINDING));
         for figure in FIGURES {
             // The level follows the zoom with the band's hysteresis, as the side carries it from frame to frame.
             let mut previous = None;
             for (f, rect) in views().into_iter().filter(|(f, _)| *f == figure) {
-                let level = level_for(root_px(rect, f), tile_band(f), previous);
+                let level = level_for(root_px(rect, f), quad_band(f), previous);
                 previous = Some(level);
                 let needed = Grid::covering(rect, level, usize::MAX).len();
                 most = most.max(needed);
@@ -119,15 +119,15 @@ fn body(n: usize) -> Body {
 fn fill_gaps(held: bool) -> (usize, usize) {
     let (anchor, n) = (anchor(), 16);
     let offset = MotionSettings::default().cover_offset;
-    let key_of = |address: QuadAddress| TileKey::from(&anchor, &Tile { address, n }, Source::cpu());
+    let key_of = |address: QuadAddress| QuadKey::from(&anchor, &Quad { address, n }, Source::cpu());
     let (mut cells, mut bare) = (0, 0);
     let mut previous = None;
     for (figure, rect) in views() {
-        let level = level_for(root_px(rect, figure), tile_band(figure), previous);
+        let level = level_for(root_px(rect, figure), quad_band(figure), previous);
         previous = Some(level);
-        let max = max_tiles(n, BUDGET, samples_held(BINDING));
+        let max = max_quads(n, BUDGET, samples_held(BINDING));
         let grid = Grid::covering(rect, level_within(rect, level, max), max);
-        let mut cache = TileCache::default();
+        let mut cache = QuadCache::default();
         if held {
             for cell in Grid::covering(rect, level - offset, max).cells() {
                 cache.insert(key_of(cell), body(n));

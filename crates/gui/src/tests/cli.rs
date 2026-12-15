@@ -156,15 +156,15 @@ fn cli_eframe_draws_the_app_through_its_ui() {
     });
 }
 
-/// The capture's `--tile` takes one of the resolutions the Tile control offers, and the real engine's tile is what
-/// the flag names. Pass criteria, written before the run: `--tile 32` parses to 32, `--tile 128` to 128; a resolution
+/// The capture's `--quad` takes one of the resolutions the Quad control offers, and the real engine's quad is what
+/// the flag names. Pass criteria, written before the run: `--quad 32` parses to 32, `--quad 128` to 128; a resolution
 /// the control does not offer (48) and a word are refused. Control: 48 parsed in the offered ones' place.
 #[test]
-fn cli_capture_tile_is_one_of_the_offered_resolutions() {
+fn cli_capture_quad_is_one_of_the_offered_resolutions() {
     use crate::capture::Args;
     let parse = |n: &str| {
-        Args::parse(&["--screen", "01_main", "--out", "x", "--tile", n].map(str::to_owned))
-            .map(|a| a.tile)
+        Args::parse(&["--screen", "01_main", "--out", "x", "--quad", n].map(str::to_owned))
+            .map(|a| a.quad)
     };
     assert_eq!(parse("32"), Ok(Some(32)));
     assert_eq!(parse("128"), Ok(Some(128)));

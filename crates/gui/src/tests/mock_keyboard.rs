@@ -431,7 +431,7 @@ fn mock_keyboard_mouse_opened_menu_follows_the_keys() {
     // Overlays ▾ (TASK-M6-27): clicked open, the focus is on its first toggle, and Esc closes it, back on Overlays ▾.
     let overlays = format!("Overlays ▾ {}", 1);
     mouse(&mut h, &mut app, &overlays);
-    assert_eq!(focus(&app), ["top_bar", "overlays", "ov_tile_bounds"]);
+    assert_eq!(focus(&app), ["top_bar", "overlays", "ov_quad_lines"]);
     assert_eq!(app.keyboard.open_menu(), Some("overlays"));
     press(&mut h, &mut app, Key::Escape, NONE);
     assert_eq!(focus(&app), ["top_bar", "overlays"]);
@@ -439,7 +439,7 @@ fn mock_keyboard_mouse_opened_menu_follows_the_keys() {
     assert!(!egui::Popup::is_any_open(&h.ctx));
     // Enter opens it on its first toggle, as the mouse does.
     press(&mut h, &mut app, Key::Enter, NONE);
-    assert_eq!(focus(&app), ["top_bar", "overlays", "ov_tile_bounds"]);
+    assert_eq!(focus(&app), ["top_bar", "overlays", "ov_quad_lines"]);
     assert!(egui::Popup::is_any_open(&h.ctx));
     press(&mut h, &mut app, Key::Escape, NONE);
     // Closed, → moves on to Run.

@@ -605,7 +605,7 @@ fn check_frame<'a>(at: &At, frame: &'a FrameRecord, seen: &mut Seens<'a>) -> Res
     for (pool, name) in [
         (&live.heap, "heap"),
         (&live.gpu, "gpu"),
-        (&live.tile_cache, "tile_cache"),
+        (&live.quad_cache, "quad_cache"),
     ] {
         let pool_at = At::Key(&live_at, name);
         let sum: u128 = pool.by_kind.iter().map(|k| u128::from(k.bytes)).sum();

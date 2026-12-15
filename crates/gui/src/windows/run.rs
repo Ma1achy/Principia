@@ -39,8 +39,8 @@ pub const INTEGRATION: ScopeId = "run_integration";
 pub const ESCAPE: ScopeId = "run_escape";
 /// The Refinement section.
 pub const REFINEMENT: ScopeId = "run_refinement";
-/// The Tile section: the texel resolution of the one tile.
-pub const TILE: ScopeId = "run_tile";
+/// The Quad section: the texel resolution of the one quad.
+pub const QUAD: ScopeId = "run_quad";
 /// Recompute and Cancel.
 pub const ACTIONS: ScopeId = "run_actions";
 
@@ -69,15 +69,15 @@ pub const RECOMPUTE: ScopeId = "run_recompute";
 /// Cancel.
 pub const CANCEL: ScopeId = "run_cancel";
 
-/// Foveation: the tiles under the pointer first, the periphery coarser while the camera moves.
+/// Foveation: the quads under the pointer first, the periphery coarser while the camera moves.
 pub const FOVEATION: ScopeId = "run_foveation";
 /// Motion: a coarse cover only while the view moves.
 pub const MOTION: ScopeId = "run_motion";
 /// Refine at rest: finer levels while the view holds still.
 pub const REFINE: ScopeId = "run_refine";
-/// Tiles of hash colour after counted delays instead of the field.
+/// Quads of hash colour after counted delays instead of the field.
 pub const STAND_IN: ScopeId = "run_stand_in";
-/// The focus's weight `w_f`, as the Tile section's selector offers it.
+/// The focus's weight `w_f`, as the Quad section's selector offers it.
 pub const FOCUS_WEIGHTS: [(ScopeId, f64, &str); 4] = [
     ("run_focus_0", 0.0, "0"),
     ("run_focus_1", 1.0, "1"),
@@ -85,13 +85,13 @@ pub const FOCUS_WEIGHTS: [(ScopeId, f64, &str); 4] = [
     ("run_focus_4", 4.0, "4"),
 ];
 
-/// The tile's texel resolutions `N`, as the Tile section's selector offers them.
-pub const TILE_SIZES: [(ScopeId, usize, &str); 5] = [
-    ("run_tile_16", 16, "16"),
-    ("run_tile_32", 32, "32"),
-    ("run_tile_64", 64, "64"),
-    ("run_tile_128", 128, "128"),
-    ("run_tile_256", 256, "256"),
+/// The quad's texel resolutions `N`, as the Quad section's selector offers them.
+pub const QUAD_SIZES: [(ScopeId, usize, &str); 5] = [
+    ("run_quad_16", 16, "16"),
+    ("run_quad_32", 32, "32"),
+    ("run_quad_64", 64, "64"),
+    ("run_quad_128", 128, "128"),
+    ("run_quad_256", 256, "256"),
 ];
 
 /// `T_horizon`'s cap (Part 3): 200 until long horizons are measured for cost. Its floor is the escape window.
@@ -342,8 +342,8 @@ pub struct Draft {
     pub fast_math: bool,
     /// The quality selector and its settings.
     pub quality: Quality,
-    /// The tile's texel resolution `N`, across and up.
-    pub tile_n: usize,
+    /// The quad's texel resolution `N`, across and up.
+    pub quad_n: usize,
     /// Foveation, on by default.
     pub foveation: bool,
     /// A coarse cover only while the view moves, on by default.
@@ -352,7 +352,7 @@ pub struct Draft {
     pub refine: bool,
     /// The focus's weight `w_f`.
     pub focus_weight: f64,
-    /// Tiles of hash colour instead of the field.
+    /// Quads of hash colour instead of the field.
     pub stand_in: bool,
     /// The recompute's progress, from 0 to 1, once Recompute is pressed; `None` before, or after Cancel.
     pub progress: Option<f32>,
@@ -380,7 +380,7 @@ impl Default for Draft {
             escape: Escape::default(),
             fast_math: false,
             quality: Quality::default(),
-            tile_n: crate::real::TILE_N,
+            quad_n: crate::real::QUAD_N,
             foveation: true,
             motion: true,
             refine: true,
@@ -407,7 +407,7 @@ pub fn register(tree: &mut ScopeTree) {
         (INTEGRATION, "Integration"),
         (ESCAPE, "Escape"),
         (REFINEMENT, "Refinement"),
-        (TILE, "Tile"),
+        (QUAD, "Quad"),
         (ACTIONS, "Recompute"),
     ] {
         tree.register(Some(WINDOW), Scope::group(id, label));
@@ -448,16 +448,16 @@ pub fn register(tree: &mut ScopeTree) {
     let (n_id, n_label, _) = QUALITY_FIELDS[3];
     add(REFINEMENT, Scope::text(n_id, n_label));
     add(REFINEMENT, Scope::control(FTLE, "FTLE"));
-    for (id, _, label) in TILE_SIZES {
-        add(TILE, Scope::control(id, label));
+    for (id, _, label) in QUAD_SIZES {
+        add(QUAD, Scope::control(id, label));
     }
-    add(TILE, Scope::control(FOVEATION, "foveation"));
-    add(TILE, Scope::control(MOTION, "motion"));
-    add(TILE, Scope::control(REFINE, "refine at rest"));
+    add(QUAD, Scope::control(FOVEATION, "foveation"));
+    add(QUAD, Scope::control(MOTION, "motion"));
+    add(QUAD, Scope::control(REFINE, "refine at rest"));
     for (id, _, label) in FOCUS_WEIGHTS {
-        add(TILE, Scope::control(id, label));
+        add(QUAD, Scope::control(id, label));
     }
-    add(TILE, Scope::control(STAND_IN, "stand-in tiles"));
+    add(QUAD, Scope::control(STAND_IN, "stand-in quads"));
     add(ACTIONS, Scope::control(RECOMPUTE, "Recompute"));
     add(ACTIONS, Scope::control(CANCEL, "Cancel"));
 }
@@ -593,8 +593,8 @@ pub fn activate(id: &str, draft: &mut Draft, horizon: &Horizon, edits: &mut Vec<
         set_rule(draft, *r, edits);
     } else if let Some((_, m, _)) = QUALITY_MODES.iter().find(|(i, _, _)| *i == id) {
         draft.quality.select(*m);
-    } else if let Some((_, n, _)) = TILE_SIZES.iter().find(|(i, _, _)| *i == id) {
-        draft.tile_n = *n;
+    } else if let Some((_, n, _)) = QUAD_SIZES.iter().find(|(i, _, _)| *i == id) {
+        draft.quad_n = *n;
     } else if let Some((_, w, _)) = FOCUS_WEIGHTS.iter().find(|(i, _, _)| *i == id) {
         draft.focus_weight = *w;
     } else {
@@ -803,9 +803,9 @@ pub fn show(
     section(ui, keys, REFINEMENT, "Refinement", |ui, keys| {
         refinement(ui, keys, draft)
     });
-    section(ui, keys, TILE, "Tile", |ui, keys| {
-        if let Some(n) = selector(ui, keys, "N", &TILE_SIZES, draft.tile_n) {
-            draft.tile_n = n;
+    section(ui, keys, QUAD, "Quad", |ui, keys| {
+        if let Some(n) = selector(ui, keys, "N", &QUAD_SIZES, draft.quad_n) {
+            draft.quad_n = n;
         }
         let mut foveation = draft.foveation;
         let fovea = ui.add(Checkbox::new(&mut foveation, "foveation"));
@@ -829,7 +829,7 @@ pub fn show(
             draft.focus_weight = w;
         }
         let mut stand_in = draft.stand_in;
-        let stand = ui.add(Checkbox::new(&mut stand_in, "stand-in tiles"));
+        let stand = ui.add(Checkbox::new(&mut stand_in, "stand-in quads"));
         if stand.changed() {
             draft.stand_in = stand_in;
         }

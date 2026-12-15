@@ -66,12 +66,12 @@ pub struct FrameSummary {
     pub fps: Option<f64>,
     /// The frame record's `leaf_count` at the latest frame.
     pub quad_count: Option<u64>,
-    /// The frame record's `live_memory` at the latest frame, the tile cache not added.
+    /// The frame record's `live_memory` at the latest frame, the quad cache not added.
     pub live_memory: Option<LiveMemory>,
 }
 
 /// The footer's memory readout: the `heap` and `gpu` pools' live bytes of the frame record's `live_memory`, the
-/// `tile_cache` pool not added (gui_state_contract §2; telemetry §5).
+/// `quad_cache` pool not added (gui_state_contract §2; telemetry §5).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LiveMemory {
     /// `live_memory.heap.bytes`.

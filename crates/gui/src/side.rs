@@ -20,14 +20,14 @@ use engine::contract::snapshot::Snapshot;
 use engine::contract::store::StateStore;
 use engine::field::Field;
 use engine::hover::HoverKey;
-use engine::tile::cache::{Source as KeySource, TileCache, TileKey};
-use engine::tile::device::Device;
-use engine::tile::draw;
-use engine::tile::grid::{self, Grid};
-use engine::tile::motion::{self, Motion, MotionSettings};
-use engine::tile::planner::{self, JobId, Settings, StandIn, TileSource};
-use engine::tile::state::{Facts, QuadState};
-use engine::tile::{QuadAddress, Tile, ViewMap};
+use engine::quadtree::cache::{QuadCache, QuadKey, Source as KeySource};
+use engine::quadtree::device::Device;
+use engine::quadtree::draw;
+use engine::quadtree::grid::{self, Grid};
+use engine::quadtree::motion::{self, Motion, MotionSettings};
+use engine::quadtree::planner::{self, JobId, QuadSource, Settings, StandIn};
+use engine::quadtree::state::{Facts, QuadState};
+use engine::quadtree::{Quad, QuadAddress, ViewMap};
 
 use crate::clock::TimeSource;
 use crate::layout::{Layout, Placement};
@@ -66,23 +66,23 @@ pub trait EngineSide {
     /// viewport field.
     fn show_span(&mut self, span: [f64; 4]);
 
-    /// The tile's texel resolution `N`, told each frame before [`EngineSide::show_span`]. Nothing by default: the mock
-    /// has no tile.
-    fn set_tile_resolution(&mut self, _n: usize) {}
+    /// The quad's texel resolution `N`, told each frame before [`EngineSide::show_span`]. Nothing by default: the mock
+    /// has no quad.
+    fn set_quad_resolution(&mut self, _n: usize) {}
 
-    /// The colours under the figure's lines (`explore::lines`): the tile's outcome colours over `background`;
+    /// The colours under the figure's lines (`explore::lines`): the quad's outcome colours over `background`;
     /// `None` where there is no field to read.
     fn figure_ground(&self, _background: [u8; 3]) -> Option<FigureGround> {
         None
     }
 
-    /// The starting-state quantities of the tile's samples for the contour sets; `None` where the records hold none.
+    /// The starting-state quantities of the quad's samples for the contour sets; `None` where the records hold none.
     fn figure_scalars(&self) -> Option<FigureScalars> {
         None
     }
 
-    /// Where the tile drawn is on the figure and what it is, for the debug overlay; `None` where there is none.
-    fn tile_overlay(&self) -> Option<TileOverlay> {
+    /// Where the quad drawn is on the figure and what it is, for the debug overlay; `None` where there is none.
+    fn quad_overlay(&self) -> Option<QuadOverlay> {
         None
     }
 
@@ -96,8 +96,8 @@ pub trait EngineSide {
     /// The time source the app's clock reads; `None` holds the clock.
     fn time_source(&mut self) -> Option<&mut dyn TimeSource>;
 
-    /// The region of the figure `view = [s₀, t₀, s₁, t₁]` as the engine measures it: clipped to the tile the figure
-    /// draws; none where the side draws no tile, or the view leaves nothing of it.
+    /// The region of the figure `view = [s₀, t₀, s₁, t₁]` as the engine measures it: clipped to the quad the figure
+    /// draws; none where the side draws no quad, or the view leaves nothing of it.
     fn measure_region(&self, _view: [f64; 4]) -> Option<RegionKey> {
         None
     }
@@ -131,13 +131,13 @@ pub trait EngineSide {
     /// The Run window's scheduler controls, sent each frame. Nothing by default: the mock plans nothing.
     fn set_planner(&mut self, _controls: PlannerControls) {}
 
-    /// Whether the tiles come from the stand-in source, so the Run window opens its switch on it.
+    /// Whether the quads come from the stand-in source, so the Run window opens its switch on it.
     fn stand_in(&self) -> bool {
         false
     }
 
-    /// The planner's queue as the tile overlay draws it. None by default.
-    fn tile_queue(&self) -> Option<TileQueue> {
+    /// The planner's queue as the quad overlay draws it. None by default.
+    fn quad_queue(&self) -> Option<QuadQueue> {
         None
     }
 
@@ -165,7 +165,7 @@ pub trait EngineSide {
     fn hold_compute(&mut self, _held: bool) {}
 
     /// Whether the egui layer is shown, told each frame before [`EngineSide::show_span`]. Shown, the real side's
-    /// tiles cover the field's `[0, 1]²` only, whatever span the figure shows; hidden, they cover the span. Nothing by
+    /// quads cover the field's `[0, 1]²` only, whatever span the figure shows; hidden, they cover the span. Nothing by
     /// default: the mock follows the span either way.
     fn layer_shown(&mut self, _shown: bool) {}
 
@@ -241,9 +241,9 @@ impl Ending {
 /// A region of the figure to measure, as the side resolves it: the sim key it is computed under and where it is.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RegionKey {
-    /// The key the tile the region is read from was computed under.
+    /// The key the quad the region is read from was computed under.
     pub sim: SimConfig,
-    /// The region in the plane's own coordinates, `[u₀, v₀, u₁, v₁]`, clipped to the tile.
+    /// The region in the plane's own coordinates, `[u₀, v₀, u₁, v₁]`, clipped to the quad.
     pub plane: [f64; 4],
     /// The same region on the figure's `(s, t)` coordinates, `[s₀, t₀, s₁, t₁]`.
     pub view: [f64; 4],
@@ -254,11 +254,11 @@ pub struct RegionKey {
 /// The Run window's scheduler controls.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PlannerControls {
-    /// Foveation: the tiles under the pointer first, the periphery coarser while the camera moves.
+    /// Foveation: the quads under the pointer first, the periphery coarser while the camera moves.
     pub foveation: bool,
     /// `w_f`, the focus's weight.
     pub focus_weight: f64,
-    /// Tiles of hash colour after counted delays instead of the field.
+    /// Quads of hash colour after counted delays instead of the field.
     pub stand_in: bool,
     /// The frame's time in seconds: what the gesture's debounce counts against.
     pub time: f64,
@@ -268,50 +268,50 @@ pub struct PlannerControls {
     pub refine: bool,
 }
 
-/// The planner's queue on the figure: what the overlay shows beside each tile's state.
+/// The planner's queue on the figure: what the overlay shows beside each quad's state.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct TileQueue {
-    /// The tiles still to compute, in the planner's priority order, each with its rectangle on the figure.
+pub struct QuadQueue {
+    /// The quads still to compute, in the planner's priority order, each with its rectangle on the figure.
     pub ranked: Vec<(QuadAddress, [f64; 4])>,
-    /// The tiles whose jobs the last plan cancelled, each with its rectangle on the figure.
+    /// The quads whose jobs the last plan cancelled, each with its rectangle on the figure.
     pub cancelled: Vec<(QuadAddress, [f64; 4])>,
     /// The jobs the source holds.
     pub in_flight: usize,
 }
 
-/// What the tile debug overlay draws: each tile of the grid, where it is on the figure and what state it is in.
+/// What the quad debug overlay draws: each quad of the grid, where it is on the figure and what state it is in.
 #[derive(Clone, Debug, PartialEq)]
-pub struct TileOverlay {
-    /// The grid's tiles, nearest the view's centre first.
-    pub tiles: Vec<OverlayTile>,
+pub struct QuadOverlay {
+    /// The grid's quads, nearest the view's centre first.
+    pub quads: Vec<OverlayQuad>,
     /// The level of the grid's cells ([`QuadAddress::level`]): negative is coarser than the root.
     pub level: i32,
-    /// The texels across and up of each tile.
+    /// The texels across and up of each quad.
     pub n: usize,
-    /// The tiles the cache holds and their bytes.
+    /// The quads the cache holds and their bytes.
     pub cache: CacheUse,
-    /// The device the tiles are keyed on: a tile another device computed is not drawn.
+    /// The device the quads are keyed on: a quad another device computed is not drawn.
     pub device: Device,
 }
 
-/// One tile of the grid on the overlay.
+/// One quad of the grid on the overlay.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct OverlayTile {
-    /// The tile's rectangle on the figure, `[s₀, t₀, s₁, t₁]`, in the figure's own `(s, t)` coordinates.
+pub struct OverlayQuad {
+    /// The quad's rectangle on the figure, `[s₀, t₀, s₁, t₁]`, in the figure's own `(s, t)` coordinates.
     pub rect: [f64; 4],
     /// Its address.
     pub address: QuadAddress,
     /// Where it is in the cache and the queue.
-    pub state: TileState,
-    /// The state the planner and the cache give it ([`engine::tile::state`]): what the cache-state labels name.
-    pub quad: QuadState,
+    pub state: QuadStatus,
+    /// The state the planner and the cache give it ([`engine::quadtree::state`]): what the cache-state labels name.
+    pub quad_state: QuadState,
     /// The held ancestor the picture draws this cell from while it is not held itself.
     pub stale_from: Option<QuadAddress>,
 }
 
-/// Where a tile of the grid is.
+/// Where a quad of the grid is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TileState {
+pub enum QuadStatus {
     /// Held in the cache, computed by a pass since it entered the grid.
     Computed,
     /// Held in the cache from before: drawn with no pass.
@@ -324,23 +324,23 @@ pub enum TileState {
     Failed,
 }
 
-/// How full the tile cache is.
+/// How full the quad cache is.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct CacheUse {
-    /// The tiles held.
-    pub tiles: usize,
+    /// The quads held.
+    pub quads: usize,
     /// Their bytes.
     pub bytes: usize,
     /// The budget in bytes.
     pub budget: usize,
 }
 
-/// The figure's colours as the lines over it read them: the tile's field as 8-bit sRGB over a background.
+/// The figure's colours as the lines over it read them: the quad's field as 8-bit sRGB over a background.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FigureGround {
-    /// The tile's rectangle in the figure's `(s, t)`, `[s₀, t₀, s₁, t₁]`.
+    /// The quad's rectangle in the figure's `(s, t)`, `[s₀, t₀, s₁, t₁]`.
     pub rect: [f64; 4],
-    /// The tile's samples across and up.
+    /// The quad's samples across and up.
     pub size: [usize; 2],
     /// The samples as RGBA8, rows from the top; alpha 0 is a sample the canvas background shows through.
     pub rgba: Vec<u8>,
@@ -349,7 +349,7 @@ pub struct FigureGround {
 }
 
 impl FigureGround {
-    /// The sRGB colour at the figure point `view`: the nearest sample's inside the tile, the background elsewhere.
+    /// The sRGB colour at the figure point `view`: the nearest sample's inside the quad, the background elsewhere.
     pub fn at(&self, view: [f64; 2]) -> [u8; 3] {
         let [s0, t0, s1, t1] = self.rect;
         let (fx, fy) = ((view[0] - s0) / (s1 - s0), (view[1] - t0) / (t1 - t0));
@@ -372,9 +372,9 @@ impl FigureGround {
 pub struct FigureScalars {
     /// Which payload the samples are of: a contour set is evaluated again when it changes.
     pub id: u64,
-    /// The tile's rectangle in the figure's `(s, t)`, `[s₀, t₀, s₁, t₁]`.
+    /// The quad's rectangle in the figure's `(s, t)`, `[s₀, t₀, s₁, t₁]`.
     pub rect: [f64; 4],
-    /// The tile's samples across and up.
+    /// The quad's samples across and up.
     pub size: [usize; 2],
     /// The quantities' names, as an expression writes them.
     pub names: Vec<&'static str>,
@@ -455,13 +455,13 @@ pub struct Refinement {
     /// A texel's size on screen, in physical pixels.
     pub texel_px: f64,
     /// The cells of the grid, and how many are held.
-    pub tiles: usize,
+    pub quads: usize,
     pub held: usize,
     /// The jobs in flight.
     pub computing: usize,
     /// A finer level is due: the view is at rest with this level held and its texels still larger than the target.
     pub can_refine: bool,
-    /// Computing is cancelled or held, or tiles failed: the picture will not complete by itself.
+    /// Computing is cancelled or held, or quads failed: the picture will not complete by itself.
     pub halted: bool,
     pub failed: usize,
 }
@@ -469,17 +469,17 @@ pub struct Refinement {
 impl Refinement {
     /// Whether the view shows its finished field: every cell held, no job, no finer level due.
     pub fn settled(&self) -> bool {
-        self.held == self.tiles && self.computing == 0 && !self.can_refine
+        self.held == self.quads && self.computing == 0 && !self.can_refine
     }
 
     /// Why the view is not finished, or `None` where it is.
     pub fn unfinished(&self) -> Option<String> {
         (!self.settled()).then(|| {
             format!(
-                "level {} with {} of {} tiles held, {} computing, {:.1} px/texel{}",
+                "level {} with {} of {} quads held, {} computing, {:.1} px/texel{}",
                 self.level,
                 self.held,
-                self.tiles,
+                self.quads,
                 self.computing,
                 self.texel_px,
                 if self.can_refine {
@@ -492,14 +492,14 @@ impl Refinement {
     }
 }
 
-/// The picture on the canvas: the grid of tiles it is made of and the plane of the key they were computed under.
+/// The picture on the canvas: the grid of quads it is made of and the plane of the key they were computed under.
 struct Drawn {
     plane: Plane,
     grid: Grid,
-    /// The key the grid's tiles are anchored under and their texels across: with a cell's address it names the tile
+    /// The key the grid's quads are anchored under and their texels across: with a cell's address it names the quad
     /// the hover reads from the cache.
     anchored: Option<(SimConfig, usize)>,
-    /// A field computed ahead and drawn as it is (the capture's): the hover reads it as one tile.
+    /// A field computed ahead and drawn as it is (the capture's): the hover reads it as one quad.
     opened: Option<Sampled>,
 }
 
@@ -509,33 +509,33 @@ struct Sampled {
     field: Field,
 }
 
-/// The tiles the view needs: the grid, and the cache keys of its cells under the anchor.
+/// The quads the view needs: the grid, and the cache keys of its cells under the anchor.
 struct Wanted {
     /// Which anchor the keys are of: a count of the anchors the side has had.
     anchor: u64,
     grid: Grid,
-    /// The texels across and up of each tile.
+    /// The texels across and up of each quad.
     n: usize,
-    /// What the tiles are computed by: the keys' source.
+    /// What the quads are computed by: the keys' source.
     source: KeySource,
-    keys: HashMap<QuadAddress, TileKey>,
+    keys: HashMap<QuadAddress, QuadKey>,
     /// The cells, nearest the view's centre first.
     order: Vec<QuadAddress>,
 }
 
 /// The real engine's data contract and, when one is open, its canvas, which shows the field `engine::field` computes
-/// for the sim key as it stands (`crate::real`), computed through the tile source where the side follows it, and
+/// for the sim key as it stands (`crate::real`), computed through the quad source where the side follows it, and
 /// its stain's content, the store's graph through the real assembler (`crate::real::stain`). It has no time source and
 /// no trace: no frame loop, no telemetry stream.
 pub struct RealSide {
     store: StateStore,
     canvas: Option<Arc<crate::real::RealCanvas>>,
     stain: Mutex<crate::real::stain::Compiler>,
-    /// What computes the tiles when the sim key changes: the march on worker threads, or on this thread a share a
+    /// What computes the quads when the sim key changes: the march on worker threads, or on this thread a share a
     /// frame where the build has none; none draws the one field the canvas holds.
-    source: Option<Box<dyn TileSource>>,
-    /// The stand-in source and whether the tiles come from it.
-    stand_in: Option<Box<dyn TileSource>>,
+    source: Option<Box<dyn QuadSource>>,
+    /// The stand-in source and whether the quads come from it.
+    stand_in: Option<Box<dyn QuadSource>>,
     use_stand_in: bool,
     /// The planner's knobs: the Run window's foveation and the source's limits.
     settings: Settings,
@@ -548,31 +548,31 @@ pub struct RealSide {
     gestures: bool,
     /// The cells to ask for in place of the view's own while a gesture lasts, and whether one does.
     cover: Option<Vec<QuadAddress>>,
-    /// The jobs the source holds, and the tile each computes.
-    flight: Vec<(JobId, TileKey)>,
-    /// The wanted tiles in the last plan's priority order, and the tiles it cancelled: what the overlay draws.
+    /// The jobs the source holds, and the quad each computes.
+    flight: Vec<(JobId, QuadKey)>,
+    /// The wanted quads in the last plan's priority order, and the quads it cancelled: what the overlay draws.
     rank: Vec<QuadAddress>,
     cancelled: Vec<QuadAddress>,
-    /// The tile's texel resolution `N`, as the control last set it.
-    tile_n: usize,
-    /// The sim key the tile is computed under: the key as it stood when the tile was last anchored. A pan or a zoom of
-    /// the view leaves it, and so the tile's samples, as they are; any other edit anchors a new tile on the view.
+    /// The quad's texel resolution `N`, as the control last set it.
+    quad_n: usize,
+    /// The sim key the quad is computed under: the key as it stood when the quad was last anchored. A pan or a zoom of
+    /// the view leaves it, and so the quad's samples, as they are; any other edit anchors a new quad on the view.
     anchor: Option<SimConfig>,
     /// How many anchors the side has had.
     anchors: u64,
     /// The picture the canvas draws and the plane it was computed against.
     drawn: Option<Drawn>,
-    /// The computed tiles kept for a key to come back to, by sim key, address and resolution.
-    cache: TileCache,
-    /// The tiles the view needs as of the last frame.
+    /// The computed quads kept for a key to come back to, by sim key, address and resolution.
+    cache: QuadCache,
+    /// The quads the view needs as of the last frame.
     wanted: Option<Wanted>,
-    /// The tiles a pass computed while the view held them: the overlay tells them from the ones the cache gave.
+    /// The quads a pass computed while the view held them: the overlay tells them from the ones the cache gave.
     computed: HashSet<QuadAddress>,
-    /// The tiles whose pass failed, which are not asked for again until the anchor or `N` changes or Recompute.
+    /// The quads whose pass failed, which are not asked for again until the anchor or `N` changes or Recompute.
     failed: HashSet<QuadAddress>,
-    /// The picture is out of date: a tile arrived, left or was dropped, or the grid moved.
+    /// The picture is out of date: a quad arrived, left or was dropped, or the grid moved.
     dirty: bool,
-    /// How many tiles of the grid are not held and not failed: what is still to compute.
+    /// How many quads of the grid are not held and not failed: what is still to compute.
     queued: usize,
     /// Cancel was pressed: nothing is asked for until the grid moves or Recompute.
     halted: bool,
@@ -587,7 +587,7 @@ pub struct RealSide {
     hover: crate::real::hover::HoverTracer,
     /// The span of the view the figure shows and its size in pixels, as last told: what the line is smoothed to.
     span: [f64; 4],
-    /// Whether the egui layer is shown: the tiles cover `[0, 1]²` then, else `span`.
+    /// Whether the egui layer is shown: the quads cover `[0, 1]²` then, else `span`.
     layer_shown: bool,
     figure_px: [f64; 2],
     /// The level of the grid's cells, as last chosen from the view's size on screen; kept so the choice has hysteresis,
@@ -596,7 +596,7 @@ pub struct RealSide {
     /// Whether a view at rest refines: the app's Run window sets it; a side nothing sets it on keeps the screen's level.
     refining: bool,
     /// Levels finer than the screen's the view has been refined by at rest, and what they were chosen for: a pan, a
-    /// zoom, a new anchor or another `N` forgets them, so a gesture never waits behind fine tiles.
+    /// zoom, a new anchor or another `N` forgets them, so a gesture never waits behind fine quads.
     refine: i32,
     refined_for: Option<(u64, usize, [f64; 4], [f64; 2])>,
     /// The rectangle of the plane the view covered at the last frame, for the refinement's next level.
@@ -625,11 +625,11 @@ impl RealSide {
             flight: Vec::new(),
             rank: Vec::new(),
             cancelled: Vec::new(),
-            tile_n: crate::real::TILE_N,
+            quad_n: crate::real::QUAD_N,
             anchor: None,
             anchors: 0,
             drawn: None,
-            cache: TileCache::default(),
+            cache: QuadCache::default(),
             wanted: None,
             computed: HashSet::new(),
             failed: HashSet::new(),
@@ -657,10 +657,10 @@ impl RealSide {
         render: RenderState,
         canvas: Arc<crate::real::RealCanvas>,
     ) -> Self {
-        // The field the canvas opens on is a root tile of the start key's plane.
+        // The field the canvas opens on is a root quad of the start key's plane.
         let drawn = Drawn {
             plane: sim.plane.clone(),
-            grid: Grid::covering([0.0, 0.0, 1.0, 1.0], crate::real::tile::START_LEVEL, 1),
+            grid: Grid::covering([0.0, 0.0, 1.0, 1.0], crate::real::quadtree::START_LEVEL, 1),
             anchored: None,
             opened: None,
         };
@@ -683,11 +683,11 @@ impl RealSide {
             flight: Vec::new(),
             rank: Vec::new(),
             cancelled: Vec::new(),
-            tile_n: crate::real::TILE_N,
+            quad_n: crate::real::QUAD_N,
             anchor: None,
             anchors: 0,
             drawn: Some(drawn),
-            cache: TileCache::default(),
+            cache: QuadCache::default(),
             wanted: None,
             computed: HashSet::new(),
             failed: HashSet::new(),
@@ -709,13 +709,13 @@ impl RealSide {
         }
     }
 
-    /// The side as drawing `field`, computed under `sim` (a tile's sim key): what a side opened on a field computed
+    /// The side as drawing `field`, computed under `sim` (a quad's sim key): what a side opened on a field computed
     /// ahead, as the capture's, traces the hover from.
     pub fn drawing(mut self, sim: SimConfig, field: Field) -> Self {
         let plane = sim.plane.clone();
         let drawn = self.drawn.get_or_insert(Drawn {
             plane,
-            grid: Grid::covering([0.0, 0.0, 1.0, 1.0], crate::real::tile::START_LEVEL, 1),
+            grid: Grid::covering([0.0, 0.0, 1.0, 1.0], crate::real::quadtree::START_LEVEL, 1),
             anchored: None,
             opened: None,
         });
@@ -723,9 +723,9 @@ impl RealSide {
         self
     }
 
-    /// The side following the sim key through `source`: each frame the planner chooses the tiles to ask it for, and
+    /// The side following the sim key through `source`: each frame the planner chooses the quads to ask it for, and
     /// the side draws what comes back.
-    pub fn following(mut self, source: impl TileSource + 'static) -> Self {
+    pub fn following(mut self, source: impl QuadSource + 'static) -> Self {
         self.source = Some(Box::new(source));
         if !self.use_stand_in {
             self.settings.source = self.real_source();
@@ -733,7 +733,7 @@ impl RealSide {
         self
     }
 
-    /// The key source of the field's tiles: the device the side's source computes on, the CPU where it follows none (the
+    /// The key source of the field's quads: the device the side's source computes on, the CPU where it follows none (the
     /// field it was opened on is the CPU's).
     fn real_source(&self) -> KeySource {
         KeySource::Real(self.real_source_device())
@@ -743,7 +743,7 @@ impl RealSide {
         self.source.as_ref().map_or(Device::Cpu, |s| s.device())
     }
 
-    /// The sources of the tiles the cache holds, least recently used first.
+    /// The sources of the quads the cache holds, least recently used first.
     #[cfg(test)]
     pub(crate) fn cache_sources(&self) -> Vec<KeySource> {
         self.cache.keys().map(|k| k.source.clone()).collect()
@@ -755,15 +755,15 @@ impl RealSide {
         self
     }
 
-    /// The side drawing tiles of hash colour after counted delays instead of the field: the planner, the queue and
+    /// The side drawing quads of hash colour after counted delays instead of the field: the planner, the queue and
     /// the compositor shown without the march.
     pub fn standing_in(mut self) -> Self {
         self.set_stand_in(true);
         self
     }
 
-    /// Switches the tiles' source between the field and the stand-in. The two never share a cache entry (their keys
-    /// differ), so a switch draws the other's tiles and keeps this one's.
+    /// Switches the quads' source between the field and the stand-in. The two never share a cache entry (their keys
+    /// differ), so a switch draws the other's quads and keeps this one's.
     pub fn set_stand_in(&mut self, on: bool) {
         if on == self.use_stand_in {
             return;
@@ -782,8 +782,8 @@ impl RealSide {
         self.dirty = true;
     }
 
-    /// The source the tiles come from, to read.
-    fn tiles_ref(&self) -> Option<&dyn TileSource> {
+    /// The source the quads come from, to read.
+    fn quads_ref(&self) -> Option<&dyn QuadSource> {
         if self.use_stand_in {
             self.stand_in.as_deref()
         } else {
@@ -791,8 +791,8 @@ impl RealSide {
         }
     }
 
-    /// The source the tiles come from.
-    fn tiles(&mut self) -> Option<&mut (dyn TileSource + 'static)> {
+    /// The source the quads come from.
+    fn quads(&mut self) -> Option<&mut (dyn QuadSource + 'static)> {
         if self.use_stand_in {
             self.stand_in.as_deref_mut()
         } else {
@@ -803,15 +803,15 @@ impl RealSide {
     /// Drops every job in flight.
     fn cancel_flight(&mut self) {
         let jobs: Vec<JobId> = self.flight.drain(..).map(|(job, _)| job).collect();
-        if let Some(tiles) = self.tiles() {
+        if let Some(quads) = self.quads() {
             for job in jobs {
-                tiles.cancel(job);
+                quads.cancel(job);
             }
         }
     }
 
-    /// The sim key the tiles are computed under for the view `sim`: the anchor kept while `sim` is a pan and a zoom of
-    /// it, else `sim` itself, anchoring new tiles. Don't key the tiles on the view: a pan would recompute samples that
+    /// The sim key the quads are computed under for the view `sim`: the anchor kept while `sim` is a pan and a zoom of
+    /// it, else `sim` itself, anchoring new quads. Don't key the quads on the view: a pan would recompute samples that
     /// did not change.
     fn anchored(&mut self, sim: &SimConfig, reanchor: bool) -> SimConfig {
         let kept = self.anchor.as_ref().filter(|a| {
@@ -833,25 +833,25 @@ impl RealSide {
         }
     }
 
-    /// The texels across and up of a tile: the control's, or the largest below it the canvas can draw.
-    fn tile_n(&self) -> usize {
+    /// The texels across and up of a quad: the control's, or the largest below it the canvas can draw.
+    fn quad_n(&self) -> usize {
         let max = self.canvas.as_ref().map_or(usize::MAX, |c| c.max_samples());
-        crate::real::tile_resolution(self.tile_n, max)
+        crate::real::quad_resolution(self.quad_n, max)
     }
 
-    /// Plans the tiles to ask the source for, then draws the tiles held. One planner for every source: the threaded
+    /// Plans the quads to ask the source for, then draws the quads held. One planner for every source: the threaded
     /// march, the stepped march and the stand-in differ only behind the seam.
     ///
-    /// The view's rectangle of the anchor's plane is covered by a grid of cells ([`Grid`]); tiles the cache holds are
+    /// The view's rectangle of the anchor's plane is covered by a grid of cells ([`Grid`]); quads the cache holds are
     /// drawn at once and the rest are asked for in the planner's order (nearest the focus, else the view's centre,
-    /// first). A job finishes while the view still wants its tile and is cancelled for the next when it does not.
+    /// first). A job finishes while the view still wants its quad and is cancelled for the next when it does not.
     fn follow(&mut self) {
         if self.held {
             return;
         }
         let restart = std::mem::take(&mut self.restart);
         let view = self.store.sim().clone();
-        let n = self.tile_n();
+        let n = self.quad_n();
         let anchor = self.anchored(&view, restart);
         let map = ViewMap::between(&anchor.plane, &view.plane).unwrap_or(ViewMap::identity());
         let covered = if self.layer_shown {
@@ -859,13 +859,13 @@ impl RealSide {
         } else {
             self.span
         };
-        let rect = crate::real::tile::span_rect(&map, covered);
+        let rect = crate::real::quadtree::span_rect(&map, covered);
         let budget = self.cache.budget();
         let samples = self.canvas.as_ref().map_or(usize::MAX, |c| c.max_samples());
-        let max = crate::real::tile::max_tiles(n, budget, samples);
-        let screen_level = engine::tile::level_for(
-            crate::real::tile::root_px(rect, self.figure_px),
-            crate::real::tile::tile_band(self.figure_px),
+        let max = crate::real::quadtree::max_quads(n, budget, samples);
+        let screen_level = engine::quadtree::level_for(
+            crate::real::quadtree::root_px(rect, self.figure_px),
+            crate::real::quadtree::quad_band(self.figure_px),
             self.level,
         );
         self.level = Some(screen_level);
@@ -878,7 +878,7 @@ impl RealSide {
         // Refinement starts from the level whose grid holds the whole view within `max`, not the screen's own: a view
         // needing more cells than `max` would leave its margin blank. Each finer level is checked against the refine
         // cap before it is taken (`refinable`).
-        let level = crate::real::tile::level_within(rect, screen_level, max) + self.refine;
+        let level = crate::real::quadtree::level_within(rect, screen_level, max) + self.refine;
         let max = if self.refine > 0 {
             max.max(self.refine_cap(n))
         } else {
@@ -887,8 +887,8 @@ impl RealSide {
         let grid = Grid::covering(rect, level, max);
         let centre = map.view_to_plane([0.5, 0.5]);
         self.want(&anchor, grid, n, centre);
-        // In a gesture the view's own tiles are not asked for: a coarse cover of where it is heading is, so what a
-        // frame queues is never behind tiles the next frame throws away.
+        // In a gesture the view's own quads are not asked for: a coarse cover of where it is heading is, so what a
+        // frame queues is never behind quads the next frame throws away.
         let gesture = self
             .time
             .filter(|_| self.gestures)
@@ -904,14 +904,14 @@ impl RealSide {
             Grid::covering(ahead, coarse, max).cells()
         });
         if restart {
-            self.recompute_tiles();
+            self.recompute_quads();
         }
         self.deliver();
         let pointer = self.store.render().hover.at.map(|at| map.view_to_plane(at));
         self.schedule(&anchor, rect, pointer);
-        self.show_tiles(&anchor);
+        self.show_quads(&anchor);
         self.follow_hover();
-        // At rest with every tile of this level held, the next level goes finer; the coarser tiles stand in until the
+        // At rest with every quad of this level held, the next level goes finer; the coarser quads stand in until the
         // finer ones arrive.
         if self.refinable() {
             self.refine += 1;
@@ -919,12 +919,12 @@ impl RealSide {
         }
     }
 
-    /// The most tiles a refined level may cover: the samples the refinement is budgeted, the cache's budget (a tile
+    /// The most quads a refined level may cover: the samples the refinement is budgeted, the cache's budget (a quad
     /// the view shows must not be evicted by another it shows) and the canvas's `max_samples`.
     fn refine_cap(&self, n: usize) -> usize {
         let samples = self.canvas.as_ref().map_or(usize::MAX, |c| c.max_samples());
-        let per = engine::tile::cache::tile_bytes(n).max(1);
-        (crate::real::tile::REFINE_SAMPLES / n.saturating_mul(n).max(1))
+        let per = engine::quadtree::cache::quad_bytes(n).max(1);
+        (crate::real::quadtree::REFINE_SAMPLES / n.saturating_mul(n).max(1))
             .min(self.cache.budget() / per)
             .min(samples / n.saturating_mul(n).max(1))
             .max(1)
@@ -932,19 +932,20 @@ impl RealSide {
 
     /// The texels' size on screen in physical pixels at `level`.
     fn texel_px(&self, level: i32, n: usize) -> f64 {
-        crate::real::tile::root_px(self.covered, self.figure_px) * engine::tile::pow2(-level)
+        crate::real::quadtree::root_px(self.covered, self.figure_px)
+            * engine::quadtree::pow2(-level)
             / n as f64
     }
 
-    /// Whether the view is at rest with every tile of its level held and a finer level would still show texels larger
-    /// than [`crate::real::tile::TARGET_TEXEL_PX`] and fit [`Self::refine_cap`]: the refinement has a next level.
+    /// Whether the view is at rest with every quad of its level held and a finer level would still show texels larger
+    /// than [`crate::real::quadtree::TARGET_TEXEL_PX`] and fit [`Self::refine_cap`]: the refinement has a next level.
     fn refinable(&self) -> bool {
         let Some(w) = &self.wanted else { return false };
         let level = w.grid.level;
         let next = level + 1;
         let cap = self.refine_cap(w.n);
         self.refining
-            && self.tiles_ref().is_some()
+            && self.quads_ref().is_some()
             && self.cover.is_none()
             && !self.held
             && !self.halted
@@ -952,12 +953,12 @@ impl RealSide {
             && self.flight.is_empty()
             && self.failed.is_empty()
             && w.order.iter().all(|a| self.cache.contains(&w.keys[a]))
-            && self.texel_px(level, w.n) > crate::real::tile::TARGET_TEXEL_PX
+            && self.texel_px(level, w.n) > crate::real::quadtree::TARGET_TEXEL_PX
             && next <= QuadAddress::deepest()
             && Grid::covering(self.covered, next, usize::MAX).len() <= cap
     }
 
-    /// Where the refinement stands, `None` before the view has asked for any tile: what a capture waits on.
+    /// Where the refinement stands, `None` before the view has asked for any quad: what a capture waits on.
     pub fn refinement(&self) -> Option<Refinement> {
         let w = self.wanted.as_ref()?;
         let level = w.grid.level;
@@ -965,7 +966,7 @@ impl RealSide {
             level,
             screen_level: self.level.unwrap_or(level),
             texel_px: self.texel_px(level, w.n),
-            tiles: w.grid.len(),
+            quads: w.grid.len(),
             held: w
                 .order
                 .iter()
@@ -984,7 +985,7 @@ impl RealSide {
         self.flight.iter().map(|(_, key)| key.address).collect()
     }
 
-    /// The tiles the view needs: rebuilt where the anchor, the grid or `N` changed, the order only where the centre moved.
+    /// The quads the view needs: rebuilt where the anchor, the grid or `N` changed, the order only where the centre moved.
     fn want(&mut self, anchor: &SimConfig, grid: Grid, n: usize, centre: [f64; 2]) {
         let same = self.wanted.as_ref().is_some_and(|w| {
             w.anchor == self.anchors
@@ -993,18 +994,18 @@ impl RealSide {
                 && w.source == self.settings.source
         });
         if !same {
-            let keys: HashMap<QuadAddress, TileKey> = grid
+            let keys: HashMap<QuadAddress, QuadKey> = grid
                 .cells()
                 .into_iter()
                 .map(|address| {
-                    let tile = Tile { address, n };
+                    let quad = Quad { address, n };
                     (
                         address,
-                        TileKey::from(anchor, &tile, self.settings.source.clone()),
+                        QuadKey::from(anchor, &quad, self.settings.source.clone()),
                     )
                 })
                 .collect();
-            // A tile that has left forgets whether it was computed here; a new anchor or resolution is other tiles.
+            // A quad that has left forgets whether it was computed here; a new anchor or resolution is other quads.
             if self.wanted.as_ref().is_none_or(|w| {
                 w.anchor != self.anchors || w.n != n || w.source != self.settings.source
             }) {
@@ -1029,9 +1030,9 @@ impl RealSide {
         }
     }
 
-    /// Recompute: the tiles the view shows are dropped from the cache and the jobs in flight cancelled, so each tile
+    /// Recompute: the quads the view shows are dropped from the cache and the jobs in flight cancelled, so each quad
     /// is asked for again.
-    fn recompute_tiles(&mut self) {
+    fn recompute_quads(&mut self) {
         if let Some(w) = &self.wanted {
             for (address, key) in &w.keys {
                 self.cache.remove(key);
@@ -1045,11 +1046,11 @@ impl RealSide {
     }
 
     /// Whether the cover cell `c` is worth asking for: not held, and not one whose every view cell below it is already
-    /// drawn from a held tile (a zoom in on held tiles asks for nothing coarser). A cell off the view, which the
+    /// drawn from a held quad (a zoom in on held quads asks for nothing coarser). A cell off the view, which the
     /// prefetch wants, has no view cell below it and is wanted.
-    fn cover_needed(cache: &TileCache, anchor: &SimConfig, w: &Wanted, c: QuadAddress) -> bool {
+    fn cover_needed(cache: &QuadCache, anchor: &SimConfig, w: &Wanted, c: QuadAddress) -> bool {
         let key_of = |address: QuadAddress| {
-            TileKey::from(anchor, &Tile { address, n: w.n }, w.source.clone())
+            QuadKey::from(anchor, &Quad { address, n: w.n }, w.source.clone())
         };
         if cache.contains(&key_of(c)) {
             return false;
@@ -1070,12 +1071,12 @@ impl RealSide {
         below.iter().any(|g| !drawn.contains(g))
     }
 
-    /// Plans the tiles to ask the source for (the planner's order over the cells the view wants, the pointer's point
+    /// Plans the quads to ask the source for (the planner's order over the cells the view wants, the pointer's point
     /// as the focus), cancels the jobs it says nothing wants and submits the rest; leaves the source idle where the
-    /// view's tiles are all held.
+    /// view's quads are all held.
     fn schedule(&mut self, anchor: &SimConfig, rect: [f64; 4], pointer: Option<[f64; 2]>) {
         // A side that follows nothing keeps the picture it was opened on: nothing is queued.
-        if self.tiles().is_none() {
+        if self.quads().is_none() {
             self.queued = 0;
             return;
         }
@@ -1089,7 +1090,7 @@ impl RealSide {
         if self.halted {
             return;
         }
-        // In a gesture: the cover, and the view's own tiles already computing (they are not thrown away by a small
+        // In a gesture: the cover, and the view's own quads already computing (they are not thrown away by a small
         // pan; one the view has left is no longer among the view's and is cancelled).
         let asked: Vec<QuadAddress> = match &self.cover {
             None => w.order.clone(),
@@ -1112,7 +1113,7 @@ impl RealSide {
                 complexity: 0.0,
             })
             .collect();
-        let failed: Vec<&TileKey> = w
+        let failed: Vec<&QuadKey> = w
             .keys
             .iter()
             .filter(|(a, _)| self.failed.contains(a))
@@ -1150,17 +1151,17 @@ impl RealSide {
         }
         let started = !plan.submit.is_empty();
         let mut jobs = Vec::new();
-        if let Some(tiles) = self.tiles() {
+        if let Some(quads) = self.quads() {
             for job in &plan.cancel {
-                tiles.cancel(*job);
+                quads.cancel(*job);
             }
             for request in &plan.submit {
-                jobs.push((tiles.submit(request), request.key.clone()));
+                jobs.push((quads.submit(request), request.key.clone()));
             }
         }
         self.flight.retain(|(job, _)| !plan.cancel.contains(job));
         self.flight.extend(jobs);
-        // A new job answers a new key: an older key's failure is not this one's, but a tile that failed stays marked.
+        // A new job answers a new key: an older key's failure is not this one's, but a quad that failed stays marked.
         if started && self.failed.is_empty() {
             self.failure = None;
         }
@@ -1171,23 +1172,23 @@ impl RealSide {
         self.hover.trace()
     }
 
-    /// The texel under the cursor, found in whichever tile of the drawn grid holds it: the tile's sim key, its size,
-    /// the texel in it and the tile's field. None where the cursor is on no texel, or no tile that holds it is in
+    /// The texel under the cursor, found in whichever quad of the drawn grid holds it: the quad's sim key, its size,
+    /// the texel in it and the quad's field. None where the cursor is on no texel, or no quad that holds it is in
     /// the cache (a trace needs its field's outcome).
     fn hover_site(&self) -> Option<([usize; 2], HoverKey, &Field)> {
         let at = self.store.render().hover.at?;
         let drawn = self.drawn.as_ref()?;
         let plane = self.view_map(drawn).view_to_plane(at);
-        let (sim, tile, texel, field) = if let Some(opened) = &drawn.opened {
-            let tile = Tile::root(opened.field.size[0]);
-            let texel = tile.texel_at(plane)?;
-            (opened.sim.clone(), tile, texel, &opened.field)
+        let (sim, quad, texel, field) = if let Some(opened) = &drawn.opened {
+            let quad = Quad::root(opened.field.size[0]);
+            let texel = quad.texel_at(plane)?;
+            (opened.sim.clone(), quad, texel, &opened.field)
         } else {
             let (anchor, n) = drawn.anchored.as_ref()?;
             let real = self.real_source();
             // The cells tile the plane, so a point is in one of them (on a shared edge, the first).
             let cell = drawn.grid.cells().into_iter().find(|address| {
-                Tile {
+                Quad {
                     address: *address,
                     n: *n,
                 }
@@ -1195,21 +1196,21 @@ impl RealSide {
                 .is_some()
             })?;
             // A cell not held is drawn from its finest held ancestor ([`draw::draw_list`]), so the texel on screen is
-            // that tile's: the trace is of the tile that is drawn, not of the one still to come.
-            let (tile, texel, body) = std::iter::successors(Some(cell), QuadAddress::parent)
+            // that quad's: the trace is of the quad that is drawn, not of the one still to come.
+            let (quad, texel, body) = std::iter::successors(Some(cell), QuadAddress::parent)
                 .find_map(|address| {
-                    let tile = Tile { address, n: *n };
+                    let quad = Quad { address, n: *n };
                     let body = self
                         .cache
-                        .peek(&TileKey::from(anchor, &tile, real.clone()))?;
-                    Some((tile, tile.texel_at(plane)?, body))
+                        .peek(&QuadKey::from(anchor, &quad, real.clone()))?;
+                    Some((quad, quad.texel_at(plane)?, body))
                 })?;
-            (tile.sim(anchor), tile, texel, body.field())
+            (quad.sim(anchor), quad, texel, body.field())
         };
         let (gap, view) = self.smoothing(drawn);
         let key = HoverKey {
             sim,
-            size: tile.size(),
+            size: quad.size(),
             texel,
             budget: None,
             gap,
@@ -1218,13 +1219,13 @@ impl RealSide {
         Some((texel, key, field))
     }
 
-    /// The tile's texel under the cursor, as the key of its trace.
+    /// The quad's texel under the cursor, as the key of its trace.
     fn hover_key(&self) -> Option<HoverKey> {
         self.hover_site().map(|(_, key, _)| key)
     }
 
-    /// The delivered trace if it is of the texel `key` names: the same tile (its sim key and size) and texel, since a
-    /// texel's index alone is the same in every tile of the grid.
+    /// The delivered trace if it is of the texel `key` names: the same quad (its sim key and size) and texel, since a
+    /// texel's index alone is the same in every quad of the grid.
     fn hover_trace_of(&self, key: &HoverKey) -> Option<&engine::hover::Trace> {
         let d = self.hover.trace()?;
         let t = d.result.as_ref().ok()?;
@@ -1266,9 +1267,9 @@ impl RealSide {
         self.hover.follow(key);
     }
 
-    /// Draws the tiles the cache holds as one picture where it changed, the held ones in the order that keeps the view's
-    /// nearest tiles last evicted.
-    fn show_tiles(&mut self, anchor: &SimConfig) {
+    /// Draws the quads the cache holds as one picture where it changed, the held ones in the order that keeps the view's
+    /// nearest quads last evicted.
+    fn show_quads(&mut self, anchor: &SimConfig) {
         let (Some(w), Some(canvas)) = (&self.wanted, self.canvas.clone()) else {
             return;
         };
@@ -1278,11 +1279,11 @@ impl RealSide {
         for address in w.order.iter().rev() {
             self.cache.get(&w.keys[address]);
         }
-        // A cell not held is drawn from its finest held ancestor, so a zoom never shows a blank where a coarser tile
-        // is held; the tiles drawn are pinned until the next frame.
+        // A cell not held is drawn from its finest held ancestor, so a zoom never shows a blank where a coarser quad
+        // is held; the quads drawn are pinned until the next frame.
         let (n, source) = (w.n, &w.source);
         let key_of =
-            |address: QuadAddress| TileKey::from(anchor, &Tile { address, n }, source.clone());
+            |address: QuadAddress| QuadKey::from(anchor, &Quad { address, n }, source.clone());
         let cells = w.grid.cells();
         let draws = draw::draw_list(&cells, &self.cache, &key_of);
         draw::pin_draws(&draws, &mut self.cache, &key_of);
@@ -1308,7 +1309,7 @@ impl RealSide {
                     anchored: Some((anchor.clone(), n)),
                     opened: None,
                 });
-                // A failure stays while a tile of the view has failed; one of an older key goes with its picture.
+                // A failure stays while a quad of the view has failed; one of an older key goes with its picture.
                 self.failure = self.failure.take().filter(|_| !self.failed.is_empty());
             }
             Err(why) => self.note(
@@ -1320,20 +1321,20 @@ impl RealSide {
     }
 
     /// The view's map of the drawn picture's plane, the identity where the view is no pan and zoom of it: the last
-    /// picture stays where it was until the new anchor's tiles replace it.
+    /// picture stays where it was until the new anchor's quads replace it.
     fn view_map(&self, drawn: &Drawn) -> ViewMap {
         ViewMap::between(&drawn.plane, &self.store.sim().plane).unwrap_or(ViewMap::identity())
     }
 
-    /// Takes the jobs the source has finished: a tile of the view is kept in the cache and the picture drawn again; a
-    /// failure is logged and its tile marked.
+    /// Takes the jobs the source has finished: a quad of the view is kept in the cache and the picture drawn again; a
+    /// failure is logged and its quad marked.
     fn deliver(&mut self) {
         let budget = self.settings.in_flight.max(1);
-        let Some(deliveries) = self.tiles().map(|t| t.poll(budget)) else {
+        let Some(deliveries) = self.quads().map(|t| t.poll(budget)) else {
             return;
         };
         for delivery in deliveries {
-            // A job cancelled after it finished is not in flight: its tile is not kept.
+            // A job cancelled after it finished is not in flight: its quad is not kept.
             let Some(at) = self.flight.iter().position(|(job, _)| *job == delivery.job) else {
                 continue;
             };
@@ -1355,7 +1356,7 @@ impl RealSide {
                     );
                 }
                 Ok(body) => {
-                    // Only a finished pass reaches here, so what is kept is a whole tile.
+                    // Only a finished pass reaches here, so what is kept is a whole quad.
                     if self.cache.insert(key, body) {
                         if let Some(address) = address {
                             self.computed.insert(address);
@@ -1450,13 +1451,13 @@ impl EngineSide for RealSide {
         Some(self.stained()? as Arc<dyn Canvas>)
     }
 
-    /// The canvas, told the placement first, so it draws the field into the shown figure's rect and the tiles
-    /// covering the figure's span around it ([`RealSide::follow`]); where no tile is drawn, the canvas background.
+    /// The canvas, told the placement first, so it draws the field into the shown figure's rect and the quads
+    /// covering the figure's span around it ([`RealSide::follow`]); where no quad is drawn, the canvas background.
     fn figure(&self, placement: Placement) -> Option<Arc<dyn Canvas>> {
         let canvas = self.stained()?;
-        // The tile drawn is placed in the figure by the view's map of its plane.
+        // The quad drawn is placed in the figure by the view's map of its plane.
         let placed = match &self.drawn {
-            Some(drawn) => crate::real::tile::rect_placement(
+            Some(drawn) => crate::real::quadtree::rect_placement(
                 placement,
                 &self.view_map(drawn),
                 drawn.grid.rect(),
@@ -1468,7 +1469,7 @@ impl EngineSide for RealSide {
     }
 
     /// The canvas told the background, the colour the window is cleared to. The figure's size in pixels is no part of
-    /// the tile: a resize re-frames it and computes nothing.
+    /// the quad: a resize re-frames it and computes nothing.
     fn figure_view(&mut self, view: FigureView) {
         if let Some(canvas) = &self.canvas {
             canvas.set_background(view.background);
@@ -1480,19 +1481,19 @@ impl EngineSide for RealSide {
         ];
     }
 
-    /// Plans the tiles the span needs under the sim key as it stands and asks the source for those not held
-    /// (`follow`): a key or resolution that changed makes other tiles, a change of the span re-covers it.
+    /// Plans the quads the span needs under the sim key as it stands and asks the source for those not held
+    /// (`follow`): a key or resolution that changed makes other quads, a change of the span re-covers it.
     fn show_span(&mut self, span: [f64; 4]) {
         self.span = span;
         self.follow();
     }
 
-    fn set_tile_resolution(&mut self, n: usize) {
-        self.tile_n = n;
+    fn set_quad_resolution(&mut self, n: usize) {
+        self.quad_n = n;
     }
 
-    /// The tiles of the grid, each where the view puts it on the figure and where it is in the cache and the queue.
-    fn tile_overlay(&self) -> Option<TileOverlay> {
+    /// The quads of the grid, each where the view puts it on the figure and where it is in the cache and the queue.
+    fn quad_overlay(&self) -> Option<QuadOverlay> {
         let drawn = self.drawn.as_ref()?;
         let map = self.view_map(drawn);
         let w = self.wanted.as_ref().filter(|w| w.grid == drawn.grid);
@@ -1500,13 +1501,13 @@ impl EngineSide for RealSide {
             Some(w) => w.order.clone(),
             None => drawn.grid.cells(),
         };
-        let in_hand: Vec<&TileKey> = self.flight.iter().map(|(_, key)| key).collect();
+        let in_hand: Vec<&QuadKey> = self.flight.iter().map(|(_, key)| key).collect();
         // The cell not held is drawn from its finest held ancestor: the draw list says which.
         let stale: HashMap<QuadAddress, QuadAddress> =
             w.zip(self.anchor.as_ref())
                 .map_or_else(HashMap::new, |(w, anchor)| {
                     let key_of = |address| {
-                        TileKey::from(anchor, &Tile { address, n: w.n }, w.source.clone())
+                        QuadKey::from(anchor, &Quad { address, n: w.n }, w.source.clone())
                     };
                     draw::draw_list(&cells, &self.cache, &key_of)
                         .into_iter()
@@ -1514,19 +1515,19 @@ impl EngineSide for RealSide {
                         .map(|d| (d.cell, d.from))
                         .collect()
                 });
-        let tiles = cells
+        let quads = cells
             .into_iter()
             .map(|address| {
                 let key = w.map(|w| &w.keys[&address]);
                 let state = match key {
-                    Some(key) if in_hand.contains(&key) => TileState::Computing,
-                    Some(_) if self.failed.contains(&address) => TileState::Failed,
+                    Some(key) if in_hand.contains(&key) => QuadStatus::Computing,
+                    Some(_) if self.failed.contains(&address) => QuadStatus::Failed,
                     Some(key) if self.cache.contains(key) && self.computed.contains(&address) => {
-                        TileState::Computed
+                        QuadStatus::Computed
                     }
-                    Some(key) if self.cache.contains(key) => TileState::FromCache,
-                    Some(_) => TileState::Queued,
-                    None => TileState::FromCache,
+                    Some(key) if self.cache.contains(key) => QuadStatus::FromCache,
+                    Some(_) => QuadStatus::Queued,
+                    None => QuadStatus::FromCache,
                 };
                 let facts = key.map_or(
                     Facts {
@@ -1541,21 +1542,21 @@ impl EngineSide for RealSide {
                         standing_in: false,
                     },
                 );
-                OverlayTile {
+                OverlayQuad {
                     rect: map.rect_in_view(address.rect()),
                     address,
                     state,
-                    quad: QuadState::of(facts),
+                    quad_state: QuadState::of(facts),
                     stale_from: stale.get(&address).copied(),
                 }
             })
             .collect();
-        Some(TileOverlay {
-            tiles,
+        Some(QuadOverlay {
+            quads,
             level: drawn.grid.level,
-            n: w.map_or(self.tile_n(), |w| w.n),
+            n: w.map_or(self.quad_n(), |w| w.n),
             cache: CacheUse {
-                tiles: self.cache.len(),
+                quads: self.cache.len(),
                 bytes: self.cache.bytes(),
                 budget: self.cache.budget(),
             },
@@ -1607,7 +1608,7 @@ impl EngineSide for RealSide {
         Some(self.view_map(drawn).rect_in_view([0.0, 0.0, 1.0, 1.0]))
     }
 
-    fn tile_queue(&self) -> Option<TileQueue> {
+    fn quad_queue(&self) -> Option<QuadQueue> {
         let drawn = self.drawn.as_ref()?;
         let w = self.wanted.as_ref()?;
         let map = self.view_map(drawn);
@@ -1620,7 +1621,7 @@ impl EngineSide for RealSide {
             })
             .map(|&a| rect(a))
             .collect();
-        Some(TileQueue {
+        Some(QuadQueue {
             ranked,
             cancelled: self.cancelled.iter().map(|&a| rect(a)).collect(),
             in_flight: self.flight.len(),
@@ -1647,29 +1648,29 @@ impl EngineSide for RealSide {
 
     /// Whether the source has jobs still to come, so the app draws on until they are in.
     fn computing(&self) -> bool {
-        self.tiles_ref().is_some_and(TileSource::busy)
+        self.quads_ref().is_some_and(QuadSource::busy)
             || self.refinable()
             || self.hover.pending()
             || (self.queued > 0 && !self.halted && !self.held)
     }
 
     fn progress(&self) -> Option<(u64, u64)> {
-        self.tiles_ref().and_then(TileSource::progress)
+        self.quads_ref().and_then(QuadSource::progress)
     }
 
     fn measure_region(&self, view: [f64; 4]) -> Option<RegionKey> {
-        // The region is clipped to the drawn grid; with no canvas yet the figure is the key's own plane, unmoved: the root tile.
-        let (map, tile) = match &self.drawn {
+        // The region is clipped to the drawn grid; with no canvas yet the figure is the key's own plane, unmoved: the root quad.
+        let (map, quad) = match &self.drawn {
             Some(drawn) => (self.view_map(drawn), drawn.grid.rect()),
-            None => (ViewMap::identity(), Tile::root(1).rect()),
+            None => (ViewMap::identity(), Quad::root(1).rect()),
         };
         let a = map.view_to_plane([view[0], view[1]]);
         let b = map.view_to_plane([view[2], view[3]]);
         let plane = [
-            a[0].min(b[0]).max(tile[0]),
-            a[1].min(b[1]).max(tile[1]),
-            a[0].max(b[0]).min(tile[2]),
-            a[1].max(b[1]).min(tile[3]),
+            a[0].min(b[0]).max(quad[0]),
+            a[1].min(b[1]).max(quad[1]),
+            a[0].max(b[0]).min(quad[2]),
+            a[1].max(b[1]).min(quad[3]),
         ];
         if plane[2] <= plane[0] || plane[3] <= plane[1] {
             return None;
@@ -1808,8 +1809,8 @@ impl EngineSide for MockSide {
         true
     }
 
-    /// The canvas, told the mock's chart and marks first, so it draws the stand-in for the chart as it stands
-    /// (REQ-GUI-171), with the hover path and the tile bounds the mock draws into it.
+    /// The canvas, told the mock's chart and marks first, so it draws the stand-in for the chart as it stands,
+    /// with the hover path and the quad lines the mock draws into it.
     fn canvas(&self) -> Option<Arc<dyn Canvas>> {
         let canvas = self.canvas.clone()?;
         canvas.set_chart(self.engine.plane());

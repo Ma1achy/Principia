@@ -174,7 +174,7 @@ fn frame(index: u64, camera_delta: f64, present: bool) -> FrameRecord {
                     bytes: 5 * 4096,
                 }],
             },
-            tile_cache: PoolLive {
+            quad_cache: PoolLive {
                 bytes: 0,
                 by_kind: vec![],
             },
@@ -1330,7 +1330,7 @@ validation::negative_control!(
 /// The interactive trace, as written, with a leak flag and a hot-path summary at the file's top.
 fn with_summaries() -> Value {
     let mut doc = written(&interactive());
-    doc["leak_flags"] = json!([{"kind": "tile", "pool": "tile_cache", "growth_bytes_per_s": 4096}]);
+    doc["leak_flags"] = json!([{"kind": "quad", "pool": "quad_cache", "growth_bytes_per_s": 4096}]);
     doc["hot_paths"] = json!([{"scope": "quadtree", "p95_ms": 1.5}]);
     doc
 }
@@ -1365,7 +1365,7 @@ validation::negative_control!(
 // ----- the live memory (render_gui_spec § "Profiler": memory over time, live allocations by type) -----
 
 /// The three pools.
-const POOLS: [&str; 3] = ["heap", "gpu", "tile_cache"];
+const POOLS: [&str; 3] = ["heap", "gpu", "quad_cache"];
 
 /// Every frame carries each pool's live bytes and its live allocations by type, and both the schema and the reader
 /// hold it to that shape.
@@ -1407,13 +1407,13 @@ fn profile_v1_live_memory_per_pool_and_kind() {
 
 validation::negative_control!(
     profile_v1_live_memory_per_pool_and_kind,
-    "a frame without its tile cache must fail",
+    "a frame without its quad cache must fail",
     expected = "does not validate against profile_v1.json",
     check_live_memory(&edited_frame(|f| {
         f["live_memory"]
             .as_object_mut()
             .expect("live_memory")
-            .remove("tile_cache");
+            .remove("quad_cache");
     }))
 );
 
@@ -1669,8 +1669,8 @@ fn profile_v1_live_memory_bytes_is_the_sum() {
         "a heap one byte over its by_kind sum",
     );
     check_sum_rejected(
-        &with_value("/frames/0/live_memory/tile_cache/bytes", json!(4096)),
-        "a tile cache with bytes and no by_kind",
+        &with_value("/frames/0/live_memory/quad_cache/bytes", json!(4096)),
+        "a quad cache with bytes and no by_kind",
     );
     check_sum_rejected(
         &with_value(
@@ -2187,7 +2187,7 @@ mod profile_spec_traces {
                     { "kind": "ic", "count": 2, "bytes": 200 }
                 ] },
                 "gpu": { "bytes": 4096, "by_kind": [ { "kind": "quad", "count": 1, "bytes": 4096 } ] },
-                "tile_cache": { "bytes": 0, "by_kind": [] }
+                "quad_cache": { "bytes": 0, "by_kind": [] }
             }
         })
     }
@@ -3010,7 +3010,7 @@ mod profile_spec_traces {
                 "a pool bytes over its by_kind sum",
             ),
             (
-                jsonl(&edited("/frames/0/live_memory/tile_cache/bytes", json!(1))),
+                jsonl(&edited("/frames/0/live_memory/quad_cache/bytes", json!(1))),
                 "an empty pool with bytes",
             ),
             // 4. two by_kind entries for one kind in a pool; two allocations for one kind and pool in a stage
@@ -4526,7 +4526,7 @@ mod profile_stream {
             "live_memory": {
                 "heap": { "bytes": 64, "by_kind": [{ "kind": "buffer", "count": 1, "bytes": 64 }] },
                 "gpu": { "bytes": 0, "by_kind": [] },
-                "tile_cache": { "bytes": 0, "by_kind": [] }
+                "quad_cache": { "bytes": 0, "by_kind": [] }
             }
         })
     }
@@ -5001,7 +5001,7 @@ mod profile_cut_off_tail {
             "live_memory": {
                 "heap": { "bytes": 100, "by_kind": [ { "kind": "quad", "count": 1, "bytes": 100 } ] },
                 "gpu": { "bytes": 0, "by_kind": [] },
-                "tile_cache": { "bytes": 0, "by_kind": [] }
+                "quad_cache": { "bytes": 0, "by_kind": [] }
             }
         })
     }

@@ -91,7 +91,7 @@ impl AdapterFacts {
 pub enum Weakness {
     /// A software renderer: it runs on the CPU whatever the app asks of it.
     Software,
-    /// Its storage binding cannot hold the largest tile the app offers; it holds `held` samples.
+    /// Its storage binding cannot hold the largest quad the app offers; it holds `held` samples.
     SmallBuffers { held: usize },
 }
 
@@ -117,7 +117,7 @@ pub struct Check {
 
 /// The device check, one function of the adapter's facts (none: no adapter). No adapter and a weak one are the CPU
 /// tier, a capable one the GPU tier. An adapter is weak if it is a software renderer, or if its storage binding cannot
-/// hold the largest tile the app offers (`crate::real::TILE_RESOLUTIONS`' last, squared): the tile would be computed
+/// hold the largest quad the app offers (`crate::real::QUAD_RESOLUTIONS`' last, squared): the quad would be computed
 /// and not drawn. Don't add a speed measure here: a number from a device probe is not a fact of the adapter, and the
 /// check must not vary between runs.
 pub fn check(facts: Option<&AdapterFacts>) -> Check {
@@ -127,7 +127,7 @@ pub fn check(facts: Option<&AdapterFacts>) -> Check {
         Some(f) if f.kind == wgpu::DeviceType::Cpu => Found::Weak(Weakness::Software),
         Some(f) => {
             let held = crate::real::samples_held(f.storage_binding);
-            let largest = crate::real::TILE_RESOLUTIONS.last().copied().unwrap_or(1);
+            let largest = crate::real::QUAD_RESOLUTIONS.last().copied().unwrap_or(1);
             if held < largest * largest {
                 Found::Weak(Weakness::SmallBuffers { held })
             } else {

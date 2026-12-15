@@ -882,7 +882,7 @@ mod outcome_presets {
 
     // Pass criteria for the save and the load: the view record of the free-fall preset at 3:4:5 restores to the same
     // key (equal as a value, equal in its canonical text, and the masses and window equal bit for bit), and the
-    // restored key's tile is the original's. Control: a record of 3:4:6 does not reproduce the 3:4:5 view.
+    // restored key's quad is the original's. Control: a record of 3:4:6 does not reproduce the 3:4:5 view.
 
     fn check_round_trip(record_of: [f64; 3]) {
         use engine::contract::view_state::{export, restore};
@@ -906,9 +906,9 @@ mod outcome_presets {
             "the record does not reproduce the view: masses"
         );
         assert_eq!(
-            engine::tile::Tile::root(8).sim(&back),
-            engine::tile::Tile::root(8).sim(&sim),
-            "the record does not reproduce the view: tile"
+            engine::quadtree::Quad::root(8).sim(&back),
+            engine::quadtree::Quad::root(8).sim(&sim),
+            "the record does not reproduce the view: quad"
         );
     }
 

@@ -1,16 +1,16 @@
 //! Overlays ▾: the top bar's menu of the overlay set's twenty-one toggles, in their three groups, each with its Alt+digit
 //! shortcut where it has one, then **all off** and **save as default**. A toggle, or all off, is one `SetField` on
-//! `RenderState`'s overlay set, undoable; what is on is drawn by the overlay pass of the line engine (the mock, tile
-//! bounds over its stand-in), and the GUI draws nothing else over the figure. The Debug group holds the six tile
-//! toggles ([`crate::explore::tile_overlay`]) before the diagnostics of the integrator. The menu is a popup the user
+//! `RenderState`'s overlay set, undoable; what is on is drawn by the overlay pass of the line engine (the mock, quad
+//! bounds over its stand-in), and the GUI draws nothing else over the figure. The Debug group holds the six quad
+//! toggles ([`crate::explore::quad_overlay`]) before the diagnostics of the integrator. The menu is a popup the user
 //! opens over the figure. It is the top bar's `overlays` scope: Enter opens it on its first entry, the arrows move between
 //! the entries, Enter on one acts as its click.
 //! The line system's entries follow the toggles; on the free-fall plane they include two of its own, its landmarks and
 //! its equator ([`LANDMARKS`], [`EQUATOR`]), listed on that chart only.
 //!
-//! **The shortcuts**: ten digits cannot give twenty-one toggles one each. Tile bounds takes Alt+1, the diagnostics after the
-//! tile toggles Alt+2 to Alt+9 then Alt+0, the chart and stain groups Alt+Shift+1 to Alt+Shift+6 ([`SHORTCUT_KEYS`]),
-//! and the five tile toggles that hang on tile bounds have none. They act whenever the egui layer is shown and no text
+//! **The shortcuts**: ten digits cannot give twenty-one toggles one each. Quad lines takes Alt+1, the diagnostics after the
+//! quad toggles Alt+2 to Alt+9 then Alt+0, the chart and stain groups Alt+Shift+1 to Alt+Shift+6 ([`SHORTCUT_KEYS`]),
+//! and the five quad toggles that hang on quad lines have none. They act whenever the egui layer is shown and no text
 //! field holds the keyboard. They are read from key events, never from text, since macOS's Option+digit types a character.
 
 use std::sync::OnceLock;
@@ -30,11 +30,11 @@ pub const MENU: ScopeId = "overlays";
 
 /// The toggles' scopes and labels, in §G2's order.
 pub const TOGGLES: [(ScopeId, &str); 21] = [
-    ("ov_tile_bounds", "tile bounds"),
+    ("ov_quad_lines", "quad lines"),
     ("ov_texel_grid", "texel grid"),
-    ("ov_tile_labels", "tile address and level"),
+    ("ov_quad_labels", "quad address and level"),
     ("ov_queue_ranks", "queue rank"),
-    ("ov_cancelled_tiles", "cancelled tiles"),
+    ("ov_cancelled_quads", "cancelled quads"),
     ("ov_cache_state", "cache state"),
     ("ov_depth_colouring", "depth colouring"),
     ("ov_priority_heatmap", "priority heatmap"),
@@ -57,7 +57,7 @@ pub const TOGGLES: [(ScopeId, &str); 21] = [
 pub const GRID_INDEX: usize = 15;
 
 /// The groups, each a heading and how many toggles of [`TOGGLES`] it holds, in order (fourteen, five, two). The first is
-/// every diagnostic of the quadtree (the tile bounds and what hangs on them) and the integrator; the chart's grid is the
+/// every diagnostic of the quadtree (the quad lines and what hangs on them) and the integrator; the chart's grid is the
 /// one the line system draws.
 pub const GROUPS: [(&str, usize); 3] = [("DEBUG", 14), ("CHART", 5), ("STAIN", 2)];
 
@@ -154,7 +154,7 @@ pub const POINTS_SAVE: (ScopeId, &str) = ("points_save", "save point");
 pub const POINTS_NAME: (ScopeId, &str) = ("points_name", "point name");
 
 /// Each toggle's shortcut: its digit key and whether Shift is held with Alt, or none. Ten digits and the same six with
-/// Shift give sixteen, so the five tile toggles after tile bounds have none: they are for reading one tile at a time,
+/// Shift give sixteen, so the five quad toggles after quad lines have none: they are for reading one quad at a time,
 /// reached by the menu and the keyboard's arrows.
 pub const SHORTCUT_KEYS: [Option<(Key, bool)>; 21] = [
     Some((Key::Num1, false)),
@@ -227,11 +227,11 @@ pub fn register(tree: &mut ScopeTree) {
 /// Toggle `i` of `overlays`, in [`TOGGLES`]' order.
 pub fn flag(overlays: &mut Overlays, i: usize) -> &mut bool {
     match i {
-        0 => &mut overlays.tile_bounds,
+        0 => &mut overlays.quad_lines,
         1 => &mut overlays.texel_grid,
-        2 => &mut overlays.tile_labels,
+        2 => &mut overlays.quad_labels,
         3 => &mut overlays.queue_ranks,
-        4 => &mut overlays.cancelled_tiles,
+        4 => &mut overlays.cancelled_quads,
         5 => &mut overlays.cache_state,
         6 => &mut overlays.depth_colouring,
         7 => &mut overlays.priority_heatmap,

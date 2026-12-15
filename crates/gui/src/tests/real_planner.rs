@@ -1,20 +1,20 @@
-//! The planner in the real side: which tiles the side asks its source for, in what order, and which jobs it cancels.
-//! Pass criteria, written before the runs. The tiles come from the stand-in (deterministic counted delays, no march), so
+//! The planner in the real side: which quads the side asks its source for, in what order, and which jobs it cancels.
+//! Pass criteria, written before the runs. The quads come from the stand-in (deterministic counted delays, no march), so
 //! the first frames after a zoom show the planner's choice alone; each check also runs on the real march (`real(..)`),
-//! whose jobs are held at a gate once the root tile is in, so what is in flight after a frame is the planner's choice
+//! whose jobs are held at a gate once the root quad is in, so what is in flight after a frame is the planner's choice
 //! alone there too, and the held jobs are real marches that stop when cancelled. The criteria are the same on both.
 //!
-//! - On the nine tiles of the plane zoomed out to twice its side, with the centre tile held, the four jobs a frame
+//! - On the nine quads of the plane zoomed out to twice its side, with the centre quad held, the four jobs a frame
 //!   submits are, with foveation on and the pointer at the figure's corner, the four still to compute nearest the
 //!   pointer's point; with foveation off, the four nearest the view's centre (its neighbours). Controls: each checked
 //!   against the other's expectation.
-//! - A pan that takes the tiles in flight off the view cancels exactly those jobs, which the overlay's queue lists; a
+//! - A pan that takes the quads in flight off the view cancels exactly those jobs, which the overlay's queue lists; a
 //!   pan that keeps them in view cancels none. Control: the small pan claimed to cancel.
-//! - The queue lists the tiles still to compute, none of them held, in the planner's order: the first is the nearest
+//! - The queue lists the quads still to compute, none of them held, in the planner's order: the first is the nearest
 //!   the focus. Control: the same list in row-major order.
-//! - Zooming in on a held tile draws, on the first frame and with every finer cell still to compute, that tile's texels
-//!   repeated where each cell is: texel for texel the root tile's outcome at the plane point the texel is at. Control:
-//!   the same picture checked against another tile's texels.
+//! - Zooming in on a held quad draws, on the first frame and with every finer cell still to compute, that quad's texels
+//!   repeated where each cell is: texel for texel the root quad's outcome at the plane point the texel is at. Control:
+//!   the same picture checked against another quad's texels.
 
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -23,13 +23,13 @@ use std::sync::Arc;
 use engine::contract::interface::EngineInterface;
 use engine::contract::set_field::{Edit, RenderField, SetField, SimField};
 use engine::field::{Cancel, Cpu, Field, FieldBackend, FieldError, Stored};
-use engine::tile::march::Threaded;
-use engine::tile::{QuadAddress, Tile, ViewMap};
+use engine::quadtree::march::Threaded;
+use engine::quadtree::{Quad, QuadAddress, ViewMap};
 
 use super::support::rejects;
 use crate::layout::Placement;
 use crate::real::{start, RealCanvas};
-use crate::side::{EngineSide, FigureView, PlannerControls, RealSide, TileState};
+use crate::side::{EngineSide, FigureView, PlannerControls, QuadStatus, RealSide};
 
 const N: usize = 16;
 
@@ -90,7 +90,7 @@ thread_local! {
     static REFINING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// Runs `body` with the side following the real march, its jobs held by [`hold`] once the root tile is in.
+/// Runs `body` with the side following the real march, its jobs held by [`hold`] once the root quad is in.
 fn real<R>(body: impl FnOnce() -> R) -> R {
     GATE.with(|g| {
         *g.borrow_mut() = Some(Arc::new(Gate {
@@ -136,7 +136,7 @@ fn at(side: &mut RealSide, foveation: bool, time: f64) {
     });
 }
 
-/// A side over a canvas, drawing the stand-in's tiles at `N` texels, or the real march's.
+/// A side over a canvas, drawing the stand-in's quads at `N` texels, or the real march's.
 fn side(foveation: bool) -> RealSide {
     side_and_canvas(foveation).0
 }
@@ -162,7 +162,7 @@ fn side_and_canvas(foveation: bool) -> (RealSide, Arc<RealCanvas>) {
         }
         None => side.standing_in(),
     };
-    side.set_tile_resolution(N);
+    side.set_quad_resolution(N);
     side.set_planner(controls(foveation));
     side.figure_view(FigureView {
         size: [48, 32],
@@ -213,7 +213,7 @@ fn settle(side: &mut RealSide) {
     panic!("the source never finished");
 }
 
-/// The side on the start view with the root tile held, then zoomed out to twice its side: the nine tiles of the cells
+/// The side on the start view with the root quad held, then zoomed out to twice its side: the nine quads of the cells
 /// -1 to 1, eight of them to compute. Returns it with the plane the cells are addressed in.
 fn nine(foveation: bool) -> (RealSide, engine::contract::sim_config::Plane) {
     let mut side = side(foveation);
@@ -230,11 +230,11 @@ fn nine(foveation: bool) -> (RealSide, engine::contract::sim_config::Plane) {
 
 /// The addresses the overlay says are in flight.
 fn in_flight(side: &RealSide) -> Vec<QuadAddress> {
-    side.tile_overlay()
+    side.quad_overlay()
         .expect("an overlay")
-        .tiles
+        .quads
         .iter()
-        .filter(|t| t.state == TileState::Computing)
+        .filter(|t| t.state == QuadStatus::Computing)
         .map(|t| t.address)
         .collect()
 }
@@ -263,9 +263,9 @@ fn check_first_jobs(foveation: bool, expect_pointer: bool) {
     let flight = in_flight(&side);
     assert_eq!(flight.len(), 4, "four jobs a frame: {flight:?}");
     let all: Vec<QuadAddress> = side
-        .tile_overlay()
+        .quad_overlay()
         .expect("an overlay")
-        .tiles
+        .quads
         .iter()
         .map(|t| t.address)
         .collect();
@@ -300,9 +300,9 @@ fn foveation_starts_under_the_pointer_and_off_it_starts_at_the_centre() {
     });
 }
 
-/// Pass criteria: after the first four jobs are in flight, a pan of `tiles` tile widths cancels them if it takes them
+/// Pass criteria: after the first four jobs are in flight, a pan of `quads` quad widths cancels them if it takes them
 /// off the view, and none if it does not.
-fn cancelled_after_pan(tiles: f64) -> (Vec<QuadAddress>, Vec<QuadAddress>) {
+fn cancelled_after_pan(quads: f64) -> (Vec<QuadAddress>, Vec<QuadAddress>) {
     let (mut side, anchor) = nine(false);
     frame(&mut side);
     assert_eq!(
@@ -311,7 +311,7 @@ fn cancelled_after_pan(tiles: f64) -> (Vec<QuadAddress>, Vec<QuadAddress>) {
         "four jobs in flight before the pan"
     );
     let addresses = |side: &RealSide| {
-        side.tile_queue()
+        side.quad_queue()
             .expect("a queue")
             .cancelled
             .iter()
@@ -323,7 +323,7 @@ fn cancelled_after_pan(tiles: f64) -> (Vec<QuadAddress>, Vec<QuadAddress>) {
     let mut z0 = anchor.z0;
     let now = side.engine().snapshot().sim.plane;
     for (z, q) in z0.iter_mut().zip(now.q1) {
-        *z += tiles * q;
+        *z += quads * q;
     }
     side.engine().set_field(SetField {
         edit: Edit::Sim(SimField::Z0(z0)),
@@ -334,7 +334,7 @@ fn cancelled_after_pan(tiles: f64) -> (Vec<QuadAddress>, Vec<QuadAddress>) {
 }
 
 #[test]
-fn a_pan_off_the_tiles_in_flight_cancels_exactly_those_jobs() {
+fn a_pan_off_the_quads_in_flight_cancels_exactly_those_jobs() {
     let (before, after) = cancelled_after_pan(200.0);
     assert!(
         after.len() == 4 && after != before,
@@ -352,22 +352,22 @@ fn check_queue_order(row_major: bool) {
     let (mut side, _) = nine(true);
     hover_at(&mut side, Some([0.95, 0.95]));
     frame(&mut side);
-    let queue = side.tile_queue().expect("a queue");
+    let queue = side.quad_queue().expect("a queue");
     let mut ranked: Vec<QuadAddress> = queue.ranked.iter().map(|(a, _)| *a).collect();
-    assert_eq!(ranked.len(), 8, "eight tiles to compute");
+    assert_eq!(ranked.len(), 8, "eight quads to compute");
     if row_major {
         ranked.sort_by_key(|a| (a.j, a.i));
     }
-    let overlay = side.tile_overlay().expect("an overlay");
+    let overlay = side.quad_overlay().expect("an overlay");
     let held: Vec<QuadAddress> = overlay
-        .tiles
+        .quads
         .iter()
-        .filter(|t| matches!(t.state, TileState::FromCache | TileState::Computed))
+        .filter(|t| matches!(t.state, QuadStatus::FromCache | QuadStatus::Computed))
         .map(|t| t.address)
         .collect();
     assert!(
         ranked.iter().all(|a| !held.contains(a)),
-        "a held tile is queued"
+        "a held quad is queued"
     );
     // The first four ranked are the four in flight: the planner submits in rank order.
     let flight = in_flight(&side);
@@ -384,14 +384,14 @@ fn the_queue_lists_what_is_left_in_the_planners_order() {
     rejects("row-major order", || check_queue_order(true));
 }
 
-/// The root tile's outcome at plane point `p`, from the stand-in's own tile.
+/// The root quad's outcome at plane point `p`, from the stand-in's own quad.
 fn root_outcome(root: &Field, n: usize, p: [f64; 2]) -> (u32, u32) {
     let at = |c: f64| ((c * n as f64).floor() as usize).min(n - 1);
     let o = root.outcomes[at(p[1]) * n + at(p[0])];
     (o.state, o.detail)
 }
 
-fn check_zoom_in_fills_from_the_held_tile(against: QuadAddress) {
+fn check_zoom_in_fills_from_the_held_quad(against: QuadAddress) {
     let (mut side, canvas) = side_and_canvas(false);
     settle(&mut side);
     hold();
@@ -399,12 +399,15 @@ fn check_zoom_in_fills_from_the_held_tile(against: QuadAddress) {
     let held_sim = side.engine().snapshot().sim;
     zoom_to(&mut side, 0.25);
     frame(&mut side);
-    let overlay = side.tile_overlay().expect("an overlay");
+    let overlay = side.quad_overlay().expect("an overlay");
     assert!(
-        overlay.tiles.iter().all(|t| t.state != TileState::Computed),
-        "a finer tile arrived before the first frame ended"
+        overlay
+            .quads
+            .iter()
+            .all(|t| t.state != QuadStatus::Computed),
+        "a finer quad arrived before the first frame ended"
     );
-    let cells: Vec<QuadAddress> = overlay.tiles.iter().map(|t| t.address).collect();
+    let cells: Vec<QuadAddress> = overlay.quads.iter().map(|t| t.address).collect();
     assert!(
         cells.iter().all(|c| c.level > 0),
         "the zoom did not refine: {cells:?}"
@@ -413,20 +416,20 @@ fn check_zoom_in_fills_from_the_held_tile(against: QuadAddress) {
         cells.iter().map(|c| c.i).min().expect("a cell"),
         cells.iter().map(|c| c.j).min().expect("a cell"),
     );
-    // The held tile's own texels; the control's are another tile's of the same source.
+    // The held quad's own texels; the control's are another quad's of the same source.
     let root = if real_march() {
         if against == QuadAddress::root() {
             held_root
         } else {
-            let tile = Tile {
+            let quad = Quad {
                 address: against,
                 n: N,
             };
-            Cpu.field(&tile.sim(&held_sim), tile.size())
-                .expect("another tile's field")
+            Cpu.field(&quad.sim(&held_sim), quad.size())
+                .expect("another quad's field")
         }
     } else {
-        engine::tile::planner::StandIn::field(against, N)
+        engine::quadtree::planner::StandIn::field(against, N)
     };
     let shown = canvas.drawn_field();
     let across = cells.iter().map(|c| c.i).max().expect("a cell") - i0 + 1;
@@ -453,17 +456,17 @@ fn check_zoom_in_fills_from_the_held_tile(against: QuadAddress) {
             assert_eq!(
                 (got.state, got.detail),
                 root_outcome(&root, N, p),
-                "texel ({x}, {y}) is not the held tile's"
+                "texel ({x}, {y}) is not the held quad's"
             );
         }
     }
 }
 
 #[test]
-fn zooming_in_draws_the_held_tile_before_the_finer_ones_arrive() {
-    check_zoom_in_fills_from_the_held_tile(QuadAddress::root());
-    rejects("another tile's texels", || {
-        check_zoom_in_fills_from_the_held_tile(QuadAddress::root().children().expect("children")[1])
+fn zooming_in_draws_the_held_quad_before_the_finer_ones_arrive() {
+    check_zoom_in_fills_from_the_held_quad(QuadAddress::root());
+    rejects("another quad's texels", || {
+        check_zoom_in_fills_from_the_held_quad(QuadAddress::root().children().expect("children")[1])
     });
 }
 
@@ -516,7 +519,7 @@ fn a_gesture_asks_only_for_the_coarse_cover_and_the_full_plan_resumes_after_it()
     });
 }
 
-/// The jobs in flight a frame into a zoom by `scale` from a view whose root tile is held.
+/// The jobs in flight a frame into a zoom by `scale` from a view whose root quad is held.
 fn jobs_after_zoom(scale: f64) -> usize {
     let mut side = side(false);
     settle(&mut side);
@@ -528,11 +531,11 @@ fn jobs_after_zoom(scale: f64) -> usize {
 }
 
 #[test]
-fn a_zoom_in_on_a_held_tile_asks_for_nothing_but_a_zoom_out_does() {
+fn a_zoom_in_on_a_held_quad_asks_for_nothing_but_a_zoom_out_does() {
     assert_eq!(
         jobs_after_zoom(0.25),
         0,
-        "a zoom in on a held tile asked for a coarser one"
+        "a zoom in on a held quad asked for a coarser one"
     );
     assert!(jobs_after_zoom(2.0) > 0, "a zoom out asked for nothing");
     rejects("a zoom out claimed to ask for nothing", || {
@@ -557,7 +560,7 @@ fn real_march_foveation_starts_under_the_pointer_and_off_it_starts_at_the_centre
 }
 
 #[test]
-fn real_march_a_pan_off_the_tiles_in_flight_cancels_exactly_those_jobs() {
+fn real_march_a_pan_off_the_quads_in_flight_cancels_exactly_those_jobs() {
     real(|| {
         let (before, after) = cancelled_after_pan(200.0);
         assert!(
@@ -582,11 +585,11 @@ fn real_march_the_queue_lists_what_is_left_in_the_planners_order() {
 }
 
 #[test]
-fn real_march_zooming_in_draws_the_held_tile_before_the_finer_ones_arrive() {
+fn real_march_zooming_in_draws_the_held_quad_before_the_finer_ones_arrive() {
     real(|| {
-        check_zoom_in_fills_from_the_held_tile(QuadAddress::root());
-        rejects("another tile's texels", || {
-            check_zoom_in_fills_from_the_held_tile(
+        check_zoom_in_fills_from_the_held_quad(QuadAddress::root());
+        rejects("another quad's texels", || {
+            check_zoom_in_fills_from_the_held_quad(
                 QuadAddress::root().children().expect("children")[1],
             )
         });
@@ -607,12 +610,12 @@ fn real_march_a_gesture_asks_only_for_the_coarse_cover_and_the_full_plan_resumes
 }
 
 #[test]
-fn real_march_a_zoom_in_on_a_held_tile_asks_for_nothing_but_a_zoom_out_does() {
+fn real_march_a_zoom_in_on_a_held_quad_asks_for_nothing_but_a_zoom_out_does() {
     real(|| {
         assert_eq!(
             jobs_after_zoom(0.25),
             0,
-            "a zoom in on a held tile asked for a coarser one"
+            "a zoom in on a held quad asked for a coarser one"
         );
         assert!(jobs_after_zoom(2.0) > 0, "a zoom out asked for nothing");
         rejects("a zoom out claimed to ask for nothing", || {
@@ -621,10 +624,10 @@ fn real_march_a_zoom_in_on_a_held_tile_asks_for_nothing_but_a_zoom_out_does() {
     });
 }
 
-/// Never blank while zooming, on the real march: the gate opens after a zoom out, and every tile arrives with the
-/// held root still drawn under the finer ones until they do; the picture ends as the nine tiles' lattice.
+/// Never blank while zooming, on the real march: the gate opens after a zoom out, and every quad arrives with the
+/// held root still drawn under the finer ones until they do; the picture ends as the nine quads' lattice.
 #[test]
-fn real_march_the_zoomed_out_view_fills_in_as_the_tiles_arrive() {
+fn real_march_the_zoomed_out_view_fills_in_as_the_quads_arrive() {
     real(|| {
         let (mut side, canvas) = side_and_canvas(false);
         settle(&mut side);
@@ -636,11 +639,11 @@ fn real_march_the_zoomed_out_view_fills_in_as_the_tiles_arrive() {
         at(&mut side, false, 2.0);
         frame(&mut side);
         let drawn = canvas.drawn_field();
-        // The nine tiles are three across; the held root is the middle one, still on screen while the rest wait.
+        // The nine quads are three across; the held root is the middle one, still on screen while the rest wait.
         assert_eq!(
             drawn.size,
             [3 * N, 3 * N],
-            "the picture is not the nine tiles"
+            "the picture is not the nine quads"
         );
         let check_root_at = |at: usize| {
             for y in 0..N {
@@ -648,13 +651,13 @@ fn real_march_the_zoomed_out_view_fills_in_as_the_tiles_arrive() {
                     assert_eq!(
                         drawn.outcomes[(at + y) * 3 * N + at + x],
                         root.outcomes[y * N + x],
-                        "the held root is not drawn at ({x}, {y}) of its tile"
+                        "the held root is not drawn at ({x}, {y}) of its quad"
                     );
                 }
             }
         };
         check_root_at(N);
-        rejects("the root claimed in the corner tile", || check_root_at(0));
+        rejects("the root claimed in the corner quad", || check_root_at(0));
         GATE.with(|g| {
             g.borrow()
                 .as_ref()
@@ -662,28 +665,28 @@ fn real_march_the_zoomed_out_view_fills_in_as_the_tiles_arrive() {
                 .open
                 .store(true, Ordering::SeqCst)
         });
-        // The view has held still past the debounce, so the full plan asks for the view's own tiles.
+        // The view has held still past the debounce, so the full plan asks for the view's own quads.
         at(&mut side, false, 3.0);
         settle(&mut side);
-        let overlay = side.tile_overlay().expect("an overlay");
+        let overlay = side.quad_overlay().expect("an overlay");
         assert!(
             overlay
-                .tiles
+                .quads
                 .iter()
-                .all(|t| matches!(t.state, TileState::Computed | TileState::FromCache)),
-            "a tile is still to come"
+                .all(|t| matches!(t.state, QuadStatus::Computed | QuadStatus::FromCache)),
+            "a quad is still to come"
         );
         assert_eq!(
-            overlay.tiles.len(),
+            overlay.quads.len(),
             9,
-            "the nine tiles of the zoomed-out view"
+            "the nine quads of the zoomed-out view"
         );
     });
 }
 
 // --- Hover on a cell drawn from its ancestor ---------------------------------------------------------------------
 
-/// Pass criteria: after a zoom in on the held root tile with the compute halted, every finer cell is drawn from the
+/// Pass criteria: after a zoom in on the held root quad with the compute halted, every finer cell is drawn from the
 /// root. A hover over one reads the root's own texel under the cursor: the label is the root field's outcome there, and
 /// the trace is of the root's sim key, its size and that texel. Control: the texel the finer cell's own index would
 /// name is another one.
@@ -697,10 +700,13 @@ fn check_hover_on_a_stale_cell(claim_cells_own_texel: bool) {
         frame(&mut side);
         side.cancel_compute();
         frame(&mut side);
-        let overlay = side.tile_overlay().expect("an overlay");
+        let overlay = side.quad_overlay().expect("an overlay");
         assert!(
-            overlay.tiles.iter().all(|t| t.state != TileState::Computed),
-            "a finer tile arrived: the cells are not stale"
+            overlay
+                .quads
+                .iter()
+                .all(|t| t.state != QuadStatus::Computed),
+            "a finer quad arrived: the cells are not stale"
         );
         let at = [0.3, 0.6];
         hover_at(&mut side, Some(at));
@@ -709,11 +715,11 @@ fn check_hover_on_a_stale_cell(claim_cells_own_texel: bool) {
         let plane = ViewMap::between(&anchor.plane, &now)
             .expect("a pan and zoom")
             .view_to_plane(at);
-        let root = Tile::root(N);
+        let root = Quad::root(N);
         let texel = if claim_cells_own_texel {
             // The cell that holds the point has a finer address, and the same index means another texel.
             let cell = overlay
-                .tiles
+                .quads
                 .iter()
                 .find(|t| {
                     let r = t.address.rect();
@@ -721,7 +727,7 @@ fn check_hover_on_a_stale_cell(claim_cells_own_texel: bool) {
                 })
                 .expect("the cell holding the point")
                 .address;
-            Tile {
+            Quad {
                 address: cell,
                 n: N,
             }
@@ -740,7 +746,7 @@ fn check_hover_on_a_stale_cell(claim_cells_own_texel: bool) {
         let trace = side.hover_trace().expect("a trace");
         assert!(
             trace.key.sim == root.sim(&anchor) && trace.key.size == root.size(),
-            "the trace is not of the tile that is drawn"
+            "the trace is not of the quad that is drawn"
         );
         assert_eq!(
             trace.result.as_ref().expect("a trace, not a refusal").texel,
@@ -758,9 +764,9 @@ fn real_march_hover_over_a_cell_drawn_from_its_ancestor_reads_the_ancestors_texe
     });
 }
 
-/// Pass criteria, written before the run: after a zoom out from a held root tile, frames drawn only while the side
+/// Pass criteria, written before the run: after a zoom out from a held root quad, frames drawn only while the side
 /// is computing (the app asks for no other: `computing` is its one repaint request) take the view from its gesture to
-/// every tile of it held, with no input between. Control: the same run cut short after a few frames leaves tiles
+/// every quad of it held, with no input between. Control: the same run cut short after a few frames leaves quads
 /// missing, which the check refuses.
 fn check_gesture_resolves_by_itself(frames: usize) {
     let mut side = side(false);
@@ -775,14 +781,14 @@ fn check_gesture_resolves_by_itself(frames: usize) {
             break;
         }
     }
-    let overlay = side.tile_overlay().expect("an overlay");
+    let overlay = side.quad_overlay().expect("an overlay");
     assert!(
         overlay
-            .tiles
+            .quads
             .iter()
-            .all(|t| matches!(t.state, TileState::FromCache | TileState::Computed)),
-        "the view still has tiles missing: {:?}",
-        overlay.tiles.iter().map(|t| t.state).collect::<Vec<_>>()
+            .all(|t| matches!(t.state, QuadStatus::FromCache | QuadStatus::Computed)),
+        "the view still has quads missing: {:?}",
+        overlay.quads.iter().map(|t| t.state).collect::<Vec<_>>()
     );
 }
 
@@ -796,7 +802,7 @@ fn a_gesture_resolves_by_itself_with_no_further_input() {
 
 // ── refinement at rest ───────────────────────────────────────────────────────────────────────────────────────────
 
-/// A side over a figure `figure` pixels across, refining at rest, its tiles from the stand-in or the real march.
+/// A side over a figure `figure` pixels across, refining at rest, its quads from the stand-in or the real march.
 fn refining_side(figure: u32) -> RealSide {
     REFINING.with(|r| r.set(true));
     let mut side = side(false);
@@ -817,15 +823,15 @@ fn refining_side(figure: u32) -> RealSide {
 /// Frames until the side has nothing in flight, nothing queued and no finer level due.
 fn settle_refinement(side: &mut RealSide) -> crate::side::Refinement {
     settle(side);
-    side.refinement().expect("the side has asked for tiles")
+    side.refinement().expect("the side has asked for quads")
 }
 
-/// Pass criteria, written before the run. A view at rest on the default window, tiles of 16 texels, REFINE_SAMPLES
-/// of 65 536 so at most 256 tiles:
-/// - on a 48 px figure the view ends at level 2 (4 × 4 tiles, 64 texels across, 0.75 px a texel, under the target of
-///   1 px), every tile held, none computing, settled;
-/// - on a 1000 px figure with tiles of 64 texels the target is out of reach (level 4 is 256 tiles of the 16 the budget
-///   allows), so it ends where the budget does: level 2, 16 tiles, 3.9 px a texel, settled, with no finer level due;
+/// Pass criteria, written before the run. A view at rest on the default window, quads of 16 texels, REFINE_SAMPLES
+/// of 65 536 so at most 256 quads:
+/// - on a 48 px figure the view ends at level 2 (4 × 4 quads, 64 texels across, 0.75 px a texel, under the target of
+///   1 px), every quad held, none computing, settled;
+/// - on a 1000 px figure with quads of 64 texels the target is out of reach (level 4 is 256 quads of the 16 the budget
+///   allows), so it ends where the budget does: level 2, 16 quads, 3.9 px a texel, settled, with no finer level due;
 /// - the first frame is not settled: a capture taken then is refused by `capture::finished`, and the settled one is
 ///   let through;
 /// - a zoom forgets the refinement: the first frame after it draws at the screen's own level.
@@ -836,7 +842,7 @@ fn settle_refinement(side: &mut RealSide) -> crate::side::Refinement {
 fn a_view_at_rest_refines_to_the_texel_target_or_the_budget() {
     let mut small = refining_side(48);
     frame(&mut small);
-    let first = small.refinement().expect("tiles asked for");
+    let first = small.refinement().expect("quads asked for");
     assert!(
         crate::capture::finished(Some(first)).is_err(),
         "a capture of the first frame was let through: {first:?}"
@@ -844,7 +850,7 @@ fn a_view_at_rest_refines_to_the_texel_target_or_the_budget() {
     let r = settle_refinement(&mut small);
     assert_eq!(r.level, 2, "{r:?}");
     assert!(r.texel_px <= 1.0, "{r:?}");
-    assert_eq!((r.held, r.tiles, r.computing), (16, 16, 0), "{r:?}");
+    assert_eq!((r.held, r.quads, r.computing), (16, 16, 0), "{r:?}");
     assert!(r.settled() && crate::capture::finished(Some(r)).is_ok());
     rejects("a capture of the first frame", || {
         crate::capture::finished(Some(first)).expect("settled");
@@ -857,19 +863,19 @@ fn a_view_at_rest_refines_to_the_texel_target_or_the_budget() {
     rejects("a view that does not refine", || {
         assert_eq!(level_0.level, r.level, "{level_0:?}")
     });
-    // A zoom is a new view: the finer tiles stay in the cache, the view starts at the screen's level again.
+    // A zoom is a new view: the finer quads stay in the cache, the view starts at the screen's level again.
     let screen = r.screen_level;
     zoom_to(&mut small, 0.5);
     frame(&mut small);
-    let zoomed = small.refinement().expect("tiles asked for");
+    let zoomed = small.refinement().expect("quads asked for");
     assert!(zoomed.level <= screen + 1, "{zoomed:?}");
     rejects("a refinement that survives a zoom", || {
         assert_eq!(zoomed.level, r.level + 1, "{zoomed:?}")
     });
     let mut large = refining_side(1000);
-    large.set_tile_resolution(64);
+    large.set_quad_resolution(64);
     let b = settle_refinement(&mut large);
-    assert_eq!((b.level, b.tiles), (2, 16), "{b:?}");
+    assert_eq!((b.level, b.quads), (2, 16), "{b:?}");
     assert!(b.settled() && b.texel_px > 1.0, "{b:?}");
     rejects("a budget passed", || assert!(b.level > 2, "{b:?}"));
     rejects("a view that reached the target past the budget", || {
@@ -877,17 +883,17 @@ fn a_view_at_rest_refines_to_the_texel_target_or_the_budget() {
     });
 }
 
-/// A capture is refused while a tile is missing, a job runs or a finer level is due. Criterion: `finished` is an error
-/// naming the tiles held for each of those, and Ok only for every tile held with no job and no finer level due (a
+/// A capture is refused while a quad is missing, a job runs or a finer level is due. Criterion: `finished` is an error
+/// naming the quads held for each of those, and Ok only for every quad held with no job and no finer level due (a
 /// halted or failed status with everything held is a finished picture). Controls: each broken status let through.
 #[test]
-fn a_capture_is_refused_unless_every_tile_is_held_and_nothing_is_due() {
+fn a_capture_is_refused_unless_every_quad_is_held_and_nothing_is_due() {
     use crate::side::Refinement;
     let done = Refinement {
         level: 2,
         screen_level: 0,
         texel_px: 0.75,
-        tiles: 16,
+        quads: 16,
         held: 16,
         computing: 0,
         can_refine: false,
@@ -897,7 +903,7 @@ fn a_capture_is_refused_unless_every_tile_is_held_and_nothing_is_due() {
     assert!(crate::capture::finished(Some(done)).is_ok());
     assert!(crate::capture::finished(None).is_ok());
     for (what, broken) in [
-        ("tiles missing", Refinement { held: 15, ..done }),
+        ("quads missing", Refinement { held: 15, ..done }),
         (
             "a job running",
             Refinement {
@@ -915,7 +921,7 @@ fn a_capture_is_refused_unless_every_tile_is_held_and_nothing_is_due() {
     ] {
         let message = crate::capture::finished(Some(broken)).expect_err(what);
         assert!(
-            message.contains("refused") && message.contains("tiles held"),
+            message.contains("refused") && message.contains("quads held"),
             "{message}"
         );
         rejects(what, || {
@@ -970,7 +976,7 @@ fn extension_outline_the_real_side_reports_the_anchors_square_past_a_pan_and_a_z
 }
 
 /// A side with nothing to compute has no status and the capture is let through at once: a held side (the device
-/// prompt is up) never asks for a tile, and `settle_field` must not wait the hour out on it. Criterion: a held
+/// prompt is up) never asks for a quad, and `settle_field` must not wait the hour out on it. Criterion: a held
 /// side that has framed has no refinement and is not computing, `finished(None)` passes, and a side that is
 /// computing has no status only until its first frame. Control: the held side claimed to be computing.
 #[test]
@@ -992,7 +998,7 @@ fn a_held_side_has_nothing_to_wait_for_and_the_capture_is_let_through() {
     let mut open = side(false);
     frame(&mut open);
     assert!(open.refinement().is_some() && open.computing());
-    // A side that has asked for tiles is waited on; the predicate the settle loop returns early on is false for it.
+    // A side that has asked for quads is waited on; the predicate the settle loop returns early on is false for it.
     assert!(!crate::capture::nothing_to_wait_on(
         open.refinement(),
         open.computing()

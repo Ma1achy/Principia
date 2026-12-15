@@ -1,7 +1,7 @@
-//! The mock's fake quads and their bounds (R-390, PLACEHOLDERS: "the tile-bounds overlay working on fake quads";
-//! applied per R-369, review 5434766412 on PR #157): a quadtree fixed in the plane's own coordinates, refined toward a
+//! The mock's fake quads and their bounds (placeholder content: "the quad-lines overlay working on fake quads"):
+//! a quadtree fixed in the plane's own coordinates, refined toward a
 //! fake frontier and where its quads are large on the screen, so a pan or a zoom moves and scales its bounds with the
-//! stand-in. With the overlay set's tile bounds on, the mock draws them into the figure, as the real post node does
+//! stand-in. With the overlay set's quad lines on, the mock draws them into the figure, as the real post node does
 //! (Part II §12.1, Tier 1); the GUI draws nothing over the figure. Under F3's Fit the figure's screen scale grows by
 //! `k` and the split rule reads each quad's width at that scale, so only Fit refines, about `log₂ k` levels (R-468 E3;
 //! `k = 1` elsewhere). Placeholder content throughout.

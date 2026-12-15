@@ -649,7 +649,7 @@ validation::negative_control!(
 /// The overlay set's and the hover's case.
 const OVERLAY_AND_HOVER: &str = "overlay_and_hover_edits_show";
 
-/// The overlay and hover case holds from a set with tile bounds on and a cursor on the figure, and a double that drops
+/// The overlay and hover case holds from a set with quad lines on and a cursor on the figure, and a double that drops
 /// overlay edits fails it there too.
 #[test]
 fn conformance_overlay_and_hover_case_holds_from_any_state() {
@@ -657,7 +657,7 @@ fn conformance_overlay_and_hover_case_holds_from_any_state() {
         let mut store = store(0.0);
         store.set_field(SetField {
             edit: Edit::Render(RenderField::Overlays(Overlays {
-                tile_bounds: true,
+                quad_lines: true,
                 grid: true,
                 ..Overlays::default()
             })),
@@ -1012,7 +1012,7 @@ fn check_overlay_and_hover_messages(all: Overlays, at: [f64; 2]) {
         render(RenderField::Hover(Hover { at: Some(at) }), true),
         render(RenderField::Hover(Hover { at: None }), true),
     ]);
-    let names = "tile_bounds, texel_grid, tile_labels, queue_ranks, cancelled_tiles, cache_state, depth_colouring, priority_heatmap, refine_flagged, split_merge_activity, \
+    let names = "quad_lines, texel_grid, quad_labels, queue_ranks, cancelled_quads, cache_state, depth_colouring, priority_heatmap, refine_flagged, split_merge_activity, \
                  substep_density, substep_cap_hits, nan_invalid_pixels, energy_drift, forbidden_region, grid, \
                  burrau_lattice, clamped_saturated, chart_outline, class_edges, t_end_contours";
     assert_eq!(
@@ -1028,11 +1028,11 @@ fn check_overlay_and_hover_messages(all: Overlays, at: [f64; 2]) {
 /// Every overlay on.
 fn all_on() -> Overlays {
     Overlays {
-        tile_bounds: true,
+        quad_lines: true,
         texel_grid: true,
-        tile_labels: true,
+        quad_labels: true,
         queue_ranks: true,
-        cancelled_tiles: true,
+        cancelled_quads: true,
         cache_state: true,
         depth_colouring: true,
         priority_heatmap: true,
@@ -1059,11 +1059,11 @@ fn store_logs_overlay_and_hover_edits() {
     for i in 0..21 {
         let mut one_off = all_on();
         let flags = [
-            &mut one_off.tile_bounds,
+            &mut one_off.quad_lines,
             &mut one_off.texel_grid,
-            &mut one_off.tile_labels,
+            &mut one_off.quad_labels,
             &mut one_off.queue_ranks,
-            &mut one_off.cancelled_tiles,
+            &mut one_off.cancelled_quads,
             &mut one_off.cache_state,
             &mut one_off.depth_colouring,
             &mut one_off.priority_heatmap,

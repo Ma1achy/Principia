@@ -1,5 +1,5 @@
 //! The outline of the chart's primary square, Overlays › Chart "outline the chart's primary square": the edge of
-//! `[0,1]²` of the chart's own parameters, a line of the line engine like the tile overlay's, drawn wherever that edge
+//! `[0,1]²` of the chart's own parameters, a line of the line engine like the quad overlay's, drawn wherever that edge
 //! is in view. The square is the chart's, not the view's: panned or zoomed past it the view's own `[0,1]²` still fills
 //! the figure, and the outline moves off it ([`crate::side::EngineSide::chart_square`]).
 
@@ -11,7 +11,7 @@ use engine::render::lines::polyline::Polyline;
 use eframe::egui::Rect;
 
 use crate::layout::Placement;
-use crate::real::tile::view_to_pixel;
+use crate::real::quadtree::view_to_pixel;
 
 /// The outline's colour, 8-bit sRGB, and its width in base px.
 const INK: [u8; 3] = [255, 255, 255];

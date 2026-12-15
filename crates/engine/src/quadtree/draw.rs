@@ -1,32 +1,32 @@
-//! The draw list: what the picture is made of this frame, tile by tile, as pure data.
+//! The draw list: what the picture is made of this frame, quad by quad, as pure data.
 //!
-//! For each cell the view wants, in order: the tile of that cell where the cache holds it, else the finest held
+//! For each cell the view wants, in order: the quad of that cell where the cache holds it, else the finest held
 //! ancestor, drawn as the part of it the cell covers and marked stale; else nothing (the cell is blank and the planner
 //! has asked for it). The ancestors are the cell's own (its address's parents, each through `key_of`, so one that is an
-//! image is the canonical tile's entry), never the ancestors of its canonical tile: a copy past the square lies
-//! somewhere else, and the coarse tile that covers it is the one over its own place. The picture is one lattice, so the
-//! app fills a stale cell with the ancestor's texels ([`super::grid::assemble_from`]) and the fresh tile replaces them
-//! the frame it arrives. Stale draws come first so a fresh tile is never under one.
+//! image is the canonical quad's entry), never the ancestors of its canonical quad: a copy past the square lies
+//! somewhere else, and the coarse quad that covers it is the one over its own place. The picture is one lattice, so the
+//! app fills a stale cell with the ancestor's texels ([`super::grid::assemble_from`]) and the fresh quad replaces them
+//! the frame it arrives. Stale draws come first so a fresh quad is never under one.
 //!
 //! Pure: it reads the cache without touching recency and no clock, so the same inputs give the same list everywhere.
 
-use super::cache::{TileCache, TileKey};
+use super::cache::{QuadCache, QuadKey};
 use super::QuadAddress;
 
-/// One tile drawn into one cell.
+/// One quad drawn into one cell.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Draw {
     /// The cell it is drawn into.
     pub cell: QuadAddress,
-    /// The tile whose texels are drawn: the cell's own, or an ancestor's.
+    /// The quad whose texels are drawn: the cell's own, or an ancestor's.
     pub from: QuadAddress,
-    /// The part of `from`'s tile the cell covers, `[u₀, v₀, u₁, v₁]` in the tile's own `[0, 1]²`.
+    /// The part of `from`'s quad the cell covers, `[u₀, v₀, u₁, v₁]` in the quad's own `[0, 1]²`.
     pub uv: [f64; 4],
-    /// The tile is an ancestor standing in for the cell.
+    /// The quad is an ancestor standing in for the cell.
     pub stale: bool,
 }
 
-/// The part of the tile `from` that the cell `cell` covers: `cell`'s rectangle in `from`'s unit square.
+/// The part of the quad `from` that the cell `cell` covers: `cell`'s rectangle in `from`'s unit square.
 pub fn uv_of(cell: QuadAddress, from: QuadAddress) -> [f64; 4] {
     let (c, f) = (cell.rect(), from.rect());
     let (w, h) = (f[2] - f[0], f[3] - f[1]);
@@ -38,11 +38,11 @@ pub fn uv_of(cell: QuadAddress, from: QuadAddress) -> [f64; 4] {
     ]
 }
 
-/// The finest ancestor of `cell` whose tile the cache holds, its parent first.
+/// The finest ancestor of `cell` whose quad the cache holds, its parent first.
 fn finest_held_ancestor(
     cell: QuadAddress,
-    cache: &TileCache,
-    key_of: &dyn Fn(QuadAddress) -> TileKey,
+    cache: &QuadCache,
+    key_of: &dyn Fn(QuadAddress) -> QuadKey,
 ) -> Option<QuadAddress> {
     let mut level = cell.level;
     loop {
@@ -57,8 +57,8 @@ fn finest_held_ancestor(
 /// The draws for `cells`, stale ones first: `key_of` names the cache key of a cell.
 pub fn draw_list(
     cells: &[QuadAddress],
-    cache: &TileCache,
-    key_of: &dyn Fn(QuadAddress) -> TileKey,
+    cache: &QuadCache,
+    key_of: &dyn Fn(QuadAddress) -> QuadKey,
 ) -> Vec<Draw> {
     let mut stale = Vec::new();
     let mut fresh = Vec::new();
@@ -84,8 +84,8 @@ pub fn draw_list(
     stale
 }
 
-/// Pins every tile the draws read, after releasing the rest: the leases of this frame.
-pub fn pin_draws(draws: &[Draw], cache: &mut TileCache, key_of: &dyn Fn(QuadAddress) -> TileKey) {
+/// Pins every quad the draws read, after releasing the rest: the leases of this frame.
+pub fn pin_draws(draws: &[Draw], cache: &mut QuadCache, key_of: &dyn Fn(QuadAddress) -> QuadKey) {
     cache.unpin_all();
     for draw in draws {
         cache.pin(&key_of(draw.from));

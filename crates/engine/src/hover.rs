@@ -46,12 +46,12 @@ use path::{Collect, Vertex};
 pub mod path;
 pub mod sample;
 
-/// What a trace is of: the tile's sim key and size, the texel marched, and how far to march.
+/// What a trace is of: the quad's sim key and size, the texel marched, and how far to march.
 #[derive(Clone, Debug, PartialEq)]
 pub struct HoverKey {
-    /// The sim key of the tile the texel is in (`Tile::sim`): the field's own key.
+    /// The sim key of the quad the texel is in (`Quad::sim`): the field's own key.
     pub sim: SimConfig,
-    /// The tile's size in texels, `[w, h]`.
+    /// The quad's size in texels, `[w, h]`.
     pub size: [usize; 2],
     /// The texel, `(x, y)`, `y` up from the bottom row.
     pub texel: [usize; 2],
@@ -68,8 +68,8 @@ pub struct HoverKey {
 /// Why a trace was not made.
 #[derive(Clone, Debug, PartialEq)]
 pub enum HoverError {
-    /// The texel is not in the tile.
-    OffTile,
+    /// The texel is not in the quad.
+    OffQuad,
     /// The field refused the key or the decode.
     Field(FieldError),
     /// The f64 march's key or decode was refused.
@@ -79,7 +79,7 @@ pub enum HoverError {
 impl std::fmt::Display for HoverError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::OffTile => write!(f, "off the tile"),
+            Self::OffQuad => write!(f, "off the quad"),
             Self::Field(why) => why.fmt(f),
             Self::Compute(why) => write!(f, "{why}"),
         }
@@ -194,7 +194,7 @@ pub fn trace(key: &HoverKey, stop: &dyn Fn() -> bool) -> Result<Trace, HoverErro
     let [w, h] = key.size;
     let [x, y] = key.texel;
     if x >= w || y >= h {
-        return Err(HoverError::OffTile);
+        return Err(HoverError::OffQuad);
     }
     let i = y * w + x;
     let marcher = Marcher::new(&key.sim, key.size, false)?;

@@ -44,7 +44,7 @@ touches the simulation key.
 | Overlays → Stain → `t_end` contours | a contour preset: `t_end`, read at the playhead |
 | the hover trace's drawing (render_gui_spec §G2) | the hover trace, drawn by this system |
 
-Unchanged: tile bounds and the other quadtree and integration overlays (debug views), class edges (a stain-derived
+Unchanged: quad lines and the other quadtree and integration overlays (debug views), class edges (a stain-derived
 overlay), and the forbidden-region hatch toggle.
 
 ---

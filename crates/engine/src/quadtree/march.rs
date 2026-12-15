@@ -1,20 +1,20 @@
-//! The real march as a [`TileSource`]: the field marched for each tile the planner submits, in two forms behind the one
+//! The real march as a [`QuadSource`]: the field marched for each quad the planner submits, in two forms behind the one
 //! seam.
 //!
 //! **[`Threaded`]** runs jobs on worker threads, several at a time, each job under its own [`Cancel`] flag; the backend's
 //! own pool marches the lanes of each. A result is delivered by the [`JobId`] it was submitted under, in the order jobs
 //! finish. The browser has no threads: it builds [`Stepped`] and never this.
 //!
-//! **[`Stepped`]** runs jobs on the calling thread: each [`TileSource::poll`] marches a fixed number of samples, oldest
+//! **[`Stepped`]** runs jobs on the calling thread: each [`QuadSource::poll`] marches a fixed number of samples, oldest
 //! job first, so a page stays responsive. It reads no clock; the caller chooses how many samples a poll spends. Its
 //! samples are [`Marcher`]'s, which are [`Cpu`](crate::field::Cpu)'s bit for bit, in the coarse-first order of
 //! [`Progress`], so a finished job is the same body a [`Threaded`] job over the `Cpu` backend delivers.
 //!
 //! **Currency is the caller's.** A source holds no key and no epoch: the planner decides which jobs are wanted and
 //! cancels the rest, and the cache decides what a delivery is worth. A job cancelled is never delivered, though its
-//! march had finished: [`TileSource::cancel`] drops a finished result not yet polled, and a worker re-checks that its
+//! march had finished: [`QuadSource::cancel`] drops a finished result not yet polled, and a worker re-checks that its
 //! job is still wanted under the lock before it hands the result over. Don't deliver by checking a "latest key": jobs for
-//! different tiles are all wanted at once.
+//! different quads are all wanted at once.
 //!
 //! **Errors are values**: a refusal ([`JobError::Refused`]) or a backend that panics, as a lost device does
 //! ([`JobError::Lost`]), is delivered as that job's `Err`; the worker survives it.
@@ -22,7 +22,7 @@
 use std::collections::VecDeque;
 
 use super::device::Device;
-use super::planner::{Delivery, JobId, Request, TileSource};
+use super::planner::{Delivery, JobId, QuadSource, Request};
 use crate::contract::sim_config::SimConfig;
 use crate::field::{FieldError, Marcher, Outcome, Record, Stored};
 use crate::field_service::{Body, JobError};
@@ -71,9 +71,9 @@ impl Faults {
     }
 }
 
-/// What `request` is marched at: the tile's sim key and its texels across and up.
+/// What `request` is marched at: the quad's sim key and its texels across and up.
 fn job_of(request: &Request) -> (SimConfig, [usize; 2]) {
-    (request.sim.clone(), request.tile.size())
+    (request.sim.clone(), request.quad.size())
 }
 
 /// Takes at most `budget` deliveries off the front of `done`, all of them under the budget fault.
@@ -93,7 +93,7 @@ mod threaded {
     use ledger::constants::MARCH_WORKERS;
 
     use super::super::device::Device;
-    use super::super::planner::{Delivery, JobId, Request, TileSource};
+    use super::super::planner::{Delivery, JobId, QuadSource, Request};
     use super::{job_of, take, Faults};
     use crate::contract::sim_config::SimConfig;
     use crate::field::{Cancel, FieldBackend};
@@ -180,7 +180,7 @@ mod threaded {
         }
     }
 
-    impl TileSource for Threaded {
+    impl QuadSource for Threaded {
         fn submit(&mut self, request: &Request) -> JobId {
             let id = JobId(self.next);
             self.next += 1;
@@ -241,7 +241,7 @@ mod threaded {
         }
 
         // The plan is unclear here; chose the CPU for every backend the march runs, because a field backend reports no
-        // device and the only one the app marches is the CPU's: the GPU's own source keys its tiles on its adapter.
+        // device and the only one the app marches is the CPU's: the GPU's own source keys its quads on its adapter.
         fn device(&self) -> Device {
             Device::Cpu
         }
@@ -291,7 +291,7 @@ mod threaded {
                     Ok(body)
                 }
                 // Stopped with its flag clear: nothing wanted it stopped, so it is a failure and not a silence.
-                Ok(None) => Err("the march stopped before its tile was done".to_owned()),
+                Ok(None) => Err("the march stopped before its quad was done".to_owned()),
                 Err(error) => Err(error.to_string()),
             };
             st.done.push_back(Delivery {
@@ -473,7 +473,7 @@ impl Stepped {
             if step.as_ref().is_ok_and(Option::is_none) && job.progress.computed() == before {
                 // A job with no samples to march would hold the poll for ever.
                 self.jobs.pop_front();
-                self.fail(id, FieldError::Shape("a tile with no samples".into()));
+                self.fail(id, FieldError::Shape("a quad with no samples".into()));
                 continue;
             }
             match step {
@@ -501,7 +501,7 @@ impl Stepped {
     }
 }
 
-impl TileSource for Stepped {
+impl QuadSource for Stepped {
     fn submit(&mut self, request: &Request) -> JobId {
         let id = JobId(self.next);
         self.next += 1;

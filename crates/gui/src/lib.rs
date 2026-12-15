@@ -119,6 +119,7 @@ mod tests {
     mod mock_manifold_resets;
     mod mock_manifold_sections;
     mod mock_manifold_view;
+    mod mock_quad_lines;
     mod mock_reachability;
     mod mock_saved_chart;
     mod mock_stain_drawn;
@@ -126,7 +127,6 @@ mod tests {
     mod mock_status_line;
     mod mock_tag;
     mod mock_text_click;
-    mod mock_tile_bounds;
     mod mock_time;
     mod mock_trajectory_pin;
     mod mock_trajectory_views;

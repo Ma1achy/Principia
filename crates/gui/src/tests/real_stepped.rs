@@ -1,9 +1,9 @@
 //! The browser's march in the real side: the stepped source, paced to the frame, behind the same planner as the
-//! desktop's. The source's own properties (bits, cancel, budget, progress) are `engine`'s `tile::march` tests. Pass
+//! desktop's. The source's own properties (bits, cancel, budget, progress) are `engine`'s `quadtree::march` tests. Pass
 //! criteria, written before the runs:
 //!
-//! - A side that follows the paced march, polled once a frame by the planner's pass, ends on the tile's field at `N`
-//!   bit for bit, a zoom in starts no job, a pan to the next tile does, and an edit of the horizon does. Control: the
+//! - A side that follows the paced march, polled once a frame by the planner's pass, ends on the quad's field at `N`
+//!   bit for bit, a zoom in starts no job, a pan to the next quad does, and an edit of the horizon does. Control: the
 //!   pan claimed to start none.
 //! - The progress the side reports runs from nothing to the whole job: it never goes down within a job and passes
 //!   through a part of it. Control: a total of another size.
@@ -18,7 +18,7 @@ use engine::contract::interface::EngineInterface;
 use engine::contract::set_field::{Edit, SetField, SimField};
 use engine::contract::sim_config::Horizon;
 use engine::field::{Cpu, Field, FieldBackend};
-use engine::tile::Tile;
+use engine::quadtree::Quad;
 
 use super::support::rejects;
 use crate::real::paced::{next_share, Paced, FRAME_BUDGET};
@@ -58,7 +58,7 @@ fn paced_side() -> (
     let mut side = RealSide::with_canvas(sim, render, canvas.clone())
         .following(Paced::new())
         .tracing_hover_inline();
-    side.set_tile_resolution(N);
+    side.set_quad_resolution(N);
     side.figure_view(FigureView {
         size: [16, 12],
         placement: Placement {
@@ -90,9 +90,9 @@ fn real_stepped_a_side_follows_the_key_through_it() {
     };
     settle(&mut side);
     let sim = side.engine().snapshot().sim;
-    let tile = Tile::root(N);
-    assert_eq!(canvas.drawn_field(), one_shot(&tile.sim(&sim), tile.size()));
-    // A zoom in moves the tile on the figure and computes nothing; a pan then shows the neighbour, which computes alone.
+    let quad = Quad::root(N);
+    assert_eq!(canvas.drawn_field(), one_shot(&quad.sim(&sim), quad.size()));
+    // A zoom in moves the quad on the figure and computes nothing; a pan then shows the neighbour, which computes alone.
     let plane = sim.plane.clone();
     side.engine().set_field(SetField {
         edit: Edit::Sim(SimField::Basis {
@@ -112,7 +112,7 @@ fn real_stepped_a_side_follows_the_key_through_it() {
         no_history: false,
     });
     side.show_span([0.0, 0.0, 1.0, 1.0]);
-    assert!(side.computing(), "a pan to the next tile started no job");
+    assert!(side.computing(), "a pan to the next quad started no job");
     settle(&mut side);
     // The horizon is the sim key's: the job starts.
     side.engine().set_field(SetField {
@@ -157,7 +157,7 @@ fn check_progress(total_of: u64) {
 
 #[test]
 fn real_stepped_progress_runs_from_nothing_to_the_whole_job() {
-    // The `N` x `N` tile's samples: the root tile is the one asked for first.
+    // The `N` x `N` quad's samples: the root quad is the one asked for first.
     check_progress((N * N) as u64);
     rejects("a total of another size", || check_progress(16));
 }
@@ -183,15 +183,15 @@ fn real_stepped_the_share_scales_to_the_frame_budget() {
 /// A source paced on earlier work starts the next job on the first share.
 fn check_share_resets(claim_before_submit: bool) {
     use crate::real::paced::FIRST_SHARE;
-    use engine::tile::cache::TileKey;
-    use engine::tile::planner::{Request, TileSource};
+    use engine::quadtree::cache::QuadKey;
+    use engine::quadtree::planner::{QuadSource, Request};
 
     let sim = sim_at(4.0);
-    let tile = Tile::root(N);
+    let quad = Quad::root(N);
     let request = Request {
-        tile,
-        sim: tile.sim(&sim),
-        key: TileKey::from(&sim, &tile, engine::tile::cache::Source::cpu()),
+        quad,
+        sim: quad.sim(&sim),
+        key: QuadKey::from(&sim, &quad, engine::quadtree::cache::Source::cpu()),
     };
     let mut paced = Paced::starting_at(1000);
     if claim_before_submit {

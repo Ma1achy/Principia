@@ -151,7 +151,7 @@ pub fn frame(i: u64) -> FrameRecord {
                 ("wgpu::Buffer", buffers, buffers * 6_400_000),
                 ("wgpu::Texture", 12, 208_000_000),
             ]),
-            tile_cache: pool(&[("Tile", 1842, 212_000_000)]),
+            quad_cache: pool(&[("Quad", 1842, 212_000_000)]),
         },
     }
 }

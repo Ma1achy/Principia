@@ -1,16 +1,16 @@
 //! The real engine's figure: the field `engine::field` computes, its samples' stored records uploaded and drawn
 //! through the stain graph (`engine::contract::stain::view::StainView`) into the figure's rect at the placement the app
 //! gives, as the mock's canvas draws its stand-in. The canvas draws the latest payload set on it
-//! ([`RealCanvas::set_payload`]): `RealSide` plans the tiles each frame, asks its source for those it does not hold
-//! and sets the field they deliver, drawn nearest-sampled into the tile's rectangle of the figure
+//! ([`RealCanvas::set_payload`]): `RealSide` plans the quads each frame, asks its source for those it does not hold
+//! and sets the field they deliver, drawn nearest-sampled into the quad's rectangle of the figure
 //! ([`RealCanvas::set_placement`]), so a texel shows as a texel; nothing here decides when to recompute, and
 //! nothing does when the stain changes: an edit of the graph draws the same records another way. `field.wgsl` draws
 //! the outcome palette's image of a field with no stain, what the tests hold the outcome stain's picture to.
 
 pub mod hover;
 pub mod paced;
+pub mod quadtree;
 pub mod stain;
-pub mod tile;
 pub mod web;
 
 use std::collections::{BTreeMap, HashMap};
@@ -53,20 +53,20 @@ pub fn capture_view() -> (SimConfig, engine::contract::render_state::RenderState
 /// The samples across and up of the field the app shows.
 pub const FIELD_SIZE: [usize; 2] = [64, 64];
 
-/// The texel resolutions the tile's control offers, `N` across and up.
-pub const TILE_RESOLUTIONS: [usize; 5] = [16, 32, 64, 128, 256];
+/// The texel resolutions the quad's control offers, `N` across and up.
+pub const QUAD_RESOLUTIONS: [usize; 5] = [16, 32, 64, 128, 256];
 
-/// The tile's resolution the app starts on.
-pub const TILE_N: usize = 64;
+/// The quad's resolution the app starts on.
+pub const QUAD_N: usize = 64;
 
-/// `n` at the largest of [`TILE_RESOLUTIONS`] not above it whose field has at most `max` samples, the most a storage
+/// `n` at the largest of [`QUAD_RESOLUTIONS`] not above it whose field has at most `max` samples, the most a storage
 /// buffer holds ([`RealCanvas::max_samples`]): a field past it would be computed and not drawn. At least the smallest.
-pub fn tile_resolution(n: usize, max: usize) -> usize {
-    TILE_RESOLUTIONS
+pub fn quad_resolution(n: usize, max: usize) -> usize {
+    QUAD_RESOLUTIONS
         .into_iter()
         .rev()
         .find(|&r| r <= n && r.saturating_mul(r) <= max)
-        .unwrap_or(TILE_RESOLUTIONS[0])
+        .unwrap_or(QUAD_RESOLUTIONS[0])
 }
 
 /// How many samples of a field the widest of its record buffers holds within `binding` bytes, the device's
@@ -78,15 +78,15 @@ pub fn samples_held(binding: u64) -> usize {
     usize::try_from(binding).unwrap_or(usize::MAX) / widest
 }
 
-/// What a canvas opens on where nothing has been computed: the smallest tile's samples all at the default outcome. The
+/// What a canvas opens on where nothing has been computed: the smallest quad's samples all at the default outcome. The
 /// first frame after the device prompt's OK replaces it; computing it instead would start the compute before the OK.
 pub fn blank() -> Payload {
-    let n = TILE_RESOLUTIONS[0];
+    let n = QUAD_RESOLUTIONS[0];
     let field = Field {
         size: [n; 2],
         outcomes: vec![Default::default(); n * n],
     };
-    Payload::outcomes(field).expect("a blank field of the smallest tile is a valid payload")
+    Payload::outcomes(field).expect("a blank field of the smallest quad is a valid payload")
 }
 
 /// The field of `sim`'s chart over its window, `size` samples, through `backend`: the one call the GUI makes for it.
@@ -428,7 +428,7 @@ impl View {
 }
 
 /// The views of one target format, most recently drawn first. One per field size, as a view's size is fixed: the last
-/// two resolutions drawn each keep theirs, so a tile swapped back to a size already drawn only re-uploads its records
+/// two resolutions drawn each keep theirs, so a quad swapped back to a size already drawn only re-uploads its records
 /// and compiles nothing.
 struct Views {
     format: wgpu::TextureFormat,
@@ -569,7 +569,7 @@ impl RealCanvas {
         ];
         Some(crate::side::FigureScalars {
             id,
-            // Where the tile is on the figure is the side's to say.
+            // Where the quad is on the figure is the side's to say.
             rect: [0.0; 4],
             size: payload.field.size,
             names: vec![

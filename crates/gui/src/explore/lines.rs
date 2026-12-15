@@ -3,7 +3,7 @@
 //! a contour set is marching squares on its expression over the field's samples, in the style it names; the axes are
 //! ticks and labels round the figure ([`render::lines::axes`]).
 //!
-//! The ink reads the figure under a line from the tile's outcome colours, the one picture the CPU holds; a stain graph
+//! The ink reads the figure under a line from the quad's outcome colours, the one picture the CPU holds; a stain graph
 //! that colours the figure further is not read, so on one the ink follows the outcome palette. Nothing here touches
 //! the sim key: a line setting is display only.
 
@@ -334,7 +334,7 @@ pub(crate) fn extract_sets(sets: &[ContourSet], scalars: &FigureScalars) -> Vec<
         .collect()
 }
 
-/// The screen point of the field's sample position `p` (sample units, row 0 the bottom): the tile's rectangle in the
+/// The screen point of the field's sample position `p` (sample units, row 0 the bottom): the quad's rectangle in the
 /// figure's `(s, t)`, then the figure's span over `clip`.
 pub(crate) fn to_screen(p: Pt, scalars: &FigureScalars, clip: Rect, span: [f64; 4]) -> Pt {
     let [s0, t0, s1, t1] = scalars.rect;
@@ -349,7 +349,7 @@ pub(crate) fn to_screen(p: Pt, scalars: &FigureScalars, clip: Rect, span: [f64; 
     ]
 }
 
-/// The linear colour of the figure at the screen point `p`: the tile's outcome colour where the tile is, the canvas
+/// The linear colour of the figure at the screen point `p`: the quad's outcome colour where the quad is, the canvas
 /// background elsewhere. `span` is the field shown, `[s₀, t₀, s₁, t₁]`, over `clip`.
 pub fn ground_at(ground: &FigureGround, clip: Rect, span: [f64; 4], p: Pt) -> Linear {
     let fx = (p[0] - f64::from(clip.min.x)) / f64::from(clip.width());

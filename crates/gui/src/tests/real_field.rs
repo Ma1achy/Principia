@@ -1,6 +1,6 @@
-//! The real field in the window: the app on the real engine shows the field `engine::field` computes. The root tile of
+//! The real field in the window: the app on the real engine shows the field `engine::field` computes. The root quad of
 //! the start chart at N = 16 has the stored outcome histogram, and the mock's field swapped in for it does not, nor does
-//! the same tile offset by one texel; the
+//! the same quad offset by one texel; the
 //! real side's canvas draws each sample's swatch where its field point lies in the figure, the bottom row at the
 //! bottom. The capture shoots the origin slice of z_α × z_β, its field computed from that state. Each check also runs
 //! on an input it must reject (through `rejects`).
@@ -12,7 +12,7 @@ use engine::contract::interface::EngineInterface;
 use engine::contract::legend::SWATCHES;
 use engine::contract::sim_config::{SimConfig, Window};
 use engine::field::{Cpu, Field, FieldBackend, FieldError, Outcome};
-use engine::tile::Tile;
+use engine::quadtree::Quad;
 
 use super::support::rejects;
 use crate::app::App;
@@ -25,7 +25,7 @@ use crate::mock::field::MockField;
 use crate::real::{capture_view, compute, start, RealCanvas};
 use crate::side::{EngineSide, RealSide};
 
-/// The fixed frame: the root tile of the start chart, 16 × 16 texels.
+/// The fixed frame: the root quad of the start chart, 16 × 16 texels.
 const FRAME: [usize; 2] = [16, 16];
 
 /// The `state` codes (payload §2).
@@ -44,8 +44,8 @@ const COLLISION: u32 = 2;
 /// labelled by Fewbody's tidal test there, and read `bounded` (6 in all).
 const STORED: &[(u32, u32, usize)] = &[(ESCAPE, 3, 248), (BOUNDED, 0, 6), (COLLISION, 1, 2)];
 
-/// The fixed frame's outcomes, top row first, as [`outcome_map`] writes them. The histogram alone does not tell the tile
-/// from its neighbour one texel over: measured, the tile offset by one texel has the same histogram (the pattern
+/// The fixed frame's outcomes, top row first, as [`outcome_map`] writes them. The histogram alone does not tell the quad
+/// from its neighbour one texel over: measured, the quad offset by one texel has the same histogram (the pattern
 /// shifted a texel, the new column the old one's colour), so the position of each outcome is stored too.
 const STORED_MAP: &str = "dddddddd......dd
 dddddddddddddddd
@@ -107,8 +107,8 @@ fn outcome_map(field: &Field) -> String {
 #[test]
 fn the_real_frame_has_the_stored_histogram() {
     let (sim, _) = start();
-    let tile = Tile::root(FRAME[0]);
-    let field = compute(&Cpu, &tile.sim(&sim), tile.size()).expect("the real field");
+    let quad = Quad::root(FRAME[0]);
+    let field = compute(&Cpu, &quad.sim(&sim), quad.size()).expect("the real field");
     let map = outcome_map(&field);
     eprintln!(
         "the frame, top row first ('.' bounded, a digit a collision's pair, a letter an escape: a to c the \
@@ -117,12 +117,12 @@ fn the_real_frame_has_the_stored_histogram() {
     check_histogram(&field);
     let mock = compute(&MockField, &sim, FRAME).expect("the mock's field");
     rejects("the mock's field", || check_histogram(&mock));
-    // The same tile one texel to the right: a window shifted by a texel's width in the plane's frame.
-    let mut shifted = tile.sim(&sim);
+    // The same quad one texel to the right: a window shifted by a texel's width in the plane's frame.
+    let mut shifted = quad.sim(&sim);
     shifted.chart.window.centre[0] += 2.0 * shifted.chart.window.half[0] / FRAME[0] as f64;
-    let offset = compute(&Cpu, &shifted, tile.size()).expect("the offset field");
-    eprintln!("the tile offset by one texel:\n{}", outcome_map(&offset));
-    rejects("the tile offset by one texel", || check_histogram(&offset));
+    let offset = compute(&Cpu, &shifted, quad.size()).expect("the offset field");
+    eprintln!("the quad offset by one texel:\n{}", outcome_map(&offset));
+    rejects("the quad offset by one texel", || check_histogram(&offset));
 }
 
 /// Asserts that the horizon `t` is the kernel's default.
@@ -338,23 +338,23 @@ fn a_refused_horizon_is_shown_where_the_picture_would_be_and_the_app_runs_on() {
     });
 }
 
-// ── the tile on the screen ────────────────────────────────────────────────────────────────────────────────────────
+// ── the quad on the screen ────────────────────────────────────────────────────────────────────────────────────────
 
-/// The tile mappings' tests. Pass criteria, written before the runs:
+/// The quad mappings' tests. Pass criteria, written before the runs:
 ///
 /// - The screen's corners of the figure: in a 200 × 100 viewport with the figure at centre `(0.25, −0.125)`,
 ///   half `(0.5, 0.5)` (exact in f32), view `(0, 0)` is at pixel `(75, 81.25)` and `(1, 1)` at `(175, 31.25)`, rows from
 ///   the top.
 /// - Pixel ↔ view and texel ↔ pixel invert each other to within 1e-9 pixels on a grid, through a pan and a zoom of the
 ///   view, for every texel at N = 16; the first texel's centre is at pixel `(78.125, 79.6875)` under the identity map.
-/// - The placement the tile is drawn at puts the field's lower left corner where the chain puts the tile's lower left
+/// - The placement the quad is drawn at puts the field's lower left corner where the chain puts the quad's lower left
 ///   corner, to within 1e-6 in normalised device coordinates, and a pan moves it.
-mod tile_screen {
-    use engine::tile::{Tile, ViewMap};
+mod quad_screen {
+    use engine::quadtree::{Quad, ViewMap};
 
     use crate::layout::Placement;
-    use crate::real::tile::{
-        pixel_to_texel, pixel_to_view, texel_to_pixel, tile_placement, view_to_pixel,
+    use crate::real::quadtree::{
+        pixel_to_texel, pixel_to_view, quad_placement, texel_to_pixel, view_to_pixel,
     };
     use crate::tests::support::rejects;
 
@@ -409,12 +409,13 @@ mod tile_screen {
 
     /// The level follows the view's size on screen. Pass criteria, written before the run: the root as large as the figure (the
     /// start view) stays at level 0 whatever the figure's size, the band being 0.5 to 2.5 figures; a view of `[0, 0, 0.1, 0.5]` in a 1000 × 500 px figure shows
-    /// the root 10000 px across on its tighter axis (x), so its tile sizes at level 3, 1250 px in a band of 500 to 2500; a figure with no size
+    /// the root 10000 px across on its tighter axis (x), so its quad sizes at level 3, 1250 px in a band of 500 to 2500; a figure with no size
     /// keeps the level.
     fn check_level(root_px: &dyn Fn([f64; 4], [f64; 2]) -> f64) {
-        use crate::real::tile::tile_band;
-        let level =
-            |rect, px, before| engine::tile::level_for(root_px(rect, px), tile_band(px), before);
+        use crate::real::quadtree::quad_band;
+        let level = |rect, px, before| {
+            engine::quadtree::level_for(root_px(rect, px), quad_band(px), before)
+        };
         assert_eq!(level([0.0, 0.0, 1.0, 1.0], [1000.0, 1000.0], None), 0);
         assert_eq!(level([0.0, 0.0, 1.0, 1.0], [48.0, 32.0], None), 0);
         assert_eq!(level([0.0, 0.0, 0.1, 0.5], [1000.0, 500.0], None), 3);
@@ -423,7 +424,7 @@ mod tile_screen {
 
     #[test]
     fn the_level_is_chosen_from_the_view_on_screen() {
-        check_level(&crate::real::tile::root_px);
+        check_level(&crate::real::quadtree::root_px);
         rejects("the smaller axis's scale", || {
             check_level(&|r, px| {
                 let a = px[0] / (r[2] - r[0]);
@@ -433,11 +434,11 @@ mod tile_screen {
         });
     }
 
-    type ToTexel = dyn Fn([f64; 2], &ViewMap, &Tile) -> Option<[usize; 2]>;
+    type ToTexel = dyn Fn([f64; 2], &ViewMap, &Quad) -> Option<[usize; 2]>;
 
     fn check_texel_chain(to_texel: &ToTexel) {
-        let tile = Tile::root(16);
-        let first = texel_to_pixel([0, 0], VIEWPORT, FIGURE, &ViewMap::identity(), &tile);
+        let quad = Quad::root(16);
+        let first = texel_to_pixel([0, 0], VIEWPORT, FIGURE, &ViewMap::identity(), &quad);
         near(first, [78.125, 79.6875], 1e-9, "the first texel's centre");
         let maps = [
             ViewMap::identity(),
@@ -449,9 +450,9 @@ mod tile_screen {
         for map in &maps {
             for y in 0..16 {
                 for x in 0..16 {
-                    let px = texel_to_pixel([x, y], VIEWPORT, FIGURE, map, &tile);
+                    let px = texel_to_pixel([x, y], VIEWPORT, FIGURE, map, &quad);
                     assert_eq!(
-                        to_texel(px, map, &tile),
+                        to_texel(px, map, &quad),
                         Some([x, y]),
                         "texel ({x}, {y}) does not round trip through the screen"
                     );
@@ -470,14 +471,14 @@ mod tile_screen {
         });
     }
 
-    fn check_placement(place: &dyn Fn(Placement, &ViewMap, &Tile) -> Placement) {
-        let tile = Tile::root(16);
+    fn check_placement(place: &dyn Fn(Placement, &ViewMap, &Quad) -> Placement) {
+        let quad = Quad::root(16);
         let pan = ViewMap {
             origin: [0.25, -0.125],
             scale: [1.0, 1.0],
         };
         for map in [ViewMap::identity(), pan] {
-            let p = place(FIGURE, &map, &tile);
+            let p = place(FIGURE, &map, &quad);
             // The field's lower left corner is at `centre − half`; the chain's, the plane's `(0, 0)`.
             let want = view_to_pixel(map.plane_to_view([0.0, 0.0]), VIEWPORT, FIGURE);
             let ndc = [p.centre[0] - p.half[0], p.centre[1] - p.half[1]];
@@ -485,53 +486,53 @@ mod tile_screen {
                 (f64::from(ndc[0]) + 1.0) / 2.0 * VIEWPORT[0],
                 (1.0 - f64::from(ndc[1])) / 2.0 * VIEWPORT[1],
             ];
-            near(got, want, 1e-4, "the tile's lower left corner");
+            near(got, want, 1e-4, "the quad's lower left corner");
         }
     }
 
     #[test]
-    fn the_tile_is_placed_where_the_view_puts_it() {
-        check_placement(&tile_placement);
+    fn the_quad_is_placed_where_the_view_puts_it() {
+        check_placement(&quad_placement);
         rejects("a placement that ignores the view", || {
             check_placement(&|figure, _, _| figure)
         });
     }
 
-    /// The overlay's geometry. Pass criteria, written before the run: the tile's rectangle for view `[0, 0, 1, 1]` in a
+    /// The overlay's geometry. Pass criteria, written before the run: the quad's rectangle for view `[0, 0, 1, 1]` in a
     /// 200 × 100 window at `FIGURE` is x 75 to 175, y 31.25 to 81.25; a 320-point square of 32 texels at one pixel per
     /// point has 31 lines each way, one of 256 texels (1.25 px) has none; the address label names the level and the
-    /// cell; the cache label of a held tile names whether it was computed here or came from the cache, each state of
-    /// the overlay a label of its own, and a cell drawn from an ancestor says so; the summary names the tile count, the
-    /// texels of a tile and the cache.
+    /// cell; the cache label of a held quad names whether it was computed here or came from the cache, each state of
+    /// the overlay a label of its own, and a cell drawn from an ancestor says so; the summary names the quad count, the
+    /// texels of a quad and the cache.
     #[test]
-    fn the_tile_overlay_is_where_the_tile_is() {
-        use crate::explore::tile_overlay::{
+    fn the_quad_overlay_is_where_the_quad_is() {
+        use crate::explore::quad_overlay::{
             address_label, cache_label, grid_lines, rank_label, screen_rect, summary,
         };
-        use crate::side::{OverlayTile, TileOverlay, TileState};
+        use crate::side::{OverlayQuad, QuadOverlay, QuadStatus};
         use eframe::egui::{pos2, Rect};
-        use engine::tile::state::QuadState;
-        use engine::tile::QuadAddress;
-        let tile = |state, quad, stale_from| OverlayTile {
+        use engine::quadtree::state::QuadState;
+        use engine::quadtree::QuadAddress;
+        let quad = |state, quad_state, stale_from| OverlayQuad {
             rect: [0.0, 0.0, 1.0, 1.0],
             address: QuadAddress::root(),
             state,
-            quad,
+            quad_state,
             stale_from,
         };
-        let overlay = |n, state, quad| TileOverlay {
-            tiles: vec![tile(state, quad, None)],
+        let overlay = |n, state, quad_state| QuadOverlay {
+            quads: vec![quad(state, quad_state, None)],
             level: 0,
             n,
             cache: Default::default(),
-            device: engine::tile::device::Device::Cpu,
+            device: engine::quadtree::device::Device::Cpu,
         };
         let window = Rect::from_min_max(pos2(0.0, 0.0), pos2(200.0, 100.0));
         let r = screen_rect([0.0, 0.0, 1.0, 1.0], window, FIGURE);
         assert_eq!(
             [r.min.x, r.min.y, r.max.x, r.max.y],
             [75.0, 31.25, 175.0, 81.25],
-            "the tile's rectangle on screen"
+            "the quad's rectangle on screen"
         );
         let square = Rect::from_min_size(pos2(10.0, 10.0), eframe::egui::vec2(320.0, 320.0));
         let lines = |n| {
@@ -541,26 +542,26 @@ mod tile_screen {
         assert_eq!(lines(32), (31, 31), "the grid of 32 texels");
         assert_eq!(lines(256), (0, 0), "no grid under six pixels a texel");
         let states = [
-            (TileState::Computed, QuadState::Held),
-            (TileState::FromCache, QuadState::Held),
-            (TileState::Computing, QuadState::InFlight),
-            (TileState::Queued, QuadState::Queued),
-            (TileState::Failed, QuadState::Failed),
+            (QuadStatus::Computed, QuadState::Held),
+            (QuadStatus::FromCache, QuadState::Held),
+            (QuadStatus::Computing, QuadState::InFlight),
+            (QuadStatus::Queued, QuadState::Queued),
+            (QuadStatus::Failed, QuadState::Failed),
         ];
         let names: std::collections::HashSet<_> = states
-            .map(|(s, q)| cache_label(&tile(s, q, None)))
+            .map(|(s, q)| cache_label(&quad(s, q, None)))
             .into_iter()
             .collect();
         assert_eq!(names.len(), states.len(), "two states share a label");
         assert_eq!(address_label(QuadAddress::root()), "L0 · 0/0");
         assert_eq!(rank_label(0), "#1");
         assert_eq!(
-            cache_label(&tile(TileState::FromCache, QuadState::Held, None)),
+            cache_label(&quad(QuadStatus::FromCache, QuadState::Held, None)),
             "held · from cache"
         );
         assert_eq!(
-            cache_label(&tile(
-                TileState::Queued,
+            cache_label(&quad(
+                QuadStatus::Queued,
                 QuadState::Queued,
                 Some(QuadAddress {
                     level: -1,
@@ -571,13 +572,13 @@ mod tile_screen {
             "queued · stale draw from L-1"
         );
         assert!(summary(
-            &overlay(32, TileState::Computed, QuadState::Held),
+            &overlay(32, QuadStatus::Computed, QuadState::Held),
             10.0,
             1.0
         )
-        .starts_with("1 tiles of 32×32 texels · level 0 · 10.0 px/texel"));
+        .starts_with("1 quads of 32×32 texels · level 0 · 10.0 px/texel"));
         assert!(summary(
-            &overlay(32, TileState::Computed, QuadState::Held),
+            &overlay(32, QuadStatus::Computed, QuadState::Held),
             10.0,
             1.0
         )
@@ -587,44 +588,44 @@ mod tile_screen {
         });
         rejects("a label of the wrong state", || {
             assert_eq!(
-                cache_label(&tile(TileState::Computed, QuadState::Held, None)),
+                cache_label(&quad(QuadStatus::Computed, QuadState::Held, None)),
                 "held · from cache"
             )
         });
     }
 }
 
-/// The tile lines are the line engine's, a toggle each. Pass criteria, written before the run: over two tiles of 8 texels
+/// The quad lines are the line engine's, a toggle each. Pass criteria, written before the run: over two quads of 8 texels
 /// in a 400 × 200 window (the second half off the figure, the first held, the second queued and drawn stale), a queue
-/// of one tile to compute (the second) and one cancelled (the first):
-/// - tile bounds alone gives one closed, unlabelled border for each tile (2);
-/// - the texel grid alone gives the texel lines inside the figure (14 in the first tile, 7 + 7 of the second's that
+/// of one quad to compute (the second) and one cancelled (the first):
+/// - quad lines alone gives one closed, unlabelled border for each quad (2);
+/// - the texel grid alone gives the texel lines inside the figure (14 in the first quad, 7 + 7 of the second's that
 ///   are on the figure), none labelled;
-/// - tile labels alone gives one labelled mark for each tile (2), reading its level and address;
-/// - queue ranks alone gives one mark for the one tile to compute, reading `#1`;
-/// - cancelled tiles alone gives one closed border, reading its address and `cancelled`;
-/// - cache state alone gives one labelled mark for each tile (2), reading its state;
+/// - quad labels alone gives one labelled mark for each quad (2), reading its level and address;
+/// - queue ranks alone gives one mark for the one quad to compute, reading `#1`;
+/// - cancelled quads alone gives one closed border, reading its address and `cancelled`;
+/// - cache state alone gives one labelled mark for each quad (2), reading its state;
 /// - no two toggles give a line in common, all on gives exactly the lines of the six together, and none on gives none;
-/// - with no tile data there are no lines, with tile data but the toggle off there are none, and the lines go through
+/// - with no quad data there are no lines, with quad data but the toggle off there are none, and the lines go through
 ///   the engine's `build` to a mesh and labels; the part drawn by egui (the summary readout) puts no stroked line or
 ///   rectangle on the screen.
 ///
 /// Each check also runs on an input it must reject: a toggle that shows another toggle's lines.
-mod tile_lines {
+mod quad_lines {
     use super::rejects;
-    use crate::explore::tile_overlay::{
+    use crate::explore::quad_overlay::{
         address_label, cache_label, grid_lines, paint_summary, rank_label, requests, screen_rect,
         Frame,
     };
     use crate::layout::Placement;
-    use crate::side::{OverlayTile, TileOverlay, TileQueue, TileState};
+    use crate::side::{OverlayQuad, QuadOverlay, QuadQueue, QuadStatus};
     use eframe::egui::{self, pos2, Rect, Shape};
     use engine::contract::render_state::Overlays;
+    use engine::quadtree::state::QuadState;
+    use engine::quadtree::QuadAddress;
     use engine::render::lines::draw::{build, Request};
     use engine::render::lines::ink::Func;
     use engine::render::lines::model::Library;
-    use engine::tile::state::QuadState;
-    use engine::tile::QuadAddress;
 
     const FIGURE: Placement = Placement {
         centre: [0.0, 0.0],
@@ -637,21 +638,21 @@ mod tile_lines {
 
     const RECTS: [[f64; 4]; 2] = [[0.0, 0.0, 1.0, 1.0], [-1.0, 0.0, 0.0, 1.0]];
 
-    fn overlay() -> TileOverlay {
-        let tile = |rect, i, state, quad, stale_from| OverlayTile {
+    fn overlay() -> QuadOverlay {
+        let quad = |rect, i, state, quad_state, stale_from| OverlayQuad {
             rect,
             address: address(i),
             state,
-            quad,
+            quad_state,
             stale_from,
         };
-        TileOverlay {
-            tiles: vec![
-                tile(RECTS[0], 0, TileState::Computed, QuadState::Held, None),
-                tile(
+        QuadOverlay {
+            quads: vec![
+                quad(RECTS[0], 0, QuadStatus::Computed, QuadState::Held, None),
+                quad(
                     RECTS[1],
                     -1,
-                    TileState::Queued,
+                    QuadStatus::Queued,
                     QuadState::Queued,
                     Some(QuadAddress {
                         level: -1,
@@ -663,12 +664,12 @@ mod tile_lines {
             level: 0,
             n: 8,
             cache: Default::default(),
-            device: engine::tile::device::Device::Cpu,
+            device: engine::quadtree::device::Device::Cpu,
         }
     }
 
-    fn queue() -> TileQueue {
-        TileQueue {
+    fn queue() -> QuadQueue {
+        QuadQueue {
             ranked: vec![(address(-1), RECTS[1])],
             cancelled: vec![(address(0), RECTS[0])],
             in_flight: 0,
@@ -686,7 +687,7 @@ mod tile_lines {
         o
     }
 
-    /// The lines for `overlays` over the two tiles and the queue.
+    /// The lines for `overlays` over the two quads and the queue.
     fn lines(overlays: &Overlays) -> Vec<Request> {
         let library = Library::default();
         requests(
@@ -729,7 +730,7 @@ mod tile_lines {
     fn check_toggles(lines_of: &dyn Fn(&Overlays) -> Vec<Request>) {
         let counts = [2, inside(RECTS[0]) + inside(RECTS[1]), 2, 1, 1, 2];
         assert_eq!(inside(RECTS[0]), 14, "7 texel lines each way");
-        // The menu's order: tile bounds, texel grid, tile labels, queue ranks, cancelled tiles, cache state.
+        // The menu's order: quad lines, texel grid, quad labels, queue ranks, cancelled quads, cache state.
         let mut seen: Vec<Print> = Vec::new();
         for (i, want) in counts.into_iter().enumerate() {
             let got = lines_of(&only(i));
@@ -756,13 +757,13 @@ mod tile_lines {
     }
 
     #[test]
-    fn each_tile_toggle_gives_its_own_lines_and_no_other() {
+    fn each_quad_toggle_gives_its_own_lines_and_no_other() {
         check_toggles(&lines);
-        // Tile bounds that also draws the labels: the labels are another toggle's.
-        rejects("tile bounds drawing the labels", || {
+        // Quad lines that also draws the labels: the labels are another toggle's.
+        rejects("quad lines drawing the labels", || {
             check_toggles(&|o| {
                 lines(&Overlays {
-                    tile_labels: o.tile_labels || o.tile_bounds,
+                    quad_labels: o.quad_labels || o.quad_lines,
                     ..o.clone()
                 })
             })
@@ -779,7 +780,7 @@ mod tile_lines {
     }
 
     #[test]
-    fn no_tile_data_is_no_tile_lines() {
+    fn no_quad_data_is_no_quad_lines() {
         let library = Library::default();
         let frame = Frame {
             library: &library,
@@ -794,14 +795,14 @@ mod tile_lines {
         }
         assert!(requests(&all, None, None, &frame).is_empty());
         assert!(!requests(&all, Some(&overlay()), None, &frame).is_empty());
-        rejects("lines with no tile data", || {
+        rejects("lines with no quad data", || {
             assert!(!requests(&all, None, None, &frame).is_empty())
         });
     }
 
     fn check_through_the_engine(overlays: &Overlays) {
         let reqs = lines(overlays);
-        assert!(!reqs.is_empty(), "no tile lines for the engine");
+        assert!(!reqs.is_empty(), "no quad lines for the engine");
         let measure = |t: &str, size: f64| [t.chars().count() as f64 * size * 0.6, size * 1.2];
         let drawing = build(&reqs, &Func(|_| [0.1; 3]), &measure);
         assert!(!drawing.items.is_empty(), "the engine drew no mesh");
@@ -811,9 +812,9 @@ mod tile_lines {
             .map(|t| t.placed.text.as_str())
             .collect();
         let mut want = Vec::new();
-        for tile in &overlay().tiles {
-            want.push(address_label(tile.address));
-            want.push(cache_label(tile));
+        for quad in &overlay().quads {
+            want.push(address_label(quad.address));
+            want.push(cache_label(quad));
         }
         want.push(rank_label(0));
         want.push(format!("{} · cancelled", address(0)));
@@ -823,7 +824,7 @@ mod tile_lines {
     }
 
     #[test]
-    fn the_tile_lines_are_drawn_by_the_line_engine() {
+    fn the_quad_lines_are_drawn_by_the_line_engine() {
         let mut all = Overlays::default();
         for i in 0..6 {
             *crate::explore::overlays_menu::flag(&mut all, i) = true;
@@ -865,11 +866,11 @@ mod tile_lines {
                 );
             }
         });
-        assert_eq!(n, 0, "egui drew {n} stroked shapes of the tile overlay");
+        assert_eq!(n, 0, "egui drew {n} stroked shapes of the quad overlay");
     }
 
     #[test]
-    fn egui_draws_no_tile_line() {
+    fn egui_draws_no_quad_line() {
         check_egui_draws_no_line(false);
         rejects("a border drawn by egui", || check_egui_draws_no_line(true));
     }
@@ -878,8 +879,8 @@ mod tile_lines {
 /// The chart grid's geometry and ground. Pass criteria, written before the run: axes `−0.25 … 0.25` over a 500 × 300
 /// point figure get the mock-up's step of 0.1, so five lines each way at x = 50, 150, 250, 350, 450 and y = 270, 210,
 /// 150, 90, 30 (the vertical axis grows upward), none labelled (values are on the axes); a window ten units wide steps
-/// up to 0.5 so the lines stay at least 12 points apart; the ground under a point is the tile's sample in the tile
-/// (rows from the top, `t` up), a transparent sample or a point past the tile the background.
+/// up to 0.5 so the lines stay at least 12 points apart; the ground under a point is the quad's sample in the quad
+/// (rows from the top, `t` up), a transparent sample or a point past the quad the background.
 mod grid {
     use super::rejects;
     use crate::explore::axis_labels::Axis;
@@ -1000,11 +1001,11 @@ mod grid {
         assert_eq!(at(&g, [0.7, 0.7]), [0, 255, 0], "top right");
         assert_eq!(at(&g, [0.3, 0.3]), [0, 0, 255], "bottom left");
         assert_eq!(at(&g, [0.7, 0.3]), [1, 2, 3], "a transparent sample");
-        assert_eq!(at(&g, [0.1, 0.1]), [1, 2, 3], "past the tile");
+        assert_eq!(at(&g, [0.1, 0.1]), [1, 2, 3], "past the quad");
     }
 
     #[test]
-    fn the_ground_is_the_tiles_sample_where_the_tile_is() {
+    fn the_ground_is_the_quads_sample_where_the_quad_is() {
         check_ground(&|g, v| g.at(v));
         rejects("a lookup with rows from the bottom", || {
             check_ground(&|g, v| g.at([v[0], 1.0 - v[1]]))
@@ -1014,7 +1015,7 @@ mod grid {
 
 /// The contour sets over the field. Pass criteria, written before the run: on a 5 × 4 field whose `E` is the sample's
 /// column, the level 1.5 is one vertical line at sample position x = 1.5, which a 500 × 400 point figure showing the
-/// tile's whole rectangle draws at x = 200 (the samples are cells: the centre of column 0 is a tenth of the width in)
+/// quad's whole rectangle draws at x = 200 (the samples are cells: the centre of column 0 is a tenth of the width in)
 /// and, from the bottom row, at y = 350; a hidden set and a set whose expression names nothing draw no line; the
 /// all-lines entry shows or hides every line, and its count is the sets shown, the grid and the axes.
 mod contours {
@@ -1109,7 +1110,7 @@ mod contours {
 // the cursor at a figure point (a no-history hover edit), the frames run until the trace is in:
 //
 // - The cursor's texel is the one the engine samples there: the view point (s, t) over texel (⌊16s⌋, ⌊16t⌋), `t` up,
-//   whose trace starts from that texel's chart point (`Quad::uv`) bit for bit. Control: the texel mirrored in `t`.
+//   whose trace starts from that texel's chart point (`first_slice::Quad::uv`) bit for bit. Control: the texel mirrored in `t`.
 // - The trace's end state is the field's outcome for that texel, and the path ends where the outcome says: a
 //   collision's march stops before the horizon, a bounded one's runs to it. Control: the neighbouring texel's outcome.
 // - Moving the cursor to another texel leaves no path of the old one: every path drawn is of the texel under the
@@ -1119,7 +1120,7 @@ mod contours {
 
 use engine::contract::display;
 use engine::contract::set_field::{Edit, RenderField, SetField};
-use engine::first_slice::Quad;
+use engine::first_slice::Quad as SliceQuad;
 use engine::hover::{trace, HoverKey};
 
 use crate::real::hover::{HoverTracer, DWELL_FRAMES};
@@ -1133,11 +1134,11 @@ fn centre(x: usize, y: usize) -> [f64; 2] {
 /// The real side drawing the stored frame of the start view, canvas-less: the hover reads the field and the sim key.
 fn hover_side() -> (RealSide, Field, SimConfig) {
     let (sim, render) = start();
-    let tile = Tile::root(FRAME[0]);
-    let tile_sim = tile.sim(&sim);
-    let field = compute(&Cpu, &tile_sim, tile.size()).expect("the real field");
-    let side = RealSide::new(sim, render).drawing(tile_sim.clone(), field.clone());
-    (side, field, tile_sim)
+    let quad = Quad::root(FRAME[0]);
+    let quad_sim = quad.sim(&sim);
+    let field = compute(&Cpu, &quad_sim, quad.size()).expect("the real field");
+    let side = RealSide::new(sim, render).drawing(quad_sim.clone(), field.clone());
+    (side, field, quad_sim)
 }
 
 fn hover_at(side: &mut RealSide, at: Option<[f64; 2]>) {
@@ -1178,38 +1179,38 @@ fn delivered_texel(side: &RealSide) -> [usize; 2] {
         .expect("a trace")
 }
 
-/// The texel under the cursor is the engine's: the trace starts from `Quad::uv` of `want`.
-fn check_texel(side: &RealSide, tile_sim: &SimConfig, want: [usize; 2]) {
+/// The texel under the cursor is the engine's: the trace starts from `first_slice::Quad::uv` of `want`.
+fn check_texel(side: &RealSide, quad_sim: &SimConfig, want: [usize; 2]) {
     let d = side.hover_trace().expect("a trace");
     let t = d.result.as_ref().expect("a trace, not a refusal");
-    let quad = Quad {
-        chart: engine::field::latent(tile_sim),
-        window: tile_sim.chart.window,
+    let slice = SliceQuad {
+        chart: engine::field::latent(quad_sim),
+        window: quad_sim.chart.window,
         size: FRAME,
     };
-    let uv = quad.uv(want[1] * FRAME[0] + want[0]);
+    let uv = slice.uv(want[1] * FRAME[0] + want[0]);
     assert_eq!(t.texel, want, "the cursor is over another texel");
     assert_eq!(t.uv, uv, "the trace starts at another chart point");
 }
 
 #[test]
 fn real_hover_traces_the_texel_under_the_cursor() {
-    let (mut side, _, tile_sim) = hover_side();
+    let (mut side, _, quad_sim) = hover_side();
     // The collision of pair 1 at texel (12, 13): [`STORED_MAP`]'s '1' on its row 2.
     hover_at(&mut side, Some(centre(12, 13)));
     let _ = whole(&mut side);
-    check_texel(&side, &tile_sim, [12, 13]);
+    check_texel(&side, &quad_sim, [12, 13]);
     rejects("the texel mirrored in t", || {
-        check_texel(&side, &tile_sim, [12, 2]);
+        check_texel(&side, &quad_sim, [12, 2]);
     });
 }
 
-/// Pass criteria, written before the run. The real side follows the CPU field over a canvas, panned half a tile so the
-/// picture is two tiles; the cursor is at view point (0.9, 0.5), in the right-hand one (the overlay's rectangles say
-/// which). The trace is of that tile's texel: its key is the tile's own sim key (`Tile::sim` of the anchor), its texel
-/// `⌊N·(s − s₀)/(s₁ − s₀)⌋` across and likewise up in that tile's rectangle, its chart point `Quad::uv` of the tile's
-/// window bit for bit, and its first vertex on that chart point to 1e-9. Control: the other tile claimed to hold it.
-fn check_hover_reads_the_tile_under_the_cursor(claim_other_tile: bool) {
+/// Pass criteria, written before the run. The real side follows the CPU field over a canvas, panned half a quad so the
+/// picture is two quads; the cursor is at view point (0.9, 0.5), in the right-hand one (the overlay's rectangles say
+/// which). The trace is of that quad's texel: its key is the quad's own sim key (`Quad::sim` of the anchor), its texel
+/// `⌊N·(s − s₀)/(s₁ − s₀)⌋` across and likewise up in that quad's rectangle, its chart point `first_slice::Quad::uv` of the quad's
+/// window bit for bit, and its first vertex on that chart point to 1e-9. Control: the other quad claimed to hold it.
+fn check_hover_reads_the_quad_under_the_cursor(claim_other_quad: bool) {
     let (mut sim, render) = start();
     sim.horizon.t = 4.0;
     let canvas = Arc::new(
@@ -1220,8 +1221,8 @@ fn check_hover_reads_the_tile_under_the_cursor(claim_other_tile: bool) {
         .expect("a GPU adapter for the real canvas"),
     );
     let mut side = RealSide::with_canvas(sim, render, canvas)
-        .following(engine::tile::march::Threaded::new(Arc::new(Cpu)));
-    side.set_tile_resolution(16);
+        .following(engine::quadtree::march::Threaded::new(Arc::new(Cpu)));
+    side.set_quad_resolution(16);
     side.figure_view(crate::side::FigureView {
         size: [48, 32],
         placement: crate::layout::Placement {
@@ -1254,41 +1255,41 @@ fn check_hover_reads_the_tile_under_the_cursor(claim_other_tile: bool) {
         no_history: false,
     });
     settle(&mut side);
-    let overlay = side.tile_overlay().expect("the grid's overlay");
-    assert_eq!(overlay.tiles.len(), 2, "two tiles after the half-tile pan");
+    let overlay = side.quad_overlay().expect("the grid's overlay");
+    assert_eq!(overlay.quads.len(), 2, "two quads after the half-quad pan");
     let at = [0.9, 0.5];
     let holds = |r: &[f64; 4]| r[0] <= at[0] && at[0] < r[2] && r[1] <= at[1] && at[1] < r[3];
-    let (held, other): (Vec<&crate::side::OverlayTile>, Vec<_>) =
-        overlay.tiles.iter().partition(|t| holds(&t.rect));
+    let (held, other): (Vec<&crate::side::OverlayQuad>, Vec<_>) =
+        overlay.quads.iter().partition(|t| holds(&t.rect));
     assert_eq!(
         (held.len(), other.len()),
         (1, 1),
-        "one tile holds the cursor"
+        "one quad holds the cursor"
     );
-    let tile = if claim_other_tile { other[0] } else { held[0] };
+    let quad = if claim_other_quad { other[0] } else { held[0] };
     hover_at(&mut side, Some(at));
     let _ = whole(&mut side);
     let d = side.hover_trace().expect("a trace");
     let t = d.result.as_ref().expect("a trace, not a refusal");
     let n = 16.0;
-    let [s0, t0, s1, t1] = tile.rect;
+    let [s0, t0, s1, t1] = quad.rect;
     let texel = [
         (n * (at[0] - s0) / (s1 - s0)).floor() as usize,
         (n * (at[1] - t0) / (t1 - t0)).floor() as usize,
     ];
-    let cell = Tile {
-        address: tile.address,
+    let cell = Quad {
+        address: quad.address,
         n: 16,
     };
     let cell_sim = cell.sim(&anchor);
-    assert!(d.key.sim == cell_sim, "the trace is of another tile");
+    assert!(d.key.sim == cell_sim, "the trace is of another quad");
     assert_eq!(t.texel, texel, "the cursor is over another texel");
-    let quad = Quad {
+    let slice = SliceQuad {
         chart: engine::field::latent(&cell_sim),
         window: cell_sim.chart.window,
         size: [16, 16],
     };
-    let uv = quad.uv(texel[1] * 16 + texel[0]);
+    let uv = slice.uv(texel[1] * 16 + texel[0]);
     assert_eq!(t.uv, uv, "the trace starts at another chart point");
     let first = t.points[0].expect("a first vertex");
     assert!(
@@ -1298,10 +1299,10 @@ fn check_hover_reads_the_tile_under_the_cursor(claim_other_tile: bool) {
 }
 
 #[test]
-fn real_hover_reads_the_texel_from_the_grid_tile_that_holds_it() {
-    check_hover_reads_the_tile_under_the_cursor(false);
-    rejects("the other tile as the one holding the cursor", || {
-        check_hover_reads_the_tile_under_the_cursor(true);
+fn real_hover_reads_the_texel_from_the_grid_quad_that_holds_it() {
+    check_hover_reads_the_quad_under_the_cursor(false);
+    rejects("the other quad as the one holding the cursor", || {
+        check_hover_reads_the_quad_under_the_cursor(true);
     });
 }
 
@@ -1410,11 +1411,11 @@ fn real_hover_off_the_figure_has_no_path_and_the_label_is_the_outcome() {
 #[test]
 fn real_hover_inline_tracer_is_the_workers() {
     // A bounded texel (row 0, column 10): its march runs the whole horizon, so the moving budget cuts it.
-    let (_, _, tile_sim) = hover_side();
+    let (_, _, quad_sim) = hover_side();
     let key = HoverKey {
         gap: 0.002,
         view: [-0.5, -0.5, 1.5, 1.5],
-        sim: tile_sim,
+        sim: quad_sim,
         size: FRAME,
         texel: [10, 15],
         budget: None,

@@ -395,7 +395,7 @@ fn mock_layout_reframe_a_plane_unit_is_as_long_across_as_up_in_every_window_shap
             ppp,
             &format!("{name}, the field"),
         );
-        // The tile grid and its overlays read the placement in the window's viewport.
+        // The quad grid and its overlays read the placement in the window's viewport.
         let placement = layout.placement();
         let viewport = [
             f64::from(layout.window.width()),
@@ -403,7 +403,7 @@ fn mock_layout_reframe_a_plane_unit_is_as_long_across_as_up_in_every_window_shap
         ];
         let in_placement = |z: &engine::contract::sim_config::Latent| {
             let (s, t) = chart_coords(plane, z).expect("a plane");
-            let p = crate::real::tile::view_to_pixel([s, t], viewport, placement);
+            let p = crate::real::quadtree::view_to_pixel([s, t], viewport, placement);
             pos2(p[0] as f32, p[1] as f32)
         };
         check_unit_square(plane, &in_placement, ppp, &format!("{name}, the placement"));

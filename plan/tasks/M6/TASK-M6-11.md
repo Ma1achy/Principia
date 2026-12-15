@@ -1,4 +1,4 @@
-# TASK-M6-11 — Tile priority: P_tile, the pointer-centred P_focus, quad-relative relevance and baseline-first
+# TASK-M6-11 — Quad priority: P_quad, the pointer-centred P_focus, quad-relative relevance and baseline-first
 
 - **Milestone:** M6
 - **Depends on:** TASK-M6-02, TASK-M5-13, TASK-M5-24
@@ -7,7 +7,7 @@
 - **Size:** ~470 lines
 
 ## Goal
-The camera is wired into scheduler priority: `P_tile = w_v·P_visible + w_z·P_zoom + w_c·P_complexity + w_f·P_focus` at defaults 10/2/3/1, weights exposed in research mode; `P_focus` is centred on the pointer while it is in view and on the viewport centre otherwise; relevance terms are computed relative to the camera or quad centre with centre-plus-half-width, not global UV. No refinement job dispatches while the baseline cover is missing. The task writes the reconciled priority rule (Part 6 vs policy §0.1) and `P_focus`'s decay law into scheduler_contract Part 6.
+The camera is wired into scheduler priority: `P_quad = w_v·P_visible + w_z·P_zoom + w_c·P_complexity + w_f·P_focus` at defaults 10/2/3/1, weights exposed in research mode; `P_focus` is centred on the pointer while it is in view and on the viewport centre otherwise; relevance terms are computed relative to the camera or quad centre with centre-plus-half-width, not global UV. No refinement job dispatches while the baseline cover is missing. The task writes the reconciled priority rule (Part 6 vs policy §0.1) and `P_focus`'s decay law into scheduler_contract Part 6.
 
 ## References
 - `docs/contracts/principia_caching_contract.md` § "Part 4 — Baseline-first: an absolute tier, not a priority weight"
@@ -19,8 +19,8 @@ The camera is wired into scheduler priority: `P_tile = w_v·P_visible + w_z·P_z
 - `docs/design/principia_dd_refinement_policy.md` § "0.1 In view, the camera decides depth and the criterion decides ORDER"
 
 ## Deliverables
-- Doc change: `docs/contracts/principia_scheduler_contract.md` § "Part 6 — The settled policy" — the reconciled off-screen rule and how order in view enters `P_tile`; `P_focus`'s decay law, any constant it introduces raised as a calibration.
-- `crates/engine/src/sched/priority.rs`: `P_tile`, the four terms, weights in a research-mode settings struct.
+- Doc change: `docs/contracts/principia_scheduler_contract.md` § "Part 6 — The settled policy" — the reconciled off-screen rule and how order in view enters `P_quad`; `P_focus`'s decay law, any constant it introduces raised as a calibration.
+- `crates/engine/src/sched/priority.rs`: `P_quad`, the four terms, weights in a research-mode settings struct.
 - Baseline-first gate in the dispatcher: refinement jobs held until the baseline cover is complete.
 - `cargo xtask gate relevance-deep` (depth ≥ 40, f64 reference ordering).
 - Doc change: `docs/contracts/principia_scheduler_contract.md` § "Part 6 — The settled policy" — `P_visible`'s formula over a quad's visible part.
@@ -28,11 +28,11 @@ The camera is wired into scheduler priority: `P_tile = w_v·P_visible + w_z·P_z
 
 ## Acceptance tests
 - `cargo test -p engine baseline_first_nav` (proptest) — random navigations: assert no refinement dispatch precedes baseline completion.
-- `cargo test -p engine p_tile_defaults` — priority of fixture quads matches the formula at default weights; the research-mode settings expose all four weights.
+- `cargo test -p engine p_quad_defaults` — priority of fixture quads matches the formula at default weights; the research-mode settings expose all four weights.
 - `cargo test -p engine p_focus_pointer` — with pointer in view, the quad under the pointer gets maximal P_focus; with pointer out of view, the centre quad does.
 - `cargo xtask gate relevance-deep` — at depth ≥ 40 (where the global-UV defect shows), P_visible and P_focus match an f64 reference ordering of quads exactly.
 - `cargo test -p engine pan_changes_priority` — Pan sequence regression: the quadtree/priority order changes with the camera (a byte-identical tree at every pan step fails, cf. philosophy §4.4).
-- Review checklist (physics) — Part 6 and policy §0.1 no longer disagree about off-screen quads; the doc says how order in view enters P_tile; the doc change is merged with the physics reviewer's approval.
+- Review checklist (physics) — Part 6 and policy §0.1 no longer disagree about off-screen quads; the doc says how order in view enters P_quad; the doc change is merged with the physics reviewer's approval.
 - Review checklist (physics) — the doc states the decay law; any constant it introduces is recorded as a calibration; the doc change is merged with the physics reviewer's approval.
 - Proposal: the P_focus decay constants with scripted-hover evidence; the human confirms them at the M6 gate.
 - `cargo test -p engine frontier_cross_check` — on a scripted camera path the incremental frontier matches the from-scratch rebuild at every cross-check; a stale priority injected into the incremental frontier makes the cross-check fail; the from-scratch path is kept and callable.

@@ -1,31 +1,31 @@
-//! The real side keys its tiles on the device its source computes on, and the tile bounds overlay names it. gui's tests
+//! The real side keys its quads on the device its source computes on, and the quad lines overlay names it. gui's tests
 //! have no route to `negative_control!` (`support`'s note), so the check also runs on an input it must reject, through
 //! `rejects`.
 //!
-//! Pass criteria, written before the run: a side following a source that reports a GPU device holds, once its tiles are
-//! in, at least one tile, and every tile it holds is keyed on exactly that device; the overlay's device is that device
+//! Pass criteria, written before the run: a side following a source that reports a GPU device holds, once its quads are
+//! in, at least one quad, and every quad it holds is keyed on exactly that device; the overlay's device is that device
 //! and its summary line ends with `keyed on <the device>`. Control: the same check expecting the CPU fails.
 
 use std::sync::Arc;
 
 use engine::contract::fast_math::FastMath;
 use engine::field::Field;
-use engine::tile::cache::Source;
-use engine::tile::device::{Device, Gpu, ModuleHash};
-use engine::tile::planner::{Delivery, JobId, Request, StandIn, TileSource};
+use engine::quadtree::cache::Source;
+use engine::quadtree::device::{Device, Gpu, ModuleHash};
+use engine::quadtree::planner::{Delivery, JobId, QuadSource, Request, StandIn};
 
 use super::support::rejects;
 use crate::layout::Placement;
 use crate::real::{start, RealCanvas};
 use crate::side::{EngineSide, FigureView, RealSide};
 
-/// The stand-in's tiles, reported as computed on `device`: the side keys them as real tiles of that device.
+/// The stand-in's quads, reported as computed on `device`: the side keys them as real quads of that device.
 struct OnDevice {
     inner: StandIn,
     device: Device,
 }
 
-impl TileSource for OnDevice {
+impl QuadSource for OnDevice {
     fn submit(&mut self, request: &Request) -> JobId {
         self.inner.submit(request)
     }
@@ -52,7 +52,7 @@ fn gpu() -> Device {
     )
 }
 
-/// The side following `device`'s source, its tiles all in.
+/// The side following `device`'s source, its quads all in.
 fn settled_side(device: Device) -> RealSide {
     let (sim, render) = start();
     let canvas = Arc::new(
@@ -66,7 +66,7 @@ fn settled_side(device: Device) -> RealSide {
         inner: StandIn::new(0, 1),
         device,
     });
-    side.set_tile_resolution(4);
+    side.set_quad_resolution(4);
     side.figure_view(FigureView {
         size: [48, 32],
         placement: Placement {
@@ -87,17 +87,17 @@ fn settled_side(device: Device) -> RealSide {
 
 fn check_keyed_on(side: &RealSide, expected: &Device) {
     let held = side.cache_sources();
-    assert!(!held.is_empty(), "no tile held");
+    assert!(!held.is_empty(), "no quad held");
     for source in &held {
         assert_eq!(
             *source,
             Source::Real(expected.clone()),
-            "a tile keyed on another device"
+            "a quad keyed on another device"
         );
     }
-    let overlay = side.tile_overlay().expect("an overlay");
+    let overlay = side.quad_overlay().expect("an overlay");
     assert_eq!(overlay.device, *expected, "the overlay's device");
-    let summary = crate::explore::tile_overlay::summary(&overlay, 10.0, 1.0);
+    let summary = crate::explore::quad_overlay::summary(&overlay, 10.0, 1.0);
     assert!(
         summary.ends_with(&format!("keyed on {expected}")),
         "the summary {summary:?}"
@@ -105,7 +105,7 @@ fn check_keyed_on(side: &RealSide, expected: &Device) {
 }
 
 #[test]
-fn the_side_keys_its_tiles_on_its_sources_device() {
+fn the_side_keys_its_quads_on_its_sources_device() {
     let side = settled_side(gpu());
     check_keyed_on(&side, &gpu());
     rejects("a side checked against the CPU", || {

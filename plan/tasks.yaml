@@ -1062,7 +1062,7 @@
   - TASK-M4-47
 - id: TASK-M4-49
   milestone: C4
-  title: The tile cache key carries the adapter, driver and module identity
+  title: The quad cache key carries the adapter, driver and module identity
   depends_on: []
 - id: TASK-M4-50
   milestone: C4
@@ -1230,7 +1230,7 @@
   - TASK-M5-21
 - id: TASK-M5-29
   milestone: C5
-  title: Tier 3 tile debug shaders and the quad-state transition table
+  title: Tier 3 quad debug shaders and the quad-state transition table
   depends_on:
   - TASK-M5-15
 - id: TASK-M5-30
@@ -1325,7 +1325,7 @@
   - TASK-M6-01
 - id: TASK-M6-11
   milestone: C6
-  title: 'Tile priority: P_tile, the pointer-centred P_focus, quad-relative relevance and baseline-first'
+  title: 'Quad priority: P_quad, the pointer-centred P_focus, quad-relative relevance and baseline-first'
   depends_on:
   - TASK-M6-02
   - TASK-M5-13

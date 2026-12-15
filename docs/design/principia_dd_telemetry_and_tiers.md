@@ -380,17 +380,17 @@ tree_depth_max  leaf_count
 dmin_nan_unset  dmin_negative_floored
 stage_ms        {integrate, reduce, colour, upload, present}: each stage's ms
 stages          {integrate, reduce, colour, upload, present}: each stage's nested sections
-live_memory     {heap, gpu, tile_cache}: each pool's live memory at the frame's end,
+live_memory     {heap, gpu, quad_cache}: each pool's live memory at the frame's end,
                 {bytes, by_kind: [{kind (the type), count, bytes}, ...]}
 ```
 
-`live_memory` is what `principia_render_gui_spec.md` § "Profiler" draws: memory (heap, GPU, tile cache) over time is
+`live_memory` is what `principia_render_gui_spec.md` § "Profiler" draws: memory (heap, GPU, quad cache) over time is
 each pool's `bytes` frame by frame, and live allocations by type, with their change over 60 s, is each pool's
 `by_kind`. A pool's `bytes` is its total live bytes; `by_kind` has one entry for each type with live allocations in the
 pool, its live count and bytes; and a pool's `bytes` is exactly the sum of its `by_kind` bytes, so every tracked live
 byte has a type. The three pools are disjoint: a tracked allocation counts in exactly one pool, so the three stack
-without counting a byte twice. The tile cache lives in heap or GPU memory, and its bytes count in `tile_cache` only,
-never also in `heap` or `gpu`: `heap` and `gpu` are the tracked memory outside the tile cache. The same holds for the
+without counting a byte twice. The quad cache lives in heap or GPU memory, and its bytes count in `quad_cache` only,
+never also in `heap` or `gpu`: `heap` and `gpu` are the tracked memory outside the quad cache. The same holds for the
 stages' `allocations`, whose `pool` names the one pool. The leak detector reads the same figures across idle frames.
 It is a snapshot, not a change, so a downsampled file still shows each kept frame's memory. The stages'
 `allocations` say which stage made the allocations.
@@ -441,7 +441,7 @@ The magnitude's metric is not defined in v1; the task that first consumes the ma
 ```
 scopes       [scope, ...]        CPU scopes, nested: {name, start_ms, ms, children: [scope, ...]}
 gpu_passes   [gpu pass, ...]     {name, start_ms, ms}, from the GPU timestamps
-allocations  [allocation, ...]   {kind (the type), pool ("heap" / "gpu" / "tile_cache"), count, bytes}: the
+allocations  [allocation, ...]   {kind (the type), pool ("heap" / "gpu" / "quad_cache"), count, bytes}: the
                                  allocations the stage made, one entry per kind and pool
 events       [event, ...]        {name, at_ms, detail (text, or null)}
 ```

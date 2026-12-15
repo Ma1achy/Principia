@@ -39,51 +39,51 @@ Open the app and see a real three-body field. The smallest piece, and nothing el
   and the control (the mock's field swapped in) fails. Screenshot in the PR.
 - **TASK-C1-02 A golden frame.** A fixed 64² frame of a fixed chart window, stored as an image and its class
   histogram, checked in CI, so a regression is caught by a test and not by eye.
-- **TASK-C1-03 The real app's picture follows the view (the real march).** `engine::tile::march` is the real
-  `TileSource`: it takes a tile's sim key and size and delivers its pass from a worker, several jobs at once, each
-  cancelled by its own id; `RealSide` plans the tiles each frame, submits those it lacks and the real canvas swaps in
+- **TASK-C1-03 The real app's picture follows the view (the real march).** `engine::quadtree::march` is the real
+  `QuadSource`: it takes a quad's sim key and size and delivers its pass from a worker, several jobs at once, each
+  cancelled by its own id; `RealSide` plans the quads each frame, submits those it lacks and the real canvas swaps in
   what is delivered. The figure keeps a square plane-to-screen scale in every window shape: the field's `[0, 1]²` is the largest
   square centred in the default figure rect, the free space left bare, and no button floats over the figure.
 
-**Vertical slice (a grid of tiles).** The app shows the tiles of the slice plane that cover the view: at the start the root quad alone, `N × N` texels with `N`
-chosen in the Run window's Tile section (16 to 256), each texel one simulation at its centre, drawn nearest-sampled into
-the tile's rectangle of the figure. The tile is anchored on the sim key at the last edit that was not a pan or a zoom, so
-a pan or zoom moves the tile on the figure and recomputes nothing, while any other edit of the key (the horizon, a tilt,
-a chart choice) or Recompute anchors a new tile; a resize of the figure changes no texel. `engine::tile` holds the
-address, the rectangle, the texel mappings and the view's map of the plane, `gui::real::tile` the screen's pixel ↔ view
-pair and the tile's placement; the "tile bounds" overlay (Overlays ▾, Debug group) draws the border, the texel grid where texels are at least six
-pixels wide, and the address, as lines of the line engine (`render::lines`: styles, labels clear of each other). The browser build runs the same tile through the stepped march (`engine::tile::march::Stepped`). **The tile cache** (`engine::tile::cache`) keeps each
-computed tile under `(sim key, quad address, N, device)`, the sim key with the anchor's window reset since the address is the
-rectangle, and the device (`engine::tile::device`: the CPU, or the GPU's API, adapter, vendor, driver and module hash,
-which its tile source reports) so a tile is served only to the device that wrote it; `RealSide` looks the tile up when the key changes, draws a hit on that frame with no pass and keeps each finished pass. A least-recently-used byte
-budget (`TILE_CACHE_BYTES`, 128 MiB, counting outcomes and stored records) evicts; only whole `N × N` tiles are kept, and
+**Vertical slice (a grid of quads).** The app shows the quads of the slice plane that cover the view: at the start the root quad alone, `N × N` texels with `N`
+chosen in the Run window's Quad section (16 to 256), each texel one simulation at its centre, drawn nearest-sampled into
+the quad's rectangle of the figure. The quad is anchored on the sim key at the last edit that was not a pan or a zoom, so
+a pan or zoom moves the quad on the figure and recomputes nothing, while any other edit of the key (the horizon, a tilt,
+a chart choice) or Recompute anchors a new quad; a resize of the figure changes no texel. `engine::quadtree` holds the
+address, the rectangle, the texel mappings and the view's map of the plane, `gui::real::quadtree` the screen's pixel ↔ view
+pair and the quad's placement; the "quad lines" overlay (Overlays ▾, Debug group) draws the border, the texel grid where texels are at least six
+pixels wide, and the address, as lines of the line engine (`render::lines`: styles, labels clear of each other). The browser build runs the same quad through the stepped march (`engine::quadtree::march::Stepped`). **The quad cache** (`engine::quadtree::cache`) keeps each
+computed quad under `(sim key, quad address, N, device)`, the sim key with the anchor's window reset since the address is the
+rectangle, and the device (`engine::quadtree::device`: the CPU, or the GPU's API, adapter, vendor, driver and module hash,
+which its quad source reports) so a quad is served only to the device that wrote it; `RealSide` looks the quad up when the key changes, draws a hit on that frame with no pass and keeps each finished pass. A least-recently-used byte
+budget (`QUAD_CACHE_BYTES`, 128 MiB, counting outcomes and stored records) evicts; only whole `N × N` quads are kept, and
 a cancelled pass delivers nothing, so it leaves no entry. It is in memory, the same code native and in the browser; the
-tile bounds overlay says whether each tile came from the cache and how full it is. Of the full cache (the sim key and
+quad lines overlay says whether each quad came from the cache and how full it is. Of the full cache (the sim key and
 signature, the current-state cache, eviction) this is the identity half and a plain LRU: resume points, preview versus
 refined, pinned covers and the cost weighting wait for the quadtree and the scheduler.
 
-**The grid** (`engine::tile::grid`): one level at a time, chosen from the view's size on screen, so the start view is
-exactly one tile. `QuadAddress` levels, columns and rows are signed: level `L ≥ 0` has cells `2^-L` across, a negative
+**The grid** (`engine::quadtree::grid`): one level at a time, chosen from the view's size on screen, so the start view is
+exactly one quad. `QuadAddress` levels, columns and rows are signed: level `L ≥ 0` has cells `2^-L` across, a negative
 level cells `2^-L` roots across (a zoom out coarsens instead of adding roots), and a pan reaches the cells beside the
-root. `parent()` and `children()` go between levels; `deepest()` bounds them. `level_for` (`engine::tile`) takes the
-root's size in physical pixels and a band of 0.5 to 2.5 figure sides (`TILE_FIGURES_LO`, `TILE_FIGURES_HI`): the level
-goes finer while a tile is at least the band's top across and coarser while under its bottom, so a jittering zoom keeps
-its level, and the start view is one tile at any figure size. It is the
-tile's size on screen that is chosen, not a texel size, so the Run window's `N` still sets the resolution. `Grid::covering` takes the view's rectangle of the anchor's plane and gives the fewest whole cells that hold it
-(an edge within a thousand-millionth of a cell of a seam is on it), at most `MAX_TILES` of them, 25 (five across a square
-view): each tile is a pass and the cache holds `128 MiB / (N² × record size)` of them, which the cap also keeps under (a
-view that needs more than the cache would evict its own tiles and compute them again each frame), and the canvas's
+root. `parent()` and `children()` go between levels; `deepest()` bounds them. `level_for` (`engine::quadtree`) takes the
+root's size in physical pixels and a band of 0.5 to 2.5 figure sides (`QUAD_FIGURES_LO`, `QUAD_FIGURES_HI`): the level
+goes finer while a quad is at least the band's top across and coarser while under its bottom, so a jittering zoom keeps
+its level, and the start view is one quad at any figure size. It is the
+quad's size on screen that is chosen, not a texel size, so the Run window's `N` still sets the resolution. `Grid::covering` takes the view's rectangle of the anchor's plane and gives the fewest whole cells that hold it
+(an edge within a thousand-millionth of a cell of a seam is on it), at most `MAX_QUADS` of them, 25 (five across a square
+view): each quad is a pass and the cache holds `128 MiB / (N² × record size)` of them, which the cap also keeps under (a
+view that needs more than the cache would evict its own quads and compute them again each frame), and the canvas's
 `max_samples` bounds the one picture. Past the cap the grid is the block around the view's centre and the rest of the
-figure is blank where the cap holds the view past it. `RealSide` asks its source for the missing tiles, up to the planner's in-flight limit (4),
-nearest the view's centre first; a pass in hand finishes while the view still shows its tile and is cancelled when
-it does not; a tile already in the cache is drawn on the frame it enters the grid, with no pass, and a pan by a tile
-width computes only the new column. The canvas draws one picture, `grid::assemble`: each held tile's block of
-texels where it belongs on the one lattice `s/N` apart across seams, a blank texel for a tile not yet computed. Cancel
-halts the queue until the grid moves; a tile whose pass failed is not asked for again until the view's key changes. The
-overlay draws every tile's border (by state: computed, from cache, computing, queued, failed), its address and the cache
+figure is blank where the cap holds the view past it. `RealSide` asks its source for the missing quads, up to the planner's in-flight limit (4),
+nearest the view's centre first; a pass in hand finishes while the view still shows its quad and is cancelled when
+it does not; a quad already in the cache is drawn on the frame it enters the grid, with no pass, and a pan by a quad
+width computes only the new column. The canvas draws one picture, `grid::assemble`: each held quad's block of
+texels where it belongs on the one lattice `s/N` apart across seams, a blank texel for a quad not yet computed. Cancel
+halts the queue until the grid moves; a quad whose pass failed is not asked for again until the view's key changes. The
+overlay draws every quad's border (by state: computed, from cache, computing, queued, failed), its address and the cache
 use. The browser build's stepped march runs the same planner, a share of samples a frame. Not built: the refinement within a level (the
 quadtree's refine and coarsen by the planner), the stain-graph quad lines on the overlay pass. Next slice step: the stain
-graph colouring the real tiles (their records, not the outcome palette alone).
+graph colouring the real quads (their records, not the outcome palette alone).
 
 ## C2 — The chart system
 
@@ -369,17 +369,17 @@ only integrates the starting systems the CPU hands it.
   boundary placement blocking, the flip rate reported (TASK-M4-47)
 - The GPU math mode: fused and reassociated, NaN and infinity honoured; no cross-backend bit-identical branch inputs
   and no Vulkan division rewrite on the default path (TASK-M4-48)
-- The tile cache key carries the adapter, driver and module identity (TASK-M4-49)
+- The quad cache key carries the adapter, driver and module identity (TASK-M4-49)
 - The precision ladder over `Real`: GPU emulated double, CPU arbitrary precision for long horizons and `prin batch`
   cluster runs (TASK-M4-50)
 
-## C5 — Tiles and caching
+## C5 — Quads and caching
 
 Quads, the scheduler and the cache: pan and zoom reuse computed squares, each square travelling with its forward
 table.
 
 - Quality tiers and the one settings struct (TASK-M5-02). The device check and the CPU tier are built: `gui::device::check`
-  maps adapter facts (none, a software renderer, a storage binding too small for the largest tile, or capable) to
+  maps adapter facts (none, a software renderer, a storage binding too small for the largest quad, or capable) to
   `engine::contract::quality::DeviceTier`, and on the CPU tier the app shows one prompt (what was found, that it computes
   on the CPU, OK) before its first compute, native and in the browser alike. The field is computed on the CPU in every
   tier until the GPU backend is wired in; there the tier decides the default of a manual CPU/GPU switch, which warns that
@@ -388,22 +388,22 @@ table.
 - Quad addresses in the slice plane's frame (the per-slice quadtree) (TASK-M5-03). The address, its rectangle, its
   texel mappings, parent and children across signed levels, the grid of cells covering a view at one level and the
   choice of level from the view's size on screen are built (the vertical slice); the per-quad refinement is not
-- The tile request: the tile, its sim key, its cache key and the planner's flags (TASK-M5-04). Built, with the sample
-  positions of the CPU backend (the tile's window; texel centres); the per-quad uniforms are not
+- The quad request: the quad, its sim key, its cache key and the planner's flags (TASK-M5-04). Built, with the sample
+  positions of the CPU backend (the quad's window; texel centres); the per-quad uniforms are not
 - Chart-domain quad skip and the label of skipped pixels (TASK-M5-05)
 - Sim key, render key, cache identity and the payload compatibility signature (TASK-M5-06)
 - Payload store: the per-copy index map, chunk sharding, SimState and word in lockstep (TASK-M5-07)
 - The current-state cache: lookup, resume points, preview vs refined, no history (TASK-M5-08)
-- Eviction: cost-weighted LRU with t_cached, and the pinned classes (TASK-M5-09). Built for the tile cache: pins held
+- Eviction: cost-weighted LRU with t_cached, and the pinned classes (TASK-M5-09). Built for the quad cache: pins held
   for a frame, and a victim by cost and recency (the app passes no costs yet, so it evicts by recency and pins); t_cached
   and the other pinned classes are not
 - Memory estimator: payload, word buffer and render targets (TASK-M5-10)
 - Memory budgets, the hard cap and continuous pressure (TASK-M5-11)
 - Blast radius: what each knob invalidates, and r_coll on the sim key (TASK-M5-12)
 - Navigation as chart-uniform edits: in-plane re-addressing and new identities (TASK-M5-13)
-- The tile source seam: submit, poll and cancel by job; a source never blocks, the browser's read is `Poll::Pending`,
+- The quad source seam: submit, poll and cancel by job; a source never blocks, the browser's read is `Poll::Pending`,
   and the planner holds the in-flight limit (TASK-M5-14). The seam, the real march on worker threads and on the calling thread (several jobs in flight, each cancelled by
-  its own id, `engine::tile::march`), and the stand-in source are built; the GPU backend's positional readback and the measurement path are not
+  its own id, `engine::quadtree::march`), and the stand-in source are built; the GPU backend's positional readback and the measurement path are not
 - Baseline-first tier and display-only ancestor fallback (TASK-M5-15). The ancestor fallback is built as a draw list
   (a missing cell is drawn from its finest held ancestor, marked stale); the baseline-first tier is not
 - Ensemble copies: Halton offsets and copies as scheduler leaves (TASK-M5-16)
@@ -416,18 +416,18 @@ table.
 - Checkerboard in the frame loop: live set only, render resolution, three-state control, landings-per-frame ceiling (TASK-M5-23)
 - Loop hygiene: never wait, the planner's per-frame submit budget and its focus stop, background priority,
   backgrounding (TASK-M5-24). The per-frame budget and the in-flight limit are built; the rest is not
-- The two-regime scheduler: in-motion coarse cover, debounce and the backdrop reference (TASK-M5-25). The gesture, the debounce, the coarse cover and the prefetch are built (`engine::tile::motion`); the backdrop reference is not
+- The two-regime scheduler: in-motion coarse cover, debounce and the backdrop reference (TASK-M5-25). The gesture, the debounce, the coarse cover and the prefetch are built (`engine::quadtree::motion`); the backdrop reference is not
 - Compositor: the stale backdrop, blur as the one signal, never blank (TASK-M5-26)
 - No compile on the gesture path: the variant set as built, loaded on first use, and a lint that fails if a gesture handler reaches pipeline creation (TASK-M5-27)
 - The frame record, percentiles and the bounded telemetry file (TASK-M5-28)
-- Tier 3 tile debug shaders and the quad-state transition table (TASK-M5-29). Built: the tile debug views as lines of
-  the line engine's overlay pass, one Debug-group toggle each (tile bounds, with in flight as the Computing border colour;
-  texel grid; tile address and level; queue rank; cancelled tiles; cache state), and the table of moves a tile makes
-  between the planner and the cache (`engine::tile::state`, held to scripted camera paths by a test in `engine::tile`).
+- Tier 3 quad debug shaders and the quad-state transition table (TASK-M5-29). Built: the quad debug views as lines of
+  the line engine's overlay pass, one Debug-group toggle each (quad lines, with in flight as the Computing border colour;
+  texel grid; quad address and level; queue rank; cancelled quads; cache state), and the table of moves a quad makes
+  between the planner and the cache (`engine::quadtree::state`, held to scripted camera paths by a test in `engine::quadtree`).
   The stain graph has no boundary-lines node and no `boundaries/*` presets. The five frag/debug views `s_state`,
   `s_depth`, `s_cache_age`, `s_priority` and `s_ancestor_gap` stay stain data views: each fills a quad's pixels with a
   colour from the quad's metadata, which a line engine cannot do; the same facts are labels in the overlay, so the
-  overlays are the way to read them per tile and the shaders the way to see them as a field. Not built: the per-quad
+  overlays are the way to read them per quad and the shaders the way to see them as a field. Not built: the per-quad
   metadata buffer behind those views, the visible-set and locked overlays, and the refinable and terminal states (M6)
 - A lint holds readbacks to an allow-list: reductions and the live snapshot, captures, and the pulls the user asks for as they land (TASK-M5-30)
 - The uniform echo view (TASK-M5-31)
@@ -450,11 +450,11 @@ Refinement where the picture needs it, and zoom past the f32 floor through the o
 - The decoder switchover and AT_F32_FLOOR: DECODE_MODE, collapse detection, the linear-path uniform (TASK-M6-08)
 - The per-quad measure weight |det J_D| and the quantitative-claims path (TASK-M6-09)
 - The integration floor: saturated quads stop refining, flagged floor-limited (TASK-M6-10)
-- Tile priority: P_tile, the pointer-centred P_focus and foveation as a Run window option (TASK-M6-11). Built in the
-  planner, ordering the tiles the view wants and cancelling the jobs nothing wants; quad-relative relevance and
+- Quad priority: P_quad, the pointer-centred P_focus and foveation as a Run window option (TASK-M6-11). Built in the
+  planner, ordering the quads the view wants and cancelling the jobs nothing wants; quad-relative relevance and
   baseline-first are not
 - The frontier margin derived from the refill rate, benchmarked against a widened margin (TASK-M6-12). The planner
-  ranks the margin's tiles after the visible ones; the margin itself is not yet derived
+  ranks the margin's quads after the visible ones; the margin itself is not yet derived
 - Symbolic spread S_word: the word-reduction diagnostic and its measurement (TASK-M6-14)
 - QualitySettings on three axes, the tiers keyed off eps, and the preset selector (TASK-M6-15)
 - Auto: device characterisation — limits, probe, info, solve and the tier inversion (TASK-M6-16)

@@ -246,7 +246,7 @@ validation::negative_control!(
                 .unwrap(),
             )
             .unwrap();
-        let render = r#""render":{"debug_view":false,"hover":{"at":null},"overlays":{"burrau_lattice":false,"cache_state":false,"cancelled_tiles":false,"chart_outline":true,"clamped_saturated":false,"class_edges":false,"depth_colouring":false,"energy_drift":false,"forbidden_region":false,"grid":false,"nan_invalid_pixels":false,"priority_heatmap":false,"queue_ranks":false,"refine_flagged":false,"split_merge_activity":false,"substep_cap_hits":false,"substep_density":false,"t_end_contours":false,"texel_grid":false,"tile_bounds":false,"tile_labels":false},"palette":{},"playhead":{"t":0},"stain_graph":{"nodes":[{"id":0,"kind":"out","occupant":"none","params":{}}],"wires":[]}}"#;
+        let render = r#""render":{"debug_view":false,"hover":{"at":null},"overlays":{"burrau_lattice":false,"cache_state":false,"cancelled_quads":false,"chart_outline":true,"clamped_saturated":false,"class_edges":false,"depth_colouring":false,"energy_drift":false,"forbidden_region":false,"grid":false,"nan_invalid_pixels":false,"priority_heatmap":false,"quad_labels":false,"quad_lines":false,"queue_ranks":false,"refine_flagged":false,"split_merge_activity":false,"substep_cap_hits":false,"substep_density":false,"t_end_contours":false,"texel_grid":false},"palette":{},"playhead":{"t":0},"stain_graph":{"nodes":[{"id":0,"kind":"out","occupant":"none","params":{}}],"wires":[]}}"#;
         let canonical_order = format!(
             r#""config":{{"decoder":{decoder},"frames":4,{render},"scenario":"synthetic_frames","#
         );
@@ -316,7 +316,7 @@ fn profile_file_canonical_same_bytes_twice() {
     check_same_text(
         &canonical::to_string(&render).unwrap(),
         &canonical::to_string(&render2).unwrap(),
-        r#"{"debug_view":false,"hover":{"at":null},"overlays":{"burrau_lattice":false,"cache_state":false,"cancelled_tiles":false,"chart_outline":true,"clamped_saturated":false,"class_edges":false,"depth_colouring":false,"energy_drift":false,"forbidden_region":false,"grid":false,"nan_invalid_pixels":false,"priority_heatmap":false,"queue_ranks":false,"refine_flagged":false,"split_merge_activity":false,"substep_cap_hits":false,"substep_density":false,"t_end_contours":false,"texel_grid":false,"tile_bounds":false,"tile_labels":false},"palette":{},"playhead":{"t":0},"stain_graph":{"nodes":[{"id":0,"kind":"out","occupant":"none","params":{}}],"wires":[]}}"#,
+        r#"{"debug_view":false,"hover":{"at":null},"overlays":{"burrau_lattice":false,"cache_state":false,"cancelled_quads":false,"chart_outline":true,"clamped_saturated":false,"class_edges":false,"depth_colouring":false,"energy_drift":false,"forbidden_region":false,"grid":false,"nan_invalid_pixels":false,"priority_heatmap":false,"quad_labels":false,"quad_lines":false,"queue_ranks":false,"refine_flagged":false,"split_merge_activity":false,"substep_cap_hits":false,"substep_density":false,"t_end_contours":false,"texel_grid":false},"palette":{},"playhead":{"t":0},"stain_graph":{"nodes":[{"id":0,"kind":"out","occupant":"none","params":{}}],"wires":[]}}"#,
     );
     // Keys sort by their UTF-16 code units at every depth, whatever order the struct declares or the map iterates.
     check_same_text(
@@ -747,7 +747,7 @@ fn frame_json(
         "frame": index, "frame_ms": frame_ms, "quads_computed": 0, "quads_reused": 0, "samples": 0,
         "substeps_total": 0, "playhead_dt": 0.0, "camera_delta": 0.0, "tree_depth_max": 0, "leaf_count": 0,
         "dmin_nan_unset": 0, "dmin_negative_floored": 0, "stage_ms": ms, "stages": stages,
-        "live_memory": { "heap": pool, "gpu": pool, "tile_cache": pool }
+        "live_memory": { "heap": pool, "gpu": pool, "quad_cache": pool }
     })
 }
 
@@ -1935,12 +1935,13 @@ mod cli {
         concat!(
             "{{\"decoder\":{},\"frames\":{},",
             "\"render\":{{\"debug_view\":false,\"hover\":{{\"at\":null}},",
-            "\"overlays\":{{\"burrau_lattice\":false,\"cache_state\":false,\"cancelled_tiles\":false,\"chart_outline\":true,",
+            "\"overlays\":{{\"burrau_lattice\":false,\"cache_state\":false,\"cancelled_quads\":false,\"chart_outline\":true,",
             "\"clamped_saturated\":false,\"class_edges\":false,\"depth_colouring\":false,",
             "\"energy_drift\":false,\"forbidden_region\":false,\"grid\":false,\"nan_invalid_pixels\":false,",
-            "\"priority_heatmap\":false,\"queue_ranks\":false,\"refine_flagged\":false,\"split_merge_activity\":false,",
+            "\"priority_heatmap\":false,\"quad_labels\":false,\"quad_lines\":false,",
+            "\"queue_ranks\":false,\"refine_flagged\":false,\"split_merge_activity\":false,",
             "\"substep_cap_hits\":false,\"substep_density\":false,\"t_end_contours\":false,",
-            "\"texel_grid\":false,\"tile_bounds\":false,\"tile_labels\":false}},",
+            "\"texel_grid\":false}},",
             "\"palette\":{{}},\"playhead\":{{\"t\":0}},",
             // The stain graph's default: OUT alone, as `{ nodes, wires }` in id order, each member sorted (JCS).
             "\"stain_graph\":{{\"nodes\":[",
@@ -2374,7 +2375,7 @@ mod cli {
                 "stage_ms": { "integrate": 6.0, "reduce": t.reduce[i], "colour": 1.0, "upload": 0.5, "present": null },
                 "stages": { "integrate": integrate, "reduce": empty_sections(), "colour": colour,
                             "upload": empty_sections(), "present": null },
-                "live_memory": { "heap": pool(), "gpu": pool(), "tile_cache": pool() }
+                "live_memory": { "heap": pool(), "gpu": pool(), "quad_cache": pool() }
             });
             lines.push(serde_json::to_string(&frame).unwrap());
         }
@@ -4209,7 +4210,7 @@ mod cut_off_after_summary {
             "stage_ms": { "integrate": ms / 2.0, "reduce": 1.0, "colour": 1.0, "upload": 0.5, "present": null },
             "stages": { "integrate": integrate, "reduce": empty_sections(), "colour": empty_sections(),
                         "upload": empty_sections(), "present": null },
-            "live_memory": { "heap": pool(), "gpu": pool(), "tile_cache": pool() }
+            "live_memory": { "heap": pool(), "gpu": pool(), "quad_cache": pool() }
         })
     }
 

@@ -387,7 +387,7 @@ fn synthetic_frame(index: u64) -> FrameRecord {
         live_memory: LiveMemory {
             heap: empty(),
             gpu: empty(),
-            tile_cache: empty(),
+            quad_cache: empty(),
         },
     }
 }

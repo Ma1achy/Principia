@@ -1,26 +1,26 @@
-//! A fixed grid of tiles: the cells of one level that cover the visible part of the slice plane, each its own quad
+//! A fixed grid of quads: the cells of one level that cover the visible part of the slice plane, each its own quad
 //! address and rectangle, and the one picture their texels make.
 //!
 //! **The grid** ([`Grid`], the cover of a view at a level) is a block of the level's lattice, whose cells tile the plane edge to edge: cell `(i, j)` is
 //! `[i·s, (i+1)·s] × [j·s, (j+1)·s]` with `s = 2^-level`, every edge shared bit for bit with its neighbour's (the
 //! side is a power of two, so the corners are exact). It covers the view's rectangle with the fewest cells, and
-//! at most `max_tiles` of them: past that it is the block around the view's centre, and the view's outer part is
+//! at most `max_quads` of them: past that it is the block around the view's centre, and the view's outer part is
 //! uncovered. A view edge within rounding of a seam is on the seam (an edge `1e-9` of a cell past it pulls in no
 //! further cell), so a pan and back never reaches for a row nothing shows.
 //!
-//! **The order.** Tiles compute nearest the view's centre first ([`Grid::centre_first`]), the nearest by the distance
+//! **The order.** Quads compute nearest the view's centre first ([`Grid::centre_first`]), the nearest by the distance
 //! of the cell's centre.
 //!
-//! **The picture.** Each tile samples its cell at the centres of an `N × N` lattice, so neighbours' texel centres are
-//! one `s/N` apart across a seam and the blocks of tiles make one lattice of `nx·N × ny·N` texels over the grid's
-//! rectangle ([`assemble`]): the picture a canvas draws, with a blank texel where a tile is not yet computed.
-//! Don't give a tile a window of its own that is not its cell's: the seams would shift a texel.
+//! **The picture.** Each quad samples its cell at the centres of an `N × N` lattice, so neighbours' texel centres are
+//! one `s/N` apart across a seam and the blocks of quads make one lattice of `nx·N × ny·N` texels over the grid's
+//! rectangle ([`assemble`]): the picture a canvas draws, with a blank texel where a quad is not yet computed.
+//! Don't give a quad a window of its own that is not its cell's: the seams would shift a texel.
 
 use std::borrow::Cow;
 
-use super::cache::{Source, TileCache, TileKey};
+use super::cache::{QuadCache, QuadKey, Source};
 use super::repeat::Repeats;
-use super::{QuadAddress, Tile};
+use super::{Quad, QuadAddress};
 use crate::contract::sim_config::SimConfig;
 use crate::edge::Count;
 use crate::field::{Field, Outcome, Record, Stored};
@@ -44,12 +44,12 @@ impl Grid {
     }
 
     /// The grid that covers `rect`, `[u₀, v₀, u₁, v₁]` in plane coordinates, at `level`: whole cells, at most
-    /// `max_tiles` of them (at least one), the block around the rectangle's centre where it is more.
-    pub fn covering(rect: [f64; 4], level: i32, max_tiles: usize) -> Self {
+    /// `max_quads` of them (at least one), the block around the rectangle's centre where it is more.
+    pub fn covering(rect: [f64; 4], level: i32, max_quads: usize) -> Self {
         let side = Self::side(level);
         // A fraction of a cell: finer than a view edge is ever set, coarser than the rounding of a pan and back.
         let tol = 1e-9;
-        let max = u32::try_from(max_tiles.max(1)).unwrap_or(u32::MAX);
+        let max = u32::try_from(max_quads.max(1)).unwrap_or(u32::MAX);
         let run = |lo: f64, hi: f64| {
             let (a, b) = (lo / side, hi / side);
             // Cells are `i32`s: a view that far out is clamped, never wrapped.
@@ -153,48 +153,48 @@ fn keep(first: i32, count: u32, centre: i32, keep: u32) -> (i32, u32) {
     (lo as i32, keep)
 }
 
-/// The tiles to compute for the cells of `order`, in order: each cell's canonical tile ([`Repeats::image`]) with the key
-/// it is cached under, where the cache does not hold it. Cells that are images of one tile ask for it once. Looking
-/// tiles up changes no tile's recency. `source` is what computes them: a tile another source computed is missing.
+/// The quads to compute for the cells of `order`, in order: each cell's canonical quad ([`Repeats::image`]) with the key
+/// it is cached under, where the cache does not hold it. Cells that are images of one quad ask for it once. Looking
+/// quads up changes no quad's recency. `source` is what computes them: a quad another source computed is missing.
 pub fn missing(
     order: &[QuadAddress],
     anchor: &SimConfig,
     n: usize,
     source: &Source,
-    cache: &TileCache,
-) -> Vec<(Tile, TileKey)> {
-    let mut todo: Vec<(Tile, TileKey)> = Vec::new();
+    cache: &QuadCache,
+) -> Vec<(Quad, QuadKey)> {
+    let mut todo: Vec<(Quad, QuadKey)> = Vec::new();
     for &address in order {
-        let key = TileKey::from(anchor, &Tile { address, n }, source.clone());
+        let key = QuadKey::from(anchor, &Quad { address, n }, source.clone());
         if cache.contains(&key) || todo.iter().any(|(_, k)| *k == key) {
             continue;
         }
-        let tile = Tile {
+        let quad = Quad {
             address: key.address,
             n,
         };
-        todo.push((tile, key));
+        todo.push((quad, key));
     }
     todo
 }
 
-/// The bodies of the grid's cells, [`Grid::cells`]'s order, as [`assemble`] takes them: each cell's canonical tile from
-/// `cache`, copied through its [`Image`] where the cell is not its own canonical tile, `None` where the tile is not
+/// The bodies of the grid's cells, [`Grid::cells`]'s order, as [`assemble`] takes them: each cell's canonical quad from
+/// `cache`, copied through its [`Image`] where the cell is not its own canonical quad, `None` where the quad is not
 /// held. A canonical cell borrows its body; the full chart is drawn on every axis, so an image cell is filled, never
-/// dropped. Only the tiles `source` computed are drawn.
+/// dropped. Only the quads `source` computed are drawn.
 pub fn cell_bodies<'a>(
     grid: &Grid,
     anchor: &SimConfig,
     n: usize,
     source: &Source,
-    cache: &'a TileCache,
+    cache: &'a QuadCache,
 ) -> Vec<Option<Cow<'a, Body>>> {
     let repeats = Repeats::of_sim(anchor);
     grid.cells()
         .into_iter()
         .map(|address| {
             let image = repeats.image(address);
-            let key = TileKey::from(anchor, &Tile { address, n }, source.clone());
+            let key = QuadKey::from(anchor, &Quad { address, n }, source.clone());
             cache.peek(&key).map(|body| {
                 if image.canonical == address {
                     Cow::Borrowed(body)
@@ -206,12 +206,12 @@ pub fn cell_bodies<'a>(
         .collect()
 }
 
-/// Whether the cell `address` is drawn from another tile: its canonical tile is a different cell.
+/// Whether the cell `address` is drawn from another quad: its canonical quad is a different cell.
 pub fn is_reused(anchor: &SimConfig, address: QuadAddress) -> bool {
     Repeats::of_sim(anchor).image(address).canonical != address
 }
 
-/// How many of the grid's cells are drawn from another tile, and how many are their own tile: the area statistics count
+/// How many of the grid's cells are drawn from another quad, and how many are their own quad: the area statistics count
 /// only the latter as systems, the former are repeats ([`Count::Repeat`]).
 pub fn reused_cells(grid: &Grid, anchor: &SimConfig) -> [usize; 2] {
     let reused = grid
@@ -222,7 +222,7 @@ pub fn reused_cells(grid: &Grid, anchor: &SimConfig) -> [usize; 2] {
     [reused, grid.len() - reused]
 }
 
-/// The count of the pixels of the cell `address`: a system where it is its own canonical tile, a repeat where it is an
+/// The count of the pixels of the cell `address`: a system where it is its own canonical quad, a repeat where it is an
 /// image of one.
 pub fn count_of(anchor: &SimConfig, address: QuadAddress) -> Count {
     if is_reused(anchor, address) {
@@ -232,8 +232,8 @@ pub fn count_of(anchor: &SimConfig, address: QuadAddress) -> Count {
     }
 }
 
-/// The picture of the grid's tiles: `bodies` are the tiles' bodies, [`Grid::cells`]'s order, `None` where a tile is not
-/// held. See [`assemble_from`], which this is with each tile drawn whole.
+/// The picture of the grid's quads: `bodies` are the quads' bodies, [`Grid::cells`]'s order, `None` where a quad is not
+/// held. See [`assemble_from`], which this is with each quad drawn whole.
 pub fn assemble(grid: &Grid, n: usize, bodies: &[Option<&Body>]) -> Option<Body> {
     let parts: Vec<Option<(&Body, [f64; 4])>> = bodies
         .iter()
@@ -243,12 +243,12 @@ pub fn assemble(grid: &Grid, n: usize, bodies: &[Option<&Body>]) -> Option<Body>
 }
 
 /// The picture of the grid's cells: each part is a body and the rectangle of it, in its own `[0, 1]²`, that the cell
-/// shows (a cell's own tile is the whole of it; an ancestor standing in for the cell is the part it covers, its texels
+/// shows (a cell's own quad is the whole of it; an ancestor standing in for the cell is the part it covers, its texels
 /// repeated). `None` where a cell has no part. The result is `nx·N × ny·N` samples with each cell's block where it
 /// belongs and a blank sample (the default outcome, a zero record that has the masses of one present) in the others.
 /// `None` where no cell has a part.
 ///
-/// All stored where every body present is: one picture of records, read at the first one's values (a tile whose values
+/// All stored where every body present is: one picture of records, read at the first one's values (a quad whose values
 /// differ is left blank, never read at another's). Otherwise outcomes alone. A stand-in's records are a copy in this
 /// picture only: the cache holds the ancestor once.
 pub fn assemble_from(grid: &Grid, n: usize, parts: &[Option<(&Body, [f64; 4])>]) -> Option<Body> {

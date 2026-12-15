@@ -1,15 +1,15 @@
-//! The browser's march, paced: [`engine::tile::march::Stepped`] with the share of samples a frame spends chosen from how
+//! The browser's march, paced: [`engine::quadtree::march::Stepped`] with the share of samples a frame spends chosen from how
 //! long the last frame's share took. The engine's source reads no clock, so the page's frame budget lives here.
 //!
 //! A share is the samples one poll marches. A poll that was slow shrinks the next share and one that was quick grows
-//! it, so a frame spends about [`FRAME_BUDGET`] whatever a sample costs (a long horizon, a larger tile, a slow page).
+//! it, so a frame spends about [`FRAME_BUDGET`] whatever a sample costs (a long horizon, a larger quad, a slow page).
 //! Don't pace by the time of a poll that had little to do: a poll that finished the last job early says nothing of what
 //! a full share costs.
 
 use std::time::Duration;
 
-use engine::tile::march::Stepped;
-use engine::tile::planner::{Delivery, JobId, Request, TileSource};
+use engine::quadtree::march::Stepped;
+use engine::quadtree::planner::{Delivery, JobId, QuadSource, Request};
 
 use crate::clock::time::Instant;
 
@@ -62,7 +62,7 @@ impl Default for Paced {
     }
 }
 
-impl TileSource for Paced {
+impl QuadSource for Paced {
     fn submit(&mut self, request: &Request) -> JobId {
         // A share calibrated on cheap samples would overrun a frame on costly ones (a longer horizon): a job that
         // starts on an idle source is paced afresh.
@@ -96,7 +96,7 @@ impl TileSource for Paced {
         self.inner.progress()
     }
 
-    fn device(&self) -> engine::tile::device::Device {
+    fn device(&self) -> engine::quadtree::device::Device {
         self.inner.device()
     }
 }

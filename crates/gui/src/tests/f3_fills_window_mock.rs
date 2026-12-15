@@ -1,7 +1,7 @@
 //! `f3_fills_window_mock` (REQ-GUI-179; R-406; render_gui_spec §G1): with F3 hiding the egui layer the figure fills
 //! the window. No pixel of the window is the clear colour; over the shown figure's rect the capture is pixel-identical
 //! to the shown one; everywhere it equals the stand-in drawn at the shown layout's placement over the whole window,
-//! more of the field at the same scale, never the shown view stretched. With tile bounds on, the fake quads' bounds
+//! more of the field at the same scale, never the shown view stretched. With quad lines on, the fake quads' bounds
 //! cover the window too, the extra quads at the shown quads' size. F3 again restores the shown capture pixel for
 //! pixel. Neither toggle sends a `SetField` or adds an undo entry: the state is `ViewUI`'s (gui_state_contract §2).
 //! Each check also runs on an input it must reject (R-176, through `rejects`; gui takes no dependency on validation,
@@ -130,11 +130,11 @@ pub(super) fn stand_in(
     capture::render(&**canvas, &Default::default(), &[primitive], clear)
 }
 
-/// A mock with tile bounds on.
-pub(super) fn tile_bounds_on(mock: &mut MockEngine) {
+/// A mock with quad lines on.
+pub(super) fn quad_lines_on(mock: &mut MockEngine) {
     mock.set_field(SetField {
         edit: Edit::Render(RenderField::Overlays(Overlays {
-            tile_bounds: true,
+            quad_lines: true,
             ..Default::default()
         })),
         no_history: false,
@@ -218,21 +218,21 @@ fn f3_fills_window_mock_placement_and_span() {
 }
 
 #[test]
-fn f3_fills_window_mock_tile_bounds_cover_the_window() {
+fn f3_fills_window_mock_quad_lines_cover_the_window() {
     let canvas = canvas();
     let on = shoot(canvas.clone(), &[Step::Alt1]);
     let off = shoot(canvas.clone(), &[Step::Alt1, Step::F3]);
     let rect = shown_px();
-    check_covers(&off.rgba, "F3 off, tile bounds on");
-    check_same_over(&on.rgba, &off.rgba, rect, "the shown rect with tile bounds");
+    check_covers(&off.rgba, "F3 off, quad lines on");
+    check_same_over(&on.rgba, &off.rgba, rect, "the shown rect with quad lines");
     let mut mock = MockEngine::frozen();
-    tile_bounds_on(&mut mock);
+    quad_lines_on(&mut mock);
     let placed = stand_in(&canvas, &mock, layout().placement());
     check_same_over(
         &off.rgba,
         &placed,
         [0, 0, 2160, 1350],
-        "F3 off with tile bounds",
+        "F3 off with quad lines",
     );
     // The bounds are drawn past the shown rect: left of it, the capture is not the bare stand-in.
     let bare = stand_in(&canvas, &MockEngine::frozen(), layout().placement());
@@ -397,10 +397,10 @@ fn f3_fills_window_mock_quads_over_a_span() {
     rejects("a leftward span taken as the shown one", || {
         assert_eq!(left, shown)
     });
-    // The marks follow: over the window's span, more bounds; tile bounds off, none.
+    // The marks follow: over the window's span, more bounds; quad lines off, none.
     let mut mock = MockEngine::frozen();
     assert!(mock.marks_over(layout().placement().span()).is_empty());
-    tile_bounds_on(&mut mock);
+    quad_lines_on(&mut mock);
     assert_eq!(mock.marks(), mock.marks_over(UNIT));
     assert!(mock.marks_over(layout().placement().span()).len() > mock.marks().len());
 }
@@ -800,7 +800,7 @@ fn f3_fills_window_mock_outside_lines_meet_the_rect_edge() {
     });
 }
 
-/// The app on the mock at the view `(u, v)` with tile bounds on, captured with the layer shown and then hidden.
+/// The app on the mock at the view `(u, v)` with quad lines on, captured with the layer shown and then hidden.
 fn shown_and_hidden(canvas: &Arc<MockCanvas>, view: (f64, f64)) -> (Shot, Shot) {
     let mut mock = MockEngine::frozen();
     let mut z0 = mock.plane().z0;
@@ -809,7 +809,7 @@ fn shown_and_hidden(canvas: &Arc<MockCanvas>, view: (f64, f64)) -> (Shot, Shot) 
         edit: Edit::Sim(engine::contract::set_field::SimField::Z0(z0)),
         no_history: false,
     });
-    tile_bounds_on(&mut mock);
+    quad_lines_on(&mut mock);
     let mut app = App::new(MockSide::new(mock, Some(canvas.clone())), FORMAT);
     let mut h = Headless::new(SIZE, PIXELS_PER_POINT);
     for _ in 0..3 {
@@ -822,7 +822,7 @@ fn shown_and_hidden(canvas: &Arc<MockCanvas>, view: (f64, f64)) -> (Shot, Shot) 
     (on, off)
 }
 
-/// The stand-in at `view` drawn alone over the window with `marks` as its tile bounds.
+/// The stand-in at `view` drawn alone over the window with `marks` as its quad lines.
 fn stand_in_with(canvas: &Arc<MockCanvas>, view: (f64, f64), lines: &Flagged) -> Vec<u8> {
     let mut mock = MockEngine::frozen();
     let mut z0 = mock.plane().z0;
@@ -835,7 +835,7 @@ fn stand_in_with(canvas: &Arc<MockCanvas>, view: (f64, f64), lines: &Flagged) ->
         .iter()
         .map(|([a, b], outside)| crate::mock::canvas::Line {
             ends: [a.map(|v| v as f32), b.map(|v| v as f32)],
-            rgba: crate::mock::TILE_BOUNDS_RGBA,
+            rgba: crate::mock::QUAD_LINES_RGBA,
             outside: *outside,
         })
         .collect();
@@ -861,7 +861,7 @@ fn stand_in_with(canvas: &Arc<MockCanvas>, view: (f64, f64), lines: &Flagged) ->
     )
 }
 
-/// Grid-aligned and past the root, with tile bounds on, the two F3 states draw the shown figure identically, and as
+/// Grid-aligned and past the root, with quad lines on, the two F3 states draw the shown figure identically, and as
 /// the shown quads' bounds alone draw it (no edge drawn twice there); and F3 off bounds the strips beside it.
 /// Controls: a rect grown by a pixel differs; the old whole-quad rule draws the grid-aligned figure's edge twice.
 #[test]
@@ -875,7 +875,7 @@ fn f3_fills_window_mock_views_identical_over_the_rect() {
             &on.rgba,
             &off.rgba,
             rect,
-            &format!("{view:?}, tile bounds on"),
+            &format!("{view:?}, quad lines on"),
         );
         // The bounds over the window's span, as the app draws them: a quad ending on the figure's edge is bounded there.
         let alone = stand_in_with(&canvas, view, &quads::bounds_over(&plane_at(view), span));
@@ -1010,10 +1010,10 @@ mod f3_placement {
         settle(h, app);
     }
 
-    fn tile_bounds_on(h: &mut Headless, app: &mut App<MockSide>) {
+    fn quad_lines_on(h: &mut Headless, app: &mut App<MockSide>) {
         app.set_field(SetField {
             edit: Edit::Render(RenderField::Overlays(Overlays {
-                tile_bounds: true,
+                quad_lines: true,
                 ..Default::default()
             })),
             no_history: false,
@@ -1479,7 +1479,7 @@ mod f3_placement {
         });
     }
 
-    // --- The tile bounds cover the window --------------------------------------------------------------------------------
+    // --- The quad lines cover the window --------------------------------------------------------------------------------
 
     /// Pixels that differ between two captures.
     fn diff(a: &[u8], b: &[u8]) -> Vec<bool> {
@@ -1524,19 +1524,19 @@ mod f3_placement {
         (bare_cols, bare_rows)
     }
 
-    /// With tile bounds on and F3 off, the fake quads' bounds cover the window, the extra quads at the shown quads' size
+    /// With quad lines on and F3 off, the fake quads' bounds cover the window, the extra quads at the shown quads' size
     ///: every column of the window crosses a quad's
     /// top or bottom edge and every row a quad's side, as every column and row of the shown rect does with the layer
     /// shown, the window being larger than the largest shown quad. A figure whose bounds stop short of the window's edge
     /// leaves columns or rows crossing none.
     #[test]
-    fn f3_off_tile_bounds_cover_the_window() {
+    fn f3_off_quad_lines_cover_the_window() {
         let canvas = canvas();
         let f = shown_px();
         let shot = |hide: bool, bounds: bool| {
             let (mut app, mut h) = app_on(Some(canvas.clone()));
             if bounds {
-                tile_bounds_on(&mut h, &mut app);
+                quad_lines_on(&mut h, &mut app);
             }
             if hide {
                 press(&mut h, &mut app, Key::F3);
@@ -1559,7 +1559,7 @@ mod f3_placement {
         let span = |v: &[usize]| v.first().zip(v.last()).map(|(a, b)| [*a, *b + 1]);
         assert!(
             cols.is_empty() && rows.is_empty(),
-            "with F3 off the tile bounds leave {} columns bare ({:?}) and {} rows bare ({:?}), of a {W} × {H} window",
+            "with F3 off the quad lines leave {} columns bare ({:?}) and {} rows bare ({:?}), of a {W} × {H} window",
             cols.len(),
             span(&cols),
             rows.len(),
@@ -1842,7 +1842,7 @@ mod f3_placement {
         ("panned past the root", (-5.3, 3.7), 1.0),
     ];
 
-    /// The app at `view`, with the tile bounds on or off, the layer shown or hidden.
+    /// The app at `view`, with the quad lines on or off, the layer shown or hidden.
     fn at_view(
         canvas: &Arc<MockCanvas>,
         (_, (u, v), zoom): (&str, (f64, f64), f64),
@@ -1858,7 +1858,7 @@ mod f3_placement {
         (z0[0], z0[1]) = (u, v);
         edit(&mut h, &mut app, SimField::Z0(z0));
         if bounds {
-            tile_bounds_on(&mut h, &mut app);
+            quad_lines_on(&mut h, &mut app);
         }
         (app, h)
     }
@@ -1886,7 +1886,7 @@ mod f3_placement {
         }
     }
 
-    /// At grid-aligned and panned views, with the tile bounds on (the overlay "covers the extra quads
+    /// At grid-aligned and panned views, with the quad lines on (the overlay "covers the extra quads
     /// too"): over the shown rect the F3-off capture is pixel-identical to the F3-on one; F3 again restores the shown
     /// capture pixel for pixel; and with F3 off the bounds cover the window, every column crossing a quad's top or bottom
     /// edge and every row a quad's side. Controls: the shown capture without the bounds fails the check over the rect
@@ -1926,7 +1926,7 @@ mod f3_placement {
             let (cols, rows) = crossings(&bounds, [0, W], [0, H]);
             assert!(
                 cols.is_empty() && rows.is_empty(),
-                "{name}: with F3 off the tile bounds leave {} columns and {} rows bare",
+                "{name}: with F3 off the quad lines leave {} columns and {} rows bare",
                 cols.len(),
                 rows.len()
             );
@@ -1993,7 +1993,7 @@ mod f3_placement {
     }
 
     /// With F3 off the figure fills the window, the shown rect no longer an edge of it ("the rest of the viewport just
-    /// becomes the entire window"; the overlay "covers the extra quads too"): a tile bound running across where the shown
+    /// becomes the entire window"; the overlay "covers the extra quads too"): a quad line running across where the shown
     /// rect's edge was, inside it and past it, is drawn unbroken across that edge, so the hidden layout's rect leaves no
     /// seam in the bounds. Checked at the grid-aligned and panned views, where such lines cross each side. Controls: a
     /// mask with one pixel cleared beside the edge on a crossing line fails; the same mask with each crossing line filled
@@ -2060,7 +2060,7 @@ mod f3_placement {
         );
         assert!(
             failures.is_empty(),
-            "with F3 off the tile bounds break where the shown rect's edge was:\n{}",
+            "with F3 off the quad lines break where the shown rect's edge was:\n{}",
             failures.join("\n")
         );
     }

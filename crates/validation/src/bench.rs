@@ -624,7 +624,7 @@ pub fn frame(index: u64, scope: &str, ms: f64) -> FrameRecord {
         live_memory: LiveMemory {
             heap: pool(),
             gpu: pool(),
-            tile_cache: pool(),
+            quad_cache: pool(),
         },
     }
 }

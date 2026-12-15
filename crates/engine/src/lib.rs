@@ -156,18 +156,6 @@ pub mod export {
     pub use floor::below_floor;
 }
 
-/// The quad's two records beside the scheduler (dd_generation_root §3.7; TASK-M5-01): `QuadReduction`, the per-quad
-/// summary the GPU returns, generated with its read accessors from its ledger by `cargo xtask codegen`
-/// (`ledger::reduction`), and [`QuadMeta`](quad::meta::QuadMeta), the CPU-side quad metadata, which is never a reduction
-/// member (§3.7, "Not reduction fields").
-pub mod quad {
-    mod generated;
-    pub mod meta;
-
-    pub use generated::*;
-    pub use meta::QuadMeta;
-}
-
 /// Dispatch's refusals: a [`SimUniforms`](contract::sim_uniforms::SimUniforms) is held to the horizon's range and its
 /// u16 step limit, the `N_sub` table's generator and the `total_substeps` bound before anything is dispatched under it
 /// (integrator_contract Part 5; R-86, R-502, R-610; TASK-M3-06).
@@ -268,15 +256,18 @@ pub mod backwards_table;
 // documented in the module itself, whose links resolve there.
 pub mod field;
 
-/// What a tile job delivers ([`Body`](field_service::Body)) and how it fails; the sources that run jobs are `tile::march`.
+/// What a quad job delivers ([`Body`](field_service::Body)) and how it fails; the sources that run jobs are `quadtree::march`.
 pub mod field_service;
 /// The hover trace: a texel marched as the field marches it, its path on the plane, on a worker.
 pub mod hover;
 pub mod measure;
 
-/// The tile: one quad of the slice plane's frame at a texel resolution, and the mappings between the view, the plane, the
-/// quad's UV and its texels.
-pub mod tile;
+/// The quadtree: the slice plane's frame cut into quads, one square each at a texel resolution; the mappings between the
+/// view, the plane, a quad's UV and its texels; and a quad's two records beside the scheduler (dd_generation_root §3.7):
+/// `QuadReduction`, the per-quad summary the GPU returns, generated with its read accessors from its ledger by
+/// `cargo xtask codegen` (`ledger::reduction`), and [`QuadMeta`](quadtree::meta::QuadMeta), the CPU-side quad metadata,
+/// which is never a reduction member (§3.7, "Not reduction fields").
+pub mod quadtree;
 
 // The Precision ring: computeIC, computeQuad, stepOnce and decodeOnly over the kernel at f64, and the Inspector's RK45
 // reference, held outside the occupant system (parity_contract §1; TASK-M3-19): documented in the module itself.

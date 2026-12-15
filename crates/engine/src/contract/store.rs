@@ -40,7 +40,7 @@ impl StateStore {
         }
     }
 
-    /// The sim key as it stands: what a tile's sim key is made from.
+    /// The sim key as it stands: what a quad's sim key is made from.
     pub fn sim(&self) -> &SimConfig {
         &self.sim
     }
@@ -166,11 +166,11 @@ fn slice_frame(f: &SliceFrame) -> String {
 /// The overlay set as the log writes it: the fields that are on, by name, in `[…]`.
 fn overlays(o: &Overlays) -> String {
     let on: Vec<&str> = [
-        (o.tile_bounds, "tile_bounds"),
+        (o.quad_lines, "quad_lines"),
         (o.texel_grid, "texel_grid"),
-        (o.tile_labels, "tile_labels"),
+        (o.quad_labels, "quad_labels"),
         (o.queue_ranks, "queue_ranks"),
-        (o.cancelled_tiles, "cancelled_tiles"),
+        (o.cancelled_quads, "cancelled_quads"),
         (o.cache_state, "cache_state"),
         (o.depth_colouring, "depth_colouring"),
         (o.priority_heatmap, "priority_heatmap"),

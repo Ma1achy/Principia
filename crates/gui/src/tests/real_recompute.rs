@@ -1,10 +1,10 @@
-//! The real app's tile follows the sim key: the key the store holds anchors the tile, the real march computes the tile at
+//! The real app's quad follows the sim key: the key the store holds anchors the quad, the real march computes the quad at
 //! its texel resolution, and the picture on the canvas is that field. Pass criteria, written before the runs:
 //!
-//! - An edit of the sim key that is no pan or zoom (the horizon) replaces the picture on the canvas with the tile of the
-//!   new key, equal outcome for outcome to a one-shot compute of that tile at `N`. Control: a side that follows nothing
+//! - An edit of the sim key that is no pan or zoom (the horizon) replaces the picture on the canvas with the quad of the
+//!   new key, equal outcome for outcome to a one-shot compute of that quad at `N`. Control: a side that follows nothing
 //!   keeps the field it was opened on.
-//! - A pan and a zoom of the view start no job and swap in no picture; they move the tile on the figure (its
+//! - A pan and a zoom of the view start no job and swap in no picture; they move the quad on the figure (its
 //!   placement) and leave the field drawn as it was. Control: a horizon edit swaps a picture in.
 //! - The picture is `N × N` texels whatever the figure's size in pixels: a resize of the figure starts no job and swaps
 //!   in no picture, and a change of `N` does. Control: the change of `N` swaps a picture in.
@@ -17,21 +17,21 @@
 //!   hand: the backend is entered again after Recompute, and sees its flag after Cancel. Control: neither pressed.
 //! - A render-side edit (the debug view) swaps in no picture. Control: the horizon, a sim edit, does.
 //! - Going back to a key already computed (the horizon edited and edited back, `N` switched and switched back) draws its
-//!   tile on the first frame with no pass: the backend is entered no more, the field is the one first computed, and the
+//!   quad on the first frame with no pass: the backend is entered no more, the field is the one first computed, and the
 //!   overlay says it came from the cache. A key never seen computes, and the overlay says so. Control: a new key claimed
 //!   to be cached.
 //! - A pass cancelled by a newer key leaves nothing in the cache: going back to its key computes it, and the overlay
 //!   says it did. Control: that return claimed to be cached.
 //!
 //! - The device check maps adapter facts to the tier: no adapter, a software renderer, and an adapter whose storage binding
-//!   holds fewer samples than the largest tile are the CPU tier (a prompt); an adapter that holds that tile is the GPU tier
-//!   (none). The boundary is the exact sample count of the largest tile. Control: a check that calls everything capable.
+//!   holds fewer samples than the largest quad are the CPU tier (a prompt); an adapter that holds that quad is the GPU tier
+//!   (none). The boundary is the exact sample count of the largest quad. Control: a check that calls everything capable.
 //! - The window's start (`cli::real::open_with`, the one the binary's window and these tests use) shows the device prompt
 //!   on the CPU tier and not on the GPU tier, and the backend is entered no time before the prompt's OK and at least
 //!   once after it; on the GPU tier it is entered with no OK asked. Control: a start whose side is not held enters the
 //!   backend while the prompt is up.
 //!
-//! The source's own properties (cancel, failures, bits, concurrency) are `engine`'s `tile::march` tests.
+//! The source's own properties (cancel, failures, bits, concurrency) are `engine`'s `quadtree::march` tests.
 
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -40,20 +40,20 @@ use engine::contract::interface::EngineInterface;
 use engine::contract::set_field::{Edit, RenderField, SetField, SimField};
 use engine::contract::sim_config::Horizon;
 use engine::field::{Cancel, Cpu, Field, FieldBackend, Outcome, Stored};
-use engine::tile::march::Threaded;
-use engine::tile::planner::TileSource;
-use engine::tile::Tile;
+use engine::quadtree::march::Threaded;
+use engine::quadtree::planner::QuadSource;
+use engine::quadtree::Quad;
 
 use super::support::{click_scope, headless, rejects};
 use crate::app::App;
 use crate::capture::{render_frame_on, FORMAT, PIXELS_PER_POINT, SIZE};
 use crate::headless::Headless;
 use crate::layout::Placement;
-use crate::real::{start, tile_resolution, Payload, RealCanvas};
+use crate::real::{quad_resolution, start, Payload, RealCanvas};
 use crate::side::{EngineSide, FigureView, RealSide};
 use crate::windows::run;
 
-/// The tile's resolution in these tests, and the figure's viewport.
+/// The quad's resolution in these tests, and the figure's viewport.
 const N: usize = 16;
 const VIEWPORT: [u32; 2] = [48, 32];
 const HALF: [f32; 2] = [0.5, 0.5];
@@ -74,7 +74,7 @@ fn side(follow: bool) -> (RealSide, Arc<RealCanvas>) {
     if follow {
         side = side.following(Threaded::new(Arc::new(Cpu)));
     }
-    side.set_tile_resolution(N);
+    side.set_quad_resolution(N);
     resize(&mut side, VIEWPORT);
     (side, canvas)
 }
@@ -140,7 +140,7 @@ fn set_horizon(side: &mut RealSide, t: f64) {
     });
 }
 
-/// The canvas's placement for the figure at `HALF`, as the side puts the tile there.
+/// The canvas's placement for the figure at `HALF`, as the side puts the quad there.
 fn placed(side: &RealSide, canvas: &RealCanvas) -> Placement {
     let _ = side.figure(Placement {
         centre: [0.0, 0.0],
@@ -149,18 +149,18 @@ fn placed(side: &RealSide, canvas: &RealCanvas) -> Placement {
     canvas.placement()
 }
 
-/// Asserts that the canvas shows the tile of `anchor` at `n` texels.
-fn check_shows_the_tile(
+/// Asserts that the canvas shows the quad of `anchor` at `n` texels.
+fn check_shows_the_quad(
     canvas: &RealCanvas,
     anchor: &engine::contract::sim_config::SimConfig,
     n: usize,
 ) {
-    let tile = Tile::root(n);
-    let want = Cpu.field(&tile.sim(anchor), tile.size()).expect("a field");
+    let quad = Quad::root(n);
+    let want = Cpu.field(&quad.sim(anchor), quad.size()).expect("a field");
     assert_eq!(
         canvas.drawn_field(),
         want,
-        "the canvas does not show the tile of the sim key"
+        "the canvas does not show the quad of the sim key"
     );
 }
 
@@ -169,22 +169,22 @@ fn a_sim_edit_replaces_the_picture_with_the_new_keys() {
     let (mut side, canvas) = side(true);
     settle(&mut side);
     let first = side.engine().snapshot().sim;
-    check_shows_the_tile(&canvas, &first, N);
+    check_shows_the_quad(&canvas, &first, N);
     set_horizon(&mut side, 5.0);
     settle(&mut side);
     let second = side.engine().snapshot().sim;
-    check_shows_the_tile(&canvas, &second, N);
+    check_shows_the_quad(&canvas, &second, N);
 
     let (mut idle, held) = self::side(false);
     settle(&mut idle);
     set_horizon(&mut idle, 5.0);
     settle(&mut idle);
     rejects("a side that follows nothing", || {
-        check_shows_the_tile(&held, &second, N)
+        check_shows_the_quad(&held, &second, N)
     });
 }
 
-/// What a view edit does to the picture: how many fields were swapped in, and the placement of the tile before and
+/// What a view edit does to the picture: how many fields were swapped in, and the placement of the quad before and
 /// after it.
 fn view_edit(edit: impl Fn(&mut RealSide)) -> (u64, Placement, Placement) {
     let (mut side, canvas) = side(true);
@@ -196,10 +196,10 @@ fn view_edit(edit: impl Fn(&mut RealSide)) -> (u64, Placement, Placement) {
 }
 
 #[test]
-fn a_zoom_in_moves_the_tile_and_computes_nothing() {
+fn a_zoom_in_moves_the_quad_and_computes_nothing() {
     let (swapped, before, after) = view_edit(zoom);
     assert_eq!(swapped, 0, "a zoom swapped in a picture");
-    assert_ne!(before, after, "a zoom did not move the tile on the figure");
+    assert_ne!(before, after, "a zoom did not move the quad on the figure");
     for (name, edit) in [
         ("a pan", pan as fn(&mut RealSide)),
         ("a horizon edit", |s: &mut RealSide| set_horizon(s, 5.0)),
@@ -211,15 +211,15 @@ fn a_zoom_in_moves_the_tile_and_computes_nothing() {
     }
 }
 
-/// A pan of the start view by a quarter of the plane's side shows the tile beside it as well: the picture is the
-/// start tile and the neighbour side by side, `2N × N` texels, the backend is entered for the neighbour alone, and
-/// panning back shows the start tile again with no pass. `panned` is the edit that moves the view.
+/// A pan of the start view by a quarter of the plane's side shows the quad beside it as well: the picture is the
+/// start quad and the neighbour side by side, `2N × N` texels, the backend is entered for the neighbour alone, and
+/// panning back shows the start quad again with no pass. `panned` is the edit that moves the view.
 fn check_pan_shows_the_neighbour(panned: fn(&mut RealSide)) {
     let backend = Arc::new(Whole::default());
     let (mut side, canvas) = side_on(&backend);
     settle(&mut side);
     let first = side.engine().snapshot().sim;
-    assert_eq!(entered_by(&backend), 1, "the start tile's pass");
+    assert_eq!(entered_by(&backend), 1, "the start quad's pass");
     panned(&mut side);
     settle(&mut side);
     assert_eq!(entered_by(&backend), 2, "the neighbour alone is computed");
@@ -227,15 +227,15 @@ fn check_pan_shows_the_neighbour(panned: fn(&mut RealSide)) {
     assert_eq!(
         drawn.size,
         [2 * N, N],
-        "the picture is the start tile and its neighbour"
+        "the picture is the start quad and its neighbour"
     );
     let beside = |address| {
-        let tile = Tile { address, n: N };
-        Cpu.field(&tile.sim(&first), tile.size()).expect("a field")
+        let quad = Quad { address, n: N };
+        Cpu.field(&quad.sim(&first), quad.size()).expect("a field")
     };
     let (left, right) = (
-        beside(engine::tile::QuadAddress::root()),
-        beside(engine::tile::QuadAddress {
+        beside(engine::quadtree::QuadAddress::root()),
+        beside(engine::quadtree::QuadAddress {
             level: 0,
             i: 1,
             j: 0,
@@ -246,7 +246,7 @@ fn check_pan_shows_the_neighbour(panned: fn(&mut RealSide)) {
             assert_eq!(
                 drawn.at(x, y),
                 left.at(x, y),
-                "the start tile's texel ({x}, {y})"
+                "the start quad's texel ({x}, {y})"
             );
             assert_eq!(
                 drawn.at(N + x, y),
@@ -265,11 +265,11 @@ fn check_pan_shows_the_neighbour(panned: fn(&mut RealSide)) {
         no_history: false,
     });
     frame(&mut side);
-    assert_eq!(entered_by(&backend), 2, "panning back computed a held tile");
+    assert_eq!(entered_by(&backend), 2, "panning back computed a held quad");
     assert_eq!(
         canvas.drawn_field().size,
         [N; 2],
-        "back to the start tile alone"
+        "back to the start quad alone"
     );
 }
 
@@ -282,16 +282,16 @@ fn a_pan_shows_the_neighbour_and_computes_only_it() {
 }
 
 #[test]
-fn the_picture_is_the_tiles_texels_not_the_figures_pixels() {
+fn the_picture_is_the_quads_texels_not_the_figures_pixels() {
     let (mut side, canvas) = side(true);
     settle(&mut side);
-    assert_eq!(canvas.drawn_field().size, [N; 2], "the tile is not N × N");
+    assert_eq!(canvas.drawn_field().size, [N; 2], "the quad is not N × N");
     let shown = canvas.shown().1;
     resize(&mut side, [4 * VIEWPORT[0], 4 * VIEWPORT[1]]);
     settle(&mut side);
     assert_eq!(canvas.shown().1, shown, "a resize swapped in a picture");
     rejects("a change of N", || {
-        side.set_tile_resolution(2 * N);
+        side.set_quad_resolution(2 * N);
         settle(&mut side);
         assert_eq!(canvas.shown().1, shown, "a resize swapped in a picture");
     });
@@ -303,7 +303,7 @@ fn the_picture_is_the_tiles_texels_not_the_figures_pixels() {
 #[test]
 fn a_resolution_too_big_for_a_buffer_is_lowered_to_fit() {
     let fits = |n: usize, max: usize, want: usize| {
-        let got = tile_resolution(n, max);
+        let got = quad_resolution(n, max);
         assert_eq!(got, want, "{n} under {max} samples is {got}, not {want}");
         assert!(got * got <= max.max(16 * 16) && got <= n.max(16));
     };
@@ -317,7 +317,7 @@ fn a_resolution_too_big_for_a_buffer_is_lowered_to_fit() {
         let got = 256;
         assert_eq!(
             got,
-            tile_resolution(256, 10_000),
+            quad_resolution(256, 10_000),
             "256 under 10000 samples is not 256"
         );
     });
@@ -431,8 +431,8 @@ fn a_pass_set_on_the_canvas_is_what_the_next_frame_draws() {
     });
 }
 
-/// A backend that computes the tile at its size, counts how often it is entered, and holds a job until its flag is set
-/// while `hold` is: a tile of `N` is what the cache keeps, and the wiring is what these tests are about.
+/// A backend that computes the quad at its size, counts how often it is entered, and holds a job until its flag is set
+/// while `hold` is: a quad of `N` is what the cache keeps, and the wiring is what these tests are about.
 #[derive(Default)]
 struct Probe {
     entered: std::sync::atomic::AtomicUsize,
@@ -485,7 +485,7 @@ impl FieldBackend for Probe {
     }
 }
 
-/// The app on the real side following `probe` at `N` texels a tile, and the canvas it draws on.
+/// The app on the real side following `probe` at `N` texels a quad, and the canvas it draws on.
 fn app_on(probe: &Arc<Probe>) -> (App<RealSide>, crate::headless::Headless, Arc<RealCanvas>) {
     let (mut sim, render) = start();
     sim.horizon.t = 4.0;
@@ -499,7 +499,7 @@ fn app_on(probe: &Arc<Probe>) -> (App<RealSide>, crate::headless::Headless, Arc<
     let service = Threaded::new(probe.clone());
     let side = RealSide::with_canvas(sim, render, canvas.clone()).following(service);
     let mut app = App::new(side, FORMAT);
-    app.windows.run.tile_n = N;
+    app.windows.run.quad_n = N;
     app.windows.run.refine = false;
     let mut h = headless();
     let _ = h.frame(&mut app, Vec::new());
@@ -641,7 +641,7 @@ fn cancel_stops_the_job_in_hand() {
     rejects("a Cancel never pressed", || check_cancel(false));
 }
 
-/// A backend that computes the whole tile at its size, counts the passes it begins, and holds a pass until its flag is
+/// A backend that computes the whole quad at its size, counts the passes it begins, and holds a pass until its flag is
 /// set while `hold` is.
 #[derive(Default)]
 struct Whole {
@@ -697,7 +697,7 @@ impl FieldBackend for Whole {
 fn side_on(backend: &Arc<Whole>) -> (RealSide, Arc<RealCanvas>) {
     let (side, canvas) = self::side(false);
     let mut side = side.following(Threaded::new(backend.clone()));
-    side.set_tile_resolution(N);
+    side.set_quad_resolution(N);
     resize(&mut side, VIEWPORT);
     (side, canvas)
 }
@@ -706,17 +706,17 @@ fn entered_by(backend: &Whole) -> usize {
     backend.entered.load(std::sync::atomic::Ordering::SeqCst)
 }
 
-/// What the overlay says of the tile drawn: from the cache or not, and how many tiles the cache holds.
+/// What the overlay says of the quad drawn: from the cache or not, and how many quads the cache holds.
 fn overlay_of(side: &RealSide) -> (bool, usize) {
-    let overlay = side.tile_overlay().expect("a tile drawn");
-    assert_eq!(overlay.tiles.len(), 1, "one tile of the start view");
+    let overlay = side.quad_overlay().expect("a quad drawn");
+    assert_eq!(overlay.quads.len(), 1, "one quad of the start view");
     (
-        overlay.tiles[0].state == crate::side::TileState::FromCache,
-        overlay.cache.tiles,
+        overlay.quads[0].state == crate::side::QuadStatus::FromCache,
+        overlay.cache.quads,
     )
 }
 
-/// One frame of the key as it stands: a cached tile is drawn by it, with no job.
+/// One frame of the key as it stands: a cached quad is drawn by it, with no job.
 fn frame(side: &mut RealSide) {
     side.show_span([0.0, 0.0, 1.0, 1.0]);
 }
@@ -733,32 +733,32 @@ fn check_back_to_a_cached_key(claim_new_key_cached: bool) {
     settle(&mut side);
     assert_eq!(entered_by(&backend), 2, "the second key's pass");
     let second = side.engine().snapshot().sim;
-    check_shows_the_tile(&canvas, &second, N);
+    check_shows_the_quad(&canvas, &second, N);
     assert_eq!(overlay_of(&side), (false, 2), "the second key is computed");
 
-    // The horizon edited back: the first tile on the first frame, no job.
+    // The horizon edited back: the first quad on the first frame, no job.
     set_horizon(&mut side, 4.0);
     frame(&mut side);
-    check_shows_the_tile(&canvas, &first, N);
+    check_shows_the_quad(&canvas, &first, N);
     assert_eq!(
         overlay_of(&side),
         (true, 2),
         "the first key came from the cache"
     );
-    assert!(!side.computing(), "a cached tile started a job");
+    assert!(!side.computing(), "a cached quad started a job");
     settle(&mut side);
     assert_eq!(entered_by(&backend), 2, "going back computed");
 
     // And on to the second, cached too, then a resolution switched away and back.
     set_horizon(&mut side, 5.0);
     frame(&mut side);
-    check_shows_the_tile(&canvas, &second, N);
+    check_shows_the_quad(&canvas, &second, N);
     assert_eq!(
         overlay_of(&side),
         (true, 2),
         "the second key came from the cache"
     );
-    side.set_tile_resolution(2 * N);
+    side.set_quad_resolution(2 * N);
     settle(&mut side);
     assert_eq!(entered_by(&backend), 3, "the other resolution's pass");
     assert_eq!(
@@ -766,9 +766,9 @@ fn check_back_to_a_cached_key(claim_new_key_cached: bool) {
         (false, 3),
         "the other resolution is computed"
     );
-    side.set_tile_resolution(N);
+    side.set_quad_resolution(N);
     frame(&mut side);
-    check_shows_the_tile(&canvas, &second, N);
+    check_shows_the_quad(&canvas, &second, N);
     assert_eq!(
         overlay_of(&side),
         (true, 3),
@@ -797,11 +797,11 @@ fn facts(kind: wgpu::DeviceType, storage_binding: u64) -> crate::device::Adapter
     }
 }
 
-/// The smallest storage binding that holds the largest tile's samples, found from the one rule the canvas draws by.
-fn smallest_binding_holding_the_largest_tile() -> u64 {
-    let largest = *crate::real::TILE_RESOLUTIONS
+/// The smallest storage binding that holds the largest quad's samples, found from the one rule the canvas draws by.
+fn smallest_binding_holding_the_largest_quad() -> u64 {
+    let largest = *crate::real::QUAD_RESOLUTIONS
         .last()
-        .expect("a tile resolution");
+        .expect("a quad resolution");
     let need = largest * largest;
     let (mut lo, mut hi) = (0u64, u64::MAX);
     while lo < hi {
@@ -822,7 +822,7 @@ fn check_maps_facts_to_tiers(
     use crate::device::{Found, Weakness};
     use engine::contract::quality::DeviceTier::{Cpu as CpuTier, Gpu as GpuTier};
     use wgpu::DeviceType::{Cpu as Software, DiscreteGpu, IntegratedGpu};
-    let edge = smallest_binding_holding_the_largest_tile();
+    let edge = smallest_binding_holding_the_largest_quad();
     let tier = |c: &crate::device::Check| (c.found, c.settings.tier, c.prompts());
     assert_eq!(
         tier(&check(None)),
@@ -838,7 +838,7 @@ fn check_maps_facts_to_tiers(
     let below = check(Some(&facts(DiscreteGpu, edge - 1)));
     assert!(
         matches!(below.found, Found::Weak(Weakness::SmallBuffers { .. })) && below.prompts(),
-        "a binding one byte short of the largest tile: {:?}",
+        "a binding one byte short of the largest quad: {:?}",
         below.found
     );
     for kind in [DiscreteGpu, IntegratedGpu] {
@@ -963,11 +963,15 @@ fn drop_over_stuck_pass_fires(arm: bool) -> bool {
     let backend = Arc::new(Stuck::default());
     let mut service = Threaded::new(backend.clone());
     let (sim, _) = start();
-    let tile = Tile::root(N);
-    service.submit(&engine::tile::planner::Request {
-        tile,
-        sim: tile.sim(&sim),
-        key: engine::tile::cache::TileKey::from(&sim, &tile, engine::tile::cache::Source::cpu()),
+    let quad = Quad::root(N);
+    service.submit(&engine::quadtree::planner::Request {
+        quad,
+        sim: quad.sim(&sim),
+        key: engine::quadtree::cache::QuadKey::from(
+            &sim,
+            &quad,
+            engine::quadtree::cache::Source::cpu(),
+        ),
     });
     let end = Instant::now() + Duration::from_secs(60);
     while !backend.entered.load(SeqCst) {
@@ -1080,7 +1084,7 @@ fn the_prompt_shows_on_the_cpu_tier_and_nothing_computes_before_its_ok() {
 }
 
 #[test]
-fn going_back_to_an_earlier_key_shows_its_tile_with_no_pass() {
+fn going_back_to_an_earlier_key_shows_its_quad_with_no_pass() {
     check_back_to_a_cached_key(false);
     rejects("a new key claimed to be cached", || {
         check_back_to_a_cached_key(true)
@@ -1106,7 +1110,7 @@ fn check_cancelled_pass_is_not_kept(claim_cached: bool) {
     assert_eq!(
         overlay_of(&side),
         (false, 1),
-        "only the finished tile is kept"
+        "only the finished quad is kept"
     );
     // Back to the cancelled key: a pass, not the cache.
     set_horizon(&mut side, 4.0);
@@ -1115,7 +1119,7 @@ fn check_cancelled_pass_is_not_kept(claim_cached: bool) {
     settle(&mut side);
     assert_eq!(entered_by(&backend), 3, "the cancelled key's pass again");
     let first = side.engine().snapshot().sim;
-    check_shows_the_tile(&canvas, &first, N);
+    check_shows_the_quad(&canvas, &first, N);
     assert_eq!(
         overlay_of(&side).0,
         claim_cached,
@@ -1131,7 +1135,7 @@ fn a_cancelled_pass_leaves_nothing_in_the_cache() {
     });
 }
 
-/// The real app zoomed out to a 3 × 3 grid of tiles, panned a tile to the right and back, with the tile bounds overlay
+/// The real app zoomed out to a 3 × 3 grid of quads, panned a quad to the right and back, with the quad lines overlay
 /// `on`, rendered: the screenshot of the grid after a pan. `PRIN_SHOT_DIR` names a directory to write it into.
 fn overlay_shot(on: bool) -> crate::capture::Shot {
     use engine::contract::render_state::Overlays;
@@ -1139,7 +1143,7 @@ fn overlay_shot(on: bool) -> crate::capture::Shot {
     let probe = Arc::new(Probe::default());
     let (mut app, mut h, canvas) = app_on(&probe);
     // The passes are counted as entered, and a coarse cover job cancelled as the view rests is one: the count is of the
-    // tiles the view asks for.
+    // quads the view asks for.
     app.windows.run.motion = false;
     let edit = |app: &mut App<RealSide>, edit| {
         app.set_field(SetField {
@@ -1151,7 +1155,7 @@ fn overlay_shot(on: bool) -> crate::capture::Shot {
         edit(
             &mut app,
             Edit::Render(RenderField::Overlays(Overlays {
-                tile_bounds: true,
+                quad_lines: true,
                 ..Default::default()
             })),
         );
@@ -1187,14 +1191,14 @@ fn overlay_shot(on: bool) -> crate::capture::Shot {
         assert_eq!(
             entered(&probe),
             passes,
-            "more passes than the tiles asked for"
+            "more passes than the quads asked for"
         );
     };
     settled_at(&mut app, &mut h, 9);
     at(&mut app, 1.0);
     settled_at(&mut app, &mut h, 12);
     at(&mut app, 0.0);
-    // Back where it was: every tile is held, none computes.
+    // Back where it was: every quad is held, none computes.
     settled_at(&mut app, &mut h, 12);
     let shot = render_frame_on(canvas.as_ref(), &mut app, &mut h);
     if let Some(dir) = std::env::var_os("PRIN_SHOT_DIR") {
@@ -1216,10 +1220,10 @@ fn pixels_near(shot: &crate::capture::Shot, rgb: [u8; 3]) -> usize {
         .count()
 }
 
-/// Pass criteria, written before the run: on the grid of nine tiles zoomed out, then panned a tile right (three new
-/// tiles computed, twelve passes in all) and back (no pass: all nine held), the overlay's border colours for a tile
+/// Pass criteria, written before the run: on the grid of nine quads zoomed out, then panned a quad right (three new
+/// quads computed, twelve passes in all) and back (no pass: all nine held), the overlay's border colours for a quad
 /// computed and one drawn from the cache are each on at least 200 pixels of the frame; with the overlay off neither
-/// is on 20. The tile bounds overlay is what the owner checks the grid by, so a frame that has neither colour is no grid
+/// is on 20. The quad lines overlay is what the owner checks the grid by, so a frame that has neither colour is no grid
 /// drawn.
 #[test]
 fn the_grid_overlay_is_drawn_on_the_real_app_after_a_pan() {
@@ -1228,14 +1232,14 @@ fn the_grid_overlay_is_drawn_on_the_real_app_after_a_pan() {
     let shot = overlay_shot(true);
     assert!(
         pixels_near(&shot, computed) >= 200,
-        "no computed tile's border"
+        "no computed quad's border"
     );
-    assert!(pixels_near(&shot, cached) >= 200, "no cached tile's border");
+    assert!(pixels_near(&shot, cached) >= 200, "no cached quad's border");
     let bare = overlay_shot(false);
     rejects("a frame with the overlay off", || {
         assert!(
             pixels_near(&bare, computed) >= 200,
-            "no computed tile's border"
+            "no computed quad's border"
         );
     });
 }
@@ -1252,11 +1256,11 @@ fn zoom_to(side: &mut RealSide, scale: f64) {
     });
 }
 
-/// Pans the view by `tiles` tile widths along its first axis, from where it was anchored.
-fn pan_tiles(side: &mut RealSide, anchor: &engine::contract::sim_config::Plane, tiles: f64) {
+/// Pans the view by `quads` quad widths along its first axis, from where it was anchored.
+fn pan_quads(side: &mut RealSide, anchor: &engine::contract::sim_config::Plane, quads: f64) {
     let mut z0 = anchor.z0;
     for (z, q) in z0.iter_mut().zip(anchor.q1) {
-        *z += 2.0 * tiles * q;
+        *z += 2.0 * quads * q;
     }
     side.engine().set_field(SetField {
         edit: Edit::Sim(SimField::Z0(z0)),
@@ -1264,7 +1268,7 @@ fn pan_tiles(side: &mut RealSide, anchor: &engine::contract::sim_config::Plane, 
     });
 }
 
-/// Pass criteria, written before the run: on the grid of nine tiles (the plane zoomed out to twice its side, the cells
+/// Pass criteria, written before the run: on the grid of nine quads (the plane zoomed out to twice its side, the cells
 /// -1 to 1), the passes begin nearest the view's centre first: the first pass is the cell holding the centre and each
 /// later pass's window is no nearer the centre than the one before. Control: the cells in row-major order.
 fn check_passes_begin_at_the_centre(row_major: bool) {
@@ -1275,7 +1279,7 @@ fn check_passes_begin_at_the_centre(row_major: bool) {
     let anchor = side.engine().snapshot().sim.plane;
     zoom_to(&mut side, 2.0);
     settle(&mut side);
-    assert_eq!(entered_by(&backend), 9, "a pass for each of nine tiles");
+    assert_eq!(entered_by(&backend), 9, "a pass for each of nine quads");
     let mut seen = backend.seen.lock().expect("the seen lock").clone();
     assert_eq!(
         anchor.q1.map(|x| x * 2.0),
@@ -1307,10 +1311,10 @@ fn passes_begin_at_the_view_centre_and_work_outwards() {
     rejects("row-major order", || check_passes_begin_at_the_centre(true));
 }
 
-/// Pass criteria: with the centre tile's pass held, a pan that takes its tile off the view (a hundred tiles) cancels
-/// that pass; a pan that keeps it in view (a quarter tile) cancels nothing within two seconds. Control: the quarter pan
+/// Pass criteria: with the centre quad's pass held, a pan that takes its quad off the view (a hundred quads) cancels
+/// that pass; a pan that keeps it in view (a quarter quad) cancels nothing within two seconds. Control: the quarter pan
 /// claimed to cancel.
-fn leaving_cancels(tiles: f64, within: Duration) -> bool {
+fn leaving_cancels(quads: f64, within: Duration) -> bool {
     use std::sync::atomic::Ordering::SeqCst;
     let backend = Arc::new(Whole::default());
     backend.hold.store(true, SeqCst);
@@ -1321,10 +1325,10 @@ fn leaving_cancels(tiles: f64, within: Duration) -> bool {
     let end = Instant::now() + Duration::from_secs(60);
     while entered_by(&backend) < 1 {
         frame(&mut side);
-        assert!(Instant::now() < end, "the centre tile's pass never began");
+        assert!(Instant::now() < end, "the centre quad's pass never began");
         std::thread::sleep(Duration::from_millis(2));
     }
-    pan_tiles(&mut side, &anchor, tiles);
+    pan_quads(&mut side, &anchor, quads);
     let end = Instant::now() + within;
     while Instant::now() < end && backend.stopped.load(SeqCst) == 0 {
         frame(&mut side);
@@ -1337,23 +1341,23 @@ fn leaving_cancels(tiles: f64, within: Duration) -> bool {
 }
 
 #[test]
-fn a_tile_that_leaves_the_view_cancels_its_pass() {
+fn a_quad_that_leaves_the_view_cancels_its_pass() {
     assert!(
         leaving_cancels(100.0, Duration::from_secs(60)),
-        "a tile off the view kept its pass"
+        "a quad off the view kept its pass"
     );
     assert!(
         !leaving_cancels(0.25, Duration::from_secs(2)),
-        "a tile still in view had its pass cancelled"
+        "a quad still in view had its pass cancelled"
     );
-    rejects("a tile still in view", || {
+    rejects("a quad still in view", || {
         assert!(leaving_cancels(0.25, Duration::from_secs(2)), "kept");
     });
 }
 
-/// The tiles the side holds for `span` with the egui layer `shown` or hidden, once the passes are delivered: the overlay
+/// The quads the side holds for `span` with the egui layer `shown` or hidden, once the passes are delivered: the overlay
 /// lists the grid drawn.
-fn tiles_for(span: [f64; 4], layer_shown: bool) -> usize {
+fn quads_for(span: [f64; 4], layer_shown: bool) -> usize {
     let (mut side, _canvas) = side(true);
     side.layer_shown(layer_shown);
     let end = Instant::now() + Duration::from_secs(120);
@@ -1366,45 +1370,45 @@ fn tiles_for(span: [f64; 4], layer_shown: bool) -> usize {
         std::thread::sleep(Duration::from_millis(2));
     }
     side.show_span(span);
-    side.tile_overlay().expect("a tile wanted").tiles.len()
+    side.quad_overlay().expect("a quad wanted").quads.len()
 }
 
-/// With the egui layer hidden the figure shows more of the plane, and the tiles follow it: the grid the side wants
-/// covers the span of the field shown. Shown, the tiles stay on `[0,1]²` whatever span the figure shows. Criterion: the
-/// shown span `[0,1]²` is one tile in both states; a span reaching half a unit past each side wants more tiles hidden
-/// and still one tile with the layer shown. Control: the shown span asked of a hidden layer leaves one tile, so a side
-/// that ignored the span fails the growth check; a layer shown that followed the span fails the one-tile check.
-fn check_tiles_follow_the_span(span: [f64; 4], layer_shown: bool) {
+/// With the egui layer hidden the figure shows more of the plane, and the quads follow it: the grid the side wants
+/// covers the span of the field shown. Shown, the quads stay on `[0,1]²` whatever span the figure shows. Criterion: the
+/// shown span `[0,1]²` is one quad in both states; a span reaching half a unit past each side wants more quads hidden
+/// and still one quad with the layer shown. Control: the shown span asked of a hidden layer leaves one quad, so a side
+/// that ignored the span fails the growth check; a layer shown that followed the span fails the one-quad check.
+fn check_quads_follow_the_span(span: [f64; 4], layer_shown: bool) {
     assert_eq!(
-        tiles_for([0.0, 0.0, 1.0, 1.0], layer_shown),
+        quads_for([0.0, 0.0, 1.0, 1.0], layer_shown),
         1,
         "start view"
     );
-    let got = tiles_for(span, layer_shown);
+    let got = quads_for(span, layer_shown);
     if layer_shown {
         assert_eq!(
             got, 1,
-            "{got} tiles for the span {span:?} with the layer shown"
+            "{got} quads for the span {span:?} with the layer shown"
         );
     } else {
         assert!(
             got > 1,
-            "{got} tiles for the span {span:?}, no more than one"
+            "{got} quads for the span {span:?}, no more than one"
         );
     }
 }
 
 #[test]
-fn the_tiles_follow_the_span_of_the_field_shown() {
+fn the_quads_follow_the_span_of_the_field_shown() {
     let wide = [-0.5, -0.5, 1.5, 1.5];
-    check_tiles_follow_the_span(wide, false);
-    check_tiles_follow_the_span(wide, true);
-    rejects("the shown span, which wants no more tiles", || {
-        check_tiles_follow_the_span([0.0, 0.0, 1.0, 1.0], false)
+    check_quads_follow_the_span(wide, false);
+    check_quads_follow_the_span(wide, true);
+    rejects("the shown span, which wants no more quads", || {
+        check_quads_follow_the_span([0.0, 0.0, 1.0, 1.0], false)
     });
-    rejects("a layer shown whose tiles follow the span", || {
-        check_tiles_follow_the_span(wide, false);
-        assert_eq!(tiles_for(wide, false), 1, "followed the span");
+    rejects("a layer shown whose quads follow the span", || {
+        check_quads_follow_the_span(wide, false);
+        assert_eq!(quads_for(wide, false), 1, "followed the span");
     });
 }
 

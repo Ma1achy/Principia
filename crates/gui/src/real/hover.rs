@@ -22,7 +22,7 @@ pub struct HoverTracer {
     service: Option<HoverService>,
     /// Whether the march is run on the calling thread.
     inline: bool,
-    /// The texel and tile the cursor was on last frame, and the frames it has rested there.
+    /// The texel and quad the cursor was on last frame, and the frames it has rested there.
     resting: Option<(HoverKey, u32)>,
     /// The newest trace, for the texel it is of.
     delivered: Option<Delivered>,
@@ -62,7 +62,7 @@ impl HoverTracer {
         false
     }
 
-    /// One frame: `at` is the tile's sim key, size and the texel the cursor is over, or none where it is on no texel.
+    /// One frame: `at` is the quad's sim key, size and the texel the cursor is over, or none where it is on no texel.
     /// A texel the cursor has just come to is marched under [`MOVING_BUDGET`], at once; one it rests on is marched to
     /// the horizon, unless the trace in hand already ran to its end.
     pub fn follow(&mut self, at: Option<HoverKey>) {
@@ -137,7 +137,7 @@ impl HoverTracer {
     }
 }
 
-/// Whether two keys are the same texel of the same tile, budgets apart.
+/// Whether two keys are the same texel of the same quad, budgets apart.
 fn same_texel(a: &HoverKey, b: &HoverKey) -> bool {
     HoverKey {
         budget: None,

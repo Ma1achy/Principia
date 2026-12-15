@@ -346,10 +346,10 @@ side, the partner axis shifted by half its period | polar angles: the shape sphe
 elsewhere the hatch only as the optional Overlays › Chart › forbidden region (R-467, R-470) | anything with a hard edge
 in its domain (the invariant warp's `t^γ_K` at `t < 0`); **the default for an axis that declares nothing** |".
 
-An axis declares how it repeats (none; a period; a mirror about a centre; a pole crossing, the partner shifted by half its period), derived from its domain mapping; its wrap and pole-crossing edges are that declaration, and tile reuse reads the same one. A custom chart inherits its edges' kinds from its axes' rows (R-472, as R-942 amends it: a view may hold an override per
+An axis declares how it repeats (none; a period; a mirror about a centre; a pole crossing, the partner shifted by half its period), derived from its domain mapping; its wrap and pole-crossing edges are that declaration, and quad reuse reads the same one. A custom chart inherits its edges' kinds from its axes' rows (a view may hold an override per
 edge, saved with it); nothing else is written per chart. The kinds are a property of each edge beside its axis's kind
-(the four kinds above), not a fifth axis kind. Each registry row declares, per edge, the kinds allowed and the default
-(R-942, RQ-775 (a)); a kind whose pixels show systems computed elsewhere (wrap, pole-crossing, reflection, repeat map,
+(the four kinds above), not a fifth axis kind. Each registry row declares, per edge, the kinds allowed and the default;
+a kind whose pixels show systems computed elsewhere (wrap, pole-crossing, reflection, repeat map,
 clamp) re-addresses to the canonical quads and is off the sim key, as repeats are (R-537 EX7), and a kind that shows new
 systems (unfold, saturate, affine) changes the quads' systems and is on it. *15 Nov 2026 (code review 5910534528 of PR
 #546, F1):* whether a clamp re-addresses is **RQ-828**: R-937's C5 and chart_reference §2.2 (v) and (vi) make most

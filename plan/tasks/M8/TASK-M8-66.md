@@ -33,18 +33,18 @@ A Chart position stain in Explore: the legend drawn over the target chart with a
 - The scheduler is firewalled from the stain; the extension copies are bitwise equal. On the shape sphere chart there are no mirror pixels inside the square; the copies are θ's period and the pole crossings only.
 
 ## Built and not built
-- **Built** (no device needed). `chart_position_copies` and `state_map_firewall` (engine, `tile/tests.rs`), each with its
+- **Built** (no device needed). `chart_position_copies` and `state_map_firewall` (engine, `quadtree/tests.rs`), each with its
   control arm; `state_map_never_a_gap` (gui, two tests, each with its control arm).
   - Copies: on the latent chart's lattice images, every texel of a copy decoded on its own equals bit for bit the
-    texel its canonical tile gives through `cell_bodies`, and the cache keys it on the canonical address. No Chart
+    texel its canonical quad gives through `cell_bodies`, and the cache keys it on the canonical address. No Chart
     position colour exists on the CPU (it is derived in the fragment stage), so the whole `Record` stands in for it.
     `Repeats::of_chart` gives a repeat to the latent chart alone, so the shape sphere's pole crossings have no
     production route to an image yet and are not covered here.
   - Firewall: the plan reads the sim key alone and a stain edit writes no sim field, so the decisions are the same under
     any stain graph. Chart position's stain does not exist yet, so the test uses the shipped ones.
-  - Never a gap, two causes found and fixed: (1) at tile resolution 256 the cache budget holds 7 cells and the band's
+  - Never a gap, two causes found and fixed: (1) at quad resolution 256 the cache budget holds 7 cells and the band's
     level can need 9, so the grid dropped the view's margin; the view is now drawn at the finest coarser level that
-    fits (`level_within`). (2) the draw list took a cell's coarse stand-in from its canonical tile's ancestors, which for
+    fits (`level_within`). (2) the draw list took a cell's coarse stand-in from its canonical quad's ancestors, which for
     a copy at levels 0 and 1 (the period is not a whole number of the coarser cells) holds nothing; it now walks the
     cell's own ancestors through the key. A pole-crossing copy drawn from a coarse stand-in is still not mirrored.
 - **Not built**: the legend's Chart position block and ring, the Torus period line, the hovered readout's wrap mode,

@@ -536,7 +536,7 @@ impl Layout {
 
 /// The largest square centred in `room`, its corner on a whole physical pixel: the field's `[0, 1]²`. A plane unit is
 /// as long across as up whatever the window's shape, the free space left bare. Don't stretch the field over `room`:
-/// every map between screen and plane reads it, so a stretch bends the figure, the tiles and the overlays alike.
+/// every map between screen and plane reads it, so a stretch bends the figure, the quads and the overlays alike.
 fn square_in(room: Rect, pixels_per_point: f32) -> Rect {
     let side = room.width().min(room.height());
     let inset = |free: f32| (free / 2.0 * pixels_per_point).round() / pixels_per_point;
