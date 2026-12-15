@@ -2598,10 +2598,14 @@ fn measure_energy_miss(held: &Held) {
 
 // ── blend_chart_lifted_jump (measurement, reported, not a gate) ────────────────────────────────────────────────────
 //
-// The re-plan's open item O5: the jump in `n̂` between neighbouring pixels at mid-morph on the per-pixel shortest arc,
+// The lifted-blend check: the jump in `n̂` between neighbouring pixels at mid-morph on the per-pixel shortest arc,
 // where end B's pixels are near the antipodes of end A's (the shape sphere's exponential map out to `π`, end B's
-// window about the antipode). Reported: the largest and median neighbour jump at `s = ½` and the pixels on the tie.
-// Asserted only that the fixture reaches the antipodal tie, so the measurement is of the case O5 names.
+// window about the antipode). Reported: the largest and median neighbour jump at `s = ½` and the pixels on the tie, on
+// the per-pixel shortest arc (the default path) and on the lifted blend, whose great circle at each pixel turns about
+// the axis continued from its neighbour's (scan order, the left neighbour, else the one below): the same circle the
+// other way round where the shortest arc's axis flips, angle `2π − θ`, and at the tie the neighbour's axis made normal
+// to `n̂_A`. Both largest jumps are reported, beside the prototype's 3.14 rad and 0.002 rad. Asserted only that the
+// fixture reaches the antipodal tie, so the measurement is of the case the check names.
 
 #[test]
 fn blend_chart_lifted_jump() {
@@ -2636,28 +2640,131 @@ fn measure_lifted_jump(b: f64) {
     .unwrap();
     let n = 33;
     let mut ties = 0;
-    let points: Vec<[f64; 3]> = grid(n)
-        .into_iter()
-        .map(|p| match blend.forward(&l, p).unwrap() {
-            Forward::Point {
-                blocks,
-                antipodal_tie,
-            } => {
-                ties += antipodal_tie as usize;
-                blocks.n
-            }
-            Forward::Blank(b) => panic!("a blank: {b:?}"),
-        })
-        .collect();
-    let angle = |a: [f64; 3], b: [f64; 3]| {
-        let c = a.iter().zip(&b).map(|(x, y)| x * y).sum::<f64>();
-        let cross = [
-            a[1] * b[2] - a[2] * b[1],
-            a[2] * b[0] - a[0] * b[2],
-            a[0] * b[1] - a[1] * b[0],
-        ];
-        libm::atan2(cross.iter().map(|x| x * x).sum::<f64>().sqrt(), c)
+    let shape = |blend: &Blend, p: [f64; 2]| match blend.forward(&l, p).unwrap() {
+        Forward::Point {
+            blocks,
+            antipodal_tie,
+        } => (blocks.n, antipodal_tie),
+        Forward::Blank(b) => panic!("a blank: {b:?}"),
     };
+    let (end_a, end_b) = (blend.at(0.0).unwrap(), blend.at(1.0).unwrap());
+    let mut points = Vec::with_capacity(n * n);
+    let mut lifted = Vec::with_capacity(n * n);
+    let mut axes: Vec<[f64; 3]> = Vec::with_capacity(n * n);
+    let mut shortest: Vec<[f64; 3]> = Vec::with_capacity(n * n);
+    for (k, p) in grid(n).into_iter().enumerate() {
+        let (mid, tie) = shape(&blend, p);
+        ties += tie as usize;
+        points.push(mid);
+        let (a, b) = (shape(&end_a, p).0, shape(&end_b, p).0);
+        let from = match (k % n, k / n) {
+            (0, 0) => None,
+            (0, _) => Some(axes[k - n]),
+            _ => Some(axes[k - 1]),
+        };
+        let (mid, axis) = lifted_mid(a, b, from);
+        lifted.push(mid);
+        axes.push(axis);
+        shortest.push(lifted_mid(a, b, None).1);
+    }
+    assert!(ties > 0, "the fixture reaches no antipodal tie");
+    let (arc, lift) = (neighbour_jumps(n, &points), neighbour_jumps(n, &lifted));
+    // The shortest arc's axis around the grid's boundary, its turns about `n̂_A`: a whole turn would leave no continuous
+    // axis, so no seam-free lift, on the window inside.
+    let ring: Vec<usize> = (0..n)
+        .chain((1..n).map(|j| j * n + n - 1))
+        .chain((0..n - 1).rev().map(|i| (n - 1) * n + i))
+        .chain((1..n - 1).rev().map(|j| j * n))
+        .collect();
+    let mut turned = 0.0;
+    for w in 0..ring.len() {
+        let (k0, k1) = (shortest[ring[w]], shortest[ring[(w + 1) % ring.len()]]);
+        let a = shape(&end_a, grid(n)[ring[w]]).0;
+        turned += libm::atan2(dot3(cross3(k0, k1), a), dot3(k0, k1));
+    }
+    println!(
+        "blend_chart_lifted_jump (measurement, not a gate): neighbour jump in n̂ at s = ½: per-pixel shortest arc \
+         largest {:.4} rad, median {:.4} rad; lifted over the window (scan order) largest {:.4} rad, median {:.4} rad; \
+         the shortest arc's axis turns {:.3} times around the window's boundary; {ties} pixels on the antipodal tie (the prototype: 3.14 rad against 0.002 lifted)",
+        arc[arc.len() - 1],
+        arc[arc.len() / 2],
+        lift[lift.len() - 1],
+        lift[lift.len() / 2],
+        turned / (2.0 * std::f64::consts::PI)
+    );
+}
+
+fn angle3(a: [f64; 3], b: [f64; 3]) -> f64 {
+    let x = cross3(a, b);
+    libm::atan2(dot3(x, x).sqrt(), dot3(a, b))
+}
+
+fn dot3(a: [f64; 3], b: [f64; 3]) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+fn cross3(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+
+fn unit3(a: [f64; 3]) -> [f64; 3] {
+    let norm = dot3(a, a).sqrt();
+    a.map(|x| x / norm)
+}
+
+/// The plan is unclear here (the re-plan that names the lifted-blend check is not in the repository); chose "lifted" as the great circle's
+/// axis carried continuously from pixel to pixel, because that is what removes the shortest arc's flip at the antipode.
+///
+/// The lifted blend's `n̂` at `s = ½` from `a` to `b`, and the axis it turned about: the great circle about
+/// `±(a × b)/‖a × b‖`, the sign whose axis agrees with `from` (angle `θ` or `2π − θ`); on the tie (`great_circle`'s),
+/// `from` made normal to `a`, angle `π`. With no `from`, the shortest arc (the tie about the axis normal to `a` nearest `ẑ`).
+fn lifted_mid(a: [f64; 3], b: [f64; 3], from: Option<[f64; 3]>) -> ([f64; 3], [f64; 3]) {
+    let x = cross3(a, b);
+    let sin = dot3(x, x).sqrt();
+    // The production tie's threshold (`great_circle`): an axis below it, on the far side, is rounding.
+    let tie = sin <= f64::EPSILON.sqrt() && dot3(a, b) < 0.0;
+    let (axis, angle) = if sin > 0.0 && !tie {
+        let k = x.map(|c| c / sin);
+        let theta = libm::atan2(sin, dot3(a, b));
+        match from.is_some_and(|r| dot3(r, k) < 0.0) {
+            true => (k.map(|c| -c), 2.0 * std::f64::consts::PI - theta),
+            false => (k, theta),
+        }
+    } else {
+        // Don't take `from` as it is when it is parallel to `a`: its part normal to `a` is 0 and the axis NaN.
+        let normal = |r: [f64; 3]| -> [f64; 3] {
+            let along = dot3(r, a);
+            std::array::from_fn(|i| r[i] - along * a[i])
+        };
+        let k = [
+            from.unwrap_or([0.0, 0.0, 1.0]),
+            [0.0, 0.0, 1.0],
+            [1.0, 0.0, 0.0],
+        ]
+        .map(normal)
+        .into_iter()
+        .find(|k| dot3(*k, *k) > f64::EPSILON)
+        .map(unit3)
+        .expect("ẑ or x̂ is not parallel to a");
+        let angle = if dot3(a, b) > 0.0 {
+            0.0
+        } else {
+            std::f64::consts::PI
+        };
+        (k, angle)
+    };
+    let turn = cross3(axis, a);
+    let (s, c) = (libm::sin(angle / 2.0), libm::cos(angle / 2.0));
+    (std::array::from_fn(|i| c * a[i] + s * turn[i]), axis)
+}
+
+/// The angles between each pixel's `n̂` and its right and upper neighbours' on an `n × n` grid, sorted.
+fn neighbour_jumps(n: usize, points: &[[f64; 3]]) -> Vec<f64> {
+    let angle = angle3;
     let mut jumps = Vec::new();
     for j in 0..n {
         for i in 0..n {
@@ -2670,14 +2777,7 @@ fn measure_lifted_jump(b: f64) {
         }
     }
     jumps.sort_by(f64::total_cmp);
-    assert!(ties > 0, "the fixture reaches no antipodal tie");
-    println!(
-        "blend_chart_lifted_jump (measurement, not a gate): neighbour jump in n̂ at s = ½ on the per-pixel shortest arc: \
-         largest {:.4} rad, median {:.4} rad; {ties} pixels on the antipodal tie (re-plan O5's prototype: 3.14 rad \
-         against 0.002 lifted)",
-        jumps[jumps.len() - 1],
-        jumps[jumps.len() / 2]
-    );
+    jumps
 }
 
 // ── blend_saturated_ends ───────────────────────────────────────────────────────────────────────────────────────────
