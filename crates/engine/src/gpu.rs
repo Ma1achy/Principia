@@ -1,9 +1,13 @@
 //! The one way the workspace opens a `wgpu` device: on the backend `PRIN_GPU_BACKEND` names, or the platform's when
-//! it is unset. The GUI, the validation harness and the xtask renderers all open theirs here.
+//! it is unset. The GUI, the validation harness and the xtask renderers all open theirs here, and share it: a process
+//! has one device ([`open`]).
 //!
 //! The variable's values are `metal`, `vulkan`, and `dx12` in a build with the engine's `dx12` cargo feature only, off
 //! by default: DX12 is local testing only, untested in CI. Without the feature, `dx12` is refused, naming the
 //! variable and the feature. Unset never selects DX12.
+
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Mutex;
 
 /// The environment variable naming the backend.
 pub const BACKEND_VAR: &str = "PRIN_GPU_BACKEND";
@@ -68,7 +72,8 @@ pub fn backend_from(value: Option<&str>) -> Result<wgpu::Backends, String> {
     backend_choice(value).map(|(backends, _)| backends)
 }
 
-/// An open device with the instance and adapter it came from.
+/// An open device with the instance and adapter it came from. Each field is a handle: a clone is the same device.
+#[derive(Clone)]
 pub struct Opened {
     pub instance: wgpu::Instance,
     pub adapter: wgpu::Adapter,
@@ -76,12 +81,99 @@ pub struct Opened {
     pub queue: wgpu::Queue,
 }
 
-/// Opens a device, headless, on `PRIN_GPU_BACKEND`'s backend, `label` naming it, and logs the choice to stderr. It
-/// asks for the features `required` names for the adapter's backend, and fails if the adapter lacks them. Don't ask
-/// for more than a caller needs: a device with fewer features runs on more adapters.
+/// The process's one device, with the backends it was opened on: [`open`] opens it once and hands out clones.
+static OPENED: Mutex<Option<(wgpu::Backends, Opened)>> = Mutex::new(None);
+
+/// The devices this process has requested of an adapter, from none.
+static REQUESTED: AtomicU64 = AtomicU64::new(u64::MIN);
+
+/// The devices this process has requested of an adapter: one however often [`open`] is called, one more for each
+/// [`reopen`] or [`open_beside`].
+pub fn devices_requested() -> u64 {
+    REQUESTED.load(Ordering::SeqCst)
+}
+
+/// The process's device, headless, on `PRIN_GPU_BACKEND`'s backend, `label` naming the caller, logging the choice and
+/// the adapter to stderr. The first call opens it and every later one returns it: a process has one device. Don't
+/// open a second one beside it: D3D12 keeps one device per adapter per process, and a second `request_device` on
+/// it fails ("Parent device is lost"). The device has the compute entry point's features
+/// ([`crate::compute::required_features`]) on its backend, those the adapter has, whoever opens it first, so that a
+/// later caller that runs compute finds them; `required` names what this caller needs, and the call fails if the
+/// device lacks it. A call that
+/// names another backend than the open device's fails too: it would need a second device.
 pub fn open(label: &str, required: fn(wgpu::Backend) -> wgpu::Features) -> Result<Opened, String> {
     let (backends, log) = backend_choice(std::env::var(BACKEND_VAR).ok().as_deref())?;
     eprintln!("{log}");
+    let mut held = OPENED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let opened = match held.as_ref() {
+        Some((open_on, opened)) if *open_on == backends => opened.clone(),
+        Some((open_on, _)) => {
+            return Err(format!(
+                "{label} asks for {backends:?}, and this process's device is on {open_on:?}: a process opens one \
+                 device"
+            ))
+        }
+        None => {
+            let opened = request(label, backends)?;
+            *held = Some((backends, opened.clone()));
+            opened
+        }
+    };
+    drop(held);
+    checked(label, opened, required)
+}
+
+/// [`open`] after the process's device was lost: the lost one is let go and a new one opened in its place, which every
+/// later [`open`] returns. Only after a loss: while the old device lives, D3D12 refuses the new one.
+pub fn reopen(
+    label: &str,
+    required: fn(wgpu::Backend) -> wgpu::Features,
+) -> Result<Opened, String> {
+    let (backends, log) = backend_choice(std::env::var(BACKEND_VAR).ok().as_deref())?;
+    eprintln!("{log}");
+    let mut held = OPENED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    *held = None;
+    let opened = request(label, backends)?;
+    *held = Some((backends, opened.clone()));
+    drop(held);
+    checked(label, opened, required)
+}
+
+/// A device of its own beside the process's, which it leaves as it is: what a caller that skips [`open`] would do. Only
+/// for showing that [`devices_requested`] counts such a request; on D3D12 the request fails while the process's device
+/// lives.
+pub fn open_beside(
+    label: &str,
+    required: fn(wgpu::Backend) -> wgpu::Features,
+) -> Result<Opened, String> {
+    let (backends, _) = backend_choice(std::env::var(BACKEND_VAR).ok().as_deref())?;
+    checked(label, request(label, backends)?, required)
+}
+
+/// `opened`, logged for `label`, if its device has the features `required` names for its backend.
+fn checked(
+    label: &str,
+    opened: Opened,
+    required: fn(wgpu::Backend) -> wgpu::Features,
+) -> Result<Opened, String> {
+    let info = opened.adapter.get_info();
+    eprintln!("{label}: adapter {} ({:?})", info.name, info.backend);
+    let required = required(info.backend);
+    if !opened.device.features().contains(required) {
+        return Err(format!(
+            "the adapter lacks {required:?}, which {label} needs"
+        ));
+    }
+    Ok(opened)
+}
+
+/// A new device on `backends`, with the compute entry point's features on the adapter's backend that the adapter has:
+/// the one `request_device` of the process, but for [`reopen`]'s and [`open_beside`]'s.
+fn request(label: &str, backends: wgpu::Backends) -> Result<Opened, String> {
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
         backends,
         ..wgpu::InstanceDescriptor::new_without_display_handle()
@@ -89,17 +181,13 @@ pub fn open(label: &str, required: fn(wgpu::Backend) -> wgpu::Features) -> Resul
     let adapter =
         pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
             .map_err(|e| format!("no {backends:?} adapter ({BACKEND_VAR}): {e}"))?;
-    let info = adapter.get_info();
-    eprintln!("{label}: adapter {} ({:?})", info.name, info.backend);
-    let required = required(info.backend);
-    if !adapter.features().contains(required) {
-        return Err(format!(
-            "the adapter lacks {required:?}, which {label} needs"
-        ));
-    }
+    // Those the adapter has: a caller that needs one it lacks is refused by `checked`, not every caller.
+    let features =
+        crate::compute::required_features(adapter.get_info().backend) & adapter.features();
+    REQUESTED.fetch_add(1, Ordering::SeqCst);
     let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
         label: Some(label),
-        required_features: required,
+        required_features: features,
         ..Default::default()
     }))
     .map_err(|e| format!("request_device failed: {e}"))?;

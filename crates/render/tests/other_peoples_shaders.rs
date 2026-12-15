@@ -18,6 +18,7 @@
 //! Each check has a control arm: the gate open, a recovery that leaves the node on, one that keeps the dead
 //! device's pipelines.
 
+use std::sync::{PoisonError, RwLock};
 use std::time::{Duration, Instant};
 
 use render::allow::{self, Standing};
@@ -26,6 +27,9 @@ use render::compositor::LAYER_FORMAT;
 use render::frame_record::RenderLoop;
 use render::pipeline_cache::{FrameInputs, NodeKey, PipelineCache, Requested};
 use validation::gpu::GpuHarness;
+
+/// The process's one device, which the lost-device check destroys: it holds this alone, every other check shares it.
+static DEVICE: RwLock<()> = RwLock::new(());
 use validation::negative_control;
 
 const W: u32 = 4;
@@ -79,6 +83,7 @@ fn keys(g: &[Node]) -> Vec<NodeKey> {
 
 /// The first criterion. `open`: the gate is open, as a build that never asked would have it.
 fn check_not_compiled_before_allowed(open: bool) {
+    let _shared = DEVICE.read().unwrap_or_else(PoisonError::into_inner);
     // The gate's state is the process's: each arm has its own sources.
     let (lit, own_lit) = if open {
         ("0.7392", "0.2518")
@@ -294,14 +299,27 @@ enum Fault {
     KeepsPipelines,
 }
 
+/// While armed, opens the process's device anew if its check panics: a panic between the loss and the reopening would
+/// otherwise leave the binary's later tests the destroyed device, each failing and hiding the first failure.
+struct ReopenAfterPanic(bool);
+
+impl Drop for ReopenAfterPanic {
+    fn drop(&mut self) {
+        if self.0 && std::thread::panicking() {
+            let _ = GpuHarness::reopen();
+        }
+    }
+}
+
 fn check_lost_gpu(fault: Fault) {
+    // It loses the process's one device, so no other test may be using it meanwhile.
+    let _alone = DEVICE.write().unwrap_or_else(PoisonError::into_inner);
     // The gate's state is the process's: each arm has its own source.
     let lit = match fault {
         Fault::None => "0.6283",
         Fault::LeavesNodeOn => "0.6284",
         Fault::KeepsPipelines => "0.6285",
     };
-    let second = GpuHarness::new().expect("a second GPU device");
     let text = colour(lit, "runs the GPU away");
     let g = graph(Occupant::Custom(text.clone()));
     let bare = graph(Occupant::None);
@@ -318,6 +336,7 @@ fn check_lost_gpu(fault: Fault) {
     );
     let compiles = first.rl.cache().compiles();
 
+    let mut reopen = ReopenAfterPanic(true);
     first.h.device().destroy();
     let until = Instant::now() + Duration::from_secs(5);
     while !first.rl.cache().is_lost() && Instant::now() < until {
@@ -337,6 +356,9 @@ fn check_lost_gpu(fault: Fault) {
         refused.contains("GPU was lost"),
         "a request on a lost device is refused naming the loss: {refused}"
     );
+    // The process's one device is the lost one; its replacement is opened only now.
+    let second = GpuHarness::reopen().expect("a new GPU device after the loss");
+    reopen.0 = false;
 
     let recover = |rl: &mut RenderLoop| {
         rl.recover(second.device(), second.queue())

@@ -78,15 +78,30 @@ pub struct GpuHarness {
 }
 
 impl GpuHarness {
-    /// Opens a device on the backend `PRIN_GPU_BACKEND` names, or the platform default when it is unset, and logs
-    /// the choice to stderr (R-206).
+    /// The process's device ([`engine::gpu::open`]: opened on the first call, shared after), on the backend
+    /// `PRIN_GPU_BACKEND` names, or the platform default when it is unset, and logs the choice to stderr.
     pub fn new() -> Result<Self, GpuError> {
+        Self::on(engine::gpu::open(
+            "validation::gpu",
+            compute::required_features,
+        ))
+    }
+
+    /// A new device in place of the process's lost one ([`engine::gpu::reopen`]): only after a loss.
+    pub fn reopen() -> Result<Self, GpuError> {
+        Self::on(engine::gpu::reopen(
+            "validation::gpu",
+            compute::required_features,
+        ))
+    }
+
+    fn on(opened: Result<engine::gpu::Opened, String>) -> Result<Self, GpuError> {
         let engine::gpu::Opened {
             adapter,
             device,
             queue,
             ..
-        } = engine::gpu::open("validation::gpu", compute::required_features).map_err(GpuError)?;
+        } = opened.map_err(GpuError)?;
         let raw = adapter.get_info();
         let session = session_adapter(&raw, adapter.features());
         let info = AdapterInfo {
@@ -1220,6 +1235,48 @@ mod tests {
             "the check passed a feature the device was not opened with",
         );
     }
+
+    /// `gpu_harness_opens_one_device_per_process`'s check: with the process's device open, three more harnesses
+    /// from `open` and the GUI's open request no device of the adapter, and each has the one device.
+    fn check_one_device(open: fn() -> Result<GpuHarness, GpuError>) {
+        // The test and its control share a process under `cargo test`, and the control's opens would count in the
+        // test's.
+        static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _turn = ONE_AT_A_TIME
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let first = harness();
+        let before = engine::gpu::devices_requested();
+        let more: Vec<_> = (0..3).map(|_| open()).collect();
+        let gui = engine::gpu::open("gui", engine::gpu::no_features);
+        assert_eq!(
+            engine::gpu::devices_requested() - before,
+            0,
+            "a second device was requested in one process"
+        );
+        for h in more {
+            let h = h.unwrap_or_else(|e| panic!("{e}"));
+            assert!(h.device() == first.device(), "a harness has another device");
+        }
+        let gui = gui.unwrap_or_else(|e| panic!("{e}"));
+        assert!(&gui.device == first.device(), "the GUI has another device");
+    }
+
+    /// A process opens one device: D3D12 refuses a second on the same adapter ("Parent device is lost").
+    #[test]
+    fn gpu_harness_opens_one_device_per_process() {
+        check_one_device(GpuHarness::new);
+    }
+
+    crate::negative_control!(
+        gpu_harness_opens_one_device_per_process,
+        "a harness that opens a device of its own each time, beside the shared one",
+        expected = "a second device was requested in one process",
+        check_one_device(|| GpuHarness::on(engine::gpu::open_beside(
+            "validation::gpu",
+            compute::required_features
+        )))
+    );
 
     fn rejects_naming_the_variable(value: &str) {
         let err = backend_from(Some(value)).expect_err("an unknown backend was accepted");

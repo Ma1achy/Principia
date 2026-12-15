@@ -1,5 +1,6 @@
-//! DX12 compute with the setting off: naga's HLSL for the module, compiled here by DXC with IEEE strictness, and the
-//! DXIL loaded through wgpu's passthrough.
+//! DX12 compute with the setting off: naga's HLSL for the module, its square roots and `tanh` first replaced by
+//! helpers ([`super::sqrt`], [`super::tanh`]), compiled here by DXC with IEEE strictness, and the DXIL loaded through
+//! wgpu's passthrough.
 //!
 //! Don't hand the HLSL to wgpu's own HLSL passthrough: it reaches the same compile call as a WGSL module, whose flags
 //! (language strictness only, for FXC and for DXC alike) have no IEEE-strict switch, and compilers without it may
@@ -44,14 +45,56 @@ pub fn compute_entries(wgsl: &str) -> Result<Vec<String>, ComputeError> {
 /// The HLSL the DX12 path with the setting off hands DXC for `entry` of the WGSL module `wgsl`, and the entry point's
 /// name in it: what [`compile`] compiles, so a test can compile it with any DXC.
 pub fn dx12_hlsl(wgsl: &str, entry: &str) -> Result<(String, String), ComputeError> {
-    let (module, info, iface) = super::interface(wgsl, entry)?;
-    hlsl_source(&module, &info, entry, &iface)
+    let (_, _, iface) = super::interface(wgsl, entry)?;
+    hlsl_source(wgsl, entry, &iface)
 }
 
 /// [`dx12_hlsl`] with the module's switches left as switches, not made `if` chains: a control's translation.
 pub fn dx12_hlsl_switches_kept(wgsl: &str, entry: &str) -> Result<(String, String), ComputeError> {
-    let (module, info, iface) = super::interface(wgsl, entry)?;
+    let (_, _, iface) = super::interface(wgsl, entry)?;
+    let (module, info) = strict_module(wgsl, entry, &super::tanh::helpers())?;
     translate(&module, &info, entry, &iface, false)
+}
+
+/// `wgsl` with its f32 square roots and `tanh` replaced ([`super::division::DX12`]), `tanh`'s helpers from
+/// `tanh_helpers`, reduced to the compute entry point `entry` with its overrides at their defaults, as wgpu does
+/// before translating. Its divisions are left: DXC's IEEE-strict compile rounds them correctly.
+pub(super) fn strict_module(
+    wgsl: &str,
+    entry: &str,
+    tanh_helpers: &str,
+) -> Result<(naga::Module, naga::valid::ModuleInfo), ComputeError> {
+    replaced_module(wgsl, entry, super::division::DX12, tanh_helpers)
+}
+
+/// [`dx12_hlsl`] with only `which`'s operations replaced: a control's translation.
+#[cfg(all(test, feature = "controls"))]
+pub(super) fn dx12_hlsl_replacing(
+    wgsl: &str,
+    entry: &str,
+    which: super::division::Replaced,
+) -> Result<(String, String), ComputeError> {
+    let (_, _, iface) = super::interface(wgsl, entry)?;
+    let (module, info) = replaced_module(wgsl, entry, which, &super::tanh::helpers())?;
+    translate(&module, &info, entry, &iface, true)
+}
+
+/// [`strict_module`] with `which`'s operations replaced.
+fn replaced_module(
+    wgsl: &str,
+    entry: &str,
+    which: super::division::Replaced,
+    tanh_helpers: &str,
+) -> Result<(naga::Module, naga::valid::ModuleInfo), ComputeError> {
+    let strict = super::division::strict_with(wgsl, which, tanh_helpers)?;
+    let (module, info) = naga::back::pipeline_constants::process_overrides(
+        &strict.module,
+        &strict.info,
+        Some((naga::ShaderStage::Compute, entry)),
+        &Default::default(),
+    )
+    .map_err(|e| error(format!("`{entry}`: {e}")))?;
+    Ok((module.into_owned(), info.into_owned()))
 }
 
 /// The HLSL register class a buffer binding lives in, as wgpu's DX12 layout assigns it: uniform buffers are constant
@@ -97,16 +140,17 @@ pub(super) fn register_map(bindings: &[Binding]) -> hlsl::BindingMap {
     map
 }
 
-/// `module`'s entry point `entry` as HLSL for [`TARGET`], its buffers at [`register_map`]'s registers, and the
-/// entry point's name in it. A runtime-sized buffer's length is read in the shader (`GetDimensions`), so no sizes
-/// buffer is bound. Its switches are `if` chains ([`switches`]) and its continuing blocks pinned.
+/// `wgsl`'s entry point `entry` as HLSL for [`TARGET`], its square roots and `tanh` replaced ([`strict_module`]), its
+/// buffers at [`register_map`]'s registers, and the entry point's name in it. A runtime-sized buffer's length is read
+/// in the shader (`GetDimensions`), so no sizes buffer is bound. Its switches are `if` chains ([`switches`]) and its
+/// continuing blocks pinned.
 pub(super) fn hlsl_source(
-    module: &naga::Module,
-    info: &naga::valid::ModuleInfo,
+    wgsl: &str,
     entry: &str,
     iface: &Interface,
 ) -> Result<(String, String), ComputeError> {
-    translate(module, info, entry, iface, true)
+    let (module, info) = strict_module(wgsl, entry, &super::tanh::helpers())?;
+    translate(&module, &info, entry, iface, true)
 }
 
 /// [`hlsl_source`], its switches made `if` chains only with `chain`.
