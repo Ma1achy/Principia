@@ -479,6 +479,17 @@ fn dispatch(
     bindings: &Bindings,
     out: &wgpu::Buffer,
 ) -> Vec<u32> {
+    dispatch_groups(h, kernel, bindings, out, 1)
+}
+
+/// `kernel` dispatched once, `groups` workgroups, over `bindings`, and `out` read back.
+fn dispatch_groups(
+    h: &validation::gpu::GpuHarness,
+    kernel: &ComputeKernel,
+    bindings: &Bindings,
+    out: &wgpu::Buffer,
+    groups: u32,
+) -> Vec<u32> {
     let device = h.device();
     let readback = device.create_buffer(&wgpu::BufferDescriptor {
         label: None,
@@ -490,7 +501,7 @@ fn dispatch(
     {
         let mut pass = encoder.begin_compute_pass(&Default::default());
         kernel.set(&mut pass, bindings);
-        pass.dispatch_workgroups(1, 1, 1);
+        pass.dispatch_workgroups(groups, 1, 1);
     }
     encoder.copy_buffer_to_buffer(out, 0, &readback, 0, out.size());
     h.queue().submit([encoder.finish()]);
@@ -936,13 +947,13 @@ type Rewrite = fn(&str) -> Result<division::Strict, ComputeError>;
 fn check_rewrite(rewrite: Rewrite) {
     let original = naga::front::wgsl::parse_str(DIVISIONS).expect("the probe parses");
     assert_eq!(
-        division::float_divisions_left(&original),
+        division::float_ops_left(&original).0,
         FLOAT_DIVISIONS,
         "the probe's float divisions are not the ones counted"
     );
     let strict = rewrite(DIVISIONS).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(
-        division::float_divisions_left(&strict.module),
+        division::float_ops_left(&strict.module).0,
         0,
         "float divisions remain outside the helpers"
     );
@@ -975,7 +986,7 @@ fn check_rewrite(rewrite: Rewrite) {
 
 #[test]
 fn compute_entry_division_rewrite() {
-    check_rewrite(division::strict_divisions);
+    check_rewrite(division::strict);
 }
 
 validation::negative_control!(
@@ -995,6 +1006,455 @@ validation::negative_control!(
             module,
             info,
             divisions: FLOAT_DIVISIONS,
+            roots: 0,
+        })
+    })
+);
+
+/// Whether `principia_sqrt` corrects the root: `a` and the driver's root `h` positive and normal.
+fn in_root_domain(a: f32, h: f32) -> bool {
+    let normal = |v: f32| (0x0080_0000..=0x7f7f_ffff).contains(&v.to_bits());
+    normal(a) && normal(h)
+}
+
+/// `principia_sqrt` in `sqrt.rs`, line for line on the CPU: `base` is the driver's root.
+fn model_sqrt(a: f32, base: &dyn Fn(f32) -> f32) -> f32 {
+    let h = base(a);
+    let (ab, hb) = (a.to_bits(), h.to_bits());
+    let inside =
+        (0x0080_0000..=0x7f7f_ffff).contains(&ab) && (0x0080_0000..=0x7f7f_ffff).contains(&hb);
+    if !inside {
+        return h;
+    }
+    let mut q = hb;
+    for _ in 0..14 {
+        let significand = |bits: u32| (bits & 0x7f_ffff) | 0x80_0000;
+        let (qm, xm) = (significand(q), significand(ab));
+        let shift = ((ab >> 23) as i32 - 2 * (q >> 23) as i32 + 150) as u32;
+        let r = xm.wrapping_shl(shift).wrapping_sub(qm.wrapping_mul(qm)) as i32;
+        let m = qm as i32;
+        let up = r > m;
+        let dn = if qm == 0x80_0000 {
+            r.wrapping_mul(-2) >= m
+        } else {
+            r.wrapping_neg() >= m
+        };
+        let next = if up {
+            q.wrapping_add(1)
+        } else if dn {
+            q.wrapping_sub(1)
+        } else {
+            q
+        };
+        if next == q {
+            break;
+        }
+        q = next;
+    }
+    f32::from_bits(q)
+}
+
+/// The correctly rounded root moved by `k` floats: a driver `k` floats off, never past zero or infinity.
+fn root_off_by(k: i32) -> impl Fn(f32) -> f32 {
+    move |a| {
+        let h = a.sqrt();
+        if !h.is_normal() {
+            return h;
+        }
+        f32::from_bits(h.to_bits().wrapping_add_signed(k))
+    }
+}
+
+/// The inputs the root is held to: random positive normal operands (exponents within 2^±50, and across the whole
+/// normal range so both exponent parities and the domain's edges are met), operands within two floats of a perfect
+/// square, of a power of two and of `m²`, `m` the midpoint between a root and the next float, where a root that rounds
+/// the wrong way shows; and operands outside the domain: zeros, subnormals, infinities, NaN, negatives.
+fn root_inputs() -> Vec<f32> {
+    let mut s = 0x5EED_0F5C_A1E5_u64;
+    let mut next = move || {
+        s ^= s >> 12;
+        s ^= s << 25;
+        s ^= s >> 27;
+        s.wrapping_mul(0x2545_F491_4F6C_DD1D)
+    };
+    let operand = |next: &mut dyn FnMut() -> u64, lo: u32, hi: u32| {
+        let r = next();
+        let exp = (lo + ((r >> 40) % u64::from(hi - lo + 1)) as u32) << 23;
+        f32::from_bits(exp | (r as u32 & 0x007F_FFFF))
+    };
+    let neighbours =
+        |v: f32| (-2..=2).map(move |d: i32| f32::from_bits(v.to_bits().wrapping_add_signed(d)));
+    let mut all: Vec<f32> = Vec::new();
+    for _ in 0..30_000 {
+        all.push(operand(&mut next, 127 - 50, 127 + 50));
+        all.push(operand(&mut next, 1, 254));
+    }
+    for _ in 0..4_000 {
+        let r = operand(&mut next, 127 - 50, 127 + 50);
+        let m = (f64::from(r) + f64::from(f32::from_bits(r.to_bits() + 1))) / 2.0;
+        all.extend(neighbours((m * m) as f32));
+        all.extend(neighbours(r * r));
+        let i = (next() % (1 << 12)) as f32 + 1.0;
+        all.extend(neighbours(i * i));
+    }
+    for e in 1..=254u32 {
+        all.extend(neighbours(f32::from_bits(e << 23)));
+    }
+    // Roots up to 14 floats either side of a power of two, where `|D|` is largest within the reach.
+    for e in [64u32, 100, 126, 127, 128, 129, 150, 190] {
+        for j in -14..=14 {
+            let r = f64::from(f32::from_bits((e << 23).wrapping_add_signed(j)));
+            all.extend(neighbours((r * r) as f32));
+        }
+    }
+    all.extend([
+        0.0,
+        -0.0,
+        1.0e-40,
+        f32::from_bits(1),
+        f32::from_bits(0x007f_ffff),
+        f32::MIN_POSITIVE,
+        f32::MAX,
+        f32::INFINITY,
+        f32::NEG_INFINITY,
+        f32::NAN,
+        -1.0,
+        -f32::MIN_POSITIVE,
+        -4.0,
+    ]);
+    all
+}
+
+/// A square root model: an operand and the driver's root give the helper's root.
+type RootModel = fn(f32, &dyn Fn(f32) -> f32) -> f32;
+
+/// Criterion, written before the run: with the driver's root `k` floats off, for every `k` in `offsets`, the helper
+/// returns the CPU's correctly rounded root bit for bit on every input inside the domain, and, outside it, the driver's
+/// root unchanged, whatever that is. The helper's stated reach is 14 floats, so `-14..=14` is the claim, and `k = 0`
+/// is a driver already correct (lavapipe, Metal's precise root), which the helper must leave as it is.
+fn check_sqrt(model: RootModel, offsets: &[i32]) {
+    let inputs = root_inputs();
+    for &k in offsets {
+        let driver = root_off_by(k);
+        let mut inside = 0;
+        for &a in &inputs {
+            let got = model(a, &driver);
+            if in_root_domain(a, driver(a)) {
+                inside += 1;
+                assert!(
+                    got.to_bits() == a.sqrt().to_bits(),
+                    "the helper's root is not the correctly rounded one: sqrt({a:e}) with the driver {k} off gives {got:e} (bits {:#x}), the CPU's {:e} (bits {:#x})",
+                    got.to_bits(),
+                    a.sqrt(),
+                    a.sqrt().to_bits()
+                );
+            } else {
+                assert!(
+                    same_quotient(got, driver(a)),
+                    "outside the domain the helper does not return the driver's root: sqrt({a:e}) gives {got:e}"
+                );
+            }
+        }
+        assert!(
+            inside > inputs.len() * 9 / 10,
+            "the inputs are mostly outside the domain: {inside} of {}",
+            inputs.len()
+        );
+    }
+}
+
+#[test]
+fn compute_entry_sqrt_is_correctly_rounded() {
+    check_sqrt(model_sqrt, &(-14..=14).collect::<Vec<_>>());
+}
+
+validation::negative_control!(
+    compute_entry_sqrt_is_correctly_rounded,
+    "the correction dropped, with the driver one to three floats off",
+    expected = "the helper's root is not the correctly rounded one",
+    check_sqrt(|a, base| base(a), &[-3, -2, -1, 1, 2, 3])
+);
+
+/// The helper's WGSL with an entry that corrects, for each operand `xs[i]`, the starting root `starts[i]`.
+fn sqrt_steps_probe() -> String {
+    format!(
+        "{}{}",
+        sqrt::SCALAR,
+        r"
+@group(0) @binding(0) var<storage, read> xs: array<u32>;
+@group(0) @binding(1) var<storage, read> starts: array<u32>;
+@group(0) @binding(2) var<storage, read_write> out: array<u32>;
+@compute @workgroup_size(64)
+fn steps(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let i = gid.x;
+    if (i < arrayLength(&xs)) {
+        out[i] = bitcast<u32>(principia_sqrt_from(bitcast<f32>(xs[i]), bitcast<f32>(starts[i])));
+    }
+}
+"
+    )
+}
+
+/// Criterion, written before the run: the helper's own WGSL, run on the run's GPU from the correctly rounded root
+/// moved by `k` floats, for every `k` in `offsets`, returns the CPU's correctly rounded root bit for bit on every input
+/// inside the domain and the start unchanged outside it. The module is compiled with the setting on, so the helper
+/// runs as written, unrewritten; it holds no float arithmetic for the setting to change.
+fn check_sqrt_steps_on_gpu(offsets: &[i32]) {
+    use wgpu::util::DeviceExt;
+    let h = validation::gpu::GpuHarness::new().unwrap_or_else(|e| panic!("{e}"));
+    let device = h.device();
+    let probe = sqrt_steps_probe();
+    let shader = ComputeShader {
+        label: "sqrt steps",
+        wgsl: &probe,
+        entry: "steps",
+    };
+    let kernel = pipeline(device, &shader, FastMath::On).unwrap_or_else(|e| panic!("{e}"));
+    let inputs = root_inputs();
+    let words = |w: &[u32]| {
+        device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: None,
+            contents: &w.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<u8>>(),
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+        })
+    };
+    let xs = words(&inputs.iter().map(|a| a.to_bits()).collect::<Vec<_>>());
+    let groups = (inputs.len() as u32).div_ceil(64);
+    for &k in offsets {
+        let driver = root_off_by(k);
+        let starts = words(
+            &inputs
+                .iter()
+                .map(|&a| driver(a).to_bits())
+                .collect::<Vec<_>>(),
+        );
+        // A fresh output each run, so a dispatch that did not run reads zeros, not the last run's roots.
+        let out = words(&vec![0; inputs.len()]);
+        let bindings = kernel
+            .bind(device, &[&[&xs, &starts, &out]])
+            .unwrap_or_else(|e| panic!("{e}"));
+        let got = dispatch_groups(&h, &kernel, &bindings, &out, groups);
+        let bad: Vec<(f32, f32)> = inputs
+            .iter()
+            .zip(&got)
+            .filter(|&(&a, &g)| {
+                let want = if in_root_domain(a, driver(a)) {
+                    a.sqrt()
+                } else {
+                    driver(a)
+                };
+                !same_quotient(f32::from_bits(g), want)
+            })
+            .map(|(&a, &g)| (a, f32::from_bits(g)))
+            .collect();
+        assert!(
+            bad.is_empty(),
+            "{:?}: from roots {k} floats off, the helper's WGSL leaves {} of {} roots not correctly rounded (first: {:?})",
+            h.adapter_info().backend,
+            bad.len(),
+            inputs.len(),
+            &bad[..bad.len().min(4)]
+        );
+    }
+}
+
+#[test]
+fn compute_entry_sqrt_steps_on_gpu() {
+    check_sqrt_steps_on_gpu(&(-14..=14).collect::<Vec<_>>());
+}
+
+validation::negative_control!(
+    compute_entry_sqrt_steps_on_gpu,
+    "roots fifteen floats off, one past the loop's reach",
+    expected = "the helper's WGSL leaves",
+    check_sqrt_steps_on_gpu(&[15])
+);
+
+/// Scalar and vector roots of each width, through the strict pipeline: on Vulkan with the setting off, the rewritten
+/// module and its vector helpers.
+const STRICT_ROOTS: &str = r"
+@group(0) @binding(0) var<storage, read> xs: array<u32>;
+@group(0) @binding(1) var<storage, read_write> out: array<u32>;
+@compute @workgroup_size(64)
+fn strict_roots(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let i = gid.x * 4u;
+    if (i + 3u < arrayLength(&xs)) {
+        let v = bitcast<vec4<f32>>(vec4<u32>(xs[i], xs[i + 1u], xs[i + 2u], xs[i + 3u]));
+        let r4 = sqrt(v);
+        let r3 = sqrt(v.xyz);
+        let r2 = sqrt(v.xy);
+        let r1 = sqrt(v.x);
+        out[i] = select(0u, bitcast<u32>(r4.x), all(vec3<f32>(r3.x, r2.x, r1) == vec3<f32>(r4.x)));
+        out[i + 1u] = select(0u, bitcast<u32>(r4.y), all(vec2<f32>(r3.y, r2.y) == vec2<f32>(r4.y)));
+        out[i + 2u] = select(0u, bitcast<u32>(r4.z), r3.z == r4.z);
+        out[i + 3u] = bitcast<u32>(r4.w);
+    }
+}
+";
+
+/// A reference root: the CPU's correctly rounded one, or a control's stand-in.
+type RootReference = fn(f32) -> f32;
+
+/// Criterion, written before the run: through the compute entry point with the setting off on the run's GPU, every
+/// root of the fuzzed positive normal set, taken as a `vec4`, `vec3`, `vec2` and scalar root that agree, is the
+/// reference's bit for bit.
+fn check_strict_roots(reference: RootReference) {
+    use wgpu::util::DeviceExt;
+    let h = validation::gpu::GpuHarness::new().unwrap_or_else(|e| panic!("{e}"));
+    let device = h.device();
+    let shader = ComputeShader {
+        label: "strict roots",
+        wgsl: STRICT_ROOTS,
+        entry: "strict_roots",
+    };
+    let kernel = pipeline(device, &shader, FastMath::Off).unwrap_or_else(|e| panic!("{e}"));
+    let mut inputs: Vec<f32> = root_inputs()
+        .into_iter()
+        .filter(|a| (0x0080_0000..=0x7f7f_ffff).contains(&a.to_bits()))
+        .collect();
+    inputs.truncate(inputs.len() / 4 * 4);
+    let words = |w: &[u32]| {
+        device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: None,
+            contents: &w.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<u8>>(),
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+        })
+    };
+    let xs = words(&inputs.iter().map(|a| a.to_bits()).collect::<Vec<_>>());
+    let out = words(&vec![0; inputs.len()]);
+    let bindings = kernel
+        .bind(device, &[&[&xs, &out]])
+        .unwrap_or_else(|e| panic!("{e}"));
+    let got = dispatch_groups(
+        &h,
+        &kernel,
+        &bindings,
+        &out,
+        (inputs.len() as u32 / 4).div_ceil(64),
+    );
+    let bad = inputs
+        .iter()
+        .zip(&got)
+        .filter(|&(&a, &g)| g != reference(a).to_bits())
+        .count();
+    assert_eq!(
+        bad,
+        0,
+        "{:?}: with the setting off, {bad} of {} roots differ from the reference",
+        h.adapter_info().backend,
+        inputs.len()
+    );
+}
+
+/// `x · (1/√x)`: a fast-math form of the root, off correct rounding on part of the set.
+#[cfg(feature = "controls")]
+fn reciprocal_root(x: f32) -> f32 {
+    x * (1.0 / x.sqrt())
+}
+
+#[test]
+fn compute_entry_sqrt_strict_dispatch() {
+    check_strict_roots(f32::sqrt);
+}
+
+validation::negative_control!(
+    compute_entry_sqrt_strict_dispatch,
+    "the roots compared with x times the reciprocal of the root",
+    expected = "with the setting off,",
+    check_strict_roots(reciprocal_root)
+);
+
+/// Square roots of f32 scalars and vectors of each width in a function, an entry point, an `if`, a loop's body and its
+/// `continuing`, of a quotient and nested; beside `inverseSqrt` and `length`, which the rewrite leaves.
+const ROOTS: &str = r"
+@group(0) @binding(0) var<storage, read_write> out: array<f32>;
+fn hyp(a: f32, b: f32) -> f32 { return sqrt(a * a + b * b); }
+@compute @workgroup_size(1)
+fn roots(@builtin(global_invocation_id) id: vec3<u32>) {
+    let i = id.x;
+    let a = f32(i) + 1.5;
+    var s = sqrt(a);
+    let v2 = sqrt(vec2<f32>(a, 2.0));
+    let v3 = sqrt(vec3<f32>(a, 2.0, 3.0));
+    let v4 = sqrt(vec4<f32>(a, 2.0, 3.0, 5.0));
+    let q = sqrt(a / 3.0);
+    let n = sqrt(sqrt(a));
+    if (i > 0u) { s = s + hyp(a, 9.0); }
+    var k = 0u;
+    loop {
+        if (k >= 2u) { break; }
+        s = s + sqrt(f32(k) + a);
+        continuing { k = k + 1u; s = sqrt(s); }
+    }
+    out[i] = s + v2.y + v3.z + v4.w + q + n + inverseSqrt(a) + length(v2);
+}
+";
+
+/// The f32 square roots in [`ROOTS`]: `sqrt(a)`, the three vectors, `sqrt(a / 3.0)`, the nested two, `hyp`'s, the
+/// loop's and its `continuing`'s.
+const FLOAT_ROOTS: usize = 10;
+
+/// Criterion, written before the run: of the module's f32 square roots, all `FLOAT_ROOTS` are replaced and none is
+/// left outside the helpers, the one division is replaced too, `inverseSqrt` and `length` are left as they are, and
+/// the module validates.
+fn check_root_rewrite(rewrite: Rewrite) {
+    let original = naga::front::wgsl::parse_str(ROOTS).expect("the probe parses");
+    assert_eq!(
+        division::float_ops_left(&original),
+        (1, FLOAT_ROOTS),
+        "the probe's divisions and roots are not the ones counted"
+    );
+    let strict = rewrite(ROOTS).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(
+        division::float_ops_left(&strict.module),
+        (0, 0),
+        "f32 square roots or divisions remain outside the helpers"
+    );
+    assert_eq!(
+        (strict.divisions, strict.roots),
+        (1, FLOAT_ROOTS),
+        "the rewrite counted the wrong number"
+    );
+    let left = |fun: naga::MathFunction| {
+        strict.module.entry_points[0]
+            .function
+            .expressions
+            .iter()
+            .filter(|(_, e)| matches!(e, naga::Expression::Math { fun: f, .. } if *f == fun))
+            .count()
+    };
+    assert_eq!(
+        (
+            left(naga::MathFunction::InverseSqrt),
+            left(naga::MathFunction::Length)
+        ),
+        (1, 1),
+        "the rewrite touched inverseSqrt or length"
+    );
+}
+
+#[test]
+fn compute_entry_sqrt_rewrite() {
+    check_root_rewrite(division::strict);
+}
+
+validation::negative_control!(
+    compute_entry_sqrt_rewrite,
+    "a rewrite that leaves the module as parsed",
+    expected = "f32 square roots or divisions remain outside the helpers",
+    check_root_rewrite(|wgsl| {
+        let module = naga::front::wgsl::parse_str(wgsl).expect("parses");
+        let info = naga::valid::Validator::new(
+            naga::valid::ValidationFlags::all(),
+            naga::valid::Capabilities::all(),
+        )
+        .validate(&module)
+        .expect("validates");
+        Ok(division::Strict {
+            module,
+            info,
+            divisions: 1,
+            roots: FLOAT_ROOTS,
         })
     })
 );

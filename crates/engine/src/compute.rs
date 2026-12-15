@@ -11,12 +11,15 @@
 //!   only. Vertex and fragment pipelines, the display, keep wgpu's own path, and may keep fast-math on.
 //! - **Metal, setting on:** wgpu's own path, which compiles with fast-math on, given the module with its loops'
 //!   continuing blocks pinned ([`continuing`]), as every Metal and DX12 translation here is.
-//! - **Vulkan, setting off:** Vulkan's division is allowed 2.5 ulp, a driver may fuse a multiply and an add, and the
-//!   compile offers no switch for either. So the module is rewritten first, each f32 division replaced by a correctly
-//!   rounded one ([`division`]), then written to SPIR-V here, with naga, and every float arithmetic result decorated
-//!   `NoContraction` ([`contraction`]): no fused multiply-add, no reassociation. It is loaded through wgpu's passthrough, for
-//!   this compute pipeline only.
-//! - **Vulkan, setting on:** wgpu's own path on the module as it is: the driver's own division.
+//! - **Vulkan, setting off:** Vulkan's division is allowed 2.5 ulp, its square root inherits a reciprocal's and a
+//!   reciprocal root's error, a driver may fuse a multiply and an add, and the compile offers no switch for any of them.
+//!   So the module is rewritten first, each f32 division and square root replaced by a correctly rounded one
+//!   ([`division`], [`sqrt`]), then written to SPIR-V here, with naga, from the module after both rewrites, and every
+//!   float arithmetic result decorated `NoContraction` ([`contraction`]): no fused multiply-add, no reassociation. It is
+//!   loaded through wgpu's passthrough, for this compute pipeline only. The correct rounding is for normal operands: a
+//!   subnormal, zero, infinite or NaN one keeps the driver's own result, which may flush a subnormal or give
+//!   `sqrt(-0.0)` either sign.
+//! - **Vulkan, setting on:** wgpu's own path on the module as it is: the driver's own division and square root.
 //! - **DX12, setting off:** wgpu compiles HLSL with FXC or DXC, whichever it finds, with language strictness and no
 //!   IEEE strictness, and has no switch for it (its flags are fixed, for a WGSL module and an HLSL passthrough alike).
 //!   So the module is translated to HLSL here, with naga, compiled with DXC (shader model 6.0) under IEEE strictness
@@ -41,6 +44,7 @@ mod continuing;
 mod contraction;
 mod division;
 mod hlsl;
+mod sqrt;
 
 use crate::contract::fast_math::{CompiledModes, FastMath, StageMode};
 use crate::contract::profile::Api;
@@ -120,7 +124,7 @@ pub fn recorded_modes(api: Api, name: &str, setting: FastMath) -> Option<(Compil
 /// (telemetry §5). `None` for a session that opens no GPU. On Metal, compute follows the setting and the display
 /// stages compile with fast-math on (wgpu's default); on DX12, the same: compute follows the setting, and the display
 /// stages compile with wgpu's flags, which are not IEEE-strict, so on; on Vulkan, the same: compute follows the setting (off is
-/// the rewrite with correctly rounded divisions) and the display stages are wgpu's, on; on a backend that gives no
+/// the rewrite with correctly rounded divisions and square roots) and the display stages are wgpu's, on; on a backend that gives no
 /// fast-math control and doesn't say, each is unknown. DX12's `On` says
 /// the compile is wgpu's, without the IEEE flag; it is not a measurement that the compiler reassociates. A driver's "off" is recorded
 /// only for one on [`MEASURED`]; [`recorded_modes`] is the header's.
@@ -197,8 +201,8 @@ enum Path {
     Passthrough,
     Hlsl,
     Wgpu,
-    /// Our own SPIR-V of the module with its f32 divisions replaced by correctly rounded ones ([`division`]) and every
-    /// float arithmetic result decorated `NoContraction` ([`contraction`]).
+    /// Our own SPIR-V of the module with its f32 divisions and square roots replaced by correctly rounded ones
+    /// ([`division`], [`sqrt`]) and every float arithmetic result decorated `NoContraction` ([`contraction`]).
     Strict,
 }
 
@@ -690,7 +694,7 @@ pub fn pipeline(
         }
         Some(Native::Spirv(words)) => {
             let descriptor = spirv_descriptor(label, words, entry, iface.workgroup_size);
-            // SAFETY: the words are naga's SPIR-V of the module wgpu validates above (its divisions replaced), with
+            // SAFETY: the words are naga's SPIR-V of the module wgpu validates above (its divisions and square roots replaced), with
             // decorations added and nothing else changed; its buffers at the sets and bindings wgpu's layout gives them.
             let module = unsafe { device.create_shader_module_passthrough(descriptor) };
             (module, entry.to_owned())

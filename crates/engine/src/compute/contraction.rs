@@ -1,8 +1,8 @@
 //! Vulkan compute with the setting off: our own SPIR-V, every float arithmetic result decorated `NoContraction`.
 //!
 //! A Vulkan driver may fuse `a * b + c` into one rounding (NVIDIA's does), and reassociate, unless the SPIR-V forbids
-//! it on the instruction; naga's SPIR-V writer never does, and wgpu has no switch. So the module, its divisions already
-//! replaced by correctly rounded ones ([`super::division`]), is written to SPIR-V here with naga, wgpu's own writer,
+//! it on the instruction; naga's SPIR-V writer never does, and wgpu has no switch. So the module, its divisions and square roots already
+//! replaced by correctly rounded ones ([`super::division`], [`super::sqrt`]), is written to SPIR-V here with naga, wgpu's own writer,
 //! and each result of a float arithmetic instruction gets `OpDecorate <id> NoContraction` in the annotation section.
 //! The words are loaded through wgpu's passthrough, for this compute pipeline only.
 //!
@@ -67,7 +67,7 @@ const PREAMBLE: [Op; 22] = [
     Op::MemberDecorateString,
 ];
 
-/// The strict SPIR-V of `wgsl`'s compute entry point `entry`: its divisions replaced, written by naga, and every float
+/// The strict SPIR-V of `wgsl`'s compute entry point `entry`: its divisions and square roots replaced, written by naga, and every float
 /// arithmetic result decorated `NoContraction`, its buffers at the bindings wgpu's layout of `iface` gives them. What
 /// [`super::pipeline`] hands the driver on Vulkan with the setting off.
 pub(super) fn strict_spirv(
@@ -78,13 +78,14 @@ pub(super) fn strict_spirv(
     no_contraction(&undecorated(wgsl, entry, iface)?)
 }
 
-/// [`strict_spirv`] without the decorations: naga's SPIR-V of the module with its divisions replaced.
+/// [`strict_spirv`] without the decorations: naga's SPIR-V of the module with its divisions and square roots
+/// replaced.
 pub(super) fn undecorated(
     wgsl: &str,
     entry: &str,
     iface: &Interface,
 ) -> Result<Vec<u32>, ComputeError> {
-    let strict = super::division::strict_divisions(wgsl)?;
+    let strict = super::division::strict(wgsl)?;
     // As wgpu does before writing: the module reduced to this entry point, its overrides at their defaults.
     let (module, info) = naga::back::pipeline_constants::process_overrides(
         &strict.module,
