@@ -1,14 +1,16 @@
 //! The march on a GPU against itself (docs/design/principia_one_march.md, "Guards", guard 2): a march cut into chunks
-//! at landings against the whole march, and the rounds dispatched over the GPU-built live-slot list against the rounds
+//! at landings against the production chunking, and the rounds dispatched over the GPU-built live-slot list against the rounds
 //! dispatched over every slot, on the same device (`engine::flat_grid::Survey::rounds`). The GPU is the harness's:
 //! lavapipe in CI, Metal on the Mac. Timings measured here are the adapter's that ran them, never a GPU's.
 //!
 //! **The criteria, fixed before any run.** Both arms of each comparison are the same kernel arithmetic on the same
 //! device, so the words are compared exactly: every `SimState` word, every mark word (the carried state and where the
 //! march stopped) and every word of the branch word, of every sample.
-//! - Chunked equals whole: for every pair entry, chunks of 1, 2, 3 and 7 intervals leave the words the unbounded chunk
-//!   leaves, on a quad of fixtures (the figure-eight, a hierarchical triple, a close encounter and a perturbed
-//!   figure-eight) to `T = 2`, sixteen landings; and each chunk size took more than one round.
+//! - Every chunking gives the production chunking's words: for every pair entry, chunks of 1, 2, 3 and 7 intervals leave
+//!   the words the register's chunk (`Chunk::MARCH`, what `Survey::march` dispatches) leaves, on a quad of fixtures (the
+//!   figure-eight, a hierarchical triple, a close encounter and a perturbed figure-eight) to `T = 2`, sixteen landings;
+//!   and each chunk size took more than one round. No arm dispatches an unbounded chunk: a dispatch that runs for
+//!   seconds trips a driver's watchdog, which loses the device in every process on the card.
 //! - Compacted equals uncompacted: rounds of two intervals over the live-slot list leave the words rounds over every slot
 //!   leave, and so do rounds over every slot in reverse order: slot identity rides the index, and lanes share nothing.
 //!
@@ -198,41 +200,42 @@ fn first_difference(got: &Left, want: &Left) -> Option<(usize, Vec<Diff>)> {
     })
 }
 
-/// Chunked equals whole, for `pairs`, with `fault` seeded in the chunked arm.
+/// Every chunking gives the production chunking's words, for `pairs`, with `fault` seeded in the cut arms only.
 fn check_chunked(pairs: &[Integrator], fault: Fault) {
     shared()
         .prepare_marches(pairs)
         .unwrap_or_else(|e| panic!("{e}"));
     let mut report = Vec::new();
     for &pair in pairs {
-        let (whole, _) = run(pair, Chunk::WHOLE, &Index::Compacted, Fault::None, u32::MAX);
+        let (production, _) = run(pair, Chunk::MARCH, &Index::Compacted, Fault::None, u32::MAX);
         for n in CHUNKS {
             let (cut, rounds) = run(pair, Chunk::intervals(n), &Index::Compacted, fault, 64);
             assert!(
                 rounds > 1,
                 "gpu chunk: {pair:?} in chunks of {n} took {rounds} round"
             );
-            if let Some((s, words)) = first_difference(&cut, &whole) {
+            if let Some((s, words)) = first_difference(&cut, &production) {
                 report.push(format!(
-                    "{pair:?} in chunks of {n} ({rounds} rounds): sample {s} {words:?} (buffer, word, chunked, whole)"
+                    "{pair:?} in chunks of {n} ({rounds} rounds): sample {s} {words:?} (buffer, word, chunked, \
+                     production)"
                 ));
             }
         }
     }
     assert!(
         report.is_empty(),
-        "gpu chunk: the chunked words are not the whole march's: {}",
+        "gpu chunk: the chunked words are not the production chunking's: {}",
         report.join("; ")
     );
 }
 
 #[test]
-fn chunked_equals_whole_for_every_pair() {
+fn every_chunking_gives_the_production_words_for_every_pair() {
     check_chunked(&pairs(), Fault::None);
 }
 
 negative_control!(
-    chunked_equals_whole_for_every_pair,
+    every_chunking_gives_the_production_words_for_every_pair,
     "the Heggie and logH pairs' chunks re-registering at their first landing",
     expected = "gpu chunk: the chunked words",
     check_chunked(

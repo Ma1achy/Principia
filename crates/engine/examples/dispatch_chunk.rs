@@ -4,7 +4,7 @@
 //!
 //! **What it times.** A grid of quads whose samples are a perturbed figure-eight, each its own start (a spread of
 //! outcomes: bounded, collision, escape), marched by `Survey::run_chunked` at the register's chunk and at a quarter and
-//! four times it. A chunk ends at the first landing past its bound, so a round's wall time is what a watchdog sees. The slowest round of each size is the number to set against the device's limit: the bound is
+//! half of it; a chunk over the bound is refused (`engine::flat_grid::Chunk::work`). A chunk ends at the first landing past its bound, so a round's wall time is what a watchdog sees. The slowest round of each size is the number to set against the device's limit: the bound is
 //! right where the slowest round at the register's chunk sits well under it.
 
 use std::path::Path;
@@ -51,8 +51,8 @@ fn main() -> Result<(), String> {
     );
     for (label, work) in [
         ("a quarter of the bound", CHUNK_SUBSTEPS / 4),
+        ("half the bound", CHUNK_SUBSTEPS / 2),
         ("the bound", CHUNK_SUBSTEPS),
-        ("four times the bound", CHUNK_SUBSTEPS * 4),
     ] {
         let survey =
             Survey::new(h.device(), &grid, &key, 0, &slots, false).map_err(|e| e.to_string())?;

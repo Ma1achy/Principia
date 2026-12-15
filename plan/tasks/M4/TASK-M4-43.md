@@ -14,8 +14,8 @@ the host reads a count, not every slot; and the hot/cold split is decided by mea
 - `docs/design/principia_one_march.md` § "Compiled per pair, minimal branching", § "Register and spill work"
 
 ## Deliverables
-- One entry per pair module ("whole" is the unbounded chunk); the separate `survey`, `survey_word` and `survey_chunk`
-  entries gone.
+- One entry per pair module (a whole march is rounds of the register's chunk, never one unbounded dispatch); the
+  separate `survey`, `survey_word` and `survey_chunk` entries gone.
 - The live-slot index buffer and the settled count on the GPU.
 - Dispatch size by tile, the fastest the default (TASK-M4-40 measured sixteen 64² dispatches at 0.60–0.65× one 256²).
 - The stripped test-only Heggie × RK4 entry at 64² and 256², its line written first (at least 10× the CPU step rate:

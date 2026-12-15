@@ -13,8 +13,8 @@
 //! are on and freed without touching the slots ([`Survey::free_words`]), the live-slot list, and one `QuadReduction` per
 //! quad. The march writes each slot in place; there is no second `SimState` buffer.
 //!
-//! **The dispatch** ([`Survey::rounds`]): rounds, each one chunk of the march (at most so many intervals, ended at a
-//! landing) of the slots the live-slot list holds, one dispatch per tile of [`DEFAULT_TILE`] slots, the tiles one after
+//! **The dispatch** ([`Survey::rounds`]): rounds, each one chunk of the march (at most so many intervals, ended at the
+//! first landing past at most `CHUNK_SUBSTEPS` steps, [`Chunk`]) of the slots the live-slot list holds, one dispatch per tile of [`DEFAULT_TILE`] slots, the tiles one after
 //! another; then the list rebuilt on the GPU and its total read back, four bytes, until it is 0. The resolve pass runs
 //! after the last round, `⌈quads/64⌉` workgroups, the reduction buffer's only writer. Before any of it the joint bound
 //! `horizon_steps × N_max ≤ 2³² − 1` is checked ([`survey_uniforms`]).
@@ -44,7 +44,7 @@ use crate::contract::fast_math::FastMath;
 use crate::contract::sim_config::{Integrator, Regularisation, SimConfig, Stepper, Window};
 use crate::decode_dispatch::decode_only_with;
 use crate::dispatch::validate::check_total_substeps;
-use crate::field::FieldError;
+use crate::field::{FieldError, CHUNK_SUBSTEPS};
 use crate::first_slice::{narrow, MarchKey};
 use crate::quad::QUAD_REDUCTION_SIZE;
 use crate::variants::{plain_entry, ModuleLoader, SurveyVariant};
@@ -235,7 +235,7 @@ pub const DEFAULT_TILE: u32 = TILE_SIDE * TILE_SIDE;
 pub const TILE_SIDE: u32 = SURVEY_TILE_SIDE.number() as u32;
 
 /// The survey's uniform for `slots` slots in tiles of [`DEFAULT_TILE`] under `key`: the loop values (`kernel::driver::march`'s,
-/// at the default `Δ_sync` and `η`), the collision threshold and the stop option, the whole march in one chunk. An error
+/// at the default `Δ_sync` and `η`), the collision threshold and the stop option; [`Survey::rounds`] sets the chunk. An error
 /// where `horizon_steps × N_max` passes `2³² − 1`, which the exact `total_substeps` u32 cannot hold (integrator_contract
 /// Part 5): the dispatch's bound, checked before anything is dispatched. Don't turn it back into an assert: the key comes
 /// from a user's horizon.
@@ -734,8 +734,7 @@ impl Survey {
         }
     }
 
-    /// The frame to the end of every slot's march, whole, then the resolve pass: [`Survey::march`] then
-    /// [`Survey::resolve`].
+    /// The frame to the end of every slot's march, then the resolve pass: [`Survey::march`] then [`Survey::resolve`].
     pub fn run(
         &self,
         device: &wgpu::Device,
@@ -746,7 +745,8 @@ impl Survey {
         self.resolve(device, queue, pipelines)
     }
 
-    /// Every slot marched whole: rounds of the unbounded chunk over the live-slot list until none is live.
+    /// Every slot marched to its end: rounds of the register's chunk ([`Chunk::MARCH`]) over the live-slot list until none
+    /// is live. Returns the rounds run.
     pub fn march(
         &self,
         device: &wgpu::Device,
@@ -757,7 +757,7 @@ impl Survey {
             device,
             queue,
             pipelines,
-            Chunk::WHOLE,
+            Chunk::MARCH,
             &Index::Compacted,
             None,
             |_, _| true,
@@ -811,7 +811,7 @@ impl Survey {
             Some(k) => k,
             None => pipelines.get(Which::March(self.integrator))?,
         };
-        let u = self.uniform.chunked(chunk.intervals, chunk.work);
+        let u = chunk.applied_to(self.uniform);
         queue.write_buffer(&self.uniform_buffer, 0, &bytes(&uniform_words(&u)));
         let marched_list = match index {
             Index::Compacted => &self.list,
@@ -1007,37 +1007,63 @@ impl Survey {
     }
 }
 
-/// A chunk: at most `intervals` intervals, ended at the first landing past `work` steps.
+/// A chunk: at most `intervals` intervals, ended at the first landing past `work` steps, `work` at most
+/// [`CHUNK_SUBSTEPS`]. The march tests the bound before each interval and an interval takes at most the register's cap and
+/// one step, so a thread's work in one dispatch is under `2 · CHUNK_SUBSTEPS + 1` steps. The fields are private so that
+/// every chunk comes through a constructor that holds the bound. Don't add an unbounded chunk, not even for a test's
+/// reference: a dispatch that runs for seconds trips a driver's watchdog (Windows resets a GPU after about 2 s), and the
+/// reset loses the device in every process on the card.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Chunk {
-    /// The intervals a chunk takes at most.
-    pub intervals: u32,
-    /// The steps after which a chunk ends at its next landing.
-    pub work: u32,
+    intervals: u32,
+    work: u32,
 }
 
 impl Chunk {
-    /// The unbounded chunk: the whole march.
-    pub const WHOLE: Chunk = Chunk {
+    /// The register's chunk, the one every march dispatches ([`Survey::march`]): no bound on intervals, ended at the first
+    /// landing past [`CHUNK_SUBSTEPS`] steps.
+    pub const MARCH: Chunk = Chunk {
         intervals: u32::MAX,
-        work: u32::MAX,
+        work: CHUNK_SUBSTEPS,
     };
 
-    /// At most `intervals` intervals, no work bound.
+    /// At most `intervals` intervals, and ended at the first landing past [`CHUNK_SUBSTEPS`] steps where that comes first.
     pub fn intervals(intervals: u32) -> Chunk {
         Chunk {
             intervals,
-            work: u32::MAX,
+            work: CHUNK_SUBSTEPS,
         }
     }
 
-    /// Ended at the first landing past `work` steps, refused at 0, which never advances the march.
+    /// Ended at the first landing past `work` steps: refused at 0, which never advances the march, and past
+    /// [`CHUNK_SUBSTEPS`], which a driver's watchdog may cut.
     pub fn work(work: u32) -> Result<Chunk, ComputeError> {
         crate::field::dispatch::check_work(work)?;
+        if work > CHUNK_SUBSTEPS {
+            return Err(ComputeError(format!(
+                "a chunk of {work} substeps is past the dispatch bound of {CHUNK_SUBSTEPS}"
+            )));
+        }
         Ok(Chunk {
             intervals: u32::MAX,
             work,
         })
+    }
+
+    /// The intervals a chunk takes at most.
+    pub fn max_intervals(self) -> u32 {
+        self.intervals
+    }
+
+    /// The steps after which a chunk ends at its next landing.
+    pub fn work_bound(self) -> u32 {
+        self.work
+    }
+
+    /// `u` dispatching this chunk: what [`Survey::rounds`] writes to the uniform, and what [`cpu_rounds`] takes to march
+    /// the same rounds on the CPU.
+    pub fn applied_to(self, u: SurveyUniforms) -> SurveyUniforms {
+        u.chunked(self.intervals, self.work)
     }
 }
 
