@@ -111,8 +111,11 @@ pub struct Payload {
     pub note: Option<String>,
     /// What the records provide a node.
     pub run: Run,
-    /// The records as stored, to measure a field's range over; none where they hold the outcomes alone.
+    /// The records as stored, to measure a field's range over; none where they hold the outcomes alone. Copy 0's.
     pub stored: Option<Arc<Stored>>,
+    /// The supersampling copies `bytes` holds, copy-major, each a whole field's records; `field` and `stored` are copy
+    /// 0's, so what reads the picture's outcomes (the lines' ground, the contours, the hover) reads the centres.
+    pub copies: u32,
 }
 
 /// The note on records that hold an outcome alone.
@@ -147,6 +150,27 @@ fn inputs(read: &[f32; 2], counts: [u32; 2], ic: &[u8]) -> FrameInputs {
 }
 
 impl Payload {
+    /// What the copies of a picture are as the canvas draws them, resolved: `bodies[k]` is copy `k`'s, every one the
+    /// same field's size. Refused for no copy or copies of different sizes.
+    pub fn of_bodies(bodies: Vec<engine::field_service::Body>) -> Result<Self, String> {
+        let mut bodies = bodies.into_iter();
+        let mut payload = Self::of_body(bodies.next().ok_or("a picture with no copy")?)?;
+        for body in bodies {
+            let copy = Self::of_body(body)?;
+            if copy.field.size != payload.field.size {
+                return Err(format!(
+                    "a copy of {:?} samples beside a picture of {:?}",
+                    copy.field.size, payload.field.size
+                ));
+            }
+            payload.bytes.simstate.extend(copy.bytes.simstate);
+            payload.bytes.word.extend(copy.bytes.word);
+            payload.bytes.ic.extend(copy.bytes.ic);
+            payload.copies += 1;
+        }
+        Ok(payload)
+    }
+
     /// What a body of samples is as the canvas draws it.
     pub fn of_body(body: engine::field_service::Body) -> Result<Self, String> {
         use engine::field_service::Body;
@@ -183,6 +207,7 @@ impl Payload {
             bytes,
             note: Some(NO_FTLE.to_owned()),
             stored: Some(Arc::new(stored)),
+            copies: 1,
         }
     }
 
@@ -214,6 +239,7 @@ impl Payload {
                 ensemble: false,
             },
             stored: None,
+            copies: 1,
         })
     }
 }
@@ -430,8 +456,8 @@ impl View {
     }
 }
 
-/// The views of one target format, most recently drawn first. One per field size, as a view's size is fixed: the last
-/// two resolutions drawn each keep theirs, so a quad swapped back to a size already drawn only re-uploads its records
+/// The views of one target format, most recently drawn first. One per field size and copies, as a view's are fixed: the
+/// last two drawn each keep theirs, so a quad swapped back to a size already drawn only re-uploads its records
 /// and compiles nothing.
 struct Views {
     format: wgpu::TextureFormat,
@@ -523,6 +549,11 @@ impl RealCanvas {
         samples_held(self.context.device.limits().max_storage_buffer_binding_size)
     }
 
+    /// The tallest layer the device draws, in rows: a picture's rows times its copies must fit.
+    pub fn max_rows(&self) -> usize {
+        self.context.device.limits().max_texture_dimension_2d as usize
+    }
+
     /// The next draws show `payload`, a newer pass of the field: swapped in whole, never drawn half way.
     pub fn set_payload(&self, payload: Payload) {
         *self.pending.lock().expect("the pending lock") = Some(Arc::new(payload));
@@ -586,6 +617,13 @@ impl RealCanvas {
     #[cfg(test)]
     pub(crate) fn drawn_field(&self) -> Field {
         self.current().1.field.clone()
+    }
+
+    /// The copies the draws resolve and their records' bytes, copy-major: the tests'.
+    #[cfg(test)]
+    pub(crate) fn drawn_copies(&self) -> (u32, RecordBytes) {
+        let payload = self.current().1;
+        (payload.copies, payload.bytes.clone())
     }
 
     /// What the records provide a node.
@@ -661,11 +699,12 @@ impl RealCanvas {
         shown: u64,
     ) -> Result<View, String> {
         let RecordBytes { simstate, word, ic } = &payload.bytes;
-        let view = StainView::new(
+        let view = StainView::with_copies(
             &self.context.device,
             &self.context.queue,
             format,
             payload.field.size.map(|n| n as u32),
+            payload.copies,
             Records { simstate, word, ic },
             stain::TIER,
             payload.inputs,
@@ -733,7 +772,12 @@ impl RealCanvas {
             }),
         };
         let size = payload.field.size.map(|n| n as u32);
-        match views.views.iter().position(|v| v.view.size() == size) {
+        let copies = payload.copies;
+        match views
+            .views
+            .iter()
+            .position(|v| v.view.size() == size && v.view.copies() == copies)
+        {
             Some(i) => {
                 let mut v = views.views.remove(i);
                 if v.shown != shown {

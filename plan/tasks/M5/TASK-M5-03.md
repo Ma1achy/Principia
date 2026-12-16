@@ -41,3 +41,8 @@ resident address unchanged. No manifold-level hierarchy exists.
   `x₀`/`J_D` computed on the CPU by finite differences of the full decoder (see Gaps in the milestone report).
 - The linearised decode is closed by the quad request task (which depends on this task); this task's linearised-decode assertion keeps its fixture `x₀`/`J_D`.
 - The CPU expands the one-cell patch, each sample's `x₀ + J_D·δ` formed in f64 and narrowed once into its record; the GPU reads only records, and no `x₀` or `J_D` is uploaded for the integrator.
+
+## Checked against the quadtree
+- `quad_address_level0_scale`: covered by `plane_and_uv_round_trip`, `children_tile_their_parent_and_name_it`, `signed_levels_are_coarser_cells_of_the_same_frame` and `changing_n_keeps_the_rectangle` in `engine::quadtree`'s tests (`quadtree/tests.rs`). The root is the anchor's `[0, 1]²` and level `L` has side `2^-L` (negative levels are coarser).
+- `quad_address`: partly. The GPU marches the CPU's decode, so there is no GPU-computed address to compare; the GPU quad's `ICDescriptor`s equal the CPU's (`flat_grid_gpu.rs` `quad_source::a_gpu_quad_agrees_with_the_cpus_structurally`, and on the host `quadtree::gpu`'s `the_survey_quad_on_the_host_is_the_cpus_bit_for_bit`). The linearised decode is not built (`DecodeMode::Linearised` is refused).
+- `quad_local_orientation`: partly. Y-up texel order is `texels_are_simulated_at_their_centres`; the CPU/GPU mirror is guarded by the two GPU tests above, whose controls read back mirrored. The asymmetric-IC fixture and the export-orientation check are not built.

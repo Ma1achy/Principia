@@ -72,7 +72,7 @@ pub const ALLOWED: [Allowed; 9] = [
     },
     Allowed {
         path: "crates/engine/src/quadtree/gpu.rs",
-        names: &["run", "field", "stored", "stored_until"],
+        names: &["run", "field", "stored", "stored_until", "stored_copy_until"],
         purpose: Purpose::Snapshot,
         why: "a GPU quad's slot states and words, read once when its march has ended, for the quad cache to keep as it keeps the CPU's",
     },

@@ -6,8 +6,14 @@
 - **Pitfalls:** none
 - **Size:** ~350 lines
 
+## Built
+The Run window's selector and Custom fields (`crates/gui/src/windows/quality.rs`), and the tier's `E` driving the
+quadtree's copies: each frame the app gives the real side `E` of the quality shown, which sets
+`engine::quadtree::planner::Settings::copies`.
+
 ## Goal
-The quality selector and Custom fields (under "quality: Custom") edit `SimConfig.quality` in the Run window; the arbiter writes `SimConfig.quality` engine-side during settled periods; Custom exposes render_scale (0.25–2.0), N, `MAX_REL_DEPTH`, E, FTLE, motion gating and lock-to-native with the arbiter off; `ViewUI` carries the arbiter debug overlay's visibility, and the overlay, in the Profiler window's Arbiter tab — the Profiler window that TASK-M6-28 builds on the mock engine, whose Arbiter tab this task fills, and TASK-M8-28 the rest — shows throughput, current rung, headroom and recent decisions with their reasons.
+The quality selector and Custom fields (under "quality: Custom") edit `SimConfig.quality` in the Run window, their `N`
+and `MAX_REL_DEPTH` reaching the quadtree's planner as `E` does; the arbiter writes `SimConfig.quality` engine-side during settled periods; Custom exposes render_scale (0.25–2.0), N, `MAX_REL_DEPTH`, E, FTLE, motion gating and lock-to-native with the arbiter off; `ViewUI` carries the arbiter debug overlay's visibility, and the overlay, in the Profiler window's Arbiter tab — the Profiler window that TASK-M6-28 builds on the mock engine, whose Arbiter tab this task fills, and TASK-M8-28 the rest — shows throughput, current rung, headroom and recent decisions with their reasons.
 
 ## References
 - `docs/contracts/principia_gui_state_contract.md` § "6. Quality settings — preset selector over one struct (see `principia_quality_device_note.md`)"
@@ -18,7 +24,7 @@ The quality selector and Custom fields (under "quality: Custom") edit `SimConfig
 - `docs/design/principia_systems_architecture.md` § "7.1 Crate map"
 
 ## Deliverables
-- `crates/gui/src/windows/run_quality.rs`: selector, Custom fields (read-only display of auto's values until touched), device-ceiling maxima with tooltip.
+- The device-ceiling maxima on the Custom fields, with tooltip, in `crates/gui/src/windows/quality.rs`.
 - `crates/gui/src/overlays/arbiter.rs`: the arbiter overlay, filling the Arbiter tab of the Profiler window that TASK-M6-28 builds (`crates/gui/src/windows/profiler.rs`), which TASK-M8-28 fills in; `ViewUI.arbiter_overlay: bool` in `crates/engine`.
 - Uses `gui`'s headless capture mode, which TASK-M6-24 builds: the `gui` entry point the screenshot runner spawns, which renders a named window offscreen and writes the PNG and its AccessKit names (with rects, for the visibility check), and the runner's `gui` surface kind that spawns it. This task's screenshots run through it, and it re-runs that acceptance on the real engine. No crate depends on `gui`.
 - Screenshots via `cargo xtask screenshot 04_windows`, presence only — no layout comparison until the M8 dev GUI.

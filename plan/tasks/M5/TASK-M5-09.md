@@ -35,3 +35,9 @@ survive.
 
 ## Notes
 - Eviction takes the lowest cost-weighted resistance first (scheduler Part 6, caching Part 7); the pinned classes are unchanged. The cost formula this task writes follows that order.
+
+## Checked against the quadtree
+Eviction takes the unpinned entry of least `cost × (LRU rank + 1)`, `cost` a unitless weight (1 unless `insert_costed` gives one, and the front end gives none); there is no `t_cached`.
+- `evict_pinned_survive`: the stated property (deeper `t` outlives shallower) is not built; pins surviving is `pinned_quads_survive_the_inserts_that_evict_the_rest` (control: pins ignored).
+- `evict_cheaper_first`: partly, `a_dear_quad_outlives_cheaper_newer_ones` (control: cost ignored), with a unitless cost, not `computeCostMs`.
+- `evict_keeps_ancestors`: partly. Each frame pins the quads it draws and their stand-in ancestors (`the_pins_of_a_frame_are_the_quads_it_draws`); the baseline cover, its ancestor chain and the backdrop cover as pinned classes are not built, nor is "lower resistance first whatever their depths".

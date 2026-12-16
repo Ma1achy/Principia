@@ -10,8 +10,12 @@
 //!
 //! Pure: it reads the cache without touching recency and no clock, so the same inputs give the same list everywhere.
 
+use std::borrow::Cow;
+
 use super::cache::{QuadCache, QuadKey};
+use super::repeat::Repeats;
 use super::QuadAddress;
+use crate::field_service::Body;
 
 /// One quad drawn into one cell.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -90,4 +94,45 @@ pub fn pin_draws(draws: &[Draw], cache: &mut QuadCache, key_of: &dyn Fn(QuadAddr
     for draw in draws {
         cache.pin(&key_of(draw.from));
     }
+}
+
+/// The body copy `copy` of the quad `from` is drawn with: copy `copy`'s own entry, else copy 0's (a copy still to come
+/// is drawn as the quad's centres: a blank there would darken the edges until it arrives), `None` where neither is held.
+/// `key_of` gives copy `k`'s key; an entry kept under another address is the canonical quad's, so it is drawn through
+/// `from`'s image under `repeats`. Don't draw it as it is: past copy 0 a reflected image keeps its own copies, so its
+/// copy 0 unreflected would be averaged with copies the other way up.
+pub fn copy_body<'a>(
+    cache: &'a QuadCache,
+    repeats: &Repeats,
+    from: QuadAddress,
+    n: usize,
+    key_of: &dyn Fn(u32) -> QuadKey,
+    copy: u32,
+) -> Option<Cow<'a, Body>> {
+    held_copy(cache, repeats, from, n, key_of, copy, true)
+}
+
+/// [`copy_body`], with the image applied or not: a control's.
+pub(crate) fn held_copy<'a>(
+    cache: &'a QuadCache,
+    repeats: &Repeats,
+    from: QuadAddress,
+    n: usize,
+    key_of: &dyn Fn(u32) -> QuadKey,
+    copy: u32,
+    through_image: bool,
+) -> Option<Cow<'a, Body>> {
+    let (key, body) = [copy, 0]
+        .into_iter()
+        .map(key_of)
+        .find_map(|key| cache.peek(&key).map(|body| (key, body)))?;
+    let image = repeats.image(from);
+    // A translation reads the canonical quad as it is: only a reflection's image is built.
+    Some(
+        if through_image && key.address != from && image.reverse != [false; 2] {
+            Cow::Owned(image.apply(body, n))
+        } else {
+            Cow::Borrowed(body)
+        },
+    )
 }

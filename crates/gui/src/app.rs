@@ -2279,6 +2279,7 @@ impl<S: EngineSide> App<S> {
         let drawn = layout.drawn(shown, self.view.f3_fill, ctx.pixels_per_point());
         self.side.fit(drawn.fit);
         self.side.set_quad_resolution(self.windows.run.quad_n);
+        self.side.set_copies(self.windows.run.quality.shown().e);
         self.side.layer_shown(shown);
         self.side.set_planner(crate::side::PlannerControls {
             foveation: self.windows.run.foveation,

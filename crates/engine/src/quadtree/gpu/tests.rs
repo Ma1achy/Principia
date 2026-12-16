@@ -12,6 +12,8 @@
 //!   `SimStateFTLE`, word and `ICDescriptor`) equal, on a quad whose slot count is padded to a flat grid's and on one
 //!   that is not, by the default pair and by another. The survey's lane is the loop the CPU field marches, so any
 //!   difference is the survey field's assembly. Control: the slots read back in mirrored order.
+//! - The survey field's copies 1 to 3 of a quad on the host are the CPU field's copies bit for bit, every sample's
+//!   outcome and record, and each differs from copy 0. Control: every copy marched at the centres.
 //! - The source's module identity covers every module it compiles: two builds with the same base module and one
 //!   pair's module changed hash apart. Control: an identity of the base module alone, which hashes them alike.
 //! - The source compiles the modules it was keyed on: the loader gives a pair's text as read at open, not what is on
@@ -222,6 +224,54 @@ validation::negative_control!(
     expected = "the survey's quad differs from the CPU's on the host",
     {
         check_bits(&SurveyField::faulty(OnCpu, Fault::Reversed));
+    }
+);
+
+// ---- The survey field's copies are the CPU field's. ---------------------------------------------------------------
+
+fn check_copies(field: &SurveyField<OnCpu>) {
+    let sim = view(HORIZON);
+    let n = 8;
+    let at = |backend: &dyn FieldBackend, copy| {
+        backend
+            .stored_copy_until(&sim, [n, n], copy, &crate::field::Cancel::new())
+            .expect("a copy of the quad")
+            .expect("a copy with no cancel set")
+    };
+    let centres = at(&Cpu, 0);
+    for copy in 1..=3 {
+        let cpu = at(&Cpu, copy);
+        assert!(
+            cpu.records != centres.records,
+            "the CPU's copy {copy} of this fixture is its centres"
+        );
+        let survey = at(field, copy);
+        let differ = (0..n * n)
+            .filter(|&i| {
+                cpu.field.outcomes[i] != survey.field.outcomes[i]
+                    || cpu.records[i] != survey.records[i]
+            })
+            .count();
+        println!(
+            "copy {copy}: {differ} of {} samples differ from the CPU's",
+            n * n
+        );
+        assert_eq!(differ, 0, "the survey's copy {copy} differs from the CPU's");
+        assert_eq!(cpu.read, survey.read, "the read-side values differ");
+    }
+}
+
+#[test]
+fn the_survey_fields_copies_are_the_cpus_bit_for_bit() {
+    check_copies(&SurveyField::new(OnCpu));
+}
+
+validation::negative_control!(
+    the_survey_fields_copies_are_the_cpus_bit_for_bit,
+    "every copy marched at the centres",
+    expected = "the survey's copy 1 differs from the CPU's",
+    {
+        check_copies(&SurveyField::faulty(OnCpu, Fault::IgnoreCopy));
     }
 );
 

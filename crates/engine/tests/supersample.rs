@@ -461,3 +461,64 @@ negative_control!(
         check_workers(&supersampled(1, NON_SQUARE, SMALL, E), &three)
     }
 );
+
+// ---- Each copy's first unusable landing. -----------------------------------------------------------------------------
+//
+// Pass criteria, written before the run: at `τ = Δ_sync/8` (8 ticks a landing), a record whose budget ran out at tick
+// 43 (landing 5 completed, 3 ticks into the next) is first unusable at landing 6; one stopped at tick 40, on landing 5,
+// at landing 6; a record whose budget held is never unusable, whatever its cap and floor hits. Control: a reader keyed
+// on the step-cap hits.
+
+/// A record stopped at `tick` with `budget_bits`.
+fn stopped(tick: u32, budget_bits: u32) -> Record {
+    let mut r = Record::default();
+    r.sim.times = kernel::payload::pack_times(tick, 0);
+    r.sim.budget_bits = budget_bits;
+    r
+}
+
+fn check_first_unusable(reader: &dyn Fn(&Record, &kernel::payload::ReadParams) -> Option<u32>) {
+    use kernel::payload::pack_budget_bits;
+    let read = kernel::payload::ReadParams {
+        dt_macro: kernel::payload::SYNC_QUANTUM / 8.0,
+        ..Default::default()
+    };
+    assert_eq!(
+        reader(&stopped(43, pack_budget_bits(true, 0, 0, false)), &read),
+        Some(6),
+        "inside an interval"
+    );
+    assert_eq!(
+        reader(&stopped(40, pack_budget_bits(true, 0, 0, false)), &read),
+        Some(6),
+        "on a landing"
+    );
+    assert_eq!(
+        reader(&stopped(43, pack_budget_bits(false, 2, 3, true)), &read),
+        None,
+        "a march whose budget held is unusable"
+    );
+}
+
+#[test]
+fn a_copy_is_unusable_from_the_landing_after_its_budget_ran_out() {
+    check_first_unusable(&Record::first_unusable);
+}
+
+negative_control!(
+    a_copy_is_unusable_from_the_landing_after_its_budget_ran_out,
+    "a reader keyed on the step-cap hits",
+    expected = "a march whose budget held is unusable",
+    check_first_unusable(&|r, p| {
+        let bits = r.sim.budget_bits;
+        (kernel::payload::bb_cap_hits(bits) > 0 || kernel::payload::bb_budget_exhausted(bits)).then(
+            || {
+                kernel::payload::landings(
+                    kernel::payload::tm_t_end_step(r.sim.times),
+                    kernel::payload::SYNC_QUANTUM,
+                    p.dt_macro,
+                ) + 1
+            },
+        )
+    })
+);

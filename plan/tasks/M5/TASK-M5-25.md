@@ -34,3 +34,8 @@ The backdrop reference updates only on an at-rest, refined, non-preview baseline
 - The debounce interval and the coarse cover's depth are calibrations; the human confirms them at the M5 gate.
 - The coarse cover's depth ("a few levels above camera depth", caching Part 5) is not stated to be the baseline cover's
   depth of the baseline cover (see Gaps).
+
+## Checked against the quadtree
+- `in_motion_coarse_only`: partly. The GUI's `real_planner::a_gesture_asks_only_for_the_coarse_cover_and_the_full_plan_resumes_after_it` (controls: motion off, the rested view), with `the_cover_in_motion_is_the_cells_ancestors_each_once`, `a_gesture_lasts_until_the_view_holds_still_for_the_debounce` and `the_periphery_drops_while_moving_and_completes_at_rest` in `engine::quadtree`'s tests (`quadtree/tests.rs`). The cover jobs use the full sim key (no preview mode) and cover the prefetch rectangle, not the whole canvas.
+- `backdrop_reference_at_rest`: not built; there is no backdrop identity.
+- The debounce (0.15 s) and the cover's level offset (2) are defaults with no calibration recorded.

@@ -21,6 +21,12 @@
 //!   done and to do summed over its jobs, none when idle. Control: a total of another size.
 //! - The threaded source reports a job busy until it is polled, and its samples summed over the jobs held.
 //!   Control: a total of another size.
+//! - A job of supersampling copy `k` delivers plane `k` of the CPU's supersampled field at the request's sim key and
+//!   size, bit for bit, every record and outcome, for `k` = 0 to 3 and for the threaded source and the stepped one
+//!   alike; and copies 1 to 3 differ from copy 0 somewhere (the offsets reach the march). Control: a backend that
+//!   marches the centres for every copy.
+//! - A backend that marches no copy but the centre refuses copy 1 as that job's `Err`, never copy 0's picture under
+//!   copy 1's key. Control: a backend that serves the centres for every copy is delivered as copy 1.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
@@ -995,4 +1001,123 @@ validation::negative_control!(
     "a count that runs past the total",
     expected = "done is not held to the total",
     check_counting(24)
+);
+
+// ---- A copy's job is that copy's plane. -----------------------------------------------------------------------------
+
+/// The request for copy `copy` of the quad at column `i` of level 1, `n` texels, under the view at `horizon`.
+fn request_copy(horizon: f64, i: i32, n: usize, copy: u32) -> Request {
+    let r = request_at(horizon, i, n);
+    let key = QuadKey::of_copy(&view(horizon), &r.quad, Source::cpu(), copy);
+    Request { key, ..r }
+}
+
+/// Copies 0 to 3 of a quad, through `backend` threaded and through the stepped march, are the supersampled field's
+/// planes 0 to 3.
+fn check_copies(backend: Arc<dyn FieldBackend>) {
+    let _one = serial();
+    let requests: Vec<Request> = (0..4).map(|k| request_copy(4.0, 1, SMALL, k)).collect();
+    let r0 = &requests[0];
+    let planes =
+        crate::field::supersampled(&r0.sim, r0.quad.size(), 3).expect("the supersampled field");
+    for k in 1..4 {
+        assert_ne!(
+            planes.copy(k).records,
+            planes.copy(0).records,
+            "copy {k} is copy 0: the fixture cannot tell a copy from the centre"
+        );
+    }
+    let mut threaded = Threaded::new(backend);
+    let mut stepped = Stepped::new(5);
+    for source in [&mut threaded as &mut dyn QuadSource, &mut stepped] {
+        let jobs: Vec<JobId> = requests.iter().map(|r| source.submit(r)).collect();
+        let got = collect(source, jobs.len());
+        for (k, job) in (0..).zip(&jobs) {
+            let delivery = of(&got, *job).expect("a copy's job was not delivered");
+            let body = delivery.result.as_ref().expect("a copy's job failed");
+            assert_eq!(
+                stored(body),
+                &planes.copy(k),
+                "copy {k}'s delivery is not the supersampled field's plane {k}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_copys_job_is_that_copys_plane_bit_for_bit() {
+    check_copies(Arc::new(Cpu));
+}
+
+/// A backend that marches every sample at its centre whatever copy it is asked for.
+#[cfg(feature = "controls")]
+struct CentreOnly;
+
+#[cfg(feature = "controls")]
+impl FieldBackend for CentreOnly {
+    fn field(&self, sim: &SimConfig, size: [usize; 2]) -> Result<Field, FieldError> {
+        Cpu.field(sim, size)
+    }
+
+    fn stored(&self, sim: &SimConfig, size: [usize; 2]) -> Result<Stored, FieldError> {
+        Cpu.stored(sim, size)
+    }
+
+    fn stored_copy_until(
+        &self,
+        sim: &SimConfig,
+        size: [usize; 2],
+        _copy: u32,
+        cancel: &Cancel,
+    ) -> Result<Option<Stored>, FieldError> {
+        Cpu.stored_until(sim, size, cancel)
+    }
+}
+
+validation::negative_control!(
+    a_copys_job_is_that_copys_plane_bit_for_bit,
+    "a backend that marches the centres for every copy",
+    expected = "copy 1's delivery is not the supersampled field's plane 1",
+    check_copies(Arc::new(CentreOnly))
+);
+
+/// Copy 1 of a quad through `backend`: refused, the refusal the job's.
+fn check_refused_copy(backend: Arc<dyn FieldBackend>) {
+    let _one = serial();
+    let mut source = Threaded::new(backend);
+    let job = source.submit(&request_copy(4.0, 0, SMALL, 1));
+    let got = collect(&mut source, 1);
+    let delivery = of(&got, job).expect("the copy's job was not delivered");
+    let Err(why) = delivery.result.as_ref() else {
+        panic!("a backend of centres alone delivered copy 1");
+    };
+    assert!(
+        why.contains("copies"),
+        "the refusal is not the copies': {why}"
+    );
+}
+
+/// A backend that keeps records and says nothing of copies: the trait's default.
+struct Centres;
+
+impl FieldBackend for Centres {
+    fn field(&self, sim: &SimConfig, size: [usize; 2]) -> Result<Field, FieldError> {
+        Cpu.field(sim, size)
+    }
+
+    fn stored(&self, sim: &SimConfig, size: [usize; 2]) -> Result<Stored, FieldError> {
+        Cpu.stored(sim, size)
+    }
+}
+
+#[test]
+fn a_backend_of_centres_refuses_a_copy() {
+    check_refused_copy(Arc::new(Centres));
+}
+
+validation::negative_control!(
+    a_backend_of_centres_refuses_a_copy,
+    "a backend that serves the centres for every copy",
+    expected = "a backend of centres alone delivered copy 1",
+    check_refused_copy(Arc::new(CentreOnly))
 );

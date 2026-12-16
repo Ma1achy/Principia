@@ -29,7 +29,7 @@
 use ledger::constants::QUAD_CACHE_BYTES;
 
 use super::device::Device;
-use super::repeat::Repeats;
+use super::repeat::{Image, Repeats};
 use super::{Quad, QuadAddress};
 use crate::contract::sim_config::{SimConfig, Window};
 use crate::field::{Outcome, Record};
@@ -49,6 +49,9 @@ pub struct QuadKey {
     pub n: usize,
     /// What computed it: a stand-in's quad is never a real quad's, whatever the key's other parts.
     pub source: Source,
+    /// Which supersampling copy (`engine::field::ensemble`): 0 the texels' centres, `k` the centres moved by Halton
+    /// point `k`. Each copy is its own entry and `E` is in no key, so a larger `E` computes only the copies it adds.
+    pub copy: u32,
 }
 
 /// What computes a quad.
@@ -71,17 +74,40 @@ impl QuadKey {
     /// The key of `quad` computed under `anchor` by `source`: its canonical address ([`Repeats::image`]), so a quad that
     /// is an image of another under the plane's repeats is the other's entry.
     pub fn from(anchor: &SimConfig, quad: &Quad, source: Source) -> Self {
+        Self::of_copy(anchor, quad, source, 0)
+    }
+
+    /// The key of copy `copy` of `quad` ([`QuadKey::from`]'s for copy 0). An image the canonical quad reaches by a
+    /// translation is its entry for every copy: the offsets move with the texel. One across a pole is reflected, its
+    /// copy `k` at the mirror of the canonical's Halton point, so past copy 0 it is its own quad: don't share it, or the
+    /// image's copies are another set of points than every other footprint's.
+    pub fn of_copy(anchor: &SimConfig, quad: &Quad, source: Source, copy: u32) -> Self {
         let mut sim = anchor.clone();
         if !super::holds_window(&anchor.chart.id) {
             sim.chart.window = Window::SQUARE;
         }
-        let address = Repeats::of_sim(anchor).image(quad.address).canonical;
+        let address = keyed_address(
+            Repeats::of_sim(anchor).image(quad.address),
+            quad.address,
+            copy,
+        );
         Self {
             sim,
             address,
             n: quad.n,
             source,
+            copy,
         }
+    }
+}
+
+/// The address copy `copy` of the quad at `own` is kept under, `image` being `own`'s ([`QuadKey::of_copy`]): the
+/// canonical quad's, except past copy 0 across a pole.
+pub(crate) fn keyed_address(image: Image, own: QuadAddress, copy: u32) -> QuadAddress {
+    if copy == 0 || image.reverse == [false; 2] {
+        image.canonical
+    } else {
+        own
     }
 }
 
@@ -139,6 +165,8 @@ pub enum Fault {
     IgnoreAddress,
     /// A lookup ignores `N`.
     IgnoreN,
+    /// A lookup ignores the copy.
+    IgnoreCopy,
     /// A lookup ignores the GPU's driver.
     IgnoreDriver,
     /// A body is stored whole or not.
@@ -216,6 +244,7 @@ impl QuadCache {
             (self.fault(Fault::IgnoreSim) || entry.key.sim == key.sim)
                 && (self.fault(Fault::IgnoreAddress) || entry.key.address == key.address)
                 && (self.fault(Fault::IgnoreN) || entry.key.n == key.n)
+                && (self.fault(Fault::IgnoreCopy) || entry.key.copy == key.copy)
                 && if self.fault(Fault::IgnoreDriver) {
                     without_driver(&entry.key.source) == without_driver(&key.source)
                 } else {

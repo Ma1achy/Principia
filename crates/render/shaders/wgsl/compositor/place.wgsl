@@ -13,10 +13,18 @@
 // The layer is bound as the caller's target needs it: its linear view for an sRGB-typed target, which encodes on
 // store; its encoded view (stored bytes, unconverted) for any other, so the bytes reach the target unchanged,
 // gamma-space, as the GUI's own field image does.
+//
+// The resolve: a layer of `view.resolve.x` copies stacks them up its rows, copy `k` at rows `k·h..(k + 1)·h`, and a
+// pixel is the mean of its texel's copies' colours in linear RGB. An encoded texel (`view.resolve.y`, a non-sRGB
+// target's) is decoded before the mean and the mean encoded after it; don't average the encoded values, which darkens
+// every edge between two colours. One copy draws its texel as it is, the bytes unchanged.
 
 struct PlaceUniform {
     place: vec4<f32>,
     background: vec4<f32>,
+    // x: the copies; y: 1 where the texels are encoded; z: 1 to average the encoded values as they are (a test's
+    // control only).
+    resolve: vec4<u32>,
 };
 
 @group(0) @binding(0) var<uniform> view: PlaceUniform;
@@ -37,6 +45,15 @@ fn vs_place(@builtin(vertex_index) index: u32) -> VsOut {
     return out;
 }
 
+// The sRGB transfer and its inverse, per channel (render::present's, at f32).
+fn decode(c: vec3<f32>) -> vec3<f32> {
+    return select(pow((c + vec3<f32>(0.055)) / 1.055, vec3<f32>(2.4)), c / 12.92, c <= vec3<f32>(0.04045));
+}
+
+fn encode(c: vec3<f32>) -> vec3<f32> {
+    return select(1.055 * pow(c, vec3<f32>(1.0 / 2.4)) - vec3<f32>(0.055), c * 12.92, c <= vec3<f32>(0.0031308));
+}
+
 @fragment
 fn fs_place(in: VsOut) -> @location(0) vec4<f32> {
     let viewport = vec2<f32>(in.uv.x * 2.0 - 1.0, 1.0 - in.uv.y * 2.0);
@@ -44,11 +61,26 @@ fn fs_place(in: VsOut) -> @location(0) vec4<f32> {
     if (any(st < vec2<f32>(0.0, 0.0)) || any(st >= vec2<f32>(1.0, 1.0))) {
         return vec4<f32>(view.background.rgb, 1.0);
     }
-    let size = textureDimensions(layer);
+    let copies = max(view.resolve.x, 1u);
+    let size = vec2<u32>(textureDimensions(layer).x, textureDimensions(layer).y / copies);
     let texel = min(vec2<u32>(vec2<f32>(st.x, 1.0 - st.y) * vec2<f32>(size)), size - vec2<u32>(1u, 1u));
-    let colour = textureLoad(layer, vec2<u32>(texel.x, size.y - 1u - texel.y), 0);
+    let row = size.y - 1u - texel.y;
+    let colour = textureLoad(layer, vec2<u32>(texel.x, row), 0);
+    // Copy 0's alpha gates every copy: alpha 0 means the layer drew nothing (no pipeline). Don't keep this gate for a
+    // stain transparent per texel: `resolve::draw` averages the copies' alphas, and summing colours under one copy's
+    // gate would darken the GPU picture.
     if (colour.a < 0.5) {
         return vec4<f32>(view.background.rgb, 1.0);
     }
-    return vec4<f32>(colour.rgb, 1.0);
+    if (copies == 1u) {
+        return vec4<f32>(colour.rgb, 1.0);
+    }
+    let decoded = view.resolve.y == 1u && view.resolve.z == 0u;
+    var sum = vec3<f32>(0.0);
+    for (var k = 0u; k < copies; k = k + 1u) {
+        let c = textureLoad(layer, vec2<u32>(texel.x, k * size.y + row), 0).rgb;
+        sum = sum + select(c, decode(c), decoded);
+    }
+    let mean = sum / f32(copies);
+    return vec4<f32>(select(mean, encode(mean), decoded), 1.0);
 }

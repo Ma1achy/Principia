@@ -41,6 +41,8 @@ pub enum FieldError {
     Shape(String),
     /// The backend keeps no stored records: the one error a front end answers by drawing the outcomes alone.
     NoRecords,
+    /// The backend marches each sample at its centre alone: a supersampling copy past copy 0 is refused.
+    NoCopies,
 }
 
 impl FieldError {
@@ -95,6 +97,7 @@ impl fmt::Display for FieldError {
             Self::Readback(m) => write!(f, "readback · {m}"),
             Self::Shape(m) => write!(f, "shape · {m}"),
             Self::NoRecords => f.write_str("records · none kept"),
+            Self::NoCopies => f.write_str("copies · centre only"),
         }
     }
 }

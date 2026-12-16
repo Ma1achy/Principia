@@ -444,7 +444,8 @@ Refinement where the picture needs it, and zoom past the f32 floor through the o
 
 - The refinement decision and the quad lifecycle: terminal vs refinable (TASK-M6-01)
 - The split gate: the screen floor, the sliding MAX_REL_DEPTH and the motion refinement floor (TASK-M6-02)
-- Policy::Tolerance's split rule and the per-footprint latch (TASK-M6-03)
+- Policy::Tolerance's split rule: `tau` on `ensemble_spread`, nothing splitting at E = 0; no latch in the first build,
+  the latch later work, measured in step 6 (TASK-M6-03)
 - The stop rule: alpha_area over two levels, neighbour agreement, and the R-42 fixes (TASK-M6-04)
 - Error_ratio as the trust flag, and the refinement gate / integrator tolerance pair (TASK-M6-05)
 - Merging under a live playhead: coarsening, resident count and merge memory (TASK-M6-06)
@@ -452,21 +453,23 @@ Refinement where the picture needs it, and zoom past the f32 floor through the o
   (TASK-M6-07)
 - The decoder switchover and AT_F32_FLOOR: DECODE_MODE, collapse detection, the linear-path uniform (TASK-M6-08)
 - The per-quad measure weight |det J_D| and the quantitative-claims path (TASK-M6-09)
-- The integration floor: saturated quads stop refining, flagged floor-limited (TASK-M6-10)
+- The integration floor: saturated quads stop refining, flagged floor-limited, once `saturated` is set only by the
+  regularised floor and entry-cap signals (TASK-M6-10)
 - Quad priority: P_quad, the pointer-centred P_focus and foveation as a Run window option (TASK-M6-11). Built in the
   planner, ordering the quads the view wants and cancelling the jobs nothing wants; quad-relative relevance and
   baseline-first are not
 - The frontier margin derived from the refill rate, benchmarked against a widened margin (TASK-M6-12). The planner
   ranks the margin's quads after the visible ones; the margin itself is not yet derived
 - Symbolic spread S_word: the word-reduction diagnostic and its measurement (TASK-M6-14)
-- QualitySettings on three axes, the tiers keyed off eps, and the preset selector (TASK-M6-15)
+- QualitySettings on three axes, the tiers, and the preset selector (TASK-M6-15)
 - Auto: device characterisation — limits, probe, info, solve and the tier inversion (TASK-M6-16)
 - The arbiter: one writer, the throughput model, the ladder and the lever order (TASK-M6-17)
 - The arbiter's timescales: motion offset, change under cover, hysteresis, sensors and persistence (TASK-M6-18)
 - The sea_fraction(eps) estimator (TASK-M6-19)
 - Refinement reporting: per-chart reports, weighted stop breakdowns, the binding axis, dp/u (TASK-M6-20)
 - The event-driven precision warning: DECODE_SWITCHOVER and AT_F32_FLOOR in the snapshot (TASK-M6-21)
-- Quality in the GUI: the Run window selector, the Custom fields and the arbiter overlay (TASK-M6-22)
+- Quality in the GUI: the arbiter overlay and the arbiter's writes (TASK-M6-22). The Run window's selector and Custom
+  fields are built, and the tier's E drives the quadtree's copies
 - The first refine milestone's measurements: depth past level 6, tau, merging under motion, zoom regression
   (TASK-M6-23)
 - The GUI track: RQ-340 ruled — Tip as sheet the default, Lean each axis an option, over the pole, the compass

@@ -174,3 +174,18 @@ fn cli_capture_quad_is_one_of_the_offered_resolutions() {
         assert_eq!(parse("48"), Ok(Some(48)))
     });
 }
+
+/// The tier steps are on the capture's closed list. Pass criteria, written before the run: `tier_low` and `tier_high`
+/// parse to their tiers. Control: `tier_low` read as High.
+#[test]
+fn cli_capture_tier_steps_parse() {
+    use crate::capture::Step;
+    use engine::field::ensemble::Tier;
+    assert_eq!(
+        Step::parse_list("tier_low,tier_high"),
+        Ok(vec![Step::Tier(Tier::Low), Step::Tier(Tier::High)])
+    );
+    rejects("tier_low read as High", || {
+        assert_eq!(Step::parse("tier_low"), Ok(Step::Tier(Tier::High)))
+    });
+}
