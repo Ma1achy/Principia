@@ -690,6 +690,9 @@ pub struct RealSide {
     /// The most planes a picture's device holds, below the canvas's: a small device, the tests'.
     #[cfg(test)]
     device_planes: usize,
+    /// The quads keyed on the sim key alone, the playhead ignored: a control's.
+    #[cfg(test)]
+    ignores_playhead: bool,
     /// The picture is out of date: a quad arrived, left or was dropped, or the grid moved.
     dirty: bool,
     /// How many quads of the grid are not held and not failed: what is still to compute.
@@ -771,6 +774,8 @@ impl RealSide {
             unclamped_copies: false,
             #[cfg(test)]
             device_planes: usize::MAX,
+            #[cfg(test)]
+            ignores_playhead: false,
             dirty: false,
             queued: 0,
             halted: false,
@@ -843,6 +848,8 @@ impl RealSide {
             unclamped_copies: false,
             #[cfg(test)]
             device_planes: usize::MAX,
+            #[cfg(test)]
+            ignores_playhead: false,
             dirty: false,
             queued: 0,
             halted: false,
@@ -1078,6 +1085,8 @@ impl RealSide {
         let anchor = self.anchored(&view, restart);
         // The figure follows the playhead: the quads are asked for with their records at its landing.
         let landing = engine::quadtree::playhead_landing(&anchor, self.store.render().playhead.t);
+        #[cfg(test)]
+        let landing = landing.filter(|_| !self.ignores_playhead);
         let map = ViewMap::between(&anchor.plane, &view.plane).unwrap_or(ViewMap::identity());
         let covered = if self.layer_shown {
             [0.0, 0.0, 1.0, 1.0]
@@ -1217,6 +1226,13 @@ impl RealSide {
     #[cfg(test)]
     pub(crate) fn asking_unclamped_copies(mut self) -> Self {
         self.unclamped_copies = true;
+        self
+    }
+
+    /// The side keyed on the sim key alone, drawing the horizon's quads wherever the playhead is: a control's.
+    #[cfg(test)]
+    pub(crate) fn ignoring_playhead(mut self) -> Self {
+        self.ignores_playhead = true;
         self
     }
 
@@ -1704,6 +1720,25 @@ impl RealSide {
             return false;
         };
         d.landing == w.landing && d.grid == w.grid && self.landed_share(anchor) >= 1.0
+    }
+
+    /// The quads of the view as the picture draws them, each its quad's sim key and its own body at the drawn landing;
+    /// a cell drawn from an ancestor is left out.
+    #[cfg(test)]
+    pub(crate) fn drawn_bodies(&self) -> Vec<(SimConfig, engine::field_service::Body)> {
+        let (Some(w), Some(d)) = (&self.wanted, &self.drawn) else {
+            return Vec::new();
+        };
+        let Some((anchor, _)) = &d.anchored else {
+            return Vec::new();
+        };
+        w.order
+            .iter()
+            .filter_map(|&address| {
+                let body = self.cache.peek(&w.key_at(anchor, address, 0, d.landing))?;
+                Some((Quad { address, n: w.n }.sim(anchor), body.clone()))
+            })
+            .collect()
     }
 
     /// The landing the picture drawn stands at, `None` the horizon's; none where no quad is drawn.

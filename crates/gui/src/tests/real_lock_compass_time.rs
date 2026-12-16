@@ -647,6 +647,14 @@ fn place<S: EngineSide>(app: &App<S>, id: &str) -> Rect {
 #[test]
 fn real_time_step_and_scrub_are_one_entry_each() {
     let (mut app, mut h, _) = real_rig();
+    // From t = 0, with no history: the real app opens at the horizon, where a step has nowhere to go.
+    app.set_field(SetField {
+        edit: Edit::Render(engine::contract::set_field::RenderField::Playhead(
+            engine::contract::render_state::Playhead { t: 0.0 },
+        )),
+        no_history: true,
+    });
+    let _ = h.frame(&mut app, Vec::new());
     let t_max = app.snapshot().sim.horizon.t;
     let depth = app.snapshot().history.undo_depth;
     click_scope(&mut h, &mut app, STEP);

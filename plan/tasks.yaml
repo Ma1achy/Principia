@@ -421,10 +421,7 @@
   title: Lock, compass and time controls on the real engine, and the scrub that re-integrates
   depends_on:
   - TASK-M8-07
-  - TASK-M8-89
-  - TASK-M6-21
-  - TASK-M6-22
-  - TASK-M2-64
+  - TASK-M4-45
 - id: TASK-M8-102
   milestone: C2
   title: 'CPU batch: numerical inverses, their branch rule and seam'
@@ -893,7 +890,7 @@
   milestone: C4
   title: 'Checkerboard march: a per-pixel phase mask over whole sample bundles'
   depends_on:
-  - TASK-M4-10
+  - TASK-M8-90
   - TASK-M4-06
 - id: TASK-M4-12
   milestone: C4
@@ -911,13 +908,13 @@
   milestone: C4
   title: Seam cross-check views on GPU payloads, and the live steps-per-interval heatmap
   depends_on:
-  - TASK-M4-10
+  - TASK-M8-90
   - TASK-M3-22
 - id: TASK-M4-15
   milestone: C4
   title: 'The closure field on the Config α×β z_q = 0 plane: free-fall orbits light up'
   depends_on:
-  - TASK-M4-10
+  - TASK-M8-90
   - TASK-M4-06
   - TASK-M3-29
 - id: TASK-M4-16
@@ -1105,7 +1102,7 @@
   depends_on:
   - TASK-M5-06
   - TASK-M5-07
-  - TASK-M4-10
+  - TASK-M8-90
 - id: TASK-M5-09
   milestone: C5
   title: 'Eviction: cost-weighted LRU with t_cached, and the pinned classes'
@@ -1191,27 +1188,27 @@
   milestone: C5
   title: 'Transport: pause, restart, loop and the playhead clock'
   depends_on:
-  - TASK-M5-21
+  - TASK-M8-90
 - id: TASK-M5-23
   milestone: C5
   title: 'Checkerboard in the frame loop: live set only, render resolution, three-state control, landings-per-frame ceiling'
   depends_on:
   - TASK-M5-02
   - TASK-M5-20
-  - TASK-M5-21
+  - TASK-M8-90
 - id: TASK-M5-24
   milestone: C5
   title: 'Loop hygiene: never wait, per-frame scheduler budget, background priority, backgrounding, queue depth'
   depends_on:
   - TASK-M5-14
-  - TASK-M5-21
+  - TASK-M8-90
   - TASK-M5-04
 - id: TASK-M5-25
   milestone: C5
   title: 'The two-regime scheduler: in-motion coarse cover, debounce and the backdrop reference'
   depends_on:
   - TASK-M5-15
-  - TASK-M5-21
+  - TASK-M8-90
 - id: TASK-M5-26
   milestone: C5
   title: 'Compositor: the stale backdrop, blur as the one signal, never blank'
@@ -1222,12 +1219,12 @@
   milestone: C5
   title: 'No compile on the gesture path: the variant set as built and a gesture-compile lint'
   depends_on:
-  - TASK-M5-21
+  - TASK-M8-90
 - id: TASK-M5-28
   milestone: C5
   title: The frame record, percentiles and the bounded telemetry file
   depends_on:
-  - TASK-M5-21
+  - TASK-M8-90
 - id: TASK-M5-29
   milestone: C5
   title: Tier 3 quad debug shaders and the quad-state transition table

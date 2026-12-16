@@ -621,7 +621,7 @@ fn check_keyboard_steps(names: &[(&str, screenshot::GuiStep)]) {
     }
 }
 
-const KEYBOARD_STEPS: [(&str, screenshot::GuiStep); 24] = [
+const KEYBOARD_STEPS: [(&str, screenshot::GuiStep); 26] = [
     ("f3", screenshot::GuiStep::F3),
     ("raise_warning", screenshot::GuiStep::RaiseWarning),
     ("raise_error", screenshot::GuiStep::RaiseError),
@@ -641,6 +641,8 @@ const KEYBOARD_STEPS: [(&str, screenshot::GuiStep); 24] = [
     ("hover", screenshot::GuiStep::Hover),
     ("alt_1", screenshot::GuiStep::Alt1),
     ("space", screenshot::GuiStep::Space),
+    ("scrub_10", screenshot::GuiStep::Scrub10),
+    ("scrub_25", screenshot::GuiStep::Scrub25),
     ("click_node", screenshot::GuiStep::ClickNode),
     ("compass_case_slice", screenshot::GuiStep::CompassCaseSlice),
     ("compass_case_tilt_0", screenshot::GuiStep::CompassCaseTilt0),

@@ -73,6 +73,8 @@ pub enum Step {
     Alt1,
     /// Press Space: play in Time, keep the orbit in the Figure.
     Space,
+    /// Scrub Time's playhead to `t`, one manual edit as the scrubber's: the figure re-integrated there.
+    Scrub(u32),
     /// Click the mock's colour node's title on the Stain page's canvas ([`node_point`]): select it.
     ClickNode,
     /// Set the plane to R-451 B8's case [`CompassCase`] through the contract, and the compass's mode to the case's.
@@ -353,7 +355,7 @@ pub const LOCK_AT: (f32, f32) = (0.35, 0.6);
 
 /// The steps by name: the closed list (RQ-253), with the keyboard's keys (TASK-M6-25), the Manifold view's
 /// (TASK-M6-26), the hover, Alt+1 and Space (TASK-M6-27), and R-451 B8's compass cases (TASK-M6-33).
-pub const STEPS: [(&str, Step); 55] = [
+pub const STEPS: [(&str, Step); 57] = [
     ("f3", Step::F3),
     ("raise_warning", Step::RaiseWarning),
     ("raise_error", Step::RaiseError),
@@ -373,6 +375,8 @@ pub const STEPS: [(&str, Step); 55] = [
     ("hover", Step::Hover),
     ("alt_1", Step::Alt1),
     ("space", Step::Space),
+    ("scrub_10", Step::Scrub(10)),
+    ("scrub_25", Step::Scrub(25)),
     ("click_node", Step::ClickNode),
     ("compass_case_slice", Step::Compass(CompassCase::Slice)),
     ("compass_case_tilt_0", Step::Compass(CompassCase::Tilt0)),
@@ -753,6 +757,7 @@ fn play<S: crate::side::EngineSide>(
         Step::Hover => frames.push(vec![Event::PointerMoved(hover_point(layout.field))]),
         Step::Alt1 => frames.extend(key(Key::Num1, Modifiers::ALT)),
         Step::Space => frames.extend(key(Key::Space, Modifiers::NONE)),
+        Step::Scrub(t) => app.set_field(crate::explore::time::playhead_edit(f64::from(*t))),
         Step::ClickFooter => frames.extend(click(footer_point(layout.footer))),
         Step::ClickNode => frames.extend(click(node_point(layout, PIXELS_PER_POINT))),
         Step::Compass(case) => {

@@ -317,7 +317,9 @@ fn mock_engine_both_sides_have_a_time_source() {
     let mut app = mock_app();
     assert!(app.side().time_source().is_some());
     let played = |hold: bool| {
-        let (sim, render) = crate::real::capture_view();
+        // From t = 0: the real app opens at the horizon, where Play has nothing to move.
+        let (sim, mut render) = crate::real::capture_view();
+        render.playhead.t = 0.0;
         let mut real = crate::app::App::new(
             crate::side::RealSide::new(sim, render),
             crate::capture::FORMAT,
