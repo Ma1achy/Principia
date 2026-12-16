@@ -18,6 +18,8 @@
 
 use kernel::chart::invariant::Invariant;
 use kernel::chart::mixed::{Alpha, Quantity, ZMu1};
+use kernel::chart::{admit_statistic, AxisMeta};
+pub use kernel::chart::{Axis as ChartAxis, Statistic, StatisticRefused};
 pub use kernel::chart::{Chart, Constraint, MassSimplex, ValidationResult};
 use kernel::chart::{EuclidPlane, InvariantLE, Latent as LatentChart, Mixed};
 use kernel::generated::links::Defaults;
@@ -28,10 +30,11 @@ use ledger::constants::{
 
 use crate::chart_authoring::axis::AxisKind;
 use crate::chart_authoring::descriptor::{Authored, ChartKind};
-use crate::chart_authoring::lowering::{resolve_spec, Lowering};
+use crate::chart_authoring::lowering::{resolve_spec, Label, Lowering};
+use crate::chart_authoring::one_d::OneD;
 use crate::chart_authoring::registry::{AxisSpec, ChartSpec, Primitive, Registry};
 pub use crate::chart_authoring::registry::{Constraints, Extension, PairMap, Warp};
-use crate::chart_authoring::validate::validate_spec;
+use crate::chart_authoring::validate::{validate as validate_chart, validate_spec};
 use crate::contract::sim_config::{Latent, Window, LATENT_DIM};
 use crate::first_slice::{narrow, outcome, uniforms, HeggieRk4, Outcome};
 
@@ -156,6 +159,9 @@ pub struct Composition {
     pub pair_map: PairMap,
     /// The constraints.
     pub constraints: Constraints,
+    /// The axis that is annotation-only, for a 1D chart: one swept axis, the other's coordinate unread
+    /// ([`crate::chart_authoring::one_d`]). `None` is the 2D chart.
+    pub annotation: Option<ChartAxis>,
 }
 
 /// A chart under construction: its two axes, what is composed over them, and the slice centre `z₀` the other directions
@@ -184,6 +190,7 @@ impl Composition {
             && self.pair_map == other.pair_map
             && held(self.constraints.hold_e, other.constraints.hold_e)
             && held(self.constraints.hold_lz, other.constraints.hold_lz)
+            && self.annotation == other.annotation
     }
 }
 
@@ -262,6 +269,8 @@ macro_rules! on_chart {
 pub struct Built {
     kernel: Kernel,
     window: Window,
+    /// The annotation-only axis of a 1D chart.
+    annotation: Option<ChartAxis>,
     /// The latent dimensions neither axis writes.
     pub hidden: Vec<usize>,
     /// What the slice holds fixed, in words.
@@ -272,10 +281,84 @@ pub struct Built {
     pub nonlinear: bool,
 }
 
+/// Runs `$body` on the chart a [`Built`] draws: the kernel chart, or the 1D chart over it.
+macro_rules! on_drawn {
+    ($built:expr, $c:ident => $body:expr) => {
+        on_chart!(&$built.kernel, k => match $built.annotation {
+            None => {
+                let $c = k;
+                $body
+            }
+            Some(annotation) => {
+                // The plan is unclear here; chose the square's centre as the annotation coordinate's held value,
+                // because on a latent twin it is the slice centre z₀ itself.
+                let $c = &OneD {
+                    twin: *k,
+                    annotation,
+                    held: square_centre()[0],
+                };
+                $body
+            }
+        })
+    };
+}
+
+/// A chart's well-posedness, as the validator counts it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Family {
+    /// The swept axes: 2, or 1 beside an annotation axis.
+    pub swept: u32,
+    /// The DOF the slice and conventions hold: 6, or 7.
+    pub frozen: u32,
+    /// Its label: `kernel::chart::family_label`'s.
+    pub label: &'static str,
+    /// Each axis's block-touch set and annotation flag, which the statistics guard reads.
+    pub axes: [AxisMeta; 2],
+}
+
+impl Family {
+    /// Whether the chart admits `statistic` (`kernel::chart::admit_statistic`): a 1D chart admits statistics per value
+    /// along its swept axis only, never a 2D density claim.
+    pub fn admit(&self, statistic: Statistic) -> Result<(), StatisticRefused> {
+        admit_statistic(self.axes, statistic)
+    }
+}
+
 impl Built {
     /// `Chart::validate` at the chart point `(u, v)`.
     pub fn validate(&self, u: f64, v: f64) -> ValidationResult {
-        on_chart!(&self.kernel, c => c.validate(u, v))
+        on_drawn!(self, c => c.validate(u, v))
+    }
+
+    /// The chart's decode at `(u, v)`, the annotation coordinate of a 1D chart unread.
+    pub fn decode(&self, u: f64, v: f64) -> kernel::decode::Decoded<f64> {
+        on_drawn!(self, c => c.decode::<Defaults, f64>(u, v))
+    }
+
+    /// The annotation-only axis of a 1D chart; `None` for a 2D chart.
+    pub fn annotation(&self) -> Option<ChartAxis> {
+        self.annotation
+    }
+
+    /// The well-posedness the validator finds of the chart drawn, or its refusal in words.
+    pub fn family(&self) -> Result<Family, String> {
+        on_drawn!(self, c => {
+            let valid = validate_chart(*c, None).map_err(|r| r.to_string())?;
+            Ok(Family {
+                swept: valid.swept(),
+                frozen: valid.frozen(),
+                label: valid.label(),
+                axes: valid.descriptor().axes.map(|a| a.meta()),
+            })
+        })
+    }
+
+    /// The grid of a 1D chart's strip, `n` samples along its swept axis and one across; `None` for a 2D chart.
+    pub fn strip_size(&self, n: usize) -> Option<[usize; 2]> {
+        match self.annotation? {
+            ChartAxis::Vertical => Some([n, 1]),
+            ChartAxis::Horizontal => Some([1, n]),
+        }
     }
 
     /// The window the draft asks the view to open on: the whole square, or the neighbourhood of a Burrau `(m, n)`.
@@ -372,11 +455,14 @@ pub fn explain(draft: &Draft) -> Result<Vec<String>, Refused> {
                 text: r.to_string(),
             }
         })?;
-    Ok(resolve_spec(&valid)
-        .labels
-        .iter()
-        .map(ToString::to_string)
-        .collect())
+    let mut labels = resolve_spec(&valid).labels;
+    let one_swept = build(draft, false)
+        .and_then(|b| b.family())
+        .is_ok_and(|f| f.swept == 1);
+    if one_swept {
+        labels.push(Label::OneSwept);
+    }
+    Ok(labels.iter().map(ToString::to_string).collect())
 }
 
 /// The held-fixed lines and the residual conventions of a kernel chart's descriptor.
@@ -492,14 +578,21 @@ pub fn build(draft: &Draft, around_burrau: bool) -> Result<Built, String> {
         (Lowering::Cpu { .. }, _) => return Err("no registered chart closes on this pair".into()),
     };
     let (held, residual, nonlinear) = on_chart!(&kernel, c => held_of(c));
-    Ok(Built {
+    let built = Built {
         kernel,
         window,
+        annotation: draft.composition.annotation,
         hidden,
         held,
         residual,
         nonlinear,
-    })
+    };
+    // A 1D chart is a chart of its own, which the validator may refuse where its twin passes: the Euclid plane made
+    // 1D on `ν` sweeps nothing.
+    if built.annotation.is_some() {
+        built.family()?;
+    }
+    Ok(built)
 }
 
 /// The range a physical axis on `quantity` is built over: the typed `range` under the linear option, and under a warp
@@ -610,7 +703,7 @@ pub fn quick_render(
             if chart.validate(u, v) != ValidationResult::Valid {
                 return Ok(None);
             }
-            let ic = on_chart!(&chart.kernel, c => c.decode::<Defaults, f64>(u, v)).ic;
+            let ic = chart.decode(u, v).ic;
             Ok(Some(outcome::<HeggieRk4>(&narrow(&ic), &key)))
         })
         .collect()

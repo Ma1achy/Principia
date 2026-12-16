@@ -106,6 +106,10 @@ pub enum Label {
     /// The two polar gaps about the centre of mass cannot tell a line of collinear shapes apart: a declared seam
     /// (§ 5.5 row 22).
     RayDegenerate,
+    /// One swept axis beside an annotation axis: statistics per value along the swept axis only
+    /// (chart_decoder_contract Part 5). The registry's rows do not say which axis is annotation-only, the chart's
+    /// descriptor does, so `chart_preview::explain` adds it from the validated chart, not [`resolve_spec`].
+    OneSwept,
 }
 
 impl fmt::Display for Label {
@@ -121,6 +125,7 @@ impl fmt::Display for Label {
             Label::PaperScaleDiffers => f.write_str("paper scale differs"),
             Label::FeasibleRegion => f.write_str("feasible region: K_dil + K_rot ≤ K"),
             Label::RayDegenerate => f.write_str("ray-degenerate"),
+            Label::OneSwept => f.write_str("1-swept family"),
         }
     }
 }

@@ -780,6 +780,12 @@ pub fn shoot_real(
     if screen == "10_measure" {
         measure_region(&mut app, &mut headless);
     }
+    // The Chart builder's quick render marches on its own thread: the shot waits for it, so the strip is drawn.
+    let begun = crate::clock::time::Instant::now();
+    while app.windows.chart.quick.pending() && begun.elapsed().as_secs() < 300 {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        let _ = headless.frame(&mut app, Vec::new());
+    }
     let shot = render_frame_on(canvas, &mut app, &mut headless);
     finished(app.side().refinement())?;
     Ok(shot)
