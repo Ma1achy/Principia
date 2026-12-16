@@ -39,6 +39,8 @@ pub enum Fault {
     NoStaleGuard,
     /// A poll hands back every finished job, whatever its budget.
     NoBudget,
+    /// A job marches to the horizon, whatever landing it was asked for.
+    IgnoreLanding,
 }
 
 /// The faults in a source: the type is empty without the `controls` feature, so none of it is in the shipped path.
@@ -68,6 +70,15 @@ impl Faults {
         return self.fault == Some(Fault::NoBudget);
         #[cfg(not(feature = "controls"))]
         false
+    }
+
+    /// The landing a job asked for `landing` marches to: itself, or the horizon's under the fault.
+    fn landing(self, landing: Option<u32>) -> Option<u32> {
+        #[cfg(feature = "controls")]
+        if self.fault == Some(Fault::IgnoreLanding) {
+            return None;
+        }
+        landing
     }
 }
 
@@ -304,7 +315,7 @@ mod threaded {
                 &job.sim,
                 job.size,
                 job.copy,
-                job.landing,
+                faults.landing(job.landing),
                 &job.cancel,
             );
             let mut st = shared.lock();
@@ -551,7 +562,7 @@ impl QuadSource for Stepped {
         let id = JobId(self.next);
         self.next += 1;
         let (sim, size, copy, landing) = job_of(request);
-        match Progress::at_landing(&sim, size, copy, landing) {
+        match Progress::at_landing(&sim, size, copy, self.faults.landing(landing)) {
             Ok(progress) => self.jobs.push_back(Marching { id, progress }),
             Err(why) => self.fail(id, why),
         }

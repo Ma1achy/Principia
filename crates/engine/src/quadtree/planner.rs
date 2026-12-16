@@ -266,7 +266,8 @@ pub fn plan(settings: &Settings, anchor: &SimConfig, n: usize, now: &Now) -> Pla
         let quad = Quad { address, n };
         (
             quad,
-            QuadKey::of_copy(anchor, &quad, settings.source.clone(), copy).at_landing(settings.landing),
+            QuadKey::of_copy(anchor, &quad, settings.source.clone(), copy)
+                .at_landing(settings.landing),
         )
     };
     let mut ranked: Vec<(f64, f64, f64, &Wanted)> = wanted
@@ -341,7 +342,13 @@ fn on_the_way(job: &QuadKey, asked: &QuadKey) -> bool {
         (Some(_), None) => true,
         (None, _) => false,
     };
-    earlier && *job == asked.clone().at_landing(job.landing)
+    // The sim keys last: they are the dear part, and every asked key shares one.
+    earlier
+        && job.address == asked.address
+        && job.copy == asked.copy
+        && job.n == asked.n
+        && job.source == asked.source
+        && job.sim == asked.sim
 }
 
 /// A source with no engine behind it: a quad finishes after `base + hash(address) % spread` polls, counted and not
