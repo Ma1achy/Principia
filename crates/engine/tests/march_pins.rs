@@ -1583,13 +1583,192 @@ mod capped_intervals_retakes {
     );
 }
 
+// ── A stalled landing lands ───────────────────────────────────────────────────────────────────────────────────────
+
+/// Heggie Eq. 20's chart at the survey's values, the stalled landing on or off.
+type StallLanding<const LANDS: bool> = Eq20As<false, false, true, LANDS>;
+
+/// Every pinned start marched by Yoshida-4 under Heggie's Eq. 20 to each horizon, at f32 and f64, through
+/// [`StallLanding`]: the runs some interval of which hit the cap.
+fn yoshida4_capped<const LANDS: bool>() -> Vec<String> {
+    let starts = stored_starts(&stored());
+    let mut capped = Vec::new();
+    for s in &starts {
+        for t in HORIZONS {
+            let wide =
+                march::<Composed<Yoshida4, StallLanding<LANDS>>, f64>(&s.ic, &key64(t), true);
+            let single = march::<Composed<Yoshida4, StallLanding<LANDS>>, f32>(
+                &narrow(&s.ic),
+                &key32(t),
+                true,
+            );
+            for (bits, width) in [
+                (wide.out.budget_bits, "f64"),
+                (single.out.budget_bits, "f32"),
+            ] {
+                if interval_capped(bits) {
+                    capped.push(format!("{} T{t} {width}", s.name));
+                }
+            }
+        }
+    }
+    capped
+}
+
+/// Panics unless no run of [`yoshida4_capped`] hit the cap.
+fn check_no_stall<const LANDS: bool>() {
+    let capped = yoshida4_capped::<LANDS>();
+    assert!(
+        capped.is_empty(),
+        "Yoshida-4 under Heggie spun an interval to the cap on {} runs: {capped:?}",
+        capped.len()
+    );
+}
+
+/// Yoshida-4's sub-steps each add to the clock, so a step sized to the clock's last ulp can round back to where it began.
+/// Such a step lands (`kernel::regularisation::az::stalled`) rather than being taken again until the cap forces it.
+/// Criterion, fixed before the run: no Yoshida-4 run under Heggie Eq. 20 from the pinned starts, at either horizon and
+/// either width, hits the interval cap.
+#[test]
+fn stalled_landings_land() {
+    check_no_stall::<true>();
+}
+
+negative_control!(
+    stalled_landings_land,
+    "a stalled landing left to spin until the cap forces it",
+    expected = "spun an interval to the cap",
+    check_no_stall::<false>()
+);
+
+// ── A dispatch's work counts every call ───────────────────────────────────────────────────────────────────────────
+
+/// The most work one survey thread may do in one dispatch, its last interval too: half a second at the costliest unit
+/// estimated (about 6.6 µs, Heggie on an RTX 2080 SUPER), a quarter of the 2 s a Windows driver allows.
+const ONE_SHOT_WORK: u64 = 75_000;
+
+/// The pair tests' dispatches of every pinned start at f32 to `T = 1` by the survey's lane of Yoshida-4 under
+/// [`StallLanding`]: per start, its name and the most work one dispatch did, each call, retakes too, at Heggie ×
+/// Yoshida-4's cost. With `OLD` false the dispatches are rounds of the register's chunk
+/// (`engine::flat_grid::Chunk::MARCH`, what `Survey::march` dispatches); with `OLD` true they are the one dispatch an
+/// older count chose: the march to the deepest landing at which its accepted steps, spread evenly over the landings
+/// it completed, came to at most 16384, the whole march where they all did. That count is checked to have let the
+/// dispatch through.
+fn dispatch_work<const LANDS: bool, const OLD: bool>() -> Vec<(String, u64)> {
+    use engine::contract::sim_config::{Integrator, Regularisation, Stepper};
+    use engine::flat_grid::{cpu_rounds, survey_uniforms, Chunk, CpuSurvey, Slots};
+    use kernel::stage::survey::{load_mark, load_state, mark_words, pair_lane, state_words};
+    let pair = Integrator {
+        regularisation: Regularisation::Heggie,
+        stepper: Stepper::Yoshida4,
+    };
+    let unit = u64::from(engine::field::call_work(pair));
+    let lane = pair_lane::<Composed<Yoshida4, StallLanding<LANDS>>>;
+    let starts = stored_starts(&stored());
+    let calls = |b: &CpuSurvey, s: usize| {
+        let carried = load_mark(&b.marks, s * mark_words()).carried.steps;
+        u64::from(carried.max(load_state(&b.states, s * state_words()).total_substeps))
+    };
+    let key = uniforms_for(&sim(1.0)).expect("the f32 march key");
+    let th = &key.loop_values.thresholds;
+    let mut slots = Slots::with_capacity(starts.len());
+    for s in &starts {
+        slots.push(
+            &narrow(&s.ic),
+            None,
+            key.radius,
+            key.loop_values.horizon_steps,
+        );
+    }
+    let u = survey_uniforms(&key, slots.len() as u32).expect("the uniform");
+    let mut most = vec![0u64; starts.len()];
+    if OLD {
+        let budget = u64::from(kernel::generated::constants::DISPATCH_CHUNK_SUBSTEPS);
+        let (whole, _) = cpu_rounds(lane, &u, th, &slots, |_, _| true);
+        let ticks =
+            kernel::driver::ticks::Ticks::new(delta_sync::<f32>(), key.loop_values.dt_macro);
+        for (s, w) in most.iter_mut().enumerate() {
+            let st = load_state(&whole.states, s * state_words());
+            let done = u64::from(ticks.landings(kernel::payload::tm_t_end_step(st.times)));
+            let accepted = u64::from(st.total_substeps);
+            let projected = |k: u64| (accepted * k).div_ceil(done.max(1));
+            let stop = if accepted <= budget {
+                u32::MAX
+            } else {
+                (1..done)
+                    .rev()
+                    .find(|&k| projected(k) <= budget)
+                    .unwrap_or(1) as u32
+            };
+            assert!(
+                stop == u32::MAX || projected(u64::from(stop)) <= budget,
+                "{}: the older count refused its own dispatch",
+                starts[s].name
+            );
+            let (b, _) = cpu_rounds(lane, &u.chunked(stop, u32::MAX), th, &slots, |_, _| false);
+            *w = calls(&b, s) * unit;
+        }
+    } else {
+        let mut last = vec![0u64; starts.len()];
+        let mut note = |b: &CpuSurvey| {
+            for s in 0..starts.len() {
+                let now = calls(b, s);
+                most[s] = most[s].max((now - last[s]) * unit);
+                last[s] = now;
+            }
+        };
+        let (b, _) = cpu_rounds(
+            lane,
+            &Chunk::MARCH.applied_to(u, pair),
+            th,
+            &slots,
+            |_, b| {
+                note(b);
+                true
+            },
+        );
+        note(&b);
+    }
+    starts.iter().map(|s| s.name.clone()).zip(most).collect()
+}
+
+/// Panics unless every dispatch of [`dispatch_work`] does at most [`ONE_SHOT_WORK`].
+fn check_dispatch_work<const LANDS: bool, const OLD: bool>() {
+    let runs = dispatch_work::<LANDS, OLD>();
+    eprintln!("the most work of one dispatch per start: {runs:?}");
+    let over: Vec<_> = runs.iter().filter(|r| r.1 > ONE_SHOT_WORK).collect();
+    assert!(
+        over.is_empty(),
+        "Yoshida-4 under Heggie: a dispatch over the one-shot work of {ONE_SHOT_WORK} on {} starts: {over:?}",
+        over.len()
+    );
+}
+
+/// The pair tests' dispatches of Yoshida-4 under Heggie (`flat_grid_gpu`'s, to `T = 1`), in the register's chunk, each
+/// do at most [`ONE_SHOT_WORK`] units of work, every call and retake counted at the pair's cost. Criterion, fixed
+/// before the run: every pinned start at f32. The control is the march and the count as they were: the stalled landing
+/// left to spin, and the one dispatch an older count of accepted steps chose and let through. Both are needed: with the
+/// landing fixed, the older count's dispatch here does 65 231 units, under the budget, so the count alone is guarded by
+/// `field::dispatch_bound` and `flat_grid_gpu`'s budget tests, whose controls count the chunk in calls.
+#[test]
+fn dispatch_work_counts_every_call() {
+    check_dispatch_work::<true, false>();
+}
+
+negative_control!(
+    dispatch_work_counts_every_call,
+    "a stalled landing left to spin, dispatched as the older count of accepted steps chose",
+    expected = "a dispatch over the one-shot work",
+    check_dispatch_work::<false, true>()
+);
+
 // ── The forced landing never leaps ────────────────────────────────────────────────────────────────────────────────
 
 /// Heggie Eq. 20's chart, with `LEAP` its reach check broken (the rule's own step always reports the boundary within
 /// reach, so a capped interval steps to the boundary in one, however far it is), with `OVER` every unforced step a
-/// thousand times the rule's (so an interval's first step overshoots its boundary and the secant starts at once), and
-/// with `STOPS` false the cap left out of a landing's retakes.
-struct Eq20As<const LEAP: bool, const OVER: bool, const STOPS: bool>;
+/// thousand times the rule's (so an interval's first step overshoots its boundary and the secant starts at once), with
+/// `STOPS` false the cap left out of a landing's retakes, and with `LANDS` false a stalled landing left to spin.
+struct Eq20As<const LEAP: bool, const OVER: bool, const STOPS: bool, const LANDS: bool = true>;
 
 /// The leaping chart, the control of `capped_runs_never_leap`.
 type Leap = Eq20As<true, false, true>;
@@ -1599,14 +1778,15 @@ type Overshoot<const STOPS: bool> = Eq20As<false, true, STOPS>;
 
 type Eq20 = Heggie<Eq20Values>;
 
-impl<R: AzReal, const LEAP: bool, const OVER: bool, const STOPS: bool> Chart<R>
-    for Eq20As<LEAP, OVER, STOPS>
+impl<R: AzReal, const LEAP: bool, const OVER: bool, const STOPS: bool, const LANDS: bool> Chart<R>
+    for Eq20As<LEAP, OVER, STOPS, LANDS>
 {
     type System = <Eq20 as Chart<R>>::System;
     type Q = <Eq20 as Chart<R>>::Q;
     type P = <Eq20 as Chart<R>>::P;
     type Params = <Eq20 as Chart<R>>::Params;
     const CAP_STOPS_RETAKES: bool = STOPS;
+    const LANDS_STALLED: bool = LANDS;
 
     fn params(delta_sync: R, eta: R) -> Self::Params {
         <Eq20 as Chart<R>>::params(delta_sync, eta)
@@ -1665,8 +1845,8 @@ impl<R: AzReal, const LEAP: bool, const OVER: bool, const STOPS: bool> Chart<R>
     }
 }
 
-impl<const LEAP: bool, const OVER: bool, const STOPS: bool> Regulariser
-    for Eq20As<LEAP, OVER, STOPS>
+impl<const LEAP: bool, const OVER: bool, const STOPS: bool, const LANDS: bool> Regulariser
+    for Eq20As<LEAP, OVER, STOPS, LANDS>
 {
     fn advance_interval<
         S: Stepper,

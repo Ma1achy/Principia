@@ -1,5 +1,5 @@
 //! `cargo xtask bench dispatch-chunk`: the chunked survey's per-chunk durations on this machine's adapter, against the
-//! chunk bound (`engine::field::CHUNK_SUBSTEPS`). Run it on the owner's Mac (Metal); a number read on lavapipe is lavapipe's, never a
+//! chunk bound (`engine::field::CHUNK_WORK`). Run it on the owner's Mac (Metal); a number read on lavapipe is lavapipe's, never a
 //! GPU's. A measurement: it reports, and never fails on the number.
 //!
 //! **What it times.** A grid of quads whose samples are a perturbed figure-eight, each its own start (a spread of
@@ -11,7 +11,7 @@ use std::path::Path;
 use std::time::Instant;
 
 use engine::contract::fast_math::FastMath;
-use engine::field::CHUNK_SUBSTEPS;
+use engine::field::CHUNK_WORK;
 use engine::first_slice::{narrow, uniforms};
 use engine::flat_grid::{Chunk, FlatGrid, Slots, Survey, SurveyPipelines};
 use validation::gpu::GpuHarness;
@@ -46,13 +46,13 @@ fn main() -> Result<(), String> {
         slots.push(&narrow(&ic), None, key.radius, horizon);
     }
     println!(
-        "{} samples, horizon {horizon} macro-steps, N_max {n_max}; chunk bound {CHUNK_SUBSTEPS} substeps a thread",
+        "{} samples, horizon {horizon} macro-steps, N_max {n_max}; chunk bound {CHUNK_WORK} units of work a thread",
         grid.samples()
     );
     for (label, work) in [
-        ("a quarter of the bound", CHUNK_SUBSTEPS / 4),
-        ("half the bound", CHUNK_SUBSTEPS / 2),
-        ("the bound", CHUNK_SUBSTEPS),
+        ("a quarter of the bound", CHUNK_WORK / 4),
+        ("half the bound", CHUNK_WORK / 2),
+        ("the bound", CHUNK_WORK),
     ] {
         let survey =
             Survey::new(h.device(), &grid, &key, 0, &slots, false).map_err(|e| e.to_string())?;
@@ -69,7 +69,7 @@ fn main() -> Result<(), String> {
         ms.sort_by(f64::total_cmp);
         let total: f64 = ms.iter().sum();
         println!(
-            "{label}: {work} substeps a chunk, {} rounds; round ms: median {:.2}, slowest {:.2}; march {:.1} ms",
+            "{label}: {work} units a chunk, {} rounds; round ms: median {:.2}, slowest {:.2}; march {:.1} ms",
             ms.len(),
             ms[ms.len() / 2],
             ms[ms.len() - 1],

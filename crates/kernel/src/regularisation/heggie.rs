@@ -28,7 +28,8 @@
 //! ends the clock past the boundary is retaken from its saved state, by a secant (at most `secant_tries` retakes) and
 //! then a bisection (at most `bisect_tries` halvings), each retake a counted step, so that the step kept ends the clock
 //! on the boundary or short of it, never past; one kept short is closed by the march's next clamped step. The interval
-//! lands when a kept step ends the clock at or past the boundary, so the stored state's own clock is the boundary's.
+//! lands when a kept step ends the clock at or past the boundary, so the stored state's own clock is the boundary's, or
+//! when a kept step sized to the boundary leaves the clock where it was ([`super::az::stalled`]).
 //!
 //! **The regularised energy** ([`HgSystem::energy`]; integrator_contract Part 1): Heggie's Eq. 6
 //! on the relative positions and momenta the regularised state gives, read from `(Q, P)`, never through the Cartesian
@@ -41,8 +42,8 @@
 //! landing's only other constants are its two integer caps. The step control's values are calibrations, read from [`HgParams`], never from a literal here.
 
 use super::az::{
-    add, dot, finite, floored, lc, lc_inverse, least, lmul, ltmul, norm, over_allowance, scale,
-    sub, two, AzReal, End, ExplicitTest, V,
+    add, dot, finite, floored, lc, lc_inverse, least, lmul, ltmul, norm, over_allowance, reaches,
+    scale, stalled, sub, two, AzReal, End, ExplicitTest, V,
 };
 use core::marker::PhantomData;
 
@@ -878,6 +879,12 @@ pub fn step_size<R: AzReal>(
     step_size_in(system, q, p, entry, params, true)
 }
 
+/// The step that takes the clock from `q.t` to the boundary at the rate at `q`: `max(Δ_sync − t, 0)/max(dt/dτ, TINY)`.
+#[inline]
+pub fn to_boundary<R: AzReal>(system: &HgSystem<R>, q: &HgQ<R>, params: &HgParams<R>) -> R {
+    floored(params.delta_sync - q.t, R::default()) / floored(system.dt_dtau(q), params.tiny)
+}
+
 /// [`step_size`] in the dτ mode `per_step` ([`HgWatch::PER_STEP`]): with it `false`, the size before the predictive
 /// limit is the entry size `entry` itself, for every step of the interval; the floor signal, the cap hit, the limit
 /// and the clamp read as in the per-step mode.
@@ -1024,7 +1031,8 @@ fn state_bits<R: AzReal>(q: &HgQ<R>, p: &HgP<R>) -> (bool, bool) {
 /// Marches one sync interval from `(q, p)`, its clock at `0`, at boundary `k` (Part 2b, Heggie's steps 2 to 9), the
 /// cadence after every kept step on its Cartesian image, the counts in `count`. The interval lands when a kept step
 /// ends the clock at or past the boundary, with no tolerance; with the landing's retakes on, a kept step
-/// never ends past it, so the state's own clock is the boundary's.
+/// never ends past it, so the state's own clock is the boundary's. A kept step sized to the boundary that leaves the
+/// clock where it was lands too, its state's clock short ([`super::az::stalled`]).
 #[inline]
 #[allow(clippy::too_many_arguments)]
 fn interval<S: HgStepper, R: AzReal, C: Cadence<R>, X: HgWatch<R>>(
@@ -1056,6 +1064,8 @@ fn interval<S: HgStepper, R: AzReal, C: Cadence<R>, X: HgWatch<R>>(
     let (mut stepped, mut landed, mut closed, mut here) = (false, false, false, 0u32);
     // Whether the last step's size was finite; true before the first step, so a state rejected untaken is read itself.
     let mut size_finite = true;
+    // Whether the last kept step stalled at the landing ([`super::az::stalled`]): it lands.
+    let mut stall = false;
     let mut go = true;
     while go {
         if watch.finite(&q, &p) {
@@ -1068,13 +1078,13 @@ fn interval<S: HgStepper, R: AzReal, C: Cadence<R>, X: HgWatch<R>>(
                 // A landing is a sampling point of the sync grid, boundary `k + 1` (Part 7: the escape window is
                 // sampled at sync boundaries under a regularised occupant), on the state the cadence left, before
                 // `done` is read, so a terminal it fires latches on this step.
-                if q.t >= dt_left {
+                if q.t >= dt_left || stall {
                     cadence.sample(&s, k + 1, dt_left);
                 }
             }
             kept_q = q;
             kept_p = p;
-            landed = q.t >= dt_left;
+            landed = q.t >= dt_left || stall;
             // `done` is read before the landing: a terminal that fires on the landing step ends the march there, its
             // state latched (Part 2a § "The sync grid is a fixed quantum of physical time"); the landing itself
             // still counts ([`Interval::landed`]).
@@ -1112,10 +1122,13 @@ fn interval<S: HgStepper, R: AzReal, C: Cadence<R>, X: HgWatch<R>>(
             let h = sized.h;
             size_finite = finite(h);
             let before = q.t;
+            let aimed = reaches(h, to_boundary(system, &q, params));
             let (mut q1, mut p1) = S::regularised_step(system, &q, &p, h);
             count.steps += 1;
             here += 1;
-            if q1.t > dt_left {
+            // A step the landing retook is not kept as it was taken: it never stalls.
+            let overshot = q1.t > dt_left;
+            if overshot {
                 let l = land::<S, R>(system, (&q, &p), h, (q1, p1), params);
                 (q1, p1) = (l.q, l.p);
                 let retakes = l.retakes + l.halvings;
@@ -1128,6 +1141,7 @@ fn interval<S: HgStepper, R: AzReal, C: Cadence<R>, X: HgWatch<R>>(
                 }
             }
             count.dt_max = count.dt_max.observe(q1.t - before);
+            stall = stalled(aimed && !overshot, before, q1.t);
             if params.clamp && q1.t > two::<R>() * dt_left {
                 count.overshoots += 1;
             }

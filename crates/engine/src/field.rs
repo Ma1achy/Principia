@@ -63,7 +63,7 @@ pub mod occupant;
 pub mod record;
 pub mod rows;
 
-pub use dispatch::{Batch, Dispatch, Lanes, Poll, SlotBuffers, CHUNK_SUBSTEPS};
+pub use dispatch::{call_work, Batch, Dispatch, Lanes, Poll, SlotBuffers, CALL_WORK, CHUNK_WORK};
 
 pub use ensemble::Supersampled;
 pub use error::{check_steps, FieldError};

@@ -12,15 +12,25 @@
 
 use std::sync::Mutex;
 
-use ledger::constants::DISPATCH_CHUNK_SUBSTEPS;
+use ledger::constants::{DISPATCH_CALL_WORK, DISPATCH_CHUNK_WORK};
 
 use super::record::{NoTap, Sampled, Slot};
 use super::{Cancel, FieldError, Marcher, Outcome, Record};
 use crate::compute::ComputeError;
 
-/// The substeps one lane may march in one call, the register's `dispatch_chunk_substeps`: what a device that must
-/// return before its driver's watchdog takes per call.
-pub const CHUNK_SUBSTEPS: u32 = DISPATCH_CHUNK_SUBSTEPS.number() as u32;
+/// The work one GPU thread may do in one dispatch, the register's `dispatch_chunk_work`, in force evaluations, a stepper
+/// call costing [`call_work`]: what a device that must return before its driver's watchdog takes per dispatch.
+pub const CHUNK_WORK: u32 = DISPATCH_CHUNK_WORK.number() as u32;
+
+/// A stepper call's fixed cost in force evaluations, the register's `dispatch_call_work`.
+pub const CALL_WORK: u32 = DISPATCH_CALL_WORK.number() as u32;
+
+/// The work one stepper call of `integrator` costs: its pair's force evaluations per call and [`CALL_WORK`]. Don't count
+/// a call as one unit whatever the pair: a regularised Yoshida-6 call is 21 evaluations, and a bound in calls let a
+/// dispatch of heavy calls run past the watchdog where a light pair's returned.
+pub fn call_work(integrator: crate::contract::sim_config::Integrator) -> u32 {
+    super::occupant::call_evals(integrator) + CALL_WORK
+}
 
 /// What a [`Dispatch::advance`] call left of the batch.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -38,7 +48,7 @@ pub enum Poll {
 pub fn check_work(work: u32) -> Result<(), ComputeError> {
     if work == 0 {
         return Err(ComputeError(
-            "a bound of 0 substeps never advances the march".into(),
+            "a bound of 0 calls never advances the march".into(),
         ));
     }
     Ok(())

@@ -21,6 +21,9 @@
 //! anyway: across a close pair it is thousands of the rule's steps in one, and the state it lands is off the
 //! trajectory (a pair's orbits skipped, a collision stepped over).
 //!
+//! **A stalled landing** ([`az::stalled`]): a kept step sized to reach the boundary that leaves the clock where it was
+//! lands there, as the forced step does, without the cap's wait. The regularisations' own interval loops do the same.
+//!
 //! **`none`** is [`NoRegularisation`]'s: `M` blocks of `dt_step`, `N_sub` steps each from the substep law, the co-march
 //! hook per block and the closure watcher per block. Its configuration refuses an `M × N_max` above the cap, so it
 //! never reaches it.
@@ -30,8 +33,8 @@
 //! into the interval.
 
 use super::az::{
-    self, entry_size, finite, floored, two, AarsethZare, AzConfig, AzP, AzParams, AzQ, AzReal,
-    AzStepper, AzSystem, ExplicitTest,
+    self, entry_size, finite, reaches, stalled, two, AarsethZare, AzConfig, AzP, AzParams, AzQ,
+    AzReal, AzStepper, AzSystem, ExplicitTest,
 };
 use super::budget::over_allowance;
 use super::heggie::{self, Heggie, HgConfig, HgP, HgParams, HgQ, HgStepper, HgSystem, HgWatch};
@@ -131,6 +134,9 @@ pub trait Chart<R: AzReal> {
     /// Whether the interval cap also cuts a landing's secant retakes and bisection halvings short. Every chart keeps
     /// the default; a test's chart turns it off to show the cap's bound fails without it.
     const CAP_STOPS_RETAKES: bool = true;
+    /// Whether a kept step that stalled at the landing lands ([`az::stalled`]). Every chart keeps the default; a test's
+    /// chart turns it off to show a stalled interval then spins to the cap.
+    const LANDS_STALLED: bool = true;
 
     /// The values at `Δ_sync` and `η`.
     fn params(delta_sync: R, eta: R) -> Self::Params;
@@ -216,6 +222,9 @@ pub fn skeleton<K: Chart<R>, S: Stepper, R: WrapperReal, C: Cadence<R>, W: StepW
     let (mut lo_q, mut lo_p) = (q0, p0);
     let mut seen = *state;
     let (mut stepped, mut landed, mut size_finite, mut forcing) = (false, false, true, false);
+    // Whether the step at the top was sized to reach the boundary, unforced: a kept step of it that left the clock where
+    // it was has stalled at the landing, and lands ([`az::stalled`]).
+    let mut aimed = false;
     let (mut failed, mut exhausted, mut done, mut capped) = (!ok, false, false, false);
     let (mut here, mut accepted, mut retakes, mut halvings) = (0u32, 0u32, 0u32, 0u32);
     let (mut h, mut before, mut want, mut cur) = (zero, zero, zero, zero);
@@ -233,13 +242,15 @@ pub fn skeleton<K: Chart<R>, S: Stepper, R: WrapperReal, C: Cadence<R>, W: StepW
         let mut h_take = zero;
         if matches!(phase, Phase::Top) {
             if K::finite(&q, &p) {
+                let stall =
+                    K::LANDS_STALLED && stepped && !resumed && stalled(aimed, before, K::clock(&q));
                 if stepped && !resumed {
                     cadence.regularised_drift(K::drift(&system, &q, &p, carried));
                     let mut s = K::image(&system, &q, &p);
                     let mut g = Geom::new(&s.m, &s.r);
                     cadence.after_step(&mut s, &mut g);
                     accepted += 1;
-                    let at_boundary = forcing || K::clock(&q) >= dt_left;
+                    let at_boundary = forcing || stall || K::clock(&q) >= dt_left;
                     let tick = if at_boundary {
                         span.hi
                     } else {
@@ -256,7 +267,7 @@ pub fn skeleton<K: Chart<R>, S: Stepper, R: WrapperReal, C: Cadence<R>, W: StepW
                 }
                 kept_q = q;
                 kept_p = p;
-                landed = forcing || K::clock(&q) >= dt_left;
+                landed = forcing || stall || K::clock(&q) >= dt_left;
                 // `done` before the budget, the budget before the landing: a terminal on the landing step ends the
                 // march with the landing counted, and a terminal is never stored beside `budget_exhausted`.
                 if cadence.done() {
@@ -287,6 +298,7 @@ pub fn skeleton<K: Chart<R>, S: Stepper, R: WrapperReal, C: Cadence<R>, W: StepW
                     go = false;
                 } else {
                     cadence.signals(floored_signal, cap_hit);
+                    aimed = reaches && !forcing;
                     h = sized;
                     size_finite = finite(h);
                     before = K::clock(&q);
@@ -354,6 +366,8 @@ pub fn skeleton<K: Chart<R>, S: Stepper, R: WrapperReal, C: Cadence<R>, W: StepW
                 } else {
                     Phase::Keep
                 };
+                // A step the landing retakes never stalls ([`az::stalled`]).
+                aimed = aimed && matches!(phase, Phase::Keep);
             } else if matches!(phase, Phase::Secant) {
                 q1 = qa;
                 p1 = pa;
@@ -469,15 +483,12 @@ impl<C: HgConfig, R: AzReal> Chart<R> for Heggie<C> {
         forced: bool,
     ) -> (R, bool, bool, bool) {
         let s = heggie::step_size_in(sys, q, p, entry, params, true);
-        let to_boundary =
-            floored(params.delta_sync - q.t, R::default()) / floored(sys.dt_dtau(q), params.tiny);
-        // A non-finite size is taken, so the step's failure check reports it.
-        let reaches = s.h >= to_boundary || !finite(s.h) || !finite(to_boundary);
+        let to_boundary = heggie::to_boundary(sys, q, params);
         (
             if forced { to_boundary } else { s.h },
             s.floored,
             s.cap_hit,
-            reaches,
+            reaches(s.h, to_boundary),
         )
     }
 
@@ -588,14 +599,12 @@ impl<C: LhConfig, R: AzReal> Chart<R> for LogH<C> {
         forced: bool,
     ) -> (R, bool, bool, bool) {
         let s = logh::step_size(sys, q, p, entry, params);
-        let to_boundary = floored(params.delta_sync - q.t, R::default()) / sys.dt_ds(p);
-        // A non-finite size is taken, so the step's failure check reports it.
-        let reaches = s.h >= to_boundary || !finite(s.h) || !finite(to_boundary);
+        let to_boundary = logh::to_boundary(sys, q, p, params);
         (
             if forced { to_boundary } else { s.h },
             s.floored,
             s.cap_hit,
-            reaches,
+            reaches(s.h, to_boundary),
         )
     }
 
@@ -696,16 +705,12 @@ impl<C: AzConfig, R: AzReal> Chart<R> for AarsethZare<C> {
         forced: bool,
     ) -> (R, bool, bool, bool) {
         let s = az::step_size_in(sys, q, p, entry, params, true);
-        let (a, b) = AzSystem::ab(q);
-        let ab = floored(a, params.tiny) * floored(b, params.tiny);
-        let to_boundary = floored(params.delta_sync - q.t, R::default()) / ab;
-        // A non-finite size is taken, so the step's failure check reports it.
-        let reaches = s.h >= to_boundary || !finite(s.h) || !finite(to_boundary);
+        let to_boundary = az::to_boundary(q, params);
         (
             if forced { to_boundary } else { s.h },
             s.floored,
             s.cap_hit,
-            reaches,
+            reaches(s.h, to_boundary),
         )
     }
 

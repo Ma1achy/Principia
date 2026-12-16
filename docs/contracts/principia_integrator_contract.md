@@ -752,7 +752,15 @@ rule; the rest of steps 1 to 8 stands.
 - **The landing.** The interval lands when a kept step ends the clock at or past the boundary, `t_s ≥ dt_left`, with no
   tolerance; since no kept step ends it past, that is `t_s = dt_left`, bitwise. The clock is then set to the boundary,
   `t += dt_left` (step 7), and the state stored is the one whose own clock is the boundary: the clock is never set to
-  the boundary while the stored state's own clock differs from it.
+  the boundary while the stored state's own clock differs from it, except by a stalled landing or the cap's forced
+  step.
+- **The stalled landing.** A step kept as taken (no retake), sized by step 3 to reach the boundary, that ends the clock
+  at or short of where it began has stalled: the interval lands there, its time the boundary's, as the step cap's
+  forced step would (`principia_one_march.md` § "Chunks end only at landings"). A composition whose stage weights
+  include a negative one adds to the clock once a sub-step: Yoshida-4's `w₁, w₀, w₁` take a clock one ulp short of
+  the boundary to the boundary, two ulp short and back, so the next step is the same step and the march would spin to
+  the cap, its state creeping in frozen time. This is not a tolerance: a clock that moves, however near the boundary, never lands
+  short, and a retake that leaves the clock short is the secant stopping, closed by the next step.
 - **Its limits (R-998's dated line).** No constant other than the two integer caps, the secant's 4 retakes and the
   bisection's 64 halvings (rule 3), reaches a branch: every branch compares the clock with `dt_left`, a step size with
   the bracket's ends, `got` with 0, or a count with its cap. 64 halvings exceed the significand's width at either

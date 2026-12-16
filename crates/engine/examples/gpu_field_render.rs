@@ -1,6 +1,6 @@
 //! A field's outcome picture computed on this machine's GPU: every sample decoded on the CPU exactly as the app's field
 //! decodes it, marched by the survey kernel on the GPU (`engine::flat_grid::Survey`, chunked at
-//! `engine::field::CHUNK_SUBSTEPS`), its outcome read back and coloured with the live field's outcome palette
+//! `engine::field::CHUNK_WORK`), its outcome read back and coloured with the live field's outcome palette
 //! (`engine::field::Field::rgba8`). A Mac/GPU tool: run it on the owner's Mac (Metal); on lavapipe it is lavapipe's
 //! picture and takes hours.
 //!
@@ -17,8 +17,8 @@
 //! on the GPU first. It writes `<view>_check_128.txt` and both pictures. A measurement: it reports and never fails.
 //!
 //! `gpu_field_render probe T K_STOP chunked|chunk:W` marches one quad of figure-eights under the horizon `T` to
-//! landing `K_STOP` and times it against the CPU: by the chunked march, or by the chunked march at `W` steps a round
-//! (at most `CHUNK_SUBSTEPS`) with lane 0's slot and mark printed between rounds.
+//! landing `K_STOP` and times it against the CPU: by the chunked march, or by the chunked march at `W` units of work a round
+//! (at most `CHUNK_WORK`) with lane 0's slot and mark printed between rounds.
 //!
 //! `gpu_field_render frames VIEW N SPAN I,I,...` marches one `N × N` field of `VIEW` (`latent`, `free_fall` or `eight`,
 //! every sample the figure-eight) from `t = 0` as frames, one round of at most `I` intervals each, for each `I`, over
@@ -41,7 +41,7 @@ use std::time::Instant;
 
 use engine::contract::fast_math::FastMath;
 use engine::contract::sim_config::{Horizon, Integrator, SimConfig, Window};
-use engine::field::{Cpu, Field, FieldBackend, Marcher, Outcome, CHUNK_SUBSTEPS};
+use engine::field::{Cpu, Field, FieldBackend, Marcher, Outcome, CHUNK_WORK};
 use engine::first_slice::{narrow, uniforms_for, MarchKey, Quad};
 use engine::flat_grid::{
     make_entry, survey_uniforms, Chunk, FlatGrid, Index, Slots, Survey, SurveyPipelines,
@@ -154,8 +154,8 @@ impl Gpu {
 }
 
 /// One quad of figure-eights under the horizon `t`, stopped at `k_stop`, timed against the survey's march on the CPU.
-/// `how` is `chunked` (the chunked march at [`CHUNK_SUBSTEPS`]) or `chunk:W` (the
-/// chunked march at `W` substeps a round, lane 0's slot and carried state printed after the first rounds and from round 120, stopped after 130).
+/// `how` is `chunked` (the chunked march at [`CHUNK_WORK`]) or `chunk:W` (the
+/// chunked march at `W` units of work a round, lane 0's slot and carried state printed after the first rounds and from round 120, stopped after 130).
 fn probe(gpu: &Gpu, t: f64, k_stop: u32, how: &str) {
     let key = engine::first_slice::uniforms(t).expect("a march key");
     let eight = narrow(&validation::drift::figure_eight().ic);
@@ -283,7 +283,7 @@ fn march_gpu(gpu: &Gpu, key: &MarchKey, slots: &Slots, label: &str, report: bool
             );
         }
         let survey = Survey::new(device, &grid, key, 0, &part, false).expect("the survey");
-        let chunk = Chunk::work(CHUNK_SUBSTEPS).expect("the register's chunk");
+        let chunk = Chunk::work(CHUNK_WORK).expect("the register's chunk");
         let rounds = survey
             .run_chunked(device, queue, &gpu.pipelines, chunk, |round, _| {
                 if report && (round <= 8 || round.is_power_of_two()) {
@@ -463,7 +463,7 @@ impl View {
 fn describe(key: &MarchKey, sim: &SimConfig) -> String {
     let l = &key.loop_values;
     format!(
-        "horizon {}, tick {}, {} ticks, N_max {}, stop on escape {}, chunk {CHUNK_SUBSTEPS} steps",
+        "horizon {}, tick {}, {} ticks, N_max {}, stop on escape {}, chunk {CHUNK_WORK} units",
         sim.horizon.t, l.dt_macro, l.horizon_steps, l.n_max, key.stop_on_escape
     )
 }
