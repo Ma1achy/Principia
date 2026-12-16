@@ -226,6 +226,12 @@ pub enum GuiStep {
     InspectorGhostStage3,
     /// The gauge ghost held after step 4, scale: the representative.
     InspectorGhostStage4,
+    /// Pane 2's sphere as the constructor, the point in the upper half.
+    ConstructorUpper,
+    /// The constructor's point at the upper case's mirror place, the triangle flipped.
+    ConstructorLower,
+    /// The constructor's point on the equator, the twin's marker on it.
+    ConstructorEquator,
 }
 
 impl GuiStep {
@@ -275,6 +281,9 @@ impl GuiStep {
             GuiStep::InspectorGhostStage2 => "inspector_ghost_stage2",
             GuiStep::InspectorGhostStage3 => "inspector_ghost_stage3",
             GuiStep::InspectorGhostStage4 => "inspector_ghost_stage4",
+            GuiStep::ConstructorUpper => "constructor_upper",
+            GuiStep::ConstructorLower => "constructor_lower",
+            GuiStep::ConstructorEquator => "constructor_equator",
         }
     }
 }

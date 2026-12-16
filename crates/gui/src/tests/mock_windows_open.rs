@@ -2364,7 +2364,7 @@ fn mock_windows_open_inspector_panes_drawn_by_their_functions() {
             })),
             geometry(&super::mock_windows_drawn::painted(|ui| {
                 let ic = st.ic.expect("pane 1 holds an IC");
-                inspector::draw_pane_2(ui, panes[1], &ic, sphere, None)
+                inspector::draw_pane_2(ui, panes[1], &ic, (sphere, &Default::default()), None)
             })),
             geometry(&super::mock_windows_drawn::painted(|ui| {
                 trajectory::real_space(ui, panes[2], &s, i, &Default::default())
@@ -3189,10 +3189,10 @@ fn mock_windows_open_inspector_ghosts_the_gauge_on_pane_2() {
             .expect("pane 2 placed")
             .rect;
         let bodies = geometry(&super::mock_windows_drawn::painted(|ui| {
-            inspector::draw_pane_2(ui, pane, &ic, false, None)
+            inspector::draw_pane_2(ui, pane, &ic, (false, &Default::default()), None)
         }));
         let want: Vec<String> = geometry(&super::mock_windows_drawn::painted(|ui| {
-            inspector::draw_pane_2(ui, pane, &ic, false, Some((2, 0.0)))
+            inspector::draw_pane_2(ui, pane, &ic, (false, &Default::default()), Some((2, 0.0)))
         }))
         .into_iter()
         .filter(|g| !bodies.contains(g))
@@ -5419,7 +5419,7 @@ mod pane_2 {
 
     fn pane_2_circles(ic: &PlainIc) -> Vec<(egui::Pos2, f32)> {
         let shapes = super::super::mock_windows_drawn::painted(|ui| {
-            inspector::draw_pane_2(ui, rect(), ic, false, None)
+            inspector::draw_pane_2(ui, rect(), ic, (false, &Default::default()), None)
         });
         shapes
             .iter()
@@ -5572,7 +5572,7 @@ mod pane_2 {
         let ic = the_ic();
         let draw = |ic: &PlainIc, sphere: bool| {
             super::super::mock_windows_drawn::painted(|ui| {
-                inspector::draw_pane_2(ui, rect(), ic, sphere, None)
+                inspector::draw_pane_2(ui, rect(), ic, (sphere, &Default::default()), None)
             })
         };
         let words = texts_of(&draw(&ic, false));

@@ -111,13 +111,44 @@ pub enum InspectorCase {
     Pane2Sphere,
     /// `inspector_ghost_stage1` to `4`: the gauge ghost held after step 1 to 4 (translate, boost, rotate, scale).
     GhostStage(usize),
+    /// `constructor_upper`, `constructor_lower` and `constructor_equator`: pane 2's sphere as the constructor, the IC's
+    /// shape set to an upper-half point, its mirror place `(θ, π − φ)` in the lower half, and the equator, as a drag of
+    /// the point sets it.
+    Constructor(Hemisphere),
+}
+
+/// Where a constructor case puts the point.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hemisphere {
+    /// `(θ, φ) = (115°, 46°)`.
+    Upper,
+    /// `(115°, 134°)`: the upper case's mirror place, the triangle flipped.
+    Lower,
+    /// `(115°, 90°)`: collinear, the marker on the point.
+    Equator,
+}
+
+impl Hemisphere {
+    /// The case's `(θ, φ)`, in radians.
+    pub fn angles(self) -> (f64, f64) {
+        let phi = match self {
+            Self::Upper => 0.8,
+            Self::Lower => std::f64::consts::PI - 0.8,
+            Self::Equator => std::f64::consts::FRAC_PI_2,
+        };
+        (2.0, phi)
+    }
 }
 
 impl InspectorCase {
     /// The scale of the bodies' positions the case draws at.
     pub fn scale(self) -> f64 {
         match self {
-            Self::Pane1 | Self::Pane2Bodies | Self::Pane2Sphere | Self::GhostStage(_) => 1.0,
+            Self::Pane1
+            | Self::Pane2Bodies
+            | Self::Pane2Sphere
+            | Self::GhostStage(_)
+            | Self::Constructor(_) => 1.0,
             Self::FitLarge => 1e4,
             Self::FitSmall => 1e-4,
         }
@@ -146,7 +177,10 @@ pub fn inspector_case<S: crate::side::EngineSide>(
         // four handles: translated, boosted, turned and scaled.
         if matches!(
             case,
-            InspectorCase::Pane2Bodies | InspectorCase::Pane2Sphere | InspectorCase::GhostStage(_)
+            InspectorCase::Pane2Bodies
+                | InspectorCase::Pane2Sphere
+                | InspectorCase::GhostStage(_)
+                | InspectorCase::Constructor(_)
         ) {
             ic.translate([0.6, -0.4]);
             ic.boost([0.25, 0.15]);
@@ -160,6 +194,18 @@ pub fn inspector_case<S: crate::side::EngineSide>(
             }
             for v in &mut ic.v {
                 v[1] = -v[1];
+            }
+            inspector.sphere = true;
+        }
+        if let InspectorCase::Constructor(place) = case {
+            let (theta, phi) = place.angles();
+            let n = engine::inspector::constructor::n_at(theta, phi);
+            let c = &mut inspector.constructor;
+            let along = c.frame.of(ic);
+            if let Some(next) = c.frame.place(ic, n, along) {
+                c.before = Some(*ic);
+                c.along = along;
+                *ic = next;
             }
             inspector.sphere = true;
         }
@@ -271,7 +317,7 @@ pub const LOCK_AT: (f32, f32) = (0.35, 0.6);
 
 /// The steps by name: the closed list (RQ-253), with the keyboard's keys (TASK-M6-25), the Manifold view's
 /// (TASK-M6-26), the hover, Alt+1 and Space (TASK-M6-27), and R-451 B8's compass cases (TASK-M6-33).
-pub const STEPS: [(&str, Step); 45] = [
+pub const STEPS: [(&str, Step); 48] = [
     ("f3", Step::F3),
     ("raise_warning", Step::RaiseWarning),
     ("raise_error", Step::RaiseError),
@@ -346,6 +392,18 @@ pub const STEPS: [(&str, Step); 45] = [
     (
         "inspector_ghost_stage4",
         Step::Inspector(InspectorCase::GhostStage(4)),
+    ),
+    (
+        "constructor_upper",
+        Step::Inspector(InspectorCase::Constructor(Hemisphere::Upper)),
+    ),
+    (
+        "constructor_lower",
+        Step::Inspector(InspectorCase::Constructor(Hemisphere::Lower)),
+    ),
+    (
+        "constructor_equator",
+        Step::Inspector(InspectorCase::Constructor(Hemisphere::Equator)),
     ),
 ];
 
