@@ -736,7 +736,7 @@ fn play<S: crate::side::EngineSide>(
 /// mock's. Your shaders are `shaders`, read by the time it is rendered.
 #[allow(clippy::too_many_arguments)]
 pub fn shoot_real(
-    side: crate::side::RealSide,
+    mut side: crate::side::RealSide,
     canvas: &dyn Canvas,
     screen: &str,
     shaders: crate::shaders::Shaders,
@@ -746,6 +746,7 @@ pub fn shoot_real(
     quad_n: usize,
     steps: &[Step],
 ) -> Result<Shot, String> {
+    side.hold_clock();
     let mut app = crate::app::App::new(side, FORMAT).with_shaders(shaders);
     app.windows.run.quad_n = quad_n;
     if let Some(check) = check {

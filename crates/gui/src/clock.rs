@@ -89,3 +89,60 @@ impl Clock {
         self.t = None;
     }
 }
+
+/// How often the wall clock asks for a frame while playing.
+pub const WALL_HZ: f64 = 60.0;
+
+/// The real engine's time source: the wall clock's seconds since its first tick, so playing at speed 1 moves the
+/// playhead one unit of `t` a second. Held, it never moves, as capture mode runs it.
+#[derive(Debug)]
+pub struct WallClock {
+    start: Option<time::Instant>,
+    now: f64,
+    held: bool,
+}
+
+impl WallClock {
+    /// A clock that reads the wall clock at every tick.
+    pub fn running() -> Self {
+        Self {
+            start: None,
+            now: 0.0,
+            held: false,
+        }
+    }
+
+    /// A clock held at 0.
+    pub fn held() -> Self {
+        Self {
+            held: true,
+            ..Self::running()
+        }
+    }
+}
+
+impl TimeSource for WallClock {
+    fn tick(&mut self) {
+        if !self.held {
+            self.now = self
+                .start
+                .get_or_insert_with(time::Instant::now)
+                .elapsed()
+                .as_secs_f64();
+        }
+    }
+
+    fn now(&self) -> f64 {
+        self.now
+    }
+
+    fn rate_hz(&self) -> f64 {
+        WALL_HZ
+    }
+
+    /// `None` even held: what turns reads the frame's own time, which capture mode already steps by a fixed amount, so
+    /// holding this clock changes no capture but the playhead's.
+    fn held_seconds(&self) -> Option<f64> {
+        None
+    }
+}

@@ -188,7 +188,10 @@ computed axes. Every chart is a registered map. Each piece lands with its contro
   conversion's other clauses built by TASK-M2-93 (TASK-M2-109)
 - Manifold view panel: Chart, Navigate, depth readout, Slice centre, Tilt, and the figure's axis labels (TASK-M8-06)
 - Lock, compass and time controls: the reticle, the pin, the nav cube and the scrubber (08_lock.png, 01_main.png)
-  (TASK-M8-07)
+  (TASK-M8-07). Built, and checked on the real engine: K and lock here, the reticle at the pixel, the badge's centre
+  on pin, unlock and open in Inspector, the compass's pin, its Tilt and Slice modes and drags, step and scrub as one
+  entry each, Play on the wall clock, a lock that recomputes nothing, and "refining · N%" read from the engine side;
+  not built: the scrub's re-integration and the fraction it reports (TASK-M8-90)
 - Chart builder window: axis kinds, presets, domain preview, quick render, Apply (03_chartbuilder.png) (TASK-M8-18)
 - The shape sphere past [0,1]² as the whole sphere: no hemisphere mode, and the area statistics over the whole
   sphere (TASK-M8-44)

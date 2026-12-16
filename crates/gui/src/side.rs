@@ -15,7 +15,7 @@ use engine::contract::log::{Severity, Source};
 use engine::contract::profile::Trace;
 use engine::contract::render_state::RenderState;
 use engine::contract::sample::Sample;
-use engine::contract::sim_config::{Latent, Plane, SimConfig};
+use engine::contract::sim_config::{Latent, Lock, Plane, SimConfig};
 use engine::contract::snapshot::Snapshot;
 use engine::contract::store::StateStore;
 use engine::field::Field;
@@ -29,7 +29,7 @@ use engine::quadtree::planner::{self, JobId, QuadSource, Settings, StandIn};
 use engine::quadtree::state::{Facts, QuadState};
 use engine::quadtree::{Quad, QuadAddress, ViewMap};
 
-use crate::clock::TimeSource;
+use crate::clock::{TimeSource, WallClock};
 use crate::layout::{Layout, Placement};
 
 /// What the app needs from the engine side.
@@ -95,6 +95,13 @@ pub trait EngineSide {
 
     /// The time source the app's clock reads; `None` holds the clock.
     fn time_source(&mut self) -> Option<&mut dyn TimeSource>;
+
+    /// While a scrub back re-integrates, how far it has come, `0` to `1`: Time reads it as "refining · N%". The plan
+    /// is unclear here (what the fraction counts); chose none on every side, because no side re-integrates on a scrub
+    /// yet.
+    fn refining(&self) -> Option<f64> {
+        None
+    }
 
     /// The region of the figure `view = [s₀, t₀, s₁, t₁]` as the engine measures it: clipped to the quad the figure
     /// draws; none where the side draws no quad, or the view leaves nothing of it.
@@ -601,6 +608,12 @@ pub struct RealSide {
     refined_for: Option<(u64, usize, [f64; 4], [f64; 2])>,
     /// The rectangle of the plane the view covered at the last frame, for the refinement's next level.
     covered: [f64; 4],
+    /// The wall clock Time's clock reads while playing.
+    clock: WallClock,
+    /// The last IC [`EngineSide::compute_ic`] marched, the sim key it marched under and its trace, and how many marches
+    /// it has run.
+    pinned: Option<(SimConfig, Latent, engine::hover::Trace)>,
+    ic_marches: u64,
 }
 
 impl RealSide {
@@ -638,6 +651,9 @@ impl RealSide {
             halted: false,
             restart: false,
             held: false,
+            clock: WallClock::running(),
+            pinned: None,
+            ic_marches: 0,
             failure: None,
             hover: crate::real::hover::HoverTracer::new(false),
             span: [0.0, 0.0, 1.0, 1.0],
@@ -696,6 +712,9 @@ impl RealSide {
             halted: false,
             restart: false,
             held: false,
+            clock: WallClock::running(),
+            pinned: None,
+            ic_marches: 0,
             failure: None,
             hover: crate::real::hover::HoverTracer::new(false),
             span: [0.0, 0.0, 1.0, 1.0],
@@ -755,6 +774,16 @@ impl RealSide {
         self
     }
 
+    /// How many marches [`EngineSide::compute_ic`] has run.
+    pub fn ic_marches(&self) -> u64 {
+        self.ic_marches
+    }
+
+    /// Holds the clock Time reads, so playing moves no playhead: capture mode's, so every capture is the same.
+    pub fn hold_clock(&mut self) {
+        self.clock = WallClock::held();
+    }
+
     /// The side drawing quads of hash colour after counted delays instead of the field: the planner, the queue and
     /// the compositor shown without the march.
     pub fn standing_in(mut self) -> Self {
@@ -812,8 +841,16 @@ impl RealSide {
 
     /// The sim key the quads are computed under for the view `sim`: the anchor kept while `sim` is a pan and a zoom of
     /// it, else `sim` itself, anchoring new quads. Don't key the quads on the view: a pan would recompute samples that
-    /// did not change.
+    /// did not change. The anchor holds no lock: the field reads nothing of it (`engine::lock::kernel_chart`), so don't
+    /// key the quads on it, or a lock and an unlock would recompute the whole picture they leave where it is.
     fn anchored(&mut self, sim: &SimConfig, reanchor: bool) -> SimConfig {
+        let sim = &SimConfig {
+            lock: Lock {
+                locked: false,
+                z_locked: [0.0; 8],
+            },
+            ..sim.clone()
+        };
         let kept = self.anchor.as_ref().filter(|a| {
             !reanchor
                 && SimConfig {
@@ -1687,7 +1724,7 @@ impl EngineSide for RealSide {
     }
 
     fn time_source(&mut self) -> Option<&mut dyn TimeSource> {
-        None
+        Some(&mut self.clock)
     }
 
     fn trace(&self) -> Option<&Trace> {
@@ -1763,13 +1800,23 @@ impl EngineSide for RealSide {
     }
 
     /// The pinned IC marched as a one-texel field under the sim key as it stands and read at the playhead, as the hover's
-    /// sample is. It blocks for the two marches (a pin or a changed input is rare, not per frame); none where the key or
-    /// the decode is refused.
+    /// sample is. It blocks for the two marches, so the trace is kept: the same IC under the same key is read again at
+    /// the playhead with no march. Don't march again when only the playhead moved: playing moves it every frame.
+    /// None where the key or the decode is refused.
     fn compute_ic(&mut self, ic: &Latent, at: [f64; 2]) -> Option<Sample> {
-        let sim = self.store.sim();
-        let trace = engine::hover::trace_ic(sim, *ic, &|| false).ok()?;
+        let sim = self.store.sim().clone();
+        let held = self
+            .pinned
+            .as_ref()
+            .is_some_and(|(key, z, _)| *key == sim && z == ic);
+        if !held {
+            self.ic_marches += 1;
+            let trace = engine::hover::trace_ic(&sim, *ic, &|| false).ok()?;
+            self.pinned = Some((sim.clone(), *ic, trace));
+        }
+        let (_, _, trace) = self.pinned.as_ref()?;
         Some(engine::hover::sample::of(
-            &trace,
+            trace,
             at,
             self.store.render().playhead.t,
             sim.horizon.t,

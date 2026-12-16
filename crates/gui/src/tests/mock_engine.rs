@@ -310,19 +310,42 @@ fn mock_engine_clock_frames() {
     );
 }
 
-/// The mock side has the tick; the real side has none, so its clock holds.
+/// The mock side has the tick and the real side the wall clock, so Play moves the playhead on both, through
+/// no-history edits; held, as capture mode holds it, the real side's clock moves nothing.
 #[test]
-fn mock_engine_only_the_mock_has_a_time_source() {
+fn mock_engine_both_sides_have_a_time_source() {
     let mut app = mock_app();
     assert!(app.side().time_source().is_some());
-    let mut real = super::support::real_app();
-    assert!(real.side().time_source().is_none());
-    real.view.transport.playing = true;
-    let mut headless = headless();
-    for _ in 0..3 {
-        let _ = headless.frame(&mut real, Vec::new());
-    }
-    assert_eq!(real.snapshot().render.playhead.t, 0.0);
+    let played = |hold: bool| {
+        let (sim, render) = crate::real::capture_view();
+        let mut real = crate::app::App::new(
+            crate::side::RealSide::new(sim, render),
+            crate::capture::FORMAT,
+        );
+        if hold {
+            real.side().hold_clock();
+        }
+        assert!(real.side().time_source().is_some());
+        real.view.transport.playing = true;
+        let depth = real.snapshot().history.undo_depth;
+        let mut headless = headless();
+        for _ in 0..4 {
+            let _ = headless.frame(&mut real, Vec::new());
+            std::thread::sleep(std::time::Duration::from_millis(30));
+        }
+        let snapshot = real.snapshot();
+        assert_eq!(
+            snapshot.history.undo_depth, depth,
+            "playing enters no history"
+        );
+        snapshot.render.playhead.t
+    };
+    let t = played(false);
+    assert!(t > 0.0, "the real side's playhead moved: {t}");
+    rejects("the real side's clock held", || {
+        let t = played(true);
+        assert!(t > 0.0, "the real side's playhead moved: {t}");
+    });
 }
 
 /// The repaint delay egui was asked for in `output`.
