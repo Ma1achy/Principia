@@ -1,7 +1,8 @@
 //! The quad cache: computed quads kept by `(sim key, quad address, N, source)`, so a quad already computed is drawn at once
 //! and an earlier key (an undone edit, a resolution switched back) shows its quad without a pass.
 //!
-//! **The key** is the anchor's sim key with its window reset, the quad's address and the texel resolution. The window is
+//! **The key** is the anchor's sim key with its window reset, the quad's address, the texel resolution and the landing
+//! its records stand at. The window is
 //! the address's own rectangle ([`Quad::sim`] sets it) and an anchor carries whichever one its view had, so it is
 //! reset: two anchors that differ only there compute the same quad and share its entry. The free-fall plane's window
 //! is its `(ξ, η)` rectangle ([`super::holds_window`]), what the quad is a cell of, so there it stays in the key. Every
@@ -52,6 +53,10 @@ pub struct QuadKey {
     /// Which supersampling copy (`engine::field::ensemble`): 0 the texels' centres, `k` the centres moved by Halton
     /// point `k`. Each copy is its own entry and `E` is in no key, so a larger `E` computes only the copies it adds.
     pub copy: u32,
+    /// The landing the records stand at (the playhead's, [`super::playhead_landing`]), `None` for the horizon's own
+    /// top. Each landing is its own entry, so a scrub back to a landing already marched draws it with no pass. Don't
+    /// key the horizon as `Some(top)`: the same quad would be two entries and a scrub to the end would march it again.
+    pub landing: Option<u32>,
 }
 
 /// What computes a quad.
@@ -97,7 +102,13 @@ impl QuadKey {
             n: quad.n,
             source,
             copy,
+            landing: None,
         }
+    }
+
+    /// This key with its records at `landing` (`None`: the horizon's).
+    pub fn at_landing(self, landing: Option<u32>) -> Self {
+        Self { landing, ..self }
     }
 }
 
@@ -167,6 +178,8 @@ pub enum Fault {
     IgnoreN,
     /// A lookup ignores the copy.
     IgnoreCopy,
+    /// A lookup ignores the landing.
+    IgnoreLanding,
     /// A lookup ignores the GPU's driver.
     IgnoreDriver,
     /// A body is stored whole or not.
@@ -245,6 +258,7 @@ impl QuadCache {
                 && (self.fault(Fault::IgnoreAddress) || entry.key.address == key.address)
                 && (self.fault(Fault::IgnoreN) || entry.key.n == key.n)
                 && (self.fault(Fault::IgnoreCopy) || entry.key.copy == key.copy)
+                && (self.fault(Fault::IgnoreLanding) || entry.key.landing == key.landing)
                 && if self.fault(Fault::IgnoreDriver) {
                     without_driver(&entry.key.source) == without_driver(&key.source)
                 } else {

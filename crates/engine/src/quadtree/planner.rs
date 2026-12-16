@@ -50,6 +50,12 @@ impl Request {
     pub fn copy(&self) -> u32 {
         self.key.copy
     }
+
+    /// The landing the source marches to ([`QuadKey::landing`]), `None` the horizon's own top. A source that ignores
+    /// it delivers the horizon's records under an earlier landing's key.
+    pub fn landing(&self) -> Option<u32> {
+        self.key.landing
+    }
 }
 
 /// One finished job.
@@ -125,6 +131,8 @@ pub struct Settings {
     pub source: Source,
     /// `E`, the supersampling copies asked for beside each quad's copy 0 ([`Request::copy`]).
     pub copies: u32,
+    /// The landing the quads are asked for at, the playhead's ([`super::playhead_landing`]); `None` the horizon's.
+    pub landing: Option<u32>,
 }
 
 impl Default for Settings {
@@ -144,6 +152,7 @@ impl Default for Settings {
             max_drop: 2,
             source: Source::cpu(),
             copies: 0,
+            landing: None,
         }
     }
 }
@@ -242,7 +251,7 @@ pub struct Now<'a> {
 /// The plan for `camera`: `wanted` are the cells the view needs, `cache` what is held, `in_flight` the jobs a source
 /// holds with the key each computes, `failed` the keys not to ask for again.
 ///
-/// A job whose key no wanted quad has is cancelled. Of the rest, up to [`Settings::in_flight`] less those kept, and
+/// A job whose key no wanted quad has, at its landing or a later one, is cancelled. Of the rest, up to [`Settings::in_flight`] less those kept, and
 /// [`Settings::budget`], the highest priority quads not held, not in flight and not failed are submitted. A quad whose
 /// ancestor stands in for it (the periphery's drop) is asked for as that ancestor, once.
 pub fn plan(settings: &Settings, anchor: &SimConfig, n: usize, now: &Now) -> Plan {
@@ -257,7 +266,7 @@ pub fn plan(settings: &Settings, anchor: &SimConfig, n: usize, now: &Now) -> Pla
         let quad = Quad { address, n };
         (
             quad,
-            QuadKey::of_copy(anchor, &quad, settings.source.clone(), copy),
+            QuadKey::of_copy(anchor, &quad, settings.source.clone(), copy).at_landing(settings.landing),
         )
     };
     let mut ranked: Vec<(f64, f64, f64, &Wanted)> = wanted
@@ -301,7 +310,7 @@ pub fn plan(settings: &Settings, anchor: &SimConfig, n: usize, now: &Now) -> Pla
     };
     let mut kept = 0;
     for (job, key) in in_flight {
-        if asked.iter().any(|(_, k)| k == key) {
+        if asked.iter().any(|(_, k)| k == key || on_the_way(key, k)) {
             kept += 1;
         } else {
             plan.cancel.push(*job);
@@ -319,6 +328,20 @@ pub fn plan(settings: &Settings, anchor: &SimConfig, n: usize, now: &Now) -> Pla
         plan.submit.push(Request { quad, sim, key });
     }
     plan
+}
+
+/// Whether the job of `job` marches toward the key `asked` wants: the same quad and copy at an earlier landing. Its
+/// records are a picture nearer the playhead than one further back, so while the playhead plays forward it is kept and
+/// finished; a job past the landing asked for (a scrub back) is not, since every landing is marched from 0 and nothing
+/// of it is on the way back. Don't cancel a job only because the playhead moved on: playing moves it every few frames,
+/// faster than a quad marches, and no quad would ever arrive.
+fn on_the_way(job: &QuadKey, asked: &QuadKey) -> bool {
+    let earlier = match (job.landing, asked.landing) {
+        (Some(j), Some(a)) => j < a,
+        (Some(_), None) => true,
+        (None, _) => false,
+    };
+    earlier && *job == asked.clone().at_landing(job.landing)
 }
 
 /// A source with no engine behind it: a quad finishes after `base + hash(address) % spread` polls, counted and not

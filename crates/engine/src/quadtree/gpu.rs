@@ -267,8 +267,22 @@ impl<R: SurveyRun> FieldBackend for SurveyField<R> {
         copy: u32,
         cancel: &Cancel,
     ) -> Result<Option<Stored>, FieldError> {
+        self.stored_at(sim, size, copy, None, cancel)
+    }
+
+    /// Copy `copy` to landing `landing`: each slot is given the marcher's top, so the survey stops every lane there.
+    fn stored_at(
+        &self,
+        sim: &SimConfig,
+        size: [usize; 2],
+        copy: u32,
+        landing: Option<u32>,
+        cancel: &Cancel,
+    ) -> Result<Option<Stored>, FieldError> {
         check_survey(sim)?;
-        let marcher = Marcher::new(sim, size, true)?.at_copy(self.marched_copy(copy));
+        let marcher = Marcher::new(sim, size, true)?
+            .at_copy(self.marched_copy(copy))
+            .at_landing(landing)?;
         let key = uniforms_for(sim)?;
         let n = marcher.len();
         let pool = crate::pool::shared().map_err(|e| FieldError::Pool(e.0))?;

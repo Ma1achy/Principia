@@ -71,9 +71,14 @@ impl Faults {
     }
 }
 
-/// What `request` is marched at: the quad's sim key, its texels across and up, and the copy.
-fn job_of(request: &Request) -> (SimConfig, [usize; 2], u32) {
-    (request.sim.clone(), request.quad.size(), request.copy())
+/// What `request` is marched at: the quad's sim key, its texels across and up, the copy and the landing.
+fn job_of(request: &Request) -> (SimConfig, [usize; 2], u32, Option<u32>) {
+    (
+        request.sim.clone(),
+        request.quad.size(),
+        request.copy(),
+        request.landing(),
+    )
 }
 
 /// Takes at most `budget` deliveries off the front of `done`, all of them under the budget fault.
@@ -105,6 +110,7 @@ mod threaded {
         sim: SimConfig,
         size: [usize; 2],
         copy: u32,
+        landing: Option<u32>,
         cancel: Cancel,
     }
 
@@ -198,7 +204,7 @@ mod threaded {
         fn submit(&mut self, request: &Request) -> JobId {
             let id = JobId(self.next);
             self.next += 1;
-            let (sim, size, copy) = job_of(request);
+            let (sim, size, copy, landing) = job_of(request);
             let cancel = Cancel::new();
             cancel.expect((size[0] * size[1]) as u64);
             let mut st = self.shared.lock();
@@ -208,6 +214,7 @@ mod threaded {
                 sim,
                 size,
                 copy,
+                landing,
                 cancel,
             });
             drop(st);
@@ -292,7 +299,14 @@ mod threaded {
                     st = shared.wake.wait(st).expect("the march's lock");
                 }
             };
-            let result = job_body(backend, &job.sim, job.size, job.copy, &job.cancel);
+            let result = job_body(
+                backend,
+                &job.sim,
+                job.size,
+                job.copy,
+                job.landing,
+                &job.cancel,
+            );
             let mut st = shared.lock();
             // The flag is re-read under the lock: a cancel that came while the job marched has removed it from `live`.
             if !faults.no_guard() && !st.live.contains_key(&job.id) {
@@ -356,7 +370,20 @@ impl Progress {
 
     /// [`Progress::new`] for supersampling copy `copy` ([`Marcher::at_copy`]): every sample at its copy's point.
     pub fn of_copy(sim: &SimConfig, size: [usize; 2], copy: u32) -> Result<Self, FieldError> {
-        let marcher = Marcher::new(sim, size, true)?.at_copy(copy);
+        Self::at_landing(sim, size, copy, None)
+    }
+
+    /// [`Progress::of_copy`] with every sample marched to landing `landing` ([`Marcher::at_landing`]), `None` the
+    /// horizon's.
+    pub fn at_landing(
+        sim: &SimConfig,
+        size: [usize; 2],
+        copy: u32,
+        landing: Option<u32>,
+    ) -> Result<Self, FieldError> {
+        let marcher = Marcher::new(sim, size, true)?
+            .at_copy(copy)
+            .at_landing(landing)?;
         let [w, h] = size;
         let strides = strides();
         let mut seen = vec![false; w * h];
@@ -523,8 +550,8 @@ impl QuadSource for Stepped {
     fn submit(&mut self, request: &Request) -> JobId {
         let id = JobId(self.next);
         self.next += 1;
-        let (sim, size, copy) = job_of(request);
-        match Progress::of_copy(&sim, size, copy) {
+        let (sim, size, copy, landing) = job_of(request);
+        match Progress::at_landing(&sim, size, copy, landing) {
             Ok(progress) => self.jobs.push_back(Marching { id, progress }),
             Err(why) => self.fail(id, why),
         }

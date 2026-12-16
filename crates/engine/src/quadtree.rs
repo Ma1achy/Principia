@@ -210,6 +210,23 @@ pub fn holds_window(id: &crate::contract::sim_config::ChartId) -> bool {
     matches!(id, ChartId::ThirdBody { .. } | ChartId::SuvakovPlane { .. })
 }
 
+/// The landing a quad's records stand at for the playhead `t` under `sim`: the latest landing of the sim key's march
+/// grid at or before `t` (`Δ_sync` apart, [`crate::time_coordinate::index_at_or_before`]), the grid a quad job marches
+/// on; `None` at or past the horizon's own top, and where the sim key has no grid, whose quads are refused at every
+/// landing. A time before 0 is landing 0. The march's own grid, not the Time readout's: a quad keyed on one landing and
+/// marched to another would be drawn as the playhead's and be some other time's.
+pub fn playhead_landing(sim: &SimConfig, t: f64) -> Option<u32> {
+    use crate::time_coordinate::{index_at_or_before, TimeRefused};
+    let key = crate::first_slice::uniforms_for(sim).ok()?;
+    let grid = crate::field::record::Grid::of(&key);
+    let k = match index_at_or_before(f64::from(grid.quantum()), t) {
+        Ok(k) => k,
+        Err(TimeRefused::BeforeStart { .. }) => 0,
+        Err(_) => return None,
+    };
+    (k < u64::from(grid.steps())).then_some(k as u32)
+}
+
 /// The cell `cell`, a window on the unit square, read inside `outer`: `outer`'s centre and half-width at the cell's
 /// corners. The root cell (centre and half `½`) maps to `outer` bit for bit.
 fn within(outer: &Window, cell: &Window) -> Window {
