@@ -13,6 +13,10 @@
 //!   ignored delivers another body.
 //! - **The cache keeps each landing apart.** A quad held at landing 3 is not served for landing 4 or for the horizon.
 //!   Control: a cache whose lookup ignores the landing serves it.
+//! - **The landing grid is the sim key's Δ_sync.** On a horizon of 2 at `Δ_sync = 1/4` (8 landings), `t` = 0.124 and
+//!   0.249 are landing 0, 0.25 is 1, 1 is 4, 1.99 is 7, and 2 is the horizon; a 4 × 4 quad at landing `k` = 0, 3 and 7
+//!   holds the column march's row `k` of that grid, sample for sample. Controls: a rule on the default grid reads 0.249
+//!   as landing 1; the default grid's rows are not the quad's at landing 3.
 //! - **A job on the way is kept, one past the playhead dropped.** With the playhead's landing at 5 and the root quad
 //!   wanted, a job of that quad at landing 3 is kept, one at landing 9 and one at the horizon are cancelled, and the
 //!   quad is asked for at landing 5. Control: the same jobs with the playhead at landing 2 cancel the job at 3.
@@ -34,6 +38,11 @@ const N: usize = 4;
 
 /// The start plane's sim key at horizon `t`: `z₀ = 0`, the first two latent axes.
 fn sim(t: f64) -> SimConfig {
+    sim_on(Horizon::at(t))
+}
+
+/// The start plane's sim key on the clock `horizon`.
+fn sim_on(horizon: Horizon) -> SimConfig {
     let e = |k: usize| core::array::from_fn(|i| if i == k { 1.0f32 } else { 0.0 });
     let quad = SliceQuad {
         chart: Latent {
@@ -45,7 +54,7 @@ fn sim(t: f64) -> SimConfig {
         size: [1, 1],
     };
     SimConfig {
-        horizon: Horizon { t },
+        horizon,
         ..quad.sim_key()
     }
 }
@@ -154,6 +163,76 @@ validation::negative_control!(
     expected = "landing 0's records are not the column's row 0",
     check_landing_rows(&|key, _| at(key, None))
 );
+
+// --- another Δ_sync -------------------------------------------------------------------------------------------------
+
+/// The start plane at horizon 2 on a grid of `Δ_sync = 1/4`.
+fn quarter() -> SimConfig {
+    sim_on(Horizon {
+        t: 2.0,
+        delta_sync: 0.25,
+    })
+}
+
+/// `rule` places the playhead on the quarter grid, and `rows(k)` is the column's row `k` the quad at landing `k` of
+/// that grid is checked against.
+fn check_quarter(
+    rule: &dyn Fn(&SimConfig, f64) -> Option<u32>,
+    rows: &dyn Fn(u32) -> Vec<(Outcome, Vec<u32>, [u32; 4])>,
+) {
+    let key = quarter();
+    for (t, want) in [
+        (0.124, Some(0)),
+        (0.249, Some(0)),
+        (0.25, Some(1)),
+        (1.0, Some(4)),
+        (1.99, Some(7)),
+        (2.0, None),
+    ] {
+        assert_eq!(
+            rule(&key, t),
+            want,
+            "at Δ_sync 1/4 the playhead at {t} is not at landing {want:?}"
+        );
+    }
+    for k in [0, 3, 7] {
+        assert!(
+            of_stored(&at(&key, Some(k))) == rows(k),
+            "at Δ_sync 1/4 landing {k}'s records are not the column's row {k}"
+        );
+    }
+}
+
+#[test]
+fn landing_the_grid_is_the_sim_keys_delta_sync() {
+    check_quarter(&playhead_landing, &|k| column_row(&quarter(), k));
+}
+
+#[cfg(feature = "controls")]
+mod landing_on_the_default_grid {
+    use super::*;
+
+    validation::negative_control!(
+        landing_the_grid_is_the_sim_keys_delta_sync,
+        "a playhead rule on the default grid",
+        expected = "at Δ_sync 1/4 the playhead at 0.249 is not at landing Some(0)",
+        check_quarter(&|_, t| playhead_landing(&sim(2.0), t), &|k| {
+            column_row(&quarter(), k)
+        })
+    );
+}
+
+#[cfg(feature = "controls")]
+mod landing_the_default_grids_rows {
+    use super::*;
+
+    validation::negative_control!(
+        landing_the_grid_is_the_sim_keys_delta_sync,
+        "the default grid's rows",
+        expected = "at Δ_sync 1/4 landing 3's records are not the column's row 3",
+        check_quarter(&playhead_landing, &|k| column_row(&sim(2.0), k))
+    );
+}
 
 // --- the sources --------------------------------------------------------------------------------------------------
 

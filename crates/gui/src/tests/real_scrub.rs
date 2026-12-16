@@ -154,7 +154,7 @@ fn scrub(adapt: impl FnOnce(RealSide) -> RealSide) -> Run {
         background: [0, 0, 0],
     });
     side.engine().set_field(SetField {
-        edit: Edit::Sim(SimField::Horizon(Horizon { t: 8.0 })),
+        edit: Edit::Sim(SimField::Horizon(Horizon::at(8.0))),
         no_history: false,
     });
     side.engine().set_field(playhead_edit(6.0));
@@ -376,7 +376,7 @@ fn panel_scrub(adapt: impl FnOnce(RealSide) -> RealSide) -> Vec<PanelFrame> {
     app.windows.run.stand_in = false;
     let mut h = headless();
     app.set_field(SetField {
-        edit: Edit::Sim(SimField::Horizon(Horizon { t: 2.0 })),
+        edit: Edit::Sim(SimField::Horizon(Horizon::at(2.0))),
         no_history: false,
     });
     frame_texts(&mut h, &mut app);
