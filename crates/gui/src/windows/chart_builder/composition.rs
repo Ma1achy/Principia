@@ -1,12 +1,15 @@
 //! The composition panels (§G7, "Each axis is a primitive, a warp, an extension and what is held"): each axis's warp and
-//! extension, the chart's pair map, and hold `E` and hold `L_z`. Every control is a button that steps through the
+//! extension, the chart's pair map, hold `E` and hold `L_z`, and the chart's dimension: 2D, or 1D along one axis, the
+//! other annotation-only (design § 10.1). Every control is a button that steps through the
 //! options in turn, a click being Enter, so the keyboard reaches all of them; the values are drag values.
 //!
 //! The panels edit a [`Composition`] and nothing else: whether the pair they make is allowed is the authoring layer's
 //! to say, read back through [`line`] under the Domain preview.
 
 use eframe::egui::{Button, DragValue, RichText, Ui};
-use engine::chart_preview::{Composition, Constraints, Extension, PairMap, Refused, Warp};
+use engine::chart_preview::{
+    ChartAxis, Composition, Constraints, Extension, PairMap, Refused, Warp,
+};
 
 use crate::keyboard::scopes::{Adjust, Base, Scope, ScopeId, ScopeTree};
 use crate::windows::Keys;
@@ -25,6 +28,9 @@ pub const HOLDS: [[ScopeId; 2]; 2] = [
     ["cb_hold_e", "cb_hold_e_value"],
     ["cb_hold_lz", "cb_hold_lz_value"],
 ];
+
+/// The chart's dimension: 2D, or 1D along one axis.
+pub const DIMENSION: ScopeId = "cb_dimension";
 
 /// The exponent a power warp starts at.
 const GAMMA: f64 = 2.0;
@@ -61,6 +67,24 @@ pub fn register(tree: &mut ScopeTree, window: ScopeId) {
                 crate::keyboard::scopes::StepKind::Bounded,
             ),
         );
+    }
+    tree.register(Some(SECTION), Scope::control(DIMENSION, "dimension"));
+}
+
+/// The dimension's name: `annotation` is the axis that is annotation-only, so a 1D chart is named by the other.
+pub fn dimension_name(annotation: Option<ChartAxis>) -> &'static str {
+    match annotation {
+        None => "2D",
+        Some(ChartAxis::Vertical) => "1D along horizontal",
+        Some(ChartAxis::Horizontal) => "1D along vertical",
+    }
+}
+
+fn next_dimension(annotation: Option<ChartAxis>) -> Option<ChartAxis> {
+    match annotation {
+        None => Some(ChartAxis::Vertical),
+        Some(ChartAxis::Vertical) => Some(ChartAxis::Horizontal),
+        Some(ChartAxis::Horizontal) => None,
     }
 }
 
@@ -157,6 +181,10 @@ pub fn activate(id: &str, composition: &mut Composition) -> bool {
     }
     if id == PAIR_MAP {
         composition.pair_map = next_pair_map(composition.pair_map);
+        return true;
+    }
+    if id == DIMENSION {
+        composition.annotation = next_dimension(composition.annotation);
         return true;
     }
     for (h, ids) in HOLDS.iter().enumerate() {
@@ -275,6 +303,14 @@ pub fn show(
                     keys.place(ids[1], &drag);
                 });
             }
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("dimension").weak());
+                let button = ui.add(Button::new(dimension_name(composition.annotation)));
+                if button.clicked() {
+                    clicked.push(DIMENSION);
+                }
+                keys.place(DIMENSION, &button);
+            });
         })
         .response;
     keys.place_rect(ui, SECTION, response.rect);

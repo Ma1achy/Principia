@@ -424,6 +424,7 @@ fn mock_windows_remembered_composition_panels_a_saved_composed_chart_reopens_bit
             hold_e: Some(-0.7123456789012345),
             hold_lz: None,
         },
+        annotation: Some(engine::chart_preview::ChartAxis::Horizontal),
     };
     let mut first = gui(&path);
     first.windows.chart.composition = composed.clone();

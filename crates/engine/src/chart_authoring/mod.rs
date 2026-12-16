@@ -19,6 +19,7 @@ pub mod lowering;
 pub mod mass_ratio;
 pub mod mikkola_hietarinta;
 pub mod native;
+pub mod one_d;
 pub mod presets;
 pub mod region_d;
 pub mod registry;

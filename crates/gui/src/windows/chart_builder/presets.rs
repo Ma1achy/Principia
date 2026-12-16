@@ -232,6 +232,11 @@ fn composition_json(c: &chart_preview::Composition) -> Value {
         "extensions": [extension(&c.extensions[0]), extension(&c.extensions[1])],
         "pair_map": pair_map,
         "hold_e": c.constraints.hold_e, "hold_lz": c.constraints.hold_lz,
+        "annotation": match c.annotation {
+            None => json!(null),
+            Some(chart_preview::ChartAxis::Horizontal) => json!("horizontal"),
+            Some(chart_preview::ChartAxis::Vertical) => json!("vertical"),
+        },
     })
 }
 
@@ -283,6 +288,14 @@ fn composition_from_json(value: &Value) -> Option<chart_preview::Composition> {
         constraints: Constraints {
             hold_e: held("hold_e")?,
             hold_lz: held("hold_lz")?,
+        },
+        annotation: match value.get("annotation")? {
+            Value::Null => None,
+            v => Some(match v.as_str()? {
+                "horizontal" => chart_preview::ChartAxis::Horizontal,
+                "vertical" => chart_preview::ChartAxis::Vertical,
+                _ => return None,
+            }),
         },
     })
 }

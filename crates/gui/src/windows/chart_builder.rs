@@ -1,7 +1,7 @@
 //! The Chart builder (render_gui_spec §G7; GUI_DESIGN_NOTES § "03 Chart builder"; 03_chartbuilder.png): the presets,
 //! saved pairs of axes with their home values ([`presets`]); each axis's kind, a latent direction, a physical quantity or
 //! a Burrau dimension ([`axes`]); the domain preview from the chart's own `validate` ([`domain_preview`]); a quick
-//! render of the draft chart ([`quick_render`]); and the footer, the check `q₁ · q₂ = 0`, the hidden directions and
+//! render of the draft chart ([`quick_render`]), drawn for a 1D chart as a strip and a line ([`strip`]); and the footer, the check `q₁ · q₂ = 0`, the hidden directions and
 //! the residual, with Revert and Apply ([`footer`]).
 //!
 //! The window edits a draft seeded from the chart when it opens. Apply sends one `SetField` on the basis, each axis
@@ -24,6 +24,7 @@ pub mod domain_preview;
 pub mod footer;
 pub mod presets;
 pub mod quick_render;
+pub mod strip;
 
 pub use axes::{unit, AxisDraft, Kind, AXIS_IDS, COMPONENT_RANGE, KINDS};
 pub use presets::{builtin, Home, Preset};
@@ -426,7 +427,14 @@ pub fn show(
     let around = draft.around();
     draft.domain.update(&engine, around);
     draft.note_warning();
-    let size = quick_render::size(view.viewport);
+    let one_d = draft.domain.built.as_ref().ok().and_then(|b| {
+        let swept = match b.annotation()? {
+            chart_preview::ChartAxis::Horizontal => chart_preview::ChartAxis::Vertical,
+            chart_preview::ChartAxis::Vertical => chart_preview::ChartAxis::Horizontal,
+        };
+        Some((swept, quick_render::strip_size(b)?))
+    });
+    let size = one_d.map_or_else(|| quick_render::size(view.viewport), |(_, s)| s);
     draft.quick.update(ui.ctx(), &engine, around, size);
     ui.label(RichText::new("Domain").strong());
     let side = ((ui.available_width() - ui.spacing().item_spacing.x) / 2.0).max(16.0);
@@ -437,17 +445,24 @@ pub fn show(
     let left = Rect::from_min_size(row.min, vec2(side, side));
     // The domain is the chart's own square; the quick render is the viewport's aspect, fitted in a cell the same size.
     let cell = Rect::from_min_size(pos2(row.max.x - side, row.min.y), vec2(side, side));
-    let right = crate::stain::preview::fit(cell, view.viewport);
+    let right = match one_d {
+        Some(_) => cell,
+        None => crate::stain::preview::fit(cell, view.viewport),
+    };
     domain_preview::show(ui, left, &draft.domain);
-    ui.painter()
-        .rect_filled(right, 0.0, ui.visuals().extreme_bg_color);
-    if let Some(texture) = draft.quick.texture() {
-        ui.painter().image(
-            texture.id(),
-            right,
-            Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
-            egui::Color32::WHITE,
-        );
+    if let Some((swept, _)) = one_d {
+        strip::show(ui, right, swept, draft.quick.texture(), draft.quick.cells());
+    } else {
+        ui.painter()
+            .rect_filled(right, 0.0, ui.visuals().extreme_bg_color);
+        if let Some(texture) = draft.quick.texture() {
+            ui.painter().image(
+                texture.id(),
+                right,
+                Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+                egui::Color32::WHITE,
+            );
+        }
     }
     draft.previews = Some([left, right]);
     let boundary = draft.domain.boundary().unwrap_or_else(|| "—".to_owned());
@@ -458,7 +473,15 @@ pub fn show(
     ui.add(
         egui::Label::new(RichText::new(composition::line(&draft.domain.why)).monospace()).wrap(),
     );
-    ui.label(RichText::new(quick_render::label()).monospace().weak());
+    let under = match one_d {
+        Some(_) => quick_render::strip_label(),
+        None => quick_render::label(),
+    };
+    ui.label(RichText::new(under).monospace().weak());
+    if let Some(Ok(f)) = draft.domain.built.as_ref().ok().map(|b| b.family()) {
+        let text = format!("{}  {} + {}", f.label, f.swept, f.frozen);
+        ui.label(RichText::new(text).monospace().weak());
+    }
     if let Err(why) = &draft.domain.built {
         if !why.is_empty() {
             note(ui, why);

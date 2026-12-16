@@ -49,6 +49,7 @@ mod tests {
     mod about;
     mod builtins_as_yours;
     mod canvas_gestures_mock;
+    mod chart_builder_one_d;
     mod cli;
     mod code_views;
     mod compass_cross_section;

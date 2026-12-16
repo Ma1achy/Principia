@@ -75,6 +75,7 @@ mod node_needs;
 mod node_registry;
 mod numerical_branch_seam;
 mod occupant_with_values;
+mod one_d_chart;
 mod outcome_palette_source;
 mod outside_sources;
 mod path_object;

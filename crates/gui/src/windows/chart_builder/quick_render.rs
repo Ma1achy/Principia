@@ -22,6 +22,16 @@ pub fn label() -> String {
     format!("quick render {SIDE} × {SIDE} · t {HORIZON}")
 }
 
+/// The label under a 1D chart's strip and line.
+pub fn strip_label() -> String {
+    format!("strip {SIDE} · t {HORIZON} · line {}", super::strip::FIELD)
+}
+
+/// The grid of a 1D chart's strip, [`MARCHED_SIDE`] samples along its swept axis; `None` for a 2D chart.
+pub fn strip_size(chart: &chart_preview::Built) -> Option<[usize; 2]> {
+    chart.strip_size(MARCHED_SIDE)
+}
+
 /// The render's size at the view's aspect: the long side [`MARCHED_SIDE`], the short side the same ratio.
 pub fn size(viewport: Vec2) -> [usize; 2] {
     if !(viewport.x > 0.0 && viewport.y > 0.0) {
@@ -81,6 +91,8 @@ pub struct Job {
     /// Set to stop the thread of a render nobody waits for.
     stop: Arc<AtomicBool>,
     texture: Option<TextureHandle>,
+    /// The finished render's cells.
+    cells: Option<Vec<Option<Outcome>>>,
     /// Why the render is blank, where the chart is refused or the march is.
     pub refused: Option<String>,
 }
@@ -118,6 +130,7 @@ impl Job {
             self.stop = Arc::new(AtomicBool::new(false));
             self.slot = Slot::default();
             self.texture = None;
+            self.cells = None;
             self.refused = None;
             let (slot, draft, ctx) = (self.slot.clone(), draft.clone(), ctx.clone());
             let stop = self.stop.clone();
@@ -140,6 +153,7 @@ impl Job {
                     image(&cells, size),
                     TextureOptions::NEAREST,
                 ));
+                self.cells = Some(cells);
             }
             Some(Err(why)) => self.refused = Some(why),
             None => {}
@@ -149,6 +163,16 @@ impl Job {
     /// The finished render.
     pub fn texture(&self) -> Option<&TextureHandle> {
         self.texture.as_ref()
+    }
+
+    /// Whether a render was asked for and has neither finished nor been refused.
+    pub fn pending(&self) -> bool {
+        self.key.is_some() && self.cells.is_none() && self.refused.is_none()
+    }
+
+    /// The finished render's cells, row by row from the bottom.
+    pub fn cells(&self) -> Option<&[Option<Outcome>]> {
+        self.cells.as_deref()
     }
 }
 

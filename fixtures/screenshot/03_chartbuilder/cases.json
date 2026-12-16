@@ -93,6 +93,81 @@
         ]
       },
       "artboard": "docs/gui/design/03_chartbuilder.png"
+    },
+    {
+      "name": "one_d",
+      "surface": {
+        "kind": "gui",
+        "screen": "01_main",
+        "steps": [
+          "tab",
+          "enter",
+          "arrow_right",
+          "arrow_right",
+          "enter",
+          "arrow_down",
+          "arrow_down",
+          "arrow_down",
+          "arrow_down",
+          "arrow_down",
+          "enter",
+          "tab",
+          "tab",
+          "tab",
+          "arrow_down",
+          "arrow_down",
+          "arrow_down",
+          "arrow_down",
+          "arrow_down",
+          "arrow_down",
+          "arrow_down",
+          "arrow_down",
+          "arrow_down",
+          "arrow_down",
+          "arrow_down",
+          "enter",
+          "tab"
+        ]
+      },
+      "artboard": "docs/gui/design/03_chartbuilder.png"
+    },
+    {
+      "name": "one_d_vertical",
+      "surface": {
+        "kind": "gui",
+        "screen": "01_main",
+        "steps": [
+          "tab",
+          "enter",
+          "arrow_right",
+          "arrow_right",
+          "enter",
+          "arrow_down",
+          "arrow_down",
+          "arrow_down",
+          "arrow_down",
+          "arrow_down",
+          "enter",
+          "tab",
+          "tab",
+          "tab",
+          "arrow_down",
+          "arrow_down",
+          "arrow_down",
+          "arrow_down",
+          "arrow_down",
+          "arrow_down",
+          "arrow_down",
+          "arrow_down",
+          "arrow_down",
+          "arrow_down",
+          "arrow_down",
+          "enter",
+          "enter",
+          "tab"
+        ]
+      },
+      "artboard": "docs/gui/design/03_chartbuilder.png"
     }
   ]
 }
