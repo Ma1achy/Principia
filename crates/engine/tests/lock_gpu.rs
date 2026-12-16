@@ -47,7 +47,7 @@ fn sim(plane: Plane, lock: Lock) -> SimConfig {
         links: Links::defaults(),
         integrator: Integrator::default(),
         kernel_variant: KernelVariant::Physics,
-        horizon: Horizon { t: 100.0 },
+        horizon: Horizon::at(100.0),
         collision: Collision::default(),
         escape: Default::default(),
         quality: Quality {},

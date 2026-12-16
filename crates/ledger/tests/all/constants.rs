@@ -654,7 +654,6 @@ fn check_list_by_gate(register: &[ConstantBuilder]) {
             "nsub_table_max",
             "escape_window",
             "tau",
-            "delta_sync",
             "suspect_energy_threshold",
             "suspect_lz_threshold",
             "drift_lin_r_E",
@@ -1463,7 +1462,7 @@ enum Stand {
 
 /// Every provisional register entry with its gate and calibration requirement, and the entries confirmed at the M1
 /// gate. A snapshot of the register: when an entry's gate or requirement moves, this table moves with it.
-const TABLE: [(&str, Stand); 52] = [
+const TABLE: [(&str, Stand); 51] = [
     ("log_floor_d_min", Stand::Confirmed),
     ("log_floor_dE_max", Stand::Confirmed),
     ("log_floor_dLz_max", Stand::Confirmed),
@@ -1524,7 +1523,6 @@ const TABLE: [(&str, Stand); 52] = [
     ("chazy_os_ratio", Stand::Until("M7", "REQ-EVT-030")),
     ("chazy_delta", Stand::Until("M7", "REQ-EVT-029")),
     ("delta_dep", Stand::Until("M3", "REQ-VAL-055")),
-    ("delta_sync", Stand::Until("M3", "REQ-INT-080")),
 ];
 
 /// The stand `TABLE` gives `name`.

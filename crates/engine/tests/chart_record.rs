@@ -605,7 +605,7 @@ mod view_state_roundtrip {
             links,
             integrator: Integrator::default(),
             kernel_variant: KernelVariant::Physics,
-            horizon: Horizon { t: 75.0 },
+            horizon: Horizon::at(75.0),
             collision: Collision::default(),
             escape: Default::default(),
             quality: Quality {},
@@ -1419,7 +1419,7 @@ mod view_state_roundtrip {
 
     fn horizon(t: f64) -> SetField {
         SetField {
-            edit: Edit::Sim(SimField::Horizon(Horizon { t })),
+            edit: Edit::Sim(SimField::Horizon(Horizon::at(t))),
             no_history: false,
         }
     }

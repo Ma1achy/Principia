@@ -294,7 +294,7 @@ fn check_refused_horizon_shown(t: f64) {
     let mut h = headless();
     let set = |app: &mut App<RealSide>, t: f64| {
         app.set_field(SetField {
-            edit: Edit::Sim(SimField::Horizon(Horizon { t })),
+            edit: Edit::Sim(SimField::Horizon(Horizon::at(t))),
             no_history: false,
         });
     };

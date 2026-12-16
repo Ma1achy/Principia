@@ -45,6 +45,7 @@ const INPUTS: FrameInputs = FrameInputs {
     delta_0: 1e-6,
     n_renorm: 16,
     horizon_steps: 1000,
+    delta_sync: 0.125,
 };
 
 /// A colour occupant drawing the linear colour `rgb`.
@@ -796,7 +797,7 @@ negative_control!(
     check_layout(4)
 );
 
-/// The frame block's words in declaration order, and the prelude's from E (R-145).
+/// The frame block's words in declaration order, the read params padded to their 32 bytes, and the prelude's from E.
 fn check_frame_words(width: u32) {
     let w = INPUTS.words(width);
     assert_eq!(
@@ -810,6 +811,10 @@ fn check_frame_words(width: u32) {
             1e-6f32.to_bits(),
             16,
             1000,
+            0.125f32.to_bits(),
+            0,
+            0,
+            0,
             4,
             0,
             0,
@@ -2074,6 +2079,7 @@ mod runtime_cache {
         delta_0: 1e-6,
         n_renorm: 8,
         horizon_steps: 100,
+        delta_sync: 0.125,
     };
 
     // ── Graphs ───────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -2883,6 +2889,7 @@ mod shared_pipeline_params {
         delta_0: 1e-6,
         n_renorm: 8,
         horizon_steps: 100,
+        delta_sync: 0.125,
     };
 
     /// A colour with two node uniforms (lowering Part 3: node params are uniforms): `gain` (default 0.5) and `tint`

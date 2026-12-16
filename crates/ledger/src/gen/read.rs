@@ -262,7 +262,7 @@ pub(crate) fn rust_derived(name: &str, shadow: bool) -> String {
         "ftle" if shadow => "ftle(s.S, delta, params.delta_0, n, params.dt_macro, ftle_ok)".into(),
         "ftle" => "canonical_nan()".into(),
         "ftle_valid" => "ftle_ok".into(),
-        "diffusion" => "diffusion_slope(s.C_ty, n_land, SYNC_QUANTUM)".into(),
+        "diffusion" => "diffusion_slope(s.C_ty, n_land, params.delta_sync)".into(),
         "diffusion_slope_valid" => "diffusion_slope_valid(n_land)".into(),
         "total_substeps_log2" => "total_substeps_log2(s.total_substeps)".into(),
         "t_end_fraction" => "tm_t_end_fraction(s.times, params.horizon_steps)".into(),
@@ -333,15 +333,18 @@ pub fn canonical_nan() -> f32 {{
     f32::from_bits(CANONICAL_QNAN_BITS)
 }}
 
-/// The sim-key values the read side derives from (lowering Part 3; payload §4, §5): the macro-step `dt_macro`, the
-/// Benettin shadow's initial separation `delta_0`, the renormalisation interval `n_renorm` and `horizon_steps`. The
-/// masses are the sample's own `ICDescriptor`'s, not the sim key's, and each read takes them apart (`masses`).
+/// The sim-key values the read side derives from (lowering Part 3; payload §4, §5): the tick `dt_macro` the event
+/// times are stored in, the Benettin shadow's initial separation `delta_0`, the renormalisation interval `n_renorm`,
+/// `horizon_steps`, and the landing grid `delta_sync`, `Δ_sync`, the spacing of `n_land`, the Welford samples and the
+/// renormalisations. The masses are the sample's own `ICDescriptor`'s, not the sim key's, and each read takes them
+/// apart (`masses`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ReadParams {{
     pub dt_macro: f32,
     pub delta_0: f32,
     pub n_renorm: u32,
     pub horizon_steps: u32,
+    pub delta_sync: f32,
 }}
 
 /// The read-side `SimState`, the same at every tier (lowering Part 3a): the stored members every variant holds, the
@@ -358,7 +361,6 @@ pub struct SimState {{
         let _ = writeln!(out, "    pub {}: {},", m.name, m.rust);
     }
     out.push_str("}\n");
-    out.push_str(&sync_quantum("pub const SYNC_QUANTUM: f32", "///"));
     out.push_str(RUST_HELPERS);
     out.push_str(&suspect_rust());
     for variant in variants(&crate::payload::structs()) {
@@ -401,7 +403,7 @@ fn rust_unpack(s: &Struct, members: &[ReadMember]) -> String {
          #[inline]\n\
          pub fn {}(\n    s: &{},\n    word: [u32; 4],\n    has_word: bool,\n    ensemble_spread: f32,\n    has_ensemble: bool,\n    \
          masses: [f32; 3],\n    params: &ReadParams,\n) -> SimState {{\n    let n = tm_t_end_step(s.times);\n    \
-         let n_land = landings(n, SYNC_QUANTUM, params.dt_macro);\n    \
+         let n_land = landings(n, params.delta_sync, params.dt_macro);\n    \
          let ftle_ok = ftle_valid(\n        s.packed_a,\n        {shadow},\n        n,\n        completed_renorms(n_land, params.n_renorm),\n        s.S,\n    );\n",
         unpack_name(s),
         s.name,
@@ -429,16 +431,6 @@ fn rust_unpack(s: &Struct, members: &[ReadMember]) -> String {
     }
     out.push_str("    }\n}\n");
     out
-}
-
-/// The compiled-in `Δ_sync` at f32, the landing spacing the read side's forms take: `n_land`, Welford's `h` and the
-/// FTLE's `completed_renorms` (docs/design/principia_one_march.md, "What changes in stored results").
-fn sync_quantum(item: &str, comment: &str) -> String {
-    let v = crate::constants::DELTA_SYNC.number();
-    format!(
-        "\n{comment} The compiled-in sync quantum `Δ_sync` = {v:?}, the landing spacing of `n_land`, the Welford samples and the\n\
-         {comment} renormalisations.\n{item} = {v:?};\n"
-    )
 }
 
 /// The Rust derived accessors (payload §4–§6).
@@ -1014,7 +1006,7 @@ fn wgsl_derived(name: &str, tier: Tier, needs: &mut Needs) -> String {
         "diffusion" => {
             needs.load("C_ty");
             needs.n();
-            "diffusion_slope(s_C_ty, n_land, SYNC_QUANTUM)".into()
+            "diffusion_slope(s_C_ty, n_land, params.delta_sync)".into()
         }
         "diffusion_slope_valid" => {
             needs.n();
@@ -1187,7 +1179,7 @@ fn sample_read(members: &[ReadMember], tier: Tier, fields: &[&str]) -> Result<St
     }
     if needs.n {
         out.push_str("    let n = tm_t_end_step(s_times);\n");
-        out.push_str("    let n_land = landings(n, SYNC_QUANTUM, params.dt_macro);\n");
+        out.push_str("    let n_land = landings(n, params.delta_sync, params.dt_macro);\n");
     }
     if needs.ftle_ok {
         // The tier as the assembler bakes it, `has_ftle` (lowering Part 3a): `ftle_valid`'s tier clause.
@@ -1278,12 +1270,15 @@ const FGW_UNBOUND: vec4<u32> = {unbound};
 var<private> canonical_nan_bits: u32 = CANONICAL_QNAN_BITS;
 fn canonical_nan() -> f32 {{ return bitcast<f32>(canonical_nan_bits); }}
 
-// The sim-key values the read side derives from (lowering Part 3; payload §4, §5).
+// The sim-key values the read side derives from (lowering Part 3; payload §4, §5); `delta_sync` is `Δ_sync`, the
+// landing grid. Five words: in a uniform block the member after it must start 32 bytes on, so give it `@size(32)`
+// where the next member's own alignment does not.
 struct ReadParams {{
     dt_macro: f32,
     delta_0: f32,
     n_renorm: u32,
     horizon_steps: u32,
+    delta_sync: f32,
 }}
 
 // The read-side `SimState`, the same at every tier (lowering Part 3a).
@@ -1294,7 +1289,6 @@ struct SimState {{
         let _ = writeln!(out, "    {}: {},", m.name, m.wgsl);
     }
     out.push_str("}\n");
-    out.push_str(&sync_quantum("const SYNC_QUANTUM: f32", "//"));
     out.push_str(WGSL_HELPERS);
     out.push_str(&suspect_wgsl());
     out.push_str(SHAPE_WGSL);

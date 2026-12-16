@@ -1558,13 +1558,12 @@ meaning the same thing across occupants. **Assert the occupant reports it honest
 different occupant already invalidates payloads — correct as-is. Confirm `owns_time_mapping` is part
 of the config that is hashed.
 
-#### The sync grid is a fixed quantum of physical time (R-565)
+#### The sync grid is a quantum of physical time, set per run
 
 A regularised occupant lands on **sync boundaries**: the times its march stops at to land, sample and, for
-Aarseth–Zare, re-register (Part 2b). **The sync grid is a fixed quantum of physical time, `Δ_sync`, the same for every
-run, independent of the horizon `T` and of frame timing.** The boundaries are `t = k·Δ_sync`, never `t_max / n_sync`.
-*Was:* the grid was `t_max / n_sync` (REQ-INT-080's "the number of sync boundaries `n_sync` over the horizon"; prin-rs
-`EnsembleCfg`), so a run at another horizon was another discretisation.
+Aarseth–Zare, re-register (Part 2b). **The sync grid is a quantum of physical time, `Δ_sync`: a runtime setting on the
+sim key (default 1/8, in `[0.01, 0.4]`), independent of the horizon `T` and of frame timing.** The boundaries are
+`t = k·Δ_sync`, never `t_max / n_sync`, so a run at another horizon is the same discretisation.
 - **Heggie's and logH's steps are sized from the reference quantum `Δ_ref`** (default 1/8), never from the target a call
   asks for: the step control (Part 2b) sizes each step as `η·Δ_ref/d`, so `Δ_sync` sets how often the march is looked
   at and `η` how accurately it integrates. Landings still depend on `Δ_sync` (the clamp, the landing retakes), so

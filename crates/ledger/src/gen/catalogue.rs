@@ -1132,7 +1132,7 @@ fn derived_locals(field: &str) -> (String, String) {
         if !expr.contains(" n,") && !expr.contains("ftle_ok") {
             locals.push("let n = tm_t_end_step(s.times);".to_owned());
         }
-        locals.push("let n_land = landings(n, SYNC_QUANTUM, params.dt_macro);".to_owned());
+        locals.push("let n_land = landings(n, params.delta_sync, params.dt_macro);".to_owned());
     }
     if expr.contains("ftle_ok") {
         locals.push(
@@ -1357,7 +1357,7 @@ fn tests(entries: &[Entry], views: &[View]) -> String {
     }
     out.push_str(
         "    let params = ReadParams {\n        dt_macro: 0.01,\n        delta_0: 1e-6,\n        n_renorm: 16,\n        \
-         horizon_steps: 65535,\n    };\n    Probe {\n        s,\n        word,\n        ic,\n        params,\n    }\n}\n\n\
+         horizon_steps: 65535,\n        delta_sync: 0.125,\n    };\n    Probe {\n        s,\n        word,\n        ic,\n        params,\n    }\n}\n\n\
          /// `p` through the read side, the Rust twin of the fragment's (lowering Part 3a): its word bound, E = 0, its own\n\
          /// masses.\n\
          fn read(p: &Probe) -> SimState {\n    sim_state_from_ftle(\n        &p.s,\n        p.word,\n        true,\n        \

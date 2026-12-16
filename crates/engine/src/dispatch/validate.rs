@@ -39,9 +39,12 @@
 //!   run with any other value, NaN and ±∞ included, would be a `G = 1`, `M = 1` run keyed under the value carried. A
 //!   source in another `G` or total mass is converted at the import boundary (`validation::import`), never carried
 //!   here.
-//! - **The sync quantum**, `delta_sync` the register's: the regularised occupants' grid is a constant of the build
-//!   (Part 2a; R-565), so a run carrying any other value, NaN and ±∞ included, would be marched on the build's grid
-//!   and keyed under the value carried.
+//! - **The landing grid**, `delta_sync` (docs/design/principia_one_march.md, "One clock"): finite, at least the
+//!   register's floor `delta_sync_min`, above the stored tick at every horizon so each interval keeps ticks of its own,
+//!   and at most the register's escape window, 0.4, so a window at its default holds a landing. The ceiling is the
+//!   register's, not the carried window: a key that narrows its window keeps the default grid.
+//!   The 16-bit tick adds no refusal, and `T`'s own range is unchanged. Under `none`, `Δ_sync` must also be whole
+//!   `dt_step` blocks ([`check_none_interval`]), which the caller that knows the pair checks.
 //!
 //! A sim key that passes is a [`Validated`], the one way to the kernel's `WrapperUniforms`; [`dispatch`] launches only
 //! a validated one, so a refused sim key dispatches nothing.
@@ -52,7 +55,8 @@ use kernel::detect::collision::CollisionRadius;
 use kernel::driver::march::WrapperUniforms;
 use kernel::driver::nsub_table::{thresholds, NsubTableError};
 use ledger::constants::{
-    DELTA_SYNC, DISPATCH_CHUNK_SUBSTEPS, G, HORIZON_STEPS_MAX, M_TOTAL, T_HORIZON_MAX,
+    DELTA_SYNC_MIN, DISPATCH_CHUNK_SUBSTEPS, DT_MACRO_FLOOR, ESCAPE_WINDOW, G, HORIZON_STEPS_MAX,
+    M_TOTAL, T_HORIZON_MAX,
 };
 
 use crate::contract::sim_uniforms::{horizon_steps, SimUniforms};
@@ -145,7 +149,7 @@ pub enum DispatchError {
         /// The `m_total` carried.
         m_total: f64,
     },
-    /// `delta_sync` is not the register's: the sync grid is a constant of the build (R-565).
+    /// `delta_sync` is not finite, is below the floor `delta_sync_min`, or is above the register's escape window.
     SyncQuantum {
         /// The `delta_sync` carried.
         delta_sync: f64,
@@ -259,8 +263,8 @@ impl fmt::Display for DispatchError {
             ),
             Self::SyncQuantum { delta_sync } => write!(
                 f,
-                "delta_sync {delta_sync} is refused: the sync grid is a constant of the build, Δ_sync = {} (R-565)",
-                DELTA_SYNC.number()
+                "delta_sync {delta_sync} is refused: Δ_sync must be in [{DELTA_SYNC_FLOOR}, {DELTA_SYNC_CEILING}], from \
+                 the floor that keeps each landing its own tick to one escape window"
             ),
             Self::StaleThresholds => write!(
                 f,
@@ -334,6 +338,11 @@ impl Validated {
             n_max: self.uniforms.n_max,
             thresholds: self.uniforms.thresholds,
         }
+    }
+
+    /// The accepted `Δ_sync`, rounded once to f32, the landing grid the kernel marches and the read side reads on.
+    pub fn delta_sync_f32(&self) -> f32 {
+        self.uniforms.delta_sync as f32
     }
 
     /// The accepted `stop_on_escape`: whether the first escape label stops the march (`kernel::driver::cadence`'s
@@ -415,7 +424,7 @@ fn finite_positive(x: f64) -> bool {
     x.is_finite() && x > 0.0
 }
 
-/// The carried lengths and thresholds, the softening length, the units and the sync quantum (the module's note).
+/// The carried lengths and thresholds, the softening length, the units and the landing grid (the module's note).
 fn check_carried(u: &SimUniforms) -> Result<(), DispatchError> {
     if !finite_not_negative(u.r_coll) {
         return Err(DispatchError::CollisionRadius { r_coll: u.r_coll });
@@ -446,12 +455,27 @@ fn check_carried(u: &SimUniforms) -> Result<(), DispatchError> {
     if u.m_total != M_TOTAL.number() {
         return Err(DispatchError::TotalMass { m_total: u.m_total });
     }
-    if u.delta_sync != DELTA_SYNC.number() {
-        return Err(DispatchError::SyncQuantum {
-            delta_sync: u.delta_sync,
-        });
+    check_delta_sync(u.delta_sync)
+}
+
+/// `Δ_sync`'s floor, the register's `delta_sync_min`.
+pub const DELTA_SYNC_FLOOR: f64 = DELTA_SYNC_MIN.number();
+
+/// `Δ_sync`'s ceiling, the register's `escape_window`.
+pub const DELTA_SYNC_CEILING: f64 = ESCAPE_WINDOW.number();
+
+/// The landing grid's range (the module's note): `delta_sync` in `[delta_sync_min, escape_window]`.
+pub fn check_delta_sync(delta_sync: f64) -> Result<(), DispatchError> {
+    // NaN is in no range, so it is refused here too.
+    if !(DELTA_SYNC_FLOOR..=DELTA_SYNC_CEILING).contains(&delta_sync) {
+        return Err(DispatchError::SyncQuantum { delta_sync });
     }
     Ok(())
+}
+
+/// [`check_none_interval`] at the register's `dt_step`: whether `none` can march on `delta_sync` with `n_max`.
+pub fn check_none_grid(delta_sync: f64, n_max: u32) -> Result<u32, DispatchError> {
+    check_none_interval(delta_sync, DT_MACRO_FLOOR.number(), n_max)
 }
 
 /// `uniforms` checked against every refusal of the module's note, in its order: the accepted sim key with its

@@ -144,7 +144,7 @@ fn quad() -> Quad<Latent<f32>> {
 /// The horizon: short, so the debug build stays quick, long enough for many steps.
 fn key(t: f64) -> SimConfig {
     SimConfig {
-        horizon: Horizon { t },
+        horizon: Horizon::at(t),
         ..quad().sim_key()
     }
 }
@@ -314,7 +314,7 @@ fn field_sim() -> SimConfig {
         size: [1, 1],
     };
     SimConfig {
-        horizon: Horizon { t: 50.0 },
+        horizon: Horizon::at(50.0),
         ..quad.sim_key()
     }
 }

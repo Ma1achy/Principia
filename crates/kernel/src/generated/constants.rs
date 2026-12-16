@@ -218,8 +218,8 @@ pub const CHAZY_OS_RATIO: f64 = 25.0;
 /// §3.6; provisional until M7).
 pub const CHAZY_DELTA: f64 = 1e-5;
 
-/// The register's `delta_sync` = 0.125: the sync quantum `Δ_sync`, the regularised occupants' sync grid
-/// `t = k·Δ_sync`, the same for every run (integrator_contract Part 2a; provisional until M3).
+/// The register's `delta_sync` = 0.125: the default landing grid `Δ_sync`, `t = k·Δ_sync`, a runtime setting
+/// on the sim key (docs/design/principia_one_march.md, "One clock").
 pub const DELTA_SYNC: f64 = 0.125;
 
 /// The register's `dt_macro_floor` = 0.001: `none`'s step `dt_step` and the unstretched tick `τ` the event times

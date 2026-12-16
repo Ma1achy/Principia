@@ -41,7 +41,7 @@ fn checked_in(rel: &str) -> String {
 fn stain(colour: &str) -> String {
     format!(
         "\n@fragment\nfn fs(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {{\n    \
-         let sample = sample_read(u32(p.x), 0.5, true, vec3<f32>(0.25, 0.35, 0.4), ReadParams(0.01, 1e-6, 16u, 1000u));\n    \
+         let sample = sample_read(u32(p.x), 0.5, true, vec3<f32>(0.25, 0.35, 0.4), ReadParams(0.01, 1e-6, 16u, 1000u, 0.125));\n    \
          return {colour};\n}}\n"
     )
 }

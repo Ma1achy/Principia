@@ -4,8 +4,9 @@
 //! Recompute and Cancel with progress. The Explore page draws none of the Run window's fields. Each check also runs on
 //! an input it must reject.
 
+use engine::contract::set_field::{Edit, SetField, SimField};
 use engine::contract::sim_config::Horizon;
-use engine::contract::sim_uniforms::{dt_macro_for, SimUniforms};
+use engine::contract::sim_uniforms::SimUniforms;
 use engine::contract::view_ui::Window;
 use engine::field::ensemble::{copies, Tier};
 
@@ -39,7 +40,7 @@ fn run_open(section: &str, id: &str) -> (App<MockSide>, Headless) {
 /// Part 3's user-exposed parameters, in its table's order, as the contract names them.
 const PART_3: [&str; 11] = [
     "T_horizon",
-    "dt_macro",
+    "Δ_sync",
     "N_max",
     "r_sub",
     "gamma_sub",
@@ -338,50 +339,80 @@ fn run_fields_t_horizon_arrows_stop_at_the_floor() {
     assert_eq!(at(200.0, 1.0), 200.0);
 }
 
-#[test]
-fn run_fields_dt_macro_is_derived_and_read_only() {
-    for t in [0.4, 10.0, 50.0, 65.538, 131.07, 200.0] {
-        assert_eq!(run::dt_macro(t), dt_macro_for(t), "{t}");
-    }
-    // Shown as its value alone on the dt_macro row, tracking T.
-    let (mut app, mut h) = run_open(run::INTEGRATION, run::T_HORIZON);
-    app.windows.run.t_horizon = 131.07;
-    let names = super::support::names(&mut h, &mut app);
-    let row = names
-        .iter()
-        .find(|n| n.name == "dt_macro")
-        .and_then(|n| n.rect)
-        .expect("the dt_macro label");
-    let on_row: Vec<&str> = names
-        .iter()
-        .filter(|n| n.name != "dt_macro")
-        .filter(|n| {
-            n.rect
-                .is_some_and(|r| (r[1] + r[3]) / 2.0 > row[1] && (r[1] + r[3]) / 2.0 < row[3])
-        })
-        .map(|n| n.name.as_str())
-        .collect();
-    let shown = |on_row: &[&str], dt: f64| {
-        let want = run::short(dt);
-        assert!(on_row.contains(&want.as_str()), "{want} in {on_row:?}");
+/// `send` turns a typed `Δ_sync` into the edit, against `horizon`: a value the engine marches is sent with `T` kept, a
+/// value equal to the snapshot's sends nothing, and one the engine refuses is held beside its few words.
+fn check_delta_sync(send: &dyn Fn(&mut Draft, &str, &Horizon) -> Option<SetField>) {
+    let horizon = Horizon::at(50.0);
+    let sent = |e: Option<SetField>| match e.map(|e| e.edit) {
+        Some(Edit::Sim(SimField::Horizon(h))) => Some(h),
+        other => {
+            assert!(other.is_none(), "not a horizon edit: {other:?}");
+            None
+        }
     };
-    assert_eq!(run::short(dt_macro_for(50.0)), "0.001");
+    let mut d = Draft::default();
+    let h = sent(send(&mut d, "0.25", &horizon)).expect("Δ_sync = 0.25 is sent");
+    assert_eq!(h.delta_sync, 0.25, "the typed Δ_sync is not the one sent");
+    assert_eq!(h.t, 50.0, "T is not kept");
+    assert_eq!(d.delta_refused, None);
     assert!(
-        !names.iter().any(|n| n.name.contains("65535")),
-        "no formula drawn"
+        sent(send(&mut d, "0.125", &horizon)).is_none(),
+        "the snapshot's own Δ_sync sent"
     );
-    shown(&on_row, dt_macro_for(131.07));
-    rejects("dt_macro at the old T", || {
-        shown(&on_row, dt_macro_for(50.0))
-    });
-    // Read-only: no scope of the window takes it.
-    assert!(app.keyboard.place_of("run_dt_macro").is_none());
-    assert!(!run::FIELDS.iter().any(|f| f.name == "dt_macro"));
+    for (typed, why) in [("0", "in ["), ("0.005", "in ["), ("1", "in ["), ("x", "")] {
+        assert!(
+            sent(send(&mut d, typed, &horizon)).is_none(),
+            "{typed} sent"
+        );
+        let note = d.delta_refused.clone().unwrap_or_default();
+        assert!(!note.is_empty() && note.contains(why), "{typed}: {note:?}");
+        assert_eq!(d.delta_text, typed, "the typed text is not kept");
+    }
+    d.occupant.regularisation = Regularisation::None;
+    assert!(
+        sent(send(&mut d, "0.1235", &horizon)).is_none(),
+        "0.1235 sent under none"
+    );
+    assert_eq!(d.delta_refused.as_deref(), Some("whole dt_step under none"));
+    assert_eq!(
+        sent(send(&mut d, "0.1", &horizon)).map(|h| h.delta_sync),
+        Some(0.1),
+        "a whole dt_step multiple under none is not sent"
+    );
+}
+
+#[test]
+fn run_fields_delta_sync_is_typed_and_held_to_its_range() {
+    check_delta_sync(&run::type_delta);
+    // On the window: Δ_sync is a row of the integration section, and dt_macro and the fast-math box are gone.
+    let (mut app, mut h) = run_open(run::INTEGRATION, run::T_HORIZON);
+    let names = super::support::names(&mut h, &mut app);
+    assert!(names.iter().any(|n| n.name == "Δ_sync"), "no Δ_sync label");
+    assert!(
+        !names.iter().any(|n| n.name == "dt_macro"),
+        "dt_macro still shown"
+    );
+    assert!(
+        !names.iter().any(|n| n.name.contains("fast-math")),
+        "the fast-math box still shown"
+    );
+    assert!(app.keyboard.place_of(run::DELTA_SYNC).is_some());
+    rejects(
+        "an edit that sends the default Δ_sync, not the typed one",
+        || {
+            check_delta_sync(&|d, text, horizon| {
+                run::type_delta(d, text, horizon).map(|_| SetField {
+                    edit: Edit::Sim(SimField::Horizon(Horizon::at(horizon.t))),
+                    no_history: false,
+                })
+            })
+        },
+    );
 }
 
 #[test]
 fn recompute_cancel() {
-    let horizon = Horizon { t: 50.0 };
+    let horizon = Horizon::at(50.0);
     let mut d = Draft::default();
     run::activate(run::RECOMPUTE, &mut d, &horizon, &mut Vec::new());
     assert_eq!(d.progress, Some(0.0));
@@ -671,7 +702,7 @@ fn run_fields_escape_rules_by_name_and_no_captions() {
     let mut drawn = Vec::new();
     for (section, id) in [
         (run::INTEGRATION, run::T_HORIZON),
-        (run::INTEGRATION, run::FAST_MATH),
+        (run::INTEGRATION, run::DELTA_SYNC),
         (run::ESCAPE, "run_escape_window"),
         (run::REFINEMENT, run::FTLE),
     ] {
@@ -712,9 +743,8 @@ fn run_fields_none_on_the_explore_page() {
 /// snapshot holds after the engine applies it, an undo included. `own_state` is the control's bug: a draft the app
 /// never refreshes from the snapshot, so an undone choice still shows.
 fn check_one_source(own_state: bool) {
-    use engine::contract::set_field::{Edit, SimField};
     use engine::contract::sim_config::Escape;
-    let horizon = Horizon { t: run::T_DEFAULT };
+    let horizon = Horizon::at(run::T_DEFAULT);
     let mut snapshot = Escape::default();
     let mut d = Draft::default();
     d.mirror(&snapshot);
@@ -762,8 +792,7 @@ fn run_fields_escape_is_the_sim_configs() {
 /// the draft shows what the snapshot holds after the engine applies it, an undo
 /// included. `own_state` is the control's bug: a draft the app never refreshes from the snapshot.
 fn check_occupant_one_source(own_state: bool) {
-    use engine::contract::set_field::{Edit, SimField};
-    let horizon = Horizon { t: run::T_DEFAULT };
+    let horizon = Horizon::at(run::T_DEFAULT);
     let mut snapshot = Integrator::default();
     let mut d = Draft::default();
     d.mirror_occupant(&snapshot);

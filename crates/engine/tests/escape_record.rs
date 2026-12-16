@@ -56,7 +56,7 @@ fn sim(rule: EscapeRule, stop: bool, t: f64) -> SimConfig {
         links: Links::defaults(),
         integrator: Integrator::default(),
         kernel_variant: KernelVariant::Physics,
-        horizon: Horizon { t },
+        horizon: Horizon::at(t),
         collision: Collision::default(),
         escape: Escape {
             rule,

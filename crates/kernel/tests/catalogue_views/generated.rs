@@ -135,6 +135,7 @@ fn probe(alter: Option<&str>) -> Probe {
         delta_0: 1e-6,
         n_renorm: 16,
         horizon_steps: 65535,
+        delta_sync: 0.125,
     };
     Probe {
         s,
@@ -875,7 +876,7 @@ fn check_ftle(p: &Probe) {
     let s = &reference.s;
     let params = &reference.params;
     let n = tm_t_end_step(s.times);
-    let n_land = landings(n, SYNC_QUANTUM, params.dt_macro);
+    let n_land = landings(n, params.delta_sync, params.dt_macro);
     let ftle_ok = ftle_valid(
         s.packed_a,
         true,
@@ -1022,8 +1023,8 @@ fn check_diffusion(p: &Probe) {
     let s = &reference.s;
     let params = &reference.params;
     let n = tm_t_end_step(s.times);
-    let n_land = landings(n, SYNC_QUANTUM, params.dt_macro);
-    let expected: f32 = diffusion_slope(s.C_ty, n_land, SYNC_QUANTUM);
+    let n_land = landings(n, params.delta_sync, params.dt_macro);
+    let expected: f32 = diffusion_slope(s.C_ty, n_land, params.delta_sync);
     expect(
         read.diffusion.to_bits(),
         expected.to_bits(),

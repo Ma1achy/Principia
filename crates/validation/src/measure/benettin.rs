@@ -18,7 +18,7 @@ use kernel::driver::march::{march, LoopUniforms, WrapperReal};
 use kernel::driver::substep::Quantise;
 use kernel::occupant::yoshida4::Yoshida4;
 use kernel::occupant::{Geom, State, Stepper};
-use kernel::payload::{landings, sd_is_failed, tm_t_end_step, SYNC_QUANTUM};
+use kernel::payload::{landings, sd_is_failed, tm_t_end_step};
 use kernel::regularisation::NoRegularisation;
 
 use std::path::Path;
@@ -215,7 +215,7 @@ where
     };
     let steps = tm_t_end_step(out.times);
     // `ftle_read`'s predicate on the written state; the value is the form's own, so it is read from the shadow.
-    let n_land = landings(steps, SYNC_QUANTUM, key.dt_macro.quantise());
+    let n_land = landings(steps, u.delta_sync.quantise(), key.dt_macro.quantise());
     let valid = !sd_is_failed(out.packed_a)
         && completed_renorms(n_land, n_renorm) > 0
         && !sum_failed(out.S);

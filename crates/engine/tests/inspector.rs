@@ -54,7 +54,7 @@ fn key(t: f64) -> SimConfig {
         size: [1, 1],
     };
     SimConfig {
-        horizon: Horizon { t },
+        horizon: Horizon::at(t),
         ..quad.sim_key()
     }
 }
@@ -2500,7 +2500,7 @@ mod readouts {
             size: [1, 1],
         };
         SimConfig {
-            horizon: Horizon { t: 2.0 },
+            horizon: Horizon::at(2.0),
             integrator: Integrator {
                 regularisation: Regularisation::None,
                 stepper: Stepper::Rk4,
@@ -2560,7 +2560,7 @@ mod readouts {
         {
             let ic = generic();
             let other = SimConfig {
-                horizon: Horizon { t: 1.0 },
+                horizon: Horizon::at(1.0),
                 ..key()
             };
             check_orbit(ic.latent().unwrap(), &ic, &other)

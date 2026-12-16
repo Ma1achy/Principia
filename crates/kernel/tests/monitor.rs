@@ -574,6 +574,7 @@ fn read(out: &SimStateBase, m: [f32; 3]) -> kernel::payload::SimState {
         delta_0: 1e-6,
         n_renorm: 16,
         horizon_steps: 50_000,
+        delta_sync: 0.125,
     };
     sim_state_from_base(out, [0; 4], false, canonical_nan(), false, m, &params)
 }
@@ -1834,6 +1835,7 @@ mod com_and_invariant_monitor {
             delta_0: 1e-6,
             n_renorm: 16,
             horizon_steps: 1000,
+            delta_sync: 0.125,
         };
         kernel::payload::sim_state_from_base(
             &out,

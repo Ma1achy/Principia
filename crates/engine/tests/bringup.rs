@@ -50,7 +50,7 @@ fn config(kernel_variant: KernelVariant) -> SimConfig {
         links: Links::defaults(),
         integrator: Integrator::default(),
         kernel_variant,
-        horizon: Horizon { t: 0.0 },
+        horizon: Horizon::at(0.0),
         collision: Collision::default(),
         escape: Default::default(),
         quality: Quality {},
@@ -371,6 +371,7 @@ mod bringup_pattern {
             delta_0: 1.0,
             n_renorm: 0,
             horizon_steps: 65535,
+            delta_sync: 0.125,
         };
         let read = |s: &SimStateFTLE| {
             sim_state_from_ftle(
@@ -557,7 +558,7 @@ mod bringup_pattern {
             links: Links::defaults(),
             integrator: Integrator::default(),
             kernel_variant: v,
-            horizon: Horizon { t: 0.0 },
+            horizon: Horizon::at(0.0),
             collision: Collision::default(),
             escape: Default::default(),
             quality: Quality {},

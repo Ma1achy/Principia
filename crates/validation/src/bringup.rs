@@ -53,6 +53,7 @@ pub fn check(i: u32, s: &SimStateFTLE) -> Result<(), String> {
         delta_0: 1.0,
         n_renorm: 0,
         horizon_steps: 0xffff,
+        delta_sync: 0.125,
     };
     let read = sim_state_from_ftle(
         s,

@@ -1572,9 +1572,19 @@ fn check_freeze(read: Read, latched: bool) {
         let d: f64 = (by_hand(&stored) * t_esc as f64 * DT) - stored.S;
         d
     };
-    let tick = |k: u32| kernel::payload::landing_tick(k, kernel::payload::SYNC_QUANTUM, DT as f32);
+    let tick = |k: u32| {
+        kernel::payload::landing_tick(
+            k,
+            kernel::regularisation::sync::delta_sync::<f32>(),
+            DT as f32,
+        )
+    };
     let renorms = completed_renorms(
-        kernel::payload::landings(t_esc, kernel::payload::SYNC_QUANTUM, DT as f32),
+        kernel::payload::landings(
+            t_esc,
+            kernel::regularisation::sync::delta_sync::<f32>(),
+            DT as f32,
+        ),
         N_RENORM,
     );
     let last = tick(renorms * N_RENORM);

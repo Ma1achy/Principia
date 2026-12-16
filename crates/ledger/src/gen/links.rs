@@ -201,14 +201,14 @@ fn constants_file(chart: &[Param], tunables: &[Tunable]) -> String {
     s
 }
 
-/// The regularised occupants' sync grid (integrator_contract Part 2a; R-565): the register's `delta_sync`, one f64,
-/// which `kernel::regularisation::sync` reads at the march's width. Not hashed: it decides which state a run reaches,
-/// never what a stored bit means; the engine carries it on the sim key.
+/// The sync grid's default (docs/design/principia_one_march.md, "One clock"): the register's `delta_sync`, one f64,
+/// which `kernel::regularisation::sync` reads at the march's width where a march is given no `Δ_sync` of its own. Not
+/// hashed: the sim key carries each run's `Δ_sync`, and the read side takes it as a parameter.
 fn sync_grid() -> String {
     use crate::constants::{DELTA_SYNC, DISPATCH_CHUNK_SUBSTEPS, DT_MACRO_FLOOR};
     format!(
-        "\n/// The register's `delta_sync` = {v:?}: the sync quantum `Δ_sync`, the regularised occupants' sync grid\n\
-         /// `t = k·Δ_sync`, the same for every run (integrator_contract Part 2a; provisional until M3).\n\
+        "\n/// The register's `delta_sync` = {v:?}: the default landing grid `Δ_sync`, `t = k·Δ_sync`, a runtime setting\n\
+         /// on the sim key (docs/design/principia_one_march.md, \"One clock\").\n\
          pub const DELTA_SYNC: f64 = {lit};\n",
         v = DELTA_SYNC.number(),
         lit = literal(DELTA_SYNC.number(), "f64"),

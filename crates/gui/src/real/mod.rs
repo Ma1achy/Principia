@@ -128,10 +128,11 @@ pub const NO_FTLE: &str =
     "note: no FTLE in these records: the CPU field marches no shadow, and a regularised pair \
                            has none until its shadow's joint step is built";
 
-/// The read side's values at `read`, the masses those of the first record in `ic`: wrong past the first sample on a chart
+/// The read side's values, `read` its `dt_macro`, `delta_0` and `delta_sync` and `counts` its `n_renorm` and
+/// `horizon_steps`, the masses those of the first record in `ic`: wrong past the first sample on a chart
 /// that moves the masses.
 // The plan is unclear here; chose the first sample's masses because the read side takes one set a draw.
-fn inputs(read: &[f32; 2], counts: [u32; 2], ic: &[u8]) -> FrameInputs {
+fn inputs(read: [f32; 3], counts: [u32; 2], ic: &[u8]) -> FrameInputs {
     let masses = [0, 1, 2].map(|k| {
         ic.get(4 * k..4 * k + 4)
             .and_then(|b| b.try_into().ok())
@@ -144,6 +145,7 @@ fn inputs(read: &[f32; 2], counts: [u32; 2], ic: &[u8]) -> FrameInputs {
         masses,
         dt_macro: read[0],
         delta_0: read[1],
+        delta_sync: read[2],
         n_renorm: counts[0],
         horizon_steps: counts[1],
     }
@@ -189,7 +191,7 @@ impl Payload {
         let bytes = stored.bytes();
         let r = stored.read;
         let inputs = inputs(
-            &[r.dt_macro, r.delta_0],
+            [r.dt_macro, r.delta_0, r.delta_sync],
             [r.n_renorm, r.horizon_steps],
             &bytes.ic,
         );
@@ -227,7 +229,12 @@ impl Payload {
             ic: b.ic,
         };
         Ok(Self {
-            inputs: inputs(&[0.0, 0.0], [0, 0], &bytes.ic),
+            // The default Δ_sync, not 0: with τ = 0 too, the read side's `t·τ/Δ_sync` would be 0/0.
+            inputs: inputs(
+                [0.0, 0.0, engine::time_coordinate::sync_quantum() as f32],
+                [0, 0],
+                &bytes.ic,
+            ),
             field,
             bytes,
             note: Some(OUTCOMES_ONLY.to_owned()),

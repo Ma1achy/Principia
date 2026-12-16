@@ -152,6 +152,7 @@ fn exported(state: u32, detail: u32, dmin_pair: u32) -> (u32, u32) {
         delta_0: 1e-6,
         n_renorm: 16,
         horizon_steps: 1000,
+        delta_sync: 0.125,
     };
     let d = decode(&s, [0; 4], &ICDescriptor::default(), &params);
     (d.detail, d.dmin_pair)
@@ -277,6 +278,7 @@ mod index_base_checks {
             delta_0: 1e-6,
             n_renorm: 16,
             horizon_steps: 1000,
+            delta_sync: 0.125,
         };
         decode(&s, [0; 4], &ICDescriptor::default(), &params)
     }

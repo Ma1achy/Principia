@@ -26,7 +26,6 @@ use kernel::decode::Ic;
 use kernel::detect::collision::CollisionRadius;
 use kernel::detect::t0::t0;
 use kernel::driver::failure::decode_failed;
-use kernel::driver::march::LoopUniforms;
 use kernel::driver::substep::NsubThresholds;
 use kernel::generated::links::Defaults;
 use kernel::payload::{SimStateBase, STATE_DECODE_FAILED};
@@ -235,7 +234,7 @@ pub const DEFAULT_TILE: u32 = TILE_SIDE * TILE_SIDE;
 pub const TILE_SIDE: u32 = SURVEY_TILE_SIDE.number() as u32;
 
 /// The survey's uniform for `slots` slots in tiles of [`DEFAULT_TILE`] under `key`: the loop values (`kernel::driver::march`'s,
-/// at the default `Δ_sync` and `η`), the collision threshold and the stop option; [`Survey::rounds`] sets the chunk. An error
+/// at the key's `Δ_sync` and the default `η`), the collision threshold and the stop option; [`Survey::rounds`] sets the chunk. An error
 /// where `horizon_steps × N_max` passes `2³² − 1`, which the exact `total_substeps` u32 cannot hold (integrator_contract
 /// Part 5): the dispatch's bound, checked before anything is dispatched. Don't turn it back into an assert: the key comes
 /// from a user's horizon.
@@ -243,7 +242,7 @@ pub fn survey_uniforms(key: &MarchKey, slots: u32) -> Result<SurveyUniforms, Fie
     let l = &key.loop_values;
     check_total_substeps(l.horizon_steps, l.n_max)?;
     Ok(SurveyUniforms::new(
-        &LoopUniforms::defaults(l),
+        &key.loop_uniforms(),
         key.radius,
         key.stop_on_escape,
         slots,

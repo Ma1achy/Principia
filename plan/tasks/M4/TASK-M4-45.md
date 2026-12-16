@@ -17,7 +17,8 @@
   `Δ_sync` that isn't a whole multiple of `dt_step` refused. The 16-bit tick adds no refusal; `T`'s own range is
   unchanged.
 - `Δ_sync` a runtime uniform in place of the compiled-in `DELTA_SYNC` that TASK-M4-42's ticks and read-side forms
-  use. Raising `T` past 65.535 rescales the stored ticks to the stretched tick, with no restart.
+  use. Raising `T` past 65.535 rescales the stored ticks to the stretched tick, with no restart, once from the
+  unstretched tick; a raise from an already stretched tick is a new run.
 
 ## Acceptance tests
 - A change of `Δ_sync` changes the sim key and the cache key; control: a key that ignores it fails.

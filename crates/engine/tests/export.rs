@@ -51,6 +51,7 @@ fn params() -> ReadParams {
         delta_0: 1e-6,
         n_renorm: 16,
         horizon_steps: 1000,
+        delta_sync: 0.125,
     }
 }
 
@@ -193,6 +194,7 @@ mod export_decoder {
                 delta_0: 0.0625, // δ/δ₀ = 8
                 n_renorm: 16,
                 horizon_steps: 1000,
+                delta_sync: 0.125,
             },
         }
     }

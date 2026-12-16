@@ -159,10 +159,10 @@ pub fn readout(t: f64) -> String {
     format!("t {t:.2}")
 }
 
-/// The playhead's boundary on the sync grid, the integer the march reads there: "boundary 99 · Δ 0.125". A time is
-/// read at the latest boundary at or before it, so the label names the state the playhead shows; empty before `t = 0`.
-pub fn boundary_readout(t: f64) -> String {
-    let quantum = engine::time_coordinate::sync_quantum();
+/// The playhead's boundary on the key's landing grid `quantum`, the integer the march reads there: "boundary 99 · Δ
+/// 0.125". A time is read at the latest boundary at or before it, so the label names the state the playhead shows;
+/// empty before `t = 0`.
+pub fn boundary_readout(t: f64, quantum: f64) -> String {
     match engine::time_coordinate::index_at_or_before(quantum, t) {
         Ok(k) => format!("boundary {k} · Δ {quantum}"),
         Err(_) => String::new(),
@@ -259,7 +259,9 @@ pub fn show(ui: &mut Ui, rect: Rect, panel: &mut Panel<'_>) {
             }
             row.add_space(8.0);
             row.label(RichText::new(readout(t)).monospace());
-            row.label(RichText::new(boundary_readout(t)).monospace());
+            row.label(
+                RichText::new(boundary_readout(t, snapshot.sim.horizon.delta_sync)).monospace(),
+            );
             row.add_space(8.0);
             let mut speed = panel.transport.speed;
             row.spacing_mut().slider_width = 90.0;

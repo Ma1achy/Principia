@@ -1786,6 +1786,7 @@ mod winding_and_shape_map {
             delta_0: 1.0,
             n_renorm: 0,
             horizon_steps: 1,
+            delta_sync: 0.125,
         };
         let read = sim_state_from_ftle(
             &s,
@@ -2048,6 +2049,7 @@ mod winding_and_shape_map {
             delta_0: 1.0,
             n_renorm: 0,
             horizon_steps: 65535,
+            delta_sync: 0.125,
         };
         let read = sim_state_from_ftle(
             narrow,

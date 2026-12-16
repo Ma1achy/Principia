@@ -11,6 +11,7 @@
 use std::collections::BTreeMap;
 
 use crate::field::dispatch::{Batch, Dispatch, Lanes, Poll, SlotBuffers};
+use crate::field::record::{retick, Grid};
 use crate::field::{ColumnRefused, FieldError, Marcher, Outcome, Record};
 
 /// The window asks for more distinct boundaries than the store may hold.
@@ -159,6 +160,13 @@ impl<V> RowStore<V> {
         self.front = self.front.max(k);
     }
 
+    /// Each held entry changed in place by `f`, its place in the store kept.
+    pub fn update(&mut self, mut f: impl FnMut(&mut V)) {
+        for (_, v) in self.held.values_mut() {
+            f(v);
+        }
+    }
+
     /// Everything dropped and the front back at 0: a new run.
     pub fn clear(&mut self) {
         self.held.clear();
@@ -182,6 +190,8 @@ pub struct Column {
     store: RowStore<(Outcome, Record)>,
     /// The boundary the march stands on, once begun.
     at: Option<u32>,
+    /// The grid the held entries were marched on, once the column has marched.
+    grid: Option<Grid>,
 }
 
 impl Column {
@@ -192,6 +202,7 @@ impl Column {
             slots: SlotBuffers::new(1, 1),
             store: RowStore::new(cap),
             at: None,
+            grid: None,
         }
     }
 
@@ -213,14 +224,27 @@ impl Column {
         }
     }
 
-    /// The march after the field's horizon changed, `marcher` being the new one. A higher top on the same grid goes on
-    /// from the front with every entry kept (the occupant's grid never reads the horizon, or has not changed with it);
-    /// anything else is a new run, empty.
+    /// The march after the field's horizon changed, `marcher` being the new one. A higher top on the same grid, its
+    /// tick at most stretched once from `dt_step`, goes on from the front with every entry kept, their event ticks
+    /// moved to the new tick ([`crate::field::record::retick`]); anything else is a new run, empty.
     pub fn retarget(&mut self, marcher: &Marcher) {
-        match self.slots.raise_top(0, marcher.grid()) {
+        let to = *marcher.grid();
+        match self.slots.raise_top(0, &to) {
             Ok(()) | Err(ColumnRefused::NotMarching) => {}
-            Err(_) => self.reset(),
+            Err(_) => return self.reset(),
         }
+        // Checked whatever the tick: a settled slot takes any raise, so a grid on another `Δ_sync` at the same tick would
+        // otherwise keep rows indexed by the old grid's landings.
+        if let Some(from) = self.grid {
+            if !from.raised_to(&to) {
+                return self.reset();
+            }
+            if from.values.tick != to.values.tick {
+                self.store
+                    .update(|(_, record)| record.sim = retick(record.sim, &from, &to));
+            }
+        }
+        self.grid = Some(to);
     }
 
     /// The boundary the march stands on: 0 before it has begun or after a restart.
@@ -233,6 +257,7 @@ impl Column {
         self.store.clear();
         self.slots = SlotBuffers::new(1, 1);
         self.at = None;
+        self.grid = None;
     }
 
     /// Marches the column `work` steps toward the required boundaries it does not hold: from where it stands when they
@@ -244,6 +269,7 @@ impl Column {
         };
         // The march may stand past the last row taken (a poll that ran out of work part-way), so the restart test reads
         // the slot's own boundary as well: comparing with the rows taken alone leaves a refused request.
+        self.grid = Some(*marcher.grid());
         let stands = self.at.map(|at| at.max(self.slots.boundary(0)));
         if stands.is_none_or(|at| first < at) {
             let (slot, descriptor) = marcher.begin(self.index, 0)?;

@@ -30,15 +30,18 @@ pub fn canonical_nan() -> f32 {
     f32::from_bits(CANONICAL_QNAN_BITS)
 }
 
-/// The sim-key values the read side derives from (lowering Part 3; payload §4, §5): the macro-step `dt_macro`, the
-/// Benettin shadow's initial separation `delta_0`, the renormalisation interval `n_renorm` and `horizon_steps`. The
-/// masses are the sample's own `ICDescriptor`'s, not the sim key's, and each read takes them apart (`masses`).
+/// The sim-key values the read side derives from (lowering Part 3; payload §4, §5): the tick `dt_macro` the event
+/// times are stored in, the Benettin shadow's initial separation `delta_0`, the renormalisation interval `n_renorm`,
+/// `horizon_steps`, and the landing grid `delta_sync`, `Δ_sync`, the spacing of `n_land`, the Welford samples and the
+/// renormalisations. The masses are the sample's own `ICDescriptor`'s, not the sim key's, and each read takes them
+/// apart (`masses`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ReadParams {
     pub dt_macro: f32,
     pub delta_0: f32,
     pub n_renorm: u32,
     pub horizon_steps: u32,
+    pub delta_sync: f32,
 }
 
 /// The read-side `SimState`, the same at every tier (lowering Part 3a): the stored members every variant holds, the
@@ -96,10 +99,6 @@ pub struct SimState {
     pub Lz_drift: f32,
     pub n: [f32; 3],
 }
-
-/// The compiled-in sync quantum `Δ_sync` = 0.125, the landing spacing of `n_land`, the Welford samples and the
-/// renormalisations.
-pub const SYNC_QUANTUM: f32 = 0.125;
 
 /// The ticks in one landing interval where `Δ_sync/τ` is a whole number, to within `Δ_sync/65536`, else 0: the
 /// integer form of the tick rule (docs/design/principia_one_march.md, "Event times keep 0.001 resolution"). The float
@@ -447,7 +446,7 @@ pub fn sim_state_from_ftle(
     params: &ReadParams,
 ) -> SimState {
     let n = tm_t_end_step(s.times);
-    let n_land = landings(n, SYNC_QUANTUM, params.dt_macro);
+    let n_land = landings(n, params.delta_sync, params.dt_macro);
     let ftle_ok = ftle_valid(
         s.packed_a,
         true,
@@ -492,7 +491,7 @@ pub fn sim_state_from_ftle(
         word: if has_word { word } else { FGW_UNBOUND },
         ftle: ftle(s.S, delta, params.delta_0, n, params.dt_macro, ftle_ok),
         ftle_valid: ftle_ok,
-        diffusion: diffusion_slope(s.C_ty, n_land, SYNC_QUANTUM),
+        diffusion: diffusion_slope(s.C_ty, n_land, params.delta_sync),
         diffusion_slope_valid: diffusion_slope_valid(n_land),
         total_substeps_log2: total_substeps_log2(s.total_substeps),
         t_end_fraction: tm_t_end_fraction(s.times, params.horizon_steps),
@@ -530,7 +529,7 @@ pub fn sim_state_from_base(
     params: &ReadParams,
 ) -> SimState {
     let n = tm_t_end_step(s.times);
-    let n_land = landings(n, SYNC_QUANTUM, params.dt_macro);
+    let n_land = landings(n, params.delta_sync, params.dt_macro);
     let ftle_ok = ftle_valid(
         s.packed_a,
         false,
@@ -574,7 +573,7 @@ pub fn sim_state_from_base(
         word: if has_word { word } else { FGW_UNBOUND },
         ftle: canonical_nan(),
         ftle_valid: ftle_ok,
-        diffusion: diffusion_slope(s.C_ty, n_land, SYNC_QUANTUM),
+        diffusion: diffusion_slope(s.C_ty, n_land, params.delta_sync),
         diffusion_slope_valid: diffusion_slope_valid(n_land),
         total_substeps_log2: total_substeps_log2(s.total_substeps),
         t_end_fraction: tm_t_end_fraction(s.times, params.horizon_steps),

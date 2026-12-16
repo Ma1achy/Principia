@@ -34,14 +34,15 @@ use kernel::driver::cadence::{WordCadence, WrapperCadence};
 use kernel::driver::carried::Carried;
 use kernel::driver::failure::{decode_failed, failed_shadow};
 use kernel::driver::march::{march_from, LoopUniforms, Mark, Pair, Start};
-use kernel::driver::ticks::Ticks;
+use kernel::driver::ticks::{rescale_closure, rescale_stored, rescale_times, Ticks};
 use kernel::occupant::{Geom, State};
 use kernel::payload::{
-    bb_budget_exhausted, fgw_pack, sd_detail, sd_is_failed, sd_state, FreeGroupWord, ICDescriptor,
-    ICDescriptorOf, ReadParams, SimState, SimStateBase, SimStateFTLE, FGW_UNBOUND,
+    bb_budget_exhausted, fgw_pack, half, sd_detail, sd_is_failed, sd_state, FreeGroupWord,
+    ICDescriptor, ICDescriptorOf, ReadParams, SimState, SimStateBase, SimStateFTLE, FGW_UNBOUND,
     STATE_DECODE_FAILED, STATE_RUNNING,
 };
 use kernel::word::WordBuffer;
+use ledger::constants::DT_MACRO_FLOOR;
 use ledger::gen::read::Tier;
 
 use super::{Field, Outcome};
@@ -82,7 +83,7 @@ impl Record {
     pub fn first_unusable(&self, params: &ReadParams) -> Option<u32> {
         bb_budget_exhausted(self.sim.budget_bits).then(|| {
             let tick = kernel::payload::tm_t_end_step(self.sim.times);
-            kernel::payload::landings(tick, kernel::payload::SYNC_QUANTUM, params.dt_macro) + 1
+            kernel::payload::landings(tick, params.delta_sync, params.dt_macro) + 1
         })
     }
 }
@@ -207,10 +208,11 @@ pub struct Grid {
 }
 
 impl Grid {
-    /// The loop's values of `key` at the default `Δ_sync` and `η`, the GPU survey's (`engine::flat_grid::survey_uniforms`).
+    /// The loop's values of `key` at its `Δ_sync` and the default `η`, the GPU survey's
+    /// (`engine::flat_grid::survey_uniforms`).
     pub fn of(key: &MarchKey) -> Grid {
         Grid {
-            values: LoopUniforms::defaults(&key.loop_values),
+            values: key.loop_uniforms(),
         }
     }
 
@@ -236,17 +238,53 @@ impl Grid {
 
     /// The tick of landing `k`.
     pub fn tick_of(&self, k: u32) -> u32 {
-        Ticks::new(self.values.delta_sync, self.values.tick).landing(k)
+        self.ticks().landing(k)
     }
 
+    /// The tick rule the event times are stored in: `Δ_sync` and the tick `τ`.
+    pub fn ticks(&self) -> Ticks<f32> {
+        Ticks::new(self.values.delta_sync, self.values.tick)
+    }
+
+    /// Whether `to` is this grid with another top and another tick, and nothing else: a raised horizon, which
+    /// stretches the tick past `T = 65.535` and never moves a landing. A tick changes only from the unstretched
+    /// `dt_step`, so every held tick is rescaled at most once. Don't allow a stretched tick to stretch again: each
+    /// rescale floors, so chained raises drift every held tick down to its landing (a drag from 70 to 100 in steps
+    /// of 0.01 moves an event 78 ticks early).
+    pub fn raised_to(&self, to: &Grid) -> bool {
+        let held = LoopUniforms {
+            tick: self.values.tick,
+            landings: self.values.landings,
+            ..to.values
+        };
+        let once = to.values.tick == self.values.tick
+            || self.values.tick == DT_MACRO_FLOOR.number() as f32;
+        held == self.values && to.values.landings >= self.values.landings && once
+    }
+}
+
+/// The stored record `sim` of a march on `from`, its event ticks moved to `to`'s tick: `from` raised to `to`
+/// ([`Grid::raised_to`]).
+pub fn retick(sim: SimStateFTLE, from: &Grid, to: &Grid) -> SimStateFTLE {
+    let (a, b) = (from.ticks(), to.ticks());
+    SimStateFTLE {
+        times: rescale_times(sim.times, &a, &b),
+        closure_step: half(rescale_closure(u32::from(sim.closure_step), &a, &b)),
+        ..sim
+    }
+}
+
+impl Grid {
     /// The read side's values for records marched on this grid: `dt_macro` the tick `τ` the event times are in,
-    /// `horizon_steps` the top's tick, `n_renorm` 0 and `delta_0` unused (no shadow).
+    /// `horizon_steps` the top's tick, `delta_sync` the landings' spacing, `n_renorm` 0 and `delta_0` unused (no
+    /// shadow).
     pub fn read(&self) -> ReadParams {
         ReadParams {
             dt_macro: self.values.tick,
             delta_0: 0.0,
             n_renorm: 0,
             horizon_steps: self.tick_of(self.values.landings),
+            delta_sync: self.values.delta_sync,
         }
     }
 }
@@ -372,10 +410,11 @@ impl Slot {
         }
     }
 
-    /// A begun march's top raised to `to`'s, which must be its grid with a higher top and nothing else changed (the
-    /// regularised occupants' grid never reads the horizon, and an unregularised one's does where `dt_macro` follows
-    /// it): the run goes on from where it stands, so the rows it takes after are the rows of the one march to the new
-    /// top, bit for bit. Refused as [`ColumnRefused::NewRun`] otherwise.
+    /// A begun march's top raised to `to`'s, which must be its grid with a higher top and at most a stretched tick
+    /// ([`Grid::raised_to`]): the run goes on from where it stands, its held ticks moved to the new tick
+    /// ([`retick`]), so the rows it takes after are the rows of the one march to the new top, their states and counts
+    /// bit for bit and their event ticks within one tick. Refused as [`ColumnRefused::NewRun`] otherwise, including a
+    /// second stretch of an already stretched tick.
     pub fn raise_top(&mut self, to: &Grid) -> Result<(), ColumnRefused> {
         match self {
             Slot::Marching(run) => run.raise_top(to),
@@ -851,10 +890,24 @@ impl<P: Pair, E: kernel::detect::escape_rule::EscapeRule<f32> + Send> Run for Ma
     }
 
     fn raise_top(&mut self, to: &Grid) -> Result<(), ColumnRefused> {
-        if to.with_top(self.grid.values.landings) != self.grid
-            || to.values.landings < self.grid.values.landings
-        {
+        if !self.grid.raised_to(to) {
             return Err(ColumnRefused::NewRun);
+        }
+        // A stretched tick moves the ticks the march holds, the loop's write and the cadence's clock and `d_min` stamp;
+        // integration never reads the tick, so the march goes on.
+        if to.values.tick != self.grid.values.tick {
+            let (from, onto) = (self.grid.ticks(), to.ticks());
+            self.stored = rescale_stored(self.stored, &from, &onto);
+            let moved = |t: u32| from.rescale(t, &onto);
+            match self.cadence.as_mut().expect("a slot holds its cadence") {
+                Cad::Plain(c) => c.retick(moved),
+                Cad::Worded(c) => c.inner_mut().retick(moved),
+            }
+            if let Some(rows) = self.rows.as_mut() {
+                for (_, taken) in rows.taken.iter_mut() {
+                    taken.sim = retick(taken.sim, &self.grid, to);
+                }
+            }
         }
         self.grid = *to;
         // A march that ended on its old top only: it goes on to the new one.

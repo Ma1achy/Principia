@@ -10,7 +10,9 @@
 use std::collections::BTreeMap;
 
 use kernel::generated::links::{LinkParams, Selection};
-use ledger::constants::{MU_MAX, Q_MAX, SLICE_AXIS_Z_Q3, WINDOW_SQUARE_CENTRE, WINDOW_SQUARE_HALF};
+use ledger::constants::{
+    DELTA_SYNC, MU_MAX, Q_MAX, SLICE_AXIS_Z_Q3, WINDOW_SQUARE_CENTRE, WINDOW_SQUARE_HALF,
+};
 use ledger::links::{self as registry, Slot};
 use serde::{Deserialize, Serialize};
 
@@ -672,15 +674,27 @@ pub enum KernelVariant {
     BringUp,
 }
 
-/// `T`/`dt`/thresholds/`eps` (gui_state_contract §2). The horizon `T` was added for the dev GUI's Time, whose scrubber
-/// spans `[0, T]` (R-404's `TimeStep`), and its hover label, "at t of t_max" (render_gui_spec §G2) (R-390, "Contract
-/// fields"); `dt`, the thresholds and `eps` join with the requirements that need them (R-133).
+/// The march's clock (docs/design/principia_one_march.md, "One clock"): the horizon `T` and the landing grid `Δ_sync`.
+/// The thresholds and `eps` join with what needs them.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Horizon {
     /// The single global horizon `T` (canonical_spec; dd_simstate_payload §2): reaching it without escape or collision
     /// is `bounded`. The GUI's `t_max`.
     pub t: f64,
+    /// `Δ_sync`, the one sampling grid: the march lands at every `k·Δ_sync`, and Welford, `θ̃`, escape and the stored
+    /// landing count are read there. Default 1/8.
+    pub delta_sync: f64,
+}
+
+impl Horizon {
+    /// The horizon `t` on the default grid, `Δ_sync` = 1/8.
+    pub fn at(t: f64) -> Self {
+        Horizon {
+            t,
+            delta_sync: DELTA_SYNC.number(),
+        }
+    }
 }
 
 /// Collision radius `r_coll` (gui_state_contract §2).

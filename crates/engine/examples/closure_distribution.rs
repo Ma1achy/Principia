@@ -32,7 +32,7 @@ fn zero_view(horizon: f64) -> SimConfig {
         size: [1, 1],
     };
     SimConfig {
-        horizon: Horizon { t: horizon },
+        horizon: Horizon::at(horizon),
         ..quad.sim_key()
     }
 }

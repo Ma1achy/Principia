@@ -97,6 +97,7 @@ use render::present::{self, Rgb};
 use render::raster::Grid;
 use render::registry::{self, Catalogue, Category, ZERO_SOURCE};
 
+use kernel::payload::diffusion_c_tt;
 /// The kernel's read side and f16 packing, for the render crate's tests, which reach the kernel only through this
 /// dev-dependency (systems_architecture §7.1), as they reach the synthetic harness; and the word's append and symbol
 /// read (payload §3), for the word inspector's tests.
@@ -104,7 +105,7 @@ pub use kernel::payload::{
     angular_momentum_z, f16_bits_to_f32, f32_to_f16_bits, fgw_length_raw, fgw_symbol, hamiltonian,
     shape, SimState, FGW_NO_SYMBOL, STATE_DECODE_FAILED, STATE_SIM_FAILED,
 };
-use kernel::payload::{diffusion_c_tt, SYNC_QUANTUM};
+use kernel::regularisation::sync::delta_sync;
 pub use kernel::word::fgw_append;
 
 /// The scenes, by name.
@@ -528,6 +529,7 @@ pub fn context(grid: Grid) -> Context {
         ensemble_spread: 0.0,
         out_of_chart: false,
         valid_sample_count: 1,
+        delta_sync: 0.125,
     }
 }
 
@@ -920,7 +922,7 @@ pub fn showcase(set: &mut Synthetic, nudge: u32) {
             0 => (0.0, 0.0),
             _ => (
                 at(0.41, 0.45, 17),
-                SLOPE[k] * diffusion_c_tt(n / TICKS_PER_LANDING, SYNC_QUANTUM),
+                SLOPE[k] * diffusion_c_tt(n / TICKS_PER_LANDING, delta_sync::<f32>()),
             ),
         };
         // Samples 3, 4 and 7 hold long words, 76, 76 and 74 symbols cycling from different starts, whose top limbs,
@@ -1200,6 +1202,7 @@ impl Scene {
             delta_0: c.delta_0,
             n_renorm: c.n_renorm,
             horizon_steps: c.horizon_steps,
+            delta_sync: 0.125,
         };
         sim_state_from_ftle(
             self.set.simstate(i),

@@ -1366,6 +1366,7 @@ const INPUTS: FrameInputs = FrameInputs {
     delta_0: 1e-6,
     n_renorm: 16,
     horizon_steps: 1000,
+    delta_sync: 0.125,
 };
 
 /// The render loop's rig: the loop, its target, and the sim buffers it reads.
@@ -3058,6 +3059,7 @@ mod compaction_forms {
             delta_0: 1e-6,
             n_renorm: 16,
             horizon_steps: s.context.horizon_steps,
+            delta_sync: 0.125,
         };
         let readback = read_back(&h, &simstate);
         assert!(

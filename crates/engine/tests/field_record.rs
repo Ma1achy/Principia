@@ -65,7 +65,7 @@ fn zero_view() -> SimConfig {
         size: [1, 1],
     };
     SimConfig {
-        horizon: Horizon { t: HORIZON },
+        horizon: Horizon::at(HORIZON),
         ..quad.sim_key()
     }
 }
@@ -1103,7 +1103,7 @@ fn ran(carried: &Carried<f32>) -> Regularisation {
 /// The zero view at `T = 3`, 4 × 4, under `integrator`.
 fn small_view(integrator: Integrator) -> SimConfig {
     SimConfig {
-        horizon: Horizon { t: 3.0 },
+        horizon: Horizon::at(3.0),
         integrator,
         ..zero_view()
     }
@@ -1243,6 +1243,7 @@ mod tile_and_lane_rendering {
             ensemble_spread: 0.375,
             out_of_chart: false,
             valid_sample_count: 3,
+            delta_sync: 0.125,
         }
     }
 

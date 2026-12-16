@@ -99,7 +99,7 @@ pub fn sim(plane: Plane) -> SimConfig {
         links: Links::defaults(),
         integrator: Integrator::default(),
         kernel_variant: KernelVariant::Physics,
-        horizon: Horizon { t: IMAGE_HORIZON },
+        horizon: Horizon::at(IMAGE_HORIZON),
         collision: Collision::default(),
         escape: Default::default(),
         quality: Quality {},
@@ -121,9 +121,10 @@ pub fn after(sim: &SimConfig, edits: &[SetField]) -> SimConfig {
     out
 }
 
-/// FNV-1a 64 of `sim`'s canonical serialisation, a latent key's `"id":"latent"` and `"lz_star":null` left out: the stored
-/// digests were taken without the chart id, so it is stripped to keep them valid (`contract`'s canonical tests hold the
-/// id's own text).
+/// FNV-1a 64 of `sim`'s canonical serialisation, a latent key's `"id":"latent"` and `"lz_star":null` and the default
+/// `"delta_sync":0.125` left out: the stored digests were taken without them, so they are stripped to keep them valid
+/// (`contract`'s canonical tests hold their own text). Only the default `Δ_sync` is stripped, so another still moves the
+/// key.
 pub fn key(sim: &SimConfig) -> u64 {
     let text = canonical::to_string(sim).expect("canonical");
     fnv(text
@@ -132,6 +133,7 @@ pub fn key(sim: &SimConfig) -> u64 {
             r#""chart":{"#,
             1,
         )
+        .replacen(r#""horizon":{"delta_sync":0.125,"#, r#""horizon":{"#, 1)
         .as_bytes())
 }
 

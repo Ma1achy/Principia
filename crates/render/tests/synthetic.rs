@@ -38,6 +38,7 @@ fn context(grid: Grid) -> Context {
         ensemble_spread: 0.25,
         out_of_chart: false,
         valid_sample_count: 13,
+        delta_sync: 0.125,
     }
 }
 
@@ -1915,7 +1916,7 @@ mod synthetic_fields {
     @fragment
     fn qa_draw(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<u32> {
         let i = u32(pos.x);
-        let rgb = shade_sample(i, pos.xy, 0.25, vec3<f32>(1.0, 1.0, 2.0), ReadParams(0.125, 0.0625, 16u, 1000u));
+        let rgb = shade_sample(i, pos.xy, 0.25, vec3<f32>(1.0, 1.0, 2.0), ReadParams(0.125, 0.0625, 16u, 1000u, 0.125));
         return vec4<u32>(bitcast<vec3<u32>>(rgb), i);
     }
     ";

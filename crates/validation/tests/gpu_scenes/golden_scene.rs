@@ -594,6 +594,7 @@ fn check_masses(mut s: Scene, read: impl Fn(&Scene, u32) -> SimState) {
         delta_0: c.delta_0,
         n_renorm: c.n_renorm,
         horizon_steps: c.horizon_steps,
+        delta_sync: 0.125,
     };
     let want = kernel::payload::sim_state_from_ftle(
         s.set.simstate(2),

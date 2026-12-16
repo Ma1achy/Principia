@@ -310,7 +310,11 @@ pub fn ftle_read<R: WrapperReal>(
     dt_macro: R,
 ) -> R {
     let n = tm_t_end_step(s.times);
-    let n_land = crate::payload::landings(n, crate::payload::SYNC_QUANTUM, dt_macro.quantise());
+    let n_land = crate::payload::landings(
+        n,
+        crate::regularisation::sync::delta_sync::<f32>(),
+        dt_macro.quantise(),
+    );
     // `step_count ≥ 1` is implied: a completed renormalisation needs a landing.
     let valid = !sd_is_failed(s.packed_a)
         && completed_renorms(n_land, params.n_renorm) > 0

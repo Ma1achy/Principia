@@ -185,7 +185,7 @@ const ENSEMBLE_ENTRY: &str = r"
 
 @fragment
 fn t_ensemble(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<u32> {
-    let params = ReadParams(0.01, 1e-6, 16u, 1000u);
+    let params = ReadParams(0.01, 1e-6, 16u, 1000u, 0.125);
     let s = sample_read(0u, spread_in[0], has_ensemble(), vec3<f32>(1.0, 1.0, 1.0), params);
     return vec4<u32>(bitcast<u32>(s.ensemble_spread), u32(has_ensemble()), u32(has_ftle), u32(has_word));
 }
@@ -560,7 +560,7 @@ const ENTRY: &str = r"
 
 @fragment
 fn e_toggle(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<u32> {
-    let s = sample_read(0u, spread_in[0], has_ensemble(), vec3<f32>(1.0, 1.0, 1.0), ReadParams(0.01, 1e-6, 16u, 1000u));
+    let s = sample_read(0u, spread_in[0], has_ensemble(), vec3<f32>(1.0, 1.0, 1.0), ReadParams(0.01, 1e-6, 16u, 1000u, 0.125));
     return vec4<u32>(bitcast<u32>(s.ensemble_spread), select(0u, 1u, has_ensemble()), 7u, 0u);
 }
 ";
