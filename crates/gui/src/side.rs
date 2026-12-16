@@ -110,6 +110,11 @@ pub trait EngineSide {
         None
     }
 
+    /// Takes in the quads finished since the last frame and updates [`Self::refining`], before the frame's panels read
+    /// the side: the figure painted later in the frame is then the one the reading is of. Don't drop the call or move
+    /// it after the panels: Time would read 100% a frame after the figure reached the playhead.
+    fn collect(&mut self) {}
+
     /// The region of the figure `view = [s₀, t₀, s₁, t₁]` as the engine measures it: clipped to the quad the figure
     /// draws; none where the side draws no quad, or the view leaves nothing of it.
     fn measure_region(&self, _view: [f64; 4]) -> Option<RegionKey> {
@@ -697,6 +702,11 @@ pub struct RealSide {
     /// The quads keyed on the sim key alone, the playhead ignored: a control's.
     #[cfg(test)]
     ignores_playhead: bool,
+    /// The frame's quads were taken in by [`EngineSide::collect`]: the figure draws what the reading was of.
+    collected: bool,
+    /// [`EngineSide::collect`] does nothing: a control's.
+    #[cfg(test)]
+    uncollected: bool,
     /// The picture is out of date: a quad arrived, left or was dropped, or the grid moved.
     dirty: bool,
     /// How many quads of the grid are not held and not failed: what is still to compute.
@@ -780,6 +790,9 @@ impl RealSide {
             device_planes: usize::MAX,
             #[cfg(test)]
             ignores_playhead: false,
+            collected: false,
+            #[cfg(test)]
+            uncollected: false,
             dirty: false,
             queued: 0,
             halted: false,
@@ -854,6 +867,9 @@ impl RealSide {
             device_planes: usize::MAX,
             #[cfg(test)]
             ignores_playhead: false,
+            collected: false,
+            #[cfg(test)]
+            uncollected: false,
             dirty: false,
             queued: 0,
             halted: false,
@@ -1088,9 +1104,7 @@ impl RealSide {
         let n = self.quad_n();
         let anchor = self.anchored(&view, restart);
         // The figure follows the playhead: the quads are asked for with their records at its landing.
-        let landing = engine::quadtree::playhead_landing(&anchor, self.store.render().playhead.t);
-        #[cfg(test)]
-        let landing = landing.filter(|_| !self.ignores_playhead);
+        let landing = self.playhead_landing(&anchor);
         let map = ViewMap::between(&anchor.plane, &view.plane).unwrap_or(ViewMap::identity());
         let covered = if self.layer_shown {
             [0.0, 0.0, 1.0, 1.0]
@@ -1148,11 +1162,15 @@ impl RealSide {
         if restart {
             self.recompute_quads();
         }
-        self.deliver();
+        // Taken in once a frame: a quad arriving after `collect` waits for the next frame, so the figure never runs
+        // ahead of the reading the panels drew.
+        if !std::mem::take(&mut self.collected) {
+            self.deliver();
+        }
         let pointer = self.store.render().hover.at.map(|at| map.view_to_plane(at));
         self.schedule(&anchor, rect, pointer);
         self.show_quads(&anchor);
-        let share = self.landed_share(&anchor);
+        let share = self.landed_share(&anchor, landing);
         self.scrub.frame(self.anchors, landing, share);
         if self.halted || self.held {
             self.scrub.end();
@@ -1237,6 +1255,14 @@ impl RealSide {
     #[cfg(test)]
     pub(crate) fn ignoring_playhead(mut self) -> Self {
         self.ignores_playhead = true;
+        self
+    }
+
+    /// The side with [`EngineSide::collect`] doing nothing: the quads are taken in when the figure is painted, after
+    /// the panels have read the side.
+    #[cfg(test)]
+    pub(crate) fn uncollected(mut self) -> Self {
+        self.uncollected = true;
         self
     }
 
@@ -1609,6 +1635,14 @@ impl RealSide {
         self.hover.follow(key);
     }
 
+    /// The playhead's landing on `anchor`'s grid: the landing the figure follows.
+    fn playhead_landing(&self, anchor: &SimConfig) -> Option<u32> {
+        let landing = engine::quadtree::playhead_landing(anchor, self.store.render().playhead.t);
+        #[cfg(test)]
+        let landing = landing.filter(|_| !self.ignores_playhead);
+        landing
+    }
+
     /// Draws the quads the cache holds as one picture where it changed, the held ones in the order that keeps the view's
     /// nearest quads last evicted.
     fn show_quads(&mut self, anchor: &SimConfig) {
@@ -1704,13 +1738,13 @@ impl RealSide {
 
     /// The share of the view's cells drawn at the playhead's landing, by their own quad or an ancestor's: the scrub's
     /// progress, landed quads over the view's quads. 1 where the view wants none.
-    fn landed_share(&self, anchor: &SimConfig) -> f64 {
+    fn landed_share(&self, anchor: &SimConfig, landing: Option<u32>) -> f64 {
         let Some(w) = &self.wanted else { return 1.0 };
         let cells = w.grid.cells();
         if cells.is_empty() {
             return 1.0;
         }
-        let key_of = |address| w.key_at(anchor, address, 0, w.landing);
+        let key_of = |address| w.key_at(anchor, address, 0, landing);
         draw::draw_list(&cells, &self.cache, &key_of).len() as f64 / cells.len() as f64
     }
 
@@ -1723,7 +1757,7 @@ impl RealSide {
         let Some((anchor, _)) = &d.anchored else {
             return false;
         };
-        d.landing == w.landing && d.grid == w.grid && self.landed_share(anchor) >= 1.0
+        d.landing == w.landing && d.grid == w.grid && self.landed_share(anchor, w.landing) >= 1.0
     }
 
     /// The quads of the view as the picture draws them, each its quad's sim key and its own body at the drawn landing;
@@ -2066,6 +2100,26 @@ impl EngineSide for RealSide {
 
     fn refining(&self) -> Option<f64> {
         self.scrub.reading
+    }
+
+    fn collect(&mut self) {
+        #[cfg(test)]
+        if self.uncollected {
+            return;
+        }
+        if self.held || self.quads_ref().is_none() {
+            return;
+        }
+        let Some(anchor) = self.anchor.clone().filter(|_| self.wanted.is_some()) else {
+            return;
+        };
+        self.deliver();
+        self.collected = true;
+        // The playhead's landing now, not the one the quads were last asked for: on the frame a scrub lands the panel
+        // already reads its start.
+        let landing = self.playhead_landing(&anchor);
+        let share = self.landed_share(&anchor, landing);
+        self.scrub.frame(self.anchors, landing, share);
     }
 
     fn gpu_refused(&self) -> Option<String> {

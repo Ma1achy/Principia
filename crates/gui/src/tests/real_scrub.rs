@@ -1,20 +1,27 @@
 //! The scrub on the real engine: the figure follows the playhead on the quadtree, and a scrub re-integrates. The side
-//! follows the CPU march on one worker, 16 texels a quad, the start state's horizon 50, refining off, its view panned
-//! by a quarter each way so it shows four quads, each its own job. The playhead is put at 40 and the view settled
-//! there; then the playhead is scrubbed to 10, one `SetField`, and the frames run until the figure is at 10. Pass
-//! criteria, written before the first run:
+//! follows the CPU march on one worker, 16 texels a quad, the horizon 8, refining off, its view panned by a quarter
+//! each way so it shows four quads, each its own job. The playhead is put at 6 and the view settled there; then the
+//! playhead is scrubbed to 2, one `SetField`, and the frames run until the figure is at 2. Pass criteria, written
+//! before the first run:
 //!
-//! - **`scrub_reintegrates`.** At 40 the figure stands at landing 320 (`40 / Δ_sync`, `Δ_sync = 1/8`). After the scrub
-//!   the backend is entered once for each of the view's quads, every time at landing 80, each a march begun at `t = 0`
-//!   ([`engine::field::Marcher::at_landing`]: there is no other way to a landing); the figure ends at landing 80; and
-//!   every quad it draws holds, byte for byte, the records the CPU march of that quad stores at landing 80. No record
-//!   of landing 320 is drawn at 10: the picture held at 40 is never read as the one at 10. While it re-integrates the
+//! - **`scrub_reintegrates`.** At 6 the figure stands at landing 48 (`6 / Δ_sync`, `Δ_sync = 1/8`). After the scrub the
+//!   backend is entered once for each of the view's quads, every time at landing 16, each a march begun at `t = 0`
+//!   ([`engine::field::Marcher::at_landing`]: there is no other way to a landing); the figure ends at landing 16; and
+//!   every quad it draws holds, byte for byte, the records the CPU march of that quad stores at landing 16. No record
+//!   of landing 48 is drawn at 2: the picture held at 6 is never read as the one at 2. While it re-integrates the
 //!   progress is shown: some frame reads a fraction below 1. Control: a side keyed on the sim key alone, the playhead
-//!   ignored, draws the horizon at 40 and fails.
+//!   ignored, draws the horizon at 6 and fails.
 //! - **`scrub_progress_real`.** The fraction read each frame (`EngineSide::refining`, landed quads over the view's
 //!   quads) from the scrub's frame to the first frame the figure is drawn at the playhead: present on every such frame,
 //!   never falling, below 1 on every frame before that first frame and exactly 1 on it. Controls: the recorded sequence
 //!   with one fall put in, and with 100% read one frame before the figure reaches the playhead, each fail.
+//! - **`scrub_progress_in_the_panel`.** The same through the app's frame, as the Time panel draws it: the app on the
+//!   real side, 16 texels a quad, refining off, the horizon 2, the view panned by a quarter, settled at the horizon,
+//!   then scrubbed to 1 (landing 8). From the frame the scrub lands to the first frame whose figure is drawn at the
+//!   playhead, every frame's Time panel shows "refining · N%", N never falls, N is below 100 on every frame before
+//!   that first frame and 100 on it. Control: the side with the frame's quads taken in only when the figure is
+//!   painted, after the panel has read it, shows each reading a frame late (below 100% on the frame the figure
+//!   reaches the playhead) and fails.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -22,12 +29,14 @@ use std::time::{Duration, Instant};
 
 use engine::contract::interface::EngineInterface;
 use engine::contract::set_field::{Edit, SetField, SimField};
-use engine::contract::sim_config::SimConfig;
+use engine::contract::sim_config::{Horizon, SimConfig};
 use engine::field::{Cancel, Cpu, Field, FieldBackend, FieldError, Stored};
 use engine::field_service::Body;
 use engine::quadtree::march::Threaded;
 
-use super::support::rejects;
+use super::support::{frame_texts, headless, rejects};
+use crate::app::App;
+use crate::capture::FORMAT;
 use crate::explore::manifold_view::point;
 use crate::explore::time::playhead_edit;
 use crate::layout::Placement;
@@ -111,7 +120,7 @@ fn frames_until(side: &mut RealSide, done: impl Fn(&RealSide) -> bool) -> Vec<Re
     panic!("the side never settled: {:?}", out.last());
 }
 
-/// The scrub from 40 to 10 ([the module](self)) on a side `adapt` makes of the rig's.
+/// The scrub from 6 to 2 ([the module](self)) on a side `adapt` makes of the rig's.
 fn scrub(adapt: impl FnOnce(RealSide) -> RealSide) -> Run {
     let (sim, render) = start();
     let canvas = Arc::new(
@@ -144,7 +153,11 @@ fn scrub(adapt: impl FnOnce(RealSide) -> RealSide) -> Run {
         clip: [0, 0, 48, 48],
         background: [0, 0, 0],
     });
-    side.engine().set_field(playhead_edit(40.0));
+    side.engine().set_field(SetField {
+        edit: Edit::Sim(SimField::Horizon(Horizon { t: 8.0 })),
+        no_history: false,
+    });
+    side.engine().set_field(playhead_edit(6.0));
     // One frame anchors the quads on the start state's plane; the pan after it is a view of that anchor, so its grid
     // straddles the anchor's cells.
     frame(&mut side);
@@ -156,7 +169,7 @@ fn scrub(adapt: impl FnOnce(RealSide) -> RealSide) -> Run {
     frames_until(&mut side, |s| !s.computing() && s.drawn_landing().is_some());
     let before = side.drawn_landing();
     backend.landings.lock().expect("the record").clear();
-    side.engine().set_field(playhead_edit(10.0));
+    side.engine().set_field(playhead_edit(2.0));
     let frames = frames_until(&mut side, |s| !s.computing() && s.at_playhead());
     let entered = backend.landings.lock().expect("the record").clone();
     let drawn = side.drawn_bodies();
@@ -193,16 +206,16 @@ fn check_reintegrates(run: &Run) {
     );
     assert_eq!(
         run.before,
-        Some(Some(landing(40))),
-        "the figure did not stand at 40 before the scrub"
+        Some(Some(landing(6))),
+        "the figure did not stand at 6 before the scrub"
     );
     assert!(
         !run.entered.is_empty(),
         "the scrub began no march at landing {}",
-        landing(10)
+        landing(2)
     );
     assert!(
-        run.entered.iter().all(|l| *l == Some(landing(10))),
+        run.entered.iter().all(|l| *l == Some(landing(2))),
         "the scrub marched other landings: {:?}",
         run.entered
     );
@@ -213,8 +226,8 @@ fn check_reintegrates(run: &Run) {
     );
     assert_eq!(
         run.frames.last().and_then(|r| r.landing),
-        Some(Some(landing(10))),
-        "the figure did not end at 10"
+        Some(Some(landing(2))),
+        "the figure did not end at 2"
     );
     assert_eq!(
         run.drawn.len(),
@@ -223,13 +236,13 @@ fn check_reintegrates(run: &Run) {
     );
     for (sim, body) in &run.drawn {
         let own = Cpu
-            .stored_at(sim, [N; 2], 0, Some(landing(10)), &Cancel::new())
+            .stored_at(sim, [N; 2], 0, Some(landing(2)), &Cancel::new())
             .expect("the quad's march")
             .expect("a march nothing cancelled");
         assert!(
             payload_bytes(body) == payload_bytes(&Body::Stored(own)),
-            "a quad drawn at 10 is not the march's records at landing {}",
-            landing(10)
+            "a quad drawn at 2 is not the march's records at landing {}",
+            landing(2)
         );
     }
     assert!(
@@ -337,4 +350,142 @@ fn early() -> Vec<Reading> {
     );
     frames[reached - 1].fraction = Some(1.0);
     frames
+}
+
+/// One frame of the app as the Time panel drew it: its "refining · N%" text, and whether the figure painted that
+/// frame is at the playhead.
+type PanelFrame = (Option<String>, bool);
+
+/// The scrub to 1 through the app's frame ([the module](self)), on a side `adapt` makes of the rig's; each frame from
+/// the scrub's to the first whose figure is at the playhead.
+fn panel_scrub(adapt: impl FnOnce(RealSide) -> RealSide) -> Vec<PanelFrame> {
+    let (sim, render) = start();
+    let canvas = Arc::new(
+        RealCanvas::open(&Field {
+            size: [2, 2],
+            outcomes: vec![Default::default(); 4],
+        })
+        .expect("a GPU adapter for the real canvas"),
+    );
+    let side = RealSide::with_canvas(sim, render, canvas)
+        .following(Threaded::with_workers(Arc::new(Cpu), 4));
+    let mut app = App::new(adapt(side), FORMAT);
+    app.windows.run.quad_n = N;
+    app.windows.run.refine = false;
+    app.windows.run.gpu = false;
+    app.windows.run.stand_in = false;
+    let mut h = headless();
+    app.set_field(SetField {
+        edit: Edit::Sim(SimField::Horizon(Horizon { t: 2.0 })),
+        no_history: false,
+    });
+    frame_texts(&mut h, &mut app);
+    let plane = app.side().engine().snapshot().sim.plane;
+    app.set_field(SetField {
+        edit: Edit::Sim(SimField::Z0(point(&plane, 0.75, 0.75))),
+        no_history: false,
+    });
+    let end = Instant::now() + Duration::from_secs(300);
+    while app.side().computing() || app.side().drawn_landing().is_none() {
+        assert!(
+            Instant::now() < end,
+            "the view never settled at the horizon"
+        );
+        frame_texts(&mut h, &mut app);
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert_eq!(
+        app.side().drawn_landing(),
+        Some(None),
+        "the figure is not at the horizon"
+    );
+    app.set_field(playhead_edit(1.0));
+    let mut frames = Vec::new();
+    loop {
+        assert!(
+            Instant::now() < end,
+            "the scrub never reached the playhead: {frames:?}"
+        );
+        let texts = frame_texts(&mut h, &mut app);
+        let reading = texts
+            .into_iter()
+            .find(|t| t.starts_with(crate::explore::time::REFINING));
+        let at = app.side().at_playhead();
+        frames.push((reading, at));
+        if at {
+            assert_eq!(
+                app.side().drawn_landing(),
+                Some(Some(8)),
+                "the figure is not at 1"
+            );
+            return frames;
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
+/// The percentage a panel text reads.
+fn percent(text: &str) -> u32 {
+    text.rsplit(' ')
+        .next()
+        .and_then(|p| p.strip_suffix('%'))
+        .and_then(|p| p.parse().ok())
+        .unwrap_or_else(|| panic!("`{text}` reads no percentage"))
+}
+
+/// Pass criteria: see the header. `frames` runs from the scrub's frame to the first at the playhead.
+fn check_panel(frames: &[PanelFrame]) {
+    let reached = frames.len() - 1;
+    let reading = |i: usize| {
+        frames[i]
+            .0
+            .as_deref()
+            .map(percent)
+            .unwrap_or_else(|| panic!("frame {i} of {reached} shows no progress"))
+    };
+    assert_eq!(
+        reading(reached),
+        100,
+        "the frame the figure reaches the playhead does not read 100%"
+    );
+    let mut last = 0;
+    for i in 0..reached {
+        let n = reading(i);
+        assert!(
+            n >= last,
+            "the progress falls at frame {i}: {last}% to {n}%"
+        );
+        assert!(
+            n < 100,
+            "frame {i} reads 100% before the figure reaches the playhead at frame {reached}"
+        );
+        last = n;
+    }
+}
+
+/// The panel's readings with repeats dropped, and the last frame's.
+fn summary(frames: &[PanelFrame]) -> String {
+    let mut shown: Vec<&str> = frames
+        .iter()
+        .map(|(t, _)| t.as_deref().unwrap_or("none"))
+        .collect();
+    let last = shown.last().copied();
+    shown.dedup();
+    format!(
+        "{} frames, panel {shown:?}, on the frame at the playhead {last:?}",
+        frames.len()
+    )
+}
+
+#[test]
+fn scrub_progress_in_the_panel() {
+    let frames = panel_scrub(|s| s);
+    eprintln!("scrub_progress_in_the_panel: {}", summary(&frames));
+    check_panel(&frames);
+    let late = panel_scrub(RealSide::uncollected);
+    eprintln!("scrub_progress_in_the_panel, control: {}", summary(&late));
+    rejects(
+        "the quads taken in after the panel has read the side",
+        || check_panel(&late),
+    );
 }
