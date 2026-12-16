@@ -27,8 +27,8 @@
 
 use super::advance::{Cadence, Reached};
 use super::benettin::s_failed;
+use super::march::WrapperReal;
 use super::shape::NO_REFERENCE;
-use super::wrapper::WrapperReal;
 use crate::detect::label::{Fired, Label};
 use crate::occupant::{Geom, State};
 use crate::payload::{
@@ -151,8 +151,8 @@ impl Detector {
     }
 }
 
-/// The march's cadence with the failure path's record kept beside it (`super::wrapper`'s loop): every call passed on to
-/// `inner`, and two things the wrapper needs whatever the cadence is. The failure a regularised march reports
+/// The march's cadence with the failure path's record kept beside it (`super::march`'s loop): every call passed on to
+/// `inner`, and two things the loop needs whatever the cadence is. The failure a regularised march reports
 /// ([`Cadence::non_finite`]), so its cause reaches the label under a cadence that keeps none; and the last finite state
 /// the cadence left, so a failed sample stores a state the march reached, never the one that failed it.
 ///

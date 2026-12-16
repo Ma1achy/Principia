@@ -466,7 +466,7 @@ mod isosceles {
     use kernel::chart::Chart;
     use kernel::decode::{decode, Ic, Latent as Controls};
     use kernel::detect::escape_rule::DefaultRule;
-    use kernel::driver::wrapper::integrate_detecting_rule;
+    use kernel::driver::march::march_rule;
     use kernel::generated::links::Defaults;
     use kernel::occupant::rk4::Rk4;
     use kernel::payload::{sd_state, STATE_BOUNDED, STATE_COLLISION, STATE_ESCAPE};
@@ -693,11 +693,15 @@ mod isosceles {
             ..SimUniforms::default()
         })
         .expect("the key is accepted");
-        let out = integrate_detecting_rule::<
-            Composed<Rk4, AarsethZare<FieldAz>>,
-            f64,
-            DefaultRule<f64>,
-        >(ic, &v.wrapper_uniforms_f64(), v.collision_radius(), false);
+        let out = march_rule::<Composed<Rk4, AarsethZare<FieldAz>>, f64, DefaultRule<f64>>(
+            ic,
+            &validation::drift::grid::<Composed<Rk4, AarsethZare<FieldAz>>, _>(
+                &v.wrapper_uniforms_f64(),
+            ),
+            v.collision_radius(),
+            false,
+            u32::MAX,
+        );
         (sd_state(out.packed_a), out.r, out.p)
     }
 

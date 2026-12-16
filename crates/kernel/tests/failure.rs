@@ -9,6 +9,10 @@
 //!
 //! Every criterion here is the rule written before the run: an exact value, or a bitwise match with a reference run.
 
+use kernel::driver::advance::Lent;
+use kernel::driver::march::march_detecting;
+use kernel::driver::march::march_with;
+use kernel::driver::march::Pair;
 use std::cell::Cell;
 
 #[cfg(feature = "controls")]
@@ -16,16 +20,17 @@ use crate::failure_support::Scan;
 use crate::failure_support::{count, nans};
 use kernel::decode::Ic;
 use kernel::detect::collision::CollisionRadius;
-use kernel::driver::advance::{Advance, AdvanceParams, AdvanceReal, Advanced, Cadence};
-use kernel::driver::benettin::{integrate_ftle, BenettinParams};
+use kernel::driver::advance::Cadence;
+use kernel::driver::benettin::BenettinParams;
+use kernel::driver::cadence::monitored;
 use kernel::driver::cadence::WrapperCadence;
 use kernel::driver::failure::{
     decode_failed, failed_shadow, sim_failed, DETAIL_DERIVED, DETAIL_INF, DETAIL_NAN,
 };
-use kernel::driver::wrapper::{integrate_detecting, integrate_with, monitored, WrapperUniforms};
+use kernel::driver::march::WrapperUniforms;
 use kernel::occupant::kdk::Kdk;
 use kernel::occupant::rk4::Rk4;
-use kernel::occupant::{CapabilityProfile, Geom, State, Stepper};
+use kernel::occupant::{CapabilityProfile, Geom, State, StepReal, Stepper};
 use kernel::payload::{
     cf_coll_floor, diffusion_slope, pa_d_min_is_unset, sd_detail, sd_dmin_pair, sd_state,
     tm_t_dmin_step, tm_t_end_step, SimStateBase, SimStateBaseOf, SimStateFTLE, PA_D_MIN_UNSET,
@@ -79,10 +84,16 @@ fn key(steps: u32) -> WrapperUniforms<f32> {
     }
 }
 
-/// The run of `A` from `ic` under `key` through the wrapper and its cadence, the monitored fields written, as
-/// [`integrate_detecting`] runs it at `r_coll = 0`.
-fn run<A: Advance>(ic: &Ic<f32>, key: &WrapperUniforms<f32>) -> SimStateBase {
-    integrate_detecting::<A, f32>(ic, key, CollisionRadius::none())
+/// The run of `A` from `ic` under `key` through the loop and its cadence, the monitored fields written, as
+/// [`march_detecting`] runs it at `r_coll = 0`.
+fn run<A: Pair>(ic: &Ic<f32>, key: &WrapperUniforms<f32>) -> SimStateBase {
+    march_detecting::<A, f32>(
+        ic,
+        &crate::march_support::grid::<A, _>(key),
+        CollisionRadius::none(),
+        false,
+        u32::MAX,
+    )
 }
 
 /// Heggie's values as the engine's field runs them (`engine::field::heggie_params`), a configuration of the
@@ -490,57 +501,56 @@ enum Poison {
 }
 
 thread_local! {
-    /// The poison and where: macro-step, and whether on its first substep or its last.
-    static PLAN: Cell<Option<(Poison, u32, bool)>> = const { Cell::new(None) };
+    /// The poison and the step it poisons, counted from the march's first.
+    static PLAN: Cell<Option<(Poison, u32)>> = const { Cell::new(None) };
+    /// The steps [`Poisoned`] has taken on this thread since the plan was set.
+    static TAKEN: Cell<u32> = const { Cell::new(0) };
 }
 
-/// KDK's march with one step poisoned, as [`PLAN`] says: a stepper's `ADVANCE`, its state after the poisoned step
-/// handed to the cadence like any other.
+/// KDK with one step poisoned, as [`PLAN`] says: the state after the poisoned step handed on like any other.
 struct Poisoned;
 
-impl Advance for Poisoned {
-    fn advance<R: AdvanceReal, C: Cadence<R>>(
-        state: &State<R>,
-        geom: &Geom<R>,
-        t_now: u32,
-        t_target: u32,
-        params: &AdvanceParams<R>,
-        cadence: &mut C,
-    ) -> Advanced<R> {
-        let steps = (t_target - t_now) * params.n_sub;
-        let dt = params.dt_macro / R::count(params.n_sub);
-        let (mut s, mut g, mut taken) = (*state, *geom, 0);
-        while taken < steps && !cadence.done() {
-            (s, g) = Kdk::step(&s, dt, &g);
-            if let Some((what, at, last)) = PLAN.get() {
-                let here = if last { taken + 1 == steps } else { taken == 0 };
-                if t_now == at && here {
-                    match what {
-                        Poison::Nan => s.r[1][0] = R::at_width(f32::NAN, f64::NAN),
-                        Poison::PosInf => s.p[2][1] = R::at_width(f32::INFINITY, f64::INFINITY),
-                        Poison::NegInf => {
-                            s.r[0][1] = R::at_width(f32::NEG_INFINITY, f64::NEG_INFINITY)
-                        }
-                        Poison::Coincide => s.r[1] = s.r[0],
-                    }
-                    g = Geom::new(&s.m, &s.r);
-                }
-            }
-            cadence.after_step(&mut s, &mut g);
-            taken += 1;
-        }
-        Advanced {
-            state: s,
-            geom: g,
-            substeps: taken,
-        }
+impl Stepper for Poisoned {
+    fn profile() -> CapabilityProfile {
+        Kdk::profile()
     }
+
+    fn step<R: StepReal>(state: &State<R>, dt: R, geom: &Geom<R>) -> (State<R>, Geom<R>) {
+        let (mut s, mut g) = Kdk::step(state, dt, geom);
+        let n = TAKEN.get();
+        TAKEN.set(n + 1);
+        if let Some((what, at)) = PLAN.get() {
+            if n == at {
+                let zero = R::one() - R::one();
+                match what {
+                    Poison::Nan => s.r[1][0] = (R::one() / zero) * zero,
+                    Poison::PosInf => s.p[2][1] = R::one() / zero,
+                    Poison::NegInf => s.r[0][1] = -(R::one() / zero),
+                    Poison::Coincide => s.r[1] = s.r[0],
+                }
+                g = Geom::new(&s.m, &s.r);
+            }
+        }
+        (s, g)
+    }
+}
+
+/// Sets [`PLAN`] to poison macro-step `at` of [`triple`]'s march (its first substep, or its last where `last`): the
+/// step's index is KDK's own count of the substeps before it.
+fn plan(what: Poison, at: u32, last: bool) {
+    let step = if last {
+        run::<Kdk>(&triple(), &key(at + 1)).total_substeps - 1
+    } else {
+        run::<Kdk>(&triple(), &key(at)).total_substeps
+    };
+    PLAN.set(Some((what, step)));
+    TAKEN.set(0);
 }
 
 /// The run of [`Poisoned`] from [`triple`] over 40 macro-steps, `what` at macro-step `at` (its first substep, or its
 /// last where `last`).
 fn poisoned_run(what: Poison, at: u32, last: bool) -> SimStateBase {
-    PLAN.set(Some((what, at, last)));
+    plan(what, at, last);
     let out = run::<Poisoned>(&triple(), &key(40));
     PLAN.set(None);
     out
@@ -656,7 +666,12 @@ negative_control!(
     "the overflowing IC under a cadence that detects nothing",
     expected = "the label",
     check_failed_words(
-        &integrate_with::<Kdk, f32, _>(&overflowing(), &key(40), &mut Blind),
+        &march_with::<Kdk, f32, _>(
+            &overflowing(),
+            &crate::march_support::grid::<Kdk, _>(&key(40)),
+            Lent(&mut Blind)
+        )
+        .0,
         STATE_SIM_FAILED,
         DETAIL_DERIVED,
         "a blind march"
@@ -687,7 +702,7 @@ fn failure_is_measurement_at_step_zero() {
                 out.E_0
             );
         }
-        let ftle = integrate_ftle::<Kdk, f32>(
+        let ftle = crate::march_support::ftle::<Kdk, f32>(
             &ic,
             &key(40),
             CollisionRadius::none(),
@@ -993,8 +1008,13 @@ negative_control!(
     "the poisoned march under a cadence that detects no failure",
     expected = "a NaN stored",
     {
-        PLAN.set(Some((Poison::Nan, 10, false)));
-        let out = integrate_with::<Poisoned, f32, _>(&triple(), &key(40), &mut Blind);
+        plan(Poison::Nan, 10, false);
+        let out = march_with::<Poisoned, f32, _>(
+            &triple(),
+            &crate::march_support::grid::<Poisoned, _>(&key(40)),
+            Lent(&mut Blind),
+        )
+        .0;
         PLAN.set(None);
         assert_eq!(nans(&[out]), vec![], "a NaN stored");
     }
@@ -1013,7 +1033,7 @@ fn no_nan_in_storage_real_payloads() {
             ic.p[2] = [-(ic.p[0][0] + ic.p[1][0]), -(ic.p[0][1] + ic.p[1][1])];
             base.push(run::<Kdk>(&ic, &key(200)));
             base.push(run::<HeggieRk4>(&ic, &key(200)));
-            ftle.push(integrate_ftle::<Kdk, f32>(
+            ftle.push(crate::march_support::ftle::<Kdk, f32>(
                 &ic,
                 &key(200),
                 CollisionRadius::none(),
@@ -1092,10 +1112,15 @@ negative_control!(
 
 /// `write`, the cadence's write of a finished run, keeps a failed sample failed, with its words, and twice is once.
 fn check_written(write: fn(SimStateBase, &WrapperCadence<f32>) -> SimStateBase) {
-    PLAN.set(Some((Poison::PosInf, 4, false)));
+    plan(Poison::PosInf, 4, false);
     let ic = triple();
     let mut cadence = WrapperCadence::new(&ic.m, &ic.r, &ic.p);
-    let out = integrate_with::<Poisoned, f32, _>(&ic, &key(40), &mut cadence);
+    let out = march_with::<Poisoned, f32, _>(
+        &ic,
+        &crate::march_support::grid::<Poisoned, _>(&key(40)),
+        Lent(&mut cadence),
+    )
+    .0;
     PLAN.set(None);
     assert_eq!(
         sd_state(out.packed_a),
@@ -1112,7 +1137,7 @@ fn check_written(write: fn(SimStateBase, &WrapperCadence<f32>) -> SimStateBase) 
     assert_eq!(write(written, &cadence), written, "written twice");
 }
 
-/// A measurement behind a changed expectation (`tests/logh_seam.rs`'s `logh_seam_non_finite_fails`): logH's TTL mode at
+/// A measurement behind a changed expectation: logH's TTL mode at
 /// two coincident bodies of Burrau's triangle. Its entry size is finite and its first step's size is finite, and that
 /// step's regularised state holds a NaN, so the step-7 cause is 0 by the ruled rule; the logH mode's entry size is not
 /// finite, so it exits at its entry with 2. Criterion: under TTL, `h` finite and a NaN in the stepped state, at f32 and

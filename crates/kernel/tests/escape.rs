@@ -1,6 +1,6 @@
 //! The escape detector (`kernel::detect::escape`; integrator_contract Part 7; dd_integrator §3.6; pitfalls §2), on the
 //! fixtures of `fixtures/escape/`, each read from its file:
-//! - `escape_detector_hyperbolic_ejection`: through the wrapper on the default occupant, a hyperbolic ejection fires
+//! - `escape_detector_hyperbolic_ejection`: through the loop on the default occupant, a hyperbolic ejection fires
 //!   once the shape has settled, with the escaper's body index, and the run ends there, labelled `escape`. Control: a
 //!   rule with no closure condition, which fires at the first window mark.
 //! - `escape_detector_grazing_near_escape`: a third body just bound never fires, marched or with its shape taken as
@@ -45,10 +45,13 @@ use kernel::detect::collision::CollisionRadius;
 use kernel::detect::escape::{
     self, escaper, ionised, is_mark, pair_unbound, relative, settled, Verdict, TAU_PROVISIONAL,
 };
-use kernel::driver::advance::{Advance, Cadence};
+use kernel::driver::advance::Cadence;
+use kernel::driver::advance::Lent;
 use kernel::driver::cadence::WrapperCadence;
+use kernel::driver::march::march_with;
+use kernel::driver::march::Pair;
+use kernel::driver::march::WrapperUniforms;
 use kernel::driver::substep::NsubThresholds;
-use kernel::driver::wrapper::{integrate_resumed_with, integrate_with, WrapperUniforms};
 use kernel::generated::nsub_thresholds::NSUB_TABLE_ROWS;
 use kernel::occupant::kdk::Kdk;
 use kernel::occupant::rk4::Rk4;
@@ -494,7 +497,7 @@ fn marched(name: &str, rule: Rule) -> Probe {
     probe
 }
 
-/// A sim key for the wrapper's loop: `dt_macro`, `horizon_steps`, and `N_sub = n_max` throughout.
+/// A sim key for the loop: `dt_macro`, `horizon_steps`, and `N_sub = n_max` throughout.
 fn key(dt_macro: f64, horizon_steps: u32, n_max: u32) -> WrapperUniforms<f64> {
     WrapperUniforms {
         dt_macro,
@@ -515,7 +518,7 @@ fn ic_of(s: &State<f64>) -> Ic<f64> {
     }
 }
 
-/// The wrapper's run of the fixture `name` to its `t_end` by the default occupant, the macro-step the sync quantum,
+/// The loop's run of the fixture `name` to its `t_end` by the default occupant, the macro-step the sync quantum,
 /// with the wrapper's own cadence at `r_coll = 0`, under the stop option: these fixtures state when the first label
 /// fires, which is where that option ends the march (the default label is live; `tests/escape_live.rs`).
 fn wrapped(name: &str) -> SimStateBaseOf<f64> {
@@ -528,14 +531,18 @@ fn wrapped(name: &str) -> SimStateBaseOf<f64> {
     )
 }
 
-/// The wrapper's march under the closure rule, these fixtures' detector, with the stop option on.
-fn stopping<A: kernel::driver::advance::Advance, R: kernel::driver::wrapper::WrapperReal>(
+/// The loop's march under the closure rule, these fixtures' detector, with the stop option on.
+fn stopping<A: kernel::driver::march::Pair, R: kernel::driver::march::WrapperReal>(
     ic: &Ic<R>,
     uniforms: &WrapperUniforms<R>,
     radius: CollisionRadius,
 ) -> SimStateBaseOf<R> {
-    kernel::driver::wrapper::integrate_detecting_rule::<A, R, kernel::detect::escape_rule::Closure<R>>(
-        ic, uniforms, radius, true,
+    kernel::driver::march::march_rule::<A, R, kernel::detect::escape_rule::Closure<R>>(
+        ic,
+        &crate::march_support::grid_at::<A, _>(uniforms, uniforms.dt_macro),
+        radius,
+        true,
+        u32::MAX,
     )
 }
 
@@ -581,7 +588,7 @@ fn escape_detector_hyperbolic_ejection() {
         "E_rel(2) = {} at t = 0",
         e[2]
     );
-    // Through the wrapper: the run ends at the firing, labelled.
+    // Through the loop: the run ends at the firing, labelled.
     let out = wrapped("hyperbolic_ejection");
     let fired = sd_state(out.packed_a) == STATE_ESCAPE;
     let t = f64::from(tm_t_end_step(out.times)) * DELTA_SYNC;
@@ -1163,17 +1170,21 @@ struct Grid {
     probe: Probe,
 }
 
-/// A stepper's march of the bound fixture through the wrapper at the macro-step `q`, watched by a probe of `mark`.
-fn stepper_grid<A: Advance>(who: &'static str, q: Quantum, mark: fn(u32, f64) -> bool) -> Grid {
+/// A stepper's march of the bound fixture through the loop at the macro-step `q`, watched by a probe of `mark`.
+fn stepper_grid<A: Pair>(who: &'static str, q: Quantum, mark: fn(u32, f64) -> bool) -> Grid {
     let s = state("grazing_near_escape");
     let mut probe = Probe::new(&s, real, mark);
     let steps = (GRID_T / q.value()).round() as u32;
-    integrate_with::<A, f64, _>(&ic_of(&s), &key(q.value(), steps, 2), &mut probe);
+    march_with::<A, f64, _>(
+        &ic_of(&s),
+        &crate::march_support::grid::<A, _>(&key(q.value(), steps, 2)),
+        Lent(&mut probe),
+    );
     Grid { who, q, probe }
 }
 
-/// Every grid march: KDK and Yoshida on the macro-step grid, through the wrapper; Aarseth–Zare, Heggie and logH on
-/// the sync grid, by their marches; and Heggie through the wrapper at a macro-step that is not its sync quantum.
+/// Every grid march: KDK and Yoshida on the macro-step grid, through the loop; Aarseth–Zare, Heggie and logH on
+/// the sync grid, by their marches; and Heggie through the loop at a macro-step that is not its sync quantum.
 fn grids(mark: fn(u32, f64) -> bool) -> Vec<Grid> {
     let s = state("grazing_near_escape");
     let mut out = Vec::new();
@@ -1213,8 +1224,8 @@ fn grids(mark: fn(u32, f64) -> bool) -> Vec<Grid> {
             probe,
         });
     }
-    // Each regularised occupant through the wrapper and its seam, the macro-step half its sync quantum: the samples
-    // are the sync grid's, one per boundary landed on, none from the wrapper's macro-steps.
+    // Each regularised occupant through the loop and its seam, the macro-step half its sync quantum: the samples
+    // are the sync grid's, one per boundary landed on, none from the loop's macro-steps.
     out.push(seam_grid::<Default10>(
         "Heggie × RK4 through the wrapper at dt_macro = 0.05",
         mark,
@@ -1230,14 +1241,17 @@ fn grids(mark: fn(u32, f64) -> bool) -> Vec<Grid> {
     out
 }
 
-/// A regularised occupant's march of the bound fixture through the wrapper at `dt_macro = 0.05`, its sync quantum
+/// A regularised occupant's march of the bound fixture through the loop at `dt_macro = 0.05`, its sync quantum
 /// [`DELTA_SYNC`], watched by a probe of `mark`.
-fn seam_grid<A: Advance>(who: &'static str, mark: fn(u32, f64) -> bool) -> Grid {
-    assert!(A::OWN_SAMPLING, "{who} does not report its own sampling");
+fn seam_grid<A: Pair>(who: &'static str, mark: fn(u32, f64) -> bool) -> Grid {
     let s = state("grazing_near_escape");
     let mut probe = Probe::new(&s, real, mark);
     let steps = (GRID_T / 0.05).round() as u32;
-    integrate_with::<A, f64, _>(&ic_of(&s), &key(0.05, steps, 1), &mut probe);
+    march_with::<A, f64, _>(
+        &ic_of(&s),
+        &crate::march_support::grid_at::<A, _>(&key(0.05, steps, 1), DELTA_SYNC),
+        Lent(&mut probe),
+    );
     Grid {
         who,
         q: SYNC[0],
@@ -1502,12 +1516,17 @@ fn check_register(who: &str, s: &State<f64>, events: &[Event]) -> usize {
     marks
 }
 
-/// The register over a KDK march through the wrapper, two substeps to a macro-step, and over the default occupant's:
+/// The register over a KDK march through the loop, two substeps to a macro-step, and over the default occupant's:
 /// [`check_register`], with marks met and internal steps between them; and the `SimState` stores the register.
 fn check_lagged(refresh: bool) {
     let s = state("grazing_near_escape");
     let mut kdk = Watching::new(&s, refresh);
-    let out = integrate_with::<Kdk, f64, _>(&ic_of(&s), &key(0.05, 80, 2), &mut kdk);
+    let out = march_with::<Kdk, f64, _>(
+        &ic_of(&s),
+        &crate::march_support::grid::<Kdk, _>(&key(0.05, 80, 2)),
+        Lent(&mut kdk),
+    )
+    .0;
     let out = kdk.finish(out);
     let steps = kdk.events.iter().filter(|e| e.sample.is_none()).count();
     assert_eq!(
@@ -1517,7 +1536,12 @@ fn check_lagged(refresh: bool) {
     );
     assert_eq!(check_register("KDK", &s, &kdk.events), 10, "KDK's marks");
     let mut heggie = Watching::new(&s, refresh);
-    let stored = integrate_with::<Default10, f64, _>(&ic_of(&s), &key(0.1, 40, 1), &mut heggie);
+    let stored = march_with::<Default10, f64, _>(
+        &ic_of(&s),
+        &crate::march_support::grid_at::<Default10, _>(&key(0.1, 40, 1), DELTA_SYNC),
+        Lent(&mut heggie),
+    )
+    .0;
     let stored = heggie.finish(stored);
     let steps = heggie.events.iter().filter(|e| e.sample.is_none()).count();
     println!(
@@ -1578,9 +1602,9 @@ impl Cadence<f64> for NoReload {
 }
 
 /// A KDK march of the hyperbolic ejection cut mid-window, at `t = 120.35`, and re-booted from its stored `SimState`
-/// with a fresh cadence, the register reloaded by the wrapper's re-boot hook or not (`reload`), run on past the mark at
+/// with a fresh cadence, the register reloaded by the loop's re-boot hook or not (`reload`), run on past the mark at
 /// `t = 120.4`: it goes on as the uncut march, which has not fired there (its chord is 0.558/d, about `4·10⁻³`), to
-/// the same state and register. The caller does not reload the register: the wrapper hands the stored state to the
+/// the same state and register. The caller does not reload the register: the loop hands the stored state to the
 /// cadence ([`Cadence::resume`]). Under the stop option, so a firing the re-boot's wrong window makes ends the march
 /// and shows; live, it would be re-read at the next mark.
 fn check_reboot(reload: bool) {
@@ -1607,7 +1631,7 @@ fn check_reboot(reload: bool) {
     .stopping_on_escape(true);
     let out = if reload {
         let mut cadence = fresh;
-        let out = integrate_resumed_with::<Kdk, f64, _>(
+        let out = crate::march_support::resumed_with::<Kdk, f64, _>(
             &ic,
             &key(dt, end, 1),
             &mut cadence,
@@ -1617,7 +1641,7 @@ fn check_reboot(reload: bool) {
         cadence.finish(out)
     } else {
         let mut cadence = NoReload(fresh);
-        let out = integrate_resumed_with::<Kdk, f64, _>(
+        let out = crate::march_support::resumed_with::<Kdk, f64, _>(
             &ic,
             &key(dt, end, 1),
             &mut cadence,

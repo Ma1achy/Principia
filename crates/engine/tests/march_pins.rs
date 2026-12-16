@@ -7,8 +7,7 @@
 //! **What is marched.** The one loop (`kernel::driver::march`), at the sim key's defaults
 //! (`engine::first_slice::uniforms_for` at f32, `engine::precision::march_key` at f64): the survey's step-control values
 //! (`FieldValues`, `FieldAz`, `FieldLogH`), with Eq. 20 and TTL as those values with only the time transformation
-//! changed. Guard 3 holds it against the kernel wrapper, run beside it, field by field: what moves by design is listed
-//! in `masked`. The interval cap test holds every interval to the cap and its forced landing.
+//! changed. The interval cap test holds every interval to the cap and its forced landing.
 //!
 //! **The boundary states** are read where the march reports its sampling points (`Cadence::sample`): every sync
 //! boundary under a regularised pair, and every macro-step under `none`, of which every `Δ_sync / dt_macro`-th is a
@@ -31,16 +30,15 @@ use kernel::chart::Latent;
 use kernel::decode::Ic;
 use kernel::detect::collision::CollisionRadius;
 use kernel::detect::label::Fired;
-use kernel::driver::advance::{Advance, Cadence};
+use kernel::driver::advance::Cadence;
+use kernel::driver::cadence::monitored;
 use kernel::driver::cadence::WrapperCadence;
 use kernel::driver::carried::Carried;
 use kernel::driver::march::{
     interval_capped, march as one_loop, march_detecting, LoopUniforms, Pair,
 };
+use kernel::driver::march::{CoMarch, WrapperReal, WrapperUniforms};
 use kernel::driver::substep::Quantise;
-use kernel::driver::wrapper::{
-    integrate_detecting_to, integrate_owned_for, monitored, CoMarch, WrapperReal, WrapperUniforms,
-};
 use kernel::occupant::kdk::Kdk;
 use kernel::occupant::rk4::Rk4;
 use kernel::occupant::yoshida4::Yoshida4;
@@ -232,6 +230,9 @@ struct Key<R> {
     /// The one loop's run written as if its budget were not spent, then marked spent: a pending escape written over
     /// an exhausted march's `running`. The control of `capped_runs_never_leap`.
     escape_over_exhausted: bool,
+    /// The loop with no interval cap (`LoopUniforms::interval_cap` at `u32::MAX`): an interval runs until it lands or
+    /// the march ends. The reference `capped_runs_never_leap` holds the capped runs to.
+    uncapped: bool,
 }
 
 /// The sim key of horizon `t`: the zero view's, every march value the default.
@@ -259,6 +260,7 @@ fn key32(t: f64) -> Key<f32> {
         radius: k.radius,
         stop_on_escape: k.stop_on_escape,
         escape_over_exhausted: false,
+        uncapped: false,
     }
 }
 
@@ -269,6 +271,7 @@ fn key64(t: f64) -> Key<f64> {
         radius: k.radius,
         stop_on_escape: k.stop_on_escape,
         escape_over_exhausted: false,
+        uncapped: false,
     }
 }
 
@@ -293,7 +296,10 @@ fn march<P: Pair, R: PinReal>(ic: &Ic<R>, key: &Key<R>, forward_sample: bool) ->
         count: 0,
     };
     let mut carried = Carried::unregistered();
-    let u = LoopUniforms::defaults(&key.loop_values);
+    let mut u = LoopUniforms::defaults(&key.loop_values);
+    if key.uncapped {
+        u.interval_cap = u32::MAX;
+    }
     let (out, capture) = one_loop::<P::Reg, P::Step, R, _, ()>(
         ic,
         &u,
@@ -318,42 +324,6 @@ fn march<P: Pair, R: PinReal>(ic: &Ic<R>, key: &Key<R>, forward_sample: bool) ->
     };
     Run {
         out,
-        boundaries: capture.boundaries.0,
-        each: capture.each,
-        count: capture.count,
-    }
-}
-
-/// The wrapper's march of `ic` by `A` to the horizon, the boundaries captured: every sync boundary under a regularised
-/// pair, every `Δ_sync / dt_macro`-th macro-step under `none`.
-fn wrapper_march<A: Advance, R: PinReal>(ic: &Ic<R>, key: &Key<R>) -> Run<R> {
-    let forward_sample = true;
-    let every = if A::OWN_SAMPLING {
-        1
-    } else {
-        // `dt_macro` is 0.001 rounded at its width, so the ratio is 125 only to that precision.
-        let ratio = delta_sync::<f64>() / key.loop_values.dt_macro.to_f64();
-        assert!(
-            (ratio - ratio.round()).abs() < 1e-4,
-            "Δ_sync is a whole number of macro-steps: {ratio}"
-        );
-        ratio.round() as u32
-    };
-    let capture = Capture {
-        inner: WrapperCadence::with_radius(&ic.m, &ic.r, &ic.p, key.radius)
-            .stopping_on_escape(key.stop_on_escape),
-        every,
-        forward_sample,
-        boundaries: Digest::new(),
-        each: Vec::new(),
-        count: 0,
-    };
-    let mut carried = Carried::unregistered();
-    let horizon = key.loop_values.horizon_steps;
-    let (out, capture) =
-        integrate_owned_for::<A, R, _>(ic, &key.loop_values, capture, &mut carried, horizon);
-    Run {
-        out: monitored(out, &capture.inner),
         boundaries: capture.boundaries.0,
         each: capture.each,
         count: capture.count,
@@ -435,26 +405,34 @@ fn line<P: Pair, R: PinReal>(ic: &Ic<R>, key: &Key<R>) -> String {
 }
 
 /// Every pair: its name, its regularisation, the stepper it composes (its type's name), its runs at f32 and at f64,
-/// the wrapper's and the one loop's runs for guard 3, and its swap probe.
+/// its uncapped and capped runs, and its swap probe.
 struct PinPair {
     name: &'static str,
     choice: Choice,
     stepper: fn() -> &'static str,
     f32: Run32,
     f64: Run64,
+    probe: fn(&Ic<f64>) -> Result<(), String>,
     both32: Both<f32>,
     both64: Both<f64>,
-    probe: fn(&Ic<f64>) -> Result<(), String>,
     widest32: fn(&Ic<f32>, &Key<f32>, u32) -> Widest,
     widest64: fn(&Ic<f64>, &Key<f64>, u32) -> Widest,
 }
 
-/// The wrapper's run and the one loop's of the same start, for a pair at one width.
+/// The uncapped loop's run and the capped loop's of the same start, for a pair at one width.
 type Both<R> = fn(&Ic<R>, &Key<R>) -> (Run<R>, Run<R>);
 
-/// The wrapper's run and the one loop's of the same start.
-fn both<P: Pair + Advance, R: PinReal>(ic: &Ic<R>, key: &Key<R>) -> (Run<R>, Run<R>) {
-    (wrapper_march::<P, R>(ic, key), march::<P, R>(ic, key, true))
+/// The uncapped loop's run and the capped loop's of the same start (the capped one as `key` writes it).
+fn both<P: Pair, R: PinReal>(ic: &Ic<R>, key: &Key<R>) -> (Run<R>, Run<R>) {
+    let uncapped = Key {
+        uncapped: true,
+        escape_over_exhausted: false,
+        ..*key
+    };
+    (
+        march::<P, R>(ic, &uncapped, true),
+        march::<P, R>(ic, key, true),
+    )
 }
 
 macro_rules! pairs {
@@ -588,12 +566,12 @@ fn latent_starts() -> Vec<Start> {
             if d.degenerate.is_some() {
                 return Ok(None);
             }
-            let s = integrate_detecting_to::<Composed<Rk4, Heggie<FieldValues>>, f32>(
+            let s = march_detecting::<Composed<Rk4, Heggie<FieldValues>>, f32>(
                 &narrow(&d.ic),
-                &key.loop_values,
+                &LoopUniforms::defaults(&key.loop_values),
                 key.radius,
-                key.loop_values.horizon_steps,
                 key.stop_on_escape,
+                u32::MAX,
             );
             Ok(Some((
                 sd_state(s.packed_a),
@@ -1101,164 +1079,6 @@ negative_control!(
     "Aarseth–Zare's direct march with `η` one ULP off lands elsewhere",
     expected = "az×kdk: the direct march lands elsewhere",
     direct_matches(Family::Az, true)
-);
-
-// ── Guard 3: the one loop against the wrapper ─────────────────────────────────────────────────────────────────────
-
-/// How one run's two marches compare.
-#[derive(Debug, PartialEq)]
-enum Compared {
-    /// Every boundary and every word the design does not move are the wrapper's.
-    Held,
-    /// An interval hit the step cap (`budget_bits` bit 31); the wrapper's boundaries are the first of the loop's where
-    /// the wrapper's march ran its budget out.
-    Capped,
-}
-
-/// `s`'s words with the fields guard 3 lets move masked (docs/design/principia_one_march.md, "Guards", 3): under every
-/// pair the Welford co-moments and the event ticks' readers; under `none` `θ̃` and its hold and the escape registers and
-/// label, which move to landings; under a regulariser the ticks, the closure registers and the departed bit (read per
-/// step), `saturated` (the substep law is `none`'s alone) and bit 31.
-fn masked<R: PinReal>(s: &SimStateBaseOf<R>, none: bool) -> String {
-    use kernel::payload::{
-        set_departed, set_detail, set_interval_capped, set_saturated, set_state,
-    };
-    let zero = R::default();
-    let m = if none {
-        SimStateBaseOf {
-            mean_y: zero,
-            C_ty: zero,
-            theta: zero,
-            _reserved: 0,
-            _nhat_lag_0: zero,
-            _nhat_lag_1: zero,
-            _nhat_lag_2: zero,
-            packed_a: set_detail(set_state(s.packed_a, 0), 0),
-            ..*s
-        }
-    } else {
-        SimStateBaseOf {
-            mean_y: zero,
-            C_ty: zero,
-            times: 0,
-            closure_min: zero,
-            closure_step: 0,
-            packed_a: set_saturated(set_departed(s.packed_a, false), false),
-            budget_bits: set_interval_capped(s.budget_bits, false),
-            ..*s
-        }
-    };
-    words(&m)
-}
-
-/// The words that differ between `a` and `b`, by position in [`words`]' order.
-fn differing(a: &str, b: &str) -> Vec<usize> {
-    a.split(' ')
-        .zip(b.split(' '))
-        .enumerate()
-        .filter(|(_, (x, y))| x != y)
-        .map(|(i, _)| i)
-        .collect()
-}
-
-/// Guard 3 on one run: the wrapper's march `w` and the one loop's `one`. A capped run may move from its capped
-/// interval on; every pinned cap hit is in the run's last interval, so the wrapper's boundaries begin the loop's.
-fn compare<R: PinReal>(none: bool, w: &Run<R>, one: &Run<R>) -> Result<Compared, String> {
-    if interval_capped(one.out.budget_bits) {
-        if !one.each.starts_with(&w.each) {
-            return Err(format!(
-                "a capped run moved before the cap: the wrapper's {} boundaries are not the loop's first",
-                w.count
-            ));
-        }
-        return Ok(Compared::Capped);
-    }
-    if (w.count, w.boundaries) != (one.count, one.boundaries) {
-        let first = (0..w.each.len().max(one.each.len()))
-            .find(|&i| w.each.get(i) != one.each.get(i))
-            .map_or(0, |i| i + 1);
-        return Err(format!(
-            "the boundaries moved: {} against {}, the first that differs {first}",
-            w.count, one.count
-        ));
-    }
-    let (a, b) = (masked(&w.out, none), masked(&one.out, none));
-    if a != b {
-        return Err(format!(
-            "a word off guard 3's list moved, at {:?}:\nwrapper: {a}\n   loop: {b}",
-            differing(&a, &b)
-        ));
-    }
-    Ok(Compared::Held)
-}
-
-/// Every pinned run's two marches under guard 3; `nudge` moves the loop's start one ULP, a control.
-fn guard_three(nudge: bool) {
-    let text = stored();
-    let starts = stored_starts(&text);
-    let all = specs(starts.len());
-    let pool = engine::pool::shared().expect("the CPU pool");
-    let results = pool
-        .map(
-            all.len(),
-            |i| -> Result<(String, Result<Compared, String>), ()> {
-                let spec = &all[i];
-                let pair = &PAIRS[spec.pair];
-                let none = pair.choice == Choice::None;
-                let mut ic = starts[spec.start].ic;
-                let result = if spec.f64 {
-                    let (w, mut one) = (pair.both64)(&ic, &key64(spec.horizon));
-                    if nudge {
-                        ic.p[2][0] = f64::from_bits(ic.p[2][0].to_bits() + 1);
-                        one = (pair.both64)(&ic, &key64(spec.horizon)).1;
-                    }
-                    compare(none, &w, &one)
-                } else {
-                    let ic32 = narrow(&ic);
-                    let (w, mut one) = (pair.both32)(&ic32, &key32(spec.horizon));
-                    if nudge {
-                        let mut moved = ic32;
-                        moved.p[2][0] = f32::from_bits(moved.p[2][0].to_bits() + 1);
-                        one = (pair.both32)(&moved, &key32(spec.horizon)).1;
-                    }
-                    compare(none, &w, &one)
-                };
-                Ok((head(&starts, spec), result))
-            },
-        )
-        .expect("the marches");
-    let capped: Vec<&str> = results
-        .iter()
-        .filter(|(_, r)| r == &Ok(Compared::Capped))
-        .map(|(h, _)| h.as_str())
-        .collect();
-    eprintln!(
-        "guard 3: {} of {} runs hit the interval cap: {capped:?}",
-        capped.len(),
-        results.len()
-    );
-    let failed: Vec<String> = results
-        .iter()
-        .filter_map(|(h, r)| r.as_ref().err().map(|e| format!("{h}: {e}")))
-        .collect();
-    assert!(
-        failed.is_empty(),
-        "guard 3 fails on {} runs; the first:\n{}",
-        failed.len(),
-        failed.first().map_or("", String::as_str)
-    );
-}
-
-#[test]
-fn guard_three_holds_against_the_wrapper() {
-    guard_three(false);
-}
-
-negative_control!(
-    guard_three_holds_against_the_wrapper,
-    "the loop's start one ULP off moves a boundary",
-    expected = "guard 3 fails on",
-    guard_three(true)
 );
 
 // ── Guard 4: the swap ─────────────────────────────────────────────────────────────────────────────────────────────
@@ -1880,9 +1700,9 @@ fn ending<R: PayloadReal>(s: &SimStateBaseOf<R>) -> (u32, u32, u32, bool, bool) 
     )
 }
 
-/// Every pinned run that hits the interval cap where the wrapper's march did not end by its budget: the loop ends with
-/// the wrapper's label and detail, or exhausted at the cap and `running` (exhaustion is undetermined), never in an
-/// outcome the wrapper does not reach. With `leap`, `heggie_eq20×kdk` runs through [`Leap`]; with
+/// Every pinned run that hits the interval cap where the uncapped loop's march did not end by its budget: the loop ends
+/// with the uncapped march's label and detail, or exhausted at the cap and `running` (exhaustion is undetermined), never
+/// in an outcome the uncapped march does not reach. With `leap`, `heggie_eq20×kdk` runs through [`Leap`]; with
 /// `escape_over_exhausted`, the loop's runs are written as [`Key::escape_over_exhausted`] says.
 fn capped_runs_never_leap(leap: bool, escape_over_exhausted: bool) {
     let text = stored();
@@ -1936,19 +1756,22 @@ fn capped_runs_never_leap(leap: bool, escape_over_exhausted: bool) {
             continue;
         }
         checked += 1;
-        eprintln!("capped, the wrapper not exhausted: {h}: wrapper {w:?}, loop {one:?}");
+        eprintln!("capped, the uncapped march not exhausted: {h}: uncapped {w:?}, capped {one:?}");
         let same = (one.0, one.1) == (w.0, w.1);
         if !(same || (one.3 && one.0 == STATE_RUNNING)) {
             failed.push(format!(
-                "{h}: the wrapper ends {}/{} at tick {}, the loop {}/{} at tick {}",
+                "{h}: the uncapped march ends {}/{} at tick {}, the capped {}/{} at tick {}",
                 w.0, w.1, w.2, one.0, one.1, one.2
             ));
         }
     }
-    assert!(checked > 0, "no capped run the wrapper did not exhaust");
+    assert!(
+        checked > 0,
+        "no capped run the uncapped march did not exhaust"
+    );
     assert!(
         failed.is_empty(),
-        "a capped run ends in an outcome the wrapper does not reach: {failed:?}"
+        "a capped run ends in an outcome the uncapped march does not reach: {failed:?}"
     );
 }
 
@@ -1960,7 +1783,7 @@ fn capped_runs_never_leap_to_the_boundary() {
 negative_control!(
     capped_runs_never_leap_to_the_boundary,
     "a capped interval that steps to the boundary in one, however far",
-    expected = "an outcome the wrapper does not reach",
+    expected = "an outcome the uncapped march does not reach",
     capped_runs_never_leap(true, false)
 );
 
@@ -1970,7 +1793,7 @@ mod capped_runs_stay_running {
     negative_control!(
         capped_runs_never_leap_to_the_boundary,
         "a pending escape written over an exhausted march's running",
-        expected = "an outcome the wrapper does not reach",
+        expected = "an outcome the uncapped march does not reach",
         capped_runs_never_leap(false, true)
     );
 }

@@ -40,7 +40,7 @@
 //!
 //! **What a resumed march reloads.** Only [`Closure`] reads a register (the lagged shape point, `SimState`'s
 //! `_nhat_lag_*`), but every rule keeps it, the shape point at its last window mark ([`ShapeLag`]), so the stored
-//! register is the same under every rule and a re-booted march reads a non-zero one as a `SimState` the wrapper wrote,
+//! register is the same under every rule and a re-booted march reads a non-zero one as a `SimState` the loop wrote,
 //! and reloads it (`WrapperCadence`'s `resume`); a rule that stored zeros there would make every re-boot skip the
 //! monitor's and the collision detector's reload. [`Chazy`] also holds `E_0`, reloaded as the closure rule's is, and
 //! reads `I_max` from the cadence, whose latch a re-boot reloads. A live label a re-booted march stored is taken up by
@@ -96,7 +96,7 @@ pub trait EscapeRule<R: EscapeReal>: Copy + core::fmt::Debug + PartialEq {
 /// Today's rule: closure and `E_rel` (`super::escape`).
 pub type Closure<R> = Detector<R>;
 
-/// The default rule, the one a march that names none runs (`WrapperCadence`'s default, `integrate_detecting`): one name,
+/// The default rule, the one a march that names none runs (`WrapperCadence`'s default, `march_detecting`): one name,
 /// so the default changes here alone. Fewbody, picked by escape-live-label's re-score (`validation::escape_checks::live`,
 /// its rule written before the run): the only rule with no wrong label, wrong body included, over #49's fixtures, Burrau,
 /// the periodic orbits, the stable triples and the positive-energy slice; Burrau's first label at 77.2 of Szebehely &

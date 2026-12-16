@@ -25,7 +25,7 @@ use std::path::Path;
 use serde::Deserialize;
 
 use kernel::driver::march::Pair;
-use kernel::driver::wrapper::WrapperReal;
+use kernel::driver::march::WrapperReal;
 use kernel::occupant::euler::Euler;
 use kernel::occupant::kdk::Kdk;
 use kernel::occupant::rk4::Rk4;

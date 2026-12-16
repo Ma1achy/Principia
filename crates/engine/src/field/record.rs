@@ -9,7 +9,7 @@
 //! **The march** is the one loop (`kernel::driver::march::march_from`) by the bound pair, the march the GPU survey's
 //! lane runs (`kernel::stage::survey::march_chunk`), with the wrapper's cadence (`WrapperCadence`, under the sim key's
 //! escape rule) and, where the word is marched, the word's crossings around it (`WordCadence`). Every field of the
-//! `SimState` is the loop's write and `kernel::driver::wrapper::monitored`'s, so a record here is the kernel loop's
+//! `SimState` is the loop's write and `kernel::driver::cadence::monitored`'s, so a record here is the kernel loop's
 //! record on the CPU, word for word.
 //!
 //! **A slot marches in chunks** ([`Slot::go`]): each call runs the loop from the landing the last stopped on, ending at
@@ -29,12 +29,12 @@ use kernel::detect::collision::CollisionRadius;
 use kernel::detect::label::Fired;
 use kernel::detect::t0::t0;
 use kernel::driver::advance::Cadence;
+use kernel::driver::cadence::monitored;
 use kernel::driver::cadence::{WordCadence, WrapperCadence};
 use kernel::driver::carried::Carried;
 use kernel::driver::failure::{decode_failed, failed_shadow};
 use kernel::driver::march::{march_from, LoopUniforms, Mark, Pair, Start};
 use kernel::driver::ticks::Ticks;
-use kernel::driver::wrapper::monitored;
 use kernel::occupant::{Geom, State};
 use kernel::payload::{
     bb_budget_exhausted, fgw_pack, sd_detail, sd_is_failed, sd_state, FreeGroupWord, ICDescriptor,

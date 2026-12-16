@@ -41,7 +41,7 @@
 //! chunks of the one loop on the macro-step grid (`kernel::driver::march::march_from`,
 //! `LoopUniforms::macro_steps`), the march the payload's registers sample.
 //!
-//! **A failed run is stated, never read.** The wrapper ends a march on its first non-finite step and stores it
+//! **A failed run is stated, never read.** The loop ends a march on its first non-finite step and stores it
 //! `sim_failed`, its state the last finite one, the macro-step it failed in not completed (`kernel::driver::failure`);
 //! so a run tests each sample itself: a sample stored `sim_failed` is a state that went not finite, and otherwise a
 //! macro-step that does not complete, a state `(r, p)` or a chord that is not finite ends the run there, that sample is
@@ -57,9 +57,9 @@ use serde::Deserialize;
 use kernel::decode::Ic;
 use kernel::driver::cadence::WrapperCadence;
 use kernel::driver::carried::Carried;
+use kernel::driver::march::WrapperReal;
 use kernel::driver::march::{march_from, LoopUniforms, Mark, Start};
 use kernel::driver::welford::chord2;
-use kernel::driver::wrapper::WrapperReal;
 use kernel::occupant::yoshida4::Yoshida4;
 use kernel::payload::{sd_departed, sd_is_failed, SimStateBaseOf};
 use kernel::regularisation::NoRegularisation;
@@ -267,7 +267,7 @@ pub fn eight_shape_period() -> f64 {
 /// The chords of `fixture` at `R` under its sim key at `horizon`: each completed macro-step's, by one-landing chunks of
 /// the loop on the macro-step grid. The march stops at the first sample that is no sample ([`sample`]: a macro-step that does not complete, a
 /// state or chord that is not finite), keeps no chord for it and records its step and cause in [`Run::failed`]; the
-/// wrapper does not stop it there, Yoshida4 reporting every step reached and nothing ending the march at `r_coll = 0`.
+/// loop does not stop it there, Yoshida4 reporting every step reached and nothing ending the march at `r_coll = 0`.
 pub fn run<R: WrapperReal + Into<f64>>(fixture: &Fixture, horizon: f64, width: &'static str) -> Run
 where
     f64: AsR<R>,

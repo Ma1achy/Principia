@@ -1,7 +1,7 @@
 //! The payload's producer (`kernel::driver::producer`; dd_integrator §4, seam 5: "every field of the generation-root
 //! ledger written, per its metadata"; debug_tooling_plan §D, §E, §G; TASK-M3-22), on real CPU marches:
 //! - `producer_joins_the_tiers`: [`produce`] is the join of the paths that each wrote part of the payload: every field
-//!   but `last_symbol` is `integrate_ftle`'s, bit for bit, and `last_symbol` and the word are `integrate_word`'s; a
+//!   but `last_symbol` is `march_ftle`'s, bit for bit, and `last_symbol` and the word are `march_word`'s; a
 //!   non-finite IC is `decode_failed`, its shadow the failed one and its word empty; beside an occupant that owns its
 //!   time mapping (Heggie × RK4) no shadow is marched and the failed one is stored.
 //! - `writers_single_in_source`: no kernel source but a packed field's declared writer's, or a named exception, calls
@@ -40,6 +40,9 @@
 //! field: Burrau's problem, the figure-eight, a tight hierarchy, a head-on collision, a three-way escape, a
 //! near-singular passage, Heggie × RK4 under a tight budget and under a raised separation floor, and a non-finite IC.
 
+use kernel::driver::advance::Lent;
+use kernel::driver::march::march_with;
+use kernel::driver::march::Pair;
 use std::collections::BTreeMap;
 use std::fmt::Debug;
 
@@ -47,17 +50,16 @@ use kernel::chart::invariant::WarpReal;
 use kernel::decode::descriptor::describe;
 use kernel::decode::Ic;
 use kernel::detect::collision::CollisionRadius;
-use kernel::driver::advance::{Advance, Cadence};
-use kernel::driver::benettin::{integrate_ftle, s_failed, BenettinParams};
+use kernel::driver::advance::Cadence;
+use kernel::driver::benettin::{march_ftle, s_failed, BenettinParams};
+use kernel::driver::cadence::monitored;
 use kernel::driver::cadence::WrapperCadence;
 use kernel::driver::failure::failed_shadow;
-use kernel::driver::march::{march_detecting, LoopUniforms};
+use kernel::driver::march::{march_detecting, march_word, LoopUniforms};
+use kernel::driver::march::{WrapperReal, WrapperUniforms};
 use kernel::driver::nsub_table::{thresholds, NsubConfig};
 use kernel::driver::producer::{produce, Writer, WRITERS};
 use kernel::driver::substep::Quantise;
-use kernel::driver::wrapper::{
-    integrate_detecting, integrate_with, integrate_word, monitored, WrapperReal, WrapperUniforms,
-};
 use kernel::generated::constants::DISPATCH_CHUNK_SUBSTEPS;
 use kernel::generated::links::LinkReal;
 use kernel::occupant::euler::Euler;
@@ -368,9 +370,9 @@ where
 /// The producer of a fixture, given its occupant and horizon key: [`produce`] or, for a control, another path.
 type ProducerFn<R> = fn(&Fixture, &WrapperUniforms<R>) -> (SimStateFTLEOf<R>, [u32; 4]);
 
-fn produced_by<A: Advance, R: P>(
+fn produced_by<A: Pair, R: P>(
     f: &Fixture,
-    key: &WrapperUniforms<R>,
+    u: &LoopUniforms<R>,
     stop_on_escape: bool,
 ) -> (SimStateFTLEOf<R>, [u32; 4])
 where
@@ -381,7 +383,7 @@ where
     let s = produce::<A, R, [FreeGroupWord]>(
         &ic,
         None,
-        key,
+        u,
         CollisionRadius::from_r_coll(f.r_coll),
         benettin::<R>(),
         0,
@@ -408,16 +410,24 @@ fn producer_stopping<R: P>(
 where
     f64: AsR<R>,
 {
+    producer_on::<R>(f, &LoopUniforms::defaults(key), stop)
+}
+
+/// The producer under the fixture's occupant on the loop's values `u`, the stop option `stop`.
+fn producer_on<R: P>(f: &Fixture, u: &LoopUniforms<R>, stop: bool) -> (SimStateFTLEOf<R>, [u32; 4])
+where
+    f64: AsR<R>,
+{
     match f.occupant {
-        Occupant::Yoshida4 => produced_by::<Yoshida4, R>(f, key, stop),
-        Occupant::Euler => produced_by::<Euler, R>(f, key, stop),
-        Occupant::HeggieTight => produced_by::<Composed<Rk4, Heggie<Tight>>, R>(f, key, stop),
-        Occupant::HeggieFloored => produced_by::<Composed<Rk4, Heggie<Floored>>, R>(f, key, stop),
-        Occupant::Eq20Kdk => produced_by::<Composed<Kdk, Heggie<Eq20>>, R>(f, key, stop),
+        Occupant::Yoshida4 => produced_by::<Yoshida4, R>(f, u, stop),
+        Occupant::Euler => produced_by::<Euler, R>(f, u, stop),
+        Occupant::HeggieTight => produced_by::<Composed<Rk4, Heggie<Tight>>, R>(f, u, stop),
+        Occupant::HeggieFloored => produced_by::<Composed<Rk4, Heggie<Floored>>, R>(f, u, stop),
+        Occupant::Eq20Kdk => produced_by::<Composed<Kdk, Heggie<Eq20>>, R>(f, u, stop),
     }
 }
 
-/// The FTLE tier as it stood before the producer, `integrate_ftle` alone: no word, so `last_symbol` is never mirrored
+/// The FTLE tier as it stood before the producer, `march_ftle` alone: no word, so `last_symbol` is never mirrored
 /// and the word is never written. The walk's control.
 fn ftle_only<R: P>(f: &Fixture, key: &WrapperUniforms<R>) -> (SimStateFTLEOf<R>, [u32; 4])
 where
@@ -426,27 +436,37 @@ where
     let ic = at::<R>(&f.ic);
     let radius = CollisionRadius::from_r_coll(f.r_coll);
     let s = match f.occupant {
-        Occupant::Yoshida4 => {
-            integrate_ftle::<Yoshida4, R>(&ic, key, radius, benettin::<R>(), false)
-        }
-        Occupant::Euler => integrate_ftle::<Euler, R>(&ic, key, radius, benettin::<R>(), false),
-        Occupant::HeggieTight => integrate_ftle::<Composed<Rk4, Heggie<Tight>>, R>(
+        Occupant::Yoshida4 => march_ftle::<Yoshida4, R>(
             &ic,
-            key,
+            &LoopUniforms::defaults(key),
             radius,
             benettin::<R>(),
             false,
         ),
-        Occupant::HeggieFloored => integrate_ftle::<Composed<Rk4, Heggie<Floored>>, R>(
+        Occupant::Euler => march_ftle::<Euler, R>(
             &ic,
-            key,
+            &LoopUniforms::defaults(key),
             radius,
             benettin::<R>(),
             false,
         ),
-        Occupant::Eq20Kdk => integrate_ftle::<Composed<Kdk, Heggie<Eq20>>, R>(
+        Occupant::HeggieTight => march_ftle::<Composed<Rk4, Heggie<Tight>>, R>(
             &ic,
-            key,
+            &LoopUniforms::defaults(key),
+            radius,
+            benettin::<R>(),
+            false,
+        ),
+        Occupant::HeggieFloored => march_ftle::<Composed<Rk4, Heggie<Floored>>, R>(
+            &ic,
+            &LoopUniforms::defaults(key),
+            radius,
+            benettin::<R>(),
+            false,
+        ),
+        Occupant::Eq20Kdk => march_ftle::<Composed<Kdk, Heggie<Eq20>>, R>(
+            &ic,
+            &LoopUniforms::defaults(key),
             radius,
             benettin::<R>(),
             false,
@@ -464,17 +484,37 @@ where
     let ic = at::<R>(&f.ic);
     let radius = CollisionRadius::from_r_coll(f.r_coll);
     match f.occupant {
-        Occupant::Yoshida4 => integrate_detecting::<Yoshida4, R>(&ic, key, radius),
-        Occupant::Euler => integrate_detecting::<Euler, R>(&ic, key, radius),
-        Occupant::HeggieTight => {
-            integrate_detecting::<Composed<Rk4, Heggie<Tight>>, R>(&ic, key, radius)
+        Occupant::Yoshida4 => march_detecting::<Yoshida4, R>(
+            &ic,
+            &LoopUniforms::defaults(key),
+            radius,
+            false,
+            u32::MAX,
+        ),
+        Occupant::Euler => {
+            march_detecting::<Euler, R>(&ic, &LoopUniforms::defaults(key), radius, false, u32::MAX)
         }
-        Occupant::HeggieFloored => {
-            integrate_detecting::<Composed<Rk4, Heggie<Floored>>, R>(&ic, key, radius)
-        }
-        Occupant::Eq20Kdk => {
-            integrate_detecting::<Composed<Kdk, Heggie<Eq20>>, R>(&ic, key, radius)
-        }
+        Occupant::HeggieTight => march_detecting::<Composed<Rk4, Heggie<Tight>>, R>(
+            &ic,
+            &LoopUniforms::defaults(key),
+            radius,
+            false,
+            u32::MAX,
+        ),
+        Occupant::HeggieFloored => march_detecting::<Composed<Rk4, Heggie<Floored>>, R>(
+            &ic,
+            &LoopUniforms::defaults(key),
+            radius,
+            false,
+            u32::MAX,
+        ),
+        Occupant::Eq20Kdk => march_detecting::<Composed<Kdk, Heggie<Eq20>>, R>(
+            &ic,
+            &LoopUniforms::defaults(key),
+            radius,
+            false,
+            u32::MAX,
+        ),
     }
 }
 
@@ -669,8 +709,8 @@ where
     out
 }
 
-/// The word path's own run of `f`: `integrate_word` under the wrapper's cadence, its `SimState` and word.
-fn word_path<A: Advance, R: P>(f: &Fixture, key: &WrapperUniforms<R>) -> (u32, [u32; 4])
+/// The word path's own run of `f`: `march_word` under the wrapper's cadence, its `SimState` and word.
+fn word_path<A: Pair, R: P>(f: &Fixture, key: &WrapperUniforms<R>) -> (u32, [u32; 4])
 where
     f64: AsR<R>,
 {
@@ -678,12 +718,19 @@ where
     let mut cadence =
         WrapperCadence::with_radius(&ic.m, &ic.r, &ic.p, CollisionRadius::from_r_coll(f.r_coll));
     let mut words = [FreeGroupWord::default()];
-    let out = integrate_word::<A, R, _, [FreeGroupWord]>(&ic, key, &mut cadence, 0, &mut words[..]);
+    let out = march_word::<A, R, _, _>(
+        &ic,
+        &LoopUniforms::defaults(key),
+        Lent(&mut cadence),
+        0,
+        Lent(&mut words[..]),
+    )
+    .0;
     (out.packed_a, words[0].free_group_word)
 }
 
 /// Checks the producer against the two paths it joins, every fixture at `R`; `mask` false compares `last_symbol` with
-/// `integrate_ftle`'s too, which never writes it (the control).
+/// `march_ftle`'s too, which never writes it (the control).
 fn check_join<R: P>(mask: bool)
 where
     f64: AsR<R>,
@@ -721,7 +768,7 @@ where
         };
         assert!(
             words(&s, mask) == words(&ftle, mask),
-            "{} at {}: the produced SimState differs from integrate_ftle's",
+            "{} at {}: the produced SimState differs from march_ftle's",
             f.name,
             R::LABEL
         );
@@ -758,8 +805,8 @@ fn producer_joins_the_tiers() {
 
 negative_control!(
     producer_joins_the_tiers,
-    "`last_symbol` compared with integrate_ftle's, which never mirrors the word",
-    expected = "differs from integrate_ftle's",
+    "`last_symbol` compared with march_ftle's, which never mirrors the word",
+    expected = "differs from march_ftle's",
     check_join::<f64>(false)
 );
 
@@ -909,7 +956,6 @@ const EXCEPTIONS: &[(&str, &str, &str)] = &[
     ("*", "toolchain.rs", "the toolchain probe's round trip: no march"),
     ("*", "payload/roundtrip.rs", "the descriptor parity check: no march"),
     ("saturated", "driver/substep.rs", "the substep law's `N_max` bit, which the declared writer ORs"),
-    ("d_min", "driver/wrapper.rs", "the march's initial word, `d_min` unset"),
     ("last_symbol", "word/append.rs", "the crossing's carried descriptor, which the declared writer mirrors"),
     ("payload", "driver/producer.rs", "the empty word a sample starts from"),
     ("length", "driver/producer.rs", "the empty word a sample starts from"),
@@ -921,10 +967,10 @@ const EXCEPTIONS: &[(&str, &str, &str)] = &[
     ("t_dmin_step", "stage/survey.rs", "the fresh slot the host writes before any march, no step taken"),
     ("payload", "stage/survey.rs", "the empty word a sample starts from"),
     ("length", "stage/survey.rs", "the empty word a sample starts from"),
-    ("dmin_pair", "driver/march.rs", "the one loop's march, beside the wrapper's: its pair's sentinel"),
-    ("d_min", "driver/march.rs", "the one loop's march, beside the wrapper's: `d_min` unset"),
-    ("t_end_step", "driver/march.rs", "the one loop's march, beside the wrapper's: its stop's tick"),
-    ("t_dmin_step", "driver/march.rs", "the one loop's march, beside the wrapper's: no latch yet"),
+    ("dmin_pair", "driver/march.rs", "the one loop's march: its pair's sentinel"),
+    ("d_min", "driver/march.rs", "the one loop's march: `d_min` unset"),
+    ("t_end_step", "driver/march.rs", "the one loop's march: its stop's tick"),
+    ("t_dmin_step", "driver/march.rs", "the one loop's march: no latch yet"),
     (
         "dmin_pair",
         "detect/collision.rs",
@@ -1195,7 +1241,7 @@ fn every_field_written_on_real_marches() {
 
 negative_control!(
     every_field_written_on_real_marches,
-    "the FTLE tier as it stood before the producer: integrate_ftle alone, no word",
+    "the FTLE tier as it stood before the producer: march_ftle alone, no word",
     expected = "no real march writes",
     check_written(&walk_samples::<f64>(ftle_only::<f64>))
 );
@@ -1306,10 +1352,9 @@ fn with_steps<R: Copy>(key: &WrapperUniforms<R>, steps: u32) -> WrapperUniforms<
 }
 
 /// `t_end_step` is the completed-step count, latched at termination: the head-on sample collides with `t_end_step = k`;
-/// produced to the horizon `k − 1` it reaches the horizon with no event, `bounded` at `k − 1`; produced to `k`, `k + 1`
-/// and twice its horizon it is the same collision at `k`, every word. (The collision fires on a state the march reaches
-/// in its `k`-th macro-step, the step's last under `N_sub = 1`, so the run to the horizon `k` reaches it too.) `shift`
-/// is added to the stored count before the check (the control's broken latch).
+/// produced to the horizon at the landing before `k` it reaches the horizon with no event, `bounded` at that landing;
+/// produced to the next two landings and twice its horizon it is the same collision at `k`, every word. `shift` is
+/// added to the stored count before the check (the control's broken latch).
 fn check_t_end_step(shift: u32) {
     let f = fixtures()
         .into_iter()
@@ -1328,16 +1373,23 @@ fn check_t_end_step(shift: u32) {
         "head-on did not collide"
     );
     let k = tm_t_end_step(s.times);
-    assert!(k > 1 && k < key.horizon_steps, "head-on collided at {k}");
-    let (before, _) = producer::<f32>(&f, &with_steps(&key, k - 1));
+    // The loop ends a run at a landing, every `per` macro-steps: the horizons before and after the collision are the
+    // landings either side of it.
+    let u = LoopUniforms::defaults(&key);
+    let per = (u.delta_sync / key.dt_macro).round() as u32;
+    let landing = (k - 1) / per * per;
+    assert!(
+        landing > 0 && k + per < key.horizon_steps,
+        "head-on collided at {k}"
+    );
+    let (before, _) = producer::<f32>(&f, &with_steps(&key, landing));
     let before = latch(before);
     assert_eq!(
         (sd_state(before.packed_a), tm_t_end_step(before.times)),
-        (STATE_BOUNDED, k - 1),
-        "to the horizon {}, the run is not bounded there: t_end_step is not the completed-step count",
-        k - 1
+        (STATE_BOUNDED, landing),
+        "to the horizon {landing}, the run is not bounded there: t_end_step is not the completed-step count"
     );
-    for steps in [k, k + 1, 2 * key.horizon_steps] {
+    for steps in [landing + per, landing + 2 * per, 2 * key.horizon_steps] {
         let (later, _) = producer::<f32>(&f, &with_steps(&key, steps));
         assert_eq!(
             words(&latch(later), false),
@@ -1465,7 +1517,8 @@ where
         );
         let (tapped, d_ref, c_max) = {
             let mut tap = Tap::new(&mut cadence, &ic.r);
-            let out = integrate_with::<Yoshida4, R, _>(&ic, &key, &mut tap);
+            let out =
+                march_with::<Yoshida4, R, _>(&ic, &LoopUniforms::defaults(&key), Lent(&mut tap)).0;
             (out, tap.d_min, tap.coord_max)
         };
         let tapped = monitored(tapped, &cadence);
@@ -1608,7 +1661,8 @@ fn check_drift_shape(symplectic: Occupant, secular: Occupant) {
     };
     let run = |occupant, horizon: f64| {
         let f = fixture("figure-eight", ic, horizon, 0.0, occupant);
-        let (s, _) = producer::<f64>(&f, &key(horizon));
+        // The steppers' own step, `dt_macro`, not the default grid's: the shape is the truncation's at that step.
+        let (s, _) = producer_on::<f64>(&f, &LoopUniforms::macro_steps(&key(horizon)), false);
         assert_eq!(
             sd_state(s.packed_a),
             STATE_BOUNDED,

@@ -5,7 +5,7 @@
 //! **The fixture** is test 2's, [`crate::drift::figure_eight`]: the figure-eight in the sim's units, canonicalised, run
 //! to the horizon cap `T = 200` at the default sim key's macro-step ([`crate::drift::sim_key`]), through the one loop
 //! on that macro-step grid (`kernel::driver::march::LoopUniforms::macro_steps`) and the wrapper's cadence, at f64. A
-//! [`Recording`] cadence wraps the wrapper's own and passes every call on unchanged; it reads the relative energy error
+//! [`Recording`] cadence wraps the loop's own and passes every call on unchanged; it reads the relative energy error
 //! `δ(t) = (E(t) − E₀)/|E₀|` at every completed macro-step, `E₀` the IC's energy at f64.
 //!
 //! **The statistic** ([`trend`]): `δ(t)` fitted by least squares to `a + s·t` over the run, with an intercept, since a
@@ -49,10 +49,11 @@ use serde::Deserialize;
 use kernel::decode::Ic;
 use kernel::detect::label::Fired;
 use kernel::driver::advance::{Cadence, Lent};
+use kernel::driver::cadence::monitored;
 use kernel::driver::cadence::WrapperCadence;
+use kernel::driver::march::WrapperUniforms;
 use kernel::driver::march::{march_with, LoopUniforms, Pair};
 use kernel::driver::substep::Quantise;
-use kernel::driver::wrapper::{monitored, WrapperUniforms};
 use kernel::occupant::euler::Euler;
 use kernel::occupant::kdk::Kdk;
 use kernel::occupant::rk4::Rk4;
@@ -171,7 +172,7 @@ impl<C: Cadence<f64>> Cadence<f64> for Recording<'_, C> {
     }
 }
 
-/// A recorded run: the stored state as the wrapper and its monitor leave it, and the energy-error series.
+/// A recorded run: the stored state as the loop and its monitor leave it, and the energy-error series.
 #[derive(Clone, Debug)]
 pub struct Recorded {
     /// The stored state, its monitored fields written.

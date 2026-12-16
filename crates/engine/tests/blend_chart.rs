@@ -48,8 +48,9 @@ use kernel::decode::mass::{self, Masses};
 use kernel::decode::momentum::Momentum;
 use kernel::decode::{energy_norm, Decoded, Ic};
 use kernel::detect::collision::CollisionRadius;
+use kernel::driver::march::march_detecting;
+use kernel::driver::march::WrapperUniforms;
 use kernel::driver::nsub_table::{thresholds, NsubConfig};
-use kernel::driver::wrapper::{integrate_detecting, WrapperUniforms};
 use kernel::generated::links::Defaults;
 use kernel::occupant::kdk::Kdk;
 use kernel::payload::{pa_d_min, sd_dmin_pair, sd_state, tm_t_end_step, STATE_COLLISION};
@@ -602,8 +603,13 @@ fn check_exposed(forward_at: f64) {
             rho_y.abs() < 1e-12 && ic.r[1][0] > ic.r[0][0],
             "ρ is not on +x at {p:?}"
         );
-        let out =
-            integrate_detecting::<Kdk, f64>(ic, &uniforms(), CollisionRadius::from_r_coll(R_COLL));
+        let out = march_detecting::<Kdk, f64>(
+            ic,
+            &validation::drift::grid::<Kdk, _>(&uniforms()),
+            CollisionRadius::from_r_coll(R_COLL),
+            false,
+            u32::MAX,
+        );
         assert!(
             out.r.iter().flatten().all(|x| x.is_finite()),
             "the decode does not integrate"
@@ -2094,8 +2100,13 @@ fn check_disc(pixels: Vec<Pixel>) {
             (0, f64::INFINITY),
             |b, i| if d[i] < b.1 { (i, d[i]) } else { b },
         );
-        let out =
-            integrate_detecting::<Kdk, f64>(&ic, &uniforms(), CollisionRadius::from_r_coll(R_COLL));
+        let out = march_detecting::<Kdk, f64>(
+            &ic,
+            &validation::drift::grid::<Kdk, _>(&uniforms()),
+            CollisionRadius::from_r_coll(R_COLL),
+            false,
+            u32::MAX,
+        );
         // At `t = 0`: labelled collision with no step taken (a collision in the first macro-step also ends at
         // `t_end_step = 0`, but after substeps).
         let at_t0 = sd_state(out.packed_a) == STATE_COLLISION

@@ -24,9 +24,11 @@ use kernel::decode::Ic;
 use kernel::detect::collision::CollisionRadius;
 use kernel::detect::label::Fired;
 use kernel::driver::advance::Cadence;
+use kernel::driver::advance::Lent;
 use kernel::driver::cadence::WrapperCadence;
+use kernel::driver::march::march_with;
+use kernel::driver::march::{WrapperReal, WrapperUniforms};
 use kernel::driver::nsub_table::{thresholds, NsubConfig};
-use kernel::driver::wrapper::{integrate_with, WrapperReal, WrapperUniforms};
 use kernel::occupant::{Geom, State as KState};
 use kernel::payload::{sd_state, SimStateBaseOf, STATE_BOUNDED, STATE_SIM_FAILED};
 use validation::chazy::{
@@ -278,7 +280,7 @@ negative_control!(
 
 // ── The marched arm (reported) ──────────────────────────────────────────────────────────────────────────────────
 
-/// A cadence around the wrapper's own that keeps, at the first sampling point at or past each target time (a sampling
+/// A cadence around the loop's own that keeps, at the first sampling point at or past each target time (a sampling
 /// point's time is `index · quantum`, the sync grid's under Heggie), its index and the stored state, widened to f64 for
 /// the report only, with the latch's stored level.
 struct Watch<R: WrapperReal> {
@@ -346,7 +348,12 @@ fn kept<R: WrapperReal + Into<f64>>(
         targets: MARCH_PLAYHEADS.to_vec(),
         kept: Vec::new(),
     };
-    let out = integrate_with::<DefaultOccupant, R, _>(ic, uniforms, &mut c);
+    let out = march_with::<DefaultOccupant, R, _>(
+        ic,
+        &validation::drift::grid::<DefaultOccupant, _>(uniforms),
+        Lent(&mut c),
+    )
+    .0;
     let out = c.finish(out);
     (sd_state(out.packed_a) != STATE_SIM_FAILED && c.kept.len() == MARCH_PLAYHEADS.len())
         .then_some(c.kept)

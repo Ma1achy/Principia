@@ -670,16 +670,17 @@ negative_control!(
 ///
 /// **Domain** (pitfalls §10): Yoshida-4, the `shadow-form` gate's occupant, at `r_coll = 0` except in the detector test.
 mod displacement_form {
+
+    use kernel::driver::march::march_detecting;
     use std::any::TypeId;
 
     use kernel::decode::Ic;
     use kernel::detect::collision::CollisionRadius;
     use kernel::driver::benettin::{
-        integrate_ftle_with, offset, Benettin, BenettinParams, CancellationFree, Displacement,
-        Plain, ShadowForm,
+        offset, Benettin, BenettinParams, CancellationFree, Displacement, Plain, ShadowForm,
     };
     use kernel::driver::cadence::WrapperCadence;
-    use kernel::driver::wrapper::{integrate_detecting, integrate_with_co, WrapperReal};
+    use kernel::driver::march::WrapperReal;
     use kernel::occupant::yoshida4::Yoshida4;
     use kernel::occupant::State;
     use kernel::payload::{sd_state, tm_t_end_step, STATE_COLLISION};
@@ -811,7 +812,7 @@ mod displacement_form {
             delta_0: 3e-3,
             n_renorm: 50,
         };
-        let (out, b) = integrate_ftle_with::<Yoshida4, f64, Displacement>(
+        let (out, b) = crate::march_support::ftle_with::<Yoshida4, f64, Displacement>(
             &ic,
             &key,
             CollisionRadius::none(),
@@ -941,7 +942,12 @@ mod displacement_form {
         let mut cadence = WrapperCadence::new(&ic.m, &ic.r, &ic.p);
         let mut shadow =
             Benettin::<f64, Displacement>::new(&ic, CollisionRadius::none(), pair_params());
-        integrate_with_co::<Yoshida4, f64, _, _>(&ic, &key, &mut cadence, &mut shadow);
+        crate::march_support::with_co_loop::<Yoshida4, f64, _, _>(
+            &ic,
+            &key,
+            &mut cadence,
+            &mut shadow,
+        );
         (
             cadence.detector().latch().d2(),
             shadow.cadence().detector().latch().d2(),
@@ -965,14 +971,14 @@ mod displacement_form {
         let ic = close_pair();
         let key = sim_key::<f64>(1.0);
         let radius = CollisionRadius::from_squared(0.5 * (shadow_d2 + sample_d2));
-        let (free, _) = integrate_ftle_with::<Yoshida4, f64, Displacement>(
+        let (free, _) = crate::march_support::ftle_with::<Yoshida4, f64, Displacement>(
             &ic,
             &key,
             CollisionRadius::none(),
             pair_params(),
             false,
         );
-        let (s, b) = integrate_ftle_with::<Yoshida4, f64, Displacement>(
+        let (s, b) = crate::march_support::ftle_with::<Yoshida4, f64, Displacement>(
             &ic,
             &key,
             radius,
@@ -988,7 +994,13 @@ mod displacement_form {
             && s.S.to_bits() == free.S.to_bits(),
         "the shadow stopped at its own terminal: r_sh, p_sh or S differ from the run at r_coll = 0"
     );
-        let base = integrate_detecting::<Yoshida4, f64>(&ic, &key, radius);
+        let base = march_detecting::<Yoshida4, f64>(
+            &ic,
+            &crate::march_support::grid::<Yoshida4, _>(&key),
+            radius,
+            false,
+            u32::MAX,
+        );
         assert!(
             fields(&s.r, &s.p) == fields(&base.r, &base.p)
                 && s.packed_a == base.packed_a

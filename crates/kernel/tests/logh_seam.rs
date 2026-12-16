@@ -1,16 +1,13 @@
 //! logH's occupant seam and its carried state (`kernel::regularisation::logh::LogH`, `kernel::driver::carried`, the
-//! wrapper's `integrate_carrying` and `integrate_resumed_carrying`; integrator_contract Part 2a, Part 2b § "The profile
+//! loop's `march_from`; integrator_contract Part 2a, Part 2b § "The profile
 //! gains a field"; dd_simstate_payload §1, "The carried regularised state"). Heggie's are `tests/heggie_seam.rs`; these
 //! are the same properties under logH, in each time mode (logH and TTL) and with each stepper logH defines a pair
 //! with (KDK, logH's own leapfrog, and RK4), at f64 and f32. Each criterion was written before its first run.
-//! - `logh_seam_non_finite_fails`, `logh_seam_exhausted_stops`: through the wrapper (`integrate_with`), a march ended
-//!   non-finite fails the run, `sim_failed` at the macro-step it ended in, its state the march's latched one; a spent
-//!   budget stops the copy, `running` as it stood, never run on. Their control drops the march's end.
 //! - `regularised_state_carried_logh`, `regularised_state_carried_logh_ttl`: marched across `k` `ADVANCE` calls with
 //!   the carried state is one direct march registered once at `t = 0`, bitwise, in the Cartesian state and in `B`, `W`
 //!   and the clock, with the direct march's step total and 0 re-registrations. Control: a seam that registers again
 //!   from `(m, r, p)` at each call, re-freezing `B` and resetting `W`.
-//! - `regularised_state_carried_logh_reboot`: through the wrapper, catch-up, the live march (one macro-step per
+//! - `regularised_state_carried_logh_reboot`: through the loop, catch-up, the live march (one macro-step per
 //!   resumed call) and a re-boot after eviction agree bitwise, with 0 re-registrations. Control: a re-boot that does
 //!   not restore the carried state.
 //! - `regularised_state_carried_logh_clock`: the interval clock at every call's end is the boundary's `Δ_sync`,
@@ -23,28 +20,26 @@
 //! - `regularised_state_carried_logh_layout`: logH's `B`, `W` and clock are the buffer's first three floats, the rest
 //!   0. Control: `B` and the clock swapped.
 //! - `regularised_re_registrations_visible_logh`: the count a consumer reads from the buffer is 0 for logH through the
-//!   wrapper, and 1 for a call handed no carried state after `t = 0`. Control: a seam that registers at every call.
+//!   loop, and 1 for a call handed no carried state after `t = 0`. Control: a seam that registers at every call.
 //! - `regularisation_default_logh`: logH is selectable in each time mode with KDK and with RK4, each pair's occupant
 //!   type runs a call through the seam with the pair's profile, and the two modes are two marches. Control: the TTL
 //!   pair read with the logH mode's profile.
 
 use kernel::decode::Ic;
-use kernel::driver::advance::{Advance, AdvanceParams, AdvanceReal, Advanced, Cadence, Reached};
+use kernel::driver::advance::{Advance, AdvanceParams, Advanced, Cadence, Reached};
 use kernel::driver::carried::Carried;
+use kernel::driver::march::Mark;
+use kernel::driver::march::Pair as Marched;
+use kernel::driver::march::{WrapperReal, WrapperUniforms};
 use kernel::driver::substep::NsubThresholds;
-use kernel::driver::wrapper::{
-    integrate_carrying, integrate_resumed_carrying, integrate_with, WrapperReal, WrapperUniforms,
-};
 use kernel::generated::nsub_thresholds::NSUB_TABLE_ROWS;
 use kernel::occupant::kdk::Kdk;
 use kernel::occupant::rk4::Rk4;
 use kernel::occupant::{CapabilityProfile, Geom, Occupant, Selection, State, Stepper};
-use kernel::payload::{
-    sd_detail, sd_state, tm_t_end_step, SimStateBaseOf, STATE_BOUNDED, STATE_RUNNING,
-    STATE_SIM_FAILED,
-};
+use kernel::payload::{sd_state, tm_t_end_step, SimStateBaseOf, STATE_BOUNDED};
 use kernel::regularisation::az::{AzReal, End, ExplicitTest};
 use kernel::regularisation::form::Form;
+use kernel::regularisation::interval::Regulariser;
 use kernel::regularisation::logh::{
     self as lh, carried_state, LhAdvanced, LhConfig, LhParams, LhStepper, LogH,
 };
@@ -113,21 +108,6 @@ impl<const TTL: bool> LhConfig for Values<TTL> {
         LhParams {
             eta,
             delta_sync,
-            ..values(mode_of(TTL))
-        }
-    }
-}
-
-/// [`values`] on a budget of 4 steps, which the first interval's march spends.
-struct Spent<const TTL: bool>;
-
-impl<const TTL: bool> LhConfig for Spent<TTL> {
-    fn params<R: AzReal>(delta_sync: R, eta: R) -> LhParams<R> {
-        LhParams {
-            eta,
-            delta_sync,
-            n_min: 4,
-            step_budget_rate: R::default(),
             ..values(mode_of(TTL))
         }
     }
@@ -247,7 +227,7 @@ fn ic_of<R: Copy>(s: &State<R>) -> Ic<R> {
     }
 }
 
-/// A sim key for the wrapper's loop: `dt_macro`, `horizon_steps`, and `N_sub = n_max` throughout, so that logH's step
+/// A sim key for the loop: `dt_macro`, `horizon_steps`, and `N_sub = n_max` throughout, so that logH's step
 /// count is never `N_sub` by accident.
 fn key<R: P>(dt_macro: f64, horizon_steps: u32, n_max: u32) -> WrapperUniforms<R> {
     WrapperUniforms {
@@ -278,158 +258,18 @@ fn direct<S: Defined, C: LhConfig, R: P>(k: u32) -> (LhAdvanced<R>, u32) {
     direct_from::<S, C, R>(&burrau(), k)
 }
 
-// ── The seam's end, through the wrapper ────────────────────────────────────────────────────────────────────────
+// ── The seam's end, through the loop ────────────────────────────────────────────────────────────────────────
 
-/// How `A`'s seam call over the first sync interval of `s` ended, as `advance_reaching` reports it with nothing
-/// carried: the macro-step from 1 to 2 at `dt_macro = 1/16`.
-fn reaching<A: Advance, R: P>(s: &State<R>) -> Reached {
-    let params = AdvanceParams {
-        dt_macro: R::of(1.0 / 16.0),
-        n_sub: 4,
-    };
-    let geom = Geom::new(&s.m, &s.r);
-    A::advance_reaching(s, &geom, 1, 2, &params, &mut Counting::default()).1
-}
-
-/// The occupant `A` read by the stepper's rule alone, its end dropped: a macro-step completed when the steps taken are
-/// `N_sub`, and no march ever ended (a control's).
-#[cfg_attr(not(feature = "controls"), allow(dead_code))]
-struct Dropping<A>(core::marker::PhantomData<A>);
-
-impl<A: Advance> Advance for Dropping<A> {
-    fn advance<R: AdvanceReal, C: Cadence<R>>(
-        state: &State<R>,
-        geom: &Geom<R>,
-        t_now: u32,
-        t_target: u32,
-        params: &AdvanceParams<R>,
-        cadence: &mut C,
-    ) -> Advanced<R> {
-        A::advance(state, geom, t_now, t_target, params, &mut Muted(cadence))
-    }
-}
-
-/// The cadence with the march's own report of a non-finite end dropped (`Cadence::non_finite`), every other call
-/// passed on: [`Dropping`]'s, so no march ever ended.
-#[cfg_attr(not(feature = "controls"), allow(dead_code))]
-struct Muted<'a, C>(&'a mut C);
-
-impl<R, C: Cadence<R>> Cadence<R> for Muted<'_, C> {
-    fn after_step(&mut self, state: &mut State<R>, geom: &mut Geom<R>) {
-        self.0.after_step(state, geom);
-    }
-    fn done(&self) -> bool {
-        self.0.done()
-    }
-    fn sample(&mut self, state: &State<R>, index: u32, quantum: R) {
-        self.0.sample(state, index, quantum);
-    }
-    fn clock(&mut self, completed: u32) {
-        self.0.clock(completed);
-    }
-}
-
-/// How an occupant is read through the seam: as it is, or with its march's end dropped (the control's).
+/// How logH is marched by the loop: as it is, or handed its buffer unregistered at every interval (the control's).
 trait Reading {
-    type Of<A: Advance>: Advance;
+    type Of<G: Regulariser>: Regulariser;
 }
 
 /// The occupant as it is.
 struct Whole;
 
 impl Reading for Whole {
-    type Of<A: Advance> = A;
-}
-
-/// The occupant with its march's end dropped ([`Dropping`]).
-#[cfg_attr(not(feature = "controls"), allow(dead_code))]
-struct Dropped;
-
-impl Reading for Dropped {
-    type Of<A: Advance> = Dropping<A>;
-}
-
-/// Burrau's state with its second body moved onto its first. In the logH mode `U` is infinite at registration, so
-/// `K + B` is and `dt/ds` is 0: the first interval's entry is not positive and the march ends there, not finite, before
-/// any step. In the TTL mode `Ω` floors the zero separation, `W` is finite and the entry passes; the first step's
-/// force is not finite and the march ends at the finiteness test after it, the state latched at the registration's.
-/// (Both measured on the direct march, and asserted below.)
-fn coincident<R: P>() -> State<R> {
-    let mut s = burrau::<R>();
-    s.r[1] = s.r[0];
-    s
-}
-
-/// [`coincident`] through the wrapper at `dt_macro = 1/16` (`Δ_sync = 1/8`), eight macro-steps, `N_sub = 4`: the first
-/// macro-step's target is before the first boundary, so it takes no step and is completed; the second's march ends not
-/// finite. The run is `sim_failed`, latched at the macro-step it ended in, which is not completed (`t_end_step = 1`),
-/// its state the direct march's latched finite one, and no step kept. Its detail is by cause (payload §2; the
-/// contract's dated line of 13 Nov 2026): under logH the entry size is not finite, 2; under TTL the first step's size
-/// is finite (0.0) and its state NaN, 0 (`tests/failure.rs`, `failure_is_measurement_logh_coincident_cause`, measures
-/// both). Was: 2 in both modes, read on the latched finite state.
-fn check_non_finite_fails<S: Defined, const TTL: bool, R: P, D: Reading>() {
-    let name = name::<S, Values<TTL>, R>();
-    let s = coincident::<R>();
-    let out = integrate_with::<D::Of<Seamed<S, Values<TTL>>>, R, Counting>(
-        &ic_of(&s),
-        &key(1.0 / 16.0, 8, 4),
-        &mut Counting::default(),
-    );
-    let reported = reaching::<D::Of<Seamed<S, Values<TTL>>>, R>(&s);
-    let (latched, _) = direct_from::<S, Values<TTL>, R>(&s, 1);
-    // The precondition, per mode: at the entry under logH, at the first step under TTL.
-    let expected_end = if TTL { (0, 1) } else { (1, 0) };
-    let want = if TTL { 0 } else { 2 };
-    assert_eq!(
-        (
-            latched.count.end,
-            (latched.count.non_finite_entries, latched.count.steps),
-            latched.count.accepted
-        ),
-        (End::NonFinite, expected_end, 0),
-        "{name}: the fixture's direct march ends not finite, at its entry (logH) or its first step (TTL), no step kept"
-    );
-    println!(
-        "{name}: logh_seam non-finite (direct march: {} non-finite entries, {} steps): state {} (criterion \
-         {STATE_SIM_FAILED}), t_end_step {} (criterion 1), detail {} (criterion {want}), total_substeps {} (criterion 0)",
-        latched.count.non_finite_entries,
-        latched.count.steps,
-        sd_state(out.packed_a),
-        tm_t_end_step(out.times),
-        sd_detail(out.packed_a),
-        out.total_substeps
-    );
-    assert_eq!(
-        sd_state(out.packed_a),
-        STATE_SIM_FAILED,
-        "{name}: a march ended non-finite fails the run: state {}",
-        sd_state(out.packed_a)
-    );
-    assert_eq!(
-        tm_t_end_step(out.times),
-        1,
-        "the run latches at the macro-step its march ended in"
-    );
-    assert_eq!(
-        sd_detail(out.packed_a),
-        want,
-        "{name}: the cause: a non-finite entry size (logH), a NaN state from a finite step (TTL)"
-    );
-    assert_eq!(out.total_substeps, 0, "no step is kept");
-    assert_eq!(
-        bits(&State {
-            m: s.m,
-            r: out.r,
-            p: out.p
-        }),
-        bits(&latched.state),
-        "the state is the march's latched finite one"
-    );
-    assert_eq!(
-        reported,
-        Reached::NonFinite,
-        "the seam reports the march's end through advance_reaching"
-    );
+    type Of<G: Regulariser> = G;
 }
 
 /// `$check::<S, TTL, R, $d>()` over logH's two steppers, its two modes and the two precisions.
@@ -455,90 +295,6 @@ macro_rules! every_arm {
         $check::<Rk4, true, f32, $d>();
     };
 }
-
-#[test]
-fn logh_seam_non_finite_fails() {
-    every_arm!(check_non_finite_fails, Whole);
-}
-
-negative_control!(
-    logh_seam_non_finite_fails,
-    "a seam that drops the march's end, the run never failed",
-    expected = "a march ended non-finite fails the run",
-    check_non_finite_fails::<Kdk, true, f64, Dropped>()
-);
-
-/// Burrau's state through the wrapper at `dt_macro = 1/16`, eight macro-steps, on a budget of 4 steps: the first
-/// macro-step takes no step and is completed, the second's march spends its budget, and the copy is never run on: the
-/// run stops there, `running` as it stood, at `t_end_step = 1`, with the state and steps of the direct march on that
-/// budget.
-fn check_exhausted_stops<S: Defined, const TTL: bool, R: P, D: Reading>() {
-    let name = name::<S, Spent<TTL>, R>();
-    let s = burrau::<R>();
-    let mut cadence = Counting::default();
-    let out = integrate_with::<D::Of<Seamed<S, Spent<TTL>>>, R, Counting>(
-        &ic_of(&s),
-        &key(1.0 / 16.0, 8, 4),
-        &mut cadence,
-    );
-    let reported = reaching::<D::Of<Seamed<S, Spent<TTL>>>, R>(&s);
-    let (once, _) = direct::<S, Spent<TTL>, R>(8);
-    assert_eq!(
-        (once.count.end, once.boundary),
-        (End::Exhausted, 0),
-        "{name}: the fixture's direct march spends its budget in its first interval"
-    );
-    println!(
-        "{name}: logh_seam exhausted: state {} (criterion {STATE_RUNNING}), t_end_step {} (criterion 1), \
-         total_substeps {} (criterion {}, the direct march's kept steps)",
-        sd_state(out.packed_a),
-        tm_t_end_step(out.times),
-        out.total_substeps,
-        once.count.accepted
-    );
-    assert_eq!(
-        sd_state(out.packed_a),
-        STATE_RUNNING,
-        "{name}: a spent copy stops as it stood: state {}",
-        sd_state(out.packed_a)
-    );
-    assert_eq!(
-        tm_t_end_step(out.times),
-        1,
-        "the spent macro-step is not completed"
-    );
-    assert_eq!(
-        (out.total_substeps, cadence.calls),
-        (once.count.accepted, once.count.accepted),
-        "one march, never run on"
-    );
-    assert_eq!(
-        bits(&State {
-            m: s.m,
-            r: out.r,
-            p: out.p
-        }),
-        bits(&once.state),
-        "the state the march latched"
-    );
-    assert_eq!(
-        reported,
-        Reached::Exhausted,
-        "the seam reports the spent budget through advance_reaching"
-    );
-}
-
-#[test]
-fn logh_seam_exhausted_stops() {
-    every_arm!(check_exhausted_stops, Whole);
-}
-
-negative_control!(
-    logh_seam_exhausted_stops,
-    "a seam that drops the spent budget, the copy run on",
-    expected = "a spent copy stops as it stood",
-    check_exhausted_stops::<Kdk, true, f64, Dropped>()
-);
 
 // ── regularised_state_carried: the seam against one direct march ───────────────────────────────────────────────
 
@@ -817,13 +573,14 @@ negative_control!(
     check_budget::<Kdk, true, f64>(forgetting::<Seamed<Kdk, Tight<true>>, f64>)
 );
 
-// ── Through the wrapper: live march, catch-up and re-boot after eviction ───────────────────────────────────────
+// ── Through the loop: live march, catch-up and re-boot after eviction ───────────────────────────────────────
 
 /// A trajectory as stored: its `SimState` and the carried buffer beside it.
 #[derive(Clone, Copy)]
 struct Stored<R: P> {
     sim: SimStateBaseOf<R>,
     carried: Carried<R>,
+    mark: Mark<R>,
 }
 
 /// Every stored bit of a trajectory: the `SimState`'s fields and the buffer's.
@@ -864,50 +621,53 @@ fn stored_bits<R: P>(s: &Stored<R>) -> Vec<u64> {
         .collect()
 }
 
-/// The macro-step and horizon of the wrapper runs: `dt_macro = 1/16` to `t = 1`, eight sync boundaries.
+/// The macro-step and horizon of the loop runs: `dt_macro = 1/16` to `t = 1`, eight sync boundaries.
 const DT_MACRO: f64 = 1.0 / 16.0;
 const HORIZON: u32 = 16;
 
 /// Catch-up: one call from the IC to the horizon.
-fn catch_up<A: Advance, R: P>() -> Stored<R> {
+fn catch_up<A: Marched, R: P>() -> Stored<R> {
     let mut carried = Carried::unregistered();
-    let sim = integrate_carrying::<A, R, Counting>(
+    let (sim, mark) = crate::march_support::carrying_to::<A, R, Counting>(
         &ic_of(&burrau()),
         &key(DT_MACRO, HORIZON, 4),
         &mut Counting::default(),
         &mut carried,
+        u32::MAX,
     );
-    Stored { sim, carried }
+    Stored { sim, carried, mark }
 }
 
-/// The trajectory as the wrapper stores it at `t = 0`: no macro-step taken, the buffer unregistered.
-fn at_start<A: Advance, R: P>() -> Stored<R> {
+/// The trajectory as a chunk stores it at `t = 0`: no landing taken, the buffer unregistered.
+fn at_start<A: Marched, R: P>() -> Stored<R> {
     let mut carried = Carried::unregistered();
-    let sim = integrate_carrying::<A, R, Counting>(
+    let (sim, mark) = crate::march_support::carrying_to::<A, R, Counting>(
         &ic_of(&burrau()),
-        &key(DT_MACRO, 0, 4),
+        &key(DT_MACRO, HORIZON, 4),
         &mut Counting::default(),
         &mut carried,
+        0,
     );
-    Stored { sim, carried }
+    Stored { sim, carried, mark }
 }
 
-/// `stored` resumed for `steps` more macro-steps.
-fn resumed<A: Advance, R: P>(stored: &Stored<R>, steps: u32) -> Stored<R> {
+/// `stored` dispatched again for `steps` more landings.
+fn resumed<A: Marched, R: P>(stored: &Stored<R>, steps: u32) -> Stored<R> {
     let mut carried = stored.carried;
-    let sim = integrate_resumed_carrying::<A, R, Counting>(
+    let (sim, mark) = crate::march_support::resumed_from::<A, R, Counting>(
         &ic_of(&burrau()),
         &key(DT_MACRO, HORIZON, 4),
         &mut Counting::default(),
         &stored.sim,
+        &stored.mark,
         &mut carried,
         steps,
     );
-    Stored { sim, carried }
+    Stored { sim, carried, mark }
 }
 
 /// The live march: one macro-step per call, each resumed from the last; every call's stored trajectory, from `t = 0`.
-fn live<A: Advance, R: P>() -> Vec<Stored<R>> {
+fn live<A: Marched, R: P>() -> Vec<Stored<R>> {
     let mut series = vec![at_start::<A, R>()];
     for _ in 0..HORIZON {
         let next = resumed::<A, R>(series.last().expect("the start"), 1);
@@ -947,13 +707,14 @@ fn rebooted<R: P>(stored: &Stored<R>, restore: Restore) -> Stored<R> {
     Stored {
         sim: stored.sim,
         carried,
+        mark: stored.mark,
     }
 }
 
 /// Where the trajectory is evicted: after 7 macro-steps, three boundaries landed and the next call one that marches.
 const EVICTED_AT: u32 = 7;
 
-/// logH × `S` through the wrapper: catch-up is the direct march registered once at `t = 0`; the live march, one
+/// logH × `S` through the loop: catch-up is the direct march registered once at `t = 0`; the live march, one
 /// macro-step per resumed call, is the catch-up; and a re-boot after eviction at [`EVICTED_AT`], resumed to the
 /// horizon, is the live march; each bitwise, over every stored value, with 0 re-registrations.
 fn check_reboot<S: Defined, const TTL: bool, R: P>(restore: Restore) {
@@ -1081,7 +842,7 @@ struct Clocks {
 }
 
 /// The live march of `A` at `R`, its clock read at every call's end.
-fn clocks<A: Advance, R: P>() -> Clocks {
+fn clocks<A: Marched, R: P>() -> Clocks {
     let series = live::<A, R>();
     let (mut landings, mut off) = (0, 0);
     let mut evicted_at = EVICTED_AT;
@@ -1232,43 +993,13 @@ negative_control!(
 
 // ── regularised_re_registrations_visible_logh ──────────────────────────────────────────────────────────────────
 
-/// The occupant `A` through a seam that drops the buffer's registration before every call, so that every call
-/// registers (a control's).
-#[cfg_attr(not(feature = "controls"), allow(dead_code))]
-struct Registering<A>(core::marker::PhantomData<A>);
-
-impl<A: Advance> Advance for Registering<A> {
-    fn advance<R: AdvanceReal, C: Cadence<R>>(
-        state: &State<R>,
-        geom: &Geom<R>,
-        t_now: u32,
-        t_target: u32,
-        params: &AdvanceParams<R>,
-        cadence: &mut C,
-    ) -> Advanced<R> {
-        A::advance(state, geom, t_now, t_target, params, cadence)
-    }
-
-    fn advance_carrying<R: AdvanceReal, C: Cadence<R>>(
-        state: &State<R>,
-        geom: &Geom<R>,
-        t_now: u32,
-        t_target: u32,
-        params: &AdvanceParams<R>,
-        cadence: &mut C,
-        carried: &mut Carried<R>,
-    ) -> (Advanced<R>, Reached) {
-        carried.registered = 0;
-        A::advance_carrying(state, geom, t_now, t_target, params, cadence, carried)
-    }
-}
-
 /// How the visible count's run reads the occupant: as it is, or registering at every call (the control's).
-#[cfg_attr(not(feature = "controls"), allow(dead_code))]
+#[cfg(feature = "controls")]
 struct Again;
 
+#[cfg(feature = "controls")]
 impl Reading for Again {
-    type Of<A: Advance> = Registering<A>;
+    type Of<G: Regulariser> = crate::march_support::Registering<G>;
 }
 
 /// The count a consumer reads beside the `SimState` after a run to `t = 1`, eight sync intervals, under logH × `S`:
@@ -1276,7 +1007,7 @@ impl Reading for Again {
 fn check_visible<S: Defined, const TTL: bool, R: P, D: Reading>() {
     let name = name::<S, Values<TTL>, R>();
     let mut carried = Carried::unregistered();
-    let out = integrate_carrying::<D::Of<Seamed<S, Values<TTL>>>, R, Counting>(
+    let out = crate::march_support::carrying::<Composed<S, D::Of<LogH<Values<TTL>>>>, R, Counting>(
         &ic_of(&burrau()),
         &key(DT_MACRO, HORIZON, 4),
         &mut Counting::default(),

@@ -23,13 +23,15 @@
 use kernel::decode::{self, Ic, Latent};
 use kernel::detect::collision::CollisionRadius;
 use kernel::driver::advance::Cadence;
+use kernel::driver::advance::Lent;
+use kernel::driver::cadence::monitored;
 use kernel::driver::cadence::WrapperCadence;
 use kernel::driver::latch::Latches;
+use kernel::driver::march::march_detecting;
+use kernel::driver::march::march_with;
+use kernel::driver::march::{WrapperReal, WrapperUniforms};
 use kernel::driver::nsub_table::{thresholds, NsubConfig};
 use kernel::driver::substep::pair_d2_quantised;
-use kernel::driver::wrapper::{
-    integrate_detecting, integrate_with, monitored, WrapperReal, WrapperUniforms,
-};
 use kernel::generated::links::Defaults;
 use kernel::occupant::kdk::Kdk;
 use kernel::occupant::{Geom, State};
@@ -596,7 +598,12 @@ where
         inner: WrapperCadence::new(&ic.m, &ic.r, &ic.p),
         states: vec![(ic.r, ic.p)],
     };
-    let out = integrate_with::<Kdk, R, _>(&ic, u, &mut rec);
+    let out = march_with::<Kdk, R, _>(
+        &ic,
+        &crate::march_support::grid::<Kdk, _>(u),
+        Lent(&mut rec),
+    )
+    .0;
     let out = monitored(out, &rec.inner);
     (
         Trace {
@@ -743,7 +750,13 @@ fn t0_run(ic: &Ic<f64>) -> (u32, u32) {
         horizon_steps: 50,
         ..short::<f64>()
     };
-    let out = integrate_detecting::<Kdk, f64>(ic, &u, CollisionRadius::from_r_coll(1e-3));
+    let out = march_detecting::<Kdk, f64>(
+        ic,
+        &crate::march_support::grid::<Kdk, _>(&u),
+        CollisionRadius::from_r_coll(1e-3),
+        false,
+        u32::MAX,
+    );
     (out.packed_a, out.times)
 }
 

@@ -20,6 +20,8 @@
 //!   its value, launches nothing for either, and dispatches `g = m_total = 1`; the sim key still moves with each
 //!   (REQ-SYS-096).
 
+use kernel::detect::collision::CollisionRadius;
+use kernel::driver::march::march_detecting;
 use std::cell::Cell;
 
 use engine::contract::sim_uniforms::{dt_macro_for, horizon_steps, SimUniforms, Softening};
@@ -27,9 +29,9 @@ use engine::dispatch::validate::{
     check_none_interval, check_total_substeps, dispatch, validate, DispatchError, Validated,
 };
 use kernel::decode::{self, Latent};
+use kernel::driver::march::WrapperUniforms;
 use kernel::driver::nsub_table::{pack, threshold_bits, NsubConfig, NsubTableError};
 use kernel::driver::substep::NsubThresholds;
-use kernel::driver::wrapper::{integrate, WrapperUniforms};
 use kernel::generated::links::Defaults;
 use kernel::generated::nsub_thresholds::{DEFAULT_THRESHOLD_BITS, NSUB_TABLE_MAX};
 use kernel::occupant::kdk::Kdk;
@@ -190,8 +192,20 @@ fn check_t_end_latched(uniforms_of: &dyn Fn(&Validated) -> WrapperUniforms<f64>)
     for (t, steps) in [(0.4, 400), (1.0, 1000)] {
         let v = validate(&at(t)).expect("an in-range horizon is accepted");
         assert_eq!(v.horizon_steps(), steps, "horizon_steps at T = {t}");
-        let s64 = integrate::<Kdk, f64>(&ic64, &uniforms_of(&v));
-        let s32 = integrate::<Kdk, f32>(&ic32, &v.wrapper_uniforms_f32());
+        let s64 = march_detecting::<Kdk, f64>(
+            &ic64,
+            &validation::drift::grid::<Kdk, _>(&uniforms_of(&v)),
+            CollisionRadius::none(),
+            false,
+            u32::MAX,
+        );
+        let s32 = march_detecting::<Kdk, f32>(
+            &ic32,
+            &validation::drift::grid::<Kdk, _>(&v.wrapper_uniforms_f32()),
+            CollisionRadius::none(),
+            false,
+            u32::MAX,
+        );
         for (label, packed_a, times) in [
             ("f64", s64.packed_a, s64.times),
             ("f32", s32.packed_a, s32.times),
@@ -1561,14 +1575,16 @@ negative_control!(
 /// - The binding half of the table a changed-law `SimUniforms` carries realises that law's
 ///   `N_sub = clamp(⌈(r_sub/r_min)^γ_sub⌉, 1, N_max)`, and `N_max = L_max + 1` is refused, launching nothing.
 mod dispatch_limits {
+    use kernel::driver::advance::Lent;
+    use kernel::driver::march::march_with;
     use std::cell::Cell;
 
     use engine::contract::sim_uniforms::{dt_macro_for, SimUniforms, Softening};
     use engine::dispatch::validate::{check_total_substeps, dispatch, validate, DispatchError};
     use kernel::decode::{self, Latent};
+    use kernel::driver::march::WrapperUniforms;
     use kernel::driver::nsub_table::NsubTableError;
     use kernel::driver::substep::{n_sub, NsubThresholds};
-    use kernel::driver::wrapper::{integrate_with, WrapperUniforms};
     use kernel::generated::links::Defaults;
     use kernel::generated::nsub_thresholds::NSUB_TABLE_MAX;
     use kernel::occupant::kdk::Kdk;
@@ -1842,7 +1858,7 @@ mod dispatch_limits {
         })
     );
 
-    /// `uniforms_of` gives the wrapper's loop values for `T`; the sample integrated to the horizon is `bounded` with
+    /// `uniforms_of` gives the loop's values for `T`; the sample integrated to the horizon is `bounded` with
     /// `t_end_step` the latched `⌈T/dt_macro⌉`, and its `t_end_step / horizon_steps` reads 1, at T = 200 (65535, the top
     /// of the u16), T = 3.2105 (⌈3210.5⌉ = 3211) and the floor, T = 0.4 (400).
     /// A cadence that does nothing and never ends the march.
@@ -1866,9 +1882,14 @@ mod dispatch_limits {
         for (t, want) in [(200.0, 65535u32), (3.2105, 3211), (0.4, 400)] {
             let (horizon_steps, wu) = uniforms_of(t);
             assert_eq!(horizon_steps, want, "horizon_steps at T = {t}");
-            // A cadence with no terminal: the count alone ends the run. Under the wrapper's own, the escape detector ends
+            // A cadence with no terminal: the count alone ends the run. Under the loop's own, the escape detector ends
             // the T = 200 march first (the equal-mass start at rest falls to its centre, and KDK throws the bodies out).
-            let s = integrate_with::<Kdk, f64, _>(&ic, &wu, &mut NoTerminal);
+            let s = march_with::<Kdk, f64, _>(
+                &ic,
+                &validation::drift::grid::<Kdk, _>(&wu),
+                Lent(&mut NoTerminal),
+            )
+            .0;
             assert_eq!(sd_state(s.packed_a), STATE_BOUNDED, "T = {t}: not bounded");
             assert_eq!(
                 tm_t_end_step(s.times),

@@ -29,9 +29,9 @@ use kernel::detect::escape::{self, is_mark};
 use kernel::driver::advance::{Advance, AdvanceParams, Cadence};
 use kernel::driver::cadence::WrapperCadence;
 use kernel::driver::carried::Carried;
+use kernel::driver::march::CoMarch;
 use kernel::driver::march::{march, LoopUniforms, Pair};
 use kernel::driver::welford::chord2;
-use kernel::driver::wrapper::CoMarch;
 use kernel::occupant::{Geom, State};
 use kernel::payload::{
     sd_detail, sd_state, tm_t_end_step, SimStateBaseOf, STATE_COLLISION, STATE_ESCAPE,
@@ -242,11 +242,11 @@ struct Returned {
 }
 
 impl CoMarch<f64> for Returned {
-    fn after_macro<A: Advance>(
+    fn after_block<A: Advance>(
         &mut self,
         _start: &State<f64>,
         _end: &State<f64>,
-        _t_now: u32,
+        _block: u32,
         _params: &AdvanceParams<f64>,
         _taken: u32,
     ) {

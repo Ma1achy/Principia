@@ -10,8 +10,8 @@
 //! then the exponent depends on the chart.
 
 use kernel::chart::ChartDecode;
-use kernel::driver::advance::Advance;
-use kernel::driver::benettin::{ftle_read, integrate_ftle, BenettinParams};
+use kernel::driver::benettin::{ftle_read, march_ftle, BenettinParams};
+use kernel::driver::march::{LoopUniforms, Pair};
 use kernel::generated::links::Selection;
 
 use crate::compute::ComputeError;
@@ -20,10 +20,10 @@ use crate::decode_dispatch::decode_only_with;
 use crate::first_slice::{narrow, MarchKey};
 
 /// `λ_T` at the chart point `uv`: the decode of `chart` under the selection `S`, narrowed once to f32, marched by the
-/// occupant `A` under `march` with the shadow of `params` (its offset fixed by the state, dd_integrator §3.8), read at
-/// the end of the march by `ftle_read`. NaN where the FTLE is invalid (a failed march, or no completed
-/// renormalisation).
-pub fn lambda_at<C, S, A>(
+/// pair `P` on the one loop under `march` with the shadow of `params` as its co-march (its offset fixed by the state,
+/// dd_integrator §3.8), read at the end of the march by `ftle_read`. NaN where the FTLE is invalid: a failed march, no
+/// completed renormalisation, or a regularised pair, whose joint shadow march is not built.
+pub fn lambda_at<C, S, P>(
     chart: &C,
     uv: [f64; 2],
     sim_key: &SimConfig,
@@ -33,16 +33,11 @@ pub fn lambda_at<C, S, A>(
 where
     C: ChartDecode,
     S: Selection,
-    A: Advance,
+    P: Pair,
     f64: From<C::Param>,
 {
     let ic = decode_only_with::<C, S>(chart, uv, sim_key, None)?.ic;
-    let s = integrate_ftle::<A, f32>(
-        &narrow(&ic),
-        &march.loop_values,
-        march.radius,
-        params,
-        march.stop_on_escape,
-    );
+    let u = LoopUniforms::defaults(&march.loop_values);
+    let s = march_ftle::<P, f32>(&narrow(&ic), &u, march.radius, params, march.stop_on_escape);
     Ok(ftle_read(&s, &params, march.loop_values.dt_macro))
 }

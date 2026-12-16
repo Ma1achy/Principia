@@ -11,18 +11,19 @@
 //!   only where the latch does, never on a tie.
 //! - `collision_floor_near_code`: the near-firing maximum alone is the largest near-firing state's code, 0 where none
 //!   came near.
-//! - `collision_floor_written`: the wrapper writes the record into `coll_floor`, and 0 for a failed run.
+//! - `collision_floor_written`: the loop writes the record into `coll_floor`, and 0 for a failed run.
 //!
 //! **Domain** (pitfalls §10): the definition's decisions on the positions given, identical on every backend given
-//! identical positions; the one march, KDK at f64, is short, and shows only that the wrapper writes what the detector
+//! identical positions; the one march, KDK at f64, is short, and shows only that the loop writes what the detector
 //! holds.
 
 use kernel::decode::Ic;
 use kernel::detect::collision::{
     floor_code_of_exponent, floor_codes, floor_of_code, near_firing, CollisionRadius, Detector,
 };
+use kernel::driver::march::march_detecting;
+use kernel::driver::march::WrapperUniforms;
 use kernel::driver::nsub_table::{thresholds, NsubConfig};
-use kernel::driver::wrapper::{integrate_detecting, WrapperUniforms};
 use kernel::occupant::kdk::Kdk;
 use kernel::payload::{cf_coll_floor, sd_state, STATE_SIM_FAILED};
 use validation::negative_control;
@@ -317,10 +318,10 @@ fn uniforms(h: u32) -> WrapperUniforms<f64> {
     }
 }
 
-/// What the wrapper writes into `coll_floor` for a run.
+/// What the loop writes into `coll_floor` for a run.
 type Write = fn(&Ic<f64>, &WrapperUniforms<f64>, CollisionRadius) -> u32;
 
-/// The wrapper writes the detector's record, and 0 for a failed run.
+/// The loop writes the detector's record, and 0 for a failed run.
 fn check_written(write: Write) {
     let third = 1.0 / 3.0;
     // The pair (0, 1) at x = 1.2, 0.2 apart, body 2 at −2.4: the d_min state's pair has its largest |x| in [1, 2).
@@ -339,7 +340,13 @@ fn check_written(write: Write) {
         p: [[f64::NAN, 0.0], [0.0; 2], [0.0; 2]],
         ..ic
     };
-    let out = integrate_detecting::<Kdk, f64>(&nan, &uniforms(4), radius);
+    let out = march_detecting::<Kdk, f64>(
+        &nan,
+        &crate::march_support::grid::<Kdk, _>(&uniforms(4)),
+        radius,
+        false,
+        u32::MAX,
+    );
     assert_eq!(
         sd_state(out.packed_a),
         STATE_SIM_FAILED,
@@ -355,7 +362,16 @@ fn check_written(write: Write) {
 #[test]
 fn collision_floor_written() {
     check_written(|ic, u, radius| {
-        cf_coll_floor(integrate_detecting::<Kdk, f64>(ic, u, radius).coll_floor_bits)
+        cf_coll_floor(
+            march_detecting::<Kdk, f64>(
+                ic,
+                &crate::march_support::grid::<Kdk, _>(u),
+                radius,
+                false,
+                u32::MAX,
+            )
+            .coll_floor_bits,
+        )
     });
 }
 
@@ -519,7 +535,7 @@ mod record {
     /// A record of the run under `r_coll` over the states `s` (the IC first): the code the sample would store.
     type Recorder = fn(f64, &[Pos]) -> u32;
 
-    /// The detector's record, as the wrapper writes it.
+    /// The detector's record, as the loop writes it.
     fn detector(r_coll: f64, s: &[Pos]) -> Detector {
         let mut d = Detector::new(CollisionRadius::from_r_coll(r_coll), &s[0]);
         for r in &s[1..] {

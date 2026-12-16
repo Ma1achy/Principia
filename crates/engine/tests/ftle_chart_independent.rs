@@ -24,7 +24,8 @@ use kernel::driver::benettin::BenettinParams;
 use kernel::generated::links::Defaults;
 use validation::negative_control;
 
-type A = engine::first_slice::HeggieRk4;
+// A `none` pair: a regularised pair's FTLE reads NaN, its joint shadow march not built.
+type A = kernel::occupant::rk4::Rk4;
 const UV: [f64; 2] = [0.5, 0.5];
 
 /// The latent point, every component dyadic: `[z_α, z_β, z_q0, z_q1, z_q2, z_q3, z_μ1, z_μ2]`.

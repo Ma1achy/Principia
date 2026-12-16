@@ -6,6 +6,7 @@
 //!
 //! `dispatch_shape` reads `target/spirv/survey.wgsl`, which `cargo xtask build-kernel` writes; it opens no device.
 
+use kernel::driver::march::march_with;
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
 
@@ -19,11 +20,8 @@ use engine::flat_grid::{
 use kernel::decode::Ic;
 use kernel::detect::label::Fired;
 use kernel::driver::advance::{Cadence, Lent};
-use kernel::driver::carried::Carried;
 use kernel::driver::failure::sim_failed;
-#[cfg(feature = "controls")]
 use kernel::driver::march::LoopUniforms;
-use kernel::driver::wrapper::{integrate_carrying_for, integrate_owned_for};
 use kernel::occupant::{Geom, State};
 use kernel::payload::{
     pack_times, sd_is_failed, sd_is_finished, sd_is_resolved_outcome, sd_is_running, set_state,
@@ -626,22 +624,10 @@ fn check_forwarding(wrap: fn(&mut Counting)) {
     let k = key();
     let loop_values = k.loop_values;
     let ic = figure_eight();
+    let u = LoopUniforms::defaults(&loop_values);
     let mut borrowed = Counting::default();
-    let mut carried = Carried::unregistered();
-    let by_lent = integrate_carrying_for::<SurveyOccupant, f32, _>(
-        &ic,
-        &loop_values,
-        &mut borrowed,
-        &mut carried,
-        k.loop_values.horizon_steps,
-    );
-    let (by_value, owned) = integrate_owned_for::<SurveyOccupant, f32, _>(
-        &ic,
-        &loop_values,
-        Counting::default(),
-        &mut carried,
-        k.loop_values.horizon_steps,
-    );
+    let by_lent = march_with::<SurveyOccupant, f32, _>(&ic, &u, Lent(&mut borrowed)).0;
+    let (by_value, owned) = march_with::<SurveyOccupant, f32, _>(&ic, &u, Counting::default());
     assert_eq!(
         borrowed.counts(),
         owned.counts(),
@@ -1022,8 +1008,8 @@ mod occupant_ftle_baked {
     //! - `occupant_ftle_baked_e`: E = 0 and E = 3 dispatch the one entry: the selection's entry is the same at either E
     //!   (the copies are slots of the one dispatch).
     //! - `occupant_ftle_baked_same_sample`: for each stepper, a march with the shadow on writes the `SimState` the
-    //!   wrapper's march with it off writes, word for word but the `S` word, which holds the shadow's sum, on the same
-    //!   records, every odd one stopped at the last landing (a march not shortened, labelled as one to the horizon). The shadow's entries march through the wrapper (`kernel::stage::survey_variants`), so the wrapper is
+    //!   loop's march with it off writes, word for word but the `S` word, which holds the shadow's sum, on the same
+    //!   records, every odd one stopped at the last landing (a march not shortened, labelled as one to the horizon). The shadow's entries march through the loop (`kernel::stage::survey_variants`), so the loop is
     //!   the march it must leave alone.
     //!
     //! **Controls.** Two pairs sharing an entry; an `if` on the shadow in a lane; a selector that names another entry at
@@ -1040,9 +1026,8 @@ mod occupant_ftle_baked {
     use engine::flat_grid::{survey_uniforms, FlatGrid, Slots};
     use engine::variants::{Selection, SurveyVariant};
     use kernel::chart::Latent;
-    use kernel::driver::advance::Advance;
     use kernel::driver::benettin::BenettinParams;
-    use kernel::driver::wrapper::integrate_detecting_to;
+    use kernel::driver::march::{march_detecting, Pair};
     use kernel::occupant::kdk::Kdk;
     use kernel::occupant::rk4::Rk4;
     use kernel::occupant::yoshida4::Yoshida4;
@@ -1253,39 +1238,24 @@ mod occupant_ftle_baked {
         }
     }
 
-    fn marches<A: Advance>(
+    fn marches<A: Pair>(
         slots: &Slots,
         key: &engine::first_slice::MarchKey,
     ) -> (Vec<u32>, Vec<u32>, Vec<u32>) {
         let n = slots.len();
         let u = survey_uniforms(key, n as u32).unwrap_or_else(|e| panic!("{e}"));
-        let f = FtleUniforms::new(
-            BenettinParams {
-                delta_0: 1e-5,
-                n_renorm: 10,
-            },
-            key.loop_values.horizon_steps,
-        );
+        let f = FtleUniforms::new(BenettinParams {
+            delta_0: 1e-5,
+            n_renorm: 10,
+        });
         let (mut off, mut on) = (slots.states.clone(), slots.states.clone());
         let mut shadows = vec![0u32; n * shadow_words()];
-        let ticks = kernel::driver::ticks::Ticks::new(
-            u.loop_values(&key.loop_values.thresholds).delta_sync,
-            key.loop_values.dt_macro,
-        );
+        let values = u.loop_values(&key.loop_values.thresholds);
         for i in 0..n as u32 {
             let (ic, k_stop) = read_record(&slots.records, i as usize * record_words());
-            let steps = if k_stop < u.landings() {
-                ticks.landing(k_stop)
-            } else {
-                key.loop_values.horizon_steps
-            };
-            let plain = integrate_detecting_to::<A, f32>(
-                &ic,
-                &key.loop_values,
-                u.radius(),
-                steps,
-                u.stop_on_escape(),
-            );
+            let end = k_stop.min(values.landings);
+            let plain =
+                march_detecting::<A, f32>(&ic, &values, u.radius(), u.stop_on_escape(), end);
             store_state(&mut off, i as usize * state_words(), &plain);
             ftle_lane::<A>(
                 i,

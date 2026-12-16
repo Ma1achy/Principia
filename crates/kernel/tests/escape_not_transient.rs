@@ -5,7 +5,7 @@
 //! - `escape_not_transient`: marched by the default occupant, Heggie × RK4, at `Δ_sync = 0.1` to the fixture's `t_end`,
 //!   the fixture shows what it is for: at a window mark body 2 has `E_rel > 0` and recedes, the window chord there is at
 //!   least `tau`, and from some time before `t_end / 2` on body 2 is bound at every sync boundary (it re-bound). The
-//!   detector's own test fires at no mark of the march, and through the wrapper the run is `bounded`, not `escape`.
+//!   detector's own test fires at no mark of the march, and through the loop the run is `bounded`, not `escape`.
 //!   Control: the pre-fix rule, `E_rel > 0` and receding for any body, no closure and no distance gate, which fires on
 //!   the transient.
 //!
@@ -16,8 +16,9 @@ use kernel::decode::Ic;
 use kernel::detect::collision::CollisionRadius;
 use kernel::detect::escape::{self, is_mark, Verdict, TAU_PROVISIONAL};
 use kernel::driver::advance::Cadence;
+use kernel::driver::march::march_detecting;
+use kernel::driver::march::WrapperUniforms;
 use kernel::driver::substep::NsubThresholds;
-use kernel::driver::wrapper::{integrate_detecting, WrapperUniforms};
 use kernel::generated::nsub_thresholds::NSUB_TABLE_ROWS;
 use kernel::occupant::rk4::Rk4;
 use kernel::occupant::{Geom, State};
@@ -269,7 +270,7 @@ fn check(rule: Rule) {
         "escape fired on a transient, at t = {fired:?}"
     );
 
-    // Through the wrapper, under the same occupant, the run ends bounded.
+    // Through the loop, under the same occupant, the run ends bounded.
     let uniforms = WrapperUniforms {
         dt_macro: DELTA_SYNC,
         horizon_steps: k,
@@ -283,8 +284,13 @@ fn check(rule: Rule) {
         r: s.r,
         p: s.p,
     };
-    let out =
-        integrate_detecting::<DefaultOccupant<Tenth>, f64>(&ic, &uniforms, CollisionRadius::none());
+    let out = march_detecting::<DefaultOccupant<Tenth>, f64>(
+        &ic,
+        &crate::march_support::grid_at::<DefaultOccupant<Tenth>, _>(&uniforms, DELTA_SYNC),
+        CollisionRadius::none(),
+        false,
+        u32::MAX,
+    );
     assert_eq!(
         sd_state(out.packed_a),
         STATE_BOUNDED,

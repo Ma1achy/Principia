@@ -28,12 +28,14 @@ use kernel::decode::{decode, Degenerate, Ic};
 use kernel::detect::collision::{classify, CollisionRadius, DminLatch, Separations, Verdict};
 use kernel::detect::t0::{t0, T0};
 use kernel::driver::advance::{Cadence, Lent};
+use kernel::driver::cadence::monitored;
 use kernel::driver::cadence::{WordCadence, WrapperCadence};
+use kernel::driver::march::march_detecting;
+use kernel::driver::march::march_with;
+use kernel::driver::march::LoopUniforms;
+use kernel::driver::march::WrapperUniforms;
 use kernel::driver::nsub_table::{thresholds, NsubConfig};
 use kernel::driver::substep::d2_quantised;
-use kernel::driver::wrapper::{
-    integrate, integrate_detecting, integrate_with, monitored, WrapperUniforms,
-};
 use kernel::encode::encode;
 use kernel::generated::links::Defaults;
 use kernel::occupant::kdk::Kdk;
@@ -114,7 +116,13 @@ fn check_t0(label: fn(&Ic<f64>, Option<Degenerate>, &CollisionRadius) -> T0) {
         "an IC inside r_coll is not collision with pair 2 at t = 0"
     );
     assert!(at.terminal(), "a t = 0 collision is not terminal");
-    let run = integrate_detecting::<Kdk, f64>(&inside(), &uniforms(50), radius);
+    let run = march_detecting::<Kdk, f64>(
+        &inside(),
+        &crate::march_support::grid::<Kdk, _>(&uniforms(50)),
+        radius,
+        false,
+        u32::MAX,
+    );
     assert_eq!(
         (sd_state(run.packed_a), sd_detail(run.packed_a)),
         (STATE_COLLISION, 2),
@@ -142,7 +150,13 @@ fn check_t0(label: fn(&Ic<f64>, Option<Degenerate>, &CollisionRadius) -> T0) {
         "an escaping IC does not proceed to the march"
     );
     assert!(!esc.terminal(), "a running label is terminal");
-    let run = integrate_detecting::<Kdk, f64>(&escaping(), &uniforms(1), radius);
+    let run = march_detecting::<Kdk, f64>(
+        &escaping(),
+        &crate::march_support::grid::<Kdk, _>(&uniforms(1)),
+        radius,
+        false,
+        u32::MAX,
+    );
     assert_eq!(
         sd_state(run.packed_a),
         STATE_BOUNDED,
@@ -261,10 +275,12 @@ fn head_on(a: usize, b: usize) -> Ic<f64> {
 /// The head-on pair `(a, b)` marched under the default `r_coll` collides mid-run with `expected` as its `detail`.
 fn check_head_on(a: usize, b: usize, expected: u32) {
     let h = 2000;
-    let out = integrate_detecting::<Kdk, f64>(
+    let out = march_detecting::<Kdk, f64>(
         &head_on(a, b),
-        &uniforms(h),
+        &LoopUniforms::macro_steps(&uniforms(h)),
         CollisionRadius::from_r_coll(R_COLL_DEFAULT),
+        false,
+        u32::MAX,
     );
     assert_eq!(
         sd_state(out.packed_a),
@@ -509,7 +525,13 @@ fn collision_detector_boundary() {
         CollisionRadius::from_squared(0.0),
         "none is not r_coll = 0"
     );
-    let out = integrate::<Kdk, f64>(&inside(), &uniforms(1));
+    let out = march_detecting::<Kdk, f64>(
+        &inside(),
+        &crate::march_support::grid::<Kdk, _>(&uniforms(1)),
+        CollisionRadius::none(),
+        false,
+        u32::MAX,
+    );
     assert_ne!(
         sd_state(out.packed_a),
         STATE_COLLISION,
@@ -739,10 +761,12 @@ fn check_dispatch(dispatch: fn(&Ic<f64>) -> SimStateBaseOf<f64>) {
 #[test]
 fn lookup_t0_collision_dispatch() {
     check_dispatch(|x| {
-        integrate_detecting::<Kdk, f64>(
+        march_detecting::<Kdk, f64>(
             x,
-            &uniforms(100),
+            &crate::march_support::grid::<Kdk, _>(&uniforms(100)),
             CollisionRadius::from_r_coll(R_COLL_DEFAULT),
+            false,
+            u32::MAX,
         )
     });
 }
@@ -751,7 +775,13 @@ negative_control!(
     lookup_t0_collision_dispatch,
     "a dispatch that marches without the t = 0 pass (r_coll = 0)",
     expected = "is not labelled collision",
-    check_dispatch(|x| integrate::<Kdk, f64>(x, &uniforms(100)))
+    check_dispatch(|x| march_detecting::<Kdk, f64>(
+        x,
+        &crate::march_support::grid::<Kdk, _>(&uniforms(100)),
+        CollisionRadius::none(),
+        false,
+        u32::MAX
+    ))
 );
 
 // ── dmin_pair_latch_fly_by_1500 ──────────────────────────────────────────────────────────────────────────────────────────────
@@ -799,7 +829,12 @@ fn run_fly_by() -> Run {
         inner: WrapperCadence::new(&x.m, &x.r, &x.p),
         states: vec![x.r],
     };
-    let out = integrate_with::<Kdk, f64, _>(&x, &uniforms(1500), &mut rec);
+    let out = march_with::<Kdk, f64, _>(
+        &x,
+        &crate::march_support::grid::<Kdk, _>(&uniforms(1500)),
+        Lent(&mut rec),
+    )
+    .0;
     Run {
         out: monitored(out, &rec.inner),
         states: rec.states,
@@ -856,12 +891,17 @@ negative_control!(
         .1)
 );
 
-/// The sentinel: a run whose cadence latches nothing keeps `dmin_pair` 3, as the wrapper writes it, and a run whose
+/// The sentinel: a run whose cadence latches nothing keeps `dmin_pair` 3, as the loop writes it, and a run whose
 /// monitor failed writes 3 over the latched pair, unset as `d_min` is.
 #[test]
 fn dmin_pair_latch_sentinel() {
     let x = fly_by();
-    let out = integrate_with::<Kdk, f64, _>(&x, &uniforms(10), &mut Bare);
+    let out = march_with::<Kdk, f64, _>(
+        &x,
+        &crate::march_support::grid::<Kdk, _>(&uniforms(10)),
+        Lent(&mut Bare),
+    )
+    .0;
     assert_eq!(
         sd_dmin_pair(out.packed_a),
         SD_DMIN_PAIR_SENTINEL,
@@ -1009,16 +1049,19 @@ negative_control!(
 /// **Domain** (pitfalls §10): the detectors' decisions on the states given; the marches are KDK at f64, short, and show
 /// the detector's reading of a march, not the march's accuracy.
 mod terminals {
+    use kernel::driver::advance::Lent;
+
     use kernel::decode::degenerate::ALL;
     use kernel::decode::{decode, Degenerate, Ic};
     use kernel::detect::collision::{classify, CollisionRadius, Detector, Separations, Verdict};
     use kernel::detect::t0::{t0, T0};
     use kernel::driver::advance::Cadence;
+    use kernel::driver::cadence::monitored;
     use kernel::driver::cadence::WrapperCadence;
+    use kernel::driver::march::march_detecting;
+    use kernel::driver::march::march_with;
+    use kernel::driver::march::WrapperUniforms;
     use kernel::driver::nsub_table::{thresholds, NsubConfig};
-    use kernel::driver::wrapper::{
-        integrate_detecting, integrate_with, monitored, WrapperUniforms,
-    };
     use kernel::encode::encode;
     use kernel::generated::links::Defaults;
     use kernel::occupant::kdk::Kdk;
@@ -1113,7 +1156,13 @@ mod terminals {
             assert!(got.terminal(), "a t = 0 collision is not terminal");
             let f = t0(&to_f32(&x), None, &radius);
             assert_eq!(f, got, "the f32 t = 0 pass labels pair {k}'s IC otherwise");
-            let run = integrate_detecting::<Kdk, f64>(&x, &uniforms(40), radius);
+            let run = march_detecting::<Kdk, f64>(
+                &x,
+                &crate::march_support::grid::<Kdk, _>(&uniforms(40)),
+                radius,
+                false,
+                u32::MAX,
+            );
             assert_eq!(
             (
                 sd_state(run.packed_a),
@@ -1489,7 +1538,13 @@ mod terminals {
     /// collision.
     fn check_head_on(radius: CollisionRadius) {
         for k in 0..3 {
-            let out = integrate_detecting::<Kdk, f64>(&head_on(k), &uniforms(2000), radius);
+            let out = march_detecting::<Kdk, f64>(
+                &head_on(k),
+                &crate::march_support::grid::<Kdk, _>(&uniforms(2000)),
+                radius,
+                false,
+                u32::MAX,
+            );
             assert_eq!(
                 (sd_state(out.packed_a), sd_detail(out.packed_a)),
                 (STATE_COLLISION, k as u32),
@@ -1501,10 +1556,12 @@ mod terminals {
                 t > 0 && t < 2000,
                 "the head-on collision of pair {k} ended at step {t}"
             );
-            let through = integrate_detecting::<Kdk, f64>(
+            let through = march_detecting::<Kdk, f64>(
                 &head_on(k),
-                &uniforms(400),
+                &crate::march_support::grid::<Kdk, _>(&uniforms(400)),
                 CollisionRadius::none(),
+                false,
+                u32::MAX,
             );
             assert_ne!(
                 sd_state(through.packed_a),
@@ -1539,7 +1596,7 @@ mod terminals {
         d2(q[1], q[2]).min(d2(q[2], q[0])).min(d2(q[0], q[1]))
     }
 
-    /// A cadence recording the state each step leaves, the wrapper's own inside.
+    /// A cadence recording the state each step leaves, the loop's own inside.
     struct Recording {
         inner: WrapperCadence<f64>,
         states: Vec<[[f64; 2]; 3]>,
@@ -1566,7 +1623,12 @@ mod terminals {
             inner: WrapperCadence::with_radius(&x.m, &x.r, &x.p, radius),
             states: vec![x.r],
         };
-        let out = integrate_with::<Kdk, f64, _>(x, &uniforms(h), &mut rec);
+        let out = march_with::<Kdk, f64, _>(
+            x,
+            &crate::march_support::grid::<Kdk, _>(&uniforms(h)),
+            Lent(&mut rec),
+        )
+        .0;
         (monitored(out, &rec.inner), rec)
     }
 
@@ -1655,7 +1717,13 @@ mod terminals {
                 (STATE_COLLISION, pair as u32),
                 "the decoded IC with pair {pair} inside is not COLLISION_T0({pair})"
             );
-            let run = integrate_detecting::<Kdk, f64>(&dec.ic, &uniforms(10), radius);
+            let run = march_detecting::<Kdk, f64>(
+                &dec.ic,
+                &crate::march_support::grid::<Kdk, _>(&uniforms(10)),
+                radius,
+                false,
+                u32::MAX,
+            );
             assert_eq!(
                 (
                     sd_state(run.packed_a),
@@ -1764,10 +1832,15 @@ mod terminals {
         }
     }
 
-    /// The `dmin_pair` the loop writes before any latch is 3, unset, for a run of `h` steps; and once the wrapper's latch is
+    /// The `dmin_pair` the loop writes before any latch is 3, unset, for a run of `h` steps; and once the loop's latch is
     /// written over it, it is a pair id (0–2).
     fn check_initial(h: u32) {
-        let out = integrate_with::<Kdk, f64, _>(&fly_by(), &uniforms(h), &mut Bare);
+        let out = march_with::<Kdk, f64, _>(
+            &fly_by(),
+            &crate::march_support::grid::<Kdk, _>(&uniforms(h)),
+            Lent(&mut Bare),
+        )
+        .0;
         assert_eq!(
             sd_dmin_pair(out.packed_a),
             3,
@@ -1831,7 +1904,13 @@ mod terminals {
                         got,
                         "the f32 t = 0 pass labels pair {k} otherwise at r_coll = {r_coll:e}"
                     );
-                    let run = integrate_detecting::<Kdk, f64>(&x, &uniforms(5), threshold);
+                    let run = march_detecting::<Kdk, f64>(
+                        &x,
+                        &crate::march_support::grid::<Kdk, _>(&uniforms(5)),
+                        threshold,
+                        false,
+                        u32::MAX,
+                    );
                     assert_eq!(
                     (
                         sd_state(run.packed_a),

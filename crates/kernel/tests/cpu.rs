@@ -11,6 +11,7 @@
 mod decode_support;
 mod failure_support;
 mod hold_support;
+use loop_seams::march_support;
 
 mod arctan;
 mod arctan_parts;
@@ -83,6 +84,7 @@ mod links;
 mod lock_solver_core;
 mod logh;
 mod logh_seam;
+mod loop_seams;
 mod mass_mixed;
 mod mirror_step_removed;
 mod monitor;
@@ -125,7 +127,6 @@ mod virial_floor;
 mod warps_and_pair_maps;
 mod welford;
 mod word_buffer;
-mod wrapper;
 
 mod catalogue_views;
 

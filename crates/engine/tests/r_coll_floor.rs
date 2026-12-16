@@ -1,6 +1,6 @@
 //! The collision test's floor, recorded with the run (integrator contract Part 7, "The floor's record, defined";
 //! dd_simstate_payload §2, `coll_floor_bits`, and §5; R-954, R-973; REQ-EVT-035):
-//! - `r_coll_floor_recorded`: a run through dispatch, the kernel's wrapper and the export decoder, its bodies a binary
+//! - `r_coll_floor_recorded`: a run through dispatch, the kernel's loop and the export decoder, its bodies a binary
 //!   whose coordinates stay in `[1, 2)` in `|x|`, where the f32 spacing is `2⁻²³`. At the default `r_coll` = 10⁻³ the
 //!   output records that `r_coll` lies above the floor; at `2⁻²⁶`, below the spacing, that it lies below; at 0, that
 //!   it lies below; and at `0.75·2⁻²³`, between the spacing at `[0.5, 1)` and at `[1, 2)`, that it lies below. Every
@@ -17,7 +17,7 @@ use engine::contract::sim_uniforms::SimUniforms;
 use engine::dispatch::validate::validate;
 use engine::export::{below_floor, decode, Decoded};
 use kernel::decode::Ic;
-use kernel::driver::wrapper::integrate_detecting;
+use kernel::driver::march::march_detecting;
 use kernel::occupant::kdk::Kdk;
 use kernel::payload::{
     cf_coll_floor, ICDescriptor, ReadParams, SimStateBaseOf, SimStateFTLE, COLL_FLOOR_BITS_RESERVED,
@@ -51,8 +51,13 @@ fn run(r_coll: f64) -> SimStateBaseOf<f64> {
         ..SimUniforms::default()
     })
     .expect("the sim key is accepted");
-    let out =
-        integrate_detecting::<Kdk, f64>(&binary(), &v.wrapper_uniforms_f64(), v.collision_radius());
+    let out = march_detecting::<Kdk, f64>(
+        &binary(),
+        &validation::drift::grid::<Kdk, _>(&v.wrapper_uniforms_f64()),
+        v.collision_radius(),
+        false,
+        u32::MAX,
+    );
     let largest = out.r[0]
         .iter()
         .chain(out.r[1].iter())
@@ -223,7 +228,7 @@ mod floor_flag {
     use engine::dispatch::validate::validate;
     use engine::export::{below_floor, decode, Decoded};
     use kernel::decode::Ic;
-    use kernel::driver::wrapper::integrate_detecting;
+    use kernel::driver::march::march_detecting;
     use kernel::occupant::kdk::Kdk;
     use kernel::payload::{
         sd_state, ICDescriptor, ReadParams, SimStateBaseOf, SimStateFTLE, STATE_SIM_FAILED,
@@ -251,7 +256,13 @@ mod floor_flag {
             ..SimUniforms::default()
         })
         .expect("the sim key is accepted");
-        integrate_detecting::<Kdk, f64>(ic, &v.wrapper_uniforms_f64(), v.collision_radius())
+        march_detecting::<Kdk, f64>(
+            ic,
+            &validation::drift::grid::<Kdk, _>(&v.wrapper_uniforms_f64()),
+            v.collision_radius(),
+            false,
+            u32::MAX,
+        )
     }
 
     /// The run's sample at f32, as the payload stores it.

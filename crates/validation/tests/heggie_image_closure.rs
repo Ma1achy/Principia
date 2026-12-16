@@ -7,7 +7,7 @@
 //! separation whatever its size, so a tight binary of 1e-2 is misread by tens of per cent.
 //!
 //! **The view and the march** are PR #76's: the app's capture view (`gui::real::capture_view`), decoded at f64 and
-//! narrowed to f32 as `engine::field::Cpu` does, marched by Heggie × RK4 at f32 with the field's values under the wrapper's
+//! narrowed to f32 as `engine::field::Cpu` does, marched by Heggie × RK4 at f32 with the field's values under the loop's
 //! cadence and Fewbody live, to `T_eval = 150`. Validation cannot import the GUI or PR #76's test file, so
 //! [`capture_view`] and [`samples`] are rebuilt here.
 //!
@@ -41,7 +41,7 @@ use kernel::detect::t0::t0;
 use kernel::driver::advance::Cadence;
 use kernel::driver::cadence::WrapperCadence;
 use kernel::driver::carried::Carried;
-use kernel::driver::wrapper::{integrate_carrying, WrapperReal};
+use kernel::driver::march::WrapperReal;
 use kernel::generated::links::Defaults;
 use kernel::occupant::rk4::Rk4;
 use kernel::occupant::{Geom, State};
@@ -621,14 +621,14 @@ fn pericentre(system: &HgSystem<f32>, q: &HgQ<f32>, p: &HgP<f32>, i: usize) -> (
 ///
 /// - The CPU field path (`engine::field`, `outcome_stopping`) calls `heggie::march` directly: one registration at
 ///   `t = 0`, no `Carried`, no `advance_seam`. Its count cannot be other than 0; nothing to run.
-/// - The wrapper path (the GPU's kernel, and `engine::first_slice`'s `integrate_detecting_rule`) carries the buffer
-///   from an unregistered start through every `ADVANCE` call. This runs every marched sample of the view through
-///   `integrate_carrying` with Heggie × RK4 at the field's values to the horizon, and reads the count.
+/// - The loop (the GPU's kernel, and `engine::first_slice`) carries the buffer from an unregistered start through every
+///   interval. This runs every marched sample of the view through `march_from` with Heggie × RK4 at the field's
+///   values to the horizon, and reads the count.
 ///
 /// **Prediction, written before the run:** 0 on every sample, because every call after the first finds the buffer
 /// registered. **Pass criterion:** the sum over the view is 0.
 #[test]
-#[ignore = "the view through the wrapper to the horizon: seconds in release"]
+#[ignore = "the view through the loop to the horizon: seconds in release"]
 fn closure_re_registrations_on_the_field_path() {
     let sim = capture_view();
     let key = uniforms(sim.horizon.t).expect("the horizon dispatches");
@@ -640,11 +640,21 @@ fn closure_re_registrations_on_the_field_path() {
         }
         let mut cadence = WrapperCadence::<f32>::with_radius(&s.ic.m, &s.ic.r, &s.ic.p, key.radius);
         let mut carried = Carried::unregistered();
-        integrate_carrying::<DefaultOccupant, f32, _>(
-            &s.ic,
-            &key.loop_values,
-            &mut cadence,
+        let u = kernel::driver::march::LoopUniforms::defaults(&key.loop_values);
+        kernel::driver::march::march_from::<
+            <DefaultOccupant as kernel::driver::march::Pair>::Reg,
+            <DefaultOccupant as kernel::driver::march::Pair>::Step,
+            f32,
+            _,
+            (),
+        >(
+            &u,
+            kernel::driver::advance::Lent(&mut cadence),
+            &mut (),
             &mut carried,
+            kernel::driver::march::Start::fresh(&s.ic),
+            u32::MAX,
+            u32::MAX,
         );
         Ok(Some((carried.re_registrations, carried.registered)))
     })
@@ -657,7 +667,7 @@ fn closure_re_registrations_on_the_field_path() {
         .map(row_col)
         .collect();
     println!(
-        "samples marched through the wrapper: {}; re-registrations: {total}; buffers left unregistered: \
+        "samples marched through the loop: {}; re-registrations: {total}; buffers left unregistered: \
          {unregistered}; samples with any (row, col): {on:?}",
         run.len()
     );
@@ -667,13 +677,13 @@ fn closure_re_registrations_on_the_field_path() {
 /// (a)'s pass criterion: no sample re-registers.
 fn check_no_re_registrations(counts: &[u32]) {
     let total: u32 = counts.iter().sum();
-    assert_eq!(total, 0, "the wrapper path re-registers {total} times");
+    assert_eq!(total, 0, "the loop re-registers {total} times");
 }
 
 negative_control!(
     closure_re_registrations_on_the_field_path,
     "one sample that re-registered once",
-    expected = "the wrapper path re-registers 1 times",
+    expected = "the loop re-registers 1 times",
     check_no_re_registrations(&[0, 1, 0])
 );
 

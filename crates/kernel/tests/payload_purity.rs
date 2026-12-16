@@ -2,13 +2,13 @@
 //! payload §0, "one logical payload `f(IC, sim key, t)`"): a sample's stored `SimState` and carried buffer are a pure
 //! function of its IC, its sim key and the playhead, on one backend, however the scheduler reached that playhead.
 //!
-//! Each route stores, between dispatches, only what the payload holds: the `SimState` and the carried buffer. Every
-//! dispatch builds a fresh wrapper cadence from the sample's IC and the sim key alone and hands it the stored state
-//! (`kernel::driver::terminal::redispatch`), so nothing of an earlier dispatch survives outside the payload. The
-//! routes, each against the one call from the IC to the playhead:
+//! Each route stores, between dispatches, only what the payload holds: the `SimState`, the carried buffer and the loop's
+//! mark. Every dispatch builds a fresh cadence from the sample's IC and the sim key alone and hands it the stored state
+//! (`crate::march_support::dispatch`, the survey's gate and chunk), so nothing of an earlier dispatch survives outside
+//! the payload. The routes, each against the one call from the IC to the playhead:
 //!
 //! - (a) **continuous march**: the one call from the IC to the playhead, never stored on the way
-//!   (`integrate_carrying_for`); at the horizon, `integrate_carrying` itself;
+//!   (`crate::march_support::carrying_to`);
 //! - (b) **off-loop catch-up after reveal**: marched to the playhead in dispatches of a frame budget, 1, 2, 3, 5 and 7
 //!   macro-steps, and one macro-step per frame, the live set's march;
 //! - (c) **evict + re-boot**: marched part of the way, evicted (its stored words copied out through their bits and the
@@ -17,7 +17,7 @@
 //!   in several schedules, every sample held to its own route (a).
 //!
 //! **The pass criterion**, written before the run: every word of the `SimState` (each float by its bits) and of the
-//! carried buffer bit-identical to the reference, at f32 and f64, for every sample, route and playhead; and a dispatch
+//! carried buffer and the mark bit-identical to the reference, at f32 and f64, for every sample, route and playhead; and a dispatch
 //! of zero steps the identity. No tolerance: purity is exact on one backend (scheduler_contract Part 1).
 //!
 //! **The fixtures**: seeded random ICs under the KDK stepper and the default substep law (a sim key short enough to
@@ -29,8 +29,8 @@
 //! would fork. Each has a control that breaks one reload: nothing reloaded, the first bucket from the IC, the latch from
 //! the f16 `d_min`; and the schedules' control warm-starts a sample from its neighbour.
 //!
-//! **What it does not cover.** The FTLE tier's shadow and the word buffer have no resumed march yet (the wrapper's
-//! resumed entry points march the base tier without a word); their purity is that of the base march they ride on.
+//! **What it does not cover.** The FTLE tier's shadow has no resumed march (the FTLE marches whole), and the word's
+//! chunks are the survey's (`engine/tests/field.rs`); their purity is that of the base march they ride on.
 //!
 //! **Parity tier.** The plan is unclear here (parity §8 indexes the drill-down suites, and purity is the seam table's
 //! test 13, not a tier row); chose Tier B for every test here: it is integer-exact equality of one backend with
@@ -39,14 +39,13 @@
 use kernel::decode::Ic;
 use kernel::detect::collision::CollisionRadius;
 use kernel::detect::label::Fired;
-use kernel::driver::advance::{Advance, Cadence};
+use kernel::driver::advance::Cadence;
 use kernel::driver::cadence::WrapperCadence;
 use kernel::driver::carried::Carried;
+use kernel::driver::march::Mark;
+use kernel::driver::march::Pair;
+use kernel::driver::march::{WrapperReal, WrapperUniforms};
 use kernel::driver::nsub_table::{thresholds, NsubConfig};
-use kernel::driver::terminal::redispatch;
-use kernel::driver::wrapper::{
-    integrate_carrying, integrate_carrying_for, WrapperReal, WrapperUniforms,
-};
 use kernel::occupant::kdk::Kdk;
 use kernel::occupant::rk4::Rk4;
 use kernel::occupant::{Geom, State};
@@ -87,6 +86,7 @@ fn b<R: P>(x: R) -> u64 {
 struct Stored<R: PayloadReal> {
     sim: SimStateBaseOf<R>,
     carried: Carried<R>,
+    mark: Mark<R>,
 }
 
 /// Every stored word of `s`, each float by its bits, named.
@@ -133,6 +133,11 @@ fn words<R: P>(s: &Stored<R>) -> Vec<(String, u64)> {
     );
     f("carried.registered", s.carried.registered.into());
     f("carried.reserved", s.carried.reserved.into());
+    f("mark.k", s.mark.k.into());
+    for (i, body) in s.mark.r.iter().chain(s.mark.p.iter()).enumerate() {
+        f(&format!("mark[{i}].x"), b(body[0]));
+        f(&format!("mark[{i}].y"), b(body[1]));
+    }
     out
 }
 
@@ -153,6 +158,8 @@ fn evicted<R: P>(s: &Stored<R>) -> Stored<R> {
     copy.sim.r = s.sim.r.map(|v| v.map(back));
     copy.sim.p = s.sim.p.map(|v| v.map(back));
     copy.carried.x = s.carried.x.map(back);
+    copy.mark.r = s.mark.r.map(|v| v.map(back));
+    copy.mark.p = s.mark.p.map(|v| v.map(back));
     copy
 }
 
@@ -169,7 +176,7 @@ struct Case<R> {
 /// How a dispatch builds its cadence.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Boot {
-    /// From the IC and the sim key alone, handed the stored state by the wrapper: the production form.
+    /// From the IC and the sim key alone, handed the stored state: the production form.
     Fresh,
     /// The same cadence with its re-boot hook dropped, so nothing is reloaded from the stored state (a control).
     #[cfg_attr(not(feature = "controls"), allow(dead_code))]
@@ -304,10 +311,10 @@ impl<R: P> Case<R> {
 
     /// The sample's first dispatch from its IC, `steps` macro-steps at most: `steps = 0` is the sample at `t = 0`,
     /// as a reveal stores it, the carried buffer unregistered.
-    fn first<A: Advance>(&self, steps: u32) -> Stored<R> {
+    fn first<A: Pair>(&self, steps: u32) -> Stored<R> {
         let mut cadence = self.cadence();
         let mut carried = Carried::unregistered();
-        let out = integrate_carrying_for::<A, R, _>(
+        let (out, mark) = crate::march_support::carrying_to::<A, R, _>(
             &self.ic,
             &self.key,
             &mut cadence,
@@ -317,32 +324,48 @@ impl<R: P> Case<R> {
         Stored {
             sim: cadence.finish(out),
             carried,
+            mark,
         }
     }
 
     /// The sample at `t = 0`.
-    fn boot<A: Advance>(&self) -> Stored<R> {
+    fn boot<A: Pair>(&self) -> Stored<R> {
         self.first::<A>(0)
     }
 
     /// The one uncut call from the IC to the horizon.
-    fn uncut<A: Advance>(&self) -> Stored<R> {
+    fn uncut<A: Pair>(&self) -> Stored<R> {
         let mut cadence = self.cadence();
         let mut carried = Carried::unregistered();
-        let out = integrate_carrying::<A, R, _>(&self.ic, &self.key, &mut cadence, &mut carried);
+        let (out, mark) = crate::march_support::carrying_to::<A, R, _>(
+            &self.ic,
+            &self.key,
+            &mut cadence,
+            &mut carried,
+            u32::MAX,
+        );
         Stored {
             sim: cadence.finish(out),
             carried,
+            mark,
         }
     }
 
     /// One dispatch of `steps` more macro-steps from `s`, its cadence built as `boot` says.
-    fn visit<A: Advance>(&self, s: &Stored<R>, steps: u32, boot: Boot) -> Stored<R> {
+    fn visit<A: Pair>(&self, s: &Stored<R>, steps: u32, boot: Boot) -> Stored<R> {
         let mut carried = s.carried;
-        let sim = match boot {
+        let (sim, mark) = match boot {
             Boot::Fresh => {
                 let mut c = self.cadence();
-                redispatch::<A, R, _>(&self.ic, &self.key, &mut c, &s.sim, &mut carried, steps)
+                crate::march_support::dispatch::<A, R, _>(
+                    &self.ic,
+                    &self.key,
+                    &mut c,
+                    &s.sim,
+                    &s.mark,
+                    &mut carried,
+                    steps,
+                )
             }
             Boot::FromF16 => {
                 let d = kernel::payload::pa_d_min(s.sim.packed_a);
@@ -351,7 +374,15 @@ impl<R: P> Case<R> {
                     ..s.sim
                 };
                 let mut c = self.cadence();
-                redispatch::<A, R, _>(&self.ic, &self.key, &mut c, &sim, &mut carried, steps)
+                crate::march_support::dispatch::<A, R, _>(
+                    &self.ic,
+                    &self.key,
+                    &mut c,
+                    &sim,
+                    &s.mark,
+                    &mut carried,
+                    steps,
+                )
             }
             Boot::IcBucket => {
                 let ic_d2 = self.cadence().detector().last_d2();
@@ -360,18 +391,34 @@ impl<R: P> Case<R> {
                     ic_d2,
                     first: true,
                 };
-                redispatch::<A, R, _>(&self.ic, &self.key, &mut c, &s.sim, &mut carried, steps)
+                crate::march_support::dispatch::<A, R, _>(
+                    &self.ic,
+                    &self.key,
+                    &mut c,
+                    &s.sim,
+                    &s.mark,
+                    &mut carried,
+                    steps,
+                )
             }
             Boot::Forgetting => {
                 let mut c = Forget(self.cadence());
-                redispatch::<A, R, _>(&self.ic, &self.key, &mut c, &s.sim, &mut carried, steps)
+                crate::march_support::dispatch::<A, R, _>(
+                    &self.ic,
+                    &self.key,
+                    &mut c,
+                    &s.sim,
+                    &s.mark,
+                    &mut carried,
+                    steps,
+                )
             }
         };
-        Stored { sim, carried }
+        Stored { sim, carried, mark }
     }
 
     /// `s` marched to the playhead `t` in dispatches of at most `budget` macro-steps.
-    fn chunked<A: Advance>(&self, s: &Stored<R>, t: u32, budget: u32, boot: Boot) -> Stored<R> {
+    fn chunked<A: Pair>(&self, s: &Stored<R>, t: u32, budget: u32, boot: Boot) -> Stored<R> {
         let mut s = *s;
         let mut at = 0;
         while at < t {
@@ -383,14 +430,14 @@ impl<R: P> Case<R> {
     }
 
     /// Route (a): marched from the IC to `t` in one dispatch, never stored on the way.
-    fn continuous<A: Advance>(&self, t: u32) -> Stored<R> {
+    fn continuous<A: Pair>(&self, t: u32) -> Stored<R> {
         self.first::<A>(t)
     }
 }
 
 /// Every route of `case` to the playheads `ts` and to its horizon, against the reference (the module's note), each
 /// dispatch's cadence built as `boot` says for routes (b) and (c).
-fn routes<A: Advance, R: P>(case: &Case<R>, ts: &[u32], boot: Boot, name: &str) {
+fn routes<A: Pair, R: P>(case: &Case<R>, ts: &[u32], boot: Boot, name: &str) {
     let horizon = case.key.horizon_steps;
     let uncut = case.uncut::<A>();
     same(
@@ -562,6 +609,7 @@ fn schedules<R: P>(cases: &[Case<R>], t: u32, seed: u64, visit: Visit) {
                         ..held[i].sim
                     },
                     carried: held[i].carried,
+                    mark: held[i].mark,
                 }
             }
         };

@@ -1001,7 +1001,7 @@ mod survey_variants_gpu {
             buffer(h.device(), &slots.states, rw),
         );
         let shadows = buffer(h.device(), &vec![0u32; n * shadow_words().max(1)], rw);
-        let f = FtleUniforms::new(params, key.loop_values.horizon_steps);
+        let f = FtleUniforms::new(params);
         let marks = buffer(h.device(), &vec![0u32; n * mark_words()], rw);
         let words = buffer(h.device(), &vec![0u32; n * 4], rw);
         let mut list = vec![0u32; 4 + n];
@@ -1082,7 +1082,7 @@ mod survey_variants_gpu {
         }
         let mut states = slots.states.clone();
         let mut shadows = vec![0u32; slots.len() * shadow_words()];
-        let f = FtleUniforms::new(params(), key.loop_values.horizon_steps);
+        let f = FtleUniforms::new(params());
         for i in 0..slots.len() as u32 {
             macro_rules! shadowed {
                 ($a:ty) => {
@@ -1266,7 +1266,8 @@ mod survey_variants_gpu {
 
     /// A record stopped at the last landing reaches the horizon with the shadow on as with it off: no sample the
     /// shadow-off march labels `bounded` is `running` with the shadow on, and at least one is `bounded`. The two marches
-    /// are the wrapper's and the loop's, so only the label is compared, not the words.
+    /// both march the loop; their words are `flat_grid.rs`'s `occupant_ftle_baked_same_sample`'s to compare, so only the
+    /// label is compared here.
     fn check_reaches_the_horizon(on: &[u32], off: &[u32], n: usize) {
         use kernel::payload::{STATE_BOUNDED, STATE_RUNNING};
         let mut bounded = 0;

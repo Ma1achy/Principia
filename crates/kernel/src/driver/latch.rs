@@ -34,7 +34,7 @@
 //!
 //! **Storage never holds NaN** (payload §1). A NaN `d²` never enters the `d_min` latch (it is not a
 //! separation), and a NaN drift maximum, which the march marks `sim_failed` before it persists
-//! (`super::wrapper::monitored`), packs as the failed-state 0.0 on a state not so marked, never as f16 NaN.
+//! (`super::cadence::monitored`), packs as the failed-state 0.0 on a state not so marked, never as f16 NaN.
 //!
 //! **Control flow reads the live f32** (payload §1). The latches are for display and the read-time
 //! predicates: no branch of the march reads an unpacked f16 latch. The march's decisions read the live measurement (the

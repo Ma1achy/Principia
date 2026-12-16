@@ -119,8 +119,11 @@ pub struct Payload {
 pub const OUTCOMES_ONLY: &str =
     "note: these records hold each sample's outcome alone; every other field reads 0";
 
-/// The note on stored records' FTLE: the CPU march carries no shadow.
-pub const NO_FTLE: &str = "note: no FTLE in these records: the CPU march has no shadow yet";
+/// The note on stored records' FTLE: the CPU field marches no shadow beside its samples, and a regularised pair has no
+/// shadow on any path (`kernel::regularisation::interval::Regulariser::CO_MARCH`).
+pub const NO_FTLE: &str =
+    "note: no FTLE in these records: the CPU field marches no shadow, and a regularised pair \
+                           has none until its shadow's joint step is built";
 
 /// The read side's values at `read`, the masses those of the first record in `ic`: wrong past the first sample on a chart
 /// that moves the masses.

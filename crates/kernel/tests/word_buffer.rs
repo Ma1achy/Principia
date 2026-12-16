@@ -5,7 +5,7 @@
 //!   touches it not at all (`word_buffer_binding`).
 //! - Over a march's substeps, the word buffer's writes equal the crossings, and the per-step path reads
 //!   no word outside a crossing: on a synthetic stream (`word_write_count`), on the kept states of the PRL's real
-//!   trajectories through the crossing detector (`word_write_count_real_trajectories`), and on a run of the wrapper
+//!   trajectories through the crossing detector (`word_write_count_real_trajectories`), and on a run of the loop
 //!   itself from those orbits' initial conditions, the detector wired in (`word_write_count_on_the_march`).
 //! - `last_symbol` is the final symbol of the decoded word whenever 1 ≤ length ≤ 76, and every set keeps
 //!   `packed_a`'s other bits (`last_symbol_mirror`, `last_symbol_mirror_set_keeps_other_bits`).
@@ -19,13 +19,15 @@
 //! Each check takes the append, the hook, the substep or the setter as a function, so its control runs the same check
 //! on a faulty one.
 
+use kernel::driver::advance::Lent;
+use kernel::driver::march::march_with;
 use std::cell::RefCell;
 use std::mem::size_of;
 
 use kernel::decode::Ic;
 use kernel::driver::advance::Cadence;
+use kernel::driver::march::WrapperUniforms;
 use kernel::driver::nsub_table::{thresholds, NsubConfig};
-use kernel::driver::wrapper::{integrate_with, integrate_word, WrapperUniforms};
 use kernel::occupant::rk4::Rk4;
 use kernel::occupant::{Geom, State};
 use kernel::payload::{
@@ -566,7 +568,7 @@ impl Cadence<f64> for Recording {
     }
 }
 
-/// An orbit's Table I row as the wrapper's input (G = m = 1, as the table gives it): its `(m, r, p)` in our body labels
+/// An orbit's Table I row as the loop's input (G = m = 1, as the table gives it): its `(m, r, p)` in our body labels
 /// (ours 0, 1, 2 = Table I's 1, 3, 2), and its period.
 fn table_i_ic(orbit: &serde_json::Value) -> (Ic<f64>, f64) {
     let row = &orbit["table_i"];
@@ -583,7 +585,7 @@ fn table_i_ic(orbit: &serde_json::Value) -> (Ic<f64>, f64) {
     (ic, t)
 }
 
-/// A wrapper run from `ic` with its word at index 0 of `words`: [`integrate_word`], or a control's faulty one.
+/// A loop run from `ic` with its word at index 0 of `words`: [`march_word`], or a control's faulty one.
 type WordMarch = fn(
     &Ic<f64>,
     &WrapperUniforms<f64>,
@@ -597,7 +599,7 @@ fn word_march(
     cadence: &mut Recording,
     words: &mut Counted,
 ) -> kernel::payload::SimStateBaseOf<f64> {
-    integrate_word::<Rk4, f64, _, _>(ic, uniforms, cadence, 0, words)
+    crate::march_support::word::<Rk4, f64, _, _>(ic, uniforms, cadence, 0, words)
 }
 
 /// One period's `uniforms`, at the 1e-3 macro-step the contract's default horizon has.
@@ -610,7 +612,7 @@ fn period_uniforms(t: f64) -> WrapperUniforms<f64> {
     }
 }
 
-/// Each orbit, marched by the wrapper for one period: the cadence runs at every accepted substep, the word-buffer
+/// Each orbit, marched by the loop for one period: the cadence runs at every accepted substep, the word-buffer
 /// writes equal the crossings a replay over those same substeps counts, and are not none; the word and `last_symbol`
 /// hold them. Reading the published class from this march is checked against the literature's classes by the
 /// validation's word-calculus gate (`validation/tests/word_calculus.rs`).
@@ -668,7 +670,7 @@ fn check_on_the_march(march: WordMarch) {
 fn word_write_count_on_the_march() {
     check_on_the_march(word_march);
 
-    // A terminal in the inner cadence ends the run through the wrapper as it does without a word; every other
+    // A terminal in the inner cadence ends the run through the loop as it does without a word; every other
     // descriptor field is the wrapper's.
     let orbit = &prl_orbits()[0];
     let (ic, t) = table_i_ic(orbit);
@@ -687,7 +689,12 @@ fn word_write_count_on_the_march() {
         r: Vec::new(),
         stop_after: 7,
     };
-    let unwired = integrate_with::<Rk4, f64, _>(&ic, &uniforms, &mut plain);
+    let unwired = march_with::<Rk4, f64, _>(
+        &ic,
+        &crate::march_support::grid::<Rk4, _>(&uniforms),
+        Lent(&mut plain),
+    )
+    .0;
     assert_eq!(
         out.packed_a, unwired.packed_a,
         "with no crossing yet, the word leaves the descriptor as the wrapper wrote it"
@@ -695,7 +702,7 @@ fn word_write_count_on_the_march() {
     assert_eq!(out.r, unwired.r, "the word changes no state");
 }
 
-/// The wrapper with no word: detection unwired, the state of the code before the wiring.
+/// The loop with no word: detection unwired, the state of the code before the wiring.
 #[cfg(feature = "controls")]
 fn unwired_march(
     ic: &Ic<f64>,
@@ -703,7 +710,12 @@ fn unwired_march(
     cadence: &mut Recording,
     _words: &mut Counted,
 ) -> kernel::payload::SimStateBaseOf<f64> {
-    integrate_with::<Rk4, f64, _>(ic, uniforms, cadence)
+    march_with::<Rk4, f64, _>(
+        ic,
+        &crate::march_support::grid::<Rk4, _>(uniforms),
+        Lent(cadence),
+    )
+    .0
 }
 
 negative_control!(

@@ -13,7 +13,7 @@
 //! classifier's, which is not built here.
 //!
 //! **The quick render** ([`quick_render`]) is the prebake's uniform job at a small size: the chart's decode at each cell
-//! centre of the view, `kernel::driver::wrapper`'s march from the narrowed record at the horizon's validated loop
+//! centre of the view, `kernel::driver::march`'s march from the narrowed record at the horizon's validated loop
 //! values, each cell's outcome class. A cell the chart forbids has none, and the job stops between cells when asked.
 
 use kernel::chart::invariant::Invariant;

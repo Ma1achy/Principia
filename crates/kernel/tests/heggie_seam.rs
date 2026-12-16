@@ -1,15 +1,11 @@
 //! Heggie's occupant seam and the carried regularised state (`kernel::regularisation::heggie::Heggie`,
-//! `kernel::driver::carried`, the wrapper's `integrate_carrying` and `integrate_resumed_carrying`; integrator_contract
+//! `kernel::driver::carried`, the loop's `march_from`; integrator_contract
 //! Part 2a, Part 2b § "The profile gains a field"; dd_simstate_payload §1, "The carried regularised state"):
-//! - `heggie_seam_non_finite_fails`, `heggie_seam_exhausted_stops`: through the wrapper (`integrate_with`), a Heggie ×
-//!   RK4 march ended non-finite fails the run, `sim_failed` at the macro-step it ended in, its state the march's
-//!   latched one; a spent budget stops the copy, `running` as it stood, never run on. Their control drops the march's
-//!   end (the stepper's rule).
 //! - `regularised_state_carried`: Heggie × RK4, at f64 and f32, marched across `k` `ADVANCE` calls with the carried
 //!   state is one direct march registered once at `t = 0`, bitwise, in the Cartesian state and in `(Q, P, h)` and the
 //!   clock, with the direct march's step total and 0 re-registrations. Control: a seam that rebuilds the regularised
 //!   state from `(m, r, p)` at each call.
-//! - `regularised_state_carried_reboot`: through the wrapper, catch-up (one call from the IC), the live march (one
+//! - `regularised_state_carried_reboot`: through the loop, catch-up (one call from the IC), the live march (one
 //!   macro-step per call, resumed) and a re-boot after eviction (the stored `SimState` and buffer read back, then
 //!   resumed) agree bitwise, with 0 re-registrations. Control: a re-boot that does not restore the carried state.
 //! - `regularised_state_carried_clock`: the interval clock at every call's end is the boundary's `Δ_sync`, bitwise.
@@ -23,7 +19,7 @@
 //! - `regularised_state_carried_layout`: the buffer's element is 72 bytes at f32 and 128 at f64, all zero before a
 //!   registration, with Heggie's `Q`, `P`, `h` and clock in payload §1's order. Control: `h` and the clock swapped.
 //! - `regularised_re_registrations_visible`: the count a consumer reads from the buffer: 0 for Heggie through the
-//!   wrapper, one per boundary marched on from after `t = 0` for Aarseth–Zare, and 1 for a Heggie call handed no
+//!   loop, one per boundary marched on from after `t = 0` for Aarseth–Zare, and 1 for a Heggie call handed no
 //!   carried state after `t = 0`. Control: a seam that does not pass the buffer on.
 //! - `regularisation_default`: the default pair is Heggie × RK4 under Eq. 22, measured good, with Eq. 20 selectable,
 //!   and its occupant type runs with RK4's profile on a regularised system. Control: a default of Heggie × KDK.
@@ -34,14 +30,12 @@
 //! logH's seam and carried state are `tests/logh_seam.rs`.
 
 use kernel::decode::Ic;
-#[cfg(feature = "controls")]
-use kernel::driver::advance::AdvanceReal;
 use kernel::driver::advance::{Advance, AdvanceParams, Advanced, Cadence, Reached};
 use kernel::driver::carried::Carried;
+use kernel::driver::march::Mark;
+use kernel::driver::march::Pair as Marched;
+use kernel::driver::march::{WrapperReal, WrapperUniforms};
 use kernel::driver::substep::NsubThresholds;
-use kernel::driver::wrapper::{
-    integrate_carrying, integrate_resumed_carrying, integrate_with, WrapperReal, WrapperUniforms,
-};
 use kernel::generated::nsub_thresholds::NSUB_TABLE_ROWS;
 use kernel::occupant::euler::Euler;
 use kernel::occupant::kdk::Kdk;
@@ -49,10 +43,7 @@ use kernel::occupant::rk4::Rk4;
 use kernel::occupant::yoshida4::Yoshida4;
 use kernel::occupant::yoshida6::Yoshida6;
 use kernel::occupant::{DebugOccupant, Geom, Occupant, Selection, State};
-use kernel::payload::{
-    sd_detail, sd_state, tm_t_end_step, SimStateBaseOf, STATE_BOUNDED, STATE_RUNNING,
-    STATE_SIM_FAILED,
-};
+use kernel::payload::{sd_state, tm_t_end_step, SimStateBaseOf, STATE_BOUNDED};
 use kernel::regularisation::az::{AarsethZare, AzConfig, AzParams, AzReal, End, ExplicitTest};
 use kernel::regularisation::form::Form;
 use kernel::regularisation::heggie::{
@@ -131,21 +122,6 @@ impl HgConfig for Eq20 {
             eta,
             delta_sync,
             ..values(HeggieTime::Eq20)
-        }
-    }
-}
-
-/// [`values`] on a budget of 4 steps, which the first interval's march spends.
-struct Spent;
-
-impl HgConfig for Spent {
-    fn params<R: AzReal>(delta_sync: R, eta: R) -> HgParams<R> {
-        HgParams {
-            eta,
-            delta_sync,
-            n_min: 4,
-            step_budget_rate: R::default(),
-            ..values(DEFAULT_TIME)
         }
     }
 }
@@ -260,7 +236,7 @@ fn ic_of<R: Copy>(s: &State<R>) -> Ic<R> {
     }
 }
 
-/// A sim key for the wrapper's loop: `dt_macro`, `horizon_steps`, and `N_sub = n_max` throughout, so that Heggie's step
+/// A sim key for the loop: `dt_macro`, `horizon_steps`, and `N_sub = n_max` throughout, so that Heggie's step
 /// count is never `N_sub` by accident.
 fn key<R: P>(dt_macro: f64, horizon_steps: u32, n_max: u32) -> WrapperUniforms<R> {
     WrapperUniforms {
@@ -286,225 +262,7 @@ fn direct<R: P>(k: u32, params: &HgParams<R>) -> (HgAdvanced<R>, u32) {
     (out, cadence.calls)
 }
 
-// ── The seam's end, through the wrapper ────────────────────────────────────────────────────────────────────────
-
-/// The wrapper's run by `A`.
-fn run_by<A: Advance, R: WrapperReal>(
-    ic: &Ic<R>,
-    uniforms: &WrapperUniforms<R>,
-    cadence: &mut Counting,
-) -> SimStateBaseOf<R> {
-    integrate_with::<A, R, Counting>(ic, uniforms, cadence)
-}
-
-/// How `A`'s seam call over the first sync interval of `s` ended, as `advance_reaching` reports it with nothing
-/// carried: the macro-step from 1 to 2 at `dt_macro = 1/16`.
-fn reaching<A: Advance, R: P>(s: &State<R>) -> Reached {
-    let params = AdvanceParams {
-        dt_macro: R::of(1.0 / 16.0),
-        n_sub: 4,
-    };
-    let geom = Geom::new(&s.m, &s.r);
-    A::advance_reaching(s, &geom, 1, 2, &params, &mut Counting::default()).1
-}
-
-/// The occupant `A` read by the stepper's rule alone, its end dropped: a macro-step completed when the steps taken are
-/// `N_sub`, and no march ever ended (a control's).
-#[cfg(feature = "controls")]
-struct Dropping<A>(core::marker::PhantomData<A>);
-
-#[cfg(feature = "controls")]
-impl<A: Advance> Advance for Dropping<A> {
-    fn advance<R: AdvanceReal, C: Cadence<R>>(
-        state: &State<R>,
-        geom: &Geom<R>,
-        t_now: u32,
-        t_target: u32,
-        params: &AdvanceParams<R>,
-        cadence: &mut C,
-    ) -> Advanced<R> {
-        A::advance(state, geom, t_now, t_target, params, &mut Muted(cadence))
-    }
-}
-
-/// The cadence with the march's own report of a non-finite end dropped (`Cadence::non_finite`), every other call
-/// passed on: [`Dropping`]'s, so no march ever ended.
-#[cfg(feature = "controls")]
-struct Muted<'a, C>(&'a mut C);
-
-#[cfg(feature = "controls")]
-impl<R, C: Cadence<R>> Cadence<R> for Muted<'_, C> {
-    fn after_step(&mut self, state: &mut State<R>, geom: &mut Geom<R>) {
-        self.0.after_step(state, geom);
-    }
-    fn done(&self) -> bool {
-        self.0.done()
-    }
-    fn sample(&mut self, state: &State<R>, index: u32, quantum: R) {
-        self.0.sample(state, index, quantum);
-    }
-    fn clock(&mut self, completed: u32) {
-        self.0.clock(completed);
-    }
-}
-
-/// Burrau's state with its second body moved onto its first: `dt/dτ` is 0 at registration, so the first interval's
-/// entry is not positive and the march ends there, not finite, before any step.
-fn coincident<R: P>() -> State<R> {
-    let mut s = burrau::<R>();
-    s.r[1] = s.r[0];
-    s
-}
-
-/// [`coincident`] through the wrapper at `dt_macro = 1/16` (`Δ_sync = 1/8`), eight macro-steps, `N_sub = 4`: the first
-/// macro-step's target is before the first boundary, so it takes no step and is completed; the second's march ends at
-/// its entry, not finite. The run is `sim_failed`, latched at the macro-step it ended in, which is not completed
-/// (`t_end_step = 1`), its state the direct march's latched finite one, its detail 2 (a non-finite derived quantity on
-/// a finite state, payload §2).
-fn check_non_finite_fails<A: Advance, R: P>() {
-    let s = coincident::<R>();
-    let out = run_by::<A, R>(&ic_of(&s), &key(1.0 / 16.0, 8, 4), &mut Counting::default());
-    let reported = reaching::<A, R>(&s);
-    let latched = hg::march::<Rk4, R, Counting, ExplicitTest>(
-        &s,
-        1,
-        &values(DEFAULT_TIME),
-        &mut Counting::default(),
-        &mut ExplicitTest,
-    );
-    assert_eq!(
-        (latched.count.end, latched.count.non_finite_entries),
-        (End::NonFinite, 1),
-        "{}: the fixture's direct march ends not finite at its entry",
-        R::NAME
-    );
-    println!(
-        "{}: heggie_seam non-finite: state {} (criterion {STATE_SIM_FAILED}), t_end_step {} (criterion 1), detail {} \
-         (criterion 2), total_substeps {} (criterion 0)",
-        R::NAME,
-        sd_state(out.packed_a),
-        tm_t_end_step(out.times),
-        sd_detail(out.packed_a),
-        out.total_substeps
-    );
-    assert_eq!(
-        sd_state(out.packed_a),
-        STATE_SIM_FAILED,
-        "a march ended non-finite fails the run: state {}",
-        sd_state(out.packed_a)
-    );
-    assert_eq!(
-        tm_t_end_step(out.times),
-        1,
-        "the run latches at the macro-step its march ended in"
-    );
-    assert_eq!(
-        sd_detail(out.packed_a),
-        2,
-        "a non-finite derived quantity on a finite state"
-    );
-    assert_eq!(out.total_substeps, 0, "no step is kept");
-    assert_eq!(
-        bits(&State {
-            m: s.m,
-            r: out.r,
-            p: out.p
-        }),
-        bits(&latched.state),
-        "the state is the march's latched finite one"
-    );
-    assert_eq!(
-        reported,
-        Reached::NonFinite,
-        "the seam reports the march's end through advance_reaching"
-    );
-}
-
-#[test]
-fn heggie_seam_non_finite_fails() {
-    check_non_finite_fails::<HgRk4, f64>();
-    check_non_finite_fails::<HgRk4, f32>();
-}
-
-negative_control!(
-    heggie_seam_non_finite_fails,
-    "a seam that drops the march's end, the run never failed",
-    expected = "a march ended non-finite fails the run",
-    check_non_finite_fails::<Dropping<HgRk4>, f64>()
-);
-
-/// Heggie × RK4 on a budget of 4 steps.
-type SpentRk4 = DefaultOccupant<Spent>;
-
-/// Burrau's state through the wrapper at `dt_macro = 1/16`, eight macro-steps, on a budget of 4 steps: the first
-/// macro-step takes no step and is completed, the second's march spends its budget, and the copy is never run on:
-/// the run stops there, `running` as it stood, at `t_end_step = 1`, with the state and steps of the direct
-/// march on that budget.
-fn check_exhausted_stops<A: Advance, R: P>() {
-    let s = burrau::<R>();
-    let mut cadence = Counting::default();
-    let out = run_by::<A, R>(&ic_of(&s), &key(1.0 / 16.0, 8, 4), &mut cadence);
-    let reported = reaching::<A, R>(&s);
-    let (once, _) = direct::<R>(8, &Spent::seam());
-    assert_eq!(
-        (once.count.end, once.boundary),
-        (End::Exhausted, 0),
-        "{}: the fixture's direct march spends its budget in its first interval",
-        R::NAME
-    );
-    println!(
-        "{}: heggie_seam exhausted: state {} (criterion {STATE_RUNNING}), t_end_step {} (criterion 1), \
-         total_substeps {} (criterion {}, the direct march's kept steps)",
-        R::NAME,
-        sd_state(out.packed_a),
-        tm_t_end_step(out.times),
-        out.total_substeps,
-        once.count.accepted
-    );
-    assert_eq!(
-        sd_state(out.packed_a),
-        STATE_RUNNING,
-        "a spent copy stops as it stood: state {}",
-        sd_state(out.packed_a)
-    );
-    assert_eq!(
-        tm_t_end_step(out.times),
-        1,
-        "the spent macro-step is not completed"
-    );
-    assert_eq!(
-        (out.total_substeps, cadence.calls),
-        (once.count.accepted, once.count.accepted),
-        "one march, never run on"
-    );
-    assert_eq!(
-        bits(&State {
-            m: s.m,
-            r: out.r,
-            p: out.p
-        }),
-        bits(&once.state),
-        "the state the march latched"
-    );
-    assert_eq!(
-        reported,
-        Reached::Exhausted,
-        "the seam reports the spent budget through advance_reaching"
-    );
-}
-
-#[test]
-fn heggie_seam_exhausted_stops() {
-    check_exhausted_stops::<SpentRk4, f64>();
-    check_exhausted_stops::<SpentRk4, f32>();
-}
-
-negative_control!(
-    heggie_seam_exhausted_stops,
-    "a seam that drops the spent budget, the copy run on",
-    expected = "a spent copy stops as it stood",
-    check_exhausted_stops::<Dropping<SpentRk4>, f64>()
-);
+// ── The seam's end, through the loop ────────────────────────────────────────────────────────────────────────
 
 // ── regularised_state_carried: the seam against one direct march ───────────────────────────────────────────────
 
@@ -762,13 +520,14 @@ negative_control!(
     check_budget::<f64>(forgetting::<TightRk4, f64>)
 );
 
-// ── Through the wrapper: live march, catch-up and re-boot after eviction ───────────────────────────────────────
+// ── Through the loop: live march, catch-up and re-boot after eviction ───────────────────────────────────────
 
 /// A trajectory as stored: its `SimState` and the carried buffer beside it.
 #[derive(Clone, Copy)]
 struct Stored<R: P> {
     sim: SimStateBaseOf<R>,
     carried: Carried<R>,
+    mark: Mark<R>,
 }
 
 /// Every stored bit of a trajectory: the `SimState`'s fields and the buffer's.
@@ -809,50 +568,53 @@ fn stored_bits<R: P>(s: &Stored<R>) -> Vec<u64> {
         .collect()
 }
 
-/// The macro-step and horizon of the wrapper runs: `dt_macro = 1/16` to `t = 1`, eight sync boundaries.
+/// The macro-step and horizon of the loop runs: `dt_macro = 1/16` to `t = 1`, eight sync boundaries.
 const DT_MACRO: f64 = 1.0 / 16.0;
 const HORIZON: u32 = 16;
 
 /// Catch-up: one call from the IC to the horizon.
-fn catch_up<A: Advance, R: P>() -> Stored<R> {
+fn catch_up<A: Marched, R: P>() -> Stored<R> {
     let mut carried = Carried::unregistered();
-    let sim = integrate_carrying::<A, R, Counting>(
+    let (sim, mark) = crate::march_support::carrying_to::<A, R, Counting>(
         &ic_of(&burrau()),
         &key(DT_MACRO, HORIZON, 4),
         &mut Counting::default(),
         &mut carried,
+        u32::MAX,
     );
-    Stored { sim, carried }
+    Stored { sim, carried, mark }
 }
 
-/// The trajectory as the wrapper stores it at `t = 0`: no macro-step taken, the buffer unregistered.
-fn at_start<A: Advance, R: P>() -> Stored<R> {
+/// The trajectory as a chunk stores it at `t = 0`: no landing taken, the buffer unregistered.
+fn at_start<A: Marched, R: P>() -> Stored<R> {
     let mut carried = Carried::unregistered();
-    let sim = integrate_carrying::<A, R, Counting>(
+    let (sim, mark) = crate::march_support::carrying_to::<A, R, Counting>(
         &ic_of(&burrau()),
-        &key(DT_MACRO, 0, 4),
+        &key(DT_MACRO, HORIZON, 4),
         &mut Counting::default(),
         &mut carried,
+        0,
     );
-    Stored { sim, carried }
+    Stored { sim, carried, mark }
 }
 
-/// `stored` resumed for `steps` more macro-steps.
-fn resumed<A: Advance, R: P>(stored: &Stored<R>, steps: u32) -> Stored<R> {
+/// `stored` dispatched again for `steps` more landings.
+fn resumed<A: Marched, R: P>(stored: &Stored<R>, steps: u32) -> Stored<R> {
     let mut carried = stored.carried;
-    let sim = integrate_resumed_carrying::<A, R, Counting>(
+    let (sim, mark) = crate::march_support::resumed_from::<A, R, Counting>(
         &ic_of(&burrau()),
         &key(DT_MACRO, HORIZON, 4),
         &mut Counting::default(),
         &stored.sim,
+        &stored.mark,
         &mut carried,
         steps,
     );
-    Stored { sim, carried }
+    Stored { sim, carried, mark }
 }
 
 /// The live march: one macro-step per call, each resumed from the last; every call's stored trajectory, from `t = 0`.
-fn live<A: Advance, R: P>() -> Vec<Stored<R>> {
+fn live<A: Marched, R: P>() -> Vec<Stored<R>> {
     let mut series = vec![at_start::<A, R>()];
     for _ in 0..HORIZON {
         let next = resumed::<A, R>(series.last().expect("the start"), 1);
@@ -892,13 +654,14 @@ fn rebooted<R: P>(stored: &Stored<R>, restore: Restore) -> Stored<R> {
     Stored {
         sim: stored.sim,
         carried,
+        mark: stored.mark,
     }
 }
 
 /// Where the trajectory is evicted: after 7 macro-steps, three boundaries landed and the next call one that marches.
 const EVICTED_AT: u32 = 7;
 
-/// Heggie × RK4 through the wrapper: catch-up is the direct march registered once at `t = 0`; the live march, one
+/// Heggie × RK4 through the loop: catch-up is the direct march registered once at `t = 0`; the live march, one
 /// macro-step per resumed call, is the catch-up; and a re-boot after eviction at [`EVICTED_AT`], resumed to the
 /// horizon, is the live march; each bitwise, over every stored value, with 0 re-registrations.
 fn check_reboot<R: P>(restore: Restore) {
@@ -1009,7 +772,7 @@ struct Clocks {
 }
 
 /// The live march of `A` at `R`, its clock read at every call's end.
-fn clocks<A: Advance, R: P>() -> Clocks {
+fn clocks<A: Marched, R: P>() -> Clocks {
     let series = live::<A, R>();
     let (mut landings, mut off) = (0, 0);
     let mut evicted_at = EVICTED_AT;
@@ -1202,38 +965,9 @@ negative_control!(
 
 // ── regularised_re_registrations_visible ───────────────────────────────────────────────────────────────────────
 
-/// The wrapper's run from the IC by the occupant under test, the buffer handed back.
+/// The loop's run from the IC by the occupant under test, the buffer handed back.
 type CarryingRun =
     fn(&Ic<f64>, &WrapperUniforms<f64>, &mut Counting, &mut Carried<f64>) -> SimStateBaseOf<f64>;
-
-/// The occupant `A` through a seam that does not pass the buffer on (a control's).
-#[cfg(feature = "controls")]
-struct Uncounted<A>(core::marker::PhantomData<A>);
-
-#[cfg(feature = "controls")]
-impl<A: Advance> Advance for Uncounted<A> {
-    fn advance<R: AdvanceReal, C: Cadence<R>>(
-        state: &State<R>,
-        geom: &Geom<R>,
-        t_now: u32,
-        t_target: u32,
-        params: &AdvanceParams<R>,
-        cadence: &mut C,
-    ) -> Advanced<R> {
-        A::advance(state, geom, t_now, t_target, params, cadence)
-    }
-
-    fn advance_reaching<R: AdvanceReal, C: Cadence<R>>(
-        state: &State<R>,
-        geom: &Geom<R>,
-        t_now: u32,
-        t_target: u32,
-        params: &AdvanceParams<R>,
-        cadence: &mut C,
-    ) -> (Advanced<R>, Reached) {
-        A::advance_reaching(state, geom, t_now, t_target, params, cadence)
-    }
-}
 
 /// The count a consumer reads beside the `SimState` after a run to `t = 1`, eight sync intervals: 0 under Heggie × RK4,
 /// which registers once; 7 under Aarseth–Zare + RK4, one per boundary it marched on from after `t = 0`; and 1 for a
@@ -1282,8 +1016,8 @@ fn check_visible(heggie: CarryingRun, az: CarryingRun) {
 #[test]
 fn regularised_re_registrations_visible() {
     check_visible(
-        integrate_carrying::<HgRk4, f64, Counting>,
-        integrate_carrying::<AzRk4, f64, Counting>,
+        crate::march_support::carrying::<HgRk4, f64, Counting>,
+        crate::march_support::carrying::<AzRk4, f64, Counting>,
     );
 }
 
@@ -1292,8 +1026,12 @@ negative_control!(
     "a seam that does not pass the buffer on, so Aarseth–Zare's count reads 0",
     expected = "Aarseth–Zare's count is one per sync boundary marched on from after t = 0",
     check_visible(
-        integrate_carrying::<HgRk4, f64, Counting>,
-        integrate_carrying::<Uncounted<AzRk4>, f64, Counting>,
+        crate::march_support::carrying::<HgRk4, f64, Counting>,
+        crate::march_support::carrying::<
+            Composed<Rk4, crate::march_support::Uncounted<AarsethZare<AzValues>>>,
+            f64,
+            Counting,
+        >,
     )
 );
 

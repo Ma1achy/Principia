@@ -1,7 +1,7 @@
 //! The occupant seam, `ADVANCE(state, t_now, t_target, params) → state'` (integrator_contract Part 1, Part 2a;
 //! systems_architecture §5, seam 4).
 //!
-//! **The wrapper owns the target; the occupant owns how it gets there** (Part 2a). The wrapper calls [`Advance::advance`]
+//! **The loop owns the target; the occupant owns how it gets there** (Part 2a). The loop calls [`Advance::advance`]
 //! once per macro-step, from `t_now` to `t_target`, with the `N_sub` its substep law chose ([`AdvanceParams::n_sub`])
 //! and its per-substep cadence ([`Cadence`]), and the occupant returns the state at `t_target` with the number of
 //! internal steps it took ([`Advanced::substeps`]).
@@ -29,12 +29,12 @@
 //! [`crate::regularisation::heggie_joint`]; its joint march, which rides Heggie's seam `ADVANCE`
 //! ([`crate::regularisation::heggie::Heggie`]), is not yet built.
 //!
-//! **The carried state** ([`Advance::advance_carrying`]; Part 2a): the wrapper's call passes the trajectory's carried
+//! **The carried state** ([`Advance::advance_carrying`]; Part 2a): the loop's call passes the trajectory's carried
 //! buffer ([`Carried`]) in and out beside `(m, r, p)`, so an occupant that registers once marches on from its own
 //! state at every call. A stepper carries nothing.
 //!
 //! **Determinism**: the number and size of the steps are a function of the integer span, the
-//! wrapper's `N_sub` and the sim key's `dt_macro` only; nothing reads a clock.
+//! loop's `N_sub` and the sim key's `dt_macro` only; nothing reads a clock.
 
 use super::carried::Carried;
 use super::substep::{d2_quantised, Quantise};
@@ -135,7 +135,7 @@ pub trait AdvanceReal: StepReal + Count + IeeeBits + Width {}
 
 impl<R: StepReal + Count + IeeeBits + Width> AdvanceReal for R {}
 
-/// The per-substep cadence the wrapper passes into the occupant (integrator_contract Part 2a, Cost 1): the work
+/// The per-substep cadence the loop passes into the occupant (integrator_contract Part 2a, Cost 1): the work
 /// that runs after every internal step, and the `done` flag that ends the march.
 pub trait Cadence<R> {
     /// Runs after each internal step, on the state the step left and the force evaluation at its positions, either of
@@ -145,11 +145,9 @@ pub trait Cadence<R> {
     /// Whether the run is done: a terminal has fired, so no further step is taken (Part 1).
     fn done(&self) -> bool;
 
-    /// A sampling point of the occupant's grid, `index` on a grid of `quantum`, physical time `index · quantum`, at the
-    /// state the last [`Cadence::after_step`] left: a completed macro-step under an occupant that marches the
-    /// macro-step grid, which the wrapper reports, and a sync boundary landed on under one that owns its time
-    /// mapping, which its march reports ([`Advance::OWN_SAMPLING`]; integrator_contract Part 7: the escape window's
-    /// sampling). The escape detector reads it; a cadence with none ignores it. A cadence that wraps another passes
+    /// A sampling point, `index` on a grid of `quantum`, physical time `index · quantum`, at the state the last
+    /// [`Cadence::after_step`] left: a landing on the sync grid, which the one loop reports (`super::march`;
+    /// integrator_contract Part 7: the escape window's sampling). The escape detector reads it; a cadence with none ignores it. A cadence that wraps another passes
     /// it on.
     #[inline]
     fn sample(&mut self, _state: &State<R>, _index: u32, _quantum: R) {}
@@ -172,7 +170,7 @@ pub trait Cadence<R> {
     fn regularised_drift(&mut self, _drift: R) {}
 
     /// The position-quantised `d²` of the closest pair at the positions `r`, the state the cadence last saw (its run's
-    /// IC, or the state its last [`Cadence::after_step`] left), which the wrapper's `N_sub` bucket reads
+    /// IC, or the state its last [`Cadence::after_step`] left), which the loop's `N_sub` bucket reads
     /// (dd_integrator §3.3). A cadence that formed it there returns its own, so the step's one computation serves the
     /// bucket too (integrator_contract Part 7); one that did not forms it from `r`
     /// ([`d2_quantised`]).
@@ -184,13 +182,13 @@ pub trait Cadence<R> {
         d2_quantised(r)
     }
 
-    /// The completed macro-steps, `completed`, which the wrapper reports before each macro-step and once after the
+    /// The completed macro-steps, `completed`, which the loop reports before each macro-step and once after the
     /// last: the macro-step grid's clock, for a cadence that stamps what it latches with a step index
     /// (`t_dmin_step`). A cadence with none ignores it; one that wraps another passes it on.
     #[inline]
     fn clock(&mut self, _completed: u32) {}
 
-    /// A march re-booted from the stored state `stored` (the wrapper's resumed entry points), before its first step:
+    /// A march re-booted from the stored state `stored` (the loop's resumed entry points), before its first step:
     /// what this cadence keeps across macro-steps and can read back from `stored` is reloaded. A cadence that keeps
     /// nothing ignores it; one that wraps another passes it on.
     #[inline]
@@ -209,7 +207,7 @@ pub trait Cadence<R> {
         true
     }
 
-    /// The stored state the wrapper was asked to march on is finished, and was handed back as it is
+    /// The stored state the loop was asked to march on is finished, and was handed back as it is
     /// (`super::terminal`): a cadence that writes into the `SimState` ([`Cadence::finish`]) must leave it so. One that
     /// writes nothing ignores it; one that wraps another passes it on.
     #[inline]
@@ -230,7 +228,7 @@ pub trait Cadence<R> {
     }
 
     /// The stored state `out` of the finished run, with what this cadence kept written into it. A cadence that keeps
-    /// nothing leaves it; the wrapper's writes its monitored fields ([`super::wrapper::monitored`]).
+    /// nothing leaves it; the loop's writes its monitored fields ([`super::cadence::monitored`]).
     #[inline]
     fn finish(&self, out: SimStateBaseOf<R>) -> SimStateBaseOf<R>
     where
@@ -350,8 +348,8 @@ pub trait JointCadence<R> {
     fn done(&self) -> bool;
 }
 
-/// What the wrapper hands the occupant beside the state and the times (integrator_contract Part 3): the sim key's
-/// macro-step and the substep count the wrapper's law chose for this macro-step.
+/// What the loop hands the occupant beside the state and the times (integrator_contract Part 3): the sim key's
+/// macro-step and the substep count the loop's law chose for this macro-step.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AdvanceParams<R> {
     /// The macro-step `dt_macro`, fixed for the sim key's horizon (Part 3, Part 5).
@@ -361,7 +359,7 @@ pub struct AdvanceParams<R> {
 }
 
 /// The occupant's answer: the state it reached, the force evaluation at its positions, and the internal steps it took,
-/// which the wrapper cannot verify and so takes as reported (Part 2a, Cost 2).
+/// which the loop cannot verify and so takes as reported (Part 2a, Cost 2).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Advanced<R> {
     /// The state at `t_target`, or where the cadence's `done` stopped the march.
@@ -385,7 +383,7 @@ pub trait Advance {
         cadence: &mut C,
     ) -> Advanced<R>;
 
-    /// [`Advance::advance`], with how the call ended ([`Reached`]), which the wrapper reads to count the macro-step
+    /// [`Advance::advance`], with how the call ended ([`Reached`]), which the loop reads to count the macro-step
     /// completed or to end the run. This default is the stepper's rule: the call reached `t_target` when it took the
     /// `N_sub` steps it was asked for ([`Reached::by_count`]). An occupant whose march can end on a failure, or whose
     /// steps are not `N_sub`'s, reports its own ([`crate::regularisation::Composed`]).
@@ -404,7 +402,7 @@ pub trait Advance {
     }
 
     /// [`Advance::advance_reaching`], with the trajectory's carried regularised state ([`Carried`]) passed in and out
-    /// beside `(m, r, p)` (integrator_contract Part 2a): the wrapper's call. An occupant that registers once reads its
+    /// beside `(m, r, p)` (integrator_contract Part 2a): the loop's call. An occupant that registers once reads its
     /// own state from `carried` and writes it back, so it never rebuilds it from `(m, r, p)`
     /// ([`crate::regularisation::Composed`]). This default is for an occupant that carries nothing, a stepper: the
     /// buffer is left as it was.
@@ -447,12 +445,6 @@ pub trait Advance {
         )
     }
 
-    /// Whether the occupant's march reports its own sampling points to the cadence ([`Cadence::sample`]), the sync
-    /// boundaries it lands on: true of an occupant that owns its time mapping
-    /// ([`crate::regularisation::Composed`] over a regularisation). False, this default, of a stepper, whose sampling
-    /// points are the macro-step boundaries, which the wrapper reports.
-    const OWN_SAMPLING: bool = false;
-
     /// The build failure of [`Advance::advance_joint`]'s default, read as its step count: evaluated only where an
     /// occupant with no joint step is asked for one, and it fails there (as [`Stepper::FORM`]'s default does).
     const NO_JOINT_STEP: u32 =
@@ -474,7 +466,7 @@ pub enum Reached {
     Short,
     /// The occupant's state was not finite: the run is `sim_failed` (payload §2), its state the last finite one.
     NonFinite,
-    /// The step budget ran out: the copy stops, undetermined, its `state` as it stood (Part 7), and the wrapper
+    /// The step budget ran out: the copy stops, undetermined, its `state` as it stood (Part 7), and the loop
     /// sets the sticky `budget_exhausted` flag.
     Exhausted,
 }
@@ -498,7 +490,7 @@ impl Reached {
 }
 
 /// A stepper's `ADVANCE`: the fixed `N_sub` `STEP` loop (integrator_contract Part 1, Part 2a). Over a span of
-/// `t_target − t_now` macro-steps (one, as the wrapper calls it; none where `t_target` is not after `t_now`), it takes
+/// `t_target − t_now` macro-steps (one, as the loop calls it; none where `t_target` is not after `t_now`), it takes
 /// `span · N_sub` steps of `dt_macro / N_sub`, the cadence after each, while the cadence is not done.
 impl<S: Stepper> Advance for S {
     #[inline]
