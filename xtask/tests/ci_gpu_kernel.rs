@@ -369,6 +369,71 @@ negative_control!(
     )
 );
 
+/// A change to the engine's GPU host side runs every shard without the kernel-only check, alongside a render change too;
+/// the engine's other code runs none.
+#[cfg(unix)]
+fn check_touch_host(name: &str, script: &str) {
+    let repo = Repo::new(name, script);
+    let every = Answer {
+        run: true,
+        kernel: false,
+        shards: repo.push().shards,
+    };
+    for paths in [
+        &["crates/engine/src/quadtree/gpu.rs"][..],
+        &["crates/engine/src/compute/hlsl.rs"],
+        &["crates/engine/src/gpu.rs", "crates/render/src/lib.rs"],
+    ] {
+        assert_eq!(
+            repo.touched(paths),
+            every,
+            "a change to {paths:?} doesn't run every shard"
+        );
+    }
+    assert_eq!(
+        repo.touched(&["crates/engine/src/field.rs"]),
+        Answer::none()
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn gpu_touch_runs_every_shard_on_a_gpu_host_change() {
+    check_touch_host("host", TOUCH);
+}
+
+#[cfg(all(unix, feature = "controls"))]
+mod host_ignored {
+    use super::*;
+    negative_control!(
+        gpu_touch_runs_every_shard_on_a_gpu_host_change,
+        "the host list never read",
+        expected = "a change to [\"crates/engine/src/quadtree/gpu.rs\"] doesn't run every shard",
+        check_touch_host(
+            "ctl_host_ignored",
+            &edited(
+                TOUCH,
+                "elif [ -n \"$host_changed\" ]; then",
+                "elif false; then"
+            )
+        )
+    );
+}
+
+#[cfg(all(unix, feature = "controls"))]
+mod host_quad_dropped {
+    use super::*;
+    negative_control!(
+        gpu_touch_runs_every_shard_on_a_gpu_host_change,
+        "the quadtree's GPU field left off the list",
+        expected = "a change to [\"crates/engine/src/quadtree/gpu.rs\"] doesn't run every shard",
+        check_touch_host(
+            "ctl_host_quad",
+            &edited(TOUCH, "  crates/engine/src/quadtree/gpu.rs\n", "")
+        )
+    );
+}
+
 /// A pull request that changes neither crates/render nor anything the kernel's build reads runs no shard.
 #[cfg(unix)]
 fn check_touch_skips(name: &str, script: &str) {

@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Prints which GPU shards this run needs: `run`, whether any; `kernel`, whether the kernel's build reads what changed;
 # and `shards`, gpu-shard's matrix entries as JSON. Without BASE_REF (push, schedule, dispatch) it's every shard. On a
-# pull request it's every shard when its diff against origin/$BASE_REF touches one of `paths`, git pathspecs, else the
-# render controls alone when it touches crates/render, else none.
+# pull request it's every shard when its diff against origin/$BASE_REF touches one of `paths`, git pathspecs, or one of
+# `host`, the engine's code that runs the kernel (without the kernel's build), else the render controls alone when it
+# touches crates/render, else none.
 # `paths` covers every entry of kernel_cache::INPUTS (xtask/tests/ci_gpu_kernel.rs).
 set -euo pipefail
 
@@ -24,6 +25,19 @@ paths=(
   xtask/src/kernel_cache.rs
   .github/scripts/gpu_touch.sh
   .github/workflows/ci.yml
+)
+
+# The engine's GPU host side, which dispatches the kernel and reads its buffers back: a change here can break CPU/GPU
+# agreement while the kernel's build stays the same.
+host=(
+  crates/engine/src/bringup.rs
+  crates/engine/src/compute.rs
+  crates/engine/src/compute
+  crates/engine/src/decode_dispatch.rs
+  crates/engine/src/flat_grid.rs
+  crates/engine/src/gpu.rs
+  crates/engine/src/quadtree/device.rs
+  crates/engine/src/quadtree/gpu.rs
 )
 
 render='{"name": "controls render", "controls": "render"}'
@@ -56,9 +70,12 @@ changed() {
 }
 # Taken before they are tested, so a failing diff fails the job.
 kernel_changed=$(changed "${paths[@]}")
+host_changed=$(changed "${host[@]}")
 render_changed=$(changed crates/render)
 if [ -n "$kernel_changed" ]; then
   answer true "${shards[@]}"
+elif [ -n "$host_changed" ]; then
+  answer false "${shards[@]}"
 elif [ -z "$render_changed" ]; then
   answer false
 elif [ "$BASE_REF" = main ]; then

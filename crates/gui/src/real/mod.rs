@@ -30,10 +30,8 @@ use crate::layout::Placement;
 use crate::real::stain::ReadsOf;
 
 /// The state the real app starts on ([`crate::defaults::state`]): the chart "z_α × z_β" at 01_main.png's `z₀`, the
-/// horizon 50, the kernel's default, the playhead at the horizon. The plan is unclear here (it names no start view);
-/// chose this one because the app's layout and captures are built around it. The plan is unclear here (where the
-/// playhead opens); chose the horizon because the figure follows the playhead, and at `t = 0` every start is still
-/// running. Its stain is the outcome stain, the picture the app opens on.
+/// horizon 50, the kernel's default, and the playhead at the horizon. Its stain is the outcome stain, the picture the
+/// app opens on.
 pub fn start() -> (SimConfig, engine::contract::render_state::RenderState) {
     crate::defaults::state(
         crate::defaults::T_MAX,

@@ -295,6 +295,9 @@ fn check_progress(frames: &[Reading]) {
     );
 }
 
+/// The controls edit the recorded frames, so they show [`check_progress`] bites, not that the side reads right: the
+/// reading and `at_playhead` both come from `landed_share`. The side's own controls are `scrub_reintegrates`'s (the
+/// playhead ignored) and `scrub_progress_in_the_panel`'s (the frame's quads not collected).
 #[test]
 fn scrub_progress_real() {
     let frames = &recorded().frames;
