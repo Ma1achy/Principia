@@ -126,6 +126,7 @@ pub const ALLOWED: [Allowed; 9] = [
     Allowed {
         path: "crates/gui/src/capture.rs",
         names: &[
+            "final_shot",
             "render_at",
             "render",
             "render_frame",

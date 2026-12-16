@@ -158,9 +158,13 @@ fn swatch(ui: &Ui, rect: Rect, style: SwatchStyle) {
     );
 }
 
-/// A share as the legend shows it: "31.2".
+/// A share as the legend shows it: "31.2", or "—" where it is undefined (§G6), never "0.0".
 pub fn share(share: f64) -> String {
-    format!("{share:.1}")
+    if share.is_finite() {
+        format!("{share:.1}")
+    } else {
+        "—".to_owned()
+    }
 }
 
 /// What an entry's value reads: its share, "31.2", and, where the key counts pixels, its count before it, grouped as

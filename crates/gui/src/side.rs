@@ -653,6 +653,8 @@ pub struct RealSide {
     /// Whether the egui layer is shown: the quads cover `[0, 1]²` then, else `span`.
     layer_shown: bool,
     figure_px: [f64; 2],
+    /// The figure's pixels the legend counts, as the app last told them.
+    counted: Option<crate::real::legend::Counted>,
     /// The level of the grid's cells, as last chosen from the view's size on screen; kept so the choice has hysteresis,
     /// and forgotten when a new anchor starts ([`Self::anchored`]).
     level: Option<i32>,
@@ -722,6 +724,7 @@ impl RealSide {
             span: [0.0, 0.0, 1.0, 1.0],
             layer_shown: false,
             figure_px: [1000.0, 1000.0],
+            counted: None,
             level: None,
             refining: false,
             refine: 0,
@@ -790,6 +793,7 @@ impl RealSide {
             span: [0.0, 0.0, 1.0, 1.0],
             layer_shown: false,
             figure_px: [1000.0, 1000.0],
+            counted: None,
             level: None,
             refining: false,
             refine: 0,
@@ -1695,15 +1699,46 @@ impl RealSide {
     }
 }
 
+impl RealSide {
+    /// Which cells of the picture drawn are their own systems, not images of another quad: none to tell where the picture
+    /// is no grid of quads.
+    pub(crate) fn systems(&self) -> Option<crate::real::legend::Systems> {
+        let d = self.drawn.as_ref()?;
+        let (anchor, _) = d.anchored.as_ref()?;
+        let repeats = engine::quadtree::repeat::Repeats::of_sim(anchor);
+        Some(crate::real::legend::Systems {
+            across: d.grid.across,
+            own: d
+                .grid
+                .cells()
+                .into_iter()
+                .map(|a| repeats.image(a).canonical == a)
+                .collect(),
+        })
+    }
+}
+
 impl EngineSide for RealSide {
     type Engine = StateStore;
 
-    /// The store, what the stain's compiles have come to since logged first, so the next snapshot read has it.
+    /// The store, what the stain's compiles have come to since logged first and the legend of what the figure draws,
+    /// so the next snapshot read has them.
     fn engine(&mut self) -> &mut StateStore {
         let finished = self.compiler().finished();
         for outcome in finished {
             self.log_compiled(outcome);
         }
+        // The canvas opens on a stand-in, a picture of no key: until a quad lands or a computed field is opened, there
+        // is nothing computed to key.
+        let computed = self
+            .drawn
+            .as_ref()
+            .is_some_and(|d| d.anchored.is_some() || d.opened.is_some());
+        let legend = match &self.canvas {
+            Some(canvas) if computed => canvas.legend(self.counted, self.systems()),
+            _ => Default::default(),
+        };
+        self.store.set_legend(legend);
         &mut self.store
     }
 
@@ -1739,6 +1774,10 @@ impl EngineSide for RealSide {
         if let Some(canvas) = &self.canvas {
             canvas.set_background(view.background);
         }
+        self.counted = Some(crate::real::legend::Counted {
+            viewport: view.size,
+            clip: view.clip,
+        });
         let [x0, y0, x1, y1] = view.clip;
         self.figure_px = [
             f64::from(x1.saturating_sub(x0)),

@@ -8,6 +8,7 @@
 //! the outcome palette's image of a field with no stain, what the tests hold the outcome stain's picture to.
 
 pub mod hover;
+pub mod legend;
 pub mod paced;
 pub mod quadtree;
 pub mod stain;
@@ -18,6 +19,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use engine::contract::canvas::{Canvas, CanvasContext};
+use engine::contract::legend::{drawn, Legend};
 use engine::contract::render_state::{NodeId, StainGraph};
 use engine::contract::sim_config::SimConfig;
 use engine::contract::stain::assembled::Tier;
@@ -497,6 +499,20 @@ struct Views {
 /// How many views are kept.
 const KEPT_VIEWS: usize = 2;
 
+/// The legend kept ([`RealCanvas::legend`]): the samples classed in the graph last drawn over the field shown, with
+/// its measured ranges; and the legend of the last view of them.
+#[derive(Default)]
+struct KeptLegend {
+    classified: Option<(ClassedOf, drawn::Classified)>,
+    legend: Option<(LegendView, Legend)>,
+}
+
+/// What a legend of classed samples is weighed by: the placement, the figure counted and its own systems.
+type LegendView = (Placement, Option<legend::Counted>, Option<legend::Systems>);
+
+/// What samples are classed from: the graph drawn, the payload shown and the measured ranges.
+type ClassedOf = (StainGraph, u64, BTreeMap<NodeId, [f64; 2]>);
+
 /// The real engine's canvas: its device, and the field's records drawn on it through the stain. The field it draws is
 /// the latest set ([`RealCanvas::set_payload`]), taken by the next draw.
 pub struct RealCanvas {
@@ -519,6 +535,8 @@ pub struct RealCanvas {
     background: Mutex<[u8; 3]>,
     /// What the last draw reported.
     drawn: Mutex<stain::Drawn>,
+    /// The legend last built, and what it was built from.
+    legend: Mutex<KeptLegend>,
     /// Whether, since [`RealCanvas::drew_compiling`] was last asked, a draw kept the last valid picture for a compile or
     /// another graph was set.
     drew_compiling: AtomicBool,
@@ -554,6 +572,7 @@ impl RealCanvas {
             placement: Mutex::new(Placement::IDENTITY),
             background: Mutex::new(crate::device::default_background()),
             drawn: Mutex::default(),
+            legend: Mutex::default(),
             drew_compiling: AtomicBool::new(false),
             #[cfg(test)]
             completion_order: Default::default(),
@@ -598,7 +617,7 @@ impl RealCanvas {
     }
 
     /// The payload the draws show, taking a newer one set since, and how many have been shown.
-    fn current(&self) -> (u64, Arc<Payload>) {
+    pub(crate) fn current(&self) -> (u64, Arc<Payload>) {
         let mut shown = self.payload.lock().expect("the payload lock");
         if let Some(next) = self.pending.lock().expect("the pending lock").take() {
             *shown = (shown.0 + 1, next);
@@ -690,6 +709,68 @@ impl RealCanvas {
     /// The canvas background the next draws use, 8-bit sRGB.
     pub fn set_background(&self, background: [u8; 3]) {
         *self.background.lock().expect("the background lock") = background;
+    }
+
+    /// The legend of what the draws show: the graph the last draw drew over the field shown, each sample weighted by
+    /// the pixels of `counted` the placed draw takes from it, a repeat of another cell's systems nothing
+    /// ([`legend::weights`]). The samples are classed again only
+    /// when the graph, the field or a measured range changes, and only once a draw has drawn that graph: while a stain
+    /// compiles or fails, the picture is the last that drew and so is its legend. None before any draw.
+    pub fn legend(
+        &self,
+        counted: Option<legend::Counted>,
+        systems: Option<legend::Systems>,
+    ) -> Legend {
+        // The payload last drawn, never one set since: don't take it with `current`, or the legend runs a frame ahead
+        // of the picture beside it.
+        let (shown, payload) = {
+            let drawn = self.payload.lock().expect("the payload lock");
+            (drawn.0, Arc::clone(&drawn.1))
+        };
+        let graph = self.stain.lock().expect("the stain lock").clone();
+        let report = self.drawn.lock().expect("the drawn lock").clone();
+        let settled = report.key.is_some()
+            && report.key == crate::stain::catalogue::key(&graph)
+            && !report.compiling
+            && report.problems.is_empty();
+        let mut kept = self.legend.lock().expect("the legend lock");
+        let of = (graph, shown, report.ranges);
+        // The plan is unclear here; chose the centre copy's classes at E > 0 because a texel draws its copies' mean
+        // colour, which is no one class, and the payload's field holds the centre copy's outcomes alone.
+        if settled && kept.classified.as_ref().is_none_or(|(k, _)| *k != of) {
+            let classified = drawn::classify(&drawn::Frame {
+                graph: &of.0,
+                field: &payload.field,
+                records: payload.stored.as_deref(),
+                ranges: &of.2,
+                horizon_steps: payload.inputs.horizon_steps,
+                bar_samples: legend::BAR_SAMPLES,
+            });
+            kept.classified = Some((of, classified));
+            kept.legend = None;
+        }
+        let Some(((_, classed, _), classified)) = &kept.classified else {
+            return Legend::default();
+        };
+        // A stain still compiling or failed is drawn as the last that drew, over the records now shown: the samples
+        // classed are another payload's, which the weights of this one would mismatch. The legend last given stands.
+        if *classed != shown {
+            return kept
+                .legend
+                .as_ref()
+                .map(|(_, l)| l.clone())
+                .unwrap_or_default();
+        }
+        let view = (self.placement(), counted, systems);
+        if let Some((v, legend)) = &kept.legend {
+            if *v == view {
+                return legend.clone();
+            }
+        }
+        let weights = legend::weights(payload.field.size, view.0, counted, view.2.as_ref());
+        let legend = classified.legend(&weights);
+        kept.legend = Some((view, legend.clone()));
+        legend
     }
 
     /// What drawing the stain reported: the last draw's report, and the note on the records.

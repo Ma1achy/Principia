@@ -26,6 +26,8 @@ pub struct StateStore {
     log: Vec<LogEntry>,
     /// The time the next log entries carry, when a double fixes it; the wall clock when `None`.
     stamp: Option<u64>,
+    /// The legend of the stain the figure draws, as the side that draws it last set it.
+    legend: Legend,
 }
 
 impl StateStore {
@@ -37,7 +39,13 @@ impl StateStore {
             history: History::new(),
             log: Vec::new(),
             stamp: None,
+            legend: Legend::default(),
         }
+    }
+
+    /// Sets the legend the snapshots carry: the keys of the stain the figure draws, which only its drawer knows.
+    pub fn set_legend(&mut self, legend: Legend) {
+        self.legend = legend;
     }
 
     /// The sim key as it stands: what a quad's sim key is made from.
@@ -400,7 +408,7 @@ impl EngineInterface for StateStore {
                 live_memory: None,
             },
             log: std::mem::take(&mut self.log),
-            legend: Legend::default(),
+            legend: self.legend.clone(),
             sample: None,
         }
     }

@@ -41,7 +41,7 @@ use crate::windows::quality::Mode;
 const N: usize = 8;
 
 /// A side over a canvas following the paced march at `N` texels with `E = e`, settled: every job done.
-fn settled(e: u32) -> (RealSide, Arc<RealCanvas>) {
+pub(super) fn settled(e: u32) -> (RealSide, Arc<RealCanvas>) {
     settled_on(e, Paced::new())
 }
 

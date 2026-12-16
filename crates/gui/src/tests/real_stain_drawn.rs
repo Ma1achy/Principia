@@ -33,7 +33,7 @@ use crate::side::{EngineSide, RealSide};
 const PALETTE: NodeId = NodeId(3);
 
 /// Each sample's side in a plain draw, in pixels.
-const PX: usize = 3;
+pub(super) const PX: usize = 3;
 
 /// `canvas`'s plain draw at [`PX`] pixels a sample of a `w × h` field: its RGBA rows, from the top.
 pub(super) fn plain(canvas: &RealCanvas, [w, h]: [usize; 2]) -> Vec<u8> {
