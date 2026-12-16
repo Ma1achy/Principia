@@ -20,7 +20,7 @@ use kernel::decode::Ic;
 use kernel::driver::advance::Cadence;
 use kernel::driver::cadence::WrapperCadence;
 use kernel::driver::carried::Carried;
-use kernel::driver::march::{march, LoopUniforms, Pair};
+use kernel::driver::march::{march, Pair};
 use kernel::occupant::{Geom, State};
 use kernel::payload::SimStateBaseOf;
 
@@ -109,7 +109,7 @@ pub fn march64<P: Pair>(ic: &Ic<f64>, key: &MarchKey64, walk: &mut dyn Walk) {
             .stopping_on_escape(key.stop_on_escape),
         walk,
     };
-    let u = LoopUniforms::defaults(&key.loop_values);
+    let u = key.loop_uniforms();
     let mut carried = Carried::unregistered();
     let _ = march::<P::Reg, P::Step, f64, _, ()>(
         ic,

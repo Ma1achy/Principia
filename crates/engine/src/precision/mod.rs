@@ -49,34 +49,56 @@ use crate::first_slice::{Quad, SliceChart};
 /// The full-f64 `SimState` (payload §1) the Precision ring returns.
 pub type SimState64 = SimStateBaseOf<f64>;
 
-/// What a march at f64 reads from the sim key, as dispatch validates it: the loop values at f64, the collision
-/// threshold and the stop option.
+/// What a march at f64 reads from the sim key, as dispatch validates it: the loop values at f64, the landing grid, the
+/// collision threshold and the stop option.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct MarchKey64 {
     /// The loop values at f64 ([`crate::dispatch::validate::Validated::wrapper_uniforms_f64`]).
     pub loop_values: WrapperUniforms<f64>,
+    /// `Δ_sync`, the landing grid, at f64. Don't compare landing ties with the f32 field without care: the field marches
+    /// on `Δ_sync as f32`, and at a non-dyadic value (0.1) the two grids part by about 1.5e-9 a landing.
+    pub delta_sync: f64,
     /// The collision threshold ([`crate::dispatch::validate::Validated::collision_radius`]).
     pub radius: CollisionRadius,
     /// Whether the first escape label stops the march ([`crate::dispatch::validate::Validated::stop_on_escape`]).
     pub stop_on_escape: bool,
 }
 
-/// `sim_key`'s march values at f64: its horizon `T`, `dt_macro` the horizon's, its escape group's stop option, every other
-/// loop value Part 3's default, validated as dispatch validates it; dispatch's refusal as an error.
+/// `sim_key`'s march values at f64: its horizon `T`, `dt_macro` the horizon's, its `Δ_sync`, its escape group's stop
+/// option, every other loop value Part 3's default, validated as dispatch validates it (under `none`, `Δ_sync` whole
+/// blocks within the interval cap, as [`crate::first_slice::uniforms_for`] holds it); dispatch's refusal as an error.
 pub fn march_key(sim_key: &SimConfig) -> Result<MarchKey64, ComputeError> {
     let t = sim_key.horizon.t;
     let uniforms = SimUniforms {
         t_horizon: t,
         dt_macro: dt_macro_for(t),
+        delta_sync: sim_key.horizon.delta_sync,
         stop_on_escape: sim_key.escape.stop_on_escape,
         ..SimUniforms::default()
     };
-    let valid = validate(&uniforms).map_err(|e| ComputeError(format!("{e:?}")))?;
+    let refused = |e: crate::dispatch::validate::DispatchError| ComputeError(format!("{e:?}"));
+    if sim_key.integrator.regularisation == crate::contract::sim_config::Regularisation::None {
+        crate::dispatch::validate::check_none_grid(uniforms.delta_sync, uniforms.n_max)
+            .map_err(refused)?;
+    }
+    let valid = validate(&uniforms).map_err(refused)?;
     Ok(MarchKey64 {
         loop_values: valid.wrapper_uniforms_f64(),
+        delta_sync: valid.uniforms().delta_sync,
         radius: valid.collision_radius(),
         stop_on_escape: valid.stop_on_escape(),
     })
+}
+
+impl MarchKey64 {
+    /// The one loop's values for this key: its `Δ_sync`, the regularisers' default `η`.
+    pub fn loop_uniforms(&self) -> LoopUniforms<f64> {
+        LoopUniforms::new(
+            &self.loop_values,
+            self.delta_sync,
+            kernel::regularisation::sync::eta::<f64>(),
+        )
+    }
 }
 
 /// The decoded IC `out` integrated by the occupant `A` at f64 under `key`: [`integrate_ic`] of its IC and tag.
@@ -115,7 +137,7 @@ pub fn integrate_ic_rule<A: Pair, E: kernel::detect::escape_rule::EscapeRule<f64
             ..SimState64::default()
         };
     }
-    let u = LoopUniforms::defaults(&key.loop_values);
+    let u = key.loop_uniforms();
     march_rule::<A, f64, E>(ic, &u, key.radius, key.stop_on_escape, u.landings)
 }
 

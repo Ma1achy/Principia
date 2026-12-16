@@ -1,16 +1,17 @@
 //! Run, from the top bar (render_gui_spec §G5 "Run — from the top bar", §G13; 04_windows.png): the
 //! parameters the contracts define, under their contract names, with no "tolerance" field and no persistence count.
-//! Integration: integrator_contract Part 3's `T_horizon`, `dt_macro` (derived, read-only, with its rule), `N_max`,
-//! `r_sub` / `gamma_sub`, `r_coll`, `r_close`, `eps_E` / `eps_L`, the occupant as two selectors (regularisation ×
-//! stepper) and compute fast-math; Escape: the escape rule, whether the first label stops the march, `tau` and the
+//! Integration: integrator_contract Part 3's `T_horizon`, the landing grid `Δ_sync` (docs/design/principia_one_march.md,
+//! "One clock"), `N_max`, `r_sub` / `gamma_sub`, `r_coll`, `r_close`, `eps_E` / `eps_L` and the occupant as two selectors
+//! (regularisation × stepper); Escape: the escape rule, whether the first label stops the march, `tau` and the
 //! escape window; Refinement: the quality selector (Auto, the named tiers, Custom, [`super::quality`]), the frame
 //! budget, max depth, ensemble `E`, the Custom fields and the target-utilisation ceiling; Recompute and Cancel, with
 //! progress.
 //!
 //! Every value starts at its contract default, read from `SimUniforms::default()` (Part 3's table), never retyped.
-//! `T_horizon` is `SimConfig`'s `Horizon { t }` (gui_state_contract §2): seeded from the snapshot when the window
-//! opens and sent as one undoable `SetField`, `SimField::Horizon`, on Recompute, on a typed value, and every frame a
-//! drag moves it. The plan is unclear on where the other fields live until the real engine reads them;
+//! `T_horizon` and `Δ_sync` are `SimConfig`'s `Horizon { t, delta_sync }` (gui_state_contract §2): `T` seeded from the
+//! snapshot when the window opens and sent as one undoable `SetField`, `SimField::Horizon`, on Recompute, on a typed
+//! value, and every frame a drag moves it; `Δ_sync` shown as the snapshot holds it and sent the same way on a typed
+//! value the engine would march. The plan is unclear on where the other fields live until the real engine reads them;
 //! chose a GUI-local `SimUniforms` draft, because `SimConfig` is written in full and refuses a record missing a field,
 //! so widening it here would refuse every stored record.
 //!
@@ -21,7 +22,10 @@ use eframe::egui::{Button, Checkbox, ProgressBar, RichText, Slider, SliderClampi
 
 use engine::contract::set_field::{Edit, SetField, SimField};
 use engine::contract::sim_config::{Escape, Horizon};
-use engine::contract::sim_uniforms::{dt_macro_for, SimUniforms};
+use engine::contract::sim_uniforms::SimUniforms;
+use engine::dispatch::validate::{
+    check_delta_sync, check_none_grid, DispatchError, DELTA_SYNC_CEILING, DELTA_SYNC_FLOOR,
+};
 use engine::field::ensemble::Tier;
 
 use super::quality::{Knob, Mode, Quality};
@@ -52,8 +56,8 @@ pub const T_TEXT: ScopeId = "run_t_text";
 pub const HEGGIE: ScopeId = "run_heggie";
 /// The regularisation Aarseth–Zare.
 pub const AARSETH: ScopeId = "run_aarseth";
-/// Compute fast-math.
-pub const FAST_MATH: ScopeId = "run_fast_math";
+/// `Δ_sync`, typed.
+pub const DELTA_SYNC: ScopeId = "run_delta_sync";
 /// The escape option: the first label stops the march and stays.
 pub const STOP_ON_ESCAPE: ScopeId = "run_stop_on_escape";
 /// Quality: Auto.
@@ -227,7 +231,7 @@ pub const CEILING: Field = field("run_ceiling", "target-utilisation ceiling", RE
 pub fn contract_names() -> Vec<&'static str> {
     let integration = FIELDS.iter().filter(|f| f.section == INTEGRATION);
     let escape = FIELDS.iter().filter(|f| f.section == ESCAPE);
-    ["T_horizon", "dt_macro"]
+    ["T_horizon", "Δ_sync"]
         .into_iter()
         .chain(integration.chain(escape).map(|f| f.name))
         .collect()
@@ -341,8 +345,12 @@ pub struct Draft {
     /// The escape group, a mirror of the snapshot's `SimConfig::escape` that the app refreshes each frame
     /// ([`Draft::mirror`]); an edit of it is sent at once as a `SimField::Escape`, so the snapshot stays the one source.
     pub escape: Escape,
-    /// Compute fast-math: off by default.
-    pub fast_math: bool,
+    /// `Δ_sync`'s typed text: the snapshot's value while the field is not being typed in.
+    pub delta_text: String,
+    /// Whether `Δ_sync`'s field has focus, so the snapshot does not overwrite what is being typed.
+    pub delta_typing: bool,
+    /// The last typed `Δ_sync` refused, with its reason.
+    pub delta_refused: Option<String>,
     /// The quality selector and its settings.
     pub quality: Quality,
     /// The quad's texel resolution `N`, across and up.
@@ -385,7 +393,9 @@ impl Default for Draft {
             refused: None,
             occupant: Integrator::default(),
             escape: Escape::default(),
-            fast_math: false,
+            delta_text: sim.delta_sync.to_string(),
+            delta_typing: false,
+            delta_refused: None,
             quality: Quality::default(),
             quad_n: crate::real::QUAD_N,
             foveation: true,
@@ -400,11 +410,6 @@ impl Default for Draft {
             cancel: false,
         }
     }
-}
-
-/// `dt_macro`'s rule: `max(1e-3, T/65535)`, as the engine carries it.
-pub fn dt_macro(t_horizon: f64) -> f64 {
-    dt_macro_for(t_horizon)
 }
 
 /// How long the mock takes over a recompute, in seconds: the mock integrates nothing, so its progress is a clock.
@@ -427,6 +432,7 @@ pub fn register(tree: &mut ScopeTree) {
         Scope::value(T_HORIZON, "T_horizon", StepKind::Bounded),
     );
     add(INTEGRATION, Scope::text(T_TEXT, "T_horizon typed"));
+    add(INTEGRATION, Scope::text(DELTA_SYNC, "Δ_sync"));
     for f in FIELDS.iter().filter(|f| f.section == INTEGRATION) {
         add(INTEGRATION, Scope::text(f.id, f.name));
     }
@@ -436,7 +442,6 @@ pub fn register(tree: &mut ScopeTree) {
     for (id, _, label) in STEPPERS {
         add(INTEGRATION, Scope::control(id, label));
     }
-    add(INTEGRATION, Scope::control(FAST_MATH, "compute fast-math"));
     for (id, _, label) in ESCAPE_RULES {
         add(ESCAPE, Scope::control(id, label));
     }
@@ -474,11 +479,58 @@ pub fn register(tree: &mut ScopeTree) {
     add(ACTIONS, Scope::control(CANCEL, "Cancel"));
 }
 
-/// The edit that sends the draft's `T_horizon` as `SimField::Horizon`, undoable; `None` while the draft's `T` is the
-/// snapshot's `horizon`, so a Recompute that changes nothing adds nothing to undo.
+/// The edit that sends the draft's `T_horizon` as `SimField::Horizon`, the snapshot's `Δ_sync` kept, undoable; `None`
+/// while the draft's `T` is the snapshot's `horizon`, so a Recompute that changes nothing adds nothing to undo.
 pub fn horizon_edit(draft: &Draft, horizon: &Horizon) -> Option<SetField> {
     (draft.t_horizon != horizon.t).then_some(SetField {
-        edit: Edit::Sim(SimField::Horizon(Horizon { t: draft.t_horizon })),
+        edit: Edit::Sim(SimField::Horizon(Horizon {
+            t: draft.t_horizon,
+            ..horizon.clone()
+        })),
+        no_history: false,
+    })
+}
+
+/// The few words beside a typed `Δ_sync` the engine would refuse under the occupant `occupant` with `N_max` `n_max`:
+/// outside its range, or under `none` not whole `dt_step` blocks or past the interval step cap.
+pub fn delta_reason(v: f64, occupant: Integrator, n_max: u32) -> Option<String> {
+    if check_delta_sync(v).is_err() {
+        return Some(format!("in [{DELTA_SYNC_FLOOR}, {DELTA_SYNC_CEILING}]"));
+    }
+    if occupant.regularisation == Regularisation::None {
+        match check_none_grid(v, n_max) {
+            Err(DispatchError::NoneBlocks { .. }) => {
+                return Some("whole dt_step under none".to_owned())
+            }
+            Err(_) => return Some("over the step cap under none".to_owned()),
+            Ok(_) => {}
+        }
+    }
+    None
+}
+
+/// A typed `Δ_sync`, against the snapshot's `horizon`: the edit that sends it, `T` kept, where the engine would march it
+/// and it differs from the snapshot's; refused with its few words otherwise, the typed text kept beside them.
+pub fn type_delta(draft: &mut Draft, text: &str, horizon: &Horizon) -> Option<SetField> {
+    draft.delta_text = text.to_owned();
+    let v = match text.trim().parse::<f64>() {
+        Ok(v) if v.is_finite() => v,
+        _ => {
+            draft.delta_refused = Some(NOT_A_NUMBER.to_owned());
+            return None;
+        }
+    };
+    if let Some(reason) = delta_reason(v, draft.occupant, draft.sim.n_max) {
+        draft.delta_refused = Some(reason);
+        return None;
+    }
+    draft.delta_refused = None;
+    draft.delta_text = v.to_string();
+    (v != horizon.delta_sync).then(|| SetField {
+        edit: Edit::Sim(SimField::Horizon(Horizon {
+            delta_sync: v,
+            ..horizon.clone()
+        })),
         no_history: false,
     })
 }
@@ -617,7 +669,6 @@ pub fn activate(id: &str, draft: &mut Draft, horizon: &Horizon, edits: &mut Vec<
             MOTION => draft.motion = !draft.motion,
             REFINE => draft.refine = !draft.refine,
             STAND_IN => draft.stand_in = !draft.stand_in,
-            FAST_MATH => draft.fast_math = !draft.fast_math,
             STOP_ON_ESCAPE => {
                 let stop = !draft.escape.stop_on_escape;
                 set_stop(draft, stop, edits);
@@ -669,7 +720,7 @@ pub fn adjust(adjust: &Adjust, draft: &mut Draft) {
 pub fn tip(name: &str) -> Option<&'static str> {
     Some(match name {
         "T_horizon" => "end time",
-        "dt_macro" => "base step, from T",
+        "Δ_sync" => "landing grid: how often the march is read",
         "N_max" => "max substeps per step",
         "r_sub" => "substep length scale",
         "gamma_sub" => "substep exponent",
@@ -914,8 +965,24 @@ fn integration(
         }
     });
     ui.horizontal(|ui| {
-        label(ui, "dt_macro");
-        ui.label(RichText::new(short(dt_macro(draft.t_horizon))).monospace());
+        label(ui, "Δ_sync");
+        if !draft.delta_typing && draft.delta_refused.is_none() {
+            draft.delta_text = horizon.delta_sync.to_string();
+        }
+        let mut text = draft.delta_text.clone();
+        let typed = ui.add(TextEdit::singleline(&mut text).desired_width(80.0));
+        draft.delta_typing = typed.has_focus();
+        if typed.changed() {
+            draft.delta_text = text;
+        }
+        if typed.lost_focus() {
+            let t = draft.delta_text.clone();
+            edits.extend(type_delta(draft, &t, horizon));
+        }
+        keys.place(DELTA_SYNC, &typed);
+        if let Some(note) = &draft.delta_refused {
+            refused(ui, note);
+        }
     });
     for i in (0..FIELDS.len()).filter(|&i| FIELDS[i].section == INTEGRATION) {
         field_row(ui, keys, draft, i);
@@ -947,8 +1014,6 @@ fn integration(
             .small();
         ui.label(note).on_hover_text(warning);
     }
-    let fast = ui.add(Checkbox::new(&mut draft.fast_math, "compute fast-math"));
-    keys.place(FAST_MATH, &fast);
 }
 
 fn refinement(ui: &mut Ui, keys: &mut Keys<'_>, draft: &mut Draft) {

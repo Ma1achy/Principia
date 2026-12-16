@@ -397,7 +397,7 @@ fn read_members(
                 c.dt.to_bits(),
                 c.delta_0.to_bits(),
             ]);
-            args.extend([c.n_renorm, c.horizon, 0, 0]);
+            args.extend([c.n_renorm, c.horizon, SYNC_QUANTUM.to_bits(), 0]);
             args.extend(c.masses.map(f32::to_bits));
             args.push(0);
         }
@@ -1114,8 +1114,8 @@ negative_control!(
     check_diffusion_own_n(
         &gpu(),
         mutated(
-            "diffusion_slope(s_C_ty, n_land, SYNC_QUANTUM)",
-            "diffusion_slope(s_C_ty, params.horizon_steps / 125u, SYNC_QUANTUM)"
+            "diffusion_slope(s_C_ty, n_land, params.delta_sync)",
+            "diffusion_slope(s_C_ty, params.horizon_steps / 125u, params.delta_sync)"
         )
     )
 );
@@ -1162,7 +1162,7 @@ mod diffusion_slope_matches_the_closed_form_per_tick {
         check_diffusion_reference(
             &gpu(),
             mutated(
-                "diffusion_slope(s_C_ty, n_land, SYNC_QUANTUM)",
+                "diffusion_slope(s_C_ty, n_land, params.delta_sync)",
                 "diffusion_slope(s_C_ty, n, params.dt_macro)"
             ),
             &SLOPE_NS
@@ -1840,7 +1840,7 @@ fn shadow_ic_module(tier: Tier, fields: &[&str]) -> String {
          \x20   let i = id.x;\n\
          \x20   // Both buffers are bound whatever the read side loads: the harness binds what the entry uses.\n\
          \x20   if i >= {IC_SAMPLES}u || arrayLength(&simstate_buffer) == 0u || arrayLength(&ic_buffer) == 0u {{ return; }}\n\
-         \x20   let s = sample_read(i, 0.0, false, vec3<f32>(1.0, 1.0, 1.0), ReadParams(0.125, 0.0625, 16u, 1000u));\n\
+         \x20   let s = sample_read(i, 0.0, false, vec3<f32>(1.0, 1.0, 1.0), ReadParams(0.125, 0.0625, 16u, 1000u, 0.125));\n\
          \x20   let ic = ic_read(i);\n\
          \x20   let o = {IC_OUT}u * i;\n{shadow}{ic}}}\n"
     )
@@ -3037,7 +3037,7 @@ fn filled_main(@builtin(global_invocation_id) id: vec3<u32>) {
     if i >= arrayLength(&filled_args) / 12u { return; }
     let a = 12u * i;
     let masses = vec3<f32>(bitcast<f32>(filled_args[a + 6u]), bitcast<f32>(filled_args[a + 7u]), bitcast<f32>(filled_args[a + 8u]));
-    let params = ReadParams(bitcast<f32>(filled_args[a + 2u]), bitcast<f32>(filled_args[a + 3u]), filled_args[a + 4u], filled_args[a + 5u]);
+    let params = ReadParams(bitcast<f32>(filled_args[a + 2u]), bitcast<f32>(filled_args[a + 3u]), filled_args[a + 4u], filled_args[a + 5u], bitcast<f32>(filled_args[a + 9u]));
     let s = sample_read(i, bitcast<f32>(filled_args[a + 1u]), filled_args[a] != 0u, masses, params);
     let o = 20u * i;
     filled_out[o + 0u] = bitcast<u32>(s.ftle);
@@ -3101,7 +3101,7 @@ fn run(text: &str, tier: Tier, samples: &[FilledSample]) -> Vec<Vec<u32>> {
                 s.masses[0].to_bits(),
                 s.masses[1].to_bits(),
                 s.masses[2].to_bits(),
-                0,
+                SYNC_QUANTUM.to_bits(),
                 0,
                 0,
             ]
@@ -3538,8 +3538,8 @@ negative_control!(
     check_diffusion(
         &broken(
             Tier::FULL,
-            "diffusion_slope(s_C_ty, n_land, SYNC_QUANTUM)",
-            "diffusion_slope(s_C_ty, landings(params.horizon_steps, SYNC_QUANTUM, params.dt_macro), SYNC_QUANTUM)"
+            "diffusion_slope(s_C_ty, n_land, params.delta_sync)",
+            "diffusion_slope(s_C_ty, landings(params.horizon_steps, params.delta_sync, params.dt_macro), params.delta_sync)"
         ),
         Tier::FULL
     )

@@ -101,7 +101,7 @@ fn sim() -> SimConfig {
         size: [1, 1],
     };
     SimConfig {
-        horizon: Horizon { t: T },
+        horizon: Horizon::at(T),
         ..quad.sim_key()
     }
 }
@@ -906,7 +906,7 @@ mod survey_variants_gpu {
             size: [1, 1],
         };
         let sim = SimConfig {
-            horizon: Horizon { t },
+            horizon: Horizon::at(t),
             ..quad.sim_key()
         };
         let key = uniforms(t).unwrap_or_else(|e| panic!("{e}"));
@@ -2120,7 +2120,7 @@ mod quad_source {
             size: [1, 1],
         };
         SimConfig {
-            horizon: Horizon { t: HORIZON },
+            horizon: Horizon::at(HORIZON),
             ..quad.sim_key()
         }
     }

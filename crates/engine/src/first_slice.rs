@@ -42,6 +42,7 @@ use kernel::driver::march::{march_rule, LoopUniforms, Pair};
 use kernel::generated::links::Defaults;
 use kernel::payload::{sd_detail, sd_state, tm_t_end_step, SimStateBase};
 use kernel::regularisation::pairs::DefaultOccupant;
+use kernel::regularisation::sync::eta;
 use kernel::stage::decode::{
     ic_words, sample_with, write_ic, DecodeOut, DecodeVariant, InvariantLEDefaults, LatentDefaults,
     MassSimplexDefaults, ShapeSphereDefaults, SuvakovPlaneDefaults, ThirdBodyDefaults,
@@ -129,7 +130,7 @@ impl<C: SliceChart> Quad<C> {
             links: Links::defaults(),
             integrator: Integrator::default(),
             kernel_variant: KernelVariant::Physics,
-            horizon: Horizon { t: 0.0 },
+            horizon: Horizon::at(0.0),
             collision: Collision::default(),
             escape: Default::default(),
             quality: Quality {},
@@ -341,12 +342,14 @@ pub fn today<C: SliceChart>(quad: &Quad<C>) -> Vec<DecodeOut<f32>> {
         .collect()
 }
 
-/// What a march reads from the sim key, as dispatch validates it: the f32 loop values, the collision threshold and the
-/// stop option.
+/// What a march reads from the sim key, as dispatch validates it: the f32 loop values, the landing grid, the collision
+/// threshold and the stop option.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct MarchKey {
     /// The loop values at f32 ([`crate::dispatch::validate::Validated::wrapper_uniforms_f32`]).
     pub loop_values: WrapperUniforms<f32>,
+    /// `Δ_sync` at f32, the landing grid ([`crate::dispatch::validate::Validated::delta_sync_f32`]).
+    pub delta_sync: f32,
     /// The collision threshold of the key's `r_coll` ([`crate::dispatch::validate::Validated::collision_radius`]),
     /// Part 3's default `r_coll = 1e-3`: the collision branch fires as dispatch's integration would.
     pub radius: CollisionRadius,
@@ -355,8 +358,8 @@ pub struct MarchKey {
     pub stop_on_escape: bool,
 }
 
-/// The march key of `sim`: its horizon and its escape group's stop option, every other field Part 3's default. The one
-/// place a `SimConfig`'s stop option becomes the engine's `SimUniforms::stop_on_escape`.
+/// The march key of `sim`: its horizon, its `Δ_sync` and its escape group's stop option, every other field Part 3's
+/// default. The one place a `SimConfig`'s clock and stop option become the engine's `SimUniforms`.
 ///
 /// Under `none` the key's `Δ_sync` and `N_max` must make whole blocks within the interval step cap
 /// ([`crate::dispatch::validate::check_none_interval`]).
@@ -364,15 +367,12 @@ pub fn uniforms_for(sim: &SimConfig) -> Result<MarchKey, DispatchError> {
     let key = SimUniforms {
         t_horizon: sim.horizon.t,
         dt_macro: dt_macro_for(sim.horizon.t),
+        delta_sync: sim.horizon.delta_sync,
         stop_on_escape: sim.escape.stop_on_escape,
         ..SimUniforms::default()
     };
     if sim.integrator.regularisation == crate::contract::sim_config::Regularisation::None {
-        crate::dispatch::validate::check_none_interval(
-            key.delta_sync,
-            ledger::constants::DT_MACRO_FLOOR.number(),
-            key.n_max,
-        )?;
+        crate::dispatch::validate::check_none_grid(key.delta_sync, key.n_max)?;
     }
     march_key(&key)
 }
@@ -393,9 +393,17 @@ pub fn march_key(key: &SimUniforms) -> Result<MarchKey, DispatchError> {
     let valid = validate(key)?;
     Ok(MarchKey {
         loop_values: valid.wrapper_uniforms_f32(),
+        delta_sync: valid.delta_sync_f32(),
         radius: valid.collision_radius(),
         stop_on_escape: valid.stop_on_escape(),
     })
+}
+
+impl MarchKey {
+    /// The one loop's values for this key: its `Δ_sync`, the regularisers' default `η`.
+    pub fn loop_uniforms(&self) -> LoopUniforms<f32> {
+        LoopUniforms::new(&self.loop_values, self.delta_sync, eta::<f32>())
+    }
 }
 
 /// What a march from one record ends in: its `state` (payload §2) and its `t_end_step`, the completed macro-steps.
@@ -422,7 +430,7 @@ pub type HeggieRk4 = DefaultOccupant<FieldValues>;
 /// unless the key's stop option is on, when the first label ends the march; a march that ends in neither runs to the
 /// horizon `bounded`, unless a regularised march's budget ran out (`running`) or it went non-finite (`sim_failed`).
 pub fn march<P: Pair>(ic: &Ic<f32>, key: &MarchKey) -> SimStateBase {
-    let u = LoopUniforms::defaults(&key.loop_values);
+    let u = key.loop_uniforms();
     march_rule::<P, f32, DefaultRule<f32>>(ic, &u, key.radius, key.stop_on_escape, u.landings)
 }
 

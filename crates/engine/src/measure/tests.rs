@@ -384,7 +384,7 @@ fn real_sim() -> SimConfig {
         size: [1, 1],
     };
     SimConfig {
-        horizon: Horizon { t: 2.0 },
+        horizon: Horizon::at(2.0),
         ..quad.sim_key()
     }
 }

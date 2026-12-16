@@ -341,6 +341,14 @@ impl<R: WrapperReal, E: EscapeRule<R>> WrapperCadence<R, E> {
         }
     }
 
+    /// The ticks this cadence holds, the last clock and the `t_dmin_step` stamp, moved by `to`: a march going on under
+    /// a stretched tick ([`super::ticks::Ticks::rescale`]).
+    #[inline]
+    pub fn retick(&mut self, to: impl Fn(u32) -> u32) {
+        self.clock = to(self.clock);
+        self.dmin_step = to(self.dmin_step);
+    }
+
     /// Takes up the monitor, the collision detector, the `t_dmin_step` stamp and the regularised drift of a march still
     /// running from what its `SimState` `stored` holds (the module's note, "A re-boot").
     #[inline]
@@ -608,6 +616,12 @@ impl<R: LinkReal + IeeeBits, C, B: WordBuffer> WordCadence<R, C, B> {
     #[inline]
     pub fn mirror_last_symbol(&self, packed_a: u32) -> u32 {
         set_last_symbol(packed_a, sd_last_symbol(self.packed_a))
+    }
+
+    /// The cadence the crossings are detected around.
+    #[inline]
+    pub fn inner_mut(&mut self) -> &mut C {
+        &mut self.inner
     }
 
     /// The cadence and the word buffer it was built around, handed back at the end of the march.

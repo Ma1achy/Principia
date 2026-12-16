@@ -178,7 +178,7 @@ fn stain(colour: &str, posts: &[&str]) -> Stain {
 const ENTRY: &str = r"
 @fragment
 fn t_absent(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<u32> {
-    let rgb = shade_sample(0u, pos.xy, 0.25, vec3<f32>(1.0, 1.0, 1.0), ReadParams(0.01, 1e-6, 16u, 1000u));
+    let rgb = shade_sample(0u, pos.xy, 0.25, vec3<f32>(1.0, 1.0, 1.0), ReadParams(0.01, 1e-6, 16u, 1000u, 0.125));
     return vec4<u32>(bitcast<vec3<u32>>(rgb), 0u);
 }
 ";

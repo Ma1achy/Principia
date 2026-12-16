@@ -47,7 +47,7 @@ fn zero_view() -> SimConfig {
         size: [1, 1],
     };
     SimConfig {
-        horizon: Horizon { t: HORIZON },
+        horizon: Horizon::at(HORIZON),
         ..quad.sim_key()
     }
 }
@@ -479,8 +479,10 @@ fn stopped(tick: u32, budget_bits: u32) -> Record {
 
 fn check_first_unusable(reader: &dyn Fn(&Record, &kernel::payload::ReadParams) -> Option<u32>) {
     use kernel::payload::pack_budget_bits;
+    let delta_sync = kernel::regularisation::sync::delta_sync::<f32>();
     let read = kernel::payload::ReadParams {
-        dt_macro: kernel::payload::SYNC_QUANTUM / 8.0,
+        dt_macro: delta_sync / 8.0,
+        delta_sync,
         ..Default::default()
     };
     assert_eq!(
@@ -515,10 +517,61 @@ negative_control!(
             || {
                 kernel::payload::landings(
                     kernel::payload::tm_t_end_step(r.sim.times),
-                    kernel::payload::SYNC_QUANTUM,
+                    p.delta_sync,
                     p.dt_macro,
                 ) + 1
             },
         )
+    })
+);
+
+// Off the default grid. Pass criteria, written before the run: at `Δ_sync = 0.1` and `τ = 0.003` (which does not divide
+// it), a record whose budget ran out on landing 5's tick, or 3 ticks past it, is first unusable at landing 6; the ticks
+// are the read side's own `landing_tick`, since 0.1 is not exact in f32. Control: a reader on the default 1/8.
+
+fn check_first_unusable_off_default(
+    reader: &dyn Fn(&Record, &kernel::payload::ReadParams) -> Option<u32>,
+) {
+    use kernel::payload::{landing_tick, pack_budget_bits};
+    let (delta_sync, tau) = (0.1f32, 0.003f32);
+    let read = kernel::payload::ReadParams {
+        dt_macro: tau,
+        delta_sync,
+        ..Default::default()
+    };
+    let (five, six) = (
+        landing_tick(5, delta_sync, tau),
+        landing_tick(6, delta_sync, tau),
+    );
+    assert!(
+        five + 3 < six,
+        "landing 5's interval is {five}..{six}, too narrow"
+    );
+    for tick in [five, five + 3] {
+        assert_eq!(
+            reader(&stopped(tick, pack_budget_bits(true, 0, 0, false)), &read),
+            Some(6),
+            "stopped at tick {tick} on Δ_sync 0.1, landing 5 at tick {five}"
+        );
+    }
+}
+
+#[test]
+fn a_copys_unusable_landing_is_on_its_own_grid() {
+    check_first_unusable_off_default(&Record::first_unusable);
+}
+
+negative_control!(
+    a_copys_unusable_landing_is_on_its_own_grid,
+    "a reader on the default 1/8",
+    expected = "on Δ_sync 0.1",
+    check_first_unusable_off_default(&|r, p| {
+        kernel::payload::bb_budget_exhausted(r.sim.budget_bits).then(|| {
+            kernel::payload::landings(
+                kernel::payload::tm_t_end_step(r.sim.times),
+                kernel::regularisation::sync::delta_sync::<f32>(),
+                p.dt_macro,
+            ) + 1
+        })
     })
 );

@@ -125,6 +125,9 @@ pub struct TimeAxis {
     pub lock: Option<TimeLock>,
     /// The horizon `T`, the top of the axis.
     pub horizon: f64,
+    /// The landing grid `Δ_sync` the march is read on: the boundaries the playhead reads, the log warp's first time and
+    /// the zoom's floor.
+    pub quantum: f64,
     /// The window and its rows.
     pub range: Range,
     view: TimedPlane,
@@ -157,6 +160,7 @@ impl TimeAxis {
             ic_axis: ic_axis.to_owned(),
             lock: None,
             horizon,
+            quantum: sync_quantum(),
             range,
             view: TimedPlane::untilted(plane, horizon, 0.0)?.home_time_axis(time_on)?,
         };
@@ -168,7 +172,7 @@ impl TimeAxis {
     pub fn set_range(&mut self, range: Range) -> Result<(), Refused> {
         let Range { t_lo, t_hi, .. } = range;
         let first = if range.warp == Warp::Log {
-            sync_quantum()
+            self.quantum
         } else {
             0.0
         };
@@ -246,7 +250,7 @@ impl TimeAxis {
         if t < 0.0 || t > self.horizon {
             return Err(Refused::Window);
         }
-        let quantum = sync_quantum();
+        let quantum = self.quantum;
         let k = index_at_or_before(quantum, t)?;
         Ok((k, k as f64 * quantum))
     }
@@ -375,7 +379,7 @@ impl TimeAxis {
         let Range { t_lo, t_hi, .. } = self.range;
         let span = t_hi - t_lo;
         let first = if self.range.warp == Warp::Log {
-            sync_quantum()
+            self.quantum
         } else {
             0.0
         };
@@ -393,7 +397,7 @@ impl TimeAxis {
     pub fn zoom_time(&mut self, steps: f64) -> Result<Zoom, Refused> {
         let k = libm::pow(ZOOM_FACTOR, -steps);
         let rows = self.range.rows;
-        let zoomed = self.view.zoom(k, sync_quantum(), [rows, rows])?;
+        let zoomed = self.view.zoom(k, self.quantum, [rows, rows])?;
         let column = zoomed.view.time.column[axis_index(self.time_on)];
         let span = (column * self.horizon).min(self.horizon);
         let centre = self.view.time.playhead;
@@ -490,6 +494,19 @@ impl TimeAxis {
             rows: spec.rows,
         };
         Self::new(plane, &spec.ic_axis, horizon, time_on, range)
+    }
+
+    /// The key's landing grid `Δ_sync` followed: a log window that would start before its first boundary starts on it.
+    pub fn set_quantum(&mut self, quantum: f64) -> Result<(), Refused> {
+        if !(quantum.is_finite() && quantum > 0.0) {
+            return Err(Refused::Window);
+        }
+        self.quantum = quantum;
+        let mut range = self.range;
+        if range.warp == Warp::Log && range.t_lo < quantum {
+            range.t_lo = quantum.min(range.t_hi);
+        }
+        self.set_range(range)
     }
 
     /// The horizon `T` followed: the top of the axis moves with it, the window kept inside `[0, T]` (a window that no

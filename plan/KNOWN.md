@@ -174,3 +174,11 @@ delete its line when it's done.
   its `t = 0` label are of `C` of the state built (`engine::inspector::constructor::start`), but the app sends every IC
   edit, a drag included, through `PlainIc::latent` (`State::take_request`). Off a collision the two agree to the
   round trip; at the exact collision there is no latent point, and the pane then shows the IC unintegrated.
+- **On the 3 × 3 zero view every sample hits Heggie's step cap.** Under Heggie × RK4 to `T = 8` each sample hits the
+  per-interval cap 1264–4660 times at Δ_sync = 1/8, and 5–17% more at 0.4. No budget is exhausted and the outcomes are
+  the same. Samples 2 and 8 are bounded to `T = 50`, and every sample collides before `T = 200`; under `none` 4 of 9 are
+  bounded at `T = 50` and 3 of 9 at `T = 200`. So that view cannot say whether Δ_sync = 0.4 is usable. Unmeasured: the
+  per-pixel `d_min` and collision tick under both regularisations, one variable at a time.
+- **A drag of `T` past 65.535 restarts the column on every frame after the first.** The stored ticks are rescaled once,
+  from the unstretched tick; a raise from a stretched tick is a new run, since chained rescales drift. Keeping a drag
+  continuous needs each held tick's original rule.

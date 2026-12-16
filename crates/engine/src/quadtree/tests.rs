@@ -163,7 +163,7 @@ fn sim(horizon: f64) -> SimConfig {
         size: [1, 1],
     };
     SimConfig {
-        horizon: Horizon { t: horizon },
+        horizon: Horizon::at(horizon),
         ..quad.sim_key()
     }
 }
@@ -721,6 +721,7 @@ fn sim_variants() -> Vec<(&'static str, SimConfig)> {
         s.kernel_variant = KernelVariant::BringUp
     });
     with("horizon", &|s| s.horizon.t += 1.0);
+    with("horizon's Δ_sync", &|s| s.horizon.delta_sync = 0.25);
     with("escape", &|s| {
         s.escape.stop_on_escape = !s.escape.stop_on_escape
     });

@@ -340,6 +340,7 @@ pub fn key(view: &ViewSpec, stop: bool) -> Result<MarchKey64, String> {
         loop_values: valid.wrapper_uniforms_f64(),
         radius: valid.collision_radius(),
         stop_on_escape: valid.stop_on_escape(),
+        delta_sync: valid.uniforms().delta_sync,
     })
 }
 

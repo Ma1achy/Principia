@@ -46,7 +46,7 @@ fn zero_view() -> SimConfig {
         size: [1, 1],
     };
     SimConfig {
-        horizon: Horizon { t: 50.0 },
+        horizon: Horizon::at(50.0),
         ..quad.sim_key()
     }
 }
@@ -307,7 +307,7 @@ fn fnv(h: u64, bytes: &[u8]) -> u64 {
 
 fn view(reg: Regularisation, step: Stepper, rule: EscapeRule, stop: bool) -> SimConfig {
     let mut sim = zero_view();
-    sim.horizon = Horizon { t: 8.0 };
+    sim.horizon = Horizon::at(8.0);
     sim.integrator = Integrator {
         regularisation: reg,
         stepper: step,
@@ -708,6 +708,7 @@ fn time_column_matches_playhead() {
         let mut at = sim.clone();
         at.horizon = Horizon {
             t: f64::from(row) * delta,
+            ..sim.horizon.clone()
         };
         let by_horizon = Marcher::new(&at, SMALL, true).expect("the march");
         assert_eq!(
@@ -778,7 +779,7 @@ negative_control!(
             false,
         );
         let mut late = sim.clone();
-        late.horizon = Horizon { t: 70.0 };
+        late.horizon = Horizon::at(70.0);
         let bad = column_mismatches(&sim, Some(&late), 0);
         assert!(
             bad.is_empty(),
@@ -841,7 +842,7 @@ fn time_column_matches_playhead_word() {
         EscapeRule::Fewbody,
         false,
     );
-    sim.horizon = Horizon { t: 50.0 };
+    sim.horizon = Horizon::at(50.0);
     let bad = word_rows_differ(&sim, false);
     assert!(bad.is_empty(), "{bad:?}");
 }
@@ -857,17 +858,18 @@ negative_control!(
             EscapeRule::Fewbody,
             false,
         );
-        sim.horizon = Horizon { t: 50.0 };
+        sim.horizon = Horizon::at(50.0);
         let bad = word_rows_differ(&sim, true);
         assert!(bad.is_empty(), "{bad:?}");
     }
 );
 
 // **The extension** (`time_extend_continues`, `Slot::raise_top`): a column marched to a lower top and then raised to the
-// top of the horizon holds, on every row both reach, the bits of one march to that top. The regularised occupant's grid
-// never reads the horizon, so raising it is no change; the unregularised occupant's `dt_macro` follows the horizon past
-// 65.535, so a raise across it is refused as a new run. **Control:** the raise taken across that line by holding the old
-// grid, whose rows are not those of the march at the new horizon.
+// top of the horizon holds, on every row both reach, the one march to that top. Within `T = 65.535` the tick does not
+// move, and the rows are that march's bit for bit. Past it the tick stretches to `T/65535`: the raise moves the held
+// ticks to the new tick ([`engine::field::record::retick`]), and the rows hold the one march's states, words, counts and
+// landing counts `n_land` bit for bit, their event ticks (`t_end_step`, `t_dmin_step`, `closure_step`) within one tick.
+// **Control:** the raise taken across that line holding the old tick.
 
 fn extended(
     low: &Marcher,
@@ -887,18 +889,81 @@ fn extended(
     while Lanes::inline().advance(&batch, &slots, 13).expect("a call") != Poll::Done {}
     let mut got = slots.take(0);
     slots.raise_top(0, to)?;
+    // The rows taken before the raise move with it, as a column's held entries do (`Column::retarget`).
+    for (_, _, record) in got.iter_mut() {
+        record.sim = engine::field::record::retick(record.sim, low.grid(), to);
+    }
     slots.want(0, hi).expect("the rows");
     while Lanes::inline().advance(&batch, &slots, 13).expect("a call") != Poll::Done {}
     got.extend(slots.take(0));
     Ok(got)
 }
 
+/// A record's event ticks: `t_end_step`, `t_dmin_step`, `closure_step`.
+fn event_ticks(r: &engine::field::Record) -> [u32; 3] {
+    use kernel::payload::{tm_t_dmin_step, tm_t_end_step};
+    [
+        tm_t_end_step(r.sim.times),
+        tm_t_dmin_step(r.sim.times),
+        u32::from(r.sim.closure_step),
+    ]
+}
+
+/// The largest distance in ticks between two records' event ticks.
+fn tick_offset(x: &engine::field::Record, y: &engine::field::Record) -> u32 {
+    let (tx, ty) = (event_ticks(x), event_ticks(y));
+    tx.iter()
+        .zip(&ty)
+        .map(|(p, q)| p.abs_diff(*q))
+        .max()
+        .unwrap_or(0)
+}
+
+/// How one row of a raised column differs from the one march's, read at the one march's `read`: `None` where its
+/// outcome, word, IC, states and counts are equal bit for bit, its `n_land` equal, and each event tick within `slack`.
+fn row_differs(
+    got: &(u32, engine::field::Outcome, engine::field::Record),
+    want: &(u32, engine::field::Outcome, engine::field::Record),
+    read: &kernel::payload::ReadParams,
+    slack: u32,
+) -> Option<String> {
+    use kernel::payload::landings;
+    let (row, a, x) = got;
+    let (_, b, y) = want;
+    if a != b || x.word != y.word || x.ic != y.ic {
+        return Some(format!("row {row}: the outcome, word or IC differs"));
+    }
+    let (tx, ty) = (event_ticks(x), event_ticks(y));
+    let off = tick_offset(x, y);
+    if off > slack {
+        return Some(format!(
+            "row {row}: event ticks {tx:?} against {ty:?}, {off} apart, more than {slack}"
+        ));
+    }
+    let n_land = |t: u32| landings(t, read.delta_sync, read.dt_macro);
+    if n_land(tx[0]) != n_land(ty[0]) {
+        return Some(format!(
+            "row {row}: n_land {} against {}",
+            n_land(tx[0]),
+            n_land(ty[0])
+        ));
+    }
+    let mut same = x.sim;
+    same.times = y.sim.times;
+    same.closure_step = y.sim.closure_step;
+    (same != y.sim).then(|| format!("row {row}: a state or count differs"))
+}
+
+/// Each sample of `sim`'s field, raised to `long`'s horizon, against one march of `long`: the rows that differ. Where the
+/// tick is unchanged the rows must be equal bit for bit; where it stretched, within [`row_differs`]'s one tick.
 fn extension_differs(sim: &SimConfig, long: &SimConfig, hold_grid: bool) -> Vec<String> {
     let high = Marcher::new(long, SMALL, true).expect("the march");
     let low = Marcher::new(sim, SMALL, true).expect("the march");
     let (top_lo, top_hi) = (low.top(), high.top());
     let low = if hold_grid { low.with_top(top_lo) } else { low };
     let hold = high.grid();
+    let slack = u32::from(low.grid().values.tick != hold.values.tick);
+    let read = high.read();
     let lo = rows_of(top_lo);
     let hi: Vec<u32> = rows_of(top_hi)
         .into_iter()
@@ -906,6 +971,7 @@ fn extension_differs(sim: &SimConfig, long: &SimConfig, hold_grid: bool) -> Vec<
         .collect();
     let all: Vec<u32> = lo.iter().chain(&hi).copied().collect();
     let mut bad = Vec::new();
+    let mut offsets = [0u32; 3];
     for i in 0..SMALL[0] * SMALL[1] {
         let to = if hold_grid {
             low.grid().with_top(top_hi)
@@ -920,12 +986,28 @@ fn extension_differs(sim: &SimConfig, long: &SimConfig, hold_grid: bool) -> Vec<
             }
         };
         let want = column_rows(long, SMALL, i, &all, u32::MAX);
-        if got != want {
+        if got.len() != want.len() {
             bad.push(format!(
-                "sample {i}: the extension differs from the one march"
+                "sample {i}: {} rows against {}",
+                got.len(),
+                want.len()
             ));
+            continue;
+        }
+        for (g, w) in got.iter().zip(&want) {
+            offsets[tick_offset(&g.2, &w.2).min(2) as usize] += 1;
+            if let Some(why) = row_differs(g, w, &read, slack) {
+                bad.push(format!(
+                    "sample {i}: the extension differs from the one march: {why}"
+                ));
+                break;
+            }
         }
     }
+    println!(
+        "T {} → {}: rows with event ticks 0, 1 and 2+ apart from the one march: {offsets:?}",
+        sim.horizon.t, long.horizon.t
+    );
     bad
 }
 
@@ -937,7 +1019,7 @@ fn time_extend_continues() {
         EscapeRule::Fewbody,
         false,
     );
-    long.horizon = Horizon { t: 20.0 };
+    long.horizon = Horizon::at(20.0);
     let sim = view(
         Regularisation::Heggie,
         Stepper::Rk4,
@@ -947,7 +1029,7 @@ fn time_extend_continues() {
     let bad = extension_differs(&sim, &long, false);
     assert!(bad.is_empty(), "{bad:?}");
 
-    // Across 65.535 the unregularised grid is another grid: the raise is a new run, and is said to be.
+    // Across 65.535 the tick stretches: the raise goes on, its ticks moved.
     let sim = view(
         Regularisation::None,
         Stepper::Rk4,
@@ -955,19 +1037,14 @@ fn time_extend_continues() {
         false,
     );
     let mut late = sim.clone();
-    late.horizon = Horizon { t: 70.0 };
-    let low = Marcher::new(&sim, SMALL, true).expect("the march");
-    let high = Marcher::new(&late, SMALL, true).expect("the march");
-    let refused = extended(&low, high.grid(), 0, &rows_of(low.top()), &[]);
-    assert!(
-        matches!(refused, Err(engine::field::ColumnRefused::NewRun)),
-        "a raise across the dt_macro change was not refused as a new run: {refused:?}"
-    );
+    late.horizon = Horizon::at(70.0);
+    let bad = extension_differs(&sim, &late, false);
+    assert!(bad.is_empty(), "{bad:?}");
 }
 
 negative_control!(
     time_extend_continues,
-    "the old grid held across the dt_macro change",
+    "the old tick held across the stretch",
     expected = "the extension differs from the one march",
     {
         let sim = view(
@@ -977,8 +1054,135 @@ negative_control!(
             false,
         );
         let mut late = sim.clone();
-        late.horizon = Horizon { t: 70.0 };
+        late.horizon = Horizon::at(70.0);
         let bad = extension_differs(&sim, &late, true);
+        assert!(bad.is_empty(), "{bad:?}");
+    }
+);
+
+// **Raising `T` from 50 to 100** (`raise_rescales_the_ticks`). The criterion, written before the run: for Heggie × RK4
+// and `none` × RK4 on the 3 × 3 zero view, every sample's column marched to `T = 50` (tick 0.001) and raised to
+// `T = 100` (tick `100/65535`) goes on with no restart, and on every row both reach holds the march to 100 from the
+// start: states, words and counts bit for bit, `n_land` equal, `t_end_step`, `t_dmin_step` and `closure_step` within one
+// tick. **Control:** the raise holding the old tick fails it.
+
+fn raise_50_to_100(hold_tick: bool) -> Vec<String> {
+    let mut bad = Vec::new();
+    for reg in [Regularisation::Heggie, Regularisation::None] {
+        let mut sim = view(reg, Stepper::Rk4, EscapeRule::Fewbody, false);
+        sim.horizon = Horizon::at(50.0);
+        let mut long = sim.clone();
+        long.horizon = Horizon::at(100.0);
+        bad.extend(
+            extension_differs(&sim, &long, hold_tick)
+                .into_iter()
+                .map(|b| format!("{reg:?}: {b}")),
+        );
+    }
+    bad
+}
+
+#[test]
+fn raise_rescales_the_ticks() {
+    let bad = raise_50_to_100(false);
+    assert!(bad.is_empty(), "{bad:?}");
+}
+
+negative_control!(
+    raise_rescales_the_ticks,
+    "a raise that keeps the old tick",
+    expected = "the extension differs from the one march",
+    {
+        let bad = raise_50_to_100(true);
+        assert!(bad.is_empty(), "{bad:?}");
+    }
+);
+
+// **A drag past the stretch** (`a_second_stretch_restarts_and_the_drag_stays_within_one_tick`). The criterion, written before the run:
+// for Heggie × RK4 on the 3 × 3 zero view, each sample's column marched to `T = 50`, raised to 70 and then to 100 in
+// steps of 0.5 (a drag sends one raise a frame) holds at row 400 the march to 100 from the start: states, words and counts
+// bit for bit, event ticks within one tick. The first stretch keeps the column; a raise from an already stretched tick
+// empties it. **Control:** the
+// row reticked from each step's tick to the next, which floors at every step and drifts.
+
+fn dragged(chain: bool) -> Vec<String> {
+    use engine::field::record::retick;
+    use engine::field::rows::{Column, Row};
+    let at = |t: f64| {
+        let mut s = view(
+            Regularisation::Heggie,
+            Stepper::Rk4,
+            EscapeRule::Fewbody,
+            false,
+        );
+        s.horizon = Horizon::at(t);
+        s
+    };
+    let mut ts = vec![50.0, 70.0];
+    while ts[ts.len() - 1] < 100.0 {
+        ts.push(ts[ts.len() - 1] + 0.5);
+    }
+    let marchers: Vec<Marcher> = ts
+        .iter()
+        .map(|&t| Marcher::new(&at(t), SMALL, true).expect("the march"))
+        .collect();
+    let last = marchers.last().expect("a march");
+    let (row, read) = (marchers[0].top(), last.read());
+    let mut bad = Vec::new();
+    let mut offsets = [0u32; 3];
+    for i in 0..SMALL[0] * SMALL[1] {
+        let mut col = Column::new(i, KEEP);
+        col.window(&[row]).expect("a window");
+        while col.poll(&marchers[0], u32::MAX).expect("a poll") != Poll::Done {}
+        let got = if chain {
+            let Row::Ready(&(o, mut r)) = col.row(row) else {
+                panic!("row {row} not held after the march");
+            };
+            for w in marchers.windows(2) {
+                r.sim = retick(r.sim, w[0].grid(), w[1].grid());
+            }
+            (o, r)
+        } else {
+            for (n, m) in marchers.iter().enumerate().skip(1) {
+                col.retarget(m);
+                if n == 1 && col.store().is_empty() {
+                    bad.push(format!("sample {i}: the first stretch dropped the column"));
+                }
+                if n == 2 && !col.store().is_empty() {
+                    bad.push(format!("sample {i}: a second stretch kept the column"));
+                }
+            }
+            col.window(&[row]).expect("a window");
+            while col.poll(last, u32::MAX).expect("a poll") != Poll::Done {}
+            let Row::Ready(&held) = col.row(row) else {
+                panic!("row {row} not held after the drag");
+            };
+            held
+        };
+        let want = render_at(&at(100.0), SMALL, i, row);
+        offsets[tick_offset(&got.1, &want.1).min(2) as usize] += 1;
+        if let Some(why) = row_differs(&(row, got.0, got.1), &(row, want.0, want.1), &read, 1) {
+            bad.push(format!(
+                "sample {i}: the drag differs from the one march: {why}"
+            ));
+        }
+    }
+    println!("drag 50 → 70 → 100 by 0.5, chained {chain}: samples with event ticks 0, 1 and 2+ apart: {offsets:?}");
+    bad
+}
+
+#[test]
+fn a_second_stretch_restarts_and_the_drag_stays_within_one_tick() {
+    let bad = dragged(false);
+    assert!(bad.is_empty(), "{bad:?}");
+}
+
+negative_control!(
+    a_second_stretch_restarts_and_the_drag_stays_within_one_tick,
+    "each step reticked from the last",
+    expected = "the drag differs from the one march",
+    {
+        let bad = dragged(true);
         assert!(bad.is_empty(), "{bad:?}");
     }
 );
@@ -1110,7 +1314,7 @@ fn drive_store(cap: usize, bound: usize, read_other: bool) -> Vec<String> {
                 EscapeRule::Fewbody,
                 false,
             );
-            s.horizon = Horizon { t };
+            s.horizon = Horizon::at(t);
             s
         })
         .collect();
@@ -1333,7 +1537,7 @@ fn behind_the_march(work: u32) -> Result<(), String> {
         EscapeRule::Fewbody,
         false,
     );
-    sim.horizon = Horizon { t: 12.0 };
+    sim.horizon = Horizon::at(12.0);
     let marcher = Marcher::new(&sim, SMALL, true).expect("the march");
     let mut col = Column::new(0, KEEP);
     col.window(&[9]).map_err(|e| format!("{e:?}"))?;
@@ -1382,7 +1586,7 @@ fn retaken(cap: usize) {
         EscapeRule::Fewbody,
         false,
     );
-    sim.horizon = Horizon { t: 12.0 };
+    sim.horizon = Horizon::at(12.0);
     let marcher = Marcher::new(&sim, SMALL, true).expect("the march");
     let mut col = Column::new(0, cap);
     let settle = |col: &mut Column, row: u32| {
@@ -1417,7 +1621,7 @@ negative_control!(
 
 // **The extension's store arm** (`time_extend_continues_store`): raising `T` on the regularised grid keeps every entry
 // the column holds and goes on from its front, and the rows it then reads are the renders ending on them; across the
-// unregularised `dt_macro` change it is a new run, empty. **Control:** the raise taken as a new run on the regularised
+// unregularised stretched tick it keeps them too, their ticks moved; on another Δ_sync it is a new run, empty. **Control:** the raise taken as a new run on the regularised
 // grid, which drops the entries.
 
 fn raised_column(drop_on_raise: bool) -> (usize, usize) {
@@ -1428,9 +1632,9 @@ fn raised_column(drop_on_raise: bool) -> (usize, usize) {
         EscapeRule::Fewbody,
         false,
     );
-    low.horizon = Horizon { t: 6.0 };
+    low.horizon = Horizon::at(6.0);
     let mut high = low.clone();
-    high.horizon = Horizon { t: 12.0 };
+    high.horizon = Horizon::at(12.0);
     let (a, b) = (
         Marcher::new(&low, SMALL, true).expect("the march"),
         Marcher::new(&high, SMALL, true).expect("the march"),
@@ -1469,8 +1673,8 @@ fn time_extend_continues_store() {
         held > 0 && kept == held,
         "a raise lost entries: {held} held, {kept} kept"
     );
-    // Across the unregularised grid change the entries are dropped.
-    use engine::field::rows::Column;
+    // Across the stretched tick the entries are kept, their ticks moved; on another landing grid they are dropped.
+    use engine::field::rows::{Column, Row};
     let mut sim = view(
         Regularisation::None,
         Stepper::Rk4,
@@ -1478,13 +1682,29 @@ fn time_extend_continues_store() {
         false,
     );
     let early = Marcher::new(&sim, SMALL, true).expect("the march");
-    sim.horizon = Horizon { t: 70.0 };
+    sim.horizon = Horizon::at(70.0);
     let late = Marcher::new(&sim, SMALL, true).expect("the march");
     let mut col = Column::new(0, KEEP);
     col.window(&[1, 2]).expect("a window");
     while col.poll(&early, u32::MAX).expect("a poll") != Poll::Done {}
     assert_eq!(col.store().len(), 2);
     col.retarget(&late);
+    assert_eq!(
+        col.store().len(),
+        2,
+        "a raise across the stretch lost entries"
+    );
+    for k in [1, 2] {
+        let Row::Ready(r) = col.row(k) else {
+            panic!("row {k} not held after the raise");
+        };
+        let got = (k, r.0, r.1);
+        let (o, w) = render_at(&sim, SMALL, 0, k);
+        assert_eq!(row_differs(&got, &(k, o, w), &late.read(), 1), None);
+    }
+    let mut other = sim.clone();
+    other.horizon.delta_sync = 0.25;
+    col.retarget(&Marcher::new(&other, SMALL, true).expect("the march"));
     assert_eq!(col.store().len(), 0, "a new run kept the old run's entries");
 }
 
@@ -1499,4 +1719,199 @@ negative_control!(
             "a raise lost entries: {held} held, {kept} kept"
         );
     }
+);
+
+// **The stretched tick** (`horizon_200_runs_on_the_stretched_tick`): `T = 200`, past the 16-bit tick's 65.535 at
+// `dt_step`, marches on the tick `T / 65535`, and every sample bounded to the horizon ends on landing
+// ⌊t_end_step·τ/Δ_sync⌋ = 1600, the read side's `landings`. **Controls:** a march refused past 65.535; the ticks
+// read at `dt_step`.
+
+fn check_horizon_200(
+    march: &dyn Fn(&SimConfig) -> Result<Marcher, engine::field::FieldError>,
+    read_tick: &dyn Fn(f32) -> f32,
+) {
+    use kernel::payload::{landings, tm_t_end_step, STATE_BOUNDED};
+    // This view under Heggie collides in every sample before the horizon, at the same physical times as at T = 50, so
+    // only `none` has samples bounded to it.
+    let mut bounded = 0;
+    for reg in [Regularisation::None, Regularisation::Heggie] {
+        let mut sim = view(reg, Stepper::Rk4, EscapeRule::Fewbody, false);
+        sim.horizon = Horizon::at(200.0);
+        let m = march(&sim).unwrap_or_else(|e| panic!("T = 200 under {reg:?} is refused: {e:?}"));
+        let v = m.grid().values;
+        assert!(
+            v.tick > v.dt_step,
+            "the tick {} under {reg:?} is not stretched past dt_step {}",
+            v.tick,
+            v.dt_step
+        );
+        for i in 0..SMALL[0] * SMALL[1] {
+            let (o, r) = m.sample(i).expect("a sample");
+            if o.state != STATE_BOUNDED {
+                continue;
+            }
+            bounded += 1;
+            let t = tm_t_end_step(r.sim.times);
+            // n_land at the read side's own f32 width, as the march places landings: an f64 floor of `t·τ/Δ_sync`
+            // reads 1599 where 65535·τ falls an ulp short of 200.
+            let landing = landings(t, v.delta_sync, read_tick(v.tick));
+            println!(
+                "{reg:?} sample {i}: t_end_step {t}, tick {}, landing {landing}",
+                v.tick
+            );
+            assert_eq!(
+                landing, 1600,
+                "{reg:?} sample {i} ends on landing {landing}"
+            );
+        }
+    }
+    assert!(bounded > 0, "no sample is bounded to the horizon");
+}
+
+#[test]
+fn horizon_200_runs_on_the_stretched_tick() {
+    check_horizon_200(&|s| Marcher::new(s, SMALL, true), &|tick| tick);
+}
+
+#[cfg(feature = "controls")]
+mod horizon_200_controls {
+    use super::*;
+
+    negative_control!(
+        horizon_200_runs_on_the_stretched_tick_read,
+        "the ticks read at dt_step, not the stretched tick",
+        expected = "ends on landing",
+        check_horizon_200(&|s| Marcher::new(s, SMALL, true), &|_| 0.001)
+    );
+}
+
+negative_control!(
+    horizon_200_runs_on_the_stretched_tick,
+    "a march refused past the 16-bit tick at dt_step",
+    expected = "is refused",
+    check_horizon_200(
+        &|s| {
+            if s.horizon.t > 65.535 {
+                Err(engine::field::FieldError::from(
+                    engine::dispatch::validate::DispatchError::SyncQuantum {
+                        delta_sync: s.horizon.delta_sync,
+                    },
+                ))
+            } else {
+                Marcher::new(s, SMALL, true)
+            }
+        },
+        &|tick| tick
+    )
+);
+
+// **A field on another grid** (`a_field_marches_and_reads_on_the_keys_delta_sync`): under none × RK4 to `T = 8`, at
+// `Δ_sync = 0.25` and at the non-dyadic 0.1, the march stops on landing ⌊T/Δ_sync⌋ (32, 80), and every sample bounded
+// to the horizon reads `n_land` = ⌊T/Δ_sync⌋ through the key's read params. **Control:** the same field read on the
+// default 1/8 grid, 64 landings.
+
+fn check_keys_grid(read_delta: &dyn Fn(f32) -> f32) {
+    use kernel::payload::{landings, tm_t_end_step, STATE_BOUNDED};
+    let mut bounded = 0;
+    for (delta, want) in [(0.25, 32), (0.1, 80)] {
+        let mut sim = view(
+            Regularisation::None,
+            Stepper::Rk4,
+            EscapeRule::Fewbody,
+            false,
+        );
+        sim.horizon.delta_sync = delta;
+        let m = Marcher::new(&sim, SMALL, true).expect("the march");
+        let read = m.read();
+        assert_eq!(
+            read.delta_sync, delta as f32,
+            "the read side is not on the key's grid"
+        );
+        assert_eq!(
+            m.top(),
+            want,
+            "Δ_sync = {delta}: the march stops on landing {}",
+            m.top()
+        );
+        for i in 0..SMALL[0] * SMALL[1] {
+            let (o, r) = m.sample(i).expect("a sample");
+            if o.state != STATE_BOUNDED {
+                continue;
+            }
+            bounded += 1;
+            let t = tm_t_end_step(r.sim.times);
+            let n = landings(t, read_delta(read.delta_sync), read.dt_macro);
+            println!("Δ_sync = {delta}, sample {i}: t_end_step {t}, n_land {n}");
+            assert_eq!(
+                n, want,
+                "Δ_sync = {delta}, sample {i}: n_land {n}, not {want}"
+            );
+        }
+    }
+    assert!(bounded > 0, "no sample is bounded to the horizon");
+}
+
+#[test]
+fn a_field_marches_and_reads_on_the_keys_delta_sync() {
+    check_keys_grid(&|d| d);
+}
+
+negative_control!(
+    a_field_marches_and_reads_on_the_keys_delta_sync,
+    "the field read on the default 1/8 grid",
+    expected = "n_land",
+    check_keys_grid(&|_| 0.125)
+);
+
+// **The kernel marches on the key's grid** (`a_heggie_march_runs_on_the_keys_delta_sync`): under `none` the end tick is
+// `T` whatever grid the kernel synced on, so the test above cannot see the march's own Δ_sync. Heggie re-syncs its
+// time transform at each landing, so its trajectory depends on Δ_sync. Criterion, written before the run: Heggie × RK4
+// to `T = 8` at Δ_sync = 0.1 ends at other positions and momenta than the 1/8 march in at least one sample (under
+// `none` the same comparison finds none: its fixed steps do not see the grid), and every sample bounded to the horizon
+// reads `n_land` = 80. **Control:** the 1/8 march compared with itself, which is what a march blind to the key's
+// Δ_sync gives.
+
+fn check_kernel_grid(other: f64) {
+    use kernel::payload::{landings, tm_t_end_step, STATE_BOUNDED};
+    let march = |delta: f64| {
+        let mut sim = view(
+            Regularisation::Heggie,
+            Stepper::Rk4,
+            EscapeRule::Fewbody,
+            false,
+        );
+        sim.horizon.delta_sync = delta;
+        Marcher::new(&sim, SMALL, true).expect("the march")
+    };
+    let (base, m) = (march(0.125), march(other));
+    let read = m.read();
+    let mut differ = 0;
+    for i in 0..SMALL[0] * SMALL[1] {
+        let (o, r) = m.sample(i).expect("a sample");
+        let (_, b) = base.sample(i).expect("a sample");
+        if format!("{:?}", (r.sim.r, r.sim.p)) != format!("{:?}", (b.sim.r, b.sim.p)) {
+            differ += 1;
+        }
+        if o.state == STATE_BOUNDED {
+            let t = tm_t_end_step(r.sim.times);
+            let n = landings(t, read.delta_sync, read.dt_macro);
+            let want = (8.0 / other).floor() as u32;
+            println!("Δ_sync = {other}, sample {i}: bounded, t_end_step {t}, n_land {n}");
+            assert_eq!(n, want, "sample {i}: n_land {n}, not {want}");
+        }
+    }
+    println!("Δ_sync = {other} against 1/8 under Heggie: {differ} of 9 samples differ");
+    assert!(differ > 0, "the march at Δ_sync = {other} is the 1/8 march");
+}
+
+#[test]
+fn a_heggie_march_runs_on_the_keys_delta_sync() {
+    check_kernel_grid(0.1);
+}
+
+negative_control!(
+    a_heggie_march_runs_on_the_keys_delta_sync,
+    "a march blind to the key's Δ_sync",
+    expected = "is the 1/8 march",
+    check_kernel_grid(0.125)
 );

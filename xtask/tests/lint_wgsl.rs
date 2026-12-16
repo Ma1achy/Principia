@@ -707,7 +707,7 @@ mod traps {
         "fn state_of(i: u32) -> u32 { return simstate_buffer[i].packed_a; }";
     /// The same read through `sample_read`, the one reader.
     #[cfg(feature = "controls")]
-    const STATE_OF_READER: &str = "fn state_of(i: u32) -> u32 { return sample_read(i, 0.0, false, vec3<f32>(1.0), ReadParams(1.0, 1.0, 1u, 1u)).state; }";
+    const STATE_OF_READER: &str = "fn state_of(i: u32) -> u32 { return sample_read(i, 0.0, false, vec3<f32>(1.0), ReadParams(1.0, 1.0, 1u, 1u, 0.125)).state; }";
 
     #[test]
     fn lint_wgsl_state_read_outside_sample_state_fires() {
@@ -731,7 +731,7 @@ mod traps {
     /// A fragment entry point reading the word itself, and one reading it through `sample_read`.
     const FS_DIRECT: &str = "@fragment\nfn fs(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> { let w = word_buffer[u32(p.x)]; return vec4<f32>(f32(w.w)); }";
     #[cfg(feature = "controls")]
-    const FS_READER: &str = "@fragment\nfn fs(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> { let w = sample_read(u32(p.x), 0.0, false, vec3<f32>(1.0), ReadParams(1.0, 1.0, 1u, 1u)).word; return vec4<f32>(f32(w.w)); }";
+    const FS_READER: &str = "@fragment\nfn fs(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> { let w = sample_read(u32(p.x), 0.0, false, vec3<f32>(1.0), ReadParams(1.0, 1.0, 1u, 1u, 0.125)).word; return vec4<f32>(f32(w.w)); }";
 
     #[test]
     fn lint_wgsl_word_read_in_entry_point_fires() {

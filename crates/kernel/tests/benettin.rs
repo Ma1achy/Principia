@@ -903,6 +903,7 @@ fn benettin_ftle() {
                 delta_0: params.delta_0,
                 n_renorm,
                 horizon_steps: horizon,
+                delta_sync: 0.125,
             },
         );
         assert_eq!(
@@ -1387,6 +1388,7 @@ fn shadow_failed_sum() {
         delta_0: 1e-3,
         n_renorm: 1,
         horizon_steps: key.horizon_steps,
+        delta_sync: 0.125,
     };
     let read = sim_state_from_ftle(&s, [0; 4], false, 0.0, false, ic32.m, &rp);
     let at = BenettinParams {
@@ -2369,6 +2371,7 @@ mod shadow_spec {
                 delta_0: 0.25,
                 n_renorm: 2,
                 horizon_steps: 65535,
+                delta_sync: 0.125,
             };
             let read = sim_state_from_ftle(&x, [0; 4], false, 0.0, false, [1.0 / 3.0; 3], &rp);
             let kernel_read = ftle_read::<f32>(&x, &params(0.25, 2), 1e-3);
@@ -2851,6 +2854,7 @@ mod shadow_projection {
             delta_0: params.delta_0,
             n_renorm: params.n_renorm,
             horizon_steps: k.horizon_steps,
+            delta_sync: 0.125,
         }
     }
 
@@ -3258,7 +3262,7 @@ mod ftle_loop {
     use kernel::occupant::yoshida4::Yoshida4;
     use kernel::occupant::yoshida6::Yoshida6;
     use kernel::occupant::{State, Stepper};
-    use kernel::payload::{landings, tm_t_end_step, SimStateFTLEOf, SYNC_QUANTUM};
+    use kernel::payload::{landings, tm_t_end_step, SimStateFTLEOf};
     use kernel::regularisation::NoRegularisation;
     use validation::drift::{ic_at, sim_key, AsR};
     use validation::measure::benettin::{
@@ -3409,7 +3413,7 @@ mod ftle_loop {
         let n = tm_t_end_step(s.times);
         let n_land = landings(
             n,
-            SYNC_QUANTUM,
+            kernel::regularisation::sync::delta_sync::<f32>(),
             kernel::driver::substep::Quantise::quantise(w.dt_macro),
         );
         let mut v = vec![s.S.bits()];

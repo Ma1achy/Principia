@@ -826,7 +826,7 @@ mod copy_offsets {
         let g = FlatGrid::new(0);
         let q = quad(&g);
         let sim = SimConfig {
-            horizon: Horizon { t: 1.0 },
+            horizon: Horizon::at(1.0),
             ..q.sim_key()
         };
         let key = uniforms(1.0).expect("the march key");
@@ -1194,7 +1194,7 @@ mod occupant_ftle_baked {
             size: [1, 1],
         };
         let sim = SimConfig {
-            horizon: engine::contract::sim_config::Horizon { t: 1.0 },
+            horizon: engine::contract::sim_config::Horizon::at(1.0),
             ..quad.sim_key()
         };
         let key = uniforms(1.0).expect("the march key");
@@ -1804,7 +1804,7 @@ mod regularised_variants {
             size: [1, 1],
         };
         let sim = SimConfig {
-            horizon: Horizon { t: 1.0 },
+            horizon: Horizon::at(1.0),
             ..quad.sim_key()
         };
         let key = uniforms(1.0).expect("the march key");
@@ -1940,7 +1940,7 @@ mod regularised_variants {
             size: [1, 1],
         };
         let sim = SimConfig {
-            horizon: Horizon { t: 1.0 },
+            horizon: Horizon::at(1.0),
             ..quad.sim_key()
         };
         let key = uniforms(1.0).expect("the march key");

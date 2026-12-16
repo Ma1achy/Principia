@@ -181,7 +181,7 @@ fn unlock(_: &Plane) -> SimField {
 }
 
 fn longer(_: &Plane) -> SimField {
-    SimField::Horizon(Horizon { t: 5.0 })
+    SimField::Horizon(Horizon::at(5.0))
 }
 
 #[test]
@@ -751,7 +751,7 @@ fn real_time_a_pin_read_at_a_new_playhead_marches_nothing() {
     assert_eq!(marches_after(super::support::playhead(3.0, true)), 1);
     rejects("a horizon edit", || {
         let horizon = SetField {
-            edit: Edit::Sim(SimField::Horizon(Horizon { t: 5.0 })),
+            edit: Edit::Sim(SimField::Horizon(Horizon::at(5.0))),
             no_history: false,
         };
         assert_eq!(marches_after(horizon), 1, "the pin marched again");

@@ -1,8 +1,8 @@
 //! Declarations do not change pictures: the code every library row assembles to, its comments and blank lines
-//! dropped, is the code `tests/data/declared_code.txt` holds, one FNV-1a digest per row and view. The rows are every
-//! registry entry in its slot, named by id, every built-in source's field and every field's default ramp in either slot with the
-//! value ramp's style recolour. Run with `PRINCIPIA_BLESS=1` to rewrite the file after a change that is meant to
-//! change code.
+//! dropped and naga's numbered phi names renumbered in order of first use, is the code `tests/data/declared_code.txt`
+//! holds, one FNV-1a digest per row and view. The rows are every registry entry in its slot, named by id, every
+//! built-in source's field and every field's default ramp in either slot with the value ramp's style recolour. Run with
+//! `PRINCIPIA_BLESS=1` to rewrite the file after a change that is meant to change code.
 //!
 //! The digests are of each row assembled with nothing dropped (`assemble::assemble_kept`), so the file pins the code
 //! itself; `tests/data/dropped_code.txt` pins, for each row the proof drops something from, the code it assembles to
@@ -14,6 +14,7 @@ use std::path::PathBuf;
 use render::assemble::{self, Kind, Node, Occupant, PortType, Shape, Stain, Tier, View};
 use render::codegen::Slot;
 use render::colour::defaults::{self, Resolve};
+use render::naga_names;
 use render::registry::{self, ZERO};
 use validation::negative_control;
 
@@ -163,6 +164,12 @@ fn code(source: &str) -> String {
     out
 }
 
+/// The digest of `source`'s code: comments and blank lines dropped, naga's numbered phi names renumbered in order of
+/// first use (`render::naga_names`), so a kernel re-emit that renumbers them moves no pin.
+fn hash(source: &str) -> u64 {
+    ledger::version::fnv1a64(naga_names::canonical(&code(source)).as_bytes())
+}
+
 /// Row `name`'s digest lines, `<view> <row>: <digest>`, with `edit` applied to every custom occupant's text: the kept
 /// code's, and, where the proof drops something, the dropped code's with what was dropped.
 fn digest(
@@ -183,7 +190,7 @@ fn digest(
             .unwrap_or_else(|e| panic!("{name}: {e}"));
         let f = assemble::assemble_view(&stain, Tier::FULL, view)
             .unwrap_or_else(|e| panic!("{name}: {e}"));
-        let hash = |f: &assemble::Fragment| ledger::version::fnv1a64(code(&f.source).as_bytes());
+        let hash = |f: &assemble::Fragment| hash(&f.source);
         let _ = writeln!(out, "{view:?} {name}: {:016x}", hash(&kept));
         if f.source != kept.source {
             let d = &f.dropped;
@@ -485,4 +492,213 @@ negative_control!(
         1,
         modules_blanked_by_line,
     )
+);
+
+// ── The digest is blind to naga's phi numbering and to nothing else ──────────────────────────────────────────────
+
+/// The byte spans of every whole token `prefix<digits>suffix` in `text`, scanned here by bytes, apart from
+/// `naga_names`, so a scan that missed a name there is not missed here too.
+fn spans(text: &str, prefix: &str, suffix: &str) -> Vec<(usize, usize)> {
+    let b = text.as_bytes();
+    let word = |i: usize| {
+        b.get(i)
+            .is_some_and(|c| c.is_ascii_alphanumeric() || *c == b'_')
+    };
+    let mut out = Vec::new();
+    let mut from = 0;
+    while let Some(off) = text[from..].find(prefix) {
+        let s = from + off;
+        from = s + 1;
+        let mut e = s + prefix.len();
+        while b.get(e).is_some_and(u8::is_ascii_digit) {
+            e += 1;
+        }
+        let digits = e > s + prefix.len();
+        if digits && text[e..].starts_with(suffix) {
+            e += suffix.len();
+            if (s == 0 || !word(s - 1)) && !word(e) {
+                out.push((s, e));
+            }
+        }
+    }
+    out
+}
+
+/// The distinct tokens `spans` finds, in order of first occurrence.
+fn distinct(text: &str, prefix: &str, suffix: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for (s, e) in spans(text, prefix, suffix) {
+        if !out.iter().any(|n| *n == text[s..e]) {
+            out.push(text[s..e].to_owned());
+        }
+    }
+    out
+}
+
+/// `text` with the token at each span of `prefix<digits>suffix` replaced by `to(index of the span, token)`.
+fn retoken(
+    text: &str,
+    prefix: &str,
+    suffix: &str,
+    mut to: impl FnMut(usize, &str) -> String,
+) -> String {
+    let mut out = String::new();
+    let mut at = 0;
+    for (i, (s, e)) in spans(text, prefix, suffix).into_iter().enumerate() {
+        out.push_str(&text[at..s]);
+        out.push_str(&to(i, &text[s..e]));
+        at = e;
+    }
+    out.push_str(&text[at..]);
+    out
+}
+
+/// The name and kept code of the first row whose code holds at least two of naga's phi names, two `_eN` and two
+/// `param_N`.
+fn phi_row() -> (String, String) {
+    rows()
+        .into_iter()
+        .find_map(|(name, g)| {
+            let stain = Stain::new(g).ok()?;
+            let kept = assemble::assemble_kept(&stain, Tier::FULL, View::Presentation).ok()?;
+            let s = kept.source;
+            let enough = |p: &str, x: &str| distinct(&s, p, x).len() >= 2;
+            (enough("phi_", "_") && enough("_e", "") && enough("param_", "")).then_some((name, s))
+        })
+        .expect("a row whose code holds naga's phi names")
+}
+
+/// `text` with its phi names renumbered as a re-emit renumbers them: each distinct name given a new number, the order
+/// of the numbers reversed.
+fn renumbered(text: &str) -> String {
+    let names = distinct(text, "phi_", "_");
+    let n = names.len();
+    retoken(text, "phi_", "_", |_, t| {
+        let k = names.iter().position(|x| x == t).expect("a found name");
+        format!("phi_{}_", 900_000 + 7 * (n - 1 - k))
+    })
+}
+
+/// Whether renumbering the phi names of a row's code leaves its digest, `hash` digesting.
+fn check_renumbering_keeps(hash: fn(&str) -> u64) {
+    let (name, source) = phi_row();
+    let moved = renumbered(&source);
+    let names = distinct(&source, "phi_", "_");
+    assert!(
+        distinct(&moved, "phi_", "_")
+            .iter()
+            .all(|n| !names.contains(n)),
+        "{name}: the renumbering renamed every phi name"
+    );
+    eprintln!(
+        "{name}: {} phi names, {} uses renumbered",
+        names.len(),
+        spans(&source, "phi_", "_").len()
+    );
+    assert_eq!(
+        hash(&moved),
+        hash(&source),
+        "{name}: renumbering naga's phi names moved the digest"
+    );
+}
+
+#[test]
+fn renumbering_naga_phi_names_keeps_the_digest() {
+    check_renumbering_keeps(hash);
+}
+
+/// The digest of `source`'s code as written, naga's numbering and all.
+#[cfg(feature = "controls")]
+fn raw_hash(source: &str) -> u64 {
+    ledger::version::fnv1a64(code(source).as_bytes())
+}
+
+negative_control!(
+    renumbering_naga_phi_names_keeps_the_digest,
+    "the digest of the code as written, the phi names left as naga numbered them",
+    expected = "renumbering naga's phi names moved the digest",
+    check_renumbering_keeps(raw_hash)
+);
+
+/// `text` with the last use of the first distinct `prefix<digits>suffix` token made a use of the second: a read or
+/// write moved from one variable to another.
+fn moved_use(text: &str, prefix: &str, suffix: &str) -> String {
+    let names = distinct(text, prefix, suffix);
+    let last = spans(text, prefix, suffix)
+        .iter()
+        .rposition(|&(s, e)| text[s..e] == names[0])
+        .expect("a use");
+    retoken(text, prefix, suffix, |i, t| {
+        if i == last {
+            names[1].clone()
+        } else {
+            t.to_owned()
+        }
+    })
+}
+
+/// Changes to what a row's code does, each by name.
+fn real_changes(text: &str) -> Vec<(&'static str, String)> {
+    let names = distinct(text, "phi_", "_");
+    vec![
+        (
+            "one addition made a subtraction",
+            text.replacen(" + ", " - ", 1),
+        ),
+        (
+            "two phi variables merged into one",
+            retoken(text, "phi_", "_", |_, t| {
+                if t == names[1] {
+                    names[0].clone()
+                } else {
+                    t.to_owned()
+                }
+            }),
+        ),
+        (
+            "one use of a phi variable moved to another",
+            moved_use(text, "phi_", "_"),
+        ),
+        (
+            "one use of an `_eN` moved to another",
+            moved_use(text, "_e", ""),
+        ),
+        (
+            "one use of a `param_N` moved to another",
+            moved_use(text, "param_", ""),
+        ),
+    ]
+}
+
+/// Whether every real change to a row's code moves its digest, `hash` digesting.
+fn check_real_changes_move(hash: fn(&str) -> u64) {
+    let (name, source) = phi_row();
+    for (what, changed) in real_changes(&source) {
+        assert_ne!(changed, source, "{name}: {what} changed no text");
+        assert_ne!(
+            hash(&changed),
+            hash(&source),
+            "{name}: a real change kept the digest: {what}"
+        );
+    }
+}
+
+#[test]
+fn a_real_change_moves_the_digest() {
+    check_real_changes_move(hash);
+}
+
+/// The digest with every phi name's number erased, so all phi variables are one name: blind to numbering, and to which
+/// variable a use names.
+#[cfg(feature = "controls")]
+fn erased_hash(source: &str) -> u64 {
+    let erased = retoken(&code(source), "phi_", "_", |_, _| "phi__".to_owned());
+    ledger::version::fnv1a64(erased.as_bytes())
+}
+
+negative_control!(
+    a_real_change_moves_the_digest,
+    "the digest with every phi name's number erased, which merges every phi variable into one",
+    expected = "a real change kept the digest",
+    check_real_changes_move(erased_hash)
 );

@@ -1,6 +1,8 @@
 //! Every preset the engine builds, pinned by the code it assembles to: a preset that becomes a whole-graph payload
 //! must draw bit for bit as before, so its canonical text and both keys may not move. The pin is a file, one line per
 //! preset (`tests/data/preset_pins.txt`); set `BLESS_PRESET_PINS=1` to write it, which a change to a pin must justify.
+//! The code's hash is of its text with naga's numbered phi names renumbered in order of first use
+//! (`render::naga_names`): a kernel re-emit renumbers them and changes no preset's code.
 //!
 //! Canonical text, not `Occupant` equality: a custom holding the zero source and the shipped `zero` are two values and
 //! one piece of code.
@@ -13,6 +15,11 @@ use validation::golden_scene::{render_stain, row_scene, scene, showcase, Colouri
 use validation::gpu::GpuHarness;
 use validation::negative_control;
 
+/// The hash of a preset's assembled code, naga's phi names renumbered in order of first use.
+fn code_hash(code: &str) -> String {
+    engine::contract::stain::saved::hash(&render::naga_names::canonical(code))
+}
+
 fn line(name: &str, g: &StainGraph) -> String {
     let c = g.canonical().unwrap_or_else(|e| panic!("{name}: {e}"));
     let text = c.render_text();
@@ -22,7 +29,7 @@ fn line(name: &str, g: &StainGraph) -> String {
         c.fragment_key(),
         c.render_key(),
         engine::contract::stain::saved::hash(&text),
-        engine::contract::stain::saved::hash(&code.pipeline),
+        code_hash(&code.pipeline),
     )
 }
 
@@ -106,6 +113,36 @@ negative_control!(
             "a preset's code moved"
         );
     }
+);
+
+/// Whether the outcome preset's code, its phi names renumbered as a kernel re-emit renumbers them, keeps its hash,
+/// `hash` hashing.
+fn check_renumbering_keeps(hash: fn(&str) -> String) {
+    let g = presets::outcome().expect("outcome");
+    let code = assemble(&g, Tier::FULL).expect("the code").pipeline;
+    // Every `phi_N_` becomes `phi_9N_`: one new number per name, none shared.
+    let renumbered = code.replace("phi_", "phi_9");
+    assert_ne!(
+        renumbered, code,
+        "the outcome preset's code holds no phi name"
+    );
+    assert_eq!(
+        hash(&renumbered),
+        hash(&code),
+        "renumbering naga's phi names moved the code hash"
+    );
+}
+
+#[test]
+fn renumbering_naga_phi_names_keeps_the_code_hash() {
+    check_renumbering_keeps(code_hash);
+}
+
+negative_control!(
+    renumbering_naga_phi_names_keeps_the_code_hash,
+    "the hash of the code as written, the phi names left as naga numbered them",
+    expected = "renumbering naga's phi names moved the code hash",
+    check_renumbering_keeps(engine::contract::stain::saved::hash)
 );
 
 // ── The pictures ─────────────────────────────────────────────────────────────────────────────────────────────────

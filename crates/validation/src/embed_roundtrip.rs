@@ -100,7 +100,7 @@ pub fn payload(shader: Option<&str>) -> Result<Payload, String> {
         links,
         integrator: Integrator::default(),
         kernel_variant: KernelVariant::Physics,
-        horizon: Horizon { t: 50.0 },
+        horizon: Horizon::at(50.0),
         collision: Collision::default(),
         escape: Escape {
             rule: EscapeRule::Chazy,

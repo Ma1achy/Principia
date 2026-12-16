@@ -393,6 +393,7 @@ mod picking_corners_and_render {
             ensemble_spread: 0.0,
             out_of_chart: false,
             valid_sample_count: grid.n * grid.n,
+            delta_sync: 0.125,
         }
     }
 

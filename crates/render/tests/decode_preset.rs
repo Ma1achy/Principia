@@ -261,6 +261,7 @@ fn run_states(snippet: &str, states: &[State], call: &str, pick: &[&str; 12]) ->
         ensemble_spread: 0.0,
         out_of_chart: false,
         valid_sample_count: 1,
+        delta_sync: 0.125,
     };
     let bytes = set.bytes();
     let bound = bind::upload(gpu.device(), &bytes.payload(), &context);

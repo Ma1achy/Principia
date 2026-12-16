@@ -698,7 +698,7 @@ mod window_links {
         let (mut app, mut h) = fresh();
         // A state off the mock's start, so the link carries what was set, both a SimConfig and a RenderState field.
         app.set_field(SetField {
-            edit: Edit::Sim(SimField::Horizon(Horizon { t: 137.5 })),
+            edit: Edit::Sim(SimField::Horizon(Horizon::at(137.5))),
             no_history: false,
         });
         app.set_field(SetField {
@@ -756,7 +756,7 @@ mod window_links {
         let (mut app, mut h) = fresh();
         // The state's T off the default 50, so a window that does not open on the state's T shows.
         app.set_field(SetField {
-            edit: Edit::Sim(SimField::Horizon(Horizon { t: 120.0 })),
+            edit: Edit::Sim(SimField::Horizon(Horizon::at(120.0))),
             no_history: false,
         });
         settle(&mut h, &mut app);

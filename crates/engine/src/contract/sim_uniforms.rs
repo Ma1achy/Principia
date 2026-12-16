@@ -28,10 +28,10 @@
 //! and `M = 1`, so dispatch refuses any other value of either ([`crate::dispatch::validate`]): a source in another `G`
 //! or total mass is converted at the import boundary. The fields and their sim-key bytes stay.
 //!
-//! **The sync quantum** (Part 2a § "The sync grid is a fixed quantum of physical time"; R-565). `delta_sync`, `Δ_sync`,
-//! the regularised occupants' sync grid, is a constant of the build, the register's `delta_sync`, which the kernel's
-//! marches read (`kernel::regularisation::sync`). It is carried and on the sim key, so a change to it re-integrates, and
-//! dispatch refuses any other value, as it does `g` and `m_total`: the kernel cannot march on another grid.
+//! **The landing grid** (docs/design/principia_one_march.md, "One clock"). `delta_sync`, `Δ_sync`, the one sampling
+//! grid for every pair, is a runtime setting, default the register's `delta_sync`, 1/8, carried from `SimConfig`'s
+//! horizon group and on the sim key, so a change re-integrates. Dispatch holds it to its range
+//! ([`crate::dispatch::validate`]).
 //!
 //! **Benettin's `n_renorm` and `δ₀`** (dd_integrator §3.8) have no value yet: they are REQ-INT-076's calibration, which
 //! the task that needs them proposes. Until then each is `None`, and `Default` gives no number for them.
@@ -67,8 +67,7 @@ pub struct SimUniforms {
     pub tau: f64,
     /// The escape window `|Δn̂|` is taken over, in time units: 0.4, provisional (R-29). The horizon's floor (R-610).
     pub escape_window: f64,
-    /// `Δ_sync`, the regularised occupants' sync quantum, physical time: the register's 1/8, a constant of the build;
-    /// dispatch refuses any other value (R-565).
+    /// `Δ_sync`, the landing grid, physical time: default the register's 1/8.
     pub delta_sync: f64,
     /// `r_close`, the close-encounter counting distance: default 0.01.
     pub r_close: f64,

@@ -22,7 +22,8 @@ use crate::first_slice::{narrow, MarchKey};
 /// `λ_T` at the chart point `uv`: the decode of `chart` under the selection `S`, narrowed once to f32, marched by the
 /// pair `P` on the one loop under `march` with the shadow of `params` as its co-march (its offset fixed by the state,
 /// dd_integrator §3.8), read at the end of the march by `ftle_read`. NaN where the FTLE is invalid: a failed march, no
-/// completed renormalisation, or a regularised pair, whose joint shadow march is not built.
+/// completed renormalisation, or a regularised pair, whose joint shadow march is not built. `ftle_read` reads on the
+/// default landing grid only, so a key on another `Δ_sync` is refused by assertion rather than read on the wrong grid.
 pub fn lambda_at<C, S, P>(
     chart: &C,
     uv: [f64; 2],
@@ -36,6 +37,11 @@ where
     P: Pair,
     f64: From<C::Param>,
 {
+    assert_eq!(
+        march.delta_sync.to_bits(),
+        kernel::regularisation::sync::delta_sync::<f32>().to_bits(),
+        "lambda_at marches on the default landing grid only"
+    );
     let ic = decode_only_with::<C, S>(chart, uv, sim_key, None)?.ic;
     let u = LoopUniforms::defaults(&march.loop_values);
     let s = march_ftle::<P, f32>(&narrow(&ic), &u, march.radius, params, march.stop_on_escape);

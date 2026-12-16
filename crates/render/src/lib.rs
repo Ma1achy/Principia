@@ -79,6 +79,7 @@ pub mod hot_reload;
 pub(crate) mod lex;
 pub mod lines;
 pub mod loops;
+pub mod naga_names;
 pub mod pipeline_cache;
 pub mod present;
 pub mod presets;

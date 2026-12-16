@@ -116,7 +116,7 @@ fn real_stepped_a_side_follows_the_key_through_it() {
     settle(&mut side);
     // The horizon is the sim key's: the job starts.
     side.engine().set_field(SetField {
-        edit: Edit::Sim(SimField::Horizon(Horizon { t: 5.0 })),
+        edit: Edit::Sim(SimField::Horizon(Horizon::at(5.0))),
         no_history: false,
     });
     side.show_span([0.0, 0.0, 1.0, 1.0]);

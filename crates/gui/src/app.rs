@@ -560,11 +560,15 @@ impl<S: EngineSide> App<S> {
     /// Each frame: the horizon `T` followed, and a pan or zoom of the window sent once as navigation (no history).
     fn sync_time_axis(&mut self) {
         let horizon = self.snapshot.sim.horizon.t;
+        let quantum = self.snapshot.sim.horizon.delta_sync;
         let Some(chart) = self.time_axis.as_mut() else {
             return;
         };
         if chart.horizon != horizon && horizon > 0.0 {
             let _ = chart.set_horizon(horizon);
+        }
+        if chart.quantum != quantum {
+            let _ = chart.set_quantum(quantum);
         }
         let spec = chart.spec();
         if self.time_sent.as_ref() != Some(&spec) {
@@ -580,7 +584,11 @@ impl<S: EngineSide> App<S> {
         let sim = &self.snapshot.sim;
         let spec = self.snapshot.render.time_axis.clone();
         self.time_axis = spec.as_ref().and_then(|s| {
-            explore::time_mode::TimeAxis::from_spec(sim.plane.clone(), sim.horizon.t, s).ok()
+            let mut chart =
+                explore::time_mode::TimeAxis::from_spec(sim.plane.clone(), sim.horizon.t, s)
+                    .ok()?;
+            chart.set_quantum(sim.horizon.delta_sync).ok()?;
+            Some(chart)
         });
         if self.time_axis.is_some() {
             self.view.transport.playing = false;

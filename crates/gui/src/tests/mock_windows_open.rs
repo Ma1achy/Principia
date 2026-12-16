@@ -496,9 +496,8 @@ fn mock_windows_open_run_draft_and_its_controls() {
         d.text[run::FIELDS.len()].is_empty(),
         "the ceiling has no default: empty, its hint —"
     );
-    assert!(!d.fast_math, "compute fast-math off by default (R-297)");
     let mut d = run::Draft::default();
-    let horizon = engine::contract::sim_config::Horizon { t: run::T_DEFAULT };
+    let horizon = engine::contract::sim_config::Horizon::at(run::T_DEFAULT);
     let mut edits = Vec::new();
     for (id, check) in [
         (run::AARSETH, run::Regularisation::AarsethZare),
@@ -521,10 +520,6 @@ fn mock_windows_open_run_draft_and_its_controls() {
     assert_eq!(d.quality.mode, crate::windows::quality::Mode::Custom);
     run::activate(run::QUALITY_AUTO, &mut d, &horizon, &mut edits);
     assert_eq!(d.quality.mode, crate::windows::quality::Mode::Auto);
-    run::activate(run::FAST_MATH, &mut d, &horizon, &mut edits);
-    assert!(d.fast_math);
-    run::activate(run::FAST_MATH, &mut d, &horizon, &mut edits);
-    assert!(!d.fast_math);
     run::activate(run::RECOMPUTE, &mut d, &horizon, &mut edits);
     assert_eq!(d.progress, Some(0.0));
     run::activate(run::CANCEL, &mut d, &horizon, &mut edits);
@@ -576,13 +571,6 @@ fn mock_windows_open_run_t_horizon_steps_in_its_range() {
     run::adjust(&adjust(run::RECOMPUTE, StepKind::Bounded, 1.0), &mut d);
     run::adjust(&adjust(run::T_HORIZON, StepKind::Angle, 1.0), &mut d);
     assert_eq!(d.t_horizon, run::T_DEFAULT);
-    assert_eq!(run::dt_macro(65535.0), 1.0);
-    assert_eq!(run::dt_macro(65.535), 1e-3);
-    assert_eq!(run::dt_macro(50.0), 1e-3);
-    assert_eq!(run::dt_macro(131_070.0), 2.0);
-    rejects("dt_macro without its floor", || {
-        assert_eq!(run::dt_macro(1.0), 1.0 / 65535.0)
-    });
 }
 
 // --- Export & share --------------------------------------------------------------------------------------------------
@@ -3169,11 +3157,11 @@ fn mock_windows_open_run_t_horizon_is_the_contracts_horizon() {
     use engine::contract::sim_config::Horizon;
     // The edit: none while the draft is the horizon, one undoable Horizon edit once it differs.
     let mut d = run::Draft::default();
-    d.seed(&Horizon { t: 80.0 });
+    d.seed(&Horizon::at(80.0));
     assert_eq!(d.t_horizon, 80.0);
-    assert_eq!(run::horizon_edit(&d, &Horizon { t: 80.0 }), None);
-    let edit = run::horizon_edit(&d, &Horizon { t: 50.0 }).expect("an edit");
-    assert_eq!(edit.edit, Edit::Sim(SimField::Horizon(Horizon { t: 80.0 })));
+    assert_eq!(run::horizon_edit(&d, &Horizon::at(80.0)), None);
+    let edit = run::horizon_edit(&d, &Horizon::at(50.0)).expect("an edit");
+    assert_eq!(edit.edit, Edit::Sim(SimField::Horizon(Horizon::at(80.0))));
     assert!(!edit.no_history, "undoable (R-69)");
     // On the mock: the window opens on the snapshot's T; the arrows move the draft; Recompute sends it.
     let (mut app, mut h) = fresh();
@@ -4712,7 +4700,7 @@ mod footer_and_windows {
         // quality selector, budget, Recompute and Cancel.
         for name in [
             "T_horizon",
-            "dt_macro",
+            "Δ_sync",
             "N_max",
             "r_sub",
             "gamma_sub",

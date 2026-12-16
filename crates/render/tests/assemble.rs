@@ -39,7 +39,7 @@ use validation::negative_control;
 const ENTRY: &str = r"
 @fragment
 fn t_stain(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<u32> {
-    let rgb = shade_sample(0u, pos.xy, 0.25, vec3<f32>(1.0, 1.0, 1.0), ReadParams(0.001, 1e-6, 2u, 10000u));
+    let rgb = shade_sample(0u, pos.xy, 0.25, vec3<f32>(1.0, 1.0, 1.0), ReadParams(0.001, 1e-6, 2u, 10000u, 0.125));
     return vec4<u32>(bitcast<vec3<u32>>(rgb), 0u);
 }
 ";
@@ -2827,7 +2827,7 @@ mod assemble_graph {
     const ENTRY: &str = r"
     @fragment
     fn qa_entry(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<u32> {
-        let rgb = shade_sample(0u, pos.xy, 0.25, vec3<f32>(1.0, 1.0, 1.0), ReadParams(0.001, 1e-6, 2u, 10000u));
+        let rgb = shade_sample(0u, pos.xy, 0.25, vec3<f32>(1.0, 1.0, 1.0), ReadParams(0.001, 1e-6, 2u, 10000u, 0.125));
         return vec4<u32>(bitcast<vec3<u32>>(rgb), 0u);
     }
     ";

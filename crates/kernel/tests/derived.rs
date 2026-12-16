@@ -28,6 +28,9 @@ use proptest::prelude::*;
 use validation::gpu::GpuHarness;
 use validation::{negative_control, prop};
 
+/// The default landing grid, `Δ_sync` = 1/8, that these records are marched and read on.
+const SYNC_QUANTUM: f32 = 0.125;
+
 /// Lowering Part 3a's canonical quiet NaN and unbound word.
 const QNAN: u32 = 0x7fc0_0000;
 const UNBOUND: [u32; 4] = [0, 0, 0, 0xfe00_0000];
@@ -148,6 +151,7 @@ fn marching(n: u32, ratio: f32) -> Case {
             delta_0: 1e-6,
             n_renorm: 2,
             horizon_steps: 10_000,
+            delta_sync: 0.125,
         },
     }
 }
@@ -1137,7 +1141,7 @@ fn wgsl_reads(gpu: &GpuHarness, cases: &[Case]) -> Vec<Vec<u32>> {
             p.dt_macro.to_bits(),
             p.delta_0.to_bits(),
         ]);
-        args.extend([p.n_renorm, p.horizon_steps, 0, 0]);
+        args.extend([p.n_renorm, p.horizon_steps, p.delta_sync.to_bits(), 0]);
         args.extend(c.masses.map(f32::to_bits));
         args.push(0);
     }
@@ -1625,7 +1629,7 @@ fn wgsl_n(gpu: &GpuHarness, cases: &[Case]) -> Vec<[u32; 3]> {
             p.dt_macro.to_bits(),
             p.delta_0.to_bits(),
         ]);
-        args.extend([p.n_renorm, p.horizon_steps, 0, 0]);
+        args.extend([p.n_renorm, p.horizon_steps, p.delta_sync.to_bits(), 0]);
         args.extend(c.masses.map(f32::to_bits));
         args.push(0);
     }
@@ -1770,6 +1774,7 @@ mod read_side_variants {
                     delta_0: 0.0625,
                     n_renorm: 16,
                     horizon_steps: 1000,
+                    delta_sync: 0.125,
                 },
             }
         }
@@ -2780,6 +2785,7 @@ mod shadow_reads {
         delta_0: 0.0625,
         n_renorm: 16,
         horizon_steps: 1000,
+        delta_sync: 0.125,
     };
 
     /// The two tiers' reads of `s`.

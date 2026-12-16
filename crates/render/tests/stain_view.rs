@@ -50,6 +50,7 @@ const INPUTS: FrameInputs = FrameInputs {
     delta_0: 1e-6,
     n_renorm: 16,
     horizon_steps: 1000,
+    delta_sync: 0.125,
 };
 
 /// Sample `i`'s `(state, detail)`: `state = i mod 8`, every code 0 to 7, the reserved 6 and 7 among them;

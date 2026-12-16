@@ -135,7 +135,7 @@ fn zoom(side: &mut RealSide) {
 
 fn set_horizon(side: &mut RealSide, t: f64) {
     side.engine().set_field(SetField {
-        edit: Edit::Sim(SimField::Horizon(Horizon { t })),
+        edit: Edit::Sim(SimField::Horizon(Horizon::at(t))),
         no_history: false,
     });
 }
@@ -353,7 +353,7 @@ fn a_render_edit_swaps_in_no_picture() {
     );
     rejects("a sim edit", || {
         assert_eq!(
-            shown(Edit::Sim(SimField::Horizon(Horizon { t: 5.0 }))),
+            shown(Edit::Sim(SimField::Horizon(Horizon::at(5.0)))),
             0,
             "a render edit swapped in a picture"
         )
@@ -1563,5 +1563,30 @@ fn the_suvakov_markers_are_drawn_where_the_plane_puts_them_on_the_real_app() {
     let (off, _) = suvakov_marker_pixels(false);
     rejects("the landmarks switched off", || {
         assert!(off >= 40, "no marker with the landmarks off: {off}")
+    });
+}
+
+/// The outcomes-only payload's read side is well defined: its Δ_sync is the default, so `t·τ/Δ_sync` is a number for
+/// every tick, never 0/0 at τ = 0.
+fn check_outcomes_grid(inputs: &engine::contract::stain::view::FrameInputs) {
+    assert_eq!(
+        inputs.delta_sync,
+        engine::time_coordinate::sync_quantum() as f32,
+        "the outcomes-only payload's Δ_sync is not the default"
+    );
+    let x = 1000.0f32 * inputs.dt_macro / inputs.delta_sync;
+    assert!(
+        x.is_finite(),
+        "the outcomes-only read side's t·τ/Δ_sync is {x}"
+    );
+}
+
+#[test]
+fn real_outcomes_only_payload_reads_on_the_default_grid() {
+    check_outcomes_grid(&crate::real::blank().inputs);
+    rejects("a payload whose Δ_sync is 0", || {
+        let mut inputs = crate::real::blank().inputs;
+        inputs.delta_sync = 0.0;
+        check_outcomes_grid(&inputs)
     });
 }

@@ -269,6 +269,7 @@ fn context(n: usize) -> Context {
         ensemble_spread: 0.0,
         out_of_chart: false,
         valid_sample_count: 1,
+        delta_sync: 0.125,
     }
 }
 
@@ -1655,6 +1656,7 @@ mod outcome_view_twin {
             ensemble_spread: 0.0,
             out_of_chart: false,
             valid_sample_count: 1,
+            delta_sync: 0.125,
         }
     }
 
