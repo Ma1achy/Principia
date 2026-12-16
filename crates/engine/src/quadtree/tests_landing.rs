@@ -19,7 +19,7 @@
 
 use std::sync::Arc;
 
-use super::cache::{QuadCache, QuadKey, Source, BUDGET};
+use super::cache::{QuadCache, QuadKey, Source};
 use super::march::{Stepped, Threaded};
 use super::planner::{self, Camera, JobId, Now, QuadSource, Request, Settings, Wanted};
 use super::{playhead_landing, Quad, QuadAddress};
@@ -258,7 +258,7 @@ validation::negative_control!(
     "a cache whose lookup ignores the landing",
     expected = "landing 4 is served landing 3's quad",
     check_landings_cached(QuadCache::faulty(
-        BUDGET,
+        crate::quadtree::cache::BUDGET,
         crate::quadtree::cache::Fault::IgnoreLanding
     ))
 );

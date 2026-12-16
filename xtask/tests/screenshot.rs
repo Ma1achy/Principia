@@ -1363,7 +1363,8 @@ mod surface_forms {
     /// `mock_debug_view`; `mock_f3_fit`; `mock_compass_jacobi` and `mock_compass_shape`, the compass's physical views;
     /// with the Decoder window, `mock_decoder`; and `no_run_fields`, the page with none of the Run window's fields;
     /// `no_display_bar`, the page with none of the Display window's stages; on the real engine, `real_manifold_view`,
-    /// `real_axis_labels`, `real_compass_slice` and `real_compass_tilt`.
+    /// `real_axis_labels`, `real_compass_slice` and `real_compass_tilt`; and the scrub on it, `real_scrub_10` and
+    /// `real_scrub_25`.
     fn check_01_main(cases: &[Case]) {
         let mut names: Vec<&str> = cases.iter().map(|c| c.name.as_str()).collect();
         names.sort_unstable();
@@ -1403,7 +1404,9 @@ mod surface_forms {
                 "real_axis_labels",
                 "real_compass_slice",
                 "real_compass_tilt",
-                "real_manifold_view"
+                "real_manifold_view",
+                "real_scrub_10",
+                "real_scrub_25"
             ],
             "the 01_main cases"
         );

@@ -581,6 +581,10 @@ impl Wanted {
     }
 }
 
+/// What a refinement was chosen for: the anchor count, the quads' `N`, the rectangle covered, the figure's size in
+/// pixels and the landing.
+type RefinedFor = (u64, usize, [f64; 4], [f64; 2], Option<u32>);
+
 /// A scrub's re-integration: from the frame the playhead's landing moves under the same anchor until the frame the
 /// view's quads have all reached it. Its reading is the share of the view's cells drawn at the playhead's landing, by
 /// their own quad or an ancestor's: an ancestor counts, so the refinement at rest stepping to a finer level, whose
@@ -721,7 +725,7 @@ pub struct RealSide {
     /// Levels finer than the screen's the view has been refined by at rest, and what they were chosen for: a pan, a
     /// zoom, a new anchor or another `N` forgets them, so a gesture never waits behind fine quads.
     refine: i32,
-    refined_for: Option<(u64, usize, [f64; 4], [f64; 2], Option<u32>)>,
+    refined_for: Option<RefinedFor>,
     /// The scrub's re-integration and its reading.
     scrub: Scrub,
     /// The anchor count and landing of the picture drawn, and the landing of the last quad delivered for the anchor.
