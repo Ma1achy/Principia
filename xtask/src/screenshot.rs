@@ -183,6 +183,9 @@ pub enum GuiStep {
     /// Scrub Time's playhead to 25.
     #[serde(rename = "scrub_25")]
     Scrub25,
+    /// Scrub Time's playhead to 10 and shoot while it re-integrates there.
+    #[serde(rename = "scrubbing_10")]
+    Scrubbing10,
     /// Click a node on the Stain page's canvas: select it.
     ClickNode,
     /// Set the plane to R-451 B8's `mock_compass_cube_slice` case, the compass in Slice.
@@ -273,6 +276,7 @@ impl GuiStep {
             GuiStep::Space => "space",
             GuiStep::Scrub10 => "scrub_10",
             GuiStep::Scrub25 => "scrub_25",
+            GuiStep::Scrubbing10 => "scrubbing_10",
             GuiStep::ClickNode => "click_node",
             GuiStep::CompassCaseSlice => "compass_case_slice",
             GuiStep::CompassCaseTilt0 => "compass_case_tilt_0",

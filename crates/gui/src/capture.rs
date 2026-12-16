@@ -75,6 +75,9 @@ pub enum Step {
     Space,
     /// Scrub Time's playhead to `t`, one manual edit as the scrubber's: the figure re-integrated there.
     Scrub(u32),
+    /// Scrub Time's playhead to `t` and shoot while the figure re-integrates there: Time reads "refining · N%" and
+    /// the field is not settled, so the shot is not refused for it.
+    Scrubbing(u32),
     /// Click the mock's colour node's title on the Stain page's canvas ([`node_point`]): select it.
     ClickNode,
     /// Set the plane to R-451 B8's case [`CompassCase`] through the contract, and the compass's mode to the case's.
@@ -355,7 +358,7 @@ pub const LOCK_AT: (f32, f32) = (0.35, 0.6);
 
 /// The steps by name: the closed list (RQ-253), with the keyboard's keys (TASK-M6-25), the Manifold view's
 /// (TASK-M6-26), the hover, Alt+1 and Space (TASK-M6-27), and R-451 B8's compass cases (TASK-M6-33).
-pub const STEPS: [(&str, Step); 57] = [
+pub const STEPS: [(&str, Step); 58] = [
     ("f3", Step::F3),
     ("raise_warning", Step::RaiseWarning),
     ("raise_error", Step::RaiseError),
@@ -377,6 +380,7 @@ pub const STEPS: [(&str, Step); 57] = [
     ("space", Step::Space),
     ("scrub_10", Step::Scrub(10)),
     ("scrub_25", Step::Scrub(25)),
+    ("scrubbing_10", Step::Scrubbing(10)),
     ("click_node", Step::ClickNode),
     ("compass_case_slice", Step::Compass(CompassCase::Slice)),
     ("compass_case_tilt_0", Step::Compass(CompassCase::Tilt0)),
@@ -757,7 +761,9 @@ fn play<S: crate::side::EngineSide>(
         Step::Hover => frames.push(vec![Event::PointerMoved(hover_point(layout.field))]),
         Step::Alt1 => frames.extend(key(Key::Num1, Modifiers::ALT)),
         Step::Space => frames.extend(key(Key::Space, Modifiers::NONE)),
-        Step::Scrub(t) => app.set_field(crate::explore::time::playhead_edit(f64::from(*t))),
+        Step::Scrub(t) | Step::Scrubbing(t) => {
+            app.set_field(crate::explore::time::playhead_edit(f64::from(*t)));
+        }
         Step::ClickFooter => frames.extend(click(footer_point(layout.footer))),
         Step::ClickNode => frames.extend(click(node_point(layout, PIXELS_PER_POINT))),
         Step::Compass(case) => {
@@ -905,7 +911,17 @@ pub fn shoot_real(
         for events in frames.drain(..) {
             let _ = headless.frame(&mut app, events);
         }
-        settle_field(&mut app, &mut headless)?;
+        if let Step::Scrubbing(_) = step {
+            // Shot mid-scrub: the frames run until Time reads the re-integration's progress, and no further.
+            for _ in 0..SCRUBBING_FRAMES {
+                if app.side().refining().is_some() {
+                    break;
+                }
+                let _ = headless.frame(&mut app, Vec::new());
+            }
+        } else {
+            settle_field(&mut app, &mut headless)?;
+        }
     }
     if steps.contains(&Step::Listen) {
         let begun = crate::clock::time::Instant::now();
@@ -928,7 +944,10 @@ pub fn shoot_real(
         let _ = headless.frame(&mut app, Vec::new());
     }
     let shot = render_frame_on(canvas, &mut app, &mut headless);
-    finished(app.side().refinement())?;
+    // A shot mid-scrub is of the re-integration under way: unsettled by design.
+    if !matches!(steps.last(), Some(Step::Scrubbing(_))) {
+        finished(app.side().refinement())?;
+    }
     Ok(shot)
 }
 
@@ -993,6 +1012,9 @@ pub fn finished(status: Option<Refinement>) -> Result<(), String> {
 
 /// The most a capture waits for one field.
 const FIELD_WAIT_SECONDS: u64 = 3600;
+
+/// The frames a mid-scrub shot waits at most for Time to read the scrub's progress.
+const SCRUBBING_FRAMES: usize = 600;
 
 /// The Measure screen: the window open, a square dragged over the middle of the figure, the count run to its end.
 fn measure_region(app: &mut crate::app::App<crate::side::RealSide>, headless: &mut Headless) {

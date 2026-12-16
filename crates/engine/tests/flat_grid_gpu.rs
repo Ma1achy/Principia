@@ -2073,6 +2073,17 @@ mod quad_source {
 
     /// The GPU's quad source on the harness's device, its slots read back in mirrored order where `mirrored`.
     fn gpu(mirrored: bool) -> Threaded {
+        gpu_with(|run| {
+            if mirrored {
+                faulty(run)
+            } else {
+                SurveyField::new(run)
+            }
+        })
+    }
+
+    /// The GPU's quad source on the harness's device, its field `field` makes of the device's march.
+    fn gpu_with(field: impl FnOnce(OnGpu) -> SurveyField<OnGpu>) -> Threaded {
         let modules = Modules::read(&spirv()).unwrap_or_else(|e| panic!("{e}"));
         let h = harness();
         let run = OnGpu::new(
@@ -2083,12 +2094,7 @@ mod quad_source {
             FastMath::default(),
         )
         .unwrap_or_else(|e| panic!("{e}"));
-        let field = if mirrored {
-            faulty(run)
-        } else {
-            SurveyField::new(run)
-        };
-        gpu_source(field, identity(&modules))
+        gpu_source(field(run), identity(&modules))
     }
 
     #[cfg(feature = "controls")]
@@ -2119,7 +2125,8 @@ mod quad_source {
         }
     }
 
-    fn request(source: &dyn QuadSource) -> Request {
+    /// The root quad's request with its records at `landing`.
+    fn request_at(source: &dyn QuadSource, landing: Option<u32>) -> Request {
         let anchor = anchor();
         let quad = Quad {
             address: QuadAddress {
@@ -2132,12 +2139,16 @@ mod quad_source {
         Request {
             quad,
             sim: quad.sim(&anchor),
-            key: QuadKey::from(&anchor, &quad, Source::Real(source.device())),
+            key: QuadKey::from(&anchor, &quad, Source::Real(source.device())).at_landing(landing),
         }
     }
 
     fn deliver(source: &mut dyn QuadSource) -> (Stored, Request) {
-        let request = request(source);
+        deliver_at(source, None)
+    }
+
+    fn deliver_at(source: &mut dyn QuadSource, landing: Option<u32>) -> (Stored, Request) {
+        let request = request_at(source, landing);
         let job = source.submit(&request);
         let end = Instant::now() + WAIT;
         loop {
@@ -2265,6 +2276,79 @@ mod quad_source {
         expected = "a sample changed class away from any basin edge",
         {
             check(true);
+        }
+    );
+
+    /// The landing the quads are asked at: `t = 2` of the horizon 4, `Δ_sync = 1/8`.
+    const LANDING: u32 = 16;
+
+    /// Pass criteria, written before the run: the root quad asked at landing 16 of the GPU's source is delivered with
+    /// the CPU's read-side values at that landing (its `horizon_steps`), one outcome and one record a sample, and the
+    /// same agreement in class as at the horizon: no sample changes class away from a basin edge, and at most
+    /// `GROSS_MISMATCH` of them change at all. Control: the GPU's field marching every quad to the horizon delivers the
+    /// horizon's read-side values under the landing's key.
+    fn check_landing(field: impl FnOnce(OnGpu) -> SurveyField<OnGpu>) {
+        let mut cpu = Threaded::with_workers(std::sync::Arc::new(Cpu), 2);
+        let mut on_gpu = gpu_with(field);
+        let (c, to_cpu) = deliver_at(&mut cpu, Some(LANDING));
+        let (g, _) = deliver_at(&mut on_gpu, Some(LANDING));
+        let own = Cpu
+            .stored_at(
+                &to_cpu.sim,
+                [N, N],
+                0,
+                Some(LANDING),
+                &engine::field::Cancel::new(),
+            )
+            .expect("the CPU's quad at the landing")
+            .expect("a march nothing cancelled");
+        assert_eq!(
+            c.read, own.read,
+            "the CPU's source is not the CPU's quad at the landing"
+        );
+        assert_eq!(
+            g.read, c.read,
+            "the GPU's quad is not at the landing asked for"
+        );
+        assert_eq!(
+            (g.field.outcomes.len(), g.records.len()),
+            (N * N, N * N),
+            "the GPU's quad is not one outcome and one record a sample"
+        );
+        let a = agreement(&c, &g);
+        println!(
+            "quad source gpu at landing {LANDING}: {} samples, {} differ in class: {} explained by a basin edge, {} \
+             unexplained; CPU classes {:?}; GPU classes {:?}",
+            a.samples,
+            a.differing,
+            a.explained,
+            a.unexplained.len(),
+            c.field.histogram(),
+            g.field.histogram()
+        );
+        assert!(
+            a.unexplained.is_empty(),
+            "a sample changed class away from any basin edge"
+        );
+        assert!(
+            a.differing as f64 <= GROSS_MISMATCH * a.samples as f64,
+            "more samples changed class than the line allows"
+        );
+    }
+
+    #[test]
+    fn a_gpu_quad_at_a_landing_agrees_with_the_cpus() {
+        check_landing(SurveyField::new);
+    }
+
+    validation::negative_control!(
+        a_gpu_quad_at_a_landing_agrees_with_the_cpus,
+        "the GPU's field marching every quad to the horizon",
+        expected = "the GPU's quad is not at the landing asked for",
+        {
+            check_landing(|run| {
+                SurveyField::faulty(run, engine::quadtree::gpu::Fault::IgnoreLanding)
+            });
         }
     );
 }

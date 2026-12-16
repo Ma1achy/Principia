@@ -621,7 +621,7 @@ fn check_keyboard_steps(names: &[(&str, screenshot::GuiStep)]) {
     }
 }
 
-const KEYBOARD_STEPS: [(&str, screenshot::GuiStep); 26] = [
+const KEYBOARD_STEPS: [(&str, screenshot::GuiStep); 27] = [
     ("f3", screenshot::GuiStep::F3),
     ("raise_warning", screenshot::GuiStep::RaiseWarning),
     ("raise_error", screenshot::GuiStep::RaiseError),
@@ -643,6 +643,7 @@ const KEYBOARD_STEPS: [(&str, screenshot::GuiStep); 26] = [
     ("space", screenshot::GuiStep::Space),
     ("scrub_10", screenshot::GuiStep::Scrub10),
     ("scrub_25", screenshot::GuiStep::Scrub25),
+    ("scrubbing_10", screenshot::GuiStep::Scrubbing10),
     ("click_node", screenshot::GuiStep::ClickNode),
     ("compass_case_slice", screenshot::GuiStep::CompassCaseSlice),
     ("compass_case_tilt_0", screenshot::GuiStep::CompassCaseTilt0),
@@ -1363,8 +1364,8 @@ mod surface_forms {
     /// `mock_debug_view`; `mock_f3_fit`; `mock_compass_jacobi` and `mock_compass_shape`, the compass's physical views;
     /// with the Decoder window, `mock_decoder`; and `no_run_fields`, the page with none of the Run window's fields;
     /// `no_display_bar`, the page with none of the Display window's stages; on the real engine, `real_manifold_view`,
-    /// `real_axis_labels`, `real_compass_slice` and `real_compass_tilt`; and the scrub on it, `real_scrub_10` and
-    /// `real_scrub_25`.
+    /// `real_axis_labels`, `real_compass_slice` and `real_compass_tilt`; and the scrub on it, `real_scrub_10`,
+    /// `real_scrub_25` and, shot mid-scrub, `real_scrubbing_10`.
     fn check_01_main(cases: &[Case]) {
         let mut names: Vec<&str> = cases.iter().map(|c| c.name.as_str()).collect();
         names.sort_unstable();
@@ -1406,7 +1407,8 @@ mod surface_forms {
                 "real_compass_tilt",
                 "real_manifold_view",
                 "real_scrub_10",
-                "real_scrub_25"
+                "real_scrub_25",
+                "real_scrubbing_10"
             ],
             "the 01_main cases"
         );

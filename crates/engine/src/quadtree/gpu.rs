@@ -181,6 +181,8 @@ pub enum Fault {
     Reversed,
     /// Every copy marched at the centres: copy 0 served under copy `k`'s key.
     IgnoreCopy,
+    /// Every quad marched to the horizon: the horizon's records served under a landing's key.
+    IgnoreLanding,
 }
 
 /// The survey's quads as a field ([the module](self)): the CPU field's decode and bookkeeping, `run`'s march.
@@ -223,6 +225,14 @@ impl<R: SurveyRun> SurveyField<R> {
             return 0;
         }
         copy
+    }
+
+    fn marched_landing(&self, landing: Option<u32>) -> Option<u32> {
+        #[cfg(feature = "controls")]
+        if self.fault == Some(Fault::IgnoreLanding) {
+            return None;
+        }
+        landing
     }
 }
 
@@ -282,7 +292,7 @@ impl<R: SurveyRun> FieldBackend for SurveyField<R> {
         check_survey(sim)?;
         let marcher = Marcher::new(sim, size, true)?
             .at_copy(self.marched_copy(copy))
-            .at_landing(landing)?;
+            .at_landing(self.marched_landing(landing))?;
         let key = uniforms_for(sim)?;
         let n = marcher.len();
         let pool = crate::pool::shared().map_err(|e| FieldError::Pool(e.0))?;

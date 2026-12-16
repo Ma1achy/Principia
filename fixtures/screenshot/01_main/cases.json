@@ -173,6 +173,11 @@
       "artboard": "docs/gui/design/01_main.png"
     },
     {
+      "name": "real_scrubbing_10",
+      "surface": { "kind": "gui", "screen": "01_main", "engine": "real", "steps": ["scrubbing_10"] },
+      "artboard": "docs/gui/design/01_main.png"
+    },
+    {
       "name": "real_compass_slice",
       "surface": { "kind": "gui", "screen": "01_main", "engine": "real", "steps": ["tab", "tab", "enter", "arrow_down", "arrow_down", "enter", "arrow_down", "arrow_down", "arrow_down", "arrow_down", "arrow_down", "enter", "shift_arrow_up", "tab", "tab", "tab", "enter", "arrow_right", "enter", "arrow_right", "enter"] },
       "artboard": "docs/gui/design/01_main.png"
