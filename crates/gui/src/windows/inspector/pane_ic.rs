@@ -196,13 +196,18 @@ fn similarity(from: [[f64; 2]; 3], to: [[f64; 2]; 3]) -> ([f64; 2], [f64; 2]) {
 /// Where the orbit's bodies are at the playhead's point `i`, in `ic`'s gauge: the sample's paths carried by
 /// [`similarity`]. `None` for a body whose path has no point `i`, or an orbit that is not three paths.
 pub fn ghosts(ic: &PlainIc, sample: &Sample, i: usize) -> [Option<[f64; 2]>; 3] {
-    let starts: Option<Vec<[f64; 2]>> = sample.bodies.iter().map(|b| b.first().copied()).collect();
+    ghosts_of(ic, &sample.bodies, i)
+}
+
+/// [`ghosts`] of the three paths `bodies`, body `k`'s at index `k`.
+pub fn ghosts_of(ic: &PlainIc, bodies: &[Vec<[f64; 2]>; 3], i: usize) -> [Option<[f64; 2]>; 3] {
+    let starts: Option<Vec<[f64; 2]>> = bodies.iter().map(|b| b.first().copied()).collect();
     let Some(starts) = starts.and_then(|s| <[[f64; 2]; 3]>::try_from(s).ok()) else {
         return [None; 3];
     };
     let (a, b) = similarity(starts, ic.r);
     std::array::from_fn(|k| {
-        sample.bodies[k].get(i).map(|p| {
+        bodies[k].get(i).map(|p| {
             [
                 a[0] * p[0] - a[1] * p[1] + b[0],
                 a[0] * p[1] + a[1] * p[0] + b[1],

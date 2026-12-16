@@ -251,7 +251,7 @@ fn constructor_sphere_reach_holds_the_gauge() {
     };
     let (mut kept, mut edits) = Default::default();
     for id in ["in_scale", "in_rotate", "in_boost"] {
-        inspector::activate(id, &mut s, &mut kept, &mut edits);
+        inspector::activate(id, &mut s, &mut 0.0, &mut kept, &mut edits);
     }
     let before = s.ic.unwrap();
     let after = reshape(&before, n_at(3.5, 2.1), &s.constructor.frame).unwrap();
@@ -335,7 +335,7 @@ fn constructor_sphere_reach_press() {
     let rect = pane_2(&app);
     let map = SphereMap::viewed(rect, app.windows.inspector.constructor.view);
     let at = map.at(&point(&ic));
-    let orbit = app.windows.inspector.sample.clone();
+    let orbit = app.windows.inspector.orbit.clone();
     drag(
         &mut h,
         &mut app,
@@ -345,7 +345,7 @@ fn constructor_sphere_reach_press() {
     let near = app.windows.inspector.ic.unwrap();
     check_near(target, &near);
     assert_ne!(
-        app.windows.inspector.sample, orbit,
+        app.windows.inspector.orbit, orbit,
         "the engine did not integrate the dragged IC"
     );
 
@@ -496,7 +496,7 @@ fn constructor_sphere_reach_frame() {
     };
     let (mut kept, mut edits) = Default::default();
     s.constructor.frame.observe(&s.ic.unwrap());
-    inspector::activate("in_rotate", &mut s, &mut kept, &mut edits);
+    inspector::activate("in_rotate", &mut s, &mut 0.0, &mut kept, &mut edits);
     let rotated = s.ic.unwrap();
     let angle = rho_angle(&rotated).unwrap();
     s.constructor.frame.observe(&rotated);
@@ -531,7 +531,7 @@ fn press(id: &str, ic: &PlainIc, c: Constructor) -> (PlainIc, Constructor) {
         ..State::default()
     };
     let (mut kept, mut edits) = Default::default();
-    inspector::activate(id, &mut s, &mut kept, &mut edits);
+    inspector::activate(id, &mut s, &mut 0.0, &mut kept, &mut edits);
     (s.ic.unwrap(), s.constructor)
 }
 

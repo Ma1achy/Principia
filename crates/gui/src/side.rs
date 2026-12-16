@@ -20,6 +20,8 @@ use engine::contract::snapshot::Snapshot;
 use engine::contract::store::StateStore;
 use engine::field::Field;
 use engine::hover::HoverKey;
+use engine::inspector::ic_edit::PlainIc;
+use engine::inspector::readouts::Orbit;
 use engine::quadtree::cache::{QuadCache, QuadKey, Source as KeySource};
 use engine::quadtree::device::Device;
 use engine::quadtree::draw;
@@ -203,6 +205,20 @@ pub trait EngineSide {
     /// under the sim key as it stands and read at the playhead, as the hover's sample is: what the Trajectory panel's
     /// pin re-integrates (R-453 D1, D5). `None` when the engine side has none.
     fn compute_ic(&mut self, ic: &Latent, at: [f64; 2]) -> Option<Sample>;
+
+    /// The Inspector's `computeIC` (render_gui_spec §G8; trajectory_viewing §1): the picked IC at the latent point `z`,
+    /// marched under `sim` at f64 on the CPU with its path. `None` where the sim key or the decode is refused.
+    fn inspect_ic(&mut self, sim: &SimConfig, z: &Latent) -> Option<Orbit> {
+        engine::inspector::readouts::compute_ic(sim, z).ok()
+    }
+
+    /// The Inspector's `computeICState`: the IC pane 1 built, in any frame and at any scale, its masses as ratios and
+    /// its momenta `mᵢvᵢ`, taken to its canonical state and marched under `sim` at f64 on the CPU with its path. `None`
+    /// where it has no such state or the sim key is refused.
+    fn inspect_state(&mut self, sim: &SimConfig, ic: &PlainIc) -> Option<Orbit> {
+        let as_built = engine::inspector::readouts::as_built(ic)?;
+        engine::inspector::readouts::compute_ic_state(sim, &as_built).ok()
+    }
 }
 
 /// The hover trace as the figure draws it.

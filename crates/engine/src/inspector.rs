@@ -23,6 +23,7 @@
 pub mod canonical;
 pub mod constructor;
 pub mod ic_edit;
+pub mod readouts;
 pub mod sonify;
 
 use kernel::chart::ChartDecode;
@@ -217,6 +218,40 @@ impl<C> Inspector<C> {
             reference,
         })
     }
+}
+
+/// The Precision ring's march of `ic`, tagged `degenerate` or not, under `sim_key`'s horizon by the occupant `A`, with
+/// its path and no reference: `(SimState, dt_macro, times, path)`, the `SimState` [`integrate_ic`]'s bit for bit. The
+/// Inspector window's orbit ([`readouts::Orbit`]) is read off it.
+pub fn marched<A: Pair>(
+    ic: &Ic<f64>,
+    degenerate: Option<Degenerate>,
+    sim_key: &SimConfig,
+) -> Result<Marched, ComputeError> {
+    let key = march_key(sim_key)?;
+    let (sim_state, times, path) = march::<A>(ic, degenerate, &key);
+    Ok(Marched {
+        ic: *ic,
+        sim_state,
+        dt_macro: key.loop_values.dt_macro,
+        times,
+        path,
+    })
+}
+
+/// One IC marched with its path ([`marched`]): an [`Inspection`] without its decode and its reference.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Marched {
+    /// The IC marched, `(m, r, p)`.
+    pub ic: Ic<f64>,
+    /// The `SimState` the march ended in.
+    pub sim_state: SimState64,
+    /// The tick `τ` the event times are stored in.
+    pub dt_macro: f64,
+    /// The physical time of each state of the path.
+    pub times: Vec<f64>,
+    /// The kernel's state at each of `times`, the IC first.
+    pub path: Vec<State<f64>>,
 }
 
 /// The Precision ring's march of `ic` with its path: [`integrate_ic`]'s `SimState`, from the same loop with the

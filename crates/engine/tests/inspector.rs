@@ -2108,3 +2108,557 @@ negative_control!(
     expected = "was decoded from the latent chart",
     check_run_refuses_other_charts(engine::contract::sim_config::ChartId::Latent)
 );
+
+// ── The readouts ─────────────────────────────────────────────────────────────────────────────────────────────────
+
+mod readouts {
+    // The Inspector's readouts (`engine::inspector::readouts`): the canonicalisation's conditioning number, the readouts'
+    // invariance under the four handles, and the orbit's march through `computeIC` and `computeICState`.
+    //
+    // Criteria, written before the runs:
+    //
+    // - `conditioning_rises_at_both_sites`: with the third body held, `κ_C` rises strictly as `|ρ| = 10⁻ᵏ`, `k = 1 … 8`,
+    //   and `κ_C(10⁻⁸) / κ_C(10⁻²) ≥ 10⁵` (`1/|ρ|` scaling gives 10⁶); the same for the whole IC scaled by `10⁻ᵏ`.
+    // - `conditioning_blowup`: over 500 random interior ICs `κ_C` is finite and under the flag. At the exact pole `λ̃ = 0`, `κ_C` is finite and under the flag;
+    //   at `ρ = 0` it is `+∞` and flagged. At both poles encode's `z` is finite and `lookup_clamped` is set.
+    // - `readout_invariance`: on random interior ICs, translate-, boost-, rotate- and scale-all leave every class readout
+    //   within `10⁻⁹·max(1, |value|)`, and translate-, boost- and rotate-all leave `κ_C` within `10⁻⁹` relative; the gauge
+    //   error is at most `10⁻¹²`.
+    // - `d_min_names_the_closest_pair`: over random ICs, where one pair's least separation along the path is 20 % below
+    //   the next, the scalar readout's `d_min` pair is that pair, and `d_min` is at most that separation (+10⁻³).
+    // - `orbit_is_compute_ic`: the orbit's `SimState` is `precision::compute_ic`'s (latent chart centred on `z`, at its
+    //   centre) and `precision::compute_built`'s, bit for bit, and its path starts at the IC.
+    // - `closest_keeps_a_nan`: with one separation a NaN, the cursor's least separation past it is a NaN, and before it
+    //   finite.
+
+    use kernel::chart::Latent as LatentChart;
+    use kernel::generated::links::Defaults;
+    use kernel::occupant::rk4::Rk4;
+    use kernel::regularisation::{Composed, NoRegularisation};
+    use proptest::prelude::*;
+
+    use engine::contract::sim_config::{
+        Horizon, Integrator, Regularisation, SimConfig, Stepper, Window,
+    };
+    use engine::first_slice::Quad;
+    use engine::inspector::ic_edit::{PlainIc, SplitMix};
+    use engine::inspector::readouts::{
+        as_built, class, compute_ic, compute_ic_state, conditioning, conditioning_flag, gauge,
+        gauge_error, Class, Gauge,
+    };
+    use engine::precision::{compute_built, compute_ic as precision_compute_ic};
+    use validation::negative_control;
+
+    /// A generic IC: unequal masses, a scalene triangle, some motion and a net momentum.
+    fn generic() -> PlainIc {
+        PlainIc {
+            m: [1.0, 1.3, 0.8],
+            r: [[-0.5, 0.1], [0.5, -0.05], [0.1, 0.7]],
+            v: [[0.1, 0.3], [-0.2, 0.05], [0.15, -0.25]],
+        }
+    }
+
+    /// `generic` with body 2 at `|ρ| = d` from body 1, along a fixed direction.
+    fn with_rho(d: f64) -> PlainIc {
+        let mut ic = generic();
+        ic.r[1] = [ic.r[0][0] + 0.6 * d, ic.r[0][1] + 0.8 * d];
+        ic
+    }
+
+    /// `generic` scaled by `s` about its centre of mass.
+    fn scaled(s: f64) -> PlainIc {
+        let mut ic = generic();
+        let c = ic.centre();
+        ic.scale(s, c);
+        ic
+    }
+
+    /// Encode's `z` and `lookup_clamped` at `ic`.
+    fn encoded(ic: &PlainIc) -> ([f64; 8], bool) {
+        let x = ic.com_frame().unwrap();
+        let e = kernel::encode::encode::<Defaults, f64>(&x);
+        (e.z.z, e.blocks.clamped != 0 || e.canonical.clamped)
+    }
+
+    fn check_rises(name: &str, kappa: &dyn Fn(&PlainIc) -> f64, ics: impl Fn(f64) -> PlainIc) {
+        let values: Vec<f64> = (1..=8).map(|k| kappa(&ics(10f64.powi(-k)))).collect();
+        eprintln!("{name}: κ_C at 10⁻¹ … 10⁻⁸: {values:?}");
+        for w in values.windows(2) {
+            assert!(w[1] > w[0], "{name}: κ_C does not rise: {values:?}");
+        }
+        let ratio = values[7] / values[1];
+        assert!(
+            ratio >= 1e5,
+            "{name}: κ_C rises only by {ratio:.3e} from 10⁻² to 10⁻⁸"
+        );
+    }
+
+    fn check_blowup(kappa: &dyn Fn(&PlainIc) -> f64) {
+        let mut rng = SplitMix(7);
+        let worst = (0..500)
+            .map(|_| kappa(&PlainIc::random(&mut rng)))
+            .fold(0.0, f64::max);
+        eprintln!("500 random ICs: largest κ_C {worst:.3e}");
+        assert!(
+            worst.is_finite() && worst < conditioning_flag(),
+            "κ_C is not finite and under the flag elsewhere: {worst:e}"
+        );
+        // λ̃ = 0: body 3 at the centre of mass of bodies 1 and 2.
+        let mut lambda_pole = generic();
+        let m01 = lambda_pole.m[0] + lambda_pole.m[1];
+        lambda_pole.r[2] = [0, 1].map(|c| {
+            (lambda_pole.m[0] * lambda_pole.r[0][c] + lambda_pole.m[1] * lambda_pole.r[1][c]) / m01
+        });
+        let k = kappa(&lambda_pole);
+        eprintln!("λ̃ = 0: κ_C {k:.3e}");
+        assert!(
+            k.is_finite() && k < conditioning_flag(),
+            "κ_C is not finite at the pole λ̃ = 0: {k:e}"
+        );
+        // ρ = 0: bodies 1 and 2 on one point.
+        let rho_pole = with_rho(0.0);
+        let k = kappa(&rho_pole);
+        eprintln!("ρ = 0: κ_C {k:e}");
+        assert!(
+            k.is_nan() || k >= conditioning_flag(),
+            "κ_C is not flagged at ρ = 0: {k:e}"
+        );
+        for (name, ic) in [("λ̃ = 0", lambda_pole), ("ρ = 0", rho_pole)] {
+            let (z, clamped) = encoded(&ic);
+            eprintln!("{name}: z {z:.3?}, clamped {clamped}");
+            assert!(
+                z.iter().all(|x| x.is_finite()) && clamped,
+                "{name}: z is not finite and SAT-flagged"
+            );
+        }
+    }
+
+    #[test]
+    fn conditioning_blowup() {
+        check_blowup(&conditioning);
+    }
+
+    /// `κ` rises at both sites, `ρ → 0` and `R → 0`.
+    fn check_both_rise(kappa: &dyn Fn(&PlainIc) -> f64) {
+        check_rises("ρ → 0", kappa, with_rho);
+        check_rises("R → 0", kappa, scaled);
+    }
+
+    #[test]
+    fn conditioning_rises_at_both_sites() {
+        check_both_rise(&conditioning);
+    }
+
+    negative_control!(
+    conditioning_blowup,
+    "encode's κ (inverse_encode_contract Part 4) in κ_C's place: a difference at a fixed step, finite and unflagged at ρ = 0",
+    expected = "κ_C is not flagged at ρ = 0",
+    check_blowup(&|ic: &PlainIc| kernel::encode::ingest::kappa::<Defaults, f64>(
+        &ic.com_frame().unwrap()
+    ))
+);
+
+    negative_control!(
+        conditioning_rises_at_both_sites,
+        "a finite κ_C capped at 10³: it stops rising",
+        expected = "κ_C does not rise",
+        check_both_rise(&|ic: &PlainIc| {
+            let k = conditioning(ic);
+            if k.is_finite() {
+                k.min(1e3)
+            } else {
+                k
+            }
+        })
+    );
+
+    // ── The four handles ─────────────────────────────────────────────────────────────────────────────────────────────
+
+    /// A random interior IC, as `PlainIc::random` draws one.
+    fn interior() -> impl Strategy<Value = PlainIc> {
+        let pair = || (-0.9f64..0.9, -0.9f64..0.9).prop_map(|(x, y)| [x, y]);
+        let vel = || (-0.6f64..0.6, -0.6f64..0.6).prop_map(|(x, y)| [x, y]);
+        (
+            [0.4f64..1.8, 0.4f64..1.8, 0.4f64..1.8],
+            [pair(), pair(), pair()],
+            [vel(), vel(), vel()],
+        )
+            .prop_map(|(m, r, v)| PlainIc { m, r, v })
+            .prop_filter("two bodies within 0.05", |ic| {
+                (0..3).all(|j| (j + 1..3).all(|k| ic.distance(j, k) > 0.05))
+            })
+    }
+
+    /// The handles: translate by `t`, boost by `b`, turn by `a` and scale by `s`, each about the centre of mass.
+    #[derive(Clone, Copy, Debug)]
+    struct Handles {
+        t: [f64; 2],
+        b: [f64; 2],
+        a: f64,
+        s: f64,
+    }
+
+    fn handles() -> impl Strategy<Value = Handles> {
+        (
+            (-3.0f64..3.0, -3.0f64..3.0),
+            (-2.0f64..2.0, -2.0f64..2.0),
+            -3.1f64..3.1,
+            -3.0f64..3.0,
+        )
+            .prop_map(|(t, b, a, s)| Handles {
+                t: [t.0, t.1],
+                b: [b.0, b.1],
+                a,
+                s: 10f64.powf(s),
+            })
+    }
+
+    /// Every number of a class readout, named.
+    fn numbers(c: &Class) -> Vec<(&'static str, f64)> {
+        let mut out: Vec<(&'static str, f64)> = c.z.iter().map(|z| ("z", *z)).collect();
+        out.extend([
+            ("α", c.alpha),
+            ("β", c.beta),
+            ("E", c.energy),
+            ("L_z", c.l_z),
+        ]);
+        out.extend([("I", c.inertia)]);
+        for k in 0..3 {
+            out.extend([
+                ("mass", c.masses[k]),
+                ("separation", c.separations[k]),
+                ("distance from CoM", c.com_distance[k]),
+                ("angle", c.angles[k]),
+                ("|p|", c.momenta[k]),
+            ]);
+        }
+        for j in c.jacobi {
+            out.extend([("Jacobi momentum", j[0]), ("Jacobi momentum", j[1])]);
+        }
+        out
+    }
+
+    fn close(a: f64, b: f64, rel: f64) -> bool {
+        (a - b).abs() <= rel * a.abs().max(1.0)
+    }
+
+    fn check_invariance(
+        ic: PlainIc,
+        h: Handles,
+        readouts: &dyn Fn(&PlainIc) -> Option<Class>,
+    ) -> Result<(), TestCaseError> {
+        let base = readouts(&ic).unwrap();
+        let c = ic.centre();
+        let moves: [(&str, PlainIc); 4] = [
+            ("translate", {
+                let mut x = ic;
+                x.translate(h.t);
+                x
+            }),
+            ("boost", {
+                let mut x = ic;
+                x.boost(h.b);
+                x
+            }),
+            ("rotate", {
+                let mut x = ic;
+                x.rotate(h.a, c);
+                x
+            }),
+            ("scale", {
+                let mut x = ic;
+                x.scale(h.s, c);
+                x
+            }),
+        ];
+        for (name, moved) in moves {
+            let got = readouts(&moved).unwrap();
+            for ((what, a), (_, b)) in numbers(&base).into_iter().zip(numbers(&got)) {
+                prop_assert!(
+                    close(a, b, 1e-9),
+                    "{name}-all moves the readout {what}: {a:e} → {b:e}"
+                );
+            }
+        }
+        let err = gauge_error(&ic).unwrap();
+        prop_assert!(err <= 1e-12, "the gauge error is {err:e}");
+        Ok(())
+    }
+
+    #[test]
+    fn readout_invariance() {
+        validation::prop::run(&(interior(), handles()), |(ic, h)| {
+            check_invariance(ic, h, &class)
+        });
+    }
+
+    /// The class readouts read off the IC as built, not its representative: scale-all moves `E` there.
+    #[cfg(feature = "controls")]
+    fn as_built_readouts(ic: &PlainIc) -> Option<Class> {
+        let mut c = class(ic)?;
+        c.energy = ic.energy() / ic.total_mass().powi(2);
+        Some(c)
+    }
+
+    negative_control!(
+        readout_invariance,
+        "E read off the IC as built: scale-all moves it",
+        expected = "scale-all moves the readout E",
+        validation::prop::run(&(interior(), handles()), |(ic, h)| {
+            check_invariance(ic, h, &as_built_readouts)
+        })
+    );
+
+    /// `κ_C` holds under translate-all, boost-all and rotate-all. Scale-all can move it: Part 4's extents are
+    /// floored at 1.
+    fn check_kappa_invariance(
+        ic: PlainIc,
+        h: Handles,
+        kappa_of: &dyn Fn(&PlainIc) -> f64,
+    ) -> Result<(), TestCaseError> {
+        let kappa = kappa_of(&ic);
+        let c = ic.centre();
+        let (mut t, mut b, mut r) = (ic, ic, ic);
+        t.translate(h.t);
+        b.boost(h.b);
+        r.rotate(h.a, c);
+        for (name, moved) in [("translate", t), ("boost", b), ("rotate", r)] {
+            let k = kappa_of(&moved);
+            prop_assert!(
+                (k - kappa).abs() <= 1e-9 * kappa,
+                "{name}-all moves κ_C: {kappa:e} → {k:e}"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn conditioning_invariance() {
+        validation::prop::run(&(interior(), handles()), |(ic, h)| {
+            check_kappa_invariance(ic, h, &conditioning)
+        });
+    }
+
+    negative_control!(
+        conditioning_invariance,
+        "κ_C with the mass columns, which carry the absolute positions and the total momentum",
+        expected = "moves κ_C",
+        validation::prop::run(&(interior(), handles()), |(ic, h)| {
+            check_kappa_invariance(ic, h, &|ic: &PlainIc| {
+                as_built(ic).map_or(f64::INFINITY, |x| {
+                    engine::inspector::readouts::conditioning_with_masses(&x)
+                })
+            })
+        })
+    );
+
+    fn check_gauge_moves(gauge_of: &dyn Fn(&PlainIc) -> Option<Gauge>) {
+        let ic = generic();
+        let g = gauge_of(&ic).unwrap();
+        let mut boosted = ic;
+        boosted.boost([0.3, 0.0]);
+        let mut big = ic;
+        big.scale(4.0, ic.centre());
+        let (gb, gs) = (gauge_of(&boosted).unwrap(), gauge_of(&big).unwrap());
+        assert!(
+            (gb.v_com[0] - g.v_com[0] - 0.3).abs() < 1e-12,
+            "v_com does not move with boost-all"
+        );
+        assert!(
+            (gs.size / g.size - 4.0).abs() < 1e-12,
+            "the size does not move with scale-all"
+        );
+        assert!(!g.flagged(), "a generic IC is flagged: κ_C {:e}", g.kappa);
+    }
+
+    #[test]
+    fn gauge_readouts_move_with_their_handle() {
+        check_gauge_moves(&gauge);
+    }
+
+    negative_control!(
+        gauge_readouts_move_with_their_handle,
+        "the gauge readouts read off the representative, where the gauge is already removed",
+        expected = "v_com does not move with boost-all",
+        check_gauge_moves(&|ic: &PlainIc| {
+            let rep = engine::inspector::canonical::canonical(ic)?.ic;
+            gauge(&rep)
+        })
+    );
+
+    // ── The march ────────────────────────────────────────────────────────────────────────────────────────────────────
+
+    /// A sim key at a short horizon under RK4 with no regulariser, the pair the bit-for-bit checks name by type.
+    fn key() -> SimConfig {
+        let quad = Quad {
+            chart: LatentChart::<f32> {
+                z0: [0.0; 8],
+                q1: [0.0; 8],
+                q2: [0.0; 8],
+            },
+            window: Window::SQUARE,
+            size: [1, 1],
+        };
+        SimConfig {
+            horizon: Horizon { t: 2.0 },
+            integrator: Integrator {
+                regularisation: Regularisation::None,
+                stepper: Stepper::Rk4,
+            },
+            ..quad.sim_key()
+        }
+    }
+
+    type A = Composed<Rk4, NoRegularisation>;
+
+    fn check_orbit(z: [f64; 8], ic: &PlainIc, key_of_reference: &SimConfig) {
+        let k = key();
+        let orbit = compute_ic(&k, &z).unwrap();
+        let chart = LatentChart::<f64> {
+            z0: z,
+            q1: [0.0; 8],
+            q2: [0.0; 8],
+        };
+        let direct =
+            precision_compute_ic::<_, Defaults, A>(&chart, [0.5, 0.5], key_of_reference).unwrap();
+        assert_eq!(
+            format!("{:?}", orbit.sim_state),
+            format!("{direct:?}"),
+            "the orbit's SimState is not computeIC's"
+        );
+        assert_eq!(
+            orbit.bodies[0][0], orbit.ic.r[0],
+            "the path does not start at the IC"
+        );
+        let x = as_built(ic).unwrap();
+        let built = compute_ic_state(&k, &x).unwrap();
+        let direct = compute_built::<A>(&x, key_of_reference).unwrap();
+        assert_eq!(
+            format!("{:?}", built.sim_state),
+            format!("{direct:?}"),
+            "the orbit's SimState is not computeICState's"
+        );
+        let span = built.span();
+        let at = built.at(span);
+        assert!(at.ended, "the cursor at the span is before the end");
+        assert_eq!(at.index, built.times.len() - 1, "the cursor at the span");
+        for (i, t) in built.times.iter().enumerate().skip(1).take(20) {
+            assert_eq!(built.index_at(*t), i, "the cursor at the time of state {i}");
+        }
+    }
+
+    #[test]
+    fn orbit_is_compute_ic() {
+        let ic = generic();
+        check_orbit(ic.latent().unwrap(), &ic, &key());
+    }
+
+    negative_control!(
+        orbit_is_compute_ic,
+        "the reference marched to another horizon",
+        expected = "is not computeIC's",
+        {
+            let ic = generic();
+            let other = SimConfig {
+                horizon: Horizon { t: 1.0 },
+                ..key()
+            };
+            check_orbit(ic.latent().unwrap(), &ic, &other)
+        }
+    );
+
+    // ── The scalar readout's d_min ───────────────────────────────────────────────────────────────────────────────────────
+
+    /// Checks, over random ICs marched under [`key`], that the pair `pair_of` reads for `d_min` is the pair whose
+    /// separation along the recorded path is the least, where that pair is clear of the next by 20 %, and that `d_min` is
+    /// no more than the path's least separation (the march samples more finely than the path keeps).
+    fn check_d_min_pair(
+        pair_of: &dyn Fn(&engine::inspector::readouts::Orbit) -> Option<&'static str>,
+    ) {
+        let mut rng = SplitMix(11);
+        let mut checked = 0;
+        for _ in 0..60 {
+            let ic = PlainIc::random(&mut rng);
+            let Some(z) = ic.latent() else { continue };
+            let Ok(orbit) = compute_ic(&key(), &z) else {
+                continue;
+            };
+            let Some((d_min, _)) = orbit.d_min() else {
+                continue;
+            };
+            let least: [f64; 3] = std::array::from_fn(|k| {
+                orbit
+                    .separations
+                    .iter()
+                    .map(|s| s[k])
+                    .fold(f64::INFINITY, f64::min)
+            });
+            let mut order = [0, 1, 2];
+            order.sort_by(|&a, &b| least[a].total_cmp(&least[b]));
+            if least[order[1]] < 1.2 * least[order[0]] {
+                continue;
+            }
+            checked += 1;
+            let want = engine::contract::display::pair_name(order[0] as u32);
+            assert_eq!(
+                pair_of(&orbit),
+                want,
+                "d_min's pair is not the closest pair: least separations {least:?}"
+            );
+            assert!(
+                d_min <= least[order[0]] * (1.0 + 1e-3),
+                "d_min {d_min} is above the path's least separation {}",
+                least[order[0]]
+            );
+        }
+        eprintln!("d_min pair checked on {checked} orbits");
+        assert!(checked >= 10, "only {checked} orbits checked");
+    }
+
+    #[test]
+    fn d_min_names_the_closest_pair() {
+        check_d_min_pair(&|o| o.d_min().and_then(|(_, pair)| pair));
+    }
+
+    negative_control!(
+        d_min_names_the_closest_pair,
+        "the pair read from packed_b's bits, where packed_a holds it",
+        expected = "d_min's pair is not the closest pair",
+        check_d_min_pair(
+            &|o| engine::contract::display::pair_name(kernel::payload::sd_dmin_pair(
+                o.sim_state.packed_b
+            ))
+        )
+    );
+
+    /// Checks that `closest` (the least separation up to the cursor) of an orbit with one NaN separation is a NaN,
+    /// never a good-looking number.
+    fn check_closest_keeps_nan(closest: &dyn Fn(&engine::inspector::readouts::Orbit, f64) -> f64) {
+        let ic = generic();
+        let mut orbit = compute_ic(&key(), &ic.latent().unwrap()).unwrap();
+        orbit.separations[1][0] = f64::NAN;
+        let t = orbit.t_end();
+        let got = closest(&orbit, t);
+        assert!(got.is_nan(), "closest reads {got} past a NaN separation");
+        let before = closest(&orbit, 0.0);
+        assert!(before.is_finite(), "closest before the NaN reads {before}");
+    }
+
+    #[test]
+    fn closest_keeps_a_nan() {
+        check_closest_keeps_nan(&|o, t| o.at(t).closest);
+    }
+
+    negative_control!(
+        closest_keeps_a_nan,
+        "the least separation folded by f64::min, which drops a NaN",
+        expected = "past a NaN separation",
+        check_closest_keeps_nan(&|o, t| {
+            o.separations[..=o.index_at(t)]
+                .iter()
+                .flatten()
+                .copied()
+                .fold(f64::INFINITY, f64::min)
+        })
+    );
+}

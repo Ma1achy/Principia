@@ -91,7 +91,7 @@ pub fn initial_view() -> ViewUI {
         },
         selection: Selection {},
         kept_orbits: KeptOrbits::default(),
-        inspector: Inspector {},
+        inspector: Inspector::default(),
         windows: Windows { open: Vec::new() },
         linked_views: LinkedViews {},
         transport: Transport {
@@ -752,9 +752,18 @@ impl<S: EngineSide> App<S> {
                         &self.view.kept_orbits,
                     );
                     self.windows.inspector.seed(shown);
+                    // The picked IC enters through `computeIC`, once.
+                    let orbit = shown.and_then(|s| self.side.inspect_ic(&self.snapshot.sim, &s.ic));
+                    self.windows.inspector.opened(orbit);
+                    self.view.inspector.t_cursor = 0.0;
                     // Opened from a pin on a time-axis chart, it opens at the row's boundary time.
                     if let (Some(t), true) = (self.pinned_t, self.time_axis.is_some()) {
-                        self.windows.inspector.t = t;
+                        let orbit = self.windows.inspector.orbit.as_ref();
+                        windows::inspector::timeline::scrub(
+                            &mut self.view.inspector.t_cursor,
+                            t,
+                            orbit,
+                        );
                     }
                 }
                 _ => {}
@@ -934,7 +943,9 @@ impl<S: EngineSide> App<S> {
         }
         self.follow_sample();
         self.trajectory.advance(seconds, span);
-        self.windows.inspector.advance(seconds);
+        self.windows
+            .inspector
+            .advance(seconds, &mut self.view.inspector.t_cursor);
         // Only Explore's shown layer lays the splitters' handles, so only there can a drag take one; one that began
         // there is followed to its end, wherever the pointer and the layer then are.
         let held = Layout::with_splits(ui.max_rect(), ctx.pixels_per_point(), &self.splits);
@@ -1078,7 +1089,11 @@ impl<S: EngineSide> App<S> {
             windows::run::adjust(&adjust, &mut self.windows.run);
             windows::chart_builder::adjust(&adjust, &mut self.windows.chart);
             windows::decoder::adjust(&adjust, &mut self.windows.decoder, &self.snapshot.sim.links);
-            windows::inspector::adjust(&adjust, &mut self.windows.inspector);
+            windows::inspector::adjust(
+                &adjust,
+                &mut self.windows.inspector,
+                &mut self.view.inspector.t_cursor,
+            );
             stain::adjust(
                 &adjust,
                 &self.stain,
@@ -1181,11 +1196,13 @@ impl<S: EngineSide> App<S> {
         if std::mem::take(&mut self.windows.run.cancel) {
             self.side.cancel_compute();
         }
-        // Pane 1's edit, once over: its latent point integrated through `computeIC`, and the orbit handed back.
-        if let Some(z) = self.windows.inspector.take_request() {
-            let at = self.windows.inspector.sample.as_ref().map(|s| s.at);
-            match at.and_then(|at| self.side.compute_ic(&z, at)) {
-                Some(sample) => self.windows.inspector.integrated(sample),
+        // Pane 1's edit, once over: the IC as built integrated through `computeICState`, and the orbit handed back.
+        if let Some(ic) = self.windows.inspector.take_request() {
+            match self.side.inspect_state(&self.snapshot.sim, &ic) {
+                Some(orbit) => self
+                    .windows
+                    .inspector
+                    .integrated(orbit, &mut self.view.inspector.t_cursor),
                 None => self.windows.inspector.unintegrated = true,
             }
         }
@@ -2021,7 +2038,13 @@ impl<S: EngineSide> App<S> {
         let plane = &self.snapshot.sim.plane;
         windows::chart_builder::activate(id, &mut w.chart, plane, edits);
         windows::decoder::activate(id, &mut w.decoder, &self.snapshot.sim.links, edits);
-        windows::inspector::activate(id, &mut w.inspector, &mut self.view.kept_orbits, edits);
+        windows::inspector::activate(
+            id,
+            &mut w.inspector,
+            &mut self.view.inspector.t_cursor,
+            &mut self.view.kept_orbits,
+            edits,
+        );
         let (sim, render) = (&self.snapshot.sim, &self.snapshot.render);
         if let Some(act) = windows::export::activate(id, &mut w.export, sim, render) {
             acts.export.push(act);
@@ -2132,6 +2155,7 @@ impl<S: EngineSide> App<S> {
                         ui,
                         keys,
                         &mut w.inspector,
+                        &mut self.view.inspector.t_cursor,
                         (&mut self.view.kept_orbits, edits),
                     ),
                     Window::Console => {

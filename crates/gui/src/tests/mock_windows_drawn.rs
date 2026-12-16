@@ -577,7 +577,6 @@ fn mock_windows_drawn_the_memory_tab() {
 // --- The Inspector's IC pane and pair separations --------------------------------------------------------------------
 
 use crate::explore::trajectory::{fit, on_square, BODY_COLOURS};
-use crate::windows::inspector;
 use engine::inspector::ic_edit::PlainIc;
 
 /// An orbit of some length: its bodies move, so each arrow and each separation has a size.
@@ -704,95 +703,6 @@ fn mock_windows_drawn_the_ic_pane() {
             ],
         );
         assert!(close(first, full))
-    });
-}
-
-/// The energy error plot: `energy_error` over the orbit, a point per path point across the plot, against its largest.
-#[test]
-fn mock_windows_drawn_the_energy_error() {
-    let sample = a_sample();
-    let shapes = painted(|ui| inspector::energy_plot(ui, &sample));
-    let v = visuals();
-    let rect = plot_rect(&shapes, v.extreme_bg_color);
-    assert_eq!(rect.height(), 32.0);
-    let e = inspector::energy_error(&sample);
-    let top = e.iter().copied().fold(0.0, f64::max);
-    let line = &paths(&shapes, v.hyperlink_color)[0];
-    assert_eq!(line.len(), e.len());
-    let n = e.len();
-    for (k, pt) in line.iter().enumerate() {
-        let want = pos2(
-            rect.min.x + rect.width() * k as f32 / (n - 1) as f32,
-            rect.max.y - rect.height() * (e[k] / top) as f32,
-        );
-        assert!(close(*pt, want), "point {k}: {pt:?} against {want:?}");
-    }
-    assert!(
-        close(line[n - 1], pos2(rect.max.x, rect.min.y)),
-        "ends at the top right"
-    );
-    // A one-point path: its point at the left; no drift, the line on the floor.
-    let mut one = sample.clone();
-    for b in &mut one.bodies {
-        b.truncate(1);
-    }
-    one.energy_drift = 0.0;
-    let shapes = painted(|ui| inspector::energy_plot(ui, &one));
-    let rect = plot_rect(&shapes, v.extreme_bg_color);
-    let line = &paths(&shapes, v.hyperlink_color);
-    let pts: Vec<Pos2> = line.iter().flatten().copied().collect();
-    assert!(
-        pts.iter().all(|p| (p.y - rect.max.y).abs() < 1e-3),
-        "{pts:?}"
-    );
-    rejects("the energy error drawn against 1", || {
-        let shapes = painted(|ui| inspector::energy_plot(ui, &sample));
-        let line = &paths(&shapes, v.hyperlink_color)[0];
-        let r = plot_rect(&shapes, v.extreme_bg_color);
-        assert!(close(
-            line[n - 1],
-            pos2(r.max.x, r.max.y - r.height() * top as f32)
-        ))
-    });
-}
-
-#[test]
-fn mock_windows_drawn_the_pair_separations() {
-    let sample = a_sample();
-    let shapes = painted(|ui| inspector::separations(ui, &sample));
-    let v = visuals();
-    let rect = plot_rect(&shapes, v.extreme_bg_color);
-    assert_eq!(rect.height(), 40.0);
-    let b = &sample.bodies;
-    let n = b.iter().map(Vec::len).min().unwrap();
-    let d = |p: usize, q: usize, k: usize| {
-        ((b[p][k][0] - b[q][k][0]).powi(2) + (b[p][k][1] - b[q][k][1]).powi(2)).sqrt()
-    };
-    let pairs = [(0, 1), (1, 2), (0, 2)];
-    let top = (0..n)
-        .flat_map(|k| pairs.map(|(p, q)| d(p, q, k)))
-        .fold(0.0, f64::max);
-    let mut lines: Vec<Vec<Pos2>> = Vec::new();
-    for c in BODY_COLOURS {
-        lines.extend(paths(&shapes, c));
-    }
-    assert_eq!(lines.len(), 3);
-    for (p, q) in pairs {
-        let line = &paths(&shapes, BODY_COLOURS[p])[if (p, q) == (0, 2) { 1 } else { 0 }];
-        assert_eq!(line.len(), n);
-        for (k, pt) in line.iter().enumerate() {
-            let want = pos2(
-                rect.min.x + rect.width() * k as f32 / (n - 1) as f32,
-                rect.max.y - rect.height() * (d(p, q, k) / top) as f32,
-            );
-            assert!(close(*pt, want), "pair ({p}, {q}) at {k}");
-        }
-    }
-    // The widest separation touches the top.
-    let highest = lines.iter().flatten().map(|p| p.y).fold(f32::MAX, f32::min);
-    assert!((highest - rect.min.y).abs() < 1e-3);
-    rejects("separations scaled past the top", || {
-        assert!(highest < rect.min.y)
     });
 }
 

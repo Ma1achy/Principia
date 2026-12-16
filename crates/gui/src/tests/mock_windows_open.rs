@@ -1548,14 +1548,34 @@ fn a_sample() -> engine::contract::sample::Sample {
     crate::mock::sample::sample(&sim.plane, [0.4, 0.6], 0.0, sim.horizon.t)
 }
 
+/// The orbit `computeIC` gives `sample`'s IC under the mock's sim key, as the app opens the Inspector on it.
+fn orbit_of(sample: &engine::contract::sample::Sample) -> engine::inspector::readouts::Orbit {
+    engine::inspector::readouts::compute_ic(&mock_sim(), &sample.ic).expect("an orbit")
+}
+
+/// The mock engine's sim key, which the app's snapshot carries.
+fn mock_sim() -> engine::contract::sim_config::SimConfig {
+    use engine::contract::interface::EngineInterface;
+    crate::mock::MockEngine::new().snapshot().sim
+}
+
+/// The window seeded with `sample` and opened on its orbit.
+fn opened_on(sample: &engine::contract::sample::Sample) -> inspector::State {
+    let mut s = inspector::State::default();
+    s.seed(Some(sample));
+    s.opened(Some(orbit_of(sample)));
+    s
+}
+
 #[test]
 fn mock_windows_open_inspector_controls() {
     let mut s = inspector::State::default();
     let mut kept = engine::contract::view_ui::KeptOrbits::default();
     let mut edits = Vec::new();
+    let mut t = 0.0;
     // With no IC, Centre and Keep do nothing.
     for id in ["in_centre", "in_keep"] {
-        inspector::activate(id, &mut s, &mut kept, &mut edits);
+        inspector::activate(id, &mut s, &mut t, &mut kept, &mut edits);
     }
     assert!(edits.is_empty() && kept.orbits.is_empty());
     let sample = a_sample();
@@ -1568,20 +1588,20 @@ fn mock_windows_open_inspector_controls() {
         (inspector::BODIES, (false, false, true)),
         (inspector::LISTEN, (false, false, false)),
     ] {
-        inspector::activate(id, &mut s, &mut kept, &mut edits);
+        inspector::activate(id, &mut s, &mut t, &mut kept, &mut edits);
         assert_eq!((s.create, s.sphere, s.listen), check, "{id}");
     }
     // The gauge buttons are tested on the IC, in `gauge_buttons`' own test.
     let before = s.ic;
-    inspector::activate("in_rotate", &mut s, &mut kept, &mut edits);
+    inspector::activate("in_rotate", &mut s, &mut t, &mut kept, &mut edits);
     assert_ne!(s.ic, before, "Rotate moved nothing");
-    inspector::activate("in_reset", &mut s, &mut kept, &mut edits);
+    inspector::activate("in_reset", &mut s, &mut t, &mut kept, &mut edits);
     assert_eq!(s.ic, before, "Reset did not restore the IC");
-    inspector::activate("in_centre", &mut s, &mut kept, &mut edits);
+    inspector::activate("in_centre", &mut s, &mut t, &mut kept, &mut edits);
     assert_eq!(edits, [crate::explore::manifold_view::z0_edit(sample.ic)]);
     // Keep keeps once, up to the most the panel holds.
-    inspector::activate("in_keep", &mut s, &mut kept, &mut edits);
-    inspector::activate("in_keep", &mut s, &mut kept, &mut edits);
+    inspector::activate("in_keep", &mut s, &mut t, &mut kept, &mut edits);
+    inspector::activate("in_keep", &mut s, &mut t, &mut kept, &mut edits);
     assert_eq!(kept.orbits, std::slice::from_ref(&sample));
     let mut full = engine::contract::view_ui::KeptOrbits::default();
     for i in 0..crate::explore::trajectory::MAX_KEPT {
@@ -1593,13 +1613,12 @@ fn mock_windows_open_inspector_controls() {
             sim.horizon.t,
         ));
     }
-    inspector::activate("in_keep", &mut s, &mut full, &mut edits);
+    inspector::activate("in_keep", &mut s, &mut t, &mut full, &mut edits);
     assert_eq!(full.orbits.len(), crate::explore::trajectory::MAX_KEPT);
-    // Seeding resets the IC and the timeline.
-    s.t = 3.0;
-    inspector::activate("in_rotate", &mut s, &mut kept, &mut edits);
+    // Seeding resets the IC; the timeline is `ViewUI`'s, which opening the window resets.
+    inspector::activate("in_rotate", &mut s, &mut t, &mut kept, &mut edits);
     s.seed(Some(&sample));
-    assert_eq!((s.t, s.ic), (0.0, before));
+    assert_eq!(s.ic, before);
     rejects("Keep keeping twice", || assert_eq!(kept.orbits.len(), 2));
 }
 
@@ -1607,44 +1626,218 @@ fn mock_windows_open_inspector_controls() {
 fn mock_windows_open_inspector_one_timeline() {
     let (sim, _) = state(0.0);
     let sample = crate::mock::sample::sample(&sim.plane, [0.4, 0.6], 0.0, 10.0);
-    let span = sample.path_t;
-    assert!(span > 0.0, "an orbit of some length");
     let mut s = inspector::State::default();
-    // No IC: nothing scrubs.
+    let mut t = 0.0;
+    // No orbit: nothing scrubs.
     inspector::adjust(
         &adjust(inspector::TIMELINE, StepKind::TimeStep, 1.0),
         &mut s,
+        &mut t,
     );
-    assert_eq!(s.t, 0.0);
-    s.seed(Some(&sample));
+    assert_eq!(t, 0.0);
+    s = opened_on(&sample);
+    let span = s.orbit.as_ref().unwrap().span();
+    assert!(span > 0.0, "an orbit of some length");
     for (id, _) in inspector::PANE_IDS
         .iter()
         .chain([&(inspector::TIMELINE, "")])
     {
-        let mut s = s.clone();
-        inspector::adjust(&adjust(id, StepKind::TimeStep, 1.0), &mut s);
+        let mut t = 0.0;
+        inspector::adjust(&adjust(id, StepKind::TimeStep, 1.0), &mut s, &mut t);
         assert!(
-            (s.t - 0.01 * span).abs() < 1e-12,
+            (t - 0.01 * span).abs() < 1e-12,
             "{id} scrubs the one timeline"
         );
     }
     inspector::adjust(
         &adjust(inspector::TIMELINE, StepKind::TimeStep, -1.0),
         &mut s,
+        &mut t,
     );
-    assert_eq!(s.t, 0.0);
+    assert_eq!(t, 0.0);
     for _ in 0..20 {
         inspector::adjust(
             &adjust(inspector::TIMELINE, StepKind::TimeStep, 10.0),
             &mut s,
+            &mut t,
         );
     }
-    assert_eq!(s.t, span);
-    let before = s.clone();
-    inspector::adjust(&adjust(inspector::LISTEN, StepKind::TimeStep, -1.0), &mut s);
-    inspector::adjust(&adjust(inspector::TIMELINE, StepKind::Angle, -1.0), &mut s);
-    assert_eq!(s, before);
-    rejects("a timeline past the orbit's end", || assert!(s.t > span));
+    assert_eq!(t, span);
+    let before = (s.clone(), t);
+    inspector::adjust(
+        &adjust(inspector::LISTEN, StepKind::TimeStep, -1.0),
+        &mut s,
+        &mut t,
+    );
+    inspector::adjust(
+        &adjust(inspector::TIMELINE, StepKind::Angle, -1.0),
+        &mut s,
+        &mut t,
+    );
+    assert_eq!((s, t), before);
+    rejects("a timeline past the orbit's end", || assert!(t > span));
+}
+
+/// The one time, `ViewUI.inspector.t_cursor`, read by every pane. Pass criterion, written before the run: at each of two
+/// cursors, pane 3's discs and pane 1's ghosts are drawn at the orbit's state at that time (`Orbit::index_at`), the
+/// timeline reads the time, the scalar readout's `t` is the state's, and the playhead is the same bit for bit as before
+/// the scrub. Control: the discs of the other cursor are not drawn.
+#[test]
+fn t_cursor_shared() {
+    use crate::windows::inspector::{pane_ic, pane_real, readouts};
+    let (mut app, mut h) = fresh();
+    let ctx = h.ctx.clone();
+    app.open_window(&ctx, Window::Inspector, None);
+    let sample = a_sample();
+    app.windows.inspector.seed(Some(&sample));
+    app.windows.inspector.opened(Some(orbit_of(&sample)));
+    let orbit = app.windows.inspector.orbit.clone().expect("an orbit");
+    let ic = app.windows.inspector.ic.expect("an IC");
+    let span = orbit.span();
+    settle(&mut h, &mut app);
+    let pane = |app: &App<MockSide>, k: usize| {
+        app.keyboard
+            .place_of(inspector::PANE_IDS[k].0)
+            .expect("a pane placed")
+            .rect
+    };
+    let playhead = |h: &mut Headless, app: &mut App<MockSide>| {
+        let _ = h.frame(app, Vec::new());
+        app.snapshot().render.playhead.t
+    };
+    // Pane 3's discs and pane 1's ghosts at the state `i`, as their functions draw them.
+    let discs = |app: &App<MockSide>, i: usize| -> Vec<String> {
+        let rect = pane(app, 2);
+        geometry(&super::mock_windows_drawn::painted(|ui| {
+            pane_real::draw(ui, rect, &orbit, i, &Default::default())
+        }))
+        .into_iter()
+        .filter(|g| g.starts_with("circle"))
+        .collect()
+    };
+    let ghosts = |app: &App<MockSide>, i: usize| -> Vec<String> {
+        let canvas = pane_ic::canvas_of(pane(app, 0), &ic);
+        let bare = geometry(&super::mock_windows_drawn::painted(|ui| {
+            pane_ic::draw(ui, &canvas, &ic, &[None; 3])
+        }));
+        geometry(&super::mock_windows_drawn::painted(|ui| {
+            pane_ic::draw(ui, &canvas, &ic, &pane_real::ghosts(&ic, &orbit, i))
+        }))
+        .into_iter()
+        .filter(|g| !bare.contains(g))
+        .collect()
+    };
+    let before = playhead(&mut h, &mut app);
+    let cursors = [0.25 * span, 0.75 * span];
+    let index = cursors.map(|t| orbit.index_at(t));
+    assert_ne!(index[0], index[1], "two cursors on one state");
+    let mut drawn_at = Vec::new();
+    for t in cursors {
+        app.view.inspector.t_cursor = t;
+        settle(&mut h, &mut app);
+        let drawn = geometry(&super::support::shapes(&mut h, &mut app));
+        let texts = super::support::frame_texts(&mut h, &mut app);
+        let i = orbit.index_at(t);
+        for g in discs(&app, i) {
+            assert!(drawn.contains(&g), "pane 3 at t {t}: {g} not drawn");
+        }
+        let ghost = ghosts(&app, i);
+        assert!(!ghost.is_empty(), "no ghosts");
+        for g in ghost {
+            assert!(drawn.contains(&g), "pane 1 at t {t}: ghost {g} not drawn");
+        }
+        let time = format!("t {t:.2} / {span:.2}");
+        assert!(texts.contains(&time), "the timeline does not read {time}");
+        let read = readouts::at_cursor(&orbit, t);
+        assert_eq!(read[0].1, format!("{:.3}", orbit.times[i]));
+        assert!(texts.contains(&read[0].1), "the readout's t is not shown");
+        drawn_at.push(drawn);
+    }
+    assert_eq!(
+        playhead(&mut h, &mut app).to_bits(),
+        before.to_bits(),
+        "the scrub moved the playhead"
+    );
+    rejects("the other cursor's discs", || {
+        for g in discs(&app, index[0]) {
+            assert!(drawn_at[1].contains(&g), "{g} not drawn");
+        }
+    });
+}
+
+/// The plots of the energy error and the pair separations. Pass criterion, written before the run: on an orbit whose
+/// times are made non-uniform (the march's own times squared onto the span), every point of each line is at its
+/// state's own time across, within 10⁻³ points; the energy line's floor (an exact 0) is the plot's bottom and a NaN
+/// is drawn at its top; a pair's separation is `separation / largest` up; the three pairs' colours differ, and the
+/// app draws each line in its colour. Control: points placed by their index's share of the span.
+#[test]
+fn inspector_plots_by_their_time() {
+    use crate::windows::inspector::readouts;
+    let mut orbit = orbit_of(&a_sample());
+    let span = orbit.span();
+    let n = orbit.times.len();
+    assert!(n > 10, "an orbit of {n} states");
+    orbit.times = (0..n)
+        .map(|i| span * (i as f64 / (n - 1) as f64).powi(2))
+        .collect();
+    let rect = egui::Rect::from_min_size(egui::pos2(10.0, 20.0), egui::vec2(300.0, 40.0));
+    let at_time = |points: &[egui::Pos2], times: &[f64]| {
+        for (i, (p, t)) in points.iter().zip(times).enumerate() {
+            let want = rect.min.x + rect.width() * (*t / span) as f32;
+            assert!(
+                (p.x - want).abs() < 1e-3,
+                "point {i} at x {} not its time's {want}",
+                p.x
+            );
+        }
+    };
+    let energy = readouts::energy_points(rect, &orbit);
+    assert_eq!(energy.len(), n);
+    at_time(&energy, &orbit.times);
+    for k in 0..3 {
+        let points = readouts::separation_points(rect, &orbit, k);
+        at_time(&points, &orbit.times);
+        let top = orbit
+            .separations
+            .iter()
+            .flatten()
+            .copied()
+            .fold(0.0, f64::max);
+        for (p, d) in points.iter().zip(&orbit.separations) {
+            let want = rect.bottom() - rect.height() * (d[k] / top) as f32;
+            assert!((p.y - want).abs() < 1e-3, "pair {k}: y {} not {want}", p.y);
+        }
+    }
+    let colours: Vec<egui::Color32> = (0..3).map(readouts::pair_colour).collect();
+    assert!(
+        colours[0] != colours[1] && colours[1] != colours[2] && colours[0] != colours[2],
+        "two pairs share a colour: {colours:?}"
+    );
+    let mut odd = orbit.clone();
+    odd.energy_error[0] = 0.0;
+    odd.energy_error[1] = f64::NAN;
+    let points = readouts::energy_points(rect, &odd);
+    assert!(
+        (points[0].y - rect.bottom()).abs() < 1e-3,
+        "0 not on the floor"
+    );
+    assert!(
+        (points[1].y - rect.top()).abs() < 1e-3,
+        "a NaN not at the top"
+    );
+    let drawn = super::mock_windows_drawn::painted(|ui| {
+        let _ = readouts::separation_plot(ui, &orbit, 0.5 * span);
+    });
+    for (k, colour) in colours.iter().enumerate() {
+        assert!(
+            drawn.iter().any(|s| matches!(s, egui::Shape::Path(p) if p.stroke.color == egui::epaint::ColorMode::Solid(*colour))),
+            "pair {k}'s line is not drawn in its colour"
+        );
+    }
+    rejects("points placed by their index's share of the span", || {
+        let by_index: Vec<f64> = (0..n).map(|i| span * i as f64 / (n - 1) as f64).collect();
+        at_time(&energy, &by_index)
+    });
 }
 
 // --- Console ---------------------------------------------------------------------------------------------------------
@@ -2312,18 +2505,93 @@ fn geometry(shapes: &[egui::Shape]) -> Vec<String> {
         .collect()
 }
 
+/// A hover over pane 2's sphere under a panned and zoomed constructor view. Pass criterion, written before the run: a
+/// hover at the drawn place of one of the orbit's shape points puts the cursor on a state at that point, and the ring
+/// is drawn at the drawn place of the state at the cursor, within 0.01 points. Control: placing both through the
+/// default map fails.
+#[test]
+fn sphere_hover_follows_the_constructor_view() {
+    use crate::explore::trajectory::PanZoom;
+    use crate::windows::inspector::pane_canonical::SphereMap;
+    let view = PanZoom {
+        centre: [0.35, -0.2],
+        zoom: 0.6,
+    };
+    let check = |placed: &dyn Fn(egui::Rect) -> SphereMap| {
+        let (mut app, mut h) = fresh();
+        let ctx = h.ctx.clone();
+        app.open_window(&ctx, Window::Inspector, None);
+        let sample = a_sample();
+        app.windows.inspector.seed(Some(&sample));
+        // The picked orbit keeps one shape (a collapse from rest): spread its path over the sphere, one turn across
+        // and a swing about the equator, so each state has a point of its own.
+        let mut orbit = orbit_of(&sample);
+        let n = orbit.shape.len() as f64;
+        for (k, p) in orbit.shape.iter_mut().enumerate() {
+            let u = k as f64 / n;
+            *p = [
+                std::f64::consts::TAU * u,
+                std::f64::consts::FRAC_PI_2 + 0.8 * (3.0 * std::f64::consts::TAU * u).sin(),
+            ];
+        }
+        app.windows.inspector.opened(Some(orbit.clone()));
+        app.windows.inspector.sphere = true;
+        app.windows.inspector.constructor.view = view;
+        settle(&mut h, &mut app);
+        let rect = app
+            .keyboard
+            .place_of(inspector::PANE_IDS[1].0)
+            .expect("pane 2 placed")
+            .rect;
+        let (drawn, map) = (SphereMap::viewed(rect, view), placed(rect));
+        // A state well inside the drawn area, off the first, whose own point is its nearest.
+        let i = (1..orbit.shape.len())
+            .rev()
+            .find(|&i| {
+                let p = orbit.shape[i];
+                drawn
+                    .area
+                    .shrink(10.0)
+                    .contains(drawn.at_angles(p[0], p[1]))
+                    && inspector::timeline::jump_to(&orbit, p) == Some(orbit.times[i])
+            })
+            .expect("a state on the drawn map");
+        let p = orbit.shape[i];
+        let _ = h.frame(
+            &mut app,
+            vec![Event::PointerMoved(map.at_angles(p[0], p[1]))],
+        );
+        let shapes = super::support::shapes(&mut h, &mut app);
+        let t = app.view.inspector.t_cursor;
+        let at = orbit.shape[orbit.index_at(t)];
+        assert!(
+            (at[0] - p[0]).abs() < 1e-9 && (at[1] - p[1]).abs() < 1e-9,
+            "the hover put the cursor at {at:?}, not the hovered state's {p:?}"
+        );
+        let ring = map.at_angles(at[0], at[1]);
+        assert!(
+            shapes.iter().any(|s| matches!(s, egui::Shape::Circle(c)
+                if c.radius == 4.0 && c.center.distance(ring) < 0.01)),
+            "no ring at {ring:?}"
+        );
+    };
+    check(&|rect| SphereMap::viewed(rect, view));
+    rejects("the default map", || check(&SphereMap::new));
+}
+
 /// The Inspector's three panes: square, side by side a spacing apart, a third of the window each; pane 1 the IC, pane
 /// 2 the canonical representative as bodies or the sphere, pane 3 real space, each drawn by its function on its rect.
 #[test]
 fn mock_windows_open_inspector_panes_drawn_by_their_functions() {
-    use crate::explore::trajectory;
     let (mut app, mut h) = fresh();
     let ctx = h.ctx.clone();
     app.open_window(&ctx, Window::Inspector, None);
     let (sim, _) = state(0.0);
     let sample = crate::mock::sample::sample(&sim.plane, [0.4, 0.6], 0.0, 10.0);
     app.windows.inspector.seed(Some(&sample));
-    app.windows.inspector.t = 0.3 * sample.path_t;
+    app.windows.inspector.opened(Some(orbit_of(&sample)));
+    let orbit = app.windows.inspector.orbit.clone().expect("an orbit");
+    app.view.inspector.t_cursor = 0.3 * orbit.span();
     let window = windows::rect(Window::Inspector, &layout(&h));
     let spacing = egui::Context::default()
         .global_style()
@@ -2355,19 +2623,27 @@ fn mock_windows_open_inspector_panes_drawn_by_their_functions() {
                 );
             }
         }
-        let s = app.windows.inspector.sample.clone().expect("seeded");
         let st = &app.windows.inspector;
-        let i = trajectory::index_at(st.t, s.path_t, s.shape.len());
+        let i = orbit.index_at(app.view.inspector.t_cursor);
         let want = [
             geometry(&super::mock_windows_drawn::painted(|ui| {
-                super::mock_windows_drawn::ic_pane(ui, panes[0], &s, i)
+                use crate::windows::inspector::{pane_ic, pane_real};
+                let ic = st.ic.expect("pane 1 holds an IC");
+                let canvas = pane_ic::canvas_of(panes[0], &ic);
+                pane_ic::draw(ui, &canvas, &ic, &pane_real::ghosts(&ic, &orbit, i))
             })),
             geometry(&super::mock_windows_drawn::painted(|ui| {
                 let ic = st.ic.expect("pane 1 holds an IC");
                 inspector::draw_pane_2(ui, panes[1], &ic, (sphere, &Default::default()), None)
             })),
             geometry(&super::mock_windows_drawn::painted(|ui| {
-                trajectory::real_space(ui, panes[2], &s, i, &Default::default())
+                crate::windows::inspector::pane_real::draw(
+                    ui,
+                    panes[2],
+                    &orbit,
+                    i,
+                    &Default::default(),
+                )
             })),
         ];
         let check = |k: usize, want: &[String]| {
@@ -2384,7 +2660,13 @@ fn mock_windows_open_inspector_panes_drawn_by_their_functions() {
         }
         rejects("pane 1 drawn as real space", || {
             let other = geometry(&super::mock_windows_drawn::painted(|ui| {
-                trajectory::real_space(ui, panes[0], &s, i, &Default::default())
+                crate::windows::inspector::pane_real::draw(
+                    ui,
+                    panes[0],
+                    &orbit,
+                    i,
+                    &Default::default(),
+                )
             }));
             check(0, &other)
         });
@@ -2928,17 +3210,17 @@ fn mock_windows_open_inspector_ghost_play_and_step() {
     use crate::windows::inspector::pane_canonical::{stage_at, HOLD_END};
     let (sim, _) = state(0.0);
     let sample = crate::mock::sample::sample(&sim.plane, [0.4, 0.6], 0.0, 10.0);
-    let (span, n) = (sample.path_t, sample.shape.len());
-    let dt = span / (n - 1) as f64;
-    let mut s = inspector::State::default();
-    s.seed(Some(&sample));
+    let mut s = opened_on(&sample);
+    let orbit = s.orbit.clone().expect("an orbit");
+    let (span, times) = (orbit.span(), orbit.times.clone());
     let (mut kept, mut edits) = (Default::default(), Vec::new());
+    let mut t = 0.0;
     // The ghost: off, nothing moves; on, it runs with the seconds.
     assert!(!s.moving());
-    inspector::activate(inspector::GHOST, &mut s, &mut kept, &mut edits);
+    inspector::activate(inspector::GHOST, &mut s, &mut t, &mut kept, &mut edits);
     assert!(s.ghost && s.moving());
-    s.advance(10.0);
-    s.advance(11.5);
+    s.advance(10.0, &mut t);
+    s.advance(11.5, &mut t);
     assert!((s.ghost_clock - 1.5).abs() < 1e-9, "{}", s.ghost_clock);
     assert_eq!(s.ghost_at(), (1, 0.5));
     assert_eq!(
@@ -2951,73 +3233,79 @@ fn mock_windows_open_inspector_ghost_play_and_step() {
     s.ghost_stage = Some(2);
     assert!(!s.moving());
     let held = s.ghost_clock;
-    s.advance(13.0);
+    s.advance(13.0, &mut t);
     assert_eq!((s.ghost_clock, s.ghost_at()), (held, (2, 0.0)));
     s.ghost_stage = None;
-    s.advance(13.0 + HOLD_END);
+    s.advance(13.0 + HOLD_END, &mut t);
     assert!(
         (s.ghost_clock - held).abs() < 1e-9,
         "a full run returns to the start"
     );
-    inspector::activate(inspector::GHOST, &mut s, &mut kept, &mut edits);
+    inspector::activate(inspector::GHOST, &mut s, &mut t, &mut kept, &mut edits);
     assert!(!s.ghost && !s.moving());
     // Play to the end, then stop; play at the end starts over.
-    inspector::activate(inspector::PLAY, &mut s, &mut kept, &mut edits);
+    inspector::activate(inspector::PLAY, &mut s, &mut t, &mut kept, &mut edits);
     assert!(s.playing && s.moving());
     let base = 13.0 + HOLD_END;
-    s.advance(base + 0.5);
-    assert!((s.t - 0.5).abs() < 1e-12, "{}", s.t);
-    s.advance(base + 0.5 + span);
-    assert_eq!((s.t, s.playing), (span, false));
-    inspector::activate(inspector::PLAY, &mut s, &mut kept, &mut edits);
-    assert_eq!((s.t, s.playing), (0.0, true));
-    inspector::activate(inspector::PLAY, &mut s, &mut kept, &mut edits);
+    s.advance(base + 0.5, &mut t);
+    assert!((t - 0.5).abs() < 1e-12, "{t}");
+    s.advance(base + 0.5 + span, &mut t);
+    assert_eq!((t, s.playing), (span, false));
+    inspector::activate(inspector::PLAY, &mut s, &mut t, &mut kept, &mut edits);
+    assert_eq!((t, s.playing), (0.0, true));
+    inspector::activate(inspector::PLAY, &mut s, &mut t, &mut kept, &mut edits);
     assert!(!s.playing, "play again pauses");
     // Pausing short of the end keeps the time; play resumes from it.
-    s.t = span / 2.0;
-    inspector::activate(inspector::PLAY, &mut s, &mut kept, &mut edits);
-    assert_eq!((s.t, s.playing), (span / 2.0, true));
-    // Step: a point of the path on and back, pausing; kept on the path at its ends.
-    s.t = 3.0 * dt;
-    inspector::activate(inspector::STEP, &mut s, &mut kept, &mut edits);
-    assert!((s.t - 4.0 * dt).abs() < 1e-12 && !s.playing, "{}", s.t);
-    inspector::activate(inspector::STEP_BACK, &mut s, &mut kept, &mut edits);
-    inspector::activate(inspector::STEP_BACK, &mut s, &mut kept, &mut edits);
-    assert!((s.t - 2.0 * dt).abs() < 1e-12, "{}", s.t);
-    s.t = 0.0;
-    inspector::activate(inspector::STEP_BACK, &mut s, &mut kept, &mut edits);
-    assert_eq!(s.t, 0.0);
-    s.t = span;
-    inspector::activate(inspector::STEP, &mut s, &mut kept, &mut edits);
-    assert_eq!(s.t, span);
-    // A path of one point: step holds.
-    let mut one = inspector::State::default();
-    let mut short = sample.clone();
-    short.shape.truncate(1);
-    one.seed(Some(&short));
-    one.t = 0.25;
-    one.step(1);
-    assert_eq!(one.t, 0.25);
-    // A path of two points: step goes from one end to the other.
-    short.shape = sample.shape[..2].to_vec();
-    one.seed(Some(&short));
-    one.step(1);
-    assert_eq!(one.t, span);
+    t = span / 2.0;
+    inspector::activate(inspector::PLAY, &mut s, &mut t, &mut kept, &mut edits);
+    assert_eq!((t, s.playing), (span / 2.0, true));
+    // Step: a state of the path on and back, pausing, at the path's own times; kept on the path at its ends.
+    t = times[3];
+    inspector::activate(inspector::STEP, &mut s, &mut t, &mut kept, &mut edits);
+    assert!(t == times[4] && !s.playing, "{t}");
+    inspector::activate(inspector::STEP_BACK, &mut s, &mut t, &mut kept, &mut edits);
+    inspector::activate(inspector::STEP_BACK, &mut s, &mut t, &mut kept, &mut edits);
+    assert_eq!(t, times[2]);
+    // Between two states, a step goes to the next one's time.
+    t = 0.5 * (times[5] + times[6]);
+    inspector::activate(inspector::STEP, &mut s, &mut t, &mut kept, &mut edits);
+    assert_eq!(t, times[6]);
+    t = 0.0;
+    inspector::activate(inspector::STEP_BACK, &mut s, &mut t, &mut kept, &mut edits);
+    assert_eq!(t, 0.0);
+    t = *times.last().unwrap();
+    inspector::activate(inspector::STEP, &mut s, &mut t, &mut kept, &mut edits);
+    assert_eq!(t, *times.last().unwrap());
+    // A path of one state: step holds.
+    let mut one = opened_on(&sample);
+    let mut short = orbit.clone();
+    short.times.truncate(1);
+    one.orbit = Some(short.clone());
+    let mut t1 = 0.25;
+    one.step(1, &mut t1);
+    assert_eq!(t1, 0.25);
+    // A path of two states: step goes from one to the other.
+    short.times = times[..2].to_vec();
+    one.orbit = Some(short);
+    let mut t1 = 0.0;
+    one.step(1, &mut t1);
+    assert_eq!(t1, times[1]);
     // No IC: play and step do nothing, and nothing moves.
     let mut none = inspector::State::default();
+    let mut t0 = 0.0;
     for id in [inspector::PLAY, inspector::STEP, inspector::STEP_BACK] {
-        inspector::activate(id, &mut none, &mut kept, &mut edits);
+        inspector::activate(id, &mut none, &mut t0, &mut kept, &mut edits);
     }
     assert_eq!(none, inspector::State::default());
     assert!(!none.moving());
-    none.advance(1.0);
-    none.advance(2.0);
-    assert_eq!(none.t, 0.0);
-    rejects("a step of two points", || {
-        let mut s = inspector::State::default();
-        s.seed(Some(&sample));
-        s.step(1);
-        assert!((s.t - 2.0 * dt).abs() < 1e-12)
+    none.advance(1.0, &mut t0);
+    none.advance(2.0, &mut t0);
+    assert_eq!(t0, 0.0);
+    rejects("a step of two states", || {
+        let mut s = opened_on(&sample);
+        let mut t = 0.0;
+        s.step(1, &mut t);
+        assert_eq!(t, times[2])
     });
 }
 
@@ -3033,6 +3321,7 @@ fn mock_windows_open_inspector_plays_in_the_app() {
     let sample = crate::mock::sample::sample(&sim.plane, [0.4, 0.6], 0.0, 10.0);
     app.open_window(&ctx, Window::Inspector, None);
     app.windows.inspector.seed(Some(&sample));
+    app.windows.inspector.opened(Some(orbit_of(&sample)));
     app.windows.inspector.playing = true;
     // The Trajectory panel shows no orbit (the pointer is off the figure), so only the Inspector moves.
     app.trajectory.turn = false;
@@ -3040,7 +3329,7 @@ fn mock_windows_open_inspector_plays_in_the_app() {
     for _ in 0..4 {
         last = h.frame(&mut app, Vec::new());
     }
-    let t = app.windows.inspector.t;
+    let t = app.view.inspector.t_cursor;
     assert!((t - 4.0 * crate::headless::FRAME_S).abs() < 1e-9, "{t}");
     let fast = Duration::from_secs_f64(1.0 / crate::mock::clock::MOCK_TICK_HZ);
     assert!(delay(&last) <= fast, "{:?}", delay(&last));
@@ -3052,113 +3341,6 @@ fn mock_windows_open_inspector_plays_in_the_app() {
     let playing = h.frame(&mut app, Vec::new());
     rejects("the playing Inspector asking for no frames", || {
         check_idle(&playing)
-    });
-}
-
-/// The Inspector's readouts (§G8, trajectory_viewing §4's row, in order), min separation in the Trajectory panel's
-/// format; the masses on the simplex; `L_z` from the paths' first step; the gauge error 0 and the round trip under
-/// 10⁻¹⁴; the energy error climbing to the sample's `|ΔE/E|`.
-#[test]
-fn mock_windows_open_inspector_readouts_and_energy_error() {
-    let (sim, _) = state(0.0);
-    let mut s = crate::mock::sample::sample(&sim.plane, [0.4, 0.6], 0.0, 10.0);
-    s.min_separation = 4.3e-4;
-    let r = inspector::readouts(&s);
-    let names: Vec<&str> = r.iter().map(|(n, _)| *n).collect();
-    assert_eq!(
-        names,
-        [
-            "latent z",
-            "α, β",
-            "masses",
-            "E · L_z",
-            "outcome",
-            "F₂ word",
-            "round trip",
-            "gauge",
-            "|ΔE/E|",
-            "min separation"
-        ]
-    );
-    let value = |name: &str| r.iter().find(|(n, _)| *n == name).unwrap().1.clone();
-    assert_eq!(value("min separation"), "4.3e-4", "the panel's format");
-    assert_eq!(
-        value("α, β"),
-        format!("{:.3} · {:.3}", s.shape[0][0], s.shape[0][1])
-    );
-    assert_eq!(value("gauge"), "0.0e0");
-    let round_trip: f64 = value("round trip").parse().unwrap();
-    assert!((1e-15..1e-14).contains(&round_trip), "{round_trip}");
-    // 10⁻¹⁵ to 10⁻¹⁴ by the IC's hash: across ICs, it spans the range.
-    let trips: Vec<f64> = (0..8)
-        .map(|k| {
-            let mut other = s.clone();
-            other.ic[0] += 0.37 * k as f64;
-            let r = inspector::readouts(&other);
-            r.iter()
-                .find(|(n, _)| *n == "round trip")
-                .unwrap()
-                .1
-                .parse()
-                .unwrap()
-        })
-        .collect();
-    assert!(
-        trips.iter().all(|t| (1e-15..1e-14).contains(t)),
-        "{trips:?}"
-    );
-    assert!(trips.iter().any(|t| *t > 5e-15), "{trips:?}");
-    assert_eq!(
-        value("E · L_z"),
-        format!("{:.3} · {:+.3}", s.e0, inspector::l_z(&s))
-    );
-    assert!(value("latent z").contains('\n'));
-    // Masses: a softmax of z[6], z[7] and 0.
-    s.ic[6] = 0.0;
-    s.ic[7] = 0.0;
-    let m = inspector::masses(&s);
-    assert!(m.iter().all(|x| (x - 1.0 / 3.0).abs() < 1e-12), "{m:?}");
-    s.ic[6] = 2f64.ln();
-    let m = inspector::masses(&s);
-    assert!(
-        (m[0] - 0.5).abs() < 1e-12 && (m[1] - 0.25).abs() < 1e-12 && (m[2] - 0.25).abs() < 1e-12
-    );
-    assert_eq!(value("masses").matches(" · ").count(), 2);
-    // L_z: one body at (1, 0) moving +y and one at (½, 1) moving −x, each at speed 1 (half a unit in each step of half
-    // a `t`), the third still at the origin: each adds a third.
-    let mut one = s.clone();
-    one.path_t = 1.0;
-    one.ic[6] = 0.0;
-    one.ic[7] = 0.0;
-    one.bodies = [
-        vec![[1.0, 0.0], [1.0, 0.5], [1.0, 1.0]],
-        vec![[0.5, 1.0], [0.0, 1.0], [-0.5, 1.0]],
-        vec![[0.0, 0.0]; 3],
-    ];
-    assert!((inspector::l_z(&one) - 2.0 / 3.0).abs() < 1e-12);
-    one.bodies[0].truncate(1);
-    assert_eq!(inspector::l_z(&one), 0.0, "a path of one point");
-    // The energy error: from above 0, never falling, to |ΔE/E|, steepest where the pairs are closest.
-    let e = inspector::energy_error(&s);
-    assert_eq!(e.len(), s.shape.len());
-    assert!(e[0] > 0.0);
-    assert!(e.windows(2).all(|w| w[1] >= w[0]));
-    assert!((e[e.len() - 1] - s.energy_drift).abs() < 1e-12 * s.energy_drift.max(1.0));
-    let mut close = one.clone();
-    close.energy_drift = 3.0;
-    close.bodies = [
-        // Off the origin in both axes, so a separation is a difference of positions.
-        vec![[1.0, 1.0], [1.0, 1.0], [1.0, 1.0]],
-        vec![[1.6, 1.8], [1.3, 1.4], [1.6, 1.8]],
-        vec![[4.0, 1.0], [4.0, 1.0], [4.0, 1.0]],
-    ];
-    let e = inspector::energy_error(&close);
-    assert!(
-        (e[0] - 0.75).abs() < 1e-12 && (e[1] - 2.25).abs() < 1e-12 && (e[2] - 3.0).abs() < 1e-12,
-        "{e:?}"
-    );
-    rejects("min separation to three decimals", || {
-        assert_eq!(format!("{:.3}", s.min_separation), value("min separation"))
     });
 }
 
@@ -3224,7 +3406,9 @@ fn mock_windows_open_inspector_draws_its_controls_and_readouts() {
     let (sim, _) = state(0.0);
     let sample = crate::mock::sample::sample(&sim.plane, [0.4, 0.6], 0.0, 10.0);
     let names = drawn(Window::Inspector, |app| {
-        app.windows.inspector.seed(Some(&sample))
+        app.windows.inspector.seed(Some(&sample));
+        let orbit = engine::inspector::readouts::compute_ic(&app.snapshot().sim, &sample.ic).ok();
+        app.windows.inspector.opened(orbit);
     });
     let mut wants = vec![
         "ghost the gauge transform",
@@ -3232,10 +3416,13 @@ fn mock_windows_open_inspector_draws_its_controls_and_readouts() {
         "⏴ step",
         "step ⏵",
         "listen",
-        "▾ Energy error |ΔE/E|",
-        "▾ Pair separations",
+        "Readouts",
+        "At the cursor",
+        "Energy error |ΔE/E| · pair separations",
+        "Measurements",
     ];
-    let readouts = inspector::readouts(&sample);
+    let ic = engine::inspector::ic_edit::PlainIc::of_latent(&sample.ic);
+    let readouts = inspector::readouts::row(&ic, None, None);
     wants.extend(readouts.iter().map(|(n, _)| *n));
     check_has(&names, &wants, "the Inspector with an IC");
     let ctx = egui::Context::default();
@@ -3248,7 +3435,7 @@ fn mock_windows_open_inspector_draws_its_controls_and_readouts() {
     }
     rejects("a light ✓, which the font lacks", || assert!(glyph('✓')));
     rejects("an Inspector with no energy plot", || {
-        check_has(&names, &["▾ Energy error, drawn elsewhere"], "")
+        check_has(&names, &["Energy error, drawn elsewhere"], "")
     });
 }
 
@@ -4985,15 +5172,54 @@ fn pane_1_arrow_drag() {
         v_com[0].hypot(v_com[1]) > 1e-3,
         "the drag left no net momentum"
     );
-    // The pointer is up: the panes show the engine's orbit for the edited IC.
-    let z = after.latent().expect("a latent point");
-    let shown = app.windows.inspector.sample.as_ref().expect("a sample").ic;
-    assert!(
-        shown.iter().zip(&z).all(|(a, b)| (a - b).abs() < 1e-12),
-        "the panes still show {shown:?}, not the edited IC's {z:?}"
+    // The pointer is up: the panes show the engine's orbit of the edited IC, `computeICState`'s.
+    let want = engine::inspector::readouts::as_built(&after)
+        .and_then(|ic| engine::inspector::readouts::compute_ic_state(&mock_sim(), &ic).ok())
+        .expect("an orbit of the edited IC");
+    let shown = app.windows.inspector.orbit.as_ref().expect("an orbit");
+    assert_eq!(
+        shown.bodies, want.bodies,
+        "the panes do not show the edited IC's orbit"
     );
-    assert_ne!(shown, sample.ic);
+    assert_ne!(shown.bodies, orbit_of(&sample).bodies);
     rejects("the velocity before the drag", || check(ic.v[k]));
+}
+
+#[test]
+fn centre_after_an_edit() {
+    let (mut app, mut h, sample) = open_with_sample();
+    let rect = pane_1(&app);
+    let mut ic = app.windows.inspector.ic.expect("an IC");
+    ic.v = [[0.9, 0.2], [-0.5, 0.7], [0.1, -0.8]];
+    app.windows.inspector.ic = Some(ic);
+    settle(&mut h, &mut app);
+    let canvas = pane_ic::canvas_of(rect, &ic);
+    let a = pane_ic::tip(&canvas, &ic, 0);
+    drag(&mut h, &mut app, a, a + egui::vec2(-20.0, 25.0));
+    let after = app.windows.inspector.ic.expect("an IC");
+    assert_ne!(after, ic, "the drag edited nothing");
+    let want = after.latent().expect("the edit's z");
+    let (mut kept, mut edits, mut t) = (
+        engine::contract::view_ui::KeptOrbits::default(),
+        Vec::new(),
+        0.0,
+    );
+    let s = &mut app.windows.inspector;
+    inspector::activate("in_centre", s, &mut t, &mut kept, &mut edits);
+    inspector::activate("in_keep", s, &mut t, &mut kept, &mut edits);
+    let centred = |z: engine::contract::sim_config::Latent| {
+        assert_eq!(
+            edits,
+            [crate::explore::manifold_view::z0_edit(z)],
+            "Centre does not move the slice to the edited IC"
+        )
+    };
+    centred(want);
+    assert!(
+        kept.orbits.is_empty(),
+        "Keep kept the picked sample after an edit"
+    );
+    rejects("the picked sample's z", || centred(sample.ic));
 }
 
 #[test]
@@ -5119,6 +5345,23 @@ fn pane_1_defaults() {
 /// An edit with no latent point (a mass of 0) is not silently dropped. Pass criterion, written before the
 /// run: after the edit ends the window asks for no integration and flags the edit as unintegrated, with the panes'
 /// note; a valid edit asks for one and leaves the flag off. Control: the flag after the valid edit is not set.
+#[test]
+fn a_refused_ic_is_not_a_dropped_edit() {
+    // Opening on an IC the engine side refused, then `flag_open` the old way: as a dropped edit.
+    let check = |flag_open: bool| {
+        let (mut app, mut h, _) = open_with_sample();
+        app.windows.inspector.opened(None);
+        app.windows.inspector.unintegrated |= flag_open;
+        settle(&mut h, &mut app);
+        let texts = super::support::frame_texts(&mut h, &mut app);
+        let shows = |line: &str| texts.iter().any(|t| t == line);
+        assert!(!shows(inspector::EDIT_DROPPED), "an edit was said dropped");
+        assert!(shows(inspector::NO_ORBIT), "no note: {texts:?}");
+    };
+    check(false);
+    rejects("the open flagged as a dropped edit", || check(true));
+}
+
 #[test]
 fn an_edit_with_no_orbit_is_flagged() {
     let (mut app, mut h, _) = open_with_sample();
@@ -5493,7 +5736,8 @@ mod pane_2 {
         for id in ["in_rotate", "in_scale", "in_boost"] {
             let mut s = start.clone();
             let (mut kept, mut edits) = (Default::default(), Vec::new());
-            inspector::activate(id, &mut s, &mut kept, &mut edits);
+            let mut t = 0.0;
+            inspector::activate(id, &mut s, &mut t, &mut kept, &mut edits);
             let (a, b) = (start.ic.unwrap(), s.ic.unwrap());
             let moved = (0..3)
                 .flat_map(|k| (0..2).map(move |c| (k, c)))
@@ -5514,8 +5758,9 @@ mod pane_2 {
         // The presets replace the IC: z changes and the engine is asked to integrate.
         let mut rotated = start.clone();
         let (mut kept, mut edits) = (Default::default(), Vec::new());
-        inspector::activate("in_rotate", &mut rotated, &mut kept, &mut edits);
-        inspector::activate("in_reset", &mut rotated, &mut kept, &mut edits);
+        let mut t = 0.0;
+        inspector::activate("in_rotate", &mut rotated, &mut t, &mut kept, &mut edits);
+        inspector::activate("in_reset", &mut rotated, &mut t, &mut kept, &mut edits);
         assert_eq!(
             rotated.ic, start.home,
             "Reset restores the IC the window opened on"
@@ -5523,7 +5768,7 @@ mod pane_2 {
         assert!(rotated.edit.stale, "Reset is an edit");
         for id in ["in_randomise", "in_burrau"] {
             let mut s = start.clone();
-            inspector::activate(id, &mut s, &mut kept, &mut edits);
+            inspector::activate(id, &mut s, &mut t, &mut kept, &mut edits);
             assert!(s.edit.stale, "{id} is an edit");
             assert_ne!(s.ic, start.ic, "{id} left the IC");
             let z =
@@ -5533,7 +5778,7 @@ mod pane_2 {
             assert_ne!(Some(z), start.ic.unwrap().latent(), "{id} left z");
         }
         let mut s = start.clone();
-        inspector::activate("in_burrau", &mut s, &mut kept, &mut edits);
+        inspector::activate("in_burrau", &mut s, &mut t, &mut kept, &mut edits);
         let ic = s.ic.unwrap();
         let ratio = [ic.m[0] / ic.m[2], ic.m[1] / ic.m[2]];
         assert!(
@@ -5554,15 +5799,15 @@ mod pane_2 {
         );
         // A seed replays Randomise; the next press is another IC.
         let (mut a, mut b) = (start.clone(), start.clone());
-        inspector::activate("in_randomise", &mut a, &mut kept, &mut edits);
-        inspector::activate("in_randomise", &mut b, &mut kept, &mut edits);
+        inspector::activate("in_randomise", &mut a, &mut t, &mut kept, &mut edits);
+        inspector::activate("in_randomise", &mut b, &mut t, &mut kept, &mut edits);
         assert_eq!(a.ic, b.ic, "one seed, two draws");
         let first = a.ic;
-        inspector::activate("in_randomise", &mut a, &mut kept, &mut edits);
+        inspector::activate("in_randomise", &mut a, &mut t, &mut kept, &mut edits);
         assert_ne!(a.ic, first, "the second press repeats the first");
         rejects("a Reset that does nothing", || {
             let mut s = start.clone();
-            inspector::activate("in_rotate", &mut s, &mut kept, &mut edits);
+            inspector::activate("in_rotate", &mut s, &mut t, &mut kept, &mut edits);
             assert_eq!(s.ic, start.home)
         });
     }

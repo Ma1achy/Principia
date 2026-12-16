@@ -335,11 +335,21 @@ fn mock_hover_content_path_and_quads_are_pinned() {
 // --- REQ-GUI-188: every label the mock draws reads the display module's names ----------------------------------------
 
 /// The labels a person reads for `s`, the playhead at the horizon 50: the hover label, the Trajectory panel's summary
-/// and kept row, and the Inspector's readouts.
+/// and kept row, and the Inspector's readout row and measurement panel of its IC.
 fn labels_of(s: &Sample) -> Vec<String> {
+    use crate::windows::inspector::{measurements, readouts};
+    use engine::contract::interface::EngineInterface;
+    let ic = engine::inspector::ic_edit::PlainIc::of_latent(&s.ic);
+    let sim = crate::mock::MockEngine::new().snapshot().sim;
+    let orbit = engine::inspector::readouts::compute_ic(&sim, &s.ic).ok();
     let mut out = vec![hover_label::text(s, 50.0, 50.0), summary(s), kept_row(0, s)];
     out.extend(
-        crate::windows::inspector::readouts(s)
+        readouts::row(&ic, orbit.as_ref(), Some(&s.f2_word))
+            .into_iter()
+            .map(|(name, value)| format!("{name} {value}")),
+    );
+    out.extend(
+        measurements::rows(&ic)
             .into_iter()
             .map(|(name, value)| format!("{name} {value}")),
     );
@@ -364,9 +374,16 @@ fn check_labels(labels: &[String], fate: &str) {
     for l in &labels[..3] {
         assert!(l.contains(fate), "the label `{l}` does not name `{fate}`");
     }
+    // The Inspector's outcome is its own f64 march's, which need not end as the mock's sample does: a class's name.
+    let outcome = labels
+        .iter()
+        .find_map(|l| l.strip_prefix("outcome "))
+        .expect("the Inspector's outcome");
     assert!(
-        labels.contains(&format!("outcome {fate}")),
-        "the Inspector's outcome does not read `{fate}`"
+        SWATCHES
+            .iter()
+            .any(|w| display::name_of(w.state, w.detail) == Some(outcome)),
+        "the Inspector's outcome `{outcome}` is no class's display name"
     );
 }
 

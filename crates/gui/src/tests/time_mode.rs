@@ -874,7 +874,7 @@ fn time_mode_the_inspector_opens_at_the_pinned_row_time() {
             None,
         );
         let expect = app.time_axis.as_ref().and_then(|c| c.open_at(0.2, 0.6));
-        (app.windows.inspector.t, expect)
+        (app.view.inspector.t_cursor, expect)
     };
     let (t, expect) = open(true);
     assert_eq!(Some(t), expect, "opens at the hovered row's boundary");

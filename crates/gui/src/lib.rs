@@ -72,6 +72,7 @@ mod tests {
     mod f3_toggle_mock;
     mod field_source_window;
     mod frame_window_stats;
+    mod inspector_entry_points;
     mod labels_and_values;
     mod latent_unbounded_navigation;
     mod layout_least_window;

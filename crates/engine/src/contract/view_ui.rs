@@ -79,8 +79,14 @@ pub struct KeptOrbits {
     pub orbits: Vec<crate::contract::sample::Sample>,
 }
 
-/// Inspector `t_cursor` (gui_state_contract §2).
-pub struct Inspector {}
+/// The Inspector's `t_cursor` (gui_state_contract §2; trajectory_viewing §4, "Linked brushing"): the one time its three
+/// panes, its readouts and its plots are read at. It examines one frozen IC, so it is independent of the survey's
+/// playhead: nothing that moves the playhead moves it, and it moves no playhead.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Inspector {
+    /// The time, from 0 to the orbit's span.
+    pub t_cursor: f64,
+}
 
 /// Open windows (gui_state_contract §2).
 pub struct Windows {

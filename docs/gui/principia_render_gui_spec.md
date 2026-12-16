@@ -1668,14 +1668,16 @@ its HTML (`docs/gui/reference/ic_inspector.html`) is prior art.
     last point with `ρ̃ ≠ 0` and holds the Jacobi momenta in that frame; a drag off the landmark restores `ρ` along
     it, with `√I` and the momenta continuous. An IC that has never had `ρ̃ ≠ 0` takes the decode's frame angle 0
     (R-437).
-- **Pane 3:** the trajectory in real space (CoM frame).
-- **One timeline scrubs all three; editing the IC re-integrates the orbit live.** Integration is `computeIC` on the CPU in
-  f64 (trajectory_viewing §1); the engine is reached only through it and, for an IC given as its state (a built IC),
-  through its state-in sibling `computeICState` (R-586; `principia_ic_save.md` §3.4) (§6). *Was:* "the engine is
-  reached only through it (§6)." The Inspector holds no sound control: Listen
-is in the Trajectory panel and `Listen…` only (R-556, RQ-466 (a)). *Was:* "**listen** is here too. (Against R-541 G1's
-one place this is RQ-466; its option (a) applied meanwhile: listen is the Trajectory panel's only, and the Inspector
-holds no sound control. Gui review 5595359543 of PR #267, G1.)"
+- **Pane 3:** the trajectory in real space, in the centre-of-mass frame the march runs in: the CPU-f64 march's path,
+  a visualisation with no comparison claimed.
+- **One timeline scrubs all three; editing the IC re-integrates the orbit.** The time is `ViewUI.inspector.t_cursor`,
+  read by the three panes, the readouts and the plots; it is independent of the survey's playhead, which nothing in
+  the Inspector reads or writes. A hover over pane 2's sphere jumps it to the orbit's configuration nearest the
+  pointer. Integration is on the CPU in f64 (trajectory_viewing §1), and the engine is reached only two ways: a picked
+  IC (an atlas pixel, a kept orbit) through `computeIC`, once when the window opens on it; an IC built or edited in
+  pane 1 through its state-in sibling `computeICState` (`principia_ic_save.md` §3.4), once when the edit is over, with
+  the IC as built taken to its canonical state `C(as_built)`. The Inspector holds no sound control: Listen is in the
+  Trajectory panel and `Listen…` only.
 - **Where its precision runs out (R-574).** On by default: four runs of the clicked trajectory's IC under its own sim
   key (f32 on the GPU, f64, and each nudged by one ulp; for an atlas pixel of the current view the f32 run is bitwise
   what coloured the pixel, and only an atlas pixel's IC is decoded), the f32 run dashed over the f64 in panes 2 and 3, a
@@ -1702,10 +1704,25 @@ holds no sound control. Gui review 5595359543 of PR #267, G1.)"
   "Result…"; gui review G5 of PR #283, applied per R-369).
 - **Reset, Randomise, Burrau-ish, Rotate 15°, Scale × 1.25, Boost →** demonstrate the gauge quotient: the canonical pane
   doesn't move.
-- **Readouts:** latent `z`, `α, β`, masses (each body's mass beside its number, e.g. "body 1 (m = 5/12)", R-549),
-  `E · L_z`, outcome, F₂ word, round-trip error, gauge error; plots of energy error
-  and pair separations. On an `(L_z, E)` chart with softening on, the softened energy is shown beside the
-  Newtonian energy the axis reads (R-791). On the equilateral-point preset, the readout shows the two side ratios (R-798).
+- **Readouts:** latent `z`, `α, β`, masses (each body's mass beside its number, e.g. "body 1 (m = 5/12)"),
+  `E · L_z`, outcome, F₂ word, round-trip error, gauge error; plots of energy error `|ΔE/E|` and the pair separations
+  against the one time. On an `(L_z, E)` chart with softening on, the softened energy is shown beside the Newtonian
+  energy the axis reads. On the equilateral-point preset, the readout shows the two side ratios. The frames:
+  - `z`, `α, β`, the masses, `E`, `L_z` and everything else of the class are read off the canonical state `C(x)`
+    (translate, boost, rotate `ρ̃` onto `+x`, scale to `I = 1`), so none of them moves under the four gauge buttons;
+  - the round-trip error is the IC encoded to `z`, decoded and carried back through the gauge it was taken out of,
+    its largest body offset over the IC's size; the gauge error is the largest phase-space distance
+    (`principia_inverse_encode_contract.md` Part 4's norm) between `C(h·x)` and `C(x)` over the four handles `h`, each
+    applied once to the IC as built (translate by its size, boost by its speed unit, rotate 1 rad, scale × 2);
+  - the outcome, the energy error and the separations are the march's, in its centre-of-mass frame at `I = 1`.
+- **At the cursor:** the scalars of the march read at `t_cursor`: the time of its state there, `t_end_step` (the
+  macro steps the march took), its state (`running` before its end, its terminal state after), the escaper, `d_min`
+  and its pair, the closest approach so far, and the drifts `|ΔE/E|` and `|ΔL_z|` there.
+- **Measurements:** two groups. *Class, canonical frame*: the separations, the distances from the centre of mass, the
+  triangle's angles, `(α, β)`, `|pᵢ|`, the Jacobi momenta, `E`, `L_z` and `I`, all read off `C(x)`. *Gauge, as built*:
+  the size `R = √I`, the raw built `P`, the removed `v_COM` and the conditioning number `κ_C`, read off the IC as built,
+  so each moves with its own button. `κ_C` is defined in `ic_inspector_scratchpad.md`
+  § Degeneracy routing; past its flag the value carries `⚠ ρ → 0` or `⚠ R → 0`.
 - **Tabs: Inspect** and **Create & locate**: build an IC, see where it lands in `z` and its distance from the slice, then
   **lock the view on it**, **centre a slice through it**, **mark it in the figure**, or **keep it**.
 - **Copy, save, open, mark and export (R-586, R-587; `principia_ic_save.md`).** Ctrl+C copies the IC's record
