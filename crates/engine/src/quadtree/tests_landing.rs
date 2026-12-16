@@ -205,29 +205,39 @@ fn landing_each_source_delivers_the_landing_asked_for() {
     check_source(Stepped::new(64), "stepped");
 }
 
-validation::negative_control!(
-    landing_threaded_ignoring_it,
-    "the threaded march with its landing ignored",
-    expected = "the threaded march delivers another landing's records",
-    check_source(
-        Threaded::faulty(
-            Arc::new(Cpu),
-            1,
-            crate::quadtree::march::Fault::IgnoreLanding
-        ),
-        "threaded"
-    )
-);
+#[cfg(feature = "controls")]
+mod landing_threaded_ignoring_it {
+    use super::*;
 
-validation::negative_control!(
-    landing_stepped_ignoring_it,
-    "the stepped march with its landing ignored",
-    expected = "the stepped march delivers another landing's records",
-    check_source(
-        Stepped::faulty(64, crate::quadtree::march::Fault::IgnoreLanding),
-        "stepped"
-    )
-);
+    validation::negative_control!(
+        landing_each_source_delivers_the_landing_asked_for,
+        "the threaded march with its landing ignored",
+        expected = "the threaded march delivers another landing's records",
+        check_source(
+            Threaded::faulty(
+                Arc::new(Cpu),
+                1,
+                crate::quadtree::march::Fault::IgnoreLanding
+            ),
+            "threaded"
+        )
+    );
+}
+
+#[cfg(feature = "controls")]
+mod landing_stepped_ignoring_it {
+    use super::*;
+
+    validation::negative_control!(
+        landing_each_source_delivers_the_landing_asked_for,
+        "the stepped march with its landing ignored",
+        expected = "the stepped march delivers another landing's records",
+        check_source(
+            Stepped::faulty(64, crate::quadtree::march::Fault::IgnoreLanding),
+            "stepped"
+        )
+    );
+}
 
 // --- the cache ----------------------------------------------------------------------------------------------------
 
