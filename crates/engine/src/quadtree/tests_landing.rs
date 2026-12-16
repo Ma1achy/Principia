@@ -4,6 +4,9 @@
 //! - **The playhead's landing** is the latest landing of the sim key's grid at or before the playhead: on a horizon of
 //!   2 (16 landings of `Δ_sync = 1/8`), `t = −1`, 0 and 0.124 are landing 0, 0.125 is 1, 1 is 8, 1.99 is 15, and 2, 3
 //!   and NaN are the horizon (`None`). Control: a rule that rounds up reads 0.124 as landing 1.
+//! - **The horizon's end is the horizon.** On a horizon of 2.1249, short of a landing (its top rounds up to the
+//!   stored tick at 2.125, landing 17), a playhead at 2.1249 or past it is at the horizon (`None`), and one at 2.124 is
+//!   at landing 16. Control: the floor alone reads 2.1249 as landing 16.
 //! - **A landing's records are the march's at that landing.** A 4 × 4 quad of the start plane at landing `k` of a
 //!   horizon of 2 holds, for every sample, the outcome, the stored `SimState` word for word and the free-group word that
 //!   the column march of the horizon's run stores on its row `k` (`Slot::want`), for `k` = 0, 7 and 15. Control: the
@@ -102,6 +105,30 @@ validation::negative_control!(
             playhead_landing(sim, t)
         }
     })
+);
+
+/// `rule` places the playhead on a horizon just short of a landing.
+fn check_horizon_end(rule: &dyn Fn(&SimConfig, f64) -> Option<u32>) {
+    let key = sim(2.1249);
+    for (t, want) in [(2.124, Some(16)), (2.1249, None), (2.2, None)] {
+        assert_eq!(
+            rule(&key, t),
+            want,
+            "on the horizon 2.1249 the playhead at {t} is not at landing {want:?}"
+        );
+    }
+}
+
+#[test]
+fn landing_the_horizons_end_is_the_horizon() {
+    check_horizon_end(&playhead_landing);
+}
+
+validation::negative_control!(
+    landing_the_horizons_end_is_the_horizon,
+    "the floor alone",
+    expected = "on the horizon 2.1249 the playhead at 2.1249 is not at landing None",
+    check_horizon_end(&crate::quadtree::floored_landing)
 );
 
 // --- a landing's records ------------------------------------------------------------------------------------------

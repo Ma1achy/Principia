@@ -212,10 +212,21 @@ pub fn holds_window(id: &crate::contract::sim_config::ChartId) -> bool {
 
 /// The landing a quad's records stand at for the playhead `t` under `sim`: the latest landing of the sim key's march
 /// grid at or before `t` (`Δ_sync` apart, [`crate::time_coordinate::index_at_or_before`]), the grid a quad job marches
-/// on; `None` at or past the horizon's own top, and where the sim key has no grid, whose quads are refused at every
-/// landing. A time before 0 is landing 0. The march's own grid, not the Time readout's: a quad keyed on one landing and
+/// on; `None` at or past the horizon `T` (its records, whatever landing `T` rounds to), and where the sim key has no
+/// grid, whose quads are refused at every landing. A time before 0 is landing 0. The march's own grid, not the Time readout's: a quad keyed on one landing and
 /// marched to another would be drawn as the playhead's and be some other time's.
 pub fn playhead_landing(sim: &SimConfig, t: f64) -> Option<u32> {
+    // At or past `T` the playhead is at the horizon, before any flooring: the top is `T` rounded up to a stored tick,
+    // so a `T` just short of a landing floors to the landing before it, not to the horizon's records.
+    if t >= sim.horizon.t {
+        return None;
+    }
+    floored_landing(sim, t)
+}
+
+/// The latest landing at or before `t` short of the grid's top, the horizon's end not looked at: [`playhead_landing`]
+/// reads that first.
+pub(crate) fn floored_landing(sim: &SimConfig, t: f64) -> Option<u32> {
     use crate::time_coordinate::{index_at_or_before, TimeRefused};
     let key = crate::first_slice::uniforms_for(sim).ok()?;
     let grid = crate::field::record::Grid::of(&key);
