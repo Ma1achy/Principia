@@ -226,6 +226,14 @@ pub enum GuiStep {
     InspectorGhostStage3,
     /// The gauge ghost held after step 4, scale: the representative.
     InspectorGhostStage4,
+    /// The Inspector's pane 3, the pinned orbit in real space, the cursor halfway.
+    InspectorPane3,
+    /// The Inspector's readout row and plots.
+    InspectorReadouts,
+    /// The Inspector's measurement panel.
+    InspectorMeasurements,
+    /// The Inspector's scalar readout at the cursor.
+    InspectorScalarReadout,
     /// Pane 2's sphere as the constructor, the point in the upper half.
     ConstructorUpper,
     /// The constructor's point at the upper case's mirror place, the triangle flipped.
@@ -281,6 +289,10 @@ impl GuiStep {
             GuiStep::InspectorGhostStage2 => "inspector_ghost_stage2",
             GuiStep::InspectorGhostStage3 => "inspector_ghost_stage3",
             GuiStep::InspectorGhostStage4 => "inspector_ghost_stage4",
+            GuiStep::InspectorPane3 => "inspector_pane3",
+            GuiStep::InspectorReadouts => "inspector_readouts",
+            GuiStep::InspectorMeasurements => "inspector_measurements",
+            GuiStep::InspectorScalarReadout => "inspector_scalar_readout",
             GuiStep::ConstructorUpper => "constructor_upper",
             GuiStep::ConstructorLower => "constructor_lower",
             GuiStep::ConstructorEquator => "constructor_equator",

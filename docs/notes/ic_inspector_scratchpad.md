@@ -93,24 +93,49 @@ Two extra modes:
 
 ## Measurement readouts (gauge-invariant → hold under all four handles)
 
-- pairwise separations, shown r₁₂, r₁₃, r₂₃ (1-based, R-449; internally r₀₁, r₀₂, r₁₂, 0-based, R-22)
-- distance from COM per body
-- internal triangle angles / angles subtended at the COM
-- hyperradius R, shape angles (α, β) — the actual chart config coords
-- momentum magnitudes |pᵢ|, the Jacobi momenta (q0–q3 pre-encode)
-- totals: **P** — show the *raw* built P and the removed **v_COM** (encoded P is 0 by construction); **L**, **E** (free, just reported)
-- moment of inertia I
-- **live z** (8 numbers)
-- **shape-sphere marker** (S² widget) live under the drag — "the surface *is* the state space"
+The canonicalisation `C` takes an IC to its class representative: translate the centre of mass to 0, boost its
+velocity to 0, rotate `ρ̃` onto `+x`, scale to `I = 1`. A readout of the **class** is read off `C(x)`, so it holds under
+all four handles; a readout of the **gauge** is read off the IC as built, so it moves with its own handle and no other.
 
-Because they're all invariant, the measurement panel doubles as a second invariance check: rotate or scale the whole system and none of these numbers move.
+Class, read off `C(x)`:
+
+- pairwise separations, shown r 2–3, r 1–3, r 1–2: pair `k` is the pair without body `k + 1`, as the ledger names it
+- distance from the centre of mass per body
+- internal triangle angles
+- shape angles (α, β): the chart's config coordinates
+- momentum magnitudes |pᵢ|, the Jacobi momenta (q0–q3 before the encode)
+- **L**, **E**, the moment of inertia I (1 by construction)
+- **live z** (8 numbers), in the readout row
+- **shape-sphere marker** (S² widget) live under the drag: "the surface *is* the state space"
+
+Gauge, read off the IC as built (masses as ratios, momenta `mᵢvᵢ`):
+
+- the hyperradius, the size `R = √I`: moves with Scale
+- the raw built **P** and the removed **v_COM**: move with Boost (the encoded P is 0 by construction)
+- the conditioning number `κ_C` (§ Degeneracy routing)
+
+Because the class readouts are invariant, the measurement panel doubles as a second invariance check: rotate or scale
+the whole system and none of them moves. The gauge error states it as a number: the largest Part 4 phase-space
+distance between `C(h·x)` and `C(x)` over the four handles `h` applied once (translate by the IC's size, boost by its
+speed unit, rotate 1 rad, scale × 2); it is at rounding level for any IC `C` accepts.
 
 ## Degeneracy routing
 
-- **conditioning number** for canonicalisation, surfaced live.
-- **ρ → 0**: rotation pin undefined. **R → 0**: scale undefined. These are the *only* two ill-conditioning sites — and they're exactly the two gauge-fixings that aren't translation or boost. The readout is literally instrumenting those two steps.
-- past threshold → flip chart-encode ▸ **direct-physical-inject**, and flag it. Free degeneracy-finder, and it exercises both ingestion paths.
-- **cross-check**: for non-degenerate configs, run both paths and diff. Agreement validates direct-inject against chart-encode; divergence is a bug in one of them.
+- **conditioning number** for canonicalisation, surfaced live:
+  `κ_C = σ_max(W_out · J_C · W_in⁻¹)`, the largest singular value of the Jacobian of `C` at the IC as built, in the
+  Part 4 weights (`principia_inverse_encode_contract.md`) on both sides, with their extents taken in the centre-of-mass
+  frame so that translate and boost leave them alone. `J_C` is exact (forward-mode duals through `C`'s smooth form,
+  12 columns: the positions and momenta; the masses are held, since their columns carry the absolute position and the
+  lab-frame P and so would break the translate and boost invariance). It is `+∞` where `C` is undefined, `ρ̃ = 0` or
+  `I = 0`. It grows as `1/|ρ̃|` as ρ → 0 and as `1/R` as R → 0; over 500 random ICs it stayed below 21.
+- **The flag:** past `1/ε`, `ε` the encode's clamp (`EPS_Z`, 10⁻⁶), the readout flags it, naming the site: `ρ → 0` or
+  `R → 0`.
+- **ρ → 0**: rotation pin undefined. **R → 0**: scale undefined. These are the *only* two ill-conditioning sites, and
+  they're exactly the two gauge-fixings that aren't translation or boost. The readout instruments those two steps.
+- past threshold → flip chart-encode ▸ **direct-physical-inject**, and flag it. Free degeneracy-finder, and it
+  exercises both ingestion paths.
+- **cross-check**: for non-degenerate configs, run both paths and diff. Agreement validates direct-inject against
+  chart-encode; divergence is a bug in one of them.
 
 ## Bridges to the main view
 

@@ -476,12 +476,6 @@ const KEPT: &[(&str, &str, usize, &str)] = &[
         2,
         "the profiler's histogram bars, drawn",
     ),
-    (
-        "gui/src/windows/inspector/mod.rs",
-        "exp",
-        2,
-        "the inspector's mass readout",
-    ),
     ("gui/src/bench.rs", "ln", 1, "the benchmark's statistics"),
     ("gui/src/bench.rs", "exp", 1, "the benchmark's statistics"),
     (

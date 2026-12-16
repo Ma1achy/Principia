@@ -123,7 +123,16 @@ pub struct Bound {
         &crate::precision::MarchKey64,
         &mut dyn crate::hover::path::Walk,
     ),
+    /// The f64 march of the bound type with its path, `computeIC`'s and `computeICState`'s: the Inspector window's.
+    pub marched: MarchedFn,
 }
+
+/// The f64 march with its path ([`Bound::marched`]).
+pub type MarchedFn = fn(
+    &kernel::decode::Ic<f64>,
+    Option<kernel::decode::Degenerate>,
+    &crate::contract::sim_config::SimConfig,
+) -> Result<crate::inspector::Marched, crate::compute::ComputeError>;
 
 impl fmt::Debug for Bound {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -136,6 +145,7 @@ pub fn bound<P: Pair + 'static>() -> Bound {
     Bound {
         start: super::record::start::<P>,
         march64: crate::hover::path::march64::<P>,
+        marched: crate::inspector::marched::<P>,
     }
 }
 

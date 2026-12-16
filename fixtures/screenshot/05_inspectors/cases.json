@@ -51,6 +51,26 @@
       "artboard": "docs/gui/design/05_inspectors.png"
     },
     {
+      "name": "pane3",
+      "surface": { "kind": "gui", "screen": "01_main", "steps": ["inspector_pane3"] },
+      "artboard": "docs/gui/design/05_inspectors.png"
+    },
+    {
+      "name": "readouts",
+      "surface": { "kind": "gui", "screen": "01_main", "steps": ["inspector_readouts"] },
+      "artboard": "docs/gui/design/05_inspectors.png"
+    },
+    {
+      "name": "measurements",
+      "surface": { "kind": "gui", "screen": "01_main", "steps": ["inspector_measurements"] },
+      "artboard": "docs/gui/design/05_inspectors.png"
+    },
+    {
+      "name": "scalar_readout",
+      "surface": { "kind": "gui", "screen": "01_main", "steps": ["inspector_scalar_readout"] },
+      "artboard": "docs/gui/design/05_inspectors.png"
+    },
+    {
       "name": "constructor_upper",
       "surface": { "kind": "gui", "screen": "01_main", "steps": ["constructor_upper"] },
       "artboard": "docs/gui/design/05_inspectors.png"

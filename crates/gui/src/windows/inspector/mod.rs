@@ -1,40 +1,42 @@
 //! The Inspector's frame (render_gui_spec §G8; GUI_DESIGN_NOTES § "05 Inspector"; 05_inspectors.png): one IC, its
 //! trajectory, one timeline. The tabs Inspect and Create & locate; the gauge buttons ([`gauge_buttons`]); the three
-//! panes, 1 the IC ([`pane_ic`]: the bodies 0, 1, 2 with their velocity arrows and ghost markers at the playhead), 2 the
-//! canonical representative ([`pane_canonical`]: bodies with momentum arrows, or the shape sphere as the mass-weighted
-//! equirectangular map, with "ghost the gauge transform" and the round-trip ghost), 3 the trajectory in real space; one
-//! timeline scrubbing all three, with play, step and listen; the readouts (latent `z`, `α, β`, masses, `E · L_z`,
-//! outcome, F₂ word, round trip, gauge, as trajectory_viewing §4's readout row); the energy error and pair separation
-//! plots; and Create & locate's lock the view on it, centre a slice through it, mark it, keep it.
+//! panes, 1 the IC ([`pane_ic`]: the bodies with their velocity arrows and ghost markers at the cursor), 2 the
+//! canonical representative ([`pane_canonical`]: bodies with momentum arrows, or the shape sphere, with "ghost the gauge
+//! transform" and the round-trip ghost), 3 the trajectory in real space ([`pane_real`]); one timeline scrubbing all
+//! three ([`timeline`]); the readout row, the scalar readout at the cursor and the energy error and pair separation
+//! plots ([`readouts`]); the measurement panel with the conditioning number ([`measurements`]); and Create & locate's
+//! lock the view on it, centre a slice through it, mark it, keep it.
 //!
-//! Panes 1 and 2 are computed from the IC pane 1 holds ([`State::ic`]) on every frame, so an edit, a handle or a
-//! preset moves both at once; the orbit pane 3 draws (and the readouts read) follows once the engine has integrated the
-//! edit. Rotate, Scale and Boost move the IC and leave pane 2 and `z` as they were. Centre a slice through it sends one
-//! `SetField` on `z₀`; keep it keeps the orbit, as the Trajectory panel's keep does. The panes' and the timeline's
-//! arrows scrub the one timeline by `TimeStep`, in interaction mode; play runs it at one `t` a second, as the
-//! Trajectory panel's play does, and step moves it a point of the orbit's path. The readouts are the sample's where it
-//! has them (`z`, outcome, word, `E₀`, `α, β` as its shape-sphere point at `t = 0`, chart_decoder_contract Part 1), and
-//! placeholder content where it does not: the masses as a softmax of `z[6:8]` and a pinned 0, `L_z` from the paths'
-//! first step under them, the round trip a hash of the IC under 10⁻¹⁴, and the gauge error 0; the energy error grows to
-//! the sample's `|ΔE/E|` as the pairs close, the real readouts being `computeIC`'s. The real round trip is on pane 1
-//! and pane 2.
+//! **The engine** is reached through two entry points and no other: the picked IC through `computeIC`
+//! (`EngineSide::inspect_ic`, when the window opens), and an edited one through `computeICState`
+//! (`EngineSide::inspect_state`, once its edit is over). Each returns the orbit at f64 on the CPU with its path
+//! ([`Orbit`]); pane 3, the scalar readout and the plots read it at the cursor.
+//!
+//! **The cursor** is `ViewUI.inspector.t_cursor`, not the window's: one time for all three panes, independent of the
+//! survey's playhead ([`timeline`]). Panes 1 and 2 are computed from the IC pane 1 holds ([`State::ic`]) on every frame,
+//! so an edit, a handle or a preset moves both at once; the orbit follows once the engine has integrated the edit.
 //!
 //! Pane 3 is the Trajectory panel's view widget, so it takes its pointer: a drag pans and the wheel zooms about the
 //! pointer, and a double-click restores a pane's default; the window's own [`trajectory::Views`].
 
 pub mod gauge_buttons;
+pub mod measurements;
 pub mod pane_canonical;
 pub mod pane_ic;
+pub mod pane_real;
+pub mod readouts;
+pub mod timeline;
 
-use eframe::egui::{self, vec2, Button, Pos2, Rect, RichText, Sense, Slider, Stroke, Ui};
+use eframe::egui::{self, vec2, Button, CollapsingHeader, Rect, RichText, Sense, Ui};
 use engine::contract::sample::Sample;
 use engine::contract::set_field::SetField;
 use engine::contract::sim_config::Latent;
 use engine::contract::view_ui::KeptOrbits;
 use engine::inspector::canonical::{canonical, ghost, Gauge};
 use engine::inspector::ic_edit::{PlainIc, SplitMix};
+use engine::inspector::readouts::Orbit;
 
-use crate::explore::trajectory::{self, index_at, BODY_COLOURS};
+use crate::explore::trajectory;
 use crate::keyboard::scopes::{Adjust, Base, Scope, ScopeId, ScopeTree, StepKind};
 use crate::windows::{note, Keys};
 
@@ -69,6 +71,14 @@ pub const GHOST: ScopeId = "in_ghost";
 pub const LISTEN: ScopeId = "in_listen";
 /// Locate's section.
 pub const LOCATE: ScopeId = "in_locate";
+/// The readout row's section.
+pub const READOUTS: ScopeId = "in_readouts";
+/// The scalar readout at the cursor.
+pub const AT_CURSOR: ScopeId = "in_at_cursor";
+/// The plots.
+pub const PLOTS: ScopeId = "in_plots";
+/// The measurement panel.
+pub const MEASUREMENTS: ScopeId = "in_measurements";
 
 pub use gauge_buttons::{BOOST, GAUGE_IDS, ROTATE_DEG, SCALE};
 /// The three panes, in order, with their captions (05_inspectors.png).
@@ -96,6 +106,8 @@ pub const LOCATE_IDS: [(ScopeId, &str, bool); 4] = [
 ];
 /// The panes' line with no IC.
 pub const NO_IC: &str = "no IC";
+/// The line under the panes when the picked IC has no orbit: the engine side refused it.
+pub const NO_ORBIT: &str = "no orbit";
 /// The line under the panes when the last edit has no orbit: pane 3 is the IC before it.
 pub const EDIT_DROPPED: &str = "this edit has no orbit: pane 3 shows the IC before it";
 /// The timeline's hover tip.
@@ -104,8 +116,13 @@ pub const TIMELINE_TIP: &str = "One timeline for all three panes";
 /// The Inspector's own state: the GUI's.
 #[derive(Clone, Debug, PartialEq)]
 pub struct State {
-    /// The IC inspected and its orbit.
+    /// The sample the window opened on: the picked pixel's IC, its place on the figure and its F₂ word.
     pub sample: Option<Sample>,
+    /// The orbit pane 3, the scalar readout and the plots read: the picked IC's through `computeIC`, then each edit's
+    /// through `computeICState`.
+    pub orbit: Option<Orbit>,
+    /// The picked pixel's F₂ word, until an edit: the orbit an edit gets is marched without one.
+    pub word: Option<String>,
     /// The IC pane 1 draws and edits, the sample's IC as plain bodies and then what the drags and the popover made of
     /// it; the sample's orbit follows it once the engine has integrated the edit.
     pub ic: Option<PlainIc>,
@@ -114,8 +131,6 @@ pub struct State {
     /// The last edit has no orbit: it has no latent point or the engine side returned none. Pane 3 and the readouts are
     /// still the orbit of the IC before it, and the window says so.
     pub unintegrated: bool,
-    /// The timeline's time.
-    pub t: f64,
     /// Create & locate (`true`) or Inspect.
     pub create: bool,
     /// The canonical pane's sphere (`true`) or its bodies.
@@ -146,10 +161,11 @@ impl Default for State {
     fn default() -> Self {
         Self {
             sample: None,
+            orbit: None,
+            word: None,
             ic: None,
             edit: pane_ic::Edit::default(),
             unintegrated: false,
-            t: 0.0,
             create: false,
             sphere: false,
             listen: false,
@@ -170,11 +186,12 @@ impl Default for State {
 pub const RANDOMISE_SEED: u64 = 1;
 
 impl State {
-    /// Seeds the window with `sample`, its timeline at 0; the IC it opens on is Reset's.
+    /// Seeds the window with `sample`, no orbit yet; the IC it opens on is Reset's.
     pub fn seed(&mut self, sample: Option<&Sample>) {
         let ic = sample.map(|s| PlainIc::of_latent(&s.ic));
         *self = Self {
             sample: sample.cloned(),
+            word: sample.map(|s| s.f2_word.clone()),
             ic,
             home: ic,
             rng: self.rng,
@@ -182,30 +199,60 @@ impl State {
         };
     }
 
-    /// The latent point of the IC pane 1 was edited to, once its edit is over (a drag released, a popover field
-    /// changed): for the app to integrate through the engine side's `computeIC` and hand back to
-    /// [`State::integrated`]. `None` while nothing is pending, or where the edit has no latent point (a mass off 0, two
-    /// bodies on one point).
-    pub fn take_request(&mut self) -> Option<Latent> {
+    /// The orbit `computeIC` gave the picked IC, or none where the engine side refused it.
+    pub fn opened(&mut self, orbit: Option<Orbit>) {
+        self.unintegrated = false;
+        self.orbit = orbit;
+    }
+
+    /// Whether pane 1's IC is no longer the one the window opened on: an edit, a gauge button or Randomise moved it.
+    pub fn edited(&self) -> bool {
+        self.ic != self.home
+    }
+
+    /// The `z` Centre moves the slice to: the picked sample's until pane 1 is edited, then the edited IC's. `None` with
+    /// no IC, or an edit with no latent point.
+    pub fn centre_z(&self) -> Option<Latent> {
+        // Don't decode the picked IC through `PlainIc::latent` too: its round trip is not bitwise, and Centre on an
+        // unedited IC must land on the picked pixel's own `z`.
+        if self.edited() {
+            self.ic.as_ref().and_then(PlainIc::latent)
+        } else {
+            self.sample.as_ref().map(|s| s.ic)
+        }
+    }
+
+    /// Whether Keep acts: it keeps the picked sample, which is not the orbit once pane 1 is edited.
+    pub fn keeps(&self) -> bool {
+        self.sample.is_some() && !self.edited()
+    }
+
+    /// The IC pane 1 was edited to, once its edit is over (a drag released, a popover field changed): for the app to
+    /// integrate through the engine side's `computeICState` and hand back to [`State::integrated`]. `None` while nothing
+    /// is pending, or where the edit has no state to march (a mass off 0, a value not finite).
+    pub fn take_request(&mut self) -> Option<PlainIc> {
         if !std::mem::take(&mut self.edit.stale) {
             return None;
         }
-        let z = self.ic.as_ref().and_then(PlainIc::latent);
-        self.unintegrated = z.is_none();
-        z
+        let ic = self
+            .ic
+            .filter(|ic| engine::inspector::readouts::as_built(ic).is_some());
+        self.unintegrated = ic.is_none();
+        ic
     }
 
-    /// The orbit the engine integrated for the edit: panes 2 and 3 and the readouts show it, pane 1 keeps the IC as
-    /// edited, and the timeline stays where it was, kept on the new orbit.
-    pub fn integrated(&mut self, sample: Sample) {
+    /// The orbit the engine integrated for the edit: pane 3, the scalar readout and the plots show it, pane 1 keeps the
+    /// IC as edited, and the cursor `t` stays where it was, kept on the new orbit.
+    pub fn integrated(&mut self, orbit: Orbit, t: &mut f64) {
         self.unintegrated = false;
-        self.t = self.t.min(sample.path_t);
-        self.sample = Some(sample);
+        self.word = None;
+        timeline::scrub(t, *t, Some(&orbit));
+        self.orbit = Some(orbit);
     }
 
-    /// One frame at `seconds`: the ghost runs on while it is on and not held, and the timeline plays on at one `t` a
+    /// One frame at `seconds`: the ghost runs on while it is on and not held, and the cursor `t` plays on at one `t` a
     /// second, stopping at the orbit's end.
-    pub fn advance(&mut self, seconds: f64) {
+    pub fn advance(&mut self, seconds: f64, t: &mut f64) {
         let dt = self
             .last_seconds
             .map_or(0.0, |last| (seconds - last).max(0.0));
@@ -213,10 +260,10 @@ impl State {
         if self.ghost && self.ghost_stage.is_none() {
             self.ghost_clock = (self.ghost_clock + dt).rem_euclid(pane_canonical::HOLD_END);
         }
-        let span = self.sample.as_ref().map_or(0.0, |s| s.path_t);
+        let span = timeline::span(self.orbit.as_ref());
         if self.playing {
-            self.t = (self.t + dt).min(span);
-            if self.t >= span {
+            *t = (*t + dt).min(span);
+            if *t >= span {
                 self.playing = false;
             }
         }
@@ -236,18 +283,18 @@ impl State {
         )
     }
 
-    /// The timeline moved `by` points of the orbit's path, kept on it, and paused.
-    pub fn step(&mut self, by: i64) {
-        let Some(sample) = &self.sample else {
+    /// The cursor `t` moved `by` states of the orbit's path, kept on it, and paused.
+    pub fn step(&mut self, by: i64, t: &mut f64) {
+        let Some(orbit) = &self.orbit else {
             return;
         };
-        let n = sample.shape.len();
+        let n = orbit.times.len();
         if n < 2 {
             return;
         }
-        let i = index_at(self.t, sample.path_t, n) as i64;
+        let i = orbit.index_at(*t) as i64;
         let j = (i + by).clamp(0, n as i64 - 1);
-        self.t = sample.path_t * j as f64 / (n - 1) as f64;
+        *t = orbit.times[j as usize];
         self.playing = false;
     }
 }
@@ -288,6 +335,10 @@ pub fn register(tree: &mut ScopeTree) {
     );
     tree.register(Some(TIMELINE_SECTION), Scope::control(STEP, "step"));
     tree.register(Some(TIMELINE_SECTION), Scope::control(LISTEN, "listen"));
+    tree.register(Some(WINDOW), Scope::group(READOUTS, "readouts"));
+    tree.register(Some(WINDOW), Scope::group(AT_CURSOR, "at the cursor"));
+    tree.register(Some(WINDOW), Scope::group(PLOTS, "plots"));
+    tree.register(Some(WINDOW), Scope::group(MEASUREMENTS, "measurements"));
     tree.register(Some(WINDOW), Scope::group(LOCATE, "Locate"));
     for (id, label, acts) in LOCATE_IDS {
         let scope = if acts {
@@ -299,8 +350,15 @@ pub fn register(tree: &mut ScopeTree) {
     }
 }
 
-/// Enter on control `id`, as its click: centre pushes its `SetField` to `edits`, keep keeps the orbit in `kept`.
-pub fn activate(id: &str, state: &mut State, kept: &mut KeptOrbits, edits: &mut Vec<SetField>) {
+/// Enter on control `id`, as its click, the cursor `t`: centre pushes its `SetField` to `edits`, keep keeps the sample
+/// in `kept`.
+pub fn activate(
+    id: &str,
+    state: &mut State,
+    t: &mut f64,
+    kept: &mut KeptOrbits,
+    edits: &mut Vec<SetField>,
+) {
     if gauge_buttons::act(id, state) {
         return;
     }
@@ -312,23 +370,23 @@ pub fn activate(id: &str, state: &mut State, kept: &mut KeptOrbits, edits: &mut 
         LISTEN => state.listen = !state.listen,
         GHOST => state.ghost = !state.ghost,
         PLAY => {
-            if let Some(s) = &state.sample {
+            if let Some(o) = &state.orbit {
                 // Play at the end starts over.
-                if !state.playing && state.t >= s.path_t {
-                    state.t = 0.0;
+                if !state.playing && *t >= o.span() {
+                    *t = 0.0;
                 }
                 state.playing = !state.playing;
             }
         }
-        STEP_BACK => state.step(-1),
-        STEP => state.step(1),
+        STEP_BACK => state.step(-1, t),
+        STEP => state.step(1, t),
         "in_centre" => {
-            if let Some(s) = &state.sample {
-                edits.push(crate::explore::manifold_view::z0_edit(s.ic));
+            if let Some(z) = state.centre_z() {
+                edits.push(crate::explore::manifold_view::z0_edit(z));
             }
         }
         "in_keep" => {
-            if let Some(s) = &state.sample {
+            if let Some(s) = state.sample.as_ref().filter(|_| state.keeps()) {
                 if !kept.orbits.contains(s) && kept.orbits.len() < trajectory::MAX_KEPT {
                     kept.orbits.push(s.clone());
                 }
@@ -338,158 +396,15 @@ pub fn activate(id: &str, state: &mut State, kept: &mut KeptOrbits, edits: &mut 
     }
 }
 
-/// The arrows on a pane or the timeline, in interaction mode: `TimeStep` steps of `[0, path_t]`, kept on it.
-pub fn adjust(adjust: &Adjust, state: &mut State) {
+/// The arrows on a pane or the timeline, in interaction mode: `TimeStep` steps of the orbit's span, the cursor `t` kept
+/// on it.
+pub fn adjust(adjust: &Adjust, state: &mut State, t: &mut f64) {
     let scrubs = adjust.scope == TIMELINE || PANE_IDS.iter().any(|(p, _)| *p == adjust.scope);
-    let (Some(sample), Base::OfRange(fraction), true) = (&state.sample, adjust.delta(), scrubs)
+    let (Some(orbit), Base::OfRange(fraction), true) = (&state.orbit, adjust.delta(), scrubs)
     else {
         return;
     };
-    state.t = (state.t + fraction * sample.path_t).clamp(0.0, sample.path_t);
-}
-
-/// The minimum pair separation at each point of `sample`'s paths.
-fn closest(sample: &Sample) -> Vec<f64> {
-    let b = &sample.bodies;
-    let n = b.iter().map(Vec::len).min().unwrap_or(0);
-    (0..n)
-        .map(|k| {
-            [(0, 1), (1, 2), (0, 2)]
-                .map(|(p, q): (usize, usize)| {
-                    let (a, c) = (b[p][k], b[q][k]);
-                    ((a[0] - c[0]).powi(2) + (a[1] - c[1]).powi(2)).sqrt()
-                })
-                .into_iter()
-                .fold(f64::INFINITY, f64::min)
-        })
-        .collect()
-}
-
-/// The energy error over the orbit (placeholder content): growing from 0 to the sample's `|ΔE/E|`, each step by the
-/// inverse of the pairs' closest separation there, so it climbs at the close encounters, as an integrator's does.
-pub fn energy_error(sample: &Sample) -> Vec<f64> {
-    let weights: Vec<f64> = closest(sample).iter().map(|d| 1.0 / d.max(1e-9)).collect();
-    let total: f64 = weights.iter().sum::<f64>().max(f64::MIN_POSITIVE);
-    let mut sum = 0.0;
-    weights
-        .iter()
-        .map(|w| {
-            sum += w;
-            sample.energy_drift * sum / total
-        })
-        .collect()
-}
-
-/// The energy error plot: [`energy_error`] over the orbit, against its largest, in the hyperlink colour.
-pub(crate) fn energy_plot(ui: &mut Ui, sample: &Sample) {
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), Sense::hover());
-    let painter = ui.painter_at(rect);
-    painter.rect_filled(rect, 0.0, ui.visuals().extreme_bg_color);
-    let e = energy_error(sample);
-    let top = e.iter().copied().fold(f64::MIN_POSITIVE, f64::max);
-    let n = e.len();
-    let points: Vec<Pos2> = e
-        .iter()
-        .enumerate()
-        .map(|(k, v)| {
-            let x = rect.min.x + rect.width() * k as f32 / (n.max(2) - 1) as f32;
-            egui::pos2(x, rect.max.y - rect.height() * (v / top) as f32)
-        })
-        .collect();
-    painter.add(egui::Shape::line(
-        points,
-        Stroke::new(1.0, ui.visuals().hyperlink_color),
-    ));
-}
-
-/// The masses (placeholder content): a softmax of `z[6]`, `z[7]` and a pinned 0, the mass block's two controls onto the
-/// simplex (chart_decoder_contract Part 1, `D_mass`).
-pub fn masses(sample: &Sample) -> [f64; 3] {
-    let e = [sample.ic[6].exp(), sample.ic[7].exp(), 1.0];
-    let sum: f64 = e.iter().sum();
-    e.map(|x| x / sum)
-}
-
-/// `L_z` (placeholder content): `Σ m (x v_y − y v_x)` over the bodies under [`masses`], their velocities the paths'
-/// first step over its `t`; 0 for a path under two points.
-pub fn l_z(sample: &Sample) -> f64 {
-    let m = masses(sample);
-    let n = sample.bodies.iter().map(Vec::len).min().unwrap_or(0);
-    if n < 2 {
-        return 0.0;
-    }
-    let dt = sample.path_t / (n - 1) as f64;
-    sample
-        .bodies
-        .iter()
-        .zip(m)
-        .map(|(path, m)| {
-            let (a, b) = (path[0], path[1]);
-            let v = [(b[0] - a[0]) / dt, (b[1] - a[1]) / dt];
-            m * (a[0] * v[1] - a[1] * v[0])
-        })
-        .sum()
-}
-
-/// The readouts, in trajectory_viewing §4's order, each `(name, value)`, for the sample's IC.
-pub fn readouts(s: &Sample) -> Vec<(&'static str, String)> {
-    let z: Vec<String> = s.ic.iter().map(|v| format!("{v:+.3}")).collect();
-    let [alpha, beta] = s.shape.first().copied().unwrap_or([f64::NAN; 2]);
-    let m = masses(s);
-    // A placeholder round trip, under 10⁻¹⁴ (the IC Inspector's verified bound, its scratchpad).
-    let round_trip = 1e-15 * (1.0 + 9.0 * crate::defaults::hash(s.ic.iter().sum::<f64>()));
-    vec![
-        // Four to a line: the eight in one line are wider than the window.
-        (
-            "latent z",
-            format!("{}\n{}", z[..4].join(" "), z[4..].join(" ")),
-        ),
-        ("α, β", format!("{alpha:.3} · {beta:.3}")),
-        ("masses", format!("{:.3} · {:.3} · {:.3}", m[0], m[1], m[2])),
-        ("E · L_z", format!("{:.3} · {:+.3}", s.e0, l_z(s))),
-        (
-            "outcome",
-            s.fate.clone().unwrap_or_else(|| "undecided".into()),
-        ),
-        (
-            "F₂ word",
-            if s.f2_word.is_empty() {
-                "—".to_owned()
-            } else {
-                s.f2_word.clone()
-            },
-        ),
-        ("round trip", format!("{round_trip:.1e}")),
-        ("gauge", format!("{:.1e}", 0.0)),
-        ("|ΔE/E|", format!("{:.1e}", s.energy_drift)),
-        ("min separation", format!("{:.1e}", s.min_separation)),
-    ]
-}
-
-/// The pair separations over the orbit, each pair in its first body's colour.
-pub(crate) fn separations(ui: &mut Ui, sample: &Sample) {
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 40.0), Sense::hover());
-    let painter = ui.painter_at(rect);
-    painter.rect_filled(rect, 0.0, ui.visuals().extreme_bg_color);
-    let b = &sample.bodies;
-    let n = b.iter().map(Vec::len).min().unwrap_or(0);
-    let pairs = [(0, 1), (1, 2), (0, 2)];
-    let d = |p: usize, q: usize, k: usize| {
-        let (a, c) = (b[p][k], b[q][k]);
-        ((a[0] - c[0]).powi(2) + (a[1] - c[1]).powi(2)).sqrt()
-    };
-    let top = (0..n)
-        .flat_map(|k| pairs.map(|(p, q)| d(p, q, k)))
-        .fold(f64::MIN_POSITIVE, f64::max);
-    for (p, q) in pairs {
-        let points: Vec<Pos2> = (0..n)
-            .map(|k| {
-                let x = rect.min.x + rect.width() * k as f32 / (n.max(2) - 1) as f32;
-                egui::pos2(x, rect.max.y - rect.height() * (d(p, q, k) / top) as f32)
-            })
-            .collect();
-        painter.add(egui::Shape::line(points, Stroke::new(1.0, BODY_COLOURS[p])));
-    }
+    timeline::scrub(t, *t + fraction * orbit.span(), Some(orbit));
 }
 
 /// A row of buttons, each `(id, label, selected, enabled)`, placed with their section's scope; a click pushes the id to
@@ -536,11 +451,39 @@ pub fn draw_pane_2(
     }
 }
 
-/// Draws the window's content; its clicks act as Enter does.
+/// A grid of `(name, value)` rows in the readouts' monospace, a row with no value a heading.
+fn grid<N: AsRef<str>>(ui: &mut Ui, id: &str, rows: &[(N, String)]) {
+    egui::Grid::new(id).show(ui, |ui| {
+        for (name, value) in rows {
+            if value.is_empty() {
+                ui.label(RichText::new(name.as_ref()).strong());
+            } else {
+                ui.label(RichText::new(name.as_ref()).monospace().weak());
+                ui.label(RichText::new(value).monospace());
+            }
+            ui.end_row();
+        }
+    });
+}
+
+/// A section under a collapsing heading `title`, open by default, placed with its scope `id`.
+fn section(ui: &mut Ui, keys: &mut Keys<'_>, id: ScopeId, title: &str, add: impl FnOnce(&mut Ui)) {
+    let shown = CollapsingHeader::new(RichText::new(title).strong())
+        .id_salt(id)
+        .default_open(true)
+        .show(ui, add);
+    let rect = shown.body_response.map_or(shown.header_response.rect, |b| {
+        shown.header_response.rect.union(b.rect)
+    });
+    keys.place_rect(ui, id, rect);
+}
+
+/// Draws the window's content, the cursor `t`; its clicks act as Enter does.
 pub fn show(
     ui: &mut Ui,
     keys: &mut Keys<'_>,
     state: &mut State,
+    t: &mut f64,
     (kept, edits): (&mut KeptOrbits, &mut Vec<SetField>),
 ) {
     let mut clicked: Vec<ScopeId> = Vec::new();
@@ -559,10 +502,7 @@ pub fn show(
         .map(|&(id, l, acts)| (id, l, false, acts))
         .collect();
     row(ui, keys, GAUGE, &gauge, &mut clicked);
-    let i = state
-        .sample
-        .as_ref()
-        .map_or(0, |s| index_at(state.t, s.path_t, s.shape.len()));
+    let i = state.orbit.as_ref().map_or(0, |o| o.index_at(*t));
     let panes = ui
         .scope(|ui| {
             let gap = ui.spacing().item_spacing.x;
@@ -575,9 +515,9 @@ pub fn show(
                         .rect_filled(rect, 0.0, ui.visuals().extreme_bg_color);
                     let pane = pane.on_hover_text(*caption);
                     keys.place(id, &pane);
-                    let Some(sample) = &state.sample else {
+                    if state.sample.is_none() {
                         continue;
-                    };
+                    }
                     let r = rect.width().min(rect.height()) / 2.0;
                     match k {
                         0 => {
@@ -595,7 +535,11 @@ pub fn show(
                                         .unwrap_or_else(|| pane_ic::frame_of(ic)),
                                     ..at(&state.edit)
                                 };
-                                pane_ic::draw(ui, &canvas, ic, &pane_ic::ghosts(ic, sample, i));
+                                let ghosts = state
+                                    .orbit
+                                    .as_ref()
+                                    .map_or([None; 3], |o| pane_real::ghosts(ic, o, i));
+                                pane_ic::draw(ui, &canvas, ic, &ghosts);
                                 if let Some(g) = ghost(ic) {
                                     pane_canonical::draw_round_trip(ui, &canvas, &g);
                                 }
@@ -624,11 +568,20 @@ pub fn show(
                                     ghost_at,
                                 );
                             }
+                            if let (true, false, Some(orbit)) =
+                                (state.sphere, state.ghost, &state.orbit)
+                            {
+                                let map =
+                                    pane_canonical::SphereMap::viewed(rect, state.constructor.view);
+                                timeline::sphere_hover(ui, &pane, &map, orbit, t);
+                            }
                         }
                         _ => {
                             let real = &mut state.views.real;
                             trajectory::pan_zoom_input(ui, &pane, rect.center(), vec2(r, r), real);
-                            trajectory::real_space(ui, rect, sample, i, &state.views.real);
+                            if let Some(orbit) = &state.orbit {
+                                pane_real::draw(ui, rect, orbit, i, &state.views.real);
+                            }
                         }
                     }
                 }
@@ -657,68 +610,62 @@ pub fn show(
         note(ui, NO_IC);
     } else if state.unintegrated {
         note(ui, EDIT_DROPPED);
+    } else if state.orbit.is_none() {
+        note(ui, NO_ORBIT);
     }
-    let span = state.sample.as_ref().map_or(0.0, |s| s.path_t);
-    let timeline = ui
-        .scope(|ui| {
-            let has = state.sample.is_some();
-            // The scrubber on its own row, across the window; the transport, the time and listen under it.
-            ui.spacing_mut().slider_width = ui.available_width();
-            let scrub = ui.add_enabled(
-                has,
-                Slider::new(&mut state.t, 0.0..=span.max(f64::MIN_POSITIVE)).show_value(false),
+    timeline::show(ui, keys, state, t, &mut clicked);
+    if let Some(ic) = &state.ic {
+        section(ui, keys, READOUTS, "Readouts", |ui| {
+            grid(
+                ui,
+                "inspector readouts",
+                &readouts::row(ic, state.orbit.as_ref(), state.word.as_deref()),
             );
-            let scrub = scrub.on_hover_text(TIMELINE_TIP);
-            keys.place(TIMELINE, &scrub);
-            ui.horizontal(|ui| {
-                for (id, label, on) in [
-                    // ⏵ and ⏴, a pair the font has both of.
-                    (PLAY, if state.playing { "⏸" } else { "⏵" }, state.playing),
-                    (STEP_BACK, "⏴ step", false),
-                    (STEP, "step ⏵", false),
-                ] {
-                    let button = ui.add_enabled(has, Button::selectable(on, label));
-                    if button.clicked() {
-                        clicked.push(id);
-                    }
-                    keys.place(id, &button);
-                }
-                ui.label(RichText::new(format!("t {:.2} / {span:.2}", state.t)).monospace());
-                let listen = ui.add(Button::selectable(state.listen, "listen"));
-                if listen.clicked() {
-                    clicked.push(LISTEN);
-                }
-                keys.place(LISTEN, &listen);
-            });
-        })
-        .response;
-    keys.place_rect(ui, TIMELINE_SECTION, timeline.rect);
-    if let Some(s) = &state.sample {
-        egui::Grid::new("inspector readouts").show(ui, |ui| {
-            // The round trip is the edited IC's own, the ghost's error; the sample's row is a placeholder.
-            let live = state.ic.as_ref().and_then(ghost).map(|g| g.error);
-            for (name, value) in readouts(s) {
-                let value = match (name, live) {
-                    ("round trip", Some(e)) => format!("{e:.1e}"),
-                    _ => value,
-                };
-                ui.label(RichText::new(name).monospace().weak());
-                ui.label(RichText::new(value).monospace());
-                ui.end_row();
-            }
         });
-        ui.label(RichText::new("▾ Energy error |ΔE/E|").strong());
-        energy_plot(ui, s);
-        ui.label(RichText::new("▾ Pair separations").strong());
-        separations(ui, s);
+    }
+    if let Some(orbit) = &state.orbit {
+        section(ui, keys, AT_CURSOR, "At the cursor", |ui| {
+            grid(ui, "inspector at cursor", &readouts::at_cursor(orbit, *t));
+        });
+        section(
+            ui,
+            keys,
+            PLOTS,
+            "Energy error |ΔE/E| · pair separations",
+            |ui| {
+                readouts::energy_plot(ui, orbit, *t);
+                ui.horizontal(|ui| {
+                    for (k, name) in readouts::pair_names().into_iter().enumerate() {
+                        ui.label(
+                            RichText::new(format!("r {name}"))
+                                .monospace()
+                                .color(readouts::pair_colour(k)),
+                        );
+                    }
+                });
+                readouts::separation_plot(ui, orbit, *t);
+            },
+        );
+    }
+    if let Some(ic) = &state.ic {
+        section(ui, keys, MEASUREMENTS, "Measurements", |ui| {
+            grid(ui, "inspector measurements", &measurements::rows(ic));
+        });
     }
     let locate: Vec<_> = LOCATE_IDS
         .iter()
-        .map(|&(id, l, acts)| (id, l, false, acts && state.sample.is_some()))
+        .map(|&(id, l, acts)| {
+            let on = match id {
+                "in_keep" => state.keeps(),
+                "in_centre" => state.centre_z().is_some(),
+                _ => acts && state.sample.is_some(),
+            };
+            (id, l, false, on)
+        })
         .collect();
     ui.label(RichText::new("▾ Locate").strong());
     row(ui, keys, LOCATE, &locate, &mut clicked);
     for id in clicked {
-        activate(id, state, kept, edits);
+        activate(id, state, t, kept, edits);
     }
 }

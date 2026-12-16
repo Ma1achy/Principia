@@ -111,6 +111,14 @@ pub enum InspectorCase {
     Pane2Sphere,
     /// `inspector_ghost_stage1` to `4`: the gauge ghost held after step 1 to 4 (translate, boost, rotate, scale).
     GhostStage(usize),
+    /// `inspector_pane3`: the pinned pixel's orbit in real space, the cursor halfway along it.
+    Pane3,
+    /// `inspector_readouts`: the readout row and the plots, the cursor halfway, scrolled to the plots.
+    Readouts,
+    /// `inspector_measurements`: the measurement panel, class and gauge.
+    Measurements,
+    /// `inspector_scalar_readout`: the scalar readout at the cursor, halfway.
+    ScalarReadout,
     /// `constructor_upper`, `constructor_lower` and `constructor_equator`: pane 2's sphere as the constructor, the IC's
     /// shape set to an upper-half point, its mirror place `(θ, π − φ)` in the lower half, and the equator, as a drag of
     /// the point sets it.
@@ -148,7 +156,11 @@ impl InspectorCase {
             | Self::Pane2Bodies
             | Self::Pane2Sphere
             | Self::GhostStage(_)
-            | Self::Constructor(_) => 1.0,
+            | Self::Constructor(_)
+            | Self::Pane3
+            | Self::Readouts
+            | Self::Measurements
+            | Self::ScalarReadout => 1.0,
             Self::FitLarge => 1e4,
             Self::FitSmall => 1e-4,
         }
@@ -163,9 +175,29 @@ pub fn inspector_case<S: crate::side::EngineSide>(
     at: [f64; 2],
     case: InspectorCase,
 ) {
+    use crate::windows::inspector::{self, timeline};
     let ctx = headless.ctx.clone();
     app.pin_at(at);
     app.open_window(&ctx, engine::contract::view_ui::Window::Inspector, None);
+    // The orbit cases show the pinned pixel as `computeIC` gives it, its F₂ word included, the cursor halfway along
+    // it and the window scrolled to the case's section.
+    let section = match case {
+        InspectorCase::Pane3 => Some(inspector::PANES),
+        InspectorCase::Readouts => Some(inspector::PLOTS),
+        InspectorCase::Measurements => Some(inspector::MEASUREMENTS),
+        InspectorCase::ScalarReadout => Some(inspector::AT_CURSOR),
+        _ => None,
+    };
+    if let Some(section) = section {
+        let orbit = app.windows.inspector.orbit.as_ref();
+        let half = 0.5 * timeline::span(orbit);
+        timeline::scrub(&mut app.view.inspector.t_cursor, half, orbit);
+        app.view.focus.path = vec![inspector::WINDOW.to_owned(), section.to_owned()];
+        for _ in 0..RUN_SETTLE_FRAMES {
+            let _ = headless.frame(app, Vec::new());
+        }
+        return;
+    }
     let inspector = &mut app.windows.inspector;
     if let Some(ic) = &mut inspector.ic {
         if ic.v.iter().flatten().all(|v| v.abs() < 1e-9) {
@@ -319,7 +351,7 @@ pub const LOCK_AT: (f32, f32) = (0.35, 0.6);
 
 /// The steps by name: the closed list (RQ-253), with the keyboard's keys (TASK-M6-25), the Manifold view's
 /// (TASK-M6-26), the hover, Alt+1 and Space (TASK-M6-27), and R-451 B8's compass cases (TASK-M6-33).
-pub const STEPS: [(&str, Step); 49] = [
+pub const STEPS: [(&str, Step); 53] = [
     ("f3", Step::F3),
     ("raise_warning", Step::RaiseWarning),
     ("raise_error", Step::RaiseError),
@@ -395,6 +427,19 @@ pub const STEPS: [(&str, Step); 49] = [
     (
         "inspector_ghost_stage4",
         Step::Inspector(InspectorCase::GhostStage(4)),
+    ),
+    ("inspector_pane3", Step::Inspector(InspectorCase::Pane3)),
+    (
+        "inspector_readouts",
+        Step::Inspector(InspectorCase::Readouts),
+    ),
+    (
+        "inspector_measurements",
+        Step::Inspector(InspectorCase::Measurements),
+    ),
+    (
+        "inspector_scalar_readout",
+        Step::Inspector(InspectorCase::ScalarReadout),
     ),
     (
         "constructor_upper",
