@@ -16,7 +16,7 @@ A quad whose samples are substep-saturated and whose `suspect_fraction` stays hi
 - `docs/contracts/principia_integrator_contract.md` § "Part 6 — Three boundaries stated honestly (deferred work lands here)"
 
 ## Deliverables
-- `crates/engine/src/refine/integration_floor.rs`: the floor test over `saturated_fraction` and `suspect_fraction` with the persistence counter.
+- In `engine::quadtree` (a new submodule): the floor test over `saturated_fraction` and `suspect_fraction` with the persistence counter.
 - `fixtures/gates/integration_floor/`: near-collision fixtures; `cargo xtask gate integration-floor` producing the traces.
 
 ## Acceptance tests

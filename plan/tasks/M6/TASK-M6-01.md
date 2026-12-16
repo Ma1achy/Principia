@@ -17,10 +17,10 @@ The engine's quadtree gets the `Decision` enum with exactly the eight variants o
 - `docs/design/principia_debug_tooling_plan.md` § "F. Structural views — `RenderQuad` / quadtree (read quad metadata, not payload)"
 
 ## Deliverables
-- `crates/engine/src/refine/decision.rs`: `enum Decision { Keep, Split, Floor, ScreenFloor, Undetermined, Collapsed, Merged, BalanceForced }` and the stop-reason record carried as CPU quad metadata (not in `QuadReduction`).
-- `crates/engine/src/quadtree/lifecycle.rs`: the terminal/refinable mapping (`is_terminal` true iff `AT_F32_FLOOR`, integration floor or `Undetermined`); the refinable queue never admits a terminal quad; a terminal flag carried for the stop breakdown.
+- A new submodule of `engine::quadtree`: `enum Decision { Keep, Split, Floor, ScreenFloor, Undetermined, Collapsed, Merged, BalanceForced }`, and the stop-reason record carried as CPU quad metadata in `QuadMeta` (`engine::quadtree::meta`), not in `QuadReduction`.
+- `engine::quadtree::state` (the quad states and their move table) and `QuadMeta.lifecycle` (`engine::quadtree::meta`): the terminal/refinable mapping (`is_terminal` true iff `AT_F32_FLOOR`, integration floor or `Undetermined`); the planner's queue (`engine::quadtree::planner`) never admits a terminal quad; a terminal flag carried for the stop breakdown.
 - Screen-floored quads re-enter the refinable set when the zoom changes (the floor is not a stored fact); zoom-out un-stops them.
-- Tests in `crates/engine/tests/lifecycle.rs`: exhaustive `match` over the enum; the state-machine table test; an undetermined-footprint fixture.
+- Tests in `engine::quadtree`'s tests (`quadtree/tests.rs`): exhaustive `match` over the enum; the state-machine table test; an undetermined-footprint fixture.
 
 ## Acceptance tests
 - `cargo test -p engine decision_variants` — exhaustive match over the enum compiles against this list.

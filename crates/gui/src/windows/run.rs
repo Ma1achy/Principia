@@ -77,6 +77,9 @@ pub const MOTION: ScopeId = "run_motion";
 pub const REFINE: ScopeId = "run_refine";
 /// Quads of hash colour after counted delays instead of the field.
 pub const STAND_IN: ScopeId = "run_stand_in";
+/// Where the field's quads are computed, as the Quad section's switch offers it: on the GPU or not.
+pub const COMPUTE_ON: [(ScopeId, bool, &str); 2] =
+    [("run_on_cpu", false, "CPU"), ("run_on_gpu", true, "GPU")];
 /// The focus's weight `w_f`, as the Quad section's selector offers it.
 pub const FOCUS_WEIGHTS: [(ScopeId, f64, &str); 4] = [
     ("run_focus_0", 0.0, "0"),
@@ -354,6 +357,10 @@ pub struct Draft {
     pub focus_weight: f64,
     /// Quads of hash colour instead of the field.
     pub stand_in: bool,
+    /// The field's quads computed on the GPU.
+    pub gpu: bool,
+    /// Why the GPU cannot compute the field, where it cannot: shown beside the switch while GPU is chosen.
+    pub gpu_refused: Option<String>,
     /// The recompute's progress, from 0 to 1, once Recompute is pressed; `None` before, or after Cancel.
     pub progress: Option<f32>,
     /// Recompute was pressed since the app last took it: the engine side computes the field again.
@@ -386,6 +393,8 @@ impl Default for Draft {
             refine: true,
             focus_weight: 1.0,
             stand_in: false,
+            gpu: false,
+            gpu_refused: None,
             progress: None,
             recompute: false,
             cancel: false,
@@ -449,6 +458,9 @@ pub fn register(tree: &mut ScopeTree) {
     add(REFINEMENT, Scope::text(n_id, n_label));
     add(REFINEMENT, Scope::control(FTLE, "FTLE"));
     for (id, _, label) in QUAD_SIZES {
+        add(QUAD, Scope::control(id, label));
+    }
+    for (id, _, label) in COMPUTE_ON {
         add(QUAD, Scope::control(id, label));
     }
     add(QUAD, Scope::control(FOVEATION, "foveation"));
@@ -595,6 +607,8 @@ pub fn activate(id: &str, draft: &mut Draft, horizon: &Horizon, edits: &mut Vec<
         draft.quality.select(*m);
     } else if let Some((_, n, _)) = QUAD_SIZES.iter().find(|(i, _, _)| *i == id) {
         draft.quad_n = *n;
+    } else if let Some((_, on, _)) = COMPUTE_ON.iter().find(|(i, _, _)| *i == id) {
+        draft.gpu = *on;
     } else if let Some((_, w, _)) = FOCUS_WEIGHTS.iter().find(|(i, _, _)| *i == id) {
         draft.focus_weight = *w;
     } else {
@@ -806,6 +820,12 @@ pub fn show(
     section(ui, keys, QUAD, "Quad", |ui, keys| {
         if let Some(n) = selector(ui, keys, "N", &QUAD_SIZES, draft.quad_n) {
             draft.quad_n = n;
+        }
+        if let Some(on) = selector(ui, keys, "compute on", &COMPUTE_ON, draft.gpu) {
+            draft.gpu = on;
+        }
+        if let Some(why) = draft.gpu_refused.as_ref().filter(|_| draft.gpu) {
+            refused(ui, why);
         }
         let mut foveation = draft.foveation;
         let fovea = ui.add(Checkbox::new(&mut foveation, "foveation"));

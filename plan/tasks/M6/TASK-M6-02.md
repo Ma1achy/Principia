@@ -23,11 +23,11 @@ The scheduler's split predicate becomes scheduler_contract Part 3's sliding form
 - `docs/design/principia_dd_refinement_policy.md` § "0.1 In view, the camera decides depth and the criterion decides ORDER"
 
 ## Deliverables
-- `crates/engine/src/refine/gate.rs`: `split_gate(quad, camera, policy) -> Decision` in the Part 4 order (terminal guard → screen floor → `MAX_REL_DEPTH` → policy), `tile_size_px` computed live from the camera, `in_view` from the camera, `adequate` computed at query time.
-- `MAX_REL_DEPTH` as scheduler state beside `frame_budget` (not in the sim-key hash); validation rejecting `MAX_REL_DEPTH` below the screen floor.
-- `crates/engine/src/refine/motion_floor.rs`: the motion refinement-floor lever (a floor offset of one or two levels while a gesture is active, zero at rest), owned by the scheduler's motion adaptation, not by `QualitySettings`.
+- `engine::quadtree`, beside the level choice `level_for`: `split_gate(quad, camera, policy) -> Decision` in the Part 4 order (terminal guard → screen floor → `MAX_REL_DEPTH` → policy), `texel_px` (a quad's texel size on screen) computed live from the camera, `in_view` from the camera, `adequate` computed at query time. The at-rest level is chosen today in the front end (`gui::side`'s `refinable` and `refine_cap`, `gui::real::quadtree`'s `level_within`).
+- `MAX_REL_DEPTH` in the planner's `Settings` (`engine::quadtree::planner`), not in the sim-key hash; validation rejecting `MAX_REL_DEPTH` below the screen floor.
+- `engine::quadtree::motion`: the motion refinement-floor lever (a floor offset of one or two levels while a gesture is active, zero at rest), owned by the motion regime's `MotionSettings` beside the in-motion cover's `cover_offset`, not by `QualitySettings`.
 - A `Policy` trait with a test stub, so the gate is testable before TASK-M6-03 lands.
-- Tests: `crates/engine/tests/split_gate.rs` (table-driven), a proptest navigation fuzzer in `crates/engine/tests/nav_fuzz.rs`, and the scripted zoom past depth 30.
+- Tests in `engine::quadtree`'s tests (`quadtree/tests.rs`): the split gate (table-driven), a proptest navigation fuzzer, and the scripted zoom past depth 30.
 
 ## Acceptance tests
 - `cargo test -p engine infinite_zoom_no_absolute_cap` + Review checklist (code) — drive a scripted zoom to depth > 30 with MAX_REL_DEPTH fixed; assert quads keep being scheduled below every fixed depth until a floor fires; review: no MAX_DEPTH-style absolute constant exists.
@@ -36,10 +36,10 @@ The scheduler's split predicate becomes scheduler_contract Part 3's sliding form
 - `cargo test -p engine screen_floor_live` — screen-floor a quad, zoom in 2×; assert it is re-queued as refinable and splits with real new samples.
 - `cargo test -p engine stop_hierarchy_table` — table-driven test over quads in each state asserts the split/stop/switch outcome per the hierarchy; at rest an in-view quad above the screen floor splits even when the policy keeps it; an off-screen quad is capped by MAX_REL_DEPTH; a MAX_REL_DEPTH below the screen floor is rejected.
 - `cargo test -p engine nav_fuzz_sliding_cap` (proptest) — fuzzed navigation never produces a quad beyond the sliding cap, an unsplit in-view quad above the screen floor at rest, or an illegal transition.
-- `cargo test -p engine motion_refinement_floor` — during a gesture leaves stop at tile ≈ 2–4 px; after rest they refine to ≤ 1 px.
+- `cargo test -p engine motion_refinement_floor` — during a gesture leaves stop at texels ≈ 2–4 px; after rest they refine to ≤ 1 px.
 - `cargo test -p engine terminal_guard_before_policy` — a terminal quad is never passed to the policy; a non-terminal in-view quad above the screen floor splits; otherwise a non-terminal quad splits iff policy_splits and the depth gate holds.
-- `cargo test -p engine in_view_stops_at_one_pixel` — an in-view quad with n_unresolved = 0 and tile_size_px = 2 splits; at tile_size_px = 1 it keeps.
-- `cargo test -p engine offscreen_adequate_at_query` — an off-screen quad with tile_size_px ≫ 1 and n_unresolved = 0 keeps; an unresolved off-screen quad at ℓ = camera_depth + MAX_REL_DEPTH does not split; no adequacy field is persisted on the quad.
+- `cargo test -p engine in_view_stops_at_one_pixel` — an in-view quad with n_unresolved = 0 and texel_px = 2 splits; at texel_px = 1 it keeps.
+- `cargo test -p engine offscreen_adequate_at_query` — an off-screen quad with texel_px ≫ 1 and n_unresolved = 0 keeps; an unresolved off-screen quad at ℓ = camera_depth + MAX_REL_DEPTH does not split; no adequacy field is persisted on the quad.
 - Proposal: the motion refinement floor's offset with frame-time and live-sample evidence from scripted pans; the human confirms it at the M6 gate.
 
 ## Notes

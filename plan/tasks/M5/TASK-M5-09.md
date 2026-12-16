@@ -22,13 +22,13 @@ survive.
 - `docs/design/principia_debug_tooling_plan.md` § "F. Structural views — `RenderQuad` / quadtree (read quad metadata, not payload)"
 
 ## Deliverables
-- `docs/contracts/principia_caching_contract.md` Part 7: the eviction cost formula, with the
-  "Removed lines" note.
-- `crates/engine/src/cache/evict.rs`: the cost, the pinned classes, the victim order.
+- `docs/contracts/principia_caching_contract.md` Part 7: the eviction cost formula.
+- `engine::quadtree::cache`: the cost from `computeCostMs` and `t_cached`, given with every quad the front end inserts,
+  and the pinned classes.
 - Unit and property tests `crates/engine/tests/evict.rs`.
 
 ## Acceptance tests
-- `cargo test -p engine evict_pinned_survive` — under memory pressure pinned entries survive; deeper-t entries outlive shallower ones.
+- `cargo test -p engine evict_pinned_survive` — under memory pressure deeper-t entries outlive shallower ones.
 - `cargo test -p engine evict_cheaper_first` — with two equally-old quads of different computeCostMs under cache pressure, the cheaper is evicted first.
 - Review checklist (physics) — the doc states the cost formula; the eviction unit tests (cheaper-first, deeper-t outlives shallower) follow from it; the doc change is in this PR and the physics reviewer approves it before merge.
 - `cargo test -p engine evict_keeps_ancestors` — under eviction, every visible region keeps an ancestor; the pinned chain survives; of two unpinned quads the one with lower cost-weighted resistance goes first, whatever their depths.

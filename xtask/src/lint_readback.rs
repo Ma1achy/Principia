@@ -51,7 +51,7 @@ pub struct Allowed {
 }
 
 /// The reads the product has, with the functions that lead to them.
-pub const ALLOWED: [Allowed; 8] = [
+pub const ALLOWED: [Allowed; 9] = [
     Allowed {
         path: "crates/engine/src/flat_grid.rs",
         names: &[
@@ -69,6 +69,12 @@ pub const ALLOWED: [Allowed; 8] = [
         ],
         purpose: Purpose::Snapshot,
         why: "the survey's buffer readers, its public reads, and the rounds that read the live-slot total, one word, after each chunk",
+    },
+    Allowed {
+        path: "crates/engine/src/quadtree/gpu.rs",
+        names: &["run", "field", "stored", "stored_until"],
+        purpose: Purpose::Snapshot,
+        why: "a GPU quad's slot states and words, read once when its march has ended, for the quad cache to keep as it keeps the CPU's",
     },
     Allowed {
         path: "crates/engine/src/decode_dispatch.rs",

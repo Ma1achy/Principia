@@ -19,13 +19,13 @@ The backdrop reference updates only on an at-rest, refined, non-preview baseline
 - `docs/contracts/principia_caching_contract.md` § "Part 4 — Baseline-first: an absolute tier, not a priority weight"
 
 ## Deliverables
-- `crates/engine/src/sched/regime.rs`: gesture state, debounce, in-motion dispatch; backdrop-reference update.
-- Property tests `crates/engine/tests/regime.rs`: synthetic drag dispatches only preview coarse-cover jobs; a long drag
+- `engine::quadtree` (a new submodule if needed): the backdrop-reference update.
+- Property tests `crates/engine/tests/regime.rs`: a synthetic drag's coarse-cover jobs are preview jobs; a long drag
   never promotes a coarse cover to backdrop.
 - The debounce calibration proposal: scripted drag sequences, no premature at-rest dispatch, resume latency.
 
 ## Acceptance tests
-- `cargo test -p engine in_motion_coarse_only` — during a synthetic drag, only preview coarse-cover jobs are dispatched.
+- `cargo test -p engine in_motion_coarse_only` — during a synthetic drag, only preview (`PREVIEW_MODE`) coarse-cover jobs are dispatched.
 - Review checklist (perf) — the PR records the interval with its evidence: scripted drag sequences showing no premature at-rest dispatch and the at-rest resume latency; the proposed value is marked pending and the human confirms it at the M5 gate.
 - `cargo test -p engine backdrop_reference_at_rest` — a long drag never promotes a coarse cover to backdrop.
 - Proposal: the in-motion coarse cover's level offset (and whether it is the baseline cover's) with evidence from scripted tilt/slice drags; the human confirms it at the M5 gate.

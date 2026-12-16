@@ -18,7 +18,7 @@
 
 ## Deliverables
 - Doc change: `docs/design/principia_dd_generation_root.md` § "Ensemble spread — the two bounded contributors" replaces "how error_ratio enters is OPEN" with the rule.
-- `crates/engine/src/refine/trust.rs`: the boolean trust flag from `error_ratio` and the calibrated threshold; third-scale acquisition hook in the refinement walk.
+- In `engine::quadtree` (a new submodule): the boolean trust flag from `error_ratio` and the calibrated threshold; third-scale acquisition hook in the refinement walk.
 - `crates/validation/src/trust_bar.rs` + `cargo xtask gate error-ratio-threshold` (RC §7.19c cases, false-alarm rate) and `cargo xtask gate gate-eta-pair` (the sweep).
 - A CI grep in `xtask` that no `failed_fraction` identifier and no acceptance gate on `alpha_E` exists.
 

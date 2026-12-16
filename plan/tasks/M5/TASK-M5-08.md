@@ -31,12 +31,12 @@ decides whether a per-quad schema version belongs with it, and adds what it defi
 - `docs/design/principia_dd_generation_root.md` § "3.7a `RenderQuad` — the CPU-written quad record"
 
 ## Deliverables
-- `crates/engine/src/cache/{mod.rs, lookup.rs, resume.rs}`.
+- `engine::quadtree::cache`: the lookup and resume points.
 - Property tests `crates/engine/tests/cache.rs`: evict at random t and resume (binary fields bit-identical); resident
   bytes constant over a long march; scrub back re-integrates from t = 0.
 - Unit tests for preview/refined separation and sharpen-on-idle.
 - The cache-valid definition and the per-quad schema version decision in
-  `docs/design/principia_dd_generation_root.md` §3.7a, with the commit's "Removed lines" note; the quad fields view's
+  `docs/design/principia_dd_generation_root.md` §3.7a; the quad fields view's
   cache-valid cell (and the per-quad schema version's, if added) in the generated catalogue.
 
 ## Acceptance tests

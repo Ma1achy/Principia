@@ -27,6 +27,7 @@ pub mod cache;
 pub mod device;
 pub mod draw;
 mod generated;
+pub mod gpu;
 pub mod grid;
 pub mod march;
 pub mod meta;

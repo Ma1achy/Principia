@@ -55,6 +55,7 @@ pub fn options(
 pub mod real {
     use std::sync::Arc;
 
+    use engine::contract::canvas::CanvasContext;
     use engine::contract::render_state::RenderState;
     use engine::contract::sim_config::SimConfig;
     use engine::field::{Cpu, FieldBackend};
@@ -167,10 +168,67 @@ pub mod real {
         let real = AdapterFacts::of(&context.adapter);
         let check = crate::device::check(crate::device::facts_for(value, real)?.as_ref());
         let (sim, render) = start();
+        let gpu = gpu_source(&context);
         let canvas = Arc::new(RealCanvas::on(context, crate::real::blank()));
-        let side =
-            RealSide::with_canvas(sim, render, canvas.clone()).following(Threaded::new(backend));
-        Ok((side, canvas, check))
+        let side = RealSide::with_canvas(sim, render, canvas.clone())
+            .following(Threaded::new(backend))
+            .with_gpu(gpu);
+        Ok((computing_on(side)?, canvas, check))
+    }
+
+    /// The environment variable that starts the field's quads on the GPU (`gpu`) or the CPU (`cpu`, or unset), as the
+    /// Run window's switch would: for the capture of the GPU's field.
+    pub const COMPUTE_VAR: &str = "PRIN_COMPUTE";
+
+    /// `side` with its switch where [`COMPUTE_VAR`] puts it; an error where it asks for a GPU the side has not.
+    fn computing_on(mut side: RealSide) -> Result<RealSide, String> {
+        match std::env::var(COMPUTE_VAR).as_deref() {
+            Err(_) | Ok("cpu") => Ok(side),
+            Ok("gpu") => {
+                if let Some(why) = side.gpu_refused() {
+                    return Err(format!("gui: {COMPUTE_VAR}=gpu, but {why}"));
+                }
+                side.set_gpu(true);
+                Ok(side)
+            }
+            Ok(other) => Err(format!(
+                "gui: {COMPUTE_VAR}=\"{other}\" is not a device; it is cpu or gpu"
+            )),
+        }
+    }
+
+    /// The GPU's quad source on the canvas's device, its survey modules where `cargo xtask build-kernel` wrote them,
+    /// or why there is none.
+    fn gpu_source(context: &CanvasContext) -> Result<Threaded, String> {
+        engine::quadtree::gpu::open_source(
+            &context.adapter.get_info(),
+            &context.device,
+            &context.queue,
+            &engine::quadtree::gpu::module_dir(),
+            system_build().as_deref(),
+            engine::contract::fast_math::FastMath::default(),
+        )
+    }
+
+    /// The system's version and build where the adapter reports no driver, as Metal does not: its driver ships with
+    /// the system. `None` off macOS, or where `sw_vers` answers nothing.
+    fn system_build() -> Option<String> {
+        if !cfg!(target_os = "macos") {
+            return None;
+        }
+        let read = |flag: &str| {
+            let out = std::process::Command::new("sw_vers")
+                .arg(flag)
+                .output()
+                .ok()?;
+            let text = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+            (out.status.success() && !text.is_empty()).then_some(text)
+        };
+        Some(format!(
+            "macOS {} ({})",
+            read("-productVersion")?,
+            read("-buildVersion")?
+        ))
     }
 
     /// The real side the capture shoots: at the capture's view ([`capture_view`]), not the start state, following the
@@ -188,10 +246,12 @@ pub mod real {
             render.stain_graph = engine::presets::outcome_t_end().map_err(|e| e.to_string())?;
         }
         let context = crate::device::open("gui real canvas")?;
+        let gpu = gpu_source(&context);
         let canvas = Arc::new(RealCanvas::on(context, crate::real::blank()));
-        let side =
-            RealSide::with_canvas(sim, render, canvas.clone()).following(Threaded::new(backend));
-        Ok((side, canvas))
+        let side = RealSide::with_canvas(sim, render, canvas.clone())
+            .following(Threaded::new(backend))
+            .with_gpu(gpu);
+        Ok((computing_on(side)?, canvas))
     }
 
     /// A real side at the capture's view ([`capture_view`]), not the start state, its field of `size` samples computed

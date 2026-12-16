@@ -20,11 +20,11 @@ The camera is wired into scheduler priority: `P_quad = w_v·P_visible + w_z·P_z
 
 ## Deliverables
 - Doc change: `docs/contracts/principia_scheduler_contract.md` § "Part 6 — The settled policy" — the reconciled off-screen rule and how order in view enters `P_quad`; `P_focus`'s decay law, any constant it introduces raised as a calibration.
-- `crates/engine/src/sched/priority.rs`: `P_quad`, the four terms, weights in a research-mode settings struct.
-- Baseline-first gate in the dispatcher: refinement jobs held until the baseline cover is complete.
+- `engine::quadtree::planner`: `P_quad`, the four terms, weights in a research-mode settings struct (the planner's `Settings`).
+- Baseline-first gate in the planner (`engine::quadtree::planner`): refinement jobs held until the baseline cover is complete.
 - `cargo xtask gate relevance-deep` (depth ≥ 40, f64 reference ordering).
 - Doc change: `docs/contracts/principia_scheduler_contract.md` § "Part 6 — The settled policy" — `P_visible`'s formula over a quad's visible part.
-- `crates/engine/src/sched/frontier_order.rs`: the persistent frontier, maintained incrementally, with the from-scratch rebuild kept as the reference and run every N frames as a cross-check. Its priority queue reprioritises an entry already queued, by an indexed heap (a `quad_id → heap_position` map) or by priority bucketing; this task chooses which.
+- `engine::quadtree::planner`: the persistent frontier, maintained incrementally, with the from-scratch rebuild kept as the reference and run every N frames as a cross-check. Its priority queue reprioritises an entry already queued, by an indexed heap (a `quad_id → heap_position` map) or by priority bucketing; this task chooses which.
 
 ## Acceptance tests
 - `cargo test -p engine baseline_first_nav` (proptest) — random navigations: assert no refinement dispatch precedes baseline completion.

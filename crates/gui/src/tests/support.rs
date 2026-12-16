@@ -148,6 +148,24 @@ pub fn rejects(what: &str, check: impl FnOnce()) {
     );
 }
 
+/// As [`rejects`], and the check fails with a message holding `expected`: a control that fails for another reason (a
+/// timeout, a missing quad) does not count.
+pub fn rejects_with(what: &str, expected: &str, check: impl FnOnce()) {
+    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(check));
+    let Err(payload) = outcome else {
+        panic!("the check passed on {what}, which it must reject");
+    };
+    let message = payload
+        .downcast_ref::<String>()
+        .map(String::as_str)
+        .or_else(|| payload.downcast_ref::<&str>().copied())
+        .unwrap_or_default();
+    assert!(
+        message.contains(expected),
+        "the check rejected {what} for another reason: {message:?}, not {expected:?}"
+    );
+}
+
 /// Presses and releases `key` with `modifiers`: two frames.
 pub fn press<S: EngineSide>(
     headless: &mut Headless,

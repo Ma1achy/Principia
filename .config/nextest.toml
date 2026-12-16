@@ -241,8 +241,8 @@ success-output = "immediate"
 filter = "binary_id(=engine::gpu_kernel) & test(=decode_cross_backend::cross_backend_charts::gpu_canon_turn)"
 success-output = "immediate"
 
-# The flat grid's CPU/GPU agreement and frame times on the job's backend: the survey's tests print them, and the job
-# shows them on success, so the PR can cite lavapipe's numbers.
+# The flat grid's CPU/GPU agreement and frame times, and the GPU quad source's agreement with the CPU's
+# (`flat_grid_gpu::quad_source`), on the job's backend: the tests print them; shown on success.
 [[profile.gpu-kernel.overrides]]
 filter = "binary_id(=engine::gpu_kernel) & test(/^flat_grid_gpu::/)"
 success-output = "immediate"

@@ -16,7 +16,7 @@ The off-screen frontier is scoped by a margin derived from the in-view descent's
 
 ## Deliverables
 - Doc change: `docs/design/principia_dd_refinement_policy.md` § "7. Open" — the refill-rate margin formula.
-- `crates/engine/src/sched/frontier.rs`: the margin computed from the measured refill rate; the widened-margin and naive-cull variants behind a bench-only switch.
+- `engine::quadtree::planner`: the margin computed from the measured refill rate; the widened-margin and naive-cull variants behind a bench-only switch.
 - `cargo xtask bench frontier-margin` over scripted camera paths in `fixtures/bench/camera_paths/`, reporting in-view quads and stall (px texel size).
 
 ## Acceptance tests

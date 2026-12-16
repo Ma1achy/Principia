@@ -20,10 +20,10 @@
 
 ## Deliverables
 - Doc change: `docs/design/principia_dd_generation_root.md` § "Temporal accumulators (scheduler Part 8)" — where the two diagnostics are held and updated before the reduction, consistent with their §3.7 `QuadReduction` member rows, and how the GPU→CPU crossing carries them: the latch is evaluated on the GPU and only its verdict crosses.
-- `crates/engine/src/refine/tolerance.rs`: `Policy::Tolerance { eps }`, `unresolved(footprint)`, `policy_splits(quad)` plugged into TASK-M6-02's gate.
-- `crates/engine/src/refine/latch.rs`: the per-footprint latch store keyed by the resident quad (fixed size per footprint, O(1) in t), max-updated from each reduction readback.
+- A new submodule of `engine::quadtree`: `Policy::Tolerance { eps }`, `unresolved(footprint)`, `policy_splits(quad)` plugged into the split gate.
+- In `engine::quadtree` (a new submodule): the per-footprint latch store keyed by the resident quad (fixed size per footprint, O(1) in t), max-updated from each reduction readback.
 - The ledger/generated layout (`crates/ledger`) has no `divergence_trend` and `QuadReduction` has no `running_max_divergence`.
-- Tests: `crates/engine/tests/tolerance.rs` (disjunct table, diverge-then-reconverge fixture, S_word invariance) and a proptest that recolouring leaves the tree bit-identical.
+- Tests in `engine::quadtree`'s tests (`quadtree/tests.rs`): the disjunct table, the diverge-then-reconverge fixture, S_word invariance, and a proptest that recolouring leaves the tree bit-identical.
 
 ## Acceptance tests
 - `cargo test -p engine unresolved_disjuncts` — table test over footprints hitting each disjunct individually and none; a footprint whose spread fell back below eps after exceeding it stays unresolved.

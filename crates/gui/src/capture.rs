@@ -224,6 +224,8 @@ pub enum RunCase {
     High,
     /// `run_edit_e`: `E` typed as 5, which switches to Custom with the other values kept.
     EditE,
+    /// `run_on_gpu`: the field's quads switched to the GPU, the focus on the switch.
+    OnGpu,
 }
 
 /// R-451 B8's golden cases of the compass's cube: the plane the case sets, in the mock preset's frame `(e_a, e_b, e_d)`,
@@ -317,7 +319,7 @@ pub const LOCK_AT: (f32, f32) = (0.35, 0.6);
 
 /// The steps by name: the closed list (RQ-253), with the keyboard's keys (TASK-M6-25), the Manifold view's
 /// (TASK-M6-26), the hover, Alt+1 and Space (TASK-M6-27), and R-451 B8's compass cases (TASK-M6-33).
-pub const STEPS: [(&str, Step); 48] = [
+pub const STEPS: [(&str, Step); 49] = [
     ("f3", Step::F3),
     ("raise_warning", Step::RaiseWarning),
     ("raise_error", Step::RaiseError),
@@ -358,6 +360,7 @@ pub const STEPS: [(&str, Step); 48] = [
     ("open_palette", Step::OpenPalette),
     ("run_quality_high", Step::Run(RunCase::High)),
     ("run_edit_e", Step::Run(RunCase::EditE)),
+    ("run_on_gpu", Step::Run(RunCase::OnGpu)),
     ("listen", Step::Listen),
     ("listen_controls", Step::ListenControls),
     ("inspector_pane1", Step::Inspector(InspectorCase::Pane1)),
@@ -447,14 +450,24 @@ pub fn run_case<S: crate::side::EngineSide>(
         app.open_window(&ctx, Window::Run, None);
     }
     let q = &mut app.windows.run.quality;
-    match case {
-        RunCase::High => q.select(Mode::Tier(engine::field::ensemble::Tier::High)),
-        RunCase::EditE => q.touch(Knob::E, "5"),
-    }
+    let focus = match case {
+        RunCase::High => {
+            q.select(Mode::Tier(engine::field::ensemble::Tier::High));
+            [run::REFINEMENT, run::FTLE]
+        }
+        RunCase::EditE => {
+            q.touch(Knob::E, "5");
+            [run::REFINEMENT, run::FTLE]
+        }
+        RunCase::OnGpu => {
+            app.windows.run.gpu = true;
+            [run::QUAD, run::COMPUTE_ON[1].0]
+        }
+    };
     app.view.focus.path = vec![
         run::WINDOW.to_owned(),
-        run::REFINEMENT.to_owned(),
-        run::FTLE.to_owned(),
+        focus[0].to_owned(),
+        focus[1].to_owned(),
     ];
     for _ in 0..RUN_SETTLE_FRAMES {
         let _ = headless.frame(app, Vec::new());

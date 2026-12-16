@@ -137,6 +137,7 @@ mod threaded {
         workers: Vec<std::thread::JoinHandle<()>>,
         next: u64,
         faults: Faults,
+        device: Device,
     }
 
     impl Threaded {
@@ -145,18 +146,29 @@ mod threaded {
             Self::with_workers(backend, MARCH_WORKERS.number() as usize)
         }
 
-        /// A source with `workers` threads (at least one): that many jobs march at once.
+        /// A source with `workers` threads (at least one): that many jobs march at once. Its quads are keyed on the
+        /// CPU: a backend on a device goes through [`Threaded::keyed`].
         pub fn with_workers(backend: Arc<dyn FieldBackend>, workers: usize) -> Self {
-            Self::start(backend, workers, Faults::default())
+            Self::start(backend, workers, Faults::default(), Device::Cpu)
+        }
+
+        /// A source with `workers` threads whose quads are keyed on `device`, the one `backend` computes on.
+        pub fn keyed(backend: Arc<dyn FieldBackend>, workers: usize, device: Device) -> Self {
+            Self::start(backend, workers, Faults::default(), device)
         }
 
         /// A source with `fault` in it: a control's.
         #[cfg(feature = "controls")]
         pub fn faulty(backend: Arc<dyn FieldBackend>, workers: usize, fault: super::Fault) -> Self {
-            Self::start(backend, workers, Faults { fault: Some(fault) })
+            Self::start(backend, workers, Faults { fault: Some(fault) }, Device::Cpu)
         }
 
-        fn start(backend: Arc<dyn FieldBackend>, workers: usize, faults: Faults) -> Self {
+        fn start(
+            backend: Arc<dyn FieldBackend>,
+            workers: usize,
+            faults: Faults,
+            device: Device,
+        ) -> Self {
             let shared = Arc::new(Shared {
                 state: Mutex::default(),
                 wake: Condvar::new(),
@@ -176,6 +188,7 @@ mod threaded {
                 workers,
                 next: 0,
                 faults,
+                device,
             }
         }
     }
@@ -240,10 +253,8 @@ mod threaded {
             )
         }
 
-        // The plan is unclear here; chose the CPU for every backend the march runs, because a field backend reports no
-        // device and the only one the app marches is the CPU's: the GPU's own source keys its quads on its adapter.
         fn device(&self) -> Device {
-            Device::Cpu
+            self.device.clone()
         }
     }
 
