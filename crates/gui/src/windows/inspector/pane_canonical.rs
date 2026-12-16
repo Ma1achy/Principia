@@ -19,12 +19,16 @@
 //! round-trip ghost** ([`draw_round_trip`]): the decode of the IC's latent point, pushed back through the inverse of
 //! those steps, as a diamond on each of pane 1's bodies, with its error.
 
-use eframe::egui::{vec2, Align2, Color32, FontId, Pos2, Rect, Shape, Stroke, Ui};
+use eframe::egui::{
+    self, vec2, Align2, Color32, FontId, PointerButton, Pos2, Rect, Response, RichText, Shape,
+    Stroke, Ui,
+};
 use engine::contract::display;
-use engine::inspector::canonical::{Canonical, Gauge, Ghost, Hopf, STAGES};
+use engine::inspector::canonical::{hopf, Canonical, Gauge, Ghost, Hopf, STAGES};
+use engine::inspector::constructor::{self, HeldFrame};
 use engine::inspector::ic_edit::PlainIc;
 
-use crate::explore::trajectory::{unwrapped_point, BODY_COLOURS};
+use crate::explore::trajectory::{pan_zoom_input, PanZoom, BODY_COLOURS};
 use crate::widgets::body_canvas::{disc_radii, draw_com, draw_disc, draw_figure, Canvas, Frame};
 
 /// The stamp of the pinned quantity, `√I`, to three places.
@@ -197,77 +201,141 @@ pub fn draw_bodies(ui: &Ui, rect: Rect, rep: &Canonical) {
     }
 }
 
-/// The equirectangular map's box inside a pane, and the places on it.
+/// The equirectangular map's box inside a pane, its pan and zoom, and the places on it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SphereMap {
-    /// The map: `θ` from its left edge to its right, `φ` from its top to its bottom.
+    /// The map at the default view: `θ` from its left edge to its right, `φ` from its top to its bottom.
     pub area: Rect,
+    /// The view's pan and zoom over the map: the drawing is `[−1, 1]²` across `area` at the default.
+    pub view: PanZoom,
 }
 
 impl SphereMap {
-    /// The map in `rect`, leaving room for the tick labels on the left and below and the caption above.
+    /// The map in `rect`, leaving room for the tick labels on the left and below and the caption above, at the default
+    /// view.
     pub fn new(rect: Rect) -> Self {
+        Self::viewed(rect, PanZoom::default())
+    }
+
+    /// The map in `rect` under `view`.
+    pub fn viewed(rect: Rect, view: PanZoom) -> Self {
         Self {
             area: Rect::from_min_max(
                 rect.min + vec2(34.0, CAPTION_H + 4.0),
                 rect.max - vec2(8.0, 22.0),
             ),
+            view,
         }
+    }
+
+    /// The screen point of the drawing's point `d`, in half-widths of the area from its centre.
+    fn screen(&self, d: [f64; 2]) -> Pos2 {
+        let v = self.view.apply(d);
+        let half = self.area.size() / 2.0;
+        self.area.center() + vec2(v[0] as f32 * half.x, v[1] as f32 * half.y)
+    }
+
+    /// The drawing's `x` of `θ`: `θ/π − 1`, the copy of `θ`'s period in `[c − 1, c + 1)` about the view's centre `c`,
+    /// so a pan wraps. Don't round to the nearest copy: at the default view `θ = 0` would land on the right edge.
+    fn x_of(&self, theta: f64) -> f64 {
+        let x = theta / std::f64::consts::PI - 1.0;
+        x - 2.0 * ((x - self.view.centre[0] + 1.0) / 2.0).floor()
+    }
+
+    /// Where `(θ, φ)` is: `θ` across, `φ` down.
+    pub fn at_angles(&self, theta: f64, phi: f64) -> Pos2 {
+        self.screen([self.x_of(theta), 2.0 * phi / std::f64::consts::PI - 1.0])
     }
 
     /// Where the point `h` is: `θ` across, `φ` down.
     pub fn at(&self, h: &Hopf) -> Pos2 {
-        unwrapped_point(self.area, [h.theta, h.phi])
+        self.at_angles(h.theta, h.phi)
     }
 
     /// Where a landmark is: as [`SphereMap::at`], but a pole, which has every `θ`, in the middle of its edge.
     pub fn landmark(&self, h: &Hopf) -> Pos2 {
         let pole = h.phi < 1e-6 || h.phi > std::f64::consts::PI - 1e-6;
         if pole {
-            unwrapped_point(self.area, [std::f64::consts::PI, h.phi])
+            self.at_angles(std::f64::consts::PI, h.phi)
         } else {
             self.at(h)
         }
     }
+
+    /// The angles `(θ, φ)` the view shows at `pos`: `θ` on `[0, 2π)`, wrapped, and `φ` held to `[0, π]`, so a drag past
+    /// the top or the bottom edge holds the point at that pole.
+    pub fn angles(&self, pos: Pos2) -> (f64, f64) {
+        let half = self.area.size() / 2.0;
+        let v = [
+            f64::from((pos.x - self.area.center().x) / half.x),
+            f64::from((pos.y - self.area.center().y) / half.y),
+        ];
+        let d = self.view.unapply(v);
+        let pi = std::f64::consts::PI;
+        (
+            ((d[0] + 1.0) * pi).rem_euclid(2.0 * pi),
+            ((d[1] + 1.0) * pi / 2.0).clamp(0.0, pi),
+        )
+    }
 }
 
-/// Draws the shape sphere of `ic` as the equirectangular map on `rect` (the module's note).
+/// Draws the shape sphere of `ic` as the equirectangular map on `rect` at the default view (the module's note).
 pub fn draw_sphere(ui: &Ui, rect: Rect, ic: &PlainIc) {
+    draw_sphere_on(ui, rect, &SphereMap::new(rect), ic, None);
+}
+
+/// Draws the shape sphere of `ic` on `map`, with the mirror twin's marker under `twin` where given: faint, drawn before
+/// the IC's point so that on the equator, where the two are one, the point is on top.
+fn draw_sphere_on(ui: &Ui, rect: Rect, map: &SphereMap, ic: &PlainIc, twin: Option<&Hopf>) {
     let painter = ui.painter_at(rect);
+    let clipped = ui.painter_at(map.area);
     let weak = ui.visuals().weak_text_color();
     let ink = ui.visuals().text_color();
-    let map = SphereMap::new(rect);
     let area = map.area;
     let font = FontId::monospace(8.0);
     let grid = Stroke::new(1.0, weak.gamma_multiply(0.25));
     painter.rect_stroke(area, 0.0, Stroke::new(1.0, weak), egui_inside());
-    for d in (0..=360).step_by(if narrow(rect) { 120 } else { 60 }) {
-        let x = area.left() + area.width() * d as f32 / 360.0;
-        painter.line_segment(
-            [Pos2::new(x, area.top()), Pos2::new(x, area.bottom())],
-            grid,
-        );
+    let pi = std::f64::consts::PI;
+    for d in (0..360).step_by(if narrow(rect) { 120 } else { 60 }) {
+        let theta = f64::from(d).to_radians();
+        let (top, bottom) = (map.at_angles(theta, 0.0), map.at_angles(theta, pi));
+        clipped.line_segment([top, bottom], grid);
+        if (area.left()..=area.right()).contains(&top.x) {
+            painter.text(
+                Pos2::new(top.x, area.bottom() + 3.0),
+                Align2::CENTER_TOP,
+                format!("{d}°"),
+                font.clone(),
+                weak,
+            );
+        }
+    }
+    // `θ = 360°` is `0°`'s next copy, one period to the right: at the default view, the right edge.
+    let full = map.screen([map.x_of(0.0) + 2.0, -1.0]);
+    if (area.left()..=area.right()).contains(&full.x) {
         painter.text(
-            Pos2::new(x, area.bottom() + 3.0),
+            Pos2::new(full.x, area.bottom() + 3.0),
             Align2::CENTER_TOP,
-            format!("{d}°"),
+            "360°",
             font.clone(),
             weak,
         );
     }
     for d in (0..=180).step_by(if narrow(rect) { 90 } else { 30 }) {
-        let y = area.top() + area.height() * d as f32 / 180.0;
-        painter.line_segment(
+        let y = map.at_angles(0.0, f64::from(d).to_radians()).y;
+        clipped.line_segment(
             [Pos2::new(area.left(), y), Pos2::new(area.right(), y)],
             grid,
         );
-        painter.text(
-            Pos2::new(area.left() - 3.0, y),
-            Align2::RIGHT_CENTER,
-            format!("{d}°"),
-            font.clone(),
-            weak,
-        );
+        if (area.top()..=area.bottom()).contains(&y) {
+            painter.text(
+                Pos2::new(area.left() - 3.0, y),
+                Align2::RIGHT_CENTER,
+                format!("{d}°"),
+                font.clone(),
+                weak,
+            );
+        }
     }
     painter.text(
         Pos2::new(area.center().x, rect.bottom() - 2.0),
@@ -283,8 +351,8 @@ pub fn draw_sphere(ui: &Ui, rect: Rect, ic: &PlainIc) {
         font.clone(),
         ink,
     );
-    let equator = area.center().y;
-    painter.add(Shape::dashed_line(
+    let equator = map.at_angles(0.0, std::f64::consts::FRAC_PI_2).y;
+    clipped.add(Shape::dashed_line(
         &[
             Pos2::new(area.left(), equator),
             Pos2::new(area.right(), equator),
@@ -294,7 +362,7 @@ pub fn draw_sphere(ui: &Ui, rect: Rect, ic: &PlainIc) {
         3.0,
     ));
     if !narrow(rect) {
-        painter.text(
+        clipped.text(
             Pos2::new(area.right() - 2.0, equator - 2.0),
             Align2::RIGHT_BOTTOM,
             "collinear (equator)",
@@ -305,9 +373,9 @@ pub fn draw_sphere(ui: &Ui, rect: Rect, ic: &PlainIc) {
     if let Some(l) = engine::inspector::canonical::landmarks(ic.m) {
         for (name, h) in [("L⁺", &l.l_plus), ("L⁻", &l.l_minus)] {
             let at = map.landmark(h);
-            painter.circle_stroke(at, 4.0, Stroke::new(1.0, ink));
+            clipped.circle_stroke(at, 4.0, Stroke::new(1.0, ink));
             let below = h.phi > std::f64::consts::FRAC_PI_2;
-            painter.text(
+            clipped.text(
                 at + vec2(6.0, if below { -2.0 } else { 2.0 }),
                 if below {
                     Align2::LEFT_BOTTOM
@@ -321,10 +389,10 @@ pub fn draw_sphere(ui: &Ui, rect: Rect, ic: &PlainIc) {
         }
         for (k, h) in l.bc.iter().enumerate() {
             let at = map.at(h);
-            painter.circle_filled(at, 3.5, BODY_COLOURS[k]);
+            clipped.circle_filled(at, 3.5, BODY_COLOURS[k]);
             // Alternate above and below the equator so neighbouring labels do not run together.
             let above = k == 1;
-            painter.text(
+            clipped.text(
                 at + vec2(0.0, if above { -5.0 } else { 5.0 }),
                 if above {
                     Align2::CENTER_BOTTOM
@@ -342,23 +410,32 @@ pub fn draw_sphere(ui: &Ui, rect: Rect, ic: &PlainIc) {
     } else {
         vec!["shape sphere · mass-weighted n · signed".to_owned()]
     };
+    let point = ui.visuals().hyperlink_color;
+    if let Some(t) = twin {
+        let at = map.at(t);
+        clipped.circle_stroke(
+            at,
+            TWIN_R,
+            Stroke::new(1.0, point.gamma_multiply(TWIN_ALPHA)),
+        );
+    }
     if let Some(h) = engine::inspector::canonical::hopf(ic.m, ic.r) {
         let at = map.at(&h);
-        let guide = Stroke::new(1.0, ui.visuals().hyperlink_color.gamma_multiply(0.6));
-        painter.add(Shape::dashed_line(
+        let guide = Stroke::new(1.0, point.gamma_multiply(0.6));
+        clipped.add(Shape::dashed_line(
             &[at, Pos2::new(at.x, area.bottom())],
             guide,
             2.0,
             3.0,
         ));
-        painter.add(Shape::dashed_line(
+        clipped.add(Shape::dashed_line(
             &[at, Pos2::new(area.left(), at.y)],
             guide,
             2.0,
             3.0,
         ));
-        painter.circle_filled(at, 5.0, ui.visuals().hyperlink_color);
-        painter.circle_stroke(at, 5.0, Stroke::new(1.0, Color32::WHITE));
+        clipped.circle_filled(at, 5.0, point);
+        clipped.circle_stroke(at, 5.0, Stroke::new(1.0, Color32::WHITE));
         lines.push(format!(
             "IC  θ {:.0}°  φ {:.0}°",
             h.theta.to_degrees(),
@@ -366,6 +443,178 @@ pub fn draw_sphere(ui: &Ui, rect: Rect, ic: &PlainIc) {
         ));
     }
     caption(ui, rect, &lines);
+}
+
+/// The twin marker's radius, in points: a ring wider than the point's disc, so on the equator it shows round it.
+pub const TWIN_R: f32 = 7.0;
+/// The twin marker's opacity: faint (a look choice).
+pub const TWIN_ALPHA: f32 = 0.35;
+
+/// The initial-condition constructor on pane 2's sphere (engine's [`constructor`]'s note): the frame held for `ρ̃ = 0`,
+/// whether the press holds the point, the IC before the last drag and the angle it was placed along, and the unwrap's
+/// pan and zoom.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Constructor {
+    /// The angle of `ρ` from the IC's last state with `ρ̃ ≠ 0`.
+    pub frame: HeldFrame,
+    /// The press that began the drag under way was within [`HIT`] of the point: the drag moves it.
+    pub holding: bool,
+    /// The IC as it was when the last drag of the point began.
+    pub before: Option<PlainIc>,
+    /// The angle `ρ` is placed along for the drag under way, the frame's for [`Constructor::before`] at the press.
+    pub along: f64,
+    /// The unwrap's pan and zoom.
+    pub view: PanZoom,
+}
+
+/// A press within this many logical points of the IC's point drags the point; any other drag pans the unwrap.
+pub const HIT: f32 = 8.0;
+
+/// Whether a press at `at` takes the point of `ic` on `map`: within [`HIT`] of it.
+pub fn grabs(map: &SphereMap, ic: &PlainIc, at: Pos2) -> bool {
+    hopf(ic.m, ic.r).is_some_and(|h| map.at(&h).distance(at) <= HIT)
+}
+
+/// `ic` with its shape set to the point under `at` on `map`: every point of both halves, the poles and the equator
+/// included, with nothing held back and no snap; `None` where `ic` has no shape to set.
+pub fn dragged_to(map: &SphereMap, ic: &PlainIc, frame: &HeldFrame, at: Pos2) -> Option<PlainIc> {
+    let (theta, phi) = map.angles(at);
+    constructor::reshape(ic, constructor::n_at(theta, phi), frame)
+}
+
+/// One motion of a drag of the point to `at`: `c.before`, the IC at the press, with its shape set to the point under
+/// `at` and `ρ` along the angle taken at the press, recorded in `c.frame`. Each motion starts again from the press,
+/// so no step reads the angle back from a step before it.
+pub fn drag_step(map: &SphereMap, c: &mut Constructor, at: Pos2) -> Option<PlainIc> {
+    let (theta, phi) = map.angles(at);
+    let before = c.before?;
+    c.frame
+        .place(&before, constructor::n_at(theta, phi), c.along)
+}
+
+/// Reads the pointer on pane 2's sphere, `response` the pane's: a drag whose press was within [`HIT`] of the IC's point
+/// moves the point and sets `ic`'s shape, any other drag pans the unwrap and the wheel zooms it, a double-click
+/// restores its view. The press's own place decides, not where the pointer is once the drag is recognised: egui
+/// recognises a drag only after the pointer has moved, so a press 4 points off would read as further. Returns
+/// whether `ic` changed; `stale` is set when a drag of the point ends, for the engine to integrate.
+/// The plan is unclear here: it names a turning 3D sphere on pane 2 beside the unwrap, which pane 2 does not draw; chose
+/// the unwrap alone, because the pane's one sphere was to be extended, not joined by a second.
+pub fn interact_sphere(
+    ui: &Ui,
+    rect: Rect,
+    response: &Response,
+    ic: &mut PlainIc,
+    c: &mut Constructor,
+    stale: &mut bool,
+) -> bool {
+    c.frame.observe(ic);
+    if !c.frame.holds(ic) {
+        c.before = None;
+    }
+    let map = SphereMap::viewed(rect, c.view);
+    if response.drag_started_by(PointerButton::Primary) {
+        let origin = ui.input(|i| i.pointer.press_origin());
+        c.holding = origin.is_some_and(|o| grabs(&map, ic, o));
+        if c.holding {
+            c.before = Some(*ic);
+            c.along = c.frame.of(ic);
+        }
+    }
+    let mut changed = false;
+    if c.holding {
+        if let (true, Some(at)) = (response.dragged(), response.interact_pointer_pos()) {
+            if let Some(next) = drag_step(&map, c, at) {
+                changed = next != *ic;
+                *ic = next;
+            }
+        }
+        if response.drag_stopped() {
+            c.holding = false;
+            *stale = true;
+        }
+    } else {
+        let half = map.area.size() / 2.0;
+        pan_zoom_input(ui, response, map.area.center(), half, &mut c.view);
+        // Don't zoom out past the fit: the map draws one period of `θ`, and a pointer beyond it would wrap.
+        c.view.zoom = c.view.zoom.max(0.0);
+    }
+    changed
+}
+
+/// Draws pane 2's sphere as the constructor's: the map under its view, the IC's point and its mirror twin's faint
+/// marker at `(θ, π − φ)`.
+pub fn draw_constructor(ui: &Ui, rect: Rect, ic: &PlainIc, c: &Constructor) {
+    let twin = hopf(ic.m, ic.r).map(|h| constructor::twin_point(&h));
+    draw_sphere_on(
+        ui,
+        rect,
+        &SphereMap::viewed(rect, c.view),
+        ic,
+        twin.as_ref(),
+    );
+}
+
+/// The inspector's note on the twin: "mirror twin of the system at (θ, π − φ)", with the twin's angles.
+pub fn twin_note(h: &Hopf) -> String {
+    let t = constructor::twin_point(h);
+    format!(
+        "mirror twin of the system at ({:.1}°, {:.1}°)",
+        t.theta.to_degrees(),
+        t.phi.to_degrees()
+    )
+}
+
+/// How close, in the representative's units (`I = 1`), a state must be to `Π·x` of the IC before the drag for the
+/// readout to call it that IC's twin: rounding, not a drag's pixel.
+pub const TWIN_TOL: f64 = 1e-9;
+
+/// A value as the readouts write it: `−∞` and `+∞` for the infinities, `NaN` for a NaN.
+/// The plan is unclear here: it asks for a non-finite value drawn "as elsewhere", and no readout yet draws one;
+/// chose the symbols, because `{:.3}` would print `-inf`.
+pub fn value(x: f64) -> String {
+    if x.is_nan() {
+        "NaN".to_owned()
+    } else if x == f64::INFINITY {
+        "+∞".to_owned()
+    } else if x == f64::NEG_INFINITY {
+        "−∞".to_owned()
+    } else {
+        format!("{x:+.4}")
+    }
+}
+
+/// The constructor's readout for `ic`, each `(name, value)`: the twin's note and its `Π·x` (its `L_z`, the IC's
+/// negated), the descriptor's `V₀` and `E₀` of `C` of the state built ([`constructor::integrated`]; the app integrates
+/// the edit through its latent point), and, where the IC is `Π·x` of the IC before the last drag (whole states, up to
+/// the gauge, never shapes alone), a line saying so.
+pub fn readout(ic: &PlainIc, before: Option<&PlainIc>) -> Vec<(&'static str, String)> {
+    let mut rows = Vec::new();
+    if let Some(h) = hopf(ic.m, ic.r) {
+        rows.push(("twin", twin_note(&h)));
+    }
+    let twin = constructor::twin(ic);
+    rows.push((
+        "Π·x",
+        format!("L_z {}  (this IC {})", value(twin.l_z()), value(ic.l_z())),
+    ));
+    if let Some((v0, e0)) = constructor::integrated(ic).map(|s| constructor::energies(&s)) {
+        rows.push(("V₀ · E₀", format!("{} · {}", value(v0), value(e0))));
+    }
+    if before.is_some_and(|b| b != ic && constructor::is_twin(b, ic, TWIN_TOL)) {
+        rows.push(("drag", "the mirror twin of the IC before it".to_owned()));
+    }
+    rows
+}
+
+/// Draws [`readout`] for `ic` under the constructor `c`, as a grid of monospace rows.
+pub fn draw_readout(ui: &mut Ui, ic: &PlainIc, c: &Constructor) {
+    egui::Grid::new("constructor readout").show(ui, |ui| {
+        for (name, text) in readout(ic, c.before.as_ref()) {
+            ui.label(RichText::new(name).monospace().weak());
+            ui.label(RichText::new(text).monospace());
+            ui.end_row();
+        }
+    });
 }
 
 /// `StrokeKind::Inside`, the map's outline.

@@ -138,6 +138,8 @@ pub struct State {
     pub last_seconds: Option<f64>,
     /// Pane 3's view: real space.
     pub views: trajectory::Views,
+    /// Pane 2's sphere as the initial-condition constructor.
+    pub constructor: pane_canonical::Constructor,
 }
 
 impl Default for State {
@@ -159,6 +161,7 @@ impl Default for State {
             playing: false,
             last_seconds: None,
             views: trajectory::Views::default(),
+            constructor: pane_canonical::Constructor::default(),
         }
     }
 }
@@ -512,13 +515,13 @@ fn row(
     keys.place_rect(ui, section, response.rect);
 }
 
-/// Pane 2 on `rect`: the representative of `ic`, recomputed from it, as bodies or the sphere; with `ghost` (the gauge's
-/// step and fraction) the IC stepped toward it instead.
+/// Pane 2 on `rect`: the representative of `ic`, recomputed from it, as bodies or the sphere (the constructor's, under
+/// `constructor`'s view); with `ghost` (the gauge's step and fraction) the IC stepped toward it instead.
 pub fn draw_pane_2(
     ui: &Ui,
     rect: Rect,
     ic: &PlainIc,
-    sphere: bool,
+    (sphere, constructor): (bool, &pane_canonical::Constructor),
     ghost_at: Option<(usize, f64)>,
 ) {
     let Some(rep) = canonical(ic) else {
@@ -527,7 +530,7 @@ pub fn draw_pane_2(
     if let (Some(at), Some(gauge)) = (ghost_at, Gauge::of(ic)) {
         pane_canonical::draw_gauge_ghost(ui, rect, &gauge, &rep, at);
     } else if sphere {
-        pane_canonical::draw_sphere(ui, rect, ic);
+        pane_canonical::draw_constructor(ui, rect, ic, constructor);
     } else {
         pane_canonical::draw_bodies(ui, rect, &rep);
     }
@@ -600,13 +603,25 @@ pub fn show(
                             }
                         }
                         1 => {
-                            if let Some(ic) = &state.ic {
+                            let ghost_at = state.ghost.then(|| state.ghost_at());
+                            if let Some(ic) = &mut state.ic {
+                                state.constructor.frame.observe(ic);
+                                if state.sphere && ghost_at.is_none() {
+                                    pane_canonical::interact_sphere(
+                                        ui,
+                                        rect,
+                                        &pane,
+                                        ic,
+                                        &mut state.constructor,
+                                        &mut state.edit.stale,
+                                    );
+                                }
                                 draw_pane_2(
                                     ui,
                                     rect,
                                     ic,
-                                    state.sphere,
-                                    state.ghost.then(|| state.ghost_at()),
+                                    (state.sphere, &state.constructor),
+                                    ghost_at,
                                 );
                             }
                         }
@@ -632,6 +647,9 @@ pub fn show(
                 let ghost = ui.checkbox(&mut state.ghost, "ghost the gauge transform");
                 keys.place(GHOST, &ghost);
             });
+            if let (true, Some(ic)) = (state.sphere, &state.ic) {
+                pane_canonical::draw_readout(ui, ic, &state.constructor);
+            }
         })
         .response;
     keys.place_rect(ui, PANES, panes.rect);

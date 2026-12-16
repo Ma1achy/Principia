@@ -56,8 +56,23 @@ pub fn act(id: &str, state: &mut State) -> bool {
             if let Some(ic) = &mut state.ic {
                 let centre = ic.centre();
                 match id {
-                    "in_rotate" => ic.rotate(ROTATE_DEG.to_radians(), centre),
-                    "in_scale" => ic.scale(SCALE, centre),
+                    "in_rotate" => {
+                        let from = *ic;
+                        ic.rotate(ROTATE_DEG.to_radians(), centre);
+                        // Where `ρ̃ = 0` or is rounding alone, the constructor's held frame is the IC's only direction
+                        // of `ρ`: it turns too.
+                        state
+                            .constructor
+                            .frame
+                            .turn(ROTATE_DEG.to_radians(), &from, ic);
+                    }
+                    "in_scale" => {
+                        let from = *ic;
+                        ic.scale(SCALE, centre);
+                        // A scale about the centre keeps `ρ`'s direction: the held frame is carried, not read
+                        // back from positions that may be rounding alone.
+                        state.constructor.frame.carry(&from, ic);
+                    }
                     _ => {
                         let step = BOOST * ic.speed_unit();
                         ic.boost([step, 0.0]);

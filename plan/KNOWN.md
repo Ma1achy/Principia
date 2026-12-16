@@ -180,3 +180,7 @@ delete its line when it's done.
   and the hover show latent coordinates, not the plane's (ξ, η); the other two outcome presets' axes and slice blocks
   probably do the same (not checked). Landmark labels are 0-based (Euler 0 is the middle body 0, as the masses row
   numbers them), where the kernel's landmark check and the plan text number bodies from 1.
+- **A constructor drag is integrated through the IC's latent point, not as built.** The sphere's `V₀ · E₀` readout and
+  its `t = 0` label are of `C` of the state built (`engine::inspector::constructor::start`), but the app sends every IC
+  edit, a drag included, through `PlainIc::latent` (`State::take_request`). Off a collision the two agree to the
+  round trip; at the exact collision there is no latent point, and the pane then shows the IC unintegrated.

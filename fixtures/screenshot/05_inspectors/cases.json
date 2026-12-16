@@ -49,6 +49,21 @@
       "name": "ghost_stage4",
       "surface": { "kind": "gui", "screen": "01_main", "steps": ["inspector_ghost_stage4"] },
       "artboard": "docs/gui/design/05_inspectors.png"
+    },
+    {
+      "name": "constructor_upper",
+      "surface": { "kind": "gui", "screen": "01_main", "steps": ["constructor_upper"] },
+      "artboard": "docs/gui/design/05_inspectors.png"
+    },
+    {
+      "name": "constructor_lower",
+      "surface": { "kind": "gui", "screen": "01_main", "steps": ["constructor_lower"] },
+      "artboard": "docs/gui/design/05_inspectors.png"
+    },
+    {
+      "name": "constructor_equator",
+      "surface": { "kind": "gui", "screen": "01_main", "steps": ["constructor_equator"] },
+      "artboard": "docs/gui/design/05_inspectors.png"
     }
   ]
 }

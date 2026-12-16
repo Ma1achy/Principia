@@ -60,6 +60,7 @@ mod tests {
     mod compass_support;
     mod conformance;
     mod console_open_close;
+    mod constructor_sphere;
     mod control_standing;
     mod degenerate_tilt_guards;
     mod display_real;
