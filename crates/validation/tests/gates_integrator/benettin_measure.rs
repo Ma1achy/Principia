@@ -145,8 +145,11 @@ fn check_validity(reads: [Read; 2]) {
     // A short run: a few landings, so that `n_renorm`, counted in landings, can reach past them.
     let orbit = figure_eight(0.5);
     let steps = measure::<Yoshida4, f64, Absolute>(&orbit, 1e-3, 1).steps;
-    let marched =
-        kernel::payload::landings(steps, kernel::payload::SYNC_QUANTUM, 1e-3_f64.quantise());
+    let marched = kernel::payload::landings(
+        steps,
+        kernel::regularisation::sync::delta_sync::<f32>(),
+        1e-3_f64.quantise(),
+    );
     assert!(marched > 1, "the run completes {marched} landings");
     for read in reads {
         for n in [0, marched + 1] {

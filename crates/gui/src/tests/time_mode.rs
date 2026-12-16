@@ -332,6 +332,44 @@ fn time_mode_hover_reads_the_real_boundary_time() {
     });
 }
 
+/// Pass criterion, written before the run: on a key at `Δ_sync = 0.25` the hover's boundary is a multiple of 0.25, the
+/// latest at or before the row's time, and a log window starts no earlier than 0.25. Control: a chart left on the
+/// default grid gives the boundary 0.125 past it, which the check refuses.
+fn check_quantum_followed(follow: bool) {
+    let mut c = chart_on(
+        Axis::Vertical,
+        Range {
+            warp: Warp::Log,
+            t_lo: 0.125,
+            ..RANGE
+        },
+    );
+    if follow {
+        c.set_quantum(0.25).expect("Δ_sync = 0.25");
+    }
+    let (s, u) = (0.214, 0.6173);
+    let row = c.time_at(s, u);
+    let (k, boundary) = c.boundary_at(s, u).expect("a boundary");
+    assert_eq!(
+        boundary,
+        k as f64 * 0.25,
+        "the boundary is off the key's grid"
+    );
+    assert!(boundary <= row && row - boundary < 0.25);
+    assert!(
+        c.range.t_lo >= 0.25,
+        "the log window starts before the first boundary"
+    );
+}
+
+#[test]
+fn time_mode_follows_the_keys_delta_sync() {
+    check_quantum_followed(true);
+    rejects("a chart left on the default grid", || {
+        check_quantum_followed(false)
+    });
+}
+
 #[test]
 fn time_mode_builder_offers_time_once() {
     let held = chart();

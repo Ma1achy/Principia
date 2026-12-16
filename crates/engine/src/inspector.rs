@@ -32,7 +32,7 @@ use kernel::detect::t0::t0;
 use kernel::driver::cadence::monitored;
 use kernel::driver::cadence::WrapperCadence;
 use kernel::driver::carried::Carried;
-use kernel::driver::march::{march_watching, LoopUniforms, Pair};
+use kernel::driver::march::{march_watching, Pair};
 use kernel::generated::links::Selection as Links;
 use kernel::occupant::State;
 use kernel::payload::{tm_t_end_step, STATE_DECODE_FAILED};
@@ -275,7 +275,7 @@ fn march<A: Pair>(
         times: vec![0.0],
         path: vec![state_of(ic)],
     };
-    let u = LoopUniforms::defaults(&key.loop_values);
+    let u = key.loop_uniforms();
     let mut carried = Carried::unregistered();
     let (out, cadence) = march_watching::<A::Reg, A::Step, f64, _, (), _>(
         ic,

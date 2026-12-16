@@ -693,7 +693,7 @@ fn check_batch_field(neighbour: bool) {
         size: [WINDOW.width, WINDOW.height],
     };
     let sim = engine::contract::sim_config::SimConfig {
-        horizon: Horizon { t: 2.0 },
+        horizon: Horizon::at(2.0),
         ..quad.sim_key()
     };
     let got = batch_field(&sim, &chart, [WINDOW.width, WINDOW.height]).expect("the batch field");

@@ -117,6 +117,8 @@ pub struct Context {
     pub delta_0: f32,
     pub n_renorm: u32,
     pub horizon_steps: u32,
+    /// `ReadParams.delta_sync`, `Δ_sync`, the landing grid.
+    pub delta_sync: f32,
     /// `ctx.chart.z`, the 8-D latent.
     pub z: [f32; 8],
     pub grid: Grid,
@@ -133,23 +135,26 @@ pub struct Context {
 }
 
 /// The `ContextUniforms` block's size in words.
-pub const CONTEXT_WORDS: usize = 24;
+pub const CONTEXT_WORDS: usize = 28;
 
 impl Context {
     /// The `ContextUniforms` block's words, in `WGSL_CONTEXT`'s order.
     pub fn words(&self) -> [u32; CONTEXT_WORDS] {
         let g = &self.grid;
         let mut w = [0u32; CONTEXT_WORDS];
-        w[..4].copy_from_slice(&[
+        // `ReadParams` is five words; in a uniform block the member after a struct starts at its size rounded up to 16
+        // bytes, so `z` is at word 8.
+        w[..5].copy_from_slice(&[
             self.dt_macro.to_bits(),
             self.delta_0.to_bits(),
             self.n_renorm,
             self.horizon_steps,
+            self.delta_sync.to_bits(),
         ]);
         for (k, z) in self.z.iter().enumerate() {
-            w[4 + k] = z.to_bits();
+            w[8 + k] = z.to_bits();
         }
-        w[12..22].copy_from_slice(&[
+        w[16..26].copy_from_slice(&[
             g.quads[0],
             g.quads[1],
             g.n,
@@ -165,7 +170,7 @@ impl Context {
     }
 }
 
-/// The context's uniform block, as [`Context::words`] writes it: 96 B.
+/// The context's uniform block, as [`Context::words`] writes it: 112 B.
 const WGSL_CONTEXT: &str = "
 // The context's uniforms (render::bind::Context): the read side's arguments, the raster's grid, the chart lane's
 // values, the playhead, the ensemble spread `sample_read` passes through and the quad's valid sample count

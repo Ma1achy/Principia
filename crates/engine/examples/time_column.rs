@@ -45,7 +45,7 @@ fn sim() -> SimConfig {
         size: [1, 1],
     };
     let mut sim = SimConfig {
-        horizon: Horizon { t: T },
+        horizon: Horizon::at(T),
         ..quad.sim_key()
     };
     sim.integrator = Integrator {

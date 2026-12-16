@@ -142,7 +142,10 @@ storage only. One rule holds for every pair and every `τ`:
   tick), the ceilings place each interval's ticks.
 - Integration and the landing and step counts are unaffected by `τ`.
 - **Raising `T` past 65.535** rescales the stored ticks to the new tick, one integer operation per field, clamped into
-  each interval's new range; the march continues, with no restart.
+  each interval's new range; the march continues, with no restart. It does so once, from the unstretched tick: a raise
+  from an already stretched tick is a new run, since each rescale floors and chained ones drift every held tick down to
+  its landing. A raised record's event ticks are within one tick of a fresh march; such records live only in the
+  session's column store and never enter the quad cache.
 - The 16-bit tick adds no refusal; `T`'s own range is unchanged.
 
 ### Chunks end only at landings

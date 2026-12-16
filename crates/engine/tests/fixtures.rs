@@ -50,6 +50,7 @@ fn read(set: &mut Synthetic, i: u32) -> kernel::payload::SimState {
         delta_0: 1e-6,
         n_renorm: 16,
         horizon_steps: 1000,
+        delta_sync: 0.125,
     };
     sim_state_from_ftle(
         set.simstate(i),
@@ -926,6 +927,7 @@ mod fixture_values {
             delta_0: 1e-6,
             n_renorm: 16,
             horizon_steps: 1000,
+            delta_sync: 0.125,
         };
         (0..8)
             .map(|i| {

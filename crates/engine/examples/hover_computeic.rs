@@ -161,7 +161,7 @@ fn main() {
         size: SURVEY,
     };
     let key = SimConfig {
-        horizon: Horizon { t: T },
+        horizon: Horizon::at(T),
         ..quad.sim_key()
     };
 
@@ -216,7 +216,7 @@ fn main() {
         if q == 0.5 {
             // The same IC to the plan's shorter horizon, 13, for comparison with its quoted 1.6 ms.
             let short = SimConfig {
-                horizon: Horizon { t: T_SHORT },
+                horizon: Horizon::at(T_SHORT),
                 ..key.clone()
             };
             let ([p50, p95, _], state) = time(&chart, uv, &short);

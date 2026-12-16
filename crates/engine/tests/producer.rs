@@ -971,6 +971,8 @@ const EXCEPTIONS: &[(&str, &str, &str)] = &[
     ("d_min", "driver/march.rs", "the one loop's march: `d_min` unset"),
     ("t_end_step", "driver/march.rs", "the one loop's march: its stop's tick"),
     ("t_dmin_step", "driver/march.rs", "the one loop's march: no latch yet"),
+    ("t_end_step", "driver/ticks.rs", "a raised horizon's rescale of a held record's tick, no march"),
+    ("t_dmin_step", "driver/ticks.rs", "a raised horizon's rescale of a held record's tick, no march"),
     (
         "dmin_pair",
         "detect/collision.rs",
@@ -1339,6 +1341,7 @@ fn read(p: &Produced<f32>, key: &WrapperUniforms<f32>) -> SimState {
             delta_0: 1e-5,
             n_renorm: 10,
             horizon_steps: key.horizon_steps,
+            delta_sync: 0.125,
         },
     )
 }

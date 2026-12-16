@@ -63,7 +63,7 @@ fn key() -> SimConfig {
         size: [1, 1],
     };
     SimConfig {
-        horizon: Horizon { t: T },
+        horizon: Horizon::at(T),
         ..quad.sim_key()
     }
 }

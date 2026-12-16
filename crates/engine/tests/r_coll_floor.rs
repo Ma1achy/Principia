@@ -105,6 +105,7 @@ fn output(r_coll: f64, out: Output) -> (SimStateFTLE, Decoded) {
         delta_0: 1e-6,
         n_renorm: 16,
         horizon_steps: 400,
+        delta_sync: 0.125,
     };
     let d = decode(&s, [0; 4], &ic, &params);
     (s, d)
@@ -294,6 +295,7 @@ mod floor_flag {
             delta_0: 1e-6,
             n_renorm: 16,
             horizon_steps: 400,
+            delta_sync: 0.125,
         };
         decode(s, [0; 4], &ic, &params)
     }

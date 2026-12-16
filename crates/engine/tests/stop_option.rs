@@ -25,12 +25,12 @@ use kernel::driver::march::{march_detecting, march_rule, LoopUniforms, Pair};
 use kernel::driver::producer::produce;
 use kernel::occupant::kdk::Kdk;
 use kernel::occupant::yoshida4::Yoshida4;
+#[cfg(feature = "controls")]
+use kernel::payload::ticks_per_landing;
 use kernel::payload::FreeGroupWord;
 use kernel::payload::{
     sd_detail, sd_state, tm_t_end_step, SimStateBase, SimStateFTLE, STATE_ESCAPE,
 };
-#[cfg(feature = "controls")]
-use kernel::payload::{ticks_per_landing, SYNC_QUANTUM};
 use validation::negative_control;
 
 /// `last_symbol`'s bits in `packed_a`, 8–9 (payload §2).
@@ -398,7 +398,7 @@ negative_control!(
     check_frozen_s(
         "the FTLE entry",
         ftle_entry,
-        ticks_per_landing(SYNC_QUANTUM, key(false).loop_values.dt_macro)
+        ticks_per_landing(key(false).delta_sync, key(false).loop_values.dt_macro)
     )
 );
 

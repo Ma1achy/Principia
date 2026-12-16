@@ -199,7 +199,7 @@ fn mock_trajectory_pin_holds_the_ic_through_a_pan_a_zoom_and_a_slice_edit() {
     rejects("a pin that holds a pixel", || assert_eq!(pixel, want));
     // A horizon edit, a sim key's, re-integrates the pinned IC.
     app.set_field(SetField {
-        edit: Edit::Sim(SimField::Horizon(Horizon { t: 120.0 })),
+        edit: Edit::Sim(SimField::Horizon(Horizon::at(120.0))),
         no_history: false,
     });
     for _ in 0..2 {
@@ -1247,7 +1247,7 @@ mod trajectory_views {
             150.0
         };
         rig.app.set_field(SetField {
-            edit: Edit::Sim(SimField::Horizon(Horizon { t: new_t })),
+            edit: Edit::Sim(SimField::Horizon(Horizon::at(new_t))),
             no_history: false,
         });
         rig.idle(3);

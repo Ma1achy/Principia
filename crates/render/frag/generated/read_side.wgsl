@@ -22,12 +22,15 @@ const FGW_UNBOUND: vec4<u32> = vec4<u32>(0u, 0u, 0u, 0xfe000000u);
 var<private> canonical_nan_bits: u32 = CANONICAL_QNAN_BITS;
 fn canonical_nan() -> f32 { return bitcast<f32>(canonical_nan_bits); }
 
-// The sim-key values the read side derives from (lowering Part 3; payload §4, §5).
+// The sim-key values the read side derives from (lowering Part 3; payload §4, §5); `delta_sync` is `Δ_sync`, the
+// landing grid. Five words: in a uniform block the member after it must start 32 bytes on, so give it `@size(32)`
+// where the next member's own alignment does not.
 struct ReadParams {
     dt_macro: f32,
     delta_0: f32,
     n_renorm: u32,
     horizon_steps: u32,
+    delta_sync: f32,
 }
 
 // The read-side `SimState`, the same at every tier (lowering Part 3a).
@@ -83,10 +86,6 @@ struct SimState {
     Lz_drift: f32,
     n: vec3<f32>,
 }
-
-// The compiled-in sync quantum `Δ_sync` = 0.125, the landing spacing of `n_land`, the Welford samples and the
-// renormalisations.
-const SYNC_QUANTUM: f32 = 0.125;
 
 // The ticks in one landing interval where `Δ_sync/τ` is a whole number, else 0: the Rust read side's. The test reads
 // the count `m` back as a float: don't test the float quotient, Metal's compiler reads it off a whole number as whole
@@ -513,7 +512,7 @@ fn sample_read(i: u32, ensemble_spread: f32, has_ensemble: bool, masses: vec3<f3
     let s_coll_floor_bits = simstate_buffer[i].coll_floor_bits;
     let w = word_buffer[i];
     let n = tm_t_end_step(s_times);
-    let n_land = landings(n, SYNC_QUANTUM, params.dt_macro);
+    let n_land = landings(n, params.delta_sync, params.dt_macro);
     let ftle_ok = ftle_valid(s_packed_a, true, n, completed_renorms(n_land, params.n_renorm), s_S);
     let delta = benettin_delta(s_r, s_p, s_r_sh, s_p_sh);
     var out: SimState;
@@ -552,7 +551,7 @@ fn sample_read(i: u32, ensemble_spread: f32, has_ensemble: bool, masses: vec3<f3
     out.word = w;
     out.ftle = ftle(s_S, delta, params.delta_0, n, params.dt_macro, ftle_ok);
     out.ftle_valid = ftle_ok;
-    out.diffusion = diffusion_slope(s_C_ty, n_land, SYNC_QUANTUM);
+    out.diffusion = diffusion_slope(s_C_ty, n_land, params.delta_sync);
     out.diffusion_slope_valid = diffusion_slope_valid(n_land);
     out.total_substeps_log2 = total_substeps_log2(s_total_substeps);
     out.t_end_fraction = tm_t_end_fraction(s_times, params.horizon_steps);

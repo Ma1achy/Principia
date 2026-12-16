@@ -10,13 +10,13 @@
 @group(0) @binding(1) var<storage, read> t_args: array<vec4<u32>>;
 
 // Sample `i` through `sample_read`. Its three argument rows: (flags, ensemble_spread bits, dt_macro bits, delta_0
-// bits), (n_renorm, horizon_steps, 0, 0) and (m0 bits, m1 bits, m2 bits, 0), the masses the `ICDescriptor`'s; flag
+// bits), (n_renorm, horizon_steps, delta_sync bits, 0) and (m0 bits, m1 bits, m2 bits, 0), the masses the `ICDescriptor`'s; flag
 // bit 2 is `has_ensemble`.
 fn t_read(i: u32) -> SimState {
     let a = t_args[3u * i];
     let b = t_args[3u * i + 1u];
     let c = t_args[3u * i + 2u];
-    let params = ReadParams(bitcast<f32>(a.z), bitcast<f32>(a.w), b.x, b.y);
+    let params = ReadParams(bitcast<f32>(a.z), bitcast<f32>(a.w), b.x, b.y, bitcast<f32>(b.z));
     return sample_read(i, bitcast<f32>(a.y), (a.x & 4u) != 0u, bitcast<vec3<f32>>(c.xyz), params);
 }
 

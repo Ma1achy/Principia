@@ -29,12 +29,15 @@ use kernel::occupant::kdk::Kdk;
 use kernel::occupant::{Geom, State};
 use kernel::payload::{
     diffusion_c_tt, diffusion_slope, diffusion_slope_valid, landing_tick, landings, tm_t_end_step,
-    SimStateBaseOf, SYNC_QUANTUM,
+    SimStateBaseOf,
 };
 use kernel::shape::shape;
 use proptest::prelude::*;
 use spirv_std::glam::UVec4;
 use validation::{negative_control, prop};
+
+/// The default landing grid, `Δ_sync` = 1/8, that these records are marched and read on.
+const SYNC_QUANTUM: f32 = 0.125;
 
 /// The canonical quiet NaN an invalid fit reads (lowering Part 3a).
 const QNAN: u32 = 0x7fc0_0000;

@@ -105,7 +105,7 @@ impl std::fmt::Display for Provenance {
 /// collision radius `r_coll` in place of the sim key's default, since `SimConfig`'s collision group carries none yet.
 pub fn march_key(t: f64, r_coll: f64) -> Result<MarchKey64, ComputeError> {
     let key = sim_march_key(&SimConfig {
-        horizon: Horizon { t },
+        horizon: Horizon::at(t),
         ..latent_sim_key([0.0; 8])
     })?;
     Ok(MarchKey64 {

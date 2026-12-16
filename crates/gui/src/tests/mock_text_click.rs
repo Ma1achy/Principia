@@ -44,6 +44,9 @@ fn text_of(app: &App<MockSide>, id: &str) -> String {
     if id == run::T_TEXT {
         return app.windows.run.t_text.clone();
     }
+    if id == run::DELTA_SYNC {
+        return app.windows.run.delta_text.clone();
+    }
     if let Some((_, _, knob)) = run::QUALITY_FIELDS.iter().find(|(k, _, _)| *k == id) {
         let i = crate::windows::quality::Knob::ALL
             .iter()

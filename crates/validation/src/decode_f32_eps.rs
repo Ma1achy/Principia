@@ -450,7 +450,7 @@ pub fn physics_key() -> engine::contract::sim_config::SimConfig {
         links: Links::defaults(),
         integrator: Integrator::default(),
         kernel_variant: KernelVariant::Physics,
-        horizon: Horizon { t: 0.0 },
+        horizon: Horizon::at(0.0),
         collision: Collision::default(),
         escape: Default::default(),
         quality: Quality {},

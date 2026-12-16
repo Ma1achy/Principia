@@ -95,7 +95,7 @@ pub const STAIN_ENTRY: &str = r"
 struct StainFrame {
     masses: vec3<f32>,
     ensemble_spread: f32,
-    read: ReadParams,
+    @size(32) read: ReadParams,
     width: u32,
     _pad0: u32,
     _pad1: u32,
@@ -111,8 +111,8 @@ fn stain_fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
 }
 ";
 
-/// The frame's uniform block's size in bytes: `StainFrame`, twelve words.
-pub const FRAME_BYTES: u64 = 48;
+/// The frame's uniform block's size in bytes: `StainFrame`, sixteen words.
+pub const FRAME_BYTES: u64 = 64;
 
 /// The prelude's uniform block's size in bytes, [`prelude::uniform_words`].
 const PRELUDE_BYTES: u64 = 16;
@@ -135,11 +135,15 @@ pub struct FrameInputs {
     pub n_renorm: u32,
     /// `ReadParams.horizon_steps`.
     pub horizon_steps: u32,
+    /// `ReadParams.delta_sync`, `Δ_sync`, the landing grid.
+    pub delta_sync: f32,
 }
 
 impl FrameInputs {
     /// The `StainFrame` block's words for a layer `width` pixels wide, in its declaration order.
-    pub fn words(&self, width: u32) -> [u32; 12] {
+    /// `ReadParams` is five words; in a uniform block the member after a struct starts at its size rounded up to 16
+    /// bytes, so `width` is at word 12.
+    pub fn words(&self, width: u32) -> [u32; 16] {
         [
             self.masses[0].to_bits(),
             self.masses[1].to_bits(),
@@ -149,6 +153,10 @@ impl FrameInputs {
             self.delta_0.to_bits(),
             self.n_renorm,
             self.horizon_steps,
+            self.delta_sync.to_bits(),
+            0,
+            0,
+            0,
             width,
             0,
             0,

@@ -43,6 +43,7 @@ const INPUTS: FrameInputs = FrameInputs {
     delta_0: 1e-6,
     n_renorm: 16,
     horizon_steps: 1000,
+    delta_sync: 0.125,
 };
 
 /// A colour source drawing the flat colour `v`, named `name`.

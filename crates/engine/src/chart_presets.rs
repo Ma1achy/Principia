@@ -225,7 +225,7 @@ impl ChartPreset {
                 frame: self.frame(),
                 basis: Some((plane.q1, plane.q2)),
             },
-            SimField::Horizon(Horizon { t: self.horizon() }),
+            SimField::Horizon(Horizon::at(self.horizon())),
         ]
     }
 

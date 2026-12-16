@@ -60,7 +60,7 @@ fn quad() -> Quad<Latent<f32>> {
 
 fn key() -> SimConfig {
     SimConfig {
-        horizon: Horizon { t: T },
+        horizon: Horizon::at(T),
         ..quad().sim_key()
     }
 }

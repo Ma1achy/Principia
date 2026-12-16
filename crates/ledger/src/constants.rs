@@ -571,11 +571,12 @@ pub const BLEND_HOLD_STEPS: ConstantBuilder = ConstantBuilder {
 };
 
 /// The version of what a sim key's outputs mean, the first byte of the sim key: raised with every change to how a key's
-/// march or its stored words read, so no output of an older march is taken for a newer one's. 2: the one march's event
-/// ticks, Welford per landing and `budget_bits` bit 31. A label, no unit.
+/// march or its stored words read, so no output of an older march is taken for a newer one's. 3: `Δ_sync` a runtime
+/// setting, the read side's landing count, Welford's `h` and the renormalisations read at the key's own `Δ_sync`. A
+/// label, no unit.
 pub const SIM_KEY_VERSION: ConstantBuilder = ConstantBuilder {
     name: "sim_key_version",
-    value: Some(Value::Exact(2.0)),
+    value: Some(Value::Exact(3.0)),
     class: Some(Admissibility::CanonicalUnits),
     citation: Some(Citation::Corpus {
         file: "docs/design/principia_one_march.md",
@@ -1869,23 +1870,21 @@ pub const CHAZY_DELTA: ConstantBuilder = proposed(
     "M7",
 );
 
-/// `Δ_sync`, the sync quantum, 1/8 of a time unit: the regularised occupants' sync grid is `t = k·Δ_sync`, the same for
-/// every run, independent of the horizon and of frame timing; each interval's steps are sized from it and `ADVANCE`
-/// stops only on it (integrator_contract Part 2a § "The sync grid is a fixed quantum of physical time"). A calibration
-/// (REQ-INT-080), proposed and confirmed at the M3 gate, so the entry is provisional until M3. `kernel::regularisation::
-/// sync` reads it; the engine carries it on the sim key, so a change re-integrates.
-///
-/// The plan is unclear here: it says the value is REQ-INT-080's proposal, and no full run of that proposal is recorded
-/// (`validation::az::propose_sync_with`, Aarseth–Zare on the figure-eight; its test, at a two-rung `η` ladder, picks
-/// 0.2); chose 1/8 because it is what the engine's field marches at and what the radial-collision gate measures Heggie
-/// at (integrator_contract Part 2a), so registering it changes no product output. The tests also run at 0.1 and 0.2.
-pub const DELTA_SYNC: ConstantBuilder = proposed(
-    "delta_sync",
-    0.125,
-    Admissibility::CanonicalUnits,
-    "REQ-INT-080",
-    "M3",
-);
+const ONE_CLOCK: Citation = Citation::Corpus {
+    file: "docs/design/principia_one_march.md",
+    section: "One clock",
+};
+
+/// `Δ_sync`'s default, 1/8 of a time unit: the one sampling grid, `t = k·Δ_sync`, for every pair, independent of the
+/// horizon and of frame timing. A runtime setting on the sim key; at 1/8 the march is bitwise the one the regularisers'
+/// fixed reference quantum `Δ_ref` sizes its steps from.
+pub const DELTA_SYNC: ConstantBuilder = wrapper("delta_sync", 0.125, ONE_CLOCK);
+
+/// `Δ_sync`'s floor, 1/100 of a time unit. The stored event ticks are `τ = dt_step`, or `T/65535` past
+/// `T = 65.535`, at most `200/65535 ≈ 0.00305` at the horizon's cap; a landing grid at or finer than the tick puts two
+/// landings on one tick, and `n_land = ⌊t_end_step·τ/Δ_sync⌋` no longer counts them. 0.01 is over three ticks at the
+/// cap, so every interval keeps ticks of its own.
+pub const DELTA_SYNC_MIN: ConstantBuilder = wrapper("delta_sync_min", 0.01, ONE_CLOCK);
 
 /// The collision radius `r_coll`'s default, `10⁻³` of `R`, a length in canonical units, where `R = √I = 1` (Part 5): it
 /// separates tail from bulk on the slices measured, and no more (Part 7). A user-exposed sim-key value, nonzero by
@@ -2353,6 +2352,7 @@ pub const REGISTER: &[ConstantBuilder] = &[
     CHAZY_OS_RATIO,
     CHAZY_DELTA,
     DELTA_SYNC,
+    DELTA_SYNC_MIN,
     R_COLL,
     EPSILON,
     R_CLOSE,

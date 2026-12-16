@@ -322,6 +322,7 @@ fn horizon_edit_shows_and_undoes(engine: &mut dyn EngineInterface) -> Result<(),
     let (sim, h0) = (first.sim.clone(), first.history);
     let horizon = Horizon {
         t: if sim.horizon.t == 120.0 { 150.0 } else { 120.0 },
+        ..sim.horizon.clone()
     };
     engine.set_field(SetField {
         edit: Edit::Sim(SimField::Horizon(horizon.clone())),

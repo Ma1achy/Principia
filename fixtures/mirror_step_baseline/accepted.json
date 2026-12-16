@@ -110,6 +110,10 @@
     {
       "line": "sim key.chart.lz_star: recorded absent, now null (every golden)",
       "reason": "the sim key serialises the whole SimConfig, and the chart group now names the held L_z (`lz_star`, null when nothing is held); every golden holds nothing. The latent decode reads it only to hold, so the goldens' pixels are unchanged; the key's text gains one field. A difference by design, accepted with the change that adds the L ≠ 0 outcome presets"
+    },
+    {
+      "line": "sim key.horizon.delta_sync: recorded absent, now 0.125 (every golden)",
+      "reason": "the sim key serialises the whole SimConfig, and the horizon now carries the landing grid Δ_sync, a runtime setting; every golden is at the default 1/8, so the goldens' pixels are unchanged; the key's text gains one field. A difference by design, accepted with the change that makes Δ_sync a setting"
     }
   ]
 }

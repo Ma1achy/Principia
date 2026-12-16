@@ -43,7 +43,7 @@ fn store(t: f64) -> StateStore {
             links: Links::defaults(),
             integrator: Integrator::default(),
             kernel_variant: KernelVariant::Physics,
-            horizon: Horizon { t: 0.0 },
+            horizon: Horizon::at(0.0),
             collision: Collision::default(),
             escape: Default::default(),
             quality: Quality {},
@@ -89,7 +89,7 @@ fn conformance_real_engine_passes_every_case() {
     check_conforms(|| {
         let mut s = store(0.0);
         s.set_field(SetField {
-            edit: Edit::Sim(SimField::Horizon(Horizon { t: 120.0 })),
+            edit: Edit::Sim(SimField::Horizon(Horizon::at(120.0))),
             no_history: true,
         });
         // Its log line read, as the GUI's next snapshot reads it.
@@ -1551,7 +1551,7 @@ mod conformance_cases {
             links: Links::defaults(),
             integrator: Integrator::default(),
             kernel_variant: KernelVariant::Physics,
-            horizon: Horizon { t: 0.0 },
+            horizon: Horizon::at(0.0),
             collision: Collision::default(),
             escape: Default::default(),
             quality: Quality {},
@@ -2349,7 +2349,7 @@ mod conformance_cases {
 }
 
 /// The horizon field's path and its log entry.
-/// - gui_state_contract §2, "Time, the overlay set, the hover…": `SimConfig`'s horizon is `Horizon { t: f64 }`; "Its
+/// - gui_state_contract §2, "Time, the overlay set, the hover…": `SimConfig`'s horizon is `Horizon { t: f64, .. }`; "Its
 ///   `SetField` path is `SimField::Horizon`, the whole `Horizon` in one edit, a sim key and undoable … logged
 ///   as \"SetField Horizon.t before → after\"; the Run window's `T_horizon` sends it (\"Contract fields\")".
 /// - gui_state_contract §2, "The log entry": every engine logs each `SetField` it applies as one `info` entry from
@@ -2404,7 +2404,7 @@ mod horizon_conformance {
             links: Links::defaults(),
             integrator: Integrator::default(),
             kernel_variant: KernelVariant::Physics,
-            horizon: Horizon { t: 50.0 },
+            horizon: Horizon::at(50.0),
             collision: Collision::default(),
             escape: Default::default(),
             quality: Quality {},
@@ -2429,7 +2429,7 @@ mod horizon_conformance {
 
     fn horizon(t: f64, no_history: bool) -> SetField {
         SetField {
-            edit: Edit::Sim(SimField::Horizon(Horizon { t })),
+            edit: Edit::Sim(SimField::Horizon(Horizon::at(t))),
             no_history,
         }
     }
@@ -2478,13 +2478,13 @@ mod horizon_conformance {
     /// after; undo restores 50 and redo reapplies 120.
     fn check_horizon_path(engine: &mut dyn EngineInterface) {
         let first = engine.snapshot();
-        assert_eq!(first.sim.horizon, Horizon { t: 50.0 }, "the start");
+        assert_eq!(first.sim.horizon, Horizon::at(50.0), "the start");
         let depth = first.history.undo_depth;
         engine.set_field(horizon(120.0, false));
         let s = engine.snapshot();
         assert_eq!(
             s.sim.horizon,
-            Horizon { t: 120.0 },
+            Horizon::at(120.0),
             "the horizon after its SetField"
         );
         assert_eq!(
@@ -2508,11 +2508,11 @@ mod horizon_conformance {
         );
         engine.undo();
         let s = engine.snapshot();
-        assert_eq!(s.sim.horizon, Horizon { t: 50.0 }, "the horizon after undo");
+        assert_eq!(s.sim.horizon, Horizon::at(50.0), "the horizon after undo");
         engine.redo();
         assert_eq!(
             engine.snapshot().sim.horizon,
-            Horizon { t: 120.0 },
+            Horizon::at(120.0),
             "the horizon after redo"
         );
     }
@@ -2687,7 +2687,7 @@ mod stain_graph_conformance {
             links: Links::defaults(),
             integrator: Integrator::default(),
             kernel_variant: KernelVariant::Physics,
-            horizon: Horizon { t: 0.0 },
+            horizon: Horizon::at(0.0),
             collision: Collision::default(),
             escape: Default::default(),
             quality: Quality {},
@@ -3138,7 +3138,7 @@ mod drag_conformance {
             links: Links::defaults(),
             integrator: Integrator::default(),
             kernel_variant: KernelVariant::Physics,
-            horizon: Horizon { t: 50.0 },
+            horizon: Horizon::at(50.0),
             collision: Collision::default(),
             escape: Default::default(),
             quality: Quality {},
@@ -3170,7 +3170,7 @@ mod drag_conformance {
 
     fn horizon(t: f64) -> SetField {
         SetField {
-            edit: Edit::Sim(SimField::Horizon(Horizon { t })),
+            edit: Edit::Sim(SimField::Horizon(Horizon::at(t))),
             no_history: false,
         }
     }
