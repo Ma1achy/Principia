@@ -1671,6 +1671,8 @@ enum Clock {
     Jump(f64),
     /// `T`, whatever the step.
     To(f64),
+    /// `T` from short of it, else one float on from `t`: a clock that keeps moving, by an ulp a step, near `T`.
+    Creep(f64),
     /// `t + 2x` where `x ≥ 3Δ_sync/4`, else `t`: a short step leaves the clock where it was.
     Stall,
     /// One float short of `Δ_sync` where `x < Δ_sync/2`, else one float past it: no step lands the clock on it.
@@ -1706,6 +1708,13 @@ impl AzStepper for Scripted {
             Clock::Scale(k) => q.t + v::<R>(k) * x,
             Clock::Jump(c) => q.t + x + v::<R>(c),
             Clock::To(t) => v(t),
+            Clock::Creep(c) => {
+                if q.t < v(c) {
+                    v(c)
+                } else {
+                    q.t + v::<R>(f64::from_bits(c.to_bits() + 1) - c)
+                }
+            }
             Clock::Gap => {
                 let d = 0.125f64;
                 let side = if x < v(0.0625) {
@@ -1843,7 +1852,7 @@ fn check_secant(run: ScriptRun<'_>) {
     );
 
     // A clock with no landing step: the bracket closes to adjacent step sizes before the cap of 64, the kept clock
-    // one float short, and the copy, unable to close it, is spent unlanded.
+    // one float short; the next step, sized to the boundary, leaves it there, has stalled, and lands.
     let mut p = scripted();
     p.n_min = 200;
     p.step_budget_rate = 0.0;
@@ -1853,7 +1862,15 @@ fn check_secant(run: ScriptRun<'_>) {
         "the bracket closes before the cap: {} halvings",
         out.count.most_bisections
     );
-    assert_eq!((out.count.end, out.boundary), (End::Exhausted, 0));
+    assert_eq!(
+        (out.count.end, out.boundary, t.last().copied()),
+        (
+            End::Marching,
+            1,
+            Some(f64::from_bits(0.125f64.to_bits() - 1))
+        ),
+        "a clock with no landing step lands where it stalls ({t:?})"
+    );
     never_past(&t);
 
     let mut p = scripted();
@@ -1970,10 +1987,12 @@ negative_control!(
     check_not_finite_clock(f64::MIN)
 );
 
-/// No landing tolerance: a clock that stops `Δ·5e-15` short of the boundary never lands, with the clamp on or
-/// off, the copy stepping on until its budget (3 steps) is spent; a clock that reaches the boundary exactly lands
-/// either way; and a clock that every step and retake puts past the boundary is never kept: the copy is spent at
-/// `t = 0`, unlanded. `run` is the scripted march under test.
+/// No landing tolerance: a clock that reaches `Δ·5e-15` short of the boundary and keeps moving, by an ulp a step,
+/// never lands, with the clamp on or off, the copy stepping on until its budget (3 steps) is spent; a clock that a
+/// step sized to the boundary leaves where it was has stalled and lands there, with the clamp on or off (`η = 10`
+/// sizes every step past the boundary), on the second step, as the cap's forced step would after spinning; a clock
+/// that reaches the boundary exactly lands either way; and a clock that every step and retake puts past the boundary
+/// is never kept: the copy is spent at `t = 0`, unlanded. `run` is the scripted march under test.
 fn check_no_tolerance(run: ScriptRun<'_>) {
     let short = 0.125 - 0.125 * 0.5e-14;
     let mut p = scripted();
@@ -1981,11 +2000,17 @@ fn check_no_tolerance(run: ScriptRun<'_>) {
     p.step_budget_rate = 0.0;
     for clamp in [true, false] {
         p.clamp = clamp;
-        let (out, _) = run(Clock::To(short), 0, p);
+        let (out, t) = run(Clock::Creep(short), 0, p);
         assert_eq!(
             (out.count.end, out.boundary),
             (End::Exhausted, 0),
-            "a clock short of the boundary never lands (clamp {clamp})"
+            "a clock short of the boundary never lands (clamp {clamp}, {t:?})"
+        );
+        let (out, t) = run(Clock::To(short), 0, p);
+        assert_eq!(
+            (out.count.end, out.boundary, out.count.steps, out.t),
+            (End::Marching, 1, 2, 0.125),
+            "a stalled clock lands on the second step (clamp {clamp}, {t:?})"
         );
         let (out, _) = run(Clock::To(0.125), 0, p);
         assert_eq!(
@@ -2020,6 +2045,34 @@ negative_control!(
         script(c, k, p)
     })
 );
+
+mod no_tolerance_short {
+    use super::*;
+
+    negative_control!(
+        az_landing_no_tolerance,
+        "a clock that stalls short of the boundary where the creeping one is asked for",
+        expected = "a clock short of the boundary never lands",
+        check_no_tolerance(&|c, k, p| match c {
+            Clock::Creep(t) => script(Clock::To(t), k, p),
+            c => script(c, k, p),
+        })
+    );
+}
+
+mod no_tolerance_stall {
+    use super::*;
+
+    negative_control!(
+        az_landing_no_tolerance,
+        "a clock that creeps on where the stalled one is asked for",
+        expected = "a stalled clock lands on the second step",
+        check_no_tolerance(&|c, k, p| match c {
+            Clock::To(t) if t < 0.125 => script(Clock::Creep(t), k, p),
+            c => script(c, k, p),
+        })
+    );
+}
 
 /// The state lands on the boundary with the clock, under RK4 on Burrau's state at f64: at
 /// `η = 10` with the predictive limit off each interval is one clamped step, whose first-order prediction of the

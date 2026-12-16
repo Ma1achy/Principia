@@ -61,6 +61,7 @@ use kernel::driver::wrapper::{
 use kernel::generated::constants::DISPATCH_CHUNK_SUBSTEPS;
 use kernel::generated::links::LinkReal;
 use kernel::occupant::euler::Euler;
+use kernel::occupant::kdk::Kdk;
 use kernel::occupant::rk4::Rk4;
 use kernel::occupant::yoshida4::Yoshida4;
 use kernel::occupant::{Geom, State};
@@ -73,6 +74,7 @@ use kernel::payload::{
 use kernel::real::IeeeBits;
 use kernel::regularisation::az::AzReal;
 use kernel::regularisation::heggie::{Heggie, HgConfig, HgParams, DEFAULT_TIME};
+use kernel::regularisation::pairs::HeggieTime;
 use kernel::regularisation::Composed;
 use kernel::stage::survey::FieldValues;
 use ledger::schema::{Bound, Entry, FieldType, Location, Provenance, Range, Scale};
@@ -117,6 +119,8 @@ enum Occupant {
     /// Heggie × RK4 with its separation floor `TINY` raised to [`FLOOR_TINY`], so the floor binds, under the budget of
     /// [`TIGHT_STEPS`].
     HeggieFloored,
+    /// Heggie under Eq. 20 × KDK at the survey's values ([`Eq20`]).
+    Eq20Kdk,
 }
 
 /// A fixture: its IC at f64 (non-finite for the decode-failure fixture), its horizon, its collision threshold and its
@@ -409,6 +413,7 @@ where
         Occupant::Euler => produced_by::<Euler, R>(f, key, stop),
         Occupant::HeggieTight => produced_by::<Composed<Rk4, Heggie<Tight>>, R>(f, key, stop),
         Occupant::HeggieFloored => produced_by::<Composed<Rk4, Heggie<Floored>>, R>(f, key, stop),
+        Occupant::Eq20Kdk => produced_by::<Composed<Kdk, Heggie<Eq20>>, R>(f, key, stop),
     }
 }
 
@@ -439,6 +444,13 @@ where
             benettin::<R>(),
             false,
         ),
+        Occupant::Eq20Kdk => integrate_ftle::<Composed<Kdk, Heggie<Eq20>>, R>(
+            &ic,
+            key,
+            radius,
+            benettin::<R>(),
+            false,
+        ),
     };
     (s, [0; 4])
 }
@@ -459,6 +471,9 @@ where
         }
         Occupant::HeggieFloored => {
             integrate_detecting::<Composed<Rk4, Heggie<Floored>>, R>(&ic, key, radius)
+        }
+        Occupant::Eq20Kdk => {
+            integrate_detecting::<Composed<Kdk, Heggie<Eq20>>, R>(&ic, key, radius)
         }
     }
 }
@@ -539,21 +554,50 @@ where
     all
 }
 
-/// The one loop's march (`kernel::driver::march`) of the figure-eight by Heggie (Eq. 22) × Yoshida-4 at the survey's
-/// values to `T = 1`, under the interval cap `cap`, its shadow the failed one: the march that writes `interval_capped`.
-/// At the cap `DISPATCH_CHUNK_SUBSTEPS` an interval of it reaches the cap, at f32 and f64 (`march_pins.rs`: the
-/// wrapper spends its whole step budget inside one interval, the second at f32 and the sixth at f64); with no cap it
-/// never does.
+/// Heggie under Eq. 20 at the survey's values: [`FieldValues`] with only the time transformation changed.
+struct Eq20;
+
+impl HgConfig for Eq20 {
+    fn params<R: AzReal>(delta_sync: R, eta: R) -> HgParams<R> {
+        HgParams {
+            time: HeggieTime::Eq20,
+            ..<FieldValues as HgConfig>::params::<R>(delta_sync, eta)
+        }
+    }
+}
+
+/// The zero view's escaping start that `march_pins.rs` stores, its bits as stored there.
+fn escaping_start() -> Ic<f64> {
+    let line = include_str!("data/march_pins.txt")
+        .lines()
+        .find(|l| l.starts_with("ic latent_escape "))
+        .expect("the stored escaping start");
+    let v: Vec<f64> = line
+        .split(' ')
+        .skip(3)
+        .map(|h| f64::from_bits(u64::from_str_radix(h, 16).expect("a start's bits")))
+        .collect();
+    Ic {
+        m: [v[0], v[1], v[2]],
+        r: [[v[3], v[4]], [v[5], v[6]], [v[7], v[8]]],
+        p: [[v[9], v[10]], [v[11], v[12]], [v[13], v[14]]],
+    }
+}
+
+/// The one loop's march (`kernel::driver::march`) of the zero view's escaping start by Heggie (Eq. 20) × KDK at the
+/// survey's values to `T = 10`, under the interval cap `cap`, its shadow the failed one: the march that writes
+/// `interval_capped`. At the cap `DISPATCH_CHUNK_SUBSTEPS` an interval of it reaches the cap, at f32 and f64, its step
+/// rule's steps too short to land (`march_pins.rs`); with no cap it never does.
 fn produce_capped<R: P>(cap: u32) -> (Fixture, Produced<R>)
 where
     f64: AsR<R>,
 {
     let f = fixture(
-        "figure-eight, one loop",
-        drift::figure_eight().ic,
-        1.0,
+        "zero view's escape, one loop",
+        escaping_start(),
+        10.0,
         0.0,
-        Occupant::Yoshida4,
+        Occupant::Eq20Kdk,
     );
     let ic = at::<R>(&f.ic);
     let u = LoopUniforms {
@@ -561,13 +605,7 @@ where
         ..LoopUniforms::defaults(&sim_key::<R>(f.horizon))
     };
     let radius = CollisionRadius::from_r_coll(f.r_coll);
-    let base = march_detecting::<Composed<Yoshida4, Heggie<FieldValues>>, R>(
-        &ic,
-        &u,
-        radius,
-        false,
-        u32::MAX,
-    );
+    let base = march_detecting::<Composed<Kdk, Heggie<Eq20>>, R>(&ic, &u, radius, false, u32::MAX);
     let s = failed_shadow(base);
     let masses = ic.m;
     (

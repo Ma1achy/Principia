@@ -1785,29 +1785,29 @@ mod dispatch_bound {
     //! the pair entry's own lane under the uniform `Survey::rounds` writes, so no device is needed.
     //!
     //! **The criteria, fixed before the first run.**
-    //! - A chunk over [`CHUNK_SUBSTEPS`] is refused (`Chunk::work` at the bound and one past it, and at `u32::MAX`),
+    //! - A chunk over [`CHUNK_WORK`] is refused (`Chunk::work` at the bound and one past it, and at `u32::MAX`),
     //!   and every chunk built, the register's and those of 1 to `u32::MAX` intervals, has a work bound of at most
-    //!   [`CHUNK_SUBSTEPS`].
-    //! - In the register's chunk ([`Chunk::MARCH`]), for every pair with a lane, every slot's accepted steps in every
-    //!   round are at most `2 · CHUNK_SUBSTEPS`: the march tests the bound before each interval, so it starts its last
-    //!   interval below the bound, and an interval takes at most the register's cap and one step. Accepted steps count
-    //!   no retakes, so they are at most the round's work. The default pair's march takes more than one round, so the
-    //!   bound is reached.
+    //!   [`CHUNK_WORK`].
+    //! - In the register's chunk ([`Chunk::MARCH`]), for every pair with a lane, every slot's work in every round, its
+    //!   stepper calls (retakes too) at the pair's [`call_work`], is under [`CHUNK_WORK`] before the round's last
+    //!   interval: the march tests the bound before each interval, so it starts its last interval below the bound. Each
+    //!   interval takes at most the register's cap and one step. The intervals are read off the same march one interval a
+    //!   round. The default pair's march takes more than one round, so the bound is reached.
     //! - For every pair with a lane, the march in the register's chunk leaves the `SimState` slots, the marks and the
     //!   words the unbounded march leaves, word for word (the word marched); the default pair's takes more than one
     //!   round.
     //!
-    //! **Controls.** A constructor that lets a chunk over the bound through fails the first. The march in the unbounded
-    //! chunk fails the second: it takes every slot's whole march in one round. The default pair's chunks re-registering
-    //! at each round fail the third.
+    //! **Controls.** A constructor that lets a chunk over the bound through fails the first. The chunk counted in calls,
+    //! not work (the register's interval cap of calls, whatever a call costs), fails the second. The default pair's chunks
+    //! re-registering at each round fail the third.
 
     use engine::contract::sim_config::{Integrator, Regularisation, Stepper};
-    use engine::field::CHUNK_SUBSTEPS;
+    use engine::field::{call_work, CHUNK_WORK};
     use engine::first_slice::{narrow, uniforms};
     use engine::flat_grid::{cpu_rounds, survey_uniforms, Chunk, CpuSurvey, Slots};
     use engine::variants::plain_lane;
     use kernel::decode::Ic;
-    use kernel::stage::survey::{load_state, state_words, SurveyUniforms};
+    use kernel::stage::survey::{load_mark, load_state, mark_words, state_words, SurveyUniforms};
     use validation::negative_control;
 
     /// The horizon of the bound's fixtures: long enough that the hierarchical triple's tight binary takes several
@@ -1816,13 +1816,13 @@ mod dispatch_bound {
 
     /// Panics unless `make` refuses a chunk over the bound and builds one at it, and every chunk built holds the bound.
     fn check_refused(make: fn(u32) -> Result<Chunk, engine::compute::ComputeError>) {
-        for over in [CHUNK_SUBSTEPS + 1, u32::MAX] {
+        for over in [CHUNK_WORK + 1, u32::MAX] {
             assert!(
                 make(over).is_err(),
-                "a chunk of {over} substeps, over the bound of {CHUNK_SUBSTEPS}, was built"
+                "a chunk of {over} units, over the bound of {CHUNK_WORK}, was built"
             );
         }
-        let at = make(CHUNK_SUBSTEPS).unwrap_or_else(|e| panic!("{e}"));
+        let at = make(CHUNK_WORK).unwrap_or_else(|e| panic!("{e}"));
         let built = [
             at,
             Chunk::MARCH,
@@ -1831,8 +1831,8 @@ mod dispatch_bound {
         ];
         for c in built {
             assert!(
-                c.work_bound() <= CHUNK_SUBSTEPS,
-                "{c:?}: a work bound over {CHUNK_SUBSTEPS}"
+                c.work_bound() <= CHUNK_WORK,
+                "{c:?}: a work bound over {CHUNK_WORK}"
             );
         }
     }
@@ -1846,7 +1846,7 @@ mod dispatch_bound {
         chunk_over_the_bound_refused,
         "a constructor that builds a chunk over the bound by clamping it",
         expected = "over the bound of",
-        check_refused(|w| Chunk::work(w.min(CHUNK_SUBSTEPS)))
+        check_refused(|w| Chunk::work(w.min(CHUNK_WORK)))
     );
 
     /// A hierarchical triple: a tight equal-mass binary, period about 0.6, with a light body far out.
@@ -1904,69 +1904,129 @@ mod dispatch_bound {
         all
     }
 
-    /// `pair`'s march of the fixtures, the word marched, in rounds of `chunk_of(u)`, `fault` run between rounds: where
-    /// `held`, panics unless every slot's accepted steps in every round are at most `2 · CHUNK_SUBSTEPS`. Returns what
-    /// the march left and the rounds it took.
+    /// A slot's stepper calls since `t = 0`: the carried running total, every call and retake counted, where the pair
+    /// keeps one, else its accepted substeps (`none`, which retakes nothing).
+    fn calls(b: &CpuSurvey, s: usize) -> u32 {
+        let carried = load_mark(&b.marks, s * mark_words()).carried.steps;
+        carried.max(load_state(&b.states, s * state_words()).total_substeps)
+    }
+
+    /// Each slot's calls at each of its interval ends, the march run one interval a round: where each interval of the
+    /// march ended, read off the march itself.
+    fn interval_ends(pair: Integrator) -> Vec<Vec<u32>> {
+        let (slots, u, th) = fixtures();
+        let n = slots.len();
+        let mut ends = vec![vec![0u32]; n];
+        let mut note = |b: &CpuSurvey| {
+            for (s, e) in ends.iter_mut().enumerate() {
+                let c = calls(b, s);
+                if Some(&c) != e.last() {
+                    e.push(c);
+                }
+            }
+        };
+        let (b, _) = cpu_rounds(
+            plain_lane(pair).expect("a lane"),
+            &u.marching_words(true).chunked(1, u32::MAX),
+            &th,
+            &slots,
+            |_, b| {
+                note(b);
+                true
+            },
+        );
+        note(&b);
+        ends
+    }
+
+    /// `pair`'s march of the fixtures, the word marched, in rounds of `chunk_of(pair, u)`, `fault` run between rounds:
+    /// where `held`, panics unless every slot's work in every round is under [`CHUNK_WORK`] before the round's last
+    /// interval, and no interval takes more than the register's cap and one step. Returns what the march left and the
+    /// rounds it took.
     fn march(
         pair: Integrator,
-        chunk_of: fn(SurveyUniforms) -> SurveyUniforms,
+        chunk_of: fn(Integrator, SurveyUniforms) -> SurveyUniforms,
         held: bool,
         fault: fn(&mut CpuSurvey),
     ) -> (CpuSurvey, u32) {
         let (slots, u, th) = fixtures();
         let lane = plain_lane(pair).expect("a lane");
         let n = slots.len();
-        let mut before = vec![0u32; n];
-        let mut worst = 0;
-        let mut check = |round: u32, states: &[u32]| {
-            for (s, last) in before.iter_mut().enumerate() {
-                let st = load_state(states, s * state_words());
-                let taken = st.total_substeps - *last;
-                *last = st.total_substeps;
-                worst = worst.max(taken);
-                // Twice the bound, not the bound: the march tests the bound before each interval, and one interval
-                // can take the cap, `CHUNK_SUBSTEPS`, plus one step.
+        let unit = u64::from(call_work(pair));
+        let ends = if held {
+            interval_ends(pair)
+        } else {
+            vec![vec![0]; n]
+        };
+        if held {
+            let cap = kernel::generated::constants::DISPATCH_CHUNK_SUBSTEPS;
+            for (s, e) in ends.iter().enumerate() {
+                let longest = e.windows(2).map(|w| w[1] - w[0]).max().unwrap_or(0);
                 assert!(
-                    !held || taken <= 2 * CHUNK_SUBSTEPS,
-                    "{pair:?} round {round}, slot {s}: {taken} accepted steps in one dispatch, over twice the bound of \
-                     {CHUNK_SUBSTEPS}"
+                    longest <= cap + 1,
+                    "{pair:?} slot {s}: an interval of {longest} calls, over the cap of {cap} and one step"
                 );
+            }
+        }
+        let mut before = vec![0u32; n];
+        let (mut worst, mut longest) = (0, 0);
+        let mut check = |round: u32, b: &CpuSurvey| {
+            for (s, last) in before.iter_mut().enumerate() {
+                let now = calls(b, s);
+                if held && now > *last {
+                    // The last interval of the round starts at the last interval end before `now`.
+                    let start = ends[s]
+                        .iter()
+                        .copied()
+                        .filter(|&e| e < now)
+                        .max()
+                        .unwrap_or(0)
+                        .max(*last);
+                    let work = u64::from(start - *last) * unit;
+                    worst = worst.max(work);
+                    longest = longest.max(u64::from(now - start) * unit);
+                    assert!(
+                        work < u64::from(CHUNK_WORK),
+                        "{pair:?} round {round}, slot {s}: {work} units of work before the round's last interval, \
+                         over the bound of {CHUNK_WORK}"
+                    );
+                }
+                *last = now;
             }
         };
         let (b, rounds) = cpu_rounds(
             lane,
-            &chunk_of(u.marching_words(true)),
+            &chunk_of(pair, u.marching_words(true)),
             &th,
             &slots,
             |round, b| {
-                check(round, &b.states);
+                check(round, b);
                 fault(b);
                 true
             },
         );
-        check(rounds, &b.states);
-        let totals: Vec<u32> = (0..n)
-            .map(|s| load_state(&b.states, s * state_words()).total_substeps)
-            .collect();
+        check(rounds, &b);
+        let totals: Vec<u32> = (0..n).map(|s| calls(&b, s)).collect();
         eprintln!(
-            "{pair:?}: {rounds} rounds, the most accepted steps of a slot in one round {worst}, totals {totals:?}"
+            "{pair:?}: {rounds} rounds, the most work of a round before its last interval {worst}, of a last interval \
+             {longest}, calls {totals:?}"
         );
         (b, rounds)
     }
 
     /// The register's chunk.
-    fn production(u: SurveyUniforms) -> SurveyUniforms {
-        Chunk::MARCH.applied_to(u)
+    fn production(pair: Integrator, u: SurveyUniforms) -> SurveyUniforms {
+        Chunk::MARCH.applied_to(u, pair)
     }
 
     /// The unbounded chunk: the CPU reference only, never a dispatch.
-    fn unbounded(u: SurveyUniforms) -> SurveyUniforms {
+    fn unbounded(_: Integrator, u: SurveyUniforms) -> SurveyUniforms {
         u.chunked(u32::MAX, u32::MAX)
     }
 
     /// Every pair's march in the register's chunk holds the bound in every round; the default pair's takes more than
     /// one round.
-    fn check_bound(chunk_of: fn(SurveyUniforms) -> SurveyUniforms) {
+    fn check_bound(chunk_of: fn(Integrator, SurveyUniforms) -> SurveyUniforms) {
         for pair in pairs() {
             let (_, rounds) = march(pair, chunk_of, true, |_| {});
             if pair == Integrator::default() {
@@ -1985,15 +2045,18 @@ mod dispatch_bound {
 
     negative_control!(
         survey_march_dispatch_within_the_bound,
-        "the march in the unbounded chunk",
-        expected = "over twice the bound",
-        check_bound(unbounded)
+        "the chunk counted in calls, whatever a call costs: the interval cap's 16384 of them",
+        expected = "before the round's last interval, over the bound",
+        check_bound(|_, u| u.chunked(
+            u32::MAX,
+            kernel::generated::constants::DISPATCH_CHUNK_SUBSTEPS
+        ))
     );
 
     /// Every slot's carried state cleared to unregistered, as a chunk that re-registers would start.
     #[cfg(feature = "controls")]
     fn reregister(b: &mut CpuSurvey) {
-        use kernel::stage::survey::{load_mark, mark_words, store_mark};
+        use kernel::stage::survey::store_mark;
         for s in 0..b.marks.len() / mark_words() {
             let mut m = load_mark(&b.marks, s * mark_words());
             m.carried = kernel::driver::carried::Carried::unregistered();
@@ -2008,7 +2071,7 @@ mod dispatch_bound {
         for &pair in pairs {
             let (whole, one) = march(pair, unbounded, false, |_| {});
             assert_eq!(one, 1, "{pair:?}: the unbounded march took {one} rounds");
-            let (cut, rounds) = march(pair, production, true, fault);
+            let (cut, rounds) = march(pair, production, false, fault);
             if pair == Integrator::default() {
                 assert!(rounds > 1, "{pair:?}: the register's chunk took one round");
             }

@@ -139,6 +139,34 @@ pub fn bound<P: Pair + 'static>() -> Bound {
     }
 }
 
+/// The force evaluations one stepper call of `integrator` makes: its composed occupant's profile's, the pair's own
+/// (a stepper under a regularisation evaluates the coupled flow, Yoshida-4 nine times where it alone is three).
+pub fn call_evals(integrator: Integrator) -> u32 {
+    use Regularisation as G;
+    use Stepper as S;
+    fn evals<St: kernel::occupant::Stepper, Gr: kernel::regularisation::Regularisation>() -> u32 {
+        Composed::<St, Gr>::profile().force_evals
+    }
+    match (integrator.regularisation, integrator.stepper) {
+        (G::None, S::Kdk) => evals::<Kdk, NoRegularisation>(),
+        (G::None, S::Yoshida4) => evals::<Yoshida4, NoRegularisation>(),
+        (G::None, S::Yoshida6) => evals::<Yoshida6, NoRegularisation>(),
+        (G::None, S::Rk4) => evals::<Rk4, NoRegularisation>(),
+        (G::AarsethZare, S::Kdk) => evals::<Kdk, AarsethZare<FieldAz>>(),
+        (G::AarsethZare, S::Yoshida4) => evals::<Yoshida4, AarsethZare<FieldAz>>(),
+        (G::AarsethZare, S::Yoshida6) => evals::<Yoshida6, AarsethZare<FieldAz>>(),
+        (G::AarsethZare, S::Rk4) => evals::<Rk4, AarsethZare<FieldAz>>(),
+        (G::Heggie, S::Kdk) => evals::<Kdk, Heggie<FieldValues>>(),
+        (G::Heggie, S::Yoshida4) => evals::<Yoshida4, Heggie<FieldValues>>(),
+        (G::Heggie, S::Yoshida6) => evals::<Yoshida6, Heggie<FieldValues>>(),
+        (G::Heggie, S::Rk4) => evals::<Rk4, Heggie<FieldValues>>(),
+        (G::LogH, S::Kdk) => evals::<Kdk, LogH<FieldLogH>>(),
+        (G::LogH, S::Yoshida4) => evals::<Yoshida4, LogH<FieldLogH>>(),
+        (G::LogH, S::Yoshida6) => evals::<Yoshida6, LogH<FieldLogH>>(),
+        (G::LogH, S::Rk4) => evals::<Rk4, LogH<FieldLogH>>(),
+    }
+}
+
 /// The one match from the runtime pair to its type (the module's note); refused as [`check_cpu`] refuses.
 pub fn bind(integrator: Integrator) -> Result<Bound, OccupantRefused> {
     use Regularisation as G;

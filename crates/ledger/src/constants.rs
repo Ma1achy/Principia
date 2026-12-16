@@ -501,10 +501,7 @@ pub const QUAD_CACHE_BYTES: ConstantBuilder = ConstantBuilder {
     provisional: None,
 };
 
-/// The substeps one thread takes in one survey dispatch before it stops at the next macro-step boundary, 16384: the bound
-/// that keeps a dispatch under a driver's watchdog (`engine::flat_grid::Survey::run_chunked`). It counts the substeps
-/// taken, so it holds whatever the occupant's steps per macro-step; a thread's work in one dispatch is under the bound
-/// plus one macro-step's. It is also the one march's step cap per sync interval, retakes counted: an interval that
+/// The one march's step cap per sync interval, 16384 steps, retakes counted: an interval that
 /// reaches it lands with one step to the boundary, so it takes at most the cap and one step, or ends exhausted where
 /// the step rule's own step falls short, and sets `budget_bits` bit 31
 /// (docs/design/principia_one_march.md, "Chunks end only at landings"), so under a regulariser it decides the march
@@ -512,6 +509,41 @@ pub const QUAD_CACHE_BYTES: ConstantBuilder = ConstantBuilder {
 pub const DISPATCH_CHUNK_SUBSTEPS: ConstantBuilder = ConstantBuilder {
     name: "dispatch_chunk_substeps",
     value: Some(Value::Exact(16384.0)),
+    class: Some(Admissibility::CanonicalUnits),
+    citation: Some(Citation::Corpus {
+        file: "docs/design/principia_dd_telemetry_and_tiers.md",
+        section: "6.3 Device loss, timeouts, driver resets",
+    }),
+    relative_basis: None,
+    provisional: None,
+};
+
+/// The work one stepper call costs a survey thread beyond its force evaluations, 32 evaluations' worth: a call's
+/// fixed cost, its step control, landing test, watchers and the regularisation's transform, which on a GPU outweighs
+/// a light step's evaluations. A call of a pair costs its profile's `force_evals` plus this
+/// (`engine::field::call_work`). Admissible as expressed in canonical units: a count of force evaluations.
+pub const DISPATCH_CALL_WORK: ConstantBuilder = ConstantBuilder {
+    name: "dispatch_call_work",
+    value: Some(Value::Exact(32.0)),
+    class: Some(Admissibility::CanonicalUnits),
+    citation: Some(Citation::Corpus {
+        file: "docs/design/principia_dd_telemetry_and_tiers.md",
+        section: "6.3 Device loss, timeouts, driver resets",
+    }),
+    relative_basis: None,
+    provisional: None,
+};
+
+/// The work one survey thread does in one dispatch before it stops at the next landing, 32768 units of
+/// [`DISPATCH_CALL_WORK`]'s measure (a force evaluation each, a call its evaluations plus its fixed cost): the bound
+/// that keeps a dispatch under a driver's watchdog (`engine::flat_grid::Chunk`). It counts every call, retakes too, at
+/// its pair's cost, so a pair of heavy steps takes fewer calls per dispatch: about 900 of RK4's, 600 of Yoshida-6's
+/// under a regulariser. At the costliest unit estimated (about 6.6 µs, Heggie) the bound is about 0.22 s. A thread's
+/// work in one dispatch is under the bound plus one interval's. Admissible as expressed in canonical units: a count of
+/// force evaluations.
+pub const DISPATCH_CHUNK_WORK: ConstantBuilder = ConstantBuilder {
+    name: "dispatch_chunk_work",
+    value: Some(Value::Exact(32768.0)),
     class: Some(Admissibility::CanonicalUnits),
     citation: Some(Citation::Corpus {
         file: "docs/design/principia_dd_telemetry_and_tiers.md",
@@ -2223,6 +2255,8 @@ pub const REGISTER: &[ConstantBuilder] = &[
     MARCH_WORKERS,
     MARCH_FIRST_STRIDE,
     DISPATCH_CHUNK_SUBSTEPS,
+    DISPATCH_CALL_WORK,
+    DISPATCH_CHUNK_WORK,
     BLEND_HOLD_STEPS,
     SIM_KEY_VERSION,
     FOLD_AREA_FLOOR,

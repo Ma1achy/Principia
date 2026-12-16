@@ -879,7 +879,7 @@ mod survey_variants_gpu {
     use kernel::driver::benettin::BenettinParams;
     use kernel::payload::{sd_state, STATE_DECODE_FAILED};
     use kernel::stage::survey::{
-        load_state, mark_words, record_words, state_words, SurveyUniforms,
+        load_mark, load_state, mark_words, record_words, slot_settled, state_words, SurveyUniforms,
     };
     use kernel::stage::survey_variants::{ftle_lane, shadow_words, FtleUniforms};
     use validation::gpu::GpuHarness;
@@ -956,7 +956,13 @@ mod survey_variants_gpu {
             .collect()
     }
 
-    /// The GPU's slots and shadows after one dispatch of `variant` over `slots`.
+    /// The most rounds a plain variant's march is dispatched in before the test gives up on it settling.
+    const MAX_ROUNDS: u32 = 10_000;
+
+    /// The GPU's slots and shadows after `variant`'s march of `slots`: a shadow-off variant's in rounds of the register's
+    /// chunk (`Chunk::MARCH`, what `Survey::march` dispatches) until every slot has settled, so that no dispatch does
+    /// more than a production one; a shadow-on variant's, whose march does not resume, in one dispatch
+    /// ([`check_one_dispatch`] bounds it).
     fn gpu(
         h: &GpuHarness,
         pipes: &mut SurveyVariantPipelines,
@@ -967,6 +973,11 @@ mod survey_variants_gpu {
     ) -> (Vec<u32>, Vec<u32>) {
         let n = slots.len();
         let u = survey_uniforms(key, n as u32).unwrap_or_else(|e| panic!("{e}"));
+        let u = if variant.ftle {
+            u
+        } else {
+            engine::flat_grid::Chunk::MARCH.applied_to(u, variant.integrator)
+        };
         let rw = wgpu::BufferUsages::STORAGE
             | wgpu::BufferUsages::COPY_SRC
             | wgpu::BufferUsages::COPY_DST;
@@ -1025,13 +1036,26 @@ mod survey_variants_gpu {
             )
         }
         .unwrap_or_else(|e| panic!("{e}"));
-        let mut enc = h.device().create_command_encoder(&Default::default());
-        {
-            let mut pass = enc.begin_compute_pass(&Default::default());
-            kernel.set(&mut pass, &bound);
-            pass.dispatch_workgroups(n.div_ceil(64) as u32, 1, 1);
+        for round in 1..=MAX_ROUNDS {
+            let mut enc = h.device().create_command_encoder(&Default::default());
+            {
+                let mut pass = enc.begin_compute_pass(&Default::default());
+                kernel.set(&mut pass, &bound);
+                pass.dispatch_workgroups(n.div_ceil(64) as u32, 1, 1);
+            }
+            h.queue().submit([enc.finish()]);
+            if variant.ftle {
+                break;
+            }
+            let (states, m) = (read(h, &sb), read(h, &marks));
+            if (0..n).all(|s| slot_settled(&slots.records, &states, &m, s, &u)) {
+                break;
+            }
+            assert!(
+                round < MAX_ROUNDS,
+                "{variant:?}: unsettled after {MAX_ROUNDS} rounds"
+            );
         }
-        h.queue().submit([enc.finish()]);
         (read(h, &sb), read(h, &shadows))
     }
 
@@ -1130,10 +1154,18 @@ mod survey_variants_gpu {
         pipes
             .prepare(h.device(), &wanted)
             .unwrap_or_else(|e| panic!("{e}"));
+        let (shadow_slots, shadow_key) = bench(SHADOW_T);
+        let shadow_u = survey_uniforms(&shadow_key, shadow_slots.len() as u32)
+            .unwrap_or_else(|e| panic!("{e}"));
         for v in wanted.iter().copied() {
-            check_one_dispatch(v, &slots, &key);
-            let (states, shadows) = gpu(&h, &mut pipes, v, &slots, &key, params());
-            check_tier_n(&states, &cpu(v, &slots, &key, &u), &slots, 0);
+            let (slots, key, u) = if v.ftle {
+                check_one_dispatch(v, &shadow_slots, &shadow_key);
+                (&shadow_slots, &shadow_key, &shadow_u)
+            } else {
+                (&slots, &key, &u)
+            };
+            let (states, shadows) = gpu(&h, &mut pipes, v, slots, key, params());
+            check_tier_n(&states, &cpu(v, slots, key, u), slots, 0);
             if v.ftle {
                 assert!(
                     shadows.iter().any(|&w| w != 0),
@@ -1190,7 +1222,7 @@ mod survey_variants_gpu {
     #[test]
     fn survey_variants_gpu_shadow_changes_nothing() {
         let h = GpuHarness::new().unwrap_or_else(|e| panic!("{e}"));
-        let (slots, key) = bench(1.0);
+        let (slots, key) = bench(SHADOW_T);
         let slots = at_rest(&slots);
         let mut pipes = SurveyVariantPipelines::new(modules(), FastMath::default());
         let pairs: Vec<(SurveyVariant, SurveyVariant)> = SurveyVariant::all()
@@ -1207,11 +1239,10 @@ mod survey_variants_gpu {
         pipes
             .prepare(h.device(), &wanted)
             .unwrap_or_else(|e| panic!("{e}"));
-        let (whole, _) = bench(1.0);
+        let (whole, _) = bench(SHADOW_T);
         let last = at_last_landing(&whole, &key);
         for (o, off) in pairs {
             check_one_dispatch(o, &last, &key);
-            check_one_dispatch(off, &last, &key);
             let (a, _) = gpu(&h, &mut pipes, o, &slots, &key, params());
             let (b, _) = gpu(&h, &mut pipes, off, &slots, &key, params());
             check_shadow_changes_nothing(&a, &b, slots.len());
@@ -1321,8 +1352,7 @@ mod survey_variants_gpu {
             .collect()
     }
 
-    /// The landing the stopped run's records stop at: the first, the shortest stop a record holds, so every pair's
-    /// stopped run fits one dispatch's budget.
+    /// The landing the stopped run's records stop at: the first, the shortest stop a record holds.
     const STOPPED_AT: u32 = 1;
     /// Times the largest one-ulp change of a pair's own lane: a pair's GPU–CPU bound.
     const BOUND_MARGIN: f32 = 4.0;
@@ -1503,155 +1533,185 @@ mod survey_variants_gpu {
         (slots, key, states, bounds)
     }
 
-    /// The substeps one thread may take in one dispatch of these tests: the register's chunk bound, the work after which
-    /// the production chunked march ends a dispatch. A device's watchdog cuts a dispatch that runs for seconds, so no
-    /// test dispatch, however slow the card, may approach it.
-    const DISPATCH_BUDGET: u32 = engine::field::CHUNK_SUBSTEPS;
+    /// The work one thread may do in a dispatch of these tests before it starts the dispatch's last interval: the
+    /// register's chunk bound.
+    const DISPATCH_BUDGET: u64 = engine::field::CHUNK_WORK as u64;
 
-    /// What the two fixtures' marches to the horizon cost on `variant`'s CPU lane: per fixture, the landings it
-    /// completed and the steps it took (a march that ran out of its step budget reports the budget it spent).
-    fn horizon_cost(variant: SurveyVariant) -> [(u32, u32); 2] {
-        let key = uniforms(1.0).unwrap_or_else(|e| panic!("{e}"));
-        let mut slots = Slots::with_capacity(2);
-        for (_, ic) in &super::fixtures()[..2] {
-            slots.push(ic, None, key.radius, key.loop_values.horizon_steps);
-        }
-        let u = survey_uniforms(&key, 2).unwrap_or_else(|e| panic!("{e}"));
-        let states = cpu(variant, &slots, &key, &u);
-        let ticks = kernel::driver::ticks::Ticks::new(
-            kernel::regularisation::sync::delta_sync::<f32>(),
-            key.loop_values.dt_macro,
-        );
-        std::array::from_fn(|i| {
-            let s = load_state(&states, i * state_words());
-            (
-                ticks.landings(kernel::payload::tm_t_end_step(s.times)),
-                s.total_substeps,
-            )
-        })
+    /// The most work one thread may do in any one dispatch of these tests, its last interval too: half a second at the
+    /// costliest unit measured on a card (about 6.6 µs, Heggie on an RTX 2080 SUPER), a quarter of the 2 s a Windows
+    /// driver allows. Criterion, fixed before the run.
+    const ONE_SHOT_BUDGET: u64 = 75_000;
+
+    /// A slot's stepper calls since `t = 0` in `b`: the carried running total, every call and landing retake counted,
+    /// where the pair keeps one, else its accepted substeps (`none`, which retakes nothing).
+    fn calls(b: &engine::flat_grid::CpuSurvey, s: usize) -> u32 {
+        let carried = load_mark(&b.marks, s * mark_words()).carried.steps;
+        carried.max(load_state(&b.states, s * state_words()).total_substeps)
     }
 
-    /// The substeps a dispatch of the fixtures stopped at `stop` (`None`: the horizon) takes on the worse fixture, from
-    /// the march to the horizon. A running march reports no substep count, so the cost is taken as even over the
-    /// landings the march completed. Don't read the count off a stopped CPU run: it is 0 until the march ends.
-    fn projected_work(cost: [(u32, u32); 2], stop: Option<u32>) -> u32 {
-        cost.into_iter()
-            .map(|(done, work)| match stop {
-                Some(k) if done > 0 && k < done => {
-                    (u64::from(work) * u64::from(k)).div_ceil(u64::from(done)) as u32
+    /// The fixtures' march by `pair`'s CPU lane in rounds of `u`'s chunk: per round, per slot, the calls before the
+    /// round and after it.
+    fn rounds_of(
+        pair: engine::contract::sim_config::Integrator,
+        slots: &Slots,
+        key: &MarchKey,
+        u: &SurveyUniforms,
+    ) -> Vec<Vec<(u32, u32)>> {
+        let lane = plain_lane(pair).expect("a lane");
+        let mut last = vec![0u32; slots.len()];
+        let mut rounds = Vec::new();
+        let mut note = |b: &engine::flat_grid::CpuSurvey| {
+            let round: Vec<(u32, u32)> = (0..slots.len())
+                .map(|s| {
+                    let now = calls(b, s);
+                    let r = (last[s], now);
+                    last[s] = now;
+                    r
+                })
+                .collect();
+            rounds.push(round);
+        };
+        let (b, _) = cpu_rounds(lane, u, &key.loop_values.thresholds, slots, |_, b| {
+            note(b);
+            true
+        });
+        note(&b);
+        rounds
+    }
+
+    /// Panics unless every dispatch `pair`'s test issues over the fixtures (to the horizon of `T = 1`, and stopped at
+    /// [`STOPPED_AT`]) in rounds of `chunk_of(pair, u)` does under [`DISPATCH_BUDGET`] units of work before its last
+    /// interval and at most [`ONE_SHOT_BUDGET`] in all. Each call, retakes too, costs the pair's
+    /// [`engine::field::call_work`]. Where each interval ends is read off the same march one interval a round.
+    fn check_rounds(
+        pair: engine::contract::sim_config::Integrator,
+        chunk_of: fn(engine::contract::sim_config::Integrator, SurveyUniforms) -> SurveyUniforms,
+    ) {
+        let unit = u64::from(engine::field::call_work(pair));
+        for stop in [None, Some(STOPPED_AT)] {
+            let (slots, key) = fixture_slots(stop);
+            let u = survey_uniforms(&key, slots.len() as u32).unwrap_or_else(|e| panic!("{e}"));
+            let ends = rounds_of(pair, &slots, &key, &u.chunked(1, u32::MAX));
+            let (mut before_last, mut whole) = (0, 0);
+            for (round, slot_calls) in rounds_of(pair, &slots, &key, &chunk_of(pair, u))
+                .iter()
+                .enumerate()
+            {
+                for (s, &(from, to)) in slot_calls.iter().enumerate() {
+                    if to == from {
+                        continue;
+                    }
+                    let start = ends
+                        .iter()
+                        .map(|r| r[s].1)
+                        .filter(|&e| e < to)
+                        .max()
+                        .unwrap_or(0)
+                        .max(from);
+                    let (b, w) = (u64::from(start - from) * unit, u64::from(to - from) * unit);
+                    (before_last, whole) = (before_last.max(b), whole.max(w));
+                    assert!(
+                        b < DISPATCH_BUDGET,
+                        "{pair:?} stopped at {stop:?}, round {round}, slot {s}: {b} units of work before the \
+                         round's last interval, over the bound of {DISPATCH_BUDGET}"
+                    );
+                    assert!(
+                        w <= ONE_SHOT_BUDGET,
+                        "{pair:?} stopped at {stop:?}, round {round}, slot {s}: {w} units of work in one dispatch, \
+                         over the one-shot budget of {ONE_SHOT_BUDGET}"
+                    );
                 }
-                _ => work,
-            })
-            .max()
-            .unwrap_or(0)
-    }
-
-    /// The landing the horizon run of `variant` stops at: `None` where the whole march fits in [`DISPATCH_BUDGET`], else
-    /// the deepest landing at which it still does. A pair that spends its whole step
-    /// budget (100 000 substeps) is cut here, where it would otherwise hold one thread for six chunks.
-    fn horizon_stop(variant: SurveyVariant) -> Option<u32> {
-        let cost = horizon_cost(variant);
-        if projected_work(cost, None) <= DISPATCH_BUDGET {
-            return None;
+            }
+            eprintln!(
+                "{pair:?} stopped at {stop:?}: the most work of a dispatch before its last interval {before_last}, in \
+                 all {whole}"
+            );
         }
-        let ends = cost.map(|(done, _)| done).into_iter().max().unwrap_or(0);
-        Some(
-            (1..ends)
-                .rev()
-                .find(|&k| projected_work(cost, Some(k)) <= DISPATCH_BUDGET)
-                .unwrap_or(1),
-        )
     }
 
-    /// Panics unless a dispatch of `variant` stopped at `stop` takes at most [`DISPATCH_BUDGET`] substeps a thread.
-    fn check_within_budget(variant: SurveyVariant, stop: Option<u32>) {
-        let work = projected_work(horizon_cost(variant), stop);
-        assert!(
-            work <= DISPATCH_BUDGET,
-            "{:?}: stopped at {stop:?}, a thread takes {work} substeps, over the dispatch budget of {DISPATCH_BUDGET}",
-            variant.integrator
-        );
+    /// The register's chunk, the one [`gpu`] dispatches a shadow-off variant in.
+    fn production(
+        pair: engine::contract::sim_config::Integrator,
+        u: SurveyUniforms,
+    ) -> SurveyUniforms {
+        engine::flat_grid::Chunk::MARCH.applied_to(u, pair)
     }
 
-    /// Every dispatch the pair tests issue takes at most [`DISPATCH_BUDGET`] substeps a thread.
-    /// Criterion, fixed before the run: the cost is the CPU lane's, `projected_work` at each issued stop.
+    /// Every dispatch the pair tests issue, on every pair with a shadow-off entry, holds both bounds.
     #[test]
     fn survey_variants_dispatch_budget() {
-        let mut cut = 0;
         for v in SurveyVariant::all().into_iter().filter(|v| !v.ftle) {
-            for stop in [horizon_stop(v), Some(STOPPED_AT)] {
-                check_within_budget(v, stop);
-            }
-            cut += usize::from(horizon_stop(v).is_some());
+            check_rounds(v.integrator, production);
         }
-        assert!(
-            cut > 0,
-            "no pair's horizon run is cut: nothing was measured"
-        );
     }
 
     negative_control!(
         survey_variants_dispatch_budget,
-        "the horizon run of a pair that spends its whole step budget, left uncut",
-        expected = "over the dispatch budget",
-        {
-            let v = SurveyVariant::all()
-                .into_iter()
-                .filter(|v| !v.ftle)
-                .find(|&v| horizon_stop(v).is_some())
-                .expect("a pair whose horizon run is cut");
-            check_within_budget(v, None);
+        "the chunk counted in calls, whatever a call costs: the interval cap's 16384 of them",
+        expected = "before the round's last interval, over the bound",
+        for v in SurveyVariant::all().into_iter().filter(|v| !v.ftle) {
+            check_rounds(v.integrator, |_, u| {
+                u.chunked(
+                    u32::MAX,
+                    kernel::generated::constants::DISPATCH_CHUNK_SUBSTEPS,
+                )
+            });
         }
     );
 
-    /// Panics unless `variant`'s march of `slots` takes at most [`DISPATCH_BUDGET`] substeps on every slot: the bound a
-    /// test that dispatches `slots` once, unchunked, is held to. The cost is the CPU lane's `total_substeps`.
+    /// Panics unless a shadow-on `variant`'s march of `slots`, one dispatch, does at most [`ONE_SHOT_BUDGET`] units of
+    /// work on every slot. The work is the CPU lane's calls at the pair's cost, twice that for the shadow, which
+    /// marches a second trajectory beside each call.
     fn check_one_dispatch(variant: SurveyVariant, slots: &Slots, key: &MarchKey) {
         let u = survey_uniforms(key, slots.len() as u32).unwrap_or_else(|e| panic!("{e}"));
         let states = cpu(variant, slots, key, &u);
+        let unit = u64::from(engine::field::call_work(variant.integrator)) * 2;
         let work = (0..slots.len())
-            .map(|i| load_state(&states, i * state_words()).total_substeps)
+            .map(|i| u64::from(load_state(&states, i * state_words()).total_substeps) * unit)
             .max()
             .unwrap_or(0);
         eprintln!(
-            "{:?} (shadow {}): one dispatch, at most {work} substeps a thread",
+            "{:?} (shadow {}): one dispatch, at most {work} units of work a thread",
             variant.integrator, variant.ftle
         );
         assert!(
-            work <= DISPATCH_BUDGET,
-            "{:?} (shadow {}): one dispatch takes {work} substeps a thread, over the dispatch budget of \
-             {DISPATCH_BUDGET}",
+            work <= ONE_SHOT_BUDGET,
+            "{:?} (shadow {}): one dispatch does {work} units of work a thread, over the one-shot budget of \
+             {ONE_SHOT_BUDGET}",
             variant.integrator,
             variant.ftle
         );
     }
 
-    /// The single dispatches of the `none` pairs' and the shadow tests (`survey_variants_gpu`,
-    /// `survey_variants_gpu_shadow_changes_nothing`) take at most [`DISPATCH_BUDGET`] substeps a thread.
-    /// Criterion, fixed before the run: every variant those tests dispatch, on their records (the bench quad to `T = 1`,
-    /// its own stops and stopped at the last landing), on the CPU lane.
+    /// The horizon of the shadow-on variants' marches. Their march does not resume, so it is one dispatch, held to
+    /// [`ONE_SHOT_BUDGET`]; their checks (the state at `t = 0`, a shadow written, the horizon reached) hold at any
+    /// horizon. Don't lengthen it: at `T = 1` `none` × Yoshida-6's shadowed march is over the budget.
+    const SHADOW_T: f64 = 0.5;
+
+    /// The shadow-on variants' single dispatches (`survey_variants_gpu`, `survey_variants_gpu_shadow_changes_nothing`)
+    /// do at most [`ONE_SHOT_BUDGET`] units of work a thread. Criterion, fixed before the run: every shadow-on variant
+    /// those tests dispatch, on their records (the bench quad to [`SHADOW_T`], its own stops and stopped at the last
+    /// landing), on the CPU lane.
     #[test]
     fn survey_variants_single_dispatch_budget() {
-        let (slots, key) = bench(1.0);
+        let (slots, key) = bench(SHADOW_T);
         let last = at_last_landing(&slots, &key);
-        for v in unregularised() {
-            check_one_dispatch(v, &slots, &key);
-        }
         for v in SurveyVariant::all().into_iter().filter(|v| v.ftle) {
-            let off = SurveyVariant::new(v.integrator, false).expect("compiled");
+            check_one_dispatch(v, &slots, &key);
             check_one_dispatch(v, &last, &key);
-            check_one_dispatch(off, &last, &key);
         }
     }
 
     negative_control!(
         survey_variants_single_dispatch_budget,
-        "the bench quad's default-pair march to T = 60 in one dispatch",
-        expected = "over the dispatch budget",
+        "a shadow-on variant's march of the bench quad to T = 60 in one dispatch",
+        expected = "over the one-shot budget",
         {
             let (slots, key) = bench(60.0);
-            let v = SurveyVariant::new(engine::contract::sim_config::Integrator::default(), false)
-                .expect("compiled");
+            let v = SurveyVariant::all()
+                .into_iter()
+                .find(|v| v.ftle)
+                .expect("a shadow-on variant");
             check_one_dispatch(v, &at_last_landing(&slots, &key), &key);
         }
     );
@@ -1662,8 +1722,7 @@ mod survey_variants_gpu {
             "{:?} × {:?}",
             v.integrator.regularisation, v.integrator.stepper
         );
-        for stop in [horizon_stop(v), Some(STOPPED_AT)] {
-            check_within_budget(v, stop);
+        for stop in [None, Some(STOPPED_AT)] {
             let (slots, key, cpu_states, bounds) = expectation(v, stop);
             let (states, shadows) = gpu(h, pipes, v, &slots, &key, params());
             assert!(shadows.iter().all(|&w| w == 0), "{v:?}: a shadow was bound");
@@ -1704,9 +1763,7 @@ mod survey_variants_gpu {
             stepper: engine::contract::sim_config::Stepper::Rk4,
         };
         let variant = SurveyVariant::new(pair, false).expect("compiled");
-        let stop = horizon_stop(variant);
-        check_within_budget(variant, stop);
-        let (slots, key) = fixture_slots(stop);
+        let (slots, key) = fixture_slots(None);
         let mut pipes = SurveyVariantPipelines::new(modules(), FastMath::default());
         let (by_table, _) = gpu(&h, &mut pipes, variant, &slots, &key, params());
         let base = std::fs::read_to_string(

@@ -114,6 +114,25 @@ pub(super) fn floored<R: AzReal>(x: R, floor: R) -> R {
     }
 }
 
+/// Whether a step `h` reaches the boundary `to_boundary` away: the rule's own step does, or a size that is not finite,
+/// which is taken so the step's failure check reports it.
+#[inline]
+pub(super) fn reaches<R: AzReal>(h: R, to_boundary: R) -> bool {
+    h >= to_boundary || !finite(h) || !finite(to_boundary)
+}
+
+/// Whether a kept step stalled at its landing: it was sized to reach the boundary (`aimed`), yet left the clock at or
+/// behind `before`. A step sized to the clock's last ulp or so can round back to where it began, since each of a
+/// composition's sub-steps adds to the clock: Yoshida-4's `w₁, w₀, w₁` take `t` one ulp below `Δ_sync` to `Δ_sync`, to
+/// two ulp below and back. The next step is the same step, so the interval would spin to its cap, the regularised state
+/// creeping in frozen time; it lands here instead, as the cap's forced step would. Don't land a stalled step that was
+/// not sized to the boundary: far from it, a clock that does not advance is a close encounter's slow time. Nor one the
+/// landing retook: a retake that leaves the clock short is the secant giving up, and the next step closes it.
+#[inline]
+pub(super) fn stalled<R: AzReal>(aimed: bool, before: R, after: R) -> bool {
+    aimed && after <= before
+}
+
 /// `min(a, b)`, a NaN `a` kept.
 #[inline]
 pub(super) fn least<R: AzReal>(a: R, b: R) -> R {
@@ -892,6 +911,14 @@ pub fn step_size_in<R: AzReal>(
     }
 }
 
+/// The step that takes the clock from `q.t` to the boundary at the rate at `q`: `max(Δ_sync − t, 0)/ab`.
+#[inline]
+pub fn to_boundary<R: AzReal>(q: &AzQ<R>, params: &AzParams<R>) -> R {
+    let (a, b) = AzSystem::ab(q);
+    let ab = floored(a, params.tiny) * floored(b, params.tiny);
+    floored(params.delta_sync - q.t, R::default()) / ab
+}
+
 /// The entry size of an interval registered at `q` (Part 2b, step 2): `η·dt_left/(max(A₀, TINY)·max(B₀, TINY))`.
 #[inline]
 pub fn entry_size<R: AzReal>(q: &AzQ<R>, params: &AzParams<R>) -> R {
@@ -990,7 +1017,8 @@ struct Interval<R> {
 /// Marches one sync interval from the registration's `(q, p)` at boundary `k` (Part 2b, the step control, steps 2 to 8),
 /// the cadence after every kept step on its Cartesian image, the counts in `count`. The interval lands when a kept
 /// step ends the clock at or past the boundary, with no tolerance; with the landing's retakes on, a kept step
-/// never ends past it, so the state's own clock is the boundary's.
+/// never ends past it, so the state's own clock is the boundary's. A kept step sized to the boundary that leaves the
+/// clock where it was lands too, its state's clock short ([`stalled`]).
 #[inline]
 #[allow(clippy::too_many_arguments)]
 fn interval<S: AzStepper, R: AzReal, C: Cadence<R>, X: Watch<R>>(
@@ -1013,6 +1041,8 @@ fn interval<S: AzStepper, R: AzReal, C: Cadence<R>, X: Watch<R>>(
     let (mut stepped, mut landed, mut closed, mut here) = (false, false, false, 0u32);
     // Whether the last step's size was finite; true before the first step, so a state rejected untaken is read itself.
     let mut size_finite = true;
+    // Whether the last kept step stalled at the landing ([`super::az::stalled`]): it lands.
+    let mut stall = false;
     let mut go = true;
     while go {
         if watch.finite(&q, &p) {
@@ -1025,13 +1055,13 @@ fn interval<S: AzStepper, R: AzReal, C: Cadence<R>, X: Watch<R>>(
                 // A landing is a sampling point of the sync grid, boundary `k + 1` (Part 7: the escape window is
                 // sampled at sync boundaries under a regularised occupant), on the state the cadence left, before
                 // `done` is read, so a terminal it fires latches on this step.
-                if q.t >= dt_left {
+                if q.t >= dt_left || stall {
                     cadence.sample(&s, k + 1, dt_left);
                 }
             }
             kept_q = q;
             kept_p = p;
-            landed = q.t >= dt_left;
+            landed = q.t >= dt_left || stall;
             // `done` is read before the landing: a terminal that fires on the landing step ends the march there, its
             // state latched, never marched on into the next interval (Part 2a § "The sync grid is a fixed quantum of
             // physical time": "a terminal event … still latches at the step it fires on"). The landing itself still
@@ -1066,10 +1096,13 @@ fn interval<S: AzStepper, R: AzReal, C: Cadence<R>, X: Watch<R>>(
             let h = sized.h;
             size_finite = finite(h);
             let before = q.t;
+            let aimed = reaches(h, to_boundary(&q, params));
             let (mut q1, mut p1) = S::regularised_step(system, &q, &p, h);
             count.steps += 1;
             here += 1;
-            if q1.t > dt_left {
+            // A step the landing retook is not kept as it was taken: it never stalls.
+            let overshot = q1.t > dt_left;
+            if overshot {
                 let l = land::<S, R>(system, (&q, &p), h, (q1, p1), params);
                 (q1, p1) = (l.q, l.p);
                 let retakes = l.retakes + l.halvings;
@@ -1082,6 +1115,7 @@ fn interval<S: AzStepper, R: AzReal, C: Cadence<R>, X: Watch<R>>(
                 }
             }
             count.dt_max = count.dt_max.observe(q1.t - before);
+            stall = stalled(aimed && !overshot, before, q1.t);
             if q1.t > two::<R>() * dt_left {
                 count.overshoots += 1;
             }

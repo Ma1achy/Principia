@@ -14,7 +14,7 @@
 //! quad. The march writes each slot in place; there is no second `SimState` buffer.
 //!
 //! **The dispatch** ([`Survey::rounds`]): rounds, each one chunk of the march (at most so many intervals, ended at the
-//! first landing past at most `CHUNK_SUBSTEPS` steps, [`Chunk`]) of the slots the live-slot list holds, one dispatch per tile of [`DEFAULT_TILE`] slots, the tiles one after
+//! first landing past at most `CHUNK_WORK` units of work, [`Chunk`]) of the slots the live-slot list holds, one dispatch per tile of [`DEFAULT_TILE`] slots, the tiles one after
 //! another; then the list rebuilt on the GPU and its total read back, four bytes, until it is 0. The resolve pass runs
 //! after the last round, `⌈quads/64⌉` workgroups, the reduction buffer's only writer. Before any of it the joint bound
 //! `horizon_steps × N_max ≤ 2³² − 1` is checked ([`survey_uniforms`]).
@@ -44,7 +44,7 @@ use crate::contract::fast_math::FastMath;
 use crate::contract::sim_config::{Integrator, Regularisation, SimConfig, Stepper, Window};
 use crate::decode_dispatch::decode_only_with;
 use crate::dispatch::validate::check_total_substeps;
-use crate::field::{FieldError, CHUNK_SUBSTEPS};
+use crate::field::{call_work, FieldError, CHUNK_WORK};
 use crate::first_slice::{narrow, MarchKey};
 use crate::quadtree::QUAD_REDUCTION_SIZE;
 use crate::variants::{plain_entry, ModuleLoader, SurveyVariant};
@@ -824,7 +824,7 @@ impl Survey {
             Some(k) => k,
             None => pipelines.get(Which::March(self.integrator))?,
         };
-        let u = chunk.applied_to(self.uniform);
+        let u = chunk.applied_to(self.uniform, self.integrator);
         queue.write_buffer(&self.uniform_buffer, 0, &bytes(&uniform_words(&u)));
         let marched_list = match index {
             Index::Compacted => &self.list,
@@ -1020,12 +1020,14 @@ impl Survey {
     }
 }
 
-/// A chunk: at most `intervals` intervals, ended at the first landing past `work` steps, `work` at most
-/// [`CHUNK_SUBSTEPS`]. The march tests the bound before each interval and an interval takes at most the register's cap and
-/// one step, so a thread's work in one dispatch is under `2 · CHUNK_SUBSTEPS + 1` steps. The fields are private so that
-/// every chunk comes through a constructor that holds the bound. Don't add an unbounded chunk, not even for a test's
-/// reference: a dispatch that runs for seconds trips a driver's watchdog (Windows resets a GPU after about 2 s), and the
-/// reset loses the device in every process on the card.
+/// A chunk: at most `intervals` intervals, ended at the first landing past `work` units of work, `work` at most
+/// [`CHUNK_WORK`]. A unit is a force evaluation, and a stepper call, retakes too, costs its pair's
+/// ([`crate::field::call_work`]): the march counts calls, so the chunk hands it `work / call_work` of them. It tests the
+/// bound before each interval, so a thread's work in one dispatch is under `CHUNK_WORK` and one interval's. The
+/// fields are private so that every chunk comes through a constructor that holds the bound. Don't add an unbounded
+/// chunk, not even for a test's reference, and don't bound calls or accepted steps instead of work: a dispatch that runs
+/// for seconds trips a driver's watchdog (Windows resets a GPU after about 2 s), the reset loses the device in every
+/// process on the card, and a call of a heavy pair costs several of a light one's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Chunk {
     intervals: u32,
@@ -1034,27 +1036,27 @@ pub struct Chunk {
 
 impl Chunk {
     /// The register's chunk, the one every march dispatches ([`Survey::march`]): no bound on intervals, ended at the first
-    /// landing past [`CHUNK_SUBSTEPS`] steps.
+    /// landing past [`CHUNK_WORK`].
     pub const MARCH: Chunk = Chunk {
         intervals: u32::MAX,
-        work: CHUNK_SUBSTEPS,
+        work: CHUNK_WORK,
     };
 
-    /// At most `intervals` intervals, and ended at the first landing past [`CHUNK_SUBSTEPS`] steps where that comes first.
+    /// At most `intervals` intervals, and ended at the first landing past [`CHUNK_WORK`] where that comes first.
     pub fn intervals(intervals: u32) -> Chunk {
         Chunk {
             intervals,
-            work: CHUNK_SUBSTEPS,
+            work: CHUNK_WORK,
         }
     }
 
-    /// Ended at the first landing past `work` steps: refused at 0, which never advances the march, and past
-    /// [`CHUNK_SUBSTEPS`], which a driver's watchdog may cut.
+    /// Ended at the first landing past `work` units: refused at 0, which never advances the march, and past
+    /// [`CHUNK_WORK`], which a driver's watchdog may cut.
     pub fn work(work: u32) -> Result<Chunk, ComputeError> {
         crate::field::dispatch::check_work(work)?;
-        if work > CHUNK_SUBSTEPS {
+        if work > CHUNK_WORK {
             return Err(ComputeError(format!(
-                "a chunk of {work} substeps is past the dispatch bound of {CHUNK_SUBSTEPS}"
+                "a chunk of {work} units is past the dispatch bound of {CHUNK_WORK}"
             )));
         }
         Ok(Chunk {
@@ -1068,15 +1070,21 @@ impl Chunk {
         self.intervals
     }
 
-    /// The steps after which a chunk ends at its next landing.
+    /// The units of work after which a chunk ends at its next landing.
     pub fn work_bound(self) -> u32 {
         self.work
     }
 
-    /// `u` dispatching this chunk: what [`Survey::rounds`] writes to the uniform, and what [`cpu_rounds`] takes to march
-    /// the same rounds on the CPU.
-    pub fn applied_to(self, u: SurveyUniforms) -> SurveyUniforms {
-        u.chunked(self.intervals, self.work)
+    /// The stepper calls of `integrator` after which a chunk ends at its next landing: its work over a call's
+    /// ([`call_work`]), at least one, so that every chunk advances the march.
+    pub fn calls(self, integrator: Integrator) -> u32 {
+        (self.work / call_work(integrator)).max(1)
+    }
+
+    /// `u` dispatching this chunk of `integrator`'s march: what [`Survey::rounds`] writes to the uniform, and what
+    /// [`cpu_rounds`] takes to march the same rounds on the CPU.
+    pub fn applied_to(self, u: SurveyUniforms, integrator: Integrator) -> SurveyUniforms {
+        u.chunked(self.intervals, self.calls(integrator))
     }
 }
 

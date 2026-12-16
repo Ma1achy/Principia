@@ -696,18 +696,21 @@ const EXACT_ARITHMETIC: [&str; 1] = ["exact_root_start_floats"];
 /// The sim key's version byte, which keys a march's outputs and decides no stored bit's meaning, so it is not hashed.
 const SIM_KEY: [&str; 1] = ["sim_key_version"];
 
-/// The forward table's chunk (TASK-M2-89; R-926 item 6): the samples one thread fills at a time when the CPU builds a
-/// quad's table, which changes no bit the table holds, so it is not hashed; and the survey's quad side, which lane marches
-/// a sample, which changes no bit either; the dispatch chunk's substep bound, which splits a march and changes no bit; and
+/// The forward table's chunk: the samples one thread fills at a time when the CPU builds a quad's table, which changes no
+/// bit the table holds, so it is not hashed; and the survey's quad side, which lane marches a sample, which changes no bit
+/// either; the dispatch chunk's work bound and a call's fixed cost, which split a march and change no bit; the interval's
+/// step cap, which changes a march only past a cap hit, and a capped march says so in its own `budget_bits` bit 31; and
 /// the quad cache's byte budget, which decides which quads stay resident and no bit one holds; and the march's worker
 /// count and first stride, which decide which thread marches a quad and in what order its samples are, and no bit one
 /// holds; and the survey's tile side, which decides which dispatch marches a slot, and no bit it writes.
-const SCHEDULING: [&str; 7] = [
+const SCHEDULING: [&str; 9] = [
     "forward_table_chunk",
     "survey_quad_side",
     "survey_tile_side",
     "quad_cache_bytes",
     "dispatch_chunk_substeps",
+    "dispatch_chunk_work",
+    "dispatch_call_work",
     "march_workers",
     "march_first_stride",
 ];

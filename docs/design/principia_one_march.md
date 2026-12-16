@@ -146,12 +146,17 @@ storage only. One rule holds for every pair and every `τ`:
 
 ### Chunks end only at landings
 
-The work bound is the device watchdog's (`stage/survey.rs`, ledger `dispatch_chunk_substeps` = 16384), tested at
-landings only.
+The work bound is the device watchdog's (`engine::flat_grid::Chunk`, ledger `dispatch_chunk_work` = 32768), tested
+at landings only. It is counted in force evaluations: every stepper call, retakes too, costs its pair's evaluations
+per call plus a fixed `dispatch_call_work` = 32 (`engine::field::call_work`), and the chunk hands the march its work
+over that cost in calls. A count of calls alone let a heavy pair's dispatch run past the watchdog: on one card a
+regularised Yoshida-6 call cost about 130 µs where a KDK call cost under 90.
 
-- Every interval has a step cap, `DISPATCH_CHUNK_SUBSTEPS` = 16384 steps, so one interval fits under the watchdog.
-  None's interval is at most `M × N_max` = 8,000 steps at the defaults, and the config refuses `M × N_max` above the
-  cap, so none never force-lands.
+- Every interval has a step cap, `DISPATCH_CHUNK_SUBSTEPS` = 16384 steps. It bounds a stuck interval, not a dispatch:
+  an interval at the cap holds a thread for seconds on a GPU (one of Heggie × Yoshida-4 at 16384 calls took over 2 s
+  on an RTX 2080 SUPER), so a dispatch is under the watchdog only where no interval nears the cap. None's interval is
+  at most `M × N_max` = 8,000 steps at the defaults, and the config refuses `M × N_max` above the cap, so none never
+  force-lands.
 - The cap counts every step: a landing's secant retakes and bisection halvings stop at it too, and the decision
   below is taken from the state saved before them. No interval takes more than the cap and one forced step.
 - On hitting the cap, where the step rule's own step reaches the boundary, the interval lands with one step sized
@@ -161,6 +166,11 @@ landings only.
   close pair, and its state off the trajectory. This happens only under a regulariser. A cap hit sets bit 31 of
   `budget_bits`, so a stain or overlay can show where it happened. A non-finite result is still caught by the
   failure check.
+- A step sized to reach the boundary that leaves the clock where it was has stalled, and lands there, as the forced
+  step would, without waiting for the cap. A composition with a negative stage weight can do this from the clock's
+  last ulp: Yoshida-4's `w₁, w₀, w₁` take `t` one ulp below `Δ_sync` to `Δ_sync`, two ulp below and back, so the
+  next step is the same step and the interval would spin to the cap. A step the landing retook never stalls; a clock
+  that keeps moving, however near the boundary, never lands short.
 - There is no `Resume`, `advance_work` or `march_on_work`: a chunk ends at a landing, and the next starts from the
   slot's mark.
 
