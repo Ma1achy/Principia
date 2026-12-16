@@ -17,7 +17,7 @@ A cheap `sea_fraction(eps)` estimator, computable before any descent, built afte
 - `docs/read_first/principia_INDEX.md` § "Known open items"
 
 ## Deliverables
-- `crates/engine/src/refine/sea_fraction.rs`: the estimator, implementing the trait TASK-M6-16's inversion reads.
+- A new submodule of `engine::quadtree`: the estimator, implementing the trait Auto's tier inversion reads.
 - `crates/validation/src/sea_fraction.rs` + `cargo xtask gate sea-fraction` (estimator vs full-cache CDF; tier-derivation error).
 
 ## Acceptance tests

@@ -1,0 +1,335 @@
+//! The GPU's quad source on the host: the survey field's bookkeeping, and the source's keying, without a GPU. The
+//! survey's march here is [`OnCpu`], the lane functions the GPU's entries are compiled from, so what these tests guard
+//! is everything of the GPU's quad but the device's arithmetic (that is `tests/flat_grid_gpu.rs`'s `quad_source`, on a GPU).
+//!
+//! Pass criteria, written before the runs:
+//!
+//! - The same quad requested from the CPU's source and from the GPU's comes back from each as `Body::Stored` with the
+//!   same layout: the same size, `w·h` outcomes and `w·h` records, the same read-side values; the two quads' cache keys
+//!   are equal but for the device, and the cache serves neither under the other's key. Control: a GPU source keyed as
+//!   the CPU (the device forgotten), whose quad is served to the CPU's key.
+//! - The survey field's quad on the host is the CPU field's bit for bit: every sample's outcome and record (its
+//!   `SimStateFTLE`, word and `ICDescriptor`) equal, on a quad whose slot count is padded to a flat grid's and on one
+//!   that is not, by the default pair and by another. The survey's lane is the loop the CPU field marches, so any
+//!   difference is the survey field's assembly. Control: the slots read back in mirrored order.
+//! - The source's module identity covers every module it compiles: two builds with the same base module and one
+//!   pair's module changed hash apart. Control: an identity of the base module alone, which hashes them alike.
+//! - The source compiles the modules it was keyed on: the loader gives a pair's text as read at open, not what is on
+//!   disk after a rebuild. Control: a loader that reads the folder when the pair is first marched.
+//! - A sim key under an escape rule the survey does not classify by is refused, naming the rule. Control: the default
+//!   rule, which is not refused.
+
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+#[cfg(feature = "controls")]
+use super::Fault;
+use super::{gpu_source, OnCpu, SurveyField};
+use crate::contract::fast_math::FastMath;
+use crate::contract::sim_config::{
+    EscapeRule, Horizon, Integrator, Regularisation, SimConfig, Stepper, Window,
+};
+use crate::field::{Cpu, FieldBackend, Stored};
+use crate::field_service::Body;
+use crate::first_slice::Quad as SliceQuad;
+use crate::quadtree::cache::{QuadCache, QuadKey, Source};
+use crate::quadtree::device::{Device, Gpu, ModuleHash};
+use crate::quadtree::march::Threaded;
+use crate::quadtree::planner::{QuadSource, Request};
+use crate::quadtree::{Quad, QuadAddress};
+use crate::variants::ModuleLoader;
+use kernel::chart::Latent;
+
+/// How long a test waits for a delivery the source owes it.
+const WAIT: Duration = Duration::from_secs(300);
+
+/// The horizon: long enough that samples collide, escape and stay bound, short enough for the host's lanes.
+const HORIZON: f64 = 4.0;
+
+/// The plane the CPU field's tests sample, on its `z_α × z_β` axes, at zero tilts, at `horizon`.
+fn view(horizon: f64) -> SimConfig {
+    let e = |k: usize| core::array::from_fn(|i| if i == k { 1.0f32 } else { 0.0 });
+    let quad = SliceQuad {
+        chart: Latent {
+            z0: [0.180, 0.410, 0.0, -0.227, 0.0, 0.312, 0.333, 0.333].map(|x: f64| x as f32),
+            q1: e(0),
+            q2: e(1),
+        },
+        window: Window::SQUARE,
+        size: [1, 1],
+    };
+    SimConfig {
+        horizon: Horizon { t: horizon },
+        ..quad.sim_key()
+    }
+}
+
+/// A GPU's identity: any will do, the source only reports it.
+fn gpu() -> Device {
+    Gpu::web(
+        "test",
+        "host-lanes",
+        ModuleHash::of("fn main() {}", FastMath::Off),
+    )
+}
+
+/// The request for the quad at `address`, `n` texels across, keyed on `source`'s device.
+fn request(anchor: &SimConfig, n: usize, source: &dyn QuadSource) -> Request {
+    let quad = Quad {
+        address: QuadAddress {
+            level: 1,
+            i: 1,
+            j: 0,
+        },
+        n,
+    };
+    Request {
+        quad,
+        sim: quad.sim(anchor),
+        key: QuadKey::from(anchor, &quad, Source::Real(source.device())),
+    }
+}
+
+/// Submits `request` to `source` and waits for its one delivery: the stored body.
+fn deliver(source: &mut dyn QuadSource, request: &Request) -> Stored {
+    let job = source.submit(request);
+    let end = Instant::now() + WAIT;
+    loop {
+        let out = source.poll(1);
+        if let Some(d) = out.into_iter().next() {
+            assert_eq!(d.job, job, "the delivery is the job's");
+            match d.result.expect("the quad is computed") {
+                Body::Stored(s) => return s,
+                Body::Outcomes { why, .. } => panic!("no records: {why}"),
+            }
+        }
+        assert!(Instant::now() < end, "the quad was never delivered");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
+// ---- The same quad from either source: one layout, two keys. -----------------------------------------------------
+
+fn check_layout_and_keys(gpu_device: Device) {
+    let anchor = view(HORIZON);
+    let mut cpu = Threaded::with_workers(Arc::new(Cpu), 1);
+    let mut on_gpu = gpu_source(SurveyField::new(OnCpu), gpu_device);
+    let (to_cpu, to_gpu) = (request(&anchor, 12, &cpu), request(&anchor, 12, &on_gpu));
+    let (a, b) = (deliver(&mut cpu, &to_cpu), deliver(&mut on_gpu, &to_gpu));
+    println!(
+        "layout: CPU {:?} {} outcomes {} records; GPU source {:?} {} outcomes {} records",
+        a.field.size,
+        a.field.outcomes.len(),
+        a.records.len(),
+        b.field.size,
+        b.field.outcomes.len(),
+        b.records.len()
+    );
+    assert_eq!(a.field.size, b.field.size, "the quads' sizes differ");
+    let n = a.field.size[0] * a.field.size[1];
+    assert_eq!(
+        (a.field.outcomes.len(), a.records.len()),
+        (n, n),
+        "the CPU's quad is not one outcome and one record a sample"
+    );
+    assert_eq!(
+        (b.field.outcomes.len(), b.records.len()),
+        (n, n),
+        "the GPU's quad is not one outcome and one record a sample"
+    );
+    assert_eq!(a.read, b.read, "the read-side values differ");
+    let (ka, kb) = (to_cpu.key.clone(), to_gpu.key.clone());
+    assert_eq!(
+        (&ka.sim, ka.address, ka.n),
+        (&kb.sim, kb.address, kb.n),
+        "the keys differ but for the device"
+    );
+    let mut cache = QuadCache::default();
+    cache.insert(kb.clone(), Body::Stored(b));
+    assert!(
+        cache.get(&ka).is_none(),
+        "the GPU's quad is served to the CPU's key"
+    );
+    cache.insert(ka.clone(), Body::Stored(a));
+    assert!(
+        cache.get(&kb).is_some() && cache.get(&ka).is_some(),
+        "the cache holds the two quads apart"
+    );
+}
+
+#[test]
+fn the_same_quad_from_either_source_fills_one_layout_and_keys_apart_by_device() {
+    check_layout_and_keys(gpu());
+}
+
+validation::negative_control!(
+    the_same_quad_from_either_source_fills_one_layout_and_keys_apart_by_device,
+    "a GPU source keyed as the CPU serves its quad to the CPU's key",
+    expected = "the GPU's quad is served to the CPU's key",
+    {
+        check_layout_and_keys(Device::Cpu);
+    }
+);
+
+// ---- The survey field on the host is the CPU field, bit for bit. --------------------------------------------------
+
+fn check_bits(field: &SurveyField<OnCpu>) {
+    let pairs = [
+        Integrator::default(),
+        Integrator {
+            regularisation: Regularisation::LogH,
+            stepper: Stepper::Kdk,
+        },
+    ];
+    for integrator in pairs {
+        for n in [8, 12] {
+            let sim = SimConfig {
+                integrator,
+                ..view(HORIZON)
+            };
+            let cpu = Cpu.stored(&sim, [n, n]).expect("the CPU's quad");
+            let survey = field.stored(&sim, [n, n]).expect("the survey's quad");
+            let mut differ = 0;
+            for i in 0..n * n {
+                if cpu.field.outcomes[i] != survey.field.outcomes[i]
+                    || cpu.records[i] != survey.records[i]
+                {
+                    differ += 1;
+                }
+            }
+            println!(
+                "{integrator:?} at {n}×{n}: {differ} of {} samples differ from the CPU's; classes {:?}",
+                n * n,
+                cpu.field.histogram()
+            );
+            assert_eq!(
+                differ, 0,
+                "the survey's quad differs from the CPU's on the host"
+            );
+            assert_eq!(cpu.read, survey.read, "the read-side values differ");
+        }
+    }
+}
+
+#[test]
+fn the_survey_quad_on_the_host_is_the_cpus_bit_for_bit() {
+    check_bits(&SurveyField::new(OnCpu));
+}
+
+validation::negative_control!(
+    the_survey_quad_on_the_host_is_the_cpus_bit_for_bit,
+    "the slots read back in mirrored order",
+    expected = "the survey's quad differs from the CPU's on the host",
+    {
+        check_bits(&SurveyField::faulty(OnCpu, Fault::Reversed));
+    }
+);
+
+// ---- What the survey does not march is refused. -------------------------------------------------------------------
+
+fn check_refused(rule: EscapeRule) {
+    let mut sim = view(1.0);
+    sim.escape.rule = rule;
+    let why = SurveyField::new(OnCpu)
+        .stored(&sim, [2, 2])
+        .expect_err("the escape rule is refused")
+        .to_string();
+    assert!(why.contains(&format!("{rule:?}")), "{why}");
+}
+
+#[test]
+fn an_escape_rule_the_survey_does_not_classify_by_is_refused() {
+    check_refused(EscapeRule::Chazy);
+}
+
+validation::negative_control!(
+    an_escape_rule_the_survey_does_not_classify_by_is_refused,
+    "the default rule is marched, not refused",
+    expected = "the escape rule is refused",
+    {
+        check_refused(EscapeRule::default());
+    }
+);
+
+// ---- The identity covers every module the source compiles, and the source compiles what it is keyed on. ------------
+
+/// Writes a build of `base` and, for the first pair with a module of its own, `variant` into `dir`: that pair.
+fn write_build(dir: &std::path::Path, base: &str, variant: &str) -> crate::variants::SurveyVariant {
+    let v = crate::variants::SurveyVariant::all()
+        .into_iter()
+        .find(|v| !v.ftle && v.integrator != Integrator::default())
+        .expect("a pair with a module of its own");
+    std::fs::create_dir_all(dir.join(v.wgsl_path()).parent().expect("a parent"))
+        .expect("the build's folders");
+    std::fs::write(dir.join("survey.wgsl"), base).expect("the base module");
+    std::fs::write(dir.join(v.wgsl_path()), variant).expect("the pair's module");
+    v
+}
+
+/// A folder of its own for each call: the tests and their controls run as threads of one process under `cargo test`.
+fn scratch(name: &str) -> std::path::PathBuf {
+    static CALLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let call = CALLS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    std::env::temp_dir().join(format!(
+        "principia-modules-{}-{name}-{call}",
+        std::process::id()
+    ))
+}
+
+fn check_modules_keyed(identity: fn(&super::Modules) -> ModuleHash) {
+    let root = scratch("keyed");
+    let (a, b) = (root.join("a"), root.join("b"));
+    write_build(&a, "base", "pair, first build");
+    write_build(&b, "base", "pair, second build");
+    let read = (super::Modules::read(&a), super::Modules::read(&b));
+    let _ = std::fs::remove_dir_all(&root);
+    let (ma, mb) = (read.0.expect("build a"), read.1.expect("build b"));
+    assert_ne!(
+        identity(&ma),
+        identity(&mb),
+        "two builds with different pair modules share a module identity"
+    );
+}
+
+#[test]
+fn the_module_identity_covers_every_module_the_source_compiles() {
+    check_modules_keyed(|m| m.hash(FastMath::Off));
+}
+
+validation::negative_control!(
+    the_module_identity_covers_every_module_the_source_compiles,
+    "an identity of the base module alone",
+    expected = "two builds with different pair modules share a module identity",
+    {
+        check_modules_keyed(|m| ModuleHash::of(&m.base, FastMath::Off));
+    }
+);
+
+fn check_loader_serves_the_snapshot(loader: fn(&super::Modules, &std::path::Path) -> ModuleLoader) {
+    let dir = scratch("snapshot");
+    let v = write_build(&dir, "base", "pair, first build");
+    let modules = super::Modules::read(&dir).expect("the build");
+    let load = loader(&modules, &dir);
+    std::fs::write(dir.join(v.wgsl_path()), "pair, rebuilt after open").expect("a rebuild");
+    let loaded = load.load(v);
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(
+        loaded.expect("the pair's module"),
+        "pair, first build",
+        "the loader read the module from disk, not the text it was keyed on"
+    );
+}
+
+#[test]
+fn the_source_compiles_the_modules_it_was_keyed_on() {
+    check_loader_serves_the_snapshot(|m, _| m.loader());
+}
+
+validation::negative_control!(
+    the_source_compiles_the_modules_it_was_keyed_on,
+    "a loader that reads the folder when a pair is first marched",
+    expected = "the loader read the module from disk, not the text it was keyed on",
+    {
+        check_loader_serves_the_snapshot(|_, dir| ModuleLoader::from_dir(dir));
+    }
+);

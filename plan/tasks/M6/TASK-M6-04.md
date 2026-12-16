@@ -18,8 +18,8 @@ The `Floor` decision exists: `alpha_area = log2(unresolved_area(coarse) / unreso
 - `docs/design/principia_dd_refinement_policy.md` § "2.2 TWO KNOWN DEFECTS IN `alpha_area` — both ruled"
 
 ## Deliverables
-- `crates/engine/src/refine/alpha_area.rs`: two-level exponent from the grandparent quadrant; `n_unresolved` empty/full discrimination; negative-exponent refusal; `alpha_lo` default 0.005 in config.
-- `crates/engine/src/refine/structure.rs`: per-footprint neighbour agreement with the angle as a named config value.
+- A new submodule of `engine::quadtree`, the stop rule: two-level exponent from the grandparent quadrant; `n_unresolved` empty/full discrimination; negative-exponent refusal; `alpha_lo` default 0.005 in config.
+- In `engine::quadtree`, beside the stop rule: per-footprint neighbour agreement with the angle as a named config value.
 - Ledger members `alpha_area`, `alpha_energy`, `worst_energy_drift` (f16) in `crates/ledger`; `alpha_energy` trust flag.
 - Fixtures in `fixtures/gates/alpha_area/`: synthetic line/sea masks, the 15-split shore fixture, empty/full/negative-exponent masks, white-noise and coherent structure fields.
 - `cargo xtask gate alpha-two-level` and `cargo xtask gate neighbour-angle` (the calibration evidence).

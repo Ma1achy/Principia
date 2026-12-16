@@ -1633,6 +1633,7 @@ fn mock_keyboard_capture_steps() {
             "open_palette",
             "run_quality_high",
             "run_edit_e",
+            "run_on_gpu",
             "listen",
             "listen_controls",
             "inspector_pane1",

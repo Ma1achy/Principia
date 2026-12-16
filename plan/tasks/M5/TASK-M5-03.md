@@ -23,23 +23,21 @@ resident address unchanged. No manifold-level hierarchy exists.
 
 ## Deliverables
 - `docs/design/principia_deep_zoom.md` §1: the level-0 cell size in the slice plane's frame and how centre and
-  half-width follow from it, with the "Removed lines" note.
-- `crates/engine/src/quadtree/{address.rs, tree.rs}`: `QuadID`, plane anchor, address → (c, h) in f64, children, parent,
-  viewport → requested address set.
+  half-width follow from it.
 - `fixtures/quad/asymmetric_ic.ron`: an asymmetric IC fixture (bodies placed so a mirror is visible).
 - Tests `crates/engine/tests/quad_address.rs`: CPU/GPU address agreement (the GPU side through the kernel's quad-local
-  coordinate), pan/zoom invariance of resident addresses, orientation.
+  coordinate), orientation.
 
 ## Acceptance tests
-- `cargo test -p engine quad_address` — CPU- and GPU-computed addresses agree for every quad; an in-plane pan or zoom leaves every resident quad's address unchanged; linearised decode within a quad is not mirrored relative to the full decode.
+- `cargo test -p engine quad_address` — CPU- and GPU-computed addresses agree for every quad; linearised decode within a quad is not mirrored relative to the full decode.
 - Review checklist (physics) — deep_zoom §1 states the level-0 cell size in the slice plane's frame and how the per-quad centre and half-width follow from it; the address unit test uses it; physics reviewer approved; the doc change is in this PR and the physics reviewer approves it before merge.
 - `cargo test -p engine quad_address_level0_scale` — the test that follows from the written definition: deep_zoom §1 states the level-0 cell size in the slice plane's frame and how the per-quad centre and half-width follow from it; the address unit test uses it; physics reviewer approved.
 - Review checklist (code) — Acceleration structure is the per-slice quadtree; no manifold-level hierarchy exists.
 - `cargo test -p engine quad_local_orientation` — an asymmetric IC fixture decodes to the same IC at a given UV on CPU and GPU; exported image orientation matches the reference.
 
 ## Notes
-- The third assertion (linearised decode within a quad is not mirrored relative to the full decode)
-  needs `x₀ + J_D·δ`; the linearised decoder's x₀/J_D computation lands in TASK-M5-04 and the switchover in M6. This task asserts it with a fixture
+- The linearised-decode assertion (linearised decode within a quad is not mirrored relative to the full decode)
+  needs `x₀ + J_D·δ`; the linearised decoder's x₀/J_D computation lands with the quad request and the switchover in M6. This task asserts it with a fixture
   `x₀`/`J_D` computed on the CPU by finite differences of the full decoder (see Gaps in the milestone report).
-- The linearised decode is closed by TASK-M5-04 (which depends on this task); this task's third assertion keeps its fixture `x₀`/`J_D`.
+- The linearised decode is closed by the quad request task (which depends on this task); this task's linearised-decode assertion keeps its fixture `x₀`/`J_D`.
 - The CPU expands the one-cell patch, each sample's `x₀ + J_D·δ` formed in f64 and narrowed once into its record; the GPU reads only records, and no `x₀` or `J_D` is uploaded for the integrator.

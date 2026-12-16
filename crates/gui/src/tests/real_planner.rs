@@ -122,6 +122,7 @@ fn controls(foveation: bool) -> PlannerControls {
         foveation,
         focus_weight: 1.0,
         stand_in: !real_march(),
+        gpu: false,
         time: 0.0,
         motion: true,
         refine: REFINING.with(std::cell::Cell::get),

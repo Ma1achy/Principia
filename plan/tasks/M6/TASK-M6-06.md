@@ -7,7 +7,7 @@
 - **Size:** ~420 lines
 
 ## Goal
-The tree coarsens under a live playhead: a parent whose four children are leaves that did not split this boundary merges back when it is `Keep` or `Floor`; the children become `Decision::Merged` and their footprints' latches go with them, as they do on eviction. `QuadTree::resident` is tracked apart from `quads_computed`. A merged parent keeps its exponents with a separate expiry flag (never cleared by deletion) that expires when its structured weight leaves a factor of two; capped leaves stay re-decidable and are re-tested every boundary.
+The tree coarsens under a live playhead: a parent whose four children are leaves that did not split this boundary merges back when it is `Keep` or `Floor`; the children become `Decision::Merged` and their footprints' latches go with them, as they do on eviction. The resident quad count in `engine::quadtree` is tracked apart from `quads_computed`. A merged parent keeps its exponents with a separate expiry flag (never cleared by deletion) that expires when its structured weight leaves a factor of two; capped leaves stay re-decidable and are re-tested every boundary.
 
 ## References
 - `docs/design/principia_dd_refinement_policy.md` § "3. Merging — the split rule read backwards"
@@ -18,9 +18,9 @@ The tree coarsens under a live playhead: a parent whose four children are leaves
 - `docs/contracts/principia_scheduler_contract.md` § "Part 8 — Continuous refinement & the live-to-live handoff"
 
 ## Deliverables
-- `crates/engine/src/refine/merge.rs`: the boundary pass (merge test, `Merged` marking, latch drop via TASK-M6-03's store), merge memory with `expired: bool`.
-- `QuadTree::resident` and `quads_computed` counters, both reported in the frame record.
-- Cache eviction path drops the latches of evicted quads.
+- A new submodule of `engine::quadtree`: the boundary pass (merge test, `Merged` marking, latch drop via the tolerance policy's latch store), merge memory with `expired: bool`.
+- The resident count (`engine::quadtree`) and the `quads_computed` counter, both reported in the frame record.
+- The quad cache's eviction (`engine::quadtree::cache`) drops the latches of evicted quads.
 - Golden suite `fixtures/golden/merge_pulse/` (the moving pulse, `fixtures/moving_pulse.toml`) run by `cargo xtask golden merge-pulse`.
 
 ## Acceptance tests

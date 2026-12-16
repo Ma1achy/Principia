@@ -23,9 +23,7 @@ camera paths produce byte-identical payloads for every common quad.
 - `docs/design/principia_deep_zoom.md` § "3. Three-layer quadtree"
 
 ## Deliverables
-- `crates/engine/src/sched/{baseline.rs, fallback.rs}`: the baseline tier above the priority queue; ancestor lookup
-  for display.
-- `crates/render`: drawing an ancestor upscaled for a missing child (quad uniforms only).
+- `engine::quadtree::planner`: the baseline tier above the priority queue.
 - Tests `crates/engine/tests/baseline.rs`; the firewall property test `crates/engine/tests/firewall.rs`.
 - `cargo xtask bench first-cover` (dispatches to first current cover; slice change to first frame).
 - `crates/engine/tests/never_blank.rs`: a property test capturing frames of a scripted fast pan and zoom.

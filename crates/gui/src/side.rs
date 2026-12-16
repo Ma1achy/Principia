@@ -143,6 +143,16 @@ pub trait EngineSide {
         false
     }
 
+    /// Whether the field's quads are computed on the GPU, so the Run window opens its switch on it.
+    fn on_gpu(&self) -> bool {
+        false
+    }
+
+    /// Why the field cannot be computed on the GPU, where it cannot: the Run window shows it beside its switch.
+    fn gpu_refused(&self) -> Option<String> {
+        Some(NO_GPU_SOURCE.to_owned())
+    }
+
     /// The planner's queue as the quad overlay draws it. None by default.
     fn quad_queue(&self) -> Option<QuadQueue> {
         None
@@ -267,6 +277,8 @@ pub struct PlannerControls {
     pub focus_weight: f64,
     /// Quads of hash colour after counted delays instead of the field.
     pub stand_in: bool,
+    /// The field's quads computed on the GPU, not the CPU.
+    pub gpu: bool,
     /// The frame's time in seconds: what the gesture's debounce counts against.
     pub time: f64,
     /// Whether a gesture asks only for the coarse cover.
@@ -530,6 +542,9 @@ struct Wanted {
     order: Vec<QuadAddress>,
 }
 
+/// Why a side has no GPU source: it was opened without one.
+pub const NO_GPU_SOURCE: &str = "no GPU quad source in this build of the side";
+
 /// The real engine's data contract and, when one is open, its canvas, which shows the field `engine::field` computes
 /// for the sim key as it stands (`crate::real`), computed through the quad source where the side follows it, and
 /// its stain's content, the store's graph through the real assembler (`crate::real::stain`). It has no time source and
@@ -544,6 +559,9 @@ pub struct RealSide {
     /// The stand-in source and whether the quads come from it.
     stand_in: Option<Box<dyn QuadSource>>,
     use_stand_in: bool,
+    /// The GPU's source, or why there is none, and whether the field's quads come from it: the Run window's switch.
+    gpu: Result<Box<dyn QuadSource>, String>,
+    use_gpu: bool,
     /// The planner's knobs: the Run window's foveation and the source's limits.
     settings: Settings,
     /// The camera's gesture: while the view moves only a coarse cover is asked for.
@@ -626,6 +644,8 @@ impl RealSide {
             source: None,
             stand_in: None,
             use_stand_in: false,
+            gpu: Err(NO_GPU_SOURCE.to_owned()),
+            use_gpu: false,
             settings: Settings {
                 max_drop: 0,
                 ..Settings::default()
@@ -687,6 +707,8 @@ impl RealSide {
             source: None,
             stand_in: None,
             use_stand_in: false,
+            gpu: Err(NO_GPU_SOURCE.to_owned()),
+            use_gpu: false,
             settings: Settings {
                 max_drop: 0,
                 ..Settings::default()
@@ -752,6 +774,31 @@ impl RealSide {
         self
     }
 
+    /// The side with the GPU's quad source beside the CPU's, or why there is none: the Run window's switch chooses.
+    pub fn with_gpu(mut self, gpu: Result<impl QuadSource + 'static, String>) -> Self {
+        self.gpu = gpu.map(|g| Box::new(g) as Box<dyn QuadSource>);
+        self
+    }
+
+    /// Switches the field's quads between the CPU's source and the GPU's. Their keys differ by device, so a switch
+    /// draws the other device's quads, computing those it lacks, and never draws one device's quad for the other; each
+    /// keeps its quads in the cache. With no GPU source the quads stay the CPU's.
+    pub fn set_gpu(&mut self, on: bool) {
+        let on = on && self.gpu.is_ok();
+        if on == self.use_gpu {
+            return;
+        }
+        if !self.use_stand_in {
+            self.cancel_flight();
+        }
+        self.use_gpu = on;
+        if !self.use_stand_in {
+            self.settings.source = self.real_source();
+            self.halted = false;
+            self.dirty = true;
+        }
+    }
+
     /// The key source of the field's quads: the device the side's source computes on, the CPU where it follows none (the
     /// field it was opened on is the CPU's).
     fn real_source(&self) -> KeySource {
@@ -759,13 +806,32 @@ impl RealSide {
     }
 
     fn real_source_device(&self) -> Device {
-        self.source.as_ref().map_or(Device::Cpu, |s| s.device())
+        self.real_quads_ref().map_or(Device::Cpu, |s| s.device())
+    }
+
+    /// The field's source as the switch stands: the GPU's or the CPU's.
+    fn real_quads_ref(&self) -> Option<&dyn QuadSource> {
+        match (&self.gpu, self.use_gpu) {
+            (Ok(gpu), true) => Some(gpu.as_ref()),
+            _ => self.source.as_deref(),
+        }
     }
 
     /// The sources of the quads the cache holds, least recently used first.
     #[cfg(test)]
     pub(crate) fn cache_sources(&self) -> Vec<KeySource> {
         self.cache.keys().map(|k| k.source.clone()).collect()
+    }
+
+    /// The sources of the keys the view's quads are drawn from, and whether the cache holds each.
+    #[cfg(test)]
+    pub(crate) fn wanted_sources(&self) -> Vec<(KeySource, bool)> {
+        self.wanted.as_ref().map_or_else(Vec::new, |w| {
+            w.keys
+                .values()
+                .map(|k| (k.source.clone(), self.cache.contains(k)))
+                .collect()
+        })
     }
 
     /// The side tracing the hover on this thread, for a build with no worker threads.
@@ -816,7 +882,7 @@ impl RealSide {
         if self.use_stand_in {
             self.stand_in.as_deref()
         } else {
-            self.source.as_deref()
+            self.real_quads_ref()
         }
     }
 
@@ -824,6 +890,8 @@ impl RealSide {
     fn quads(&mut self) -> Option<&mut (dyn QuadSource + 'static)> {
         if self.use_stand_in {
             self.stand_in.as_deref_mut()
+        } else if let (Ok(gpu), true) = (&mut self.gpu, self.use_gpu) {
+            Some(gpu.as_mut())
         } else {
             self.source.as_deref_mut()
         }
@@ -1631,6 +1699,7 @@ impl EngineSide for RealSide {
             weight: controls.focus_weight,
         };
         self.set_stand_in(controls.stand_in);
+        self.set_gpu(controls.gpu);
         self.time = Some(controls.time);
         self.gestures = controls.motion;
         self.refining = controls.refine;
@@ -1638,6 +1707,14 @@ impl EngineSide for RealSide {
 
     fn stand_in(&self) -> bool {
         self.use_stand_in
+    }
+
+    fn on_gpu(&self) -> bool {
+        self.use_gpu
+    }
+
+    fn gpu_refused(&self) -> Option<String> {
+        self.gpu.as_ref().err().cloned()
     }
 
     fn chart_square(&self) -> Option<[f64; 4]> {

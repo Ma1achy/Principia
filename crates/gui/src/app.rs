@@ -257,6 +257,8 @@ impl<S: EngineSide> App<S> {
         let latest = explore::footer::latest(&snapshot.log).cloned();
         let mut windows = windows::State::default();
         windows.run.stand_in = side.stand_in();
+        windows.run.gpu = side.on_gpu();
+        windows.run.gpu_refused = side.gpu_refused();
         Self {
             side,
             view: initial_view(),
@@ -2258,6 +2260,7 @@ impl<S: EngineSide> App<S> {
             foveation: self.windows.run.foveation,
             focus_weight: self.windows.run.focus_weight,
             stand_in: self.windows.run.stand_in,
+            gpu: self.windows.run.gpu,
             motion: self.windows.run.motion,
             refine: self.windows.run.refine,
             time: ctx.input(|i| i.time),

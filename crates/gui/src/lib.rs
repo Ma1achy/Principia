@@ -144,6 +144,7 @@ mod tests {
     mod reachability;
     mod real_device_key;
     mod real_field;
+    mod real_gpu_switch;
     mod real_lock_compass_time;
     mod real_planner;
     mod real_recompute;

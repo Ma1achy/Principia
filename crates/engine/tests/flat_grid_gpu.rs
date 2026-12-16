@@ -2000,3 +2000,270 @@ mod survey_variants_gpu {
         }
     );
 }
+
+mod quad_source {
+    //! The GPU's quad source on a GPU (`engine::quadtree::gpu`): the same quad asked of it and of the CPU's source. The GPU
+    //! is the harness's (`validation::gpu::GpuHarness`): lavapipe in CI, Metal on the Mac.
+    //!
+    //! **The criteria, fixed before any run.** The GPU's march is the survey's speed-first f32 on the device, so its quad
+    //! is the CPU's structurally, not bit for bit; chaos carries a last-place difference across a basin's edge.
+    //! - Layout, exact: both bodies stored, the same size, one outcome and one record a sample, the same read-side values,
+    //!   and every sample's `ICDescriptor` the CPU's bit for bit (the decode is the CPU's own in both); the GPU's source
+    //!   keyed on a GPU, not the CPU.
+    //! - Agreement, counted: a sample whose outcome class (its state) differs from the CPU's is explained where it lies on a
+    //!   basin's edge of the CPU's quad, where one of its eight neighbours there has the GPU's class: the band in which a
+    //!   rounding difference moves a sample's class. The quad agrees when no differing sample is unexplained and at most
+    //!   [`GROSS_MISMATCH`] of the samples differ, the line `examples/gpu_field_render.rs` holds its cross-check to.
+    //!   Reported: the samples, the differing ones, explained and not, and those of the same class with another detail.
+    //! - Control: the GPU's slots read back in mirrored order, which moves classes far from any edge.
+    //!
+    //! **Domain**: one quad of one plane at `T = 4`, the default pair and escape rule, on this machine's GPU backend.
+
+    use std::path::PathBuf;
+    use std::time::{Duration, Instant};
+
+    use engine::contract::fast_math::FastMath;
+    use engine::contract::sim_config::{Horizon, SimConfig, Window};
+    use engine::field::{Cpu, FieldBackend, Stored};
+    use engine::field_service::Body;
+    use engine::first_slice::Quad as SliceQuad;
+    use engine::quadtree::cache::{QuadKey, Source};
+    use engine::quadtree::device::{Device, Gpu};
+    use engine::quadtree::gpu::{gpu_source, Modules, OnGpu, SurveyField};
+    use engine::quadtree::march::Threaded;
+    use engine::quadtree::planner::{QuadSource, Request};
+    use engine::quadtree::{Quad, QuadAddress};
+    use kernel::chart::Latent;
+
+    use super::{harness, root};
+
+    /// The most samples that may change class, as a fraction of the quad.
+    const GROSS_MISMATCH: f64 = 0.05;
+
+    /// The quad's texels across.
+    const N: usize = 32;
+
+    /// The horizon: samples collide, escape and stay bound by it.
+    const HORIZON: f64 = 4.0;
+
+    /// How long a test waits for a quad.
+    const WAIT: Duration = Duration::from_secs(1800);
+
+    fn spirv() -> PathBuf {
+        root().join("target/spirv")
+    }
+
+    /// The harness's device as a quad key holds it.
+    fn identity(modules: &Modules) -> Device {
+        let opened = harness().adapter_info();
+        let mut info = wgpu::AdapterInfo::new(wgpu::DeviceType::Other, opened.backend);
+        info.name = opened.name.clone();
+        info.driver = opened.driver.clone();
+        info.driver_info = opened.driver_info.clone();
+        let reported = engine::quadtree::device::reported_driver(&info);
+        let driver = if reported.is_empty() {
+            validation::cross_backend::os_build().unwrap_or_default()
+        } else {
+            reported
+        };
+        Gpu::native(&info, &driver, modules.hash(FastMath::default()))
+            .unwrap_or_else(|e| panic!("{e}"))
+    }
+
+    /// The GPU's quad source on the harness's device, its slots read back in mirrored order where `mirrored`.
+    fn gpu(mirrored: bool) -> Threaded {
+        let modules = Modules::read(&spirv()).unwrap_or_else(|e| panic!("{e}"));
+        let h = harness();
+        let run = OnGpu::new(
+            h.device(),
+            h.queue(),
+            &modules.base,
+            modules.loader(),
+            FastMath::default(),
+        )
+        .unwrap_or_else(|e| panic!("{e}"));
+        let field = if mirrored {
+            faulty(run)
+        } else {
+            SurveyField::new(run)
+        };
+        gpu_source(field, identity(&modules))
+    }
+
+    #[cfg(feature = "controls")]
+    fn faulty(run: OnGpu) -> SurveyField<OnGpu> {
+        SurveyField::faulty(run, engine::quadtree::gpu::Fault::Reversed)
+    }
+
+    #[cfg(not(feature = "controls"))]
+    fn faulty(_: OnGpu) -> SurveyField<OnGpu> {
+        unreachable!("the mirrored source is a control's")
+    }
+
+    /// The plane the flat grid's GPU tests sample, at `HORIZON`.
+    fn anchor() -> SimConfig {
+        let e = |k: usize| core::array::from_fn(|i| if i == k { 1.0f32 } else { 0.0 });
+        let quad = SliceQuad {
+            chart: Latent {
+                z0: [0.180, 0.410, 0.0, -0.227, 0.0, 0.312, 0.333, 0.333].map(|x: f64| x as f32),
+                q1: e(0),
+                q2: e(1),
+            },
+            window: Window::SQUARE,
+            size: [1, 1],
+        };
+        SimConfig {
+            horizon: Horizon { t: HORIZON },
+            ..quad.sim_key()
+        }
+    }
+
+    fn request(source: &dyn QuadSource) -> Request {
+        let anchor = anchor();
+        let quad = Quad {
+            address: QuadAddress {
+                level: 0,
+                i: 0,
+                j: 0,
+            },
+            n: N,
+        };
+        Request {
+            quad,
+            sim: quad.sim(&anchor),
+            key: QuadKey::from(&anchor, &quad, Source::Real(source.device())),
+        }
+    }
+
+    fn deliver(source: &mut dyn QuadSource) -> (Stored, Request) {
+        let request = request(source);
+        let job = source.submit(&request);
+        let end = Instant::now() + WAIT;
+        loop {
+            if let Some(d) = source.poll(1).into_iter().next() {
+                assert_eq!(d.job, job);
+                return match d.result.unwrap_or_else(|e| panic!("{e}")) {
+                    Body::Stored(s) => (s, request),
+                    Body::Outcomes { why, .. } => panic!("no records: {why}"),
+                };
+            }
+            assert!(Instant::now() < end, "the quad was never delivered");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    /// What the agreement counted.
+    #[derive(Debug, Default)]
+    struct Agreement {
+        samples: usize,
+        differing: usize,
+        explained: usize,
+        unexplained: Vec<(usize, usize, u32, u32)>,
+        detail_only: usize,
+    }
+
+    fn agreement(cpu: &Stored, gpu: &Stored) -> Agreement {
+        let [w, h] = cpu.field.size;
+        let state = |s: &Stored, x: usize, y: usize| s.field.outcomes[y * w + x].state;
+        let mut a = Agreement {
+            samples: w * h,
+            ..Agreement::default()
+        };
+        for y in 0..h {
+            for x in 0..w {
+                let (c, g) = (state(cpu, x, y), state(gpu, x, y));
+                if c == g {
+                    if cpu.field.outcomes[y * w + x] != gpu.field.outcomes[y * w + x] {
+                        a.detail_only += 1;
+                    }
+                    continue;
+                }
+                a.differing += 1;
+                let edge = (y.saturating_sub(1)..(y + 2).min(h)).any(|v| {
+                    (x.saturating_sub(1)..(x + 2).min(w))
+                        .any(|u| (u, v) != (x, y) && state(cpu, u, v) == g)
+                });
+                if edge {
+                    a.explained += 1;
+                } else {
+                    a.unexplained.push((x, y, c, g));
+                }
+            }
+        }
+        a
+    }
+
+    fn check(mirrored: bool) {
+        let mut cpu = Threaded::with_workers(std::sync::Arc::new(Cpu), 2);
+        let mut on_gpu = gpu(mirrored);
+        assert!(
+            matches!(on_gpu.device(), Device::Gpu(_)),
+            "the GPU's source is keyed on the CPU"
+        );
+        let (c, to_cpu) = deliver(&mut cpu);
+        let started = Instant::now();
+        let (g, to_gpu) = deliver(&mut on_gpu);
+        println!(
+            "quad source gpu: {N}×{N} at T = {HORIZON} on {} in {:.1} s",
+            on_gpu.device(),
+            started.elapsed().as_secs_f64()
+        );
+        assert_ne!(to_cpu.key, to_gpu.key, "the two quads share a key");
+        assert_eq!(c.field.size, g.field.size, "the sizes differ");
+        assert_eq!(
+            (g.field.outcomes.len(), g.records.len()),
+            (N * N, N * N),
+            "the GPU's quad is not one outcome and one record a sample"
+        );
+        assert_eq!(c.read, g.read, "the read-side values differ");
+        let descriptors = (0..N * N)
+            .filter(|&i| c.records[i].ic != g.records[i].ic)
+            .count();
+        assert_eq!(descriptors, 0, "an ICDescriptor differs from the CPU's");
+        assert_eq!(
+            c.field.outcomes,
+            Cpu.stored(&to_cpu.sim, [N, N])
+                .expect("the CPU's quad")
+                .field
+                .outcomes,
+            "the CPU's source is not the CPU's field"
+        );
+        let a = agreement(&c, &g);
+        println!(
+            "quad source gpu: {} samples, {} differ in class ({:.2} %, line {:.0} %): {} explained by a basin edge, {} \
+             unexplained {:?}; {} of the same class with another detail",
+            a.samples,
+            a.differing,
+            100.0 * a.differing as f64 / a.samples as f64,
+            100.0 * GROSS_MISMATCH,
+            a.explained,
+            a.unexplained.len(),
+            a.unexplained.iter().take(8).collect::<Vec<_>>(),
+            a.detail_only
+        );
+        println!("quad source gpu: CPU classes {:?}", c.field.histogram());
+        println!("quad source gpu: GPU classes {:?}", g.field.histogram());
+        assert!(
+            a.unexplained.is_empty(),
+            "a sample changed class away from any basin edge"
+        );
+        assert!(
+            a.differing as f64 <= GROSS_MISMATCH * a.samples as f64,
+            "more samples changed class than the line allows"
+        );
+    }
+
+    #[test]
+    fn a_gpu_quad_agrees_with_the_cpus_structurally() {
+        check(false);
+    }
+
+    validation::negative_control!(
+        a_gpu_quad_agrees_with_the_cpus_structurally,
+        "the GPU's slots read back in mirrored order",
+        expected = "a sample changed class away from any basin edge",
+        {
+            check(true);
+        }
+    );
+}
