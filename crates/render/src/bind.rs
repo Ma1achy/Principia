@@ -98,6 +98,12 @@ pub const DECODE_BINDING: u32 = 3;
 /// The fragment's backwards table's binding, in the context's group: [`crate::table_route::Packed`]'s words, read-only.
 pub const TABLE_BINDING: u32 = 4;
 
+/// Chart position's target-chart uniform's binding, in the context's group, where the real stain pipeline binds it too
+/// ([`crate::chart_position::UNIFORM_BINDING`]): [`crate::chart_position::UNIFORM_WORDS`] words, zero until
+/// [`Bound::projection`] is written. Don't reuse 1 to 4 for it: the harness's own bindings sit there, and a preset
+/// drawn through the harness would bind two resources at one slot.
+pub const PROJECTION_BINDING: u32 = 5;
+
 /// The words [`CHART_BINDING`] holds for the samples' classification `forbidden`, in sample order: bit `i mod 32` of
 /// word `i / 32` set where `forbidden[i]`; at least one word, as a storage binding holds.
 pub fn chart_words(forbidden: &[bool]) -> Vec<u32> {
@@ -699,6 +705,8 @@ pub struct Bound {
     pub groups: [wgpu::BindGroup; 3],
     /// The `SimState`, word, `ICDescriptor` and `RenderQuad` buffers, in [`buffers`]' order.
     pub stored: [wgpu::Buffer; 4],
+    /// Chart position's target-chart uniform at [`PROJECTION_BINDING`], zero until written.
+    pub projection: wgpu::Buffer,
 }
 
 impl Bound {
@@ -837,6 +845,11 @@ fn upload_tabled(
         buffer("quad", payload.quad, stored_usage),
     ];
     let decode_block = decode.map(|d| buffer("decode uniforms", d, uniform));
+    let projection = buffer(
+        "chart position projection",
+        &[0; crate::chart_position::UNIFORM_WORDS * 4],
+        uniform.union(wgpu::BufferUsages::COPY_DST),
+    );
     let table_block =
         table.map(|t| buffer("backwards table", &words(t), wgpu::BufferUsages::STORAGE));
     let read_only = wgpu::BufferBindingType::Storage { read_only: true };
@@ -864,6 +877,7 @@ fn upload_tabled(
                 entry(CONTEXT_BINDING, wgpu::BufferBindingType::Uniform),
                 entry(FRAME_BINDING, read_only),
                 entry(CHART_BINDING, read_only),
+                entry(PROJECTION_BINDING, wgpu::BufferBindingType::Uniform),
             ];
             if decode_block.is_some() {
                 entries.push(entry(DECODE_BINDING, wgpu::BufferBindingType::Uniform));
@@ -913,6 +927,10 @@ fn upload_tabled(
                     binding: CHART_BINDING,
                     resource: chart.as_entire_binding(),
                 },
+                wgpu::BindGroupEntry {
+                    binding: PROJECTION_BINDING,
+                    resource: projection.as_entire_binding(),
+                },
             ];
             if let Some(d) = &decode_block {
                 entries.push(wgpu::BindGroupEntry {
@@ -933,5 +951,6 @@ fn upload_tabled(
         layouts,
         groups,
         stored,
+        projection,
     }
 }

@@ -9,6 +9,7 @@ pub mod bodyplane;
 pub mod bringup;
 pub mod budget;
 pub mod change10;
+pub mod chart_position;
 pub mod chazy;
 pub mod compare;
 pub mod control;

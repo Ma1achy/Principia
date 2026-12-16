@@ -45,6 +45,7 @@ fn colour(body: &str) -> Needs {
 fn hand_list() -> BTreeMap<&'static str, &'static [&'static str]> {
     let mut m: BTreeMap<&'static str, &'static [&'static str]> = BTreeMap::new();
     for id in [
+        "colour/chart_position_result",
         "colour/margin",
         "colour/site_blend",
         // The combiners, constants and maths read only their inputs and uniforms: no sample, no pixel place.

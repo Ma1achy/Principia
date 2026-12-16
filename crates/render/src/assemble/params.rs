@@ -633,6 +633,9 @@ pub fn specialise(
     }
     let value = |name: &str| baked.iter().find(|u| u.name == name).map(|u| chosen(u));
     let say = |e: String| super::AssembleError::Occupant(e);
+    let text = &crate::chart_position::bake(text, &|name| {
+        value(name).and_then(|v| v.first().map(|&x| x as u32))
+    });
     // A line that a `//? when` says is not there, and the line itself.
     let mut kept = String::with_capacity(text.len());
     let mut hide = false;

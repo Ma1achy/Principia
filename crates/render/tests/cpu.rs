@@ -9,6 +9,7 @@
 #[allow(dead_code)]
 mod print_fixtures;
 
+mod chart_position;
 mod chart_words;
 mod chart_z_quad_local;
 mod custom_node_fallback;

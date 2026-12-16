@@ -412,15 +412,28 @@ impl CompiledStain {
         }))
     }
 
-    /// The bind group 2: the frame's block.
-    pub fn frame_group(&self, device: &wgpu::Device, frame: &wgpu::Buffer) -> wgpu::BindGroup {
+    /// The bind group 2: the frame's block, and the target chart's decode uniform `projection` where the stain reads
+    /// Chart position's projection ([`crate::chart_position::binds`]).
+    pub fn frame_group(
+        &self,
+        device: &wgpu::Device,
+        frame: &wgpu::Buffer,
+        projection: &wgpu::Buffer,
+    ) -> wgpu::BindGroup {
+        let mut entries = vec![wgpu::BindGroupEntry {
+            binding: 0,
+            resource: frame.as_entire_binding(),
+        }];
+        if crate::chart_position::binds(&self.source) {
+            entries.push(wgpu::BindGroupEntry {
+                binding: crate::chart_position::UNIFORM_BINDING,
+                resource: projection.as_entire_binding(),
+            });
+        }
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("stain frame"),
             layout: &self.layouts[2],
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: frame.as_entire_binding(),
-            }],
+            entries: &entries,
         })
     }
 }
@@ -518,6 +531,11 @@ fn objects(
     if reads_ic {
         group1.push(buffer_entry(ic_binding(), read_only));
     }
+    // The target chart's decode uniform beside the frame's block, where the stain reads Chart position's projection.
+    let mut frame_entries = vec![uniform_entry(0)];
+    if crate::chart_position::binds(source) {
+        frame_entries.push(uniform_entry(crate::chart_position::UNIFORM_BINDING));
+    }
     let layout = |label: &str, entries: &[wgpu::BindGroupLayoutEntry]| {
         device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some(label),
@@ -527,7 +545,7 @@ fn objects(
     let layouts = [
         layout("stain uniforms", &group0),
         layout("stain sim buffers", &group1),
-        layout("stain frame", &[uniform_entry(0)]),
+        layout("stain frame", &frame_entries),
     ];
     let refs: Vec<Option<&wgpu::BindGroupLayout>> = layouts.iter().map(Some).collect();
     let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {

@@ -876,8 +876,8 @@ negative_control!(
 
 fn check_no_new_words(extra: Option<&str>) {
     // Pass criterion: no shipped source declares a richer type or a `@port`, so the pinned code is untouched; but
-    // `source/field`, whose one uniform is a `field`, and the three field ramps, whose uniforms are a `field`, a
-    // gradient and plain numbers.
+    // `source/field`, whose one uniform is a `field`; the three field ramps, whose uniforms are a `field`, a gradient
+    // and plain numbers; and the Chazy colours and Chart position's result, each with one `@port` and plain numbers.
     let mut sources: Vec<(String, String)> = render::registry::registry()
         .unwrap_or_else(|e| panic!("{e}"))
         .into_iter()
@@ -897,7 +897,7 @@ fn check_no_new_words(extra: Option<&str>) {
             );
             continue;
         }
-        if id.starts_with("colour/chazy_") {
+        if id.starts_with("colour/chazy_") || id == "colour/chart_position_result" {
             assert!(
                 d.described.ports.len() == 1
                     && d.uniforms.iter().all(|u| !matches!(

@@ -1650,6 +1650,21 @@ pub fn render_fragment(
     .map(|(rendered, _)| rendered)
 }
 
+/// The target chart a scene's Chart position projects onto: the latent chart through the origin on the first two axes,
+/// each at `κ` ([`render::chart_position::LATENT_HOME_HALF`]), the view's latent chart at its home.
+fn latent_home() -> [u32; render::chart_position::UNIFORM_WORDS] {
+    let axis = |k: usize| {
+        let mut e = [0.0f32; 8];
+        e[k] = render::chart_position::LATENT_HOME_HALF as f32;
+        e
+    };
+    engine::contract::stain::chart_position::words(&kernel::chart::Latent {
+        z0: [0.0; 8],
+        q1: axis(0),
+        q2: axis(1),
+    })
+}
+
 /// Draws `fragment` over `set` with `context` through the render harness into an `Rgba32Float` target the size of
 /// `context`'s grid: group 0 the prelude's uniform block, with the canvas background `background`, and the nodes'
 /// blocks; groups 1 and 2 `render::bind::upload_with`'s, its four buffers made with `usage`; and, for a fragment with
@@ -1669,6 +1684,13 @@ fn draw(
     let module = bind::preset_module(&fragment.source);
     let bytes = set.bytes_at(tier.has_ftle);
     let bound = bind::upload_with(device, &bytes.payload(), context, usage);
+    if render::chart_position::binds(&fragment.source) {
+        queue.write_buffer(
+            &bound.projection,
+            0,
+            &render::chart_position::uniform_bytes(&latent_home()),
+        );
+    }
     use wgpu::util::DeviceExt;
     let buffer = |bytes: &[u8]| {
         device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
