@@ -36,6 +36,9 @@ use kernel::chart::Latent;
 
 const N: usize = 4;
 
+/// One sample's records as a row holds them: its outcome, `SimState` words and word.
+type Row = (Outcome, Vec<u32>, [u32; 4]);
+
 /// The start plane's sim key at horizon `t`: `z₀ = 0`, the first two latent axes.
 fn sim(t: f64) -> SimConfig {
     sim_on(Horizon::at(t))
@@ -105,7 +108,7 @@ validation::negative_control!(
 
 /// What each sample stores on row `k` of the column march of `key`'s horizon run: its outcome, `SimState` words and
 /// word.
-fn column_row(key: &SimConfig, k: u32) -> Vec<(Outcome, Vec<u32>, [u32; 4])> {
+fn column_row(key: &SimConfig, k: u32) -> Vec<Row> {
     let marcher = Marcher::new(key, [N; 2], true).expect("the start plane's marcher");
     (0..marcher.len())
         .map(|i| {
@@ -121,7 +124,7 @@ fn column_row(key: &SimConfig, k: u32) -> Vec<(Outcome, Vec<u32>, [u32; 4])> {
 }
 
 /// The same per sample for a body of records.
-fn of_stored(stored: &Stored) -> Vec<(Outcome, Vec<u32>, [u32; 4])> {
+fn of_stored(stored: &Stored) -> Vec<Row> {
     stored
         .field
         .outcomes
@@ -176,10 +179,7 @@ fn quarter() -> SimConfig {
 
 /// `rule` places the playhead on the quarter grid, and `rows(k)` is the column's row `k` the quad at landing `k` of
 /// that grid is checked against.
-fn check_quarter(
-    rule: &dyn Fn(&SimConfig, f64) -> Option<u32>,
-    rows: &dyn Fn(u32) -> Vec<(Outcome, Vec<u32>, [u32; 4])>,
-) {
+fn check_quarter(rule: &dyn Fn(&SimConfig, f64) -> Option<u32>, rows: &dyn Fn(u32) -> Vec<Row>) {
     let key = quarter();
     for (t, want) in [
         (0.124, Some(0)),
