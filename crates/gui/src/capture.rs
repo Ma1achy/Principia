@@ -912,12 +912,17 @@ pub fn shoot_real(
             let _ = headless.frame(&mut app, events);
         }
         if let Step::Scrubbing(_) = step {
-            // Shot mid-scrub: the frames run until Time reads the re-integration's progress, and no further.
-            for _ in 0..SCRUBBING_FRAMES {
-                if app.side().refining().is_some() {
-                    break;
+            // Shot mid-scrub: the frames run until Time reads the re-integration's progress, and no further. A scrub
+            // that never shows one has nothing for this shot to show: refused, not shot.
+            let mut frames_run = 0;
+            while app.side().refining().is_none() {
+                if frames_run == SCRUBBING_FRAMES {
+                    return Err(format!(
+                        "capture: `{step:?}` read no progress in {SCRUBBING_FRAMES} frames; nothing was written"
+                    ));
                 }
                 let _ = headless.frame(&mut app, Vec::new());
+                frames_run += 1;
             }
         } else {
             settle_field(&mut app, &mut headless)?;
