@@ -49,6 +49,11 @@ pub struct LinesState {
     pub landmarks: bool,
     /// The free-fall plane's equator `η = 0`, shown or hidden; it draws on that chart only.
     pub equator: bool,
+    /// The acute-angle Burrau charts' symmetry filter ([`crate::explore::symmetry_overlay`]): each leg-swap pair drawn
+    /// once. Off by default, so the chart opens with both labellings.
+    pub leg_swap: bool,
+    /// The filter's last mask.
+    pub leg_swap_mask: crate::explore::symmetry_overlay::Cache,
     /// The saved points of interest: their stars and similar-systems contours join the lines.
     pub points: crate::explore::points::PointsState,
     cache: RefCell<Option<Cached>>,
@@ -83,6 +88,8 @@ pub enum Act {
     Landmarks,
     /// Show or hide the free-fall plane's equator.
     Equator,
+    /// Turn the acute-angle Burrau charts' symmetry filter on or off.
+    LegSwap,
 }
 
 /// The contour sets a new view has: the energy of the starting state, labelled, and the starting closest-pair distance, dashed (the mock-up's second set is the triangle area, which the records do not hold).
@@ -198,6 +205,8 @@ impl Default for LinesState {
             axes: Axes::preset(Preset::Screen),
             landmarks: true,
             equator: true,
+            leg_swap: false,
+            leg_swap_mask: Default::default(),
             points: crate::explore::points::PointsState::default(),
             cache: RefCell::new(None),
         }
@@ -228,6 +237,7 @@ impl LinesState {
             Act::Axes(p) => self.set_axes(*p),
             Act::Landmarks => self.landmarks = !self.landmarks,
             Act::Equator => self.equator = !self.equator,
+            Act::LegSwap => self.leg_swap = !self.leg_swap,
         }
     }
 

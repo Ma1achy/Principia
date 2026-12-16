@@ -490,15 +490,12 @@ negative_control!(
     burrau_acute_evidence,
     "a measurement file holding another θ_max must fail",
     expected = "`theta_max` holds 1e0, measured",
-    check_measurement(
-        "theta_max = 1e0\n",
-        &[("theta_max", 0.7853981256484985, "")]
-    )
+    check_measurement("theta_max = 1e0\n", &[("theta_max", 1.539052963256836, "")])
 );
 
 /// The calibration proposals are registered as proposals and the evidence supports them.
 mod calibrations {
-    use std::f64::consts::FRAC_PI_4;
+    use std::f64::consts::FRAC_PI_2;
     use std::path::PathBuf;
 
     use ledger::constants::{Citation, ConstantBuilder, Value};
@@ -574,8 +571,8 @@ mod calibrations {
         let (lo, hi) = (BURRAU_THETA_MIN.number(), BURRAU_THETA_MAX.number());
         for (l, h, w) in [(lo, hi, "f64"), (lo as f32 as f64, hi as f32 as f64, "f32")] {
             assert!(
-                l > 0.0 && l < h && h <= FRAC_PI_4,
-                "the θ range at {w} is not inside (0, π/4]: [{l}, {h}]"
+                l > 0.0 && l < h && h < FRAC_PI_2,
+                "the θ range at {w} is not inside (0, π/2): [{l}, {h}]"
             );
         }
         let (k, f) = (
@@ -684,8 +681,8 @@ mod calibrations {
             v_escape(hi),
             "the E = 0 row at θ_max",
         );
-        // The stated rationale: θ_min is the Euclid plane's ν_max's acute angle (to f32), θ_max the fold's end (to f32,
-        // from below).
+        // The stated rationale: θ_min is the Euclid plane's ν_max's acute angle (to f32), θ_max its leg swap π/2 − θ_min
+        // (to f32), so the range is symmetric about π/4 and holds both labellings of every triangle in it.
         let nu_max = EUCLID_NU_MAX.number();
         let theta_euclid = ((1.0 - nu_max * nu_max) / (2.0 * nu_max)).atan();
         assert!(
@@ -693,27 +690,36 @@ mod calibrations {
             "θ_min {lo} is not the acute angle of ν_max = {nu_max}, {theta_euclid}"
         );
         assert!(
-            hi <= FRAC_PI_4 && FRAC_PI_4 - hi <= f32::EPSILON as f64,
-            "θ_max {hi} is not the fold's end π/4"
+            (lo + hi - FRAC_PI_2).abs() <= f32::EPSILON as f64 * hi,
+            "θ_max {hi} is not π/2 − θ_min"
         );
+        // The leg swap's ends are one triangle: the same lightest mass and the same |U|.
+        close(
+            light(hi),
+            light(lo),
+            "the lightest mass at θ_max against θ_min",
+        );
+        close(u_of(hi), u_of(lo), "|U| at θ_max against θ_min");
         // K below |U| at every θ of the range: every Φ_θ,L_z system bound; E extremes K − |U|.
         let k = BURRAU_THETA_LZ_K.number();
-        let us: Vec<f64> = (0..=4096)
+        let umin = (0..=4096)
             .map(|i| u_of(lo + (hi - lo) * i as f64 / 4096.0))
-            .collect();
-        let (umin, umax) = us
-            .iter()
-            .fold((f64::INFINITY, 0.0f64), |(a, b), &x| (a.min(x), b.max(x)));
+            .fold(f64::INFINITY, f64::min);
         assert!(
             k < umin,
             "K = {k} is not below |U| = {umin} somewhere on the range"
         );
+        // The measured extremes are over the 256 columns `u = i/255`: |U|'s least, at π/4, falls between two of them,
+        // so they are recomputed there, not on the fine sweep.
+        let (cmin, cmax) = (0..256)
+            .map(|i| u_of(lo + (hi - lo) * i as f64 / 255.0))
+            .fold((f64::INFINITY, 0.0f64), |(a, b), x| (a.min(x), b.max(x)));
         close(
             held(text, "e_max_theta_lz"),
-            k - umin,
+            k - cmin,
             "Φ_θ,L_z's largest E",
         );
-        close(held(text, "e_min_theta_lz"), k - umax, "Φ_θ,L_z's least E");
+        close(held(text, "e_min_theta_lz"), k - cmax, "Φ_θ,L_z's least E");
         close(
             held(text, "two_k_over_u_theta_min"),
             2.0 * k / u_of(lo),
@@ -877,7 +883,7 @@ mod calibrations {
     expected = "bound/unbound state",
     check_theta_k_render(
         &read_png("theta_k_fields.png"),
-        [BURRAU_THETA_MIN.number(), FRAC_PI_4 / 2.0]
+        [BURRAU_THETA_MIN.number(), std::f64::consts::FRAC_PI_8]
     )
 );
 }
@@ -886,7 +892,7 @@ mod calibrations {
 mod mass_floors {
     use kernel::chart::burrau::{acute_angle, embed};
     use render::presets::agreement;
-    use std::f64::consts::{FRAC_PI_4, SQRT_2};
+    use std::f64::consts::{FRAC_PI_2, FRAC_PI_4, SQRT_2};
     use validation::negative_control;
 
     /// §6's least mass at the Euclid plane's default range and the acute-angle axis's proposed `θ_min`.
@@ -953,10 +959,11 @@ mod mass_floors {
             "ν(π/4) is not √2 − 1"
         );
         let (mut least, mut last) = (f64::INFINITY, f64::INFINITY);
+        let theta_max = FRAC_PI_2 - theta_min;
         for i in 0..=N {
-            let nu = nu_of_theta(theta_min + (FRAC_PI_4 - theta_min) * i as f64 / N as f64);
+            let nu = nu_of_theta(theta_min + (theta_max - theta_min) * i as f64 / N as f64);
             assert!(
-                nu < last && (SQRT_2 - 1.0 - 1e-15..1.0).contains(&nu),
+                nu < last && nu > 0.0 && nu < 1.0,
                 "ν(θ) = {nu}, after {last}"
             );
             last = nu;

@@ -228,6 +228,44 @@ impl SliceChart for MassSimplex<f32> {
     }
 }
 
+impl SliceChart for kernel::chart::BurrauThetaK<f32> {
+    type Variant = kernel::stage::decode::BurrauThetaKDefaults;
+    const NAME: &'static str = "burrau-theta-k";
+
+    fn id(&self) -> ChartId {
+        ChartId::BurrauThetaK {
+            theta_range: self.theta_range.map(f64::from),
+            k_max: f64::from(self.k_max),
+            gamma_k: f64::from(self.gamma_k),
+        }
+    }
+}
+
+impl SliceChart for kernel::chart::BurrauThetaLz<f32> {
+    type Variant = kernel::stage::decode::BurrauThetaLzDefaults;
+    const NAME: &'static str = "burrau-theta-lz";
+
+    fn id(&self) -> ChartId {
+        ChartId::BurrauThetaLz {
+            theta_range: self.theta_range.map(f64::from),
+            k: f64::from(self.k),
+            lz_fraction: f64::from(self.lz_fraction),
+        }
+    }
+}
+
+impl SliceChart for kernel::chart::BurrauThetaDeltaM<f32> {
+    type Variant = kernel::stage::decode::BurrauThetaDeltaMDefaults;
+    const NAME: &'static str = "burrau-theta-delta-m";
+
+    fn id(&self) -> ChartId {
+        ChartId::BurrauThetaDeltaM {
+            theta_range: self.theta_range.map(f64::from),
+            m_target: self.m_target.map(f64::from),
+        }
+    }
+}
+
 impl SliceChart for kernel::chart::JacobiAc<f32> {
     type Variant = kernel::stage::decode::JacobiAcDefaults;
     const NAME: &'static str = "jacobi-ac";

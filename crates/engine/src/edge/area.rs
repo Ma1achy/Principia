@@ -37,11 +37,11 @@ pub fn count(r: &Resolved, shown_inside: bool, valid: bool) -> Area {
 /// Which layer 2 reads a state: a lookup or a lock, or a pixel the chart draws past an edge.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Layer2 {
-    /// Binds as written: `θ ∈ (0, π/4]` and `ν ∈ (0, 1)`.
+    /// Binds as written: `θ ∈ (0, π/2)` and `ν ∈ (0, 1)`.
     Lookup,
     /// A drawn extension: only the constraints that make the state a system (each mass positive and finite). The
     /// chart's own range is the primary range's, which the edge's kind extends past; don't apply the lookup's range
-    /// here, or every affine pixel past `θ = π/4` or `θ = 0` reads as forbidden.
+    /// here, or every affine pixel past `θ_max` or `θ_min` reads as forbidden.
     Drawn,
 }
 
@@ -54,7 +54,7 @@ pub fn delta_m_valid(chart: &BurrauThetaDeltaM<f64>, u: f64, v: f64, layer: Laye
         Layer2::Drawn => theta.is_finite() && masses,
         Layer2::Lookup => {
             let nu = nu_of(theta);
-            masses && theta > 0.0 && theta <= core::f64::consts::FRAC_PI_4 && nu > 0.0 && nu < 1.0
+            masses && theta > 0.0 && theta <= core::f64::consts::FRAC_PI_2 && nu > 0.0 && nu < 1.0
         }
     }
 }

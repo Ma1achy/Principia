@@ -3,13 +3,16 @@
 //! strip `Φ_strip,δm` ([`BurrauThetaDeltaM`]). Each is an ordinary chart map into the shared decoder, through the
 //! `ν` axis's blocks (`super::burrau`): no Burrau-specific integrator or renderer.
 //!
-//! **The acute-angle axis** ([`nu_of`], [`theta_of`]; §4.5). `θ ∈ (0, π/4]` is horizontal,
+//! **The acute-angle axis** ([`nu_of`], [`theta_of`]; §4.5). `θ ∈ (0, π/2)` is horizontal,
 //! `θ(u) = θ_min + (θ_max − θ_min)·u`, its range proposed in the constants register, and the system is
 //! the `ν` axis's embed at `ν(θ) = sec θ − tan θ`, evaluated as `cos θ/(1 + sin θ)`, the same function, which cancels
-//! nowhere on `(0, π/4]`. It inverts `θ(ν) = arctan((1 − ν²)/(2ν))` ([`super::burrau::acute_angle`]) there, onto
-//! `ν ∈ [√2 − 1, 1)`: the fold's end `θ = π/4` is the isosceles triangle, and the classical point `ν = 1/2` is
-//! `θ = arctan(3/4)`. `θ` folds out the leg swap (`θ` and `π/2 − θ` are the same triangle with the legs swapped), so
-//! each chart covers each shape once: [`SystemImage::Bijective`], the quotient "shape only" ([`ChartLabel`]).
+//! nowhere on `(0, π/2)`. It inverts `θ(ν) = atan2(1 − ν², 2ν)` ([`super::burrau::acute_angle`]) there, onto
+//! `ν ∈ (0, 1)`: `θ = π/4` is the isosceles triangle `ν = √2 − 1`, `θ → 0` is `a → 0` and `θ → π/2` is `b → 0`, and the
+//! classical point `ν = 1/2` is `θ = arctan(3/4)`. `θ` and `π/2 − θ` are the same triangle with its legs swapped, which
+//! under the Burrau masses (`mᵢ` the opposite side) swaps bodies 1 and 2: two labelled systems. A range reaching both
+//! sides of `π/4` covers a shape twice ([`theta_image`]: [`SystemImage::DoubleCover`], the quotient "shape ×
+//! labelling", [`ChartLabel`]); the leg swap is the charts' declared symmetry for the display's symmetry filter
+//! (`engine::chart_authoring::symmetry`), which shows each pair once.
 //!
 //! **`Φ_θ,K`** ([`BurrauThetaK`]). `K(v) = K_max·v^γ_K`, the invariant warp's ([`super::invariant::kinetic`]; its
 //! `K_max` and `γ_K` the constants register's), and the momenta §2.2's construction at `(L_z = 0, K(v))`, under the
@@ -34,9 +37,9 @@
 //! [`Chart::requires_per_pixel_mass`] (inverse_encode_contract § "Chart-aware validation", the chart flags). Energy is the construction's on `Φ_θ,K` and `Φ_θ,L_z`, which forbid
 //! `η_E` (chart_reference §0.6); the δm strip is a rest start and allows it, as the Euclid plane does.
 //!
-//! **Validation** (chart_reference §5.1). Layer 2: `θ ∈ (0, π/4]` ([`Constraint::BurrauTheta`]), whose failure is
-//! rejected: past `θ = 0` a mass is zero or negative, and past `π/4` the system is the other leg ordering, outside the
-//! fold, so neither clamping nor projecting keeps the IC the one intended. Then each chart's vertical constraint:
+//! **Validation** (chart_reference §5.1). Layer 2: `θ ∈ (0, π/2)` ([`Constraint::BurrauTheta`]), whose failure is
+//! rejected: past `θ = 0` the mass `m₂ ∝ a` and past `π/2` the mass `m₁ ∝ b` is zero or negative, so neither clamping nor
+//! projecting keeps the IC the one intended. Then each chart's vertical constraint:
 //! `Φ_θ,K`'s `K ≥ 0`, `v < 0` projected to `v = 0`, the rest start ([`Constraint::KNonNegative`]); `Φ_θ,L_z`'s
 //! `K ≥ L_z²/2I`, an infeasible `v` projected to the nearest feasible one at the same `θ` and `K`
 //! ([`Constraint::KAboveLzBound`]); the δm strip's `mᵢ > 0` on the blended masses, whose failure, a zero or negative
@@ -75,7 +78,7 @@ pub fn nu_of<R: Float + Real>(theta: R) -> R {
     Real::cosine(theta) / (R::one() + Real::sine(theta))
 }
 
-/// `θ(ν) = arctan((1 − ν²)/(2ν))`, the inverse of [`nu_of`] on `(0, π/4]` (§4.3; [`burrau::acute_angle`]).
+/// `θ(ν) = atan2(1 − ν², 2ν)`, the inverse of [`nu_of`] on `(0, π/2)` (§4.3; [`burrau::acute_angle`]).
 #[inline]
 pub fn theta_of<R: Float + Real>(nu: R) -> R {
     burrau::acute_angle(nu)
@@ -88,10 +91,24 @@ fn theta_at<F: Float + From<P>, P: Copy>(theta_range: [P; 2], u: F) -> F {
     lerp(wide(theta_range[0]), wide(theta_range[1]), u)
 }
 
-/// Layer 2's `θ ∈ (0, π/4]`.
+/// Layer 2's `θ ∈ (0, π/2)`, tested as `θ ≤ π/2` narrowed: f64's `π/2` lies below `π/2`, a real system with `b > 0`;
+/// f32's lies above, where `ν < 0`, and layer 3 refuses its negative mass.
 #[inline]
-pub(super) fn in_fold<F: Float>(theta: F) -> bool {
-    theta > F::zero() && theta <= narrow(core::f64::consts::FRAC_PI_4)
+pub(super) fn in_range<F: Float>(theta: F) -> bool {
+    theta > F::zero() && theta <= narrow(core::f64::consts::FRAC_PI_2)
+}
+
+/// The `system_image` of an acute-angle chart on `[θ_min, θ_max]`: [`SystemImage::DoubleCover`] where
+/// `θ_min < π/4 < θ_max`, the range reaching both leg orderings, else [`SystemImage::Bijective`] (as
+/// [`burrau::nu_image`] on the `ν` axis).
+#[inline]
+pub fn theta_image(theta_range: [f64; 2]) -> SystemImage {
+    let fixed = core::f64::consts::FRAC_PI_4;
+    if theta_range[0] < fixed && fixed < theta_range[1] {
+        SystemImage::DoubleCover
+    } else {
+        SystemImage::Bijective
+    }
 }
 
 /// The axis metadata of `θ`: it writes the configuration and the masses, through `ν`.
@@ -120,10 +137,13 @@ fn vertical_axis(momentum: bool) -> AxisMeta {
     }
 }
 
-/// The acute-angle charts' label: `name`, bijective, "shape only" (the module's note).
+/// The acute-angle charts' label: `name`, [`theta_image`] of the range, and its quotient.
 #[inline]
-fn fold_label(name: &str) -> ChartLabel<'_> {
-    burrau::label(name, SystemImage::Bijective)
+fn theta_label<P: Copy>(name: &str, theta_range: [P; 2]) -> ChartLabel<'_>
+where
+    f64: From<P>,
+{
+    burrau::label(name, theta_image(theta_range.map(f64::from)))
 }
 
 /// Layer 3 on the decode `d`, at f64 or at a view's own precision (the module's note): the decoded masses positive, then [`sanity`].
@@ -136,14 +156,14 @@ pub fn decoded_sanity<R: LinkReal + PayloadReal>(d: &Decoded<R>) -> Option<Const
 }
 
 /// `validate`'s first steps on every acute-angle chart: `Some` of the result where `u` or `v` is not finite (naming
-/// `vertical`, the vertical axis' constraint, where only `v` is not), or where `θ(u)` is outside the fold.
+/// `vertical`, the vertical axis' constraint, where only `v` is not), or where `θ(u)` is outside `(0, π/2)`.
 fn reject_early(theta: f64, u: f64, v: f64, vertical: Constraint) -> Option<ValidationResult> {
     if !(u.is_finite() && v.is_finite()) {
         return Some(ValidationResult::Reject {
             failed: select(u.is_finite(), vertical, Constraint::BurrauTheta),
         });
     }
-    (!in_fold(theta)).then_some(ValidationResult::Reject {
+    (!in_range(theta)).then_some(ValidationResult::Reject {
         failed: Constraint::BurrauTheta,
     })
 }
@@ -154,7 +174,7 @@ fn reject_early(theta: f64, u: f64, v: f64, vertical: Constraint) -> Option<Vali
 /// `L_z = 0`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BurrauThetaK<P> {
-    /// `[θ_min, θ_max]`, inside `(0, π/4]`.
+    /// `[θ_min, θ_max]`, inside `(0, π/2)`.
     pub theta_range: [P; 2],
     /// `K_max > 0`, the kinetic energy at `v = 1`.
     pub k_max: P,
@@ -200,10 +220,13 @@ impl<P: Copy> BurrauThetaK<P> {
         [theta_axis(), vertical_axis(true)]
     }
 
-    /// The chart's `system_image`: bijective, each shape once (the module's note).
+    /// The chart's `system_image`, [`theta_image`] of its range.
     #[inline]
-    pub fn system_image(&self) -> SystemImage {
-        SystemImage::Bijective
+    pub fn system_image(&self) -> SystemImage
+    where
+        f64: From<P>,
+    {
+        theta_image(self.theta_range.map(f64::from))
     }
 }
 
@@ -211,10 +234,10 @@ impl<P: Copy> BurrauThetaK<P>
 where
     f64: From<P>,
 {
-    /// The chart's label: its name, bijective, "shape only".
+    /// The chart's label: its name, [`theta_image`] of its range, and its quotient.
     #[inline]
     pub fn label(&self) -> ChartLabel<'_> {
-        fold_label(self.name())
+        theta_label(self.name(), self.theta_range)
     }
 }
 
@@ -280,7 +303,7 @@ where
         decode_theta_k(self, u, v).0
     }
 
-    /// Layer 2's `θ ∈ (0, π/4]` and `K ≥ 0`, then layer 3 on the f64 decode (the module's note).
+    /// Layer 2's `θ ∈ (0, π/2)` and `K ≥ 0`, then layer 3 on the f64 decode (the module's note).
     fn validate(&self, u: f64, v: f64) -> ValidationResult {
         refuse(u, v, self.check_axes(u, v), |a, b| {
             decoded_sanity(&decode_theta_k(self, a, b).0)
@@ -334,7 +357,7 @@ where
 /// `Φ_θ,L_z` (chart_reference §4.5): `θ(u)` on `theta_range`, `K` fixed, `L_z(v) = (2v − 1)·λ_L·L_max(K)`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BurrauThetaLz<P> {
-    /// `[θ_min, θ_max]`, inside `(0, π/4]`.
+    /// `[θ_min, θ_max]`, inside `(0, π/2)`.
     pub theta_range: [P; 2],
     /// The fixed kinetic energy `K > 0`.
     pub k: P,
@@ -403,10 +426,13 @@ impl<P: Copy> BurrauThetaLz<P> {
         [theta_axis(), vertical_axis(true)]
     }
 
-    /// The chart's `system_image`: bijective, each shape once (the module's note).
+    /// The chart's `system_image`, [`theta_image`] of its range.
     #[inline]
-    pub fn system_image(&self) -> SystemImage {
-        SystemImage::Bijective
+    pub fn system_image(&self) -> SystemImage
+    where
+        f64: From<P>,
+    {
+        theta_image(self.theta_range.map(f64::from))
     }
 }
 
@@ -414,10 +440,10 @@ impl<P: WarpReal> BurrauThetaLz<P>
 where
     f64: From<P>,
 {
-    /// The chart's label: its name, bijective, "shape only".
+    /// The chart's label: its name, [`theta_image`] of its range, and its quotient.
     #[inline]
     pub fn label(&self) -> ChartLabel<'_> {
-        fold_label(self.name())
+        theta_label(self.name(), self.theta_range)
     }
 
     /// Whether `L_z(v)` is infeasible at the fixed `K`, by the construction's exact test, at f64.
@@ -512,7 +538,7 @@ where
         decode_theta_lz(self, u, v).0
     }
 
-    /// Layer 2's `θ ∈ (0, π/4]` and `K ≥ L_z²/2I`, then layer 3 on the f64 decode (the module's note).
+    /// Layer 2's `θ ∈ (0, π/2)` and `K ≥ L_z²/2I`, then layer 3 on the f64 decode (the module's note).
     fn validate(&self, u: f64, v: f64) -> ValidationResult {
         if let Some(r) = reject_early(self.theta(u), u, v, Constraint::KAboveLzBound) {
             return r;
@@ -587,7 +613,7 @@ where
 /// `(1 − v)·m_Burrau(ν(θ(u))) + v·m_target`, at rest.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BurrauThetaDeltaM<P> {
-    /// `[θ_min, θ_max]`, inside `(0, π/4]`.
+    /// `[θ_min, θ_max]`, inside `(0, π/2)`.
     pub theta_range: [P; 2],
     /// `m_target`, the masses at `v = 1`, summing to 1; equal masses by default ([`BurrauThetaDeltaM::equal_masses`]).
     pub m_target: [P; 3],
@@ -653,10 +679,13 @@ impl<P: Copy> BurrauThetaDeltaM<P> {
         [theta_axis(), vertical_axis(false)]
     }
 
-    /// The chart's `system_image`: bijective, each shape once (the module's note).
+    /// The chart's `system_image`, [`theta_image`] of its range.
     #[inline]
-    pub fn system_image(&self) -> SystemImage {
-        SystemImage::Bijective
+    pub fn system_image(&self) -> SystemImage
+    where
+        f64: From<P>,
+    {
+        theta_image(self.theta_range.map(f64::from))
     }
 }
 
@@ -664,10 +693,10 @@ impl<P: Copy> BurrauThetaDeltaM<P>
 where
     f64: From<P>,
 {
-    /// The chart's label: its name, bijective, "shape only".
+    /// The chart's label: its name, [`theta_image`] of its range, and its quotient.
     #[inline]
     pub fn label(&self) -> ChartLabel<'_> {
-        fold_label(self.name())
+        theta_label(self.name(), self.theta_range)
     }
 }
 
@@ -768,7 +797,7 @@ where
         decode_delta_m(self, u, v)
     }
 
-    /// Layer 2's `θ ∈ (0, π/4]` and the blended masses' `mᵢ > 0`, then layer 3 on the f64 decode (the module's note).
+    /// Layer 2's `θ ∈ (0, π/2)` and the blended masses' `mᵢ > 0`, then layer 3 on the f64 decode (the module's note).
     fn validate(&self, u: f64, v: f64) -> ValidationResult {
         if let Some(r) = reject_early(self.theta(u), u, v, Constraint::MassPositive) {
             return r;

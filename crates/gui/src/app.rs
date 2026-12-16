@@ -2342,6 +2342,16 @@ impl<S: EngineSide> App<S> {
                     pixels_per_point: ctx.pixels_per_point(),
                 },
             );
+            // Under the lines: a blank cell is the figure's, and the lines over it still read.
+            if self.lines.leg_swap {
+                explore::symmetry_overlay::paint(
+                    &self.lines.leg_swap_mask,
+                    &painter,
+                    &self.snapshot.sim,
+                    clip,
+                    drawn.span,
+                );
+            }
             explore::lines::paint_figure(
                 &self.lines,
                 &painter,

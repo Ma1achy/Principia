@@ -157,6 +157,8 @@ pub fn plane_point(chart: &Held, ic: &Ic<f64>) -> Option<[f64; 2]> {
         Held::SuvakovPlane(c) => project::<Defaults, f64, _>(c, &e, 0.0),
         Held::InvariantLe(c) => project::<Defaults, f64, _>(c, &e, 0.0),
         Held::MassSimplex(c) => project::<Defaults, f64, _>(c, &e, 0.0),
+        // The acute-angle Burrau charts place no state: the trace refuses them before any is placed.
+        Held::BurrauThetaK(_) | Held::BurrauThetaLz(_) | Held::BurrauThetaDeltaM(_) => return None,
     };
     projected.placed.then_some(projected.point)
 }

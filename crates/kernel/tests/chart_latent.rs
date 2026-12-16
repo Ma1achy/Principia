@@ -702,16 +702,17 @@ mod chart_lowering_rows {
         assert_eq!(c.system_image(), image, "the θ × K strip's system_image");
     }
 
+    /// The default range reaches both sides of `π/4`, both leg orderings: a double cover.
     #[test]
     fn chart_lowering_rows_theta_k() {
-        check_theta_k(SystemImage::Bijective);
+        check_theta_k(SystemImage::DoubleCover);
     }
 
     negative_control!(
         chart_lowering_rows_theta_k,
-        "the strip read as a double cover",
+        "the strip read as bijective, the fold left in",
         expected = "the θ × K strip's system_image",
-        check_theta_k(SystemImage::DoubleCover)
+        check_theta_k(SystemImage::Bijective)
     );
 
     /// The lattice's per-cell dispatch visits `cells`, which must be the lowest-terms fractions below 1, each once.

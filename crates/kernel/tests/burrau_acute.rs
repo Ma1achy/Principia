@@ -1,21 +1,25 @@
 //! The acute-angle Burrau charts and the strips (`kernel::chart::burrau_acute`; chart_reference §4.5, §5.1), each
 //! decode check at the f64 and the f32 instantiation natively:
-//! - `burrau_theta_*`: `ν(θ) = sec θ − tan θ` inverts `θ(ν)` on `(0, π/4]`; `Φ_θ,K`'s momenta are §2's construction at
+//! - `burrau_theta_*`: `ν(θ) = sec θ − tan θ` inverts `θ(ν)` on `(0, π/2)`; `Φ_θ,K`'s momenta are §2's construction at
 //!   `L_z = 0`, `K(v)`; `Φ_θ,L_z` holds `K` fixed and sweeps `L_z` over `[−λ_L·√(2K), λ_L·√(2K)]`, feasible at its
-//!   edges; the register's proposed defaults lie inside the fold; validation, the flags, names and axes.
+//!   edges; the register's proposed defaults lie inside `(0, π/2)`, symmetric about `π/4`; validation, the flags, names
+//!   and axes.
 //! - `burrau_delta_m_strip_*`: the `v = 0` row's masses are the Burrau masses and the `v = 1` row's `m_target`, the
 //!   default target equal masses; the triangle is the Burrau one under the blended masses, at rest; validation.
-//! - `burrau_quotients_*`: the full-range Euclid chart is `DoubleCover` and the acute-angle charts bijective, their
-//!   values differ and are shown in the chart labels, and the shape-fraction guard refuses the full-range chart.
+//! - `burrau_quotients_*`: the full-range Euclid chart and the full-range acute-angle charts are `DoubleCover`, a folded
+//!   acute-angle chart bijective, their values differ and are shown in the chart labels, and the shape-fraction guard
+//!   refuses the full-range charts.
+//! - `burrau_acute_full_range`: each chart decodes `θ` and `π/2 − θ` to the same triangle with its legs swapped, both
+//!   valid: the twin is the leg-swap image, bodies 1 and 2 exchanged and mirrored, up to the rotation signed `C` removes.
 //!
 //! **Domain** (pitfalls §10): the decode alone, its inputs held fixed; no trajectory.
 
-use std::f64::consts::FRAC_PI_4;
+use std::f64::consts::{FRAC_PI_2, FRAC_PI_4};
 
 use crate::decode_support::*;
 use kernel::chart::burrau::{acute_angle, decode_plane, embed, isosceles_nu, nu_image};
 use kernel::chart::burrau_acute::{
-    decode_delta_m, decode_theta_k, decode_theta_lz, jacobi, nu_of, theta_of,
+    decode_delta_m, decode_theta_k, decode_theta_lz, jacobi, nu_of, theta_image, theta_of,
 };
 use kernel::chart::invariant::{l_max, WarpReal};
 use kernel::chart::{
@@ -129,12 +133,14 @@ const EDGES: [f64; 6] = [0.0, 1.0, 0.5, 0.25, 0.75, 0.999];
 /// The `ν(θ)` under check.
 type NuOf = fn(f64) -> f64;
 
-/// `ν(θ)` inverts `θ(ν)` on `(0, π/4]`: `θ(ν(θ)) = θ` within 8 eps absolute, at f64 and f32, from `θ = 10⁻⁶` to the
-/// fold's end; `ν(θ(ν)) = ν` on `[√2 − 1, 1)` likewise; `ν(θ)` is `sec θ − tan θ` within 8 eps, `ν(π/4) = √2 − 1` and
-/// `ν(arctan(3/4)) = 1/2`, the classical point; and `ν` falls from 1 to `√2 − 1` across the fold.
+/// `ν(θ)` inverts `θ(ν)` on `(0, π/2)`: `θ(ν(θ)) = θ` within 8 eps absolute, at f64 and f32, from `θ = 10⁻⁶` to
+/// `π/2 − 10⁻⁶`; `ν(θ(ν)) = ν` on `(0, 1)` likewise; `ν(θ)` is `sec θ − tan θ` within 8 eps, `ν(π/4) = √2 − 1`,
+/// `ν(arctan(3/4)) = 1/2`, the classical point, and `ν(arctan(4/3)) = 1/3`, its leg-swapped twin; the leg swap
+/// `ν(π/2 − θ) = (1 − ν(θ))/(1 + ν(θ))` within 8 eps; and `ν` falls from 1 to 0 across the range.
 fn check_inverts(nu_f64: NuOf) {
-    let mut thetas: Vec<f64> = (0..=400).map(|i| FRAC_PI_4 * i as f64 / 400.0).collect();
+    let mut thetas: Vec<f64> = (0..=400).map(|i| FRAC_PI_2 * i as f64 / 400.0).collect();
     thetas[0] = 1e-6;
+    thetas[400] = FRAC_PI_2 - 1e-6;
     thetas.extend([BURRAU_THETA_MIN.number(), BURRAU_THETA_MAX.number(), 1e-3]);
     let mut last = 1.0;
     let mut sorted = thetas.clone();
@@ -142,8 +148,8 @@ fn check_inverts(nu_f64: NuOf) {
     for &theta in &sorted {
         let nu = nu_f64(theta);
         assert!(
-            nu < last && nu >= isosceles_nu() - 1e-15,
-            "ν({theta:e}) = {nu} is not in [√2 − 1, 1), falling"
+            nu < last && nu > 0.0,
+            "ν({theta:e}) = {nu} is not in (0, 1), falling"
         );
         last = nu;
         let back = acute_angle(nu);
@@ -151,10 +157,16 @@ fn check_inverts(nu_f64: NuOf) {
             (back - theta).abs() <= 8.0 * f64::EPSILON,
             "θ(ν(θ)) at θ = {theta:e}, f64: {back:e}"
         );
-        let direct = 1.0 / theta.cos() - theta.tan();
+        // `sec θ − tan θ` as `tan(π/4 − θ/2)`, the same function: computed directly it cancels as `θ → π/2`.
+        let direct = (FRAC_PI_4 - theta / 2.0).tan();
         assert!(
             (nu - direct).abs() <= 8.0 * f64::EPSILON,
             "ν(θ) = {nu} is not sec θ − tan θ = {direct} at θ = {theta:e}"
+        );
+        let twin = nu_f64(FRAC_PI_2 - theta);
+        assert!(
+            (twin - (1.0 - nu) / (1.0 + nu)).abs() <= 8.0 * f64::EPSILON,
+            "ν(π/2 − θ) = {twin} is not the leg swap of ν(θ) = {nu} at θ = {theta:e}"
         );
         let t32 = theta as f32;
         let back32 = theta_of(nu_of(t32));
@@ -163,8 +175,8 @@ fn check_inverts(nu_f64: NuOf) {
             "θ(ν(θ)) at θ = {theta:e}, f32: {back32:e}"
         );
     }
-    for i in 0..=400 {
-        let nu = isosceles_nu() + (1.0 - isosceles_nu()) * i as f64 / 401.0;
+    for i in 1..=400 {
+        let nu = i as f64 / 401.0;
         let back = nu_f64(theta_of(nu));
         assert!(
             (back - nu).abs() <= 8.0 * f64::EPSILON,
@@ -173,6 +185,7 @@ fn check_inverts(nu_f64: NuOf) {
     }
     assert!((nu_f64(FRAC_PI_4) - isosceles_nu()).abs() <= 2.0 * f64::EPSILON);
     assert!((nu_f64((0.75f64).atan()) - 0.5).abs() <= 2.0 * f64::EPSILON);
+    assert!((nu_f64((4.0f64 / 3.0).atan()) - 1.0 / 3.0).abs() <= 2.0 * f64::EPSILON);
 }
 
 #[test]
@@ -183,7 +196,7 @@ fn burrau_theta_nu_inverts() {
 negative_control!(
     burrau_theta_nu_inverts,
     "sec θ + tan θ in place of sec θ − tan θ must fail the check",
-    expected = "is not in [√2 − 1, 1)",
+    expected = "is not in (0, 1)",
     check_inverts(|t| 1.0 / t.cos() + t.tan())
 );
 
@@ -377,9 +390,10 @@ negative_control!(
     )
 );
 
-/// The register's proposed defaults: `θ_min` is `θ(31/32)` (the Euclid plane's `ν_max`) rounded to f32, `θ_max` the
-/// largest f32 at most `π/4`, both f32-exact and inside `(0, π/4]` at f32 and f64; `K > 0` and `λ_L ∈ (0, 1]`; and on
-/// a 65 × 65 grid with its edges, every `Φ_θ,L_z` pixel is feasible at both precisions, `L_z(v)² ≤ 2K` exactly.
+/// The register's proposed defaults: `θ_min` is `θ(31/32)` (the Euclid plane's `ν_max`) rounded to f32, `θ_max` the f32
+/// nearest `π/2 − θ_min`, both f32-exact and inside `(0, π/2)` at f32 and f64, so the range is symmetric about `π/4` to
+/// within half an f32 ulp of `θ_max` and the leg swap maps it onto itself; `K > 0` and `λ_L ∈ (0, 1]`; and on a 65 × 65
+/// grid with its edges, every `Φ_θ,L_z` pixel is feasible at both precisions, `L_z(v)² ≤ 2K` exactly.
 fn check_defaults(theta: [f64; 2], k: f64, fraction: f64) {
     let [lo, hi] = theta;
     assert_eq!(
@@ -390,12 +404,14 @@ fn check_defaults(theta: [f64; 2], k: f64, fraction: f64) {
     assert_eq!(f64::from(lo as f32), lo, "θ_min is not f32-exact");
     assert_eq!(f64::from(hi as f32), hi, "θ_max is not f32-exact");
     assert!(
-        hi <= FRAC_PI_4 && hi as f32 <= std::f32::consts::FRAC_PI_4,
-        "θ_max past π/4"
+        hi < FRAC_PI_2 && (hi as f32) < std::f32::consts::FRAC_PI_2,
+        "θ_max not below π/2"
     );
+    let half_ulp = f64::from((hi as f32).next_up() - hi as f32) / 2.0;
     assert!(
-        f64::from((hi as f32).next_up()) > FRAC_PI_4,
-        "θ_max is not the largest f32 inside the fold"
+        (lo + hi - FRAC_PI_2).abs() <= half_ulp,
+        "θ_min + θ_max is not π/2: {:e}",
+        lo + hi - FRAC_PI_2
     );
     assert!(lo > 0.0 && lo < hi, "θ_min");
     assert!(k > 0.0 && fraction > 0.0 && fraction <= 1.0, "K or λ_L");
@@ -437,20 +453,20 @@ fn burrau_theta_default_range() {
 
 negative_control!(
     burrau_theta_default_range,
-    "θ_max = f32's nearest π/4, which lies above it, must fail the check",
-    expected = "θ_max past π/4",
+    "the fold left in, θ_max the largest f32 below π/4, must fail the check",
+    expected = "θ_min + θ_max is not π/2",
     check_defaults(
         [
             BURRAU_THETA_MIN.number(),
-            f64::from(std::f32::consts::FRAC_PI_4)
+            f64::from(std::f32::consts::FRAC_PI_4.next_down())
         ],
         BURRAU_THETA_LZ_K.number(),
         BURRAU_THETA_LZ_FRACTION.number(),
     )
 );
 
-/// Validation on the acute-angle charts: inside `[0,1]²` every point is `Valid`; `θ ∉ (0, π/4]` and a non-finite
-/// `u` are rejected (`BurrauTheta`), `θ = π/4` and a `θ` one float above 0 valid; `Φ_θ,K`'s `v < 0` is projected to
+/// Validation on the acute-angle charts: inside `[0,1]²` every point is `Valid`; `θ ∉ (0, π/2)` and a non-finite
+/// `u` are rejected (`BurrauTheta`), `θ = π/4`, `θ = 1` (past π/4), `10⁻⁸` and `π/2 − 10⁻⁸` valid; `Φ_θ,K`'s `v < 0` is projected to
 /// `v = 0` (`KNonNegative`), `v > 1` valid; `Φ_θ,L_z`'s infeasible `v` is projected to the band's edge
 /// (`KAboveLzBound`), the feasible band past `[0, 1]` at `λ_L < 1` valid; a non-finite `v` rejected naming the vertical
 /// axis' constraint; and a `θ` so small that `ν` rounds to 1, `a = 0`, rejected by layer 3 (`DecodedMassPositive`).
@@ -478,8 +494,8 @@ fn check_validate(k: &BurrauThetaK<f64>, lz: &BurrauThetaLz<f64>) {
         theta_range: [0.0, 1.0],
         ..*lz
     };
-    let above = FRAC_PI_4.next_up();
-    for theta in [0.0, -0.25, above, 1.0, 2.0] {
+    let above = FRAC_PI_2.next_up();
+    for theta in [0.0, -0.25, above, 2.0] {
         assert_eq!(
             wide_k.validate(theta, 0.5),
             reject(Constraint::BurrauTheta),
@@ -491,7 +507,7 @@ fn check_validate(k: &BurrauThetaK<f64>, lz: &BurrauThetaLz<f64>) {
             "Φ_θ,L_z at θ = {theta}"
         );
     }
-    for theta in [FRAC_PI_4, 1e-8] {
+    for theta in [FRAC_PI_4, 1.0, 1e-8, FRAC_PI_2 - 1e-8] {
         assert_eq!(
             wide_k.validate(theta, 0.5),
             ValidationResult::Valid,
@@ -629,11 +645,11 @@ fn burrau_theta_validate() {
 
 negative_control!(
     burrau_theta_validate,
-    "a θ range past the fold's end must fail the check",
+    "a θ range past π/2 must fail the check",
     expected = "Φ_θ,K at (1, 0)",
     check_validate(
         &BurrauThetaK {
-            theta_range: [0.1, 1.0],
+            theta_range: [0.1, 1.6],
             ..theta_k()
         },
         &theta_lz()
@@ -934,7 +950,7 @@ negative_control!(
 
 /// Validation on the δm strip: inside `[0,1]²` every point is `Valid`; past it the blend continues, valid while
 /// every mass is positive (`v = 2` toward equal masses) and rejected where one is zero or negative (`MassPositive`;
-/// `v = 4`, `v = −3`, and either side of the `v` where `m₀` reaches 0); `θ ∉ (0, π/4]` and a non-finite `u` rejected
+/// `v = 4`, `v = −3`, and either side of the `v` where `m₀` reaches 0); `θ ∉ (0, π/2)` and a non-finite `u` rejected
 /// (`BurrauTheta`), a non-finite `v` naming `MassPositive`; a `θ` so small that `ν` rounds to 1, at `v = 0`, rejected
 /// for its zero Burrau mass (`MassPositive`).
 fn check_delta_m_validate(c: &BurrauThetaDeltaM<f64>) {
@@ -971,14 +987,20 @@ fn check_delta_m_validate(c: &BurrauThetaDeltaM<f64>) {
         theta_range: [0.0, 1.0],
         ..*c
     };
-    for theta in [0.0, -0.5, FRAC_PI_4.next_up(), 1.0] {
+    for theta in [0.0, -0.5, FRAC_PI_2.next_up(), 2.0] {
         assert_eq!(
             wide.validate(theta, 0.5),
             reject(Constraint::BurrauTheta),
             "δm at θ = {theta}"
         );
     }
-    assert_eq!(wide.validate(FRAC_PI_4, 0.5), ValidationResult::Valid);
+    for theta in [FRAC_PI_4, 1.0, FRAC_PI_2 - 1e-8] {
+        assert_eq!(
+            wide.validate(theta, 0.5),
+            ValidationResult::Valid,
+            "δm at θ = {theta}"
+        );
+    }
     assert_eq!(
         wide.validate(f64::NAN, 0.5),
         reject(Constraint::BurrauTheta)
@@ -1005,9 +1027,10 @@ negative_control!(
 // ── burrau_quotients ─────────────────────────────────────────────────────────────────────────────────────────────────
 
 /// The `system_image` values and labels: the Euclid plane at its default range and the `(ν, K)` chart on it are
-/// `DoubleCover`, the acute-angle charts bijective, so the two shape charts' values differ; a `ν` range reaching both
-/// sides of `√2 − 1` is `DoubleCover`, one ending at it or on one side bijective; each label shows the chart's name,
-/// its value and its quotient, "shape × labelling" or "shape only".
+/// `DoubleCover`, and so are the acute-angle charts on their default range, which reaches both sides of `π/4`; a range
+/// on one side of `π/4`, the fold's, is bijective, so the two values differ; a `ν` range reaching both sides of
+/// `√2 − 1` is `DoubleCover`, one ending at it or on one side bijective; each label shows the chart's name, its value
+/// and its quotient, "shape × labelling" or "shape only".
 fn check_images(full: SystemImage, folded: SystemImage, label: &str) {
     assert_eq!(
         full,
@@ -1031,12 +1054,18 @@ fn check_images(full: SystemImage, folded: SystemImage, label: &str) {
 #[test]
 fn burrau_quotients_system_image() {
     let p = plane();
+    let folded = BurrauThetaK {
+        theta_range: [BURRAU_THETA_MIN.number(), FRAC_PI_4],
+        ..theta_k::<f64>()
+    };
     check_images(
         p.system_image(),
-        theta_k::<f64>().system_image(),
+        folded.system_image(),
         &p.label().to_string(),
     );
     let shape_only = "shape only: one leg ordering, each shape covered once";
+    let both =
+        "shape × labelling: both leg orderings, a shape covered twice as two labelled systems";
     for (label, name) in [
         (theta_k::<f64>().label(), "BurrauThetaK"),
         (theta_lz::<f64>().label(), "BurrauThetaLz"),
@@ -1046,17 +1075,29 @@ fn burrau_quotients_system_image() {
             label,
             ChartLabel {
                 name,
-                image: SystemImage::Bijective,
-                quotient: shape_only
+                image: SystemImage::DoubleCover,
+                quotient: both
             }
         );
         assert_eq!(
             label.to_string(),
-            format!("{name} · system_image bijective · {shape_only}")
+            format!("{name} · system_image DoubleCover · {both}")
         );
     }
-    assert_eq!(theta_lz::<f32>().system_image(), SystemImage::Bijective);
-    assert_eq!(delta_m::<f32>().system_image(), SystemImage::Bijective);
+    assert_eq!(theta_lz::<f32>().system_image(), SystemImage::DoubleCover);
+    assert_eq!(delta_m::<f32>().system_image(), SystemImage::DoubleCover);
+    assert_eq!(
+        folded.label().to_string(),
+        format!("BurrauThetaK · system_image bijective · {shape_only}")
+    );
+    for (range, image) in [
+        ([0.1, FRAC_PI_4], SystemImage::Bijective),
+        ([FRAC_PI_4, 1.5], SystemImage::Bijective),
+        ([0.1, FRAC_PI_4.next_up()], SystemImage::DoubleCover),
+        ([FRAC_PI_4.next_down(), 1.5], SystemImage::DoubleCover),
+    ] {
+        assert_eq!(theta_image(range), image, "θ range {range:?}");
+    }
     let full = nu_k([EUCLID_NU_MIN.number(), EUCLID_NU_MAX.number()]);
     assert_eq!(full.system_image(), SystemImage::DoubleCover);
     assert!(full
@@ -1110,8 +1151,9 @@ negative_control!(
 /// The shape-fraction guard under check.
 type Guard = fn(SystemImage) -> Result<(), StatisticRefused>;
 
-/// The guard refuses a shape fraction on the full-range chart (the Euclid plane at its default range, `DoubleCover`)
-/// and on a ray-degenerate one, and admits it on the acute-angle charts (bijective) and on an n-to-1 chart.
+/// The guard refuses a shape fraction on the full-range charts (the Euclid plane and the acute-angle charts at their
+/// default ranges, `DoubleCover`) and on a ray-degenerate one, and admits it on a folded acute-angle chart (bijective)
+/// and on an n-to-1 chart.
 fn check_guard(guard: Guard) {
     assert_eq!(
         guard(plane().system_image()),
@@ -1123,16 +1165,26 @@ fn check_guard(guard: Guard) {
         Err(StatisticRefused::ShapeFractionOnDoubleCover),
         "a shape fraction on the full-range (ν, K) chart"
     );
-    assert_eq!(
-        guard(SystemImage::RayDegenerate),
-        Err(StatisticRefused::ShapeFractionOnRayDegenerate)
-    );
     for image in [
         theta_k::<f64>().system_image(),
         theta_lz::<f64>().system_image(),
         delta_m::<f64>().system_image(),
-        SystemImage::NToOne(2),
     ] {
+        assert_eq!(
+            guard(image),
+            Err(StatisticRefused::ShapeFractionOnDoubleCover),
+            "a shape fraction on a full-range acute-angle chart"
+        );
+    }
+    assert_eq!(
+        guard(SystemImage::RayDegenerate),
+        Err(StatisticRefused::ShapeFractionOnRayDegenerate)
+    );
+    let folded = BurrauThetaK {
+        theta_range: [BURRAU_THETA_MIN.number(), FRAC_PI_4],
+        ..theta_k::<f64>()
+    };
+    for image in [folded.system_image(), SystemImage::NToOne(2)] {
         assert_eq!(guard(image), Ok(()), "a shape fraction on {image}");
     }
 }
@@ -1149,10 +1201,210 @@ negative_control!(
     check_guard(|_| Ok(()))
 );
 
+// ── burrau_acute_full_range ──────────────────────────────────────────────────────────────────────────────────────
+
+/// The leg swap on a decoded state: bodies 1 and 2 exchanged (each mass the side opposite its body, so the legs `a` and
+/// `b` swap with them), then mirrored, since exchanging two vertices of a triangle reverses its orientation. Signed `C`
+/// removes rotation but not the mirror, so neither part alone is a symmetry of these charts.
+fn leg_swap(ic: &kernel::decode::Ic<f64>) -> kernel::decode::Ic<f64> {
+    let mut out = *ic;
+    out.m.swap(1, 2);
+    out.r.swap(1, 2);
+    out.p.swap(1, 2);
+    out.r = out.r.map(|r| [r[0], -r[1]]);
+    out.p = out.p.map(|p| [p[0], -p[1]]);
+    out
+}
+
+/// The bare body swap 1 ↔ 2, not mirrored.
+fn swap_only(ic: &kernel::decode::Ic<f64>) -> kernel::decode::Ic<f64> {
+    let mut out = *ic;
+    out.m.swap(1, 2);
+    out.r.swap(1, 2);
+    out.p.swap(1, 2);
+    out
+}
+
+/// The bare mirror, no swap.
+fn mirror_only(ic: &kernel::decode::Ic<f64>) -> kernel::decode::Ic<f64> {
+    let mut out = *ic;
+    out.r = out.r.map(|r| [r[0], -r[1]]);
+    out.p = out.p.map(|p| [p[0], -p[1]]);
+    out
+}
+
+/// `max |a − b|` over the masses, positions and momenta of two states, after signed `C` on each.
+fn signed_c_distance(a: &kernel::decode::Ic<f64>, b: &kernel::decode::Ic<f64>) -> f64 {
+    let (a, b) = (
+        kernel::canon::canonicalise(a).ic,
+        kernel::canon::canonicalise(b).ic,
+    );
+    let flat = |x: &kernel::decode::Ic<f64>| {
+        let mut v: Vec<f64> = x.m.to_vec();
+        v.extend(x.r.iter().flatten());
+        v.extend(x.p.iter().flatten());
+        v
+    };
+    flat(&a)
+        .iter()
+        .zip(flat(&b))
+        .map(|(x, y)| (x - y).abs())
+        .fold(0.0, f64::max)
+}
+
+/// One acute-angle chart as the full-range check reads it: its decode, its validation, and the twin of `(u, v)`.
+struct FullRange<'a> {
+    name: &'static str,
+    decode: Box<dyn Fn(f64, f64) -> kernel::decode::Ic<f64> + 'a>,
+    valid: Box<dyn Fn(f64, f64) -> bool + 'a>,
+    twin: fn(f64, f64) -> (f64, f64),
+}
+
+/// The twin tolerance: signed `C` of the decode at the twin against signed `C` of the leg-swap image, absolute, on
+/// quantities of magnitude ≤ about 10 (positions at `I = 1` with a lightest mass of 1/64): a few hundred eps of
+/// rounding through the decode and `C`, times the states' sensitivity.
+const TWIN_TOL: f64 = 1e-11;
+
+/// On a 33 × 33 grid with its edges, each chart decodes `θ` and `π/2 − θ` to the same triangle with its legs swapped:
+/// both points are valid, signed `C` of the decode at the twin is signed `C` of [`leg_swap`] of the decode within
+/// [`TWIN_TOL`], and neither the bare swap nor the bare mirror is (each off by more than 1e-3 somewhere on the grid).
+/// `image` is the leg swap under check.
+fn check_full_range(
+    charts: &[FullRange<'_>],
+    image: fn(&kernel::decode::Ic<f64>) -> kernel::decode::Ic<f64>,
+) {
+    for c in charts {
+        let (mut swap_gap, mut mirror_gap, mut worst) = (0.0f64, 0.0f64, 0.0f64);
+        for i in 0..=32 {
+            for j in 0..=32 {
+                let (u, v) = (i as f64 / 32.0, j as f64 / 32.0);
+                let (tu, tv) = (c.twin)(u, v);
+                assert!(
+                    (c.valid)(u, v) && (c.valid)(tu, tv),
+                    "{}: ({u}, {v}) or its twin ({tu}, {tv}) is not drawn",
+                    c.name
+                );
+                let here = (c.decode)(u, v);
+                let there = (c.decode)(tu, tv);
+                let d = signed_c_distance(&image(&here), &there);
+                assert!(
+                    d <= TWIN_TOL,
+                    "{}: the twin of ({u}, {v}) at ({tu}, {tv}) is not its leg swap: {d:e}",
+                    c.name
+                );
+                worst = worst.max(d);
+                swap_gap = swap_gap.max(signed_c_distance(&swap_only(&here), &there));
+                mirror_gap = mirror_gap.max(signed_c_distance(&mirror_only(&here), &there));
+            }
+        }
+        eprintln!(
+            "{}: twin against leg swap {worst:e} (tolerance {TWIN_TOL:e}); bare swap {swap_gap:e}, bare mirror {mirror_gap:e}",
+            c.name
+        );
+        assert!(
+            swap_gap > 1e-3 && mirror_gap > 1e-3,
+            "{}: the bare swap ({swap_gap:e}) or the bare mirror ({mirror_gap:e}) matches the twin",
+            c.name
+        );
+    }
+}
+
+/// The three charts on `[θ_min, π/2 − θ_min]` at f64, symmetric about `π/4` to f64's rounding, so `u ↦ 1 − u` is
+/// `θ ↦ π/2 − θ`; a point is drawn where the chart's validation finds it `Valid` and, with `fold`, also `θ ≤ π/4`.
+fn full_range_charts(fold: bool) -> [FullRange<'static>; 3] {
+    let range = [
+        BURRAU_THETA_MIN.number(),
+        FRAC_PI_2 - BURRAU_THETA_MIN.number(),
+    ];
+    let k = BurrauThetaK {
+        theta_range: range,
+        ..theta_k::<f64>()
+    };
+    let lz = BurrauThetaLz {
+        theta_range: range,
+        ..theta_lz::<f64>()
+    };
+    let dm = BurrauThetaDeltaM {
+        theta_range: range,
+        ..delta_m::<f64>()
+    };
+    let folded = move |u: f64| fold && k.theta(u) > FRAC_PI_4;
+    [
+        FullRange {
+            name: "Φ_θ,K",
+            decode: Box::new(move |u, v| decode_theta_k(&k, u, v).0.ic),
+            valid: Box::new(move |u, v| k.validate(u, v) == ValidationResult::Valid && !folded(u)),
+            twin: |u, v| (1.0 - u, v),
+        },
+        // The mirror reverses `L_z`, so the twin is on the row `L_z → −L_z`.
+        FullRange {
+            name: "Φ_θ,L_z",
+            decode: Box::new(move |u, v| decode_theta_lz(&lz, u, v).0.ic),
+            valid: Box::new(move |u, v| lz.validate(u, v) == ValidationResult::Valid && !folded(u)),
+            twin: |u, v| (1.0 - u, 1.0 - v),
+        },
+        FullRange {
+            name: "δm",
+            decode: Box::new(move |u, v| decode_delta_m(&dm, u, v).ic),
+            valid: Box::new(move |u, v| dm.validate(u, v) == ValidationResult::Valid && !folded(u)),
+            twin: |u, v| (1.0 - u, v),
+        },
+    ]
+}
+
+#[test]
+fn burrau_acute_full_range() {
+    check_full_range(&full_range_charts(false), leg_swap);
+    // The default range at f32: every point of the grid and its twin decode to positive masses and finite states.
+    for i in 0..=32 {
+        for j in 0..=32 {
+            let (u, v) = (i as f32 / 32.0, j as f32 / 32.0);
+            for d in [
+                decode_theta_k(&theta_k::<f32>(), u, v).0,
+                decode_theta_lz(&theta_lz::<f32>(), u, v).0,
+                decode_delta_m(&delta_m::<f32>(), u, v),
+            ] {
+                assert!(
+                    d.ic.m.iter().all(|m| *m > 0.0)
+                        && d.ic
+                            .r
+                            .iter()
+                            .chain(&d.ic.p)
+                            .flatten()
+                            .all(|x| x.is_finite()),
+                    "f32 at ({u}, {v}): {:?}",
+                    d.ic
+                );
+            }
+        }
+    }
+}
+
+negative_control!(
+    burrau_acute_full_range,
+    "the fold left in, θ past π/4 not drawn, must fail the check",
+    expected = "or its twin",
+    check_full_range(&full_range_charts(true), leg_swap)
+);
+
+/// The second control arm: the leg swap undeclared, the bare body swap in its place.
+#[cfg(feature = "controls")]
+mod burrau_acute_full_range_swap_undeclared {
+    use super::*;
+
+    #[test]
+    #[should_panic(expected = "is not its leg swap")]
+    fn negative_control() {
+        validation::control::run("is not its leg swap", || {
+            check_full_range(&full_range_charts(false), swap_only)
+        })
+    }
+}
+
 /// The Burrau acute-angle charts, written from the spec (chart_reference §4.2, §4.3, §4.5, §5.4;
 /// chart_decoder_contract Part 5), not from the implementation. Every decode check runs at f64 and f32 natively.
 /// - `theta_nu`: `ν(θ)` is `sec θ − tan θ` (computed here directly, not as `cos/(1 + sin)`),
-///   inverts `θ(ν) = arctan((1 − ν²)/(2ν))` on `(0, π/4]`, maps the fold onto `[√2 − 1, 1)`, and the triangle with
+///   inverts `θ(ν) = atan2(1 − ν², 2ν)` on `(0, π/2)`, maps it onto `(0, 1)`, and the triangle with
 ///   §4.3's sides `(1 − ν², 2ν, 1 + ν²)` has acute angle `θ`.
 /// - `theta_k`: `Φ_θ,K`'s decoded IC, read *geometrically*: right angle at body 0, the acute
 ///   angle at body 2 equal to `θ(u) = θ_min + (θ_max − θ_min)u`, each mass the side opposite its body over the
@@ -1168,17 +1420,18 @@ negative_control!(
 ///   §4.5).
 /// - `quotients`: a brute-force multiplicity count (does some shape appear twice in the chart's
 ///   `ν` range, through the leg swap `ν ↦ (1 − ν)/(1 + ν)`, checked to swap the legs?) decides `DoubleCover` against
-///   bijective, on the Euclid plane's defaults, on several `(ν, K)` ranges and on the acute-angle charts; the values
-///   differ, each label shows its value and quotient ("shape × labelling" / "shape only", §4.5), and the shape-fraction
-///   guard refuses the full-range chart and admits the folded ones.
+///   bijective, on the Euclid plane's defaults, on several `(ν, K)` ranges, on the acute-angle charts' full range and on
+///   a folded one; the values differ, each label shows its value and quotient ("shape × labelling" / "shape only",
+///   §4.5), and the shape-fraction guard refuses the full-range charts and admits the folded one.
 /// - `past_the_square` (§5.4): `θ` past `0` gives `ν > 1`, a negative mass, and is
-///   refused; `θ` past `π/4` (the other leg ordering) is refused; δm past `v = 1` keeps `Σm = 1` and is valid until a
+///   refused; `θ` in `(π/4, π/2)` (the other leg ordering) is valid; `θ` past `π/2` gives `ν < 0`, a negative mass, and
+///   is refused; δm past `v = 1` keeps `Σm = 1` and is valid until a
 ///   mass reaches 0, then refused; `L_z` past its edge at `λ_L < 1` stays feasible, at `λ_L = 1` it is not `Valid`.
 ///
 /// **Tolerances.** The construction's `Σp`, `L_z` and `K` residuals are the decoder's proposed per-precision
 /// tolerances (as `invariant_construction.rs` states them: 4, 4 and 8 eps). The geometric bounds are rounding bounds of
 /// a few operations on quantities of magnitude ≤ 1 (positions with `I = 1`, masses, angles ≤ π/2): [`RND`] = 64 eps
-/// absolute. `ν(θ)`'s are 16 eps, a handful of operations with no cancellation on `(0, π/4]` (`sec θ ≤ √2`).
+/// absolute. `ν(θ)`'s are 16 eps, a handful of operations with no cancellation on `(0, π/2)` in either form.
 ///
 /// **Domain** (pitfalls §10): the stateless decode, inputs held fixed; no trajectory. Each test has a registered
 /// negative control naming the panic it expects.
@@ -1248,9 +1501,10 @@ mod acute_charts {
         [c / p, b / p, a / p]
     }
 
-    /// `ν(θ) = sec θ − tan θ`, directly.
+    /// `ν(θ) = sec θ − tan θ`, as `tan(π/4 − θ/2)`, the same function: computed directly, `sec θ` and `tan θ` both grow
+    /// without bound as `θ → π/2` and their difference cancels.
     fn nu_ref(theta: f64) -> f64 {
-        1.0 / theta.cos() - theta.tan()
+        (FRAC_PI_4 - theta / 2.0).tan()
     }
 
     /// The angle at vertex `i` of the triangle `r`, between the other two.
@@ -1353,11 +1607,11 @@ mod acute_charts {
 
     type Fun = fn(f64) -> f64;
 
-    /// `nu` is `sec − tan` and `theta` inverts it on the fold (the module's note).
+    /// `nu` is `sec − tan` and `theta` inverts it on `(0, π/2)` (the module's note).
     fn check_theta_nu(nu: Fun, theta: Fun) {
         let iso = 2f64.sqrt() - 1.0;
         let n = 4096;
-        let mut thetas: Vec<f64> = (1..=n).map(|k| FRAC_PI_4 * k as f64 / n as f64).collect();
+        let mut thetas: Vec<f64> = (1..n).map(|k| FRAC_PI_2 * k as f64 / n as f64).collect();
         thetas.extend([
             1e-6,
             1e-3,
@@ -1385,11 +1639,8 @@ mod acute_charts {
                 "the triangle at ν({t}) has acute angle {}",
                 a.atan2(b)
             );
-            assert!(
-                v >= iso - 4.0 * f64::EPSILON && v < 1.0,
-                "ν({t}) = {v} is outside [√2 − 1, 1)"
-            );
-            assert!(v < last, "ν is not decreasing across the fold at θ = {t}");
+            assert!(v > 0.0 && v < 1.0, "ν({t}) = {v} is outside (0, 1)");
+            assert!(v < last, "ν is not decreasing across (0, π/2) at θ = {t}");
             last = v;
         }
         assert!(
@@ -1406,8 +1657,8 @@ mod acute_charts {
     fn theta_nu() {
         check_theta_nu(nu_of::<f64>, theta_of::<f64>);
         // f32: the same source, within f32's rounding.
-        for k in 1..=512 {
-            let t = FRAC_PI_4 * k as f64 / 512.0;
+        for k in 1..512 {
+            let t = FRAC_PI_2 * k as f64 / 512.0;
             let v = nu_of(t as f32) as f64;
             assert!(
                 (v - nu_ref(t as f32 as f64)).abs() <= 16.0 * f32::EPSILON as f64,
@@ -1741,8 +1992,15 @@ mod acute_charts {
         twice
     }
 
-    /// The three charts' images and labels, by what the brute force finds.
-    fn check_quotients(plane: SystemImage, plane_label: &str, folded: [(SystemImage, String); 3]) {
+    /// The charts' images and labels, by what the brute force finds: the Euclid plane's and the acute-angle charts'
+    /// default ranges each hold a shape twice, `DoubleCover`, and refuse a shape fraction; `folded`, the acute-angle
+    /// chart on `(0.1, π/4]`, holds each shape once, bijective, and admits it.
+    fn check_quotients(
+        plane: SystemImage,
+        plane_label: &str,
+        acute: [(SystemImage, String); 3],
+        folded: (SystemImage, String),
+    ) {
         let (lo, hi) = (EUCLID_NU_MIN.number(), EUCLID_NU_MAX.number());
         let want = if covers_twice(lo, hi) {
             SystemImage::DoubleCover
@@ -1760,25 +2018,48 @@ mod acute_charts {
             "a shape fraction on the full-range chart is admitted"
         );
         assert!(
-        plane_label.contains("DoubleCover") && plane_label.contains("shape × labelling"),
-        "the full-range chart's label does not show DoubleCover and its quotient: {plane_label}"
-    );
-        for (image, label) in folded {
-            assert_eq!(image, SystemImage::Bijective, "a folded chart: {label}");
-            assert_ne!(
-                image, plane,
-                "the two charts' system_image values are equal"
+            plane_label.contains("DoubleCover") && plane_label.contains("shape × labelling"),
+            "the full-range chart's label does not show DoubleCover and its quotient: {plane_label}"
+        );
+        let [t_lo, t_hi] = theta_range();
+        assert!(
+            covers_twice(nu_ref(t_hi), nu_ref(t_lo)),
+            "the brute force finds no shape twice in the acute-angle charts' default range"
+        );
+        for (image, label) in acute {
+            assert_eq!(
+                image,
+                SystemImage::DoubleCover,
+                "a full-range acute-angle chart: {label}"
             );
             assert!(
-                admit_shape_fraction(image).is_ok(),
-                "a shape fraction on a folded chart is refused: {label}"
+                admit_shape_fraction(image).is_err(),
+                "a shape fraction on a full-range acute-angle chart is admitted: {label}"
             );
             assert!(
-                label.contains("bijective") && label.contains("shape only"),
-                "a folded chart's label does not show bijective and its quotient: {label}"
+                label.contains("DoubleCover") && label.contains("shape × labelling"),
+                "a full-range acute-angle chart's label does not show DoubleCover and its quotient: {label}"
             );
-            assert_ne!(label, plane_label, "the labels do not differ");
         }
+        assert!(
+            !covers_twice(nu_ref(FRAC_PI_4), nu_ref(0.1)),
+            "the brute force finds a shape twice on the fold"
+        );
+        let (image, label) = folded;
+        assert_eq!(image, SystemImage::Bijective, "a folded chart: {label}");
+        assert_ne!(
+            image, plane,
+            "the two charts' system_image values are equal"
+        );
+        assert!(
+            admit_shape_fraction(image).is_ok(),
+            "a shape fraction on a folded chart is refused: {label}"
+        );
+        assert!(
+            label.contains("bijective") && label.contains("shape only"),
+            "a folded chart's label does not show bijective and its quotient: {label}"
+        );
+        assert_ne!(label, plane_label, "the labels do not differ");
     }
 
     fn plane() -> EuclidPlane<f64> {
@@ -1788,7 +2069,7 @@ mod acute_charts {
         }
     }
 
-    fn folded() -> [(SystemImage, String); 3] {
+    fn acute() -> [(SystemImage, String); 3] {
         let k = theta_k::<f64>();
         let lz = theta_lz::<f64>();
         let dm = BurrauThetaDeltaM {
@@ -1802,14 +2083,20 @@ mod acute_charts {
         ]
     }
 
+    fn folded() -> (SystemImage, String) {
+        let k = BurrauThetaK {
+            theta_range: [0.1, FRAC_PI_4],
+            ..theta_k::<f64>()
+        };
+        (k.system_image(), k.label().to_string())
+    }
+
     #[test]
     fn quotients() {
         let p = plane();
-        check_quotients(p.system_image(), &p.label().to_string(), folded());
-        // The folded θ ranges hold each shape once: θ(u) is inside the fold and strictly increasing, so no two `u` give
-        // the same triangle up to the leg swap (θ and π/2 − θ are both in (0, π/4] only at π/4).
+        check_quotients(p.system_image(), &p.label().to_string(), acute(), folded());
         let [lo, hi] = theta_range();
-        assert!(lo > 0.0 && hi <= FRAC_PI_4 && lo < hi, "θ range {lo}..{hi}");
+        assert!(lo > 0.0 && hi < FRAC_PI_2 && lo < hi, "θ range {lo}..{hi}");
         // The (ν, K) chart: the brute force decides every range.
         for range in [
             [0.05, 0.3],
@@ -1841,7 +2128,7 @@ mod acute_charts {
         quotients,
         "a full-range chart labelled bijective is not what the brute force finds",
         expected = "the full-range Euclid chart's system_image",
-        check_quotients(SystemImage::Bijective, "x", folded())
+        check_quotients(SystemImage::Bijective, "x", acute(), folded())
     );
 
     // ── past_the_square (§5.4) ───────────────────────────────────────────────────────────────────────────────
@@ -1871,14 +2158,26 @@ mod acute_charts {
             Some(Constraint::BurrauTheta),
             "θ < 0 is not refused"
         );
-        // θ past π/4: the other leg ordering, positive masses, outside the fold: refused.
-        let above = 1.0;
-        assert!(burrau_masses(nu_ref(above)).iter().all(|&m| m > 0.0));
+        // θ past π/4, inside π/2: the other leg ordering, positive masses, a system: valid.
+        let past_fold = 1.0;
+        assert!(burrau_masses(nu_ref(past_fold)).iter().all(|&m| m > 0.0));
+        let u_past_fold = (past_fold - range[0]) / (range[1] - range[0]);
+        assert_eq!(
+            validate_k(u_past_fold, 0.5),
+            ValidationResult::Valid,
+            "θ in (π/4, π/2) is refused"
+        );
+        // θ past π/2: ν < 0, b = 2ν < 0, a negative mass, and refused.
+        let above = 1.6;
+        assert!(
+            nu_ref(above) < 0.0 && burrau_masses(nu_ref(above))[1] < 0.0,
+            "θ > π/2 does not give a negative mass"
+        );
         let u_above = (above - range[0]) / (range[1] - range[0]);
         assert_eq!(
             rejected(validate_k(u_above, 0.5)),
             Some(Constraint::BurrauTheta),
-            "θ > π/4 is not refused"
+            "θ > π/2 is not refused"
         );
         // δm past v = 1: the blend continues, Σm = 1, valid while every mass is positive.
         let m = dm.masses(0.9, 1.2);
@@ -1906,18 +2205,18 @@ mod acute_charts {
     #[test]
     fn past_the_square() {
         let k = BurrauThetaK {
-            theta_range: [0.1, FRAC_PI_4],
+            theta_range: [0.1, 1.4],
             k_max: 1.0,
             gamma_k: 2.0,
         };
         let dm = BurrauThetaDeltaM {
-            theta_range: [0.1, FRAC_PI_4],
+            theta_range: [0.1, 1.4],
             m_target: BurrauThetaDeltaM::<f64>::equal_masses(),
         };
         check_past(k.theta_range, |u, v| k.validate(u, v), &dm);
         // L_z past its edge: λ_L = 1/2 continues through feasible systems; λ_L = 1 does not stay Valid.
         let half = BurrauThetaLz {
-            theta_range: [0.1, FRAC_PI_4],
+            theta_range: [0.1, 1.4],
             k: 0.125,
             lz_fraction: 0.5,
         };
@@ -1949,13 +2248,13 @@ mod acute_charts {
 
     negative_control!(
         past_the_square,
-        "a validate that accepts every θ does not hatch θ past the fold",
+        "a validate that accepts every θ does not hatch θ past the domain",
         expected = "θ < 0 is not refused",
         check_past(
-            [0.1, FRAC_PI_4],
+            [0.1, 1.4],
             |_, _| ValidationResult::Valid,
             &BurrauThetaDeltaM {
-                theta_range: [0.1, FRAC_PI_4],
+                theta_range: [0.1, 1.4],
                 m_target: BurrauThetaDeltaM::<f64>::equal_masses(),
             }
         )

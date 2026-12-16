@@ -987,8 +987,8 @@ The decoder uses only $\nu$. $m$ is an **annotation axis**, a display and landma
 integer lattice and primitive-triple overlays (`principia_chart_decoder_contract.md` Part 5). Primitive
 triples sit where $m, n \in \mathbb Z$, $m > n$, $\gcd(m,n) = 1$, $m - n$ odd.
 
-**The acute-angle axis.** The acute angle $\theta \in (0, \pi/4]$ parameterises right-triangle shape
-directly, and $\nu(\theta) = \sec\theta - \tan\theta$. For $(\theta, K)$, with
+**The acute-angle axis.** The acute angle $\theta \in (0, \pi/2)$ parameterises right-triangle shape
+directly, both leg orderings, and $\nu(\theta) = \sec\theta - \tan\theta$. For $(\theta, K)$, with
 $\theta(u) = \theta_{\min} + (\theta_{\max} - \theta_{\min})u$ and $K(v) = K_{\max} v^{\gamma_K}$:
 
 $$\Phi_{\theta,K}(u,v) = \big(\nu(\theta(u)),\ \mathbf m_{\mathrm{Burrau}}(\nu(\theta(u))),\ (L_z = 0,\ K(v))\big).$$
@@ -998,8 +998,9 @@ The variants are $\Phi_{\theta,L_z}$ (fix $K$, sweep $L_z$) and $\Phi_{\theta,\d
 **The acute-angle charts, as built** (defined per R-72, REQ-CHART-024; TASK-M2-11). $\theta(u)$ is horizontal and
 the parameter vertical, as on the strips below. $\nu(\theta) = \sec\theta - \tan\theta$ is evaluated as
 $\cos\theta/(1 + \sin\theta)$, the same function (multiply through by $1 + \sin\theta$), which cancels nowhere on
-$(0, \pi/4]$; it inverts $\theta(\nu)$ (§4.3) there, mapping $(0, \pi/4]$ onto $[\sqrt2 - 1, 1)$: the fold's end
-$\theta = \pi/4$ is $\nu = \sqrt2 - 1$, the isosceles triangle ($a = b$), and $\theta \to 0$ is $\nu \to 1$ ($a \to 0$).
+$(0, \pi/2)$; it inverts $\theta(\nu)$ (§4.3) there, mapping $(0, \pi/2)$ onto $(0, 1)$: $\theta = \pi/4$ is
+$\nu = \sqrt2 - 1$, the isosceles triangle ($a = b$), $\theta \to 0$ is $\nu \to 1$ ($a \to 0$) and $\theta \to \pi/2$ is
+$\nu \to 0$ ($b \to 0$). The leg swap $\theta \mapsto \pi/2 - \theta$ is $\nu \mapsto (1 - \nu)/(1 + \nu)$.
 The system at $\nu(\theta(u))$ is the $\nu$ axis's embed (§4.3, §4.2). $\Phi_{\theta,K}$'s $K_{\max}$ and $\gamma_K$
 are the invariant warp's (REQ-CHART-044, R-113), and its momenta §2.2's construction at $(L_z = 0, K(v))$, as on the
 $(\nu, K)$ chart. $\Phi_{\theta,L_z}$ holds $K$ fixed and sweeps $L_z$ linearly over a band symmetric about 0, inside
@@ -1013,18 +1014,21 @@ $(u, v) \in [0,1]^2$ is feasible, the edges included. $\theta_{\min}$ and $\thet
 calibration; $K$ and $\lambda_L$, which give the $L_z$ range $[-\lambda_L\sqrt{2IK}, \lambda_L\sqrt{2IK}]$, are
 REQ-CHART-046's. Both charts' energy is the construction's, so both forbid energy normalisation (§0.6).
 
-**The two shape axes survey different sets (R-27: both charts kept, applied before any Burrau statistic).** The acute-angle axis $\theta \in (0, \pi/4]$ folds out
-the leg swap ($\theta$ and $\pi/2 - \theta$ are the same triangle with the legs swapped). The Euclid plane's default
-$\nu \in [1/32, 31/32]$ maps to $\theta \in (0, \pi/2)$, both leg orderings. Under the Burrau mass convention ($m_i$ =
-opposite side) swapping the legs swaps two masses, so it is a body relabelling, a distinct labelled system. Keeping
-both orderings surveys shape × labelling; folding surveys each shape once. Neither is wrong, but the two charts
-disagree silently. Both are kept (R-27): label each chart with the quotient it covers (in its
-`system_image` descriptor — the full range covers each shape twice, as two labelled systems: `DoubleCover`, R-27,
-R-104), and don't take shape fractions from the full-range chart, which double-counts.
+**The two shape axes survey the same set.** The acute-angle axis's default range,
+$[\theta_{\min}, \pi/2 - \theta_{\min}]$, symmetric about $\pi/4$, and the Euclid plane's default $\nu \in [1/32, 31/32]$,
+whose image is the same range, both hold both leg orderings: $\theta$ and $\pi/2 - \theta$ are the same triangle with
+the legs swapped. Under the Burrau mass convention ($m_i$ = opposite side) swapping the legs swaps bodies 1 and 2, a
+body relabelling, a distinct labelled system, so these charts survey shape × labelling and cover each shape twice
+(`DoubleCover`); don't take shape fractions from them, which double-count. The leg swap, the swap of bodies 1 and 2
+followed by the mirror that restores the triangle's orientation, is each acute-angle chart's declared symmetry for the
+symmetry filter (`principia_chart_composition.md` §10.4), which shows each pair once: its twin of `(u, v)` is
+`(1 − u, v)` on $\Phi_{\theta,K}$ (at a zero held $L_z$) and on the δm strip (for a target symmetric in bodies 1 and 2,
+the default), and `(1 − u, 1 − v)` on $\Phi_{\theta,L_z}$, where the mirror reverses $L_z$.
 
-**The charts' `system_image` values** (defined per R-72, REQ-CHART-025; TASK-M2-11). The acute-angle charts
-($\Phi_{\theta,K}$, $\Phi_{\theta,L_z}$, $\Phi_{\theta,\delta m}$), their $\theta$ range inside $(0, \pi/4]$, cover each
-shape once under one labelling: **bijective**, the quotient "shape only". A $\nu$-axis chart (the Euclid plane, the
+**The charts' `system_image` values.** An acute-angle chart ($\Phi_{\theta,K}$, $\Phi_{\theta,L_z}$,
+$\Phi_{\theta,\delta m}$) is **`DoubleCover`**, the quotient "shape × labelling", where its $\theta$ range reaches both leg
+orderings, $\theta_{\min} < \pi/4 < \theta_{\max}$, as the default range does; a $\theta$ range on one side of $\pi/4$
+covers each of its shapes once under one labelling: **bijective**, the quotient "shape only". A $\nu$-axis chart (the Euclid plane, the
 $(\nu, K)$ chart) is **`DoubleCover`**, the quotient "shape × labelling", where its $\nu$ range reaches both leg
 orderings, $\nu_{\min} < \sqrt2 - 1 < \nu_{\max}$ (the leg swap is $\nu \mapsto (1 - \nu)/(1 + \nu)$, whose fixed point
 $\sqrt2 - 1$ is the isosceles triangle), so that a shape appears in it twice, as two labelled systems; the Euclid
@@ -1057,22 +1061,14 @@ allows energy normalisation, as the Euclid plane does.
 
 **Past the unit square (R-407).** Each Burrau-family axis's extension type is a definition (R-72, REQ-CHART-055),
 written in §5.4 by TASK-M2-11 and physics-reviewed; until it is written each axis is bounded, the default. (`ν` past
-`(0,1)` gives `a = 1 − ν² ≤ 0` or `b ≤ 0`, a zero or negative mass, and the acute angle past `(0, π/4]` the same.) The
+`(0,1)` gives `a = 1 − ν² ≤ 0` or `b ≤ 0`, a zero or negative mass, and the acute angle past `(0, π/2)` the same.) The
 ternary mass plot's axes are affine in R-407's sense (its formula continues; the map itself, `m₁ = u`,
 `m₂ = (1−u)v`, `m₀ = (1−u)(1−v)`, is bilinear), and its negative-mass area is not a system, drawn blank (R-470; §5.4). *Was:* "and the fallback hatches its
 negative-mass area (§5.4)" (stale value, replaced by R-470).
-The types are now written in §5.4 (TASK-M2-11, REQ-CHART-055). The acute angle's axis has its edges at `θ_min` and
-`θ_max`, inside the domain `(0, π/4]`, so past each edge the formula first runs through real systems the chart does not
-show: below `u = 0` the thin triangles of `θ ∈ (0, θ_min)`, and above `u = 1`, where `θ_max < π/4`, the shapes of
-`(θ_max, π/4]`. The parenthesis above holds only past `θ = 0`: there `ν ≥ 1`, so `a ≤ 0`, a zero or negative mass. Past
-`θ = π/4` the formula continues into the other leg ordering (`ν < √2 − 1`), whose masses stay positive up to `θ = π/2`
-(`ν = 0`, `b = 0`): real systems, on `Φ_θ,K` and `Φ_θ,L_z`, and on the δm strip for a target symmetric in bodies 1 and
-2 (the default), the leg-swapped twins of the fold's own, which the fold exists to leave out; on a δm strip with an
-asymmetric target they are new systems. The acute angle's edges are now declared per edge (§5.4's table; R-932,
-R-938): affine to the domain's end, the zero-mass end at `θ = 0` saturating, and past `π/4` a reflection onto the
-fold's own side where the systems there are twins, or, on a δm strip with an asymmetric target, affine to `θ = π/2`
-and saturating there. *Was:* "On both sides the acute angle is bounded anyway (§5.4): one type per axis, and the twins
-side decides it."
+The types are written in §5.4. The acute angle's axis has its edges at `θ_min` and `θ_max = π/2 − θ_min`, inside the
+domain `(0, π/2)`: below `u = 0` lie the thin triangles of `θ ∈ (0, θ_min)`, above `u = 1` those of `(θ_max, π/2)`,
+the other leg ordering's. Past `θ = 0` `ν ≥ 1`, so `a ≤ 0`, and past `θ = π/2` `ν ≤ 0`, so `b ≤ 0`: a zero or negative
+mass, the domain's ends. Both edges are affine to the domain's end and saturate there.
 
 **Hidden coordinates under tilt and slice (R-633, ruling RQ-603).** These charts hold their blocks by a construction,
 not by latent controls, so their hidden coordinates are the construction's physical parameters, tilted and sliced by
@@ -1134,7 +1130,8 @@ with no construction there (`K < L_z²/2I`) reads as refused: no system, area we
   pixel one float away, is no rounding effect and takes R-506's decoder-bug warning. Measured on the CPU edge walk
   (`f32_band_label`, 2,121,000 pixels of `HeldLz` on `(ν, K)` and `(θ, K)` and of `HeldK`, warped and linear): no
   rounding refusal at the warp's floor, which `k_floor` keeps feasible at the chart's own precision; the 24,134 rounding
-  refusals are all on the acute charts' `θ` axis at `u = 1`, where `θ_max = π/4` rounded to f32 lies above `π/4`;
+  refusals are all on the acute charts' `θ` axis at `u = 1`, with the walk's `θ` range run to the domain end `π/2`,
+  whose f32 rounding lies above `π/2`;
   against the f32 chart's own parameters widened there are none, so the per-pixel arithmetic never decides alone.
 - **The slider spans of the held coordinates (R-920, ruling RQ-679; a definition, R-72, REQ-CHART-188).** R-507 U1
   divides a hidden offset by the coordinate's slider span. A span is the full range at zoom 1 of the screen axis that
@@ -1224,17 +1221,17 @@ On a failure the chart returns the first of project, clamp, reject that keeps th
 order of preference). **The failed constraint** `failed` names one of the contract's constraints, layer 2 then layer
 3: the `(Lz,E)` parabola `|Lz| ≤ √(2I(E − U))`; `(Lz,K)`'s `K ≥ 0` and `K ≥ Lz²/2I`; the mass simplex's `mᵢ > 0`,
 `Σmᵢ = 1` and interior buffer `ε_m`; the shape sphere's `θ ∈ [0, 2π)` and `φ ∈ [0, π]`; the Burrau charts' `ν ∈ (0,1)`
-and the acute-angle charts' `θ ∈ (0, π/4]`, `Φ_θ,L_z` adding `(Lz,K)`'s `K ≥ Lz²/2I` and the δm strip the mass simplex's
+and the acute-angle charts' `θ ∈ (0, π/2)`, `Φ_θ,L_z` adding `(Lz,K)`'s `K ≥ Lz²/2I` and the δm strip the mass simplex's
 `mᵢ > 0` on its blended masses (§4.5; TASK-M2-11);
 then decode sanity's decoded masses positive, CoM at the origin and total momentum zero. A mixed-axis chart names its
 axes' constraints; a chart that adds a constraint adds it to this list. Every chart's `validate` checks both layers.
 Past an edge (§5.4) three of these bounds are the chart's own ranges, which the edge's declared kind extends past, and
 not a system's validity: the mass simplex's interior buffer `ε_m`, below which a saturated mass lies; the acute
-angle's `θ ≤ π/4`, past which an affine pixel lies; and the Burrau charts' `ν ∈ (0,1)`, past which the δm strip's
+angle's `θ < π/2`, past which an affine pixel lies; and the Burrau charts' `ν ∈ (0,1)`, past which the δm strip's
 mirrored triangles lie, their blended masses positive (physics review 5911915550 of PR #546). The classification reads
 them there as the primary range's, never as a layer-2 failure (`principia_chart_decoder_contract.md` Part 3, step 3;
 R-932, R-941), and on lookup and lock they bind as written, as REQ-ENC-030's class rule does (R-937): `ε_m` and
-`ν ∈ (0,1)` in `principia_inverse_encode_contract.md` § "Chart-aware validation"'s layer 2, `θ ∈ (0, π/4]` in this
+`ν ∈ (0,1)` in `principia_inverse_encode_contract.md` § "Chart-aware validation"'s layer 2, `θ ∈ (0, π/2)` in this
 list and, on encode, `principia_dd_encode.md` §3.1's fold (REQ-ENC-022) (Codex review of PR #546; qa review 5911919550,
 F3). *Was:* "two of these bounds", "and the acute angle's `θ ≤ π/4`, past which an affine pixel lies; the
 classification", "and on lookup and lock they bind as written, as REQ-ENC-030's class rule does (R-937)".
@@ -1396,40 +1393,23 @@ kinds allowed beside `map` (*was:* "declares each axis's type beside `map`"). Ea
 | | `K`, `t < 0` | clamp to the `t = 0` row: `K = 0`, the rest start of each shape, or the floor `L_z²/(2I)` at a held `L_z` (R-720) | a line of the row's systems | blank | not counted |
 | | `K`, `t > 1` | affine (R-508) | `K > K_max` | blank | counted |
 | Burrau family: `Φ_θ,K`, the strip `Φ_strip,K` (§4.5) | `θ` below `θ_min` | affine to the zero-mass end `θ = 0` (`a → 0`), then saturate | the thin triangles of `(0, θ_min)` | clamp, blank | counted |
-| | `θ` above `θ_max` | affine to `π/4` where `θ_max < π/4`; past `π/4` reflection, `θ' = π/2 − θ` (a new kind; the reflection and its conditions below), and past `π/2`, where `θ' < 0`, the reflection then the `θ = 0` edge's kinds on `θ'` | past `π/4` the leg-swapped twins of the fold's own (R-27) | clamp, blank | up to `π/4` counted; a reflected pixel not counted, a repeat of its canonical `θ'` |
+| | `θ` above `θ_max` | affine to the zero-mass end `θ = π/2` (`b → 0`), then saturate | the thin triangles of `(θ_max, π/2)` | clamp, blank | counted |
 | | `K` | as on `(ν, K)` | as there | as there | as there |
-| Burrau family: `Φ_θ,L_z` (§4.5) | `θ`, both edges | as on `Φ_θ,K`, but the reflection flips the `L_z` axis: `(θ, v) ↦ (π/2 − θ, 1 − v)` | as there | as there | as there |
+| Burrau family: `Φ_θ,L_z` (§4.5) | `θ`, both edges | as on `Φ_θ,K` | as there | as there | as there |
 | | `L_z` past `±√(2IK)` (past the square's edge first, affine, where `λ_L < 1`) | unfold (§2.2 (iv), R-937, at the held `K`) | sheet 2 | clamp (REQ-ENC-030's projection, §2.2 (vi)), blank | as the linear option's unfold |
 | | below the floor, held `K ≤ 0` at `L_z ≠ 0` | clamp below the floor (§2.2 (v)): the held `K` set to `L_z²/(2I)` at the pixel's own `L_z` and shape | the rigid rotation | blank | not counted |
-| Burrau family: the δm strip `Φ_strip,δm` (§4.5) | `θ`, both edges | as on `Φ_θ,K` for a target symmetric in bodies 1 and 2 (the default); for an asymmetric target, past `π/4` affine to the zero-mass end `θ = π/2` (`b → 0`), then saturate | twins (symmetric target) or new systems (asymmetric) | clamp, blank | as on `Φ_θ,K`; asymmetric, past `π/4` counted |
-| | `θ` at the triangle's collision end on a row with `v > 0` (`θ = 0`; `θ = π/2` for an asymmetric target, or past the reflection) | affine through the collision, then saturate (RQ-829, settled by physics review 5911915550 of PR #546 under R-932 and R-407 clause 3, option (a)): the collision is no true edge, `ν(θ)` being smooth and monotone through it with real systems on both sides, so past `θ = 0` (`ν > 1`, `a < 0`) and past `θ = π/2` (`ν < 0`, `b < 0`) the formula continues through the mirrored right triangles under the blended masses until a blended mass reaches `ε_m`, then the saturation below, which on every row with `v < 1` starts before the second collision (`θ = −π/2`, bodies 0 and 2; for the `θ = π/2` end `θ = π`, bodies 0 and 1); the column exactly at a collision is not a system, a validity failure of measure zero (coincident bodies, layer 3; R-955); on the row `v = 1` exactly every pixel has the target's masses and none reaches `ε_m`, so the continuation stays affine up to the second collision, and only on that row the pixels at or past it are not a system, of measure zero | the mirrored triangles under the blended masses, new labelled systems (no row inside the square shows them) | clamp, blank | counted (affine); the saturated part as below |
+| Burrau family: the δm strip `Φ_strip,δm` (§4.5) | `θ`, both edges | as on `Φ_θ,K`, for any target | the thin triangles past each edge under the blended masses | clamp, blank | counted |
+| | `θ` at the triangle's collision end on a row with `v > 0` (`θ = 0` or `θ = π/2`) | affine through the collision, then saturate: the collision is no true edge, `ν(θ)` being smooth and monotone through it with real systems on both sides, so past `θ = 0` (`ν > 1`, `a < 0`) and past `θ = π/2` (`ν < 0`, `b < 0`) the formula continues through the mirrored right triangles under the blended masses until a blended mass reaches `ε_m`, then the saturation below, which on every row with `v < 1` starts before the second collision (`θ = −π/2`, bodies 0 and 2; for the `θ = π/2` end `θ = π`, bodies 0 and 1); the column exactly at a collision is not a system, a validity failure of measure zero (coincident bodies, layer 3); on the row `v = 1` exactly every pixel has the target's masses and none reaches `ε_m`, so the continuation stays affine up to the second collision, and only on that row the pixels at or past it are not a system, of measure zero | the mirrored triangles under the blended masses, new labelled systems (no row inside the square shows them) | clamp, blank | counted (affine); the saturated part as below |
 | | δm (`v`), both edges | affine to the zero-mass end, then saturate | the blend continues, `Σmᵢ = 1` kept, until a mass approaches 0 | clamp, blank | counted |
 | mixed-axis (§1.3), Chart builder (render_gui_spec §G7) | each axis's edges | its own row above: a latent-coordinate axis affine; an energy-type axis as the invariant or lone rows; a mass ratio as its row; a Burrau dimension as the Burrau rows; any other axis is not offered until each of its edges declares a kind under clause 3 (*was:* "any other axis declares nothing and is blank until declared under clause 3") | per edge | per edge | per edge |
 | any chart with a time axis | before `t = 0` | clamp to the starting state (R-938): a column of equal rows | the start, every row | blank | not counted |
 | | past `T` | affine: the march continues (R-842) | the future | blank | counted |
 | the third-body pair `(ξ, η)`, region D's chart (§6.6; *15 Nov 2026, TASK-M2-59*): the preset's window holds the lens unmasked, the mirror and the body swaps inside it (R-871) | the window's edges in `ξ` and `η` (each axis's natural type bounded, §6.6.6) | RQ-779's, still open (R-941, R-963), never blank by default (R-932, R-938) | the kind each edge declares under physics review (R-407 clause 3), no continuation invented (§6.6.6) | blank | inside the window every pixel is a system and counts, D the symmetry filter's output (§6.6.4); past an edge as its declared kind's count rule says (R-932) |
 
-*Was (the δm strip's collision row while RQ-829 was open):* "`θ` at the triangle's end on a row with `v > 0` (`θ = 0`, and `θ = π/2` for an asymmetric target or past the reflection) | **RQ-829**: the blended masses stay above `ε_m` to the end, where bodies 0 and 1 (0 and 2) coincide, so the saturation above has no start before it, or squashes through it; the row above stands on the rows with `v ≤ 0` (Codex review of PR #546) | as RQ-829 rules | — | as RQ-829 rules" (applied until physics review 5911915550 of PR #546 settled RQ-829).
-
-**The reflection past `π/4`, and its partner** (physics review 5910557865 of PR #546, F1). Swapping the legs is the
-reflection across `y = x` together with relabelling bodies 1 and 2 (§4.2: the right angle at the origin, body 1 on +x,
-body 2 on +y). A reflection reverses the sense of rotation, and §2.2's construction is equivariant under it with
-`L_z → −L_z` (`J` anticommutes with a reflection; `w = r/√I` is equivariant), so the twin of the system at `(θ, L_z)`
-is the one at `(π/2 − θ, −L_z)`. The reflection kind therefore maps the pixel's whole state onto the twin's, as a
-pole-crossing axis shifts its partner: on `Φ_θ,L_z` it maps `(θ, v) ↦ (π/2 − θ, 1 − v)`, `L_z` being `(2v − 1)·λ_L·L_max`,
-with the held `K` unchanged; on `Φ_θ,K` and `Φ_strip,K` it needs the held `L_z` to map to `−L_z`, and on the δm strip
-the four momentum controls to map by the mirror and the relabel. Untilted those hidden coordinates are 0 (the held
-`L_z`, R-633's table) or the rest start's, which the map leaves as they are, so the reflection is a repeat. Under a tilt
-or slice that moves one of them (R-472 X3: the kinds act on the chart's own `(a, b)` only), the canonical point at
-`π/2 − θ` does not carry the twin's hidden coordinate, the reflection is no repeat, and the edge is **affine** instead:
-past `π/4` the formula continues through the other leg ordering, real systems, counted, to the zero-mass end at
-`θ = π/2` (`b → 0`), then saturates. Which applies is decided exactly on the stored tilt and slice (the hidden
-coordinate's offset and its tilt coefficients all zero, or not), never by a tolerance on a computed value, as R-554
-decides the pole maps. **Past `θ = π/2`** the reflection gives `θ' = π/2 − θ < 0`, past the zero-mass end: the kinds
-compose in order, the reflection first, then the `θ = 0` edge's kinds on `θ'` (affine down to where the smallest mass
-is `ε_m`, then the saturation below), so the pixel is a repeat of the system that saturated `θ'` shows, and is not
-counted (physics review 5910557865, F5). On the affine branch above (a tilt the reflection does not carry), past
-`θ = π/2` is the `b → 0` end's saturation itself.
+**No reflection edge.** The `θ` range holds both leg orderings, so `π/4` lies inside the chart and the leg swap is a
+symmetry of the chart, not an edge kind: swapping the legs is the reflection across `y = x` with bodies 1 and 2
+relabelled, and a reflection reverses the sense of rotation, so the twin of the system at `(θ, L_z)` is the one at
+`(π/2 − θ, −L_z)`. The symmetry filter shows each pair once (§4.5).
 
 **The repeat past `r = π` on a tilted view** (Codex review of PR #546; *was*, the row's default and count cells: "repeat map: the
 formula continues, the point at `(r, ê)` being the one at `(2π − r, −ê)` (§3.3; reduced mod `2π`)" and "not counted: a
@@ -1606,8 +1586,8 @@ zoom-out shows thin structured bands along the axes between flat quadrants; that
 type per axis of every Burrau-family chart (§4.5), with the reasoning. *15 Nov 2026 (R-932, R-938; TASK-M2-95):* the
 kinds are now per edge, in the table above, and the reasoning below is what they rest on; each bullet's choice of
 bounded, which the twins side decided for both edges of an axis ("one type per axis"), gives way to the table's per-edge
-kinds: `ν` and `θ` affine up to the domain's end (R-938's genuine continuation), the zero-mass end saturating, the
-twins past `π/4` a reflection and those past `ν`'s range their own labelled systems, counted (*was:* "counted once"),
+kinds: `ν` and `θ` affine up to the domain's end, the zero-mass end saturating, those
+past `ν`'s range their own labelled systems, counted,
 `m` clamped, `K` clamped below `t = 0`. The
 bullets' "bounded", "not systems, drawn blank" and "fall out of the count and the total with the domain's end" are each
 *was* where the table now differs.
@@ -1636,17 +1616,12 @@ bullets' "bounded", "not systems, drawn blank" and "fall out of the count and th
   not declared (§2.1)", "hatched on every side" and "out of the count and the total (the domain's end)". *5 Nov 2026
   (R-720):* on a floored axis it is `L_z²/2I + K(t)`, and a `K` above `K_max` inside the square is counted, as the `t > 1`
   side is (REQ-CHART-056).
-- **`θ`, bounded** (every acute-angle chart's horizontal axis). The axis's edges are `θ_min` and `θ_max`
-  (REQ-CHART-045), inside the domain `(0, π/4]`, so past each edge the formula first runs through real systems the
-  chart does not show: below `u = 0` the thin triangles of `θ ∈ (0, θ_min)`, and above `u = 1`, where `θ_max < π/4`,
-  the shapes of `(θ_max, π/4]`. Past `θ = 0` `ν ≥ 1`, so `a ≤ 0`, a zero or negative mass: the domain's end. Past
-  `θ = π/4` the formula continues into the other leg ordering, real systems up to `θ = π/2` (then `b < 0`), on `Φ_θ,K`
-  and `Φ_θ,L_z`, and on the δm strip for a target symmetric in bodies 1 and 2 (the default), the leg-swapped twins of
-  the fold's own: continuing would undo the fold the axis exists for and count each shape twice (R-27, R-408). On a δm
-  strip with an asymmetric target the blended masses do not swap with the legs, and the systems past `π/4` are new.
-  Bounded is chosen anyway: one type per axis, and the twins side decides it; the real systems between the axis's
-  edges and the domain's ends are not systems, drawn blank (R-470), and fall out of the count and the total with the
-  domain's end. *Was:* "are hatched and fall out" (stale value, replaced by R-470).
+- **`θ`** (every acute-angle chart's horizontal axis). The axis's edges are `θ_min` and `θ_max = π/2 − θ_min`, inside
+  the domain `(0, π/2)`, so past each edge the formula first runs through real systems the chart does not show: below
+  `u = 0` the thin triangles of `θ ∈ (0, θ_min)`, above `u = 1` those of `(θ_max, π/2)`. Past `θ = 0` `ν ≥ 1`, so
+  `a ≤ 0`, and past `θ = π/2` `ν ≤ 0`, so `b ≤ 0`: a zero or negative mass, the domain's ends. Both edges are affine to
+  the domain's end, then saturate (the table above); none of the systems past them is a twin of one inside, the range
+  being symmetric about `π/4`.
 - **`L_z`, affine** (`Φ_θ,L_z`'s vertical axis). At fixed `K`, `L_z(v) = (2v − 1)·λ_L·L_max(K)` is linear in `v`: a
   physical-quantity axis mapped linearly onto its range (R-408's port, B1, the Chart builder's `L_z` axis). Past its edge
   the formula continues, with `λ_L < 1` through feasible systems (new `L_z`, not seen in `[0,1]²`) up to
@@ -1698,7 +1673,7 @@ bounded, or a new extension type").
 shape sphere's `θ = 2π·s`, the chart's `[0,1]` span); pole-crossing, pole to pole (for the shape sphere's φ, the chart's
 `[0,1]` span, the whole sphere, R-544); affine, unbounded, or up to the true end where the edge declares one; unfold,
 one period of the two sheets, centred on the square (`s ∈ [−½, 3/2)`, §2.2 (iv)); reflection and a repeat map, the side
-the chart shows (`θ ≤ π/4`; the disc `r ≤ π`); clamp, the edge itself, a clamped pixel lying outside; saturate, the
+the chart shows (the disc `r ≤ π`); clamp, the edge itself, a clamped pixel lying outside; saturate, the
 band, counted where the edge declares its systems not shown inside the square, as every saturating edge in the table
 does; blank, the domain's end. *Was:* "Each type's primary range: periodic, … affine, unbounded; bounded, its domain." A new periodic or pole-crossing
 declaration states its own primary range under physics review (R-407, clause 3); RQ-264 was that case for φ with one

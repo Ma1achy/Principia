@@ -3,7 +3,8 @@
 //! and `HeldK` on `(θ, L_z)`, warped and linear, each against its f64 twin.
 //!
 //! **The twin.** A pixel is checked against the chart as authored at f64, whose narrowing to f32 the f32 chart is:
-//! a refusal that rounding a chart parameter, such as `θ_max = π/4`, causes is a rounding refusal. The walk is also run
+//! a refusal that rounding a chart parameter causes is a rounding refusal. The `θ` charts are walked on `[0.2, π/2]`, to
+//! the acute angle's domain end: f32's `π/2` lies above `π/2`, where `ν < 0` and a mass is negative, and f64's below it. The walk is also run
 //! against the f32 chart's own parameters widened exactly, which isolates the per-pixel arithmetic, and reported.
 //!
 //! **The walk.** Held `L_z` (or `K`) at 0, 1e-20, 1.5e-19 (where `L_z²/2` meets the least normal f32), 1e-5, 0.3, 1,
@@ -145,6 +146,25 @@ enum Twin {
     Widened,
 }
 
+/// The harness's `(θ, K)` and `(θ, L_z)` charts with their range run to the domain's end `π/2` at `P`: f32's nearest,
+/// above `π/2`, or f64's, below it.
+fn to_end<P: Copy>(
+    k: BurrauThetaK<P>,
+    lz: BurrauThetaLz<P>,
+    end: P,
+) -> (BurrauThetaK<P>, BurrauThetaLz<P>) {
+    (
+        BurrauThetaK {
+            theta_range: [k.theta_range[0], end],
+            ..k
+        },
+        BurrauThetaLz {
+            theta_range: [lz.theta_range[0], end],
+            ..lz
+        },
+    )
+}
+
 fn walk(variant: Variant) {
     let t = walk_against(variant, Twin::Authored);
     assert!(t.rounding > 0, "the walk found no rounding refusal: {t:?}");
@@ -158,18 +178,22 @@ fn walk_against(variant: Variant, twin: Twin) -> Tally {
         for h in held() {
             // The f64 twin: the chart as authored at f64, whose narrowing the f32 chart is (`Twin::Authored`), or the
             // f32 chart's own parameters widened exactly (`Twin::Widened`), which isolates the per-pixel arithmetic.
-            let (bu, tk, tl) = (
-                charts::burrau::<f32>(),
+            let bu = charts::burrau::<f32>();
+            let (tk, tl) = to_end(
                 charts::burrau_theta_k::<f32>(),
                 charts::burrau_theta_lz::<f32>(),
+                std::f32::consts::FRAC_PI_2,
             );
             let w = |x: [f32; 2]| x.map(f64::from);
             let (bu64, tk64, tl64) = match twin {
-                Twin::Authored => (
-                    charts::burrau::<f64>(),
-                    charts::burrau_theta_k::<f64>(),
-                    charts::burrau_theta_lz::<f64>(),
-                ),
+                Twin::Authored => {
+                    let (k, lz) = to_end(
+                        charts::burrau_theta_k::<f64>(),
+                        charts::burrau_theta_lz::<f64>(),
+                        std::f64::consts::FRAC_PI_2,
+                    );
+                    (charts::burrau::<f64>(), k, lz)
+                }
                 Twin::Widened => (
                     Burrau {
                         nu_range: w(bu.nu_range),

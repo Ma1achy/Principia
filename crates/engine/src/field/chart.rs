@@ -10,7 +10,10 @@
 //! places a sample on the `(ξ, η)` plane. Don't give the chart a window of its own as well: the two would compose.
 
 use kernel::chart::invariant::Invariant;
-use kernel::chart::{InvariantLE, Latent, MassSimplex, SuvakovPlane, ThirdBody};
+use kernel::chart::{
+    BurrauThetaDeltaM, BurrauThetaK, BurrauThetaLz, InvariantLE, Latent, MassSimplex, SuvakovPlane,
+    ThirdBody,
+};
 use kernel::generated::links::Defaults;
 use kernel::stage::decode::DecodeOut;
 
@@ -71,6 +74,12 @@ pub enum Held {
     ThirdBody(ThirdBody<f32>),
     /// The Šuvakov plane at one middle mass.
     SuvakovPlane(SuvakovPlane<f32>),
+    /// The acute-angle Burrau chart `Φ_θ,K`.
+    BurrauThetaK(BurrauThetaK<f32>),
+    /// `Φ_θ,L_z`.
+    BurrauThetaLz(BurrauThetaLz<f32>),
+    /// The δm strip.
+    BurrauThetaDeltaM(BurrauThetaDeltaM<f32>),
 }
 
 impl Held {
@@ -115,6 +124,31 @@ impl Held {
                 }
                 Held::SuvakovPlane(suvakov_plane(m3))
             }
+            ChartId::BurrauThetaK {
+                theta_range,
+                k_max,
+                gamma_k,
+            } => Held::BurrauThetaK(BurrauThetaK {
+                theta_range: theta_range.map(narrow),
+                k_max: narrow(k_max),
+                gamma_k: narrow(gamma_k),
+            }),
+            ChartId::BurrauThetaLz {
+                theta_range,
+                k,
+                lz_fraction,
+            } => Held::BurrauThetaLz(BurrauThetaLz {
+                theta_range: theta_range.map(narrow),
+                k: narrow(k),
+                lz_fraction: narrow(lz_fraction),
+            }),
+            ChartId::BurrauThetaDeltaM {
+                theta_range,
+                m_target,
+            } => Held::BurrauThetaDeltaM(BurrauThetaDeltaM {
+                theta_range: theta_range.map(narrow),
+                m_target: m_target.map(narrow),
+            }),
         })
     }
 
@@ -128,6 +162,9 @@ impl Held {
             Held::MassSimplex(c) => validate_holds(c, None, lz_star),
             Held::ThirdBody(c) => validate_holds(c, None, lz_star),
             Held::SuvakovPlane(c) => validate_holds(c, None, lz_star),
+            Held::BurrauThetaK(c) => validate_holds(c, None, lz_star),
+            Held::BurrauThetaLz(c) => validate_holds(c, None, lz_star),
+            Held::BurrauThetaDeltaM(c) => validate_holds(c, None, lz_star),
         }
         .map_err(refused)
     }
@@ -149,6 +186,9 @@ impl Decode for Held {
             Held::MassSimplex(c) => c.decode(uv, key),
             Held::ThirdBody(c) => c.decode(uv, key),
             Held::SuvakovPlane(c) => c.decode(uv, key),
+            Held::BurrauThetaK(c) => c.decode(uv, key),
+            Held::BurrauThetaLz(c) => c.decode(uv, key),
+            Held::BurrauThetaDeltaM(c) => c.decode(uv, key),
         }
     }
 }

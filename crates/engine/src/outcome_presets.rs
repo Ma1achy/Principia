@@ -19,6 +19,12 @@
 //!   bound radius at the key's middle mass, every start at the collinear configuration with total momentum zero. The
 //!   preset opens at equal masses and [`suvakov_edit`] sets another middle mass and its window together.
 //!
+//! - [`Preset::BurrauThetaK`], [`Preset::BurrauThetaLz`] and [`Preset::BurrauThetaDeltaM`], the acute-angle Burrau
+//!   charts (chart_reference §4.5) over the register's full acute range, `θ` from the thinnest triangle of one leg
+//!   ordering to its leg-swapped twin: both labellings of each shape are drawn, `θ` and `π/2 − θ` the same triangle with
+//!   bodies 1 and 2 exchanged. The symmetry filter's leg swap ([`crate::chart_authoring::symmetry::view_mask`]) shows
+//!   each pair once, on the display only.
+//!
 //! **Units.** Every decode is in the canonical gauge, `Σm = 1`, `I = 1`, `G = 1`, so `L*` and `K_max` are in those units.
 //!
 //! **The escape criterion** ([`provenance`]) is printed from the live sim key, never from the preset's own text: the
@@ -31,8 +37,14 @@
 
 use kernel::chart::invariant::Invariant;
 use kernel::chart::suvakov_plane::bound_radius;
-use kernel::chart::{InvariantLE, MassSimplex, SuvakovPlane, ThirdBody};
+use kernel::chart::{
+    BurrauThetaDeltaM, BurrauThetaK, BurrauThetaLz, InvariantLE, MassSimplex, SuvakovPlane,
+    ThirdBody,
+};
 use kernel::generated::constants::CHAZY_DELTA;
+use ledger::constants::{
+    BURRAU_THETA_LZ_FRACTION, BURRAU_THETA_LZ_K, BURRAU_THETA_MAX, BURRAU_THETA_MIN, GAMMA_K, K_MAX,
+};
 
 use kernel::payload::STATE_RUNNING;
 
@@ -57,6 +69,12 @@ pub enum Preset {
     FreeFall,
     /// The Šuvakov plane `(p₁, p₂)`, at the key's middle mass.
     SuvakovPlane,
+    /// The acute-angle Burrau chart `θ × K`, both leg orderings.
+    BurrauThetaK,
+    /// The acute-angle Burrau chart `θ × L_z`, both leg orderings.
+    BurrauThetaLz,
+    /// The δm strip `θ × δm`, both leg orderings, toward equal masses.
+    BurrauThetaDeltaM,
 }
 
 /// The chart a preset decodes, at f32 as the field and the GPU's uniform hold it.
@@ -70,15 +88,24 @@ pub enum PresetChart {
     ThirdBody(ThirdBody<f32>),
     /// The Šuvakov plane at the preset's opening (equal) middle mass; the live mass is the sim key's.
     SuvakovPlane(SuvakovPlane<f32>),
+    /// `Φ_θ,K`.
+    BurrauThetaK(BurrauThetaK<f32>),
+    /// `Φ_θ,L_z`.
+    BurrauThetaLz(BurrauThetaLz<f32>),
+    /// The δm strip.
+    BurrauThetaDeltaM(BurrauThetaDeltaM<f32>),
 }
 
 impl Preset {
     /// Every preset, in the switcher's order.
-    pub const ALL: [Preset; 4] = [
+    pub const ALL: [Preset; 7] = [
         Preset::LzEnergy,
         Preset::RotatingSimplex,
         Preset::FreeFall,
         Preset::SuvakovPlane,
+        Preset::BurrauThetaK,
+        Preset::BurrauThetaLz,
+        Preset::BurrauThetaDeltaM,
     ];
 
     /// The preset's id, as a saved record names it.
@@ -88,6 +115,9 @@ impl Preset {
             Preset::RotatingSimplex => "outcome_rotating_simplex",
             Preset::FreeFall => "outcome_free_fall_plane",
             Preset::SuvakovPlane => "outcome_suvakov_plane",
+            Preset::BurrauThetaK => "outcome_burrau_theta_k",
+            Preset::BurrauThetaLz => "outcome_burrau_theta_lz",
+            Preset::BurrauThetaDeltaM => "outcome_burrau_theta_delta_m",
         }
     }
 
@@ -98,6 +128,9 @@ impl Preset {
             Preset::RotatingSimplex => "Masses at L_z = ¼, Burrau shape",
             Preset::FreeFall => "Free-fall plane (third body at rest)",
             Preset::SuvakovPlane => "Šuvakov plane (outer-body velocity)",
+            Preset::BurrauThetaK => "Burrau θ × K, both leg orderings",
+            Preset::BurrauThetaLz => "Burrau θ × L_z, both leg orderings",
+            Preset::BurrauThetaDeltaM => "Burrau θ × δm, both leg orderings",
         }
     }
 
@@ -118,6 +151,20 @@ impl Preset {
             }),
             Preset::FreeFall => PresetChart::ThirdBody(third_body([1.0; 3])),
             Preset::SuvakovPlane => PresetChart::SuvakovPlane(suvakov_plane(1.0)),
+            Preset::BurrauThetaK => PresetChart::BurrauThetaK(BurrauThetaK {
+                theta_range: theta_range(),
+                k_max: K_MAX.number() as f32,
+                gamma_k: GAMMA_K.number() as f32,
+            }),
+            Preset::BurrauThetaLz => PresetChart::BurrauThetaLz(BurrauThetaLz {
+                theta_range: theta_range(),
+                k: BURRAU_THETA_LZ_K.number() as f32,
+                lz_fraction: BURRAU_THETA_LZ_FRACTION.number() as f32,
+            }),
+            Preset::BurrauThetaDeltaM => PresetChart::BurrauThetaDeltaM(BurrauThetaDeltaM {
+                theta_range: theta_range(),
+                m_target: BurrauThetaDeltaM::<f32>::equal_masses(),
+            }),
         }
     }
 
@@ -138,7 +185,12 @@ impl Preset {
     /// CPU's f64 hold and the GPU's f32 uniform name one number.
     pub fn lz_star(self) -> Option<f64> {
         match self {
-            Preset::LzEnergy | Preset::FreeFall | Preset::SuvakovPlane => None,
+            Preset::LzEnergy
+            | Preset::FreeFall
+            | Preset::SuvakovPlane
+            | Preset::BurrauThetaK
+            | Preset::BurrauThetaLz
+            | Preset::BurrauThetaDeltaM => None,
             Preset::RotatingSimplex => Some(0.25),
         }
     }
@@ -214,6 +266,24 @@ impl Preset {
                 size: [1, 1],
             }
             .sim_key(),
+            PresetChart::BurrauThetaK(chart) => Quad {
+                chart,
+                window: self.window(),
+                size: [1, 1],
+            }
+            .sim_key(),
+            PresetChart::BurrauThetaLz(chart) => Quad {
+                chart,
+                window: self.window(),
+                size: [1, 1],
+            }
+            .sim_key(),
+            PresetChart::BurrauThetaDeltaM(chart) => Quad {
+                chart,
+                window: self.window(),
+                size: [1, 1],
+            }
+            .sim_key(),
             // The key's masses are the f64 ratio normalised once; the f32 chart's `id()` would normalise the widened
             // f32 masses again, which is not bit-equal for most ratios.
             PresetChart::ThirdBody(chart) => {
@@ -233,6 +303,14 @@ impl Preset {
         sim.escape.stop_on_escape = self.stop_on_escape();
         sim
     }
+}
+
+/// The register's full acute range `[θ_min, θ_max]`, both f32-exact.
+fn theta_range() -> [f32; 2] {
+    [
+        BURRAU_THETA_MIN.number() as f32,
+        BURRAU_THETA_MAX.number() as f32,
+    ]
 }
 
 /// The edit that puts `sim` on the free-fall plane at the masses in the ratio `ratio`, its window and every other
@@ -338,6 +416,29 @@ pub fn provenance(preset: Preset, sim: &SimConfig, tally: Option<Tally>) -> Vec<
         ChartId::SuvakovPlane { m3 } => format!(
             "chart: Šuvakov plane (p₁, p₂): bodies at (−1, 0), (0, 0) and (1, 0), the outer bodies of mass 1 with velocity (p₁, p₂) and the middle body of mass {m3} with −2(p₁, p₂)/{m3}; the total momentum and L_z are zero, and each start is rescaled to I = 1"
         ),
+        ChartId::BurrauThetaK {
+            theta_range,
+            k_max,
+            gamma_k,
+        } => format!(
+            "chart: Burrau θ × K: the right triangle of acute angle θ ∈ [{}, {}] rad, both leg orderings, masses the opposite sides, released at L_z = 0 with K = {k_max}·v^{gamma_k}",
+            theta_range[0], theta_range[1]
+        ),
+        ChartId::BurrauThetaLz {
+            theta_range,
+            k,
+            lz_fraction,
+        } => format!(
+            "chart: Burrau θ × L_z: the right triangle of acute angle θ ∈ [{}, {}] rad, both leg orderings, masses the opposite sides, at K = {k} with L_z = (2v − 1)·{lz_fraction}·√(2K)",
+            theta_range[0], theta_range[1]
+        ),
+        ChartId::BurrauThetaDeltaM {
+            theta_range,
+            m_target,
+        } => format!(
+            "chart: Burrau θ × δm: the right triangle of acute angle θ ∈ [{}, {}] rad, both leg orderings, at rest, masses (1 − v)·m_Burrau + v·({}, {}, {})",
+            theta_range[0], theta_range[1], m_target[0], m_target[1], m_target[2]
+        ),
         ChartId::ThirdBody { masses } => format!(
             "chart: free-fall plane (ξ, η): body 2 at (ξ, η) with bodies 0 and 1 at (−½, 0) and (+½, 0), released from rest and rescaled to I = 1; masses m₀:m₁:m₂ = {}:{}:{} (normalised); a start with body 2 on body 0 or body 1 is a collision at t = 0",
             masses[0], masses[1], masses[2]
@@ -351,6 +452,10 @@ pub fn provenance(preset: Preset, sim: &SimConfig, tally: Option<Tally>) -> Vec<
             "held: L_z = {l} (canonical gauge, Σm = I = G = 1); a rest start becomes the rigid rotation (L*/I)·J r"
         ),
         (ChartId::InvariantLe { .. }, None) => "held: none; L_z is the chart's horizontal axis".to_owned(),
+        (ChartId::BurrauThetaK { .. }, None) => {
+            "held: none; the momenta are the expansion at L_z = 0 and the row's K".to_owned()
+        }
+        (ChartId::BurrauThetaLz { .. }, None) => "held: none; L_z is the chart's vertical axis".to_owned(),
         (_, None) => "held: none; released from rest".to_owned(),
     });
     lines.push(format!(
