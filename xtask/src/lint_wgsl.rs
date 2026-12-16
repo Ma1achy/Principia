@@ -180,8 +180,9 @@ pub fn occupancy(rel: &str) -> Option<Occupancy> {
 /// structural views and the fallback tint and pending hatch read the scheduler's quad fields (Part 6: the quad fields
 /// and the structural overlays); the FTLE-running and diffusion-slope views read `dt_macro` (Part 5, "Live-state &
 /// array inspection"); the whole-word hash hands the word to `dbg_hash_word` (Part 6's word views); and the coordinate
-/// presets read the quad's frame (Part 6's UV view; debug_tooling_plan §F).
-pub const EXCEPTIONS: [(&str, Rule); 13] = [
+/// presets read the quad's frame (Part 6's UV view; debug_tooling_plan §F); and Chart position reads its target chart's
+/// projection ([`CHART_POSITION`]).
+pub const EXCEPTIONS: [(&str, Rule); 14] = [
     (
         "crates/render/frag/debug/generated/r_sh.wgsl",
         Rule::ShadowRead,
@@ -234,7 +235,12 @@ pub const EXCEPTIONS: [(&str, Rule); 13] = [
         "crates/render/frag/runtime/debug/presets/coordinate_delta_colour.wgsl",
         Rule::ChartState,
     ),
+    (CHART_POSITION, Rule::ChartState),
 ];
+
+/// Chart position, the source whose field is the state's point on a target chart: it reads the chart's projection by
+/// definition (state map SM1), at the playhead or `t = 0` only, never a fixed `t`.
+pub const CHART_POSITION: &str = "crates/render/shaders/wgsl/frag/source/chart_position.wgsl";
 
 /// Whether the file at `rel` is excepted from `rule` ([`EXCEPTIONS`]).
 pub fn excepted(rel: &str, rule: Rule) -> bool {
@@ -545,7 +551,11 @@ fn lint_lib(root: &Path, accessors: &BTreeSet<String>) -> Result<Vec<FileReport>
                     .any(|slot| rel.starts_with(&format!("{OCCUPANT_DIR}/{slot}/")))
         }) {
             view_context(root).and_then(|context| {
-                let context = format!("{context}{}", uniform_block(&source)?);
+                let context = format!(
+                    "{context}{}{}",
+                    projection(&source)?,
+                    uniform_block(&source)?
+                );
                 let source = at_default_fields(&source);
                 check_occupant_after(&context, &source, occupancy, accessors)
             })
@@ -575,6 +585,17 @@ fn lint_lib(root: &Path, accessors: &BTreeSet<String>) -> Result<Vec<FileReport>
         });
     }
     Ok(reports)
+}
+
+/// The target chart's projection the assembler places before a node that calls it (`chart_position_place`), at the
+/// source's default target, the view's own latent chart, whose block is the largest (the encode with the projection);
+/// empty for any other node.
+pub fn projection(source: &str) -> Result<String, String> {
+    use engine::contract::stain::chart_position as cp;
+    if !cp::projects(source) {
+        return Ok(String::new());
+    }
+    cp::block_for(cp::TARGET_VIEW, cp::Target::Latent.code())
 }
 
 /// The slots whose occupants read the stain's context, `ctx` (render contract Part 1): a built-in occupant under one
@@ -706,7 +727,7 @@ pub fn is_template(source: &str) -> bool {
 /// `source` with each `field` uniform read as the field it defaults to, as the assembler writes it into the code:
 /// `as_field(uniforms.<name>)` as a scalar source's `Field`, `uniforms.<name>` as the field's value. A vector field's
 /// default is read as a scalar here; the lint's float rules see the same expression shape.
-fn at_default_fields(source: &str) -> String {
+pub fn at_default_fields(source: &str) -> String {
     let mut out = source.to_owned();
     for line in source.lines() {
         let Some(rest) = line.trim_start().strip_prefix("// @uniform") else {

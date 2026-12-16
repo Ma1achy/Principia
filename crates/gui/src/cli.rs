@@ -99,7 +99,12 @@ pub mod real {
                         (side, canvas, Some(check))
                     }
                     None => {
-                        let (side, canvas) = open_capture_following(chart_backend()?, args.preset)?;
+                        let (side, canvas) = open_capture_following(
+                            chart_backend()?,
+                            args.preset,
+                            args.stain.as_deref(),
+                            args.horizon.as_deref(),
+                        )?;
                         (side, canvas, None)
                     }
                 };
@@ -237,6 +242,8 @@ pub mod real {
     pub fn open_capture_following(
         backend: Arc<dyn FieldBackend>,
         preset: Option<engine::outcome_presets::Preset>,
+        stain: Option<&str>,
+        horizon: Option<&str>,
     ) -> Result<(RealSide, Arc<RealCanvas>), String> {
         let (mut sim, mut render) = capture_view();
         if let Some(preset) = preset {
@@ -244,6 +251,17 @@ pub mod real {
                 engine::contract::store::write_sim(&mut sim, field);
             }
             render.stain_graph = engine::presets::outcome_t_end().map_err(|e| e.to_string())?;
+        }
+        if let Some(id) = stain {
+            let id = engine::contract::stain::preset::library()
+                .map_err(|e| e.to_string())?
+                .into_iter()
+                .find(|p| p.id == id && !p.locked())
+                .ok_or(format!("capture: --stain names no production stain `{id}`"))?;
+            render.stain_graph = id.graph;
+        }
+        if let Some(t) = horizon {
+            sim.horizon.t = t.parse().map_err(|_| format!("capture: --horizon `{t}`"))?;
         }
         let context = crate::device::open("gui real canvas")?;
         let gpu = gpu_source(&context);

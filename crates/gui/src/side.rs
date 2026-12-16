@@ -1646,6 +1646,8 @@ impl RealSide {
                 compiler.reads(),
             )
         };
+        let (graph, projection) = crate::real::chart_position_view(graph, self.store.sim());
+        canvas.set_projection(projection);
         canvas.set_stain(graph);
         canvas.set_reads(reads);
         Some(canvas)

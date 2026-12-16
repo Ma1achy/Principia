@@ -21,6 +21,7 @@ use engine::contract::canvas::{Canvas, CanvasContext};
 use engine::contract::render_state::{NodeId, StainGraph};
 use engine::contract::sim_config::SimConfig;
 use engine::contract::stain::assembled::Tier;
+use engine::contract::stain::chart_position;
 use engine::contract::stain::view::{self, CompileError, FrameInputs, Records, Stain, StainView};
 use engine::field::{Field, FieldBackend, RecordBytes, Stored};
 
@@ -48,6 +49,28 @@ pub fn capture_view() -> (SimConfig, engine::contract::render_state::RenderState
     let (mut sim, render) = start();
     sim.plane.z0 = [0.0; 8];
     (sim, render)
+}
+
+/// `g` with each Chart position node told the view's chart and window (`view`, `window`), and the target chart's
+/// decode uniform its projection reads, from `sim`, the view.
+pub fn chart_position_view(
+    mut g: StainGraph,
+    sim: &SimConfig,
+) -> (StainGraph, [u32; chart_position::UNIFORM_WORDS]) {
+    let at = chart_position::view_target(sim);
+    let ids: Vec<NodeId> = g
+        .nodes()
+        .filter(|n| {
+            matches!(&n.occupant, engine::contract::stain::graph::Occupant::Named(name) if chart_position::is_source(name))
+        })
+        .map(|n| n.id)
+        .collect();
+    for id in ids {
+        // A node the graph refuses keeps its params; its picture says why.
+        let _ = g.set_param(id, "view", vec![f64::from(at.code)]);
+        let _ = g.set_param(id, "window", at.window.map(f64::from).to_vec());
+    }
+    (g, at.words.unwrap_or([0; chart_position::UNIFORM_WORDS]))
 }
 
 /// The samples across and up of the field the app shows.
@@ -486,6 +509,8 @@ pub struct RealCanvas {
     view: Mutex<Option<Views>>,
     /// The graph the next draws show.
     stain: Mutex<StainGraph>,
+    /// The target chart's decode uniform Chart position's projection reads.
+    projection: Mutex<[u32; chart_position::UNIFORM_WORDS]>,
     /// What its shaders read, as the compiler last read them.
     reads: Mutex<ReadsOf>,
     /// The placement of the placed figure's next draw.
@@ -524,6 +549,7 @@ impl RealCanvas {
             pending: Mutex::new(None),
             view: Mutex::new(None),
             stain: Mutex::new(start().1.stain_graph),
+            projection: Mutex::new([0; chart_position::UNIFORM_WORDS]),
             reads: Mutex::default(),
             placement: Mutex::new(Placement::IDENTITY),
             background: Mutex::new(crate::device::default_background()),
@@ -544,6 +570,11 @@ impl RealCanvas {
             self.drew_compiling.store(true, Ordering::SeqCst);
             *stain = g;
         }
+    }
+
+    /// The next draws give Chart position's projection the target chart's decode uniform `words`.
+    pub fn set_projection(&self, words: [u32; chart_position::UNIFORM_WORDS]) {
+        *self.projection.lock().expect("the projection lock") = words;
     }
 
     /// The next draws write each measured range by `reads`.
@@ -802,6 +833,8 @@ impl RealCanvas {
             }
         }
         let v = &mut views.views[0];
+        v.view
+            .set_projection(&self.projection.lock().expect("the projection lock"));
         #[cfg(test)]
         if self.completion_order.load(Ordering::SeqCst) {
             v.view.wait();

@@ -506,6 +506,8 @@ pub struct RenderLoop {
     clock: FrameClock,
     prelude: wgpu::Buffer,
     frame: wgpu::Buffer,
+    /// The target chart's decode uniform, bound for a stain that reads Chart position's projection.
+    projection: wgpu::Buffer,
     sim: Option<(wgpu::Buffer, Option<wgpu::Buffer>)>,
     /// The `ICDescriptor` buffer, bound for a stain that reads `ctx.ic` (RQ-227).
     ic: Option<wgpu::Buffer>,
@@ -538,6 +540,7 @@ impl RenderLoop {
             clock: FrameClock::new(false),
             prelude,
             frame,
+            projection: projection_buffer(device),
             sim: None,
             ic: None,
             bound: None,
@@ -566,6 +569,7 @@ impl RenderLoop {
         self.layers = layers;
         self.prelude = prelude;
         self.frame = frame;
+        self.projection = projection_buffer(device);
         self.sim = None;
         self.ic = None;
         self.bound = None;
@@ -577,6 +581,16 @@ impl RenderLoop {
     /// `crate::present::canvas_background`.
     pub fn set_background(&mut self, background: [f32; 3]) {
         self.background = background;
+    }
+
+    /// Sets the target chart's decode uniform that Chart position's projection reads: a uniform, written now, so it
+    /// recompiles nothing and rebinds nothing.
+    pub fn set_projection(&mut self, words: &[u32; crate::chart_position::UNIFORM_WORDS]) {
+        self.queue.write_buffer(
+            &self.projection,
+            0,
+            &crate::chart_position::uniform_bytes(words),
+        );
     }
 
     /// The pipeline cache: requests go through it.
@@ -727,7 +741,7 @@ impl RenderLoop {
                 Ok::<_, String>([
                     current.uniform_group(device, &self.prelude),
                     current.sim_group_ic(device, simstate, word.as_ref(), self.ic.as_ref())?,
-                    current.frame_group(device, &self.frame),
+                    current.frame_group(device, &self.frame, &self.projection),
                 ])
             })??;
             self.binds += 1;
@@ -762,4 +776,14 @@ impl RenderLoop {
             .composite(&mut encoder, &self.layers, target);
         self.queue.submit([encoder.finish()]);
     }
+}
+
+/// The target chart's decode uniform's buffer, zero until it is set.
+fn projection_buffer(device: &wgpu::Device) -> wgpu::Buffer {
+    device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("chart position projection"),
+        size: (crate::chart_position::UNIFORM_WORDS * 4) as u64,
+        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    })
 }

@@ -179,21 +179,23 @@ Part 2's validity rules, the shadow rule of `principia_dd_generation_root.md` §
   (R-255). The guard is read where `has_ftle` itself is read: an occupant that uses `has_ftle` in a `const` declaration
   is not seen to be guarded, and the lint reports the first read of `ftle` or `ensemble_spread` in each of its functions
   as unchecked.
-- **The exceptions**, each to the one rule it names, as Part 5, Part 6 or R-79's debug exception requires them: the
+- **The exceptions**, each to the one rule it names, as Part 5, Part 6 or the debug views' exception requires them: the
   field views of `r_sh` and `p_sh` and their direction-cosine reductions read the shadow (Part 6: a view per field,
   every struct); the structural views `debug/s_*` and the posts `fallback_tint` and `pending_hatch` read the scheduler's
   quad fields (Part 6: the quad fields and the structural overlays); the FTLE-running and diffusion-slope views read
   `ctx.params.delta_sync` and `ctx.params.tick` (Part 5, "Live-state & array inspection": `S/t` and `C_ty/C_tt`); the whole-word hash view hands
   the word to `dbg_hash_word` (Part 6's word views: `dbg_hash` of the uint4); and the coordinate presets read the quad's
-  frame (Part 6's UV view; debug tooling plan §F's UV passthrough). These are the views built so far. A later view that
-  Part 5, Part 6 or R-79's debug exception lets read what a rule forbids is excepted by the task that builds it, which
-  adds it here, to the one rule it reads past, with the reason, and to the lint's list, as these were: so, when they are
-  built, the DECODE view, its agreement presets and ROUNDTRIP, which read `ctx.chart.z` (the chart's; Part 6's field
-  views), the impurity-mask cross-check, which reads the quad's `dominant_outcome` (the scheduler's; Part 6's
-  cross-checks), and the diffusion (Welford) cross-check, which reads `ctx.params.delta_sync` to recompute `C_tt(n)` (the
-  integrator's; dd_generation_root §3.5). Chart position, the state map's source, is one too (R-558, ruling RQ-489):
-  when built, it reads the target chart, its parameters and its inverse, generated to WGSL from the one Rust source
-  (R-116; `principia_state_map.md` SM2), past seam 6's chart rule, and TASK-M7-47 adds it here and to the lint's list.
+  frame (Part 6's UV view; debug tooling plan §F's UV passthrough); and Chart position, the state map's source, reads
+  its target chart's projection, generated to WGSL from the one Rust source (`principia_state_map.md` SM1, SM2), where
+  a node calls `chart_position_place`: its field is the point on that chart of the state the sample holds, never a
+  state at a `t` of its own. It is excepted from seam 6's chart rule only, and reads no integrator or scheduler field. The lint reads
+  a call that reaches a target chart's generated uniform (`fp_<chart>_uniforms`) as a read of the chart. These are the
+  views built so far. A later view that Part 5, Part 6 or the debug views' exception lets read what a rule forbids is
+  excepted by the task that builds it, which adds it here, to the one rule it reads past, with the reason, and to the
+  lint's list, as these were: so, when they are built, the DECODE view, its agreement presets and ROUNDTRIP, which read
+  `ctx.chart.z` (the chart's; Part 6's field views), the impurity-mask cross-check, which reads the quad's
+  `dominant_outcome` (the scheduler's; Part 6's cross-checks), and the diffusion (Welford) cross-check, which reads
+  `ctx.params.delta_sync` to recompute `C_tt(n)` (the integrator's; dd_generation_root §3.5).
 
 ---
 

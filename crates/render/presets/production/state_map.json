@@ -1,0 +1,41 @@
+{
+  "graph": {
+    "nodes": [
+      {
+        "id": 1,
+        "kind": "out",
+        "occupant": "none",
+        "params": {}
+      },
+      {
+        "id": 2,
+        "kind": "source",
+        "occupant": {
+          "builtin": "chart_position"
+        },
+        "params": {}
+      },
+      {
+        "id": 3,
+        "kind": "map",
+        "occupant": {
+          "builtin": "chart_position_result"
+        },
+        "params": {}
+      }
+    ],
+    "wires": [
+      {
+        "from": 3,
+        "port": 0,
+        "to": 1
+      },
+      {
+        "from": 2,
+        "port": 0,
+        "to": 3
+      }
+    ]
+  },
+  "name": "State map"
+}

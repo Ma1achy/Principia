@@ -1727,6 +1727,15 @@ fn source(
             crate::allow::refuse_held(text)?;
         }
     }
+    let projecting = live
+        .iter()
+        .filter(|&&i| !dropped.nodes.contains(&i))
+        .filter_map(|&i| {
+            stain
+                .text(i)
+                .map(|text| (text, stain.declarations[i].uniforms.as_slice()))
+        });
+    out.push_str(&projection(projecting)?);
     let first = prelude::uniforms_binding();
     let mut uniforms = Vec::new();
     let mut standard_nodes: Vec<usize> = Vec::new();
@@ -1848,6 +1857,51 @@ fn source(
     ));
     out.push_str(arm.unwrap_or(PRESENTATION_HOOK));
     Ok((out, uniforms))
+}
+
+/// The Chart position block (`crate::chart_position::block_for`) the node texts `nodes`, each with its declared
+/// uniforms, need: none where no node calls the target's projection. A stain holds one target, the binding's.
+pub(crate) fn projection<'a>(
+    nodes: impl Iterator<Item = (&'a str, &'a [Uniform])>,
+) -> Result<String, AssembleError> {
+    let mut chosen: Option<(u32, u32)> = None;
+    for (text, uniforms) in nodes {
+        if !crate::chart_position::projects(text) {
+            continue;
+        }
+        let value = |name: &str| {
+            uniforms
+                .iter()
+                .find(|u| u.name == name)
+                .and_then(|u| u.default.first())
+                .map(|&v| v as u32)
+                .ok_or_else(|| {
+                    AssembleError::Occupant(format!(
+                        "a node that calls `{}` declares no baked `{name}`",
+                        crate::chart_position::PLACE_FN
+                    ))
+                })
+        };
+        let this = (value("target")?, value("view")?);
+        match chosen {
+            Some(c)
+                if crate::chart_position::resolve(c.0, c.1)
+                    != crate::chart_position::resolve(this.0, this.1) =>
+            {
+                return Err(AssembleError::Occupant(
+                    "two Chart position nodes with different charts: a stain holds one target"
+                        .into(),
+                ))
+            }
+            _ => chosen = Some(this),
+        }
+    }
+    match chosen {
+        Some((target, view)) => {
+            crate::chart_position::block_for(target, view).map_err(AssembleError::Occupant)
+        }
+        None => Ok(String::new()),
+    }
 }
 
 fn label(occupant: &Occupant) -> String {

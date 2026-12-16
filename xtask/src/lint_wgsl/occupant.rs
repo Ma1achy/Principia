@@ -77,6 +77,52 @@ fn denied(structure: &str, member: &str) -> Option<Rule> {
     }
 }
 
+/// Whether `global` is a target chart's generated uniform, `fp_<chart>_uniforms` (`crates/render/wgsl/project.wgsl`).
+fn chart_uniform(global: &naga::GlobalVariable) -> bool {
+    global.space == AddressSpace::Uniform
+        && global
+            .name
+            .as_deref()
+            .is_some_and(|n| n.starts_with("fp_") && n.ends_with("_uniforms"))
+}
+
+/// The functions `block` calls, recursively through its nested blocks.
+fn callees(block: &Block) -> Vec<Handle<Function>> {
+    let mut out = Vec::new();
+    walk(block, &mut Path::new(), &mut |s, _, _| {
+        if let Statement::Call { function, .. } = *s {
+            out.push(function);
+        }
+    });
+    out
+}
+
+/// The functions of `module` that read a target chart's generated uniform ([`chart_uniform`]), directly or through a
+/// call: the chart's projection and whatever reaches it.
+fn chart_readers(module: &Module) -> HashSet<Handle<Function>> {
+    let mut readers: HashSet<Handle<Function>> = module
+        .functions
+        .iter()
+        .filter(|(_, f)| {
+            f.expressions.iter().any(|(_, e)| {
+                matches!(*e, Expression::GlobalVariable(g) if chart_uniform(&module.global_variables[g]))
+            })
+        })
+        .map(|(h, _)| h)
+        .collect();
+    loop {
+        let before = readers.len();
+        for (h, f) in module.functions.iter() {
+            if !readers.contains(&h) && callees(&f.body).iter().any(|c| readers.contains(c)) {
+                readers.insert(h);
+            }
+        }
+        if readers.len() == before {
+            return readers;
+        }
+    }
+}
+
 /// Every function and entry point of `module`, with its validation info.
 fn each_function<'m>(
     module: &'m Module,
@@ -286,6 +332,7 @@ pub(super) fn occupant(
     accessors: &BTreeSet<String>,
 ) -> Vec<Finding> {
     let mut found = Vec::new();
+    let readers = chart_readers(module);
     for (function, fi) in each_function(module, info) {
         let fname = function.name.as_deref().unwrap_or("(unnamed)");
         let span = |h| function.expressions.get_span(h);
@@ -326,6 +373,28 @@ pub(super) fn occupant(
             }
         }
         found.extend(raw_word(module, function, fi, source, accessors));
+        walk(&function.body, &mut Path::new(), &mut |s, span, _| {
+            if let Statement::Call {
+                function: callee, ..
+            } = *s
+            {
+                if readers.contains(&callee) {
+                    let name = module.functions[callee]
+                        .name
+                        .as_deref()
+                        .unwrap_or("(unnamed)");
+                    found.push(at(
+                        Rule::ChartState,
+                        format!(
+                            "`{fname}` calls `{name}`, which reads a target chart's projection: no colour equation \
+                             references chart state (seam 6)"
+                        ),
+                        span,
+                        source,
+                    ));
+                }
+            }
+        });
     }
     found
 }
@@ -346,6 +415,16 @@ fn guards<'m>(module: &'m Module, info: &'m ModuleInfo, own: bool) -> Vec<Guard<
         .chain(module.entry_points.iter().map(|_| None));
     each_function(module, info)
         .zip(handles)
+        // A function that reads neither member has no use to check; don't build its flow, which over the generated
+        // projection's functions (thousands of locals) takes minutes.
+        .filter(|((function, fi), _)| {
+            function.expressions.iter().any(|(h, _)| {
+                matches!(
+                    member(module, function, fi, h),
+                    Some((SIMSTATE, "ftle" | "ensemble_spread"))
+                )
+            })
+        })
         .map(|((function, fi), handle)| {
             let own: HashSet<u32> = contexts
                 .iter()

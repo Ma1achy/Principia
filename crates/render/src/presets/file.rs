@@ -128,6 +128,7 @@ files! {
     Production / "production" / "outcome",
     Production / "production" / "outcome_ftle",
     Production / "production" / "outcome_t_end",
+    Production / "production" / "state_map",
     Debug / "debug" / "uv_screen",
     Debug / "debug" / "uv_quad",
     Debug / "debug" / "coordinate_uv",
