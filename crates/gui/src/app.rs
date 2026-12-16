@@ -1331,6 +1331,7 @@ impl<S: EngineSide> App<S> {
                 keyboard: &mut self.keyboard,
                 edits,
                 held: self.time_axis.as_ref().map(|c| c.reason()),
+                refining: self.side.refining(),
             },
         );
         explore::legend::show(

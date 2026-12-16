@@ -1,10 +1,10 @@
-//! Time (render_gui_spec §G2, §G3; GUI_DESIGN_NOTES § "01 Explore"; 01_main.png; R-101, R-404, R-409 F1): bottom
-//! centre, play, step, a scrubber and speed. Transport, play / pause and speed, is `ViewUI`'s: not undoable, never
-//! read by the engine (R-96). The GUI's clock advances the playhead through `SetField`s marked "no history" while
-//! playing (`crate::clock`); a step is one `SetField`, and a scrub is live, the playhead edit sent every frame the
-//! dragged time changes, so the display time follows the drag, and the whole drag is one coalesced entry, the app
-//! sending each frame's edit under the pointer's hold's key (R-96, R-101, R-458 F2). Scrubbing back re-integrates on
-//! the real engine (TASK-M8-07); the mock's figure does not refine, so no progress is shown (applied per R-369).
+//! Time (render_gui_spec §G2, §G3; GUI_DESIGN_NOTES § "01 Explore"; 01_main.png): bottom centre, play, step, a
+//! scrubber and speed. Transport, play / pause and speed, is `ViewUI`'s: not undoable, never read by the engine. The
+//! GUI's clock advances the playhead through `SetField`s marked "no history" while playing (`crate::clock`); a step is
+//! one `SetField`, and a scrub is live, the playhead edit sent every frame the dragged time changes, so the display time
+//! follows the drag, and the whole drag is one coalesced entry, the app sending each frame's edit under the pointer's
+//! hold's key. While a scrub back re-integrates, its progress, the engine side's
+//! ([`crate::side::EngineSide::refining`]), reads "refining · N%" beside the scrubber.
 //!
 //! Its keys (§G3, R-409 F1): Time is a scope with children, step back, play, step, speed and the scrubber, in the
 //! order drawn. In navigation mode the arrows move between them and step no time; Enter on a button acts as its click;
@@ -38,6 +38,8 @@ pub const SCRUBBER: ScopeId = "time_scrubber";
 pub const TITLE: &str = "Time";
 /// The scrubber's hover tip.
 pub const SCRUB_TIP: &str = "Scrubbing back re-integrates";
+/// The scrub's progress, before its percentage.
+pub const REFINING: &str = "refining";
 /// The step-back button's label (a look choice, R-390: 01_main.png's ⏮).
 pub const BACK_LABEL: &str = "⏮";
 /// The play button's label while paused.
@@ -167,6 +169,11 @@ pub fn boundary_readout(t: f64) -> String {
     }
 }
 
+/// The scrub's progress `fraction`, `0` to `1`: "refining · 72%", the percentage whole and kept in `[0, 100]`.
+pub fn refining_text(fraction: f64) -> String {
+    format!("{REFINING} · {:.0}%", (100.0 * fraction).clamp(0.0, 100.0))
+}
+
 /// The speed readout: "× 1.00".
 pub fn speed_readout(speed: f64) -> String {
     format!("× {speed:.2}")
@@ -204,6 +211,8 @@ pub struct Panel<'a> {
     /// While the chart's time is an axis, the reason the controls are dimmed, shown beside them: they act on nothing
     /// and the playhead is not written.
     pub held: Option<&'a str>,
+    /// While a scrub back re-integrates, how far it has come, `0` to `1`.
+    pub refining: Option<f64>,
 }
 
 /// Draws Time in `rect`.
@@ -276,6 +285,9 @@ pub fn show(ui: &mut Ui, rect: Rect, panel: &mut Panel<'_>) {
                     )
                     .on_hover_text(SCRUB_TIP);
                 row.label(RichText::new(format!("{t:.1}")).monospace());
+                if let Some(fraction) = panel.refining {
+                    row.label(RichText::new(refining_text(fraction)).monospace().weak());
+                }
                 s
             })
             .inner;
