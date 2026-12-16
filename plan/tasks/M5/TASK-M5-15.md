@@ -42,3 +42,9 @@ camera paths produce byte-identical payloads for every common quad.
   it at the M5 gate.
 - The never-blank check compares no layout, so no artboard is needed; it is a property test.
 - Past the chart's `[0,1]²` the baseline cover is the coarsest cover of the whole viewport, extension included, its ancestor chain evict-exempt there too (caching contract Part 4); this task's tier is unchanged, and TASK-M8-56 and TASK-M8-55 extend it past the root.
+
+## Checked against the quadtree
+There is no baseline tier in the planner and no `xtask bench first-cover`.
+- `fallback_display_only`: partly. The draw list reads the cache only; `a_cell_shown_from_an_ancestor_repeats_its_texels`, `the_draw_list_draws_ancestors_stale_where_cells_are_missing` and the GUI's `real_planner::zooming_in_draws_the_held_quad_before_the_finer_ones_arrive`. No test asserts the child's entry stays absent until its own delivery.
+- `never_blank_pan`: partly, the GUI's `state_map_never_a_gap_the_grid_holds_the_view` and `state_map_never_a_gap_a_cell_is_drawn_from_the_cover` over a sweep of views with the cover held, not frames of a scripted pan.
+- `firewall_two_sessions`: partly. `state_map_firewall` (stain edits leave the plan unchanged), `a_child_quad_is_a_block_of_the_root_at_twice_the_resolution` and `a_pan_by_a_quad_reuses_the_overlapping_quads`; two sessions with different camera paths compared byte for byte are not built.

@@ -20,6 +20,15 @@
 //! normalized device coordinates, Y-up. The placement pass is the GUI's real field's (`gui/src/real/field.wgsl`)
 //! arithmetic, line for line, so a sample lands on the same pixels as the GUI's outcome image of the same field.
 //!
+//! **Copies** ([`StainView::with_copies`]): a supersampled field's `E + 1` copies, copy-major, are one field of `E + 1`
+//! planes stacked up the layer, plane `k` at layer rows `k·h..(k + 1)·h`: the colour pass shades them as any `w × (E +
+//! 1)·h` field, so each copy is drawn whole through the stain, and the placement pass resolves them, each pixel the mean
+//! of its texel's copies' colours in linear RGB, as `crate::resolve` does on the CPU. Nothing upstream of the colour is
+//! averaged. Don't average the stored bytes of a non-sRGB target as they are: they are gamma-encoded, and their mean
+//! darkens every edge between two colours.
+//! A node must shade from its own sample alone: one reading the pixel position (`debug_invalid`'s pattern) or a
+//! neighbour sees copy `k` at rows `k·h..`, so its pattern shifts per copy and the resolve blurs it.
+//!
 //! **No sample is forbidden.** The colour pass shades through `shade_sample`, whose validity lane is unclassified
 //! (`crate::assemble`), and the records carry no chart classification. The plan is unclear here (the thin slice names
 //! only the payload records as input); chose to leave `ctx.validity.forbidden` false because the real field's samples
@@ -116,7 +125,7 @@ impl Records<'_> {
 struct Place {
     pipeline: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
-    groups: Vec<([u32; 8], wgpu::BindGroup)>,
+    groups: Vec<([u32; 12], wgpu::BindGroup)>,
 }
 
 /// How many placements' bind groups are kept: the figure's, the preview's and two more, so a still frame makes none.
@@ -135,6 +144,11 @@ pub struct StainView {
     uploads: u64,
     /// The canvas background, 8-bit sRGB.
     background: [u8; 3],
+    /// The copies of each sample the records hold, at least 1.
+    copies: u32,
+    /// The control's: the copies' encoded bytes averaged as they are.
+    #[cfg(feature = "controls")]
+    gamma_mean: bool,
 }
 
 impl StainView {
@@ -151,11 +165,33 @@ impl StainView {
         tier: Tier,
         inputs: FrameInputs,
     ) -> Result<StainView, String> {
+        Self::with_copies(device, queue, format, size, 1, records, tier, inputs)
+    }
+
+    /// [`StainView::new`] for a field of `copies` copies of each of its `w × h` samples ([the module](self)): the
+    /// records copy-major, copy `k` of sample `(x, y)` at element `k·w·h + y·w + x`, and each pixel drawn as the mean of
+    /// its texel's copies. Refused, beside [`StainView::new`]'s refusals, for no copy, or a layer of `copies·h` rows
+    /// taller than the device's largest texture.
+    #[allow(clippy::too_many_arguments)]
+    pub fn with_copies(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        format: wgpu::TextureFormat,
+        size: [u32; 2],
+        copies: u32,
+        records: Records<'_>,
+        tier: Tier,
+        inputs: FrameInputs,
+    ) -> Result<StainView, String> {
         let [w, h] = size;
         if w == 0 || h == 0 {
             return Err(format!("a {w} × {h} field has no sample"));
         }
-        let render = RenderLoop::new(device, queue, LAYER_FORMAT, w, h)?;
+        let rows = h
+            .checked_mul(copies)
+            .filter(|&r| copies > 0 && r <= device.limits().max_texture_dimension_2d)
+            .ok_or_else(|| format!("{copies} copies of {h} rows are no layer on this device"))?;
+        let render = RenderLoop::new(device, queue, LAYER_FORMAT, w, rows)?;
         let place = place(device, format)?;
         let mut view = StainView {
             device: device.clone(),
@@ -168,6 +204,9 @@ impl StainView {
             place,
             uploads: 0,
             background: crate::present::CANVAS_BACKGROUND_SRGB8,
+            copies,
+            #[cfg(feature = "controls")]
+            gamma_mean: false,
         };
         view.set_records(records)?;
         Ok(view)
@@ -178,16 +217,27 @@ impl StainView {
         self.format
     }
 
-    /// The field's size, `[w, h]` samples.
+    /// The field's size, `[w, h]` samples: a copy's, whatever the copies.
     pub fn size(&self) -> [u32; 2] {
         self.size
+    }
+
+    /// The copies of each sample the records hold.
+    pub fn copies(&self) -> u32 {
+        self.copies
+    }
+
+    /// The control's: the copies' encoded bytes averaged as they are, on a non-sRGB target.
+    #[cfg(feature = "controls")]
+    pub fn set_gamma_mean(&mut self, on: bool) {
+        self.gamma_mean = on;
     }
 
     /// Replaces the field's records with `records`, of the same size and tier: new buffers, bound with the next draw.
     /// Refused, the old records kept, for records of another length.
     pub fn set_records(&mut self, records: Records<'_>) -> Result<(), String> {
         let [w, h] = self.size;
-        records.check(w as usize * h as usize, self.tier)?;
+        records.check(w as usize * h as usize * self.copies as usize, self.tier)?;
         // Written by the queue, not mapped at creation: a browser's WebGPU refuses a mapped-at-creation buffer once
         // another has been made (Chromium's "too large for the implementation" at 64 KiB), and the queue's write
         // is one every backend takes.
@@ -284,16 +334,17 @@ impl StainView {
         self.background = background;
     }
 
-    /// The placement uniform's words: the placement, and the background in the space the target is written in, linear
-    /// for an sRGB-typed target, encoded for any other.
-    fn place_words(&self, placement: Placement) -> [u32; 8] {
+    /// The placement uniform's words: the placement, the background in the space the target is written in, linear
+    /// for an sRGB-typed target, encoded for any other, and the resolve's: the copies, and whether the layer's texels
+    /// reach the shader encoded (a non-sRGB target's), to be decoded before they are averaged.
+    fn place_words(&self, placement: Placement) -> [u32; 12] {
         let Placement { centre, half } = placement;
         let background = if self.format.is_srgb() {
             crate::present::srgb8(self.background).map(|c| c as f32)
         } else {
             self.background.map(|c| f32::from(c) / 255.0)
         };
-        [
+        let floats = [
             centre[0],
             centre[1],
             half[0],
@@ -303,13 +354,22 @@ impl StainView {
             background[2],
             1.0,
         ]
-        .map(f32::to_bits)
+        .map(f32::to_bits);
+        #[cfg(feature = "controls")]
+        let gamma = u32::from(self.gamma_mean);
+        #[cfg(not(feature = "controls"))]
+        let gamma = 0;
+        let encoded = u32::from(!self.format.is_srgb());
+        let mut words = [0; 12];
+        words[..8].copy_from_slice(&floats);
+        words[8..].copy_from_slice(&[self.copies, encoded, gamma, 0]);
+        words
     }
 
     /// The bind group of the placement uniform `words`, kept from an earlier paint or made. Each uniform is a buffer of
     /// its own, never written again: a queue write lands before every pass of the next submit, so one buffer rewritten
     /// between two paints of a frame would draw both at the second's placement.
-    fn place_group(&mut self, words: [u32; 8]) -> &wgpu::BindGroup {
+    fn place_group(&mut self, words: [u32; 12]) -> &wgpu::BindGroup {
         use wgpu::util::DeviceExt;
         let kept = self.place.groups.iter().position(|(w, _)| *w == words);
         let k = kept.unwrap_or_else(|| {

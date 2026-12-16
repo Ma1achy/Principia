@@ -172,6 +172,23 @@ pub trait FieldBackend: Send + Sync {
         let stored = self.stored(sim, size)?;
         Ok((!cancel.is_set()).then_some(stored))
     }
+
+    /// Copy `copy` of every sample ([`ensemble`]'s offsets) with its record, as [`FieldBackend::stored_until`] gives
+    /// copy 0: the plane a quad job of that copy delivers. A backend that marches no copy but the centre refuses every
+    /// other, as the default does: don't serve copy 0 in its place, or a resolve averages one point `E + 1` times and
+    /// calls it anti-aliased.
+    fn stored_copy_until(
+        &self,
+        sim: &SimConfig,
+        size: [usize; 2],
+        copy: u32,
+        cancel: &Cancel,
+    ) -> Result<Option<Stored>, FieldError> {
+        if copy != 0 {
+            return Err(FieldError::NoCopies);
+        }
+        self.stored_until(sim, size, cancel)
+    }
 }
 
 /// A flag a job in flight reads to know it is no longer wanted, and the count of its samples done over the samples it
@@ -372,9 +389,21 @@ impl FieldBackend for Cpu {
         size: [usize; 2],
         cancel: &Cancel,
     ) -> Result<Option<Stored>, FieldError> {
+        self.stored_copy_until(sim, size, 0, cancel)
+    }
+
+    /// Copy `copy` alone, on the shared pool: [`Marcher::at_copy`] under [`Cpu::copies_with`], checked before every
+    /// sample as copy 0 is.
+    fn stored_copy_until(
+        &self,
+        sim: &SimConfig,
+        size: [usize; 2],
+        copy: u32,
+        cancel: &Cancel,
+    ) -> Result<Option<Stored>, FieldError> {
         let pool = shared_pool()?;
-        let Some((outcomes, records, read)) =
-            self.copies_until(pool, sim, size, true, 0, Some(cancel))?
+        let marcher = Marcher::new(sim, size, true)?.at_copy(copy);
+        let Some((outcomes, records, read)) = self.copies_with(pool, marcher, 0, Some(cancel))?
         else {
             return Ok(None);
         };
@@ -517,6 +546,8 @@ pub struct Marcher {
     horizon: f64,
     /// The plane's repetition: a sample decodes at its canonical coordinate ([`crate::quadtree::repeat::Repeats::reduce`]).
     repeats: crate::quadtree::repeat::Repeats,
+    /// The copy the marcher's copy 0 is ([`Marcher::at_copy`]): copy `k` asked of it is copy `base + k` of the field.
+    base: u32,
 }
 
 /// Where a CPU batch chart's starts come from: the decode of sample `i`'s copy `k`, given the plane point
@@ -552,6 +583,7 @@ impl Marcher {
             word,
             horizon: sim.horizon.t,
             repeats,
+            base: 0,
         })
     }
 
@@ -573,6 +605,14 @@ impl Marcher {
             source: Some(source),
             ..Self::new(sim, size, word)?
         })
+    }
+
+    /// The march of copy `copy` alone: its sample `i` (copy 0 of it) is copy `copy` of the field's sample `i`, the
+    /// record [`Cpu::supersampled_on`]'s plane `copy` holds there, bit for bit. A quad job marches one copy a job, so
+    /// each copy is its own cache entry and a larger `E` marches only the copies it adds.
+    pub fn at_copy(mut self, copy: u32) -> Self {
+        self.base = copy;
+        self
     }
 
     /// The march's top set to landing `steps`: the march a sample takes ends there, as a render whose horizon is that
@@ -649,6 +689,7 @@ impl Marcher {
     /// Copy `copy` of sample `i`'s decode at f64, the IC the field narrows and marches.
     fn decoded_copy(&self, i: usize, copy: u32) -> Result<DecodeOut<f64>, FieldError> {
         use chart::Decode;
+        let copy = self.base + copy;
         let at = ensemble::point(&self.quad, i, copy);
         if let Some(source) = &self.source {
             return Ok(source(i, copy, at));
@@ -665,7 +706,7 @@ impl Marcher {
 
     /// The chart point (plane coordinates) the field decodes sample `i` at.
     pub fn uv(&self, i: usize) -> [f64; 2] {
-        ensemble::point(&self.quad, i, 0)
+        ensemble::point(&self.quad, i, self.base)
     }
 
     /// The chart the field decodes, at f32.

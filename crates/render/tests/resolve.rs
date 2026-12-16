@@ -14,6 +14,12 @@
 //!   channel and alpha), and `resolve::draw` of one copy equals the view's own render byte for byte. Controls: an
 //!   encode that truncates instead of rounding, and a second, different copy added.
 //!
+//! - **the live resolve** (`StainView::with_copies`, the placement pass): the same four copies stacked as one view of
+//!   four copies, drawn, equal `resolve::draw`'s picture of them within one 8-bit code in each channel, on the sRGB-typed
+//!   target and on the plain `Rgba8Unorm` one (the GPU's mean is at f32, the CPU's at f64, each rounded once); and a
+//!   view of one copy draws its texels' bytes unchanged, equal to `StainView::new`'s render byte for byte. Controls: the
+//!   encoded bytes averaged as they are on the plain target (a gamma-space mean), and copy 0 stacked four times;
+//!
 //! Each test registers its negative control, which breaks its property and shows the check fails.
 
 use ledger::gen::read::Tier;
@@ -75,7 +81,7 @@ fn records(b: &Bytes) -> Records<'_> {
 
 /// A view over `first`'s records with the canonical outcome stain compiled.
 fn view(h: &GpuHarness, first: &Bytes, format: wgpu::TextureFormat) -> StainView {
-    let mut v = StainView::new(
+    let v = StainView::new(
         h.device(),
         h.queue(),
         format,
@@ -85,6 +91,11 @@ fn view(h: &GpuHarness, first: &Bytes, format: wgpu::TextureFormat) -> StainView
         INPUTS,
     )
     .unwrap_or_else(|e| panic!("{e}"));
+    with_outcome_stain(v)
+}
+
+/// `v` with the canonical outcome stain compiled.
+fn with_outcome_stain(mut v: StainView) -> StainView {
     let mut g = StainGraph::new();
     let source = g
         .add(NodeKind::Source, Occupant::Field("ftle".into()))
@@ -274,4 +285,129 @@ negative_control!(
     "a second, different copy changes the picture",
     expected = "is not the view's own picture",
     check_one_copy_is_the_render(true)
+);
+
+// --- the live resolve: the placement pass averages the copies ------------------------------------------------------
+
+/// The records of `copies`, copy-major: one buffer of each holding every copy's in turn.
+fn stacked(copies: &[Bytes]) -> [Vec<u8>; 3] {
+    [
+        copies.iter().flat_map(|b| b.simstate.clone()).collect(),
+        copies.iter().flat_map(|b| b.word.clone()).collect(),
+        copies.iter().flat_map(|b| b.ic.clone()).collect(),
+    ]
+}
+
+/// The picture of a view of `copies` drawn into a `format` target, the gamma-space control on where `gamma`.
+fn live(h: &GpuHarness, copies: &[Bytes], format: wgpu::TextureFormat, gamma: bool) -> Vec<u8> {
+    let [simstate, word, ic] = stacked(copies);
+    let v = StainView::with_copies(
+        h.device(),
+        h.queue(),
+        format,
+        [W, H],
+        copies.len() as u32,
+        Records {
+            simstate: &simstate,
+            word: &word,
+            ic: &ic,
+        },
+        Tier::FULL,
+        INPUTS,
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
+    let mut v = with_outcome_stain(v);
+    #[cfg(feature = "controls")]
+    v.set_gamma_mean(gamma);
+    #[cfg(not(feature = "controls"))]
+    let _ = gamma;
+    v.render(W, H).unwrap_or_else(|e| panic!("{e}")).bytes
+}
+
+/// The live resolve of `given` against `resolve::draw`'s of the four copies, on both targets.
+fn check_live(given: &[Bytes], gamma: bool) {
+    let h = GpuHarness::new().unwrap_or_else(|e| panic!("{e}"));
+    let copies = copies();
+    for format in FORMATS {
+        let mut v = view(&h, &copies[0], format);
+        let all: Vec<Records> = copies.iter().map(records).collect();
+        let want = resolve::draw(&mut v, &all)
+            .unwrap_or_else(|e| panic!("{e}"))
+            .bytes;
+        let got = live(&h, given, format, gamma);
+        println!(
+            "{format:?}: live {:?}, CPU {:?}",
+            pixels(&got),
+            pixels(&want)
+        );
+        let worst = got
+            .iter()
+            .zip(&want)
+            .map(|(g, w)| g.abs_diff(*w))
+            .max()
+            .unwrap_or(u8::MAX);
+        assert!(
+            got.len() == want.len() && worst <= 1,
+            "{format:?}: the live resolve is {worst} codes from the CPU's"
+        );
+    }
+}
+
+#[test]
+fn the_live_resolve_is_the_cpu_resolve_within_a_code() {
+    check_live(&copies(), false);
+}
+
+negative_control!(
+    the_live_resolve_is_the_cpu_resolve_within_a_code,
+    "the encoded bytes averaged as they are",
+    expected = "Rgba8Unorm: the live resolve is",
+    check_live(&copies(), true)
+);
+
+#[cfg(feature = "controls")]
+mod copy_0_four_times {
+    use super::*;
+
+    negative_control!(
+        the_live_resolve_is_the_cpu_resolve_within_a_code,
+        "copy 0 stacked four times",
+        expected = "the live resolve is",
+        {
+            let c = copies();
+            check_live(
+                &[c[0].clone(), c[0].clone(), c[0].clone(), c[0].clone()],
+                false,
+            )
+        }
+    );
+}
+
+fn check_live_one_copy(extra: bool) {
+    let h = GpuHarness::new().unwrap_or_else(|e| panic!("{e}"));
+    let copies = copies();
+    for format in FORMATS {
+        let own = view(&h, &copies[0], format)
+            .render(W, H)
+            .unwrap_or_else(|e| panic!("{e}"))
+            .bytes;
+        let given = if extra { &copies[..2] } else { &copies[..1] };
+        let got = live(&h, given, format, false);
+        assert_eq!(
+            got, own,
+            "{format:?}: one copy's live picture is not the view's own"
+        );
+    }
+}
+
+#[test]
+fn the_live_resolve_of_one_copy_is_the_views_picture() {
+    check_live_one_copy(false);
+}
+
+negative_control!(
+    the_live_resolve_of_one_copy_is_the_views_picture,
+    "a second, different copy stacked",
+    expected = "one copy's live picture is not the view's own",
+    check_live_one_copy(true)
 );

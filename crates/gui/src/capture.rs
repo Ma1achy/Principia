@@ -91,6 +91,8 @@ pub enum Step {
     OpenPalette,
     /// Open the Run window on its Refinement section and apply the case's quality choice.
     Run(RunCase),
+    /// Select the tier on the Run window's quality selector, the window left as it is: the picture at that tier's `E`.
+    Tier(engine::field::ensemble::Tier),
     /// Pin the IC under [`HOVER_AT`] and open the Inspector on it, pane 1 as the case sets it.
     Inspector(InspectorCase),
 }
@@ -351,7 +353,7 @@ pub const LOCK_AT: (f32, f32) = (0.35, 0.6);
 
 /// The steps by name: the closed list (RQ-253), with the keyboard's keys (TASK-M6-25), the Manifold view's
 /// (TASK-M6-26), the hover, Alt+1 and Space (TASK-M6-27), and R-451 B8's compass cases (TASK-M6-33).
-pub const STEPS: [(&str, Step); 53] = [
+pub const STEPS: [(&str, Step); 55] = [
     ("f3", Step::F3),
     ("raise_warning", Step::RaiseWarning),
     ("raise_error", Step::RaiseError),
@@ -392,6 +394,8 @@ pub const STEPS: [(&str, Step); 53] = [
     ("open_palette", Step::OpenPalette),
     ("run_quality_high", Step::Run(RunCase::High)),
     ("run_edit_e", Step::Run(RunCase::EditE)),
+    ("tier_low", Step::Tier(engine::field::ensemble::Tier::Low)),
+    ("tier_high", Step::Tier(engine::field::ensemble::Tier::High)),
     ("run_on_gpu", Step::Run(RunCase::OnGpu)),
     ("listen", Step::Listen),
     ("listen_controls", Step::ListenControls),
@@ -765,6 +769,11 @@ fn play<S: crate::side::EngineSide>(
         Step::SelectWire => frames.extend(click(wire_point(layout, PIXELS_PER_POINT))),
         Step::OpenPalette => frames.extend(right_click(palette_point(layout, PIXELS_PER_POINT))),
         Step::Run(case) => run_case(app, headless, *case),
+        Step::Tier(tier) => app
+            .windows
+            .run
+            .quality
+            .select(crate::windows::quality::Mode::Tier(*tier)),
         Step::Inspector(case) => inspector_case(app, headless, [0.4, 0.6], *case),
         Step::Decoder => {
             use engine::contract::links;
@@ -835,6 +844,16 @@ pub fn shoot_real(
     let mut headless = Headless::new(SIZE, PIXELS_PER_POINT);
     if light {
         headless.ctx.set_theme(egui::Theme::Light);
+    }
+    // A tier is a setting the shot is taken under, not a step taken on a finished field: picked before the first
+    // settle, so the field is computed once, at that tier's `E`.
+    for step in steps {
+        if let Step::Tier(tier) = step {
+            app.windows
+                .run
+                .quality
+                .select(crate::windows::quality::Mode::Tier(*tier));
+        }
     }
     for _ in 0..2 {
         let _ = headless.frame(&mut app, Vec::new());

@@ -1275,7 +1275,7 @@
   - TASK-M5-12
 - id: TASK-M6-03
   milestone: C6
-  title: Policy::Tolerance's split rule and the per-footprint latch
+  title: "Policy::Tolerance's split rule: tau on ensemble_spread, no latch in the first build"
   depends_on:
   - TASK-M6-01
   - TASK-M5-19
@@ -1323,6 +1323,7 @@
   title: 'The integration floor: saturated quads stop refining, flagged floor-limited'
   depends_on:
   - TASK-M6-01
+  - TASK-M3-41
 - id: TASK-M6-11
   milestone: C6
   title: 'Quad priority: P_quad, the pointer-centred P_focus, quad-relative relevance and baseline-first'

@@ -3251,6 +3251,7 @@ validation::negative_control!(
                 address,
                 n,
                 source: Source::cpu(),
+                copy: 0,
             })
             .filter(|key| !cache.contains(key))
             .collect();
@@ -4494,4 +4495,241 @@ validation::negative_control!(
     "a browser key without the architecture",
     expected = "the architecture",
     check_web(&|vendor, _, module| Gpu::web(vendor, "", module))
+);
+
+// ---- Supersampling copies through the planner and the cache. --------------------------------------------------------
+//
+// Pass criteria, written before the runs:
+// - At rest with `E = 3` and room for every job, the plan asks for each wanted cell's copies 0 to 3, each once, under
+//   distinct keys whose copy is the request's: every cell's copy 0 in rank order, then every cell's copy 1 in the same
+//   order, and so on. In a gesture it asks for copy 0 alone. Control: a planner that ignores `E`.
+// - The cache tells copies apart: copy 0 of a quad held, copy 1 of it is not, and each copy is found under its own key.
+//   Control: a cache whose lookup ignores the copy.
+// - A copy past 0 is keyed on the canonical quad where the image is a translation (a period) and on its own address
+//   where the image crosses a pole (reflected); copy 0 is the canonical quad's either way. Control: the reflection
+//   ignored.
+// - The body drawn for a reflected cell's copy 0, and for a copy not yet held, is the canonical quad's read through the
+//   cell's image, texel for texel; its copy 1, held under its own address, is drawn as held. Control: the image not
+//   applied.
+
+/// The plan at rest (`rested`) or not, `E = copies`, over `cells`, with room for every job.
+fn copies_plan(cells: &[QuadAddress], copies: u32, rested: bool) -> Plan {
+    let settings = Settings {
+        in_flight: usize::MAX,
+        budget: usize::MAX,
+        copies,
+        ..Settings::default()
+    };
+    let camera = Camera {
+        rested,
+        ..unit_camera(None)
+    };
+    plan_of(&camera, &settings, &wanted_cells(cells))
+}
+
+/// The plan's requests are `cells`' copies `0..=copies`, copy by copy in rank order, at rest; copy 0 alone in a gesture.
+fn check_copies_planned(plan_copies: u32, copies: u32) {
+    let cells = [lvl(1, 0, 0), lvl(1, 1, 0), lvl(1, 1, 1)];
+    let at_rest = copies_plan(&cells, plan_copies, true);
+    let rank = at_rest.rank.clone();
+    let got: Vec<(QuadAddress, u32)> = at_rest
+        .submit
+        .iter()
+        .map(|r| {
+            assert_eq!(r.copy(), r.key.copy, "a request's copy is not its key's");
+            (r.quad.address, r.copy())
+        })
+        .collect();
+    let want: Vec<(QuadAddress, u32)> = (0..=copies)
+        .flat_map(|k| rank.iter().map(move |&a| (a, k)))
+        .collect();
+    assert_eq!(
+        got, want,
+        "the plan's copies are not each cell's 0 to E, copy by copy"
+    );
+    let keys: Vec<&QuadKey> = at_rest.submit.iter().map(|r| &r.key).collect();
+    for (k, key) in keys.iter().enumerate() {
+        assert!(
+            !keys[..k].contains(key),
+            "two requests share a key: {:?}/{}",
+            key.address,
+            key.copy
+        );
+    }
+    let moving = copies_plan(&cells, plan_copies, false);
+    assert!(
+        moving.submit.iter().all(|r| r.copy() == 0),
+        "a gesture asked for a copy past 0"
+    );
+    assert_eq!(
+        moving.submit.len(),
+        cells.len(),
+        "a gesture's plan lost a cell"
+    );
+}
+
+#[test]
+fn copies_the_plan_asks_for_every_copy_centre_first() {
+    check_copies_planned(3, 3);
+}
+
+validation::negative_control!(
+    copies_the_plan_asks_for_every_copy_centre_first,
+    "a planner that ignores E",
+    expected = "the plan's copies are not each cell's 0 to E",
+    check_copies_planned(0, 3)
+);
+
+/// Copy 0 of a quad is put in `cache`; copy 1 is then missed, and found once put.
+fn check_copies_cached(mut cache: QuadCache) {
+    let (anchor, n) = (sim(2.0), 4);
+    let quad = Quad::root(n);
+    let key = |copy| QuadKey::of_copy(&anchor, &quad, Source::cpu(), copy);
+    let body = |class: u32| Body::Outcomes {
+        field: Field {
+            size: [n; 2],
+            outcomes: vec![
+                Outcome {
+                    state: class,
+                    detail: 0
+                };
+                n * n
+            ],
+        },
+        why: FieldError::NoRecords,
+    };
+    assert!(cache.insert(key(0), body(1)), "copy 0 was not kept");
+    assert!(!cache.contains(&key(1)), "copy 1 is served copy 0's quad");
+    assert!(cache.insert(key(1), body(2)), "copy 1 was not kept");
+    let class = |c: &mut QuadCache, k| c.get(&key(k)).map(|b| b.field().outcomes[0].state);
+    assert_eq!(class(&mut cache, 0), Some(1), "copy 0's entry");
+    assert_eq!(class(&mut cache, 1), Some(2), "copy 1's entry");
+}
+
+#[test]
+fn copies_the_cache_keeps_each_copy_apart() {
+    check_copies_cached(QuadCache::default());
+}
+
+validation::negative_control!(
+    copies_the_cache_keeps_each_copy_apart,
+    "a cache whose lookup ignores the copy",
+    expected = "copy 1 is served copy 0's quad",
+    check_copies_cached(QuadCache::faulty(
+        crate::quadtree::cache::BUDGET,
+        Fault::IgnoreCopy
+    ))
+);
+
+/// The address copies 0 and 1 of `own` are keyed on, under `repeats`, read through `keyed`.
+fn copy_addresses(
+    repeats: &Repeats,
+    own: QuadAddress,
+    keyed: &dyn Fn(Image, QuadAddress, u32) -> QuadAddress,
+) -> [QuadAddress; 2] {
+    [0, 1].map(|k| keyed(repeats.image(own), own, k))
+}
+
+fn check_copy_images(keyed: &dyn Fn(Image, QuadAddress, u32) -> QuadAddress) {
+    // A period: the image is a translation, so every copy shares the canonical quad.
+    let periodic = Repeats::of_sim(&beta_anchor(PI));
+    let own = at(0, 0, 1);
+    let canonical = periodic.image(own).canonical;
+    assert_ne!(canonical, own, "the fixture's cell is its own quad");
+    assert_eq!(
+        copy_addresses(&periodic, own, keyed),
+        [canonical; 2],
+        "a translated image's copy is not the canonical quad's"
+    );
+    // A pole: the image is reflected, so past copy 0 the cell is its own quad.
+    let poles = Repeats::new(Repetition::shape_sphere(ShapeMap::Spherical));
+    let own = at(1, 0, 2);
+    let image = poles.image(own);
+    assert_eq!(
+        image.reverse,
+        [false, true],
+        "the fixture's cell is not reflected"
+    );
+    assert_eq!(
+        copy_addresses(&poles, own, keyed),
+        [image.canonical, own],
+        "a reflected image's copy 1 is keyed on the canonical quad"
+    );
+}
+
+#[test]
+fn copies_a_reflected_image_keeps_its_own_copies() {
+    check_copy_images(&super::cache::keyed_address);
+}
+
+validation::negative_control!(
+    copies_a_reflected_image_keeps_its_own_copies,
+    "the reflection ignored",
+    expected = "a reflected image's copy 1 is keyed on the canonical quad",
+    check_copy_images(&|image, _, _| image.canonical)
+);
+
+/// Copies 0, 1 and 2 of a reflected cell drawn, through its image or not, with copy 0 held under the canonical quad and copy 1
+/// under the cell's own address.
+fn check_copy_bodies(through_image: bool) {
+    let n = 4;
+    let poles = Repeats::new(Repetition::shape_sphere(ShapeMap::Spherical));
+    let own = at(1, 0, 2);
+    let image = poles.image(own);
+    let anchor = sim(2.0);
+    let key_of = |k: u32| QuadKey {
+        sim: anchor.clone(),
+        address: super::cache::keyed_address(image, own, k),
+        n,
+        source: Source::cpu(),
+        copy: k,
+    };
+    let (centres, copy1) = (patterned(n, 100), patterned(n, 500));
+    let mut cache = QuadCache::default();
+    assert!(
+        cache.insert(key_of(0), centres.clone()),
+        "copy 0 was not kept"
+    );
+    assert!(
+        cache.insert(key_of(1), copy1.clone()),
+        "copy 1 was not kept"
+    );
+    let reflected = image.apply(&centres, n);
+    assert_ne!(
+        reflected.field(),
+        centres.field(),
+        "the fixture's image leaves the quad as it is"
+    );
+    let drawn = |k| {
+        super::draw::held_copy(&cache, &poles, own, n, &key_of, k, through_image)
+            .expect("a body for the copy")
+            .into_owned()
+    };
+    assert_eq!(
+        drawn(0).field(),
+        reflected.field(),
+        "copy 0 is not drawn through its image"
+    );
+    assert_eq!(
+        drawn(1).field(),
+        copy1.field(),
+        "copy 1 is not drawn as held"
+    );
+    assert_eq!(
+        drawn(2).field(),
+        reflected.field(),
+        "a copy to come is not copy 0's picture"
+    );
+}
+
+#[test]
+fn copies_a_reflected_cell_draws_its_centres_through_the_image() {
+    check_copy_bodies(true);
+}
+
+validation::negative_control!(
+    copies_a_reflected_cell_draws_its_centres_through_the_image,
+    "the image not applied",
+    expected = "copy 0 is not drawn through its image",
+    check_copy_bodies(false)
 );

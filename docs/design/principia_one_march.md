@@ -33,7 +33,7 @@ What that costs:
   and `t_dmin_step` are on different grids.
 - **A half-wrong flag.** `saturated` (descriptor bit 5) is set by the unregularised substep law
   (`driver/substep.rs`) under pairs that ignore `n_sub`, as well as by the regularised floor and entry-cap signals,
-  which are correct.
+  which are correct. The refinement's integration floor reads `saturated`, so it waits for this fix.
 - **Dead mid-interval pausing.** `Resume` (39 words, `driver/carried.rs`), `advance_work` and `march_on_work` get a
   finite work bound only in tests; the app passes `u32::MAX`. The pause logic is copied into Heggie, logH and
   Aarseth–Zare, and contradicts the contract's "it never stops between boundaries"
@@ -165,8 +165,9 @@ regularised Yoshida-6 call cost about 130 µs where a KDK call cost under 90.
   reads), and the march continues. Where the rule's step falls short of the boundary, the interval ends at the cap
   with its budget exhausted: a step to the boundary there would be thousands of the rule's steps in one, across a
   close pair, and its state off the trajectory. This happens only under a regulariser. A cap hit sets bit 31 of
-  `budget_bits`, so a stain or overlay can show where it happened. A non-finite result is still caught by the
-  failure check.
+  `budget_bits`, so a stain or overlay can show where it happened; it never makes a copy unusable or a footprint
+  `Undetermined`, which key on budget exhaustion alone (`Record::first_unusable`). A non-finite result is still caught
+  by the failure check.
 - A step sized to reach the boundary that leaves the clock where it was has stalled, and lands there, as the forced
   step would, without waiting for the cap. A composition with a negative stage weight can do this from the clock's
   last ulp: Yoshida-4's `w₁, w₀, w₁` take `t` one ulp below `Δ_sync` to `Δ_sync`, two ulp below and back, so the
@@ -333,8 +334,9 @@ cadence, one minute to `T` (about 9 frames a landing at `T = 50`), which needs f
   - With the FTLE shadow on each, about 8 marched trajectories a pixel (the shadow's cost against its sample is
     measured; ~1× is an assumption): about 8.4 M trajectories, about 2e8 trajectory-intervals a second, about
     1,100× the measured 1.8e5.
-  - The copies are the ensemble spread metric (`principia_dd_colouring.md`), so they run on every pixel; adaptive
-    supersampling would break that metric.
+  - The copies are the ensemble spread metric (`principia_dd_colouring.md`), so they run on every pixel at every
+    depth. Supersampling means depth, not copy count: where the picture needs more, the quad splits and each child
+    carries its own `E + 1` copies; a copy count that adapted would break that metric.
   - The regularised shadow's joint march exists for no regulariser yet (TASK-M3-74), so the with-shadow target is
     measured without the shadow until it does.
 - **The interim line:** at least 24 fps at 256², E = 0, no shadow (9× the measured rate). 1024² High tier is

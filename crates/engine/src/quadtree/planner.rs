@@ -44,6 +44,14 @@ pub struct Request {
     pub key: QuadKey,
 }
 
+impl Request {
+    /// The supersampling copy the source marches ([`QuadKey::copy`]): every texel at its centre moved by that copy's
+    /// offset. A source that ignores it delivers copy 0 under copy `k`'s key.
+    pub fn copy(&self) -> u32 {
+        self.key.copy
+    }
+}
+
 /// One finished job.
 #[derive(Clone, Debug)]
 pub struct Delivery {
@@ -115,6 +123,8 @@ pub struct Settings {
     pub max_drop: i32,
     /// What computes the quads: the key's source.
     pub source: Source,
+    /// `E`, the supersampling copies asked for beside each quad's copy 0 ([`Request::copy`]).
+    pub copies: u32,
 }
 
 impl Default for Settings {
@@ -133,6 +143,7 @@ impl Default for Settings {
             },
             max_drop: 2,
             source: Source::cpu(),
+            copies: 0,
         }
     }
 }
@@ -242,9 +253,12 @@ pub fn plan(settings: &Settings, anchor: &SimConfig, n: usize, now: &Now) -> Pla
         in_flight,
         failed,
     } = *now;
-    let key_of = |address: QuadAddress| {
+    let key_of = |address: QuadAddress, copy: u32| {
         let quad = Quad { address, n };
-        (quad, QuadKey::from(anchor, &quad, settings.source.clone()))
+        (
+            quad,
+            QuadKey::of_copy(anchor, &quad, settings.source.clone(), copy),
+        )
     };
     let mut ranked: Vec<(f64, f64, f64, &Wanted)> = wanted
         .iter()
@@ -260,17 +274,25 @@ pub fn plan(settings: &Settings, anchor: &SimConfig, n: usize, now: &Now) -> Pla
             .then(a.3.address.j.cmp(&b.3.address.j))
             .then(a.3.address.i.cmp(&b.3.address.i))
     });
-    // What the wanted cells are asked for as, in rank order, each once.
+    // What the wanted cells are asked for as, in rank order, each once: every cell's copy 0 first, then each copy past
+    // it in turn, so the whole view is drawn before any of it is anti-aliased. Copies past 0 only at rest: in a gesture
+    // the frame budget goes to the cover, and a copy of a quad the next frame leaves is thrown away.
+    let copies = if camera.rested { settings.copies } else { 0 };
     let mut asked: Vec<(Quad, QuadKey)> = Vec::new();
-    for (_, d2, _, w) in &ranked {
-        let level = w
-            .address
-            .level
-            .saturating_sub(drop_of(camera, settings, *d2));
-        let address = w.address.ancestor_at(level).unwrap_or(w.address);
-        let (quad, key) = key_of(address);
-        if !asked.iter().any(|(_, k)| *k == key) {
-            asked.push((quad, key));
+    // Every asked key shares the anchor, `N` and the source: the address and the copy tell them apart, without comparing
+    // whole sim keys `(E + 1)²` times a frame.
+    let mut seen = std::collections::HashSet::new();
+    for copy in 0..=copies {
+        for (_, d2, _, w) in &ranked {
+            let level = w
+                .address
+                .level
+                .saturating_sub(drop_of(camera, settings, *d2));
+            let address = w.address.ancestor_at(level).unwrap_or(w.address);
+            let (quad, key) = key_of(address, copy);
+            if seen.insert((key.address, key.copy)) {
+                asked.push((quad, key));
+            }
         }
     }
     let mut plan = Plan {

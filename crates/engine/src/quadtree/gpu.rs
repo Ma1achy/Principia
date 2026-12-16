@@ -179,6 +179,8 @@ fn flat_grid_of(n: usize) -> FlatGrid {
 pub enum Fault {
     /// Each sample takes the slot of its mirror, `n − 1 − i`: the slots read back in the wrong order.
     Reversed,
+    /// Every copy marched at the centres: copy 0 served under copy `k`'s key.
+    IgnoreCopy,
 }
 
 /// The survey's quads as a field ([the module](self)): the CPU field's decode and bookkeeping, `run`'s march.
@@ -213,6 +215,15 @@ impl<R: SurveyRun> SurveyField<R> {
         #[cfg(not(feature = "controls"))]
         false
     }
+
+    /// The copy marched for `copy`: itself, or the centres under a control's fault.
+    fn marched_copy(&self, copy: u32) -> u32 {
+        #[cfg(feature = "controls")]
+        if self.fault == Some(Fault::IgnoreCopy) {
+            return 0;
+        }
+        copy
+    }
 }
 
 /// Refuses what the survey does not march: an escape rule but the default.
@@ -244,8 +255,20 @@ impl<R: SurveyRun> FieldBackend for SurveyField<R> {
         size: [usize; 2],
         cancel: &Cancel,
     ) -> Result<Option<Stored>, FieldError> {
+        self.stored_copy_until(sim, size, 0, cancel)
+    }
+
+    /// Copy `copy` ([`Marcher::at_copy`]): the survey marches whatever starts it is given, so a copy differs from the
+    /// centres only by the points decoded.
+    fn stored_copy_until(
+        &self,
+        sim: &SimConfig,
+        size: [usize; 2],
+        copy: u32,
+        cancel: &Cancel,
+    ) -> Result<Option<Stored>, FieldError> {
         check_survey(sim)?;
-        let marcher = Marcher::new(sim, size, true)?;
+        let marcher = Marcher::new(sim, size, true)?.at_copy(self.marched_copy(copy));
         let key = uniforms_for(sim)?;
         let n = marcher.len();
         let pool = crate::pool::shared().map_err(|e| FieldError::Pool(e.0))?;

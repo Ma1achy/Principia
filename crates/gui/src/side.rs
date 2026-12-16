@@ -72,6 +72,10 @@ pub trait EngineSide {
     /// has no quad.
     fn set_quad_resolution(&mut self, _n: usize) {}
 
+    /// `E`, the supersampling copies each quad is computed as beside its centres (the Run window's quality), told each
+    /// frame. Nothing by default: the mock has no quad.
+    fn set_copies(&mut self, _e: u32) {}
+
     /// The colours under the figure's lines (`explore::lines`): the quad's outcome colours over `background`;
     /// `None` where there is no field to read.
     fn figure_ground(&self, _background: [u8; 3]) -> Option<FigureGround> {
@@ -558,6 +562,15 @@ struct Wanted {
     order: Vec<QuadAddress>,
 }
 
+/// `E + 1` planes, at most each of `caps` and at least one. Counted in `u64`: don't add in `usize`, which on a 32-bit
+/// target (the browser's wasm32) can't hold `u32::MAX + 1`.
+pub(crate) fn capped_planes(e: u32, caps: &[usize]) -> usize {
+    let planes = caps
+        .iter()
+        .fold(u64::from(e) + 1, |p, &cap| p.min(cap as u64));
+    planes.clamp(1, u64::from(u32::MAX)) as usize
+}
+
 /// Why a side has no GPU source: it was opened without one.
 pub const NO_GPU_SOURCE: &str = "no GPU quad source in this build of the side";
 
@@ -611,6 +624,15 @@ pub struct RealSide {
     computed: HashSet<QuadAddress>,
     /// The quads whose pass failed, which are not asked for again until the anchor or `N` changes or Recompute.
     failed: HashSet<QuadAddress>,
+    /// The copies past 0 the source refused (a backend that marches centres alone), not asked for again while `failed`
+    /// is kept. Their quads are drawn with copy 0 in their place, so they are no failure of the picture.
+    refused_copies: HashSet<(QuadAddress, u32)>,
+    /// The planner asks for `E` copies as told, past those the picture resolves: a control's.
+    #[cfg(test)]
+    unclamped_copies: bool,
+    /// The most planes a picture's device holds, below the canvas's: a small device, the tests'.
+    #[cfg(test)]
+    device_planes: usize,
     /// The picture is out of date: a quad arrived, left or was dropped, or the grid moved.
     dirty: bool,
     /// How many quads of the grid are not held and not failed: what is still to compute.
@@ -682,6 +704,11 @@ impl RealSide {
             wanted: None,
             computed: HashSet::new(),
             failed: HashSet::new(),
+            refused_copies: HashSet::new(),
+            #[cfg(test)]
+            unclamped_copies: false,
+            #[cfg(test)]
+            device_planes: usize::MAX,
             dirty: false,
             queued: 0,
             halted: false,
@@ -745,6 +772,11 @@ impl RealSide {
             wanted: None,
             computed: HashSet::new(),
             failed: HashSet::new(),
+            refused_copies: HashSet::new(),
+            #[cfg(test)]
+            unclamped_copies: false,
+            #[cfg(test)]
+            device_planes: usize::MAX,
             dirty: false,
             queued: 0,
             halted: false,
@@ -981,8 +1013,11 @@ impl RealSide {
             self.span
         };
         let rect = crate::real::quadtree::span_rect(&map, covered);
-        let budget = self.cache.budget();
-        let samples = self.canvas.as_ref().map_or(usize::MAX, |c| c.max_samples());
+        // Each quad is held and drawn as `E + 1` planes: the cache and the canvas's buffers hold a grid that much
+        // smaller.
+        let planes = self.planes();
+        let budget = self.cache.budget() / planes;
+        let samples = self.canvas.as_ref().map_or(usize::MAX, |c| c.max_samples()) / planes;
         let max = crate::real::quadtree::max_quads(n, budget, samples);
         let screen_level = engine::quadtree::level_for(
             crate::real::quadtree::root_px(rect, self.figure_px),
@@ -1043,12 +1078,75 @@ impl RealSide {
     /// The most quads a refined level may cover: the samples the refinement is budgeted, the cache's budget (a quad
     /// the view shows must not be evicted by another it shows) and the canvas's `max_samples`.
     fn refine_cap(&self, n: usize) -> usize {
-        let samples = self.canvas.as_ref().map_or(usize::MAX, |c| c.max_samples());
-        let per = engine::quadtree::cache::quad_bytes(n).max(1);
+        let planes = self.planes();
+        let samples = self.canvas.as_ref().map_or(usize::MAX, |c| c.max_samples()) / planes;
+        let per = engine::quadtree::cache::quad_bytes(n)
+            .saturating_mul(planes)
+            .max(1);
         (crate::real::quadtree::REFINE_SAMPLES / n.saturating_mul(n).max(1))
             .min(self.cache.budget() / per)
             .min(samples / n.saturating_mul(n).max(1))
             .max(1)
+    }
+
+    /// `E`, as last told: the tests'.
+    #[cfg(test)]
+    pub(crate) fn copies(&self) -> u32 {
+        self.settings.copies
+    }
+
+    /// The grid last drawn and the quads' texels across, where the quads were drawn.
+    #[cfg(test)]
+    pub(crate) fn drawn_grid(&self) -> Option<(Grid, usize)> {
+        let d = self.drawn.as_ref()?;
+        Some((d.grid, d.anchored.as_ref()?.1))
+    }
+
+    /// The planes each quad is: its centres and `E` copies, fewer where one quad's would pass what the device draws.
+    fn planes(&self) -> usize {
+        self.planes_within(self.quad_n(), self.quad_n())
+    }
+
+    /// The planes the picture of `grid` resolves: `E + 1`, fewer only where its layer of every copy's rows, or its
+    /// records, would pass what the device draws; one with no canvas, which draws nothing.
+    fn resolved_planes(&self, grid: &Grid, n: usize) -> u32 {
+        let rows = grid.across[1] as usize * n;
+        self.planes_within(rows, rows * grid.across[0] as usize * n) as u32
+    }
+
+    /// The copies past 0 the planner asks for beside each quad of `grid`: those the picture resolves.
+    fn asked_copies(&self, grid: &Grid, n: usize) -> u32 {
+        #[cfg(test)]
+        if self.unclamped_copies {
+            return self.settings.copies;
+        }
+        self.resolved_planes(grid, n) - 1
+    }
+
+    /// `E + 1`, at most the copies of a picture of `rows` rows and `samples` samples the canvas holds; at least one.
+    fn planes_within(&self, rows: usize, samples: usize) -> usize {
+        let Some(canvas) = &self.canvas else { return 1 };
+        let caps = [
+            canvas.max_rows() / rows.max(1),
+            canvas.max_samples() / samples.max(1),
+            #[cfg(test)]
+            self.device_planes,
+        ];
+        capped_planes(self.settings.copies, &caps)
+    }
+
+    /// The side asking for `E` copies as told, however many the picture resolves: a control's.
+    #[cfg(test)]
+    pub(crate) fn asking_unclamped_copies(mut self) -> Self {
+        self.unclamped_copies = true;
+        self
+    }
+
+    /// The side on a device that holds at most `planes` planes of a picture.
+    #[cfg(test)]
+    pub(crate) fn on_device_of_planes(mut self, planes: usize) -> Self {
+        self.device_planes = planes;
+        self
     }
 
     /// The texels' size on screen in physical pixels at `level`.
@@ -1131,6 +1229,7 @@ impl RealSide {
                 w.anchor != self.anchors || w.n != n || w.source != self.settings.source
             }) {
                 self.failed.clear();
+                self.refused_copies.clear();
                 self.computed.clear();
                 self.cancelled.clear();
             }
@@ -1161,6 +1260,7 @@ impl RealSide {
             }
         }
         self.failed.clear();
+        self.refused_copies.clear();
         self.cancel_flight();
         self.halted = false;
         self.dirty = true;
@@ -1234,19 +1334,26 @@ impl RealSide {
                 complexity: 0.0,
             })
             .collect();
-        let failed: Vec<&QuadKey> = w
+        // A quad whose job failed is not asked for again, any copy of it: every key of a plan shares the anchor and `N`.
+        let failed: Vec<QuadAddress> = w
             .keys
             .iter()
             .filter(|(a, _)| self.failed.contains(a))
-            .map(|(_, k)| k)
+            .map(|(_, k)| k.address)
             .collect();
         let camera = planner::Camera {
             view: rect,
             pointer,
             rested: self.cover.is_none(),
         };
+        // Only the copies the picture resolves are asked for: a copy never drawn would still be marched, and an `E` typed
+        // in the millions would build millions of keys a frame.
+        let settings = planner::Settings {
+            copies: self.asked_copies(&w.grid, w.n),
+            ..self.settings.clone()
+        };
         let plan = planner::plan(
-            &self.settings,
+            &settings,
             anchor,
             w.n,
             &planner::Now {
@@ -1254,7 +1361,10 @@ impl RealSide {
                 wanted: &wanted,
                 cache: &self.cache,
                 in_flight: &self.flight,
-                failed: &|key| failed.contains(&key),
+                failed: &|key| {
+                    failed.contains(&key.address)
+                        || self.refused_copies.contains(&(key.address, key.copy))
+                },
             },
         );
         let cancelled: Vec<QuadAddress> = plan
@@ -1410,18 +1520,37 @@ impl RealSide {
         draw::pin_draws(&draws, &mut self.cache, &key_of);
         let by_cell: HashMap<QuadAddress, &draw::Draw> =
             draws.iter().map(|d| (d.cell, d)).collect();
-        let parts: Vec<_> = cells
-            .iter()
-            .map(|a| {
-                let d = by_cell.get(a)?;
-                self.cache.peek(&key_of(d.from)).map(|body| (body, d.uv))
-            })
-            .collect();
-        let Some(body) = grid::assemble_from(&w.grid, n, &parts) else {
-            return;
+        let copies = self.resolved_planes(&w.grid, n);
+        let copy_key = |address: QuadAddress, k: u32| {
+            QuadKey::of_copy(anchor, &Quad { address, n }, source.clone(), k)
         };
+        for d in &draws {
+            for k in 1..copies {
+                self.cache.pin(&copy_key(d.from, k));
+            }
+        }
+        let repeats = engine::quadtree::repeat::Repeats::of_sim(anchor);
+        let mut bodies = Vec::with_capacity(copies as usize);
+        for k in 0..copies {
+            let held: Vec<_> = cells
+                .iter()
+                .map(|a| {
+                    let d = by_cell.get(a)?;
+                    let key = |copy| copy_key(d.from, copy);
+                    draw::copy_body(&self.cache, &repeats, d.from, n, &key, k).map(|b| (b, d.uv))
+                })
+                .collect();
+            let parts: Vec<_> = held
+                .iter()
+                .map(|p| p.as_ref().map(|(b, uv)| (b.as_ref(), *uv)))
+                .collect();
+            let Some(body) = grid::assemble_from(&w.grid, n, &parts) else {
+                return;
+            };
+            bodies.push(body);
+        }
         let (grid_now, plane, n) = (w.grid, anchor.plane.clone(), w.n);
-        match crate::real::Payload::of_body(body) {
+        match crate::real::Payload::of_bodies(bodies) {
             Ok(payload) => {
                 canvas.set_payload(payload);
                 self.drawn = Some(Drawn {
@@ -1460,11 +1589,24 @@ impl RealSide {
                 continue;
             };
             let (_, key) = self.flight.remove(at);
-            let address = self
-                .wanted
-                .as_ref()
-                .and_then(|w| w.keys.iter().find(|(_, k)| **k == key).map(|(a, _)| *a));
+            // Copy 0's key names the cell; a copy past it is the same cell's.
+            let address = self.wanted.as_ref().and_then(|w| {
+                w.keys
+                    .iter()
+                    .find(|(_, k)| k.address == key.address && k.sim == key.sim)
+                    .map(|(a, _)| *a)
+            });
             match delivery.result {
+                Err(why) if key.copy != 0 => {
+                    if self.refused_copies.is_empty() {
+                        self.note(
+                            Severity::Warn,
+                            Source::Integrator,
+                            format!("supersampling copies: {why}; the picture shows the centres"),
+                        );
+                    }
+                    self.refused_copies.insert((key.address, key.copy));
+                }
                 Err(why) => {
                     if let Some(address) = address {
                         self.failed.insert(address);
@@ -1611,6 +1753,13 @@ impl EngineSide for RealSide {
 
     fn set_quad_resolution(&mut self, n: usize) {
         self.quad_n = n;
+    }
+
+    fn set_copies(&mut self, e: u32) {
+        if self.settings.copies != e {
+            self.settings.copies = e;
+            self.dirty = true;
+        }
     }
 
     /// The quads of the grid, each where the view puts it on the figure and where it is in the cache and the queue.

@@ -69,16 +69,20 @@ fn guarded<T>(call: impl FnOnce() -> T) -> Result<T, JobError> {
     })
 }
 
-/// The quad of `sim` at `size` through `backend`: its body, `None` where `cancel` stopped it.
+/// Copy `copy` of the quad of `sim` at `size` through `backend`: its body, `None` where `cancel` stopped it. Only copy
+/// 0 falls back to the outcomes alone: `field` is the centres', so for any other copy it would be copy 0's picture
+/// delivered as copy `copy`.
 pub(crate) fn job_body(
     backend: &dyn FieldBackend,
     sim: &SimConfig,
     size: [usize; 2],
+    copy: u32,
     cancel: &Cancel,
 ) -> Result<Option<Body>, JobError> {
-    match guarded(|| backend.stored_until(sim, size, cancel))? {
+    match guarded(|| backend.stored_copy_until(sim, size, copy, cancel))? {
         Ok(Some(stored)) => Ok(Some(Body::Stored(stored))),
         Ok(None) => Ok(None),
+        Err(why) if copy != 0 => Err(JobError::Refused(why)),
         Err(why) => match guarded(|| backend.field(sim, size))? {
             Ok(field) => Ok(Some(Body::Outcomes { field, why })),
             Err(e) => Err(JobError::Refused(e)),

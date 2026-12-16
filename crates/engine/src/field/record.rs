@@ -74,6 +74,17 @@ impl Record {
             params,
         )
     }
+
+    /// The first landing this record is no use at: the one after the last its march completed, where its step budget
+    /// ran out (the sticky `budget_exhausted` bit), so its outcome is undetermined from there on and the remedy is a
+    /// finer step, never finer cells. `None` where the budget held. Keyed on exhaustion alone: a step cap hit, a floor
+    /// hit or `saturated` leaves the march's landings usable.
+    pub fn first_unusable(&self, params: &ReadParams) -> Option<u32> {
+        bb_budget_exhausted(self.sim.budget_bits).then(|| {
+            let tick = kernel::payload::tm_t_end_step(self.sim.times);
+            kernel::payload::landings(tick, kernel::payload::SYNC_QUANTUM, params.dt_macro) + 1
+        })
+    }
 }
 
 /// The tier the records are stored at: the full tier's `SimStateFTLE` (its shadow the failed one) and the word bound,

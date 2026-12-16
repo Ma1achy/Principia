@@ -1,13 +1,13 @@
 # TASK-M6-10 — The integration floor: saturated quads stop refining, flagged floor-limited
 
 - **Milestone:** M6
-- **Depends on:** TASK-M6-01
+- **Depends on:** TASK-M6-01, TASK-M3-41
 - **Reviewers:** code, qa, physics
 - **Pitfalls:** PIT-2.4, PIT-1.5
 - **Size:** ~250 lines
 
 ## Goal
-A quad whose samples are substep-saturated and whose `suspect_fraction` stays high stops at the integration floor: flagged floor-limited, terminal, never re-queued, while its samples keep their real low-confidence outcomes. The task proposes the `suspect_fraction` threshold and its persistence with its unit from traces on substep-saturated near-collision fixtures.
+A quad whose samples are substep-saturated and whose `suspect_fraction` stays high stops at the integration floor: flagged floor-limited, terminal, never re-queued, while its samples keep their real low-confidence outcomes. It waits for the `saturated` fix (TASK-M3-41): under the current substep law a stop reading `saturated` would floor quads that are not integration-limited. The task proposes the `suspect_fraction` threshold and its persistence with its unit from traces on substep-saturated near-collision fixtures.
 
 ## References
 - `docs/contracts/principia_scheduler_contract.md` § "Part 4 — Terminal vs refinable, tied to the two floors"

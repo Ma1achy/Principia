@@ -58,7 +58,7 @@ ancestors show, so there are never blanks — and completeness resumes at rest.
 | region | who decides depth | what the criterion does |
 |---|---|---|
 | **in view, above screen floor** | the **camera** — must reach `tile ≤ 1` | decides **order** only |
-| **in view, below screen floor** | the **criterion** — supersampling where unresolved | decides depth |
+| **in view, below screen floor** | the **criterion** — depth where unresolved | decides depth |
 | **off screen** | the **criterion** | decides depth; adequacy is read as *met*, stored nowhere |
 
 **Off-screen is adequate by definition.** `tile_size_px` is a ratio of sizes with no position term —
@@ -79,7 +79,13 @@ degeneration's ~0.99. **Bounded by the screen; the hole stays closed.**
 **So the role of this document shifts.** §0 says the quadtree is for progressive display and arbitrary
 zoom. Both still hold — but **in view, "arbitrary zoom" is now delivered by the camera, and the
 criterion's contribution there is the order in which the complete tree arrives.** Its depth decisions
-govern supersampling and off-screen work, both capped by `MAX_REL_DEPTH` (scheduler Part 3, R-98).
+govern supersampling and off-screen work, both capped by `MAX_REL_DEPTH` (scheduler Part 3).
+
+**Supersampling means depth, not copy count.** Every footprint carries the same `E + 1` copies at every level: copy 0
+the centre, copies `1..E` a fixed Halton (2, 3) prefix over the footprint cell in chart coordinates, the same prefix at
+every footprint and every level. `E` comes from the Run window's tier (High, the default, is `E = 3`) and does not
+adapt. Where a footprint is unresolved, what adapts is depth: the quad splits and each child carries its own `E + 1`
+copies. The display resolves a texel's copies as their mean colour in linear light.
 
 ---
 
@@ -88,29 +94,39 @@ govern supersampling and off-screen work, both capped by `MAX_REL_DEPTH` (schedu
 ```
 split(quad)  ⟺  any footprint f in quad is unresolved
 
-unresolved(f)  ⟺  spread_shape(f) > eps          the payload has not settled
+unresolved(f)  ⟺  ensemble_spread(f) > tau       the payload has not settled
                 ∨  the copies disagree on event class
                 ∨  the footprint is undetermined  (non-finite spread, or an unusable copy)
-                ∨  its latched running maximum of spread_shape ever exceeded eps   (R-91; per footprint, R-99)
 ```
 
-**A footprint undetermined by a regularised copy's step budget does not split** (R-603, closing RQ-526). Its copy ran
-out of its budget (the sticky `budget_exhausted` flag, integrator contract Part 6), and halving the cell does not help
-it: it takes §6's `Undetermined` decision, never `Split`, and is never discarded and never treated as resolved. Its
-remedy is finer steps, as an explicit re-run, never an automatic one. The other undetermined footprints (a non-finite
+**The split threshold is `tau`, on `ensemble_spread`.** `eps` is the scoring tolerance: the error a refined picture is
+measured against (§5), never the split test. They are two numbers, and `tau` is not `eps` times a constant (§5.2).
+**At `E = 0` nothing splits on spread:** one copy has no spread and no event-class disagreement, so only the screen
+floor and an undetermined footprint drive depth.
+
+**No latch in the first build.** `unresolved(f)` reads the footprint's spread at the current boundary only; a
+footprint that once exceeded `tau` and has since settled is resolved. A latched running maximum is later work, measured
+in step 6.
+
+**A footprint undetermined by a regularised copy's step budget does not split.** Its copy ran out of its budget (the
+sticky `budget_exhausted` flag, integrator contract Part 6), and halving the cell does not help it: it takes §6's
+`Undetermined` decision, never `Split`, and is never discarded and never treated as resolved. Its remedy is finer steps,
+as an explicit re-run, never an automatic one. **`Undetermined` keys on budget exhaustion only, never on the cap-hit
+bit (bit 31 of `budget_bits`):** a copy that hit its step-size cap or floor but finished its budget is usable. The copy
+is unusable from the first landing after the one its budget ran out on (`Record::first_unusable`). The other undetermined footprints (a non-finite
 spread, an unusable copy of another kind) split as above.
 
-**An unusable copy (R-633, closing RQ-604).** A copy is unusable iff its `state ∈ {sim_failed, decode_failed}` or its
-`budget_exhausted` bit is set: a bit test on the copy's `sample_descriptor` `state` (payload §2) and its `budget_bits`
-(R-603, placed by TASK-M3-41, REQ-PAY-110). So the second undetermined case of `unresolved(f)` above is "some copy of
+**An unusable copy.** A copy is unusable iff its `state ∈ {sim_failed, decode_failed}` or its `budget_exhausted` bit is
+set: a bit test on the copy's `sample_descriptor` `state` (payload §2) and its `budget_bits`. So the second undetermined case of `unresolved(f)` above is "some copy of
 `f` is unusable", and "an unusable copy of another kind" is a copy whose `state` is `sim_failed` or `decode_failed`;
 a budget-exhausted copy is the kind the paragraph above takes out of the split.
 
-**`eps` is a tolerance in `spread_shape`'s own units** — the same units in every region. The previous
+**`tau` is a threshold in `ensemble_spread`'s own units** — the same units in every region. The previous
 policy's threshold had to sit *inside a distribution whose median moves six orders between regions*,
 which is why it needed per-region tuning and never got it right.
 
-**`eps` is the user-facing quality knob.** Tier tables key off it, not off resolution.
+**`eps` is not the quality knob.** The tiers don't key off it; it stays the tolerance a refined picture is scored
+against.
 
 **A footprint that straddles a declared seam** *(15 Nov 2026, TASK-M2-59; REQ-CHART-094; ported from
 `principia_chart_composition.md` § 7.4)*. A composed chart is continuous away from its declared seams (the chart-space
@@ -125,8 +141,8 @@ not, is bitwise today's.
 - **A copy that straddles a seam is flagged and kept.** A footprint is `seam_straddled` iff its copies aren't all on one
   branch, read from each copy's `branch` word (`principia_chart_reference.md` § 6.7); a copy the chart's mask blanks
   reaches the pass as its record's `decode_failed` and is on a different branch from one it doesn't, so a mask counts as
-  a seam. The flag is a pure function of the pixel and the copy index (R-100), evaluated where the latch is, in the
-  resolve pass on the GPU, only the verdict returning (R-142).
+  a seam. The flag is a pure function of the pixel and the copy index, evaluated in the resolve pass on the GPU, only
+  the verdict returning.
 - **Its spread is `seam-contaminated`, never read as chaos.** On a flagged footprint `spread_shape`, `spread_event`,
   `ensemble_spread` and `error_ratio` keep their values and carry `seam-contaminated`, in the readout and as an overlay:
   the spread is large because the copies began on different branches, and a branch jump inflates `sigma_E(0)`, pulling
@@ -135,7 +151,7 @@ not, is bitwise today's.
 
 **The seam clause on `unresolved(f)`.** A declared seam is a curve at every depth, so `unresolved(f)` would stay true
 along it for ever and the scheduler would chase the chart's own fold as structure. So on a flagged footprint the
-spread clause, the event-class clause and the latch do not fire, and the latch does not set; the undetermined clause
+spread clause and the event-class clause do not fire; the undetermined clause
 does not fire on a copy the chart's mask made unusable, and still does on a non-finite one. Unless that clause fires,
 the footprint leaves `n_unresolved`, and it is **not** a resolved footprint: it is counted by `n_seam` (generation root
 §3.7), and a quad with no unresolved footprint takes §6's `Seam`. A flagged footprint whose undetermined clause fires
@@ -206,16 +222,13 @@ Under a live playhead the field changes as `t` advances, so the tree must **coar
 > A parent whose four children are all leaves that did not split this boundary is **merged back** when
 > the parent has become resolved (`Keep`) or its split shows no gain (`Floor`).
 
-Children become `Decision::Merged`, and their footprints' latches go with them: the latch lives with the resident
-quad and never pins memory (R-99). **`QuadTree::resident` — what a live design actually holds — is
+Children become `Decision::Merged`. **`QuadTree::resident` — what a live design actually holds — is
 tracked separately from `quads_computed`.** On the moving pulse, resident runs 37 → 85 → 37 → 69
-while 181 quads are computed. **The moving pulse is a synthetic field, not a chart slice (R-166):** a step with an
+while 181 quads are computed. **The moving pulse is a synthetic field, not a chart slice:** a step with an
 unresolved band around it whose half-width is `w(t) = w_max sin(πt/t_max)` (prin-rs `src/testing.rs:162`), defined in
-`fixtures/moving_pulse.toml`. *Was: "the final tree is **bitwise the static tree at the horizon**", measured before the
-latch existed (R-99); withdrawn by R-143.* **The live tree contains the static tree at the horizon, and they are equal
-when footprint spreads are monotone in time (R-143).** A merge doesn't drop a latch while the quad is resident (R-99): a
-footprint that ever exceeded `eps` stays unresolved. The latch's cost, the extra resident quads, is measured on the named
-slices, §5's `near-field`, `deep interior`, `config_stability` and `tilt_plambda` (a calibration, R-71, R-143).
+`fixtures/moving_pulse.toml`. There is no latch in the first build: each boundary's decision reads that boundary's
+spread alone. A per-footprint latch is later work, measured in step 6; its cost, the extra resident quads, is measured
+on §5's `near-field`, `deep interior`, `config_stability` and `tilt_plambda`.
 
 A merged parent remembers its exponents so it is not re-split into the same four children every
 boundary; the memory expires when the quad's structured weight leaves a factor of two of where the

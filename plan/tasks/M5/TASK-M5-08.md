@@ -54,3 +54,9 @@ decides whether a per-quad schema version belongs with it, and adds what it defi
 - Cache-valid lives here: its lookup is identity + signature match, the check cache-valid reports, against
   TASK-M5-06's signature. A per-quad schema version only matters once quads can come from an older build's cache. At M1 the schema version cell is checked against the build's
   `PAYLOAD_SCHEMA_VERSION`.
+
+## Checked against the quadtree
+`engine::quadtree::cache` keys a quad on `QuadKey { sim, address, n, source, copy }`, the horizon inside `sim`: an entry holds no `t`, no preview/refined flag and resumes from nothing. So:
+- `cache_resume_exact`, `cache_preview_refined`, `cache_sharpen_on_idle`, `cache_preview_never_refined`: not built. A different horizon is a different key (`a_key_differing_in_any_one_field_misses`); resuming at a landing is the march's (`chunked_march_gpu.rs` `every_chunking_gives_the_production_words_for_every_pair`), not the cache's.
+- `cache_no_history`: partly. The byte bound holds over inserts (`eviction_takes_the_least_recently_used_under_the_budget`, `pinned_quads_survive_the_inserts_that_evict_the_rest`), not over a playhead march; the playhead is not in the key and a scrub does not re-integrate the quads.
+- The cache-valid fields in dd_generation_root §3.7a and the render contract: not built.

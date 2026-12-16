@@ -7,7 +7,7 @@
 - **Size:** ~420 lines
 
 ## Goal
-The tree coarsens under a live playhead: a parent whose four children are leaves that did not split this boundary merges back when it is `Keep` or `Floor`; the children become `Decision::Merged` and their footprints' latches go with them, as they do on eviction. The resident quad count in `engine::quadtree` is tracked apart from `quads_computed`. A merged parent keeps its exponents with a separate expiry flag (never cleared by deletion) that expires when its structured weight leaves a factor of two; capped leaves stay re-decidable and are re-tested every boundary.
+The tree coarsens under a live playhead: a parent whose four children are leaves that did not split this boundary merges back when it is `Keep` or `Floor`; the children become `Decision::Merged`. There is no latch in the first build: each boundary's decision reads that boundary's spread alone. The resident quad count in `engine::quadtree` is tracked apart from `quads_computed`. A merged parent keeps its exponents with a separate expiry flag (never cleared by deletion) that expires when its structured weight leaves a factor of two; capped leaves stay re-decidable and are re-tested every boundary.
 
 ## References
 - `docs/design/principia_dd_refinement_policy.md` § "3. Merging — the split rule read backwards"
@@ -18,19 +18,17 @@ The tree coarsens under a live playhead: a parent whose four children are leaves
 - `docs/contracts/principia_scheduler_contract.md` § "Part 8 — Continuous refinement & the live-to-live handoff"
 
 ## Deliverables
-- A new submodule of `engine::quadtree`: the boundary pass (merge test, `Merged` marking, latch drop via the tolerance policy's latch store), merge memory with `expired: bool`.
+- A new submodule of `engine::quadtree`: the boundary pass (merge test, `Merged` marking), merge memory with `expired: bool`.
 - The resident count (`engine::quadtree`) and the `quads_computed` counter, both reported in the frame record.
-- The quad cache's eviction (`engine::quadtree::cache`) drops the latches of evicted quads.
 - Golden suite `fixtures/golden/merge_pulse/` (the moving pulse, `fixtures/moving_pulse.toml`) run by `cargo xtask golden merge-pulse`.
 
 ## Acceptance tests
-- `cargo xtask golden merge-pulse` — the moving pulse (`fixtures/moving_pulse.toml`, a synthetic field, not a chart slice): resident count rises and falls (≈37 → 85 → 37 → 69), merged children hold no latch, and the final tree contains the static tree at the horizon, equal to it on a fixture whose footprint spreads are monotone in time; no latch is dropped while its quad is resident.
+- `cargo xtask golden merge-pulse` — the moving pulse (`fixtures/moving_pulse.toml`, a synthetic field, not a chart slice): resident count rises and falls (≈37 → 85 → 37 → 69); the final tree measured against the static tree at the horizon, the relation reported, not assumed.
 - `cargo test -p engine resident_vs_computed` — after merges, resident < quads_computed and both are reported.
 - `cargo test -p engine merge_memory_expiry` — expired memory is distinguishable from absent memory (not an assert_ne!); expiry does not revert to first-time flooring (421 vs 645 quads regression).
 - `cargo test -p engine capped_leaf_redecidable` — the moving pulse (`fixtures/moving_pulse.toml`): the tree coarsens to the static 69 quads rather than 149.
-- `cargo test -p engine latch_dropped_on_evict_merge` — a latched footprint keeps its quad split while resident; evict or merge the quad: its latches are gone and no latch memory remains; revisiting the region re-discovers the split from fresh state.
-- `cargo xtask gate latch-cost` — per named slice (dd_refinement_policy §5's near-field, deep interior, config_stability, tilt_plambda), resident quads with and without the latch over a live playhead to the horizon, the difference and its share of the resident count; proposal with that evidence, confirmed by the human at the M6 gate.
+- `cargo xtask gate latch-cost` — the measurement that decides whether a per-footprint latch is built: per named slice (dd_refinement_policy §5's near-field, deep interior, config_stability, tilt_plambda), resident quads with and without a latch over a live playhead to the horizon, the difference and its share of the resident count; proposal with that evidence, confirmed by the human at the M6 gate.
 
 ## Notes
-- The live tree is not bitwise the static tree: it contains the static tree at the horizon, equal when footprint spreads are monotone in time; a merge doesn't drop a latch while the quad is resident. The latch is evaluated on the GPU and only its verdict returns.
+- The live tree is not bitwise the static tree. Without a latch it need not contain the static tree at the horizon: the golden measures that relation rather than assuming it.
 - PIT-9: expired memory vs absent memory must be told apart by state, not by an `assert_ne!`.
