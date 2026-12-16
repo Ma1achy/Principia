@@ -304,9 +304,9 @@ impl<P: Float> RestChart for BurrauThetaDeltaM<P>
 where
     f64: From<P>,
 {
-    /// `θ(a)` outside the fold; the blended masses are layer 3's on the decode.
+    /// `θ(a)` outside `(0, π/2)`; the blended masses are layer 3's on the decode.
     fn refusal_own(&self, a: P, _b: P, _shift: &Shift<P>) -> Option<Constraint> {
-        (!burrau_acute::in_fold(self.theta(a))).then_some(Constraint::BurrauTheta)
+        (!burrau_acute::in_range(self.theta(a))).then_some(Constraint::BurrauTheta)
     }
 
     /// The triangle at `ν(θ(u))` with the blended masses.
@@ -653,9 +653,9 @@ where
         self.check_axes(u, v)
     }
 
-    /// `θ(a)` outside the fold, or `b < 0`.
+    /// `θ(a)` outside `(0, π/2)`, or `b < 0`.
     fn refused_axes(&self, a: P, b: P) -> Option<Constraint> {
-        if !burrau_acute::in_fold(self.theta(a)) {
+        if !burrau_acute::in_range(self.theta(a)) {
             return Some(Constraint::BurrauTheta);
         }
         (b < P::zero()).then_some(Constraint::KNonNegative)
@@ -905,7 +905,7 @@ where
 
     /// The placed `θ`, then the targets.
     fn refusal_own(&self, a: P, b: P, shift: &Shift<P>) -> Option<Constraint> {
-        (!burrau_acute::in_fold(self.theta(a)))
+        (!burrau_acute::in_range(self.theta(a)))
             .then_some(Constraint::BurrauTheta)
             .or_else(|| refused_own(self.by_value(b, shift)))
     }
@@ -1105,7 +1105,7 @@ where
     /// Warped, the placed `θ`, then the pixel's targets; linear, the bare chart's.
     fn refusal_own(&self, a: P, b: P, shift: &Shift<P>) -> Option<Constraint> {
         if self.mapping == Mapping::Warped {
-            (!burrau_acute::in_fold(self.chart.theta(a)))
+            (!burrau_acute::in_range(self.chart.theta(a)))
                 .then_some(Constraint::BurrauTheta)
                 .or_else(|| refused_own(self.warped(b, shift)))
         } else {

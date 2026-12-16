@@ -71,8 +71,8 @@ pub struct Chart {
 /// The chart the live field decodes (gui_state_contract §2, "chart id and params"), with the parameters that belong
 /// to that chart alone, so a latent key cannot carry a mass simplex's shape or masses.
 ///
-/// Serialised `"latent"`, `{"invariant_le":{…}}`, `{"mass_simplex":{…}}`, `{"third_body":{"masses":[m₀,m₁,m₂]}}` or
-/// `{"suvakov_plane":{"m3":m₃}}`.
+/// Serialised `"latent"`, `{"invariant_le":{…}}`, `{"mass_simplex":{…}}`, `{"third_body":{"masses":[m₀,m₁,m₂]}}`,
+/// `{"suvakov_plane":{"m3":m₃}}`, `{"burrau_theta_k":{…}}`, `{"burrau_theta_lz":{…}}` or `{"burrau_theta_delta_m":{…}}`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum ChartId {
@@ -110,6 +110,32 @@ pub enum ChartId {
         /// The middle body's mass, in units of the outer bodies', positive and finite
         /// ([`ChartId::suvakov_plane`]).
         m3: f64,
+    },
+    /// The acute-angle Burrau chart `Φ_θ,K` (chart_reference §4.5): the acute angle `θ` across, both leg orderings where
+    /// the range straddles `π/4`, the kinetic energy `K` up, `L_z = 0`; `window` is `(u, v)` in `[0, 1]²`.
+    BurrauThetaK {
+        /// `[θ_min, θ_max]`, inside `(0, π/2)`.
+        theta_range: [f64; 2],
+        /// `K_max`, the kinetic energy at `v = 1`.
+        k_max: f64,
+        /// `γ_K`, the warp's exponent.
+        gamma_k: f64,
+    },
+    /// `Φ_θ,L_z`: `θ` across, `L_z` up over the band `±λ_L·√(2K)` at a fixed `K`.
+    BurrauThetaLz {
+        /// `[θ_min, θ_max]`, inside `(0, π/2)`.
+        theta_range: [f64; 2],
+        /// The fixed kinetic energy.
+        k: f64,
+        /// `λ_L`, the band's fraction of the feasible `√(2K)`.
+        lz_fraction: f64,
+    },
+    /// The δm strip: `θ` across, the Burrau masses blended toward `m_target` up, at rest.
+    BurrauThetaDeltaM {
+        /// `[θ_min, θ_max]`, inside `(0, π/2)`.
+        theta_range: [f64; 2],
+        /// The masses at `v = 1`, summing to 1.
+        m_target: [f64; 3],
     },
 }
 

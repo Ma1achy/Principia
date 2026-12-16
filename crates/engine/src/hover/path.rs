@@ -287,6 +287,9 @@ fn place(chart: &Held, ic: &Ic<f64>) -> Point {
                 ink: 1.0,
             }
         }
+        Held::BurrauThetaK(_) | Held::BurrauThetaLz(_) | Held::BurrauThetaDeltaM(_) => {
+            Point { at: None, ink: 1.0 }
+        }
     }
 }
 

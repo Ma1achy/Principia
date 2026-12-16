@@ -237,9 +237,14 @@ fn mirror_step_baseline_write_goldens() {
 
 // ── mirror_step_bitwise_goldens: the owner's bitwise check ──────────────────────────────────────────────────────
 
-/// The goldens whose plane runs along `z_β` (`q₁[1]`, `q₂[1]` nonzero): redefined as an affine plane in the new
-/// coordinates, regenerated, so not held to the record. Measured and printed all the same.
-const REDEFINED: [&str; 2] = ["decode-preset/latent", "roundtrip-preset/latent"];
+/// The goldens redefined after the record was taken, regenerated, so not held to it; measured and printed all the same. The two
+/// latent ones: their plane runs along `z_β` (`q₁[1]`, `q₂[1]` nonzero), an affine plane in the new coordinates. The
+/// θ × K strip: its `θ` range runs to π/2, not π/4.
+const REDEFINED: [&str; 3] = [
+    "decode-preset/latent",
+    "roundtrip-preset/latent",
+    "decode-preset/burrau_theta_k",
+];
 
 /// The record: the committed baseline, or the copy `MIRROR_STEP_BASELINE_DIR` names.
 fn record() -> Value {

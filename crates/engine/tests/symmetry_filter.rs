@@ -1295,3 +1295,206 @@ negative_control!(
         [0.0, 0.0]
     ))))
 );
+
+/// The acute-angle Burrau charts' leg swap through the symmetry filter (`engine::chart_authoring::symmetry`, design
+/// § 10.4; chart_reference § 4.5): over the full range `θ ∈ (0, π/2)` both labellings of each shape are drawn, and with
+/// the filter on the leg swap is shown once.
+///
+/// **Criteria, written before the first run.** On each of `Φ_θ,K`, `Φ_θ,L_z` and the δm strip toward equal masses, at
+/// the register's default ranges, on a 32 × 32 view of the unit square (an even grid, so no pixel centre is its own
+/// twin), with the leg swap declared:
+/// 1. the partner relation is symmetric at the tolerance at every pixel;
+/// 2. exactly half the pixels, 512, are blank;
+/// 3. every blank pixel's kept member is a pixel of the view that is not blank, so no pair loses both;
+/// 4. the kept half is `θ > π/4` (`u > ½`) on `Φ_θ,K` and the δm strip, whose twin is `(1 − u, v)`, and `v > ½` on
+///    `Φ_θ,L_z`, whose twin is `(1 − u, 1 − v)` (the mirror reverses `L_z`): the greatest of each orbit, row first;
+/// 5. the legend names the leg swap and the rule;
+/// 6. a blank pixel filled from its kept pixel through the declared fields reads its body index 1 ↔ 2 exchanged and its
+///    signed field flipped;
+/// 7. the mirror alone and the 1 ↔ 2 swap alone each blank nothing: neither is a symmetry of these charts.
+///
+/// The partner tolerance is the register's `ε_phys` in `ε` (64 `ε`) in the block metric, two chart points nearer than
+/// 1e-9 are one point, as above.
+///
+/// **Controls**: the leg swap undeclared (an empty declaration blanks nothing); the fold left in (the charts on
+/// `[θ_min, π/4]`, one leg ordering, blank nothing).
+mod burrau_acute {
+    use engine::chart_authoring::symmetry::{
+        relation_symmetric, swap_12, BurrauAcuteFrame, Declaration, Fields, Frame, Mask,
+        Tolerances, View, MIRROR,
+    };
+    use kernel::chart::{BurrauThetaDeltaM, BurrauThetaK, BurrauThetaLz};
+    use validation::{
+        negative_control, BURRAU_THETA_LZ_FRACTION, BURRAU_THETA_LZ_K, BURRAU_THETA_MAX,
+        BURRAU_THETA_MIN, GAMMA_K, K_MAX,
+    };
+
+    fn tol() -> Tolerances {
+        Tolerances {
+            partner: ledger::constants::EPS_PHYS.number() * f64::EPSILON,
+            distinct: 1e-9,
+        }
+    }
+
+    /// The three charts on `range`, each with the half its filter keeps: `true` where the twin is `(1 − u, v)`.
+    fn frames(range: [f64; 2]) -> [(&'static str, BurrauAcuteFrame, bool); 3] {
+        [
+            (
+                "Φ_θ,K",
+                BurrauAcuteFrame::ThetaK {
+                    chart: BurrauThetaK {
+                        theta_range: range,
+                        k_max: K_MAX.number(),
+                        gamma_k: GAMMA_K.number(),
+                    },
+                    lz: 0.0,
+                },
+                true,
+            ),
+            (
+                "Φ_θ,L_z",
+                BurrauAcuteFrame::ThetaLz(BurrauThetaLz {
+                    theta_range: range,
+                    k: BURRAU_THETA_LZ_K.number(),
+                    lz_fraction: BURRAU_THETA_LZ_FRACTION.number(),
+                }),
+                false,
+            ),
+            (
+                "δm",
+                BurrauAcuteFrame::DeltaM(BurrauThetaDeltaM {
+                    theta_range: range,
+                    m_target: BurrauThetaDeltaM::<f64>::equal_masses(),
+                }),
+                true,
+            ),
+        ]
+    }
+
+    fn default_range() -> [f64; 2] {
+        [BURRAU_THETA_MIN.number(), BURRAU_THETA_MAX.number()]
+    }
+
+    const SIDE: usize = 32;
+
+    /// Criteria 1–6 on `frames` under `decl` (the module's note).
+    fn check_shown_once(frames: &[(&'static str, BurrauAcuteFrame, bool)], decl: &Declaration) {
+        let view = View::unit(SIDE, SIDE);
+        let t = tol();
+        for (name, frame, columns) in frames {
+            let mask = Mask::build(frame, decl, view, &t);
+            assert_eq!(
+                mask.blanked(),
+                SIDE * SIDE / 2,
+                "{name}: {} of {} pixels blank, not half",
+                mask.blanked(),
+                SIDE * SIDE
+            );
+            for k in 0..SIDE * SIDE {
+                let u = view.centre(k);
+                for g in &decl.0 {
+                    assert!(
+                        relation_symmetric(frame, g, u, &t),
+                        "{name}: the partner relation is not symmetric at {u:?}"
+                    );
+                }
+                let kept_half = if *columns { u[0] > 0.5 } else { u[1] > 0.5 };
+                assert_eq!(
+                    mask.blank[k], !kept_half,
+                    "{name}: the pixel at {u:?} is blank = {}",
+                    mask.blank[k]
+                );
+                if mask.blank[k] {
+                    let r = mask.restore[k].as_ref().unwrap_or_else(|| {
+                        panic!("{name}: the blank pixel at {u:?} has no kept pixel in view")
+                    });
+                    assert!(
+                        !mask.blank[r.from],
+                        "{name}: the pair of {u:?} loses both members"
+                    );
+                }
+            }
+            assert_eq!(
+                mask.legend(),
+                "symmetry pairs shown once (leg swap): the greatest (row v, then column u) of each orbit kept",
+                "{name}: the legend"
+            );
+            let mut fields: Vec<Fields> = (0..SIDE * SIDE)
+                .map(|k| Fields {
+                    outcome: 7,
+                    body: if view.centre(k)[0] > 0.5 { 1 } else { 0 },
+                    signed: if mask.blank[k] { f64::NAN } else { 0.25 },
+                })
+                .collect();
+            mask.fill(decl, &mut fields);
+            for k in (0..SIDE * SIDE).filter(|&k| mask.blank[k]) {
+                let from = mask.restore[k].as_ref().unwrap().from;
+                let want_body = if view.centre(from)[0] > 0.5 { 2 } else { 0 };
+                assert_eq!(
+                    (fields[k].outcome, fields[k].body, fields[k].signed),
+                    (7, want_body, -0.25),
+                    "{name}: the filled pixel at {:?}",
+                    view.centre(k)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn burrau_acute_full_range() {
+        let fs = frames(default_range());
+        check_shown_once(&fs, &Declaration::burrau_acute());
+        // Criterion 7: neither part of the leg swap alone is a symmetry of these charts.
+        for decl in [Declaration(vec![MIRROR]), Declaration(vec![swap_12()])] {
+            for (name, frame, _) in &fs {
+                let mask = Mask::build(frame, &decl, View::unit(SIDE, SIDE), &tol());
+                assert_eq!(
+                    mask.blanked(),
+                    0,
+                    "{name}: {} alone blanks {} pixels",
+                    decl.0[0].name,
+                    mask.blanked()
+                );
+                assert_eq!(mask.legend(), "no duplicates in this chart");
+            }
+        }
+        // Both labellings are drawn: the decode at a pixel and at its twin differ (two labelled systems) and both are in the
+        // domain.
+        for (name, frame, columns) in &fs {
+            let (u, w) = ([0.2, 0.3], if *columns { [0.8, 0.3] } else { [0.8, 0.7] });
+            assert!(
+                frame.in_domain(u) && frame.in_domain(w),
+                "{name}: a twin is not drawn"
+            );
+            assert_ne!(
+                frame.decode(u),
+                frame.decode(w),
+                "{name}: the twins decode alike"
+            );
+        }
+    }
+
+    negative_control!(
+        burrau_acute_full_range,
+        "the leg swap undeclared must fail the check",
+        expected = "pixels blank, not half",
+        check_shown_once(&frames(default_range()), &Declaration(Vec::new()))
+    );
+
+    /// The second control arm: the fold left in, the charts on `[θ_min, π/4]`.
+    #[cfg(feature = "controls")]
+    mod burrau_acute_full_range_fold_left_in {
+        use super::*;
+
+        #[test]
+        #[should_panic(expected = "pixels blank, not half")]
+        fn negative_control() {
+            validation::control::run("pixels blank, not half", || {
+                check_shown_once(
+                    &frames([BURRAU_THETA_MIN.number(), std::f64::consts::FRAC_PI_4]),
+                    &Declaration::burrau_acute(),
+                )
+            })
+        }
+    }
+}

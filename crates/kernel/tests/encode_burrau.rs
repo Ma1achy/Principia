@@ -24,6 +24,8 @@
 //!   embed's hemisphere lands at `ν′`, the mirror twin on the other falls back to latent `z`, both flagged.
 //! - `encode_burrau_fold_twin_off_curve`: the twin's curve encode does not report it on the curve, its shape point's
 //!   `w` signed; its control reads `|w|`.
+//! - `encode_burrau_full_range`: on the full-range `Φ_θ,K` the leg-swap twin, bodies 1 and 2 exchanged and mirrored,
+//!   lands at `(1 − u, v)`; the bare exchange does not land.
 //! - `encode_burrau_by_kind`: every Burrau chart's state, under a random gauge, lands back on its chart at its own
 //!   point through `by_kind::encode_into_within` at the curve tolerance, `encode_into` being it at `tol = 0`; past the
 //!   curve axis's edge the axis places nothing.
@@ -124,8 +126,21 @@ fn euclid<R: Precision>() -> EuclidPlane<R> {
     }
 }
 
-/// `Φ_θ,K` at the register's proposed `θ` range and warp.
+/// `Φ_θ,K` folded, on `[θ_min, θ_fold]`, `θ_fold` the largest f32 below `π/4`, under the register's warp: one leg
+/// ordering, the chart these tests read the fold on.
 fn theta_k<R: Precision>() -> BurrauThetaK<R> {
+    BurrauThetaK {
+        theta_range: [
+            R::of(BURRAU_THETA_MIN.number()),
+            R::of(f64::from(core::f32::consts::FRAC_PI_4.next_down())),
+        ],
+        k_max: R::of(K_MAX.number()),
+        gamma_k: R::of(GAMMA_K.number()),
+    }
+}
+
+/// `Φ_θ,K` at the register's proposed `θ` range, both leg orderings, and warp.
+fn theta_k_full<R: Precision>() -> BurrauThetaK<R> {
     BurrauThetaK {
         theta_range: [
             R::of(BURRAU_THETA_MIN.number()),
@@ -1293,6 +1308,49 @@ negative_control!(
         let (on_embed, other) = hemisphere_pairs()[0];
         check_hemispheres::<f64>(&other, &on_embed, &mut rng(25));
     }
+);
+
+// ── The full range ─────────────────────────────────────────────────────────────────────────────────────────────────
+
+/// On the full-range `Φ_θ,K`, the leg-swap twin of the state at `(u, v)` (bodies 1 and 2 exchanged, then mirrored when
+/// `mirror`), under a random gauge without the mirror, lands at `(1 − u, v)`: within 1e-8 in `u`, the range's
+/// `θ_min + θ_max − π/2` of 2.7e-9 rad over its width included, and 1e-9 in `v`, at f64.
+fn check_full_range_twin(mirror: bool) {
+    let chart = theta_k_full::<f64>();
+    let mut r = rng(26);
+    for _ in 0..64 {
+        let (u, v) = (uniform(&mut r, 0.05, 0.95), uniform(&mut r, 0.0, 0.95));
+        let swapped = swapped(&chart.decode_at::<Defaults, f64>(u, v).ic);
+        let twin = if mirror {
+            Gauge {
+                mirror: true,
+                ..Gauge::identity()
+            }
+            .act(&swapped)
+        } else {
+            swapped
+        };
+        let e = into(&chart, &gauged(&twin, &mut r));
+        match e.landing {
+            Landing::Chart { u: lu, v: lv } => assert!(
+                (lu - (1.0 - u)).abs() <= 1e-8 && (lv - v).abs() <= 1e-9,
+                "the twin of ({u}, {v}) lands at ({lu}, {lv}), not (1 − u, v)"
+            ),
+            Landing::Latent => panic!("the twin of ({u}, {v}) lands in latent z: {:?}", e.residual),
+        }
+    }
+}
+
+#[test]
+fn encode_burrau_full_range() {
+    check_full_range_twin(true);
+}
+
+negative_control!(
+    encode_burrau_full_range,
+    "the swap without the mirror is not on the chart and must fail",
+    expected = "lands in latent z",
+    check_full_range_twin(false)
 );
 
 // ── Into every Burrau chart ────────────────────────────────────────────────────────────────────────────────────────

@@ -467,7 +467,8 @@ fn strip() -> BurrauThetaDeltaM<f64> {
 
 fn check_layer2(in_fold_on_drawn: bool) {
     let s = strip();
-    for &(u, v) in &[(1.3, 0.5), (-0.3, 0.5)] {
+    // θ = 1.78 and −0.08: past π/2 and past 0.
+    for &(u, v) in &[(2.8, 0.5), (-0.3, 0.5)] {
         let layer = if in_fold_on_drawn {
             Layer2::Lookup
         } else {

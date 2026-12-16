@@ -1127,6 +1127,8 @@ pub struct Args {
     pub grid: bool,
     /// The line system's state for the real engine's screenshot: the contour sets (`--lines`) and the axes (`--axes`).
     pub lines: (Option<String>, Option<String>),
+    /// The acute-angle Burrau charts' symmetry filter on (`--leg-swap on`): each leg-swap pair shown once.
+    pub leg_swap: bool,
     /// The real engine's screenshot in the light theme (`--theme light`), for the screenshots; the app is dark.
     pub light: bool,
     /// The outcome preset the real engine's screenshot is taken on (`--preset <id>`), picked as the chart picker picks
@@ -1139,7 +1141,7 @@ impl Args {
     pub fn parse(args: &[String]) -> Result<Self, String> {
         let (mut screen, mut steps, mut out, mut shaders, mut quad, mut theme, mut grid) =
             (None, None, None, None, None, None, None);
-        let (mut lines, mut axes, mut preset) = (None, None, None);
+        let (mut lines, mut axes, mut preset, mut leg_swap) = (None, None, None, None);
         let mut it = args.iter();
         while let Some(flag) = it.next() {
             let slot = match flag.as_str() {
@@ -1153,6 +1155,7 @@ impl Args {
                 "--lines" => &mut lines,
                 "--axes" => &mut axes,
                 "--preset" => &mut preset,
+                "--leg-swap" => &mut leg_swap,
                 other => return Err(format!("capture: unknown argument `{other}`")),
             };
             let value = it
@@ -1180,6 +1183,13 @@ impl Args {
                 Some(other) => return Err(format!("capture: --grid is on or off, not `{other}`")),
             },
             lines: (lines, axes),
+            leg_swap: match leg_swap.as_deref() {
+                None | Some("off") => false,
+                Some("on") => true,
+                Some(other) => {
+                    return Err(format!("capture: --leg-swap is on or off, not `{other}`"))
+                }
+            },
             preset: preset
                 .map(|id| {
                     engine::outcome_presets::Preset::ALL

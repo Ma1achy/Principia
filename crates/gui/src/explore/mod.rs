@@ -25,6 +25,7 @@ pub mod manifold_view;
 pub mod overlays_menu;
 pub mod points;
 pub mod quad_overlay;
+pub mod symmetry_overlay;
 pub mod time;
 pub mod time_mode;
 pub mod top_bar;

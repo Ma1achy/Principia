@@ -69,6 +69,8 @@ pub const LANDMARKS: (ScopeId, &str) = ("lines_landmarks", "landmarks");
 pub const EQUATOR: (ScopeId, &str) = ("lines_equator", "equator (η = 0)");
 /// The Šuvakov plane's second overlay, on the equator's toggle: the edge of the bound region, `E = 0`.
 pub const BOUND_EDGE: (ScopeId, &str) = ("lines_equator", "bound edge (E = 0)");
+/// The acute-angle Burrau charts' symmetry filter: each leg-swap pair drawn once, the other member blank.
+pub const LEG_SWAP: (ScopeId, &str) = ("lines_leg_swap", "leg swap shown once");
 
 /// The chart whose own overlays the menu lists, where it has them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -77,6 +79,8 @@ pub enum PlaneOverlays {
     FreeFall,
     /// The Šuvakov plane: its orbit markers and the edge of its bound region.
     Suvakov,
+    /// An acute-angle Burrau chart: its symmetry filter.
+    BurrauAcute,
 }
 
 /// The most contour sets the menu has entries for.
@@ -102,7 +106,7 @@ pub const AXES: [(ScopeId, &str, Preset); 8] = [
 pub fn line_entries() -> Vec<ScopeId> {
     let mut ids = vec![ALL_LINES.0];
     ids.extend(SET_IDS);
-    ids.extend([LANDMARKS.0, EQUATOR.0]);
+    ids.extend([LANDMARKS.0, EQUATOR.0, LEG_SWAP.0]);
     ids.extend(AXES.iter().map(|(id, _, _)| *id));
     ids.extend([POINTS_SHOW.0, POINTS_NAME.0, POINTS_SAVE.0]);
     ids.extend(point_ids().iter().map(|(id, _)| *id));
@@ -201,7 +205,7 @@ pub fn register(tree: &mut ScopeTree) {
     for id in SET_IDS {
         tree.register(Some(MENU), Scope::control(id, "contour set"));
     }
-    for (id, label) in [LANDMARKS, EQUATOR] {
+    for (id, label) in [LANDMARKS, EQUATOR, LEG_SWAP] {
         tree.register(Some(MENU), Scope::control(id, label));
     }
     for (id, label, _) in AXES {
@@ -312,6 +316,8 @@ pub fn activate(id: &str, overlays: &Overlays, actions: &mut Actions) {
         actions.lines.push(Act::Landmarks);
     } else if id == EQUATOR.0 {
         actions.lines.push(Act::Equator);
+    } else if id == LEG_SWAP.0 {
+        actions.lines.push(Act::LegSwap);
     } else if let Some((_, _, preset)) = AXES.iter().find(|(s, _, _)| *s == id) {
         actions.lines.push(Act::Axes(*preset));
     } else if id == POINTS_SHOW.0 {
@@ -400,10 +406,20 @@ fn show_lines(
             actions.lines.push(Act::Set(i));
         }
     }
-    if let Some(plane) = free_fall {
+    if free_fall == Some(PlaneOverlays::BurrauAcute) {
+        ui.label(RichText::new("BURRAU TRIANGLE").weak().small());
+        let mut on = state.leg_swap;
+        let check = ui
+            .checkbox(&mut on, LEG_SWAP.1)
+            .on_hover_text(crate::explore::symmetry_overlay::LEGEND);
+        keyboard.place_widget(LEG_SWAP.0, &check);
+        if check.changed() {
+            actions.lines.push(Act::LegSwap);
+        }
+    } else if let Some(plane) = free_fall {
         let (heading, second) = match plane {
-            PlaneOverlays::FreeFall => ("FREE-FALL PLANE", EQUATOR),
             PlaneOverlays::Suvakov => ("ŠUVAKOV PLANE", BOUND_EDGE),
+            _ => ("FREE-FALL PLANE", EQUATOR),
         };
         ui.label(RichText::new(heading).weak().small());
         for ((id, label), on, act) in [

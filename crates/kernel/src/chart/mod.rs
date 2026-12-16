@@ -192,7 +192,7 @@ pub enum Constraint {
     /// Layer 2, mixed-axis charts: a derived-quantity axis's value inside its domain, its link's codomain; each axis's
     /// own check, which the chart inherits.
     AxisDomain,
-    /// Layer 2, the acute-angle Burrau charts: `θ ∈ (0, π/4]`.
+    /// Layer 2, the acute-angle Burrau charts: `θ ∈ (0, π/2)`.
     BurrauTheta,
     /// Layer 3, decode sanity: every decoded mass positive.
     DecodedMassPositive,

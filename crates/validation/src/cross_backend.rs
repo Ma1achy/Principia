@@ -1518,10 +1518,13 @@ fn plane() -> EuclidPlane<f32> {
     }
 }
 
+/// The θ range the committed inputs and every backend's record are over: `[θ_min, π/4)`, half the register's
+/// `(θ_min, π/2 − θ_min)`. Don't follow the register here: a new range is new inputs, and the report then stands only
+/// once every backend has recorded over them.
 fn theta_range() -> [f32; 2] {
     [
         crate::BURRAU_THETA_MIN.number() as f32,
-        crate::BURRAU_THETA_MAX.number() as f32,
+        core::f32::consts::FRAC_PI_4.next_down(),
     ]
 }
 

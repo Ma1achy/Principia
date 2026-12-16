@@ -119,7 +119,7 @@ pub fn describe(constraint: Constraint) -> &'static str {
         Constraint::ShapePhi => "φ ∈ [0, π]",
         Constraint::BurrauNu => "0 < ν < 1",
         Constraint::AxisDomain => "each axis inside its domain",
-        Constraint::BurrauTheta => "0 < θ ≤ π/4",
+        Constraint::BurrauTheta => "0 < θ < π/2",
         Constraint::DecodedMassPositive => "decoded masses > 0",
         Constraint::ComAtOrigin => "centre of mass at the origin",
         Constraint::MomentumZero => "total momentum 0",

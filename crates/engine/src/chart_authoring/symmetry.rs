@@ -22,9 +22,15 @@
 //! point and is kept.
 
 use kernel::canon;
+use kernel::chart::burrau_acute::{decode_delta_m, decode_theta_k_lz, decode_theta_lz};
 use kernel::chart::third_body::{plane_at, ThirdBody};
-use kernel::chart::{ChartDecode, ShapeSphere};
+use kernel::chart::{
+    BurrauThetaDeltaM, BurrauThetaK, BurrauThetaLz, Chart, ChartDecode, ShapeSphere,
+    ValidationResult,
+};
 use kernel::decode::Ic;
+use kernel::encode::by_kind::{invariants, warp_inverse};
+use kernel::encode::curve::closed_form;
 use kernel::encode::place::{blocks, Place, Settings};
 use kernel::generated::links::Defaults;
 use kernel::shape::shape;
@@ -117,6 +123,25 @@ pub fn swap_12() -> Symmetry {
     }
 }
 
+fn leg_swap_image(ic: &Ic<f64>) -> Ic<f64> {
+    mirror_image(&swap_image::<1, 2>(ic))
+}
+
+/// The acute-angle Burrau charts' leg swap, `θ ↦ π/2 − θ`: bodies 1 and 2 exchanged (each mass the side opposite its
+/// body, so the legs swap with them), then mirrored, since exchanging two vertices reverses the triangle's
+/// orientation. Signed `C` keeps orientation, so neither [`swap_12`] nor [`MIRROR`] alone has a partner on these charts,
+/// and the filter's orbit cannot compose them, the swapped state between being on no chart.
+pub fn leg_swap() -> Symmetry {
+    Symmetry {
+        name: "leg swap",
+        image: leg_swap_image,
+        fields: |f| Fields {
+            signed: -f.signed,
+            ..swap_fields::<1, 2>(f)
+        },
+    }
+}
+
 /// A chart's declared symmetries, off the sim key.
 #[derive(Clone, Debug, Default)]
 pub struct Declaration(pub Vec<Symmetry>);
@@ -138,6 +163,12 @@ impl Declaration {
     /// The shape sphere's declaration: the mirror; the check says where it holds.
     pub fn shape_sphere() -> Self {
         Declaration(vec![MIRROR])
+    }
+
+    /// The acute-angle Burrau charts' declaration: the leg swap, whatever the chart's parameters; the check says where it
+    /// holds (a held `L_z` the mirror reverses, or a δm target unequal in bodies 1 and 2, leaves it no partner).
+    pub fn burrau_acute() -> Self {
+        Declaration(vec![leg_swap()])
     }
 }
 
@@ -205,6 +236,96 @@ impl Frame for ShapeSphereFrame {
         // Don't use `acos(n[2])`: its error grows as `ε / sin θ`, so the pole rows lose their partner at a few hundred rows.
         let t = 1.0 - libm::atan2(libm::hypot(n[0], n[1]), n[2]) / core::f64::consts::PI;
         vec![[s, t]]
+    }
+}
+
+/// One of the acute-angle Burrau charts as a frame (chart_reference §4.5): its domain the unit square where the chart's
+/// own validation finds a system, located by the charts' own axis inverses.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum BurrauAcuteFrame {
+    /// `Φ_θ,K`, under the construction at the held `L_z` (0 untilted).
+    ThetaK {
+        /// The chart.
+        chart: BurrauThetaK<f64>,
+        /// The held `L_z`.
+        lz: f64,
+    },
+    /// `Φ_θ,L_z`.
+    ThetaLz(BurrauThetaLz<f64>),
+    /// The δm strip.
+    DeltaM(BurrauThetaDeltaM<f64>),
+}
+
+impl BurrauAcuteFrame {
+    fn theta_range(&self) -> [f64; 2] {
+        match self {
+            BurrauAcuteFrame::ThetaK { chart, .. } => chart.theta_range,
+            BurrauAcuteFrame::ThetaLz(c) => c.theta_range,
+            BurrauAcuteFrame::DeltaM(c) => c.theta_range,
+        }
+    }
+}
+
+impl Frame for BurrauAcuteFrame {
+    fn decode(&self, u: [f64; 2]) -> Option<Ic<f64>> {
+        let ic = match self {
+            BurrauAcuteFrame::ThetaK { chart, lz } => {
+                decode_theta_k_lz(chart, u[0], *lz, chart.kinetic(u[1]))
+                    .0
+                    .ic
+            }
+            BurrauAcuteFrame::ThetaLz(c) => decode_theta_lz(c, u[0], u[1]).0.ic,
+            BurrauAcuteFrame::DeltaM(c) => decode_delta_m(c, u[0], u[1]).ic,
+        };
+        ic_finite(&ic).then_some(ic)
+    }
+
+    /// `θ` off the triangle (`atan2` of its legs, the right angle at body 0), then the vertical axis's own inverse: `K`'s
+    /// warp, `L_z`'s band, or the δm blend's least squares. A state that is no chart point lands somewhere the partner
+    /// check refuses.
+    fn locate(&self, state: &Ic<f64>, _near: [f64; 2]) -> Vec<[f64; 2]> {
+        let c = canon::canonicalise(state).ic;
+        let theta = closed_form(&c).theta;
+        let [lo, hi] = self.theta_range();
+        let u = (theta - lo) / (hi - lo);
+        let inv = invariants(&c);
+        let v = match self {
+            BurrauAcuteFrame::ThetaK { chart, .. } => {
+                warp_inverse(chart.k_max, chart.gamma_k, &inv).1
+            }
+            BurrauAcuteFrame::ThetaLz(chart) => {
+                let width = chart.lz_max::<f64>();
+                if width == 0.0 {
+                    0.5
+                } else {
+                    (inv.lz / width + 1.0) / 2.0
+                }
+            }
+            BurrauAcuteFrame::DeltaM(chart) => {
+                let mb = chart.masses(u, 0.0);
+                let dt: [f64; 3] = core::array::from_fn(|i| chart.m_target[i] - mb[i]);
+                let dm: [f64; 3] = core::array::from_fn(|i| c.m[i] - mb[i]);
+                let span2: f64 = dt.iter().map(|x| x * x).sum();
+                if span2 == 0.0 {
+                    0.0
+                } else {
+                    (0..3).map(|i| dm[i] * dt[i]).sum::<f64>() / span2
+                }
+            }
+        };
+        vec![[u, v]]
+    }
+
+    /// The unit square where the chart's validation finds a system: `θ` inside `(0, π/2)`, the vertical axis's
+    /// constraint and the decode's layer 3.
+    fn in_domain(&self, u: [f64; 2]) -> bool {
+        let inside = u.iter().all(|x| (0.0..=1.0).contains(x));
+        let valid = match self {
+            BurrauAcuteFrame::ThetaK { chart, .. } => chart.validate(u[0], u[1]),
+            BurrauAcuteFrame::ThetaLz(c) => c.validate(u[0], u[1]),
+            BurrauAcuteFrame::DeltaM(c) => c.validate(u[0], u[1]),
+        };
+        inside && valid == ValidationResult::Valid
     }
 }
 
@@ -502,6 +623,72 @@ impl Mask {
             }
         }
     }
+}
+
+/// The frame and the declaration of the chart `sim` names, where the filter has one: the acute-angle Burrau charts,
+/// their parameters narrowed to f32 and widened back as the field holds them, so the mask reads the decode the field
+/// computed. `None` on every other chart, and on the δm strip under a held nonzero `L_z`, which has no twins.
+pub fn frame_of(
+    sim: &crate::contract::sim_config::SimConfig,
+) -> Option<(BurrauAcuteFrame, Declaration)> {
+    use crate::contract::sim_config::ChartId;
+    let f = |x: f64| f64::from(x as f32);
+    let frame = match sim.chart.id {
+        ChartId::BurrauThetaK {
+            theta_range,
+            k_max,
+            gamma_k,
+        } => BurrauAcuteFrame::ThetaK {
+            chart: BurrauThetaK {
+                theta_range: theta_range.map(f),
+                k_max: f(k_max),
+                gamma_k: f(gamma_k),
+            },
+            lz: sim.chart.lz_star.map_or(0.0, f),
+        },
+        ChartId::BurrauThetaLz {
+            theta_range,
+            k,
+            lz_fraction,
+        } => BurrauAcuteFrame::ThetaLz(BurrauThetaLz {
+            theta_range: theta_range.map(f),
+            k: f(k),
+            lz_fraction: f(lz_fraction),
+        }),
+        // A held `L_z ≠ 0` starts every pixel as the rigid rotation at that `L_z`; the leg swap's mirror reverses it, so
+        // no pixel has a twin on the chart. Don't build the unheld rest frame here: it would find twins everywhere and
+        // blank half a field that has no duplicates.
+        ChartId::BurrauThetaDeltaM { .. } if sim.chart.lz_star.is_some_and(|h| h != 0.0) => {
+            return None
+        }
+        ChartId::BurrauThetaDeltaM {
+            theta_range,
+            m_target,
+        } => {
+            // Rescaled to unit total: f32's ⅓ thrice is 1 + 3e-8, and `C` and the closed form read a state whose masses
+            // sum to 1; off it, a twin lands 1e-8 from where the decode puts it and the partner check refuses it.
+            let m = m_target.map(f);
+            let total: f64 = m.iter().sum();
+            BurrauAcuteFrame::DeltaM(BurrauThetaDeltaM {
+                theta_range: theta_range.map(f),
+                m_target: m.map(|x| x / total),
+            })
+        }
+        _ => return None,
+    };
+    Some((frame, Declaration::burrau_acute()))
+}
+
+/// The filter's mask of `view`, a rectangle of the chart's own `(u, v)`, on the chart `sim` names: the pixels the
+/// display draws transparent with the filter on. `None` on a chart [`frame_of`] has no frame for. The partner tolerance
+/// is the register's `ε_phys` in `ε`; two chart points within 1e-9 are one.
+pub fn view_mask(sim: &crate::contract::sim_config::SimConfig, view: View) -> Option<Mask> {
+    let (frame, decl) = frame_of(sim)?;
+    let tol = Tolerances {
+        partner: ledger::constants::EPS_PHYS.number() * f64::EPSILON,
+        distinct: 1e-9,
+    };
+    Some(Mask::build(&frame, &decl, view, &tol))
 }
 
 /// The statistic's options: "mirror pairs counted once" is off by default.

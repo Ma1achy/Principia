@@ -377,6 +377,8 @@ fn plane_overlays(
     use crate::explore::overlays_menu::PlaneOverlays;
     if engine::outcome_presets::masses_of(sim).is_some() {
         Some(PlaneOverlays::FreeFall)
+    } else if engine::chart_authoring::symmetry::frame_of(sim).is_some() {
+        Some(PlaneOverlays::BurrauAcute)
     } else {
         engine::outcome_presets::suvakov_m3_of(sim).map(|_| PlaneOverlays::Suvakov)
     }

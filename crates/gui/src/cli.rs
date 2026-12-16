@@ -110,14 +110,14 @@ pub mod real {
                     canvas.as_ref(),
                     &args.screen,
                     shaders,
-                    (
-                        overlay,
-                        args.grid,
-                        crate::explore::lines::LinesState::from_flags(
+                    (overlay, args.grid, {
+                        let mut lines = crate::explore::lines::LinesState::from_flags(
                             args.lines.0.as_deref(),
                             args.lines.1.as_deref(),
-                        )?,
-                    ),
+                        )?;
+                        lines.leg_swap = args.leg_swap;
+                        lines
+                    }),
                     check.as_ref(),
                     args.light,
                     size[0],

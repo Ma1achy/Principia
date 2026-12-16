@@ -7,7 +7,7 @@
 //! f32 refusal at `(u, v)` is a rounding refusal iff
 //! 1. the chart as authored at f64, whose narrowing to f32 the f32 chart is, accepts the same pixel (its f32
 //!    coordinates widened exactly), so the chart's own maths has a system there; a parameter's rounding, such as
-//!    `θ_max = π/4` narrowed, is f32 rounding too; and
+//!    a `θ` range end narrowed to f32, is f32 rounding too; and
 //! 2. a pixel one f32 float away, `(u ± 1 ulp, v)` or `(u, v ± 1 ulp)`, is accepted at f32, so the refusal sits on the
 //!    edge of what f32 accepts and not inside a refused region.
 //!
@@ -20,8 +20,8 @@
 //!
 //! On `HeldLz` over the `(ν, K)` and `(θ, K)` charts and on `HeldK`, `tests/f32_band_label.rs` finds no rounding
 //! refusal at the warp's floor, which `invariant::k_floor` keeps feasible at the chart's own precision. The rounding
-//! refusals it does find are all on the acute charts' `θ` axis at `u = 1`, where `θ_max = π/4` narrowed to f32 lies
-//! above `π/4`; against the f32 chart's own parameters widened there are none, so the per-pixel arithmetic never
+//! refusals it does find are all on the acute charts' `θ` axis at `u = 1`, with the walk's `θ` range run to the domain
+//! end `π/2`, whose f32 rounding lies above `π/2`; against the f32 chart's own parameters widened there are none, so the per-pixel arithmetic never
 //! decides alone.
 //!
 //! CPU-side, off the SPIR-V build.

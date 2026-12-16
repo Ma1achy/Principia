@@ -863,12 +863,12 @@ pub const BURRAU_NU_HALF_TOL: ConstantBuilder = proposed(
 );
 
 /// `θ_min`, the acute-angle Burrau charts' default lower acute angle, in radians: `θ(u) = θ_min + (θ_max − θ_min)·u`
-/// (chart_reference §4.5; REQ-CHART-024). REQ-CHART-045's proposal (R-71), provisional until the M2 gate (R-427):
+/// (chart_reference §4.5). Proposed, provisional until the M2 gate:
 /// `θ(31/32) = arctan(63/1984) ≈ 1.82°`, rounded to f32 (so the kernel's f32 uniform and the CPU's f64 chart hold the
 /// same number), the acute angle of the Euclid plane's default `ν_max = 31/32`, so both Burrau shape charts reach the
 /// same thinnest triangle; there the lightest mass is 1/64 of the total and `|U| ≈ 0.956`, and the strip's `E = 0` row
-/// lies at `v ≈ 0.98` (at `θ_max`, `v ≈ 0.44`). Its evidence, the renders
-/// and the measurement, is `fixtures/gates/burrau_acute/` (TASK-M2-11).
+/// lies at `v ≈ 0.98` (at `π/4`, `v ≈ 0.44`). Its evidence, the renders
+/// and the measurement, is `fixtures/gates/burrau_acute/`.
 pub const BURRAU_THETA_MIN: ConstantBuilder = proposed(
     "burrau_theta_min",
     0.0317433662712574,
@@ -877,22 +877,25 @@ pub const BURRAU_THETA_MIN: ConstantBuilder = proposed(
     "M2",
 );
 
-/// `θ_max`, the acute-angle Burrau charts' default upper acute angle, in radians (chart_reference §4.5). REQ-CHART-045's
-/// proposal (R-71), provisional until the M2 gate (R-427): the fold's end `π/4`, the isosceles triangle, rounded down
-/// to f32 (`π/4 − 3.8e-8`), so that both widths hold it inside `(0, π/4]`; f32's nearest to `π/4` lies above it. Its
-/// evidence is `fixtures/gates/burrau_acute/` (TASK-M2-11).
+/// `θ_max`, the acute-angle Burrau charts' default upper acute angle, in radians (chart_reference §4.5). Proposed,
+/// provisional until the M2 gate: `π/2 − θ_min` rounded to f32 (`θ_min + θ_max − π/2 ≈ 2.7e-9`, inside half an f32
+/// ulp), below `π/2` at both widths, so the range is symmetric about `π/4`: the leg swap `θ ↦ π/2 − θ` maps the chart
+/// onto itself, `u ↦ 1 − u`, each pixel's twin is on the chart, and the symmetry filter shows each pair once. At
+/// `θ_max` the thinnest triangle is `θ_min`'s with its legs swapped (`ν = 1/63`, the lightest mass 1/64 of the total).
+/// Its evidence is `fixtures/gates/burrau_acute/`.
 pub const BURRAU_THETA_MAX: ConstantBuilder = proposed(
     "burrau_theta_max",
-    0.7853981256484985,
+    1.539052963256836,
     Admissibility::CanonicalUnits,
     "REQ-CHART-045",
     "M2",
 );
 
-/// `K`, `Φ_θ,L_z`'s fixed kinetic energy, in `G = M = I = 1` (chart_reference §4.5). REQ-CHART-046's proposal (R-71),
-/// provisional until the M2 gate (R-427): 1/8, below `|U|` at every `θ` of the default range (`|U|` is least at the
-/// fold's end, 0.195 at `π/4`), so every system of the chart is bound, `E < 0`, with `2K/|U|` from 0.26 at `θ_min` to
-/// 1.28 at `π/4`, about the virial balance `2K = |U|`. Its evidence is `fixtures/gates/burrau_acute/` (TASK-M2-11).
+/// `K`, `Φ_θ,L_z`'s fixed kinetic energy, in `G = M = I = 1` (chart_reference §4.5). Proposed,
+/// provisional until the M2 gate: 1/8, below `|U|` at every `θ` of the default range (`|U|` is least at the
+/// isosceles triangle, 0.195 at `π/4`, and the same at `θ` and `π/2 − θ`), so every system of the chart is bound, `E < 0`,
+/// with `2K/|U|` from 0.26 at `θ_min` and `θ_max` to 1.28 at `π/4`, about the virial balance `2K = |U|`. Its evidence is
+/// `fixtures/gates/burrau_acute/`.
 pub const BURRAU_THETA_LZ_K: ConstantBuilder = proposed(
     "burrau_theta_lz_k",
     0.125,

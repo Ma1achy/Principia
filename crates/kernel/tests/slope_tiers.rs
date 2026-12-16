@@ -920,9 +920,11 @@ fn survey(removed: bool) -> Vec<(&'static str, BTreeSet<String>, usize)> {
 }
 
 /// The kinks the survey locates: `validate` leaving `Valid` at the unit square's edge (the feasibility boundary) on the
-/// seven charts that list it, the pole and `r = 0` of the shape sphere at its centre (its sites), and the Euclid
+/// six charts that list it, the pole and `r = 0` of the shape sphere at its centre (its sites), and the Euclid
 /// plane's edge, whose hits are unattributed (it lists two kinks without a site). Nothing else is located: `k = 0`,
-/// `warped_k` at `d = 0`, the normalise edges, the seed switches and `Mixed`'s pole meet no footprint of the grid.
+/// `warped_k` at `d = 0`, the normalise edges, the seed switches and `Mixed`'s pole meet no footprint of the grid. The
+/// δm strip's boundary, a mass reaching 0, lies past the footprints of `[0.2, π/4]`: `θ` continues valid past `π/4`, and
+/// the blend past `v = 0` and `v = 1` stays positive within `SURVEY_H`.
 fn located() -> Vec<(&'static str, Vec<&'static str>)> {
     let edge = vec!["FeasibilityBoundary"];
     vec![
@@ -932,7 +934,7 @@ fn located() -> Vec<(&'static str, Vec<&'static str>)> {
         ("EuclidPlane", vec![]),
         ("BurrauThetaK", edge.clone()),
         ("BurrauThetaLz", edge.clone()),
-        ("BurrauThetaDeltaM", edge.clone()),
+        ("BurrauThetaDeltaM", vec![]),
         ("InvariantLE", edge.clone()),
         ("InvariantLK", edge.clone()),
         ("MassSimplex", edge),
