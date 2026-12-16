@@ -12,6 +12,10 @@
 //!   `SimStateFTLE`, word and `ICDescriptor`) equal, on a quad whose slot count is padded to a flat grid's and on one
 //!   that is not, by the default pair and by another. The survey's lane is the loop the CPU field marches, so any
 //!   difference is the survey field's assembly. Control: the slots read back in mirrored order.
+//! - The survey field's quad at a landing short of the horizon is the CPU field's at it bit for bit, by the default pair
+//!   and by another, with at least one sample still undecided there (bounded, the label of a march that reaches its
+//!   top). Controls: the survey's loop values left at the horizon's landings with each slot stopped at the landing
+//!   (its undecided samples then read `running`), and every quad marched to the horizon.
 //! - The survey field's copies 1 to 3 of a quad on the host are the CPU field's copies bit for bit, every sample's
 //!   outcome and record, and each differs from copy 0. Control: every copy marched at the centres.
 //! - The source's module identity covers every module it compiles: two builds with the same base module and one
@@ -226,6 +230,94 @@ validation::negative_control!(
         check_bits(&SurveyField::faulty(OnCpu, Fault::Reversed));
     }
 );
+
+// ---- The survey field at a landing is the CPU field's at it. ------------------------------------------------------
+
+/// The landing asked for: half the horizon's, short of its top.
+const LANDING: u32 = 16;
+
+fn check_landing_bits(field: &SurveyField<OnCpu>) {
+    let pairs = [
+        Integrator::default(),
+        Integrator {
+            regularisation: Regularisation::LogH,
+            stepper: Stepper::Kdk,
+        },
+    ];
+    for integrator in pairs {
+        let sim = SimConfig {
+            integrator,
+            ..view(HORIZON)
+        };
+        let n = 8;
+        let at = |backend: &dyn FieldBackend| {
+            backend
+                .stored_at(&sim, [n, n], 0, Some(LANDING), &crate::field::Cancel::new())
+                .expect("the quad at the landing")
+                .expect("a quad with no cancel set")
+        };
+        let (cpu, survey) = (at(&Cpu), at(field));
+        let undecided = cpu
+            .field
+            .outcomes
+            .iter()
+            .filter(|o| o.state == kernel::payload::STATE_BOUNDED)
+            .count();
+        let differ = (0..n * n)
+            .filter(|&i| {
+                cpu.field.outcomes[i] != survey.field.outcomes[i]
+                    || cpu.records[i] != survey.records[i]
+            })
+            .count();
+        println!(
+            "{integrator:?} at landing {LANDING}: {undecided} of {} undecided, {differ} differ from the CPU's; classes \
+             CPU {:?}, survey {:?}",
+            n * n,
+            cpu.field.histogram(),
+            survey.field.histogram()
+        );
+        assert!(
+            undecided > 0,
+            "no sample is undecided at the landing: the check is vacuous"
+        );
+        assert_eq!(
+            differ, 0,
+            "the survey's quad at a landing differs from the CPU's on the host"
+        );
+        assert_eq!(cpu.read, survey.read, "the read-side values differ");
+    }
+}
+
+#[test]
+fn the_survey_quad_at_a_landing_on_the_host_is_the_cpus_bit_for_bit() {
+    check_landing_bits(&SurveyField::new(OnCpu));
+}
+
+#[cfg(feature = "controls")]
+mod landing_uncapped {
+    use super::*;
+    validation::negative_control!(
+        the_survey_quad_at_a_landing_on_the_host_is_the_cpus_bit_for_bit,
+        "the survey's loop values left at the horizon's landings, each slot stopped at the landing",
+        expected = "the survey's quad at a landing differs from the CPU's on the host",
+        {
+            check_landing_bits(&SurveyField::faulty(OnCpu, Fault::UncappedKey));
+        }
+    );
+}
+
+#[cfg(feature = "controls")]
+mod landing_ignored {
+    use super::*;
+    validation::negative_control!(
+        the_survey_quad_at_a_landing_on_the_host_is_the_cpus_bit_for_bit,
+        "every quad marched to the horizon",
+        expected = "the survey's quad at a landing differs from the CPU's on the host",
+        {
+            check_landing_bits(&SurveyField::faulty(OnCpu, Fault::IgnoreLanding));
+        }
+    );
+}
 
 // ---- The survey field's copies are the CPU field's. ---------------------------------------------------------------
 

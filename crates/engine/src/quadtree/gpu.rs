@@ -22,6 +22,7 @@
 use std::sync::Arc;
 
 use kernel::driver::failure::failed_shadow;
+use kernel::driver::ticks::Ticks;
 use kernel::payload::{sd_detail, sd_state};
 use kernel::stage::survey::{load_state, record_words, state_words, store_state};
 
@@ -183,6 +184,8 @@ pub enum Fault {
     IgnoreCopy,
     /// Every quad marched to the horizon: the horizon's records served under a landing's key.
     IgnoreLanding,
+    /// A landing's slots stopped there under the horizon's loop values, which label an undecided sample `running`.
+    UncappedKey,
 }
 
 /// The survey's quads as a field ([the module](self)): the CPU field's decode and bookkeeping, `run`'s march.
@@ -225,6 +228,13 @@ impl<R: SurveyRun> SurveyField<R> {
             return 0;
         }
         copy
+    }
+
+    fn uncapped(&self) -> bool {
+        #[cfg(feature = "controls")]
+        return self.fault == Some(Fault::UncappedKey);
+        #[cfg(not(feature = "controls"))]
+        false
     }
 
     fn marched_landing(&self, landing: Option<u32>) -> Option<u32> {
@@ -280,7 +290,8 @@ impl<R: SurveyRun> FieldBackend for SurveyField<R> {
         self.stored_at(sim, size, copy, None, cancel)
     }
 
-    /// Copy `copy` to landing `landing`: each slot is given the marcher's top, so the survey stops every lane there.
+    /// Copy `copy` to landing `landing`: the survey's loop values are topped there ([`topped`]) and each slot is given
+    /// that top, so every lane ends as a march whose horizon is that landing ends.
     fn stored_at(
         &self,
         sim: &SimConfig,
@@ -290,10 +301,14 @@ impl<R: SurveyRun> FieldBackend for SurveyField<R> {
         cancel: &Cancel,
     ) -> Result<Option<Stored>, FieldError> {
         check_survey(sim)?;
+        let landing = self.marched_landing(landing);
         let marcher = Marcher::new(sim, size, true)?
             .at_copy(self.marched_copy(copy))
-            .at_landing(self.marched_landing(landing))?;
-        let key = uniforms_for(sim)?;
+            .at_landing(landing)?;
+        let key = match landing {
+            Some(top) if !self.uncapped() => topped(uniforms_for(sim)?, top)?,
+            _ => uniforms_for(sim)?,
+        };
         let n = marcher.len();
         let pool = crate::pool::shared().map_err(|e| FieldError::Pool(e.0))?;
         let decoded = pool.map(n, |i| {
@@ -333,6 +348,24 @@ impl<R: SurveyRun> FieldBackend for SurveyField<R> {
         }
         marcher.stored(outcomes, records).map(Some)
     }
+}
+
+/// `key` with its march topped at landing `top`, as [`crate::field::record::Grid::with_top`] tops the CPU field's: the
+/// horizon's tick count lowered to landing `top`'s tick, so the loop values' `landings` is `top` and `τ`, `Δ_sync` and
+/// everything else stay the key's. A lane ends there as at its horizon, an undecided sample `bounded`. Don't only stop
+/// each slot at `top` under the horizon's values: a march stopped short of its horizon labels it `running`. Don't
+/// rebuild the key from landing `top`'s time either: past 65.535 the tick depends on the horizon.
+fn topped(key: MarchKey, top: u32) -> Result<MarchKey, FieldError> {
+    let ticks = Ticks::new(key.delta_sync, key.loop_values.dt_macro);
+    let mut capped = key;
+    capped.loop_values.horizon_steps = ticks.landing(top);
+    let landings = capped.loop_uniforms().landings;
+    if landings != top {
+        return Err(FieldError::Shape(format!(
+            "the survey topped at landing {top} marches {landings} landings"
+        )));
+    }
+    Ok(capped)
 }
 
 /// Fills `slots` to `count` with slots the march skips: settled at the start, stopped at landing 0.

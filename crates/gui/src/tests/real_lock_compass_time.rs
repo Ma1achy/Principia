@@ -34,8 +34,8 @@
 //! - **Refining.** The scrub's progress reads "refining · N%" in Time while the engine side reports one, and nothing
 //!   while it reports none. Controls: a side reporting none shows no such text; 0.724 is not read as 73%.
 //! - **The reading fits Time.** At the capture's size, "refining · 100%", the widest reading, lies wholly inside
-//!   Time's panel. Control: the same label half past the panel's right edge, as it was when drawn beside the
-//!   scrubber, fails.
+//!   Time's panel. Control: the same label half past the panel's right edge, as a label beside the scrubber
+//!   would be, fails.
 
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::sync::Arc;
