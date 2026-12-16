@@ -27,7 +27,7 @@
 //! the payload's f16 halves once, when the run's `SimState` is written (payload §1, the precision rule's option (a)).
 //!
 //! **A non-finite measurement is kept** ([`latched`]): a NaN or `±∞` energy or `L_z` stays in the maximum from its step
-//! on, so the run's end sees it ([`Monitor::non_finite`]), and storage never holds it (`super::wrapper::monitored`).
+//! on, so the run's end sees it ([`Monitor::non_finite`]), and storage never holds it (`super::cadence::monitored`).
 
 use crate::occupant::Geom;
 use crate::physics::energy::{angular_momentum, energy};

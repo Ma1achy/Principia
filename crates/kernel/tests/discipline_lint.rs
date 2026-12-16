@@ -1168,7 +1168,7 @@ fn check_scan(skip_host: bool) {
         (4, "g"),
         "scan of the line case"
     );
-    // The scope: the wrapper, an occupant, a regularised occupant, the detector and the force are read; the host's
+    // The scope: the loop, an occupant, a regularised occupant, the detector and the force are read; the host's
     // table generator, a host-only module, is not.
     let files = sources();
     let read: BTreeSet<&str> = files
@@ -1179,7 +1179,7 @@ fn check_scan(skip_host: bool) {
         })
         .collect();
     for rel in [
-        "driver/wrapper.rs",
+        "driver/march.rs",
         "occupant/rk4.rs",
         "regularisation/heggie.rs",
         "detect/collision.rs",

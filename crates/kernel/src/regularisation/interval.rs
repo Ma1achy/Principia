@@ -43,10 +43,9 @@ use super::NoRegularisation;
 use crate::driver::advance::{AdvanceParams, Cadence};
 use crate::driver::carried::Carried;
 use crate::driver::failure;
-use crate::driver::march::LoopUniforms;
+use crate::driver::march::{CoMarch, LoopUniforms, WrapperReal};
 use crate::driver::substep::SubstepState;
 use crate::driver::ticks::Ticks;
-use crate::driver::wrapper::{CoMarch, WrapperReal};
 use crate::occupant::{Geom, State, Stepper};
 
 /// What one interval left (the design's `Landing`): the state, how the interval ended, and its counts.
@@ -90,6 +89,11 @@ impl<R> StepWatch<R> for () {
 
 /// The outer box: one sync interval of a regularisation, around the stepper box `S`.
 pub trait Regulariser {
+    /// Whether [`Regulariser::advance_interval`] marches the co-march beside the sample (the hook per block under
+    /// `none`). A regulariser without the joint step leaves it unmarched, so a shadow handed to it must not be read: its
+    /// renormalisations would still run at the landings on a state it never stepped.
+    const CO_MARCH: bool = false;
+
     /// From `state` on boundary `k` toward `k + 1` (the module's note). `carried` is the trajectory's regularised state,
     /// `substep` the substep law's record under `none`, `co` the trajectory marched beside it.
     #[allow(clippy::too_many_arguments)]
@@ -782,6 +786,8 @@ regularised!(LogH, LhConfig);
 regularised!(AarsethZare, AzConfig);
 
 impl Regulariser for NoRegularisation {
+    const CO_MARCH: bool = true;
+
     /// `M` blocks of `dt_step` (the module's note): per block `N_sub` from the substep law on the cadence's `d²`, then
     /// `N_sub` steps of `dt_step/N_sub`, the cadence after each; the co-march hook per block, replaying it with the
     /// sample's `N_sub`; and the closure watcher at each block's end. A block a terminal or a failure cut short is not
@@ -834,7 +840,7 @@ impl Regulariser for NoRegularisation {
                 taken += 1;
                 cadence.clock(if taken == n_sub { end } else { inside });
             }
-            co.after_macro::<S>(
+            co.after_block::<S>(
                 &start,
                 &s,
                 k * u.blocks + j,

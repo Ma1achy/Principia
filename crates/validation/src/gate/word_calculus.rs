@@ -57,7 +57,7 @@ use kernel::detect::t0::t0;
 use kernel::driver::advance::Lent;
 use kernel::driver::cadence::WrapperCadence;
 use kernel::driver::march::{march_with, march_word, LoopUniforms, Pair};
-use kernel::driver::wrapper::{WrapperReal, WrapperUniforms};
+use kernel::driver::march::{WrapperReal, WrapperUniforms};
 use kernel::generated::links::{Defaults, LinkReal};
 use kernel::payload::{
     fgw_length_raw, fgw_reduced_length, fgw_reduced_length_valid, fgw_truncated, sd_state,
@@ -276,7 +276,7 @@ impl WordRun {
 pub type WordMarch<R> = fn(&Ic<R>, &LoopUniforms<R>, CollisionRadius) -> WordRun;
 
 /// `ic` marched under `u` and `radius` by the pair `A` on the one loop (`march_word`), the word at index 0 of a buffer of
-/// one, the cadence the wrapper's own.
+/// one, the cadence the loop's own.
 pub fn read_word<A: Pair, R: WordReal>(
     ic: &Ic<R>,
     u: &LoopUniforms<R>,

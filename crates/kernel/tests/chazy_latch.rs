@@ -1,5 +1,5 @@
 //! The Chazy latch `I_max` in the march (chazy drill-down §6) and the live-playhead property (§3.1, §12.2 item 9), on
-//! CPU-f64 through the wrapper and its own cadence.
+//! CPU-f64 through the loop and its own cadence.
 //!
 //! - `chazy_i_max_latch_*`: the live latch equals the offline maximum of `I` at every internal step, never decreases,
 //!   is `I_0` before the first step; a march split at persist boundaries stores the uncut march's level; two ensemble
@@ -14,9 +14,12 @@ use kernel::chazy::{
 use kernel::decode::Ic;
 use kernel::detect::label::Fired;
 use kernel::driver::advance::Cadence;
+use kernel::driver::advance::Lent;
+use kernel::driver::cadence::monitored;
 use kernel::driver::cadence::WrapperCadence;
+use kernel::driver::march::march_with;
+use kernel::driver::march::WrapperUniforms;
 use kernel::driver::nsub_table::{thresholds, NsubConfig};
-use kernel::driver::wrapper::{integrate_resumed_with, integrate_with, monitored, WrapperUniforms};
 use kernel::occupant::kdk::Kdk;
 use kernel::occupant::{Geom, State};
 use kernel::payload::{sd_I_max, sd_state, SimStateBaseOf, STATE_SIM_FAILED};
@@ -61,7 +64,7 @@ fn trajectory() -> Fixture {
 /// A sampling point's record: the completed macro-steps, the state's positions and momenta, and the stored level.
 type Mark = (u32, [[f64; 2]; 3], [[f64; 2]; 3], u32);
 
-/// A cadence around the wrapper's own that records, after each internal step, the state's `I` (written here) and the
+/// A cadence around the loop's own that records, after each internal step, the state's `I` (written here) and the
 /// cadence's live latch; and at each completed macro-step, the state and the stored level the cadence would write.
 struct Watching {
     inner: WrapperCadence<f64>,
@@ -127,8 +130,13 @@ impl Cadence<f64> for Watching {
 /// The march of `ic` for `steps` macro-steps of 0.01 under Kdk, watched.
 fn watched(ic: &Ic<f64>, steps: u32) -> (SimStateBaseOf<f64>, Watching) {
     let mut c = Watching::new(ic);
-    // The monitored write is the caller's, as `integrate_detecting` makes it: `I_max`'s level is written there.
-    let out = integrate_with::<Kdk, f64, _>(ic, &key(0.01, steps), &mut c);
+    // The monitored write is the caller's, as `march_detecting` makes it: `I_max`'s level is written there.
+    let out = march_with::<Kdk, f64, _>(
+        ic,
+        &crate::march_support::grid::<Kdk, _>(&key(0.01, steps)),
+        Lent(&mut c),
+    )
+    .0;
     (c.finish(out), c)
 }
 
@@ -196,7 +204,12 @@ fn split(ic: &Ic<f64>, total: u32, cuts: &[u32], drop_level: bool) -> SimStateBa
     let k = key(0.01, total);
     let mut c = WrapperCadence::new(&ic.m, &ic.r, &ic.p);
     let mut stored = monitored(
-        integrate_with::<Kdk, f64, _>(ic, &key(0.01, cuts[0]), &mut c),
+        march_with::<Kdk, f64, _>(
+            ic,
+            &crate::march_support::grid::<Kdk, _>(&key(0.01, cuts[0])),
+            Lent(&mut c),
+        )
+        .0,
         &c,
     );
     for (n, &at) in cuts.iter().enumerate() {
@@ -206,7 +219,7 @@ fn split(ic: &Ic<f64>, total: u32, cuts: &[u32], drop_level: bool) -> SimStateBa
         }
         let mut c = WrapperCadence::new(&ic.m, &ic.r, &ic.p);
         stored = monitored(
-            integrate_resumed_with::<Kdk, f64, _>(ic, &k, &mut c, &stored, next - at),
+            crate::march_support::resumed_with::<Kdk, f64, _>(ic, &k, &mut c, &stored, next - at),
             &c,
         );
     }

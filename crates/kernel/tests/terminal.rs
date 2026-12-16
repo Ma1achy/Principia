@@ -28,16 +28,18 @@ use kernel::detect::escape::is_mark;
 use kernel::detect::escape_rule::Closure;
 use kernel::detect::label::{precedence, Events, Fired, Label};
 use kernel::driver::advance::Cadence;
+use kernel::driver::advance::Lent;
 use kernel::driver::benettin::{completed_renorms, ftle_read, Absolute, Benettin, BenettinParams};
+use kernel::driver::cadence::monitored;
 use kernel::driver::cadence::WrapperCadence;
 use kernel::driver::carried::Carried;
+use kernel::driver::march::march_detecting;
+use kernel::driver::march::march_rule;
+use kernel::driver::march::march_with;
+use kernel::driver::march::{WrapperReal, WrapperUniforms};
 use kernel::driver::nsub_table::{thresholds, NsubConfig};
 use kernel::driver::substep::{NsubThresholds, Quantise};
-use kernel::driver::terminal::{finished, latch, redispatch};
-use kernel::driver::wrapper::{
-    integrate_detecting, integrate_detecting_rule, integrate_resumed_with, integrate_with,
-    integrate_with_co, monitored, WrapperReal, WrapperUniforms,
-};
+use kernel::driver::terminal::{finished, latch};
 use kernel::generated::nsub_thresholds::NSUB_TABLE_ROWS;
 use kernel::occupant::kdk::Kdk;
 use kernel::occupant::{Geom, State};
@@ -193,7 +195,7 @@ fn name(state: u32) -> &'static str {
 /// The wrapper's cadence, every hook passed on, with what a test reads beside it: the least quantised `d²` of each
 /// state the cadence saw (the IC's first), the call count at each sampling point (each a completed macro-step under a
 /// stepper) and the sampling point escape fired at. `latched: false` reads `done` as never set, a loop that does not
-/// exit on a terminal; `clocked: false` drops the wrapper's macro-step clock.
+/// exit on a terminal; `clocked: false` drops the loop's macro-step clock.
 struct Recording<R> {
     inner: WrapperCadence<R, Closure<R>>,
     d2: Vec<f32>,
@@ -272,7 +274,12 @@ fn recorded<R: P>(
     let mut c = Recording::new(s, radius);
     c.latched = latched;
     c.clocked = clocked;
-    let out = integrate_with::<Kdk, R, _>(&ic(s), key, &mut c);
+    let out = march_with::<Kdk, R, _>(
+        &ic(s),
+        &crate::march_support::grid::<Kdk, _>(key),
+        Lent(&mut c),
+    )
+    .0;
     (c.finish(out), c)
 }
 
@@ -311,9 +318,15 @@ impl<R: P> Cadence<R> for Poisoned<R> {
 /// The horizon reached with no event is `bounded`, at `t_end_step = horizon_steps`.
 fn check_bounded(horizon_steps: u32, cut: u32) {
     let s = bound::<f64>();
-    let zero = integrate_detecting::<Kdk, f64>(&ic(&s), &flat(0.01, 0, 1), CollisionRadius::none());
+    let zero = march_detecting::<Kdk, f64>(
+        &ic(&s),
+        &crate::march_support::grid::<Kdk, _>(&flat(0.01, 0, 1)),
+        CollisionRadius::none(),
+        false,
+        u32::MAX,
+    );
     let mut c = WrapperCadence::new(&s.m, &s.r, &s.p).stopping_on_escape(true);
-    let out = integrate_resumed_with::<Kdk, f64, _>(
+    let out = crate::march_support::resumed_with::<Kdk, f64, _>(
         &ic(&s),
         &flat(0.01, horizon_steps, 1),
         &mut c,
@@ -340,7 +353,12 @@ fn check_nan(at: u32) {
             calls: 0,
             at,
         };
-        let out = integrate_with::<Kdk, f64, _>(&ic(&s), &flat(0.01, 300, 1), &mut c);
+        let out = march_with::<Kdk, f64, _>(
+            &ic(&s),
+            &crate::march_support::grid::<Kdk, _>(&flat(0.01, 300, 1)),
+            Lent(&mut c),
+        )
+        .0;
         let out = c.finish(out);
         assert_eq!(
             (name(sd_state(out.packed_a)), sd_detail(out.packed_a)),
@@ -361,7 +379,12 @@ fn check_cap(stop_on_cap: bool) {
         stop: stop_on_cap,
         capped: Cell::new(false),
     };
-    let out = integrate_with::<Kdk, f64, _>(&ic(&s), &key, &mut c);
+    let out = march_with::<Kdk, f64, _>(
+        &ic(&s),
+        &crate::march_support::grid::<Kdk, _>(&key),
+        Lent(&mut c),
+    )
+    .0;
     let out = c.inner.finish(out);
     assert!(
         sd_saturated(out.packed_a),
@@ -464,7 +487,12 @@ fn check_nmax_cap(stop_on_cap: bool) {
         stop: stop_on_cap,
         capped: Cell::new(false),
     };
-    let out = integrate_with::<Kdk, f64, _>(&ic(&s), &key, &mut c);
+    let out = march_with::<Kdk, f64, _>(
+        &ic(&s),
+        &crate::march_support::grid::<Kdk, _>(&key),
+        Lent(&mut c),
+    )
+    .0;
     let out = c.inner.finish(out);
     let (t_end, t_dmin) = (tm_t_end_step(out.times), tm_t_dmin_step(out.times));
     let d_min = c.inner.detector().latch().d2().sqrt();
@@ -606,7 +634,7 @@ fn check_rule(rule: Rule) {
 }
 
 /// The labels of the cadence's own events at `R` (the module's fixtures): a collision and an escape on one state, a
-/// tie; an escape a step before a collision; each through `rule` and through the wrapper's write ([`monitored`]); and
+/// tie; an escape a step before a collision; each through `rule` and through the loop's write ([`monitored`]); and
 /// a march's failure over the tie. Returns the labels, for the comparison across precisions.
 fn cadence_labels<R: P>(rule: Rule) -> Vec<(u32, u32)> {
     let radius = CollisionRadius::from_r_coll(2.0);
@@ -699,16 +727,17 @@ fn cadence_labels<R: P>(rule: Rule) -> Vec<(u32, u32)> {
         );
         labels.push(expected);
     }
-    // Through the wrapper: the expanding triangle escapes at the first mark, the head-on pair collides.
+    // Through the loop: the expanding triangle escapes at the first mark, the head-on pair collides.
     for (s, radius) in [
         (expanding::<R>(), CollisionRadius::none()),
         (head_on::<R>(), CollisionRadius::from_r_coll(0.1)),
     ] {
-        let out = integrate_detecting_rule::<Kdk, R, Closure<R>>(
+        let out = march_rule::<Kdk, R, Closure<R>>(
             &ic(&s),
-            &flat(0.05, 200, 4),
+            &crate::march_support::grid::<Kdk, _>(&flat(0.05, 200, 4)),
             radius,
             true,
+            u32::MAX,
         );
         labels.push((sd_state(out.packed_a), sd_detail(out.packed_a)));
         labels.push((tm_t_end_step(out.times), 0));
@@ -867,13 +896,13 @@ negative_control!(
 #[derive(Clone, Copy, Debug)]
 #[cfg_attr(not(feature = "controls"), allow(dead_code))]
 enum Again {
-    /// The terminal latch's entry point, [`redispatch`].
+    /// The survey's gate and chunk, [`crate::march_support::dispatch`].
     Redispatch,
     /// The resumed march and then the cadence's write, as the re-boot tests call them.
     ResumeFinish,
     /// No latch: the march from the stored state and the cadence's write, as if it were still running.
     Unlatched,
-    /// The resumed march and the write of a cadence that drops the wrapper's report that the sample was handed back
+    /// The resumed march and the write of a cadence that drops the loop's report that the sample was handed back
     /// ([`Cadence::latched`]).
     DropsLatched,
 }
@@ -940,13 +969,22 @@ fn dispatch_again<R: P>(
     let mut c =
         WrapperCadence::with_radius(&s.m, &stored.r, &stored.p, radius).stopping_on_escape(true);
     let out = if let Again::Redispatch = how {
-        redispatch::<Kdk, R, _>(&ic(s), key, &mut c, stored, carried, 100)
+        crate::march_support::dispatch::<Kdk, R, _>(
+            &ic(s),
+            key,
+            &mut c,
+            stored,
+            &crate::march_support::none_mark(stored),
+            carried,
+            100,
+        )
+        .0
     } else if let Again::ResumeFinish = how {
-        let out = integrate_resumed_with::<Kdk, R, _>(&ic(s), key, &mut c, stored, 100);
+        let out = crate::march_support::resumed_with::<Kdk, R, _>(&ic(s), key, &mut c, stored, 100);
         c.finish(out)
     } else if let Again::DropsLatched = how {
         let mut n = NoLatch(c);
-        let out = integrate_resumed_with::<Kdk, R, _>(&ic(s), key, &mut n, stored, 100);
+        let out = crate::march_support::resumed_with::<Kdk, R, _>(&ic(s), key, &mut n, stored, 100);
         let out = n.finish(out);
         c = n.0;
         out
@@ -957,7 +995,12 @@ fn dispatch_again<R: P>(
             r: stored.r,
             p: stored.p,
         };
-        let out = integrate_with::<Kdk, R, _>(&resumed, key, &mut c);
+        let out = march_with::<Kdk, R, _>(
+            &resumed,
+            &crate::march_support::grid::<Kdk, _>(key),
+            Lent(&mut c),
+        )
+        .0;
         c.finish(out)
     };
     (out, c.invocations())
@@ -1154,19 +1197,23 @@ fn check_detail_union(write: Write) {
     }
     // The detail a march writes means what happened: the expanding triangle's triple ejection, the head-on pair's
     // collision of pair 2 (the side opposite body 2), and the collision's `detail` is the pair `dmin_pair` names.
-    let out = integrate_detecting::<Kdk, f64>(
+    let out = march_detecting::<Kdk, f64>(
         &ic(&expanding()),
-        &flat(0.05, 200, 2),
+        &crate::march_support::grid::<Kdk, _>(&flat(0.05, 200, 2)),
         CollisionRadius::none(),
+        false,
+        u32::MAX,
     );
     assert_eq!(
         meaning(sd_state(out.packed_a), sd_detail(out.packed_a)),
         "triple ejection"
     );
-    let out = integrate_detecting::<Kdk, f64>(
+    let out = march_detecting::<Kdk, f64>(
         &ic(&head_on()),
-        &flat(0.01, 1000, 2),
+        &crate::march_support::grid::<Kdk, _>(&flat(0.01, 1000, 2)),
         CollisionRadius::from_r_coll(0.1),
+        false,
+        u32::MAX,
     );
     assert_eq!(
         meaning(sd_state(out.packed_a), sd_detail(out.packed_a)),
@@ -1260,11 +1307,18 @@ fn check_t_end_step(latched: bool, clocked: bool) {
         let cut = 1 + (g.next() * horizon as f64) as u32;
         let key = law::<f64>(*dt, horizon, 16);
         // The march from the IC cut at `cut` steps: a resumed call from the IC's stored state at step 0.
-        let zero = integrate_detecting::<Kdk, f64>(&ic(s), &law(*dt, 0, 16), *radius);
+        let zero = march_detecting::<Kdk, f64>(
+            &ic(s),
+            &crate::march_support::grid::<Kdk, _>(&law(*dt, 0, 16)),
+            *radius,
+            false,
+            u32::MAX,
+        );
         let mut c = Recording::new(s, *radius);
         c.latched = latched;
         c.clocked = clocked;
-        let out = integrate_resumed_with::<Kdk, f64, _>(&ic(s), &key, &mut c, &zero, cut);
+        let out =
+            crate::march_support::resumed_with::<Kdk, f64, _>(&ic(s), &key, &mut c, &zero, cut);
         let out = c.finish(out);
         let state = sd_state(out.packed_a);
         *tally.entry(name(state)).or_insert(0) += 1;
@@ -1361,7 +1415,12 @@ fn check_totality<R: P>(labelled: bool) {
     for n in 0..48 {
         let s = fuzzed::<R>(&mut g, [0.2, 0.8, 2.0][n % 3]);
         let mut c = WrapperCadence::with_radius(&s.m, &s.r, &s.p, radius).stopping_on_escape(true);
-        let out = integrate_with::<Kdk, R, _>(&ic(&s), &key, &mut c);
+        let out = march_with::<Kdk, R, _>(
+            &ic(&s),
+            &crate::march_support::grid::<Kdk, _>(&key),
+            Lent(&mut c),
+        )
+        .0;
         let out = if labelled { c.finish(out) } else { out };
         let state = sd_state(out.packed_a);
         *tally.entry(name(state)).or_insert(0) += 1;
@@ -1456,7 +1515,7 @@ fn params() -> BenettinParams<f64> {
 }
 
 /// The FTLE tier's run of the ejection to `horizon` macro-steps: the sample's cadence `Recording` (or, past escape,
-/// one that never tests it), its shadow beside it, labelled and written as `integrate_ftle_with` does.
+/// one that never tests it), its shadow beside it, labelled and written as `march_ftle_with` does.
 fn ftle_run(horizon: u32, past_escape: bool) -> (SimStateFTLEOf<f64>, Recording<f64>) {
     let s = ejection::<f64>();
     let key = flat::<f64>(DT, horizon, 1);
@@ -1464,11 +1523,12 @@ fn ftle_run(horizon: u32, past_escape: bool) -> (SimStateFTLEOf<f64>, Recording<
     let mut c = Recording::new(&s, CollisionRadius::none());
     let out = if past_escape {
         let mut p = PastEscape(c.inner);
-        let out = integrate_with_co::<Kdk, f64, _, _>(&ic(&s), &key, &mut p, &mut shadow);
+        let out =
+            crate::march_support::with_co::<Kdk, f64, _, _>(&ic(&s), &key, &mut p, &mut shadow);
         c.inner = p.0;
         out
     } else {
-        integrate_with_co::<Kdk, f64, _, _>(&ic(&s), &key, &mut c, &mut shadow)
+        crate::march_support::with_co::<Kdk, f64, _, _>(&ic(&s), &key, &mut c, &mut shadow)
     };
     (shadow.write(monitored(out, &c.inner)), c)
 }

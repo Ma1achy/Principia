@@ -2,17 +2,15 @@
 //! sample latches").
 //!
 //! **Within a dispatch** the latch is the loop's own: a terminal sets the cadence's `done` flag
-//! (`super::cadence::WrapperCadence`), and `done` is in both loops' conditions, the macro-steps' in
-//! `super::wrapper` and the substeps' in the occupant's `ADVANCE`, the only exits besides their counts. So the march
-//! ends on the step the terminal fired on: a collision on the internal step whose state it read, an escape at the
-//! sampling point it was tested at. `t_end_step` counts the macro-steps completed by then, so an escape tested at a
-//! completed macro-step's end has `t_end_step` that macro-step's, and a collision that cut a macro-step short has the
-//! completed ones before it. Nothing after the firing step reaches the payload: no further step, Welford sample,
+//! (`super::cadence::WrapperCadence`), and `done` is in the one loop's condition and its intervals' (`super::march`),
+//! the only exits besides their counts. So the march ends on the step the terminal fired on: a collision on the step
+//! whose state it read, an escape at the landing it was tested at. `t_end_step` is that step's tick
+//! (`super::ticks`). Nothing after the firing step reaches the payload: no further step, Welford sample,
 //! shape readout, renormalisation or detector call. The FTLE shadow takes the substeps the sample took and no more
 //! (`super::benettin`), so the sum `S` and the shadow's `δ`, from which the read side finalises the FTLE at
 //! `t_end_step` (payload §5), are those of the firing step: the FTLE is frozen at the event's time.
 //!
-//! **Across dispatches** ([`finished`], [`latch`], [`redispatch`]): a stored sample that is finished is handed back
+//! **Across dispatches** ([`finished`], [`latch`]): a stored sample that is finished is handed back
 //! word for word, with no march, no cadence call, no carried state touched and no field rewritten: every `SimState`
 //! word is bit-identical on every later dispatch. `done` is not a stored bit: a sample is done when its `state` is not
 //! `running` (payload §6, `sd_is_finished`) or its step budget ran out (`budget_bits`'s sticky `budget_exhausted` bit,
@@ -28,10 +26,6 @@
 //! The post-escape march that pitfalls §2.4's checks need runs only in the validation harness, on its own state; the
 //! payload never sees it.
 
-use super::advance::{Advance, Cadence};
-use super::carried::Carried;
-use super::wrapper::{integrate_resumed_carrying, WrapperReal, WrapperUniforms};
-use crate::decode::Ic;
 use crate::payload::{
     sd_state, tm_t_end_step, PayloadReal, SimStateBaseOf, SimStateFTLEOf, STATE_BOUNDED,
     STATE_ESCAPE, STATE_RUNNING,
@@ -121,34 +115,5 @@ pub fn latch<S: Stored, F: FnOnce(&S) -> S>(
         *stored
     } else {
         dispatch(stored)
-    }
-}
-
-/// A later dispatch of the base tier's stored sample `stored` of `ic` under `uniforms` by the occupant `A`, for at
-/// most `steps` more macro-steps: `stored` word for word where it is finished, `carried` and `cadence` untouched;
-/// otherwise the resumed march ([`integrate_resumed_carrying`], which hands `cadence` the stored state) and the
-/// cadence's write ([`Cadence::finish`]). The wrapper's cadence reloads what it keeps from `stored`, so a cadence built
-/// from `ic` and the sim key alone gives the uncut march's words (`super::cadence`'s note, "A re-boot").
-#[inline]
-pub fn redispatch<A: Advance, R: WrapperReal, C: Cadence<R>>(
-    ic: &Ic<R>,
-    uniforms: &WrapperUniforms<R>,
-    cadence: &mut C,
-    stored: &SimStateBaseOf<R>,
-    carried: &mut Carried<R>,
-    steps: u32,
-) -> SimStateBaseOf<R> {
-    if finished(
-        stored.packed_a,
-        stored.times,
-        stored.budget_bits,
-        uniforms.horizon_steps,
-        cadence.escape_final(),
-    ) {
-        *stored
-    } else {
-        let out =
-            integrate_resumed_carrying::<A, R, C>(ic, uniforms, cadence, stored, carried, steps);
-        cadence.finish(out)
     }
 }

@@ -44,6 +44,10 @@
 //! number `κ` at each draw: a collision configuration is an ill-conditioned input, `|ρ|` small against the positions,
 //! and the error is `shape`'s rounding on it, not the landmark's; the worst error over 600,000 draws is `3.8 ε·κ`.
 
+use kernel::driver::advance::Lent;
+use kernel::driver::march::march_detecting;
+use kernel::driver::march::march_with;
+use kernel::driver::march::Pair;
 use std::path::Path;
 
 use kernel::canon::{self, canonicalise};
@@ -54,13 +58,12 @@ use kernel::chart::{self, Chart, ValidationResult};
 use kernel::decode::energy_norm::{self, Outcome};
 use kernel::decode::{descriptor, mass, momentum, Decoded, Ic};
 use kernel::detect::collision::CollisionRadius;
-use kernel::driver::advance::{Advance, Cadence};
+use kernel::driver::advance::Cadence;
+use kernel::driver::cadence::monitored;
 use kernel::driver::cadence::WrapperCadence;
+use kernel::driver::march::{WrapperReal, WrapperUniforms};
 use kernel::driver::nsub_table::{thresholds, NsubConfig};
 use kernel::driver::substep::Quantise;
-use kernel::driver::wrapper::{
-    integrate_detecting, integrate_with, monitored, WrapperReal, WrapperUniforms,
-};
 use kernel::generated::links::{Defaults, LinkReal};
 use kernel::occupant::kdk::Kdk;
 use kernel::occupant::rk4::Rk4;
@@ -1953,7 +1956,7 @@ impl<R: WrapperReal> Cadence<R> for Recorder<R> {
     }
 }
 
-/// A run: its IC, the `SimState` the wrapper wrote, and every state it passed through.
+/// A run: its IC, the `SimState` the loop wrote, and every state it passed through.
 struct Run<R: WrapperReal> {
     ic: Ic<R>,
     out: SimStateBaseOf<R>,
@@ -1998,11 +2001,11 @@ fn sim_bits<R: Prec>(s: &SimStateBaseOf<R>) -> Vec<u64> {
     v
 }
 
-/// The run of `ic` by the occupant `A` over `horizon` macro-steps under [`R_COLL`]: the wrapper's own entry,
-/// `integrate_with` and then `monitored`, as `integrate_detecting` runs them, its cadence recorded. Its `SimState` must
-/// be `integrate_detecting`'s, field for field, so the outcome and `t_end` the test reads are the wrapper's and the
+/// The run of `ic` by the occupant `A` over `horizon` macro-steps under [`R_COLL`]: the loop's own entry,
+/// `march_with` and then `monitored`, as `march_detecting` runs them, its cadence recorded. Its `SimState` must
+/// be `march_detecting`'s, field for field, so the outcome and `t_end` the test reads are the loop's and the
 /// classifier's.
-fn run<A: Advance, R: Prec>(ic: &Ic<R>, horizon: u32) -> Run<R> {
+fn run<A: Pair, R: Prec>(ic: &Ic<R>, horizon: u32) -> Run<R> {
     let uniforms = run_uniforms::<R>(horizon);
     let radius = CollisionRadius::from_r_coll(R_COLL);
     let mut rec = Recorder {
@@ -2011,10 +2014,21 @@ fn run<A: Advance, R: Prec>(ic: &Ic<R>, horizon: u32) -> Run<R> {
         samples: Vec::new(),
     };
     let out = monitored(
-        integrate_with::<A, R, _>(ic, &uniforms, &mut rec),
+        march_with::<A, R, _>(
+            ic,
+            &crate::march_support::grid::<A, _>(&uniforms),
+            Lent(&mut rec),
+        )
+        .0,
         &rec.inner,
     );
-    let direct = integrate_detecting::<A, R>(ic, &uniforms, radius);
+    let direct = march_detecting::<A, R>(
+        ic,
+        &crate::march_support::grid::<A, _>(&uniforms),
+        radius,
+        false,
+        u32::MAX,
+    );
     assert!(
         sim_bits(&out) == sim_bits(&direct),
         "the recorded run's SimState is not the wrapper's: {out:?} against {direct:?}"
@@ -2027,7 +2041,7 @@ fn run<A: Advance, R: Prec>(ic: &Ic<R>, horizon: u32) -> Run<R> {
     }
 }
 
-/// A run's fate: its outcome class `(state, detail)` and `t_end_step`, as the wrapper and the classifier wrote them.
+/// A run's fate: its outcome class `(state, detail)` and `t_end_step`, as the loop and the classifier wrote them.
 fn fate<R: Prec>(s: &SimStateBaseOf<R>) -> (u32, u32, u32) {
     (
         sd_state(s.packed_a),
@@ -2111,7 +2125,7 @@ struct Exact {
 /// `L_z` at the IC and the `SimState`'s `Lz_0` negated; the frame's winding (`winding`) negated; `L_z` negated at every
 /// state; the outcome, its detail and `t_end_step` equal; the same number of states; and every state the march left
 /// `mirror` of `x`'s, every `rᵢ` and `pᵢ`, compared on bits where nonzero and by value where zero.
-fn exact_arm<A: Advance, R: Prec>(
+fn exact_arm<A: Pair, R: Prec>(
     chart: &ShapeSphere<f64>,
     pixels: &[(f64, f64)],
     horizon: u32,
@@ -2278,7 +2292,7 @@ fn winding_tolerance(sep: f64, rho_min: f64, n: usize, w: f64) -> f64 {
 /// and at the states the runs ended in, below `fx.bound`, else the fixture is refused as chaotic; `L_z` opposite at the
 /// IC and at the end within [`lz_tolerance`] of the bound; and the frame's winding opposite within
 /// [`winding_tolerance`] of the bound.
-fn pair_arm<A: Advance>(fx: &PairFixture, twin: DecodeIc) -> Pairs {
+fn pair_arm<A: Pair>(fx: &PairFixture, twin: DecodeIc) -> Pairs {
     assert_eq!(
         classify(&fx.chart),
         MirrorCase::Equivariant,
@@ -2869,7 +2883,7 @@ negative_control!(
 
 // ── The frame's winding (chart_reference §3.3) ─────────────────────────────────────────────────────────────────────
 
-/// `θ̃`, the wrapper's unwrapped shape longitude, in the winding's place (a control's).
+/// `θ̃`, the loop's unwrapped shape longitude, in the winding's place (a control's).
 #[cfg(feature = "controls")]
 fn theta_of<R: Prec>(run: &Run<R>) -> R {
     run.out.theta

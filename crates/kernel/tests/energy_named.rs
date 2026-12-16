@@ -16,12 +16,16 @@
 // The acceptance filters name the payload's fields as the ledger spells them, `dE_reg`.
 #![allow(non_snake_case)]
 
+use kernel::driver::advance::Lent;
 use kernel::driver::advance::{Advance, AdvanceParams, Cadence};
+use kernel::driver::cadence::monitored;
 use kernel::driver::cadence::WrapperCadence;
 use kernel::driver::carried::Carried;
 use kernel::driver::latch::Latches;
+use kernel::driver::march::march_with;
+use kernel::driver::march::Pair;
+use kernel::driver::march::WrapperReal;
 use kernel::driver::substep::Quantise;
-use kernel::driver::wrapper::{integrate_with, monitored, WrapperReal};
 use kernel::occupant::rk4::Rk4;
 use kernel::occupant::{Geom, State};
 use kernel::payload::{
@@ -104,7 +108,7 @@ impl<R: WrapperReal + Into<f64>> Cadence<R> for Recording<R> {
 }
 
 /// One run of `A` at `R` on `fixture`, its stored state and its recording.
-fn run<A: Advance, R: WrapperReal + Into<f64>>(
+fn run<A: Pair, R: WrapperReal + Into<f64>>(
     fixture: &Fixture,
     forward: bool,
 ) -> (SimStateBaseOf<R>, Recording<R>)
@@ -120,7 +124,12 @@ where
         reports: 0,
         forward,
     };
-    let out = integrate_with::<A, R, _>(&ic, &key, &mut rec);
+    let out = march_with::<A, R, _>(
+        &ic,
+        &crate::march_support::grid::<A, _>(&key),
+        Lent(&mut rec),
+    )
+    .0;
     (monitored(out, &rec.inner), rec)
 }
 
@@ -494,7 +503,7 @@ type Form = fn(f64, f64) -> f64;
 /// Asserts that `A`'s reported regularised drift on test 7 at f64, through `form`, starts at round-off (its first kept
 /// step within 1e-12 of `|E_0|`) and stays small (its maximum within 1e-6 of `|E_0|`): a drift read against the wrong
 /// reference, or with the wrong sign, is of the order of `E_0` from the first step.
-fn check_small<A: Advance>(name: &str, form: Form) {
+fn check_small<A: Pair>(name: &str, form: Form) {
     let ic = ic_at::<f64>(&close_encounter().ic);
     let key = sim_key::<f64>(close_encounter().horizon);
     let mut rec = First {
@@ -502,7 +511,12 @@ fn check_small<A: Advance>(name: &str, form: Form) {
         first: None,
         max: 0.0,
     };
-    let _ = integrate_with::<A, f64, _>(&ic, &key, &mut rec);
+    let _ = march_with::<A, f64, _>(
+        &ic,
+        &crate::march_support::grid::<A, _>(&key),
+        Lent(&mut rec),
+    )
+    .0;
     let e_0 = rec.inner.monitor_state().e_0().abs();
     let first = form(rec.first.expect("a drift reported"), e_0);
     let max = form(rec.max, e_0);

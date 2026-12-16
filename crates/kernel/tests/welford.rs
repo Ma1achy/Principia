@@ -1,10 +1,10 @@
 //! The Welford streaming diffusion (`kernel::driver::welford`; dd_simstate_payload §4; dd_integrator §3.5), and the
-//! wrapper's use of it (`kernel::driver::wrapper`):
+//! loop's use of it (`kernel::driver::march`):
 //! - `welford_slope_*`: the streaming slope, the f32 co-moments `mean_y` and `C_ty` read through the
 //!   ledger's `diffusion_slope`, equals the least-squares slope of `y` on `t` for random series within an f32
 //!   tolerance, and the f64 stream equals it to round-off; `n = 0` and `n = 1` read NaN and are invalid, `n = 2` the
 //!   first valid fit; the update reads no shared mutable state, so samples updated interleaved, in any order, are bit
-//!   for bit the samples updated alone; and the wrapper streams payload §4's `y`, its `mean_y` and slope those of the
+//!   for bit the samples updated alone; and the loop streams payload §4's `y`, its `mean_y` and slope those of the
 //!   least-squares fit of `y` over the completed macro-steps, a macro-step cut short by `done` taking no sample.
 //! - `time_moments_closed_form_*`: `C_tt(n) = h²·n(n² − 1)/12` equals the brute-force `Σ(tᵢ − mean_t)²`,
 //!   and `mean_t = (n + 1)·h/2` the brute-force mean, for `n = 0 … 1000`; `δ_t = 0.5·n·h` is `t_n − mean_t(n − 1)`; and
@@ -15,11 +15,15 @@
 //! Each test registers its negative control.
 
 use kernel::decode::Ic;
+use kernel::detect::collision::CollisionRadius;
 use kernel::driver::advance::Cadence;
+use kernel::driver::advance::Lent;
 use kernel::driver::cadence::WrapperCadence;
+use kernel::driver::march::march_detecting;
+use kernel::driver::march::march_with;
+use kernel::driver::march::{WrapperReal, WrapperUniforms};
 use kernel::driver::substep::NsubThresholds;
 use kernel::driver::welford::{self, c_tt, chord2, delta_t, mean_t, Welford};
-use kernel::driver::wrapper::{integrate, integrate_with, WrapperReal, WrapperUniforms};
 use kernel::generated::nsub_thresholds::NSUB_TABLE_ROWS;
 use kernel::occupant::kdk::Kdk;
 use kernel::occupant::{Geom, State};
@@ -306,7 +310,7 @@ negative_control!(
     }
 );
 
-// ── The wrapper streams payload §4's y ──────────────────────────────────────────────────────────────────────────────
+// ── The loop streams payload §4's y ──────────────────────────────────────────────────────────────────────────────
 
 /// A sim key with `N_sub = 1` throughout (every threshold 0), `dt_macro` and `horizon_steps` as given.
 fn uniforms<R: WrapperReal + From<f32>>(dt_macro: f32, horizon_steps: u32) -> WrapperUniforms<R> {
@@ -331,10 +335,16 @@ fn scalene<R: WrapperReal + From<f32>>() -> Ic<R> {
     }
 }
 
-/// The `y` of the wrapper's state after `k` completed macro-steps: the state a `k`-step horizon returns, which the
+/// The `y` of the loop's state after `k` completed macro-steps: the state a `k`-step horizon returns, which the
 /// march reaches identically on the way to a longer one.
 fn y_after<R: WrapperReal + From<f32> + Into<f64>>(ic: &Ic<R>, dt: f32, k: u32) -> f64 {
-    let s = integrate::<Kdk, R>(ic, &uniforms(dt, k));
+    let s = march_detecting::<Kdk, R>(
+        ic,
+        &crate::march_support::sync_grid(&uniforms(dt, k)),
+        CollisionRadius::none(),
+        false,
+        u32::MAX,
+    );
     welford::y(s.r, ic.m, shape(ic.r, ic.m)).into()
 }
 
@@ -346,7 +356,7 @@ fn landing_steps(dt: f32, n: u32) -> Vec<u32> {
         .collect()
 }
 
-/// Checks that the wrapper's `mean_y` and slope are the mean and the least-squares slope, at spacing `Δ_sync`, of
+/// Checks that the loop's `mean_y` and slope are the mean and the least-squares slope, at spacing `Δ_sync`, of
 /// `y_k = ‖n̂(r_k, m) − n̂(r_0, m)‖²` over the landings `k = 1 … n_land`, each taken from the state the run reaching
 /// that landing's macro-step returns, within `tol` of the slope's scale; `out` is the run's `SimState` at step `dt`.
 fn check_wrapper_streams_y<R: WrapperReal + From<f32> + Into<f64>>(
@@ -375,7 +385,7 @@ fn check_wrapper_streams_y<R: WrapperReal + From<f32> + Into<f64>>(
 
 #[test]
 fn welford_slope_wrapper_streams_y() {
-    let (dt, n) = (0.01, 400);
+    let (dt, n) = (0.0125, 320);
     let ic = scalene::<f64>();
     let ys: Vec<f64> = landing_steps(dt, n)
         .into_iter()
@@ -385,13 +395,35 @@ fn welford_slope_wrapper_streams_y() {
         ys.iter().any(|&y| y > 1e-3),
         "the shape does not move, so the test shows nothing"
     );
-    check_wrapper_streams_y(&integrate::<Kdk, f64>(&ic, &uniforms(dt, n)), &ys, dt, 1e-9);
+    check_wrapper_streams_y(
+        &march_detecting::<Kdk, f64>(
+            &ic,
+            &crate::march_support::sync_grid(&uniforms(dt, n)),
+            CollisionRadius::none(),
+            false,
+            u32::MAX,
+        ),
+        &ys,
+        dt,
+        1e-9,
+    );
     let ic = scalene::<f32>();
     let ys: Vec<f64> = landing_steps(dt, n)
         .into_iter()
         .map(|k| y_after(&ic, dt, k))
         .collect();
-    check_wrapper_streams_y(&integrate::<Kdk, f32>(&ic, &uniforms(dt, n)), &ys, dt, 1e-3);
+    check_wrapper_streams_y(
+        &march_detecting::<Kdk, f32>(
+            &ic,
+            &crate::march_support::sync_grid(&uniforms(dt, n)),
+            CollisionRadius::none(),
+            false,
+            u32::MAX,
+        ),
+        &ys,
+        dt,
+        1e-3,
+    );
 }
 
 negative_control!(
@@ -399,16 +431,33 @@ negative_control!(
     "a y taken against the IC's shape at the wrong sign (its antipode) misses the wrapper's mean_y",
     expected = "is not the mean",
     {
-        let (dt, n) = (0.01, 400);
+        let (dt, n) = (0.0125, 320);
         let ic = scalene::<f64>();
         let ys: Vec<f64> = landing_steps(dt, n)
             .into_iter()
             .map(|k| {
-                let s = integrate::<Kdk, f64>(&ic, &uniforms(dt, k));
+                let s = march_detecting::<Kdk, f64>(
+                    &ic,
+                    &crate::march_support::sync_grid(&uniforms(dt, k)),
+                    CollisionRadius::none(),
+                    false,
+                    u32::MAX,
+                );
                 chord2(shape(s.r, ic.m), shape(ic.r, ic.m).map(|x| -x))
             })
             .collect();
-        check_wrapper_streams_y(&integrate::<Kdk, f64>(&ic, &uniforms(dt, n)), &ys, dt, 1e-9);
+        check_wrapper_streams_y(
+            &march_detecting::<Kdk, f64>(
+                &ic,
+                &crate::march_support::sync_grid(&uniforms(dt, n)),
+                CollisionRadius::none(),
+                false,
+                u32::MAX,
+            ),
+            &ys,
+            dt,
+            1e-9,
+        );
     }
 );
 
@@ -428,12 +477,12 @@ impl<R: WrapperReal> Cadence<R> for StopAfter<R> {
     }
 }
 
-/// Checks that a run `done` stops part-way through macro-step `stop + 1` (`N_sub = 4`) takes samples for its `stop`
-/// completed macro-steps only: its `mean_y` and `C_ty` are a `stop`-step horizon's, bit for bit. Samples are taken at
-/// landings, so the cut macro-step is the one that ends on landing 2 (`⌈0.25/0.01⌉ = 25`): the control's horizon one
-/// macro-step longer takes that landing's sample.
+/// Checks that a run `done` stops part-way through macro-step `stop + 1` (`N_sub = 4`) takes samples for the landings
+/// it completed only: at `dt = 1/80` a landing every 10 macro-steps, so the cut, in macro-step 25, is inside the third
+/// interval; its `mean_y` and `C_ty` are a two-landing horizon's, bit for bit, and its `t_end_step` the stop's tick
+/// inside that interval. The control's horizon one landing longer takes the third landing's sample.
 fn check_cut_short(skip_cut: bool) {
-    let mut key = uniforms::<f64>(0.01, 40);
+    let mut key = uniforms::<f64>(0.0125, 40);
     key.n_max = 4;
     key.thresholds = NsubThresholds {
         rows: [UVec4::splat(f32::MAX.to_bits()); NSUB_TABLE_ROWS],
@@ -444,15 +493,30 @@ fn check_cut_short(skip_cut: bool) {
         inner: WrapperCadence::new(&ic.m, &ic.r, &ic.p),
         limit: 4 * stop + 2,
     };
-    let cut = integrate_with::<Kdk, f64, _>(&ic, &key, &mut cadence);
+    let cut = march_with::<Kdk, f64, _>(
+        &ic,
+        &crate::march_support::sync_grid(&key),
+        Lent(&mut cadence),
+    )
+    .0;
     let mut whole = key;
-    whole.horizon_steps = stop + u32::from(!skip_cut);
-    let whole = integrate::<Kdk, f64>(&ic, &whole);
-    assert_eq!(tm_t_end_step(cut.times), stop, "the cut macro-step counted");
+    whole.horizon_steps = 20 + if skip_cut { 0 } else { 10 };
+    let whole = march_detecting::<Kdk, f64>(
+        &ic,
+        &crate::march_support::sync_grid(&whole),
+        CollisionRadius::none(),
+        false,
+        u32::MAX,
+    );
+    let t_end = tm_t_end_step(cut.times);
+    assert_eq!(
+        t_end, stop,
+        "the cut run's t_end_step is not the stop's tick inside the third interval"
+    );
     assert_eq!(
         (cut.mean_y.to_bits(), cut.C_ty.to_bits()),
         (whole.mean_y.to_bits(), whole.C_ty.to_bits()),
-        "the run cut short took a sample its completed macro-steps did not"
+        "the run cut short took a sample its completed landings did not"
     );
 }
 
@@ -463,8 +527,8 @@ fn welford_slope_cut_short_step_takes_no_sample() {
 
 negative_control!(
     welford_slope_cut_short_step_takes_no_sample,
-    "the co-moments of a horizon one macro-step longer, which a sample of the cut step would give, differ",
-    expected = "took a sample its completed macro-steps did not",
+    "the co-moments of a horizon one landing longer, which a sample of the cut interval would give, differ",
+    expected = "took a sample its completed landings did not",
     check_cut_short(false)
 );
 
@@ -610,20 +674,23 @@ negative_control!(
 ///   equal masses, `L⁻` its mirror, `b̂₀₁ = (−1, 0, 0)` for bodies 0 and 1 coincident at any masses, and every collinear
 ///   configuration on the equator `w = 0` at any masses; `y` is invariant under rotation, scale and translation (a
 ///   shape quantity), and in `[0, 4]`.
-/// - The declared range, kernel side (`wrapper_mean_y_in_declared_range`): the wrapper's `mean_y` over real
+/// - The declared range, kernel side (`wrapper_mean_y_in_declared_range`): the loop's `mean_y` over real
 ///   integrations lies in the declared `[0, 4]`, and the read side's slope of the same run is valid and finite.
 ///
-/// **Domain** (pitfalls §10): the update and the time moments are stateless functions of their arguments; the wrapper
+/// **Domain** (pitfalls §10): the update and the time moments are stateless functions of their arguments; the loop
 /// test runs real trajectories, which is the regime the range claim is about.
 ///
 /// Each test has its negative control.
 mod sentinel_slope {
+    use kernel::detect::collision::CollisionRadius;
+
+    use kernel::driver::march::march_detecting;
     use std::sync::Barrier;
 
     use kernel::decode::Ic;
+    use kernel::driver::march::WrapperUniforms;
     use kernel::driver::substep::NsubThresholds;
     use kernel::driver::welford::{self, c_tt, delta_t, mean_t, Welford};
-    use kernel::driver::wrapper::{integrate, WrapperUniforms};
     use kernel::generated::nsub_thresholds::NSUB_TABLE_ROWS;
     use kernel::occupant::kdk::Kdk;
     use kernel::payload::{diffusion_slope, diffusion_slope_valid, tm_t_end_step};
@@ -1014,7 +1081,7 @@ mod sentinel_slope {
         check_landmarks(|r, m, n0| welford::y::<f64>(r, m, n0).sqrt())
     );
 
-    // ── Kernel side: the wrapper's mean_y lies in the declared [0, 4] ───────────────────────────────────────────────────
+    // ── Kernel side: the loop's mean_y lies in the declared [0, 4] ───────────────────────────────────────────────────
 
     /// A sim key with `N_sub = 1` throughout, `dt_macro` and `horizon_steps` as given.
     fn key(dt: f32, horizon: u32) -> WrapperUniforms<f32> {
@@ -1064,7 +1131,13 @@ mod sentinel_slope {
         let (dt, horizon) = (0.01f32, 400);
         let mut spread = 0;
         for (k, ic) in ics().iter().enumerate() {
-            let out = integrate::<Kdk, f32>(ic, &key(dt, horizon));
+            let out = march_detecting::<Kdk, f32>(
+                ic,
+                &crate::march_support::grid::<Kdk, _>(&key(dt, horizon)),
+                CollisionRadius::none(),
+                false,
+                u32::MAX,
+            );
             let n = tm_t_end_step(out.times);
             check_in_range(out.mean_y, &format!("IC {k}"));
             spread += usize::from(out.mean_y > 1e-3);
@@ -1088,7 +1161,13 @@ mod sentinel_slope {
             let n0 = kernel::shape::shape(ic.r, ic.m).map(|x| 3.0 * x);
             let mut w = Welford::<f32>::default();
             for k in 1..=40u32 {
-                let s = integrate::<Kdk, f32>(ic, &key(0.01, k));
+                let s = march_detecting::<Kdk, f32>(
+                    ic,
+                    &crate::march_support::grid::<Kdk, _>(&key(0.01, k)),
+                    CollisionRadius::none(),
+                    false,
+                    u32::MAX,
+                );
                 w = w.update(welford::y(s.r, ic.m, n0), k, 0.01);
             }
             check_in_range(w.mean_y, "control");

@@ -1,12 +1,13 @@
 # The one march: a regulariser box around a stepper box
 
 **Built:** the pins; run-time `Δ_sync` and `η` for the regularised marches, with `Δ_ref` in Heggie's and logH's step
-rule; the regulariser skeleton and the one loop in the kernel beside the wrapper (`driver/march.rs`,
-`regularisation/interval.rs`); the GPU survey on the loop, one entry per pair module, chunked at landings, with the
-live-slot list and the settled count built on the GPU (`stage/survey.rs`, `engine::flat_grid`); the CPU field, the
-inspector, the hover line, `first_slice`, `precision`, the trajectory interface and the validation sites on the loop,
-with `Resume`, `advance_work` and `march_on_work` deleted. The FTLE entries still march through the wrapper described
-under "Why one march"; they move with the shadow as the loop's co-march, and the wrapper goes with them.
+rule; the regulariser skeleton and the one loop in the kernel (`driver/march.rs`, `regularisation/interval.rs`); the
+GPU survey on the loop, one entry per pair module, chunked at landings, with the live-slot list and the settled count
+built on the GPU (`stage/survey.rs`, `engine::flat_grid`); the CPU field, the inspector, the hover line, `first_slice`,
+`precision`, the trajectory interface and the validation sites on the loop, with `Resume`, `advance_work` and
+`march_on_work` deleted; the FTLE shadow as the loop's co-march under `none` (`driver/benettin.rs`'s `march_ftle`,
+on the CPU and in the GPU's FTLE entries, which march whole, unchunked), with the wrapper and `OWN_SAMPLING`
+deleted. A regularised pair reports no FTLE until its joint shadow step is built (TASK-M3-74).
 
 Every trajectory, on the CPU and the GPU, for every regulariser × stepper pair, is marched by one loop. The
 regulariser owns time and lands on a fixed sync grid; the stepper takes one step; the loop counts landings. The

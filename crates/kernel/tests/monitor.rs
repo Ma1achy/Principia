@@ -1,7 +1,7 @@
 //! The COM projection and the invariant monitor (`kernel::driver::{project, monitor, cadence}`; integrator_contract
 //! Part 1, "COM projection and invariant monitoring"; dd_integrator §3.4, §3.5, §5 test 7), and the drift
 //! suspect predicates read at read time (payload §5; the generated read side):
-//! - `com_projection_*`: after one macro-step through the wrapper from a state with a CoM offset and a bulk momentum,
+//! - `com_projection_*`: after one macro-step through the loop from a state with a CoM offset and a bulk momentum,
 //!   `R_com` and `P_com` are zero to rounding, every occupant, f32 and f64; the projection weighs by the masses its
 //!   cadence cached, not the state's, so `M` is formed once, and it moves only `r` and `p`.
 //! - `invariant_monitor_*`: on a rest start (`E₀ ≠ 0`, `L_{z,0} = 0`) the floored relative forms are finite; a synthetic
@@ -20,13 +20,16 @@
 //! parity-tier: N (drift)
 
 use kernel::decode::{self, Ic, Latent};
+use kernel::detect::collision::CollisionRadius;
 #[cfg(feature = "controls")]
 use kernel::driver::advance::Cadence;
+use kernel::driver::advance::Lent;
 use kernel::driver::cadence::WrapperCadence;
+use kernel::driver::march::march_with;
+use kernel::driver::march::{WrapperReal, WrapperUniforms};
 use kernel::driver::monitor::{larger, magnitude, relative, Monitor};
 use kernel::driver::nsub_table::{thresholds, NsubConfig};
 use kernel::driver::project::ComProjection;
-use kernel::driver::wrapper::{integrate_with, WrapperReal, WrapperUniforms};
 use kernel::generated::links::Defaults;
 use kernel::occupant::euler::Euler;
 use kernel::occupant::kdk::Kdk;
@@ -45,7 +48,7 @@ use validation::drift::{
 };
 use validation::negative_control;
 
-/// A precision the wrapper runs at.
+/// A precision the loop runs at.
 trait P: WrapperReal + Into<f64> + std::fmt::Debug {
     const LABEL: &'static str;
     /// The unit roundoff `u`, half the spacing at 1.
@@ -181,7 +184,12 @@ where
     for z in Z {
         let ic = off_com::<R>(z);
         let mut cadence = WrapperCadence::new(&ic.m, &ic.r, &ic.p);
-        let out = integrate_with::<A, R, _>(&ic, &one_step::<R>(), &mut cadence);
+        let out = march_with::<A, R, _>(
+            &ic,
+            &crate::march_support::grid::<A, _>(&one_step::<R>()),
+            Lent(&mut cadence),
+        )
+        .0;
         let scale = wider(scales(&ic.r, &ic.p), scales(&out.r, &out.p));
         check_com_zero(&format!("{name} from {z:?}"), &ic.m, &out.r, &out.p, scale);
     }
@@ -212,7 +220,12 @@ negative_control!(
     expected = "is not zero to rounding",
     {
         let ic = off_com::<f64>(Z[0]);
-        let out = integrate_with::<Kdk, f64, _>(&ic, &one_step::<f64>(), &mut Unprojected);
+        let out = march_with::<Kdk, f64, _>(
+            &ic,
+            &crate::march_support::grid::<Kdk, _>(&one_step::<f64>()),
+            Lent(&mut Unprojected),
+        )
+        .0;
         let scale = wider(scales(&ic.r, &ic.p), scales(&out.r, &out.p));
         check_com_zero("KDK, unprojected", &ic.m, &out.r, &out.p, scale);
     }
@@ -300,7 +313,11 @@ fn com_projection_m_cached() {
     let mut cadence = WrapperCadence::new(&ic.m, &ic.r, &ic.p);
     let mut key = one_step::<f64>();
     key.horizon_steps = 200;
-    integrate_with::<Yoshida4, f64, _>(&ic, &key, &mut cadence);
+    march_with::<Yoshida4, f64, _>(
+        &ic,
+        &crate::march_support::grid::<Yoshida4, _>(&key),
+        Lent(&mut cadence),
+    );
     assert_eq!(
         *cadence.projection(),
         ComProjection::new(&ic.m),
@@ -801,7 +818,7 @@ fn check_monitored(lz_0: fn(f32, f32) -> f32) {
     });
     let mut stale = out;
     stale.Lz_0 = 99.0;
-    let got = kernel::driver::wrapper::monitored(stale, &cadence);
+    let got = kernel::driver::cadence::monitored(stale, &cadence);
     assert_eq!(
         lz_0(got.Lz_0, cadence.monitor_state().lz_0()),
         cadence.monitor_state().lz_0(),
@@ -821,13 +838,19 @@ negative_control!(
     check_monitored(|_, _| 99.0)
 );
 
-/// Checks that a run with its word stores what `integrate` stores of the monitored fields.
+/// Checks that a run with its word stores what `march` stores of the monitored fields.
 fn check_word_run_monitored(
     march: fn(&Ic<f64>, &WrapperUniforms<f64>) -> kernel::payload::SimStateBaseOf<f64>,
 ) {
     let fixture = figure_eight();
     let u = validation::drift::sim_key::<f64>(0.25);
-    let plain = kernel::driver::wrapper::integrate::<Euler, f64>(&fixture.ic, &u);
+    let plain = kernel::driver::march::march_detecting::<Euler, f64>(
+        &fixture.ic,
+        &crate::march_support::grid::<Euler, _>(&u),
+        CollisionRadius::none(),
+        false,
+        u32::MAX,
+    );
     let got = march(&fixture.ic, &u);
     assert_ne!(plain.packed_b, 0, "the plain run latched a drift");
     assert_eq!(got.packed_b, plain.packed_b, "the word run's latches");
@@ -838,13 +861,7 @@ fn check_word_run_monitored(
 fn word_run(ic: &Ic<f64>, u: &WrapperUniforms<f64>) -> kernel::payload::SimStateBaseOf<f64> {
     let mut cadence = WrapperCadence::new(&ic.m, &ic.r, &ic.p);
     let mut words = [kernel::payload::FreeGroupWord::default()];
-    kernel::driver::wrapper::integrate_word::<Euler, f64, _, _>(
-        ic,
-        u,
-        &mut cadence,
-        0,
-        &mut words[..],
-    )
+    crate::march_support::word::<Euler, f64, _, _>(ic, u, &mut cadence, 0, &mut words[..])
 }
 
 #[test]
@@ -879,7 +896,12 @@ fn check_finish_leaves(
 ) {
     let fixture = figure_eight();
     let u = validation::drift::sim_key::<f64>(0.01);
-    let out = integrate_with::<Euler, f64, _>(&fixture.ic, &u, &mut Keeps);
+    let out = march_with::<Euler, f64, _>(
+        &fixture.ic,
+        &crate::march_support::grid::<Euler, _>(&u),
+        Lent(&mut Keeps),
+    )
+    .0;
     assert_ne!(out.r, [[0.0; 2]; 3], "the run has a state");
     assert!(finish(out) == out, "finish changed the state");
 }
@@ -1123,13 +1145,16 @@ negative_control!(
 ///
 /// parity-tier: N (drift)
 mod com_and_invariant_monitor {
+    use kernel::driver::advance::Lent;
+
     use kernel::decode::{self, Ic, Latent};
     use kernel::driver::advance::Cadence;
     use kernel::driver::cadence::WrapperCadence;
+    use kernel::driver::march::march_with;
+    use kernel::driver::march::{WrapperReal, WrapperUniforms};
     use kernel::driver::monitor::{relative, Monitor};
     use kernel::driver::nsub_table::{thresholds, NsubConfig};
     use kernel::driver::project::ComProjection;
-    use kernel::driver::wrapper::{integrate_with, WrapperReal, WrapperUniforms};
     use kernel::generated::links::Defaults;
     use kernel::occupant::euler::Euler;
     use kernel::occupant::kdk::Kdk;
@@ -1262,7 +1287,7 @@ mod com_and_invariant_monitor {
         check_velocity(|v| ComProjection::new(&[1.0, 1.0, 1.0]).project_velocities(v))
     );
 
-    /// A cadence around the wrapper's own, checking after every internal step: `R_com`, `P_com` zero to rounding, and the
+    /// A cadence around the loop's own, checking after every internal step: `R_com`, `P_com` zero to rounding, and the
     /// monitor's drifts equal to the ones written out here on the state the step leaves, with its own latches.
     struct Audited<R> {
         inner: WrapperCadence<R>,
@@ -1351,7 +1376,11 @@ mod com_and_invariant_monitor {
     {
         let ic = off_com::<R>(&close_encounter());
         let mut cadence = Audited::new(&ic);
-        integrate_with::<A, R, _>(&ic, &key::<R>(1e-3, steps), &mut cadence);
+        march_with::<A, R, _>(
+            &ic,
+            &crate::march_support::grid::<A, _>(&key::<R>(1e-3, steps)),
+            Lent(&mut cadence),
+        );
         assert!(
             cadence.steps >= steps,
             "the cadence ran {} steps",
@@ -1423,7 +1452,11 @@ mod com_and_invariant_monitor {
             let mut cadence = Unprojected {
                 audit: Audited::new(&ic),
             };
-            integrate_with::<Kdk, f64, _>(&ic, &key::<f64>(1e-3, 2), &mut cadence);
+            march_with::<Kdk, f64, _>(
+                &ic,
+                &crate::march_support::grid::<Kdk, _>(&key::<f64>(1e-3, 2)),
+                Lent(&mut cadence),
+            );
         }
     );
 

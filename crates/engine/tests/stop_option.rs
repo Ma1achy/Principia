@@ -1,15 +1,14 @@
 //! The stop option (`SimUniforms::stop_on_escape`; `kernel::driver::cadence`'s note) on every march path that had
 //! marched live whatever the key said: the first slice (`engine::first_slice::march`, through its [`MarchKey`]), the
-//! time coordinate's per-sample stop (`kernel::driver::wrapper::integrate_detecting_to`) and its label
+//! time coordinate's per-sample stop (`kernel::driver::march::march_detecting`) and its label
 //! (`engine::time_coordinate::stop_label`), the FTLE entry
-//! (`kernel::driver::benettin::integrate_ftle`) and the producer (`kernel::driver::producer::produce`).
+//! (`kernel::driver::benettin::march_ftle`) and the producer (`kernel::driver::producer::produce`).
 //!
 //! Every check starts from the sim key: `SimUniforms { stop_on_escape, .. }`, validated as dispatch validates it, and
 //! the march values read from the validated key. Each path is compared, bit for bit, with the one march that already
-//! honours the option under the default rule (the one loop's `march_rule` for the first slice, `integrate_detecting_rule`
-//! for the wrapper's paths), in both modes, and pinned on what the option
-//! means: on, the first escape label ends the march short of the horizon; off, the march goes on to the horizon (or to
-//! the per-sample stop). Each control runs the same check through the path with the option dropped on the way in, the
+//! honours the option under the default rule (the one loop's `march_rule`), in both modes, and pinned on what the
+//! option means: on, the first escape label ends the march short of the horizon; off, the march goes on to the horizon
+//! (or to the per-sample stop). Each control runs the same check through the path with the option dropped on the way in, the
 //! bug this file guards against, and must fail.
 //!
 //! The fixture: three equal bodies spreading from an equilateral triangle at speed 10 (`first_slice.rs`'s
@@ -21,11 +20,9 @@ use engine::first_slice::{march, march_key, HeggieRk4, MarchKey};
 use engine::time_coordinate::{stop_label, StopLabel};
 use kernel::decode::Ic;
 use kernel::detect::escape_rule::DefaultRule;
-use kernel::driver::advance::Advance;
-use kernel::driver::benettin::{integrate_ftle, BenettinParams};
-use kernel::driver::march::{march_rule, LoopUniforms, Pair};
+use kernel::driver::benettin::{march_ftle, BenettinParams};
+use kernel::driver::march::{march_detecting, march_rule, LoopUniforms, Pair};
 use kernel::driver::producer::produce;
-use kernel::driver::wrapper::{integrate_detecting_rule, integrate_detecting_to};
 use kernel::occupant::kdk::Kdk;
 use kernel::occupant::yoshida4::Yoshida4;
 use kernel::payload::FreeGroupWord;
@@ -77,8 +74,27 @@ fn spreading(speed: f32) -> Ic<f32> {
 }
 
 /// The reference: the march that honours the option, under the default rule, at the first slice's key.
-fn reference<A: Advance>(ic: &Ic<f32>, k: &MarchKey, stop: bool) -> SimStateBase {
-    integrate_detecting_rule::<A, f32, DefaultRule<f32>>(ic, &k.loop_values, k.radius, stop)
+fn reference<A: Pair>(ic: &Ic<f32>, k: &MarchKey, stop: bool) -> SimStateBase {
+    march_rule::<A, f32, DefaultRule<f32>>(
+        ic,
+        &LoopUniforms::defaults(&k.loop_values),
+        k.radius,
+        stop,
+        u32::MAX,
+    )
+}
+
+/// The march of `ic` by `A` on the sim key's own grid (`validation::drift::grid`: a landing every macro-step under
+/// `none`) to the landing `k_stop`, with the stop option `stop`: the time coordinate's per-sample stop, a stop index
+/// counting landings as `t_end_step` counts ticks.
+fn to_stop<A: Pair>(ic: &Ic<f32>, k: &MarchKey, k_stop: u32, stop: bool) -> SimStateBase {
+    march_detecting::<A, f32>(
+        ic,
+        &validation::drift::grid::<A, _>(&k.loop_values),
+        k.radius,
+        stop,
+        k_stop,
+    )
 }
 
 /// The one loop's march under the default rule with the stop option `stop`, built here from its parts: the first
@@ -172,7 +188,7 @@ type ToMarch = fn(&Ic<f32>, &MarchKey, u32) -> SimStateBase;
 /// `k_stop`.
 fn check_time_coordinate(to: ToMarch) {
     let ic = spreading(10.0);
-    let first = reference::<Kdk>(&ic, &key(true), true);
+    let first = to_stop::<Kdk>(&ic, &key(true), u32::MAX, true);
     let label = tm_t_end_step(first.times);
     let horizon = key(true).loop_values.horizon_steps;
     assert!(
@@ -205,18 +221,14 @@ fn check_time_coordinate(to: ToMarch) {
 
 #[test]
 fn stop_option_time_coordinate() {
-    check_time_coordinate(|ic, k, k_stop| {
-        integrate_detecting_to::<Kdk, f32>(ic, &k.loop_values, k.radius, k_stop, k.stop_on_escape)
-    });
+    check_time_coordinate(|ic, k, k_stop| to_stop::<Kdk>(ic, k, k_stop, k.stop_on_escape));
 }
 
 negative_control!(
     stop_option_time_coordinate,
     "the time coordinate's stop with the key's stop option dropped on the way in",
     expected = "did not stop at the first label under the option",
-    check_time_coordinate(|ic, k, k_stop| {
-        integrate_detecting_to::<Kdk, f32>(ic, &k.loop_values, k.radius, k_stop, false)
-    })
+    check_time_coordinate(|ic, k, k_stop| { to_stop::<Kdk>(ic, k, k_stop, false) })
 );
 
 /// The time coordinate's label of a sample stopped at its stop index: the record, `k_stop`, the horizon and the stop
@@ -229,19 +241,13 @@ type Labeller = fn(&SimStateBase, u32, u32, bool) -> StopLabel;
 /// payload's escape, at `k_stop` as before it.
 fn check_stop_label(label_of: Labeller) {
     let ic = spreading(10.0);
-    let first = reference::<Kdk>(&ic, &key(true), true);
+    let first = to_stop::<Kdk>(&ic, &key(true), u32::MAX, true);
     let label = tm_t_end_step(first.times);
     let horizon = key(true).loop_values.horizon_steps;
     for k_stop in [label, label + (horizon - label) / 2] {
         for stop in [false, true] {
             let k = key(stop);
-            let s = integrate_detecting_to::<Kdk, f32>(
-                &ic,
-                &k.loop_values,
-                k.radius,
-                k_stop,
-                k.stop_on_escape,
-            );
+            let s = to_stop::<Kdk>(&ic, &k, k_stop, k.stop_on_escape);
             assert_eq!(
                 sd_state(s.packed_a),
                 STATE_ESCAPE,
@@ -334,7 +340,7 @@ fn check_ftle(path: &str, ftle: FtleMarch) {
         assert!(
             (s.packed_a & !LAST_SYMBOL, s.times, s.r, s.p, s.theta)
                 == (r.packed_a & !LAST_SYMBOL, r.times, r.r, r.p, r.theta),
-            "{path} (stop option {stop}): its march differs from integrate_detecting_rule's"
+            "{path} (stop option {stop}): its march differs from march_rule's"
         );
         s_sums.push(s.S);
         println!(
@@ -398,7 +404,13 @@ negative_control!(
 
 /// The FTLE entry at the key.
 fn ftle_entry(ic: &Ic<f32>, k: &MarchKey, stop: bool) -> SimStateFTLE {
-    integrate_ftle::<Yoshida4, f32>(ic, &k.loop_values, k.radius, benettin(), stop)
+    march_ftle::<Yoshida4, f32>(
+        ic,
+        &LoopUniforms::defaults(&k.loop_values),
+        k.radius,
+        benettin(),
+        stop,
+    )
 }
 
 /// The producer at the key, its word at index 0 of a buffer of one.
@@ -407,7 +419,7 @@ fn producer(ic: &Ic<f32>, k: &MarchKey, stop: bool) -> SimStateFTLE {
     produce::<Yoshida4, f32, [FreeGroupWord]>(
         ic,
         None,
-        &k.loop_values,
+        &LoopUniforms::defaults(&k.loop_values),
         k.radius,
         benettin(),
         0,

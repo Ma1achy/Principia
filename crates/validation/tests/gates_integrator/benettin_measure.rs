@@ -3,7 +3,7 @@
 //!   not, at the equal-mass, `(0.5, 0.3, 0.2)` and `(0.98, 0.01, 0.01)` masses, against the roots of the rotating
 //!   frame's characteristic equation (computed independently, to f64 rounding); the orbit's canonical `ω`.
 //! - `measure_validity`: the measurement reads NaN, as `ftle_read` does, with no completed renormalisation:
-//!   `n_renorm` 0 or one beyond the run's macro-steps, in both forms; at `n_renorm` equal to them it is finite.
+//!   `n_renorm` 0 or one beyond the run's landings, in both forms; at `n_renorm` equal to them it is finite.
 //! - `test10_change`: dd test 10's change is the largest of the three variants' differences over `max(|λ_T|, 1/T)`,
 //!   infinite where a read is not finite.
 //! - `calibration_rule`: the rule picks the smallest worst change, ties at two significant digits going to the larger
@@ -141,21 +141,27 @@ negative_control!(
 type Read = fn(&Orbit, u32) -> f64;
 
 fn check_validity(reads: [Read; 2]) {
-    // A short run: a few macro-steps, so that `n_renorm` can reach past them.
-    let orbit = figure_eight(0.01);
+    use kernel::driver::substep::Quantise;
+    // A short run: a few landings, so that `n_renorm`, counted in landings, can reach past them.
+    let orbit = figure_eight(0.5);
     let steps = measure::<Yoshida4, f64, Absolute>(&orbit, 1e-3, 1).steps;
-    assert!(steps > 1, "the run completes {steps} macro-steps");
+    let marched =
+        kernel::payload::landings(steps, kernel::payload::SYNC_QUANTUM, 1e-3_f64.quantise());
+    assert!(marched > 1, "the run completes {marched} landings");
     for read in reads {
-        for n in [0, steps + 1] {
+        for n in [0, marched + 1] {
             let l = read(&orbit, n);
             assert!(
                 l.is_nan(),
-                "n_renorm = {n} past {steps} steps reads {l}, not NaN"
+                "n_renorm = {n} past {marched} landings reads {l}, not NaN"
             );
         }
-        for n in [1, steps] {
+        for n in [1, marched] {
             let l = read(&orbit, n);
-            assert!(l.is_finite(), "n_renorm = {n} of {steps} steps reads {l}");
+            assert!(
+                l.is_finite(),
+                "n_renorm = {n} of {marched} landings reads {l}"
+            );
         }
     }
 }

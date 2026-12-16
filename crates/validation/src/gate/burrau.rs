@@ -50,8 +50,8 @@
 use std::path::Path;
 
 use kernel::decode::Ic;
+use kernel::driver::march::WrapperUniforms;
 use kernel::driver::march::{march_detecting, LoopUniforms, Pair};
-use kernel::driver::wrapper::WrapperUniforms;
 use kernel::generated::links::Defaults;
 use kernel::occupant::yoshida4::Yoshida4;
 use kernel::payload::{sd_detail, sd_state, tm_t_end_step};

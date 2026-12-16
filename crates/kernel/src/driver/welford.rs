@@ -17,7 +17,7 @@
 //! **`y`** ([`y`]; payload §4's definition): the squared shape-sphere chord between the
 //! sample's shape now and its IC's, `‖n̂(r_k, m) − n̂(r_0, m)‖²`, in `[0, 4]`. The march takes it at each landing, on the
 //! post-projection state, with `n̂(r_0, m)` derived once from the sample's own IC
-//! (`super::wrapper`).
+//! (`super::march`).
 //!
 //! Generic over the kernel's `Real`; the step count is converted by [`Count`], so no float constant is written.
 

@@ -38,13 +38,13 @@ use spirv_std::spirv;
 use crate::decode::Ic;
 use crate::detect::collision::CollisionRadius;
 use crate::driver::advance::Cadence;
+use crate::driver::cadence::monitored;
 use crate::driver::cadence::{WordCadence, WrapperCadence};
 use crate::driver::carried::Carried;
 use crate::driver::march::{march_from, LoopUniforms, Mark, Pair, Start};
 use crate::driver::substep::NsubThresholds;
 use crate::driver::terminal::finished;
 use crate::driver::ticks::Ticks;
-use crate::driver::wrapper::monitored;
 use crate::generated::constants::DISPATCH_CHUNK_SUBSTEPS;
 use crate::payload::{
     fgw_pack, half, pack_times, set_d_min_unset, set_dmin_pair, set_state, SimStateBase,

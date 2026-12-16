@@ -14,6 +14,8 @@
 //! **The controls.** Each check takes the field under test as a function; its control passes one with the property it
 //! guards broken, and must fail.
 
+use kernel::driver::march::march_rule;
+use kernel::driver::march::LoopUniforms;
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -24,8 +26,8 @@ use kernel::chazy::{
 };
 use kernel::decode::Ic;
 use kernel::detect::collision::CollisionRadius;
+use kernel::driver::march::WrapperUniforms;
 use kernel::driver::nsub_table::{thresholds, NsubConfig};
-use kernel::driver::wrapper::{integrate_detecting_rule, integrate_detecting_to, WrapperUniforms};
 use kernel::occupant::rk4::Rk4;
 use kernel::payload::{
     sd_I_max, sd_detail, sd_state, tm_t_end_step, SimStateBaseOf, STATE_BOUNDED, STATE_COLLISION,
@@ -225,11 +227,12 @@ negative_control!(
 
 /// The run of `ic` by RK4 at `dt = 0.001` for `steps` macro-steps, at collision radius `r_coll`.
 fn run(ic: &Ic<f64>, steps: u32, r_coll: f64) -> SimStateBaseOf<f64> {
-    integrate_detecting_rule::<Rk4, f64, kernel::detect::escape_rule::DefaultRule<f64>>(
+    march_rule::<Rk4, f64, kernel::detect::escape_rule::DefaultRule<f64>>(
         ic,
-        &key(0.001, steps),
+        &crate::march_support::grid::<Rk4, _>(&key(0.001, steps)),
         CollisionRadius::from_r_coll(r_coll),
         false,
+        u32::MAX,
     )
 }
 
@@ -957,12 +960,12 @@ fn check_freeze(stop: bool) {
     let s = freeze_fixture();
     let ic = ic(&s);
     let r_0 = (inertia(&s.m, &s.r) / 1.0).sqrt();
-    let full = integrate_detecting_to::<Rk4, f64>(
+    let full = kernel::driver::march::march_detecting::<Rk4, f64>(
         &ic,
-        &key(FREEZE_DT, FREEZE_STEPS),
+        &LoopUniforms::macro_steps(&key(FREEZE_DT, FREEZE_STEPS)),
         CollisionRadius::none(),
-        FREEZE_STEPS,
         true,
+        FREEZE_STEPS,
     );
     assert_eq!(
         sd_state(full.packed_a),
@@ -983,12 +986,12 @@ fn check_freeze(stop: bool) {
     let mut k = fire;
     let mut later = Vec::new();
     while k <= FREEZE_STEPS {
-        let sample = integrate_detecting_to::<Rk4, f64>(
+        let sample = kernel::driver::march::march_detecting::<Rk4, f64>(
             &ic,
-            &key(FREEZE_DT, FREEZE_STEPS),
+            &LoopUniforms::macro_steps(&key(FREEZE_DT, FREEZE_STEPS)),
             CollisionRadius::none(),
-            k,
             stop,
+            k,
         );
         later.push((k, sd_state(sample.packed_a), fields_of(&sample, s.m, r_0)));
         k += 500;

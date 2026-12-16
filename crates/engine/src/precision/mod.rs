@@ -29,8 +29,8 @@ use kernel::chart::ChartDecode;
 use kernel::decode::{Degenerate, Ic};
 use kernel::detect::collision::CollisionRadius;
 use kernel::detect::t0::t0;
+use kernel::driver::march::WrapperUniforms;
 use kernel::driver::march::{march_rule, LoopUniforms, Pair};
-use kernel::driver::wrapper::WrapperUniforms;
 use kernel::generated::links::Selection as Links;
 use kernel::occupant::{Geom, Selection, State};
 use kernel::payload::{
@@ -228,7 +228,7 @@ pub struct StepParams {
 }
 
 /// parity_contract §1's `stepOnce(state, dt, params) → state'`: one `STEP` of `params`' occupant at f64, of size `dt`,
-/// from `state`, the force evaluation at `state`'s positions formed here (`Geom::new`), as the wrapper forms it before
+/// from `state`, the force evaluation at `state`'s positions formed here (`Geom::new`), as the loop forms it before
 /// its first step. No projection, cadence or substep law: the parity workhorse is the bare `STEP`.
 pub fn step_once(state: &State<f64>, dt: f64, params: &StepParams) -> Stepped {
     let geom = Geom::new(&state.m, &state.r);

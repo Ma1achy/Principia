@@ -24,7 +24,7 @@ use kernel::driver::advance::Cadence;
 use kernel::driver::advance::Lent;
 use kernel::driver::cadence::WrapperCadence;
 use kernel::driver::march::{march_word, LoopUniforms};
-use kernel::driver::wrapper::{WrapperReal, WrapperUniforms};
+use kernel::driver::march::{WrapperReal, WrapperUniforms};
 use kernel::generated::links::LinkReal;
 use kernel::occupant::State;
 use kernel::payload::{

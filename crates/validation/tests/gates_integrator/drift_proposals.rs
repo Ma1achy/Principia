@@ -680,7 +680,8 @@ negative_control!(
 mod proposal_conditions {
     use kernel::canon::canonicalise;
     use kernel::decode::Ic;
-    use kernel::driver::wrapper::integrate;
+    use kernel::detect::collision::CollisionRadius;
+    use kernel::driver::march::march_detecting;
     use kernel::occupant::kdk::Kdk;
     use kernel::occupant::yoshida6::Yoshida6;
     use kernel::occupant::{Geom, State, Stepper};
@@ -973,7 +974,13 @@ mod proposal_conditions {
     /// Test 7's definition: the pericentre stays above `r_sub`, "so every step is one substep".
     fn check_one_substep(ic: &Ic<f64>) {
         let key = sim_key::<f64>(T_DEFAULT);
-        let out = integrate::<Kdk, f64>(ic, &key);
+        let out = march_detecting::<Kdk, f64>(
+            ic,
+            &validation::drift::grid::<Kdk, _>(&key),
+            CollisionRadius::none(),
+            false,
+            u32::MAX,
+        );
         let steps = kernel::payload::tm_t_end_step(out.times);
         assert_eq!(steps, key.horizon_steps, "the run ended early");
         assert_eq!(
@@ -1010,8 +1017,8 @@ mod neutral_band {
     use kernel::decode::{self, Ic, Latent};
     use kernel::driver::cadence::WrapperCadence;
     use kernel::driver::march::Pair;
+    use kernel::driver::march::WrapperReal;
     use kernel::driver::monitor::Monitor;
-    use kernel::driver::wrapper::WrapperReal;
     use kernel::generated::links::Defaults;
     use kernel::occupant::euler::Euler;
     use kernel::occupant::kdk::Kdk;

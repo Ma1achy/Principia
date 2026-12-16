@@ -96,7 +96,7 @@ pub trait Regularisation {
     /// The pair's `ADVANCE` with how the call ended ([`Advance::advance_reaching`]). This default is the kind's rule. An
     /// occupant that owns its time mapping reached its target unless the cadence's `done` stopped it: its march stops
     /// only on the sync grid, at the latest boundary at or before `t_target` (Part 2a § "The sync grid is a fixed
-    /// quantum of physical time"), and the steps it took there are its own, not the wrapper's `N_sub` (Part 2a,
+    /// quantum of physical time"), and the steps it took there are its own, not the loop's `N_sub` (Part 2a,
     /// Cost 2). `none` keeps the stepper's rule ([`Reached::by_count`]). **This default suits only a march that cannot
     /// fail**: it never reports [`Reached::NonFinite`] or [`Reached::Exhausted`], so a regularisation whose march can
     /// end non-finite or on its step budget reports it in its own, as [`az::AarsethZare`], [`heggie::Heggie`] and
@@ -182,9 +182,6 @@ impl<S: Stepper, G: Regularisation> Composed<S, G> {
 }
 
 impl<S: Stepper, G: Regularisation> Advance for Composed<S, G> {
-    /// An occupant that owns its time mapping samples on its sync grid, from inside its march.
-    const OWN_SAMPLING: bool = G::KIND.owns_time_mapping();
-
     #[inline]
     fn advance<R: AdvanceReal, C: Cadence<R>>(
         state: &State<R>,

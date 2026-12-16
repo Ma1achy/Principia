@@ -23,8 +23,9 @@ use kernel::chart::Chart;
 use kernel::decode::Ic;
 use kernel::detect::collision::CollisionRadius;
 use kernel::detect::escape_rule::DefaultRule;
-use kernel::driver::advance::Advance;
-use kernel::driver::wrapper::{integrate_detecting, integrate_detecting_rule};
+use kernel::driver::march::march_detecting;
+use kernel::driver::march::march_rule;
+use kernel::driver::march::Pair;
 use kernel::generated::links::Defaults;
 use kernel::occupant::kdk::Kdk;
 use kernel::occupant::rk4::Rk4;
@@ -60,7 +61,13 @@ fn check_radius(radius: fn(&Validated) -> CollisionRadius) {
         r: [[-0.00025, -0.3], [0.00025, -0.3], [0.0, 0.6]],
         p: [[0.0; 2]; 3],
     };
-    let out = integrate_detecting::<Kdk, f64>(&ic, &v.wrapper_uniforms_f64(), radius(&v));
+    let out = march_detecting::<Kdk, f64>(
+        &ic,
+        &validation::drift::grid::<Kdk, _>(&v.wrapper_uniforms_f64()),
+        radius(&v),
+        false,
+        u32::MAX,
+    );
     assert_eq!(
         (sd_state(out.packed_a), tm_t_end_step(out.times)),
         (STATE_COLLISION, 0),
@@ -146,7 +153,7 @@ mod dispatch_collision {
     use engine::dispatch::validate::{validate, Validated};
     use kernel::decode::{decode, Ic};
     use kernel::detect::t0::t0;
-    use kernel::driver::wrapper::integrate_detecting;
+    use kernel::driver::march::march_detecting;
     use kernel::encode::encode;
     use kernel::generated::links::Defaults;
     use kernel::occupant::kdk::Kdk;
@@ -216,10 +223,12 @@ mod dispatch_collision {
             (STATE_COLLISION, pair),
             "the looked-up IC is not a t = 0 collision at dispatch"
         );
-        let out = integrate_detecting::<Kdk, f64>(
+        let out = march_detecting::<Kdk, f64>(
             &dec.ic,
-            &v.wrapper_uniforms_f64(),
+            &validation::drift::grid::<Kdk, _>(&v.wrapper_uniforms_f64()),
             v.collision_radius(),
+            false,
+            u32::MAX,
         );
         assert_eq!(
             (
@@ -365,12 +374,21 @@ fn ends(ic: &Ic<f64>, r_coll: f64) -> [u32; 3] {
     march(ic)
 }
 
-fn state_of<A: Advance>(
+fn state_of<A: Pair>(
     ic: &Ic<f64>,
-    u: &kernel::driver::wrapper::WrapperUniforms<f64>,
+    u: &kernel::driver::march::WrapperUniforms<f64>,
     r: CollisionRadius,
 ) -> u32 {
-    sd_state(integrate_detecting_rule::<A, f64, DefaultRule<f64>>(ic, u, r, false).packed_a)
+    sd_state(
+        march_rule::<A, f64, DefaultRule<f64>>(
+            ic,
+            &validation::drift::grid::<A, _>(u),
+            r,
+            false,
+            u32::MAX,
+        )
+        .packed_a,
+    )
 }
 
 /// How many of `starts`' marches end `bounded` or `escape` under `r_coll`, over the three occupants.

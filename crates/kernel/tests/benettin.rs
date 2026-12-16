@@ -30,21 +30,20 @@
 //! shadow-terminal tests, which run the close pair at a nonzero `r_coll`; the orbits are
 //! `validation::measure::benettin`'s, which the calibration gate runs.
 
+use kernel::driver::march::march_detecting;
 use std::cell::RefCell;
 
 use kernel::decode::Ic;
 use kernel::detect::collision::CollisionRadius;
 use kernel::driver::advance::{Advance, AdvanceParams, Cadence};
 use kernel::driver::benettin::{
-    completed_renorms, delta, ftle, ftle_read, integrate_ftle, integrate_ftle_with, offset,
-    pool_member, s_failed, sum_failed, Absolute, Benettin, BenettinParams, CancellationFree,
-    Displacement, Plain, ShadowForm,
+    completed_renorms, delta, ftle, ftle_read, offset, pool_member, s_failed, sum_failed, Absolute,
+    Benettin, BenettinParams, CancellationFree, Displacement, Plain, ShadowForm,
 };
+use kernel::driver::cadence::monitored;
 use kernel::driver::cadence::WrapperCadence;
+use kernel::driver::march::{CoMarch, WrapperReal, WrapperUniforms};
 use kernel::driver::project::ComProjection;
-use kernel::driver::wrapper::{
-    integrate_detecting, integrate_with_co, monitored, CoMarch, WrapperReal, WrapperUniforms,
-};
 use kernel::occupant::yoshida4::Yoshida4;
 use kernel::occupant::{Geom, State};
 use kernel::payload::{
@@ -243,8 +242,20 @@ where
     f64: AsR<R>,
 {
     let (ic, key) = setup::<R>(orbit, 5.0);
-    let s = integrate_ftle::<Yoshida4, R>(&ic, &key, CollisionRadius::none(), proposed(), false);
-    let b = integrate_detecting::<Yoshida4, R>(&ic, &key, CollisionRadius::none());
+    let s = crate::march_support::ftle::<Yoshida4, R>(
+        &ic,
+        &key,
+        CollisionRadius::none(),
+        proposed(),
+        false,
+    );
+    let b = march_detecting::<Yoshida4, R>(
+        &ic,
+        &kernel::driver::march::LoopUniforms::defaults(&key),
+        CollisionRadius::none(),
+        false,
+        u32::MAX,
+    );
     assert_eq!(
         ftle_members(&s),
         members(&b),
@@ -275,7 +286,13 @@ fn shadow_not_in_pool() {
     }
     // The read side's sample: its `(r, p)` is the pool's member, its shadow a separate field.
     let (ic, key) = setup::<f32>(&burrau(), 5.0);
-    let s = integrate_ftle::<Yoshida4, f32>(&ic, &key, CollisionRadius::none(), proposed(), false);
+    let s = crate::march_support::ftle::<Yoshida4, f32>(
+        &ic,
+        &key,
+        CollisionRadius::none(),
+        proposed(),
+        false,
+    );
     let read = sim_state_from_ftle(&s, [0; 4], false, 0.0, false, ic.m, &ReadParams::default());
     assert_eq!((read.r, read.p), pool_member(&s));
     assert_eq!((read.r_sh, read.p_sh), (s.r_sh, s.p_sh));
@@ -307,7 +324,7 @@ fn check_write(write: Writer, failed: bool) {
         n_renorm: 1,
         ..proposed()
     };
-    let (_, shadow) = integrate_ftle_with::<Yoshida4, f64, Absolute>(
+    let (_, shadow) = crate::march_support::ftle_with::<Yoshida4, f64, Absolute>(
         &ic,
         &key,
         CollisionRadius::none(),
@@ -509,7 +526,7 @@ struct Reference<'a, R> {
 }
 
 impl<R: WrapperReal> CoMarch<R> for Reference<'_, R> {
-    fn after_macro<A: Advance>(
+    fn after_block<A: Advance>(
         &mut self,
         _start: &State<R>,
         _end: &State<R>,
@@ -618,7 +635,7 @@ where
         co: &'a mut Reference<'b, R>,
     }
     impl<R: WrapperReal> CoMarch<R> for Clearing<'_, '_, R> {
-        fn after_macro<A: Advance>(
+        fn after_block<A: Advance>(
             &mut self,
             start: &State<R>,
             end: &State<R>,
@@ -626,7 +643,7 @@ where
             params: &AdvanceParams<R>,
             taken: u32,
         ) {
-            self.co.after_macro::<A>(start, end, t_now, params, taken);
+            self.co.after_block::<A>(start, end, t_now, params, taken);
             if let ShadowProjection::Inherited(_, _, at) = &mut self.co.projection {
                 *at = 0;
             }
@@ -644,7 +661,7 @@ where
         },
         all: &all,
     };
-    let out = integrate_with_co::<Yoshida4, R, _, _>(
+    let out = crate::march_support::with_co_loop::<Yoshida4, R, _, _>(
         ic,
         key,
         &mut cadence,
@@ -669,7 +686,7 @@ where
     f64: AsR<R>,
 {
     let (ic, key) = setup::<R>(orbit, 5.0);
-    let (out, shadow) = integrate_ftle_with::<Yoshida4, R, Absolute>(
+    let (out, shadow) = crate::march_support::ftle_with::<Yoshida4, R, Absolute>(
         &ic,
         &key,
         CollisionRadius::none(),
@@ -767,7 +784,7 @@ fn read_at(orbit: &Orbit, d0: f64, n_renorm: u32, t: f64, read: Read) -> f64 {
         delta_0: d0,
         n_renorm,
     };
-    let (out, shadow) = integrate_ftle_with::<Yoshida4, f64, Absolute>(
+    let (out, shadow) = crate::march_support::ftle_with::<Yoshida4, f64, Absolute>(
         &ic,
         &key,
         CollisionRadius::none(),
@@ -866,7 +883,13 @@ fn benettin_ftle() {
             delta_0: PROPOSED_DELTA_0 as f32,
             n_renorm,
         };
-        let s = integrate_ftle::<Yoshida4, f32>(&ic, &key, CollisionRadius::none(), params, false);
+        let s = crate::march_support::ftle::<Yoshida4, f32>(
+            &ic,
+            &key,
+            CollisionRadius::none(),
+            params,
+            false,
+        );
         let mine = ftle_read(&s, &params, dt);
         let read = sim_state_from_ftle(
             &s,
@@ -931,7 +954,7 @@ impl<R: WrapperReal> Cadence<R> for StopAfter<R> {
 struct FullMacro<F: ShadowForm>(Benettin<f64, F>);
 
 impl<F: ShadowForm> CoMarch<f64> for FullMacro<F> {
-    fn after_macro<A: Advance>(
+    fn after_block<A: Advance>(
         &mut self,
         start: &State<f64>,
         end: &State<f64>,
@@ -940,7 +963,7 @@ impl<F: ShadowForm> CoMarch<f64> for FullMacro<F> {
         _taken: u32,
     ) {
         self.0
-            .after_macro::<A>(start, end, t_now, params, params.n_sub);
+            .after_block::<A>(start, end, t_now, params, params.n_sub);
     }
 
     fn on_landing(&mut self, end: &State<f64>) {
@@ -980,7 +1003,12 @@ fn lockstep<F: ShadowForm>(stop: u32, full: bool, horizon_steps: u32) -> (u32, u
     } else {
         FullMacroOr::Kernel(b)
     };
-    let out = integrate_with_co::<Yoshida4, f64, _, _>(&ic, &key, &mut base, &mut shadow);
+    let out = crate::march_support::with_co_loop::<Yoshida4, f64, _, _>(
+        &ic,
+        &key,
+        &mut base,
+        &mut shadow,
+    );
     let b = shadow.inner();
     (out.total_substeps, b.cadence().invocations(), b.s_sum())
 }
@@ -1000,7 +1028,7 @@ impl<F: ShadowForm> FullMacroOr<F> {
 }
 
 impl<F: ShadowForm> CoMarch<f64> for FullMacroOr<F> {
-    fn after_macro<A: Advance>(
+    fn after_block<A: Advance>(
         &mut self,
         start: &State<f64>,
         end: &State<f64>,
@@ -1009,8 +1037,8 @@ impl<F: ShadowForm> CoMarch<f64> for FullMacroOr<F> {
         taken: u32,
     ) {
         match self {
-            Self::Kernel(b) => b.after_macro::<A>(start, end, t_now, params, taken),
-            Self::Full(f) => f.after_macro::<A>(start, end, t_now, params, taken),
+            Self::Kernel(b) => b.after_block::<A>(start, end, t_now, params, taken),
+            Self::Full(f) => f.after_block::<A>(start, end, t_now, params, taken),
         }
     }
 
@@ -1124,14 +1152,14 @@ type Run = fn(
     BenettinParams<f64>,
 ) -> (SimStateFTLEOf<f64>, Benettin<f64, Absolute>);
 
-/// The kernel's run, [`integrate_ftle_with`].
+/// The kernel's run, [`crate::march_support::ftle_with`].
 fn kernel_run(
     ic: &Ic<f64>,
     key: &WrapperUniforms<f64>,
     radius: CollisionRadius,
     params: BenettinParams<f64>,
 ) -> (SimStateFTLEOf<f64>, Benettin<f64, Absolute>) {
-    integrate_ftle_with::<Yoshida4, f64, Absolute>(ic, key, radius, params, false)
+    crate::march_support::ftle_with::<Yoshida4, f64, Absolute>(ic, key, radius, params, false)
 }
 
 /// The close pair's Benettin values for the shadow-terminal tests: `‖δ₀‖ = 10⁻³`, which brings the shadow's pair about
@@ -1149,7 +1177,7 @@ fn pair_params() -> BenettinParams<f64> {
 fn least_d2(ic: &Ic<f64>, key: &WrapperUniforms<f64>) -> (f32, f32) {
     let mut cadence = WrapperCadence::new(&ic.m, &ic.r, &ic.p);
     let mut shadow = Benettin::<f64, Absolute>::new(ic, CollisionRadius::none(), pair_params());
-    integrate_with_co::<Yoshida4, f64, _, _>(ic, key, &mut cadence, &mut shadow);
+    crate::march_support::with_co_loop::<Yoshida4, f64, _, _>(ic, key, &mut cadence, &mut shadow);
     (
         cadence.detector().latch().d2(),
         shadow.cadence().detector().latch().d2(),
@@ -1182,7 +1210,13 @@ fn check_only_watches(run: Run) {
             && s.S.bits() == free.S.bits(),
         "the shadow stopped at its own terminal: its state or S differs from the run at r_coll = 0"
     );
-    let base = integrate_detecting::<Yoshida4, f64>(&ic, &key, radius);
+    let base = march_detecting::<Yoshida4, f64>(
+        &ic,
+        &kernel::driver::march::LoopUniforms::defaults(&key),
+        radius,
+        false,
+        u32::MAX,
+    );
     assert!(
         ftle_members(&s) == members(&base) && sd_state(s.packed_a) != STATE_COLLISION,
         "the shadow's terminal reached the sample"
@@ -1206,7 +1240,7 @@ struct Frozen(Benettin<f64, Absolute>);
 
 #[cfg(feature = "controls")]
 impl CoMarch<f64> for Frozen {
-    fn after_macro<A: Advance>(
+    fn after_block<A: Advance>(
         &mut self,
         start: &State<f64>,
         end: &State<f64>,
@@ -1215,7 +1249,7 @@ impl CoMarch<f64> for Frozen {
         taken: u32,
     ) {
         if !self.0.cadence().done() {
-            self.0.after_macro::<A>(start, end, t_now, params, taken);
+            self.0.after_block::<A>(start, end, t_now, params, taken);
         }
     }
 
@@ -1233,7 +1267,12 @@ negative_control!(
     check_only_watches(|ic, key, radius, params| {
         let mut cadence = WrapperCadence::with_radius(&ic.m, &ic.r, &ic.p, radius);
         let mut shadow = Frozen(Benettin::new(ic, radius, params));
-        let out = integrate_with_co::<Yoshida4, f64, _, _>(ic, key, &mut cadence, &mut shadow);
+        let out = crate::march_support::with_co_loop::<Yoshida4, f64, _, _>(
+            ic,
+            key,
+            &mut cadence,
+            &mut shadow,
+        );
         let out = monitored(out, &cadence);
         (shadow.0.write(out), shadow.0)
     })
@@ -1258,7 +1297,7 @@ fn failed_runs(write: Writer) -> Vec<(u32, SimStateFTLEOf<f64>, SimStateBaseOf<f
             };
             let mut cadence = WrapperCadence::with_radius(&ic.m, &ic.r, &ic.p, radius);
             let mut shadow = Benettin::<f64, Absolute>::new(&ic, radius, params);
-            let out = integrate_with_co::<Yoshida4, f64, _, _>(&ic, &key, &mut cadence, &mut shadow);
+            let out = crate::march_support::with_co_loop::<Yoshida4, f64, _, _>(&ic, &key, &mut cadence, &mut shadow);
             let out = monitored(out, &cadence);
             let x = State {
                 m: ic.m,
@@ -1269,7 +1308,7 @@ fn failed_runs(write: Writer) -> Vec<(u32, SimStateFTLEOf<f64>, SimStateBaseOf<f
                 !shadow.sum_finite(&x) && !cadence.detector().fired(),
                 "n_renorm {n_renorm}: the shadow's sum did not go non-finite, or the sample collided"
             );
-            let base = integrate_detecting::<Yoshida4, f64>(&ic, &key, radius);
+            let base = march_detecting::<Yoshida4, f64>(&ic, &kernel::driver::march::LoopUniforms::defaults(&key), radius, false, u32::MAX);
             (n_renorm, write(&shadow, out), base)
         })
         .collect()
@@ -1331,7 +1370,7 @@ fn shadow_failed_sum() {
         delta_0: 0.0f32,
         n_renorm: 1,
     };
-    let s = integrate_ftle::<Yoshida4, f32>(
+    let s = crate::march_support::ftle::<Yoshida4, f32>(
         &ic32,
         &key,
         CollisionRadius::from_squared(1e-4),
@@ -1467,7 +1506,7 @@ negative_control!(
 ///   `(S + ln(δ/δ₀))/(n·dt)`, and NaN with `step_count = 0`, with no completed renormalisation, at `n_renorm = 0` and on
 ///   a failed sample; the generated read side agrees at f32.
 /// - `not_biased_low` (dd test 10): at a renormalisation boundary the finalised read equals plain
-///   `S/T` (the separation is `δ₀` there); one step before a boundary, the finalised read is closer to the boundary's
+///   `S/T` (the separation is `δ₀` there); one landing before a boundary, the finalised read is closer to the boundary's
 ///   than plain `S/T` is (summed over several boundaries), so it does not under-read between boundaries.
 /// - `dd10_invariance` (dd test 10): at the proposed `(‖δ₀‖, n_renorm)`, halving
 ///   `‖δ₀‖`, doubling `n_renorm` and both leave `λ_T`, read from the stored sample, within the proposed tolerance on the
@@ -1480,8 +1519,8 @@ negative_control!(
 /// - `lagrange_exponent` (the validation's ground truth): the known exponent of Lagrange's equilateral orbit is
 ///   the largest real part of the roots of `s⁴ + s² + (27/4)β = 0` (Routh), computed here from the roots, and 0 in
 ///   the stable case `27β < 1`.
-/// - `forms_one_map`: the payload's form stays the absolute one (`integrate_ftle` is
-///   `integrate_ftle_with::<Absolute>`, bit for bit, at f32) until payload §8's criterion says otherwise; both forms'
+/// - `forms_one_map`: the payload's form stays the absolute one (`ftle` is
+///   `crate::march_support::ftle_with::<Absolute>`, bit for bit, at f32) until payload §8's criterion says otherwise; both forms'
 ///   start and reset are checked by `delta0_direction` and `renormalise`.
 ///
 /// **Tolerances.** Rounding bounds are `RND = 64` eps relative (as `ternary_and_mixed`), widened where a difference of two
@@ -1494,17 +1533,17 @@ negative_control!(
 ///
 /// Each test has a registered negative control naming the panic it expects.
 mod shadow_spec {
+
     use kernel::decode::Ic;
     use kernel::detect::collision::CollisionRadius;
     use kernel::driver::advance::{Advance, AdvanceParams};
     use kernel::driver::benettin::{
-        completed_renorms, ftle_read, integrate_ftle, integrate_ftle_with, offset, pool_member,
-        Absolute, Benettin, BenettinParams, Displacement, ShadowForm,
+        completed_renorms, ftle_read, offset, pool_member, Absolute, Benettin, BenettinParams,
+        Displacement, ShadowForm,
     };
     use kernel::driver::cadence::WrapperCadence;
-    use kernel::driver::wrapper::{
-        integrate_detecting, integrate_with_co, CoMarch, WrapperReal, WrapperUniforms,
-    };
+    use kernel::driver::march::march_detecting;
+    use kernel::driver::march::{CoMarch, WrapperReal, WrapperUniforms};
     use kernel::occupant::yoshida4::Yoshida4;
     use kernel::occupant::State;
     use kernel::payload::{
@@ -1653,7 +1692,14 @@ mod shadow_spec {
     where
         f64: AsR<R>,
     {
-        integrate_ftle_with::<Yoshida4, R, F>(ic, k, CollisionRadius::none(), prm, false).0
+        crate::march_support::ftle_with::<Yoshida4, R, F>(
+            ic,
+            k,
+            CollisionRadius::none(),
+            prm,
+            false,
+        )
+        .0
     }
 
     /// The sample from the FTLE tier, `tier`, is the base tier's `base`, bit for bit, and carries a shadow of its own.
@@ -1680,7 +1726,13 @@ mod shadow_spec {
         for orbit in [burrau(), kepler_embedded()] {
             let ic = ic_at::<R>(&orbit.ic);
             let k = key::<R>(orbit.horizon, Some(2000));
-            let base = integrate_detecting::<Yoshida4, R>(&ic, &k, CollisionRadius::none());
+            let base = march_detecting::<Yoshida4, R>(
+                &ic,
+                &kernel::driver::march::LoopUniforms::defaults(&k),
+                CollisionRadius::none(),
+                false,
+                u32::MAX,
+            );
             for (d0, n) in [
                 (PROPOSED_DELTA_0, PROPOSED_N_RENORM),
                 (1e-6, 1),
@@ -1710,7 +1762,13 @@ mod shadow_spec {
             let orbit = burrau();
             let ic = ic_at::<f64>(&orbit.ic);
             let k = key::<f64>(orbit.horizon, Some(2000));
-            let base = integrate_detecting::<Yoshida4, f64>(&ic, &k, CollisionRadius::none());
+            let base = march_detecting::<Yoshida4, f64>(
+                &ic,
+                &kernel::driver::march::LoopUniforms::defaults(&k),
+                CollisionRadius::none(),
+                false,
+                u32::MAX,
+            );
             let x = State {
                 m: ic.m,
                 r: ic.r,
@@ -1804,7 +1862,7 @@ mod shadow_spec {
     }
 
     impl<F: ShadowForm> CoMarch<f64> for Rec<F> {
-        fn after_macro<A: Advance>(
+        fn after_block<A: Advance>(
             &mut self,
             start: &State<f64>,
             end: &State<f64>,
@@ -1812,7 +1870,7 @@ mod shadow_spec {
             params: &AdvanceParams<f64>,
             taken: u32,
         ) {
-            self.b.after_macro::<A>(start, end, t_now, params, taken);
+            self.b.after_block::<A>(start, end, t_now, params, taken);
             self.sample_substeps += taken;
             self.log.push(Step {
                 shadow: (self.view)(&self.b, end),
@@ -1851,7 +1909,7 @@ mod shadow_spec {
             log: Vec::new(),
             sample_substeps: 0,
         };
-        integrate_with_co::<Yoshida4, f64, _, _>(&ic, &k, &mut cadence, &mut rec);
+        crate::march_support::with_co_loop::<Yoshida4, f64, _, _>(&ic, &k, &mut cadence, &mut rec);
         assert_eq!(
             rec.log.len(),
             steps as usize,
@@ -1936,7 +1994,7 @@ mod shadow_spec {
     expected = "the shadow's CoM not removed",
     {
         let prm = params::<f64>(PROPOSED_DELTA_0, 0);
-        let (rec, ic) = record::<Absolute>(&burrau(), 50, prm, |_, x| offset(x, PROPOSED_DELTA_0));
+        let (rec, ic) = record::<Absolute>(&burrau(), 250, prm, |_, x| offset(x, PROPOSED_DELTA_0));
         check_own_com(&rec, &ic, PROPOSED_DELTA_0);
     }
 );
@@ -2348,26 +2406,29 @@ mod shadow_spec {
     }
 
     fn check_not_biased_low(orbit: &Orbit, read: Reader<f64>) {
-        // A renormalisation every landing: its boundaries are every `Δ_sync/dt` macro-steps.
-        let prm = params::<f64>(PROPOSED_DELTA_0, 1);
+        // A renormalisation every `EVERY` landings; the loop ends a run only at a landing, so the read before a
+        // boundary is one landing short of it, `k = Δ_sync/dt` macro-steps, inside the boundary's interval.
+        const EVERY: u32 = 4;
+        let prm = params::<f64>(PROPOSED_DELTA_0, EVERY);
         let k = super::macros_per_landing(1e-3);
         let (mut finalised_gap, mut plain_gap) = (0.0, 0.0);
-        for m in 2..=9u32 {
-            let (at_boundary, plain_boundary) = reads_at(orbit, m * k, prm, read);
+        for m in 2..=5u32 {
+            let at = m * EVERY * k;
+            let (at_boundary, plain_boundary) = reads_at(orbit, at, prm, read);
             // At a boundary the separation is δ₀: the finalised read is plain S/T.
             assert!(
                 (at_boundary - plain_boundary).abs() <= 1e-9 * plain_boundary.abs().max(1.0),
                 "{}: at the boundary {}, the read {at_boundary} is not S/T = {plain_boundary}",
                 orbit.name,
-                m * k
+                at
             );
-            let (before, plain_before) = reads_at(orbit, m * k - 1, prm, read);
+            let (before, plain_before) = reads_at(orbit, at - k, prm, read);
             finalised_gap += (before - at_boundary).abs();
             plain_gap += (plain_before - at_boundary).abs();
         }
         assert!(
         finalised_gap < plain_gap,
-        "{}: one step before the boundaries the read is {finalised_gap:e} from the boundaries' reads, plain S/T is \
+        "{}: one landing before the boundaries the read is {finalised_gap:e} from the boundaries' reads, plain S/T is \
          {plain_gap:e}: the partial interval is not finalised",
         orbit.name
     );
@@ -2706,7 +2767,7 @@ mod shadow_spec {
     #[test]
     fn forms_one_map() {
         check_forms(|ic, k, prm| {
-            integrate_ftle::<Yoshida4, f32>(ic, k, CollisionRadius::none(), prm, false)
+            crate::march_support::ftle::<Yoshida4, f32>(ic, k, CollisionRadius::none(), prm, false)
         });
     }
 
@@ -2742,19 +2803,18 @@ mod shadow_spec {
 ///
 /// Each test has a registered negative control naming the panic it expects.
 mod shadow_projection {
+
     use kernel::decode::Ic;
     use kernel::detect::collision::CollisionRadius;
     #[cfg(feature = "controls")]
     use kernel::driver::advance::{Advance, AdvanceParams};
-    use kernel::driver::benettin::{
-        integrate_ftle_with, offset, Absolute, Benettin, BenettinParams,
-    };
+    use kernel::driver::benettin::{offset, Absolute, Benettin, BenettinParams};
+    use kernel::driver::cadence::monitored;
     use kernel::driver::cadence::WrapperCadence;
+    use kernel::driver::march::march_detecting;
     #[cfg(feature = "controls")]
-    use kernel::driver::wrapper::CoMarch;
-    use kernel::driver::wrapper::{
-        integrate_detecting, integrate_with_co, monitored, WrapperUniforms,
-    };
+    use kernel::driver::march::CoMarch;
+    use kernel::driver::march::WrapperUniforms;
     use kernel::occupant::yoshida4::Yoshida4;
     use kernel::occupant::State;
     #[cfg(feature = "controls")]
@@ -2868,7 +2928,12 @@ mod shadow_projection {
     ) -> (SimStateFTLE, bool) {
         let mut cadence = WrapperCadence::with_radius(&ic.m, &ic.r, &ic.p, sample_radius);
         let mut shadow = Benettin::<f32, Absolute>::new(ic, shadow_radius, params);
-        let out = integrate_with_co::<Yoshida4, f32, _, _>(ic, &key(), &mut cadence, &mut shadow);
+        let out = crate::march_support::with_co_loop::<Yoshida4, f32, _, _>(
+            ic,
+            &key(),
+            &mut cadence,
+            &mut shadow,
+        );
         let out = monitored(out, &cadence);
         (shadow.write(out), shadow.cadence().detector().fired())
     }
@@ -2886,7 +2951,12 @@ mod shadow_projection {
     fn least_d2(ic: &Ic<f32>) -> (f32, f32) {
         let mut cadence = WrapperCadence::new(&ic.m, &ic.r, &ic.p);
         let mut shadow = Benettin::<f32, Absolute>::new(ic, CollisionRadius::none(), pair_params());
-        integrate_with_co::<Yoshida4, f32, _, _>(ic, &key(), &mut cadence, &mut shadow);
+        crate::march_support::with_co_loop::<Yoshida4, f32, _, _>(
+            ic,
+            &key(),
+            &mut cadence,
+            &mut shadow,
+        );
         (
             cadence.detector().latch().d2(),
             shadow.cadence().detector().latch().d2(),
@@ -2918,7 +2988,13 @@ mod shadow_projection {
             bits(&removed),
             "the run differs from the same run with the shadow's collision test removed"
         );
-        let base = integrate_detecting::<Yoshida4, f32>(&ic, &key(), radius);
+        let base = march_detecting::<Yoshida4, f32>(
+            &ic,
+            &kernel::driver::march::LoopUniforms::defaults(&key()),
+            radius,
+            false,
+            u32::MAX,
+        );
         assert_eq!(
             sample_bits(&s),
             base_bits(&base),
@@ -2949,7 +3025,7 @@ mod shadow_projection {
 
     #[cfg(feature = "controls")]
     impl CoMarch<f32> for StopsAtTerminal {
-        fn after_macro<A: Advance>(
+        fn after_block<A: Advance>(
             &mut self,
             start: &State<f32>,
             end: &State<f32>,
@@ -2958,7 +3034,7 @@ mod shadow_projection {
             taken: u32,
         ) {
             if !self.0.cadence().detector().fired() {
-                self.0.after_macro::<A>(start, end, t_now, params, taken);
+                self.0.after_block::<A>(start, end, t_now, params, taken);
             }
         }
 
@@ -2976,8 +3052,12 @@ mod shadow_projection {
         check_shadow_only_collision(|ic, sample_radius, shadow_radius, params| {
             let mut cadence = WrapperCadence::with_radius(&ic.m, &ic.r, &ic.p, sample_radius);
             let mut shadow = StopsAtTerminal(Benettin::new(ic, shadow_radius, params));
-            let out =
-                integrate_with_co::<Yoshida4, f32, _, _>(ic, &key(), &mut cadence, &mut shadow);
+            let out = crate::march_support::with_co_loop::<Yoshida4, f32, _, _>(
+                ic,
+                &key(),
+                &mut cadence,
+                &mut shadow,
+            );
             let out = monitored(out, &cadence);
             (shadow.0.write(out), shadow.0.cadence().detector().fired())
         })
@@ -3015,7 +3095,7 @@ mod shadow_projection {
                     delta_0: UNRESOLVED_DELTA_0,
                     n_renorm,
                 };
-                let (s, _) = integrate_ftle_with::<Yoshida4, f32, Absolute>(
+                let (s, _) = crate::march_support::ftle_with::<Yoshida4, f32, Absolute>(
                     &ic,
                     &key(),
                     small_radius(),
@@ -3028,7 +3108,13 @@ mod shadow_projection {
     }
 
     fn check_coincident_shadow(read: Reader) {
-        let base = integrate_detecting::<Yoshida4, f32>(&pair(), &key(), small_radius());
+        let base = march_detecting::<Yoshida4, f32>(
+            &pair(),
+            &kernel::driver::march::LoopUniforms::defaults(&key()),
+            small_radius(),
+            false,
+            u32::MAX,
+        );
         for (params, s) in coincident_runs() {
             let at = params.n_renorm;
             assert!(
@@ -3094,7 +3180,7 @@ mod shadow_projection {
             .into_iter()
             .map(|(delta_0, n_renorm)| {
                 let params = BenettinParams { delta_0, n_renorm };
-                let (s, _) = integrate_ftle_with::<Yoshida4, f32, Absolute>(
+                let (s, _) = crate::march_support::ftle_with::<Yoshida4, f32, Absolute>(
                     &ic,
                     &key(),
                     small_radius(),
@@ -3133,5 +3219,463 @@ mod shadow_projection {
         "an aggregate whose read takes the mark as valid must fail",
         expected = "the aggregate over ftle did not drop the failed-sum samples",
         check_aggregate_drops(without_clause)
+    );
+}
+
+mod ftle_loop {
+    //! The FTLE shadow as the one loop's co-march (`kernel::driver::benettin::march_ftle_with`), held to the pins of the
+    //! wrapper's shadow.
+    //!
+    //! **The criterion.** Under `none` at the defaults (`Δ_sync = 1/8`, `dt_step = 0.001`, `T ≤ 65.535`), with the stop
+    //! option off, the loop's blocks were the wrapper's macro-steps and its landings the wrapper's landing macro-steps, and
+    //! its co-march hook was called with the same start state, `N_sub`, substeps taken and landing state. The pins
+    //! (`fixtures/ftle_pins/wrapper_pins.txt`) are the wrapper's values at every case below; nothing re-blesses them. For every fixture, `none` stepper, precision and shadow form:
+    //! - `S`, `r_sh` and `p_sh` are the pins', bit for bit;
+    //! - the FTLE read (`ftle_read`) is the pins', bit for bit (a NaN read pinned as one word);
+    //! - the sample's own `r`, `p` and `t_end_step` are the pins';
+    //! - the renormalisations the shadow actually took (counted where its count of landings since the last one returns to
+    //!   0) are the pins', and equal `completed_renorms` of the stored `t_end_step`.
+    //!
+    //! Any differing bit fails.
+    //!
+    //! **The stop option on**: the loop tests escape at landings, so its march stops at the landing after the escape fires.
+    //! The stopped shadow is the live march's (stop off) ended at that landing, bit for bit: `S` freezes at the label.
+
+    use kernel::decode::Ic;
+    use kernel::detect::collision::CollisionRadius;
+    use kernel::driver::advance::{Advance, AdvanceParams};
+    use kernel::driver::benettin::{
+        completed_renorms, ftle_read, march_ftle_with, Absolute, Benettin, BenettinParams,
+        CancellationFree, Displacement, Plain, ShadowForm,
+    };
+    use kernel::driver::cadence::monitored;
+    use kernel::driver::cadence::WrapperCadence;
+    use kernel::driver::carried::Carried;
+    use kernel::driver::march::{march, LoopUniforms, Pair};
+    use kernel::driver::march::{CoMarch, WrapperReal, WrapperUniforms};
+    use kernel::occupant::kdk::Kdk;
+    use kernel::occupant::rk4::Rk4;
+    use kernel::occupant::yoshida4::Yoshida4;
+    use kernel::occupant::yoshida6::Yoshida6;
+    use kernel::occupant::{State, Stepper};
+    use kernel::payload::{landings, tm_t_end_step, SimStateFTLEOf, SYNC_QUANTUM};
+    use kernel::regularisation::NoRegularisation;
+    use validation::drift::{ic_at, sim_key, AsR};
+    use validation::measure::benettin::{
+        burrau, figure_eight, kepler_embedded, lagrange, Orbit, PROPOSED_DELTA_0, PROPOSED_N_RENORM,
+    };
+    use validation::negative_control;
+
+    const FILE: &str = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../fixtures/ftle_pins/wrapper_pins.txt"
+    );
+
+    /// A precision the cases run at.
+    trait P: WrapperReal + std::fmt::Debug {
+        const PRECISION: &'static str;
+        fn bits(self) -> u64;
+    }
+
+    impl P for f32 {
+        const PRECISION: &'static str = "f32";
+        fn bits(self) -> u64 {
+            u64::from(self.to_bits())
+        }
+    }
+
+    impl P for f64 {
+        const PRECISION: &'static str = "f64";
+        fn bits(self) -> u64 {
+            self.to_bits()
+        }
+    }
+
+    /// The fixtures: the calibration orbits and the figure-eight.
+    fn orbits() -> Vec<Orbit> {
+        vec![
+            kepler_embedded(),
+            burrau(),
+            lagrange("Lagrange", [1.0 / 3.0; 3], 30.0),
+            figure_eight(10.0),
+        ]
+    }
+
+    /// The horizons each fixture runs to, all at or under `T = 65.535`.
+    const HORIZONS: [f64; 2] = [1.0, 10.0];
+
+    /// The shadow's renormalisation intervals: the proposed one, and one that does not divide the landings evenly.
+    const N_RENORMS: [u32; 2] = [PROPOSED_N_RENORM, 3];
+
+    /// What a case left: the stored sample and the renormalisations the shadow took.
+    struct Out<R: WrapperReal> {
+        s: SimStateFTLEOf<R>,
+        renorms: u32,
+    }
+
+    /// A shadow beside the sample, counting the renormalisations it takes; `skew` adds to the `N_sub` it is replayed at,
+    /// the controls' broken shadow.
+    struct Counting<R, F: ShadowForm> {
+        inner: Benettin<R, F>,
+        renorms: u32,
+        skew: u32,
+    }
+
+    impl<R: WrapperReal, F: ShadowForm> CoMarch<R> for Counting<R, F> {
+        fn after_block<A: Advance>(
+            &mut self,
+            start: &State<R>,
+            end: &State<R>,
+            t_now: u32,
+            params: &AdvanceParams<R>,
+            taken: u32,
+        ) {
+            let params = AdvanceParams {
+                n_sub: params.n_sub + self.skew,
+                ..*params
+            };
+            let taken = taken + self.skew;
+            self.inner
+                .after_block::<A>(start, end, t_now, &params, taken);
+        }
+
+        fn on_landing(&mut self, end: &State<R>) {
+            self.inner.on_landing(end);
+            if self.inner.since() == 0 {
+                self.renorms += 1;
+            }
+        }
+    }
+
+    fn params<R: P>(n_renorm: u32) -> BenettinParams<R>
+    where
+        f64: AsR<R>,
+    {
+        BenettinParams {
+            delta_0: PROPOSED_DELTA_0.to_r(),
+            n_renorm,
+        }
+    }
+
+    /// The loop's march of the case, its shadow counted and replayed `skew` substeps off the sample's `N_sub`.
+    fn on_loop<S: Stepper, R: P, F: ShadowForm>(
+        ic: &Ic<R>,
+        u: &LoopUniforms<R>,
+        n_renorm: u32,
+        stop: bool,
+        skew: u32,
+    ) -> Out<R>
+    where
+        f64: AsR<R>,
+    {
+        let radius = CollisionRadius::none();
+        let cadence =
+            WrapperCadence::with_radius(&ic.m, &ic.r, &ic.p, radius).stopping_on_escape(stop);
+        let mut co = Counting {
+            inner: Benettin::<R, F>::new(ic, radius, params(n_renorm)),
+            renorms: 0,
+            skew,
+        };
+        let mut carried = Carried::unregistered();
+        let (out, cadence) = march::<NoRegularisation, S, R, _, _>(
+            ic,
+            u,
+            cadence,
+            &mut co,
+            &mut carried,
+            u.landings,
+            u32::MAX,
+        );
+        let s = co.inner.write(monitored(out, &cadence));
+        if skew == 0 {
+            let entry =
+                march_ftle_with::<S, R, F>(ic, u, radius, params(n_renorm), stop, u.landings).0;
+            assert_eq!(s, entry, "the counted loop march is not march_ftle_with's");
+        }
+        Out {
+            s,
+            renorms: co.renorms,
+        }
+    }
+
+    /// The words a case is held to: `S`, `r_sh`, `p_sh`, the read, the sample's `r`, `p`, `t_end_step`, the
+    /// renormalisations taken and `completed_renorms`.
+    fn words<R: P>(o: &Out<R>, w: &WrapperUniforms<R>, n_renorm: u32) -> Vec<u64>
+    where
+        f64: AsR<R>,
+    {
+        let s = &o.s;
+        let read = ftle_read(s, &params::<R>(n_renorm), w.dt_macro);
+        let n = tm_t_end_step(s.times);
+        let n_land = landings(
+            n,
+            SYNC_QUANTUM,
+            kernel::driver::substep::Quantise::quantise(w.dt_macro),
+        );
+        let mut v = vec![s.S.bits()];
+        for x in [s.r_sh, s.p_sh, s.r, s.p] {
+            for b in x {
+                v.extend(b.map(P::bits));
+            }
+        }
+        // A NaN read is pinned as one word, whatever its payload.
+        v.push(if read.is_nan() { u64::MAX } else { read.bits() });
+        v.extend([
+            u64::from(n),
+            u64::from(o.renorms),
+            u64::from(completed_renorms(n_land, n_renorm)),
+        ]);
+        v
+    }
+
+    /// One case's name.
+    fn name<R: P>(orbit: &str, stepper: &str, form: &str, t: f64, n_renorm: u32) -> String {
+        format!(
+            "{orbit}|{stepper}|{}|{form}|T={t}|n_renorm={n_renorm}",
+            R::PRECISION
+        )
+    }
+
+    /// Every case of one stepper, precision and form: its name and its words from the loop (replayed `skew` off).
+    fn cases_in<S: Stepper, R: P, F: ShadowForm>(
+        stepper: &str,
+        form: &str,
+        skew: u32,
+        out: &mut Vec<(String, Vec<u64>)>,
+    ) where
+        f64: AsR<R>,
+    {
+        for orbit in orbits() {
+            let ic = ic_at::<R>(&orbit.ic);
+            for t in HORIZONS {
+                let w = sim_key::<R>(t);
+                let u = LoopUniforms::defaults(&w);
+                for n_renorm in N_RENORMS {
+                    let looped = on_loop::<S, R, F>(&ic, &u, n_renorm, false, skew);
+                    out.push((
+                        name::<R>(orbit.name, stepper, form, t, n_renorm),
+                        words(&looped, &w, n_renorm),
+                    ));
+                }
+            }
+        }
+    }
+
+    fn cases_at<R: P>(skew: u32, out: &mut Vec<(String, Vec<u64>)>)
+    where
+        f64: AsR<R>,
+    {
+        macro_rules! each_form {
+            ($s:ty, $name:literal) => {
+                cases_in::<$s, R, Absolute>($name, "absolute", skew, out);
+                cases_in::<$s, R, Displacement<Plain>>($name, "a1", skew, out);
+                cases_in::<$s, R, Displacement<CancellationFree>>($name, "a2", skew, out);
+            };
+        }
+        each_form!(Kdk, "kdk");
+        each_form!(Yoshida4, "yoshida4");
+        each_form!(Yoshida6, "yoshida6");
+        each_form!(Rk4, "rk4");
+    }
+
+    fn all_cases(skew: u32) -> Vec<(String, Vec<u64>)> {
+        let mut out = Vec::new();
+        cases_at::<f32>(skew, &mut out);
+        cases_at::<f64>(skew, &mut out);
+        out
+    }
+
+    fn line(name: &str, words: &[u64]) -> String {
+        let w: Vec<String> = words.iter().map(|x| format!("{x:016x}")).collect();
+        format!("{name} {}", w.join(" "))
+    }
+
+    fn check(skew: u32) {
+        let cases = all_cases(skew);
+        let pins = std::fs::read_to_string(FILE).expect("the pin file");
+        let pinned: Vec<&str> = pins.lines().collect();
+        assert_eq!(
+            pinned.len(),
+            cases.len(),
+            "the pin file holds another set of cases"
+        );
+        let mut bad = Vec::new();
+        let mut renormalised = 0;
+        for ((n, ours), want) in cases.iter().zip(&pinned) {
+            if line(n, ours) != *want {
+                bad.push(format!("  loop: {}\n  want: {want}", line(n, ours)));
+            }
+            let k = ours.len();
+            assert_eq!(
+                ours[k - 2],
+                ours[k - 1],
+                "{n}: renormalisations taken against completed_renorms"
+            );
+            renormalised += usize::from(ours[k - 2] > 0);
+        }
+        // Every case renormalised at least once, so the shadow's sum is read, not only its start.
+        assert_eq!(renormalised, cases.len(), "a case took no renormalisation");
+        println!("{} cases, {} differing", cases.len(), bad.len());
+        assert!(
+            bad.is_empty(),
+            "the loop's shadow differs from the pins in {} of {} cases:\n{}",
+            bad.len(),
+            cases.len(),
+            bad.join("\n")
+        );
+    }
+
+    #[test]
+    fn ftle_loop_pins() {
+        check(0);
+    }
+
+    negative_control!(
+        ftle_loop_pins,
+        "The shadow replayed at one more substep than the sample's N_sub misses the pins.",
+        expected = "the loop's shadow differs from the pins",
+        check(1)
+    );
+
+    /// Three equal bodies on an equilateral triangle of circumradius 1, each moving straight out at `speed`: an escape.
+    fn spreading(speed: f64) -> Ic<f64> {
+        let dirs = [0.0f64, 2.0, 4.0].map(|k| {
+            let a = k * std::f64::consts::FRAC_PI_3;
+            [a.cos(), a.sin()]
+        });
+        let m = 1.0 / 3.0;
+        Ic {
+            m: [m; 3],
+            r: dirs,
+            p: dirs.map(|[x, y]| [m * speed * x, m * speed * y]),
+        }
+    }
+
+    /// The stop option on, on fixtures that escape before `T`: the loop stops at the landing after the escape fires. The
+    /// stopped shadow is the live march's (stop off) ended `early` landings before that landing, bit for bit; returns each
+    /// case and the tick it stopped at.
+    fn stop_cases(early: u32) -> Vec<(String, u32)> {
+        let t = 4.0;
+        let mut out = Vec::new();
+        for speed in [3.0, 10.0] {
+            let ic = spreading(speed);
+            let w = sim_key::<f64>(t);
+            let u = LoopUniforms::defaults(&w);
+            let stopped = on_loop::<Yoshida4, f64, Absolute>(&ic, &u, 1, true, 0);
+            let n = tm_t_end_step(stopped.s.times);
+            if n >= w.horizon_steps {
+                continue;
+            }
+            let k = n / 125;
+            let live = LoopUniforms {
+                landings: k - early,
+                ..u
+            };
+            let through = on_loop::<Yoshida4, f64, Absolute>(&ic, &live, 1, false, 0);
+            assert_eq!(
+                (
+                    stopped.s.S.to_bits(),
+                    stopped.s.r_sh,
+                    stopped.s.p_sh,
+                    stopped.renorms
+                ),
+                (
+                    through.s.S.to_bits(),
+                    through.s.r_sh,
+                    through.s.p_sh,
+                    through.renorms
+                ),
+                "speed {speed}: the stopped shadow is not the live march's ended at its landing"
+            );
+            out.push((format!("speed {speed}"), n));
+        }
+        out
+    }
+
+    #[test]
+    fn stop_on_escape_is_the_landing() {
+        let cases = stop_cases(0);
+        for (n, tick) in &cases {
+            println!("{n}: stopped at tick {tick}");
+            // A stop under `none` is at a landing.
+            assert_eq!(tick % 125, 0, "{n}: stopped off a landing");
+        }
+        assert!(
+            !cases.is_empty(),
+            "no fixture escaped before T, so nothing was measured"
+        );
+    }
+
+    negative_control!(
+        stop_on_escape_is_the_landing,
+        "The live march ended one landing short of the stop is not the stopped shadow.",
+        expected = "the stopped shadow is not the live march's",
+        drop(stop_cases(1))
+    );
+
+    /// A regularised pair has no joint shadow march: its FTLE entry stores the failed shadow, so the read is NaN, and the
+    /// sample is the march without a shadow.
+    fn regularised_reads_invalid(force: bool) {
+        type Hg = kernel::stage::survey::SurveyOccupant;
+        let orbit = burrau();
+        let ic = ic_at::<f64>(&orbit.ic);
+        let w = sim_key::<f64>(10.0);
+        let u = LoopUniforms::defaults(&w);
+        let p = params::<f64>(1);
+        let (s, _) = march_ftle_with::<Hg, f64, Absolute>(
+            &ic,
+            &u,
+            CollisionRadius::none(),
+            p,
+            false,
+            u.landings,
+        );
+        let s = if force {
+            // The shadow handed to the regulariser anyway: renormalised at landings, never stepped.
+            let cadence = WrapperCadence::with_radius(&ic.m, &ic.r, &ic.p, CollisionRadius::none());
+            let mut shadow = Benettin::<f64, Absolute>::new(&ic, CollisionRadius::none(), p);
+            let mut carried = Carried::unregistered();
+            let (out, cadence) = march::<<Hg as Pair>::Reg, <Hg as Pair>::Step, f64, _, _>(
+                &ic,
+                &u,
+                cadence,
+                &mut shadow,
+                &mut carried,
+                u.landings,
+                u32::MAX,
+            );
+            shadow.write(monitored(out, &cadence))
+        } else {
+            s
+        };
+        let read = ftle_read(&s, &p, w.dt_macro);
+        assert!(
+            read.is_nan(),
+            "a regularised pair's FTLE read {read}, not NaN"
+        );
+        let plain = kernel::driver::march::march_detecting::<Hg, f64>(
+            &ic,
+            &u,
+            CollisionRadius::none(),
+            false,
+            u.landings,
+        );
+        assert_eq!(
+            (s.r, s.p, s.times),
+            (plain.r, plain.p, plain.times),
+            "the sample moved with the shadow"
+        );
+    }
+
+    #[test]
+    fn regularised_pair_reads_no_ftle() {
+        regularised_reads_invalid(false);
+    }
+
+    negative_control!(
+        regularised_pair_reads_no_ftle,
+        "A shadow handed to a regularised pair anyway is renormalised, never stepped, and reads a valid FTLE.",
+        expected = "a regularised pair's FTLE read",
+        regularised_reads_invalid(true)
     );
 }

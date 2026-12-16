@@ -26,10 +26,11 @@
 use kernel::canon::canonicalise;
 use kernel::decode::Ic;
 use kernel::driver::advance::Lent;
+use kernel::driver::cadence::monitored;
 use kernel::driver::cadence::WrapperCadence;
 use kernel::driver::march::{march_with, LoopUniforms, Pair};
+use kernel::driver::march::{WrapperReal, WrapperUniforms};
 use kernel::driver::nsub_table::{thresholds, NsubConfig};
-use kernel::driver::wrapper::{monitored, WrapperReal, WrapperUniforms};
 use kernel::occupant::euler::Euler;
 use kernel::occupant::kdk::Kdk;
 use kernel::occupant::rk4::Rk4;
@@ -39,6 +40,7 @@ use kernel::occupant::{CapabilityProfile, Stepper};
 use kernel::payload::{
     pb_dE_max, pb_dLz_max, sd_saturated, sd_state, tm_t_end_step, SimStateBaseOf,
 };
+use kernel::regularisation::NoRegularisation;
 
 /// The figure-eight's published `x₁` in `G = 1`, `mᵢ = 1` (Chenciner & Montgomery 2000; Simó's digits), read from
 /// `ledger::fixtures`, where `engine`'s trajectory fixture reads it too (chart_composition § 18.7; R-919);
@@ -156,6 +158,18 @@ where
         horizon_steps: (t / dt).ceil() as u32,
         n_max: config.n_max,
         thresholds: thresholds(&config).expect("the default sim key generates"),
+    }
+}
+
+/// The loop's values for the pair `P` on the sim key `w`: under `none` the key's own macro-steps, a landing every
+/// `dt_macro` to `horizon_steps` ([`LoopUniforms::macro_steps`]), so a count of landings is a count of macro-steps; under a
+/// regulariser the loop's own `Δ_sync` ([`LoopUniforms::defaults`]), which its step control is set for.
+pub fn grid<P: Pair, R: WrapperReal>(w: &WrapperUniforms<R>) -> LoopUniforms<R> {
+    // By name, not `TypeId`: that would need `P::Reg: 'static` on every generic caller.
+    if std::any::type_name::<P::Reg>() == std::any::type_name::<NoRegularisation>() {
+        LoopUniforms::macro_steps(w)
+    } else {
+        LoopUniforms::defaults(w)
     }
 }
 

@@ -1,5 +1,5 @@
-//! The live shape readout in the march (`kernel::driver::shape`, `kernel::driver::closure`, the wrapper's
-//! `integrate` and `integrate_resumed_with`; dd_integrator §3.7; payload §1, §2):
+//! The live shape readout in the march (`kernel::driver::shape`, `kernel::driver::closure`, the loop's
+//! `march` and `march_from`; dd_integrator §3.7; payload §1, §2):
 //! - `theta_ref_code`: every code round-trips, `encode(decode(c)) = c`, and decodes into `(−π, π)`; the
 //!   encode's error on the circle is at most `π/65535 + 4·ulp_Real(2π)` on a million random longitudes and on the edge
 //!   cases (±π, ±0, the cut, the rounding edges), with the encode written in either order; it never yields 0xFFFF.
@@ -40,6 +40,10 @@
 //! runs the same check on a faulty one. `r_pole` and `δ_dep` are the register's, read through the kernel's generated
 //! constants (`r_pole`, `delta_dep`), never literals here. The figure-eight's period is `ledger::fixtures`'.
 
+use kernel::detect::collision::CollisionRadius;
+use kernel::driver::advance::Lent;
+use kernel::driver::march::march_detecting;
+use kernel::driver::march::march_with;
 use std::cell::Cell;
 use std::f64::consts::{PI, TAU};
 
@@ -47,14 +51,12 @@ use kernel::decode::Ic;
 use kernel::driver::advance::Cadence;
 use kernel::driver::cadence::WrapperCadence;
 use kernel::driver::closure::Closure;
+use kernel::driver::march::{WrapperReal, WrapperUniforms};
 use kernel::driver::shape::{
     decode, delta_dep, encode, r_pole, theta_hold, Readout, ReadoutReal, NO_REFERENCE,
 };
 use kernel::driver::substep::{d2_quantised, NsubThresholds, Quantise};
 use kernel::driver::welford::chord2;
-use kernel::driver::wrapper::{
-    integrate, integrate_resumed_with, integrate_with, WrapperReal, WrapperUniforms,
-};
 use kernel::generated::nsub_thresholds::NSUB_TABLE_ROWS;
 use kernel::occupant::kdk::Kdk;
 use kernel::occupant::{Geom, State};
@@ -322,7 +324,13 @@ fn passage<R: Prec>() -> Ic<R> {
         p: pivot.p.map(|v| v.map(|x| -x)),
         ..pivot
     };
-    let s = integrate::<Kdk, R>(&back, &uniforms(PASSAGE_DT, PASSAGE_BACK));
+    let s = march_detecting::<Kdk, R>(
+        &back,
+        &crate::march_support::grid::<Kdk, _>(&uniforms(PASSAGE_DT, PASSAGE_BACK)),
+        CollisionRadius::none(),
+        false,
+        u32::MAX,
+    );
     Ic {
         m: pivot.m,
         r: s.r,
@@ -334,7 +342,15 @@ fn passage<R: Prec>() -> Ic<R> {
 /// the march reaches identically on the way to a longer one.
 fn prefixes<R: Prec>(ic: &Ic<R>, dt: f64, steps: u32) -> Vec<SimStateBaseOf<R>> {
     (0..=steps)
-        .map(|k| integrate::<Kdk, R>(ic, &uniforms(dt, k)))
+        .map(|k| {
+            march_detecting::<Kdk, R>(
+                ic,
+                &crate::march_support::grid::<Kdk, _>(&uniforms(dt, k)),
+                CollisionRadius::none(),
+                false,
+                u32::MAX,
+            )
+        })
         .collect()
 }
 
@@ -500,7 +516,7 @@ fn resume_one<R: Prec>(
     horizon: u32,
 ) -> SimStateBaseOf<R> {
     let mut cadence = WrapperCadence::new(&ic.m, &s.r, &s.p);
-    integrate_resumed_with::<Kdk, R, _>(ic, &uniforms(dt, horizon), &mut cadence, s, 1)
+    crate::march_support::resumed_with::<Kdk, R, _>(ic, &uniforms(dt, horizon), &mut cadence, s, 1)
 }
 
 /// The inside test is recomputed from the stored positions: from each stored state inside the disc, the IC inside's
@@ -680,11 +696,17 @@ negative_control!(
 type Split<R> = fn(&Ic<R>, u32, &[u32]) -> SimStateBaseOf<R>;
 
 fn kernel_split<R: Prec>(ic: &Ic<R>, horizon: u32, splits: &[u32]) -> SimStateBaseOf<R> {
-    let mut s = integrate::<Kdk, R>(ic, &uniforms(PASSAGE_DT, 0));
+    let mut s = march_detecting::<Kdk, R>(
+        ic,
+        &crate::march_support::grid::<Kdk, _>(&uniforms(PASSAGE_DT, 0)),
+        CollisionRadius::none(),
+        false,
+        u32::MAX,
+    );
     let mut at = 0;
     for &end in splits.iter().chain([horizon].iter()) {
         let mut cadence = WrapperCadence::new(&ic.m, &s.r, &s.p);
-        s = integrate_resumed_with::<Kdk, R, _>(
+        s = crate::march_support::resumed_with::<Kdk, R, _>(
             ic,
             &uniforms(PASSAGE_DT, horizon),
             &mut cadence,
@@ -780,10 +802,22 @@ fn check_split<R: Prec>(split: Split<R>) -> usize {
 /// it, is `bounded` at the horizon; from the horizon nothing marches.
 fn check_resume_bounds<R: Prec>() {
     let ic = passage::<R>();
-    let start = integrate::<Kdk, R>(&ic, &uniforms(PASSAGE_DT, 0));
+    let start = march_detecting::<Kdk, R>(
+        &ic,
+        &crate::march_support::grid::<Kdk, _>(&uniforms(PASSAGE_DT, 0)),
+        CollisionRadius::none(),
+        false,
+        u32::MAX,
+    );
     let resume = |s: &SimStateBaseOf<R>, steps: u32| {
         let mut cadence = WrapperCadence::new(&ic.m, &s.r, &s.p);
-        integrate_resumed_with::<Kdk, R, _>(&ic, &uniforms(PASSAGE_DT, 20), &mut cadence, s, steps)
+        crate::march_support::resumed_with::<Kdk, R, _>(
+            &ic,
+            &uniforms(PASSAGE_DT, 20),
+            &mut cadence,
+            s,
+            steps,
+        )
     };
     let short = resume(&start, 19);
     assert_eq!(
@@ -805,7 +839,13 @@ fn check_resume_bounds<R: Prec>() {
         20,
         "a march resumed at its horizon marched"
     );
-    let fresh = integrate::<Kdk, R>(&ic, &uniforms(PASSAGE_DT, 20));
+    let fresh = march_detecting::<Kdk, R>(
+        &ic,
+        &crate::march_support::grid::<Kdk, _>(&uniforms(PASSAGE_DT, 20)),
+        CollisionRadius::none(),
+        false,
+        u32::MAX,
+    );
     assert_eq!(
         bits(again.theta),
         bits(fresh.theta),
@@ -842,14 +882,26 @@ fn unsaturated<R: Prec>(dt_macro: f64, horizon_steps: u32) -> WrapperUniforms<R>
 /// a resumed march whose own macro-steps never saturate, and one whose bit is clear stays clear.
 fn check_resume_saturated<R: Prec>() {
     let ic = pivot::<R>();
-    let start = integrate::<Kdk, R>(&ic, &unsaturated(PASSAGE_DT, 5));
+    let start = march_detecting::<Kdk, R>(
+        &ic,
+        &crate::march_support::grid::<Kdk, _>(&unsaturated(PASSAGE_DT, 5)),
+        CollisionRadius::none(),
+        false,
+        u32::MAX,
+    );
     assert!(
         !sd_saturated(start.packed_a),
         "a march at N_max 2 with every threshold 0 saturated"
     );
     let resume = |s: &SimStateBaseOf<R>| {
         let mut cadence = WrapperCadence::new(&ic.m, &s.r, &s.p);
-        integrate_resumed_with::<Kdk, R, _>(&ic, &unsaturated(PASSAGE_DT, 10), &mut cadence, s, 5)
+        crate::march_support::resumed_with::<Kdk, R, _>(
+            &ic,
+            &unsaturated(PASSAGE_DT, 10),
+            &mut cadence,
+            s,
+            5,
+        )
     };
     assert!(
         !sd_saturated(resume(&start).packed_a),
@@ -915,7 +967,12 @@ fn check_loop_bound<R: Prec>(slack: u32) {
     let ic = pivot::<R>();
     let fresh = |horizon: u32| {
         let mut c = Bounded::new(horizon.saturating_sub(slack));
-        let s = integrate_with::<Kdk, R, _>(&ic, &uniforms(PASSAGE_DT, horizon), &mut c);
+        let s = march_with::<Kdk, R, _>(
+            &ic,
+            &crate::march_support::grid::<Kdk, _>(&uniforms(PASSAGE_DT, horizon)),
+            Lent(&mut c),
+        )
+        .0;
         assert_eq!(
             c.begun.get(),
             horizon,
@@ -932,7 +989,7 @@ fn check_loop_bound<R: Prec>(slack: u32) {
     );
     let resume = |from: &SimStateBaseOf<R>, steps: u32| {
         let mut c = Bounded::new(steps.saturating_sub(slack));
-        let s = integrate_resumed_with::<Kdk, R, _>(
+        let s = crate::march_support::resumed_with::<Kdk, R, _>(
             &ic,
             &uniforms(PASSAGE_DT, 20),
             &mut c,
@@ -1183,7 +1240,13 @@ fn check_departure<R: Prec>(
 }
 
 fn kernel_eight<R: Prec>(ic: &Ic<R>, horizon: u32) -> SimStateBaseOf<R> {
-    integrate::<Kdk, R>(ic, &uniforms(EIGHT_DT, horizon))
+    march_detecting::<Kdk, R>(
+        ic,
+        &crate::march_support::grid::<Kdk, _>(&uniforms(EIGHT_DT, horizon)),
+        CollisionRadius::none(),
+        false,
+        u32::MAX,
+    )
 }
 
 /// `closure_min`'s bound: one step's arc on the shape sphere, the curve closing at `P/2` after one turn of `2π` of
@@ -1379,11 +1442,17 @@ fn eight_split_with<R: Prec>(
     splits: &[u32],
     between: fn(&mut SimStateBaseOf<R>),
 ) -> SimStateBaseOf<R> {
-    let mut s = integrate::<Kdk, R>(ic, &uniforms(EIGHT_DT, 0));
+    let mut s = march_detecting::<Kdk, R>(
+        ic,
+        &crate::march_support::grid::<Kdk, _>(&uniforms(EIGHT_DT, 0)),
+        CollisionRadius::none(),
+        false,
+        u32::MAX,
+    );
     let mut at = 0;
     for &end in splits.iter().chain([horizon].iter()) {
         let mut cadence = WrapperCadence::new(&ic.m, &s.r, &s.p);
-        s = integrate_resumed_with::<Kdk, R, _>(
+        s = crate::march_support::resumed_with::<Kdk, R, _>(
             ic,
             &uniforms(EIGHT_DT, horizon),
             &mut cadence,
@@ -1398,7 +1467,7 @@ fn eight_split_with<R: Prec>(
     s
 }
 
-/// The figure-eight resumed from what it stored: `integrate_resumed_with` reloads the closure registers and the departed
+/// The figure-eight resumed from what it stored: `march_from` reloads the closure registers and the departed
 /// bit from the stored state, as a march split into dispatches does.
 fn eight_split<R: Prec>(ic: &Ic<R>, horizon: u32, splits: &[u32]) -> SimStateBaseOf<R> {
     eight_split_with(ic, horizon, splits, |_| {})
@@ -1614,7 +1683,13 @@ struct Sample<R> {
 
 /// The run of `ic` sampled after every step `0 … steps`, each step a resumed call of one step.
 fn sampled<R: Prec>(ic: &Ic<R>, dt: f64, steps: u32) -> Vec<Sample<R>> {
-    let mut s = integrate::<Kdk, R>(ic, &uniforms(dt, 0));
+    let mut s = march_detecting::<Kdk, R>(
+        ic,
+        &crate::march_support::grid::<Kdk, _>(&uniforms(dt, 0)),
+        CollisionRadius::none(),
+        false,
+        u32::MAX,
+    );
     let mut out = Vec::with_capacity(steps as usize + 1);
     for _ in 0..=steps {
         out.push(Sample {
@@ -1623,7 +1698,13 @@ fn sampled<R: Prec>(ic: &Ic<R>, dt: f64, steps: u32) -> Vec<Sample<R>> {
             lz: lz(&s.r, &s.p),
         });
         let mut cadence = WrapperCadence::new(&ic.m, &s.r, &s.p);
-        s = integrate_resumed_with::<Kdk, R, _>(ic, &uniforms(dt, steps), &mut cadence, &s, 1);
+        s = crate::march_support::resumed_with::<Kdk, R, _>(
+            ic,
+            &uniforms(dt, steps),
+            &mut cadence,
+            &s,
+            1,
+        );
     }
     out
 }
@@ -1862,7 +1943,13 @@ negative_control!(
 fn theta_hold_readout_fresh() {
     let ic = passage::<f64>();
     let r = Readout::fresh(ic.r, ic.m);
-    let s = integrate::<Kdk, f64>(&ic, &uniforms(PASSAGE_DT, 0));
+    let s = march_detecting::<Kdk, f64>(
+        &ic,
+        &crate::march_support::grid::<Kdk, _>(&uniforms(PASSAGE_DT, 0)),
+        CollisionRadius::none(),
+        false,
+        u32::MAX,
+    );
     let stored = r.store(SimStateBaseOf::default());
     assert_eq!(
         (
@@ -1894,7 +1981,13 @@ negative_control!(
         let ic = passage::<f64>();
         let mut r = Readout::fresh(ic.r, ic.m);
         r.code = 0;
-        let s = integrate::<Kdk, f64>(&ic, &uniforms(PASSAGE_DT, 0));
+        let s = march_detecting::<Kdk, f64>(
+            &ic,
+            &crate::march_support::grid::<Kdk, _>(&uniforms(PASSAGE_DT, 0)),
+            CollisionRadius::none(),
+            false,
+            u32::MAX,
+        );
         let stored = r.store(SimStateBaseOf::default());
         assert_eq!(
             (
@@ -1957,19 +2050,20 @@ negative_control!(
 mod shape_point_registers {
     #![allow(non_snake_case)]
 
+    use kernel::detect::collision::CollisionRadius;
+
+    use kernel::driver::march::march_detecting;
     use std::f64::consts::{PI, TAU};
 
     use kernel::decode::Ic;
     use kernel::driver::cadence::WrapperCadence;
     use kernel::driver::closure::Closure;
+    use kernel::driver::march::{WrapperReal, WrapperUniforms};
     use kernel::driver::shape::{
         decode, delta_dep, encode, r_pole, theta_hold, Readout, ReadoutReal, NO_REFERENCE,
     };
     use kernel::driver::substep::NsubThresholds;
     use kernel::driver::welford::chord2;
-    use kernel::driver::wrapper::{
-        integrate, integrate_resumed_with, WrapperReal, WrapperUniforms,
-    };
     use kernel::generated::constants::{THETA_REF_NONE, THETA_REF_STEPS};
     use kernel::generated::nsub_thresholds::NSUB_TABLE_ROWS;
     use kernel::occupant::kdk::Kdk;
@@ -2050,12 +2144,24 @@ mod shape_point_registers {
     ) -> SimStateBaseOf<R> {
         let s = stored(*s);
         let mut cadence = WrapperCadence::new(&ic.m, &s.r, &s.p);
-        integrate_resumed_with::<Kdk, R, _>(ic, &uniforms(dt, horizon), &mut cadence, &s, steps)
+        crate::march_support::resumed_with::<Kdk, R, _>(
+            ic,
+            &uniforms(dt, horizon),
+            &mut cadence,
+            &s,
+            steps,
+        )
     }
 
     /// The stored `SimState` after every macro-step `0 … steps` of `ic`, each a resumed call of one step.
     fn path<R: Prec>(ic: &Ic<R>, dt: f64, steps: u32) -> Vec<SimStateBaseOf<R>> {
-        let mut s = integrate::<Kdk, R>(ic, &uniforms(dt, 0));
+        let mut s = march_detecting::<Kdk, R>(
+            ic,
+            &crate::march_support::grid::<Kdk, _>(&uniforms(dt, 0)),
+            CollisionRadius::none(),
+            false,
+            u32::MAX,
+        );
         let mut out = vec![s];
         for k in 1..=steps {
             s = resume(ic, dt, steps, &s, 1);
@@ -3221,9 +3327,21 @@ mod shape_point_registers {
 
     fn kernel_split<R: Prec>(ic: &Ic<R>, horizon: u32, splits: &[u32]) -> Vec<SimStateBaseOf<R>> {
         if splits.is_empty() {
-            return vec![integrate::<Kdk, R>(ic, &uniforms(PASS_DT, horizon))];
+            return vec![march_detecting::<Kdk, R>(
+                ic,
+                &crate::march_support::grid::<Kdk, _>(&uniforms(PASS_DT, horizon)),
+                CollisionRadius::none(),
+                false,
+                u32::MAX,
+            )];
         }
-        let mut s = integrate::<Kdk, R>(ic, &uniforms(PASS_DT, 0));
+        let mut s = march_detecting::<Kdk, R>(
+            ic,
+            &crate::march_support::grid::<Kdk, _>(&uniforms(PASS_DT, 0)),
+            CollisionRadius::none(),
+            false,
+            u32::MAX,
+        );
         let mut at = 0;
         let mut out = Vec::new();
         for &end in splits.iter().chain(std::iter::once(&horizon)) {
@@ -3499,7 +3617,13 @@ mod shape_point_registers {
         let ic = if phase == 0 {
             ic0
         } else {
-            let s = integrate::<Kdk, R>(&ic0, &uniforms(EIGHT_DT, phase));
+            let s = march_detecting::<Kdk, R>(
+                &ic0,
+                &crate::march_support::grid::<Kdk, _>(&uniforms(EIGHT_DT, phase)),
+                CollisionRadius::none(),
+                false,
+                u32::MAX,
+            );
             Ic {
                 r: s.r,
                 p: s.p,
@@ -3508,7 +3632,13 @@ mod shape_point_registers {
         };
         let horizon = (periods * t / EIGHT_DT).ceil() as u32;
         let states = path(&ic, EIGHT_DT, horizon);
-        let final_ = integrate::<Kdk, R>(&ic, &uniforms(EIGHT_DT, horizon));
+        let final_ = march_detecting::<Kdk, R>(
+            &ic,
+            &crate::march_support::grid::<Kdk, _>(&uniforms(EIGHT_DT, horizon)),
+            CollisionRadius::none(),
+            false,
+            u32::MAX,
+        );
         let off = check_registers(&ic, &states, &final_);
         let step = final_.closure_step;
         let min = wide(final_.closure_min);

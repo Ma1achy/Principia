@@ -2131,7 +2131,7 @@ mod detection_and_tie {
 }
 
 /// The branch-cut detector's wiring, the detector on a real march, written from the requirements and
-/// contract §1, not from the implementation. Path A does not apply: these ICs enter the wrapper directly, as
+/// contract §1, not from the implementation. Path A does not apply: these ICs enter the loop directly, as
 /// physical `(m, r, p)`.
 /// - `rotations_inside_a_macro_step`: a close pair turning several times per macro-step, so several
 ///   crossings fall inside one macro-step of a real march. Hand-worked from §1, with `u` the pair's separation and the
@@ -2141,7 +2141,7 @@ mod detection_and_tie {
 /// - `word_leaves_the_run_alone`: every occupant, at the sample's own index, against
 ///   an unwired run: the state and every descriptor bit but `last_symbol` unchanged, the neighbours untouched, and the
 ///   word the one a literal reading of §1, in plain float arithmetic here, gives over the same substeps.
-/// - The word's truncation through the wrapper (`march_truncates`): past 76 letters the word holds the
+/// - The word's truncation through the loop (`march_truncates`): past 76 letters the word holds the
 ///   truncation sentinel and its retained prefix.
 /// - The published-class cross-check on the kernel's own substeps (`march_reads_the_published_class`): the ten
 ///   orbits of Table I at the finer step the word-calculus test's note records as reading all ten. That word-calculus
@@ -2149,12 +2149,18 @@ mod detection_and_tie {
 ///
 /// Each check takes the march as a function, so its negative control runs the same check on a faulty one.
 mod detector_march {
+    use kernel::detect::collision::CollisionRadius;
+    use kernel::driver::advance::Lent;
+    use kernel::driver::march::Pair;
+
     use kernel::decode::Ic;
-    use kernel::driver::advance::{Advance, Cadence};
+    use kernel::driver::advance::Cadence;
     use kernel::driver::cadence::WrapperCadence;
+    use kernel::driver::march::march_detecting;
+    use kernel::driver::march::march_with;
+    use kernel::driver::march::WrapperReal;
+    use kernel::driver::march::WrapperUniforms;
     use kernel::driver::nsub_table::{thresholds, NsubConfig};
-    use kernel::driver::wrapper::WrapperReal;
-    use kernel::driver::wrapper::{integrate, integrate_with, integrate_word, WrapperUniforms};
     use kernel::generated::links::LinkReal;
     use kernel::occupant::euler::Euler;
     use kernel::occupant::kdk::Kdk;
@@ -2228,12 +2234,12 @@ mod detector_march {
         }
     }
 
-    /// A wrapper run with its word: `integrate_word`, or a control's faulty one.
+    /// A loop run with its word: `march_word`, or a control's faulty one.
     type RotationMarch<R> = fn(&Ic<R>, &WrapperUniforms<R>, &mut [FreeGroupWord]) -> u32;
 
     fn wired<R: Q>(ic: &Ic<R>, u: &WrapperUniforms<R>, words: &mut [FreeGroupWord]) -> u32 {
         let mut cadence = WrapperCadence::new(&ic.m, &ic.r, &ic.p);
-        integrate_word::<Rk4, R, _, _>(ic, u, &mut cadence, 0, words).total_substeps
+        crate::march_support::word::<Rk4, R, _, _>(ic, u, &mut cadence, 0, words).total_substeps
     }
 
     /// The cases of the rotation: pair, far body's place, sense, the letter §1 gives, and the fraction of a period to the
@@ -2280,7 +2286,7 @@ mod detector_march {
         check_rotations::<f32>(wired::<f32>);
     }
 
-    /// Records the positions of each substep the wrapper hands it.
+    /// Records the positions of each substep the loop hands it.
     #[derive(Default)]
     struct Recording {
         r: Vec<[[f64; 2]; 3]>,
@@ -2355,7 +2361,7 @@ mod detector_march {
         )
     }
 
-    /// The word's run, at index `SLOT` of a buffer of five: `integrate_word`, or a control's faulty one.
+    /// The word's run, at index `SLOT` of a buffer of five: `march_word`, or a control's faulty one.
     type SlotMarch = fn(
         &Ic<f64>,
         &WrapperUniforms<f64>,
@@ -2364,20 +2370,26 @@ mod detector_march {
 
     const SLOT: usize = 2;
 
-    fn at_slot<O: Advance>(
+    fn at_slot<O: Pair>(
         ic: &Ic<f64>,
         u: &WrapperUniforms<f64>,
         words: &mut [FreeGroupWord],
     ) -> kernel::payload::SimStateBaseOf<f64> {
         let mut cadence = WrapperCadence::new(&ic.m, &ic.r, &ic.p);
-        integrate_word::<O, f64, _, _>(ic, u, &mut cadence, SLOT, words)
+        crate::march_support::word::<O, f64, _, _>(ic, u, &mut cadence, SLOT, words)
     }
 
-    fn check_leaves_alone<O: Advance>(march: SlotMarch) {
+    fn check_leaves_alone<O: Pair>(march: SlotMarch) {
         let (ic, t) = butterfly();
         let dt = 1e-3;
         let u = uniforms(dt, (t / dt).ceil() as u32);
-        let plain = integrate::<O, f64>(&ic, &u);
+        let plain = march_detecting::<O, f64>(
+            &ic,
+            &crate::march_support::grid::<O, _>(&u),
+            CollisionRadius::none(),
+            false,
+            u32::MAX,
+        );
         let mut words = [FreeGroupWord::default(); 5];
         let out = march(&ic, &u, &mut words);
         assert_eq!(out.r, plain.r, "the word changed the positions");
@@ -2406,7 +2418,11 @@ mod detector_march {
         }
 
         let mut recording = Recording::default();
-        integrate_with::<O, f64, _>(&ic, &u, &mut recording);
+        march_with::<O, f64, _>(
+            &ic,
+            &crate::march_support::grid::<O, _>(&u),
+            Lent(&mut recording),
+        );
         let mut states = vec![ic.r];
         states.extend_from_slice(&recording.r);
         let want = literal_reading(&states);
@@ -2440,7 +2456,7 @@ mod detector_march {
         words: &mut [FreeGroupWord],
     ) -> kernel::payload::SimStateBaseOf<f64> {
         let mut cadence = WrapperCadence::new(&ic.m, &ic.r, &ic.p);
-        integrate_word::<Rk4, f64, _, _>(ic, u, &mut cadence, SLOT + 1, words)
+        crate::march_support::word::<Rk4, f64, _, _>(ic, u, &mut cadence, SLOT + 1, words)
     }
 
     negative_control!(
@@ -2459,7 +2475,12 @@ mod detector_march {
     fn per_macro_step(ic: &Ic<f64>, u: &WrapperUniforms<f64>, words: &mut [FreeGroupWord]) -> u32 {
         use kernel::word::{state_cuts, CrossingDetector, CrossingHook};
         let mut recording = Recording::default();
-        let out = integrate_with::<Rk4, f64, _>(ic, u, &mut recording);
+        let out = march_with::<Rk4, f64, _>(
+            ic,
+            &crate::march_support::grid::<Rk4, _>(u),
+            Lent(&mut recording),
+        )
+        .0;
         let per = recording.r.len() / u.horizon_steps as usize;
         let mut detector = CrossingDetector::new(state_cuts(&ic.r));
         let mut hook = CrossingHook::new(0);
@@ -2504,10 +2525,17 @@ mod detector_march {
         check_truncates(wired::<f64>);
     }
 
-    /// The wrapper with no word.
+    /// The loop with no word.
     #[cfg(feature = "controls")]
     fn unwired(ic: &Ic<f64>, u: &WrapperUniforms<f64>, _words: &mut [FreeGroupWord]) -> u32 {
-        integrate::<Rk4, f64>(ic, u).total_substeps
+        march_detecting::<Rk4, f64>(
+            ic,
+            &crate::march_support::grid::<Rk4, _>(u),
+            CollisionRadius::none(),
+            false,
+            u32::MAX,
+        )
+        .total_substeps
     }
 
     negative_control!(
@@ -2545,7 +2573,7 @@ mod detector_march {
             && (0..of.len().max(1)).any(|i| of[i..].iter().chain(&of[..i]).eq(w.iter()))
     }
 
-    /// The ten orbits marched at `dt` through `integrate_word` with Table I's middle body at `middle`: each reads its
+    /// The ten orbits marched at `dt` through `march_word` with Table I's middle body at `middle`: each reads its
     /// published word, cyclically, or with its inverse, the `(a, b) ↔ (A, B)`
     /// exchange, or both.
     fn check_published(dt: f64, middle: usize) {
@@ -2574,7 +2602,7 @@ mod detector_march {
             let ic = Ic { m: [1.0; 3], r, p };
             let mut words = [FreeGroupWord::default()];
             let mut cadence = WrapperCadence::new(&ic.m, &ic.r, &ic.p);
-            integrate_word::<Rk4, f64, _, _>(
+            crate::march_support::word::<Rk4, f64, _, _>(
                 &ic,
                 &uniforms(dt, (t / dt).ceil() as u32),
                 &mut cadence,

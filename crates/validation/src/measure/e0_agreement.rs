@@ -23,9 +23,9 @@ use kernel::decode::descriptor::{describe, energy};
 use kernel::decode::{self, Ic};
 use kernel::detect::collision::CollisionRadius;
 use kernel::driver::benettin::BenettinParams;
+use kernel::driver::march::{LoopUniforms, WrapperReal};
 use kernel::driver::producer::produce;
 use kernel::driver::substep::Quantise;
-use kernel::driver::wrapper::{WrapperReal, WrapperUniforms};
 use kernel::generated::links::{Defaults, LinkReal};
 use kernel::occupant::yoshida4::Yoshida4;
 use kernel::payload::{sd_state, FreeGroupWord, ICDescriptorOf, STATE_DECODE_FAILED};
@@ -145,14 +145,14 @@ where
         .collect()
 }
 
-/// The stored `E_0` of `ic` at `R`: the producer at a one-step horizon (`E_0` is written before the loop).
+/// The stored `E_0` of `ic` at `R`: the producer to the first landing (`E_0` is written before the loop).
 fn stored_e0<R: E0Real>(ic: &Ic<R>, degenerate: Option<decode::Degenerate>) -> (u32, R)
 where
     f64: AsR<R>,
 {
-    let key: WrapperUniforms<R> = WrapperUniforms {
-        horizon_steps: 1,
-        ..sim_key::<R>(1.0)
+    let key = LoopUniforms {
+        landings: 1,
+        ..LoopUniforms::defaults(&sim_key::<R>(1.0))
     };
     let mut words = [FreeGroupWord::default()];
     let s = produce::<Yoshida4, R, [FreeGroupWord]>(

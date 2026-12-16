@@ -21,8 +21,8 @@
 //!
 //! **The target index** ([`TimedPlane::index_at`]): a pixel's time `t` maps to the greatest `k` with `k·Δ ≤ t`, `Δ` the
 //! grid's quantum, the trajectory interface's own arithmetic. A sample's stop index `k_stop` is that index narrowed to
-//! the record's `u32` ([`TimedPlane::stop_index`]); the integrator takes it as its per-sample stop
-//! (`kernel::driver::wrapper::integrate_detecting_to`), and a sample stopped there "reached its time" ([`stop_label`]):
+//! the record's `u32` ([`TimedPlane::stop_index`]); the loop takes it as its per-sample stop, a landing
+//! (`kernel::driver::march::march_detecting`'s `end`), and a sample stopped there "reached its time" ([`stop_label`]):
 //! `running` there, or, with the stop option off, a live escape label there.
 //!
 //! **The zoom along time floors at one boundary** ([`TimedPlane::zoom`]): nothing finer than a boundary exists short of
@@ -240,7 +240,7 @@ impl TimeCoordinate {
 
     /// The stop index at `(s, u)`: [`TimeCoordinate::index_at`] narrowed to the record's `u32`, on the occupant's own
     /// grid (the macro-step for an unregularised occupant, `Δ_sync` for a regularised one; [`macro_step_for_sync`]
-    /// carries a sync index to the wrapper's macro-step count).
+    /// carries a sync index to the macro-step count it lands on).
     pub fn stop_index(&self, s: f64, u: f64, quantum: f64) -> Result<u32, TimeRefused> {
         let k = self.index_at(s, u, quantum)?;
         u32::try_from(k).map_err(|_| TimeRefused::Index { k })
@@ -265,8 +265,8 @@ pub fn sync_quantum() -> f64 {
 
 /// The least macro-step count `m` whose march ends on the sync boundary `j` under an occupant that owns its time
 /// mapping: macro-step `m` lands on the latest sync boundary at or before `m·dt_macro`
-/// (`kernel::regularisation::sync::boundary_of_step`, at the march's f32), so the wrapper's stop for a row that reads
-/// boundary `j` is the least `m` with `boundary_of_step(m) ≥ j`. A target time taken to the macro-step grid first can
+/// (`kernel::regularisation::sync::boundary_of_step`, at the march's f32), so the horizon that ends a row that reads
+/// boundary `j` there is the least `m` with `boundary_of_step(m) ≥ j`. A target time taken to the macro-step grid first can
 /// land one sync boundary low: at `T = 13` the playhead `6.5 = 52·Δ_sync` is past `6500·fl(10⁻³)`, so its macro index
 /// is 6499, whose boundary is 51.
 pub fn macro_step_for_sync(j: u32, dt_macro: f32, delta_sync: f32) -> u32 {
@@ -538,8 +538,9 @@ pub enum StopLabel {
     Payload(u32),
 }
 
-/// The label of `stopped`, a sample marched to its stop index `k_stop` under a horizon of `horizon_steps` with the sim
-/// key's stop option `stop_on_escape` (`kernel::driver::wrapper::integrate_detecting_to`'s).
+/// The label of `stopped`, a sample marched to its stop under a horizon of `horizon_steps` with the sim key's stop
+/// option `stop_on_escape`, `k_stop` the macro-step its stop landing falls on (`t_end_step` there, not the landing's
+/// index: the two differ wherever a landing is more than one macro-step).
 ///
 /// A march that stopped at `t_end_step = k_stop` below the horizon, its budget not spent, reached its time when it is
 /// `running` there, or, with the stop option off, when it is `escape` there: off, the escape label is live, re-read at

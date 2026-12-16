@@ -13,17 +13,17 @@
 //! shadow is the choice of function, so no uniform holds an occupant or an FTLE flag: [`SurveyUniforms`] is the shared
 //! per-dispatch uniform and [`FtleUniforms`] exists only in the entries that march a shadow.
 //!
-//! **The shadow's entries march through the wrapper**, whole, with no chunk: the shadow's own state between chunks (its
-//! cadence and its renormalisation count) is not kept in a slot yet. Each binds one more storage buffer, `shadows`,
+//! **The shadow's entries march the one loop with the shadow as its co-march**, whole, with no chunk: the shadow's own
+//! state between chunks (its cadence and its renormalisation count) is not kept in a slot yet. Each binds one more storage buffer, `shadows`,
 //! [`shadow_words`] words a slot, and leaves the `SimState` slot in the base layout, so the resolve pass and the gate read
 //! it unchanged and an FTLE-off entry names no shadow state at all. The shadow's sum `S` is the slot's `S` word.
 //!
 //! **Entry names end in a letter**: naga appends `_` to a name ending in a digit, so `survey_none_rk4` would be written
 //! `survey_none_rk4_` and no pipeline would find it; the shadow-off entries end `_plain`.
 //!
-//! **Not baked: a regularised pair with the shadow.** An occupant that owns its time mapping has no joint shadow march
-//! (`driver::producer`), so its shadow would be the failed one and `ftle` would read invalid; those pairs have no
-//! shadow entry.
+//! **Not baked: a regularised pair with the shadow.** A regulariser has no joint shadow march
+//! (`crate::regularisation::interval::Regulariser::CO_MARCH`), so its shadow would be the failed one and `ftle` would
+//! read invalid; those pairs have no shadow entry.
 //!
 //! **The stripped entry** ([`survey_stripped_heggie_rk4_bare`]) is a measurement's, never the app's: Heggie × RK4 on the
 //! loop under a cadence that does nothing, so the step and the interval's skeleton are all it runs.
@@ -37,22 +37,18 @@ use super::survey::{
     load_state, pair_lane, read_record, record_words, state_words, store_state, SurveyUniforms,
 };
 use crate::decode::Ic;
-use crate::driver::advance::{Advance, Cadence};
-use crate::driver::benettin::{integrate_ftle, BenettinParams};
+use crate::driver::advance::Cadence;
+use crate::driver::benettin::{march_ftle_with, Absolute, BenettinParams};
 use crate::driver::carried::Carried;
-use crate::driver::march::march;
+use crate::driver::march::{march, Pair};
 use crate::driver::substep::NsubThresholds;
 use crate::driver::terminal::finished;
-use crate::driver::ticks::Ticks;
-use crate::driver::wrapper::WrapperUniforms;
 use crate::occupant::kdk::Kdk;
 use crate::occupant::rk4::Rk4;
 use crate::occupant::yoshida4::Yoshida4;
 use crate::occupant::yoshida6::Yoshida6;
 use crate::occupant::{Geom, State};
-use crate::payload::{
-    sd_state, set_state, SimStateBase, SimStateFTLE, STATE_BOUNDED, STATE_RUNNING,
-};
+use crate::payload::{SimStateBase, SimStateFTLE};
 use crate::regularisation::az::AarsethZare;
 use crate::regularisation::heggie::Heggie;
 use crate::regularisation::logh::LogH;
@@ -66,8 +62,7 @@ pub fn shadow_words() -> usize {
     16
 }
 
-/// The Benettin values of an FTLE entry: `x`: `‖δ₀‖`'s f32 bits; `y`: `n_renorm`; `z`: the wrapper's horizon in
-/// macro-steps of the tick, which the shadow's march walks.
+/// The Benettin values of an FTLE entry: `x`: `‖δ₀‖`'s f32 bits; `y`: `n_renorm`; `z`, `w` unused.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 #[repr(C)]
 pub struct FtleUniforms {
@@ -76,18 +71,12 @@ pub struct FtleUniforms {
 }
 
 impl FtleUniforms {
-    /// The uniform of `params` over a horizon of `horizon_steps` macro-steps.
+    /// The uniform of `params`.
     #[inline]
-    pub fn new(params: BenettinParams<f32>, horizon_steps: u32) -> Self {
+    pub fn new(params: BenettinParams<f32>) -> Self {
         FtleUniforms {
-            shadow: UVec4::new(params.delta_0.to_bits(), params.n_renorm, horizon_steps, 0),
+            shadow: UVec4::new(params.delta_0.to_bits(), params.n_renorm, 0, 0),
         }
-    }
-
-    /// The wrapper's horizon in macro-steps.
-    #[inline]
-    pub fn horizon_steps(&self) -> u32 {
-        self.shadow.z
     }
 
     /// The Benettin values.
@@ -149,55 +138,38 @@ pub fn store_shadow(out: &mut [u32], at: usize, s: &SimStateFTLE) {
     out[at + 12] = s.S.to_bits();
 }
 
-/// The wrapper's loop values of `u` and `f`: the tick its macro-step, `f`'s horizon.
+/// The march of one record by the pair `P` with its shadow as the loop's co-march, `ic` to `k_stop` landings or the
+/// horizon, whichever is first: the FTLE tier's `SimState`, `march_ftle_with`'s. A march stopped short of the horizon
+/// is `running`.
 #[inline]
-fn wrapper_values(
-    u: &SurveyUniforms,
-    thresholds: &NsubThresholds,
-    f: &FtleUniforms,
-) -> WrapperUniforms<f32> {
-    let values = u.loop_values(thresholds);
-    WrapperUniforms {
-        dt_macro: values.tick,
-        horizon_steps: f.horizon_steps(),
-        n_max: values.n_max,
-        thresholds: *thresholds,
-    }
-}
-
-/// The march of one record by the occupant `A` with its shadow, `ic` to `k_stop` landings or the horizon, whichever is
-/// first: the FTLE tier's `SimState`, `integrate_ftle`'s. The wrapper walks macro-steps of the tick, so a stop short of
-/// the horizon is its landing's tick.
-#[inline]
-pub fn march_ftle<A: Advance>(
+pub fn march_ftle<P: Pair>(
     ic: &Ic<f32>,
     k_stop: u32,
     u: &SurveyUniforms,
     thresholds: &NsubThresholds,
     f: &FtleUniforms,
 ) -> SimStateFTLE {
-    let whole = wrapper_values(u, thresholds, f);
-    let mut loop_values = whole;
-    if k_stop < u.landings() {
-        let at = Ticks::new(f32::from_bits(u.sync.x), whole.dt_macro).landing(k_stop);
-        if at < loop_values.horizon_steps {
-            loop_values.horizon_steps = at;
-        }
-    }
-    let mut out =
-        integrate_ftle::<A, f32>(ic, &loop_values, u.radius(), f.params(), u.stop_on_escape());
-    // Relabel only a march the stop shortened. Don't compare `k_stop` with the horizon here: one counts landings, the
-    // other ticks, and a record stopped at the last landing would read short.
-    if loop_values.horizon_steps < whole.horizon_steps && sd_state(out.packed_a) == STATE_BOUNDED {
-        out.packed_a = set_state(out.packed_a, STATE_RUNNING);
-    }
-    out
+    let values = u.loop_values(thresholds);
+    let end = if k_stop < values.landings {
+        k_stop
+    } else {
+        values.landings
+    };
+    march_ftle_with::<P, f32, Absolute>(
+        ic,
+        &values,
+        u.radius(),
+        f.params(),
+        u.stop_on_escape(),
+        end,
+    )
+    .0
 }
 
-/// The lane of slot `i` marched by the occupant `A` with its shadow, whole: the `SimState` in its base layout at the
-/// slot, the shadow at the same slot of `shadows`. A finished slot is not touched.
+/// The lane of slot `i` marched by the pair `P` with its shadow, whole: the `SimState` in its base layout at the slot,
+/// the shadow at the same slot of `shadows`. A finished slot is not touched.
 #[inline]
-pub fn ftle_lane<A: Advance>(
+pub fn ftle_lane<P: Pair>(
     i: u32,
     u: &SurveyUniforms,
     thresholds: &NsubThresholds,
@@ -214,12 +186,12 @@ pub fn ftle_lane<A: Advance>(
             stored.packed_a,
             stored.times,
             stored.budget_bits,
-            f.horizon_steps(),
+            u.horizon_tick(),
             u.stop_on_escape(),
         );
         if !done {
             let (ic, k_stop) = read_record(records, s * record_words());
-            let out = march_ftle::<A>(&ic, k_stop, u, thresholds, f);
+            let out = march_ftle::<P>(&ic, k_stop, u, thresholds, f);
             store_state(states, at, &base_of(&out));
             store_shadow(shadows, s * shadow_words(), &out);
         }

@@ -1,5 +1,5 @@
 //! The selectable escape rule (`kernel::detect::escape_rule`):
-//! - `escape_rule_fewbody_is_the_default`: the wrapper's default march is the Fewbody rule's (escape-live-label's pick),
+//! - `escape_rule_fewbody_is_the_default`: the loop's default march is the Fewbody rule's (escape-live-label's pick),
 //!   bit for bit, and so is `DefaultRule`'s. Control: the energy floor's march in its place.
 //! - `escape_rule_energy_floor`: prin-rs's naive energy baseline on constructed states: a bound pair and an unbound third
 //!   body is that body's escape, an unbound pair a triple ejection, a third body bound by the total mass no escape.
@@ -28,10 +28,10 @@ use kernel::detect::escape_rule::{
 };
 use kernel::driver::advance::Cadence;
 use kernel::driver::cadence::WrapperCadence;
+use kernel::driver::march::march_detecting;
+use kernel::driver::march::march_rule;
+use kernel::driver::march::WrapperUniforms;
 use kernel::driver::substep::NsubThresholds;
-use kernel::driver::wrapper::{
-    integrate_detecting, integrate_detecting_rule, integrate_resumed_with, WrapperUniforms,
-};
 use kernel::generated::nsub_thresholds::NSUB_TABLE_ROWS;
 use kernel::occupant::kdk::Kdk;
 use kernel::payload::{sd_detail, sd_state, tm_t_end_step, SimStateBaseOf, STATE_ESCAPE};
@@ -74,9 +74,20 @@ fn bits(s: &SimStateBaseOf<f64>) -> String {
 
 fn check_default<E: EscapeRule<f64>>() {
     let ic = state(3.0, 1.2, 2.0);
-    let own = integrate_detecting::<Kdk, f64>(&ic, &key(300), CollisionRadius::none());
-    let rule =
-        integrate_detecting_rule::<Kdk, f64, E>(&ic, &key(300), CollisionRadius::none(), false);
+    let own = march_detecting::<Kdk, f64>(
+        &ic,
+        &crate::march_support::grid::<Kdk, _>(&key(300)),
+        CollisionRadius::none(),
+        false,
+        u32::MAX,
+    );
+    let rule = march_rule::<Kdk, f64, E>(
+        &ic,
+        &crate::march_support::grid::<Kdk, _>(&key(300)),
+        CollisionRadius::none(),
+        false,
+        u32::MAX,
+    );
     assert_eq!(
         bits(&own),
         bits(&rule),
@@ -266,24 +277,41 @@ negative_control!(
 // ── A re-booted march ─────────────────────────────────────────────────────────────────────────────────────────────
 
 /// The march of `ic` under `E` with the stop option on, cut at step `cut`, before its firing at the mark `t = 0.4` or
-/// later, re-booted from its `SimState` with a fresh cadence under `F` started on the IC, as the wrapper's re-boot is (the
+/// later, re-booted from its `SimState` with a fresh cadence under `F` started on the IC, as the loop's re-boot is (the
 /// stored state is handed to it by [`Cadence::resume`]), and run to step `end`, against the uncut march under `E`. The
 /// live label's re-boot is `tests/escape_live.rs`'s.
 fn check_resumed<E: EscapeRule<f64>, F: EscapeRule<f64>>(ic: &Ic<f64>, cut: u32) {
     let end = 120;
     let none = CollisionRadius::none();
-    let uncut = integrate_detecting_rule::<Kdk, f64, E>(ic, &key(end), none, true);
+    let uncut = march_rule::<Kdk, f64, E>(
+        ic,
+        &crate::march_support::grid::<Kdk, _>(&key(end)),
+        none,
+        true,
+        u32::MAX,
+    );
     assert_eq!(
         sd_state(uncut.packed_a),
         STATE_ESCAPE,
         "the uncut march fires"
     );
     assert!(tm_t_end_step(uncut.times) > cut);
-    let stored = integrate_detecting_rule::<Kdk, f64, E>(ic, &key(cut), none, true);
+    let stored = march_rule::<Kdk, f64, E>(
+        ic,
+        &crate::march_support::grid::<Kdk, _>(&key(cut)),
+        none,
+        true,
+        u32::MAX,
+    );
     let mut cadence =
         WrapperCadence::<f64, F>::with_rule(&ic.m, &ic.r, &ic.p, none).stopping_on_escape(true);
-    let out =
-        integrate_resumed_with::<Kdk, f64, _>(ic, &key(end), &mut cadence, &stored, end - cut);
+    let out = crate::march_support::resumed_with::<Kdk, f64, _>(
+        ic,
+        &key(end),
+        &mut cadence,
+        &stored,
+        end - cut,
+    );
     let resumed = cadence.finish(out);
     println!(
         "uncut: state {} detail {} at step {}; resumed: state {} detail {} at step {}",
@@ -323,7 +351,7 @@ negative_control!(
 );
 
 /// The energy floor storing no shape register, as the rules other than the closure rule first did: a re-boot then reads
-/// the stored `SimState` as one the wrapper never wrote and reloads nothing.
+/// the stored `SimState` as one the loop never wrote and reloads nothing.
 #[cfg_attr(not(feature = "controls"), allow(dead_code))]
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct NoRegister(EnergyFloor<f64>);

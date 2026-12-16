@@ -20,9 +20,11 @@
 //! Each test registers its negative control (R-176).
 
 use kernel::decode::Ic;
+use kernel::driver::advance::Lent;
 use kernel::driver::cadence::WrapperCadence;
+use kernel::driver::march::march_with;
+use kernel::driver::march::WrapperUniforms;
 use kernel::driver::welford::chord2;
-use kernel::driver::wrapper::{integrate_with, WrapperUniforms};
 use kernel::occupant::yoshida4::Yoshida4;
 use kernel::shape::shape;
 use validation::drift::sim_key;
@@ -279,11 +281,12 @@ fn check_run(measure: Measure) {
             horizon_steps: k as u32 + 1,
             ..key
         };
-        let s = integrate_with::<Yoshida4, f64, _>(
+        let s = march_with::<Yoshida4, f64, _>(
             &f.ic,
-            &u,
-            &mut WrapperCadence::new(&f.ic.m, &f.ic.r, &f.ic.p),
-        );
+            &validation::drift::grid::<Yoshida4, _>(&u),
+            Lent(&mut WrapperCadence::new(&f.ic.m, &f.ic.r, &f.ic.p)),
+        )
+        .0;
         let want = chord2(shape(s.r, f.ic.m), n_0).sqrt();
         assert_eq!(
             c.to_bits(),
@@ -672,24 +675,41 @@ type MeasureAt = fn(&Fixture, f64) -> Run;
 /// The march before failed runs were recorded: every completed step's chord kept, finite or not, and no failure.
 #[cfg(feature = "controls")]
 fn run_unchecked(f: &Fixture, horizon: f64) -> Run {
-    use kernel::driver::wrapper::integrate_resumed_with;
+    use kernel::driver::advance::Cadence;
     use kernel::payload::tm_t_end_step;
     let ic = f.ic;
     let key = sim_key::<f64>(horizon);
     let n_0 = shape(ic.r, ic.m);
-    let zero = WrapperUniforms {
-        horizon_steps: 0,
-        ..key
+    // One landing at a time on the macro-step grid, each chunk resumed from the last one's mark, as a chunked
+    // dispatch does; the `none` pair carries nothing between chunks.
+    let u = validation::drift::grid::<Yoshida4, _>(&key);
+    let mut carried = kernel::driver::carried::Carried::unregistered();
+    let march = |start, end, carried: &mut _, cadence: &mut WrapperCadence<f64>| {
+        let (s, _, mark) = kernel::driver::march::march_from::<
+            kernel::regularisation::NoRegularisation,
+            Yoshida4,
+            f64,
+            _,
+            (),
+        >(&u, Lent(cadence), &mut (), carried, start, end, u32::MAX);
+        (s, mark)
     };
-    let mut s = integrate_with::<Yoshida4, f64, _>(
-        &ic,
-        &zero,
+    let (mut s, mut mark) = march(
+        kernel::driver::march::Start::fresh(&ic),
+        0,
+        &mut carried,
         &mut WrapperCadence::new(&ic.m, &ic.r, &ic.p),
     );
     let mut chords = Vec::new();
     for k in 1..=key.horizon_steps {
         let mut cadence = WrapperCadence::new(&ic.m, &s.r, &s.p);
-        s = integrate_resumed_with::<Yoshida4, f64, _>(&ic, &key, &mut cadence, &s, 1);
+        cadence.resume(&s);
+        (s, mark) = march(
+            kernel::driver::march::Start::resumed(&ic, &s, &mark),
+            k,
+            &mut carried,
+            &mut cadence,
+        );
         if tm_t_end_step(s.times) != k {
             break;
         }

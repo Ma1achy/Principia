@@ -15,12 +15,13 @@
 //! precision and the same on every backend. `‖δ₀‖` and `n_renorm` are the calibration ([`BenettinParams`]);
 //! the sim key carries them.
 //!
-//! **Its own trajectory, its own projection** (§3.4). The shadow is marched by the bound occupant through
+//! **Its own trajectory, its own projection** (§3.4). The shadow is marched by the stepper through
 //! its own [`WrapperCadence`]: its own COM projection, its `M` cached from its own masses, its own monitor and its own
 //! detector, every `STEP`, so its CoM drift under its own roundoff is removed by its own `R_com`, never by the
-//! sample's. It is marched after each of the sample's macro-steps ([`super::wrapper::CoMarch`]), from the same grid
-//! time to the same grid time, with the sample's `N_sub`, and it takes no more substeps than the sample took: a
-//! macro-step the sample's `done` cut short stops the shadow at the same substep, so `δ` is always read between two
+//! sample's. It is the one loop's co-march ([`super::march::CoMarch`]; [`march_ftle_with`]): under `none` it is
+//! marched after each of the sample's blocks, from the same time to the same time, with the sample's `N_sub`, and it
+//! takes no more substeps than the sample took: a block the sample's `done` cut short stops the shadow at the same
+//! substep, so `δ` is always read between two
 //! states at one time. Taking the sample's `N_sub` makes the two the same discrete map, whose separation the exponent
 //! is of. The shadow's detectors only watch: what would be the shadow's
 //! terminal neither stops the shadow nor touches the sample, whose own detectors and outcome are its own. A shadow that
@@ -33,8 +34,8 @@
 //! f64, `f64::MAX`), and `r_sh`, `p_sh` the sample's own `r`, `p`: failed-state values, every other field the
 //! sample's. A real `S` never reaches it: each renormalisation adds `ln(δ/δ₀)`, and for a finite, nonzero f32 `δ`
 //! (from the smallest subnormal, `1.4e-45`, to `f32::MAX`) and `‖δ₀‖` in the calibration's range `[1e-6, 1e-2]`
-//! that lies in `[ln(1.4e-45/1e-2), ln(f32::MAX/1e-6)] ≈ [−98.7, 102.5]`; there is at most one per macro-step and at
-//! most 65535 macro-steps (`t_end_step` is a u16, payload §2), so `|S| ≤ 65535 · 103 ≈ 6.8e6`, 31 orders below
+//! that lies in `[ln(1.4e-45/1e-2), ln(f32::MAX/1e-6)] ≈ [−98.7, 102.5]`; there is at most one per landing and fewer
+//! landings than ticks, at most 65535 (`t_end_step` is a u16, payload §2), so `|S| ≤ 65535 · 103 ≈ 6.8e6`, 31 orders below
 //! `f32::MAX`. At f64 the same count gives `|S| ≤ 65535 · 760 ≈ 5.0e7` (`ln(f64::MAX) ≈ 709.8`, the smallest
 //! subnormal's log `≈ −744.4`), far below `f64::MAX`. Payload §6's `ftle_valid` gains the
 //! clause `S ≠ S_FAILED` (compared by its bits), so `ftle` reads NaN and every aggregate drops the sample;
@@ -68,14 +69,17 @@ use core::marker::PhantomData;
 use spirv_std::num_traits::Float;
 
 use super::advance::{Advance, AdvanceParams, AdvanceReal, Cadence, JointCadence};
-use super::cadence::WrapperCadence;
-use super::wrapper::{integrate_owned_co, monitored, CoMarch, WrapperReal, WrapperUniforms};
+use super::cadence::{monitored, WrapperCadence};
+use super::carried::Carried;
+use super::failure::failed_shadow;
+use super::march::{march, CoMarch, LoopUniforms, Pair, WrapperReal};
 use crate::decode::Ic;
 use crate::detect::collision::CollisionRadius;
 use crate::occupant::{Geom, State};
 use crate::payload::{sd_is_failed, tm_t_end_step, PayloadReal, SimStateBaseOf, SimStateFTLEOf};
 pub use crate::physics::difference::{CancellationFree, ForceDifference, Plain};
 use crate::real::Real;
+use crate::regularisation::interval::Regulariser;
 
 /// The sim key's Benettin values (integrator_contract Part 3): `‖δ₀‖` and the renormalisation interval in macro-steps,
 /// the calibration.
@@ -96,12 +100,12 @@ pub trait ShadowForm: Sized {
     /// Whether the held state is the displacement `δ⃗`.
     const DISPLACEMENT: bool;
 
-    /// The shadow `b`'s march beside the sample's macro-step from `start` at the grid's `t_now`, the sample's
-    /// `params` and its `taken` substeps, by the bound occupant `A`; the renormalisation is the caller's.
+    /// The shadow `b`'s march beside the sample's block `block` from `start`, the sample's `params` and its `taken`
+    /// substeps, by the stepper `A`; the renormalisation is the caller's.
     fn march<A: Advance, R: WrapperReal>(
         b: &mut Benettin<R, Self>,
         start: &State<R>,
-        t_now: u32,
+        block: u32,
         params: &AdvanceParams<R>,
         taken: u32,
     );
@@ -462,6 +466,12 @@ impl<R: WrapperReal, F: ShadowForm> Benettin<R, F> {
         self.s_sum
     }
 
+    /// The landings since the last renormalisation.
+    #[inline]
+    pub fn since(&self) -> u32 {
+        self.since
+    }
+
     /// The shadow's own cadence: its projection, monitor, detector and the calls made.
     #[inline]
     pub fn cadence(&self) -> &WrapperCadence<R> {
@@ -605,18 +615,18 @@ pub fn ftle_of<R: WrapperReal>(
 }
 
 impl<R: WrapperReal, F: ShadowForm> CoMarch<R> for Benettin<R, F> {
-    /// The shadow's macro-step beside the sample's, in its form ([`ShadowForm::march`]): `N_sub` as the sample's and at
-    /// most `taken` substeps.
+    /// The shadow's block beside the sample's, in its form ([`ShadowForm::march`]): `N_sub` as the sample's and at most
+    /// `taken` substeps.
     #[inline]
-    fn after_macro<A: Advance>(
+    fn after_block<A: Advance>(
         &mut self,
         start: &State<R>,
         _end: &State<R>,
-        t_now: u32,
+        block: u32,
         params: &AdvanceParams<R>,
         taken: u32,
     ) {
-        F::march::<A, R>(self, start, t_now, params, taken);
+        F::march::<A, R>(self, start, block, params, taken);
     }
 
     /// At every `n_renorm`-th landing, the renormalisation at the landing's state `end`.
@@ -630,43 +640,63 @@ impl<R: WrapperReal, F: ShadowForm> CoMarch<R> for Benettin<R, F> {
     }
 }
 
-/// The FTLE tier's integration of `ic` under the sim key's `uniforms`, collision threshold `radius` and Benettin
-/// values `params` by the occupant `A`, the shadow in the form `F`: the sample's march as
-/// [`super::wrapper::integrate_detecting_rule`] runs it under the default rule and `stop_on_escape`, bit for bit, with
-/// its shadow marched beside it, written into the `SimState`'s `r_sh`, `p_sh` and `S` ([`Benettin::write`]). Also
-/// returns the shadow.
+/// The FTLE tier's march of `ic` by the pair `P` on the one loop (`super::march`) under `u` to landing `end` (at most
+/// `u.landings`), with the collision threshold `radius`, the Benettin values `params` and the stop option
+/// `stop_on_escape`: the sample's march as [`super::march::march_detecting`] runs it, bit for bit, with its shadow in the form `F` as
+/// the loop's co-march, per block under `none` with the sample's `N_sub` and renormalised at every `n_renorm`-th
+/// landing, written into `r_sh`, `p_sh` and `S` ([`Benettin::write`]). Also returns the shadow.
 ///
-/// `stop_on_escape` is the sim key's stop option (`super::cadence`'s note): off, the default, the escape label is live
-/// and the march, its shadow and `S` go on to the horizon; on, the first label ends the march there, so `S` and `T`
-/// freeze at the label (pitfalls §2.4's dilution cannot happen). The shadow's own cadence only projects and watches for
-/// a collision, so the option is the sample's cadence's alone.
+/// A regulariser that does not march the co-march ([`Regulariser::CO_MARCH`]; its joint step is not built) marches
+/// no shadow: the sample is the same march, and the shadow is the failed one ([`failed_shadow`]), so `ftle` reads
+/// invalid. Don't hand it the shadow anyway: the loop would renormalise, at its landings, a shadow it never stepped, and
+/// the read would be valid and wrong.
 #[inline]
-pub fn integrate_ftle_with<A: Advance, R: WrapperReal, F: ShadowForm>(
+pub fn march_ftle_with<P: Pair, R: WrapperReal, F: ShadowForm>(
     ic: &Ic<R>,
-    uniforms: &WrapperUniforms<R>,
+    u: &LoopUniforms<R>,
     radius: CollisionRadius,
     params: BenettinParams<R>,
     stop_on_escape: bool,
+    end: u32,
 ) -> (SimStateFTLEOf<R>, Benettin<R, F>) {
     let cadence =
         WrapperCadence::with_radius(&ic.m, &ic.r, &ic.p, radius).stopping_on_escape(stop_on_escape);
     let mut shadow = Benettin::<R, F>::new(ic, radius, params);
-    // The cadence is handed in by value: a march that lends it holds a pointer in a struct, which the SPIR-V build
-    // does not translate.
-    let (out, cadence) = integrate_owned_co::<A, R, _, _>(ic, uniforms, cadence, &mut shadow);
-    let out = monitored(out, &cadence);
-    (shadow.write(out), shadow)
+    let mut carried = Carried::unregistered();
+    if <P::Reg as Regulariser>::CO_MARCH {
+        let (out, cadence) = march::<P::Reg, P::Step, R, _, _>(
+            ic,
+            u,
+            cadence,
+            &mut shadow,
+            &mut carried,
+            end,
+            u32::MAX,
+        );
+        let out = monitored(out, &cadence);
+        (shadow.write(out), shadow)
+    } else {
+        let (out, cadence) = march::<P::Reg, P::Step, R, _, ()>(
+            ic,
+            u,
+            cadence,
+            &mut (),
+            &mut carried,
+            end,
+            u32::MAX,
+        );
+        (failed_shadow(monitored(out, &cadence)), shadow)
+    }
 }
 
-/// [`integrate_ftle_with`] in the payload's form, [`Absolute`], under the stop option `stop_on_escape`: the FTLE tier's
-/// `SimState`.
+/// [`march_ftle_with`] in the payload's form, [`Absolute`], to the horizon: the FTLE tier's `SimState`.
 #[inline]
-pub fn integrate_ftle<A: Advance, R: WrapperReal>(
+pub fn march_ftle<P: Pair, R: WrapperReal>(
     ic: &Ic<R>,
-    uniforms: &WrapperUniforms<R>,
+    u: &LoopUniforms<R>,
     radius: CollisionRadius,
     params: BenettinParams<R>,
     stop_on_escape: bool,
 ) -> SimStateFTLEOf<R> {
-    integrate_ftle_with::<A, R, Absolute>(ic, uniforms, radius, params, stop_on_escape).0
+    march_ftle_with::<P, R, Absolute>(ic, u, radius, params, stop_on_escape, u.landings).0
 }

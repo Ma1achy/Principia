@@ -18,8 +18,9 @@ use kernel::chazy::{chazy_class, Motion};
 use kernel::decode::Ic;
 use kernel::detect::label::Fired;
 use kernel::driver::advance::Cadence;
+use kernel::driver::advance::Lent;
 use kernel::driver::cadence::WrapperCadence;
-use kernel::driver::wrapper::integrate_with;
+use kernel::driver::march::march_with;
 use kernel::occupant::{Geom, State};
 use kernel::payload::SimStateBaseOf;
 use validation::chazy::{State as Start, THIRDS};
@@ -49,7 +50,7 @@ const MIN_CLASSIFIED: usize = SIZE * SIZE / 2;
 /// A kept playhead: the sampling point's index, the positions and momenta, the latch's stored level.
 type Kept = (u32, [[f64; 2]; 3], [[f64; 2]; 3], u32);
 
-/// A cadence around the wrapper's own that keeps, at the first sampling point at or past each target time (a sampling
+/// A cadence around the loop's own that keeps, at the first sampling point at or past each target time (a sampling
 /// point's time is `index · quantum`, the sync grid's under a regularised occupant), the state and the stored `I_max`
 /// level.
 struct Watching {
@@ -147,7 +148,12 @@ fn labels(s: &Start) -> Vec<Option<Motion>> {
             .to_vec(),
         kept: Vec::new(),
     };
-    let _ = integrate_with::<DefaultOccupant, f64, _>(&ic, &key.loop_values, &mut c);
+    let _ = march_with::<DefaultOccupant, f64, _>(
+        &ic,
+        &validation::drift::grid::<DefaultOccupant, _>(&key.loop_values),
+        Lent(&mut c),
+    )
+    .0;
     let e_0 = s.energy();
     let r_0 = (s.inertia() / 1.0).sqrt();
     (0..PLAYHEADS.len())

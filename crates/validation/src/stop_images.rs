@@ -60,10 +60,10 @@ use kernel::detect::escape_rule::{DefaultRule, EnergyFloor, EscapeRule};
 use kernel::detect::label::Fired;
 use kernel::detect::t0::t0;
 use kernel::driver::advance::{Cadence, Lent};
+use kernel::driver::cadence::monitored;
 use kernel::driver::cadence::WrapperCadence;
 use kernel::driver::march::{march_with, LoopUniforms, Pair};
 use kernel::driver::substep::Quantise;
-use kernel::driver::wrapper::monitored;
 use kernel::generated::links::Defaults;
 use kernel::occupant::{Geom, State};
 use kernel::payload::{

@@ -41,6 +41,7 @@ use kernel::chart::{Chart, ChartDecode, Latent, ShapeSphere};
 use kernel::decode::{self, Decoded, Ic};
 use kernel::detect::collision::CollisionRadius;
 use kernel::driver::benettin::BenettinParams;
+use kernel::driver::march::LoopUniforms;
 use kernel::driver::producer::produce;
 use kernel::encode::encode;
 use kernel::generated::links::Defaults;
@@ -237,7 +238,7 @@ fn payload(d: &Decoded<f64>) -> Payload {
     let s: SimStateFTLE = produce::<Occupant, f32, [FreeGroupWord]>(
         &narrow(&d.ic),
         d.degenerate,
-        &sim_key::<f32>(T),
+        &LoopUniforms::defaults(&sim_key::<f32>(T)),
         CollisionRadius::from_r_coll(R_COLL),
         BenettinParams {
             delta_0: 1e-5,

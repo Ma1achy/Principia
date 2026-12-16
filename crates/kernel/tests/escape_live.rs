@@ -26,9 +26,10 @@ use kernel::detect::escape::{is_mark, Verdict};
 use kernel::detect::escape_rule::{fewbody_test, stored, EnergyFloor, EscapeRule};
 use kernel::driver::advance::Cadence;
 use kernel::driver::cadence::WrapperCadence;
+use kernel::driver::march::march_rule;
+use kernel::driver::march::WrapperUniforms;
 use kernel::driver::substep::NsubThresholds;
 use kernel::driver::terminal::finished;
-use kernel::driver::wrapper::{integrate_detecting_rule, integrate_resumed_with, WrapperUniforms};
 use kernel::generated::nsub_thresholds::NSUB_TABLE_ROWS;
 use kernel::occupant::kdk::Kdk;
 use kernel::payload::{
@@ -130,7 +131,13 @@ fn check_unfires(live_stop: bool) {
     let ic = state(5.0, 0.0);
     let none = CollisionRadius::none();
     // Fires at the mark at step 40, not at 80: by step 120 the live label is none.
-    let live = integrate_detecting_rule::<Kdk, f64, Script<1>>(&ic, &key(120), none, live_stop);
+    let live = march_rule::<Kdk, f64, Script<1>>(
+        &ic,
+        &crate::march_support::grid::<Kdk, _>(&key(120)),
+        none,
+        live_stop,
+        u32::MAX,
+    );
     println!(
         "live: state {} detail {} t_end_step {}",
         sd_state(live.packed_a),
@@ -142,7 +149,13 @@ fn check_unfires(live_stop: bool) {
         (STATE_BOUNDED, 120),
         "the live label did not un-fire: the march did not go on to the horizon without an escape"
     );
-    let stop = integrate_detecting_rule::<Kdk, f64, Script<1>>(&ic, &key(120), none, true);
+    let stop = march_rule::<Kdk, f64, Script<1>>(
+        &ic,
+        &crate::march_support::grid::<Kdk, _>(&key(120)),
+        none,
+        true,
+        u32::MAX,
+    );
     assert_eq!(
         (
             sd_state(stop.packed_a),
@@ -209,14 +222,25 @@ fn check_reboot<E: EscapeRule<f64>>() {
     let ic = state(3.0, 1.2);
     let none = CollisionRadius::none();
     let (cut, end) = (50, 70);
-    let uncut = integrate_detecting_rule::<Kdk, f64, EnergyFloor<f64>>(&ic, &key(end), none, false);
+    let uncut = march_rule::<Kdk, f64, EnergyFloor<f64>>(
+        &ic,
+        &crate::march_support::grid::<Kdk, _>(&key(end)),
+        none,
+        false,
+        u32::MAX,
+    );
     assert_eq!(
         (sd_state(uncut.packed_a), sd_detail(uncut.packed_a)),
         (STATE_ESCAPE, 2),
         "the uncut march's live label is body 2's escape"
     );
-    let stored_sample =
-        integrate_detecting_rule::<Kdk, f64, EnergyFloor<f64>>(&ic, &key(cut), none, false);
+    let stored_sample = march_rule::<Kdk, f64, EnergyFloor<f64>>(
+        &ic,
+        &crate::march_support::grid::<Kdk, _>(&key(cut)),
+        none,
+        false,
+        u32::MAX,
+    );
     assert_eq!(sd_state(stored_sample.packed_a), STATE_ESCAPE);
     assert!(
         !finished(
@@ -229,7 +253,7 @@ fn check_reboot<E: EscapeRule<f64>>() {
         "a live escape short of the horizon reads as finished"
     );
     let mut cadence = WrapperCadence::<f64, E>::with_rule(&ic.m, &ic.r, &ic.p, none);
-    let out = integrate_resumed_with::<Kdk, f64, _>(
+    let out = crate::march_support::resumed_with::<Kdk, f64, _>(
         &ic,
         &key(end),
         &mut cadence,
@@ -275,7 +299,13 @@ fn check_collision(live_stop: bool) {
         p: [[third, 0.0], [-third, 0.0], [0.0, 0.0]],
     };
     let radius = CollisionRadius::from_r_coll(0.1);
-    let live = integrate_detecting_rule::<Kdk, f64, Script<0>>(&ic, &key(300), radius, live_stop);
+    let live = march_rule::<Kdk, f64, Script<0>>(
+        &ic,
+        &crate::march_support::grid::<Kdk, _>(&key(300)),
+        radius,
+        live_stop,
+        u32::MAX,
+    );
     println!(
         "live: state {} detail {} at {}",
         sd_state(live.packed_a),
@@ -288,7 +318,13 @@ fn check_collision(live_stop: bool) {
         STATE_COLLISION,
         "the collision did not take the sample over the live escape label"
     );
-    let stop = integrate_detecting_rule::<Kdk, f64, Script<0>>(&ic, &key(300), radius, true);
+    let stop = march_rule::<Kdk, f64, Script<0>>(
+        &ic,
+        &crate::march_support::grid::<Kdk, _>(&key(300)),
+        radius,
+        true,
+        u32::MAX,
+    );
     assert_eq!(
         (
             sd_state(stop.packed_a),

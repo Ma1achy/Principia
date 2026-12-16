@@ -49,6 +49,8 @@
 //!   axis by name. Controls: a state row (`K`) declared conserved; a functional accepted.
 
 use crate::path_support;
+use kernel::detect::collision::CollisionRadius;
+use kernel::driver::march::march_detecting;
 
 use std::collections::BTreeMap;
 
@@ -65,8 +67,8 @@ use engine::chart_authoring::{registry::ROWS, validate::validate_spec_with};
 use engine::contract::sim_config::{Plane, Window};
 use kernel::chart::{Chart, REGISTRY};
 use kernel::decode::{decode, Ic, Latent as Controls};
+use kernel::driver::march::WrapperUniforms;
 use kernel::driver::nsub_table::{thresholds, NsubConfig};
-use kernel::driver::wrapper::{integrate, WrapperUniforms};
 use kernel::encode::by_kind::{encode_into_within, ByKind, Landing};
 use kernel::encode::encode;
 use kernel::generated::links::Defaults;
@@ -1428,7 +1430,13 @@ fn run(ic: &Ic<f64>) -> Ic<f64> {
         n_max: config.n_max,
         thresholds: thresholds(&config).expect("the default substep law"),
     };
-    let end = integrate::<Kdk, f64>(ic, &key);
+    let end = march_detecting::<Kdk, f64>(
+        ic,
+        &validation::drift::grid::<Kdk, _>(&key),
+        CollisionRadius::none(),
+        false,
+        u32::MAX,
+    );
     Ic {
         m: ic.m,
         r: end.r,

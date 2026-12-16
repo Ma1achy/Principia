@@ -37,8 +37,8 @@ use kernel::chart::{InvariantLE, Latent, MassSimplex, ShapeSphere, SuvakovPlane,
 use kernel::decode::Ic;
 use kernel::detect::collision::CollisionRadius;
 use kernel::detect::escape_rule::DefaultRule;
+use kernel::driver::march::WrapperUniforms;
 use kernel::driver::march::{march_rule, LoopUniforms, Pair};
-use kernel::driver::wrapper::WrapperUniforms;
 use kernel::generated::links::Defaults;
 use kernel::payload::{sd_detail, sd_state, tm_t_end_step, SimStateBase};
 use kernel::regularisation::pairs::DefaultOccupant;

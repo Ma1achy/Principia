@@ -17,14 +17,15 @@ use engine::time_path::{TimeBlend, TimeLock};
 use engine::trajectory::{same_bits, Lagrange, Member, Refused, Trajectory};
 use kernel::chart::Latent;
 use kernel::decode::Ic;
-use kernel::driver::advance::Advance;
-use kernel::driver::wrapper::{integrate_detecting, integrate_detecting_to};
+use kernel::driver::march::march_detecting;
+use kernel::driver::march::Pair;
 use kernel::occupant::rk4::Rk4;
 use kernel::payload::{sd_state, set_state, SimStateBase, STATE_BOUNDED, STATE_ESCAPE};
 use kernel::regularisation::az::AzReal;
 use kernel::regularisation::heggie::{HgConfig, HgParams, DEFAULT_TIME};
 use kernel::regularisation::pairs::DefaultOccupant;
 use kernel::regularisation::sync::{boundary_of_step, delta_sync};
+use kernel::regularisation::NoRegularisation;
 use validation::negative_control;
 
 /// The app's start view: "z_α × z_β" at its starting `z₀`, `q₁ = e_α`, `q₂ = e_β` (`gui::mock::state`).
@@ -579,12 +580,12 @@ negative_control!(
 
 // ── The default occupant's stop on the sync grid ──────────────────────────────────────────────────────────────────
 
-/// The wrapper's macro-step count for a row that reads sync boundary `j` at time `t`: the module's or a control's.
+/// The loop's macro-step count for a row that reads sync boundary `j` at time `t`: the module's or a control's.
 type MacroOf = fn(u32, f64, f32, f32) -> u32;
 
 /// Criterion: under the default key at `T = 13` (f32 `dt_macro`, `Δ_sync = 1/8`), for every sync boundary
 /// `j = 0 … 104`, read at its own time `j·Δ_sync`, and for every one of 1080 home-axis rows and the playhead at `T/2`,
-/// the wrapper's march to the macro-step count given lands on `j`, the latest sync boundary at or before the row's
+/// the loop's march to the macro-step count given lands on `j`, the latest sync boundary at or before the row's
 /// time: `boundary_of_step(m) = j`, and `m` is the least such.
 fn check_sync_stop(macro_of: MacroOf) {
     let key = uniforms(T).unwrap();
@@ -722,13 +723,19 @@ fn starts(size: [usize; 2]) -> Vec<Ic<f32>> {
 /// starts of a 16 × 16 scan of the view whose whole march to `T` ends in a terminal (a collision or a failure) before
 /// it, so that rows past a terminal are compared too. An escape is no terminal: with the stop option off its label is
 /// live and the march goes on.
-fn columns<A: Advance>(key: &MarchKey) -> Vec<Ic<f32>> {
+fn columns<A: Pair>(key: &MarchKey) -> Vec<Ic<f32>> {
     let mut out = starts([8, 1]);
     out.extend(
         starts([16, 16])
             .into_iter()
             .filter(|ic| {
-                let s = integrate_detecting::<A, f32>(ic, &key.loop_values, key.radius);
+                let s = march_detecting::<A, f32>(
+                    ic,
+                    &validation::drift::grid::<A, _>(&key.loop_values),
+                    key.radius,
+                    false,
+                    u32::MAX,
+                );
                 let state = sd_state(s.packed_a);
                 state != STATE_BOUNDED && state != STATE_ESCAPE
             })
@@ -749,26 +756,35 @@ struct C1 {
     terminal: usize,
 }
 
-/// The wrapper's stop for a row at time `t` under the occupant's grid: the macro-step index for an unregularised
-/// occupant, the macro-step count that lands on the row's sync boundary for a regularised one; `offset` boundaries
-/// past it on that grid, the control's.
+/// The loop's stop for a row at time `t` on the occupant's grid (`validation::drift::grid`), a landing index: the
+/// macro-step index under `none`, whose landings are its macro-steps; the row's sync boundary under a regulariser;
+/// `offset` landings past it, the control's.
 type StopOf = fn(f64, &MarchKey, u32) -> u32;
 
 fn macro_stop(t: f64, key: &MarchKey, offset: u32) -> u32 {
     index_at_or_before(f64::from(key.loop_values.dt_macro), t).unwrap() as u32 + offset
 }
 
-fn sync_stop(t: f64, key: &MarchKey, offset: u32) -> u32 {
+fn sync_stop(t: f64, _key: &MarchKey, offset: u32) -> u32 {
     let sync: f32 = delta_sync();
-    let j = index_at_or_before(f64::from(sync), t).unwrap() as u32 + offset;
-    macro_step_for_sync(j, key.loop_values.dt_macro, sync)
+    index_at_or_before(f64::from(sync), t).unwrap() as u32 + offset
+}
+
+/// The horizon, in macro-steps of the key's `dt_macro`, whose march by `A` on its grid ends on landing `m`: `m` itself
+/// under `none`; under a regulariser the least macro-step count that lands on sync boundary `m`.
+fn horizon_for<A: Pair>(m: u32, key: &MarchKey) -> u32 {
+    if std::any::type_name::<A::Reg>() == std::any::type_name::<NoRegularisation>() {
+        m
+    } else {
+        macro_step_for_sync(m, key.loop_values.dt_macro, delta_sync())
+    }
 }
 
 /// C1 on the occupant `A`: for each column and each 97th of 1080 rows of the home time axis at `T = 13`, the row's stop
-/// `m` (`stop_of`), the sample marched to `m` under the horizon `T` (`integrate_detecting_to`), against a run with `m`
-/// as its horizon (`horizon_steps = m`, the same `dt_macro`): every word but the state code compared. The reference's
+/// `m` (`stop_of`), the sample marched to landing `m` under the horizon `T`, against a run whose horizon ends on `m`
+/// ([`horizon_for`], the same `dt_macro`): every word but the state code compared. The reference's
 /// stop is `offset = 0`'s; the stopped sample's is `offset`'s.
-fn c1<A: Advance>(key: &MarchKey, stop_of: StopOf, offset: u32) -> C1 {
+fn c1<A: Pair>(key: &MarchKey, stop_of: StopOf, offset: u32) -> C1 {
     let axis = TimedPlane::untilted(start_plane(), T, 0.0)
         .unwrap()
         .home_time_axis(Axis::Vertical)
@@ -776,9 +792,20 @@ fn c1<A: Advance>(key: &MarchKey, stop_of: StopOf, offset: u32) -> C1 {
     let horizon = key.loop_values.horizon_steps;
     let mut found = C1::default();
     for ic in columns::<A>(key) {
-        let whole = integrate_detecting::<A, f32>(&ic, &key.loop_values, key.radius);
-        let at_top =
-            integrate_detecting_to::<A, f32>(&ic, &key.loop_values, key.radius, horizon, false);
+        let whole = march_detecting::<A, f32>(
+            &ic,
+            &validation::drift::grid::<A, _>(&key.loop_values),
+            key.radius,
+            false,
+            u32::MAX,
+        );
+        let at_top = march_detecting::<A, f32>(
+            &ic,
+            &validation::drift::grid::<A, _>(&key.loop_values),
+            key.radius,
+            false,
+            validation::drift::grid::<A, _>(&key.loop_values).landings,
+        );
         assert_eq!(
             words(&whole, false),
             words(&at_top, false),
@@ -788,11 +815,22 @@ fn c1<A: Advance>(key: &MarchKey, stop_of: StopOf, offset: u32) -> C1 {
             let t = axis.time.target(0.5, centre(j, ROWS)).unwrap();
             let m = stop_of(t, key, 0);
             let stop = stop_of(t, key, offset);
-            let stopped =
-                integrate_detecting_to::<A, f32>(&ic, &key.loop_values, key.radius, stop, false);
+            let stopped = march_detecting::<A, f32>(
+                &ic,
+                &validation::drift::grid::<A, _>(&key.loop_values),
+                key.radius,
+                false,
+                stop,
+            );
             let mut at_m = key.loop_values;
-            at_m.horizon_steps = m;
-            let reference = integrate_detecting::<A, f32>(&ic, &at_m, key.radius);
+            at_m.horizon_steps = horizon_for::<A>(m, key);
+            let reference = march_detecting::<A, f32>(
+                &ic,
+                &validation::drift::grid::<A, _>(&at_m),
+                key.radius,
+                false,
+                u32::MAX,
+            );
             found.rows += 1;
             let (a, b) = (words(&stopped, true), words(&reference, true));
             if a != b {
@@ -806,7 +844,8 @@ fn c1<A: Advance>(key: &MarchKey, stop_of: StopOf, offset: u32) -> C1 {
             if offset > 0 {
                 continue;
             }
-            let label = stop_label(&stopped, stop, horizon, false);
+            // The label reads the stop as a macro-step, the one landing `m` falls on.
+            let label = stop_label(&stopped, horizon_for::<A>(m, key), horizon, false);
             // With the stop option off the escape label is live, so a reference that ends `escape` at its horizon
             // carries the label there, not an outcome: the stopped sample reached its time, as a `bounded` one did.
             let state = sd_state(reference.packed_a);
@@ -836,7 +875,7 @@ fn c1<A: Advance>(key: &MarchKey, stop_of: StopOf, offset: u32) -> C1 {
 /// horizon; the stopped sample "reached its time"), 0 differing rows; a terminal's label kept; and at least one row
 /// past a terminal compared. The control's rows stopped one boundary past their own must differ in `r` or `p`, not
 /// only in the step count.
-fn check_c1<A: Advance>(name: &str, stop_of: StopOf, offset: u32) {
+fn check_c1<A: Pair>(name: &str, stop_of: StopOf, offset: u32) {
     let key = uniforms(T).unwrap();
     let found = c1::<A>(&key, stop_of, offset);
     println!(

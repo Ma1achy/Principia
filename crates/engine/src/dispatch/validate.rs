@@ -49,8 +49,8 @@
 use core::fmt;
 
 use kernel::detect::collision::CollisionRadius;
+use kernel::driver::march::WrapperUniforms;
 use kernel::driver::nsub_table::{thresholds, NsubTableError};
-use kernel::driver::wrapper::WrapperUniforms;
 use ledger::constants::{
     DELTA_SYNC, DISPATCH_CHUNK_SUBSTEPS, G, HORIZON_STEPS_MAX, M_TOTAL, T_HORIZON_MAX,
 };
@@ -316,7 +316,7 @@ impl Validated {
         self.horizon_steps
     }
 
-    /// The kernel wrapper's loop values at f64: `dt_macro`, `horizon_steps`, `N_max` and the table.
+    /// The kernel loop's values at f64: `dt_macro`, `horizon_steps`, `N_max` and the table.
     pub fn wrapper_uniforms_f64(&self) -> WrapperUniforms<f64> {
         WrapperUniforms {
             dt_macro: self.uniforms.dt_macro,
@@ -326,7 +326,7 @@ impl Validated {
         }
     }
 
-    /// The kernel wrapper's loop values at f32: `dt_macro` rounded once to f32, the rest as at f64.
+    /// The kernel loop's values at f32: `dt_macro` rounded once to f32, the rest as at f64.
     pub fn wrapper_uniforms_f32(&self) -> WrapperUniforms<f32> {
         WrapperUniforms {
             dt_macro: self.uniforms.dt_macro as f32,

@@ -12,8 +12,9 @@
 //! ```
 //!
 //! The regulariser `G` and the stepper `S` are type parameters, never a runtime switch, so a module compiled for one
-//! pair holds that pair's code alone. Every march but the FTLE's is on it: the GPU survey (`crate::stage::survey`), the
-//! CPU field, and the callers that record a path through [`march_watching`]'s per-step hook.
+//! pair holds that pair's code alone. Every march is on it: the GPU survey (`crate::stage::survey`), the CPU field, the
+//! FTLE with its shadow as the co-march (`super::benettin`), and the callers that record a path through
+//! [`march_watching`]'s per-step hook.
 //!
 //! **Chunks** ([`march_from`]): the loop starts at a landing from a [`Start`], fresh or resumed from what the last
 //! chunk stored, and returns the [`Mark`] the next chunk resumes from. Chunks cut at any landings are the uncut march,
@@ -29,19 +30,21 @@
 //! **A march that ends mid-interval** stores the state it latched, that interval not completed: Welford and `θ̃` hold
 //! the last landing's. Its `t_end_step` is the stop's tick inside the interval (`super::ticks`).
 //!
-//! **What it writes** is the wrapper's write (`super::wrapper`), with `t_end_step` in ticks, `saturated` from the
-//! substep law under `none` only (the regularised signals add theirs in [`super::wrapper::monitored`]), and
-//! `budget_bits` bit 31 where an interval hit the step cap.
+//! **What it writes** ([`finish`]): the label, the state, the readout and the counts, with `t_end_step` in ticks,
+//! `saturated` from the substep law under `none` only (the regularised signals add theirs in
+//! [`super::cadence::monitored`]), and `budget_bits` bit 31 where an interval hit the step cap.
 
-use super::advance::Cadence;
+use spirv_std::num_traits::Float;
+
+use super::advance::{Advance, AdvanceParams, AdvanceReal, Cadence};
+use super::cadence::monitored;
 use super::carried::Carried;
 use super::closure::Closure;
 use super::failure::{self, Recorder};
-use super::shape::{delta_dep, r_pole, theta_hold, Readout, NO_REFERENCE};
-use super::substep::{NsubThresholds, SubstepState};
+use super::shape::{delta_dep, r_pole, theta_hold, Readout, ReadoutReal, NO_REFERENCE};
+use super::substep::{NsubThresholds, Quantise, SubstepState};
 use super::ticks::Ticks;
 use super::welford::{self, Welford};
-use super::wrapper::{monitored, CoMarch, WrapperReal, WrapperUniforms};
 use crate::decode::Ic;
 use crate::detect::collision::CollisionRadius;
 use crate::detect::escape_rule::{DefaultRule, EscapeRule};
@@ -52,7 +55,7 @@ use crate::generated::links::LinkReal;
 use crate::occupant::{State, Stepper};
 use crate::payload::{
     bb_interval_capped, pack_times, sd_departed, sd_saturated, set_d_min_unset, set_dmin_pair,
-    set_interval_capped, SimStateBaseOf, SD_DMIN_PAIR_SENTINEL,
+    set_interval_capped, PayloadReal, SimStateBaseOf, SD_DMIN_PAIR_SENTINEL,
 };
 use crate::real::IeeeBits;
 use crate::regularisation::budget::latch_exhausted;
@@ -61,6 +64,65 @@ use crate::regularisation::sync::{delta_sync, eta};
 use crate::regularisation::Composed;
 use crate::shape::{config_in_disc, shape};
 use crate::word::WordBuffer;
+
+/// The float type a march runs at: an occupant's ([`AdvanceReal`]), a payload's ([`PayloadReal`]), quantised for
+/// the substep law's `d²` ([`Quantise`]), with the shape map's `Float` functions for the Welford `y`
+/// ([`welford::y`]), and the shape readout's ([`ReadoutReal`]): f32 and f64.
+pub trait WrapperReal: AdvanceReal + PayloadReal + Quantise + Float + ReadoutReal {}
+
+impl<R: AdvanceReal + PayloadReal + Quantise + Float + ReadoutReal> WrapperReal for R {}
+
+/// The sim-key values a march is built from (integrator_contract Part 3), constant across a dispatch; `SimUniforms`
+/// carries them, and [`LoopUniforms::new`] makes the loop's values of them.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WrapperUniforms<R> {
+    /// The event times' tick `τ`, `max(1e-3, T/65535)` (Part 3), as the host computed it.
+    pub dt_macro: R,
+    /// The horizon in ticks, `⌈T/dt_macro⌉`, as the host computed it, at most 65535 (Part 5).
+    pub horizon_steps: u32,
+    /// The substep cap `N_max`, at least 1 and at most the table's maximum length (Part 3).
+    pub n_max: u32,
+    /// The sim key's `N_sub` thresholds (dd_integrator §3.3).
+    pub thresholds: NsubThresholds,
+}
+
+/// A trajectory the loop marches beside the sample's own (dd_integrator §3.4): the Benettin shadow
+/// ([`super::benettin`]). It is never the sample: nothing it does reaches the sample's state or its cadence.
+///
+/// The hook is the regulariser box's ([`Regulariser::CO_MARCH`]): `none` calls [`CoMarch::after_block`] per block. A
+/// regulariser without the joint step never calls it, and a shadow beside one is not marched (its joint march is not built).
+pub trait CoMarch<R: AdvanceReal> {
+    /// Runs after the sample's block `block` under `none`: `start` the state it began from, `end` the state it reached,
+    /// `params` the block's `dt_step` and `N_sub`, and `taken` the steps it took, `N_sub` unless its `done` cut the
+    /// block short. `A` is the stepper.
+    fn after_block<A: Advance>(
+        &mut self,
+        start: &State<R>,
+        end: &State<R>,
+        block: u32,
+        params: &AdvanceParams<R>,
+        taken: u32,
+    );
+
+    /// Runs at each landing on the sync grid, on the state `end` the sample landed with: the per-landing consumer of
+    /// a trajectory beside the sample (the Benettin shadow's renormalisation count).
+    #[inline]
+    fn on_landing(&mut self, _end: &State<R>) {}
+}
+
+/// No trajectory beside the sample's.
+impl<R: AdvanceReal> CoMarch<R> for () {
+    #[inline]
+    fn after_block<A: Advance>(
+        &mut self,
+        _start: &State<R>,
+        _end: &State<R>,
+        _block: u32,
+        _params: &AdvanceParams<R>,
+        _taken: u32,
+    ) {
+    }
+}
 
 /// The values the loop reads, constant across a dispatch.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -86,10 +148,10 @@ pub struct LoopUniforms<R> {
 }
 
 impl<R: WrapperReal> LoopUniforms<R> {
-    /// The loop's values for the wrapper's `w` at `Δ_sync` and `η`: `τ` the wrapper's `dt_macro` (the macro-step it
+    /// The loop's values for the sim key `w` at `Δ_sync` and `η`: `τ` the key's `dt_macro` (the macro-step it
     /// stretches is the tick the event times stretch to), `dt_step` the register's `dt_macro_floor` at `R`, `M` its
     /// whole multiple in `Δ_sync` (the configuration refuses one that is not), and the landings `n_land` of the
-    /// wrapper's horizon.
+    /// key's horizon.
     #[inline]
     pub fn new(w: &WrapperUniforms<R>, delta_sync: R, eta: R) -> Self {
         let dt_step = R::at_width(const { DT_STEP as f32 }, DT_STEP);
@@ -538,8 +600,8 @@ struct Finish<R> {
     n_0: [R; 3],
 }
 
-/// The march's own write, the wrapper's (`super::wrapper`): its label, the state it stored (a failed march's last
-/// finite state), the readout and the counts.
+/// The march's own write: its label, the state it stored (a failed march's last finite state), the readout and the
+/// counts.
 #[inline]
 fn finish<R: WrapperReal, C: Cadence<R>>(
     cadence: Recorder<R, C>,

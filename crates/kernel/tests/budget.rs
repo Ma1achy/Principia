@@ -2,7 +2,7 @@
 //! payload §2's `budget_bits`):
 //! - `budget_undetermined_*`: a Heggie × RK4 copy that runs out of its budget stops `running`, its sticky
 //!   `budget_exhausted` bit set and `saturated` with it, its state kept, never a physical outcome; a later dispatch
-//!   hands it back word for word, never marching it on; and through `integrate_with` over many macro-steps the budget
+//!   hands it back word for word, never marching it on; and through `march_with` over many macro-steps the budget
 //!   binds on the copy's cumulative step total, never on one call's.
 //! - `budget_rate_*`: the allowance is `max(N_min, rate · t)`, `N_min` holding an early encounter whose
 //!   `rate · t` is still small; and it is checked every step, so a march overruns its allowance by at most one step and
@@ -12,18 +12,27 @@
 //! Pythagorean problem (a deep close-encounter march) at f64 and f32, under step-control values that are not the
 //! calibrations (`cargo xtask gate step-budget --propose` proposes those).
 
+use kernel::driver::advance::Lent;
+use kernel::driver::march::march_with;
+use kernel::driver::march::LoopUniforms;
+use kernel::driver::march::Pair;
 use std::sync::atomic::{AtomicU32, Ordering};
+
+use kernel::driver::march::CoMarch;
+use kernel::driver::substep::SubstepState;
+use kernel::driver::ticks::Ticks;
+use kernel::occupant::Stepper;
+use kernel::regularisation::interval::{Interval, Regulariser, StepWatch};
 
 use kernel::decode::Ic;
 use kernel::detect::collision::CollisionRadius;
-use kernel::driver::advance::{Advance, AdvanceParams, AdvanceReal, Advanced, Cadence, Reached};
-use kernel::driver::benettin::{integrate_ftle, BenettinParams};
+use kernel::driver::advance::Cadence;
+use kernel::driver::benettin::BenettinParams;
+use kernel::driver::cadence::monitored;
 use kernel::driver::cadence::WrapperCadence;
 use kernel::driver::carried::Carried;
+use kernel::driver::march::{WrapperReal, WrapperUniforms};
 use kernel::driver::terminal::finished;
-use kernel::driver::wrapper::{
-    integrate_resumed_with, integrate_with, monitored, WrapperReal, WrapperUniforms,
-};
 use kernel::occupant::rk4::Rk4;
 use kernel::occupant::{Geom, State};
 use kernel::payload::{
@@ -96,7 +105,7 @@ impl HgConfig for Loose {
     }
 }
 
-/// The step total [`Tight`] allows, at rate 0: more than any one call of the wrapper's takes on Burrau's march (one
+/// The step total [`Tight`] allows, at rate 0: more than any one call of the loop's takes on Burrau's march (one
 /// sync interval at most, since a macro-step of `T = 50`'s sim key is far shorter than `Δ_sync`), which
 /// [`budget_undetermined_binds_on_the_cumulative_count`] measures and asserts, and fewer than the march to `T` takes
 /// together. A fixture input, not a threshold.
@@ -121,15 +130,23 @@ type HgTight = Composed<Rk4, Heggie<Tight>>;
 /// The horizon of every run here, the default `T`.
 const T: f64 = 50.0;
 
-/// `A`'s run of Burrau at `R` to `T`, through the wrapper and its own cadence, the monitored fields written.
-fn run<A: Advance, R: P>() -> SimStateBaseOf<R>
+/// `A`'s run of Burrau at `R` to `T`, through the loop and its own cadence, the monitored fields written.
+fn run<A: Pair, R: P>() -> SimStateBaseOf<R>
 where
     f64: AsR<R>,
 {
     let ic = burrau::<R>();
     let key: WrapperUniforms<R> = sim_key(T);
     let mut cadence = WrapperCadence::new(&ic.m, &ic.r, &ic.p);
-    monitored(integrate_with::<A, R, _>(&ic, &key, &mut cadence), &cadence)
+    monitored(
+        march_with::<A, R, _>(
+            &ic,
+            &crate::march_support::grid::<A, _>(&key),
+            Lent(&mut cadence),
+        )
+        .0,
+        &cadence,
+    )
 }
 
 /// `s`'s words, its reals by their bits: what "word for word" compares.
@@ -214,7 +231,7 @@ where
     );
 }
 
-/// A later dispatch to the horizon, as the scheduler makes one: the wrapper's resumed march with a fresh cadence.
+/// A later dispatch to the horizon, as the scheduler makes one: the loop's resumed march with a fresh cadence.
 fn resumed<R: P>(stored: &SimStateBaseOf<R>) -> SimStateBaseOf<R>
 where
     f64: AsR<R>,
@@ -222,7 +239,13 @@ where
     let ic = burrau::<R>();
     let key: WrapperUniforms<R> = sim_key(T);
     let mut cadence = WrapperCadence::new(&ic.m, &stored.r, &stored.p);
-    let out = integrate_resumed_with::<HgTight, R, _>(&ic, &key, &mut cadence, stored, u32::MAX);
+    let out = crate::march_support::resumed_with::<HgTight, R, _>(
+        &ic,
+        &key,
+        &mut cadence,
+        stored,
+        u32::MAX,
+    );
     cadence.finish(out)
 }
 
@@ -258,8 +281,13 @@ where
         delta_0: 1e-8.to_r(),
         n_renorm: 10,
     };
-    let ftle =
-        integrate_ftle::<HgTight, R>(&burrau::<R>(), &key, CollisionRadius::none(), params, false);
+    let ftle = crate::march_support::ftle::<HgTight, R>(
+        &burrau::<R>(),
+        &key,
+        CollisionRadius::none(),
+        params,
+        false,
+    );
     let budget_bits = keep(ftle.budget_bits);
     println!(
         "{name}: base budget_bits {:#010x} dE_reg {:#010x}; FTLE {budget_bits:#010x} {:#010x}",
@@ -299,81 +327,75 @@ negative_control!(
     check_ftle_exhausted::<f64>("Heggie × RK4, FTLE, f64, budget_bits dropped", |_| 0)
 );
 
-/// The largest running-step increment one wrapper call made, across the calls since it was reset.
+/// The largest running-step increment one interval made, across the intervals since it was reset.
 static LARGEST_CALL: AtomicU32 = AtomicU32::new(0);
 
-/// `A`, with each call's increment of the carried running step total recorded in [`LARGEST_CALL`].
-struct Measured<A>(core::marker::PhantomData<A>);
+/// The regulariser `G`, with each interval's increment of the carried running step total recorded in [`LARGEST_CALL`].
+struct Measured<G>(core::marker::PhantomData<G>);
 
-impl<A: Advance> Advance for Measured<A> {
-    const OWN_SAMPLING: bool = A::OWN_SAMPLING;
-
-    fn advance<R: AdvanceReal, C: Cadence<R>>(
-        state: &State<R>,
-        geom: &Geom<R>,
-        t_now: u32,
-        t_target: u32,
-        params: &AdvanceParams<R>,
-        cadence: &mut C,
-    ) -> Advanced<R> {
-        A::advance(state, geom, t_now, t_target, params, cadence)
-    }
-
-    fn advance_carrying<R: AdvanceReal, C: Cadence<R>>(
-        state: &State<R>,
-        geom: &Geom<R>,
-        t_now: u32,
-        t_target: u32,
-        params: &AdvanceParams<R>,
-        cadence: &mut C,
+impl<G: Regulariser> Regulariser for Measured<G> {
+    fn advance_interval<
+        S: Stepper,
+        R: WrapperReal,
+        C: Cadence<R>,
+        W: StepWatch<R>,
+        M: CoMarch<R>,
+    >(
         carried: &mut Carried<R>,
-    ) -> (Advanced<R>, Reached) {
+        substep: &mut SubstepState,
+        state: &State<R>,
+        k: u32,
+        u: &LoopUniforms<R>,
+        ticks: &Ticks<R>,
+        cadence: &mut C,
+        watch: &mut W,
+        co: &mut M,
+    ) -> Interval<R> {
         let before = carried.steps;
-        let out = A::advance_carrying(state, geom, t_now, t_target, params, cadence, carried);
+        let out = G::advance_interval::<S, R, C, W, M>(
+            carried, substep, state, k, u, ticks, cadence, watch, co,
+        );
         LARGEST_CALL.fetch_max(carried.steps - before, Ordering::Relaxed);
         out
     }
 }
 
-/// `A` with the carried running total set back to 0 before every call: a budget read per call, never cumulatively,
-/// the control of [`budget_undetermined_binds_on_the_cumulative_count`] and its rated twin.
+/// `G` with the carried running total set back to 0 before every interval: a budget read per interval, never
+/// cumulatively, the control of [`budget_undetermined_binds_on_the_cumulative_count`] and its rated twin.
 #[cfg(feature = "controls")]
-struct PerCall<A>(core::marker::PhantomData<A>);
+struct PerCall<G>(core::marker::PhantomData<G>);
 
 #[cfg(feature = "controls")]
-impl<A: Advance> Advance for PerCall<A> {
-    const OWN_SAMPLING: bool = true;
-
-    fn advance<R: AdvanceReal, C: Cadence<R>>(
-        state: &State<R>,
-        geom: &Geom<R>,
-        t_now: u32,
-        t_target: u32,
-        params: &AdvanceParams<R>,
-        cadence: &mut C,
-    ) -> Advanced<R> {
-        A::advance(state, geom, t_now, t_target, params, cadence)
-    }
-
-    fn advance_carrying<R: AdvanceReal, C: Cadence<R>>(
-        state: &State<R>,
-        geom: &Geom<R>,
-        t_now: u32,
-        t_target: u32,
-        params: &AdvanceParams<R>,
-        cadence: &mut C,
+impl<G: Regulariser> Regulariser for PerCall<G> {
+    fn advance_interval<
+        S: Stepper,
+        R: WrapperReal,
+        C: Cadence<R>,
+        W: StepWatch<R>,
+        M: CoMarch<R>,
+    >(
         carried: &mut Carried<R>,
-    ) -> (Advanced<R>, Reached) {
+        substep: &mut SubstepState,
+        state: &State<R>,
+        k: u32,
+        u: &LoopUniforms<R>,
+        ticks: &Ticks<R>,
+        cadence: &mut C,
+        watch: &mut W,
+        co: &mut M,
+    ) -> Interval<R> {
         carried.steps = 0;
-        A::advance_carrying(state, geom, t_now, t_target, params, cadence, carried)
+        G::advance_interval::<S, R, C, W, M>(
+            carried, substep, state, k, u, ticks, cadence, watch, co,
+        )
     }
 }
 
-/// Asserts that through `integrate_with`, over the many macro-steps of `T`'s sim key, `A` (`Tight`'s budget) runs out,
-/// and that no one call took as many steps as the budget allows, so it ran out on the cumulative count alone.
-fn check_cumulative<A: Advance>() {
+/// Asserts that over the many intervals of `T`'s march, `A` (`Tight`'s budget) runs out,
+/// and that no one interval took as many steps as the budget allows, so it ran out on the cumulative count alone.
+fn check_cumulative<A: Pair>() {
     LARGEST_CALL.store(0, Ordering::Relaxed);
-    let loose = run::<Measured<HgLoose>, f64>();
+    let loose = run::<Composed<Rk4, Measured<Heggie<Loose>>>, f64>();
     let largest = LARGEST_CALL.load(Ordering::Relaxed);
     let key: WrapperUniforms<f64> = sim_key(T);
     println!(
@@ -405,7 +427,7 @@ negative_control!(
     budget_undetermined_binds_on_the_cumulative_count,
     "a budget whose count is reset at every call never binds",
     expected = "the budget did not bind on the cumulative count",
-    check_cumulative::<PerCall<HgTight>>()
+    check_cumulative::<Composed<Rk4, PerCall<Heggie<Tight>>>>()
 );
 
 /// The rated budget's floor: above the largest one call's steps (609, measured above), so a count reset per call never
@@ -454,10 +476,10 @@ impl HgConfig for FloorAlone {
     }
 }
 
-/// Asserts that through `integrate_with`, with `step_budget_rate > 0`, `A` runs out after its first macro-step, and
-/// that at that time `rate · t` is above `N_min`, so the rate term, read against the time carried across seam calls,
+/// Asserts that with `step_budget_rate > 0`, `A` runs out after its first macro-step, and
+/// that at that time `rate · t` is above `N_min`, so the rate term, read against the time carried across intervals,
 /// is the one that bound.
-fn check_cumulative_rated<A: Advance>() {
+fn check_cumulative_rated<A: Pair>() {
     let key: WrapperUniforms<f64> = sim_key(T);
     let out = run::<A, f64>();
     let n = tm_t_end_step(out.times);
@@ -492,7 +514,7 @@ negative_control!(
     budget_undetermined_binds_on_the_cumulative_count_at_a_rate,
     "a rated budget whose count is reset at every call never binds",
     expected = "the rated budget did not bind on the cumulative count",
-    check_cumulative_rated::<PerCall<HgRated>>()
+    check_cumulative_rated::<Composed<Rk4, PerCall<Heggie<Rated>>>>()
 );
 
 negative_control!(
