@@ -332,6 +332,9 @@ pub struct Scale {
     /// The computed axis's round values. `None`, or any preset rule but the automatic one, takes the preset's rule
     /// over `low..high`.
     pub majors: Option<Vec<f64>>,
+    /// Where each of `majors` sits, as a fraction of the edge from its low end: a warped axis's, whose values are not
+    /// linear in the edge. `None` places each value linearly between `low` and `high`.
+    pub positions: Option<Vec<f64>>,
     /// `1` for a chart alone; a blend's end draws at its share.
     pub fade: f64,
     pub marks: Vec<EdgeMark>,
@@ -344,6 +347,7 @@ impl Scale {
             low,
             high,
             majors: None,
+            positions: None,
             fade: 1.0,
             marks: Vec::new(),
         }
@@ -456,17 +460,32 @@ pub fn build(
                     .iter()
                     .any(|m| m.kind == MarkKind::Constant && f > m.from && f < m.to)
             };
-            let majors: Vec<f64> = match (&axes.major.which, &scale.majors) {
-                (Major::Auto(_), Some(values)) => values.clone(),
-                (which, _) => major_values(which, low, high, px),
-            }
-            .into_iter()
-            .filter(|v| !in_run(fraction(*v)))
-            .collect();
+            // Each major with its fraction of the edge. A warped ruler's values sit where it places them, whatever the
+            // preset's rule: don't place them linearly between the ends, its values are not linear in the edge.
+            let placed: Vec<(f64, f64)> =
+                match (&axes.major.which, &scale.majors, &scale.positions) {
+                    (_, Some(values), Some(at)) => values
+                        .iter()
+                        .copied()
+                        .zip(at.iter().copied())
+                        .collect::<Vec<_>>(),
+                    (Major::Auto(_), Some(values), None) => {
+                        values.iter().map(|&v| (v, fraction(v))).collect::<Vec<_>>()
+                    }
+                    (which, _, _) => major_values(which, low, high, px)
+                        .into_iter()
+                        .map(|v| (v, fraction(v)))
+                        .collect::<Vec<_>>(),
+                }
+                .into_iter()
+                .filter(|(_, f)| !in_run(*f))
+                .collect();
+            let majors: Vec<f64> = placed.iter().map(|(v, _)| *v).collect();
             let make = |style: &super::model::LineStyle, strength: f64| {
                 faded(style, scale.fade * strength)
             };
-            if let Some((m, Some(style))) = &minor {
+            // A warped ruler has no linear stretch between its majors to put minors on.
+            if let (Some((m, Some(style))), None) = (&minor, &scale.positions) {
                 let style = make(style, 1.0);
                 for v in minor_values(&majors, m.per_major) {
                     if in_run(fraction(v)) {
@@ -481,9 +500,9 @@ pub fn build(
                 }
             }
             let ruler_style = make(&major_style, 1.0);
-            for &v in &majors {
+            for &(_, f) in &placed {
                 out.requests.push(Request {
-                    line: tick(fraction(v), axes.major.length_px, direction),
+                    line: tick(f, axes.major.length_px, direction),
                     style: ruler_style.clone(),
                     label: None,
                     text: None,
@@ -550,7 +569,7 @@ pub fn build(
                 } else {
                     3
                 };
-                for (n, &v) in majors.iter().enumerate() {
+                for (n, &(v, f)) in placed.iter().enumerate() {
                     if n % axes.labels.stride.max(1) != 0 {
                         continue;
                     }
@@ -564,7 +583,7 @@ pub fn build(
                         (true, Direction::Across) => -(length / 2.0) - LABEL_GAP,
                         (true, Direction::In) => -(length + LABEL_GAP),
                     };
-                    let p = at_f(fraction(v));
+                    let p = at_f(f);
                     let at = [p[0] + out_of[0] * reach, p[1] + out_of[1] * reach];
                     // Where the label's box touches `at`: the side of it facing the figure for an outside label, the
                     // side facing the edge for an inside one.
@@ -742,10 +761,60 @@ mod tests {
             low: -1.0,
             high: 1.0,
             majors: Some(majors.to_vec()),
+            positions: None,
             fade,
             marks,
         }
     }
+
+    /// A warped ruler's majors and their labels sit at the fractions it gives, not linearly between its ends.
+    /// Criterion: a ruler over `0..1` whose major `0.5` it places at fraction `0.75` draws that label at x = 237.5 on the
+    /// 250 px edge from x = 50, to 1e-9 px, and draws its three majors alone, no minor. Control: the same ruler with its
+    /// positions dropped puts `0.5` at fraction `0.5`, x = 175.
+    fn warped_ruler_holds(drop_positions: bool) {
+        let mut scale = ruler(&[0.0, 0.5, 1.0], 1.0, Vec::new());
+        scale.low = 0.0;
+        if !drop_positions {
+            scale.positions = Some(vec![0.0, 0.75, 1.0]);
+        }
+        let lib = Library::default();
+        let axes = Axes::preset(Preset::Screen);
+        let d = build(
+            &axes,
+            &bottom(vec![scale]),
+            [50.0, 40.0, 300.0, 290.0],
+            &|l| lib.resolve(l),
+        );
+        let label = d
+            .texts
+            .iter()
+            .find(|t| t.text == "0.5")
+            .expect("the label 0.5");
+        assert!(
+            (label.at[0] - 237.5).abs() < 1e-9,
+            "the warped major is not where its value is: label at {}",
+            label.at[0]
+        );
+        let ticks = d
+            .requests
+            .iter()
+            .filter(|r| r.line.points.len() == 2 && r.label.is_none())
+            .filter(|r| (r.line.points[0][1] - 290.0).abs() < 1e-9)
+            .count();
+        assert_eq!(ticks, 3, "a warped ruler draws its majors alone");
+    }
+
+    #[test]
+    fn warped_ruler_places_its_majors() {
+        warped_ruler_holds(false);
+    }
+
+    negative_control!(
+        warped_ruler_places_its_majors,
+        "the positions dropped, the majors placed linearly",
+        expected = "the warped major is not where its value is",
+        warped_ruler_holds(true)
+    );
 
     fn mark(kind: MarkKind, from: f64, to: f64, strength: f64, value: f64) -> EdgeMark {
         EdgeMark {

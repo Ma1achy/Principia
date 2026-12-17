@@ -17,14 +17,14 @@ fn mock_app() -> App<MockSide> {
 }
 use crate::app::App;
 use crate::capture::PIXELS_PER_POINT;
-use crate::explore::axis_labels::{end_text, texts, Axis};
+use crate::explore::axis_labels::{end_text, figure_in, strips, texts, Axis};
 use crate::headless::{Headless, Name};
 use crate::layout::Layout;
 use crate::side::MockSide;
 
 /// The names inside the strip under the figure, left to right.
 fn strip_names(h: &mut Headless, app: &mut App<MockSide>) -> Vec<Name> {
-    let strip = Layout::new(h.screen(), PIXELS_PER_POINT).axis_x;
+    let strip = figure_strips(h)[1];
     let px = |v: f32| f64::from(v * PIXELS_PER_POINT);
     let mut inside: Vec<Name> = names(h, app)
         .into_iter()
@@ -72,10 +72,23 @@ fn drag(h: &mut Headless, app: &mut App<MockSide>, delta: egui::Vec2) {
     }
 }
 
+/// The figure, the view square in the canvas, and the strips under it and left of it.
+fn figure_strips(h: &Headless) -> [egui::Rect; 3] {
+    let layout = Layout::new(h.screen(), PIXELS_PER_POINT);
+    let figure = figure_in(layout.figure, layout.field).0;
+    let (x, y) = strips(figure);
+    [figure, x, y]
+}
+
+/// The figure's span of the field.
+fn span_now(h: &Headless) -> [f64; 4] {
+    let layout = Layout::new(h.screen(), PIXELS_PER_POINT);
+    figure_in(layout.figure, layout.field).1
+}
+
 /// The axes the strips read: the plane's over the figure's span of the field.
 fn axes_now(h: &Headless, app: &App<MockSide>) -> [Axis; 2] {
-    let span = Layout::new(h.screen(), PIXELS_PER_POINT).span(true);
-    crate::explore::axis_labels::axes_over(&plane(app), span)
+    crate::explore::axis_labels::axes_over(&plane(app), span_now(h))
 }
 
 fn plane(app: &App<MockSide>) -> Plane {
@@ -88,7 +101,7 @@ fn mock_axis_labels_name_each_axis_and_its_ends_beside_the_figure() {
     let mut h = headless();
     let _ = h.frame(&mut app, Vec::new());
     let [horizontal, vertical] = axes_now(&h, &app);
-    let [s0, t0, s1, t1] = Layout::new(h.screen(), PIXELS_PER_POINT).span(true);
+    let [s0, t0, s1, t1] = span_now(&h);
     // The mock's chart, z_α × z_β at z₀ = (0.180, 0.31757693755701344, …), span 2 along each.
     let close = |a: &Axis, b: &Axis| {
         a.name == b.name && (a.low - b.low).abs() < 1e-12 && (a.high - b.high).abs() < 1e-12
@@ -99,13 +112,14 @@ fn mock_axis_labels_name_each_axis_and_its_ends_beside_the_figure() {
         high: -0.82 + 2.0 * s1,
     };
     assert!(close(&horizontal, &expected), "{horizontal:?}");
-    rejects("the field's own ends under a wider figure", || {
-        let field = Axis {
-            low: -0.82,
-            high: 1.18,
+    rejects("the canvas's ends, wider than the figure", || {
+        let [c0, _, c1, _] = Layout::new(h.screen(), PIXELS_PER_POINT).span(true);
+        let canvas = Axis {
+            low: -0.82 + 2.0 * c0,
+            high: -0.82 + 2.0 * c1,
             ..expected.clone()
         };
-        assert!(close(&horizontal, &field))
+        assert!(close(&horizontal, &canvas))
     });
     assert_eq!(
         vertical,
@@ -121,9 +135,8 @@ fn mock_axis_labels_name_each_axis_and_its_ends_beside_the_figure() {
         strip, want,
         "low end, name, high end, left to right, under the figure"
     );
-    // The strip is the figure's, wider than the field's [0, 1]² along the longer way.
-    // The default window's figure spans s from −0.0541 to 1.0530 of the field, so z_α reads −0.82 + 2s at its ends.
-    assert_eq!(want, ["−0.93", "z_α →", "+1.29"]);
+    // The strip is the figure's, the view square: z_α reads −0.82 + 2s at its ends, s from 0 to 1.
+    assert_eq!(want, ["−0.82", "z_α →", "+1.18"]);
     rejects("the vertical axis's texts", || {
         assert_eq!(strip, Vec::from(texts(&vertical, "→")));
     });
@@ -255,7 +268,7 @@ fn mock_axis_labels_vertical_axis_reads_upwards_beside_the_figure() {
     let mut app = mock_app();
     let mut h = headless();
     let _ = h.frame(&mut app, Vec::new());
-    let strip = Layout::new(h.screen(), PIXELS_PER_POINT).axis_y;
+    let strip = figure_strips(&h)[2];
     let [_, vertical] = axes_now(&h, &app);
     let want = texts(&vertical, "→");
     // z_β ± 1.

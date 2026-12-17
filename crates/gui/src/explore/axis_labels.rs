@@ -1,17 +1,19 @@
 //! The figure's axis labels (render_gui_spec §G2, "Axis labels carry the short axis name and the range at each end";
 //! GUI_DESIGN_NOTES § "01 Explore"): each axis's short name and its value at each end of the figure, in the strips
 //! beside the figure, never over it (§G1). They are the computed axis's (`engine::computed_axes`): its name, and its
-//! value at `s = 0` and `s = 1` (`t = 0` and `t = 1`) through the figure's centre, so a pan updates them. The ends are
-//! the chart's own on the mock; the real chart's ranges are wired where the real engine is.
+//! value at `s = 0` and `s = 1` (`t = 0` and `t = 1`) through the figure's centre, so a pan updates them. A registered
+//! chart's axes are its own (`engine::computed_axes::chart`): its registry names, its quantities through its window.
+//! With the ticks on, the ticks carry the values and [`show_titles`] the names.
 
 use std::f32::consts::FRAC_PI_2;
 
 use eframe::egui::{self, Align, Align2, Layout as EguiLayout, Rect, RichText, Ui, UiBuilder};
+use engine::computed_axes::chart::ChartAxes;
 use engine::computed_axes::{
     computed_axes, edge_axis, marks as marks_of, round_values, Chart, LinearWindow, Mark, Ruler,
     Side,
 };
-use engine::contract::sim_config::{ChartId, Plane, SimConfig};
+use engine::contract::sim_config::{Plane, SimConfig};
 use engine::edge::saturate::Squash;
 use engine::edge::Kind;
 use engine::render::lines::axes::{EdgeMark, MarkKind, Scale};
@@ -60,58 +62,70 @@ pub fn axes_over(plane: &Plane, span: [f64; 4]) -> [Axis; 2] {
     })
 }
 
-/// The free-fall plane's window over `(ξ, η)`, body 2's position (bodies 0 and 1 sit at `(∓½, 0)`): the key's own
-/// window, which is what the quads are cells of. `None` on every other chart.
-pub fn third_body_window(sim: &SimConfig) -> Option<LinearWindow> {
-    plane_axes(sim).map(|(_, names)| {
-        LinearWindow::chart(names, sim.chart.window.centre, sim.chart.window.half)
-    })
+/// The window of a chart whose parameter is its coordinates (the free-fall plane's `(ξ, η)`, the Šuvakov plane's
+/// `(p₁, p₂)`), over its registry names: the key's own window, which is what the quads are cells of. `None` on the
+/// latent chart and on a nonlinear chart.
+pub fn linear_window(sim: &SimConfig) -> Option<LinearWindow> {
+    let axes = ChartAxes::of(sim).filter(ChartAxes::is_linear)?;
+    Some(LinearWindow::chart(
+        axes.names,
+        sim.chart.window.centre,
+        sim.chart.window.half,
+    ))
 }
 
-/// The registry name and the axis names of the plane `sim`'s chart shows through its own window: the free-fall plane's
-/// `(ξ, η)` and the Šuvakov plane's `(p₁, p₂)`; `None` on every other chart.
-fn plane_axes(sim: &SimConfig) -> Option<(&'static str, [&'static str; 2])> {
-    match sim.chart.id {
-        ChartId::ThirdBody { .. } => Some(("ThirdBody", ["ξ", "η"])),
-        ChartId::SuvakovPlane { .. } => Some(("SuvakovPlane", ["p₁", "p₂"])),
-        _ => None,
-    }
-}
-
-/// The chart's name by its axes, as the badge over the figure reads it: "ξ × η" on the free-fall plane, else the
-/// latent plane's dominant axes.
+/// The chart's name by its axes, as the badge over the figure reads it: a registered chart's two registry names
+/// ("L_z × E"), else the latent plane's dominant axes.
 pub fn chart_name(sim: &SimConfig) -> String {
-    match third_body_window(sim) {
-        Some(w) => format!("{} × {}", w.names[0], w.names[1]),
+    match ChartAxes::of(sim) {
+        Some(axes) => axes.name(),
         None => crate::explore::manifold_view::View::read(sim).name(),
     }
 }
 
-/// The horizontal and the vertical axis of `sim`'s chart over `span`: the free-fall plane's `ξ` and `η` over its own
-/// window, else the latent plane's ([`axes_over`]).
+/// The names of `sim`'s horizontal and vertical axes: a registered chart's registry names, else the latent plane's
+/// computed axes' ([`axes_over`]).
+pub fn axis_names(sim: &SimConfig) -> [String; 2] {
+    match ChartAxes::of(sim) {
+        Some(axes) => axes.names.map(str::to_owned),
+        None => axes_over(&sim.plane, [0.0, 0.0, 1.0, 1.0]).map(|a| a.name),
+    }
+}
+
+/// The horizontal and the vertical axis of `sim`'s chart over `span`: a registered chart's own axes through the key's
+/// window ([`ChartAxes`]), else the latent plane's ([`axes_over`]).
 pub fn axes_of(sim: &SimConfig, span: [f64; 4]) -> [Axis; 2] {
-    let Some(window) = third_body_window(sim) else {
+    let Some(chart) = ChartAxes::of(sim) else {
         return axes_over(&sim.plane, span);
     };
-    let shown = shown(&window, span);
     [Side::Bottom, Side::Left].map(|side| {
-        match edge_axis(&shown, side, 1)
-            .ok()
-            .and_then(|e| Some((e.name, e.linear?)))
-        {
-            Some((name, [a, b])) => Axis {
-                name,
-                low: a,
-                high: a + b,
-            },
-            None => Axis {
-                name: String::new(),
-                low: 0.0,
-                high: 0.0,
-            },
+        let k = usize::from(side == Side::Left);
+        match chart.edge(side, span, 2, TICK_TOL) {
+            Ok(e) => {
+                let t = &e.terms[0];
+                Axis {
+                    name: e.name,
+                    low: t.offset,
+                    high: t.offset + t.slope,
+                }
+            }
+            // No scale along the edge: the value there, at the edge's start.
+            Err(_) => {
+                let v = chart.value(k, chart.point(side, span, 0.0));
+                Axis {
+                    name: chart.names[k].to_owned(),
+                    low: v,
+                    high: v,
+                }
+            }
         }
     })
 }
+
+/// How close a warped ruler's tick lies to its round value, relative to `max(1, |value|)`. Don't loosen it to a
+/// pixel's worth of value: where the quantity is flat (`K = K_max·v²` at `v = 0`) a value tolerance `ε` places the tick
+/// up to `√ε` of the edge off.
+const TICK_TOL: f64 = 1e-13;
 
 /// One chart's part of the figure's axes: its window over the unit square `(s, t) ∈ [0, 1]²`, the kind in force on each
 /// of its edges (`[axis][side]`, side 0 past `0`, side 1 past `1`) with the squash of a saturating edge, and the factor
@@ -129,6 +143,8 @@ pub struct ChartLeaf {
 #[derive(Clone, Debug, PartialEq)]
 pub enum FigureChart {
     Window(Box<ChartLeaf>),
+    /// A nonlinear chart's own axes, each read through the kernel's forward of its parameter.
+    Quantity(Box<ChartAxes>),
     /// The blend of `a` and `b` at the share `s` of `b`.
     Blend {
         a: Box<FigureChart>,
@@ -148,28 +164,30 @@ impl FigureChart {
         }))
     }
 
-    /// The chart of `sim` as the figure shows it: the free-fall plane's `(ξ, η)` window, whose edges all continue the
-    /// formula (the declared kinds of `ThirdBody`), else the latent plane's.
+    /// The chart of `sim` as the figure shows it: a chart whose parameter is its coordinates as its window, with the
+    /// kinds the registry declares on its edges; a nonlinear chart by its quantities; else the latent plane's.
     pub fn of(sim: &SimConfig) -> Self {
-        let Some(window) = third_body_window(sim) else {
-            return Self::latent(&sim.plane);
-        };
-        let (registered, _) = plane_axes(sim).expect("a window names a plane");
-        let kinds = engine::edge::table::declared(registered)
-            .expect("the registry declares the chart")
-            .map(|axis| axis.map(|edge| edge.default));
-        FigureChart::Window(Box::new(ChartLeaf {
-            window,
-            kinds,
-            squash: [[None; 2]; 2],
-            paper: None,
-        }))
+        match ChartAxes::of(sim) {
+            None => Self::latent(&sim.plane),
+            Some(axes) if axes.is_linear() => FigureChart::Window(Box::new(ChartLeaf {
+                window: LinearWindow::chart(
+                    axes.names,
+                    sim.chart.window.centre,
+                    sim.chart.window.half,
+                ),
+                kinds: axes.kinds.unwrap_or([[Kind::Affine; 2]; 2]),
+                squash: [[None; 2]; 2],
+                paper: None,
+            })),
+            Some(axes) => FigureChart::Quantity(Box::new(axes)),
+        }
     }
 
     /// The leaves the computed axis draws a ruler for, in its order: a blend at an end share is that end alone.
     fn leaves(&self) -> Vec<&ChartLeaf> {
         match self {
             FigureChart::Window(leaf) => vec![leaf.as_ref()],
+            FigureChart::Quantity(_) => Vec::new(),
             FigureChart::Blend { a, b, s } => {
                 if *s == 0.0 {
                     return a.leaves();
@@ -184,16 +202,18 @@ impl FigureChart {
         }
     }
 
-    /// The engine's chart, each window cut to the part the figure shows.
-    fn engine(&self, span: [f64; 4]) -> Chart {
-        match self {
+    /// The engine's chart, each window cut to the part the figure shows; `None` where a part is a nonlinear chart,
+    /// which has no window.
+    fn engine(&self, span: [f64; 4]) -> Option<Chart> {
+        Some(match self {
             FigureChart::Window(leaf) => Chart::Window(shown(&leaf.window, span)),
+            FigureChart::Quantity(_) => return None,
             FigureChart::Blend { a, b, s } => Chart::Blend {
-                a: Box::new(a.engine(span)),
-                b: Box::new(b.engine(span)),
+                a: Box::new(a.engine(span)?),
+                b: Box::new(b.engine(span)?),
                 s: *s,
             },
-        }
+        })
     }
 }
 
@@ -225,6 +245,8 @@ pub const SIDES: [Side; 4] = [Side::Bottom, Side::Left, Side::Top, Side::Right];
 pub struct FigureAxes {
     pub rulers: [Vec<Ruler>; 4],
     pub scales: [Vec<Scale>; 4],
+    /// A nonlinear chart's axes and the span they were read over: the hover reads its true values from them.
+    pub quantity: Option<(Box<ChartAxes>, [f64; 4])>,
 }
 
 impl FigureAxes {
@@ -232,7 +254,12 @@ impl FigureAxes {
     /// per `min_px` points, and a saturated stretch starting where the squash departs from the affine value by half a
     /// point.
     pub fn compute(chart: &FigureChart, span: [f64; 4], px: [f64; 2], min_px: f64) -> Self {
-        let engine = chart.engine(span);
+        if let FigureChart::Quantity(axes) = chart {
+            return Self::of_quantity(axes, span, px, min_px);
+        }
+        let Some(engine) = chart.engine(span) else {
+            return Self::default();
+        };
         let leaves = chart.leaves();
         let mut out = FigureAxes::default();
         for (k, side) in SIDES.into_iter().enumerate() {
@@ -251,6 +278,32 @@ impl FigureAxes {
                 .map(|(ruler, leaf)| scale_of(ruler, leaf, side, span, tolerance, want))
                 .collect();
             out.rulers[k] = rulers;
+        }
+        out
+    }
+
+    /// The axes of a nonlinear chart: on each side its quantity's ruler, the round values where the quantity takes them.
+    fn of_quantity(axes: &ChartAxes, span: [f64; 4], px: [f64; 2], min_px: f64) -> Self {
+        let mut out = FigureAxes {
+            quantity: Some((Box::new(axes.clone()), span)),
+            ..Self::default()
+        };
+        for (k, side) in SIDES.into_iter().enumerate() {
+            let along = px[k % 2].max(1.0);
+            let want = ((along / min_px.max(1.0)).round() as usize).clamp(2, 40);
+            let Ok(axis) = axes.edge(side, span, want, TICK_TOL) else {
+                continue;
+            };
+            let t = &axis.terms[0];
+            out.scales[k] = vec![Scale {
+                low: t.offset,
+                high: t.offset + t.slope,
+                majors: Some(axis.ticks.iter().map(|t| t.value).collect()),
+                positions: Some(axis.ticks.iter().map(|t| t.x).collect()),
+                fade: 1.0,
+                marks: Vec::new(),
+            }];
+            out.rulers[k] = vec![Ruler { axis, fade: 1.0 }];
         }
         out
     }
@@ -316,6 +369,7 @@ fn scale_of(
         low,
         high,
         majors: Some(majors),
+        positions: None,
         fade: ruler.fade,
         marks,
     }
@@ -381,6 +435,19 @@ fn edge_mark(mark: Mark, strength: f64, low: f64, high: f64) -> EdgeMark {
 
 /// Every true value under the pointer at the fraction `x` of `side`'s edge, for the hover: one per term of each ruler.
 pub fn true_values(axes: &FigureAxes, side: usize, x: f64) -> Vec<(&'static str, f64)> {
+    if let Some((chart, span)) = &axes.quantity {
+        // A warped ruler has no `offset + slope·x`: its quantity at the pointer, on the edge the ruler reads.
+        return axes.rulers[side]
+            .iter()
+            .map(|r| {
+                let k = usize::from(matches!(r.axis.side, Side::Left | Side::Right));
+                (
+                    chart.names[k],
+                    chart.value(k, chart.point(r.axis.side, *span, x)),
+                )
+            })
+            .collect();
+    }
     axes.rulers[side]
         .iter()
         .flat_map(|r| r.axis.true_values(x))
@@ -509,31 +576,221 @@ pub fn show(ui: &mut Ui, strip_x: Rect, strip_y: Rect, figure: Rect, axes: &[Axi
         let mut child = ui.new_child(UiBuilder::new().max_rect(strip).layout(layout));
         child.label(RichText::new(text).monospace().small());
     }
+    let font = egui::FontId::monospace(egui::TextStyle::Small.resolve(ui.style()).size);
+    paint_vertical(
+        &ui.painter_at(strip_y),
+        (font, ui.visuals().text_color()),
+        strip_y,
+        vertical,
+        &|t| text_width(ui, t),
+    );
+}
+
+/// The least gap kept between a name and the end values beside it, points.
+const NAME_MARGIN: f32 = 12.0;
+
+/// Where the axes' titles go while the ticks label the values: each name with its arrow at the high end of its strip,
+/// beside the figure and never over it, the horizontal one under the figure's right end, the vertical one turned to
+/// read upwards with its end at the figure's top, both [`TITLE_INSET`] in from the figure's corner. `size` measures a
+/// text unturned. The tick labels keep clear of the rects returned ([`crate::explore::lines::paint_axes`]).
+pub fn title_rects(
+    strip_x: Rect,
+    strip_y: Rect,
+    figure: Rect,
+    texts: &[String; 2],
+    size: &dyn Fn(&str) -> egui::Vec2,
+) -> [Rect; 2] {
+    let [h, v] = texts.each_ref().map(|t| size(t));
+    let right = figure.max.x - TITLE_INSET;
+    let horizontal = Rect::from_min_max(
+        egui::pos2(right - h.x, strip_x.center().y - 0.5 * h.y),
+        egui::pos2(right, strip_x.center().y + 0.5 * h.y),
+    );
+    let top = figure.min.y + TITLE_INSET;
+    let vertical = Rect::from_min_max(
+        egui::pos2(strip_y.center().x - 0.5 * v.y, top),
+        egui::pos2(strip_y.center().x + 0.5 * v.y, top + v.x),
+    );
+    [horizontal, vertical]
+}
+
+/// The axes' titles while the ticks label the values: `names`, each with its arrow, where [`title_rects`] puts them.
+/// Returns their rects. Don't leave the names to the ends-only labels: with ticks on, the figure would name no axis.
+pub fn show_titles(
+    ui: &mut Ui,
+    strip_x: Rect,
+    strip_y: Rect,
+    figure: Rect,
+    names: &[String; 2],
+) -> [Rect; 2] {
+    let painter = ui.painter_at(strip_x.union(strip_y));
+    paint_titles(&painter, ui.style(), (strip_x, strip_y), figure, names)
+}
+
+/// [`show_titles`] with `painter`, in `style`'s small face: the figure's layer paints the part that lies over the
+/// canvas, which the panel's would leave under it.
+pub fn paint_titles(
+    painter: &egui::Painter,
+    style: &egui::Style,
+    (strip_x, strip_y): (Rect, Rect),
+    figure: Rect,
+    names: &[String; 2],
+) -> [Rect; 2] {
+    let colour = style.visuals.text_color();
+    let font = egui::FontId::monospace(egui::TextStyle::Small.resolve(style).size);
+    let size = |t: &str| {
+        painter
+            .layout_no_wrap(t.to_owned(), font.clone(), colour)
+            .size()
+    };
+    // At most half the figure's side each, so a long mixed name neither runs past its strip nor clears every tick label.
+    let room = [figure.width(), figure.height()].map(|side| 0.5 * side);
+    let texts = [0, 1].map(|k| fit(&format!("{} →", names[k]), room[k], &|t| size(t).x));
+    let rects = title_rects(strip_x, strip_y, figure, &texts, &size);
+    let [h, v] = texts;
+    painter.text(
+        rects[0].right_center(),
+        Align2::RIGHT_CENTER,
+        h,
+        font.clone(),
+        colour,
+    );
+    upwards(
+        painter,
+        (font, colour),
+        v,
+        egui::pos2(rects[1].center().x, rects[1].min.y),
+        Align2::RIGHT_CENTER,
+    );
+    rects
+}
+
+/// `text` turned to read upwards, its `anchor` point (of the unturned text) at `at`.
+fn upwards(
+    painter: &egui::Painter,
+    (font, colour): (egui::FontId, egui::Color32),
+    text: String,
+    at: egui::Pos2,
+    anchor: Align2,
+) {
+    let galley = painter.layout_no_wrap(text, font, colour);
+    let a0 = anchor.pos_in_rect(&galley.rect).to_vec2();
+    painter.add(
+        egui::epaint::TextShape::new(at - a0, galley, colour)
+            .with_angle_and_anchor(-FRAC_PI_2, anchor),
+    );
+}
+
+/// The figure's own rect in `canvas`, the view square `field` where it lies in the canvas, and the span of the field it
+/// shows; the canvas and its span where the square is not in it. The axes are drawn against this rect: don't draw them
+/// at the canvas's edges, which stand off the square's wherever the canvas is not square.
+pub fn figure_in(canvas: Rect, field: Rect) -> (Rect, [f64; 4]) {
+    let figure = canvas.intersect(field);
+    let figure = if figure.is_positive() { figure } else { canvas };
+    (figure, crate::layout::span_of(figure, field))
+}
+
+/// The strips beside `figure`: under it, [`crate::layout::AXIS_X_H`] tall, and left of it,
+/// [`crate::layout::AXIS_Y_W`] wide.
+pub fn strips(figure: Rect) -> (Rect, Rect) {
+    (
+        Rect::from_min_max(
+            egui::pos2(figure.min.x, figure.max.y),
+            egui::pos2(figure.max.x, figure.max.y + crate::layout::AXIS_X_H),
+        ),
+        Rect::from_min_max(
+            egui::pos2(figure.min.x - crate::layout::AXIS_Y_W, figure.min.y),
+            egui::pos2(figure.min.x, figure.max.y),
+        ),
+    )
+}
+
+/// Where each ruler's hover reads the pointer: its room off the canvas. Over the canvas the pointer hovers the figure,
+/// the plane beside the square included (`crate::explore::hover_label::figure_point`), so the two hovers never share a
+/// point. The vertical ruler's room runs from `left` to the canvas; the horizontal one's is its strip below the canvas.
+pub fn hover_strips((strip_x, strip_y): (Rect, Rect), canvas: Rect, left: f32) -> (Rect, Rect) {
+    let x = Rect::from_min_max(
+        egui::pos2(strip_x.min.x, strip_x.min.y.max(canvas.max.y)),
+        strip_x.max,
+    );
+    let y = Rect::from_min_max(
+        egui::pos2(left, strip_y.min.y),
+        egui::pos2(strip_y.max.x.min(canvas.min.x).max(left), strip_y.max.y),
+    );
+    (x, y)
+}
+
+/// How far left the vertical ruler's labels may reach: its strip's left edge, or the layout's own vertical strip's
+/// (`axis_y`, beside the canvas) where that lies further out, the room the canvas's margin leaves when the figure is
+/// narrower than the canvas. A value's label is five characters (`−0.18`), wider than the strip less the tick.
+pub fn left_room(figure: Rect, axis_y: Rect) -> f32 {
+    axis_y.min.x.min(figure.min.x - crate::layout::AXIS_Y_W)
+}
+
+/// The ends-only labels of `axes` as [`show`] lays them out, painted with `painter` in `style`'s small face: the
+/// figure's layer paints the part that lies over the canvas.
+pub fn paint_ends(
+    painter: &egui::Painter,
+    style: &egui::Style,
+    (strip_x, strip_y): (Rect, Rect),
+    figure: Rect,
+    axes: &[Axis; 2],
+) {
+    let colour = style.visuals.text_color();
+    let font = egui::FontId::monospace(egui::TextStyle::Small.resolve(style).size);
+    let width = |t: &str| {
+        painter
+            .layout_no_wrap(t.to_owned(), font.clone(), colour)
+            .size()
+            .x
+    };
+    let [horizontal, vertical] = axes;
+    let [low, name, high] = texts(horizontal, "→");
+    let strip = Rect::from_min_max(egui::pos2(figure.min.x, strip_x.min.y), strip_x.max)
+        .shrink2(egui::vec2(4.0, 0.0));
+    let room = strip.width() - width(&low) - width(&high) - NAME_MARGIN;
+    let name = fit(&name, room, &width);
+    let y = strip.center().y;
+    for (text, x, anchor) in [
+        (low, strip.min.x, Align2::LEFT_CENTER),
+        (name, strip.center().x, Align2::CENTER_CENTER),
+        (high, strip.max.x, Align2::RIGHT_CENTER),
+    ] {
+        painter.text(egui::pos2(x, y), anchor, text, font.clone(), colour);
+    }
+    paint_vertical(painter, (font.clone(), colour), strip_y, vertical, &width);
+}
+
+/// The vertical axis's three texts in `strip_y`, turned to read upwards: the low end at its bottom, the name at its
+/// middle, the high end at its top, each 4 points in from its end.
+fn paint_vertical(
+    painter: &egui::Painter,
+    (font, colour): (egui::FontId, egui::Color32),
+    strip_y: Rect,
+    vertical: &Axis,
+    width: &dyn Fn(&str) -> f32,
+) {
     let [low, name, high] = texts(vertical, "→");
-    let room = strip_y.height() - text_width(ui, &low) - text_width(ui, &high) - NAME_MARGIN;
-    let name = fit(&name, room, &|t| text_width(ui, t));
-    // Turned to read upwards, the arrow points up the axis.
-    let painter = ui.painter_at(strip_y);
-    let colour = ui.visuals().text_color();
-    let font = egui::TextStyle::Small.resolve(ui.style());
-    let font = egui::FontId::monospace(font.size);
+    let room = strip_y.height() - width(&low) - width(&high) - NAME_MARGIN;
+    let name = fit(&name, room, width);
     let x = strip_y.center().x;
     for (text, y, anchor) in [
         (low, strip_y.max.y - 4.0, Align2::LEFT_CENTER),
         (name, strip_y.center().y, Align2::CENTER_CENTER),
         (high, strip_y.min.y + 4.0, Align2::RIGHT_CENTER),
     ] {
-        let galley = painter.layout_no_wrap(text, font.clone(), colour);
-        // The anchor's point of the unturned text lands on `(x, y)`, and the text turns about it.
-        let a0 = anchor.pos_in_rect(&galley.rect).to_vec2();
-        let shape = egui::epaint::TextShape::new(egui::pos2(x, y) - a0, galley, colour)
-            .with_angle_and_anchor(-FRAC_PI_2, anchor);
-        painter.add(shape);
+        upwards(
+            painter,
+            (font.clone(), colour),
+            text,
+            egui::pos2(x, y),
+            anchor,
+        );
     }
 }
 
-/// The least gap kept between a name and the end values beside it, points.
-const NAME_MARGIN: f32 = 12.0;
+/// How far in from the figure's corner a title ends, points.
+pub const TITLE_INSET: f32 = 4.0;
 
 #[cfg(test)]
 mod free_fall_tests {
@@ -612,7 +869,10 @@ mod free_fall_tests {
             )
         };
         let latent = crate::tests::support::state(0.0).0;
-        assert_eq!(latent.chart.id, ChartId::Latent);
+        assert_eq!(
+            latent.chart.id,
+            engine::contract::sim_config::ChartId::Latent
+        );
         same(&latent);
         rejects("the free-fall plane, which has its own axes", || {
             same(&Preset::FreeFall.sim())

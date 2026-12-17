@@ -1889,7 +1889,28 @@ pub fn current(rect: Rect, sim: &SimConfig, compass: &Compass) -> Drawing {
     );
     drawn.readout = readout_active(&sim.plane.z0, &target, compass.mode, active);
     drawn.axes = axes_lines(&target, &sim.plane.q1, &sim.plane.q2);
+    if let Some(chart) = engine::computed_axes::chart::ChartAxes::of(sim) {
+        name_chart_axes(&mut drawn, chart.names);
+    }
     drawn
+}
+
+/// On a registered chart the screen's H and V are the chart's own axes, `names`, not the latent plane's: the edges'
+/// labels and the readout's component lines name them.
+pub fn name_chart_axes(drawn: &mut Drawing, names: [&str; 2]) {
+    // The labels are Width, Depth, Height ([`labels_showing`]): Width is H, Height is V.
+    for (k, letter, name) in [(0, "H", names[0]), (2, "V", names[1])] {
+        if let Some(label) = drawn.labels.get_mut(k) {
+            label.text = format!("{letter} {name}");
+        }
+    }
+    for line in &mut drawn.axes {
+        for (letter, name) in [("H", names[0]), ("V", names[1])] {
+            if line.starts_with(&format!("{letter} = ")) {
+                *line = format!("{letter} = {name}");
+            }
+        }
+    }
 }
 
 /// Takes the compass's drag in `rect` this frame and sends its edit to `out`, where the pointer's moves this frame move
