@@ -10,6 +10,7 @@
 mod print_fixtures;
 
 mod chart_position;
+mod chart_position_slot;
 mod chart_words;
 mod chart_z_quad_local;
 mod custom_node_fallback;
@@ -40,6 +41,8 @@ mod registry;
 mod registry_scan;
 mod roundtrip_preset;
 mod runtime_wgsl;
+mod shape_n_unchanged;
+mod state_map_default;
 
 mod layout {
     use std::collections::BTreeSet;

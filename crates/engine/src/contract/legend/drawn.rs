@@ -15,6 +15,7 @@
 
 use std::collections::BTreeMap;
 
+use crate::contract::stain::chart_position;
 use kernel::payload::SimState;
 use render::colour::combine::{self, LRange};
 use render::colour::field_ramp::{
@@ -147,7 +148,11 @@ pub fn classify(frame: &Frame) -> Classified {
         (Some(colour), None)
     };
     if let Some(c) = colour {
-        keys.extend(colour_key(frame, c));
+        if matches!(&c.occupant, Occupant::Named(o) if chart_position::is_colour(o)) {
+            keys.extend(chart_position_keys(frame, c));
+        } else {
+            keys.extend(colour_key(frame, c));
+        }
     }
     if let Some((combiner, Some(value))) = lightness {
         keys.extend(lightness_key(frame, combiner, value).map(Pending::from));
@@ -226,6 +231,205 @@ fn colour_key(frame: &Frame, n: &Node) -> Option<Pending> {
         not_set: None,
     });
     Some(key.into())
+}
+
+/// Chart position's colour node's keys, each colour through the node's CPU twin (`render::chart_position`), never a
+/// copy: the base, a bar along a 1D Gradient's axis or a line naming the base (the Torus with its period, the slot's
+/// `torus_period`), then the results drawn in their own colours. The 2D Gradient's square and the sphere's ring are the
+/// state map legend's, which takes the slot's `Slot::colour` and `torus_period` from here.
+fn chart_position_keys(frame: &Frame, n: &Node) -> Vec<Pending> {
+    use chart_position::slot::{self, Base, Gradient, Point, Quotient as Q};
+    use chart_position::{Quotient, Resolved, Status, Target};
+    let g = frame.graph;
+    let params = slot::NodeParams::from_values(&|name: &str| param(g, n, name));
+    let title = describe_node(n).map_or_else(|_| "Chart position".to_owned(), |d| d.name);
+    let ended = colour_param(g, n, "ended", [0.0; 3]).map(|x| x as f32);
+    let window = chart_position::Settings::default().window;
+    let drawn = |status: Status, quotient: Quotient| {
+        let f = [0.0, 0.0, 0.0, chart_position::code(status, quotient)];
+        chart_position::result_colour_with(f, &params, &window, [0.0; 3], ended)
+            .map(|c| srgb8(c.map(f64::from)))
+    };
+    let results = [
+        (Status::LeftNone, "left the chart, no value"),
+        (Status::PastEdgeNone, "past the edge, no value"),
+        (Status::Undetermined, "undetermined"),
+        (Status::Ended, "after its end"),
+    ]
+    .into_iter()
+    .filter_map(|(status, label)| {
+        Some(LegendEntry {
+            label: label.to_owned(),
+            swatch: SwatchStyle::Flat(drawn(status, Quotient::Plane)?),
+            // The plan is unclear here; chose no share for a result, drawn "—", because the result is the projection's,
+            // computed on the device from the live state, which no record holds.
+            share: f64::NAN,
+            count: None,
+        })
+    })
+    .collect();
+    let results = Pending::from(LegendKey::Categorical {
+        title: format!("{title} · results"),
+        entries: results,
+    });
+    let source = feeder(g, n.id, 0);
+    let read = |name: &str, or: f64| source.map_or(or, |s| one(g, s, name, or)) as u32;
+    let q = match chart_position::resolve(
+        read("target", f64::from(chart_position::TARGET_VIEW)),
+        read("view", 0.0),
+    ) {
+        Resolved::Sphere => Q::Sphere,
+        Resolved::Chart(Target::MassSimplex) => Q::Simplex,
+        Resolved::Chart(_) => Q::Plane,
+        Resolved::None => return vec![results],
+    };
+    let at = |p: Point| params.slot(q).colour(&p).ok().map(|c| srgb8(c.linear()));
+    let samples = frame.bar_samples.max(2);
+    let t = |k: usize| k as f64 / (samples - 1) as f64;
+    let bar = |axis: &str, lo: f64, hi: f64, notes: [&str; 2], p: &dyn Fn(f64) -> Point| {
+        let samples: Option<Vec<[u8; 3]>> = (0..samples).map(|k| at(p(t(k)))).collect();
+        Some(LegendKey::Ramp {
+            title: format!("{title} · {axis}"),
+            lo,
+            hi,
+            lo_note: notes[0].to_owned(),
+            hi_note: notes[1].to_owned(),
+            samples: samples?,
+        })
+    };
+    let slot = params.slot(q);
+    let plane = |s: [f64; 2]| Point::Plane { u: s, s };
+    let sphere = |theta: f64, phi: f64| {
+        Point::Sphere([
+            libm::sin(phi) * libm::cos(theta),
+            libm::sin(phi) * libm::sin(theta),
+            libm::cos(phi),
+        ])
+    };
+    let tau = std::f64::consts::TAU;
+    let base = match (&slot.base, q) {
+        (
+            Base::Gradient {
+                kind: Gradient::First,
+                ..
+            },
+            Q::Plane,
+        ) => bar("along x", -1.0, 1.0, ["s_x = −1", "s_x = 1"], &|t| {
+            plane([2.0 * t - 1.0, 0.0])
+        }),
+        (
+            Base::Gradient {
+                kind: Gradient::Second,
+                ..
+            },
+            Q::Plane,
+        ) => bar("along y", -1.0, 1.0, ["s_y = −1", "s_y = 1"], &|t| {
+            plane([0.0, 2.0 * t - 1.0])
+        }),
+        (
+            Base::Gradient {
+                kind: Gradient::Radial,
+                ..
+            },
+            Q::Plane,
+        ) => bar(
+            "out from the centre",
+            0.0,
+            std::f64::consts::SQRT_2,
+            ["|s| = 0", "|s| = √2"],
+            &|t| plane([t, t]),
+        ),
+        (
+            Base::Gradient {
+                kind: Gradient::First,
+                ..
+            },
+            Q::Sphere,
+        ) => bar("longitude", 0.0, 360.0, ["0°", "360°"], &|t| {
+            sphere(tau * t, tau / 4.0)
+        }),
+        (
+            Base::Gradient {
+                kind: Gradient::Second,
+                ..
+            },
+            Q::Sphere,
+        ) => bar(
+            "pole to pole",
+            0.0,
+            180.0,
+            ["n̂₃ = 1", "n̂₃ = −1"],
+            &|t| sphere(0.0, tau / 2.0 * t),
+        ),
+        (
+            Base::Gradient {
+                kind: Gradient::First,
+                ..
+            },
+            Q::Simplex,
+        ) => bar("m₂", 0.0, 1.0, ["m₂ = 0", "m₂ = 1"], &|t| {
+            Point::Simplex([1.0 - t, t, 0.0])
+        }),
+        (
+            Base::Gradient {
+                kind: Gradient::Second,
+                ..
+            },
+            Q::Simplex,
+        ) => bar("m₃", 0.0, 1.0, ["m₃ = 0", "m₃ = 1"], &|t| {
+            Point::Simplex([1.0 - t, 0.0, t])
+        }),
+        (
+            Base::Gradient {
+                kind: Gradient::Torus,
+                repeats,
+            },
+            _,
+        ) => {
+            let p = slot::torus_period(q, &slot.geometry, *repeats).unwrap_or([f64::NAN; 2]);
+            Some(LegendKey::Number {
+                title: format!("{title} · Torus"),
+                range: format!("period {} × {} chart units", p[0], p[1]),
+                unit: None,
+                not_set: None,
+            })
+        }
+        (b, _) => {
+            let named = match b {
+                Base::Gradient { .. } => "one-to-one".to_owned(),
+                Base::SphereSites(_) => "Site blend".to_owned(),
+                Base::FlatSites(fs) => format!("Site blend, {} across", fs.n),
+                Base::Palette(p) => {
+                    use slot::Tiling as T;
+                    let tiling = match p.tiling {
+                        T::Square => "square",
+                        T::Hexagons => "hexagons",
+                        T::Triangles => "triangles",
+                        T::Brick => "brick",
+                        T::StripesX => "stripes along x",
+                        T::StripesY => "stripes along y",
+                        T::LatLon => "latitude × longitude",
+                        T::Fibonacci => "Fibonacci cells",
+                    };
+                    format!("Palette, {tiling}, {} across", p.n)
+                }
+            };
+            Some(LegendKey::Number {
+                title: format!("{title} · {named}"),
+                range: match q {
+                    Q::Sphere => "the shape sphere's n̂".to_owned(),
+                    Q::Simplex => "the masses (m₁, m₂, m₃)".to_owned(),
+                    _ => "the chart's point (s_x, s_y)".to_owned(),
+                },
+                unit: None,
+                not_set: None,
+            })
+        }
+    };
+    base.map(Pending::from)
+        .into_iter()
+        .chain([results])
+        .collect()
 }
 
 /// The outcome palette's key: the nine classes in the set the node shows, each its swatch as the node holds it,

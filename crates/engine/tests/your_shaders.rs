@@ -639,6 +639,56 @@ negative_control!(
     check_save_as(&unset_all)
 );
 
+/// Save a shipped node whose declaration has a list uniform, its list edited, as a node of yours. Pass: the folder
+/// rescanned holds the shader with no problem, and the list's default is the edited list, bit for bit.
+fn check_save_list(edit: bool) {
+    let mut m = Memory::default();
+    let f = scan(&m);
+    let entry = render::registry::registry()
+        .expect("the registry")
+        .into_iter()
+        .find(|e| e.uniform_schema.iter().any(|u| u.name == "sites"))
+        .expect("a node with a list of sites");
+    let (mut g, node) = holding(&entry);
+    let sites = vec![0.0, 0.6, 0.8, -0.6, 0.0, 0.8, 0.0, 0.0, -1.0];
+    if edit {
+        g.set_param(node, "sites", sites.clone()).expect("a list");
+    }
+    save_as_node(&g, node, "me/listed", "Listed", None, &f, &mut m)
+        .unwrap_or_else(|e| panic!("{e}"));
+    let f2 = scan(&m);
+    assert!(
+        f2.problems().is_empty(),
+        "the saved list does not read back: {:?}",
+        f2.problems()
+    );
+    let s = f2.shader("me/listed").expect("the new shader");
+    let u = s
+        .entry
+        .uniform_schema
+        .iter()
+        .find(|u| u.name == "sites")
+        .expect("the list");
+    let bits = |x: &[f64]| x.iter().map(|x| (*x as f32).to_bits()).collect::<Vec<_>>();
+    assert_eq!(
+        bits(&u.default),
+        bits(&sites),
+        "the saved list is not the edited list"
+    );
+}
+
+#[test]
+fn save_as_a_node_keeps_a_list() {
+    check_save_list(true);
+}
+
+negative_control!(
+    save_as_a_node_keeps_a_list,
+    "a list left at its default is not the edited list",
+    expected = "the saved list is not the edited list",
+    check_save_list(false)
+);
+
 // ---------------------------------------------------------------------------------------------------------------------
 // An edit to code that is not yours stays in the stain until saved.
 

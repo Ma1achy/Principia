@@ -1,6 +1,6 @@
 //! Chart position, the state map's source (state map SM1, SM5, SM5a, SM7): per sample, where its system is now on a
 //! target chart, `fold_T(P_T(E(x(t))))`, with the four results of a projection, the edge a left system is drawn at and
-//! the colour frame. Its colour, `C_T`, is the colour slot's.
+//! the colour frame. Its colour, `C_T`, is the colour slot's ([`slot`]).
 //!
 //! **What the fragment reads** (SM2). The live state `r, p` at the playhead (`ctx.sample`), the masses (`ctx.ic`), the
 //! `state` lane, and the target chart's projection, generated to WGSL from the one Rust source (`kernel::encode::project`
@@ -16,6 +16,12 @@
 //! placed nothing; past a bounded edge, which no target with a fragment projection has; undetermined, a `sim_failed`
 //! run. A `decode_failed` sample and a sample the chart classifies as not a system are blank, never projected.
 //!
+//! **The field.** On a flat target `x` and `y` are the point in chart units and `z` the frame (0 the chart frame, 1 the
+//! View frame); the colour node compacts them. Don't carry the compacted `s` instead: f32 `tanh(2u − 1)` is exactly 1
+//! from about four squares past the home square, so a tiling or the Torus could not be laid in chart units there. A
+//! left axis is [`EDGE`] signed by its side, `±∞` in chart units, kept finite so the field stays a value. On the sphere
+//! `xyz` is `n̂`.
+//!
 //! **The edge it left by** (SM5a). A left axis is drawn at `±∞` in chart units, the compacted edge `s = ±1`, never at
 //! the encode's clamped `z ≈ ±13.8`, whose compacted value is a finite point inside the edge. The side is the clamped
 //! control's own: for each shown axis, `sign(Σ q_axis[k]·z_k)` over the controls `k` it reads that were clamped, `z_k`
@@ -24,6 +30,8 @@
 //! **The frame** (SM7). Chart, the default: absolute, `s = tanh(2u − 1)` on an affine axis (its home square `[0, 1]`
 //! to about `±0.76`) and `2u − 1` on the simplex; View, the view's own chart only: `s = tanh((u − c)/h)` with `h` the
 //! view's half-width signed so that up on the screen is `+s_y`.
+
+pub mod slot;
 
 use crate::presets::section;
 
@@ -39,6 +47,9 @@ pub const UNIFORM_WORDS: usize = 32;
 
 /// The binding the translation gives every section's uniform.
 const GENERATED_BINDING: &str = "@group(2) @binding(3)";
+
+/// The function Chart position's colour node defines for its colour slot, the one name that marks the node.
+pub const SLOT_FN: &str = "cps_slot";
 
 /// The function a node calls for the target's projection, the one name that makes the assembler place [`block`].
 pub const PLACE_FN: &str = "chart_position_place";
@@ -319,8 +330,9 @@ pub const STATE_SIM_FAILED: u32 = 4;
 pub const STATE_DECODE_FAILED: u32 = 5;
 
 /// The source's field for `sample`, `placed` the target's projection of it, of the state [`mirrored`] reads (unread for
-/// the sphere): the CPU twin of `chart_position.wgsl`. `xyz` is the point on the quotient (the frame's `s`, or `n̂`),
-/// `w` the [`Status`] and [`Quotient`] ([`code`]).
+/// the sphere): the CPU twin of `chart_position.wgsl`. On a flat target `x`, `y` are the point in chart units (`±EDGE`
+/// on an axis that left) and `z` the frame (0 the chart's, 1 the View's); on the sphere `xyz` is `n̂`. `w` is the
+/// [`Status`] and [`Quotient`] ([`code`]).
 pub fn field(s: &Settings, sample: &Sample, placed: &Placed) -> [f32; 4] {
     let blank = [0.0, 0.0, 0.0, code(Status::Blank, Quotient::Plane)];
     if sample.forbidden || sample.state == STATE_DECODE_FAILED {
@@ -347,15 +359,10 @@ pub fn field(s: &Settings, sample: &Sample, placed: &Placed) -> [f32; 4] {
             let axis = |k: usize| {
                 let side = placed.sides[k];
                 if at_edge && side != 0.0 {
-                    // tanh(±∞): the edge ±1.
-                    return side;
+                    // ±∞ in chart units: the edge ±1 once compacted.
+                    return side * EDGE;
                 }
-                match frame {
-                    Frame::Chart => chart_frame(placed.point[k], t.bounded()),
-                    Frame::View => {
-                        view_frame(placed.point[k], s.window.centre[k], s.window.half[k])
-                    }
-                }
+                placed.point[k]
             };
             let drawn = at_edge && (placed.sides[0] != 0.0 || placed.sides[1] != 0.0);
             let on = match (placed.leaves, drawn) {
@@ -368,9 +375,73 @@ pub fn field(s: &Settings, sample: &Sample, placed: &Placed) -> [f32; 4] {
             } else {
                 Quotient::Plane
             };
-            [axis(0), axis(1), 0.0, code(status(on), quotient)]
+            let view = if frame == Frame::View { 1.0 } else { 0.0 };
+            [axis(0), axis(1), view, code(status(on), quotient)]
         }
     }
+}
+
+/// A left axis's value in the field: `±EDGE` is `±∞` in chart units, the edge `s = ±1`. Chart units never reach it.
+pub const EDGE: f32 = 1.0e38;
+
+/// Axis `k` of a flat field `f` compacted in its frame, as the colour node does: in the chart frame `tanh(2u − 1)`, or
+/// `2u − 1` on a bounded axis, `±1` at [`EDGE`]; in the View frame (`f.z = 1`) `tanh((u − c)/h)` of `window`, at
+/// [`EDGE`] its limit `sign(u)·sign(h)` (a half-width is signed, so a left axis can land on the screen's other side).
+pub fn compact(f: [f32; 4], k: usize, bounded: bool, window: &Window) -> f32 {
+    let u = f[k];
+    if u.abs() >= EDGE {
+        let side = if u > 0.0 { 1.0 } else { -1.0 };
+        let flip = if f[2] == 1.0 && window.half[k] < 0.0 {
+            -1.0
+        } else {
+            1.0
+        };
+        return side * flip;
+    }
+    if f[2] == 1.0 {
+        view_frame(u, window.centre[k], window.half[k])
+    } else {
+        chart_frame(u, bounded)
+    }
+}
+
+/// A simplex field's `u` or `v`, a left axis taking the edge on its side inset by [`slot::EDGE_INSET`]: don't form the
+/// masses from the raw field, whose `±EDGE` would put them near `±10³⁸`.
+pub fn simplex_edge(x: f32) -> f64 {
+    if x >= EDGE {
+        1.0 - slot::EDGE_INSET
+    } else if x <= -EDGE {
+        slot::EDGE_INSET
+    } else {
+        f64::from(x)
+    }
+}
+
+/// A flat field's axis in chart units: `±∞` at [`EDGE`].
+pub fn units(x: f32) -> f64 {
+    if x >= EDGE {
+        f64::INFINITY
+    } else if x <= -EDGE {
+        f64::NEG_INFINITY
+    } else {
+        f64::from(x)
+    }
+}
+
+/// The point on its quotient the colour slot reads from a field `f` on the chart: `None` for a status with no point.
+pub fn point(f: [f32; 4], window: &Window) -> Option<slot::Point> {
+    let (status, quotient) = decode(f[3])?;
+    if !matches!(status, Status::On | Status::Left | Status::PastEdge) {
+        return None;
+    }
+    Some(match quotient {
+        Quotient::Sphere => slot::Point::Sphere([f[0], f[1], f[2]].map(f64::from)),
+        Quotient::Plane => slot::Point::Plane {
+            u: [units(f[0]), units(f[1])],
+            s: [0, 1].map(|k| f64::from(compact(f, k, false, window))),
+        },
+        Quotient::Simplex => slot::Point::simplex_uv([f[0], f[1]].map(simplex_edge)),
+    })
 }
 
 /// Whether the mirror-identified view reads `sample` as its mirror image: on, and its shape on the lower hemisphere.
@@ -393,9 +464,28 @@ pub fn mirrored(
     (reflect(r), reflect(p))
 }
 
-/// The colour `chart_position_result.wgsl` draws a field `f`, linear RGB, `background` the canvas's and `ended` the
-/// node's "After its end" colour: the CPU twin, `None` where it draws the invalid colour for a field with no value.
+/// The colour `chart_position_result.wgsl` draws a field `f` at its defaults, linear RGB, `background` the canvas's and
+/// `ended` the node's "After its end" colour: [`result_colour_with`] at [`slot::NodeParams::default`] and the chart frame.
 pub fn result_colour(f: [f32; 4], background: [f32; 3], ended: [f32; 3]) -> Option<[f32; 3]> {
+    result_colour_with(
+        f,
+        &slot::NodeParams::default(),
+        &Settings::default().window,
+        background,
+        ended,
+    )
+}
+
+/// The colour `chart_position_result.wgsl` draws a field `f` under the node's `params`, `window` the view's for the View
+/// frame: the CPU twin, `None` where it draws the invalid colour for a field with no value. The default base on a plane
+/// and the sphere is the f32 map the shader computes, to the bit; every other base is the slot's f64 map, narrowed.
+pub fn result_colour_with(
+    f: [f32; 4],
+    params: &slot::NodeParams,
+    window: &Window,
+    background: [f32; 3],
+    ended: [f32; 3],
+) -> Option<[f32; 3]> {
     let (status, quotient) = decode(f[3])?;
     if f[..3].iter().any(|&x| non_finite(x)) {
         return None;
@@ -407,14 +497,27 @@ pub fn result_colour(f: [f32; 4], background: [f32; 3], ended: [f32; 3]) -> Opti
         Status::LeftNone => srgb8(LEFT_SRGB8),
         Status::PastEdgeNone => srgb8(PAST_EDGE_SRGB8),
         Status::Ended => ended,
-        Status::On | Status::Left | Status::PastEdge => match quotient {
-            Quotient::Sphere => crate::colour::space::oklab_to_linear([
-                0.64 + 0.20 * f[2],
-                0.095 * f[0],
-                0.095 * f[1],
-            ]),
-            _ => crate::colour::space::oklab_to_linear([0.75, 0.095 * f[0], 0.095 * f[1]]),
-        },
+        Status::On | Status::Left | Status::PastEdge => {
+            if params.is_default_gradient() && quotient != Quotient::Simplex {
+                let k = |b: ledger::constants::ConstantBuilder| b.number() as f32;
+                use ledger::constants as c;
+                return Some(match quotient {
+                    Quotient::Sphere => crate::colour::space::oklab_to_linear([
+                        k(c::CHART_SLOT_SPHERE_L0) + k(c::CHART_SLOT_SPHERE_L_SLOPE) * f[2],
+                        k(c::CHART_SLOT_SPHERE_C) * f[0],
+                        k(c::CHART_SLOT_SPHERE_C) * f[1],
+                    ]),
+                    _ => crate::colour::space::oklab_to_linear([
+                        k(c::CHART_SLOT_PLANE_L),
+                        k(c::CHART_SLOT_PLANE_C) * compact(f, 0, false, window),
+                        k(c::CHART_SLOT_PLANE_C) * compact(f, 1, false, window),
+                    ]),
+                });
+            }
+            let p = point(f, window)?;
+            let slot = params.slot(p.quotient());
+            slot.colour(&p).ok()?.linear().map(|x| x as f32)
+        }
     })
 }
 
@@ -567,6 +670,11 @@ pub fn binds(source: &str) -> bool {
     source.contains(&format!(
         "@group({UNIFORM_GROUP}) @binding({UNIFORM_BINDING}) "
     ))
+}
+
+/// Whether the node code `text` is Chart position's colour node: it defines the colour slot ([`SLOT_FN`]).
+pub fn slots(text: &str) -> bool {
+    text.contains(&format!("fn {SLOT_FN}("))
 }
 
 /// Whether the node code `text` calls the target's projection, so the assembler places [`block`] for it.

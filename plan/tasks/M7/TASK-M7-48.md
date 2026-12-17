@@ -1,7 +1,7 @@
 # TASK-M7-48 — Chart position's colour slot: the bases (Gradient, Site blend, Palette), the layers, the brightness occupants and the calibrations
 
 - **Milestone:** M7
-- **Depends on:** TASK-M7-47, TASK-M7-04, TASK-M7-05, TASK-M7-06, TASK-M7-08, TASK-M7-10
+- **Depends on:** TASK-M7-47, TASK-M7-06
 - **Reviewers:** code
 - **Pitfalls:** none
 - **Size:** ~1,250 lines, the tests included

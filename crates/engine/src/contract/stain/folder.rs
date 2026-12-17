@@ -927,6 +927,28 @@ fn uniform_line(rest: &str, value: &[f64]) -> Option<String> {
         let rest = &after[after.find(' ').unwrap_or(after.len())..];
         return Some(format!("{}= {name}{rest}", head));
     }
+    // A list's default is `[item, …]`, each item a number or a tuple of the item's width; don't read its `[` as a
+    // range's.
+    if let Some(item) = head
+        .split_once(':')
+        .and_then(|(_, t)| t.trim().strip_prefix("list<"))
+    {
+        let width = match item.split(',').next()?.trim() {
+            "vec2<f32>" => 2,
+            "vec3<f32>" => 3,
+            "vec4<f32>" => 4,
+            _ => 1,
+        };
+        let rest = &after[after.find(']')? + 1..];
+        let items: Vec<String> = value
+            .chunks(width)
+            .map(|c| match c {
+                [one] if width == 1 => num(one),
+                many => format!("({})", many.iter().map(num).collect::<Vec<_>>().join(", ")),
+            })
+            .collect();
+        return Some(format!("{}= [{}]{rest}", head, items.join(", ")));
+    }
     let default = match value {
         [one] => num(one),
         many => format!("({})", many.iter().map(num).collect::<Vec<_>>().join(", ")),

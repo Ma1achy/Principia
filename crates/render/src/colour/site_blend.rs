@@ -305,21 +305,25 @@ fn section(file: &str, name: &str) -> Option<String> {
 
 /// Whether `uniforms.<param>.<word>` is a word of the site-blend node.
 pub fn knows(param: &str, word: &str) -> bool {
-    matches!((param, word), ("kernel", "weights") | ("space", "mean"))
+    matches!(
+        (param, word),
+        ("kernel", "weights") | ("space", "mean") | ("space", "mean_local")
+    )
 }
 
 /// The parameters the word reads, as [`crate::colour::field_ramp::uses`]: `None` where it is not this node's.
 pub fn uses(param: &str, word: &str) -> Option<&'static [&'static str]> {
     match (param, word) {
         ("kernel", "weights") => Some(&["kernel", "sharpness"]),
-        ("space", "mean") => Some(&["space"]),
+        ("space", "mean") | ("space", "mean_local") => Some(&["space"]),
         _ => None,
     }
 }
 
 /// The code of the word `uniforms.<param>.<word>`, where `value` gives each parameter's value; `None` where it is not
 /// this node's. `uniforms.kernel.weights` is the block of the chosen kernel, a top-k's with its number of sites written
-/// in; `uniforms.space.mean` the blend space's.
+/// in; `uniforms.space.mean` the blend space's; `uniforms.space.mean_local` the same block over a local array of swatches,
+/// `site_colours`, in place of the node's `colours` list.
 pub fn word(
     value: &dyn Fn(&str) -> Option<Vec<f64>>,
     param: &str,
@@ -346,11 +350,16 @@ pub fn word(
                 _ => Err(format!("`kernel` is one of {} choices", KEPT.len() + 2)),
             }
         })),
-        ("space", "mean") => Some(chosen("space").and_then(|at| {
+        ("space", "mean") | ("space", "mean_local") => Some(chosen("space").and_then(|at| {
             let name = SPACES
                 .get(at)
                 .ok_or_else(|| format!("`space` is one of {}", SPACES.join(", ")))?;
-            block(BLEND_WGSL, name)
+            let b = block(BLEND_WGSL, name)?;
+            Ok(if word == "mean_local" {
+                b.map(|t| t.replace("uniforms.colours.items[i].xyz", "site_colours[i]"))
+            } else {
+                b
+            })
         })),
         _ => None,
     }

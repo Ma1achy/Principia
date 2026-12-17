@@ -760,10 +760,10 @@ negative_control!(
     }
 );
 
-/// Checks that `register` lists, for the M7 gate, exactly the diverging fields' `x₀`, `E_0`'s and `Lz_0`'s, and the Chazy
-/// classifier's four parameters (TASK-M7-35; REQ-EVT-028 to REQ-EVT-030), the `x₀` each 1,
-/// canonical-units, citing REQ-COL-066 (TASK-M7-05; dd_generation_root §3.8), and that [`DIVERGING_X0`] names each
-/// field's entry, `diverging_x0_<field>`.
+/// Checks that `register` lists, for the M7 gate, exactly Chart position's colour slot's calibrations, the diverging
+/// fields' `x₀`, `E_0`'s and `Lz_0`'s, and the Chazy classifier's four parameters; that each diverging `x₀` is 1, in
+/// canonical units, citing the diverging fields' calibration (dd_generation_root §3.8); and that [`DIVERGING_X0`]
+/// names each field's entry, `diverging_x0_<field>`.
 fn check_diverging_x0(register: &[ConstantBuilder]) {
     if let Err(e) = gate(register) {
         panic!("the register is refused: {e}");
@@ -771,12 +771,43 @@ fn check_diverging_x0(register: &[ConstantBuilder]) {
     assert_eq!(
         provisional_until(register, "M7"),
         [
+            "chart_slot_sphere_l0",
+            "chart_slot_sphere_l_slope",
+            "chart_slot_sphere_c",
+            "chart_slot_plane_l",
+            "chart_slot_plane_c",
+            "chart_slot_cylinder_l0",
+            "chart_slot_cylinder_l_slope",
+            "chart_slot_cylinder_c",
+            "chart_slot_cylinder_kappa",
+            "chart_slot_simplex_l",
+            "chart_slot_simplex_c",
+            "chart_slot_hue_l",
+            "chart_slot_hue_c",
+            "chart_slot_index_l",
+            "chart_slot_index_c",
+            "chart_slot_tri_l_up",
+            "chart_slot_tri_l_down",
+            "chart_slot_golden_l",
+            "chart_slot_golden_c",
+            "chart_slot_tiles_across",
+            "chart_slot_line_half",
+            "chart_slot_dot_radius",
+            "chart_slot_torus_r_major",
+            "chart_slot_torus_r_minor",
+            "chart_slot_torus_l0",
+            "chart_slot_torus_r_l",
+            "chart_slot_torus_repeats",
+            "chart_slot_disp_floor",
+            "chart_slot_disp_span",
+            "chart_slot_tile_same",
+            "chart_slot_tile_left",
             "diverging_x0_E_0",
             "diverging_x0_Lz_0",
             "chazy_epsilon",
             "chazy_h_far",
             "chazy_os_ratio",
-            "chazy_delta"
+            "chazy_delta",
         ],
         "the entries provisional until M7"
     );
@@ -1467,7 +1498,7 @@ enum Stand {
 
 /// Every provisional register entry with its gate and calibration requirement, and the entries confirmed at the M1
 /// gate. A snapshot of the register: when an entry's gate or requirement moves, this table moves with it.
-const TABLE: [(&str, Stand); 52] = [
+const TABLE: [(&str, Stand); 83] = [
     ("log_floor_d_min", Stand::Confirmed),
     ("log_floor_dE_max", Stand::Confirmed),
     ("log_floor_dLz_max", Stand::Confirmed),
@@ -1528,6 +1559,40 @@ const TABLE: [(&str, Stand); 52] = [
     ("chazy_os_ratio", Stand::Until("M7", "REQ-EVT-030")),
     ("chazy_delta", Stand::Until("M7", "REQ-EVT-029")),
     ("delta_dep", Stand::Until("M3", "REQ-VAL-055")),
+    ("chart_slot_sphere_l0", Stand::Until("M7", CHART_SLOT)),
+    ("chart_slot_sphere_l_slope", Stand::Until("M7", CHART_SLOT)),
+    ("chart_slot_sphere_c", Stand::Until("M7", CHART_SLOT)),
+    ("chart_slot_plane_l", Stand::Until("M7", CHART_SLOT)),
+    ("chart_slot_plane_c", Stand::Until("M7", CHART_SLOT)),
+    ("chart_slot_cylinder_l0", Stand::Until("M7", CHART_SLOT)),
+    (
+        "chart_slot_cylinder_l_slope",
+        Stand::Until("M7", CHART_SLOT),
+    ),
+    ("chart_slot_cylinder_c", Stand::Until("M7", CHART_SLOT)),
+    ("chart_slot_cylinder_kappa", Stand::Until("M7", CHART_SLOT)),
+    ("chart_slot_simplex_l", Stand::Until("M7", CHART_SLOT)),
+    ("chart_slot_simplex_c", Stand::Until("M7", CHART_SLOT)),
+    ("chart_slot_hue_l", Stand::Until("M7", CHART_SLOT)),
+    ("chart_slot_hue_c", Stand::Until("M7", CHART_SLOT)),
+    ("chart_slot_index_l", Stand::Until("M7", CHART_SLOT)),
+    ("chart_slot_index_c", Stand::Until("M7", CHART_SLOT)),
+    ("chart_slot_tri_l_up", Stand::Until("M7", CHART_SLOT)),
+    ("chart_slot_tri_l_down", Stand::Until("M7", CHART_SLOT)),
+    ("chart_slot_golden_l", Stand::Until("M7", CHART_SLOT)),
+    ("chart_slot_golden_c", Stand::Until("M7", CHART_SLOT)),
+    ("chart_slot_tiles_across", Stand::Until("M7", CHART_SLOT)),
+    ("chart_slot_line_half", Stand::Until("M7", CHART_SLOT)),
+    ("chart_slot_dot_radius", Stand::Until("M7", CHART_SLOT)),
+    ("chart_slot_torus_r_major", Stand::Until("M7", CHART_SLOT)),
+    ("chart_slot_torus_r_minor", Stand::Until("M7", CHART_SLOT)),
+    ("chart_slot_torus_l0", Stand::Until("M7", CHART_SLOT)),
+    ("chart_slot_torus_r_l", Stand::Until("M7", CHART_SLOT)),
+    ("chart_slot_torus_repeats", Stand::Until("M7", CHART_SLOT)),
+    ("chart_slot_disp_floor", Stand::Until("M7", CHART_SLOT)),
+    ("chart_slot_disp_span", Stand::Until("M7", CHART_SLOT)),
+    ("chart_slot_tile_same", Stand::Until("M7", CHART_SLOT)),
+    ("chart_slot_tile_left", Stand::Until("M7", CHART_SLOT)),
     (
         "routing_agreement",
         Stand::Until(
@@ -1536,6 +1601,9 @@ const TABLE: [(&str, Stand); 52] = [
         ),
     ),
 ];
+
+/// The requirement the colour slot's calibrations are proposed under.
+const CHART_SLOT: &str = "state map SM6 and SM11 calibrations";
 
 /// The stand `TABLE` gives `name`.
 fn stand(name: &str) -> Stand {
