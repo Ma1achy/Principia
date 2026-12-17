@@ -20,8 +20,10 @@ use engine::contract::snapshot::Snapshot;
 use engine::contract::store::StateStore;
 use engine::field::Field;
 use engine::hover::HoverKey;
+use engine::inspector::gpu_trace::TraceKey;
 use engine::inspector::ic_edit::PlainIc;
 use engine::inspector::readouts::Orbit;
+use engine::inspector::routing::Routed;
 use engine::quadtree::cache::{QuadCache, QuadKey, Source as KeySource};
 use engine::quadtree::device::Device;
 use engine::quadtree::draw;
@@ -224,11 +226,23 @@ pub trait EngineSide {
     }
 
     /// The Inspector's `computeICState`: the IC pane 1 built, in any frame and at any scale, its masses as ratios and
-    /// its momenta `mᵢvᵢ`, taken to its canonical state and marched under `sim` at f64 on the CPU with its path. `None`
-    /// where it has no such state or the sim key is refused.
-    fn inspect_state(&mut self, sim: &SimConfig, ic: &PlainIc) -> Option<Orbit> {
-        let as_built = engine::inspector::readouts::as_built(ic)?;
-        engine::inspector::readouts::compute_ic_state(sim, &as_built).ok()
+    /// its momenta `mᵢvᵢ`, routed (`engine::inspector::routing`): below the conditioning threshold integrated through
+    /// its latent point with its canonical state `C(x)` marched beside it and the two compared, past it `C(x)` marched
+    /// alone and flagged; each at f64 on the CPU with its path. `None` where it has no such state or the sim key is
+    /// refused.
+    fn inspect_state(&mut self, sim: &SimConfig, ic: &PlainIc) -> Option<Routed> {
+        engine::inspector::routing::inspect(sim, ic).ok()
+    }
+
+    /// Asks for the CPU / GPU comparison of `key` (honesty_precision §3), replacing any in flight; `false` where the
+    /// engine side runs none.
+    fn compare(&mut self, _key: TraceKey) -> bool {
+        false
+    }
+
+    /// The comparison asked for last, once delivered.
+    fn compared(&mut self) -> Option<engine::inspector::gpu_trace::Delivered> {
+        None
     }
 }
 
@@ -745,6 +759,12 @@ pub struct RealSide {
     /// The GPU's source, or why there is none, and whether the field's quads come from it: the Run window's switch.
     gpu: Result<Box<dyn QuadSource>, String>,
     use_gpu: bool,
+    /// What marches the comparison's f32 runs: the survey on the canvas's device where its modules are built, else its
+    /// lanes on the host; its worker is started on the first comparison asked for.
+    rounds: Arc<dyn engine::inspector::gpu_trace::Rounds>,
+    tracer: Option<engine::inspector::gpu_trace::TraceService>,
+    /// Whether it runs comparisons: off where the build has no worker threads, as the service runs on one.
+    compares: bool,
     /// The planner's knobs: the Run window's foveation and the source's limits.
     settings: Settings,
     /// The camera's gesture: while the view moves only a coarse cover is asked for.
@@ -855,6 +875,9 @@ impl RealSide {
             use_stand_in: false,
             gpu: Err(NO_GPU_SOURCE.to_owned()),
             use_gpu: false,
+            rounds: Arc::new(engine::inspector::gpu_trace::OnHost),
+            tracer: None,
+            compares: !cfg!(target_arch = "wasm32"),
             settings: Settings {
                 max_drop: 0,
                 ..Settings::default()
@@ -934,6 +957,9 @@ impl RealSide {
             use_stand_in: false,
             gpu: Err(NO_GPU_SOURCE.to_owned()),
             use_gpu: false,
+            rounds: Arc::new(engine::inspector::gpu_trace::OnHost),
+            tracer: None,
+            compares: !cfg!(target_arch = "wasm32"),
             settings: Settings {
                 max_drop: 0,
                 ..Settings::default()
@@ -1021,6 +1047,13 @@ impl RealSide {
         self
     }
 
+    /// The side with the comparison's f32 runs marched by `rounds`.
+    pub fn with_rounds(mut self, rounds: Arc<dyn engine::inspector::gpu_trace::Rounds>) -> Self {
+        self.rounds = rounds;
+        self.tracer = None;
+        self
+    }
+
     /// Switches the field's quads between the CPU's source and the GPU's. Their keys differ by device, so a switch
     /// draws the other device's quads, computing those it lacks, and never draws one device's quad for the other; each
     /// keeps its quads in the cache. With no GPU source the quads stay the CPU's.
@@ -1073,6 +1106,13 @@ impl RealSide {
                 .map(|k| (k.source.clone(), self.cache.contains(k)))
                 .collect()
         })
+    }
+
+    /// The side running no CPU / GPU comparison, for a build with no worker threads: the comparison's service runs on
+    /// one, and its four marches inline would stall the page's one thread. `compare` answers `false`.
+    pub fn without_comparisons(mut self) -> Self {
+        self.compares = false;
+        self
     }
 
     /// The side tracing the hover on this thread, for a build with no worker threads.
@@ -2441,6 +2481,21 @@ impl EngineSide for RealSide {
             snapshot.render.playhead.t,
             snapshot.sim.horizon.t,
         ))
+    }
+
+    fn compare(&mut self, key: TraceKey) -> bool {
+        if !self.compares {
+            return false;
+        }
+        let rounds = self.rounds.clone();
+        self.tracer
+            .get_or_insert_with(|| engine::inspector::gpu_trace::TraceService::spawn(rounds))
+            .request(key);
+        true
+    }
+
+    fn compared(&mut self) -> Option<engine::inspector::gpu_trace::Delivered> {
+        self.tracer.as_ref()?.take()
     }
 
     /// The pinned IC marched as a one-texel field under the sim key as it stands and read at the playhead, as the hover's

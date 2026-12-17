@@ -102,6 +102,8 @@ pub const REGISTRY: &[&dyn Gate] = &[
     &EpsPhysGate,
     &InspectorHandlesGate,
     &InspectorRoundtripGate,
+    &crate::inspector_routing::InspectorRoutingGate,
+    &crate::inspector_routing::InspectorClassificationGate,
     &DecodeSanityGate,
     &NsubBucketGate,
     &DecodeAgreementGate,

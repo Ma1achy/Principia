@@ -128,6 +128,11 @@ pub enum InspectorCase {
     Measurements,
     /// `inspector_scalar_readout`: the scalar readout at the cursor, halfway.
     ScalarReadout,
+    /// `inspector_placement`: Create & locate, the IC marked on the figure, its placement and route.
+    Placement,
+    /// `inspector_precision`: the CPU f64 / GPU f32 comparison, once delivered: the f32 run dashed over the f64 one on
+    /// pane 2's sphere and in pane 3.
+    Precision,
     /// `constructor_upper`, `constructor_lower` and `constructor_equator`: pane 2's sphere as the constructor, the IC's
     /// shape set to an upper-half point, its mirror place `(θ, π − φ)` in the lower half, and the equator, as a drag of
     /// the point sets it.
@@ -169,7 +174,9 @@ impl InspectorCase {
             | Self::Pane3
             | Self::Readouts
             | Self::Measurements
-            | Self::ScalarReadout => 1.0,
+            | Self::ScalarReadout
+            | Self::Placement
+            | Self::Precision => 1.0,
             Self::FitLarge => 1e4,
             Self::FitSmall => 1e-4,
         }
@@ -195,8 +202,30 @@ pub fn inspector_case<S: crate::side::EngineSide>(
         InspectorCase::Readouts => Some(inspector::PLOTS),
         InspectorCase::Measurements => Some(inspector::MEASUREMENTS),
         InspectorCase::ScalarReadout => Some(inspector::AT_CURSOR),
+        InspectorCase::Placement => Some(inspector::PLACEMENT),
+        InspectorCase::Precision => Some(inspector::PANES),
         _ => None,
     };
+    if case == InspectorCase::Placement {
+        app.windows.inspector.create = true;
+        if let Some(z) = app.windows.inspector.locate_z() {
+            app.windows
+                .inspector
+                .outbox
+                .push(inspector::create_locate::Locate::Mark(z));
+        }
+    }
+    if case == InspectorCase::Precision {
+        // The Inspect tab, its panes in view: the f32 run dashed over the f64 one on the sphere and in real space.
+        app.windows.inspector.create = false;
+        app.windows.inspector.sphere = true;
+        // The comparison is marched off the frame; the frames run until it is delivered.
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(300);
+        while app.windows.inspector.comparison.is_none() && std::time::Instant::now() < until {
+            let _ = headless.frame(app, Vec::new());
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+    }
     if let Some(section) = section {
         let orbit = app.windows.inspector.orbit.as_ref();
         let half = 0.5 * timeline::span(orbit);
@@ -360,7 +389,7 @@ pub const LOCK_AT: (f32, f32) = (0.35, 0.6);
 
 /// The steps by name: the closed list (RQ-253), with the keyboard's keys (TASK-M6-25), the Manifold view's
 /// (TASK-M6-26), the hover, Alt+1 and Space (TASK-M6-27), and R-451 B8's compass cases (TASK-M6-33).
-pub const STEPS: [(&str, Step); 59] = [
+pub const STEPS: [(&str, Step); 61] = [
     ("f3", Step::F3),
     ("raise_warning", Step::RaiseWarning),
     ("raise_error", Step::RaiseError),
@@ -455,6 +484,14 @@ pub const STEPS: [(&str, Step); 59] = [
     (
         "inspector_scalar_readout",
         Step::Inspector(InspectorCase::ScalarReadout),
+    ),
+    (
+        "inspector_placement",
+        Step::Inspector(InspectorCase::Placement),
+    ),
+    (
+        "inspector_precision",
+        Step::Inspector(InspectorCase::Precision),
     ),
     (
         "constructor_upper",

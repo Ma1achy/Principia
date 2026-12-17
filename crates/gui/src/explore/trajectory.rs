@@ -474,6 +474,10 @@ pub struct Scratch {
     pub last: Option<Sample>,
     /// Each tab's views, by [`Tab::index`]; a tab past the end has the defaults (R-453 D8).
     pub views: Vec<Views>,
+    /// The request the pin's CPU / GPU comparison was asked for.
+    pub precision_for: Option<engine::inspector::gpu_trace::TraceKey>,
+    /// The pin's comparison, once delivered.
+    pub precision: Option<Result<engine::inspector::gpu_trace::Comparison, String>>,
 }
 
 impl Default for Scratch {
@@ -493,6 +497,8 @@ impl Default for Scratch {
             pin: None,
             last: None,
             views: Vec::new(),
+            precision_for: None,
+            precision: None,
         }
     }
 }
@@ -1298,6 +1304,18 @@ fn rows(ui: &mut Ui, rect: Rect, orbit: Option<&Sample>, panel: &mut Panel<'_>) 
     column.spacing_mut().item_spacing.y = 6.0;
     let scratch = &mut *panel.scratch;
     let keyboard = &mut *panel.keyboard;
+    // The pin's CPU / GPU line has a row of its own: on the summary's it runs under Unpin.
+    if let (Some(_), Some(c)) = (&scratch.pin, &scratch.precision) {
+        column.add(
+            egui::Label::new(
+                RichText::new(crate::windows::inspector::comparison::line(c))
+                    .monospace()
+                    .weak()
+                    .small(),
+            )
+            .wrap(),
+        );
+    }
     column.horizontal(|row| {
         let sphere = row.add(Button::selectable(!scratch.unwrapped, "sphere"));
         keyboard.place_widget(SPHERE, &sphere);

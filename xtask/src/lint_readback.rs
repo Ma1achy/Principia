@@ -51,7 +51,7 @@ pub struct Allowed {
 }
 
 /// The reads the product has, with the functions that lead to them.
-pub const ALLOWED: [Allowed; 9] = [
+pub const ALLOWED: [Allowed; 11] = [
     Allowed {
         path: "crates/engine/src/flat_grid.rs",
         names: &[
@@ -122,6 +122,20 @@ pub const ALLOWED: [Allowed; 9] = [
         names: &["draw"],
         purpose: Purpose::Capture,
         why: "the resolve check's offscreen draw, read back to compare",
+    },
+    Allowed {
+        path: "crates/engine/src/inspector/gpu_trace.rs",
+        names: &["rounds", "run_f32", "compare", "spawn"],
+        purpose: Purpose::Snapshot,
+        why: "the one-pixel f32 trace's mark, one slot read after each interval, and its state at the end: only for a \
+              comparison the Inspector or a pin asked for, on the comparison's own thread, never per frame",
+    },
+    Allowed {
+        path: "crates/gui/src/side.rs",
+        names: &["new", "compare"],
+        purpose: Purpose::Snapshot,
+        why: "the real side's comparison service, started on the first request and handed each one; `new` starts \
+              none, but the `#[cfg(test)]` fields in its struct literal make the parser read on into `compare`",
     },
     Allowed {
         path: "crates/gui/src/capture.rs",

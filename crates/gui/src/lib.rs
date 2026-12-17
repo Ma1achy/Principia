@@ -62,6 +62,7 @@ mod tests {
     mod console_open_close;
     mod constructor_sphere;
     mod control_standing;
+    mod create_locate_actions;
     mod degenerate_tilt_guards;
     mod display_real;
     mod explore_shell;
@@ -148,6 +149,7 @@ mod tests {
     mod real_device_key;
     mod real_field;
     mod real_gpu_switch;
+    mod real_inspector_shots;
     mod real_legend;
     mod real_lock_compass_time;
     mod real_planner;

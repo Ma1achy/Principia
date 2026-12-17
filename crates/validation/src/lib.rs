@@ -33,6 +33,7 @@ pub mod harness;
 pub mod heggie;
 pub mod import;
 pub mod inspector;
+pub mod inspector_routing;
 pub mod invariant_gradient;
 pub mod js_oracle;
 pub mod link_variation;

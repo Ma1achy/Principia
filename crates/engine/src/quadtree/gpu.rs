@@ -166,7 +166,7 @@ fn no_entry(integrator: Integrator) -> FieldError {
 }
 
 /// The smallest flat grid holding `n` slots: its count is `N² · 4^depth`, so a quad of another count is padded.
-fn flat_grid_of(n: usize) -> FlatGrid {
+pub(crate) fn flat_grid_of(n: usize) -> FlatGrid {
     let mut depth = 0;
     while FlatGrid::new(depth).samples() < n {
         depth += 1;
@@ -369,7 +369,7 @@ fn topped(key: MarchKey, top: u32) -> Result<MarchKey, FieldError> {
 }
 
 /// Fills `slots` to `count` with slots the march skips: settled at the start, stopped at landing 0.
-fn pad(slots: &mut Slots, count: usize) {
+pub(crate) fn pad(slots: &mut Slots, count: usize) {
     let skipped = kernel::driver::failure::decode_failed::<f32>(0);
     while slots.len() < count {
         slots.records.extend(std::iter::repeat_n(0, record_words()));

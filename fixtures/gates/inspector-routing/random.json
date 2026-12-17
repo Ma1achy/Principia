@@ -1,0 +1,9 @@
+{
+  "description": "2000 random ICs: a latent point in [\u22123, 3]\u2078, decoded, then moved by a random gauge element (a translation, a boost, a turn and a scale of 2^[\u22124, 4)). Every one routes through chart-encode, and its Part 4 distance from C(x) to D(E(C(x))) is within k\u00b7max(\u03ba_C, 1)\u00b7\u03b5\u2086\u2084.",
+  "seed": 1,
+  "ics": 2000,
+  "family": "random",
+  "shift": 0.0,
+  "routed": true,
+  "expected": "pass"
+}

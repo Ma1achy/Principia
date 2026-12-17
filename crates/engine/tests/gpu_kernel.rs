@@ -24,6 +24,7 @@ mod encode_gpu;
 mod first_slice_gpu;
 mod flat_grid;
 mod flat_grid_gpu;
+mod gpu_trace_gpu;
 mod invariant_gpu;
 mod lock_gpu;
 mod per_pixel_mass_gpu;

@@ -1655,6 +1655,8 @@ fn mock_keyboard_capture_steps() {
             "inspector_readouts",
             "inspector_measurements",
             "inspector_scalar_readout",
+            "inspector_placement",
+            "inspector_precision",
             "constructor_upper",
             "constructor_lower",
             "constructor_equator"
