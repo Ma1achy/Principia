@@ -39,11 +39,7 @@ pub fn links_tooltip(links: &engine::contract::sim_config::Links) -> String {
         return "every block at its default link".to_owned();
     }
     let named: Vec<&str> = off.iter().map(|b| b.title()).collect();
-    format!(
-        "off the default: {}\n{}",
-        named.join(", "),
-        crate::windows::decoder::NOT_DECODED
-    )
+    format!("off the default: {}", named.join(", "))
 }
 
 /// The picker's heading over the reference apps' charts.

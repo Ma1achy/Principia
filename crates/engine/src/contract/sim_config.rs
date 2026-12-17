@@ -87,7 +87,11 @@ pub struct Chart {
 /// to that chart alone, so a latent key cannot carry a mass simplex's shape or masses.
 ///
 /// Serialised `"latent"`, `{"invariant_le":{…}}`, `{"mass_simplex":{…}}`, `{"third_body":{"masses":[m₀,m₁,m₂]}}`,
-/// `{"suvakov_plane":{"m3":m₃}}`, `{"burrau_theta_k":{…}}`, `{"burrau_theta_lz":{…}}` or `{"burrau_theta_delta_m":{…}}`.
+/// `{"suvakov_plane":{"m3":m₃}}`, `{"burrau_theta_k":{…}}`, `{"burrau_theta_lz":{…}}`, `{"burrau_theta_delta_m":{…}}` or
+/// `{"shape_sphere":{…}}`.
+///
+/// A curved chart (every one but the latent chart, whose tilt is its basis, and the two planes with no slice) holds its
+/// own tilt, `tilt`, `null` untilted: the field decodes it, so it is part of the key and of the quad cache's identity.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum ChartId {
@@ -104,6 +108,8 @@ pub enum ChartId {
         k_max: f64,
         /// `γ_K`, the warp's exponent.
         gamma_k: f64,
+        /// The chart's own tilt.
+        tilt: Option<ChartTilt>,
     },
     /// The mass simplex at the Burrau shape `ν₀`, released at rest: `window` is `(u, v)` in `[0, 1]²`.
     MassSimplex {
@@ -111,6 +117,8 @@ pub enum ChartId {
         nu0: f64,
         /// `ε_m`, the interior buffer.
         eps_m: f64,
+        /// The chart's own tilt.
+        tilt: Option<ChartTilt>,
     },
     /// The third-body plane `(ξ, η)` at rest (`q̄ = 0`): body 2's position with bodies 0 and 1 at `(∓½, 0)`, released
     /// from rest, every start rescaled to `I = 1`; the free-fall plane. `window` is the `(ξ, η)` rectangle shown.
@@ -135,6 +143,8 @@ pub enum ChartId {
         k_max: f64,
         /// `γ_K`, the warp's exponent.
         gamma_k: f64,
+        /// The chart's own tilt.
+        tilt: Option<ChartTilt>,
     },
     /// `Φ_θ,L_z`: `θ` across, `L_z` up over the band `±λ_L·√(2K)` at a fixed `K`.
     BurrauThetaLz {
@@ -144,6 +154,11 @@ pub enum ChartId {
         k: f64,
         /// `λ_L`, the band's fraction of the feasible `√(2K)`.
         lz_fraction: f64,
+        /// The held `K`'s warp `(K_max, γ_K)`, which a tilt into the held `K` moves along (`kernel::chart::HeldK`); the
+        /// vertical axis's mapping picks the warp or `K` itself.
+        held_k: [f64; 2],
+        /// The chart's own tilt.
+        tilt: Option<ChartTilt>,
     },
     /// The δm strip: `θ` across, the Burrau masses blended toward `m_target` up, at rest.
     BurrauThetaDeltaM {
@@ -151,7 +166,60 @@ pub enum ChartId {
         theta_range: [f64; 2],
         /// The masses at `v = 1`, summing to 1.
         m_target: [f64; 3],
+        /// The chart's own tilt.
+        tilt: Option<ChartTilt>,
     },
+    /// The shape sphere under its spherical map (`θ = 2π·s`, `φ = π·(1 − t)`), at `I = 1` and fibre phase 0: the shape
+    /// across the whole sphere, the masses and momenta the slice centre's; `window` is `(s, t)` in `[0, 1]²`.
+    ShapeSphere {
+        /// The slice centre's mass block `(z_μ₁, z_μ₂)`.
+        z_mass: [f64; 2],
+        /// The slice centre's momentum block `(z_q0, …, z_q3)`.
+        z_mom: [f64; 4],
+        /// The chart's own tilt.
+        tilt: Option<ChartTilt>,
+    },
+}
+
+/// A curved chart's own tilt (chart_decoder_contract Part 4, "Tilt (basis edit)"): the angles as set, in degrees, the
+/// map, the two hidden coordinates they tilt into, and the pivot, the chart point the tilt turns about.
+///
+/// The pivot is held by value, not read from the window: a quad computes under its own rectangle as the window, so a
+/// pivot at the window's centre would turn each quad about a different point. Don't derive it from `Chart.window`.
+/// The targets' slider spans are the chart's own, fixed per chart (`engine::path::SliderSpan`), and are not stored.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ChartTilt {
+    /// `τ₁`, degrees.
+    pub tau1: f64,
+    /// `τ₂`, degrees.
+    pub tau2: f64,
+    /// The map where both angles tilt into one target.
+    pub map: TiltMap,
+    /// `τ₁`'s target, a hidden coordinate of the chart.
+    pub x: u32,
+    /// `τ₂`'s target.
+    pub y: u32,
+    /// The chart point the tilt turns about, placed at itself with no hidden offset.
+    pub pivot: [f64; 2],
+}
+
+impl ChartTilt {
+    /// The path's tilt spec of these angles, map and targets.
+    pub fn spec(&self) -> crate::path::TiltSpec {
+        crate::path::TiltSpec {
+            tau1: self.tau1,
+            tau2: self.tau2,
+            map: self.map,
+            x: self.x,
+            y: self.y,
+        }
+    }
+
+    /// Whether both angles are 0, so the chart decodes as its own.
+    pub fn untilted(&self) -> bool {
+        self.tau1 == 0.0 && self.tau2 == 0.0
+    }
 }
 
 impl ChartId {
@@ -167,6 +235,53 @@ impl ChartId {
 }
 
 impl ChartId {
+    /// The chart's own tilt, `None` untilted or on a chart that holds none.
+    pub fn tilt(&self) -> Option<&ChartTilt> {
+        match self {
+            ChartId::InvariantLe { tilt, .. }
+            | ChartId::MassSimplex { tilt, .. }
+            | ChartId::BurrauThetaK { tilt, .. }
+            | ChartId::BurrauThetaLz { tilt, .. }
+            | ChartId::BurrauThetaDeltaM { tilt, .. }
+            | ChartId::ShapeSphere { tilt, .. } => tilt.as_ref(),
+            ChartId::Latent | ChartId::ThirdBody { .. } | ChartId::SuvakovPlane { .. } => None,
+        }
+    }
+
+    /// Whether the chart holds a tilt of its own: every curved chart with a slice.
+    pub fn tiltable(&self) -> bool {
+        !matches!(
+            self,
+            ChartId::Latent | ChartId::ThirdBody { .. } | ChartId::SuvakovPlane { .. }
+        )
+    }
+
+    /// Which axes, `[horizontal, vertical]`, the field reads a mapping for: (L_z, E)'s both, the Burrau `K` charts'
+    /// vertical `K`, and `Φ_θ,L_z`'s held `K`'s mode on its vertical row; none elsewhere.
+    pub fn mapped_axes(&self) -> [bool; 2] {
+        match self {
+            ChartId::InvariantLe { .. } => [true, true],
+            ChartId::BurrauThetaK { .. } | ChartId::BurrauThetaLz { .. } => [false, true],
+            _ => [false, false],
+        }
+    }
+
+    /// This chart with its own tilt `t`; `None` on a chart that holds none.
+    pub fn with_tilt(mut self, t: Option<ChartTilt>) -> Option<Self> {
+        match &mut self {
+            ChartId::InvariantLe { tilt, .. }
+            | ChartId::MassSimplex { tilt, .. }
+            | ChartId::BurrauThetaK { tilt, .. }
+            | ChartId::BurrauThetaLz { tilt, .. }
+            | ChartId::BurrauThetaDeltaM { tilt, .. }
+            | ChartId::ShapeSphere { tilt, .. } => *tilt = t,
+            ChartId::Latent | ChartId::ThirdBody { .. } | ChartId::SuvakovPlane { .. } => {
+                return None
+            }
+        }
+        Some(self)
+    }
+
     /// The Šuvakov plane at middle mass `m3`; `None` for a mass that is not positive and finite.
     pub fn suvakov_plane(m3: f64) -> Option<Self> {
         (m3.is_finite() && m3 > 0.0).then_some(ChartId::SuvakovPlane { m3 })

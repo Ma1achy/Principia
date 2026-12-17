@@ -1360,6 +1360,7 @@ mod outcome_presets {
             sim.chart.id = ChartId::MassSimplex {
                 nu0: 0.3,
                 eps_m: 1e-4,
+                tilt: None,
             };
         }
         let text = provenance(preset, &sim, None).join("\n");

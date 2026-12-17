@@ -1214,8 +1214,9 @@ pub fn write(shot: &Shot, out: &Path) -> Result<(), String> {
 }
 
 /// The capture command's arguments, after `capture`: `--screen <screen> --steps <steps> --out <dir>`, and
-/// `--shaders <dir>`, and on the real engine `--quad <N>` and `--theme light|dark`.
-#[derive(Debug, PartialEq, Eq)]
+/// `--shaders <dir>`, and on the real engine `--quad <N>`, `--theme light|dark`, `--grid`, `--lines`, `--axes`,
+/// `--preset <id>`, `--leg-swap`, `--chart <json>` and `--links <json>`.
+#[derive(Debug, PartialEq)]
 pub struct Args {
     /// The screen.
     pub screen: String,
@@ -1238,6 +1239,9 @@ pub struct Args {
     /// The outcome preset the real engine's screenshot is taken on (`--preset <id>`), picked as the chart picker picks
     /// it; none shoots the capture's view.
     pub preset: Option<engine::outcome_presets::Preset>,
+    /// The edits the real engine's key takes after the preset, in order: `--chart <json>` (the chart group, so a tilt or
+    /// a mapping) and `--links <json>`.
+    pub edits: Vec<engine::contract::set_field::SimField>,
     /// The production stain the real engine's screenshot is drawn with (`--stain <id>`); none draws the capture's.
     pub stain: Option<String>,
     /// The horizon `T` the real engine's field is marched to (`--horizon <T>`), as written: each sample's state is its
@@ -1251,6 +1255,7 @@ impl Args {
         let (mut screen, mut steps, mut out, mut shaders, mut quad, mut theme, mut grid) =
             (None, None, None, None, None, None, None);
         let (mut lines, mut axes, mut preset, mut leg_swap) = (None, None, None, None);
+        let (mut chart, mut links) = (None, None);
         let (mut stain, mut horizon) = (None, None);
         let mut it = args.iter();
         while let Some(flag) = it.next() {
@@ -1266,6 +1271,8 @@ impl Args {
                 "--axes" => &mut axes,
                 "--preset" => &mut preset,
                 "--leg-swap" => &mut leg_swap,
+                "--chart" => &mut chart,
+                "--links" => &mut links,
                 "--stain" => &mut stain,
                 "--horizon" => &mut horizon,
                 other => return Err(format!("capture: unknown argument `{other}`")),
@@ -1319,6 +1326,22 @@ impl Args {
                         ))
                 })
                 .transpose()?,
+            edits: {
+                use engine::contract::set_field::SimField;
+                let json = |flag: &str, text: &str| format!("capture: --{flag}: {text}");
+                let mut edits = Vec::new();
+                if let Some(text) = chart {
+                    let value =
+                        serde_json::from_str(&text).map_err(|e| json("chart", &e.to_string()))?;
+                    edits.push(SimField::Chart(value));
+                }
+                if let Some(text) = links {
+                    let value =
+                        serde_json::from_str(&text).map_err(|e| json("links", &e.to_string()))?;
+                    edits.push(SimField::Links(value));
+                }
+                edits
+            },
             light: match theme.as_deref() {
                 None | Some("dark") => false,
                 Some("light") => true,
