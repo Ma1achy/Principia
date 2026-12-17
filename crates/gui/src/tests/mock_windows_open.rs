@@ -5160,9 +5160,9 @@ fn pane_1_arrow_drag() {
         v_com[0].hypot(v_com[1]) > 1e-3,
         "the drag left no net momentum"
     );
-    // The pointer is up: the panes show the engine's orbit of the edited IC, `computeICState`'s.
-    let want = engine::inspector::readouts::as_built(&after)
-        .and_then(|ic| engine::inspector::readouts::compute_ic_state(&mock_sim(), &ic).ok())
+    // The pointer is up: the panes show the engine's orbit of the edited IC, as `computeICState` routes it.
+    let want = engine::inspector::routing::inspect(&mock_sim(), &after)
+        .map(|r| r.orbit)
         .expect("an orbit of the edited IC");
     let shown = app.windows.inspector.orbit.as_ref().expect("an orbit");
     assert_eq!(

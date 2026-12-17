@@ -34,8 +34,8 @@ use engine::contract::set_field::{Edit, HistoryKey, RenderField, SetField};
 use engine::contract::sim_config::SimConfig;
 use engine::contract::snapshot::Snapshot;
 use engine::contract::view_ui::{
-    Backdrop, DebugCategories, Focus, Inspector, KeptOrbits, KeyMode, LinkedViews, Mode, Selection,
-    Transport, ViewUI, Window, Windows,
+    Backdrop, DebugCategories, FigureMarks, Focus, Inspector, KeptOrbits, KeyMode, LinkedViews,
+    Mode, Selection, Transport, ViewUI, Window, Windows,
 };
 
 use crate::clock::{Clock, Playback};
@@ -91,6 +91,7 @@ pub fn initial_view() -> ViewUI {
         },
         selection: Selection {},
         kept_orbits: KeptOrbits::default(),
+        marks: FigureMarks::default(),
         inspector: Inspector::default(),
         windows: Windows { open: Vec::new() },
         linked_views: LinkedViews {},
@@ -160,6 +161,8 @@ pub struct App<S: EngineSide> {
     pub manifold: explore::manifold_view::Scratch,
     /// The Trajectory panel's own state.
     pub trajectory: explore::trajectory::Scratch,
+    /// Where the CPU / GPU comparison runs: `engine::inspector::gpu_trace::runs_for`, swapped only by tests.
+    pub precision_hosts: fn(engine::inspector::gpu_trace::Host) -> bool,
     /// The Stain editor's own state.
     pub stain: stain::Scratch,
     /// The Measure tool: its region and count.
@@ -283,6 +286,7 @@ impl<S: EngineSide> App<S> {
             keyboard: Keyboard::new(),
             manifold: Default::default(),
             trajectory: Default::default(),
+            precision_hosts: engine::inspector::gpu_trace::runs_for,
             stain: Default::default(),
             dimension: Default::default(),
             standings: Default::default(),
@@ -1207,13 +1211,14 @@ impl<S: EngineSide> App<S> {
         // Pane 1's edit, once over: the IC as built integrated through `computeICState`, and the orbit handed back.
         if let Some(ic) = self.windows.inspector.take_request() {
             match self.side.inspect_state(&self.snapshot.sim, &ic) {
-                Some(orbit) => self
+                Some(routed) => self
                     .windows
                     .inspector
-                    .integrated(orbit, &mut self.view.inspector.t_cursor),
+                    .integrated(routed, &mut self.view.inspector.t_cursor),
                 None => self.windows.inspector.unintegrated = true,
             }
         }
+        self.follow_inspector();
         // A move or resize ended: the places are saved (R-461 I4).
         if !held && self.places.release() {
             self.save_settings();
@@ -1629,10 +1634,115 @@ impl<S: EngineSide> App<S> {
         }
     }
 
-    /// The lock's reticle on the figure, on what the console leaves of it.
+    /// Create & locate's actions the Inspector queued this frame, and its comparison: asked for once per orbit while on,
+    /// and taken when delivered for the current request.
+    fn follow_inspector(&mut self) {
+        use windows::inspector::create_locate::{lock_command, Locate};
+        for action in std::mem::take(&mut self.windows.inspector.outbox) {
+            match action {
+                Locate::Lock(z) => self.send_fresh(lock_command(z)),
+                Locate::Mark(z) => self.view.marks.toggle(z),
+                Locate::Keep(z) => {
+                    let at =
+                        windows::inspector::create_locate::placement(&z, &self.snapshot.sim.plane)
+                            .at
+                            .map_or([0.5, 0.5], |(s, t)| [s, t]);
+                    let kept = &mut self.view.kept_orbits;
+                    if let Some(sample) = self.side.compute_ic(&z, at) {
+                        if !kept.orbits.contains(&sample)
+                            && kept.orbits.len() < explore::trajectory::MAX_KEPT
+                        {
+                            kept.orbits.push(sample);
+                        }
+                    }
+                }
+            }
+        }
+        let inspector = &mut self.windows.inspector;
+        if inspector.precision && std::mem::take(&mut inspector.compare_due) {
+            if let Some(start) = inspector.trace_start() {
+                let key = engine::inspector::gpu_trace::TraceKey {
+                    sim: self.snapshot.sim.clone(),
+                    start,
+                    marks: (
+                        engine::inspector::gpu_trace::FAITHFUL,
+                        engine::inspector::gpu_trace::PARTED,
+                    ),
+                };
+                if !self.side.compare(key) {
+                    inspector.comparison =
+                        Some(Err("no comparison on this engine side".to_owned()));
+                }
+            }
+        }
+        self.follow_pin();
+        if let Some(delivered) = self.side.compared() {
+            if self.trajectory.precision_for.as_ref() == Some(&delivered.key) {
+                self.trajectory.precision = Some(delivered.result.clone());
+            }
+            if self.windows.inspector.trace_start() == Some(delivered.key.start) {
+                self.windows.inspector.comparison = Some(delivered.result);
+            }
+        }
+    }
+
+    /// The pinned trajectory's comparison, asked for once per pin and sim key while the Inspector is closed (the Inspector, when
+    /// open, holds the one job in flight); the panel following the cursor asks for none (`self.precision_hosts`).
+    fn follow_pin(&mut self) {
+        use engine::inspector::gpu_trace::{Host, Start, TraceKey, FAITHFUL, PARTED};
+        let pin = self.trajectory.pin.as_ref().map(|p| p.sample.ic);
+        let (host, shown) = match pin {
+            Some(z) => (Host::Pinned, Some(z)),
+            None => (Host::Following, self.trajectory.last.as_ref().map(|s| s.ic)),
+        };
+        let key = shown.map(|z| TraceKey {
+            sim: self.snapshot.sim.clone(),
+            start: Start::Latent(z),
+            marks: (FAITHFUL, PARTED),
+        });
+        // A reading is shown only for the pin and sim key it was asked under: drop it as either changes, the Inspector
+        // open or not.
+        if self.trajectory.precision_for.is_some() && self.trajectory.precision_for != key {
+            self.trajectory.precision_for = None;
+            self.trajectory.precision = None;
+        }
+        if pin.is_none() {
+            self.trajectory.precision = None;
+        }
+        let inspector_open = self
+            .view
+            .windows
+            .open
+            .contains(&engine::contract::view_ui::Window::Inspector);
+        if inspector_open {
+            // A request of the Inspector's replaces the pin's: ask again once it closes.
+            if self.trajectory.precision.is_none() {
+                self.trajectory.precision_for = None;
+            }
+            return;
+        }
+        let Some(key) = key else {
+            return;
+        };
+        if !(self.precision_hosts)(host) || self.trajectory.precision_for.as_ref() == Some(&key) {
+            return;
+        }
+        self.trajectory.precision = None;
+        // An engine side that runs no comparison delivers none, so the panel leaves the line out.
+        self.side.compare(key.clone());
+        self.trajectory.precision_for = Some(key);
+    }
+
+    /// The lock's reticle on the figure, and the Inspector's marks, on what the console leaves of it.
     fn paint_reticle(&self, ctx: &egui::Context, layout: &Layout) {
         let sim = &self.snapshot.sim;
         let uncovered = self.uncovered(layout.figure, layout);
+        for z in &self.view.marks.marks {
+            let at = windows::inspector::create_locate::mark_at(z, &sim.plane, layout.field);
+            if let Some(at) = at.filter(|at| uncovered.contains(*at)) {
+                windows::inspector::create_locate::crosshair(ctx, uncovered, at);
+            }
+        }
         let reticle = explore::lock::reticle_at(&sim.lock, &sim.plane, layout.field);
         if let Some(at) = reticle.filter(|at| uncovered.contains(*at)) {
             explore::lock::reticle(ctx, uncovered, at);
@@ -2166,7 +2276,7 @@ impl<S: EngineSide> App<S> {
                         keys,
                         &mut w.inspector,
                         &mut self.view.inspector.t_cursor,
-                        (&mut self.view.kept_orbits, edits),
+                        (&mut self.view.kept_orbits, edits, &snapshot.sim.plane),
                     ),
                     Window::Console => {
                         let view = windows::console::View {

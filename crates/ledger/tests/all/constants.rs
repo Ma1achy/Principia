@@ -599,7 +599,7 @@ const R433: &str = "R-433 — ";
 /// (REQ-ENC-024), the lock's `lock_tolerance` and its re-solve's `lock_solve_tolerance` (REQ-CHART-158), and lookup's layer-3 `decode_sanity` (REQ-ENC-027) and layer-1 `zero_class` (REQ-ENC-037), and the
 /// literature import's `literature_import_tol` (REQ-VAL-120), for M2; `r_pole`, citing REQ-INT-086, and `step_reversal_tol`, `step_reversal_edge_f64`, `step_reversal_edge_f32` and
 /// `step_reversal_edge_max`, citing REQ-VAL-191 (TASK-M3-02), and `nsub_table_max`, citing REQ-INT-094 (TASK-M3-03), for
-/// M3; none for M0; that the seven of [`M1_PROPOSED`]
+/// M3; `routing_agreement`, citing its calibration, for M8; none for M0; that the seven of [`M1_PROPOSED`]
 /// confirmed outright are unmarked and cite R-428 in `rulings.md`, and `n_norm_tol` R-433; and that [`LOG_FLOORS`]
 /// names the six floors' entries.
 fn check_list_by_gate(register: &[ConstantBuilder]) {
@@ -695,12 +695,17 @@ fn check_list_by_gate(register: &[ConstantBuilder]) {
             )),
         "`n_norm_tol` is not a confirmed entry citing R-433: {tol:?}"
     );
-    for gate in ["M0", "M8", ""] {
+    for gate in ["M0", ""] {
         assert!(
             provisional_until(register, gate).is_empty(),
             "entries provisional until `{gate}`"
         );
     }
+    assert_eq!(
+        provisional_until(register, "M8"),
+        ["routing_agreement"],
+        "the entries provisional until M8"
+    );
     for name in M1_PROPOSED {
         let k = register
             .iter()
@@ -1462,7 +1467,7 @@ enum Stand {
 
 /// Every provisional register entry with its gate and calibration requirement, and the entries confirmed at the M1
 /// gate. A snapshot of the register: when an entry's gate or requirement moves, this table moves with it.
-const TABLE: [(&str, Stand); 51] = [
+const TABLE: [(&str, Stand); 52] = [
     ("log_floor_d_min", Stand::Confirmed),
     ("log_floor_dE_max", Stand::Confirmed),
     ("log_floor_dLz_max", Stand::Confirmed),
@@ -1523,6 +1528,13 @@ const TABLE: [(&str, Stand); 51] = [
     ("chazy_os_ratio", Stand::Until("M7", "REQ-EVT-030")),
     ("chazy_delta", Stand::Until("M7", "REQ-EVT-029")),
     ("delta_dep", Stand::Until("M3", "REQ-VAL-055")),
+    (
+        "routing_agreement",
+        Stand::Until(
+            "M8",
+            "ic_inspector_scratchpad, Degeneracy routing: the two paths' agreement factor",
+        ),
+    ),
 ];
 
 /// The stand `TABLE` gives `name`.

@@ -1,0 +1,9 @@
+{
+  "description": "The control: the |\u03c1| family with no routing threshold, so the clamped members go through chart-encode, whose state is off C(x) by the clamp, and the gate must fail.",
+  "seed": 1,
+  "ics": 1,
+  "family": "squeeze",
+  "shift": 0.0,
+  "routed": false,
+  "expected": "fail"
+}

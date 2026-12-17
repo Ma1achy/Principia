@@ -1,0 +1,9 @@
+{
+  "description": "The first random IC scaled by 10\u207b\u02b2, j = 1 \u2026 12 (R \u2192 0): the members past the threshold route to direct inject, those below agree within the tolerance, the distance growing with \u03ba_C.",
+  "seed": 1,
+  "ics": 1,
+  "family": "shrink",
+  "shift": 0.0,
+  "routed": true,
+  "expected": "pass"
+}

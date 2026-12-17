@@ -298,3 +298,37 @@ fn frames_drive_the_march_to_the_cpus_field() {
         check(&passes()[0].1.field);
     });
 }
+
+/// Pass criterion, written before the run: the side the page runs (`web::page_side`) answers a CPU / GPU comparison's
+/// request with `false`, so the Inspector and a pin start no worker thread on a build that has none. Control: the
+/// desktop's side, which answers `true`.
+fn check_page_compares_nothing(page: bool) {
+    let (sim, render) = capture_view();
+    let side = RealSide::new(sim.clone(), render);
+    let mut side = if page {
+        crate::real::web::page_side(side)
+    } else {
+        side
+    };
+    let key = engine::inspector::gpu_trace::TraceKey {
+        sim,
+        start: engine::inspector::gpu_trace::Start::Latent([0.1; 8]),
+        marks: (
+            engine::inspector::gpu_trace::FAITHFUL,
+            engine::inspector::gpu_trace::PARTED,
+        ),
+    };
+    assert!(!side.compare(key), "the page's side starts a comparison");
+}
+
+#[test]
+fn web_page_side_runs_no_comparison() {
+    check_page_compares_nothing(true);
+}
+
+#[test]
+fn web_page_side_runs_no_comparison_control() {
+    super::support::rejects_with("the desktop's side", "starts a comparison", || {
+        check_page_compares_nothing(false)
+    });
+}

@@ -819,8 +819,7 @@
   depends_on:
   - TASK-M8-14
   - TASK-M8-16
-  - TASK-M8-90
-  - TASK-M4-13
+  - TASK-M8-07
 - id: TASK-M8-83
   milestone: C3
   title: The Precision ring's state-in entry, `computeICState(state, simKey)`, beside `computeIC`, and the frame the constructor integrates

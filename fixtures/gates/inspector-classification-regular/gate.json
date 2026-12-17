@@ -1,0 +1,16 @@
+{
+  "gate": "inspector-classification-regular",
+  "inputs": [
+    "regular.json",
+    "offset.json"
+  ],
+  "threshold": {
+    "value": 0.0,
+    "requirement": "trajectory_viewing \u00a75: f32 on the survey's lanes and the f64 march classify a regular-region fixture alike (the device against the lanes is gpu_trace_gpu's)",
+    "status": "confirmed"
+  },
+  "min_regions": {
+    "value": null,
+    "requirement": "trajectory_viewing \u00a75"
+  }
+}

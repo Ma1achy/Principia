@@ -175,10 +175,12 @@ pub mod real {
         let check = crate::device::check(crate::device::facts_for(value, real)?.as_ref());
         let (sim, render) = start();
         let gpu = gpu_source(&context);
+        let rounds = trace_rounds(&context);
         let canvas = Arc::new(RealCanvas::on(context, crate::real::blank()));
         let side = RealSide::with_canvas(sim, render, canvas.clone())
             .following(Threaded::new(backend))
-            .with_gpu(gpu);
+            .with_gpu(gpu)
+            .with_rounds(rounds);
         Ok((computing_on(side)?, canvas, check))
     }
 
@@ -214,6 +216,20 @@ pub mod real {
             system_build().as_deref(),
             engine::contract::fast_math::FastMath::default(),
         )
+    }
+
+    /// What marches the Inspector's comparison's f32 runs: the survey on the canvas's device where its modules are
+    /// built, else the survey's lanes on the host, which the comparison names.
+    fn trace_rounds(context: &CanvasContext) -> Arc<dyn engine::inspector::gpu_trace::Rounds> {
+        match engine::inspector::gpu_trace::OnDevice::open(
+            &context.device,
+            &context.queue,
+            &engine::quadtree::gpu::module_dir(),
+            engine::contract::fast_math::FastMath::default(),
+        ) {
+            Ok(device) => Arc::new(device),
+            Err(_) => Arc::new(engine::inspector::gpu_trace::OnHost),
+        }
     }
 
     /// The system's version and build where the adapter reports no driver, as Metal does not: its driver ships with
@@ -270,10 +286,12 @@ pub mod real {
         }
         let context = crate::device::open("gui real canvas")?;
         let gpu = gpu_source(&context);
+        let rounds = trace_rounds(&context);
         let canvas = Arc::new(RealCanvas::on(context, crate::real::blank()));
         let side = RealSide::with_canvas(sim, render, canvas.clone())
             .following(Threaded::new(backend))
-            .with_gpu(gpu);
+            .with_gpu(gpu)
+            .with_rounds(rounds);
         Ok((computing_on(side)?, canvas))
     }
 

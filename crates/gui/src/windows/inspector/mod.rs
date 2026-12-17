@@ -4,13 +4,16 @@
 //! canonical representative ([`pane_canonical`]: bodies with momentum arrows, or the shape sphere, with "ghost the gauge
 //! transform" and the round-trip ghost), 3 the trajectory in real space ([`pane_real`]); one timeline scrubbing all
 //! three ([`timeline`]); the readout row, the scalar readout at the cursor and the energy error and pair separation
-//! plots ([`readouts`]); the measurement panel with the conditioning number ([`measurements`]); and Create & locate's
-//! lock the view on it, centre a slice through it, mark it, keep it.
+//! plots ([`readouts`]); the measurement panel with the conditioning number ([`measurements`]); Create & locate's
+//! placement in `z`, route and four actions ([`create_locate`]); and the CPU / GPU comparison ([`comparison`]).
 //!
-//! **The engine** is reached through two entry points and no other: the picked IC through `computeIC`
+//! **The engine** is reached through two entry points for the orbit: the picked IC through `computeIC`
 //! (`EngineSide::inspect_ic`, when the window opens), and an edited one through `computeICState`
-//! (`EngineSide::inspect_state`, once its edit is over). Each returns the orbit at f64 on the CPU with its path
-//! ([`Orbit`]); pane 3, the scalar readout and the plots read it at the cursor.
+//! (`EngineSide::inspect_state`, once its edit is over), which routes it (`engine::inspector::routing`): below the
+//! conditioning threshold through its latent point, with the direct path run beside it, past it directly and flagged.
+//! Each gives the orbit at f64 on the CPU with its path ([`Orbit`]); pane 3, the scalar readout and the plots read it at
+//! the cursor. The comparison's four runs are a third, asked of the engine side once per orbit
+//! (`EngineSide::compare`), on by default.
 //!
 //! **The cursor** is `ViewUI.inspector.t_cursor`, not the window's: one time for all three panes, independent of the
 //! survey's playhead ([`timeline`]). Panes 1 and 2 are computed from the IC pane 1 holds ([`State::ic`]) on every frame,
@@ -19,6 +22,8 @@
 //! Pane 3 is the Trajectory panel's view widget, so it takes its pointer: a drag pans and the wheel zooms about the
 //! pointer, and a double-click restores a pane's default; the window's own [`trajectory::Views`].
 
+pub mod comparison;
+pub mod create_locate;
 pub mod gauge_buttons;
 pub mod measurements;
 pub mod pane_canonical;
@@ -30,11 +35,13 @@ pub mod timeline;
 use eframe::egui::{self, vec2, Button, CollapsingHeader, Rect, RichText, Sense, Ui};
 use engine::contract::sample::Sample;
 use engine::contract::set_field::SetField;
-use engine::contract::sim_config::Latent;
+use engine::contract::sim_config::{Latent, Plane};
 use engine::contract::view_ui::KeptOrbits;
 use engine::inspector::canonical::{canonical, ghost, Gauge};
+use engine::inspector::gpu_trace::{Comparison, Start};
 use engine::inspector::ic_edit::{PlainIc, SplitMix};
 use engine::inspector::readouts::Orbit;
+use engine::inspector::routing::{self, Path, Route, Routed, TwoPath};
 
 use crate::explore::trajectory;
 use crate::keyboard::scopes::{Adjust, Base, Scope, ScopeId, ScopeTree, StepKind};
@@ -79,6 +86,12 @@ pub const AT_CURSOR: ScopeId = "in_at_cursor";
 pub const PLOTS: ScopeId = "in_plots";
 /// The measurement panel.
 pub const MEASUREMENTS: ScopeId = "in_measurements";
+/// The Create & locate tab's placement and route.
+pub const PLACEMENT: ScopeId = "in_placement";
+/// The CPU / GPU comparison's section.
+pub const PRECISION: ScopeId = "in_precision";
+/// The comparison's toggle.
+pub const COMPARE: ScopeId = "in_compare";
 
 pub use gauge_buttons::{BOOST, GAUGE_IDS, ROTATE_DEG, SCALE};
 /// The three panes, in order, with their captions (05_inspectors.png).
@@ -97,11 +110,11 @@ pub const PANE_IDS: [(ScopeId, &str); 3] = [
 pub const BODIES: ScopeId = "in_bodies";
 /// See [`BODIES`].
 pub const SPHERE: ScopeId = "in_sphere";
-/// Locate's buttons, in order, each with whether the mock acts on it.
+/// Locate's buttons, in order, each with whether it acts.
 pub const LOCATE_IDS: [(ScopeId, &str, bool); 4] = [
-    ("in_lock", "Lock view on this IC", false),
+    ("in_lock", "Lock view on this IC", true),
     ("in_centre", "Centre slice through it", true),
-    ("in_mark", "Mark it in the figure", false),
+    ("in_mark", "Mark it in the figure", true),
     ("in_keep", "Keep", true),
 ];
 /// The panes' line with no IC.
@@ -155,6 +168,20 @@ pub struct State {
     pub views: trajectory::Views,
     /// Pane 2's sphere as the initial-condition constructor.
     pub constructor: pane_canonical::Constructor,
+    /// The route of the IC the orbit is of.
+    pub route: Option<Route>,
+    /// The latent point the routed orbit was integrated at, for an edit routed through chart-encode.
+    pub routed_z: Option<Latent>,
+    /// The two-path check, where both paths ran.
+    pub check: Option<TwoPath>,
+    /// Create & locate's actions for the app to take ([`create_locate::Locate`]).
+    pub outbox: Vec<create_locate::Locate>,
+    /// The CPU / GPU comparison is on: by default.
+    pub precision: bool,
+    /// The comparison is to be asked for: a new orbit came in.
+    pub compare_due: bool,
+    /// The comparison of the current orbit: `None` while it runs.
+    pub comparison: Option<Result<Comparison, String>>,
 }
 
 impl Default for State {
@@ -178,6 +205,13 @@ impl Default for State {
             last_seconds: None,
             views: trajectory::Views::default(),
             constructor: pane_canonical::Constructor::default(),
+            route: None,
+            routed_z: None,
+            check: None,
+            outbox: Vec::new(),
+            precision: true,
+            compare_due: false,
+            comparison: None,
         }
     }
 }
@@ -195,6 +229,13 @@ impl State {
             ic,
             home: ic,
             rng: self.rng,
+            // The picked IC runs through its `z` whatever its `κ_C`: its path reads chart-encode.
+            route: ic.as_ref().and_then(routing::route).map(|r| Route {
+                path: Path::ChartEncode,
+                site: None,
+                ..r
+            }),
+            precision: self.precision,
             ..Self::default()
         };
     }
@@ -202,6 +243,8 @@ impl State {
     /// The orbit `computeIC` gave the picked IC, or none where the engine side refused it.
     pub fn opened(&mut self, orbit: Option<Orbit>) {
         self.unintegrated = false;
+        self.compare_due = orbit.is_some();
+        self.comparison = None;
         self.orbit = orbit;
     }
 
@@ -211,20 +254,41 @@ impl State {
     }
 
     /// The `z` Centre moves the slice to: the picked sample's until pane 1 is edited, then the edited IC's. `None` with
-    /// no IC, or an edit with no latent point.
+    /// no IC, an edit with no latent point, or an edit routed past the flag, whose clamped `z` decodes to another IC.
     pub fn centre_z(&self) -> Option<Latent> {
         // Don't decode the picked IC through `PlainIc::latent` too: its round trip is not bitwise, and Centre on an
         // unedited IC must land on the picked pixel's own `z`.
         if self.edited() {
-            self.ic.as_ref().and_then(PlainIc::latent)
+            self.ic
+                .as_ref()
+                .filter(|ic| !routing::route(ic).is_some_and(|r| r.flagged()))
+                .and_then(PlainIc::latent)
         } else {
             self.sample.as_ref().map(|s| s.ic)
         }
     }
 
-    /// Whether Keep acts: it keeps the picked sample, which is not the orbit once pane 1 is edited.
+    /// The `z` Lock, Mark and Keep act on: [`State::centre_z`]'s.
+    pub fn locate_z(&self) -> Option<Latent> {
+        self.centre_z()
+    }
+
+    /// Whether Keep acts: on the picked sample, or on an edited IC with a latent point.
     pub fn keeps(&self) -> bool {
-        self.sample.is_some() && !self.edited()
+        self.sample.is_some() && self.centre_z().is_some()
+    }
+
+    /// Where the comparison's four runs start: the picked pixel's `z` until an edit, then the routed orbit's start, its
+    /// `z` through chart-encode or its state injected directly.
+    pub fn trace_start(&self) -> Option<Start> {
+        if !self.edited() {
+            return self.sample.as_ref().map(|s| Start::Latent(s.ic));
+        }
+        match (self.route.map(|r| r.path), self.routed_z, &self.orbit) {
+            (Some(Path::ChartEncode), Some(z), _) => Some(Start::Latent(z)),
+            (_, _, Some(orbit)) => Some(Start::State(orbit.ic)),
+            _ => None,
+        }
     }
 
     /// The IC pane 1 was edited to, once its edit is over (a drag released, a popover field changed): for the app to
@@ -243,11 +307,18 @@ impl State {
 
     /// The orbit the engine integrated for the edit: pane 3, the scalar readout and the plots show it, pane 1 keeps the
     /// IC as edited, and the cursor `t` stays where it was, kept on the new orbit.
-    pub fn integrated(&mut self, orbit: Orbit, t: &mut f64) {
+    pub fn integrated(&mut self, routed: Routed, t: &mut f64) {
         self.unintegrated = false;
         self.word = None;
-        timeline::scrub(t, *t, Some(&orbit));
-        self.orbit = Some(orbit);
+        self.route = Some(routed.route);
+        self.routed_z = (routed.route.path == Path::ChartEncode)
+            .then_some(routed.z)
+            .flatten();
+        self.check = routed.check;
+        self.compare_due = true;
+        self.comparison = None;
+        timeline::scrub(t, *t, Some(&routed.orbit));
+        self.orbit = Some(routed.orbit);
     }
 
     /// One frame at `seconds`: the ghost runs on while it is on and not held, and the cursor `t` plays on at one `t` a
@@ -339,6 +410,12 @@ pub fn register(tree: &mut ScopeTree) {
     tree.register(Some(WINDOW), Scope::group(AT_CURSOR, "at the cursor"));
     tree.register(Some(WINDOW), Scope::group(PLOTS, "plots"));
     tree.register(Some(WINDOW), Scope::group(MEASUREMENTS, "measurements"));
+    tree.register(Some(WINDOW), Scope::group(PLACEMENT, "placement"));
+    tree.register(Some(WINDOW), Scope::group(PRECISION, "Precision"));
+    tree.register(
+        Some(PRECISION),
+        Scope::control(COMPARE, "CPU / GPU comparison"),
+    );
     tree.register(Some(WINDOW), Scope::group(LOCATE, "Locate"));
     for (id, label, acts) in LOCATE_IDS {
         let scope = if acts {
@@ -386,11 +463,30 @@ pub fn activate(
             }
         }
         "in_keep" => {
-            if let Some(s) = state.sample.as_ref().filter(|_| state.keeps()) {
+            if state.edited() {
+                if let Some(z) = state.locate_z().filter(|_| state.keeps()) {
+                    state.outbox.push(create_locate::Locate::Keep(z));
+                }
+            } else if let Some(s) = state.sample.as_ref().filter(|_| state.keeps()) {
                 if !kept.orbits.contains(s) && kept.orbits.len() < trajectory::MAX_KEPT {
                     kept.orbits.push(s.clone());
                 }
             }
+        }
+        "in_lock" => {
+            if let Some(z) = state.locate_z() {
+                state.outbox.push(create_locate::Locate::Lock(z));
+            }
+        }
+        "in_mark" => {
+            if let Some(z) = state.locate_z() {
+                state.outbox.push(create_locate::Locate::Mark(z));
+            }
+        }
+        COMPARE => {
+            state.precision = !state.precision;
+            state.compare_due =
+                state.precision && state.orbit.is_some() && state.comparison.is_none();
         }
         _ => {}
     }
@@ -484,7 +580,7 @@ pub fn show(
     keys: &mut Keys<'_>,
     state: &mut State,
     t: &mut f64,
-    (kept, edits): (&mut KeptOrbits, &mut Vec<SetField>),
+    (kept, edits, plane): (&mut KeptOrbits, &mut Vec<SetField>, &Plane),
 ) {
     let mut clicked: Vec<ScopeId> = Vec::new();
     row(
@@ -573,6 +669,9 @@ pub fn show(
                             {
                                 let map =
                                     pane_canonical::SphereMap::viewed(rect, state.constructor.view);
+                                if let (true, Some(Ok(c))) = (state.precision, &state.comparison) {
+                                    comparison::draw_sphere(ui, rect, &map, c);
+                                }
                                 timeline::sphere_hover(ui, &pane, &map, orbit, t);
                             }
                         }
@@ -581,6 +680,9 @@ pub fn show(
                             trajectory::pan_zoom_input(ui, &pane, rect.center(), vec2(r, r), real);
                             if let Some(orbit) = &state.orbit {
                                 pane_real::draw(ui, rect, orbit, i, &state.views.real);
+                                if let (true, Some(Ok(c))) = (state.precision, &state.comparison) {
+                                    comparison::draw_real(ui, rect, orbit, &state.views.real, c);
+                                }
                             }
                         }
                     }
@@ -652,13 +754,38 @@ pub fn show(
             grid(ui, "inspector measurements", &measurements::rows(ic));
         });
     }
+    if state.create && state.sample.is_some() {
+        let z = state.locate_z();
+        let (route, check) = (state.route, state.check);
+        section(ui, keys, PLACEMENT, "Placement · route", |ui| {
+            create_locate::show(ui, z.as_ref(), plane, route.as_ref(), check.as_ref());
+        });
+    }
+    // Drawn with or without an orbit, as the keys walk to its toggle whenever the window is open. Its title is a heading,
+    // not a collapsing header: the header would be a control that no leaf scope covers, the toggle being the section's
+    // one element.
+    let shown = ui.vertical(|ui| {
+        ui.label(RichText::new("▾ Precision · CPU f64 / GPU f32").strong());
+        let mut on = state.precision;
+        let toggle = ui.checkbox(&mut on, "CPU / GPU comparison");
+        if state.precision && state.orbit.is_some() {
+            comparison::show(ui, state.comparison.as_ref());
+        } else if state.precision {
+            ui.label(RichText::new("—").monospace().weak());
+        }
+        toggle
+    });
+    keys.place_rect(ui, PRECISION, shown.response.rect);
+    if shown.inner.clicked() {
+        clicked.push(COMPARE);
+    }
+    keys.place(COMPARE, &shown.inner);
     let locate: Vec<_> = LOCATE_IDS
         .iter()
         .map(|&(id, l, acts)| {
             let on = match id {
                 "in_keep" => state.keeps(),
-                "in_centre" => state.centre_z().is_some(),
-                _ => acts && state.sample.is_some(),
+                _ => acts && state.sample.is_some() && state.locate_z().is_some(),
             };
             (id, l, false, on)
         })

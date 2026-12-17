@@ -69,9 +69,15 @@ impl Start {
     /// desktop's.
     pub fn open(self, context: CanvasContext) -> (RealSide, Arc<RealCanvas>) {
         let canvas = Arc::new(RealCanvas::on(context, self.first));
-        let side = RealSide::with_canvas(self.sim, self.render, canvas.clone())
-            .following(Paced::new())
-            .tracing_hover_inline();
+        let side = page_side(RealSide::with_canvas(self.sim, self.render, canvas.clone()));
         (side, canvas)
     }
+}
+
+/// `side` as the page runs it, on its one thread: the march paced across frames, the hover traced inline, and no CPU /
+/// GPU comparison, whose service needs a worker thread (`std::thread::spawn` panics on `wasm32`).
+pub fn page_side(side: RealSide) -> RealSide {
+    side.following(Paced::new())
+        .tracing_hover_inline()
+        .without_comparisons()
 }
