@@ -319,8 +319,10 @@ The non-visual validation runs alongside C2, never instead of it.
 - Inspector: Create & locate, degeneracy routing, and the honest CPU / GPU comparison (TASK-M8-17)
 - The Precision ring's state-in entry, `computeICState(state, simKey)`, beside `computeIC`, and the frame the
   constructor integrates (TASK-M8-83)
-- Saving an IC: the `principia.ic/1` record, copy, paste, Save IC… and Open IC…, the twin on reopening, marks in
-  `Lines`, and the trajectory CSV with its bodies labelled 1-based (TASK-M8-84)
+- Saving an IC: the `principia.ic/1` record, copy, paste, Save IC… and Open IC…, and the twin on reopening
+  (TASK-M8-84)
+- Marks in `Lines` and the trajectory CSV: a marked IC travelling with the view, and Export trajectory… with its
+  bodies labelled 1-based (TASK-M8-132)
 
 ## C4 — GPU
 

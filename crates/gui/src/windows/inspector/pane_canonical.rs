@@ -544,7 +544,7 @@ pub fn interact_sphere(
 /// Draws pane 2's sphere as the constructor's: the map under its view, the IC's point and its mirror twin's faint
 /// marker at `(θ, π − φ)`.
 pub fn draw_constructor(ui: &Ui, rect: Rect, ic: &PlainIc, c: &Constructor) {
-    let twin = hopf(ic.m, ic.r).map(|h| constructor::twin_point(&h));
+    let twin = twin_marker(ic);
     draw_sphere_on(
         ui,
         rect,
@@ -552,6 +552,16 @@ pub fn draw_constructor(ui: &Ui, rect: Rect, ic: &PlainIc, c: &Constructor) {
         ic,
         twin.as_ref(),
     );
+}
+
+/// Where the twin's marker goes for `ic`: `(θ, π − φ)` of its point, in the hemisphere opposite the one it was built
+/// in; none on the seam, where `C` reads the third body on the axis (`engine::ic_record::hemisphere` 0) and the twin is
+/// the system itself.
+pub fn twin_marker(ic: &PlainIc) -> Option<Hopf> {
+    if engine::ic_record::hemisphere(ic)? == 0 {
+        return None;
+    }
+    hopf(ic.m, ic.r).map(|h| constructor::twin_point(&h))
 }
 
 /// The inspector's note on the twin: "mirror twin of the system at (θ, π − φ)", with the twin's angles.

@@ -248,6 +248,8 @@ pub struct Actions {
     pub lines: Vec<explore::lines::Act>,
     /// What Overlays ▾ asked of the points of interest.
     pub points: Vec<explore::points::Act>,
+    /// File › Save IC… or Open IC….
+    pub ic_file: Option<windows::inspector::ic_file::Request>,
 }
 
 impl<S: EngineSide> App<S> {
@@ -764,6 +766,7 @@ impl<S: EngineSide> App<S> {
                         &self.view.kept_orbits,
                     );
                     self.windows.inspector.seed(shown);
+                    self.windows.inspector.picked_on(&self.snapshot.sim);
                     // The picked IC enters through `computeIC`, once.
                     let orbit = shown.and_then(|s| self.side.inspect_ic(&self.snapshot.sim, &s.ic));
                     self.windows.inspector.opened(orbit);
@@ -1223,6 +1226,8 @@ impl<S: EngineSide> App<S> {
             }
         }
         self.follow_inspector();
+        let ic_request = actions.ic_file.take();
+        self.follow_ic_file(&ctx, ic_request);
         // A move or resize ended: the places are saved (R-461 I4).
         if !held && self.places.release() {
             self.save_settings();
@@ -1653,6 +1658,69 @@ impl<S: EngineSide> App<S> {
                 ctx.request_discard("the console opened over a basis editor");
             }
             self.open_window(ctx, Window::Console, Some(opener));
+        }
+    }
+
+    /// The Inspector's IC file and clipboard (`windows::inspector::ic_file`): File › Save IC… and Open IC…, a dropped
+    /// record, Copy as text, and Ctrl+C and Ctrl+V while the Inspector holds the focus or the pointer and no text field
+    /// holds the keyboard, which then keeps both chords as its own.
+    fn follow_ic_file(
+        &mut self,
+        ctx: &egui::Context,
+        request: Option<windows::inspector::ic_file::Request>,
+    ) {
+        use windows::inspector::ic_file::{self, Request};
+        use windows::inspector::WINDOW;
+        if let Some(text) = self.windows.inspector.copy.take() {
+            ctx.copy_text(text);
+        }
+        let dropped: Vec<std::path::PathBuf> = ctx.input(|i| {
+            let files = i.raw.dropped_files.iter().map(|f| f.path().to_path_buf());
+            files
+                .filter(|p| p.to_string_lossy().ends_with(engine::ic_record::EXTENSION))
+                .collect()
+        });
+        let dir = ic_file::default_dir();
+        // Save opens the window too: it saves the IC the window holds, and its outcome line is shown there.
+        let wants_window = request.is_some() || !dropped.is_empty();
+        if wants_window && !self.is_open(Window::Inspector) {
+            self.open_window(ctx, Window::Inspector, None);
+        }
+        let state = &mut self.windows.inspector;
+        let sim = &self.snapshot.sim;
+        match (request, ic_file::path_in(state, dir.as_deref())) {
+            (Some(Request::Save), Some(path)) => {
+                state.said = Some(match ic_file::save(state, sim, &ic_file::now(), &path) {
+                    Ok(()) => format!("saved {}", path.display()),
+                    Err(why) => format!("not saved · {why}"),
+                });
+            }
+            (Some(Request::Open), Some(path)) => ic_file::open_path(state, &path),
+            (Some(_), None) => state.said = Some("no folder for IC files: type a path".to_owned()),
+            (None, _) => {}
+        }
+        for path in &dropped {
+            ic_file::open_path(state, path);
+        }
+        let tree = self.keyboard.tree(self.view.mode);
+        let pointer = ctx.input(|i| i.pointer.hover_pos());
+        let ours = tree.window_of(&self.view.focus.path) == Some(WINDOW)
+            || pointer.is_some_and(|p| state.shown_at.is_some_and(|r| r.contains(p)));
+        let typing = self.keyboard.typing().is_some() || ctx.egui_wants_keyboard_input();
+        if !(self.view.windows.open.contains(&Window::Inspector) && ours) || typing {
+            return;
+        }
+        for event in ctx.input(|i| i.events.clone()) {
+            match event {
+                egui::Event::Copy if state.ic.is_some() => {
+                    match ic_file::copy_json(state, sim, &ic_file::now()) {
+                        Ok(text) => ctx.copy_text(text),
+                        Err(why) => state.said = Some(format!("not copied · {why}")),
+                    }
+                }
+                egui::Event::Paste(text) => ic_file::open_text(state, &text),
+                _ => {}
+            }
         }
     }
 

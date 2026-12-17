@@ -16,7 +16,7 @@ use crate::explore::manifold_view;
 use crate::headless::Headless;
 use crate::keyboard::scopes::{ScopeId, ScopeTree};
 use crate::side::MockSide;
-use crate::windows::{self, console, run};
+use crate::windows::{self, console, inspector, run};
 
 const NONE: Modifiers = Modifiers::NONE;
 
@@ -49,6 +49,9 @@ fn text_of(app: &App<MockSide>, id: &str) -> String {
     }
     if id == run::DELTA_SYNC {
         return app.windows.run.delta_text.clone();
+    }
+    if id == inspector::ic_file::PATH.0 {
+        return app.windows.inspector.ic_path.clone();
     }
     if let Some((_, _, knob)) = run::QUALITY_FIELDS.iter().find(|(k, _, _)| *k == id) {
         let i = crate::windows::quality::Knob::ALL
@@ -101,6 +104,8 @@ fn with_field_drawn(mode: Mode, id: ScopeId) -> (App<MockSide>, Headless) {
             .expect("a registered window");
         let ctx = h.ctx.clone();
         app.open_window(&ctx, e.window, None);
+        // The IC file field is drawn in Create & locate alone.
+        app.windows.inspector.create |= id == inspector::ic_file::PATH.0;
         settle(&mut h, &mut app);
     }
     app.view.focus.path = path;

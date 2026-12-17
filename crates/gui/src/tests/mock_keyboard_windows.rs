@@ -645,11 +645,11 @@ mod menu_keys {
             !drawn(&closed, "Quit"),
             "File's entries shown before Enter on File"
         );
-        // Enter on File: into its entries, which are shown.
+        // Enter on File: onto its first entry, its entries shown.
         press(&mut h, &mut app, Key::Enter, NONE);
         check_path(
             &focus_labels(&app),
-            &["top bar", "File", "Quit"],
+            &["top bar", "File", "Save IC…"],
             "Enter on File",
         );
         let open = names(&mut h, &mut app);
