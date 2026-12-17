@@ -265,6 +265,14 @@ fn now_ms() -> u64 {
 }
 
 /// The links as the log writes them: each block's id and parameter values, "(mass softmax_tanh {mu_max: 5}, …)".
+fn on_off(on: bool) -> &'static str {
+    if on {
+        "on"
+    } else {
+        "off"
+    }
+}
+
 fn links_text(links: &crate::contract::sim_config::Links) -> String {
     let parts: Vec<String> = links
         .blocks()
@@ -307,7 +315,12 @@ pub fn edit_value(edit: &Edit) -> String {
         Edit::Sim(SimField::Integrator(i)) => {
             format!("{} × {}", i.regularisation.id(), i.stepper.id())
         }
-        Edit::Sim(SimField::Quality(q)) => format!("tau {}", q.tau),
+        Edit::Sim(SimField::Quality(q)) => format!(
+            "tau {}, spread copy {}, FTLE {}",
+            q.tau,
+            on_off(q.spread_copy),
+            on_off(q.ftle)
+        ),
         Edit::Sim(SimField::Links(links)) => links_text(links),
         Edit::Sim(SimField::SliceFrame { frame, basis }) => {
             let mut text = slice_frame(frame);

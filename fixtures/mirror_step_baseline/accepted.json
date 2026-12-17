@@ -118,6 +118,14 @@
     {
       "line": "sim key.quality.tau: recorded absent, now 0.01 (every golden)",
       "reason": "the sim key serialises the whole SimConfig, and the quality group now holds the footprint resolve's split threshold tau, at its register default 0.01. No kernel reads it (the resolve reads it after the march, and `SimConfig::keyed` resets it), so the goldens' pixels are unchanged; the key's text gains one field. A difference by design, accepted with the change that adds the footprint resolve"
+    },
+    {
+      "line": "sim key.quality.ftle: recorded absent, now false (every golden)",
+      "reason": "the sim key serialises the whole SimConfig, and the quality group now holds the Potato and Low tiers' two add-ons, spread copy and FTLE, both off by default. No kernel reads them (spread copy is the copy count, and the quad cache's key resets the group), so the goldens' pixels are unchanged; the key's text gains two fields. A difference by design, accepted with the change that adds the add-ons"
+    },
+    {
+      "line": "sim key.quality.spread_copy: recorded absent, now false (every golden)",
+      "reason": "the sim key serialises the whole SimConfig, and the quality group now holds the Potato and Low tiers' two add-ons, spread copy and FTLE, both off by default. No kernel reads them (spread copy is the copy count, and the quad cache's key resets the group), so the goldens' pixels are unchanged; the key's text gains two fields. A difference by design, accepted with the change that adds the add-ons"
     }
   ]
 }

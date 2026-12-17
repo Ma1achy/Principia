@@ -16,6 +16,9 @@
 //!   names and the format this build reads in the message, not a missing field's.
 //! - `pre_held_k_records_are_refused_by_name`: a Burrau θ × L_z record of each written before the sim key held the held
 //!   `K`'s warp (`principia-view-state-v3`, `principia-image-record-v2`, no `held_k`) is refused by its format's name.
+//! - `pre_addon_records_are_refused_by_name`: a ViewState record and an image record written before the quality group
+//!   held the Potato and Low add-ons (`principia-view-state-v4`, `principia-image-record-v3`, a quality group of `tau`
+//!   alone) are each refused by their format's name.
 //! - `third_body_chart_roundtrips`: the free-fall plane, a registry chart named by its id, goes through the ViewState
 //!   record and the embedded payload with its masses (3:4:5, normalised) in the sim key's chart id; the record reads back
 //!   equal and the masses read back to the same bits. Control: a sim key naming the latent chart in the masses' place.
@@ -473,7 +476,7 @@ fn old_records_are_refused_by_name() {
     check_refused_by_name(
         restore_chart(&old_text).map(|_| ()),
         "principia-view-state-v1",
-        "principia-view-state-v4",
+        "principia-view-state-v5",
     );
     // A record as the build before the split threshold wrote it: format v2, its quality group empty.
     let mut v2: serde_json::Value = serde_json::from_str(&current).unwrap();
@@ -482,7 +485,7 @@ fn old_records_are_refused_by_name() {
     check_refused_by_name(
         restore_chart(&serde_json::to_string(&v2).unwrap()).map(|_| ()),
         "principia-view-state-v2",
-        "principia-view-state-v4",
+        "principia-view-state-v5",
     );
     let uniforms = SimUniforms::default();
     let payload = payload_for(
@@ -501,7 +504,7 @@ fn old_records_are_refused_by_name() {
             .map(|_| ())
             .map_err(|e| e.to_string()),
         "principia-image-record-v1",
-        "principia-image-record-v3",
+        "principia-image-record-v4",
     );
 }
 
@@ -540,22 +543,22 @@ fn strip_held_k(chart: &mut serde_json::Value) {
 }
 
 // Pass criterion, written before the run: a Burrau θ × L_z ViewState record from before `held_k`
-// (`principia-view-state-v3`) is refused naming that format and `principia-view-state-v4`, and so is such an image
-// record (`principia-image-record-v2`, naming `principia-image-record-v3`), not with a missing field's message.
+// (`principia-view-state-v3`) is refused naming that format and `principia-view-state-v5`, and so is such an image
+// record (`principia-image-record-v2`, naming `principia-image-record-v4`), not with a missing field's message.
 #[test]
 fn pre_held_k_records_are_refused_by_name() {
     let (view, image) = pre_held_k_records();
     check_refused_by_name(
         restore_chart(&view.to_string()).map(|_| ()),
         "principia-view-state-v3",
-        "principia-view-state-v4",
+        "principia-view-state-v5",
     );
     check_refused_by_name(
         Payload::from_bytes(&serde_json::to_vec(&image).unwrap())
             .map(|_| ())
             .map_err(|e| e.to_string()),
         "principia-image-record-v2",
-        "principia-image-record-v3",
+        "principia-image-record-v4",
     );
 }
 
@@ -570,7 +573,67 @@ negative_control!(
                 .map(|_| ())
                 .map_err(|e| e.to_string()),
             "principia-view-state-v3",
+            "principia-view-state-v5",
+        )
+    }
+);
+
+/// A ViewState record and an image record written before the quality group held the Potato and Low add-ons: each
+/// names its old format and its quality group holds `tau` alone.
+fn pre_addon_records() -> (serde_json::Value, serde_json::Value) {
+    let s = sim(plane());
+    let mut view: serde_json::Value =
+        serde_json::from_str(&export_chart(&s, &ChartRecord::default()).expect("a record"))
+            .unwrap();
+    view["schema"] = "principia-view-state-v4".into();
+    view["sim"]["quality"] = serde_json::json!({ "tau": 0.01 });
+    let uniforms = SimUniforms::default();
+    let payload = payload_for(
+        &s,
+        &ChartRecord::default(),
+        &render_state(),
+        &settings(&uniforms),
+    )
+    .expect("a payload");
+    let mut image: serde_json::Value =
+        serde_json::from_slice(&payload.to_bytes().unwrap()).unwrap();
+    image["build"]["format"] = "principia-image-record-v3".into();
+    image["sim"]["quality"] = serde_json::json!({ "tau": 0.01 });
+    (view, image)
+}
+
+// Pass criterion, written before the run: a ViewState record from before the add-ons (`principia-view-state-v4`, its
+// quality group `tau` alone) is refused naming that format and `principia-view-state-v5`, and so is such an image record
+// (`principia-image-record-v3`, naming `principia-image-record-v4`), not with a missing field's message.
+#[test]
+fn pre_addon_records_are_refused_by_name() {
+    let (view, image) = pre_addon_records();
+    check_refused_by_name(
+        restore_chart(&view.to_string()).map(|_| ()),
+        "principia-view-state-v4",
+        "principia-view-state-v5",
+    );
+    check_refused_by_name(
+        Payload::from_bytes(&serde_json::to_vec(&image).unwrap())
+            .map(|_| ())
+            .map_err(|e| e.to_string()),
+        "principia-image-record-v3",
+        "principia-image-record-v4",
+    );
+}
+
+negative_control!(
+    pre_addon_records_are_refused_by_name,
+    "a reader that checks no format reads the old sim key and fails on the missing field",
+    expected = "the older record is not refused by name",
+    {
+        let (view, _) = pre_addon_records();
+        check_refused_by_name(
+            serde_json::from_value::<SimConfig>(view["sim"].clone())
+                .map(|_| ())
+                .map_err(|e| e.to_string()),
             "principia-view-state-v4",
+            "principia-view-state-v5",
         )
     }
 );
@@ -589,7 +652,7 @@ negative_control!(
                 .map(|_| ())
                 .map_err(|e| e.to_string()),
             "principia-view-state-v1",
-            "principia-view-state-v4",
+            "principia-view-state-v5",
         )
     }
 );

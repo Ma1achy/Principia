@@ -5,8 +5,34 @@
 //!
 //! The tiers' values are memory_tiers §4 (`N`, depth, FTLE) and §4.1 (the frame budget), all placeholders until the
 //! calibration campaign sets them; `E` is the engine's own table (`engine::field::ensemble::copies`), never retyped.
+//!
+//! Potato and Low keep `E = 0` and FTLE off, and take two add-ons that keep the tier selected: spread copy (`E = 1`)
+//! and FTLE (the shadow on). The add-ons are `SimConfig`'s quality group ([`Addons`]), so they are on the sim key and in
+//! the view record; this struct mirrors them from the snapshot.
 
+use engine::contract::sim_config::Integrator;
 use engine::field::ensemble::{copies, Tier};
+use engine::variants::Selection;
+
+/// The Potato and Low add-ons: `SimConfig`'s quality group.
+pub type Addons = engine::contract::sim_config::Quality;
+
+/// `E` under the spread-copy add-on: one Halton copy beside each sample, so the ensemble spread is read.
+pub const SPREAD_COPIES: u32 = 1;
+
+/// Whether `mode` takes the add-ons: Potato and Low, whose tiers alone have no copy and no shadow.
+pub fn takes_addons(mode: Mode) -> bool {
+    matches!(mode, Mode::Tier(Tier::Potato | Tier::Low))
+}
+
+/// One add-on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Addon {
+    /// Spread copy: `E` = [`SPREAD_COPIES`].
+    SpreadCopy,
+    /// FTLE: the Benettin shadow on.
+    Ftle,
+}
 
 /// One fill of the settings struct: the knobs the Run window shows.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -102,6 +128,8 @@ pub struct Quality {
     pub text: [String; 4],
     /// The knob whose last typed value was refused, with the note shown beside it.
     pub refused: Option<(Knob, String)>,
+    /// The add-ons, as the snapshot holds them ([`Quality::mirror`]): read only under Potato or Low.
+    pub addons: Addons,
 }
 
 impl Default for Quality {
@@ -111,6 +139,7 @@ impl Default for Quality {
             custom: tier_settings(AUTO_TIER),
             text: Default::default(),
             refused: None,
+            addons: Addons::default(),
         };
         q.sync_text();
         q
@@ -134,9 +163,48 @@ impl Quality {
     pub fn shown(&self) -> Settings {
         match self.mode {
             Mode::Auto => tier_settings(AUTO_TIER),
-            Mode::Tier(t) => tier_settings(t),
+            Mode::Tier(t) => {
+                let mut s = tier_settings(t);
+                if takes_addons(self.mode) {
+                    if self.addons.spread_copy {
+                        s.e = SPREAD_COPIES;
+                    }
+                    s.ftle |= self.addons.ftle;
+                }
+                s
+            }
             Mode::Custom => self.custom,
         }
+    }
+
+    /// What the shown settings dispatch on the survey's variants under `integrator`: the shadow and `E`.
+    pub fn selection(&self, integrator: Integrator) -> Selection {
+        let s = self.shown();
+        Selection {
+            integrator,
+            ftle: s.ftle,
+            copies: s.e,
+        }
+    }
+
+    /// Takes the snapshot's add-ons, so an undo, a redo or a loaded view shows. The plan is unclear on a loaded view
+    /// whose add-ons are on while the selector is off Potato and Low; chose to keep them and read them only once Potato
+    /// or Low is selected, because the record holds the add-ons and not the tier.
+    pub fn mirror(&mut self, addons: &Addons) {
+        if self.addons != *addons {
+            self.addons = addons.clone();
+            self.sync_text();
+        }
+    }
+
+    /// Turns `addon` on or off with the tier left selected, and gives the quality group to send as the undoable edit.
+    pub fn set_addon(&mut self, addon: Addon, on: bool) -> Addons {
+        match addon {
+            Addon::SpreadCopy => self.addons.spread_copy = on,
+            Addon::Ftle => self.addons.ftle = on,
+        }
+        self.sync_text();
+        self.addons.clone()
     }
 
     /// Whether the fields are read-only, greyed: under Auto or a tier.

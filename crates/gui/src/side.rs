@@ -1095,8 +1095,8 @@ impl RealSide {
             },
             ..sim.clone()
         };
-        // Kept across an edit of a field the march never reads (`tau`), which the anchor then takes: the resolves read
-        // it.
+        // Kept across an edit of a field the march never reads (the quality group: `tau`, which the resolves read, and
+        // the Potato and Low add-ons), which the anchor then takes.
         let kept = self.anchor.as_mut().filter(|a| {
             !reanchor
                 && SimConfig {
@@ -1266,6 +1266,12 @@ impl RealSide {
             self.device_planes,
         ];
         capped_planes(self.settings.copies, &caps)
+    }
+
+    /// The anchors made so far: each a new march of the picture.
+    #[cfg(test)]
+    pub(crate) fn anchors(&self) -> u64 {
+        self.anchors
     }
 
     /// The side asking for `E` copies as told, however many the picture resolves: a control's.
