@@ -684,7 +684,7 @@ mod every_selection {
             horizon: Horizon::at(100.0),
             collision: Collision::default(),
             escape: Default::default(),
-            quality: Quality {},
+            quality: Quality::default(),
         }
     }
 

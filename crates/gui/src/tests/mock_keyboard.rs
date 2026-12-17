@@ -1638,6 +1638,7 @@ fn mock_keyboard_capture_steps() {
             "run_edit_e",
             "tier_low",
             "tier_high",
+            "unresolved",
             "run_on_gpu",
             "listen",
             "listen_controls",

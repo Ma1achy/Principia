@@ -72,10 +72,6 @@ pub const REVERT: ScopeId = "decoder_revert";
 
 /// The footer's warning.
 pub const REINTEGRATES: &str = "Changing a link re-integrates every pixel";
-/// What Apply does today, shown in the window and in the badge's and the Links row's tooltips: the field's decode takes
-/// the default links whatever is applied, until the engine selects links at run time.
-pub const NOT_DECODED: &str =
-    "Applying records the links; the field is still decoded with the default links.";
 /// A row's parameters' text when its link takes none.
 pub const NO_PARAMETERS: &str = "no parameters";
 /// The dropdown's mark on the default entry.
@@ -624,11 +620,6 @@ pub fn show(
             activate(RESET_ALL, draft, active, edits);
         }
         note(ui, REINTEGRATES);
-        ui.label(
-            RichText::new(NOT_DECODED)
-                .color(ui.visuals().warn_fg_color)
-                .small(),
-        );
         ui.horizontal(|ui| {
             let staged = draft.staged.is_some();
             for (id, text) in [(APPLY, "Apply"), (REVERT, "Revert")] {

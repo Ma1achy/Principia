@@ -86,7 +86,7 @@ fn view(t: f64) -> SimConfig {
         horizon: Horizon::at(t),
         collision: Collision::default(),
         escape: Default::default(),
-        quality: Quality {},
+        quality: Quality::default(),
     }
 }
 

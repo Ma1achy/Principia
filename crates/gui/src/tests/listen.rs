@@ -454,3 +454,33 @@ fn spectrum_peak_chips_never_overlap() {
         .collect();
     rejects("level chips overlap", || assert!(!overlap(&naive)));
 }
+
+/// Listen settled on a hover point, then `edit` applied to its sim and the same point hovered: whether it asked again.
+fn listen_asks_again(edit: impl FnOnce(&mut SimConfig)) -> bool {
+    let mut sim = real_sim();
+    sim.horizon.t = 4.0;
+    let mut listen = Listen::new();
+    wait(&mut listen, &sim, [0.57, 0.55]);
+    assert!(!listen.busy(), "the first run did not land");
+    edit(&mut sim);
+    listen.update(true, Some([0.57, 0.55]), &sim, None);
+    listen.busy()
+}
+
+#[test]
+fn listen_a_tau_edit_asks_nothing() {
+    assert!(
+        !listen_asks_again(|s| s.quality.tau = 0.5),
+        "a tau edit asked Listen's run again"
+    );
+    super::support::rejects_with(
+        "a horizon edit",
+        "a tau edit asked Listen's run again",
+        || {
+            assert!(
+                !listen_asks_again(|s| s.horizon.t = 3.0),
+                "a tau edit asked Listen's run again"
+            );
+        },
+    );
+}

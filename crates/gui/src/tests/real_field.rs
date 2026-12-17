@@ -526,6 +526,8 @@ mod quad_screen {
             n,
             cache: Default::default(),
             device: engine::quadtree::device::Device::Cpu,
+            resolves: Default::default(),
+            tau: Default::default(),
         };
         let window = Rect::from_min_max(pos2(0.0, 0.0), pos2(200.0, 100.0));
         let r = screen_rect([0.0, 0.0, 1.0, 1.0], window, FIGURE);
@@ -665,6 +667,8 @@ mod quad_lines {
             n: 8,
             cache: Default::default(),
             device: engine::quadtree::device::Device::Cpu,
+            resolves: Default::default(),
+            tau: Default::default(),
         }
     }
 

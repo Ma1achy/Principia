@@ -1,27 +1,40 @@
 //! The chart side of the field's seam: what decodes a sample's chart point.
 //!
 //! The march above the dispatch asks a [`Decode`] for a sample's IC and knows no chart. [`Held`] is the chart a sim key
-//! names ([`crate::contract::sim_config::ChartId`]) at f32, the precision the GPU's uniform reads; every
-//! [`SliceChart`] decodes by the CPU's f64 evaluation of the widened parameters ([`decode_held_with`]), under the key's
-//! held `L_z` where it names one; with none, a rest start stays at rest.
+//! names ([`crate::contract::sim_config::ChartId`]) at f32, the precision the GPU's uniform reads; every chart decodes by
+//! the CPU's f64 evaluation of the widened parameters, under the key's held `L_z` where it names one; with none, a rest
+//! start stays at rest. The GPU survey marches the starts this decode gives, so it is every backend's decode.
+//!
+//! **What the key adds to a chart.** A curved chart ([`Curved`]) is decoded with the key's links (their selection and
+//! parameters, [`super::links::select`]), each physical-quantity axis's mapping (`Chart.mapping`), and its own tilt
+//! (the chart id's [`ChartTilt`]): the kernel's wrapper that holds the chart's hidden coordinates (`Mapped`, `RestStart`,
+//! `HeldLz`, `HeldK`) decodes the pixel the tilt places, with the tilt's hidden offsets added. A key with none of these
+//! off its default decodes the bare chart under the default links, today's decode bit for bit.
 //!
 //! **One window.** The sim key's window is the one window on the chart's own coordinates. The third-body chart is built
 //! with its own window the identity (centre and half `½`: `ξ = u`, `η = v` exactly in f64), so the key's window alone
 //! places a sample on the `(ξ, η)` plane. Don't give the chart a window of its own as well: the two would compose.
 
+use kernel::chart::hidden::{Shift, Tiltable};
 use kernel::chart::invariant::Invariant;
+use kernel::chart::shape_sphere::ShapeMap;
 use kernel::chart::{
-    BurrauThetaDeltaM, BurrauThetaK, BurrauThetaLz, InvariantLE, Latent, MassSimplex, SuvakovPlane,
-    ThirdBody,
+    BurrauThetaDeltaM, BurrauThetaK, BurrauThetaLz, Chart, ChartDecode, HeldK, HeldLz, InvariantLE,
+    Latent, Mapped, Mapping, MassSimplex, RestStart, ShapeSphere, SuvakovPlane, ThirdBody,
+    ValidationResult,
 };
-use kernel::generated::links::Defaults;
+use kernel::decode::degenerate::Degenerate;
+use kernel::decode::Decoded;
+use kernel::generated::links::{Defaults, LinkParams, Selection};
 use kernel::stage::decode::DecodeOut;
 
+use super::links::{select, WithLinks};
 use super::FieldError;
 use crate::chart_validate::validate_holds;
-use crate::contract::sim_config::{ChartId, SimConfig};
+use crate::contract::sim_config::{ChartId, ChartTilt, KernelVariant, Links, SimConfig};
 use crate::decode_dispatch::decode_held_with;
 use crate::first_slice::SliceChart;
+use crate::path::{Pivoted, SliderSpan};
 
 /// What decodes a chart point `uv` to the IC the field marches, at f64.
 pub trait Decode: Send + Sync {
@@ -61,32 +74,194 @@ pub fn suvakov_plane(m3: f64) -> SuvakovPlane<f32> {
     }
 }
 
+/// The shape sphere a key names: the spherical map at `I = 1`, phase 0, the slice centre's masses and momenta. The
+/// exponential map's frame is not read under the spherical map; it is the identity frame so the chart is one value.
+pub fn shape_sphere<P: Copy>(z_mass: [P; 2], z_mom: [P; 4], zero: P, one: P) -> ShapeSphere<P> {
+    ShapeSphere {
+        map: ShapeMap::Spherical,
+        n0: [zero, zero, one],
+        e1: [one, zero, zero],
+        e2: [zero, one, zero],
+        scale: one,
+        inertia: one,
+        phase: zero,
+        z_mass,
+        z_mom,
+    }
+}
+
+/// A curved chart: the registered chart, its axes' mappings, and its tilt placed about its pivot.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Curved<C> {
+    /// The chart, at f32.
+    pub chart: C,
+    /// Each axis's mapping, `[horizontal, vertical]`; an axis that is no physical quantity reads none.
+    pub mapping: [Mapping; 2],
+    /// The tilt's placement of a pixel; `None` untilted.
+    pub tilt: Option<Pivoted>,
+}
+
+/// A registered chart and the kernel wrapper that holds its hidden coordinates at the slice centre, built for the link
+/// selection `S`: the wrapper's decode at a zero offset is the chart's own.
+pub trait Curve: Copy + Send + Sync {
+    /// The chart today's decode reads.
+    type Bare: SliceChart + Send + Sync;
+    /// The wrapper, under the selection `S`.
+    type As<S: Selection>: Tiltable<Param = f32> + ChartDecode<Param = f32>;
+    /// The bare chart.
+    fn bare(&self) -> Self::Bare;
+    /// The wrapper under `mapping`.
+    fn wrap<S: Selection>(&self, mapping: [Mapping; 2]) -> Self::As<S>;
+}
+
+impl Curve for InvariantLE<f32> {
+    type Bare = Self;
+    type As<S: Selection> = Mapped<InvariantLE<f32>, S>;
+    fn bare(&self) -> Self {
+        *self
+    }
+    fn wrap<S: Selection>(&self, mapping: [Mapping; 2]) -> Self::As<S> {
+        Mapped::new(*self, mapping)
+    }
+}
+
+impl Curve for MassSimplex<f32> {
+    type Bare = Self;
+    type As<S: Selection> = RestStart<MassSimplex<f32>, f32>;
+    fn bare(&self) -> Self {
+        *self
+    }
+    fn wrap<S: Selection>(&self, _: [Mapping; 2]) -> Self::As<S> {
+        RestStart::new(*self)
+    }
+}
+
+impl Curve for BurrauThetaDeltaM<f32> {
+    type Bare = Self;
+    type As<S: Selection> = RestStart<BurrauThetaDeltaM<f32>, f32>;
+    fn bare(&self) -> Self {
+        *self
+    }
+    fn wrap<S: Selection>(&self, _: [Mapping; 2]) -> Self::As<S> {
+        RestStart::new(*self)
+    }
+}
+
+impl Curve for BurrauThetaK<f32> {
+    type Bare = Self;
+    type As<S: Selection> = HeldLz<BurrauThetaK<f32>, f32>;
+    fn bare(&self) -> Self {
+        *self
+    }
+    /// The held `L_z` at 0, the `K` axis (vertical) under its mapping.
+    fn wrap<S: Selection>(&self, mapping: [Mapping; 2]) -> Self::As<S> {
+        HeldLz {
+            mapping: mapping[1],
+            ..HeldLz::new(*self)
+        }
+    }
+}
+
+impl Curve for HeldK<f32> {
+    type Bare = BurrauThetaLz<f32>;
+    type As<S: Selection> = HeldK<f32>;
+    fn bare(&self) -> BurrauThetaLz<f32> {
+        self.chart
+    }
+    /// The held `K`'s mode is the vertical (`L_z`) axis's mapping, as `kernel::chart::HeldK::mapping` reads it: it
+    /// changes nothing until a tilt reaches the held `K`.
+    fn wrap<S: Selection>(&self, mapping: [Mapping; 2]) -> Self::As<S> {
+        HeldK {
+            mapping: mapping[1],
+            ..*self
+        }
+    }
+}
+
+impl Curve for ShapeSphere<f32> {
+    type Bare = Self;
+    type As<S: Selection> = ShapeSphere<f32>;
+    fn bare(&self) -> Self {
+        *self
+    }
+    fn wrap<S: Selection>(&self, _: [Mapping; 2]) -> Self::As<S> {
+        *self
+    }
+}
+
 /// The chart a sim key names, at f32.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Held {
     /// The latent chart of the key's plane.
     Latent(Latent<f32>),
     /// The `(L_z, E)` chart over one frozen shape.
-    InvariantLe(InvariantLE<f32>),
+    InvariantLe(Curved<InvariantLE<f32>>),
     /// The mass simplex at one Burrau shape.
-    MassSimplex(MassSimplex<f32>),
+    MassSimplex(Curved<MassSimplex<f32>>),
     /// The third-body plane at rest.
     ThirdBody(ThirdBody<f32>),
     /// The Šuvakov plane at one middle mass.
     SuvakovPlane(SuvakovPlane<f32>),
     /// The acute-angle Burrau chart `Φ_θ,K`.
-    BurrauThetaK(BurrauThetaK<f32>),
-    /// `Φ_θ,L_z`.
-    BurrauThetaLz(BurrauThetaLz<f32>),
+    BurrauThetaK(Curved<BurrauThetaK<f32>>),
+    /// `Φ_θ,L_z`, holding its `K` under the key's warp.
+    BurrauThetaLz(Curved<HeldK<f32>>),
     /// The δm strip.
-    BurrauThetaDeltaM(BurrauThetaDeltaM<f32>),
+    BurrauThetaDeltaM(Curved<BurrauThetaDeltaM<f32>>),
+    /// The shape sphere.
+    ShapeSphere(Curved<ShapeSphere<f32>>),
+}
+
+/// The tilt `t` of a chart whose f64 form is `chart`, placed about its pivot; an error where a target is no hidden
+/// coordinate of the chart, or the tilt is not finite.
+fn placed<C: SliderSpan>(chart: &C, t: Option<&ChartTilt>) -> Result<Option<Pivoted>, FieldError> {
+    let Some(t) = t.filter(|t| !t.untilted()) else {
+        return Ok(None);
+    };
+    let finite = [t.tau1, t.tau2, t.pivot[0], t.pivot[1]]
+        .iter()
+        .all(|x| x.is_finite());
+    let span = |k: u32| chart.slider_span(k);
+    match (finite, span(t.x), span(t.y)) {
+        (true, Some(sx), Some(sy)) => Ok(Some(Pivoted::new(
+            &t.spec(),
+            t.pivot,
+            t.pivot,
+            [-0.0, -0.0],
+            [sx, sy],
+        ))),
+        (false, ..) => Err(FieldError::Decode(format!("the tilt {t:?} is not finite"))),
+        _ => Err(FieldError::Decode(format!(
+            "the tilt's targets {} and {} are not both hidden coordinates of {}",
+            t.x,
+            t.y,
+            chart.name()
+        ))),
+    }
+}
+
+/// `chart` at f32 with `mapping` and the placement of the tilt `t` its f64 form `wide` gives.
+fn curved<C, W: SliderSpan>(
+    chart: C,
+    wide: &W,
+    mapping: [Mapping; 2],
+    t: Option<&ChartTilt>,
+) -> Result<Curved<C>, FieldError> {
+    Ok(Curved {
+        chart,
+        mapping,
+        tilt: placed(wide, t)?,
+    })
 }
 
 impl Held {
     /// The chart `sim` names, each parameter rounded once to f32; an error for a third-body key whose masses are not
-    /// positive, finite and summing to 1 (one spelling per sim: [`ChartId::third_body`] normalises).
+    /// positive, finite and summing to 1 (one spelling per sim: [`ChartId::third_body`] normalises), and for a tilt into
+    /// a coordinate the chart does not hide.
     pub fn of(sim: &SimConfig) -> Result<Self, FieldError> {
         let narrow = |x: f64| x as f32;
+        let mapping = sim.chart.mapping.map(Mapping::from);
+        let tilt = sim.chart.id.tilt();
         Ok(match sim.chart.id {
             ChartId::Latent => Held::Latent(super::latent(sim)),
             ChartId::InvariantLe {
@@ -94,16 +269,31 @@ impl Held {
                 z_mass,
                 k_max,
                 gamma_k,
-            } => Held::InvariantLe(InvariantLE(Invariant {
-                z_cfg: z_cfg.map(narrow),
-                z_mass: z_mass.map(narrow),
-                k_max: narrow(k_max),
-                gamma_k: narrow(gamma_k),
-            })),
-            ChartId::MassSimplex { nu0, eps_m } => Held::MassSimplex(MassSimplex {
-                nu0: narrow(nu0),
-                eps_m: narrow(eps_m),
-            }),
+                ..
+            } => {
+                let wide = InvariantLE(Invariant {
+                    z_cfg,
+                    z_mass,
+                    k_max,
+                    gamma_k,
+                });
+                let chart = InvariantLE(Invariant {
+                    z_cfg: z_cfg.map(narrow),
+                    z_mass: z_mass.map(narrow),
+                    k_max: narrow(k_max),
+                    gamma_k: narrow(gamma_k),
+                });
+                let wide = Mapped::<_, Defaults>::new(wide, mapping);
+                Held::InvariantLe(curved(chart, &wide, mapping, tilt)?)
+            }
+            ChartId::MassSimplex { nu0, eps_m, .. } => {
+                let wide = RestStart::new(MassSimplex { nu0, eps_m });
+                let chart = MassSimplex {
+                    nu0: narrow(nu0),
+                    eps_m: narrow(eps_m),
+                };
+                Held::MassSimplex(curved(chart, &wide, mapping, tilt)?)
+            }
             ChartId::ThirdBody { masses } => {
                 // A normalised key sums to 1 to the rounding of its own division, a few ulps; a ratio like 3:4:5 is
                 // refused, so two spellings of one system are never two keys.
@@ -128,27 +318,76 @@ impl Held {
                 theta_range,
                 k_max,
                 gamma_k,
-            } => Held::BurrauThetaK(BurrauThetaK {
-                theta_range: theta_range.map(narrow),
-                k_max: narrow(k_max),
-                gamma_k: narrow(gamma_k),
-            }),
+                ..
+            } => {
+                let wide = HeldLz {
+                    mapping: mapping[1],
+                    ..HeldLz::new(BurrauThetaK {
+                        theta_range,
+                        k_max,
+                        gamma_k,
+                    })
+                };
+                let chart = BurrauThetaK {
+                    theta_range: theta_range.map(narrow),
+                    k_max: narrow(k_max),
+                    gamma_k: narrow(gamma_k),
+                };
+                Held::BurrauThetaK(curved(chart, &wide, mapping, tilt)?)
+            }
             ChartId::BurrauThetaLz {
                 theta_range,
                 k,
                 lz_fraction,
-            } => Held::BurrauThetaLz(BurrauThetaLz {
-                theta_range: theta_range.map(narrow),
-                k: narrow(k),
-                lz_fraction: narrow(lz_fraction),
-            }),
+                held_k: [k_max, gamma_k],
+                ..
+            } => {
+                let wide = HeldK {
+                    mapping: mapping[1],
+                    ..HeldK::new(
+                        BurrauThetaLz {
+                            theta_range,
+                            k,
+                            lz_fraction,
+                        },
+                        k_max,
+                        gamma_k,
+                    )
+                };
+                let chart = HeldK {
+                    mapping: mapping[1],
+                    ..HeldK::new(
+                        BurrauThetaLz {
+                            theta_range: theta_range.map(narrow),
+                            k: narrow(k),
+                            lz_fraction: narrow(lz_fraction),
+                        },
+                        narrow(k_max),
+                        narrow(gamma_k),
+                    )
+                };
+                Held::BurrauThetaLz(curved(chart, &wide, mapping, tilt)?)
+            }
             ChartId::BurrauThetaDeltaM {
                 theta_range,
                 m_target,
-            } => Held::BurrauThetaDeltaM(BurrauThetaDeltaM {
-                theta_range: theta_range.map(narrow),
-                m_target: m_target.map(narrow),
-            }),
+                ..
+            } => {
+                let wide = RestStart::new(BurrauThetaDeltaM {
+                    theta_range,
+                    m_target,
+                });
+                let chart = BurrauThetaDeltaM {
+                    theta_range: theta_range.map(narrow),
+                    m_target: m_target.map(narrow),
+                };
+                Held::BurrauThetaDeltaM(curved(chart, &wide, mapping, tilt)?)
+            }
+            ChartId::ShapeSphere { z_mass, z_mom, .. } => {
+                let wide = shape_sphere(z_mass, z_mom, 0.0, 1.0);
+                let chart = shape_sphere(z_mass.map(narrow), z_mom.map(narrow), 0.0, 1.0);
+                Held::ShapeSphere(curved(chart, &wide, mapping, tilt)?)
+            }
         })
     }
 
@@ -158,13 +397,14 @@ impl Held {
         let refused = |r: crate::chart_validate::Refusal| FieldError::Decode(r.to_string());
         match self {
             Held::Latent(c) => validate_holds(c, None, lz_star),
-            Held::InvariantLe(c) => validate_holds(c, None, lz_star),
-            Held::MassSimplex(c) => validate_holds(c, None, lz_star),
+            Held::InvariantLe(c) => validate_holds(&c.chart, None, lz_star),
+            Held::MassSimplex(c) => validate_holds(&c.chart, None, lz_star),
             Held::ThirdBody(c) => validate_holds(c, None, lz_star),
             Held::SuvakovPlane(c) => validate_holds(c, None, lz_star),
-            Held::BurrauThetaK(c) => validate_holds(c, None, lz_star),
-            Held::BurrauThetaLz(c) => validate_holds(c, None, lz_star),
-            Held::BurrauThetaDeltaM(c) => validate_holds(c, None, lz_star),
+            Held::BurrauThetaK(c) => validate_holds(&c.chart, None, lz_star),
+            Held::BurrauThetaLz(c) => validate_holds(&c.chart.chart, None, lz_star),
+            Held::BurrauThetaDeltaM(c) => validate_holds(&c.chart, None, lz_star),
+            Held::ShapeSphere(c) => validate_holds(&c.chart, None, lz_star),
         }
         .map_err(refused)
     }
@@ -178,17 +418,210 @@ impl Held {
     }
 }
 
+/// The name of a construction chart's physical hidden coordinate `k` (`ν₀`, the held `L_z`, the held `K`); `None` for a
+/// latent control or any other index.
+pub fn physical_name(k: u32) -> Option<&'static str> {
+    use kernel::chart::construction::{HELD_K, HELD_LZ, NU0};
+    match k {
+        NU0 => Some("ν₀"),
+        HELD_LZ => Some("L_z"),
+        HELD_K => Some("K"),
+        _ => None,
+    }
+}
+
+/// The hidden coordinates `sim`'s chart can tilt into, each one a tilt into which the field takes: of the eight latent
+/// controls, then the construction charts' physical ones, in that order. Empty on a chart that holds no tilt.
+pub fn targets(sim: &SimConfig) -> Vec<u32> {
+    use kernel::chart::construction::{HELD_K, HELD_LZ, NU0};
+    let latent = crate::contract::sim_config::LATENT_DIM as u32;
+    (0..latent)
+        .chain([NU0, HELD_LZ, HELD_K])
+        .filter(|&k| {
+            let probe = ChartTilt {
+                tau1: 1.0,
+                tau2: 0.0,
+                map: crate::contract::sim_config::TiltMap::Sheet,
+                x: k,
+                y: k,
+                pivot: [0.5, 0.5],
+            };
+            let mut s = sim.clone();
+            match s.chart.id.with_tilt(Some(probe)) {
+                Some(id) => {
+                    s.chart.id = id;
+                    Held::of(&s).is_ok()
+                }
+                None => false,
+            }
+        })
+        .collect()
+}
+
+/// The decode of one pixel of a curved chart under the selection the key names.
+struct Pixel<'a, C> {
+    curved: &'a Curved<C>,
+    uv: [f64; 2],
+    params: LinkParams<f64>,
+    lz_star: Option<f64>,
+}
+
+impl<C: Curve> WithLinks for Pixel<'_, C> {
+    type Out = Result<DecodeOut<f64>, FieldError>;
+
+    fn with<S: Selection>(self) -> Self::Out {
+        let chart = self.curved.chart.wrap::<S>(self.curved.mapping);
+        validate_holds(&chart, None, self.lz_star)
+            .map_err(|r| FieldError::Decode(r.to_string()))?;
+        let [u, v] = self.uv;
+        let decoded = match &self.curved.tilt {
+            None => chart.decode_at_params::<S, f64>(u, v, &self.params),
+            Some(tilt) => {
+                let at = tilt.place(u, v);
+                let ([x, y], two) = tilt.targets();
+                let shift = Shift::pair(x, at.offsets[0], y, at.offsets[1], two);
+                let [a, b] = at.point;
+                // The check the path's lock runs before its shifted decode, at f64 as this decode runs: a tilt can
+                // carry a hidden value or the placed point out of the family (`ν₀ + d` outside (0, 1)), which the
+                // decode does not tag. Don't march it: such a cell is no system.
+                match chart.validate_shifted(a, b, &shift, &self.params) {
+                    ValidationResult::Valid => {
+                        chart.decode_shifted::<S, f64>(a, b, &shift, &self.params)
+                    }
+                    _ => {
+                        let (_, [pa, pb], _) = tilt.pivot();
+                        return Ok(refused(chart.decode_at_params::<S, f64>(
+                            pa,
+                            pb,
+                            &self.params,
+                        )));
+                    }
+                }
+            }
+        };
+        let (d, _) = kernel::decode::hold::apply_shared(
+            decoded,
+            None,
+            chart.forbids_energy_normalisation(),
+            self.lz_star,
+            chart.lz_hold(),
+        );
+        Ok(DecodeOut {
+            ic: d.ic,
+            descriptor: d.descriptor,
+            degenerate: d.degenerate,
+        })
+    }
+}
+
+/// A cell the chart refuses, as the march takes it: tagged with the kernel's label for a target the chart cannot
+/// realise, so the field draws it as no system and counts it with the decode failures, never as an outcome. Its IC is
+/// `at_pivot`, the decode at the pivot, which is finite, so the label is the tag's and not a non-finite decode's.
+fn refused(at_pivot: Decoded<f64>) -> DecodeOut<f64> {
+    DecodeOut {
+        ic: at_pivot.ic,
+        descriptor: at_pivot.descriptor,
+        degenerate: Some(Degenerate::InvariantInfeasible),
+    }
+}
+
+impl<C: Curve> Curved<C> {
+    /// Whether the key adds nothing to the chart: no tilt, every axis warped, the default links.
+    fn own(&self, key: &SimConfig) -> bool {
+        self.tilt.is_none()
+            && self.mapping == [Mapping::Warped; 2]
+            && key.links == Links::defaults()
+    }
+}
+
+impl<C: Curve> Decode for Curved<C> {
+    fn decode(&self, uv: [f64; 2], key: &SimConfig) -> Result<DecodeOut<f64>, FieldError> {
+        let lz_star = key.chart.lz_star.map(narrowed);
+        if self.own(key) {
+            return Decode::decode(&self.chart.bare(), uv, key);
+        }
+        if key.kernel_variant != KernelVariant::Physics {
+            return Err(FieldError::Decode(format!(
+                "kernel variant {:?}: only the physics kernel decodes",
+                key.kernel_variant
+            )));
+        }
+        let pixel = Pixel {
+            curved: self,
+            uv,
+            params: key.links.link_params(),
+            lz_star,
+        };
+        select(&key.links, pixel).map_err(FieldError::Decode)?
+    }
+}
+
 impl Decode for Held {
     fn decode(&self, uv: [f64; 2], key: &SimConfig) -> Result<DecodeOut<f64>, FieldError> {
         match self {
-            Held::Latent(c) => c.decode(uv, key),
+            Held::Latent(c) => {
+                if key.links == Links::defaults() {
+                    return Decode::decode(c, uv, key);
+                }
+                let pixel = Latents {
+                    chart: c,
+                    uv,
+                    params: key.links.link_params(),
+                    lz_star: key.chart.lz_star.map(narrowed),
+                    key,
+                };
+                select(&key.links, pixel).map_err(FieldError::Decode)?
+            }
             Held::InvariantLe(c) => c.decode(uv, key),
             Held::MassSimplex(c) => c.decode(uv, key),
-            Held::ThirdBody(c) => c.decode(uv, key),
-            Held::SuvakovPlane(c) => c.decode(uv, key),
+            Held::ThirdBody(c) => Decode::decode(c, uv, key),
+            Held::SuvakovPlane(c) => Decode::decode(c, uv, key),
             Held::BurrauThetaK(c) => c.decode(uv, key),
             Held::BurrauThetaLz(c) => c.decode(uv, key),
             Held::BurrauThetaDeltaM(c) => c.decode(uv, key),
+            Held::ShapeSphere(c) => c.decode(uv, key),
         }
     }
 }
+
+/// The decode of one pixel of the latent chart under the selection the key names: its tilt is its basis.
+struct Latents<'a> {
+    chart: &'a Latent<f32>,
+    uv: [f64; 2],
+    params: LinkParams<f64>,
+    lz_star: Option<f64>,
+    key: &'a SimConfig,
+}
+
+impl WithLinks for Latents<'_> {
+    type Out = Result<DecodeOut<f64>, FieldError>;
+
+    fn with<S: Selection>(self) -> Self::Out {
+        if self.key.kernel_variant != KernelVariant::Physics {
+            return Err(FieldError::Decode(format!(
+                "kernel variant {:?}: only the physics kernel decodes",
+                self.key.kernel_variant
+            )));
+        }
+        validate_holds(self.chart, None, self.lz_star)
+            .map_err(|r| FieldError::Decode(r.to_string()))?;
+        let [u, v] = self.uv;
+        let decoded = self.chart.decode_at_params::<S, f64>(u, v, &self.params);
+        let (d, _) = kernel::decode::hold::apply_shared(
+            decoded,
+            None,
+            self.chart.forbids_energy_normalisation(),
+            self.lz_star,
+            self.chart.lz_hold(),
+        );
+        Ok(DecodeOut {
+            ic: d.ic,
+            descriptor: d.descriptor,
+            degenerate: d.degenerate,
+        })
+    }
+}
+
+#[cfg(test)]
+#[path = "chart_tests.rs"]
+mod tests;

@@ -10,7 +10,11 @@
 //! - **queue ranks** ([`ranks`]): a mark at the centre of each quad still to compute, labelled with its rank;
 //! - **cancelled quads** ([`cancelled`]): the border of each quad whose job the last plan cancelled;
 //! - **cache state** ([`cache_state`]): each quad's [`QuadState`](engine::quadtree::state::QuadState), held (computed or
-//!   from the cache), in flight, queued or failed, and where the picture draws it stale from an ancestor.
+//!   from the cache), in flight, queued or failed, and where the picture draws it stale from an ancestor;
+//! - **unresolved** ([`unresolved`]): the outline of each resolved quad's unresolved footprints
+//!   ([`engine::quadtree::resolve`]), those a finer step resolves (undetermined or exhausted) in their own ink, and
+//!   seam-flagged ones in a third. A quad is resolved only once all its `E + 1` copies are held; with the toggle on,
+//!   the readout ([`resolve_readout`]) gives the counts and the ensemble spread of the footprint under the pointer.
 //!
 //! Each is its own lines, so a toggle off leaves none of them. They are styled, dashed, inked and labelled like every
 //! other line and the engine places the labels clear of one another. Only the summary is text ([`paint_summary`]): it is
@@ -61,6 +65,13 @@ const MARK_SPACING: f64 = 2.0 * MARK_HALF;
 const LABEL_AT: f64 = 0.25;
 const RANK_AT: f64 = 0.5;
 const CACHE_AT: f64 = 0.75;
+/// The unresolved overlay's inks, 8-bit sRGB: the footprints a split clause flags (over `tau`, or the copies disagree on
+/// event class), the undetermined ones, the seam's.
+pub const UNRESOLVED_INK: [u8; 3] = [255, 170, 0];
+pub const UNDETERMINED_INK: [u8; 3] = [255, 40, 200];
+pub const SEAM_INK: [u8; 3] = [0, 220, 255];
+/// The unresolved outline's width in base px.
+const MASK_WIDTH: f64 = 1.5;
 /// The label's backing.
 const BACKING: Color32 = Color32::from_rgba_premultiplied(0, 0, 0, 170);
 
@@ -387,6 +398,9 @@ pub fn requests(
         if overlays.cache_state {
             out.extend(cache_state(frame, overlay));
         }
+        if overlays.unresolved {
+            out.extend(unresolved(frame, overlay));
+        }
     }
     out
 }
@@ -412,6 +426,225 @@ pub fn paint_summary(
         Color32::WHITE,
     );
     let at = clip.min;
+    painter.rect_filled(
+        Rect::from_min_size(at, galley.size()).expand(2.0),
+        2.0,
+        BACKING,
+    );
+    painter.galley(at, galley, Color32::WHITE);
+}
+
+/// The edges between the footprints `mask` holds and those it doesn't, the quad's outside not held, as runs merged
+/// along each row and column boundary: `[[x₀, y₀], [x₁, y₁]]` in texel corners, `y` up from the bottom row. `mask` is
+/// `n × n`, row by row from the bottom.
+pub fn mask_edges(mask: &[bool], n: usize) -> Vec<[[usize; 2]; 2]> {
+    let at = |x: usize, y: usize| mask[y * n + x];
+    let mut out = Vec::new();
+    // The boundary below row `j` (row `j − 1` under it), then the one left of column `i`.
+    for j in 0..=n {
+        let mut run: Option<usize> = None;
+        for x in 0..=n {
+            let edge = x < n && (j > 0 && at(x, j - 1)) != (j < n && at(x, j));
+            match (edge, run) {
+                (true, None) => run = Some(x),
+                (false, Some(x0)) => {
+                    out.push([[x0, j], [x, j]]);
+                    run = None;
+                }
+                _ => {}
+            }
+        }
+    }
+    for i in 0..=n {
+        let mut run: Option<usize> = None;
+        for y in 0..=n {
+            let edge = y < n && (i > 0 && at(i - 1, y)) != (i < n && at(i, y));
+            match (edge, run) {
+                (true, None) => run = Some(y),
+                (false, Some(y0)) => {
+                    out.push([[i, y0], [i, y]]);
+                    run = None;
+                }
+                _ => {}
+            }
+        }
+    }
+    out
+}
+
+/// Unresolved: for each quad with a resolve, the outline of its footprints over `tau` or whose copies disagree on event
+/// class, of those undetermined (exhausted among them), and of the seam-flagged, each in its ink.
+pub fn unresolved(frame: &Frame, overlay: &QuadOverlay) -> Vec<Request> {
+    let mut out = Vec::new();
+    let n = overlay.n;
+    for quad in &overlay.quads {
+        let (Some(rect), Some(resolve)) = (
+            frame.on_screen(quad.rect),
+            overlay.resolves.get(&quad.address),
+        ) else {
+            continue;
+        };
+        if resolve.n != n {
+            continue;
+        }
+        let corner = |[x, y]: [usize; 2]| {
+            [
+                f64::from(rect.min.x) + x as f64 / n as f64 * f64::from(rect.width()),
+                f64::from(rect.max.y) - y as f64 / n as f64 * f64::from(rect.height()),
+            ]
+        };
+        type Pick = fn(&engine::quadtree::resolve::Footprint) -> bool;
+        let masks: [(Pick, [u8; 3]); 3] = [
+            (|f| f.over_tau || f.disagree, UNRESOLVED_INK),
+            (|f| f.undetermined, UNDETERMINED_INK),
+            (|f| f.seam, SEAM_INK),
+        ];
+        for (pick, ink) in masks {
+            let mask: Vec<bool> = resolve.footprints.iter().map(pick).collect();
+            if !mask.contains(&true) {
+                continue;
+            }
+            let Some(mut style) = frame.labelled(ink, 1.0) else {
+                return Vec::new();
+            };
+            style.label.show = false;
+            style.stroke.width = MASK_WIDTH;
+            for [a, b] in mask_edges(&mask, n) {
+                out.push(Request {
+                    line: Polyline::open(vec![corner(a), corner(b)]),
+                    style: style.clone(),
+                    label: None,
+                    text: None,
+                });
+            }
+        }
+    }
+    out
+}
+
+/// The footprint under `pointer`, a screen position in points: its quad's address, its texel and its resolve.
+pub fn footprint_at(
+    overlay: &QuadOverlay,
+    pointer: Pos2,
+    window: Rect,
+    placement: Placement,
+) -> Option<(
+    QuadAddress,
+    [usize; 2],
+    engine::quadtree::resolve::Footprint,
+)> {
+    overlay.quads.iter().find_map(|quad| {
+        let rect = screen_rect(quad.rect, window, placement);
+        if !rect.contains(pointer) {
+            return None;
+        }
+        let resolve = overlay.resolves.get(&quad.address)?;
+        let n = resolve.n;
+        let along = |d: f32, size: f32| ((d / size * n as f32) as usize).min(n - 1);
+        let x = along(pointer.x - rect.min.x, rect.width());
+        let y = along(rect.max.y - pointer.y, rect.height());
+        Some((quad.address, [x, y], *resolve.at(x, y)?))
+    })
+}
+
+/// A value of the readout: `NaN` where it is one.
+fn value(x: f64) -> String {
+    if x.is_nan() {
+        "NaN".to_owned()
+    } else {
+        format!("{x:.4}")
+    }
+}
+
+/// The unresolved readout: the counts over the view's resolved quads, and the ensemble spread of the footprint under the
+/// pointer, `at`, with its parts and its verdict.
+pub fn resolve_readout(
+    overlay: &QuadOverlay,
+    at: Option<(
+        QuadAddress,
+        [usize; 2],
+        engine::quadtree::resolve::Footprint,
+    )>,
+) -> String {
+    let shown: Vec<_> = overlay
+        .quads
+        .iter()
+        .filter_map(|q| overlay.resolves.get(&q.address))
+        .collect();
+    let sum = |f: fn(&engine::quadtree::resolve::Counts) -> u32| -> u32 {
+        shown.iter().map(|r| f(&r.counts)).sum()
+    };
+    let waiting = overlay.quads.len() - shown.len();
+    let copies = shown.first().map_or(0, |r| r.copies);
+    let mut text = format!(
+        "unresolved {} of {} footprints · over τ {} · classes disagree {} · undetermined {} · exhausted {} · seam {} · τ {} \
+         · E+1 = {}",
+        sum(|c| c.unresolved),
+        sum(|c| c.footprints),
+        sum(|c| c.over_tau),
+        sum(|c| c.disagree),
+        sum(|c| c.undetermined),
+        sum(|c| c.exhausted),
+        sum(|c| c.seam),
+        overlay.tau,
+        copies,
+    );
+    if waiting > 0 {
+        text.push_str(&format!(" · {waiting} quads not yet resolved"));
+    }
+    if let Some((address, [x, y], f)) = at {
+        let winner = match f.winner {
+            engine::quadtree::resolve::Winner::Shape => "shape",
+            engine::quadtree::resolve::Winner::Event => "event",
+        };
+        let verdict = if f.seam {
+            "seam"
+        } else if f.exhausted {
+            "exhausted: a finer step, never finer cells"
+        } else if f.undetermined {
+            "undetermined"
+        } else if f.unresolved {
+            "unresolved"
+        } else {
+            "resolved"
+        };
+        text.push_str(&format!(
+            "\n{} texel ({x}, {y}): ensemble spread {} = max(shape {}, event {}), {winner} wins · error_ratio {} · {verdict}",
+            address_label(address),
+            value(f.ensemble_spread),
+            value(f.spread_shape),
+            value(f.spread_event),
+            value(f.error_ratio),
+        ));
+    }
+    text
+}
+
+/// The readout's text laid out to wrap within `width`, its backing's margin kept inside: a counts line longer than the
+/// figure is wide would run past its right edge, cut off.
+pub fn readout_job(text: String, width: f32) -> egui::text::LayoutJob {
+    egui::text::LayoutJob::simple(
+        text,
+        FontId::monospace(12.0),
+        Color32::WHITE,
+        (width - 4.0).max(1.0),
+    )
+}
+
+/// The unresolved readout at the figure's bottom left, on a backing.
+pub fn paint_resolve_readout(
+    painter: &egui::Painter,
+    overlay: &QuadOverlay,
+    pointer: Option<Pos2>,
+    window: Rect,
+    placement: Placement,
+    clip: Rect,
+) {
+    let at = pointer
+        .filter(|p| clip.contains(*p))
+        .and_then(|p| footprint_at(overlay, p, window, placement));
+    let galley = painter.layout_job(readout_job(resolve_readout(overlay, at), clip.width()));
+    let at = Pos2::new(clip.min.x, clip.max.y - galley.size().y);
     painter.rect_filled(
         Rect::from_min_size(at, galley.size()).expand(2.0),
         2.0,

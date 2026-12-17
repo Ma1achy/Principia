@@ -60,7 +60,7 @@ pub fn state(t: f64) -> (SimConfig, RenderState) {
         horizon: Horizon::at(0.0),
         collision: Collision::default(),
         escape: Default::default(),
-        quality: Quality {},
+        quality: Quality::default(),
     };
     let render = RenderState {
         stain_graph: StainGraph::new(),

@@ -1498,3 +1498,59 @@ mod burrau_acute {
         }
     }
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The filter on a tilted view.
+
+/// Burrau θ–K, tilted 20° into its held `L_z` when `tilted`.
+fn burrau_theta_k(tilted: bool) -> engine::contract::sim_config::SimConfig {
+    use engine::contract::sim_config::{ChartTilt, TiltMap};
+    let mut sim = engine::outcome_presets::Preset::BurrauThetaK.sim();
+    if tilted {
+        let tilt = ChartTilt {
+            tau1: 20.0,
+            tau2: 0.0,
+            map: TiltMap::Sheet,
+            x: kernel::chart::construction::HELD_LZ,
+            y: kernel::chart::construction::HELD_LZ,
+            pivot: [0.5, 0.5],
+        };
+        sim.chart.id = sim.chart.id.with_tilt(Some(tilt)).expect("a curved chart");
+    }
+    sim
+}
+
+/// The key `sim` has no leg-swap frame and no mask.
+fn check_no_filter(sim: &engine::contract::sim_config::SimConfig) {
+    use engine::chart_authoring::symmetry::{frame_of, view_mask};
+    assert!(frame_of(sim).is_none(), "the view has a leg-swap frame");
+    assert!(
+        view_mask(sim, View::unit(8, 8)).is_none(),
+        "the view has a mask"
+    );
+}
+
+// Pass criterion, written before the run: Burrau θ–K tilted 20° into its held `L_z` has no leg-swap frame and no mask,
+// since a tilt gives a pixel and its mirrored twin different offsets; the same key untilted has both. Control: the
+// untilted key checked as the tilted one is, which has a frame.
+#[test]
+fn symmetry_filter_off_on_a_tilted_view() {
+    use engine::chart_authoring::symmetry::{frame_of, view_mask};
+    let untilted = burrau_theta_k(false);
+    assert!(
+        frame_of(&untilted).is_some(),
+        "the untilted chart has no frame"
+    );
+    assert!(
+        view_mask(&untilted, View::unit(8, 8)).is_some(),
+        "the untilted chart has no mask"
+    );
+    check_no_filter(&burrau_theta_k(true));
+}
+
+negative_control!(
+    symmetry_filter_off_on_a_tilted_view,
+    "the untilted key checked as the tilted one is",
+    expected = "the view has a leg-swap frame",
+    check_no_filter(&burrau_theta_k(false))
+);

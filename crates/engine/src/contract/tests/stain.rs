@@ -820,7 +820,7 @@ fn sim() -> SimConfig {
         horizon: Horizon::at(100.0),
         collision: Collision::default(),
         escape: Default::default(),
-        quality: Quality {},
+        quality: Quality::default(),
     }
 }
 
@@ -1885,7 +1885,7 @@ fn value(ctx: Ctx) -> f32 { return ctx.inputs[0].x * uniforms.k; }
             horizon: Horizon::at(100.0),
             collision: Collision::default(),
             escape: Default::default(),
-            quality: Quality {},
+            quality: Quality::default(),
         }
     }
 

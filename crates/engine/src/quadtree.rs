@@ -34,6 +34,7 @@ pub mod meta;
 pub mod motion;
 pub mod planner;
 pub mod repeat;
+pub mod resolve;
 pub mod state;
 
 pub use generated::*;
@@ -270,10 +271,12 @@ impl Quad {
         [self.n; 2]
     }
 
-    /// The sim key the quad computes under: `anchor` with the quad's rectangle as the chart's window, so the CPU
-    /// backend's sample `(x, y)` is [`Quad::sample`]. Everything else of the key, the plane included, is the anchor's.
+    /// The sim key the quad computes under: `anchor`'s [`SimConfig::keyed`] with the quad's rectangle as the chart's
+    /// window, so the CPU backend's sample `(x, y)` is [`Quad::sample`]. Everything else of the key, the plane
+    /// included, is the anchor's. Don't clone the anchor whole: it carries `tau`, which no march reads, and a key built
+    /// on it (the hover's) would march again on a `tau` edit.
     pub fn sim(&self, anchor: &SimConfig) -> SimConfig {
-        let mut sim = anchor.clone();
+        let mut sim = anchor.keyed();
         sim.chart.window = self.address.window();
         if holds_window(&anchor.chart.id) {
             sim.chart.window = within(&anchor.chart.window, &sim.chart.window);

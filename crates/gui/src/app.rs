@@ -2045,6 +2045,7 @@ impl<S: EngineSide> App<S> {
         let w = &mut self.windows;
         w.run.mirror(&self.snapshot.sim.escape);
         w.run.mirror_occupant(&self.snapshot.sim.integrator);
+        w.run.mirror_quality(&self.snapshot.sim.quality);
         windows::run::activate(id, &mut w.run, &self.snapshot.sim.horizon, edits);
         windows::profiler::activate(id, &mut w.profiler);
         windows::display::activate(id, &mut w.display);
@@ -2127,6 +2128,7 @@ impl<S: EngineSide> App<S> {
                     Window::Run => {
                         w.run.mirror(&snapshot.sim.escape);
                         w.run.mirror_occupant(&snapshot.sim.integrator);
+                        w.run.mirror_quality(&snapshot.sim.quality);
                         windows::run::show(
                             ui,
                             keys,
@@ -2433,6 +2435,19 @@ impl<S: EngineSide> App<S> {
                 explore::quad_overlay::paint_summary(
                     &painter,
                     &quad,
+                    layout.window,
+                    drawn.placement,
+                    clip,
+                );
+            }
+        }
+        if self.snapshot.render.overlays.unresolved {
+            if let Some(quad) = self.side.quad_overlay() {
+                let pointer = painter.ctx().input(|i| i.pointer.hover_pos());
+                explore::quad_overlay::paint_resolve_readout(
+                    &painter,
+                    &quad,
+                    pointer,
                     layout.window,
                     drawn.placement,
                     clip,

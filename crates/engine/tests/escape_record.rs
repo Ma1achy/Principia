@@ -63,7 +63,7 @@ fn sim(rule: EscapeRule, stop: bool, t: f64) -> SimConfig {
             params: Default::default(),
             stop_on_escape: stop,
         },
-        quality: Quality {},
+        quality: Quality::default(),
     }
 }
 

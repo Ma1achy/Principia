@@ -1,7 +1,7 @@
 # TASK-M8-52 — On the real engine: the Decoder window's Apply re-integrating, the Chart builder's read-only links, and the warp previews
 
 - **Milestone:** M8
-- **Depends on:** TASK-M6-50, TASK-M8-18, TASK-M8-89, TASK-M8-03, TASK-M4-21
+- **Depends on:** TASK-M6-50, TASK-M8-18, TASK-M8-89, TASK-M8-03
 - **Reviewers:** code, qa, gui, physics
 - **Pitfalls:** none
 - **Size:** ~400 lines, the tests included

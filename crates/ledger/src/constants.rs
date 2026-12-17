@@ -677,6 +677,22 @@ pub const ALIGN_ITERATIONS: ConstantBuilder = ConstantBuilder {
     provisional: None,
 };
 
+/// The split threshold `tau`, `10⁻²`, on a footprint's `ensemble_spread` (refinement policy § 1): a footprint whose
+/// spread exceeds it is unresolved. Each contributor to `ensemble_spread` is divided by a bound on its maximum, so it
+/// is a pure number in `[0, 1]`: `spread_event` reaches 1, `spread_shape` never exceeds 0.5. prin-rs's `tau_display`
+/// default, set there at eight copies a footprint; unmeasured on our charts.
+pub const REFINE_TAU: ConstantBuilder = ConstantBuilder {
+    name: "refine_tau",
+    value: Some(Value::Exact(0.01)),
+    class: Some(Admissibility::AchievableMaximum),
+    citation: Some(Citation::Corpus {
+        file: "docs/design/principia_dd_refinement_policy.md",
+        section: "1. The split rule — no exponent in the split test",
+    }),
+    relative_basis: None,
+    provisional: None,
+};
+
 /// A settled number of the chart (dd_decoder §3), admissible as expressed in canonical units (`G = M = I = 1`;
 /// philosophy §4.2), with its citation. The link registry reads it by name (dd_generation_root §3.9).
 const fn chart(name: &'static str, value: f64, citation: Citation) -> ConstantBuilder {
@@ -2268,6 +2284,7 @@ pub const REGISTER: &[ConstantBuilder] = &[
     GRAM_HIGH_RATIO,
     SEAM_JUMP,
     ALIGN_ITERATIONS,
+    REFINE_TAU,
     MU_MAX,
     Q_MAX,
     ALPHA_MIN,

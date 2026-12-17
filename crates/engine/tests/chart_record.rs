@@ -11,9 +11,11 @@
 //! - `computed_axis_roundtrips`: a builder spec with a typed axis (an expression of rows and constants, a `−0` among
 //!   them), a power warp, an extension, a hold and a polar pair map reads back to the same spec, its text to the same text
 //!   bit for bit.
-//! - `old_records_are_refused_by_name`: a ViewState record with no `schema`, and an embedded record with no
-//!   `build.format`, are each refused with `principia-view-state-v1` or `principia-image-record-v1` and the format this
-//!   build reads in the message, not a missing field's.
+//! - `old_records_are_refused_by_name`: a ViewState record with no `schema`, a `principia-view-state-v2` record (its
+//!   quality group without `tau`), and an embedded record with no `build.format`, are each refused with the format it
+//!   names and the format this build reads in the message, not a missing field's.
+//! - `pre_held_k_records_are_refused_by_name`: a Burrau θ × L_z record of each written before the sim key held the held
+//!   `K`'s warp (`principia-view-state-v3`, `principia-image-record-v2`, no `held_k`) is refused by its format's name.
 //! - `third_body_chart_roundtrips`: the free-fall plane, a registry chart named by its id, goes through the ViewState
 //!   record and the embedded payload with its masses (3:4:5, normalised) in the sim key's chart id; the record reads back
 //!   equal and the masses read back to the same bits. Control: a sim key naming the latent chart in the masses' place.
@@ -37,6 +39,7 @@ use engine::edge::key::EdgeKinds;
 use engine::edge::resolve::Control;
 use engine::edge::Kind;
 use engine::embed_payload::{chart_of, payload_for, Settings};
+use engine::outcome_presets::Preset;
 use engine::path::blend::{Blend, ChartLeaves, LatentLeaves};
 use engine::path::saved::Saved;
 use engine::path::{BlendPath, KernelMap, Map, Segment, View};
@@ -470,7 +473,16 @@ fn old_records_are_refused_by_name() {
     check_refused_by_name(
         restore_chart(&old_text).map(|_| ()),
         "principia-view-state-v1",
+        "principia-view-state-v4",
+    );
+    // A record as the build before the split threshold wrote it: format v2, its quality group empty.
+    let mut v2: serde_json::Value = serde_json::from_str(&current).unwrap();
+    v2["schema"] = "principia-view-state-v2".into();
+    v2["sim"]["quality"] = serde_json::json!({});
+    check_refused_by_name(
+        restore_chart(&serde_json::to_string(&v2).unwrap()).map(|_| ()),
         "principia-view-state-v2",
+        "principia-view-state-v4",
     );
     let uniforms = SimUniforms::default();
     let payload = payload_for(
@@ -489,9 +501,79 @@ fn old_records_are_refused_by_name() {
             .map(|_| ())
             .map_err(|e| e.to_string()),
         "principia-image-record-v1",
-        "principia-image-record-v2",
+        "principia-image-record-v3",
     );
 }
+
+/// A Burrau θ × L_z ViewState record and image record written before the sim key held `held_k`: each names its old
+/// format and lacks the field.
+fn pre_held_k_records() -> (serde_json::Value, serde_json::Value) {
+    let lz = Preset::BurrauThetaLz.sim();
+    let mut view: serde_json::Value =
+        serde_json::from_str(&export_chart(&lz, &ChartRecord::default()).expect("a record"))
+            .unwrap();
+    view["schema"] = "principia-view-state-v3".into();
+    strip_held_k(&mut view["sim"]["chart"]);
+    let uniforms = SimUniforms::default();
+    let payload = payload_for(
+        &lz,
+        &ChartRecord::default(),
+        &render_state(),
+        &settings(&uniforms),
+    )
+    .expect("a payload");
+    let mut image: serde_json::Value =
+        serde_json::from_slice(&payload.to_bytes().unwrap()).unwrap();
+    image["build"]["format"] = "principia-image-record-v2".into();
+    strip_held_k(&mut image["slice"]["chart"]["params"]);
+    (view, image)
+}
+
+/// `chart` (a serialised `Chart`) without its Burrau θ × L_z chart id's `held_k`, as a record written before the field.
+fn strip_held_k(chart: &mut serde_json::Value) {
+    let id = &mut chart["id"]["burrau_theta_lz"];
+    let removed = id.as_object_mut().map(|o| o.remove("held_k"));
+    assert!(
+        matches!(removed, Some(Some(_))),
+        "no held_k to strip: {chart}"
+    );
+}
+
+// Pass criterion, written before the run: a Burrau θ × L_z ViewState record from before `held_k`
+// (`principia-view-state-v3`) is refused naming that format and `principia-view-state-v4`, and so is such an image
+// record (`principia-image-record-v2`, naming `principia-image-record-v3`), not with a missing field's message.
+#[test]
+fn pre_held_k_records_are_refused_by_name() {
+    let (view, image) = pre_held_k_records();
+    check_refused_by_name(
+        restore_chart(&view.to_string()).map(|_| ()),
+        "principia-view-state-v3",
+        "principia-view-state-v4",
+    );
+    check_refused_by_name(
+        Payload::from_bytes(&serde_json::to_vec(&image).unwrap())
+            .map(|_| ())
+            .map_err(|e| e.to_string()),
+        "principia-image-record-v2",
+        "principia-image-record-v3",
+    );
+}
+
+negative_control!(
+    pre_held_k_records_are_refused_by_name,
+    "a reader that checks no format reads the old sim key and fails on the missing field",
+    expected = "the older record is not refused by name",
+    {
+        let (view, _) = pre_held_k_records();
+        check_refused_by_name(
+            serde_json::from_value::<SimConfig>(view["sim"].clone())
+                .map(|_| ())
+                .map_err(|e| e.to_string()),
+            "principia-view-state-v3",
+            "principia-view-state-v4",
+        )
+    }
+);
 
 negative_control!(
     old_records_are_refused_by_name,
@@ -507,7 +589,7 @@ negative_control!(
                 .map(|_| ())
                 .map_err(|e| e.to_string()),
             "principia-view-state-v1",
-            "principia-view-state-v2",
+            "principia-view-state-v4",
         )
     }
 );
@@ -608,7 +690,7 @@ mod view_state_roundtrip {
             horizon: Horizon::at(75.0),
             collision: Collision::default(),
             escape: Default::default(),
-            quality: Quality {},
+            quality: Quality::default(),
         }
     }
 

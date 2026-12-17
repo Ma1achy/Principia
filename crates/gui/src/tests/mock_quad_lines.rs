@@ -1539,7 +1539,7 @@ mod time_and_quads {
             "cache state",
             "depth colouring",
             "priority heatmap",
-            "refine_flagged",
+            "unresolved",
             "split / merge",
             "substep density",
             "substep-cap hits",

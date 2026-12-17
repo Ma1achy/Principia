@@ -372,7 +372,6 @@
   - TASK-M8-18
   - TASK-M8-89
   - TASK-M8-03
-  - TASK-M4-21
 - id: TASK-M8-55
   milestone: C2
   title: 'Past the square with the controls shown: pan and zoom past [0,1]², drawn with no gaps, every interaction working there, a repeat resolving to its canonical system, the ✕ and the round trip'

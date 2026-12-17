@@ -145,7 +145,8 @@ Problems panel" of R-561 is the status line and the Run window).
 - Quadtree (the Debug group's first entries): quad lines (each quad's border, coloured by where the quad is, so a quad in flight is the
   Computing colour), texel grid, quad labels (address and level), queue ranks, cancelled quads, cache state (held, from the cache, drawn
   stale from an ancestor). Each is lines of the overlay pass, never a node of the stain graph.
-- Debug: the diagnostics, each off by default: depth colouring, priority heatmap, `refine_flagged`, split / merge
+- Debug: the diagnostics, each off by default: depth colouring, priority heatmap, unresolved (each resolved quad's
+  footprints over `tau`, undetermined or exhausted, or on a seam, outlined, with the ensemble-spread readout), split / merge
   activity, substep density, substep-cap hits, NaN / invalid pixels, energy drift.
 - Chart: forbidden region (the chart's domain function, R-26), Burrau lattice (primitive triples), outline the
   chart's primary square (R-552, RQ-408 (a)): one toggle with one state, on by default and drawn whatever its state

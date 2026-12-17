@@ -58,6 +58,7 @@ pub mod chart;
 pub mod dispatch;
 pub mod ensemble;
 pub mod error;
+pub mod links;
 pub mod measured;
 pub mod occupant;
 pub mod record;

@@ -31,9 +31,6 @@
 //! - `mock_preview_simplex`: the grid's image lies on the simplex (masses ≥ 0, summing to 1 within 1e-12); the
 //!   stick-breaking image comes within 1e-3 of each edge's midpoint, the softmax·tanh image (μ_max 5) stays at least
 //!   2e-3 from each; the centre is the masses at the slice centre. Control: the edge check fails for softmax·tanh.
-//! - `mock_decoder_says_not_decoded`: off the default, the window shows the line that applying records the links and
-//!   the field is still decoded with the defaults, and the Links row's and the badge's tooltips carry it; at the
-//!   defaults the badge has no tooltip. Control: the frame before the window opens fails.
 //! - The popup list, the row text, closing keeping the staged edits and Revert sending nothing each have their own
 //!   control arm.
 //! - `mock_preview_is_kernel`: every preview point is bitwise `kernel::generated::links`' `_at` function at the active
@@ -229,52 +226,13 @@ fn mock_links_row() {
     check_amber(&mut rig);
     assert_eq!(
         chart::links_tooltip(&off_default()),
-        format!("off the default: Masses, Momenta\n{}", decoder::NOT_DECODED)
+        "off the default: Masses, Momenta"
     );
     rejects("the tooltip naming the defaults' blocks", || {
         assert!(
             chart::links_tooltip(&Links::defaults()).contains("Masses, Momenta"),
             "the blocks are not named"
         );
-    });
-}
-
-/// Panics unless `shown`, a frame's names, and the tooltips say the field is decoded with the default links.
-fn check_says_not_decoded(shown: &[String], links: &Links) {
-    let line = decoder::NOT_DECODED;
-    assert!(
-        shown.iter().any(|t| t == line),
-        "the window does not say it"
-    );
-    assert!(
-        chart::links_tooltip(links).contains(line),
-        "the Links row's tooltip"
-    );
-    assert_eq!(
-        crate::explore::badge::tooltip(links).as_deref(),
-        Some(line),
-        "the badge's tooltip"
-    );
-}
-
-/// Until the field honours the links, the window, the Links row's tooltip and the badge's say that applying records
-/// them and the field is decoded with the defaults. Control: the frame before the window opens.
-#[test]
-fn mock_decoder_says_not_decoded() {
-    let mut rig = at_preset(0);
-    rig.0.set_field(links_edit(off_default()));
-    frame(&mut rig);
-    let closed = texts(&names(&mut rig.1, &mut rig.0));
-    open_decoder(&mut rig);
-    let shown = texts(&names(&mut rig.1, &mut rig.0));
-    check_says_not_decoded(&shown, &off_default());
-    assert_eq!(
-        crate::explore::badge::tooltip(&Links::defaults()),
-        None,
-        "no tooltip at the defaults"
-    );
-    rejects("the frame before the window opens", || {
-        check_says_not_decoded(&closed, &off_default())
     });
 }
 

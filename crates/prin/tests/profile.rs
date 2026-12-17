@@ -118,7 +118,7 @@ fn skeleton() -> (SimConfig, RenderState) {
             horizon: Horizon::at(0.0),
             collision: Collision::default(),
             escape: Default::default(),
-            quality: Quality {},
+            quality: Quality::default(),
         },
         RenderState {
             stain_graph: StainGraph::new(),
@@ -246,7 +246,7 @@ validation::negative_control!(
                 .unwrap(),
             )
             .unwrap();
-        let render = r#""render":{"debug_view":false,"hover":{"at":null},"overlays":{"burrau_lattice":false,"cache_state":false,"cancelled_quads":false,"chart_outline":true,"clamped_saturated":false,"class_edges":false,"depth_colouring":false,"energy_drift":false,"forbidden_region":false,"grid":false,"nan_invalid_pixels":false,"priority_heatmap":false,"quad_labels":false,"quad_lines":false,"queue_ranks":false,"refine_flagged":false,"split_merge_activity":false,"substep_cap_hits":false,"substep_density":false,"t_end_contours":false,"texel_grid":false},"palette":{},"playhead":{"t":0},"stain_graph":{"nodes":[{"id":0,"kind":"out","occupant":"none","params":{}}],"wires":[]}}"#;
+        let render = r#""render":{"debug_view":false,"hover":{"at":null},"overlays":{"burrau_lattice":false,"cache_state":false,"cancelled_quads":false,"chart_outline":true,"clamped_saturated":false,"class_edges":false,"depth_colouring":false,"energy_drift":false,"forbidden_region":false,"grid":false,"nan_invalid_pixels":false,"priority_heatmap":false,"quad_labels":false,"quad_lines":false,"queue_ranks":false,"split_merge_activity":false,"substep_cap_hits":false,"substep_density":false,"t_end_contours":false,"texel_grid":false,"unresolved":false},"palette":{},"playhead":{"t":0},"stain_graph":{"nodes":[{"id":0,"kind":"out","occupant":"none","params":{}}],"wires":[]}}"#;
         let canonical_order = format!(
             r#""config":{{"decoder":{decoder},"frames":4,{render},"scenario":"synthetic_frames","#
         );
@@ -311,12 +311,12 @@ fn profile_file_canonical_same_bytes_twice() {
     check_same_text(
         &canonical::to_string(&sim).unwrap(),
         &canonical::to_string(&sim2).unwrap(),
-        r#"{"chart":{"id":"latent","lz_star":null,"mapping":["warped","warped"],"window":{"centre":[0.5,0.5],"half":[0.5,0.5]}},"collision":{},"escape":{"params":{},"rule":"fewbody","stop_on_escape":false},"horizon":{"delta_sync":0.125,"t":0},"integrator":{"regularisation":"heggie","stepper":"rk4"},"kernel_variant":"physics","links":{"alpha":{"id":"sigmoid_alpha","params":{}},"beta":{"id":"periodic_beta","params":{}},"mass":{"id":"softmax_tanh","params":{"mu_max":5}},"momenta":{"id":"sigmoid_q","params":{"q_max":2}}},"lock":{"locked":false,"z_locked":[0,0,0,0,0,0,0,0]},"plane":{"q1":[0,0,0,0,0,0,0,0],"q2":[0,0,0,0,0,0,0,0],"z0":[0,0,0,0,0,0,0,0]},"quality":{},"slice":{"frame":{"normal":5,"tau1":0,"tau2":0,"tilt_map":"sheet","tilt_x":5,"tilt_y":5}}}"#,
+        r#"{"chart":{"id":"latent","lz_star":null,"mapping":["warped","warped"],"window":{"centre":[0.5,0.5],"half":[0.5,0.5]}},"collision":{},"escape":{"params":{},"rule":"fewbody","stop_on_escape":false},"horizon":{"delta_sync":0.125,"t":0},"integrator":{"regularisation":"heggie","stepper":"rk4"},"kernel_variant":"physics","links":{"alpha":{"id":"sigmoid_alpha","params":{}},"beta":{"id":"periodic_beta","params":{}},"mass":{"id":"softmax_tanh","params":{"mu_max":5}},"momenta":{"id":"sigmoid_q","params":{"q_max":2}}},"lock":{"locked":false,"z_locked":[0,0,0,0,0,0,0,0]},"plane":{"q1":[0,0,0,0,0,0,0,0],"q2":[0,0,0,0,0,0,0,0],"z0":[0,0,0,0,0,0,0,0]},"quality":{"tau":0.01},"slice":{"frame":{"normal":5,"tau1":0,"tau2":0,"tilt_map":"sheet","tilt_x":5,"tilt_y":5}}}"#,
     );
     check_same_text(
         &canonical::to_string(&render).unwrap(),
         &canonical::to_string(&render2).unwrap(),
-        r#"{"debug_view":false,"hover":{"at":null},"overlays":{"burrau_lattice":false,"cache_state":false,"cancelled_quads":false,"chart_outline":true,"clamped_saturated":false,"class_edges":false,"depth_colouring":false,"energy_drift":false,"forbidden_region":false,"grid":false,"nan_invalid_pixels":false,"priority_heatmap":false,"quad_labels":false,"quad_lines":false,"queue_ranks":false,"refine_flagged":false,"split_merge_activity":false,"substep_cap_hits":false,"substep_density":false,"t_end_contours":false,"texel_grid":false},"palette":{},"playhead":{"t":0},"stain_graph":{"nodes":[{"id":0,"kind":"out","occupant":"none","params":{}}],"wires":[]}}"#,
+        r#"{"debug_view":false,"hover":{"at":null},"overlays":{"burrau_lattice":false,"cache_state":false,"cancelled_quads":false,"chart_outline":true,"clamped_saturated":false,"class_edges":false,"depth_colouring":false,"energy_drift":false,"forbidden_region":false,"grid":false,"nan_invalid_pixels":false,"priority_heatmap":false,"quad_labels":false,"quad_lines":false,"queue_ranks":false,"split_merge_activity":false,"substep_cap_hits":false,"substep_density":false,"t_end_contours":false,"texel_grid":false,"unresolved":false},"palette":{},"playhead":{"t":0},"stain_graph":{"nodes":[{"id":0,"kind":"out","occupant":"none","params":{}}],"wires":[]}}"#,
     );
     // Keys sort by their UTF-16 code units at every depth, whatever order the struct declares or the map iterates.
     check_same_text(
@@ -1939,9 +1939,9 @@ mod cli {
             "\"clamped_saturated\":false,\"class_edges\":false,\"depth_colouring\":false,",
             "\"energy_drift\":false,\"forbidden_region\":false,\"grid\":false,\"nan_invalid_pixels\":false,",
             "\"priority_heatmap\":false,\"quad_labels\":false,\"quad_lines\":false,",
-            "\"queue_ranks\":false,\"refine_flagged\":false,\"split_merge_activity\":false,",
+            "\"queue_ranks\":false,\"split_merge_activity\":false,",
             "\"substep_cap_hits\":false,\"substep_density\":false,\"t_end_contours\":false,",
-            "\"texel_grid\":false}},",
+            "\"texel_grid\":false,\"unresolved\":false}},",
             "\"palette\":{{}},\"playhead\":{{\"t\":0}},",
             // The stain graph's default: OUT alone, as `{ nodes, wires }` in id order, each member sorted (JCS).
             "\"stain_graph\":{{\"nodes\":[",
@@ -1952,7 +1952,7 @@ mod cli {
             "\"kernel_variant\":\"physics\",\"links\":{{\"alpha\":{{\"id\":\"sigmoid_alpha\",\"params\":{{}}}},\"beta\":{{\"id\":\"periodic_beta\",\"params\":{{}}}},\"mass\":{{\"id\":\"softmax_tanh\",\"params\":{{\"mu_max\":5}}}},\"momenta\":{{\"id\":\"sigmoid_q\",\"params\":{{\"q_max\":2}}}}}},",
             "\"lock\":{{\"locked\":false,\"z_locked\":[0,0,0,0,0,0,0,0]}},",
             "\"plane\":{{\"q1\":[0,0,0,0,0,0,0,0],\"q2\":[0,0,0,0,0,0,0,0],\"z0\":[0,0,0,0,0,0,0,0]}},",
-            "\"quality\":{{}},\"slice\":{{\"frame\":{{\"normal\":5,\"tau1\":0,\"tau2\":0,\"tilt_map\":\"sheet\",\"tilt_x\":5,\"tilt_y\":5}}}}}}}}"
+            "\"quality\":{{\"tau\":0.01}},\"slice\":{{\"frame\":{{\"normal\":5,\"tau1\":0,\"tau2\":0,\"tilt_map\":\"sheet\",\"tilt_x\":5,\"tilt_y\":5}}}}}}}}"
         ),
         decoder_text(),
         frames

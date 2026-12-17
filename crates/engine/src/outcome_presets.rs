@@ -38,8 +38,8 @@
 use kernel::chart::invariant::Invariant;
 use kernel::chart::suvakov_plane::bound_radius;
 use kernel::chart::{
-    BurrauThetaDeltaM, BurrauThetaK, BurrauThetaLz, InvariantLE, MassSimplex, SuvakovPlane,
-    ThirdBody,
+    BurrauThetaDeltaM, BurrauThetaK, BurrauThetaLz, InvariantLE, MassSimplex, ShapeSphere,
+    SuvakovPlane, ThirdBody,
 };
 use kernel::generated::constants::CHAZY_DELTA;
 use ledger::constants::{
@@ -51,7 +51,7 @@ use kernel::payload::STATE_RUNNING;
 use crate::contract::set_field::SimField;
 use crate::contract::sim_config::{Chart, ChartId, Escape, EscapeRule, SimConfig, Window};
 use crate::contract::sim_uniforms::SimUniforms;
-use crate::field::chart::{suvakov_plane, third_body};
+use crate::field::chart::{shape_sphere, suvakov_plane, third_body};
 use crate::field::Field;
 use crate::first_slice::Quad;
 
@@ -75,6 +75,8 @@ pub enum Preset {
     BurrauThetaLz,
     /// The δm strip `θ × δm`, both leg orderings, toward equal masses.
     BurrauThetaDeltaM,
+    /// The shape sphere, the slice centre's masses and momenta at their controls' zero.
+    ShapeSphere,
 }
 
 /// The chart a preset decodes, at f32 as the field and the GPU's uniform hold it.
@@ -94,11 +96,13 @@ pub enum PresetChart {
     BurrauThetaLz(BurrauThetaLz<f32>),
     /// The δm strip.
     BurrauThetaDeltaM(BurrauThetaDeltaM<f32>),
+    /// The shape sphere.
+    ShapeSphere(ShapeSphere<f32>),
 }
 
 impl Preset {
     /// Every preset, in the switcher's order.
-    pub const ALL: [Preset; 7] = [
+    pub const ALL: [Preset; 8] = [
         Preset::LzEnergy,
         Preset::RotatingSimplex,
         Preset::FreeFall,
@@ -106,6 +110,7 @@ impl Preset {
         Preset::BurrauThetaK,
         Preset::BurrauThetaLz,
         Preset::BurrauThetaDeltaM,
+        Preset::ShapeSphere,
     ];
 
     /// The preset's id, as a saved record names it.
@@ -118,6 +123,7 @@ impl Preset {
             Preset::BurrauThetaK => "outcome_burrau_theta_k",
             Preset::BurrauThetaLz => "outcome_burrau_theta_lz",
             Preset::BurrauThetaDeltaM => "outcome_burrau_theta_delta_m",
+            Preset::ShapeSphere => "outcome_shape_sphere",
         }
     }
 
@@ -131,6 +137,7 @@ impl Preset {
             Preset::BurrauThetaK => "Burrau θ × K, both leg orderings",
             Preset::BurrauThetaLz => "Burrau θ × L_z, both leg orderings",
             Preset::BurrauThetaDeltaM => "Burrau θ × δm, both leg orderings",
+            Preset::ShapeSphere => "Shape sphere",
         }
     }
 
@@ -165,6 +172,9 @@ impl Preset {
                 theta_range: theta_range(),
                 m_target: BurrauThetaDeltaM::<f32>::equal_masses(),
             }),
+            Preset::ShapeSphere => {
+                PresetChart::ShapeSphere(shape_sphere([0.0; 2], [0.0; 4], 0.0, 1.0))
+            }
         }
     }
 
@@ -190,7 +200,8 @@ impl Preset {
             | Preset::SuvakovPlane
             | Preset::BurrauThetaK
             | Preset::BurrauThetaLz
-            | Preset::BurrauThetaDeltaM => None,
+            | Preset::BurrauThetaDeltaM
+            | Preset::ShapeSphere => None,
             Preset::RotatingSimplex => Some(0.25),
         }
     }
@@ -213,7 +224,11 @@ impl Preset {
             match (own, sim.chart.id) {
                 (ChartId::ThirdBody { .. }, ChartId::ThirdBody { .. }) => true,
                 (ChartId::SuvakovPlane { .. }, ChartId::SuvakovPlane { .. }) => true,
-                _ => own == sim.chart.id,
+                _ => sim
+                    .chart
+                    .id
+                    .with_tilt(None)
+                    .map_or(own == sim.chart.id, |id| own == id),
             }
         })
     }
@@ -295,6 +310,21 @@ impl Preset {
                 .sim_key();
                 sim.chart.id =
                     ChartId::third_body([1.0; 3]).expect("the equal masses are positive");
+                sim
+            }
+            // The f32 sphere's own `id()` is the latent chart's: it may hold an exponential map the key cannot name.
+            PresetChart::ShapeSphere(chart) => {
+                let mut sim = Quad {
+                    chart,
+                    window: self.window(),
+                    size: [1, 1],
+                }
+                .sim_key();
+                sim.chart.id = ChartId::ShapeSphere {
+                    z_mass: chart.z_mass.map(f64::from),
+                    z_mom: chart.z_mom.map(f64::from),
+                    tilt: None,
+                };
                 sim
             }
         };
@@ -392,6 +422,52 @@ impl Tally {
     }
 }
 
+/// What `sim` changes on its chart that the chart's own line does not say, a line each: a tilt, an axis off its
+/// warped mapping, the links off their default. None on a key with none.
+fn changes(sim: &SimConfig) -> Vec<String> {
+    use crate::contract::links::{choice_text, off_default};
+    use crate::contract::sim_config::Mapping;
+    let mut lines = Vec::new();
+    if let Some(t) = sim.chart.id.tilt().filter(|t| !t.untilted()) {
+        let name = |k: u32| match crate::field::chart::physical_name(k) {
+            Some(n) => n.to_owned(),
+            None => crate::chart_authoring::registry::LATENT_ROWS
+                .get(k as usize)
+                .map_or(format!("coordinate {k}"), |n| (*n).to_owned()),
+        };
+        lines.push(format!(
+            "tilt: τ₁ = {}° into {}, τ₂ = {}° into {}, {}, pivot at window point ({}, {})",
+            t.tau1,
+            name(t.x),
+            t.tau2,
+            name(t.y),
+            t.map.name(),
+            t.pivot[0],
+            t.pivot[1]
+        ));
+    }
+    if sim.chart.mapping != [Mapping::Warped; 2] {
+        let word = |m: Mapping| match m {
+            Mapping::Warped => "warped",
+            Mapping::Linear => "linear",
+        };
+        lines.push(format!(
+            "axes: horizontal {}, vertical {}",
+            word(sim.chart.mapping[0]),
+            word(sim.chart.mapping[1])
+        ));
+    }
+    let off = off_default(&sim.links);
+    if !off.is_empty() {
+        let blocks: Vec<String> = off
+            .iter()
+            .map(|b| format!("{} {}", b.title(), choice_text(b.of(&sim.links))))
+            .collect();
+        lines.push(format!("links off the default: {}", blocks.join("; ")));
+    }
+    lines
+}
+
 /// The provenance of the field `sim` draws, a line each: the chart and what it holds, the horizon, the integrator and
 /// its occupant, and the escape criterion with its tolerances, all read from `sim` and the registers, so a change of the
 /// rule, the horizon or the stop option changes the text. `tally`, where the field is known, adds the share still
@@ -405,11 +481,12 @@ pub fn provenance(preset: Preset, sim: &SimConfig, tally: Option<Tally>) -> Vec<
             z_mass,
             k_max,
             gamma_k,
+            ..
         } => format!(
             "chart: (L_z, E) at z_α = {}, z_β = {}, masses z_μ = ({}, {}); K_max = {k_max}, γ_K = {gamma_k}; L_z = (2s − 1)·√(2K), E = U + K",
             z_cfg[0], z_cfg[1], z_mass[0], z_mass[1]
         ),
-        ChartId::MassSimplex { nu0, eps_m } => {
+        ChartId::MassSimplex { nu0, eps_m, .. } => {
             format!("chart: mass simplex at ν₀ = {nu0}, buffer ε_m = {eps_m}")
         }
         ChartId::Latent => "chart: latent".to_owned(),
@@ -420,6 +497,7 @@ pub fn provenance(preset: Preset, sim: &SimConfig, tally: Option<Tally>) -> Vec<
             theta_range,
             k_max,
             gamma_k,
+            ..
         } => format!(
             "chart: Burrau θ × K: the right triangle of acute angle θ ∈ [{}, {}] rad, both leg orderings, masses the opposite sides, released at L_z = 0 with K = {k_max}·v^{gamma_k}",
             theta_range[0], theta_range[1]
@@ -428,6 +506,7 @@ pub fn provenance(preset: Preset, sim: &SimConfig, tally: Option<Tally>) -> Vec<
             theta_range,
             k,
             lz_fraction,
+            ..
         } => format!(
             "chart: Burrau θ × L_z: the right triangle of acute angle θ ∈ [{}, {}] rad, both leg orderings, masses the opposite sides, at K = {k} with L_z = (2v − 1)·{lz_fraction}·√(2K)",
             theta_range[0], theta_range[1]
@@ -435,15 +514,21 @@ pub fn provenance(preset: Preset, sim: &SimConfig, tally: Option<Tally>) -> Vec<
         ChartId::BurrauThetaDeltaM {
             theta_range,
             m_target,
+            ..
         } => format!(
             "chart: Burrau θ × δm: the right triangle of acute angle θ ∈ [{}, {}] rad, both leg orderings, at rest, masses (1 − v)·m_Burrau + v·({}, {}, {})",
             theta_range[0], theta_range[1], m_target[0], m_target[1], m_target[2]
+        ),
+        ChartId::ShapeSphere { z_mass, z_mom, .. } => format!(
+            "chart: shape sphere under the spherical map, I = 1, fibre phase 0; masses z_μ = ({}, {}), momenta z_q = ({}, {}, {}, {})",
+            z_mass[0], z_mass[1], z_mom[0], z_mom[1], z_mom[2], z_mom[3]
         ),
         ChartId::ThirdBody { masses } => format!(
             "chart: free-fall plane (ξ, η): body 2 at (ξ, η) with bodies 0 and 1 at (−½, 0) and (+½, 0), released from rest and rescaled to I = 1; masses m₀:m₁:m₂ = {}:{}:{} (normalised); a start with body 2 on body 0 or body 1 is a collision at t = 0",
             masses[0], masses[1], masses[2]
         ),
     });
+    lines.extend(changes(sim));
     lines.push(match (sim.chart.id, sim.chart.lz_star) {
         (ChartId::SuvakovPlane { .. }, None) => {
             "held: none; the outer bodies' velocity is the start, the total momentum zero".to_owned()
@@ -600,5 +685,71 @@ mod free_fall_energy {
         "bodies 0 and 1 exchanged: the plane at 4:3:5",
         expected = "record",
         check([3.0, 4.0, 5.0], false, true)
+    );
+}
+
+#[cfg(test)]
+mod changes {
+    use super::*;
+    use crate::contract::sim_config::{ChartTilt, Mapping, TiltMap};
+
+    /// Burrau θ × L_z, and, where `changed`, tilted 15° into its held `K`, its horizontal axis linear and its mass link
+    /// stick-breaking.
+    fn key(changed: bool) -> SimConfig {
+        let mut sim = Preset::BurrauThetaLz.sim();
+        if changed {
+            let tilt = ChartTilt {
+                tau1: 15.0,
+                tau2: 0.0,
+                map: TiltMap::Lean,
+                x: kernel::chart::construction::HELD_K,
+                y: kernel::chart::construction::HELD_K,
+                pivot: [0.5, 0.5],
+            };
+            sim.chart.id = sim.chart.id.with_tilt(Some(tilt)).expect("a curved chart");
+            sim.chart.mapping = [Mapping::Linear, Mapping::Warped];
+            sim.links.mass.id = "stick_breaking".into();
+            sim.links.mass.params = Default::default();
+        }
+        sim
+    }
+
+    /// The provenance of `sim` names its tilt, its linear axis and its links.
+    fn check_named(sim: &SimConfig) {
+        let text = provenance(Preset::BurrauThetaLz, sim, None).join("\n");
+        for want in [
+            "tilt: τ₁ = 15° into K",
+            "Lean each axis",
+            "axes: horizontal linear, vertical warped",
+            "links off the default: ",
+            "stick-breaking",
+        ] {
+            assert!(
+                text.contains(want),
+                "the provenance does not say `{want}`:\n{text}"
+            );
+        }
+    }
+
+    // Pass criterion, written before the run: the provenance of a θ × L_z key tilted into its held K, with a linear
+    // axis and stick-breaking masses, names the tilt (angle, target, map), the axis mapping and the links; the same
+    // preset's own key adds none of those lines. Control: the preset's own key checked for them.
+    #[test]
+    fn provenance_names_the_tilt_mapping_and_links() {
+        check_named(&key(true));
+        let plain = provenance(Preset::BurrauThetaLz, &key(false), None).join("\n");
+        for absent in ["tilt:", "axes:", "links off the default"] {
+            assert!(
+                !plain.contains(absent),
+                "the plain key's provenance says `{absent}`"
+            );
+        }
+    }
+
+    validation::negative_control!(
+        provenance_names_the_tilt_mapping_and_links,
+        "the preset's own key checked for the changes' lines",
+        expected = "the provenance does not say",
+        check_named(&key(false))
     );
 }

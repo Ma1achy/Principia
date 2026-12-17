@@ -12,7 +12,7 @@
 
 pub use render::chart_position::*;
 
-use kernel::chart::Latent;
+use kernel::chart::{Latent, Mapping};
 use kernel::stage::decode::UniformChart;
 
 use crate::contract::sim_config::SimConfig;
@@ -108,8 +108,14 @@ pub fn view_target(sim: &SimConfig) -> ViewProjection {
         },
         // The plan is unclear here (where the view's window sits on a chart whose window is its own parameters);
         // chose the chart's own square as the View frame's window there, because these charts hold no pan in the key.
-        Ok(Held::InvariantLe(c)) => of(Target::InvariantLE, words(&c), identity),
-        Ok(Held::MassSimplex(c)) => of(Target::MassSimplex, words(&c), identity),
+        // Don't drop the guards: a tilted view, or a linear axis, puts a pixel off the bare chart's (u, v), so the
+        // View frame would draw a system where the view does not show it.
+        Ok(Held::InvariantLe(c)) if c.tilt.is_none() && c.mapping == [Mapping::Warped; 2] => {
+            of(Target::InvariantLE, words(&c.chart), identity)
+        }
+        Ok(Held::MassSimplex(c)) if c.tilt.is_none() => {
+            of(Target::MassSimplex, words(&c.chart), identity)
+        }
         _ => none,
     }
 }

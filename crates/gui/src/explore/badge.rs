@@ -17,9 +17,10 @@ pub fn text(chart: &str, links: &Links) -> String {
     parts.join(" · ")
 }
 
-/// The badge's tooltip: off the default, that the figure was decoded with the default links all the same.
+/// The badge's tooltip: off the default, the blocks that are.
 pub fn tooltip(links: &Links) -> Option<String> {
-    (!off_default(links).is_empty()).then(|| crate::windows::decoder::NOT_DECODED.to_owned())
+    (!off_default(links).is_empty())
+        .then(|| crate::explore::manifold_view::chart::links_tooltip(links))
 }
 
 /// Draws the badge `text` in the header strip `strip`, amber while the decoder is off its default, with `tooltip`.

@@ -98,6 +98,8 @@ pub enum Step {
     Run(RunCase),
     /// Select the tier on the Run window's quality selector, the window left as it is: the picture at that tier's `E`.
     Tier(engine::field::ensemble::Tier),
+    /// Turn the unresolved overlay on, the other overlays as they are: its outlines and its readout.
+    Unresolved,
     /// Pin the IC under [`HOVER_AT`] and open the Inspector on it, pane 1 as the case sets it.
     Inspector(InspectorCase),
 }
@@ -358,7 +360,7 @@ pub const LOCK_AT: (f32, f32) = (0.35, 0.6);
 
 /// The steps by name: the closed list (RQ-253), with the keyboard's keys (TASK-M6-25), the Manifold view's
 /// (TASK-M6-26), the hover, Alt+1 and Space (TASK-M6-27), and R-451 B8's compass cases (TASK-M6-33).
-pub const STEPS: [(&str, Step); 58] = [
+pub const STEPS: [(&str, Step); 59] = [
     ("f3", Step::F3),
     ("raise_warning", Step::RaiseWarning),
     ("raise_error", Step::RaiseError),
@@ -404,6 +406,7 @@ pub const STEPS: [(&str, Step); 58] = [
     ("run_edit_e", Step::Run(RunCase::EditE)),
     ("tier_low", Step::Tier(engine::field::ensemble::Tier::Low)),
     ("tier_high", Step::Tier(engine::field::ensemble::Tier::High)),
+    ("unresolved", Step::Unresolved),
     ("run_on_gpu", Step::Run(RunCase::OnGpu)),
     ("listen", Step::Listen),
     ("listen_controls", Step::ListenControls),
@@ -786,6 +789,18 @@ fn play<S: crate::side::EngineSide>(
             .quality
             .select(crate::windows::quality::Mode::Tier(*tier)),
         Step::Inspector(case) => inspector_case(app, headless, [0.4, 0.6], *case),
+        Step::Unresolved => {
+            let overlays = engine::contract::render_state::Overlays {
+                unresolved: true,
+                ..app.snapshot().render.overlays.clone()
+            };
+            app.set_field(engine::contract::set_field::SetField {
+                edit: engine::contract::set_field::Edit::Render(
+                    engine::contract::set_field::RenderField::Overlays(overlays),
+                ),
+                no_history: true,
+            });
+        }
         Step::Decoder => {
             use engine::contract::links;
             use engine::contract::set_field::{Edit, SetField, SimField};
@@ -1231,8 +1246,9 @@ pub fn write(shot: &Shot, out: &Path) -> Result<(), String> {
 }
 
 /// The capture command's arguments, after `capture`: `--screen <screen> --steps <steps> --out <dir>`, and
-/// `--shaders <dir>`, and on the real engine `--quad <N>` and `--theme light|dark`.
-#[derive(Debug, PartialEq, Eq)]
+/// `--shaders <dir>`, and on the real engine `--quad <N>`, `--theme light|dark`, `--grid`, `--lines`, `--axes`,
+/// `--preset <id>`, `--leg-swap`, `--chart <json>` and `--links <json>`.
+#[derive(Debug, PartialEq)]
 pub struct Args {
     /// The screen.
     pub screen: String,
@@ -1255,6 +1271,9 @@ pub struct Args {
     /// The outcome preset the real engine's screenshot is taken on (`--preset <id>`), picked as the chart picker picks
     /// it; none shoots the capture's view.
     pub preset: Option<engine::outcome_presets::Preset>,
+    /// The edits the real engine's key takes after the preset, in order: `--chart <json>` (the chart group, so a tilt or
+    /// a mapping) and `--links <json>`.
+    pub edits: Vec<engine::contract::set_field::SimField>,
     /// The production stain the real engine's screenshot is drawn with (`--stain <id>`); none draws the capture's.
     pub stain: Option<String>,
     /// The horizon `T` the real engine's field is marched to (`--horizon <T>`), as written: each sample's state is its
@@ -1268,6 +1287,7 @@ impl Args {
         let (mut screen, mut steps, mut out, mut shaders, mut quad, mut theme, mut grid) =
             (None, None, None, None, None, None, None);
         let (mut lines, mut axes, mut preset, mut leg_swap) = (None, None, None, None);
+        let (mut chart, mut links) = (None, None);
         let (mut stain, mut horizon) = (None, None);
         let mut it = args.iter();
         while let Some(flag) = it.next() {
@@ -1283,6 +1303,8 @@ impl Args {
                 "--axes" => &mut axes,
                 "--preset" => &mut preset,
                 "--leg-swap" => &mut leg_swap,
+                "--chart" => &mut chart,
+                "--links" => &mut links,
                 "--stain" => &mut stain,
                 "--horizon" => &mut horizon,
                 other => return Err(format!("capture: unknown argument `{other}`")),
@@ -1336,6 +1358,22 @@ impl Args {
                         ))
                 })
                 .transpose()?,
+            edits: {
+                use engine::contract::set_field::SimField;
+                let json = |flag: &str, text: &str| format!("capture: --{flag}: {text}");
+                let mut edits = Vec::new();
+                if let Some(text) = chart {
+                    let value =
+                        serde_json::from_str(&text).map_err(|e| json("chart", &e.to_string()))?;
+                    edits.push(SimField::Chart(value));
+                }
+                if let Some(text) = links {
+                    let value =
+                        serde_json::from_str(&text).map_err(|e| json("links", &e.to_string()))?;
+                    edits.push(SimField::Links(value));
+                }
+                edits
+            },
             light: match theme.as_deref() {
                 None | Some("dark") => false,
                 Some("light") => true,

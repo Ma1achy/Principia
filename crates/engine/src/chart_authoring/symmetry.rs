@@ -627,17 +627,25 @@ impl Mask {
 
 /// The frame and the declaration of the chart `sim` names, where the filter has one: the acute-angle Burrau charts,
 /// their parameters narrowed to f32 and widened back as the field holds them, so the mask reads the decode the field
-/// computed. `None` on every other chart, and on the δm strip under a held nonzero `L_z`, which has no twins.
+/// computed. `None` on every other chart, on the δm strip under a held nonzero `L_z`, which has no twins, and on a tilted
+/// view.
 pub fn frame_of(
     sim: &crate::contract::sim_config::SimConfig,
 ) -> Option<(BurrauAcuteFrame, Declaration)> {
     use crate::contract::sim_config::ChartId;
+    // A tilt adds a hidden offset that grows away from the pivot, so a pixel and its mirrored twin get different offsets
+    // (a held `L_z` or `K`, a momentum control) and are different systems. The frame below is the untilted chart's:
+    // don't build it for a tilted view, or the mask blanks pixels that have no duplicate.
+    if sim.chart.id.tilt().is_some_and(|t| !t.untilted()) {
+        return None;
+    }
     let f = |x: f64| f64::from(x as f32);
     let frame = match sim.chart.id {
         ChartId::BurrauThetaK {
             theta_range,
             k_max,
             gamma_k,
+            ..
         } => BurrauAcuteFrame::ThetaK {
             chart: BurrauThetaK {
                 theta_range: theta_range.map(f),
@@ -650,6 +658,7 @@ pub fn frame_of(
             theta_range,
             k,
             lz_fraction,
+            ..
         } => BurrauAcuteFrame::ThetaLz(BurrauThetaLz {
             theta_range: theta_range.map(f),
             k: f(k),
@@ -664,6 +673,7 @@ pub fn frame_of(
         ChartId::BurrauThetaDeltaM {
             theta_range,
             m_target,
+            ..
         } => {
             // Rescaled to unit total: f32's ⅓ thrice is 1 + 3e-8, and `C` and the closed form read a state whose masses
             // sum to 1; off it, a twin lands 1e-8 from where the decode puts it and the partner check refuses it.

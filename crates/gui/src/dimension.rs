@@ -132,7 +132,11 @@ impl Tool {
 
     /// Drops the region where the figure's sim key `sim` is no longer the one it was placed under.
     pub fn follow(&mut self, sim: &SimConfig) {
-        if self.placed.as_ref().is_some_and(|p| p.sim != *sim) {
+        if self
+            .placed
+            .as_ref()
+            .is_some_and(|p| p.sim.keyed() != sim.keyed())
+        {
             self.clear();
         }
     }

@@ -58,7 +58,7 @@ pub fn state(t: f64, stain_graph: StainGraph) -> (SimConfig, RenderState) {
             horizon: Horizon::at(T_MAX),
             collision: Collision::default(),
             escape: Default::default(),
-            quality: Quality {},
+            quality: Quality::default(),
         },
         RenderState {
             stain_graph,
