@@ -21,6 +21,7 @@
 
 pub mod centre;
 pub mod chart;
+pub mod curved_tilt;
 pub mod depth;
 pub mod lock;
 pub mod navigate;
@@ -1698,7 +1699,10 @@ pub fn show(ui: &mut Ui, rect: Rect, panel: &mut Panel<'_>) {
         return;
     }
     centre::show(ui, centre_rect, h, clip, panel);
-    tilt::show(ui, slice_rect, h, clip, panel);
+    match panel.snapshot.sim.chart.id.tiltable() {
+        true => curved_tilt::show(ui, slice_rect, h, clip, panel),
+        false => tilt::show(ui, slice_rect, h, clip, panel),
+    }
 }
 
 /// The note beside Slice centre's heading where the chart has no slice.

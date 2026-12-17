@@ -1069,6 +1069,7 @@ fn check_other_chart_refused(simplex: bool) {
         sim.chart.id = crate::contract::sim_config::ChartId::MassSimplex {
             nu0: 0.3,
             eps_m: 1e-4,
+            tilt: None,
         };
     }
     let out = trace(&key(&sim, 4, [1, 1], None), &never);

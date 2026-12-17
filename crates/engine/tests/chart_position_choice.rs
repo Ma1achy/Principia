@@ -7,10 +7,14 @@
 //! (Corrected after the first run: the sphere places no section, its n̂ being the fragment's own.)
 //!
 //! **Control**, which must fail: the choice set on no node, so the node keeps its declared default.
+//!
+//! A curved view gives a target only where it is the bare chart: see [`view_target_only_on_the_bare_chart`].
 
+use engine::contract::sim_config::{ChartTilt, Mapping, SimConfig, TiltMap};
 use engine::contract::stain::chart_position::{
-    is_source, resolve, Resolved, TARGET_SPHERE, TARGET_VIEW,
+    is_source, resolve, view_target, Resolved, TARGET_SPHERE, TARGET_VIEW,
 };
+use engine::outcome_presets::Preset;
 use engine::stain::{Occupant, StainGraph};
 use render::assemble::{assemble, Tier};
 use validation::negative_control;
@@ -95,4 +99,75 @@ negative_control!(
     "the choice set on no node: the node keeps its declared default's chart",
     expected = "the placed projection is not the chosen one",
     check(false)
+);
+
+/// `sim` tilted 20° into its hidden coordinate `x`, about the centre of the chart's square.
+fn tilted(sim: &SimConfig, x: u32) -> SimConfig {
+    let t = ChartTilt {
+        tau1: 20.0,
+        tau2: 0.0,
+        map: TiltMap::Sheet,
+        x,
+        y: x,
+        pivot: [0.5, 0.5],
+    };
+    let mut s = sim.clone();
+    s.chart.id = s.chart.id.with_tilt(Some(t)).expect("a curved chart");
+    s
+}
+
+/// Each view gives no projection target.
+fn check_no_target(views: &[(&str, SimConfig)]) {
+    for (name, sim) in views {
+        assert_eq!(
+            view_target(sim).code,
+            0,
+            "{name}: a view off the bare chart gave a projection target"
+        );
+    }
+}
+
+/// The bare `(L_z, E)` and mass-simplex views.
+fn bare() -> Vec<(&'static str, SimConfig)> {
+    vec![
+        ("(L_z, E)", Preset::LzEnergy.sim()),
+        ("mass simplex", Preset::RotatingSimplex.sim()),
+    ]
+}
+
+/// **The criterion**, written before the first run: the bare `(L_z, E)` and mass-simplex views give their charts as
+/// the target; each tilted, and `(L_z, E)` with either axis linear, gives none (code 0), the View frame having no
+/// window in the bare chart for a view whose pixels are off its `(u, v)`.
+///
+/// **Control**, which must fail: the bare views, which do give a target.
+#[test]
+fn view_target_only_on_the_bare_chart() {
+    for (name, sim) in bare() {
+        assert_ne!(
+            view_target(&sim).code,
+            0,
+            "{name}: the bare view gave no target"
+        );
+    }
+    let lz = Preset::LzEnergy.sim();
+    let mut linear_e = lz.clone();
+    linear_e.chart.mapping = [Mapping::Warped, Mapping::Linear];
+    let mut linear_lz = lz.clone();
+    linear_lz.chart.mapping = [Mapping::Linear, Mapping::Warped];
+    check_no_target(&[
+        ("(L_z, E) tilted", tilted(&lz, 0)),
+        (
+            "mass simplex tilted",
+            tilted(&Preset::RotatingSimplex.sim(), 3),
+        ),
+        ("(L_z, E), E linear", linear_e),
+        ("(L_z, E), L_z linear", linear_lz),
+    ]);
+}
+
+negative_control!(
+    view_target_only_on_the_bare_chart,
+    "the bare views, which give their charts as the target",
+    expected = "a view off the bare chart gave a projection target",
+    check_no_target(&bare())
 );

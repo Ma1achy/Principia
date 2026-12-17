@@ -18,9 +18,10 @@ use serde_json::Value;
 /// The latent's length: `z₀`, `q₁`, `q₂` and `z_locked` are 8-vectors (chart_decoder_contract Part 2).
 pub const LATENT_LEN: usize = 8;
 
-/// The format this build writes and reads: the record's fields as they stand, the escape group (`sim.escape`) and the
-/// chart's definition and edge kinds (`slice.chart`) included.
-pub const FORMAT: &str = "principia-image-record-v2";
+/// The format this build writes and reads: the record's fields as they stand, the escape group (`sim.escape`), each
+/// curved chart's tilt and Burrau θ × L_z's `held_k` in the sim key, and the chart's definition and edge kinds
+/// (`slice.chart`) included. A `principia-image-record-v2` record has no `held_k`, and is refused by that name.
+pub const FORMAT: &str = "principia-image-record-v3";
 
 /// The format a record with no `build.format` is read as: its fields have no escape group or chart definition.
 pub const FIRST_FORMAT: &str = "principia-image-record-v1";

@@ -189,3 +189,39 @@ fn cli_capture_tier_steps_parse() {
         assert_eq!(Step::parse("tier_low"), Ok(Step::Tier(Tier::High)))
     });
 }
+
+/// The capture's `--chart` and `--links` become the key's edits, in order. Pass criteria, written before the run: a
+/// chart with a tilt and stick-breaking links parse to `SimField::Chart` then `SimField::Links` carrying them; text that
+/// is not a chart is refused. Control: the links' block read as the default's.
+#[test]
+fn cli_capture_chart_and_links_are_key_edits() {
+    use crate::capture::Args;
+    use engine::contract::set_field::SimField;
+    let chart = r#"{"id":{"shape_sphere":{"z_mass":[0.0,0.0],"z_mom":[0.0,0.0,0.0,0.0],"tilt":{"tau1":20.0,"tau2":0.0,"map":"sheet","x":6,"y":7,"pivot":[0.5,0.5]}}},"window":{"centre":[0.5,0.5],"half":[0.5,0.5]},"mapping":["warped","warped"],"lz_star":null}"#;
+    let links = r#"{"mass":{"id":"stick_breaking","params":{}},"alpha":{"id":"sigmoid_alpha","params":{}},"beta":{"id":"periodic_beta","params":{}},"momenta":{"id":"sigmoid_q","params":{"q_max":2.0}}}"#;
+    let parse = |chart: &str, links: &str| {
+        Args::parse(
+            &[
+                "--screen", "01_main", "--out", "x", "--chart", chart, "--links", links,
+            ]
+            .map(str::to_owned),
+        )
+        .map(|a| a.edits)
+    };
+    let edits = parse(chart, links).expect("both parse");
+    let [SimField::Chart(c), SimField::Links(l)] = edits.as_slice() else {
+        panic!("not a chart then links: {edits:?}")
+    };
+    assert_eq!(c.id.tilt().map(|t| (t.tau1, t.x, t.y)), Some((20.0, 6, 7)));
+    assert_eq!(l.mass.id, "stick_breaking");
+    assert!(
+        parse("{}", links).is_err(),
+        "an empty object is not a chart"
+    );
+    rejects("the links read as the default's", || {
+        assert_eq!(
+            l.mass.id,
+            engine::contract::sim_config::Links::defaults().mass.id
+        )
+    });
+}

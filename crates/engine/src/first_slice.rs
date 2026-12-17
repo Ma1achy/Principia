@@ -213,6 +213,7 @@ impl SliceChart for InvariantLE<f32> {
             z_mass: i.z_mass.map(f64::from),
             k_max: f64::from(i.k_max),
             gamma_k: f64::from(i.gamma_k),
+            tilt: None,
         }
     }
 }
@@ -225,6 +226,7 @@ impl SliceChart for MassSimplex<f32> {
         ChartId::MassSimplex {
             nu0: f64::from(self.nu0),
             eps_m: f64::from(self.eps_m),
+            tilt: None,
         }
     }
 }
@@ -238,6 +240,7 @@ impl SliceChart for kernel::chart::BurrauThetaK<f32> {
             theta_range: self.theta_range.map(f64::from),
             k_max: f64::from(self.k_max),
             gamma_k: f64::from(self.gamma_k),
+            tilt: None,
         }
     }
 }
@@ -251,6 +254,11 @@ impl SliceChart for kernel::chart::BurrauThetaLz<f32> {
             theta_range: self.theta_range.map(f64::from),
             k: f64::from(self.k),
             lz_fraction: f64::from(self.lz_fraction),
+            held_k: [
+                crate::path::curved::HELD_K_K_MAX,
+                crate::path::curved::HELD_K_GAMMA_K,
+            ],
+            tilt: None,
         }
     }
 }
@@ -263,6 +271,7 @@ impl SliceChart for kernel::chart::BurrauThetaDeltaM<f32> {
         ChartId::BurrauThetaDeltaM {
             theta_range: self.theta_range.map(f64::from),
             m_target: self.m_target.map(f64::from),
+            tilt: None,
         }
     }
 }

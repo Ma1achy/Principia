@@ -198,9 +198,10 @@ computed axes. Every chart is a registered map. Each piece lands with its contro
 - A Chart-builder chart that fails validity inside [0,1]²: its drawing, and its console warning only for warped
   axes (TASK-M8-47)
 - On the real engine: tilt and slice on every chart, the energy axes' mapping control, the navigation stop in the
-  edit path, and Save view as chart on curved views (TASK-M8-48)
+  edit path, and Save view as chart on curved views (TASK-M8-48). Built: each curved chart's own tilt and the shape
+  sphere in the sim key, decoded by the field, the Tilt section on curved charts and the mapping row
 - On the real engine: the Decoder window's Apply re-integrating, the Chart builder's read-only links, and the warp
-  previews (TASK-M8-52)
+  previews (TASK-M8-52). Built: Apply re-integrating, the field decoding the key's links
 - Past the square with the controls shown: pan and zoom past [0,1]², drawn with no gaps, every interaction working
   there, a repeat resolving to its canonical system, the ✕ and the round trip (TASK-M8-55). Built: the zoom row's box and slider no
   longer clamp, and the Overlays › Chart outline of the primary square (the anchor plane's [0,1]²); not built: the repeat
@@ -347,7 +348,8 @@ only integrates the starting systems the CPU hands it.
 - First kernel benchmarks: the march's bottleneck, N = 8 vs 16, and one quad thread-count constant (TASK-M4-19)
 - Compute fast-math on against off: the march's speed, and the differences measured and reported (TASK-M4-20)
 - Link parameters on the GPU: the uniform, bitwise today's at the defaults, and a parameter change that moves only
-  the masses it should (TASK-M4-21)
+  the masses it should (TASK-M4-21). Needed only once the decode runs on the GPU: today the field decodes on the CPU
+  with the key's links and parameters, and the GPU marches those starts
 - The kernel cross-backend check: the same IC set marched on NVIDIA Vulkan, Metal, lavapipe and CPU f32, labels
   and branch-sensitive results compared per backend pair (TASK-M4-28)
 - Written forms for `E_rel` and `|Δn̂|` that use no driver division or `√` in the decision (TASK-M4-29)

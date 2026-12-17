@@ -102,6 +102,7 @@ pub mod real {
                         let (side, canvas) = open_capture_following(
                             chart_backend()?,
                             args.preset,
+                            &args.edits,
                             args.stain.as_deref(),
                             args.horizon.as_deref(),
                         )?;
@@ -242,6 +243,7 @@ pub mod real {
     pub fn open_capture_following(
         backend: Arc<dyn FieldBackend>,
         preset: Option<engine::outcome_presets::Preset>,
+        edits: &[engine::contract::set_field::SimField],
         stain: Option<&str>,
         horizon: Option<&str>,
     ) -> Result<(RealSide, Arc<RealCanvas>), String> {
@@ -251,6 +253,9 @@ pub mod real {
                 engine::contract::store::write_sim(&mut sim, field);
             }
             render.stain_graph = engine::presets::outcome_t_end().map_err(|e| e.to_string())?;
+        }
+        for field in edits {
+            engine::contract::store::write_sim(&mut sim, field.clone());
         }
         if let Some(id) = stain {
             let id = engine::contract::stain::preset::library()
@@ -432,6 +437,9 @@ pub mod mock {
                 }
                 if args.quad.is_some() {
                     return Err("capture: the mock takes no --quad".to_owned());
+                }
+                if !args.edits.is_empty() {
+                    return Err("capture: the mock takes no --chart or --links".to_owned());
                 }
                 let canvas = canvas()?;
                 let (shot, compass) = capture::shoot_case(canvas, &args.screen, &args.steps);

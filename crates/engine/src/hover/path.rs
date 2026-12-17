@@ -267,14 +267,14 @@ fn place(chart: &Held, ic: &Ic<f64>) -> Point {
         // Charts over a frozen shape or the mass simplex have no off-slice distance; the trace refuses them before any
         // state is placed ([`super::trace`]), so these arms only keep the match total.
         Held::InvariantLe(c) => {
-            let p = project::<Defaults, f64, _>(c, &e, 0.0);
+            let p = project::<Defaults, f64, _>(&c.chart, &e, 0.0);
             Point {
                 at: p.placed.then_some(p.point),
                 ink: 1.0,
             }
         }
         Held::MassSimplex(c) => {
-            let p = project::<Defaults, f64, _>(c, &e, 0.0);
+            let p = project::<Defaults, f64, _>(&c.chart, &e, 0.0);
             Point {
                 at: p.placed.then_some(p.point),
                 ink: 1.0,
@@ -287,9 +287,10 @@ fn place(chart: &Held, ic: &Ic<f64>) -> Point {
                 ink: 1.0,
             }
         }
-        Held::BurrauThetaK(_) | Held::BurrauThetaLz(_) | Held::BurrauThetaDeltaM(_) => {
-            Point { at: None, ink: 1.0 }
-        }
+        Held::BurrauThetaK(_)
+        | Held::BurrauThetaLz(_)
+        | Held::BurrauThetaDeltaM(_)
+        | Held::ShapeSphere(_) => Point { at: None, ink: 1.0 },
     }
 }
 
