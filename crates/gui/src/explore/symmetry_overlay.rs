@@ -1,17 +1,30 @@
-//! The acute-angle Burrau charts' symmetry filter over the figure: the engine's mask
-//! ([`engine::chart_authoring::symmetry::view_mask`]) of the span shown, each blank cell painted in the window's clear
-//! colour, so each leg-swap pair (θ and π/2 − θ, the same triangle with its legs' bodies swapped) shows once. The field
-//! underneath is the engine's, unchanged: the filter is display only.
+//! The symmetry filter over the figure, on every chart that declares symmetries (the free-fall plane's mirror, the
+//! acute-angle Burrau charts' leg swap): the engine's mask ([`engine::chart_authoring::symmetry::view_mask`]) of the span
+//! shown, each blank cell painted in the window's clear colour, so each symmetry pair shows once. The field underneath
+//! is the engine's, unchanged: the filter is display only, and turning it off shows the whole chart with no new run.
 
 use std::cell::RefCell;
 
 use eframe::egui::{pos2, Painter, Rect};
-use engine::chart_authoring::symmetry::{view_mask, Mask, View};
+use engine::chart_authoring::symmetry::{
+    canonical_statement, declares, frame_of, has_partners, view_mask, Mask, View,
+};
 use engine::contract::sim_config::SimConfig;
 
-/// The menu entry's tooltip: the mask's legend under the leg swap.
-pub const LEGEND: &str =
-    "symmetry pairs shown once (leg swap): the greatest (row v, then column u) of each orbit kept";
+/// The menu's entry on a chart that declares symmetries.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Entry {
+    /// The chart shows pairs: the toggle is live, its tooltip the mask's statement of the canonical choice.
+    Live(String),
+    /// The chart's symmetries find no partner in it: the toggle is shown, not live, reading so.
+    NoDuplicates,
+}
+
+/// The toggle's text on a chart with no pair.
+pub const NO_DUPLICATES: &str = "no duplicates in this chart";
+
+/// Points a side of the coarse lattice over the key's whole window that decides whether the chart has pairs.
+pub const PROBE_CELLS: usize = 16;
 
 /// Cells along each side of the span the mask is built on: fine enough that the kept edge reads straight, coarse
 /// enough to build in a frame.
@@ -58,21 +71,69 @@ pub fn blank_rects(mask: &Mask, clip: Rect) -> Vec<Rect> {
     out
 }
 
-/// The last mask built and the key and span it was built for.
+/// A mask and the key and span it was built for.
+type Built = (SimConfig, [f64; 4], Option<Mask>);
+
+/// The last mask built and the key and span it was built for, and the last chart's entry.
 #[derive(Debug, Default)]
-pub struct Cache(RefCell<Option<(SimConfig, [f64; 4], Mask)>>);
+pub struct Cache {
+    mask: RefCell<Option<Built>>,
+    entry: RefCell<Option<(SimConfig, Option<Entry>)>>,
+}
 
 impl Cache {
-    /// The blank cells' rectangles of `sim`'s chart over `clip` showing `span`; none on a chart the filter has no frame
-    /// for. The mask is rebuilt only when the key or the span changes.
-    pub fn rects(&self, sim: &SimConfig, span: [f64; 4], clip: Rect) -> Vec<Rect> {
-        let mut slot = self.0.borrow_mut();
+    /// The mask of `sim`'s chart over `span`, rebuilt only when the key or the span changes; `None` on a chart the
+    /// filter has no frame for.
+    fn with_mask<T>(
+        &self,
+        sim: &SimConfig,
+        span: [f64; 4],
+        f: impl FnOnce(Option<&Mask>) -> T,
+    ) -> T {
+        let mut slot = self.mask.borrow_mut();
         let fresh = matches!(&*slot, Some((s, sp, _)) if *s == sim.keyed() && *sp == span);
         if !fresh {
-            *slot = view_mask(sim, view_of(sim, span, CELLS)).map(|m| (sim.keyed(), span, m));
+            *slot = Some((sim.keyed(), span, view_mask(sim, view_of(sim, span, CELLS))));
         }
-        slot.as_ref()
-            .map_or_else(Vec::new, |(_, _, mask)| blank_rects(mask, clip))
+        f(slot.as_ref().and_then(|(_, _, m)| m.as_ref()))
+    }
+
+    /// The blank cells' rectangles of `sim`'s chart over `clip` showing `span`; none on a chart the filter has no frame
+    /// for.
+    pub fn rects(&self, sim: &SimConfig, span: [f64; 4], clip: Rect) -> Vec<Rect> {
+        self.with_mask(sim, span, |m| {
+            m.map_or_else(Vec::new, |mask| blank_rects(mask, clip))
+        })
+    }
+
+    /// The legend's line for `sim`'s chart showing `span` with the filter `on`: the canonical choice, or none while off
+    /// or on a chart with no pair.
+    pub fn legend_line(&self, sim: &SimConfig, span: [f64; 4], on: bool) -> Option<String> {
+        let live = matches!(self.entry(sim), Some(Entry::Live(_)));
+        self.with_mask(sim, span, |m| {
+            engine::chart_authoring::symmetry::legend_line(m, on && live)
+        })
+    }
+
+    /// The menu's entry for `sim`'s chart: none on a chart that declares no symmetry; on one that does, live where a
+    /// point of a coarse lattice over the key's whole window has a partner, else "no duplicates in this chart". Rebuilt
+    /// only when the key changes.
+    pub fn entry(&self, sim: &SimConfig) -> Option<Entry> {
+        let mut slot = self.entry.borrow_mut();
+        if !matches!(&*slot, Some((s, _)) if *s == sim.keyed()) {
+            let entry = declares(sim).then(|| {
+                let view = view_of(sim, [0.0, 0.0, 1.0, 1.0], PROBE_CELLS);
+                match frame_of(sim) {
+                    Some((_, decl)) if has_partners(sim, view) == Some(true) => {
+                        let names: Vec<&str> = decl.0.iter().map(|g| g.name).collect();
+                        Entry::Live(canonical_statement(&names))
+                    }
+                    _ => Entry::NoDuplicates,
+                }
+            });
+            *slot = Some((sim.keyed(), entry));
+        }
+        slot.as_ref().and_then(|(_, e)| e.clone())
     }
 }
 
@@ -93,10 +154,10 @@ mod tests {
 
     // Pass criteria, written before the run.
     // - On each acute-angle Burrau preset over its whole square, the mask blanks exactly half the cells (the leg swap
-    //   pairs every cell with one other), and its legend is LEGEND.
+    //   pairs every cell with one other), and its legend names the leg swap.
     // - On θ × K and θ × δm the blank half is the left (u < ½, θ < π/4): the painted rectangles cover the figure's left
     //   half and nothing of its right; on θ × L_z the bottom half (v < ½).
-    // - On the free-fall plane the filter paints nothing.
+    // - On the Šuvakov plane, which declares nothing, the filter paints nothing.
     // - Control: the fold left in, each key's θ range ending at π/4, one leg ordering: no pairs, nothing blank.
     fn check(fold: bool) {
         let clip = Rect::from_min_max(pos2(0.0, 0.0), pos2(960.0, 960.0));
@@ -119,7 +180,11 @@ mod tests {
             }
             let mask = view_mask(&sim, view_of(&sim, whole, CELLS)).expect("a Burrau chart");
             assert_eq!(mask.blanked(), CELLS * CELLS / 2, "{preset:?}: not half");
-            assert_eq!(mask.legend(), LEGEND, "{preset:?}");
+            assert_eq!(
+                mask.legend(),
+                "symmetry pairs shown once (leg swap): the greatest (row v, then column u) of each orbit kept",
+                "{preset:?}"
+            );
             let rects = Cache::default().rects(&sim, whole, clip);
             let area: f32 = rects.iter().map(|r| r.area()).sum();
             assert!(
@@ -137,8 +202,8 @@ mod tests {
                 }
             }
         }
-        let free_fall = Preset::FreeFall.sim();
-        assert!(Cache::default().rects(&free_fall, whole, clip).is_empty());
+        let suvakov = Preset::SuvakovPlane.sim();
+        assert!(Cache::default().rects(&suvakov, whole, clip).is_empty());
     }
 
     // Pass criterion, written before the run: the δm strip under a held L_z = 0.3 paints nothing (the mirror in the leg

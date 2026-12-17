@@ -604,10 +604,7 @@ impl Mask {
         if self.blanked() == 0 {
             return "no duplicates in this chart".to_owned();
         }
-        format!(
-            "symmetry pairs shown once ({}): the greatest (row v, then column u) of each orbit kept",
-            self.declared.join(", ")
-        )
+        canonical_statement(&self.declared)
     }
 
     /// Fills each blank pixel's fields from its kept pixel's, through the symmetries between them.
@@ -625,13 +622,87 @@ impl Mask {
     }
 }
 
-/// The frame and the declaration of the chart `sim` names, where the filter has one: the acute-angle Burrau charts,
-/// their parameters narrowed to f32 and widened back as the field holds them, so the mask reads the decode the field
-/// computed. `None` on every other chart, on the δm strip under a held nonzero `L_z`, which has no twins, and on a tilted
-/// view.
-pub fn frame_of(
-    sim: &crate::contract::sim_config::SimConfig,
-) -> Option<(BurrauAcuteFrame, Declaration)> {
+/// The free-fall plane as the real field holds it: the chart's own coordinates are `(ξ, η)` (the field's chart has the
+/// identity window, the key's window being the view), and its domain is the whole plane wherever the decode gives a
+/// system, so a partner outside the key's window still counts.
+pub struct FreeFallFrame(pub ThirdBodyFrame);
+
+// The plan is unclear here; chose the whole plane as the free-fall chart's domain because the key's window moves with
+// every pan and a domain that moved would change which pixel of a pair is kept as the view pans.
+
+impl Frame for FreeFallFrame {
+    fn decode(&self, u: [f64; 2]) -> Option<Ic<f64>> {
+        self.0.decode(u)
+    }
+
+    fn locate(&self, state: &Ic<f64>, near: [f64; 2]) -> Vec<[f64; 2]> {
+        self.0.locate(state, near)
+    }
+
+    fn in_domain(&self, u: [f64; 2]) -> bool {
+        u.iter().all(|x| x.is_finite()) && self.0.decode(u).is_some()
+    }
+}
+
+/// The frame of a real chart the filter declares symmetries on.
+pub enum ChartFrame {
+    /// The free-fall plane.
+    FreeFall(FreeFallFrame),
+    /// An acute-angle Burrau chart.
+    BurrauAcute(BurrauAcuteFrame),
+}
+
+impl Frame for ChartFrame {
+    fn decode(&self, u: [f64; 2]) -> Option<Ic<f64>> {
+        match self {
+            ChartFrame::FreeFall(f) => f.decode(u),
+            ChartFrame::BurrauAcute(f) => f.decode(u),
+        }
+    }
+
+    fn locate(&self, state: &Ic<f64>, near: [f64; 2]) -> Vec<[f64; 2]> {
+        match self {
+            ChartFrame::FreeFall(f) => f.locate(state, near),
+            ChartFrame::BurrauAcute(f) => f.locate(state, near),
+        }
+    }
+
+    fn in_domain(&self, u: [f64; 2]) -> bool {
+        match self {
+            ChartFrame::FreeFall(f) => f.in_domain(u),
+            ChartFrame::BurrauAcute(f) => f.in_domain(u),
+        }
+    }
+}
+
+/// Whether the chart `sim` names declares symmetries for the filter: the free-fall plane and the acute-angle Burrau
+/// charts. A declaring chart may still have no pair to show once ([`frame_of`] `None`, or a mask that blanks nothing):
+/// its toggle then reads "no duplicates in this chart" rather than vanishing.
+pub fn declares(sim: &crate::contract::sim_config::SimConfig) -> bool {
+    use crate::contract::sim_config::ChartId;
+    matches!(
+        sim.chart.id,
+        ChartId::ThirdBody { .. }
+            | ChartId::BurrauThetaK { .. }
+            | ChartId::BurrauThetaLz { .. }
+            | ChartId::BurrauThetaDeltaM { .. }
+    )
+}
+
+/// Whether the filter opens on for `sim`'s chart: its preset's default ([`Preset::symmetry_filter`]), off on a chart
+/// that is no preset.
+///
+/// [`Preset::symmetry_filter`]: crate::outcome_presets::Preset::symmetry_filter
+pub fn opens_on(sim: &crate::contract::sim_config::SimConfig) -> bool {
+    crate::outcome_presets::Preset::of(sim)
+        .is_some_and(crate::outcome_presets::Preset::symmetry_filter)
+}
+
+/// The frame and the declaration of the chart `sim` names, where the filter has one, its parameters narrowed to f32 and
+/// widened back as the field holds them, so the mask reads the decode the field computed: the free-fall plane at the
+/// key's masses under the mirror, and the acute-angle Burrau charts under the leg swap. `None` on every other chart,
+/// on the free-fall plane and the δm strip under a held nonzero `L_z`, which have no twins, and on a tilted view.
+pub fn frame_of(sim: &crate::contract::sim_config::SimConfig) -> Option<(ChartFrame, Declaration)> {
     use crate::contract::sim_config::ChartId;
     // A tilt adds a hidden offset that grows away from the pivot, so a pixel and its mirrored twin get different offsets
     // (a held `L_z` or `K`, a momentum control) and are different systems. The frame below is the untilted chart's:
@@ -641,6 +712,27 @@ pub fn frame_of(
     }
     let f = |x: f64| f64::from(x as f32);
     let frame = match sim.chart.id {
+        // A held `L_z ≠ 0` starts every pixel as the rigid rotation at that `L_z`; the mirror reverses it, so no pixel
+        // has a twin on the chart. Don't build the rest frame here: it would blank half a field with no duplicates.
+        ChartId::ThirdBody { .. } if sim.chart.lz_star.is_some_and(|h| h != 0.0) => return None,
+        ChartId::ThirdBody { masses } => {
+            // Rescaled to unit total as the δm strip's masses are below.
+            let m = masses.map(f);
+            let total: f64 = m.iter().sum();
+            let chart = crate::field::chart::third_body(masses);
+            let chart = ThirdBody {
+                m: m.map(|x| x / total),
+                q: chart.q.map(f64::from),
+                centre: chart.centre.map(f64::from),
+                half: chart.half.map(f64::from),
+            };
+            // The mirror only, as Anosova's preset declares (design § 10.4): with the three swaps on this whole-plane
+            // domain the greatest-(v, u) rule keeps the region outside the lens and blanks all of region D, so the
+            // swaps wait for a frame whose domain is the lens.
+            let decl = Declaration(vec![MIRROR]);
+            let frame = ThirdBodyFrame { chart, lens: false };
+            return Some((ChartFrame::FreeFall(FreeFallFrame(frame)), decl));
+        }
         ChartId::BurrauThetaK {
             theta_range,
             k_max,
@@ -686,7 +778,7 @@ pub fn frame_of(
         }
         _ => return None,
     };
-    Some((frame, Declaration::burrau_acute()))
+    Some((ChartFrame::BurrauAcute(frame), Declaration::burrau_acute()))
 }
 
 /// The filter's mask of `view`, a rectangle of the chart's own `(u, v)`, on the chart `sim` names: the pixels the
@@ -694,11 +786,47 @@ pub fn frame_of(
 /// is the register's `ε_phys` in `ε`; two chart points within 1e-9 are one.
 pub fn view_mask(sim: &crate::contract::sim_config::SimConfig, view: View) -> Option<Mask> {
     let (frame, decl) = frame_of(sim)?;
-    let tol = Tolerances {
+    Some(Mask::build(&frame, &decl, view, &chart_tolerances()))
+}
+
+/// The tolerances of a real chart's filter: the partner check at the register's `ε_phys` in `ε`, two chart points
+/// within 1e-9 one point.
+fn chart_tolerances() -> Tolerances {
+    Tolerances {
         partner: ledger::constants::EPS_PHYS.number() * f64::EPSILON,
         distinct: 1e-9,
-    };
-    Some(Mask::build(&frame, &decl, view, &tol))
+    }
+}
+
+/// Whether some pixel centre of `view` on the chart `sim` names has a partner other than itself under a declared
+/// symmetry; `None` on a chart [`frame_of`] has no frame for. Don't read a mask's blank count for this: a view wholly
+/// on the kept side blanks nothing although every pixel there has a partner in the domain.
+pub fn has_partners(sim: &crate::contract::sim_config::SimConfig, view: View) -> Option<bool> {
+    let (frame, decl) = frame_of(sim)?;
+    let tol = chart_tolerances();
+    Some((0..view.width * view.height).any(|k| {
+        let u = view.centre(k);
+        decl.0.iter().any(|g| {
+            partners(&frame, g, u, &tol)
+                .iter()
+                .any(|p| !same(*p, u, &tol))
+        })
+    }))
+}
+
+/// The canonical choice under the symmetries `declared`, as the legend and the export's sidecar state it.
+pub fn canonical_statement(declared: &[&str]) -> String {
+    format!(
+        "symmetry pairs shown once ({}): the greatest (row v, then column u) of each orbit kept",
+        declared.join(", ")
+    )
+}
+
+/// The legend's statement of the filter: the mask's canonical choice while the filter is on, nothing while it is off
+/// (the whole chart is drawn).
+pub fn legend_line(mask: Option<&Mask>, on: bool) -> Option<String> {
+    mask.filter(|_| on)
+        .map(|m| canonical_statement(&m.declared))
 }
 
 /// The statistic's options: "mirror pairs counted once" is off by default.

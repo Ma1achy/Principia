@@ -1252,7 +1252,7 @@ pub fn write(shot: &Shot, out: &Path) -> Result<(), String> {
 
 /// The capture command's arguments, after `capture`: `--screen <screen> --steps <steps> --out <dir>`, and
 /// `--shaders <dir>`, and on the real engine `--quad <N>`, `--theme light|dark`, `--grid`, `--lines`, `--axes`,
-/// `--preset <id>`, `--leg-swap`, `--chart <json>` and `--links <json>`.
+/// `--preset <id>`, `--symmetry on|off`, `--chart <json>` and `--links <json>`.
 #[derive(Debug, PartialEq)]
 pub struct Args {
     /// The screen.
@@ -1269,8 +1269,9 @@ pub struct Args {
     pub grid: bool,
     /// The line system's state for the real engine's screenshot: the contour sets (`--lines`) and the axes (`--axes`).
     pub lines: (Option<String>, Option<String>),
-    /// The acute-angle Burrau charts' symmetry filter on (`--leg-swap on`): each leg-swap pair shown once.
-    pub leg_swap: bool,
+    /// The symmetry filter on or off (`--symmetry on|off`): each symmetry pair shown once; none takes the chart's
+    /// default.
+    pub symmetry: Option<bool>,
     /// The real engine's screenshot in the light theme (`--theme light`), for the screenshots; the app is dark.
     pub light: bool,
     /// The outcome preset the real engine's screenshot is taken on (`--preset <id>`), picked as the chart picker picks
@@ -1291,7 +1292,7 @@ impl Args {
     pub fn parse(args: &[String]) -> Result<Self, String> {
         let (mut screen, mut steps, mut out, mut shaders, mut quad, mut theme, mut grid) =
             (None, None, None, None, None, None, None);
-        let (mut lines, mut axes, mut preset, mut leg_swap) = (None, None, None, None);
+        let (mut lines, mut axes, mut preset, mut symmetry) = (None, None, None, None);
         let (mut chart, mut links) = (None, None);
         let (mut stain, mut horizon) = (None, None);
         let mut it = args.iter();
@@ -1307,7 +1308,7 @@ impl Args {
                 "--lines" => &mut lines,
                 "--axes" => &mut axes,
                 "--preset" => &mut preset,
-                "--leg-swap" => &mut leg_swap,
+                "--symmetry" => &mut symmetry,
                 "--chart" => &mut chart,
                 "--links" => &mut links,
                 "--stain" => &mut stain,
@@ -1345,11 +1346,12 @@ impl Args {
                 Some(t) => return Err(format!("capture: --horizon is a time T > 0, not `{t}`")),
                 None => None,
             },
-            leg_swap: match leg_swap.as_deref() {
-                None | Some("off") => false,
-                Some("on") => true,
+            symmetry: match symmetry.as_deref() {
+                None => None,
+                Some("off") => Some(false),
+                Some("on") => Some(true),
                 Some(other) => {
-                    return Err(format!("capture: --leg-swap is on or off, not `{other}`"))
+                    return Err(format!("capture: --symmetry is on or off, not `{other}`"))
                 }
             },
             preset: preset

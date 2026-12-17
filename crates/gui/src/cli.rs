@@ -122,7 +122,10 @@ pub mod real {
                             args.lines.0.as_deref(),
                             args.lines.1.as_deref(),
                         )?;
-                        lines.leg_swap = args.leg_swap;
+                        if let Some(on) = args.symmetry {
+                            lines.symmetry = on;
+                            lines.symmetry_chart = crate::explore::lines::Following::Held;
+                        }
                         lines
                     }),
                     check.as_ref(),

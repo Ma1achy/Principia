@@ -1,7 +1,7 @@
 # TASK-M8-120 — The symmetry filter: a display option after rendering, GUI and export
 
 - **Milestone:** M8
-- **Depends on:** TASK-M2-84, TASK-M8-103, TASK-M8-32, TASK-M8-108
+- **Depends on:** TASK-M2-84, TASK-M2-85
 - **Reviewers:** code, qa, physics, gui
 - **Pitfalls:** none
 - **Size:** ~400 lines
@@ -18,18 +18,19 @@ An optional toggle that draws as transparent every pixel whose starting state is
 
 ## Deliverables
 - `crates/engine/src/chart_authoring/symmetry.rs`: the per-chart declaration, extensible; the partner check through signed `C` and the chart's own axis inverses, never the contract's `C` or `Enc`; under a swap, body-indexed outcome fields permuted; the CPU mask, off the sim key.
-- The display pass's and the export writer's read of that mask.
-- `crates/gui/src/windows/chart_builder/`: the toggle, "no duplicates in this chart", and the export dialog's toggle.
-- The legend's and the sidecar's statement of the canonical choice.
-- Each paper-frame preset's default on.
+- The display pass's read of that mask: `gui::explore::symmetry_overlay`, drawn on every chart with a declaration (the free-fall plane, the acute Burrau charts).
+- Overlays ▾ › SYMMETRY: the toggle, and "no duplicates in this chart" where no pixel in view has a partner. Overlays ▾, not the Chart builder, because the builder applies latent planes only.
+- The canonical choice's statement (`symmetry::canonical_statement`), shown as the entry's tooltip, and `symmetry_overlay::Cache::legend_line` for the legend to draw. Nothing draws that line yet: the real-engine legend's work calls it.
+- Each paper-frame preset's default on (none of today's presets is one, so every preset opens off).
+- The export dialog's toggle, the export writer's read of the mask and the sidecar's line are TASK-M8-32's.
 
 ## Acceptance tests
 - `cargo test -p engine symmetry_filter_rest_reconstructs` — the owner's test: on a rest chart declaring the mirror only, one copy, filtered + its mirror reproduces the full chart bitwise, outcome fields equal, signed fields flipped; mutations: a signed field not flipped, the canonical side off by one row.
-- `cargo test -p engine symmetry_filter_statement` — the legend and sidecar state the choice; a paper-frame preset opens on, any other chart off; a target's score is one with the filter on or off; controls: the statement dropped, the default on for every chart.
-- `cargo test -p gui symmetry_filter_toggle` — the toggle in both places, its no-partners state, one click to the full disc with no new run; control: the toggle left live with no partners.
+- `cargo test -p engine symmetry_filter_statement` — the legend's line states the choice; a paper-frame preset opens on, any other chart off; controls: the statement dropped, the default on for every chart. A target's score with the filter on or off is not a separate test: the filter is display-only, and `symmetry_filter_display_only` (TASK-M2-84) checks that the key, the payload and a statistic are the same bit for bit.
+- `cargo test -p gui symmetry_filter_toggle` — the toggle in Overlays ▾, its no-partners state, one click to the full disc with no new run; control: the toggle left live with no partners.
 
 ## Notes
-- **Build order:** stage 5, time-axis charts and the symmetry filter. It depends on stage 4's task, TASK-M8-108, and merges only with its tests green.
+- **Build order:** stage 5, time-axis charts and the symmetry filter. It merges only with its tests green.
 - The optional later "skip computing duplicates" export setting, off by default and labelled, is not built here, and no task owes it yet.
 - The test names are this design's; the two the order asks for are the owner's.
 - The mirror-step proposal (design § 6.6) isn't applied: the filter reads the signed map and doesn't assume it.

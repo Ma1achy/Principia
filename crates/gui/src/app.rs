@@ -2366,7 +2366,21 @@ impl<S: EngineSide> App<S> {
         if let Some(fill) = actions.f3_fill {
             self.view.f3_fill = fill;
         }
+        self.lines.follow_chart(
+            &self.snapshot.sim,
+            engine::chart_authoring::symmetry::opens_on,
+        );
         for act in &actions.lines {
+            // Don't flip the filter on a chart with no pair: Enter on its greyed entry would leave it on, unseen,
+            // for the next chart.
+            if *act == explore::lines::Act::Symmetry
+                && !matches!(
+                    self.lines.symmetry_mask.entry(&self.snapshot.sim),
+                    Some(explore::symmetry_overlay::Entry::Live(_))
+                )
+            {
+                continue;
+            }
             self.lines.apply(act);
         }
         for act in &actions.points {
@@ -2492,9 +2506,9 @@ impl<S: EngineSide> App<S> {
                 },
             );
             // Under the lines: a blank cell is the figure's, and the lines over it still read.
-            if self.lines.leg_swap {
+            if self.lines.symmetry_painted(&self.snapshot.sim) {
                 explore::symmetry_overlay::paint(
-                    &self.lines.leg_swap_mask,
+                    &self.lines.symmetry_mask,
                     &painter,
                     &self.snapshot.sim,
                     clip,

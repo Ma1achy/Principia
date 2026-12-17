@@ -24,6 +24,7 @@ The Export & share window offers image export (size in multiples of the view, fo
 - `crates/gui/src/present.rs`.
 - If TASK-M2-52 confirms that the clamp arises: the sidecar records the "held at floor" pixels.
 - Tests: `png_pxpack_roundtrip`, `state_share_roundtrip`; screenshot cases `04_windows/export`, `01_main/present`, `01_main/present_sphere`, `01_main/present_esc`, `01_main/present_fit`.
+- The symmetry filter on export: the dialog's toggle (shown on a chart where `engine::chart_authoring::symmetry::frame_of` gives a frame and the overlay's entry is live, its default the GUI's), the export writer reading the same mask, and the sidecar's line `symmetry::canonical_statement` of the declared names. Test: `symmetry_filter_export` — the exported image's blanked pixels are the mask's, and the sidecar carries the line exactly when the filter is on; control: the filter on in the GUI and the export writer ignoring it fails.
 - Present mode's fill on the real engine: the figure given the window as F3 off gives it, in the mode View › F3 fills by sets: in Extend TASK-M8-05's extension per axis type, a forbidden pixel drawn as the canvas background (TASK-M2-34's render); in Fit TASK-M8-46's scaled square, the rest the canvas background.
 
 ## Acceptance tests
