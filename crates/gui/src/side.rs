@@ -28,6 +28,7 @@ use engine::quadtree::draw;
 use engine::quadtree::grid::{self, Grid};
 use engine::quadtree::motion::{self, Motion, MotionSettings};
 use engine::quadtree::planner::{self, JobId, QuadSource, Settings, StandIn};
+use engine::quadtree::resolve::{self, QuadResolve};
 use engine::quadtree::state::{Facts, QuadState};
 use engine::quadtree::{Quad, QuadAddress, ViewMap};
 
@@ -331,6 +332,85 @@ pub struct QuadOverlay {
     pub cache: CacheUse,
     /// The device the quads are keyed on: a quad another device computed is not drawn.
     pub device: Device,
+    /// The resolve of each quad of the grid whose copies are all held ([`engine::quadtree::resolve`]).
+    pub resolves: HashMap<QuadAddress, Arc<QuadResolve>>,
+    /// The threshold the resolves are against.
+    pub tau: f64,
+}
+
+/// The footprint resolves of the quads drawn, kept while the anchor, `N` and the copies drawn stand.
+#[derive(Default)]
+pub(crate) struct Resolves {
+    /// The anchor, `N` and the copies a footprint the resolves were made under.
+    under: Option<(SimConfig, usize, u32)>,
+    pub(crate) quads: HashMap<QuadAddress, Arc<QuadResolve>>,
+}
+
+impl Resolves {
+    /// Resolves each quad `draws` draws fresh whose `copies` planes are all its own entries in `cache`, not yet resolved
+    /// under this anchor, `N` and copy count. Don't resolve through [`draw::copy_body`]'s stand-in of copy 0 for a copy
+    /// still to come: `E + 1` identical copies read as a spread of 0, a quad resolved before it is computed.
+    pub(crate) fn update(
+        &mut self,
+        cache: &QuadCache,
+        anchor: &SimConfig,
+        draws: &[draw::Draw],
+        (n, copies): (usize, u32),
+        repeats: &engine::quadtree::repeat::Repeats,
+        source: &KeySource,
+    ) {
+        self.update_held(cache, anchor, draws, (n, copies), repeats, source, &|k| {
+            cache.contains(k)
+        });
+    }
+
+    /// [`Resolves::update`], a copy counted as held where `held` says so.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn update_held(
+        &mut self,
+        cache: &QuadCache,
+        anchor: &SimConfig,
+        draws: &[draw::Draw],
+        (n, copies): (usize, u32),
+        repeats: &engine::quadtree::repeat::Repeats,
+        source: &KeySource,
+        held: &dyn Fn(&QuadKey) -> bool,
+    ) {
+        let under = (anchor.clone(), n, copies);
+        if self.under.as_ref() != Some(&under) {
+            *self = Self {
+                under: Some(under),
+                quads: HashMap::new(),
+            };
+        }
+        let tau = anchor.quality.tau;
+        for d in draws.iter().filter(|d| !d.stale) {
+            if self.quads.contains_key(&d.from) {
+                continue;
+            }
+            let key =
+                |k: u32| QuadKey::of_copy(anchor, &Quad { address: d.from, n }, source.clone(), k);
+            if !(0..copies).all(|k| held(&key(k))) {
+                continue;
+            }
+            let bodies: Vec<_> = (0..copies)
+                .filter_map(|k| draw::copy_body(cache, repeats, d.from, n, &key, k))
+                .collect();
+            let stored: Vec<_> = bodies
+                .iter()
+                .filter_map(|b| match b.as_ref() {
+                    engine::field_service::Body::Stored(s) => Some(s),
+                    engine::field_service::Body::Outcomes { .. } => None,
+                })
+                .collect();
+            if stored.len() != copies as usize {
+                continue;
+            }
+            if let Ok(r) = resolve::quad(&stored, d.from.level, tau) {
+                self.quads.insert(d.from, Arc::new(r));
+            }
+        }
+    }
 }
 
 /// One quad of the grid on the overlay.
@@ -627,6 +707,8 @@ pub struct RealSide {
     /// The copies past 0 the source refused (a backend that marches centres alone), not asked for again while `failed`
     /// is kept. Their quads are drawn with copy 0 in their place, so they are no failure of the picture.
     refused_copies: HashSet<(QuadAddress, u32)>,
+    /// Each drawn quad's footprint resolve, once all its copies are held, for the unresolved overlay.
+    resolves: Resolves,
     /// The planner asks for `E` copies as told, past those the picture resolves: a control's.
     #[cfg(test)]
     unclamped_copies: bool,
@@ -707,6 +789,7 @@ impl RealSide {
             computed: HashSet::new(),
             failed: HashSet::new(),
             refused_copies: HashSet::new(),
+            resolves: Resolves::default(),
             #[cfg(test)]
             unclamped_copies: false,
             #[cfg(test)]
@@ -776,6 +859,7 @@ impl RealSide {
             computed: HashSet::new(),
             failed: HashSet::new(),
             refused_copies: HashSet::new(),
+            resolves: Resolves::default(),
             #[cfg(test)]
             unclamped_copies: false,
             #[cfg(test)]
@@ -971,16 +1055,21 @@ impl RealSide {
             },
             ..sim.clone()
         };
-        let kept = self.anchor.as_ref().filter(|a| {
+        // Kept across an edit of a field the march never reads (`tau`), which the anchor then takes: the resolves read
+        // it.
+        let kept = self.anchor.as_mut().filter(|a| {
             !reanchor
                 && SimConfig {
                     plane: a.plane.clone(),
-                    ..sim.clone()
-                } == **a
+                    ..sim.keyed()
+                } == a.keyed()
                 && ViewMap::between(&a.plane, &sim.plane).is_some()
         });
         match kept {
-            Some(anchor) => anchor.clone(),
+            Some(anchor) => {
+                anchor.quality = sim.quality.clone();
+                anchor.clone()
+            }
             None => {
                 self.anchor = Some(sim.clone());
                 self.anchors += 1;
@@ -1508,7 +1597,13 @@ impl RealSide {
         let (Some(w), Some(canvas)) = (&self.wanted, self.canvas.clone()) else {
             return;
         };
-        if !std::mem::take(&mut self.dirty) {
+        // A new `tau` re-resolves the quads drawn, though no quad changed.
+        let tau_moved = self
+            .resolves
+            .under
+            .as_ref()
+            .is_some_and(|(sim, _, _)| sim.quality != anchor.quality);
+        if !std::mem::take(&mut self.dirty) && !tau_moved {
             return;
         }
         for address in w.order.iter().rev() {
@@ -1534,6 +1629,8 @@ impl RealSide {
             }
         }
         let repeats = engine::quadtree::repeat::Repeats::of_sim(anchor);
+        self.resolves
+            .update(&self.cache, anchor, &draws, (n, copies), &repeats, source);
         let mut bodies = Vec::with_capacity(copies as usize);
         for k in 0..copies {
             let held: Vec<_> = cells
@@ -1872,6 +1969,12 @@ impl EngineSide for RealSide {
                 budget: self.cache.budget(),
             },
             device: self.real_source_device(),
+            resolves: self.resolves.quads.clone(),
+            tau: self
+                .resolves
+                .under
+                .as_ref()
+                .map_or(self.store.sim().quality.tau, |(sim, _, _)| sim.quality.tau),
         })
     }
 
@@ -2091,11 +2194,11 @@ impl EngineSide for RealSide {
         let held = self
             .pinned
             .as_ref()
-            .is_some_and(|(key, z, _)| *key == sim && z == ic);
+            .is_some_and(|(key, z, _)| *key == sim.keyed() && z == ic);
         if !held {
             self.ic_marches += 1;
             let trace = engine::hover::trace_ic(&sim, *ic, &|| false).ok()?;
-            self.pinned = Some((sim.clone(), *ic, trace));
+            self.pinned = Some((sim.keyed(), *ic, trace));
         }
         let (_, _, trace) = self.pinned.as_ref()?;
         Some(engine::hover::sample::of(

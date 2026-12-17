@@ -394,7 +394,7 @@ mod mock_engine_contract {
                 horizon: Horizon::at(0.0),
                 collision: Collision::default(),
                 escape: Default::default(),
-                quality: Quality {},
+                quality: Quality::default(),
             },
             RenderState {
                 stain_graph: StainGraph::new(),

@@ -4734,3 +4734,32 @@ validation::negative_control!(
     expected = "copy 0 is not drawn through its image",
     check_copy_bodies(false)
 );
+
+/// Whether a quad keyed under one `tau` is found under another, keys built by `key`.
+fn check_tau_keeps_the_key(key: &dyn Fn(&SimConfig, &Quad) -> QuadKey) {
+    let quad = Quad::root(4);
+    let mut tight = sim(2.0);
+    tight.quality.tau = 0.001;
+    let mut loose = sim(2.0);
+    loose.quality.tau = 0.1;
+    assert_eq!(
+        key(&tight, &quad),
+        key(&loose, &quad),
+        "a tau change re-keys the quad"
+    );
+}
+
+#[test]
+fn a_tau_change_keeps_the_quads_key() {
+    check_tau_keeps_the_key(&|anchor, quad| QuadKey::from(anchor, quad, Source::cpu()));
+}
+
+validation::negative_control!(
+    a_tau_change_keeps_the_quads_key,
+    "a key that keeps the anchor's quality",
+    expected = "a tau change re-keys the quad",
+    check_tau_keeps_the_key(&|anchor, quad| QuadKey {
+        sim: anchor.clone(),
+        ..QuadKey::from(anchor, quad, Source::cpu())
+    })
+);

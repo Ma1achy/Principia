@@ -67,7 +67,7 @@ fn state() -> (SimConfig, RenderState) {
             horizon: Horizon::at(50.0),
             collision: Collision::default(),
             escape: Default::default(),
-            quality: Quality {},
+            quality: Quality::default(),
         },
         RenderState {
             stain_graph: StainGraph::new(),
@@ -266,7 +266,7 @@ mod per_link {
                 kernel_variant: KernelVariant::Physics,
                 horizon: Horizon::at(50.0),
                 collision: Collision::default(),
-                quality: Quality {},
+                quality: Quality::default(),
                 escape: Default::default(),
             },
             RenderState {

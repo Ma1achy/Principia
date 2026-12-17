@@ -167,6 +167,7 @@ mod tests {
     mod tilt_targets;
     mod time_mode;
     mod two_tilt_maps;
+    mod unresolved_overlay;
     mod web_real_field;
     mod your_shaders;
     mod your_stains;

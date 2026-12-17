@@ -444,7 +444,7 @@ fn skeleton() -> (SimConfig, RenderState) {
             horizon: Horizon::at(0.0),
             collision: Collision::default(),
             escape: Default::default(),
-            quality: Quality {},
+            quality: Quality::default(),
         },
         RenderState {
             stain_graph: StainGraph::new(),
@@ -542,11 +542,11 @@ fn cases() -> Vec<(String, &'static str)> {
         ),
         (
             to(&sim),
-            r#"{"chart":{"id":"latent","lz_star":null,"mapping":["warped","warped"],"window":{"centre":[0.5,0.5],"half":[0.5,0.5]}},"collision":{},"escape":{"params":{},"rule":"fewbody","stop_on_escape":false},"horizon":{"delta_sync":0.125,"t":0},"integrator":{"regularisation":"heggie","stepper":"rk4"},"kernel_variant":"physics","links":{"alpha":{"id":"sigmoid_alpha","params":{}},"beta":{"id":"periodic_beta","params":{}},"mass":{"id":"softmax_tanh","params":{"mu_max":5}},"momenta":{"id":"sigmoid_q","params":{"q_max":2}}},"lock":{"locked":false,"z_locked":[0,0,0,0,0,0,0,0]},"plane":{"q1":[0,0,0,0,0,0,0,0],"q2":[0,0,0,0,0,0,0,0],"z0":[0,0,0,0,0,0,0,0]},"quality":{},"slice":{"frame":{"normal":5,"tau1":0,"tau2":0,"tilt_map":"sheet","tilt_x":5,"tilt_y":5}}}"#,
+            r#"{"chart":{"id":"latent","lz_star":null,"mapping":["warped","warped"],"window":{"centre":[0.5,0.5],"half":[0.5,0.5]}},"collision":{},"escape":{"params":{},"rule":"fewbody","stop_on_escape":false},"horizon":{"delta_sync":0.125,"t":0},"integrator":{"regularisation":"heggie","stepper":"rk4"},"kernel_variant":"physics","links":{"alpha":{"id":"sigmoid_alpha","params":{}},"beta":{"id":"periodic_beta","params":{}},"mass":{"id":"softmax_tanh","params":{"mu_max":5}},"momenta":{"id":"sigmoid_q","params":{"q_max":2}}},"lock":{"locked":false,"z_locked":[0,0,0,0,0,0,0,0]},"plane":{"q1":[0,0,0,0,0,0,0,0],"q2":[0,0,0,0,0,0,0,0],"z0":[0,0,0,0,0,0,0,0]},"quality":{"tau":0.01},"slice":{"frame":{"normal":5,"tau1":0,"tau2":0,"tilt_map":"sheet","tilt_x":5,"tilt_y":5}}}"#,
         ),
         (
             to(&render),
-            r#"{"debug_view":false,"hover":{"at":null},"overlays":{"burrau_lattice":false,"cache_state":false,"cancelled_quads":false,"chart_outline":true,"clamped_saturated":false,"class_edges":false,"depth_colouring":false,"energy_drift":false,"forbidden_region":false,"grid":false,"nan_invalid_pixels":false,"priority_heatmap":false,"quad_labels":false,"quad_lines":false,"queue_ranks":false,"refine_flagged":false,"split_merge_activity":false,"substep_cap_hits":false,"substep_density":false,"t_end_contours":false,"texel_grid":false},"palette":{},"playhead":{"t":0},"stain_graph":{"nodes":[{"id":0,"kind":"out","occupant":"none","params":{}}],"wires":[]}}"#,
+            r#"{"debug_view":false,"hover":{"at":null},"overlays":{"burrau_lattice":false,"cache_state":false,"cancelled_quads":false,"chart_outline":true,"clamped_saturated":false,"class_edges":false,"depth_colouring":false,"energy_drift":false,"forbidden_region":false,"grid":false,"nan_invalid_pixels":false,"priority_heatmap":false,"quad_labels":false,"quad_lines":false,"queue_ranks":false,"split_merge_activity":false,"substep_cap_hits":false,"substep_density":false,"t_end_contours":false,"texel_grid":false,"unresolved":false},"palette":{},"playhead":{"t":0},"stain_graph":{"nodes":[{"id":0,"kind":"out","occupant":"none","params":{}}],"wires":[]}}"#,
         ),
     ]
 }
@@ -745,8 +745,8 @@ validation::negative_control!(
     "a text in another key order must fail the round trip",
     expected = "the text does not round-trip",
     check_round_trip(
-        r#"{"slice":{"frame":{"normal":5,"tau1":0,"tau2":0,"tilt_map":"sheet","tilt_x":5,"tilt_y":5}},"chart":{"id":"latent","lz_star":null,"mapping":["warped","warped"],"window":{"centre":[0.5,0.5],"half":[0.5,0.5]}},"collision":{},"escape":{"params":{},"rule":"fewbody","stop_on_escape":false},"horizon":{"delta_sync":0.125,"t":0},"integrator":{"regularisation":"heggie","stepper":"rk4"},"kernel_variant":"physics","links":{"alpha":{"id":"sigmoid_alpha","params":{}},"beta":{"id":"periodic_beta","params":{}},"mass":{"id":"softmax_tanh","params":{"mu_max":5}},"momenta":{"id":"sigmoid_q","params":{"q_max":2}}},"lock":{"locked":false,"z_locked":[0,0,0,0,0,0,0,0]},"plane":{"q1":[0,0,0,0,0,0,0,0],"q2":[0,0,0,0,0,0,0,0],"z0":[0,0,0,0,0,0,0,0]},"quality":{}}"#,
-        r#"{"debug_view":false,"hover":{"at":null},"overlays":{"burrau_lattice":false,"cache_state":false,"cancelled_quads":false,"chart_outline":true,"clamped_saturated":false,"class_edges":false,"depth_colouring":false,"energy_drift":false,"forbidden_region":false,"grid":false,"nan_invalid_pixels":false,"priority_heatmap":false,"quad_labels":false,"quad_lines":false,"queue_ranks":false,"refine_flagged":false,"split_merge_activity":false,"substep_cap_hits":false,"substep_density":false,"t_end_contours":false,"texel_grid":false},"palette":{},"playhead":{"t":0},"stain_graph":{"nodes":[{"id":0,"kind":"out","occupant":"none","params":{}}],"wires":[]}}"#
+        r#"{"slice":{"frame":{"normal":5,"tau1":0,"tau2":0,"tilt_map":"sheet","tilt_x":5,"tilt_y":5}},"chart":{"id":"latent","lz_star":null,"mapping":["warped","warped"],"window":{"centre":[0.5,0.5],"half":[0.5,0.5]}},"collision":{},"escape":{"params":{},"rule":"fewbody","stop_on_escape":false},"horizon":{"delta_sync":0.125,"t":0},"integrator":{"regularisation":"heggie","stepper":"rk4"},"kernel_variant":"physics","links":{"alpha":{"id":"sigmoid_alpha","params":{}},"beta":{"id":"periodic_beta","params":{}},"mass":{"id":"softmax_tanh","params":{"mu_max":5}},"momenta":{"id":"sigmoid_q","params":{"q_max":2}}},"lock":{"locked":false,"z_locked":[0,0,0,0,0,0,0,0]},"plane":{"q1":[0,0,0,0,0,0,0,0],"q2":[0,0,0,0,0,0,0,0],"z0":[0,0,0,0,0,0,0,0]},"quality":{"tau":0.01}}"#,
+        r#"{"debug_view":false,"hover":{"at":null},"overlays":{"burrau_lattice":false,"cache_state":false,"cancelled_quads":false,"chart_outline":true,"clamped_saturated":false,"class_edges":false,"depth_colouring":false,"energy_drift":false,"forbidden_region":false,"grid":false,"nan_invalid_pixels":false,"priority_heatmap":false,"quad_labels":false,"quad_lines":false,"queue_ranks":false,"split_merge_activity":false,"substep_cap_hits":false,"substep_density":false,"t_end_contours":false,"texel_grid":false,"unresolved":false},"palette":{},"playhead":{"t":0},"stain_graph":{"nodes":[{"id":0,"kind":"out","occupant":"none","params":{}}],"wires":[]}}"#
     )
 );
 
@@ -794,7 +794,7 @@ mod canonical_spec_vectors {
             horizon: Horizon::at(0.0),
             collision: Collision::default(),
             escape: Default::default(),
-            quality: Quality {},
+            quality: Quality::default(),
         }
     }
 
@@ -818,14 +818,14 @@ mod canonical_spec_vectors {
     const SIM_TEXT: &str =
     "{\"chart\":{\"id\":\"latent\",\"lz_star\":null,\"mapping\":[\"warped\",\"warped\"],\"window\":{\"centre\":[0.5,0.5],\"half\":[0.5,0.5]}},\"collision\":{},\"escape\":{\"params\":{},\"rule\":\"fewbody\",\"stop_on_escape\":false},\"horizon\":{\"delta_sync\":0.125,\"t\":0},\"integrator\":{\"regularisation\":\"heggie\",\"stepper\":\"rk4\"},\"kernel_variant\":\"physics\",\"links\":{\"alpha\":{\"id\":\"sigmoid_alpha\",\"params\":{}},\"beta\":{\"id\":\"periodic_beta\",\"params\":{}},\"mass\":{\"id\":\"softmax_tanh\",\"params\":{\"mu_max\":5}},\"momenta\":{\"id\":\"sigmoid_q\",\"params\":{\"q_max\":2}}},\
 \"lock\":{\"locked\":false,\"z_locked\":[0,0,0,0,0,0,0,0]},\
-\"plane\":{\"q1\":[0,0,0,0,0,0,0,0],\"q2\":[0,0,0,0,0,0,0,0],\"z0\":[0,0,0,0,0,0,0,0]},\"quality\":{},\"slice\":{\"frame\":{\"normal\":5,\"tau1\":0,\"tau2\":0,\"tilt_map\":\"sheet\",\"tilt_x\":5,\"tilt_y\":5}}}";
+\"plane\":{\"q1\":[0,0,0,0,0,0,0,0],\"q2\":[0,0,0,0,0,0,0,0],\"z0\":[0,0,0,0,0,0,0,0]},\"quality\":{\"tau\":0.01},\"slice\":{\"frame\":{\"normal\":5,\"tau1\":0,\"tau2\":0,\"tilt_map\":\"sheet\",\"tilt_x\":5,\"tilt_y\":5}}}";
     const RENDER_TEXT: &str = "{\"debug_view\":false,\"hover\":{\"at\":null},\
 \"overlays\":{\"burrau_lattice\":false,\"cache_state\":false,\"cancelled_quads\":false,\"chart_outline\":true,\"clamped_saturated\":false,\
 \"class_edges\":false,\"depth_colouring\":false,\"energy_drift\":false,\"forbidden_region\":false,\"grid\":false,\
 \"nan_invalid_pixels\":false,\"priority_heatmap\":false,\"quad_labels\":false,\"quad_lines\":false,\
-\"queue_ranks\":false,\"refine_flagged\":false,\
+\"queue_ranks\":false,\
 \"split_merge_activity\":false,\"substep_cap_hits\":false,\"substep_density\":false,\"t_end_contours\":false,\
-\"texel_grid\":false},\
+\"texel_grid\":false,\"unresolved\":false},\
 \"palette\":{},\"playhead\":{\"t\":0},\
 \"stain_graph\":{\"nodes\":[{\"id\":0,\"kind\":\"out\",\"occupant\":\"none\",\"params\":{}}],\"wires\":[]}}";
 

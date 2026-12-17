@@ -11,7 +11,8 @@ use std::collections::BTreeMap;
 
 use kernel::generated::links::{LinkParams, Selection};
 use ledger::constants::{
-    DELTA_SYNC, MU_MAX, Q_MAX, SLICE_AXIS_Z_Q3, WINDOW_SQUARE_CENTRE, WINDOW_SQUARE_HALF,
+    DELTA_SYNC, MU_MAX, Q_MAX, REFINE_TAU, SLICE_AXIS_Z_Q3, WINDOW_SQUARE_CENTRE,
+    WINDOW_SQUARE_HALF,
 };
 use ledger::links::{self as registry, Slot};
 use serde::{Deserialize, Serialize};
@@ -41,9 +42,21 @@ pub struct SimConfig {
     pub collision: Collision,
     /// The escape rule and whether the first escape label stops the march.
     pub escape: Escape,
-    /// The quality settings (§6). Not every quality field is sim-key: `render_scale`, `lock_to_native`,
+    /// The quality settings (§6). Not every quality field is sim-key: `tau`, `render_scale`, `lock_to_native`,
     /// `MAX_REL_DEPTH` and `checkerboard_mode` invalidate nothing.
     pub quality: Quality,
+}
+
+impl SimConfig {
+    /// What a march is keyed on: this config with the fields the march never reads reset (`quality.tau`, which the
+    /// footprint resolve reads after it). Every cache of a march compares and keys through this, never through the
+    /// whole config: a `tau` edit would march again (gui_state_contract §6, not every quality field is on the sim key).
+    pub fn keyed(&self) -> SimConfig {
+        SimConfig {
+            quality: Quality::default(),
+            ..self.clone()
+        }
+    }
 }
 
 /// Chart id and params (gui_state_contract §2). The view's window on a nonlinear chart's own parameters is chart
@@ -705,7 +718,19 @@ pub struct Collision {}
 /// Quality settings (gui_state_contract §2, §6).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Quality {}
+pub struct Quality {
+    /// The split threshold `tau` on a footprint's `ensemble_spread` (refinement policy § 1). The footprint resolve
+    /// reads it and the march never does, so [`SimConfig::keyed`] resets it: a new `tau` marches nothing.
+    pub tau: f64,
+}
+
+impl Default for Quality {
+    fn default() -> Self {
+        Self {
+            tau: REFINE_TAU.number(),
+        }
+    }
+}
 
 /// The escape rules by their fixed ids, `kernel::detect::escape_rule`'s types: Fewbody's is the default, as the
 /// kernel's `DefaultRule` is. The ids are written out in [`EscapeRule::id`], never taken from the variants' `Debug`

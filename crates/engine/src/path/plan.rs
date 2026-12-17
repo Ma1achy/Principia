@@ -59,10 +59,10 @@ pub fn named(a: &View, b: &View) -> Named {
     if !(one_map && free && a.tilt == b.tilt && a.pivot == b.pivot) {
         return Named::BlockLine;
     }
-    let mut rest = b.sim.clone();
+    let mut rest = b.sim.keyed();
     rest.plane = a.sim.plane.clone();
     rest.chart.window = a.sim.chart.window;
-    if a.sim != rest {
+    if a.sim.keyed() != rest {
         return Named::BlockLine;
     }
     match a.window() {

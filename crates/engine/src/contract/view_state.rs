@@ -19,8 +19,10 @@ use crate::chart_record::{ChartRecord, RecordText};
 use crate::contract::canonical;
 use crate::contract::sim_config::SimConfig;
 
-/// The format a record written by this build names: `sim` holds the escape group, `chart` the chart's definition.
-pub const SCHEMA_ID: &str = "principia-view-state-v2";
+/// The format a record written by this build names: `sim` holds the escape group and the quality group's split
+/// threshold `tau`, `chart` the chart's definition. A `principia-view-state-v2` record has no `tau`, and is refused by
+/// that name: don't give `tau` a serde default to read it, since `sim_config.rs` defaults no field.
+pub const SCHEMA_ID: &str = "principia-view-state-v3";
 
 /// The format of a record with no `schema` member: a bare `SimConfig`, which has no escape group or chart definition.
 pub const FIRST_SCHEMA: &str = "principia-view-state-v1";

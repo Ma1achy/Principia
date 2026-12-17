@@ -1,7 +1,8 @@
 //! The quad cache: computed quads kept by `(sim key, quad address, N, source)`, so a quad already computed is drawn at once
 //! and an earlier key (an undone edit, a resolution switched back) shows its quad without a pass.
 //!
-//! **The key** is the anchor's sim key with its window reset, the quad's address and the texel resolution. The window is
+//! **The key** is the anchor's sim key with its window and `tau` reset, the quad's address and the texel resolution.
+//! `tau` is read by the footprint resolve after the march, never by it. The window is
 //! the address's own rectangle ([`Quad::sim`] sets it) and an anchor carries whichever one its view had, so it is
 //! reset: two anchors that differ only there compute the same quad and share its entry. The free-fall plane's window
 //! is its `(ξ, η)` rectangle ([`super::holds_window`]), what the quad is a cell of, so there it stays in the key. Every
@@ -82,7 +83,7 @@ impl QuadKey {
     /// copy `k` at the mirror of the canonical's Halton point, so past copy 0 it is its own quad: don't share it, or the
     /// image's copies are another set of points than every other footprint's.
     pub fn of_copy(anchor: &SimConfig, quad: &Quad, source: Source, copy: u32) -> Self {
-        let mut sim = anchor.clone();
+        let mut sim = anchor.keyed();
         if !super::holds_window(&anchor.chart.id) {
             sim.chart.window = Window::SQUARE;
         }

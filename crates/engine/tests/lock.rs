@@ -91,7 +91,7 @@ fn sim(plane: Plane) -> SimConfig {
         horizon: Horizon::at(100.0),
         collision: Collision::default(),
         escape: Default::default(),
-        quality: Quality {},
+        quality: Quality::default(),
     }
 }
 
@@ -1815,7 +1815,7 @@ mod lock_checks {
             horizon: Horizon::at(100.0),
             collision: Collision::default(),
             escape: Default::default(),
-            quality: Quality {},
+            quality: Quality::default(),
         }
     }
 

@@ -265,10 +265,10 @@ pub(super) fn check_ends(a: &View, b: &View, plane_only: bool) -> Result<(), Pat
     if a.tilt != b.tilt || a.pivot != b.pivot {
         return Err(PathError::Refused("ends with different tilts of their own"));
     }
-    let mut sb = b.sim.clone();
+    let mut sb = b.sim.keyed();
     sb.plane = a.sim.plane.clone();
     sb.chart.window = a.sim.chart.window;
-    if a.sim != sb {
+    if a.sim.keyed() != sb {
         return Err(PathError::Refused(
             "ends differing in more than the window: a chart change is the blend's",
         ));

@@ -77,7 +77,7 @@ fn affine(plane: &Plane) -> PathView {
         horizon: Horizon::at(1.0),
         collision: Collision::default(),
         escape: Default::default(),
-        quality: Quality {},
+        quality: Quality::default(),
     })
 }
 
