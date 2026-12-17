@@ -175,6 +175,31 @@ fn cli_capture_quad_is_one_of_the_offered_resolutions() {
     });
 }
 
+/// The capture's `--plane` names a chart preset and `--masses` three positive whole numbers. Pass criteria, written
+/// before the run: `config_stability` parses to its preset and `3:4:5` to `[3, 4, 5]`; an unknown preset, a zero mass,
+/// two masses and a stray word among four parts are refused. Control: `3:x:4:5` read as `3:4:5`.
+#[test]
+fn cli_capture_plane_and_masses_parse() {
+    use crate::capture::Args;
+    use engine::chart_presets::ChartPreset;
+    let parse = |flag: &str, value: &str| {
+        Args::parse(&["--screen", "01_main", "--out", "x", flag, value].map(str::to_owned))
+    };
+    assert_eq!(
+        parse("--plane", "config_stability").map(|a| a.plane),
+        Ok(Some(ChartPreset::ConfigStability))
+    );
+    assert!(parse("--plane", "sea").is_err(), "no preset is called sea");
+    let masses = |m: &str| parse("--masses", m).map(|a| a.masses);
+    assert_eq!(masses("3:4:5"), Ok(Some([3, 4, 5])));
+    for bad in ["0:4:5", "3:4", "3:x:4:5"] {
+        assert!(masses(bad).is_err(), "`{bad}` is not three masses");
+    }
+    rejects("3:x:4:5 read as 3:4:5", || {
+        assert_eq!(masses("3:x:4:5"), Ok(Some([3, 4, 5])))
+    });
+}
+
 /// The tier steps are on the capture's closed list. Pass criteria, written before the run: `tier_low` and `tier_high`
 /// parse to their tiers. Control: `tier_low` read as High.
 #[test]

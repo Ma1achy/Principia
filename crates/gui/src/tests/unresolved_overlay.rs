@@ -22,7 +22,6 @@ use engine::contract::render_state::Overlays;
 use engine::contract::set_field::{Edit, SetField, SimField};
 use engine::field_service::Body;
 use engine::quadtree::cache::{QuadCache, QuadKey, Source as KeySource};
-use engine::quadtree::draw::Draw;
 use engine::quadtree::repeat::Repeats;
 use engine::quadtree::resolve::{of_reads, CopyIn, QuadResolve};
 use engine::quadtree::state::QuadState;
@@ -91,6 +90,7 @@ fn overlay(resolves: HashMap<QuadAddress, Arc<QuadResolve>>) -> QuadOverlay {
             state: QuadStatus::Computed,
             quad_state: QuadState::Held,
             stale_from: None,
+            leaf: None,
         }],
         level: 0,
         n: N,
@@ -366,19 +366,14 @@ fn resolves_of(second: bool, held: Option<&dyn Fn(&QuadKey) -> bool>) -> bool {
     if second {
         cache.insert(key(1), body());
     }
-    let draws = [Draw {
-        cell: address(),
-        from: address(),
-        uv: [0.0, 0.0, 1.0, 1.0],
-        stale: false,
-    }];
     let repeats = Repeats::of_sim(&anchor);
     let mut resolves = Resolves::default();
     let contains = |k: &QuadKey| cache.contains(k);
-    resolves.update_held(
+    resolves.under(&anchor, N, 2);
+    resolves.resolve(
         &cache,
         &anchor,
-        &draws,
+        address(),
         (N, 2),
         &repeats,
         &source,

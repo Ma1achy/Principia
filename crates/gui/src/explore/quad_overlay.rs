@@ -3,8 +3,9 @@
 //! the view mapping the canvas places the picture with ([`crate::real::quadtree`]), so the lines are on the texels' edges
 //! whatever the pan and zoom:
 //!
-//! - **quad lines** ([`bounds`]): each quad's border, coloured by where the quad is. A quad whose job runs is the
-//!   Computing colour, so "in flight" is this toggle's, not one of its own;
+//! - **quad lines** ([`bounds`]): each leaf of the adaptive tree's border, coloured by where its quad is and labelled with
+//!   its depth below the view's cover and its decision ([`engine::quadtree::adaptive::Decision`]). A quad whose job
+//!   runs is the Computing colour, so "in flight" is this toggle's, not one of its own;
 //! - **texel grid** ([`texel_grid`]): the lines between texels, where a texel is at least [`MIN_GRID_PIXELS`] wide;
 //! - **quad labels** ([`labels`]): each quad's level and address;
 //! - **queue ranks** ([`ranks`]): a mark at the centre of each quad still to compute, labelled with its rank;
@@ -239,22 +240,30 @@ pub fn cache_label(quad: &OverlayQuad) -> String {
     label
 }
 
-/// Quad lines: each quad's border, coloured by its state (Computing is the quad in flight), unlabelled.
+/// A leaf of the adaptive tree as quad lines label it: its depth below the view's cover and why it stopped.
+pub fn leaf_label(quad: &OverlayQuad) -> Option<String> {
+    quad.leaf
+        .map(|l| format!("+{} {}", l.depth, l.decision.name()))
+}
+
+/// Quad lines: each leaf's border, coloured by its quad's state (Computing is the quad in flight), labelled once with
+/// its depth and decision ([`leaf_label`]); a cell that is no leaf of a tree unlabelled.
 pub fn bounds(frame: &Frame, overlay: &QuadOverlay) -> Vec<Request> {
     let mut out = Vec::new();
     for quad in &overlay.quads {
         let Some(rect) = frame.on_screen(quad.rect) else {
             continue;
         };
-        let Some(mut style) = frame.labelled(border(quad.state), 1.0) else {
+        let Some(mut style) = frame.labelled(border(quad.state), perimeter(rect)) else {
             return Vec::new();
         };
-        style.label.show = false;
+        let text = leaf_label(quad);
+        style.label.show = text.is_some();
         out.push(Request {
             line: loop_of(rect),
             style,
-            label: None,
-            text: None,
+            label: text.as_ref().map(|_| 0.0),
+            text,
         });
     }
     out

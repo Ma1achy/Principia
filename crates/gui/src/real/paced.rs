@@ -23,17 +23,43 @@ pub const FIRST_SHARE: usize = 16;
 /// The largest factor a share grows by in a frame: a quick poll may be a lucky one.
 const GROWTH: usize = 2;
 
+/// What a frame spends on the page's own work: the Run window's frame budget less this is the field's.
+pub const PAGE_TIME: Duration = Duration::from_micros(6_700);
+
 /// The share after one that marched `share` samples in `took`: scaled to spend [`FRAME_BUDGET`], at most [`GROWTH`]
 /// times larger, at least one.
 pub fn next_share(share: usize, took: Duration) -> usize {
-    let scaled = share as f64 * FRAME_BUDGET.as_secs_f64() / took.as_secs_f64().max(1e-9);
+    next_share_within(share, took, FRAME_BUDGET)
+}
+
+/// [`next_share`] scaled to spend `budget`.
+pub fn next_share_within(share: usize, took: Duration, budget: Duration) -> usize {
+    let scaled = share as f64 * budget.as_secs_f64() / took.as_secs_f64().max(1e-9);
     (scaled as usize).clamp(1, share.saturating_mul(GROWTH).max(1))
+}
+
+/// The field's share of a frame of the Run window's `frame` budget, `None` best effort ([`FRAME_BUDGET`]). The Run
+/// window's budget is the whole frame's, so the field gets the frame less the page's own [`PAGE_TIME`], at least a
+/// millisecond: High's 16.7 ms is 10 ms.
+pub fn field_budget(frame: Option<Duration>) -> Duration {
+    frame.map_or(FRAME_BUDGET, |f| {
+        f.saturating_sub(PAGE_TIME).max(Duration::from_millis(1))
+    })
+}
+
+/// The Run window's frame budget in milliseconds as a duration, `None` best effort. A value past what a duration
+/// holds is best effort too: don't convert with `Duration::from_secs_f64`, it panics there, and the app sets the
+/// budget every frame.
+pub fn frame_budget_of_ms(ms: Option<f64>) -> Option<Duration> {
+    ms.and_then(|ms| Duration::try_from_secs_f64(ms.max(0.0) / 1e3).ok())
 }
 
 /// The stepped march with its share paced to the frame.
 pub struct Paced {
     inner: Stepped,
     share: usize,
+    /// What a poll spends: the field's share of the frame.
+    budget: Duration,
 }
 
 impl Paced {
@@ -47,7 +73,13 @@ impl Paced {
         Self {
             inner: Stepped::new(share),
             share,
+            budget: FRAME_BUDGET,
         }
+    }
+
+    /// What a poll spends.
+    pub fn budget(&self) -> Duration {
+        self.budget
     }
 
     /// The samples the next poll marches.
@@ -78,7 +110,7 @@ impl QuadSource for Paced {
         let out = self.inner.poll(budget);
         // A share was spent whole only where a job is still marching after it.
         if self.inner.progress().is_some() {
-            self.share = next_share(self.share, begun.elapsed());
+            self.share = next_share_within(self.share, begun.elapsed(), self.budget);
             self.inner.set_per_poll(self.share);
         }
         out
@@ -94,6 +126,10 @@ impl QuadSource for Paced {
 
     fn progress(&self) -> Option<(u64, u64)> {
         self.inner.progress()
+    }
+
+    fn set_frame_budget(&mut self, budget: Option<Duration>) {
+        self.budget = field_budget(budget);
     }
 
     fn device(&self) -> engine::quadtree::device::Device {

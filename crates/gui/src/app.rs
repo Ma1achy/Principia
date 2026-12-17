@@ -2502,11 +2502,12 @@ impl<S: EngineSide> App<S> {
     fn paint_figure(&mut self, ctx: &egui::Context, layout: &Layout, shown: bool) {
         let drawn = layout.drawn(shown, self.view.f3_fill, ctx.pixels_per_point());
         self.side.fit(drawn.fit);
-        self.side.set_quad_resolution(self.windows.run.quad_n);
         // The add-ons are read from the snapshot here too, not only while the Run window is drawn: an undo or a loaded
         // view with the window closed still sets `E`.
         self.windows.run.mirror_quality(&self.snapshot.sim.quality);
-        self.side.set_copies(self.windows.run.quality.shown().e);
+        let quality = self.windows.run.quality.shown();
+        self.side.set_quad_resolution(quality.n as usize);
+        self.side.set_copies(quality.e);
         self.side.layer_shown(shown);
         self.side.set_planner(crate::side::PlannerControls {
             foveation: self.windows.run.foveation,
@@ -2515,6 +2516,8 @@ impl<S: EngineSide> App<S> {
             gpu: self.windows.run.gpu,
             motion: self.windows.run.motion,
             refine: self.windows.run.refine,
+            max_rel_depth: quality.max_rel_depth,
+            frame_budget_ms: quality.frame_budget_ms,
             time: ctx.input(|i| i.time),
         });
         self.side.show_span(drawn.span);

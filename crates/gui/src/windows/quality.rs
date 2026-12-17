@@ -3,8 +3,10 @@
 //! [`Settings`]; under Auto or a tier the fields show the values the preset gives, greyed, and touching any of them
 //! switches to Custom from those values, so Custom starts from what the preset chose, never from blank fields.
 //!
-//! The tiers' values are memory_tiers §4 (`N`, depth, FTLE) and §4.1 (the frame budget), all placeholders until the
-//! calibration campaign sets them; `E` is the engine's own table (`engine::field::ensemble::copies`), never retyped.
+//! The tiers' values are memory_tiers §4 (depth, FTLE) and §4.1 (the frame budget), placeholders until the calibration
+//! campaign sets them; `E` is the engine's own table (`engine::field::ensemble::copies`) and `N` the engine's quad
+//! ([`crate::real::QUAD_N`]), never retyped. Don't give a tier an `N` of its own: the quad is the unit of compute and
+//! storage, and the decision grain ([`crate::real::DECISION_GRAIN`]) is a block of it.
 //!
 //! Potato and Low keep `E = 0` and FTLE off, and take two add-ons that keep the tier selected: spread copy (`E = 1`)
 //! and FTLE (the shadow on). The add-ons are `SimConfig`'s quality group ([`Addons`]), so they are on the sim key and in
@@ -37,7 +39,7 @@ pub enum Addon {
 /// One fill of the settings struct: the knobs the Run window shows.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Settings {
-    /// `N`, samples per quad axis: a power of two, at most [`N_CAP`].
+    /// `N`, samples per quad axis: one of [`crate::real::QUAD_RESOLUTIONS`], a multiple of the decision grain.
     pub n: u32,
     /// `MAX_REL_DEPTH`, the refinement depth budget.
     pub max_rel_depth: u32,
@@ -49,21 +51,18 @@ pub struct Settings {
     pub frame_budget_ms: Option<f64>,
 }
 
-/// `N`'s ceiling: `N² ≤ 256`, one workgroup per quad (memory_tiers §4).
-pub const N_CAP: u32 = 16;
-
 /// A named tier's settings (memory_tiers §4 and §4.1).
 pub fn tier_settings(tier: Tier) -> Settings {
-    let (n, max_rel_depth, ftle, frame_budget_ms) = match tier {
-        Tier::Potato => (8, 3, false, Some(41.7)),
-        Tier::Low => (8, 4, false, Some(33.0)),
-        Tier::Medium => (16, 5, true, Some(16.7)),
-        Tier::High => (16, 6, true, Some(16.7)),
-        Tier::Ultra => (16, 7, true, Some(16.7)),
-        Tier::Extreme => (16, 8, true, None),
+    let (max_rel_depth, ftle, frame_budget_ms) = match tier {
+        Tier::Potato => (3, false, Some(41.7)),
+        Tier::Low => (4, false, Some(33.0)),
+        Tier::Medium => (5, true, Some(16.7)),
+        Tier::High => (6, true, Some(16.7)),
+        Tier::Ultra => (7, true, Some(16.7)),
+        Tier::Extreme => (8, true, None),
     };
     Settings {
-        n,
+        n: crate::real::QUAD_N as u32,
         max_rel_depth,
         e: copies(tier),
         ftle,
@@ -260,6 +259,14 @@ impl Quality {
         };
     }
 
+    /// Sets `N` as a typed value would: Custom from the shown values where it differs, refused where it is no quad the
+    /// engine computes.
+    pub fn set_n(&mut self, n: usize) {
+        if self.shown().n as usize != n {
+            self.touch(Knob::N, &n.to_string());
+        }
+    }
+
     /// The FTLE switch toggled: Custom from the shown values, with FTLE flipped.
     pub fn toggle_ftle(&mut self) {
         let ftle = !self.shown().ftle;
@@ -281,13 +288,19 @@ fn parse(knob: Knob, text: &str) -> Result<Parsed, &'static str> {
             Ok(b) if b.is_finite() && b > 0.0 => Ok(Parsed::Budget(Some(b))),
             _ => Err("must be > 0"),
         },
-        Knob::N => match text.parse::<u32>() {
-            Ok(n) if n.is_power_of_two() && n <= N_CAP => Ok(Parsed::Int(n)),
-            _ => Err("power of 2, max 16"),
+        Knob::N => match text.parse::<usize>() {
+            Ok(n) if n_allowed(n) => Ok(Parsed::Int(n as u32)),
+            _ => Err("16, 32, 64, 128 or 256"),
         },
         Knob::MaxRelDepth | Knob::E => text
             .parse::<u32>()
             .map(Parsed::Int)
             .map_err(|_| "whole number"),
     }
+}
+
+/// Whether `N = n` is a quad the engine computes: one of [`crate::real::QUAD_RESOLUTIONS`], whose blocks of the decision
+/// grain tile it.
+pub fn n_allowed(n: usize) -> bool {
+    crate::real::QUAD_RESOLUTIONS.contains(&n) && n.is_multiple_of(crate::real::DECISION_GRAIN)
 }

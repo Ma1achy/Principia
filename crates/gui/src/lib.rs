@@ -47,6 +47,7 @@ mod tests {
     mod scratch_path;
 
     mod about;
+    mod adaptive_wiring;
     mod builtins_as_yours;
     mod canvas_gestures_mock;
     mod chart_axis_names;
@@ -147,6 +148,7 @@ mod tests {
     mod present_fills_window_mock;
     mod preset_window;
     mod preview_aspect;
+    mod quad_grain_agree;
     mod reachability;
     mod real_copies;
     mod real_curved;

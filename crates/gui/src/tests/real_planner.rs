@@ -26,7 +26,7 @@ use engine::field::{Cancel, Cpu, Field, FieldBackend, FieldError, Stored};
 use engine::quadtree::march::Threaded;
 use engine::quadtree::{Quad, QuadAddress, ViewMap};
 
-use super::support::rejects;
+use super::support::{rejects, rejects_with};
 use crate::layout::Placement;
 use crate::real::{start, RealCanvas};
 use crate::side::{EngineSide, FigureView, PlannerControls, QuadStatus, RealSide};
@@ -126,6 +126,9 @@ fn controls(foveation: bool) -> PlannerControls {
         time: 0.0,
         motion: true,
         refine: REFINING.with(std::cell::Cell::get),
+        max_rel_depth: crate::windows::quality::tier_settings(crate::windows::quality::AUTO_TIER)
+            .max_rel_depth,
+        frame_budget_ms: None,
     }
 }
 
@@ -835,10 +838,11 @@ fn settle_refinement(side: &mut RealSide) -> crate::side::Refinement {
 ///   allows), so it ends where the budget does: level 2, 16 quads, 3.9 px a texel, settled, with no finer level due;
 /// - the first frame is not settled: a capture taken then is refused by `capture::finished`, and the settled one is
 ///   let through;
-/// - a zoom forgets the refinement: the first frame after it draws at the screen's own level.
+/// - a zoom in by 2 is a new view: on the first frame after it the tree asks for level 3, where the zoomed view's texels
+///   are under a pixel again (1.5 px at level 2, 0.75 px at level 3), the cached quads of level 2 drawn meanwhile.
 ///
-/// Controls: a side that stops one level early, a budget that is passed, a capture of the first frame, a refinement that
-/// survives a zoom, each checked against the criterion it breaks.
+/// Controls: a side that stops one level early, a budget that is passed, a capture of the first frame, a tree that
+/// keeps the old view's level after the zoom, each checked against the criterion it breaks.
 #[test]
 fn a_view_at_rest_refines_to_the_texel_target_or_the_budget() {
     let mut small = refining_side(48);
@@ -864,14 +868,17 @@ fn a_view_at_rest_refines_to_the_texel_target_or_the_budget() {
     rejects("a view that does not refine", || {
         assert_eq!(level_0.level, r.level, "{level_0:?}")
     });
-    // A zoom is a new view: the finer quads stay in the cache, the view starts at the screen's level again.
-    let screen = r.screen_level;
+    // A zoom is a new view: the tree grows from the cached quads to the zoomed view's floor.
     zoom_to(&mut small, 0.5);
     frame(&mut small);
     let zoomed = small.refinement().expect("quads asked for");
-    assert!(zoomed.level <= screen + 1, "{zoomed:?}");
-    rejects("a refinement that survives a zoom", || {
-        assert_eq!(zoomed.level, r.level + 1, "{zoomed:?}")
+    let check_zoomed = |level: i32| {
+        assert_eq!(zoomed.level, level, "{zoomed:?}");
+        assert!(zoomed.texel_px <= 1.0, "{zoomed:?}");
+    };
+    check_zoomed(3);
+    rejects("the old view's level kept after the zoom", || {
+        check_zoomed(r.level)
     });
     let mut large = refining_side(1000);
     large.set_quad_resolution(64);
@@ -882,6 +889,39 @@ fn a_view_at_rest_refines_to_the_texel_target_or_the_budget() {
     rejects("a view that reached the target past the budget", || {
         assert!(b.texel_px <= 1.0, "{b:?}")
     });
+}
+
+/// The level a 48 px view at rest settles at, the Run window's `MAX_REL_DEPTH` set to `max_rel_depth`.
+fn settled_level(max_rel_depth: u32) -> i32 {
+    let mut side = refining_side(48);
+    REFINING.with(|r| r.set(true));
+    side.set_planner(PlannerControls {
+        max_rel_depth,
+        ..controls(false)
+    });
+    REFINING.with(|r| r.set(false));
+    settle_refinement(&mut side).level
+}
+
+fn check_max_rel_depth(max_rel_depth: u32) {
+    assert_eq!(
+        settled_level(max_rel_depth),
+        1,
+        "the view refined past MAX_REL_DEPTH 1"
+    );
+}
+
+/// Pass criteria, written before the run: the 48 px view that refines to level 2 for the floor (above) stops at level
+/// 1 when the Run window's `MAX_REL_DEPTH` is 1, one level below the view's own level 0. Control: `MAX_REL_DEPTH` 2
+/// reaches level 2.
+#[test]
+fn the_run_windows_max_rel_depth_caps_the_tree() {
+    check_max_rel_depth(1);
+    rejects_with(
+        "MAX_REL_DEPTH 2",
+        "the view refined past MAX_REL_DEPTH 1",
+        || check_max_rel_depth(2),
+    );
 }
 
 /// A capture is refused while a quad is missing, a job runs or a finer level is due. Criterion: `finished` is an error

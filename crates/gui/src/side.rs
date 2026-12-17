@@ -19,11 +19,13 @@ use engine::contract::sim_config::{Latent, Lock, Plane, SimConfig};
 use engine::contract::snapshot::Snapshot;
 use engine::contract::store::StateStore;
 use engine::field::Field;
+use engine::field_service::Body;
 use engine::hover::HoverKey;
 use engine::inspector::gpu_trace::TraceKey;
 use engine::inspector::ic_edit::PlainIc;
 use engine::inspector::readouts::Orbit;
 use engine::inspector::routing::Routed;
+use engine::quadtree::adaptive;
 use engine::quadtree::cache::{QuadCache, QuadKey, Source as KeySource};
 use engine::quadtree::device::Device;
 use engine::quadtree::draw;
@@ -318,8 +320,12 @@ pub struct PlannerControls {
     pub time: f64,
     /// Whether a gesture asks only for the coarse cover.
     pub motion: bool,
-    /// Whether a view at rest goes on to finer levels until its texels reach the target.
+    /// Whether the adaptive tree grows below the view's cover.
     pub refine: bool,
+    /// `MAX_REL_DEPTH`: the levels past the camera's the tree may go.
+    pub max_rel_depth: u32,
+    /// The frame budget in ms, `None` for best effort: what a paced source spends a frame.
+    pub frame_budget_ms: Option<f64>,
 }
 
 /// The planner's queue on the figure: what the overlay shows beside each quad's state.
@@ -361,35 +367,8 @@ pub(crate) struct Resolves {
 }
 
 impl Resolves {
-    /// Resolves each quad `draws` draws fresh whose `copies` planes are all its own entries in `cache`, not yet resolved
-    /// under this anchor, `N` and copy count. Don't resolve through [`draw::copy_body`]'s stand-in of copy 0 for a copy
-    /// still to come: `E + 1` identical copies read as a spread of 0, a quad resolved before it is computed.
-    pub(crate) fn update(
-        &mut self,
-        cache: &QuadCache,
-        anchor: &SimConfig,
-        draws: &[draw::Draw],
-        (n, copies): (usize, u32),
-        repeats: &engine::quadtree::repeat::Repeats,
-        source: &KeySource,
-    ) {
-        self.update_held(cache, anchor, draws, (n, copies), repeats, source, &|k| {
-            cache.contains(k)
-        });
-    }
-
-    /// [`Resolves::update`], a copy counted as held where `held` says so.
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn update_held(
-        &mut self,
-        cache: &QuadCache,
-        anchor: &SimConfig,
-        draws: &[draw::Draw],
-        (n, copies): (usize, u32),
-        repeats: &engine::quadtree::repeat::Repeats,
-        source: &KeySource,
-        held: &dyn Fn(&QuadKey) -> bool,
-    ) {
+    /// Starts afresh where the anchor, `N` or the copies a footprint differ from those the resolves were made under.
+    pub(crate) fn under(&mut self, anchor: &SimConfig, n: usize, copies: u32) {
         let under = (anchor.clone(), n, copies);
         if self.under.as_ref() != Some(&under) {
             *self = Self {
@@ -397,32 +376,46 @@ impl Resolves {
                 quads: HashMap::new(),
             };
         }
-        let tau = anchor.quality.tau;
-        for d in draws.iter().filter(|d| !d.stale) {
-            if self.quads.contains_key(&d.from) {
-                continue;
+    }
+
+    /// Resolves the quad at `address` from its `copies` planes in `cache`, each through its image; whether it was. A quad
+    /// with a copy `held` does not count, or held without records, is not. Don't resolve through
+    /// [`draw::copy_body`]'s stand-in of copy 0 for a copy still to come: `E + 1` identical copies read as a spread of
+    /// 0, a quad resolved before it is computed.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn resolve(
+        &mut self,
+        cache: &QuadCache,
+        anchor: &SimConfig,
+        address: QuadAddress,
+        (n, copies): (usize, u32),
+        repeats: &engine::quadtree::repeat::Repeats,
+        source: &KeySource,
+        held: &dyn Fn(&QuadKey) -> bool,
+    ) -> bool {
+        let key = |k: u32| QuadKey::of_copy(anchor, &Quad { address, n }, source.clone(), k);
+        if !(0..copies).all(|k| held(&key(k))) {
+            return false;
+        }
+        let bodies: Vec<_> = (0..copies)
+            .filter_map(|k| draw::copy_body(cache, repeats, address, n, &key, k))
+            .collect();
+        let stored: Vec<_> = bodies
+            .iter()
+            .filter_map(|b| match b.as_ref() {
+                Body::Stored(s) => Some(s),
+                Body::Outcomes { .. } => None,
+            })
+            .collect();
+        if stored.len() != copies as usize {
+            return false;
+        }
+        match resolve::quad(&stored, address.level, anchor.quality.tau) {
+            Ok(r) => {
+                self.quads.insert(address, Arc::new(r));
+                true
             }
-            let key =
-                |k: u32| QuadKey::of_copy(anchor, &Quad { address: d.from, n }, source.clone(), k);
-            if !(0..copies).all(|k| held(&key(k))) {
-                continue;
-            }
-            let bodies: Vec<_> = (0..copies)
-                .filter_map(|k| draw::copy_body(cache, repeats, d.from, n, &key, k))
-                .collect();
-            let stored: Vec<_> = bodies
-                .iter()
-                .filter_map(|b| match b.as_ref() {
-                    engine::field_service::Body::Stored(s) => Some(s),
-                    engine::field_service::Body::Outcomes { .. } => None,
-                })
-                .collect();
-            if stored.len() != copies as usize {
-                continue;
-            }
-            if let Ok(r) = resolve::quad(&stored, d.from.level, tau) {
-                self.quads.insert(d.from, Arc::new(r));
-            }
+            Err(_) => false,
         }
     }
 }
@@ -440,6 +433,19 @@ pub struct OverlayQuad {
     pub quad_state: QuadState,
     /// The held ancestor the picture draws this cell from while it is not held itself.
     pub stale_from: Option<QuadAddress>,
+    /// Where the cell is a leaf of the adaptive tree: the quad it shows, its depth and why it stopped.
+    pub leaf: Option<LeafOf>,
+}
+
+/// A leaf of the adaptive tree as the overlay labels it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LeafOf {
+    /// The quad whose texels the leaf shows: the cell's own, or the quad it is a quadrant of.
+    pub from: QuadAddress,
+    /// Levels below the view's cover.
+    pub depth: i32,
+    /// Why it stopped.
+    pub decision: adaptive::Decision,
 }
 
 /// Where a quad of the grid is.
@@ -582,17 +588,17 @@ fn pow2_floor(x: f64) -> f64 {
 /// How far the view's refinement at rest has got: what a capture waits on before it writes an image.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Refinement {
-    /// The level of the grid the view draws now, and the level the screen alone asks for.
+    /// The level of the picture's grid (the tree's finest leaf), and the level the screen alone asks for.
     pub level: i32,
     pub screen_level: i32,
     /// A texel's size on screen, in physical pixels.
     pub texel_px: f64,
-    /// The cells of the grid, and how many are held.
+    /// The quads the tree's leaves show or ask for, and how many are held.
     pub quads: usize,
     pub held: usize,
     /// The jobs in flight.
     pub computing: usize,
-    /// A finer level is due: the view is at rest with this level held and its texels still larger than the target.
+    /// The adaptive tree has a leaf still to ask for or to resolve: a finer quad is due.
     pub can_refine: bool,
     /// Computing is cancelled or held, or quads failed: the picture will not complete by itself.
     pub halted: bool,
@@ -651,9 +657,12 @@ struct Wanted {
     n: usize,
     /// What the quads are computed by: the keys' source.
     source: KeySource,
+    /// The key of each quad the tree's leaves show or ask for.
     keys: HashMap<QuadAddress, QuadKey>,
-    /// The cells, nearest the view's centre first.
+    /// Those quads, nearest the view's centre first.
     order: Vec<QuadAddress>,
+    /// The adaptive tree the picture is of.
+    tree: adaptive::Tree,
 }
 
 /// `E + 1` planes, at most each of `caps` and at least one. Counted in `u64`: don't add in `usize`, which on a 32-bit
@@ -663,6 +672,25 @@ pub(crate) fn capped_planes(e: u32, caps: &[usize]) -> usize {
         .iter()
         .fold(u64::from(e) + 1, |p, &cap| p.min(cap as u64));
     planes.clamp(1, u64::from(u32::MAX)) as usize
+}
+
+/// `quads` nearest `centre` (a plane point) first: by the squared distance of each quad's centre, then coarser first,
+/// then row, then column, so the order is the same for the same quads and centre.
+fn centre_first(mut quads: Vec<QuadAddress>, centre: [f64; 2]) -> Vec<QuadAddress> {
+    let distance = |a: &QuadAddress| {
+        let r = a.rect();
+        (0..2)
+            .map(|k| (0.5 * (r[k] + r[k + 2]) - centre[k]).powi(2))
+            .sum::<f64>()
+    };
+    quads.sort_by(|a, b| {
+        distance(a)
+            .total_cmp(&distance(b))
+            .then(a.level.cmp(&b.level))
+            .then(a.j.cmp(&b.j))
+            .then(a.i.cmp(&b.i))
+    });
+    quads
 }
 
 /// Why a side has no GPU source: it was opened without one.
@@ -760,13 +788,13 @@ pub struct RealSide {
     /// The level of the grid's cells, as last chosen from the view's size on screen; kept so the choice has hysteresis,
     /// and forgotten when a new anchor starts ([`Self::anchored`]).
     level: Option<i32>,
-    /// Whether a view at rest refines: the app's Run window sets it; a side nothing sets it on keeps the screen's level.
+    /// Whether the adaptive tree grows below the view's cover: the app's Run window sets it; a side nothing sets it on
+    /// keeps the cover's quads.
     refining: bool,
-    /// Levels finer than the screen's the view has been refined by at rest, and what they were chosen for: a pan, a
-    /// zoom, a new anchor or another `N` forgets them, so a gesture never waits behind fine quads.
-    refine: i32,
-    refined_for: Option<(u64, usize, [f64; 4], [f64; 2])>,
-    /// The rectangle of the plane the view covered at the last frame, for the refinement's next level.
+    /// `MAX_REL_DEPTH` and the screen floor's rule, the tree's knobs.
+    max_rel_depth: u32,
+    floor: adaptive::Floor,
+    /// The rectangle of the plane the view covered at the last frame.
     covered: [f64; 4],
     /// The wall clock Time's clock reads while playing.
     clock: WallClock,
@@ -833,8 +861,11 @@ impl RealSide {
             counted: None,
             level: None,
             refining: false,
-            refine: 0,
-            refined_for: None,
+            max_rel_depth: crate::windows::quality::tier_settings(
+                crate::windows::quality::AUTO_TIER,
+            )
+            .max_rel_depth,
+            floor: crate::real::FLOOR,
             covered: [0.0, 0.0, 1.0, 1.0],
         }
     }
@@ -906,8 +937,11 @@ impl RealSide {
             counted: None,
             level: None,
             refining: false,
-            refine: 0,
-            refined_for: None,
+            max_rel_depth: crate::windows::quality::tier_settings(
+                crate::windows::quality::AUTO_TIER,
+            )
+            .max_rel_depth,
+            floor: crate::real::FLOOR,
             covered: [0.0, 0.0, 1.0, 1.0],
         }
     }
@@ -1128,9 +1162,10 @@ impl RealSide {
     /// Plans the quads to ask the source for, then draws the quads held. One planner for every source: the threaded
     /// march, the stepped march and the stand-in differ only behind the seam.
     ///
-    /// The view's rectangle of the anchor's plane is covered by a grid of cells ([`Grid`]); quads the cache holds are
-    /// drawn at once and the rest are asked for in the planner's order (nearest the focus, else the view's centre,
-    /// first). A job finishes while the view still wants its quad and is cancelled for the next when it does not.
+    /// The view's rectangle of the anchor's plane is covered by a grid of cells ([`Grid`]), the roots of the adaptive
+    /// tree ([`adaptive::tree`]): each quad held is decided from its footprints and the camera, a split one's children
+    /// in turn, and the tree's leaves are what the picture shows and the planner asks for (the most complex first). A
+    /// job finishes while the view still wants its quad and is cancelled for the next when it does not.
     fn follow(&mut self) {
         if self.held {
             return;
@@ -1159,23 +1194,19 @@ impl RealSide {
         );
         self.level = Some(screen_level);
         self.covered = rect;
-        let refined_for = (self.anchors, n, rect, self.figure_px);
-        if restart || self.refined_for != Some(refined_for) {
-            self.refine = 0;
-            self.refined_for = Some(refined_for);
+        if restart {
+            self.recompute_quads();
         }
-        // Refinement starts from the level whose grid holds the whole view within `max`, not the screen's own: a view
-        // needing more cells than `max` would leave its margin blank. Each finer level is checked against the refine
-        // cap before it is taken (`refinable`).
-        let level = crate::real::quadtree::level_within(rect, screen_level, max) + self.refine;
-        let max = if self.refine > 0 {
-            max.max(self.refine_cap(n))
-        } else {
-            max
-        };
-        let grid = Grid::covering(rect, level, max);
+        // The roots are the level whose grid holds the whole view within `max`, not the screen's own: a view needing
+        // more cells than `max` would leave its margin blank.
+        let level = crate::real::quadtree::level_within(rect, screen_level, max);
+        let cover = Grid::covering(rect, level, max);
+        self.deliver();
+        let tree = self.grow(&anchor, &cover, n, rect);
+        let finest = tree.finest().unwrap_or(level).max(level);
+        let grid = Grid::covering(rect, finest, max.max(self.refine_cap(n)));
         let centre = map.view_to_plane([0.5, 0.5]);
-        self.want(&anchor, grid, n, centre);
+        self.want(&anchor, grid, n, centre, tree);
         // In a gesture the view's own quads are not asked for: a coarse cover of where it is heading is, so what a
         // frame queues is never behind quads the next frame throws away.
         let gesture = self
@@ -1192,19 +1223,99 @@ impl RealSide {
             let coarse = level.saturating_sub(self.motion_settings.cover_offset);
             Grid::covering(ahead, coarse, max).cells()
         });
-        if restart {
-            self.recompute_quads();
-        }
-        self.deliver();
         let pointer = self.store.render().hover.at.map(|at| map.view_to_plane(at));
         self.schedule(&anchor, rect, pointer);
         self.show_quads(&anchor);
         self.follow_hover();
-        // At rest with every quad of this level held, the next level goes finer; the coarser quads stand in until the
-        // finer ones arrive.
-        if self.refinable() {
-            self.refine += 1;
-            self.follow();
+    }
+
+    /// The adaptive tree of the view over `cover`'s cells: each quad decided from what the cache holds of it. A quad
+    /// whose copies are all held is resolved and the tree grown again, so a frame takes the tree as deep as its held
+    /// quads allow.
+    fn grow(
+        &mut self,
+        anchor: &SimConfig,
+        cover: &Grid,
+        n: usize,
+        rect: [f64; 4],
+    ) -> adaptive::Tree {
+        let camera = adaptive::Camera {
+            view: rect,
+            root_px: crate::real::quadtree::root_px(rect, self.figure_px),
+        };
+        // The finest level whose grid the picture holds: past it a split is `BudgetExhausted`. With the tree off, the
+        // cover's own.
+        let cap = self.refine_cap(n).max(cover.len());
+        let mut budget_level = cover.level;
+        while self.refining
+            && budget_level < QuadAddress::deepest()
+            && Grid::covering(rect, budget_level + 1, usize::MAX).len() <= cap
+        {
+            budget_level += 1;
+        }
+        let policy = adaptive::Policy {
+            grain: crate::real::DECISION_GRAIN,
+            max_rel_depth: self.max_rel_depth,
+            floor: self.floor,
+            budget_level: Some(budget_level),
+        };
+        let source = self.settings.source.clone();
+        let planes = self.planes() as u32;
+        let repeats = engine::quadtree::repeat::Repeats::of_sim(anchor);
+        let key = |address: QuadAddress, copy: u32| {
+            QuadKey::of_copy(anchor, &Quad { address, n }, source.clone(), copy)
+        };
+        self.resolves.under(anchor, n, planes);
+        let cells = cover.cells();
+        loop {
+            let tree = {
+                // Don't read a resolve before the plane count: one plane resolves with nothing unresolved, a quad
+                // the camera must decide. A quad already resolved is decided whether or not it is still cached.
+                let held = |address: QuadAddress| {
+                    let k0 = key(address, 0);
+                    if planes > 1 {
+                        if let Some(r) = self.resolves.quads.get(&address) {
+                            return adaptive::Held::Resolved(r);
+                        }
+                    }
+                    let Some(body) = self.cache.peek(&k0) else {
+                        return adaptive::Held::Not;
+                    };
+                    let refused =
+                        (1..planes).any(|k| self.refused_copies.contains(&(k0.address, k)));
+                    if planes <= 1 || refused || !matches!(body, Body::Stored(_)) {
+                        adaptive::Held::Unresolvable
+                    } else {
+                        adaptive::Held::Waiting
+                    }
+                };
+                adaptive::tree(&cells, n, &held, &camera, &policy)
+            };
+            let ready: Vec<QuadAddress> = tree
+                .nodes
+                .iter()
+                .map(|node| node.address)
+                .filter(|a| {
+                    planes > 1
+                        && !self.resolves.quads.contains_key(a)
+                        && (0..planes).all(|k| self.cache.contains(&key(*a, k)))
+                })
+                .collect();
+            let mut grew = false;
+            for address in ready {
+                grew |= self.resolves.resolve(
+                    &self.cache,
+                    anchor,
+                    address,
+                    (n, planes),
+                    &repeats,
+                    &source,
+                    &|k| self.cache.contains(k),
+                );
+            }
+            if !grew {
+                return tree;
+            }
         }
     }
 
@@ -1220,6 +1331,12 @@ impl RealSide {
             .min(self.cache.budget() / per)
             .min(samples / n.saturating_mul(n).max(1))
             .max(1)
+    }
+
+    /// `N`, the quad's texels across, as the side computes it: the tests'.
+    #[cfg(test)]
+    pub(crate) fn quad_resolution(&self) -> usize {
+        self.quad_n()
     }
 
     /// `E`, as last told: the tests'.
@@ -1295,27 +1412,6 @@ impl RealSide {
             / n as f64
     }
 
-    /// Whether the view is at rest with every quad of its level held and a finer level would still show texels larger
-    /// than [`crate::real::quadtree::TARGET_TEXEL_PX`] and fit [`Self::refine_cap`]: the refinement has a next level.
-    fn refinable(&self) -> bool {
-        let Some(w) = &self.wanted else { return false };
-        let level = w.grid.level;
-        let next = level + 1;
-        let cap = self.refine_cap(w.n);
-        self.refining
-            && self.quads_ref().is_some()
-            && self.cover.is_none()
-            && !self.held
-            && !self.halted
-            && self.queued == 0
-            && self.flight.is_empty()
-            && self.failed.is_empty()
-            && w.order.iter().all(|a| self.cache.contains(&w.keys[a]))
-            && self.texel_px(level, w.n) > crate::real::quadtree::TARGET_TEXEL_PX
-            && next <= QuadAddress::deepest()
-            && Grid::covering(self.covered, next, usize::MAX).len() <= cap
-    }
-
     /// Where the refinement stands, `None` before the view has asked for any quad: what a capture waits on.
     pub fn refinement(&self) -> Option<Refinement> {
         let w = self.wanted.as_ref()?;
@@ -1324,14 +1420,14 @@ impl RealSide {
             level,
             screen_level: self.level.unwrap_or(level),
             texel_px: self.texel_px(level, w.n),
-            quads: w.grid.len(),
+            quads: w.order.len(),
             held: w
                 .order
                 .iter()
                 .filter(|a| self.cache.contains(&w.keys[a]))
                 .count(),
             computing: self.flight.len(),
-            can_refine: self.refinable(),
+            can_refine: !w.tree.converged(),
             halted: self.halted || self.held,
             failed: self.failed.len(),
         })
@@ -1343,61 +1439,87 @@ impl RealSide {
         self.flight.iter().map(|(_, key)| key.address).collect()
     }
 
-    /// The quads the view needs: rebuilt where the anchor, the grid or `N` changed, the order only where the centre moved.
-    fn want(&mut self, anchor: &SimConfig, grid: Grid, n: usize, centre: [f64; 2]) {
-        let same = self.wanted.as_ref().is_some_and(|w| {
-            w.anchor == self.anchors
-                && w.grid == grid
-                && w.n == n
-                && w.source == self.settings.source
-        });
-        if !same {
-            let keys: HashMap<QuadAddress, QuadKey> = grid
-                .cells()
-                .into_iter()
-                .map(|address| {
-                    let quad = Quad { address, n };
-                    (
-                        address,
-                        QuadKey::from(anchor, &quad, self.settings.source.clone()),
-                    )
-                })
-                .collect();
-            // A quad that has left forgets whether it was computed here; a new anchor or resolution is other quads.
-            if self.wanted.as_ref().is_none_or(|w| {
-                w.anchor != self.anchors || w.n != n || w.source != self.settings.source
-            }) {
-                self.failed.clear();
-                self.refused_copies.clear();
-                self.computed.clear();
-                self.cancelled.clear();
+    /// The quads the view needs, from `tree`: each leaf's quad, kept in the order nearest the view's centre first. A
+    /// new anchor, `N`, source or picture grid starts afresh; a tree that grew only updates the quads.
+    fn want(
+        &mut self,
+        anchor: &SimConfig,
+        grid: Grid,
+        n: usize,
+        centre: [f64; 2],
+        tree: adaptive::Tree,
+    ) {
+        let same =
+            |w: &Wanted| w.anchor == self.anchors && w.n == n && w.source == self.settings.source;
+        // A quad that has left forgets whether it was computed here; a new anchor or resolution is other quads.
+        if self.wanted.as_ref().is_none_or(|w| !same(w)) {
+            self.failed.clear();
+            self.refused_copies.clear();
+            self.computed.clear();
+            self.cancelled.clear();
+        }
+        let moved = self
+            .wanted
+            .as_ref()
+            .is_none_or(|w| !same(w) || w.grid != grid);
+        if !moved && self.wanted.as_ref().is_some_and(|w| w.tree == tree) {
+            if let Some(w) = &mut self.wanted {
+                w.order = centre_first(w.keys.keys().copied().collect(), centre);
             }
-            self.computed.retain(|a| keys.contains_key(a));
+            return;
+        }
+        let keys: HashMap<QuadAddress, QuadKey> = tree
+            .drawn()
+            .into_iter()
+            .map(|address| {
+                let quad = Quad { address, n };
+                (
+                    address,
+                    QuadKey::from(anchor, &quad, self.settings.source.clone()),
+                )
+            })
+            .collect();
+        self.computed.retain(|a| keys.contains_key(a));
+        if moved {
             self.halted = false;
-            self.dirty = true;
-            self.wanted = Some(Wanted {
-                anchor: self.anchors,
-                grid,
-                n,
-                source: self.settings.source.clone(),
-                keys,
-                order: Vec::new(),
-            });
         }
-        if let Some(w) = &mut self.wanted {
-            w.order = w.grid.centre_first(centre);
-        }
+        self.dirty = true;
+        let order = centre_first(keys.keys().copied().collect(), centre);
+        self.wanted = Some(Wanted {
+            anchor: self.anchors,
+            grid,
+            n,
+            source: self.settings.source.clone(),
+            keys,
+            order,
+            tree,
+        });
     }
 
     /// Recompute: the quads the view shows are dropped from the cache and the jobs in flight cancelled, so each quad
     /// is asked for again.
     fn recompute_quads(&mut self) {
-        if let Some(w) = &self.wanted {
+        let planes = self.planes() as u32;
+        if let (Some(w), Some(anchor)) = (&self.wanted, &self.anchor) {
+            // Every quad of the tree, its copies with it: an interior quad kept would split the new tree from the old
+            // pass's footprints.
+            for node in &w.tree.nodes {
+                let quad = Quad {
+                    address: node.address,
+                    n: w.n,
+                };
+                for copy in 0..planes {
+                    self.cache
+                        .remove(&QuadKey::of_copy(anchor, &quad, w.source.clone(), copy));
+                }
+                self.computed.remove(&node.address);
+            }
             for (address, key) in &w.keys {
                 self.cache.remove(key);
                 self.computed.remove(address);
             }
         }
+        self.resolves = Resolves::default();
         self.failed.clear();
         self.refused_copies.clear();
         self.cancel_flight();
@@ -1466,11 +1588,18 @@ impl RealSide {
                 )
                 .collect(),
         };
+        // `P_complexity` is the leaf's: the share of unresolved footprints over it in the quad it was split from.
+        let complexity: HashMap<QuadAddress, f64> = w
+            .tree
+            .leaves
+            .iter()
+            .map(|l| (l.from, l.complexity))
+            .collect();
         let wanted: Vec<planner::Wanted> = asked
             .iter()
             .map(|&address| planner::Wanted {
                 address,
-                complexity: 0.0,
+                complexity: complexity.get(&address).copied().unwrap_or(0.0),
             })
             .collect();
         // A quad whose job failed is not asked for again, any copy of it: every key of a plan shares the anchor and `N`.
@@ -1675,8 +1804,6 @@ impl RealSide {
             }
         }
         let repeats = engine::quadtree::repeat::Repeats::of_sim(anchor);
-        self.resolves
-            .update(&self.cache, anchor, &draws, (n, copies), &repeats, source);
         let mut bodies = Vec::with_capacity(copies as usize);
         for k in 0..copies {
             let held: Vec<_> = cells
@@ -1946,37 +2073,56 @@ impl EngineSide for RealSide {
         }
     }
 
-    /// The quads of the grid, each where the view puts it on the figure and where it is in the cache and the queue.
+    /// The leaves of the adaptive tree (the grid's cells where there is no tree), each where the view puts it on the
+    /// figure, where its quad is in the cache and the queue, and why it stopped.
     fn quad_overlay(&self) -> Option<QuadOverlay> {
         let drawn = self.drawn.as_ref()?;
         let map = self.view_map(drawn);
         let w = self.wanted.as_ref().filter(|w| w.grid == drawn.grid);
-        let cells = match w {
-            Some(w) => w.order.clone(),
-            None => drawn.grid.cells(),
+        // Each region and the quad it shows: the tree's leaves, else the grid's cells each its own.
+        let regions: Vec<(QuadAddress, QuadAddress, Option<adaptive::Decision>, i32)> = match w {
+            Some(w) => {
+                let roots = w
+                    .tree
+                    .nodes
+                    .first()
+                    .map_or(drawn.grid.level, |n| n.address.level);
+                w.tree
+                    .leaves
+                    .iter()
+                    .map(|l| (l.cell, l.from, Some(l.decision), l.from.level - roots))
+                    .collect()
+            }
+            None => drawn
+                .grid
+                .cells()
+                .into_iter()
+                .map(|a| (a, a, None, 0))
+                .collect(),
         };
         let in_hand: Vec<&QuadKey> = self.flight.iter().map(|(_, key)| key).collect();
-        // The cell not held is drawn from its finest held ancestor: the draw list says which.
+        // A quad not held is drawn from its finest held ancestor: the draw list says which.
         let stale: HashMap<QuadAddress, QuadAddress> =
             w.zip(self.anchor.as_ref())
                 .map_or_else(HashMap::new, |(w, anchor)| {
                     let key_of = |address| {
                         QuadKey::from(anchor, &Quad { address, n: w.n }, w.source.clone())
                     };
-                    draw::draw_list(&cells, &self.cache, &key_of)
+                    let froms: Vec<QuadAddress> = regions.iter().map(|r| r.1).collect();
+                    draw::draw_list(&froms, &self.cache, &key_of)
                         .into_iter()
                         .filter(|d| d.stale)
                         .map(|d| (d.cell, d.from))
                         .collect()
                 });
-        let quads = cells
+        let quads = regions
             .into_iter()
-            .map(|address| {
-                let key = w.map(|w| &w.keys[&address]);
+            .map(|(cell, from, decision, depth)| {
+                let key = w.and_then(|w| w.keys.get(&from));
                 let state = match key {
                     Some(key) if in_hand.contains(&key) => QuadStatus::Computing,
-                    Some(_) if self.failed.contains(&address) => QuadStatus::Failed,
-                    Some(key) if self.cache.contains(key) && self.computed.contains(&address) => {
+                    Some(_) if self.failed.contains(&from) => QuadStatus::Failed,
+                    Some(key) if self.cache.contains(key) && self.computed.contains(&from) => {
                         QuadStatus::Computed
                     }
                     Some(key) if self.cache.contains(key) => QuadStatus::FromCache,
@@ -1991,17 +2137,22 @@ impl EngineSide for RealSide {
                     |key| Facts {
                         held: self.cache.contains(key),
                         in_flight: in_hand.contains(&key),
-                        failed: self.failed.contains(&address),
+                        failed: self.failed.contains(&from),
                         ranked: true,
                         standing_in: false,
                     },
                 );
                 OverlayQuad {
-                    rect: map.rect_in_view(address.rect()),
-                    address,
+                    rect: map.rect_in_view(cell.rect()),
+                    address: cell,
                     state,
                     quad_state: QuadState::of(facts),
-                    stale_from: stale.get(&address).copied(),
+                    stale_from: stale.get(&from).copied(),
+                    leaf: decision.map(|decision| LeafOf {
+                        from,
+                        depth,
+                        decision,
+                    }),
                 }
             })
             .collect();
@@ -2058,6 +2209,17 @@ impl EngineSide for RealSide {
         self.time = Some(controls.time);
         self.gestures = controls.motion;
         self.refining = controls.refine;
+        if self.max_rel_depth != controls.max_rel_depth {
+            self.max_rel_depth = controls.max_rel_depth;
+            self.dirty = true;
+        }
+        let budget = crate::real::paced::frame_budget_of_ms(controls.frame_budget_ms);
+        for source in [self.source.as_deref_mut(), self.gpu.as_deref_mut().ok()]
+            .into_iter()
+            .flatten()
+        {
+            source.set_frame_budget(budget);
+        }
     }
 
     fn stand_in(&self) -> bool {
@@ -2118,7 +2280,16 @@ impl EngineSide for RealSide {
     /// Whether the source has jobs still to come, so the app draws on until they are in.
     fn computing(&self) -> bool {
         self.quads_ref().is_some_and(QuadSource::busy)
-            || self.refinable()
+            // A quad whose job failed is never asked for again: its pending leaf is not work to come.
+            || (self.wanted.as_ref().is_some_and(|w| {
+                w.tree
+                    .pending()
+                    .iter()
+                    .any(|(a, _)| !self.failed.contains(a))
+            })
+                && self.quads_ref().is_some()
+                && !self.halted
+                && !self.held)
             || self.hover.pending()
             || (self.queued > 0 && !self.halted && !self.held)
     }
