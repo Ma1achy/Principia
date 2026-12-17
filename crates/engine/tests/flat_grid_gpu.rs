@@ -2285,8 +2285,9 @@ mod quad_source {
     /// Pass criteria, written before the run: the root quad asked at landing 16 of the GPU's source is delivered with
     /// the CPU's read-side values at that landing (its `horizon_steps`), one outcome and one record a sample, and the
     /// same agreement in class as at the horizon: no sample changes class away from a basin edge, and at most
-    /// `GROSS_MISMATCH` of them change at all. Control: the GPU's field marching every quad to the horizon delivers the
-    /// horizon's read-side values under the landing's key.
+    /// `GROSS_MISMATCH` of them change at all. Controls: the GPU's field marching every quad to the horizon delivers the
+    /// horizon's read-side values under the landing's key; and its slots stopped at the landing under the horizon's
+    /// loop values label the samples undecided there `running`, away from any basin edge.
     fn check_landing(field: impl FnOnce(OnGpu) -> SurveyField<OnGpu>) {
         let mut cpu = Threaded::with_workers(std::sync::Arc::new(Cpu), 2);
         let mut on_gpu = gpu_with(field);
@@ -2351,4 +2352,21 @@ mod quad_source {
             });
         }
     );
+
+    /// The device's own labels: the read-side values are the landing's, but the survey's loop values the horizon's, so
+    /// a sample undecided at the landing reads `running`, a class no CPU sample has.
+    #[cfg(feature = "controls")]
+    mod landing_uncapped {
+        use super::*;
+        validation::negative_control!(
+            a_gpu_quad_at_a_landing_agrees_with_the_cpus,
+            "the GPU's slots stopped at the landing under the horizon's loop values",
+            expected = "a sample changed class away from any basin edge",
+            {
+                check_landing(|run| {
+                    SurveyField::faulty(run, engine::quadtree::gpu::Fault::UncappedKey)
+                });
+            }
+        );
+    }
 }
