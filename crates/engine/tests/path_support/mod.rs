@@ -122,9 +122,9 @@ pub fn after(sim: &SimConfig, edits: &[SetField]) -> SimConfig {
 }
 
 /// FNV-1a 64 of `sim`'s canonical serialisation, a latent key's `"id":"latent"` and `"lz_star":null`, the default
-/// `"delta_sync":0.125` and the default `"tau":0.01` left out: the stored digests were taken without them, so they are
-/// stripped to keep them valid (`contract`'s canonical tests hold their own text). Only the defaults are stripped, so
-/// another `Δ_sync` or `tau` still moves the key.
+/// `"delta_sync":0.125` and the default quality group (`tau` 0.01, both add-ons off) left out: the stored digests were
+/// taken without them, so they are stripped to keep them valid (`contract`'s canonical tests hold their own text). Only
+/// the defaults are stripped, so another `Δ_sync` or `tau`, or an add-on switched on, still moves the key.
 pub fn key(sim: &SimConfig) -> u64 {
     let text = canonical::to_string(sim).expect("canonical");
     fnv(text
@@ -134,7 +134,11 @@ pub fn key(sim: &SimConfig) -> u64 {
             1,
         )
         .replacen(r#""horizon":{"delta_sync":0.125,"#, r#""horizon":{"#, 1)
-        .replacen(r#""quality":{"tau":0.01}"#, r#""quality":{}"#, 1)
+        .replacen(
+            r#""quality":{"ftle":false,"spread_copy":false,"tau":0.01}"#,
+            r#""quality":{}"#,
+            1,
+        )
         .as_bytes())
 }
 

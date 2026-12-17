@@ -105,6 +105,7 @@ pub mod real {
                             &args.edits,
                             args.stain.as_deref(),
                             args.horizon.as_deref(),
+                            &args.set,
                         )?;
                         (side, canvas, None)
                     }
@@ -265,6 +266,7 @@ pub mod real {
         edits: &[engine::contract::set_field::SimField],
         stain: Option<&str>,
         horizon: Option<&str>,
+        set: &[(String, String)],
     ) -> Result<(RealSide, Arc<RealCanvas>), String> {
         let (mut sim, mut render) = capture_view();
         if let Some(preset) = preset {
@@ -286,6 +288,27 @@ pub mod real {
         }
         if let Some(t) = horizon {
             sim.horizon.t = t.parse().map_err(|_| format!("capture: --horizon `{t}`"))?;
+        }
+        for (name, value) in set {
+            let g = &mut render.stain_graph;
+            let ids: Vec<_> = g
+                .nodes()
+                .map(|n| n.id)
+                .filter(|&id| {
+                    g.uniforms(id)
+                        .is_ok_and(|u| u.iter().any(|u| &u.name == name))
+                })
+                .collect();
+            if ids.is_empty() {
+                return Err(format!(
+                    "capture: --set {name}: no node of the stain declares it"
+                ));
+            }
+            let value = capture::set_values(name, value)?;
+            for id in ids {
+                g.set_param(id, name, value.clone())
+                    .map_err(|e| format!("capture: --set {name}: {e:?}"))?;
+            }
         }
         let context = crate::device::open("gui real canvas")?;
         let gpu = gpu_source(&context);

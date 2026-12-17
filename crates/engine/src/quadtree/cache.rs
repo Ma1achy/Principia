@@ -2,8 +2,9 @@
 //! drawn at once and an earlier key (an undone edit, a resolution switched back, a scrub back) shows its quad without a
 //! pass.
 //!
-//! **The key** is the anchor's sim key with its window and `tau` reset, the quad's address, the texel resolution and the
-//! landing its records stand at. `tau` is read by the footprint resolve after the march, never by it. The window is
+//! **The key** is the anchor's sim key with its window and quality group reset ([`SimConfig::keyed`]), the quad's address,
+//! the texel resolution and the landing its records stand at. The quality group is no march's input: `tau` is read by
+//! the footprint resolve after the march, and the spread-copy add-on is the copy count. The window is
 //! the address's own rectangle ([`Quad::sim`] sets it) and an anchor carries whichever one its view had, so it is
 //! reset: two anchors that differ only there compute the same quad and share its entry. The free-fall plane's window
 //! is its `(ξ, η)` rectangle ([`super::holds_window`]), what the quad is a cell of, so there it stays in the key. Every

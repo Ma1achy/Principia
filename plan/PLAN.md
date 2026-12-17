@@ -592,8 +592,12 @@ stain. Overlays are not in the stain: they are the app's one Overlays menu's (Ov
   with its side, "No value", after its end, the chart and View frames, the mirror-identified view, the lint's
   exception; not built: "past a bounded edge" (no app chart has a curve axis), the (L_z, K) target in the app (no
   such held chart), and the per-outcome palette after its end, which is the colour slot's (TASK-M7-48)
-- Chart position's colour: the bases as map modes (Gradient, Site blend, Palette), the layers and lightness changes as
-  combiner nodes, and the calibrations (TASK-M7-48)
+- Chart position's colour: the bases (Gradient with the Torus, Site blend, Palette), the layers and the brightness
+  occupants, and the calibrations (TASK-M7-48). Built: the slot in the colour node, its three layer slots mixed in
+  OKLab in the node itself (no combinator nodes), the field in chart units, the calibrations provisional until M7, the
+  legend's base, bar, Torus period and results keys; not built: the brightness occupants in the app (Displacement and
+  Left its starting tile need the t = 0 point, which no stain input carries; their CPU twins are built), the cylinder
+  in the shader (no app chart reaches it), and the per-outcome palette after its end
 - Chart position's Picture base, the fade off the slice and the ensemble's nominal copy (TASK-M7-49)
 - Replace-L's keep in gamut option: chroma scaled by min(1, L/0.75, (1 − L)/0.35), off by default (TASK-M7-50)
 - The one projection: each target chart's projection, the leaving rule on main's clamped encode and a curve axis's

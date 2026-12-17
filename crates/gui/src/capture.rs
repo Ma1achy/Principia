@@ -296,6 +296,8 @@ pub enum RunCase {
     EditE,
     /// `run_on_gpu`: the field's quads switched to the GPU, the focus on the switch.
     OnGpu,
+    /// `run_low_addons`: Low selected with both add-ons on, spread copy and FTLE, the focus on FTLE, the last row.
+    LowAddons,
 }
 
 /// R-451 B8's golden cases of the compass's cube: the plane the case sets, in the mock preset's frame `(e_a, e_b, e_d)`,
@@ -389,7 +391,7 @@ pub const LOCK_AT: (f32, f32) = (0.35, 0.6);
 
 /// The steps by name: the closed list (RQ-253), with the keyboard's keys (TASK-M6-25), the Manifold view's
 /// (TASK-M6-26), the hover, Alt+1 and Space (TASK-M6-27), and R-451 B8's compass cases (TASK-M6-33).
-pub const STEPS: [(&str, Step); 61] = [
+pub const STEPS: [(&str, Step); 62] = [
     ("f3", Step::F3),
     ("raise_warning", Step::RaiseWarning),
     ("raise_error", Step::RaiseError),
@@ -437,6 +439,7 @@ pub const STEPS: [(&str, Step); 61] = [
     ("tier_high", Step::Tier(engine::field::ensemble::Tier::High)),
     ("unresolved", Step::Unresolved),
     ("run_on_gpu", Step::Run(RunCase::OnGpu)),
+    ("run_low_addons", Step::Run(RunCase::LowAddons)),
     ("listen", Step::Listen),
     ("listen_controls", Step::ListenControls),
     ("inspector_pane1", Step::Inspector(InspectorCase::Pane1)),
@@ -559,6 +562,19 @@ pub fn run_case<S: crate::side::EngineSide>(
         RunCase::OnGpu => {
             app.windows.run.gpu = true;
             [run::QUAD, run::COMPUTE_ON[1].0]
+        }
+        RunCase::LowAddons => {
+            use crate::windows::quality::Addon;
+            q.select(Mode::Tier(engine::field::ensemble::Tier::Low));
+            q.set_addon(Addon::SpreadCopy, true);
+            let addons = q.set_addon(Addon::Ftle, true);
+            app.set_field(engine::contract::set_field::SetField {
+                edit: engine::contract::set_field::Edit::Sim(
+                    engine::contract::set_field::SimField::Quality(addons),
+                ),
+                no_history: false,
+            });
+            [run::REFINEMENT, run::FTLE_ADDON]
         }
     };
     app.view.focus.path = vec![
@@ -1317,6 +1333,33 @@ pub struct Args {
     /// The horizon `T` the real engine's field is marched to (`--horizon <T>`), as written: each sample's state is its
     /// state at `T` or at its end; none keeps the capture's own.
     pub horizon: Option<String>,
+    /// Stain params to set before the shot (`--set name=value,…`, a vector's components joined by `:`): each on every
+    /// node of the stain that declares it. Each value as written, checked to be numbers.
+    pub set: Vec<(String, String)>,
+}
+
+/// `--set`'s `name=value,…`, a vector's components joined by `:`.
+fn parse_set(text: &str) -> Result<Vec<(String, String)>, String> {
+    text.split(',')
+        .map(|item| {
+            let (name, value) = item
+                .split_once('=')
+                .ok_or(format!("capture: --set takes name=value, not `{item}`"))?;
+            set_values(name, value)?;
+            Ok((name.to_owned(), value.to_owned()))
+        })
+        .collect()
+}
+
+/// A `--set` value's numbers.
+pub fn set_values(name: &str, value: &str) -> Result<Vec<f64>, String> {
+    value
+        .split(':')
+        .map(|v| {
+            v.parse::<f64>()
+                .map_err(|_| format!("capture: --set {name}: `{v}` is not a number"))
+        })
+        .collect()
 }
 
 impl Args {
@@ -1326,7 +1369,7 @@ impl Args {
             (None, None, None, None, None, None, None);
         let (mut lines, mut axes, mut preset, mut symmetry) = (None, None, None, None);
         let (mut chart, mut links) = (None, None);
-        let (mut stain, mut horizon) = (None, None);
+        let (mut stain, mut horizon, mut set) = (None, None, None);
         let mut it = args.iter();
         while let Some(flag) = it.next() {
             let slot = match flag.as_str() {
@@ -1345,6 +1388,7 @@ impl Args {
                 "--links" => &mut links,
                 "--stain" => &mut stain,
                 "--horizon" => &mut horizon,
+                "--set" => &mut set,
                 other => return Err(format!("capture: unknown argument `{other}`")),
             };
             let value = it
@@ -1372,6 +1416,7 @@ impl Args {
                 Some(other) => return Err(format!("capture: --grid is on or off, not `{other}`")),
             },
             lines: (lines, axes),
+            set: set.as_deref().map_or(Ok(Vec::new()), parse_set)?,
             stain,
             horizon: match horizon {
                 Some(t) if t.parse::<f64>().is_ok_and(|t| t.is_finite() && t > 0.0) => Some(t),

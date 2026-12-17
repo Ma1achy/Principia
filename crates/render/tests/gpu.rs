@@ -14,6 +14,7 @@ mod palettes;
 mod assemble;
 mod categorical_palette;
 mod chart_position_gpu;
+mod chart_position_slot_gpu;
 mod chazy_stains;
 mod codegen;
 mod colour_independence;

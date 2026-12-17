@@ -48,9 +48,11 @@ pub struct SimConfig {
 }
 
 impl SimConfig {
-    /// What a march is keyed on: this config with the fields the march never reads reset (`quality.tau`, which the
-    /// footprint resolve reads after it). Every cache of a march compares and keys through this, never through the
-    /// whole config: a `tau` edit would march again (gui_state_contract §6, not every quality field is on the sim key).
+    /// What a march is keyed on: this config with the fields the march never reads reset (the quality group: `tau`,
+    /// which the footprint resolve reads after the march; the spread-copy add-on, which is the copy count, each copy its
+    /// own entry; and the FTLE add-on, which no march reads yet). Every cache of a march compares and keys through this,
+    /// never through the whole config: a `tau` edit or an add-on toggled would march every quad again for the same
+    /// records. The change that marches the shadow must key the FTLE add-on here.
     pub fn keyed(&self) -> SimConfig {
         SimConfig {
             quality: Quality::default(),
@@ -837,12 +839,20 @@ pub struct Quality {
     /// The split threshold `tau` on a footprint's `ensemble_spread` (refinement policy § 1). The footprint resolve
     /// reads it and the march never does, so [`SimConfig::keyed`] resets it: a new `tau` marches nothing.
     pub tau: f64,
+    /// The Potato and Low tiers' "spread copy" add-on: `E = 1`, one Halton copy beside each sample, where the tier
+    /// alone has none. Read under those two tiers only; the tier stays selected.
+    pub spread_copy: bool,
+    /// The Potato and Low tiers' "FTLE" add-on: the Benettin shadow on, where the tier alone has it off. Read under
+    /// those two tiers only; the tier stays selected.
+    pub ftle: bool,
 }
 
 impl Default for Quality {
     fn default() -> Self {
         Self {
             tau: REFINE_TAU.number(),
+            spread_copy: false,
+            ftle: false,
         }
     }
 }

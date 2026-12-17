@@ -21,6 +21,8 @@ use crate::contract::sim_config::Plane;
 use crate::edge::saturate::Squash;
 use crate::edge::Kind;
 
+pub mod chart;
+
 #[cfg(test)]
 mod tests;
 

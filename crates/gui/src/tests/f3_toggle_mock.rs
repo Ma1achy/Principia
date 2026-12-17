@@ -44,13 +44,13 @@ fn f3_toggle_mock_figure_identical_underneath() {
     let on = shoot(canvas.clone(), &[]);
     let off = shoot(canvas.clone(), &[Step::F3]);
     let back = shoot(canvas, &[Step::F3, Step::F3]);
-    let rect = figure_px();
     assert_eq!(
-        rect,
+        figure_px(),
         [594, 73, 1596, 978],
         "the figure's rect is 01_main.png's figure box, less its vertical axis strip (36 points), horizontal one (28) and its header strip (20 \
          points), at 1.5 pixels a point"
     );
+    let rect = super::f3_fills_window_mock::untouched_px();
     check_same_figure(&on, &off, rect);
     let clear = clear_colour(&egui::Visuals::dark()).to_array();
     assert_eq!(on.rgba, back.rgba, "F3 twice is not the shell again");

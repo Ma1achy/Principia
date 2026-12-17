@@ -3077,8 +3077,8 @@ mod view_values {
             all.iter().any(|t| t.contains("z_α")),
             "the axis's short name z_α is not under the figure: {all:?}"
         );
-        // The chart "z_α × z_β": z_α runs from z(0, ½) to z(1, ½) across the figure.
-        let [s0, _, s1, _] = lay.span(true);
+        // The chart "z_α × z_β": z_α runs from z(0, ½) to z(1, ½) across the figure, the view square.
+        let [s0, _, s1, _] = crate::explore::axis_labels::figure_in(lay.figure, lay.field).1;
         let (lo, hi) = (point(plane, s0, 0.5)[0], point(plane, s1, 0.5)[0]);
         for (text, want) in [(&low, lo), (&high, hi)] {
             let got = number(text).unwrap();

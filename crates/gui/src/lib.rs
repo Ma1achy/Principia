@@ -49,6 +49,7 @@ mod tests {
     mod about;
     mod builtins_as_yours;
     mod canvas_gestures_mock;
+    mod chart_axis_names;
     mod chart_builder_one_d;
     mod cli;
     mod code_views;
@@ -80,6 +81,7 @@ mod tests {
     mod listen;
     mod loading_indicator;
     mod lock_moves_no_view;
+    mod low_addons;
     mod manifold_panel;
     mod manifold_view_basis;
     mod mark_clamped_saturated;

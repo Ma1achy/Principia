@@ -362,7 +362,10 @@ fn real_copies_a_tau_edit_re_resolves_and_marches_nothing() {
     let tau = 0.5;
     check_tau_edit(
         SetField {
-            edit: Edit::Sim(SimField::Quality(Quality { tau })),
+            edit: Edit::Sim(SimField::Quality(Quality {
+                tau,
+                ..Quality::default()
+            })),
             no_history: false,
         },
         tau,
@@ -406,7 +409,10 @@ fn real_copies_a_tau_edit_marches_no_pinned_ic() {
     use engine::contract::set_field::{Edit, SetField, SimField};
     use engine::contract::sim_config::{Horizon, Quality};
     check_pinned_tau(SetField {
-        edit: Edit::Sim(SimField::Quality(Quality { tau: 0.5 })),
+        edit: Edit::Sim(SimField::Quality(Quality {
+            tau: 0.5,
+            ..Quality::default()
+        })),
         no_history: false,
     });
     super::support::rejects_with(
@@ -474,7 +480,10 @@ fn real_copies_a_tau_edit_keeps_the_hover_trace() {
     use engine::contract::set_field::{Edit, SetField, SimField};
     use engine::contract::sim_config::{Horizon, Quality};
     check_hover_kept(SetField {
-        edit: Edit::Sim(SimField::Quality(Quality { tau: 0.5 })),
+        edit: Edit::Sim(SimField::Quality(Quality {
+            tau: 0.5,
+            ..Quality::default()
+        })),
         no_history: false,
     });
     super::support::rejects_with(

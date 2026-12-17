@@ -1658,6 +1658,294 @@ pub const HUE_WHEEL_C: ConstantBuilder = ConstantBuilder {
     provisional: None,
 };
 
+// ── Chart position's colour slot (state map SM6, SM11): the prototype's values, proposed, each confirmed at the M7 gate ──
+//
+// Each is a presentation constant: it decides no stored bit. Render reads them, and the shader's colour node holds the
+// same literals, which `render`'s `chart_position_slot` test holds to these.
+
+/// The requirement the colour slot's calibrations are proposed under, each the prototype's value with its evidence,
+/// confirmed at the M7 gate: state map SM6 and SM11.
+const CHART_SLOT: &str = "state map SM6 and SM11 calibrations";
+
+/// The shape sphere's one-to-one map's lightness at the equator, `L = L₀ + slope·n₃` (state map SM6): 0.64, the prototype's; 0 out-of-gamut samples over the sphere with its chroma.
+pub const CHART_SLOT_SPHERE_L0: ConstantBuilder = proposed(
+    "chart_slot_sphere_l0",
+    0.64,
+    Admissibility::CanonicalUnits,
+    CHART_SLOT,
+    "M7",
+);
+
+/// The shape sphere's one-to-one map's lightness slope along `n₃` (state map SM6): 0.20, the prototype's.
+pub const CHART_SLOT_SPHERE_L_SLOPE: ConstantBuilder = proposed(
+    "chart_slot_sphere_l_slope",
+    0.2,
+    Admissibility::CanonicalUnits,
+    CHART_SLOT,
+    "M7",
+);
+
+/// The shape sphere's one-to-one map's chroma scale, `(a, b) = C·(n₁, n₂)` (state map SM6): 0.095, the prototype's, the largest that keeps the map in gamut.
+pub const CHART_SLOT_SPHERE_C: ConstantBuilder = proposed(
+    "chart_slot_sphere_c",
+    0.095,
+    Admissibility::CanonicalUnits,
+    CHART_SLOT,
+    "M7",
+);
+
+/// The plane's one-to-one map's lightness (state map SM6): 0.75, the prototype's.
+pub const CHART_SLOT_PLANE_L: ConstantBuilder = proposed(
+    "chart_slot_plane_l",
+    0.75,
+    Admissibility::CanonicalUnits,
+    CHART_SLOT,
+    "M7",
+);
+
+/// The plane's one-to-one map's chroma scale, `(a, b) = C·(sₓ, s_y)` (state map SM6): 0.095, the prototype's, the largest that keeps `[−1, 1]²` in gamut.
+pub const CHART_SLOT_PLANE_C: ConstantBuilder = proposed(
+    "chart_slot_plane_c",
+    0.095,
+    Admissibility::CanonicalUnits,
+    CHART_SLOT,
+    "M7",
+);
+
+/// The cylinder's 2D map's lightness at `s = 0` (state map SM6): 0.66, the prototype's.
+pub const CHART_SLOT_CYLINDER_L0: ConstantBuilder = proposed(
+    "chart_slot_cylinder_l0",
+    0.66,
+    Admissibility::CanonicalUnits,
+    CHART_SLOT,
+    "M7",
+);
+
+/// The cylinder's 2D map's lightness span, `L = L₀ + slope·tanh(v/κ)` (state map SM6): 0.12, the prototype's.
+pub const CHART_SLOT_CYLINDER_L_SLOPE: ConstantBuilder = proposed(
+    "chart_slot_cylinder_l_slope",
+    0.12,
+    Admissibility::CanonicalUnits,
+    CHART_SLOT,
+    "M7",
+);
+
+/// The cylinder's 2D map's chroma, `(a, b) = C·(cos θ, sin θ)` (state map SM6): 0.09, the prototype's.
+pub const CHART_SLOT_CYLINDER_C: ConstantBuilder = proposed(
+    "chart_slot_cylinder_c",
+    0.09,
+    Admissibility::CanonicalUnits,
+    CHART_SLOT,
+    "M7",
+);
+
+/// The cylinder's line compaction, `s = tanh(v/κ)` (state map SM6): 0.6, the dilation's home half-range.
+pub const CHART_SLOT_CYLINDER_KAPPA: ConstantBuilder = proposed(
+    "chart_slot_cylinder_kappa",
+    0.6,
+    Admissibility::CanonicalUnits,
+    CHART_SLOT,
+    "M7",
+);
+
+/// The simplex's 2D map's lightness (state map SM6): 0.70, the prototype's.
+pub const CHART_SLOT_SIMPLEX_L: ConstantBuilder = proposed(
+    "chart_slot_simplex_l",
+    0.7,
+    Admissibility::CanonicalUnits,
+    CHART_SLOT,
+    "M7",
+);
+
+/// The simplex's 2D map's chroma scale, `(a, b) = C·Σ mᵢ ûᵢ` (state map SM6): 0.15, the prototype's 1.5 × 0.10.
+pub const CHART_SLOT_SIMPLEX_C: ConstantBuilder = proposed(
+    "chart_slot_simplex_c",
+    0.15,
+    Admissibility::CanonicalUnits,
+    CHART_SLOT,
+    "M7",
+);
+
+/// The colour slot's hue circle's OKLCH lightness (state map SM11): 0.75, the prototype's.
+pub const CHART_SLOT_HUE_L: ConstantBuilder = proposed(
+    "chart_slot_hue_l",
+    0.75,
+    Admissibility::CanonicalUnits,
+    CHART_SLOT,
+    "M7",
+);
+
+/// The colour slot's hue circle's OKLCH chroma (state map SM11): 0.10, the prototype's.
+pub const CHART_SLOT_HUE_C: ConstantBuilder = proposed(
+    "chart_slot_hue_c",
+    0.1,
+    Admissibility::CanonicalUnits,
+    CHART_SLOT,
+    "M7",
+);
+
+/// The index swatches' lightness (state map SM11): 0.72, the prototype's.
+pub const CHART_SLOT_INDEX_L: ConstantBuilder = proposed(
+    "chart_slot_index_l",
+    0.72,
+    Admissibility::CanonicalUnits,
+    CHART_SLOT,
+    "M7",
+);
+
+/// The index swatches' chroma step, `(a, b) = C·(i mod 3 − 1, j mod 3 − 1)` (state map SM11): 0.08, the prototype's, the ±C square in sRGB from L 0.65 to 0.80.
+pub const CHART_SLOT_INDEX_C: ConstantBuilder = proposed(
+    "chart_slot_index_c",
+    0.08,
+    Admissibility::CanonicalUnits,
+    CHART_SLOT,
+    "M7",
+);
+
+/// The triangles' index swatch lightness where the triangle points down (`o = 1`, state map SM11): 0.75, the code's.
+pub const CHART_SLOT_TRI_L_UP: ConstantBuilder = proposed(
+    "chart_slot_tri_l_up",
+    0.75,
+    Admissibility::CanonicalUnits,
+    CHART_SLOT,
+    "M7",
+);
+
+/// The triangles' index swatch lightness where `o = 0` (state map SM11): 0.69, the code's.
+pub const CHART_SLOT_TRI_L_DOWN: ConstantBuilder = proposed(
+    "chart_slot_tri_l_down",
+    0.69,
+    Admissibility::CanonicalUnits,
+    CHART_SLOT,
+    "M7",
+);
+
+/// The golden-angle swatches' OKLCH lightness (state map SM11): 0.72, the prototype's.
+pub const CHART_SLOT_GOLDEN_L: ConstantBuilder = proposed(
+    "chart_slot_golden_l",
+    0.72,
+    Admissibility::CanonicalUnits,
+    CHART_SLOT,
+    "M7",
+);
+
+/// The golden-angle swatches' OKLCH chroma (state map SM11): 0.09, the prototype's.
+pub const CHART_SLOT_GOLDEN_C: ConstantBuilder = proposed(
+    "chart_slot_golden_c",
+    0.09,
+    Admissibility::CanonicalUnits,
+    CHART_SLOT,
+    "M7",
+);
+
+/// The tilings' and lattices' default spacing, tiles across the square (state map SM11, SM13's tiling defaults): 6, the prototype's.
+pub const CHART_SLOT_TILES_ACROSS: ConstantBuilder = proposed(
+    "chart_slot_tiles_across",
+    6.0,
+    Admissibility::CanonicalUnits,
+    CHART_SLOT,
+    "M7",
+);
+
+/// A layer's line half-width in tile units, and the offset a tile edge is found at (state map SM11): 0.045, the prototype's.
+pub const CHART_SLOT_LINE_HALF: ConstantBuilder = proposed(
+    "chart_slot_line_half",
+    0.045,
+    Admissibility::CanonicalUnits,
+    CHART_SLOT,
+    "M7",
+);
+
+/// A site dot's radius in tile units (state map SM11): 0.13, the prototype's.
+pub const CHART_SLOT_DOT_RADIUS: ConstantBuilder = proposed(
+    "chart_slot_dot_radius",
+    0.13,
+    Admissibility::CanonicalUnits,
+    CHART_SLOT,
+    "M7",
+);
+
+/// The Torus gradient's major radius `R` in OKLab `(a, b)` (state map SM6): 0.074, the prototype's, 0.9745 of the largest in-gamut scale of `(R, r)`.
+pub const CHART_SLOT_TORUS_R_MAJOR: ConstantBuilder = proposed(
+    "chart_slot_torus_r_major",
+    0.074,
+    Admissibility::CanonicalUnits,
+    CHART_SLOT,
+    "M7",
+);
+
+/// The Torus gradient's tube radius `r` in chroma (state map SM6): 0.037, the prototype's.
+pub const CHART_SLOT_TORUS_R_MINOR: ConstantBuilder = proposed(
+    "chart_slot_torus_r_minor",
+    0.037,
+    Admissibility::CanonicalUnits,
+    CHART_SLOT,
+    "M7",
+);
+
+/// The Torus gradient's centre lightness `L₀` (state map SM6): 0.70, the prototype's.
+pub const CHART_SLOT_TORUS_L0: ConstantBuilder = proposed(
+    "chart_slot_torus_l0",
+    0.7,
+    Admissibility::CanonicalUnits,
+    CHART_SLOT,
+    "M7",
+);
+
+/// The Torus gradient's tube radius `r_L` in lightness (state map SM6): 0.12, the prototype's.
+pub const CHART_SLOT_TORUS_R_L: ConstantBuilder = proposed(
+    "chart_slot_torus_r_l",
+    0.12,
+    Admissibility::CanonicalUnits,
+    CHART_SLOT,
+    "M7",
+);
+
+/// The Torus gradient's default Repeats across the square (state map SM11): 2, the prototype's.
+pub const CHART_SLOT_TORUS_REPEATS: ConstantBuilder = proposed(
+    "chart_slot_torus_repeats",
+    2.0,
+    Admissibility::CanonicalUnits,
+    CHART_SLOT,
+    "M7",
+);
+
+/// Displacement's brightness at no displacement, `B = floor + span·min(1, d/(D/2))` (state map SM11): 0.18, the prototype's.
+pub const CHART_SLOT_DISP_FLOOR: ConstantBuilder = proposed(
+    "chart_slot_disp_floor",
+    0.18,
+    Admissibility::CanonicalUnits,
+    CHART_SLOT,
+    "M7",
+);
+
+/// Displacement's brightness span (state map SM11): 0.66, the prototype's.
+pub const CHART_SLOT_DISP_SPAN: ConstantBuilder = proposed(
+    "chart_slot_disp_span",
+    0.66,
+    Admissibility::CanonicalUnits,
+    CHART_SLOT,
+    "M7",
+);
+
+/// Left its starting tile's brightness where the tile is the same (state map SM11): 0.30, the prototype's.
+pub const CHART_SLOT_TILE_SAME: ConstantBuilder = proposed(
+    "chart_slot_tile_same",
+    0.3,
+    Admissibility::CanonicalUnits,
+    CHART_SLOT,
+    "M7",
+);
+
+/// Left its starting tile's brightness where it left the tile (state map SM11): 0.78, the prototype's.
+pub const CHART_SLOT_TILE_LEFT: ConstantBuilder = proposed(
+    "chart_slot_tile_left",
+    0.78,
+    Admissibility::CanonicalUnits,
+    CHART_SLOT,
+    "M7",
+);
+
 /// The bound on a custom-stop ramp's OKLab `a` and `b`, each in `[−1, 1]` (colour_composition §9.4, "The custom-stop
 /// ramp"; R-72, REQ-COL-140): within it the OKLab→linear conversion's cubes stay at most 13.5 in magnitude, so the
 /// ramp's linear sRGB is finite, and every sRGB colour lies inside it. Admissible as expressed in canonical units: an
@@ -2360,6 +2648,37 @@ pub const REGISTER: &[ConstantBuilder] = &[
     HUE_WHEEL_L,
     HUE_WHEEL_C,
     RAMP_OKLAB_AB_MAX,
+    CHART_SLOT_SPHERE_L0,
+    CHART_SLOT_SPHERE_L_SLOPE,
+    CHART_SLOT_SPHERE_C,
+    CHART_SLOT_PLANE_L,
+    CHART_SLOT_PLANE_C,
+    CHART_SLOT_CYLINDER_L0,
+    CHART_SLOT_CYLINDER_L_SLOPE,
+    CHART_SLOT_CYLINDER_C,
+    CHART_SLOT_CYLINDER_KAPPA,
+    CHART_SLOT_SIMPLEX_L,
+    CHART_SLOT_SIMPLEX_C,
+    CHART_SLOT_HUE_L,
+    CHART_SLOT_HUE_C,
+    CHART_SLOT_INDEX_L,
+    CHART_SLOT_INDEX_C,
+    CHART_SLOT_TRI_L_UP,
+    CHART_SLOT_TRI_L_DOWN,
+    CHART_SLOT_GOLDEN_L,
+    CHART_SLOT_GOLDEN_C,
+    CHART_SLOT_TILES_ACROSS,
+    CHART_SLOT_LINE_HALF,
+    CHART_SLOT_DOT_RADIUS,
+    CHART_SLOT_TORUS_R_MAJOR,
+    CHART_SLOT_TORUS_R_MINOR,
+    CHART_SLOT_TORUS_L0,
+    CHART_SLOT_TORUS_R_L,
+    CHART_SLOT_TORUS_REPEATS,
+    CHART_SLOT_DISP_FLOOR,
+    CHART_SLOT_DISP_SPAN,
+    CHART_SLOT_TILE_SAME,
+    CHART_SLOT_TILE_LEFT,
     R_POLE,
     THETA_REF_STEPS,
     THETA_REF_NONE,

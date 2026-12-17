@@ -1214,11 +1214,13 @@ mod mock_engine_contract {
         );
         let l = layout();
         let figure = whole(l.figure);
-        check_identical_over(&base, &f3, figure, "F3 off");
+        // Over the canvas but the vertical ruler's strip, which stands against the field's square in its left margin.
+        let untouched = super::super::f3_fills_window_mock::untouched_px();
+        check_identical_over(&base, &f3, untouched, "F3 off");
         check_identical_over(
             &base,
             &raised,
-            figure,
+            untouched,
             "a warning, an error and the console",
         );
         // The figure is the stand-in, not a flat fill: it has more than one colour.

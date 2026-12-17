@@ -512,7 +512,7 @@ negative_control!(
 /// since TASK-M3-41), the hatch's numbers, the hue
 /// wheel's, the diverging fields' `x₀` (TASK-M7-05) and the custom-stop ramp's OKLab bound (TASK-M7-11). None decides
 /// a stored bit, so none is hashed (dd_generation_root §3.8, "The hash").
-const PRESENTATION: [&str; 15] = [
+const PRESENTATION: [&str; 46] = [
     "log_floor_d_min",
     "log_floor_dE_max",
     "log_floor_dE_reg_max",
@@ -528,6 +528,37 @@ const PRESENTATION: [&str; 15] = [
     "diverging_x0_E_0",
     "diverging_x0_Lz_0",
     "ramp_oklab_ab_max",
+    "chart_slot_sphere_l0",
+    "chart_slot_sphere_l_slope",
+    "chart_slot_sphere_c",
+    "chart_slot_plane_l",
+    "chart_slot_plane_c",
+    "chart_slot_cylinder_l0",
+    "chart_slot_cylinder_l_slope",
+    "chart_slot_cylinder_c",
+    "chart_slot_cylinder_kappa",
+    "chart_slot_simplex_l",
+    "chart_slot_simplex_c",
+    "chart_slot_hue_l",
+    "chart_slot_hue_c",
+    "chart_slot_index_l",
+    "chart_slot_index_c",
+    "chart_slot_tri_l_up",
+    "chart_slot_tri_l_down",
+    "chart_slot_golden_l",
+    "chart_slot_golden_c",
+    "chart_slot_tiles_across",
+    "chart_slot_line_half",
+    "chart_slot_dot_radius",
+    "chart_slot_torus_r_major",
+    "chart_slot_torus_r_minor",
+    "chart_slot_torus_l0",
+    "chart_slot_torus_r_l",
+    "chart_slot_torus_repeats",
+    "chart_slot_disp_floor",
+    "chart_slot_disp_span",
+    "chart_slot_tile_same",
+    "chart_slot_tile_left",
 ];
 
 /// The calibrations the register holds: the M1 gate's (R-433), `r_pole`, the pole hold's radius, a march parameter that

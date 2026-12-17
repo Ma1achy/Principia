@@ -18,6 +18,7 @@ use engine::contract::set_field::{Edit, RenderField, SetField};
 use super::support::{headless, mock_app, press, rejects};
 use crate::app::{clear_colour, App, FigureCallback};
 use crate::capture::{self, shoot, Shot, Step, FORMAT, PIXELS_PER_POINT, SIZE};
+use crate::explore::axis_labels::{figure_in, strips};
 use crate::headless::Headless;
 use crate::layout::{Layout, Placement};
 use crate::mock::canvas::{FigureCanvas, MockCanvas};
@@ -47,10 +48,16 @@ pub(super) fn shown_px() -> [usize; 4] {
     px(layout().field)
 }
 
-/// The figure canvas's rect in the capture's pixels: where the layer shown draws the figure, which is more than the
-/// field's square.
-pub(super) fn figure_px() -> [usize; 4] {
-    px(layout().figure)
+/// The canvas less the vertical ruler's strip, in the capture's pixels: where the egui layer draws nothing over the
+/// figure. The rulers stand against the field's square, so in a canvas wider than the square the vertical one lies in
+/// the canvas's left margin.
+pub(super) fn untouched_px() -> [usize; 4] {
+    let l = layout();
+    let (_, strip_y) = strips(figure_in(l.figure, l.field).0);
+    px(egui::Rect::from_min_max(
+        egui::pos2(strip_y.max.x, l.figure.min.y),
+        l.figure.max,
+    ))
 }
 
 pub(super) fn pixel(rgba: &[u8], x: usize, y: usize) -> [u8; 4] {
@@ -867,7 +874,7 @@ fn stand_in_with(canvas: &Arc<MockCanvas>, view: (f64, f64), lines: &Flagged) ->
 #[test]
 fn f3_fills_window_mock_views_identical_over_the_rect() {
     let canvas = canvas();
-    let rect = figure_px();
+    let rect = untouched_px();
     let span = layout().placement().span();
     for view in VIEWS {
         let (on, off) = shown_and_hidden(&canvas, view);
