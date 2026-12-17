@@ -12,8 +12,8 @@
 //!   `SimStateFTLE`, word and `ICDescriptor`) equal, on a quad whose slot count is padded to a flat grid's and on one
 //!   that is not, by the default pair and by another. The survey's lane is the loop the CPU field marches, so any
 //!   difference is the survey field's assembly. Control: the slots read back in mirrored order.
-//! - The survey field's quad at a landing short of the horizon is the CPU field's at it bit for bit, by the default pair
-//!   and by another, with at least one sample still undecided there (bounded, the label of a march that reaches its
+//! - The survey field's quad at landings 0 and 16 of a horizon of 32 landings is the CPU field's at each bit for bit,
+//!   by the default pair and by another, with at least one sample still undecided there (bounded, the label of a march that reaches its
 //!   top). Controls: the survey's loop values left at the horizon's landings with each slot stopped at the landing
 //!   (its undecided samples then read `running`), and every quad marched to the horizon.
 //! - The survey field's copies 1 to 3 of a quad on the host are the CPU field's copies bit for bit, every sample's
@@ -233,8 +233,8 @@ validation::negative_control!(
 
 // ---- The survey field at a landing is the CPU field's at it. ------------------------------------------------------
 
-/// The landing asked for: half the horizon's, short of its top.
-const LANDING: u32 = 16;
+/// The landings asked for: the first, and half the horizon's, short of its top.
+const LANDINGS: [u32; 2] = [0, 16];
 
 fn check_landing_bits(field: &SurveyField<OnCpu>) {
     let pairs = [
@@ -244,7 +244,7 @@ fn check_landing_bits(field: &SurveyField<OnCpu>) {
             stepper: Stepper::Kdk,
         },
     ];
-    for integrator in pairs {
+    for (integrator, landing) in pairs.into_iter().flat_map(|i| LANDINGS.map(|l| (i, l))) {
         let sim = SimConfig {
             integrator,
             ..view(HORIZON)
@@ -252,7 +252,7 @@ fn check_landing_bits(field: &SurveyField<OnCpu>) {
         let n = 8;
         let at = |backend: &dyn FieldBackend| {
             backend
-                .stored_at(&sim, [n, n], 0, Some(LANDING), &crate::field::Cancel::new())
+                .stored_at(&sim, [n, n], 0, Some(landing), &crate::field::Cancel::new())
                 .expect("the quad at the landing")
                 .expect("a quad with no cancel set")
         };
@@ -270,7 +270,7 @@ fn check_landing_bits(field: &SurveyField<OnCpu>) {
             })
             .count();
         println!(
-            "{integrator:?} at landing {LANDING}: {undecided} of {} undecided, {differ} differ from the CPU's; classes \
+            "{integrator:?} at landing {landing}: {undecided} of {} undecided, {differ} differ from the CPU's; classes \
              CPU {:?}, survey {:?}",
             n * n,
             cpu.field.histogram(),

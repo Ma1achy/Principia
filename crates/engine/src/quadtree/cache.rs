@@ -255,15 +255,24 @@ impl QuadCache {
     fn matches(&self, entry: &Entry, key: &QuadKey) -> bool {
         #[cfg(feature = "controls")]
         {
-            (self.fault(Fault::IgnoreSim) || entry.key.sim == key.sim)
-                && (self.fault(Fault::IgnoreAddress) || entry.key.address == key.address)
-                && (self.fault(Fault::IgnoreN) || entry.key.n == key.n)
-                && (self.fault(Fault::IgnoreCopy) || entry.key.copy == key.copy)
-                && (self.fault(Fault::IgnoreLanding) || entry.key.landing == key.landing)
+            // Destructured, so a field added to the key fails to compile here instead of going uncompared.
+            let QuadKey {
+                sim,
+                address,
+                n,
+                source,
+                copy,
+                landing,
+            } = key;
+            (self.fault(Fault::IgnoreSim) || entry.key.sim == *sim)
+                && (self.fault(Fault::IgnoreAddress) || entry.key.address == *address)
+                && (self.fault(Fault::IgnoreN) || entry.key.n == *n)
+                && (self.fault(Fault::IgnoreCopy) || entry.key.copy == *copy)
+                && (self.fault(Fault::IgnoreLanding) || entry.key.landing == *landing)
                 && if self.fault(Fault::IgnoreDriver) {
-                    without_driver(&entry.key.source) == without_driver(&key.source)
+                    without_driver(&entry.key.source) == without_driver(source)
                 } else {
-                    entry.key.source == key.source
+                    entry.key.source == *source
                 }
         }
         #[cfg(not(feature = "controls"))]

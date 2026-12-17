@@ -7,6 +7,10 @@
 //! - **The horizon's end is the horizon.** On a horizon of 2.1249, short of a landing (its top rounds up to the
 //!   stored tick at 2.125, landing 17), a playhead at 2.1249 or past it is at the horizon (`None`), and one at 2.124 is
 //!   at landing 16. Control: the floor alone reads 2.1249 as landing 16.
+//! - **On a `Δ_sync` with no exact f32 value the landing is the readout's boundary.** On a horizon of 12 at
+//!   `Δ_sync = 0.1`, the playhead at 10 is landing 100 and at 0.5 landing 5, and at every `k·0.1` short of the horizon
+//!   it is the boundary Time's readout names ([`crate::time_coordinate::index_at_or_before`] on the f64 `Δ_sync`).
+//!   Control: the floor on the march's f32 `Δ_sync` reads 10 as landing 99.
 //! - **A landing's records are the march's at that landing.** A 4 × 4 quad of the start plane at landing `k` of a
 //!   horizon of 2 holds, for every sample, the outcome, the stored `SimState` word for word and the free-group word that
 //!   the column march of the horizon's run stores on its row `k` (`Slot::want`), for `k` = 0, 7 and 15. Control: the
@@ -131,6 +135,57 @@ validation::negative_control!(
     check_horizon_end(&crate::quadtree::floored_landing)
 );
 
+/// The floor on the march's f32 `Δ_sync` widened to f64: a control's.
+#[cfg(feature = "controls")]
+fn f32_floor(sim: &SimConfig, t: f64) -> Option<u32> {
+    if t >= sim.horizon.t {
+        return None;
+    }
+    let key = crate::first_slice::uniforms_for(sim).ok()?;
+    let grid = crate::field::record::Grid::of(&key);
+    let k = crate::time_coordinate::index_at_or_before(f64::from(grid.quantum()), t).ok()?;
+    (k < u64::from(grid.steps())).then_some(k as u32)
+}
+
+fn check_tenth_grid(rule: &dyn Fn(&SimConfig, f64) -> Option<u32>) {
+    let key = sim_on(Horizon {
+        t: 12.0,
+        delta_sync: 0.1,
+    });
+    for (t, want) in [(10.0, 100), (0.5, 5)] {
+        assert_eq!(
+            rule(&key, t),
+            Some(want),
+            "at Δ_sync 0.1 the playhead at {t} is not at landing {want}"
+        );
+    }
+    for k in 0..120u32 {
+        let t = f64::from(k) * 0.1;
+        let readout = crate::time_coordinate::index_at_or_before(0.1, t).expect("a boundary");
+        assert_eq!(
+            rule(&key, t).map(u64::from),
+            Some(readout),
+            "at Δ_sync 0.1 the playhead at {t} is not on the readout's boundary {readout}"
+        );
+    }
+}
+
+#[test]
+fn landing_a_non_dyadic_grid_is_the_readouts_boundary() {
+    check_tenth_grid(&playhead_landing);
+}
+
+#[cfg(feature = "controls")]
+mod landing_f32_floor {
+    use super::*;
+    validation::negative_control!(
+        landing_a_non_dyadic_grid_is_the_readouts_boundary,
+        "the floor on the march's f32 Δ_sync",
+        expected = "at Δ_sync 0.1 the playhead at 10 is not at landing 100",
+        check_tenth_grid(&f32_floor)
+    );
+}
+
 // --- a landing's records ------------------------------------------------------------------------------------------
 
 /// What each sample stores on row `k` of the column march of `key`'s horizon run: its outcome, `SimState` words and
@@ -173,6 +228,13 @@ fn check_landing_rows(records: &dyn Fn(&SimConfig, u32) -> Stored) {
     for k in [0, 7, 15] {
         let got = of_stored(&records(&key, k));
         let row = column_row(&key, k);
+        assert_eq!(
+            got.len(),
+            row.len(),
+            "landing {k}'s quad has {} samples, the column {}",
+            got.len(),
+            row.len()
+        );
         for (i, (g, r)) in got.iter().zip(&row).enumerate() {
             assert_eq!(
                 g, r,
