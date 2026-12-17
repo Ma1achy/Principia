@@ -1030,11 +1030,13 @@ impl Queue {
                 }
                 self.write_lock(me, runner.start.as_deref(), &config)?;
                 // A pass that fails (the state directory unreadable) is logged and tried again, and counts as idle, so a
-                // runner that can do nothing exits.
+                // runner that can do nothing exits. Not while it tends a child: a job whose end its file can't yet record
+                // keeps the runner, so the save is tried again until it lands; exiting would leave the job marked
+                // running with nothing to finish it.
                 let pass = runner.pass(&config).inspect_err(|message| {
                     log(&format!("runner {me}: {message}"));
                 });
-                if pass == Ok(true) {
+                if pass == Ok(true) || !runner.children.is_empty() {
                     idle_since = Instant::now();
                 } else if idle_since.elapsed() >= Duration::from_secs(config.idle) {
                     fs::remove_file(self.lock_path())
