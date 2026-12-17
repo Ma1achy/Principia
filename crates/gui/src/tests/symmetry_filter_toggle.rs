@@ -90,7 +90,7 @@ fn app_on(
     let side = RealSide::with_canvas(sim, render, canvas.clone())
         .following(Threaded::new(backend.clone()));
     let mut app = App::new(side, FORMAT);
-    app.windows.run.quad_n = 16;
+    app.windows.run.quality.set_n(16);
     app.windows.run.refine = false;
     app.windows.run.motion = false;
     let mut h = headless();

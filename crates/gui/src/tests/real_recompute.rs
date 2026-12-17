@@ -499,7 +499,7 @@ fn app_on(probe: &Arc<Probe>) -> (App<RealSide>, crate::headless::Headless, Arc<
     let service = Threaded::new(probe.clone());
     let side = RealSide::with_canvas(sim, render, canvas.clone()).following(service);
     let mut app = App::new(side, FORMAT);
-    app.windows.run.quad_n = N;
+    app.windows.run.quality.set_n(N);
     app.windows.run.refine = false;
     let mut h = headless();
     let _ = h.frame(&mut app, Vec::new());

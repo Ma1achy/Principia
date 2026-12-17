@@ -883,7 +883,7 @@ pub fn shoot_real(
 ) -> Result<Shot, String> {
     side.hold_clock();
     let mut app = crate::app::App::new(side, FORMAT).with_shaders(shaders);
-    app.windows.run.quad_n = quad_n;
+    app.windows.run.quality.set_n(quad_n);
     if let Some(check) = check {
         app = app.with_device_check(check);
     }
@@ -1301,6 +1301,10 @@ pub struct Args {
     /// The horizon `T` the real engine's field is marched to (`--horizon <T>`), as written: each sample's state is its
     /// state at `T` or at its end; none keeps the capture's own.
     pub horizon: Option<String>,
+    /// The chart preset the real engine's screenshot is taken on (`--plane <id>`), put on as the chart switcher puts it.
+    pub plane: Option<engine::chart_presets::ChartPreset>,
+    /// The masses of a third-body chart's screenshot (`--masses a:b:c`), a ratio of positive whole numbers.
+    pub masses: Option<[u32; 3]>,
     /// Stain params to set before the shot (`--set name=value,…`, a vector's components joined by `:`): each on every
     /// node of the stain that declares it. Each value as written, checked to be numbers.
     pub set: Vec<(String, String)>,
@@ -1337,7 +1341,8 @@ impl Args {
             (None, None, None, None, None, None, None);
         let (mut lines, mut axes, mut preset, mut symmetry) = (None, None, None, None);
         let (mut chart, mut links) = (None, None);
-        let (mut stain, mut horizon, mut set) = (None, None, None);
+        let (mut stain, mut horizon, mut plane, mut masses, mut set) =
+            (None, None, None, None, None);
         let mut it = args.iter();
         while let Some(flag) = it.next() {
             let slot = match flag.as_str() {
@@ -1356,6 +1361,8 @@ impl Args {
                 "--links" => &mut links,
                 "--stain" => &mut stain,
                 "--horizon" => &mut horizon,
+                "--plane" => &mut plane,
+                "--masses" => &mut masses,
                 "--set" => &mut set,
                 other => return Err(format!("capture: unknown argument `{other}`")),
             };
@@ -1399,6 +1406,28 @@ impl Args {
                     return Err(format!("capture: --symmetry is on or off, not `{other}`"))
                 }
             },
+            plane: plane
+                .map(|id| {
+                    engine::chart_presets::ChartPreset::ALL
+                        .into_iter()
+                        .find(|p| p.id() == id)
+                        .ok_or(format!(
+                            "capture: --plane is one of {:?}",
+                            engine::chart_presets::ChartPreset::ALL.map(|p| p.id())
+                        ))
+                })
+                .transpose()?,
+            masses: masses
+                .map(|m| {
+                    let parts: Result<Vec<u32>, _> = m.split(':').map(str::parse).collect();
+                    match parts.as_deref() {
+                        Ok(&[a, b, c]) if a > 0 && b > 0 && c > 0 => Ok([a, b, c]),
+                        _ => Err(format!(
+                            "capture: --masses is three positive whole numbers a:b:c, not `{m}`"
+                        )),
+                    }
+                })
+                .transpose()?,
             preset: preset
                 .map(|id| {
                     engine::outcome_presets::Preset::ALL

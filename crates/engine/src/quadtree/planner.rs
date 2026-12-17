@@ -75,6 +75,9 @@ pub trait QuadSource {
     /// What the source computes on: the device its quads are keyed on. Don't give this a default: a GPU source that
     /// forgot it would be keyed as the CPU and serve its quads to a CPU view.
     fn device(&self) -> Device;
+    /// The time a frame may spend on the source's work, `None` for best effort: a source that marches on the calling
+    /// thread spends about this a poll; one on worker threads ignores it.
+    fn set_frame_budget(&mut self, _budget: Option<std::time::Duration>) {}
     /// The samples done and to march, `(done, total)`, summed over the jobs held; none where there is nothing to
     /// count, as a source with no march has none.
     fn progress(&self) -> Option<(u64, u64)> {

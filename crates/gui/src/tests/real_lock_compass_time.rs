@@ -403,7 +403,7 @@ fn drawn_rig(panned: bool) -> (App<RealSide>, Headless, Layout) {
         RealSide::with_canvas(sim, render, canvas).following(Threaded::new(Arc::new(Cpu)));
     side.set_quad_resolution(16);
     let mut app = App::new(side, FORMAT);
-    app.windows.run.quad_n = 16;
+    app.windows.run.quality.set_n(16);
     // The root level alone: a debug build takes minutes to refine to the screen's.
     app.windows.run.refine = false;
     let mut h = headless();

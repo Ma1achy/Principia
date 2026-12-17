@@ -105,6 +105,7 @@ pub mod real {
                             &args.edits,
                             args.stain.as_deref(),
                             args.horizon.as_deref(),
+                            (args.plane, args.masses),
                             &args.set,
                         )?;
                         (side, canvas, None)
@@ -266,9 +267,15 @@ pub mod real {
         edits: &[engine::contract::set_field::SimField],
         stain: Option<&str>,
         horizon: Option<&str>,
+        (plane, masses): (Option<engine::chart_presets::ChartPreset>, Option<[u32; 3]>),
         set: &[(String, String)],
     ) -> Result<(RealSide, Arc<RealCanvas>), String> {
         let (mut sim, mut render) = capture_view();
+        if let Some(plane) = plane {
+            for field in plane.edits(&sim) {
+                engine::contract::store::write_sim(&mut sim, field);
+            }
+        }
         if let Some(preset) = preset {
             for field in preset.edits(&sim) {
                 engine::contract::store::write_sim(&mut sim, field);
@@ -277,6 +284,10 @@ pub mod real {
         }
         for field in edits {
             engine::contract::store::write_sim(&mut sim, field.clone());
+        }
+        if let Some(masses) = masses {
+            sim.chart.id = engine::contract::sim_config::ChartId::third_body(masses.map(f64::from))
+                .ok_or("capture: --masses are not positive")?;
         }
         if let Some(id) = stain {
             let id = engine::contract::stain::preset::library()

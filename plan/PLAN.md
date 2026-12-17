@@ -46,7 +46,7 @@ Open the app and see a real three-body field. The smallest piece, and nothing el
   square centred in the default figure rect, the free space left bare, and no button floats over the figure.
 
 **Vertical slice (a grid of quads).** The app shows the quads of the slice plane that cover the view: at the start the root quad alone, `N × N` texels with `N`
-chosen in the Run window's Quad section (16 to 256), each texel one simulation at its centre, drawn nearest-sampled into
+the quality table's (64 on every tier; the Run window's N field takes 16 to 256, a multiple of the decision grain), each texel one simulation at its centre, drawn nearest-sampled into
 the quad's rectangle of the figure. The quad is anchored on the sim key at the last edit that was not a pan or a zoom, so
 a pan or zoom moves the quad on the figure and recomputes nothing, while any other edit of the key (the horizon, a tilt,
 a chart choice) or Recompute anchors a new quad; a resize of the figure changes no texel. `engine::quadtree` holds the
@@ -81,8 +81,11 @@ width computes only the new column. The canvas draws one picture, `grid::assembl
 texels where it belongs on the one lattice `s/N` apart across seams, a blank texel for a quad not yet computed. Cancel
 halts the queue until the grid moves; a quad whose pass failed is not asked for again until the view's key changes. The
 overlay draws every quad's border (by state: computed, from cache, computing, queued, failed), its address and the cache
-use. The browser build's stepped march runs the same planner, a share of samples a frame. Not built: the refinement within a level (the
-quadtree's refine and coarsen by the planner), the stain-graph quad lines on the overlay pass. Next slice step: the stain
+use. The browser build's stepped march runs the same planner, a share of samples a frame. Below the cover the side grows the adaptive tree
+(`engine::quadtree::adaptive`): each resolved quad's `decide`, per 8 × 8 block of texels, keeps it, splits it or stops it at
+the screen floor (a trigger: every quad in view reaches one pixel a texel; `engine/examples/adaptive_measure.rs`
+measures it against the veto, the grain and the copies), `MAX_REL_DEPTH` levels below the view or the deepest level, and the draw list shows the mixed-level
+leaves; the quad lines label each leaf with its depth and decision. Not built: coarsening, the stain-graph quad lines on the overlay pass. Next slice step: the stain
 graph colouring the real quads (their records, not the outcome palette alone).
 
 ## C2 — The chart system

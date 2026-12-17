@@ -519,6 +519,7 @@ mod quad_screen {
             state,
             quad_state,
             stale_from,
+            leaf: None,
         };
         let overlay = |n, state, quad_state| QuadOverlay {
             quads: vec![quad(state, quad_state, None)],
@@ -647,6 +648,7 @@ mod quad_lines {
             state,
             quad_state,
             stale_from,
+            leaf: None,
         };
         QuadOverlay {
             quads: vec![

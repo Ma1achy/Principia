@@ -446,7 +446,7 @@ fn recompute_cancel() {
 }
 
 const HIGH: Settings = Settings {
-    n: 16,
+    n: crate::real::QUAD_N as u32,
     max_rel_depth: 6,
     e: 3,
     ftle: true,
@@ -460,14 +460,14 @@ fn run_fields_a_tier_shows_its_values_and_an_edit_switches_to_custom() {
     assert_eq!(q.shown(), HIGH);
     assert_eq!(q.shown().e, copies(Tier::High), "E is the engine's");
     assert!(q.greyed());
-    assert_eq!(q.text, ["16.7", "6", "3", "16"]);
+    assert_eq!(q.text, ["16.7", "6", "3", "64"]);
     // Edit E: Custom, with the other values kept.
     q.touch(Knob::E, "5");
     let custom_from_high = |q: &quality::Quality| {
         assert_eq!(q.mode, Mode::Custom);
         assert!(!q.greyed());
         assert_eq!(q.custom, Settings { e: 5, ..HIGH });
-        assert_eq!(q.text, ["16.7", "6", "5", "16"]);
+        assert_eq!(q.text, ["16.7", "6", "5", "64"]);
     };
     custom_from_high(&q);
     rejects("an edit that leaves the tier selected", || {
@@ -485,7 +485,7 @@ fn run_fields_a_tier_shows_its_values_and_an_edit_switches_to_custom() {
     let mut q = quality::Quality::default();
     q.select(Mode::Tier(Tier::High));
     q.touch(Knob::N, "12");
-    assert_eq!(q.custom, HIGH, "N is a power of two");
+    assert_eq!(q.custom, HIGH, "N is one of the quad resolutions");
     assert!(q.refused.is_some());
     // FTLE toggled from Low: Custom with FTLE on and Low's other values.
     let mut q = quality::Quality::default();

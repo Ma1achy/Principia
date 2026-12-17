@@ -52,8 +52,21 @@ outside its domain.**
 **The consequence, stated rather than inferred.** `adequate` is `tile ≤ 1` and the `ScreenFloor` veto
 is `tile ≤ 1` — **they meet on the same value**. So every in-view quad above the screen floor must
 split and every one at it stops. **The in-view tree is complete at screen resolution**, which is what a
-slippy map displays. **Must-split is the at-rest target (R-108):** during a gesture the frame budget governs —
+slippy map displays. **Must-split is the at-rest target:** during a gesture the frame budget governs —
 ancestors show, so there are never blanks — and completeness resumes at rest.
+
+**Shipped as a trigger** (`gui::real::FLOOR`), and measured against the veto (Keep first at any size) in
+`engine/examples/adaptive_measure.rs`, near-field and `config_stability` at horizon 10 on a 256 px screen. At `N = 8`
+the veto used 0.89 and 0.98 of the trigger's trajectories, keeping 13% and 2% of the screen above the floor, with image
+error 0 and 0.00017. At the shipped `N = 64` the two trees are identical: no 32 × 32 quadrant is wholly resolved above
+the floor. The veto would also bring back the zoom regression above, for any field coloured by a quantity the resolve
+does not check (it reads the shape and the event class only). `decide` runs on 8 × 8 blocks of footprints inside each
+64 × 64 quad (`gui::real::DECISION_GRAIN`); a block's decision is its quadrant's. With `E = 0`, or a copy refused, the
+camera alone decides; a resolved quad with a seam footprint stops as `Seam`. `Undetermined` stops a block only under
+the veto, and only where every unresolved footprint is exhausted. Under the trigger an exhausted quad in view splits to
+the floor like any other: a quad decided while its copies are still to come splits, so stopping it once they land would
+make the converged tree hang on when they landed. So under the shipped trigger the criterion's `tau` changes no depth in
+view; it weighs only the planner's order.
 
 | region | who decides depth | what the criterion does |
 |---|---|---|
@@ -108,7 +121,8 @@ floor and an undetermined footprint drive depth.
 footprint that once exceeded `tau` and has since settled is resolved. A latched running maximum is later work, measured
 in step 6.
 
-**A footprint undetermined by a regularised copy's step budget does not split.** Its copy ran out of its budget (the
+**A footprint undetermined by a regularised copy's step budget does not split** below the screen floor, or under the
+veto; in view above the floor the camera's must-split splits it like any other (§0.1). Its copy ran out of its budget (the
 sticky `budget_exhausted` flag, integrator contract Part 6), and halving the cell does not help it: it takes §6's
 `Undetermined` decision, never `Split`, and is never discarded and never treated as resolved. Its remedy is finer steps,
 as an explicit re-run, never an automatic one. **`Undetermined` keys on budget exhaustion only, never on the cap-hit

@@ -88,8 +88,18 @@ pub const FIELD_SIZE: [usize; 2] = [64, 64];
 /// The texel resolutions the quad's control offers, `N` across and up.
 pub const QUAD_RESOLUTIONS: [usize; 5] = [16, 32, 64, 128, 256];
 
-/// The quad's resolution the app starts on.
+/// The engine's quad: `N × N` texels, the unit of compute and storage, every tier's `N`.
 pub const QUAD_N: usize = 64;
+
+/// The screen floor's rule: a trigger, so every quad in view splits down to one pixel a texel and the criterion decides
+/// depth only below it. Don't switch to the veto: it keeps a resolved quad's texels coarse however far the view zooms
+/// in, where the resolve checks only the shape and event class, and `side`'s `grow` would first need its refused-copy
+/// lookup to see mirror-image addresses and its plane count to match the planner's.
+pub const FLOOR: engine::quadtree::adaptive::Floor = engine::quadtree::adaptive::Floor::Trigger;
+
+/// The decision grain: `engine::quadtree::adaptive::decide` runs on blocks of `DECISION_GRAIN × DECISION_GRAIN`
+/// footprints inside each quad. It divides every `N` the quad offers.
+pub const DECISION_GRAIN: usize = 8;
 
 /// `n` at the largest of [`QUAD_RESOLUTIONS`] not above it whose field has at most `max` samples, the most a storage
 /// buffer holds ([`RealCanvas::max_samples`]): a field past it would be computed and not drawn. At least the smallest.
