@@ -1499,6 +1499,358 @@ mod burrau_acute {
     }
 }
 
+mod display {
+    //! The symmetry filter as a display option on the real engine (design § 10.4): a real run's field put back together
+    //! from its kept half, the legend's statement of the canonical choice, and each preset's default.
+    //!
+    //! **Criteria, written before the first run.**
+    //!
+    //! 1. *A rest chart, one copy* (`symmetry_filter_rest_reconstructs`). The free-fall plane at the masses 3:4:5 (the
+    //!    mirror its only exact symmetry), at rest, its window `ξ, η ∈ [−1.5, 1.5]`, computed by the CPU backend at 16 × 16
+    //!    to `t = 4`. The filter's mask of that window at the field's own grid blanks exactly the 128 samples of the bottom
+    //!    eight rows (`η < 0`) and restores each from the sample in the same column and the mirrored row. Each blank sample
+    //!    put back from its kept twin through the mirror equals the computed one bit for bit: the outcome's state and
+    //!    detail equal, every `x` of the final positions and momenta equal and every `y` its negation, and the filter's
+    //!    fields (the outcome, the closest pair, the signed final `y` of body 0) restored by `Mask::fill` equal. The run is
+    //!    not trivial: at least two outcome codes, and the signed field nonzero at half the samples or more. Controls: a
+    //!    mirror whose signed field is not flipped, and the canonical side taken one row off, each fail.
+    //! 2. *The statement* (`symmetry_filter_statement`). With the filter on, the legend's line states the canonical choice,
+    //!    naming the declared symmetries: "symmetry pairs shown once (mirror): the greatest (row v, then column u) of each
+    //!    orbit kept" on the free-fall plane, "(leg swap)" on the acute Burrau charts; off, it states nothing; the δm strip
+    //!    under a held `L_z` declares symmetries and has no frame, so no mask. Every preset opens with the filter off (none
+    //!    is a paper frame) and a chart that is no preset opens off. Controls: the statement dropped, and the default on for
+    //!    every chart, each fail.
+    //! 3. *Partners off the view* (`symmetry_filter_partners_off_view`). The free-fall plane with its window centred at
+    //!    `η = 2` (`η ∈ [0.5, 3.5]`, wholly on the kept side) blanks no cell of a 16² mask, yet has partners (the mirror's,
+    //!    at `η < 0`, in the domain), so the chart has duplicates. Control: deciding by the mask's blank count reads "no
+    //!    duplicates".
+
+    use engine::chart_authoring::symmetry::{
+        declares, frame_of, has_partners, legend_line, opens_on, view_mask, Declaration, Fields,
+        Mask, Symmetry, View, MIRROR,
+    };
+    use engine::contract::sim_config::{ChartId, SimConfig};
+    use engine::field::{Cpu, FieldBackend, Stored};
+    use engine::outcome_presets::Preset;
+    use validation::negative_control;
+
+    const N: usize = 16;
+
+    fn free_fall_345() -> SimConfig {
+        let mut sim = Preset::FreeFall.sim();
+        sim.chart.id = ChartId::third_body([3.0, 4.0, 5.0]).expect("positive masses");
+        sim.horizon.t = 4.0;
+        sim
+    }
+
+    /// The key's whole window at `n` a side, in the chart's own coordinates.
+    fn window_view(sim: &SimConfig, n: usize) -> View {
+        let w = &sim.chart.window;
+        View {
+            x: [w.centre[0] - w.half[0], w.centre[0] + w.half[0]],
+            y: [w.centre[1] - w.half[1], w.centre[1] + w.half[1]],
+            width: n,
+            height: n,
+        }
+    }
+
+    fn fields_of(stored: &Stored) -> Vec<Fields> {
+        (0..N * N)
+            .map(|k| {
+                let s = stored.sample(k % N, k / N);
+                Fields {
+                    outcome: s.state << 16 | s.detail,
+                    body: s.dmin_pair as u8,
+                    signed: f64::from(s.r[0][1]),
+                }
+            })
+            .collect()
+    }
+
+    /// The mirror with its signed field left as it is: the first control's mutation.
+    const UNFLIPPED: Symmetry = Symmetry {
+        name: "mirror",
+        image: MIRROR.image,
+        fields: |f| f,
+    };
+
+    fn run_rest(signed_flipped: bool, row_shift: usize) {
+        let sim = free_fall_345();
+        let stored = Cpu.stored(&sim, [N, N]).expect("the free-fall field");
+        let mut mask: Mask =
+            view_mask(&sim, window_view(&sim, N)).expect("the free-fall plane's frame");
+        assert_eq!(
+            mask.declared,
+            vec!["mirror"],
+            "the free-fall plane declares the mirror only"
+        );
+        for k in 0..N * N {
+            assert_eq!(
+                mask.blank[k],
+                k / N < N / 2,
+                "sample {k}: not the bottom half blank"
+            );
+        }
+        for k in 0..N * N / 2 {
+            let r = mask.restore[k]
+                .as_mut()
+                .expect("a blank sample restored from the view");
+            let (i, j) = (k % N, k / N);
+            assert_eq!(
+                r.from,
+                (N - 1 - j) * N + i,
+                "sample {k}: not its mirrored row"
+            );
+            r.from = (r.from + row_shift * N) % (N * N);
+        }
+        let decl = Declaration(vec![if signed_flipped { MIRROR } else { UNFLIPPED }]);
+        let full = fields_of(&stored);
+        let mut outcomes: Vec<u32> = full.iter().map(|f| f.outcome).collect();
+        outcomes.sort_unstable();
+        outcomes.dedup();
+        let nonzero = full.iter().filter(|f| f.signed != 0.0).count();
+        // A run whose fields are all one outcome, or whose signed field is zero everywhere, would pass whatever the mirror
+        // does to them.
+        assert!(
+            outcomes.len() >= 2 && nonzero >= N * N / 2,
+            "a trivial run: {outcomes:?}, {nonzero} nonzero"
+        );
+        eprintln!(
+            "rest run: outcome codes {outcomes:?}, signed field nonzero at {nonzero} of {}",
+            N * N
+        );
+        let mut filtered = full.clone();
+        for (k, f) in filtered.iter_mut().enumerate() {
+            if mask.blank[k] {
+                *f = Fields {
+                    outcome: u32::MAX,
+                    body: u8::MAX,
+                    signed: f64::NAN,
+                };
+            }
+        }
+        mask.fill(&decl, &mut filtered);
+        let mut wrong = 0;
+        for k in 0..N * N {
+            let (a, b) = (filtered[k], full[k]);
+            if a.outcome != b.outcome
+                || a.body != b.body
+                || a.signed.to_bits() != b.signed.to_bits()
+            {
+                wrong += 1;
+            }
+        }
+        let mut state_wrong = 0;
+        for k in 0..N * N / 2 {
+            let from = mask.restore[k].as_ref().map(|r| r.from).expect("restored");
+            let (kept, blank) = (
+                stored.sample(from % N, from / N),
+                stored.sample(k % N, k / N),
+            );
+            let flip = |y: f32| if signed_flipped { -y } else { y };
+            let same = kept.state == blank.state
+                && kept.detail == blank.detail
+                && (0..3).all(|b| {
+                    kept.r[b][0].to_bits() == blank.r[b][0].to_bits()
+                        && kept.p[b][0].to_bits() == blank.p[b][0].to_bits()
+                        && flip(kept.r[b][1]).to_bits() == blank.r[b][1].to_bits()
+                        && flip(kept.p[b][1]).to_bits() == blank.p[b][1].to_bits()
+                });
+            state_wrong += usize::from(!same);
+        }
+        eprintln!(
+            "rest reconstruction: {wrong} of {} fields and {state_wrong} of {} states differ",
+            N * N,
+            N * N / 2
+        );
+        assert_eq!(
+            wrong, 0,
+            "the chart not reconstructed: {wrong} samples' fields differ"
+        );
+        assert_eq!(
+            state_wrong, 0,
+            "the chart not reconstructed: {state_wrong} samples' states differ"
+        );
+    }
+
+    #[test]
+    fn symmetry_filter_rest_reconstructs() {
+        run_rest(true, 0);
+    }
+
+    negative_control!(
+        symmetry_filter_rest_reconstructs,
+        "the mirror's signed field not flipped: the restored half's final y has the wrong sign",
+        expected = "not reconstructed",
+        run_rest(false, 0)
+    );
+
+    mod canonical_side_off_by_one_row {
+        use super::*;
+
+        #[test]
+        fn symmetry_filter_rest_reconstructs_one_row_off() {
+            run_rest(true, 0);
+        }
+
+        negative_control!(
+            symmetry_filter_rest_reconstructs_one_row_off,
+            "the canonical side taken one row off: each blank sample restored from its twin's neighbour",
+            expected = "not reconstructed",
+            run_rest(true, 1)
+        );
+    }
+
+    const MIRROR_LINE: &str =
+        "symmetry pairs shown once (mirror): the greatest (row v, then column u) of each orbit kept";
+    const LEG_SWAP_LINE: &str =
+        "symmetry pairs shown once (leg swap): the greatest (row v, then column u) of each orbit kept";
+
+    fn run_statement(drop_statement: bool, opens: fn(&SimConfig) -> bool) {
+        let line = |mask: Option<&Mask>, on: bool| {
+            if drop_statement {
+                None
+            } else {
+                legend_line(mask, on)
+            }
+        };
+        for (sim, want) in [
+            (Preset::FreeFall.sim(), MIRROR_LINE),
+            (free_fall_345(), MIRROR_LINE),
+            (Preset::BurrauThetaK.sim(), LEG_SWAP_LINE),
+            (Preset::BurrauThetaLz.sim(), LEG_SWAP_LINE),
+            (Preset::BurrauThetaDeltaM.sim(), LEG_SWAP_LINE),
+        ] {
+            assert!(declares(&sim), "{:?} declares no symmetry", sim.chart.id);
+            let mask = view_mask(&sim, window_view(&sim, 8)).expect("a frame");
+            assert_eq!(
+                line(Some(&mask), true).as_deref(),
+                Some(want),
+                "the statement of {:?}",
+                sim.chart.id
+            );
+            assert_eq!(
+                line(Some(&mask), false),
+                None,
+                "a statement with the filter off"
+            );
+        }
+        let mut held = Preset::BurrauThetaDeltaM.sim();
+        held.chart.lz_star = Some(0.3);
+        assert!(
+            declares(&held) && frame_of(&held).is_none(),
+            "the held δm strip"
+        );
+        assert!(
+            !declares(&Preset::SuvakovPlane.sim()),
+            "the Šuvakov plane declares a symmetry"
+        );
+        for preset in Preset::ALL {
+            assert!(
+                !opens(&preset.sim()),
+                "{preset:?} opens on, and is no paper frame"
+            );
+        }
+        let mut edited = Preset::BurrauThetaK.sim();
+        if let ChartId::BurrauThetaK { k_max, .. } = &mut edited.chart.id {
+            *k_max *= 0.5;
+        }
+        assert!(
+            Preset::of(&edited).is_none(),
+            "an edited chart is no preset"
+        );
+        assert!(!opens(&edited), "a chart that is no preset opens on");
+    }
+
+    #[test]
+    fn symmetry_filter_statement() {
+        run_statement(false, opens_on);
+    }
+
+    negative_control!(
+        symmetry_filter_statement,
+        "the statement dropped from the legend",
+        expected = "the statement of",
+        run_statement(true, opens_on)
+    );
+
+    mod default_on_everywhere {
+        use super::*;
+
+        #[test]
+        fn symmetry_filter_statement_defaults() {
+            run_statement(false, opens_on);
+        }
+
+        negative_control!(
+            symmetry_filter_statement_defaults,
+            "the filter's default on for every chart",
+            expected = "opens on",
+            run_statement(false, |_| true)
+        );
+    }
+
+    fn run_off_view(by_blank_count: bool) {
+        let mut sim = free_fall_345();
+        sim.chart.window.centre = [0.0, 2.0];
+        let view = window_view(&sim, N);
+        let mask = view_mask(&sim, view).expect("the free-fall plane's frame");
+        assert_eq!(mask.blanked(), 0, "a view on the kept side blanked cells");
+        let duplicates = if by_blank_count {
+            mask.blanked() > 0
+        } else {
+            has_partners(&sim, view).expect("a frame")
+        };
+        assert!(
+            duplicates,
+            "read as no duplicates although every start has its mirror in the domain"
+        );
+    }
+
+    #[test]
+    fn symmetry_filter_partners_off_view() {
+        run_off_view(false);
+    }
+
+    negative_control!(
+        symmetry_filter_partners_off_view,
+        "the chart's duplicates decided by the view's blank count",
+        expected = "read as no duplicates",
+        run_off_view(true)
+    );
+    /// The free-fall plane at `lz_star` has no frame, no mask and no partners.
+    fn check_held_lz_no_filter(lz_star: Option<f64>) {
+        let mut sim = free_fall_345();
+        sim.chart.lz_star = lz_star;
+        assert!(declares(&sim), "the free-fall plane declares nothing");
+        assert!(frame_of(&sim).is_none(), "the held plane has a frame");
+        assert!(
+            view_mask(&sim, window_view(&sim, N)).is_none(),
+            "the held plane has a mask"
+        );
+        assert_eq!(
+            has_partners(&sim, window_view(&sim, N)),
+            None,
+            "the held plane has partners"
+        );
+    }
+
+    // Pass criterion, written before the run: the free-fall plane with `L_z = 0.3` held starts every pixel as the
+    // rigid rotation at 0.3; the mirror reverses `L_z`, so no pixel has a twin on the chart: no frame, no mask, and
+    // no partners, so the entry reads "no duplicates". Control: the same plane unheld, which has a frame.
+    #[test]
+    fn symmetry_filter_held_lz_free_fall() {
+        check_held_lz_no_filter(Some(0.3));
+    }
+
+    negative_control!(
+        symmetry_filter_held_lz_free_fall,
+        "the free-fall plane unheld checked as the held one is",
+        expected = "the held plane has a frame",
+        check_held_lz_no_filter(None)
+    );
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 // The filter on a tilted view.
 

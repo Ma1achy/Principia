@@ -49,11 +49,13 @@ pub struct LinesState {
     pub landmarks: bool,
     /// The free-fall plane's equator `η = 0`, shown or hidden; it draws on that chart only.
     pub equator: bool,
-    /// The acute-angle Burrau charts' symmetry filter ([`crate::explore::symmetry_overlay`]): each leg-swap pair drawn
-    /// once. Off by default, so the chart opens with both labellings.
-    pub leg_swap: bool,
-    /// The filter's last mask.
-    pub leg_swap_mask: crate::explore::symmetry_overlay::Cache,
+    /// The symmetry filter ([`crate::explore::symmetry_overlay`]): each symmetry pair drawn once. Set to the chart's
+    /// default ([`engine::chart_authoring::symmetry::opens_on`]) whenever the chart changes ([`LinesState::follow_chart`]).
+    pub symmetry: bool,
+    /// The chart the filter's state belongs to.
+    pub symmetry_chart: Following,
+    /// The filter's last mask and the last chart's menu entry.
+    pub symmetry_mask: crate::explore::symmetry_overlay::Cache,
     /// The saved points of interest: their stars and similar-systems contours join the lines.
     pub points: crate::explore::points::PointsState,
     cache: RefCell<Option<Cached>>,
@@ -88,8 +90,20 @@ pub enum Act {
     Landmarks,
     /// Show or hide the free-fall plane's equator.
     Equator,
-    /// Turn the acute-angle Burrau charts' symmetry filter on or off.
-    LegSwap,
+    /// Turn the symmetry filter on or off.
+    Symmetry,
+}
+
+/// Which chart the symmetry filter's state belongs to.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Following {
+    /// No chart yet: the first one seen sets the chart's default.
+    #[default]
+    Unseen,
+    /// Set from outside (a capture's flag): the first chart seen keeps it.
+    Held,
+    /// The outcome preset of the chart the state is for, `None` for a chart that is no preset.
+    Chart(Option<engine::outcome_presets::Preset>),
 }
 
 /// The contour sets a new view has: the energy of the starting state, labelled, and the starting closest-pair distance, dashed (the mock-up's second set is the triangle area, which the records do not hold).
@@ -205,8 +219,9 @@ impl Default for LinesState {
             axes: Axes::preset(Preset::Screen),
             landmarks: true,
             equator: true,
-            leg_swap: false,
-            leg_swap_mask: Default::default(),
+            symmetry: false,
+            symmetry_chart: Following::Unseen,
+            symmetry_mask: Default::default(),
             points: crate::explore::points::PointsState::default(),
             cache: RefCell::new(None),
         }
@@ -237,8 +252,38 @@ impl LinesState {
             Act::Axes(p) => self.set_axes(*p),
             Act::Landmarks => self.landmarks = !self.landmarks,
             Act::Equator => self.equator = !self.equator,
-            Act::LegSwap => self.leg_swap = !self.leg_swap,
+            Act::Symmetry => self.symmetry = !self.symmetry,
         }
+    }
+
+    /// Follows `sim`'s chart: where it is another chart than the filter's state is for, the filter takes that chart's
+    /// default, `opens_on`, so a paper-frame preset opens with it on and any other chart with it off. A pan, a zoom,
+    /// the free-fall plane's masses or a held `L_z` on a Burrau chart keep it. Every chart that is no preset reads as one chart: an edit
+    /// from a preset to no preset takes the default, one edited chart to another keeps the state.
+    pub fn follow_chart(
+        &mut self,
+        sim: &engine::contract::sim_config::SimConfig,
+        opens_on: impl Fn(&engine::contract::sim_config::SimConfig) -> bool,
+    ) {
+        let now = Following::Chart(engine::outcome_presets::Preset::of(sim));
+        match self.symmetry_chart {
+            Following::Held => self.symmetry_chart = now,
+            was if was == now => {}
+            _ => {
+                self.symmetry = opens_on(sim);
+                self.symmetry_chart = now;
+            }
+        }
+    }
+
+    /// Whether the filter paints on `sim`: on, and the chart has a pair in view. A filter left on across a chart
+    /// with none paints nothing there, so a greyed "no duplicates" entry never sits over a blanked cell.
+    pub fn symmetry_painted(&self, sim: &engine::contract::sim_config::SimConfig) -> bool {
+        self.symmetry
+            && matches!(
+                self.symmetry_mask.entry(sim),
+                Some(crate::explore::symmetry_overlay::Entry::Live(_))
+            )
     }
 
     /// The all-lines count: the contour sets shown, the grid if on, and the axes if they draw ticks.

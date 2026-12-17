@@ -216,6 +216,24 @@ impl Preset {
         true
     }
 
+    /// Whether the symmetry filter opens on with this preset: on a paper-frame preset only, whose paper draws one member
+    /// of each symmetry pair (design § 10.4), off on every other chart. Every arm is spelt out, so a new preset states
+    /// its own.
+    pub fn symmetry_filter(self) -> bool {
+        // The plan is unclear here; chose off for every preset here because none is a paper frame: the free-fall
+        // plane's ±1.5 box is not region D's lens, and the Burrau presets are named for showing both leg orderings.
+        match self {
+            Preset::LzEnergy
+            | Preset::RotatingSimplex
+            | Preset::FreeFall
+            | Preset::SuvakovPlane
+            | Preset::BurrauThetaK
+            | Preset::BurrauThetaLz
+            | Preset::BurrauThetaDeltaM
+            | Preset::ShapeSphere => false,
+        }
+    }
+
     /// The preset whose chart `sim` names, with any `L_z` held: the chart decides, so an edited `L*` still reads as the
     /// preset's chart. The free-fall plane is read by its kind alone, whatever its masses.
     pub fn of(sim: &SimConfig) -> Option<Preset> {

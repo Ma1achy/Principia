@@ -479,9 +479,7 @@
   title: 'The symmetry filter: a display option after rendering, GUI and export'
   depends_on:
   - TASK-M2-84
-  - TASK-M8-103
-  - TASK-M8-32
-  - TASK-M8-108
+  - TASK-M2-85
 - id: TASK-M8-125
   milestone: C2
   title: 'Locking doesn''t move the view: the pin at the clicked pixel, tilt and zoom about it, centre on pin and the auto-snap setting, exact on nonlinear charts or saying why'

@@ -167,6 +167,7 @@ mod tests {
     mod stain_off_thread;
     mod state_map_never_a_gap;
     pub(crate) mod support;
+    mod symmetry_filter_toggle;
     mod theme;
     mod tilt_targets;
     mod time_mode;

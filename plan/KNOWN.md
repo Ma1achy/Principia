@@ -24,6 +24,12 @@ delete its line when it's done.
   drawing the axis on the figure (rows from `engine::field::rows::Column` driven through the real march, its ticks and
   `paper scale differs` drawn on it) and its screenshots. No GUI writer of the export block exists to call
   `TimeAxis::export_block`; it is wired when the export window writes `range_policy`.
+- **The symmetry filter is not yet on export or in the legend.** The toggle, its chart defaults and the overlay are
+  built (Overlays ▾ › SYMMETRY, `gui::explore::symmetry_overlay`). The Export window's own toggle and the sidecar's line
+  are owed by the Export & share window (TASK-M8-32) when the export writer exists: the line is `engine::chart_authoring::symmetry::canonical_statement` of the
+  mask's `declared`, the pixels `view_mask` of the exported view. The legend's line is
+  `symmetry_overlay::Cache::legend_line(sim, span, on)`, for the real-engine legend to draw. Region D's swaps need a
+  frame whose domain is the lens, with its paper preset; the free-fall plane declares the mirror only.
 - **The Sequence has no window to draw in.** `time_mode::sequence_lane` and `keyframe_playhead_policy` give the Playhead
   lane's and a keyframe policy's dimmed standing and are tested, but nothing draws them until the Sequence window exists.
 - **Two stains can still hand a browser a NaN constant.** Chrome's WGSL compiler folds `bitcast<f32>(<u32 constant>)` and
