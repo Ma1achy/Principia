@@ -291,6 +291,8 @@ pub enum RunCase {
     EditE,
     /// `run_on_gpu`: the field's quads switched to the GPU, the focus on the switch.
     OnGpu,
+    /// `run_low_addons`: Low selected with both add-ons on, spread copy and FTLE, the focus on FTLE, the last row.
+    LowAddons,
 }
 
 /// R-451 B8's golden cases of the compass's cube: the plane the case sets, in the mock preset's frame `(e_a, e_b, e_d)`,
@@ -384,7 +386,7 @@ pub const LOCK_AT: (f32, f32) = (0.35, 0.6);
 
 /// The steps by name: the closed list (RQ-253), with the keyboard's keys (TASK-M6-25), the Manifold view's
 /// (TASK-M6-26), the hover, Alt+1 and Space (TASK-M6-27), and R-451 B8's compass cases (TASK-M6-33).
-pub const STEPS: [(&str, Step); 58] = [
+pub const STEPS: [(&str, Step); 59] = [
     ("f3", Step::F3),
     ("raise_warning", Step::RaiseWarning),
     ("raise_error", Step::RaiseError),
@@ -429,6 +431,7 @@ pub const STEPS: [(&str, Step); 58] = [
     ("tier_high", Step::Tier(engine::field::ensemble::Tier::High)),
     ("unresolved", Step::Unresolved),
     ("run_on_gpu", Step::Run(RunCase::OnGpu)),
+    ("run_low_addons", Step::Run(RunCase::LowAddons)),
     ("listen", Step::Listen),
     ("listen_controls", Step::ListenControls),
     ("inspector_pane1", Step::Inspector(InspectorCase::Pane1)),
@@ -551,6 +554,19 @@ pub fn run_case<S: crate::side::EngineSide>(
         RunCase::OnGpu => {
             app.windows.run.gpu = true;
             [run::QUAD, run::COMPUTE_ON[1].0]
+        }
+        RunCase::LowAddons => {
+            use crate::windows::quality::Addon;
+            q.select(Mode::Tier(engine::field::ensemble::Tier::Low));
+            q.set_addon(Addon::SpreadCopy, true);
+            let addons = q.set_addon(Addon::Ftle, true);
+            app.set_field(engine::contract::set_field::SetField {
+                edit: engine::contract::set_field::Edit::Sim(
+                    engine::contract::set_field::SimField::Quality(addons),
+                ),
+                no_history: false,
+            });
+            [run::REFINEMENT, run::FTLE_ADDON]
         }
     };
     app.view.focus.path = vec![

@@ -28,7 +28,7 @@ use engine::dispatch::validate::{
 };
 use engine::field::ensemble::Tier;
 
-use super::quality::{Knob, Mode, Quality};
+use super::quality::{takes_addons, Addon, Knob, Mode, Quality};
 use crate::keyboard::scopes::{Adjust, Base, Scope, ScopeId, ScopeTree, StepKind};
 use crate::windows::{section, Keys, FORM_LABEL_W};
 
@@ -68,6 +68,10 @@ pub const QUALITY_HIGH: ScopeId = "run_quality_high";
 pub const QUALITY_CUSTOM: ScopeId = "run_quality_custom";
 /// The Custom field FTLE.
 pub const FTLE: ScopeId = "run_ftle";
+/// The Potato and Low add-on spread copy.
+pub const SPREAD_COPY: ScopeId = "run_spread_copy";
+/// The Potato and Low add-on FTLE.
+pub const FTLE_ADDON: ScopeId = "run_ftle_addon";
 /// Recompute.
 pub const RECOMPUTE: ScopeId = "run_recompute";
 /// Cancel.
@@ -591,6 +595,41 @@ fn set_stop(draft: &mut Draft, stop: bool, edits: &mut Vec<SetField>) {
     }
 }
 
+/// Joins the Refinement section's tier-dependent controls to `tree`, again each frame: Potato and Low's two add-ons in
+/// place of the Custom frame's FTLE, which every other selection draws, so the keys reach only what is drawn.
+pub fn join(tree: &mut ScopeTree, quality: &Quality) {
+    match (takes_addons(quality.mode), tree.get(SPREAD_COPY).is_some()) {
+        (true, false) => {
+            tree.insert_after(FTLE, Scope::control(SPREAD_COPY, "spread copy"));
+            tree.insert_after(SPREAD_COPY, Scope::control(FTLE_ADDON, "FTLE"));
+            tree.remove(FTLE);
+        }
+        (false, true) => {
+            tree.insert_after(FTLE_ADDON, Scope::control(FTLE, "FTLE"));
+            tree.remove(SPREAD_COPY);
+            tree.remove(FTLE_ADDON);
+        }
+        _ => {}
+    }
+}
+
+/// Flips `addon` with the tier kept, and sends the quality group as one undoable edit.
+fn toggle_addon(draft: &mut Draft, addon: Addon, edits: &mut Vec<SetField>) {
+    let on = match addon {
+        Addon::SpreadCopy => !draft.quality.addons.spread_copy,
+        Addon::Ftle => !draft.quality.addons.ftle,
+    };
+    let mut quality = draft.quality.set_addon(addon, on);
+    // The group goes whole: `tau` as the Run window holds it.
+    quality.tau = draft.resolve.tau;
+    draft.quality.addons.tau = quality.tau;
+    draft.resolve = quality.clone();
+    edits.push(SetField {
+        edit: Edit::Sim(SimField::Quality(quality)),
+        no_history: false,
+    });
+}
+
 impl Draft {
     /// Refreshes the draft's escape group from the snapshot's, so an undo, a redo or a loaded record shows.
     pub fn mirror(&mut self, escape: &Escape) {
@@ -600,6 +639,7 @@ impl Draft {
     /// Refreshes the draft's quality group from the snapshot's, so an undo, a redo or a loaded record shows; the typed
     /// text follows only a change, so a refused value stays beside its reason.
     pub fn mirror_quality(&mut self, quality: &engine::contract::sim_config::Quality) {
+        self.quality.mirror(quality);
         if self.resolve != *quality {
             self.resolve = quality.clone();
             self.tau_text = number(quality.tau);
@@ -630,7 +670,12 @@ impl Draft {
         if tau == self.resolve.tau {
             return None;
         }
+        // The group goes whole: the add-ons as the Run window holds them, so a click and a typed `tau` in one frame
+        // don't undo each other.
         self.resolve.tau = tau;
+        self.resolve.spread_copy = self.quality.addons.spread_copy;
+        self.resolve.ftle = self.quality.addons.ftle;
+        self.quality.addons.tau = tau;
         Some(SetField {
             edit: Edit::Sim(SimField::Quality(self.resolve.clone())),
             no_history: false,
@@ -731,6 +776,14 @@ pub fn activate(id: &str, draft: &mut Draft, horizon: &Horizon, edits: &mut Vec<
                 set_stop(draft, stop, edits);
             }
             FTLE => draft.quality.toggle_ftle(),
+            SPREAD_COPY | FTLE_ADDON if takes_addons(draft.quality.mode) => {
+                let addon = if id == SPREAD_COPY {
+                    Addon::SpreadCopy
+                } else {
+                    Addon::Ftle
+                };
+                toggle_addon(draft, addon, edits);
+            }
             RECOMPUTE => {
                 edits.extend(horizon_edit(draft, horizon));
                 draft.progress = Some(0.0);
@@ -1109,6 +1162,10 @@ fn refinement(ui: &mut Ui, keys: &mut Keys<'_>, draft: &mut Draft, edits: &mut V
     });
     let q = &mut draft.quality;
     knob_row(ui, keys, q, 3);
+    if takes_addons(q.mode) {
+        addons(ui, keys, draft, edits);
+        return;
+    }
     let mut ftle = q.shown().ftle;
     let name = if q.greyed() {
         RichText::new("FTLE").weak()
@@ -1120,4 +1177,23 @@ fn refinement(ui: &mut Ui, keys: &mut Keys<'_>, draft: &mut Draft, edits: &mut V
         q.toggle_ftle();
     }
     keys.place(FTLE, &check);
+}
+
+/// Potato and Low's add-ons, live under their greyed tier: spread copy and FTLE, each a toggle that keeps the tier.
+fn addons(ui: &mut Ui, keys: &mut Keys<'_>, draft: &mut Draft, edits: &mut Vec<SetField>) {
+    for (id, addon, name) in [
+        (SPREAD_COPY, Addon::SpreadCopy, "spread copy"),
+        (FTLE_ADDON, Addon::Ftle, "FTLE"),
+    ] {
+        let a = &draft.quality.addons;
+        let mut on = match addon {
+            Addon::SpreadCopy => a.spread_copy,
+            Addon::Ftle => a.ftle,
+        };
+        let check = ui.add(Checkbox::new(&mut on, name));
+        if check.changed() {
+            toggle_addon(draft, addon, edits);
+        }
+        keys.place(id, &check);
+    }
 }

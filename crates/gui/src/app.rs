@@ -1012,6 +1012,10 @@ impl<S: EngineSide> App<S> {
             self.keyboard.tree_mut(self.view.mode),
             self.windows.chart.presets.len(),
         );
+        windows::run::join(
+            self.keyboard.tree_mut(self.view.mode),
+            &self.windows.run.quality,
+        );
         let mut content = self.side.stain_content();
         self.follow_shaders(&ctx, content.as_mut());
         if let Some(content) = content.as_mut().filter(|_| self.view.mode == Mode::Stain) {
@@ -2413,6 +2417,9 @@ impl<S: EngineSide> App<S> {
         let drawn = layout.drawn(shown, self.view.f3_fill, ctx.pixels_per_point());
         self.side.fit(drawn.fit);
         self.side.set_quad_resolution(self.windows.run.quad_n);
+        // The add-ons are read from the snapshot here too, not only while the Run window is drawn: an undo or a loaded
+        // view with the window closed still sets `E`.
+        self.windows.run.mirror_quality(&self.snapshot.sim.quality);
         self.side.set_copies(self.windows.run.quality.shown().e);
         self.side.layer_shown(shown);
         self.side.set_planner(crate::side::PlannerControls {

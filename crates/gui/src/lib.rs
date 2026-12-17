@@ -80,6 +80,7 @@ mod tests {
     mod listen;
     mod loading_indicator;
     mod lock_moves_no_view;
+    mod low_addons;
     mod manifold_panel;
     mod manifold_view_basis;
     mod mark_clamped_saturated;

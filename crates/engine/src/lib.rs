@@ -76,6 +76,7 @@ pub mod contract {
         mod links;
         mod occupant;
         mod profile_v1;
+        mod quality_addons;
         mod stain;
         mod view_state;
     }
