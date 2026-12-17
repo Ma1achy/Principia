@@ -39,6 +39,7 @@ mod lint_no_alloc;
 mod lint_wgsl;
 mod lint_wgsl_baked;
 mod lint_wgsl_bits;
+mod lint_wgsl_chart_position;
 mod lint_wgsl_context_occupant;
 mod lint_wgsl_ctx_occupant;
 mod lint_wgsl_debug_views;

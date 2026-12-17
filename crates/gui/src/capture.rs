@@ -948,12 +948,23 @@ pub fn shoot_real(
         std::thread::sleep(std::time::Duration::from_millis(50));
         let _ = headless.frame(&mut app, Vec::new());
     }
-    let shot = render_frame_on(canvas, &mut app, &mut headless);
+    let shot = final_shot(canvas, &mut app, &mut headless);
     // A shot mid-scrub is of the re-integration under way: unsettled by design.
     if !matches!(steps.last(), Some(Step::Scrubbing(_))) {
         finished(app.side().refinement())?;
     }
     Ok(shot)
+}
+
+/// The shot of `app` as it stands, through `canvas`'s device. A headless frame paints nothing, and the Legend is of
+/// the picture last painted: one frame is painted first, so the shot's snapshot carries the keys of what it shows.
+pub fn final_shot<S: crate::side::EngineSide>(
+    canvas: &dyn Canvas,
+    app: &mut crate::app::App<S>,
+    headless: &mut Headless,
+) -> Shot {
+    let _ = render_frame_on(canvas, app, headless);
+    render_frame_on(canvas, app, headless)
 }
 
 /// Frames until the view shows its finished field ([`Refinement::settled`]): every quad held, no job running and no
@@ -1244,6 +1255,11 @@ pub struct Args {
     /// The outcome preset the real engine's screenshot is taken on (`--preset <id>`), picked as the chart picker picks
     /// it; none shoots the capture's view.
     pub preset: Option<engine::outcome_presets::Preset>,
+    /// The production stain the real engine's screenshot is drawn with (`--stain <id>`); none draws the capture's.
+    pub stain: Option<String>,
+    /// The horizon `T` the real engine's field is marched to (`--horizon <T>`), as written: each sample's state is its
+    /// state at `T` or at its end; none keeps the capture's own.
+    pub horizon: Option<String>,
 }
 
 impl Args {
@@ -1252,6 +1268,7 @@ impl Args {
         let (mut screen, mut steps, mut out, mut shaders, mut quad, mut theme, mut grid) =
             (None, None, None, None, None, None, None);
         let (mut lines, mut axes, mut preset, mut leg_swap) = (None, None, None, None);
+        let (mut stain, mut horizon) = (None, None);
         let mut it = args.iter();
         while let Some(flag) = it.next() {
             let slot = match flag.as_str() {
@@ -1266,6 +1283,8 @@ impl Args {
                 "--axes" => &mut axes,
                 "--preset" => &mut preset,
                 "--leg-swap" => &mut leg_swap,
+                "--stain" => &mut stain,
+                "--horizon" => &mut horizon,
                 other => return Err(format!("capture: unknown argument `{other}`")),
             };
             let value = it
@@ -1293,6 +1312,12 @@ impl Args {
                 Some(other) => return Err(format!("capture: --grid is on or off, not `{other}`")),
             },
             lines: (lines, axes),
+            stain,
+            horizon: match horizon {
+                Some(t) if t.parse::<f64>().is_ok_and(|t| t.is_finite() && t > 0.0) => Some(t),
+                Some(t) => return Err(format!("capture: --horizon is a time T > 0, not `{t}`")),
+                None => None,
+            },
             leg_swap: match leg_swap.as_deref() {
                 None | Some("off") => false,
                 Some("on") => true,

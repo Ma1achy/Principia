@@ -51,6 +51,7 @@ pub mod contract {
     /// the library.
     pub mod stain {
         pub mod assembled;
+        pub mod chart_position;
         pub mod custom;
         pub mod describe;
         pub mod edit;

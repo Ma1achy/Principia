@@ -583,7 +583,11 @@ stain. Overlays are not in the stain: they are the app's one Overlays menu's (Ov
 - The decoder's identity per link: each recorded link's own entry hash, refusing exactly the changed link
   (TASK-M7-45)
 - Chart position: the source, its projection onto each target's quotient, the four results, the edge clamp, the
-  colour frame and the t = 0 identity (TASK-M7-47)
+  colour frame and the t = 0 identity (TASK-M7-47). Built: the source and its result node, the production stain
+  "Chart position", targets the view's own chart (latent, (L_z, E), mass simplex) and the shape sphere, the edge clamp
+  with its side, "No value", after its end, the chart and View frames, the mirror-identified view, the lint's
+  exception; not built: "past a bounded edge" (no app chart has a curve axis), the (L_z, K) target in the app (no
+  such held chart), and the per-outcome palette after its end, which is the colour slot's (TASK-M7-48)
 - Chart position's colour: the bases as map modes (Gradient, Site blend, Palette), the layers and lightness changes as
   combiner nodes, and the calibrations (TASK-M7-48)
 - Chart position's Picture base, the fade off the slice and the ensemble's nominal copy (TASK-M7-49)

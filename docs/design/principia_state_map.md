@@ -438,7 +438,11 @@ untouched. The simplex's three hue directions are `ûᵢ = (cos(hᵢ + 0.5), sin
 masses `m₁, m₂, m₃` in that order (`0.15 = 1.5 × 0.10`). The cylinder's `κ` is 0.6. The compaction per target: the latent
 chart `(tanh(z_α/3), tanh(z_β/3))`, the latent momenta `tanh(·/0.3)` on each, a non-finite result read as 0; the tilted
 charts `(tanh(s/π), −(2φ/π − 1))`, `φ` linear; `ν × dilation` `(2(ν − 1/32)/(30/32) − 1, tanh(h/0.6))`, `ν` linear on its
-bounded range; the simplex `(2u − 1, 2v − 1)`, linear.
+bounded range; the simplex `(2u − 1, 2v − 1)`, linear. `z_β` is an angle, and the latent chart takes its lift nearest the
+view's home before `tanh(z_β/3)`: a system whose `β` winds more than half a turn from the home crosses a seam there, its
+`s` jumping from about `+0.78` to `−0.78`, and no colour map undoes it. A colour on the circle for `z_β` is not built.
+Chart position's latent target uses `κ = 3` along each of the view's directions, the momenta's included, where this
+section gives them `0.3`: the view's directions are any lines in `z`, not axes, so one scale per direction.
 
 ## SM7. Colour frame and deep zoom
 

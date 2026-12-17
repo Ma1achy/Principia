@@ -1542,6 +1542,10 @@ pub fn shader(kind: Kind, text: &str) -> Result<Shader, AssembleError> {
             let fields = super::every_field()?;
             let fields: Vec<&str> = fields.iter().map(String::as_str).collect();
             let mut source = head(Tier::FULL, &fields)?;
+            source.push_str(&super::projection(std::iter::once((
+                text,
+                declaration.uniforms.as_slice(),
+            )))?);
             let mut extra = Vec::new();
             // A baked uniform is read as it defaults, as the assembler reads it.
             let code = super::params::specialise(&code_text(text), &baked, &|u| u.default.clone())?;

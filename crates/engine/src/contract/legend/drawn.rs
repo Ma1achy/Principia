@@ -1,0 +1,527 @@
+//! The legend of the stain the frame draws, built on the CPU from the graph as drawn, the field's records and the
+//! pixels each sample covers on the figure (render_gui_spec §G6): [`classify`] is the one entry point, and every caller
+//! goes through it, so the stain graph's evaluation, walking back from OUT through the generated node functions, takes
+//! its body's place and nothing else changes.
+//!
+//! Until then the walk recognises the shapes the shipped colourings take, OUT ← (a ramp's styles) ← (Replace-L ← its
+//! lightness) ← a colour, and reads every colour from where the shader reads it: a node's own params, else its
+//! source's declared defaults (`render::colour::outcome`, `render::colour::chazy`, `render::colour::field_ramp`), never
+//! a copy. A colour node it does not recognise gets the key its out-port describes (`out_key`), never a guessed one.
+//!
+//! **Shares are pixel counts.** [`classify`] gives each sample its class in each key, once per stain and field;
+//! [`Classified::legend`] weights each sample by the figure pixels drawn from it, so a pan or a zoom recounts and reads
+//! no record. A sample drawn the canvas background (a failed decode) leaves every share and the total, so a categorical
+//! key's shares sum to 100 % of the pixels drawn in its classes.
+
+use std::collections::BTreeMap;
+
+use kernel::payload::SimState;
+use render::colour::combine::{self, LRange};
+use render::colour::field_ramp::{
+    self, Compaction, FieldRamp, Lut, Map, Polarity, Reads, ScalarField, Shown,
+};
+use render::colour::{chazy, outcome, palette};
+use render::present::{self, Rgb};
+
+use super::{out_key, Legend, LegendEntry, LegendKey, SwatchStyle};
+use crate::contract::stain::describe::describe_node;
+use crate::contract::stain::graph::{Node, NodeId, NodeKind, Occupant, StainGraph};
+use crate::field::measured::scalar;
+use crate::field::{Field, Stored};
+
+/// The title of the outcome palette's key.
+pub const OUTCOME: &str = "outcome";
+
+/// The labels of a field ramp's two styles, in its styles key's order.
+pub const NOT_YET: &str = "not yet";
+/// See [`NOT_YET`].
+pub const NO_VALUE: &str = "no value";
+
+/// The frame a legend is built from: what the figure draws.
+#[derive(Clone, Copy, Debug)]
+pub struct Frame<'a> {
+    /// The graph the pipeline draws, which a stain still compiling or failing leaves the last that compiled.
+    pub graph: &'a StainGraph,
+    /// The samples' outcomes, row by row from the bottom left.
+    pub field: &'a Field,
+    /// The samples' records, where the field has them.
+    pub records: Option<&'a Stored>,
+    /// The measured range written into each node that takes one.
+    pub ranges: &'a BTreeMap<NodeId, [f64; 2]>,
+    /// The read side's `horizon_steps`, a step index's high end.
+    pub horizon_steps: u32,
+    /// How many samples a bar is drawn from, at equal steps over its domain; at least 2.
+    pub bar_samples: usize,
+}
+
+/// A key, and each sample's class in it where its shares are counted: `None` for a sample drawn the canvas background,
+/// and a class past the key's entries counted in the total and in no entry. A key whose shares are not counted keeps
+/// its own.
+#[derive(Clone, Debug, PartialEq)]
+struct Pending {
+    key: LegendKey,
+    classes: Option<Vec<Option<u8>>>,
+}
+
+impl From<LegendKey> for Pending {
+    fn from(key: LegendKey) -> Pending {
+        Pending { key, classes: None }
+    }
+}
+
+/// A stain's keys over a field, each sample classed: the legend of any view of it, by [`Classified::legend`].
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Classified {
+    keys: Vec<Pending>,
+}
+
+impl Classified {
+    /// The legend with sample `i` drawn on `weights[i]` figure pixels.
+    pub fn legend(&self, weights: &[u64]) -> Legend {
+        let keys = self
+            .keys
+            .iter()
+            .map(|p| {
+                let mut key = p.key.clone();
+                if let (Some(classes), LegendKey::Categorical { entries, .. }) =
+                    (&p.classes, &mut key)
+                {
+                    let mut counts = vec![0u64; entries.len()];
+                    let mut total = 0u64;
+                    for (class, &w) in classes.iter().zip(weights) {
+                        let Some(k) = class else { continue };
+                        total += w;
+                        if let Some(c) = counts.get_mut(usize::from(*k)) {
+                            *c += w;
+                        }
+                    }
+                    for (e, c) in entries.iter_mut().zip(counts) {
+                        e.share = share(c, total);
+                    }
+                }
+                key
+            })
+            .collect();
+        Legend { keys }
+    }
+}
+
+/// `count` of `total` in percent; undefined, NaN, where `total` is 0 (§G6: drawn "—", never 0).
+fn share(count: u64, total: u64) -> f64 {
+    if total == 0 {
+        f64::NAN
+    } else {
+        100.0 * count as f64 / total as f64
+    }
+}
+
+/// The legend of `frame`'s stain with sample `i` drawn on `weights[i]` pixels: [`classify`], then
+/// [`Classified::legend`].
+pub fn legend(frame: &Frame, weights: &[u64]) -> Legend {
+    classify(frame).legend(weights)
+}
+
+/// `frame`'s stain's keys, one per dimension, the colour's first, then the lightness's, then a ramp's styles, each
+/// sample classed in each key whose shares are counted.
+pub fn classify(frame: &Frame) -> Classified {
+    let mut keys = Vec::new();
+    let Some(out) = frame.graph.nodes().find(|n| n.kind == NodeKind::Out) else {
+        return Classified { keys };
+    };
+    let mut at = feeder(frame.graph, out.id, 0);
+    // A ramp's styles over the combiner's colour: its own field and curve.
+    let mut styles = None;
+    if let Some(post) = at.filter(|n| named(n, render::registry::FIELD_STYLES)) {
+        styles = Some(post);
+        at = feeder(frame.graph, post.id, 0);
+    }
+    let Some(colour) = at else {
+        return Classified { keys };
+    };
+    let (colour, lightness) = if named(colour, render::registry::REPLACE_L) {
+        (
+            feeder(frame.graph, colour.id, 0),
+            Some((colour, feeder(frame.graph, colour.id, 1))),
+        )
+    } else {
+        (Some(colour), None)
+    };
+    if let Some(c) = colour {
+        keys.extend(colour_key(frame, c));
+    }
+    if let Some((combiner, Some(value))) = lightness {
+        keys.extend(lightness_key(frame, combiner, value).map(Pending::from));
+    }
+    // A colour ramp draws its own styles; a lightness leaves them to its post.
+    let styled = styles.or(colour.filter(|c| named(c, render::registry::FIELD_RAMP)));
+    if let Some(n) = styled {
+        keys.extend(styles_key(frame, n));
+    }
+    Classified { keys }
+}
+
+/// The node feeding in-port `port` of `to`.
+fn feeder(g: &StainGraph, to: NodeId, port: u32) -> Option<&Node> {
+    g.wires()
+        .into_iter()
+        .find(|w| w.to == to && w.port == port)
+        .and_then(|w| g.node(w.from))
+}
+
+/// Whether `n` holds the shipped source `name`.
+fn named(n: &Node, name: &str) -> bool {
+    matches!(&n.occupant, Occupant::Named(o) if o == name)
+}
+
+/// Node `n`'s param `name` as the shader reads it: its own value, else its source's declared default.
+fn param(g: &StainGraph, n: &Node, name: &str) -> Option<Vec<f64>> {
+    n.params.get(name).cloned().or_else(|| {
+        g.uniforms(n.id)
+            .ok()?
+            .into_iter()
+            .find(|u| u.name == name)
+            .map(|u| u.default)
+    })
+}
+
+/// Node `n`'s scalar param `name`, or `or`.
+fn one(g: &StainGraph, n: &Node, name: &str, or: f64) -> f64 {
+    param(g, n, name)
+        .and_then(|v| v.first().copied())
+        .unwrap_or(or)
+}
+
+/// The 8-bit sRGB code of a linear colour, as the shader's output is stored.
+fn srgb8(c: Rgb) -> [u8; 3] {
+    c.map(outcome::encode8)
+}
+
+/// A colour param of `n` holding a linear RGB colour, as 8-bit sRGB; `or` where it holds none.
+fn colour_param(g: &StainGraph, n: &Node, name: &str, or: Rgb) -> Rgb {
+    match param(g, n, name).as_deref() {
+        Some(&[r, g, b]) => [r, g, b],
+        _ => or,
+    }
+}
+
+/// The key of the colour node `n`.
+fn colour_key(frame: &Frame, n: &Node) -> Option<Pending> {
+    if named(n, outcome::name()) {
+        return Some(outcome_key(frame, n));
+    }
+    for field in [&chazy::FINAL, &chazy::STATUS] {
+        let stain = chazy::shipped(field);
+        if named(n, &stain.name) {
+            return Some(chazy_key(frame, n, stain).into());
+        }
+    }
+    if named(n, render::registry::FIELD_RAMP) {
+        return ramp_key(frame, n).map(Pending::from);
+    }
+    let d = describe_node(n).ok()?;
+    let key = out_key(&d.name, &d.out).unwrap_or(LegendKey::Number {
+        title: d.name,
+        range: String::new(),
+        unit: None,
+        not_set: None,
+    });
+    Some(key.into())
+}
+
+/// The outcome palette's key: the nine classes in the set the node shows, each its swatch as the node holds it,
+/// through the class mask, each sample its class as [`outcome::shown`] gives it.
+fn outcome_key(frame: &Frame, n: &Node) -> Pending {
+    let p = outcome::shipped();
+    let set = (one(frame.graph, n, p.set_param, 0.0) as usize).min(p.sets.len() - 1);
+    let mask = one(frame.graph, n, palette::MASK_PARAM, f64::from(palette::ALL)) as u32;
+    let classes = frame
+        .field
+        .outcomes
+        .iter()
+        // The real draw binds no chart classification yet, so no sample is forbidden: the decode is the test.
+        .map(|o| match outcome::shown(o.state, o.detail, false) {
+            outcome::Shown::Swatch(k) => u8::try_from(k).ok(),
+            outcome::Shown::Forbidden | outcome::Shown::DecodeFailed => None,
+        })
+        .collect();
+    let entries = p.sets[set]
+        .1
+        .iter()
+        .enumerate()
+        .map(|(k, s)| {
+            let declared = present::srgb8(s.srgb8);
+            let held = colour_param(frame.graph, n, s.param, declared);
+            LegendEntry {
+                label: s.label.to_owned(),
+                swatch: SwatchStyle::Flat(srgb8(palette::filter(held, k as u32, mask))),
+                share: f64::NAN,
+                count: None,
+            }
+        })
+        .collect();
+    Pending {
+        key: LegendKey::Categorical {
+            title: OUTCOME.to_owned(),
+            entries,
+        },
+        classes: Some(classes),
+    }
+}
+
+/// A Chazy stain's key: its classes in the set the node shows, each its swatch as the node holds it, through the class
+/// mask.
+fn chazy_key(frame: &Frame, n: &Node, stain: &chazy::Stain) -> LegendKey {
+    let set = (one(frame.graph, n, &stain.set_param, 0.0) as usize).min(stain.sets.len() - 1);
+    let mask = one(frame.graph, n, palette::MASK_PARAM, f64::from(palette::ALL)) as u32;
+    let entries = stain
+        .field
+        .classes
+        .iter()
+        .map(|c| {
+            let s = stain.swatch(set, c.code);
+            let held = colour_param(frame.graph, n, &s.param, s.linear);
+            LegendEntry {
+                label: c.label.to_owned(),
+                swatch: SwatchStyle::Flat(srgb8(palette::filter(held, c.code, mask))),
+                // The plan is unclear here; chose no share for a Chazy class, drawn "—", because its class is computed
+                // from the live state by the stain's input, which only the stain graph's evaluation reads on the CPU.
+                share: f64::NAN,
+                count: None,
+            }
+        })
+        .collect();
+    LegendKey::Categorical {
+        title: describe_node(n).map_or_else(|_| stain.name.clone(), |d| d.name),
+        entries,
+    }
+}
+
+/// The field a field ramp node `n` reads, by its `field` param's index into the fields its uniform chooses among.
+fn ramp_field(g: &StainGraph, n: &Node) -> Option<&'static str> {
+    let u = g
+        .uniforms(n.id)
+        .ok()?
+        .into_iter()
+        .find(|u| u.name == "field")?;
+    let names = u.field_names().ok()?;
+    let i = param(g, n, "field")?.first().copied()? as usize;
+    scalar_field(names.get(i)?).map(|f| f.field)
+}
+
+/// The scalar field `name` as a field ramp reads it, kept: reading it validates the ledger.
+fn scalar_field(name: &str) -> Option<ScalarField> {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock, PoisonError};
+    static KEPT: OnceLock<Mutex<HashMap<String, Option<ScalarField>>>> = OnceLock::new();
+    let mut kept = KEPT
+        .get_or_init(Mutex::default)
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    kept.entry(name.to_owned())
+        .or_insert_with(|| ScalarField::payload(name).ok())
+        .clone()
+}
+
+/// The field ramp node `n` is, as its params make it: its field, curve and polarity, placing a value as a lightness. A
+/// colour ramp's colour is [`ramp_colour`]'s.
+fn field_ramp(g: &StainGraph, n: &Node) -> Option<FieldRamp> {
+    let field = scalar_field(ramp_field(g, n)?)?;
+    let range = param(g, n, "range").unwrap_or_else(|| vec![0.0, 1.0]);
+    let compaction = Compaction::from_values(
+        one(g, n, "curve", 0.0) as usize,
+        [
+            one(g, n, "low_end", 1.0) as usize,
+            one(g, n, "high_end", 1.0) as usize,
+        ],
+        one(g, n, "symmetric", 0.0) != 0.0,
+        [
+            range.first().copied().unwrap_or(0.0),
+            range.get(1).copied().unwrap_or(1.0),
+        ],
+        one(g, n, "scale", 1.0),
+    )
+    .ok()?;
+    let polarity = if one(g, n, "polarity", 0.0) != 0.0 {
+        Polarity::Low
+    } else {
+        Polarity::High
+    };
+    Some(FieldRamp::new(field, compaction, Map::Lightness).with_polarity(polarity))
+}
+
+/// The run-time values node `n` is drawn with: its measured range, else the header's, and the horizon.
+fn reads(frame: &Frame, n: &Node) -> Reads {
+    Reads {
+        u_range: frame
+            .ranges
+            .get(&n.id)
+            .copied()
+            .unwrap_or(Reads::HEADER.u_range),
+        horizon_steps: frame.horizon_steps,
+    }
+}
+
+/// The domain a ramp's bar spans: a `lin` curve's ends as the draw places them; a cyclic curve's one period; the other
+/// curves' measured range where the node has one.
+// The plan is unclear here (the bar of a curve with no range); chose the measured range for `log`, `diverging` and
+// `flag`, else `[0, scale]`, because those curves place every finite value and a bar needs two ends.
+fn domain(ramp: &FieldRamp, reads: Reads) -> [f64; 2] {
+    match ramp.compaction {
+        Compaction::Lin { lo, hi } => [lo, hi],
+        Compaction::LinRead { lo, hi, symmetric } => {
+            if symmetric {
+                let m =
+                    ledger::gen::numeric::half_width(lo, hi, reads.u_range, reads.horizon_steps);
+                [-m, m]
+            } else {
+                [
+                    lo.at(reads.u_range[0], reads.horizon_steps),
+                    hi.at(reads.u_range[1], reads.horizon_steps),
+                ]
+            }
+        }
+        Compaction::Cyclic { period } => [0.0, period],
+        Compaction::Log { eps } => [0.0, reads.u_range[1].max(eps)],
+        Compaction::Diverging { x0 } => {
+            let m = reads.u_range[0].abs().max(reads.u_range[1].abs()).max(x0);
+            [-m, m]
+        }
+        Compaction::Flag => [0.0, 1.0],
+    }
+}
+
+/// The values a bar over `[lo, hi]` is drawn at, each placed by the ramp: `t`, the compacted value with its polarity.
+fn placed(ramp: &FieldRamp, [lo, hi]: [f64; 2], reads: Reads, n: usize) -> Vec<f64> {
+    let n = n.max(2);
+    (0..n)
+        .map(|i| {
+            let x = lo + (hi - lo) * i as f64 / (n - 1) as f64;
+            ramp.polarity.apply(ramp.compaction.place_at(x, reads))
+        })
+        .collect()
+}
+
+/// The colour field ramp node `n` draws at the placed value `t`: its `ramp` param's lookup table, or its own `colours`
+/// gradient, the last of [`field_ramp::RAMPS`].
+fn ramp_colour(g: &StainGraph, n: &Node, t: f64) -> Option<Rgb> {
+    const LUTS: [Lut; 5] = [
+        Lut::Viridis,
+        Lut::Magma,
+        Lut::Twilight,
+        Lut::Coolwarm,
+        Lut::Grey,
+    ];
+    let k = one(g, n, "ramp", 4.0) as usize;
+    match LUTS.get(k) {
+        Some(lut) if lut.name() == field_ramp::RAMPS[k] => Some(lut.colour(t)),
+        Some(_) => None,
+        None => render::assemble::params::gradient_at(&param(g, n, "colours")?, t as f32)
+            .map(|c| c.map(f64::from)),
+    }
+}
+
+/// A colour field ramp's bar: its ramp's colour at each placed value.
+fn ramp_key(frame: &Frame, n: &Node) -> Option<LegendKey> {
+    let ramp = field_ramp(frame.graph, n)?;
+    let reads = reads(frame, n);
+    let [lo, hi] = domain(&ramp, reads);
+    let samples = placed(&ramp, [lo, hi], reads, frame.bar_samples)
+        .into_iter()
+        .map(|t| ramp_colour(frame.graph, n, t).map(srgb8))
+        .collect::<Option<Vec<_>>>()?;
+    Some(LegendKey::Ramp {
+        title: ramp.field.field.to_owned(),
+        lo,
+        hi,
+        lo_note: String::new(),
+        hi_note: String::new(),
+        samples,
+    })
+}
+
+/// The bar of the lightness `value` feeds Replace-L `combiner` with: the lightness at each placed value pushed through
+/// the combiner over a neutral grey, so the bar is the lightness the picture takes, its ends marked dark or light.
+fn lightness_key(frame: &Frame, combiner: &Node, value: &Node) -> Option<LegendKey> {
+    if !named(value, render::registry::VALUE_RAMP) {
+        let d = describe_node(value).ok()?;
+        return out_key(&format!("lightness · {}", d.name), &d.out);
+    }
+    let ramp = field_ramp(frame.graph, value)?;
+    let reads = reads(frame, value);
+    let [lo, hi] = domain(&ramp, reads);
+    let range = LRange {
+        l_min: one(frame.graph, combiner, "l_min", LRange::DEFAULT.l_min),
+        l_max: one(frame.graph, combiner, "l_max", LRange::DEFAULT.l_max),
+    };
+    let grey = present::ramp_grey(0.5);
+    let ts = placed(&ramp, [lo, hi], reads, frame.bar_samples);
+    let samples: Vec<[u8; 3]> = ts
+        .iter()
+        .map(|&t| srgb8(combine::replace_l(range, grey, t).map(|c| c.clamp(0.0, 1.0))))
+        .collect();
+    let end = |t: f64, other: f64| if t < other { "dark" } else { "light" }.to_owned();
+    let (first, last) = (ts[0], ts[ts.len() - 1]);
+    Some(LegendKey::Ramp {
+        title: format!("lightness · {}", ramp.field.field),
+        lo,
+        hi,
+        lo_note: end(first, last),
+        hi_note: end(last, first),
+        samples,
+    })
+}
+
+/// The read side's validity of `lane` for `s`: its `<lane>_valid` member where it holds one, else true.
+fn gate(s: &SimState, lane: &str) -> bool {
+    scalar(s, &format!("{lane}_valid")).is_none_or(|v| v != 0.0)
+}
+
+/// A field ramp's styles, the samples it does not place: the "not yet" style at the field's unset value and its invalid
+/// treatment, each with its share of the pixels drawn; a placed sample counts in the total. A field with no records has
+/// no shares.
+fn styles_key(frame: &Frame, n: &Node) -> Option<Pending> {
+    let ramp = field_ramp(frame.graph, n)?;
+    let reads = reads(frame, n);
+    let invalid = if one(frame.graph, n, "INVALID_OVERRIDE", 0.0) != 0.0 {
+        colour_param(
+            frame.graph,
+            n,
+            "INVALID_COLOUR",
+            field_ramp::override_default(),
+        )
+    } else {
+        present::present_invalid()
+    };
+    let classes = frame.records.map(|stored| {
+        stored
+            .records
+            .iter()
+            .map(|r| {
+                let s = r.read(&stored.read);
+                let x = scalar(&s, ramp.field.field).unwrap_or(f32::NAN);
+                match ramp.shown_in(x, gate(&s, ramp.field.lane), reads, false, s.state) {
+                    Shown::Blank => None,
+                    Shown::NotYet => Some(0),
+                    Shown::Invalid => Some(1),
+                    Shown::Ramp(_) => Some(2),
+                }
+            })
+            .collect()
+    });
+    let entry = |label: &str, swatch| LegendEntry {
+        label: label.to_owned(),
+        swatch,
+        share: f64::NAN,
+        count: None,
+    };
+    Some(Pending {
+        key: LegendKey::Categorical {
+            title: format!("{} · styles", ramp.field.field),
+            entries: vec![
+                entry(NOT_YET, SwatchStyle::NotYet),
+                entry(NO_VALUE, SwatchStyle::Flat(srgb8(invalid))),
+            ],
+        },
+        classes,
+    })
+}

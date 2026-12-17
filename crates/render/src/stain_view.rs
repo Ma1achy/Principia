@@ -273,6 +273,12 @@ impl StainView {
         self.inputs = inputs;
     }
 
+    /// Sets the target chart's decode uniform Chart position's projection reads ([`crate::chart_position`]): a uniform,
+    /// so it compiles nothing.
+    pub fn set_projection(&mut self, words: &[u32; crate::chart_position::UNIFORM_WORDS]) {
+        self.render.set_projection(words);
+    }
+
     /// Asks for `stain`, its nodes keyed by `keys` (the caller's stable node ids, one per node, distinct), as the stain
     /// drawn: at once when its fragment key has compiled ([`Requested::Hit`]: nothing compiles), otherwise through the
     /// cache's compile worker, swapped in by a later draw when it has compiled ([`StainView::wait`] waits for it). A

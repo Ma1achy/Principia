@@ -60,6 +60,7 @@
 pub mod allow;
 pub mod assemble;
 pub mod bind;
+pub mod chart_position;
 pub mod chart_z;
 pub mod codegen;
 pub mod colour;
