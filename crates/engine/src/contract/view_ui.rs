@@ -15,6 +15,8 @@ pub struct ViewUI {
     pub selection: Selection,
     /// The kept orbits.
     pub kept_orbits: KeptOrbits,
+    /// The ICs marked in the figure.
+    pub marks: FigureMarks,
     /// The inspector's `t_cursor`.
     pub inspector: Inspector,
     /// The open windows.
@@ -77,6 +79,26 @@ pub struct Selection {}
 pub struct KeptOrbits {
     /// The kept samples, oldest first.
     pub orbits: Vec<crate::contract::sample::Sample>,
+}
+
+/// The ICs the Inspector's Create & locate marked in the figure (ic_inspector_scratchpad § "Bridges to the main view"):
+/// each a latent point, drawn as a crosshair at its projection on the slice as it stands, in the order marked.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct FigureMarks {
+    /// The marked points.
+    pub marks: Vec<crate::contract::sim_config::Latent>,
+}
+
+impl FigureMarks {
+    /// Marks `z`, or takes its mark off where it is marked.
+    pub fn toggle(&mut self, z: crate::contract::sim_config::Latent) {
+        match self.marks.iter().position(|m| *m == z) {
+            Some(i) => {
+                self.marks.remove(i);
+            }
+            None => self.marks.push(z),
+        }
+    }
 }
 
 /// The Inspector's `t_cursor` (gui_state_contract §2; trajectory_viewing §4, "Linked brushing"): the one time its three

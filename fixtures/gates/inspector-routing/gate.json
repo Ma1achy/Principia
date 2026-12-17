@@ -1,0 +1,20 @@
+{
+  "gate": "inspector-routing",
+  "inputs": [
+    "random.json",
+    "squeeze.json",
+    "shrink.json",
+    "shifted.json",
+    "unrouted.json"
+  ],
+  "threshold": {
+    "value": 30.0,
+    "requirement": "ic_inspector_scratchpad, Degeneracy routing: the two paths' agreement factor k",
+    "status": "provisional",
+    "ruling": "the engine's degeneracy_routing_calibration: four times the worst d / (max(\u03ba_C, 1)\u00b7\u03b5\u2086\u2084) below the threshold"
+  },
+  "min_regions": {
+    "value": null,
+    "requirement": "ic_inspector_scratchpad, Degeneracy routing"
+  }
+}

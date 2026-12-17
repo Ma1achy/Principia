@@ -1,0 +1,9 @@
+{
+  "description": "The first random IC with |\u03c1| shrunk by 10\u207b\u02b2, j = 1 \u2026 12: the members past the threshold 1/\u03b5 (where the encode clamps) route to direct inject, those below agree within the tolerance.",
+  "seed": 1,
+  "ics": 1,
+  "family": "squeeze",
+  "shift": 0.0,
+  "routed": true,
+  "expected": "pass"
+}

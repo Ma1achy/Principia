@@ -22,8 +22,10 @@
 
 pub mod canonical;
 pub mod constructor;
+pub mod gpu_trace;
 pub mod ic_edit;
 pub mod readouts;
+pub mod routing;
 pub mod sonify;
 
 use kernel::chart::ChartDecode;

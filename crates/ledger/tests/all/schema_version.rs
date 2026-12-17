@@ -756,9 +756,10 @@ const CHAZY: [&str; 4] = [
     "chazy_delta",
 ];
 
-/// The hover trace's sampling and fade numbers: they decide how a line is drawn and when it stops, never a stored bit,
-/// so they are not hashed.
-const TRACE: [&str; 8] = [
+/// The hover trace's sampling and fade numbers, the CPU / GPU comparison's two marks and the Inspector's two-path
+/// agreement factor: they decide how a line is drawn, when it stops and how a reading is worded, never a stored bit, so
+/// they are not hashed.
+const TRACE: [&str; 11] = [
     "trace_max_depth",
     "trace_max_points",
     "trace_turn",
@@ -767,6 +768,9 @@ const TRACE: [&str; 8] = [
     "trace_fade_floor",
     "trace_fade_scale",
     "trace_part",
+    "honesty_faithful",
+    "honesty_parted",
+    "routing_agreement",
 ];
 
 #[test]

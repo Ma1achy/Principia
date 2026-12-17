@@ -2239,6 +2239,40 @@ pub const TRACE_FADE_SCALE: ConstantBuilder = trace("trace_fade_scale", 1.2);
 /// The plane distance at which the f32 field march and the f64 trace march are said to have parted.
 pub const TRACE_PART: ConstantBuilder = trace("trace_part", 1e-3);
 
+/// A chord mark of the CPU / GPU comparison, a distance on the shape sphere, cited to the honesty design's marks.
+const fn honesty(name: &'static str, value: f64) -> ConstantBuilder {
+    ConstantBuilder {
+        name,
+        value: Some(Value::Exact(value)),
+        class: Some(Admissibility::CanonicalUnits),
+        citation: Some(Citation::Corpus {
+            file: "docs/design/principia_honesty_precision.md",
+            section: "3.2 The chord and the two marks",
+        }),
+        relative_basis: None,
+        provisional: None,
+    }
+}
+
+/// "Faithful until": the chord between two runs past which they are no longer in the linear regime.
+pub const HONESTY_FAITHFUL: ConstantBuilder = honesty("honesty_faithful", 1e-3);
+/// "Parted at": the chord between two runs past which they have decorrelated.
+pub const HONESTY_PARTED: ConstantBuilder = honesty("honesty_parted", 0.1);
+
+/// The Inspector's two-path agreement factor `k`: the two ingestion paths agree where the Part 4 distance between an
+/// IC's chart-encode state `D(E(C(x)))` and `C(x)` is at most `k·max(κ_C, 1)·ε₆₄`, below the conditioning threshold.
+/// Proposed from the `inspector-routing` gate's measurement over random ICs, provisional until the M8 gate.
+pub const ROUTING_AGREEMENT: ConstantBuilder = ConstantBuilder {
+    name: "routing_agreement",
+    value: Some(Value::Exact(30.0)),
+    class: Some(Admissibility::CanonicalUnits),
+    citation: Some(Citation::Calibration(
+        "ic_inspector_scratchpad, Degeneracy routing: the two paths' agreement factor",
+    )),
+    relative_basis: None,
+    provisional: Some("M8"),
+};
+
 /// The register: the constants the payload ledger uses (TASK-M0-08), the word's per-substep crossing capacity
 /// (TASK-M3-15), the chart constants the link registry reads
 /// (TASK-M2-01; dd_generation_root §3.9), the invariant charts' warp defaults (TASK-M2-12), the Burrau `ν = 1/2`
@@ -2414,4 +2448,7 @@ pub const REGISTER: &[ConstantBuilder] = &[
     TRACE_FADE_FLOOR,
     TRACE_FADE_SCALE,
     TRACE_PART,
+    HONESTY_FAITHFUL,
+    HONESTY_PARTED,
+    ROUTING_AGREEMENT,
 ];

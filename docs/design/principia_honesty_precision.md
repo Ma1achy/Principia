@@ -91,8 +91,8 @@ cross-checks"); the marks were measured so, with Heggie at both precisions and o
 *Was:* the f64 row "| **f64** | CPU, `computeIC` | the Inspector's standard |" and the nudged row "| **f64 nudged** |
 CPU | the f64 run from its IC moved one ulp per component |".
 
-**The nudge.** Each component of the decoded Cartesian IC, the three bodies' positions and velocities in the plane
-(twelve numbers), is moved one ulp toward `+∞` at its run's precision (`next_up`), as the probe does. f32 against
+**The nudge.** Each component of the decoded Cartesian IC, the three bodies' positions and momenta in the plane
+(twelve numbers, as the kernel holds `p`), is moved one ulp toward `+∞` at its run's precision (`next_up`), as the probe does. f32 against
 nudged f32 gives f32's own sensitivity at this point; f64 against nudged f64 gives f64's own trustworthy time, so f64
 never poses as truth. How the GPU dispatch takes the nudge after its own decode, and what a zero component becomes
 where the GPU flushes subnormals, is part of the f32 trace's definition (REQ-TOOL-127, trajectory viewing §5).
@@ -101,14 +101,15 @@ where the GPU flushes subnormals, is part of the f32 trace's definition (REQ-TOO
 
 **Past a terminal event.** The marks were measured with termination off, every run reaching the horizon, and each
 run's fate its first event. The atlas latches its first terminal event and stops there (integrator contract Part 7).
-**The four runs keep going, as measured** (R-601, closing RQ-558, option (a)): each run's fate and `t_end` are its
-first event, latched as the atlas latches it, and the run carries on to the horizon for the chord; a run that fails or
-runs out of its step budget ends there, shown as such with its end time, and its chords read "ended at `t = …`" after
-it. Stopping at the first event would make an early-colliding pair agree trivially: maximum confidence exactly where
-least is known. **The first event time is marked on the comparison**: each run's first event, at its `t_end`, is
-marked on the chord plot, so a pair's agreement after it reads as after the event. *Was:* "Whether the viewer's four
-runs carry on past their first event, as measured, or stop there as the atlas does, and what the chord reads after a
-run has stopped, is RQ-558. *Applied meanwhile:* its option (a), as measured: …" (the rest as above).
+**The four runs stop at their first event, as the atlas does**: each run's fate and `t_end` are its first event,
+latched as the atlas latches it, and its landings end there; a run that fails or runs out of its step budget ends there
+too, shown as such with its end time. The chords are read only at landings both runs reached, so they end at the
+earlier `t_end`, and the marks past it read "> `t`". Stopping makes an early-colliding pair look trivially alike, so the
+fates read "settled" only where the two `t_end` lie within one `Δ_sync`: a fate latched later than that is past every
+landing compared, and reads "agree, but one run ended first: not evidence". The cost of stopping: two runs that
+collide alike within one `Δ_sync` read "settled before the runs parted" though nothing past the collision is compared,
+so an early-colliding pair still agrees on that alone. The f32 runs are the survey's own march, which has no mode that
+carries on past an event.
 
 ### 3.2 The chord and the two marks
 
@@ -144,7 +145,8 @@ reading is in the noise floor or saturation, and the panel says "unreliable". Ho
   playhead; otherwise "did not part by `T`".
 - **The starting gap** `|Δr|`, `|Δv|` at `t = 0` (the f32 run starts from the f32 decode).
 - **Fates side by side** (outcome, escaper, `t_end`), with one of: "settled before the runs parted"; "agree, but after
-  parting: not evidence"; "not determined at f32 here".
+  parting: not evidence"; "agree, but one run ended first: not evidence" (the two `t_end` more than one `Δ_sync`
+  apart); "not determined at f32 here".
 - **The trust line**, about the atlas pixel at the atlas playhead `t_p`:
   - before `t_part(f32)`: "The atlas colour here is within f32's trustworthy time for this point."
   - after: "The atlas colour here is past f32's trustworthy time (parted at `t = 18.4`). It shows a possible outcome,

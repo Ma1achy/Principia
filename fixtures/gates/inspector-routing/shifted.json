@@ -1,0 +1,9 @@
+{
+  "description": "The control: 200 random ICs, the chart-encode state decoded at z moved by 10\u207b\u2076 in z\u2080, so the paths part and the gate must fail.",
+  "seed": 1,
+  "ics": 200,
+  "family": "random",
+  "shift": 1e-06,
+  "routed": true,
+  "expected": "fail"
+}

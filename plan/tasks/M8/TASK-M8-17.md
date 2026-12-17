@@ -1,7 +1,7 @@
 # TASK-M8-17 — Inspector: Create & locate, degeneracy routing, and the honest CPU / GPU comparison
 
 - **Milestone:** M8
-- **Depends on:** TASK-M8-14, TASK-M8-16, TASK-M8-90, TASK-M4-13
+- **Depends on:** TASK-M8-14, TASK-M8-16, TASK-M8-07
 - **Reviewers:** code, qa, physics, gui, perf
 - **Pitfalls:** PIT-10, PIT-1.7
 - **Size:** ~500 lines
@@ -29,7 +29,7 @@ The Create & locate tab builds an IC, shows where it lands in z and its distance
 - `cargo test -p engine degeneracy_routing` (calibrated threshold and tolerance) — a near-degenerate IC flips to direct inject with a flag; random non-degenerate ICs show agreeing paths.
 - `cargo xtask gate inspector-routing` — the proposal measures κ and the chart-encode vs direct-inject difference over near-degenerate and random ICs and states both values;; a reviewer checks the proposal and the human confirms the value at the M8 gate.
 - `cargo test -p engine shape_divergence_overlay` — on by default in the Inspector, opening it dispatches one f32 job (and one for the nudged f32 run); in the Trajectory panel the comparison runs for a pinned trajectory and not while following the cursor (control: a panel that runs it on hover fails); for a periodic IC the two curves coincide to f32 tolerance on the sphere and in real space.
-- `cargo xtask gate inspector-classification-regular` — on a regular-region fixture of ICs, CPU and GPU classification agree for every IC.
+- `cargo xtask gate inspector-classification-regular` — on a regular-region fixture of ICs, f32 on the survey's lanes and the f64 march classify every IC alike; the device against the lanes is `gpu_trace_gpu`'s.
 - Review checklist (physics reviewer) — the shipped footnote text matches trajectory_viewing §5's wording.
 
 ## Notes
