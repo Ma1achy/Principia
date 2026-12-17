@@ -922,9 +922,20 @@ pub fn shoot_real(
         std::thread::sleep(std::time::Duration::from_millis(50));
         let _ = headless.frame(&mut app, Vec::new());
     }
-    let shot = render_frame_on(canvas, &mut app, &mut headless);
+    let shot = final_shot(canvas, &mut app, &mut headless);
     finished(app.side().refinement())?;
     Ok(shot)
+}
+
+/// The shot of `app` as it stands, through `canvas`'s device. A headless frame paints nothing, and the Legend is of
+/// the picture last painted: one frame is painted first, so the shot's snapshot carries the keys of what it shows.
+pub fn final_shot<S: crate::side::EngineSide>(
+    canvas: &dyn Canvas,
+    app: &mut crate::app::App<S>,
+    headless: &mut Headless,
+) -> Shot {
+    let _ = render_frame_on(canvas, app, headless);
+    render_frame_on(canvas, app, headless)
 }
 
 /// Frames until the view shows its finished field ([`Refinement::settled`]): every quad held, no job running and no

@@ -1,0 +1,328 @@
+//! The legend of the stain the frame draws (`engine::contract::legend::drawn`): its swatches are the colours the
+//! shader reads, the node's own params over its source's defaults; its shares are the pixels drawn in each class over
+//! the pixels drawn in any; and a different colouring gives different keys.
+//!
+//! Pass criteria, fixed before the run:
+//! - the outcome key's nine swatches equal the outcome palette's declared 8-bit codes exactly, and a swatch param
+//!   edited on the node, or the other set chosen, is what its entry shows, code for code;
+//! - each share equals `100 · count / total` to 1e-12, `total` the pixels of the samples drawn in a class (a failed
+//!   decode drawn the background leaves it), and the shares sum to 100 to 1e-9;
+//! - the outcome stain gives one categorical key; Outcome × t_end and Outcome × FTLE add the lightness bar and the
+//!   ramp's styles; a colour field ramp gives its bar and its styles;
+//! - Outcome × t_end's bar runs from `t_end_step = 0` to the horizon, white at 0 (low is bright), black at the horizon.
+
+use std::collections::BTreeMap;
+
+use engine::contract::legend::drawn::{legend, Frame, NOT_YET, NO_VALUE, OUTCOME};
+use engine::contract::legend::{Legend, LegendKey, SwatchStyle, SWATCHES};
+use engine::contract::stain::graph::{NodeId, NodeKind, Occupant, StainGraph};
+use engine::field::{Field, Outcome};
+use render::colour::outcome::{self, OKLAB_UNIFORM};
+use render::presets::file::Section;
+use validation::negative_control;
+
+/// The outcome palette's node in the outcome preset.
+const PALETTE: NodeId = NodeId(3);
+
+/// A field of every `state` code with every `detail`, 8 × 4.
+fn every_class() -> Field {
+    let outcomes = (0..32u32)
+        .map(|i| Outcome {
+            state: i % 8,
+            detail: (i / 8 + i) % 4,
+        })
+        .collect();
+    Field {
+        size: [8, 4],
+        outcomes,
+    }
+}
+
+/// How many samples the bars are drawn from.
+const BAR: usize = 16;
+
+/// `g`'s legend over `field`, sample `i` drawn on `weights[i]` pixels, no records, no measured range.
+fn legend_of(g: &StainGraph, field: &Field, weights: &[u64], horizon_steps: u32) -> Legend {
+    legend(
+        &Frame {
+            graph: g,
+            field,
+            records: None,
+            ranges: &BTreeMap::new(),
+            horizon_steps,
+            bar_samples: BAR,
+        },
+        weights,
+    )
+}
+
+/// The categorical key's entries as label and flat colour.
+fn flat(key: &LegendKey) -> Vec<(String, [u8; 3])> {
+    let LegendKey::Categorical { entries, .. } = key else {
+        panic!("not a categorical key: {key:?}");
+    };
+    entries
+        .iter()
+        .map(|e| match e.swatch {
+            SwatchStyle::Flat(c) => (e.label.clone(), c),
+            other => panic!("`{}` drawn {other:?}, not flat", e.label),
+        })
+        .collect()
+}
+
+/// Asserts the outcome key of `l` shows `swatches`, label and colour, in order.
+fn check_swatches(l: &Legend, swatches: &[outcome::Swatch; outcome::K]) {
+    let want: Vec<(String, [u8; 3])> = swatches
+        .iter()
+        .map(|s| (s.label.to_owned(), s.srgb8))
+        .collect();
+    assert_eq!(flat(&l.keys[0]), want, "a swatch is not the drawn colour");
+}
+
+fn outcome_graph() -> StainGraph {
+    engine::presets::outcome().expect("the outcome stain")
+}
+
+/// The outcome stain with swatch `param` set to linear red.
+fn edited(param: &str) -> StainGraph {
+    let mut g = outcome_graph();
+    g.set_param(PALETTE, param, vec![1.0, 0.0, 0.0])
+        .expect("a colour");
+    g
+}
+
+#[test]
+fn drawn_outcome_swatches_are_the_shaders() {
+    let field = every_class();
+    let ones = vec![1; 32];
+    let l = legend_of(&outcome_graph(), &field, &ones, 0);
+    assert_eq!(l.keys.len(), 1, "{l:?}");
+    let LegendKey::Categorical { title, .. } = &l.keys[0] else {
+        panic!("{l:?}")
+    };
+    assert_eq!(title, OUTCOME);
+    check_swatches(&l, &SWATCHES);
+    // An edited swatch is drawn as edited, and the others as declared.
+    let param = SWATCHES[6].param;
+    let l = legend_of(&edited(param), &field, &ones, 0);
+    let mut want = *SWATCHES;
+    want[6].srgb8 = [255, 0, 0];
+    check_swatches(&l, &want);
+    // The other set.
+    let mut g = outcome_graph();
+    g.set_param(PALETTE, outcome::set_param(), vec![1.0])
+        .expect("a set");
+    check_swatches(&legend_of(&g, &field, &ones, 0), &OKLAB_UNIFORM);
+}
+
+negative_control!(
+    drawn_outcome_swatches_are_the_shaders,
+    "a palette edited on the node, held to the declared palette, fails",
+    expected = "a swatch is not the drawn colour",
+    check_swatches(
+        &legend_of(&edited(SWATCHES[6].param), &every_class(), &[1; 32], 0),
+        &SWATCHES
+    )
+);
+
+/// Asserts the outcome key's shares are the weighted counts of `field`'s classes over the pixels drawn in a class.
+fn check_shares(l: &Legend, field: &Field, weights: &[u64]) {
+    let mut counts = [0u64; outcome::K];
+    for (o, &w) in field.outcomes.iter().zip(weights) {
+        if let outcome::Shown::Swatch(k) = outcome::shown(o.state, o.detail, false) {
+            counts[k] += w;
+        }
+    }
+    let total: u64 = counts.iter().sum();
+    let LegendKey::Categorical { entries, .. } = &l.keys[0] else {
+        panic!("{l:?}")
+    };
+    for (e, &c) in entries.iter().zip(&counts) {
+        let want = 100.0 * c as f64 / total as f64;
+        assert!(
+            (e.share - want).abs() < 1e-12,
+            "`{}`'s share {} is not its pixels' {want}",
+            e.label,
+            e.share
+        );
+    }
+    let sum: f64 = entries.iter().map(|e| e.share).sum();
+    assert!((sum - 100.0).abs() < 1e-9, "the shares sum to {sum}");
+}
+
+/// Weights all different, so a share read off the wrong sample is caught.
+fn weights() -> Vec<u64> {
+    (1..=32).map(|i| i * i).collect()
+}
+
+#[test]
+fn drawn_outcome_shares_are_pixel_counts() {
+    let field = every_class();
+    let w = weights();
+    let l = legend_of(&outcome_graph(), &field, &w, 0);
+    check_shares(&l, &field, &w);
+    // A failed decode is drawn the background: it is in no share.
+    let failed = outcome::code("decode_failed");
+    assert!(field.outcomes.iter().any(|o| o.state == failed));
+    // No pixel drawn in a class: every share undefined, never 0.
+    let blank = Field {
+        size: [2, 1],
+        outcomes: vec![
+            Outcome {
+                state: failed,
+                detail: 0
+            };
+            2
+        ],
+    };
+    let l = legend_of(&outcome_graph(), &blank, &[4, 4], 0);
+    let LegendKey::Categorical { entries, .. } = &l.keys[0] else {
+        panic!("{l:?}")
+    };
+    assert!(entries.iter().all(|e| e.share.is_nan()), "{entries:?}");
+}
+
+negative_control!(
+    drawn_outcome_shares_are_pixel_counts,
+    "shares held to the samples' weights in another order fail",
+    expected = "is not its pixels'",
+    {
+        let field = every_class();
+        let w = weights();
+        let mut reversed = w.clone();
+        reversed.reverse();
+        check_shares(
+            &legend_of(&outcome_graph(), &field, &w, 0),
+            &field,
+            &reversed,
+        )
+    }
+);
+
+/// Each key's kind and title, in order.
+fn kinds(l: &Legend) -> Vec<(&'static str, String)> {
+    l.keys
+        .iter()
+        .map(|k| match k {
+            LegendKey::Categorical { title, entries } => (
+                "categorical",
+                format!(
+                    "{title}: {}",
+                    entries
+                        .iter()
+                        .map(|e| e.label.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ),
+            ),
+            LegendKey::Ramp { title, .. } => ("ramp", title.clone()),
+            LegendKey::Number { title, .. } => ("number", title.clone()),
+        })
+        .collect()
+}
+
+/// A colour field ramp on its default field, straight into OUT.
+fn field_ramp() -> StainGraph {
+    let mut g = StainGraph::new();
+    let ramp = g
+        .add(
+            NodeKind::Map,
+            Occupant::Named(render::registry::FIELD_RAMP.to_owned()),
+        )
+        .expect("a ramp");
+    g.connect(ramp, NodeId(0), 0).expect("into OUT");
+    g
+}
+
+fn outcome_keys() -> Vec<(&'static str, String)> {
+    let labels: Vec<&str> = SWATCHES.iter().map(|s| s.label).collect();
+    vec![("categorical", format!("{OUTCOME}: {}", labels.join(", ")))]
+}
+
+fn with_lightness(field: &str) -> Vec<(&'static str, String)> {
+    let mut keys = outcome_keys();
+    keys.push(("ramp", format!("lightness · {field}")));
+    keys.push((
+        "categorical",
+        format!("{field} · styles: {NOT_YET}, {NO_VALUE}"),
+    ));
+    keys
+}
+
+fn check_kinds(g: &StainGraph, want: &[(&'static str, String)]) {
+    let l = legend_of(g, &every_class(), &[1; 32], 400);
+    assert_eq!(kinds(&l), want, "the keys are not the colouring's");
+}
+
+#[test]
+fn drawn_switching_colouring_changes_the_keys() {
+    check_kinds(&outcome_graph(), &outcome_keys());
+    check_kinds(
+        &engine::presets::outcome_t_end().expect("a graph"),
+        &with_lightness("t_end_step"),
+    );
+    let ftle = engine::contract::stain::preset::graph(Section::Production, "outcome_ftle")
+        .expect("Outcome × FTLE");
+    check_kinds(&ftle, &with_lightness("ftle"));
+    check_kinds(
+        &field_ramp(),
+        &[
+            ("ramp", "ftle".to_owned()),
+            (
+                "categorical",
+                format!("ftle · styles: {NOT_YET}, {NO_VALUE}"),
+            ),
+        ],
+    );
+}
+
+negative_control!(
+    drawn_switching_colouring_changes_the_keys,
+    "Outcome × t_end held to the outcome stain's keys fails",
+    expected = "the keys are not the colouring's",
+    check_kinds(
+        &engine::presets::outcome_t_end().expect("a graph"),
+        &outcome_keys()
+    )
+);
+
+/// Asserts Outcome × t_end's bar spans `[0, horizon]`, white at 0 and black at the horizon.
+fn check_t_end_bar(g: &StainGraph) {
+    let l = legend_of(g, &every_class(), &[1; 32], 400);
+    let Some(LegendKey::Ramp {
+        lo,
+        hi,
+        lo_note,
+        hi_note,
+        samples,
+        ..
+    }) = l.keys.get(1)
+    else {
+        panic!("no bar: {l:?}");
+    };
+    assert_eq!((*lo, *hi), (0.0, 400.0), "the bar's ends");
+    assert_eq!(samples.len(), BAR, "the bar's samples");
+    assert_eq!(
+        (samples[0], *samples.last().expect("samples")),
+        ([255; 3], [0; 3]),
+        "the bar does not run white to black"
+    );
+    assert_eq!((lo_note.as_str(), hi_note.as_str()), ("light", "dark"));
+}
+
+#[test]
+fn drawn_lightness_bar_is_the_combiners() {
+    check_t_end_bar(&engine::presets::outcome_t_end().expect("a graph"));
+}
+
+negative_control!(
+    drawn_lightness_bar_is_the_combiners,
+    "the polarity flipped on the node runs the bar the other way and fails",
+    expected = "the bar does not run white to black",
+    {
+        let mut g = engine::presets::outcome_t_end().expect("a graph");
+        g.set_param(NodeId(4), "polarity", vec![0.0])
+            .expect("a polarity");
+        check_t_end_bar(&g)
+    }
+);
