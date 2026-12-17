@@ -695,8 +695,13 @@ impl FieldBackend for Whole {
 
 /// The side following `backend`, as `side` follows the CPU one.
 fn side_on(backend: &Arc<Whole>) -> (RealSide, Arc<RealCanvas>) {
+    side_on_source(Threaded::new(backend.clone()))
+}
+
+/// The side following `source`, at the tests' quad resolution and viewport.
+fn side_on_source(source: Threaded) -> (RealSide, Arc<RealCanvas>) {
     let (side, canvas) = self::side(false);
-    let mut side = side.following(Threaded::new(backend.clone()));
+    let mut side = side.following(source);
     side.set_quad_resolution(N);
     resize(&mut side, VIEWPORT);
     (side, canvas)
@@ -1273,7 +1278,11 @@ fn pan_quads(side: &mut RealSide, anchor: &engine::contract::sim_config::Plane, 
 /// later pass's window is no nearer the centre than the one before. Control: the cells in row-major order.
 fn check_passes_begin_at_the_centre(row_major: bool) {
     let backend = Arc::new(Whole::default());
-    let (mut side, _canvas) = side_on(&backend);
+    // One worker: the source starts its jobs in the order they were submitted, which is the order checked. Don't use
+    // the register's count: two workers that take the centre and a neighbour in turn reach the backend in either order.
+    let (mut side, _canvas) = side_on_source(Threaded::with_workers(backend.clone(), 1));
+    // The order is the property, not the field: a short horizon keeps nine quads marched one at a time cheap.
+    set_horizon(&mut side, 0.5);
     // The first frame anchors the view; the zoom then shows its neighbours.
     frame(&mut side);
     let anchor = side.engine().snapshot().sim.plane;

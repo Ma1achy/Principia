@@ -2750,9 +2750,10 @@ negative_control!(
 /// A job waits for a gate, then exits 7, while a second job, on its own target directory, has a timeout of 2 s. With
 /// `fail`, the first job's every save fails when the gate opens. While it fails, the file must still say running, and
 /// the second job must still be timed out. Once saves work again, the first must end with its true status and end time,
-/// from its one start, and the runner go idle.
+/// from its one start, and the runner go idle. The saves fail for longer than the queue's `idle` (the 2.1 s wait alone
+/// outlasts its 1 s), so a runner that took a failed pass for idleness while it tends the job would exit and leave it.
 fn failed_end_save_case(tag: &str, fail: bool) {
-    let q = Q::new(tag, "concurrency = 2\nidle = 8\n");
+    let q = Q::new(tag, "concurrency = 2\n");
     let id = q.submit(
         "peek",
         "ends",
@@ -2787,12 +2788,16 @@ fn failed_end_save_case(tag: &str, fail: bool) {
         "the second job never started"
     );
     std::fs::write(q.work().join("go"), "").expect("gate opened");
-    let tried_again = until(3, || failed_saves(&q) >= 3);
-    let other_ended = until(5, || {
-        q.queue()
-            .load(other)
-            .is_ok_and(|job| job.state == State::TimedOut)
-    });
+    // Each wait is for its event, under the file's usual ceiling: a runner the machine holds up for a few seconds is
+    // late, not wrong. A first job whose file records its end ends the wait for retries, since none can follow.
+    let final_state = |job: u64| q.queue().load(job).is_ok_and(|job| job.state.is_final());
+    until(30, || failed_saves(&q) >= 3 || final_state(id));
+    let tried_again = failed_saves(&q) >= 3;
+    until(30, || final_state(other));
+    let other_ended = q
+        .queue()
+        .load(other)
+        .is_ok_and(|job| job.state == State::TimedOut);
     let during = q.queue().load(id).expect("job file");
     // The clock moves on, so a save that recomputed the end would record a later one.
     std::thread::sleep(Duration::from_millis(2100));
@@ -2800,15 +2805,14 @@ fn failed_end_save_case(tag: &str, fail: bool) {
     if let Some(planted) = &planted {
         std::fs::remove_dir(planted).expect("plant removed");
     }
-    let ended = until(5, || {
-        q.queue()
-            .load(id)
-            .is_ok_and(|job| job.state == State::Exited)
-    });
+    until(30, || final_state(id));
     let after = q.queue().load(id).expect("job file");
+    let ended = after.state == State::Exited;
     let code = if ended { q.wait(id).0 } else { -1 };
     let idled = until(10, || !q.dir.join("runner.lock").exists());
     q.finish();
+    let log = std::fs::read_to_string(q.dir.join("runner.log")).unwrap_or_default();
+    let tail: Vec<&str> = log.lines().rev().take(8).collect();
     assert!(
         tried_again
             && other_ended
@@ -2820,7 +2824,8 @@ fn failed_end_save_case(tag: &str, fail: bool) {
             && after.finished.is_some_and(|at| at < removed_at)
             && idled,
         "a failed save at a job's end lost the job: tried again {tried_again}, other ended {other_ended}, during \
-         {:?}, ended {ended}, status {code}, exit {:?}, attempts {}, finished {:?} against {removed_at}, idled {idled}",
+         {:?}, ended {ended}, status {code}, exit {:?}, attempts {}, finished {:?} against {removed_at}, idled {idled}; \
+         the runner's log, newest first: {tail:?}",
         during.state,
         after.exit,
         after.attempts,

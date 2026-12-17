@@ -441,10 +441,12 @@ impl HoverService {
         (ready.epoch == st.epoch).then_some(ready)
     }
 
-    /// Whether a job is waiting or running, so the front end keeps drawing until its trace is in.
+    /// Whether a job is waiting or running, or its trace is delivered and not yet taken, so the front end keeps drawing
+    /// until its trace is in. Don't drop the delivered one: the worker clears `running` and sets `ready` in one step, so
+    /// a frame that took nothing just before would then read the service as idle with the trace never drawn.
     pub fn busy(&self) -> bool {
         let st = self.shared.lock();
-        st.waiting.is_some() || st.running.is_some()
+        st.waiting.is_some() || st.running.is_some() || st.ready.is_some()
     }
 
     /// Waits up to `timeout` for the worker to have no job; whether it has none: the tests'.

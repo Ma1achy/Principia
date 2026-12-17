@@ -472,6 +472,38 @@ negative_control!(
     }
 );
 
+/// Pass criteria, written before the run: once the worker has finished a job, the service reads busy until its trace is
+/// taken, and idle after. Control: the trace taken before busy is read, which the check sees as an idle service with no
+/// trace in hand, the state a frame loop would stop on.
+fn check_busy_until_taken(take_first: bool) {
+    let sim = anchor(10.0);
+    let service =
+        HoverService::with_runner(Arc::new(|k: &HoverKey, _: &dyn Fn() -> bool| Ok(stub(k))));
+    assert!(service.request(&key(&sim, 8, [1, 1], None)));
+    assert!(service.wait_idle(Duration::from_secs(30)), "never idle");
+    if take_first {
+        service.take();
+    }
+    assert!(
+        service.busy(),
+        "a delivered trace not yet taken reads as idle"
+    );
+    assert!(service.take().is_some(), "no trace delivered");
+    assert!(!service.busy(), "busy with its trace taken");
+}
+
+#[test]
+fn a_delivered_trace_keeps_the_service_busy_until_taken() {
+    check_busy_until_taken(false);
+}
+
+negative_control!(
+    a_delivered_trace_keeps_the_service_busy_until_taken,
+    "the trace taken before busy is read",
+    expected = "a delivered trace not yet taken reads as idle",
+    check_busy_until_taken(true)
+);
+
 /// The most the line may turn between two consecutive segments, in radians.
 const TURN_BOUND: f64 = 0.6;
 
