@@ -599,7 +599,7 @@ const R433: &str = "R-433 — ";
 /// (REQ-ENC-024), the lock's `lock_tolerance` and its re-solve's `lock_solve_tolerance` (REQ-CHART-158), and lookup's layer-3 `decode_sanity` (REQ-ENC-027) and layer-1 `zero_class` (REQ-ENC-037), and the
 /// literature import's `literature_import_tol` (REQ-VAL-120), for M2; `r_pole`, citing REQ-INT-086, and `step_reversal_tol`, `step_reversal_edge_f64`, `step_reversal_edge_f32` and
 /// `step_reversal_edge_max`, citing REQ-VAL-191 (TASK-M3-02), and `nsub_table_max`, citing REQ-INT-094 (TASK-M3-03), for
-/// M3; `routing_agreement`, citing its calibration, for M8; none for M0; that the seven of [`M1_PROPOSED`]
+/// M3; `routing_agreement` and `ic_residual_bound`, each citing its calibration, for M8; none for M0; that the seven of [`M1_PROPOSED`]
 /// confirmed outright are unmarked and cite R-428 in `rulings.md`, and `n_norm_tol` R-433; and that [`LOG_FLOORS`]
 /// names the six floors' entries.
 fn check_list_by_gate(register: &[ConstantBuilder]) {
@@ -703,7 +703,7 @@ fn check_list_by_gate(register: &[ConstantBuilder]) {
     }
     assert_eq!(
         provisional_until(register, "M8"),
-        ["routing_agreement"],
+        ["routing_agreement", "ic_residual_bound"],
         "the entries provisional until M8"
     );
     for name in M1_PROPOSED {
@@ -1498,7 +1498,7 @@ enum Stand {
 
 /// Every provisional register entry with its gate and calibration requirement, and the entries confirmed at the M1
 /// gate. A snapshot of the register: when an entry's gate or requirement moves, this table moves with it.
-const TABLE: [(&str, Stand); 83] = [
+const TABLE: [(&str, Stand); 84] = [
     ("log_floor_d_min", Stand::Confirmed),
     ("log_floor_dE_max", Stand::Confirmed),
     ("log_floor_dLz_max", Stand::Confirmed),
@@ -1599,6 +1599,10 @@ const TABLE: [(&str, Stand); 83] = [
             "M8",
             "ic_inspector_scratchpad, Degeneracy routing: the two paths' agreement factor",
         ),
+    ),
+    (
+        "ic_residual_bound",
+        Stand::Until("M8", "ic_save 3.2: the bound on the IC record's z residual"),
     ),
 ];
 

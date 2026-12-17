@@ -24,6 +24,7 @@ use engine::contract::view_ui::{F3Fill, KeyMode, Mode};
 use crate::app::Actions;
 use crate::keyboard::scopes::{Scope, ScopeId, ScopeTree};
 use crate::keyboard::Keyboard;
+use crate::windows::inspector::ic_file::Request as IcRequest;
 
 /// The top bar's big scope.
 pub const TOP_BAR: ScopeId = "top_bar";
@@ -46,6 +47,10 @@ pub const CONTROLS: [(ScopeId, &str); 10] = [
 /// The controls that open a menu.
 const MENUS: [ScopeId; 5] = ["file", "view", "windows", "overlays", "help"];
 
+/// File's Save IC…: the Inspector's IC written as a `principia.ic/1` record.
+pub const SAVE_IC: (ScopeId, &str) = ("file_save_ic", "Save IC…");
+/// File's Open IC…: a `principia.ic/1` record opened in the Inspector's Create & locate.
+pub const OPEN_IC: (ScopeId, &str) = ("file_open_ic", "Open IC…");
 /// File's Quit.
 pub const QUIT: (ScopeId, &str) = ("file_quit", "Quit");
 /// View's first entry, Home, its shortcut the Home key's (R-466 K8); the key is this entry's Enter wherever the focus is.
@@ -94,6 +99,8 @@ pub fn register(tree: &mut ScopeTree) {
         };
         tree.register(Some(TOP_BAR), scope);
     }
+    tree.register(Some("file"), Scope::control(SAVE_IC.0, SAVE_IC.1));
+    tree.register(Some("file"), Scope::control(OPEN_IC.0, OPEN_IC.1));
     tree.register(Some("file"), Scope::control(QUIT.0, QUIT.1));
     tree.register(Some("view"), Scope::control(HOME.0, HOME.1));
     tree.register(Some("view"), Scope::control(HIDE.0, HIDE.1));
@@ -118,6 +125,8 @@ pub fn activate(id: &str, actions: &mut Actions) {
     match id {
         "explore" => actions.mode = Some(Mode::Explore),
         "stain" => actions.mode = Some(Mode::Stain),
+        id if id == SAVE_IC.0 => actions.ic_file = Some(IcRequest::Save),
+        id if id == OPEN_IC.0 => actions.ic_file = Some(IcRequest::Open),
         id if id == QUIT.0 => actions.quit = true,
         id if id == HOME.0 => actions.home = true,
         id if id == HIDE.0 => actions.toggle_layer = true,
@@ -235,6 +244,14 @@ pub fn show(
     };
     bar.label(RichText::new(WORDMARK).strong());
     let file = menu(&mut bar, "File", &mut |ui| {
+        for (entry, request) in [(SAVE_IC, IcRequest::Save), (OPEN_IC, IcRequest::Open)] {
+            let button = ui.button(entry.1);
+            if button.clicked() {
+                actions.ic_file = Some(request);
+                ui.close();
+            }
+            keyboard.place_widget(entry.0, &button);
+        }
         let quit = ui.button(QUIT.1);
         if quit.clicked() {
             actions.quit = true;

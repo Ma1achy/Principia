@@ -2561,6 +2561,22 @@ pub const ROUTING_AGREEMENT: ConstantBuilder = ConstantBuilder {
     provisional: Some("M8"),
 };
 
+/// The IC record's residual bound: a reopened `principia.ic/1` record whose stored `z` lies within this Euclidean
+/// distance on ℝ⁸ of the `z` recomputed from its `as_built` is recovered with the residual shown, and one beyond it is
+/// corrupt (ic_save §3.2). Reopened on the build that saved it the residual is exactly 0; only another build's encode
+/// can move it, so the bound is the `inspector-roundtrip` gate's on `‖z − E(D(z))‖`, 1.2e-13, a whole decode and encode
+/// of rounding. Provisional until the M8 gate.
+pub const IC_RESIDUAL_BOUND: ConstantBuilder = ConstantBuilder {
+    name: "ic_residual_bound",
+    value: Some(Value::Exact(1.2e-13)),
+    class: Some(Admissibility::CanonicalUnits),
+    citation: Some(Citation::Calibration(
+        "ic_save 3.2: the bound on the IC record's z residual",
+    )),
+    relative_basis: None,
+    provisional: Some("M8"),
+};
+
 /// The register: the constants the payload ledger uses (TASK-M0-08), the word's per-substep crossing capacity
 /// (TASK-M3-15), the chart constants the link registry reads
 /// (TASK-M2-01; dd_generation_root §3.9), the invariant charts' warp defaults (TASK-M2-12), the Burrau `ν = 1/2`
@@ -2770,4 +2786,5 @@ pub const REGISTER: &[ConstantBuilder] = &[
     HONESTY_FAITHFUL,
     HONESTY_PARTED,
     ROUTING_AGREEMENT,
+    IC_RESIDUAL_BOUND,
 ];

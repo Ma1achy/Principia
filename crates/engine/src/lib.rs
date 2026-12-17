@@ -279,6 +279,10 @@ pub mod precision;
 // Precision ring with its RK45 reference beside it (TASK-M3-19): documented in the module itself.
 pub mod inspector;
 
+// The IC record, `principia.ic/1`: one IC written, read back and judged (ic_save §3.1, §3.2); documented in the module
+// itself.
+pub mod ic_record;
+
 // A statistic's measure over a flat grid: weighted into a named measure, or labelled per pixel of the chart: documented
 // in the module itself.
 pub mod statistic;
