@@ -109,6 +109,7 @@ pub fn write_sim(sim: &mut SimConfig, field: SimField) -> SimField {
         SimField::Window(window) => SimField::Window(replace(&mut sim.chart.window, window)),
         SimField::Horizon(horizon) => SimField::Horizon(replace(&mut sim.horizon, horizon)),
         SimField::Escape(escape) => SimField::Escape(replace(&mut sim.escape, escape)),
+        SimField::Quality(quality) => SimField::Quality(replace(&mut sim.quality, quality)),
         SimField::Integrator(integrator) => {
             SimField::Integrator(replace(&mut sim.integrator, integrator))
         }
@@ -182,7 +183,7 @@ fn overlays(o: &Overlays) -> String {
         (o.cache_state, "cache_state"),
         (o.depth_colouring, "depth_colouring"),
         (o.priority_heatmap, "priority_heatmap"),
-        (o.refine_flagged, "refine_flagged"),
+        (o.unresolved, "unresolved"),
         (o.split_merge_activity, "split_merge_activity"),
         (o.substep_density, "substep_density"),
         (o.substep_cap_hits, "substep_cap_hits"),
@@ -306,6 +307,7 @@ pub fn edit_value(edit: &Edit) -> String {
         Edit::Sim(SimField::Integrator(i)) => {
             format!("{} × {}", i.regularisation.id(), i.stepper.id())
         }
+        Edit::Sim(SimField::Quality(q)) => format!("tau {}", q.tau),
         Edit::Sim(SimField::Links(links)) => links_text(links),
         Edit::Sim(SimField::SliceFrame { frame, basis }) => {
             let mut text = slice_frame(frame);
@@ -350,6 +352,7 @@ pub fn edit_path(edit: &Edit) -> &'static str {
         Edit::Sim(SimField::Horizon(_)) => "Horizon.t",
         Edit::Sim(SimField::Escape(_)) => "Escape",
         Edit::Sim(SimField::Integrator(_)) => "Integrator",
+        Edit::Sim(SimField::Quality(_)) => "Quality",
         Edit::Sim(SimField::Links(_)) => "Links",
         Edit::Sim(SimField::SliceFrame { basis: None, .. }) => "Slice.frame",
         Edit::Sim(SimField::SliceFrame { basis: Some(_), .. }) => "Slice.frame Plane.q1 Plane.q2",

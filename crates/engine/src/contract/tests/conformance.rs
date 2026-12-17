@@ -46,7 +46,7 @@ fn store(t: f64) -> StateStore {
             horizon: Horizon::at(0.0),
             collision: Collision::default(),
             escape: Default::default(),
-            quality: Quality {},
+            quality: Quality::default(),
         },
         RenderState {
             stain_graph: StainGraph::new(),
@@ -1012,7 +1012,7 @@ fn check_overlay_and_hover_messages(all: Overlays, at: [f64; 2]) {
         render(RenderField::Hover(Hover { at: Some(at) }), true),
         render(RenderField::Hover(Hover { at: None }), true),
     ]);
-    let names = "quad_lines, texel_grid, quad_labels, queue_ranks, cancelled_quads, cache_state, depth_colouring, priority_heatmap, refine_flagged, split_merge_activity, \
+    let names = "quad_lines, texel_grid, quad_labels, queue_ranks, cancelled_quads, cache_state, depth_colouring, priority_heatmap, unresolved, split_merge_activity, \
                  substep_density, substep_cap_hits, nan_invalid_pixels, energy_drift, forbidden_region, grid, \
                  burrau_lattice, clamped_saturated, chart_outline, class_edges, t_end_contours";
     assert_eq!(
@@ -1036,7 +1036,7 @@ fn all_on() -> Overlays {
         cache_state: true,
         depth_colouring: true,
         priority_heatmap: true,
-        refine_flagged: true,
+        unresolved: true,
         split_merge_activity: true,
         substep_density: true,
         substep_cap_hits: true,
@@ -1067,7 +1067,7 @@ fn store_logs_overlay_and_hover_edits() {
             &mut one_off.cache_state,
             &mut one_off.depth_colouring,
             &mut one_off.priority_heatmap,
-            &mut one_off.refine_flagged,
+            &mut one_off.unresolved,
             &mut one_off.split_merge_activity,
             &mut one_off.substep_density,
             &mut one_off.substep_cap_hits,
@@ -1554,7 +1554,7 @@ mod conformance_cases {
             horizon: Horizon::at(0.0),
             collision: Collision::default(),
             escape: Default::default(),
-            quality: Quality {},
+            quality: Quality::default(),
         }
     }
 
@@ -1681,6 +1681,7 @@ mod conformance_cases {
         horizon: Horizon,
         links: Links,
         escape: crate::contract::sim_config::Escape,
+        quality: crate::contract::sim_config::Quality,
         integrator: Integrator,
         stain_graph: StainGraph,
         debug_view: bool,
@@ -1708,6 +1709,7 @@ mod conformance_cases {
                 horizon: sim().horizon,
                 links: sim().links,
                 escape: sim().escape,
+                quality: sim().quality,
                 integrator: sim().integrator,
                 stain_graph: StainGraph::new(),
                 debug_view: false,
@@ -1761,6 +1763,10 @@ mod conformance_cases {
                 Edit::Sim(SimField::Escape(e)) => Edit::Sim(SimField::Escape(std::mem::replace(
                     &mut self.escape,
                     e.clone(),
+                ))),
+                Edit::Sim(SimField::Quality(q)) => Edit::Sim(SimField::Quality(std::mem::replace(
+                    &mut self.quality,
+                    q.clone(),
                 ))),
                 Edit::Sim(SimField::Integrator(i)) => Edit::Sim(SimField::Integrator(
                     std::mem::replace(&mut self.integrator, *i),
@@ -1966,6 +1972,7 @@ mod conformance_cases {
                     horizon: self.horizon.clone(),
                     links: self.links.clone(),
                     escape: self.escape.clone(),
+                    quality: self.quality.clone(),
                     integrator: self.integrator,
                     chart: self.chart.clone(),
                     slice: Slice { frame: self.frame },
@@ -2407,7 +2414,7 @@ mod horizon_conformance {
             horizon: Horizon::at(50.0),
             collision: Collision::default(),
             escape: Default::default(),
-            quality: Quality {},
+            quality: Quality::default(),
         }
     }
 
@@ -2690,7 +2697,7 @@ mod stain_graph_conformance {
             horizon: Horizon::at(0.0),
             collision: Collision::default(),
             escape: Default::default(),
-            quality: Quality {},
+            quality: Quality::default(),
         }
     }
 
@@ -3141,7 +3148,7 @@ mod drag_conformance {
             horizon: Horizon::at(50.0),
             collision: Collision::default(),
             escape: Default::default(),
-            quality: Quality {},
+            quality: Quality::default(),
         }
     }
 

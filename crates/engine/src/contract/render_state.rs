@@ -86,8 +86,8 @@ pub struct Overlays {
     pub depth_colouring: bool,
     /// Quadtree: priority heatmap.
     pub priority_heatmap: bool,
-    /// Quadtree: `refine_flagged`.
-    pub refine_flagged: bool,
+    /// Quadtree: the unresolved footprints of each resolved quad, and the ensemble-spread readout.
+    pub unresolved: bool,
     /// Quadtree: split / merge activity.
     pub split_merge_activity: bool,
     /// Integration: substep density.
@@ -127,7 +127,7 @@ impl Overlays {
             cache_state: false,
             depth_colouring: false,
             priority_heatmap: false,
-            refine_flagged: false,
+            unresolved: false,
             split_merge_activity: false,
             substep_density: false,
             substep_cap_hits: false,

@@ -106,7 +106,7 @@ fn capture_view() -> SimConfig {
         horizon: Horizon::at(HORIZON),
         collision: Collision::default(),
         escape: Default::default(),
-        quality: Quality {},
+        quality: Quality::default(),
     }
 }
 

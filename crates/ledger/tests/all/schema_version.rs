@@ -730,6 +730,10 @@ const BLEND: [&str; 8] = [
     "align_iterations",
 ];
 
+/// The refinement's split threshold `tau`, which decides which footprints the resolve calls unresolved and no stored
+/// bit's meaning, so it is not hashed.
+const REFINE: [&str; 1] = ["refine_tau"];
+
 /// The collinear-perpendicular Jacobi plane's preset: its home `L`, the window the preset opens on, and the two
 /// landmark values of `a`, which place a view and its lines, never what a stored bit means, so they are not hashed.
 const JACOBI_AC: [&str; 7] = [
@@ -808,6 +812,7 @@ fn schema_version_hashes_the_registers_stored_bits_entries() {
                 || EXACT_ARITHMETIC.contains(&k.name)
                 || SCHEDULING.contains(&k.name)
                 || BLEND.contains(&k.name)
+                || REFINE.contains(&k.name)
                 || CHAZY.contains(&k.name)
                 || JACOBI_AC.contains(&k.name)
                 || TRACE.contains(&k.name)

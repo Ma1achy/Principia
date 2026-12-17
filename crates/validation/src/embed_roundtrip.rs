@@ -107,7 +107,7 @@ pub fn payload(shader: Option<&str>) -> Result<Payload, String> {
             params: Default::default(),
             stop_on_escape: true,
         },
-        quality: Quality {},
+        quality: Quality::default(),
     };
     let mut graph = StainGraph::new();
     if let Some(text) = shader {

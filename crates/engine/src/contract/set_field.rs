@@ -9,7 +9,7 @@
 
 use crate::contract::render_state::{Hover, Overlays, Playhead, StainGraph, TimeAxisSpec};
 use crate::contract::sim_config::{
-    Chart, Escape, Horizon, Integrator, Latent, Links, Lock, SliceFrame, Window,
+    Chart, Escape, Horizon, Integrator, Latent, Links, Lock, Quality, SliceFrame, Window,
 };
 
 /// One typed edit: a field path with its value (gui_state_contract §2).
@@ -69,6 +69,8 @@ pub enum SimField {
     /// The integrator occupant, regularisation and stepper together in one edit, a sim key and undoable: the Run
     /// window's two selectors.
     Integrator(Integrator),
+    /// The quality settings, the whole group in one edit, undoable: the Run window's `tau`. It re-integrates nothing.
+    Quality(Quality),
     /// `Slice.frame`, the slice normal and the two tilt targets, undoable (R-69; R-457 E3), with the basis where the
     /// same pick changes it: a pick that changes both is one edit, so one history entry, and undo restores both
     /// (gui_state_contract §2).

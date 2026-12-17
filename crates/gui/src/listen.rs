@@ -507,11 +507,12 @@ impl Listen {
             return;
         }
         if let Some(at) = at {
+            let key = sim.keyed();
             let same = self.asked.as_ref().is_some_and(|(s, a, set, h)| {
-                s == sim && *a == at && *set == self.settings && *h == self.horizon
+                *s == key && *a == at && *set == self.settings && *h == self.horizon
             });
             if !same {
-                self.asked = Some((sim.clone(), at, self.settings, self.horizon));
+                self.asked = Some((key, at, self.settings, self.horizon));
                 self.pending = true;
                 self.worker.submit(Job {
                     sim: sim.clone(),

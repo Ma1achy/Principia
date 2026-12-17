@@ -11,9 +11,9 @@
 //! - `computed_axis_roundtrips`: a builder spec with a typed axis (an expression of rows and constants, a `−0` among
 //!   them), a power warp, an extension, a hold and a polar pair map reads back to the same spec, its text to the same text
 //!   bit for bit.
-//! - `old_records_are_refused_by_name`: a ViewState record with no `schema`, and an embedded record with no
-//!   `build.format`, are each refused with `principia-view-state-v1` or `principia-image-record-v1` and the format this
-//!   build reads in the message, not a missing field's.
+//! - `old_records_are_refused_by_name`: a ViewState record with no `schema`, a `principia-view-state-v2` record (its
+//!   quality group without `tau`), and an embedded record with no `build.format`, are each refused with the format it
+//!   names and the format this build reads in the message, not a missing field's.
 //! - `third_body_chart_roundtrips`: the free-fall plane, a registry chart named by its id, goes through the ViewState
 //!   record and the embedded payload with its masses (3:4:5, normalised) in the sim key's chart id; the record reads back
 //!   equal and the masses read back to the same bits. Control: a sim key naming the latent chart in the masses' place.
@@ -470,7 +470,16 @@ fn old_records_are_refused_by_name() {
     check_refused_by_name(
         restore_chart(&old_text).map(|_| ()),
         "principia-view-state-v1",
+        "principia-view-state-v3",
+    );
+    // A record as the build before the split threshold wrote it: format v2, its quality group empty.
+    let mut v2: serde_json::Value = serde_json::from_str(&current).unwrap();
+    v2["schema"] = "principia-view-state-v2".into();
+    v2["sim"]["quality"] = serde_json::json!({});
+    check_refused_by_name(
+        restore_chart(&serde_json::to_string(&v2).unwrap()).map(|_| ()),
         "principia-view-state-v2",
+        "principia-view-state-v3",
     );
     let uniforms = SimUniforms::default();
     let payload = payload_for(
@@ -507,7 +516,7 @@ negative_control!(
                 .map(|_| ())
                 .map_err(|e| e.to_string()),
             "principia-view-state-v1",
-            "principia-view-state-v2",
+            "principia-view-state-v3",
         )
     }
 );
@@ -608,7 +617,7 @@ mod view_state_roundtrip {
             horizon: Horizon::at(75.0),
             collision: Collision::default(),
             escape: Default::default(),
-            quality: Quality {},
+            quality: Quality::default(),
         }
     }
 

@@ -325,3 +325,166 @@ fn real_copies_the_largest_e_is_capped_on_a_32_bit_target() {
         })
     });
 }
+
+/// The side settled at `E = 1`, then `edit` sent and a frame shown: whether it marched anything, and the unresolved
+/// count and `tau` of the quads drawn before and after.
+fn after_edit(edit: engine::contract::set_field::SetField) -> (bool, (u32, f64), (u32, f64)) {
+    let (mut side, _canvas) = settled(1);
+    let read = |side: &RealSide| {
+        let o = side.quad_overlay().expect("the quads drawn");
+        let unresolved = o.resolves.values().map(|r| r.counts.unresolved).sum();
+        (o.resolves.len(), (unresolved, o.tau))
+    };
+    let (resolved, before) = read(&side);
+    assert!(resolved > 0, "no quad drawn is resolved");
+    side.engine().set_field(edit);
+    side.show_span([0.0, 0.0, 1.0, 1.0]);
+    let marched = side.computing();
+    (marched, before, read(&side).1)
+}
+
+/// A new `tau` re-resolves the quads drawn, at the new `tau`, and marches nothing.
+fn check_tau_edit(edit: engine::contract::set_field::SetField, tau: f64) {
+    let (marched, before, after) = after_edit(edit);
+    assert!(!marched, "a tau edit marched a quad");
+    assert_eq!(after.1, tau, "the resolves are not at the new tau");
+    assert!(
+        after.0 <= before.0,
+        "a looser tau unresolved more footprints: {before:?} → {after:?}"
+    );
+    println!("a tau edit: unresolved {before:?} → {after:?}");
+}
+
+#[test]
+fn real_copies_a_tau_edit_re_resolves_and_marches_nothing() {
+    use engine::contract::set_field::{Edit, SetField, SimField};
+    use engine::contract::sim_config::{Horizon, Quality};
+    let tau = 0.5;
+    check_tau_edit(
+        SetField {
+            edit: Edit::Sim(SimField::Quality(Quality { tau })),
+            no_history: false,
+        },
+        tau,
+    );
+    super::support::rejects_with("a horizon edit", "a tau edit marched a quad", || {
+        check_tau_edit(
+            SetField {
+                edit: Edit::Sim(SimField::Horizon(Horizon::at(3.0))),
+                no_history: false,
+            },
+            Quality::default().tau,
+        )
+    });
+}
+
+/// A pinned IC traced, `edit` sent, and the IC asked again: the traces marched for it.
+fn pinned_marches(edit: engine::contract::set_field::SetField) -> u64 {
+    let (mut sim, render) = start();
+    sim.horizon.t = 4.0;
+    let ic = sim.plane.z0;
+    let mut side = RealSide::new(sim, render);
+    side.compute_ic(&ic, [0.5, 0.5])
+        .expect("the pinned IC's sample");
+    side.engine().set_field(edit);
+    side.compute_ic(&ic, [0.5, 0.5])
+        .expect("the pinned IC's sample after the edit");
+    side.ic_marches()
+}
+
+/// A new `tau` keeps the pinned IC's trace: one march for the two asks.
+fn check_pinned_tau(edit: engine::contract::set_field::SetField) {
+    assert_eq!(
+        pinned_marches(edit),
+        1,
+        "a tau edit marched the pinned IC again"
+    );
+}
+
+#[test]
+fn real_copies_a_tau_edit_marches_no_pinned_ic() {
+    use engine::contract::set_field::{Edit, SetField, SimField};
+    use engine::contract::sim_config::{Horizon, Quality};
+    check_pinned_tau(SetField {
+        edit: Edit::Sim(SimField::Quality(Quality { tau: 0.5 })),
+        no_history: false,
+    });
+    super::support::rejects_with(
+        "a horizon edit",
+        "a tau edit marched the pinned IC again",
+        || {
+            check_pinned_tau(SetField {
+                edit: Edit::Sim(SimField::Horizon(Horizon::at(3.0))),
+                no_history: false,
+            })
+        },
+    );
+}
+
+/// The side settled at `E = 0`, its hover traced whole on a texel, then `edit` sent and frames shown: whether the trace
+/// in hand is still the one delivered before.
+fn check_hover_kept(edit: engine::contract::set_field::SetField) {
+    use engine::contract::render_state::Hover;
+    use engine::contract::set_field::{Edit, RenderField, SetField};
+    let (mut side, _canvas) = settled(0);
+    side.engine().set_field(SetField {
+        edit: Edit::Render(RenderField::Hover(Hover {
+            at: Some([0.3, 0.6]),
+        })),
+        no_history: true,
+    });
+    let begun = std::time::Instant::now();
+    let before = loop {
+        side.show_span([0.0, 0.0, 1.0, 1.0]);
+        if side
+            .hover_path()
+            .is_some_and(|p| p.complete && !p.points.is_empty())
+        {
+            break side.hover_trace().expect("the trace delivered").key.clone();
+        }
+        assert!(
+            begun.elapsed() < std::time::Duration::from_secs(300),
+            "the hover trace never came in"
+        );
+    };
+    side.engine().set_field(edit);
+    // Frames until the side has drawn what the edit asks for, then a few more for the tracer to follow it.
+    let begun = std::time::Instant::now();
+    side.show_span([0.0, 0.0, 1.0, 1.0]);
+    while side.computing() {
+        side.show_span([0.0, 0.0, 1.0, 1.0]);
+        assert!(
+            begun.elapsed() < std::time::Duration::from_secs(300),
+            "the edit's march never finished"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    for _ in 0..4 {
+        side.show_span([0.0, 0.0, 1.0, 1.0]);
+    }
+    assert_eq!(
+        side.hover_trace().map(|d| d.key.clone()),
+        Some(before),
+        "a tau edit traced the hover again"
+    );
+}
+
+#[test]
+fn real_copies_a_tau_edit_keeps_the_hover_trace() {
+    use engine::contract::set_field::{Edit, SetField, SimField};
+    use engine::contract::sim_config::{Horizon, Quality};
+    check_hover_kept(SetField {
+        edit: Edit::Sim(SimField::Quality(Quality { tau: 0.5 })),
+        no_history: false,
+    });
+    super::support::rejects_with(
+        "a horizon edit",
+        "a tau edit traced the hover again",
+        || {
+            check_hover_kept(SetField {
+                edit: Edit::Sim(SimField::Horizon(Horizon::at(3.0))),
+                no_history: false,
+            })
+        },
+    );
+}

@@ -78,6 +78,7 @@ fn one_setfield_moving(out: &Out, plane: &Plane, what: &str) {
         SimField::Lock(_)
         | SimField::Horizon(_)
         | SimField::Escape(_)
+        | SimField::Quality(_)
         | SimField::Integrator(_)
         | SimField::Links(_)
         | SimField::Window(_)
@@ -3249,7 +3250,7 @@ mod view_values {
             horizon: Horizon::at(0.0),
             collision: Collision::default(),
             escape: Default::default(),
-            quality: Quality {},
+            quality: Quality::default(),
         };
         let render = RenderState {
             stain_graph: StainGraph::new(),

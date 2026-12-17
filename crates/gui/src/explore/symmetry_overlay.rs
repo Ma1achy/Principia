@@ -67,9 +67,9 @@ impl Cache {
     /// for. The mask is rebuilt only when the key or the span changes.
     pub fn rects(&self, sim: &SimConfig, span: [f64; 4], clip: Rect) -> Vec<Rect> {
         let mut slot = self.0.borrow_mut();
-        let fresh = matches!(&*slot, Some((s, sp, _)) if s == sim && *sp == span);
+        let fresh = matches!(&*slot, Some((s, sp, _)) if *s == sim.keyed() && *sp == span);
         if !fresh {
-            *slot = view_mask(sim, view_of(sim, span, CELLS)).map(|m| (sim.clone(), span, m));
+            *slot = view_mask(sim, view_of(sim, span, CELLS)).map(|m| (sim.keyed(), span, m));
         }
         slot.as_ref()
             .map_or_else(Vec::new, |(_, _, mask)| blank_rects(mask, clip))

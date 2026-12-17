@@ -3,17 +3,17 @@
 //! Integration: integrator_contract Part 3's `T_horizon`, the landing grid `Δ_sync` (docs/design/principia_one_march.md,
 //! "One clock"), `N_max`, `r_sub` / `gamma_sub`, `r_coll`, `r_close`, `eps_E` / `eps_L` and the occupant as two selectors
 //! (regularisation × stepper); Escape: the escape rule, whether the first label stops the march, `tau` and the
-//! escape window; Refinement: the quality selector (Auto, the named tiers, Custom, [`super::quality`]), the frame
-//! budget, max depth, ensemble `E`, the Custom fields and the target-utilisation ceiling; Recompute and Cancel, with
-//! progress.
+//! escape window; Refinement: the split threshold `tau`, the quality selector (Auto, the named tiers, Custom,
+//! [`super::quality`]), the frame budget, max depth, ensemble `E`, the Custom fields and the target-utilisation ceiling;
+//! Recompute and Cancel, with progress.
 //!
 //! Every value starts at its contract default, read from `SimUniforms::default()` (Part 3's table), never retyped.
 //! `T_horizon` and `Δ_sync` are `SimConfig`'s `Horizon { t, delta_sync }` (gui_state_contract §2): `T` seeded from the
 //! snapshot when the window opens and sent as one undoable `SetField`, `SimField::Horizon`, on Recompute, on a typed
 //! value, and every frame a drag moves it; `Δ_sync` shown as the snapshot holds it and sent the same way on a typed
-//! value the engine would march. The plan is unclear on where the other fields live until the real engine reads them;
-//! chose a GUI-local `SimUniforms` draft, because `SimConfig` is written in full and refuses a record missing a field,
-//! so widening it here would refuse every stored record.
+//! value the engine would march. The split threshold is `SimConfig`'s `quality.tau`, mirrored from the snapshot and sent
+//! as one undoable `SimField::Quality` on a typed value. The other fields are a GUI-local `SimUniforms` draft until the
+//! real engine reads them.
 //!
 //! This module builds the quality selector, its named tiers and the Custom fields on the mock; the real engine's
 //! tier (`SimConfig.quality`, the arbiter's writes, its overlay) connects to this selector and adds no second one.
@@ -227,6 +227,12 @@ pub const QUALITY_FIELDS: [(ScopeId, &str, Knob); 4] = [
 /// The target-utilisation ceiling (telemetry §6.4), a text field with no default.
 pub const CEILING: Field = field("run_ceiling", "target-utilisation ceiling", REFINEMENT);
 
+/// The split threshold `tau` on a footprint's ensemble spread, `SimConfig`'s `quality.tau`: not the escape's `tau`.
+pub const SPLIT_TAU: Field = field("run_split_tau", "split threshold tau", REFINEMENT);
+
+/// Why a typed split threshold is refused: no footprint's spread is above 1, so a `tau` past it splits nothing.
+pub const SPLIT_TAU_RANGE: &str = "a number above 0, at most 1";
+
 /// Every name the window gives a contract parameter, in the order drawn.
 pub fn contract_names() -> Vec<&'static str> {
     let integration = FIELDS.iter().filter(|f| f.section == INTEGRATION);
@@ -353,6 +359,13 @@ pub struct Draft {
     pub delta_refused: Option<String>,
     /// The quality selector and its settings.
     pub quality: Quality,
+    /// `SimConfig`'s quality group, a mirror of the snapshot's that the app refreshes each frame
+    /// ([`Draft::mirror_quality`]); a typed split threshold is sent at once as a `SimField::Quality`.
+    pub resolve: engine::contract::sim_config::Quality,
+    /// The split threshold's typed text.
+    pub tau_text: String,
+    /// The last typed split threshold refused, with its reason.
+    pub tau_refused: Option<String>,
     /// The quad's texel resolution `N`, across and up.
     pub quad_n: usize,
     /// Foveation, on by default.
@@ -397,6 +410,9 @@ impl Default for Draft {
             delta_typing: false,
             delta_refused: None,
             quality: Quality::default(),
+            resolve: Default::default(),
+            tau_text: number(engine::contract::sim_config::Quality::default().tau),
+            tau_refused: None,
             quad_n: crate::real::QUAD_N,
             foveation: true,
             motion: true,
@@ -459,6 +475,7 @@ pub fn register(tree: &mut ScopeTree) {
         add(REFINEMENT, Scope::text(id, label));
     }
     add(REFINEMENT, Scope::text(CEILING.id, CEILING.name));
+    add(REFINEMENT, Scope::text(SPLIT_TAU.id, SPLIT_TAU.name));
     let (n_id, n_label, _) = QUALITY_FIELDS[3];
     add(REFINEMENT, Scope::text(n_id, n_label));
     add(REFINEMENT, Scope::control(FTLE, "FTLE"));
@@ -578,6 +595,46 @@ impl Draft {
     /// Refreshes the draft's escape group from the snapshot's, so an undo, a redo or a loaded record shows.
     pub fn mirror(&mut self, escape: &Escape) {
         self.escape = escape.clone();
+    }
+
+    /// Refreshes the draft's quality group from the snapshot's, so an undo, a redo or a loaded record shows; the typed
+    /// text follows only a change, so a refused value stays beside its reason.
+    pub fn mirror_quality(&mut self, quality: &engine::contract::sim_config::Quality) {
+        if self.resolve != *quality {
+            self.resolve = quality.clone();
+            self.tau_text = number(quality.tau);
+            self.tau_refused = None;
+        }
+    }
+
+    /// A typed split threshold: taken where it is above 0 and at most 1, and then the undoable edit that sends it,
+    /// `None` where it is refused or unchanged.
+    pub fn type_tau(&mut self, text: &str) -> Option<SetField> {
+        self.tau_text = text.to_owned();
+        let tau = match text.trim().parse::<f64>() {
+            Ok(t) if t > 0.0 && t <= 1.0 => t,
+            Ok(t) if t.is_nan() => {
+                self.tau_refused = Some(NOT_A_NUMBER.to_owned());
+                return None;
+            }
+            Ok(_) => {
+                self.tau_refused = Some(SPLIT_TAU_RANGE.to_owned());
+                return None;
+            }
+            Err(_) => {
+                self.tau_refused = Some(NOT_A_NUMBER.to_owned());
+                return None;
+            }
+        };
+        self.tau_refused = None;
+        if tau == self.resolve.tau {
+            return None;
+        }
+        self.resolve.tau = tau;
+        Some(SetField {
+            edit: Edit::Sim(SimField::Quality(self.resolve.clone())),
+            no_history: false,
+        })
     }
 
     /// Refreshes the draft's occupant from the snapshot's, so an undo, a redo or a loaded record shows.
@@ -866,7 +923,7 @@ pub fn show(
         }
     });
     section(ui, keys, REFINEMENT, "Refinement", |ui, keys| {
-        refinement(ui, keys, draft)
+        refinement(ui, keys, draft, edits)
     });
     section(ui, keys, QUAD, "Quad", |ui, keys| {
         if let Some(n) = selector(ui, keys, "N", &QUAD_SIZES, draft.quad_n) {
@@ -1016,7 +1073,23 @@ fn integration(
     }
 }
 
-fn refinement(ui: &mut Ui, keys: &mut Keys<'_>, draft: &mut Draft) {
+fn refinement(ui: &mut Ui, keys: &mut Keys<'_>, draft: &mut Draft, edits: &mut Vec<SetField>) {
+    ui.horizontal(|ui| {
+        label(ui, SPLIT_TAU.name);
+        let mut text = draft.tau_text.clone();
+        let typed = ui.add(TextEdit::singleline(&mut text).desired_width(80.0));
+        if typed.changed() {
+            draft.tau_text = text;
+        }
+        if typed.lost_focus() {
+            let t = draft.tau_text.clone();
+            edits.extend(draft.type_tau(&t));
+        }
+        keys.place(SPLIT_TAU.id, &typed);
+        if let Some(note) = &draft.tau_refused {
+            refused(ui, note);
+        }
+    });
     let q = &mut draft.quality;
     if let Some(m) = selector(ui, keys, "quality", &QUALITY_MODES, q.mode) {
         q.select(m);

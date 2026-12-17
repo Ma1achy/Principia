@@ -38,7 +38,7 @@ fn config(mapping: [Mapping; 2]) -> SimConfig {
         horizon: Horizon::at(0.0),
         collision: Collision::default(),
         escape: Default::default(),
-        quality: Quality {},
+        quality: Quality::default(),
     }
 }
 
@@ -169,7 +169,7 @@ mod linear_option_sim_key {
             horizon: Horizon::at(0.0),
             collision: Collision::default(),
             escape: Default::default(),
-            quality: Quality {},
+            quality: Quality::default(),
         }
     }
 

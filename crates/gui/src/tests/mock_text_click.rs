@@ -44,6 +44,9 @@ fn text_of(app: &App<MockSide>, id: &str) -> String {
     if id == run::T_TEXT {
         return app.windows.run.t_text.clone();
     }
+    if id == run::SPLIT_TAU.id {
+        return app.windows.run.tau_text.clone();
+    }
     if id == run::DELTA_SYNC {
         return app.windows.run.delta_text.clone();
     }
@@ -131,7 +134,7 @@ fn fields_of(mode: Mode) -> Vec<ScopeId> {
 /// Asserts that `found`, `mode`'s text fields, holds every text input drawn on that page and in its windows.
 fn check_found(found: &[ScopeId], mode: Mode) {
     assert!(found.contains(&console::SEARCH), "{found:?}");
-    for f in run::FIELDS.iter().chain([&run::CEILING]) {
+    for f in run::FIELDS.iter().chain([&run::CEILING, &run::SPLIT_TAU]) {
         assert!(found.contains(&f.id), "{} missing from {found:?}", f.id);
     }
     let filter = found.contains(&crate::stain::FILTER);

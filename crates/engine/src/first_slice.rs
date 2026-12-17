@@ -133,7 +133,7 @@ impl<C: SliceChart> Quad<C> {
             horizon: Horizon::at(0.0),
             collision: Collision::default(),
             escape: Default::default(),
-            quality: Quality {},
+            quality: Quality::default(),
         }
     }
 }

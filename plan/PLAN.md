@@ -411,7 +411,9 @@ table.
   (a missing cell is drawn from its finest held ancestor, marked stale); the baseline-first tier is not
 - Ensemble copies: Halton offsets and copies as scheduler leaves (TASK-M5-16)
 - Resolve stage: outcome and validity reductions, and Undetermined quads (TASK-M5-17)
-- Resolve stage: ensemble spread, error_ratio and the co-computations (TASK-M5-18)
+- Resolve stage: ensemble spread, error_ratio and the co-computations. The CPU resolve is built
+  (`engine::quadtree::resolve`); the GPU's is the kernel's Rust, a `no_std` footprint the CPU resolve calls, filling
+  `survey::resolve_quad`, never hand-written WGSL
 - Roundtrip_error and the per-footprint temporal accumulators (TASK-M5-19)
 - SSAA colour resolve: colour per sample, average last, no interpolation (TASK-M5-20)
 - Frame loop: the live set, off-loop catch-up and atomic promotion (TASK-M5-21)

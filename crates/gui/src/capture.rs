@@ -93,6 +93,8 @@ pub enum Step {
     Run(RunCase),
     /// Select the tier on the Run window's quality selector, the window left as it is: the picture at that tier's `E`.
     Tier(engine::field::ensemble::Tier),
+    /// Turn the unresolved overlay on, the other overlays as they are: its outlines and its readout.
+    Unresolved,
     /// Pin the IC under [`HOVER_AT`] and open the Inspector on it, pane 1 as the case sets it.
     Inspector(InspectorCase),
 }
@@ -353,7 +355,7 @@ pub const LOCK_AT: (f32, f32) = (0.35, 0.6);
 
 /// The steps by name: the closed list (RQ-253), with the keyboard's keys (TASK-M6-25), the Manifold view's
 /// (TASK-M6-26), the hover, Alt+1 and Space (TASK-M6-27), and R-451 B8's compass cases (TASK-M6-33).
-pub const STEPS: [(&str, Step); 55] = [
+pub const STEPS: [(&str, Step); 56] = [
     ("f3", Step::F3),
     ("raise_warning", Step::RaiseWarning),
     ("raise_error", Step::RaiseError),
@@ -396,6 +398,7 @@ pub const STEPS: [(&str, Step); 55] = [
     ("run_edit_e", Step::Run(RunCase::EditE)),
     ("tier_low", Step::Tier(engine::field::ensemble::Tier::Low)),
     ("tier_high", Step::Tier(engine::field::ensemble::Tier::High)),
+    ("unresolved", Step::Unresolved),
     ("run_on_gpu", Step::Run(RunCase::OnGpu)),
     ("listen", Step::Listen),
     ("listen_controls", Step::ListenControls),
@@ -775,6 +778,18 @@ fn play<S: crate::side::EngineSide>(
             .quality
             .select(crate::windows::quality::Mode::Tier(*tier)),
         Step::Inspector(case) => inspector_case(app, headless, [0.4, 0.6], *case),
+        Step::Unresolved => {
+            let overlays = engine::contract::render_state::Overlays {
+                unresolved: true,
+                ..app.snapshot().render.overlays.clone()
+            };
+            app.set_field(engine::contract::set_field::SetField {
+                edit: engine::contract::set_field::Edit::Render(
+                    engine::contract::set_field::RenderField::Overlays(overlays),
+                ),
+                no_history: true,
+            });
+        }
         Step::Decoder => {
             use engine::contract::links;
             use engine::contract::set_field::{Edit, SetField, SimField};
