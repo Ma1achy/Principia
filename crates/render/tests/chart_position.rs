@@ -4,8 +4,9 @@
 //!
 //! **Criteria, written before the runs.**
 //! - Status: on a latent chart reading `z_α` (u) and `z_q0` (v), a state whose `α` is past `ε_z·π/2` from either end and
-//!   one whose `|q|` is past `q_max(1 − 2ε_q)` draw "left" at the edge `±1` of the axis they left by, on the side of
-//!   the clamped `z`; the states just inside draw on the chart at `tanh(2u − 1)` of their own point; a `sim_failed`
+//!   one whose `|q|` is past `q_max(1 − 2ε_q)` draw "left" at the edge of the axis they left by (`±EDGE` in the field,
+//!   `±1` compacted), on the side of the clamped `z`; the states just inside draw on the chart at their own point in
+//!   chart units, which compacts to `tanh(2u − 1)`; a `sim_failed`
 //!   sample is undetermined (the presentation black), a `decode_failed` sample and a not-a-system pixel are blank (the
 //!   canvas); the sphere target is the signed `n̂` itself, both hemispheres; the mirror-identified view is off by
 //!   default and labelled in the node.
@@ -21,9 +22,10 @@
 //!   frame at that spacing left by); under "No value" it draws grey.
 
 use render::chart_position::{
-    chart_frame, chart_units, decode, field, result_colour, tile, view_frame, Frame, Leaving,
-    Placed, Quotient, Sample, Settings, Status, Target, Window, LEFT_SRGB8, STATE_COLLISION,
-    STATE_DECODE_FAILED, STATE_ESCAPE, STATE_SIM_FAILED, TARGET_SPHERE, TARGET_VIEW,
+    chart_frame, chart_units, compact, decode, field, result_colour, tile, view_frame, Frame,
+    Leaving, Placed, Quotient, Sample, Settings, Status, Target, Window, EDGE, LEFT_SRGB8,
+    STATE_COLLISION, STATE_DECODE_FAILED, STATE_ESCAPE, STATE_SIM_FAILED, TARGET_SPHERE,
+    TARGET_VIEW,
 };
 use render::colour::space::srgb_to_linear;
 use validation::chart_position::{
@@ -223,9 +225,14 @@ fn check_status(fault: Fault) {
                 );
                 assert_eq!(
                     f[k],
-                    sign(z[control]),
+                    sign(z[control]) * EDGE,
                     "{name}: the edge drawn is not the side of the clamped z ({})",
                     z[control]
+                );
+                assert_eq!(
+                    compact(f, k, false, &s.window),
+                    sign(z[control]),
+                    "{name}: the left axis does not compact to the edge ±1"
                 );
                 if k == 0 {
                     alpha_sides.push(f[0]);
@@ -237,11 +244,12 @@ fn check_status(fault: Fault) {
                     Status::On,
                     "{name}: an on-chart state is not drawn on the chart"
                 );
-                for (fk, uk) in f.iter().zip(p.point) {
+                for (k, uk) in p.point.into_iter().enumerate() {
+                    assert_eq!(f[k], uk, "{name}: the on-chart point is not in chart units");
                     assert_eq!(
-                        *fk,
+                        compact(f, k, false, &s.window),
                         chart_frame(uk, false),
-                        "{name}: the on-chart point is not the chart's own coordinate"
+                        "{name}: the on-chart point does not compact to the chart's own coordinate"
                     );
                 }
                 assert_eq!(
@@ -592,8 +600,10 @@ fn check_frame(fault: Fault) {
         },
         ..settings(TARGET_VIEW, Target::Latent)
     };
+    let fv = field(&view, &sample(1), &p);
+    assert_eq!(fv[2], 1.0, "the View frame is not flagged in the field");
     assert_eq!(
-        field(&view, &sample(1), &p)[..2],
+        [0, 1].map(|k| compact(fv, k, false, &view.window)),
         [0.0, 0.0],
         "the View frame's centre on the view's chart"
     );
@@ -727,7 +737,7 @@ fn edge_march(fault: Fault) -> Gaps {
         let edge = if fault == Fault::FiniteClamp {
             chart_frame(end.point[k], false)
         } else {
-            f[k]
+            compact(f, k, false, &s.window)
         };
         assert_eq!(
             edge, end.sides[k],
@@ -752,7 +762,7 @@ fn edge_march(fault: Fault) -> Gaps {
         if bits & (1 << control) != 0 {
             assert_eq!(
                 f[k],
-                sign(z[control] as f32),
+                sign(z[control] as f32) * EDGE,
                 "the clamp drew the wrong side"
             );
         }

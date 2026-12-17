@@ -1,5 +1,6 @@
 // Chart position (state map SM1, SM5, SM5a, SM7): where the sample's system is now on a target chart. The point on
-// the target's quotient is the field's xyz, the frame's compacted s on a plane and n̂ on the shape sphere, and its w
+// the target's quotient is the field's xyz: on a flat chart the point in chart units and the frame (0 the chart frame,
+// 1 the View frame), which the colour node compacts, a left axis at ±1e38 on its side; n̂ on the shape sphere. Its w
 // is the projection's result plus 16 times the quotient, 0 a plane, 1 the sphere, 2 the simplex
 // (render::chart_position::Status, Quotient): 0 on the chart, 1 left and drawn at the edge it left by, 3 undetermined,
 // 4 blank, 5 ended, 6 left with no value. The target's projection, `chart_position_place`, is the
@@ -22,10 +23,6 @@
 // @control after_end choice("Hold", "Outcome colour") "After its end"
 // @uniform frame: u32 = 0 [0, 1]
 // @control frame choice("Chart", "View") "Colour frame"
-// The view's window in chart units for the View frame: its centre, then its half-widths signed so that up and right
-// on the screen are +s. The host writes it.
-// @uniform window: vec4<f32> = (0.5, 0.5, 0.5, 0.5)
-// @control window hidden "View window"
 // @uniform mirror: u32 = 0 [0, 1]
 // @control mirror choice("Off", "Mirror-identified") "Mirror images"
 
@@ -34,14 +31,10 @@ fn cp_non_finite(x: f32) -> bool {
     return (bitcast<u32>(x) & 0x7f800000u) == 0x7f800000u;
 }
 
-// Axis `k` of the point `u` in the frame, or at the edge `side` where it left by one and is drawn there.
-fn cp_axis(u: f32, side: f32, at_edge: bool, k: u32) -> f32 {
-    if (at_edge && side != 0.0) { return side; }
-    if (uniforms.frame == 1u && CHART_POSITION_VIEW_OWN) {
-        return tanh((u - uniforms.window[k]) / uniforms.window[k + 2u]);
-    }
-    if (CHART_POSITION_BOUNDED) { return 2.0 * u - 1.0; }
-    return tanh(2.0 * u - 1.0);
+// Axis `u` in chart units, or ±1e38 (±∞, render::chart_position::EDGE) where it left by `side` and is drawn there.
+fn cp_axis(u: f32, side: f32, at_edge: bool) -> f32 {
+    if (at_edge && side != 0.0) { return side * 1.0e38; }
+    return u;
 }
 
 fn source(ctx: Ctx) -> Field {
@@ -68,10 +61,11 @@ fn source(ctx: Ctx) -> Field {
     let o = chart_position_place(vec3<f32>(ctx.ic.m0, ctx.ic.m1, ctx.ic.m2), r, p);
     if (!o.projected) { return Field(0.0, 0.0, 0.0, 4.0); }
     let at_edge = o.leaves && uniforms.leaving == 0u;
-    let x = cp_axis(o.point.x, o.sides.x, at_edge, 0u);
-    let y = cp_axis(o.point.y, o.sides.y, at_edge, 1u);
+    let x = cp_axis(o.point.x, o.sides.x, at_edge);
+    let y = cp_axis(o.point.y, o.sides.y, at_edge);
+    let view = select(0.0, 1.0, uniforms.frame == 1u && CHART_POSITION_VIEW_OWN);
     // Left with a side is drawn at the edge (1); left with none, or under "No value", is its own grey (6).
     let drawn = at_edge && (o.sides.x != 0.0 || o.sides.y != 0.0);
     let status = select(select(0.0, select(6.0, 1.0, drawn), o.leaves), 5.0, ended);
-    return Field(x, y, 0.0, status + select(0.0, 32.0, CHART_POSITION_BOUNDED));
+    return Field(x, y, view, status + select(0.0, 32.0, CHART_POSITION_BOUNDED));
 }

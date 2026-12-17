@@ -25,6 +25,12 @@ pub fn is_source(name: &str) -> bool {
     render::registry::named(render::assemble::Kind::Source, name).is_ok_and(|e| projects(&e.source))
 }
 
+/// Whether the shipped map `name` is Chart position's colour node, the one that reads the View frame's window: its file
+/// defines the colour slot ([`SLOT_FN`]). Asked of the registry by what the file says, never by a spelling of its name.
+pub fn is_colour(name: &str) -> bool {
+    render::registry::named(render::assemble::Kind::Map, name).is_ok_and(|e| slots(&e.source))
+}
+
 /// `chart`'s decode uniform as words: its rows, then the flags and energy rows, which the projection does not read.
 pub fn words<C: UniformChart>(chart: &C) -> [u32; UNIFORM_WORDS] {
     let w = uniform_words(&held_uniforms(chart, 0, None, None));

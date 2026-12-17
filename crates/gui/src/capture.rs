@@ -1285,6 +1285,33 @@ pub struct Args {
     /// The horizon `T` the real engine's field is marched to (`--horizon <T>`), as written: each sample's state is its
     /// state at `T` or at its end; none keeps the capture's own.
     pub horizon: Option<String>,
+    /// Stain params to set before the shot (`--set name=value,…`, a vector's components joined by `:`): each on every
+    /// node of the stain that declares it. Each value as written, checked to be numbers.
+    pub set: Vec<(String, String)>,
+}
+
+/// `--set`'s `name=value,…`, a vector's components joined by `:`.
+fn parse_set(text: &str) -> Result<Vec<(String, String)>, String> {
+    text.split(',')
+        .map(|item| {
+            let (name, value) = item
+                .split_once('=')
+                .ok_or(format!("capture: --set takes name=value, not `{item}`"))?;
+            set_values(name, value)?;
+            Ok((name.to_owned(), value.to_owned()))
+        })
+        .collect()
+}
+
+/// A `--set` value's numbers.
+pub fn set_values(name: &str, value: &str) -> Result<Vec<f64>, String> {
+    value
+        .split(':')
+        .map(|v| {
+            v.parse::<f64>()
+                .map_err(|_| format!("capture: --set {name}: `{v}` is not a number"))
+        })
+        .collect()
 }
 
 impl Args {
@@ -1294,7 +1321,7 @@ impl Args {
             (None, None, None, None, None, None, None);
         let (mut lines, mut axes, mut preset, mut symmetry) = (None, None, None, None);
         let (mut chart, mut links) = (None, None);
-        let (mut stain, mut horizon) = (None, None);
+        let (mut stain, mut horizon, mut set) = (None, None, None);
         let mut it = args.iter();
         while let Some(flag) = it.next() {
             let slot = match flag.as_str() {
@@ -1313,6 +1340,7 @@ impl Args {
                 "--links" => &mut links,
                 "--stain" => &mut stain,
                 "--horizon" => &mut horizon,
+                "--set" => &mut set,
                 other => return Err(format!("capture: unknown argument `{other}`")),
             };
             let value = it
@@ -1340,6 +1368,7 @@ impl Args {
                 Some(other) => return Err(format!("capture: --grid is on or off, not `{other}`")),
             },
             lines: (lines, axes),
+            set: set.as_deref().map_or(Ok(Vec::new()), parse_set)?,
             stain,
             horizon: match horizon {
                 Some(t) if t.parse::<f64>().is_ok_and(|t| t.is_finite() && t > 0.0) => Some(t),

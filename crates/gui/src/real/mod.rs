@@ -53,23 +53,30 @@ pub fn capture_view() -> (SimConfig, engine::contract::render_state::RenderState
     (sim, render)
 }
 
-/// `g` with each Chart position node told the view's chart and window (`view`, `window`), and the target chart's
-/// decode uniform its projection reads, from `sim`, the view.
+/// `g` with each Chart position source told the view's chart (`view`) and each Chart position colour node the view's
+/// window (`window`), which its View frame reads, and the target chart's decode uniform its projection reads, from
+/// `sim`, the view.
 pub fn chart_position_view(
     mut g: StainGraph,
     sim: &SimConfig,
 ) -> (StainGraph, [u32; chart_position::UNIFORM_WORDS]) {
+    use engine::contract::stain::graph::Occupant;
     let at = chart_position::view_target(sim);
-    let ids: Vec<NodeId> = g
-        .nodes()
-        .filter(|n| {
-            matches!(&n.occupant, engine::contract::stain::graph::Occupant::Named(name) if chart_position::is_source(name))
-        })
-        .map(|n| n.id)
-        .collect();
-    for id in ids {
-        // A node the graph refuses keeps its params; its picture says why.
+    let named = |test: fn(&str) -> bool| -> Vec<NodeId> {
+        g.nodes()
+            .filter(|n| matches!(&n.occupant, Occupant::Named(name) if test(name)))
+            .map(|n| n.id)
+            .collect()
+    };
+    let (sources, colours) = (
+        named(chart_position::is_source),
+        named(chart_position::is_colour),
+    );
+    // A node the graph refuses keeps its params; its picture says why.
+    for id in sources {
         let _ = g.set_param(id, "view", vec![f64::from(at.code)]);
+    }
+    for id in colours {
         let _ = g.set_param(id, "window", at.window.map(f64::from).to_vec());
     }
     (g, at.words.unwrap_or([0; chart_position::UNIFORM_WORDS]))

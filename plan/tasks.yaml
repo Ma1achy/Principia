@@ -1753,7 +1753,6 @@
   depends_on:
   - TASK-M7-47
   - TASK-M7-06
-  - TASK-M7-10
 - id: TASK-M7-49
   milestone: C7
   title: Chart position's Picture base, the fade off the slice and the ensemble's nominal copy
