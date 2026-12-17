@@ -598,12 +598,15 @@ pub fn axes_drawing(state: &LinesState, figure: Rect, scales: &[Vec<Scale>; 4]) 
     )
 }
 
-/// Draws the axes round `figure`: ticks and the frame as lines, the labels in the mono face.
+/// Draws the axes round `figure`: ticks and the frame as lines, the labels in the mono face. A label may reach left to
+/// `left`, the vertical ruler's room ([`crate::explore::axis_labels::left_room`]).
 pub fn paint_axes(
     state: &LinesState,
     painter: &egui::Painter,
     figure: Rect,
+    left: f32,
     scales: &[Vec<Scale>; 4],
+    keep_clear: &[Rect],
 ) {
     if !state.visible || state.axes.ends_only {
         return;
@@ -618,17 +621,17 @@ pub fn paint_axes(
         painter.add(mesh);
     }
     let within = Rect::from_min_max(
-        figure.min - egui::vec2(crate::layout::AXIS_Y_W, 0.0),
+        Pos2::new(left, figure.min.y),
         figure.max + egui::vec2(0.0, crate::layout::AXIS_X_H),
     );
     for t in &drawing.texts {
-        paint_tick_text(painter, t, within);
+        paint_tick_text(painter, t, within, keep_clear);
     }
 }
 
-/// Draws one tick label, or none where it would overhang `within` (the figure and its strips): a label is dropped
-/// rather than drawn cut or over the next panel.
-fn paint_tick_text(painter: &egui::Painter, t: &TickText, within: Rect) {
+/// Draws one tick label, or none where it would overhang `within` (the figure and its strips) or touch a rect of
+/// `keep_clear` (the axes' titles): a label is dropped rather than drawn cut, over the next panel or over a title.
+fn paint_tick_text(painter: &egui::Painter, t: &TickText, within: Rect, keep_clear: &[Rect]) {
     let font = FontId::monospace(t.size as f32);
     let size = painter
         .layout_no_wrap(t.text.clone(), font.clone(), Color32::WHITE)
@@ -637,7 +640,8 @@ fn paint_tick_text(painter: &egui::Painter, t: &TickText, within: Rect) {
         t.at[0] as f32 + (0.5 - t.anchor[0] as f32) * size.x,
         t.at[1] as f32 + (0.5 - t.anchor[1] as f32) * size.y,
     );
-    if !within.contains_rect(Rect::from_center_size(centre, size)) {
+    let rect = Rect::from_center_size(centre, size);
+    if !within.contains_rect(rect) || keep_clear.iter().any(|r| r.intersects(rect)) {
         return;
     }
     let alpha = (t.opacity.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;

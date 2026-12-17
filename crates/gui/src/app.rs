@@ -1470,17 +1470,26 @@ impl<S: EngineSide> App<S> {
             &mut self.manifold,
             out,
         );
-        let span = layout.span(true);
+        // The axes stand against the figure's own edges, the view square's, not the canvas's around it.
+        let (figure, span) = explore::axis_labels::figure_in(canvas, field);
+        let (strip_x, strip_y) = explore::axis_labels::strips(figure);
         let sim = &self.snapshot.sim;
         let ticks = self.lines.visible && !self.lines.axes.ends_only;
-        let figure_axes = self.figure_axes(canvas, span);
-        if !ticks {
+        let figure_axes = self.figure_axes(figure, span);
+        let titles = if ticks {
+            let names = explore::axis_labels::axis_names(sim);
+            explore::axis_labels::show_titles(ui, strip_x, strip_y, figure, &names).to_vec()
+        } else {
             let labels = figure_axes
                 .labels()
                 .unwrap_or_else(|| explore::axis_labels::axes_of(sim, span));
-            explore::axis_labels::show(ui, layout.axis_x, layout.axis_y, canvas, &labels);
-        }
-        explore::axis_labels::hover(ui, layout.axis_x, layout.axis_y, canvas, &figure_axes);
+            explore::axis_labels::show(ui, strip_x, strip_y, figure, &labels);
+            Vec::new()
+        };
+        let left = explore::axis_labels::left_room(figure, layout.axis_y);
+        let (hover_x, hover_y) =
+            explore::axis_labels::hover_strips((strip_x, strip_y), canvas, left);
+        explore::axis_labels::hover(ui, hover_x, hover_y, figure, &figure_axes);
         let chart = explore::axis_labels::chart_name(sim);
         let off = !engine::contract::links::off_default(&sim.links).is_empty();
         let mut text = explore::badge::text(&chart, &sim.links);
@@ -1494,13 +1503,22 @@ impl<S: EngineSide> App<S> {
             explore::time_mode::strip_item(ui, layout.header, &item);
         }
         if ticks {
-            // The strips' share of the ticks; the figure's layer draws the share over the figure.
-            for strip in [layout.axis_x, layout.axis_y] {
+            // The strips' share of the ticks, and the corner under the vertical strip, where the end labels of both
+            // rulers overhang; the figure's layer draws the share over the canvas. The clips are disjoint, so no label
+            // is drawn twice.
+            let room_y = egui::Rect::from_min_max(egui::pos2(left, strip_y.min.y), strip_y.max);
+            let corner = egui::Rect::from_min_max(
+                egui::pos2(left, strip_x.min.y),
+                egui::pos2(strip_x.min.x, strip_x.max.y),
+            );
+            for strip in [strip_x, room_y, corner] {
                 explore::lines::paint_axes(
                     &self.lines,
                     &ui.painter_at(strip),
-                    canvas,
+                    figure,
+                    left,
                     &figure_axes.scales,
+                    &titles,
                 );
             }
         }
@@ -2547,11 +2565,33 @@ impl<S: EngineSide> App<S> {
                 ),
             );
         }
-        // The part of the ticks that lies over the figure (inside, across and framed ticks and inside labels) goes on
-        // the figure's layer, above its lines; the rest, in the strips beside it, is the panel's (see `show`).
-        if shown && self.lines.visible && !self.lines.axes.ends_only {
-            let axes = self.figure_axes(layout.figure, drawn.span);
-            explore::lines::paint_axes(&self.lines, &painter, layout.figure, &axes.scales);
+        // The axes' share that lies over the canvas goes on the figure's layer: the ticks over the figure, and the
+        // strips' part inside the canvas round the square, where what the panel draws lies under the canvas. With the
+        // lines off the ends-only labels stand there as the panel shows them.
+        if shown {
+            let (figure, span) = explore::axis_labels::figure_in(layout.figure, layout.field);
+            let strips = explore::axis_labels::strips(figure);
+            let axes = self.figure_axes(figure, span);
+            let style = ctx.global_style();
+            if !self.lines.visible || self.lines.axes.ends_only {
+                let labels = axes
+                    .labels()
+                    .unwrap_or_else(|| explore::axis_labels::axes_of(&self.snapshot.sim, span));
+                explore::axis_labels::paint_ends(&painter, &style, strips, figure, &labels);
+            } else {
+                let names = explore::axis_labels::axis_names(&self.snapshot.sim);
+                let titles =
+                    explore::axis_labels::paint_titles(&painter, &style, strips, figure, &names);
+                let left = explore::axis_labels::left_room(figure, layout.axis_y);
+                explore::lines::paint_axes(
+                    &self.lines,
+                    &painter,
+                    figure,
+                    left,
+                    &axes.scales,
+                    &titles,
+                );
+            }
         }
         if self.is_open(Window::Measure) {
             self.dimension.paint(&painter, layout.field);
