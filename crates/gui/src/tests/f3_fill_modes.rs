@@ -142,6 +142,7 @@ fn stand_in_clipped(
         FigureCallback {
             canvas: Arc::new(FigureCanvas(canvas.clone())),
             format: FORMAT,
+            export: Default::default(),
         },
     );
     let primitive = egui::ClippedPrimitive {

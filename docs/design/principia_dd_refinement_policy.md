@@ -52,8 +52,34 @@ outside its domain.**
 **The consequence, stated rather than inferred.** `adequate` is `tile ≤ 1` and the `ScreenFloor` veto
 is `tile ≤ 1` — **they meet on the same value**. So every in-view quad above the screen floor must
 split and every one at it stops. **The in-view tree is complete at screen resolution**, which is what a
-slippy map displays. **Must-split is the at-rest target (R-108):** during a gesture the frame budget governs —
+slippy map displays. **Must-split is the at-rest target:** during a gesture the frame budget governs —
 ancestors show, so there are never blanks — and completeness resumes at rest.
+
+**Shipped as a trigger** (`gui::real::FLOOR`), and measured against the veto (Keep first at any size) in
+`engine/examples/adaptive_measure.rs`, near-field and `config_stability` at horizon 10 on a 256 px screen. At `N = 8`
+the veto used 0.89 and 0.98 of the trigger's trajectories, keeping 13% and 2% of the screen above the floor, with image
+error 0 and 0.00017. At the shipped `N = 64` the two trees are identical: no 32 × 32 quadrant is wholly resolved above
+the floor. The veto would also bring back the zoom regression above, for any field coloured by a quantity the resolve
+does not check (it reads the shape and the event class only). `decide` runs on 8 × 8 blocks of footprints inside each
+64 × 64 quad (`gui::real::DECISION_GRAIN`); a block's decision is its quadrant's. With `E = 0`, or a copy refused, the
+camera alone decides; a resolved quad with a seam footprint stops as `Seam`. `Undetermined` stops a block only under
+the veto, and only where every unresolved footprint is exhausted. Under the trigger an exhausted quad in view splits to
+the floor like any other: a quad decided while its copies are still to come splits, so stopping it once they land would
+make the converged tree hang on when they landed. So under the shipped trigger the criterion's `tau` changes no depth in
+view; it weighs only the planner's order.
+
+**Past the floor and off screen the criterion decides** (`engine::quadtree::adaptive`). At or below the floor in view,
+and off screen at any size, a resolved block keeps, §2's stop floors, a repeated decode stops as `Collapsed`, an
+exhausted block is `Undetermined`, and an unresolved block splits, down to `MAX_REL_DEPTH` or the picture's budget. A
+quad there whose copies are still to come waits for them, so the converged tree does not hang on when they landed.
+`ScreenFloor` is now only the camera's stop for a quad with no copies to read. Off-screen quads are asked for after the
+picture's while the refinement's cap has room.
+
+**The exponent's unit in the build** is the child quad against its own box in an ancestor: `alpha_area = log₂(4^k ·
+s_coarse / s_fine) / k`, `s` the structured unresolved footprints (zero below `refine_structure_min`), the ancestor the
+grandparent (`k = 2`) where it is resolved, else the parent (`k = 1`). Texels are cell-centred and tile the quad, so
+every footprint weighs one; prin-rs's half weights on quad edges, and its edge-share guard, are for samples on cell
+corners and are not ported. A block whose every unresolved footprint is exhausted is never floored.
 
 | region | who decides depth | what the criterion does |
 |---|---|---|
@@ -108,7 +134,8 @@ floor and an undetermined footprint drive depth.
 footprint that once exceeded `tau` and has since settled is resolved. A latched running maximum is later work, measured
 in step 6.
 
-**A footprint undetermined by a regularised copy's step budget does not split.** Its copy ran out of its budget (the
+**A footprint undetermined by a regularised copy's step budget does not split** below the screen floor, or under the
+veto; in view above the floor the camera's must-split splits it like any other (§0.1). Its copy ran out of its budget (the
 sticky `budget_exhausted` flag, integrator contract Part 6), and halving the cell does not help it: it takes §6's
 `Undetermined` decision, never `Split`, and is never discarded and never treated as resolved. Its remedy is finer steps,
 as an explicit re-run, never an automatic one. **`Undetermined` keys on budget exhaustion only, never on the cap-hit

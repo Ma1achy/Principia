@@ -1,7 +1,8 @@
 //! The figure names its axes on every chart (render_gui_spec §G2, "Axis labels carry the short axis name and the range
-//! at each end"): the badge, the two axis names and the compass's H and V are the chart's registry names, the rulers'
-//! ends the chart's own values through its window, and the names are drawn with the ticks on and off, in the strips
-//! beside the figure, never over it.
+//! at each end"): the two axis names and the compass's H and V are the chart's registry names, the rulers' ends the
+//! chart's own values through its window, and the names are drawn with the ticks on and off, in the strips beside the
+//! figure, never over it. With the ticks on each name is a title centred on its axis beyond the tick labels, in the
+//! label face, and no "a × b" name stands in the figure's corner.
 
 use eframe::egui;
 use engine::computed_axes::chart::ChartAxes;
@@ -11,7 +12,8 @@ use engine::outcome_presets::Preset;
 use super::support::{headless, rejects_with};
 use crate::capture::PIXELS_PER_POINT;
 use crate::explore::axis_labels::{
-    axis_names, chart_name, figure_in, strips, FigureAxes, FigureChart, TITLE_INSET,
+    axes_room, axis_names, figure_in, left_room, strips, title_font, titles, FigureAxes,
+    FigureChart,
 };
 use crate::explore::compass;
 use crate::layout::{Layout, AXIS_X_H, AXIS_Y_W};
@@ -27,9 +29,9 @@ fn preset_key(p: Preset) -> SimConfig {
     sim
 }
 
-/// What the figure and the compass call `sim`'s axes: the badge, the two names, the rulers' names, the compass's H and V
-/// edge labels and its component lines.
-fn named(sim: &SimConfig, chart: &FigureChart) -> (String, [String; 2], [String; 2], Vec<String>) {
+/// What the figure and the compass call `sim`'s axes: the two names, the rulers' names, the compass's H and V edge labels
+/// and its component lines.
+fn named(sim: &SimConfig, chart: &FigureChart) -> ([String; 2], [String; 2], Vec<String>) {
     let axes = FigureAxes::compute(chart, WHOLE, PX, 56.0);
     let rulers = [0, 1].map(|k| {
         axes.rulers[k]
@@ -46,10 +48,10 @@ fn named(sim: &SimConfig, chart: &FigureChart) -> (String, [String; 2], [String;
             .filter(|l| l.starts_with("H = ") || l.starts_with("V = "))
             .cloned(),
     );
-    (chart_name(sim), axis_names(sim), rulers, cube)
+    (axis_names(sim), rulers, cube)
 }
 
-/// Criterion: for every registered preset, the badge reads "h × v", the two axis names and the rulers' names are `h` and
+/// Criterion: for every registered preset, the two axis names and the rulers' names are `h` and
 /// `v`, and the compass reads "H h", "V v", "H = h", "V = v", where `(h, v)` are the chart's registry names
 /// (`ChartAxes`, from its descriptor). The latent chart keeps "z_α × z_β". `latent` computes every one of them as the
 /// latent plane's (the old fallback), which must fail.
@@ -65,7 +67,6 @@ fn names_hold(latent: bool) {
             named(&sim, &FigureChart::of(&sim))
         };
         let want = (
-            format!("{h} × {v}"),
             [h.to_owned(), v.to_owned()],
             [h.to_owned(), v.to_owned()],
             vec![
@@ -78,7 +79,6 @@ fn names_hold(latent: bool) {
         assert_eq!(shown, want, "{}: not the registry's names", p.id());
     }
     let start = crate::real::start().0;
-    assert_eq!(chart_name(&start), "z_α × z_β");
     assert_eq!(axis_names(&start), ["z_α".to_owned(), "z_β".to_owned()]);
 }
 
@@ -177,6 +177,16 @@ fn every_charts_rulers_read_its_own_values() {
     rejects_with("the latent window", "the chart's is", || ends_hold(true));
 }
 
+/// A text drawn on a frame: its string, its bounds, its angle, its clip rect and its font's size.
+#[derive(Clone, Debug)]
+struct Text {
+    text: String,
+    rect: egui::Rect,
+    angle: f32,
+    clip: egui::Rect,
+    size: f32,
+}
+
 /// The texts drawn on a frame, with their bounds and angles.
 fn drawn_texts(sim: SimConfig, ticks: bool) -> (Vec<(String, egui::Rect, f32)>, Layout) {
     let (texts, layout) = clipped_texts(sim, ticks);
@@ -192,7 +202,14 @@ fn clipped_texts(
     ticks: bool,
 ) -> (Vec<(String, egui::Rect, f32, egui::Rect)>, Layout) {
     let mode = if ticks { Lines::Ticks } else { Lines::EndsOnly };
-    texts_with(sim, mode)
+    let (texts, layout) = texts_with(sim, mode, false);
+    (
+        texts
+            .into_iter()
+            .map(|t| (t.text, t.rect, t.angle, t.clip))
+            .collect(),
+        layout,
+    )
 }
 
 /// The figure's lines: the axes' ticks (the default), their ends only, or the lines off.
@@ -203,14 +220,41 @@ enum Lines {
     Off,
 }
 
-/// The texts drawn on a frame with the lines in `mode`, with their bounds, angles and clip rects.
-fn texts_with(sim: SimConfig, mode: Lines) -> (Vec<(String, egui::Rect, f32, egui::Rect)>, Layout) {
+/// The texts drawn on a frame with the lines in `mode`, the quad lines overlay on where `quads` (its status line along
+/// the canvas's top).
+fn texts_with(sim: SimConfig, mode: Lines, quads: bool) -> (Vec<Text>, Layout) {
+    texts_split(sim, mode, quads, &crate::layout::Splits::default())
+}
+
+/// [`texts_with`] with the splitters at `splits`.
+fn texts_split(
+    sim: SimConfig,
+    mode: Lines,
+    quads: bool,
+    splits: &crate::layout::Splits,
+) -> (Vec<Text>, Layout) {
     let ticks = matches!(mode, Lines::Ticks);
     let render = crate::real::start().1;
-    let mut app = crate::app::App::new(
-        crate::side::RealSide::new(sim, render),
-        crate::capture::FORMAT,
-    );
+    let side = if quads {
+        // The status line needs a quad drawn: a canvas, and the CPU's field at a short horizon and 16 texels a side.
+        let mut sim = sim;
+        sim.horizon.t = 1.0;
+        let canvas = std::sync::Arc::new(
+            crate::real::RealCanvas::open(&engine::field::Field {
+                size: [2, 2],
+                outcomes: vec![Default::default(); 4],
+            })
+            .expect("a GPU adapter for the real canvas"),
+        );
+        crate::side::RealSide::with_canvas(sim, render, canvas).following(
+            engine::quadtree::march::Threaded::new(std::sync::Arc::new(engine::field::Cpu)),
+        )
+    } else {
+        crate::side::RealSide::new(sim, render)
+    };
+    let mut app = crate::app::App::new(side, crate::capture::FORMAT);
+    app.windows.run.quality.set_n(16);
+    app.splits = *splits;
     if !ticks {
         app.lines
             .set_axes(engine::render::lines::axes::Preset::EndsOnly);
@@ -218,30 +262,55 @@ fn texts_with(sim: SimConfig, mode: Lines) -> (Vec<(String, egui::Rect, f32, egu
     if matches!(mode, Lines::Off) {
         app.lines.visible = false;
     }
+    if quads {
+        use engine::contract::set_field::{Edit, RenderField, SetField};
+        app.set_field(SetField {
+            edit: Edit::Render(RenderField::Overlays(
+                engine::contract::render_state::Overlays {
+                    quad_lines: true,
+                    ..Default::default()
+                },
+            )),
+            no_history: true,
+        });
+    }
     let mut h = headless();
     let _ = h.frame(&mut app, Vec::new());
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(120);
+    while quads && crate::side::EngineSide::quad_overlay(app.side()).is_none() {
+        assert!(std::time::Instant::now() < end, "no quad came in");
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        let _ = h.frame(&mut app, Vec::new());
+    }
     let output = h.frame(&mut app, Vec::new());
     let texts = output
         .shapes
         .iter()
         .filter_map(|clipped| match &clipped.shape {
-            egui::Shape::Text(text) => Some((
-                text.galley.text().to_owned(),
-                egui::Shape::Text(text.clone()).visual_bounding_rect(),
-                text.angle,
-                clipped.clip_rect,
-            )),
+            egui::Shape::Text(text) => Some(Text {
+                text: text.galley.text().to_owned(),
+                rect: egui::Shape::Text(text.clone()).visual_bounding_rect(),
+                angle: text.angle,
+                clip: clipped.clip_rect,
+                size: text
+                    .galley
+                    .job
+                    .sections
+                    .first()
+                    .map_or(0.0, |s| s.format.font_id.size),
+            }),
             _ => None,
         })
         .collect();
-    (texts, Layout::new(h.screen(), PIXELS_PER_POINT))
+    (
+        texts,
+        Layout::with_splits(h.screen(), PIXELS_PER_POINT, splits),
+    )
 }
 
-/// Criterion: on the frame, each of `names` is drawn as "name →", inside its strip (under the figure for the
-/// horizontal, left of it for the vertical, turned to read upwards), never over the figure. With `titles` (the ticks
-/// on), each name sits at its strip's high end, within a point of [`TITLE_INSET`] from the figure's corner, and no tick
-/// label touches it.
-fn names_drawn(drawn: &(Vec<(String, egui::Rect, f32)>, Layout), names: [&str; 2], titles: bool) {
+/// Criterion: on the ends-only frame, each of `names` is drawn as "name →", inside its strip (under the figure for the
+/// horizontal, left of it for the vertical, turned to read upwards), never over the figure.
+fn names_drawn(drawn: &(Vec<(String, egui::Rect, f32)>, Layout), names: [&str; 2]) {
     let (texts, layout) = drawn;
     let (figure, _) = figure_in(layout.figure, layout.field);
     let (strip_x, strip_y) = strips(figure);
@@ -252,7 +321,7 @@ fn names_drawn(drawn: &(Vec<(String, egui::Rect, f32)>, Layout), names: [&str; 2
             .find(|(t, _, _)| *t == text)
             .unwrap_or_else(|| {
                 panic!(
-                    "no title `{text}` drawn: {:?}",
+                    "no name `{text}` drawn: {:?}",
                     texts.iter().map(|t| &t.0).collect::<Vec<_>>()
                 )
             })
@@ -262,96 +331,270 @@ fn names_drawn(drawn: &(Vec<(String, egui::Rect, f32)>, Layout), names: [&str; 2
     for ((_, rect, _), strip) in [(&h, strip_x), (&v, strip_y)] {
         assert!(
             strip.expand(1.0).contains_rect(*rect),
-            "a title outside its strip: {rect:?}"
+            "a name outside its strip: {rect:?}"
         );
         assert!(
             !figure.shrink(1.0).intersects(*rect),
-            "a title over the figure: {rect:?}"
+            "a name over the figure: {rect:?}"
         );
     }
     assert!(
         (v.2 + std::f32::consts::FRAC_PI_2).abs() < 1e-6,
-        "the vertical title reads upwards"
+        "the vertical name reads upwards"
     );
-    if !titles {
-        return;
-    }
+}
+
+/// A point's share of a physical pixel at the capture's scale: the tolerance of "centred within a pixel".
+const PIXEL: f32 = 1.0 / PIXELS_PER_POINT;
+
+/// The two titles of `texts`, `want` (horizontal then vertical), each the text of that string in the axes' room
+/// ([`axes_room`]; a panel's label of the same name lies outside it); panics naming the missing one.
+fn find_titles(texts: &[Text], want: &[String; 2], layout: &Layout) -> [Text; 2] {
+    let (figure, _) = figure_in(layout.figure, layout.field);
+    let room = axes_room(figure, left_room(figure, layout.axis_y)).expand(0.5);
+    want.clone().map(|w| {
+        texts
+            .iter()
+            .find(|t| t.text == w && room.contains_rect(t.rect))
+            .unwrap_or_else(|| {
+                panic!(
+                    "no title `{w}` drawn: {:?}",
+                    texts.iter().map(|t| &t.text).collect::<Vec<_>>()
+                )
+            })
+            .clone()
+    })
+}
+
+/// Criterion, written before the run: with the ticks on, the titles `rects` (horizontal then vertical) are centred on
+/// their axes, the horizontal one's centre within a pixel ([`PIXEL`]) of the figure's across and the vertical one's
+/// within a pixel of its up; each lies in the axes' room ([`axes_room`]) and clear of the figure, beyond its ruler's
+/// tick labels (under the lowest, left of the leftmost); and no other text drawn on the frame, the tick labels and the
+/// quad lines' status line among them, touches either.
+fn titles_placed(rects: [egui::Rect; 2], texts: &[Text], layout: &Layout) {
+    let (figure, _) = figure_in(layout.figure, layout.field);
+    let room = axes_room(figure, left_room(figure, layout.axis_y));
+    let [h, v] = rects;
     assert!(
-        (h.1.max.x - (figure.max.x - TITLE_INSET)).abs() < 1.0,
-        "the horizontal title is not at the strip's high end: {:?}",
-        h.1
+        (h.center().x - figure.center().x).abs() <= PIXEL,
+        "the horizontal title is not centred on its axis: {h:?}, the figure {figure:?}"
     );
     assert!(
-        (v.1.min.y - (figure.min.y + TITLE_INSET)).abs() < 1.0,
-        "the vertical title is not at the strip's high end: {:?}",
-        v.1
+        (v.center().y - figure.center().y).abs() <= PIXEL,
+        "the vertical title is not centred on its axis: {v:?}, the figure {figure:?}"
     );
-    for (text, rect, _) in texts {
-        if *text == h.0 || *text == v.0 {
-            continue;
-        }
+    let plain: Vec<_> = texts
+        .iter()
+        .map(|t| (t.text.clone(), t.rect, t.angle))
+        .collect();
+    let [under, left] = tick_labels(&plain, figure, left_room(figure, layout.axis_y));
+    assert!(under.len() >= 3 && left.len() >= 3, "too few tick labels");
+    assert!(
+        under.iter().all(|r| r.max.y <= h.min.y),
+        "a tick label below the title"
+    );
+    assert!(
+        left.iter().all(|r| r.min.x >= v.max.x),
+        "a tick label left of the title"
+    );
+    for r in [h, v] {
         assert!(
-            !(rect.intersects(h.1) || rect.intersects(v.1)),
-            "`{text}` drawn over a title"
+            room.expand(0.5).contains_rect(r),
+            "a title off its strip: {r:?}"
+        );
+        assert!(!figure.intersects(r), "a title over the figure: {r:?}");
+        for t in texts {
+            if t.rect != h && t.rect != v {
+                assert!(!t.rect.intersects(r), "`{}` drawn over a title", t.text);
+            }
+        }
+    }
+}
+
+/// The old placement, kept here as a control: each title at its strip's high end, 4 points in from the figure's corner,
+/// the vertical one at the figure's top.
+fn end_placed(rects: [egui::Rect; 2], layout: &Layout) -> [egui::Rect; 2] {
+    let (figure, _) = figure_in(layout.figure, layout.field);
+    let (strip_x, strip_y) = strips(figure);
+    let [h, v] = rects;
+    [
+        egui::Rect::from_min_size(
+            egui::pos2(
+                figure.max.x - 4.0 - h.width(),
+                strip_x.center().y - 0.5 * h.height(),
+            ),
+            h.size(),
+        ),
+        egui::Rect::from_min_size(
+            egui::pos2(strip_y.center().x - 0.5 * v.width(), figure.min.y + 4.0),
+            v.size(),
+        ),
+    ]
+}
+
+/// Every axis is titled, centred on it, on the latent plane, the `(L_z, E)` chart and the Burrau `θ × K` chart, whose
+/// `θ` reads its unit, in the UI's label face (the body text's size, not the ticks'), the vertical title reading
+/// upwards. Controls: the same titles placed at their strips' ends, as they were, are not centred; the names without
+/// their units are not the titles.
+#[test]
+fn the_titles_are_centred_on_their_axes() {
+    let cases = [
+        (crate::real::start().0, ["z_α", "z_β"]),
+        (preset_key(Preset::LzEnergy), ["L_z", "E"]),
+        (preset_key(Preset::BurrauThetaK), ["θ (°)", "K"]),
+    ];
+    let body = title_font(&headless().ctx.global_style()).size;
+    for (sim, want) in cases {
+        let want = want.map(str::to_owned);
+        assert_eq!(titles(&sim), want, "not the axes' names with their units");
+        if want[0].contains('(') {
+            rejects_with("the names without their units", "with their units", || {
+                assert_eq!(
+                    axis_names(&sim),
+                    want,
+                    "not the axes' names with their units"
+                )
+            });
+        }
+        let (texts, layout) = texts_with(sim, Lines::Ticks, false);
+        let [h, v] = find_titles(&texts, &want, &layout);
+        for t in [&h, &v] {
+            assert_eq!(t.size, body, "`{}` is not in the label face", t.text);
+            assert!(
+                t.rect.height().min(t.rect.width()) <= crate::layout::AXIS_TITLE,
+                "`{}` is deeper than its band: {:?}",
+                t.text,
+                t.rect
+            );
+        }
+        assert!(h.angle.abs() < 1e-6, "the horizontal title is turned");
+        assert!(
+            (v.angle + std::f32::consts::FRAC_PI_2).abs() < 1e-6,
+            "the vertical title reads upwards"
+        );
+        titles_placed([h.rect, v.rect], &texts, &layout);
+        rejects_with(
+            "titles at the strips' ends",
+            "not centred on its axis",
+            || titles_placed(end_placed([h.rect, v.rect], &layout), &texts, &layout),
         );
     }
 }
 
-/// Every axis is named with the ticks on (the default) and at ends only, on the latent plane, the `(L_z, E)` chart and
-/// a Burrau chart. Controls: the latent plane's names on the `(L_z, E)` chart are not drawn; and the ends-only frame,
-/// whose names sit at the middle of their strips, fails the ticks-on placement.
+/// With the quad lines overlay on, its status line runs along the canvas's top: the titles stay clear of it. Control: the
+/// vertical title at the top of its strip, where it was, lies under the status line.
 #[test]
-fn the_figure_names_its_axes_with_ticks_on_and_off() {
-    let start = crate::real::start().0;
+fn the_titles_keep_clear_of_the_status_line() {
+    let sim = preset_key(Preset::BurrauThetaK);
+    let want = titles(&sim);
+    let (texts, layout) = texts_with(sim, Lines::Ticks, true);
+    let status = texts
+        .iter()
+        .find(|t| t.text.contains(" quads of "))
+        .expect("the status line drawn")
+        .clone();
+    let [h, v] = find_titles(&texts, &want, &layout);
+    titles_placed([h.rect, v.rect], &texts, &layout);
+    let ended = end_placed([h.rect, v.rect], &layout)[1];
+    rejects_with(
+        "the vertical title at the strip's top",
+        "over a title",
+        || {
+            assert!(
+                !status.rect.intersects(ended),
+                "`{}` drawn over a title",
+                status.text
+            )
+        },
+    );
+}
+
+/// Criterion: nothing is drawn in the figure's header strip at the defaults, the chart's "a × b" name included; the
+/// axes' titles name the axes. Control: the frame with the corner name drawn in the header, as it was, fails.
+fn no_corner_label(texts: &[Text], layout: &Layout) {
+    for t in texts {
+        assert!(
+            !layout.header.contains(t.rect.center()),
+            "`{}` drawn in the figure's corner",
+            t.text
+        );
+    }
+}
+
+#[test]
+fn no_corner_label_names_the_chart() {
+    for sim in [crate::real::start().0, preset_key(Preset::BurrauThetaK)] {
+        let (texts, layout) = texts_with(sim, Lines::Ticks, false);
+        no_corner_label(&texts, &layout);
+        let mut with = texts.clone();
+        with.push(Text {
+            text: "θ × K".to_owned(),
+            rect: egui::Rect::from_min_size(
+                layout.header.min + egui::vec2(6.0, 4.0),
+                egui::vec2(30.0, 12.0),
+            ),
+            angle: 0.0,
+            clip: layout.header,
+            size: 9.0,
+        });
+        rejects_with("the corner name drawn", "in the figure's corner", || {
+            no_corner_label(&with, &layout)
+        });
+    }
+}
+
+/// Every axis is named at ends only, on the latent plane, the `(L_z, E)` chart and a Burrau chart. Control: the latent
+/// plane's names on the `(L_z, E)` chart are not drawn.
+#[test]
+fn the_figure_names_its_axes_at_ends_only() {
     let cases = [
-        (start.clone(), ["z_α", "z_β"]),
+        (crate::real::start().0, ["z_α", "z_β"]),
         (preset_key(Preset::LzEnergy), ["L_z", "E"]),
         (preset_key(Preset::BurrauThetaK), ["θ", "K"]),
     ];
     for (sim, names) in &cases {
-        names_drawn(&drawn_texts(sim.clone(), true), *names, true);
-        names_drawn(&drawn_texts(sim.clone(), false), *names, false);
+        names_drawn(&drawn_texts(sim.clone(), false), *names);
     }
-    let lz = drawn_texts(preset_key(Preset::LzEnergy), true);
+    let lz = drawn_texts(preset_key(Preset::LzEnergy), false);
     rejects_with(
         "the latent names on (L_z, E)",
-        "no title `z_α →` drawn",
-        || names_drawn(&lz, ["z_α", "z_β"], true),
+        "no name `z_α →` drawn",
+        || names_drawn(&lz, ["z_α", "z_β"]),
     );
-    let ends = drawn_texts(start, false);
-    rejects_with("the ends-only frame", "not at the strip's high end", || {
-        names_drawn(&ends, ["z_α", "z_β"], true)
-    });
 }
 
-/// Criterion: with the ticks on, a mixed name of eight terms is cut to at most half the figure's width, ending in "…",
-/// and stays in its strip. Control: the same check on the whole name, which is wider than that.
+/// Criterion: with the ticks on and the figure narrowed by the Trajectory panel's splitter, a mixed name of eight terms
+/// is cut to at most the figure's width, ending in "…", and stays in its strip. Control: the same check on the whole
+/// name, which is wider than that.
 #[test]
 fn a_long_title_is_cut_to_its_room() {
     let mut sim = crate::real::start().0;
     sim.plane.q1 = [0.5, 0.4, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3];
-    let name = crate::explore::axis_labels::axis_names(&sim)[0].clone();
-    let (texts, layout) = drawn_texts(sim, true);
+    let name = titles(&sim)[0].clone();
+    let mut splits = crate::layout::Splits::default();
+    splits.set(crate::layout::Splitter::FigureTrajectory, 0.62);
+    let (texts, layout) = texts_split(sim, Lines::Ticks, false, &splits);
     let (figure, _) = figure_in(layout.figure, layout.field);
-    let (strip_x, _) = strips(figure);
+    let room = axes_room(figure, left_room(figure, layout.axis_y));
     let fits = |text: &str, rect: egui::Rect| {
         assert!(
-            rect.width() <= 0.5 * figure.width() + 1.0,
+            rect.width() <= figure.width() + 1.0,
             "`{text}` is wider than its room: {rect:?}"
         );
-        assert!(strip_x.expand(1.0).contains_rect(rect));
+        assert!(room.expand(1.0).contains_rect(rect));
     };
-    let (text, rect, _) = texts
+    let cut = texts
         .iter()
-        .find(|(t, _, _)| t.ends_with('…') && rect_in(&strip_x, t, &texts))
+        .find(|t| t.text.ends_with('…') && room.expand(1.0).contains_rect(t.rect))
         .expect("the long title drawn cut")
         .clone();
-    fits(&text, rect);
+    assert!(name.starts_with(cut.text.trim_end_matches('…')));
+    fits(&cut.text, cut.rect);
     let whole = egui::Rect::from_min_size(
-        rect.min,
+        cut.rect.min,
         egui::vec2(
-            rect.width() * (name.chars().count() + 2) as f32 / text.chars().count() as f32,
-            rect.height(),
+            cut.rect.width() * name.chars().count() as f32 / (cut.text.chars().count() - 1) as f32,
+            cut.rect.height(),
         ),
     );
     rejects_with("the whole name", "wider than its room", || {
@@ -359,16 +602,13 @@ fn a_long_title_is_cut_to_its_room() {
     });
 }
 
-/// Whether the text `t` of `texts` lies in `strip`.
-fn rect_in(strip: &egui::Rect, t: &str, texts: &[(String, egui::Rect, f32)]) -> bool {
-    texts
-        .iter()
-        .any(|(s, r, _)| s == t && strip.expand(1.0).contains_rect(*r))
-}
-
-/// The tick labels drawn on a frame that read as numbers: those under the figure, and those left of it, each within
-/// twice its strip's depth of the edge (beyond that lie the panels' numbers).
-fn tick_labels(texts: &[(String, egui::Rect, f32)], figure: egui::Rect) -> [Vec<egui::Rect>; 2] {
+/// The tick labels drawn on a frame that read as numbers: those under the figure, within its strip's depth of the edge,
+/// and those left of it, right of `left` ([`left_room`]); beyond those lie the panels' numbers.
+fn tick_labels(
+    texts: &[(String, egui::Rect, f32)],
+    figure: egui::Rect,
+    left: f32,
+) -> [Vec<egui::Rect>; 2] {
     let numbers = texts
         .iter()
         .filter(|(t, _, a)| *a == 0.0 && t.replace('−', "-").parse::<f64>().is_ok())
@@ -376,13 +616,14 @@ fn tick_labels(texts: &[(String, egui::Rect, f32)], figure: egui::Rect) -> [Vec<
     let under = numbers
         .clone()
         .filter(|r| {
-            (figure.max.y..=figure.max.y + 2.0 * AXIS_X_H).contains(&r.min.y)
+            (figure.max.y..=figure.max.y + AXIS_X_H).contains(&r.min.y)
                 && (figure.min.x - 1.0..=figure.max.x + 1.0).contains(&r.center().x)
         })
         .collect();
     let left = numbers
         .filter(|r| {
             (figure.min.x - 2.0 * AXIS_Y_W..=figure.min.x).contains(&r.max.x)
+                && r.min.x >= left
                 && (figure.min.y..=figure.max.y).contains(&r.center().y)
         })
         .collect();
@@ -426,7 +667,7 @@ fn both_rulers_stand_against_the_figure() {
             "the square fills the canvas, so the check can't tell the edges apart: {figure:?} in {:?}",
             layout.figure
         );
-        let labels = tick_labels(&texts, figure);
+        let labels = tick_labels(&texts, figure, left_room(figure, layout.axis_y));
         rulers_hug(&labels, figure);
         let shift = egui::vec2(
             layout.figure.min.x - figure.min.x,
@@ -472,7 +713,7 @@ fn labels_whole(
         .iter()
         .map(|(t, r, a, _)| (t.clone(), *r, *a))
         .collect();
-    let [under, left] = tick_labels(&plain, figure);
+    let [under, left] = tick_labels(&plain, figure, left);
     assert!(under.len() >= 2 && left.len() >= 2);
     for rect in under.iter().chain(&left) {
         let r = rect.shrink(0.25);

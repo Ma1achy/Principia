@@ -1,10 +1,10 @@
-//! REQ-GUI-190's audit (R-450 A7) under R-456, which amends R-450 A3 (render_gui_spec §G3; R-409 G4, G5): a click on a
-//! text input starts typing in it, on every page and in every window, and a click anywhere else lands in navigation
-//! mode. Every text field in each mode's scope tree is found from the tree itself (the console's search field, the
-//! Stain library's filter and the Run window's fields), drawn, and clicked: the keyboard's focus is on it in
-//! interaction mode, egui's text focus on its widget, and a letter types; Tab then leaves it for the next scope in
-//! navigation mode, the text kept, and Esc stops typing on the field. Each check also runs on an input it must reject
-//! (R-176, through `rejects`). The tests' names carry `mock_reachability`, the audit's acceptance filter.
+//! The text-click audit (render_gui_spec §G3): a click on a text input starts typing in it, on every page and in every
+//! window, and a click anywhere else lands in navigation mode. Every text field in each mode's scope tree is found from
+//! the tree itself (the console's search field, the Stain library's filter, the Run window's fields and the Export
+//! window's path), drawn, and clicked: the keyboard's focus is on it in interaction mode, egui's text focus on its
+//! widget, and a letter types; Tab then leaves it for the next scope in navigation mode, the text kept, and Esc stops
+//! typing on the field. Each check also runs on an input it must reject, through `rejects`. The tests' names carry
+//! `mock_reachability`, the audit's acceptance filter.
 
 use eframe::egui::{vec2, Event, Key, Modifiers, PointerButton, Pos2};
 use engine::contract::view_ui::{KeyMode, Mode, Window};
@@ -16,7 +16,7 @@ use crate::explore::manifold_view;
 use crate::headless::Headless;
 use crate::keyboard::scopes::{ScopeId, ScopeTree};
 use crate::side::MockSide;
-use crate::windows::{self, console, run};
+use crate::windows::{self, console, inspector, run};
 
 const NONE: Modifiers = Modifiers::NONE;
 
@@ -41,6 +41,9 @@ fn text_of(app: &App<MockSide>, id: &str) -> String {
     if id == crate::stain::FILTER {
         return app.stain.library.filter.clone();
     }
+    if id == windows::export::PATH {
+        return app.windows.export.path.clone();
+    }
     if id == run::T_TEXT {
         return app.windows.run.t_text.clone();
     }
@@ -49,6 +52,9 @@ fn text_of(app: &App<MockSide>, id: &str) -> String {
     }
     if id == run::DELTA_SYNC {
         return app.windows.run.delta_text.clone();
+    }
+    if id == inspector::ic_file::PATH.0 {
+        return app.windows.inspector.ic_path.clone();
     }
     if let Some((_, _, knob)) = run::QUALITY_FIELDS.iter().find(|(k, _, _)| *k == id) {
         let i = crate::windows::quality::Knob::ALL
@@ -101,6 +107,8 @@ fn with_field_drawn(mode: Mode, id: ScopeId) -> (App<MockSide>, Headless) {
             .expect("a registered window");
         let ctx = h.ctx.clone();
         app.open_window(&ctx, e.window, None);
+        // The IC file field is drawn in Create & locate alone.
+        app.windows.inspector.create |= id == inspector::ic_file::PATH.0;
         settle(&mut h, &mut app);
     }
     app.view.focus.path = path;
@@ -134,6 +142,7 @@ fn fields_of(mode: Mode) -> Vec<ScopeId> {
 /// Asserts that `found`, `mode`'s text fields, holds every text input drawn on that page and in its windows.
 fn check_found(found: &[ScopeId], mode: Mode) {
     assert!(found.contains(&console::SEARCH), "{found:?}");
+    assert!(found.contains(&windows::export::PATH), "{found:?}");
     for f in run::FIELDS.iter().chain([&run::CEILING, &run::SPLIT_TAU]) {
         assert!(found.contains(&f.id), "{} missing from {found:?}", f.id);
     }

@@ -146,6 +146,18 @@ impl ChartAxes {
         format!("{} × {}", self.names[0], self.names[1])
     }
 
+    /// Each axis's unit, where it has one: degrees on an angle [`ChartAxes::value`] reads in degrees; none on the
+    /// dimensionless quantities (`G = 1`, unit masses) and on the shape sphere's exponential map, whose axes read nothing.
+    pub fn units(&self) -> [Option<&'static str>; 2] {
+        match self.forward {
+            Forward::ThetaK(..) | Forward::ThetaLz(_) | Forward::ThetaDeltaM(_) => {
+                [Some("°"), None]
+            }
+            Forward::Sphere(c) if matches!(c.map, ShapeMap::Spherical) => [Some("°"), Some("°")],
+            _ => [None, None],
+        }
+    }
+
     /// Whether the chart's parameter is its coordinates, so the window alone is the axes (a linear window).
     pub fn is_linear(&self) -> bool {
         self.forward == Forward::Identity

@@ -70,6 +70,37 @@ pub enum LegendKey {
         /// The channel sampled at equal steps over `[lo, hi]`, pushed through the combiner: 8-bit sRGB.
         samples: Vec<[u8; 3]>,
     },
+    /// Chart position's colour slot drawn over the target chart, and the hovered system's mark on it (state map SM9).
+    Chart {
+        /// What the dimension is, e.g. "State map · on the target chart".
+        title: String,
+        /// The slot's colours over the chart, in the chart's own aspect ratio, with no brightness.
+        picture: ChartPicture,
+        /// Where the hovered system is now, or why it is not marked; none where no pixel is hovered.
+        mark: Option<ChartMark>,
+    },
+}
+
+pub use render::chart_position::legend::{
+    Mark as ChartMark, Picture as ChartPicture, Shape as ChartShape,
+};
+
+impl Legend {
+    /// The Chart position block's mark set to `mark`, on every such key.
+    pub fn mark_chart(&mut self, mark: Option<ChartMark>) {
+        for key in &mut self.keys {
+            if let LegendKey::Chart { mark: m, .. } = key {
+                *m = mark.clone();
+            }
+        }
+    }
+
+    /// Whether a key is a Chart position block, so the hovered system has somewhere to be marked.
+    pub fn has_chart(&self) -> bool {
+        self.keys
+            .iter()
+            .any(|k| matches!(k, LegendKey::Chart { .. }))
+    }
 }
 
 /// One class of a categorical key.

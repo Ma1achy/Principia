@@ -96,15 +96,6 @@ pub const FOCUS_WEIGHTS: [(ScopeId, f64, &str); 4] = [
     ("run_focus_4", 4.0, "4"),
 ];
 
-/// The quad's texel resolutions `N`, as the Quad section's selector offers them.
-pub const QUAD_SIZES: [(ScopeId, usize, &str); 5] = [
-    ("run_quad_16", 16, "16"),
-    ("run_quad_32", 32, "32"),
-    ("run_quad_64", 64, "64"),
-    ("run_quad_128", 128, "128"),
-    ("run_quad_256", 256, "256"),
-];
-
 /// `T_horizon`'s cap (Part 3): 200 until long horizons are measured for cost. Its floor is the escape window.
 pub const T_CAP: f64 = 200.0;
 /// `T_horizon`'s default, Part 3's.
@@ -370,13 +361,11 @@ pub struct Draft {
     pub tau_text: String,
     /// The last typed split threshold refused, with its reason.
     pub tau_refused: Option<String>,
-    /// The quad's texel resolution `N`, across and up.
-    pub quad_n: usize,
     /// Foveation, on by default.
     pub foveation: bool,
     /// A coarse cover only while the view moves, on by default.
     pub motion: bool,
-    /// Finer levels at rest, on by default.
+    /// The adaptive tree below the view's cover at rest, on by default; off, the cover's quads alone.
     pub refine: bool,
     /// The focus's weight `w_f`.
     pub focus_weight: f64,
@@ -417,7 +406,6 @@ impl Default for Draft {
             resolve: Default::default(),
             tau_text: number(engine::contract::sim_config::Quality::default().tau),
             tau_refused: None,
-            quad_n: crate::real::QUAD_N,
             foveation: true,
             motion: true,
             refine: true,
@@ -483,9 +471,6 @@ pub fn register(tree: &mut ScopeTree) {
     let (n_id, n_label, _) = QUALITY_FIELDS[3];
     add(REFINEMENT, Scope::text(n_id, n_label));
     add(REFINEMENT, Scope::control(FTLE, "FTLE"));
-    for (id, _, label) in QUAD_SIZES {
-        add(QUAD, Scope::control(id, label));
-    }
     for (id, _, label) in COMPUTE_ON {
         add(QUAD, Scope::control(id, label));
     }
@@ -759,8 +744,6 @@ pub fn activate(id: &str, draft: &mut Draft, horizon: &Horizon, edits: &mut Vec<
         set_rule(draft, *r, edits);
     } else if let Some((_, m, _)) = QUALITY_MODES.iter().find(|(i, _, _)| *i == id) {
         draft.quality.select(*m);
-    } else if let Some((_, n, _)) = QUAD_SIZES.iter().find(|(i, _, _)| *i == id) {
-        draft.quad_n = *n;
     } else if let Some((_, on, _)) = COMPUTE_ON.iter().find(|(i, _, _)| *i == id) {
         draft.gpu = *on;
     } else if let Some((_, w, _)) = FOCUS_WEIGHTS.iter().find(|(i, _, _)| *i == id) {
@@ -979,9 +962,6 @@ pub fn show(
         refinement(ui, keys, draft, edits)
     });
     section(ui, keys, QUAD, "Quad", |ui, keys| {
-        if let Some(n) = selector(ui, keys, "N", &QUAD_SIZES, draft.quad_n) {
-            draft.quad_n = n;
-        }
         if let Some(on) = selector(ui, keys, "compute on", &COMPUTE_ON, draft.gpu) {
             draft.gpu = on;
         }

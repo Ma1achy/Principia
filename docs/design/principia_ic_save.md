@@ -40,26 +40,28 @@ sim:       SimConfig (canonical) ; build, schema, label, made   (made outside th
 
 *13 Nov 2026 (R-995, RQ-801 (a)):* a picked pixel's record also names the route its starting state was formed by, exact or the one-cell patch, and for a patch the quad's level and address, so recreating it re-forms the patch and reproduces bitwise the state that was integrated, on every machine with R-991's pinned maths library. Where these fields go in `principia.ic/1` is the record contract's (TASK-M2-87, REQ-INT-115).
 
-The **primary** is `as_built` for a built IC, and `source.pixel` with `sim` for a picked one; everything else is
-re-derived on load and compared. The primary velocity variable is `v`, `p = m·v` derived (the draft's open question 2,
+The **primary** is `as_built`, for a built IC and a picked one alike; everything else is re-derived on load and
+compared. `source.pixel` with `sim` is the pick's provenance, written only while the chart and plane are the pick's,
+and not read on load: a picked IC reopens as the physics it was, located through `E(as_built)`. The route fields
+above are not written yet. The primary velocity variable is `v`, `p = m·v` derived (the draft's open question 2,
 (a): `p = m·v` is not bitwise invertible, so only one variable can be primary). **Bitwise at f64**: JCS's shortest
-decimals are exact for every finite f64 but −0, so one function normalises −0 to +0 as values are written (open
-question 4, (a)). A non-finite value is refused at entry, in the constructor and on load. `mirrored` is the lookup's
-`lookup_mirrored` (R-544), and `hemisphere` comes from the same decision, R-82's one mirror test as the kernel makes it
-(exactly, on the input, never a second test on the rounded `λ̃_y`): `−1` iff `lookup_mirrored`; `+1` iff the same test
-on the reflected state; `0` otherwise, on the seam. So `mirrored ⇔ hemisphere = −1` holds by construction (applied
-per R-369, fix round 4 of PR #287, physics review 5638148080, P1). *Was:* "`hemisphere` is the sign of `λ̃_y` past `δ_λ`, `+1`, `−1`, or `0` on the seam;
-`mirrored` is the lookup's `lookup_mirrored` (R-544)."
-*[14 Nov 2026 (R-865, R-898; TASK-M2-107; physics review 5904074113 of PR #533, P9): from TASK-M2-57's merge `C` has no
-mirror step and `lookup_mirrored` is never set, so `hemisphere` and `mirrored` as defined above would record `0` and
-false for every lower-half IC. Their definition on that decoder is owed by TASK-M8-84, which builds the record (R-72;
-REQ-TOOL-236), under physics review; this paragraph stands as written until then, and no record is built before it.]*
+decimals are exact for every finite f64 but −0, so one function normalises −0 to +0 as values are written. A
+non-finite value is refused at entry, in the constructor and on load.
 
-**−0 at entry** (applied per R-369, fix round 5 of PR #287, physics review 5638172877, P5). The one function that turns −0 into +0 runs at entry, in the
+**`hemisphere` and `mirrored`.** `C` has no mirror step: it decides on its input which side of `ρ̃` the third body
+lies on, and moves no coordinate for it (`kernel::canon`, "The signs of `λ̃`": the sign of `ρ × Λ`, `Λ = m₀·d₀₂ +
+m₁·d₁₂`, in arithmetic every backend rounds alike). `hemisphere` is that one decision on the entered `as_built`: `−1`
+where it reads `λ̃_y < 0`, `0` where it reads `λ̃_y = 0` (the collinear seam), `+1` otherwise. `mirrored` is
+`hemisphere = −1`: the side a mirror step would have reflected. So `mirrored ⇔ hemisphere = −1` by construction, and
+`hemisphere = +1` exactly when the same decision on the reflected state `Π·x` reads `λ̃_y < 0`, since the decision is
+odd under `Π`. There is no deadband: `δ_λ` belonged to the mirror test that step took. Neither is read from the
+rotated float `λ̃_y`, whose sign at a collinear state is a backend's own rounding residue. Both are re-derived on load
+and compared.
+
+**−0 at entry.** The one function that turns −0 into +0 runs at entry, in the
 constructor and on paste and open, as well as on write, so the in-memory `as_built`, `E(as_built)` and
 `computeICState`'s input are always the values the record holds. The reflection the `+1` test runs on is `Π`, the
-full state reflected through the x-axis, every `rᵢ` and every `pᵢ`, as `C`'s step 3 reflects it
-(`principia_inverse_encode_contract.md` Part 6).
+full state reflected through the x-axis, every `rᵢ` and every `pᵢ` (`kernel::canon::reflect`).
 
 JSON has no literal for a non-finite number, so on load a number token that overflows f64 (for example `1e999`) is
 read as non-finite and refused, naming the field, and a bare `NaN` or `Infinity` does not parse. `made` is when the IC
@@ -92,10 +94,14 @@ as `‖Δz‖`, the norm REQ-VAL-022 gates `‖z − z′‖` by: within its bou
 shown, beyond it corrupt (fix round 4 of PR #287, physics review 5638148080, P4, applied per R-369). *Was:* "`canonical.z` is re-derived through the decoder,
 which is not bitwise, so the stored `z` against the recomputed is a residual: within its bound the record is
 recovered with the residual shown, beyond it corrupt." The residual is 0 on the saving machine because `as_built` is
-normalised at entry (§3.1): a −0 left in the constructor's `as_built` would turn `atan2(−0, ρ̃_x)`, `ρ̃_x < 0`, into
-`−π` before the save and `+π` after it (fix round 5 of PR #287, physics review 5638172877, P5). The bound is a calibration value (R-71, REQ-TOOL-215), proposed
-with its evidence by the task that builds the record and confirmed by the human at the M8 gate; a link that is
-unknown or whose entry hash differs is physics only, never corrupt (R-521).
+normalised at entry (§3.1): a −0 left in the constructor's `as_built` moves bits of `C(as_built)` (measured on the
+collinear IC with `ρ̃_x < 0` and `r₂_y = −0`: `z` the same, the state integrated not), so the IC integrated before the
+save would not be the one integrated after it. The bound is a calibration value, the register's `ic_residual_bound`,
+`1.2e-13` on the Euclidean `‖Δz‖` over ℝ⁸, the `inspector-roundtrip` gate's bound on `‖z − E(D(z))‖`: another build
+moves the residual by at most a decode and an encode of rounding; it is provisional until the M8 gate. `links` is a
+`Links`, each block's entry and its parameters. A link whose entry hash differs, or that is not the link, at those
+parameters, this build encodes its block with, is physics only; a link the registry does not know does not read, and
+the record is corrupt, as a `sim` naming one is.
 
 ### 3.3 The mirror twin
 

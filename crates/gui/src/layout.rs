@@ -29,10 +29,15 @@ const FOOTER_TOP: f32 = 1315.0;
 const COMPASS_RIGHT: f32 = 531.0;
 const LEGEND_LEFT: f32 = 1463.0;
 
-/// The height of the horizontal axis labels' strip under the figure, in points (a look choice, R-390).
-pub const AXIS_X_H: f32 = 28.0;
-/// The width of the vertical axis labels' strip left of the figure, in points (a look choice, R-390).
-pub const AXIS_Y_W: f32 = 36.0;
+/// The height of the horizontal axis labels' strip under the figure, in points: the ticks and their labels, then the
+/// axis's title in its band ([`AXIS_TITLE`]).
+pub const AXIS_X_H: f32 = 28.0 + AXIS_TITLE;
+/// The width of the vertical axis labels' strip left of the figure, in points: the ticks and their labels, then the
+/// axis's title in its band ([`AXIS_TITLE`]).
+pub const AXIS_Y_W: f32 = 36.0 + AXIS_TITLE;
+/// The band at an axis strip's outer edge that the axis's title takes, in points: one line of the body font, which
+/// measures 16 points at its 12.5-point size, and a gap of 2 to the tick labels inside it.
+pub const AXIS_TITLE: f32 = 18.0;
 /// The height of the figure's header strip, the chrome above the plot that holds its badges, in points: one line of
 /// the body font with its padding (a look choice).
 pub const HEADER_H: f32 = 20.0;

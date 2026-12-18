@@ -230,7 +230,8 @@ fn titles(app: &App<MockSide>) -> Vec<String> {
         .map(|k| match k {
             LegendKey::Categorical { title, .. }
             | LegendKey::Ramp { title, .. }
-            | LegendKey::Number { title, .. } => title.clone(),
+            | LegendKey::Number { title, .. }
+            | LegendKey::Chart { title, .. } => title.clone(),
         })
         .collect()
 }

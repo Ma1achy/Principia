@@ -25,6 +25,7 @@
 pub mod comparison;
 pub mod create_locate;
 pub mod gauge_buttons;
+pub mod ic_file;
 pub mod measurements;
 pub mod pane_canonical;
 pub mod pane_ic;
@@ -35,8 +36,9 @@ pub mod timeline;
 use eframe::egui::{self, vec2, Button, CollapsingHeader, Rect, RichText, Sense, Ui};
 use engine::contract::sample::Sample;
 use engine::contract::set_field::SetField;
-use engine::contract::sim_config::{Latent, Plane};
+use engine::contract::sim_config::{Chart, Latent, Plane, SimConfig};
 use engine::contract::view_ui::KeptOrbits;
+use engine::ic_record::Opened;
 use engine::inspector::canonical::{canonical, ghost, Gauge};
 use engine::inspector::gpu_trace::{Comparison, Start};
 use engine::inspector::ic_edit::{PlainIc, SplitMix};
@@ -111,11 +113,12 @@ pub const BODIES: ScopeId = "in_bodies";
 /// See [`BODIES`].
 pub const SPHERE: ScopeId = "in_sphere";
 /// Locate's buttons, in order, each with whether it acts.
-pub const LOCATE_IDS: [(ScopeId, &str, bool); 4] = [
+pub const LOCATE_IDS: [(ScopeId, &str, bool); 5] = [
     ("in_lock", "Lock view on this IC", true),
     ("in_centre", "Centre slice through it", true),
     ("in_mark", "Mark it in the figure", true),
     ("in_keep", "Keep", true),
+    (ic_file::COPY_TEXT.0, ic_file::COPY_TEXT.1, true),
 ];
 /// The panes' line with no IC.
 pub const NO_IC: &str = "no IC";
@@ -182,6 +185,20 @@ pub struct State {
     pub compare_due: bool,
     /// The comparison of the current orbit: `None` while it runs.
     pub comparison: Option<Result<Comparison, String>>,
+    /// The IC record the window opened, pasted or read from a file ([`ic_file`]); `None` for a picked IC.
+    pub ic_record: Option<Opened>,
+    /// The last copy, paste, save or open's line: its outcome, or why it failed.
+    pub said: Option<String>,
+    /// The IC file's path, as typed; empty, `<label>.principia-ic.json` in the default folder.
+    pub ic_path: String,
+    /// Text for the app to put on the clipboard.
+    pub copy: Option<String>,
+    /// Where the window's content was drawn last frame: the app reads Ctrl+C and Ctrl+V as the Inspector's under the
+    /// pointer there.
+    pub shown_at: Option<Rect>,
+    /// The chart and plane the picked sample's `(s, t)` is a point of, where known ([`State::picked_on`]): a saved
+    /// record names the pixel only while the sim key still has them.
+    pub picked_on: Option<(Chart, Plane)>,
 }
 
 impl Default for State {
@@ -212,6 +229,12 @@ impl Default for State {
             precision: true,
             compare_due: false,
             comparison: None,
+            ic_record: None,
+            said: None,
+            ic_path: String::new(),
+            copy: None,
+            shown_at: None,
+            picked_on: None,
         }
     }
 }
@@ -222,7 +245,11 @@ pub const RANDOMISE_SEED: u64 = 1;
 impl State {
     /// Seeds the window with `sample`, no orbit yet; the IC it opens on is Reset's.
     pub fn seed(&mut self, sample: Option<&Sample>) {
-        let ic = sample.map(|s| PlainIc::of_latent(&s.ic));
+        // Entered as an edit is, so the IC in memory holds the bits its record would; a value entry refuses stays as
+        // decoded, and its save is refused naming it.
+        let ic = sample
+            .map(|s| PlainIc::of_latent(&s.ic))
+            .map(|ic| engine::ic_record::enter(&ic).unwrap_or(ic));
         *self = Self {
             sample: sample.cloned(),
             word: sample.map(|s| s.f2_word.clone()),
@@ -236,8 +263,20 @@ impl State {
                 ..r
             }),
             precision: self.precision,
+            ic_path: std::mem::take(&mut self.ic_path),
             ..Self::default()
         };
+    }
+
+    /// Takes `sim`'s chart and plane as the picked sample's when its `z` is exactly the plane's point at its `(s, t)`.
+    /// A sample carries no chart: a pin or a kept orbit can be from an earlier chart or plane, and a hovered sample's
+    /// `z` is re-encoded from its trace, so none of those names a pixel.
+    pub fn picked_on(&mut self, sim: &SimConfig) {
+        self.picked_on = self
+            .sample
+            .as_ref()
+            .filter(|s| crate::explore::manifold_view::point(&sim.plane, s.at[0], s.at[1]) == s.ic)
+            .map(|_| (sim.chart.clone(), sim.plane.clone()));
     }
 
     /// The orbit `computeIC` gave the picked IC, or none where the engine side refused it.
@@ -253,12 +292,20 @@ impl State {
         self.ic != self.home
     }
 
-    /// The `z` Centre moves the slice to: the picked sample's until pane 1 is edited, then the edited IC's. `None` with
-    /// no IC, an edit with no latent point, or an edit routed past the flag, whose clamped `z` decodes to another IC.
+    /// The `z` Centre moves the slice to: the picked sample's until pane 1 is edited, then the edited (or opened) IC's.
+    /// `None` with no IC, an edit with no latent point, an edit routed past the flag, whose clamped `z` decodes to
+    /// another IC, or an opened record whose links this build cannot locate with.
     pub fn centre_z(&self) -> Option<Latent> {
+        if self
+            .ic_record
+            .as_ref()
+            .is_some_and(|o| o.locate_refused().is_some())
+        {
+            return None;
+        }
         // Don't decode the picked IC through `PlainIc::latent` too: its round trip is not bitwise, and Centre on an
         // unedited IC must land on the picked pixel's own `z`.
-        if self.edited() {
+        if self.edited() || self.sample.is_none() {
             self.ic
                 .as_ref()
                 .filter(|ic| !routing::route(ic).is_some_and(|r| r.flagged()))
@@ -273,15 +320,15 @@ impl State {
         self.centre_z()
     }
 
-    /// Whether Keep acts: on the picked sample, or on an edited IC with a latent point.
+    /// Whether Keep acts: on the picked sample, or on an edited or opened IC with a latent point.
     pub fn keeps(&self) -> bool {
-        self.sample.is_some() && self.centre_z().is_some()
+        self.ic.is_some() && self.centre_z().is_some()
     }
 
     /// Where the comparison's four runs start: the picked pixel's `z` until an edit, then the routed orbit's start, its
     /// `z` through chart-encode or its state injected directly.
     pub fn trace_start(&self) -> Option<Start> {
-        if !self.edited() {
+        if !self.edited() && self.sample.is_some() {
             return self.sample.as_ref().map(|s| Start::Latent(s.ic));
         }
         match (self.route.map(|r| r.path), self.routed_z, &self.orbit) {
@@ -297,6 +344,10 @@ impl State {
     pub fn take_request(&mut self) -> Option<PlainIc> {
         if !std::mem::take(&mut self.edit.stale) {
             return None;
+        }
+        // Every edit enters through the constructor's entry: a drag or a gauge button can leave a −0.
+        if let Some(entered) = self.ic.and_then(|ic| engine::ic_record::enter(&ic).ok()) {
+            self.ic = Some(entered);
         }
         let ic = self
             .ic
@@ -343,7 +394,7 @@ impl State {
     /// Whether the window moves by itself, so the app asks for frames: with an IC, the ghost running or the timeline
     /// playing.
     pub fn moving(&self) -> bool {
-        self.sample.is_some() && ((self.ghost && self.ghost_stage.is_none()) || self.playing)
+        self.ic.is_some() && ((self.ghost && self.ghost_stage.is_none()) || self.playing)
     }
 
     /// The ghost's step and fraction: the held stage, else the clock's.
@@ -411,6 +462,10 @@ pub fn register(tree: &mut ScopeTree) {
     tree.register(Some(WINDOW), Scope::group(PLOTS, "plots"));
     tree.register(Some(WINDOW), Scope::group(MEASUREMENTS, "measurements"));
     tree.register(Some(WINDOW), Scope::group(PLACEMENT, "placement"));
+    tree.register(
+        Some(PLACEMENT),
+        Scope::text(ic_file::PATH.0, ic_file::PATH.1),
+    );
     tree.register(Some(WINDOW), Scope::group(PRECISION, "Precision"));
     tree.register(
         Some(PRECISION),
@@ -463,7 +518,7 @@ pub fn activate(
             }
         }
         "in_keep" => {
-            if state.edited() {
+            if state.edited() || state.sample.is_none() {
                 if let Some(z) = state.locate_z().filter(|_| state.keeps()) {
                     state.outbox.push(create_locate::Locate::Keep(z));
                 }
@@ -483,6 +538,7 @@ pub fn activate(
                 state.outbox.push(create_locate::Locate::Mark(z));
             }
         }
+        id if id == ic_file::COPY_TEXT.0 => state.copy = ic_file::copy_text(state),
         COMPARE => {
             state.precision = !state.precision;
             state.compare_due =
@@ -611,7 +667,7 @@ pub fn show(
                         .rect_filled(rect, 0.0, ui.visuals().extreme_bg_color);
                     let pane = pane.on_hover_text(*caption);
                     keys.place(id, &pane);
-                    if state.sample.is_none() {
+                    if state.ic.is_none() {
                         continue;
                     }
                     let r = rect.width().min(rect.height()) / 2.0;
@@ -708,7 +764,7 @@ pub fn show(
         })
         .response;
     keys.place_rect(ui, PANES, panes.rect);
-    if state.sample.is_none() {
+    if state.ic.is_none() {
         note(ui, NO_IC);
     } else if state.unintegrated {
         note(ui, EDIT_DROPPED);
@@ -754,12 +810,38 @@ pub fn show(
             grid(ui, "inspector measurements", &measurements::rows(ic));
         });
     }
-    if state.create && state.sample.is_some() {
+    if state.create {
         let z = state.locate_z();
         let (route, check) = (state.route, state.check);
+        let refused = state.ic_record.as_ref().and_then(Opened::locate_refused);
+        let mut path_field = None;
         section(ui, keys, PLACEMENT, "Placement · route", |ui| {
-            create_locate::show(ui, z.as_ref(), plane, route.as_ref(), check.as_ref());
+            if state.ic.is_some() {
+                create_locate::show(ui, z.as_ref(), plane, route.as_ref(), check.as_ref());
+            }
+            if let Some(why) = &refused {
+                note(ui, why);
+            }
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(ic_file::PATH.1).monospace().weak());
+                let path = ui.add(
+                    egui::TextEdit::singleline(&mut state.ic_path)
+                        .hint_text(format!("<label>{}", engine::ic_record::EXTENSION))
+                        .desired_width(260.0),
+                );
+                path_field = Some(path);
+            });
+            if let Some(said) = &state.said {
+                ui.label(RichText::new(said).monospace().weak());
+            }
         });
+        // A click on the field starts typing through `Keyboard::follow_text_clicks`, as on every text field.
+        if let Some(path) = &path_field {
+            keys.place(ic_file::PATH.0, path);
+        }
+    } else if let Some(said) = &state.said {
+        // A save, a copy or a corrupt open leaves the tab as it was: its line shows here.
+        ui.label(RichText::new(said).monospace().weak());
     }
     // Drawn with or without an orbit, as the keys walk to its toggle whenever the window is open. Its title is a heading,
     // not a collapsing header: the header would be a control that no leaf scope covers, the toggle being the section's
@@ -785,13 +867,15 @@ pub fn show(
         .map(|&(id, l, acts)| {
             let on = match id {
                 "in_keep" => state.keeps(),
-                _ => acts && state.sample.is_some() && state.locate_z().is_some(),
+                _ if id == ic_file::COPY_TEXT.0 => state.ic.is_some(),
+                _ => acts && state.ic.is_some() && state.locate_z().is_some(),
             };
             (id, l, false, on)
         })
         .collect();
     ui.label(RichText::new("▾ Locate").strong());
     row(ui, keys, LOCATE, &locate, &mut clicked);
+    state.shown_at = Some(ui.min_rect());
     for id in clicked {
         activate(id, state, t, kept, edits);
     }

@@ -66,9 +66,24 @@ pub enum Change {
     Distance(usize, usize, f64),
 }
 
-/// Applies `change` to `ic`. A non-finite value, a mass not above 0 or a distance below 0 is refused: `ic` is left as
-/// it was and `false` returned.
+/// Applies `change` to `ic`, through the constructor's entry (`engine::ic_record::enter`), so a −0 is held as +0. A
+/// non-finite value, a mass not above 0 or a distance below 0 is refused: `ic` is left as it was and `false` returned.
 pub fn apply(ic: &mut PlainIc, change: Change) -> bool {
+    let mut next = *ic;
+    if !change_raw(&mut next, change) {
+        return false;
+    }
+    match engine::ic_record::enter(&next) {
+        Ok(entered) => {
+            *ic = entered;
+            true
+        }
+        Err(_) => false,
+    }
+}
+
+/// [`apply`]'s change, before the entry.
+fn change_raw(ic: &mut PlainIc, change: Change) -> bool {
     let finite = |v: &[f64]| v.iter().all(|x| x.is_finite());
     match change {
         Change::Mass(k, m) if m.is_finite() && m > 0.0 => ic.m[k] = m,

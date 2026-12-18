@@ -23,6 +23,7 @@
 
 use crate::contract::sim_config::{Plane, SimConfig, Window};
 
+pub mod adaptive;
 pub mod cache;
 pub mod device;
 pub mod draw;
@@ -90,6 +91,15 @@ impl QuadAddress {
             i: self.i >> 1,
             j: self.j >> 1,
         })
+    }
+
+    /// The cell at `level`, at most this one's, that holds this one; `None` past the coarsest level.
+    pub fn parent_at(&self, level: i32) -> Option<Self> {
+        let mut a = *self;
+        while a.level > level {
+            a = a.parent()?;
+        }
+        (a.level == level).then_some(a)
     }
 
     /// The four cells one level finer that tile this one, bottom row first, `y` up; `None` at the finest level or where

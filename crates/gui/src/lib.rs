@@ -27,6 +27,7 @@ pub mod measure;
 pub mod real;
 pub mod settings;
 pub mod shaders;
+pub mod share;
 pub mod side;
 pub mod stain;
 pub mod theme;
@@ -47,6 +48,7 @@ mod tests {
     mod scratch_path;
 
     mod about;
+    mod adaptive_wiring;
     mod builtins_as_yours;
     mod canvas_gestures_mock;
     mod chart_axis_names;
@@ -67,6 +69,7 @@ mod tests {
     mod degenerate_tilt_guards;
     mod display_real;
     mod explore_shell;
+    mod export_share_real;
     mod extension_outline;
     mod f3_fallback_mock;
     mod f3_fill_modes;
@@ -74,11 +77,14 @@ mod tests {
     mod f3_toggle_mock;
     mod field_source_window;
     mod frame_window_stats;
+    mod ic_copy_save_open;
+    mod ic_reopen_twin;
     mod inspector_entry_points;
     mod labels_and_values;
     mod latent_unbounded_navigation;
     mod layout_least_window;
     mod listen;
+    mod load_keeps_the_log;
     mod loading_indicator;
     mod lock_moves_no_view;
     mod low_addons;
@@ -145,6 +151,7 @@ mod tests {
     mod present_fills_window_mock;
     mod preset_window;
     mod preview_aspect;
+    mod quad_grain_agree;
     mod reachability;
     mod real_copies;
     mod real_curved;
@@ -167,6 +174,7 @@ mod tests {
     mod saved_tilted_chart_tilt;
     mod scope_tab_order_mock;
     mod stain_off_thread;
+    mod state_map_legend;
     mod state_map_never_a_gap;
     pub(crate) mod support;
     mod symmetry_filter_toggle;

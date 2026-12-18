@@ -1,0 +1,800 @@
+//! The adaptive quadtree: which quads of the view are its leaves, and why each one stopped.
+//!
+//! **The tree** ([`tree`]) grows from the cells covering the view (its roots). A quad is decided from what is held of it
+//! ([`Held`]): nothing yet, its centres with the copies still to come, its centres with no copy ever to come, or its
+//! footprint resolve. A quad that splits has its four children decided in turn; one that stops is a leaf, and so is a
+//! quad not held yet ([`Decision::Pending`]), which the planner asks for.
+//!
+//! **Who decides depth** (refinement policy § 0.1). In view above the screen floor the camera does: under
+//! [`Floor::Trigger`] such a quad splits whatever its footprints say. At or below the floor, and off screen, the
+//! criterion does: a resolved block keeps, the stop below fires, and an unresolved block splits down to
+//! `MAX_REL_DEPTH`, the picture's budget or the deepest level. Off screen is adequate by definition, so a quad the view
+//! does not see is never split by the camera, only by its footprints ([`Leaf::seen`]). Under [`Floor::Veto`] (prin-rs's
+//! order) the criterion is read first in view above the floor too.
+//!
+//! **The stop** ([`Gain`], refinement policy § 2): the area exponent `alpha_area = log₂(A_coarse / A_fine) / k`, the
+//! structured unresolved area of the quad's box in an ancestor `k` levels up against the quad's own, judged over two
+//! levels from the grandparent where it is resolved, else one from the parent. A line reads 1, a sea 0. A quad whose
+//! split showed no gain (`0 ≤ alpha_area < alpha_lo`, and its spread did not fall by `2^alpha_lo` a level either) stops
+//! as [`Decision::Floor`], and so does a block unresolved with no structure in it whose spread did not fall (noise at
+//! this sampling). An empty coarse box is told from a full one by its unresolved count, and a negative exponent never
+//! floors. A quad with no resolved ancestor has no exponent and never floors. A block whose decode repeated
+//! ([`super::resolve::repeats`]) is never kept or floored: it stops as [`Decision::Collapsed`] where the criterion
+//! decides.
+//!
+//! **The decision grain.** `decide` runs on blocks of `grain × grain` footprints inside each `N × N` quad: the quad
+//! stays the unit of compute and storage, the block is the unit of decision. A child quad is computed where any block
+//! over its quadrant splits, so a block grain of `N` is the whole quad's decision and one of `N/2` the quadrant's; a
+//! quadrant no block of which splits is a leaf drawn from its parent's texels.
+//!
+//! **The screen floor** is `quad_px / N ≤ 1`: a quad's texels are at most one physical pixel on screen
+//! ([`Camera::texel_px`]).
+//!
+//! **`decide`'s order** ([`decide_in`]): MaxLevel → (criterion first) Keep or Seam, Floor → in view above the floor:
+//! MaxRelDepth, (veto) Collapsed, (veto) Undetermined, Split → else: MaxRelDepth → Collapsed → Undetermined → Split.
+//! `Pending` and `BudgetExhausted` are set by the tree, outside `decide`. A quad with no copies to resolve is decided by
+//! the camera alone ([`by_camera`]), the only place [`Decision::ScreenFloor`] comes from.
+//!
+//! **The stop breakdown** ([`Tree::breakdown`]) weighs each stop by the subtree it forecloses: the quads a split would
+//! have reached below the leaf down to the depth cap. A Floor at level 2 forecloses far more than a leaf count says.
+//!
+//! Pure: the same view, policy and quads held give the same tree on every platform and in the browser.
+
+use std::collections::BTreeMap;
+
+use ledger::constants::{REFINE_ALPHA_LO, REFINE_STRUCTURE_MIN};
+
+use super::resolve::{Counts, Footprint, QuadResolve};
+use super::{pow2, QuadAddress};
+
+/// Why a quad of the tree is where it is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Decision {
+    /// Not held yet, or held with its copies still to come: asked for.
+    Pending,
+    /// Every footprint is resolved: refining does not pay.
+    Keep,
+    /// Every footprint is resolved but some straddle a declared chart seam: no split from their spreads.
+    Seam,
+    /// Split: its children are decided in turn.
+    Split,
+    /// With no copies to read, its texels are at most one pixel on screen.
+    ScreenFloor,
+    /// `MAX_REL_DEPTH` levels past the camera's.
+    MaxRelDepth,
+    /// The address lattice's finest level.
+    MaxLevel,
+    /// Every unresolved footprint has a copy whose step budget ran out: a finer step resolves it, never a finer cell.
+    Undetermined,
+    /// It wanted to split, and its children are finer than the picture's budget holds.
+    BudgetExhausted,
+    /// The split that made it showed no gain, or it is unresolved noise: going deeper re-samples it.
+    Floor,
+    /// Its decode repeated: fewer distinct initial conditions than footprints, so a finer cell repeats more.
+    Collapsed,
+}
+
+impl Decision {
+    /// Every decision, in the order the overlay lists them.
+    pub const ALL: [Self; 11] = [
+        Self::Pending,
+        Self::Keep,
+        Self::Seam,
+        Self::Split,
+        Self::ScreenFloor,
+        Self::MaxRelDepth,
+        Self::MaxLevel,
+        Self::Undetermined,
+        Self::BudgetExhausted,
+        Self::Floor,
+        Self::Collapsed,
+    ];
+
+    /// The decision's name as the overlay's label says it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Pending => "pending",
+            Self::Keep => "keep",
+            Self::Seam => "seam",
+            Self::Split => "split",
+            Self::ScreenFloor => "screen floor",
+            Self::MaxRelDepth => "max depth",
+            Self::MaxLevel => "max level",
+            Self::Undetermined => "undetermined",
+            Self::BudgetExhausted => "budget",
+            Self::Floor => "floor",
+            Self::Collapsed => "collapsed",
+        }
+    }
+
+    /// Which of a region's block decisions names it: a cap that stopped a split ahead of a criterion's stop, so a
+    /// region the cap cut is not reported as kept.
+    fn rank(self) -> u8 {
+        match self {
+            Self::Split => 10,
+            Self::MaxLevel => 9,
+            Self::BudgetExhausted => 8,
+            Self::MaxRelDepth => 7,
+            Self::ScreenFloor => 6,
+            Self::Collapsed => 5,
+            Self::Undetermined => 4,
+            Self::Floor => 3,
+            Self::Seam => 2,
+            Self::Keep => 1,
+            Self::Pending => 0,
+        }
+    }
+
+    /// Whether the decision is a stop: neither a split nor a quad still to come.
+    pub fn is_stop(self) -> bool {
+        !matches!(self, Self::Split | Self::Pending)
+    }
+}
+
+/// Whether the screen floor triggers a split or only vetoes one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Floor {
+    /// A quad in view above the floor splits, whatever its footprints say.
+    Trigger,
+    /// The criterion is read first everywhere: a resolved quad is kept above the floor too.
+    Veto,
+}
+
+/// What the camera shows, in the anchor plane's coordinates.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Camera {
+    /// The view's rectangle, `[u₀, v₀, u₁, v₁]`.
+    pub view: [f64; 4],
+    /// How many physical pixels the root square is across on screen.
+    pub root_px: f64,
+}
+
+impl Camera {
+    /// A quad's texels' size on screen in physical pixels at `level`, `N = n`: `quad_px / N`.
+    pub fn texel_px(&self, level: i32, n: usize) -> f64 {
+        self.root_px * pow2(-level) / n.max(1) as f64
+    }
+
+    /// The camera's level: the finest whose cell is at least the view's larger side, so a zoom in buys depth. Exact
+    /// powers of two, no logarithm.
+    pub fn level(&self) -> i32 {
+        let side = (self.view[2] - self.view[0]).max(self.view[3] - self.view[1]);
+        let deepest = QuadAddress::deepest();
+        if !(side.is_finite() && side > 0.0) {
+            return 0;
+        }
+        let mut level = 0;
+        while level > -deepest && pow2(-level) < side {
+            level -= 1;
+        }
+        while level < deepest && pow2(-(level + 1)) >= side {
+            level += 1;
+        }
+        level
+    }
+
+    /// Whether any of the quad is in the view.
+    pub fn sees(&self, address: QuadAddress) -> bool {
+        let r = address.rect();
+        let v = self.view;
+        r[0].max(v[0]) < r[2].min(v[2]) && r[1].max(v[1]) < r[3].min(v[3])
+    }
+}
+
+/// The tree's knobs.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Policy {
+    /// The decision grain: blocks of `grain × grain` footprints. It divides `N`; a grain that does not is `N`.
+    pub grain: usize,
+    /// `MAX_REL_DEPTH`: the levels past the camera's a quad may go.
+    pub max_rel_depth: u32,
+    /// The screen floor's rule.
+    pub floor: Floor,
+    /// The finest level the picture's budget holds, `None` for no budget: a child finer is `BudgetExhausted`.
+    pub budget_level: Option<i32>,
+    /// The area exponent's floor `alpha_lo` (`refine_alpha_lo`); 0 turns the stop off and allows full depth.
+    pub alpha_lo: f64,
+}
+
+impl Policy {
+    /// The register's `alpha_lo`.
+    pub fn alpha_lo() -> f64 {
+        REFINE_ALPHA_LO.number()
+    }
+
+    /// The deepest level a quad under `camera` may have: `MAX_REL_DEPTH` past the camera's, the budget's, the lattice's.
+    pub fn deepest(&self, camera: &Camera) -> i32 {
+        let rel = i64::from(camera.level()) + i64::from(self.max_rel_depth);
+        let mut d = rel.min(i64::from(QuadAddress::deepest())) as i32;
+        if let Some(b) = self.budget_level {
+            d = d.min(b);
+        }
+        d
+    }
+}
+
+/// What is held of a quad.
+#[derive(Clone, Copy, Debug)]
+pub enum Held<'a> {
+    /// Nothing.
+    Not,
+    /// Its centres, with its copies still to come.
+    Waiting,
+    /// Its centres, and no copy will come: `E = 0`, a body with no records, or copies the source refused.
+    Unresolvable,
+    /// Every copy, resolved.
+    Resolved(&'a QuadResolve),
+}
+
+/// A structured count read as structure only above chance (`refine_structure_min`).
+fn above_chance(count: u32) -> f64 {
+    let c = f64::from(count);
+    if c >= REFINE_STRUCTURE_MIN.number() {
+        c
+    } else {
+        0.0
+    }
+}
+
+/// The median of the finite `ensemble_spread`s of `footprints`, `None` where none is finite.
+fn median_spread<'a>(footprints: impl Iterator<Item = &'a Footprint>) -> Option<f64> {
+    let mut v: Vec<f64> = footprints
+        .map(|p| p.ensemble_spread)
+        .filter(|x| x.is_finite())
+        .collect();
+    if v.is_empty() {
+        return None;
+    }
+    v.sort_by(f64::total_cmp);
+    let m = v.len() / 2;
+    Some(if v.len() % 2 == 1 {
+        v[m]
+    } else {
+        0.5 * (v[m - 1] + v[m])
+    })
+}
+
+/// `alpha_area` over `levels` levels from a coarse box holding `unresolved` unresolved footprints, `coarse` of them
+/// structure, to the quad's `fine` structured footprints. A coarse cell is `4^levels` fine cells' area, so the areas'
+/// ratio is `4^levels` times the counts'. An empty box (nothing unresolved) has no gain to judge and reads `None`; a full
+/// one with no structure, under a quad with none either, reads 0, noise. Don't read both as 0: any positive `alpha_lo`
+/// would floor an empty mask. A box with no structure under a quad with some reads `None` too, never 0: that is the
+/// limit of a negative exponent, refinement discovering structure, and 0 would floor it.
+pub fn area_exponent(unresolved: usize, coarse: f64, fine: f64, levels: i32) -> Option<f64> {
+    if coarse <= 0.0 {
+        (unresolved > 0 && fine <= 0.0).then_some(0.0)
+    } else if fine <= 0.0 {
+        Some(f64::INFINITY)
+    } else {
+        Some(libm::log2(pow2(2 * levels) * coarse / fine) / f64::from(levels))
+    }
+}
+
+/// Whether a split showed no gain at `alpha_lo = lo`: its area exponent is in `[0, lo)`, and its spread exponent, where
+/// there is one, under `lo`. Don't floor a negative exponent: the children found more structure than the box held,
+/// which is refinement discovering it, and `d = 2 − alpha` above 2 is no dimension in the plane.
+pub fn no_gain(area: Option<f64>, spread: Option<f64>, lo: f64) -> bool {
+    lo > 0.0 && area.is_some_and(|a| (0.0..lo).contains(&a)) && spread.is_none_or(|s| s < lo)
+}
+
+/// What the split that made a quad bought, per level, from an ancestor's resolve of the quad's box to the quad's own.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Gain {
+    /// `alpha_area`: `None` where the coarse box had nothing unresolved (no gain to judge) or no structure under a quad
+    /// with some (structure discovered), 0 where box and quad were unresolved with no structure (noise, a full mask),
+    /// `+∞` where the quad resolved all its structure.
+    pub area: Option<f64>,
+    /// The spread exponent: `log₂` of the ratio of the median `ensemble_spread`s, per level; `None` unless both are
+    /// finite and positive.
+    pub spread: Option<f64>,
+}
+
+impl Gain {
+    /// The gain of the quad at `at`, resolved as `fine`, from `coarse`, the resolve of its ancestor at `from`, one or
+    /// two levels up. `None` where `from` is not an ancestor of `at` that far up.
+    pub fn of(
+        fine: &QuadResolve,
+        at: QuadAddress,
+        coarse: &QuadResolve,
+        from: QuadAddress,
+    ) -> Option<Self> {
+        Self::of_by(fine, at, coarse, from, area_exponent)
+    }
+
+    /// [`Gain::of`] with the area exponent `area`.
+    fn of_by(
+        fine: &QuadResolve,
+        at: QuadAddress,
+        coarse: &QuadResolve,
+        from: QuadAddress,
+        area: fn(usize, f64, f64, i32) -> Option<f64>,
+    ) -> Option<Self> {
+        // The child against its own box in its ancestor, not the sibling set: under the block grain a kept quadrant has
+        // no child quad, so a sibling sum has gaps.
+        let k = at.level - from.level;
+        if !(1..=2).contains(&k) || fine.n != coarse.n || at.parent_at(from.level) != Some(from) {
+            return None;
+        }
+        let n = coarse.n;
+        let side = n >> k;
+        if side == 0 {
+            return None;
+        }
+        let ox = (at.i - (from.i << k)) as usize * side;
+        let oy = (at.j - (from.j << k)) as usize * side;
+        let boxed = || coarse.region([ox, ox + side], [oy, oy + side]);
+        let unresolved = boxed().filter(|p| p.unresolved).count();
+        let coarse_structured = above_chance(boxed().filter(|p| p.structured).count() as u32);
+        let fine_structured = above_chance(fine.counts.structured);
+        let levels = f64::from(k);
+        let area = area(unresolved, coarse_structured, fine_structured, k);
+        let spread = match (
+            median_spread(boxed()),
+            median_spread(fine.footprints.iter()),
+        ) {
+            (Some(c), Some(f)) if c > 0.0 && f > 0.0 => Some(libm::log2(c / f) / levels),
+            _ => None,
+        };
+        Some(Self { area, spread })
+    }
+
+    /// Whether the split showed no gain at `alpha_lo = lo` ([`no_gain`]).
+    pub fn none(&self, lo: f64) -> bool {
+        no_gain(self.area, self.spread, lo)
+    }
+
+    /// Whether the spread fell by at least `2^lo` a level.
+    fn spread_falls(&self, lo: f64) -> bool {
+        self.spread.is_some_and(|s| s >= lo)
+    }
+}
+
+/// Where a block is and what is known of the split that made its quad.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Read {
+    /// The view sees the region the block decides.
+    pub seen: bool,
+    /// The gain of the split that made the quad; `None` with no resolved ancestor.
+    pub gain: Option<Gain>,
+}
+
+impl Read {
+    /// In view, no ancestor resolved.
+    pub const IN_VIEW: Self = Self {
+        seen: true,
+        gain: None,
+    };
+}
+
+/// Past `MAX_REL_DEPTH` levels from the camera's.
+fn past_rel_depth(level: i32, camera: &Camera, policy: &Policy) -> bool {
+    i64::from(level) >= i64::from(camera.level()) + i64::from(policy.max_rel_depth)
+}
+
+/// Whether the camera wants the quad at `level` split: the view sees it and its texels are larger than a pixel.
+fn above_floor(level: i32, n: usize, camera: &Camera, seen: bool) -> bool {
+    seen && camera.texel_px(level, n) > 1.0
+}
+
+/// The decision of a quad at `level` with `N = n` texels the camera alone decides: one with no copies to resolve.
+/// `None` off screen: there is nothing to decide depth there. At `E = 0` nothing is ever unresolved, so reading the
+/// criterion would keep the view at its roots under the veto.
+pub fn by_camera(
+    level: i32,
+    n: usize,
+    camera: &Camera,
+    policy: &Policy,
+    seen: bool,
+) -> Option<Decision> {
+    if !seen {
+        None
+    } else if level >= QuadAddress::deepest() {
+        Some(Decision::MaxLevel)
+    } else if camera.texel_px(level, n) <= 1.0 {
+        Some(Decision::ScreenFloor)
+    } else if past_rel_depth(level, camera, policy) {
+        Some(Decision::MaxRelDepth)
+    } else {
+        Some(Decision::Split)
+    }
+}
+
+/// The decision of a block of an in-view quad with no resolved ancestor ([`decide_in`] at [`Read::IN_VIEW`]).
+pub fn decide(counts: &Counts, level: i32, n: usize, camera: &Camera, policy: &Policy) -> Decision {
+    decide_in(counts, level, n, camera, policy, &Read::IN_VIEW)
+}
+
+/// The decision of a block of a quad at `level` with `N = n` texels, from its footprints' `counts`, `read` where it
+/// is and what its split bought.
+pub fn decide_in(
+    counts: &Counts,
+    level: i32,
+    n: usize,
+    camera: &Camera,
+    policy: &Policy,
+    read: &Read,
+) -> Decision {
+    if level >= QuadAddress::deepest() {
+        return Decision::MaxLevel;
+    }
+    let above = above_floor(level, n, camera, read.seen);
+    let collapsed = counts.repeat > 0;
+    let exhausted = counts.unresolved > 0 && counts.unresolved == counts.exhausted;
+    if (policy.floor == Floor::Veto || !above) && !collapsed {
+        if counts.unresolved == 0 {
+            // A resolved block with a seam footprint stops as Seam, so the stop says why.
+            return if counts.seam > 0 {
+                Decision::Seam
+            } else {
+                Decision::Keep
+            };
+        }
+        // A block whose every unresolved footprint ran out of steps is Undetermined below, never floored: its spread
+        // is over truncated copies, which says nothing about the field.
+        if let Some(gain) = read.gain.filter(|_| !exhausted) {
+            let lo = policy.alpha_lo;
+            // The noise stop reads only a box that held something unresolved: an empty one is never judged.
+            let noise = gain.area.is_some()
+                && above_chance(counts.structured) <= 0.0
+                && !gain.spread_falls(lo);
+            if gain.none(lo) || (lo > 0.0 && noise) {
+                return Decision::Floor;
+            }
+        }
+    }
+    if past_rel_depth(level, camera, policy) {
+        return Decision::MaxRelDepth;
+    }
+    // In view above the floor under the trigger the camera splits, Undetermined and Collapsed unread: a quad decided
+    // while its copies were still to come splits, so stopping it once they land would make the converged tree hang
+    // on when they landed.
+    if above && policy.floor == Floor::Trigger {
+        return Decision::Split;
+    }
+    if collapsed {
+        return Decision::Collapsed;
+    }
+    // A block whose every unresolved footprint ran out of steps stops: finer cells don't resolve it, and a block with
+    // structure past its exhausted footprints still splits.
+    if exhausted {
+        return Decision::Undetermined;
+    }
+    Decision::Split
+}
+
+/// The counts of `resolve`'s blocks of `grain × grain` footprints, row by row from the bottom left, `N/grain` a side.
+pub fn block_counts(resolve: &QuadResolve, grain: usize) -> Vec<Counts> {
+    let n = resolve.n;
+    let g = effective_grain(grain, n);
+    let b = n / g;
+    let mut out = Vec::with_capacity(b * b);
+    for by in 0..b {
+        for bx in 0..b {
+            let block: Vec<Footprint> = resolve
+                .region([bx * g, bx * g + g], [by * g, by * g + g])
+                .copied()
+                .collect();
+            out.push(Counts::of(&block));
+        }
+    }
+    out
+}
+
+/// `grain` where it is at least 1 and divides `n` into an even number of blocks a side, else `n`: the whole quad.
+pub fn effective_grain(grain: usize, n: usize) -> usize {
+    // An odd count of blocks a side would put a middle block across two quadrants.
+    if grain >= 1
+        && grain <= n
+        && n.is_multiple_of(grain)
+        && (grain == n || (n / grain).is_multiple_of(2))
+    {
+        grain
+    } else {
+        n.max(1)
+    }
+}
+
+/// One region of the picture: a quad drawn whole, or a quadrant of one whose other quadrants split.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Leaf {
+    /// The region: the quad itself, or the quadrant's cell one level finer.
+    pub cell: QuadAddress,
+    /// The quad whose texels the region shows.
+    pub from: QuadAddress,
+    /// Why it stopped.
+    pub decision: Decision,
+    /// `P_complexity` of a pending leaf: the share of unresolved footprints over it in the quad it was split from, 0
+    /// where nothing is known.
+    pub complexity: f64,
+    /// The view sees the region: an unseen leaf is the criterion's depth off screen, never drawn.
+    pub seen: bool,
+}
+
+/// One quad of the tree, held or not.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Node {
+    pub address: QuadAddress,
+    /// Split where any quadrant split, else the quad's stop.
+    pub decision: Decision,
+}
+
+/// One stop reason of a tree's breakdown ([`Tree::breakdown`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Stop {
+    pub decision: Decision,
+    /// The leaves that stopped for it.
+    pub leaves: usize,
+    /// The quads the leaves' subtrees would have held down to the depth cap: what the stop forecloses.
+    pub foreclosed: f64,
+    /// The leaves' share of the area of every stopped leaf.
+    pub area: f64,
+}
+
+/// The tree of a view: every quad decided and the regions the picture is made of.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Tree {
+    /// Roots first, then depth first, children bottom row first.
+    pub nodes: Vec<Node>,
+    pub leaves: Vec<Leaf>,
+}
+
+impl Tree {
+    /// The quads to ask for: each pending leaf's, highest `P_complexity` first, then in the tree's order.
+    pub fn pending(&self) -> Vec<(QuadAddress, f64)> {
+        let mut out: Vec<(QuadAddress, f64)> = self
+            .leaves
+            .iter()
+            .filter(|l| l.decision == Decision::Pending)
+            .map(|l| (l.from, l.complexity))
+            .collect();
+        out.sort_by(|a, b| b.1.total_cmp(&a.1));
+        out
+    }
+
+    /// The quads the picture shows texels of, each once, in the tree's order: those of the leaves the view sees.
+    pub fn drawn(&self) -> Vec<QuadAddress> {
+        Self::once(self.leaves.iter().filter(|l| l.seen))
+    }
+
+    /// The quads only unseen leaves need, each once, in the tree's order: the criterion's depth off screen, asked for
+    /// after the picture's.
+    pub fn beyond(&self) -> Vec<QuadAddress> {
+        let drawn = self.drawn();
+        Self::once(self.leaves.iter().filter(|l| !l.seen))
+            .into_iter()
+            .filter(|a| !drawn.contains(a))
+            .collect()
+    }
+
+    fn once<'a>(leaves: impl Iterator<Item = &'a Leaf>) -> Vec<QuadAddress> {
+        let mut out: Vec<QuadAddress> = Vec::new();
+        for l in leaves {
+            if !out.contains(&l.from) {
+                out.push(l.from);
+            }
+        }
+        out
+    }
+
+    /// The finest level a leaf the view sees shows texels of.
+    pub fn finest(&self) -> Option<i32> {
+        self.leaves
+            .iter()
+            .filter(|l| l.seen)
+            .map(|l| l.from.level)
+            .max()
+    }
+
+    /// How many leaves stopped for each reason.
+    pub fn stops(&self) -> BTreeMap<Decision, usize> {
+        let mut out = BTreeMap::new();
+        for l in &self.leaves {
+            *out.entry(l.decision).or_insert(0) += 1;
+        }
+        out
+    }
+
+    /// The stops weighed by the subtree each forecloses, the most foreclosing first. A leaf at level `ℓ` stopped above
+    /// `deepest` forecloses the `Σ_{k=1}^{deepest−ℓ} 4^k` quads below it; one at the cap forecloses none. Pending and
+    /// split leaves are not stops, and off-screen leaves are not counted.
+    pub fn breakdown(&self, deepest: i32) -> Vec<Stop> {
+        let mut by: BTreeMap<Decision, Stop> = BTreeMap::new();
+        let mut area = 0.0;
+        // Only what the view sees: the readout sits over the picture.
+        for l in self
+            .leaves
+            .iter()
+            .filter(|l| l.seen && l.decision.is_stop())
+        {
+            let below = deepest.saturating_sub(l.cell.level).max(0);
+            // Σ_{k=1}^{below} 4^k = (4^{below+1} − 4) / 3.
+            let foreclosed = (pow2(2 * (below + 1)) - 4.0) / 3.0;
+            let cell = pow2(-2 * l.cell.level);
+            area += cell;
+            let s = by.entry(l.decision).or_insert(Stop {
+                decision: l.decision,
+                leaves: 0,
+                foreclosed: 0.0,
+                area: 0.0,
+            });
+            s.leaves += 1;
+            s.foreclosed += foreclosed;
+            s.area += cell;
+        }
+        let mut out: Vec<Stop> = by
+            .into_values()
+            .map(|s| Stop {
+                area: if area > 0.0 { s.area / area } else { 0.0 },
+                ..s
+            })
+            .collect();
+        out.sort_by(|a, b| b.foreclosed.total_cmp(&a.foreclosed));
+        out
+    }
+
+    /// Whether the picture is converged: no leaf the view sees pending. Off screen the criterion's depth is asked for
+    /// as the picture's budget allows, and never holds the picture unconverged.
+    pub fn converged(&self) -> bool {
+        self.leaves
+            .iter()
+            .all(|l| !l.seen || l.decision != Decision::Pending)
+    }
+}
+
+/// The quadrant (0..4, bottom row first) of the block `(bx, by)` of `b` a side, `None` where one block is the quad.
+fn quadrant_of(bx: usize, by: usize, b: usize) -> Option<usize> {
+    (b >= 2).then(|| (by / (b / 2)) * 2 + bx / (b / 2))
+}
+
+/// The tree over `roots` (cells the view's cover holds) of quads of `N = n` texels, each decided from `held`.
+pub fn tree<'a>(
+    roots: &[QuadAddress],
+    n: usize,
+    held: &dyn Fn(QuadAddress) -> Held<'a>,
+    camera: &Camera,
+    policy: &Policy,
+) -> Tree {
+    let mut t = Tree::default();
+    for &root in roots {
+        if camera.sees(root) {
+            descend(&mut t, root, 0.0, n, held, camera, policy);
+        }
+    }
+    t
+}
+
+/// The gain of the split that made the quad at `address`, resolved as `r`: from its grandparent where that is resolved
+/// (two levels, whose cells split cleanly at the parent's midlines), else from its parent.
+fn gain_of<'a>(
+    r: &QuadResolve,
+    address: QuadAddress,
+    held: &dyn Fn(QuadAddress) -> Held<'a>,
+) -> Option<Gain> {
+    // No resolved ancestor, no exponent, so no Floor: the bootstrap levels split blind.
+    [2, 1].into_iter().find_map(|k| {
+        let from = address.parent_at(address.level - k)?;
+        match held(from) {
+            Held::Resolved(c) => Gain::of(r, address, c, from),
+            _ => None,
+        }
+    })
+}
+
+fn descend<'a>(
+    t: &mut Tree,
+    address: QuadAddress,
+    complexity: f64,
+    n: usize,
+    held: &dyn Fn(QuadAddress) -> Held<'a>,
+    camera: &Camera,
+    policy: &Policy,
+) {
+    let seen = camera.sees(address);
+    let whole = |t: &mut Tree, decision: Decision, complexity: f64| {
+        t.nodes.push(Node { address, decision });
+        t.leaves.push(Leaf {
+            cell: address,
+            from: address,
+            decision,
+            complexity,
+            seen,
+        });
+    };
+    let children = address.children();
+    let child_seen = |k: usize| children.is_some_and(|c| camera.sees(c[k]));
+    // Each quadrant's decision, `None` where nothing decides it (off screen with nothing to read), and its share of
+    // unresolved footprints.
+    let level = address.level;
+    let quadrants: [(Option<Decision>, f64); 4] = match held(address) {
+        Held::Not => return whole(t, Decision::Pending, complexity),
+        Held::Waiting if policy.floor == Floor::Veto => {
+            return whole(t, Decision::Pending, complexity)
+        }
+        // The camera splits a quad in view above the floor before its copies land; elsewhere the criterion decides,
+        // so it waits for them.
+        Held::Waiting => std::array::from_fn(|k| {
+            let d = if above_floor(level, n, camera, child_seen(k)) {
+                by_camera(level, n, camera, policy, true)
+            } else {
+                Some(Decision::Pending)
+            };
+            (d, complexity)
+        }),
+        Held::Unresolvable => std::array::from_fn(|k| {
+            (
+                by_camera(level, n, camera, policy, child_seen(k)),
+                complexity,
+            )
+        }),
+        Held::Resolved(r) => {
+            let gain = gain_of(r, address, held);
+            let counts = block_counts(r, policy.grain);
+            let b = n / effective_grain(policy.grain, n);
+            let mut q = [(Some(Decision::Pending), 0.0); 4];
+            let mut unresolved = [0u32; 4];
+            let mut footprints = [0u32; 4];
+            for (k, c) in counts.iter().enumerate() {
+                let at: Vec<usize> = match quadrant_of(k % b, k / b, b) {
+                    Some(at) => vec![at],
+                    None => vec![0, 1, 2, 3],
+                };
+                for at in at {
+                    let read = Read {
+                        seen: child_seen(at),
+                        gain,
+                    };
+                    let d = decide_in(c, level, n, camera, policy, &read);
+                    if q[at].0.is_none_or(|old| d.rank() > old.rank()) {
+                        q[at].0 = Some(d);
+                    }
+                    unresolved[at] += c.unresolved;
+                    footprints[at] += c.footprints;
+                }
+            }
+            for k in 0..4 {
+                q[k].1 = f64::from(unresolved[k]) / f64::from(footprints[k].max(1));
+            }
+            q
+        }
+    };
+    // A quad whose split the picture's budget does not hold is one leaf, its quadrants drawn from it whole: don't
+    // leave four quadrant leaves of one quad, the overlay would show a split that did not happen.
+    let over_budget = policy
+        .budget_level
+        .is_some_and(|deepest| level + 1 > deepest);
+    let quadrants = quadrants.map(|(d, share)| match d {
+        Some(Decision::Split) if over_budget => (Some(Decision::BudgetExhausted), share),
+        d => (d, share),
+    });
+    if quadrants.iter().all(|q| q.0 != Some(Decision::Split)) {
+        let stop = quadrants
+            .iter()
+            .filter_map(|q| q.0)
+            .max_by_key(|d| d.rank())
+            .unwrap_or(Decision::Keep);
+        return whole(t, stop, complexity);
+    }
+    t.nodes.push(Node {
+        address,
+        decision: Decision::Split,
+    });
+    let Some(children) = children else {
+        return;
+    };
+    for (k, child) in children.into_iter().enumerate() {
+        match quadrants[k] {
+            (Some(Decision::Split), share) => descend(t, child, share, n, held, camera, policy),
+            (Some(d), share) => t.leaves.push(Leaf {
+                cell: child,
+                from: address,
+                decision: d,
+                complexity: share,
+                seen: camera.sees(child),
+            }),
+            (None, _) => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -179,7 +179,7 @@ fn named(n: &Node, name: &str) -> bool {
 }
 
 /// Node `n`'s param `name` as the shader reads it: its own value, else its source's declared default.
-fn param(g: &StainGraph, n: &Node, name: &str) -> Option<Vec<f64>> {
+pub(crate) fn param(g: &StainGraph, n: &Node, name: &str) -> Option<Vec<f64>> {
     n.params.get(name).cloned().or_else(|| {
         g.uniforms(n.id)
             .ok()?
@@ -190,7 +190,7 @@ fn param(g: &StainGraph, n: &Node, name: &str) -> Option<Vec<f64>> {
 }
 
 /// Node `n`'s scalar param `name`, or `or`.
-fn one(g: &StainGraph, n: &Node, name: &str, or: f64) -> f64 {
+pub(crate) fn one(g: &StainGraph, n: &Node, name: &str, or: f64) -> f64 {
     param(g, n, name)
         .and_then(|v| v.first().copied())
         .unwrap_or(or)
@@ -234,9 +234,9 @@ fn colour_key(frame: &Frame, n: &Node) -> Option<Pending> {
 }
 
 /// Chart position's colour node's keys, each colour through the node's CPU twin (`render::chart_position`), never a
-/// copy: the base, a bar along a 1D Gradient's axis or a line naming the base (the Torus with its period, the slot's
-/// `torus_period`), then the results drawn in their own colours. The 2D Gradient's square and the sphere's ring are the
-/// state map legend's, which takes the slot's `Slot::colour` and `torus_period` from here.
+/// copy: the slot drawn over the target chart (state map SM9), the block the hovered system is marked on; the base, a
+/// bar along a 1D Gradient's axis or a line naming the base (the Torus with its period, the slot's `torus_period`);
+/// then the results drawn in their own colours.
 fn chart_position_keys(frame: &Frame, n: &Node) -> Vec<Pending> {
     use chart_position::slot::{self, Base, Gradient, Point, Quotient as Q};
     use chart_position::{Quotient, Resolved, Status, Target};
@@ -283,6 +283,33 @@ fn chart_position_keys(frame: &Frame, n: &Node) -> Vec<Pending> {
         Resolved::Chart(_) => Q::Plane,
         Resolved::None => return vec![results],
     };
+    // The slot over the target chart, in the frame and window the node draws in, so the block and the figure are the
+    // one map and the ring sits on its pixel's own colour.
+    let view = chart_position::effective(
+        if read("frame", 0.0) == chart_position::Frame::View as u32 {
+            chart_position::Frame::View
+        } else {
+            chart_position::Frame::Chart
+        },
+        read("target", f64::from(chart_position::TARGET_VIEW)),
+    ) == chart_position::Frame::View;
+    let window = node_window(g, n);
+    let shape = chart_position::legend::Shape::of(match q {
+        Q::Sphere => Quotient::Sphere,
+        Q::Simplex => Quotient::Simplex,
+        _ => Quotient::Plane,
+    });
+    let chart = Pending::from(LegendKey::Chart {
+        title: format!("{title} · on the target chart"),
+        picture: chart_position::legend::picture(
+            shape,
+            &params,
+            &window,
+            view,
+            chart_position::legend::WIDTH,
+        ),
+        mark: None,
+    });
     let at = |p: Point| params.slot(q).colour(&p).ok().map(|c| srgb8(c.linear()));
     let samples = frame.bar_samples.max(2);
     let t = |k: usize| k as f64 / (samples - 1) as f64;
@@ -426,10 +453,22 @@ fn chart_position_keys(frame: &Frame, n: &Node) -> Vec<Pending> {
             })
         }
     };
-    base.map(Pending::from)
-        .into_iter()
+    std::iter::once(chart)
+        .chain(base.map(Pending::from))
         .chain([results])
         .collect()
+}
+
+/// The View frame's window the host wrote on Chart position's colour node `n` (centre, then signed half-widths), or
+/// the chart's own square where none is written.
+pub fn node_window(g: &StainGraph, n: &Node) -> chart_position::Window {
+    match param(g, n, "window").as_deref() {
+        Some(&[cx, cy, hx, hy]) => chart_position::Window {
+            centre: [cx as f32, cy as f32],
+            half: [hx as f32, hy as f32],
+        },
+        _ => chart_position::Settings::default().window,
+    }
 }
 
 /// The outcome palette's key: the nine classes in the set the node shows, each its swatch as the node holds it,

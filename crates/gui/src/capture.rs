@@ -100,9 +100,24 @@ pub enum Step {
     Tier(engine::field::ensemble::Tier),
     /// Turn the unresolved overlay on, the other overlays as they are: its outlines and its readout.
     Unresolved,
+    /// Ask for the State map stain: the legend's Chart position block (state map SM9).
+    StateMap,
+    /// Turn the quad debug overlay off (`--quad` turns it on), the other overlays as they are: a shot at a small quad
+    /// with no quad lines, labels or status line.
+    QuadOverlayOff,
     /// Pin the IC under [`HOVER_AT`] and open the Inspector on it, pane 1 as the case sets it.
     Inspector(InspectorCase),
+    /// Open Export & share and press Save PNG…, the file [`EXPORT_FILE`] in the temporary directory.
+    Export,
+    /// Enter present mode, as Export & share's Present does.
+    Present,
+    /// The Run window's finer levels at rest off: the field at the screen's level. Applied before the first settle,
+    /// as [`Step::Tier`] is.
+    RefineOff,
 }
+
+/// The file the `export` step's Save PNG… writes, in the temporary directory, its extension the control's.
+pub const EXPORT_FILE: &str = "principia-capture-export";
 
 /// The Inspector's pane 1 cases (05_inspectors).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -391,7 +406,9 @@ pub const LOCK_AT: (f32, f32) = (0.35, 0.6);
 
 /// The steps by name: the closed list (RQ-253), with the keyboard's keys (TASK-M6-25), the Manifold view's
 /// (TASK-M6-26), the hover, Alt+1 and Space (TASK-M6-27), and R-451 B8's compass cases (TASK-M6-33).
-pub const STEPS: [(&str, Step); 62] = [
+pub const STEPS: [(&str, Step); 67] = [
+    ("state_map", Step::StateMap),
+    ("quad_overlay_off", Step::QuadOverlayOff),
     ("f3", Step::F3),
     ("raise_warning", Step::RaiseWarning),
     ("raise_error", Step::RaiseError),
@@ -438,6 +455,9 @@ pub const STEPS: [(&str, Step); 62] = [
     ("tier_low", Step::Tier(engine::field::ensemble::Tier::Low)),
     ("tier_high", Step::Tier(engine::field::ensemble::Tier::High)),
     ("unresolved", Step::Unresolved),
+    ("export", Step::Export),
+    ("present", Step::Present),
+    ("refine_off", Step::RefineOff),
     ("run_on_gpu", Step::Run(RunCase::OnGpu)),
     ("run_low_addons", Step::Run(RunCase::LowAddons)),
     ("listen", Step::Listen),
@@ -842,10 +862,67 @@ fn play<S: crate::side::EngineSide>(
             .quality
             .select(crate::windows::quality::Mode::Tier(*tier)),
         Step::Inspector(case) => inspector_case(app, headless, [0.4, 0.6], *case),
-        Step::Unresolved => {
-            let overlays = engine::contract::render_state::Overlays {
-                unresolved: true,
-                ..app.snapshot().render.overlays.clone()
+        Step::StateMap => {
+            let g = engine::contract::stain::preset::library()
+                .map_err(|e| format!("capture: the presets: {e}"))?
+                .into_iter()
+                .find(|p| p.id == "state_map")
+                .ok_or("capture: no State map preset")?
+                .graph;
+            app.set_field(engine::contract::set_field::SetField {
+                edit: engine::contract::set_field::Edit::Render(
+                    engine::contract::set_field::RenderField::StainGraph(g),
+                ),
+                no_history: false,
+            });
+            // A graph set by an edit is drawn only once it is compiled, which the app asks for only from the stain's
+            // own controls; it compiles off the frame, so the frames run until it is drawn. Without either, the board
+            // shows the stain it started with.
+            app.side().recompile();
+            let until = std::time::Instant::now() + std::time::Duration::from_secs(300);
+            loop {
+                let _ = headless.frame(app, Vec::new());
+                if !app.side().compiling() || std::time::Instant::now() >= until {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+        }
+        Step::Export => {
+            let ctx = headless.ctx.clone();
+            app.open_window(&ctx, engine::contract::view_ui::Window::Export, None);
+            let sidecar = crate::share::Sidecar::of(
+                &app.snapshot().sim,
+                &app.snapshot().render,
+                app.view.f3_fill,
+            );
+            let export = &mut app.windows.export;
+            export.path = std::env::temp_dir().join(EXPORT_FILE).display().to_string();
+            if let Some(act) =
+                crate::windows::export::activate(crate::windows::export::SAVE_PNG, export, &sidecar)
+            {
+                let _ = app.act_export(act);
+            }
+        }
+        Step::Present => app.present = true,
+        Step::RefineOff => app.windows.run.refine = false,
+        Step::Unresolved | Step::QuadOverlayOff => {
+            let now = app.snapshot().render.overlays.clone();
+            let overlays = if *step == Step::Unresolved {
+                engine::contract::render_state::Overlays {
+                    unresolved: true,
+                    ..now
+                }
+            } else {
+                engine::contract::render_state::Overlays {
+                    quad_lines: false,
+                    texel_grid: false,
+                    quad_labels: false,
+                    queue_ranks: false,
+                    cancelled_quads: false,
+                    cache_state: false,
+                    ..now
+                }
             };
             app.set_field(engine::contract::set_field::SetField {
                 edit: engine::contract::set_field::Edit::Render(
@@ -894,7 +971,7 @@ pub fn shoot_real(
 ) -> Result<Shot, String> {
     side.hold_clock();
     let mut app = crate::app::App::new(side, FORMAT).with_shaders(shaders);
-    app.windows.run.quad_n = quad_n;
+    app.windows.run.quality.set_n(quad_n);
     if let Some(check) = check {
         app = app.with_device_check(check);
     }
@@ -927,11 +1004,14 @@ pub fn shoot_real(
     // A tier is a setting the shot is taken under, not a step taken on a finished field: picked before the first
     // settle, so the field is computed once, at that tier's `E`.
     for step in steps {
-        if let Step::Tier(tier) = step {
-            app.windows
+        match step {
+            Step::Tier(tier) => app
+                .windows
                 .run
                 .quality
-                .select(crate::windows::quality::Mode::Tier(*tier));
+                .select(crate::windows::quality::Mode::Tier(*tier)),
+            Step::RefineOff => app.windows.run.refine = false,
+            _ => {}
         }
     }
     for _ in 0..2 {
@@ -1333,6 +1413,10 @@ pub struct Args {
     /// The horizon `T` the real engine's field is marched to (`--horizon <T>`), as written: each sample's state is its
     /// state at `T` or at its end; none keeps the capture's own.
     pub horizon: Option<String>,
+    /// The chart preset the real engine's screenshot is taken on (`--plane <id>`), put on as the chart switcher puts it.
+    pub plane: Option<engine::chart_presets::ChartPreset>,
+    /// The masses of a third-body chart's screenshot (`--masses a:b:c`), a ratio of positive whole numbers.
+    pub masses: Option<[u32; 3]>,
     /// Stain params to set before the shot (`--set name=value,…`, a vector's components joined by `:`): each on every
     /// node of the stain that declares it. Each value as written, checked to be numbers.
     pub set: Vec<(String, String)>,
@@ -1369,7 +1453,8 @@ impl Args {
             (None, None, None, None, None, None, None);
         let (mut lines, mut axes, mut preset, mut symmetry) = (None, None, None, None);
         let (mut chart, mut links) = (None, None);
-        let (mut stain, mut horizon, mut set) = (None, None, None);
+        let (mut stain, mut horizon, mut plane, mut masses, mut set) =
+            (None, None, None, None, None);
         let mut it = args.iter();
         while let Some(flag) = it.next() {
             let slot = match flag.as_str() {
@@ -1388,6 +1473,8 @@ impl Args {
                 "--links" => &mut links,
                 "--stain" => &mut stain,
                 "--horizon" => &mut horizon,
+                "--plane" => &mut plane,
+                "--masses" => &mut masses,
                 "--set" => &mut set,
                 other => return Err(format!("capture: unknown argument `{other}`")),
             };
@@ -1431,6 +1518,28 @@ impl Args {
                     return Err(format!("capture: --symmetry is on or off, not `{other}`"))
                 }
             },
+            plane: plane
+                .map(|id| {
+                    engine::chart_presets::ChartPreset::ALL
+                        .into_iter()
+                        .find(|p| p.id() == id)
+                        .ok_or(format!(
+                            "capture: --plane is one of {:?}",
+                            engine::chart_presets::ChartPreset::ALL.map(|p| p.id())
+                        ))
+                })
+                .transpose()?,
+            masses: masses
+                .map(|m| {
+                    let parts: Result<Vec<u32>, _> = m.split(':').map(str::parse).collect();
+                    match parts.as_deref() {
+                        Ok(&[a, b, c]) if a > 0 && b > 0 && c > 0 => Ok([a, b, c]),
+                        _ => Err(format!(
+                            "capture: --masses is three positive whole numbers a:b:c, not `{m}`"
+                        )),
+                    }
+                })
+                .transpose()?,
             preset: preset
                 .map(|id| {
                     engine::outcome_presets::Preset::ALL

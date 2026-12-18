@@ -15,8 +15,8 @@
 
 use eframe::egui::{self, pos2, vec2, Color32, Mesh, Rect, RichText, Shape, Ui, UiBuilder};
 use engine::contract::legend::{
-    debug_invalid, linear_to_srgb, nan_inf_square, not_yet_dot_at, Legend, LegendEntry, LegendKey,
-    SwatchStyle, NAN_INF_SRGB8, NOT_YET_DOT_SRGB8, NOT_YET_SRGB8,
+    debug_invalid, linear_to_srgb, nan_inf_square, not_yet_dot_at, ChartMark, ChartPicture, Legend,
+    LegendEntry, LegendKey, SwatchStyle, NAN_INF_SRGB8, NOT_YET_DOT_SRGB8, NOT_YET_SRGB8,
 };
 
 use crate::keyboard::scopes::{Scope, ScopeId, ScopeTree};
@@ -46,6 +46,22 @@ pub const KEY_GAP: f32 = 4.0;
 /// swatches, in points: wider than four label heights, so a swatch's neighbourhood holds no other column's text (a
 /// look choice, R-390; applied per R-369).
 pub const GUTTER: f32 = 20.0;
+
+/// The Chart position block's height, in points: the band's default height holds it, the base's line and the
+/// results key without a scroll (a look choice).
+pub const BLOCK_H: f32 = 72.0;
+/// The ring's radius, its stroke and the outline under it, in points (state map SM9; render_gui_spec §G6).
+pub const RING_R: f32 = 6.0;
+pub const RING_STROKE: f32 = 1.6;
+pub const RING_OUTLINE: f32 = 3.0;
+/// How far inside the block's edge a ring past it is pinned, in points.
+pub const RING_PIN: f32 = 5.0;
+/// The ring inside the chart, past it, and the outline that keeps it legible on light bases, 8-bit sRGB.
+pub const RING_INSIDE: [u8; 3] = [255, 255, 255];
+pub const RING_PAST: [u8; 3] = [0xa8, 0xa8, 0xa8];
+pub const RING_OUTLINE_SRGB8: [u8; 3] = [0x0b, 0x0b, 0x0e];
+/// What the readout under the block says while no pixel is hovered.
+pub const HOVER_TO_MARK: &str = "hover a pixel to mark where its system is now";
 
 /// Joins the Legend to `tree`: one big scope, read-only, nothing inside (§G3).
 pub fn register(tree: &mut ScopeTree) {
@@ -198,6 +214,7 @@ pub fn key_height(key: &LegendKey) -> f32 {
         }
         LegendKey::Ramp { .. } => ROW_H * 2.0 + BAR_H,
         LegendKey::Number { .. } => ROW_H * 2.0,
+        LegendKey::Chart { .. } => ROW_H * 2.0 + BLOCK_H,
     }
 }
 
@@ -309,6 +326,111 @@ fn draw_key(ui: &mut Ui, area: Rect, key: &LegendKey) {
             (lo_note, hi_note),
             samples,
         ),
+        LegendKey::Chart {
+            title,
+            picture,
+            mark,
+        } => {
+            key_title(&mut ui, area, title);
+            let block = block_rect(area, picture);
+            ui.painter().add(Shape::mesh(picture_mesh(block, picture)));
+            ui.painter().rect_stroke(
+                block,
+                0.0,
+                ui.visuals().widgets.noninteractive.bg_stroke,
+                egui::StrokeKind::Outside,
+            );
+            if let Some(ring) = ring(block, mark.as_ref()) {
+                let painter = ui.painter();
+                painter.circle_stroke(
+                    ring.centre,
+                    RING_R,
+                    egui::Stroke::new(RING_OUTLINE, colour(RING_OUTLINE_SRGB8)),
+                );
+                painter.circle_stroke(
+                    ring.centre,
+                    RING_R,
+                    egui::Stroke::new(RING_STROKE, colour(ring.colour)),
+                );
+            }
+            put(
+                &mut ui,
+                Rect::from_min_size(pos2(area.min.x, block.max.y), vec2(area.width(), ROW_H)),
+                egui::Label::new(RichText::new(readout(mark.as_ref())).monospace().small()),
+                egui::Align::Min,
+            );
+        }
+    }
+}
+
+/// The rect the Chart position block is drawn in inside its key's `area`: [`BLOCK_H`] tall under the key's title, in
+/// the chart's own aspect ratio, narrowed to the area's width with its height kept to the ratio.
+pub fn block_rect(area: Rect, picture: &ChartPicture) -> Rect {
+    let [w, h] = picture.size.map(|n| n.max(1) as f32);
+    let (mut bw, mut bh) = (BLOCK_H * w / h, BLOCK_H);
+    if bw > area.width() {
+        bh *= area.width() / bw;
+        bw = area.width();
+    }
+    Rect::from_min_size(area.min + vec2(0.0, ROW_H), vec2(bw, bh))
+}
+
+/// The picture's texels over `block`, nearest, one rect each.
+pub fn picture_mesh(block: Rect, picture: &ChartPicture) -> Mesh {
+    let [w, h] = picture.size;
+    let mut mesh = Mesh::default();
+    let (dx, dy) = (block.width() / w as f32, block.height() / h as f32);
+    for j in 0..h {
+        for i in 0..w {
+            let min = block.min + vec2(dx * i as f32, dy * j as f32);
+            mesh.add_colored_rect(
+                Rect::from_min_size(min, vec2(dx, dy)),
+                colour(picture.at(i, j)),
+            );
+        }
+    }
+    mesh
+}
+
+/// A ring as drawn: its centre in points and its colour.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Ring {
+    pub centre: egui::Pos2,
+    pub colour: [u8; 3],
+}
+
+/// The ring of `mark` on `block`: white at the system inside, grey and pinned [`RING_PIN`] inside the edge past it;
+/// none where nothing is marked.
+pub fn ring(block: Rect, mark: Option<&ChartMark>) -> Option<Ring> {
+    let ChartMark::At { at, inside, .. } = mark? else {
+        return None;
+    };
+    let p = block.min + vec2(at[0] as f32 * block.width(), at[1] as f32 * block.height());
+    if *inside {
+        // Don't pin an inside mark too: a system near the edge would be drawn over a colour that isn't its own.
+        return Some(Ring {
+            centre: p,
+            colour: RING_INSIDE,
+        });
+    }
+    let pin = |x: f32, lo: f32, hi: f32| x.clamp(lo + RING_PIN, (hi - RING_PIN).max(lo + RING_PIN));
+    Some(Ring {
+        centre: pos2(
+            pin(p.x, block.min.x, block.max.x),
+            pin(p.y, block.min.y, block.max.y),
+        ),
+        colour: RING_PAST,
+    })
+}
+
+/// What the readout under the block says of `mark`.
+// The plan is unclear here; chose a row under the block over the hover label because the label is the figure's and
+// carries no stain.
+pub fn readout(mark: Option<&ChartMark>) -> &str {
+    match mark {
+        None => HOVER_TO_MARK,
+        Some(ChartMark::At { readout, .. }) => readout,
+        Some(ChartMark::Unmarked(why)) => why,
     }
 }
 

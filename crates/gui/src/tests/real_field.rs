@@ -519,6 +519,7 @@ mod quad_screen {
             state,
             quad_state,
             stale_from,
+            leaf: None,
         };
         let overlay = |n, state, quad_state| QuadOverlay {
             quads: vec![quad(state, quad_state, None)],
@@ -526,6 +527,7 @@ mod quad_screen {
             n,
             cache: Default::default(),
             device: engine::quadtree::device::Device::Cpu,
+            stops: Vec::new(),
             resolves: Default::default(),
             tau: Default::default(),
         };
@@ -647,6 +649,7 @@ mod quad_lines {
             state,
             quad_state,
             stale_from,
+            leaf: None,
         };
         QuadOverlay {
             quads: vec![
@@ -667,6 +670,7 @@ mod quad_lines {
             n: 8,
             cache: Default::default(),
             device: engine::quadtree::device::Device::Cpu,
+            stops: Vec::new(),
             resolves: Default::default(),
             tau: Default::default(),
         }

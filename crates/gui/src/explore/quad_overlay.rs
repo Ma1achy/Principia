@@ -3,8 +3,9 @@
 //! the view mapping the canvas places the picture with ([`crate::real::quadtree`]), so the lines are on the texels' edges
 //! whatever the pan and zoom:
 //!
-//! - **quad lines** ([`bounds`]): each quad's border, coloured by where the quad is. A quad whose job runs is the
-//!   Computing colour, so "in flight" is this toggle's, not one of its own;
+//! - **quad lines** ([`bounds`]): each leaf of the adaptive tree's border, coloured by where its quad is and labelled with
+//!   its depth below the view's cover and its decision ([`engine::quadtree::adaptive::Decision`]). A quad whose job
+//!   runs is the Computing colour, so "in flight" is this toggle's, not one of its own;
 //! - **texel grid** ([`texel_grid`]): the lines between texels, where a texel is at least [`MIN_GRID_PIXELS`] wide;
 //! - **quad labels** ([`labels`]): each quad's level and address;
 //! - **queue ranks** ([`ranks`]): a mark at the centre of each quad still to compute, labelled with its rank;
@@ -18,7 +19,8 @@
 //!
 //! Each is its own lines, so a toggle off leaves none of them. They are styled, dashed, inked and labelled like every
 //! other line and the engine places the labels clear of one another. Only the summary is text ([`paint_summary`]): it is
-//! a readout, not a line, and shows with quad lines.
+//! a readout, not a line, and shows with quad lines, with the tree's stops weighed by what each forecloses
+//! ([`stops_line`]) under it.
 //!
 //! The stain graph's `s_state`, `s_depth`, `s_cache_age`, `s_priority` and `s_ancestor_gap` views stay stain data views
 //! (the shaders `frag/debug/s_*.wgsl`): each fills a quad's pixels with a colour from the quad's metadata, which a line
@@ -131,6 +133,37 @@ pub fn summary(overlay: &QuadOverlay, texel: f32, pixels_per_point: f32) -> Stri
     )
 }
 
+/// The stop breakdown's line: each stop's share of the subtrees the stops foreclose, then its share of the stopped
+/// leaves, the most foreclosing first; `None` with no stop. A share of the leaves alone would read a decisive stop near
+/// the root as a rounding error.
+pub fn stops_line(stops: &[engine::quadtree::adaptive::Stop]) -> Option<String> {
+    let leaves: usize = stops.iter().map(|s| s.leaves).sum();
+    if leaves == 0 {
+        return None;
+    }
+    let foreclosed: f64 = stops.iter().map(|s| s.foreclosed).sum();
+    let parts: Vec<String> = stops
+        .iter()
+        .map(|s| {
+            let weight = if foreclosed > 0.0 {
+                100.0 * s.foreclosed / foreclosed
+            } else {
+                0.0
+            };
+            let share = 100.0 * s.leaves as f64 / leaves as f64;
+            format!(
+                "{} {weight:.0}% ({} leaves, {share:.0}%)",
+                s.decision.name(),
+                s.leaves
+            )
+        })
+        .collect();
+    Some(format!(
+        "stops by the subtree each forecloses: {}",
+        parts.join(" · ")
+    ))
+}
+
 /// What the lines are drawn against: the styles, and where the figure is in the window.
 pub struct Frame<'a> {
     /// The line engine's styles.
@@ -239,22 +272,30 @@ pub fn cache_label(quad: &OverlayQuad) -> String {
     label
 }
 
-/// Quad lines: each quad's border, coloured by its state (Computing is the quad in flight), unlabelled.
+/// A leaf of the adaptive tree as quad lines label it: its depth below the view's cover and why it stopped.
+pub fn leaf_label(quad: &OverlayQuad) -> Option<String> {
+    quad.leaf
+        .map(|l| format!("+{} {}", l.depth, l.decision.name()))
+}
+
+/// Quad lines: each leaf's border, coloured by its quad's state (Computing is the quad in flight), labelled once with
+/// its depth and decision ([`leaf_label`]); a cell that is no leaf of a tree unlabelled.
 pub fn bounds(frame: &Frame, overlay: &QuadOverlay) -> Vec<Request> {
     let mut out = Vec::new();
     for quad in &overlay.quads {
         let Some(rect) = frame.on_screen(quad.rect) else {
             continue;
         };
-        let Some(mut style) = frame.labelled(border(quad.state), 1.0) else {
+        let Some(mut style) = frame.labelled(border(quad.state), perimeter(rect)) else {
             return Vec::new();
         };
-        style.label.show = false;
+        let text = leaf_label(quad);
+        style.label.show = text.is_some();
         out.push(Request {
             line: loop_of(rect),
             style,
-            label: None,
-            text: None,
+            label: text.as_ref().map(|_| 0.0),
+            text,
         });
     }
     out
@@ -420,11 +461,12 @@ pub fn paint_summary(
         .map(|t| screen_rect(t.rect, window, placement))
         .find(|r| r.intersects(clip))
         .map_or(0.0, |r| r.width() / overlay.n as f32);
-    let galley = painter.layout_no_wrap(
-        summary(overlay, texel, ppp),
-        FontId::monospace(12.0),
-        Color32::WHITE,
-    );
+    let mut text = summary(overlay, texel, ppp);
+    if let Some(stops) = stops_line(&overlay.stops) {
+        text.push('\n');
+        text.push_str(&stops);
+    }
+    let galley = painter.layout_no_wrap(text, FontId::monospace(12.0), Color32::WHITE);
     let at = clip.min;
     painter.rect_filled(
         Rect::from_min_size(at, galley.size()).expand(2.0),

@@ -46,7 +46,7 @@ Open the app and see a real three-body field. The smallest piece, and nothing el
   square centred in the default figure rect, the free space left bare, and no button floats over the figure.
 
 **Vertical slice (a grid of quads).** The app shows the quads of the slice plane that cover the view: at the start the root quad alone, `N × N` texels with `N`
-chosen in the Run window's Quad section (16 to 256), each texel one simulation at its centre, drawn nearest-sampled into
+the quality table's (64 on every tier; the Run window's N field takes 16 to 256, a multiple of the decision grain), each texel one simulation at its centre, drawn nearest-sampled into
 the quad's rectangle of the figure. The quad is anchored on the sim key at the last edit that was not a pan or a zoom, so
 a pan or zoom moves the quad on the figure and recomputes nothing, while any other edit of the key (the horizon, a tilt,
 a chart choice) or Recompute anchors a new quad; a resize of the figure changes no texel. `engine::quadtree` holds the
@@ -81,8 +81,16 @@ width computes only the new column. The canvas draws one picture, `grid::assembl
 texels where it belongs on the one lattice `s/N` apart across seams, a blank texel for a quad not yet computed. Cancel
 halts the queue until the grid moves; a quad whose pass failed is not asked for again until the view's key changes. The
 overlay draws every quad's border (by state: computed, from cache, computing, queued, failed), its address and the cache
-use. The browser build's stepped march runs the same planner, a share of samples a frame. Not built: the refinement within a level (the
-quadtree's refine and coarsen by the planner), the stain-graph quad lines on the overlay pass. Next slice step: the stain
+use. The browser build's stepped march runs the same planner, a share of samples a frame. Below the cover the side grows the adaptive tree
+(`engine::quadtree::adaptive`): each resolved quad's `decide`, per 8 × 8 block of texels, keeps it, splits it or stops it.
+In view above the screen floor the camera splits (a trigger: every quad in view reaches one pixel a texel;
+`engine/examples/adaptive_measure.rs` measures it against the veto, the grain and the copies). At or below the floor, and
+off screen, the criterion decides depth: a resolved block keeps, the area exponent's stop floors a split that showed no
+gain (with neighbour agreement telling structure from noise, an empty box told from a full one, a negative exponent
+never floored), a repeated decode is Collapsed, and an unresolved block splits down to `MAX_REL_DEPTH` levels below
+the view, the picture's budget or the deepest level. Off-screen quads are asked for after the picture's, within the
+refinement's cap. The draw list shows the mixed-level leaves the view sees; the quad lines label each leaf with its depth
+and decision, and their readout weighs the stops by the subtree each forecloses. Not built: coarsening, the stain-graph quad lines on the overlay pass. Next slice step: the stain
 graph colouring the real quads (their records, not the outcome palette alone).
 
 ## C2 — The chart system
@@ -211,8 +219,8 @@ computed axes. Every chart is a registered map. Each piece lands with its contro
   and the scheduler's firewall (TASK-M8-66). Built: the copies' bitwise test on the latent chart, the scheduler's
   firewall test, the coarse fill drawn from a cell's own ancestors (a copy at levels 0 and 1 had none), and the grid
   drawn at a coarser level when the cache budget allows fewer cells than the view needs (resolution 256: 7 against
-  9); not built, for want of the Chart position stain (TASK-M7-47, TASK-M7-48): the legend block and its ring, the
-  Torus period line, the hovered readout's wrap mode and the `state_map_legend` board
+  9); the legend's Chart position block and its ring at the hovered system, the Torus period line and the
+  `state_map_legend` board
 - The initial-condition constructor's shape sphere: every point of both halves reachable, the drag across the
   equator flipping the triangle, and the mirror twin shown as a faint marker with its note (TASK-M8-67)
 - Past `[0,1]²` on the real engine: the axis extension types, the area statistics and the F3 fill (TASK-M8-87)
@@ -326,8 +334,10 @@ The non-visual validation runs alongside C2, never instead of it.
 - Inspector: Create & locate, degeneracy routing, and the honest CPU / GPU comparison (TASK-M8-17)
 - The Precision ring's state-in entry, `computeICState(state, simKey)`, beside `computeIC`, and the frame the
   constructor integrates (TASK-M8-83)
-- Saving an IC: the `principia.ic/1` record, copy, paste, Save IC… and Open IC…, the twin on reopening, marks in
-  `Lines`, and the trajectory CSV with its bodies labelled 1-based (TASK-M8-84)
+- Saving an IC: the `principia.ic/1` record, copy, paste, Save IC… and Open IC…, and the twin on reopening
+  (TASK-M8-84)
+- Marks in `Lines` and the trajectory CSV: a marked IC travelling with the view, and Export trajectory… with its
+  bodies labelled 1-based (TASK-M8-132)
 
 ## C4 — GPU
 
@@ -598,7 +608,7 @@ stain. Overlays are not in the stain: they are the app's one Overlays menu's (Ov
   legend's base, bar, Torus period and results keys; not built: the brightness occupants in the app (Displacement and
   Left its starting tile need the t = 0 point, which no stain input carries; their CPU twins are built), the cylinder
   in the shader (no app chart reaches it), and the per-outcome palette after its end
-- Chart position's Picture base, the fade off the slice and the ensemble's nominal copy (TASK-M7-49)
+- Chart position's Picture base, the fade off the slice and the ensemble's nominal copy, and the wrap mode named in the legend's readout (TASK-M7-49)
 - Replace-L's keep in gamut option: chroma scaled by min(1, L/0.75, (1 − L)/0.35), off by default (TASK-M7-50)
 - The one projection: each target chart's projection, the leaving rule on main's clamped encode and a curve axis's
   nearest point, one Rust source for Chart position and the trace (TASK-M7-52)

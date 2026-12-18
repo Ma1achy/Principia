@@ -418,7 +418,7 @@ fn mock_keyboard_mouse_opened_menu_follows_the_keys() {
     assert_eq!(focus(&app), ["top_bar", "overlays"]);
     // A second click on File closes it: the focus goes back to File.
     mouse(&mut h, &mut app, "File");
-    assert_eq!(focus(&app), ["top_bar", "file", "file_quit"]);
+    assert_eq!(focus(&app), ["top_bar", "file", "file_save_ic"]);
     mouse(&mut h, &mut app, "File");
     assert_eq!(focus(&app), ["top_bar", "file"]);
     assert_eq!(app.keyboard.open_menu(), None);
@@ -1599,6 +1599,8 @@ fn mock_keyboard_capture_steps() {
     assert_eq!(
         names,
         [
+            "state_map",
+            "quad_overlay_off",
             "f3",
             "raise_warning",
             "raise_error",
@@ -1639,6 +1641,9 @@ fn mock_keyboard_capture_steps() {
             "tier_low",
             "tier_high",
             "unresolved",
+            "export",
+            "present",
+            "refine_off",
             "run_on_gpu",
             "run_low_addons",
             "listen",

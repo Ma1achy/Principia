@@ -1,20 +1,19 @@
 //! The decoder badge (render_gui_spec §G2's Figure, §G7a): in the figure's header strip, the chrome above the plot and
-//! outside it, left-aligned. It names the chart by its axes and, while any block is off its default, each such block
-//! after a "·": "z_α × z_β · stick-breaking masses", "z_α × z_β · μ_max 4 masses". At the defaults, the chart alone.
+//! outside it, left-aligned. While any block is off its default it names each such block, "stick-breaking masses ·
+//! μ_max 4 masses"; at the defaults it is empty. Don't put the chart's "a × b" name back in it: the axes' titles name
+//! the axes beside them, and the corner name read as a stray label.
 
 use eframe::egui::{self, Align, Layout as EguiLayout, Rect, RichText, Ui, UiBuilder};
 use engine::contract::links::{badge_text, off_default};
 use engine::contract::sim_config::Links;
 
-/// The badge's text for the chart named `chart` under `links`.
-pub fn text(chart: &str, links: &Links) -> String {
-    let mut parts = vec![chart.to_owned()];
-    parts.extend(
-        off_default(links)
-            .into_iter()
-            .map(|b| badge_text(b, b.of(links))),
-    );
-    parts.join(" · ")
+/// The badge's text under `links`: each block off its default, after a "·"; empty at the defaults.
+pub fn text(links: &Links) -> String {
+    off_default(links)
+        .into_iter()
+        .map(|b| badge_text(b, b.of(links)))
+        .collect::<Vec<_>>()
+        .join(" · ")
 }
 
 /// The badge's tooltip: off the default, the blocks that are.
@@ -23,8 +22,12 @@ pub fn tooltip(links: &Links) -> Option<String> {
         .then(|| crate::explore::manifold_view::chart::links_tooltip(links))
 }
 
-/// Draws the badge `text` in the header strip `strip`, amber while the decoder is off its default, with `tooltip`.
+/// Draws the badge `text` in the header strip `strip`, amber while the decoder is off its default, with `tooltip`; an
+/// empty `text` draws nothing.
 pub fn show(ui: &mut Ui, strip: Rect, text: &str, off: bool, tooltip: Option<String>) {
+    if text.is_empty() {
+        return;
+    }
     let mut line = ui.new_child(
         UiBuilder::new()
             .max_rect(strip.shrink2(egui::vec2(6.0, 0.0)))

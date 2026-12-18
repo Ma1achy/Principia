@@ -3,7 +3,7 @@
 //! beside the figure, never over it (§G1). They are the computed axis's (`engine::computed_axes`): its name, and its
 //! value at `s = 0` and `s = 1` (`t = 0` and `t = 1`) through the figure's centre, so a pan updates them. A registered
 //! chart's axes are its own (`engine::computed_axes::chart`): its registry names, its quantities through its window.
-//! With the ticks on, the ticks carry the values and [`show_titles`] the names.
+//! With the ticks on, the ticks carry the values and [`paint_titles`] the names, centred beyond the tick labels.
 
 use std::f32::consts::FRAC_PI_2;
 
@@ -72,15 +72,6 @@ pub fn linear_window(sim: &SimConfig) -> Option<LinearWindow> {
         sim.chart.window.centre,
         sim.chart.window.half,
     ))
-}
-
-/// The chart's name by its axes, as the badge over the figure reads it: a registered chart's two registry names
-/// ("L_z × E"), else the latent plane's dominant axes.
-pub fn chart_name(sim: &SimConfig) -> String {
-    match ChartAxes::of(sim) {
-        Some(axes) => axes.name(),
-        None => crate::explore::manifold_view::View::read(sim).name(),
-    }
 }
 
 /// The names of `sim`'s horizontal and vertical axes: a registered chart's registry names, else the latent plane's
@@ -589,68 +580,70 @@ pub fn show(ui: &mut Ui, strip_x: Rect, strip_y: Rect, figure: Rect, axes: &[Axi
 /// The least gap kept between a name and the end values beside it, points.
 const NAME_MARGIN: f32 = 12.0;
 
-/// Where the axes' titles go while the ticks label the values: each name with its arrow at the high end of its strip,
-/// beside the figure and never over it, the horizontal one under the figure's right end, the vertical one turned to
-/// read upwards with its end at the figure's top, both [`TITLE_INSET`] in from the figure's corner. `size` measures a
-/// text unturned. The tick labels keep clear of the rects returned ([`crate::explore::lines::paint_axes`]).
-pub fn title_rects(
-    strip_x: Rect,
-    strip_y: Rect,
-    figure: Rect,
-    texts: &[String; 2],
-    size: &dyn Fn(&str) -> egui::Vec2,
-) -> [Rect; 2] {
-    let [h, v] = texts.each_ref().map(|t| size(t));
-    let right = figure.max.x - TITLE_INSET;
-    let horizontal = Rect::from_min_max(
-        egui::pos2(right - h.x, strip_x.center().y - 0.5 * h.y),
-        egui::pos2(right, strip_x.center().y + 0.5 * h.y),
-    );
-    let top = figure.min.y + TITLE_INSET;
-    let vertical = Rect::from_min_max(
-        egui::pos2(strip_y.center().x - 0.5 * v.y, top),
-        egui::pos2(strip_y.center().x + 0.5 * v.y, top + v.x),
-    );
-    [horizontal, vertical]
+/// Where the axes' titles go while the ticks label the values, beside the figure and never over it: the horizontal one
+/// centred on the figure's width, [`TITLE_GAP`] under the lowest of the bottom ruler's labels `ticks[0]` (or the
+/// figure's edge, with none); the vertical one turned to read upwards, centred on the figure's height, [`TITLE_GAP`]
+/// left of the leftmost of the left ruler's labels `ticks[1]`. `sizes` are the two texts' sizes unturned.
+pub fn title_rects(figure: Rect, ticks: &[Vec<Rect>; 2], sizes: [egui::Vec2; 2]) -> [Rect; 2] {
+    let [h, v] = sizes;
+    let below = ticks[0].iter().fold(figure.max.y, |y, r| y.max(r.max.y)) + TITLE_GAP;
+    let beside = ticks[1].iter().fold(figure.min.x, |x, r| x.min(r.min.x)) - TITLE_GAP;
+    [
+        Rect::from_center_size(
+            egui::pos2(figure.center().x, below + 0.5 * h.y),
+            egui::vec2(h.x, h.y),
+        ),
+        Rect::from_center_size(
+            egui::pos2(beside - 0.5 * v.y, figure.center().y),
+            egui::vec2(v.y, v.x),
+        ),
+    ]
 }
 
-/// The axes' titles while the ticks label the values: `names`, each with its arrow, where [`title_rects`] puts them.
-/// Returns their rects. Don't leave the names to the ends-only labels: with ticks on, the figure would name no axis.
-pub fn show_titles(
-    ui: &mut Ui,
-    strip_x: Rect,
-    strip_y: Rect,
-    figure: Rect,
-    names: &[String; 2],
-) -> [Rect; 2] {
-    let painter = ui.painter_at(strip_x.union(strip_y));
-    paint_titles(&painter, ui.style(), (strip_x, strip_y), figure, names)
+/// The axes' titles while the ticks label the values: each axis's name, and its unit in brackets where the chart has
+/// one ("θ (°)").
+/// The plan is unclear here; chose "name (unit)" because it is the plotting convention and leaves the name as the
+/// registry spells it.
+pub fn titles(sim: &SimConfig) -> [String; 2] {
+    let units = ChartAxes::of(sim).map_or([None, None], |axes| axes.units());
+    let names = axis_names(sim);
+    [0, 1].map(|k| match units[k] {
+        Some(unit) => format!("{} ({unit})", names[k]),
+        None => names[k].clone(),
+    })
 }
 
-/// [`show_titles`] with `painter`, in `style`'s small face: the figure's layer paints the part that lies over the
-/// canvas, which the panel's would leave under it.
+/// The face of the axes' titles: the UI's label face, the body text's, so a title reads as the axis's name and not
+/// as one more tick.
+pub fn title_font(style: &egui::Style) -> egui::FontId {
+    egui::TextStyle::Body.resolve(style)
+}
+
+/// Paints the axes' `titles` ([`titles`]) with `painter` where [`title_rects`] puts them beyond the tick labels
+/// `ticks` ([`crate::explore::lines::tick_rects`]), in [`title_font`] and the strong text colour (the plain one is
+/// dimmer than the tick labels, and the title would read as the lesser text). Each is cut to the figure's side ([`fit`]), the
+/// whole name the hover's. Returns their rects.
 pub fn paint_titles(
     painter: &egui::Painter,
     style: &egui::Style,
-    (strip_x, strip_y): (Rect, Rect),
     figure: Rect,
-    names: &[String; 2],
+    ticks: &[Vec<Rect>; 2],
+    titles: &[String; 2],
 ) -> [Rect; 2] {
-    let colour = style.visuals.text_color();
-    let font = egui::FontId::monospace(egui::TextStyle::Small.resolve(style).size);
+    let colour = style.visuals.strong_text_color();
+    let font = title_font(style);
     let size = |t: &str| {
         painter
             .layout_no_wrap(t.to_owned(), font.clone(), colour)
             .size()
     };
-    // At most half the figure's side each, so a long mixed name neither runs past its strip nor clears every tick label.
-    let room = [figure.width(), figure.height()].map(|side| 0.5 * side);
-    let texts = [0, 1].map(|k| fit(&format!("{} →", names[k]), room[k], &|t| size(t).x));
-    let rects = title_rects(strip_x, strip_y, figure, &texts, &size);
+    let room = [figure.width(), figure.height()];
+    let texts = [0, 1].map(|k| fit(&titles[k], room[k], &|t| size(t).x));
+    let rects = title_rects(figure, ticks, [0, 1].map(|k| size(&texts[k])));
     let [h, v] = texts;
     painter.text(
-        rects[0].right_center(),
-        Align2::RIGHT_CENTER,
+        rects[0].center(),
+        Align2::CENTER_CENTER,
         h,
         font.clone(),
         colour,
@@ -659,8 +652,8 @@ pub fn paint_titles(
         painter,
         (font, colour),
         v,
-        egui::pos2(rects[1].center().x, rects[1].min.y),
-        Align2::RIGHT_CENTER,
+        rects[1].center(),
+        Align2::CENTER_CENTER,
     );
     rects
 }
@@ -718,6 +711,15 @@ pub fn hover_strips((strip_x, strip_y): (Rect, Rect), canvas: Rect, left: f32) -
         egui::pos2(strip_y.max.x.min(canvas.min.x).max(left), strip_y.max.y),
     );
     (x, y)
+}
+
+/// The figure's axes' whole room: the strips under and left of `figure`, the vertical one reaching left to `left`
+/// ([`left_room`]), and the corner between them. The titles and the tick labels lie in it.
+pub fn axes_room(figure: Rect, left: f32) -> Rect {
+    Rect::from_min_max(
+        egui::pos2(left, figure.min.y),
+        egui::pos2(figure.max.x, figure.max.y + crate::layout::AXIS_X_H),
+    )
 }
 
 /// How far left the vertical ruler's labels may reach: its strip's left edge, or the layout's own vertical strip's
@@ -789,8 +791,8 @@ fn paint_vertical(
     }
 }
 
-/// How far in from the figure's corner a title ends, points.
-pub const TITLE_INSET: f32 = 4.0;
+/// The gap between an axis's title and its outermost tick label, points.
+pub const TITLE_GAP: f32 = 2.0;
 
 #[cfg(test)]
 mod free_fall_tests {
@@ -802,7 +804,7 @@ mod free_fall_tests {
     // Pass criteria, written before the run. On the free-fall plane the axes are `ξ` and `η` over the key's own window:
     // at the preset's window ±1.5 each reads from −1.5 to +1.5; at centre (0.25, −0.5) half (2, 1) the horizontal axis
     // reads −1.75 to 2.25 and the vertical −1.5 to 0.5; over the zoomed span [¼, ¼, ¾, ¾] of the first, −0.75 to 0.75.
-    // The badge reads "ξ × η", and the computed rulers' ends and ticks are the same numbers, ticks inside the window.
+    // The axes are named "ξ" and "η", and the computed rulers' ends and ticks are the same numbers, ticks inside the window.
     // Control: the latent chart's axes of the same sim (names z_α, z_β, ends ±1) are not them.
     fn check_axes(sim: &SimConfig, latent: bool) {
         let axes = |span| {
@@ -817,12 +819,12 @@ mod free_fall_tests {
         assert_eq!((x.low, x.high, y.low, y.high), (-1.5, 1.5, -1.5, 1.5));
         let [x, _] = axes([0.25, 0.25, 0.75, 0.75]);
         assert_eq!((x.low, x.high), (-0.75, 0.75));
-        let name = if latent {
-            crate::explore::manifold_view::View::read(sim).name()
+        let names = if latent {
+            axes_over(&sim.plane, [0.0, 0.0, 1.0, 1.0]).map(|a| a.name)
         } else {
-            chart_name(sim)
+            axis_names(sim)
         };
-        assert_eq!(name, "ξ × η");
+        assert_eq!(names, ["ξ".to_owned(), "η".to_owned()]);
         let figure = FigureAxes::compute(
             &if latent {
                 FigureChart::latent(&sim.plane)

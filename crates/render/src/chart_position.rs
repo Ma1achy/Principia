@@ -31,6 +31,7 @@
 //! to about `±0.76`) and `2u − 1` on the simplex; View, the view's own chart only: `s = tanh((u − c)/h)` with `h` the
 //! view's half-width signed so that up on the screen is `+s_y`.
 
+pub mod legend;
 pub mod slot;
 
 use crate::presets::section;

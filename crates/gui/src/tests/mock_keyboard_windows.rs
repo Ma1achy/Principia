@@ -46,6 +46,10 @@ fn settle(h: &mut Headless, app: &mut App<MockSide>) {
 
 fn fresh() -> (App<MockSide>, Headless) {
     let mut app = mock_app();
+    // The walk presses Save snapshot and Save PNG: their files go to a scratch directory, not the working one.
+    let scratch = crate::tests::scratch_path::unique(None, "principia-keys");
+    std::fs::create_dir_all(&scratch).expect("a scratch directory");
+    app.windows.export.path = scratch.join("view").display().to_string();
     let mut h = headless();
     let _ = h.frame(&mut app, Vec::new());
     (app, h)
@@ -645,11 +649,11 @@ mod menu_keys {
             !drawn(&closed, "Quit"),
             "File's entries shown before Enter on File"
         );
-        // Enter on File: into its entries, which are shown.
+        // Enter on File: onto its first entry, its entries shown.
         press(&mut h, &mut app, Key::Enter, NONE);
         check_path(
             &focus_labels(&app),
-            &["top bar", "File", "Quit"],
+            &["top bar", "File", "Save IC…"],
             "Enter on File",
         );
         let open = names(&mut h, &mut app);

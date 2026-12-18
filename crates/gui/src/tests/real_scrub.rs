@@ -143,6 +143,9 @@ fn scrub(adapt: impl FnOnce(RealSide) -> RealSide) -> Run {
         time: 0.0,
         motion: false,
         refine: false,
+        max_rel_depth: crate::windows::quality::tier_settings(crate::windows::quality::AUTO_TIER)
+            .max_rel_depth,
+        frame_budget_ms: None,
     });
     side.figure_view(FigureView {
         size: [48, 48],
@@ -373,7 +376,7 @@ fn panel_scrub(adapt: impl FnOnce(RealSide) -> RealSide) -> Vec<PanelFrame> {
     let side = RealSide::with_canvas(sim, render, canvas)
         .following(Threaded::with_workers(Arc::new(Cpu), 4));
     let mut app = App::new(adapt(side), FORMAT);
-    app.windows.run.quad_n = N;
+    app.windows.run.quality.set_n(N);
     app.windows.run.refine = false;
     app.windows.run.gpu = false;
     app.windows.run.stand_in = false;

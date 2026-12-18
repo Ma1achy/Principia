@@ -46,8 +46,8 @@ fn f3_toggle_mock_figure_identical_underneath() {
     let back = shoot(canvas, &[Step::F3, Step::F3]);
     assert_eq!(
         figure_px(),
-        [594, 73, 1596, 978],
-        "the figure's rect is 01_main.png's figure box, less its vertical axis strip (36 points), horizontal one (28) and its header strip (20 \
+        [621, 73, 1596, 951],
+        "the figure's rect is 01_main.png's figure box, less its vertical axis strip (54 points), horizontal one (46) and its header strip (20 \
          points), at 1.5 pixels a point"
     );
     let rect = super::f3_fills_window_mock::untouched_px();

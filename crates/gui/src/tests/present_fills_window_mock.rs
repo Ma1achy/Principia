@@ -15,9 +15,9 @@ use crate::side::MockSide;
 use crate::windows::export;
 
 /// The keys to Export & share's Present, focused, not yet pressed: Tab to the top bar, Enter into it, → six times to
-/// Export…, Enter to open the window, then Tab twice to its Present section. The screenshot case `mock_present` plays
-/// these and Enter.
-const TO_PRESENT: [(Key, Step); 11] = [
+/// Export…, Enter to open the window, then Tab three times, past File, Image and State, to its Present section. The
+/// screenshot case `mock_present` plays these and Enter.
+const TO_PRESENT: [(Key, Step); 12] = [
     (Key::Tab, Step::Tab),
     (Key::Enter, Step::Enter),
     (Key::ArrowRight, Step::ArrowRight),
@@ -27,6 +27,7 @@ const TO_PRESENT: [(Key, Step); 11] = [
     (Key::ArrowRight, Step::ArrowRight),
     (Key::ArrowRight, Step::ArrowRight),
     (Key::Enter, Step::Enter),
+    (Key::Tab, Step::Tab),
     (Key::Tab, Step::Tab),
     (Key::Tab, Step::Tab),
 ];

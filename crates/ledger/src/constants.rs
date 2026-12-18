@@ -693,6 +693,50 @@ pub const REFINE_TAU: ConstantBuilder = ConstantBuilder {
     provisional: None,
 };
 
+/// The area exponent's floor `alpha_lo` (refinement policy § 2): a split whose unresolved area, and whose spread, fell
+/// by less than `2^alpha_lo` a level showed no gain, and its quad stops as `Floor`. A noise margin on a dimension, not a
+/// dimension cut: don't raise it toward a dimension rung, which floors a fat fractal as it floors a sea.
+pub const REFINE_ALPHA_LO: ConstantBuilder = ConstantBuilder {
+    name: "refine_alpha_lo",
+    value: Some(Value::Exact(0.005)),
+    class: Some(Admissibility::AchievableMaximum),
+    citation: Some(Citation::Corpus {
+        file: "docs/design/principia_dd_refinement_policy.md",
+        section: "2. The stop rule — `alpha_area` is a DIMENSION, not a tuned constant",
+    }),
+    relative_basis: None,
+    provisional: None,
+};
+
+/// Neighbour agreement's bound, chord/2 on the unit shape sphere (about 11°): an unresolved footprint is structure
+/// where two of its eight neighbours share its event class and land within it (refinement policy § 2.1). A random
+/// neighbour lands in that cap a percent of the time, so two of eight agree by chance a few times in ten thousand.
+pub const REFINE_STRUCTURE_AGREE: ConstantBuilder = ConstantBuilder {
+    name: "refine_structure_agree",
+    value: Some(Value::Exact(0.1)),
+    class: Some(Admissibility::AchievableMaximum),
+    citation: Some(Citation::Corpus {
+        file: "docs/design/principia_dd_refinement_policy.md",
+        section: "2.1 Two structural details, each of which cost a measurement",
+    }),
+    relative_basis: None,
+    provisional: None,
+};
+
+/// The structured footprints below which a region's structure is chance and reads as none: prin-rs's guard for a
+/// 64-footprint quad, the size of one decision block here.
+pub const REFINE_STRUCTURE_MIN: ConstantBuilder = ConstantBuilder {
+    name: "refine_structure_min",
+    value: Some(Value::Exact(2.5)),
+    class: Some(Admissibility::AchievableMaximum),
+    citation: Some(Citation::Corpus {
+        file: "docs/design/principia_dd_refinement_policy.md",
+        section: "2.1 Two structural details, each of which cost a measurement",
+    }),
+    relative_basis: None,
+    provisional: None,
+};
+
 /// A settled number of the chart (dd_decoder §3), admissible as expressed in canonical units (`G = M = I = 1`;
 /// philosophy §4.2), with its citation. The link registry reads it by name (dd_generation_root §3.9).
 const fn chart(name: &'static str, value: f64, citation: Citation) -> ConstantBuilder {
@@ -2561,6 +2605,22 @@ pub const ROUTING_AGREEMENT: ConstantBuilder = ConstantBuilder {
     provisional: Some("M8"),
 };
 
+/// The IC record's residual bound: a reopened `principia.ic/1` record whose stored `z` lies within this Euclidean
+/// distance on ℝ⁸ of the `z` recomputed from its `as_built` is recovered with the residual shown, and one beyond it is
+/// corrupt (ic_save §3.2). Reopened on the build that saved it the residual is exactly 0; only another build's encode
+/// can move it, so the bound is the `inspector-roundtrip` gate's on `‖z − E(D(z))‖`, 1.2e-13, a whole decode and encode
+/// of rounding. Provisional until the M8 gate.
+pub const IC_RESIDUAL_BOUND: ConstantBuilder = ConstantBuilder {
+    name: "ic_residual_bound",
+    value: Some(Value::Exact(1.2e-13)),
+    class: Some(Admissibility::CanonicalUnits),
+    citation: Some(Citation::Calibration(
+        "ic_save 3.2: the bound on the IC record's z residual",
+    )),
+    relative_basis: None,
+    provisional: Some("M8"),
+};
+
 /// The register: the constants the payload ledger uses (TASK-M0-08), the word's per-substep crossing capacity
 /// (TASK-M3-15), the chart constants the link registry reads
 /// (TASK-M2-01; dd_generation_root §3.9), the invariant charts' warp defaults (TASK-M2-12), the Burrau `ν = 1/2`
@@ -2607,6 +2667,9 @@ pub const REGISTER: &[ConstantBuilder] = &[
     SEAM_JUMP,
     ALIGN_ITERATIONS,
     REFINE_TAU,
+    REFINE_ALPHA_LO,
+    REFINE_STRUCTURE_AGREE,
+    REFINE_STRUCTURE_MIN,
     MU_MAX,
     Q_MAX,
     ALPHA_MIN,
@@ -2770,4 +2833,5 @@ pub const REGISTER: &[ConstantBuilder] = &[
     HONESTY_FAITHFUL,
     HONESTY_PARTED,
     ROUTING_AGREEMENT,
+    IC_RESIDUAL_BOUND,
 ];

@@ -822,11 +822,16 @@
   - TASK-M3-19
 - id: TASK-M8-84
   milestone: C3
-  title: 'Saving an IC: the `principia.ic/1` record, copy, paste, Save IC… and Open IC…, the twin on reopening, marks in `Lines`, and the trajectory CSV with its bodies labelled 1-based'
+  title: 'Saving an IC: the `principia.ic/1` record, copy, paste, Save IC… and Open IC…, and the twin on reopening'
   depends_on:
   - TASK-M8-17
   - TASK-M8-83
   - TASK-M8-67
+- id: TASK-M8-132
+  milestone: C3
+  title: 'Marks in `Lines` and the trajectory CSV: a marked IC travelling with the view, and Export trajectory… with its bodies labelled 1-based'
+  depends_on:
+  - TASK-M8-84
   - TASK-M8-58
   - TASK-M8-53
 - id: TASK-M4-01
@@ -1756,6 +1761,7 @@
   depends_on:
   - TASK-M7-48
   - TASK-M7-44
+  - TASK-M8-66
 - id: TASK-M7-50
   milestone: C7
   title: 'Replace-L''s keep in gamut option: chroma scaled by min(1, L/0.75, (1 − L)/0.35), off by default'
@@ -2143,12 +2149,7 @@
   milestone: C8
   title: 'Export & share window: image with pxpack, state snapshot and share link, present mode (04_windows.png)'
   depends_on:
-  - TASK-M8-30
-  - TASK-M8-31
-  - TASK-M8-87
   - TASK-M7-32
-  - TASK-M8-46
-  - TASK-M6-48
   - TASK-M7-45
   - TASK-M3-39
 - id: TASK-M8-33

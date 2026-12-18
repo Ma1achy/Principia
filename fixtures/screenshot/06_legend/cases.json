@@ -4,6 +4,11 @@
       "name": "mock_legend",
       "surface": { "kind": "gui", "screen": "01_main", "steps": [] },
       "artboard": "docs/gui/design/06_legend.png"
+    },
+    {
+      "name": "state_map_legend",
+      "surface": { "kind": "gui", "screen": "01_main", "engine": "real", "steps": ["state_map", "hover"] },
+      "artboard": "docs/gui/reference/state_map/boards/png/Explore.png"
     }
   ]
 }

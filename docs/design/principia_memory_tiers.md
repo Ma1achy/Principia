@@ -98,8 +98,9 @@ OffscreenCanvas, with no compositing step, so it is one more display-res surface
 - **`reduction_mem`** (R-422) — one `QuadReduction` per quad, at every `N`, Custom's included: its size is dd_generation_root
   §3.7's, which TASK-M5-01 measures (R-410), and `quads` counts the leaves (`render_px / N²`) and their ancestors (at
   most 4/3 of the leaves in a full quadtree). It falls as `1/N²` per render pixel, so at a small Custom `N` it is of the
-  order of `SimState`'s, and the model counts it at every `N`. §4's totals predate the term; TASK-M5-10 recomputes
-  them with it.
+  order of `SimState`'s, and the model counts it at every `N`. §4's totals predate the term and were worked out at
+  the old `N` of 8 and 16; at `N = 64` the term is 16 to 64 times smaller than it would have been there, and the totals
+  are recomputed with it.
 - **`render_targets`** — the **rasterised image itself uses VRAM**: ~3 buffers at **display** resolution (swap chain + final composite — fixed regardless of tier) + ~3 at **render** resolution (backdrop + intermediates — scale with `render_scale²`). At native (`render_scale = 1`) the six together ≈ 0.05 GB @1080p / 0.09 @1440p / 0.20 @4K; below native only the render-res half shrinks.
 - **`render_scale` is the quadratic lever** — it changes `render_px`, so it cuts payload, render targets, *and* per-frame compute **all at once**. The single most effective performance knob (this is why games lean on dynamic resolution).
 
@@ -114,25 +115,27 @@ Quality is `render_scale / E / FTLE / word`. The bottom two tiers (Potato/Low) r
 
 | Tier | render_scale | E | SSAA | FTLE | N~ | depth~ | Character |
 |---|---|---|---|---|---|---|---|
-| **Potato** | 0.25× | 0 | 1× | — | 8 | 3 | render quarter-res + upscale, no AA/FTLE/word — just runs (uniformly soft, but real samples underneath) |
-| **Low** | 0.5× | 0 | 1× | — | 8 | 4 | render half, word on, no FTLE |
-| **Medium** | 0.75× | 1 | 2× | on | 16 | 5 | render ¾, 2× SSAA, FTLE — the runs-on-a-laptop baseline, first tier with the chaos measurement |
-| **High** | 1.0× | 3 | 4× | on | 16 | 6 | native, 4× SSAA, FTLE — the sweet spot |
-| **Ultra** *(provisional, R-137)* | 1.0× | 7 | 8× | on | 16 | 7 | native, 8× SSAA, deeper refinement |
-| **Extreme** *(provisional, R-137)* | 1.0× | 15 | 16× | on | 16 | 8 | native, 16× SSAA, max everything — melts current top-end GPUs |
+| **Potato** | 0.25× | 0 | 1× | — | 64 | 3 | render quarter-res + upscale, no AA/FTLE/word — just runs (uniformly soft, but real samples underneath) |
+| **Low** | 0.5× | 0 | 1× | — | 64 | 4 | render half, word on, no FTLE |
+| **Medium** | 0.75× | 1 | 2× | on | 64 | 5 | render ¾, 2× SSAA, FTLE — the runs-on-a-laptop baseline, first tier with the chaos measurement |
+| **High** | 1.0× | 3 | 4× | on | 64 | 6 | native, 4× SSAA, FTLE — the sweet spot |
+| **Ultra** *(provisional)* | 1.0× | 7 | 8× | on | 64 | 7 | native, 8× SSAA, deeper refinement |
+| **Extreme** *(provisional)* | 1.0× | 15 | 16× | on | 64 | 8 | native, 16× SSAA, max everything — melts current top-end GPUs |
 
-**Ultra and Extreme cap `N` at 16** (`N² ≤ 256`, the one-workgroup-per-quad invocation ceiling) and scale through `E` and
-`render_scale` instead; their `E` and `render_scale` values are calibrated (REQ-PERF-086, R-132). Until then the two rows,
-and every memory total that depends on them, are provisional; the totals are recomputed when the values land (R-137).
+**`N` is 64 at every tier** (`gui::real::QUAD_N`); the tiers scale through `E` and `render_scale`. No workgroup bounds this
+`N`: the GPU survey's one-workgroup quad is its own `survey_quad_side` (8, so 64 threads a workgroup), and the other
+kernels run fixed 64-thread workgroups over their items (`div_ceil(64)` groups). Ultra's
+and Extreme's `E` and `render_scale` are still to be calibrated; until then the two rows, and every memory total that
+depends on them, are provisional, and the totals are recomputed when the values land.
 
-**`N` is a power of two (R-398)** — at every tier, every internal rung and in Custom (§5). The sample coordinates
+**`N` is a power of two** — at every tier, every internal rung and in Custom (§5). The sample coordinates
 `t = (i + ½)/N` are then dyadic, as the quadtree's centres and half-widths are, so the absolute UV coordinate formed in
-f32 is exact until adjacent samples collapse, where the decoder switchover fires (R-90, R-395). The tiers' `N~` above,
-8 and 16, already are; no rung or setting offers another value.
+f32 is exact until adjacent samples collapse, where the decoder switchover fires. The tiers' 64 is one, and the N
+field offers only 16 to 256 in powers of two.
 
 **FTLE is on from Medium up, off for Potato/Low — a *compute* + *fidelity* boundary, not memory.** (render_scale already shrank the sample count so much that FTLE's memory cost is trivial — +6 MB at Potato, +0.1 GB at Medium@1080p — so memory is no longer the reason.) The reasons it stays gated at the bottom two tiers: (1) **compute** — FTLE is a *second full trajectory per sample* (the Benettin shadow), ~2× the integration work, and Potato/Low serve genuinely weak, *compute-bound* GPUs (a phone won't OOM at 0.02 GB — it'll chug on 2× the trajectories); (2) **fidelity match** — FTLE is a quantitative chaos measurement, and Potato/Low render at 0.25×/0.5× and upscale, so the measurement would be computed on a blurry quarter-res canvas where its fine structure can't be read. Medium at 0.75× is close enough to native *and* a laptop-dGPU tier (not a phone tier), so FTLE is both affordable and legible there. (Custom can force FTLE on at *any* render_scale — a curious weak-GPU user can enable it and accept the framerate hit; it's just off by default at the bottom.)
 
-**Extreme is `1.0×` native, not supersampled** *(provisional, R-137)*. 16× ensemble SSAA already handles the classification-edge aliasing that matters here; supersampling (`render_scale > 1`) on top would only clean second-order raster-grid aliasing at 2.25×+ the memory — not worth it, and it would make the tier's cost display-dependent (48 GB at 4K). So Extreme stays a fixed, predictable native 16×-SSAA preset that allocates cleanly on a 24 GB card even at 4K. Supersampling remains available as a **Custom-only** option for anyone who specifically wants raster-edge AA and has the VRAM (§5 / Custom slider).
+**Extreme is `1.0×` native, not supersampled** *(provisional)*. 16× ensemble SSAA already handles the classification-edge aliasing that matters here; supersampling (`render_scale > 1`) on top would only clean second-order raster-grid aliasing at 2.25×+ the memory — not worth it, and it would make the tier's cost display-dependent (48 GB at 4K). So Extreme stays a fixed, predictable native 16×-SSAA preset that allocates cleanly on a 24 GB card even at 4K. Supersampling remains available as a **Custom-only** option for anyone who specifically wants raster-edge AA and has the VRAM (§5 / Custom slider).
 
 **The `SSAA` column is a *label*, not a constraint — E is free-valued.** Hardware MSAA is locked to powers of two (2×/4×/8×/16×) because GPU coverage masks are; *our* SSAA has no such limit — each sample is an independent simulation resolved in a shader, not a fixed-function coverage sample, and the Halton offset sequence (sampling note) gives good sub-pixel coverage at **any** E, not just powers of two. So the controller's fine internal rungs can step E through 2, 3, 4, 5, 6… smoothly; only the six *named tiers* snap E to 1/3/7/15 so the labels read as the familiar "2×/4×/8×/16×". `samples = E + 1`; the "N×" label is just `samples`.
 
@@ -213,8 +216,8 @@ Under memory/compute pressure, auto-mode pulls in this order (top levers cut **b
 
 **Internal rungs are finer than the six names.** The ladder has ~8–12 rungs in total (R-89; quality/device note §3): the six named tiers are pinned rungs on it, and the rungs between them are unnamed internal steps (moving render_scale, E, and the refinement floor semi-independently) for smooth adaptation — the names are user-facing presets; the fine steps are numbers. **Custom mode** exposes `render_scale` (0.25–2.0; <1 performance, >1 supersampling), `N`, `MAX_REL_DEPTH`, E, and FTLE directly (arbiter off), plus the lock-to-native toggle.
 
-**Custom's `N` is a power of two (R-398)**, each within the one-workgroup-per-quad thread ceiling (`N² ≤`
-`maxComputeInvocationsPerWorkgroup`, REQ-PERF-011); it offers no other value.
+**Custom's `N` is a power of two**, 16 to 256; it offers no other value. No workgroup ceiling bounds it: the GPU
+survey's one-workgroup quad is `survey_quad_side`, not this `N`.
 
 **Custom's `N` has a lower bound (R-422)**, a correctness floor, not a memory one: at `N = 1` a quad holds one nominal
 sample, so nothing is compared across the quad (scheduler contract Part 6: too low an `N` "misclassifies a quad as
