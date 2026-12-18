@@ -4,8 +4,9 @@
 //! whatever the pan and zoom:
 //!
 //! - **quad lines** ([`bounds`]): each leaf of the adaptive tree's border, coloured by where its quad is and labelled with
-//!   its depth below the view's cover and its decision ([`engine::quadtree::adaptive::Decision`]). A quad whose job
-//!   runs is the Computing colour, so "in flight" is this toggle's, not one of its own;
+//!   its depth below the view's cover and its decision ([`engine::quadtree::adaptive::Decision`]), and "merged" where a
+//!   merge of the live tree re-formed it. A quad whose job runs is the Computing colour, so "in flight" is this
+//!   toggle's, not one of its own;
 //! - **texel grid** ([`texel_grid`]): the lines between texels, where a texel is at least [`MIN_GRID_PIXELS`] wide;
 //! - **quad labels** ([`labels`]): each quad's level and address;
 //! - **queue ranks** ([`ranks`]): a mark at the centre of each quad still to compute, labelled with its rank;
@@ -19,8 +20,8 @@
 //!
 //! Each is its own lines, so a toggle off leaves none of them. They are styled, dashed, inked and labelled like every
 //! other line and the engine places the labels clear of one another. Only the summary is text ([`paint_summary`]): it is
-//! a readout, not a line, and shows with quad lines, with the tree's stops weighed by what each forecloses
-//! ([`stops_line`]) under it.
+//! a readout, not a line, and shows with quad lines, with the live tree's resident, computed and merged quads
+//! ([`live_line`]) and the tree's stops weighed by what each forecloses ([`stops_line`]) under it.
 //!
 //! The stain graph's `s_state`, `s_depth`, `s_cache_age`, `s_priority` and `s_ancestor_gap` views stay stain data views
 //! (the shaders `frag/debug/s_*.wgsl`): each fills a quad's pixels with a colour from the quad's metadata, which a line
@@ -29,6 +30,8 @@
 
 use eframe::egui::{self, Color32, FontId, Pos2, Rect};
 use engine::contract::render_state::Overlays;
+use engine::quadtree::adaptive::live::Counts;
+use engine::quadtree::adaptive::Decision;
 use engine::quadtree::state::QuadState;
 use engine::quadtree::QuadAddress;
 use engine::render::lines::draw::Request;
@@ -274,8 +277,22 @@ pub fn cache_label(quad: &OverlayQuad) -> String {
 
 /// A leaf of the adaptive tree as quad lines label it: its depth below the view's cover and why it stopped.
 pub fn leaf_label(quad: &OverlayQuad) -> Option<String> {
-    quad.leaf
-        .map(|l| format!("+{} {}", l.depth, l.decision.name()))
+    quad.leaf.map(|l| {
+        let merged = if l.merged {
+            format!(" · {}", Decision::Merged.name())
+        } else {
+            String::new()
+        };
+        format!("+{} {}{merged}", l.depth, l.decision.name())
+    })
+}
+
+/// The live tree's line: the quads it holds against those computed for it, and those merges released.
+pub fn live_line(counts: &Counts) -> String {
+    format!(
+        "live tree: {} resident · {} computed · {} merged",
+        counts.resident, counts.computed, counts.merged
+    )
 }
 
 /// Quad lines: each leaf's border, coloured by its quad's state (Computing is the quad in flight), labelled once with
@@ -462,6 +479,8 @@ pub fn paint_summary(
         .find(|r| r.intersects(clip))
         .map_or(0.0, |r| r.width() / overlay.n as f32);
     let mut text = summary(overlay, texel, ppp);
+    text.push('\n');
+    text.push_str(&live_line(&overlay.live));
     if let Some(stops) = stops_line(&overlay.stops) {
         text.push('\n');
         text.push_str(&stops);

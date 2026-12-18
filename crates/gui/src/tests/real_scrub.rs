@@ -22,6 +22,10 @@
 //!   that first frame and 100 on it. Control: the side with the frame's quads taken in only when the figure is
 //!   painted, after the panel has read it, shows each reading a frame late (below 100% on the frame the figure
 //!   reaches the playhead) and fails.
+//! - **`the_live_tree_outlives_a_scrub`.** The live tree's computed count, as the quad lines read it, from the frame
+//!   settled at 6 through every frame of the scrub to 2: read on every frame, above 0 on each and never falling. The
+//!   quads held at 6 stay resident while the ones at 2 are marched: a move of the playhead does not begin the tree
+//!   again. Control: the side with its live tree begun afresh at every landing fails.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -34,7 +38,7 @@ use engine::field::{Cancel, Cpu, Field, FieldBackend, FieldError, Stored};
 use engine::field_service::Body;
 use engine::quadtree::march::Threaded;
 
-use super::support::{frame_texts, headless, rejects};
+use super::support::{frame_texts, headless, rejects, rejects_with};
 use crate::app::App;
 use crate::capture::FORMAT;
 use crate::explore::manifold_view::point;
@@ -78,12 +82,15 @@ struct Reading {
     fraction: Option<f64>,
     at_playhead: bool,
     landing: Option<Option<u32>>,
+    /// The live tree's computed quads, as the quad lines read them.
+    computed: Option<usize>,
 }
 
 /// What a run of the scrub came to.
 struct Run {
-    /// The landing the figure stood at before the scrub.
+    /// The landing the figure stood at before the scrub, and the reading there.
     before: Option<Option<u32>>,
+    settled: Reading,
     /// The landings the backend was entered for after the scrub.
     entered: Vec<Option<u32>>,
     /// Each frame from the scrub's to the one that settled.
@@ -98,6 +105,7 @@ fn reading(side: &RealSide) -> Reading {
         fraction: side.refining(),
         at_playhead: side.at_playhead(),
         landing: side.drawn_landing(),
+        computed: side.quad_overlay().map(|o| o.live.computed),
     }
 }
 
@@ -171,6 +179,7 @@ fn scrub(adapt: impl FnOnce(RealSide) -> RealSide) -> Run {
     });
     frames_until(&mut side, |s| !s.computing() && s.drawn_landing().is_some());
     let before = side.drawn_landing();
+    let settled = reading(&side);
     backend.landings.lock().expect("the record").clear();
     side.engine().set_field(playhead_edit(2.0));
     let frames = frames_until(&mut side, |s| !s.computing() && s.at_playhead());
@@ -179,6 +188,7 @@ fn scrub(adapt: impl FnOnce(RealSide) -> RealSide) -> Run {
     let quads = side.refinement().map_or(0, |r| r.quads);
     Run {
         before,
+        settled,
         entered,
         frames,
         quads,
@@ -338,6 +348,7 @@ fn with_a_fall() -> Vec<Reading> {
         fraction: Some(0.0),
         at_playhead: false,
         landing: frames[at].landing,
+        computed: frames[at].computed,
     };
     frames.insert(at + 1, fell);
     frames
@@ -493,5 +504,32 @@ fn scrub_progress_in_the_panel() {
     rejects(
         "the quads taken in after the panel has read the side",
         || check_panel(&late),
+    );
+}
+
+/// Pass criterion: see the header.
+fn check_live_across(run: &Run) {
+    let read: Vec<Option<usize>> = std::iter::once(&run.settled)
+        .chain(&run.frames)
+        .map(|r| r.computed)
+        .collect();
+    eprintln!("the_live_tree_outlives_a_scrub: computed {read:?}");
+    let computed: Vec<usize> = read
+        .iter()
+        .map(|c| c.expect("a frame read no quad lines"))
+        .collect();
+    assert!(
+        computed.iter().all(|&c| c > 0) && computed.windows(2).all(|w| w[1] >= w[0]),
+        "the live tree began again at the scrub: computed {computed:?}"
+    );
+}
+
+#[test]
+fn the_live_tree_outlives_a_scrub() {
+    check_live_across(recorded());
+    rejects_with(
+        "the live tree begun afresh at every landing",
+        "the live tree began again at the scrub",
+        || check_live_across(&scrub(RealSide::resetting_live_per_landing)),
     );
 }

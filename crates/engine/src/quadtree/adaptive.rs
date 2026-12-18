@@ -42,7 +42,7 @@
 
 use std::collections::BTreeMap;
 
-use ledger::constants::{REFINE_ALPHA_LO, REFINE_STRUCTURE_MIN};
+use ledger::constants::{REFINE_ALPHA_LO, REFINE_MERGE_BAND, REFINE_STRUCTURE_MIN};
 
 use super::resolve::{Counts, Footprint, QuadResolve};
 use super::{pow2, QuadAddress};
@@ -72,11 +72,13 @@ pub enum Decision {
     Floor,
     /// Its decode repeated: fewer distinct initial conditions than footprints, so a finer cell repeats more.
     Collapsed,
+    /// Released by a merge: the live tree let it go when its parent stopped again ([`live`]). Never a leaf.
+    Merged,
 }
 
 impl Decision {
     /// Every decision, in the order the overlay lists them.
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::Pending,
         Self::Keep,
         Self::Seam,
@@ -88,6 +90,7 @@ impl Decision {
         Self::BudgetExhausted,
         Self::Floor,
         Self::Collapsed,
+        Self::Merged,
     ];
 
     /// The decision's name as the overlay's label says it.
@@ -104,6 +107,7 @@ impl Decision {
             Self::BudgetExhausted => "budget",
             Self::Floor => "floor",
             Self::Collapsed => "collapsed",
+            Self::Merged => "merged",
         }
     }
 
@@ -121,13 +125,13 @@ impl Decision {
             Self::Floor => 3,
             Self::Seam => 2,
             Self::Keep => 1,
-            Self::Pending => 0,
+            Self::Pending | Self::Merged => 0,
         }
     }
 
-    /// Whether the decision is a stop: neither a split nor a quad still to come.
+    /// Whether the decision is a stop: neither a split, nor a quad still to come, nor one released.
     pub fn is_stop(self) -> bool {
-        !matches!(self, Self::Split | Self::Pending)
+        !matches!(self, Self::Split | Self::Pending | Self::Merged)
     }
 }
 
@@ -233,6 +237,25 @@ fn above_chance(count: u32) -> f64 {
         c
     } else {
         0.0
+    }
+}
+
+/// A quad's structured weight: its structured footprints, read as structure only above chance. The quantity the area
+/// exponent judges, so the one a merge memory is keyed on: on a sea the unresolved count never moves while structure can
+/// appear from nothing.
+pub fn structured_weight(r: &QuadResolve) -> f64 {
+    above_chance(r.counts.structured)
+}
+
+/// Whether a merge memory judged at structured weight `at` still stands at `now`: within `refine_merge_band` of it
+/// either way, and one judged at none only while there is none. Read afresh each time, never stored as a flag. A memory
+/// that does not stand lets the quad split, and the live tree drops it there.
+pub fn memory_stands(at: f64, now: f64) -> bool {
+    let band = REFINE_MERGE_BAND.number();
+    if at <= 0.0 {
+        now <= 0.0
+    } else {
+        now > at / band && now < at * band
     }
 }
 
@@ -374,6 +397,12 @@ fn past_rel_depth(level: i32, camera: &Camera, policy: &Policy) -> bool {
 /// Whether the camera wants the quad at `level` split: the view sees it and its texels are larger than a pixel.
 fn above_floor(level: i32, n: usize, camera: &Camera, seen: bool) -> bool {
     seen && camera.texel_px(level, n) > 1.0
+}
+
+/// Whether the criterion, not the camera, decides a quadrant of the quad at `level`: under the veto everywhere, under
+/// the trigger at or below the floor and off screen.
+fn criterion_decides(level: i32, n: usize, camera: &Camera, policy: &Policy, seen: bool) -> bool {
+    policy.floor == Floor::Veto || !above_floor(level, n, camera, seen)
 }
 
 /// The decision of a quad at `level` with `N = n` texels the camera alone decides: one with no copies to resolve.
@@ -536,6 +565,8 @@ pub struct Tree {
     /// Roots first, then depth first, children bottom row first.
     pub nodes: Vec<Node>,
     pub leaves: Vec<Leaf>,
+    /// The quads a standing merge memory floored: a split their own criterion gave turned to `Floor`.
+    pub floored_by_memory: Vec<QuadAddress>,
 }
 
 impl Tree {
@@ -654,13 +685,43 @@ pub fn tree<'a>(
     camera: &Camera,
     policy: &Policy,
 ) -> Tree {
+    remembering(roots, n, held, camera, policy, &|_, _| false)
+}
+
+/// [`tree`] with the live tree's merge memories: `stands(a, r)` is whether the quad at `a`, resolved as `r`, was merged
+/// back for no gain and its memory still stands ([`live`]). Where it does, a quadrant the criterion would split is
+/// `Floor`.
+pub fn remembering<'a>(
+    roots: &[QuadAddress],
+    n: usize,
+    held: &dyn Fn(QuadAddress) -> Held<'a>,
+    camera: &Camera,
+    policy: &Policy,
+    stands: &dyn Fn(QuadAddress, &QuadResolve) -> bool,
+) -> Tree {
     let mut t = Tree::default();
+    let at = Look {
+        n,
+        held,
+        camera,
+        policy,
+        stands,
+    };
     for &root in roots {
         if camera.sees(root) {
-            descend(&mut t, root, 0.0, n, held, camera, policy);
+            descend(&mut t, root, 0.0, &at);
         }
     }
     t
+}
+
+/// What a descent reads: the quads held, the camera, the policy and the merge memories.
+struct Look<'a, 'h> {
+    n: usize,
+    held: &'h dyn Fn(QuadAddress) -> Held<'a>,
+    camera: &'h Camera,
+    policy: &'h Policy,
+    stands: &'h dyn Fn(QuadAddress, &QuadResolve) -> bool,
 }
 
 /// The gain of the split that made the quad at `address`, resolved as `r`: from its grandparent where that is resolved
@@ -680,15 +741,14 @@ fn gain_of<'a>(
     })
 }
 
-fn descend<'a>(
-    t: &mut Tree,
-    address: QuadAddress,
-    complexity: f64,
-    n: usize,
-    held: &dyn Fn(QuadAddress) -> Held<'a>,
-    camera: &Camera,
-    policy: &Policy,
-) {
+fn descend(t: &mut Tree, address: QuadAddress, complexity: f64, at: &Look) {
+    let Look {
+        n,
+        held,
+        camera,
+        policy,
+        stands,
+    } = *at;
     let seen = camera.sees(address);
     let whole = |t: &mut Tree, decision: Decision, complexity: f64| {
         t.nodes.push(Node { address, decision });
@@ -754,6 +814,21 @@ fn descend<'a>(
             for k in 0..4 {
                 q[k].1 = f64::from(unresolved[k]) / f64::from(footprints[k].max(1));
             }
+            // A parent merged back for no gain is not split into the same children again while its memory stands.
+            if stands(address, r) {
+                let mut floored = false;
+                for (k, quadrant) in q.iter_mut().enumerate() {
+                    if quadrant.0 == Some(Decision::Split)
+                        && criterion_decides(level, n, camera, policy, child_seen(k))
+                    {
+                        quadrant.0 = Some(Decision::Floor);
+                        floored = true;
+                    }
+                }
+                if floored {
+                    t.floored_by_memory.push(address);
+                }
+            }
             q
         }
     };
@@ -783,7 +858,7 @@ fn descend<'a>(
     };
     for (k, child) in children.into_iter().enumerate() {
         match quadrants[k] {
-            (Some(Decision::Split), share) => descend(t, child, share, n, held, camera, policy),
+            (Some(Decision::Split), share) => descend(t, child, share, at),
             (Some(d), share) => t.leaves.push(Leaf {
                 cell: child,
                 from: address,
@@ -795,6 +870,8 @@ fn descend<'a>(
         }
     }
 }
+
+pub mod live;
 
 #[cfg(test)]
 mod tests;

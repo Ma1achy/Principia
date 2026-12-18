@@ -90,7 +90,10 @@ gain (with neighbour agreement telling structure from noise, an empty box told f
 never floored), a repeated decode is Collapsed, and an unresolved block splits down to `MAX_REL_DEPTH` levels below
 the view, the picture's budget or the deepest level. Off-screen quads are asked for after the picture's, within the
 refinement's cap. The draw list shows the mixed-level leaves the view sees; the quad lines label each leaf with its depth
-and decision, and their readout weighs the stops by the subtree each forecloses. Not built: coarsening, the stain-graph quad lines on the overlay pass. Next slice step: the stain
+and decision, and their readout weighs the stops by the subtree each forecloses. The live tree (`engine::quadtree::adaptive::live`) holds the tree across the playhead's landings: it coarsens by merges, a
+parent merged for no gain remembers its structured weight, and the quad lines' readout gives resident apart from computed
+and labels a leaf a merge re-formed. Not built: the stain-graph quad lines on the overlay pass; time continuing from cached
+landings, so each resident quad is marched again from `t = 0` at a new landing. Next slice step: the stain
 graph colouring the real quads (their records, not the outcome palette alone).
 
 ## C2 — The chart system

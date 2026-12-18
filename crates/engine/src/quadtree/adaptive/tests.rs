@@ -1270,3 +1270,537 @@ validation::negative_control!(
     expected = "a quad the budget stops is not one leaf",
     check_budget_leaves_one_leaf(1)
 );
+
+// ---- The live tree under a moving playhead (refinement policy § 3). -----------------------------------------------
+
+mod live_tree {
+    use std::collections::{HashMap, HashSet};
+
+    use super::*;
+    use crate::quadtree::adaptive::live::{Live, Rules};
+
+    /// The moving pulse (`fixtures/moving_pulse.toml`): a step at `x0` with an unresolved band around it whose
+    /// half-width is `w_max·sin(π t_j / t_max)` at boundary `j` of `n_b`, on the window `[−1, 1]` the root square maps
+    /// onto. A hot footprint has one copy of the other side's class and shape.
+    const X0: f64 = 0.123;
+    const W_MAX: f64 = 0.35;
+    const N_B: usize = 8;
+    /// The pulse's deepest level: prin-rs's `max_level` 4, here `MAX_REL_DEPTH` from the view's level 0.
+    const DEPTH: u32 = 4;
+
+    fn pulse_quad(a: QuadAddress, j: usize) -> QuadResolve {
+        let cell = libm::ldexp(1.0, -a.level);
+        let hx = 2.0 * cell / N as f64;
+        let w = W_MAX * libm::sin(core::f64::consts::PI * (j + 1) as f64 / N_B as f64).max(0.0);
+        let mut reads = Vec::with_capacity(N * N * 4);
+        for _y in 0..N {
+            for x in 0..N {
+                let u = (f64::from(a.i) + (x as f64 + 0.5) / N as f64) * cell;
+                let xx = 2.0 * u - 1.0;
+                let straddles = xx - 0.5 * hx < X0 && X0 <= xx + 0.5 * hx;
+                let hot = straddles || (xx - X0).abs() <= w + 0.5 * hx;
+                let side = |left: bool| {
+                    if left {
+                        copy([1.0, 0.0, 0.0], 0)
+                    } else {
+                        copy([-1.0, 0.0, 0.0], 1)
+                    }
+                };
+                let own = xx < X0;
+                let mut c = vec![side(own); 4];
+                if hot {
+                    c[3] = side(!own);
+                }
+                reads.extend(c);
+            }
+        }
+        of_reads(&reads, N, 4, a.level, j as u32, TAU)
+    }
+
+    /// Every quad down to `DEPTH` at boundary `j`.
+    fn pulse_at(j: usize) -> HashMap<QuadAddress, QuadResolve> {
+        let mut out = HashMap::new();
+        let mut level = vec![QuadAddress::root()];
+        for _ in 0..=DEPTH {
+            let mut next = Vec::new();
+            for a in level {
+                out.insert(a, pulse_quad(a, j));
+                next.extend(a.children().into_iter().flatten());
+            }
+            level = next;
+        }
+        out
+    }
+
+    /// A camera at the floor over the root (one pixel a root texel): the criterion decides depth everywhere.
+    fn at_floor() -> Camera {
+        on_root(N as f64)
+    }
+
+    fn pulse_policy() -> Policy {
+        Policy {
+            grain: N,
+            max_rel_depth: DEPTH,
+            floor: Floor::Trigger,
+            budget_level: None,
+            alpha_lo: Policy::alpha_lo(),
+        }
+    }
+
+    struct Pulse {
+        /// Resident after each boundary.
+        resident: Vec<usize>,
+        computed: usize,
+        merged: usize,
+        /// The tree's quads at the horizon.
+        last: HashSet<QuadAddress>,
+    }
+
+    /// The pulse marched boundary by boundary, each boundary passed until it stands still.
+    fn run_pulse(rules: Rules) -> Pulse {
+        let mut live = Live::with_rules(rules);
+        let mut resident = Vec::new();
+        let mut last = HashSet::new();
+        for j in 0..N_B {
+            let held = pulse_at(j);
+            let look = |a: QuadAddress| held.get(&a).map_or(Held::Not, Held::Resolved);
+            for pass in 0.. {
+                let p = live.pass(
+                    &[QuadAddress::root()],
+                    N,
+                    &look,
+                    &at_floor(),
+                    &pulse_policy(),
+                );
+                assert!(
+                    pass < 32,
+                    "boundary {j} never stood still: taken {:?}, released {:?}",
+                    p.taken,
+                    p.released
+                );
+                last = p.tree.nodes.iter().map(|n| n.address).collect();
+                if p.still() {
+                    break;
+                }
+            }
+            resident.push(live.counts().resident);
+        }
+        let c = live.counts();
+        Pulse {
+            resident,
+            computed: c.computed,
+            merged: c.merged,
+            last,
+        }
+    }
+
+    /// The static tree at the horizon: the pure tree on the last boundary's quads.
+    fn static_at_horizon() -> HashSet<QuadAddress> {
+        let held = pulse_at(N_B - 1);
+        let look = |a: QuadAddress| held.get(&a).map_or(Held::Not, Held::Resolved);
+        tree(
+            &[QuadAddress::root()],
+            N,
+            &look,
+            &at_floor(),
+            &pulse_policy(),
+        )
+        .nodes
+        .iter()
+        .map(|n| n.address)
+        .collect()
+    }
+
+    /// Criterion, restated after its first run: the resident count falls at some boundary from the one before (the tree
+    /// coarsens), merges release quads, resident < computed at the horizon, and the live tree at the horizon is the
+    /// static tree there, quad for quad. The numbers are printed, not asserted.
+    fn check_pulse_coarsens(rules: Rules) {
+        let p = run_pulse(rules);
+        println!(
+            "pulse: resident by boundary {:?}, computed {}, merged {}",
+            p.resident, p.computed, p.merged
+        );
+        assert!(
+            p.resident.windows(2).any(|w| w[1] < w[0]),
+            "the live tree never coarsened: resident {:?}",
+            p.resident
+        );
+        let last = *p.resident.last().expect("boundaries");
+        assert!(p.merged > 0 && last < p.computed);
+        let stat = static_at_horizon();
+        assert_eq!(
+            p.last, stat,
+            "the live tree at the horizon is not the static tree"
+        );
+    }
+
+    #[test]
+    fn resident_vs_computed_the_pulse_coarsens() {
+        check_pulse_coarsens(Rules::default());
+    }
+
+    validation::negative_control!(
+        resident_vs_computed_the_pulse_coarsens,
+        "no merging: the running union, the tree only grows",
+        expected = "the live tree never coarsened",
+        check_pulse_coarsens(Rules {
+            merge: false,
+            ..Rules::default()
+        })
+    );
+
+    /// Criterion, written before the run: at the horizon the live tree holds exactly the static tree's quads, so a
+    /// parent that resolved while its children were stopped by `MAX_REL_DEPTH` let them go.
+    fn check_capped_redecided(rules: Rules) {
+        let p = run_pulse(rules);
+        let stat = static_at_horizon();
+        let last = *p.resident.last().expect("boundaries");
+        assert_eq!(
+            last,
+            stat.len(),
+            "the live tree holds {last} quads at the horizon, the static tree {}",
+            stat.len()
+        );
+    }
+
+    #[test]
+    fn capped_leaf_redecidable_the_pulse_coarsens_to_the_static_tree() {
+        check_capped_redecided(Rules::default());
+    }
+
+    validation::negative_control!(
+        capped_leaf_redecidable_the_pulse_coarsens_to_the_static_tree,
+        "a leaf a cap stopped never decided again",
+        expected = "the live tree holds",
+        check_capped_redecided(Rules {
+            caps_retested: false,
+            ..Rules::default()
+        })
+    );
+
+    /// Unresolved noise at every footprint: copy 0's class is `(x + 3y) mod 5`, so no neighbour of a footprint shares
+    /// its class and none is structure, and one copy disagrees. Every level the same: a split shows no gain.
+    fn noise_quad(line: bool) -> QuadResolve {
+        resolve_of(N, 4, &|x, y| {
+            let class = if line && y == 3 {
+                7
+            } else {
+                ((x + 3 * y) % 5) as u32
+            };
+            let mut c = vec![copy([0.0, 0.0, 1.0], class); 4];
+            c[3] = copy([0.0, 1.0, 0.0], 9);
+            c
+        })
+    }
+
+    fn noise_policy() -> Policy {
+        Policy {
+            grain: N,
+            max_rel_depth: 3,
+            floor: Floor::Trigger,
+            budget_level: None,
+            alpha_lo: Policy::alpha_lo(),
+        }
+    }
+
+    /// Passes `live` over a root held as `root`, its descendants as `below`, until it stands still; `None` where it
+    /// never does.
+    fn settle(live: &mut Live, root: Option<&QuadResolve>, below: &QuadResolve) -> Option<Tree> {
+        // Nothing coarser than the root is held: a level above it would be an ancestor to judge the root's gain from.
+        let look = |a: QuadAddress| {
+            if a == QuadAddress::root() {
+                root.map_or(Held::Not, Held::Resolved)
+            } else if a.level > 0 {
+                Held::Resolved(below)
+            } else {
+                Held::Not
+            }
+        };
+        for _ in 0..16 {
+            let p = live.pass(
+                &[QuadAddress::root()],
+                N,
+                &look,
+                &at_floor(),
+                &noise_policy(),
+            );
+            if p.still() {
+                return Some(p.tree);
+            }
+        }
+        None
+    }
+
+    fn root_leaf(t: &Tree) -> Option<Decision> {
+        (t.leaves.len() == 1 && t.leaves[0].cell == QuadAddress::root())
+            .then(|| t.leaves[0].decision)
+    }
+
+    /// Criterion, written before the run: on noise the root splits, its children stop as Floor, and the root is merged
+    /// back for no gain and stays the one Floor leaf over two more boundaries of the same field: 4 quads merged, 5
+    /// computed, nothing taken in again.
+    fn check_memory_holds(rules: Rules) {
+        let noise = noise_quad(false);
+        let mut live = Live::with_rules(rules);
+        for boundary in 0..3 {
+            let t = settle(&mut live, Some(&noise), &noise);
+            assert_eq!(
+                t.as_ref().and_then(root_leaf),
+                Some(Decision::Floor),
+                "boundary {boundary}: the root was not merged back for no gain: {:?}",
+                t.as_ref().map(Tree::stops)
+            );
+        }
+        let c = live.counts();
+        assert_eq!((c.merged, c.computed, c.resident), (4, 5, 1));
+        assert_eq!(live.memory(QuadAddress::root()), Some(0.0));
+    }
+
+    #[test]
+    fn merge_memory_holds_a_parent_merged_for_no_gain() {
+        check_memory_holds(Rules::default());
+    }
+
+    validation::negative_control!(
+        merge_memory_holds_a_parent_merged_for_no_gain,
+        "no merge memory: forgotten at the end of each pass",
+        expected = "the root was not merged back for no gain",
+        check_memory_holds(Rules {
+            memory: false,
+            ..Rules::default()
+        })
+    );
+
+    /// Criterion, restated after its first run: the memory is keyed on the structured weight. A line of agreeing footprints
+    /// appearing in the root's noise (8 structured, judged at 0) lapses it, though every footprint is unresolved before
+    /// and after, and the merged root is split again: its four children taken in again (computed 5 → 9). They are still
+    /// noise, so it is merged back again, remembering the new weight.
+    fn check_memory_lapses(rules: Rules) {
+        let (noise, line) = (noise_quad(false), noise_quad(true));
+        let mut live = Live::with_rules(rules);
+        settle(&mut live, Some(&noise), &noise);
+        let t = settle(&mut live, Some(&line), &noise).expect("the live tree stands still");
+        assert_eq!(live.counts().computed, 9, "the root was not split again");
+        assert_eq!(root_leaf(&t), Some(Decision::Floor));
+        assert_eq!(
+            live.memory(QuadAddress::root()),
+            Some(structured_weight(&line))
+        );
+    }
+
+    #[test]
+    fn merge_memory_lapses_when_structure_appears() {
+        check_memory_lapses(Rules::default());
+    }
+
+    validation::negative_control!(
+        merge_memory_lapses_when_structure_appears,
+        "the memory keyed on the unresolved count, which a sea never moves",
+        expected = "the root was not split again",
+        check_memory_lapses(Rules {
+            structured_key: false,
+            ..Rules::default()
+        })
+    );
+
+    /// Criterion, written before the run: a memory is not absent because its parent was not decided. The root merged
+    /// back for no gain, then a boundary at which it is not held yet (the playhead moved), then held again: it is the
+    /// Floor leaf again and nothing below it is taken in again (computed stays 5).
+    fn check_memory_survives_a_hidden_pass(rules: Rules) {
+        let noise = noise_quad(false);
+        let mut live = Live::with_rules(rules);
+        settle(&mut live, Some(&noise), &noise);
+        let hidden = settle(&mut live, None, &noise);
+        assert_eq!(hidden.as_ref().and_then(root_leaf), Some(Decision::Pending));
+        let t = settle(&mut live, Some(&noise), &noise);
+        assert_eq!(
+            (t.as_ref().and_then(root_leaf), live.counts().computed),
+            (Some(Decision::Floor), 5),
+            "the memory did not survive a pass its parent was not held at"
+        );
+    }
+
+    #[test]
+    fn merge_memory_survives_a_pass_its_parent_is_not_held() {
+        check_memory_survives_a_hidden_pass(Rules::default());
+    }
+
+    validation::negative_control!(
+        merge_memory_survives_a_pass_its_parent_is_not_held,
+        "a memory dropped where its parent is not decided: expiry by deletion",
+        expected = "the memory did not survive a pass its parent was not held at",
+        check_memory_survives_a_hidden_pass(Rules {
+            hidden_memory: false,
+            ..Rules::default()
+        })
+    );
+    /// Criterion, written before the run: a merge does not climb the tree. The root held as noise, every level-1 quad
+    /// half noise and half resolved (its split halved the root's unresolved share: gain), every level-2 quad noise.
+    /// The level-1 quads are merged back for no gain; their Floor is their memory's, not their own, so the root is not.
+    /// At rest the root is Split over four Floor leaves and holds no memory.
+    fn check_merge_stays_put(rules: Rules) {
+        let noise = noise_quad(false);
+        let half = resolve_of(N, 4, &|x, y| {
+            if x < N / 2 {
+                let mut c = vec![copy([0.0, 0.0, 1.0], ((x + 3 * y) % 5) as u32); 4];
+                c[3] = copy([0.0, 1.0, 0.0], 9);
+                c
+            } else {
+                vec![copy([0.0, 0.0, 1.0], 0); 4]
+            }
+        });
+        let look = |a: QuadAddress| match a.level {
+            0 | 2.. => Held::Resolved(&noise),
+            1 => Held::Resolved(&half),
+            _ => Held::Not,
+        };
+        let mut live = Live::with_rules(rules);
+        let mut rest = None;
+        for _ in 0..16 {
+            let p = live.pass(
+                &[QuadAddress::root()],
+                N,
+                &look,
+                &at_floor(),
+                &noise_policy(),
+            );
+            if p.still() {
+                rest = Some(p.tree);
+                break;
+            }
+        }
+        let t = rest.expect("the live tree stands still");
+        let level1: Vec<Decision> = t
+            .leaves
+            .iter()
+            .filter(|l| l.cell.level == 1 && l.cell == l.from)
+            .map(|l| l.decision)
+            .collect();
+        assert!(
+            root_leaf(&t).is_none() && level1 == vec![Decision::Floor; 4],
+            "the merge climbed to the root: leaves {:?}",
+            t.leaves
+        );
+        assert_eq!(live.memory(QuadAddress::root()), None);
+    }
+
+    #[test]
+    fn a_merge_does_not_climb_the_tree() {
+        check_merge_stays_put(Rules::default());
+    }
+
+    validation::negative_control!(
+        a_merge_does_not_climb_the_tree,
+        "a Floor the child's own memory made counts as its parent's no gain",
+        expected = "the merge climbed to the root",
+        check_merge_stays_put(Rules {
+            own_floor_only: false,
+            ..Rules::default()
+        })
+    );
+
+    /// Criterion, written before the run: a pass that only remembers a merge is not still. The root's children are
+    /// resident and resolved (Keep), then at the next landing the same children read noise (Floor): no quad is taken
+    /// in or let go, only the merge remembered. Settling there merges the root back: it ends the one Floor leaf with
+    /// the 4 children merged, computed 5.
+    fn check_remembering_moves(rules: Rules) {
+        let (noise, calm) = (noise_quad(false), calm(N));
+        let mut live = Live::with_rules(rules);
+        let t = settle(&mut live, Some(&noise), &calm).expect("the live tree stands still");
+        assert_eq!(
+            t.nodes.len(),
+            5,
+            "the root did not split into resolved children"
+        );
+        let t = settle(&mut live, Some(&noise), &noise).expect("the live tree stands still");
+        let c = live.counts();
+        assert_eq!(
+            (root_leaf(&t), c.merged, c.computed),
+            (Some(Decision::Floor), 4, 5),
+            "the live tree stood still with a merge remembered and not made"
+        );
+    }
+
+    #[test]
+    fn a_pass_that_only_remembers_a_merge_is_not_still() {
+        check_remembering_moves(Rules::default());
+    }
+
+    validation::negative_control!(
+        a_pass_that_only_remembers_a_merge_is_not_still,
+        "a pass that only remembers a merge reads still",
+        expected = "the live tree stood still with a merge remembered and not made",
+        check_remembering_moves(Rules {
+            remembering_moves: false,
+            ..Rules::default()
+        })
+    );
+
+    /// Criterion, restated after its first run (merged 1 added): under the grain of half a quad the root's four quadrants are decided apart:
+    /// one noise (split), one whose every footprint ran out of steps (Undetermined), two resolved (Keep). Its one child
+    /// quad stops as Floor, so the root is merged back for no gain; with the memory its quadrants are Floor,
+    /// Undetermined, Keep, Keep and it stops whole as Undetermined, which outranks Floor. The memory stands through
+    /// that stop: the live tree stands still within 16 passes, the root one Undetermined leaf, 2 quads computed and the
+    /// child counted merged.
+    fn check_memory_past_floor(rules: Rules) {
+        let root = resolve_of(N, 4, &|x, y| {
+            let mut c = vec![copy([0.0, 0.0, 1.0], 0); 4];
+            match (x < N / 2, y < N / 2) {
+                (true, true) => {
+                    c = vec![copy([0.0, 0.0, 1.0], ((x + 3 * y) % 5) as u32); 4];
+                    c[3] = copy([0.0, 1.0, 0.0], 9);
+                }
+                (false, true) => c[3].unusable_from = Some(0),
+                _ => {}
+            }
+            c
+        });
+        let noise = noise_quad(false);
+        let look = |a: QuadAddress| {
+            if a == QuadAddress::root() {
+                Held::Resolved(&root)
+            } else if a.level > 0 {
+                Held::Resolved(&noise)
+            } else {
+                Held::Not
+            }
+        };
+        let policy = Policy {
+            grain: N / 2,
+            ..noise_policy()
+        };
+        let mut live = Live::with_rules(rules);
+        let mut split_once = false;
+        let mut still = None;
+        for _ in 0..16 {
+            let p = live.pass(&[QuadAddress::root()], N, &look, &at_floor(), &policy);
+            split_once |= !p.tree.nodes.is_empty() && p.tree.nodes[0].decision == Decision::Split;
+            if p.still() {
+                still = Some(p.tree);
+                break;
+            }
+        }
+        assert!(split_once, "the root never split");
+        let t = still.expect("the live tree splits and merges the root in turn for ever");
+        let c = live.counts();
+        assert_eq!(
+            (root_leaf(&t), c.computed, c.merged),
+            (Some(Decision::Undetermined), 2, 1)
+        );
+    }
+
+    #[test]
+    fn merge_memory_stands_under_a_stop_that_outranks_floor() {
+        check_memory_past_floor(Rules::default());
+    }
+
+    validation::negative_control!(
+        merge_memory_stands_under_a_stop_that_outranks_floor,
+        "a memory kept only while its parent reads Floor",
+        expected = "the live tree splits and merges the root in turn for ever",
+        check_memory_past_floor(Rules {
+            memory_past_floor: false,
+            ..Rules::default()
+        })
+    );
+}
