@@ -2599,11 +2599,87 @@ impl<S: EngineSide> App<S> {
         Ok(note)
     }
 
+    /// The axes' share that lies over the canvas, painted with `painter` on the figure's layer: the ticks over the
+    /// figure, and the strips' part inside the canvas round the square, where what the panel draws lies under the
+    /// canvas. With the lines off the ends-only labels stand there as the panel shows them. An export paints the same
+    /// with its own painter ([`Self::export_overlay`]).
+    fn paint_axes_over(&self, painter: &egui::Painter, style: &egui::Style, layout: &Layout) {
+        let (figure, span) = explore::axis_labels::figure_in(layout.figure, layout.field);
+        let strips = explore::axis_labels::strips(figure);
+        let axes = self.figure_axes(figure, span);
+        if !self.lines.visible || self.lines.axes.ends_only {
+            let labels = axes
+                .labels()
+                .unwrap_or_else(|| explore::axis_labels::axes_of(&self.snapshot.sim, span));
+            explore::axis_labels::paint_ends(painter, style, strips, figure, &labels);
+        } else {
+            let left = explore::axis_labels::left_room(figure, layout.axis_y);
+            let ticks =
+                explore::lines::tick_rects(&self.lines, painter, figure, left, &axes.scales);
+            let titles = explore::axis_labels::titles(&self.snapshot.sim);
+            explore::axis_labels::paint_titles(painter, style, figure, &ticks, &titles);
+            explore::lines::paint_axes(&self.lines, painter, figure, left, &axes.scales);
+        }
+    }
+
+    /// The axes' share over the canvas for an export at `multiple` times the window's pixels, clipped to the figure's
+    /// `clip`: painted on a context of its own at `multiple` times `ctx`'s pixels per point, in `ctx`'s theme and style,
+    /// so the text is laid out and rasterised at the export's scale. Don't reuse the window's shapes at k×: their
+    /// galleys are laid out at the window's pixels per point, and drawn at k× they are its glyphs magnified.
+    pub(crate) fn export_overlay(
+        &self,
+        ctx: &egui::Context,
+        layout: &Layout,
+        clip: egui::Rect,
+        multiple: u32,
+    ) -> crate::share::Overlay {
+        let pixels_per_point = ctx.pixels_per_point() * multiple as f32;
+        let export = egui::Context::default();
+        crate::theme::install(&export);
+        export.set_theme(ctx.theme());
+        let style = ctx.global_style();
+        export.set_global_style(Arc::clone(&style));
+        let mut input = egui::RawInput {
+            screen_rect: Some(layout.window),
+            ..Default::default()
+        };
+        input
+            .viewports
+            .entry(egui::ViewportId::ROOT)
+            .or_default()
+            .native_pixels_per_point = Some(pixels_per_point);
+        let mut output = export.run_ui(input, |ui| {
+            let painter = ui
+                .ctx()
+                .layer_painter(LayerId::new(Order::Middle, Id::new("figure")))
+                .with_clip_rect(clip);
+            self.paint_axes_over(&painter, &style, layout);
+        });
+        let primitives = export.tessellate(std::mem::take(&mut output.shapes), pixels_per_point);
+        let textures = std::mem::take(&mut output.textures_delta.set)
+            .into_iter()
+            .flat_map(|(id, deltas)| deltas.into_iter().map(move |delta| (id, delta)))
+            .collect();
+        output.textures_delta.clear();
+        crate::share::Overlay {
+            primitives,
+            textures,
+            pixels_per_point,
+        }
+    }
+
     /// Puts the export asked for in the paint callback's slot, and moves a job still waiting there to where the figure
     /// is this frame: `frame` on the window, `clear` the window's clear colour. A job stays in the slot until a
     /// rendered frame's callback takes it, since a frame can be laid out and never rendered (a headless step, a pass
     /// egui discards). Whether a job is waiting.
-    fn queue_png(&mut self, frame: crate::share::Frame, clear: [u8; 4]) -> bool {
+    fn queue_png(
+        &mut self,
+        ctx: &egui::Context,
+        layout: &Layout,
+        clip: egui::Rect,
+        clear: [u8; 4],
+    ) -> bool {
+        let frame = crate::share::Frame::of(layout.window, clip, ctx.pixels_per_point());
         let job = match self.pending_png.take() {
             Some(windows::export::Act::SavePng {
                 path,
@@ -2624,10 +2700,12 @@ impl<S: EngineSide> App<S> {
                 ),
                 frame,
                 clear,
+                overlay: Default::default(),
             }),
             _ => None,
         };
-        let Ok(mut slot) = self.png.lock() else {
+        let png = Arc::clone(&self.png);
+        let Ok(mut slot) = png.lock() else {
             return false;
         };
         if job.is_some() {
@@ -2636,6 +2714,7 @@ impl<S: EngineSide> App<S> {
         if let Some(waiting) = slot.job.as_mut() {
             waiting.frame = frame;
             waiting.clear = clear;
+            waiting.overlay = self.export_overlay(ctx, layout, clip, waiting.multiple);
         }
         slot.job.is_some()
     }
@@ -2779,12 +2858,9 @@ impl<S: EngineSide> App<S> {
         let Some(canvas) = self.side.figure(drawn.placement) else {
             return;
         };
-        if shown {
-            let frame = crate::share::Frame::of(layout.window, drawn.clip, ctx.pixels_per_point());
-            if self.queue_png(frame, background) {
-                // The note comes back from the paint callback after this frame: draw one more to show it.
-                ctx.request_repaint();
-            }
+        // The note comes back from the paint callback after this frame: draw one more to show it.
+        if shown && self.queue_png(ctx, layout, drawn.clip, background) {
+            ctx.request_repaint();
         }
         // The console covers what it is over, on a layer this one draws above; hidden, the layer has none.
         let clip = if shown {
@@ -2872,27 +2948,8 @@ impl<S: EngineSide> App<S> {
                 ),
             );
         }
-        // The axes' share that lies over the canvas goes on the figure's layer: the ticks over the figure, and the
-        // strips' part inside the canvas round the square, where what the panel draws lies under the canvas. With the
-        // lines off the ends-only labels stand there as the panel shows them.
         if shown {
-            let (figure, span) = explore::axis_labels::figure_in(layout.figure, layout.field);
-            let strips = explore::axis_labels::strips(figure);
-            let axes = self.figure_axes(figure, span);
-            let style = ctx.global_style();
-            if !self.lines.visible || self.lines.axes.ends_only {
-                let labels = axes
-                    .labels()
-                    .unwrap_or_else(|| explore::axis_labels::axes_of(&self.snapshot.sim, span));
-                explore::axis_labels::paint_ends(&painter, &style, strips, figure, &labels);
-            } else {
-                let left = explore::axis_labels::left_room(figure, layout.axis_y);
-                let ticks =
-                    explore::lines::tick_rects(&self.lines, &painter, figure, left, &axes.scales);
-                let titles = explore::axis_labels::titles(&self.snapshot.sim);
-                explore::axis_labels::paint_titles(&painter, &style, figure, &ticks, &titles);
-                explore::lines::paint_axes(&self.lines, &painter, figure, left, &axes.scales);
-            }
+            self.paint_axes_over(&painter, &ctx.global_style(), layout);
         }
         if self.is_open(Window::Measure) {
             self.dimension.paint(&painter, layout.field);
@@ -3035,24 +3092,32 @@ pub(crate) struct PngJob {
     sidecar: crate::share::Sidecar,
     frame: crate::share::Frame,
     clear: [u8; 4],
+    /// The axes over the figure, laid out at the export's scale.
+    overlay: crate::share::Overlay,
 }
 
 impl PngJob {
     /// Draws the figure through `canvas` at the export's size and writes the file: the note for the Export window.
     fn draw_and_write(self, canvas: &dyn Canvas, format: wgpu::TextureFormat) -> String {
-        let wrote =
-            crate::share::read_figure(canvas, format, self.frame, self.multiple, self.clear)
-                .and_then(|image| {
-                    let file = std::fs::File::create(&self.path).map_err(|e| e.to_string())?;
-                    let pixels = crate::share::write_png(
-                        &image,
-                        &self.sidecar,
-                        self.pxpack,
-                        self.wgsl.as_deref(),
-                        std::io::BufWriter::new(file),
-                    )?;
-                    Ok((image.width, image.height, pixels))
-                });
+        let wrote = crate::share::read_figure(
+            canvas,
+            format,
+            self.frame,
+            self.multiple,
+            self.clear,
+            &self.overlay,
+        )
+        .and_then(|image| {
+            let file = std::fs::File::create(&self.path).map_err(|e| e.to_string())?;
+            let pixels = crate::share::write_png(
+                &image,
+                &self.sidecar,
+                self.pxpack,
+                self.wgsl.as_deref(),
+                std::io::BufWriter::new(file),
+            )?;
+            Ok((image.width, image.height, pixels))
+        });
         use engine::render::embed::png::PixelEmbed;
         match wrote {
             Ok((w, h, pixels)) => {

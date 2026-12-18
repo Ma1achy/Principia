@@ -3,11 +3,26 @@
 //! which also checks the failure is the one the check exists for.
 //!
 //! Pass criteria, written before the runs (the real side over the capture view's 8 × 8 CPU records, drawn at the
-//! capture's 2160 × 1350 pixels, 1.5 pixels a point; lines hidden, no window open, so nothing egui paints is over the
-//! figure):
+//! capture's 2160 × 1350 pixels, 1.5 pixels a point; lines hidden, no window open, so what egui paints over the figure is
+//! the axes' labels alone):
 //! - `export_equals_screen`: a 1× export, pxpack off, is the screen's figure clip rect pixel for pixel, all four
-//!   bytes of every pixel. Controls: the export's clip shifted one pixel right; the export drawn into a viewport of its
-//!   own size (the placement recomputed for it) instead of the window's, shifted.
+//!   bytes of every pixel, the axes' labels in the canvas beside the square included. On the capture's window the
+//!   vertical strip is in the clip; on [`PORTRAIT`], where the square fills the canvas's width, the horizontal one, so
+//!   both the turned and the level text are compared. Controls: the file without the labels; the file with the strip in
+//!   the clip blanked; the export's clip shifted one pixel right; the export drawn into a viewport of its own size (the
+//!   placement recomputed for it) instead of the window's, shifted.
+//! - `export_ticks_and_titles`: the same, every byte, with the lines on (the ticks, their labels and the centred
+//!   titles) and the lines the export leaves out off (contour sets, landmarks, equator, points, chart outline), on both
+//!   windows. Control: the ends-only labels drawn instead.
+//! - `export_text_sharp`: on both windows, at 2× and 4× the labels are laid out again at the export's scale, not the 1× text magnified.
+//!   Over the clip outside the view square (grown by a point), a label pixel is one where the file differs from the same
+//!   export without labels, a partial one a
+//!   label pixel not the text's full colour (the label pixels' most common colour). With `I` and `P` their counts at
+//!   1× and `I_k`, `P_k` at k×: `I_k ≥ k² I / 2` (the labels are there, at about k² their 1× area) and
+//!   `P_k ≤ (k + k²) P / 2`, halfway between an edge one pixel wide at every scale (partials grow as the outline, k)
+//!   and an edge k pixels wide (as the area, k²), an upscale's. Reported: `I_k / I`, `P_k / P`, and the labels' summed coverage at k× over 1× (k² for glyphs drawn whole). Controls at 2×: the
+//!   file without labels; the 1× layout drawn at 2× (its glyphs magnified); the 1× file and its bare export upscaled
+//!   nearest. The landscape window is 2000 × 1250 pixels, so its 4× fits the 8192 pixels a device draws by default.
 //! - `export_waits_for_a_rendered_frame`: an export asked for before two frames that are laid out and never rendered
 //!   (a headless step, a pass egui discards) is written by the next rendered frame, at the figure's size. Control: the
 //!   job dropped with the unrendered frames, as a callback that took it would drop it, writes no file.
@@ -62,22 +77,62 @@ use crate::windows::export::Act;
 /// The field's samples each way: few, so every texel edge is a place a misaligned export would show.
 const FIELD: [usize; 2] = [8, 8];
 
+/// A window taller than wide, in pixels: the square fills the canvas's width, and the horizontal axis's strip lies in
+/// the canvas under it.
+const PORTRAIT: [u32; 2] = [1300, 2000];
+
 struct Rig {
     app: App<RealSide>,
     h: Headless,
     canvas: Arc<RealCanvas>,
+    /// The window, in pixels.
+    size: [u32; 2],
 }
 
 fn rig() -> Rig {
+    rig_at(SIZE)
+}
+
+/// The rig on a window `size` pixels in size.
+fn rig_at(size: [u32; 2]) -> Rig {
     let (side, canvas) = open_capture(&Cpu, FIELD, None).expect("the real side");
     let mut app = App::new(side, FORMAT);
     app.lines.visible = false;
-    let mut h = Headless::new(SIZE, PIXELS_PER_POINT);
-    for _ in 0..3 {
-        let _ = render_frame_on(canvas.as_ref(), &mut app, &mut h);
-        canvas.wait();
+    let h = Headless::new(size, PIXELS_PER_POINT);
+    let mut r = Rig {
+        app,
+        h,
+        canvas,
+        size,
+    };
+    settle(&mut r);
+    r
+}
+
+/// Draws frames, each waiting for the field, until two in a row are the same picture: the planner refines over
+/// several frames, and a check that draws the figure again must find the canvas the export drew.
+fn settle(r: &mut Rig) {
+    let mut last = Vec::new();
+    for _ in 0..SETTLE_FRAMES {
+        let shot = shoot(r);
+        r.canvas.wait();
+        if shot == last {
+            return;
+        }
+        last = shot;
     }
-    Rig { app, h, canvas }
+    panic!("the picture still changes after {SETTLE_FRAMES} frames");
+}
+
+/// The most frames [`settle`] draws.
+const SETTLE_FRAMES: usize = 24;
+
+/// Runs and renders one frame of the rig at its window's size: the screen's pixels.
+fn shoot(r: &mut Rig) -> Vec<u8> {
+    let output = r.h.frame(&mut r.app, Vec::new());
+    let primitives = r.h.ctx.tessellate(output.shapes, PIXELS_PER_POINT);
+    let clear = crate::app::clear_colour(&r.h.ctx.global_style().visuals);
+    crate::capture::render_at(r.canvas.as_ref(), &r.h.textures, &primitives, clear, r.size)
 }
 
 fn dir(name: &str) -> PathBuf {
@@ -115,7 +170,7 @@ fn export(r: &mut Rig, path: &Path, multiple: u32, pxpack: bool) -> Vec<u8> {
         pxpack,
         wgsl: false,
     });
-    let shot = render_frame_on(r.canvas.as_ref(), &mut r.app, &mut r.h);
+    let shot = shoot(r);
     r.app.collect_png_note();
     assert!(
         r.app
@@ -127,7 +182,7 @@ fn export(r: &mut Rig, path: &Path, multiple: u32, pxpack: bool) -> Vec<u8> {
         "the export's note: {:?}",
         r.app.windows.export.note
     );
-    shot.rgba
+    shot
 }
 
 /// A PNG's RGBA pixels and size.
@@ -146,10 +201,10 @@ fn decode(path: &Path) -> (Vec<u8>, [u32; 2]) {
     (data, [info.width, info.height])
 }
 
-/// The pixels of `rgba`, a `SIZE` capture, inside `clip`.
-fn crop(rgba: &[u8], clip: [u32; 4]) -> Vec<u8> {
+/// The pixels of `rgba`, a capture of the rig's window, inside `clip`.
+fn crop(r: &Rig, rgba: &[u8], clip: [u32; 4]) -> Vec<u8> {
     let [x0, y0, x1, y1] = clip.map(|v| v as usize);
-    let row = SIZE[0] as usize * 4;
+    let row = r.size[0] as usize * 4;
     (y0..y1)
         .flat_map(|y| rgba[y * row + x0 * 4..y * row + x1 * 4].iter().copied())
         .collect()
@@ -165,12 +220,25 @@ fn check_equal(export: &[u8], screen: &[u8]) {
     assert_eq!(differ, 0, "pixels of the export not the screen's");
 }
 
-/// `rgba`, a capture of `clip`, with the axes' strips beside the view square blanked. The figure's layer paints the
-/// axes' titles and labels there with egui, over the canvas; the export is the figure alone, so it has none of them.
-fn without_strips(rgba: &[u8], r: &Rig, clip: [u32; 4]) -> Vec<u8> {
-    let (layout, _) = drawn(r);
-    let (square, _) = crate::explore::axis_labels::figure_in(layout.figure, layout.field);
-    let (strip_x, strip_y) = crate::explore::axis_labels::strips(square);
+/// The axes' overlay of an export at `multiple`, as the app lays it out for the rig's frame.
+fn overlay(r: &Rig, multiple: u32) -> share::Overlay {
+    let (layout, shown) = drawn(r);
+    r.app
+        .export_overlay(&r.h.ctx, &layout, shown.clip, multiple)
+}
+
+/// The figure drawn as the export draws it, at `multiple`, with `overlay` over it.
+fn figure(r: &mut Rig, f: Frame, multiple: u32, overlay: &share::Overlay) -> Vec<u8> {
+    let (_, shown) = drawn(r);
+    let canvas = r.app.side().figure(shown.placement).expect("the canvas");
+    let clear = crate::app::clear_colour(&r.h.ctx.global_style().visuals).to_array();
+    share::read_figure(canvas.as_ref(), FORMAT, f, multiple, clear, overlay)
+        .expect("drawn")
+        .bytes
+}
+
+/// `rgba`, a 1× capture of `clip`, with the pixels inside `rect` (points) blanked.
+fn blanked(rgba: &[u8], clip: [u32; 4], rect: Rect) -> Vec<u8> {
     let width = (clip[2] - clip[0]) as usize;
     let mut out = rgba.to_vec();
     for (i, px) in out.chunks_mut(4).enumerate() {
@@ -178,61 +246,299 @@ fn without_strips(rgba: &[u8], r: &Rig, clip: [u32; 4]) -> Vec<u8> {
             (clip[0] as usize + i % width) as f32 + 0.5,
             (clip[1] as usize + i / width) as f32 + 0.5,
         ) / PIXELS_PER_POINT;
-        if strip_x.contains(at) || strip_y.contains(at) {
+        if rect.contains(at) {
             px.fill(0);
         }
     }
     out
 }
 
-#[test]
-fn export_equals_screen() {
-    let mut r = rig();
+/// The strip of the axes that lies in the canvas on the rig's window: the vertical one where the canvas is wider than
+/// the square, the horizontal one where it is taller.
+fn strip_in_clip(r: &Rig) -> Rect {
+    let (layout, shown) = drawn(r);
+    let (square, _) = crate::explore::axis_labels::figure_in(layout.figure, layout.field);
+    let (strip_x, strip_y) = crate::explore::axis_labels::strips(square);
+    if shown.clip.contains_rect(strip_x) {
+        strip_x
+    } else {
+        strip_y
+    }
+}
+
+/// Exports the rig's figure at 1× and checks it against the screen, every byte, with the controls: `what` names the
+/// window, `ticks` whether the lines (ticks and titles) are on.
+fn check_against_screen(r: &mut Rig, what: &str, ticks: bool) {
     let d = dir("equal");
     let path = d.join("one.png");
-    let screen = export(&mut r, &path, 1, false);
-    let f = frame(&r);
+    let screen = export(r, &path, 1, false);
+    let f = frame(r);
     let (png, size) = decode(&path);
     assert_eq!(size, f.size(1));
-    let screen = crop(&screen, f.clip);
-    // The control's bug: the screen with the axes' egui labels left in, which the figure-only export doesn't draw.
-    rejects_with("the axes' labels compared", "not the screen's", || {
-        check_equal(&png, &screen)
-    });
-    let png = without_strips(&png, &r, f.clip);
-    let screen = without_strips(&screen, &r, f.clip);
-    let blank = png.chunks(4).filter(|p| *p == [0; 4]).count();
-    eprintln!("export_equals_screen: {blank} pixels in the axes' strips left out");
+    let screen = crop(r, &screen, f.clip);
     check_equal(&png, &screen);
+    let bare = figure(r, f, 1, &share::Overlay::default());
+    let (ink, partial) = ink(&beside(r, &png, f, 1), &beside(r, &bare, f, 1));
     eprintln!(
-        "export_equals_screen: {} × {} pixels compared, clip {:?}",
+        "{what}: {} × {} pixels compared, clip {:?}; {ink} of them the axes' labels ({partial} partial)",
         size[0], size[1], f.clip
     );
-    let (layout, shown) = drawn(&r);
-    let canvas = r.app.side().figure(shown.placement).expect("the canvas");
-    let clear = crate::app::clear_colour(&r.h.ctx.global_style().visuals).to_array();
+    // The control's bug: the figure alone, the labels missing from the file.
+    rejects_with("an export without the labels", "not the screen's", || {
+        check_equal(&bare, &screen)
+    });
+    if ticks {
+        // The control's bug: the ends-only labels, the layout with the lines off, drawn instead of the ticks and titles.
+        r.app.lines.axes.ends_only = true;
+        let ends = overlay(r, 1);
+        r.app.lines.axes.ends_only = false;
+        let wrong = figure(r, f, 1, &ends);
+        rejects_with("the ends-only labels", "not the screen's", || {
+            check_equal(&wrong, &screen)
+        });
+        return;
+    }
+    // The control's bug: the strip in the clip, where the labels stand, left out of the file.
+    let strip = strip_in_clip(r);
+    rejects_with("an export without its strip", "not the screen's", || {
+        check_equal(&blanked(&png, f.clip, strip), &screen)
+    });
+    let labels = overlay(r, 1);
     // The control's bug: the clip one pixel to the right.
     let shifted = Frame {
         clip: [f.clip[0] + 1, f.clip[1], f.clip[2] + 1, f.clip[3]],
         ..f
     };
-    let moved = share::read_figure(canvas.as_ref(), FORMAT, shifted, 1, clear).expect("drawn");
+    let moved = figure(r, shifted, 1, &labels);
     rejects_with("an export shifted a pixel", "not the screen's", || {
-        check_equal(&without_strips(&moved.bytes, &r, f.clip), &screen)
+        check_equal(&moved, &screen)
     });
     // The control's bug: the export's own viewport, the placement recomputed for the clip rect.
+    let (layout, shown) = drawn(r);
     let own = Frame {
         window: f.size(1),
         clip: [0, 0, f.size(1)[0], f.size(1)[1]],
     };
     let placement = within(shown.placement, layout.window, shown.clip);
     let canvas = r.app.side().figure(placement).expect("the canvas");
-    let replaced = share::read_figure(canvas.as_ref(), FORMAT, own, 1, clear).expect("drawn");
+    let clear = crate::app::clear_colour(&r.h.ctx.global_style().visuals).to_array();
+    let replaced =
+        share::read_figure(canvas.as_ref(), FORMAT, own, 1, clear, &labels).expect("drawn");
     rejects_with(
         "an export in a viewport of its own",
         "not the screen's",
-        || check_equal(&without_strips(&replaced.bytes, &r, f.clip), &screen),
+        || check_equal(&replaced.bytes, &screen),
     );
+}
+
+#[test]
+fn export_equals_screen() {
+    check_against_screen(&mut rig(), "export_equals_screen, landscape", false);
+    check_against_screen(
+        &mut rig_at(PORTRAIT),
+        "export_equals_screen, portrait",
+        false,
+    );
+}
+
+/// The rig with the ticks and titles on and the lines the export leaves out off.
+fn with_ticks(r: &mut Rig) {
+    r.app.lines.visible = true;
+    r.app.lines.axes.ends_only = false;
+    r.app.lines.sets.clear();
+    r.app.lines.landmarks = false;
+    r.app.lines.equator = false;
+    r.app.lines.points.show = false;
+    let overlays = Overlays {
+        chart_outline: false,
+        ..r.app.snapshot().render.overlays.clone()
+    };
+    r.app.set_field(SetField {
+        edit: Edit::Render(RenderField::Overlays(overlays)),
+        no_history: false,
+    });
+    settle(r);
+}
+
+#[test]
+fn export_ticks_and_titles() {
+    for (what, size) in [("landscape", SIZE), ("portrait", PORTRAIT)] {
+        let mut r = rig_at(size);
+        with_ticks(&mut r);
+        check_against_screen(&mut r, &format!("export_ticks_and_titles, {what}"), true);
+    }
+}
+
+/// The label pixels of `file` against `bare`, the same export without labels, and the partial ones among them: label
+/// pixels not the most common label colour, the text's full one.
+fn ink(file: &[u8], bare: &[u8]) -> (usize, usize) {
+    assert_eq!(file.len(), bare.len(), "the bare export's size");
+    let mut colours = std::collections::HashMap::<&[u8], usize>::new();
+    let labels: Vec<&[u8]> = file
+        .chunks(4)
+        .zip(bare.chunks(4))
+        .filter(|(a, b)| a != b)
+        .map(|(a, _)| a)
+        .collect();
+    for px in &labels {
+        *colours.entry(px).or_default() += 1;
+    }
+    let full = colours.iter().max_by_key(|(_, n)| **n).map(|(c, _)| *c);
+    let partial = labels.iter().filter(|px| Some(**px) != full).count();
+    (labels.len(), partial)
+}
+
+/// `(I_k, P_k)` of a k× file against `(I, P)` of the 1× one, as `export_text_sharp` reads them.
+fn check_sharp(k: u32, one: (usize, usize), at_k: (usize, usize)) {
+    let (k2, (i, p), (ik, pk)) = (k as usize * k as usize, one, at_k);
+    assert!(i > 0 && p > 0, "no labels in the 1× file: {one:?}");
+    assert!(
+        2 * ik >= k2 * i,
+        "the labels at {k}×: {ik} pixels against {i} at 1×"
+    );
+    assert!(
+        2 * pk <= (k as usize + k2) * p,
+        "the labels' edges at {k}×: {pk} partial pixels against {p} at 1×"
+    );
+}
+
+/// `rgba`, an export of frame `f` at `multiple`, with the view square, grown by a point, blanked: what is left is the
+/// labels' room. Don't measure the labels against a bare export over the square: the test's own draw of the canvas
+/// there can differ from the app's (on the portrait window, measured, by one row of texels).
+fn beside(r: &Rig, rgba: &[u8], f: Frame, multiple: u32) -> Vec<u8> {
+    let (layout, _) = drawn(r);
+    let (square, _) = crate::explore::axis_labels::figure_in(layout.figure, layout.field);
+    let square = square.expand(1.0);
+    let width = (f.size(multiple)[0]) as usize;
+    let scale = PIXELS_PER_POINT * multiple as f32;
+    let mut out = rgba.to_vec();
+    for (i, px) in out.chunks_mut(4).enumerate() {
+        let at = eframe::egui::pos2(
+            (f.clip[0] * multiple) as f32 + (i % width) as f32 + 0.5,
+            (f.clip[1] * multiple) as f32 + (i / width) as f32 + 0.5,
+        ) / scale;
+        if square.contains(at) {
+            px.fill(0);
+        }
+    }
+    out
+}
+
+/// The labels' coverage summed over `file` against `bare`: each pixel's largest channel step from the bare export, as a
+/// share of the largest over all pixels.
+fn mass(file: &[u8], bare: &[u8]) -> f64 {
+    let steps: Vec<f64> = file
+        .chunks(4)
+        .zip(bare.chunks(4))
+        .map(|(a, b)| {
+            (0..3)
+                .map(|c| (f64::from(a[c]) - f64::from(b[c])).abs())
+                .fold(0.0, f64::max)
+        })
+        .collect();
+    let full = steps.iter().copied().fold(0.0, f64::max);
+    steps.iter().sum::<f64>() / full
+}
+
+/// `rgba`, an image `w` pixels wide, upscaled `k` times by repeating each pixel.
+fn nearest(rgba: &[u8], w: usize, k: usize) -> Vec<u8> {
+    let rows: Vec<&[u8]> = rgba.chunks(w * 4).collect();
+    rows.iter()
+        .flat_map(|row| {
+            let wide: Vec<u8> = row
+                .chunks(4)
+                .flat_map(|px| std::iter::repeat_n(px, k).flatten().copied())
+                .collect();
+            std::iter::repeat_n(wide, k).flatten()
+        })
+        .collect()
+}
+
+/// `export_text_sharp`'s window, in pixels: its 4× fits the 8192 pixels a device draws by default.
+const SHARP_WINDOW: [u32; 2] = [2000, 1250];
+
+/// `export_text_sharp` on `r`'s window, `what` naming it.
+fn check_text_sharp(r: &mut Rig, what: &str) {
+    let r = &mut *r;
+    let d = dir("sharp");
+    let path = d.join("one.png");
+    let _ = export(r, &path, 1, false);
+    let f = frame(r);
+    let (png, _) = decode(&path);
+    let again = figure(r, f, 1, &overlay(r, 1));
+    eprintln!(
+        "{what}: the test's redraw of the 1× file differs from the app's at {} pixels",
+        png.chunks(4)
+            .zip(again.chunks(4))
+            .filter(|(a, b)| a != b)
+            .count()
+    );
+    let png = beside(r, &png, f, 1);
+    let bare1 = figure(r, f, 1, &share::Overlay::default());
+    let bare1 = beside(r, &bare1, f, 1);
+    let one = ink(&png, &bare1);
+    for k in [2, 4] {
+        let path = d.join(format!("x{k}.png"));
+        let _ = export(r, &path, k, false);
+        let (file, size) = decode(&path);
+        assert_eq!(size, f.size(k));
+        let file = beside(r, &file, f, k);
+        let bare = figure(r, f, k, &share::Overlay::default());
+        let bare = beside(r, &bare, f, k);
+        let at_k = ink(&file, &bare);
+        eprintln!(
+            "{what}: {k}×: {} label pixels, {} partial; 1×: {} and {}; I_k / I = {:.3} (≥ {:.1}), P_k / P = {:.3} (≤ {:.1})",
+            at_k.0,
+            at_k.1,
+            one.0,
+            one.1,
+            at_k.0 as f64 / one.0 as f64,
+            f64::from(k * k) / 2.0,
+            at_k.1 as f64 / one.1 as f64,
+            f64::from(k + k * k) / 2.0
+        );
+        eprintln!(
+            "{what}: {k}×: ink mass {:.1} against {:.1} at 1×, ratio {:.3}",
+            mass(&file, &bare),
+            mass(&png, &bare1),
+            mass(&file, &bare) / mass(&png, &bare1)
+        );
+        check_sharp(k, one, at_k);
+        if k != 2 {
+            continue;
+        }
+        // The control's bug: the labels missing from the file.
+        rejects_with("a 2× file without labels", "the labels at 2×", || {
+            check_sharp(k, one, ink(&bare, &bare))
+        });
+        // The control's bug: the 1× layout drawn at 2×, its glyphs magnified.
+        let magnified = share::Overlay {
+            pixels_per_point: PIXELS_PER_POINT * k as f32,
+            ..overlay(r, 1)
+        };
+        let up = figure(r, f, k, &magnified);
+        let up = ink(&beside(r, &up, f, k), &bare);
+        eprintln!("{what}: control, the 1× layout at 2×: {up:?}");
+        rejects_with(
+            "the 1× layout magnified",
+            "the labels' edges at 2×",
+            || check_sharp(k, one, up),
+        );
+        // The control's bug: the 1× file upscaled.
+        let w = f.size(1)[0] as usize;
+        let upscaled = ink(&nearest(&png, w, 2), &nearest(&bare1, w, 2));
+        eprintln!("{what}: control, the 1× file upscaled: {upscaled:?}");
+        rejects_with("the 1× file upscaled", "the labels' edges at 2×", || {
+            check_sharp(k, one, upscaled)
+        });
+    }
+}
+
+#[test]
+fn export_text_sharp() {
+    // The capture's window at 4× is wider than the 8192 pixels a device draws by default.
+    check_text_sharp(&mut rig_at(SHARP_WINDOW), "export_text_sharp, landscape");
+    check_text_sharp(&mut rig_at(PORTRAIT), "export_text_sharp, portrait");
 }
 
 /// Asks for a 1× export to `path`, lays out two frames that are never rendered, `lost` dropping the job as their
