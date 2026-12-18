@@ -95,6 +95,9 @@ pub enum Step {
     Tier(engine::field::ensemble::Tier),
     /// Turn the unresolved overlay on, the other overlays as they are: its outlines and its readout.
     Unresolved,
+    /// Turn the quad debug overlay off (`--quad` turns it on), the other overlays as they are: a shot at a small quad
+    /// with no quad lines, labels or status line.
+    QuadOverlayOff,
     /// Pin the IC under [`HOVER_AT`] and open the Inspector on it, pane 1 as the case sets it.
     Inspector(InspectorCase),
     /// Open Export & share and press Save PNG…, the file [`EXPORT_FILE`] in the temporary directory.
@@ -396,7 +399,8 @@ pub const LOCK_AT: (f32, f32) = (0.35, 0.6);
 
 /// The steps by name: the closed list (RQ-253), with the keyboard's keys (TASK-M6-25), the Manifold view's
 /// (TASK-M6-26), the hover, Alt+1 and Space (TASK-M6-27), and R-451 B8's compass cases (TASK-M6-33).
-pub const STEPS: [(&str, Step); 62] = [
+pub const STEPS: [(&str, Step); 63] = [
+    ("quad_overlay_off", Step::QuadOverlayOff),
     ("f3", Step::F3),
     ("raise_warning", Step::RaiseWarning),
     ("raise_error", Step::RaiseError),
@@ -862,10 +866,23 @@ fn play<S: crate::side::EngineSide>(
         }
         Step::Present => app.present = true,
         Step::RefineOff => app.windows.run.refine = false,
-        Step::Unresolved => {
-            let overlays = engine::contract::render_state::Overlays {
-                unresolved: true,
-                ..app.snapshot().render.overlays.clone()
+        Step::Unresolved | Step::QuadOverlayOff => {
+            let now = app.snapshot().render.overlays.clone();
+            let overlays = if *step == Step::Unresolved {
+                engine::contract::render_state::Overlays {
+                    unresolved: true,
+                    ..now
+                }
+            } else {
+                engine::contract::render_state::Overlays {
+                    quad_lines: false,
+                    texel_grid: false,
+                    quad_labels: false,
+                    queue_ranks: false,
+                    cancelled_quads: false,
+                    cache_state: false,
+                    ..now
+                }
             };
             app.set_field(engine::contract::set_field::SetField {
                 edit: engine::contract::set_field::Edit::Render(
