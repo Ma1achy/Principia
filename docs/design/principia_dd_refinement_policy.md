@@ -68,6 +68,19 @@ the floor like any other: a quad decided while its copies are still to come spli
 make the converged tree hang on when they landed. So under the shipped trigger the criterion's `tau` changes no depth in
 view; it weighs only the planner's order.
 
+**Past the floor and off screen the criterion decides** (`engine::quadtree::adaptive`). At or below the floor in view,
+and off screen at any size, a resolved block keeps, §2's stop floors, a repeated decode stops as `Collapsed`, an
+exhausted block is `Undetermined`, and an unresolved block splits, down to `MAX_REL_DEPTH` or the picture's budget. A
+quad there whose copies are still to come waits for them, so the converged tree does not hang on when they landed.
+`ScreenFloor` is now only the camera's stop for a quad with no copies to read. Off-screen quads are asked for after the
+picture's while the refinement's cap has room.
+
+**The exponent's unit in the build** is the child quad against its own box in an ancestor: `alpha_area = log₂(4^k ·
+s_coarse / s_fine) / k`, `s` the structured unresolved footprints (zero below `refine_structure_min`), the ancestor the
+grandparent (`k = 2`) where it is resolved, else the parent (`k = 1`). Texels are cell-centred and tile the quad, so
+every footprint weighs one; prin-rs's half weights on quad edges, and its edge-share guard, are for samples on cell
+corners and are not ported. A block whose every unresolved footprint is exhausted is never floored.
+
 | region | who decides depth | what the criterion does |
 |---|---|---|
 | **in view, above screen floor** | the **camera** — must reach `tile ≤ 1` | decides **order** only |

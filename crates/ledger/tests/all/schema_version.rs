@@ -761,9 +761,14 @@ const BLEND: [&str; 8] = [
     "align_iterations",
 ];
 
-/// The refinement's split threshold `tau`, which decides which footprints the resolve calls unresolved and no stored
-/// bit's meaning, so it is not hashed.
-const REFINE: [&str; 1] = ["refine_tau"];
+/// The refinement's split threshold `tau` and its stop's `alpha_lo` and neighbour agreement, which decide where the tree
+/// splits and stops and no stored bit's meaning, so they are not hashed.
+const REFINE: [&str; 4] = [
+    "refine_tau",
+    "refine_alpha_lo",
+    "refine_structure_agree",
+    "refine_structure_min",
+];
 
 /// The collinear-perpendicular Jacobi plane's preset: its home `L`, the window the preset opens on, and the two
 /// landmark values of `a`, which place a view and its lines, never what a stored bit means, so they are not hashed.

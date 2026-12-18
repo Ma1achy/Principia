@@ -25,6 +25,16 @@
 //! (`crate::seam`): its spread clauses do not fire, a copy the chart's mask blanked (`decode_failed`) does not make it
 //! undetermined, and a non-finite or exhausted copy still does.
 //!
+//! **Structure** (refinement policy § 2.1): an unresolved footprint is structured where at least two of its eight
+//! neighbours in the quad share copy 0's event class and land within `refine_structure_agree` (chord/2) of copy 0's
+//! `n̂`. A sea's neighbours are independent draws and agree by chance a few times in ten thousand; a filament's agree
+//! along it. Texels are cell-centred and tile the quad, so every footprint weighs one: don't port prin-rs's half
+//! weights on the quad's edges, which are for samples on the cell corners.
+//!
+//! **A repeat** ([`quad`]): a footprint whose copy 0 record is bitwise another's in the quad, a failed one aside. A
+//! decode that ran out of precision gives repeated initial conditions, whose spread is exactly 0 and reads resolved;
+//! the stop tests the repeat, never a zero spread, since a uniform region has a zero spread over distinct ones.
+//!
 //! **The quad** ([`quad`]): every footprint's verdict, the counts `decide` reads ([`Counts`]), and the
 //! [`QuadReduction`] members this pass reduces ([`reduction`]); the rest stay 0.
 
@@ -229,6 +239,13 @@ pub struct Footprint {
     pub seam: bool,
     /// The verdict: counted in `n_unresolved`.
     pub unresolved: bool,
+    /// Copy 0's `n̂` and event class: what neighbour agreement compares.
+    pub nominal: [f32; 3],
+    pub class: u32,
+    /// Unresolved, and two of its eight neighbours agree with it: structure, not noise.
+    pub structured: bool,
+    /// Copy 0's record is bitwise another footprint's of the quad: the decode repeated.
+    pub repeat: bool,
 }
 
 /// How a copy reads to the seam clause: its branch, or masked, or non-finite. A `decode_failed` copy is the mask's
@@ -275,6 +292,46 @@ pub fn footprint(copies: &[CopyIn], landing: u32, tau: f64) -> Footprint {
         exhausted,
         seam,
         unresolved: undetermined || over_tau || disagree,
+        nominal: copies.first().map_or([f32::NAN; 3], |c| c.n),
+        class: copies.first().map_or(u32::MAX, |c| c.class),
+        structured: false,
+        repeat: false,
+    }
+}
+
+/// Whether footprints `a` and `b` agree: one event class, and copy 0's `n̂` within `refine_structure_agree` (chord/2).
+fn agree(a: &Footprint, b: &Footprint) -> bool {
+    let d2: f64 = (0..3)
+        .map(|k| {
+            let d = f64::from(a.nominal[k]) - f64::from(b.nominal[k]);
+            d * d
+        })
+        .sum();
+    let bound = 2.0 * ledger::constants::REFINE_STRUCTURE_AGREE.number();
+    a.class == b.class && d2.is_finite() && d2 <= bound * bound
+}
+
+/// Marks each unresolved footprint of the `n × n` `footprints` (row by row from the bottom) with two agreeing neighbours
+/// of its eight in the quad as structured.
+pub fn mark_structure(footprints: &mut [Footprint], n: usize) {
+    let marks: Vec<bool> = (0..footprints.len())
+        .map(|i| {
+            let p = &footprints[i];
+            if !p.unresolved {
+                return false;
+            }
+            let (x, y) = ((i % n) as i64, (i / n) as i64);
+            let agreeing = (-1i64..=1)
+                .flat_map(|dy| (-1i64..=1).map(move |dx| (x + dx, y + dy)))
+                .filter(|&(jx, jy)| (jx, jy) != (x, y))
+                .filter(|&(jx, jy)| jx >= 0 && jy >= 0 && jx < n as i64 && jy < n as i64)
+                .filter(|&(jx, jy)| agree(p, &footprints[jy as usize * n + jx as usize]))
+                .count();
+            agreeing >= 2
+        })
+        .collect();
+    for (p, m) in footprints.iter_mut().zip(marks) {
+        p.structured = m;
     }
 }
 
@@ -303,6 +360,10 @@ pub struct Counts {
     pub exhausted: u32,
     /// `n_seam`.
     pub seam: u32,
+    /// Unresolved footprints that are structure.
+    pub structured: u32,
+    /// Footprints whose copy 0 repeats another's.
+    pub repeat: u32,
     /// `N²`.
     pub footprints: u32,
 }
@@ -318,6 +379,8 @@ impl Counts {
             undetermined: count(|p| p.undetermined),
             exhausted: count(|p| p.exhausted),
             seam: count(|p| p.seam),
+            structured: count(|p| p.structured),
+            repeat: count(|p| p.repeat),
             footprints: footprints.len() as u32,
         }
     }
@@ -349,6 +412,20 @@ pub struct QuadResolve {
 }
 
 impl QuadResolve {
+    /// Marks the footprints `repeat` flags as repeats and counts them again.
+    pub fn mark_repeats(&mut self, repeat: &[bool]) {
+        for (p, &r) in self.footprints.iter_mut().zip(repeat) {
+            p.repeat = r;
+        }
+        self.counts = Counts::of(&self.footprints);
+    }
+
+    /// The footprints in texels `[x0, x1) × [y0, y1)`.
+    pub fn region(&self, x: [usize; 2], y: [usize; 2]) -> impl Iterator<Item = &Footprint> {
+        (y[0]..y[1].min(self.n))
+            .flat_map(move |j| (x[0]..x[1].min(self.n)).filter_map(move |i| self.at(i, j)))
+    }
+
     /// Texel `(x, y)`'s resolve, `y` up from the bottom row.
     pub fn at(&self, x: usize, y: usize) -> Option<&Footprint> {
         (x < self.n && y < self.n)
@@ -389,14 +466,40 @@ pub fn reads(copies: &[&Stored]) -> Result<Vec<CopyIn>, ResolveError> {
 pub fn quad(copies: &[&Stored], level: i32, tau: f64) -> Result<QuadResolve, ResolveError> {
     let reads = reads(copies)?;
     let landing = horizon_landing(&copies[0].read);
-    Ok(of_reads(
+    let mut r = of_reads(
         &reads,
         copies[0].field.size[0],
         copies.len(),
         level,
         landing,
         tau,
-    ))
+    );
+    r.mark_repeats(&repeats(&copies[0].records));
+    Ok(r)
+}
+
+/// Which of `records` repeat an earlier or later one bitwise. A failed record (`sim_failed`, `decode_failed`) is never a
+/// repeat: a chart's mask fails every footprint it blanks alike, and that is not a decode out of precision.
+pub fn repeats(records: &[Record]) -> Vec<bool> {
+    // Copy 0's whole record stands for the initial condition: the decoded state is not stored, and equal initial
+    // conditions integrate to equal records.
+    let key = |r: &Record| -> Option<Vec<u32>> {
+        let s = kernel::payload::sd_state(r.sim.packed_a);
+        (s != STATE_SIM_FAILED && s != STATE_DECODE_FAILED).then(|| {
+            let mut k = crate::synthetic::simstate_words(&r.sim);
+            k.extend(r.word);
+            k.extend(crate::synthetic::ic_words(&r.ic));
+            k
+        })
+    };
+    let keys: Vec<Option<Vec<u32>>> = records.iter().map(key).collect();
+    let mut seen: std::collections::HashMap<&[u32], usize> = std::collections::HashMap::new();
+    for k in keys.iter().flatten() {
+        *seen.entry(k.as_slice()).or_insert(0) += 1;
+    }
+    keys.iter()
+        .map(|k| k.as_ref().is_some_and(|k| seen[k.as_slice()] > 1))
+        .collect()
 }
 
 /// [`quad`] from the per-copy reads, footprint-major ([`reads`]), `e1` copies a footprint.
@@ -408,10 +511,11 @@ pub fn of_reads(
     landing: u32,
     tau: f64,
 ) -> QuadResolve {
-    let footprints: Vec<Footprint> = reads
+    let mut footprints: Vec<Footprint> = reads
         .chunks(e1)
         .map(|c| footprint(c, landing, tau))
         .collect();
+    mark_structure(&mut footprints, n);
     let counts = Counts::of(&footprints);
     let reduction = reduction(reads, &footprints, counts, level);
     QuadResolve {

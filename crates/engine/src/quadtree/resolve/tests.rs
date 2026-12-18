@@ -666,3 +666,74 @@ validation::negative_control!(
         }
     })
 );
+
+/// Pass criterion, written before the run: of four records, two bitwise equal bounded ones are repeats, a third that
+/// differs in one position is not, and two equal `decode_failed` ones (a chart's mask) are not.
+fn check_repeats(repeats: fn(&[Record]) -> Vec<bool>) {
+    let mut moved = bounded();
+    moved.sim.r[2][0] = 0.31;
+    let mut masked = Record::default();
+    masked.sim.packed_a = set_state(0, STATE_DECODE_FAILED);
+    let r = repeats(&[bounded(), bounded(), moved, masked, masked]);
+    assert_eq!(&r[..3], &[true, true, false]);
+    assert_eq!(
+        &r[3..],
+        &[false, false],
+        "a mask's failures read as repeats"
+    );
+}
+
+#[test]
+fn a_repeat_is_a_bitwise_equal_record_never_a_failed_one() {
+    check_repeats(repeats);
+}
+
+validation::negative_control!(
+    a_repeat_is_a_bitwise_equal_record_never_a_failed_one,
+    "failed records compared like any other",
+    expected = "a mask's failures read as repeats",
+    check_repeats(|records| {
+        records
+            .iter()
+            .map(|a| records.iter().filter(|b| *b == a).count() > 1)
+            .collect()
+    })
+);
+
+/// Pass criterion, written before the run: `quad` marks the repeats of copy 0's records, and the counts carry them.
+fn check_quad_repeats(distinct: bool) {
+    let read = ReadParams {
+        dt_macro: DELTA_SYNC.number() as f32 / 8.0,
+        delta_sync: DELTA_SYNC.number() as f32,
+        horizon_steps: 80,
+        ..Default::default()
+    };
+    let mut records = vec![bounded(); 4];
+    if distinct {
+        for (k, r) in records.iter_mut().enumerate() {
+            r.sim.r[2][0] += k as f32;
+        }
+    }
+    let s = Stored {
+        field: crate::field::Field {
+            size: [2, 2],
+            outcomes: vec![Default::default(); 4],
+        },
+        records,
+        read,
+    };
+    let q = quad(&[&s, &s], 0, TAU).expect("one size");
+    assert_eq!(q.counts.repeat, 4, "the repeated decode was not counted");
+}
+
+#[test]
+fn a_quad_counts_its_repeated_footprints() {
+    check_quad_repeats(false);
+}
+
+validation::negative_control!(
+    a_quad_counts_its_repeated_footprints,
+    "distinct records",
+    expected = "the repeated decode was not counted",
+    check_quad_repeats(true)
+);
