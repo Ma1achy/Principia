@@ -107,12 +107,18 @@ pub trait EngineSide {
     /// The time source the app's clock reads; `None` holds the clock.
     fn time_source(&mut self) -> Option<&mut dyn TimeSource>;
 
-    /// While a scrub back re-integrates, how far it has come, `0` to `1`: Time reads it as "refining · N%". The plan
-    /// is unclear here (what the fraction counts); chose none on every side, because no side re-integrates on a scrub
-    /// yet.
+    /// While a scrub re-integrates, how far it has come, `0` to `1`: Time reads it as "refining · N%". On the real
+    /// side it is the view's quads at the playhead's landing over the view's quads, from the frame the playhead's
+    /// landing moves to the first frame the figure is drawn there, which reads 1. None by default: the mock
+    /// re-integrates nothing.
     fn refining(&self) -> Option<f64> {
         None
     }
+
+    /// Takes in the quads finished since the last frame and updates [`Self::refining`], before the frame's panels read
+    /// the side: the figure painted later in the frame is then the one the reading is of. Don't drop the call or move
+    /// it after the panels: Time would read 100% a frame after the figure reached the playhead.
+    fn collect(&mut self) {}
 
     /// The region of the figure `view = [s₀, t₀, s₁, t₁]` as the engine measures it: clipped to the quad the figure
     /// draws; none where the side draws no quad, or the view leaves nothing of it.
@@ -360,18 +366,25 @@ pub struct QuadOverlay {
     pub tau: f64,
 }
 
-/// The footprint resolves of the quads drawn, kept while the anchor, `N` and the copies drawn stand.
+/// The footprint resolves of the quads drawn, kept while the anchor, `N`, the copies drawn and the landing stand.
 #[derive(Default)]
 pub(crate) struct Resolves {
-    /// The anchor, `N` and the copies a footprint the resolves were made under.
-    under: Option<(SimConfig, usize, u32)>,
+    /// The anchor, `N`, the copies a footprint and the landing the resolves were made under.
+    under: Option<(SimConfig, usize, u32, Option<u32>)>,
     pub(crate) quads: HashMap<QuadAddress, Arc<QuadResolve>>,
 }
 
 impl Resolves {
-    /// Starts afresh where the anchor, `N` or the copies a footprint differ from those the resolves were made under.
-    pub(crate) fn under(&mut self, anchor: &SimConfig, n: usize, copies: u32) {
-        let under = (anchor.clone(), n, copies);
+    /// Starts afresh where the anchor, `N`, the copies a footprint or the landing differ from those the resolves were
+    /// made under.
+    pub(crate) fn under(
+        &mut self,
+        anchor: &SimConfig,
+        n: usize,
+        copies: u32,
+        landing: Option<u32>,
+    ) {
+        let under = (anchor.clone(), n, copies, landing);
         if self.under.as_ref() != Some(&under) {
             *self = Self {
                 under: Some(under),
@@ -380,7 +393,8 @@ impl Resolves {
         }
     }
 
-    /// Resolves the quad at `address` from its `copies` planes in `cache`, each through its image; whether it was. A quad
+    /// Resolves the quad at `address` from its `copies` planes in `cache` at `landing`, each through its image; whether
+    /// it was. A quad
     /// with a copy `held` does not count, or held without records, is not. Don't resolve through
     /// [`draw::copy_body`]'s stand-in of copy 0 for a copy still to come: `E + 1` identical copies read as a spread of
     /// 0, a quad resolved before it is computed.
@@ -392,10 +406,12 @@ impl Resolves {
         address: QuadAddress,
         (n, copies): (usize, u32),
         repeats: &engine::quadtree::repeat::Repeats,
-        source: &KeySource,
+        (source, landing): (&KeySource, Option<u32>),
         held: &dyn Fn(&QuadKey) -> bool,
     ) -> bool {
-        let key = |k: u32| QuadKey::of_copy(anchor, &Quad { address, n }, source.clone(), k);
+        let key = |k: u32| {
+            QuadKey::of_copy(anchor, &Quad { address, n }, source.clone(), k).at_landing(landing)
+        };
         if !(0..copies).all(|k| held(&key(k))) {
             return false;
         }
@@ -640,6 +656,8 @@ struct Drawn {
     /// The key the grid's quads are anchored under and their texels across: with a cell's address it names the quad
     /// the hover reads from the cache.
     anchored: Option<(SimConfig, usize)>,
+    /// The landing the quads' records stand at ([`QuadKey::landing`]), `None` the horizon's: one for the whole picture.
+    landing: Option<u32>,
     /// A field computed ahead and drawn as it is (the capture's): the hover reads it as one quad.
     opened: Option<Sampled>,
 }
@@ -659,6 +677,8 @@ struct Wanted {
     n: usize,
     /// What the quads are computed by: the keys' source.
     source: KeySource,
+    /// The landing the quads are asked for at: the playhead's, `None` the horizon's.
+    landing: Option<u32>,
     /// The key of each quad the tree's leaves show or ask for.
     keys: HashMap<QuadAddress, QuadKey>,
     /// Those quads, nearest the view's centre first.
@@ -667,6 +687,58 @@ struct Wanted {
     tree: adaptive::Tree,
     /// The deepest level the tree's policy allows: what its stops foreclose down to.
     deepest: i32,
+}
+
+impl Wanted {
+    /// The key of copy `copy` of the quad at `address` under `anchor`, its records at `landing`.
+    fn key_at(
+        &self,
+        anchor: &SimConfig,
+        address: QuadAddress,
+        copy: u32,
+        landing: Option<u32>,
+    ) -> QuadKey {
+        let quad = Quad { address, n: self.n };
+        QuadKey::of_copy(anchor, &quad, self.source.clone(), copy).at_landing(landing)
+    }
+}
+
+/// A scrub's re-integration: from the frame the playhead's landing moves under the same anchor until the frame the
+/// view's quads have all reached it. Its reading is the share of the view's cells drawn at the playhead's landing, by
+/// their own quad or an ancestor's: an ancestor counts, so the adaptive tree growing finer leaves, whose cells the
+/// coarser quads stand in for, never lowers it.
+#[derive(Debug, Default)]
+struct Scrub {
+    /// The anchor count and the landing last followed.
+    followed: Option<(u64, Option<u32>)>,
+    /// A re-integration is under way.
+    live: bool,
+    /// What [`EngineSide::refining`] reads: the share after the last frame, while one is under way or on the frame it
+    /// ends.
+    reading: Option<f64>,
+}
+
+impl Scrub {
+    /// One frame: the anchor count, the landing wanted and the share of the view's cells at it. A move of the landing
+    /// under the same anchor starts a re-integration, unless the view is already all there (a scrub back to landings
+    /// held); a new anchor ends one, as its quads are a new picture and no scrub.
+    fn frame(&mut self, anchor: u64, landing: Option<u32>, share: f64) {
+        match self.followed.replace((anchor, landing)) {
+            Some((a, l)) if a == anchor && l != landing => self.live = share < 1.0,
+            Some((a, _)) if a != anchor => self.live = false,
+            _ => {}
+        }
+        self.reading = self.live.then_some(share.clamp(0.0, 1.0));
+        if share >= 1.0 {
+            self.live = false;
+        }
+    }
+
+    /// Ends the re-integration in hand: Cancel stops it, and a new anchor is no scrub.
+    fn end(&mut self) {
+        self.live = false;
+        self.reading = None;
+    }
 }
 
 /// `E + 1` planes, at most each of `caps` and at least one. Counted in `u64`: don't add in `usize`, which on a 32-bit
@@ -767,6 +839,14 @@ pub struct RealSide {
     /// The most planes a picture's device holds, below the canvas's: a small device, the tests'.
     #[cfg(test)]
     device_planes: usize,
+    /// The quads keyed on the sim key alone, the playhead ignored: a control's.
+    #[cfg(test)]
+    ignores_playhead: bool,
+    /// The frame's quads were taken in by [`EngineSide::collect`]: the figure draws what the reading was of.
+    collected: bool,
+    /// [`EngineSide::collect`] does nothing: a control's.
+    #[cfg(test)]
+    uncollected: bool,
     /// The picture is out of date: a quad arrived, left or was dropped, or the grid moved.
     dirty: bool,
     /// How many quads of the grid are not held and not failed: what is still to compute.
@@ -798,6 +878,11 @@ pub struct RealSide {
     /// `MAX_REL_DEPTH` and the screen floor's rule, the tree's knobs.
     max_rel_depth: u32,
     floor: adaptive::Floor,
+    /// The scrub's re-integration and its reading.
+    scrub: Scrub,
+    /// The anchor count and landing of the picture drawn, and the landing of the last quad delivered for the anchor.
+    shown: Option<(u64, Option<u32>)>,
+    delivered: Option<(u64, Option<u32>)>,
     /// The rectangle of the plane the view covered at the last frame.
     covered: [f64; 4],
     /// The wall clock Time's clock reads while playing.
@@ -849,6 +934,11 @@ impl RealSide {
             unclamped_copies: false,
             #[cfg(test)]
             device_planes: usize::MAX,
+            #[cfg(test)]
+            ignores_playhead: false,
+            collected: false,
+            #[cfg(test)]
+            uncollected: false,
             dirty: false,
             queued: 0,
             halted: false,
@@ -870,6 +960,9 @@ impl RealSide {
             )
             .max_rel_depth,
             floor: crate::real::FLOOR,
+            scrub: Scrub::default(),
+            shown: None,
+            delivered: None,
             covered: [0.0, 0.0, 1.0, 1.0],
         }
     }
@@ -885,6 +978,7 @@ impl RealSide {
             plane: sim.plane.clone(),
             grid: Grid::covering([0.0, 0.0, 1.0, 1.0], crate::real::quadtree::START_LEVEL, 1),
             anchored: None,
+            landing: None,
             opened: None,
         };
         Self {
@@ -925,6 +1019,11 @@ impl RealSide {
             unclamped_copies: false,
             #[cfg(test)]
             device_planes: usize::MAX,
+            #[cfg(test)]
+            ignores_playhead: false,
+            collected: false,
+            #[cfg(test)]
+            uncollected: false,
             dirty: false,
             queued: 0,
             halted: false,
@@ -946,6 +1045,9 @@ impl RealSide {
             )
             .max_rel_depth,
             floor: crate::real::FLOOR,
+            scrub: Scrub::default(),
+            shown: None,
+            delivered: None,
             covered: [0.0, 0.0, 1.0, 1.0],
         }
     }
@@ -958,6 +1060,7 @@ impl RealSide {
             plane,
             grid: Grid::covering([0.0, 0.0, 1.0, 1.0], crate::real::quadtree::START_LEVEL, 1),
             anchored: None,
+            landing: None,
             opened: None,
         });
         drawn.opened = Some(Sampled { sim, field });
@@ -1178,6 +1281,9 @@ impl RealSide {
         let view = self.store.sim().clone();
         let n = self.quad_n();
         let anchor = self.anchored(&view, restart);
+        // The figure follows the playhead: the quads are asked for, and the tree decided, at its landing. A quad at
+        // another landing is another key, so a scrub grows the tree afresh from the cover.
+        let landing = self.playhead_landing(&anchor);
         let map = ViewMap::between(&anchor.plane, &view.plane).unwrap_or(ViewMap::identity());
         let covered = if self.layer_shown {
             [0.0, 0.0, 1.0, 1.0]
@@ -1205,12 +1311,16 @@ impl RealSide {
         // more cells than `max` would leave its margin blank.
         let level = crate::real::quadtree::level_within(rect, screen_level, max);
         let cover = Grid::covering(rect, level, max);
-        self.deliver();
-        let (tree, deepest) = self.grow(&anchor, &cover, n, rect);
+        // Taken in once a frame: a quad arriving after `collect` waits for the next frame, so the figure never runs
+        // ahead of the reading the panels drew.
+        if !std::mem::take(&mut self.collected) {
+            self.deliver();
+        }
+        let (tree, deepest) = self.grow(&anchor, &cover, n, rect, landing);
         let finest = tree.finest().unwrap_or(level).max(level);
         let grid = Grid::covering(rect, finest, max.max(self.refine_cap(n)));
         let centre = map.view_to_plane([0.5, 0.5]);
-        self.want(&anchor, grid, n, centre, tree, deepest);
+        self.want(&anchor, grid, n, centre, (tree, landing), deepest);
         // In a gesture the view's own quads are not asked for: a coarse cover of where it is heading is, so what a
         // frame queues is never behind quads the next frame throws away.
         let gesture = self
@@ -1230,18 +1340,24 @@ impl RealSide {
         let pointer = self.store.render().hover.at.map(|at| map.view_to_plane(at));
         self.schedule(&anchor, rect, pointer);
         self.show_quads(&anchor);
+        let share = self.landed_share(&anchor, landing);
+        self.scrub.frame(self.anchors, landing, share);
+        if self.halted || self.held {
+            self.scrub.end();
+        }
         self.follow_hover();
     }
 
-    /// The adaptive tree of the view over `cover`'s cells, and the deepest level its policy allows: each quad decided
-    /// from what the cache holds of it. A quad whose copies are all held is resolved and the tree grown again, so a frame
-    /// takes the tree as deep as its held quads allow.
+    /// The adaptive tree of the view over `cover`'s cells at `landing`, and the deepest level its policy allows: each
+    /// quad decided from what the cache holds of it. A quad whose copies are all held is resolved and the tree grown
+    /// again, so a frame takes the tree as deep as its held quads allow.
     fn grow(
         &mut self,
         anchor: &SimConfig,
         cover: &Grid,
         n: usize,
         rect: [f64; 4],
+        landing: Option<u32>,
     ) -> (adaptive::Tree, i32) {
         let camera = adaptive::Camera {
             view: rect,
@@ -1268,9 +1384,9 @@ impl RealSide {
         let planes = self.planes() as u32;
         let repeats = engine::quadtree::repeat::Repeats::of_sim(anchor);
         let key = |address: QuadAddress, copy: u32| {
-            QuadKey::of_copy(anchor, &Quad { address, n }, source.clone(), copy)
+            QuadKey::of_copy(anchor, &Quad { address, n }, source.clone(), copy).at_landing(landing)
         };
-        self.resolves.under(anchor, n, planes);
+        self.resolves.under(anchor, n, planes, landing);
         let cells = cover.cells();
         loop {
             let tree = {
@@ -1314,7 +1430,7 @@ impl RealSide {
                     address,
                     (n, planes),
                     &repeats,
-                    &source,
+                    (&source, landing),
                     &|k| self.cache.contains(k),
                 );
             }
@@ -1403,6 +1519,21 @@ impl RealSide {
         self
     }
 
+    /// The side keyed on the sim key alone, drawing the horizon's quads wherever the playhead is: a control's.
+    #[cfg(test)]
+    pub(crate) fn ignoring_playhead(mut self) -> Self {
+        self.ignores_playhead = true;
+        self
+    }
+
+    /// The side with [`EngineSide::collect`] doing nothing: the quads are taken in when the figure is painted, after
+    /// the panels have read the side.
+    #[cfg(test)]
+    pub(crate) fn uncollected(mut self) -> Self {
+        self.uncollected = true;
+        self
+    }
+
     /// The side on a device that holds at most `planes` planes of a picture.
     #[cfg(test)]
     pub(crate) fn on_device_of_planes(mut self, planes: usize) -> Self {
@@ -1452,12 +1583,17 @@ impl RealSide {
         grid: Grid,
         n: usize,
         centre: [f64; 2],
-        tree: adaptive::Tree,
+        (tree, landing): (adaptive::Tree, Option<u32>),
         deepest: i32,
     ) {
-        let same =
-            |w: &Wanted| w.anchor == self.anchors && w.n == n && w.source == self.settings.source;
-        // A quad that has left forgets whether it was computed here; a new anchor or resolution is other quads.
+        let same = |w: &Wanted| {
+            w.anchor == self.anchors
+                && w.n == n
+                && w.source == self.settings.source
+                && w.landing == landing
+        };
+        // A quad that has left forgets whether it was computed here; a new anchor, resolution or landing is other
+        // quads.
         if self.wanted.as_ref().is_none_or(|w| !same(w)) {
             self.failed.clear();
             self.refused_copies.clear();
@@ -1486,7 +1622,7 @@ impl RealSide {
                 let quad = Quad { address, n };
                 (
                     address,
-                    QuadKey::from(anchor, &quad, self.settings.source.clone()),
+                    QuadKey::from(anchor, &quad, self.settings.source.clone()).at_landing(landing),
                 )
             })
             .collect();
@@ -1501,6 +1637,7 @@ impl RealSide {
             grid,
             n,
             source: self.settings.source.clone(),
+            landing,
             keys,
             order,
             tree,
@@ -1522,7 +1659,7 @@ impl RealSide {
                 };
                 for copy in 0..planes {
                     self.cache
-                        .remove(&QuadKey::of_copy(anchor, &quad, w.source.clone(), copy));
+                        .remove(&w.key_at(anchor, quad.address, copy, w.landing));
                 }
                 self.computed.remove(&node.address);
             }
@@ -1543,9 +1680,7 @@ impl RealSide {
     /// drawn from a held quad (a zoom in on held quads asks for nothing coarser). A cell off the view, which the
     /// prefetch wants, has no view cell below it and is wanted.
     fn cover_needed(cache: &QuadCache, anchor: &SimConfig, w: &Wanted, c: QuadAddress) -> bool {
-        let key_of = |address: QuadAddress| {
-            QuadKey::from(anchor, &Quad { address, n: w.n }, w.source.clone())
-        };
+        let key_of = |address: QuadAddress| w.key_at(anchor, address, 0, w.landing);
         if cache.contains(&key_of(c)) {
             return false;
         }
@@ -1630,6 +1765,7 @@ impl RealSide {
         // in the millions would build millions of keys a frame.
         let settings = planner::Settings {
             copies: self.asked_copies(&w.grid, w.n),
+            landing: w.landing,
             ..self.settings.clone()
         };
         let plan = planner::plan(
@@ -1725,9 +1861,9 @@ impl RealSide {
             let (quad, texel, body) = std::iter::successors(Some(cell), QuadAddress::parent)
                 .find_map(|address| {
                     let quad = Quad { address, n: *n };
-                    let body = self
-                        .cache
-                        .peek(&QuadKey::from(anchor, &quad, real.clone()))?;
+                    let body = self.cache.peek(
+                        &QuadKey::from(anchor, &quad, real.clone()).at_landing(drawn.landing),
+                    )?;
                     Some((quad, quad.texel_at(plane)?, body))
                 })?;
             (quad.sim(anchor), quad, texel, body.field(), Some(body))
@@ -1815,6 +1951,14 @@ impl RealSide {
         self.hover.follow(key);
     }
 
+    /// The playhead's landing on `anchor`'s grid: the landing the figure follows.
+    fn playhead_landing(&self, anchor: &SimConfig) -> Option<u32> {
+        let landing = engine::quadtree::playhead_landing(anchor, self.store.render().playhead.t);
+        #[cfg(test)]
+        let landing = landing.filter(|_| !self.ignores_playhead);
+        landing
+    }
+
     /// Draws the quads the cache holds as one picture where it changed, the held ones in the order that keeps the view's
     /// nearest quads last evicted.
     fn show_quads(&mut self, anchor: &SimConfig) {
@@ -1826,27 +1970,46 @@ impl RealSide {
             .resolves
             .under
             .as_ref()
-            .is_some_and(|(sim, _, _)| sim.quality != anchor.quality);
+            .is_some_and(|(sim, ..)| sim.quality != anchor.quality);
         if !std::mem::take(&mut self.dirty) && !tau_moved {
             return;
         }
         for address in w.order.iter().rev() {
             self.cache.get(&w.keys[address]);
         }
+        // One picture is at one landing: the read side reads every record at one set of values, and a quad at another
+        // landing would be left blank. So the playhead's landing is drawn once every cell has a quad there (its own or
+        // an ancestor's); until then the picture stays at the landing it was drawn at, or moves to one a finished job
+        // brings nearer the playhead. A new anchor has no picture to keep, so its quads are drawn as they arrive.
+        let cells = w.grid.cells();
+        let complete = |landing: Option<u32>| {
+            let key_of = |address| w.key_at(anchor, address, 0, landing);
+            draw::draw_list(&cells, &self.cache, &key_of).len() == cells.len()
+        };
+        let mine =
+            |at: Option<(u64, Option<u32>)>| at.filter(|(a, _)| *a == self.anchors).map(|(_, l)| l);
+        let order = |l: Option<u32>| l.map_or(u64::MAX, u64::from);
+        let shown = mine(self.shown);
+        let nearer = [mine(self.delivered), shown]
+            .into_iter()
+            .flatten()
+            .filter(|l| order(*l) <= order(w.landing) && complete(*l))
+            .max_by_key(|l| order(*l));
+        let show = if complete(w.landing) {
+            w.landing
+        } else {
+            nearer.or(shown).unwrap_or(w.landing)
+        };
         // A cell not held is drawn from its finest held ancestor, so a zoom never shows a blank where a coarser quad
         // is held; the quads drawn are pinned until the next frame.
-        let (n, source) = (w.n, &w.source);
-        let key_of =
-            |address: QuadAddress| QuadKey::from(anchor, &Quad { address, n }, source.clone());
-        let cells = w.grid.cells();
+        let n = w.n;
+        let key_of = |address: QuadAddress| w.key_at(anchor, address, 0, show);
         let draws = draw::draw_list(&cells, &self.cache, &key_of);
         draw::pin_draws(&draws, &mut self.cache, &key_of);
         let by_cell: HashMap<QuadAddress, &draw::Draw> =
             draws.iter().map(|d| (d.cell, d)).collect();
         let copies = self.resolved_planes(&w.grid, n);
-        let copy_key = |address: QuadAddress, k: u32| {
-            QuadKey::of_copy(anchor, &Quad { address, n }, source.clone(), k)
-        };
+        let copy_key = |address: QuadAddress, k: u32| w.key_at(anchor, address, k, show);
         for d in &draws {
             for k in 1..copies {
                 self.cache.pin(&copy_key(d.from, k));
@@ -1880,8 +2043,10 @@ impl RealSide {
                     plane,
                     grid: grid_now,
                     anchored: Some((anchor.clone(), n)),
+                    landing: show,
                     opened: None,
                 });
+                self.shown = Some((self.anchors, show));
                 // A failure stays while a quad of the view has failed; one of an older key goes with its picture.
                 self.failure = self.failure.take().filter(|_| !self.failed.is_empty());
             }
@@ -1891,6 +2056,57 @@ impl RealSide {
                 format!("the field: {why}"),
             ),
         }
+    }
+
+    /// The share of the view's cells drawn at the playhead's landing, by their own quad or an ancestor's: the scrub's
+    /// progress, landed quads over the view's quads. 1 where the view wants none.
+    fn landed_share(&self, anchor: &SimConfig, landing: Option<u32>) -> f64 {
+        let Some(w) = &self.wanted else { return 1.0 };
+        let cells = w.grid.cells();
+        if cells.is_empty() {
+            return 1.0;
+        }
+        let key_of = |address| w.key_at(anchor, address, 0, landing);
+        draw::draw_list(&cells, &self.cache, &key_of).len() as f64 / cells.len() as f64
+    }
+
+    /// Whether the picture drawn is at the playhead's landing, all of the view's cells there: what the scrub's reading
+    /// of 1 must coincide with.
+    pub fn at_playhead(&self) -> bool {
+        let (Some(w), Some(d)) = (&self.wanted, &self.drawn) else {
+            return false;
+        };
+        let Some((anchor, _)) = &d.anchored else {
+            return false;
+        };
+        d.landing == w.landing && d.grid == w.grid && self.landed_share(anchor, w.landing) >= 1.0
+    }
+
+    /// The quads of the view as the picture draws them, each its quad's sim key and its own body at the drawn landing;
+    /// a cell drawn from an ancestor is left out.
+    #[cfg(test)]
+    pub(crate) fn drawn_bodies(&self) -> Vec<(SimConfig, engine::field_service::Body)> {
+        let (Some(w), Some(d)) = (&self.wanted, &self.drawn) else {
+            return Vec::new();
+        };
+        let Some((anchor, _)) = &d.anchored else {
+            return Vec::new();
+        };
+        w.order
+            .iter()
+            .filter_map(|&address| {
+                let body = self.cache.peek(&w.key_at(anchor, address, 0, d.landing))?;
+                Some((Quad { address, n: w.n }.sim(anchor), body.clone()))
+            })
+            .collect()
+    }
+
+    /// The landing the picture drawn stands at, `None` the horizon's; none where no quad is drawn.
+    pub fn drawn_landing(&self) -> Option<Option<u32>> {
+        self.drawn
+            .as_ref()
+            .filter(|d| d.anchored.is_some())
+            .map(|d| d.landing)
     }
 
     /// The view's map of the drawn picture's plane, the identity where the view is no pan and zoom of it: the last
@@ -1912,13 +2128,18 @@ impl RealSide {
                 continue;
             };
             let (_, key) = self.flight.remove(at);
-            // Copy 0's key names the cell; a copy past it is the same cell's.
-            let address = self.wanted.as_ref().and_then(|w| {
+            // Copy 0's key names the cell; a copy past it is the same cell's. A job kept on the way to the playhead's
+            // landing is the cell's at another landing: kept, and no failure or pass of the cell's at this one.
+            let cell = self.wanted.as_ref().and_then(|w| {
                 w.keys
                     .iter()
                     .find(|(_, k)| k.address == key.address && k.sim == key.sim)
-                    .map(|(a, _)| *a)
+                    .map(|(a, _)| (*a, w.landing == key.landing))
             });
+            let address = cell.and_then(|(a, now)| now.then_some(a));
+            if cell.is_some() && delivery.result.is_ok() {
+                self.delivered = Some((self.anchors, key.landing));
+            }
             match delivery.result {
                 Err(why) if key.copy != 0 => {
                     if self.refused_copies.is_empty() {
@@ -2158,9 +2379,7 @@ impl EngineSide for RealSide {
         let stale: HashMap<QuadAddress, QuadAddress> =
             w.zip(self.anchor.as_ref())
                 .map_or_else(HashMap::new, |(w, anchor)| {
-                    let key_of = |address| {
-                        QuadKey::from(anchor, &Quad { address, n: w.n }, w.source.clone())
-                    };
+                    let key_of = |address| w.key_at(anchor, address, 0, w.landing);
                     let froms: Vec<QuadAddress> = regions.iter().map(|r| r.1).collect();
                     draw::draw_list(&froms, &self.cache, &key_of)
                         .into_iter()
@@ -2225,7 +2444,7 @@ impl EngineSide for RealSide {
                 .resolves
                 .under
                 .as_ref()
-                .map_or(self.store.sim().quality.tau, |(sim, _, _)| sim.quality.tau),
+                .map_or(self.store.sim().quality.tau, |(sim, ..)| sim.quality.tau),
         })
     }
 
@@ -2282,6 +2501,30 @@ impl EngineSide for RealSide {
 
     fn on_gpu(&self) -> bool {
         self.use_gpu
+    }
+
+    fn refining(&self) -> Option<f64> {
+        self.scrub.reading
+    }
+
+    fn collect(&mut self) {
+        #[cfg(test)]
+        if self.uncollected {
+            return;
+        }
+        if self.held || self.quads_ref().is_none() {
+            return;
+        }
+        let Some(anchor) = self.anchor.clone().filter(|_| self.wanted.is_some()) else {
+            return;
+        };
+        self.deliver();
+        self.collected = true;
+        // The playhead's landing now, not the one the quads were last asked for: on the frame a scrub lands the panel
+        // already reads its start.
+        let landing = self.playhead_landing(&anchor);
+        let share = self.landed_share(&anchor, landing);
+        self.scrub.frame(self.anchors, landing, share);
     }
 
     fn gpu_refused(&self) -> Option<String> {

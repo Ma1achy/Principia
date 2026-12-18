@@ -33,6 +33,9 @@
 //!   a horizon edit marches again.
 //! - **Refining.** The scrub's progress reads "refining · N%" in Time while the engine side reports one, and nothing
 //!   while it reports none. Controls: a side reporting none shows no such text; 0.724 is not read as 73%.
+//! - **The reading fits Time.** At the capture's size, "refining · 100%", the widest reading, lies wholly inside
+//!   Time's panel. Control: the same label half past the panel's right edge, as a label beside the scrubber
+//!   would be, fails.
 
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::sync::Arc;
@@ -647,6 +650,14 @@ fn place<S: EngineSide>(app: &App<S>, id: &str) -> Rect {
 #[test]
 fn real_time_step_and_scrub_are_one_entry_each() {
     let (mut app, mut h, _) = real_rig();
+    // From t = 0, with no history: the real app opens at the horizon, where a step has nowhere to go.
+    app.set_field(SetField {
+        edit: Edit::Render(engine::contract::set_field::RenderField::Playhead(
+            engine::contract::render_state::Playhead { t: 0.0 },
+        )),
+        no_history: true,
+    });
+    let _ = h.frame(&mut app, Vec::new());
     let t_max = app.snapshot().sim.horizon.t;
     let depth = app.snapshot().history.undo_depth;
     click_scope(&mut h, &mut app, STEP);
@@ -796,6 +807,51 @@ impl EngineSide for Refining {
     fn compute_ic(&mut self, ic: &Latent, at: [f64; 2]) -> Option<Sample> {
         self.inner.compute_ic(ic, at)
     }
+}
+
+/// The names of the app's frame over a side reporting `fraction`.
+fn names_with(fraction: Option<f64>) -> Vec<crate::headless::Name> {
+    let side = Refining {
+        inner: MockSide::new(crate::mock::MockEngine::frozen(), None),
+        fraction,
+    };
+    let mut app = App::new(side, FORMAT);
+    let mut h = headless();
+    let _ = h.frame(&mut app, Vec::new());
+    super::support::names(&mut h, &mut app)
+}
+
+/// Whether `rect`, in pixels, lies inside Time's panel at the capture's size.
+fn check_inside_time(rect: [f64; 4]) {
+    let time = crate::layout::Layout::new(headless().screen(), PIXELS_PER_POINT).time;
+    let p = f64::from(PIXELS_PER_POINT);
+    let panel = [time.min.x, time.min.y, time.max.x, time.max.y].map(|v| f64::from(v) * p);
+    assert!(
+        rect[0] >= panel[0] && rect[1] >= panel[1] && rect[2] <= panel[2] && rect[3] <= panel[3],
+        "the reading at {rect:?} runs out of Time's panel {panel:?}"
+    );
+}
+
+#[test]
+fn real_time_refining_fits_the_panel() {
+    let names = names_with(Some(1.0));
+    let rect = names
+        .iter()
+        .find(|n| n.name == "refining · 100%")
+        .and_then(|n| n.rect)
+        .unwrap_or_else(|| {
+            panic!(
+                "no reading among {:?}",
+                names.iter().map(|n| &n.name).collect::<Vec<_>>()
+            )
+        });
+    check_inside_time(rect);
+    let time = crate::layout::Layout::new(headless().screen(), PIXELS_PER_POINT).time;
+    let edge = f64::from(time.max.x * PIXELS_PER_POINT);
+    let half = (rect[2] - rect[0]) / 2.0;
+    rejects("the reading half past the panel's edge", || {
+        check_inside_time([edge - half, rect[1], edge + half, rect[3]]);
+    });
 }
 
 fn texts_with(fraction: Option<f64>) -> Vec<String> {

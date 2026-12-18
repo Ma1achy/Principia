@@ -163,6 +163,7 @@ mod tests {
     mod real_lock_compass_time;
     mod real_planner;
     mod real_recompute;
+    mod real_scrub;
     mod real_stain;
     mod real_stain_drawn;
     mod real_stepped;

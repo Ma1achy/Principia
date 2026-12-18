@@ -53,7 +53,7 @@ a chart choice) or Recompute anchors a new quad; a resize of the figure changes 
 address, the rectangle, the texel mappings and the view's map of the plane, `gui::real::quadtree` the screen's pixel ↔ view
 pair and the quad's placement; the "quad lines" overlay (Overlays ▾, Debug group) draws the border, the texel grid where texels are at least six
 pixels wide, and the address, as lines of the line engine (`render::lines`: styles, labels clear of each other). The browser build runs the same quad through the stepped march (`engine::quadtree::march::Stepped`). **The quad cache** (`engine::quadtree::cache`) keeps each
-computed quad under `(sim key, quad address, N, device)`, the sim key with the anchor's window reset since the address is the
+computed quad under `(sim key, quad address, N, device, landing)`, the landing the playhead's (TASK-M8-90), the sim key with the anchor's window reset since the address is the
 rectangle, and the device (`engine::quadtree::device`: the CPU, or the GPU's API, adapter, vendor, driver and module hash,
 which its quad source reports) so a quad is served only to the device that wrote it; `RealSide` looks the quad up when the key changes, draws a hit on that frame with no pass and keeps each finished pass. A least-recently-used byte
 budget (`QUAD_CACHE_BYTES`, 128 MiB, counting outcomes and stored records) evicts; only whole `N × N` quads are kept, and
@@ -199,7 +199,7 @@ computed axes. Every chart is a registered map. Each piece lands with its contro
   (TASK-M8-07). Built, and checked on the real engine: K and lock here, the reticle at the pixel, the badge's centre
   on pin, unlock and open in Inspector, the compass's pin, its Tilt and Slice modes and drags, step and scrub as one
   entry each, Play on the wall clock, a lock that recomputes nothing, and "refining · N%" read from the engine side;
-  not built: the scrub's re-integration and the fraction it reports (TASK-M8-90)
+  the scrub's re-integration and the fraction it reports are TASK-M8-90's
 - Chart builder window: axis kinds, presets, domain preview, quick render, Apply (03_chartbuilder.png) (TASK-M8-18)
 - The shape sphere past [0,1]² as the whole sphere: no hemisphere mode, and the area statistics over the whole
   sphere (TASK-M8-44)
@@ -225,7 +225,14 @@ computed axes. Every chart is a registered map. Each piece lands with its contro
   equator flipping the triangle, and the mirror twin shown as a faint marker with its note (TASK-M8-67)
 - Past `[0,1]²` on the real engine: the axis extension types, the area statistics and the F3 fill (TASK-M8-87)
 - The Manifold view panel on the real engine (TASK-M8-89)
-- Lock, compass and time controls on the real engine, and the scrub that re-integrates (TASK-M8-90)
+- Lock, compass and time controls on the real engine, and the scrub that re-integrates (TASK-M8-90). Built: the
+  figure follows the playhead on the quadtree. Each quad job marches from 0 to the playhead's landing (the latest
+  landing of the sim key's `Δ_sync` grid at or before it, the horizon's own top past it), the quad cache keeps each
+  landing its own entry, a scrub re-requests the view's quads at the new landing, a job on the way to a later landing
+  is finished and one past a scrub back is cancelled, and one picture is at one landing: the figure moves to the
+  playhead's landing the frame every quad of the view is there. The fraction is the view's quads at the playhead's
+  landing over the view's quads, from the scrub to the first frame drawn there. The real app opens with the playhead
+  at the horizon. The lock, compass and time controls were built on the real engine with TASK-M8-07
 - CPU batch: numerical inverses, their branch rule and seam (TASK-M8-102)
 - The Chart builder's composition panels (TASK-M8-103)
 - 1D charts in the GUI (TASK-M8-104)
@@ -346,7 +353,9 @@ only integrates the starting systems the CPU hands it.
 - The baked compute variants: regularisation × stepper × FTLE, each its own precompiled module loaded on first use, every pair on the GPU, with copy_index a uniform (TASK-M4-06)
 - The sim key, the render key and resolve() (TASK-M4-08)
 - Bounded dispatch: marches chunked at landings that return before a watchdog (TASK-M4-09)
-- The frame loop over the flat grid, advancing whole landings (TASK-M4-10)
+- The frame loop over the flat grid, advancing whole landings (TASK-M4-10). Superseded in form: the figure follows
+  the playhead on the quadtree, each quad job marched to the playhead's landing (TASK-M8-90); the flat grid is no
+  longer the app's picture, so the tasks that waited on this one build on that
 - Checkerboard march: a per-pixel phase mask over whole sample bundles (TASK-M4-11)
 - Checkerboard self-erasing: catch-up at rest, the three-state control and export force-off (TASK-M4-12)
 - FTLE on the GPU: the f32 shadow form and the horizon map (TASK-M4-13)
@@ -428,7 +437,10 @@ table.
   `survey::resolve_quad`, never hand-written WGSL
 - Roundtrip_error and the per-footprint temporal accumulators (TASK-M5-19)
 - SSAA colour resolve: colour per sample, average last, no interpolation (TASK-M5-20)
-- Frame loop: the live set, off-loop catch-up and atomic promotion (TASK-M5-21)
+- Frame loop: the live set, off-loop catch-up and atomic promotion (TASK-M5-21). Superseded in form: the quadtree's
+  playhead march is the frame loop (TASK-M8-90), its live set the view's quads and its promotion the picture moving to
+  the playhead's landing once every quad is there; what is left is the off-loop catch-up, and the tasks that waited on
+  this one build on TASK-M8-90
 - Transport: pause, restart, loop and the playhead clock (TASK-M5-22)
 - Checkerboard in the frame loop: live set only, render resolution, three-state control, landings-per-frame ceiling (TASK-M5-23)
 - Loop hygiene: never wait, the planner's per-frame submit budget and its focus stop, background priority,

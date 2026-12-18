@@ -1200,6 +1200,11 @@ impl<S: EngineSide> App<S> {
         // The console the keys or the top bar asked for is over the page, whose hover is read below.
         self.open_asked_console(&ctx, &mut actions);
         let focused = self.scroll_focus();
+        if self.view.mode == Mode::Explore {
+            // The figure is painted after the panels: the quads it draws are taken in first, so Time reads the share of
+            // the figure painted this frame, not the last one.
+            self.side.collect();
+        }
         match self.view.mode {
             Mode::Explore => self.explore(ui, &layout, focused.clone(), &mut out, &mut edits),
             Mode::Stain => {

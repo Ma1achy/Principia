@@ -190,6 +190,25 @@ pub trait FieldBackend: Send + Sync {
         }
         self.stored_until(sim, size, cancel)
     }
+
+    /// [`FieldBackend::stored_copy_until`] with every record at landing `landing` of the sim key's grid
+    /// ([`Marcher::with_top`]): what a march whose horizon is that landing stores, the sim key's values otherwise as
+    /// they are. `None` is the horizon's own top. A backend that marches only to the horizon refuses every landing,
+    /// as the default does: don't serve the horizon's records in its place, or a scrub shows the end of the run as
+    /// though it were the playhead's.
+    fn stored_at(
+        &self,
+        sim: &SimConfig,
+        size: [usize; 2],
+        copy: u32,
+        landing: Option<u32>,
+        cancel: &Cancel,
+    ) -> Result<Option<Stored>, FieldError> {
+        match landing {
+            None => self.stored_copy_until(sim, size, copy, cancel),
+            Some(_) => Err(FieldError::NoLandings),
+        }
+    }
 }
 
 /// A flag a job in flight reads to know it is no longer wanted, and the count of its samples done over the samples it
@@ -402,8 +421,23 @@ impl FieldBackend for Cpu {
         copy: u32,
         cancel: &Cancel,
     ) -> Result<Option<Stored>, FieldError> {
+        self.stored_at(sim, size, copy, None, cancel)
+    }
+
+    /// Copy `copy` to landing `landing` ([`Marcher::with_top`]), as [`FieldBackend::stored_copy_until`] marches it to
+    /// the horizon.
+    fn stored_at(
+        &self,
+        sim: &SimConfig,
+        size: [usize; 2],
+        copy: u32,
+        landing: Option<u32>,
+        cancel: &Cancel,
+    ) -> Result<Option<Stored>, FieldError> {
         let pool = shared_pool()?;
-        let marcher = Marcher::new(sim, size, true)?.at_copy(copy);
+        let marcher = Marcher::new(sim, size, true)?
+            .at_copy(copy)
+            .at_landing(landing)?;
         let Some((outcomes, records, read)) = self.copies_with(pool, marcher, 0, Some(cancel))?
         else {
             return Ok(None);
@@ -621,6 +655,19 @@ impl Marcher {
     pub fn with_top(mut self, steps: u32) -> Self {
         self.grid = self.grid.with_top(steps);
         self
+    }
+
+    /// The march's top set to landing `landing` of its grid ([`Marcher::with_top`]); `None` keeps the horizon's.
+    /// Refused past the horizon's own top: the sim key's march stops there, and a top past it is another run.
+    pub fn at_landing(self, landing: Option<u32>) -> Result<Self, FieldError> {
+        match landing {
+            None => Ok(self),
+            Some(k) if k <= self.top() => Ok(self.with_top(k)),
+            Some(k) => Err(FieldError::Shape(format!(
+                "landing {k} · past the horizon's {}",
+                self.top()
+            ))),
+        }
     }
 
     /// The grid the march is on: the loop's values, its top among them.

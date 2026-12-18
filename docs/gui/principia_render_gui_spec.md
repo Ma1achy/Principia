@@ -611,7 +611,12 @@ badge, a fallback note or "Picture missing…".
 - **Time:** play, step, a scrubber, speed. Transport (play / pause / speed / loop) is `ViewUI` state: not undoable, not
   on the sim key (R-96). The GUI's clock advances `RenderState`'s playhead each frame through a `SetField` marked "no
   history"; a manual scrub is one coalesced undo entry (R-101). **Scrubbing back re-integrates** to that time, so the figure refines
-  progressively, the scrubber's hover tip saying so. It is not instant, and its progress shows ("refining · 72%"). The scrubber sets the display time and never replays
+  progressively, the scrubber's hover tip saying so. It is not instant, and its progress shows ("refining · 72%"). The
+  figure follows the playhead: each quad of the view is marched from 0 to the playhead's landing, the latest landing of
+  the sim key's `Δ_sync` grid at or before it (the horizon past it), and one picture is at one landing, so the figure
+  moves there the frame every quad of the view is. The percentage is the view's quads at the playhead's landing, by
+  their own quad or an ancestor's, over the view's quads: shown from the frame the playhead's landing moves to the first
+  frame the figure is drawn there, which reads 100%, and on no frame before it. The scrubber sets the display time and never replays
   stored frames; the export contract's "no scrub" applies to exported animations only (R-66). While the scrubber is
   dragged the display time follows the drag every frame, the whole drag one undo entry (R-458).
 - **Time on a time-axis chart (`principia_chart_composition.md` § 19).** Time is the last coordinate of every map, and a

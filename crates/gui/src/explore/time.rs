@@ -3,8 +3,8 @@
 //! GUI's clock advances the playhead through `SetField`s marked "no history" while playing (`crate::clock`); a step is
 //! one `SetField`, and a scrub is live, the playhead edit sent every frame the dragged time changes, so the display time
 //! follows the drag, and the whole drag is one coalesced entry, the app sending each frame's edit under the pointer's
-//! hold's key. While a scrub back re-integrates, its progress, the engine side's
-//! ([`crate::side::EngineSide::refining`]), reads "refining · N%" beside the scrubber.
+//! hold's key. While a scrub re-integrates, its progress, the engine side's
+//! ([`crate::side::EngineSide::refining`]), reads "refining · N%" under the scrubber.
 //!
 //! Its keys (§G3, R-409 F1): Time is a scope with children, step back, play, step, speed and the scrubber, in the
 //! order drawn. In navigation mode the arrows move between them and step no time; Enter on a button acts as its click;
@@ -287,9 +287,6 @@ pub fn show(ui: &mut Ui, rect: Rect, panel: &mut Panel<'_>) {
                     )
                     .on_hover_text(SCRUB_TIP);
                 row.label(RichText::new(format!("{t:.1}")).monospace());
-                if let Some(fraction) = panel.refining {
-                    row.label(RichText::new(refining_text(fraction)).monospace().weak());
-                }
                 s
             })
             .inner;
@@ -307,6 +304,11 @@ pub fn show(ui: &mut Ui, rect: Rect, panel: &mut Panel<'_>) {
             );
         }
         column.add_space(14.0);
+        // Under the ticks, not beside the scrubber: the rail is sized to leave room for the time alone, and a reading
+        // that came and went beside it would clip at the panel's edge or move the rail under a drag.
+        if let Some(fraction) = panel.refining {
+            column.label(RichText::new(refining_text(fraction)).monospace().weak());
+        }
         if let Some(edit) = scrub_edit(&scrubber, scrub).filter(|_| held.is_none()) {
             panel.edits.push(edit);
         }

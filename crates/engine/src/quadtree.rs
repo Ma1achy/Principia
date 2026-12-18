@@ -221,6 +221,35 @@ pub fn holds_window(id: &crate::contract::sim_config::ChartId) -> bool {
     matches!(id, ChartId::ThirdBody { .. } | ChartId::SuvakovPlane { .. })
 }
 
+/// The landing a quad's records stand at for the playhead `t` under `sim`: the latest landing at or before `t` on the
+/// sim key's `Δ_sync` ([`crate::time_coordinate::index_at_or_before`]), the boundary Time's readout names; `None` at or
+/// past the horizon `T` (its records, whatever landing `T` rounds to), and where the sim key has no grid, whose quads
+/// are refused at every landing. A time before 0 is landing 0. Don't floor on the march's f32 `Δ_sync` widened: on a
+/// `Δ_sync` with no exact f32 value (0.1) a playhead on a boundary would draw the landing before the one the readout
+/// names.
+pub fn playhead_landing(sim: &SimConfig, t: f64) -> Option<u32> {
+    // At or past `T` the playhead is at the horizon, before any flooring: the top is `T` rounded up to a stored tick,
+    // so a `T` just short of a landing floors to the landing before it, not to the horizon's records.
+    if t >= sim.horizon.t {
+        return None;
+    }
+    floored_landing(sim, t)
+}
+
+/// The latest landing at or before `t` short of the grid's top, the horizon's end not looked at: [`playhead_landing`]
+/// reads that first.
+pub(crate) fn floored_landing(sim: &SimConfig, t: f64) -> Option<u32> {
+    use crate::time_coordinate::{index_at_or_before, TimeRefused};
+    let key = crate::first_slice::uniforms_for(sim).ok()?;
+    let grid = crate::field::record::Grid::of(&key);
+    let k = match index_at_or_before(sim.horizon.delta_sync, t) {
+        Ok(k) => k,
+        Err(TimeRefused::BeforeStart { .. }) => 0,
+        Err(_) => return None,
+    };
+    (k < u64::from(grid.steps())).then_some(k as u32)
+}
+
 /// The cell `cell`, a window on the unit square, read inside `outer`: `outer`'s centre and half-width at the cell's
 /// corners. The root cell (centre and half `½`) maps to `outer` bit for bit.
 fn within(outer: &Window, cell: &Window) -> Window {
@@ -395,3 +424,5 @@ impl ViewMap {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_landing;

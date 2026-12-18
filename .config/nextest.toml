@@ -83,6 +83,13 @@ priority = 100
 filter = "binary_id(=gui)"
 slow-timeout = { period = "120s", terminate-after = 8 }
 
+# The real-recompute test of the quads following the span: four waits for the CPU field, 120 s each and never raised
+# to pass, about 140 s in all alone. Beside the gui crate's other long real-engine tests on a loaded `ci` shard one wait
+# has passed 120 s, so it takes every test thread and runs alone.
+[[profile.default.overrides]]
+filter = "binary_id(=gui) & test(=tests::real_recompute::the_quads_follow_the_span_of_the_field_shown)"
+threads-required = "num-test-threads"
+
 # The tests that catch the mutants of the projection, drift, golden-scene and colour-look sources run first, ahead of
 # the slow GPU suites. It is for the mutants gate again: a mutant runs its package's tests in priority and then name
 # order until one fails, and `--max-fail=1:immediate` (`.cargo/mutants.toml`) stops the run there at once. In name order
