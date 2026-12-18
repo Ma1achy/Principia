@@ -43,6 +43,8 @@ pub enum FieldError {
     NoRecords,
     /// The backend marches each sample at its centre alone: a supersampling copy past copy 0 is refused.
     NoCopies,
+    /// The backend marches only to the horizon: a quad at an earlier landing is refused.
+    NoLandings,
 }
 
 impl FieldError {
@@ -98,6 +100,7 @@ impl fmt::Display for FieldError {
             Self::Shape(m) => write!(f, "shape · {m}"),
             Self::NoRecords => f.write_str("records · none kept"),
             Self::NoCopies => f.write_str("copies · centre only"),
+            Self::NoLandings => f.write_str("landings · horizon only"),
         }
     }
 }

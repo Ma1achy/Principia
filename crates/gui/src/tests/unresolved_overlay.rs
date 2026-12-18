@@ -9,6 +9,7 @@
 //!   its ensemble spread and its verdict;
 //! - a quad is resolved only once every copy is its own entry in the cache: with copy 1 still to come, `copy_body`
 //!   would stand copy 0 in for it, and two identical copies read as resolved;
+//! - a quad drawn at a landing is resolved from its copies at that landing, not from the horizon's;
 //! - a typed split threshold above 0 and at most 1 is sent as one undoable `SimField::Quality`; 0, a negative, a value
 //!   past 1, NaN and text are refused with a reason, and the value already held sends nothing.
 //!
@@ -350,6 +351,15 @@ fn a_typed_split_threshold_is_sent_or_refused() {
 
 /// A quad of `N` texels, its copy 0 held and copy 1 held only where `second` is: resolved, counted held by `held`.
 fn resolves_of(second: bool, held: Option<&dyn Fn(&QuadKey) -> bool>) -> bool {
+    resolves_at(second, held, (None, None))
+}
+
+/// [`resolves_of`] with the copies held at landing `stored` and the resolve made for the picture at landing `asked`.
+fn resolves_at(
+    second: bool,
+    held: Option<&dyn Fn(&QuadKey) -> bool>,
+    (stored, asked): (Option<u32>, Option<u32>),
+) -> bool {
     let (mut anchor, _) = crate::real::start();
     anchor.horizon.t = 0.5;
     let quad = Quad {
@@ -362,7 +372,7 @@ fn resolves_of(second: bool, held: Option<&dyn Fn(&QuadKey) -> bool>) -> bool {
     };
     let source = KeySource::cpu();
     let mut cache = QuadCache::default();
-    let key = |k| QuadKey::of_copy(&anchor, &quad, source.clone(), k);
+    let key = |k| QuadKey::of_copy(&anchor, &quad, source.clone(), k).at_landing(stored);
     cache.insert(key(0), body());
     if second {
         cache.insert(key(1), body());
@@ -370,14 +380,14 @@ fn resolves_of(second: bool, held: Option<&dyn Fn(&QuadKey) -> bool>) -> bool {
     let repeats = Repeats::of_sim(&anchor);
     let mut resolves = Resolves::default();
     let contains = |k: &QuadKey| cache.contains(k);
-    resolves.under(&anchor, N, 2);
+    resolves.under(&anchor, N, 2, asked);
     resolves.resolve(
         &cache,
         &anchor,
         address(),
         (N, 2),
         &repeats,
-        &source,
+        (&source, asked),
         held.unwrap_or(&contains),
     );
     resolves.quads.contains_key(&address())
@@ -401,6 +411,28 @@ fn a_quad_is_resolved_only_once_every_copy_is_held() {
         "a resolve through copy 0's stand-in for a copy still to come",
         "a quad with a copy still to come is resolved",
         || check_held(Some(&|_| true)),
+    );
+}
+
+/// The copies resolved are those at the landing drawn, `landing` making the resolve for the picture at landing 8.
+fn check_landing(landing: &dyn Fn(Option<u32>) -> Option<u32>) {
+    assert!(
+        resolves_at(true, None, (Some(8), landing(Some(8)))),
+        "a quad whose copies are held at the landing drawn is not resolved"
+    );
+    assert!(
+        !resolves_at(true, None, (None, landing(Some(8)))),
+        "a picture at a landing is resolved from the horizon's copies"
+    );
+}
+
+#[test]
+fn a_quad_is_resolved_from_its_copies_at_the_landing_drawn() {
+    check_landing(&|l| l);
+    rejects_with(
+        "a resolve that keys the copies at the horizon whatever the landing",
+        "a quad whose copies are held at the landing drawn is not resolved",
+        || check_landing(&|_| None),
     );
 }
 

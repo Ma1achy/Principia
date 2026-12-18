@@ -639,6 +639,17 @@ pub fn field_until(
     size: [usize; 2],
     cancel: Option<&Cancel>,
 ) -> Result<Option<BatchField>, FieldError> {
+    field_at(sim, chart, size, None, cancel)
+}
+
+/// [`field_until`] with every sample marched to landing `landing` ([`Marcher::at_landing`]), `None` the horizon's.
+pub fn field_at(
+    sim: &SimConfig,
+    chart: &BatchChart,
+    size: [usize; 2],
+    landing: Option<u32>,
+    cancel: Option<&Cancel>,
+) -> Result<Option<BatchField>, FieldError> {
     let pool = crate::pool::shared().map_err(|e| FieldError::Pool(e.0))?;
     let quad = crate::first_slice::Quad {
         chart: crate::field::latent(sim),
@@ -663,7 +674,7 @@ pub fn field_until(
             chart.start(&rec)
         }
     });
-    let marcher = Marcher::with_source(sim, size, false, source)?;
+    let marcher = Marcher::with_source(sim, size, false, source)?.at_landing(landing)?;
     let Some((outcomes, stored, read)) = Cpu.copies_with(pool, marcher, 0, cancel)? else {
         return Ok(None);
     };
@@ -725,8 +736,23 @@ impl FieldBackend for Backend {
         size: [usize; 2],
         cancel: &Cancel,
     ) -> Result<Option<Stored>, FieldError> {
+        self.stored_at(sim, size, 0, None, cancel)
+    }
+
+    /// Copy 0 to landing `landing`; every other copy refused, as the trait's default refuses it.
+    fn stored_at(
+        &self,
+        sim: &SimConfig,
+        size: [usize; 2],
+        copy: u32,
+        landing: Option<u32>,
+        cancel: &Cancel,
+    ) -> Result<Option<Stored>, FieldError> {
+        if copy != 0 {
+            return Err(FieldError::NoCopies);
+        }
         Ok(
-            field_until(sim, &self.0, size, Some(cancel))?.map(|b| Stored {
+            field_at(sim, &self.0, size, landing, Some(cancel))?.map(|b| Stored {
                 field: b.field,
                 records: b.stored,
                 read: b.read,

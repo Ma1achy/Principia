@@ -188,3 +188,11 @@ delete its line when it's done.
 - **A drag of `T` past 65.535 restarts the column on every frame after the first.** The stored ticks are rescaled once,
   from the unstretched tick; a raise from a stretched tick is a new run, since chained rescales drift. Keeping a drag
   continuous needs each held tick's original rule.
+- **While playing, a view of two or more quads never moves the figure.** A freed slot goes to the first-ranked
+  quad not cached or in flight under its exact key (`quadtree::planner::plan`); the playhead's landing moves faster
+  than a quad marches, so it goes to the top-ranked quad at the newest landing every time, while that quad's earlier
+  jobs are kept (`on_the_way`). The other quads never reach a later landing, and the figure switches only once every
+  view cell has one landing (`side::show_quads`), so it stays put until play stops. The fix: don't start a quad at a
+  newer landing while another view cell lacks the landing a kept job marches to. Its test: a 4-quad view on the
+  stepped source with the playhead advanced a landing every few polls draws a second landing; its control, today's
+  planner.

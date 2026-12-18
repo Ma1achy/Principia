@@ -3253,6 +3253,7 @@ validation::negative_control!(
                 n,
                 source: Source::cpu(),
                 copy: 0,
+                landing: None,
             })
             .filter(|key| !cache.contains(key))
             .collect();
@@ -4684,6 +4685,7 @@ fn check_copy_bodies(through_image: bool) {
         n,
         source: Source::cpu(),
         copy: k,
+        landing: None,
     };
     let (centres, copy1) = (patterned(n, 100), patterned(n, 500));
     let mut cache = QuadCache::default();
