@@ -9,12 +9,13 @@
 //! The symmetry filter's export line and the IC exports join here as keys of their own, read and written by
 //! [`Sidecar::to_json`] and [`Sidecar::from_json`].
 //!
-//! **The image** ([`read_figure`]) is the figure drawn by the same canvas, in the same pass setup, as the window draws it: the
-//! viewport is the window's, scaled by the multiple and shifted so the figure's clip rect lands on the target's origin.
-//! At 1× every pixel of the export is the screen's pixel at the same place, since the fragment positions relative to
-//! the viewport are the same; at k× the same draw is made at k times the pixels. The plan is unclear here on what else
-//! the file holds; chose the figure alone, without the lines, axes and windows egui paints over it, because those are
-//! egui shapes drawn at the screen's scale and a k× file would need them laid out again at k×.
+//! **The image** ([`read_figure`]) is the figure drawn by the same canvas, in the same pass setup, as the window draws it,
+//! with the axes' titles, end labels, ticks and tick labels the figure's layer paints over it ([`Overlay`]): the target
+//! starts at the window's origin, k times its pixels, the canvas's viewport is the window's at k×, and the figure's clip
+//! rect is copied out of it. At 1× every pixel of the export is the screen's pixel at the same place; at k× the same
+//! draw is made at k times the pixels, the text laid out and rasterised at k times the pixels per point. The lines
+//! drawn over the square (contours, grid, outlines, landmarks) and the windows are not in the file, nor the parts of
+//! the axes that lie outside the clip rect, beyond the canvas.
 
 use engine::contract::canonical;
 use engine::contract::canvas::Canvas;
@@ -318,15 +319,28 @@ impl Frame {
     }
 }
 
+/// egui's shapes drawn over the figure in an export, tessellated at the export's pixels per point, in the window's
+/// points; the font atlas and any other texture they sample.
+#[derive(Default)]
+pub struct Overlay {
+    /// The shapes, tessellated.
+    pub primitives: Vec<eframe::egui::ClippedPrimitive>,
+    /// The textures the primitives sample, whole.
+    pub textures: Vec<(eframe::egui::TextureId, eframe::egui::epaint::ImageDelta)>,
+    /// The pixels per point the primitives were tessellated at: the window's times the export's multiple.
+    pub pixels_per_point: f32,
+}
+
 /// The figure of `canvas` drawn offscreen at `multiple` times its pixels on a target of `format`, the target first
-/// cleared to `clear` (8-bit sRGB, the window's clear colour), read back as 8-bit RGBA rows from the top. Refused where
-/// the format is not 8-bit RGBA or BGRA, or the device cannot draw the size.
+/// cleared to `clear` (8-bit sRGB, the window's clear colour), `overlay` drawn over it, read back as 8-bit RGBA rows
+/// from the top. Refused where the format is not 8-bit RGBA or BGRA, or the device cannot draw the size.
 pub fn read_figure(
     canvas: &dyn Canvas,
     format: wgpu::TextureFormat,
     frame: Frame,
     multiple: u32,
     clear: [u8; 4],
+    overlay: &Overlay,
 ) -> Result<Image, String> {
     let bgra = match format {
         wgpu::TextureFormat::Rgba8Unorm | wgpu::TextureFormat::Rgba8UnormSrgb => false,
@@ -337,12 +351,13 @@ pub fn read_figure(
     let (device, queue) = (&context.device, &context.queue);
     let [w, h] = frame.size(multiple);
     let viewport = frame.window.map(|v| v * multiple);
+    let [x0, y0, x1, y1] = frame.clip.map(|v| v * multiple);
     let max = device.limits().max_texture_dimension_2d;
     if w == 0 || h == 0 {
         return Err("the figure has no pixels".to_owned());
     }
     // The viewport is the whole window's, so it is the window that must fit, not only the export.
-    if viewport.iter().chain(&[w, h]).any(|&v| v > max) {
+    if viewport.iter().chain(&[x1, y1]).any(|&v| v > max) {
         return Err(format!(
             "{} × {} is more than this device draws ({max})",
             viewport[0], viewport[1]
@@ -353,9 +368,15 @@ pub fn read_figure(
         height: h,
         depth_or_array_layers: 1,
     };
+    // Don't shrink the target to the clip rect with the overlay translated onto it: egui-wgpu dithers on each
+    // fragment's position in the target, so a text edge would get other noise than the screen's.
     let target = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("export"),
-        size: extent,
+        size: wgpu::Extent3d {
+            width: x1,
+            height: y1,
+            depth_or_array_layers: 1,
+        },
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
@@ -371,38 +392,49 @@ pub fn read_figure(
         usage: wgpu::BufferUsages::MAP_READ.union(wgpu::BufferUsages::COPY_DST),
         mapped_at_creation: false,
     });
+    // The options the window's renderer has (egui-wgpu's defaults), dithering included.
+    let mut renderer = eframe::egui_wgpu::Renderer::new(device, format, Default::default());
+    for (id, delta) in &overlay.textures {
+        renderer.update_texture(device, queue, *id, delta);
+    }
+    let screen = eframe::egui_wgpu::ScreenDescriptor {
+        size_in_pixels: [x1, y1],
+        pixels_per_point: overlay.pixels_per_point,
+    };
     let mut encoder = device.create_command_encoder(&Default::default());
+    let mut commands =
+        renderer.update_buffers(device, queue, &mut encoder, &overlay.primitives, &screen);
     {
         // Cleared as egui-wgpu clears the window: gamma-space components of the 8-bit clear colour.
         let [r, g, b, a] = clear.map(|c| f64::from(c) / 255.0);
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &view,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color { r, g, b, a }),
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            ..Default::default()
-        });
+        let mut pass = encoder
+            .begin_render_pass(&wgpu::RenderPassDescriptor {
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color { r, g, b, a }),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                ..Default::default()
+            })
+            .forget_lifetime();
         // Don't draw into a viewport of the export's own size with the placement recomputed for it: the fragment
-        // positions would come from other arithmetic and a texel edge could round the other way. The window's viewport,
-        // shifted, gives each pixel the screen's own position.
-        let [x0, y0, _, _] = frame.clip;
-        pass.set_viewport(
-            -((x0 * multiple) as f32),
-            -((y0 * multiple) as f32),
-            viewport[0] as f32,
-            viewport[1] as f32,
-            0.0,
-            1.0,
-        );
+        // positions would come from other arithmetic and a texel edge could round the other way. The window's viewport
+        // gives each pixel the screen's own position.
+        pass.set_viewport(0.0, 0.0, viewport[0] as f32, viewport[1] as f32, 0.0, 1.0);
         canvas.draw_figure(&mut pass, format);
+        renderer.render(&mut pass, &overlay.primitives, &screen);
     }
     encoder.copy_texture_to_buffer(
-        target.as_image_copy(),
+        wgpu::TexelCopyTextureInfo {
+            texture: &target,
+            mip_level: 0,
+            origin: wgpu::Origin3d { x: x0, y: y0, z: 0 },
+            aspect: wgpu::TextureAspect::All,
+        },
         wgpu::TexelCopyBufferInfo {
             buffer: &readback,
             layout: wgpu::TexelCopyBufferLayout {
@@ -413,7 +445,8 @@ pub fn read_figure(
         },
         extent,
     );
-    queue.submit([encoder.finish()]);
+    commands.push(encoder.finish());
+    queue.submit(commands);
     let slice = readback.slice(..);
     slice.map_async(wgpu::MapMode::Read, |_| {});
     device
