@@ -352,6 +352,8 @@ pub struct QuadOverlay {
     pub cache: CacheUse,
     /// The device the quads are keyed on: a quad another device computed is not drawn.
     pub device: Device,
+    /// The tree's stops weighed by the subtree each forecloses ([`adaptive::Tree::breakdown`]), the most first.
+    pub stops: Vec<adaptive::Stop>,
     /// The resolve of each quad of the grid whose copies are all held ([`engine::quadtree::resolve`]).
     pub resolves: HashMap<QuadAddress, Arc<QuadResolve>>,
     /// The threshold the resolves are against.
@@ -663,6 +665,8 @@ struct Wanted {
     order: Vec<QuadAddress>,
     /// The adaptive tree the picture is of.
     tree: adaptive::Tree,
+    /// The deepest level the tree's policy allows: what its stops foreclose down to.
+    deepest: i32,
 }
 
 /// `E + 1` planes, at most each of `caps` and at least one. Counted in `u64`: don't add in `usize`, which on a 32-bit
@@ -1202,11 +1206,11 @@ impl RealSide {
         let level = crate::real::quadtree::level_within(rect, screen_level, max);
         let cover = Grid::covering(rect, level, max);
         self.deliver();
-        let tree = self.grow(&anchor, &cover, n, rect);
+        let (tree, deepest) = self.grow(&anchor, &cover, n, rect);
         let finest = tree.finest().unwrap_or(level).max(level);
         let grid = Grid::covering(rect, finest, max.max(self.refine_cap(n)));
         let centre = map.view_to_plane([0.5, 0.5]);
-        self.want(&anchor, grid, n, centre, tree);
+        self.want(&anchor, grid, n, centre, tree, deepest);
         // In a gesture the view's own quads are not asked for: a coarse cover of where it is heading is, so what a
         // frame queues is never behind quads the next frame throws away.
         let gesture = self
@@ -1229,16 +1233,16 @@ impl RealSide {
         self.follow_hover();
     }
 
-    /// The adaptive tree of the view over `cover`'s cells: each quad decided from what the cache holds of it. A quad
-    /// whose copies are all held is resolved and the tree grown again, so a frame takes the tree as deep as its held
-    /// quads allow.
+    /// The adaptive tree of the view over `cover`'s cells, and the deepest level its policy allows: each quad decided
+    /// from what the cache holds of it. A quad whose copies are all held is resolved and the tree grown again, so a frame
+    /// takes the tree as deep as its held quads allow.
     fn grow(
         &mut self,
         anchor: &SimConfig,
         cover: &Grid,
         n: usize,
         rect: [f64; 4],
-    ) -> adaptive::Tree {
+    ) -> (adaptive::Tree, i32) {
         let camera = adaptive::Camera {
             view: rect,
             root_px: crate::real::quadtree::root_px(rect, self.figure_px),
@@ -1258,6 +1262,7 @@ impl RealSide {
             max_rel_depth: self.max_rel_depth,
             floor: self.floor,
             budget_level: Some(budget_level),
+            alpha_lo: adaptive::Policy::alpha_lo(),
         };
         let source = self.settings.source.clone();
         let planes = self.planes() as u32;
@@ -1314,7 +1319,7 @@ impl RealSide {
                 );
             }
             if !grew {
-                return tree;
+                return (tree, policy.deepest(&camera));
             }
         }
     }
@@ -1448,6 +1453,7 @@ impl RealSide {
         n: usize,
         centre: [f64; 2],
         tree: adaptive::Tree,
+        deepest: i32,
     ) {
         let same =
             |w: &Wanted| w.anchor == self.anchors && w.n == n && w.source == self.settings.source;
@@ -1465,11 +1471,16 @@ impl RealSide {
         if !moved && self.wanted.as_ref().is_some_and(|w| w.tree == tree) {
             if let Some(w) = &mut self.wanted {
                 w.order = centre_first(w.keys.keys().copied().collect(), centre);
+                w.deepest = deepest;
             }
             return;
         }
-        let keys: HashMap<QuadAddress, QuadKey> = tree
-            .drawn()
+        // The criterion's off-screen quads come after the picture's and only while the cap has room: past it they would
+        // evict the picture's own.
+        let mut asked = tree.drawn();
+        let room = self.refine_cap(n).saturating_sub(asked.len());
+        asked.extend(tree.beyond().into_iter().take(room));
+        let keys: HashMap<QuadAddress, QuadKey> = asked
             .into_iter()
             .map(|address| {
                 let quad = Quad { address, n };
@@ -1493,6 +1504,7 @@ impl RealSide {
             keys,
             order,
             tree,
+            deepest,
         });
     }
 
@@ -2207,6 +2219,7 @@ impl EngineSide for RealSide {
                 budget: self.cache.budget(),
             },
             device: self.real_source_device(),
+            stops: w.map_or_else(Vec::new, |w| w.tree.breakdown(w.deepest)),
             resolves: self.resolves.quads.clone(),
             tau: self
                 .resolves
@@ -2326,7 +2339,7 @@ impl EngineSide for RealSide {
                 w.tree
                     .pending()
                     .iter()
-                    .any(|(a, _)| !self.failed.contains(a))
+                    .any(|(a, _)| w.keys.contains_key(a) && !self.failed.contains(a))
             })
                 && self.quads_ref().is_some()
                 && !self.halted

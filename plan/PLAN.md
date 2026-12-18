@@ -82,10 +82,15 @@ texels where it belongs on the one lattice `s/N` apart across seams, a blank tex
 halts the queue until the grid moves; a quad whose pass failed is not asked for again until the view's key changes. The
 overlay draws every quad's border (by state: computed, from cache, computing, queued, failed), its address and the cache
 use. The browser build's stepped march runs the same planner, a share of samples a frame. Below the cover the side grows the adaptive tree
-(`engine::quadtree::adaptive`): each resolved quad's `decide`, per 8 × 8 block of texels, keeps it, splits it or stops it at
-the screen floor (a trigger: every quad in view reaches one pixel a texel; `engine/examples/adaptive_measure.rs`
-measures it against the veto, the grain and the copies), `MAX_REL_DEPTH` levels below the view or the deepest level, and the draw list shows the mixed-level
-leaves; the quad lines label each leaf with its depth and decision. Not built: coarsening, the stain-graph quad lines on the overlay pass. Next slice step: the stain
+(`engine::quadtree::adaptive`): each resolved quad's `decide`, per 8 × 8 block of texels, keeps it, splits it or stops it.
+In view above the screen floor the camera splits (a trigger: every quad in view reaches one pixel a texel;
+`engine/examples/adaptive_measure.rs` measures it against the veto, the grain and the copies). At or below the floor, and
+off screen, the criterion decides depth: a resolved block keeps, the area exponent's stop floors a split that showed no
+gain (with neighbour agreement telling structure from noise, an empty box told from a full one, a negative exponent
+never floored), a repeated decode is Collapsed, and an unresolved block splits down to `MAX_REL_DEPTH` levels below
+the view, the picture's budget or the deepest level. Off-screen quads are asked for after the picture's, within the
+refinement's cap. The draw list shows the mixed-level leaves the view sees; the quad lines label each leaf with its depth
+and decision, and their readout weighs the stops by the subtree each forecloses. Not built: coarsening, the stain-graph quad lines on the overlay pass. Next slice step: the stain
 graph colouring the real quads (their records, not the outcome palette alone).
 
 ## C2 — The chart system

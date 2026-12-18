@@ -44,9 +44,22 @@
 //!    record in `n̂` and event class, every copy. PASS iff none differ; any that do are counted (the copies' starts are
 //!    the same points through windows of different centre and half-width, so they may differ in the last bit).
 //!
+//! **Depth below the floor, and the stop** (`depth`), criteria written before any run. The screen is 64 px over the
+//! root, so the floor is lattice 6 and lattices 7 and 8 lie below it; `N = 8`, grain 8, `E + 1 = 8`, the trigger. Arms:
+//! *stop* (the criterion past the floor, the register's `alpha_lo`), *no stop* (`alpha_lo = 0`), *at the floor* (the
+//! picture's budget at the floor's level: the criterion not read past it).
+//! 5. Depth below the floor buys error back and the stop saves on it: PASS iff on both views `e(stop) ≤ e(at the
+//!    floor)` and `B(stop) ≤ B(no stop)`, and on at least one `B(stop) < B(no stop)`.
+//! 6. The weighted breakdown is not the leaf count: PASS iff on at least one view and arm the Floor's share of the
+//!    foreclosed weight is at least twice its share of the stopped leaves.
+//!    Added before their run: the same three arms at `N = 64` (the root at the floor, levels 1 and 2 below it), the
+//!    shipped `N`, where an ancestor's box is 256 or 1024 footprints; criteria 5 and 6 read on them too.
+//! 7. The second fix engages: reported, no pass: the judgements whose area exponent was negative, and how many of them
+//!    the unfixed rule would have floored.
+//!
 //! `cargo run --release -p engine --example adaptive_measure -- march <near|sea> <dir>` marches the lattices into
 //! `<dir>` (a lattice already there is kept, so a stopped run resumes); `... -- replay <near|sea> <dir>` prints the
-//! tables; `... -- check <near|sea>` runs the identity check.
+//! tables; `... -- depth <near|sea> <dir>` the step-5 arms; `... -- check <near|sea>` runs the identity check.
 
 use std::collections::{BTreeMap, HashMap};
 use std::io::{Read, Write};
@@ -58,7 +71,7 @@ use engine::contract::sim_config::{ChartId, Horizon, Links, SimConfig, Window};
 use engine::field::supersampled;
 use engine::first_slice::Quad as SliceQuad;
 use engine::outcome_presets::Preset;
-use engine::quadtree::adaptive::{self, Camera, Decision, Floor, Held, Policy};
+use engine::quadtree::adaptive::{self, no_gain, Camera, Decision, Floor, Gain, Held, Policy};
 use engine::quadtree::resolve::{self, CopyIn, QuadResolve};
 use engine::quadtree::{Quad, QuadAddress};
 use kernel::chart::Latent;
@@ -328,6 +341,11 @@ struct Arm {
     grain: usize,
     copies: usize,
     floor: Floor,
+    /// The screen's size over the root, in pixels.
+    root_px: f64,
+    alpha_lo: f64,
+    /// The deepest level the arm may reach; the finest lattice's otherwise.
+    deepest: Option<i32>,
 }
 
 struct Scored {
@@ -340,6 +358,8 @@ struct Scored {
     /// The finest lattice's pixels under a Keep leaf, and the lattice each reads.
     kept: Vec<(usize, usize, u32)>,
     deepest: i32,
+    breakdown: Vec<adaptive::Stop>,
+    gains: Vec<Gain>,
 }
 
 fn log2(n: usize) -> u32 {
@@ -383,26 +403,50 @@ fn resolves(
     out
 }
 
-fn camera() -> Camera {
+impl Arm {
+    /// The replay's screen: 256 px, one texel of the finest lattice a pixel, the register's `alpha_lo`. Its other fields are
+    /// placeholders every arm sets.
+    fn screen() -> Self {
+        Self {
+            name: "",
+            n: 8,
+            grain: 8,
+            copies: COPIES,
+            floor: Floor::Trigger,
+            root_px: f64::from(1u32 << FINEST),
+            alpha_lo: Policy::alpha_lo(),
+            deepest: None,
+        }
+    }
+}
+
+fn camera(root_px: f64) -> Camera {
     Camera {
         view: [0.0, 0.0, 1.0, 1.0],
-        root_px: f64::from(1u32 << FINEST),
+        root_px,
+    }
+}
+
+/// The arm's policy: the picture's budget is the finest lattice marched, or the arm's own cap.
+fn policy_of(arm: &Arm) -> Policy {
+    Policy {
+        grain: arm.grain,
+        max_rel_depth: MAX_REL_DEPTH,
+        floor: arm.floor,
+        budget_level: Some(arm.deepest.unwrap_or((FINEST - log2(arm.n)) as i32)),
+        alpha_lo: arm.alpha_lo,
     }
 }
 
 fn score(lattices: &BTreeMap<u32, Lattice>, arm: &Arm) -> Scored {
     let held = resolves(lattices, arm.n, arm.copies);
-    let policy = Policy {
-        grain: arm.grain,
-        max_rel_depth: MAX_REL_DEPTH,
-        floor: arm.floor,
-        budget_level: None,
-    };
+    let policy = policy_of(arm);
+    let camera = camera(arm.root_px);
     let tree = adaptive::tree(
         &[QuadAddress::root()],
         arm.n,
         &|a| held.get(&a).map_or(Held::Not, Held::Resolved),
-        &camera(),
+        &camera,
         &policy,
     );
     assert!(tree.converged(), "{}: a quad not held", arm.name);
@@ -445,7 +489,28 @@ fn score(lattices: &BTreeMap<u32, Lattice>, arm: &Arm) -> Scored {
         area,
         kept,
         deepest: tree.finest().unwrap_or(0),
+        breakdown: tree.breakdown(policy.deepest(&camera)),
+        gains: gains(&tree, &held),
     }
+}
+
+/// Every split judgement of `tree`: the gain of each node and leaf quad with a resolved ancestor, as the tree reads it
+/// (from the grandparent where held, else the parent).
+fn gains(tree: &adaptive::Tree, held: &HashMap<QuadAddress, QuadResolve>) -> Vec<Gain> {
+    let mut quads: Vec<QuadAddress> = tree.nodes.iter().map(|n| n.address).collect();
+    quads.extend(tree.leaves.iter().map(|l| l.from));
+    quads.sort_by_key(|a| (a.level, a.i, a.j));
+    quads.dedup();
+    quads
+        .iter()
+        .filter_map(|&a| {
+            let r = held.get(&a)?;
+            [2, 1].into_iter().find_map(|k| {
+                let from = a.parent_at(a.level - k)?;
+                Gain::of(r, a, held.get(&from)?, from)
+            })
+        })
+        .collect()
 }
 
 /// A uniform curve: each level `T`, the trajectories `U(T)` to it and its error `u(T)`.
@@ -486,6 +551,7 @@ fn replay(name: &str, dir: &Path) {
             grain: 8,
             copies: 8,
             floor: Floor::Veto,
+            ..Arm::screen()
         },
         Arm {
             name: "1: N=64 grain 64",
@@ -493,6 +559,7 @@ fn replay(name: &str, dir: &Path) {
             grain: 64,
             copies: 8,
             floor: Floor::Veto,
+            ..Arm::screen()
         },
         Arm {
             name: "1: N=64 grain 8 (blocks)",
@@ -500,6 +567,7 @@ fn replay(name: &str, dir: &Path) {
             grain: 8,
             copies: 8,
             floor: Floor::Veto,
+            ..Arm::screen()
         },
         Arm {
             name: "2: E+1=4",
@@ -507,6 +575,7 @@ fn replay(name: &str, dir: &Path) {
             grain: 8,
             copies: 4,
             floor: Floor::Veto,
+            ..Arm::screen()
         },
         Arm {
             name: "3: floor trigger",
@@ -514,6 +583,7 @@ fn replay(name: &str, dir: &Path) {
             grain: 8,
             copies: 8,
             floor: Floor::Trigger,
+            ..Arm::screen()
         },
         Arm {
             name: "3: N=64 grain 8, floor trigger",
@@ -521,6 +591,7 @@ fn replay(name: &str, dir: &Path) {
             grain: 8,
             copies: 8,
             floor: Floor::Trigger,
+            ..Arm::screen()
         },
         Arm {
             name: "N=64 grain 8, E+1=4, veto",
@@ -528,6 +599,7 @@ fn replay(name: &str, dir: &Path) {
             grain: 8,
             copies: 4,
             floor: Floor::Veto,
+            ..Arm::screen()
         },
     ];
     let mut curves: HashMap<(usize, usize), Curve> = HashMap::new();
@@ -582,6 +654,186 @@ fn replay(name: &str, dir: &Path) {
     kept_pixels(&lattices, &base_kept);
     println!();
     resolved_grains(&lattices);
+}
+
+/// The step-5 arms on a 64 px screen (the floor at lattice 6): the stop, no stop, and the criterion not read past the
+/// floor. Their trees, scores, weighted stop breakdowns and the split judgements' exponents.
+fn depth(name: &str, dir: &Path) {
+    let mut lattices = BTreeMap::new();
+    for t in COARSEST..=FINEST {
+        lattices.insert(
+            t,
+            load(dir, t).unwrap_or_else(|| panic!("lattice {t} not marched")),
+        );
+    }
+    let screen = 64.0;
+    // At 64 px the floor is level 3 at N = 8 (8 px a texel at the root) and level 0 at N = 64.
+    let mut arms = Vec::new();
+    for (n, floor_level, label) in [
+        (8, 3, ["stop", "no stop", "at the floor"]),
+        (64, 0, ["N=64 stop", "N=64 no stop", "N=64 at the floor"]),
+    ] {
+        arms.push(Arm {
+            name: label[0],
+            n,
+            root_px: screen,
+            ..Arm::screen()
+        });
+        arms.push(Arm {
+            name: label[1],
+            n,
+            root_px: screen,
+            alpha_lo: 0.0,
+            ..Arm::screen()
+        });
+        arms.push(Arm {
+            name: label[2],
+            n,
+            root_px: screen,
+            deepest: Some(floor_level),
+            ..Arm::screen()
+        });
+    }
+    println!("view {name}: 64 px screen, grain 8, E+1 = 8, trigger, MAX_REL_DEPTH {MAX_REL_DEPTH}");
+    println!(
+        "| arm | B | e | S | leaves | deepest | stops: foreclosed share (leaves, leaf share) |"
+    );
+    println!("|---|---|---|---|---|---|---|");
+    let mut all = Vec::new();
+    for arm in &arms {
+        let s = score(&lattices, arm);
+        let sv = saving(&uniform(&lattices, arm.n, COPIES), &s);
+        let leaves: usize = s.breakdown.iter().map(|b| b.leaves).sum();
+        let foreclosed: f64 = s.breakdown.iter().map(|b| b.foreclosed).sum();
+        let stops: Vec<String> = s
+            .breakdown
+            .iter()
+            .map(|b| {
+                format!(
+                    "{} {:.1}% ({}, {:.1}%)",
+                    b.decision.name(),
+                    if foreclosed > 0.0 {
+                        100.0 * b.foreclosed / foreclosed
+                    } else {
+                        0.0
+                    },
+                    b.leaves,
+                    100.0 * b.leaves as f64 / leaves.max(1) as f64
+                )
+            })
+            .collect();
+        println!(
+            "| {} | {} | {:.5} | {:.3} | {} | {} | {} |",
+            arm.name,
+            s.trajectories,
+            s.error,
+            sv,
+            s.leaves,
+            s.deepest,
+            stops.join(", ")
+        );
+        all.push((arm.name, s));
+    }
+    println!();
+    floors(&lattices, &arms[0]);
+    println!();
+    println!("| arm | judgements | area exponent < 0 (refused) | of them the unfixed rule floors | not judged (None: an empty box, or structure discovered) | full noise (0) | no gain |");
+    println!("|---|---|---|---|---|---|---|");
+    for (arm, s) in &all {
+        let lo = Policy::alpha_lo();
+        let negative: Vec<&Gain> = s
+            .gains
+            .iter()
+            .filter(|g| g.area.is_some_and(|a| a < 0.0))
+            .collect();
+        let unfixed = negative
+            .iter()
+            .filter(|g| g.spread.is_none_or(|x| x < lo))
+            .count();
+        println!(
+            "| {arm} | {} | {} | {unfixed} | {} | {} | {} |",
+            s.gains.len(),
+            negative.len(),
+            s.gains.iter().filter(|g| g.area.is_none()).count(),
+            s.gains.iter().filter(|g| g.area == Some(0.0)).count(),
+            s.gains
+                .iter()
+                .filter(|g| no_gain(g.area, g.spread, lo))
+                .count(),
+        );
+    }
+}
+
+/// Each Floor leaf of `arm`'s tree: its cell, the quad it is drawn from, that quad's gain and counts, and the share of
+/// the finest lattice's pixels under it whose payload differs past `EPS` from the quad's reading.
+fn floors(lattices: &BTreeMap<u32, Lattice>, arm: &Arm) {
+    let held = resolves(lattices, arm.n, arm.copies);
+    let tree = adaptive::tree(
+        &[QuadAddress::root()],
+        arm.n,
+        &|a| held.get(&a).map_or(Held::Not, Held::Resolved),
+        &camera(arm.root_px),
+        &policy_of(arm),
+    );
+    println!("{}: Floor leaves", arm.name);
+    println!(
+        "| cell | from | alpha_area | spread exponent | unresolved | structured | pixels | past eps | deepest: unresolved \
+         share (leaf's) | deepest: structured share |"
+    );
+    println!("|---|---|---|---|---|---|---|---|---|---|");
+    let bottom = FINEST - log2(arm.n);
+    let side = 1usize << FINEST;
+    for l in tree.leaves.iter().filter(|l| l.decision == Decision::Floor) {
+        let r = &held[&l.from];
+        let gain = [2, 1].into_iter().find_map(|k| {
+            let from = l.from.parent_at(l.from.level - k)?;
+            Gain::of(r, l.from, held.get(&from)?, from)
+        });
+        let rect = l.cell.rect();
+        let to = |u: f64| (u * side as f64).round() as usize;
+        let t = l.from.level as u32 + log2(arm.n);
+        let (mut pixels, mut over) = (0usize, 0usize);
+        for y in to(rect[1])..to(rect[3]) {
+            for x in to(rect[0])..to(rect[2]) {
+                pixels += 1;
+                over += usize::from(
+                    distance(&read_at(lattices, t, x, y), lattices[&FINEST].at(0, x, y)) > EPS,
+                );
+            }
+        }
+        // The quads of the deepest lattice under the leaf: what refining it would have found.
+        let d = bottom as i32 - l.from.level;
+        let (mut u, mut st, mut fp) = (0u64, 0u64, 0u64);
+        for i in (l.from.i << d)..((l.from.i + 1) << d) {
+            for j in (l.from.j << d)..((l.from.j + 1) << d) {
+                if let Some(q) = held.get(&QuadAddress {
+                    level: bottom as i32,
+                    i,
+                    j,
+                }) {
+                    u += u64::from(q.counts.unresolved);
+                    st += u64::from(q.counts.structured);
+                    fp += u64::from(q.counts.footprints);
+                }
+            }
+        }
+        let share = |x: u64, n: u64| x as f64 / n.max(1) as f64;
+        println!(
+            "| {:?} | {:?} | {:?} | {:?} | {} | {} | {pixels} | {over} | {:.3} ({:.3}) | {:.3} |",
+            (l.cell.level, l.cell.i, l.cell.j),
+            (l.from.level, l.from.i, l.from.j),
+            gain.and_then(|g| g.area),
+            gain.and_then(|g| g.spread),
+            r.counts.unresolved,
+            r.counts.structured,
+            share(u, fp),
+            share(
+                u64::from(r.counts.unresolved),
+                u64::from(r.counts.footprints)
+            ),
+            share(st, fp),
+        );
+    }
 }
 
 /// What the pixels under the base arm's Keep leaves are, split by the lattice they read: above the floor (a coarser
@@ -668,7 +920,8 @@ fn main() {
     match (what, dir) {
         (Some("march"), Some(dir)) => march(name, &dir),
         (Some("replay"), Some(dir)) => replay(name, &dir),
+        (Some("depth"), Some(dir)) => depth(name, &dir),
         (Some("check"), _) => check(name),
-        _ => eprintln!("adaptive_measure march|replay <near|sea> <dir>, or check <near|sea>"),
+        _ => eprintln!("adaptive_measure march|replay|depth <near|sea> <dir>, or check <near|sea>"),
     }
 }

@@ -1,14 +1,15 @@
-//! The Run window's frame budget reaching the paced march, and the quad lines' label of a leaf of the adaptive tree.
+//! The Run window's frame budget reaching the paced march, and the quad lines' label of a leaf of the adaptive tree and
+//! readout of its stops.
 
 use std::time::Duration;
 
-use engine::quadtree::adaptive::Decision;
+use engine::quadtree::adaptive::{Decision, Stop};
 use engine::quadtree::planner::QuadSource;
 use engine::quadtree::state::QuadState;
 use engine::quadtree::QuadAddress;
 
 use super::support::rejects_with;
-use crate::explore::quad_overlay::leaf_label;
+use crate::explore::quad_overlay::{leaf_label, stops_line};
 use crate::real::paced::{field_budget, frame_budget_of_ms, Paced, FRAME_BUDGET};
 use crate::side::{LeafOf, OverlayQuad, QuadStatus};
 
@@ -128,6 +129,58 @@ fn a_leaf_is_labelled_with_its_depth_and_decision() {
             check_leaf_label(|q| {
                 q.leaf
                     .map(|l| format!("+{} {}", q.address.level, l.decision.name()))
+            })
+        },
+    );
+}
+
+/// Four Floor leaves at level 2 and twelve Keep leaves at the cap, six: the floors foreclose every quad the stops do.
+fn stops() -> Vec<Stop> {
+    vec![
+        Stop {
+            decision: Decision::Floor,
+            leaves: 4,
+            foreclosed: 1360.0,
+            area: 4.0 / 16.0,
+        },
+        Stop {
+            decision: Decision::Keep,
+            leaves: 12,
+            foreclosed: 0.0,
+            area: 12.0 / 4096.0,
+        },
+    ]
+}
+
+fn check_stops_line(line: fn(&[Stop]) -> Option<String>) {
+    let text = line(&stops()).expect("a line for two stops");
+    assert!(
+        text.contains("floor 100% (4 leaves, 25%)"),
+        "the readout does not weigh the floors by what they foreclose: {text}"
+    );
+    assert!(text.contains("keep 0% (12 leaves, 75%)"), "{text}");
+    assert_eq!(line(&[]), None, "a readout with no stop");
+}
+
+/// Pass criteria, written before the run: four Floor leaves at level 2 of sixteen read 100% of the foreclosed weight
+/// and 25% of the leaves, twelve Keep leaves at the cap 0% and 75%, and no stop no line. Control: the leaf count in the
+/// weight's place.
+#[test]
+fn the_quad_lines_read_the_stops_by_what_each_forecloses() {
+    check_stops_line(stops_line);
+    rejects_with(
+        "the leaf count as the weight",
+        "the readout does not weigh the floors by what they foreclose",
+        || {
+            check_stops_line(|stops| {
+                let weighed: Vec<Stop> = stops
+                    .iter()
+                    .map(|s| Stop {
+                        foreclosed: s.leaves as f64,
+                        ..*s
+                    })
+                    .collect();
+                stops_line(&weighed)
             })
         },
     );

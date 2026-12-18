@@ -64,6 +64,7 @@ fn policy(floor: Floor) -> Policy {
         max_rel_depth: 30,
         floor,
         budget_level: None,
+        alpha_lo: Policy::alpha_lo(),
     }
 }
 
@@ -114,7 +115,8 @@ fn check_converged_at_floor(floor: Floor) {
     for l in &t.leaves {
         let px = camera.texel_px(l.from.level, N);
         assert!(px <= 1.0, "a texel larger than a pixel: {px} px at {l:?}");
-        assert_eq!(l.decision, Decision::ScreenFloor);
+        // At the floor the criterion decides: a resolved quad keeps.
+        assert_eq!(l.decision, Decision::Keep);
     }
     // 512 px over 8 texels is 64 px a texel at the root: six levels down to one pixel, every one of 4⁶ cells a leaf.
     assert_eq!(t.leaves.len(), 1 << 12);
@@ -438,6 +440,8 @@ validation::negative_control!(
     check_max_rel_depth(3)
 );
 
+/// Pass criterion, written before the run: with the view the root's left half at 8 px a texel, the resolved right half
+/// is one unseen leaf kept at level 1, drawn nowhere, while the left half splits to the floor.
 fn check_view(view: [f64; 4]) {
     let r = calm(N);
     let camera = Camera {
@@ -451,23 +455,687 @@ fn check_view(view: [f64; 4]) {
         &camera,
         &policy(Floor::Trigger),
     );
-    // The view is the left half of the root: no leaf right of u = ½.
+    let right: Vec<&Leaf> = t
+        .leaves
+        .iter()
+        .filter(|l| l.cell.rect()[0] >= 0.5)
+        .collect();
     assert!(
-        t.leaves.iter().all(|l| l.cell.rect()[0] < 0.5),
-        "a leaf the view does not see"
+        right.iter().all(|l| !l.seen && l.cell.level <= 1),
+        "the camera split a region the view does not see: {right:?}"
+    );
+    assert!(t.drawn().iter().all(|a| a.rect()[0] < 0.5 || a.level == 0));
+    assert!(
+        t.finest() == Some(3),
+        "the seen half did not reach the floor"
     );
 }
 
 #[test]
-fn a_child_the_view_does_not_see_is_not_descended_into() {
+fn off_screen_the_camera_does_not_split() {
     check_view([0.0, 0.0, 0.5, 1.0]);
 }
 
 validation::negative_control!(
-    a_child_the_view_does_not_see_is_not_descended_into,
+    off_screen_the_camera_does_not_split,
     "the camera's view not consulted",
-    expected = "a leaf the view does not see",
+    expected = "the camera split a region the view does not see",
     check_view([0.0, 0.0, 1.0, 1.0])
+);
+
+// ---- Depth past the floor and off screen: the criterion's. ---------------------------------------------------------
+
+/// Every footprint unresolved (one copy of four in another class) on a coherent field: structure everywhere.
+fn coherent_unresolved(n: usize) -> QuadResolve {
+    resolve_of(n, 4, &|_, _| {
+        let mut c = vec![copy([0.0, 0.0, 1.0], 0); 4];
+        c[3] = copy([0.0, 0.0, 1.0], 1);
+        c
+    })
+}
+
+/// A unit vector for index `k`, spread over the sphere (a Fibonacci lattice): a sea's independent shapes.
+fn scattered(k: usize) -> [f32; 3] {
+    let golden = 2.399_963_229_728_653;
+    let z = 1.0 - 2.0 * ((k * 7919) % 4096) as f64 / 4096.0;
+    let r = (1.0 - z * z).max(0.0).sqrt();
+    let a = golden * k as f64;
+    [(r * a.cos()) as f32, (r * a.sin()) as f32, z as f32]
+}
+
+/// A sea: every footprint unresolved by one copy of four in another class, so its spread is the same everywhere, and
+/// copy 0's shape and class scattered footprint to footprint.
+fn sea(n: usize) -> QuadResolve {
+    resolve_of(n, 4, &|x, y| {
+        let k = y * n + x;
+        let class = (k * 2_654_435_761 % 3) as u32;
+        (0..4)
+            .map(|c| copy(scattered(k), if c == 3 { class + 1 } else { class }))
+            .collect()
+    })
+}
+
+fn no_stop() -> Policy {
+    Policy {
+        alpha_lo: 0.0,
+        ..policy(Floor::Trigger)
+    }
+}
+
+/// Pass criterion, written before the run: on a structured unresolved field with 8 px texels at the root (the floor at
+/// level 3) and `MAX_REL_DEPTH` 5, the criterion splits past the floor: the deepest leaf is at level 5, a quarter
+/// pixel a texel, stopped by the cap.
+fn check_past_floor(r: &QuadResolve) {
+    let camera = on_root(64.0);
+    let p = Policy {
+        max_rel_depth: 5,
+        ..no_stop()
+    };
+    let t = tree(
+        &[QuadAddress::root()],
+        N,
+        &|_| Held::Resolved(r),
+        &camera,
+        &p,
+    );
+    assert_eq!(
+        t.finest(),
+        Some(5),
+        "the criterion did not go past the floor: {:?}",
+        t.stops()
+    );
+    assert!(t.leaves.iter().all(|l| l.decision == Decision::MaxRelDepth));
+}
+
+#[test]
+fn past_the_floor_an_unresolved_quad_splits_to_max_rel_depth() {
+    check_past_floor(&coherent_unresolved(N));
+}
+
+validation::negative_control!(
+    past_the_floor_an_unresolved_quad_splits_to_max_rel_depth,
+    "a resolved field: nothing past the floor",
+    expected = "the criterion did not go past the floor",
+    check_past_floor(&calm(N))
+);
+
+/// Pass criterion, written before the run: with the view the root's left half, an unresolved field is followed off
+/// screen by the criterion: the right half has unseen leaves at the cap, level 4, and none of them is drawn.
+fn check_off_screen_depth(r: &QuadResolve) {
+    let camera = Camera {
+        view: [0.0, 0.0, 0.5, 1.0],
+        root_px: 64.0,
+    };
+    let p = Policy {
+        max_rel_depth: 4,
+        ..no_stop()
+    };
+    let t = tree(
+        &[QuadAddress::root()],
+        N,
+        &|_| Held::Resolved(r),
+        &camera,
+        &p,
+    );
+    let unseen: Vec<&Leaf> = t.leaves.iter().filter(|l| !l.seen).collect();
+    assert!(
+        unseen.iter().any(|l| l.cell.level == 4),
+        "the criterion did not follow the field off screen: {unseen:?}"
+    );
+    let beyond = t.beyond();
+    assert!(beyond.iter().all(|a| a.rect()[0] >= 0.5));
+    assert!(t.drawn().iter().all(|a| !beyond.contains(a)));
+}
+
+#[test]
+fn off_screen_the_criterion_decides_depth() {
+    check_off_screen_depth(&coherent_unresolved(N));
+}
+
+validation::negative_control!(
+    off_screen_the_criterion_decides_depth,
+    "a resolved field: nothing to follow",
+    expected = "the criterion did not follow the field off screen",
+    check_off_screen_depth(&calm(N))
+);
+
+/// Pass criterion, written before the run: a quad at the floor whose copies are still to come is pending, so the tree
+/// is not converged before the criterion has read it.
+fn check_waiting_at_floor(held: Held<'static>) {
+    let t = tree(
+        &[QuadAddress::root()],
+        N,
+        &|_| held,
+        &on_root(8.0),
+        &policy(Floor::Trigger),
+    );
+    assert!(
+        !t.converged(),
+        "converged before the copies landed: {:?}",
+        t.stops()
+    );
+}
+
+#[test]
+fn at_the_floor_a_quad_waits_for_its_copies() {
+    check_waiting_at_floor(Held::Waiting);
+}
+
+validation::negative_control!(
+    at_the_floor_a_quad_waits_for_its_copies,
+    "the camera alone decides it, as with no copies to come",
+    expected = "converged before the copies landed",
+    check_waiting_at_floor(Held::Unresolvable)
+);
+
+/// Pass criterion, written before the run: under the trigger an exhausted quad at the floor is Undetermined, never
+/// split past it.
+fn check_undetermined_at_floor(exhausted: bool) {
+    let r = resolve_of(N, 4, &|_, _| {
+        let mut c = vec![copy([0.0, 0.0, 1.0], 0); 4];
+        if exhausted {
+            c[1].unusable_from = Some(0);
+        } else {
+            c[1] = copy([0.0, 0.0, 1.0], 1);
+        }
+        c
+    });
+    let p = Policy {
+        max_rel_depth: 3,
+        ..no_stop()
+    };
+    let t = tree(
+        &[QuadAddress::root()],
+        N,
+        &|_| Held::Resolved(&r),
+        &on_root(8.0),
+        &p,
+    );
+    assert!(
+        t.leaves
+            .iter()
+            .all(|l| l.decision == Decision::Undetermined),
+        "an exhausted quad at the floor was not Undetermined: {:?}",
+        t.stops()
+    );
+}
+
+#[test]
+fn at_the_floor_an_exhausted_quad_is_undetermined_under_the_trigger() {
+    check_undetermined_at_floor(true);
+}
+
+validation::negative_control!(
+    at_the_floor_an_exhausted_quad_is_undetermined_under_the_trigger,
+    "a class disagreement in place of the exhausted copy: the quad splits past the floor",
+    expected = "an exhausted quad at the floor was not Undetermined",
+    check_undetermined_at_floor(false)
+);
+
+// ---- The stop: the area exponent, its two fixes, the structure test. ----------------------------------------------
+
+/// A field `n` across whose footprints are unresolved on column `col` (copy 0 the same everywhere, so the column's
+/// footprints agree with their neighbours: structure) and calm elsewhere.
+fn line(n: usize, col: usize) -> QuadResolve {
+    resolve_of(n, 4, &|x, _| {
+        let mut c = vec![copy([0.0, 0.0, 1.0], 0); 4];
+        if x == col {
+            c[3] = copy([0.0, 0.0, 1.0], 1);
+        }
+        c
+    })
+}
+
+/// Pass criterion, written before the run: a line reads `alpha_area` 1 and a sea 0, both over two levels from the
+/// grandparent's box (refinement policy § 2). At N = 64 the grandparent's box of the child (0, 0) at level 2 is its
+/// texels 0..16, the line column 5 there and column 20 in the child (texel 5.5 of 16 is 22 of 64; the line is one
+/// texel wide at every level). The sea's spread does not fall.
+fn check_masks(area: fn(&Gain) -> Option<f64>) {
+    let n = 64;
+    let at = QuadAddress {
+        level: 2,
+        i: 0,
+        j: 0,
+    };
+    let line_gain = Gain::of(&line(n, 20), at, &line(n, 5), QuadAddress::root()).unwrap();
+    let a = area(&line_gain).unwrap();
+    assert!((a - 1.0).abs() < 1e-12, "a line read alpha_area {a}, not 1");
+    let sea_gain = Gain::of(&sea(n), at, &sea(n), QuadAddress::root()).unwrap();
+    let a = area(&sea_gain).unwrap();
+    assert!(a.abs() < 1e-12, "a sea read alpha_area {a}, not 0");
+    assert!(
+        sea_gain.none(Policy::alpha_lo()),
+        "a sea showed a gain: {sea_gain:?}"
+    );
+    assert!(!line_gain.none(Policy::alpha_lo()));
+}
+
+#[test]
+fn alpha_area_reads_a_line_as_one_and_a_sea_as_zero() {
+    check_masks(|g| g.area);
+}
+
+validation::negative_control!(
+    alpha_area_reads_a_line_as_one_and_a_sea_as_zero,
+    "the exponent not divided by its two levels",
+    expected = "a line read alpha_area 2",
+    check_masks(|g| g.area.map(|a| 2.0 * a))
+);
+
+/// Pass criterion, written before the run: an empty coarse box (nothing unresolved) and a full one (all unresolved, no
+/// structure) give different exponents and different no-gain verdicts: the empty one is not judged.
+fn check_empty_full(area: fn(usize, f64, f64, i32) -> Option<f64>) {
+    let empty = area(0, 0.0, 0.0, 2);
+    let full = area(256, 0.0, 0.0, 2);
+    let lo = Policy::alpha_lo();
+    assert_ne!(empty, full, "an empty mask reads as a full one");
+    assert_ne!(no_gain(empty, None, lo), no_gain(full, None, lo));
+}
+
+#[test]
+fn an_empty_mask_is_told_from_a_full_one() {
+    check_empty_full(area_exponent);
+}
+
+validation::negative_control!(
+    an_empty_mask_is_told_from_a_full_one,
+    "the unfixed exponent: no structure reads 0 whatever was unresolved",
+    expected = "an empty mask reads as a full one",
+    check_empty_full(|u, c, f, k| if c <= 0.0 {
+        Some(0.0)
+    } else {
+        area_exponent(u, c, f, k)
+    })
+);
+
+/// Pass criterion, written before the run: a negative area exponent never floors, whatever its spread arm.
+fn check_negative(no_gain: fn(Option<f64>, Option<f64>, f64) -> bool) {
+    let lo = Policy::alpha_lo();
+    for a in [-0.076, -0.02, -1e-9] {
+        assert!(
+            !no_gain(Some(a), None, lo),
+            "a negative exponent {a} floored"
+        );
+        assert!(
+            !no_gain(Some(a), Some(-0.5), lo),
+            "a negative exponent {a} floored"
+        );
+    }
+    assert!(no_gain(Some(0.0), None, lo));
+}
+
+#[test]
+fn a_negative_exponent_never_floors() {
+    check_negative(no_gain);
+}
+
+validation::negative_control!(
+    a_negative_exponent_never_floors,
+    "the unfixed rule: anything under alpha_lo floors",
+    expected = "a negative exponent -0.076 floored",
+    check_negative(|a, s, lo| lo > 0.0 && a.is_some_and(|a| a < lo) && s.is_none_or(|s| s < lo))
+);
+
+/// Pass criterion, written before the run: at N = 64, a level-2 quad holding structure everywhere under a grandparent
+/// box that was a sea (unresolved, no structure above chance) reads no area exponent and is not floored below the
+/// floor (64 px root: level 2 has quarter-pixel texels).
+fn check_discovered(area: fn(usize, f64, f64, i32) -> Option<f64>) {
+    let n = 64;
+    let at = QuadAddress {
+        level: 2,
+        i: 1,
+        j: 2,
+    };
+    let fine = coherent_unresolved(n);
+    let gain = Gain::of_by(&fine, at, &sea(n), QuadAddress::root(), area).unwrap();
+    let d = decide_in(
+        &fine.counts,
+        at.level,
+        n,
+        &on_root(64.0),
+        &shipped_at_64(),
+        &Read {
+            seen: true,
+            gain: Some(gain),
+        },
+    );
+    assert_ne!(
+        d,
+        Decision::Floor,
+        "structure refinement discovered was floored: {gain:?}"
+    );
+    assert_eq!(gain.area, None);
+}
+
+/// The shipped policy at N = 64's grain.
+fn shipped_at_64() -> Policy {
+    Policy {
+        grain: 64,
+        ..policy(Floor::Trigger)
+    }
+}
+
+#[test]
+fn structure_refinement_discovers_is_never_floored() {
+    check_discovered(area_exponent);
+}
+
+validation::negative_control!(
+    structure_refinement_discovers_is_never_floored,
+    "the unfixed exponent: a box with no structure reads 0",
+    expected = "structure refinement discovered was floored",
+    check_discovered(|u, c, f, k| if c <= 0.0 {
+        (u > 0).then_some(0.0)
+    } else {
+        area_exponent(u, c, f, k)
+    })
+);
+
+/// A smooth field: copy 0 on the pole everywhere, copy 2 and 3 tilted by `d` radians; one class. Every footprint's
+/// spread is the same, about `d / 4`, so over `tau` it is unresolved, and copy 0's neighbours agree: structure.
+fn smooth(n: usize, d: f64) -> QuadResolve {
+    let tilted = [d.sin() as f32, 0.0, d.cos() as f32];
+    resolve_of(n, 4, &|_, _| {
+        vec![
+            copy([0.0, 0.0, 1.0], 0),
+            copy([0.0, 0.0, 1.0], 0),
+            copy(tilted, 0),
+            copy(tilted, 0),
+        ]
+    })
+}
+
+/// Pass criterion, written before the run: at N = 64, a smooth field unresolved over its whole area at both ends of a
+/// two-level split (area exponent 0) whose spread falls by 4 (spread exponent near 1) is not floored below the floor.
+fn check_spread_pays(fine_tilt: f64) {
+    let n = 64;
+    let at = QuadAddress {
+        level: 2,
+        i: 3,
+        j: 0,
+    };
+    let (coarse, fine) = (smooth(n, 0.4), smooth(n, fine_tilt));
+    assert_eq!(fine.counts.unresolved as usize, n * n);
+    let gain = Gain::of(&fine, at, &coarse, QuadAddress::root()).unwrap();
+    assert!(gain.area.is_some_and(|a| a.abs() < 1e-12), "{gain:?}");
+    let d = decide_in(
+        &fine.counts,
+        at.level,
+        n,
+        &on_root(64.0),
+        &shipped_at_64(),
+        &Read {
+            seen: true,
+            gain: Some(gain),
+        },
+    );
+    assert_ne!(
+        d,
+        Decision::Floor,
+        "a smooth field whose spread fell was floored: {gain:?}"
+    );
+}
+
+#[test]
+fn a_spread_that_falls_is_not_floored() {
+    check_spread_pays(0.1);
+}
+
+validation::negative_control!(
+    a_spread_that_falls_is_not_floored,
+    "the spread held fixed",
+    expected = "a smooth field whose spread fell was floored",
+    check_spread_pays(0.4)
+);
+
+/// Pass criterion, written before the run: below the floor, an island of one unresolved footprint with no agreeing
+/// neighbours, appearing in a block whose box in the parent held nothing unresolved, is not floored as noise: an empty
+/// box is never judged.
+fn check_island(coarse: &QuadResolve) {
+    let at = QuadAddress {
+        level: 1,
+        i: 1,
+        j: 1,
+    };
+    let fine = one_unresolved(N, (3, 4));
+    let gain = Gain::of(&fine, at, coarse, QuadAddress::root()).unwrap();
+    let d = decide_in(
+        &fine.counts,
+        at.level,
+        N,
+        &on_root(8.0),
+        &policy(Floor::Trigger),
+        &Read {
+            seen: true,
+            gain: Some(gain),
+        },
+    );
+    assert_ne!(
+        d,
+        Decision::Floor,
+        "an island in an empty box was floored as noise: {gain:?}"
+    );
+}
+
+#[test]
+fn an_island_in_an_empty_box_is_not_noise() {
+    check_island(&calm(N));
+}
+
+validation::negative_control!(
+    an_island_in_an_empty_box_is_not_noise,
+    "a box that was a sea: judged, and noise",
+    expected = "an island in an empty box was floored as noise",
+    check_island(&sea(N))
+);
+
+/// Pass criterion, written before the run: a sea at the floor (8 px root, N = 8: the root is at the floor) stops as
+/// Floor at level 1, the first level with a resolved ancestor; the root, with none, splits. A line under the same
+/// camera is never floored.
+fn check_sea_floors(alpha_lo: f64) {
+    let p = Policy {
+        alpha_lo,
+        max_rel_depth: 4,
+        ..policy(Floor::Trigger)
+    };
+    let r = sea(N);
+    // Nothing above the root is held: the root has no exponent.
+    let held = |a: QuadAddress| {
+        if a.level >= 0 {
+            Held::Resolved(&r)
+        } else {
+            Held::Not
+        }
+    };
+    let t = tree(&[QuadAddress::root()], N, &held, &on_root(8.0), &p);
+    assert!(
+        t.leaves
+            .iter()
+            .all(|l| l.decision == Decision::Floor && l.cell.level == 1),
+        "the sea was not floored at level 1: {:?}",
+        t.stops()
+    );
+    // At N = 64 the grandparent's box of a level-2 quad is 16 texels across, so the line's 16 footprints there are
+    // above chance.
+    let l = line(64, 21);
+    let held = |a: QuadAddress| {
+        if a.level >= 0 {
+            Held::Resolved(&l)
+        } else {
+            Held::Not
+        }
+    };
+    let t = tree(&[QuadAddress::root()], 64, &held, &on_root(64.0), &p);
+    assert!(
+        !t.stops().contains_key(&Decision::Floor),
+        "a line was floored: {:?}",
+        t.stops()
+    );
+}
+
+#[test]
+fn a_sea_past_the_floor_stops_as_floor() {
+    check_sea_floors(Policy::alpha_lo());
+}
+
+validation::negative_control!(
+    a_sea_past_the_floor_stops_as_floor,
+    "the stop off (alpha_lo 0)",
+    expected = "the sea was not floored at level 1",
+    check_sea_floors(0.0)
+);
+
+/// Pass criterion, written before the run: unresolved footprints with no agreeing neighbours (a sea) are not structure
+/// and, at a block's scale, read as none; a coherent unresolved field is structure everywhere.
+fn check_structure(noise: &QuadResolve) {
+    let n = noise.n;
+    assert!(
+        above_chance(noise.counts.structured) == 0.0,
+        "noise read as structure: {} of {}",
+        noise.counts.structured,
+        n * n
+    );
+    let c = coherent_unresolved(n);
+    assert_eq!(c.counts.structured as usize, n * n);
+}
+
+#[test]
+fn neighbour_agreement_tells_structure_from_noise() {
+    check_structure(&sea(N));
+}
+
+validation::negative_control!(
+    neighbour_agreement_tells_structure_from_noise,
+    "a coherent field in the noise arm",
+    expected = "noise read as structure",
+    check_structure(&coherent_unresolved(N))
+);
+
+// ---- Collapsed. ----------------------------------------------------------------------------------------------------
+
+/// Pass criterion, written before the run: a calm quad at the floor whose decode repeated stops as Collapsed, never
+/// Keep; with distinct initial conditions the same quad keeps.
+fn check_collapsed(repeat: bool) {
+    let mut r = calm(N);
+    r.mark_repeats(&[repeat; N * N]);
+    let t = tree(
+        &[QuadAddress::root()],
+        N,
+        &|_| Held::Resolved(&r),
+        &on_root(8.0),
+        &policy(Floor::Trigger),
+    );
+    assert!(
+        t.leaves.iter().all(|l| l.decision == Decision::Collapsed),
+        "a repeated decode was not Collapsed: {:?}",
+        t.stops()
+    );
+}
+
+#[test]
+fn a_repeated_decode_is_collapsed_not_kept() {
+    check_collapsed(true);
+}
+
+validation::negative_control!(
+    a_repeated_decode_is_collapsed_not_kept,
+    "distinct initial conditions",
+    expected = "a repeated decode was not Collapsed",
+    check_collapsed(false)
+);
+
+// ---- The stop breakdown, weighted by what each stop forecloses. ----------------------------------------------------
+
+/// Four Floor leaves at level 2 and twelve Keep leaves at the cap, level 6.
+fn floors_at_two() -> Tree {
+    let leaf = |level, i, decision| Leaf {
+        cell: QuadAddress { level, i, j: 0 },
+        from: QuadAddress { level, i, j: 0 },
+        decision,
+        complexity: 0.0,
+        seen: true,
+    };
+    let mut t = Tree::default();
+    t.leaves.extend((0..4).map(|i| leaf(2, i, Decision::Floor)));
+    t.leaves.extend((0..12).map(|i| leaf(6, i, Decision::Keep)));
+    t
+}
+
+/// Pass criterion, written before the run: four Floor leaves at level 2 of sixteen, the rest at the cap, are a quarter
+/// of the leaves and all the foreclosed weight (refinement policy § 6).
+fn check_weighted(weigh: fn(&Tree, i32) -> Vec<(Decision, f64)>) {
+    let t = floors_at_two();
+    let w = weigh(&t, 6);
+    let total: f64 = w.iter().map(|x| x.1).sum();
+    let floor = w
+        .iter()
+        .find(|x| x.0 == Decision::Floor)
+        .map_or(0.0, |x| x.1);
+    assert!(
+        floor / total > 0.99,
+        "the Floor's foreclosed share is {}",
+        floor / total
+    );
+    let b = t.breakdown(6);
+    let f = b.iter().find(|s| s.decision == Decision::Floor).unwrap();
+    assert_eq!(f.leaves, 4);
+    // Σ_{k=1}^{4} 4^k quads below each of the four.
+    assert_eq!(f.foreclosed, 4.0 * 340.0);
+}
+
+#[test]
+fn the_stop_breakdown_weighs_each_stop_by_what_it_forecloses() {
+    check_weighted(|t, d| {
+        t.breakdown(d)
+            .iter()
+            .map(|s| (s.decision, s.foreclosed))
+            .collect()
+    });
+}
+
+validation::negative_control!(
+    the_stop_breakdown_weighs_each_stop_by_what_it_forecloses,
+    "the bare leaf count",
+    expected = "the Floor's foreclosed share is 0.25",
+    check_weighted(|t, d| t
+        .breakdown(d)
+        .iter()
+        .map(|s| (s.decision, s.leaves as f64))
+        .collect())
+);
+
+/// Pass criterion, written before the run: the breakdown counts only the leaves the view sees; an off-screen Floor leaf
+/// beside the four seen ones adds nothing.
+fn check_seen_only(stops: fn(&Tree) -> usize) {
+    let mut t = floors_at_two();
+    t.leaves.push(Leaf {
+        cell: QuadAddress {
+            level: 2,
+            i: 9,
+            j: 0,
+        },
+        from: QuadAddress {
+            level: 2,
+            i: 9,
+            j: 0,
+        },
+        decision: Decision::Floor,
+        complexity: 0.0,
+        seen: false,
+    });
+    assert_eq!(stops(&t), 16, "an off-screen leaf was counted");
+}
+
+#[test]
+fn the_breakdown_counts_only_what_the_view_sees() {
+    check_seen_only(|t| t.breakdown(6).iter().map(|s| s.leaves).sum());
+}
+
+validation::negative_control!(
+    the_breakdown_counts_only_what_the_view_sees,
+    "every stop leaf, seen or not",
+    expected = "an off-screen leaf was counted",
+    check_seen_only(|t| t.leaves.iter().filter(|l| l.decision.is_stop()).count())
 );
 
 #[test]

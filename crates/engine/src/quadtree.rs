@@ -93,6 +93,15 @@ impl QuadAddress {
         })
     }
 
+    /// The cell at `level`, at most this one's, that holds this one; `None` past the coarsest level.
+    pub fn parent_at(&self, level: i32) -> Option<Self> {
+        let mut a = *self;
+        while a.level > level {
+            a = a.parent()?;
+        }
+        (a.level == level).then_some(a)
+    }
+
     /// The four cells one level finer that tile this one, bottom row first, `y` up; `None` at the finest level or where
     /// a column or row would pass `i32`.
     pub fn children(&self) -> Option<[Self; 4]> {

@@ -527,6 +527,7 @@ mod quad_screen {
             n,
             cache: Default::default(),
             device: engine::quadtree::device::Device::Cpu,
+            stops: Vec::new(),
             resolves: Default::default(),
             tau: Default::default(),
         };
@@ -669,6 +670,7 @@ mod quad_lines {
             n: 8,
             cache: Default::default(),
             device: engine::quadtree::device::Device::Cpu,
+            stops: Vec::new(),
             resolves: Default::default(),
             tau: Default::default(),
         }
