@@ -578,34 +578,55 @@ fn mock_windows_open_run_t_horizon_steps_in_its_range() {
 #[test]
 fn mock_windows_open_export_controls() {
     let (sim, render) = state(0.0);
+    let sidecar =
+        crate::share::Sidecar::of(&sim, &render, engine::contract::view_ui::F3Fill::Extend);
     let mut s = export::State::default();
     assert_eq!(export::MULTIPLES[s.multiple], 2, "2× by default");
     assert!(s.pxpack && !s.wgsl);
     for want in [2, 0, 1] {
-        assert_eq!(export::activate(export::SIZE, &mut s, &sim, &render), None);
+        assert_eq!(export::activate(export::SIZE, &mut s, &sidecar), None);
         assert_eq!(s.multiple, want);
     }
-    export::activate(export::PXPACK, &mut s, &sim, &render);
-    export::activate(export::WGSL, &mut s, &sim, &render);
+    export::activate(export::PXPACK, &mut s, &sidecar);
+    export::activate(export::WGSL, &mut s, &sidecar);
     assert!(!s.pxpack && s.wgsl);
-    for id in [export::SAVE_PNG, export::SAVE_SNAPSHOT, export::LOAD] {
-        let mut s = export::State::default();
-        assert_eq!(export::activate(id, &mut s, &sim, &render), None);
-        assert_eq!(s.note, Some(export::NO_FILE));
-    }
-    let json = export::snapshot_json(&sim, &render).unwrap();
+    // The file controls ask the app for the file the field names, each with its own extension.
+    let mut s = export::State {
+        path: "out/view.txt".to_owned(),
+        ..Default::default()
+    };
+    assert_eq!(
+        export::activate(export::SAVE_PNG, &mut s, &sidecar),
+        Some(export::Act::SavePng {
+            path: "out/view.png".into(),
+            multiple: 2,
+            pxpack: true,
+            wgsl: false,
+        })
+    );
+    assert_eq!(
+        export::activate(export::SAVE_SNAPSHOT, &mut s, &sidecar),
+        Some(export::Act::SaveSnapshot("out/view.json".into()))
+    );
+    assert_eq!(
+        export::activate(export::LOAD, &mut s, &sidecar),
+        Some(export::Act::Load("out/view.txt".to_owned()))
+    );
+    let json = export::snapshot_json(&sidecar).unwrap();
     assert!(
-        json.starts_with("{\"render\":{") && json.contains(",\"sim\":{"),
+        json.starts_with("{\"build\":{")
+            && json.contains(",\"f3_fill\":\"extend\",\"render\":{")
+            && json.contains(",\"sim\":{"),
         "{json}"
     );
     let parsed: serde_json::Value = serde_json::from_str(&json).expect("valid JSON");
     assert!(parsed.get("render").is_some() && parsed.get("sim").is_some());
     assert_eq!(
-        export::activate(export::COPY_SNAPSHOT, &mut s, &sim, &render),
+        export::activate(export::COPY_SNAPSHOT, &mut s, &sidecar),
         Some(export::Act::Copy(json.clone()))
     );
-    // The share link carries the snapshot JSON, the canonical serialisation, percent-encoded (§G5, R-309).
-    let link = export::share_link(&sim, &render).unwrap();
+    // The share link carries the snapshot JSON, the canonical serialisation, percent-encoded.
+    let link = export::share_link(&sidecar).unwrap();
     assert!(link.starts_with(export::LINK_PREFIX), "{link}");
     let query = &link[export::LINK_PREFIX.len()..];
     assert!(
@@ -615,7 +636,7 @@ fn mock_windows_open_export_controls() {
         "{query}"
     );
     assert_eq!(export::link_snapshot(&link).as_deref(), Some(json.as_str()));
-    assert!(query.starts_with("%7B%22render%22%3A%7B"), "{query}");
+    assert!(query.starts_with("%7B%22build%22%3A%7B"), "{query}");
     assert_eq!(export::link_snapshot("principia://view?v=1&z0=0.1"), None);
     assert_eq!(
         export::link_snapshot(&format!("{}%ZZ", export::LINK_PREFIX)),
@@ -654,15 +675,15 @@ fn mock_windows_open_export_controls() {
         assert!(export::link_snapshot("principia://view?v=1&z0=0.1,0.2").is_some())
     });
     assert_eq!(
-        export::activate(export::COPY_LINK, &mut s, &sim, &render),
+        export::activate(export::COPY_LINK, &mut s, &sidecar),
         Some(export::Act::Copy(link))
     );
     assert_eq!(
-        export::activate(export::PRESENT, &mut s, &sim, &render),
+        export::activate(export::PRESENT, &mut s, &sidecar),
         Some(export::Act::Present)
     );
     let before = s.clone();
-    assert_eq!(export::activate("elsewhere", &mut s, &sim, &render), None);
+    assert_eq!(export::activate("elsewhere", &mut s, &sidecar), None);
     assert_eq!(s, before);
     assert_eq!(export::image_size([640, 480], 2), [1280, 960]);
     rejects("an image the view's size", || {

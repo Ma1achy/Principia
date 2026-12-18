@@ -2151,12 +2151,7 @@
   milestone: C8
   title: 'Export & share window: image with pxpack, state snapshot and share link, present mode (04_windows.png)'
   depends_on:
-  - TASK-M8-30
-  - TASK-M8-31
-  - TASK-M8-87
   - TASK-M7-32
-  - TASK-M8-46
-  - TASK-M6-48
   - TASK-M7-45
   - TASK-M3-39
 - id: TASK-M8-33

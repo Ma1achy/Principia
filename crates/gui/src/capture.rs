@@ -97,7 +97,17 @@ pub enum Step {
     Unresolved,
     /// Pin the IC under [`HOVER_AT`] and open the Inspector on it, pane 1 as the case sets it.
     Inspector(InspectorCase),
+    /// Open Export & share and press Save PNG…, the file [`EXPORT_FILE`] in the temporary directory.
+    Export,
+    /// Enter present mode, as Export & share's Present does.
+    Present,
+    /// The Run window's finer levels at rest off: the field at the screen's level. Applied before the first settle,
+    /// as [`Step::Tier`] is.
+    RefineOff,
 }
+
+/// The file the `export` step's Save PNG… writes, in the temporary directory, its extension the control's.
+pub const EXPORT_FILE: &str = "principia-capture-export";
 
 /// The Inspector's pane 1 cases (05_inspectors).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -386,7 +396,7 @@ pub const LOCK_AT: (f32, f32) = (0.35, 0.6);
 
 /// The steps by name: the closed list (RQ-253), with the keyboard's keys (TASK-M6-25), the Manifold view's
 /// (TASK-M6-26), the hover, Alt+1 and Space (TASK-M6-27), and R-451 B8's compass cases (TASK-M6-33).
-pub const STEPS: [(&str, Step); 59] = [
+pub const STEPS: [(&str, Step); 62] = [
     ("f3", Step::F3),
     ("raise_warning", Step::RaiseWarning),
     ("raise_error", Step::RaiseError),
@@ -430,6 +440,9 @@ pub const STEPS: [(&str, Step); 59] = [
     ("tier_low", Step::Tier(engine::field::ensemble::Tier::Low)),
     ("tier_high", Step::Tier(engine::field::ensemble::Tier::High)),
     ("unresolved", Step::Unresolved),
+    ("export", Step::Export),
+    ("present", Step::Present),
+    ("refine_off", Step::RefineOff),
     ("run_on_gpu", Step::Run(RunCase::OnGpu)),
     ("run_low_addons", Step::Run(RunCase::LowAddons)),
     ("listen", Step::Listen),
@@ -831,6 +844,24 @@ fn play<S: crate::side::EngineSide>(
             .quality
             .select(crate::windows::quality::Mode::Tier(*tier)),
         Step::Inspector(case) => inspector_case(app, headless, [0.4, 0.6], *case),
+        Step::Export => {
+            let ctx = headless.ctx.clone();
+            app.open_window(&ctx, engine::contract::view_ui::Window::Export, None);
+            let sidecar = crate::share::Sidecar::of(
+                &app.snapshot().sim,
+                &app.snapshot().render,
+                app.view.f3_fill,
+            );
+            let export = &mut app.windows.export;
+            export.path = std::env::temp_dir().join(EXPORT_FILE).display().to_string();
+            if let Some(act) =
+                crate::windows::export::activate(crate::windows::export::SAVE_PNG, export, &sidecar)
+            {
+                let _ = app.act_export(act);
+            }
+        }
+        Step::Present => app.present = true,
+        Step::RefineOff => app.windows.run.refine = false,
         Step::Unresolved => {
             let overlays = engine::contract::render_state::Overlays {
                 unresolved: true,
@@ -916,11 +947,14 @@ pub fn shoot_real(
     // A tier is a setting the shot is taken under, not a step taken on a finished field: picked before the first
     // settle, so the field is computed once, at that tier's `E`.
     for step in steps {
-        if let Step::Tier(tier) = step {
-            app.windows
+        match step {
+            Step::Tier(tier) => app
+                .windows
                 .run
                 .quality
-                .select(crate::windows::quality::Mode::Tier(*tier));
+                .select(crate::windows::quality::Mode::Tier(*tier)),
+            Step::RefineOff => app.windows.run.refine = false,
+            _ => {}
         }
     }
     for _ in 0..2 {

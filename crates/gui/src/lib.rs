@@ -27,6 +27,7 @@ pub mod measure;
 pub mod real;
 pub mod settings;
 pub mod shaders;
+pub mod share;
 pub mod side;
 pub mod stain;
 pub mod theme;
@@ -68,6 +69,7 @@ mod tests {
     mod degenerate_tilt_guards;
     mod display_real;
     mod explore_shell;
+    mod export_share_real;
     mod extension_outline;
     mod f3_fallback_mock;
     mod f3_fill_modes;
@@ -82,6 +84,7 @@ mod tests {
     mod latent_unbounded_navigation;
     mod layout_least_window;
     mod listen;
+    mod load_keeps_the_log;
     mod loading_indicator;
     mod lock_moves_no_view;
     mod low_addons;

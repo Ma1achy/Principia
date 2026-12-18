@@ -100,15 +100,24 @@ pub fn compress(payload: &Payload) -> Result<Vec<u8>, PayloadError> {
 
 /// The payload a record's bytes hold: inflated, then read as JSON.
 pub fn payload_of(record: &Record) -> Result<Payload, PayloadError> {
-    let json = decompress_to_vec_with_limit(&record.payload, INFLATE_LIMIT)
-        .map_err(|e| PayloadError(format!("the record's payload does not inflate: {e:?}")))?;
-    Payload::from_bytes(&json)
+    Payload::from_bytes(&inflate(record)?)
+}
+
+/// The JSON bytes a record holds: its payload inflated.
+pub fn inflate(record: &Record) -> Result<Vec<u8>, PayloadError> {
+    decompress_to_vec_with_limit(&record.payload, INFLATE_LIMIT)
+        .map_err(|e| PayloadError(format!("the record's payload does not inflate: {e:?}")))
 }
 
 /// The `tEXt` text of `payload`: the record version in decimal, a line feed, the JSON with every character outside
 /// `0x20`–`0x7E` as its `\uXXXX` escape, so the text is Latin-1 and two writers write the same bytes.
 pub fn text_of(payload: &Payload) -> Result<String, PayloadError> {
-    let json = String::from_utf8(payload.to_bytes()?)
+    text_of_json(&payload.to_bytes()?)
+}
+
+/// [`text_of`] of any record's JSON bytes.
+pub fn text_of_json(json: &[u8]) -> Result<String, PayloadError> {
+    let json = std::str::from_utf8(json)
         .map_err(|e| PayloadError(format!("the payload is not UTF-8: {e}")))?;
     let mut text = format!("{VERSION}\n");
     for c in json.chars() {
@@ -154,16 +163,30 @@ pub fn export_png(
     options: ExportOptions,
     out: impl Write,
 ) -> Result<Exported, String> {
+    let json = payload.to_bytes().map_err(|e| e.to_string())?;
+    export_png_json(image, &json, payload.carries_source(), options, &[], out)
+}
+
+/// [`export_png`] of any record's JSON bytes, `source` its header's custom-source flag, with `extra` written as further
+/// `tEXt` chunks, keyword then text, after the record's.
+pub fn export_png_json(
+    image: &Readback,
+    json: &[u8],
+    source: bool,
+    options: ExportOptions,
+    extra: &[(&str, &str)],
+    out: impl Write,
+) -> Result<Exported, String> {
     // Check the readback before embedding: `Image::new` would panic on a size the plain export refuses.
     write_png_with(image, &image.bytes, &[], std::io::sink())?;
     let mut bytes = image.bytes.clone();
     let mut pixels = PixelEmbed::Off;
     if options.pixels {
         let mut canvas = Image::new(image.width, image.height, true, bytes);
-        let compressed = compress(payload).map_err(|e| e.to_string())?;
+        let compressed = compress_to_vec(json, DEFLATE_LEVEL);
         // The plan is unclear here; chose to leave the pixels untouched when the whole payload does not fit, because
         // dropping custom source (and then colour) to fit is the tiers' task, not this export's.
-        pixels = match embed(&mut canvas, &compressed, payload.carries_source()) {
+        pixels = match embed(&mut canvas, &compressed, source) {
             Ok(placed) => PixelEmbed::Embedded(placed),
             Err(EmbedError::TooSmall { side, .. }) => PixelEmbed::TooSmall { side },
             Err(e) => return Err(format!("{e:?}")),
@@ -172,10 +195,14 @@ pub fn export_png(
     }
     let text = options
         .text
-        .then(|| text_of(payload))
+        .then(|| text_of_json(json))
         .transpose()
         .map_err(|e| e.to_string())?;
-    let chunks: Vec<(&str, &str)> = text.iter().map(|t| (TEXT_KEYWORD, t.as_str())).collect();
+    let chunks: Vec<(&str, &str)> = text
+        .iter()
+        .map(|t| (TEXT_KEYWORD, t.as_str()))
+        .chain(extra.iter().copied())
+        .collect();
     write_png_with(image, &bytes, &chunks, out)?;
     Ok(Exported {
         pixels,
