@@ -1522,25 +1522,41 @@ impl<S: EngineSide> App<S> {
         let sim = &self.snapshot.sim;
         let ticks = self.lines.visible && !self.lines.axes.ends_only;
         let figure_axes = self.figure_axes(figure, span);
-        let titles = if ticks {
-            let names = explore::axis_labels::axis_names(sim);
-            explore::axis_labels::show_titles(ui, strip_x, strip_y, figure, &names).to_vec()
+        let left = explore::axis_labels::left_room(figure, layout.axis_y);
+        if ticks {
+            let tick_rects = explore::lines::tick_rects(
+                &self.lines,
+                ui.painter(),
+                figure,
+                left,
+                &figure_axes.scales,
+            );
+            let titles = explore::axis_labels::titles(sim);
+            explore::axis_labels::paint_titles(
+                &ui.painter_at(explore::axis_labels::axes_room(figure, left)),
+                ui.style(),
+                figure,
+                &tick_rects,
+                &titles,
+            );
         } else {
             let labels = figure_axes
                 .labels()
                 .unwrap_or_else(|| explore::axis_labels::axes_of(sim, span));
             explore::axis_labels::show(ui, strip_x, strip_y, figure, &labels);
-            Vec::new()
-        };
-        let left = explore::axis_labels::left_room(figure, layout.axis_y);
+        }
         let (hover_x, hover_y) =
             explore::axis_labels::hover_strips((strip_x, strip_y), canvas, left);
         explore::axis_labels::hover(ui, hover_x, hover_y, figure, &figure_axes);
-        let chart = explore::axis_labels::chart_name(sim);
         let off = !engine::contract::links::off_default(&sim.links).is_empty();
-        let mut text = explore::badge::text(&chart, &sim.links);
+        let mut text = explore::badge::text(&sim.links);
         if let Some(mode) = &self.time_axis {
-            text = format!("{text}   [{}]", mode.badge(self.snapshot.render.playhead.t));
+            let time = mode.badge(self.snapshot.render.playhead.t);
+            text = if text.is_empty() {
+                format!("[{time}]")
+            } else {
+                format!("{text}   [{time}]")
+            };
         }
         let strip_item = self.time_axis.as_ref().map(|m| m.strip());
         let tooltip = explore::badge::tooltip(&sim.links);
@@ -1564,7 +1580,6 @@ impl<S: EngineSide> App<S> {
                     figure,
                     left,
                     &figure_axes.scales,
-                    &titles,
                 );
             }
         }
@@ -2866,18 +2881,12 @@ impl<S: EngineSide> App<S> {
                     .unwrap_or_else(|| explore::axis_labels::axes_of(&self.snapshot.sim, span));
                 explore::axis_labels::paint_ends(&painter, &style, strips, figure, &labels);
             } else {
-                let names = explore::axis_labels::axis_names(&self.snapshot.sim);
-                let titles =
-                    explore::axis_labels::paint_titles(&painter, &style, strips, figure, &names);
                 let left = explore::axis_labels::left_room(figure, layout.axis_y);
-                explore::lines::paint_axes(
-                    &self.lines,
-                    &painter,
-                    figure,
-                    left,
-                    &axes.scales,
-                    &titles,
-                );
+                let ticks =
+                    explore::lines::tick_rects(&self.lines, &painter, figure, left, &axes.scales);
+                let titles = explore::axis_labels::titles(&self.snapshot.sim);
+                explore::axis_labels::paint_titles(&painter, &style, figure, &ticks, &titles);
+                explore::lines::paint_axes(&self.lines, &painter, figure, left, &axes.scales);
             }
         }
         if self.is_open(Window::Measure) {

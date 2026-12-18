@@ -599,14 +599,13 @@ pub fn axes_drawing(state: &LinesState, figure: Rect, scales: &[Vec<Scale>; 4]) 
 }
 
 /// Draws the axes round `figure`: ticks and the frame as lines, the labels in the mono face. A label may reach left to
-/// `left`, the vertical ruler's room ([`crate::explore::axis_labels::left_room`]).
+/// `left`, the vertical ruler's room ([`crate::explore::axis_labels::left_room`]), less the titles' bands.
 pub fn paint_axes(
     state: &LinesState,
     painter: &egui::Painter,
     figure: Rect,
     left: f32,
     scales: &[Vec<Scale>; 4],
-    keep_clear: &[Rect],
 ) {
     if !state.visible || state.axes.ends_only {
         return;
@@ -620,30 +619,72 @@ pub fn paint_axes(
     for mesh in meshes(&lines) {
         painter.add(mesh);
     }
-    let within = Rect::from_min_max(
-        Pos2::new(left, figure.min.y),
-        figure.max + egui::vec2(0.0, crate::layout::AXIS_X_H),
-    );
+    let within = tick_room(figure, left);
     for t in &drawing.texts {
-        paint_tick_text(painter, t, within, keep_clear);
+        let rect = tick_rect(painter, t);
+        if within.contains_rect(rect) {
+            paint_tick_text(painter, t, rect.center());
+        }
     }
 }
 
-/// Draws one tick label, or none where it would overhang `within` (the figure and its strips) or touch a rect of
-/// `keep_clear` (the axes' titles): a label is dropped rather than drawn cut, over the next panel or over a title.
-fn paint_tick_text(painter: &egui::Painter, t: &TickText, within: Rect, keep_clear: &[Rect]) {
-    let font = FontId::monospace(t.size as f32);
+/// Where the tick labels may stand: the figure and its strips, less each strip's outer band
+/// ([`crate::layout::AXIS_TITLE`]), which the axis's title takes. Don't let a label into the band: the title is placed
+/// beyond the outermost label, and a label there would push it off the strip.
+pub fn tick_room(figure: Rect, left: f32) -> Rect {
+    Rect::from_min_max(
+        Pos2::new(left + crate::layout::AXIS_TITLE, figure.min.y),
+        figure.max + egui::vec2(0.0, crate::layout::AXIS_X_H - crate::layout::AXIS_TITLE),
+    )
+}
+
+/// The rects of the tick labels [`paint_axes`] draws, those under the figure then those left of it: what the titles
+/// stand beyond. Empty with the ticks off.
+pub fn tick_rects(
+    state: &LinesState,
+    painter: &egui::Painter,
+    figure: Rect,
+    left: f32,
+    scales: &[Vec<Scale>; 4],
+) -> [Vec<Rect>; 2] {
+    let mut out = [Vec::new(), Vec::new()];
+    if !state.visible || state.axes.ends_only {
+        return out;
+    }
+    let within = tick_room(figure, left);
+    for t in &axes_drawing(state, figure, scales).texts {
+        let rect = tick_rect(painter, t);
+        if !within.contains_rect(rect) {
+            continue;
+        }
+        if rect.min.y >= figure.max.y {
+            out[0].push(rect);
+        } else if rect.max.x <= figure.min.x {
+            out[1].push(rect);
+        }
+    }
+    out
+}
+
+/// A tick label's box as drawn: its anchor point placed on its text's size.
+fn tick_rect(painter: &egui::Painter, t: &TickText) -> Rect {
     let size = painter
-        .layout_no_wrap(t.text.clone(), font.clone(), Color32::WHITE)
+        .layout_no_wrap(
+            t.text.clone(),
+            FontId::monospace(t.size as f32),
+            Color32::WHITE,
+        )
         .size();
     let centre = Pos2::new(
         t.at[0] as f32 + (0.5 - t.anchor[0] as f32) * size.x,
         t.at[1] as f32 + (0.5 - t.anchor[1] as f32) * size.y,
     );
-    let rect = Rect::from_center_size(centre, size);
-    if !within.contains_rect(rect) || keep_clear.iter().any(|r| r.intersects(rect)) {
-        return;
-    }
+    Rect::from_center_size(centre, size)
+}
+
+/// Draws one tick label centred on `centre`.
+fn paint_tick_text(painter: &egui::Painter, t: &TickText, centre: Pos2) {
+    let font = FontId::monospace(t.size as f32);
     let alpha = (t.opacity.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
     let c = |rgb: [u8; 3]| Color32::from_rgba_unmultiplied(rgb[0], rgb[1], rgb[2], alpha);
     paint_text(

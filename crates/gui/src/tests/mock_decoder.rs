@@ -22,8 +22,8 @@
 //! - `mock_home_leaves_links`: Home and each section's reset return the view and leave non-default links, and a
 //!   staged edit, as they were. Control: a Home that also resets the links fails the check.
 //! - `mock_decoder_badge`: the badge is drawn in the header strip, wholly above the shown figure rect and clear of the
-//!   top bar's status line and breadcrumb; it reads the chart alone at the defaults and "z_α × z_β · stick-breaking
-//!   masses · q_max 3 momenta" off them. Control: a badge rect overlapping the figure fails the placement check.
+//!   top bar's status line and breadcrumb; it is empty at the defaults and reads "stick-breaking masses · q_max 3
+//!   momenta" off them. Control: a badge rect overlapping the figure fails the placement check.
 //! - `mock_preview_1d`: a one-dimensional preview spans the visible range widened by half its width each side and at
 //!   least `[−4, 4]`; its bounds are `±q_max` at the active value; its resolution is `exp` of the evaluator's log-det;
 //!   its ghost is the default's curve off the default and absent at it; its centre is the slice centre's value.
@@ -657,19 +657,25 @@ fn mock_decoder_badge() {
     };
     let rects = read(&mut rig);
     let top = [layout.top_bar];
-    check_badge(&rects, "z_α × z_β", layout.figure, &top);
+    // At the defaults the badge is empty: nothing names the chart in the header.
+    assert!(
+        !rects
+            .iter()
+            .any(|(_, r)| layout.header.contains(r.center())),
+        "a badge at the defaults: {rects:?}"
+    );
     rig.0.set_field(links_edit(off_default()));
     frame(&mut rig);
     let rects = read(&mut rig);
-    let text = "z_α × z_β · stick-breaking masses · q_max 3 momenta";
+    let text = "stick-breaking masses · q_max 3 momenta";
     check_badge(&rects, text, layout.figure, &top);
     assert_eq!(
-        crate::explore::badge::text("z_α × z_β", &{
+        crate::explore::badge::text(&{
             let mut l = Links::defaults();
             l.mass = links::with_param(&l.mass, "mu_max", 4.0);
             l
         }),
-        "z_α × z_β · μ_max 4 masses"
+        "μ_max 4 masses"
     );
     rejects("a badge over the figure", || {
         check_badge(
