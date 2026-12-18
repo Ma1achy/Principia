@@ -760,7 +760,7 @@ fn mock_legend_keys_drawn_geometry_in_numbers() {
 
 /// The shapes `legend::show` paints for `legend` in `rect` at `pixels_per_point`, on a bare context, in the third
 /// frame, a scroll area having settled.
-fn legend_shapes(
+pub(super) fn legend_shapes(
     legend: &engine::contract::legend::Legend,
     rect: Rect,
     pixels_per_point: f32,
@@ -816,7 +816,10 @@ fn legend_shapes_after(
 }
 
 /// The texts `legend::show` paints for `legend` in `rect`, at one pixel per point ([`legend_shapes`]).
-fn legend_texts(legend: &engine::contract::legend::Legend, rect: Rect) -> Vec<(String, Rect)> {
+pub(super) fn legend_texts(
+    legend: &engine::contract::legend::Legend,
+    rect: Rect,
+) -> Vec<(String, Rect)> {
     texts(&legend_shapes(legend, rect, 1.0))
 }
 

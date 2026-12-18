@@ -95,6 +95,8 @@ pub enum Step {
     Tier(engine::field::ensemble::Tier),
     /// Turn the unresolved overlay on, the other overlays as they are: its outlines and its readout.
     Unresolved,
+    /// Ask for the State map stain: the legend's Chart position block (state map SM9).
+    StateMap,
     /// Turn the quad debug overlay off (`--quad` turns it on), the other overlays as they are: a shot at a small quad
     /// with no quad lines, labels or status line.
     QuadOverlayOff,
@@ -399,7 +401,8 @@ pub const LOCK_AT: (f32, f32) = (0.35, 0.6);
 
 /// The steps by name: the closed list (RQ-253), with the keyboard's keys (TASK-M6-25), the Manifold view's
 /// (TASK-M6-26), the hover, Alt+1 and Space (TASK-M6-27), and R-451 B8's compass cases (TASK-M6-33).
-pub const STEPS: [(&str, Step); 63] = [
+pub const STEPS: [(&str, Step); 64] = [
+    ("state_map", Step::StateMap),
     ("quad_overlay_off", Step::QuadOverlayOff),
     ("f3", Step::F3),
     ("raise_warning", Step::RaiseWarning),
@@ -848,6 +851,32 @@ fn play<S: crate::side::EngineSide>(
             .quality
             .select(crate::windows::quality::Mode::Tier(*tier)),
         Step::Inspector(case) => inspector_case(app, headless, [0.4, 0.6], *case),
+        Step::StateMap => {
+            let g = engine::contract::stain::preset::library()
+                .map_err(|e| format!("capture: the presets: {e}"))?
+                .into_iter()
+                .find(|p| p.id == "state_map")
+                .ok_or("capture: no State map preset")?
+                .graph;
+            app.set_field(engine::contract::set_field::SetField {
+                edit: engine::contract::set_field::Edit::Render(
+                    engine::contract::set_field::RenderField::StainGraph(g),
+                ),
+                no_history: false,
+            });
+            // A graph set by an edit is drawn only once it is compiled, which the app asks for only from the stain's
+            // own controls; it compiles off the frame, so the frames run until it is drawn. Without either, the board
+            // shows the stain it started with.
+            app.side().recompile();
+            let until = std::time::Instant::now() + std::time::Duration::from_secs(300);
+            loop {
+                let _ = headless.frame(app, Vec::new());
+                if !app.side().compiling() || std::time::Instant::now() >= until {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+        }
         Step::Export => {
             let ctx = headless.ctx.clone();
             app.open_window(&ctx, engine::contract::view_ui::Window::Export, None);

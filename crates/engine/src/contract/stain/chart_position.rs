@@ -16,6 +16,7 @@ use kernel::chart::{Latent, Mapping};
 use kernel::stage::decode::UniformChart;
 
 use crate::contract::sim_config::SimConfig;
+use crate::contract::stain::graph::{Occupant, StainGraph};
 use crate::decode_dispatch::{held_uniforms, uniform_words};
 use crate::field::chart::Held;
 
@@ -124,4 +125,98 @@ pub fn view_target(sim: &SimConfig) -> ViewProjection {
         }
         _ => none,
     }
+}
+
+/// The CPU twin of `chart_position_place` (the block [`block`] places) on the view chart of `sim`: the target's
+/// projection of `(m, r, p)` at f32 under the default links, as the fragment's generated projection runs it, and the
+/// side each axis left by from the encode's clamped controls. None where the view chart has no fragment projection.
+pub fn place(sim: &SimConfig, m: [f32; 3], r: [[f32; 2]; 3], p: [[f32; 2]; 3]) -> Option<Placed> {
+    use kernel::decode::Ic;
+    use kernel::encode::{encode, project::project};
+    use kernel::generated::links::Defaults;
+    let target = Target::of_code(view_target(sim).code)?;
+    let e = encode::<Defaults, f32>(&Ic { m, r, p });
+    // Tolerance 0, as the fragment's projection runs it.
+    let (projected, sides) = match (target, Held::of(sim).ok()?) {
+        (Target::Latent, _) => {
+            let (c, _) = latent_home(sim)?;
+            let clamped = e.report.clamped_controls & 0xff;
+            let sides = sides(clamped, &e.z.z, &c.q1, &c.q2);
+            (project::<Defaults, f32, _>(&c, &e, 0.0), sides)
+        }
+        (Target::InvariantLE, Held::InvariantLe(c)) => {
+            (project::<Defaults, f32, _>(&c.chart, &e, 0.0), [0.0; 2])
+        }
+        (Target::MassSimplex, Held::MassSimplex(c)) => {
+            (project::<Defaults, f32, _>(&c.chart, &e, 0.0), [0.0; 2])
+        }
+        _ => return None,
+    };
+    Some(Placed {
+        point: projected.point,
+        leaves: projected.leaves,
+        sides,
+    })
+}
+
+/// The settings of the Chart position source feeding `g`'s colour node, as the drawn graph holds them (the host's
+/// `view` included), and the node's View frame window; none where `g` has no Chart position source.
+pub fn settings_of(g: &StainGraph) -> Option<Settings> {
+    use crate::contract::legend::drawn::{node_window, one};
+    let named = |test: fn(&str) -> bool| {
+        g.nodes()
+            .find(|n| matches!(&n.occupant, Occupant::Named(name) if test(name)))
+    };
+    let source = named(is_source)?;
+    let read = |name: &str, or: f64| one(g, source, name, or) as u32;
+    Some(Settings {
+        target: read("target", f64::from(TARGET_VIEW)),
+        view: read("view", 0.0),
+        leaving: if read("leaving", 0.0) == Leaving::None as u32 {
+            Leaving::None
+        } else {
+            Leaving::Clamp
+        },
+        after_end: read("after_end", 0.0) != 0,
+        frame: if read("frame", 0.0) == Frame::View as u32 {
+            Frame::View
+        } else {
+            Frame::Chart
+        },
+        window: named(is_colour).map_or(Settings::default().window, |n| node_window(g, n)),
+        mirror: read("mirror", 0.0) != 0,
+    })
+}
+
+/// Where the hovered system is now on the legend's block ([`legend::mark`]): the source's field of the sample's read
+/// side state `s` with the masses `m`, as the fragment forms it from the same record, the view chart of `sim` its
+/// target. None where `g` draws no Chart position.
+pub fn mark(
+    g: &StainGraph,
+    sim: &SimConfig,
+    s: &kernel::payload::SimState,
+    m: [f32; 3],
+) -> Option<legend::Mark> {
+    let settings = settings_of(g)?;
+    let sample = Sample {
+        state: s.state,
+        // The real draw binds no chart classification yet, so no sample is forbidden: the decode is the test.
+        forbidden: false,
+        n: s.n,
+    };
+    let (r, p) = mirrored(&settings, &sample, s.r, s.p);
+    let f = match (resolve(settings.target, settings.view), place(sim, m, r, p)) {
+        // The view chart has no projection here, so the fragment's `chart_position_place` gives none: drawn blank.
+        (Resolved::Chart(_), None) => [0.0, 0.0, 0.0, code(Status::Blank, Quotient::Plane)],
+        (_, placed) => field(
+            &settings,
+            &sample,
+            &placed.unwrap_or(Placed {
+                point: [0.0; 2],
+                leaves: false,
+                sides: [0.0; 2],
+            }),
+        ),
+    };
+    Some(legend::mark(f))
 }

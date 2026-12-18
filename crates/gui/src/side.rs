@@ -1675,13 +1675,27 @@ impl RealSide {
     /// the texel in it and the quad's field. None where the cursor is on no texel, or no quad that holds it is in
     /// the cache (a trace needs its field's outcome).
     fn hover_site(&self) -> Option<([usize; 2], HoverKey, &Field)> {
+        self.hover_texel()
+            .map(|(texel, key, field, _)| (texel, key, field))
+    }
+
+    /// [`Self::hover_site`], with the body of the quad drawn there, which holds the texel's stored record where the
+    /// backend kept one; none for a side opened on a field.
+    fn hover_texel(
+        &self,
+    ) -> Option<(
+        [usize; 2],
+        HoverKey,
+        &Field,
+        Option<&engine::field_service::Body>,
+    )> {
         let at = self.store.render().hover.at?;
         let drawn = self.drawn.as_ref()?;
         let plane = self.view_map(drawn).view_to_plane(at);
-        let (sim, quad, texel, field) = if let Some(opened) = &drawn.opened {
+        let (sim, quad, texel, field, body) = if let Some(opened) = &drawn.opened {
             let quad = Quad::root(opened.field.size[0]);
             let texel = quad.texel_at(plane)?;
-            (opened.sim.clone(), quad, texel, &opened.field)
+            (opened.sim.clone(), quad, texel, &opened.field, None)
         } else {
             let (anchor, n) = drawn.anchored.as_ref()?;
             let real = self.real_source();
@@ -1704,7 +1718,7 @@ impl RealSide {
                         .peek(&QuadKey::from(anchor, &quad, real.clone()))?;
                     Some((quad, quad.texel_at(plane)?, body))
                 })?;
-            (quad.sim(anchor), quad, texel, body.field())
+            (quad.sim(anchor), quad, texel, body.field(), Some(body))
         };
         let (gap, view) = self.smoothing(drawn);
         let key = HoverKey {
@@ -1715,11 +1729,34 @@ impl RealSide {
             gap,
             view,
         };
-        Some((texel, key, field))
+        Some((texel, key, field, body))
+    }
+
+    /// Where the hovered pixel's system is now on the legend's Chart position block: its stored record, the one the
+    /// pixel is coloured from, through the source's CPU twin under the graph as drawn and the view's chart. None where
+    /// no pixel is hovered.
+    pub(crate) fn chart_mark(&self) -> Option<engine::contract::legend::ChartMark> {
+        use engine::contract::legend::ChartMark;
+        let (texel, _, _, body) = self.hover_texel()?;
+        let Some(engine::field_service::Body::Stored(stored)) = body else {
+            return Some(ChartMark::Unmarked(
+                "no record of this pixel's system is held to mark it by".to_owned(),
+            ));
+        };
+        let record = stored.record(texel[0], texel[1]);
+        let state = record.read(&stored.read);
+        let graph = self.compiler().drawn(&self.store.render().stain_graph);
+        let (graph, _) = crate::real::chart_position_view(graph, self.store.sim());
+        engine::contract::stain::chart_position::mark(
+            &graph,
+            self.store.sim(),
+            &state,
+            [record.ic.m0, record.ic.m1, record.ic.m2],
+        )
     }
 
     /// The quad's texel under the cursor, as the key of its trace.
-    fn hover_key(&self) -> Option<HoverKey> {
+    pub(crate) fn hover_key(&self) -> Option<HoverKey> {
         self.hover_site().map(|(_, key, _)| key)
     }
 
@@ -2004,10 +2041,14 @@ impl EngineSide for RealSide {
             .drawn
             .as_ref()
             .is_some_and(|d| d.anchored.is_some() || d.opened.is_some());
-        let legend = match &self.canvas {
+        let mut legend = match &self.canvas {
             Some(canvas) if computed => canvas.legend(self.counted, self.systems()),
             _ => Default::default(),
         };
+        // The mark follows the cursor, so it is set on the legend after the canvas's, whose classes it never touches.
+        if legend.has_chart() {
+            legend.mark_chart(self.chart_mark());
+        }
         self.store.set_legend(legend);
         &mut self.store
     }

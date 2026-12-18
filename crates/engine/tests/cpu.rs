@@ -23,6 +23,7 @@ mod canon_dispatch;
 mod chart_class;
 mod chart_path_consolidate;
 mod chart_position_choice;
+mod chart_position_mark;
 mod chart_record;
 mod chart_slice_uv;
 mod chart_validate;
