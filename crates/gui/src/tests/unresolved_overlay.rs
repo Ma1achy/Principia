@@ -98,6 +98,7 @@ fn overlay(resolves: HashMap<QuadAddress, Arc<QuadResolve>>) -> QuadOverlay {
         cache: Default::default(),
         device: engine::quadtree::device::Device::Cpu,
         stops: Vec::new(),
+        live: Default::default(),
         resolves,
         tau: TAU,
     }

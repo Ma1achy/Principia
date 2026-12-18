@@ -1,15 +1,16 @@
 //! The Run window's frame budget reaching the paced march, and the quad lines' label of a leaf of the adaptive tree and
-//! readout of its stops.
+//! readout of its stops and of the live tree's counts.
 
 use std::time::Duration;
 
+use engine::quadtree::adaptive::live::Counts;
 use engine::quadtree::adaptive::{Decision, Stop};
 use engine::quadtree::planner::QuadSource;
 use engine::quadtree::state::QuadState;
 use engine::quadtree::QuadAddress;
 
 use super::support::rejects_with;
-use crate::explore::quad_overlay::{leaf_label, stops_line};
+use crate::explore::quad_overlay::{leaf_label, live_line, stops_line};
 use crate::real::paced::{field_budget, frame_budget_of_ms, Paced, FRAME_BUDGET};
 use crate::side::{LeafOf, OverlayQuad, QuadStatus};
 
@@ -102,6 +103,7 @@ fn check_leaf_label(label: fn(&OverlayQuad) -> Option<String>) {
             },
             depth,
             decision,
+            merged: false,
         }))
     };
     assert_eq!(label(&leaf(2, Decision::Keep)).as_deref(), Some("+2 keep"));
@@ -181,6 +183,77 @@ fn the_quad_lines_read_the_stops_by_what_each_forecloses() {
                     })
                     .collect();
                 stops_line(&weighed)
+            })
+        },
+    );
+}
+
+fn check_merged_label(label: fn(&OverlayQuad) -> Option<String>) {
+    let leaf = |merged| {
+        quad(Some(LeafOf {
+            from: QuadAddress {
+                level: 2,
+                i: 1,
+                j: 3,
+            },
+            depth: 1,
+            decision: Decision::Floor,
+            merged,
+        }))
+    };
+    assert_eq!(
+        label(&leaf(true)).as_deref(),
+        Some("+1 floor · merged"),
+        "a leaf a merge re-formed does not say so"
+    );
+    assert_eq!(label(&leaf(false)).as_deref(), Some("+1 floor"));
+}
+
+/// Pass criteria, written before the run: a Floor leaf one level below the cover that a merge re-formed reads
+/// `+1 floor · merged`, one that no merge touched `+1 floor`. Control: the label that ignores the merge.
+#[test]
+fn a_leaf_a_merge_re_formed_is_labelled_merged() {
+    check_merged_label(leaf_label);
+    rejects_with(
+        "the label without the merge",
+        "a leaf a merge re-formed does not say so",
+        || {
+            check_merged_label(|q| {
+                q.leaf
+                    .map(|l| format!("+{} {}", l.depth, l.decision.name()))
+            })
+        },
+    );
+}
+
+fn check_live_line(line: fn(&Counts) -> String) {
+    let counts = Counts {
+        resident: 37,
+        computed: 181,
+        merged: 144,
+    };
+    assert_eq!(
+        line(&counts),
+        "live tree: 37 resident · 181 computed · 144 merged",
+        "the readout does not tell resident from computed"
+    );
+}
+
+/// Pass criteria, written before the run: the live tree's readout gives resident, computed and merged apart, prin-rs's
+/// pulse at its end (37 resident, 181 computed, 144 merged) reading `live tree: 37 resident · 181 computed · 144
+/// merged`. Control: computed in resident's place.
+#[test]
+fn the_readout_gives_resident_apart_from_computed() {
+    check_live_line(live_line);
+    rejects_with(
+        "computed read as resident",
+        "the readout does not tell resident from computed",
+        || {
+            check_live_line(|c| {
+                format!(
+                    "live tree: {} resident · {} computed · {} merged",
+                    c.computed, c.computed, c.merged
+                )
             })
         },
     );

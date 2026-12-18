@@ -3,6 +3,12 @@
 Carried over from the old repository's review follow-ups and open threads. Fix one when you're in that code;
 delete its line when it's done.
 
+- **The refinement stop floors a band wider than a coarse texel, where a split would find its edges.** On the moving
+  pulse at its widest (`adaptive/tests.rs`, boundaries 2–4) a level-1 quad is 25% unresolved, and so is its box in the
+  root, so the area exponent is 0 and the quad stops as `Floor`: 13 quads where prin-rs's pulse peaks at 85. The stop
+  reads the fraction unresolved, which a band wider than the box's texel keeps under a split; reading the band's
+  edges needs another measure of gain.
+
 - **No occupant passes the collinear problem's exact binary collisions, so the Mikkola–Hietarinta chart is defined but
   not marched.** Every start of the collinear problem meets repeated head-on binary collisions. Under the default `r_coll` each ends at the
   first meeting, a collision; at `r_coll = 0` (f64, RK4, horizon 5, 9 pixels of the chart's window) Heggie and

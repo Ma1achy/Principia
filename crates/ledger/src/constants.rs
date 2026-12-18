@@ -737,6 +737,21 @@ pub const REFINE_STRUCTURE_MIN: ConstantBuilder = ConstantBuilder {
     provisional: None,
 };
 
+/// The merge memory's band: a parent merged back for no gain stays stopped while its structured footprints stay within
+/// this factor of the count it was merged at, either way (refinement policy § 3). Past it the region has changed (a
+/// band collapsing to a filament, structure appearing in a sea) and the parent is decided afresh.
+pub const REFINE_MERGE_BAND: ConstantBuilder = ConstantBuilder {
+    name: "refine_merge_band",
+    value: Some(Value::Exact(2.0)),
+    class: Some(Admissibility::AchievableMaximum),
+    citation: Some(Citation::Corpus {
+        file: "docs/design/principia_dd_refinement_policy.md",
+        section: "3. Merging — the split rule read backwards",
+    }),
+    relative_basis: None,
+    provisional: None,
+};
+
 /// A settled number of the chart (dd_decoder §3), admissible as expressed in canonical units (`G = M = I = 1`;
 /// philosophy §4.2), with its citation. The link registry reads it by name (dd_generation_root §3.9).
 const fn chart(name: &'static str, value: f64, citation: Citation) -> ConstantBuilder {
@@ -2670,6 +2685,7 @@ pub const REGISTER: &[ConstantBuilder] = &[
     REFINE_ALPHA_LO,
     REFINE_STRUCTURE_AGREE,
     REFINE_STRUCTURE_MIN,
+    REFINE_MERGE_BAND,
     MU_MAX,
     Q_MAX,
     ALPHA_MIN,

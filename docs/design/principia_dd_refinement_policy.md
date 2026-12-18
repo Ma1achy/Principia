@@ -250,27 +250,44 @@ Under a live playhead the field changes as `t` advances, so the tree must **coar
 > the parent has become resolved (`Keep`) or its split shows no gain (`Floor`).
 
 Children become `Decision::Merged`. **`QuadTree::resident` — what a live design actually holds — is
-tracked separately from `quads_computed`.** On the moving pulse, resident runs 37 → 85 → 37 → 69
-while 181 quads are computed. **The moving pulse is a synthetic field, not a chart slice:** a step with an
+tracked separately from `quads_computed`.** On the moving pulse, prin-rs's resident runs 37 → 85 → 37 → 69
+while 181 quads are computed. The build does not produce that shape: its stop floors the band at its widest (area
+exponent 0 against a box as unresolved as the quad), so resident falls mid-march, 117 → 13 → 117 → 61, with 285
+computed (`plan/KNOWN.md`). **The moving pulse is a synthetic field, not a chart slice:** a step with an
 unresolved band around it whose half-width is `w(t) = w_max sin(πt/t_max)` (prin-rs `src/testing.rs:162`), defined in
 `fixtures/moving_pulse.toml`. There is no latch in the first build: each boundary's decision reads that boundary's
-spread alone. A per-footprint latch is later work, measured in step 6; its cost, the extra resident quads, is measured
-on §5's `near-field`, `deep interior`, `config_stability` and `tilt_plambda`.
+spread alone. A per-footprint latch is later work. Its cost, the extra resident quads, is measured by
+`engine/examples/merge_measure.rs` on §5's `near-field` and `config_stability`: +5.8% and +1.6% mean resident, both
+capped by the full tree to the budget's level. `deep interior` and `tilt_plambda` are not measured yet.
 
-A merged parent remembers its exponents so it is not re-split into the same four children every
-boundary; the memory expires when the quad's structured weight leaves a factor of two of where the
-split was judged.
+A merged parent remembers its structured weight so it is not re-split into the same children every
+boundary; the memory stands while that weight stays within `refine_merge_band` (a factor of two) of
+where the merge was judged, read afresh at each boundary. There is no expiry flag and no time-to-live.
 
-**Two subtleties, both measured:**
+**In the build** (`engine::quadtree::adaptive::live`). The tree is decided afresh at each landing from
+the quads held there, so a parent that has become resolved already reads `Keep` and its children drop
+out, and a leaf a cap stopped is decided again like any other: nothing is terminal. The live tree adds
+what one landing cannot say: the resident quads (a quad not yet held at a new landing hides those under
+it until it lands), the no-gain merge (a split parent every child quad of which stopped as `Floor`
+where the criterion decides, by its own criterion and not a Floor its own memory made, is merged back at
+the next pass, which under the block grain may be fewer than four children), its memory, and the counts: resident, computed (a quad counted once held, and
+again when taken in after a merge) and merged (quads released under `Keep`, `Seam`, `Floor` or a
+standing memory; a quad under a cap, the budget or an unreadable block is dropped, not merged). In view above the screen floor the camera splits, so merges happen
+only where the criterion decides depth.
 
-- **Expiring a memory by DELETING it is the opposite of expiring it.** `decide` reads *no memory* as
-  *never merged for no gain*, so clearing reverts to first-time behaviour and floors **more**, not
-  less — 421 quads against 645. A separate expiry flag is required, and **an `assert_ne!` cannot tell
-  the two apart.**
+**Two subtleties, both measured in prin-rs:**
+
+- **Expiring a memory by DELETING it is the opposite of expiring it.** prin-rs's `decide` reads *no
+  memory* as *never merged for no gain* and floors, so clearing floored **more** — 421 quads against
+  645. In the build the memory itself is what holds the parent, so deleting it re-splits instead; the
+  same rule holds in its other form: a memory is dropped only when its parent splits again, resolves or
+  is released, never because it was not read (a parent not yet held at a new landing keeps it), nor
+  because a quadrant that outranks `Floor` (`Undetermined`, `Collapsed`) names the parent's whole stop.
 - **A capped leaf must stay re-decidable.** A leaf stopped by the camera floor originally left the
   frontier permanently, so a parent that later resolved could never merge it — **149 quads against a
   static 69, finer rather than coarser.** Caps are re-tested every boundary, because a resolved quad
-  is decided *ahead* of the caps.
+  is decided *ahead* of the caps. On the build's pulse the control (caps never decided again) holds
+  105 quads at the horizon against the static tree's 61.
 
 ---
 

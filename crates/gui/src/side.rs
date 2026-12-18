@@ -360,6 +360,8 @@ pub struct QuadOverlay {
     pub device: Device,
     /// The tree's stops weighed by the subtree each forecloses ([`adaptive::Tree::breakdown`]), the most first.
     pub stops: Vec<adaptive::Stop>,
+    /// The live tree's resident, computed and merged quads ([`adaptive::live::Counts`]).
+    pub live: adaptive::live::Counts,
     /// The resolve of each quad of the grid whose copies are all held ([`engine::quadtree::resolve`]).
     pub resolves: HashMap<QuadAddress, Arc<QuadResolve>>,
     /// The threshold the resolves are against.
@@ -464,6 +466,8 @@ pub struct LeafOf {
     pub depth: i32,
     /// Why it stopped.
     pub decision: adaptive::Decision,
+    /// A merge re-formed it: the live tree released the quads under it ([`adaptive::live::Live::merged_back`]).
+    pub merged: bool,
 }
 
 /// Where a quad of the grid is.
@@ -847,6 +851,9 @@ pub struct RealSide {
     /// [`EngineSide::collect`] does nothing: a control's.
     #[cfg(test)]
     uncollected: bool,
+    /// The live tree begun afresh at every landing, the landing the last one grew at: a control's.
+    #[cfg(test)]
+    live_per_landing: Option<Option<Option<u32>>>,
     /// The picture is out of date: a quad arrived, left or was dropped, or the grid moved.
     dirty: bool,
     /// How many quads of the grid are not held and not failed: what is still to compute.
@@ -878,6 +885,10 @@ pub struct RealSide {
     /// `MAX_REL_DEPTH` and the screen floor's rule, the tree's knobs.
     max_rel_depth: u32,
     floor: adaptive::Floor,
+    /// The live tree, held across the playhead's landings, and the anchor count, `N`, source and planes it grew under:
+    /// a change of any is another tree.
+    live: adaptive::live::Live,
+    live_under: Option<(u64, usize, KeySource, u32, u32, adaptive::Floor, bool)>,
     /// The scrub's re-integration and its reading.
     scrub: Scrub,
     /// The anchor count and landing of the picture drawn, and the landing of the last quad delivered for the anchor.
@@ -939,6 +950,8 @@ impl RealSide {
             collected: false,
             #[cfg(test)]
             uncollected: false,
+            #[cfg(test)]
+            live_per_landing: None,
             dirty: false,
             queued: 0,
             halted: false,
@@ -960,6 +973,8 @@ impl RealSide {
             )
             .max_rel_depth,
             floor: crate::real::FLOOR,
+            live: adaptive::live::Live::new(),
+            live_under: None,
             scrub: Scrub::default(),
             shown: None,
             delivered: None,
@@ -1024,6 +1039,8 @@ impl RealSide {
             collected: false,
             #[cfg(test)]
             uncollected: false,
+            #[cfg(test)]
+            live_per_landing: None,
             dirty: false,
             queued: 0,
             halted: false,
@@ -1045,6 +1062,8 @@ impl RealSide {
             )
             .max_rel_depth,
             floor: crate::real::FLOOR,
+            live: adaptive::live::Live::new(),
+            live_under: None,
             scrub: Scrub::default(),
             shown: None,
             delivered: None,
@@ -1388,6 +1407,32 @@ impl RealSide {
         };
         self.resolves.under(anchor, n, planes, landing);
         let cells = cover.cells();
+        // The live tree outlives a move of the playhead: a quad it holds that is not yet held at the new landing hides
+        // the quads under it until it lands, and a merge memory waits with it.
+        // A change of the policy's knobs begins the tree again: a merge memory read under the old depth cap would hold
+        // a parent the new one splits.
+        let under = (
+            self.anchors,
+            n,
+            source.clone(),
+            planes,
+            self.max_rel_depth,
+            self.floor,
+            self.refining,
+        );
+        #[cfg(test)]
+        if let Some(last) = self.live_per_landing.as_mut() {
+            if *last != Some(landing) {
+                *last = Some(landing);
+                self.live_under = None;
+            }
+        }
+        if self.live_under.as_ref() != Some(&under) {
+            self.live = adaptive::live::Live::new();
+            self.live_under = Some(under);
+        }
+        let mut live = std::mem::take(&mut self.live);
+        let mut remembered;
         loop {
             let tree = {
                 // Don't read a resolve before the plane count: one plane resolves with nothing unresolved, a quad
@@ -1410,7 +1455,9 @@ impl RealSide {
                         adaptive::Held::Waiting
                     }
                 };
-                adaptive::tree(&cells, n, &held, &camera, &policy)
+                let pass = live.pass(&cells, n, &held, &camera, &policy);
+                remembered = !pass.remembered.is_empty();
+                pass.tree
             };
             let ready: Vec<QuadAddress> = tree
                 .nodes
@@ -1434,7 +1481,9 @@ impl RealSide {
                     &|k| self.cache.contains(k),
                 );
             }
-            if !grew {
+            // A merge remembered is made at the next pass: pass again now, not a frame later.
+            if !grew && !remembered {
+                self.live = live;
                 return (tree, policy.deepest(&camera));
             }
         }
@@ -1516,6 +1565,13 @@ impl RealSide {
     #[cfg(test)]
     pub(crate) fn asking_unclamped_copies(mut self) -> Self {
         self.unclamped_copies = true;
+        self
+    }
+
+    /// The side with its live tree begun afresh at every landing: a control's.
+    #[cfg(test)]
+    pub(crate) fn resetting_live_per_landing(mut self) -> Self {
+        self.live_per_landing = Some(None);
         self
     }
 
@@ -1669,6 +1725,7 @@ impl RealSide {
             }
         }
         self.resolves = Resolves::default();
+        self.live_under = None;
         self.failed.clear();
         self.refused_copies.clear();
         self.cancel_flight();
@@ -2424,6 +2481,7 @@ impl EngineSide for RealSide {
                         from,
                         depth,
                         decision,
+                        merged: self.live.merged_back(cell),
                     }),
                 }
             })
@@ -2439,6 +2497,7 @@ impl EngineSide for RealSide {
             },
             device: self.real_source_device(),
             stops: w.map_or_else(Vec::new, |w| w.tree.breakdown(w.deepest)),
+            live: self.live.counts(),
             resolves: self.resolves.quads.clone(),
             tau: self
                 .resolves
