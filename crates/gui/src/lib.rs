@@ -173,6 +173,7 @@ mod tests {
     mod saved_tilted_chart_tilt;
     mod scope_tab_order_mock;
     mod stain_off_thread;
+    mod state_map_legend;
     mod state_map_never_a_gap;
     pub(crate) mod support;
     mod symmetry_filter_toggle;

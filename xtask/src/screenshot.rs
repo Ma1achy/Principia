@@ -138,6 +138,8 @@ pub enum GuiKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum GuiStep {
+    /// Ask for the State map stain: the legend's Chart position block.
+    StateMap,
     /// Press F3.
     F3,
     /// Make the mock engine raise a warning.
@@ -246,6 +248,7 @@ impl GuiStep {
     /// The step's name, as the capture mode takes it.
     pub fn name(self) -> &'static str {
         match self {
+            GuiStep::StateMap => "state_map",
             GuiStep::F3 => "f3",
             GuiStep::RaiseWarning => "raise_warning",
             GuiStep::RaiseError => "raise_error",

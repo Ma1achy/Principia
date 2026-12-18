@@ -19,6 +19,7 @@ Image mode: a picture laid on the target's square pulled back through the flow, 
 - The Picture base and its bind group, the built-in pictures, the upload path (a `RenderState` field, its tier in the tier table), the fade (`crates/render/`).
 - Tests `chart_position_picture`, `chart_position_fade`.
 - The wrap mode and the dim setting (`RenderState` fields beside the picture) and the "Checkerboard, tileable" built-in, transcribed from SM8's *Transcribed from the prototype* paragraph; tests `chart_position_picture_wrap`, `chart_position_tileable_checker`.
+- The wrap mode named in the hovered pixel's readout, under the legend's Chart position block (`crates/gui/src/explore/legend.rs`, `readout`).
 
 ## Acceptance tests
 - `cargo test -p render chart_position_picture` — at t = 0 on the view's own chart the picture is reproduced at the square's texels; past the square, at the defaults (Mirror, dim on), it is the mirror image at 0.62; the grid's red and blue bars sit on the top and left edges; with Displacement in the brightness slot, Replace-L sets the Picture's L as over a Gradient base; controls: the brightness skipped under a Picture, a wrapped (not mirrored) extension at the defaults, an undimmed outside, and a picture stored in a sim struct, each fail.

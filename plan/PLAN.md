@@ -214,8 +214,8 @@ computed axes. Every chart is a registered map. Each piece lands with its contro
   and the scheduler's firewall (TASK-M8-66). Built: the copies' bitwise test on the latent chart, the scheduler's
   firewall test, the coarse fill drawn from a cell's own ancestors (a copy at levels 0 and 1 had none), and the grid
   drawn at a coarser level when the cache budget allows fewer cells than the view needs (resolution 256: 7 against
-  9); not built, for want of the Chart position stain (TASK-M7-47, TASK-M7-48): the legend block and its ring, the
-  Torus period line, the hovered readout's wrap mode and the `state_map_legend` board
+  9); the legend's Chart position block and its ring at the hovered system, the Torus period line and the
+  `state_map_legend` board
 - The initial-condition constructor's shape sphere: every point of both halves reachable, the drag across the
   equator flipping the triangle, and the mirror twin shown as a faint marker with its note (TASK-M8-67)
 - Past `[0,1]²` on the real engine: the axis extension types, the area statistics and the F3 fill (TASK-M8-87)
@@ -591,7 +591,7 @@ stain. Overlays are not in the stain: they are the app's one Overlays menu's (Ov
   legend's base, bar, Torus period and results keys; not built: the brightness occupants in the app (Displacement and
   Left its starting tile need the t = 0 point, which no stain input carries; their CPU twins are built), the cylinder
   in the shader (no app chart reaches it), and the per-outcome palette after its end
-- Chart position's Picture base, the fade off the slice and the ensemble's nominal copy (TASK-M7-49)
+- Chart position's Picture base, the fade off the slice and the ensemble's nominal copy, and the wrap mode named in the legend's readout (TASK-M7-49)
 - Replace-L's keep in gamut option: chroma scaled by min(1, L/0.75, (1 − L)/0.35), off by default (TASK-M7-50)
 - The one projection: each target chart's projection, the leaving rule on main's clamped encode and a curve axis's
   nearest point, one Rust source for Chart position and the trace (TASK-M7-52)

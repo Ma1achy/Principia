@@ -24,11 +24,11 @@ A Chart position stain in Explore: the legend drawn over the target chart with a
 ## Acceptance tests
 - `cargo test -p engine chart_position_copies` — every copy of a sample in the extension is the canonical sample: its IC bitwise equal to the canonical quad's, and its colour bitwise equal to its canonical sample's.
 - `cargo test -p engine state_map_firewall` — the scheduler's decisions are identical with a Chart position stain and with the default stain: the state map is never a criterion input.
-- `cargo xtask screenshot state_map_legend` (board 6) and `cargo test -p gui state_map_never_a_gap` — in Explore, a Chart position stain's legend is its colour slot drawn with no brightness over the target chart in the chart's own aspect ratio, with a ring at the hovered system (white inside, grey and pinned inside the edge when it is past it), placed as the stain's own colour key before the brightness key, the trace block and the debug key; a pan or zoom into the extension never shows an uncovered pixel; under a Torus gradient the legend states the period in chart units, and the hovered pixel's readout names a Picture's wrap mode.
+- `cargo xtask screenshot state_map_legend` (board 6) and `cargo test -p gui state_map_never_a_gap` — in Explore, a Chart position stain's legend is its colour slot drawn with no brightness over the target chart in the chart's own aspect ratio, with a ring at the hovered system (white inside, grey and pinned inside the edge when it is past it), placed as the stain's own colour key before the brightness key, the trace block and the debug key; a pan or zoom into the extension never shows an uncovered pixel; under a Torus gradient the legend states the period in chart units.
 
 ## Notes
 - The gui reviewer reviews against board 6.
-- The legend gains the Torus's period in chart units (`P` and `P_y`, on the cylinder 2π round θ, with an arm for a wrong one) and the wrap mode in the hovered pixel's readout; the text wins where the prototype differs, the code only where the text is silent.
+- The legend gains the Torus's period in chart units (`P` and `P_y`, on the cylinder 2π round θ, with an arm for a wrong one) (the wrap mode in the readout is TASK-M7-49's, with the Picture base it names); the text wins where the prototype differs, the code only where the text is silent.
 - **The board** is read per render GUI spec §G13's state-map bullet: board 6's legend block only, the shell following `01_main.png`; no "Edit graph…" in the top bar (the stain button reads "Edit stain…" once the shell builds it; none is added meanwhile); the hover trace and its label stay.
 - The scheduler is firewalled from the stain; the extension copies are bitwise equal. On the shape sphere chart there are no mirror pixels inside the square; the copies are θ's period and the pole crossings only.
 
@@ -47,6 +47,10 @@ A Chart position stain in Explore: the legend drawn over the target chart with a
     fits (`level_within`). (2) the draw list took a cell's coarse stand-in from its canonical quad's ancestors, which for
     a copy at levels 0 and 1 (the period is not a whole number of the coarser cells) holds nothing; it now walks the
     cell's own ancestors through the key. A pole-crossing copy drawn from a coarse stand-in is still not mirrored.
-- **Not built**: the legend's Chart position block and ring, the Torus period line, the hovered readout's wrap mode,
-  and the `state_map_legend` board. The Chart position stain node and its colour slot (TASK-M7-47, TASK-M7-48) are not
-  in the engine or the render crate, so there is nothing for a legend to evaluate or a ring to mark.
+- **Built** (no device needed for the CPU tests). The legend's block (`render` `chart_position/legend.rs`: the colour
+  slot over the target chart with no brightness, plane in the node's aspect, sphere 2:1, simplex an equilateral
+  triangle), the `Chart` legend key placed first among the stain's keys, and the ring (`gui` `explore/legend.rs`),
+  marked from the hovered texel's own stored record through the engine's CPU projection (`stain/chart_position.rs`
+  `mark`), so it agrees with its pixel; the readout sits under the block. Tests: `chart_position_legend` (render),
+  `chart_position_mark` and `legend_chart_position` (engine), `state_map_legend` (gui), and the `state_map_legend`
+  board in `06_legend`. The Torus period line was already built.

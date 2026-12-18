@@ -217,6 +217,7 @@ fn kinds(l: &Legend) -> Vec<(&'static str, String)> {
             ),
             LegendKey::Ramp { title, .. } => ("ramp", title.clone()),
             LegendKey::Number { title, .. } => ("number", title.clone()),
+            LegendKey::Chart { title, .. } => ("chart", title.clone()),
         })
         .collect()
 }

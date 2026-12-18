@@ -1599,6 +1599,7 @@ fn mock_keyboard_capture_steps() {
     assert_eq!(
         names,
         [
+            "state_map",
             "quad_overlay_off",
             "f3",
             "raise_warning",
