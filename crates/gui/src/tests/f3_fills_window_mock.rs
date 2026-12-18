@@ -127,6 +127,7 @@ pub(super) fn stand_in(
         FigureCallback {
             canvas: Arc::new(FigureCanvas(canvas.clone())),
             format: FORMAT,
+            export: Default::default(),
         },
     );
     let primitive = egui::ClippedPrimitive {
@@ -854,6 +855,7 @@ fn stand_in_with(canvas: &Arc<MockCanvas>, view: (f64, f64), lines: &Flagged) ->
         FigureCallback {
             canvas: Arc::new(FigureCanvas(canvas.clone())),
             format: FORMAT,
+            export: Default::default(),
         },
     );
     let primitive = egui::ClippedPrimitive {

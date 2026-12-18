@@ -70,6 +70,7 @@ pub fn show(
                 crate::app::FigureCallback {
                     canvas: canvas.clone(),
                     format: *format,
+                    export: Default::default(),
                 },
             ));
         }

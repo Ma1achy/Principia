@@ -51,7 +51,7 @@ pub struct Allowed {
 }
 
 /// The reads the product has, with the functions that lead to them.
-pub const ALLOWED: [Allowed; 11] = [
+pub const ALLOWED: [Allowed; 13] = [
     Allowed {
         path: "crates/engine/src/flat_grid.rs",
         names: &[
@@ -152,6 +152,18 @@ pub const ALLOWED: [Allowed; 11] = [
         ],
         purpose: Purpose::Capture,
         why: "the app's screenshot, taken on request",
+    },
+    Allowed {
+        path: "crates/gui/src/share.rs",
+        names: &["read_figure"],
+        purpose: Purpose::Capture,
+        why: "the image export: the figure drawn offscreen at the size asked for and read back to write the file",
+    },
+    Allowed {
+        path: "crates/gui/src/app.rs",
+        names: &["draw_and_write", "prepare"],
+        purpose: Purpose::Capture,
+        why: "the figure's paint callback, which runs an image export the user asked for, on that one frame only",
     },
     Allowed {
         path: "crates/gui/src/cli.rs",

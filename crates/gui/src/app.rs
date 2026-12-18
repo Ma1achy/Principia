@@ -155,6 +155,14 @@ pub struct App<S: EngineSide> {
     save_failed: bool,
     /// Whether Export & share's present mode hides all chrome (render_gui_spec §G5); Esc returns.
     pub present: bool,
+    /// An image export asked for and not yet given to the paint callback's slot.
+    pub(crate) pending_png: Option<windows::export::Act>,
+    /// The export the figure's paint callback runs on the next frame that is rendered, and the note it leaves.
+    pub(crate) png: Arc<std::sync::Mutex<PngSlot>>,
+    /// F3's fill as each load set it, undone and redone with the load's history entry.
+    fills: Fills,
+    /// Log entries from snapshots read only for the undo depth, for the next [`App::read`] to show first.
+    pub(crate) held_log: Vec<LogEntry>,
     /// The keyboard layer.
     pub keyboard: Keyboard,
     /// The Manifold view's and the compass's own scratch state.
@@ -284,6 +292,10 @@ impl<S: EngineSide> App<S> {
             saved_chart_presets: Vec::new(),
             save_failed: false,
             present: false,
+            pending_png: None,
+            png: Default::default(),
+            fills: Fills::default(),
+            held_log: Vec::new(),
             scrolled_to: (Vec::new(), 0),
             keyboard: Keyboard::new(),
             manifold: Default::default(),
@@ -479,6 +491,7 @@ impl<S: EngineSide> App<S> {
             self.reread = true;
         }
         self.manifold.charts.edited(edit.no_history, None);
+        self.fills.edited(edit.no_history);
         self.side.engine().set_field(edit);
     }
 
@@ -530,6 +543,7 @@ impl<S: EngineSide> App<S> {
                 self.reread = true;
             }
             self.manifold.charts.edited(edit.no_history, Some(key));
+            self.fills.edited(edit.no_history);
             self.side.engine().set_field_under(edit, key);
         }
     }
@@ -683,9 +697,23 @@ impl<S: EngineSide> App<S> {
         }
     }
 
+    /// The engine's undo depth now. A snapshot hands over the engine's log, so its entries are held for the next
+    /// [`App::read`], which puts them first: don't read the depth from a snapshot that is then dropped, or the console
+    /// and the footer's counts lose them.
+    fn undo_depth(&mut self) -> u32 {
+        let mut snapshot = self.side.engine().snapshot();
+        self.held_log.append(&mut snapshot.log);
+        snapshot.history.undo_depth
+    }
+
     /// Requests undo, rereading the snapshot next frame.
     pub fn undo(&mut self) {
+        let from = self.undo_depth();
         self.side.engine().undo();
+        let to = self.undo_depth();
+        if let Some(fill) = self.fills.undone(from, to) {
+            self.view.f3_fill = fill;
+        }
         self.adopt_time_axis = true;
         self.manifold.charts.undone();
         self.clock.resync();
@@ -695,7 +723,12 @@ impl<S: EngineSide> App<S> {
 
     /// Requests redo, rereading the snapshot next frame.
     pub fn redo(&mut self) {
+        let from = self.undo_depth();
         self.side.engine().redo();
+        let to = self.undo_depth();
+        if let Some(fill) = self.fills.redone(from, to) {
+            self.view.f3_fill = fill;
+        }
         self.adopt_time_axis = true;
         self.manifold.charts.redone();
         self.clock.resync();
@@ -707,8 +740,15 @@ impl<S: EngineSide> App<S> {
     /// no focus (§G3; §G12). After an undo or a redo that changed the stain graph, auto-recompile recompiles it, as an
     /// edit of it does.
     fn read(&mut self) {
-        let before = std::mem::replace(&mut self.snapshot, self.side.engine().snapshot());
+        let mut snapshot = self.side.engine().snapshot();
+        if !self.held_log.is_empty() {
+            let mut log = std::mem::take(&mut self.held_log);
+            log.append(&mut snapshot.log);
+            snapshot.log = log;
+        }
+        let before = std::mem::replace(&mut self.snapshot, snapshot);
         self.manifold.charts.follow(&self.snapshot);
+        self.fills.depth = self.snapshot.history.undo_depth;
         if std::mem::take(&mut self.adopt_time_axis) {
             self.adopt_time_axis_from_snapshot();
         }
@@ -839,6 +879,7 @@ impl<S: EngineSide> App<S> {
     /// console and every control read the edit at once.
     pub fn ui(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
+        self.collect_png_note();
         if self.is_open(Window::Measure) {
             self.dimension.follow(&self.snapshot.sim);
             if self.dimension.run() {
@@ -2254,8 +2295,9 @@ impl<S: EngineSide> App<S> {
             &mut self.view.kept_orbits,
             edits,
         );
-        let (sim, render) = (&self.snapshot.sim, &self.snapshot.render);
-        if let Some(act) = windows::export::activate(id, &mut w.export, sim, render) {
+        let sidecar =
+            crate::share::Sidecar::of(&self.snapshot.sim, &self.snapshot.render, self.view.f3_fill);
+        if let Some(act) = windows::export::activate(id, &mut w.export, &sidecar) {
             acts.export.push(act);
         }
         if let Some(act) = windows::console::activate(id, &mut w.console, &self.console) {
@@ -2337,9 +2379,13 @@ impl<S: EngineSide> App<S> {
                         windows::profiler::show(ui, keys, &mut w.profiler, self.side.trace())
                     }
                     Window::Export => {
-                        let state = (&snapshot.sim, &snapshot.render);
+                        let sidecar = crate::share::Sidecar::of(
+                            &snapshot.sim,
+                            &snapshot.render,
+                            self.view.f3_fill,
+                        );
                         if let Some(act) =
-                            windows::export::show(ui, keys, &mut w.export, state, view_px)
+                            windows::export::show(ui, keys, &mut w.export, &sidecar, view_px)
                         {
                             acts.export.push(act);
                         }
@@ -2422,10 +2468,167 @@ impl<S: EngineSide> App<S> {
             }
         }
         for act in acts.export {
-            match act {
-                windows::export::Act::Copy(text) => ctx.copy_text(text),
-                windows::export::Act::Present => self.present = true,
+            if let Some(text) = self.act_export(act) {
+                ctx.copy_text(text);
             }
+        }
+    }
+
+    /// Carries out what Export & share asked, but a copy, whose text it returns for the clipboard: present mode, a
+    /// PNG drawn at the next figure paint, a snapshot written, a view loaded.
+    pub(crate) fn act_export(&mut self, act: windows::export::Act) -> Option<String> {
+        match act {
+            windows::export::Act::Copy(text) => return Some(text),
+            windows::export::Act::Present => self.present = true,
+            png @ windows::export::Act::SavePng { .. } => self.pending_png = Some(png),
+            windows::export::Act::SaveSnapshot(path) => {
+                let sidecar = crate::share::Sidecar::of(
+                    &self.snapshot.sim,
+                    &self.snapshot.render,
+                    self.view.f3_fill,
+                );
+                let wrote = sidecar
+                    .to_json()
+                    .and_then(|json| std::fs::write(&path, json).map_err(|e| e.to_string()));
+                self.windows.export.note = Some(match wrote {
+                    Ok(()) => format!("wrote {}", path.display()),
+                    Err(why) => format!("not written: {why}"),
+                });
+            }
+            windows::export::Act::Load(from) => {
+                let note = match self.load(&from) {
+                    Ok(note) => note,
+                    Err(why) => format!("not loaded: {why}"),
+                };
+                self.windows.export.note = Some(note);
+            }
+        }
+        None
+    }
+
+    /// Loads the view `from` holds, a share link or the path of a PNG or a snapshot: every `SimConfig` and `RenderState`
+    /// group in one command, one undo entry, and F3's fill mode. What it says of the load, the occupant's warning
+    /// included.
+    pub fn load(&mut self, from: &str) -> Result<String, String> {
+        use engine::contract::set_field::SimField;
+        let (sidecar, carrier) = if from.starts_with(crate::share::LINK_PREFIX) {
+            (crate::share::Sidecar::from_link(from)?, None)
+        } else {
+            crate::share::read_any(&windows::export::read_saved(from)?)?
+        };
+        let (sim, render) = (sidecar.sim, sidecar.render);
+        // No edit path sets the kernel variant: a view under another one is refused, never drawn under this one.
+        if sim.kernel_variant != self.snapshot.sim.kernel_variant {
+            return Err(format!("kernel variant {:?}", sim.kernel_variant));
+        }
+        let at = |edit| SetField {
+            edit,
+            no_history: false,
+        };
+        let mut command: Vec<SetField> = [
+            SimField::Chart(sim.chart),
+            SimField::Z0(sim.plane.z0),
+            SimField::Basis {
+                q1: sim.plane.q1,
+                q2: sim.plane.q2,
+            },
+            SimField::SliceFrame {
+                frame: sim.slice.frame,
+                basis: None,
+            },
+            SimField::Lock(sim.lock),
+            SimField::Links(sim.links),
+            SimField::Integrator(sim.integrator),
+            SimField::Horizon(sim.horizon),
+            SimField::Escape(sim.escape),
+            SimField::Quality(sim.quality),
+        ]
+        .into_iter()
+        .map(|f| at(Edit::Sim(f)))
+        .collect();
+        command.extend(
+            [
+                RenderField::StainGraph(render.stain_graph),
+                RenderField::Overlays(render.overlays),
+                RenderField::Playhead(render.playhead),
+                RenderField::DebugView(render.debug_view),
+                RenderField::TimeAxis(render.time_axis),
+            ]
+            .into_iter()
+            .map(|f| at(Edit::Render(f))),
+        );
+        // The hover, like every hover, enters no history.
+        command.push(SetField {
+            edit: Edit::Render(RenderField::Hover(render.hover)),
+            no_history: true,
+        });
+        self.send_fresh(command);
+        // The fill is the app's, not the engine's: it joins the load's entry here, by that entry's depth.
+        let depth = self.undo_depth();
+        self.fills.loaded(depth, self.view.f3_fill, sidecar.f3_fill);
+        self.view.f3_fill = sidecar.f3_fill;
+        let mut note = match carrier {
+            Some(crate::share::Carrier::Pixels) => format!("loaded {from} · from its pixels"),
+            Some(crate::share::Carrier::Chunk) => format!("loaded {from} · from its text chunk"),
+            None if from.starts_with(crate::share::LINK_PREFIX) => "loaded the link".to_owned(),
+            None => format!("loaded {from}"),
+        };
+        if let Some(warning) = sidecar.warning {
+            note.push_str(&format!(" · {warning}"));
+        }
+        Ok(note)
+    }
+
+    /// Puts the export asked for in the paint callback's slot, and moves a job still waiting there to where the figure
+    /// is this frame: `frame` on the window, `clear` the window's clear colour. A job stays in the slot until a
+    /// rendered frame's callback takes it, since a frame can be laid out and never rendered (a headless step, a pass
+    /// egui discards). Whether a job is waiting.
+    fn queue_png(&mut self, frame: crate::share::Frame, clear: [u8; 4]) -> bool {
+        let job = match self.pending_png.take() {
+            Some(windows::export::Act::SavePng {
+                path,
+                multiple,
+                pxpack,
+                wgsl,
+            }) => Some(PngJob {
+                path,
+                multiple,
+                pxpack,
+                wgsl: wgsl
+                    .then(|| self.side.stain_content().map(|c| c.pipeline))
+                    .flatten(),
+                sidecar: crate::share::Sidecar::of(
+                    &self.snapshot.sim,
+                    &self.snapshot.render,
+                    self.view.f3_fill,
+                ),
+                frame,
+                clear,
+            }),
+            _ => None,
+        };
+        let Ok(mut slot) = self.png.lock() else {
+            return false;
+        };
+        if job.is_some() {
+            slot.job = job;
+        }
+        if let Some(waiting) = slot.job.as_mut() {
+            waiting.frame = frame;
+            waiting.clear = clear;
+        }
+        slot.job.is_some()
+    }
+
+    /// Shows the note of an export the paint callback has run since the last frame.
+    pub(crate) fn collect_png_note(&mut self) {
+        let note = self
+            .png
+            .lock()
+            .map(|mut slot| slot.note.take())
+            .unwrap_or_default();
+        if note.is_some() {
+            self.windows.export.note = note;
         }
     }
 
@@ -2556,7 +2759,14 @@ impl<S: EngineSide> App<S> {
         let Some(canvas) = self.side.figure(drawn.placement) else {
             return;
         };
-        // The console covers what it is over, on a layer this one draws above (R-463 K2); hidden, the layer has none.
+        if shown {
+            let frame = crate::share::Frame::of(layout.window, drawn.clip, ctx.pixels_per_point());
+            if self.queue_png(frame, background) {
+                // The note comes back from the paint callback after this frame: draw one more to show it.
+                ctx.request_repaint();
+            }
+        }
+        // The console covers what it is over, on a layer this one draws above; hidden, the layer has none.
         let clip = if shown {
             self.uncovered(drawn.clip, layout)
         } else {
@@ -2567,6 +2777,12 @@ impl<S: EngineSide> App<S> {
             FigureCallback {
                 canvas,
                 format: self.format,
+                // A hidden figure is placed for its own layer, not the window's: a waiting job is drawn by a shown frame.
+                export: if shown {
+                    Arc::clone(&self.png)
+                } else {
+                    Default::default()
+                },
             },
         );
         let painter = ctx
@@ -2721,9 +2937,145 @@ fn absorb(snapshot: &Snapshot, console: &mut Vec<LogEntry>, counts: &mut Counts)
 pub(crate) struct FigureCallback {
     pub(crate) canvas: Arc<dyn Canvas>,
     pub(crate) format: wgpu::TextureFormat,
+    /// The image export waiting to be drawn with this frame's canvas, before the window's pass.
+    pub(crate) export: Arc<std::sync::Mutex<PngSlot>>,
+}
+
+/// The image export waiting for the figure's paint callback, and the note of the last one it ran.
+#[derive(Default)]
+pub(crate) struct PngSlot {
+    pub(crate) job: Option<PngJob>,
+    note: Option<String>,
+}
+
+/// F3's fill as loads set it, kept beside the engine's history, which holds only `SimConfig` and `RenderState`: each
+/// mark is the undo depth of a load's entry, with the fill before and after it. An undo that leaves that depth puts the
+/// fill back; a redo that returns to it sets the loaded one again; a new entry over an undone load drops its mark, as
+/// the engine drops the entry.
+#[derive(Default)]
+struct Fills {
+    marks: Vec<FillMark>,
+    /// The undo depth as the app last knew it: where a new entry starts.
+    depth: u32,
+}
+
+struct FillMark {
+    depth: u32,
+    before: engine::contract::view_ui::F3Fill,
+    after: engine::contract::view_ui::F3Fill,
+}
+
+impl Fills {
+    /// A load's entry, at `depth`, changed the fill from `before` to `after`.
+    fn loaded(
+        &mut self,
+        depth: u32,
+        before: engine::contract::view_ui::F3Fill,
+        after: engine::contract::view_ui::F3Fill,
+    ) {
+        self.marks.retain(|m| m.depth < depth);
+        self.marks.push(FillMark {
+            depth,
+            before,
+            after,
+        });
+        self.depth = depth;
+    }
+
+    /// An edit was sent: an undoable one starts or joins the entry above `depth`, so marks above that are gone.
+    fn edited(&mut self, no_history: bool) {
+        if !no_history {
+            let depth = self.depth;
+            self.marks.retain(|m| m.depth <= depth);
+        }
+    }
+
+    /// An undo took the depth from `from` to `to`: the fill before the load whose entry it undid, if it was one.
+    fn undone(&mut self, from: u32, to: u32) -> Option<engine::contract::view_ui::F3Fill> {
+        self.depth = to;
+        (to < from)
+            .then(|| {
+                self.marks
+                    .iter()
+                    .find(|m| m.depth == from)
+                    .map(|m| m.before)
+            })
+            .flatten()
+    }
+
+    /// A redo took the depth from `from` to `to`: the loaded fill, if the entry it redid was a load's.
+    fn redone(&mut self, from: u32, to: u32) -> Option<engine::contract::view_ui::F3Fill> {
+        self.depth = to;
+        (to > from)
+            .then(|| self.marks.iter().find(|m| m.depth == to).map(|m| m.after))
+            .flatten()
+    }
+}
+
+/// An image export for the figure's paint callback: what to write and where the figure is on the window.
+pub(crate) struct PngJob {
+    path: std::path::PathBuf,
+    multiple: u32,
+    pxpack: bool,
+    wgsl: Option<String>,
+    sidecar: crate::share::Sidecar,
+    frame: crate::share::Frame,
+    clear: [u8; 4],
+}
+
+impl PngJob {
+    /// Draws the figure through `canvas` at the export's size and writes the file: the note for the Export window.
+    fn draw_and_write(self, canvas: &dyn Canvas, format: wgpu::TextureFormat) -> String {
+        let wrote =
+            crate::share::read_figure(canvas, format, self.frame, self.multiple, self.clear)
+                .and_then(|image| {
+                    let file = std::fs::File::create(&self.path).map_err(|e| e.to_string())?;
+                    let pixels = crate::share::write_png(
+                        &image,
+                        &self.sidecar,
+                        self.pxpack,
+                        self.wgsl.as_deref(),
+                        std::io::BufWriter::new(file),
+                    )?;
+                    Ok((image.width, image.height, pixels))
+                });
+        use engine::render::embed::png::PixelEmbed;
+        match wrote {
+            Ok((w, h, pixels)) => {
+                let embedded = match pixels {
+                    PixelEmbed::Off => "pxpack off".to_owned(),
+                    PixelEmbed::Embedded(placed) => format!("pxpack {} records", placed.rgb),
+                    PixelEmbed::TooSmall { side } => format!("pxpack not embedded: tile {side} px"),
+                };
+                format!("wrote {} · {w} × {h} · {embedded}", self.path.display())
+            }
+            Err(why) => format!("not written: {why}"),
+        }
+    }
 }
 
 impl egui_wgpu::CallbackTrait for FigureCallback {
+    /// The export draws here, with this frame's canvas, and reads the device only on a frame that has a job. Don't
+    /// move it into `paint_figure`: the frame's own functions would then reach a device read, which the readback lint
+    /// in xtask refuses.
+    fn prepare(
+        &self,
+        _device: &wgpu::Device,
+        _queue: &wgpu::Queue,
+        _screen: &egui_wgpu::ScreenDescriptor,
+        _encoder: &mut wgpu::CommandEncoder,
+        _resources: &mut egui_wgpu::CallbackResources,
+    ) -> Vec<wgpu::CommandBuffer> {
+        let job = self.export.lock().ok().and_then(|mut slot| slot.job.take());
+        if let Some(job) = job {
+            let note = job.draw_and_write(self.canvas.as_ref(), self.format);
+            if let Ok(mut slot) = self.export.lock() {
+                slot.note = Some(note);
+            }
+        }
+        Vec::new()
+    }
+
     fn paint(
         &self,
         _info: egui::PaintCallbackInfo,
