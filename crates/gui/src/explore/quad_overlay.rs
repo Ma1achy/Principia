@@ -21,7 +21,8 @@
 //! Each is its own lines, so a toggle off leaves none of them. They are styled, dashed, inked and labelled like every
 //! other line and the engine places the labels clear of one another. Only the summary is text ([`paint_summary`]): it is
 //! a readout, not a line, and shows with quad lines, with the live tree's resident, computed and merged quads
-//! ([`live_line`]) and the tree's stops weighed by what each forecloses ([`stops_line`]) under it.
+//! ([`live_line`]), the persistent frontier's size, margin and check against its rebuild ([`frontier_line`]) and the
+//! tree's stops weighed by what each forecloses ([`stops_line`]) under it.
 //!
 //! The stain graph's `s_state`, `s_depth`, `s_cache_age`, `s_priority` and `s_ancestor_gap` views stay stain data views
 //! (the shaders `frag/debug/s_*.wgsl`): each fills a quad's pixels with a colour from the quad's metadata, which a line
@@ -40,7 +41,7 @@ use engine::render::lines::polyline::Polyline;
 
 use crate::layout::Placement;
 use crate::real::quadtree::view_to_pixel;
-use crate::side::{OverlayQuad, QuadOverlay, QuadQueue, QuadStatus};
+use crate::side::{FrontierReadout, OverlayQuad, QuadOverlay, QuadQueue, QuadStatus};
 
 /// The border's colour by the quad's state, 8-bit sRGB.
 fn border(state: QuadStatus) -> [u8; 3] {
@@ -295,6 +296,25 @@ pub fn live_line(counts: &Counts) -> String {
     )
 }
 
+/// The persistent frontier's line: the quads it holds, those in the margin (the view does not see them), and how its
+/// order stood against the planner's from-scratch rank after each update.
+pub fn frontier_line(f: &FrontierReadout) -> String {
+    let check = match f.last {
+        None => "rebuild not run yet".to_string(),
+        Some(_) if f.disagreements == 0 => {
+            format!("rebuild agrees, {} of {} passes", f.audits, f.audits)
+        }
+        Some(_) => format!(
+            "rebuild DISAGREES on {} of {} passes",
+            f.disagreements, f.audits
+        ),
+    };
+    format!(
+        "frontier: {} quads · {} in the margin · {check}",
+        f.entries, f.margin
+    )
+}
+
 /// Quad lines: each leaf's border, coloured by its quad's state (Computing is the quad in flight), labelled once with
 /// its depth and decision ([`leaf_label`]); a cell that is no leaf of a tree unlabelled.
 pub fn bounds(frame: &Frame, overlay: &QuadOverlay) -> Vec<Request> {
@@ -481,6 +501,8 @@ pub fn paint_summary(
     let mut text = summary(overlay, texel, ppp);
     text.push('\n');
     text.push_str(&live_line(&overlay.live));
+    text.push('\n');
+    text.push_str(&frontier_line(&overlay.frontier));
     if let Some(stops) = stops_line(&overlay.stops) {
         text.push('\n');
         text.push_str(&stops);

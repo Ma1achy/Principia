@@ -57,9 +57,34 @@
 //! 7. The second fix engages: reported, no pass: the judgements whose area exponent was negative, and how many of them
 //!    the unfixed rule would have floored.
 //!
+//! **The frontier's margin** (`frontier`), criteria written before any run. The persistent frontier
+//! ([`engine::quadtree::frontier`]) holds what the GUI side asks the planner for: the quads the tree's leaves show (in
+//! view) and, within the refinement's cap, the criterion's off-screen quads (the *margin*). A scripted camera path over
+//! the lattices: the root view, a zoom to half a side, two pans, a zoom to a quarter offset toward a corner, two pans
+//! back, two zooms out (nine positions). The screen is 64 px across; `N = 8`, grain 8, `E + 1 = 8`, the trigger,
+//! `MAX_REL_DEPTH` 6, the picture's budget at the finest lattice, the cap `REFINE_SAMPLES / N²` = 1024 quads. The roots
+//! are the GUI side's: the level whose quad is under 2.5 figures across, covering the view in at most 25 cells. Each
+//! frame the tree is decided from the quads held, the frontier follows it, its order is audited against the planner's
+//! from-scratch rank, and the planner's budget (4) of the highest-ranked quads not held is computed by the next frame.
+//! A position is held until nothing is left to compute or 400 frames pass. Per frame: the frontier's entries in view and
+//! in the margin, the margin's reach (the farthest margin quad's gap from the view, in view widths), the entries one
+//! update touched, and the entries the bounded walk scored for the top 4.
+//! 8. *The camera is a filter, not a tie-break*: PASS iff on every frame of both views the margin holds at most as many
+//!    entries as the view (refinement policy § 7 measured an unbounded frontier, 29 → 585 quads against ~130 in view).
+//! 9. *The margin is bounded*: PASS iff on every frame of both views the margin's reach is under two view widths.
+//! 10. *Persistence pays*: PASS iff on both views the median over frames of the entries an update touched (inserted,
+//!     removed, reprioritised) is at most a quarter of the frontier's size.
+//! 11. *The rebuild agrees*: PASS iff the frontier's order equals the from-scratch rank on every frame of both views.
+//! 12. Reported, no pass: the bounded walk's scanned share for the top 4 (median and range), the share of the computed
+//!     quads that were margin quads, and each position's frames until the view's own quads are all held (the refill).
+//!     The prediction: the walk saves nothing (`w_v = 10` against `w_c = 3`, so every visible entry contends).
+//!     The same path is also run cold from its second position (nothing held), with no pass of its own: from the root
+//!     view the first position computes the whole root and no later margin asks for work.
+//!
 //! `cargo run --release -p engine --example adaptive_measure -- march <near|sea> <dir>` marches the lattices into
 //! `<dir>` (a lattice already there is kept, so a stopped run resumes); `... -- replay <near|sea> <dir>` prints the
-//! tables; `... -- depth <near|sea> <dir>` the step-5 arms; `... -- check <near|sea>` runs the identity check.
+//! tables; `... -- depth <near|sea> <dir>` the step-5 arms; `... -- frontier <near|sea> <dir>` the
+//! frontier's margin; `... -- check <near|sea>` runs the identity check.
 
 use std::collections::{BTreeMap, HashMap};
 use std::io::{Read, Write};
@@ -912,6 +937,274 @@ fn resolved_grains(lattices: &BTreeMap<u32, Lattice>) {
     }
 }
 
+/// The frontier's camera path: nine views, each `[u₀, v₀, u₁, v₁]` of the root square.
+const PATH: [[f64; 4]; 9] = [
+    [0.0, 0.0, 1.0, 1.0],
+    [0.25, 0.25, 0.75, 0.75],
+    [0.375, 0.25, 0.875, 0.75],
+    [0.5, 0.25, 1.0, 0.75],
+    [0.6, 0.35, 0.85, 0.6],
+    [0.5, 0.35, 0.75, 0.6],
+    [0.4, 0.4, 0.65, 0.65],
+    [0.25, 0.25, 0.75, 0.75],
+    [0.0, 0.0, 1.0, 1.0],
+];
+
+/// One frame of the frontier's run.
+struct FrontierFrame {
+    position: usize,
+    len: usize,
+    in_view: usize,
+    margin: usize,
+    reach: f64,
+    /// The margin's entries not held: work the margin asks for.
+    margin_queued: usize,
+    /// The view's entries not held.
+    view_queued: usize,
+    touched: usize,
+    scanned: usize,
+    agrees: bool,
+    /// The quads computed this frame, and how many were margin quads.
+    computed: usize,
+    computed_margin: usize,
+}
+
+/// How far `rect` lies outside `view`, in view widths: 0 where they overlap.
+fn gap(rect: [f64; 4], view: [f64; 4]) -> f64 {
+    let width = view[2] - view[0];
+    let dx = (view[0] - rect[2]).max(rect[0] - view[2]).max(0.0);
+    let dy = (view[1] - rect[3]).max(rect[1] - view[3]).max(0.0);
+    dx.max(dy) / width
+}
+
+/// The GUI side's roots for `view` on a `figure`-px screen: the level whose quad is under 2.5 figures across, and the
+/// grid at it, coarsened until it covers the view in at most 25 cells.
+fn roots_of(view: [f64; 4], figure: f64) -> Vec<QuadAddress> {
+    use engine::quadtree::grid::Grid;
+    let side = view[2] - view[0];
+    let root_px = figure / side;
+    let mut level = 0;
+    while root_px * engine::quadtree::pow2(-level) >= 2.5 * figure {
+        level += 1;
+    }
+    while Grid::covering(view, level, usize::MAX).len() > 25 {
+        level -= 1;
+    }
+    Grid::covering(view, level, 25).cells()
+}
+
+/// The frontier's run over the path from position `from` on, nothing held at the start.
+fn frontier(name: &str, dir: &Path, from: usize) {
+    use engine::quadtree::frontier::Frontier;
+    use engine::quadtree::planner;
+    let mut lattices = BTreeMap::new();
+    for t in COARSEST..=FINEST {
+        lattices.insert(
+            t,
+            load(dir, t).unwrap_or_else(|| panic!("lattice {t} not marched")),
+        );
+    }
+    let (n, figure, cap, budget, frames_max) = (8usize, 64.0, 65536usize / 64, 4usize, 400usize);
+    let all = resolves(&lattices, n, COPIES);
+    let policy = Policy {
+        grain: 8,
+        max_rel_depth: MAX_REL_DEPTH,
+        floor: Floor::Trigger,
+        budget_level: Some((FINEST - log2(n)) as i32),
+        alpha_lo: Policy::alpha_lo(),
+    };
+    let settings = planner::Settings::default();
+    let mut held: std::collections::HashSet<QuadAddress> = std::collections::HashSet::new();
+    let mut fr = Frontier::new();
+    let mut frames: Vec<FrontierFrame> = Vec::new();
+    let mut refill: Vec<(usize, Option<usize>, usize)> = Vec::new();
+    // Each position's cover area off screen, in view areas.
+    let mut off_screen: Vec<f64> = Vec::new();
+    for (position, view) in PATH.iter().copied().enumerate().skip(from) {
+        let camera = Camera {
+            view,
+            root_px: figure / (view[2] - view[0]),
+        };
+        let pcam = planner::Camera {
+            view,
+            pointer: None,
+            rested: true,
+        };
+        let roots = roots_of(view, figure);
+        let mut drained_view = None;
+        let mut frame = 0;
+        while frame < frames_max {
+            let look = |a: QuadAddress| {
+                if held.contains(&a) {
+                    all.get(&a).map_or(Held::Not, Held::Resolved)
+                } else {
+                    Held::Not
+                }
+            };
+            let tree = adaptive::tree(&roots, n, &look, &camera, &policy);
+            // What the side asks for: the picture's quads, then the criterion's off-screen ones within the cap.
+            let mut asked = tree.drawn();
+            let room = cap.saturating_sub(asked.len());
+            asked.extend(tree.beyond().into_iter().take(room));
+            let complexity: HashMap<QuadAddress, f64> =
+                tree.leaves.iter().map(|l| (l.from, l.complexity)).collect();
+            let wanted: Vec<planner::Wanted> = asked
+                .iter()
+                .map(|&address| planner::Wanted {
+                    address,
+                    complexity: complexity.get(&address).copied().unwrap_or(0.0),
+                })
+                .collect();
+            let changes = fr.follow(&wanted);
+            let order = fr.order(&pcam, &settings);
+            let agrees = fr.agrees(&pcam, &settings, &wanted);
+            let (_, scanned) = fr.top_k_bounded(budget, &pcam, &settings);
+            let sees = |a: QuadAddress| camera.sees(a);
+            let in_view = order.iter().filter(|r| sees(r.wanted.address)).count();
+            let reach = order
+                .iter()
+                .filter(|r| !sees(r.wanted.address))
+                .map(|r| gap(r.wanted.address.rect(), view))
+                .fold(0.0, f64::max);
+            let view_todo = order
+                .iter()
+                .filter(|r| sees(r.wanted.address) && !held.contains(&r.wanted.address))
+                .count();
+            if view_todo == 0 && drained_view.is_none() {
+                drained_view = Some(frame);
+            }
+            let next: Vec<QuadAddress> = order
+                .iter()
+                .map(|r| r.wanted.address)
+                .filter(|a| !held.contains(a))
+                .take(budget)
+                .collect();
+            frames.push(FrontierFrame {
+                position,
+                len: order.len(),
+                in_view,
+                margin: order.len() - in_view,
+                reach,
+                margin_queued: order
+                    .iter()
+                    .filter(|r| !sees(r.wanted.address) && !held.contains(&r.wanted.address))
+                    .count(),
+                view_queued: view_todo,
+                touched: changes.inserted + changes.removed + changes.reprioritised,
+                scanned,
+                agrees,
+                computed: next.len(),
+                computed_margin: next.iter().filter(|a| !sees(**a)).count(),
+            });
+            if next.is_empty() {
+                break;
+            }
+            held.extend(next);
+            frame += 1;
+        }
+        let cover: f64 = roots
+            .iter()
+            .map(|a| {
+                let r = a.rect();
+                (r[2] - r[0]) * (r[3] - r[1])
+            })
+            .sum();
+        let seen = (view[2] - view[0]) * (view[3] - view[1]);
+        off_screen.push((cover - seen) / seen);
+        refill.push((position, drained_view, frame));
+    }
+    assert!(
+        frames.iter().any(|f| f.margin > 0),
+        "no frame holds a margin quad: the path never exercised the margin"
+    );
+    println!("view {name}, the path from position {from}: 64 px screen, N = 8, grain 8, E+1 = 8, trigger, cap {cap}, budget {budget} a frame");
+    println!("| position | view | frames | refill (frames to view drained) | max len | max in view | max margin | max margin/in view | max reach | max view queued | max margin queued | touched per frame (min, median, max) | cover off screen, view areas |");
+    println!("|---|---|---|---|---|---|---|---|---|---|---|---|---|");
+    for ((position, drained, total), off) in refill.iter().zip(&off_screen) {
+        let fs: Vec<&FrontierFrame> = frames.iter().filter(|f| f.position == *position).collect();
+        let ratio = fs
+            .iter()
+            .map(|f| f.margin as f64 / (f.in_view.max(1)) as f64)
+            .fold(0.0, f64::max);
+        let mut touched: Vec<usize> = fs.iter().map(|f| f.touched).collect();
+        touched.sort_unstable();
+        println!(
+            "| {position} | {:?} | {total} | {} | {} | {} | {} | {ratio:.3} | {:.3} | {} | {} | {}, {}, {} | {off:.2} |",
+            PATH[*position],
+            drained.map_or("never".into(), |d| d.to_string()),
+            fs.iter().map(|f| f.len).max().unwrap_or(0),
+            fs.iter().map(|f| f.in_view).max().unwrap_or(0),
+            fs.iter().map(|f| f.margin).max().unwrap_or(0),
+            fs.iter().map(|f| f.reach).fold(0.0, f64::max),
+            fs.iter().map(|f| f.view_queued).max().unwrap_or(0),
+            fs.iter().map(|f| f.margin_queued).max().unwrap_or(0),
+            touched.first().copied().unwrap_or(0),
+            touched.get(touched.len() / 2).copied().unwrap_or(0),
+            touched.last().copied().unwrap_or(0),
+        );
+    }
+    let median = |mut v: Vec<f64>| {
+        v.sort_by(f64::total_cmp);
+        v.get(v.len() / 2).copied().unwrap_or(f64::NAN)
+    };
+    let touched = median(
+        frames
+            .iter()
+            .map(|f| f.touched as f64 / f.len.max(1) as f64)
+            .collect(),
+    );
+    let scans: Vec<f64> = frames
+        .iter()
+        .map(|f| f.scanned as f64 / f.len.max(1) as f64)
+        .collect();
+    let (lo, hi) = (
+        scans.iter().copied().fold(f64::INFINITY, f64::min),
+        scans.iter().copied().fold(0.0, f64::max),
+    );
+    let computed: usize = frames.iter().map(|f| f.computed).sum();
+    let computed_margin: usize = frames.iter().map(|f| f.computed_margin).sum();
+    let filter = frames.iter().all(|f| f.margin <= f.in_view);
+    let bounded = frames.iter().all(|f| f.reach < 2.0);
+    let agrees = frames.iter().filter(|f| f.agrees).count();
+    println!("frames {}", frames.len());
+    println!(
+        "8. margin <= in view on every frame: {} (worst frame margin {} in view {})",
+        if filter { "PASS" } else { "FAIL" },
+        frames
+            .iter()
+            .max_by_key(|f| f.margin as i64 - f.in_view as i64)
+            .map_or(0, |f| f.margin),
+        frames
+            .iter()
+            .max_by_key(|f| f.margin as i64 - f.in_view as i64)
+            .map_or(0, |f| f.in_view),
+    );
+    println!(
+        "9. reach < 2 view widths on every frame: {} (max {:.3})",
+        if bounded { "PASS" } else { "FAIL" },
+        frames.iter().map(|f| f.reach).fold(0.0, f64::max)
+    );
+    println!(
+        "10. median touched / len <= 0.25: {} ({touched:.4})",
+        if touched <= 0.25 { "PASS" } else { "FAIL" }
+    );
+    println!(
+        "11. rebuild agrees: {} ({agrees} of {} frames)",
+        if agrees == frames.len() {
+            "PASS"
+        } else {
+            "FAIL"
+        },
+        frames.len()
+    );
+    println!(
+        "12. bounded walk scanned / len for the top {budget}: median {:.3}, range {lo:.3}..{hi:.3}; margin quads computed {computed_margin} of {computed} ({:.3})",
+        median(scans.clone()),
+        computed_margin as f64 / computed.max(1) as f64
+    );
+    println!("bands at the end (band: entries): {:?}", fr.histogram());
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let what = args.get(1).map(String::as_str);
@@ -921,7 +1214,13 @@ fn main() {
         (Some("march"), Some(dir)) => march(name, &dir),
         (Some("replay"), Some(dir)) => replay(name, &dir),
         (Some("depth"), Some(dir)) => depth(name, &dir),
+        (Some("frontier"), Some(dir)) => {
+            frontier(name, &dir, 0);
+            frontier(name, &dir, 1);
+        }
         (Some("check"), _) => check(name),
-        _ => eprintln!("adaptive_measure march|replay|depth <near|sea> <dir>, or check <near|sea>"),
+        _ => eprintln!(
+            "adaptive_measure march|replay|depth|frontier <near|sea> <dir>, or check <near|sea>"
+        ),
     }
 }

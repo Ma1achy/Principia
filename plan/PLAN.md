@@ -92,7 +92,10 @@ the view, the picture's budget or the deepest level. Off-screen quads are asked 
 refinement's cap. The draw list shows the mixed-level leaves the view sees; the quad lines label each leaf with its depth
 and decision, and their readout weighs the stops by the subtree each forecloses. The live tree (`engine::quadtree::adaptive::live`) holds the tree across the playhead's landings: it coarsens by merges, a
 parent merged for no gain remembers its structured weight, and the quad lines' readout gives resident apart from computed
-and labels a leaf a merge re-formed. Not built: the stain-graph quad lines on the overlay pass; time continuing from cached
+and labels a leaf a merge re-formed. The planner's queue is the persistent frontier
+(`engine::quadtree::frontier`): held across frames, bucketed by `P_complexity`, the camera's terms derived at query time,
+updated only when the tree is decided again and checked against the planner's from-scratch rank after every update; the
+quad lines read its size, its margin and the check. Not built: the stain-graph quad lines on the overlay pass; time continuing from cached
 landings, so each resident quad is marched again from `t = 0` at a new landing. Next slice step: the stain
 graph colouring the real quads (their records, not the outcome palette alone).
 
@@ -484,11 +487,11 @@ Refinement where the picture needs it, and zoom past the f32 floor through the o
 - The per-quad measure weight |det J_D| and the quantitative-claims path (TASK-M6-09)
 - The integration floor: saturated quads stop refining, flagged floor-limited, once `saturated` is set only by the
   regularised floor and entry-cap signals (TASK-M6-10)
-- Quad priority: P_quad, the pointer-centred P_focus and foveation as a Run window option (TASK-M6-11). Built in the
-  planner, ordering the quads the view wants and cancelling the jobs nothing wants; quad-relative relevance and
-  baseline-first are not
-- The frontier margin derived from the refill rate, benchmarked against a widened margin (TASK-M6-12). The planner
-  ranks the margin's quads after the visible ones; the margin itself is not yet derived
+- Quad priority: P_quad, the pointer-centred P_focus and foveation as a Run window option. Built in the
+  planner, ordering the quads the view wants and cancelling the jobs nothing wants, through the persistent frontier;
+  quad-relative relevance and baseline-first are not
+- The frontier margin derived from the refill rate, benchmarked against a widened margin. The planner
+  ranks the margin's quads after the visible ones; the margin is measured (`adaptive_measure frontier`), not yet derived
 - Symbolic spread S_word: the word-reduction diagnostic and its measurement (TASK-M6-14)
 - QualitySettings on three axes, the tiers, and the preset selector (TASK-M6-15)
 - Auto: device characterisation — limits, probe, info, solve and the tier inversion (TASK-M6-16)

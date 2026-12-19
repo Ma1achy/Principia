@@ -1,5 +1,5 @@
 //! The Run window's frame budget reaching the paced march, and the quad lines' label of a leaf of the adaptive tree and
-//! readout of its stops and of the live tree's counts.
+//! readout of its stops, of the live tree's counts and of the persistent frontier.
 
 use std::time::Duration;
 
@@ -10,9 +10,9 @@ use engine::quadtree::state::QuadState;
 use engine::quadtree::QuadAddress;
 
 use super::support::rejects_with;
-use crate::explore::quad_overlay::{leaf_label, live_line, stops_line};
+use crate::explore::quad_overlay::{frontier_line, leaf_label, live_line, stops_line};
 use crate::real::paced::{field_budget, frame_budget_of_ms, Paced, FRAME_BUDGET};
-use crate::side::{LeafOf, OverlayQuad, QuadStatus};
+use crate::side::{FrontierReadout, LeafOf, OverlayQuad, QuadStatus};
 
 /// The paced march's budget after the Run window sets the frame's `frame`, read as `budget` reads it.
 fn check_frame_budget(budget: fn(Option<Duration>) -> Duration) {
@@ -253,6 +253,65 @@ fn the_readout_gives_resident_apart_from_computed() {
                 format!(
                     "live tree: {} resident · {} computed · {} merged",
                     c.computed, c.computed, c.merged
+                )
+            })
+        },
+    );
+}
+
+fn check_frontier_line(line: fn(&FrontierReadout) -> String) {
+    let agreed = FrontierReadout {
+        entries: 41,
+        margin: 12,
+        audits: 9,
+        disagreements: 0,
+        last: Some(true),
+    };
+    assert_eq!(
+        line(&agreed),
+        "frontier: 41 quads · 12 in the margin · rebuild agrees, 9 of 9 passes",
+        "the readout does not give the frontier's margin apart from its size"
+    );
+    let stale = FrontierReadout {
+        disagreements: 1,
+        last: Some(true),
+        ..agreed
+    };
+    assert_eq!(
+        line(&stale),
+        "frontier: 41 quads · 12 in the margin · rebuild DISAGREES on 1 of 9 passes",
+        "a disagreement no longer the last is not read"
+    );
+    assert_eq!(
+        line(&FrontierReadout::default()),
+        "frontier: 0 quads · 0 in the margin · rebuild not run yet",
+        "a check that did not run reads as a pass"
+    );
+}
+
+/// Pass criteria, written before the run: the frontier's readout gives its quads, its margin and the check against
+/// its rebuild: `frontier: 41 quads · 12 in the margin · rebuild agrees, 9 of 9 passes`; one disagreement in nine,
+/// though the last check agreed, reads `rebuild DISAGREES on 1 of 9 passes`; before any check, `rebuild not run yet`.
+/// Control: the agreement read from the last check alone.
+#[test]
+fn the_readout_gives_the_frontier_and_its_check() {
+    check_frontier_line(frontier_line);
+    rejects_with(
+        "the agreement read from the last check alone",
+        "a disagreement no longer the last is not read",
+        || {
+            check_frontier_line(|f| {
+                let check = match f.last {
+                    None => "rebuild not run yet".to_string(),
+                    Some(true) => format!("rebuild agrees, {} of {} passes", f.audits, f.audits),
+                    Some(false) => format!(
+                        "rebuild DISAGREES on {} of {} passes",
+                        f.disagreements, f.audits
+                    ),
+                };
+                format!(
+                    "frontier: {} quads · {} in the margin · {check}",
+                    f.entries, f.margin
                 )
             })
         },

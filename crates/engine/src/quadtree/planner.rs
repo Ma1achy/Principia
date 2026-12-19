@@ -191,11 +191,25 @@ fn overlap(a: [f64; 4], b: [f64; 4]) -> Option<[f64; 4]> {
     (r[2] > r[0] && r[3] > r[1]).then_some(r)
 }
 
+/// A wanted cell with its priority and the two distances its ties are broken on.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Ranked {
+    /// The cell.
+    pub wanted: Wanted,
+    /// `P_quad`.
+    pub priority: f64,
+    /// The squared distance in view widths of its centre from the focus.
+    pub d2: f64,
+    /// The squared distance in view widths of its centre from the view's centre: the tie-break, which the pointer does
+    /// not move.
+    pub d2_centre: f64,
+}
+
 /// How a wanted cell ranks: its priority, the squared distance in view widths of its centre from the focus and from
 /// the view's centre (the tie-break, which the pointer does not move). A cell
 /// is visible or it is not: a cell the view covers in part ranks as one it covers whole, so the order with no pointer
 /// is the cells' distance from the view's centre and nothing else.
-fn priority(camera: &Camera, settings: &Settings, wanted: &Wanted) -> (f64, f64, f64) {
+pub fn score(camera: &Camera, settings: &Settings, wanted: &Wanted) -> Ranked {
     let rect = wanted.address.rect();
     let visible = overlap(rect, camera.view).is_some();
     let width = (camera.view[2] - camera.view[0]).max(f64::MIN_POSITIVE);
@@ -218,11 +232,54 @@ fn priority(camera: &Camera, settings: &Settings, wanted: &Wanted) -> (f64, f64,
     let (d2, d2_centre) = (from(focus), from(centre));
     let r2 = settings.focus_radius * settings.focus_radius;
     let p_focus = 1.0 / (1.0 + d2 / r2);
-    let p = settings.w_visible * f64::from(u8::from(visible))
+    let priority = settings.w_visible * f64::from(u8::from(visible))
         + settings.w_zoom
         + settings.w_complexity * wanted.complexity
         + weight * p_focus;
-    (p, d2, d2_centre)
+    Ranked {
+        wanted: *wanted,
+        priority,
+        d2,
+        d2_centre,
+    }
+}
+
+/// The most a cell of complexity at most `complexity` can score: [`score`]'s sum with the visible term at `w_v` and
+/// the focus's at its weight (`P_focus ≤ 1`; the weight is 1 with no pointer). Added in the order [`score`] adds, so
+/// rounding, monotone in each operand, keeps every score at or under the bound of its complexity. `None` where a weight
+/// is negative or not finite: then no bound holds.
+pub fn priority_bound(settings: &Settings, complexity: f64) -> Option<f64> {
+    let focus = settings.foveation.weight.max(1.0);
+    [
+        settings.w_visible,
+        settings.w_zoom,
+        settings.w_complexity,
+        focus,
+    ]
+    .iter()
+    .all(|w| w.is_finite() && *w >= 0.0)
+    .then_some(settings.w_visible + settings.w_zoom + settings.w_complexity * complexity + focus)
+}
+
+/// The queue's one order, and it is total: highest priority first; ties go to the nearer the view's centre, then the
+/// lower row, then the lower column, then the coarser level. Don't drop the level: two cells at different levels may
+/// tie on the rest, and an order that leaves them to the input's order makes the frontier and its rebuild disagree on
+/// a tie, not on a stale entry.
+pub fn by_rank(a: &Ranked, b: &Ranked) -> std::cmp::Ordering {
+    b.priority
+        .total_cmp(&a.priority)
+        .then(a.d2_centre.total_cmp(&b.d2_centre))
+        .then(a.wanted.address.j.cmp(&b.wanted.address.j))
+        .then(a.wanted.address.i.cmp(&b.wanted.address.i))
+        .then(a.wanted.address.level.cmp(&b.wanted.address.level))
+}
+
+/// The wanted cells in the queue's order, ranked from scratch: every cell scored and the lot sorted. The reference the
+/// persistent frontier ([`super::frontier::Frontier`]) is checked against; keep it, however the frontier is built.
+pub fn rank(camera: &Camera, settings: &Settings, wanted: &[Wanted]) -> Vec<Ranked> {
+    let mut ranked: Vec<Ranked> = wanted.iter().map(|w| score(camera, settings, w)).collect();
+    ranked.sort_by(by_rank);
+    ranked
 }
 
 /// The levels the periphery drops: one per `r_f` of distance, none where the foveation is off or the camera has rested.
@@ -258,12 +315,25 @@ pub struct Now<'a> {
 /// [`Settings::budget`], the highest priority quads not held, not in flight and not failed are submitted. A quad whose
 /// ancestor stands in for it (the periphery's drop) is asked for as that ancestor, once.
 pub fn plan(settings: &Settings, anchor: &SimConfig, n: usize, now: &Now) -> Plan {
+    let ranked = rank(now.camera, settings, now.wanted);
+    plan_ranked(settings, anchor, n, now, &ranked)
+}
+
+/// [`plan`] with the wanted cells already in the queue's order: `ranked`, from [`rank`] or a frontier that agrees with
+/// it. `now.wanted` is not read.
+pub fn plan_ranked(
+    settings: &Settings,
+    anchor: &SimConfig,
+    n: usize,
+    now: &Now,
+    ranked: &[Ranked],
+) -> Plan {
     let Now {
         camera,
-        wanted,
         cache,
         in_flight,
         failed,
+        ..
     } = *now;
     let key_of = |address: QuadAddress, copy: u32| {
         let quad = Quad { address, n };
@@ -273,20 +343,6 @@ pub fn plan(settings: &Settings, anchor: &SimConfig, n: usize, now: &Now) -> Pla
                 .at_landing(settings.landing),
         )
     };
-    let mut ranked: Vec<(f64, f64, f64, &Wanted)> = wanted
-        .iter()
-        .map(|w| {
-            let (p, d2, d2_centre) = priority(camera, settings, w);
-            (p, d2, d2_centre, w)
-        })
-        .collect();
-    // Highest priority first; ties go to the nearer the view's centre, then the lower row, then the lower column.
-    ranked.sort_by(|a, b| {
-        b.0.total_cmp(&a.0)
-            .then(a.2.total_cmp(&b.2))
-            .then(a.3.address.j.cmp(&b.3.address.j))
-            .then(a.3.address.i.cmp(&b.3.address.i))
-    });
     // What the wanted cells are asked for as, in rank order, each once: every cell's copy 0 first, then each copy past
     // it in turn, so the whole view is drawn before any of it is anti-aliased. Copies past 0 only at rest: in a gesture
     // the frame budget goes to the cover, and a copy of a quad the next frame leaves is thrown away.
@@ -296,11 +352,12 @@ pub fn plan(settings: &Settings, anchor: &SimConfig, n: usize, now: &Now) -> Pla
     // whole sim keys `(E + 1)²` times a frame.
     let mut seen = std::collections::HashSet::new();
     for copy in 0..=copies {
-        for (_, d2, _, w) in &ranked {
+        for r in ranked {
+            let w = &r.wanted;
             let level = w
                 .address
                 .level
-                .saturating_sub(drop_of(camera, settings, *d2));
+                .saturating_sub(drop_of(camera, settings, r.d2));
             let address = w.address.ancestor_at(level).unwrap_or(w.address);
             let (quad, key) = key_of(address, copy);
             if seen.insert((key.address, key.copy)) {
@@ -309,7 +366,7 @@ pub fn plan(settings: &Settings, anchor: &SimConfig, n: usize, now: &Now) -> Pla
         }
     }
     let mut plan = Plan {
-        rank: ranked.iter().map(|(_, _, _, w)| w.address).collect(),
+        rank: ranked.iter().map(|r| r.wanted.address).collect(),
         ..Plan::default()
     };
     let mut kept = 0;

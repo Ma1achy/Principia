@@ -529,6 +529,7 @@ mod quad_screen {
             device: engine::quadtree::device::Device::Cpu,
             stops: Vec::new(),
             live: Default::default(),
+            frontier: Default::default(),
             resolves: Default::default(),
             tau: Default::default(),
         };
@@ -673,6 +674,7 @@ mod quad_lines {
             device: engine::quadtree::device::Device::Cpu,
             stops: Vec::new(),
             live: Default::default(),
+            frontier: Default::default(),
             resolves: Default::default(),
             tau: Default::default(),
         }

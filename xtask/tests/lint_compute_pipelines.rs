@@ -582,7 +582,7 @@ fn check_boundary(funcs: &[Func]) {
     let door = Named {
         path: "crates/engine/src/quadtree/planner.rs",
         owner: None,
-        name: "plan",
+        name: "plan_ranked",
         why: "the planner's choice of quads",
     };
     assert!(
@@ -609,7 +609,10 @@ negative_control!(
             "crates/gui/src/side.rs",
             "struct RealSide;\nimpl RealSide { fn show_span(&self) {} }\n",
         ),
-        ("crates/engine/src/quadtree/planner.rs", "fn plan() {}\n"),
+        (
+            "crates/engine/src/quadtree/planner.rs",
+            "fn plan_ranked() {}\n"
+        ),
     ]))
 );
 
