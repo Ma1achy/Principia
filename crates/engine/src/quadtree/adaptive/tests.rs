@@ -1803,4 +1803,90 @@ mod live_tree {
             ..Rules::default()
         })
     );
+
+    /// What the side asks the planner for from `t`: the quads its leaves show, each with its leaf's `P_complexity`.
+    fn wanted_from(t: &Tree) -> Vec<crate::quadtree::planner::Wanted> {
+        let complexity: HashMap<QuadAddress, f64> =
+            t.leaves.iter().map(|l| (l.from, l.complexity)).collect();
+        let mut asked = t.drawn();
+        asked.extend(t.beyond());
+        asked
+            .into_iter()
+            .map(|address| crate::quadtree::planner::Wanted {
+                address,
+                complexity: complexity.get(&address).copied().unwrap_or(0.0),
+            })
+            .collect()
+    }
+
+    /// Criterion, written before the run: along the moving pulse, every boundary passed until it stands still and the
+    /// planner's camera panned a quarter of the root at each boundary, the persistent frontier brought up to date after
+    /// every pass orders its quads exactly as the planner's from-scratch rank of that pass's tree does, on every pass.
+    /// More than one pass changes the wanted quads (asserted, so the control can bite). Control: the update after the
+    /// first pass that changed them missed.
+    fn check_frontier_follows(miss: bool) {
+        use crate::quadtree::frontier::Frontier;
+        use crate::quadtree::planner::{self, Settings};
+        let settings = Settings::default();
+        let mut live = Live::new();
+        let mut fr = Frontier::new();
+        let mut last: Vec<planner::Wanted> = Vec::new();
+        let (mut passes, mut changed) = (0, 0);
+        let mut missed = false;
+        for j in 0..N_B {
+            let held = pulse_at(j);
+            let look = |a: QuadAddress| held.get(&a).map_or(Held::Not, Held::Resolved);
+            let x = 0.25 * (j % 4) as f64;
+            let camera = planner::Camera {
+                view: [x, 0.0, x + 0.75, 0.75],
+                pointer: None,
+                rested: true,
+            };
+            loop {
+                let p = live.pass(
+                    &[QuadAddress::root()],
+                    N,
+                    &look,
+                    &at_floor(),
+                    &pulse_policy(),
+                );
+                let wanted = wanted_from(&p.tree);
+                let differs = wanted != last;
+                changed += usize::from(differs);
+                if miss && differs && changed == 2 && !missed {
+                    missed = true;
+                } else {
+                    fr.follow(&wanted);
+                }
+                assert!(
+                    fr.agrees(&camera, &settings, &wanted),
+                    "the frontier disagrees with its rebuild after pass {passes} at boundary {j}"
+                );
+                last = wanted;
+                passes += 1;
+                if p.still() {
+                    break;
+                }
+            }
+        }
+        assert!(
+            changed > 2,
+            "the wanted quads changed on {changed} passes only"
+        );
+        println!(
+            "frontier along the pulse: {passes} passes, the wanted quads changed on {changed}"
+        );
+    }
+
+    #[test]
+    fn the_frontier_equals_its_rebuild_after_every_pass() {
+        check_frontier_follows(false);
+    }
+
+    validation::negative_control!(
+        the_frontier_equals_its_rebuild_after_every_pass,
+        "one pass's update missed",
+        expected = "the frontier disagrees with its rebuild",
+        check_frontier_follows(true)
+    );
 }

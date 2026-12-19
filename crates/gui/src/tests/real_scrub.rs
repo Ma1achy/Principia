@@ -26,6 +26,13 @@
 //!   settled at 6 through every frame of the scrub to 2: read on every frame, above 0 on each and never falling. The
 //!   quads held at 6 stay resident while the ones at 2 are marched: a move of the playhead does not begin the tree
 //!   again. Control: the side with its live tree begun afresh at every landing fails.
+//! - **`the_frontier_equals_its_rebuild_on_every_frame`.** The persistent frontier as the quad lines read it, on every
+//!   frame of the run (settling at 6, the pan, the scrub to 2): checked against the planner's from-scratch rank after
+//!   every update, never disagreeing, checked at least twice, and holding the view's quads at the end. Control: the side
+//!   whose frontier misses its second update (the pan's) reads a disagreement and fails.
+//! - **`a_disagreeing_frontier_is_rebuilt`.** The side whose frontier misses its second update: the check reads the
+//!   disagreement, and no frame at rest from then on plans from a queue other than the from-scratch rank's. Control:
+//!   the side that keeps its stale frontier after the disagreement plans from it on the frames that follow.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -84,6 +91,8 @@ struct Reading {
     landing: Option<Option<u32>>,
     /// The live tree's computed quads, as the quad lines read them.
     computed: Option<usize>,
+    /// The persistent frontier, as the quad lines read it.
+    frontier: Option<crate::side::FrontierReadout>,
 }
 
 /// What a run of the scrub came to.
@@ -98,6 +107,8 @@ struct Run {
     /// The quads the view shows, and what the figure draws of them at the end.
     quads: usize,
     drawn: Vec<(SimConfig, Body)>,
+    /// Frames at rest whose queue was not the from-scratch rank's.
+    stale: u64,
 }
 
 fn reading(side: &RealSide) -> Reading {
@@ -106,6 +117,7 @@ fn reading(side: &RealSide) -> Reading {
         at_playhead: side.at_playhead(),
         landing: side.drawn_landing(),
         computed: side.quad_overlay().map(|o| o.live.computed),
+        frontier: side.quad_overlay().map(|o| o.frontier),
     }
 }
 
@@ -193,6 +205,7 @@ fn scrub(adapt: impl FnOnce(RealSide) -> RealSide) -> Run {
         frames,
         quads,
         drawn,
+        stale: side.frontier_stale_frames(),
     }
 }
 
@@ -349,6 +362,7 @@ fn with_a_fall() -> Vec<Reading> {
         at_playhead: false,
         landing: frames[at].landing,
         computed: frames[at].computed,
+        frontier: frames[at].frontier,
     };
     frames.insert(at + 1, fell);
     frames
@@ -531,5 +545,74 @@ fn the_live_tree_outlives_a_scrub() {
         "the live tree begun afresh at every landing",
         "the live tree began again at the scrub",
         || check_live_across(&scrub(RealSide::resetting_live_per_landing)),
+    );
+}
+
+/// Pass criterion: see the header.
+fn check_frontier(run: &Run) {
+    let read: Vec<crate::side::FrontierReadout> = std::iter::once(&run.settled)
+        .chain(&run.frames)
+        .map(|r| r.frontier.expect("a frame read no quad lines"))
+        .collect();
+    let last = read.last().expect("frames");
+    eprintln!("the frontier at the end: {last:?}");
+    assert!(
+        read.iter()
+            .all(|f| f.disagreements == 0 && f.last != Some(false)),
+        "the frontier disagreed with its rebuild: {:?}",
+        read.iter().find(|f| f.disagreements > 0)
+    );
+    assert_eq!(run.stale, 0, "frames at rest planned from a stale frontier");
+    assert!(
+        last.audits >= 2,
+        "the frontier was checked {} times",
+        last.audits
+    );
+    assert_eq!(
+        last.entries, run.quads,
+        "the frontier does not hold the view's quads"
+    );
+}
+
+#[test]
+fn the_frontier_equals_its_rebuild_on_every_frame() {
+    check_frontier(recorded());
+    rejects_with(
+        "the frontier's second update missed",
+        "the frontier disagreed with its rebuild",
+        || check_frontier(&scrub(|s| s.missing_frontier_update(2))),
+    );
+}
+
+/// Pass criterion: see the header.
+fn check_rebuilt(run: &Run) {
+    let disagreed = std::iter::once(&run.settled)
+        .chain(&run.frames)
+        .filter_map(|r| r.frontier)
+        .map(|f| f.disagreements)
+        .max()
+        .unwrap_or(0);
+    eprintln!(
+        "the check disagreed {disagreed} times; {} frames at rest planned from a stale queue",
+        run.stale
+    );
+    assert!(disagreed >= 1, "the missed update was never caught");
+    assert_eq!(
+        run.stale, 0,
+        "frames at rest planned from a stale frontier after its check disagreed"
+    );
+}
+
+#[test]
+fn a_disagreeing_frontier_is_rebuilt() {
+    check_rebuilt(&scrub(|s| s.missing_frontier_update(2)));
+    rejects_with(
+        "the stale frontier kept after its check",
+        "frames at rest planned from a stale frontier",
+        || {
+            check_rebuilt(&scrub(|s| {
+                s.missing_frontier_update(2).keeping_a_stale_frontier()
+            }))
+        },
     );
 }

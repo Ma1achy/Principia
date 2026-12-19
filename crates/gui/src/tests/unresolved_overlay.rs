@@ -99,6 +99,7 @@ fn overlay(resolves: HashMap<QuadAddress, Arc<QuadResolve>>) -> QuadOverlay {
         device: engine::quadtree::device::Device::Cpu,
         stops: Vec::new(),
         live: Default::default(),
+        frontier: Default::default(),
         resolves,
         tau: TAU,
     }

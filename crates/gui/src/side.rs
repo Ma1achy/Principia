@@ -29,6 +29,7 @@ use engine::quadtree::adaptive;
 use engine::quadtree::cache::{QuadCache, QuadKey, Source as KeySource};
 use engine::quadtree::device::Device;
 use engine::quadtree::draw;
+use engine::quadtree::frontier::{self, Frontier};
 use engine::quadtree::grid::{self, Grid};
 use engine::quadtree::motion::{self, Motion, MotionSettings};
 use engine::quadtree::planner::{self, JobId, QuadSource, Settings, StandIn};
@@ -362,10 +363,27 @@ pub struct QuadOverlay {
     pub stops: Vec<adaptive::Stop>,
     /// The live tree's resident, computed and merged quads ([`adaptive::live::Counts`]).
     pub live: adaptive::live::Counts,
+    /// The persistent frontier's size, margin and audit.
+    pub frontier: FrontierReadout,
     /// The resolve of each quad of the grid whose copies are all held ([`engine::quadtree::resolve`]).
     pub resolves: HashMap<QuadAddress, Arc<QuadResolve>>,
     /// The threshold the resolves are against.
     pub tau: f64,
+}
+
+/// The persistent frontier ([`engine::quadtree::frontier`]) as the quad lines read it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FrontierReadout {
+    /// The quads it holds: every quad the view asks the planner for.
+    pub entries: usize,
+    /// Of them, the quads the view does not see: the criterion's off-screen quads.
+    pub margin: usize,
+    /// The passes after which its order was checked against the planner's from-scratch rank.
+    pub audits: u64,
+    /// Of them, those where the two disagreed.
+    pub disagreements: u64,
+    /// The last check: `None` before any.
+    pub last: Option<bool>,
 }
 
 /// The footprint resolves of the quads drawn, kept while the anchor, `N`, the copies drawn and the landing stand.
@@ -707,6 +725,26 @@ impl Wanted {
     }
 }
 
+/// The planner's wanted quads of `addresses`, each with its `P_complexity`: the share of unresolved footprints over its
+/// leaf in the quad it was split from, 0 for a quad no leaf shows.
+fn planner_wanted(tree: &adaptive::Tree, addresses: &[QuadAddress]) -> Vec<planner::Wanted> {
+    let complexity: HashMap<QuadAddress, f64> =
+        tree.leaves.iter().map(|l| (l.from, l.complexity)).collect();
+    addresses
+        .iter()
+        .map(|&address| planner::Wanted {
+            address,
+            complexity: complexity.get(&address).copied().unwrap_or(0.0),
+        })
+        .collect()
+}
+
+/// Whether any of the quad at `address` is in `view`.
+fn sees(view: [f64; 4], address: QuadAddress) -> bool {
+    let r = address.rect();
+    r[0].max(view[0]) < r[2].min(view[2]) && r[1].max(view[1]) < r[3].min(view[3])
+}
+
 /// A scrub's re-integration: from the frame the playhead's landing moves under the same anchor until the frame the
 /// view's quads have all reached it. Its reading is the share of the view's cells drawn at the playhead's landing, by
 /// their own quad or an ancestor's: an ancestor counts, so the adaptive tree growing finer leaves, whose cells the
@@ -814,6 +852,23 @@ pub struct RealSide {
     flight: Vec<(JobId, QuadKey)>,
     /// The wanted quads in the last plan's priority order, and the quads it cancelled: what the overlay draws.
     rank: Vec<QuadAddress>,
+    /// The planner's queue, held across frames and updated when the tree is decided again, never because the camera
+    /// moved; checked against the planner's from-scratch rank after every update.
+    frontier: Frontier,
+    /// An update since the last check: the next plan checks.
+    frontier_due: bool,
+    frontier_readout: FrontierReadout,
+    /// The tests' missed update: the frontier skips the update whose count this is.
+    #[cfg(test)]
+    frontier_skip: Option<u64>,
+    #[cfg(test)]
+    frontier_updates: u64,
+    /// The tests' stale frontier: kept as it is when its check disagrees.
+    #[cfg(test)]
+    frontier_kept_stale: bool,
+    /// Frames at rest whose queue was not the from-scratch rank's.
+    #[cfg(test)]
+    frontier_stale_frames: u64,
     cancelled: Vec<QuadAddress>,
     /// The quad's texel resolution `N`, as the control last set it.
     quad_n: usize,
@@ -930,6 +985,17 @@ impl RealSide {
             cover: None,
             flight: Vec::new(),
             rank: Vec::new(),
+            frontier: Frontier::new(),
+            frontier_due: false,
+            frontier_readout: FrontierReadout::default(),
+            #[cfg(test)]
+            frontier_skip: None,
+            #[cfg(test)]
+            frontier_updates: 0,
+            #[cfg(test)]
+            frontier_kept_stale: false,
+            #[cfg(test)]
+            frontier_stale_frames: 0,
             cancelled: Vec::new(),
             quad_n: crate::real::QUAD_N,
             anchor: None,
@@ -1019,6 +1085,17 @@ impl RealSide {
             cover: None,
             flight: Vec::new(),
             rank: Vec::new(),
+            frontier: Frontier::new(),
+            frontier_due: false,
+            frontier_readout: FrontierReadout::default(),
+            #[cfg(test)]
+            frontier_skip: None,
+            #[cfg(test)]
+            frontier_updates: 0,
+            #[cfg(test)]
+            frontier_kept_stale: false,
+            #[cfg(test)]
+            frontier_stale_frames: 0,
             cancelled: Vec::new(),
             quad_n: crate::real::QUAD_N,
             anchor: None,
@@ -1575,6 +1652,26 @@ impl RealSide {
         self
     }
 
+    /// The side whose frontier misses its `k`th update (counted from 1): a control's.
+    #[cfg(test)]
+    pub(crate) fn missing_frontier_update(mut self, k: u64) -> Self {
+        self.frontier_skip = Some(k);
+        self
+    }
+
+    /// The side whose frontier is kept as it is when its check disagrees: a control's.
+    #[cfg(test)]
+    pub(crate) fn keeping_a_stale_frontier(mut self) -> Self {
+        self.frontier_kept_stale = true;
+        self
+    }
+
+    /// Frames at rest whose queue was not the from-scratch rank's.
+    #[cfg(test)]
+    pub(crate) fn frontier_stale_frames(&self) -> u64 {
+        self.frontier_stale_frames
+    }
+
     /// The side keyed on the sim key alone, drawing the horizon's quads wherever the playhead is: a control's.
     #[cfg(test)]
     pub(crate) fn ignoring_playhead(mut self) -> Self {
@@ -1651,6 +1748,9 @@ impl RealSide {
         // A quad that has left forgets whether it was computed here; a new anchor, resolution or landing is other
         // quads.
         if self.wanted.as_ref().is_none_or(|w| !same(w)) {
+            self.frontier = Frontier::new();
+            self.frontier_readout.entries = 0;
+            self.frontier_readout.margin = 0;
             self.failed.clear();
             self.refused_copies.clear();
             self.computed.clear();
@@ -1688,6 +1788,18 @@ impl RealSide {
         }
         self.dirty = true;
         let order = centre_first(keys.keys().copied().collect(), centre);
+        let wanted = planner_wanted(&tree, &order);
+        #[cfg(test)]
+        let skip = {
+            self.frontier_updates += 1;
+            self.frontier_skip == Some(self.frontier_updates)
+        };
+        #[cfg(not(test))]
+        let skip = false;
+        if !skip {
+            self.frontier.follow(&wanted);
+        }
+        self.frontier_due = true;
         self.wanted = Some(Wanted {
             anchor: self.anchors,
             grid,
@@ -1792,20 +1904,7 @@ impl RealSide {
                 )
                 .collect(),
         };
-        // `P_complexity` is the leaf's: the share of unresolved footprints over it in the quad it was split from.
-        let complexity: HashMap<QuadAddress, f64> = w
-            .tree
-            .leaves
-            .iter()
-            .map(|l| (l.from, l.complexity))
-            .collect();
-        let wanted: Vec<planner::Wanted> = asked
-            .iter()
-            .map(|&address| planner::Wanted {
-                address,
-                complexity: complexity.get(&address).copied().unwrap_or(0.0),
-            })
-            .collect();
+        let wanted = planner_wanted(&w.tree, &asked);
         // A quad whose job failed is not asked for again, any copy of it: every key of a plan shares the anchor and `N`.
         let failed: Vec<QuadAddress> = w
             .keys
@@ -1825,7 +1924,47 @@ impl RealSide {
             landing: w.landing,
             ..self.settings.clone()
         };
-        let plan = planner::plan(
+        // At rest the queue is the persistent frontier's, checked against the from-scratch rank after every update. Where
+        // they disagree the frontier is rebuilt from the planner's inputs: don't only plan this frame from the rank, since
+        // the frames after it read the frontier again and an unchanged tree brings no update to heal it.
+        // The plan is unclear here; chose to rank a gesture's cover from scratch, since it is a new set every frame.
+        let ranked = if self.cover.is_none() {
+            let mut ranked = self.frontier.order(&camera, &settings);
+            if std::mem::take(&mut self.frontier_due) {
+                let truth = planner::rank(&camera, &settings, &wanted);
+                let agrees = frontier::same_order(&ranked, &truth);
+                let r = &mut self.frontier_readout;
+                r.audits += 1;
+                r.disagreements += u64::from(!agrees);
+                r.last = Some(agrees);
+                if !agrees {
+                    #[cfg(test)]
+                    let rebuild = !self.frontier_kept_stale;
+                    #[cfg(not(test))]
+                    let rebuild = true;
+                    if rebuild {
+                        self.frontier = Frontier::new();
+                        self.frontier.follow(&wanted);
+                    }
+                    ranked = truth;
+                }
+            }
+            #[cfg(test)]
+            if !frontier::same_order(&ranked, &planner::rank(&camera, &settings, &wanted)) {
+                self.frontier_stale_frames += 1;
+            }
+            ranked
+        } else {
+            planner::rank(&camera, &settings, &wanted)
+        };
+        if self.cover.is_none() {
+            self.frontier_readout.entries = ranked.len();
+            self.frontier_readout.margin = ranked
+                .iter()
+                .filter(|r| !sees(rect, r.wanted.address))
+                .count();
+        }
+        let plan = planner::plan_ranked(
             &settings,
             anchor,
             w.n,
@@ -1839,6 +1978,7 @@ impl RealSide {
                         || self.refused_copies.contains(&(key.address, key.copy))
                 },
             },
+            &ranked,
         );
         let cancelled: Vec<QuadAddress> = plan
             .cancel
@@ -2498,6 +2638,7 @@ impl EngineSide for RealSide {
             device: self.real_source_device(),
             stops: w.map_or_else(Vec::new, |w| w.tree.breakdown(w.deepest)),
             live: self.live.counts(),
+            frontier: self.frontier_readout,
             resolves: self.resolves.quads.clone(),
             tau: self
                 .resolves

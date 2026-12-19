@@ -4765,3 +4765,390 @@ validation::negative_control!(
         ..QuadKey::from(anchor, quad, Source::cpu())
     })
 );
+
+// --- The persistent frontier ---------------------------------------------------------------------------------------
+//
+// Criteria fixed before the runs:
+//
+// - Cross-check (`frontier_cross_check`): on a scripted path of eight steps, each moving the camera (pans, a zoom, the
+//   pointer in and out) and changing the wanted quads (some leave, some enter, some change complexity, some cross a
+//   band), the frontier brought up to date by `follow` orders the quads exactly as the planner's from-scratch rank does
+//   on the same step's wanted quads, at every step; a step that only moves the camera touches no entry. Control: one
+//   step's update missed.
+// - Reprioritise (`frontier_reprioritise`): of three queued quads, raising the last one's complexity past the others'
+//   pops it first, and the frontier still agrees with the rebuild. Control: a reprioritise that re-bands but keeps the
+//   old stored term.
+// - Ties across bands: two cells mirrored about the view's centre with `w_c = 0`, complexities 0.25 and 0.5 (two
+//   bands), tie exactly on priority and on the distance from the centre (asserted, so the fixture cannot go vacuous),
+//   and the frontier orders them as the rebuild does, lower row first. Control: the order without the address
+//   tie-break, which leaves them in band order.
+// - The bounded walk: on a frontier of 64 quads over four bands, in and out of view, the walk's top `k` is the whole
+//   order's first `k` for every `k`, and for some `k` it scores fewer than all (the early stop engages). Control: a
+//   band bound without the camera's terms, as a product with a factor in `[0, 1]` would have it.
+
+use super::frontier::{band_of, Frontier};
+use super::planner::{rank, Ranked};
+
+fn wanted_of(cells: &[(QuadAddress, f64)]) -> Vec<Wanted> {
+    cells
+        .iter()
+        .map(|&(address, complexity)| Wanted {
+            address,
+            complexity,
+        })
+        .collect()
+}
+
+fn addresses(order: &[Ranked]) -> Vec<QuadAddress> {
+    order.iter().map(|r| r.wanted.address).collect()
+}
+
+/// The scripted path: each step's camera and wanted quads.
+fn frontier_path() -> Vec<(Camera, Vec<Wanted>)> {
+    let cam = |view: [f64; 4], pointer: Option<[f64; 2]>| Camera {
+        view,
+        pointer,
+        rested: true,
+    };
+    let base: Vec<(QuadAddress, f64)> = Grid::covering([0.0, 0.0, 1.0, 1.0], 2, 99)
+        .cells()
+        .into_iter()
+        .enumerate()
+        .map(|(k, a)| (a, [0.0, 0.03, 0.2, 0.7][k % 4]))
+        .collect();
+    let mut steps = Vec::new();
+    let mut cells = base.clone();
+    steps.push((cam([0.0, 0.0, 1.0, 1.0], None), wanted_of(&cells)));
+    // A pan alone: the same quads.
+    steps.push((cam([0.1, 0.0, 1.1, 1.0], None), wanted_of(&cells)));
+    // Two quads leave, three children enter.
+    cells.retain(|(a, _)| *a != lvl(2, 0, 0) && *a != lvl(2, 3, 3));
+    cells.extend([
+        (lvl(3, 0, 0), 0.5),
+        (lvl(3, 1, 0), 0.125),
+        (lvl(3, 6, 7), 1.0),
+    ]);
+    steps.push((
+        cam([0.1, 0.0, 1.1, 1.0], Some([0.3, 0.6])),
+        wanted_of(&cells),
+    ));
+    // Complexities change: one within its band, one across bands, one to zero.
+    for (a, c) in cells.iter_mut() {
+        if *a == lvl(2, 1, 0) {
+            *c = 0.02;
+        } else if *a == lvl(2, 2, 0) {
+            *c = 0.9;
+        } else if *a == lvl(2, 3, 0) {
+            *c = 0.0;
+        }
+    }
+    assert_eq!(
+        band_of(0.03),
+        band_of(0.02),
+        "the change within a band crosses one"
+    );
+    assert_ne!(band_of(0.2), band_of(0.9));
+    steps.push((
+        cam([0.1, 0.0, 1.1, 1.0], Some([0.3, 0.6])),
+        wanted_of(&cells),
+    ));
+    // A zoom alone.
+    steps.push((cam([0.3, 0.2, 0.8, 0.7], None), wanted_of(&cells)));
+    // Off-screen quads enter (the margin), one changes.
+    cells.extend([(lvl(2, 4, 1), 0.6), (lvl(2, -1, 2), 0.01)]);
+    for (a, c) in cells.iter_mut() {
+        if *a == lvl(3, 0, 0) {
+            *c = 0.0625;
+        }
+    }
+    steps.push((
+        cam([0.3, 0.2, 0.8, 0.7], Some([0.7, 0.3])),
+        wanted_of(&cells),
+    ));
+    // Every quad of a row leaves.
+    cells.retain(|(a, _)| a.j != 1);
+    steps.push((cam([0.2, 0.2, 0.7, 0.7], None), wanted_of(&cells)));
+    // Back to the start.
+    steps.push((cam([0.0, 0.0, 1.0, 1.0], None), wanted_of(&base)));
+    steps
+}
+
+/// The frontier followed along the path, `missed` the step whose update is skipped.
+fn check_cross_check(missed: Option<usize>) {
+    let settings = Settings::default();
+    let mut fr = Frontier::new();
+    let mut last: Option<Vec<Wanted>> = None;
+    for (step, (camera, wanted)) in frontier_path().into_iter().enumerate() {
+        if missed != Some(step) {
+            let changes = fr.follow(&wanted);
+            if last.as_ref() == Some(&wanted) {
+                assert!(
+                    changes.none(),
+                    "a camera move touched the frontier at step {step}: {changes:?}"
+                );
+            }
+        }
+        let truth = rank(&camera, &settings, &wanted);
+        assert_eq!(
+            addresses(&fr.order(&camera, &settings)),
+            addresses(&truth),
+            "the frontier disagrees with its rebuild at step {step}"
+        );
+        assert!(
+            fr.agrees(&camera, &settings, &wanted),
+            "the frontier disagrees with its rebuild at step {step}"
+        );
+        last = Some(wanted);
+    }
+}
+
+#[test]
+fn frontier_cross_check() {
+    check_cross_check(None);
+}
+
+validation::negative_control!(
+    frontier_cross_check,
+    "one step's update missed",
+    expected = "the frontier disagrees with its rebuild",
+    check_cross_check(Some(3))
+);
+
+/// Three queued quads; the last's complexity raised past the others' with `set`.
+fn check_reprioritise(set: &dyn Fn(&mut Frontier, Wanted)) {
+    let settings = Settings::default();
+    let camera = unit_camera(None);
+    let cells = [
+        (lvl(1, 0, 0), 0.3),
+        (lvl(1, 1, 0), 0.2),
+        (lvl(1, 1, 1), 0.05),
+    ];
+    let mut fr = Frontier::new();
+    for w in wanted_of(&cells) {
+        fr.insert(w);
+    }
+    assert_eq!(
+        addresses(&fr.order(&camera, &settings)),
+        [lvl(1, 0, 0), lvl(1, 1, 0), lvl(1, 1, 1)]
+    );
+    let raised = Wanted {
+        address: lvl(1, 1, 1),
+        complexity: 0.9,
+    };
+    set(&mut fr, raised);
+    let mut now = wanted_of(&cells);
+    now[2] = raised;
+    assert_eq!(
+        addresses(&fr.order(&camera, &settings))[0],
+        lvl(1, 1, 1),
+        "the reprioritised quad does not pop first"
+    );
+    assert!(fr.agrees(&camera, &settings, &now));
+    assert_eq!(fr.len(), 3);
+}
+
+#[test]
+fn frontier_reprioritise() {
+    check_reprioritise(&|fr, w| {
+        assert!(fr.reprioritise(w), "a move across bands is not a re-band");
+    });
+}
+
+validation::negative_control!(
+    frontier_reprioritise,
+    "a re-band that keeps the old stored term",
+    expected = "the reprioritised quad does not pop first",
+    check_reprioritise(&|fr, w| {
+        let old = fr.complexity(w.address).expect("held");
+        fr.remove(w.address);
+        fr.insert(Wanted {
+            complexity: old,
+            ..w
+        });
+    })
+);
+
+/// Two cells mirrored about the view's centre, in two bands, ordered by `cmp`.
+fn check_tie_across_bands(cmp: &dyn Fn(&Ranked, &Ranked) -> std::cmp::Ordering) {
+    let settings = Settings {
+        w_complexity: 0.0,
+        ..Settings::default()
+    };
+    let camera = unit_camera(None);
+    let cells = wanted_of(&[(lvl(1, 0, 0), 0.25), (lvl(1, 1, 1), 0.5)]);
+    assert_ne!(band_of(0.25), band_of(0.5), "the fixture is one band");
+    let truth = rank(&camera, &settings, &cells);
+    assert_eq!(
+        truth[0].priority.to_bits(),
+        truth[1].priority.to_bits(),
+        "the fixture is not an exact tie"
+    );
+    assert_eq!(truth[0].d2_centre.to_bits(), truth[1].d2_centre.to_bits());
+    let mut fr = Frontier::new();
+    for w in cells.iter().rev() {
+        fr.insert(*w);
+    }
+    assert_eq!(
+        addresses(&fr.order_by(&camera, &settings, cmp)),
+        addresses(&truth),
+        "the frontier breaks an exact tie unlike its rebuild"
+    );
+    assert_eq!(addresses(&truth), [lvl(1, 0, 0), lvl(1, 1, 1)]);
+}
+
+#[test]
+fn the_frontier_breaks_an_exact_tie_across_bands_as_its_rebuild() {
+    check_tie_across_bands(&super::planner::by_rank);
+}
+
+validation::negative_control!(
+    the_frontier_breaks_an_exact_tie_across_bands_as_its_rebuild,
+    "the order without the address tie-break",
+    expected = "the frontier breaks an exact tie unlike its rebuild",
+    check_tie_across_bands(&|a, b| b
+        .priority
+        .total_cmp(&a.priority)
+        .then(a.d2_centre.total_cmp(&b.d2_centre)))
+);
+
+/// Two quads at different levels on the same cell index, tied on priority and on distance from the view's centre:
+/// the frontier ordered by `cmp` against its rebuild.
+fn check_tie_across_levels(cmp: &dyn Fn(&Ranked, &Ranked) -> std::cmp::Ordering) {
+    let settings = Settings {
+        w_complexity: 0.0,
+        ..Settings::default()
+    };
+    // The view's centre, (3/16, 3/16), is as far from (1/4, 1/4) as from (1/8, 1/8).
+    let camera = Camera {
+        view: [0.0, 0.0, 0.375, 0.375],
+        pointer: None,
+        rested: true,
+    };
+    let cells = wanted_of(&[(lvl(2, 0, 0), 0.5), (lvl(1, 0, 0), 0.5)]);
+    let truth = rank(&camera, &settings, &cells);
+    assert_eq!(truth[0].priority.to_bits(), truth[1].priority.to_bits());
+    assert_eq!(truth[0].d2_centre.to_bits(), truth[1].d2_centre.to_bits());
+    let mut fr = Frontier::new();
+    for w in &cells {
+        fr.insert(*w);
+    }
+    assert_eq!(
+        addresses(&fr.order_by(&camera, &settings, cmp)),
+        addresses(&truth),
+        "the frontier breaks a tie across levels unlike its rebuild"
+    );
+    assert_eq!(addresses(&truth), [lvl(1, 0, 0), lvl(2, 0, 0)]);
+}
+
+#[test]
+fn the_frontier_breaks_a_tie_across_levels_as_its_rebuild() {
+    check_tie_across_levels(&super::planner::by_rank);
+}
+
+validation::negative_control!(
+    the_frontier_breaks_a_tie_across_levels_as_its_rebuild,
+    "the order without the level tie-break",
+    expected = "the frontier breaks a tie across levels unlike its rebuild",
+    check_tie_across_levels(&|a, b| b
+        .priority
+        .total_cmp(&a.priority)
+        .then(a.d2_centre.total_cmp(&b.d2_centre))
+        .then(a.wanted.address.j.cmp(&b.wanted.address.j))
+        .then(a.wanted.address.i.cmp(&b.wanted.address.i)))
+);
+
+/// The bounded walk with band bound `bound` against the whole order, for every `k`.
+fn check_bounded_walk(bound: &dyn Fn(&Settings, f64) -> Option<f64>) {
+    let settings = Settings::default();
+    let camera = Camera {
+        view: [0.0, 0.0, 0.5, 0.5],
+        pointer: Some([0.1, 0.4]),
+        rested: true,
+    };
+    // Level-3 cells over the root: a quarter in view; complexities over four bands.
+    let cells: Vec<(QuadAddress, f64)> = Grid::covering([0.0, 0.0, 1.0, 1.0], 3, 99)
+        .cells()
+        .into_iter()
+        .enumerate()
+        .map(|(k, a)| (a, [1.0, 0.4, 0.1, 0.0][(k * 7) % 4]))
+        .collect();
+    let mut fr = Frontier::new();
+    fr.follow(&wanted_of(&cells));
+    assert_eq!(fr.len(), 64);
+    assert!(
+        fr.histogram().len() >= 4,
+        "the fixture spans fewer than four bands"
+    );
+    let whole = fr.order(&camera, &settings);
+    let mut engaged = false;
+    for k in 1..=whole.len() {
+        let (top, scanned) = fr.top_k_walk(k, &camera, &settings, &|c| bound(&settings, c));
+        assert_eq!(
+            addresses(&top),
+            addresses(&whole[..k]),
+            "the bounded walk's top {k} is not the order's"
+        );
+        engaged |= scanned < whole.len();
+    }
+    assert!(
+        engaged,
+        "the walk never stopped early: the early stop is not exercised"
+    );
+}
+
+#[test]
+fn the_bounded_walk_is_the_orders_top() {
+    check_bounded_walk(&super::planner::priority_bound);
+}
+
+validation::negative_control!(
+    the_bounded_walk_is_the_orders_top,
+    "a band bound without the camera's terms",
+    expected = "the bounded walk's top",
+    check_bounded_walk(&|s, c| Some(s.w_zoom + s.w_complexity * c))
+);
+
+/// 256 quads in one band followed again unchanged by `fr`: the entries its lookups examined.
+fn check_same_band_follow(fr: Frontier) {
+    let cells: Vec<(QuadAddress, f64)> = Grid::covering([0.0, 0.0, 1.0, 1.0], 4, 256)
+        .cells()
+        .into_iter()
+        .enumerate()
+        .map(|(k, a)| (a, 0.5 + k as f64 / 1024.0))
+        .collect();
+    let n = cells.len();
+    assert_eq!(n, 256);
+    let mut fr = fr;
+    fr.follow(&wanted_of(&cells));
+    assert_eq!(fr.histogram(), [(0, n)], "the fixture is not one band");
+    fr.take_probes();
+    let changes = fr.follow(&wanted_of(&cells));
+    assert!(
+        changes.none(),
+        "an unchanged list touched the frontier: {changes:?}"
+    );
+    let probes = fr.take_probes();
+    assert!(
+        probes <= n as u64,
+        "an unchanged update examined {probes} entries for {n} quads"
+    );
+    // Removals and a change after it, so the slots a removal moves are kept right.
+    let settings = Settings::default();
+    let camera = unit_camera(None);
+    let mut now: Vec<(QuadAddress, f64)> = cells.iter().copied().step_by(3).collect();
+    now[5].1 = 0.1;
+    fr.follow(&wanted_of(&now));
+    assert!(fr.agrees(&camera, &settings, &wanted_of(&now)));
+}
+
+#[test]
+fn an_unchanged_update_examines_each_entry_once() {
+    check_same_band_follow(Frontier::new());
+}
+
+validation::negative_control!(
+    an_unchanged_update_examines_each_entry_once,
+    "lookups that search the band",
+    expected = "an unchanged update examined",
+    check_same_band_follow(Frontier::new().scanning())
+);
