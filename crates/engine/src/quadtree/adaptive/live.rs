@@ -179,7 +179,7 @@ impl Index {
             };
             if let Some(&d) = self.nodes.get(&up) {
                 // A split node with no leaf over `at` (a quadrant off screen, decided by nothing) holds nothing there.
-                return if d == Decision::Split {
+                return if d.splits() {
                     Status::Departed
                 } else {
                     Self::under(d)
@@ -352,14 +352,16 @@ impl Live {
                 Some(Decision::Split | Decision::Keep | Decision::Seam) | None => false,
                 Some(Decision::Pending) => hidden,
                 Some(Decision::Floor) => true,
+                // A parent split only for the balance (`BalanceForced`) keeps it here too: the memory still floors the
+                // quadrants the criterion would split. Dropped, the parent splits, is remembered and forced again, and
+                // never rests.
                 Some(_) => past_floor,
             },
             Status::Hidden => hidden,
             Status::Released { .. } | Status::Departed => false,
         });
         self.merged_back.retain(|&a| {
-            index.nodes.get(&a).is_some_and(|d| *d != Decision::Split)
-                || index.quadrants.contains_key(&a)
+            index.nodes.get(&a).is_some_and(|d| !d.splits()) || index.quadrants.contains_key(&a)
         });
         if !self.rules.memory {
             self.memory.clear();
@@ -416,7 +418,7 @@ fn stalled<'a>(
     let split: HashSet<QuadAddress> = tree
         .nodes
         .iter()
-        .filter(|n| n.decision == Decision::Split)
+        .filter(|n| n.decision.splits())
         .map(|n| n.address)
         .collect();
     // Don't remember a parent the trust rule refused a Floor: it split to acquire the third scale, not for no gain,

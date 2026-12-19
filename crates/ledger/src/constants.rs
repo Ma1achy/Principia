@@ -767,6 +767,21 @@ pub const REFINE_ERROR_RATIO_TRUST: ConstantBuilder = ConstantBuilder {
     provisional: None,
 };
 
+/// The integration floor's share: a block stops at the integration floor where at least this share of its unresolved
+/// footprints have a copy the integrator did not resolve, and at least this share a drift-suspect copy, in the block and
+/// in its box one level up (scheduler contract Part 4). Uncalibrated: a majority on each count.
+pub const REFINE_FLOOR_SHARE: ConstantBuilder = ConstantBuilder {
+    name: "refine_floor_share",
+    value: Some(Value::Exact(0.5)),
+    class: Some(Admissibility::AchievableMaximum),
+    citation: Some(Citation::Corpus {
+        file: "docs/contracts/principia_scheduler_contract.md",
+        section: "Part 4 — Terminal vs refinable, tied to the two floors",
+    }),
+    relative_basis: None,
+    provisional: None,
+};
+
 /// A settled number of the chart (dd_decoder §3), admissible as expressed in canonical units (`G = M = I = 1`;
 /// philosophy §4.2), with its citation. The link registry reads it by name (dd_generation_root §3.9).
 const fn chart(name: &'static str, value: f64, citation: Citation) -> ConstantBuilder {
@@ -2702,6 +2717,7 @@ pub const REGISTER: &[ConstantBuilder] = &[
     REFINE_STRUCTURE_MIN,
     REFINE_MERGE_BAND,
     REFINE_ERROR_RATIO_TRUST,
+    REFINE_FLOOR_SHARE,
     MU_MAX,
     Q_MAX,
     ALPHA_MIN,

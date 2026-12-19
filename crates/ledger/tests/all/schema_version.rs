@@ -761,16 +761,17 @@ const BLEND: [&str; 8] = [
     "align_iterations",
 ];
 
-/// The refinement's split threshold `tau`, its stop's `alpha_lo` and neighbour agreement, the merge memory's band and
-/// the trust flag's threshold, which decide where the tree splits, stops and merges and no stored bit's meaning, so they
-/// are not hashed.
-const REFINE: [&str; 6] = [
+/// The refinement's split threshold `tau`, its stop's `alpha_lo` and neighbour agreement, the merge memory's band, the
+/// trust flag's threshold and the integration floor's share, which decide where the tree splits, stops and merges and no
+/// stored bit's meaning, so they are not hashed.
+const REFINE: [&str; 7] = [
     "refine_tau",
     "refine_alpha_lo",
     "refine_structure_agree",
     "refine_structure_min",
     "refine_merge_band",
     "refine_error_ratio_trust",
+    "refine_floor_share",
 ];
 
 /// The collinear-perpendicular Jacobi plane's preset: its home `L`, the window the preset opens on, and the two

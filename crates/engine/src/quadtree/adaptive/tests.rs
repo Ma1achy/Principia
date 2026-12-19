@@ -20,6 +20,7 @@ fn copy(n: [f32; 3], class: u32) -> CopyIn {
         energy: [-1.0, -1.0],
         saturated: false,
         suspect: false,
+        steps: Default::default(),
     }
 }
 
@@ -68,6 +69,8 @@ fn policy(floor: Floor) -> Policy {
         budget_level: None,
         alpha_lo: Policy::alpha_lo(),
         third_scale: true,
+        integration_floor: true,
+        balance: false,
     }
 }
 
@@ -801,6 +804,7 @@ fn check_discovered(area: fn(usize, f64, f64, i32) -> Option<f64>) {
             seen: true,
             gain: Some(gain),
             third: None,
+            persists: false,
         },
     );
     assert_ne!(
@@ -872,6 +876,7 @@ fn check_spread_pays(fine_tilt: f64) {
             seen: true,
             gain: Some(gain),
             third: None,
+            persists: false,
         },
     );
     assert_ne!(
@@ -914,6 +919,7 @@ fn check_island(coarse: &QuadResolve) {
             seen: true,
             gain: Some(gain),
             third: None,
+            persists: false,
         },
     );
     assert_ne!(
@@ -1294,7 +1300,7 @@ mod live_tree {
     use std::collections::{HashMap, HashSet};
 
     use super::*;
-    use crate::quadtree::adaptive::live::{Live, Rules};
+    use crate::quadtree::adaptive::live::{Live, Pass, Rules};
 
     /// The moving pulse (`fixtures/moving_pulse.toml`): a step at `x0` with an unresolved band around it whose
     /// half-width is `w_max·sin(π t_j / t_max)` at boundary `j` of `n_b`, on the window `[−1, 1]` the root square maps
@@ -1362,6 +1368,8 @@ mod live_tree {
             budget_level: None,
             alpha_lo: Policy::alpha_lo(),
             third_scale: true,
+            integration_floor: true,
+            balance: false,
         }
     }
 
@@ -1519,6 +1527,8 @@ mod live_tree {
             budget_level: None,
             alpha_lo: Policy::alpha_lo(),
             third_scale: true,
+            integration_floor: true,
+            balance: false,
         }
     }
 
@@ -1790,6 +1800,86 @@ mod live_tree {
         );
     }
 
+    /// Pass criterion, written before the run: two roots side by side, the left noise (its children floor, so it is
+    /// merged back for no gain), the right refining to level 2 along their shared edge (the camera's level is -1). The balance splits the merged
+    /// left root again, its node `BalanceForced`; its memory stands through that, so the live tree stands still from the
+    /// 13th pass to the 16th with no gap of more than a level between leaves.
+    fn check_balance_rests(rules: Rules, grain: usize) {
+        // A line along each quad's left edge: halving the cell halves the box's line, a gain of 1, so it splits on.
+        let deep = resolve_of(N, 4, &|x, _| {
+            let mut c = vec![copy([0.0, 0.0, 1.0], 0); 4];
+            if x == 0 {
+                c[3] = copy([0.0, 0.0, 1.0], 1);
+            }
+            c
+        });
+        let (noise, calm) = (noise_quad(false), calm(N));
+        let look = |a: QuadAddress| {
+            let r = a.rect();
+            if a.level < 0 {
+                Held::Not
+            } else if r[2] <= 1.0 {
+                Held::Resolved(&noise)
+            } else if r[0] <= 1.0 {
+                Held::Resolved(&deep)
+            } else {
+                Held::Resolved(&calm)
+            }
+        };
+        let roots = [
+            QuadAddress::root(),
+            QuadAddress {
+                level: 0,
+                i: 1,
+                j: 0,
+            },
+        ];
+        let camera = Camera {
+            view: [0.0, 0.0, 2.0, 1.0],
+            root_px: 8.0,
+        };
+        let policy = Policy {
+            max_rel_depth: 3,
+            balance: true,
+            grain,
+            ..noise_policy()
+        };
+        let mut live = Live::with_rules(rules);
+        // Every pass to the 16th, not the first still one: a memory dropped in a still pass splits the parent at the next.
+        let passes: Vec<Pass> = (0..16)
+            .map(|_| live.pass(&roots, N, &look, &camera, &policy))
+            .collect();
+        assert!(
+            passes[12..].iter().all(Pass::still),
+            "the live tree never rested beside a balanced region"
+        );
+        let t = &passes[15].tree;
+        assert_eq!(level_gaps(t), 0, "{:?}", levels(t));
+        assert!(t
+            .nodes
+            .iter()
+            .any(|n| n.address == QuadAddress::root() && n.decision == Decision::BalanceForced));
+    }
+
+    #[test]
+    fn a_merge_the_balance_splits_again_comes_to_rest() {
+        check_balance_rests(Rules::default(), N);
+        check_balance_rests(Rules::default(), N / 2);
+    }
+
+    validation::negative_control!(
+        a_merge_the_balance_splits_again_comes_to_rest,
+        "the memory dropped when its parent is not Floor",
+        expected = "the live tree never rested beside a balanced region",
+        check_balance_rests(
+            Rules {
+                memory_past_floor: false,
+                ..Rules::default()
+            },
+            N
+        )
+    );
+
     #[test]
     fn an_untrusted_sea_comes_to_rest() {
         check_untrusted_sea_rests(Rules::default());
@@ -1994,6 +2084,7 @@ fn below_floor(counts: &Counts, gain: Gain, third: Option<Gain>) -> Decision {
             seen: true,
             gain: Some(gain),
             third,
+            persists: false,
         },
     )
 }
@@ -2384,4 +2475,379 @@ validation::negative_control!(
     "the trust rule off: nothing refused, so level 1 floors",
     expected = "a merge memory overruled a trust refusal",
     check_memory_honours_trust(false)
+);
+
+// ---- The integration floor. ----------------------------------------------------------------------------------------
+
+/// `r`'s copies, each with its separation at the regularised floor (`limited`) and drift-suspect (`suspect`) as asked.
+fn marked(r: &QuadResolve, limited: bool, suspect: bool) -> QuadResolve {
+    let n = r.n;
+    resolve_of(n, 4, &|x, y| {
+        let p = r.at(x, y).unwrap();
+        (0..4)
+            .map(|c| CopyIn {
+                energy: [[-1.0, -1.1, -1.0, -1.0][c], [-1.0, -3.0, -1.0, -1.0][c]],
+                suspect,
+                steps: crate::quadtree::resolve::Steps {
+                    floor_hits: u32::from(limited),
+                    taken: 100,
+                    ..Default::default()
+                },
+                ..copy(p.nominal, if c == 3 { p.class + 1 } else { p.class })
+            })
+            .collect()
+    })
+}
+
+/// The tree of `r` held at every level from the root, at the floor (8 px root, N = 8), `MAX_REL_DEPTH` 4.
+fn tree_of(r: &QuadResolve, p: &Policy) -> Tree {
+    let held = |a: QuadAddress| {
+        if a.level >= 0 {
+            Held::Resolved(r)
+        } else {
+            Held::Not
+        }
+    };
+    let p = Policy {
+        max_rel_depth: 4,
+        ..*p
+    };
+    tree(&[QuadAddress::root()], N, &held, &on_root(8.0), &p)
+}
+
+fn levels(t: &Tree) -> Vec<(i32, Decision)> {
+    t.leaves
+        .iter()
+        .map(|l| (l.cell.level, l.decision))
+        .collect()
+}
+
+/// Pass criterion, written before the run: an untrusted sea every copy of which hit the separation floor and drifts
+/// suspect stops at level 1 as the integration floor, whose parent box agrees: read before the trust rule, which would
+/// refuse level 1's Floor and stop it at level 2 (`an_untrusted_block_floors_only_on_a_third_scale`).
+fn check_integration_floor(on: bool) {
+    let r = marked(&sea(N), true, true);
+    assert_eq!(r.counts.limited, r.counts.unresolved);
+    let t = tree_of(
+        &r,
+        &Policy {
+            integration_floor: on,
+            ..policy(Floor::Trigger)
+        },
+    );
+    assert!(
+        t.leaves
+            .iter()
+            .all(|l| l.decision == Decision::IntegrationFloor && l.cell.level == 1),
+        "an integration-limited sea did not stop at level 1 as the integration floor: {:?}",
+        levels(&t)
+    );
+}
+
+#[test]
+fn an_integration_limited_block_stops_at_the_integration_floor() {
+    check_integration_floor(true);
+}
+
+validation::negative_control!(
+    an_integration_limited_block_stops_at_the_integration_floor,
+    "the integration floor off",
+    expected = "an integration-limited sea did not stop at level 1 as the integration floor",
+    check_integration_floor(false)
+);
+
+/// Pass criterion, written before the run: a sea whose copies hit the separation floor but none of which drifts
+/// suspect, or the reverse, is never at the integration floor: each share alone does not floor.
+fn check_neither_alone(limited: bool, suspect: bool) {
+    let t = tree_of(&marked(&sea(N), limited, suspect), &policy(Floor::Trigger));
+    assert!(
+        !t.leaves
+            .iter()
+            .any(|l| l.decision == Decision::IntegrationFloor),
+        "a sea with one of the two signals stopped at the integration floor: {:?}",
+        levels(&t)
+    );
+}
+
+#[test]
+fn one_signal_alone_is_not_the_integration_floor() {
+    check_neither_alone(true, false);
+    check_neither_alone(false, true);
+}
+
+validation::negative_control!(
+    one_signal_alone_is_not_the_integration_floor,
+    "both signals",
+    expected = "a sea with one of the two signals stopped at the integration floor",
+    check_neither_alone(true, true)
+);
+
+/// The decision of an integration-limited block at level 2, below the floor, its gain a sea's, `persists` as given.
+fn limited_block(counts: &Counts, persists: bool, camera: &Camera) -> Decision {
+    decide_in(
+        counts,
+        2,
+        N,
+        camera,
+        &policy(Floor::Trigger),
+        &Read {
+            seen: true,
+            gain: Some(SEA_GAIN),
+            third: Some(SEA_GAIN),
+            persists,
+        },
+    )
+}
+
+fn limited_counts(c: &mut Counts) {
+    c.limited = c.unresolved;
+    c.suspect = c.unresolved;
+}
+
+/// Pass criterion, written before the run: an integration-limited block whose box in its parent is not limited is not at
+/// the integration floor (it floors on its sea's gain instead): the floor waits for the signal to persist a level.
+fn check_persistence(persists: bool) {
+    let d = limited_block(&unresolved_block(limited_counts), persists, &on_root(8.0));
+    assert_ne!(
+        d,
+        Decision::IntegrationFloor,
+        "a block whose parent box is not limited stopped at the integration floor"
+    );
+}
+
+#[test]
+fn the_integration_floor_waits_a_level() {
+    check_persistence(false);
+}
+
+validation::negative_control!(
+    the_integration_floor_waits_a_level,
+    "the parent's box agreeing",
+    expected = "a block whose parent box is not limited stopped at the integration floor",
+    check_persistence(true)
+);
+
+/// Pass criterion, written before the run: a limited block every unresolved footprint of which ran out of steps is
+/// Undetermined, never the integration floor: its remedy is a finer step.
+fn check_exhausted_not_floor(exhausted: bool) {
+    let c = unresolved_block(if exhausted {
+        |c| {
+            limited_counts(c);
+            c.exhausted = c.unresolved;
+        }
+    } else {
+        limited_counts
+    });
+    let d = limited_block(&c, true, &on_root(8.0));
+    assert_eq!(
+        d,
+        Decision::Undetermined,
+        "a block out of steps was not undetermined"
+    );
+}
+
+#[test]
+fn an_exhausted_block_is_undetermined_not_at_the_integration_floor() {
+    check_exhausted_not_floor(true);
+}
+
+validation::negative_control!(
+    an_exhausted_block_is_undetermined_not_at_the_integration_floor,
+    "no copy out of steps",
+    expected = "a block out of steps was not undetermined",
+    check_exhausted_not_floor(false)
+);
+
+/// Pass criterion, written before the run: in view above the screen floor under the trigger the camera splits an
+/// integration-limited block; under the veto the floor stops it there.
+fn check_camera_first(floor: Floor) {
+    let c = unresolved_block(limited_counts);
+    let d = decide_in(
+        &c,
+        2,
+        N,
+        &on_root(4096.0),
+        &policy(floor),
+        &Read {
+            seen: true,
+            gain: Some(SEA_GAIN),
+            third: Some(SEA_GAIN),
+            persists: true,
+        },
+    );
+    assert_eq!(
+        d,
+        Decision::Split,
+        "the camera did not split a block above the floor"
+    );
+}
+
+#[test]
+fn above_the_screen_floor_the_camera_splits_first() {
+    check_camera_first(Floor::Trigger);
+}
+
+validation::negative_control!(
+    above_the_screen_floor_the_camera_splits_first,
+    "the veto",
+    expected = "the camera did not split a block above the floor",
+    check_camera_first(Floor::Veto)
+);
+
+// ---- The 2:1 balance. ----------------------------------------------------------------------------------------------
+
+/// The point the balance field refines toward: just below and left of the root's centre.
+const DEEP: [f64; 2] = [0.5 - 1e-9, 0.5 - 1e-9];
+
+/// The balance field: one unresolved footprint over [`DEEP`] in each quad holding it (`root` at the root, where it is
+/// the footprint below and left of the centre, `deep` below it, where it is the top right one), `away` everywhere else.
+fn balance_field<'a>(
+    root: &'a QuadResolve,
+    deep: &'a QuadResolve,
+    away: &'a QuadResolve,
+) -> impl Fn(QuadAddress) -> Held<'a> {
+    move |a: QuadAddress| {
+        let r = a.rect();
+        if a.level < 0 {
+            Held::Not
+        } else if a.level == 0 {
+            Held::Resolved(root)
+        } else if r[0] <= DEEP[0] && DEEP[0] < r[2] && r[1] <= DEEP[1] && DEEP[1] < r[3] {
+            Held::Resolved(deep)
+        } else {
+            Held::Resolved(away)
+        }
+    }
+}
+
+/// The edge-adjacent pairs of `t`'s seen leaves more than one level apart, by every pair's rectangles. Don't walk the
+/// address lattice here: the balance does, and a check sharing its walk would share its faults.
+fn level_gaps(t: &Tree) -> usize {
+    let cells: Vec<QuadAddress> = t.leaves.iter().filter(|l| l.seen).map(|l| l.cell).collect();
+    let mut gaps = 0;
+    for (k, a) in cells.iter().enumerate() {
+        for b in &cells[k + 1..] {
+            let (ra, rb) = (a.rect(), b.rect());
+            let overlap = |lo0: f64, hi0: f64, lo1: f64, hi1: f64| hi0.min(hi1) > lo0.max(lo1);
+            let beside = ((ra[2] == rb[0] || rb[2] == ra[0])
+                && overlap(ra[1], ra[3], rb[1], rb[3]))
+                || ((ra[3] == rb[1] || rb[3] == ra[1]) && overlap(ra[0], ra[2], rb[0], rb[2]));
+            gaps += usize::from(beside && (a.level - b.level).abs() > 1);
+        }
+    }
+    gaps
+}
+
+fn balance_policy(balance: bool, grain: usize) -> Policy {
+    Policy {
+        max_rel_depth: 4,
+        balance,
+        grain,
+        ..no_stop()
+    }
+}
+
+/// Pass criterion, written before the run: the field refines to level 4 at the root's centre beside level-1 leaves; with
+/// the balance on, no two edge-adjacent leaves are more than one level apart, and the balance made quads, each a child of
+/// a `BalanceForced` or criterion-split node. At half a quad's grain (the shipped quad's case) the same holds, and some
+/// leaf is a quadrant drawn from its quad, so the arm reads quadrant leaves.
+fn check_balanced(balance: bool, grain: usize) {
+    let (root, deep, calm) = (
+        one_unresolved(N, (N / 2 - 1, N / 2 - 1)),
+        one_unresolved(N, (N - 1, N - 1)),
+        calm(N),
+    );
+    let t = tree(
+        &[QuadAddress::root()],
+        N,
+        &balance_field(&root, &deep, &calm),
+        &on_root(8.0),
+        &balance_policy(balance, grain),
+    );
+    assert_eq!(t.finest(), Some(4));
+    if grain < N {
+        assert!(t.leaves.iter().any(|l| l.cell != l.from));
+    }
+    assert_eq!(
+        level_gaps(&t),
+        0,
+        "two leaves more than a level apart: {:?}",
+        levels(&t)
+    );
+    assert!(!t.balance_forced.is_empty());
+    assert!(t
+        .nodes
+        .iter()
+        .any(|n| n.decision == Decision::BalanceForced));
+    for a in &t.balance_forced {
+        let p = a.parent().unwrap();
+        assert!(t
+            .nodes
+            .iter()
+            .any(|n| n.address == p && n.decision.splits()));
+    }
+}
+
+#[test]
+fn the_balance_leaves_no_leaf_two_levels_from_a_neighbour() {
+    check_balanced(true, N);
+    check_balanced(true, N / 2);
+}
+
+validation::negative_control!(
+    the_balance_leaves_no_leaf_two_levels_from_a_neighbour,
+    "the balance off",
+    expected = "two leaves more than a level apart",
+    check_balanced(false, N)
+);
+
+#[test]
+fn the_balance_holds_on_quadrant_leaves() {
+    check_balanced(true, N / 2);
+}
+
+validation::negative_control!(
+    the_balance_holds_on_quadrant_leaves,
+    "the balance off",
+    expected = "two leaves more than a level apart",
+    check_balanced(false, N / 2)
+);
+
+/// Pass criterion, written before the run: where the coarse neighbours are masked (Undetermined, a terminal stop) the
+/// balance does not split them: the three level-1 quads off the deep point stay Undetermined leaves and the level gaps
+/// stay. A calm neighbour in their place is split.
+fn check_terminal_kept(away: &QuadResolve) {
+    let (root, deep) = (
+        one_unresolved(N, (N / 2 - 1, N / 2 - 1)),
+        one_unresolved(N, (N - 1, N - 1)),
+    );
+    let t = tree(
+        &[QuadAddress::root()],
+        N,
+        &balance_field(&root, &deep, away),
+        &on_root(8.0),
+        &balance_policy(true, N),
+    );
+    let whole_level_1 = t
+        .leaves
+        .iter()
+        .filter(|l| l.cell.level == 1 && l.decision == Decision::Undetermined)
+        .count();
+    assert!(
+        whole_level_1 == 3 && level_gaps(&t) > 0,
+        "the balance split a terminal stop: {:?}",
+        levels(&t)
+    );
+}
+
+#[test]
+fn the_balance_never_splits_a_terminal_stop() {
+    check_terminal_kept(&masked(N));
+}
+
+validation::negative_control!(
+    the_balance_never_splits_a_terminal_stop,
+    "a calm neighbour in the masked one's place",
+    expected = "the balance split a terminal stop",
+    check_terminal_kept(&calm(N))
 );

@@ -137,6 +137,7 @@ fn of_words(w: &[u32]) -> CopyIn {
         energy: [f32::from_bits(w[6]), f32::from_bits(w[7])],
         saturated: false,
         suspect: false,
+        steps: Default::default(),
     }
 }
 
@@ -329,6 +330,8 @@ fn policy() -> Policy {
         budget_level: Some((FINEST - 3) as i32),
         alpha_lo: Policy::alpha_lo(),
         third_scale: true,
+        integration_floor: true,
+        balance: false,
     }
 }
 

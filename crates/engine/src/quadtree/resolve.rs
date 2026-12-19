@@ -72,6 +72,34 @@ pub struct CopyIn {
     pub saturated: bool,
     /// The energy-suspect predicate on the regularised drift's latch, at the register's `eps_e`.
     pub suspect: bool,
+    /// The march's raw step counters: what the integration floor reads ([`Steps::limited`]).
+    pub steps: Steps,
+}
+
+impl Steps {
+    /// Whether the integrator did not resolve the copy: its separation hit the regularised floor. Don't read
+    /// `saturated` here: the entry-cap hit sets it too, and a cap hit (the step shrunk below what the per-step rule
+    /// asked, `c₀ > c₁`) fires on most steps of every copy (median rate 0.66 near-field, 0.55 sea; 0.99 on copies that
+    /// end in a collision), so every copy reads saturated. The floor signal (a separation `Rᵢ = |Qᵢ|²` or `dt/dτ` below
+    /// `TINY`, 1e-37 in f32) needs a near-exactly collisional orbit at a step point, the singularity the regularisation
+    /// removes, so on the measured views this reads false. Regularisation off has no separation floor: its substep cap
+    /// sets `saturated` also under pairs that ignore `n_sub`, so it is not read either.
+    pub fn limited(&self) -> bool {
+        self.floor_hits > 0
+    }
+}
+
+/// A copy's raw step counters at its landing (payload §2's `budget_bits` and `total_substeps`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Steps {
+    /// The steps whose separation hit the regularised floor `TINY`, saturating at the field's width.
+    pub floor_hits: u32,
+    /// The steps whose size the interval's entry size capped, saturating at the field's width.
+    pub cap_hits: u32,
+    /// The steps taken since `t = 0`.
+    pub taken: u32,
+    /// An interval hit the per-interval step cap and landed with its remaining step taken at once.
+    pub interval_capped: bool,
 }
 
 impl CopyIn {
@@ -89,6 +117,12 @@ impl CopyIn {
             // A non-finite `E_0` reads suspect: `max` in the predicate would drop it and divide by the floor.
             suspect: !s.E_0.is_finite()
                 || kernel::payload::suspect_energy(s.dE_reg_max, s.E_0, EPS_E.number() as f32),
+            steps: Steps {
+                floor_hits: s.floor_hits,
+                cap_hits: s.cap_hits,
+                taken: s.total_substeps,
+                interval_capped: s.interval_capped,
+            },
         }
     }
 }
@@ -260,6 +294,10 @@ pub struct Footprint {
     pub structured: bool,
     /// Copy 0's record is bitwise another footprint's of the quad: the decode repeated.
     pub repeat: bool,
+    /// A copy the integrator did not resolve ([`Steps::limited`]).
+    pub limited: bool,
+    /// A copy whose energy drift is suspect ([`CopyIn::suspect`]).
+    pub suspect: bool,
 }
 
 /// How a copy reads to the seam clause: its branch, or masked, or non-finite. A `decode_failed` copy is the mask's
@@ -312,6 +350,8 @@ pub fn footprint(copies: &[CopyIn], landing: u32, tau: f64) -> Footprint {
         class: copies.first().map_or(u32::MAX, |c| c.class),
         structured: false,
         repeat: false,
+        limited: copies.iter().any(|c| c.steps.limited()),
+        suspect: copies.iter().any(|c| c.suspect),
     }
 }
 
@@ -385,6 +425,11 @@ pub struct Counts {
     pub unread: u32,
     /// Footprints the trust flag marks ([`Footprint::untrusted`]).
     pub untrusted: u32,
+    /// Unresolved footprints with a copy the integrator did not resolve ([`Footprint::limited`]): the integration floor's
+    /// first share.
+    pub limited: u32,
+    /// Unresolved footprints with a drift-suspect copy ([`Footprint::suspect`]): its second, `suspect_fraction`.
+    pub suspect: u32,
     /// `N²`.
     pub footprints: u32,
 }
@@ -404,6 +449,8 @@ impl Counts {
             repeat: count(|p| p.repeat),
             unread: count(|p| p.unresolved && !p.exhausted && !p.ensemble_spread.is_finite()),
             untrusted: count(|p| p.untrusted),
+            limited: count(|p| p.unresolved && p.limited),
+            suspect: count(|p| p.unresolved && p.suspect),
             footprints: footprints.len() as u32,
         }
     }

@@ -100,10 +100,39 @@
 //! 16. *The deepest level is the one that counts*: reported, no pass: the full `sea_fraction` of lattices 5 to 8 at
 //!     each `eps`.
 //!
+//! **The integration floor and the 2:1 balance** (`integration`, `balance`), criteria written before any run, on
+//! lattices 3–8 marched again with each copy's raw counters (`floor_hits`, `cap_hits`, its steps `total_substeps`,
+//! `interval_capped`), `E + 1 = 8`, horizon 10. Under Heggie the entry-cap signal fired on every copy of both views,
+//! so `saturated` separates nothing; these settle what the floor reads instead. Four markers of a copy the
+//! integrator may not resolve: *S*, the separation floor fired (`floor_hits > 0`); *I*, an interval hit the per-interval
+//! step cap (`interval_capped`); *C*, the entry-cap rate `cap_hits / steps` (a lower bound where the count saturated);
+//! *D*, the drift-suspect predicate. A footprint's value of a marker is the share of its copies that fire (S, I, D) or
+//! its copies' mean rate (C).
+//! 17. *The counters are sane*: PASS iff on both views and every lattice each copy has `cap_hits ≤ steps` and
+//!     `floor_hits ≤ steps`, and every copy that neither failed nor was masked has `steps > 0`.
+//! 18. *What separates.* The ground truth: an unresolved footprint of lattice 6 *stays unresolved* where at least 8 of
+//!     the 16 footprints of lattice 8 in its cell are unresolved, and *resolves* otherwise. A marker *separates* on a view
+//!     iff it fires on between 0.1% and 90% of lattice 6's unresolved footprints (S, I, D: at least one copy; C: a value
+//!     over the median of the footprints' values, so C always fires on about half and the band reads on its spread:
+//!     C's p90 − p10 of the footprint values at least 0.05), and its AUC for "stays unresolved" over lattice 6's
+//!     unresolved footprints (ties counted half) is at least 0.6. Reported per marker and view: the share firing, the
+//!     AUC, the stay-unresolved share of footprints firing and not, and C's p10, p50, p90 over the copies.
+//!     **The decision, written before the run:** the floor reads S if S separates on both views; else I if I does; else
+//!     C, a copy limited where its rate is over 1/2, if C does; else S, which then never fires on these views, reported
+//!     under "For the owner". D is the stop's second reading (`suspect_fraction`) whichever wins, so not a candidate.
+//! 19. *The stop*: reported, no pass: step 5's arm (64 px screen, `N = 8`, grain 8, the trigger) with the integration
+//!     floor and without it: `B`, `e`, the integration-floor leaves and their foreclosed share; and how many judged blocks
+//!     reach each of the stop's two shares (limited, suspect) with and without the parent's box agreeing, so a stop that
+//!     cannot fire on these views shows as such.
+//! 20. *The balance*: PASS iff with the balance on, on both views, no two edge-adjacent leaves the view sees differ by
+//!     more than one level, and without it (the control) at least one pair does on at least one view; if none does the
+//!     control tests nothing and that is reported. Reported: `B` and `e` with and without, the balance-forced quads, and
+//!     their share of `B`.
+//!
 //! `cargo run --release -p engine --example adaptive_measure -- march <near|sea> <dir>` marches the lattices into
 //! `<dir>` (a lattice already there is kept, so a stopped run resumes); `... -- replay <near|sea> <dir>` prints the
 //! tables; `... -- depth <near|sea> <dir>` the step-5 arms; `... -- frontier <near|sea> <dir>` the
-//! frontier's margin; `... -- trust <near|sea> <dir>` criteria 13 and 14 and `... -- sea <near|sea> <dir>` 15 and 16;
+//! frontier's margin; `... -- trust <near|sea> <dir>` criteria 13 and 14 and `... -- sea <near|sea> <dir>` 15 and 16; `... -- integration <near|sea> <dir>` 17 to 19 and `... -- balance <near|sea> <dir>` 20;
 //! `... -- check <near|sea>` runs the identity check.
 
 use std::collections::{BTreeMap, HashMap};
@@ -117,7 +146,7 @@ use engine::field::supersampled;
 use engine::first_slice::Quad as SliceQuad;
 use engine::outcome_presets::Preset;
 use engine::quadtree::adaptive::{self, no_gain, Camera, Decision, Floor, Gain, Held, Policy};
-use engine::quadtree::resolve::{self, CopyIn, QuadResolve};
+use engine::quadtree::resolve::{self, CopyIn, QuadResolve, Steps};
 use engine::quadtree::{Quad, QuadAddress};
 use kernel::chart::Latent;
 use kernel::payload::{STATE_DECODE_FAILED, STATE_SIM_FAILED};
@@ -175,7 +204,7 @@ impl Lattice {
 }
 
 /// The words a stored read takes.
-const WORDS: usize = 9;
+const WORDS: usize = 13;
 
 fn words(c: &CopyIn) -> [u32; WORDS] {
     [
@@ -187,7 +216,13 @@ fn words(c: &CopyIn) -> [u32; WORDS] {
         c.unusable_from.unwrap_or(u32::MAX),
         c.energy[0].to_bits(),
         c.energy[1].to_bits(),
-        u32::from(c.saturated) | u32::from(c.suspect) << 1,
+        u32::from(c.saturated)
+            | u32::from(c.suspect) << 1
+            | u32::from(c.steps.interval_capped) << 2,
+        c.steps.floor_hits,
+        c.steps.cap_hits,
+        c.steps.taken,
+        0,
     ]
 }
 
@@ -205,6 +240,12 @@ fn of_words(w: &[u32]) -> CopyIn {
         energy: [f32::from_bits(w[6]), f32::from_bits(w[7])],
         saturated: w[8] & 1 != 0,
         suspect: w[8] & 2 != 0,
+        steps: Steps {
+            floor_hits: w[9],
+            cap_hits: w[10],
+            taken: w[11],
+            interval_capped: w[8] & 4 != 0,
+        },
     }
 }
 
@@ -399,6 +440,10 @@ struct Arm {
     deepest: Option<i32>,
     /// The trust rule.
     third_scale: bool,
+    /// The integration floor.
+    integration_floor: bool,
+    /// The 2:1 balance.
+    balance: bool,
 }
 
 struct Scored {
@@ -415,6 +460,34 @@ struct Scored {
     gains: Vec<Gain>,
     /// The quads the trust rule refused a Floor.
     refused: usize,
+    /// The edge-adjacent pairs of leaves the view sees more than one level apart.
+    unbalanced: usize,
+    /// The quads the 2:1 balance made.
+    forced: usize,
+}
+
+/// The edge-adjacent pairs of `tree`'s seen leaves more than one level apart, by every pair's rectangles: two leaves are
+/// adjacent where they share an edge of positive length. Don't walk the address lattice here: the tree's balance does,
+/// and a check sharing its walk would share its faults.
+fn level_gaps(tree: &adaptive::Tree) -> usize {
+    let cells: Vec<QuadAddress> = tree
+        .leaves
+        .iter()
+        .filter(|l| l.seen)
+        .map(|l| l.cell)
+        .collect();
+    let mut gaps = 0;
+    for (k, a) in cells.iter().enumerate() {
+        for b in &cells[k + 1..] {
+            let (ra, rb) = (a.rect(), b.rect());
+            let overlap = |lo0: f64, hi0: f64, lo1: f64, hi1: f64| hi0.min(hi1) > lo0.max(lo1);
+            let beside = ((ra[2] == rb[0] || rb[2] == ra[0])
+                && overlap(ra[1], ra[3], rb[1], rb[3]))
+                || ((ra[3] == rb[1] || rb[3] == ra[1]) && overlap(ra[0], ra[2], rb[0], rb[2]));
+            gaps += usize::from(beside && (a.level - b.level).abs() > 1);
+        }
+    }
+    gaps
 }
 
 fn log2(n: usize) -> u32 {
@@ -472,6 +545,8 @@ impl Arm {
             alpha_lo: Policy::alpha_lo(),
             deepest: None,
             third_scale: true,
+            integration_floor: false,
+            balance: false,
         }
     }
 }
@@ -492,6 +567,8 @@ fn policy_of(arm: &Arm) -> Policy {
         budget_level: Some(arm.deepest.unwrap_or((FINEST - log2(arm.n)) as i32)),
         alpha_lo: arm.alpha_lo,
         third_scale: arm.third_scale,
+        integration_floor: arm.integration_floor,
+        balance: arm.balance,
     }
 }
 
@@ -549,6 +626,8 @@ fn score(lattices: &BTreeMap<u32, Lattice>, arm: &Arm) -> Scored {
         breakdown: tree.breakdown(policy.deepest(&camera)),
         gains: gains(&tree, &held),
         refused: tree.refused_by_trust.len(),
+        unbalanced: level_gaps(&tree),
+        forced: tree.balance_forced.len(),
     }
 }
 
@@ -1046,6 +1125,8 @@ fn frontier(name: &str, dir: &Path, from: usize) {
         budget_level: Some((FINEST - log2(n)) as i32),
         alpha_lo: Policy::alpha_lo(),
         third_scale: true,
+        integration_floor: false,
+        balance: false,
     };
     let settings = planner::Settings::default();
     let mut held: std::collections::HashSet<QuadAddress> = std::collections::HashSet::new();
@@ -1391,6 +1472,307 @@ fn sea(name: &str, dir: &Path) {
     }
 }
 
+/// Criteria 17 to 19: the copies' raw counters, which marker separates footprints that stay unresolved from those
+/// that resolve, and the step-5 arm with the integration floor and without.
+fn integration(name: &str, dir: &Path) {
+    let lattices = all_lattices(dir);
+    println!("17. view {name}: the raw counters, E+1 = {COPIES}");
+    println!("| lattice | copies | cap_hits > steps | floor_hits > steps | usable with no step | a copy at the separation floor | an interval capped | entry-cap rate p10 / p50 / p90 |");
+    println!("|---|---|---|---|---|---|---|---|");
+    let mut sane = true;
+    for (&t, l) in &lattices {
+        let mut rates: Vec<f64> = l
+            .reads
+            .iter()
+            .filter(|c| c.steps.taken > 0)
+            .map(|c| f64::from(c.steps.cap_hits) / f64::from(c.steps.taken))
+            .collect();
+        rates.sort_by(f64::total_cmp);
+        let over_cap = l
+            .reads
+            .iter()
+            .filter(|c| c.steps.cap_hits > c.steps.taken)
+            .count();
+        let over_floor = l
+            .reads
+            .iter()
+            .filter(|c| c.steps.floor_hits > c.steps.taken)
+            .count();
+        let idle = l
+            .reads
+            .iter()
+            .filter(|c| usable_state(c) && c.steps.taken == 0)
+            .count();
+        sane &= over_cap == 0 && over_floor == 0 && idle == 0;
+        let all = l.reads.len() as f64;
+        println!(
+            "| {t} | {} | {over_cap} | {over_floor} | {idle} | {:.5} | {:.5} | {:.4} / {:.4} / {:.4} |",
+            l.reads.len(),
+            l.reads.iter().filter(|c| c.steps.floor_hits > 0).count() as f64 / all,
+            l.reads.iter().filter(|c| c.steps.interval_capped).count() as f64 / all,
+            quantile(&rates, 0.1),
+            quantile(&rates, 0.5),
+            quantile(&rates, 0.9),
+        );
+    }
+    println!("17. {}", if sane { "PASS" } else { "FAIL" });
+    println!();
+    // Added after the run: the entry-cap rate by the copy's state at the landing, to read whether it is a proxy for
+    // the outcome.
+    let l8 = &lattices[&FINEST];
+    println!("17a (added after the run). view {name}: lattice {FINEST}'s entry-cap rate by the copy's state");
+    println!("| state | copies | share | rate p10 / p50 / p90 |");
+    println!("|---|---|---|---|");
+    for (label, state) in [
+        ("escape", kernel::payload::STATE_ESCAPE),
+        ("bounded", kernel::payload::STATE_BOUNDED),
+        ("collision", kernel::payload::STATE_COLLISION),
+        ("running", kernel::payload::STATE_RUNNING),
+        ("sim failed", STATE_SIM_FAILED),
+        ("decode failed", STATE_DECODE_FAILED),
+    ] {
+        let mut rates: Vec<f64> = l8
+            .reads
+            .iter()
+            .filter(|c| c.state == state && c.steps.taken > 0)
+            .map(|c| f64::from(c.steps.cap_hits) / f64::from(c.steps.taken))
+            .collect();
+        let count = l8.reads.iter().filter(|c| c.state == state).count();
+        rates.sort_by(f64::total_cmp);
+        if rates.is_empty() {
+            println!(
+                "| {label} | {count} | {:.4} | - |",
+                count as f64 / l8.reads.len() as f64
+            );
+            continue;
+        }
+        println!(
+            "| {label} | {count} | {:.4} | {:.4} / {:.4} / {:.4} |",
+            count as f64 / l8.reads.len() as f64,
+            quantile(&rates, 0.1),
+            quantile(&rates, 0.5),
+            quantile(&rates, 0.9),
+        );
+    }
+    println!();
+
+    // 18: lattice 6's unresolved footprints against their 16 footprints of lattice 8.
+    let (l6, l8) = (&lattices[&6], &lattices[&FINEST]);
+    let unresolved8: Vec<bool> = texels(l8)
+        .map(|c| resolve::footprint(&c, l8.landing, TAU).unresolved)
+        .collect();
+    let side8 = l8.side;
+    let mut rows: Vec<([f64; 4], bool)> = Vec::new();
+    for (i, c) in texels(l6).enumerate() {
+        if !resolve::footprint(&c, l6.landing, TAU).unresolved {
+            continue;
+        }
+        let (x, y) = (i % l6.side, i / l6.side);
+        let below = (0..16)
+            .filter(|k| unresolved8[(4 * y + k / 4) * side8 + 4 * x + k % 4])
+            .count();
+        let share =
+            |f: fn(&CopyIn) -> bool| c.iter().filter(|c| f(c)).count() as f64 / c.len() as f64;
+        let rate = c
+            .iter()
+            .filter(|c| c.steps.taken > 0)
+            .map(|c| f64::from(c.steps.cap_hits) / f64::from(c.steps.taken))
+            .sum::<f64>()
+            / c.len() as f64;
+        rows.push((
+            [
+                share(|c| c.steps.floor_hits > 0),
+                share(|c| c.steps.interval_capped),
+                rate,
+                share(|c| c.suspect),
+            ],
+            below >= 8,
+        ));
+    }
+    let stays = rows.iter().filter(|r| r.1).count();
+    println!(
+        "18. view {name}: {} unresolved footprints of lattice 6, {stays} stay unresolved at lattice {FINEST} (>= 8 of 16)",
+        rows.len()
+    );
+    println!("| marker | firing share | AUC | stays, firing | stays, not firing | separates |");
+    println!("|---|---|---|---|---|---|");
+    let mut verdicts = BTreeMap::new();
+    for (k, label) in [
+        "S separation floor",
+        "I interval capped",
+        "C entry-cap rate",
+        "D drift-suspect",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut values: Vec<f64> = rows.iter().map(|r| r.0[k]).collect();
+        values.sort_by(f64::total_cmp);
+        let cut = if k == 2 { quantile(&values, 0.5) } else { 0.0 };
+        let fires = |v: f64| v > cut;
+        let firing = rows.iter().filter(|r| fires(r.0[k])).count();
+        let share = firing as f64 / rows.len().max(1) as f64;
+        let stays_of = |on: bool| {
+            let of: Vec<_> = rows.iter().filter(|r| fires(r.0[k]) == on).collect();
+            of.iter().filter(|r| r.1).count() as f64 / of.len().max(1) as f64
+        };
+        let auc = auc(&rows.iter().map(|r| (r.0[k], r.1)).collect::<Vec<_>>());
+        let band = if k == 2 {
+            quantile(&values, 0.9) - quantile(&values, 0.1) >= 0.05
+        } else {
+            (0.001..=0.9).contains(&share)
+        };
+        let separates = band && auc >= 0.6;
+        verdicts.insert(k, separates);
+        println!(
+            "| {label} | {share:.5} | {auc:.4} | {:.4} | {:.4} | {} |",
+            stays_of(true),
+            stays_of(false),
+            if separates { "yes" } else { "no" }
+        );
+    }
+    let pick = if verdicts[&0] {
+        "S"
+    } else if verdicts[&1] {
+        "I"
+    } else if verdicts[&2] {
+        "C"
+    } else {
+        "none separates: S"
+    };
+    println!("18. on this view the decision reads: {pick}");
+    println!();
+
+    // 19: the step-5 arm with the floor and without, and what the stop's shares reach.
+    println!("19. view {name}: the step-5 arm, 64 px screen, N = 8, grain 8, E+1 = {COPIES}, the trigger");
+    println!("| arm | B | e | integration-floor leaves | their foreclosed share | stops |");
+    println!("|---|---|---|---|---|---|");
+    for (label, on) in [("integration floor", true), ("no integration floor", false)] {
+        let arm = Arm {
+            name: label,
+            root_px: 64.0,
+            integration_floor: on,
+            ..Arm::screen()
+        };
+        let s = score(&lattices, &arm);
+        let foreclosed: f64 = s.breakdown.iter().map(|b| b.foreclosed).sum();
+        let ours = s
+            .breakdown
+            .iter()
+            .find(|b| b.decision == Decision::IntegrationFloor)
+            .map_or(0.0, |b| b.foreclosed);
+        println!(
+            "| {label} | {} | {:.5} | {} | {:.4} | {:?} |",
+            s.trajectories,
+            s.error,
+            s.stops
+                .get(&Decision::IntegrationFloor)
+                .copied()
+                .unwrap_or(0),
+            if foreclosed > 0.0 {
+                ours / foreclosed
+            } else {
+                0.0
+            },
+            s.stops
+        );
+    }
+    let held = resolves(&lattices, 8, COPIES);
+    let share = ledger::constants::REFINE_FLOOR_SHARE.number();
+    let (mut judged, mut lim, mut sus, mut both, mut persisting) = (0, 0, 0, 0, 0);
+    for (a, r) in &held {
+        let c = &r.counts;
+        if a.level < 1 || c.unresolved == 0 {
+            continue;
+        }
+        judged += 1;
+        let least = share * f64::from(c.unresolved);
+        let l = f64::from(c.limited) >= least;
+        let s = f64::from(c.suspect) >= least;
+        lim += usize::from(l);
+        sus += usize::from(s);
+        both += usize::from(adaptive::integration_limited(c));
+        let parent = a.parent().and_then(|p| held.get(&p));
+        let boxed = parent.is_some_and(|p| {
+            let (ox, oy) = ((a.i & 1) as usize * 4, (a.j & 1) as usize * 4);
+            let f: Vec<_> = p.region([ox, ox + 4], [oy, oy + 4]).copied().collect();
+            adaptive::integration_limited(&resolve::Counts::of(&f))
+        });
+        persisting += usize::from(adaptive::integration_limited(c) && boxed);
+    }
+    println!(
+        "19. quads of levels >= 1 with something unresolved: {judged}; limited share reached {lim}, suspect share {sus}, \
+         both {both}, both with the parent's box agreeing {persisting}"
+    );
+}
+
+/// Criterion 20: the 2:1 balance on the step-5 arm, on and off.
+fn balance(name: &str, dir: &Path) {
+    let lattices = all_lattices(dir);
+    println!("20. view {name}: the step-5 arm, 64 px screen, grain 8, E+1 = {COPIES}, the trigger");
+    println!("| arm | B | e | leaves | pairs more than a level apart | balance-forced quads | their share of B |");
+    println!("|---|---|---|---|---|---|---|");
+    // The N = 64, grain 8 rows were added after the run: the shipped quad, whose leaves are quadrants of their quads.
+    for (label, on, n) in [
+        ("balance", true, 8),
+        ("no balance", false, 8),
+        ("N=64 balance (added after the run)", true, 64),
+        ("N=64 no balance (added after the run)", false, 64),
+    ] {
+        let arm = Arm {
+            name: label,
+            n,
+            root_px: 64.0,
+            integration_floor: true,
+            balance: on,
+            ..Arm::screen()
+        };
+        let s = score(&lattices, &arm);
+        let per = (arm.n * arm.n * arm.copies) as u64;
+        println!(
+            "| {label} | {} | {:.5} | {} | {} | {} | {:.4} |",
+            s.trajectories,
+            s.error,
+            s.leaves,
+            s.unbalanced,
+            s.forced,
+            (s.forced as u64 * per) as f64 / s.trajectories as f64
+        );
+    }
+}
+
+/// A copy that neither failed nor was masked.
+fn usable_state(c: &CopyIn) -> bool {
+    c.state != STATE_SIM_FAILED && c.state != STATE_DECODE_FAILED
+}
+
+/// The area under the ROC curve of `values` for their labels: the chance a labelled value exceeds an unlabelled one, ties
+/// counted half (Mann–Whitney). NaN where either class is empty.
+fn auc(values: &[(f64, bool)]) -> f64 {
+    let mut v = values.to_vec();
+    v.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let (pos, neg) = (
+        v.iter().filter(|x| x.1).count() as f64,
+        v.iter().filter(|x| !x.1).count() as f64,
+    );
+    if pos == 0.0 || neg == 0.0 {
+        return f64::NAN;
+    }
+    // The positives' rank sum, each tie group at its mean rank.
+    let mut rank_sum = 0.0;
+    let mut i = 0;
+    while i < v.len() {
+        let mut j = i;
+        while j < v.len() && v[j].0.total_cmp(&v[i].0).is_eq() {
+            j += 1;
+        }
+        let mean = (i + j + 1) as f64 / 2.0;
+        rank_sum += mean * v[i..j].iter().filter(|x| x.1).count() as f64;
+        i = j;
+    }
+    (rank_sum - pos * (pos + 1.0) / 2.0) / (pos * neg)
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let what = args.get(1).map(String::as_str);
@@ -1402,13 +1784,15 @@ fn main() {
         (Some("depth"), Some(dir)) => depth(name, &dir),
         (Some("trust"), Some(dir)) => trust(name, &dir),
         (Some("sea"), Some(dir)) => sea(name, &dir),
+        (Some("integration"), Some(dir)) => integration(name, &dir),
+        (Some("balance"), Some(dir)) => balance(name, &dir),
         (Some("frontier"), Some(dir)) => {
             frontier(name, &dir, 0);
             frontier(name, &dir, 1);
         }
         (Some("check"), _) => check(name),
         _ => eprintln!(
-            "adaptive_measure march|replay|depth|frontier|trust|sea <near|sea> <dir>, or check <near|sea>"
+            "adaptive_measure march|replay|depth|frontier|trust|sea|integration|balance <near|sea> <dir>, or check <near|sea>"
         ),
     }
 }

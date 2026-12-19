@@ -487,8 +487,14 @@ Refinement where the picture needs it, and zoom past the f32 floor through the o
   (TASK-M6-07)
 - The decoder switchover and AT_F32_FLOOR: DECODE_MODE, collapse detection, the linear-path uniform (TASK-M6-08)
 - The per-quad measure weight |det J_D| and the quantitative-claims path (TASK-M6-09)
-- The integration floor: saturated quads stop refining, flagged floor-limited, once `saturated` is set only by the
-  regularised floor and entry-cap signals (TASK-M6-10)
+- The integration floor: quads the integrator does not resolve stop refining, flagged floor-limited (TASK-M6-10).
+  Built: a block stops as `IntegrationFloor` where most of its unresolved footprints have a copy at the separation
+  floor and a drift-suspect copy, in it and its parent's box; it never fires on the two measured views
+  (`adaptive_measure integration`), and under default settings all but cannot: Heggie's floor (1e-37 in f32) needs a
+  near-exactly collisional orbit, which the regularisation removes. The calibration traces on near-collision fixtures and regularisation off are not
+  built.
+- The 2:1 balance: `BalanceForced` splits a Keep, Seam or Floor leaf two levels coarser than a neighbour, counted in the
+  quad lines' readout
 - Quad priority: P_quad, the pointer-centred P_focus and foveation as a Run window option. Built in the
   planner, ordering the quads the view wants and cancelling the jobs nothing wants, through the persistent frontier;
   quad-relative relevance and baseline-first are not
