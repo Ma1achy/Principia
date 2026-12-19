@@ -660,18 +660,35 @@ pub fn resolve_readout(
     let waiting = overlay.quads.len() - shown.len();
     let copies = shown.first().map_or(0, |r| r.copies);
     let mut text = format!(
-        "unresolved {} of {} footprints · over τ {} · classes disagree {} · undetermined {} · exhausted {} · seam {} · τ {} \
-         · E+1 = {}",
+        "unresolved {} of {} footprints · over τ {} · classes disagree {} · undetermined {} · exhausted {} · no spread {} \
+         · seam {} · untrusted {} · τ {} · E+1 = {}",
         sum(|c| c.unresolved),
         sum(|c| c.footprints),
         sum(|c| c.over_tau),
         sum(|c| c.disagree),
         sum(|c| c.undetermined),
         sum(|c| c.exhausted),
+        sum(|c| c.unread),
         sum(|c| c.seam),
+        sum(|c| c.untrusted),
         overlay.tau,
         copies,
     );
+    if !shown.is_empty() {
+        // Read over the footprints shown, at whatever depth each is: the full fraction reads the deepest level. Don't
+        // name a regime from it: a coarser level overstates the sea, so the word could be wrong on a shallow view.
+        let sea = engine::quadtree::sea::sea_fraction(
+            shown
+                .iter()
+                .flat_map(|r| r.footprints.iter().map(|p| p.ensemble_spread)),
+            overlay.tau,
+        );
+        text.push_str(&format!(
+            "\nsea_fraction(τ) of the footprints shown {} · Floor refused by trust in {} quads",
+            value(sea),
+            overlay.refused_by_trust,
+        ));
+    }
     if waiting > 0 {
         text.push_str(&format!(" · {waiting} quads not yet resolved"));
     }
@@ -692,12 +709,13 @@ pub fn resolve_readout(
             "resolved"
         };
         text.push_str(&format!(
-            "\n{} texel ({x}, {y}): ensemble spread {} = max(shape {}, event {}), {winner} wins · error_ratio {} · {verdict}",
+            "\n{} texel ({x}, {y}): ensemble spread {} = max(shape {}, event {}), {winner} wins · error_ratio {}{} · {verdict}",
             address_label(address),
             value(f.ensemble_spread),
             value(f.spread_shape),
             value(f.spread_event),
             value(f.error_ratio),
+            if f.untrusted { " untrusted" } else { "" },
         ));
     }
     text

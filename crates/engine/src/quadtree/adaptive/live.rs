@@ -100,6 +100,9 @@ pub(crate) struct Rules {
     /// Only a child's own Floor shows its parent's split bought nothing. Off: a Floor its memory made counts too, and
     /// a merge climbs the tree.
     pub own_floor_only: bool,
+    /// A parent the trust rule refused a Floor is never remembered as a merge. Off: it is, the memory cannot floor the
+    /// refused quadrants, and the parent splits and is remembered afresh at every pass.
+    pub refusals_unremembered: bool,
 }
 
 impl Default for Rules {
@@ -113,6 +116,7 @@ impl Default for Rules {
             remembering_moves: true,
             structured_key: true,
             own_floor_only: true,
+            refusals_unremembered: true,
         }
     }
 }
@@ -362,15 +366,7 @@ impl Live {
         }
         let mut remembered = Vec::new();
         if self.rules.merge {
-            for (p, w) in stalled(
-                &tree,
-                n,
-                held,
-                camera,
-                policy,
-                key,
-                self.rules.own_floor_only,
-            ) {
+            for (p, w) in stalled(&tree, n, held, camera, policy, key, &self.rules) {
                 if self.memory.insert(p, w) != Some(w) && self.rules.remembering_moves {
                     remembered.push(p);
                 }
@@ -402,11 +398,11 @@ fn stalled<'a>(
     camera: &Camera,
     policy: &Policy,
     key: fn(&QuadResolve) -> f64,
-    own_floor_only: bool,
+    rules: &Rules,
 ) -> Vec<(QuadAddress, f64)> {
     // Don't take a child that its own memory floored as no gain of the parent's split: its own split showed gain, and
     // the merge would climb to the root.
-    let by_memory: HashSet<QuadAddress> = if own_floor_only {
+    let by_memory: HashSet<QuadAddress> = if rules.own_floor_only {
         tree.floored_by_memory.iter().copied().collect()
     } else {
         HashSet::new()
@@ -423,9 +419,19 @@ fn stalled<'a>(
         .filter(|n| n.decision == Decision::Split)
         .map(|n| n.address)
         .collect();
+    // Don't remember a parent the trust rule refused a Floor: it split to acquire the third scale, not for no gain,
+    // and the memory may not floor its refused quadrants, so it would split and be remembered again at every pass.
+    let refused: HashSet<QuadAddress> = if rules.refusals_unremembered {
+        tree.refused_by_trust.iter().copied().collect()
+    } else {
+        HashSet::new()
+    };
     let mut out = Vec::new();
     for node in tree.nodes.iter().filter(|n| n.decision == Decision::Split) {
         let p = node.address;
+        if refused.contains(&p) {
+            continue;
+        }
         let Some(children) = p.children() else {
             continue;
         };

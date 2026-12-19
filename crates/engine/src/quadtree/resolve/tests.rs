@@ -26,6 +26,8 @@ fn copy(n: [f32; 3], class: u32) -> CopyIn {
         unusable_from: None,
         branch: None,
         energy: [-1.0, -1.0],
+        saturated: false,
+        suspect: false,
     }
 }
 
@@ -736,4 +738,86 @@ validation::negative_control!(
     "distinct records",
     expected = "the repeated decode was not counted",
     check_quad_repeats(true)
+);
+
+// ---- The trust flag. -----------------------------------------------------------------------------------------------
+
+/// Four copies at the pole whose energies are `e0` at `t = 0` and `et` at the landing.
+fn metered(e0: [f32; 4], et: [f32; 4]) -> Vec<CopyIn> {
+    (0..4)
+        .map(|k| CopyIn {
+            energy: [e0[k], et[k]],
+            ..copy([0.0, 0.0, 1.0], 0)
+        })
+        .collect()
+}
+
+/// Pass criterion, written before the run: with `refine_error_ratio_trust` 10, a footprint whose energies spread 20
+/// times their spread at `t = 0` is untrusted and one at 2 times is not; one with no meter (one energy at `t = 0`, a
+/// NaN ratio) is not; one with a non-finite `E_0` (an infinite ratio) is. `far` is the 20-times footprint's spread now.
+fn check_trust(far: f32) {
+    let e0 = [-1.0, -1.1, -1.0, -1.0];
+    let at = |s: f32| [-1.0, -1.0 - s, -1.0, -1.0];
+    let untrusted = |c: &[CopyIn]| footprint(c, 0, TAU).untrusted;
+    assert!(
+        untrusted(&metered(e0, at(far))),
+        "a footprint at error_ratio 20 read trusted"
+    );
+    assert!(!untrusted(&metered(e0, at(0.2))));
+    assert!(
+        !untrusted(&metered([-1.0; 4], at(0.2))),
+        "no meter read untrusted"
+    );
+    assert!(untrusted(&metered([-1.0, f32::NAN, -1.0, -1.0], at(0.2))));
+    let counts = Counts::of(&[
+        footprint(&metered(e0, at(far)), 0, TAU),
+        footprint(&metered(e0, at(0.2)), 0, TAU),
+    ]);
+    assert_eq!(counts.untrusted, 1);
+}
+
+#[test]
+fn an_error_ratio_over_the_threshold_is_untrusted() {
+    check_trust(2.0);
+}
+
+validation::negative_control!(
+    an_error_ratio_over_the_threshold_is_untrusted,
+    "the far footprint at error_ratio 5, under the threshold",
+    expected = "a footprint at error_ratio 20 read trusted",
+    check_trust(0.5)
+);
+
+/// Pass criterion, written before the run: an unresolved footprint with a masked copy has no finite spread and is
+/// counted unread; one unresolved by its classes alone is not.
+fn check_unread(masked: CopyIn) {
+    let mut m = vec![copy([0.0, 0.0, 1.0], 0); 4];
+    m[3] = masked;
+    let mut split = vec![copy([0.0, 0.0, 1.0], 0); 4];
+    split[3] = copy([0.0, 0.0, 1.0], 1);
+    let counts = Counts::of(&[footprint(&m, 0, TAU), footprint(&split, 0, TAU)]);
+    assert_eq!(counts.unresolved, 2);
+    assert_eq!(
+        counts.unread, 1,
+        "a masked footprint was not counted unread"
+    );
+}
+
+#[test]
+fn a_footprint_with_no_finite_spread_is_counted_unread() {
+    check_unread(CopyIn {
+        n: [f32::NAN; 3],
+        state: STATE_DECODE_FAILED,
+        ..copy([0.0, 0.0, 1.0], 0)
+    });
+}
+
+validation::negative_control!(
+    a_footprint_with_no_finite_spread_is_counted_unread,
+    "the masked copy given a finite shape",
+    expected = "a masked footprint was not counted unread",
+    check_unread(CopyIn {
+        state: STATE_DECODE_FAILED,
+        ..copy([0.0, 0.0, 1.0], 0)
+    })
 );

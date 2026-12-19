@@ -5152,3 +5152,86 @@ validation::negative_control!(
     expected = "an unchanged update examined",
     check_same_band_follow(Frontier::new().scanning())
 );
+
+mod sea_fraction_estimator {
+    //! `sea_fraction` and its sparse estimator on hand-built fields.
+
+    use crate::quadtree::sea::{estimate, points, sea_fraction, Regime};
+
+    /// Pass criterion, written before the run: of the spreads `0`, NaN, `0.5` and `0.001` at `eps = 0.01`, half are
+    /// sea: the NaN counts as sea.
+    fn check_nan_is_sea(fraction: fn(&[f64], f64) -> f64) {
+        let f = fraction(&[0.0, f64::NAN, 0.5, 0.001], 1e-2);
+        assert_eq!(f, 0.5, "a NaN spread read resolved: {f}");
+    }
+
+    #[test]
+    fn a_nan_spread_is_sea() {
+        check_nan_is_sea(|s, eps| sea_fraction(s.iter().copied(), eps));
+    }
+
+    validation::negative_control!(
+        a_nan_spread_is_sea,
+        "`spread > eps`, which reads a NaN resolved",
+        expected = "a NaN spread read resolved",
+        check_nan_is_sea(|s, eps| s.iter().filter(|&&x| x > eps).count() as f64 / s.len() as f64)
+    );
+
+    /// A field of spread 1 inside the disk of radius `r` about `(0.62, 0.71)` and 0 outside, on a `side²` lattice: the
+    /// spread of the texel holding `(u, v)`.
+    fn disk(r: f64, side: usize) -> impl Fn([f64; 2]) -> f64 {
+        move |[u, v]| {
+            let at =
+                |x: f64| ((x * side as f64).floor().min(side as f64 - 1.0) + 0.5) / side as f64;
+            let (x, y) = (at(u) - 0.62, at(v) - 0.71);
+            if x * x + y * y < r * r {
+                1.0
+            } else {
+                0.0
+            }
+        }
+    }
+
+    /// Pass criterion, written before the run: on 256² lattices holding a disk of sea (radius 0.3, then 0.08), each
+    /// of 16 estimates from `k = 256` Halton points is within `3·√(p(1 − p)/k) + 1/k` of the full fraction `p`, and
+    /// names the full fraction's regime where that is not within the bound of an edge. `read` maps a Halton point to
+    /// the point the estimator reads.
+    fn check_estimator(read: fn([f64; 2]) -> [f64; 2]) {
+        let side = 256;
+        for r in [0.3, 0.08] {
+            let field = disk(r, side);
+            let full = sea_fraction(
+                (0..side * side).map(|i| {
+                    let c = |j: usize| (j as f64 + 0.5) / side as f64;
+                    field([c(i % side), c(i / side)])
+                }),
+                1e-2,
+            );
+            for b in 0..16 {
+                let e = estimate(256, b, 1e-2, |p| field(read(p)));
+                let bound = 3.0 * e.sigma(full) + 1.0 / 256.0;
+                assert!(
+                    (e.fraction - full).abs() <= bound,
+                    "the estimate missed the full fraction: block {b}, {} against {full} (bound {bound})",
+                    e.fraction
+                );
+                if [0.005, 0.05].iter().all(|edge| (full - edge).abs() > bound) {
+                    assert_eq!(e.regime(), Regime::of(full));
+                }
+            }
+        }
+        assert_eq!(points(4, 1).len(), 4);
+    }
+
+    #[test]
+    fn the_sparse_estimate_tracks_the_full_fraction() {
+        check_estimator(|p| p);
+    }
+
+    validation::negative_control!(
+        the_sparse_estimate_tracks_the_full_fraction,
+        "points read from the bottom-left quarter only",
+        expected = "the estimate missed the full fraction",
+        check_estimator(|p| p.map(|c| 0.5 * c))
+    );
+}

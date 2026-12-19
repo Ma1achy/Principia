@@ -81,10 +81,30 @@
 //!     The same path is also run cold from its second position (nothing held), with no pass of its own: from the root
 //!     view the first position computes the whole root and no later margin asks for work.
 //!
+//! **The estimator's trust, and the sea** (`trust`, `sea`), criteria written before any run, on the same lattices at
+//! eight copies a texel (`E + 1 = 8`).
+//! 13. *`error_ratio` is scale-free*: the trust flag reads `error_ratio = σ_E(t) / σ_E(0)` against a fixed threshold
+//!     (`refine_error_ratio_trust`), so it is fair across depths only if the ratio's distribution does not move with the
+//!     cell. The expectation: `σ_E(0)` shrinks with the cell while the integration error does not, so the ratio rises
+//!     with the lattice. PASS iff on both views the median finite `error_ratio` of lattice 8 is within a factor 2 of
+//!     lattice 3's. Reported per lattice: the footprints, the share with no meter (NaN), the median, p90 and p99 of the
+//!     finite ratios, the share untrusted, and the shares of footprints with a saturated and a drift-suspect copy.
+//! 14. *The third scale*: reported, no pass: step 5's stop arm (64 px screen, `N = 8`) with the trust rule and without
+//!     it (`third_scale` off): `B`, `e`, the Floor leaves, and the stops the rule refused.
+//! 15. *The sparse estimator tracks the full CDF*: `sea_fraction(eps)` is the share of lattice 8's footprints with
+//!     `ensemble_spread > eps` (a NaN spread is sea). The estimator reads `k` footprints of lattice 8 at the Halton (2,
+//!     3) points of the root, the `b`-th estimate the points `b·k .. (b + 1)·k`. PASS iff for `k = 256`, every
+//!     `eps ∈ {1e-1, 1e-2, 1e-3}`, both views and each of 16 blocks `b`, `|estimate − full| ≤ 3·√(p(1 − p)/k) + 1/k`,
+//!     `p` the full fraction. Reported: the same at `k = 64` and `1024`, and whether each estimate names the full
+//!     fraction's regime (gap under 0.005, bulk over 0.05, between).
+//! 16. *The deepest level is the one that counts*: reported, no pass: the full `sea_fraction` of lattices 5 to 8 at
+//!     each `eps`.
+//!
 //! `cargo run --release -p engine --example adaptive_measure -- march <near|sea> <dir>` marches the lattices into
 //! `<dir>` (a lattice already there is kept, so a stopped run resumes); `... -- replay <near|sea> <dir>` prints the
 //! tables; `... -- depth <near|sea> <dir>` the step-5 arms; `... -- frontier <near|sea> <dir>` the
-//! frontier's margin; `... -- check <near|sea>` runs the identity check.
+//! frontier's margin; `... -- trust <near|sea> <dir>` criteria 13 and 14 and `... -- sea <near|sea> <dir>` 15 and 16;
+//! `... -- check <near|sea>` runs the identity check.
 
 use std::collections::{BTreeMap, HashMap};
 use std::io::{Read, Write};
@@ -154,7 +174,10 @@ impl Lattice {
     }
 }
 
-fn words(c: &CopyIn) -> [u32; 8] {
+/// The words a stored read takes.
+const WORDS: usize = 9;
+
+fn words(c: &CopyIn) -> [u32; WORDS] {
     [
         c.n[0].to_bits(),
         c.n[1].to_bits(),
@@ -164,6 +187,7 @@ fn words(c: &CopyIn) -> [u32; 8] {
         c.unusable_from.unwrap_or(u32::MAX),
         c.energy[0].to_bits(),
         c.energy[1].to_bits(),
+        u32::from(c.saturated) | u32::from(c.suspect) << 1,
     ]
 }
 
@@ -179,6 +203,8 @@ fn of_words(w: &[u32]) -> CopyIn {
         unusable_from: (w[5] != u32::MAX).then_some(w[5]),
         branch: None,
         energy: [f32::from_bits(w[6]), f32::from_bits(w[7])],
+        saturated: w[8] & 1 != 0,
+        suspect: w[8] & 2 != 0,
     }
 }
 
@@ -187,7 +213,7 @@ fn path_of(dir: &Path, t: u32) -> PathBuf {
 }
 
 fn save(dir: &Path, t: u32, l: &Lattice) {
-    let mut bytes = Vec::with_capacity(8 + l.reads.len() * 32);
+    let mut bytes = Vec::with_capacity(8 + l.reads.len() * 4 * WORDS);
     for w in [l.side as u32, l.landing] {
         bytes.extend(w.to_le_bytes());
     }
@@ -216,7 +242,7 @@ fn load(dir: &Path, t: u32) -> Option<Lattice> {
     Some(Lattice {
         side: w[0] as usize,
         landing: w[1],
-        reads: w[2..].chunks_exact(8).map(of_words).collect(),
+        reads: w[2..].chunks_exact(WORDS).map(of_words).collect(),
     })
 }
 
@@ -234,7 +260,7 @@ fn march_lattice(anchor: &SimConfig, t: u32) -> Lattice {
     let c = side.min(64);
     let level = (t - c.trailing_zeros()) as i32;
     let quads = side / c;
-    let mut reads = vec![of_words(&[0; 8]); side * side * COPIES];
+    let mut reads = vec![of_words(&[0; WORDS]); side * side * COPIES];
     let mut landing = 0;
     let start = Instant::now();
     for j in 0..quads {
@@ -371,6 +397,8 @@ struct Arm {
     alpha_lo: f64,
     /// The deepest level the arm may reach; the finest lattice's otherwise.
     deepest: Option<i32>,
+    /// The trust rule.
+    third_scale: bool,
 }
 
 struct Scored {
@@ -385,6 +413,8 @@ struct Scored {
     deepest: i32,
     breakdown: Vec<adaptive::Stop>,
     gains: Vec<Gain>,
+    /// The quads the trust rule refused a Floor.
+    refused: usize,
 }
 
 fn log2(n: usize) -> u32 {
@@ -441,6 +471,7 @@ impl Arm {
             root_px: f64::from(1u32 << FINEST),
             alpha_lo: Policy::alpha_lo(),
             deepest: None,
+            third_scale: true,
         }
     }
 }
@@ -460,6 +491,7 @@ fn policy_of(arm: &Arm) -> Policy {
         floor: arm.floor,
         budget_level: Some(arm.deepest.unwrap_or((FINEST - log2(arm.n)) as i32)),
         alpha_lo: arm.alpha_lo,
+        third_scale: arm.third_scale,
     }
 }
 
@@ -516,6 +548,7 @@ fn score(lattices: &BTreeMap<u32, Lattice>, arm: &Arm) -> Scored {
         deepest: tree.finest().unwrap_or(0),
         breakdown: tree.breakdown(policy.deepest(&camera)),
         gains: gains(&tree, &held),
+        refused: tree.refused_by_trust.len(),
     }
 }
 
@@ -1012,6 +1045,7 @@ fn frontier(name: &str, dir: &Path, from: usize) {
         floor: Floor::Trigger,
         budget_level: Some((FINEST - log2(n)) as i32),
         alpha_lo: Policy::alpha_lo(),
+        third_scale: true,
     };
     let settings = planner::Settings::default();
     let mut held: std::collections::HashSet<QuadAddress> = std::collections::HashSet::new();
@@ -1205,6 +1239,158 @@ fn frontier(name: &str, dir: &Path, from: usize) {
     println!("bands at the end (band: entries): {:?}", fr.histogram());
 }
 
+/// Every lattice from `COARSEST` to `FINEST`, marched into `dir`.
+fn all_lattices(dir: &Path) -> BTreeMap<u32, Lattice> {
+    (COARSEST..=FINEST)
+        .map(|t| {
+            (
+                t,
+                load(dir, t).unwrap_or_else(|| panic!("lattice {t} not marched")),
+            )
+        })
+        .collect()
+}
+
+/// Each texel's copies of lattice `l`, row by row from the bottom left.
+fn texels(l: &Lattice) -> impl Iterator<Item = Vec<CopyIn>> + '_ {
+    (0..l.side * l.side).map(|i| {
+        (0..COPIES)
+            .map(|k| *l.at(k, i % l.side, i / l.side))
+            .collect()
+    })
+}
+
+/// The `q`-quantile of `v`, sorted.
+fn quantile(v: &[f64], q: f64) -> f64 {
+    if v.is_empty() {
+        return f64::NAN;
+    }
+    v[((v.len() - 1) as f64 * q).round() as usize]
+}
+
+/// Criteria 13 and 14: `error_ratio` across the lattices, and the step-5 stop arm with the trust rule and without.
+fn trust(name: &str, dir: &Path) {
+    let lattices = all_lattices(dir);
+    let threshold = ledger::constants::REFINE_ERROR_RATIO_TRUST.number();
+    println!("view {name}: error_ratio per lattice, E+1 = {COPIES}, trust threshold {threshold}");
+    println!("| lattice | footprints | no meter (NaN) | infinite | median | p90 | p99 | untrusted | a saturated copy | a drift-suspect copy | copies saturated |");
+    println!("|---|---|---|---|---|---|---|---|---|---|---|");
+    let mut medians = BTreeMap::new();
+    for (&t, l) in &lattices {
+        let (mut ratios, mut nan, mut inf, mut untrusted, mut saturated, mut suspect) =
+            (Vec::new(), 0usize, 0usize, 0usize, 0usize, 0usize);
+        let copies_saturated = l.reads.iter().filter(|c| c.saturated).count();
+        let all = l.side * l.side;
+        for c in texels(l) {
+            let r = resolve::error_ratio(&c.iter().map(|c| c.energy).collect::<Vec<_>>());
+            if r.is_nan() {
+                nan += 1;
+            } else if r.is_infinite() {
+                inf += 1;
+            } else {
+                ratios.push(r);
+            }
+            untrusted += usize::from(r > threshold);
+            saturated += usize::from(c.iter().any(|c| c.saturated));
+            suspect += usize::from(c.iter().any(|c| c.suspect));
+        }
+        ratios.sort_by(f64::total_cmp);
+        let share = |k: usize| k as f64 / all as f64;
+        let m = quantile(&ratios, 0.5);
+        medians.insert(t, m);
+        println!(
+            "| {t} | {all} | {:.4} | {:.4} | {m:.4} | {:.4} | {:.4} | {:.4} | {:.4} | {:.4} | {:.4} |",
+            share(nan),
+            share(inf),
+            quantile(&ratios, 0.9),
+            quantile(&ratios, 0.99),
+            share(untrusted),
+            share(saturated),
+            share(suspect),
+            copies_saturated as f64 / l.reads.len() as f64,
+        );
+    }
+    let (m3, m8) = (medians[&COARSEST], medians[&FINEST]);
+    let factor = m8 / m3;
+    println!(
+        "13. median finite error_ratio, lattice {FINEST} over lattice {COARSEST}: {factor:.4} ({}, within a factor 2 iff 0.5 <= it <= 2)",
+        if (0.5..=2.0).contains(&factor) { "within" } else { "outside" }
+    );
+    println!();
+    println!("14. view {name}: the step-5 stop arm, 64 px screen, N = 8, grain 8, E+1 = {COPIES}");
+    println!("| arm | B | e | Floor leaves | stops refused | stops |");
+    println!("|---|---|---|---|---|---|");
+    for (label, third_scale) in [("trust rule", true), ("no trust rule", false)] {
+        let arm = Arm {
+            name: label,
+            root_px: 64.0,
+            third_scale,
+            ..Arm::screen()
+        };
+        let s = score(&lattices, &arm);
+        println!(
+            "| {label} | {} | {:.5} | {} | {} | {:?} |",
+            s.trajectories,
+            s.error,
+            s.stops.get(&Decision::Floor).copied().unwrap_or(0),
+            s.refused,
+            s.stops
+        );
+    }
+}
+
+/// Criteria 15 and 16: the sparse estimator of `sea_fraction` against the full fraction of the finest lattice, and the
+/// full fraction across the lattices.
+fn sea(name: &str, dir: &Path) {
+    use engine::quadtree::sea::{estimate, sea_fraction, Regime};
+    let lattices = all_lattices(dir);
+    let spreads: BTreeMap<u32, Vec<f64>> = lattices
+        .iter()
+        .map(|(&t, l)| {
+            let s = texels(l)
+                .map(|c| resolve::footprint(&c, l.landing, TAU).ensemble_spread)
+                .collect();
+            (t, s)
+        })
+        .collect();
+    let side = 1usize << FINEST;
+    let finest = &spreads[&FINEST];
+    let at = |[u, v]: [f64; 2]| {
+        let to = |c: f64| ((c * side as f64) as usize).min(side - 1);
+        finest[to(v) * side + to(u)]
+    };
+    println!("view {name}: sea_fraction(eps) of lattice {FINEST}, the estimator's 16 blocks");
+    println!("| eps | full p | k | blocks within 3σ + 1/k | worst deviation / bound | regime (full) | blocks naming it |");
+    println!("|---|---|---|---|---|---|---|");
+    for eps in [1e-1, 1e-2, 1e-3] {
+        let p = sea_fraction(finest.iter().copied(), eps);
+        for k in [64, 256, 1024] {
+            let (mut within, mut worst, mut named) = (0, 0.0f64, 0);
+            for b in 0..16 {
+                let e = estimate(k, b, eps, at);
+                let bound = 3.0 * e.sigma(p) + 1.0 / k as f64;
+                let d = (e.fraction - p).abs();
+                within += usize::from(d <= bound);
+                worst = worst.max(d / bound);
+                named += usize::from(e.regime() == Regime::of(p));
+            }
+            println!(
+                "| {eps:e} | {p:.5} | {k} | {within} of 16 | {worst:.3} | {} | {named} of 16 |",
+                Regime::of(p).name()
+            );
+        }
+    }
+    println!();
+    println!("16. view {name}: the full sea_fraction(eps) by lattice");
+    println!("| lattice | eps 1e-1 | eps 1e-2 | eps 1e-3 |");
+    println!("|---|---|---|---|");
+    for t in 5..=FINEST {
+        let s = &spreads[&t];
+        let f = |eps| sea_fraction(s.iter().copied(), eps);
+        println!("| {t} | {:.5} | {:.5} | {:.5} |", f(1e-1), f(1e-2), f(1e-3));
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let what = args.get(1).map(String::as_str);
@@ -1214,13 +1400,15 @@ fn main() {
         (Some("march"), Some(dir)) => march(name, &dir),
         (Some("replay"), Some(dir)) => replay(name, &dir),
         (Some("depth"), Some(dir)) => depth(name, &dir),
+        (Some("trust"), Some(dir)) => trust(name, &dir),
+        (Some("sea"), Some(dir)) => sea(name, &dir),
         (Some("frontier"), Some(dir)) => {
             frontier(name, &dir, 0);
             frontier(name, &dir, 1);
         }
         (Some("check"), _) => check(name),
         _ => eprintln!(
-            "adaptive_measure march|replay|depth|frontier <near|sea> <dir>, or check <near|sea>"
+            "adaptive_measure march|replay|depth|frontier|trust|sea <near|sea> <dir>, or check <near|sea>"
         ),
     }
 }

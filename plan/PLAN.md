@@ -479,7 +479,9 @@ Refinement where the picture needs it, and zoom past the f32 floor through the o
 - Policy::Tolerance's split rule: `tau` on `ensemble_spread`, nothing splitting at E = 0; no latch in the first build,
   the latch later work, measured in step 6 (TASK-M6-03)
 - The stop rule: alpha_area over two levels, neighbour agreement, and the R-42 fixes (TASK-M6-04)
-- Error_ratio as the trust flag, and the refinement gate / integrator tolerance pair (TASK-M6-05)
+- Error_ratio as the trust flag, and the refinement gate / integrator tolerance pair (TASK-M6-05). The flag and its
+  third scale are built (an untrusted block floors only where both spans agree); the threshold's calibration and the
+  gate / tolerance pair sweep are not
 - Merging under a live playhead: coarsening, resident count and merge memory (TASK-M6-06)
 - The linearised decoder: x₀ and J_D in f64 on the CPU, x₀ + J_D·δ expanded on the CPU in f64 and narrowed once
   (TASK-M6-07)
@@ -497,7 +499,8 @@ Refinement where the picture needs it, and zoom past the f32 floor through the o
 - Auto: device characterisation — limits, probe, info, solve and the tier inversion (TASK-M6-16)
 - The arbiter: one writer, the throughput model, the ladder and the lever order (TASK-M6-17)
 - The arbiter's timescales: motion offset, change under cover, hysteresis, sensors and persistence (TASK-M6-18)
-- The sea_fraction(eps) estimator (TASK-M6-19)
+- The sea_fraction(eps) estimator (TASK-M6-19). Built and measured (`engine::quadtree::sea`); the tier inversion that
+  reads it is not
 - Refinement reporting: per-chart reports, weighted stop breakdowns, the binding axis, dp/u (TASK-M6-20)
 - The event-driven precision warning: DECODE_SWITCHOVER and AT_F32_FLOOR in the snapshot (TASK-M6-21)
 - Quality in the GUI: the arbiter overlay and the arbiter's writes (TASK-M6-22). The Run window's selector and Custom

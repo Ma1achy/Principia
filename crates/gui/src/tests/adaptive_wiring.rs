@@ -317,3 +317,75 @@ fn the_readout_gives_the_frontier_and_its_check() {
         },
     );
 }
+
+/// A tree of `seen` leaves the picture draws and `unseen` off-screen pending leaves, each its own level-4 quad.
+fn tree_of(seen: i32, unseen: i32) -> engine::quadtree::adaptive::Tree {
+    let leaf = |i: i32, seen: bool| {
+        let a = QuadAddress { level: 4, i, j: 0 };
+        engine::quadtree::adaptive::Leaf {
+            cell: a,
+            from: a,
+            decision: if seen {
+                Decision::Keep
+            } else {
+                Decision::Pending
+            },
+            complexity: 0.0,
+            seen,
+        }
+    };
+    engine::quadtree::adaptive::Tree {
+        leaves: (0..seen)
+            .map(|i| leaf(i, true))
+            .chain((seen..seen + unseen).map(|i| leaf(i, false)))
+            .collect(),
+        ..Default::default()
+    }
+}
+
+/// Pass criterion, written before the run: with 6 drawn quads and 6 off-screen ones, a cap of 8 asks for the 6 drawn
+/// and 2 off screen, and a cap of 4 still asks for all 6 drawn and none off screen.
+fn check_asked(asked: fn(&engine::quadtree::adaptive::Tree, usize) -> Vec<QuadAddress>) {
+    let t = tree_of(6, 6);
+    let drawn = t.drawn();
+    for (cap, beyond) in [(8, 2), (4, 0)] {
+        let got = asked(&t, cap);
+        assert!(
+            drawn.iter().all(|a| got.contains(a)),
+            "an off-screen ask evicted the picture's quad at cap {cap}: {got:?}"
+        );
+        assert_eq!(got.len(), drawn.len() + beyond);
+    }
+}
+
+#[test]
+fn off_screen_asks_never_evict_the_picture_s_quads() {
+    check_asked(crate::side::asked);
+    rejects_with(
+        "the off-screen quads first",
+        "evicted the picture's quad",
+        || {
+            check_asked(|t, cap| {
+                let mut v = t.beyond();
+                v.extend(t.drawn());
+                v.truncate(cap.max(1));
+                v
+            })
+        },
+    );
+}
+
+/// Pass criterion, written before the run: a tree whose drawn leaves have all stopped and whose only pending leaves are
+/// off screen and unasked is converged: the side has nothing left to refine.
+fn check_unasked_idle(converged: fn(&engine::quadtree::adaptive::Tree) -> bool) {
+    let t = tree_of(4, 3);
+    assert!(converged(&t), "unasked off-screen quads kept the side busy");
+}
+
+#[test]
+fn unasked_off_screen_quads_never_keep_the_side_busy() {
+    check_unasked_idle(engine::quadtree::adaptive::Tree::converged);
+    rejects_with("every pending leaf counted", "kept the side busy", || {
+        check_unasked_idle(|t| t.leaves.iter().all(|l| l.decision != Decision::Pending))
+    });
+}
