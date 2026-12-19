@@ -202,3 +202,15 @@ delete its line when it's done.
   newer landing while another view cell lacks the landing a kept job marches to. Its test: a 4-quad view on the
   stepped source with the playhead advanced a landing every few polls draws a second landing; its control, today's
   planner.
+- **The trust rule is unmeasured where it acts.** On the replay lattices the step-5 stop floors nothing, so no Floor is
+  there for an untrusted block to be refused (`adaptive_measure trust`: 0 refused on both views). And a fixed
+  `refine_error_ratio_trust` flags more of a deeper lattice: the median `error_ratio` holds near 1, but the untrusted
+  share rises from 0 to 27% (near-field) and 2% to 15% (sea) from lattice 3 to 8. Its p90 grows about 1.9× a lattice,
+  about 1/cell: σ_E(0) shrinks with the cell while the integration error does not, so the share grows without bound.
+- **`error_ratio` misreads a σ_E(0) of 0 or a few ulps.** Copies whose f32 `E_0` are equal give NaN, read trusted
+  however far `E_t` spread; a σ_E(0) of a few ulps makes the ratio rounding noise, read untrusted. Both reach an
+  energy-normalised view (every `E_0 = E*`) and cells past the f32 floor. The fix: read `s0 = 0` with a spread `E_t`
+  as infinite, and floor σ_E(0) at a few ulps of `|E_0|` or mark normalised views as no meter; a test for each.
+- **Every regularised copy reads `saturated`.** Under Heggie the entry-cap signal fires on every copy of both replay
+  views (at least 247 hits by `t = 0.5`; no floor hits), so `saturated` cannot tell an integration-limited quad from any
+  other, and the integration floor cannot read it as it stands.

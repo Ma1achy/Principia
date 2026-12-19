@@ -752,6 +752,21 @@ pub const REFINE_MERGE_BAND: ConstantBuilder = ConstantBuilder {
     provisional: None,
 };
 
+/// The trust flag's threshold on `error_ratio = σ_E(t) / σ_E(0)` (dd_generation_root § 3.7): a footprint whose ratio
+/// exceeds it is untrusted, its spread part integration error. Exactly 1 under exact dynamics; a boolean, its
+/// magnitude unstable. prin-rs's `refine_threshold`, the ratio above which it re-integrates a pixel.
+pub const REFINE_ERROR_RATIO_TRUST: ConstantBuilder = ConstantBuilder {
+    name: "refine_error_ratio_trust",
+    value: Some(Value::Exact(10.0)),
+    class: Some(Admissibility::AchievableMaximum),
+    citation: Some(Citation::PrinRs {
+        commit: "57a7f5e",
+        path: "README.md",
+    }),
+    relative_basis: None,
+    provisional: None,
+};
+
 /// A settled number of the chart (dd_decoder §3), admissible as expressed in canonical units (`G = M = I = 1`;
 /// philosophy §4.2), with its citation. The link registry reads it by name (dd_generation_root §3.9).
 const fn chart(name: &'static str, value: f64, citation: Citation) -> ConstantBuilder {
@@ -2686,6 +2701,7 @@ pub const REGISTER: &[ConstantBuilder] = &[
     REFINE_STRUCTURE_AGREE,
     REFINE_STRUCTURE_MIN,
     REFINE_MERGE_BAND,
+    REFINE_ERROR_RATIO_TRUST,
     MU_MAX,
     Q_MAX,
     ALPHA_MIN,

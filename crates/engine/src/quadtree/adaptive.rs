@@ -20,7 +20,14 @@
 //! this sampling). An empty coarse box is told from a full one by its unresolved count, and a negative exponent never
 //! floors. A quad with no resolved ancestor has no exponent and never floors. A block whose decode repeated
 //! ([`super::resolve::repeats`]) is never kept or floored: it stops as [`Decision::Collapsed`] where the criterion
-//! decides.
+//! decides. A block none of whose unresolved footprints has a finite spread (masked or non-finite copies) has no spread
+//! to judge: it is never floored, and stops as [`Decision::Undetermined`] where the criterion decides.
+//!
+//! **The trust flag** (dd_generation_root § 3.7). A block with an untrusted footprint (`error_ratio` over
+//! `refine_error_ratio_trust`) has a spread partly made of integration error, so its two-scale exponent may be the
+//! integrator's and not the field's. Such a block floors only when a third scale agrees: the exponent read over each
+//! span, from the grandparent and from the parent, both say Floor. Without the third scale (no resolved grandparent)
+//! the stop is refused and the block splits, which acquires one. [`Tree::refused_by_trust`] lists the refusals.
 //!
 //! **The decision grain.** `decide` runs on blocks of `grain × grain` footprints inside each `N × N` quad: the quad
 //! stays the unit of compute and storage, the block is the unit of decision. A child quad is computed where any block
@@ -64,7 +71,8 @@ pub enum Decision {
     MaxRelDepth,
     /// The address lattice's finest level.
     MaxLevel,
-    /// Every unresolved footprint has a copy whose step budget ran out: a finer step resolves it, never a finer cell.
+    /// Every unresolved footprint has a copy whose step budget ran out (a finer step resolves it, never a finer cell),
+    /// or every one has no finite spread to read.
     Undetermined,
     /// It wanted to split, and its children are finer than the picture's budget holds.
     BudgetExhausted,
@@ -198,6 +206,8 @@ pub struct Policy {
     pub budget_level: Option<i32>,
     /// The area exponent's floor `alpha_lo` (`refine_alpha_lo`); 0 turns the stop off and allows full depth.
     pub alpha_lo: f64,
+    /// The trust rule: an untrusted block floors only where a third scale agrees. Off, the trust flag is not read.
+    pub third_scale: bool,
 }
 
 impl Policy {
@@ -379,6 +389,8 @@ pub struct Read {
     pub seen: bool,
     /// The gain of the split that made the quad; `None` with no resolved ancestor.
     pub gain: Option<Gain>,
+    /// The third scale: the gain from the parent, where `gain` is from the grandparent and the parent is resolved too.
+    pub third: Option<Gain>,
 }
 
 impl Read {
@@ -386,7 +398,16 @@ impl Read {
     pub const IN_VIEW: Self = Self {
         seen: true,
         gain: None,
+        third: None,
     };
+}
+
+/// Whether `gain` floors a block of `counts` at `alpha_lo = lo`: no gain, or noise (unresolved with no structure above
+/// chance, its spread not falling), the noise stop read only on a box that held something unresolved.
+fn floors(gain: &Gain, counts: &Counts, lo: f64) -> bool {
+    let noise =
+        gain.area.is_some() && above_chance(counts.structured) <= 0.0 && !gain.spread_falls(lo);
+    gain.none(lo) || (lo > 0.0 && noise)
 }
 
 /// Past `MAX_REL_DEPTH` levels from the camera's.
@@ -443,52 +464,71 @@ pub fn decide_in(
     policy: &Policy,
     read: &Read,
 ) -> Decision {
+    decide_why(counts, level, n, camera, policy, read).0
+}
+
+/// [`decide_in`], and whether the trust rule refused the block a Floor.
+fn decide_why(
+    counts: &Counts,
+    level: i32,
+    n: usize,
+    camera: &Camera,
+    policy: &Policy,
+    read: &Read,
+) -> (Decision, bool) {
     if level >= QuadAddress::deepest() {
-        return Decision::MaxLevel;
+        return (Decision::MaxLevel, false);
     }
     let above = above_floor(level, n, camera, read.seen);
     let collapsed = counts.repeat > 0;
-    let exhausted = counts.unresolved > 0 && counts.unresolved == counts.exhausted;
+    // Every unresolved footprint ran out of steps or has no finite spread. Don't test the two kinds apart: a block of
+    // some of each passes both tests, and its median is then over the truncated copies alone. Don't let the median of
+    // the finite spreads stand for a block with none: it reads no fall, and the noise stop would floor it.
+    let blind = counts.unresolved > 0 && counts.unresolved == counts.exhausted + counts.unread;
+    let mut refused = false;
     if (policy.floor == Floor::Veto || !above) && !collapsed {
         if counts.unresolved == 0 {
             // A resolved block with a seam footprint stops as Seam, so the stop says why.
-            return if counts.seam > 0 {
+            let d = if counts.seam > 0 {
                 Decision::Seam
             } else {
                 Decision::Keep
             };
+            return (d, false);
         }
-        // A block whose every unresolved footprint ran out of steps is Undetermined below, never floored: its spread
-        // is over truncated copies, which says nothing about the field.
-        if let Some(gain) = read.gain.filter(|_| !exhausted) {
+        // A blind block is Undetermined below, never floored: its spread is over truncated or unreadable copies,
+        // which says nothing about the field.
+        if let Some(gain) = read.gain.filter(|_| !blind) {
             let lo = policy.alpha_lo;
-            // The noise stop reads only a box that held something unresolved: an empty one is never judged.
-            let noise = gain.area.is_some()
-                && above_chance(counts.structured) <= 0.0
-                && !gain.spread_falls(lo);
-            if gain.none(lo) || (lo > 0.0 && noise) {
-                return Decision::Floor;
+            if floors(&gain, counts, lo) {
+                // Don't fit a three-point least-squares slope instead: at equal spacing it is the two-level exponent
+                // again. Both spans read the same fine footprints, so this checks consistency, not new evidence.
+                let trusted = !policy.third_scale || counts.untrusted == 0;
+                if trusted || read.third.is_some_and(|g| floors(&g, counts, lo)) {
+                    return (Decision::Floor, false);
+                }
+                refused = true;
             }
         }
     }
     if past_rel_depth(level, camera, policy) {
-        return Decision::MaxRelDepth;
+        return (Decision::MaxRelDepth, refused);
     }
     // In view above the floor under the trigger the camera splits, Undetermined and Collapsed unread: a quad decided
     // while its copies were still to come splits, so stopping it once they land would make the converged tree hang
     // on when they landed.
     if above && policy.floor == Floor::Trigger {
-        return Decision::Split;
+        return (Decision::Split, refused);
     }
     if collapsed {
-        return Decision::Collapsed;
+        return (Decision::Collapsed, refused);
     }
-    // A block whose every unresolved footprint ran out of steps stops: finer cells don't resolve it, and a block with
-    // structure past its exhausted footprints still splits.
-    if exhausted {
-        return Decision::Undetermined;
+    // A blind block stops: finer cells don't resolve it, and a block with structure past those footprints still
+    // splits.
+    if blind {
+        return (Decision::Undetermined, refused);
     }
-    Decision::Split
+    (Decision::Split, refused)
 }
 
 /// The counts of `resolve`'s blocks of `grain × grain` footprints, row by row from the bottom left, `N/grain` a side.
@@ -567,6 +607,8 @@ pub struct Tree {
     pub leaves: Vec<Leaf>,
     /// The quads a standing merge memory floored: a split their own criterion gave turned to `Floor`.
     pub floored_by_memory: Vec<QuadAddress>,
+    /// The quads with a block the trust rule refused a Floor: untrusted, with no third scale agreeing.
+    pub refused_by_trust: Vec<QuadAddress>,
 }
 
 impl Tree {
@@ -725,20 +767,25 @@ struct Look<'a, 'h> {
 }
 
 /// The gain of the split that made the quad at `address`, resolved as `r`: from its grandparent where that is resolved
-/// (two levels, whose cells split cleanly at the parent's midlines), else from its parent.
+/// (two levels, whose cells split cleanly at the parent's midlines), else from its parent. Second, the third scale: the
+/// gain from the parent too, where the first is the grandparent's.
 fn gain_of<'a>(
     r: &QuadResolve,
     address: QuadAddress,
     held: &dyn Fn(QuadAddress) -> Held<'a>,
-) -> Option<Gain> {
-    // No resolved ancestor, no exponent, so no Floor: the bootstrap levels split blind.
-    [2, 1].into_iter().find_map(|k| {
+) -> (Option<Gain>, Option<Gain>) {
+    let from = |k: i32| {
         let from = address.parent_at(address.level - k)?;
         match held(from) {
             Held::Resolved(c) => Gain::of(r, address, c, from),
             _ => None,
         }
-    })
+    };
+    // No resolved ancestor, no exponent, so no Floor: the bootstrap levels split blind.
+    match (from(2), from(1)) {
+        (Some(g), third) => (Some(g), third),
+        (None, g) => (g, None),
+    }
 }
 
 fn descend(t: &mut Tree, address: QuadAddress, complexity: f64, at: &Look) {
@@ -787,7 +834,8 @@ fn descend(t: &mut Tree, address: QuadAddress, complexity: f64, at: &Look) {
             )
         }),
         Held::Resolved(r) => {
-            let gain = gain_of(r, address, held);
+            let (gain, third) = gain_of(r, address, held);
+            let mut refused = [false; 4];
             let counts = block_counts(r, policy.grain);
             let b = n / effective_grain(policy.grain, n);
             let mut q = [(Some(Decision::Pending), 0.0); 4];
@@ -802,8 +850,10 @@ fn descend(t: &mut Tree, address: QuadAddress, complexity: f64, at: &Look) {
                     let read = Read {
                         seen: child_seen(at),
                         gain,
+                        third,
                     };
-                    let d = decide_in(c, level, n, camera, policy, &read);
+                    let (d, r) = decide_why(c, level, n, camera, policy, &read);
+                    refused[at] |= r;
                     if q[at].0.is_none_or(|old| d.rank() > old.rank()) {
                         q[at].0 = Some(d);
                     }
@@ -814,11 +864,17 @@ fn descend(t: &mut Tree, address: QuadAddress, complexity: f64, at: &Look) {
             for k in 0..4 {
                 q[k].1 = f64::from(unresolved[k]) / f64::from(footprints[k].max(1));
             }
-            // A parent merged back for no gain is not split into the same children again while its memory stands.
+            if refused.contains(&true) {
+                t.refused_by_trust.push(address);
+            }
+            // A parent merged back for no gain is not split into the same children again while its memory stands. Don't
+            // floor a quadrant the trust rule refused a Floor: the memory is keyed on structured weight alone, so it
+            // still stands when the landing's footprints turn untrusted, and the refusal is the newer evidence.
             if stands(address, r) {
                 let mut floored = false;
                 for (k, quadrant) in q.iter_mut().enumerate() {
                     if quadrant.0 == Some(Decision::Split)
+                        && !refused[k]
                         && criterion_decides(level, n, camera, policy, child_seen(k))
                     {
                         quadrant.0 = Some(Decision::Floor);

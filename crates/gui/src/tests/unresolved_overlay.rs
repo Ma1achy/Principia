@@ -71,6 +71,8 @@ fn resolve() -> QuadResolve {
         unusable_from: None,
         branch: None,
         energy: [-1.0, -1.0],
+        saturated: false,
+        suspect: false,
     };
     let x = [1.0, 0.0, 0.0];
     let reads = [
@@ -102,6 +104,7 @@ fn overlay(resolves: HashMap<QuadAddress, Arc<QuadResolve>>) -> QuadOverlay {
         frontier: Default::default(),
         resolves,
         tau: TAU,
+        refused_by_trust: 0,
     }
 }
 
@@ -278,6 +281,10 @@ fn check_readout(o: &QuadOverlay) {
         "unresolved 2 of 4 footprints",
         "over τ 1",
         "undetermined 1",
+        "no spread 1",
+        "untrusted 0",
+        "sea_fraction(τ) of the footprints shown 0.5000 ·",
+        "Floor refused by trust in 0 quads",
         "texel (1, 0)",
         "ensemble spread",
         "· unresolved",
