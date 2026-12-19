@@ -18,6 +18,8 @@ fn copy(n: [f32; 3], class: u32) -> CopyIn {
         unusable_from: None,
         branch: None,
         energy: [-1.0, -1.0],
+        saturated: false,
+        suspect: false,
     }
 }
 
@@ -65,6 +67,7 @@ fn policy(floor: Floor) -> Policy {
         floor,
         budget_level: None,
         alpha_lo: Policy::alpha_lo(),
+        third_scale: true,
     }
 }
 
@@ -797,6 +800,7 @@ fn check_discovered(area: fn(usize, f64, f64, i32) -> Option<f64>) {
         &Read {
             seen: true,
             gain: Some(gain),
+            third: None,
         },
     );
     assert_ne!(
@@ -867,6 +871,7 @@ fn check_spread_pays(fine_tilt: f64) {
         &Read {
             seen: true,
             gain: Some(gain),
+            third: None,
         },
     );
     assert_ne!(
@@ -908,6 +913,7 @@ fn check_island(coarse: &QuadResolve) {
         &Read {
             seen: true,
             gain: Some(gain),
+            third: None,
         },
     );
     assert_ne!(
@@ -931,8 +937,8 @@ validation::negative_control!(
 
 /// Pass criterion, written before the run: a sea at the floor (8 px root, N = 8: the root is at the floor) stops as
 /// Floor at level 1, the first level with a resolved ancestor; the root, with none, splits. A line under the same
-/// camera is never floored.
-fn check_sea_floors(alpha_lo: f64) {
+/// camera is never floored. `line` is the line's field, at N = 64.
+fn check_sea_floors(alpha_lo: f64, line: &QuadResolve) {
     let p = Policy {
         alpha_lo,
         max_rel_depth: 4,
@@ -957,10 +963,9 @@ fn check_sea_floors(alpha_lo: f64) {
     );
     // At N = 64 the grandparent's box of a level-2 quad is 16 texels across, so the line's 16 footprints there are
     // above chance.
-    let l = line(64, 21);
     let held = |a: QuadAddress| {
         if a.level >= 0 {
-            Held::Resolved(&l)
+            Held::Resolved(line)
         } else {
             Held::Not
         }
@@ -975,14 +980,26 @@ fn check_sea_floors(alpha_lo: f64) {
 
 #[test]
 fn a_sea_past_the_floor_stops_as_floor() {
-    check_sea_floors(Policy::alpha_lo());
+    check_sea_floors(Policy::alpha_lo(), &line(64, 21));
 }
+
+#[test]
+fn a_line_past_the_floor_is_not_floored() {
+    check_sea_floors(Policy::alpha_lo(), &line(64, 21));
+}
+
+validation::negative_control!(
+    a_line_past_the_floor_is_not_floored,
+    "a sea in the line's place",
+    expected = "a line was floored",
+    check_sea_floors(Policy::alpha_lo(), &sea(64))
+);
 
 validation::negative_control!(
     a_sea_past_the_floor_stops_as_floor,
     "the stop off (alpha_lo 0)",
     expected = "the sea was not floored at level 1",
-    check_sea_floors(0.0)
+    check_sea_floors(0.0, &line(64, 21))
 );
 
 /// Pass criterion, written before the run: unresolved footprints with no agreeing neighbours (a sea) are not structure
@@ -1344,6 +1361,7 @@ mod live_tree {
             floor: Floor::Trigger,
             budget_level: None,
             alpha_lo: Policy::alpha_lo(),
+            third_scale: true,
         }
     }
 
@@ -1500,6 +1518,7 @@ mod live_tree {
             floor: Floor::Trigger,
             budget_level: None,
             alpha_lo: Policy::alpha_lo(),
+            third_scale: true,
         }
     }
 
@@ -1736,6 +1755,56 @@ mod live_tree {
         })
     );
 
+    /// Pass criterion, written before the run: on an untrusted sea at the floor (8 px root, N = 8, `max_rel_depth` 4)
+    /// the live tree stands still within 6 passes and no quadrant is floored by a memory. A parent the trust rule
+    /// refused split to acquire the third scale, not for no gain, so it is not remembered as a merge.
+    fn check_untrusted_sea_rests(rules: Rules) {
+        let r = untrusted_sea(N);
+        let p = Policy {
+            max_rel_depth: 4,
+            ..policy(Floor::Trigger)
+        };
+        let held = |a: QuadAddress| {
+            if a.level >= 0 {
+                Held::Resolved(&r)
+            } else {
+                Held::Not
+            }
+        };
+        let mut live = Live::with_rules(rules);
+        let mut still = None;
+        for pass in 0..6 {
+            let t = live.pass(&[QuadAddress::root()], N, &held, &on_root(8.0), &p);
+            assert!(
+                t.tree.floored_by_memory.is_empty(),
+                "a memory floored a quadrant the trust rule refused"
+            );
+            if t.still() {
+                still = Some(pass);
+                break;
+            }
+        }
+        assert!(
+            still.is_some(),
+            "the live tree never rested on an untrusted sea"
+        );
+    }
+
+    #[test]
+    fn an_untrusted_sea_comes_to_rest() {
+        check_untrusted_sea_rests(Rules::default());
+    }
+
+    validation::negative_control!(
+        an_untrusted_sea_comes_to_rest,
+        "a parent the trust rule refused is remembered as a merge",
+        expected = "the live tree never rested on an untrusted sea",
+        check_untrusted_sea_rests(Rules {
+            refusals_unremembered: false,
+            ..Rules::default()
+        })
+    );
+
     /// Criterion, restated after its first run (merged 1 added): under the grain of half a quad the root's four quadrants are decided apart:
     /// one noise (split), one whose every footprint ran out of steps (Undetermined), two resolved (Keep). Its one child
     /// quad stops as Floor, so the root is merged back for no gain; with the memory its quadrants are Floor,
@@ -1890,3 +1959,429 @@ mod live_tree {
         check_frontier_follows(true)
     );
 }
+
+// ---- The stop's guards, and the trust flag. ------------------------------------------------------------------------
+
+/// A sea's gain: no area gained, no spread fall.
+const SEA_GAIN: Gain = Gain {
+    area: Some(0.0),
+    spread: Some(0.0),
+};
+
+/// A whole block of `N²` footprints, every one unresolved, with no structure; `f` sets its other counts.
+fn unresolved_block(f: fn(&mut Counts)) -> Counts {
+    let all = (N * N) as u32;
+    let mut c = Counts {
+        unresolved: all,
+        over_tau: all,
+        footprints: all,
+        ..Counts::default()
+    };
+    f(&mut c);
+    c
+}
+
+/// The decision of `counts` at level 2 under an 8 px root, N = 8: quarter-pixel texels, below the floor, so the
+/// criterion decides.
+fn below_floor(counts: &Counts, gain: Gain, third: Option<Gain>) -> Decision {
+    decide_in(
+        counts,
+        2,
+        N,
+        &on_root(8.0),
+        &policy(Floor::Trigger),
+        &Read {
+            seen: true,
+            gain: Some(gain),
+            third,
+        },
+    )
+}
+
+/// Pass criterion, written before the run: below the floor, a block whose every unresolved footprint ran out of steps
+/// is Undetermined under a sea's gain, never Floor.
+fn check_exhausted_not_floored(counts: Counts) {
+    let d = below_floor(&counts, SEA_GAIN, None);
+    assert_eq!(
+        d,
+        Decision::Undetermined,
+        "an exhausted block was floored: {d:?}"
+    );
+}
+
+#[test]
+fn an_exhausted_block_is_never_floored() {
+    check_exhausted_not_floored(unresolved_block(|c| c.exhausted = c.unresolved));
+}
+
+validation::negative_control!(
+    an_exhausted_block_is_never_floored,
+    "the exhaustion unseen by the Floor read",
+    expected = "an exhausted block was floored",
+    check_exhausted_not_floored(unresolved_block(|_| {}))
+);
+
+/// Pass criterion, written before the run: below the floor, a block whose unresolved footprints are half exhausted and
+/// half with no finite spread is Undetermined under a sea's gain, never Floor.
+fn check_blind_not_floored(counts: Counts) {
+    let d = below_floor(&counts, SEA_GAIN, None);
+    assert_eq!(
+        d,
+        Decision::Undetermined,
+        "a block of exhausted and unread footprints was floored: {d:?}"
+    );
+}
+
+#[test]
+fn a_block_of_exhausted_and_unread_footprints_is_never_floored() {
+    check_blind_not_floored(unresolved_block(|c| {
+        c.exhausted = c.unresolved / 2;
+        c.unread = c.unresolved - c.exhausted;
+    }));
+}
+
+validation::negative_control!(
+    a_block_of_exhausted_and_unread_footprints_is_never_floored,
+    "the unread half unseen: the median stands for the exhausted half alone",
+    expected = "a block of exhausted and unread footprints was floored",
+    check_blind_not_floored(unresolved_block(|c| c.exhausted = c.unresolved / 2))
+);
+
+/// Pass criterion, written before the run: below the floor, a block whose decode repeated is Collapsed under a sea's
+/// gain, never Floor.
+fn check_collapsed_not_floored(counts: Counts) {
+    let d = below_floor(&counts, SEA_GAIN, None);
+    assert_eq!(
+        d,
+        Decision::Collapsed,
+        "a collapsed block was floored: {d:?}"
+    );
+}
+
+#[test]
+fn a_collapsed_block_is_never_floored() {
+    check_collapsed_not_floored(unresolved_block(|c| c.repeat = c.footprints));
+}
+
+validation::negative_control!(
+    a_collapsed_block_is_never_floored,
+    "the repeats unseen by the Floor read",
+    expected = "a collapsed block was floored",
+    check_collapsed_not_floored(unresolved_block(|_| {}))
+);
+
+/// Pass criterion, written before the run: below the floor, an unresolved block with no structure whose box gained
+/// area (`alpha_area` 0.5, so no-gain is out) and whose spread fell by 2 a level is not floored as noise.
+fn check_noise_spread_guard(spread: f64) {
+    let gain = Gain {
+        area: Some(0.5),
+        spread: Some(spread),
+    };
+    let d = below_floor(&unresolved_block(|_| {}), gain, None);
+    assert_ne!(
+        d,
+        Decision::Floor,
+        "noise whose spread fell was floored: {gain:?}"
+    );
+}
+
+#[test]
+fn noise_whose_spread_falls_is_not_floored() {
+    check_noise_spread_guard(1.0);
+}
+
+validation::negative_control!(
+    noise_whose_spread_falls_is_not_floored,
+    "the spread held fixed",
+    expected = "noise whose spread fell was floored",
+    check_noise_spread_guard(0.0)
+);
+
+/// Pass criterion, written before the run: at N = 8, the level-1 child (1, 1) reads its box in the root at texels
+/// 4..8 both ways. A line at column 5 of the root puts 4 structured footprints there; the child's own line, 8 tall,
+/// has 8. So `alpha_area = log₂(4 · 4 / 8) = 1`.
+fn check_box_offset(coarse: &QuadResolve) {
+    let at = QuadAddress {
+        level: 1,
+        i: 1,
+        j: 1,
+    };
+    let gain = Gain::of(&line(N, 2), at, coarse, QuadAddress::root()).unwrap();
+    assert!(
+        gain.area.is_some_and(|a| (a - 1.0).abs() < 1e-12),
+        "the box was read at the wrong texels: {gain:?}"
+    );
+}
+
+#[test]
+fn the_box_is_the_child_s_own_quadrant() {
+    check_box_offset(&line(N, 5));
+}
+
+validation::negative_control!(
+    the_box_is_the_child_s_own_quadrant,
+    "the line in the quadrant a (0, 0) offset reads",
+    expected = "the box was read at the wrong texels",
+    check_box_offset(&line(N, 1))
+);
+
+/// Pass criterion, written before the run: below the floor, a block every unresolved footprint of which has no finite
+/// spread (all masked) is Undetermined under a gain the noise stop would floor (area gained, no spread to fall), never
+/// Floor.
+fn check_unread_not_floored(counts: Counts) {
+    let gain = Gain {
+        area: Some(0.5),
+        spread: None,
+    };
+    let d = below_floor(&counts, gain, None);
+    assert_eq!(
+        d,
+        Decision::Undetermined,
+        "a block with no spread to read was floored: {d:?}"
+    );
+}
+
+#[test]
+fn a_block_with_no_spread_to_read_is_undetermined() {
+    check_unread_not_floored(unresolved_block(|c| c.unread = c.unresolved));
+}
+
+validation::negative_control!(
+    a_block_with_no_spread_to_read_is_undetermined,
+    "the unread count dropped, as the median drops the spreads",
+    expected = "a block with no spread to read was floored",
+    check_unread_not_floored(unresolved_block(|_| {}))
+);
+
+/// Every footprint masked: copy 3 failed to decode, its shape NaN.
+fn masked(n: usize) -> QuadResolve {
+    resolve_of(n, 4, &|_, _| {
+        let mut c = vec![copy([0.0, 0.0, 1.0], 0); 4];
+        c[3] = CopyIn {
+            n: [f32::NAN; 3],
+            state: kernel::payload::STATE_DECODE_FAILED,
+            ..c[3]
+        };
+        c
+    })
+}
+
+/// Pass criterion, written before the run: a wholly masked field at the floor (8 px root, N = 8) stops at the root as
+/// Undetermined: neither split to the cap nor floored.
+fn check_masked_field(r: &QuadResolve) {
+    let p = Policy {
+        max_rel_depth: 4,
+        ..policy(Floor::Trigger)
+    };
+    let t = tree(
+        &[QuadAddress::root()],
+        N,
+        &|_| Held::Resolved(r),
+        &on_root(8.0),
+        &p,
+    );
+    assert!(
+        t.leaves.len() == 1 && t.leaves[0].decision == Decision::Undetermined,
+        "a masked field did not stop at the root as undetermined: {:?}",
+        t.stops()
+    );
+}
+
+#[test]
+fn a_masked_field_stops_as_undetermined() {
+    check_masked_field(&masked(N));
+}
+
+validation::negative_control!(
+    a_masked_field_stops_as_undetermined,
+    "a sea in the mask's place",
+    expected = "a masked field did not stop at the root as undetermined",
+    check_masked_field(&sea(N))
+);
+
+/// A sea whose copies' energies spread 20 times their spread at `t = 0`: every footprint untrusted.
+fn untrusted_sea(n: usize) -> QuadResolve {
+    let sea = sea(n);
+    resolve_of(n, 4, &|x, y| {
+        let p = sea.at(x, y).unwrap();
+        (0..4)
+            .map(|c| CopyIn {
+                energy: [[-1.0, -1.1, -1.0, -1.0][c], [-1.0, -3.0, -1.0, -1.0][c]],
+                ..copy(p.nominal, if c == 3 { p.class + 1 } else { p.class })
+            })
+            .collect()
+    })
+}
+
+/// Pass criterion, written before the run: an untrusted sea at the floor (8 px root, N = 8) is refused the Floor at
+/// level 1, where the gain is read over one span with no third scale, and stops as Floor at level 2, where both spans
+/// agree; the four level-1 quads are listed as refused. A trusted sea floors at level 1 (`a_sea_past_the_floor_...`).
+fn check_trust_tree(third_scale: bool) {
+    let r = untrusted_sea(N);
+    assert_eq!(r.counts.untrusted as usize, N * N);
+    let p = Policy {
+        max_rel_depth: 4,
+        third_scale,
+        ..policy(Floor::Trigger)
+    };
+    let held = |a: QuadAddress| {
+        if a.level >= 0 {
+            Held::Resolved(&r)
+        } else {
+            Held::Not
+        }
+    };
+    let t = tree(&[QuadAddress::root()], N, &held, &on_root(8.0), &p);
+    assert!(
+        t.leaves
+            .iter()
+            .all(|l| l.decision == Decision::Floor && l.cell.level == 2),
+        "an untrusted sea floored on two scales: {:?}",
+        t.leaves
+            .iter()
+            .map(|l| (l.cell.level, l.decision))
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(t.refused_by_trust.len(), 4);
+    assert!(t.refused_by_trust.iter().all(|a| a.level == 1));
+}
+
+#[test]
+fn an_untrusted_block_floors_only_on_a_third_scale() {
+    check_trust_tree(true);
+}
+
+validation::negative_control!(
+    an_untrusted_block_floors_only_on_a_third_scale,
+    "the trust rule off",
+    expected = "an untrusted sea floored on two scales",
+    check_trust_tree(false)
+);
+
+/// Pass criterion, written before the run: below the floor, an untrusted block whose two-level gain is a sea's but
+/// whose one-level gain shows area and spread falling is not floored.
+fn check_third_disagrees(third: Gain) {
+    let counts = unresolved_block(|c| c.untrusted = c.footprints);
+    let d = below_floor(&counts, SEA_GAIN, Some(third));
+    assert_ne!(
+        d,
+        Decision::Floor,
+        "a third scale that disagreed was overruled: {third:?}"
+    );
+}
+
+#[test]
+fn a_third_scale_that_disagrees_refuses_the_floor() {
+    check_third_disagrees(Gain {
+        area: Some(1.0),
+        spread: Some(1.0),
+    });
+}
+
+validation::negative_control!(
+    a_third_scale_that_disagrees_refuses_the_floor,
+    "a third scale that agrees",
+    expected = "a third scale that disagreed was overruled",
+    check_third_disagrees(SEA_GAIN)
+);
+
+/// A mask's edge: the left half's footprints masked (copy 3 failed to decode, its shape `shape`), the right half calm.
+fn mask_edge(n: usize, shape: [f32; 3]) -> QuadResolve {
+    resolve_of(n, 4, &|x, _| {
+        let mut c = vec![copy([0.0, 0.0, 1.0], 0); 4];
+        if x < n / 2 {
+            c[3] = CopyIn {
+                n: shape,
+                state: kernel::payload::STATE_DECODE_FAILED,
+                ..c[3]
+            };
+        }
+        c
+    })
+}
+
+/// Pass criterion, written before the run: a mask's edge at the floor (8 px root, N = 8), its unresolved footprints all
+/// masked and the rest resolved, stops at the root as Undetermined: a block whose only unresolved footprints have no
+/// spread is neither split nor floored.
+fn check_mask_edge(r: &QuadResolve) {
+    let p = Policy {
+        max_rel_depth: 4,
+        ..policy(Floor::Trigger)
+    };
+    let t = tree(
+        &[QuadAddress::root()],
+        N,
+        &|_| Held::Resolved(r),
+        &on_root(8.0),
+        &p,
+    );
+    assert!(
+        t.leaves.len() == 1 && t.leaves[0].decision == Decision::Undetermined,
+        "a mask's edge did not stop at the root as undetermined: {:?}",
+        t.stops()
+    );
+}
+
+#[test]
+fn a_mask_s_edge_stops_as_undetermined() {
+    check_mask_edge(&mask_edge(N, [f32::NAN; 3]));
+}
+
+validation::negative_control!(
+    a_mask_s_edge_stops_as_undetermined,
+    "the masked copies given a finite shape, so their spread is read",
+    expected = "a mask's edge did not stop at the root as undetermined",
+    check_mask_edge(&mask_edge(N, [0.0, 0.0, 1.0]))
+);
+
+/// Pass criterion, written before the run: an untrusted sea at the floor (8 px root, N = 8) whose level-1 quads hold a
+/// standing merge memory (their structured weight unchanged, as when a landing's `error_ratio` crosses the threshold)
+/// is still refused the Floor at level 1 and floors at level 2: the memory never overrules a trust refusal.
+fn check_memory_honours_trust(third_scale: bool) {
+    let r = untrusted_sea(N);
+    let p = Policy {
+        max_rel_depth: 4,
+        third_scale,
+        ..policy(Floor::Trigger)
+    };
+    let held = |a: QuadAddress| {
+        if a.level >= 0 {
+            Held::Resolved(&r)
+        } else {
+            Held::Not
+        }
+    };
+    let t = remembering(
+        &[QuadAddress::root()],
+        N,
+        &held,
+        &on_root(8.0),
+        &p,
+        &|a, _| a.level == 1,
+    );
+    assert!(
+        t.floored_by_memory.is_empty()
+            && t.leaves
+                .iter()
+                .all(|l| l.decision == Decision::Floor && l.cell.level == 2),
+        "a merge memory overruled a trust refusal: floored by memory {:?}, leaves {:?}",
+        t.floored_by_memory,
+        t.leaves
+            .iter()
+            .map(|l| (l.cell.level, l.decision))
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(t.refused_by_trust.len(), 4);
+}
+
+#[test]
+fn a_merge_memory_never_overrules_a_trust_refusal() {
+    check_memory_honours_trust(true);
+}
+
+validation::negative_control!(
+    a_merge_memory_never_overrules_a_trust_refusal,
+    "the trust rule off: nothing refused, so level 1 floors",
+    expected = "a merge memory overruled a trust refusal",
+    check_memory_honours_trust(false)
+);

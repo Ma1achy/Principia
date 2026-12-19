@@ -335,9 +335,11 @@ the best refinement order and the best *display* order coincide.
 the bulk or in a gap** — and *failing to cut the bulk is what makes the policy simultaneously good and
 untunable* on those charts.
 
-**A cheap estimator that avoids needing a full cache is the concrete unbuilt next step.** It would let
-the system know which regime a slice is in *before* descending, which affects tiering, budget
-prediction, and possibly the UI.
+**The estimator** (`engine::quadtree::sea`) reads `k` footprints of the deepest level at the Halton (2, 3)
+points of the view's square, the share of them over `eps` the estimate. The points are deterministic, so
+its error has no general bound; a random sample's `√(p(1 − p)/k)` is the scale it is compared against, and
+on the two measured views every estimate fell within three of it. It names the regime (gap under 0.005, bulk over 0.05) *before* descending,
+which affects tiering, budget prediction, and possibly the UI.
 
 ### 5.2 The tolerance is inert exactly where the policy works
 
@@ -385,7 +387,7 @@ count.** This extends the standing rule (never quote a leaf count without its st
 
 - **The two `alpha_area` defects** (§2.2). Both are bugs with reproductions; the fixes are ruled (R-42) and land
   with the refinement task.
-- **A cheap `sea_fraction` estimator** (§5.1) — the named next step.
+- **The `sea_fraction` estimator** (§5.1) is built; its accuracy on a deeper lattice than 8 is unmeasured.
 - **Depth beyond level 6.** Every tree in the tolerance study is capped; nothing is known past it.
 - **A calibrated grid.** All 36 cells ran shipped defaults; a calibrated `tau` moves several by an
   order.

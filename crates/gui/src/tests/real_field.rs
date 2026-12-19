@@ -532,6 +532,7 @@ mod quad_screen {
             frontier: Default::default(),
             resolves: Default::default(),
             tau: Default::default(),
+            refused_by_trust: 0,
         };
         let window = Rect::from_min_max(pos2(0.0, 0.0), pos2(200.0, 100.0));
         let r = screen_rect([0.0, 0.0, 1.0, 1.0], window, FIGURE);
@@ -677,6 +678,7 @@ mod quad_lines {
             frontier: Default::default(),
             resolves: Default::default(),
             tau: Default::default(),
+            refused_by_trust: 0,
         }
     }
 

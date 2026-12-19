@@ -291,7 +291,7 @@ no commuting problem [RC §6.5]. This also covers triple collision / triple ejec
 | `spread_winner` | 2 bits | which contributor won the `max`; makes parent↔child switching visible [RC §7.13]. Codes (REQ-PAY-094; R-72): 0 `spread_shape`, 1 `spread_event`, a tie 0, the first operand of the `max`; 2 and 3 unused |
 
 ```
-ensemble_spread = max(spread_shape, spread_event)        -- how error_ratio enters is OPEN
+ensemble_spread = max(spread_shape, spread_event)        -- error_ratio does not enter it
 ```
 
 > **Uniformity invariant — every footprint carries `E+1` copies at all times; no copy is ever removed
@@ -397,8 +397,12 @@ Four properties of this block, all measured:
    1.0 to 6.7 [RC §7.11]. But there is no principled binary "failed" category to exclude on
    [RC §7.17], so the remedy is **measurement, not exclusion**: `error_ratio` reports how much of a
    footprint's apparent spread is numerical rather than physical, and the sample stays uniform.
-   **How it should enter `ensemble_spread` is open** — it is unbounded above, so it cannot naively
-   join a `max` of bounded contributors without reintroducing the §7.15c defect.
+   It enters neither `ensemble_spread` nor "unresolved": it is unbounded above, so it cannot join a
+   `max` of bounded contributors without reintroducing the §7.15c defect. It gates the estimator: a
+   footprint over `refine_error_ratio_trust` (10) is untrusted, and a block holding one floors only
+   when a third scale agrees, the exponent from the grandparent and from the parent both flooring (no
+   gain, or the noise stop); with no third scale the stop is refused and the block splits to acquire one.
+   Both spans read the same fine footprints, so this is a consistency check, not independent evidence.
 3. **`alpha_energy` is a free per-quad correctness check** — the field excluded for having *no*
    dynamics turns out to be the ideal control. If `|alpha_energy − 1| > 0.05`, every exponent from
    that quad is untrustworthy.

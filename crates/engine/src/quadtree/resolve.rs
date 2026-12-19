@@ -9,7 +9,9 @@
 //!   footprint reads 1. The event class is the currently tightest pair while the copy runs or has reached the
 //!   horizon, and its outcome (`class ⊕ detail`) once it has stopped on an event or failed;
 //! - `ensemble_spread = max(spread_shape, spread_event)`, the max NaN-propagating ([`nan_max`]);
-//! - `error_ratio = σ_E(t) / σ_E(0)`, `σ` the maximum deviation from the median: a readout, never a split input.
+//! - `error_ratio = σ_E(t) / σ_E(0)`, `σ` the maximum deviation from the median: never a split input and never part
+//!   of `ensemble_spread` (it is unbounded above, so it cannot join a max of bounded contributors). A footprint whose
+//!   ratio exceeds `refine_error_ratio_trust` is [`Footprint::untrusted`]: the trust flag the stop reads.
 //!
 //! With fewer than two copies both spreads are 0, so at `E = 0` nothing is over `tau`.
 //!
@@ -44,6 +46,7 @@ use kernel::payload::{
     f32_to_f16_word, landing_tick, landings, ReadParams, STATE_BOUNDED, STATE_DECODE_FAILED,
     STATE_RUNNING, STATE_SIM_FAILED,
 };
+use ledger::constants::EPS_E;
 use ledger::schema::Location;
 
 use super::{qr_class_histogram_bin, QuadReduction};
@@ -65,6 +68,10 @@ pub struct CopyIn {
     pub branch: Option<u32>,
     /// `E_0` and the energy at the landing, for `error_ratio`.
     pub energy: [f32; 2],
+    /// The sticky `saturated` bit: the substep law's cap, or a regularised march's separation floor or entry cap.
+    pub saturated: bool,
+    /// The energy-suspect predicate on the regularised drift's latch, at the register's `eps_e`.
+    pub suspect: bool,
 }
 
 impl CopyIn {
@@ -78,6 +85,10 @@ impl CopyIn {
             unusable_from: record.first_unusable(read),
             branch: None,
             energy: [s.E_0, s.E_0 + s.energy_drift],
+            saturated: s.saturated,
+            // A non-finite `E_0` reads suspect: `max` in the predicate would drop it and divide by the floor.
+            suspect: !s.E_0.is_finite()
+                || kernel::payload::suspect_energy(s.dE_reg_max, s.E_0, EPS_E.number() as f32),
         }
     }
 }
@@ -222,8 +233,11 @@ pub struct Footprint {
     pub spread_event: f64,
     pub ensemble_spread: f64,
     pub winner: Winner,
-    /// A readout only.
+    /// Never a split input: the stop reads it only through [`Footprint::untrusted`].
     pub error_ratio: f64,
+    /// `error_ratio > refine_error_ratio_trust`: part of the spread is integration error. A NaN ratio (no meter)
+    /// is not untrusted; an infinite one (a broken meter) is.
+    pub untrusted: bool,
     /// `ensemble_spread > tau`, on an unflagged footprint.
     pub over_tau: bool,
     /// The copies disagree on event class (`spread_event > 0`), on an unflagged footprint: a clause of its own, so it
@@ -267,6 +281,7 @@ pub fn footprint(copies: &[CopyIn], landing: u32, tau: f64) -> Footprint {
     let shape = spread_shape(&n);
     let event = spread_event(&classes);
     let (ensemble, winner) = ensemble_spread(shape, event);
+    let ratio = error_ratio(&copies.iter().map(|c| c.energy).collect::<Vec<_>>());
     let reads: Vec<CopyRead> = copies.iter().map(seam_read).collect();
     let seam = copies.iter().any(|c| c.branch.is_some()) && straddled(&reads);
     let non_finite = reads.contains(&CopyRead::NonFinite);
@@ -285,7 +300,8 @@ pub fn footprint(copies: &[CopyIn], landing: u32, tau: f64) -> Footprint {
         spread_event: event,
         ensemble_spread: ensemble,
         winner,
-        error_ratio: error_ratio(&copies.iter().map(|c| c.energy).collect::<Vec<_>>()),
+        error_ratio: ratio,
+        untrusted: ratio > ledger::constants::REFINE_ERROR_RATIO_TRUST.number(),
         over_tau,
         disagree,
         undetermined,
@@ -364,6 +380,11 @@ pub struct Counts {
     pub structured: u32,
     /// Footprints whose copy 0 repeats another's.
     pub repeat: u32,
+    /// Unresolved footprints, not exhausted, with no finite `ensemble_spread` (a masked or non-finite copy): what a
+    /// median of the spreads drops. Disjoint from `exhausted`, so the two sum to the footprints with no spread to read.
+    pub unread: u32,
+    /// Footprints the trust flag marks ([`Footprint::untrusted`]).
+    pub untrusted: u32,
     /// `N²`.
     pub footprints: u32,
 }
@@ -381,6 +402,8 @@ impl Counts {
             seam: count(|p| p.seam),
             structured: count(|p| p.structured),
             repeat: count(|p| p.repeat),
+            unread: count(|p| p.unresolved && !p.exhausted && !p.ensemble_spread.is_finite()),
+            untrusted: count(|p| p.untrusted),
             footprints: footprints.len() as u32,
         }
     }

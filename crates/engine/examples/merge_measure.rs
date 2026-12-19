@@ -135,6 +135,8 @@ fn of_words(w: &[u32]) -> CopyIn {
         unusable_from: (w[5] != u32::MAX).then_some(w[5]),
         branch: None,
         energy: [f32::from_bits(w[6]), f32::from_bits(w[7])],
+        saturated: false,
+        suspect: false,
     }
 }
 
@@ -326,6 +328,7 @@ fn policy() -> Policy {
         floor: Floor::Trigger,
         budget_level: Some((FINEST - 3) as i32),
         alpha_lo: Policy::alpha_lo(),
+        third_scale: true,
     }
 }
 

@@ -37,6 +37,7 @@ pub mod motion;
 pub mod planner;
 pub mod repeat;
 pub mod resolve;
+pub mod sea;
 pub mod state;
 
 pub use generated::*;
