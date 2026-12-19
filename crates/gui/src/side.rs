@@ -371,6 +371,8 @@ pub struct QuadOverlay {
     pub tau: f64,
     /// The quads the trust rule refused a Floor ([`adaptive::Tree::refused_by_trust`]).
     pub refused_by_trust: usize,
+    /// The quads the 2:1 balance made ([`adaptive::Tree::balance_forced`]).
+    pub balance_forced: usize,
 }
 
 /// The quads the side asks for under `tree`, at most `cap` but never fewer than the picture's: the criterion's off-screen
@@ -1487,6 +1489,8 @@ impl RealSide {
             budget_level: Some(budget_level),
             alpha_lo: adaptive::Policy::alpha_lo(),
             third_scale: true,
+            integration_floor: true,
+            balance: true,
         };
         let source = self.settings.source.clone();
         let planes = self.planes() as u32;
@@ -2646,6 +2650,7 @@ impl EngineSide for RealSide {
             device: self.real_source_device(),
             stops: w.map_or_else(Vec::new, |w| w.tree.breakdown(w.deepest)),
             refused_by_trust: w.map_or(0, |w| w.tree.refused_by_trust.len()),
+            balance_forced: w.map_or(0, |w| w.tree.balance_forced.len()),
             live: self.live.counts(),
             frontier: self.frontier_readout,
             resolves: self.resolves.quads.clone(),

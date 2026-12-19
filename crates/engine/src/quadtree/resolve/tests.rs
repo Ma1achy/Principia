@@ -28,6 +28,7 @@ fn copy(n: [f32; 3], class: u32) -> CopyIn {
         energy: [-1.0, -1.0],
         saturated: false,
         suspect: false,
+        steps: Default::default(),
     }
 }
 

@@ -49,7 +49,11 @@
 
 use std::collections::BTreeMap;
 
-use ledger::constants::{REFINE_ALPHA_LO, REFINE_MERGE_BAND, REFINE_STRUCTURE_MIN};
+use std::collections::HashSet;
+
+use ledger::constants::{
+    REFINE_ALPHA_LO, REFINE_FLOOR_SHARE, REFINE_MERGE_BAND, REFINE_STRUCTURE_MIN,
+};
 
 use super::resolve::{Counts, Footprint, QuadResolve};
 use super::{pow2, QuadAddress};
@@ -82,11 +86,18 @@ pub enum Decision {
     Collapsed,
     /// Released by a merge: the live tree let it go when its parent stopped again ([`live`]). Never a leaf.
     Merged,
+    /// The integrator did not resolve it: most of its unresolved footprints have a copy whose separation hit the
+    /// regularised floor and a drift-suspect copy, in it and in its box one level up. Terminal: a finer cell re-samples
+    /// what the integrator cannot resolve.
+    IntegrationFloor,
+    /// Split to keep the 2:1 balance, not because the criterion asked: a leaf beside it is two or more levels finer.
+    /// Never a leaf.
+    BalanceForced,
 }
 
 impl Decision {
     /// Every decision, in the order the overlay lists them.
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 14] = [
         Self::Pending,
         Self::Keep,
         Self::Seam,
@@ -99,6 +110,8 @@ impl Decision {
         Self::Floor,
         Self::Collapsed,
         Self::Merged,
+        Self::IntegrationFloor,
+        Self::BalanceForced,
     ];
 
     /// The decision's name as the overlay's label says it.
@@ -116,6 +129,8 @@ impl Decision {
             Self::Floor => "floor",
             Self::Collapsed => "collapsed",
             Self::Merged => "merged",
+            Self::IntegrationFloor => "integration floor",
+            Self::BalanceForced => "balance",
         }
     }
 
@@ -123,23 +138,39 @@ impl Decision {
     /// region the cap cut is not reported as kept.
     fn rank(self) -> u8 {
         match self {
-            Self::Split => 10,
-            Self::MaxLevel => 9,
-            Self::BudgetExhausted => 8,
-            Self::MaxRelDepth => 7,
-            Self::ScreenFloor => 6,
-            Self::Collapsed => 5,
-            Self::Undetermined => 4,
+            Self::Split => 11,
+            Self::MaxLevel => 10,
+            Self::BudgetExhausted => 9,
+            Self::MaxRelDepth => 8,
+            Self::ScreenFloor => 7,
+            Self::Collapsed => 6,
+            Self::Undetermined => 5,
+            Self::IntegrationFloor => 4,
             Self::Floor => 3,
             Self::Seam => 2,
             Self::Keep => 1,
-            Self::Pending | Self::Merged => 0,
+            Self::Pending | Self::Merged | Self::BalanceForced => 0,
         }
     }
 
     /// Whether the decision is a stop: neither a split, nor a quad still to come, nor one released.
     pub fn is_stop(self) -> bool {
-        !matches!(self, Self::Split | Self::Pending | Self::Merged)
+        !matches!(
+            self,
+            Self::Split | Self::Pending | Self::Merged | Self::BalanceForced
+        )
+    }
+
+    /// Whether the decision splits the quad: by the criterion or the camera, or for the balance.
+    pub fn splits(self) -> bool {
+        matches!(self, Self::Split | Self::BalanceForced)
+    }
+
+    /// Whether the 2:1 balance may split a leaf that stopped for it: a criterion's stop that a finer cell does not
+    /// contradict. Don't split a terminal stop (the integration floor, Undetermined, Collapsed) or a cap: a finer cell
+    /// re-samples what the integrator or the decode cannot resolve, and a cap is the depth the view allows.
+    fn balances(self) -> bool {
+        matches!(self, Self::Keep | Self::Seam | Self::Floor)
     }
 }
 
@@ -208,6 +239,11 @@ pub struct Policy {
     pub alpha_lo: f64,
     /// The trust rule: an untrusted block floors only where a third scale agrees. Off, the trust flag is not read.
     pub third_scale: bool,
+    /// The integration floor: a block the integrator did not resolve stops as [`Decision::IntegrationFloor`].
+    pub integration_floor: bool,
+    /// The 2:1 balance: a leaf the view sees two or more levels coarser than a neighbour splits
+    /// ([`Decision::BalanceForced`]).
+    pub balance: bool,
 }
 
 impl Policy {
@@ -344,18 +380,12 @@ impl Gain {
     ) -> Option<Self> {
         // The child against its own box in its ancestor, not the sibling set: under the block grain a kept quadrant has
         // no child quad, so a sibling sum has gaps.
+        if fine.n != coarse.n {
+            return None;
+        }
         let k = at.level - from.level;
-        if !(1..=2).contains(&k) || fine.n != coarse.n || at.parent_at(from.level) != Some(from) {
-            return None;
-        }
-        let n = coarse.n;
-        let side = n >> k;
-        if side == 0 {
-            return None;
-        }
-        let ox = (at.i - (from.i << k)) as usize * side;
-        let oy = (at.j - (from.j << k)) as usize * side;
-        let boxed = || coarse.region([ox, ox + side], [oy, oy + side]);
+        let (x, y) = box_in(at, from, coarse.n)?;
+        let boxed = || coarse.region(x, y);
         let unresolved = boxed().filter(|p| p.unresolved).count();
         let coarse_structured = above_chance(boxed().filter(|p| p.structured).count() as u32);
         let fine_structured = above_chance(fine.counts.structured);
@@ -382,6 +412,48 @@ impl Gain {
     }
 }
 
+/// The texels of the quad at `at`'s box in its ancestor at `from`, one or two levels up, of `N = n`: `None` where `from`
+/// is not such an ancestor or the box is under a texel.
+fn box_in(at: QuadAddress, from: QuadAddress, n: usize) -> Option<([usize; 2], [usize; 2])> {
+    let k = at.level - from.level;
+    if !(1..=2).contains(&k) || at.parent_at(from.level) != Some(from) {
+        return None;
+    }
+    let side = n >> k;
+    if side == 0 {
+        return None;
+    }
+    let ox = (at.i - (from.i << k)) as usize * side;
+    let oy = (at.j - (from.j << k)) as usize * side;
+    Some(([ox, ox + side], [oy, oy + side]))
+}
+
+/// Whether `counts` read the integrator as not resolving the block: something unresolved, and at least
+/// `refine_floor_share` of it with a limited copy and as much with a drift-suspect copy.
+pub fn integration_limited(counts: &Counts) -> bool {
+    let share = REFINE_FLOOR_SHARE.number();
+    let least = share * f64::from(counts.unresolved);
+    counts.unresolved > 0
+        && f64::from(counts.limited) >= least
+        && f64::from(counts.suspect) >= least
+}
+
+/// Whether the quad at `address`, resolved at `n` texels, is integration-limited in its box in its parent where that
+/// is resolved: the integration floor's persistence over one level.
+fn persists<'a>(n: usize, address: QuadAddress, held: &dyn Fn(QuadAddress) -> Held<'a>) -> bool {
+    let Some(from) = address.parent() else {
+        return false;
+    };
+    let Held::Resolved(coarse) = held(from) else {
+        return false;
+    };
+    let Some((x, y)) = box_in(address, from, n).filter(|_| coarse.n == n) else {
+        return false;
+    };
+    let boxed: Vec<Footprint> = coarse.region(x, y).copied().collect();
+    integration_limited(&Counts::of(&boxed))
+}
+
 /// Where a block is and what is known of the split that made its quad.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Read {
@@ -391,6 +463,8 @@ pub struct Read {
     pub gain: Option<Gain>,
     /// The third scale: the gain from the parent, where `gain` is from the grandparent and the parent is resolved too.
     pub third: Option<Gain>,
+    /// The quad's box in its parent is integration-limited too ([`integration_limited`]).
+    pub persists: bool,
 }
 
 impl Read {
@@ -399,6 +473,7 @@ impl Read {
         seen: true,
         gain: None,
         third: None,
+        persists: false,
     };
 }
 
@@ -495,6 +570,13 @@ fn decide_why(
                 Decision::Keep
             };
             return (d, false);
+        }
+        // Read before the area exponent and the trust rule: an untrusted spread is what the integration floor is for,
+        // and refusing its Floor to split would re-sample what the integrator cannot resolve. Persistence over one
+        // level is the plan's "stays high"; the plan is unclear here, chose one level because the parent's box is the
+        // only other scale a quad has read when it is decided.
+        if policy.integration_floor && !blind && read.persists && integration_limited(counts) {
+            return (Decision::IntegrationFloor, false);
         }
         // A blind block is Undetermined below, never floored: its spread is over truncated or unreadable copies,
         // which says nothing about the field.
@@ -609,6 +691,8 @@ pub struct Tree {
     pub floored_by_memory: Vec<QuadAddress>,
     /// The quads with a block the trust rule refused a Floor: untrusted, with no third scale agreeing.
     pub refused_by_trust: Vec<QuadAddress>,
+    /// The quads the 2:1 balance made: a child of a leaf it split, which the criterion did not ask for.
+    pub balance_forced: Vec<QuadAddress>,
 }
 
 impl Tree {
@@ -741,20 +825,76 @@ pub fn remembering<'a>(
     policy: &Policy,
     stands: &dyn Fn(QuadAddress, &QuadResolve) -> bool,
 ) -> Tree {
-    let mut t = Tree::default();
-    let at = Look {
-        n,
-        held,
-        camera,
-        policy,
-        stands,
+    let deepest = policy.deepest(camera);
+    let mut forced = HashSet::new();
+    // Each round splits the leaves two or more levels coarser than a neighbour, which can leave their children two
+    // under a neighbour of theirs: to a fixed point, which comes since only cells above `deepest` are ever added.
+    loop {
+        let at = Look {
+            n,
+            held,
+            camera,
+            policy,
+            stands,
+            forced: &forced,
+        };
+        let mut t = Tree::default();
+        for &root in roots {
+            if camera.sees(root) {
+                descend(&mut t, root, 0.0, &at);
+            }
+        }
+        if !policy.balance {
+            return t;
+        }
+        let want: Vec<QuadAddress> = unbalanced(&t, deepest)
+            .into_iter()
+            .filter(|a| !forced.contains(a))
+            .collect();
+        if want.is_empty() {
+            return t;
+        }
+        forced.extend(want);
+    }
+}
+
+/// The cells of the leaves the view sees that are two or more levels coarser than a leaf beside them across an edge,
+/// stopped where the balance may split them ([`Decision::balances`]) and above `deepest`.
+pub fn unbalanced(t: &Tree, deepest: i32) -> Vec<QuadAddress> {
+    let cells: std::collections::HashMap<QuadAddress, Decision> = t
+        .leaves
+        .iter()
+        .filter(|l| l.seen)
+        .map(|l| (l.cell, l.decision))
+        .collect();
+    let Some(coarsest) = cells.keys().map(|a| a.level).min() else {
+        return Vec::new();
     };
-    for &root in roots {
-        if camera.sees(root) {
-            descend(&mut t, root, 0.0, &at);
+    let mut want = Vec::new();
+    for fine in cells.keys() {
+        for (di, dj) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+            // The leaf over the cell beside `fine`: the same level or coarser, found by walking up. One finer is
+            // never what holds it, since that is inside the cell beside.
+            let mut at = QuadAddress {
+                level: fine.level,
+                i: fine.i + di,
+                j: fine.j + dj,
+            };
+            while at.level >= coarsest {
+                if let Some(&d) = cells.get(&at) {
+                    if at.level + 1 < fine.level && at.level < deepest && d.balances() {
+                        want.push(at);
+                    }
+                    break;
+                }
+                let Some(up) = at.parent() else { break };
+                at = up;
+            }
         }
     }
-    t
+    want.sort_by_key(|a| (a.level, a.j, a.i));
+    want.dedup();
+    want
 }
 
 /// What a descent reads: the quads held, the camera, the policy and the merge memories.
@@ -764,6 +904,8 @@ struct Look<'a, 'h> {
     camera: &'h Camera,
     policy: &'h Policy,
     stands: &'h dyn Fn(QuadAddress, &QuadResolve) -> bool,
+    /// The cells the 2:1 balance splits: a leaf's cell, a whole quad's or a quadrant's.
+    forced: &'h HashSet<QuadAddress>,
 }
 
 /// The gain of the split that made the quad at `address`, resolved as `r`: from its grandparent where that is resolved
@@ -795,6 +937,7 @@ fn descend(t: &mut Tree, address: QuadAddress, complexity: f64, at: &Look) {
         camera,
         policy,
         stands,
+        forced,
     } = *at;
     let seen = camera.sees(address);
     let whole = |t: &mut Tree, decision: Decision, complexity: f64| {
@@ -835,6 +978,7 @@ fn descend(t: &mut Tree, address: QuadAddress, complexity: f64, at: &Look) {
         }),
         Held::Resolved(r) => {
             let (gain, third) = gain_of(r, address, held);
+            let persists = policy.integration_floor && persists(n, address, held);
             let mut refused = [false; 4];
             let counts = block_counts(r, policy.grain);
             let b = n / effective_grain(policy.grain, n);
@@ -851,6 +995,7 @@ fn descend(t: &mut Tree, address: QuadAddress, complexity: f64, at: &Look) {
                         seen: child_seen(at),
                         gain,
                         third,
+                        persists,
                     };
                     let (d, r) = decide_why(c, level, n, camera, policy, &read);
                     refused[at] |= r;
@@ -897,6 +1042,22 @@ fn descend(t: &mut Tree, address: QuadAddress, complexity: f64, at: &Look) {
         Some(Decision::Split) if over_budget => (Some(Decision::BudgetExhausted), share),
         d => (d, share),
     });
+    // The balance splits a whole leaf's cell (its four quadrants) or a quadrant's, after the criterion and never in its
+    // place: it only adds.
+    let by_criterion = quadrants.iter().any(|q| q.0 == Some(Decision::Split));
+    let mut balanced = [false; 4];
+    let quadrants: [(Option<Decision>, f64); 4] = std::array::from_fn(|k| match quadrants[k] {
+        (Some(d), share)
+            if d.balances()
+                && level < policy.deepest(camera)
+                && (forced.contains(&address)
+                    || children.is_some_and(|c| forced.contains(&c[k]))) =>
+        {
+            balanced[k] = true;
+            (Some(Decision::Split), share)
+        }
+        q => q,
+    });
     if quadrants.iter().all(|q| q.0 != Some(Decision::Split)) {
         let stop = quadrants
             .iter()
@@ -907,12 +1068,19 @@ fn descend(t: &mut Tree, address: QuadAddress, complexity: f64, at: &Look) {
     }
     t.nodes.push(Node {
         address,
-        decision: Decision::Split,
+        decision: if by_criterion {
+            Decision::Split
+        } else {
+            Decision::BalanceForced
+        },
     });
     let Some(children) = children else {
         return;
     };
     for (k, child) in children.into_iter().enumerate() {
+        if balanced[k] {
+            t.balance_forced.push(child);
+        }
         match quadrants[k] {
             (Some(Decision::Split), share) => descend(t, child, share, at),
             (Some(d), share) => t.leaves.push(Leaf {

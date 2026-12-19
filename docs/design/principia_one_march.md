@@ -33,7 +33,8 @@ What that costs:
   and `t_dmin_step` are on different grids.
 - **A half-wrong flag.** `saturated` (descriptor bit 5) is set by the unregularised substep law
   (`driver/substep.rs`) under pairs that ignore `n_sub`, as well as by the regularised floor and entry-cap signals,
-  which are correct. The refinement's integration floor reads `saturated`, so it waits for this fix.
+  which are correct. The refinement's integration floor reads the separation-floor count, not `saturated`, so with
+  regularisation off it reads nothing until this is fixed.
 - **Dead mid-interval pausing.** `Resume` (39 words, `driver/carried.rs`), `advance_work` and `march_on_work` get a
   finite work bound only in tests; the app passes `u32::MAX`. The pause logic is copied into Heggie, logH and
   Aarseth–Zare, and contradicts the contract's "it never stops between boundaries"

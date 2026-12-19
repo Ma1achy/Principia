@@ -211,6 +211,13 @@ delete its line when it's done.
   however far `E_t` spread; a σ_E(0) of a few ulps makes the ratio rounding noise, read untrusted. Both reach an
   energy-normalised view (every `E_0 = E*`) and cells past the f32 floor. The fix: read `s0 = 0` with a spread `E_t`
   as infinite, and floor σ_E(0) at a few ulps of `|E_0|` or mark normalised views as no meter; a test for each.
-- **Every regularised copy reads `saturated`.** Under Heggie the entry-cap signal fires on every copy of both replay
-  views (at least 247 hits by `t = 0.5`; no floor hits), so `saturated` cannot tell an integration-limited quad from any
-  other, and the integration floor cannot read it as it stands.
+- **The integration floor never fires on the measured views.** It reads the separation floor (`floor_hits > 0`), not
+  `saturated`, which the entry-cap hit sets on every regularised copy. On lattices 3–8 of both replay views no copy hit
+  the separation floor or the interval step cap, so no block reaches the floor (`adaptive_measure integration`). Under
+  default settings it is all but unreachable: Heggie's floor signal needs a regularised separation `|Qᵢ|²` or `dt/dτ`
+  below 1e-37 (f32; 1e-300 in f64) at a step point, a near-exactly collisional orbit, the singularity the
+  regularisation removes. Once a signal that fires is wired in: the f32 and f64 thresholds differ, so it needs a
+  CPU/GPU agreement test; a partly budget-exhausted block still counts its exhausted footprints in the shares, and the
+  parent's box in `persists` has no blind test. The entry-cap rate (median 0.66 near-field, 0.55 sea) runs the other way: a footprint whose copies hit the cap more often
+  resolves more often under refinement (AUC 0.41 and 0.35 for staying unresolved). What marks a footprint the
+  integrator cannot resolve under Heggie is open: the calibration traces on near-collision fixtures are not built.

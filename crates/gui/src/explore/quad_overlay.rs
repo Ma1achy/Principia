@@ -661,7 +661,7 @@ pub fn resolve_readout(
     let copies = shown.first().map_or(0, |r| r.copies);
     let mut text = format!(
         "unresolved {} of {} footprints · over τ {} · classes disagree {} · undetermined {} · exhausted {} · no spread {} \
-         · seam {} · untrusted {} · τ {} · E+1 = {}",
+         · seam {} · untrusted {} · at the separation floor {} · drift-suspect {} · τ {} · E+1 = {}",
         sum(|c| c.unresolved),
         sum(|c| c.footprints),
         sum(|c| c.over_tau),
@@ -671,6 +671,8 @@ pub fn resolve_readout(
         sum(|c| c.unread),
         sum(|c| c.seam),
         sum(|c| c.untrusted),
+        sum(|c| c.limited),
+        sum(|c| c.suspect),
         overlay.tau,
         copies,
     );
@@ -684,9 +686,10 @@ pub fn resolve_readout(
             overlay.tau,
         );
         text.push_str(&format!(
-            "\nsea_fraction(τ) of the footprints shown {} · Floor refused by trust in {} quads",
+            "\nsea_fraction(τ) of the footprints shown {} · Floor refused by trust in {} quads · balance-forced {} quads",
             value(sea),
             overlay.refused_by_trust,
+            overlay.balance_forced,
         ));
     }
     if waiting > 0 {
@@ -709,13 +712,15 @@ pub fn resolve_readout(
             "resolved"
         };
         text.push_str(&format!(
-            "\n{} texel ({x}, {y}): ensemble spread {} = max(shape {}, event {}), {winner} wins · error_ratio {}{} · {verdict}",
+            "\n{} texel ({x}, {y}): ensemble spread {} = max(shape {}, event {}), {winner} wins · error_ratio {}{}{}{} · {verdict}",
             address_label(address),
             value(f.ensemble_spread),
             value(f.spread_shape),
             value(f.spread_event),
             value(f.error_ratio),
             if f.untrusted { " untrusted" } else { "" },
+            if f.limited { " · at the separation floor" } else { "" },
+            if f.suspect { " · drift-suspect" } else { "" },
         ));
     }
     text

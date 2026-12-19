@@ -361,7 +361,20 @@ runs 0.30× at `tau=eps` and **15.26×** at `tau=eps/3.3`.
 
 ## 6. Decision variants, and the second budget line
 
-`Keep`, `Split`, `Floor`, `ScreenFloor`, `Undetermined`, `Collapsed`, `Merged`, `BalanceForced`.
+`Keep`, `Split`, `Floor`, `ScreenFloor`, `Undetermined`, `Collapsed`, `Merged`, `BalanceForced`, `IntegrationFloor`.
+
+**`IntegrationFloor`** (`engine::quadtree::adaptive`): a block stops there where, among its unresolved footprints, at
+least `refine_floor_share` have a copy whose separation hit the regularised floor and at least as many a drift-suspect
+copy, and its quad's box in the parent reads the same (persistence over one level). It is read where the criterion
+decides, before the area exponent and the trust rule, never on a block that is blind (out of steps or unreadable) or
+collapsed. Terminal: a finer cell re-samples what the integrator does not resolve. It does not read `saturated`, which
+the entry-cap hit sets on nearly every regularised copy.
+
+**`BalanceForced`** (`engine::quadtree::adaptive`, `Policy::balance`): after the criterion, a leaf the view sees two or
+more levels coarser than a leaf beside it across an edge is split, to a fixed point, its node marked `BalanceForced`
+where no quadrant split for the criterion. Only a Keep, Seam or Floor leaf is split this way, never a terminal stop or a
+cap, and never past the deepest level the view allows. The quads it makes are counted (`Tree::balance_forced`) so the
+share of the budget spent on geometry rather than physics is read, not inferred.
 
 *15 Nov 2026 (TASK-M2-59; REQ-CHART-094; `principia_chart_composition.md` § 7.4):* and **`Seam`**. §0.1's
 `Keep ⟺ n_unresolved == 0 ∧ tile_size_px ≤ 1` reads that count as resolved, and a seam-flagged footprint is not (§1).
