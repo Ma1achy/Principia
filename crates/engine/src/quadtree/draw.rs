@@ -96,8 +96,30 @@ pub fn pin_draws(draws: &[Draw], cache: &mut QuadCache, key_of: &dyn Fn(QuadAddr
     }
 }
 
-/// The body copy `copy` of the quad `from` is drawn with: copy `copy`'s own entry, else copy 0's (a copy still to come
-/// is drawn as the quad's centres: a blank there would darken the edges until it arrives), `None` where neither is held.
+/// Whether the copies of `0..copies` of a quad held (copy `k`'s key from `key_of`) are all of one flavour
+/// ([`QuadKey::checkered`]): what a resolve averages. A bundle part checkered and part whole holds two landings in one
+/// pixel; it waits for the planner to ask the odd copies again. Whether every copy is held is the caller's to ask.
+pub fn one_flavour(cache: &QuadCache, key_of: &dyn Fn(u32) -> QuadKey, copies: u32) -> bool {
+    flavours_held(cache, key_of, copies, true)
+}
+
+/// [`one_flavour`], the flavours compared or not: a control's.
+pub(crate) fn flavours_held(
+    cache: &QuadCache,
+    key_of: &dyn Fn(u32) -> QuadKey,
+    copies: u32,
+    compared: bool,
+) -> bool {
+    let held: Vec<bool> = (0..copies)
+        .filter_map(|k| cache.held_key(&key_of(k)).map(|key| key.checkered))
+        .collect();
+    !compared || held.windows(2).all(|pair| pair[0] == pair[1])
+}
+
+/// The body copy `copy` of the quad `from` is drawn with: copy `copy`'s own entry where it is copy 0's flavour
+/// ([`QuadKey::checkered`]), else copy 0's (a copy still to come is drawn as the quad's centres: a blank there would
+/// darken the edges until it arrives; a copy of the other flavour would put two landings in one pixel), `None` where
+/// neither is held.
 /// `key_of` gives copy `k`'s key; an entry kept under another address is the canonical quad's, so it is drawn through
 /// `from`'s image under `repeats`. Don't draw it as it is: past copy 0 a reflected image keeps its own copies, so its
 /// copy 0 unreflected would be averaged with copies the other way up.
@@ -109,10 +131,10 @@ pub fn copy_body<'a>(
     key_of: &dyn Fn(u32) -> QuadKey,
     copy: u32,
 ) -> Option<Cow<'a, Body>> {
-    held_copy(cache, repeats, from, n, key_of, copy, true)
+    held_copy(cache, repeats, from, n, key_of, copy, (true, true))
 }
 
-/// [`copy_body`], with the image applied or not: a control's.
+/// [`copy_body`], with the image applied or not and the flavours compared or not: a control's.
 pub(crate) fn held_copy<'a>(
     cache: &'a QuadCache,
     repeats: &Repeats,
@@ -120,12 +142,17 @@ pub(crate) fn held_copy<'a>(
     n: usize,
     key_of: &dyn Fn(u32) -> QuadKey,
     copy: u32,
-    through_image: bool,
+    (through_image, compared): (bool, bool),
 ) -> Option<Cow<'a, Body>> {
-    let (key, body) = [copy, 0]
-        .into_iter()
-        .map(key_of)
-        .find_map(|key| cache.peek(&key).map(|body| (key, body)))?;
+    let zero = cache.held_key(&key_of(0)).map(|key| key.checkered);
+    let (key, body) = [copy, 0].into_iter().find_map(|k| {
+        let key = key_of(k);
+        let held = cache.held_key(&key)?.checkered;
+        if compared && k != 0 && zero.is_some_and(|z| z != held) {
+            return None;
+        }
+        cache.peek(&key).map(|body| (key, body))
+    })?;
     let image = repeats.image(from);
     // A translation reads the canonical quad as it is: only a reflection's image is built.
     Some(

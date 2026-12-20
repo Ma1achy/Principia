@@ -647,13 +647,26 @@ impl Kept for Watched {
         self.inner.top()
     }
 
-    fn to(&mut self, landing: Option<u32>, cancel: &Cancel) -> Result<Option<Stored>, FieldError> {
+    fn to_checkered(
+        &mut self,
+        landing: Option<u32>,
+        checker: Option<engine::checkerboard::Checker>,
+        cancel: &Cancel,
+    ) -> Result<Option<Stored>, FieldError> {
         let from = self.inner.stands();
         self.entered
             .lock()
             .expect("the record")
             .push(format!("on from {from:?} to {landing:?}"));
-        self.inner.to(landing, cancel)
+        self.inner.to_checkered(landing, checker, cancel)
+    }
+
+    fn texels(&self) -> &[u32] {
+        self.inner.texels()
+    }
+
+    fn marched(&self) -> usize {
+        self.inner.marched()
     }
 
     fn bytes(&self) -> usize {

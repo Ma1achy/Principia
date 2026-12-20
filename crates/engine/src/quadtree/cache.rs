@@ -59,6 +59,14 @@ pub struct QuadKey {
     /// top. Each landing is its own entry, so a scrub back to a landing already marched draws it with no pass. Don't
     /// key the horizon as `Some(top)`: the same quad would be two entries and a scrub to the end would march it again.
     pub landing: Option<u32>,
+    /// Whether the records hold the checkerboard's off phase one landing behind (`crate::checkerboard`), which texels
+    /// being [`crate::checkerboard::Checker::at`] of the address and landing: the body of a march of the live set. A
+    /// whole landing otherwise. Never set at the horizon's own landing or at landing 0 ([`QuadKey::checkered_if`]).
+    /// Not part of a cache entry's identity ([`QuadKey::same_entry`]): a quad copy at a landing is one entry, either
+    /// body a picture of that landing, and the held key says which. A resolve takes every copy of one flavour
+    /// ([`QuadCache::held_key`]); don't make each flavour its own entry, or a draw finds a copy under one and its
+    /// siblings under the other.
+    pub checkered: bool,
 }
 
 /// What computes a quad.
@@ -105,12 +113,37 @@ impl QuadKey {
             source,
             copy,
             landing: None,
+            checkered: false,
         }
     }
 
-    /// This key with its records at `landing` (`None`: the horizon's).
+    /// This key with its records at `landing` (`None`: the horizon's), not checkered: call
+    /// [`QuadKey::checkered_if`] after it.
     pub fn at_landing(self, landing: Option<u32>) -> Self {
-        Self { landing, ..self }
+        Self {
+            landing,
+            checkered: false,
+            ..self
+        }
+    }
+
+    /// This key checkered where `on` and its landing is past 0 and not the horizon's own: a landing the checkerboard
+    /// can leave half a landing behind.
+    pub fn checkered_if(self, on: bool) -> Self {
+        Self {
+            checkered: on && self.landing.is_some_and(|k| k > 0),
+            ..self
+        }
+    }
+
+    /// Whether `other` names the same cache entry: every field but [`QuadKey::checkered`].
+    pub fn same_entry(&self, other: &QuadKey) -> bool {
+        self.landing == other.landing
+            && self.address == other.address
+            && self.copy == other.copy
+            && self.n == other.n
+            && self.source == other.source
+            && self.sim == other.sim
     }
 }
 
@@ -264,6 +297,8 @@ impl QuadCache {
                 source,
                 copy,
                 landing,
+                // Not compared: the flavour is the held body's, not the entry's (`QuadKey::checkered`).
+                checkered: _,
             } = key;
             (self.fault(Fault::IgnoreSim) || entry.key.sim == *sim)
                 && (self.fault(Fault::IgnoreAddress) || entry.key.address == *address)
@@ -278,7 +313,7 @@ impl QuadCache {
         }
         #[cfg(not(feature = "controls"))]
         {
-            entry.key == *key
+            entry.key.same_entry(key)
         }
     }
 
@@ -310,6 +345,17 @@ impl QuadCache {
     /// The body of the quad `key` names, with no change of its recency; `None` where it is not held.
     pub fn peek(&self, key: &QuadKey) -> Option<&Body> {
         self.position(key).map(|at| &self.entries[at].body)
+    }
+
+    /// The key the quad `key` names is held under: its flavour ([`QuadKey::checkered`]) the body's, whatever `key`'s.
+    pub fn held_key(&self, key: &QuadKey) -> Option<&QuadKey> {
+        self.position(key).map(|at| &self.entries[at].key)
+    }
+
+    /// Whether the quad `key` names is held as `key`'s own flavour.
+    pub fn holds(&self, key: &QuadKey) -> bool {
+        self.held_key(key)
+            .is_some_and(|held| held.checkered == key.checkered)
     }
 
     /// Drops the quad `key` names: whether it was held.

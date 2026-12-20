@@ -258,6 +258,9 @@ pub mod backwards_table;
 // documented in the module itself, whose links resolve there.
 pub mod field;
 
+/// The checkerboard march: half a quad's texels march each landing while the playhead plays forward.
+pub mod checkerboard;
+
 /// What a quad job delivers ([`Body`](field_service::Body)) and how it fails; the sources that run jobs are `quadtree::march`.
 pub mod field_service;
 /// The hover trace: a texel marched as the field marches it, its path on the plane, on a worker.

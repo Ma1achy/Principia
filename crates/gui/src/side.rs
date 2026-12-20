@@ -454,6 +454,9 @@ impl Resolves {
         if !(0..copies).all(|k| held(&key(k))) {
             return false;
         }
+        if !draw::one_flavour(cache, &key, copies) {
+            return false;
+        }
         let bodies: Vec<_> = (0..copies)
             .filter_map(|k| draw::copy_body(cache, repeats, address, n, &key, k))
             .collect();
@@ -744,6 +747,22 @@ impl Wanted {
     }
 }
 
+/// The checkerboard march's internal switch (`engine::checkerboard`): on where `PRIN_CHECKERBOARD` is `1` when the app
+/// starts, off otherwise. The planner then checkers the live set's bundles; a draw finds a quad under either flavour.
+/// Read once, so one run plans under one switch.
+/// The plan is unclear here; chose an environment variable because the setting itself is a later step and the switch
+/// must not reach the sim key or any saved file.
+pub(crate) fn checkerboard() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        engine::checkerboard::DEFAULT_ON
+            || std::env::var_os(CHECKERBOARD_VAR).is_some_and(|v| v == "1")
+    })
+}
+
+/// The checkerboard's switch variable ([`checkerboard`]).
+pub(crate) const CHECKERBOARD_VAR: &str = "PRIN_CHECKERBOARD";
+
 /// The planner's wanted quads of `addresses`, each with its `P_complexity`: the share of unresolved footprints over its
 /// leaf in the quad it was split from, 0 for a quad no leaf shows.
 fn planner_wanted(tree: &adaptive::Tree, addresses: &[QuadAddress]) -> Vec<planner::Wanted> {
@@ -997,6 +1016,7 @@ impl RealSide {
             compares: !cfg!(target_arch = "wasm32"),
             settings: Settings {
                 max_drop: 0,
+                checkerboard: checkerboard(),
                 ..Settings::default()
             },
             motion: Motion::new(MotionSettings::default()),
@@ -1098,6 +1118,7 @@ impl RealSide {
             compares: !cfg!(target_arch = "wasm32"),
             settings: Settings {
                 max_drop: 0,
+                checkerboard: checkerboard(),
                 ..Settings::default()
             },
             motion: Motion::new(MotionSettings::default()),
@@ -1936,7 +1957,7 @@ impl RealSide {
                     w.order
                         .iter()
                         .copied()
-                        .filter(|a| self.flight.iter().any(|(_, k)| *k == w.keys[a])),
+                        .filter(|a| self.flight.iter().any(|(_, k)| k.same_entry(&w.keys[a]))),
                 )
                 .collect(),
         };
@@ -2630,7 +2651,7 @@ impl EngineSide for RealSide {
             .map(|(cell, from, decision, depth)| {
                 let key = w.and_then(|w| w.keys.get(&from));
                 let state = match key {
-                    Some(key) if in_hand.contains(&key) => QuadStatus::Computing,
+                    Some(key) if in_hand.iter().any(|k| k.same_entry(key)) => QuadStatus::Computing,
                     Some(_) if self.failed.contains(&from) => QuadStatus::Failed,
                     Some(key) if self.cache.contains(key) && self.computed.contains(&from) => {
                         QuadStatus::Computed
@@ -2646,7 +2667,7 @@ impl EngineSide for RealSide {
                     },
                     |key| Facts {
                         held: self.cache.contains(key),
-                        in_flight: in_hand.contains(&key),
+                        in_flight: in_hand.iter().any(|k| k.same_entry(key)),
                         failed: self.failed.contains(&from),
                         ranked: true,
                         standing_in: false,

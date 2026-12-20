@@ -25,6 +25,14 @@
 //!   zeroed in its marks before every landing but its first, so each slot goes on from its stored `SimState` alone;
 //!   and, against the CPU, its slots stopped at each landing under the horizon's loop values (undecided samples then
 //!   read `running`).
+//! - The checkerboard allocates nothing on the survey: copy 0's walk with the checker and without on the kept survey on
+//!   the host, its bytes equal after every landing. Control: a kept survey that stashes the held texels' records.
+//! - The kept survey on the host checkers the texels the CPU's kept march does: the checkerboard walk of `tests_landing`
+//!   (three copies out of step, a cancel, a late copy, a jump of two landings) on the kept survey, every texel's record
+//!   the survey's own march from 0 bit for bit at the landing its phase puts it on, as the CPU's are, and the copies at
+//!   one landing. The survey's texel landings are the host's record of the parity it set, so only the records test
+//!   what the lanes did. Control: the checkered landings dispatched with no parity in the uniform, so the held texels
+//!   march.
 //! - The source's module identity covers every module it compiles: two builds with the same base module and one
 //!   pair's module changed hash apart. Control: an identity of the base module alone, which hashes them alike.
 //! - The source compiles the modules it was keyed on: the loader gives a pair's text as read at open, not what is on
@@ -100,6 +108,7 @@ fn request(anchor: &SimConfig, n: usize, source: &dyn QuadSource) -> Request {
         quad,
         sim: quad.sim(anchor),
         key: QuadKey::from(anchor, &quad, Source::Real(source.device())),
+        checker: None,
     }
 }
 
@@ -550,3 +559,91 @@ mod kept_survey_forgets_carried {
         }
     );
 }
+
+// ---- The kept survey checkers the texels the CPU does. --------------------------------------------------------------
+
+/// The checkerboard walk of `tests_landing` on the kept survey made by `field`, each texel against the survey's own
+/// march from 0 at the landing its phase puts it on.
+fn check_checkered_survey(field: SurveyField<OnCpu>) {
+    use crate::quadtree::tests_landing::{check_checker, source_phase};
+    let reference = SurveyField::new(OnCpu);
+    let survey = check_checker(&kept_by(field), &reference, &source_phase);
+    println!("{} checkered landings agree", survey.steps.len());
+}
+
+/// The survey's allocation, checkered and not: the CPU's walk ([`crate::quadtree::tests_landing::check_allocation`]) on
+/// the kept survey. The device's buffers are `survey_bytes` of the slots, whatever the parity.
+#[test]
+fn checkerboard_memory_the_survey_allocates_nothing() {
+    crate::quadtree::tests_landing::check_allocation(&kept_by(SurveyField::new(OnCpu)));
+}
+
+validation::negative_control!(
+    checkerboard_memory_the_survey_allocates_nothing,
+    "a kept survey that stashes the held texels' records",
+    expected = "holds other bytes than the whole one",
+    crate::quadtree::tests_landing::check_allocation(&kept_by(SurveyField::faulty(
+        OnCpu,
+        Fault::StashHeld
+    )))
+);
+
+/// The survey's texels marched against the CPU's over the same walk: a catch-up counts the held texels it brought up
+/// on both. A landing right after a cancel is left out: the host can't see where a cancelled survey's slots stopped, so
+/// the survey counts every texel there.
+fn check_marched_count(field: SurveyField<OnCpu>) {
+    use crate::quadtree::tests_landing::{check_checker, cpu_kept, source_phase};
+    let reference = SurveyField::new(OnCpu);
+    let survey = check_checker(&kept_by(field), &reference, &source_phase);
+    let cpu = check_checker(&cpu_kept, &Cpu, &source_phase);
+    assert_eq!(
+        survey.steps.len(),
+        cpu.steps.len(),
+        "the walks landed differently"
+    );
+    let mut caught_up = 0;
+    for (s, (got, want)) in survey.steps.iter().zip(&cpu.steps).enumerate() {
+        assert_eq!(
+            (got.0, got.1),
+            (want.0, want.1),
+            "the walks landed differently"
+        );
+        if cpu.after_cancel.contains(&s) {
+            continue;
+        }
+        caught_up += usize::from(want.3 > want.2.iter().filter(|&&t| t == want.1).count());
+        assert_eq!(
+            got.3, want.3,
+            "copy {}'s landing {}: the survey counts {} texels marched, the CPU {}",
+            got.0, got.1, got.3, want.3
+        );
+    }
+    assert!(
+        caught_up > 0,
+        "no landing of the walk caught a held texel up"
+    );
+}
+
+#[test]
+fn checkerboard_e0_the_survey_counts_texels_marched_as_the_cpu_does() {
+    check_marched_count(SurveyField::new(OnCpu));
+}
+
+validation::negative_control!(
+    checkerboard_e0_the_survey_counts_texels_marched_as_the_cpu_does,
+    "a kept survey that counts only the texels on the phase",
+    expected = "the survey counts",
+    check_marched_count(SurveyField::faulty(OnCpu, Fault::CountOnPhase))
+);
+
+#[test]
+fn the_kept_survey_on_the_host_checkers_the_texels_the_cpu_does() {
+    check_checkered_survey(SurveyField::new(OnCpu));
+}
+
+validation::negative_control!(
+    the_kept_survey_on_the_host_checkers_the_texels_the_cpu_does,
+    "the checkered landings dispatched with no parity in the uniform",
+    expected = "differs from the march from 0 at its own",
+    check_checkered_survey(SurveyField::faulty(OnCpu, Fault::IgnoreParity))
+);

@@ -97,6 +97,7 @@ fn request_at(horizon: f64, i: i32, n: usize) -> Request {
         quad,
         sim: quad.sim(&anchor),
         key: QuadKey::from(&anchor, &quad, Source::cpu()),
+        checker: None,
     }
 }
 
@@ -1120,4 +1121,57 @@ validation::negative_control!(
     "a backend that serves the centres for every copy",
     expected = "a backend of centres alone delivered copy 1",
     check_refused_copy(Arc::new(CentreOnly))
+);
+
+// ---- A kept march that may stand past a checkered landing begins again. -------------------------------------------
+
+/// A kept CPU march of the checkerboard's quad, with `ahead` the test of texels past their landing (false: a control's
+/// left out). After a whole landing 1, a checkered landing 2 goes on. After landing 2 asked and cancelled (where each
+/// texel stands unknown, some perhaps on 2), and after a whole landing 2, a checkered landing 2 begins again from 0;
+/// a checkered landing 3 after the whole landing 2 goes on.
+fn check_begins_again(ahead: bool) {
+    use super::begins_again;
+    use crate::checkerboard::Checker;
+    use crate::field::{CpuKept, Kept};
+    let sim = crate::quadtree::tests_landing::kept_view();
+    let size = [4, 4];
+    let at = |k| Some(Checker::at(QuadAddress::root(), size, k));
+    let landed = |m: &mut CpuKept, k: u32, cancel: &Cancel| {
+        m.to(Some(k), cancel).expect("a landing");
+    };
+    let mut cancelled = CpuKept::new(&sim, size, 0).expect("the kept march");
+    landed(&mut cancelled, 1, &Cancel::new());
+    assert!(
+        !begins_again(&cancelled, Some(2), at(2), ahead),
+        "a checkered landing 2 begins again after a whole landing 1"
+    );
+    let cancel = Cancel::new();
+    cancel.set();
+    landed(&mut cancelled, 2, &cancel);
+    assert!(
+        begins_again(&cancelled, Some(2), at(2), ahead),
+        "a checkered landing 2 goes on after landing 2 was cancelled"
+    );
+    let mut whole = CpuKept::new(&sim, size, 0).expect("the kept march");
+    landed(&mut whole, 2, &Cancel::new());
+    assert!(
+        begins_again(&whole, Some(2), at(2), ahead),
+        "a checkered landing 2 goes on after a whole landing 2"
+    );
+    assert!(
+        !begins_again(&whole, Some(3), at(3), ahead),
+        "a checkered landing 3 begins again after a whole landing 2"
+    );
+}
+
+#[test]
+fn checkerboard_bundle_a_march_that_may_stand_past_its_landing_begins_again() {
+    check_begins_again(true);
+}
+
+validation::negative_control!(
+    checkerboard_bundle_a_march_that_may_stand_past_its_landing_begins_again,
+    "the test of texels past their landing left out",
+    expected = "goes on after landing 2 was cancelled",
+    check_begins_again(false)
 );

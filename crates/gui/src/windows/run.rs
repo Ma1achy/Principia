@@ -377,6 +377,8 @@ pub struct Draft {
     pub gpu_refused: Option<String>,
     /// What the quads' source marched over the last frame and keeps between landings; `None` where there is no source.
     pub marched: Option<engine::quadtree::planner::MarchCount>,
+    /// Whether the checkerboard march's internal switch is on: its readout is shown only then.
+    pub checkerboard: bool,
     /// The recompute's progress, from 0 to 1, once Recompute is pressed; `None` before, or after Cancel.
     pub progress: Option<f32>,
     /// Recompute was pressed since the app last took it: the engine side computes the field again.
@@ -416,6 +418,7 @@ impl Default for Draft {
             gpu: false,
             gpu_refused: None,
             marched: None,
+            checkerboard: false,
             progress: None,
             recompute: false,
             cancel: false,
@@ -1000,6 +1003,9 @@ pub fn show(
         keys.place(STAND_IN, &stand);
         if let Some(m) = draft.marched {
             ui.label(marched_line(&m));
+            if draft.checkerboard {
+                ui.label(checker_line(&m));
+            }
         }
     });
     section(ui, keys, ACTIONS, "Recompute", |ui, keys| {
@@ -1182,6 +1188,15 @@ fn addons(ui: &mut Ui, keys: &mut Keys<'_>, draft: &mut Draft, edits: &mut Vec<S
         }
         keys.place(id, &check);
     }
+}
+
+/// The Run window's readout of the checkerboard march, shown while its internal switch is on: the texels the jobs that
+/// landed over the last frame marched, of those they delivered.
+pub fn checker_line(m: &engine::quadtree::planner::MarchCount) -> String {
+    format!(
+        "texels marched this frame: {} of {}",
+        m.texels_marched, m.texels
+    )
 }
 
 /// The Run window's readout of the march: the landings the quads' jobs marched over the last frame, how many jobs went

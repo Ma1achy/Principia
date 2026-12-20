@@ -29,8 +29,9 @@ use std::collections::VecDeque;
 
 use super::device::Device;
 use super::planner::{Delivery, JobId, MarchCount, QuadSource, Request};
+use crate::checkerboard::Checker;
 use crate::contract::sim_config::SimConfig;
-use crate::field::{FieldError, Marcher, Outcome, Record, Stored};
+use crate::field::{FieldError, Kept, Marcher, Outcome, Record, Stored};
 use crate::field_service::{Body, JobError};
 
 pub use threaded::Threaded;
@@ -53,6 +54,10 @@ pub enum Fault {
     Unguarded,
     /// A keep drops no kept march.
     IgnoreKeep,
+    /// A checkered job marched from 0 delivers the landing's whole body: its off phase a landing ahead of its bundle's.
+    WholeFallback,
+    /// A checkered job goes on with a kept march whose texels stand past their landings.
+    IgnoreAhead,
 }
 
 /// The faults in a source: the type is empty without the `controls` feature, so none of it is in the shipped path.
@@ -98,6 +103,20 @@ impl Faults {
         false
     }
 
+    fn ignore_ahead(self) -> bool {
+        #[cfg(feature = "controls")]
+        return self.fault == Some(Fault::IgnoreAhead);
+        #[cfg(not(feature = "controls"))]
+        false
+    }
+
+    fn whole_fallback(self) -> bool {
+        #[cfg(feature = "controls")]
+        return self.fault == Some(Fault::WholeFallback);
+        #[cfg(not(feature = "controls"))]
+        false
+    }
+
     fn unguarded(self) -> bool {
         #[cfg(feature = "controls")]
         return self.fault == Some(Fault::Unguarded);
@@ -113,6 +132,33 @@ impl Faults {
         }
         landing
     }
+}
+
+/// Whether the kept march `k` cannot answer a job at `landing` (`None` the horizon's) checkered by `checker`, and begins
+/// again from 0: a landing behind where it stands (it only goes forward), or, for a checkered job, a texel that may stand
+/// past the landing it is to stand on (`k` on its phase, `k − 1` off it). That is a march whole at the landing then asked
+/// checkered there, or one whose last job was cancelled at or past the landing, its texels' landings unknown and some
+/// perhaps already there. Don't let either answer: its off phase would stand a landing ahead of its bundle's. `ahead`
+/// false is a control's: the checkered test left out.
+fn begins_again(k: &dyn Kept, landing: Option<u32>, checker: Option<Checker>, ahead: bool) -> bool {
+    let to = landing.unwrap_or(k.top());
+    if k.stands().is_some_and(|at| to < at) {
+        return true;
+    }
+    let (Some(checker), Some(to)) = (checker, landing) else {
+        return false;
+    };
+    if !ahead {
+        return false;
+    }
+    let texels = k.texels();
+    if texels.is_empty() {
+        return k.stands().is_some_and(|at| at >= to);
+    }
+    texels
+        .iter()
+        .enumerate()
+        .any(|(i, &t)| t + u32::from(!checker.marches(i)) > to)
 }
 
 /// What `request` is marched at: the quad's sim key, its texels across and up, the copy and the landing.
@@ -145,6 +191,7 @@ mod threaded {
     use super::super::device::Device;
     use super::super::planner::{Delivery, JobId, MarchCount, QuadSource, Request};
     use super::{job_of, take, Faults};
+    use crate::checkerboard::Checker;
     use crate::contract::sim_config::SimConfig;
     use crate::field::{Cancel, FieldBackend, Kept};
     use crate::field_service::{job_body, Body, JobError};
@@ -159,6 +206,8 @@ mod threaded {
         cancel: Cancel,
         /// The quad copy's key at no landing: the kept march it goes on.
         march: QuadKey,
+        /// The checkerboard at its landing, for a job of the live set.
+        checker: Option<Checker>,
     }
 
     /// A kept march behind its own lock, `None` until its first job makes it.
@@ -297,6 +346,7 @@ mod threaded {
                 landing,
                 cancel,
                 march: request.key.clone().at_landing(None),
+                checker: request.checker,
             });
             drop(st);
             self.shared.wake.notify_one();
@@ -397,6 +447,9 @@ mod threaded {
         let from_zero = |count: &mut MarchCount| {
             count.from_zero += 1;
             count.landings += u64::from(landing.unwrap_or(0));
+            let texels = (job.size[0] * job.size[1]) as u64;
+            count.texels += texels;
+            count.texels_marched += texels;
         };
         let slot = if faults.no_keep() {
             None
@@ -417,10 +470,12 @@ mod threaded {
         };
         let Some(slot) = slot else {
             from_zero(&mut shared.lock().count);
-            return job_body(backend, &job.sim, job.size, job.copy, landing, &job.cancel);
+            return from_zero_body(backend, job, landing, faults);
         };
         let mut kept = slot.lock().unwrap_or_else(|p| p.into_inner());
-        let behind = |k: &dyn Kept| k.stands().is_some_and(|at| landing.unwrap_or(k.top()) < at);
+        let checker = job.checker.filter(|_| landing.is_some());
+        let behind =
+            |k: &dyn Kept| super::begins_again(k, landing, checker, !faults.ignore_ahead());
         if kept.as_deref().is_none_or(behind) {
             *kept = None;
             let made = guarded(faults, || backend.kept(&job.sim, job.size, job.copy));
@@ -437,19 +492,20 @@ mod threaded {
                     drop(kept);
                     forget(shared, &job.march);
                     from_zero(&mut shared.lock().count);
-                    return job_body(backend, &job.sim, job.size, job.copy, landing, &job.cancel);
+                    return from_zero_body(backend, job, landing, faults);
                 }
             };
         }
         let k = kept.as_mut().expect("a kept march");
         let (from, to) = (k.stands(), landing.unwrap_or(k.top()));
+        // A kept march a copy's checker reaches from behind first catches up to the landing before (`Kept::to_checkered`).
         let result = guarded(faults, || {
-            let stored = k.to(landing, &job.cancel);
-            (stored, k.bytes())
+            let stored = k.to_checkered(landing, checker, &job.cancel);
+            (stored, k.bytes(), k.marched())
         });
         let mut st = shared.lock();
         match result {
-            Ok((Ok(stored), bytes)) => {
+            Ok((Ok(stored), bytes, marched)) => {
                 if let Some(h) = st.held.iter_mut().find(|h| Arc::ptr_eq(&h.kept, &slot)) {
                     h.bytes = bytes;
                 }
@@ -460,16 +516,18 @@ mod threaded {
                         None => st.count.from_zero += 1,
                     }
                     st.count.landings += u64::from(to - from.unwrap_or(0).min(to));
+                    st.count.texels += (job.size[0] * job.size[1]) as u64;
+                    st.count.texels_marched += marched as u64;
                 }
                 Ok(stored.map(Body::Stored))
             }
             // Refused: the march from 0 says why, and falls back as it does.
-            Ok((Err(_), _)) => {
+            Ok((Err(_), _, _)) => {
                 *kept = None;
                 st.held.retain(|h| !Arc::ptr_eq(&h.kept, &slot));
                 from_zero(&mut st.count);
                 drop((st, kept));
-                job_body(backend, &job.sim, job.size, job.copy, landing, &job.cancel)
+                from_zero_body(backend, job, landing, faults)
             }
             Err(lost) => {
                 *kept = None;
@@ -477,6 +535,43 @@ mod threaded {
                 Err(lost)
             }
         }
+    }
+
+    /// `job`'s body marched from 0 at `landing`, where no kept march serves it. A checkered job's off-phase texels are
+    /// the march from 0's at the landing before, so the body is the kept march's bit for bit ([`Kept::to_checkered`]),
+    /// read under the landing's values. Don't deliver the landing's whole body for a checkered job: it is cached under
+    /// its bundle's key, and its off phase would stand a landing ahead of the other copies' in the resolve.
+    fn from_zero_body(
+        backend: &dyn FieldBackend,
+        job: &Job,
+        landing: Option<u32>,
+        faults: Faults,
+    ) -> Result<Option<Body>, JobError> {
+        let body = job_body(backend, &job.sim, job.size, job.copy, landing, &job.cancel)?;
+        let checker = job.checker.filter(|_| !faults.whole_fallback());
+        let (Some(checker), Some(k)) = (checker, landing.filter(|&k| k > 0)) else {
+            return Ok(body);
+        };
+        // Outcomes alone come only at the horizon, which is never checkered.
+        let Some(Body::Stored(mut at)) = body else {
+            return Ok(body);
+        };
+        let Some(Body::Stored(before)) = job_body(
+            backend,
+            &job.sim,
+            job.size,
+            job.copy,
+            Some(k - 1),
+            &job.cancel,
+        )?
+        else {
+            return Ok(None);
+        };
+        for i in (0..at.records.len()).filter(|&i| !checker.marches(i)) {
+            at.field.outcomes[i] = before.field.outcomes[i];
+            at.records[i] = before.records[i];
+        }
+        Ok(Some(Body::Stored(at)))
     }
 
     /// `f`'s value, or its panic as [`JobError::Lost`]: every call into the backend goes through this (the march from
@@ -740,6 +835,9 @@ impl Stepped {
                     // The browser's march has no kept form: each job marches from 0.
                     self.count.from_zero += 1;
                     self.count.landings += u64::from(job.progress.top());
+                    let texels = job.progress.total() as u64;
+                    self.count.texels += texels;
+                    self.count.texels_marched += texels;
                     self.jobs.pop_front();
                     self.done.push_back(Delivery {
                         job: id,

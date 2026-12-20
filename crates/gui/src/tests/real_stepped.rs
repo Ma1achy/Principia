@@ -192,6 +192,7 @@ fn check_share_resets(claim_before_submit: bool) {
         quad,
         sim: quad.sim(&sim),
         key: QuadKey::from(&sim, &quad, engine::quadtree::cache::Source::cpu()),
+        checker: None,
     };
     let mut paced = Paced::starting_at(1000);
     if claim_before_submit {
