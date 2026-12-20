@@ -2823,6 +2823,7 @@ impl<S: EngineSide> App<S> {
             time: ctx.input(|i| i.time),
         });
         self.side.show_span(drawn.span);
+        self.windows.run.marched = self.side.marched();
         let background = clear_colour(&ctx.global_style().visuals).to_array();
         let [r, g, b, _] = background;
         let view =

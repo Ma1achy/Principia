@@ -72,9 +72,19 @@ pub const ALLOWED: [Allowed; 13] = [
     },
     Allowed {
         path: "crates/engine/src/quadtree/gpu.rs",
-        names: &["run", "field", "stored", "stored_until", "stored_copy_until", "stored_at"],
+        names: &[
+            "run",
+            "field",
+            "stored",
+            "stored_until",
+            "stored_copy_until",
+            "stored_at",
+            "run_to",
+            "to",
+            "forget_carried",
+        ],
         purpose: Purpose::Snapshot,
-        why: "a GPU quad's slot states and words, read once when its march has ended, for the quad cache to keep as it keeps the CPU's",
+        why: "a GPU quad's slot states and words, read once when its march has ended or its kept survey has settled at a landing, for the quad cache to keep as it keeps the CPU's; and a control's read of the kept survey's marks",
     },
     Allowed {
         path: "crates/engine/src/decode_dispatch.rs",

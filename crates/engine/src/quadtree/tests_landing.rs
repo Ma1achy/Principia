@@ -24,9 +24,33 @@
 //!   0.249 are landing 0, 0.25 is 1, 1 is 4, 1.99 is 7, and 2 is the horizon; a 4 × 4 quad at landing `k` = 0, 3 and 7
 //!   holds the column march's row `k` of that grid, sample for sample. Controls: a rule on the default grid reads 0.249
 //!   as landing 1; the default grid's rows are not the quad's at landing 3.
+//! - **A march kept between landings is the march from 0 at each.** An 8 × 8 quad of a plane where samples collide,
+//!   escape (their label re-read at each window mark) and stay bound, horizon 4 (32 landings of `Δ_sync = 1/8`), copies 0
+//!   and 2: a kept march asked for every landing 0 to 32 in turn, then the horizon (`None`), and another asked for
+//!   landings 2, 3, 9, 10 and 21 (playback's skips) then the horizon, give at each the records [`Cpu`] marches from
+//!   `t = 0` to it, every sample's outcome, `SimState` words, word and descriptor bit for bit, and the same read-side
+//!   values. The sample set must hold a collision, an escape, a sample still bounded at the top and a sample whose label
+//!   changes from one landing to the next; decode failures and exhausted budgets are counted and reported. Control: the
+//!   kept march with each sample's carried regularised state dropped before every landing but its first, so it goes on
+//!   from its stored record alone, differs.
+//! - **The threaded source goes on from the last landing.** The root 4 × 4 quad of the start plane at horizon 2, asked
+//!   for at landings 1 to 6 in turn through the threaded march, delivers at each [`Cpu`]'s records from 0 byte for byte,
+//!   and every job after the first goes on from the last ([`QuadSource::marched`]: one job continued, one landing
+//!   marched). Control: the source with no march kept marches each landing from 0 (landing 2 counts 2 landings).
+//! - **A scrub back begins the kept march again.** The same quad at landing 6, then landing 2: landing 2's records from
+//!   a march begun again from 0 (one march from 0, two landings, one march kept, holding bytes), and a keep of no quad
+//!   drops it. Controls: the source with no march kept (none kept); the source ignoring a keep (still one kept).
+//! - **A kept march that panics as it is made is an error.** Through one worker, a backend whose first kept march
+//!   panics as it is made: that job is delivered within 30 s as an error carrying the panic's message, no march is
+//!   held, and a job after it delivers [`Cpu`]'s records at its landing. Control: the kept march's calls unguarded,
+//!   so the panic unwinds out of the worker and the job is never delivered.
 //! - **A job on the way is kept, one past the playhead dropped.** With the playhead's landing at 5 and the root quad
-//!   wanted, a job of that quad at landing 3 is kept, one at landing 9 and one at the horizon are cancelled, and the
-//!   quad is asked for at landing 5. Control: the same jobs with the playhead at landing 2 cancel the job at 3.
+//!   wanted, a job of that quad at landing 3 is kept, one at landing 9 and one at the horizon are cancelled; with no job
+//!   on the way it is asked for
+//!   at landing 5. Control: the same jobs with the playhead at landing 2 cancel the job at 3.
+//! - **The quad waits for the job on the way.** The playhead at landing 5, the root quad wanted, one job of it in flight
+//!   at landing 3: the plan submits nothing. Control: the job in flight of another sim key's quad is not on the way,
+//!   and the quad is asked for.
 
 use std::sync::Arc;
 
@@ -36,7 +60,7 @@ use super::planner::{self, Camera, JobId, Now, QuadSource, Request, Settings, Wa
 use super::{playhead_landing, Quad, QuadAddress};
 use crate::contract::sim_config::{Horizon, SimConfig, Window};
 use crate::field::record::NoTap;
-use crate::field::{Cancel, Cpu, FieldBackend, Marcher, Outcome, Stored};
+use crate::field::{Cancel, Cpu, CpuKept, FieldBackend, Kept, Marcher, Outcome, Stored};
 use crate::field_service::Body;
 use crate::first_slice::Quad as SliceQuad;
 use kernel::chart::Latent;
@@ -334,6 +358,230 @@ fn request(key: &SimConfig, landing: Option<u32>) -> Request {
     }
 }
 
+/// The payload bytes of the body `source` delivers for `request`.
+fn bytes_of(source: &mut dyn QuadSource, request: &Request) -> Vec<u8> {
+    let job = source.submit(request);
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(120);
+    while std::time::Instant::now() < end {
+        if let Some(d) = source.poll(1).into_iter().find(|d| d.job == job) {
+            return match d.result.expect("the job's body") {
+                Body::Stored(s) => {
+                    let b = s.bytes();
+                    [b.simstate, b.word, b.ic].concat()
+                }
+                Body::Outcomes { .. } => panic!("a body with no records"),
+            };
+        }
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    panic!("the job never finished");
+}
+
+fn check_goes_on(source: &mut dyn QuadSource) {
+    let key = sim(2.0);
+    let quad = Quad::root(N);
+    let from_zero = |k: u32| {
+        let b = at(&quad.sim(&key), Some(k)).bytes();
+        [b.simstate, b.word, b.ic].concat()
+    };
+    for k in 1..=6 {
+        let got = bytes_of(source, &request(&key, Some(k)));
+        assert!(
+            got == from_zero(k),
+            "landing {k}'s records are not the march from 0's"
+        );
+        let count = source.marched();
+        if k > 1 {
+            assert_eq!(
+                (count.continued, count.landings),
+                (1, 1),
+                "the job at landing {k} did not go on one landing from the last: {count:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn landing_the_threaded_source_goes_on_from_the_last_landing() {
+    check_goes_on(&mut Threaded::with_workers(Arc::new(Cpu), 1));
+}
+
+/// Landing 6 then a scrub back to landing 2 through `source`: landing 2's records from a march begun again from 0
+/// and kept; then a keep of no quad drops it.
+fn check_scrub_back(source: &mut dyn QuadSource) {
+    let key = sim(2.0);
+    let quad = Quad::root(N);
+    bytes_of(source, &request(&key, Some(6)));
+    source.marched();
+    let b = at(&quad.sim(&key), Some(2)).bytes();
+    assert!(
+        bytes_of(source, &request(&key, Some(2))) == [b.simstate, b.word, b.ic].concat(),
+        "the scrub back's records are not landing 2's from 0"
+    );
+    let count = source.marched();
+    assert_eq!(
+        (count.from_zero, count.landings, count.kept),
+        (1, 2, 1),
+        "the scrub back did not march afresh from 0: {count:?}"
+    );
+    assert!(count.kept_bytes > 0, "the kept march holds no bytes");
+    source.keep(&[]);
+    assert_eq!(
+        source.marched().kept,
+        0,
+        "a keep of no quad left the march kept"
+    );
+}
+
+#[test]
+fn landing_a_scrub_back_begins_the_kept_march_again() {
+    check_scrub_back(&mut Threaded::with_workers(Arc::new(Cpu), 1));
+}
+
+#[cfg(feature = "controls")]
+mod landing_scrub_back {
+    use super::*;
+    validation::negative_control!(
+        landing_a_scrub_back_begins_the_kept_march_again,
+        "the source with no march kept",
+        expected = "the scrub back did not march afresh from 0",
+        check_scrub_back(&mut Threaded::faulty(
+            Arc::new(Cpu),
+            1,
+            crate::quadtree::march::Fault::NoKeep
+        ))
+    );
+}
+
+#[cfg(feature = "controls")]
+mod landing_scrub_back_ignoring_keep {
+    use super::*;
+    validation::negative_control!(
+        landing_a_scrub_back_begins_the_kept_march_again,
+        "the source ignoring a keep",
+        expected = "a keep of no quad left the march kept",
+        check_scrub_back(&mut Threaded::faulty(
+            Arc::new(Cpu),
+            1,
+            crate::quadtree::march::Fault::IgnoreKeep
+        ))
+    );
+}
+
+#[cfg(feature = "controls")]
+mod landing_no_keep {
+    use super::*;
+    validation::negative_control!(
+        landing_the_threaded_source_goes_on_from_the_last_landing,
+        "the source with no march kept",
+        expected = "did not go on one landing from the last",
+        check_goes_on(&mut Threaded::faulty(
+            Arc::new(Cpu),
+            1,
+            crate::quadtree::march::Fault::NoKeep
+        ))
+    );
+}
+
+/// [`Cpu`], whose first kept march panics as it is made: a device lost while it allocates the survey.
+#[derive(Default)]
+struct PanicsKeeping {
+    panicked: std::sync::atomic::AtomicBool,
+}
+
+impl FieldBackend for PanicsKeeping {
+    fn field(
+        &self,
+        sim: &SimConfig,
+        size: [usize; 2],
+    ) -> Result<crate::field::Field, crate::field::FieldError> {
+        Cpu.field(sim, size)
+    }
+
+    fn stored_at(
+        &self,
+        sim: &SimConfig,
+        size: [usize; 2],
+        copy: u32,
+        landing: Option<u32>,
+        cancel: &Cancel,
+    ) -> Result<Option<Stored>, crate::field::FieldError> {
+        Cpu.stored_at(sim, size, copy, landing, cancel)
+    }
+
+    fn kept(
+        &self,
+        sim: &SimConfig,
+        size: [usize; 2],
+        copy: u32,
+    ) -> Option<Result<Box<dyn Kept>, crate::field::FieldError>> {
+        if !self
+            .panicked
+            .swap(true, std::sync::atomic::Ordering::SeqCst)
+        {
+            panic!("the device was lost making the kept march");
+        }
+        Cpu.kept(sim, size, copy)
+    }
+}
+
+/// A job whose kept march panics as it is made is delivered as an error, and the next job (the one worker's) marches.
+fn check_kept_panic(source: &mut dyn QuadSource) {
+    let key = sim(2.0);
+    let job = source.submit(&request(&key, Some(1)));
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    let delivered = loop {
+        if let Some(d) = source.poll(1).into_iter().find(|d| d.job == job) {
+            break d;
+        }
+        assert!(
+            std::time::Instant::now() < end,
+            "the job whose kept march panicked was never delivered"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    };
+    let why = delivered
+        .result
+        .expect_err("the panicking job delivered a body");
+    assert!(
+        why.contains("the device was lost"),
+        "the job's error: {why}"
+    );
+    assert_eq!(
+        source.marched().kept,
+        0,
+        "the panicked march's slot is still held"
+    );
+    let b = at(&Quad::root(N).sim(&key), Some(2)).bytes();
+    assert!(
+        bytes_of(source, &request(&key, Some(2))) == [b.simstate, b.word, b.ic].concat(),
+        "the job after the panic did not march landing 2"
+    );
+}
+
+#[test]
+fn landing_a_kept_march_that_panics_as_it_is_made_is_an_error() {
+    check_kept_panic(&mut Threaded::with_workers(
+        Arc::new(PanicsKeeping::default()),
+        1,
+    ));
+}
+
+#[cfg(feature = "controls")]
+mod landing_kept_unguarded {
+    use super::*;
+    validation::negative_control!(
+        landing_a_kept_march_that_panics_as_it_is_made_is_an_error,
+        "the kept march's calls unguarded",
+        expected = "was never delivered",
+        check_kept_panic(&mut Threaded::faulty(
+            Arc::new(PanicsKeeping::default()),
+            1,
+            crate::quadtree::march::Fault::Unguarded
+        ))
+    );
+}
+
 /// The body `source` delivers for the root quad at landing 7, its payload bytes.
 fn delivered(mut source: impl QuadSource) -> Vec<u8> {
     let key = sim(2.0);
@@ -444,7 +692,8 @@ validation::negative_control!(
 // --- the planner --------------------------------------------------------------------------------------------------
 
 /// The root quad wanted with the playhead at `playhead`, and jobs of it in flight at landings 3, 9 and the horizon:
-/// which are kept and at what landing the quad is asked for.
+/// which are kept, that the quad waits for the job on the way, and that it is asked for at the playhead's landing once
+/// none is.
 fn check_on_the_way(playhead: u32) {
     let key = sim(2.0);
     let quad = Quad::root(N);
@@ -454,8 +703,67 @@ fn check_on_the_way(playhead: u32) {
         (JobId(2), at(Some(9))),
         (JobId(3), at(None)),
     ];
+    let plan_with = |in_flight: &[(JobId, QuadKey)]| {
+        let settings = Settings {
+            landing: Some(playhead),
+            ..Settings::default()
+        };
+        let camera = Camera {
+            view: [0.0, 0.0, 1.0, 1.0],
+            pointer: None,
+            rested: true,
+        };
+        planner::plan(
+            &settings,
+            &key,
+            N,
+            &Now {
+                camera: &camera,
+                wanted: &[Wanted {
+                    address: QuadAddress::root(),
+                    complexity: 0.0,
+                }],
+                cache: &QuadCache::default(),
+                in_flight,
+                failed: &|_| false,
+            },
+        )
+    };
+    let plan = plan_with(&in_flight);
+    assert!(
+        !plan.cancel.contains(&JobId(1)),
+        "the job on the way, at landing 3, is cancelled"
+    );
+    assert!(
+        plan.cancel.contains(&JobId(2)) && plan.cancel.contains(&JobId(3)),
+        "a job past the playhead is kept: {:?}",
+        plan.cancel
+    );
+    let asked: Vec<Option<u32>> = plan_with(&in_flight[1..])
+        .submit
+        .iter()
+        .map(Request::landing)
+        .collect();
+    assert_eq!(
+        asked,
+        [Some(playhead)],
+        "the quad is not asked for at the playhead's landing"
+    );
+}
+
+#[test]
+fn landing_a_job_on_the_way_is_kept() {
+    check_on_the_way(5);
+}
+
+/// The plan with the playhead at landing 5, the root quad wanted and one job in flight, at landing 3 of `job_key`'s
+/// root quad: nothing is submitted, as the quad waits for the job on the way (its march is the one landing 5 goes on
+/// from).
+fn check_waits(job_key: &SimConfig) {
+    let key = sim(2.0);
+    let quad = Quad::root(N);
     let settings = Settings {
-        landing: Some(playhead),
+        landing: Some(5),
         ..Settings::default()
     };
     let camera = Camera {
@@ -463,6 +771,10 @@ fn check_on_the_way(playhead: u32) {
         pointer: None,
         rested: true,
     };
+    let in_flight = [(
+        JobId(1),
+        QuadKey::from(job_key, &quad, Source::cpu()).at_landing(Some(3)),
+    )];
     let plan = planner::plan(
         &settings,
         &key,
@@ -479,26 +791,23 @@ fn check_on_the_way(playhead: u32) {
         },
     );
     assert!(
-        !plan.cancel.contains(&JobId(1)),
-        "the job on the way, at landing 3, is cancelled"
-    );
-    assert!(
-        plan.cancel.contains(&JobId(2)) && plan.cancel.contains(&JobId(3)),
-        "a job past the playhead is kept: {:?}",
-        plan.cancel
-    );
-    let asked: Vec<Option<u32>> = plan.submit.iter().map(Request::landing).collect();
-    assert_eq!(
-        asked,
-        [Some(playhead)],
-        "the quad is not asked for at the playhead's landing"
+        plan.submit.is_empty(),
+        "the quad is asked for beside the job on the way: {:?}",
+        plan.submit.iter().map(Request::landing).collect::<Vec<_>>()
     );
 }
 
 #[test]
-fn landing_a_job_on_the_way_is_kept() {
-    check_on_the_way(5);
+fn landing_the_quad_waits_for_the_job_on_the_way() {
+    check_waits(&sim(2.0));
 }
+
+validation::negative_control!(
+    landing_the_quad_waits_for_the_job_on_the_way,
+    "the job in flight another sim key's quad, so not on the way",
+    expected = "the quad is asked for beside the job on the way",
+    check_waits(&sim(3.0))
+);
 
 validation::negative_control!(
     landing_a_job_on_the_way_is_kept,
@@ -506,3 +815,155 @@ validation::negative_control!(
     expected = "the job on the way, at landing 3, is cancelled",
     check_on_the_way(2)
 );
+
+// --- a march kept between landings ---------------------------------------------------------------------------------
+
+/// The kept march's quad: 8 × 8.
+const KEPT_N: usize = 8;
+
+/// A plane where samples collide, escape and stay bound by a horizon of 4: the GPU source's tests' plane.
+pub(crate) fn kept_view() -> SimConfig {
+    let e = |k: usize| core::array::from_fn(|i| if i == k { 1.0f32 } else { 0.0 });
+    let quad = SliceQuad {
+        chart: Latent {
+            z0: [0.180, 0.410, 0.0, -0.227, 0.0, 0.312, 0.333, 0.333].map(|x: f64| x as f32),
+            q1: e(0),
+            q2: e(1),
+        },
+        window: Window::SQUARE,
+        size: [1, 1],
+    };
+    SimConfig {
+        horizon: Horizon::at(4.0),
+        ..quad.sim_key()
+    }
+}
+
+/// What the landings of a kept march held, over every landing and sample.
+#[derive(Debug, Default)]
+pub(crate) struct Census {
+    /// Samples at a landing that read collision, escape, bounded, decode failure; budgets exhausted.
+    pub collision: usize,
+    pub escape: usize,
+    pub bounded: usize,
+    pub decode_failed: usize,
+    pub exhausted: usize,
+    /// A sample's state differing from its state one landing before.
+    pub changed: usize,
+}
+
+/// What makes a kept march: of the sim key, its quad's size and the copy.
+pub(crate) type MakeKept = dyn Fn(&SimConfig, [usize; 2], u32) -> Box<dyn Kept>;
+
+/// Asks kept marches made by `make` (of `sim`, its quad `KEPT_N` square, the copy) for every landing in turn and for
+/// playback's skips, each against `reference`'s march from 0 to the landing: every sample bit for bit.
+pub(crate) fn check_kept(make: &MakeKept, reference: &dyn FieldBackend) -> Census {
+    use kernel::payload::{
+        bb_budget_exhausted, STATE_BOUNDED, STATE_COLLISION, STATE_DECODE_FAILED, STATE_ESCAPE,
+    };
+    let sim = kept_view();
+    let size = [KEPT_N; 2];
+    let mut census = Census::default();
+    for copy in [0, 2] {
+        let mut every = make(&sim, size, copy);
+        let top = every.top();
+        assert_eq!(top, 32, "the horizon is not 32 landings");
+        let walks: [Vec<Option<u32>>; 2] = [
+            (0..=top).map(Some).chain([None]).collect(),
+            [2, 3, 9, 10, 21]
+                .map(Some)
+                .into_iter()
+                .chain([None])
+                .collect(),
+        ];
+        for (w, walk) in walks.iter().enumerate() {
+            let mut kept = if w == 0 {
+                std::mem::replace(&mut every, make(&sim, size, copy))
+            } else {
+                make(&sim, size, copy)
+            };
+            let mut before: Option<Vec<u32>> = None;
+            for &landing in walk {
+                let got = kept
+                    .to(landing, &Cancel::new())
+                    .expect("the kept march's landing")
+                    .expect("a landing nothing cancelled");
+                let want = reference
+                    .stored_at(&sim, size, copy, landing, &Cancel::new())
+                    .expect("the march from 0")
+                    .expect("a march nothing cancelled");
+                let differ = (0..KEPT_N * KEPT_N)
+                    .filter(|&i| {
+                        got.field.outcomes[i] != want.field.outcomes[i]
+                            || got.records[i] != want.records[i]
+                    })
+                    .count();
+                if differ != 0 {
+                    println!(
+                        "copy {copy}, walk {w}, landing {landing:?}: {differ} of {} samples differ",
+                        KEPT_N * KEPT_N
+                    );
+                }
+                assert_eq!(
+                    differ, 0,
+                    "the kept march at landing {landing:?} differs from the march from 0"
+                );
+                assert_eq!(
+                    got.read, want.read,
+                    "the read-side values differ at {landing:?}"
+                );
+                let states: Vec<u32> = got.field.outcomes.iter().map(|o| o.state).collect();
+                if w == 0 {
+                    for (i, s) in states.iter().enumerate() {
+                        census.collision += usize::from(*s == STATE_COLLISION);
+                        census.escape += usize::from(*s == STATE_ESCAPE);
+                        census.bounded += usize::from(*s == STATE_BOUNDED);
+                        census.decode_failed += usize::from(*s == STATE_DECODE_FAILED);
+                        census.exhausted +=
+                            usize::from(bb_budget_exhausted(got.records[i].sim.budget_bits));
+                    }
+                    if let Some(b) = &before {
+                        census.changed += states.iter().zip(b).filter(|(x, y)| x != y).count();
+                    }
+                    before = Some(states);
+                }
+            }
+        }
+    }
+    println!("{census:?}");
+    assert!(
+        census.collision > 0 && census.escape > 0 && census.bounded > 0 && census.changed > 0,
+        "the sample set lacks a collision, an escape, a bounded sample or a changing label: the check is vacuous"
+    );
+    census
+}
+
+#[test]
+fn a_kept_march_is_the_march_from_zero_at_every_landing() {
+    check_kept(
+        &|sim, size, copy| Box::new(CpuKept::new(sim, size, copy).expect("the kept march")),
+        &Cpu,
+    );
+}
+
+#[cfg(feature = "controls")]
+mod kept_forgets_carried {
+    use super::*;
+    use crate::field::kept::Fault;
+    validation::negative_control!(
+        a_kept_march_is_the_march_from_zero_at_every_landing,
+        "the kept march going on from each sample's stored record, its carried state dropped",
+        expected = "differs from the march from 0",
+        {
+            check_kept(
+                &|sim, size, copy| {
+                    Box::new(
+                        CpuKept::faulty(sim, size, copy, Fault::ForgetCarried)
+                            .expect("the kept march"),
+                    )
+                },
+                &Cpu,
+            );
+        }
+    );
+}

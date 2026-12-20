@@ -16,13 +16,19 @@
 //! job is still wanted under the lock before it hands the result over. Don't deliver by checking a "latest key": jobs for
 //! different quads are all wanted at once.
 //!
+//! **A march goes on from the last landing.** A [`Threaded`] source keeps each quad copy's march between its jobs
+//! ([`crate::field::Kept`], where its backend keeps one): a job at a later landing goes on from where the last stopped,
+//! one at an earlier landing marches afresh from 0, and [`QuadSource::keep`] drops the marches of quads no longer
+//! wanted. Each kept march has its own lock, so jobs of other quads march beside it while two jobs of one quad take
+//! their turns.
+//!
 //! **Errors are values**: a refusal ([`JobError::Refused`]) or a backend that panics, as a lost device does
 //! ([`JobError::Lost`]), is delivered as that job's `Err`; the worker survives it.
 
 use std::collections::VecDeque;
 
 use super::device::Device;
-use super::planner::{Delivery, JobId, QuadSource, Request};
+use super::planner::{Delivery, JobId, MarchCount, QuadSource, Request};
 use crate::contract::sim_config::SimConfig;
 use crate::field::{FieldError, Marcher, Outcome, Record, Stored};
 use crate::field_service::{Body, JobError};
@@ -41,6 +47,12 @@ pub enum Fault {
     NoBudget,
     /// A job marches to the horizon, whatever landing it was asked for.
     IgnoreLanding,
+    /// No march is kept: every job marches from 0.
+    NoKeep,
+    /// A backend's panic in the kept march unwinds out of the worker.
+    Unguarded,
+    /// A keep drops no kept march.
+    IgnoreKeep,
 }
 
 /// The faults in a source: the type is empty without the `controls` feature, so none of it is in the shipped path.
@@ -68,6 +80,27 @@ impl Faults {
     fn no_budget(self) -> bool {
         #[cfg(feature = "controls")]
         return self.fault == Some(Fault::NoBudget);
+        #[cfg(not(feature = "controls"))]
+        false
+    }
+
+    fn no_keep(self) -> bool {
+        #[cfg(feature = "controls")]
+        return self.fault == Some(Fault::NoKeep);
+        #[cfg(not(feature = "controls"))]
+        false
+    }
+
+    fn ignore_keep(self) -> bool {
+        #[cfg(feature = "controls")]
+        return self.fault == Some(Fault::IgnoreKeep);
+        #[cfg(not(feature = "controls"))]
+        false
+    }
+
+    fn unguarded(self) -> bool {
+        #[cfg(feature = "controls")]
+        return self.fault == Some(Fault::Unguarded);
         #[cfg(not(feature = "controls"))]
         false
     }
@@ -108,12 +141,13 @@ mod threaded {
 
     use ledger::constants::MARCH_WORKERS;
 
+    use super::super::cache::QuadKey;
     use super::super::device::Device;
-    use super::super::planner::{Delivery, JobId, QuadSource, Request};
+    use super::super::planner::{Delivery, JobId, MarchCount, QuadSource, Request};
     use super::{job_of, take, Faults};
     use crate::contract::sim_config::SimConfig;
-    use crate::field::{Cancel, FieldBackend};
-    use crate::field_service::job_body;
+    use crate::field::{Cancel, FieldBackend, Kept};
+    use crate::field_service::{job_body, Body, JobError};
 
     /// A job waiting for a worker.
     struct Job {
@@ -123,6 +157,18 @@ mod threaded {
         copy: u32,
         landing: Option<u32>,
         cancel: Cancel,
+        /// The quad copy's key at no landing: the kept march it goes on.
+        march: QuadKey,
+    }
+
+    /// A kept march behind its own lock, `None` until its first job makes it.
+    type Slot = Arc<Mutex<Option<Box<dyn Kept>>>>;
+
+    /// A kept march and the bytes it held after its last job.
+    struct Held {
+        march: QuadKey,
+        kept: Slot,
+        bytes: usize,
     }
 
     #[derive(Default)]
@@ -135,6 +181,29 @@ mod threaded {
         /// Results not yet polled, in the order they finished.
         done: VecDeque<Delivery>,
         shutdown: bool,
+        /// The kept marches, one a quad copy.
+        held: Vec<Held>,
+        /// What the jobs marched since it was last taken.
+        count: MarchCount,
+    }
+
+    impl State {
+        /// The kept march of `march`, where one is held.
+        fn kept(&mut self, march: &QuadKey) -> Option<Slot> {
+            self.held
+                .iter()
+                .find(|h| same_march(&h.march, march))
+                .map(|h| Arc::clone(&h.kept))
+        }
+    }
+
+    /// Whether `a` and `b` are one quad copy's march: the cheap parts first, the sim keys last.
+    fn same_march(a: &QuadKey, b: &QuadKey) -> bool {
+        a.address == b.address
+            && a.copy == b.copy
+            && a.n == b.n
+            && a.source == b.source
+            && a.sim == b.sim
     }
 
     struct Shared {
@@ -227,6 +296,7 @@ mod threaded {
                 copy,
                 landing,
                 cancel,
+                march: request.key.clone().at_landing(None),
             });
             drop(st);
             self.shared.wake.notify_one();
@@ -276,6 +346,26 @@ mod threaded {
         fn device(&self) -> Device {
             self.device.clone()
         }
+
+        /// Drops every kept march whose quad copy no key of `wanted` names (their landings are not read). A march a
+        /// worker holds is dropped when its job ends.
+        fn keep(&mut self, wanted: &[QuadKey]) {
+            if self.faults.ignore_keep() {
+                return;
+            }
+            self.shared
+                .lock()
+                .held
+                .retain(|h| wanted.iter().any(|w| same_march(&h.march, w)));
+        }
+
+        fn marched(&mut self) -> MarchCount {
+            let mut st = self.shared.lock();
+            let mut count = std::mem::take(&mut st.count);
+            count.kept = st.held.len();
+            count.kept_bytes = st.held.iter().map(|h| h.bytes).sum();
+            count
+        }
     }
 
     impl Drop for Threaded {
@@ -295,6 +385,114 @@ mod threaded {
         }
     }
 
+    /// `job`'s body: its kept march gone on to the landing, or, where the backend keeps none, marched from 0. A landing
+    /// behind the kept march begins it again from 0. A march whose backend panicked is dropped, not kept.
+    fn march(
+        shared: &Shared,
+        backend: &dyn FieldBackend,
+        job: &Job,
+        faults: Faults,
+    ) -> Result<Option<Body>, JobError> {
+        let landing = faults.landing(job.landing);
+        let from_zero = |count: &mut MarchCount| {
+            count.from_zero += 1;
+            count.landings += u64::from(landing.unwrap_or(0));
+        };
+        let slot = if faults.no_keep() {
+            None
+        } else {
+            let mut st = shared.lock();
+            match st.kept(&job.march) {
+                Some(slot) => Some(slot),
+                None => {
+                    let slot = Arc::new(Mutex::new(None));
+                    st.held.push(Held {
+                        march: job.march.clone(),
+                        kept: Arc::clone(&slot),
+                        bytes: 0,
+                    });
+                    Some(slot)
+                }
+            }
+        };
+        let Some(slot) = slot else {
+            from_zero(&mut shared.lock().count);
+            return job_body(backend, &job.sim, job.size, job.copy, landing, &job.cancel);
+        };
+        let mut kept = slot.lock().unwrap_or_else(|p| p.into_inner());
+        let behind = |k: &dyn Kept| k.stands().is_some_and(|at| landing.unwrap_or(k.top()) < at);
+        if kept.as_deref().is_none_or(behind) {
+            *kept = None;
+            let made = guarded(faults, || backend.kept(&job.sim, job.size, job.copy));
+            *kept = match made {
+                Ok(Some(Ok(k))) => Some(k),
+                // A backend that panicked making its march: this slot dropped, the job lost, the worker kept.
+                Err(why) => {
+                    drop(kept);
+                    shared.lock().held.retain(|h| !Arc::ptr_eq(&h.kept, &slot));
+                    return Err(why);
+                }
+                // A backend that keeps no march, or refuses to: the march from 0, with its own fallbacks.
+                _ => {
+                    drop(kept);
+                    forget(shared, &job.march);
+                    from_zero(&mut shared.lock().count);
+                    return job_body(backend, &job.sim, job.size, job.copy, landing, &job.cancel);
+                }
+            };
+        }
+        let k = kept.as_mut().expect("a kept march");
+        let (from, to) = (k.stands(), landing.unwrap_or(k.top()));
+        let result = guarded(faults, || {
+            let stored = k.to(landing, &job.cancel);
+            (stored, k.bytes())
+        });
+        let mut st = shared.lock();
+        match result {
+            Ok((Ok(stored), bytes)) => {
+                if let Some(h) = st.held.iter_mut().find(|h| Arc::ptr_eq(&h.kept, &slot)) {
+                    h.bytes = bytes;
+                }
+                // Counted only when it lands: a cancelled march reached no landing worth showing.
+                if stored.is_some() {
+                    match &from {
+                        Some(_) => st.count.continued += 1,
+                        None => st.count.from_zero += 1,
+                    }
+                    st.count.landings += u64::from(to - from.unwrap_or(0).min(to));
+                }
+                Ok(stored.map(Body::Stored))
+            }
+            // Refused: the march from 0 says why, and falls back as it does.
+            Ok((Err(_), _)) => {
+                *kept = None;
+                st.held.retain(|h| !Arc::ptr_eq(&h.kept, &slot));
+                from_zero(&mut st.count);
+                drop((st, kept));
+                job_body(backend, &job.sim, job.size, job.copy, landing, &job.cancel)
+            }
+            Err(lost) => {
+                *kept = None;
+                st.held.retain(|h| !Arc::ptr_eq(&h.kept, &slot));
+                Err(lost)
+            }
+        }
+    }
+
+    /// `f`'s value, or its panic as [`JobError::Lost`]: every call into the backend goes through this (the march from
+    /// 0's in `job_body`), or a panic unwinds out of the worker, the job is never delivered and the worker is gone.
+    fn guarded<T>(faults: Faults, f: impl FnOnce() -> T) -> Result<T, JobError> {
+        if faults.unguarded() {
+            return Ok(f());
+        }
+        crate::field_service::guarded(f)
+    }
+
+    /// Drops the kept march of `march`.
+    fn forget(shared: &Shared, march: &QuadKey) {
+        shared.lock().held.retain(|h| !same_march(&h.march, march));
+    }
+
     /// A worker: takes the oldest waiting job and marches it, until the source is dropped.
     fn work(shared: &Shared, backend: &dyn FieldBackend, faults: Faults) {
         loop {
@@ -310,14 +508,7 @@ mod threaded {
                     st = shared.wake.wait(st).expect("the march's lock");
                 }
             };
-            let result = job_body(
-                backend,
-                &job.sim,
-                job.size,
-                job.copy,
-                faults.landing(job.landing),
-                &job.cancel,
-            );
+            let result = march(shared, backend, &job, faults);
             let mut st = shared.lock();
             // The flag is re-read under the lock: a cancel that came while the job marched has removed it from `live`.
             if !faults.no_guard() && !st.live.contains_key(&job.id) {
@@ -436,6 +627,11 @@ impl Progress {
         self.schedule.len()
     }
 
+    /// The landing the march goes to.
+    pub fn top(&self) -> u32 {
+        self.marcher.top()
+    }
+
     /// Computes up to `samples` samples, stopping early at the end of a pass: its picture, if this call finished one.
     pub fn step(&mut self, samples: usize) -> Result<Option<Picture>, FieldError> {
         for _ in 0..samples {
@@ -487,6 +683,8 @@ pub struct Stepped {
     /// Results not yet polled, in the order they finished.
     done: VecDeque<Delivery>,
     faults: Faults,
+    /// What the jobs marched since it was last taken: every job from 0.
+    count: MarchCount,
 }
 
 impl Stepped {
@@ -508,6 +706,7 @@ impl Stepped {
             jobs: VecDeque::new(),
             done: VecDeque::new(),
             faults,
+            count: MarchCount::default(),
         }
     }
 
@@ -538,6 +737,9 @@ impl Stepped {
                     self.fail(id, why);
                 }
                 Ok(Some(picture)) if picture.finished => {
+                    // The browser's march has no kept form: each job marches from 0.
+                    self.count.from_zero += 1;
+                    self.count.landings += u64::from(job.progress.top());
                     self.jobs.pop_front();
                     self.done.push_back(Delivery {
                         job: id,
@@ -602,6 +804,10 @@ impl QuadSource for Stepped {
     /// The stepped march is the CPU's field.
     fn device(&self) -> Device {
         Device::Cpu
+    }
+
+    fn marched(&mut self) -> MarchCount {
+        std::mem::take(&mut self.count)
     }
 }
 

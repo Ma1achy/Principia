@@ -32,7 +32,7 @@ use engine::quadtree::draw;
 use engine::quadtree::frontier::{self, Frontier};
 use engine::quadtree::grid::{self, Grid};
 use engine::quadtree::motion::{self, Motion, MotionSettings};
-use engine::quadtree::planner::{self, JobId, QuadSource, Settings, StandIn};
+use engine::quadtree::planner::{self, JobId, MarchCount, QuadSource, Settings, StandIn};
 use engine::quadtree::resolve::{self, QuadResolve};
 use engine::quadtree::state::{Facts, QuadState};
 use engine::quadtree::{Quad, QuadAddress, ViewMap};
@@ -191,6 +191,12 @@ pub trait EngineSide {
     /// The samples of the field's job done and the samples it marches, `(done, total)`; none where there is no job or
     /// the engine side cannot say how far it is (the indicator then shows no bar).
     fn progress(&self) -> Option<(u64, u64)> {
+        None
+    }
+
+    /// What the quads' source marched since the last frame and what it keeps between landings: the Run window's
+    /// readout. None where the side has no source, as the mock has none.
+    fn marched(&self) -> Option<MarchCount> {
         None
     }
 
@@ -894,6 +900,8 @@ pub struct RealSide {
     drawn: Option<Drawn>,
     /// The computed quads kept for a key to come back to, by sim key, address and resolution.
     cache: QuadCache,
+    /// What the source marched since the frame before, as the last frame took it in.
+    marched: MarchCount,
     /// The quads the view needs as of the last frame.
     wanted: Option<Wanted>,
     /// The quads a pass computed while the view held them: the overlay tells them from the ones the cache gave.
@@ -1015,6 +1023,7 @@ impl RealSide {
             anchors: 0,
             drawn: None,
             cache: QuadCache::default(),
+            marched: MarchCount::default(),
             wanted: None,
             computed: HashSet::new(),
             failed: HashSet::new(),
@@ -1115,6 +1124,7 @@ impl RealSide {
             anchors: 0,
             drawn: Some(drawn),
             cache: QuadCache::default(),
+            marched: MarchCount::default(),
             wanted: None,
             computed: HashSet::new(),
             failed: HashSet::new(),
@@ -1688,6 +1698,20 @@ impl RealSide {
         self.frontier_stale_frames
     }
 
+    /// Drops every quad the cache holds at `landing`: a control's, the per-landing snapshots not kept.
+    #[cfg(test)]
+    pub(crate) fn forget_landing(&mut self, landing: Option<u32>) {
+        let gone: Vec<QuadKey> = self
+            .cache
+            .keys()
+            .filter(|k| k.landing == landing)
+            .cloned()
+            .collect();
+        for key in &gone {
+            self.cache.remove(key);
+        }
+    }
+
     /// The side keyed on the sim key alone, drawing the horizon's quads wherever the playhead is: a control's.
     #[cfg(test)]
     pub(crate) fn ignoring_playhead(mut self) -> Self {
@@ -2015,6 +2039,9 @@ impl RealSide {
                 jobs.push((quads.submit(request), request.key.clone()));
             }
         }
+        if let Some(quads) = self.quads() {
+            quads.keep(&plan.keep);
+        }
         self.flight.retain(|(job, _)| !plan.cancel.contains(job));
         self.flight.extend(jobs);
         // A new job answers a new key: an older key's failure is not this one's, but a quad that failed stays marked.
@@ -2328,9 +2355,11 @@ impl RealSide {
     /// failure is logged and its quad marked.
     fn deliver(&mut self) {
         let budget = self.settings.in_flight.max(1);
-        let Some(deliveries) = self.quads().map(|t| t.poll(budget)) else {
+        let Some((deliveries, marched)) = self.quads().map(|t| (t.poll(budget), t.marched()))
+        else {
             return;
         };
+        self.marched = marched;
         for delivery in deliveries {
             // A job cancelled after it finished is not in flight: its quad is not kept.
             let Some(at) = self.flight.iter().position(|(job, _)| *job == delivery.job) else {
@@ -2807,6 +2836,10 @@ impl EngineSide for RealSide {
 
     fn progress(&self) -> Option<(u64, u64)> {
         self.quads_ref().and_then(QuadSource::progress)
+    }
+
+    fn marched(&self) -> Option<MarchCount> {
+        self.quads_ref().map(|_| self.marched)
     }
 
     fn measure_region(&self, view: [f64; 4]) -> Option<RegionKey> {

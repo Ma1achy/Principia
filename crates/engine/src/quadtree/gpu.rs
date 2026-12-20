@@ -31,11 +31,15 @@ use super::march::Threaded;
 use crate::compute::ComputeError;
 use crate::contract::fast_math::FastMath;
 use crate::contract::sim_config::{EscapeRule, Integrator, SimConfig};
+use crate::field::kept::check_landing;
 use crate::field::record::narrow_descriptor;
-use crate::field::{Cancel, Field, FieldBackend, FieldError, Marcher, Outcome, Record, Stored};
+use crate::field::{
+    Cancel, Field, FieldBackend, FieldError, Kept, Marcher, Outcome, Record, Stored,
+};
 use crate::first_slice::{narrow, uniforms_for, MarchKey};
 use crate::flat_grid::{
-    cpu_rounds, survey_uniforms, Chunk, FlatGrid, Index, Slots, Survey, SurveyPipelines,
+    cpu_rounds, cpu_rounds_on, survey_uniforms, Chunk, CpuSurvey, FlatGrid, Index, Slots, Survey,
+    SurveyPipelines,
 };
 use crate::variants::{plain_lane, ModuleLoader};
 
@@ -59,13 +63,60 @@ pub trait SurveyRun: Send + Sync {
         slots: &Slots,
         cancel: &Cancel,
     ) -> Result<Option<Marched>, FieldError>;
+
+    /// `slots` kept for a march that goes on landing by landing under `integrator`'s survey entry: the survey's
+    /// buffers held where it runs, not yet marched.
+    fn keep(
+        &self,
+        key: &MarchKey,
+        integrator: Integrator,
+        slots: Slots,
+    ) -> Result<Box<dyn KeptRun>, FieldError>;
+}
+
+/// A survey kept between landings: its slots, marks and words stay where they run, so each landing goes on from the
+/// last. A slot's stop is the horizon's top; the landing it stops at is the key's top, raised a landing at a time.
+pub trait KeptRun: Send {
+    /// Every slot marched on under `key`, the survey's key topped at the landing ([`topped`]), the words as they now
+    /// stand; `None` where `cancel` was set first, every slot left at a landing it reached.
+    fn run_to(&mut self, key: &MarchKey, cancel: &Cancel) -> Result<Option<Marched>, FieldError>;
+
+    /// The bytes the survey holds where it runs.
+    fn bytes(&self) -> usize;
+
+    /// Each slot's carried regularised state zeroed in its mark, the landing, positions and the `marched` flag kept:
+    /// the march then goes on from its stored record alone. A control's fault.
+    #[cfg(feature = "controls")]
+    fn forget_carried(&mut self) -> Result<(), FieldError>;
+
+    /// The first `slots` slots' stop rewritten to landing `k`: with the horizon's key, the slots stop there under the
+    /// horizon's loop values. A control's fault.
+    #[cfg(feature = "controls")]
+    fn restop(&mut self, slots: usize, k: u32);
+}
+
+/// The bytes a kept survey of `slots` slots holds: its `SimState` slots, records, marks and words.
+fn survey_bytes(slots: usize) -> usize {
+    slots * (state_words() + record_words() + kernel::stage::survey::mark_words() + 4) * 4
+}
+
+/// `marks` with every slot's carried state zeroed ([`KeptRun::forget_carried`]).
+#[cfg(feature = "controls")]
+fn zero_carried(marks: &mut [u32]) {
+    let (stride, carried) = (
+        kernel::stage::survey::mark_words(),
+        kernel::stage::survey::carried_words(),
+    );
+    for slot in marks.chunks_mut(stride) {
+        slot[..carried].fill(0);
+    }
 }
 
 /// The survey on a wgpu device: the pipelines it holds are compiled on first use and kept.
 pub struct OnGpu {
     device: wgpu::Device,
     queue: wgpu::Queue,
-    pipelines: SurveyPipelines,
+    pipelines: Arc<SurveyPipelines>,
 }
 
 impl OnGpu {
@@ -80,7 +131,7 @@ impl OnGpu {
         Ok(Self {
             device: device.clone(),
             queue: queue.clone(),
-            pipelines: SurveyPipelines::new(device, wgsl, modules, setting)?,
+            pipelines: Arc::new(SurveyPipelines::new(device, wgsl, modules, setting)?),
         })
     }
 }
@@ -128,6 +179,91 @@ impl SurveyRun for OnGpu {
             .ok_or_else(|| FieldError::Readback("the survey kept no words".into()))?;
         Ok(Some(Marched { states, words }))
     }
+
+    fn keep(
+        &self,
+        key: &MarchKey,
+        integrator: Integrator,
+        slots: Slots,
+    ) -> Result<Box<dyn KeptRun>, FieldError> {
+        let grid = flat_grid_of(slots.len());
+        let survey = Survey::new(&self.device, &grid, key, 0, &slots, true)
+            .map_err(pipeline)?
+            .marching(integrator);
+        Ok(Box::new(KeptOnGpu {
+            device: self.device.clone(),
+            queue: self.queue.clone(),
+            pipelines: Arc::clone(&self.pipelines),
+            survey,
+            slots: slots.len(),
+        }))
+    }
+}
+
+/// A survey kept on a device.
+struct KeptOnGpu {
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    pipelines: Arc<SurveyPipelines>,
+    survey: Survey,
+    slots: usize,
+}
+
+impl KeptRun for KeptOnGpu {
+    fn run_to(&mut self, key: &MarchKey, cancel: &Cancel) -> Result<Option<Marched>, FieldError> {
+        self.survey.retop(key).map_err(pipeline)?;
+        let mut stopped = cancel.is_set();
+        if stopped {
+            return Ok(None);
+        }
+        self.survey
+            .rounds(
+                &self.device,
+                &self.queue,
+                &self.pipelines,
+                Chunk::MARCH,
+                &Index::Compacted,
+                None,
+                |_, _| {
+                    stopped = cancel.is_set();
+                    !stopped
+                },
+            )
+            .map_err(pipeline)?;
+        if stopped {
+            return Ok(None);
+        }
+        let states = self
+            .survey
+            .states(&self.device, &self.queue)
+            .map_err(|e| FieldError::Readback(e.0))?;
+        let words = self
+            .survey
+            .words(&self.device, &self.queue)
+            .map_err(|e| FieldError::Readback(e.0))?
+            .ok_or_else(|| FieldError::Readback("the survey kept no words".into()))?;
+        Ok(Some(Marched { states, words }))
+    }
+
+    fn bytes(&self) -> usize {
+        survey_bytes(self.slots)
+    }
+
+    #[cfg(feature = "controls")]
+    fn forget_carried(&mut self) -> Result<(), FieldError> {
+        let mut marks = self
+            .survey
+            .marks(&self.device, &self.queue)
+            .map_err(|e| FieldError::Readback(e.0))?;
+        zero_carried(&mut marks);
+        self.survey.write_marks(&self.queue, &marks);
+        Ok(())
+    }
+
+    #[cfg(feature = "controls")]
+    fn restop(&mut self, slots: usize, k: u32) {
+        self.survey.write_stops(&self.queue, slots, k);
+    }
 }
 
 /// The survey's lanes on the host, one slot after another: the kernel functions the GPU's entries are compiled from.
@@ -159,6 +295,84 @@ impl SurveyRun for OnCpu {
             words: b.words,
         }))
     }
+
+    fn keep(
+        &self,
+        key: &MarchKey,
+        integrator: Integrator,
+        slots: Slots,
+    ) -> Result<Box<dyn KeptRun>, FieldError> {
+        let lane = plain_lane(integrator).ok_or_else(|| no_entry(integrator))?;
+        let empty = kernel::payload::fgw_pack([0; 4], 0);
+        let n = slots.len();
+        Ok(Box::new(KeptOnCpu {
+            lane,
+            integrator,
+            thresholds: key.loop_values.thresholds,
+            buffers: CpuSurvey {
+                states: slots.states.clone(),
+                marks: vec![0; n * kernel::stage::survey::mark_words()],
+                words: (0..n).flat_map(|_| empty).collect(),
+            },
+            slots,
+        }))
+    }
+}
+
+/// A survey's lanes kept on the host: [`OnCpu`]'s rounds, going on from the buffers the last landing left.
+struct KeptOnCpu {
+    lane: kernel::stage::survey_variants::PlainLane,
+    integrator: Integrator,
+    thresholds: kernel::driver::substep::NsubThresholds,
+    slots: Slots,
+    buffers: CpuSurvey,
+}
+
+impl KeptRun for KeptOnCpu {
+    fn run_to(&mut self, key: &MarchKey, cancel: &Cancel) -> Result<Option<Marched>, FieldError> {
+        let u = Chunk::MARCH
+            .applied_to(
+                survey_uniforms(key, self.slots.len() as u32)?,
+                self.integrator,
+            )
+            .marching_words(true);
+        let mut stopped = cancel.is_set();
+        if stopped {
+            return Ok(None);
+        }
+        cpu_rounds_on(
+            self.lane,
+            &u,
+            &self.thresholds,
+            &self.slots,
+            &mut self.buffers,
+            |_, _| {
+                stopped = cancel.is_set();
+                !stopped
+            },
+        );
+        Ok((!stopped).then(|| Marched {
+            states: self.buffers.states.clone(),
+            words: self.buffers.words.clone(),
+        }))
+    }
+
+    fn bytes(&self) -> usize {
+        survey_bytes(self.slots.len())
+    }
+
+    #[cfg(feature = "controls")]
+    fn forget_carried(&mut self) -> Result<(), FieldError> {
+        zero_carried(&mut self.buffers.marks);
+        Ok(())
+    }
+
+    #[cfg(feature = "controls")]
+    fn restop(&mut self, slots: usize, k: u32) {
+        for s in 0..slots {
+            self.slots.records[(s + 1) * record_words() - 1] = k;
+        }
+    }
 }
 
 fn no_entry(integrator: Integrator) -> FieldError {
@@ -186,6 +400,8 @@ pub enum Fault {
     IgnoreLanding,
     /// A landing's slots stopped there under the horizon's loop values, which label an undecided sample `running`.
     UncappedKey,
+    /// A kept survey's carried states zeroed before every landing but its first ([`KeptRun::forget_carried`]).
+    ForgetCarried,
 }
 
 /// The survey's quads as a field ([the module](self)): the CPU field's decode and bookkeeping, `run`'s march.
@@ -243,6 +459,127 @@ impl<R: SurveyRun> SurveyField<R> {
             return None;
         }
         landing
+    }
+
+    fn forgets_carried(&self) -> bool {
+        #[cfg(feature = "controls")]
+        return self.fault == Some(Fault::ForgetCarried);
+        #[cfg(not(feature = "controls"))]
+        false
+    }
+
+    /// Copy `copy` of `sim`'s quad decoded once into slots whose stop is the horizon's top, and kept where `run` runs.
+    fn keep(&self, sim: &SimConfig, size: [usize; 2], copy: u32) -> Result<SurveyKept, FieldError> {
+        check_survey(sim)?;
+        let marcher = Marcher::new(sim, size, true)?.at_copy(self.marched_copy(copy));
+        let key = uniforms_for(sim)?;
+        let n = marcher.len();
+        let pool = crate::pool::shared().map_err(|e| FieldError::Pool(e.0))?;
+        let decoded = pool.map(n, |i| {
+            marcher.decoded(i).map(|d| {
+                (
+                    narrow(&d.ic),
+                    d.degenerate,
+                    narrow_descriptor(&d.descriptor),
+                )
+            })
+        })?;
+        let mut slots = Slots::with_capacity(flat_grid_of(n).samples());
+        for (ic, degenerate, _) in &decoded {
+            slots.push(ic, *degenerate, key.radius, marcher.top());
+        }
+        pad(&mut slots, flat_grid_of(n).samples());
+        let run = self.run.keep(&key, sim.integrator, slots)?;
+        Ok(SurveyKept {
+            run,
+            marcher,
+            descriptors: decoded.into_iter().map(|(_, _, d)| d).collect(),
+            key,
+            stands: None,
+            reversed: self.reversed(),
+            #[cfg(feature = "controls")]
+            uncapped: self.uncapped(),
+            ignore_landing: self.marched_landing(Some(0)).is_none(),
+            forget: self.forgets_carried(),
+        })
+    }
+}
+
+/// The survey's quad kept between landings ([`Kept`]): the decode and bookkeeping of [`SurveyField::stored_at`], the
+/// march a [`KeptRun`] that goes on from the last landing, its key topped at each.
+pub struct SurveyKept {
+    run: Box<dyn KeptRun>,
+    marcher: Marcher,
+    descriptors: Vec<kernel::payload::ICDescriptor>,
+    /// The horizon's key: each landing tops it.
+    key: MarchKey,
+    stands: Option<u32>,
+    reversed: bool,
+    #[cfg(feature = "controls")]
+    uncapped: bool,
+    ignore_landing: bool,
+    forget: bool,
+}
+
+impl Kept for SurveyKept {
+    fn stands(&self) -> Option<u32> {
+        self.stands
+    }
+
+    fn top(&self) -> u32 {
+        self.marcher.top()
+    }
+
+    fn to(&mut self, landing: Option<u32>, cancel: &Cancel) -> Result<Option<Stored>, FieldError> {
+        let landing = if self.ignore_landing { None } else { landing };
+        let at = landing.unwrap_or(self.top());
+        check_landing(self.stands, self.top(), at)?;
+        if self.forget && self.stands.is_some() {
+            #[cfg(feature = "controls")]
+            self.run.forget_carried()?;
+        }
+        self.stands = Some(at);
+        // `None` marches under the horizon's own key, as `stored_at` does: its tick may sit short of the top landing's.
+        let key = match landing {
+            // The fault: the slots stop at the landing under the horizon's loop values, as `stored_at`'s do.
+            #[cfg(feature = "controls")]
+            Some(top) if self.uncapped => {
+                self.run.restop(self.descriptors.len(), top);
+                self.key
+            }
+            Some(top) => topped(self.key, top)?,
+            None => self.key,
+        };
+        let Some(marched) = self.run.run_to(&key, cancel)? else {
+            return Ok(None);
+        };
+        let n = self.descriptors.len();
+        let (mut outcomes, mut records) = (Vec::with_capacity(n), Vec::with_capacity(n));
+        for (i, descriptor) in self.descriptors.iter().enumerate() {
+            let s = if self.reversed { n - 1 - i } else { i };
+            let base = load_state(&marched.states, s * state_words());
+            outcomes.push(Outcome {
+                state: sd_state(base.packed_a),
+                detail: sd_detail(base.packed_a),
+            });
+            let w = &marched.words[s * 4..s * 4 + 4];
+            records.push(Record {
+                sim: failed_shadow(base),
+                word: [w[0], w[1], w[2], w[3]],
+                ic: *descriptor,
+            });
+        }
+        let stored = match landing {
+            Some(k) => self.marcher.stored_on(k, outcomes, records)?,
+            None => self.marcher.stored(outcomes, records)?,
+        };
+        Ok(Some(stored))
+    }
+
+    fn bytes(&self) -> usize {
+        size_of::<Self>()
+            + self.descriptors.len() * size_of::<kernel::payload::ICDescriptor>()
+            + self.run.bytes()
     }
 }
 
@@ -347,6 +684,18 @@ impl<R: SurveyRun> FieldBackend for SurveyField<R> {
             });
         }
         marcher.stored(outcomes, records).map(Some)
+    }
+
+    fn kept(
+        &self,
+        sim: &SimConfig,
+        size: [usize; 2],
+        copy: u32,
+    ) -> Option<Result<Box<dyn Kept>, FieldError>> {
+        Some(
+            self.keep(sim, size, copy)
+                .map(|k| Box::new(k) as Box<dyn Kept>),
+        )
     }
 }
 
