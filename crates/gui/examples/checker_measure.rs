@@ -13,9 +13,9 @@
 //!
 //! **`stale`: invisibility.** At each landing `k` of 8, 32, 128 and 256, Permanent: the side rests at
 //! `k − 1` (the fill-in in), the playhead steps to `k` and the picture presented there is read (half its texels a
-//! landing behind); then the side rests at `k` and the true frame is read. The view is one quad a plane (refining off),
-//! so the held pixels are half a checkerboard of its texels; of its two phases, the held one is the one outside which
-//! the same run in the state map's stain (the chart position, which moves while an orbit lives) changes no pixel. Per
+//! landing behind); then the side rests at `k` and the true frame is read. Refining off, the held pixels are half a
+//! checkerboard of the picture's texels; its texel size and phase are the ones outside whose held half the same run in
+//! the state map's stain (the chart position, which moves while an orbit lives) changes no pixel. Per
 //! held pixel of the real stain (the outcome stain), the error is the mean over R, G, B of `|Δ|` in 8-bit codes between
 //! the picture and the true frame. Arms: `E + 1 = 4`, `E + 1 = 8`, and `E = 0`. Reported per arm, over every `k`:
 //! mean, p95, max, the share above one level, the histogram; beside them the held share, and the share of all pixels
@@ -276,25 +276,26 @@ fn errors(a: &[u8], b: &[u8]) -> Vec<f64> {
         .collect()
 }
 
-/// The figure's pixels a checkered picture of one quad a plane at `N` texels holds a landing behind: texel `(x, y)` of
-/// pixel `(px, py)` is `(px · N / P, py · N / P)`, and the held texels are half a checkerboard, `x + y + c` odd, `c` its
-/// phase. Of the two phases, the one under which no pixel the moving stain shows changed is fresh; the counts of such
-/// pixels under each are returned beside the mask.
-fn held_mask(px: u32, moved: &[bool]) -> (Vec<bool>, [usize; 2]) {
-    let scale = px as usize / N;
-    let mask = |c: usize| -> Vec<bool> {
-        (0..(px * px) as usize)
-            .map(|i| {
-                let (x, y) = (i % px as usize / scale, i / px as usize / scale);
-                (x + y + c) % 2 == 1
-            })
+/// The figure's pixels a checkered picture holds a landing behind: half a checkerboard of the picture's texels, each
+/// `t × t` pixels, texel `(x, y)` held where `x + y + c` is odd. The texel's size and the phase `c` are read from the
+/// moving stain's run: the pair under which no pixel it shows changed lies outside the held half (a fresh texel shows
+/// the true frame's colour). The pair, and how many changed pixels lie outside its half.
+fn held_mask(px: u32, moved: &[bool]) -> (Vec<bool>, (usize, usize, usize)) {
+    let px = px as usize;
+    let mask = |t: usize, c: usize| -> Vec<bool> {
+        (0..px * px)
+            .map(|i| (i % px / t + i / px / t + c) % 2 == 1)
             .collect()
     };
-    let masks = [mask(0), mask(1)];
     let outside = |m: &[bool]| m.iter().zip(moved).filter(|(h, mv)| !**h && **mv).count();
-    let counts = [outside(&masks[0]), outside(&masks[1])];
-    let pick = usize::from(counts[1] < counts[0]);
-    (masks[pick].clone(), counts)
+    let (t, c, off) = [1usize, 2, 4, 8, 16]
+        .into_iter()
+        .filter(|t| px % t == 0)
+        .flat_map(|t| [(t, 0), (t, 1)])
+        .map(|(t, c)| (t, c, outside(&mask(t, c))))
+        .min_by_key(|&(_, _, off)| off)
+        .expect("a texel size");
+    (mask(t, c), (t, c, off))
 }
 
 /// Mean, p95, max, the share above one level and the histogram of `errors`, one line.
@@ -334,9 +335,6 @@ fn stale() {
     for e in [3u32, 7, 0] {
         let mut real = Rig::new(Checkerboard::Permanent, e, px, workers, None);
         let mut moving = Rig::new(Checkerboard::Permanent, e, px, workers, Some("state_map"));
-        if let Some(r) = real.side.refinement() {
-            assert_eq!(r.quads, 1, "the held mask reads one quad a plane");
-        }
         let (mut real_err, mut moving_err) = (Vec::new(), Vec::new());
         let (mut held, mut changed, mut moved_all, mut pixels) = (0usize, 0usize, 0usize, 0usize);
         for &k in &at {
@@ -347,6 +345,12 @@ fn stale() {
                 .zip(m_truth.chunks(4))
                 .map(|(a, b)| a != b)
                 .collect();
+            if let Ok(dir) = std::env::var("CHECKER_DUMP") {
+                let pgm: Vec<u8> = moved.iter().map(|&m| if m { 255 } else { 0 }).collect();
+                let mut file = format!("P5 {px} {px} 255\n").into_bytes();
+                file.extend(pgm);
+                std::fs::write(format!("{dir}/moved_{}_{k}.pgm", e + 1), file).expect("the dump");
+            }
             let (mask, counts) = held_mask(px, &moved);
             let err = errors(&shown, &truth);
             let fresh_off = err
@@ -355,8 +359,12 @@ fn stale() {
                 .filter(|(e, m)| !**m && **e > 0.0)
                 .count();
             println!(
-                "  E+1 = {}: landing {k}: state-map pixels changed outside each phase's held half {counts:?}; outcome pixels outside the held half that differ {fresh_off}",
-                e + 1
+                "  E+1 = {}: landing {k}: texel {} px, phase {}, state-map pixels changed outside the held half {} of {}; outcome pixels outside it that differ {fresh_off}",
+                e + 1,
+                counts.0,
+                counts.1,
+                counts.2,
+                moved.iter().filter(|&&m| m).count()
             );
             held += mask.iter().filter(|&&m| m).count();
             pixels += mask.len();
