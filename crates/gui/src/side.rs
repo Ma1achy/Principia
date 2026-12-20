@@ -16,7 +16,7 @@ use engine::contract::log::{Severity, Source};
 use engine::contract::profile::Trace;
 use engine::contract::render_state::RenderState;
 use engine::contract::sample::Sample;
-use engine::contract::sim_config::{Checkerboard, Latent, Lock, Plane, SimConfig};
+use engine::contract::sim_config::{Latent, Lock, Plane, SimConfig};
 use engine::contract::snapshot::Snapshot;
 use engine::contract::store::StateStore;
 use engine::field::Field;
@@ -1540,14 +1540,15 @@ impl RealSide {
         let setting = anchor.quality.checkerboard;
         #[cfg(test)]
         let setting = match self.checker_controls.ignores_setting {
-            true => Checkerboard::Permanent,
+            true => engine::contract::sim_config::Checkerboard::Permanent,
             false => setting,
         };
         self.checkering = engine::checkerboard::checkers(setting, moment)
             && self.quads_ref().is_some_and(|q| q.checkers());
         #[cfg(test)]
         if self.checker_controls.no_fill_in && self.quads_ref().is_some_and(|q| q.checkers()) {
-            self.checkering |= !moment.exporting && setting != Checkerboard::Off;
+            self.checkering |=
+                !moment.exporting && setting != engine::contract::sim_config::Checkerboard::Off;
         }
         self.schedule(&anchor, rect, pointer);
         self.show_quads(&anchor);

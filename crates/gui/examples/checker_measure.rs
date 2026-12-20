@@ -11,16 +11,18 @@
 //! and read back: upload, colour pass, place pass, readback). Reported: the p50 of each over the landings, and of
 //! their sum, on over off. Criterion, written before the run: on ≤ 0.6× off for the frame.
 //!
-//! **`stale`: invisibility.** At each landing `k` of `--at` (default 8, 32, 128, 256), Permanent: the side rests at
+//! **`stale`: invisibility.** At each landing `k` of 8, 32, 128 and 256, Permanent: the side rests at
 //! `k − 1` (the fill-in in), the playhead steps to `k` and the picture presented there is read (half its texels a
-//! landing behind); then the side rests at `k` and the true frame is read. The held pixels are those where the same run
-//! in the state map's stain (which moves every texel every landing) differs from its own true frame. Per held pixel of
-//! the real stain (the outcome stain), the error is the mean over R, G, B of `|Δ|` in 8-bit codes between the picture
-//! and the true frame. Arms: `E + 1 = 4`, `E + 1 = 8`, and `E = 0`. Reported per arm, over every `k`: mean, p95, max,
-//! the share above one level, the histogram; beside them the held share, and the share of all pixels whose true colour
-//! changes over the landing. Criterion, written before the run: mean ≤ 2 levels.
+//! landing behind); then the side rests at `k` and the true frame is read. The view is one quad a plane (refining off),
+//! so the held pixels are half a checkerboard of its texels; of its two phases, the held one is the one outside which
+//! the same run in the state map's stain (the chart position, which moves while an orbit lives) changes no pixel. Per
+//! held pixel of the real stain (the outcome stain), the error is the mean over R, G, B of `|Δ|` in 8-bit codes between
+//! the picture and the true frame. Arms: `E + 1 = 4`, `E + 1 = 8`, and `E = 0`. Reported per arm, over every `k`:
+//! mean, p95, max, the share above one level, the histogram; beside them the held share, and the share of all pixels
+//! whose true colour changes over the landing; the state map's own errors as an extra arm. Criterion, written before
+//! the run: mean ≤ 2 levels.
 //!
-//! `cargo run --release -p gui --example checker_measure -- frames [--px P] [--frames F] [--workers W]`
+//! `cargo run --release -p gui --example checker_measure -- frames [--px P] [--frames F] [--workers W] [--refine]`
 //! `cargo run --release -p gui --example checker_measure -- stale [--px P] [--workers W]`
 
 use std::sync::Arc;
@@ -87,7 +89,7 @@ impl Rig {
             gpu: false,
             time: 0.0,
             motion: false,
-            refine: false,
+            refine: std::env::args().any(|a| a == "--refine"),
             max_rel_depth: gui::windows::quality::tier_settings(gui::windows::quality::AUTO_TIER)
                 .max_rel_depth,
             frame_budget_ms: None,
@@ -186,6 +188,9 @@ fn play(setting: Checkerboard, px: u32, frames: u32, workers: usize) -> Vec<Land
     let mut rig = Rig::new(setting, 3, px, workers, None);
     rig.rest(0.0);
     rig.draw();
+    if let Some(r) = rig.side.refinement() {
+        println!("{}: the view's quads {} a plane", setting.label(), r.quads);
+    }
     let mut out = Vec::new();
     for k in 1..=frames {
         let mut t = f64::from(k) / 8.0;
@@ -271,71 +276,124 @@ fn errors(a: &[u8], b: &[u8]) -> Vec<f64> {
         .collect()
 }
 
+/// The figure's pixels a checkered picture of one quad a plane at `N` texels holds a landing behind: texel `(x, y)` of
+/// pixel `(px, py)` is `(px · N / P, py · N / P)`, and the held texels are half a checkerboard, `x + y + c` odd, `c` its
+/// phase. Of the two phases, the one under which no pixel the moving stain shows changed is fresh; the counts of such
+/// pixels under each are returned beside the mask.
+fn held_mask(px: u32, moved: &[bool]) -> (Vec<bool>, [usize; 2]) {
+    let scale = px as usize / N;
+    let mask = |c: usize| -> Vec<bool> {
+        (0..(px * px) as usize)
+            .map(|i| {
+                let (x, y) = (i % px as usize / scale, i / px as usize / scale);
+                (x + y + c) % 2 == 1
+            })
+            .collect()
+    };
+    let masks = [mask(0), mask(1)];
+    let outside = |m: &[bool]| m.iter().zip(moved).filter(|(h, mv)| !**h && **mv).count();
+    let counts = [outside(&masks[0]), outside(&masks[1])];
+    let pick = usize::from(counts[1] < counts[0]);
+    (masks[pick].clone(), counts)
+}
+
+/// Mean, p95, max, the share above one level and the histogram of `errors`, one line.
+fn summary(mut errors: Vec<f64>) -> (f64, String) {
+    errors.sort_by(f64::total_cmp);
+    let n = errors.len().max(1);
+    let mean = errors.iter().sum::<f64>() / n as f64;
+    let p95 = errors.get(n * 95 / 100).copied().unwrap_or(0.0);
+    let max = errors.last().copied().unwrap_or(0.0);
+    let above = errors.iter().filter(|&&x| x > 1.0).count() as f64 / n as f64;
+    let mut histogram = [0usize; 8];
+    for x in &errors {
+        // The bins' upper edges; an error of exactly 0 has its own.
+        let bin = if *x == 0.0 {
+            0
+        } else {
+            1 + [1.0, 2.0, 4.0, 8.0, 16.0, 64.0]
+                .iter()
+                .position(|&edge| *x <= edge)
+                .unwrap_or(6)
+        };
+        histogram[bin] += 1;
+    }
+    (
+        mean,
+        format!(
+            "mean {mean:.3}, p95 {p95:.3}, max {max:.3}, above one level {above:.4}; histogram (0 | ≤1 | ≤2 | ≤4 | ≤8 | ≤16 | ≤64 | >64) {histogram:?}"
+        ),
+    )
+}
+
 fn stale() {
     let px = arg("--px", 256);
     let workers = arg("--workers", 4) as usize;
     let at: Vec<u32> = vec![8, 32, 128, 256];
-    println!("stale: figure {px}² px · N {N} · landings {at:?} · {workers} workers · real stain: outcome");
+    println!("stale: figure {px}² px · N {N} · landings {at:?} · {workers} workers · real stain: outcome; extra: the state map");
     for e in [3u32, 7, 0] {
         let mut real = Rig::new(Checkerboard::Permanent, e, px, workers, None);
         let mut moving = Rig::new(Checkerboard::Permanent, e, px, workers, Some("state_map"));
-        let mut held_err = Vec::new();
-        let (mut held, mut changed, mut pixels) = (0usize, 0usize, 0usize);
+        if let Some(r) = real.side.refinement() {
+            assert_eq!(r.quads, 1, "the held mask reads one quad a plane");
+        }
+        let (mut real_err, mut moving_err) = (Vec::new(), Vec::new());
+        let (mut held, mut changed, mut moved_all, mut pixels) = (0usize, 0usize, 0usize, 0usize);
         for &k in &at {
             let (shown, truth, then) = step(&mut real, k);
-            let (m_shown, m_truth, _) = step(&mut moving, k);
-            let mask: Vec<bool> = m_shown
+            let (m_shown, m_truth, m_then) = step(&mut moving, k);
+            let moved: Vec<bool> = m_shown
                 .chunks(4)
                 .zip(m_truth.chunks(4))
                 .map(|(a, b)| a != b)
                 .collect();
+            let (mask, counts) = held_mask(px, &moved);
             let err = errors(&shown, &truth);
-            held += mask.iter().filter(|&&m| m).count();
-            pixels += mask.len();
-            changed += truth
-                .chunks(4)
-                .zip(then.chunks(4))
-                .filter(|(a, b)| a[..3] != b[..3])
-                .count();
             let fresh_off = err
                 .iter()
                 .zip(&mask)
                 .filter(|(e, m)| !**m && **e > 0.0)
                 .count();
             println!(
-                "  E+1 = {}: landing {k}: {fresh_off} pixels outside the held set differ",
+                "  E+1 = {}: landing {k}: state-map pixels changed outside each phase's held half {counts:?}; outcome pixels outside the held half that differ {fresh_off}",
                 e + 1
             );
-            held_err.extend(err.iter().zip(&mask).filter(|(_, m)| **m).map(|(e, _)| *e));
-        }
-        held_err.sort_by(f64::total_cmp);
-        let n = held_err.len().max(1);
-        let mean = held_err.iter().sum::<f64>() / n as f64;
-        let p95 = held_err.get(n * 95 / 100).copied().unwrap_or(0.0);
-        let max = held_err.last().copied().unwrap_or(0.0);
-        let above = held_err.iter().filter(|&&x| x > 1.0).count() as f64 / n as f64;
-        let mut histogram = [0usize; 8];
-        for x in &held_err {
-            let bin = match *x {
-                x if x == 0.0 => 0,
-                x if x <= 1.0 => 1,
-                x if x <= 2.0 => 2,
-                x if x <= 4.0 => 3,
-                x if x <= 8.0 => 4,
-                x if x <= 16.0 => 5,
-                x if x <= 64.0 => 6,
-                _ => 7,
+            held += mask.iter().filter(|&&m| m).count();
+            pixels += mask.len();
+            let differs = |a: &[u8], b: &[u8]| {
+                a.chunks(4)
+                    .zip(b.chunks(4))
+                    .filter(|(p, q)| p[..3] != q[..3])
+                    .count()
             };
-            histogram[bin] += 1;
+            changed += differs(&truth, &then);
+            moved_all += differs(&m_truth, &m_then);
+            real_err.extend(err.iter().zip(&mask).filter(|(_, m)| **m).map(|(e, _)| *e));
+            let m_err = errors(&m_shown, &m_truth);
+            moving_err.extend(
+                m_err
+                    .iter()
+                    .zip(&mask)
+                    .filter(|(_, m)| **m)
+                    .map(|(e, _)| *e),
+            );
         }
+        let (mean, line) = summary(real_err);
         println!(
-            "E+1 = {}: held {:.3} of the pixels; true colour changes over the landing at {:.3}; held-pixel error mean {mean:.3}, p95 {p95:.3}, max {max:.3}, above one level {above:.4} (criterion mean ≤ 2: {})",
+            "E+1 = {}: held {:.3} of the pixels; true colour changes over the landing at {:.4} of all pixels (outcome), {:.4} (state map)",
             e + 1,
             held as f64 / pixels as f64,
             changed as f64 / pixels as f64,
+            moved_all as f64 / pixels as f64,
+        );
+        println!(
+            "  outcome (criterion mean ≤ 2: {}): {line}",
             if mean <= 2.0 { "met" } else { "not met" }
         );
-        println!("  histogram (0 | ≤1 | ≤2 | ≤4 | ≤8 | ≤16 | ≤64 | >64): {histogram:?}");
+        println!(
+            "  state map (extra, no criterion): {}",
+            summary(moving_err).1
+        );
     }
 }
 
