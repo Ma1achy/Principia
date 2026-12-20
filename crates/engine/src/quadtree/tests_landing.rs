@@ -86,6 +86,9 @@
 //!   landing 1 whole, 2 checkered, then 2 whole (the playhead stopped): the last job goes on from the kept march (one
 //!   continued, none from 0), marches 8 of 16 texels, and its records are the march from 0's at landing 2. Control: no
 //!   march kept, so the fill-in marches from 0.
+//! - **The landing before's read values.** The read side's values of the root 4 × 4 quad's body at landing `k`, taken
+//!   back a landing, are those of the march from 0 at `k − 1`, for `k` = 2 to 6: what a texel held a landing behind
+//!   is coloured under. Control: the body's own values, whose `horizon_steps` is `k`'s.
 //! - **A checkered job is kept for the whole landing.** The playhead stopped at landing 5 with a checkered job of the
 //!   root quad at 5 in flight: nothing is cancelled and nothing submitted (the whole landing goes on from it); with none
 //!   in flight the quad is asked whole at 5. Control: the checkered job not counted on the way, so it is cancelled.
@@ -1785,4 +1788,35 @@ validation::negative_control!(
         fault: Some(planner::Fault::CancelForFillIn),
         ..Settings::default()
     })
+);
+
+/// A body's read-side values at landing `k` taken back a landing ([`crate::checkerboard::read_behind`]) are the march
+/// from 0's at `k − 1`, for `k` = 2 to 6. `rule`, the control's, keeps them as they are.
+fn check_read_behind(
+    rule: &dyn Fn(kernel::payload::ReadParams, u32) -> kernel::payload::ReadParams,
+) {
+    let key = sim(2.0);
+    let quad = Quad::root(N);
+    for k in 2..=6u32 {
+        let now = at(&quad.sim(&key), Some(k)).read;
+        let before = at(&quad.sim(&key), Some(k - 1)).read;
+        assert_eq!(
+            rule(now, k),
+            before,
+            "landing {k}'s read values taken back a landing are not landing {}'s",
+            k - 1
+        );
+    }
+}
+
+#[test]
+fn checkerboard_presented_the_landing_befores_read_values() {
+    check_read_behind(&crate::checkerboard::read_behind);
+}
+
+validation::negative_control!(
+    checkerboard_presented_the_landing_befores_read_values,
+    "the body's own read values",
+    expected = "taken back a landing are not landing",
+    check_read_behind(&|r, _| r)
 );

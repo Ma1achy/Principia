@@ -9,6 +9,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard};
 
+use engine::checkerboard::Checker;
 use engine::contract::canvas::Canvas;
 use engine::contract::interface::EngineInterface;
 use engine::contract::log::{Severity, Source};
@@ -987,6 +988,15 @@ pub struct RealSide {
     checkering: bool,
     /// An export waits for a whole picture: the checkerboard is off until it is taken.
     exporting: bool,
+    /// The picture last presented, and how many have been: what the next keeps colours of.
+    presented: Option<crate::real::held::Presented>,
+    serials: u64,
+    /// No colour is kept: every texel a landing behind is shaded from its record. A control's.
+    #[cfg(test)]
+    keeps_no_colour: bool,
+    /// The fill-in is never asked for: a picture checkered at the playhead stays so. A control's.
+    #[cfg(test)]
+    no_fill_in: bool,
 }
 
 impl RealSide {
@@ -1060,6 +1070,12 @@ impl RealSide {
             last_t: None,
             checkering: false,
             exporting: false,
+            presented: None,
+            serials: 0,
+            #[cfg(test)]
+            keeps_no_colour: false,
+            #[cfg(test)]
+            no_fill_in: false,
             failure: None,
             hover: crate::real::hover::HoverTracer::new(false),
             span: [0.0, 0.0, 1.0, 1.0],
@@ -1164,6 +1180,12 @@ impl RealSide {
             last_t: None,
             checkering: false,
             exporting: false,
+            presented: None,
+            serials: 0,
+            #[cfg(test)]
+            keeps_no_colour: false,
+            #[cfg(test)]
+            no_fill_in: false,
             failure: None,
             hover: crate::real::hover::HoverTracer::new(false),
             span: [0.0, 0.0, 1.0, 1.0],
@@ -2275,6 +2297,15 @@ impl RealSide {
                 self.cache.pin(&copy_key(d.from, k));
             }
         }
+        // A bundle part checkered and part whole is a fill-in under way: the picture shown stays until every copy is
+        // whole. Don't draw it with copy 0 standing in for the others: its anti-aliasing would drop at every pause.
+        let mixed = draws
+            .iter()
+            .any(|d| !draw::one_flavour(&self.cache, &|k| copy_key(d.from, k), copies));
+        if mixed && self.drawn.is_some() {
+            self.dirty = true;
+            return;
+        }
         let repeats = engine::quadtree::repeat::Repeats::of_sim(anchor);
         let mut bodies = Vec::with_capacity(copies as usize);
         for k in 0..copies {
@@ -2296,8 +2327,60 @@ impl RealSide {
             bodies.push(body);
         }
         let (grid_now, plane, n) = (w.grid, anchor.plane.clone(), w.n);
+        // Each cell's checkerboard as drawn, where its copy 0 is held checkered: the texels it holds a landing behind.
+        let parts: Vec<_> = cells
+            .iter()
+            .map(|a| {
+                let d = by_cell.get(a)?;
+                let k = show?;
+                let held = self.cache.held_key(&key_of(d.from))?;
+                held.checkered.then(|| {
+                    let image = repeats.image(d.from);
+                    (Checker::drawn(d.from, image, [n; 2], k), d.uv)
+                })
+            })
+            .collect();
+        let behind = grid::behind_from(&w.grid, n, &parts);
+        let mut presented = crate::real::held::Presented {
+            serial: self.serials + 1,
+            anchors: self.anchors,
+            grid: w.grid,
+            n,
+            planes: copies,
+            landing: show,
+            cells: cells
+                .iter()
+                .map(|a| by_cell.get(a).map(|d| (d.from, d.uv)))
+                .collect(),
+            shown: Vec::new(),
+        };
+        #[cfg(test)]
+        let keep = !self.keeps_no_colour;
+        #[cfg(not(test))]
+        let keep = true;
+        let (classes, shown) =
+            crate::real::held::classes(self.presented.as_ref(), &presented, &behind, keep);
+        presented.shown = shown;
         match crate::real::Payload::of_bodies(bodies) {
-            Ok(payload) => {
+            Ok(mut payload) => {
+                payload.serial = presented.serial;
+                if behind.iter().any(|&b| b) {
+                    let read = payload.stored.as_ref().map(|s| s.read);
+                    let behind_inputs = match (read, show) {
+                        (Some(r), Some(k)) => engine::contract::stain::view::FrameInputs {
+                            horizon_steps: engine::checkerboard::read_behind(r, k).horizon_steps,
+                            ..payload.inputs
+                        },
+                        _ => payload.inputs,
+                    };
+                    payload.hold = Some(Arc::new(crate::real::held::PictureHold {
+                        after: self.presented.as_ref().map_or(0, |p| p.serial),
+                        classes,
+                        behind: behind_inputs,
+                    }));
+                }
+                self.serials = presented.serial;
+                self.presented = Some(presented);
                 canvas.set_payload(payload);
                 self.drawn = Some(Drawn {
                     plane,

@@ -7,6 +7,7 @@
 //! nothing does when the stain changes: an edit of the graph draws the same records another way. `field.wgsl` draws
 //! the outcome palette's image of a field with no stain, what the tests hold the outcome stain's picture to.
 
+pub mod held;
 pub mod hover;
 pub mod legend;
 pub mod paced;
@@ -157,6 +158,10 @@ pub struct Payload {
     /// The supersampling copies `bytes` holds, copy-major, each a whole field's records; `field` and `stored` are copy
     /// 0's, so what reads the picture's outcomes (the lines' ground, the contours, the hover) reads the centres.
     pub copies: u32,
+    /// The side's count of the pictures it presented, 0 for any other payload.
+    pub serial: u64,
+    /// The checkerboard's hold the picture is drawn under ([`held`]); `None`, every texel shaded afresh.
+    pub hold: Option<Arc<held::PictureHold>>,
 }
 
 /// The note on records that hold an outcome alone.
@@ -251,6 +256,8 @@ impl Payload {
             note: Some(NO_FTLE.to_owned()),
             stored: Some(Arc::new(stored)),
             copies: 1,
+            serial: 0,
+            hold: None,
         }
     }
 
@@ -288,6 +295,8 @@ impl Payload {
             },
             stored: None,
             copies: 1,
+            serial: 0,
+            hold: None,
         })
     }
 }
@@ -332,6 +341,21 @@ struct View {
     measured: HashMap<String, Option<[f64; 2]>>,
     /// The measured range written into each node that takes one.
     ranges: BTreeMap<NodeId, [f64; 2]>,
+    /// The picture last shaded, by its serial, and what its colours were shaded under: what a hold keeps.
+    coloured: Option<(u64, Shading)>,
+    /// The serial of the picture whose hold is in force, and its classes as set (one plane).
+    held: Option<(u64, Vec<u8>)>,
+}
+
+/// What a texel's colour depends on besides its record and the read side's values: another of any, and a colour the
+/// layer kept is no longer the one the stain would give. A measured range is not in it: a kept colour keeps the range
+/// of its own landing, as it keeps its landing.
+#[derive(Clone, Debug, PartialEq)]
+struct Shading {
+    graph: StainGraph,
+    generation: u64,
+    background: [u8; 3],
+    projection: [u32; chart_position::UNIFORM_WORDS],
 }
 
 /// What a test breaks of the measured ranges' writes.
@@ -467,6 +491,46 @@ impl View {
         // A superseded compile may still be with the worker after the stain asked for was found compiled.
         let cache = self.view.cache();
         cache.in_flight() > 0 && cache.rendered() != Some(asked)
+    }
+
+    /// Puts `payload`'s hold in force for the next shading, under `shading`: its classes as they are where the layer
+    /// holds the colours of the picture they keep (it shaded that one last, under the same shading), else with every kept
+    /// texel shaded a landing behind. A hold already in force is kept until the shading changes under it.
+    fn hold(&mut self, payload: &Payload, shading: &Shading) -> Result<(), String> {
+        let Some(hold) = &payload.hold else {
+            if self.held.take().is_some() {
+                self.view.set_hold(None)?;
+            }
+            return Ok(());
+        };
+        let layer_holds = |after: u64| {
+            self.coloured
+                .as_ref()
+                .is_some_and(|(serial, under)| *serial == after && under == shading)
+        };
+        let classes = match &self.held {
+            Some((serial, _)) if *serial == payload.serial => {
+                if layer_holds(payload.serial) {
+                    return Ok(());
+                }
+                held::unkept(&hold.classes)
+            }
+            _ if layer_holds(hold.after) => hold.classes.clone(),
+            _ => held::unkept(&hold.classes),
+        };
+        if self.held.as_ref().map(|(_, c)| c) == Some(&classes) {
+            return Ok(());
+        }
+        let planes = self.view.copies() as usize;
+        let all: Vec<u8> = classes
+            .iter()
+            .copied()
+            .cycle()
+            .take(classes.len() * planes)
+            .collect();
+        self.view.set_hold(Some((&all, Some(hold.behind))))?;
+        self.held = Some((payload.serial, classes));
+        Ok(())
     }
 
     /// Sets each param waiting that differs from the one held; one refused waits on. While the stain compiles all wait,
@@ -856,6 +920,8 @@ impl RealCanvas {
             reads: None,
             measured: HashMap::new(),
             ranges: BTreeMap::new(),
+            coloured: None,
+            held: None,
         })
     }
 
@@ -947,12 +1013,23 @@ impl RealCanvas {
             .set_background(*self.background.lock().expect("the background lock"));
         // The layer is drawn in a submit of its own, before the pass this is recorded into is submitted.
         let generation = v.view.cache().generation();
+        let shading = |generation| Shading {
+            graph: graph.clone(),
+            generation,
+            background: *self.background.lock().expect("the background lock"),
+            projection: *self.projection.lock().expect("the projection lock"),
+        };
+        v.hold(&payload, &shading(generation))?;
         let mut drawn = v.view.prepare();
         if v.view.cache().generation() != generation {
             // A compile finished between the poll and the draw, whose params are still to be set.
             v.settle();
+            let now = v.view.cache().generation();
+            v.hold(&payload, &shading(now))?;
             drawn = v.view.prepare();
         }
+        let now = v.view.cache().generation();
+        v.coloured = Some((payload.serial, shading(now)));
         let placement = view::Placement {
             centre: placement.centre,
             half: placement.half,

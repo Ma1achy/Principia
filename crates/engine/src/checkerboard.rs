@@ -31,6 +31,8 @@
 //! playhead's landing is asked again whole there: its kept march goes on, marching the held half the one landing it
 //! stands behind. So the picture at rest, at pause and at both ends of the timeline is a whole landing.
 
+use kernel::payload::{landing_tick, ReadParams};
+
 use crate::contract::sim_config::Checkerboard;
 use crate::quadtree::cache::keyed_address;
 use crate::quadtree::repeat::Image;
@@ -84,6 +86,13 @@ impl Checker {
         }
     }
 
+    /// The checkerboard of the quad at `own` as the picture draws it, `image` its image under the plane's repeats: each
+    /// texel, in `own`'s order, the phase of the canonical texel drawn there. That is the phase a reflected copy past 0
+    /// is given ([`Checker::of_image`]), and the canonical quad's own for a translation.
+    pub fn drawn(own: QuadAddress, image: Image, size: [usize; 2], landing: u32) -> Self {
+        Self::of_image(own, image, 1, size, landing)
+    }
+
     /// Whether texel `i` (row by row from the bottom left, `i = y·width + x`) marches this landing.
     pub fn marches(&self, i: usize) -> bool {
         let w = self.width.max(1) as usize;
@@ -103,6 +112,15 @@ impl Checker {
     /// and the width.
     pub fn uniform(&self) -> (u32, u32) {
         (self.phase, self.width)
+    }
+}
+
+/// The read side's values of the landing before `landing`, from `read`, a body's at `landing`: a texel a checkered body
+/// holds a landing behind is read at these, never at its body's (`horizon_steps` is the landing's own tick).
+pub fn read_behind(read: ReadParams, landing: u32) -> ReadParams {
+    ReadParams {
+        horizon_steps: landing_tick(landing.saturating_sub(1), read.delta_sync, read.dt_macro),
+        ..read
     }
 }
 
@@ -306,4 +324,61 @@ mod tests {
             ))
         );
     }
+
+    /// Two cells of a 4 × 4 quad's texels, one drawn whole and one from a quarter of the quad (an ancestor standing in),
+    /// each texel's outcome detail its source texel: [`crate::quadtree::grid::behind_from`] puts a texel behind exactly
+    /// where the source texel the picture copied there is off the phase. `ignore_part`, the control's, reads the second
+    /// cell as drawn whole.
+    fn check_behind(ignore_part: bool) {
+        use crate::field::{Field, Outcome};
+        use crate::field_service::Body;
+        use crate::quadtree::grid::{assemble_from, behind_from, Grid};
+        let n = 4;
+        let grid = Grid {
+            level: 1,
+            first: [0, 0],
+            across: [2, 1],
+        };
+        let body = Body::Outcomes {
+            field: Field {
+                size: [n, n],
+                outcomes: (0..(n * n) as u32)
+                    .map(|i| Outcome {
+                        state: 0,
+                        detail: i,
+                    })
+                    .collect(),
+            },
+            why: crate::field::FieldError::Pipeline(String::new()),
+        };
+        let uv = [[0.0, 0.0, 1.0, 1.0], [0.0, 0.0, 0.5, 0.5]];
+        let checker = Checker::at(QUAD, [n; 2], 3);
+        let picture = assemble_from(&grid, n, &[Some((&body, uv[0])), Some((&body, uv[1]))])
+            .expect("a picture");
+        let read = if ignore_part { uv[0] } else { uv[1] };
+        let behind = behind_from(&grid, n, &[Some((checker, uv[0])), Some((checker, read))]);
+        let Body::Outcomes { field, .. } = picture else {
+            panic!("an outcomes picture")
+        };
+        for (t, o) in field.outcomes.iter().enumerate() {
+            assert_eq!(
+                behind[t],
+                !checker.marches(o.detail as usize),
+                "picture texel {t} (source texel {}) is behind where its source is not",
+                o.detail
+            );
+        }
+    }
+
+    #[test]
+    fn checkerboard_presented_a_texel_is_behind_where_its_source_texel_is() {
+        check_behind(false);
+    }
+
+    validation::negative_control!(
+        checkerboard_presented_a_texel_is_behind_where_its_source_texel_is,
+        "the stand-in cell's part read as the whole quad",
+        expected = "is behind where its source is not",
+        check_behind(true)
+    );
 }
