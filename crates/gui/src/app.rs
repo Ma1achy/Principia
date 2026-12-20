@@ -157,6 +157,8 @@ pub struct App<S: EngineSide> {
     pub present: bool,
     /// An image export asked for and not yet given to the paint callback's slot.
     pub(crate) pending_png: Option<windows::export::Act>,
+    /// Whether the last frame painted the figure shown, where a waiting export is taken.
+    figure_shown: bool,
     /// The export the figure's paint callback runs on the next frame that is rendered, and the note it leaves.
     pub(crate) png: Arc<std::sync::Mutex<PngSlot>>,
     /// F3's fill as each load set it, undone and redone with the load's history entry.
@@ -293,6 +295,7 @@ impl<S: EngineSide> App<S> {
             save_failed: false,
             present: false,
             pending_png: None,
+            figure_shown: false,
             png: Default::default(),
             fills: Fills::default(),
             held_log: Vec::new(),
@@ -942,8 +945,9 @@ impl<S: EngineSide> App<S> {
         if std::mem::take(&mut self.reread) {
             self.read();
         }
-        // An export waiting on the figure holds the playhead until the figure is whole there.
-        let exporting = self.export_waiting();
+        // An export waiting on the figure holds the playhead until the figure is whole there; only while the figure is
+        // shown, where the export is taken: hidden, it waits without holding playback.
+        let exporting = self.export_waiting() && std::mem::take(&mut self.figure_shown);
         self.side.exporting(exporting);
         let playback = Playback {
             playing: self.view.transport.playing && !exporting,
@@ -2814,6 +2818,7 @@ impl<S: EngineSide> App<S> {
     /// does not hold, then the figure's view with its background (R-467 D2). Hidden in Fit, the field is at the view's
     /// square and clipped to it, the window's clear colour around it (R-468 E2); present mode is hidden too (E6).
     fn paint_figure(&mut self, ctx: &egui::Context, layout: &Layout, shown: bool) {
+        self.figure_shown = shown;
         let drawn = layout.drawn(shown, self.view.f3_fill, ctx.pixels_per_point());
         self.side.fit(drawn.fit);
         // The add-ons are read from the snapshot here too, not only while the Run window is drawn: an undo or a loaded

@@ -41,7 +41,7 @@
 //!   the side that keeps its stale frontier after the disagreement plans from it on the frames that follow.
 //! - **The checkerboard in play.** The same rig on the CPU march (marches kept) in the state map's stain, settled at 2,
 //!   played on to 3 a landing at a time (the playhead moved a hair every frame, so it advances on each), then left to
-//!   settle, under each setting, the camera still:
+//!   settle, under each setting, the camera still unless said:
 //!   - `checkerboard_in_play_lags_one_landing_at_most_and_none_at_rest`: no frame in play presents a texel more than one
 //!     landing behind; at rest none is, and every quad drawn holds the CPU march's records at 3 byte for byte.
 //!     Control: the side that never asks for the fill-in.
@@ -49,6 +49,12 @@
 //!     behind; Motion only and Off ask for none and never present one. Control: every setting read as Permanent.
 //!   - `checkerboard_at_rest_the_figure_is_the_full_frames`: the figure at rest under Permanent, read back as the export
 //!     reads it, is Off's pixel for pixel. Control: the side that never asks for the fill-in.
+//!   - `checkerboard_in_a_pan_motion_only_checkers`: the same play with the camera panning a thousandth of the plane a
+//!     frame: Motion only asks for checkered jobs, Off for none. Control: the camera read as still.
+//!   - `checkerboard_in_play_a_kept_colour_is_the_texels_own`: the figure is drawn every frame; on the frame the play
+//!     presents its last landing, half of it a landing behind, the figure with its colours kept equals, pixel for
+//!     pixel, the one with every texel behind shaded again from its records. Control: every colour kept, a fresh
+//!     texel's too.
 //!   - `checkerboard_an_export_in_play_is_whole`: the app playing under Permanent; an export asked for on a frame that
 //!     presents a picture a landing behind is taken with no texel behind, at the playhead. Control: the export that
 //!     neither turns the checkerboard off nor waits.
@@ -867,13 +873,32 @@ struct Play {
     landing: Option<Option<u32>>,
     quads: usize,
     drawn: Vec<(SimConfig, Body)>,
-    /// The figure at rest, as the export reads it.
+    /// The figure as the export reads it, on the frame the play presented its last landing, and at rest.
+    in_play: Vec<u8>,
     pixels: Vec<u8>,
 }
 
+/// The planner's controls of the rig: one worker's view, nothing refined; the camera's clock at `time` seconds.
+fn planner_at(time: f64, motion: bool) -> PlannerControls {
+    PlannerControls {
+        foveation: false,
+        focus_weight: 1.0,
+        stand_in: false,
+        gpu: false,
+        time,
+        motion,
+        refine: false,
+        max_rel_depth: crate::windows::quality::tier_settings(crate::windows::quality::AUTO_TIER)
+            .max_rel_depth,
+        frame_budget_ms: None,
+    }
+}
+
 /// The view settled at 2, played on a landing at a time to 3, then left to settle at 3: the side on the CPU march
-/// (marches kept), `setting` the checkerboard, `controls` its controls.
-fn play(setting: Checkerboard, controls: CheckerControls) -> Play {
+/// (marches kept), `setting` the checkerboard, `controls` its controls. The figure is drawn on every frame, as the
+/// window draws it. Where `pan`, the camera pans on every frame of the play, a thousandth of the plane a frame at 60
+/// frames a second, the side's motion on.
+fn play(setting: Checkerboard, controls: CheckerControls, pan: bool) -> Play {
     let (sim, render) = start();
     let canvas = Arc::new(
         RealCanvas::open(&Field {
@@ -886,18 +911,7 @@ fn play(setting: Checkerboard, controls: CheckerControls) -> Play {
         .following(Threaded::with_workers(Arc::new(Cpu), 1));
     side.checker_controls = controls;
     side.set_quad_resolution(N);
-    side.set_planner(PlannerControls {
-        foveation: false,
-        focus_weight: 1.0,
-        stand_in: false,
-        gpu: false,
-        time: 0.0,
-        motion: false,
-        refine: false,
-        max_rel_depth: crate::windows::quality::tier_settings(crate::windows::quality::AUTO_TIER)
-            .max_rel_depth,
-        frame_budget_ms: None,
-    });
+    side.set_planner(planner_at(0.0, false));
     let view = FigureView {
         size: [48, 48],
         placement: Placement {
@@ -939,46 +953,75 @@ fn play(setting: Checkerboard, controls: CheckerControls) -> Play {
     });
     let settled = |s: &RealSide| !s.computing() && s.at_playhead();
     frames_until(&mut side, settled);
+    side.wait_for_stain();
+    let draw = |side: &RealSide| {
+        let figure = side.figure(view.placement).expect("the canvas");
+        crate::share::read_figure(
+            figure.as_ref(),
+            FORMAT,
+            crate::share::Frame {
+                window: [48, 48],
+                clip: [0, 0, 48, 48],
+            },
+            1,
+            [0, 0, 0, 255],
+            &Default::default(),
+        )
+        .expect("the figure read back")
+        .bytes
+    };
+    draw(&side);
     // Each frame moves the playhead on, a landing at a time, a hair within the landing until the side has caught up:
     // the play goes at the march's pace, whatever the machine's load.
     let mut moving = Vec::new();
+    let mut in_play = Vec::new();
+    let mut frames = 0u32;
     let play_end = Instant::now() + Duration::from_secs(300);
     for k in landing(2) + 1..=landing(3) {
         let mut t = f64::from(k) / 8.0;
+        // In a pan the view's own quads wait for the camera to stop: the landing is given a few frames instead.
+        let mut at_k = 0;
         loop {
+            at_k += 1;
             assert!(Instant::now() < play_end, "the play never caught up at {k}");
             side.engine().set_field(playhead_edit(t));
+            if pan {
+                frames += 1;
+                side.set_planner(planner_at(f64::from(frames) / 60.0, true));
+                side.engine().set_field(SetField {
+                    edit: Edit::Sim(SimField::Z0(point(
+                        &plane,
+                        0.75 + f64::from(frames) * 1e-3,
+                        0.75,
+                    ))),
+                    no_history: true,
+                });
+            }
             frame(&mut side);
+            in_play = draw(&side);
             moving.extend(side.lag());
-            if settled(&side) {
+            if settled(&side) || (pan && at_k >= 6) {
                 break;
             }
             t += 1e-9;
             std::thread::sleep(Duration::from_millis(2));
         }
     }
-    frames_until(&mut side, settled);
-    // Frames on at rest, so a fill-in that is to come has come.
-    for _ in 0..8 {
+    // At rest, the camera's clock running on: a pan ends once it has stood still a while.
+    let rest_end = Instant::now() + Duration::from_secs(300);
+    let mut rested = 0;
+    while rested < 8 || !settled(&side) {
+        assert!(Instant::now() < rest_end, "the side never settled at 3");
+        if pan {
+            frames += 1;
+            side.set_planner(planner_at(f64::from(frames) / 60.0, true));
+        }
         frame(&mut side);
+        draw(&side);
+        rested += 1;
         std::thread::sleep(Duration::from_millis(15));
     }
-    frames_until(&mut side, settled);
-    side.wait_for_stain();
-    let figure = side.figure(view.placement).expect("the canvas");
-    let pixels = crate::share::read_figure(
-        figure.as_ref(),
-        FORMAT,
-        crate::share::Frame {
-            window: [48, 48],
-            clip: [0, 0, 48, 48],
-        },
-        1,
-        [0, 0, 0, 255],
-        &Default::default(),
-    )
-    .expect("the figure read back")
-    .bytes;
+    let pixels = draw(&side);
     Play {
         moving,
         resting: side.lag(),
@@ -986,6 +1029,7 @@ fn play(setting: Checkerboard, controls: CheckerControls) -> Play {
         landing: side.drawn_landing(),
         quads: side.refinement().map_or(0, |r| r.quads),
         drawn: side.drawn_bodies(),
+        in_play,
         pixels,
     }
 }
@@ -1069,9 +1113,9 @@ struct Plays {
 fn plays() -> &'static Plays {
     static RUNS: OnceLock<Plays> = OnceLock::new();
     RUNS.get_or_init(|| Plays {
-        permanent: play(Checkerboard::Permanent, CheckerControls::default()),
-        motion_only: play(Checkerboard::MotionOnly, CheckerControls::default()),
-        off: play(Checkerboard::Off, CheckerControls::default()),
+        permanent: play(Checkerboard::Permanent, CheckerControls::default(), false),
+        motion_only: play(Checkerboard::MotionOnly, CheckerControls::default(), false),
+        off: play(Checkerboard::Off, CheckerControls::default(), false),
     })
 }
 
@@ -1090,6 +1134,7 @@ fn checkerboard_in_play_lags_one_landing_at_most_and_none_at_rest() {
             no_fill_in: true,
             ..Default::default()
         },
+        false,
     );
     rejects_with("no fill-in", "the picture at rest lags", || {
         check_lag(&unfilled)
@@ -1108,7 +1153,7 @@ fn checkerboard_in_play_the_three_states() {
         ignores_setting: true,
         ..Default::default()
     };
-    let motion_only = play(Checkerboard::MotionOnly, ignored);
+    let motion_only = play(Checkerboard::MotionOnly, ignored, false);
     rejects_with("the setting ignored", "Motion only checkered", || {
         check_states(&runs.permanent, &motion_only, &runs.off)
     });
@@ -1125,6 +1170,7 @@ fn checkerboard_at_rest_the_figure_is_the_full_frames() {
             no_fill_in: true,
             ..Default::default()
         },
+        false,
     );
     rejects_with("no fill-in", "pixels of the figure at rest differ", || {
         check_rest_equals_full(&unfilled, &runs.off)
@@ -1213,4 +1259,77 @@ fn checkerboard_an_export_in_play_is_whole() {
             ..Default::default()
         }))
     });
+}
+
+/// Motion only checkers a play the camera pans through, Off never does. Control: the side that reads the camera as
+/// still.
+#[test]
+fn checkerboard_in_a_pan_motion_only_checkers() {
+    let check = |motion_only: &Play, off: &Play| {
+        assert!(
+            motion_only.checkered > 0,
+            "Motion only did not checker a play the camera pans through"
+        );
+        assert_eq!(off.checkered, 0, "Off checkered a pan");
+    };
+    let off = play(Checkerboard::Off, CheckerControls::default(), true);
+    check(
+        &play(Checkerboard::MotionOnly, CheckerControls::default(), true),
+        &off,
+    );
+    let still = CheckerControls {
+        still_camera: true,
+        ..Default::default()
+    };
+    rejects_with(
+        "the camera read as still",
+        "Motion only did not checker",
+        || check(&play(Checkerboard::MotionOnly, still, true), &off),
+    );
+}
+
+fn check_kept(kept: &Play, reshaded: &Play) {
+    assert!(
+        kept.moving.contains(&1),
+        "the play presented no picture a landing behind"
+    );
+    let differ = kept
+        .in_play
+        .chunks(4)
+        .zip(reshaded.in_play.chunks(4))
+        .filter(|(a, b)| a != b)
+        .count();
+    assert_eq!(
+        differ, 0,
+        "{differ} pixels of the figure in play, its colours kept, differ from it with every texel behind shaded again"
+    );
+}
+
+/// On the frame the play presents its last landing, a landing behind half the figure, the figure with its colours
+/// kept is the figure with every texel behind shaded again from its records, pixel for pixel. Control: the side that
+/// keeps every colour, a fresh texel's too.
+#[test]
+fn checkerboard_in_play_a_kept_colour_is_the_texels_own() {
+    let reshaded = play(
+        Checkerboard::Permanent,
+        CheckerControls {
+            keeps_no_colour: true,
+            ..Default::default()
+        },
+        false,
+    );
+    check_kept(&plays().permanent, &reshaded);
+    let stale = play(
+        Checkerboard::Permanent,
+        CheckerControls {
+            keeps_every_colour: true,
+            ..Default::default()
+        },
+        false,
+    );
+    rejects_with(
+        "every colour kept",
+        "differ from it with every texel",
+        || check_kept(&stale, &reshaded),
+    );
 }

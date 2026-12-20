@@ -998,6 +998,8 @@ pub struct RealSide {
     checkering: bool,
     /// An export waits for a whole picture: the checkerboard is off until it is taken.
     exporting: bool,
+    /// The last frame was followed with `exporting` set.
+    export_followed: bool,
     /// The picture last presented, and how many have been: what the next keeps colours of.
     presented: Option<crate::real::held::Presented>,
     serials: u64,
@@ -1016,8 +1018,12 @@ pub(crate) struct CheckerControls {
     pub keeps_no_colour: bool,
     /// The fill-in is never asked for: a picture checkered at the playhead stays so.
     pub no_fill_in: bool,
+    /// Every texel keeps its colour, a fresh one too.
+    pub keeps_every_colour: bool,
     /// The setting is read as Permanent whatever it is.
     pub ignores_setting: bool,
+    /// The camera is read as still whatever it does.
+    pub still_camera: bool,
     /// An export neither turns the checkerboard off nor waits: the figure is whole for it at once.
     pub ignores_export: bool,
 }
@@ -1093,6 +1099,7 @@ impl RealSide {
             last_t: None,
             checkering: false,
             exporting: false,
+            export_followed: false,
             presented: None,
             serials: 0,
             #[cfg(test)]
@@ -1203,6 +1210,7 @@ impl RealSide {
             last_t: None,
             checkering: false,
             exporting: false,
+            export_followed: false,
             presented: None,
             serials: 0,
             #[cfg(test)]
@@ -1453,6 +1461,7 @@ impl RealSide {
     /// in turn, and the tree's leaves are what the picture shows and the planner asks for (the most complex first). A
     /// job finishes while the view still wants its quad and is cancelled for the next when it does not.
     fn follow(&mut self) {
+        self.export_followed = self.exporting;
         if self.held {
             return;
         }
@@ -1522,6 +1531,11 @@ impl RealSide {
             advancing: self.last_t.replace(t).is_some_and(|last| t > last),
             camera_moving: self.cover.is_some(),
             exporting: self.exporting,
+        };
+        #[cfg(test)]
+        let moment = engine::checkerboard::Moment {
+            camera_moving: moment.camera_moving && !self.checker_controls.still_camera,
+            ..moment
         };
         let setting = anchor.quality.checkerboard;
         #[cfg(test)]
@@ -2404,8 +2418,15 @@ impl RealSide {
         let keep = !self.checker_controls.keeps_no_colour;
         #[cfg(not(test))]
         let keep = true;
-        let (classes, shown) =
+        #[allow(unused_mut)]
+        let (mut classes, shown) =
             crate::real::held::classes(self.presented.as_ref(), &presented, &behind, keep);
+        #[cfg(test)]
+        if self.checker_controls.keeps_every_colour {
+            for c in classes.iter_mut() {
+                *c = (*c).max(engine::render::pipeline_cache::HOLD_KEPT as u8);
+            }
+        }
         presented.shown = shown;
         match crate::real::Payload::of_bodies(bodies) {
             Ok(mut payload) => {
@@ -2991,8 +3012,10 @@ impl EngineSide for RealSide {
         if self.checker_controls.ignores_export {
             return true;
         }
-        let stale = self.presented.as_ref().is_some_and(|p| p.lag() > 0);
-        (self.at_playhead() && !stale && !self.checkering) || !self.computing()
+        // Once a frame has been followed under the export, a texel a landing behind is work still to come (its
+        // fill-in), so nothing to come is the whole picture, or all of it that halted, held or failed quads let be.
+        // Don't release on `computing` alone before that frame: a checkered picture in play has nothing in flight.
+        self.export_followed && !self.computing()
     }
 
     /// Whether the source has jobs still to come, so the app draws on until they are in.
