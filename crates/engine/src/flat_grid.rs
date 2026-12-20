@@ -1029,12 +1029,18 @@ impl Survey {
 
     /// The rounds after this marched under `key`'s loop values, the tile and words as they are: a survey kept between
     /// landings goes on to `key`'s top, its slots, marks and words where the last round left them. The thresholds
-    /// buffer is not rewritten: `key` is the survey's own key with another top.
-    pub fn retop(&mut self, key: &MarchKey) -> Result<(), ComputeError> {
+    /// buffer is not rewritten: `key` is the survey's own key with another top. `checker` holds the texels off its
+    /// phase one landing behind ([`SurveyUniforms::checkered`]): a parity in the uniform, no buffer.
+    pub fn retop(
+        &mut self,
+        key: &MarchKey,
+        checker: Option<(u32, u32)>,
+    ) -> Result<(), ComputeError> {
         self.uniform = survey_uniforms(key, self.uniform.slots())
             .map_err(|e| ComputeError(e.to_string()))?
             .tiled(self.uniform.tile())
-            .marching_words(self.words_on);
+            .marching_words(self.words_on)
+            .checkered(checker);
         Ok(())
     }
 }

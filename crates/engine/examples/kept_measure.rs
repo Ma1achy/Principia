@@ -17,10 +17,19 @@
 //! and the p50 over all 300 frames. Resident bytes: [`Kept::bytes`] after the last frame, per quad copy and scaled to
 //! the High view's 64.
 //!
-//! `cargo run --release -p engine --example kept_measure -- [--quads Q] [--reps R] [--survey]`.
+//! **The checkerboard** (`--checker`, `crate::checkerboard`): the kept arm twice, mask off and on, the same 300 frames;
+//! on, frame 1 lands whole and every frame after is the live set's checkered landing. Integration and presentation are
+//! reported apart, each as on over off of its p50 over the 300 frames. Criteria, written before the run: the plan's
+//! win, `on ≤ 0.6× off` for a frame (integration + presentation); and the plan's prediction for integration once the
+//! march goes on, on over off within 0.85× to 1.15× (the held half marches two landings on its turn). Presentation here
+//! is the engine's part only (the cache insert), which the mask does not touch: the GUI's resolve, stain and upload,
+//! where the halving is expected, come with the colour hold.
+//!
+//! `cargo run --release -p engine --example kept_measure -- [--quads Q] [--reps R] [--survey] [--checker]`.
 
 use std::time::{Duration, Instant};
 
+use engine::checkerboard::Checker;
 use engine::contract::sim_config::{Horizon, SimConfig, Window};
 use engine::field::{Cancel, Cpu, CpuKept, FieldBackend, Kept};
 use engine::field_service::Body;
@@ -103,6 +112,7 @@ fn kept_arm(
     name: &str,
     jobs: &[(SimConfig, u32, QuadKey)],
     make: &dyn Fn(&SimConfig, u32) -> Box<dyn Kept>,
+    checker: bool,
 ) -> (Vec<f64>, Vec<f64>, usize) {
     let mut kept: Vec<Box<dyn Kept>> = jobs.iter().map(|(sim, copy, _)| make(sim, *copy)).collect();
     let mut cache = QuadCache::default();
@@ -111,8 +121,10 @@ fn kept_arm(
         let t = Instant::now();
         let bodies: Vec<_> = kept
             .iter_mut()
-            .map(|k| {
-                k.to(Some(frame), &Cancel::new())
+            .zip(jobs)
+            .map(|(k, (_, _, key))| {
+                let phase = (checker && frame > 1).then(|| Checker::at(key.address, [N; 2], frame));
+                k.to_checkered(Some(frame), phase, &Cancel::new())
                     .expect("the landing")
                     .expect("not cancelled")
             })
@@ -120,7 +132,12 @@ fn kept_arm(
         integration.push(ms(t.elapsed()));
         let t = Instant::now();
         for ((_, _, key), body) in jobs.iter().zip(bodies) {
-            cache.insert(key.clone().at_landing(Some(frame)), Body::Stored(body));
+            cache.insert(
+                key.clone()
+                    .at_landing(Some(frame))
+                    .checkered_if(checker && frame > 1),
+                Body::Stored(body),
+            );
         }
         presentation.push(ms(t.elapsed()));
         if frame % 50 == 0 {
@@ -189,9 +206,28 @@ fn main() {
         std::thread::available_parallelism().map_or(0, |n| n.get())
     );
 
-    let (i, p, b) = kept_arm("kept, CPU", &jobs, &|sim, copy| {
+    let cpu = |sim: &SimConfig, copy: u32| -> Box<dyn Kept> {
         Box::new(CpuKept::new(sim, [N; 2], copy).expect("the kept march"))
-    });
+    };
+    if std::env::args().any(|a| a == "--checker") {
+        checker_arms("CPU", quads, &jobs, &cpu);
+        if survey {
+            let field = SurveyField::new(OnCpu);
+            checker_arms(
+                "survey on the host's lanes (the GPU's code, one thread)",
+                quads,
+                &jobs,
+                &|sim, copy| {
+                    field
+                        .kept(sim, [N; 2], copy)
+                        .expect("the survey keeps its march")
+                        .expect("the kept survey")
+                },
+            );
+        }
+        return;
+    }
+    let (i, p, b) = kept_arm("kept, CPU", &jobs, &cpu, false);
     report("Kept march, CPU", quads, &i, &p, b);
 
     println!(
@@ -228,12 +264,17 @@ fn main() {
 
     if survey {
         let field = SurveyField::new(OnCpu);
-        let (i, p, b) = kept_arm("kept survey, host lanes", &jobs, &|sim, copy| {
-            field
-                .kept(sim, [N; 2], copy)
-                .expect("the survey keeps its march")
-                .expect("the kept survey")
-        });
+        let (i, p, b) = kept_arm(
+            "kept survey, host lanes",
+            &jobs,
+            &|sim, copy| {
+                field
+                    .kept(sim, [N; 2], copy)
+                    .expect("the survey keeps its march")
+                    .expect("the kept survey")
+            },
+            false,
+        );
         report(
             "Kept survey on the host's lanes (the GPU's code, one thread; bytes are the device's)",
             quads,
@@ -242,4 +283,59 @@ fn main() {
             b,
         );
     }
+}
+
+/// The kept arm with the checkerboard off and on ([the module](self)): each p50 and on over off.
+fn checker_arms(
+    name: &str,
+    quads: usize,
+    jobs: &[(SimConfig, u32, QuadKey)],
+    make: &dyn Fn(&SimConfig, u32) -> Box<dyn Kept>,
+) {
+    let (i_off, p_off, b_off) = kept_arm(&format!("{name}, mask off"), jobs, make, false);
+    let (i_on, p_on, b_on) = kept_arm(&format!("{name}, mask on"), jobs, make, true);
+    let (io, ii) = (p50(i_off.clone()), p50(i_on.clone()));
+    let (po, pi) = (p50(p_off.clone()), p50(p_on.clone()));
+    let frame_off = p50(i_off.iter().zip(&p_off).map(|(a, b)| a + b).collect());
+    let frame_on = p50(i_on.iter().zip(&p_on).map(|(a, b)| a + b).collect());
+    println!(
+        "\nCheckerboard, {name} ({} quad copies, {N}² each, {FRAMES} frames):",
+        quads * COPIES as usize
+    );
+    println!(
+        "  integration p50: off {io:.2} ms, on {ii:.2} ms, on/off {:.3}×",
+        ii / io
+    );
+    println!(
+        "  presentation p50 (engine's part): off {po:.3} ms, on {pi:.3} ms, on/off {:.3}×",
+        pi / po
+    );
+    for k in AT {
+        println!(
+            "  landing {k:>3} (frames {}..={}): integration p50 off {:.2} ms, on {:.2} ms, on/off {:.3}×",
+            k - 4,
+            k + 4,
+            window(&i_off, k),
+            window(&i_on, k),
+            window(&i_on, k) / window(&i_off, k)
+        );
+    }
+    let r = frame_on / frame_off;
+    println!(
+        "  frame p50: off {frame_off:.2} ms, on {frame_on:.2} ms, on/off {r:.3}× (criterion ≤ 0.6×: {})",
+        if r <= 0.6 { "PASS" } else { "FAIL" }
+    );
+    let ri = ii / io;
+    println!(
+        "  integration on/off {ri:.3}× (prediction 0.85× to 1.15×: {})",
+        if (0.85..=1.15).contains(&ri) {
+            "PASS"
+        } else {
+            "FAIL"
+        }
+    );
+    println!(
+        "  kept bytes: off {b_off} B, on {b_on} B ({})",
+        if b_off == b_on { "equal" } else { "DIFFER" }
+    );
 }

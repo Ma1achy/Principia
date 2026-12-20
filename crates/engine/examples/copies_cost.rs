@@ -71,6 +71,7 @@ fn requests(e: u32) -> Vec<Request> {
                     quad,
                     sim: quad.sim(&anchor),
                     key: QuadKey::of_copy(&anchor, &quad, Source::cpu(), copy),
+                    checker: None,
                 }
             })
         })

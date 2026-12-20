@@ -2140,6 +2140,7 @@ mod quad_source {
             quad,
             sim: quad.sim(&anchor),
             key: QuadKey::from(&anchor, &quad, Source::Real(source.device())).at_landing(landing),
+            checker: None,
         }
     }
 
@@ -2445,6 +2446,81 @@ mod quad_source {
             {
                 check_kept(|run| {
                     SurveyField::faulty(run, engine::quadtree::gpu::Fault::ForgetCarried)
+                });
+            }
+        );
+    }
+
+    /// Pass criteria, written before the run: the root quad kept on the device, landing 1 whole, then landings 2 to 8
+    /// checkered ([`engine::checkerboard::Checker`] of the root at each): every texel's record is the device's own march
+    /// from 0 bit for bit at the landing its phase puts it on (the landing on its phase, the one before off it). The
+    /// count of texels marched is the host's count of the parity it set, so it is printed and not asserted: the records
+    /// are what the device did. Control: the checkered landings dispatched with no parity in the uniform, so the held
+    /// texels march to the landing.
+    fn check_checkered(field: impl FnOnce(OnGpu) -> SurveyField<OnGpu>) {
+        let kept_field = field_with(field);
+        let from_zero = field_with(SurveyField::new);
+        let request = request_at(&Threaded::with_workers(std::sync::Arc::new(Cpu), 1), None);
+        let (sim, size) = (request.sim.clone(), [N, N]);
+        let mut kept = kept_field
+            .kept(&sim, size, 0)
+            .expect("the survey keeps its march")
+            .unwrap_or_else(|e| panic!("{e}"));
+        let mut reference = std::collections::HashMap::new();
+        for k in 1..=8u32 {
+            let cancel = engine::field::Cancel::new();
+            let checker = (k > 1).then(|| {
+                engine::checkerboard::Checker::at(engine::quadtree::QuadAddress::root(), size, k)
+            });
+            let got = kept
+                .to_checkered(Some(k), checker, &cancel)
+                .unwrap_or_else(|e| panic!("{e}"))
+                .expect("a landing nothing cancelled");
+            let mut differ = 0;
+            for i in 0..N * N {
+                let t = match checker {
+                    Some(c) if !c.marches(i) => k - 1,
+                    _ => k,
+                };
+                let want = reference.entry(t).or_insert_with(|| {
+                    from_zero
+                        .stored_at(&sim, size, 0, Some(t), &cancel)
+                        .unwrap_or_else(|e| panic!("{e}"))
+                        .expect("a march nothing cancelled")
+                });
+                differ += usize::from(
+                    got.field.outcomes[i] != want.field.outcomes[i]
+                        || got.records[i] != want.records[i],
+                );
+            }
+            println!(
+                "checkered on the device at landing {k}: {} of {} texels set to march; {differ} differ from the device's \
+                 march from 0 at their own landing",
+                kept.marched(),
+                N * N
+            );
+            assert_eq!(
+                differ, 0,
+                "a checkered texel on the device differs from the device's march from 0 at its own landing"
+            );
+        }
+    }
+
+    #[test]
+    fn a_checkered_gpu_quad_holds_half_its_texels_one_landing_behind() {
+        check_checkered(SurveyField::new);
+    }
+
+    #[cfg(feature = "controls")]
+    mod checkered_without_parity {
+        use super::*;
+        validation::negative_control!(
+            a_checkered_gpu_quad_holds_half_its_texels_one_landing_behind,
+            "the checkered landings dispatched with no parity in the uniform",
+            expected = "differs from the device's march from 0 at its own landing",
+            {
+                check_checkered(|run| {
+                    SurveyField::faulty(run, engine::quadtree::gpu::Fault::IgnoreParity)
                 });
             }
         );

@@ -144,8 +144,9 @@ pub struct SurveyUniforms {
     /// `x`: the slots, every copy's; `y`: the horizon's tick, the last landing's; `z`: `r_coll²`'s f32 bits; `w`: its
     /// root's.
     pub slice: UVec4,
-    /// `x`: the intervals a chunk takes at most; `y`: its work bound in steps, tested at landings; `z`: 1 where the word
-    /// is marched; `w`: the slots of a tile, a multiple of 64.
+    /// `x`: the intervals a chunk takes at most; `y`: its work bound in steps, tested at landings; `z`: bit 0 set where
+    /// the word is marched, bit 1 where the checkerboard holds half the texels, bit 2 the phase that marches, bits 16 up
+    /// the quad's texels across ([`SurveyUniforms::checkered`]); `w`: the slots of a tile, a multiple of 64.
     pub chunk: UVec4,
     /// `x`: `Δ_sync`'s f32 bits; `y`: `η`'s; `z`: `dt_step`'s; `w`: `none`'s blocks per interval, `M`.
     pub sync: UVec4,
@@ -208,9 +209,46 @@ impl SurveyUniforms {
     #[inline]
     pub fn marching_words(self, on: bool) -> Self {
         SurveyUniforms {
-            chunk: UVec4::new(self.chunk.x, self.chunk.y, u32::from(on), self.chunk.w),
+            chunk: UVec4::new(
+                self.chunk.x,
+                self.chunk.y,
+                (self.chunk.z & !1) | u32::from(on),
+                self.chunk.w,
+            ),
             ..self
         }
+    }
+
+    /// With the checkerboard over a quad `width` texels across (below 65536), slot `s` its texel `(s mod width,
+    /// s / width)`: the texels whose `x + y + phase` is even march, the rest are held where they stand one landing
+    /// behind the top ([`slot_settled`]). `None` marches every slot. The phase is the quad address's and the landing's
+    /// parity, never the copy's, so every copy of a texel holds or marches together.
+    #[inline]
+    pub fn checkered(self, checker: Option<(u32, u32)>) -> Self {
+        let bits = match checker {
+            Some((phase, width)) => 2 | ((phase & 1) << 2) | (width << 16),
+            None => 0,
+        };
+        SurveyUniforms {
+            chunk: UVec4::new(
+                self.chunk.x,
+                self.chunk.y,
+                (self.chunk.z & 1) | bits,
+                self.chunk.w,
+            ),
+            ..self
+        }
+    }
+
+    /// Whether the checkerboard holds slot `s`'s texel this landing, where it stands one landing behind the top.
+    #[inline]
+    pub fn held(&self, s: u32) -> bool {
+        let z = self.chunk.z;
+        let width = z >> 16;
+        if z & 2 == 0 || width == 0 {
+            return false;
+        }
+        (s % width + s / width + ((z >> 2) & 1)) & 1 == 1
     }
 
     /// The loop values, with `thresholds` the dispatch's table.
@@ -274,7 +312,7 @@ impl SurveyUniforms {
     /// Whether the word is marched.
     #[inline]
     pub fn words(&self) -> bool {
-        self.chunk.z != 0
+        self.chunk.z & 1 != 0
     }
 
     /// The slots of a tile.
@@ -464,8 +502,10 @@ pub fn load_mark(words: &[u32], at: usize) -> SlotMark {
 }
 
 /// Whether slot `s` is settled under `u`: finished (`crate::driver::terminal::finished`, at the horizon's tick), or
-/// marched to the landing it stops at, `min(k_stop, landings)`. A slot never marched is settled only when finished,
-/// so a stop of 0 is still marched once, which writes its monitored fields. The gate every lane reads before it marches,
+/// marched to the landing it stops at, `min(k_stop, landings)`, or held by the checkerboard ([`SurveyUniforms::held`])
+/// where it stands exactly one landing behind the top. A slot never marched is settled only when finished,
+/// so a stop of 0 is still marched once, which writes its monitored fields. Don't hold a slot further behind: it would
+/// fall two landings back, and the skew the checkerboard allows is one. The gate every lane reads before it marches,
 /// and what the live-slot list leaves out. Reads the five words it needs, not the slots.
 #[inline]
 pub fn slot_settled(
@@ -491,6 +531,7 @@ pub fn slot_settled(
         u.horizon_tick(),
         u.stop_on_escape(),
     ) || (marched && marks[mark] >= limit)
+        || (marched && u.held(s as u32) && marks[mark] + 1 == u.landings())
 }
 
 /// The record from word `at` of `records`: its `(m, r, p)` and `k_stop`.

@@ -80,7 +80,7 @@ pub const ALLOWED: [Allowed; 13] = [
             "stored_copy_until",
             "stored_at",
             "run_to",
-            "to",
+            "to_checkered",
             "forget_carried",
         ],
         purpose: Purpose::Snapshot,

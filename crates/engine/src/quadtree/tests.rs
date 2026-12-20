@@ -2094,6 +2094,7 @@ fn request_of(address: QuadAddress, n: usize) -> Request {
         quad,
         sim: quad.sim(&sim(2.0)),
         key: QuadKey::from(&sim(2.0), &quad, Source::StandIn),
+        checker: None,
     }
 }
 
@@ -3254,6 +3255,7 @@ validation::negative_control!(
                 source: Source::cpu(),
                 copy: 0,
                 landing: None,
+                checkered: false,
             })
             .filter(|key| !cache.contains(key))
             .collect();
@@ -4686,6 +4688,7 @@ fn check_copy_bodies(through_image: bool) {
         source: Source::cpu(),
         copy: k,
         landing: None,
+        checkered: false,
     };
     let (centres, copy1) = (patterned(n, 100), patterned(n, 500));
     let mut cache = QuadCache::default();
@@ -4704,7 +4707,7 @@ fn check_copy_bodies(through_image: bool) {
         "the fixture's image leaves the quad as it is"
     );
     let drawn = |k| {
-        super::draw::held_copy(&cache, &poles, own, n, &key_of, k, through_image)
+        super::draw::held_copy(&cache, &poles, own, n, &key_of, k, (through_image, true))
             .expect("a body for the copy")
             .into_owned()
     };
@@ -4724,6 +4727,71 @@ fn check_copy_bodies(through_image: bool) {
         "a copy to come is not copy 0's picture"
     );
 }
+
+/// A quad at landing 3 with copy 0 held whole, copy 1 held checkered and copy 2 held whole (`compared` false: the
+/// control's flavours not compared): the bundle is not of one flavour, and copy 1 is drawn as copy 0's picture, not its
+/// own; with copy 1 held whole too, the bundle is of one flavour and copy 1 is drawn as held.
+fn check_flavours(compared: bool) {
+    let n = 4;
+    let repeats = Repeats::none();
+    let own = at(1, 0, 0);
+    let anchor = sim(2.0);
+    let key_of = |k: u32| {
+        QuadKey::of_copy(&anchor, &Quad { address: own, n }, Source::cpu(), k).at_landing(Some(3))
+    };
+    let bodies = [patterned(n, 100), patterned(n, 500), patterned(n, 900)];
+    let mut cache = QuadCache::default();
+    for (k, checkered) in [(0, false), (1, true), (2, false)] {
+        assert!(
+            cache.insert(
+                key_of(k).checkered_if(checkered),
+                bodies[k as usize].clone()
+            ),
+            "copy {k} was not kept"
+        );
+    }
+    let drawn = |cache: &QuadCache, k| {
+        super::draw::held_copy(cache, &repeats, own, n, &key_of, k, (true, compared))
+            .expect("a body for the copy")
+            .into_owned()
+    };
+    assert!(
+        !super::draw::flavours_held(&cache, &key_of, 3, compared),
+        "a bundle part checkered and part whole reads as one flavour"
+    );
+    assert_eq!(
+        drawn(&cache, 1).field(),
+        bodies[0].field(),
+        "copy 1, checkered beside a whole copy 0, is drawn as its own"
+    );
+    assert_eq!(
+        drawn(&cache, 2).field(),
+        bodies[2].field(),
+        "copy 2 is not drawn as held"
+    );
+    cache.insert(key_of(1), bodies[1].clone());
+    assert!(
+        super::draw::one_flavour(&cache, &key_of, 3),
+        "a bundle held whole reads as two flavours"
+    );
+    assert_eq!(
+        drawn(&cache, 1).field(),
+        bodies[1].field(),
+        "copy 1 is not drawn as held"
+    );
+}
+
+#[test]
+fn checkerboard_bundle_a_draw_and_a_resolve_take_one_flavour() {
+    check_flavours(true);
+}
+
+validation::negative_control!(
+    checkerboard_bundle_a_draw_and_a_resolve_take_one_flavour,
+    "the flavours not compared",
+    expected = "reads as one flavour",
+    check_flavours(false)
+);
 
 #[test]
 fn copies_a_reflected_cell_draws_its_centres_through_the_image() {

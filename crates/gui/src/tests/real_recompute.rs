@@ -977,6 +977,7 @@ fn drop_over_stuck_pass_fires(arm: bool) -> bool {
             &quad,
             engine::quadtree::cache::Source::cpu(),
         ),
+        checker: None,
     });
     let end = Instant::now() + Duration::from_secs(60);
     while !backend.entered.load(SeqCst) {

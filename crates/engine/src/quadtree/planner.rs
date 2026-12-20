@@ -25,6 +25,7 @@
 use super::cache::{QuadCache, QuadKey, Source};
 use super::device::Device;
 use super::{Quad, QuadAddress};
+use crate::checkerboard::Checker;
 use crate::contract::sim_config::SimConfig;
 use crate::field::{Field, FieldError, Outcome};
 use crate::field_service::Body;
@@ -42,6 +43,9 @@ pub struct Request {
     pub sim: SimConfig,
     /// The cache key the result is kept under.
     pub key: QuadKey,
+    /// The checkerboard the job marches half the quad's texels by (`crate::checkerboard`): set exactly where the key is
+    /// [`QuadKey::checkered`], in the texels of the body the key holds ([`Checker::of_image`]).
+    pub checker: Option<Checker>,
 }
 
 impl Request {
@@ -90,8 +94,8 @@ pub trait QuadSource {
         None
     }
 
-    /// Keeps the marches of the quad copies `wanted` names (their landings not read) between landings and drops the
-    /// rest. A source that keeps none ignores it, as the default does.
+    /// Keeps the marches of the quad copies `wanted` names (their landings and checkering not read) between landings and
+    /// drops the rest. A source that keeps none ignores it, as the default does.
     fn keep(&mut self, _wanted: &[QuadKey]) {}
 
     /// What the jobs finished since the last call marched, and what is kept now. Nothing by default.
@@ -114,6 +118,10 @@ pub struct MarchCount {
     pub kept: usize,
     /// The bytes they hold, as each was after its last job.
     pub kept_bytes: usize,
+    /// Texels the jobs that landed delivered, summed over the jobs.
+    pub texels: u64,
+    /// Of those, the texels that marched to the job's landing; the rest the checkerboard held one landing behind.
+    pub texels_marched: u64,
 }
 
 /// What the camera shows, in the anchor plane's coordinates.
@@ -161,6 +169,20 @@ pub struct Settings {
     pub copies: u32,
     /// The landing the quads are asked for at, the playhead's ([`super::playhead_landing`]); `None` the horizon's.
     pub landing: Option<u32>,
+    /// The checkerboard march (`crate::checkerboard`), an internal switch: a quad of the live set marches half its
+    /// texels, its keys checkered.
+    pub checkerboard: bool,
+    /// A fault in the plan, for a control.
+    #[cfg(feature = "controls")]
+    pub fault: Option<Fault>,
+}
+
+/// A planner's fault, for a control.
+#[cfg(feature = "controls")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fault {
+    /// Each copy's flavour is read afresh from copy 0's landing before, not from the copies held or in flight.
+    FlavourPerRequest,
 }
 
 impl Default for Settings {
@@ -181,6 +203,9 @@ impl Default for Settings {
             source: Source::cpu(),
             copies: 0,
             landing: None,
+            checkerboard: crate::checkerboard::DEFAULT_ON,
+            #[cfg(feature = "controls")]
+            fault: None,
         }
     }
 }
@@ -371,25 +396,68 @@ pub fn plan_ranked(
                 .at_landing(settings.landing),
         )
     };
+    // One flavour for every copy of a quad at the landing ([`QuadKey::checkered`]), so a texel's copies stand at one
+    // landing. A copy held or in flight there decides it, copy 0 first: the bundle goes on as it began, whatever has
+    // been evicted or asked since. Only a bundle with none is new, and is of the live set where its copy 0 is held at
+    // the landing before (drawn there, so it goes on a landing); anything else is catch-up and marches whole.
+    // The plan is unclear here; chose copy 0's landing before as a new bundle's live test, because it is drawn from
+    // there and the cache says so in one lookup.
+    let flavour = |address: QuadAddress| {
+        let k = settings
+            .landing
+            .filter(|&k| settings.checkerboard && k > 0)?;
+        #[cfg(feature = "controls")]
+        let copies = if settings.fault == Some(Fault::FlavourPerRequest) {
+            0..0
+        } else {
+            0..settings.copies + 1
+        };
+        #[cfg(not(feature = "controls"))]
+        let copies = 0..settings.copies + 1;
+        let begun = copies.into_iter().find_map(|copy| {
+            let key = key_of(address, copy).1;
+            cache.held_key(&key).map(|held| held.checkered).or_else(|| {
+                in_flight
+                    .iter()
+                    .find(|(_, job)| job.same_entry(&key))
+                    .map(|(_, job)| job.checkered)
+            })
+        });
+        Some(begun.unwrap_or_else(|| {
+            let quad = Quad { address, n };
+            cache.contains(
+                &QuadKey::of_copy(anchor, &quad, settings.source.clone(), 0)
+                    .at_landing(Some(k - 1)),
+            )
+        }))
+    };
     // What the wanted cells are asked for as, in rank order, each once: every cell's copy 0 first, then each copy past
     // it in turn, so the whole view is drawn before any of it is anti-aliased. Copies past 0 only at rest: in a gesture
     // the frame budget goes to the cover, and a copy of a quad the next frame leaves is thrown away.
     let copies = if camera.rested { settings.copies } else { 0 };
+    let mut cells: Vec<(QuadAddress, bool)> = Vec::new();
+    let mut listed = std::collections::HashSet::new();
+    for r in ranked {
+        let w = &r.wanted;
+        let level = w
+            .address
+            .level
+            .saturating_sub(drop_of(camera, settings, r.d2));
+        let address = w.address.ancestor_at(level).unwrap_or(w.address);
+        if listed.insert(address) {
+            cells.push((address, flavour(address).unwrap_or(false)));
+        }
+    }
     let mut asked: Vec<(Quad, QuadKey)> = Vec::new();
     // Every asked key shares the anchor, `N` and the source: the address and the copy tell them apart, without comparing
-    // whole sim keys `(E + 1)²` times a frame.
+    // whole sim keys `(E + 1)²` times a frame. The address is the key's, so a repeat's image is asked as its canonical
+    // quad, once.
     let mut seen = std::collections::HashSet::new();
     for copy in 0..=copies {
-        for r in ranked {
-            let w = &r.wanted;
-            let level = w
-                .address
-                .level
-                .saturating_sub(drop_of(camera, settings, r.d2));
-            let address = w.address.ancestor_at(level).unwrap_or(w.address);
+        for &(address, checkered) in &cells {
             let (quad, key) = key_of(address, copy);
             if seen.insert((key.address, key.copy)) {
-                asked.push((quad, key));
+                asked.push((quad, key.checkered_if(checkered)));
             }
         }
     }
@@ -414,12 +482,13 @@ pub fn plan_ranked(
         }
     }
     let room = settings.in_flight.saturating_sub(kept).min(settings.budget);
+    let repeats = super::repeat::Repeats::of_sim(anchor);
     for (quad, key) in asked {
         if plan.submit.len() >= room {
             break;
         }
         // A job on the way to this key goes first: its march is the one this key goes on from.
-        if cache.contains(&key)
+        if cache.holds(&key)
             || failed(&key)
             || in_flight
                 .iter()
@@ -428,7 +497,21 @@ pub fn plan_ranked(
             continue;
         }
         let sim = quad.sim(anchor);
-        plan.submit.push(Request { quad, sim, key });
+        let checker = settings.landing.filter(|_| key.checkered).map(|k| {
+            Checker::of_image(
+                quad.address,
+                repeats.image(quad.address),
+                key.copy,
+                quad.size(),
+                k,
+            )
+        });
+        plan.submit.push(Request {
+            quad,
+            sim,
+            key,
+            checker,
+        });
     }
     plan
 }

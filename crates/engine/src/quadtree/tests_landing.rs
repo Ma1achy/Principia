@@ -51,6 +51,37 @@
 //! - **The quad waits for the job on the way.** The playhead at landing 5, the root quad wanted, one job of it in flight
 //!   at landing 3: the plan submits nothing. Control: the job in flight of another sim key's quad is not on the way,
 //!   and the quad is asked for.
+//! - **A checkered landing keeps a texel's bundle at one landing** (`crate::checkerboard`). A 6 × 5 quad of the kept
+//!   march's plane (odd height, so a phase read from the slot index counting the copy, `copy·30 + i`, flips odd copies),
+//!   copies 0, 1 and 2 each their own kept march, driven out of step: copies 0 and 1 land 1 whole, then landings 2 to 6
+//!   checkered; copy 1's job at landing 4 is cancelled before it marches and asked again; copy 2 begins at landing 4
+//!   (a march from 0) and goes on 5 and 6; then every copy jumps to landing 8 and goes on to 9. After every checkered
+//!   landing `k` every copy's texel `i` stands on `k` where the quad's checker marches it and `k − 1` where not, every
+//!   texel's record is the march from 0's at the landing it stands on bit for bit, and at landings 4, 5, 6, 8 and 9,
+//!   where all three copies landed, the three copies' landings agree texel for texel. Control: the phase read from
+//!   the slot index counting the copy.
+//! - **Every texel reaches the playhead at least once in two landings**: copy 0 of that quad landed 1 whole, then 2 to
+//!   6 checkered: every texel stands on the landing itself at one of any two landings in a row. Control: a phase that ignores the
+//!   landing, so the same half is held every landing.
+//! - **A checkered landing marches half the texels**: through the threaded source, the root 4 × 4 quad at horizon 2
+//!   asked for at landing 1 whole and then landings 2 to 6 as the live set: each job after the first marches 8 of its 16
+//!   texels (N/2 ± 1), and its records are the march from 0's at each texel's landing. Control: the mask off (the
+//!   requests not marked live), 16 of 16.
+//! - **The checkerboard allocates nothing**: copy 0's walk with the checker and without, the kept march's bytes equal
+//!   after every landing. Control: a kept march that stashes the held texels' records when checkered.
+//! - **Only the live set is checkered.** With the checkerboard on and the playhead at landing 5, a quad whose copy 0
+//!   is held at landing 4 is asked for checkered, every copy, its checker with it; a quad with nothing held is asked
+//!   for whole (catch-up). Control: the planner with the checkerboard off checkers none.
+//! - **Every copy is asked as its bundle is held.** At rest at landing 5 with `E = 2`: a quad whose copy 0 is held whole
+//!   at 5 and held at 4 has copies 1 and 2 asked whole; a quad whose copy 0 is held checkered at 5 and nothing at 4 has
+//!   them asked checkered. Control: each copy's flavour read afresh from copy 0's landing before.
+//! - **A copy marched from 0 holds its bundle's texels.** Through the threaded source over a backend with no kept march
+//!   for copy 1 (as a survey that cannot be allocated), copies 0 and 1 at landing 1 whole and 2 to 4 checkered: copy 1's
+//!   every texel is the march from 0's at the landing its phase puts it on, as copy 0's kept march's is. Control: the
+//!   march from 0 delivering the landing's whole body for a checkered job.
+//! - **A whole march asked checkered begins again.** Through the threaded source, copy 0 at landings 1 and 2 whole and
+//!   then 2 again checkered: the off phase is the march from 0's at landing 1. Control: the kept march going on though
+//!   its texels stand past their landings, which hands back landing 2's records.
 
 use std::sync::Arc;
 
@@ -60,7 +91,9 @@ use super::planner::{self, Camera, JobId, Now, QuadSource, Request, Settings, Wa
 use super::{playhead_landing, Quad, QuadAddress};
 use crate::contract::sim_config::{Horizon, SimConfig, Window};
 use crate::field::record::NoTap;
-use crate::field::{Cancel, Cpu, CpuKept, FieldBackend, Kept, Marcher, Outcome, Stored};
+use crate::field::{
+    Cancel, Cpu, CpuKept, Field, FieldBackend, FieldError, Kept, Marcher, Outcome, Stored,
+};
 use crate::field_service::Body;
 use crate::first_slice::Quad as SliceQuad;
 use kernel::chart::Latent;
@@ -355,6 +388,7 @@ fn request(key: &SimConfig, landing: Option<u32>) -> Request {
         quad,
         sim: quad.sim(key),
         key: QuadKey::from(key, &quad, Source::cpu()).at_landing(landing),
+        checker: None,
     }
 }
 
@@ -967,3 +1001,662 @@ mod kept_forgets_carried {
         }
     );
 }
+
+// --- the checkerboard march ---------------------------------------------------------------------------------------
+
+/// The checkerboard's quad: 6 × 5, an odd height.
+pub(crate) const CHECKER_SIZE: [usize; 2] = [6, 5];
+
+/// One copy's job in the checkerboard's walk: its landing, whether it is checkered, whether it is cancelled before it
+/// marches.
+type Job = (u32, bool, bool);
+
+/// The walk: copies 0 and 1 land 1 whole then go on checkered; copy 1's landing 4 cancelled and asked again; copy 2
+/// begins at 4; all jump to 8 and go on to 9.
+fn checker_walk() -> [Vec<Job>; 3] {
+    let on = |k: u32| (k, true, false);
+    [
+        vec![
+            (1, false, false),
+            on(2),
+            on(3),
+            on(4),
+            on(5),
+            on(6),
+            on(8),
+            on(9),
+        ],
+        vec![
+            (1, false, false),
+            on(2),
+            on(3),
+            (4, true, true),
+            on(4),
+            on(5),
+            on(6),
+            on(8),
+            on(9),
+        ],
+        vec![on(4), on(5), on(6), on(8), on(9)],
+    ]
+}
+
+/// What the walk saw: each copy's texel landings after each checkered landing it reached, and the texels it marched.
+#[derive(Debug, Default)]
+pub(crate) struct Walked {
+    /// `(copy, landing, texels, marched)` in the order the jobs landed.
+    pub steps: Vec<(u32, u32, Vec<u32>, usize)>,
+    /// The indices in `steps` of the landings that came right after a cancelled one of the same copy.
+    pub after_cancel: Vec<usize>,
+}
+
+/// The phase a job of copy `copy` at landing `k` marches under.
+pub(crate) type Phase = dyn Fn(u32, u32) -> crate::checkerboard::Checker;
+
+/// The source's phase: the quad's address, the texel and the landing.
+pub(crate) fn source_phase(_copy: u32, k: u32) -> crate::checkerboard::Checker {
+    crate::checkerboard::Checker::at(QuadAddress::root(), CHECKER_SIZE, k)
+}
+
+/// Runs the walk on kept marches made by `make`, each job checkered under `phase`, checking after every checkered
+/// landing that each texel stands where `phase` puts it, that its record is `reference`'s march from 0 at
+/// that landing bit for bit, and that the copies at a landing all three reached agree texel for texel.
+pub(crate) fn check_checker(
+    make: &MakeKept,
+    reference: &dyn FieldBackend,
+    phase: &Phase,
+) -> Walked {
+    let sim = kept_view();
+    let size = CHECKER_SIZE;
+    let n = size[0] * size[1];
+    let walk = checker_walk();
+    let mut kept: Vec<Option<Box<dyn Kept>>> = vec![None, None, None];
+    let mut from_zero: std::collections::HashMap<(u32, u32), Stored> = Default::default();
+    let mut walked = Walked::default();
+    let mut cancelled_last = [false; 3];
+    let mut landings: Vec<u32> = walk.iter().flatten().map(|j| j.0).collect();
+    landings.sort_unstable();
+    landings.dedup();
+    for k in landings {
+        let mut at_k: Vec<Vec<u32>> = Vec::new();
+        for (copy, jobs) in walk.iter().enumerate() {
+            let copy = copy as u32;
+            for &(landing, checkered, cancelled) in jobs.iter().filter(|j| j.0 == k) {
+                let march = kept[copy as usize].get_or_insert_with(|| make(&sim, size, copy));
+                let cancel = Cancel::new();
+                if cancelled {
+                    cancel.set();
+                }
+                let checker = checkered.then(|| phase(copy, landing));
+                let got = march
+                    .to_checkered(Some(landing), checker, &cancel)
+                    .expect("the kept march's landing");
+                let Some(got) = got else {
+                    assert!(cancelled, "a landing nothing cancelled stopped");
+                    cancelled_last[copy as usize] = true;
+                    continue;
+                };
+                let after_cancel = std::mem::take(&mut cancelled_last[copy as usize]);
+                if !checkered {
+                    continue;
+                }
+                let texels = march.texels().to_vec();
+                assert_eq!(texels.len(), n, "a texel's landing is missing");
+                let want = phase(copy, landing);
+                for (i, &t) in texels.iter().enumerate() {
+                    let on = if want.marches(i) {
+                        landing
+                    } else {
+                        landing - 1
+                    };
+                    assert_eq!(
+                        t, on,
+                        "copy {copy}'s texel {i} stands on landing {t} at landing {landing}, not its phase's {on}"
+                    );
+                    let reference = from_zero.entry((copy, t)).or_insert_with(|| {
+                        reference
+                            .stored_at(&sim, size, copy, Some(t), &Cancel::new())
+                            .expect("the march from 0")
+                            .expect("a march nothing cancelled")
+                    });
+                    assert!(
+                        got.field.outcomes[i] == reference.field.outcomes[i]
+                            && got.records[i] == reference.records[i],
+                        "copy {copy}'s texel {i} at landing {landing} differs from the march from 0 at its own \
+                         landing {t}"
+                    );
+                }
+                if after_cancel {
+                    walked.after_cancel.push(walked.steps.len());
+                }
+                walked
+                    .steps
+                    .push((copy, landing, texels.clone(), march.marched()));
+                at_k.push(texels);
+            }
+        }
+        if at_k.len() == 3 {
+            for i in 0..n {
+                assert!(
+                    at_k.iter().all(|t| t[i] == at_k[0][i]),
+                    "the copies of texel {i} stand on landings {:?} at landing {k}",
+                    at_k.iter().map(|t| t[i]).collect::<Vec<_>>()
+                );
+            }
+        }
+    }
+    walked
+}
+
+/// The CPU's kept march.
+pub(crate) fn cpu_kept(sim: &SimConfig, size: [usize; 2], copy: u32) -> Box<dyn Kept> {
+    Box::new(CpuKept::new(sim, size, copy).expect("the kept march"))
+}
+
+#[test]
+fn checkerboard_bundle_shares_one_landing() {
+    check_checker(&cpu_kept, &Cpu, &source_phase);
+}
+
+#[cfg(feature = "controls")]
+mod checker_copy_phase {
+    use super::*;
+    validation::negative_control!(
+        checkerboard_bundle_shares_one_landing,
+        "the phase read from the slot index counting the copy",
+        expected = "the copies of texel",
+        {
+            // Slot `copy·w·h + i` read as a texel of the quad's width is texel `i` moved `copy·h` rows up.
+            check_checker(&cpu_kept, &Cpu, &|copy, k| {
+                source_phase(copy, k).shifted(copy as usize * CHECKER_SIZE[1])
+            });
+        }
+    );
+}
+
+/// Copy 0 of the walk's plane landed 1 whole, then 2 to 6 checkered under `phase`: every texel stands on the landing
+/// itself at one of any two landings in a row.
+fn check_advances(phase: &Phase) {
+    let sim = kept_view();
+    let mut march = cpu_kept(&sim, CHECKER_SIZE, 0);
+    march
+        .to(Some(1), &Cancel::new())
+        .expect("landing 1")
+        .expect("a landing nothing cancelled");
+    let mut seen = Vec::new();
+    for k in 2..=6 {
+        march
+            .to_checkered(Some(k), Some(phase(0, k)), &Cancel::new())
+            .expect("a checkered landing")
+            .expect("a landing nothing cancelled");
+        seen.push((k, march.texels().to_vec()));
+    }
+    for pair in seen.windows(2) {
+        let [(a, ta), (b, tb)] = pair else {
+            unreachable!("a window of two")
+        };
+        for i in 0..ta.len() {
+            assert!(
+                ta[i] == *a || tb[i] == *b,
+                "texel {i} reached neither landing {a} nor {b}: it stood on {} and {}",
+                ta[i],
+                tb[i]
+            );
+        }
+    }
+}
+
+#[test]
+fn checkerboard_parity_every_texel_reaches_the_playhead_in_two_landings() {
+    check_advances(&source_phase);
+}
+
+validation::negative_control!(
+    checkerboard_parity_every_texel_reaches_the_playhead_in_two_landings,
+    "a phase that ignores the landing",
+    expected = "reached neither landing",
+    check_advances(&|_, _| source_phase(0, 0))
+);
+
+/// The root 4 × 4 quad at horizon 2 through `source`: landing 1 whole, then 2 to 6 with the requests marked `live`;
+/// each job after the first marches N/2 ± 1 texels and holds the march from 0's records at each texel's landing.
+fn check_marches_half(live: bool) {
+    let mut source = Threaded::with_workers(Arc::new(Cpu), 1);
+    let key = sim(2.0);
+    let quad = Quad::root(N);
+    let n = N * N;
+    for k in 1..=6u32 {
+        let mut request = request(&key, Some(k));
+        request.key = request.key.checkered_if(live && k > 1);
+        request.checker = request
+            .key
+            .checkered
+            .then(|| crate::checkerboard::Checker::at(quad.address, [N; 2], k));
+        let job = source.submit(&request);
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(120);
+        let body = loop {
+            assert!(std::time::Instant::now() < end, "the job never finished");
+            if let Some(d) = source.poll(1).into_iter().find(|d| d.job == job) {
+                break match d.result.expect("the job's body") {
+                    Body::Stored(s) => s,
+                    Body::Outcomes { .. } => panic!("a body with no records"),
+                };
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        };
+        let count = source.marched();
+        if k > 1 {
+            let half = n as u64 / 2;
+            assert!(
+                count.texels == n as u64 && count.texels_marched.abs_diff(half) <= 1,
+                "the job at landing {k} marched {} of {} texels, not {half} ± 1",
+                count.texels_marched,
+                count.texels
+            );
+            let checker = crate::checkerboard::Checker::at(quad.address, [N; 2], k);
+            for i in 0..n {
+                let t = if checker.marches(i) { k } else { k - 1 };
+                let want = at(&quad.sim(&key), Some(t));
+                assert!(
+                    body.records[i] == want.records[i],
+                    "texel {i} at landing {k} is not the march from 0's at {t}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn checkerboard_e0_marches_half_the_texels() {
+    check_marches_half(true);
+}
+
+validation::negative_control!(
+    checkerboard_e0_marches_half_the_texels,
+    "the mask off: the requests not marked live",
+    expected = "marched 16 of 16 texels",
+    check_marches_half(false)
+);
+
+/// The body `source` delivers for `request`, its records kept.
+fn stored_of(source: &mut dyn QuadSource, request: &Request) -> Stored {
+    let job = source.submit(request);
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(120);
+    loop {
+        assert!(std::time::Instant::now() < end, "the job never finished");
+        if let Some(d) = source.poll(1).into_iter().find(|d| d.job == job) {
+            return match d.result.expect("the job's body") {
+                Body::Stored(s) => s,
+                Body::Outcomes { .. } => panic!("a body with no records"),
+            };
+        }
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+}
+
+/// The CPU with no kept march for copy 1, as a device whose survey for one copy cannot be allocated: the threaded source
+/// marches that copy from 0 at every landing.
+struct NoKeptCopy1;
+
+impl FieldBackend for NoKeptCopy1 {
+    fn field(&self, sim: &SimConfig, size: [usize; 2]) -> Result<Field, FieldError> {
+        Cpu.field(sim, size)
+    }
+
+    fn stored(&self, sim: &SimConfig, size: [usize; 2]) -> Result<Stored, FieldError> {
+        Cpu.stored(sim, size)
+    }
+
+    fn stored_copy_until(
+        &self,
+        sim: &SimConfig,
+        size: [usize; 2],
+        copy: u32,
+        cancel: &Cancel,
+    ) -> Result<Option<Stored>, FieldError> {
+        Cpu.stored_copy_until(sim, size, copy, cancel)
+    }
+
+    fn stored_at(
+        &self,
+        sim: &SimConfig,
+        size: [usize; 2],
+        copy: u32,
+        landing: Option<u32>,
+        cancel: &Cancel,
+    ) -> Result<Option<Stored>, FieldError> {
+        Cpu.stored_at(sim, size, copy, landing, cancel)
+    }
+
+    fn kept(
+        &self,
+        sim: &SimConfig,
+        size: [usize; 2],
+        copy: u32,
+    ) -> Option<Result<Box<dyn Kept>, FieldError>> {
+        (copy != 1).then(|| Cpu.kept(sim, size, copy))?
+    }
+}
+
+/// Copies 0 and 1 of the root quad through `source` (over [`NoKeptCopy1`]), landing 1 whole and 2 to 4 live: copy 1,
+/// marched from 0, holds the same texels a landing behind as copy 0's kept march, each texel's record the march from 0's
+/// at that landing.
+fn check_fallback(source: &mut dyn QuadSource) {
+    let key = sim(2.0);
+    let quad = Quad::root(N);
+    for k in 1..=4u32 {
+        let checker = crate::checkerboard::Checker::at(quad.address, [N; 2], k);
+        for copy in 0..=1u32 {
+            let request = Request {
+                quad,
+                sim: quad.sim(&key),
+                key: QuadKey::of_copy(&key, &quad, Source::cpu(), copy)
+                    .at_landing(Some(k))
+                    .checkered_if(k > 1),
+                checker: (k > 1).then_some(checker),
+            };
+            let body = stored_of(source, &request);
+            for i in 0..N * N {
+                let t = if k == 1 || checker.marches(i) {
+                    k
+                } else {
+                    k - 1
+                };
+                let want = Cpu
+                    .stored_at(&quad.sim(&key), [N; 2], copy, Some(t), &Cancel::new())
+                    .expect("the start plane's quad")
+                    .expect("a job nothing cancelled");
+                assert!(
+                    body.records[i] == want.records[i],
+                    "copy {copy}'s texel {i} at landing {k} does not stand at landing {t} with its bundle"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn checkerboard_bundle_a_copy_marched_from_0_holds_its_texels() {
+    check_fallback(&mut Threaded::with_workers(Arc::new(NoKeptCopy1), 1));
+}
+
+#[cfg(feature = "controls")]
+mod checker_whole_fallback {
+    use super::*;
+    validation::negative_control!(
+        checkerboard_bundle_a_copy_marched_from_0_holds_its_texels,
+        "the march from 0 delivers the landing's whole body for a checkered job",
+        expected = "copy 1's texel",
+        check_fallback(&mut Threaded::faulty(
+            Arc::new(NoKeptCopy1),
+            1,
+            crate::quadtree::march::Fault::WholeFallback
+        ))
+    );
+}
+
+/// Copy 0 of the root quad through `source`: landings 1 and 2 whole, then landing 2 again checkered (its whole entry
+/// evicted and its bundle asked as the live set): the off phase stands at landing 1, each texel's record the march from
+/// 0's at its landing.
+fn check_rechecker(source: &mut dyn QuadSource) {
+    let key = sim(2.0);
+    let quad = Quad::root(N);
+    for (k, checkered) in [(1u32, false), (2, false), (2, true)] {
+        let checker = crate::checkerboard::Checker::at(quad.address, [N; 2], k);
+        let mut request = request(&key, Some(k));
+        request.key = request.key.checkered_if(checkered);
+        request.checker = checkered.then_some(checker);
+        let body = stored_of(source, &request);
+        for i in 0..N * N {
+            let t = if !checkered || checker.marches(i) {
+                k
+            } else {
+                k - 1
+            };
+            assert!(
+                body.records[i] == at(&quad.sim(&key), Some(t)).records[i],
+                "texel {i} at landing {k} (checkered: {checkered}) is not the march from 0's at {t}"
+            );
+        }
+    }
+}
+
+#[test]
+fn checkerboard_bundle_a_whole_march_asked_checkered_begins_again() {
+    check_rechecker(&mut Threaded::with_workers(Arc::new(Cpu), 1));
+}
+
+#[cfg(feature = "controls")]
+mod checker_ahead {
+    use super::*;
+    validation::negative_control!(
+        checkerboard_bundle_a_whole_march_asked_checkered_begins_again,
+        "the kept march goes on though its texels stand past their landings",
+        expected = "is not the march from 0's at 1",
+        check_rechecker(&mut Threaded::faulty(
+            Arc::new(Cpu),
+            1,
+            crate::quadtree::march::Fault::IgnoreAhead
+        ))
+    );
+}
+
+/// Copy 0's walk with and without the checker: the kept march's bytes after each landing, which must agree.
+pub(crate) fn check_allocation(make: &MakeKept) {
+    let sim = kept_view();
+    let (mut on, mut off) = (make(&sim, CHECKER_SIZE, 0), make(&sim, CHECKER_SIZE, 0));
+    for k in 1..=6u32 {
+        let checker = (k > 1).then(|| source_phase(0, k));
+        on.to_checkered(Some(k), checker, &Cancel::new())
+            .expect("a checkered landing")
+            .expect("a landing nothing cancelled");
+        off.to(Some(k), &Cancel::new())
+            .expect("a landing")
+            .expect("a landing nothing cancelled");
+        assert_eq!(
+            on.bytes(),
+            off.bytes(),
+            "at landing {k} the checkered march holds other bytes than the whole one"
+        );
+    }
+}
+
+#[test]
+fn checkerboard_memory_the_cpu_march_allocates_nothing() {
+    check_allocation(&cpu_kept);
+}
+
+#[cfg(feature = "controls")]
+mod checker_stash {
+    use super::*;
+    validation::negative_control!(
+        checkerboard_memory_the_cpu_march_allocates_nothing,
+        "a kept march that stashes the held texels' records",
+        expected = "holds other bytes than the whole one",
+        check_allocation(&|sim, size, copy| {
+            Box::new(
+                CpuKept::faulty(sim, size, copy, crate::field::kept::Fault::StashHeld)
+                    .expect("the kept march"),
+            )
+        })
+    );
+}
+
+/// The plan at landing 5 with the checkerboard `on`, the root's two quads at level 1 wanted with `E = 1`, the left one's
+/// copy 0 held at landing 4: which requests are checkered and live.
+fn check_live_set(on: bool) {
+    let anchor = sim(2.0);
+    let n = N;
+    let left = QuadAddress {
+        level: 1,
+        i: 0,
+        j: 0,
+    };
+    let right = QuadAddress { i: 1, ..left };
+    let settings = Settings {
+        landing: Some(5),
+        checkerboard: on,
+        copies: 1,
+        foveation: planner::Foveation {
+            on: false,
+            weight: 1.0,
+        },
+        in_flight: 8,
+        budget: 8,
+        ..Settings::default()
+    };
+    let mut cache = QuadCache::default();
+    let held = QuadKey::from(&anchor, &Quad { address: left, n }, Source::cpu())
+        .at_landing(Some(4))
+        .checkered_if(on);
+    let body = at(&Quad { address: left, n }.sim(&anchor), Some(4));
+    cache.insert(held, Body::Stored(body));
+    let camera = Camera {
+        view: [0.0, 0.0, 1.0, 0.5],
+        pointer: None,
+        rested: true,
+    };
+    let wanted = [left, right].map(|address| Wanted {
+        address,
+        complexity: 0.0,
+    });
+    let plan = planner::plan(
+        &settings,
+        &anchor,
+        n,
+        &Now {
+            camera: &camera,
+            wanted: &wanted,
+            cache: &cache,
+            in_flight: &[],
+            failed: &|_| false,
+        },
+    );
+    let marks: Vec<(QuadAddress, u32, bool, bool)> = plan
+        .submit
+        .iter()
+        .map(|r| {
+            (
+                r.quad.address,
+                r.key.copy,
+                r.key.checkered,
+                r.checker.is_some(),
+            )
+        })
+        .collect();
+    let want = [
+        (left, 0, true, true),
+        (right, 0, false, false),
+        (left, 1, true, true),
+        (right, 1, false, false),
+    ];
+    for w in want {
+        assert!(
+            marks.contains(&w),
+            "the plan does not ask for {w:?} (quad, copy, checkered, its checker): it asks {marks:?}"
+        );
+    }
+}
+
+/// The plan at landing 5 at rest with `E = 2`: the left quad's copy 0 held whole there and at landing 4 (its bundle
+/// began as catch-up, though it would be live now), the right quad's copy 0 held checkered there and nothing at landing
+/// 4 (a live bundle whose landing before is gone). Every copy past 0 is asked as its copy 0 is held.
+fn check_bundle(settings: Settings) {
+    let anchor = sim(2.0);
+    let n = N;
+    let left = QuadAddress {
+        level: 1,
+        i: 0,
+        j: 0,
+    };
+    let right = QuadAddress { i: 1, ..left };
+    let mut cache = QuadCache::default();
+    for (address, landing, checkered) in [(left, 5, false), (left, 4, false), (right, 5, true)] {
+        let quad = Quad { address, n };
+        let key = QuadKey::from(&anchor, &quad, Source::cpu())
+            .at_landing(Some(landing))
+            .checkered_if(checkered);
+        cache.insert(key, Body::Stored(at(&quad.sim(&anchor), Some(landing))));
+    }
+    let camera = Camera {
+        view: [0.0, 0.0, 1.0, 0.5],
+        pointer: None,
+        rested: true,
+    };
+    let wanted = [left, right].map(|address| Wanted {
+        address,
+        complexity: 0.0,
+    });
+    let plan = planner::plan(
+        &Settings {
+            landing: Some(5),
+            checkerboard: true,
+            copies: 2,
+            foveation: planner::Foveation {
+                on: false,
+                weight: 1.0,
+            },
+            in_flight: 8,
+            budget: 8,
+            ..settings
+        },
+        &anchor,
+        n,
+        &Now {
+            camera: &camera,
+            wanted: &wanted,
+            cache: &cache,
+            in_flight: &[],
+            failed: &|_| false,
+        },
+    );
+    let marks: Vec<(QuadAddress, u32, bool, bool)> = plan
+        .submit
+        .iter()
+        .map(|r| {
+            (
+                r.quad.address,
+                r.key.copy,
+                r.key.checkered,
+                r.checker.is_some(),
+            )
+        })
+        .collect();
+    for (address, checkered) in [(left, false), (right, true)] {
+        for copy in 1..=2 {
+            let w = (address, copy, checkered, checkered);
+            assert!(
+                marks.contains(&w),
+                "copy {copy} of {address:?} is not asked as its bundle is held ({w:?}: quad, copy, checkered, its \
+                 checker): the plan asks {marks:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn checkerboard_bundle_every_copy_is_asked_as_it_is_held() {
+    check_bundle(Settings::default());
+}
+
+validation::negative_control!(
+    checkerboard_bundle_every_copy_is_asked_as_it_is_held,
+    "each copy's flavour read afresh from copy 0's landing before",
+    expected = "is not asked as its bundle is held",
+    check_bundle(Settings {
+        fault: Some(planner::Fault::FlavourPerRequest),
+        ..Settings::default()
+    })
+);
+
+#[test]
+fn checkerboard_bundle_only_the_live_set_is_checkered() {
+    check_live_set(true);
+}
+
+validation::negative_control!(
+    checkerboard_bundle_only_the_live_set_is_checkered,
+    "the planner with the checkerboard off",
+    expected = "the plan does not ask for",
+    check_live_set(false)
+);

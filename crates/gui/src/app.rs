@@ -2824,6 +2824,7 @@ impl<S: EngineSide> App<S> {
         });
         self.side.show_span(drawn.span);
         self.windows.run.marched = self.side.marched();
+        self.windows.run.checkerboard = crate::side::checkerboard();
         let background = clear_colour(&ctx.global_style().visuals).to_array();
         let [r, g, b, _] = background;
         let view =

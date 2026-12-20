@@ -28,6 +28,7 @@ use kernel::stage::survey::{load_state, record_words, state_words, store_state};
 
 use super::device::{Device, Gpu, ModuleHash};
 use super::march::Threaded;
+use crate::checkerboard::Checker;
 use crate::compute::ComputeError;
 use crate::contract::fast_math::FastMath;
 use crate::contract::sim_config::{EscapeRule, Integrator, SimConfig};
@@ -78,8 +79,15 @@ pub trait SurveyRun: Send + Sync {
 /// last. A slot's stop is the horizon's top; the landing it stops at is the key's top, raised a landing at a time.
 pub trait KeptRun: Send {
     /// Every slot marched on under `key`, the survey's key topped at the landing ([`topped`]), the words as they now
-    /// stand; `None` where `cancel` was set first, every slot left at a landing it reached.
-    fn run_to(&mut self, key: &MarchKey, cancel: &Cancel) -> Result<Option<Marched>, FieldError>;
+    /// stand; `None` where `cancel` was set first, every slot left at a landing it reached. `checker`, the uniform's
+    /// checkerboard bits ([`kernel::stage::survey::SurveyUniforms::checkered`]), holds the slots off its phase that
+    /// stand one landing behind.
+    fn run_to(
+        &mut self,
+        key: &MarchKey,
+        checker: Option<(u32, u32)>,
+        cancel: &Cancel,
+    ) -> Result<Option<Marched>, FieldError>;
 
     /// The bytes the survey holds where it runs.
     fn bytes(&self) -> usize;
@@ -210,8 +218,13 @@ struct KeptOnGpu {
 }
 
 impl KeptRun for KeptOnGpu {
-    fn run_to(&mut self, key: &MarchKey, cancel: &Cancel) -> Result<Option<Marched>, FieldError> {
-        self.survey.retop(key).map_err(pipeline)?;
+    fn run_to(
+        &mut self,
+        key: &MarchKey,
+        checker: Option<(u32, u32)>,
+        cancel: &Cancel,
+    ) -> Result<Option<Marched>, FieldError> {
+        self.survey.retop(key, checker).map_err(pipeline)?;
         let mut stopped = cancel.is_set();
         if stopped {
             return Ok(None);
@@ -329,13 +342,19 @@ struct KeptOnCpu {
 }
 
 impl KeptRun for KeptOnCpu {
-    fn run_to(&mut self, key: &MarchKey, cancel: &Cancel) -> Result<Option<Marched>, FieldError> {
+    fn run_to(
+        &mut self,
+        key: &MarchKey,
+        checker: Option<(u32, u32)>,
+        cancel: &Cancel,
+    ) -> Result<Option<Marched>, FieldError> {
         let u = Chunk::MARCH
             .applied_to(
                 survey_uniforms(key, self.slots.len() as u32)?,
                 self.integrator,
             )
-            .marching_words(true);
+            .marching_words(true)
+            .checkered(checker);
         let mut stopped = cancel.is_set();
         if stopped {
             return Ok(None);
@@ -402,6 +421,12 @@ pub enum Fault {
     UncappedKey,
     /// A kept survey's carried states zeroed before every landing but its first ([`KeptRun::forget_carried`]).
     ForgetCarried,
+    /// A kept survey's checkered landings dispatched with no parity in the uniform: every slot marches.
+    IgnoreParity,
+    /// A kept survey keeps a copy of each held texel's record on the host.
+    StashHeld,
+    /// A kept survey counts as marched only the texels on the landing's phase, not those a catch-up brought up.
+    CountOnPhase,
 }
 
 /// The survey's quads as a field ([the module](self)): the CPU field's decode and bookkeeping, `run`'s march.
@@ -461,6 +486,13 @@ impl<R: SurveyRun> SurveyField<R> {
         landing
     }
 
+    fn ignores_parity(&self) -> bool {
+        #[cfg(feature = "controls")]
+        return self.fault == Some(Fault::IgnoreParity);
+        #[cfg(not(feature = "controls"))]
+        false
+    }
+
     fn forgets_carried(&self) -> bool {
         #[cfg(feature = "controls")]
         return self.fault == Some(Fault::ForgetCarried);
@@ -493,6 +525,8 @@ impl<R: SurveyRun> SurveyField<R> {
         Ok(SurveyKept {
             run,
             marcher,
+            texels: Vec::new(),
+            marched: 0,
             descriptors: decoded.into_iter().map(|(_, _, d)| d).collect(),
             key,
             stands: None,
@@ -501,6 +535,11 @@ impl<R: SurveyRun> SurveyField<R> {
             uncapped: self.uncapped(),
             ignore_landing: self.marched_landing(Some(0)).is_none(),
             forget: self.forgets_carried(),
+            ignore_parity: self.ignores_parity(),
+            #[cfg(feature = "controls")]
+            stash: (self.fault == Some(Fault::StashHeld)).then(Vec::new),
+            #[cfg(feature = "controls")]
+            on_phase: self.fault == Some(Fault::CountOnPhase),
         })
     }
 }
@@ -510,6 +549,11 @@ impl<R: SurveyRun> SurveyField<R> {
 pub struct SurveyKept {
     run: Box<dyn KeptRun>,
     marcher: Marcher,
+    /// Each texel's landing after the last landing reached, as the host set the parity: not read back from the device,
+    /// whose records alone show what it marched. Empty before the first and after a cancel.
+    texels: Vec<u32>,
+    /// The texels the last landing moved, counted as the CPU's kept march counts them.
+    marched: usize,
     descriptors: Vec<kernel::payload::ICDescriptor>,
     /// The horizon's key: each landing tops it.
     key: MarchKey,
@@ -519,6 +563,24 @@ pub struct SurveyKept {
     uncapped: bool,
     ignore_landing: bool,
     forget: bool,
+    ignore_parity: bool,
+    /// The held texels' records, under the stash fault.
+    #[cfg(feature = "controls")]
+    stash: Option<Vec<Record>>,
+    /// The fault that counts only the texels on the phase as marched.
+    #[cfg(feature = "controls")]
+    on_phase: bool,
+}
+
+impl SurveyKept {
+    /// The bytes the stash fault holds; none otherwise.
+    fn stashed(&self) -> usize {
+        #[cfg(feature = "controls")]
+        if let Some(stash) = &self.stash {
+            return stash.capacity() * size_of::<Record>();
+        }
+        0
+    }
 }
 
 impl Kept for SurveyKept {
@@ -530,8 +592,14 @@ impl Kept for SurveyKept {
         self.marcher.top()
     }
 
-    fn to(&mut self, landing: Option<u32>, cancel: &Cancel) -> Result<Option<Stored>, FieldError> {
+    fn to_checkered(
+        &mut self,
+        landing: Option<u32>,
+        checker: Option<Checker>,
+        cancel: &Cancel,
+    ) -> Result<Option<Stored>, FieldError> {
         let landing = if self.ignore_landing { None } else { landing };
+        let checker = checker.filter(|_| landing.is_some_and(|k| k > 0));
         let at = landing.unwrap_or(self.top());
         check_landing(self.stands, self.top(), at)?;
         if self.forget && self.stands.is_some() {
@@ -539,6 +607,32 @@ impl Kept for SurveyKept {
             self.run.forget_carried()?;
         }
         self.stands = Some(at);
+        // The device holds a slot off the phase only where its mark stands exactly one landing behind
+        // (`slot_settled`), so a texel to be held that stands further back (a copy marched from 0, a landing skipped, a
+        // cancel the host can't see into) is first brought to the landing before, unchecked: then every texel ends on
+        // its phase's landing. A texel on its phase marches to the landing from wherever it stands, so in a steady walk
+        // (the held half one landing behind, coming round to march) there is nothing to bring up and no second pass.
+        let known = std::mem::take(&mut self.texels);
+        let behind = |c: Checker, before: u32| {
+            known.len() != self.descriptors.len()
+                || known
+                    .iter()
+                    .enumerate()
+                    .any(|(i, &t)| !c.marches(i) && t < before)
+        };
+        if let Some(before) = checker
+            .zip(at.checked_sub(1))
+            .filter(|&(c, b)| behind(c, b))
+            .map(|(_, b)| b)
+        {
+            if self
+                .run
+                .run_to(&topped(self.key, before)?, None, cancel)?
+                .is_none()
+            {
+                return Ok(None);
+            }
+        }
         // `None` marches under the horizon's own key, as `stored_at` does: its tick may sit short of the top landing's.
         let key = match landing {
             // The fault: the slots stop at the landing under the horizon's loop values, as `stored_at`'s do.
@@ -550,10 +644,30 @@ impl Kept for SurveyKept {
             Some(top) => topped(self.key, top)?,
             None => self.key,
         };
-        let Some(marched) = self.run.run_to(&key, cancel)? else {
+        let parity = checker.filter(|_| !self.ignore_parity).map(|c| c.uniform());
+        let Some(marched) = self.run.run_to(&key, parity, cancel)? else {
             return Ok(None);
         };
         let n = self.descriptors.len();
+        self.texels = (0..n)
+            .map(|i| match checker {
+                Some(c) if !c.marches(i) => at - 1,
+                _ => at,
+            })
+            .collect();
+        // Every texel that moved, as the CPU counts: a held texel a catch-up brought up counts too. After a cancel the
+        // host can't see where the slots stopped, so every texel counts.
+        let fresh = known.len() != n;
+        self.marched = self
+            .texels
+            .iter()
+            .enumerate()
+            .filter(|&(i, &t)| fresh || known[i] < t)
+            .count();
+        #[cfg(feature = "controls")]
+        if self.on_phase {
+            self.marched = self.texels.iter().filter(|&&k| k == at).count();
+        }
         let (mut outcomes, mut records) = (Vec::with_capacity(n), Vec::with_capacity(n));
         for (i, descriptor) in self.descriptors.iter().enumerate() {
             let s = if self.reversed { n - 1 - i } else { i };
@@ -569,6 +683,10 @@ impl Kept for SurveyKept {
                 ic: *descriptor,
             });
         }
+        #[cfg(feature = "controls")]
+        if let Some(stash) = self.stash.as_mut() {
+            stash.extend((0..n).filter(|&i| self.texels[i] < at).map(|i| records[i]));
+        }
         let stored = match landing {
             Some(k) => self.marcher.stored_on(k, outcomes, records)?,
             None => self.marcher.stored(outcomes, records)?,
@@ -576,10 +694,20 @@ impl Kept for SurveyKept {
         Ok(Some(stored))
     }
 
+    fn texels(&self) -> &[u32] {
+        &self.texels
+    }
+
+    fn marched(&self) -> usize {
+        self.marched
+    }
+
     fn bytes(&self) -> usize {
         size_of::<Self>()
             + self.descriptors.len() * size_of::<kernel::payload::ICDescriptor>()
+            + self.texels.capacity() * size_of::<u32>()
             + self.run.bytes()
+            + self.stashed()
     }
 }
 
