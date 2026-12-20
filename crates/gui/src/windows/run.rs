@@ -375,6 +375,8 @@ pub struct Draft {
     pub gpu: bool,
     /// Why the GPU cannot compute the field, where it cannot: shown beside the switch while GPU is chosen.
     pub gpu_refused: Option<String>,
+    /// What the quads' source marched over the last frame and keeps between landings; `None` where there is no source.
+    pub marched: Option<engine::quadtree::planner::MarchCount>,
     /// The recompute's progress, from 0 to 1, once Recompute is pressed; `None` before, or after Cancel.
     pub progress: Option<f32>,
     /// Recompute was pressed since the app last took it: the engine side computes the field again.
@@ -413,6 +415,7 @@ impl Default for Draft {
             stand_in: false,
             gpu: false,
             gpu_refused: None,
+            marched: None,
             progress: None,
             recompute: false,
             cancel: false,
@@ -995,6 +998,9 @@ pub fn show(
             draft.stand_in = stand_in;
         }
         keys.place(STAND_IN, &stand);
+        if let Some(m) = draft.marched {
+            ui.label(marched_line(&m));
+        }
     });
     section(ui, keys, ACTIONS, "Recompute", |ui, keys| {
         ui.horizontal(|ui| {
@@ -1176,4 +1182,17 @@ fn addons(ui: &mut Ui, keys: &mut Keys<'_>, draft: &mut Draft, edits: &mut Vec<S
         }
         keys.place(id, &check);
     }
+}
+
+/// The Run window's readout of the march: the landings the quads' jobs marched over the last frame, how many jobs went
+/// on from a kept march and how many began at 0, and the marches kept with their bytes.
+pub fn marched_line(m: &engine::quadtree::planner::MarchCount) -> String {
+    format!(
+        "landings marched this frame: {} · continued {} · from 0 {}\nkept marches: {} · {:.1} MiB",
+        m.landings,
+        m.continued,
+        m.from_zero,
+        m.kept,
+        m.kept_bytes as f64 / f64::from(1u32 << 20)
+    )
 }

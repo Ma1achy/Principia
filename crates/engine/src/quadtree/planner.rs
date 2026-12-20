@@ -89,6 +89,31 @@ pub trait QuadSource {
     fn progress(&self) -> Option<(u64, u64)> {
         None
     }
+
+    /// Keeps the marches of the quad copies `wanted` names (their landings not read) between landings and drops the
+    /// rest. A source that keeps none ignores it, as the default does.
+    fn keep(&mut self, _wanted: &[QuadKey]) {}
+
+    /// What the jobs finished since the last call marched, and what is kept now. Nothing by default.
+    fn marched(&mut self) -> MarchCount {
+        MarchCount::default()
+    }
+}
+
+/// What a source's jobs marched ([`QuadSource::marched`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MarchCount {
+    /// Landings marched, summed over the jobs: a job that went on from landing `a` to `b` counts `b − a`, one marched
+    /// from 0 to `b` counts `b` (the horizon's own counts 0 where the source does not know its top).
+    pub landings: u64,
+    /// Jobs that went on from a kept march.
+    pub continued: u64,
+    /// Jobs marched from 0.
+    pub from_zero: u64,
+    /// The marches kept now.
+    pub kept: usize,
+    /// The bytes they hold, as each was after its last job.
+    pub kept_bytes: usize,
 }
 
 /// What the camera shows, in the anchor plane's coordinates.
@@ -178,6 +203,9 @@ pub struct Plan {
     pub cancel: Vec<JobId>,
     /// The wanted cells in priority order (the cell asked for, not an ancestor standing in for it): the queue's rank.
     pub rank: Vec<QuadAddress>,
+    /// The quad copies whose marches a source keeps between landings ([`QuadSource::keep`]): every quad asked for, each
+    /// copy up to `E` whether or not the camera rests, at no landing.
+    pub keep: Vec<QuadKey>,
 }
 
 /// The overlap of two rectangles `[u₀, v₀, u₁, v₁]`, `None` where they share no area.
@@ -367,6 +395,14 @@ pub fn plan_ranked(
     }
     let mut plan = Plan {
         rank: ranked.iter().map(|r| r.wanted.address).collect(),
+        keep: (0..=settings.copies)
+            .flat_map(|copy| {
+                asked
+                    .iter()
+                    .filter(|(_, k)| k.copy == 0)
+                    .map(move |(quad, _)| key_of(quad.address, copy).1.at_landing(None))
+            })
+            .collect(),
         ..Plan::default()
     };
     let mut kept = 0;
@@ -382,7 +418,13 @@ pub fn plan_ranked(
         if plan.submit.len() >= room {
             break;
         }
-        if cache.contains(&key) || failed(&key) || in_flight.iter().any(|(_, k)| *k == key) {
+        // A job on the way to this key goes first: its march is the one this key goes on from.
+        if cache.contains(&key)
+            || failed(&key)
+            || in_flight
+                .iter()
+                .any(|(_, k)| *k == key || on_the_way(k, &key))
+        {
             continue;
         }
         let sim = quad.sim(anchor);
@@ -392,9 +434,10 @@ pub fn plan_ranked(
 }
 
 /// Whether the job of `job` marches toward the key `asked` wants: the same quad and copy at an earlier landing. Its
-/// records are a picture nearer the playhead than one further back, so while the playhead plays forward it is kept and
-/// finished; a job past the landing asked for (a scrub back) is not, since every landing is marched from 0 and nothing
-/// of it is on the way back. Don't cancel a job only because the playhead moved on: playing moves it every few frames,
+/// records are a picture nearer the playhead than one further back, and its march is the one the asked landing goes on
+/// from, so while the playhead plays forward it is kept and finished, and the asked key waits for it. A job past the
+/// landing asked for (a scrub back) is not: a kept march only goes forward, so a landing behind it is a march from 0 or
+/// a snapshot the cache holds. Don't cancel a job only because the playhead moved on: playing moves it every few frames,
 /// faster than a quad marches, and no quad would ever arrive.
 fn on_the_way(job: &QuadKey, asked: &QuadKey) -> bool {
     let earlier = match (job.landing, asked.landing) {

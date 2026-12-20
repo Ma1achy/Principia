@@ -58,7 +58,7 @@ impl std::error::Error for JobError {}
 
 /// `backend` called under a guard, so a panic in it is a [`JobError::Lost`] and not the worker's death. Don't call
 /// the backend outside this: a dead worker leaves every later request waiting for a job that never runs.
-fn guarded<T>(call: impl FnOnce() -> T) -> Result<T, JobError> {
+pub(crate) fn guarded<T>(call: impl FnOnce() -> T) -> Result<T, JobError> {
     catch_unwind(AssertUnwindSafe(call)).map_err(|payload| {
         let why = payload
             .downcast_ref::<&str>()

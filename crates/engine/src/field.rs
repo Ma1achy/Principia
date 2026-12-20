@@ -58,6 +58,7 @@ pub mod chart;
 pub mod dispatch;
 pub mod ensemble;
 pub mod error;
+pub mod kept;
 pub mod links;
 pub mod measured;
 pub mod occupant;
@@ -68,6 +69,7 @@ pub use dispatch::{call_work, Batch, Dispatch, Lanes, Poll, SlotBuffers, CALL_WO
 
 pub use ensemble::Supersampled;
 pub use error::{check_steps, FieldError};
+pub use kept::{CpuKept, Kept};
 /// The escape rule a march takes when none is named, for a front end that shows the default.
 pub use kernel::detect::escape_rule::DefaultRule;
 pub use record::{ColumnRefused, Record, RecordBytes, Stored};
@@ -208,6 +210,19 @@ pub trait FieldBackend: Send + Sync {
             None => self.stored_copy_until(sim, size, copy, cancel),
             Some(_) => Err(FieldError::NoLandings),
         }
+    }
+
+    /// Copy `copy` of `sim`'s quad as a march kept between landings ([`Kept`]): each landing's records are
+    /// [`FieldBackend::stored_at`]'s there, bit for bit. `None` where this backend keeps no march, as the default:
+    /// every landing is then marched from 0.
+    fn kept(
+        &self,
+        sim: &SimConfig,
+        size: [usize; 2],
+        copy: u32,
+    ) -> Option<Result<Box<dyn Kept>, FieldError>> {
+        let _ = (sim, size, copy);
+        None
     }
 }
 
@@ -449,6 +464,15 @@ impl FieldBackend for Cpu {
         };
         check_steps(sim, &stored.read)?;
         Ok(Some(stored))
+    }
+
+    fn kept(
+        &self,
+        sim: &SimConfig,
+        size: [usize; 2],
+        copy: u32,
+    ) -> Option<Result<Box<dyn Kept>, FieldError>> {
+        Some(CpuKept::new(sim, size, copy).map(|k| Box::new(k) as Box<dyn Kept>))
     }
 }
 
@@ -804,6 +828,26 @@ impl Marcher {
     /// The read side's values for the records.
     pub fn read(&self) -> kernel::payload::ReadParams {
         self.grid.read()
+    }
+
+    /// [`Marcher::stored`] of records marched to landing `landing` of this march's grid: the read side's values are a
+    /// march's topped there ([`Marcher::with_top`]).
+    pub fn stored_on(
+        &self,
+        landing: u32,
+        outcomes: Vec<Outcome>,
+        records: Vec<Record>,
+    ) -> Result<Stored, FieldError> {
+        let read = self.grid.with_top(landing).read();
+        error::check_horizon_steps(self.horizon, read.horizon_steps)?;
+        Ok(Stored {
+            field: Field {
+                size: self.quad.size,
+                outcomes,
+            },
+            records,
+            read,
+        })
     }
 
     /// The field of `outcomes` with their `records`, both `w·h` in the field's order, as [`Cpu::stored_on`] returns

@@ -2353,6 +2353,103 @@ mod quad_source {
         }
     );
 
+    /// The survey's field on the harness's device, `field` making it of the device's march.
+    fn field_with(field: impl FnOnce(OnGpu) -> SurveyField<OnGpu>) -> SurveyField<OnGpu> {
+        let modules = Modules::read(&spirv()).unwrap_or_else(|e| panic!("{e}"));
+        let h = harness();
+        let run = OnGpu::new(
+            h.device(),
+            h.queue(),
+            &modules.base,
+            modules.loader(),
+            FastMath::default(),
+        )
+        .unwrap_or_else(|e| panic!("{e}"));
+        field(run)
+    }
+
+    /// Pass criteria, written before the run: the root quad of the plane, kept on the device ([`SurveyField::kept`]) and
+    /// asked for landings 1 to 32 in turn and then the horizon, is at every landing the device's own march from 0 to it
+    /// ([`FieldBackend::stored_at`] on the same device) bit for bit: every sample's outcome and record, and the read-side
+    /// values. Against the CPU's kept march at the same landings it agrees structurally, as a quad at a landing does: the
+    /// same read-side values, no sample changing class away from a basin edge, at most `GROSS_MISMATCH` changing at all.
+    /// Control: the kept survey with its carried states zeroed before every landing but its first differs from the
+    /// device's march from 0.
+    fn check_kept(field: impl FnOnce(OnGpu) -> SurveyField<OnGpu>) {
+        let kept_field = field_with(field);
+        let from_zero = field_with(SurveyField::new);
+        let request = request_at(&Threaded::with_workers(std::sync::Arc::new(Cpu), 1), None);
+        let (sim, size) = (request.sim.clone(), [N, N]);
+        let mut kept = kept_field
+            .kept(&sim, size, 0)
+            .expect("the survey keeps its march")
+            .unwrap_or_else(|e| panic!("{e}"));
+        let mut cpu = engine::field::CpuKept::new(&sim, size, 0).unwrap_or_else(|e| panic!("{e}"));
+        let top = kept.top();
+        for landing in (1..=top).map(Some).chain([None]) {
+            let cancel = engine::field::Cancel::new();
+            let got = kept
+                .to(landing, &cancel)
+                .unwrap_or_else(|e| panic!("{e}"))
+                .expect("a landing nothing cancelled");
+            let want = from_zero
+                .stored_at(&sim, size, 0, landing, &cancel)
+                .unwrap_or_else(|e| panic!("{e}"))
+                .expect("a march nothing cancelled");
+            let differ = (0..N * N)
+                .filter(|&i| {
+                    got.field.outcomes[i] != want.field.outcomes[i]
+                        || got.records[i] != want.records[i]
+                })
+                .count();
+            let on_cpu = engine::field::Kept::to(&mut cpu, landing, &cancel)
+                .unwrap_or_else(|e| panic!("{e}"))
+                .expect("a landing nothing cancelled");
+            let a = agreement(&on_cpu, &got);
+            println!(
+                "kept on the device at landing {landing:?}: {differ} of {} differ from the device's march from 0; \
+                 against the CPU's kept march {} differ in class, {} unexplained",
+                N * N,
+                a.differing,
+                a.unexplained.len()
+            );
+            assert_eq!(
+                differ, 0,
+                "the kept survey on the device differs from its march from 0"
+            );
+            assert_eq!(got.read, want.read, "the read-side values differ");
+            assert_eq!(got.read, on_cpu.read, "the CPU's read-side values differ");
+            assert!(
+                a.unexplained.is_empty(),
+                "a sample changed class away from any basin edge"
+            );
+            assert!(
+                a.differing as f64 <= GROSS_MISMATCH * a.samples as f64,
+                "more samples changed class than the line allows"
+            );
+        }
+    }
+
+    #[test]
+    fn a_kept_gpu_quad_is_the_devices_march_from_zero_at_every_landing() {
+        check_kept(SurveyField::new);
+    }
+
+    #[cfg(feature = "controls")]
+    mod kept_forgets_carried {
+        use super::*;
+        validation::negative_control!(
+            a_kept_gpu_quad_is_the_devices_march_from_zero_at_every_landing,
+            "the kept survey's carried states zeroed before every landing but its first",
+            expected = "the kept survey on the device differs from its march from 0",
+            {
+                check_kept(|run| {
+                    SurveyField::faulty(run, engine::quadtree::gpu::Fault::ForgetCarried)
+                });
+            }
+        );
+    }
+
     /// The device's own labels: the read-side values are the landing's, but the survey's loop values the horizon's, so
     /// a sample undecided at the landing reads `running`, a class no CPU sample has.
     #[cfg(feature = "controls")]

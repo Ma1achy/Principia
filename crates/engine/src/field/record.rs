@@ -430,6 +430,24 @@ impl Slot {
         }
     }
 
+    /// The bytes behind the slot's box: its march's own state, or its settled record.
+    pub fn boxed_bytes(&self) -> usize {
+        match self {
+            Slot::Unstarted => 0,
+            Slot::Marching(run) => size_of_val(&**run),
+            Slot::Done(_) => size_of::<Sampled>(),
+        }
+    }
+
+    /// The march's carried regularised state dropped, its landing, positions and record kept: what a march resumed
+    /// from its stored record alone would go on from. A control's fault.
+    #[cfg(feature = "controls")]
+    pub fn forget_carried(&mut self) {
+        if let Slot::Marching(run) = self {
+            run.forget_carried();
+        }
+    }
+
     /// What a settled slot stores. Panics on a slot that has not ended, which no caller reaches: a march is run to its
     /// end before it is read.
     pub fn finish(self) -> Sampled {
@@ -520,6 +538,10 @@ pub trait Run: Send {
 
     /// The records taken so far, each on its grid point, and none left to take again.
     fn take(&mut self) -> Vec<(u32, Sampled)>;
+
+    /// [`Slot::forget_carried`].
+    #[cfg(feature = "controls")]
+    fn forget_carried(&mut self) {}
 }
 
 /// Why a row is refused.
@@ -930,6 +952,11 @@ impl<P: Pair, E: kernel::detect::escape_rule::EscapeRule<f32> + Send> Run for Ma
             .as_mut()
             .map(|r| std::mem::take(&mut r.taken))
             .unwrap_or_default()
+    }
+
+    #[cfg(feature = "controls")]
+    fn forget_carried(&mut self) {
+        self.carried = Carried::unregistered();
     }
 }
 

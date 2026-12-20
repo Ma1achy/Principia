@@ -169,6 +169,19 @@ impl SlotBuffers {
             .collect()
     }
 
+    /// The bytes the slots hold: each cell and what its slot boxes.
+    pub fn bytes(&self) -> usize {
+        (0..self.len())
+            .map(|j| size_of::<Mutex<Cell>>() + self.cell(j).slot.boxed_bytes())
+            .sum()
+    }
+
+    /// Slot `j`'s carried regularised state dropped ([`Slot::forget_carried`]): a control's fault.
+    #[cfg(feature = "controls")]
+    pub fn forget_carried(&self, j: usize) {
+        self.cell(j).slot.forget_carried();
+    }
+
     /// The batch's outcomes and records, slot order; every slot has ended.
     pub fn into_samples(self) -> Vec<(Outcome, Record)> {
         let _ = self.n;

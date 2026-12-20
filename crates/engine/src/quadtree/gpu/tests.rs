@@ -18,6 +18,13 @@
 //!   (its undecided samples then read `running`), and every quad marched to the horizon.
 //! - The survey field's copies 1 to 3 of a quad on the host are the CPU field's copies bit for bit, every sample's
 //!   outcome and record, and each differs from copy 0. Control: every copy marched at the centres.
+//! - The survey kept between landings on the host is the survey from 0 at each: the kept-march check of
+//!   `tests_landing` (every landing 0 to 32 then the horizon, and playback's skips, copies 0 and 2, every sample bit for
+//!   bit), the kept survey against [`SurveyField`]'s march from 0 on the same lanes; and against the CPU's march from 0
+//!   (the lanes are the CPU's loop, so on the host that is bit for bit too). Control: the kept survey's carried states
+//!   zeroed in its marks before every landing but its first, so each slot goes on from its stored `SimState` alone;
+//!   and, against the CPU, its slots stopped at each landing under the horizon's loop values (undecided samples then
+//!   read `running`).
 //! - The source's module identity covers every module it compiles: two builds with the same base module and one
 //!   pair's module changed hash apart. Control: an identity of the base module alone, which hashes them alike.
 //! - The source compiles the modules it was keyed on: the loader gives a pair's text as read at open, not what is on
@@ -475,3 +482,71 @@ validation::negative_control!(
         check_loader_serves_the_snapshot(|_, dir| ModuleLoader::from_dir(dir));
     }
 );
+
+// ---- The survey kept between landings is the survey from 0 at each. ------------------------------------------------
+
+fn kept_by(
+    field: SurveyField<OnCpu>,
+) -> impl Fn(&SimConfig, [usize; 2], u32) -> Box<dyn crate::field::Kept> {
+    move |sim, size, copy| {
+        field
+            .kept(sim, size, copy)
+            .expect("the survey keeps its march")
+            .expect("the kept survey")
+    }
+}
+
+#[test]
+fn the_kept_survey_on_the_host_is_the_survey_from_zero_at_every_landing() {
+    let reference = SurveyField::new(OnCpu);
+    crate::quadtree::tests_landing::check_kept(&kept_by(SurveyField::new(OnCpu)), &reference);
+}
+
+#[test]
+fn the_kept_survey_on_the_host_is_the_cpus_march_from_zero_at_every_landing() {
+    crate::quadtree::tests_landing::check_kept(&kept_by(SurveyField::new(OnCpu)), &Cpu);
+}
+
+#[cfg(feature = "controls")]
+mod kept_survey_uncapped {
+    use super::*;
+    validation::negative_control!(
+        the_kept_survey_on_the_host_is_the_cpus_march_from_zero_at_every_landing,
+        "the kept survey's slots stopped at each landing under the horizon's loop values",
+        expected = "differs from the march from 0",
+        {
+            crate::quadtree::tests_landing::check_kept(
+                &kept_by(SurveyField::faulty(OnCpu, Fault::UncappedKey)),
+                &Cpu,
+            );
+        }
+    );
+}
+
+#[cfg(feature = "controls")]
+mod kept_survey_forgets_carried {
+    use super::*;
+    validation::negative_control!(
+        the_kept_survey_on_the_host_is_the_survey_from_zero_at_every_landing,
+        "the kept survey's carried states zeroed before every landing but its first",
+        expected = "differs from the march from 0",
+        {
+            let reference = SurveyField::new(OnCpu);
+            crate::quadtree::tests_landing::check_kept(
+                &kept_by(SurveyField::faulty(OnCpu, Fault::ForgetCarried)),
+                &reference,
+            );
+        }
+    );
+    validation::negative_control!(
+        the_kept_survey_on_the_host_is_the_cpus_march_from_zero_at_every_landing,
+        "the kept survey's carried states zeroed before every landing but its first",
+        expected = "differs from the march from 0",
+        {
+            crate::quadtree::tests_landing::check_kept(
+                &kept_by(SurveyField::faulty(OnCpu, Fault::ForgetCarried)),
+                &Cpu,
+            );
+        }
+    );
+}

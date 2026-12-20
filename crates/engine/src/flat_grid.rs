@@ -622,7 +622,7 @@ impl Survey {
                 device,
                 "survey records",
                 &slots.records,
-                wgpu::BufferUsages::STORAGE,
+                wgpu::BufferUsages::STORAGE.union(wgpu::BufferUsages::COPY_DST),
             ),
             states: buffer(device, "survey simstate", &slots.states, rw),
             marks: buffer(device, "survey marks", &vec![0; total * mark_words()], rw),
@@ -977,6 +977,15 @@ impl Survey {
         queue.write_buffer(&self.marks, 0, &bytes(words));
     }
 
+    /// Writes `k_stop` over the stop of the first `slots` slots' records: a control's fault.
+    pub fn write_stops(&self, queue: &wgpu::Queue, slots: usize, k_stop: u32) {
+        let word = std::mem::size_of::<u32>();
+        for s in 0..slots {
+            let at = ((s + 1) * record_words() - 1) * word;
+            queue.write_buffer(&self.records, at as u64, &bytes(&[k_stop]));
+        }
+    }
+
     /// The word buffer's words, where it is allocated.
     pub fn words(
         &self,
@@ -1016,6 +1025,17 @@ impl Survey {
     /// The uniform the rounds dispatch under, but for the chunk each sets.
     pub fn uniform(&self) -> SurveyUniforms {
         self.uniform
+    }
+
+    /// The rounds after this marched under `key`'s loop values, the tile and words as they are: a survey kept between
+    /// landings goes on to `key`'s top, its slots, marks and words where the last round left them. The thresholds
+    /// buffer is not rewritten: `key` is the survey's own key with another top.
+    pub fn retop(&mut self, key: &MarchKey) -> Result<(), ComputeError> {
+        self.uniform = survey_uniforms(key, self.uniform.slots())
+            .map_err(|e| ComputeError(e.to_string()))?
+            .tiled(self.uniform.tile())
+            .marching_words(self.words_on);
+        Ok(())
     }
 }
 
@@ -1156,7 +1176,7 @@ pub fn cpu_rounds(
     u: &SurveyUniforms,
     thresholds: &NsubThresholds,
     slots: &Slots,
-    mut between: impl FnMut(u32, &mut CpuSurvey) -> bool,
+    between: impl FnMut(u32, &mut CpuSurvey) -> bool,
 ) -> (CpuSurvey, u32) {
     let n = slots.len();
     let empty = kernel::payload::fgw_pack([0; 4], 0);
@@ -1165,6 +1185,21 @@ pub fn cpu_rounds(
         marks: vec![0; n * mark_words()],
         words: (0..n).flat_map(|_| empty).collect(),
     };
+    let rounds = cpu_rounds_on(lane, u, thresholds, slots, &mut b, between);
+    (b, rounds)
+}
+
+/// [`cpu_rounds`] going on from the buffers `b` as an earlier run left them: a survey kept between landings. Returns
+/// the rounds run.
+pub fn cpu_rounds_on(
+    lane: kernel::stage::survey_variants::PlainLane,
+    u: &SurveyUniforms,
+    thresholds: &NsubThresholds,
+    slots: &Slots,
+    b: &mut CpuSurvey,
+    mut between: impl FnMut(u32, &mut CpuSurvey) -> bool,
+) -> u32 {
+    let n = slots.len();
     let mut list = vec![0; 4 + n];
     list[3] = n as u32;
     for (j, s) in list[4..].iter_mut().enumerate() {
@@ -1188,8 +1223,8 @@ pub fn cpu_rounds(
         let live = (0..n).any(|s| {
             !kernel::stage::survey::slot_settled(&slots.records, &b.states, &b.marks, s, u)
         });
-        if !live || !between(round, &mut b) {
-            return (b, round);
+        if !live || !between(round, b) {
+            return round;
         }
     }
 }

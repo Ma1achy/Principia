@@ -6,7 +6,7 @@
 //!
 //! - **`scrub_reintegrates`.** At 6 the figure stands at landing 48 (`6 / Δ_sync`, `Δ_sync = 1/8`). After the scrub the
 //!   backend is entered once for each of the view's quads, every time at landing 16, each a march begun at `t = 0`
-//!   ([`engine::field::Marcher::at_landing`]: there is no other way to a landing); the figure ends at landing 16; and
+//!   ([`engine::field::Marcher::at_landing`]: its backend keeps no march, so each landing is marched from 0); the figure ends at landing 16; and
 //!   every quad it draws holds, byte for byte, the records the CPU march of that quad stores at landing 16. No record
 //!   of landing 48 is drawn at 2: the picture held at 6 is never read as the one at 2. While it re-integrates the
 //!   progress is shown: some frame reads a fraction below 1. Control: a side keyed on the sim key alone, the playhead
@@ -30,6 +30,12 @@
 //!   frame of the run (settling at 6, the pan, the scrub to 2): checked against the planner's from-scratch rank after
 //!   every update, never disagreeing, checked at least twice, and holding the view's quads at the end. Control: the side
 //!   whose frontier misses its second update (the pan's) reads a disagreement and fails.
+//! - **`a_scrub_back_draws_the_stored_landing`.** The same rig on a backend that keeps each quad's march between
+//!   landings: settled at 2 (landing 16), then the playhead moved on to 6 and settled (landing 48), then scrubbed back
+//!   to 2. The move on to 6 begins no march: every job goes on from its quad's march at 16 to 48. The scrub back enters
+//!   the backend not at all (no march begun, none gone on, none from 0) and the figure ends at landing 16, every quad it
+//!   draws holding, byte for byte, the records the CPU march of that quad stores at landing 16. Control: the side with
+//!   landing 16's quads dropped from its cache before the scrub back marches on it.
 //! - **`a_disagreeing_frontier_is_rebuilt`.** The side whose frontier misses its second update: the check reads the
 //!   disagreement, and no frame at rest from then on plans from a queue other than the from-scratch rank's. Control:
 //!   the side that keeps its stale frontier after the disagreement plans from it on the frames that follow.
@@ -41,7 +47,7 @@ use std::time::{Duration, Instant};
 use engine::contract::interface::EngineInterface;
 use engine::contract::set_field::{Edit, SetField, SimField};
 use engine::contract::sim_config::{Horizon, SimConfig};
-use engine::field::{Cancel, Cpu, Field, FieldBackend, FieldError, Stored};
+use engine::field::{Cancel, Cpu, CpuKept, Field, FieldBackend, FieldError, Kept, Stored};
 use engine::field_service::Body;
 use engine::quadtree::march::Threaded;
 
@@ -614,5 +620,210 @@ fn a_disagreeing_frontier_is_rebuilt() {
                 s.missing_frontier_update(2).keeping_a_stale_frontier()
             }))
         },
+    );
+}
+
+// ---- A scrub back draws the stored landing. -------------------------------------------------------------------------
+
+/// The CPU march with its marches kept between landings, recording each time it is entered: a march begun, a kept march
+/// gone on (from where to where), a march from 0.
+#[derive(Default)]
+struct KeptRecording {
+    entered: Arc<Mutex<Vec<String>>>,
+}
+
+/// A kept march that records each landing it goes on to.
+struct Watched {
+    inner: CpuKept,
+    entered: Arc<Mutex<Vec<String>>>,
+}
+
+impl Kept for Watched {
+    fn stands(&self) -> Option<u32> {
+        self.inner.stands()
+    }
+
+    fn top(&self) -> u32 {
+        self.inner.top()
+    }
+
+    fn to(&mut self, landing: Option<u32>, cancel: &Cancel) -> Result<Option<Stored>, FieldError> {
+        let from = self.inner.stands();
+        self.entered
+            .lock()
+            .expect("the record")
+            .push(format!("on from {from:?} to {landing:?}"));
+        self.inner.to(landing, cancel)
+    }
+
+    fn bytes(&self) -> usize {
+        self.inner.bytes()
+    }
+}
+
+impl FieldBackend for KeptRecording {
+    fn field(&self, sim: &SimConfig, size: [usize; 2]) -> Result<Field, FieldError> {
+        Cpu.field(sim, size)
+    }
+
+    fn stored_at(
+        &self,
+        sim: &SimConfig,
+        size: [usize; 2],
+        copy: u32,
+        landing: Option<u32>,
+        cancel: &Cancel,
+    ) -> Result<Option<Stored>, FieldError> {
+        self.entered
+            .lock()
+            .expect("the record")
+            .push(format!("from 0 to {landing:?}"));
+        Cpu.stored_at(sim, size, copy, landing, cancel)
+    }
+
+    fn kept(
+        &self,
+        sim: &SimConfig,
+        size: [usize; 2],
+        copy: u32,
+    ) -> Option<Result<Box<dyn Kept>, FieldError>> {
+        self.entered
+            .lock()
+            .expect("the record")
+            .push("begun".to_owned());
+        Some(CpuKept::new(sim, size, copy).map(|inner| {
+            Box::new(Watched {
+                inner,
+                entered: Arc::clone(&self.entered),
+            }) as Box<dyn Kept>
+        }))
+    }
+}
+
+/// What the scrub back came to.
+struct Back {
+    quads: usize,
+    /// The backend's entries on the move on from 2 to 6, and on the scrub back to 2.
+    on: Vec<String>,
+    back: Vec<String>,
+    landing: Option<Option<u32>>,
+    drawn: Vec<(SimConfig, Body)>,
+}
+
+/// Settled at 2, moved on to 6, scrubbed back to 2; landing 16's quads dropped from the cache before the scrub back
+/// where `forget`.
+fn scrub_back(forget: bool) -> Back {
+    let (sim, render) = start();
+    let canvas = Arc::new(
+        RealCanvas::open(&Field {
+            size: [2, 2],
+            outcomes: vec![Default::default(); 4],
+        })
+        .expect("a GPU adapter for the real canvas"),
+    );
+    let backend = Arc::new(KeptRecording::default());
+    let mut side = RealSide::with_canvas(sim, render, canvas)
+        .following(Threaded::with_workers(backend.clone(), 1));
+    side.set_quad_resolution(N);
+    side.set_planner(PlannerControls {
+        foveation: false,
+        focus_weight: 1.0,
+        stand_in: false,
+        gpu: false,
+        time: 0.0,
+        motion: false,
+        refine: false,
+        max_rel_depth: crate::windows::quality::tier_settings(crate::windows::quality::AUTO_TIER)
+            .max_rel_depth,
+        frame_budget_ms: None,
+    });
+    side.figure_view(FigureView {
+        size: [48, 48],
+        placement: Placement {
+            centre: [0.0, 0.0],
+            half: [0.5, 0.5],
+        },
+        clip: [0, 0, 48, 48],
+        background: [0, 0, 0],
+    });
+    side.engine().set_field(SetField {
+        edit: Edit::Sim(SimField::Horizon(Horizon::at(8.0))),
+        no_history: false,
+    });
+    side.engine().set_field(playhead_edit(2.0));
+    frame(&mut side);
+    let plane = side.engine().snapshot().sim.plane;
+    side.engine().set_field(SetField {
+        edit: Edit::Sim(SimField::Z0(point(&plane, 0.75, 0.75))),
+        no_history: false,
+    });
+    let settled = |s: &RealSide| !s.computing() && s.at_playhead();
+    frames_until(&mut side, settled);
+    let take = |b: &KeptRecording| std::mem::take(&mut *b.entered.lock().expect("the record"));
+    take(&backend);
+    side.engine().set_field(playhead_edit(6.0));
+    frames_until(&mut side, settled);
+    let on = take(&backend);
+    if forget {
+        side.forget_landing(Some(landing(2)));
+    }
+    side.engine().set_field(playhead_edit(2.0));
+    frames_until(&mut side, settled);
+    Back {
+        quads: side.refinement().map_or(0, |r| r.quads),
+        on,
+        back: take(&backend),
+        landing: side.drawn_landing(),
+        drawn: side.drawn_bodies(),
+    }
+}
+
+fn check_back(run: &Back) {
+    assert!(
+        run.quads >= 2,
+        "the view shows {} quads, not several",
+        run.quads
+    );
+    let on = format!("on from Some({}) to Some({})", landing(2), landing(6));
+    assert!(
+        run.on.len() == run.quads && run.on.iter().all(|e| *e == on),
+        "the move on to 6 did not go on from each quad's march at 2: {:?}",
+        run.on
+    );
+    assert!(
+        run.back.is_empty(),
+        "the scrub back marched: {:?}",
+        run.back
+    );
+    assert_eq!(
+        run.landing,
+        Some(Some(landing(2))),
+        "the figure did not end at 2"
+    );
+    assert_eq!(
+        run.drawn.len(),
+        run.quads,
+        "a quad of the view is not drawn"
+    );
+    for (sim, body) in &run.drawn {
+        let own = Cpu
+            .stored_at(sim, [N; 2], 0, Some(landing(2)), &Cancel::new())
+            .expect("the quad's march")
+            .expect("a march nothing cancelled");
+        assert!(
+            payload_bytes(body) == payload_bytes(&Body::Stored(own)),
+            "a quad drawn on the scrub back is not the march's records at landing {}",
+            landing(2)
+        );
+    }
+}
+
+#[test]
+fn a_scrub_back_draws_the_stored_landing() {
+    check_back(&scrub_back(false));
+    rejects_with(
+        "landing 16's quads dropped from the cache",
+        "the scrub back marched",
+        || check_back(&scrub_back(true)),
     );
 }
