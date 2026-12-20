@@ -536,6 +536,16 @@ fn hold_words(width: u32, height: u32) -> u64 {
     (u64::from(width) * u64::from(height)).div_ceil(16).max(1)
 }
 
+/// The class buffer of a `width × height` layer on `device`.
+fn hold_buffer(device: &wgpu::Device, width: u32, height: u32) -> wgpu::Buffer {
+    device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("stain hold"),
+        size: 4 * hold_words(width, height),
+        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    })
+}
+
 impl RenderLoop {
     /// A loop on `device` drawing `width` × `height` layers and presenting into `target`-format views: the
     /// compositor's three pipelines created now, at startup (lowering contract Part 4), reporting off.
@@ -549,12 +559,7 @@ impl RenderLoop {
         let compositor = Compositor::new(device, target)?;
         let layers = compositor.layers(device, width, height);
         let (prelude, frame) = frame_buffers(device);
-        let hold_classes = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("stain hold"),
-            size: 4 * hold_words(width, height),
-            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+        let hold_classes = hold_buffer(device, width, height);
         Ok(RenderLoop {
             device: device.clone(),
             queue: queue.clone(),
@@ -577,7 +582,7 @@ impl RenderLoop {
     }
 
     /// Brings the loop back on `device` and `queue` after the device it was made on was lost: the compositor, the
-    /// layers and the frame buffers made again, the cache recovered ([`PipelineCache::recover`]), the sim buffers
+    /// layers, the frame buffers and the hold's classes made again (no hold in force), the cache recovered ([`PipelineCache::recover`]), the sim buffers
     /// forgotten (they belonged to the dead device: set them again). The keys of the nodes turned off.
     pub fn recover(
         &mut self,
@@ -596,6 +601,9 @@ impl RenderLoop {
         self.prelude = prelude;
         self.frame = frame;
         self.projection = projection_buffer(device);
+        // The layers are new: no colour is kept, and the hold's classes go with the lost device's buffer.
+        self.hold_classes = hold_buffer(device, width, height);
+        self.hold = None;
         self.sim = None;
         self.ic = None;
         self.bound = None;

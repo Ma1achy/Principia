@@ -207,6 +207,16 @@ fn play(setting: Checkerboard, px: u32, frames: u32, workers: usize) -> Vec<Land
                     call: ms(call),
                     draw: ms(drawn.elapsed()),
                 });
+                if k % 25 == 0 {
+                    let l = out.last().expect("a landing");
+                    eprintln!(
+                        "{}: landing {k}: integration {:.1} ms, side call {:.1} ms, draw {:.1} ms",
+                        setting.label(),
+                        l.integration,
+                        l.call,
+                        l.draw
+                    );
+                }
                 break;
             }
             calls += call;
