@@ -135,7 +135,7 @@ pub fn key(sim: &SimConfig) -> u64 {
         )
         .replacen(r#""horizon":{"delta_sync":0.125,"#, r#""horizon":{"#, 1)
         .replacen(
-            r#""quality":{"ftle":false,"spread_copy":false,"tau":0.01}"#,
+            r#""quality":{"checkerboard":"permanent","ftle":false,"spread_copy":false,"tau":0.01}"#,
             r#""quality":{}"#,
             1,
         )

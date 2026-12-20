@@ -262,6 +262,41 @@ impl StainView {
         Ok(())
     }
 
+    /// Sets the hold the colour pass draws under (`crate::frame_record::Hold`): `classes`, one per texel of the layer,
+    /// texel `y · w + x` of every copy's plane in turn ([`crate::pipeline_cache::HOLD_FRESH`], [`HOLD_KEPT`] or
+    /// [`HOLD_BEHIND`]), and the inputs of the landing before that the behind texels are shaded under; `None`, every
+    /// texel shaded. A kept texel shows the colour the layer holds there: the caller says so only of a texel this view
+    /// shaded, under the stain it draws now, at the landing it is held at. Refused for classes of another length.
+    ///
+    /// [`HOLD_KEPT`]: crate::pipeline_cache::HOLD_KEPT
+    /// [`HOLD_BEHIND`]: crate::pipeline_cache::HOLD_BEHIND
+    pub fn set_hold(&mut self, held: Option<(&[u8], Option<FrameInputs>)>) -> Result<(), String> {
+        let Some((classes, behind)) = held else {
+            return self.render.set_hold(None);
+        };
+        let [w, h] = self.size;
+        let texels = w as usize * h as usize * self.copies as usize;
+        if classes.len() != texels {
+            return Err(format!(
+                "{} hold classes for {texels} texels",
+                classes.len()
+            ));
+        }
+        let mut words = vec![0u32; texels.div_ceil(16).max(1)];
+        for (i, &c) in classes.iter().enumerate() {
+            words[i / 16] |= (u32::from(c) & 3) << ((i % 16) * 2);
+        }
+        let any_behind = classes
+            .iter()
+            .any(|&c| u32::from(c) == crate::pipeline_cache::HOLD_BEHIND);
+        if any_behind && behind.is_none() {
+            return Err("texels a landing behind with no inputs to shade them under".to_owned());
+        }
+        let behind = behind.filter(|_| any_behind);
+        self.render
+            .set_hold(Some((&words, crate::frame_record::Hold { behind })))
+    }
+
     /// How many times records have been uploaded: once at [`StainView::new`] and once per [`StainView::set_records`].
     pub fn uploads(&self) -> u64 {
         self.uploads

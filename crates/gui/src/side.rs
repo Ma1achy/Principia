@@ -747,22 +747,6 @@ impl Wanted {
     }
 }
 
-/// The checkerboard march's internal switch (`engine::checkerboard`): on where `PRIN_CHECKERBOARD` is `1` when the app
-/// starts, off otherwise. The planner then checkers the live set's bundles; a draw finds a quad under either flavour.
-/// Read once, so one run plans under one switch.
-/// The plan is unclear here; chose an environment variable because the setting itself is a later step and the switch
-/// must not reach the sim key or any saved file.
-pub(crate) fn checkerboard() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| {
-        engine::checkerboard::DEFAULT_ON
-            || std::env::var_os(CHECKERBOARD_VAR).is_some_and(|v| v == "1")
-    })
-}
-
-/// The checkerboard's switch variable ([`checkerboard`]).
-pub(crate) const CHECKERBOARD_VAR: &str = "PRIN_CHECKERBOARD";
-
 /// The planner's wanted quads of `addresses`, each with its `P_complexity`: the share of unresolved footprints over its
 /// leaf in the quad it was split from, 0 for a quad no leaf shows.
 fn planner_wanted(tree: &adaptive::Tree, addresses: &[QuadAddress]) -> Vec<planner::Wanted> {
@@ -997,6 +981,12 @@ pub struct RealSide {
     /// it has run.
     pinned: Option<(SimConfig, Latent, engine::hover::Trace)>,
     ic_marches: u64,
+    /// The playhead's `t` at the last frame: a frame whose playhead moved forward from it is one the playhead advances.
+    last_t: Option<f64>,
+    /// This frame checkers the live set (`engine::checkerboard::checkers`).
+    checkering: bool,
+    /// An export waits for a whole picture: the checkerboard is off until it is taken.
+    exporting: bool,
 }
 
 impl RealSide {
@@ -1016,7 +1006,6 @@ impl RealSide {
             compares: !cfg!(target_arch = "wasm32"),
             settings: Settings {
                 max_drop: 0,
-                checkerboard: checkerboard(),
                 ..Settings::default()
             },
             motion: Motion::new(MotionSettings::default()),
@@ -1068,6 +1057,9 @@ impl RealSide {
             clock: WallClock::running(),
             pinned: None,
             ic_marches: 0,
+            last_t: None,
+            checkering: false,
+            exporting: false,
             failure: None,
             hover: crate::real::hover::HoverTracer::new(false),
             span: [0.0, 0.0, 1.0, 1.0],
@@ -1118,7 +1110,6 @@ impl RealSide {
             compares: !cfg!(target_arch = "wasm32"),
             settings: Settings {
                 max_drop: 0,
-                checkerboard: checkerboard(),
                 ..Settings::default()
             },
             motion: Motion::new(MotionSettings::default()),
@@ -1170,6 +1161,9 @@ impl RealSide {
             clock: WallClock::running(),
             pinned: None,
             ic_marches: 0,
+            last_t: None,
+            checkering: false,
+            exporting: false,
             failure: None,
             hover: crate::real::hover::HoverTracer::new(false),
             span: [0.0, 0.0, 1.0, 1.0],
@@ -1478,6 +1472,14 @@ impl RealSide {
             Grid::covering(ahead, coarse, max).cells()
         });
         let pointer = self.store.render().hover.at.map(|at| map.view_to_plane(at));
+        let t = self.store.render().playhead.t;
+        let moment = engine::checkerboard::Moment {
+            advancing: self.last_t.replace(t).is_some_and(|last| t > last),
+            camera_moving: self.cover.is_some(),
+            exporting: self.exporting,
+        };
+        self.checkering = engine::checkerboard::checkers(anchor.quality.checkerboard, moment)
+            && self.quads_ref().is_some_and(|q| q.checkers());
         self.schedule(&anchor, rect, pointer);
         self.show_quads(&anchor);
         let share = self.landed_share(&anchor, landing);
@@ -1979,6 +1981,7 @@ impl RealSide {
         let settings = planner::Settings {
             copies: self.asked_copies(&w.grid, w.n),
             landing: w.landing,
+            checkerboard: self.checkering,
             ..self.settings.clone()
         };
         // At rest the queue is the persistent frontier's, checked against the from-scratch rank after every update. Where

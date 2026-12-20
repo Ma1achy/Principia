@@ -416,6 +416,11 @@ mod threaded {
             count.kept_bytes = st.held.iter().map(|h| h.bytes).sum();
             count
         }
+
+        /// A kept march holds the off phase; one marched from 0 splices the landing before into it.
+        fn checkers(&self) -> bool {
+            true
+        }
     }
 
     impl Drop for Threaded {

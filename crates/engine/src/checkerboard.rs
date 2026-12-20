@@ -21,11 +21,17 @@
 //! values (`Stored::read`) are landing `k`'s for every texel, so a held texel's record must not be re-read through
 //! them: it is drawn as the landing before drew it.
 //!
-//! **Switched internally.** Nothing in the sim key turns it on: the planner's
-//! [`crate::quadtree::planner::Settings::checkerboard`], off by default, checkers the bundles of the live set, every
-//! copy of one quad at one landing alike ([`crate::quadtree::cache::QuadKey::checkered`], with
-//! [`crate::quadtree::planner::Request::checker`] its phase); catch-up is never checkered.
+//! **When.** The setting is the quality group's [`Checkerboard`] (it invalidates nothing: no record depends on it), and
+//! [`checkers`] reads it against the frame ([`Moment`]): only while the playhead plays forward, never while an export
+//! waits. The planner's [`crate::quadtree::planner::Settings::checkerboard`] is that answer for the frame; it checkers the
+//! bundles of the live set, every copy of one quad at one landing alike ([`crate::quadtree::cache::QuadKey::checkered`],
+//! with [`crate::quadtree::planner::Request::checker`] its phase); catch-up is never checkered.
+//!
+//! **Self-erasing.** On a frame that does not checker, every quad is asked whole, so a quad held checkered at the
+//! playhead's landing is asked again whole there: its kept march goes on, marching the held half the one landing it
+//! stands behind. So the picture at rest, at pause and at both ends of the timeline is a whole landing.
 
+use crate::contract::sim_config::Checkerboard;
 use crate::quadtree::cache::keyed_address;
 use crate::quadtree::repeat::Image;
 use crate::quadtree::QuadAddress;
@@ -100,8 +106,28 @@ impl Checker {
     }
 }
 
-/// The internal switch's default: off, so nothing visible changes until the setting exists.
-pub const DEFAULT_ON: bool = false;
+/// What a frame is doing, as the setting reads it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Moment {
+    /// The playhead moved forward since the frame before: playback, or a scrub forward.
+    pub advancing: bool,
+    /// The camera is in a gesture (a pan, zoom, tilt or slice move).
+    pub camera_moving: bool,
+    /// An export waits for a whole picture.
+    pub exporting: bool,
+}
+
+/// Whether the live set is checkered this frame under `setting` (checkerboard contract §3): Permanent while the
+/// playhead advances, Motion only while it advances under a moving camera, Off never, and none of them while an export
+/// waits. A frame that answers no is drawn whole.
+pub fn checkers(setting: Checkerboard, moment: Moment) -> bool {
+    let wanted = match setting {
+        Checkerboard::Permanent => moment.advancing,
+        Checkerboard::MotionOnly => moment.advancing && moment.camera_moving,
+        Checkerboard::Off => false,
+    };
+    wanted && !moment.exporting
+}
 
 #[cfg(test)]
 mod tests {
@@ -210,4 +236,74 @@ mod tests {
         expected = "are on other phases",
         check_reflected(&|own, _, size, k| Checker::at(own, size, k))
     );
+
+    /// The three states against every moment: Permanent checkers whenever the playhead advances, Motion only only under
+    /// a moving camera too, Off never, and an export waiting turns every one off.
+    fn check_three_states(rule: &dyn Fn(Checkerboard, Moment) -> bool) {
+        for advancing in [false, true] {
+            for camera_moving in [false, true] {
+                for exporting in [false, true] {
+                    let m = Moment {
+                        advancing,
+                        camera_moving,
+                        exporting,
+                    };
+                    let want = [
+                        (Checkerboard::Permanent, advancing && !exporting),
+                        (
+                            Checkerboard::MotionOnly,
+                            advancing && camera_moving && !exporting,
+                        ),
+                        (Checkerboard::Off, false),
+                    ];
+                    for (setting, on) in want {
+                        assert_eq!(rule(setting, m), on, "{setting:?} at {m:?}");
+                    }
+                }
+            }
+        }
+        assert_eq!(
+            Checkerboard::default(),
+            Checkerboard::Permanent,
+            "the default is not Permanent"
+        );
+    }
+
+    #[test]
+    fn checkerboard_three_state_each_state_checkers_when_the_contract_says() {
+        check_three_states(&checkers);
+    }
+
+    validation::negative_control!(
+        checkerboard_three_state_each_state_checkers_when_the_contract_says,
+        "Motion only read as Permanent",
+        expected =
+            "MotionOnly at Moment { advancing: true, camera_moving: false, exporting: false }",
+        check_three_states(&|s, m| checkers(
+            if s == Checkerboard::MotionOnly {
+                Checkerboard::Permanent
+            } else {
+                s
+            },
+            m
+        ))
+    );
+
+    #[cfg(feature = "controls")]
+    mod export_not_forced_off {
+        use super::*;
+        validation::negative_control!(
+            checkerboard_three_state_each_state_checkers_when_the_contract_says,
+            "an export waiting does not force it off",
+            expected =
+                "Permanent at Moment { advancing: true, camera_moving: false, exporting: true }",
+            check_three_states(&|s, m| checkers(
+                s,
+                Moment {
+                    exporting: false,
+                    ..m
+                }
+            ))
+        );
+    }
 }

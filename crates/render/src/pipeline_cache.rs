@@ -87,29 +87,54 @@ impl PipelineKey {
     }
 }
 
-/// The colour pass's entry, appended to the assembled source: the frame's uniform block at `@group(2) @binding(0)`
-/// and the fragment entry `stain_fs`, which shades sample `y · width + x` at its pixel and writes the colour, linear
-/// RGB, with alpha 1: the colour pass covers its layer opaquely (caching contract Part 5).
+/// The colour pass's entry, appended to the assembled source: the frame's uniform block at `@group(2) @binding(0)`,
+/// the hold's classes at [`HOLD_BINDING`], and the fragment entry `stain_fs`, which shades sample `y · width + x` at its
+/// pixel and writes the colour, linear RGB, with alpha 1: the colour pass covers its layer opaquely (caching contract
+/// Part 5).
+///
+/// **The hold** (`crate::frame_record::Hold`): with `hold` 0 every texel is shaded. Otherwise each texel has a class, two
+/// bits of `stain_hold`, sixteen texels a word, and a pass shades only the class it is drawn for (`hold` 1 the
+/// [`HOLD_FRESH`] texels, 2 the [`HOLD_BEHIND`] ones); every other texel is discarded, so the layer keeps the colour it
+/// had. Don't move this test into the assembled stain: it is the pass's, not a node's, and a stain must shade from its
+/// own sample alone.
 pub const STAIN_ENTRY: &str = r"
-// ── The colour pass's entry (TASK-M1-05): one sample per pixel, sample y · width + x ──
+// ── The colour pass's entry: one sample per pixel, sample y · width + x ──
 struct StainFrame {
     masses: vec3<f32>,
     ensemble_spread: f32,
     @size(32) read: ReadParams,
     width: u32,
-    _pad0: u32,
+    hold: u32,
     _pad1: u32,
     _pad2: u32,
 }
 @group(2) @binding(0) var<uniform> stain_frame: StainFrame;
+@group(2) @binding(1) var<storage, read> stain_hold: array<u32>;
 
 @fragment
 fn stain_fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let i = u32(pos.y) * stain_frame.width + u32(pos.x);
+    if stain_frame.hold != 0u {
+        let held = (stain_hold[i >> 4u] >> ((i & 15u) * 2u)) & 3u;
+        if held != select(0u, 2u, stain_frame.hold == 2u) {
+            discard;
+        }
+    }
     let rgb = shade_sample(i, pos.xy, stain_frame.ensemble_spread, stain_frame.masses, stain_frame.read);
     return vec4<f32>(rgb, 1.0);
 }
 ";
+
+/// The binding of the hold's classes in the frame's group ([`STAIN_ENTRY`]).
+pub const HOLD_BINDING: u32 = 1;
+
+/// A texel the colour pass shades under the frame's inputs: its record is the landing the picture stands at.
+pub const HOLD_FRESH: u32 = 0;
+/// A texel the colour pass leaves: the layer keeps the colour it was last shaded with, at the landing before.
+pub const HOLD_KEPT: u32 = 1;
+/// A texel shaded in a second pass under the landing before's inputs: its record stands a landing behind and no colour
+/// of it is kept.
+pub const HOLD_BEHIND: u32 = 2;
 
 /// The frame's uniform block's size in bytes: `StainFrame`, sixteen words.
 pub const FRAME_BYTES: u64 = 64;
@@ -162,6 +187,13 @@ impl FrameInputs {
             0,
             0,
         ]
+    }
+
+    /// [`FrameInputs::words`] for the pass of the hold `pass` ([`STAIN_ENTRY`]): 0 shades every texel.
+    pub fn words_held(&self, width: u32, pass: u32) -> [u32; 16] {
+        let mut words = self.words(width);
+        words[13] = pass;
+        words
     }
 
     /// The prelude's uniform block's words (R-145), the canvas background the default
@@ -412,18 +444,25 @@ impl CompiledStain {
         }))
     }
 
-    /// The bind group 2: the frame's block, and the target chart's decode uniform `projection` where the stain reads
-    /// Chart position's projection ([`crate::chart_position::binds`]).
+    /// The bind group 2: the frame's block, the hold's classes `hold` ([`STAIN_ENTRY`]), and the target chart's decode
+    /// uniform `projection` where the stain reads Chart position's projection ([`crate::chart_position::binds`]).
     pub fn frame_group(
         &self,
         device: &wgpu::Device,
         frame: &wgpu::Buffer,
         projection: &wgpu::Buffer,
+        hold: &wgpu::Buffer,
     ) -> wgpu::BindGroup {
-        let mut entries = vec![wgpu::BindGroupEntry {
-            binding: 0,
-            resource: frame.as_entire_binding(),
-        }];
+        let mut entries = vec![
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: frame.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: HOLD_BINDING,
+                resource: hold.as_entire_binding(),
+            },
+        ];
         if crate::chart_position::binds(&self.source) {
             entries.push(wgpu::BindGroupEntry {
                 binding: crate::chart_position::UNIFORM_BINDING,
@@ -532,7 +571,7 @@ fn objects(
         group1.push(buffer_entry(ic_binding(), read_only));
     }
     // The target chart's decode uniform beside the frame's block, where the stain reads Chart position's projection.
-    let mut frame_entries = vec![uniform_entry(0)];
+    let mut frame_entries = vec![uniform_entry(0), buffer_entry(HOLD_BINDING, read_only)];
     if crate::chart_position::binds(source) {
         frame_entries.push(uniform_entry(crate::chart_position::UNIFORM_BINDING));
     }
