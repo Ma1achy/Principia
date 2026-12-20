@@ -39,6 +39,19 @@
 //! - **`a_disagreeing_frontier_is_rebuilt`.** The side whose frontier misses its second update: the check reads the
 //!   disagreement, and no frame at rest from then on plans from a queue other than the from-scratch rank's. Control:
 //!   the side that keeps its stale frontier after the disagreement plans from it on the frames that follow.
+//! - **The checkerboard in play.** The same rig on the CPU march (marches kept) in the state map's stain, settled at 2,
+//!   played on to 3 a landing at a time (the playhead moved a hair every frame, so it advances on each), then left to
+//!   settle, under each setting, the camera still:
+//!   - `checkerboard_in_play_lags_one_landing_at_most_and_none_at_rest`: no frame in play presents a texel more than one
+//!     landing behind; at rest none is, and every quad drawn holds the CPU march's records at 3 byte for byte.
+//!     Control: the side that never asks for the fill-in.
+//!   - `checkerboard_in_play_the_three_states`: Permanent asks for checkered jobs and presents a picture a landing
+//!     behind; Motion only and Off ask for none and never present one. Control: every setting read as Permanent.
+//!   - `checkerboard_at_rest_the_figure_is_the_full_frames`: the figure at rest under Permanent, read back as the export
+//!     reads it, is Off's pixel for pixel. Control: the side that never asks for the fill-in.
+//!   - `checkerboard_an_export_in_play_is_whole`: the app playing under Permanent; an export asked for on a frame that
+//!     presents a picture a landing behind is taken with no texel behind, at the playhead. Control: the export that
+//!     neither turns the checkerboard off nor waits.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -858,8 +871,8 @@ struct Play {
     pixels: Vec<u8>,
 }
 
-/// The view settled at 2, played on by 1/64 a frame (a landing each 8 frames) to 3, then left to settle at 3: the
-/// side on the CPU march (marches kept), `setting` the checkerboard, `controls` its controls.
+/// The view settled at 2, played on a landing at a time to 3, then left to settle at 3: the side on the CPU march
+/// (marches kept), `setting` the checkerboard, `controls` its controls.
 fn play(setting: Checkerboard, controls: CheckerControls) -> Play {
     let (sim, render) = start();
     let canvas = Arc::new(
@@ -899,6 +912,16 @@ fn play(setting: Checkerboard, controls: CheckerControls) -> Play {
         edit: Edit::Sim(SimField::Horizon(Horizon::at(8.0))),
         no_history: false,
     });
+    // A stain of the state itself, which moves every landing: a texel a landing behind shows.
+    let stain = engine::contract::stain::preset::graph(
+        engine::contract::stain::preset::Section::Production,
+        "state_map",
+    )
+    .expect("the state map");
+    side.engine().set_field(SetField {
+        edit: Edit::Render(engine::contract::set_field::RenderField::StainGraph(stain)),
+        no_history: false,
+    });
     let quality = side.engine().snapshot().sim.quality.clone();
     side.engine().set_field(SetField {
         edit: Edit::Sim(SimField::Quality(Quality {
@@ -916,13 +939,23 @@ fn play(setting: Checkerboard, controls: CheckerControls) -> Play {
     });
     let settled = |s: &RealSide| !s.computing() && s.at_playhead();
     frames_until(&mut side, settled);
+    // Each frame moves the playhead on, a landing at a time, a hair within the landing until the side has caught up:
+    // the play goes at the march's pace, whatever the machine's load.
     let mut moving = Vec::new();
-    for step in 1..=64 {
-        side.engine()
-            .set_field(playhead_edit(2.0 + f64::from(step) / 64.0));
-        frame(&mut side);
-        moving.extend(side.lag());
-        std::thread::sleep(Duration::from_millis(15));
+    let play_end = Instant::now() + Duration::from_secs(300);
+    for k in landing(2) + 1..=landing(3) {
+        let mut t = f64::from(k) / 8.0;
+        loop {
+            assert!(Instant::now() < play_end, "the play never caught up at {k}");
+            side.engine().set_field(playhead_edit(t));
+            frame(&mut side);
+            moving.extend(side.lag());
+            if settled(&side) {
+                break;
+            }
+            t += 1e-9;
+            std::thread::sleep(Duration::from_millis(2));
+        }
     }
     frames_until(&mut side, settled);
     // Frames on at rest, so a fill-in that is to come has come.
@@ -931,6 +964,7 @@ fn play(setting: Checkerboard, controls: CheckerControls) -> Play {
         std::thread::sleep(Duration::from_millis(15));
     }
     frames_until(&mut side, settled);
+    side.wait_for_stain();
     let figure = side.figure(view.placement).expect("the canvas");
     let pixels = crate::share::read_figure(
         figure.as_ref(),
