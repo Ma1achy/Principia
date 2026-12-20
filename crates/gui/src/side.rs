@@ -2432,6 +2432,8 @@ impl RealSide {
             Ok(mut payload) => {
                 payload.serial = presented.serial;
                 if behind.iter().any(|&b| b) {
+                    // The plan is unclear here; chose the picture's measured ranges (over its records, half a landing
+                    // behind) for the behind texels too, because the landing before's own ranges are not held.
                     let read = payload.stored.as_ref().map(|s| s.read);
                     let behind_inputs = match (read, show) {
                         (Some(r), Some(k)) => engine::contract::stain::view::FrameInputs {

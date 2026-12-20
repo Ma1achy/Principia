@@ -813,12 +813,12 @@ mod canonical_spec_vectors {
     /// The M0 skeleton's canonical text, by §2's rules (gui_state_contract §2): every group's name and every member in
     /// byte order. The plane and the lock all zero and unlocked; the horizon's `delta_sync` (1/8) and `t`; the chart's
     /// axis mappings, both `warped`; the slice frame's tilt map, Tip as sheet, and its two angles, 0; the quality group's
-    /// two add-ons, off, and its `tau` (1/100). On the render side the debug view off, the hover's `at` null, the overlay set's toggles, and the stain graph's default, `OUT` alone,
+    /// checkerboard, Permanent, its two add-ons, off, and its `tau` (1/100). On the render side the debug view off, the hover's `at` null, the overlay set's toggles, and the stain graph's default, `OUT` alone,
     /// as `{ nodes, wires }` in id order.
     const SIM_TEXT: &str =
     "{\"chart\":{\"id\":\"latent\",\"lz_star\":null,\"mapping\":[\"warped\",\"warped\"],\"window\":{\"centre\":[0.5,0.5],\"half\":[0.5,0.5]}},\"collision\":{},\"escape\":{\"params\":{},\"rule\":\"fewbody\",\"stop_on_escape\":false},\"horizon\":{\"delta_sync\":0.125,\"t\":0},\"integrator\":{\"regularisation\":\"heggie\",\"stepper\":\"rk4\"},\"kernel_variant\":\"physics\",\"links\":{\"alpha\":{\"id\":\"sigmoid_alpha\",\"params\":{}},\"beta\":{\"id\":\"periodic_beta\",\"params\":{}},\"mass\":{\"id\":\"softmax_tanh\",\"params\":{\"mu_max\":5}},\"momenta\":{\"id\":\"sigmoid_q\",\"params\":{\"q_max\":2}}},\
 \"lock\":{\"locked\":false,\"z_locked\":[0,0,0,0,0,0,0,0]},\
-\"plane\":{\"q1\":[0,0,0,0,0,0,0,0],\"q2\":[0,0,0,0,0,0,0,0],\"z0\":[0,0,0,0,0,0,0,0]},\"quality\":{\"ftle\":false,\"spread_copy\":false,\"tau\":0.01},\"slice\":{\"frame\":{\"normal\":5,\"tau1\":0,\"tau2\":0,\"tilt_map\":\"sheet\",\"tilt_x\":5,\"tilt_y\":5}}}";
+\"plane\":{\"q1\":[0,0,0,0,0,0,0,0],\"q2\":[0,0,0,0,0,0,0,0],\"z0\":[0,0,0,0,0,0,0,0]},\"quality\":{\"checkerboard\":\"permanent\",\"ftle\":false,\"spread_copy\":false,\"tau\":0.01},\"slice\":{\"frame\":{\"normal\":5,\"tau1\":0,\"tau2\":0,\"tilt_map\":\"sheet\",\"tilt_x\":5,\"tilt_y\":5}}}";
     const RENDER_TEXT: &str = "{\"debug_view\":false,\"hover\":{\"at\":null},\
 \"overlays\":{\"burrau_lattice\":false,\"cache_state\":false,\"cancelled_quads\":false,\"chart_outline\":true,\"clamped_saturated\":false,\
 \"class_edges\":false,\"depth_colouring\":false,\"energy_drift\":false,\"forbidden_region\":false,\"grid\":false,\
