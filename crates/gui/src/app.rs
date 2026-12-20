@@ -942,8 +942,11 @@ impl<S: EngineSide> App<S> {
         if std::mem::take(&mut self.reread) {
             self.read();
         }
+        // An export waiting on the figure holds the playhead until the figure is whole there.
+        let exporting = self.export_waiting();
+        self.side.exporting(exporting);
         let playback = Playback {
-            playing: self.view.transport.playing,
+            playing: self.view.transport.playing && !exporting,
             speed: self.view.transport.speed,
             t: self.snapshot.render.playhead.t,
             t_max: self.snapshot.sim.horizon.t,
@@ -2680,6 +2683,10 @@ impl<S: EngineSide> App<S> {
         clear: [u8; 4],
     ) -> bool {
         let frame = crate::share::Frame::of(layout.window, clip, ctx.pixels_per_point());
+        let ready = self.side.whole();
+        if self.pending_png.is_some() && !ready {
+            return true;
+        }
         let job = match self.pending_png.take() {
             Some(windows::export::Act::SavePng {
                 path,
@@ -2717,6 +2724,11 @@ impl<S: EngineSide> App<S> {
             waiting.overlay = self.export_overlay(ctx, layout, clip, waiting.multiple);
         }
         slot.job.is_some()
+    }
+
+    /// Whether an export is asked for and not yet drawn.
+    fn export_waiting(&self) -> bool {
+        self.pending_png.is_some() || self.png.lock().is_ok_and(|slot| slot.job.is_some())
     }
 
     /// Shows the note of an export the paint callback has run since the last frame.

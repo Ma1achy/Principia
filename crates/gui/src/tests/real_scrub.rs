@@ -46,7 +46,7 @@ use std::time::{Duration, Instant};
 
 use engine::contract::interface::EngineInterface;
 use engine::contract::set_field::{Edit, SetField, SimField};
-use engine::contract::sim_config::{Horizon, SimConfig};
+use engine::contract::sim_config::{Checkerboard, Horizon, Quality, SimConfig};
 use engine::field::{Cancel, Cpu, CpuKept, Field, FieldBackend, FieldError, Kept, Stored};
 use engine::field_service::Body;
 use engine::quadtree::march::Threaded;
@@ -58,7 +58,7 @@ use crate::explore::manifold_view::point;
 use crate::explore::time::playhead_edit;
 use crate::layout::Placement;
 use crate::real::{start, RealCanvas};
-use crate::side::{EngineSide, FigureView, PlannerControls, RealSide};
+use crate::side::{CheckerControls, EngineSide, FigureView, PlannerControls, RealSide};
 
 const N: usize = 16;
 
@@ -839,4 +839,344 @@ fn a_scrub_back_draws_the_stored_landing() {
         "the scrub back marched",
         || check_back(&scrub_back(true)),
     );
+}
+
+// ---- The checkerboard in play. -------------------------------------------------------------------------------------
+
+/// What a play under a checkerboard setting came to.
+struct Play {
+    /// The presented picture's lag on each frame the playhead moved on.
+    moving: Vec<u32>,
+    /// Its lag once the playhead stood and the side settled.
+    resting: Option<u32>,
+    /// The checkered jobs the side asked for.
+    checkered: u64,
+    landing: Option<Option<u32>>,
+    quads: usize,
+    drawn: Vec<(SimConfig, Body)>,
+    /// The figure at rest, as the export reads it.
+    pixels: Vec<u8>,
+}
+
+/// The view settled at 2, played on by 1/64 a frame (a landing each 8 frames) to 3, then left to settle at 3: the
+/// side on the CPU march (marches kept), `setting` the checkerboard, `controls` its controls.
+fn play(setting: Checkerboard, controls: CheckerControls) -> Play {
+    let (sim, render) = start();
+    let canvas = Arc::new(
+        RealCanvas::open(&Field {
+            size: [2, 2],
+            outcomes: vec![Default::default(); 4],
+        })
+        .expect("a GPU adapter for the real canvas"),
+    );
+    let mut side = RealSide::with_canvas(sim, render, canvas)
+        .following(Threaded::with_workers(Arc::new(Cpu), 1));
+    side.checker_controls = controls;
+    side.set_quad_resolution(N);
+    side.set_planner(PlannerControls {
+        foveation: false,
+        focus_weight: 1.0,
+        stand_in: false,
+        gpu: false,
+        time: 0.0,
+        motion: false,
+        refine: false,
+        max_rel_depth: crate::windows::quality::tier_settings(crate::windows::quality::AUTO_TIER)
+            .max_rel_depth,
+        frame_budget_ms: None,
+    });
+    let view = FigureView {
+        size: [48, 48],
+        placement: Placement {
+            centre: [0.0, 0.0],
+            half: [0.5, 0.5],
+        },
+        clip: [0, 0, 48, 48],
+        background: [0, 0, 0],
+    };
+    side.figure_view(view);
+    side.engine().set_field(SetField {
+        edit: Edit::Sim(SimField::Horizon(Horizon::at(8.0))),
+        no_history: false,
+    });
+    let quality = side.engine().snapshot().sim.quality.clone();
+    side.engine().set_field(SetField {
+        edit: Edit::Sim(SimField::Quality(Quality {
+            checkerboard: setting,
+            ..quality
+        })),
+        no_history: false,
+    });
+    side.engine().set_field(playhead_edit(2.0));
+    frame(&mut side);
+    let plane = side.engine().snapshot().sim.plane;
+    side.engine().set_field(SetField {
+        edit: Edit::Sim(SimField::Z0(point(&plane, 0.75, 0.75))),
+        no_history: false,
+    });
+    let settled = |s: &RealSide| !s.computing() && s.at_playhead();
+    frames_until(&mut side, settled);
+    let mut moving = Vec::new();
+    for step in 1..=64 {
+        side.engine()
+            .set_field(playhead_edit(2.0 + f64::from(step) / 64.0));
+        frame(&mut side);
+        moving.extend(side.lag());
+        std::thread::sleep(Duration::from_millis(15));
+    }
+    frames_until(&mut side, settled);
+    // Frames on at rest, so a fill-in that is to come has come.
+    for _ in 0..8 {
+        frame(&mut side);
+        std::thread::sleep(Duration::from_millis(15));
+    }
+    frames_until(&mut side, settled);
+    let figure = side.figure(view.placement).expect("the canvas");
+    let pixels = crate::share::read_figure(
+        figure.as_ref(),
+        FORMAT,
+        crate::share::Frame {
+            window: [48, 48],
+            clip: [0, 0, 48, 48],
+        },
+        1,
+        [0, 0, 0, 255],
+        &Default::default(),
+    )
+    .expect("the figure read back")
+    .bytes;
+    Play {
+        moving,
+        resting: side.lag(),
+        checkered: side.checkered_asks,
+        landing: side.drawn_landing(),
+        quads: side.refinement().map_or(0, |r| r.quads),
+        drawn: side.drawn_bodies(),
+        pixels,
+    }
+}
+
+/// Each quad drawn holds the CPU march's records at landing 24, whole.
+fn check_whole_at_3(run: &Play) {
+    assert_eq!(
+        run.landing,
+        Some(Some(landing(3))),
+        "the figure is not at 3"
+    );
+    assert_eq!(
+        run.drawn.len(),
+        run.quads,
+        "a quad of the view is not drawn"
+    );
+    for (sim, body) in &run.drawn {
+        let own = Cpu
+            .stored_at(sim, [N; 2], 0, Some(landing(3)), &Cancel::new())
+            .expect("the quad's march")
+            .expect("a march nothing cancelled");
+        assert!(
+            payload_bytes(body) == payload_bytes(&Body::Stored(own)),
+            "a quad drawn at rest is not the march's records at landing {}",
+            landing(3)
+        );
+    }
+}
+
+fn check_lag(run: &Play) {
+    assert!(
+        run.moving.iter().all(|&l| l <= 1),
+        "a frame in play lagged more than one landing: {:?}",
+        run.moving
+    );
+    assert_eq!(run.resting, Some(0), "the picture at rest lags");
+}
+
+/// Permanent checkers the play; Motion only, the camera still, and Off never do.
+fn check_states(permanent: &Play, motion_only: &Play, off: &Play) {
+    assert!(
+        permanent.checkered > 0 && permanent.moving.contains(&1),
+        "Permanent did not checker the play: {} checkered jobs, lags {:?}",
+        permanent.checkered,
+        permanent.moving
+    );
+    for (name, run) in [("Motion only", motion_only), ("Off", off)] {
+        assert!(
+            run.checkered == 0 && run.moving.iter().all(|&l| l == 0),
+            "{name} checkered a play with the camera still: {} checkered jobs, lags {:?}",
+            run.checkered,
+            run.moving
+        );
+    }
+}
+
+fn check_rest_equals_full(on: &Play, off: &Play) {
+    assert_eq!(
+        on.pixels.len(),
+        off.pixels.len(),
+        "the figures differ in size"
+    );
+    let differ = on
+        .pixels
+        .chunks(4)
+        .zip(off.pixels.chunks(4))
+        .filter(|(a, b)| a != b)
+        .count();
+    assert_eq!(
+        differ, 0,
+        "{differ} pixels of the figure at rest differ from the full frame's"
+    );
+}
+
+struct Plays {
+    permanent: Play,
+    motion_only: Play,
+    off: Play,
+}
+
+fn plays() -> &'static Plays {
+    static RUNS: OnceLock<Plays> = OnceLock::new();
+    RUNS.get_or_init(|| Plays {
+        permanent: play(Checkerboard::Permanent, CheckerControls::default()),
+        motion_only: play(Checkerboard::MotionOnly, CheckerControls::default()),
+        off: play(Checkerboard::Off, CheckerControls::default()),
+    })
+}
+
+/// The lag is at most one landing in play and none at rest, where the records drawn are the landing's whole.
+/// Control: the side that never asks for the fill-in.
+#[test]
+fn checkerboard_in_play_lags_one_landing_at_most_and_none_at_rest() {
+    let runs = plays();
+    for run in [&runs.permanent, &runs.motion_only, &runs.off] {
+        check_lag(run);
+        check_whole_at_3(run);
+    }
+    let unfilled = play(
+        Checkerboard::Permanent,
+        CheckerControls {
+            no_fill_in: true,
+            ..Default::default()
+        },
+    );
+    rejects_with("no fill-in", "the picture at rest lags", || {
+        check_lag(&unfilled)
+    });
+    rejects_with("no fill-in", "a quad drawn at rest", || {
+        check_whole_at_3(&unfilled)
+    });
+}
+
+/// The three states in play, the camera still. Control: the side that reads every setting as Permanent.
+#[test]
+fn checkerboard_in_play_the_three_states() {
+    let runs = plays();
+    check_states(&runs.permanent, &runs.motion_only, &runs.off);
+    let ignored = CheckerControls {
+        ignores_setting: true,
+        ..Default::default()
+    };
+    let motion_only = play(Checkerboard::MotionOnly, ignored);
+    rejects_with("the setting ignored", "Motion only checkered", || {
+        check_states(&runs.permanent, &motion_only, &runs.off)
+    });
+}
+
+/// At rest the figure is the full frame's, Off's, pixel for pixel. Control: the side that never asks for the fill-in.
+#[test]
+fn checkerboard_at_rest_the_figure_is_the_full_frames() {
+    let runs = plays();
+    check_rest_equals_full(&runs.permanent, &runs.off);
+    let unfilled = play(
+        Checkerboard::Permanent,
+        CheckerControls {
+            no_fill_in: true,
+            ..Default::default()
+        },
+    );
+    rejects_with("no fill-in", "pixels of the figure at rest differ", || {
+        check_rest_equals_full(&unfilled, &runs.off)
+    });
+}
+
+/// The app playing on the real side, Permanent, at speed 1 from 2; once a frame presents a picture a landing behind,
+/// an export is asked for. The presented picture's lag, and whether it is at the playhead, on the frame the export's
+/// job is taken.
+fn export_in_play(controls: CheckerControls) -> (Option<u32>, bool) {
+    let (sim, render) = start();
+    let canvas = Arc::new(
+        RealCanvas::open(&Field {
+            size: [2, 2],
+            outcomes: vec![Default::default(); 4],
+        })
+        .expect("a GPU adapter for the real canvas"),
+    );
+    let mut side = RealSide::with_canvas(sim, render, canvas)
+        .following(Threaded::with_workers(Arc::new(Cpu), 4));
+    side.checker_controls = controls;
+    let mut app = App::new(side, FORMAT);
+    app.windows.run.quality.set_n(N);
+    app.windows.run.refine = false;
+    app.windows.run.gpu = false;
+    app.windows.run.stand_in = false;
+    let mut h = headless();
+    app.set_field(SetField {
+        edit: Edit::Sim(SimField::Horizon(Horizon::at(8.0))),
+        no_history: false,
+    });
+    app.set_field(playhead_edit(2.0));
+    frame_texts(&mut h, &mut app);
+    let end = Instant::now() + Duration::from_secs(300);
+    while app.side().computing() || !app.side().at_playhead() {
+        assert!(Instant::now() < end, "the view never settled at 2");
+        frame_texts(&mut h, &mut app);
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    app.view.transport.speed = 1.0;
+    app.view.transport.playing = true;
+    let mut lags = Vec::new();
+    while app.side().lag() != Some(1) {
+        assert!(
+            Instant::now() < end,
+            "no frame in play presented a checkered picture: {lags:?}"
+        );
+        frame_texts(&mut h, &mut app);
+        lags.push(app.side().lag());
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    let path = std::env::temp_dir().join(format!("checker-export-{}.png", std::process::id()));
+    let _ = app.act_export(crate::windows::export::Act::SavePng {
+        path,
+        multiple: 1,
+        pxpack: false,
+        wgsl: false,
+    });
+    loop {
+        assert!(Instant::now() < end, "the export was never taken");
+        frame_texts(&mut h, &mut app);
+        if app.png.lock().is_ok_and(|slot| slot.job.is_some()) {
+            return (app.side().lag(), app.side().at_playhead());
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
+fn check_export_whole((lag, at_playhead): (Option<u32>, bool)) {
+    assert_eq!(
+        lag,
+        Some(0),
+        "the export took a picture with a texel a landing behind"
+    );
+    assert!(at_playhead, "the export took a picture not at the playhead");
+}
+
+/// An export asked for in play takes a picture with no texel a landing behind, at the playhead. Control: the side
+/// whose export neither turns the checkerboard off nor waits.
+#[test]
+fn checkerboard_an_export_in_play_is_whole() {
+    check_export_whole(export_in_play(CheckerControls::default()));
+    rejects_with("the export not waiting", "a texel a landing behind", || {
+        check_export_whole(export_in_play(CheckerControls {
+            ignores_export: true,
+            ..Default::default()
+        }))
+    });
 }

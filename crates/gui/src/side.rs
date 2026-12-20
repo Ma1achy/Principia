@@ -16,7 +16,7 @@ use engine::contract::log::{Severity, Source};
 use engine::contract::profile::Trace;
 use engine::contract::render_state::RenderState;
 use engine::contract::sample::Sample;
-use engine::contract::sim_config::{Latent, Lock, Plane, SimConfig};
+use engine::contract::sim_config::{Checkerboard, Latent, Lock, Plane, SimConfig};
 use engine::contract::snapshot::Snapshot;
 use engine::contract::store::StateStore;
 use engine::field::Field;
@@ -183,6 +183,16 @@ pub trait EngineSide {
 
     /// The Run window's Cancel: stops the field being computed, keeping the picture drawn. Nothing by default.
     fn cancel_compute(&mut self) {}
+
+    /// Whether an export waits on the figure: the side then computes every texel at the playhead's landing, none a
+    /// landing behind. Nothing by default: the mock draws whole.
+    fn exporting(&mut self, _waiting: bool) {}
+
+    /// Whether the figure is whole for an export: every cell at the playhead's landing, every texel there and none a
+    /// landing behind, or nothing more to come (halted, held, failed or refused). True by default.
+    fn whole(&self) -> bool {
+        true
+    }
 
     /// Whether the field is being computed in the background, so the app draws on until its frames are in.
     fn computing(&self) -> bool {
@@ -991,12 +1001,25 @@ pub struct RealSide {
     /// The picture last presented, and how many have been: what the next keeps colours of.
     presented: Option<crate::real::held::Presented>,
     serials: u64,
-    /// No colour is kept: every texel a landing behind is shaded from its record. A control's.
+    /// The checkerboard's controls, and the checkered jobs asked for.
     #[cfg(test)]
-    keeps_no_colour: bool,
-    /// The fill-in is never asked for: a picture checkered at the playhead stays so. A control's.
+    pub(crate) checker_controls: CheckerControls,
     #[cfg(test)]
-    no_fill_in: bool,
+    pub(crate) checkered_asks: u64,
+}
+
+/// The checkerboard's controls on the side.
+#[cfg(test)]
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct CheckerControls {
+    /// No colour is kept: every texel a landing behind is shaded from its record.
+    pub keeps_no_colour: bool,
+    /// The fill-in is never asked for: a picture checkered at the playhead stays so.
+    pub no_fill_in: bool,
+    /// The setting is read as Permanent whatever it is.
+    pub ignores_setting: bool,
+    /// An export neither turns the checkerboard off nor waits: the figure is whole for it at once.
+    pub ignores_export: bool,
 }
 
 impl RealSide {
@@ -1073,9 +1096,9 @@ impl RealSide {
             presented: None,
             serials: 0,
             #[cfg(test)]
-            keeps_no_colour: false,
+            checker_controls: CheckerControls::default(),
             #[cfg(test)]
-            no_fill_in: false,
+            checkered_asks: 0,
             failure: None,
             hover: crate::real::hover::HoverTracer::new(false),
             span: [0.0, 0.0, 1.0, 1.0],
@@ -1183,9 +1206,9 @@ impl RealSide {
             presented: None,
             serials: 0,
             #[cfg(test)]
-            keeps_no_colour: false,
+            checker_controls: CheckerControls::default(),
             #[cfg(test)]
-            no_fill_in: false,
+            checkered_asks: 0,
             failure: None,
             hover: crate::real::hover::HoverTracer::new(false),
             span: [0.0, 0.0, 1.0, 1.0],
@@ -1500,8 +1523,18 @@ impl RealSide {
             camera_moving: self.cover.is_some(),
             exporting: self.exporting,
         };
-        self.checkering = engine::checkerboard::checkers(anchor.quality.checkerboard, moment)
+        let setting = anchor.quality.checkerboard;
+        #[cfg(test)]
+        let setting = match self.checker_controls.ignores_setting {
+            true => Checkerboard::Permanent,
+            false => setting,
+        };
+        self.checkering = engine::checkerboard::checkers(setting, moment)
             && self.quads_ref().is_some_and(|q| q.checkers());
+        #[cfg(test)]
+        if self.checker_controls.no_fill_in && self.quads_ref().is_some_and(|q| q.checkers()) {
+            self.checkering |= !moment.exporting && setting != Checkerboard::Off;
+        }
         self.schedule(&anchor, rect, pointer);
         self.show_quads(&anchor);
         let share = self.landed_share(&anchor, landing);
@@ -1960,10 +1993,19 @@ impl RealSide {
             return;
         }
         let Some(w) = &self.wanted else { return };
+        // Not checkering, a quad held checkered is still to do: its fill-in is to come.
         let todo = w
             .order
             .iter()
-            .filter(|a| !self.cache.contains(&w.keys[a]) && !self.failed.contains(a))
+            .filter(|a| {
+                let key = &w.keys[a];
+                let held = if self.checkering {
+                    self.cache.contains(key)
+                } else {
+                    self.cache.holds(key)
+                };
+                !held && !self.failed.contains(a)
+            })
             .count();
         self.queued = if self.halted { 0 } else { todo };
         if self.halted {
@@ -2076,6 +2118,10 @@ impl RealSide {
             self.cancelled.clear();
         }
         let started = !plan.submit.is_empty();
+        #[cfg(test)]
+        {
+            self.checkered_asks += plan.submit.iter().filter(|r| r.key.checkered).count() as u64;
+        }
         let mut jobs = Vec::new();
         if let Some(quads) = self.quads() {
             for job in &plan.cancel {
@@ -2355,7 +2401,7 @@ impl RealSide {
             shown: Vec::new(),
         };
         #[cfg(test)]
-        let keep = !self.keeps_no_colour;
+        let keep = !self.checker_controls.keeps_no_colour;
         #[cfg(not(test))]
         let keep = true;
         let (classes, shown) =
@@ -2411,6 +2457,14 @@ impl RealSide {
         }
         let key_of = |address| w.key_at(anchor, address, 0, landing);
         draw::draw_list(&cells, &self.cache, &key_of).len() as f64 / cells.len() as f64
+    }
+
+    /// How many landings the presented picture's stalest texel stands behind its landing; `None` before one is.
+    #[cfg(test)]
+    pub(crate) fn lag(&self) -> Option<u32> {
+        self.presented
+            .as_ref()
+            .map(crate::real::held::Presented::lag)
     }
 
     /// Whether the picture drawn is at the playhead's landing, all of the view's cells there: what the scrub's reading
@@ -2922,6 +2976,23 @@ impl EngineSide for RealSide {
 
     fn failure(&self) -> Option<String> {
         self.failure.clone()
+    }
+
+    fn exporting(&mut self, waiting: bool) {
+        self.exporting = waiting;
+        #[cfg(test)]
+        if self.checker_controls.ignores_export {
+            self.exporting = false;
+        }
+    }
+
+    fn whole(&self) -> bool {
+        #[cfg(test)]
+        if self.checker_controls.ignores_export {
+            return true;
+        }
+        let stale = self.presented.as_ref().is_some_and(|p| p.lag() > 0);
+        (self.at_playhead() && !stale && !self.checkering) || !self.computing()
     }
 
     /// Whether the source has jobs still to come, so the app draws on until they are in.
