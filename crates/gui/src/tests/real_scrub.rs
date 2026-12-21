@@ -58,6 +58,10 @@
 //!   - `checkerboard_an_export_in_play_is_whole`: the app playing under Permanent; an export asked for on a frame that
 //!     presents a picture a landing behind is taken with no texel behind, at the playhead. Control: the export that
 //!     neither turns the checkerboard off nor waits.
+//!   - `checkerboard_a_new_picture_of_the_same_classes_is_shaded_behind_under_its_own_inputs`: two pictures, one after
+//!     the other, every texel a landing behind under each and no colour kept, the second's inputs another landing's:
+//!     the canvas's hold, after the second is drawn, shades under the second's inputs. Control: the hold set again
+//!     only where its classes differ.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -1000,7 +1004,10 @@ fn play(setting: Checkerboard, controls: CheckerControls, pan: bool) -> Play {
             frame(&mut side);
             in_play = draw(&side);
             moving.extend(side.lag());
-            if settled(&side) || (pan && at_k >= 6) {
+            // In a pan, six frames at least and the landing drawn: a cover quad is checkered only where its landing
+            // before is held, so a playhead that outruns a slow machine's march would never checker one.
+            let drawn = side.drawn_landing() == Some(Some(k));
+            if settled(&side) || (pan && at_k >= 6 && drawn) {
                 break;
             }
             t += 1e-9;
@@ -1177,7 +1184,8 @@ fn checkerboard_at_rest_the_figure_is_the_full_frames() {
     });
 }
 
-/// The app playing on the real side, Permanent, at speed 1 from 2; once a frame presents a picture a landing behind,
+/// The app playing on the real side, Permanent, at a twentieth of speed 1 from 2 (a landing in 2.5 s, which a job
+/// outlasts on no runner); once a frame presents a picture a landing behind,
 /// an export is asked for. The presented picture's lag, and whether it is at the playhead, on the frame the export's
 /// job is taken.
 fn export_in_play(controls: CheckerControls) -> (Option<u32>, bool) {
@@ -1210,7 +1218,9 @@ fn export_in_play(controls: CheckerControls) -> (Option<u32>, bool) {
         frame_texts(&mut h, &mut app);
         std::thread::sleep(Duration::from_millis(2));
     }
-    app.view.transport.speed = 1.0;
+    // Slow enough that a landing's jobs land before the next: at speed 1 a loaded runner's playhead outruns every job,
+    // each cancelled before it lands, and no picture a landing behind is ever presented.
+    app.view.transport.speed = 0.05;
     app.view.transport.playing = true;
     let mut lags = Vec::new();
     while app.side().lag() != Some(1) {
@@ -1222,7 +1232,9 @@ fn export_in_play(controls: CheckerControls) -> (Option<u32>, bool) {
         lags.push(app.side().lag());
         std::thread::sleep(Duration::from_millis(2));
     }
-    let path = std::env::temp_dir().join(format!("checker-export-{}.png", std::process::id()));
+    let dir = crate::tests::scratch_path::unique(None, "principia-checker-export");
+    std::fs::create_dir_all(&dir).expect("a scratch dir");
+    let path = dir.join("export.png");
     let _ = app.act_export(crate::windows::export::Act::SavePng {
         path,
         multiple: 1,
@@ -1332,4 +1344,71 @@ fn checkerboard_in_play_a_kept_colour_is_the_texels_own() {
         "differ from it with every texel",
         || check_kept(&stale, &reshaded),
     );
+}
+
+/// Two pictures of the same classes, each texel a landing behind, the second's read side at another landing, drawn one
+/// after the other on a settled canvas; what its hold shades the texels behind under after the second.
+fn behind_after_two(by_classes: bool) -> u32 {
+    let (side, canvas) = super::real_copies::settled(0);
+    canvas
+        .hold_by_classes
+        .store(by_classes, std::sync::atomic::Ordering::SeqCst);
+    let base = canvas.current().1;
+    let [w, h] = base.field.size;
+    let picture = |serial: u64, horizon_steps: u32| crate::real::Payload {
+        serial,
+        hold: Some(Arc::new(crate::real::held::PictureHold {
+            after: u64::MAX,
+            classes: vec![engine::render::pipeline_cache::HOLD_BEHIND as u8; w * h],
+            behind: engine::contract::stain::view::FrameInputs {
+                horizon_steps,
+                ..base.inputs
+            },
+        })),
+        ..(*base).clone()
+    };
+    let draw = || {
+        let placement = Placement {
+            centre: [0.0, 0.0],
+            half: [0.5, 0.5],
+        };
+        let figure = side.figure(placement).expect("the canvas");
+        crate::share::read_figure(
+            figure.as_ref(),
+            FORMAT,
+            crate::share::Frame {
+                window: [16, 12],
+                clip: [0, 0, 16, 12],
+            },
+            1,
+            [0, 0, 0, 255],
+            &Default::default(),
+        )
+        .expect("the figure read back");
+    };
+    canvas.set_payload(picture(1_000, 3));
+    draw();
+    canvas.set_payload(picture(1_002, 5));
+    draw();
+    canvas
+        .held_behind()
+        .expect("a hold with texels behind")
+        .horizon_steps
+}
+
+/// The second of two pictures of the same classes is shaded behind under its own landing's inputs. Control: the hold
+/// set again only where its classes differ.
+#[test]
+fn checkerboard_a_new_picture_of_the_same_classes_is_shaded_behind_under_its_own_inputs() {
+    let check = |by_classes| {
+        let steps = behind_after_two(by_classes);
+        assert_eq!(
+            steps, 5,
+            "the second picture's texels behind are shaded under horizon_steps {steps}, not its own 5"
+        );
+    };
+    check(false);
+    rejects_with("the hold set by its classes alone", "not its own 5", || {
+        check(true)
+    });
 }

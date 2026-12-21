@@ -812,7 +812,7 @@ fn lint_readback_passes_on_the_tree() {
     );
     assert_eq!(
         ALLOWED.len(),
-        13,
+        12,
         "the allow-list's size changed: review each entry"
     );
 }

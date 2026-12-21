@@ -345,6 +345,9 @@ struct View {
     coloured: Option<(u64, Shading)>,
     /// The serial of the picture whose hold is in force, and its classes as set (one plane).
     held: Option<(u64, Vec<u8>)>,
+    /// The control's: a hold set again only where its classes differ, whatever picture it is of.
+    #[cfg(test)]
+    hold_by_classes: bool,
 }
 
 /// What a texel's colour depends on besides its record and the read side's values: another of any, and a colour the
@@ -518,7 +521,13 @@ impl View {
             _ if layer_holds(hold.after) => hold.classes.clone(),
             _ => held::unkept(&hold.classes),
         };
-        if self.held.as_ref().map(|(_, c)| c) == Some(&classes) {
+        // Don't skip on the classes alone: another picture with the same classes is shaded behind under its own
+        // landing's inputs, and two same-parity landings with no colour kept have the same classes.
+        let same = self.held.as_ref() == Some(&(payload.serial, classes.clone()));
+        #[cfg(test)]
+        let same =
+            same || (self.hold_by_classes && self.held.as_ref().map(|(_, c)| c) == Some(&classes));
+        if same {
             return Ok(());
         }
         let planes = self.view.copies() as usize;
@@ -623,6 +632,9 @@ pub struct RealCanvas {
     /// The control's: every compile waited for and drawn, whatever was asked since.
     #[cfg(test)]
     pub(crate) completion_order: AtomicBool,
+    /// The control's: a picture's hold set again only where its classes differ from the last's.
+    #[cfg(test)]
+    pub(crate) hold_by_classes: AtomicBool,
     /// The control's: the measured ranges' writes broken.
     #[cfg(test)]
     pub(crate) ranges_broken: Mutex<RangesBroken>,
@@ -656,6 +668,8 @@ impl RealCanvas {
             drew_compiling: AtomicBool::new(false),
             #[cfg(test)]
             completion_order: Default::default(),
+            #[cfg(test)]
+            hold_by_classes: Default::default(),
             #[cfg(test)]
             ranges_broken: Mutex::default(),
         }
@@ -766,6 +780,13 @@ impl RealCanvas {
     /// What the records provide a node.
     pub fn run(&self) -> Run {
         self.current().1.run
+    }
+
+    /// The inputs the texels a landing behind are shaded under, as the view's hold has them: the tests'.
+    #[cfg(test)]
+    pub(crate) fn held_behind(&self) -> Option<FrameInputs> {
+        let view = self.view.lock().expect("the view lock");
+        view.as_ref()?.views.first()?.view.hold()?.behind
     }
 
     /// The value the view holds of node `id`'s param `name`: the tests'.
@@ -922,6 +943,8 @@ impl RealCanvas {
             ranges: BTreeMap::new(),
             coloured: None,
             held: None,
+            #[cfg(test)]
+            hold_by_classes: false,
         })
     }
 
@@ -1019,6 +1042,10 @@ impl RealCanvas {
             background: *self.background.lock().expect("the background lock"),
             projection: *self.projection.lock().expect("the projection lock"),
         };
+        #[cfg(test)]
+        {
+            v.hold_by_classes = self.hold_by_classes.load(Ordering::SeqCst);
+        }
         v.hold(&payload, &shading(generation))?;
         let mut drawn = v.view.prepare();
         if v.view.cache().generation() != generation {

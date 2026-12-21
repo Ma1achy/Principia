@@ -262,6 +262,11 @@ impl StainView {
         Ok(())
     }
 
+    /// The hold in force ([`StainView::set_hold`]).
+    pub fn hold(&self) -> Option<crate::frame_record::Hold> {
+        self.render.hold()
+    }
+
     /// Sets the hold the colour pass draws under (`crate::frame_record::Hold`): `classes`, one per texel of the layer,
     /// texel `y · w + x` of every copy's plane in turn ([`crate::pipeline_cache::HOLD_FRESH`], [`HOLD_KEPT`] or
     /// [`HOLD_BEHIND`]), and the inputs of the landing before that the behind texels are shaded under; `None`, every
