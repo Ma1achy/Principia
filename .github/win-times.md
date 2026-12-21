@@ -2,7 +2,8 @@
 
 Every job on R-711's runner, and every step of one that builds or runs tests, carries `timeout-minutes` of 1.5 times
 its measured time, rounded up to a whole minute (R-988). This table holds those measured times with the runs they come
-from. Keep a limit in `win-gpu.yml` or `runner-proof.yml` and its row here the same; no test checks it.
+from. `xtask/tests/ci_win_retry.rs` (`every_limit_is_one_and_a_half_times_its_measured_time`) reads it and fails if a
+limit in `win-gpu.yml` or `runner-proof.yml` is not the one its row gives.
 
 The criterion, written on 13 Nov 2026 before any job's or step's time was read (applied per R-369, CI timing):
 
@@ -20,9 +21,10 @@ The criterion, written on 13 Nov 2026 before any job's or step's time was read (
 - **Measured time:** the slowest of its last five completed runs on the PC (by start time), or all if fewer, in whole
   seconds from the jobs API's `started_at` and `completed_at`, every attempt of every run of either workflow read.
 - **Limit:** the ceiling of 1.5 times the measured time, in minutes, or 5 where a step of `win-gpu.yml` comes to one
-  or two: a run that compiles its crates first spends most of a minute there. A job or step with no completed run on record keeps
-  its present limit until it has one (R-988): the row says "none" for its runs, and its limit is the one the workflow
-  had, "none" where a step had none and its job's limit bounds it.
+  or two: a run that compiles its crates first spends most of a minute there, and the DX12 suites run slower than the
+  Vulkan times below. A job or step with no completed run on record keeps its present limit until it has one: the row
+  says "none" for its runs, and its limit is the one the workflow had, 5 for a step that had one or two, "none" where a
+  step had none and its job's limit bounds it.
 
 Read on 13 Nov 2026 from `gh api repos/Ma1achy/Principia/actions/runs/<run>/attempts/<n>/jobs`, over every run of
 `win-gpu.yml` (86 listed, the last created 12 Nov 2026 23:53 UTC) and `runner-proof.yml` (one).
