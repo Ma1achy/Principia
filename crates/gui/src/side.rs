@@ -844,6 +844,24 @@ fn centre_first(mut quads: Vec<QuadAddress>, centre: [f64; 2]) -> Vec<QuadAddres
     quads
 }
 
+/// The checkerboard's controls on the side.
+#[cfg(test)]
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct CheckerControls {
+    /// No colour is kept: every texel a landing behind is shaded from its record.
+    pub keeps_no_colour: bool,
+    /// The fill-in is never asked for: a picture checkered at the playhead stays so.
+    pub no_fill_in: bool,
+    /// Every texel keeps its colour, a fresh one too.
+    pub keeps_every_colour: bool,
+    /// The setting is read as Permanent whatever it is.
+    pub ignores_setting: bool,
+    /// The camera is read as still whatever it does.
+    pub still_camera: bool,
+    /// An export neither turns the checkerboard off nor waits: the figure is whole for it at once.
+    pub ignores_export: bool,
+}
+
 /// Why a side has no GPU source: it was opened without one.
 pub const NO_GPU_SOURCE: &str = "no GPU quad source in this build of the side";
 
@@ -902,6 +920,11 @@ pub struct RealSide {
     /// Frames at rest whose queue was not the from-scratch rank's.
     #[cfg(test)]
     frontier_stale_frames: u64,
+    /// The checkerboard's controls, and the checkered jobs asked for.
+    #[cfg(test)]
+    pub(crate) checker_controls: CheckerControls,
+    #[cfg(test)]
+    pub(crate) checkered_asks: u64,
     cancelled: Vec<QuadAddress>,
     /// The quad's texel resolution `N`, as the control last set it.
     quad_n: usize,
@@ -1003,29 +1026,6 @@ pub struct RealSide {
     /// The picture last presented, and how many have been: what the next keeps colours of.
     presented: Option<crate::real::held::Presented>,
     serials: u64,
-    /// The checkerboard's controls, and the checkered jobs asked for.
-    #[cfg(test)]
-    pub(crate) checker_controls: CheckerControls,
-    #[cfg(test)]
-    pub(crate) checkered_asks: u64,
-}
-
-/// The checkerboard's controls on the side.
-#[cfg(test)]
-#[derive(Clone, Copy, Debug, Default)]
-pub(crate) struct CheckerControls {
-    /// No colour is kept: every texel a landing behind is shaded from its record.
-    pub keeps_no_colour: bool,
-    /// The fill-in is never asked for: a picture checkered at the playhead stays so.
-    pub no_fill_in: bool,
-    /// Every texel keeps its colour, a fresh one too.
-    pub keeps_every_colour: bool,
-    /// The setting is read as Permanent whatever it is.
-    pub ignores_setting: bool,
-    /// The camera is read as still whatever it does.
-    pub still_camera: bool,
-    /// An export neither turns the checkerboard off nor waits: the figure is whole for it at once.
-    pub ignores_export: bool,
 }
 
 impl RealSide {
@@ -1065,6 +1065,10 @@ impl RealSide {
             frontier_kept_stale: false,
             #[cfg(test)]
             frontier_stale_frames: 0,
+            #[cfg(test)]
+            checker_controls: CheckerControls::default(),
+            #[cfg(test)]
+            checkered_asks: 0,
             cancelled: Vec::new(),
             quad_n: crate::real::QUAD_N,
             anchor: None,
@@ -1102,10 +1106,6 @@ impl RealSide {
             export_followed: false,
             presented: None,
             serials: 0,
-            #[cfg(test)]
-            checker_controls: CheckerControls::default(),
-            #[cfg(test)]
-            checkered_asks: 0,
             failure: None,
             hover: crate::real::hover::HoverTracer::new(false),
             span: [0.0, 0.0, 1.0, 1.0],
@@ -1176,6 +1176,10 @@ impl RealSide {
             frontier_kept_stale: false,
             #[cfg(test)]
             frontier_stale_frames: 0,
+            #[cfg(test)]
+            checker_controls: CheckerControls::default(),
+            #[cfg(test)]
+            checkered_asks: 0,
             cancelled: Vec::new(),
             quad_n: crate::real::QUAD_N,
             anchor: None,
@@ -1213,10 +1217,6 @@ impl RealSide {
             export_followed: false,
             presented: None,
             serials: 0,
-            #[cfg(test)]
-            checker_controls: CheckerControls::default(),
-            #[cfg(test)]
-            checkered_asks: 0,
             failure: None,
             hover: crate::real::hover::HoverTracer::new(false),
             span: [0.0, 0.0, 1.0, 1.0],
