@@ -7,8 +7,8 @@ tools: Read, Write, Edit, Bash, Grep, Glob
 You build one task. Read the task, the spec sections it names, and the code you're changing. Read
 `docs/read_first/principia_01_pitfalls.md` before any physics or numerics change.
 
-- Start from the code, not the task file. Much already exists (234 old tasks were built, and the GUI was built
-  on a mock under other tasks' names). Find what the task asks for that's already there and build only what's
+- Start from the code, not the task file. Part of a task may already exist, sometimes built under another
+  task's name or only on the GUI's mock engine. Find what's already there and build only what's
   missing. If it's all there, mark the task `status: done` in `plan/tasks.yaml` with a one-line reason and stop.
 - Use what exists. Don't redesign or rename beyond the task.
 - Every test that guards a property gets a control arm that fails when the property is broken.
