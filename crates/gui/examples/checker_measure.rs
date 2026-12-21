@@ -192,12 +192,20 @@ fn play(setting: Checkerboard, px: u32, frames: u32, workers: usize) -> Vec<Land
         println!("{}: the view's quads {} a plane", setting.label(), r.quads);
     }
     let mut out = Vec::new();
+    // What the source marched over the run: a kept march that begins again from 0 shows here, not in the times.
+    let (mut from_zero, mut continued, mut landings, mut texels) = (0, 0, 0, 0);
     for k in 1..=frames {
         let mut t = f64::from(k) / 8.0;
         let arrived = Instant::now();
         let mut calls = Duration::ZERO;
         loop {
             let call = rig.frame(t);
+            if let Some(m) = rig.side.marched() {
+                from_zero += m.from_zero;
+                continued += m.continued;
+                landings += m.landings;
+                texels += m.texels_marched;
+            }
             if rig.settled() {
                 let integration = arrived.elapsed() - calls - call;
                 let drawn = Instant::now();
@@ -224,6 +232,10 @@ fn play(setting: Checkerboard, px: u32, frames: u32, workers: usize) -> Vec<Land
             std::thread::sleep(Duration::from_micros(200));
         }
     }
+    println!(
+        "{}: jobs from 0 {from_zero}, continued {continued}; landings marched {landings}; texels marched {texels}",
+        setting.label()
+    );
     out
 }
 
