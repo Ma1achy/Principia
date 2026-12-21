@@ -15,7 +15,8 @@ Check against the spec (`docs/contracts/`, `docs/design/`), the walls
 - Every numerical gate the change touches is run, meets its own threshold, and is shown able to fail. No
   threshold was moved to pass.
 - Error meters measure the quantity the occupant actually integrates.
-- CPU and GPU share the physics source; branch decisions are deterministic across backends.
+- CPU and GPU share the physics source. Branch decisions are exact on one device and on the CPU; across
+  backends, agreement is structural and measured, not bitwise (`docs/contracts/principia_parity_contract.md`).
 - Escape, collision and the outcome labels follow the settled criteria.
 
 Read CI's results rather than building; run a test yourself only to check a specific suspicion.
