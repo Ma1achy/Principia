@@ -207,7 +207,7 @@ fn play(setting: Checkerboard, px: u32, frames: u32, workers: usize) -> Vec<Land
                     call: ms(call),
                     draw: ms(drawn.elapsed()),
                 });
-                if k % 25 == 0 {
+                if k % 5 == 0 {
                     let l = out.last().expect("a landing");
                     eprintln!(
                         "{}: landing {k}: integration {:.1} ms, side call {:.1} ms, draw {:.1} ms",
@@ -300,7 +300,7 @@ fn held_mask(px: u32, moved: &[bool]) -> (Vec<bool>, (usize, usize, usize)) {
     let outside = |m: &[bool]| m.iter().zip(moved).filter(|(h, mv)| !**h && **mv).count();
     let (t, c, off) = [1usize, 2, 4, 8, 16]
         .into_iter()
-        .filter(|t| px % t == 0)
+        .filter(|t| px.is_multiple_of(*t))
         .flat_map(|t| [(t, 0), (t, 1)])
         .map(|(t, c)| (t, c, outside(&mask(t, c))))
         .min_by_key(|&(_, _, off)| off)
