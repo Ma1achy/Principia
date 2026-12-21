@@ -58,6 +58,9 @@
 //!   - `checkerboard_an_export_in_play_is_whole`: the app playing under Permanent; an export asked for on a frame that
 //!     presents a picture a landing behind is taken with no texel behind, at the playhead. Control: the export that
 //!     neither turns the checkerboard off nor waits.
+//! - `an_export_waiting_on_a_failed_figure_holds_no_playback`: the app playing with its figure failed (a horizon past
+//!   the cap) and an export asked for moves its playhead. Control: the figure counted as shown before its failure is
+//!   checked, which holds the playhead for the export.
 //!   - `checkerboard_a_new_picture_of_the_same_classes_is_shaded_behind_under_its_own_inputs`: two pictures, one after
 //!     the other, every texel a landing behind under each and no colour kept, the second's inputs another landing's:
 //!     the canvas's hold, after the second is drawn, shades under the second's inputs. Control: the hold set again
@@ -1271,6 +1274,59 @@ fn checkerboard_an_export_in_play_is_whole() {
             ..Default::default()
         }))
     });
+}
+
+/// The app playing, its figure failed (a horizon past the cap), an export asked for: how far the playhead moved over
+/// the frames that follow. `shown_on_failure` the control's.
+fn played_under_a_failed_export(shown_on_failure: bool) -> f64 {
+    let (sim, render) = start();
+    let side = RealSide::new(sim, render).following(crate::real::paced::Paced::new());
+    let mut app = App::new(side, FORMAT);
+    app.shown_on_failure = shown_on_failure;
+    let mut h = headless();
+    app.set_field(SetField {
+        edit: Edit::Sim(SimField::Horizon(Horizon::at(300.0))),
+        no_history: false,
+    });
+    app.set_field(playhead_edit(2.0));
+    for _ in 0..4 {
+        frame_texts(&mut h, &mut app);
+    }
+    assert!(app.side().failure().is_some(), "the figure did not fail");
+    let dir = crate::tests::scratch_path::unique(None, "principia-failed-export");
+    std::fs::create_dir_all(&dir).expect("a scratch dir");
+    let _ = app.act_export(crate::windows::export::Act::SavePng {
+        path: dir.join("export.png"),
+        multiple: 1,
+        pxpack: false,
+        wgsl: false,
+    });
+    app.view.transport.playing = true;
+    let from = app.snapshot().render.playhead.t;
+    for _ in 0..20 {
+        frame_texts(&mut h, &mut app);
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    app.snapshot().render.playhead.t - from
+}
+
+fn check_plays_on(moved: f64) {
+    assert!(
+        moved > 0.0,
+        "playback stood still under an export its failed figure cannot take"
+    );
+}
+
+/// A figure that failed holds no playback for an export it cannot take. Control: the figure counted as shown before
+/// its failure is checked.
+#[test]
+fn an_export_waiting_on_a_failed_figure_holds_no_playback() {
+    check_plays_on(played_under_a_failed_export(false));
+    rejects_with(
+        "the figure shown on failure",
+        "playback stood still",
+        || check_plays_on(played_under_a_failed_export(true)),
+    );
 }
 
 /// Motion only checkers a play the camera pans through, Off never does. Control: the side that reads the camera as

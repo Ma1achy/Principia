@@ -159,6 +159,9 @@ pub struct App<S: EngineSide> {
     pub(crate) pending_png: Option<windows::export::Act>,
     /// Whether the last frame painted the figure shown, where a waiting export is taken.
     figure_shown: bool,
+    /// The control's: the figure counted as shown before its failure is checked.
+    #[cfg(test)]
+    pub(crate) shown_on_failure: bool,
     /// The export the figure's paint callback runs on the next frame that is rendered, and the note it leaves.
     pub(crate) png: Arc<std::sync::Mutex<PngSlot>>,
     /// F3's fill as each load set it, undone and redone with the load's history entry.
@@ -296,6 +299,8 @@ impl<S: EngineSide> App<S> {
             present: false,
             pending_png: None,
             figure_shown: false,
+            #[cfg(test)]
+            shown_on_failure: false,
             png: Default::default(),
             fills: Fills::default(),
             held_log: Vec::new(),
@@ -2818,7 +2823,13 @@ impl<S: EngineSide> App<S> {
     /// does not hold, then the figure's view with its background (R-467 D2). Hidden in Fit, the field is at the view's
     /// square and clipped to it, the window's clear colour around it (R-468 E2); present mode is hidden too (E6).
     fn paint_figure(&mut self, ctx: &egui::Context, layout: &Layout, shown: bool) {
-        self.figure_shown = shown;
+        // Set where the export can be taken, below: a failed or missing figure must not hold the playhead for an export
+        // it cannot take.
+        self.figure_shown = false;
+        #[cfg(test)]
+        if self.shown_on_failure {
+            self.figure_shown = shown;
+        }
         let drawn = layout.drawn(shown, self.view.f3_fill, ctx.pixels_per_point());
         self.side.fit(drawn.fit);
         // The add-ons are read from the snapshot here too, not only while the Run window is drawn: an undo or a loaded
@@ -2876,6 +2887,7 @@ impl<S: EngineSide> App<S> {
         let Some(canvas) = self.side.figure(drawn.placement) else {
             return;
         };
+        self.figure_shown = shown;
         // The note comes back from the paint callback after this frame: draw one more to show it.
         if shown && self.queue_png(ctx, layout, drawn.clip, background) {
             ctx.request_repaint();
