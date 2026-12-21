@@ -53,7 +53,7 @@ pub enum Fault {
     NoKeep,
     /// A backend's panic in the kept march unwinds out of the worker.
     Unguarded,
-    /// A keep drops no kept march.
+    /// A keep drops no kept march it does not name.
     IgnoreKeep,
     /// The kept marches have no budget.
     NoKeptBudget,
@@ -456,12 +456,11 @@ mod threaded {
         /// Drops every kept march whose quad copy no key of `wanted` names (their landings are not read), then the last of
         /// `wanted` past the budget. A march a worker holds is dropped when its job ends.
         fn keep(&mut self, wanted: &[QuadKey]) {
-            if self.faults.ignore_keep() {
-                return;
-            }
             let mut st = self.shared.lock();
-            st.held
-                .retain(|h| wanted.iter().any(|w| same_march(&h.march, w)));
+            if !self.faults.ignore_keep() {
+                st.held
+                    .retain(|h| wanted.iter().any(|w| same_march(&h.march, w)));
+            }
             if st.order != wanted {
                 st.order = wanted.to_vec();
             }

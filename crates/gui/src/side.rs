@@ -1713,13 +1713,15 @@ impl RealSide {
         self
     }
 
-    /// The quads the live tree holds and the tree the view was last drawn from: the tests'.
+    /// The sim keys of the quads whose marches the live tree has a use for, and the tree last drawn from: the tests'.
     #[cfg(test)]
-    pub(crate) fn live_tree(&self) -> (Vec<QuadAddress>, Option<adaptive::Tree>) {
-        (
-            self.live.marches(),
-            self.wanted.as_ref().map(|w| w.tree.clone()),
-        )
+    pub(crate) fn live_tree(&self) -> (Vec<SimConfig>, Option<adaptive::Tree>) {
+        let Some((anchor, w)) = self.anchor.as_ref().zip(self.wanted.as_ref()) else {
+            return (Vec::new(), None);
+        };
+        let sim = |address| Quad { address, n: w.n }.sim(anchor);
+        let held = self.live.marches().into_iter().map(sim).collect();
+        (held, Some(w.tree.clone()))
     }
 
     /// Every body the cache holds at `landing`, by address and copy: the tests'.
