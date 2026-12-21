@@ -95,7 +95,8 @@ pub trait QuadSource {
     }
 
     /// Keeps the marches of the quad copies `wanted` names (their landings and checkering not read) between landings and
-    /// drops the rest. A source that keeps none ignores it, as the default does.
+    /// drops the rest. `wanted` is most useful first ([`super::keep::order`]): a source whose marches pass its budget
+    /// drops from the end. A source that keeps none ignores it, as the default does.
     fn keep(&mut self, _wanted: &[QuadKey]) {}
 
     /// What the jobs finished since the last call marched, and what is kept now. Nothing by default.
@@ -118,6 +119,8 @@ pub struct MarchCount {
     pub kept: usize,
     /// The bytes they hold, as each was after its last job.
     pub kept_bytes: usize,
+    /// Marches dropped for the budget: each quad copy marches from 0 when it is next asked for.
+    pub over_budget: u64,
     /// Texels the jobs that landed delivered, summed over the jobs.
     pub texels: u64,
     /// Of those, the texels that marched to the job's landing; the rest the checkerboard held one landing behind.
@@ -228,13 +231,13 @@ pub struct Plan {
     pub cancel: Vec<JobId>,
     /// The wanted cells in priority order (the cell asked for, not an ancestor standing in for it): the queue's rank.
     pub rank: Vec<QuadAddress>,
-    /// The quad copies whose marches a source keeps between landings ([`QuadSource::keep`]): every quad asked for, each
-    /// copy up to `E` whether or not the camera rests, at no landing.
+    /// The quads asked for, each copy up to `E` whether or not the camera rests, at no landing: the part of what a source
+    /// keeps between landings that this pass knows. The rest is the live tree's ([`super::keep::order`]).
     pub keep: Vec<QuadKey>,
 }
 
 /// The overlap of two rectangles `[u₀, v₀, u₁, v₁]`, `None` where they share no area.
-fn overlap(a: [f64; 4], b: [f64; 4]) -> Option<[f64; 4]> {
+pub(super) fn overlap(a: [f64; 4], b: [f64; 4]) -> Option<[f64; 4]> {
     let r = [
         a[0].max(b[0]),
         a[1].max(b[1]),

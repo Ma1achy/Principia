@@ -126,6 +126,9 @@ impl Default for Rules {
 pub struct Live {
     rules: Rules,
     resident: HashSet<QuadAddress>,
+    /// The quads asked for and never yet held, of this pass's tree or an earlier one's, not under a stop: their marches
+    /// may have begun.
+    begun: HashSet<QuadAddress>,
     memory: HashMap<QuadAddress, f64>,
     merged_back: HashSet<QuadAddress>,
     capped: HashSet<QuadAddress>,
@@ -252,6 +255,13 @@ impl Live {
         self.counts
     }
 
+    /// The quads whose marches the tree still has a use for: the resident ones, and those asked for whose region is still
+    /// to be decided. After a move of the playhead most are hidden under a quad still to come, and are asked for once it
+    /// lands.
+    pub fn marches(&self) -> Vec<QuadAddress> {
+        sorted(self.resident.union(&self.begun).copied().collect())
+    }
+
     /// The structured weight the quad at `a` was merged back for no gain at, where it remembers one.
     pub fn memory(&self, a: QuadAddress) -> Option<f64> {
         self.memory.get(&a).copied()
@@ -338,6 +348,15 @@ impl Live {
             }
         }
         let released = sorted(released);
+        self.begun
+            .retain(|&a| matches!(index.status(a), Status::Hidden));
+        self.begun.extend(
+            tree.nodes
+                .iter()
+                .filter(|node| node.decision == Decision::Pending)
+                .map(|node| node.address),
+        );
+        self.begun.retain(|a| !resident.contains(a));
         self.capped.retain(|a| resident.contains(a));
         self.resident = resident;
         self.counts.computed += taken.len();

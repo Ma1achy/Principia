@@ -470,6 +470,25 @@ pub const MARCH_WORKERS: ConstantBuilder = ConstantBuilder {
     provisional: None,
 };
 
+/// The byte budget of the marches a quad source keeps between landings, 640 MiB (`engine::quadtree::march`): past it the
+/// marches least useful to the view are dropped, and their quads march from 0 when next asked for. The refined view of a
+/// 1024² figure at `N = 64` with 3 copies beside each quad is 84 marches (1 + 4 + 16 quads of 4 planes) of up to
+/// 7.1 MiB each on the CPU, 595 MiB, and every one is gone on with at each landing, so a budget under that marches quads from 0 at every
+/// landing; the GPU survey's 84 are 132 MiB. A memory bound, no physical value: a march begun again gives the same
+/// records. Admissible as expressed in canonical units: a byte count.
+// The plan is unclear here; chose the march's own budget and not the quad cache's 128 MiB, because a CPU view needs more.
+pub const KEPT_MARCH_BYTES: ConstantBuilder = ConstantBuilder {
+    name: "kept_march_bytes",
+    value: Some(Value::Exact(671_088_640.0)),
+    class: Some(Admissibility::CanonicalUnits),
+    citation: Some(Citation::Corpus {
+        file: "docs/design/principia_dd_telemetry_and_tiers.md",
+        section: "6.2a Budgeting before allocating",
+    }),
+    relative_basis: None,
+    provisional: None,
+};
+
 /// The coarsest lattice spacing of the calling-thread march's first pass, 8 samples: each later pass halves it down to 1,
 /// the whole field (`engine::quadtree::march::strides`), so the first picture comes from 1/64 of the work. A schedule, no
 /// physical value: the order the samples are computed in changes no bit of any. Admissible as expressed in canonical
@@ -2698,6 +2717,7 @@ pub const REGISTER: &[ConstantBuilder] = &[
     SURVEY_TILE_SIDE,
     QUAD_CACHE_BYTES,
     MARCH_WORKERS,
+    KEPT_MARCH_BYTES,
     MARCH_FIRST_STRIDE,
     DISPATCH_CHUNK_SUBSTEPS,
     DISPATCH_CALL_WORK,
