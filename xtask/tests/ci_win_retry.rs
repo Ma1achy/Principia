@@ -2899,10 +2899,21 @@ exit 1
                 .any(|l| l.trim_start().starts_with("cargo ") && !l.contains("Add-Content"))
     }
 
+    /// The least minutes a step of `win-gpu.yml` gets where 1.5 times its time comes to one or two: the times were taken
+    /// with the crates already built, and a run that builds them first spends most of a minute there.
+    const SHORT_STEP_LIMIT: u64 = 5;
+
     fn check_limits(times: &str, files: &[(&str, String)]) {
         let rows = table(times);
         assert!(!rows.is_empty(), "the measured-times table has no rows");
         for row in &rows {
+            let short_step = row.step.is_some() && WIN_GPU.ends_with(&row.workflow);
+            assert!(
+                !(short_step && row.limit.is_some_and(|l| l <= 2)),
+                "{} {:?}'s limit is one or two minutes, not {SHORT_STEP_LIMIT}",
+                row.job,
+                row.step
+            );
             if let Some(measured) = row.measured {
                 assert!(
                     !row.seconds.is_empty() && row.seconds.len() - row.by_hand <= 5,
@@ -2918,7 +2929,10 @@ exit 1
                     row.job,
                     row.step
                 );
-                let want = (measured * 3).div_ceil(2 * 60);
+                let want = match (measured * 3).div_ceil(2 * 60) {
+                    1 | 2 if short_step => SHORT_STEP_LIMIT,
+                    minutes => minutes,
+                };
                 assert_eq!(
                     row.limit,
                     Some(want),
@@ -2998,6 +3012,36 @@ exit 1
     #[cfg(feature = "controls")]
     mod limit_controls {
         use super::*;
+
+        mod short_measured {
+            use super::*;
+            negative_control!(
+                every_limit_is_one_and_a_half_times_its_measured_time,
+                "a short step's limit of three minutes must fail",
+                expected = "'s limit is not the ceiling of 1.5 times 14 s",
+                check_limits(
+                    &edited(&read(TIMES), "| 14 | 5 |", "| 14 | 3 |"),
+                    &runner_files()
+                )
+            );
+        }
+
+        mod short_unmeasured {
+            use super::*;
+            negative_control!(
+                every_limit_is_one_and_a_half_times_its_measured_time,
+                "a two-minute limit on a step with no measured run must fail",
+                expected = "'s limit is one or two minutes, not 5",
+                check_limits(
+                    &edited(
+                        &read(TIMES),
+                        "cargo xtask golden m1-coords | none | — | 5 |",
+                        "cargo xtask golden m1-coords | none | — | 2 |"
+                    ),
+                    &runner_files()
+                )
+            );
+        }
 
         mod c6 {
             use super::*;

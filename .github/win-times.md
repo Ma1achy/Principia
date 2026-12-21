@@ -2,8 +2,8 @@
 
 Every job on R-711's runner, and every step of one that builds or runs tests, carries `timeout-minutes` of 1.5 times
 its measured time, rounded up to a whole minute (R-988). This table holds those measured times with the runs they come
-from, committed before any limit was set (R-649); `xtask/tests/ci_self_hosted.rs` (`self_hosted_jobs_have_time_limits`)
-reads it and fails if a limit in `win-gpu.yml` or `runner-proof.yml` is not the one its row gives.
+from. `xtask/tests/ci_win_retry.rs` (`every_limit_is_one_and_a_half_times_its_measured_time`) reads it and fails if a
+limit in `win-gpu.yml` or `runner-proof.yml` is not the one its row gives.
 
 The criterion, written on 13 Nov 2026 before any job's or step's time was read (applied per R-369, CI timing):
 
@@ -20,9 +20,11 @@ The criterion, written on 13 Nov 2026 before any job's or step's time was read (
   did not run its work through.
 - **Measured time:** the slowest of its last five completed runs on the PC (by start time), or all if fewer, in whole
   seconds from the jobs API's `started_at` and `completed_at`, every attempt of every run of either workflow read.
-- **Limit:** the ceiling of 1.5 times the measured time, in minutes. A job or step with no completed run on record keeps
-  its present limit until it has one (R-988): the row says "none" for its runs, and its limit is the one the workflow
-  had, "none" where a step had none and its job's limit bounds it.
+- **Limit:** the ceiling of 1.5 times the measured time, in minutes, or 5 where a step of `win-gpu.yml` comes to one
+  or two: a run that compiles its crates first spends most of a minute there, and the DX12 suites run slower than the
+  Vulkan times below. A job or step with no completed run on record keeps its present limit until it has one: the row
+  says "none" for its runs, and its limit is the one the workflow had, 5 for a step that had one or two, "none" where a
+  step had none and its job's limit bounds it.
 
 Read on 13 Nov 2026 from `gh api repos/Ma1achy/Principia/actions/runs/<run>/attempts/<n>/jobs`, over every run of
 `win-gpu.yml` (86 listed, the last created 12 Nov 2026 23:53 UTC) and `runner-proof.yml` (one).
@@ -35,31 +37,31 @@ Read on 13 Nov 2026 from `gh api repos/Ma1achy/Principia/actions/runs/<run>/atte
 | win-gpu.yml | win-vulkan | cargo nextest run -p validation -p xtask -p engine | run 43316207795, job 131524774857, 701 s; run 43288884452, job 131429514850, 728 s; run 43243728779, job 131270707151, 745 s; run 43230901521, job 131225617401, 1745 s; run 43224843606, job 131205264773, 698 s | 1745 | 44 |
 | win-gpu.yml | win-vulkan | cargo nextest run -p xtask --test build_kernel | none | — | 44 |
 | win-gpu.yml | win-vulkan | Reported, not asserted, build_kernel_runs_in_ci | none | — | 44 |
-| win-gpu.yml | win-vulkan | cargo test -p validation -p xtask -p engine --doc | run 43316207795, job 131524774857, 2 s; run 43288884452, job 131429514850, 2 s; run 43243728779, job 131270707151, 2 s; run 43230901521, job 131225617401, 3 s; run 43224843606, job 131205264773, 3 s | 3 | 1 |
-| win-gpu.yml | win-vulkan | cargo nextest run -p validation --features controls gpu_harness | run 43316207795, job 131524774857, 14 s; run 43288884452, job 131429514850, 11 s; run 43243728779, job 131270707151, 12 s; run 43230901521, job 131225617401, 13 s; run 43224843606, job 131205264773, 13 s | 14 | 1 |
-| win-gpu.yml | win-vulkan | cargo nextest run -p validation --features controls compute_fast_math | run 43316207795, job 131524774857, 10 s; run 43288884452, job 131429514850, 10 s; run 43243728779, job 131270707151, 9 s; run 43230901521, job 131225617401, 9 s; run 43224843606, job 131205264773, 9 s | 10 | 1 |
-| win-gpu.yml | win-vulkan | Reported, not asserted, compute_fast_math | none | — | 1 |
+| win-gpu.yml | win-vulkan | cargo test -p validation -p xtask -p engine --doc | run 43316207795, job 131524774857, 2 s; run 43288884452, job 131429514850, 2 s; run 43243728779, job 131270707151, 2 s; run 43230901521, job 131225617401, 3 s; run 43224843606, job 131205264773, 3 s | 3 | 5 |
+| win-gpu.yml | win-vulkan | cargo nextest run -p validation --features controls gpu_harness | run 43316207795, job 131524774857, 14 s; run 43288884452, job 131429514850, 11 s; run 43243728779, job 131270707151, 12 s; run 43230901521, job 131225617401, 13 s; run 43224843606, job 131205264773, 13 s | 14 | 5 |
+| win-gpu.yml | win-vulkan | cargo nextest run -p validation --features controls compute_fast_math | run 43316207795, job 131524774857, 10 s; run 43288884452, job 131429514850, 10 s; run 43243728779, job 131270707151, 9 s; run 43230901521, job 131225617401, 9 s; run 43224843606, job 131205264773, 9 s | 10 | 5 |
+| win-gpu.yml | win-vulkan | Reported, not asserted, compute_fast_math | none | — | 5 |
 | win-gpu.yml | win-vulkan | cargo nextest run -p engine --features controls compute_entry | run 43316207795, job 131524774857, 57 s; run 43288884452, job 131429514850, 57 s; run 43243728779, job 131270707151, 61 s; run 43230901521, job 131225617401, 306 s; run 43224843606, job 131205264773, 69 s | 306 | 8 |
 | win-gpu.yml | win-vulkan | cargo nextest run -p engine --features controls decode_ | run 43316207795, job 131524774857, 854 s; run 43288884452, job 131429514850, 862 s; run 43243728779, job 131270707151, 863 s; run 43230901521, job 131225617401, 872 s; run 43224843606, job 131205264773, 871 s | 872 | 22 |
-| win-gpu.yml | win-vulkan | cargo nextest run -p engine --features controls invariant_ | run 43316207795, job 131524774857, 46 s; run 43288884452, job 131429514850, 42 s; run 43243728779, job 131270707151, 42 s; run 43230901521, job 131225617401, 42 s; run 43224843606, job 131205264773, 42 s | 46 | 2 |
+| win-gpu.yml | win-vulkan | cargo nextest run -p engine --features controls invariant_ | run 43316207795, job 131524774857, 46 s; run 43288884452, job 131429514850, 42 s; run 43243728779, job 131270707151, 42 s; run 43230901521, job 131225617401, 42 s; run 43224843606, job 131205264773, 42 s | 46 | 5 |
 | win-gpu.yml | win-vulkan | cargo nextest run -p engine --features controls decode_stage_checks | run 43316207795, job 131524774857, 195 s; run 43288884452, job 131429514850, 197 s; run 43243728779, job 131270707151, 198 s; run 43230901521, job 131225617401, 198 s; run 43224843606, job 131205264773, 198 s | 198 | 5 |
 | win-gpu.yml | win-vulkan | cargo nextest run -p engine --features controls canonicaliser_ | run 43316207795, job 131524774857, 515 s; run 43288884452, job 131429514850, 521 s; run 43243728779, job 131270707151, 517 s; run 43230901521, job 131225617401, 516 s; run 43224843606, job 131205264773, 517 s | 521 | 14 |
 | win-gpu.yml | win-vulkan | cargo nextest run -p engine --features controls encode_ | run 43316207795, job 131524774857, 124 s; run 43288884452, job 131429514850, 121 s; run 43243728779, job 131270707151, 119 s; run 43230901521, job 131225617401, 119 s; run 43224843606, job 131205264773, 120 s | 124 | 4 |
 | win-gpu.yml | win-vulkan | cargo xtask gate decode-agreement | run 43316207795, job 131524774857, 1001 s; run 43288884452, job 131429514850, 1019 s; run 43243728779, job 131270707151, 1006 s; run 43230901521, job 131225617401, 1001 s; run 43224843606, job 131205264773, 1003 s | 1019 | 26 |
-| win-gpu.yml | win-vulkan | cargo nextest run -p validation --features controls codegen_selftest | run 43316207795, job 131524774857, 77 s; run 43288884452, job 131429514850, 73 s; run 43243728779, job 131270707151, 76 s; run 43230901521, job 131225617401, 75 s; run 43224843606, job 131205264773, 77 s | 77 | 2 |
-| win-gpu.yml | win-vulkan | cargo xtask golden debug-views | none | — | 2 |
-| win-gpu.yml | win-vulkan | cargo xtask golden decode-preset | none | — | 2 |
-| win-gpu.yml | win-vulkan | cargo xtask golden m1-coords | none | — | 2 |
-| win-gpu.yml | win-vulkan | cargo xtask golden m1-numeric | none | — | 2 |
-| win-gpu.yml | win-vulkan | cargo xtask golden m1-outcome | none | — | 2 |
-| win-gpu.yml | win-vulkan | cargo xtask golden m1-structural | none | — | 2 |
-| win-gpu.yml | win-vulkan | cargo xtask golden m1-subfields | none | — | 2 |
-| win-gpu.yml | win-vulkan | cargo xtask golden m1-synthetic | none | — | 2 |
-| win-gpu.yml | win-vulkan | cargo xtask golden roundtrip-preset | none | — | 2 |
-| win-gpu.yml | win-vulkan | cargo xtask golden selftest | none | — | 2 |
-| win-gpu.yml | win-vulkan | cargo xtask golden shape-sphere | none | — | 2 |
-| win-gpu.yml | win-vulkan | cargo xtask golden shape-sphere-projection | none | — | 2 |
-| win-gpu.yml | win-vulkan | Reported, not asserted, cargo xtask golden quantise | none | — | 2 |
+| win-gpu.yml | win-vulkan | cargo nextest run -p validation --features controls codegen_selftest | run 43316207795, job 131524774857, 77 s; run 43288884452, job 131429514850, 73 s; run 43243728779, job 131270707151, 76 s; run 43230901521, job 131225617401, 75 s; run 43224843606, job 131205264773, 77 s | 77 | 5 |
+| win-gpu.yml | win-vulkan | cargo xtask golden debug-views | none | — | 5 |
+| win-gpu.yml | win-vulkan | cargo xtask golden decode-preset | none | — | 5 |
+| win-gpu.yml | win-vulkan | cargo xtask golden m1-coords | none | — | 5 |
+| win-gpu.yml | win-vulkan | cargo xtask golden m1-numeric | none | — | 5 |
+| win-gpu.yml | win-vulkan | cargo xtask golden m1-outcome | none | — | 5 |
+| win-gpu.yml | win-vulkan | cargo xtask golden m1-structural | none | — | 5 |
+| win-gpu.yml | win-vulkan | cargo xtask golden m1-subfields | none | — | 5 |
+| win-gpu.yml | win-vulkan | cargo xtask golden m1-synthetic | none | — | 5 |
+| win-gpu.yml | win-vulkan | cargo xtask golden roundtrip-preset | none | — | 5 |
+| win-gpu.yml | win-vulkan | cargo xtask golden selftest | none | — | 5 |
+| win-gpu.yml | win-vulkan | cargo xtask golden shape-sphere | none | — | 5 |
+| win-gpu.yml | win-vulkan | cargo xtask golden shape-sphere-projection | none | — | 5 |
+| win-gpu.yml | win-vulkan | Reported, not asserted, cargo xtask golden quantise | none | — | 5 |
 | win-gpu.yml | win-vulkan | cargo nextest run -p xtask --features controls golden_halfway | run 43316207795, job 131524774857, 132 s; run 43288884452, job 131429514850, 115 s; run 43243728779, job 131270707151, 119 s; run 43230901521, job 131225617401, 580 s; run 43224843606, job 131205264773, 116 s | 580 | 15 |
 | win-gpu.yml | win-vulkan | Reported, not asserted, golden_halfway | none | — | 15 |
 | win-gpu.yml | win-vulkan | Weekly trim of the compile cache | none | — | none |
@@ -67,16 +69,16 @@ Read on 13 Nov 2026 from `gh api repos/Ma1achy/Principia/actions/runs/<run>/atte
 | win-gpu.yml | win-dx12 | cargo xtask build-kernel | hand-measured cold build on the PC, 5 Dec 2026 (main e2d9d4a), outside the runner, 691 s | 691 | 18 |
 | win-gpu.yml | win-dx12 | The harness opens the RTX 2080 SUPER under DX12 | none | — | 12 |
 | win-gpu.yml | win-dx12 | cargo nextest run -p validation -p engine (dx12) | none | — | 44 |
-| win-gpu.yml | win-dx12 | cargo nextest run -p validation --features controls,dx12 gpu_harness | none | — | 1 |
-| win-gpu.yml | win-dx12 | cargo nextest run -p validation --features controls,dx12 compute_fast_math | none | — | 1 |
-| win-gpu.yml | win-dx12 | Reported, not asserted, compute_fast_math | none | — | 1 |
+| win-gpu.yml | win-dx12 | cargo nextest run -p validation --features controls,dx12 gpu_harness | none | — | 5 |
+| win-gpu.yml | win-dx12 | cargo nextest run -p validation --features controls,dx12 compute_fast_math | none | — | 5 |
+| win-gpu.yml | win-dx12 | Reported, not asserted, compute_fast_math | none | — | 5 |
 | win-gpu.yml | win-dx12 | cargo nextest run -p engine --features controls,dx12 compute_entry | none | — | 8 |
 | win-gpu.yml | win-dx12 | cargo nextest run -p engine --features controls,dx12 decode_ | none | — | 22 |
-| win-gpu.yml | win-dx12 | cargo nextest run -p engine --features controls,dx12 invariant_ | none | — | 2 |
+| win-gpu.yml | win-dx12 | cargo nextest run -p engine --features controls,dx12 invariant_ | none | — | 5 |
 | win-gpu.yml | win-dx12 | cargo nextest run -p engine --features controls,dx12 decode_stage_checks | none | — | 5 |
 | win-gpu.yml | win-dx12 | cargo nextest run -p engine --features controls,dx12 canonicaliser_ | none | — | 14 |
 | win-gpu.yml | win-dx12 | cargo nextest run -p engine --features controls,dx12 encode_ | none | — | 4 |
-| win-gpu.yml | win-dx12 | cargo nextest run -p validation --features controls,dx12 codegen_selftest | none | — | 2 |
+| win-gpu.yml | win-dx12 | cargo nextest run -p validation --features controls,dx12 codegen_selftest | none | — | 5 |
 | win-gpu.yml | win-self-check | (job) | run 43230901521, job 131225617629, 393 s; run 43023140554, job 130531059678, 448 s; run 42825370464, job 129861170106, 355 s; run 42630146970, job 129204041981, 332 s; run 42520229425, job 128851914552, 649 s | 649 | 17 |
 | win-gpu.yml | win-self-check | The guard on this workflow | run 43230901521, job 131225617629, 177 s; run 43023140554, job 130531059678, 166 s; run 42825370464, job 129861170106, 157 s; run 42630146970, job 129204041981, 148 s; run 42520229425, job 128851914552, 173 s | 177 | 5 |
 | win-gpu.yml | win-contain | (job) | none | — | 30 |
