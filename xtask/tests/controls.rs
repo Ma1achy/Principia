@@ -16,8 +16,8 @@ mod own_target;
 use own_target::{fixture_files, Lease, FIXTURES};
 
 use xtask::controls::{
-    control_of, findings, name_wrong_panics, pairs, parse_list, parse_results, parse_wrong_panics,
-    Finding,
+    control_of, findings, less_listed, name_wrong_panics, pairs, parse_list, parse_results,
+    parse_wrong_panics, Finding,
 };
 
 /// The outcome of one `cargo xtask controls` run.
@@ -329,6 +329,7 @@ fn controls_findings_pair_by_name() {
         Ok(vec![
             Finding::NoControl("halves".to_owned()),
             Finding::ControlPasses("leaks".to_owned()),
+            stray("other::negative_control", true),
         ])
     );
     // Control: a paired control with no result is an error, not a pass.
@@ -490,6 +491,7 @@ fn controls_findings_root_control_pairs_with_one_candidate_only() {
         Ok(vec![
             Finding::NoControl("a::tests::t".to_owned()),
             Finding::NoControl("b::tests::t".to_owned()),
+            stray("t::negative_control", true),
         ]),
         "a root control stood for two tests of its name"
     );
@@ -523,14 +525,124 @@ fn controls_findings_nested_control_pairs_with_the_deepest_test() {
     // Control: a control in a sibling module that two tests of its name could claim is neither's.
     let sibling = names(&["a::t", "c::t", "b::sub::t::negative_control"]);
     assert_eq!(
-        findings(&sibling, &BTreeMap::new()),
+        findings(
+            &sibling,
+            &[("b::sub::t::negative_control".to_owned(), vec![true])].into()
+        ),
         Ok(vec![
             Finding::NoControl("a::t".to_owned()),
-            Finding::NoControl("c::t".to_owned())
+            Finding::NoControl("c::t".to_owned()),
+            stray("b::sub::t::negative_control", true),
         ]),
         "control: a control in a sibling module paired"
     );
 }
+
+/// The finding of a control of no test.
+fn stray(control: &str, fired: bool) -> Finding {
+    Finding::NoTest {
+        control: control.to_owned(),
+        fired,
+    }
+}
+
+/// `judge` on a test `t` with its own control and with `t_twin`, a control named for no test: the finding names the
+/// second and says whether it fired. The same control in a module below `t`'s is `t`'s.
+fn check_control_of_no_test(
+    judge: impl Fn(&[String], &BTreeMap<String, Vec<bool>>) -> Result<Vec<Finding>, String>,
+) {
+    let own = "a::t::negative_control";
+    let results = |other: &str, fires: bool| -> BTreeMap<String, Vec<bool>> {
+        [
+            (own.to_owned(), vec![true]),
+            (other.to_owned(), vec![fires]),
+        ]
+        .into()
+    };
+    let twin = "a::t_twin::negative_control";
+    let listed = names(&["a::t", own, twin]);
+    for fires in [true, false] {
+        assert_eq!(
+            judge(&listed, &results(twin, fires)),
+            Ok(vec![stray(twin, fires)]),
+            "a control of no test is not reported"
+        );
+    }
+    let only_own = [(own.to_owned(), vec![true])].into();
+    assert!(
+        judge(&listed, &only_own).is_err(),
+        "a control of no test that did not run is let by"
+    );
+    let below = "a::twin::t::negative_control";
+    let listed = names(&["a::t", own, below]);
+    assert_eq!(judge(&listed, &results(below, true)), Ok(vec![]));
+    assert_eq!(
+        judge(&listed, &results(below, false)),
+        Ok(vec![Finding::ControlPasses("a::t".to_owned())])
+    );
+}
+
+/// A control whose name is no test's is a finding: skipped, one that never fires would go unseen.
+#[test]
+fn controls_findings_control_of_no_test_is_reported() {
+    check_control_of_no_test(findings);
+    let finding = stray("a::t_twin::negative_control", false);
+    has(
+        &finding.to_string(),
+        "`a::t_twin::negative_control` belongs to no test, and did not fire",
+    );
+    assert_eq!(finding.tests(), 1, "the finding does not fail the command");
+}
+
+validation::negative_control!(
+    controls_findings_control_of_no_test_is_reported,
+    "a judgement that skips the controls of no test",
+    expected = "a control of no test is not reported",
+    check_control_of_no_test(|listed, results| {
+        let mut found = findings(listed, results)?;
+        found.retain(|f| !matches!(f, Finding::NoTest { .. }));
+        Ok(found)
+    })
+);
+
+/// `less` lets by a listed control of no test only while it fires, only in its own package, and reports an entry that
+/// is no control of no test.
+fn check_less_listed(less: fn(Vec<Finding>, &str, &str) -> Vec<Finding>) {
+    let list = "p a::negative_control\nq b::negative_control\n";
+    let (a, b) = ("a::negative_control", "b::negative_control");
+    assert_eq!(less(vec![stray(a, true)], "p", list), vec![]);
+    assert_eq!(
+        less(vec![stray(a, false)], "p", list),
+        vec![stray(a, false)],
+        "a listed control that does not fire is let by"
+    );
+    assert_eq!(
+        less(vec![stray(a, true), stray(b, true)], "p", list),
+        vec![stray(b, true)],
+        "another package's entry lets a control by"
+    );
+    assert_eq!(
+        less(vec![], "p", list),
+        vec![Finding::Unlisted(a.to_owned())],
+        "an entry that is no control of no test is let by"
+    );
+}
+
+#[test]
+fn controls_listed_control_of_no_test_must_fire() {
+    check_less_listed(less_listed);
+}
+
+validation::negative_control!(
+    controls_listed_control_of_no_test_must_fire,
+    "a list that lets its controls by whether they fire or not",
+    expected = "a listed control that does not fire is let by",
+    check_less_listed(|found, package, list| {
+        let mut kept = less_listed(found, package, list);
+        kept.retain(|f| !matches!(f, Finding::NoTest { fired: false, .. }));
+        kept
+    })
+);
 
 fn pairs_of(listed: &[String]) -> Vec<(&str, &str)> {
     pairs(listed).into_iter().collect()

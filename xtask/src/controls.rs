@@ -41,6 +41,15 @@ pub enum Finding {
         /// libtest's note on the panic.
         note: String,
     },
+    /// A control that belongs to no test ([`owners`]).
+    NoTest {
+        /// The control's full name.
+        control: String,
+        /// Whether every run of it panicked with its expected message.
+        fired: bool,
+    },
+    /// An entry of [`OF_NO_TEST`] that is no longer a control of no test.
+    Unlisted(String),
     /// A doctest, which `negative_control!` cannot name, so it has no control (applied per R-204).
     Doctest(String),
     /// A test listed in more targets than its control is: each listing of a test needs a listing of its own control.
@@ -55,7 +64,7 @@ pub enum Finding {
 }
 
 impl Finding {
-    /// How many tests the finding leaves without a control that makes them fail.
+    /// How many tests, or controls of no test, the finding counts for in the command's closing line.
     pub fn tests(&self) -> usize {
         match self {
             Finding::Collision {
@@ -81,6 +90,17 @@ impl fmt::Display for Finding {
                 f,
                 "test `{test}`: its control did not make it fail (philosophy §4.4): it panicked without its \
                  expected message (R-212): {note}"
+            ),
+            Finding::NoTest { control, fired } => write!(
+                f,
+                "control `{control}` belongs to no test{}: name it for the test it breaks, in a module below the \
+                 test's own when that test has another",
+                if *fired { "" } else { ", and did not fire" }
+            ),
+            Finding::Unlisted(control) => write!(
+                f,
+                "`{control}` is in xtask/src/controls_of_no_test.txt, but it is gone or belongs to a test: remove it \
+                 from the list"
             ),
             Finding::Doctest(test) => write!(
                 f,
@@ -393,7 +413,8 @@ pub fn describe(finding: &Finding, outputs: &BTreeMap<String, Vec<String>>) -> S
 /// with a control that `results` shows passing, or listed in more targets than their controls are (each listing of a
 /// test needs a listing of its own control). Every run of every paired control is judged on its own: one leaky control
 /// fails its test, whatever a control of the same path in another target does. A test listed in several targets is
-/// reported once. `Err` when a paired control has fewer results than it was listed.
+/// reported once. A control of no test is a finding too, fired or not: don't skip it, or a control whose name is
+/// mistyped stops firing unseen. `Err` when a paired control has fewer results than it was listed.
 pub fn findings(
     listed: &[String],
     results: &BTreeMap<String, Vec<bool>>,
@@ -442,7 +463,43 @@ pub fn findings(
             found.push(Finding::ControlPasses(test.to_owned()));
         }
     }
+    let unowned: BTreeSet<&String> = listed
+        .iter()
+        .filter(|name| control_of(name).is_some() && !owner.contains_key(name.as_str()))
+        .collect();
+    for control in unowned {
+        let runs = results
+            .get(control)
+            .ok_or_else(|| format!("the control `{control}` of no test did not run"))?;
+        found.push(Finding::NoTest {
+            control: control.clone(),
+            fired: runs.iter().all(|passed| *passed),
+        });
+    }
     Ok(found)
+}
+
+/// The controls of no test that the command lets by while they fire: `<package> <control>` lines. Remove a line by
+/// naming its control for the test it breaks; don't add one.
+const OF_NO_TEST: &str = include_str!("controls_of_no_test.txt");
+
+/// `found` in `package` without the controls of no test that `list` holds and that fired, and with each entry of `list`
+/// for `package` that is no control of no test.
+pub fn less_listed(found: Vec<Finding>, package: &str, list: &str) -> Vec<Finding> {
+    let mut listed: BTreeSet<&str> = list
+        .lines()
+        .filter_map(|line| line.split_once(' '))
+        .filter_map(|(name, control)| (name == package).then_some(control))
+        .collect();
+    let mut kept: Vec<Finding> = found
+        .into_iter()
+        .filter(|finding| match finding {
+            Finding::NoTest { control, fired } => !(listed.remove(control.as_str()) && *fired),
+            _ => true,
+        })
+        .collect();
+    kept.extend(listed.into_iter().map(|c| Finding::Unlisted(c.to_owned())));
+    kept
 }
 
 #[derive(Deserialize)]
@@ -735,9 +792,17 @@ pub fn run_packages(
                 findings(&listed, &as_tripped(&listed)).map_err(|e| format!("{name}: {e}"))?
             }
         };
+        found = less_listed(found, name, OF_NO_TEST);
         found.extend(doctests.into_iter().map(Finding::Doctest));
         if partition.k != 1 {
-            found.retain(|f| matches!(f, Finding::ControlPasses(_) | Finding::WrongPanic { .. }));
+            found.retain(|f| {
+                matches!(
+                    f,
+                    Finding::ControlPasses(_)
+                        | Finding::WrongPanic { .. }
+                        | Finding::NoTest { fired: false, .. }
+                )
+            });
         }
         for finding in &found {
             eprintln!("xtask controls: {name}: {}", describe(finding, &outputs));
@@ -767,7 +832,7 @@ pub fn run_packages(
         return Ok(());
     }
     Err(format!(
-        "{failed} test(s) without a control that makes them fail (REQ-VAL-147)"
+        "{failed} test(s) without a control that makes them fail, or control(s) of no test"
     ))
 }
 

@@ -206,25 +206,30 @@ negative_control!(
     }
 );
 
-negative_control!(
-    blast_radius_per_knob_unread,
-    "a rule that invalidates on a setting no march reads",
-    expected = "the lock: the blast radius",
-    {
-        let held = before();
-        check_rows(
-            &held,
-            &rows(&held),
-            &|b, a| match a.sim.lock == b.sim.lock {
-                true => shipped(b, a),
-                false => Blast {
-                    quads: Quads::Invalidated,
-                    recolours: false,
+#[cfg(feature = "controls")]
+mod unread_setting {
+    use super::*;
+
+    negative_control!(
+        blast_radius_per_knob,
+        "a rule that invalidates on a setting no march reads",
+        expected = "the lock: the blast radius",
+        {
+            let held = before();
+            check_rows(
+                &held,
+                &rows(&held),
+                &|b, a| match a.sim.lock == b.sim.lock {
+                    true => shipped(b, a),
+                    false => Blast {
+                        quads: Quads::Invalidated,
+                        recolours: false,
+                    },
                 },
-            },
-        )
-    }
-);
+            )
+        }
+    );
+}
 
 // ── The copies and the planner's settings ────────────────────────────────────────────────────────────────────────────
 
@@ -419,9 +424,14 @@ negative_control!(
     })
 );
 
-negative_control!(
-    r_coll_sim_key_default,
-    "a default radius of 0, a derived `Default`'s",
-    expected = "the default r_coll",
-    check_r_coll(&Collision { r_coll: 0.0 }, &SimConfig::clone)
-);
+#[cfg(feature = "controls")]
+mod zero_default {
+    use super::*;
+
+    negative_control!(
+        r_coll_sim_key,
+        "a default radius of 0, a derived `Default`'s",
+        expected = "the default r_coll",
+        check_r_coll(&Collision { r_coll: 0.0 }, &SimConfig::clone)
+    );
+}
