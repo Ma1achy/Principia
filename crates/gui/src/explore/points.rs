@@ -408,7 +408,7 @@ pub fn similar_requests(
         rect: span,
         size: [CONTOUR_SAMPLES; 2],
         names: Vec::new(),
-        columns: Vec::new(),
+        columns: Default::default(),
     };
     let mut out = Vec::new();
     for (property, level, contours) in &cache.as_ref().expect("filled above").sets {
