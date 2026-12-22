@@ -514,6 +514,33 @@ impl<C: Curve> WithLinks for Pixel<'_, C> {
     }
 }
 
+/// The chart's own check of one pixel of a curved chart under the selection the key names, placed as [`Pixel`] places
+/// its decode.
+struct Check<'a, C> {
+    curved: &'a Curved<C>,
+    uv: [f64; 2],
+    params: LinkParams<f64>,
+}
+
+impl<C: Curve> WithLinks for Check<'_, C> {
+    type Out = ValidationResult;
+
+    fn with<S: Selection>(self) -> Self::Out {
+        let chart = self.curved.chart.wrap::<S>(self.curved.mapping);
+        let [u, v] = self.uv;
+        match &self.curved.tilt {
+            None => chart.validate_params(u, v, &self.params),
+            Some(tilt) => {
+                let at = tilt.place(u, v);
+                let ([x, y], two) = tilt.targets();
+                let shift = Shift::pair(x, at.offsets[0], y, at.offsets[1], two);
+                let [a, b] = at.point;
+                chart.validate_shifted(a, b, &shift, &self.params)
+            }
+        }
+    }
+}
+
 /// A cell the chart refuses, as the march takes it: tagged with the kernel's label for a target the chart cannot
 /// realise, so the field draws it as no system and counts it with the decode failures, never as an outcome. Its IC is
 /// `at_pivot`, the decode at the pivot, which is finite, so the label is the tag's and not a non-finite decode's.
@@ -531,6 +558,38 @@ impl<C: Curve> Curved<C> {
         self.tilt.is_none()
             && self.mapping == [Mapping::Warped; 2]
             && key.links == Links::defaults()
+    }
+}
+
+impl<C: Curve> Curved<C> {
+    fn validate(&self, uv: [f64; 2], key: &SimConfig) -> Result<ValidationResult, FieldError> {
+        let check = Check {
+            curved: self,
+            uv,
+            params: key.links.link_params(),
+        };
+        select(&key.links, check).map_err(FieldError::Decode)
+    }
+}
+
+impl Held {
+    /// The chart's own domain check ([`Chart::validate`], the function lookup and lock call) at the chart point `uv`,
+    /// under the links, mapping and tilt [`Decode::decode`] reads from `key`. A failure is not always a pixel with no
+    /// system: past the δm strip's ends the decode still draws one.
+    pub fn validate(&self, uv: [f64; 2], key: &SimConfig) -> Result<ValidationResult, FieldError> {
+        let [u, v] = uv;
+        let params = key.links.link_params();
+        match self {
+            Held::Latent(c) => Ok(c.validate_params(u, v, &params)),
+            Held::InvariantLe(c) => c.validate(uv, key),
+            Held::MassSimplex(c) => c.validate(uv, key),
+            Held::ThirdBody(c) => Ok(c.validate_params(u, v, &params)),
+            Held::SuvakovPlane(c) => Ok(c.validate_params(u, v, &params)),
+            Held::BurrauThetaK(c) => c.validate(uv, key),
+            Held::BurrauThetaLz(c) => c.validate(uv, key),
+            Held::BurrauThetaDeltaM(c) => c.validate(uv, key),
+            Held::ShapeSphere(c) => c.validate(uv, key),
+        }
     }
 }
 

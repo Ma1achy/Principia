@@ -49,6 +49,11 @@ pub trait Kept: Send {
 
     /// The bytes the march holds between landings, on the host and on a device.
     fn bytes(&self) -> usize;
+
+    /// Whether the quad lies wholly outside its chart's domain and nothing marches (`crate::quadtree::domain`).
+    fn outside(&self) -> bool {
+        false
+    }
 }
 
 /// Refuses `landing` behind `stands` or past `top`.

@@ -22,6 +22,10 @@
 //! wanted. Each kept march has its own lock, so jobs of other quads march beside it while two jobs of one quad take
 //! their turns.
 //!
+//! **A quad outside the chart's domain never reaches the backend**: a [`Threaded`] worker labels it itself
+//! ([`super::domain`]) and keeps the labels as it keeps a march. A [`Stepped`] job settles each of its texels the same
+//! way at the texel's start, and marches none.
+//!
 //! **Errors are values**: a refusal ([`JobError::Refused`]) or a backend that panics, as a lost device does
 //! ([`JobError::Lost`]), is delivered as that job's `Err`; the worker survives it.
 
@@ -58,6 +62,8 @@ pub enum Fault {
     WholeFallback,
     /// A checkered job goes on with a kept march whose texels stand past their landings.
     IgnoreAhead,
+    /// A quad wholly outside its chart's domain goes to the backend.
+    MarchOutside,
 }
 
 /// The faults in a source: the type is empty without the `controls` feature, so none of it is in the shipped path.
@@ -106,6 +112,13 @@ impl Faults {
     fn ignore_ahead(self) -> bool {
         #[cfg(feature = "controls")]
         return self.fault == Some(Fault::IgnoreAhead);
+        #[cfg(not(feature = "controls"))]
+        false
+    }
+
+    fn march_outside(self) -> bool {
+        #[cfg(feature = "controls")]
+        return self.fault == Some(Fault::MarchOutside);
         #[cfg(not(feature = "controls"))]
         false
     }
@@ -189,6 +202,7 @@ mod threaded {
 
     use super::super::cache::QuadKey;
     use super::super::device::Device;
+    use super::super::domain;
     use super::super::planner::{Delivery, JobId, MarchCount, QuadSource, Request};
     use super::{job_of, take, Faults};
     use crate::checkerboard::Checker;
@@ -483,7 +497,15 @@ mod threaded {
             |k: &dyn Kept| super::begins_again(k, landing, checker, !faults.ignore_ahead());
         if kept.as_deref().is_none_or(behind) {
             *kept = None;
-            let made = guarded(faults, || backend.kept(&job.sim, job.size, job.copy));
+            let made = guarded(faults, || {
+                let outside = (!faults.march_outside() && backend.skips_outside(&job.sim))
+                    .then(|| domain::outside(&job.sim, job.size, job.copy))
+                    .flatten();
+                match outside {
+                    Some(o) => Some(Ok(Box::new(o) as Box<dyn Kept>)),
+                    None => backend.kept(&job.sim, job.size, job.copy),
+                }
+            });
             *kept = match made {
                 Ok(Some(Ok(k))) => Some(k),
                 // A backend that panicked making its march: this slot dropped, the job lost, the worker kept.
@@ -515,6 +537,7 @@ mod threaded {
                 .unwrap_or(0);
             (stored, k.bytes(), k.marched(), step)
         });
+        let outside = k.outside();
         let mut st = shared.lock();
         match result {
             Ok((Ok(stored), bytes, marched, step)) => {
@@ -524,13 +547,16 @@ mod threaded {
                 // Counted only when it lands: a cancelled march reached no landing worth showing.
                 if stored.is_some() {
                     match &from {
+                        _ if outside => st.count.skipped += 1,
                         Some(_) => {
                             st.count.continued += 1;
                             st.count.max_step = st.count.max_step.max(step);
                         }
                         None => st.count.from_zero += 1,
                     }
-                    st.count.landings += u64::from(to - from.unwrap_or(0).min(to));
+                    if !outside {
+                        st.count.landings += u64::from(to - from.unwrap_or(0).min(to));
+                    }
                     st.count.texels += (job.size[0] * job.size[1]) as u64;
                     st.count.texels_marched += marched as u64;
                 }

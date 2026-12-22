@@ -69,11 +69,13 @@
 # can pile up; a job a runner hasn't taken after 24 to 48 hours is cancelled by GitHub. A cancelled run is no failure,
 # and `win-retry` re-runs none.
 #
-# Time limits (R-988): every job here on the runner, and every step that builds or runs tests (each step started
-# through `win_measure.ps1 run`), carries `timeout-minutes` of 1.5 times its measured time, rounded up to a whole
-# minute: the slowest of its last five completed runs on the PC, in `.github/win-times.md` with their run ids, written
-# before the limits were set (R-649). A job or step with no completed run on record keeps its present limit. A step or
-# job at its limit is a hang: it ends there, `win-retry` logs it, and nothing re-runs it.
+# Time limits: every job here on the runner, and every step that builds or runs tests (each step started through
+# `win_measure.ps1 run`), carries `timeout-minutes` of 1.5 times its measured time, rounded up to a whole minute: the
+# slowest of its last five completed runs on the PC, in `.github/win-times.md` with their run ids. Where that comes to
+# one or two minutes the limit is 5: the measured runs found their crates compiled, and a run that compiles them first
+# spends most of a minute there, and the DX12 suites run slower than the Vulkan times listed. A job or step with no
+# completed run on record keeps its present limit, 5 for a step that had one or two. A step or job at its limit is a
+# hang: it ends there, `win-retry` logs it, and nothing re-runs it.
 #
 # The checkout is kept between runs, since a full clone took 11.2 of 18.3 minutes on this PC's hard drive (the owner, 5 Nov
 # 2026): `fetch-depth: 1` and `clean: true`, explicit. No job here needs history: they run the suites hosted jobs run at
@@ -399,13 +401,13 @@ jobs:
           exit $LASTEXITCODE
       - name: cargo test -p validation -p xtask -p engine --doc
         if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}
-        timeout-minutes: 1
+        timeout-minutes: 5
         run: |
           powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .github\scripts\win_measure.ps1 run gpu-kernel-doc cargo test -p validation -p xtask -p engine --doc
           exit $LASTEXITCODE
       - name: cargo nextest run -p validation --features controls gpu_harness
         if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}
-        timeout-minutes: 1
+        timeout-minutes: 5
         run: |
           powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .github\scripts\win_measure.ps1 run gpu_harness cargo nextest run -p validation --features controls gpu_harness --no-capture --no-fail-fast --retries 0
           exit $LASTEXITCODE
@@ -414,7 +416,7 @@ jobs:
         if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}
         env:
           NEXTEST_PROFILE: win-asserted
-        timeout-minutes: 1
+        timeout-minutes: 5
         run: |
           powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .github\scripts\win_measure.ps1 run compute_fast_math cargo nextest run -p validation --features controls compute_fast_math --no-capture --no-fail-fast --retries 0
           exit $LASTEXITCODE
@@ -425,7 +427,7 @@ jobs:
         env:
           NEXTEST_PROFILE: win-reported
           WIN_MEASURE_REPORT: "reported per R-694/R-695, hardware-suspect card (owner, 16 Nov)"
-        timeout-minutes: 1
+        timeout-minutes: 5
         run: |
           powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .github\scripts\win_measure.ps1 run reported-compute_fast_math cargo nextest run -p validation --features controls compute_fast_math --no-capture --no-fail-fast --retries 0
           exit $LASTEXITCODE
@@ -443,7 +445,7 @@ jobs:
           exit $LASTEXITCODE
       - name: cargo nextest run -p engine --features controls invariant_
         if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}
-        timeout-minutes: 2
+        timeout-minutes: 5
         run: |
           powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .github\scripts\win_measure.ps1 run invariant cargo nextest run -p engine --features controls invariant_ --no-capture --no-fail-fast --retries 0
           exit $LASTEXITCODE
@@ -473,7 +475,7 @@ jobs:
           exit $LASTEXITCODE
       - name: cargo nextest run -p validation --features controls codegen_selftest
         if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}
-        timeout-minutes: 2
+        timeout-minutes: 5
         run: |
           powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .github\scripts\win_measure.ps1 run codegen_selftest cargo nextest run -p validation --features controls codegen_selftest --no-capture --no-fail-fast --retries 0
           exit $LASTEXITCODE
@@ -482,73 +484,73 @@ jobs:
       # `fixtures/golden/`.
       - name: cargo xtask golden debug-views
         if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}
-        timeout-minutes: 2
+        timeout-minutes: 5
         run: |
           powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .github\scripts\win_measure.ps1 run golden-debug-views cargo xtask golden debug-views
           exit $LASTEXITCODE
       - name: cargo xtask golden decode-preset
         if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}
-        timeout-minutes: 2
+        timeout-minutes: 5
         run: |
           powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .github\scripts\win_measure.ps1 run golden-decode-preset cargo xtask golden decode-preset
           exit $LASTEXITCODE
       - name: cargo xtask golden m1-coords
         if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}
-        timeout-minutes: 2
+        timeout-minutes: 5
         run: |
           powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .github\scripts\win_measure.ps1 run golden-m1-coords cargo xtask golden m1-coords
           exit $LASTEXITCODE
       - name: cargo xtask golden m1-numeric
         if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}
-        timeout-minutes: 2
+        timeout-minutes: 5
         run: |
           powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .github\scripts\win_measure.ps1 run golden-m1-numeric cargo xtask golden m1-numeric
           exit $LASTEXITCODE
       - name: cargo xtask golden m1-outcome
         if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}
-        timeout-minutes: 2
+        timeout-minutes: 5
         run: |
           powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .github\scripts\win_measure.ps1 run golden-m1-outcome cargo xtask golden m1-outcome
           exit $LASTEXITCODE
       - name: cargo xtask golden m1-structural
         if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}
-        timeout-minutes: 2
+        timeout-minutes: 5
         run: |
           powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .github\scripts\win_measure.ps1 run golden-m1-structural cargo xtask golden m1-structural
           exit $LASTEXITCODE
       - name: cargo xtask golden m1-subfields
         if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}
-        timeout-minutes: 2
+        timeout-minutes: 5
         run: |
           powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .github\scripts\win_measure.ps1 run golden-m1-subfields cargo xtask golden m1-subfields
           exit $LASTEXITCODE
       - name: cargo xtask golden m1-synthetic
         if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}
-        timeout-minutes: 2
+        timeout-minutes: 5
         run: |
           powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .github\scripts\win_measure.ps1 run golden-m1-synthetic cargo xtask golden m1-synthetic
           exit $LASTEXITCODE
       - name: cargo xtask golden roundtrip-preset
         if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}
-        timeout-minutes: 2
+        timeout-minutes: 5
         run: |
           powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .github\scripts\win_measure.ps1 run golden-roundtrip-preset cargo xtask golden roundtrip-preset
           exit $LASTEXITCODE
       - name: cargo xtask golden selftest
         if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}
-        timeout-minutes: 2
+        timeout-minutes: 5
         run: |
           powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .github\scripts\win_measure.ps1 run golden-selftest cargo xtask golden selftest
           exit $LASTEXITCODE
       - name: cargo xtask golden shape-sphere
         if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}
-        timeout-minutes: 2
+        timeout-minutes: 5
         run: |
           powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .github\scripts\win_measure.ps1 run golden-shape-sphere cargo xtask golden shape-sphere
           exit $LASTEXITCODE
       - name: cargo xtask golden shape-sphere-projection
         if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}
-        timeout-minutes: 2
+        timeout-minutes: 5
         run: |
           powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .github\scripts\win_measure.ps1 run golden-shape-sphere-projection cargo xtask golden shape-sphere-projection
           exit $LASTEXITCODE
@@ -558,7 +560,7 @@ jobs:
         if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}
         env:
           WIN_MEASURE_REPORT: "reported per R-694/R-695, hardware-suspect card (owner, 16 Nov)"
-        timeout-minutes: 2
+        timeout-minutes: 5
         run: |
           powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .github\scripts\win_measure.ps1 run reported-golden-quantise cargo xtask golden quantise
           exit $LASTEXITCODE
@@ -710,7 +712,7 @@ jobs:
           exit $LASTEXITCODE
       - name: cargo nextest run -p validation --features controls,dx12 gpu_harness
         if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}
-        timeout-minutes: 1
+        timeout-minutes: 5
         run: |
           powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .github\scripts\win_measure.ps1 run gpu_harness cargo nextest run -p validation --features controls,dx12 gpu_harness --no-capture --no-fail-fast --retries 0
           exit $LASTEXITCODE
@@ -719,7 +721,7 @@ jobs:
         if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}
         env:
           NEXTEST_PROFILE: win-asserted
-        timeout-minutes: 1
+        timeout-minutes: 5
         run: |
           powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .github\scripts\win_measure.ps1 run compute_fast_math cargo nextest run -p validation --features controls,dx12 compute_fast_math --no-capture --no-fail-fast --retries 0
           exit $LASTEXITCODE
@@ -729,7 +731,7 @@ jobs:
         env:
           NEXTEST_PROFILE: win-reported
           WIN_MEASURE_REPORT: "reported per R-694/R-695, hardware-suspect card (owner, 16 Nov)"
-        timeout-minutes: 1
+        timeout-minutes: 5
         run: |
           powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .github\scripts\win_measure.ps1 run reported-compute_fast_math cargo nextest run -p validation --features controls,dx12 compute_fast_math --no-capture --no-fail-fast --retries 0
           exit $LASTEXITCODE
@@ -747,7 +749,7 @@ jobs:
           exit $LASTEXITCODE
       - name: cargo nextest run -p engine --features controls,dx12 invariant_
         if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}
-        timeout-minutes: 2
+        timeout-minutes: 5
         run: |
           powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .github\scripts\win_measure.ps1 run invariant cargo nextest run -p engine --features controls,dx12,validation/dx12 invariant_ --no-capture --no-fail-fast --retries 0
           exit $LASTEXITCODE
@@ -771,7 +773,7 @@ jobs:
           exit $LASTEXITCODE
       - name: cargo nextest run -p validation --features controls,dx12 codegen_selftest
         if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}
-        timeout-minutes: 2
+        timeout-minutes: 5
         run: |
           powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .github\scripts\win_measure.ps1 run codegen_selftest cargo nextest run -p validation --features controls,dx12 codegen_selftest --no-capture --no-fail-fast --retries 0
           exit $LASTEXITCODE

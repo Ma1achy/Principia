@@ -717,6 +717,11 @@ pub fn area_perimeter_window() -> [[f64; 2]; 2] {
 }
 
 impl FieldBackend for Backend {
+    /// Never: the chart is the backend's, not the key's.
+    fn skips_outside(&self, _: &SimConfig) -> bool {
+        false
+    }
+
     fn field(&self, sim: &SimConfig, size: [usize; 2]) -> Result<Field, FieldError> {
         Ok(field(sim, &self.0, size)?.field)
     }
