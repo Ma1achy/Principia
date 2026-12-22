@@ -5,6 +5,10 @@
 //!   levels below it: every copy of every quad is named once, the root's first, then the level below nearest the view's
 //!   centre first, a quad's copies together, and the quads out of view last whatever their level. Control: the pass's
 //!   asks alone.
+//! - **`keep_the_live_tree_has_a_use_for_a_quad_until_its_region_stops`.** The root held and split by the camera, its four
+//!   children asked for and none held: the live tree has a use for all five marches. The playhead moves, the root not
+//!   held there: still all five. The view zooms out until the held root is at the screen's floor: the root alone. Control:
+//!   a live tree begun afresh at each pass, which has a use for the root alone after the move.
 //! - **`keep_drops_the_least_useful_marches_past_the_budget`.** Four quads marched to landing 2 under a budget of two and a
 //!   half marches: the two most useful are kept, two dropped for the budget, the bytes within it. At landing 3 the two
 //!   kept go on one landing, the two dropped march from 0, all four records are the march from 0's bit for bit, and the
@@ -12,6 +16,8 @@
 
 use std::sync::Arc;
 
+use super::adaptive::live::Live;
+use super::adaptive::{self, Floor, Held, Policy};
 use super::cache::{QuadKey, Source};
 use super::keep;
 use super::march::Threaded;
@@ -103,6 +109,58 @@ validation::negative_control!(
     "the pass's asks alone",
     expected = "the marches named are not the tree's in order",
     check_order(&[])
+);
+
+fn check_live(afresh: bool) {
+    let root = at(0, 0, 0);
+    let mut five = vec![root];
+    five.extend(root.children().expect("the root's children"));
+    five.sort_by_key(|a| (a.level, a.j, a.i));
+    let policy = Policy {
+        grain: N,
+        max_rel_depth: 30,
+        floor: Floor::Trigger,
+        budget_level: None,
+        alpha_lo: Policy::alpha_lo(),
+        third_scale: true,
+        integration_floor: true,
+        balance: false,
+    };
+    let mut live = Live::new();
+    let mut pass = |root_held: bool, root_px: f64| {
+        if afresh {
+            live = Live::new();
+        }
+        let held = |a: QuadAddress| {
+            if a == root && root_held {
+                Held::Unresolvable
+            } else {
+                Held::Not
+            }
+        };
+        let camera = adaptive::Camera {
+            view: [0.0, 0.0, 1.0, 1.0],
+            root_px,
+        };
+        live.pass(&[root], N, &held, &camera, &policy);
+        live.marches()
+    };
+    let (split, floor) = (4.0 * N as f64, 0.5 * N as f64);
+    assert_eq!(pass(true, split), five, "the root split");
+    assert_eq!(pass(false, split), five, "after the playhead moved");
+    assert_eq!(pass(true, floor), [root], "the root stopped");
+}
+
+#[test]
+fn keep_the_live_tree_has_a_use_for_a_quad_until_its_region_stops() {
+    check_live(false);
+}
+
+validation::negative_control!(
+    keep_the_live_tree_has_a_use_for_a_quad_until_its_region_stops,
+    "a live tree begun afresh at each pass",
+    expected = "after the playhead moved",
+    check_live(true)
 );
 
 /// The four quads of level 1, the most useful last.
