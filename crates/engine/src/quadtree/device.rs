@@ -13,7 +13,6 @@
 use std::fmt;
 use std::sync::Arc;
 
-use crate::contract::fast_math::FastMath;
 use crate::contract::profile::Api;
 
 /// What computed a quad ([the module](self)). Cheap to clone: a GPU's identity is shared.
@@ -49,23 +48,15 @@ pub enum Driver {
     Unknown,
 }
 
-/// The 64-bit FNV-1a of a module's WGSL and the fast-math setting it is compiled under: the same text compiles to other
-/// code under the other setting, so the setting is part of the module.
+/// The 64-bit FNV-1a of a module's WGSL. The math mode it is compiled with is the sim key's
+/// ([`crate::contract::sim_config::SimConfig::fast_math`]): one device runs both.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ModuleHash(pub u64);
 
 impl ModuleHash {
-    /// The hash of the module `wgsl` compiled under `setting`.
-    pub fn of(wgsl: &str, setting: FastMath) -> Self {
-        let mut bytes = Vec::with_capacity(wgsl.len() + 2);
-        bytes.extend_from_slice(wgsl.as_bytes());
-        // A separator no WGSL text holds, then the setting: don't append the setting's name, which a text could end with.
-        bytes.push(0);
-        bytes.push(match setting {
-            FastMath::Off => 0,
-            FastMath::On => 1,
-        });
-        Self(ledger::version::fnv1a64(&bytes))
+    /// The hash of the module `wgsl`.
+    pub fn of(wgsl: &str) -> Self {
+        Self(ledger::version::fnv1a64(wgsl.as_bytes()))
     }
 }
 

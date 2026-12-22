@@ -384,14 +384,17 @@ impl<P> VariantTable<P> {
 }
 
 /// Where a variant's WGSL comes from: read when the variant is first made, never before.
-pub struct ModuleLoader(Box<dyn Fn(SurveyVariant) -> Result<String, ComputeError> + Send + Sync>);
+#[derive(Clone)]
+pub struct ModuleLoader(
+    std::sync::Arc<dyn Fn(SurveyVariant) -> Result<String, ComputeError> + Send + Sync>,
+);
 
 impl ModuleLoader {
     /// A loader that calls `load`.
     pub fn new(
         load: impl Fn(SurveyVariant) -> Result<String, ComputeError> + Send + Sync + 'static,
     ) -> Self {
-        Self(Box::new(load))
+        Self(std::sync::Arc::new(load))
     }
 
     /// A loader that reads each variant's file ([`SurveyVariant::wgsl_path`]) under `dir`, `target/spirv` as

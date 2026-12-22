@@ -146,8 +146,6 @@ pub fn entry(id: &str) -> Option<EntryIdentity> {
 pub struct Settings<'a> {
     /// The wrapper's loop parameters.
     pub uniforms: &'a SimUniforms,
-    /// The compute fast-math setting.
-    pub fast_math: EngineFastMath,
     /// The ensemble's `E` and `N`.
     pub ensemble: (u32, u32),
     /// The brightness field's polarity and ramp window, where the colouring has a brightness field.
@@ -206,7 +204,7 @@ pub fn payload_for(
                 stepper: stepper_id(sim.integrator.pair().stepper).to_owned(),
                 regularisation: regularisation_id(sim.integrator.pair().regularisation).to_owned(),
             },
-            fast_math: match settings.fast_math {
+            fast_math: match sim.fast_math {
                 EngineFastMath::Off => FastMath::Off,
                 EngineFastMath::On => FastMath::On,
             },

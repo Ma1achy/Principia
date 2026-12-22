@@ -147,6 +147,7 @@ fn affine(plane: &Plane) -> PathView {
         links: Links::defaults(),
         integrator: Integrator::default(),
         kernel_variant: KernelVariant::Physics,
+        fast_math: Default::default(),
         horizon: Horizon::at(1.0),
         collision: Collision::default(),
         escape: Default::default(),

@@ -22,7 +22,6 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::Path;
 
-use engine::contract::fast_math::FastMath;
 use engine::contract::render_state::{Hover, Overlays, Palette, Playhead, RenderState};
 use engine::contract::sim_config::{
     Chart, Collision, Escape, EscapeRule, Horizon, Integrator, KernelVariant, Links, Lock, Plane,
@@ -100,6 +99,7 @@ pub fn payload(shader: Option<&str>) -> Result<Payload, String> {
         links,
         integrator: Integrator::default(),
         kernel_variant: KernelVariant::Physics,
+        fast_math: Default::default(),
         horizon: Horizon::at(50.0),
         collision: Collision::default(),
         escape: Escape {
@@ -130,7 +130,6 @@ pub fn payload(shader: Option<&str>) -> Result<Payload, String> {
         &render,
         &Settings {
             uniforms: &uniforms,
-            fast_math: FastMath::Off,
             ensemble: (3, 9),
             brightness: Some(Brightness {
                 field: "ftle".to_owned(),

@@ -219,7 +219,6 @@ pub mod real {
             &context.queue,
             &engine::quadtree::gpu::module_dir(),
             system_build().as_deref(),
-            engine::contract::fast_math::FastMath::default(),
         )
     }
 
@@ -230,7 +229,6 @@ pub mod real {
             &context.device,
             &context.queue,
             &engine::quadtree::gpu::module_dir(),
-            engine::contract::fast_math::FastMath::default(),
         ) {
             Ok(device) => Arc::new(device),
             Err(_) => Arc::new(engine::inspector::gpu_trace::OnHost),

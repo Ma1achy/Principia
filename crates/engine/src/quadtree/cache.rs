@@ -2,13 +2,12 @@
 //! drawn at once and an earlier key (an undone edit, a resolution switched back, a scrub back) shows its quad without a
 //! pass.
 //!
-//! **The key** is the anchor's sim key with its window and quality group reset ([`SimConfig::keyed`]), the quad's address,
-//! the texel resolution and the landing its records stand at. The quality group is no march's input: `tau` is read by
-//! the footprint resolve after the march, and the spread-copy add-on is the copy count. The window is
+//! **The key** is the anchor's sim key ([`SimKey`]), the quad's address, the texel resolution, the copy, the source and
+//! the landing its records stand at. A lookup needs the quad's identity, its signature
+//! ([`crate::contract::keys`]) and its landing equal. The window is
 //! the address's own rectangle ([`Quad::sim`] sets it) and an anchor carries whichever one its view had, so it is
 //! reset: two anchors that differ only there compute the same quad and share its entry. The free-fall plane's window
-//! is its `(ξ, η)` rectangle ([`super::holds_window`]), what the quad is a cell of, so there it stays in the key. Every
-//! other field of the sim key, the render-side ones included, is in the key: a key that differs in any one misses. The
+//! is its `(ξ, η)` rectangle ([`super::holds_window`]), what the quad is a cell of, so there it stays in the key. The
 //! source says what computed the quad, and a real quad's names its [`Device`]: the backend, adapter, driver and module,
 //! so a quad is served only to the device that wrote it.
 //!
@@ -34,7 +33,8 @@ use ledger::constants::QUAD_CACHE_BYTES;
 use super::device::Device;
 use super::repeat::{Image, Repeats};
 use super::{Quad, QuadAddress};
-use crate::contract::sim_config::{SimConfig, Window};
+use crate::contract::keys::SimKey;
+use crate::contract::sim_config::SimConfig;
 use crate::field::{Outcome, Record};
 use crate::field_service::Body;
 
@@ -44,8 +44,8 @@ pub const BUDGET: usize = QUAD_CACHE_BYTES.number() as usize;
 /// What a cached quad is: the sim key it was computed under, its quad and its resolution.
 #[derive(Clone, Debug, PartialEq)]
 pub struct QuadKey {
-    /// The anchor's sim key, its window reset to the root's: the rectangle is the address's.
-    pub sim: SimConfig,
+    /// The anchor's sim key.
+    pub sim: SimKey,
     /// Which quad of the anchor's plane: the canonical one.
     pub address: QuadAddress,
     /// The texels across and up.
@@ -97,17 +97,13 @@ impl QuadKey {
     /// copy `k` at the mirror of the canonical's Halton point, so past copy 0 it is its own quad: don't share it, or the
     /// image's copies are another set of points than every other footprint's.
     pub fn of_copy(anchor: &SimConfig, quad: &Quad, source: Source, copy: u32) -> Self {
-        let mut sim = anchor.keyed();
-        if !super::holds_window(&anchor.chart.id) {
-            sim.chart.window = Window::SQUARE;
-        }
         let address = keyed_address(
             Repeats::of_sim(anchor).image(quad.address),
             quad.address,
             copy,
         );
         Self {
-            sim,
+            sim: SimKey::of(anchor),
             address,
             n: quad.n,
             source,
@@ -136,14 +132,10 @@ impl QuadKey {
         }
     }
 
-    /// Whether `other` names the same cache entry: every field but [`QuadKey::checkered`].
+    /// Whether `other` names the same cache entry: the same quad of the same picture, made the same way, at the same
+    /// landing. [`QuadKey::checkered`] is not compared.
     pub fn same_entry(&self, other: &QuadKey) -> bool {
-        self.landing == other.landing
-            && self.address == other.address
-            && self.copy == other.copy
-            && self.n == other.n
-            && self.source == other.source
-            && self.sim == other.sim
+        self.landing == other.landing && self.parts() == other.parts()
     }
 }
 

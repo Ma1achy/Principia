@@ -11,11 +11,12 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use engine::contract::canvas::Canvas;
 use engine::contract::interface::EngineInterface;
+use engine::contract::keys::in_plane;
 use engine::contract::log::{Severity, Source};
 use engine::contract::profile::Trace;
 use engine::contract::render_state::RenderState;
 use engine::contract::sample::Sample;
-use engine::contract::sim_config::{Latent, Lock, Plane, SimConfig};
+use engine::contract::sim_config::{Latent, Plane, SimConfig};
 use engine::contract::snapshot::Snapshot;
 use engine::contract::store::StateStore;
 use engine::field::Field;
@@ -1366,26 +1367,15 @@ impl RealSide {
 
     /// The sim key the quads are computed under for the view `sim`: the anchor kept while `sim` is a pan and a zoom of
     /// it, else `sim` itself, anchoring new quads. Don't key the quads on the view: a pan would recompute samples that
-    /// did not change. The anchor holds no lock: the field reads nothing of it (`engine::lock::kernel_chart`), so don't
-    /// key the quads on it, or a lock and an unlock would recompute the whole picture they leave where it is.
+    /// did not change. Nor on the lock or the slice frame, which the field reads nothing of (`engine::lock::kernel_chart`):
+    /// a lock and an unlock, or a slice normal picked, would recompute the whole picture they leave where it is.
     fn anchored(&mut self, sim: &SimConfig, reanchor: bool) -> SimConfig {
-        let sim = &SimConfig {
-            lock: Lock {
-                locked: false,
-                z_locked: [0.0; 8],
-            },
-            ..sim.clone()
-        };
-        // Kept across an edit of a field the march never reads (the quality group: `tau`, which the resolves read, and
-        // the Potato and Low add-ons), which the anchor then takes.
-        let kept = self.anchor.as_mut().filter(|a| {
-            !reanchor
-                && SimConfig {
-                    plane: a.plane.clone(),
-                    ..sim.keyed()
-                } == a.keyed()
-                && ViewMap::between(&a.plane, &sim.plane).is_some()
-        });
+        // Kept across an edit of a field the march never reads (`SimConfig::keyed`); the anchor takes the quality group,
+        // whose `tau` the resolves read.
+        let kept = self
+            .anchor
+            .as_mut()
+            .filter(|a| !reanchor && in_plane(a, sim));
         match kept {
             Some(anchor) => {
                 anchor.quality = sim.quality.clone();

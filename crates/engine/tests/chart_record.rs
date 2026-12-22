@@ -156,7 +156,6 @@ fn states(view: &View) -> Vec<String> {
 fn settings(uniforms: &SimUniforms) -> Settings<'_> {
     Settings {
         uniforms,
-        fast_math: engine::contract::fast_math::FastMath::Off,
         ensemble: (0, 1),
         brightness: None,
         quality: Default::default(),
@@ -476,7 +475,7 @@ fn old_records_are_refused_by_name() {
     check_refused_by_name(
         restore_chart(&old_text).map(|_| ()),
         "principia-view-state-v1",
-        "principia-view-state-v5",
+        "principia-view-state-v6",
     );
     // A record as the build before the split threshold wrote it: format v2, its quality group empty.
     let mut v2: serde_json::Value = serde_json::from_str(&current).unwrap();
@@ -485,7 +484,7 @@ fn old_records_are_refused_by_name() {
     check_refused_by_name(
         restore_chart(&serde_json::to_string(&v2).unwrap()).map(|_| ()),
         "principia-view-state-v2",
-        "principia-view-state-v5",
+        "principia-view-state-v6",
     );
     let uniforms = SimUniforms::default();
     let payload = payload_for(
@@ -543,7 +542,7 @@ fn strip_held_k(chart: &mut serde_json::Value) {
 }
 
 // Pass criterion, written before the run: a Burrau θ × L_z ViewState record from before `held_k`
-// (`principia-view-state-v3`) is refused naming that format and `principia-view-state-v5`, and so is such an image
+// (`principia-view-state-v3`) is refused naming that format and `principia-view-state-v6`, and so is such an image
 // record (`principia-image-record-v2`, naming `principia-image-record-v4`), not with a missing field's message.
 #[test]
 fn pre_held_k_records_are_refused_by_name() {
@@ -551,7 +550,7 @@ fn pre_held_k_records_are_refused_by_name() {
     check_refused_by_name(
         restore_chart(&view.to_string()).map(|_| ()),
         "principia-view-state-v3",
-        "principia-view-state-v5",
+        "principia-view-state-v6",
     );
     check_refused_by_name(
         Payload::from_bytes(&serde_json::to_vec(&image).unwrap())
@@ -573,7 +572,7 @@ negative_control!(
                 .map(|_| ())
                 .map_err(|e| e.to_string()),
             "principia-view-state-v3",
-            "principia-view-state-v5",
+            "principia-view-state-v6",
         )
     }
 );
@@ -603,7 +602,7 @@ fn pre_addon_records() -> (serde_json::Value, serde_json::Value) {
 }
 
 // Pass criterion, written before the run: a ViewState record from before the add-ons (`principia-view-state-v4`, its
-// quality group `tau` alone) is refused naming that format and `principia-view-state-v5`, and so is such an image record
+// quality group `tau` alone) is refused naming that format and `principia-view-state-v6`, and so is such an image record
 // (`principia-image-record-v3`, naming `principia-image-record-v4`), not with a missing field's message.
 #[test]
 fn pre_addon_records_are_refused_by_name() {
@@ -611,7 +610,7 @@ fn pre_addon_records_are_refused_by_name() {
     check_refused_by_name(
         restore_chart(&view.to_string()).map(|_| ()),
         "principia-view-state-v4",
-        "principia-view-state-v5",
+        "principia-view-state-v6",
     );
     check_refused_by_name(
         Payload::from_bytes(&serde_json::to_vec(&image).unwrap())
@@ -633,7 +632,45 @@ negative_control!(
                 .map(|_| ())
                 .map_err(|e| e.to_string()),
             "principia-view-state-v4",
+            "principia-view-state-v6",
+        )
+    }
+);
+
+/// A ViewState record written before the sim key held the compute math mode: it names its old format and lacks the field.
+fn pre_math_mode_record() -> serde_json::Value {
+    let mut view: serde_json::Value = serde_json::from_str(
+        &export_chart(&sim(plane()), &ChartRecord::default()).expect("a record"),
+    )
+    .unwrap();
+    view["schema"] = "principia-view-state-v5".into();
+    let removed = view["sim"].as_object_mut().unwrap().remove("fast_math");
+    assert!(removed.is_some(), "no math mode to strip");
+    view
+}
+
+// Pass criterion, written before the run: a ViewState record from before the math mode (`principia-view-state-v5`) is
+// refused naming that format and `principia-view-state-v6`, not with a missing field's message.
+#[test]
+fn pre_math_mode_records_are_refused_by_name() {
+    check_refused_by_name(
+        restore_chart(&pre_math_mode_record().to_string()).map(|_| ()),
+        "principia-view-state-v5",
+        "principia-view-state-v6",
+    );
+}
+
+negative_control!(
+    pre_math_mode_records_are_refused_by_name,
+    "a reader that checks no format reads the old sim key and fails on the missing field",
+    expected = "the older record is not refused by name",
+    {
+        check_refused_by_name(
+            serde_json::from_value::<SimConfig>(pre_math_mode_record()["sim"].clone())
+                .map(|_| ())
+                .map_err(|e| e.to_string()),
             "principia-view-state-v5",
+            "principia-view-state-v6",
         )
     }
 );
@@ -652,7 +689,7 @@ negative_control!(
                 .map(|_| ())
                 .map_err(|e| e.to_string()),
             "principia-view-state-v1",
-            "principia-view-state-v5",
+            "principia-view-state-v6",
         )
     }
 );
@@ -750,6 +787,7 @@ mod view_state_roundtrip {
             links,
             integrator: Integrator::default(),
             kernel_variant: KernelVariant::Physics,
+            fast_math: Default::default(),
             horizon: Horizon::at(75.0),
             collision: Collision::default(),
             escape: Default::default(),
@@ -1247,8 +1285,8 @@ mod view_state_roundtrip {
     }
 
     /// Each struct-field declaration in `text` (`name: Type,` on its own line, inside a `struct … {}`) whose name says it
-    /// holds a link (`link`, `links`, `…_link`, `link_id…`) or is a registry tunable's name, and whose type is not `Links`,
-    /// as `(line, text)`.
+    /// holds a link (`link`, `links`, `…_link`, `link_id…`) or is a registry tunable's name, and whose type is not `Links`
+    /// or a borrow of it, as `(line, text)`.
     fn link_fields(text: &str, tunables: &[&str]) -> Vec<(usize, String)> {
         let mut out = Vec::new();
         let mut depth_in_struct: Option<usize> = None;
@@ -1274,8 +1312,11 @@ mod view_state_roundtrip {
                         || name.starts_with("link_")
                         || name.ends_with("_links");
                     let named_param = tunables.contains(&name);
-                    let ok_type =
-                        ty == "Links" || ty.starts_with("PhantomData") || ty == "LinkedViews";
+                    // A borrow of the one `Links` holds nothing of its own.
+                    let ok_type = ty == "Links"
+                        || ty == "&'a Links"
+                        || ty.starts_with("PhantomData")
+                        || ty == "LinkedViews";
                     if (named_link || named_param) && !ok_type && !name.contains(' ') {
                         out.push((n + 1, raw.to_owned()));
                     }

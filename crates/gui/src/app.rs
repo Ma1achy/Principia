@@ -2541,6 +2541,10 @@ impl<S: EngineSide> App<S> {
         if sim.kernel_variant != self.snapshot.sim.kernel_variant {
             return Err(format!("kernel variant {:?}", sim.kernel_variant));
         }
+        // Nor the compute math mode.
+        if sim.fast_math != self.snapshot.sim.fast_math {
+            return Err(format!("compute math mode {:?}", sim.fast_math));
+        }
         let at = |edit| SetField {
             edit,
             no_history: false,
