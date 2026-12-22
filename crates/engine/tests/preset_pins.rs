@@ -234,19 +234,28 @@ fn picture_line(
     format!("{name} {label} hash={hash:016x} {}", px.join(","))
 }
 
-fn pictures() -> String {
+/// The parts the presets are drawn in, a test each: each preset is pipelines to compile, and in one test they take most
+/// of what a balanced CI shard does.
+const PARTS: usize = 4;
+
+/// The presets part `part` draws: one in [`PARTS`] of `all`.
+fn part_of<T>(all: Vec<T>, part: usize) -> Vec<T> {
+    all.into_iter().skip(part).step_by(PARTS).collect()
+}
+
+/// The lines of `graphs`, one per payload.
+fn picture_lines(graphs: &[(String, StainGraph)]) -> Vec<String> {
     let gpu = GpuHarness::new().expect("a GPU device");
     let payloads = payloads();
-    let mut s = String::from(
-        "# One line per preset and payload: the hash of the image's bits, then the kept pixels' RGBA bits.\n",
-    );
-    for (name, g) in graphs() {
-        for (label, payload) in &payloads {
-            s += &picture_line(&gpu, &name, &g, label, payload);
-            s.push('\n');
-        }
-    }
-    s
+    graphs
+        .iter()
+        .flat_map(|(name, g)| {
+            payloads
+                .iter()
+                .map(|(label, payload)| picture_line(&gpu, name, g, label, payload))
+                .collect::<Vec<_>>()
+        })
+        .collect()
 }
 
 const PICTURES_FILE: &str = concat!(
@@ -290,35 +299,43 @@ fn holds(line: &str, pinned: &str) -> (bool, f64) {
     }
 }
 
-#[test]
-fn preset_pictures_hold() {
-    let now = pictures();
+/// The presets of part `part` draw what the pins hold. Set `BLESS_PRESET_PINS=1` and part 0 writes every part's.
+fn check_pictures_hold(part: usize) {
+    let all = graphs();
     if std::env::var_os("BLESS_PRESET_PINS").is_some() {
-        std::fs::write(PICTURES_FILE, &now).expect("write the pictures");
+        if part == 0 {
+            let head = "# One line per preset and payload: the hash of the image's bits, then the kept pixels' RGBA bits.";
+            let text = format!("{head}\n{}\n", picture_lines(&all).join("\n"));
+            std::fs::write(PICTURES_FILE, text).expect("write the pictures");
+        }
         return;
     }
     let stored = std::fs::read_to_string(PICTURES_FILE).expect("the pictures file");
-    // Every line that differs is printed whole, so a backend's pictures can be re-pinned from its log: the pins are
-    // bitwise, and each backend draws its own bits.
+    assert_eq!(
+        stored.lines().skip(1).count(),
+        all.len() * payloads().len(),
+        "a preset was added or lost"
+    );
+    check_pinned(&stored, picture_lines(&part_of(all, part)));
+}
+
+/// Each of `lines` holds to its line of `stored`. Every line that differs is printed whole, so a backend's pictures can
+/// be re-pinned from its log: the pins are bitwise, and each backend draws its own bits.
+fn check_pinned(stored: &str, lines: Vec<String>) {
     let pinned: std::collections::HashMap<String, &str> = stored
         .lines()
         .skip(1)
         .map(|l| (l.split(' ').take(2).collect::<Vec<_>>().join(" "), l))
         .collect();
     let mut moved = Vec::new();
-    for a in now.lines().skip(1) {
+    for a in lines {
         let name = a.split(' ').take(2).collect::<Vec<_>>().join(" ");
-        let held = pinned.get(&name).map(|b| holds(a, b));
+        let held = pinned.get(&name).map(|b| holds(&a, b));
         if held.is_none_or(|(ok, _)| !ok) {
             eprintln!("PICTURE {a}");
             moved.push((name, held.map(|(_, worst)| worst)));
         }
     }
-    assert_eq!(
-        stored.lines().count(),
-        now.lines().count(),
-        "a preset was added or lost"
-    );
     if let Some((name, worst)) = moved.first() {
         panic!(
             "a preset's picture moved: {name} (largest OKLab distance {worst:?}), and {} more",
@@ -327,33 +344,63 @@ fn preset_pictures_hold() {
     }
 }
 
-negative_control!(
-    preset_pictures_hold,
-    "a preset with one parameter changed draws other than its pin",
-    expected = "a preset's picture moved",
-    {
-        let gpu = GpuHarness::new().expect("a GPU device");
-        let payloads = payloads();
-        let (label, payload) = &payloads[2];
-        let mut g = presets::outcome().expect("outcome");
-        let colour = g
-            .nodes()
-            .find(|n| n.kind == engine::stain::NodeKind::Map)
-            .map(|n| n.id)
-            .expect("the colour node");
-        let stored = std::fs::read_to_string(PICTURES_FILE).expect("the pictures file");
-        let pinned = stored
-            .lines()
-            .find(|l| l.starts_with(&format!("outcome {label} ")))
-            .expect("the outcome pin");
-        // The picture with the outcome palette's occupant swapped for the zero colour.
-        g.set_occupant(colour, engine::stain::Occupant::Named("margin".into()))
-            .expect("occupant");
-        let line = picture_line(&gpu, "outcome", &g, label, payload);
-        let (ok, worst) = holds(&line, pinned);
-        assert!(
-            ok,
-            "a preset's picture moved (largest OKLab distance {worst})"
+/// `parts` are every preset once.
+fn check_picture_parts(parts: &[usize]) {
+    let all: Vec<String> = graphs().into_iter().map(|(name, _)| name).collect();
+    let mut drawn: Vec<String> = parts
+        .iter()
+        .flat_map(|&p| part_of(all.clone(), p))
+        .collect();
+    let mut all = all;
+    drawn.sort();
+    all.sort();
+    assert_eq!(drawn, all, "the parts aren't every preset once");
+}
+
+/// Part `part`'s first preset drawn as its second, held to the first's pins.
+#[cfg(feature = "controls")]
+fn check_swapped_picture(part: usize) {
+    let mut some = part_of(graphs(), part).into_iter();
+    let (name, _) = some.next().expect("a preset");
+    let (_, other) = some.next().expect("another preset");
+    let stored = std::fs::read_to_string(PICTURES_FILE).expect("the pictures file");
+    check_pinned(&stored, picture_lines(&[(name, other)]));
+}
+
+/// The parts' tests, and the check that they are all of them.
+macro_rules! parts {
+    ($($name:ident = $part:literal),+) => {
+        $(
+            #[test]
+            fn $name() {
+                check_pictures_hold($part);
+            }
+
+            negative_control!(
+                $name,
+                "the part's first preset drawn as its second",
+                expected = "a preset's picture moved",
+                check_swapped_picture($part)
+            );
+        )+
+
+        #[test]
+        fn the_picture_parts_are_every_preset_once() {
+            check_picture_parts(&[$($part),+]);
+        }
+
+        negative_control!(
+            the_picture_parts_are_every_preset_once,
+            "a part no test draws",
+            expected = "the parts aren't every preset once",
+            check_picture_parts(&[$($part),+][1..])
         );
-    }
+    };
+}
+
+parts!(
+    preset_pictures_hold_0 = 0,
+    preset_pictures_hold_1 = 1,
+    preset_pictures_hold_2 = 2,
+    preset_pictures_hold_3 = 3
 );

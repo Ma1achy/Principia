@@ -963,8 +963,8 @@ mod gate_not_always {
 
 // ---- The test check ---------------------------------------------------------------------------------------------
 
-/// `test`, the check branch protection requires, needs the build and the six shards, runs even when one failed, and its
-/// step passes only when each of them succeeded; the shards are `test (1/6)` to `test (6/6)` and wait for the build.
+/// `test`, the check branch protection requires, needs the build and the nine shards, runs even when one failed, and its
+/// step passes only when each of them succeeded; the shards are `test (1/9)` to `test (9/9)` and wait for the build.
 #[cfg(unix)]
 fn check_test_gate(ci: &str) {
     let ci = parse(ci);
@@ -987,14 +987,14 @@ fn check_test_gate(ci: &str) {
     );
     assert_eq!(
         shard["name"].as_str(),
-        Some("test (${{ matrix.shard }}/6)"),
+        Some("test (${{ matrix.shard }}/9)"),
         "the shards' name"
     );
     let shards: Vec<i64> = shard["strategy"]["matrix"]["shard"]
         .as_vec()
         .map(|v| v.iter().filter_map(Yaml::as_i64).collect())
         .unwrap_or_default();
-    assert_eq!(shards, [1, 2, 3, 4, 5, 6], "the shards");
+    assert_eq!(shards, [1, 2, 3, 4, 5, 6, 7, 8, 9], "the shards");
     let steps = gate["steps"].as_vec().expect("test's steps");
     assert_eq!(steps.len(), 1);
     assert_eq!(
@@ -1101,8 +1101,8 @@ mod test_shard_dropped {
         expected = "the shards",
         check_test_gate(&edited(
             CI,
-            "shard: [1, 2, 3, 4, 5, 6]",
-            "shard: [1, 2, 3, 4, 5]"
+            "shard: [1, 2, 3, 4, 5, 6, 7, 8, 9]",
+            "shard: [1, 2, 3, 4, 5, 6, 7]"
         ))
     );
 }
@@ -1227,7 +1227,7 @@ fn uses(ci: &Yaml, job: &str, action: &str) -> Vec<Yaml> {
         .collect()
 }
 
-/// The archive is built with its binaries' debug info stripped: with it the archive is about 7 GB, and six shards
+/// The archive is built with its binaries' debug info stripped: with it the archive is about 7 GB, and nine shards
 /// downloading it at once run out of time.
 #[cfg(unix)]
 fn check_archive_stripped(ci: &str) {
@@ -1261,6 +1261,10 @@ fn check_archive_checked(ci: &str) {
             archive.contains(&format!("--config 'profile.test.{check}=true'")),
             "the archive is built without {check}: {archive}"
         );
+        assert!(
+            !archive.contains(&format!("{check}=false")),
+            "a package's {check} are off: {archive}"
+        );
     }
 }
 
@@ -1281,6 +1285,21 @@ negative_control!(
         "profile.test.debug-assertions=false"
     ))
 );
+
+#[cfg(all(unix, feature = "controls"))]
+mod archive_unchecked_package {
+    use super::*;
+    negative_control!(
+        test_archive_keeps_its_checks,
+        "one package built with debug assertions off",
+        expected = "a package's debug-assertions are off",
+        check_archive_checked(&edited(
+            CI,
+            "          --config 'profile.test.debug=false'\n",
+            "          --config 'profile.test.package.kernel.debug-assertions=false'\n"
+        ))
+    );
+}
 
 #[cfg(all(unix, feature = "controls"))]
 mod archive_unchecked_overflow {

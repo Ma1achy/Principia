@@ -46,6 +46,11 @@ Commands:
                                   entry is whole (the fragment snippets still checked against its SPIR-V), and
                                   storing them there after a build; plain build-kernel does the same with
                                   PRIN_KERNEL_CACHE=<dir> set, as CI sets it (TASK-M0-77)
+  shards --list <json> --times <file> --shard <k>/<n>
+  shards --filters <file> --ran <nextest log>
+                                  print the nextest filters of CI's test shard k of n, a line each: the tests of
+                                  <json>, a `cargo nextest list --message-format json`, balanced by the seconds in
+                                  <file>, every test in one shard
   kernel-src-hash                 print the kernel's source hash, the key of the compiled kernel's cache in CI and on
                                   the Windows runner (TASK-M0-77)
   ci-cache-trim --root <dir> --target-cap-gb <n> --keep-kernels <n> [--keep <dir>]
@@ -165,6 +170,10 @@ fn main() -> ExitCode {
         ["build-kernel", "--cache-dir", cache] => {
             xtask::build_kernel::run_cached(&workspace_manifest(), Path::new(cache))
         }
+        ["shards", "--list", list, "--times", times, "--shard", part] => {
+            Partition::parse(part).and_then(|part| xtask::shards::run(list, times, part))
+        }
+        ["shards", "--filters", filters, "--ran", log] => xtask::shards::ran(filters, log),
         ["kernel-src-hash"] => {
             xtask::kernel_cache::source_hash(&workspace_root()).map(|hash| println!("{hash}"))
         }

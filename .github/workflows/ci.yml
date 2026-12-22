@@ -1,9 +1,10 @@
-# CI. Required on every PR: fmt, clippy, checks, test. `test` passes only when build-tests and all six test shards did.
+# CI. Required on every PR: fmt, clippy, checks, test. `test` passes only when build-tests and all eight test shards did.
 # After a merge to main, and nightly: test-workspace (the tests that run cargo on the workspace) and gpu-kernel (the
 # GPU-kernel suites, every negative control and the golden renders, in shards). gpu-kernel also runs, not required, on a
 # PR that touches the kernel, and with the render controls' shard alone on one that touches only crates/render
 # (gpu_touch.sh). parity-metal reports the parity suite on Metal, never required, nightly and on a PR that touches the
-# kernel or the suite. Caches are saved from main only; PR runs restore them.
+# kernel or the suite. Caches are saved from main only; PR runs restore them, and the nightly run compiles every shader
+# anew.
 name: ci
 
 on:
@@ -64,8 +65,7 @@ jobs:
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          shared-key: checks
-          cache-targets: "false"
+          shared-key: checks-deps
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: ./.github/actions/cargo-ci-config
       - run: cargo xtask deps
@@ -83,7 +83,7 @@ jobs:
         run: cargo check -p engine --lib --locked --features kernel/controls
 
   build-tests:
-    # Builds every test once, as a nextest archive the six test shards run; a shard compiles nothing.
+    # Builds every test once, as a nextest archive the eight test shards run; a shard compiles nothing.
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     outputs:
@@ -108,7 +108,7 @@ jobs:
       # this job, which every shard waits for, more minutes than the shards get back. Debug assertions and overflow
       # checks are named so the level can't turn them off: some tests exist only under them. No debug info, and the
       # standard library's stripped: it is most of the archive's bytes, every shard downloads the archive, and a 7 GB
-      # one doesn't arrive in time when six shards pull it at once. A panic still names its file and line; only a
+      # one doesn't arrive in time when nine shards pull it at once. A panic still names its file and line; only a
       # backtrace loses its line numbers.
       - run: >-
           cargo nextest archive --workspace --locked
@@ -138,7 +138,7 @@ jobs:
           if-no-files-found: error
 
   test-shard:
-    name: test (${{ matrix.shard }}/6)
+    name: test (${{ matrix.shard }}/9)
     needs: build-tests
     if: (github.event_name != 'pull_request' || !github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'full-ci'))
     runs-on: ubuntu-24.04
@@ -148,7 +148,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9]
     env:
       PRIN_GPU_BACKEND: vulkan
       NEXTEST_PROFILE: ci
@@ -185,6 +185,10 @@ jobs:
       - uses: taiki-e/install-action@c509219cf42fba86913069efd0ade2458c59337b # v2.90.1
         with:
           tool: cargo-nextest@0.9.146
+      - name: Restore lavapipe's compiled shaders
+        uses: ./.github/actions/mesa-shaders
+        with:
+          name: test-${{ matrix.shard }}
       # The shards pull the archive at once, and a download can stall for good rather than run slowly: the script resumes
       # it after 30 s of stall and checks the hash against the build job's.
       - name: Fetch the archive
@@ -196,9 +200,27 @@ jobs:
         run: .github/scripts/fetch_archive.sh
       # Extracted over the checkout's own `target/`: tests that run a binary of the workspace name it with
       # `env!("CARGO_BIN_EXE_...")`, which is `target/debug/<bin>` in the checkout, the path the build job had.
-      - run: >-
-          cargo nextest run --archive-file "$RUNNER_TEMP/archive/tests.tar.zst" --extract-to . --extract-overwrite
-          --workspace-remap . --partition hash:${{ matrix.shard }}/6
+      # `xtask shards` then gives this shard its tests, balanced by their measured times (.config/ci-test-times.txt).
+      - name: This shard's tests
+        run: |
+          cargo nextest list --archive-file "$RUNNER_TEMP/archive/tests.tar.zst" --extract-to . --extract-overwrite \
+            --workspace-remap . --message-format json > "$RUNNER_TEMP/list.json"
+          target/debug/xtask shards --list "$RUNNER_TEMP/list.json" --times .config/ci-test-times.txt \
+            --shard ${{ matrix.shard }}/9 > "$RUNNER_TEMP/filters.txt"
+      - name: Run them
+        run: |
+          mapfile -t filters < "$RUNNER_TEMP/filters.txt"
+          test "${#filters[@]}" -gt 0
+          set -o pipefail
+          cargo nextest run --archive-file "$RUNNER_TEMP/archive/tests.tar.zst" --extract-to . --extract-overwrite \
+            --workspace-remap . "${filters[@]/#/-E}" 2>&1 | tee "$RUNNER_TEMP/run.log"
+          target/debug/xtask shards --filters "$RUNNER_TEMP/filters.txt" --ran "$RUNNER_TEMP/run.log"
+      - name: Keep lavapipe's compiled shaders
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+        uses: ./.github/actions/mesa-shaders
+        with:
+          name: test-${{ matrix.shard }}
+          save: "true"
 
   test:
     # What branch protection requires: passes only when the build and every shard did. Runs always, drafts included:
@@ -267,13 +289,15 @@ jobs:
         env:
           BASE_REF: ${{ github.base_ref }}
         run: bash .github/scripts/gpu_touch.sh >> "$GITHUB_OUTPUT"
+      # In the background: it takes 1 to 5 minutes, and nothing after it needs all the space at once.
       - name: Free runner disk
         if: steps.touch.outputs.kernel == 'true'
         run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL \
+          sudo nohup rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL \
             /usr/lib/jvm /usr/share/swift /usr/local/share/chromium /opt/google /opt/microsoft \
             /usr/local/share/powershell /usr/local/share/boost /usr/share/miniconda /usr/local/julia* \
-            /usr/local/lib/node_modules /opt/hostedtoolcache/go /opt/hostedtoolcache/node /opt/az
+            /usr/local/lib/node_modules /opt/hostedtoolcache/go /opt/hostedtoolcache/node /opt/az \
+            > /dev/null 2>&1 &
       - name: rustup toolchain install
         if: steps.touch.outputs.kernel == 'true'
         id: toolchain
@@ -390,13 +414,14 @@ jobs:
       PRIN_GPU_BACKEND: vulkan
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      # In the background: it takes 1 to 5 minutes, and nothing after it needs all the space at once.
       - name: Free runner disk
         run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL \
+          sudo nohup rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL \
             /usr/lib/jvm /usr/share/swift /usr/local/share/chromium /opt/google /opt/microsoft \
             /usr/local/share/powershell /usr/local/share/boost /usr/share/miniconda /usr/local/julia* \
-            /usr/local/lib/node_modules /opt/hostedtoolcache/go /opt/hostedtoolcache/node /opt/az
-          df -h /
+            /usr/local/lib/node_modules /opt/hostedtoolcache/go /opt/hostedtoolcache/node /opt/az \
+            > /dev/null 2>&1 &
       - name: rustup toolchain install
         id: toolchain
         run: |
@@ -451,6 +476,10 @@ jobs:
         with:
           path: ~/.cache/principia-spirv
           key: spirv-${{ runner.os }}-${{ steps.kernel-src.outputs.hash }}
+      - name: Restore lavapipe's compiled shaders
+        uses: ./.github/actions/mesa-shaders
+        with:
+          name: gpu ${{ matrix.name }}
       - name: GPU-kernel suites
         if: matrix.slice
         env:
@@ -484,6 +513,12 @@ jobs:
       - name: Golden renders
         if: ${{ !cancelled() && matrix.golden == true }}
         run: cargo xtask golden --all
+      - name: Keep lavapipe's compiled shaders
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+        uses: ./.github/actions/mesa-shaders
+        with:
+          name: gpu ${{ matrix.name }}
+          save: "true"
       - name: Keep the HLSL DXC compiled
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

@@ -169,9 +169,9 @@ xtask-cargo = { max-threads = 1 }
 # `ci-workspace` job under the `ci-workspace` profile (below); every other test runs in the `ci` job under the `ci`
 # profile. Each CI step names its profile in NEXTEST_PROFILE. The three filters are disjoint and together select every
 # test, so the jobs run every test once; a test added to one list must stay out of the other two (`ci` names the others'
-# binaries in its `not`). Locally, the default profile runs them all. The `ci` job runs its profile as 4
-# parallel shards, each with `--partition hash:<k>/4`, which together run every test the profile selects, once. Each of
-# the three runs every test it selects whatever another one did (`fail-fast = false`): on a push to `main` they are the
+# binaries in its `not`). Locally, the default profile runs them all. CI runs the `ci` profile as
+# parallel shards, each the tests `cargo xtask shards` gives it, which together run every test the profile selects,
+# once. Each of the three runs every test it selects whatever another one did (`fail-fast = false`): on a push to `main` they are the
 # per-merge tier's product suite, which a failing process test must never leave part-run
 # (`.github/scripts/ci_per_merge.py`).
 [profile.ci]
@@ -190,6 +190,17 @@ default-filter = """
     )
 """
 fail-fast = false
+
+# A shard's longest tests start first: one that started last would run on alone for minutes. Only the order changes.
+[[profile.ci.overrides]]
+filter = """
+    (binary_id(=render::gpu) & test(/^(observation_taps|fragment_place_depth|fragment_table_route)::/))
+    | (binary_id(=validation::expected_message) & test(/^expected_message::controls_/))
+    | (binary_id(=validation::gpu_scenes) & test(/^debug_scenes::/))
+    | (binary_id(=gui) & test(/^tests::real_stain_drawn::/))
+    | (binary_id(=xtask::ci) & test(/^golden_in_ci::/))
+"""
+priority = 60
 
 # The backend's builtin `cos` near `π/2` and `sin` near 0, measured, never held: `engine`'s `builtin_trig_gpu` needs no
 # kernel build, so it runs here, on every pull request's lavapipe, and prints the worst relative error per band on
