@@ -643,6 +643,11 @@ pub struct RealCanvas {
     /// Whether, since [`RealCanvas::drew_compiling`] was last asked, a draw kept the last valid picture for a compile or
     /// another graph was set.
     drew_compiling: AtomicBool,
+    /// The quantities last read from a payload's records, with that payload's number.
+    scalars: Mutex<Option<(u64, Option<crate::side::FigureScalars>)>>,
+    /// How often the records were read for them.
+    #[cfg(test)]
+    pub(crate) scalars_read: std::sync::atomic::AtomicU64,
     /// The control's: every compile waited for and drawn, whatever was asked since.
     #[cfg(test)]
     pub(crate) completion_order: AtomicBool,
@@ -680,6 +685,9 @@ impl RealCanvas {
             drawn: Mutex::default(),
             legend: Mutex::default(),
             drew_compiling: AtomicBool::new(false),
+            scalars: Mutex::default(),
+            #[cfg(test)]
+            scalars_read: Default::default(),
             #[cfg(test)]
             completion_order: Default::default(),
             #[cfg(test)]
@@ -747,9 +755,19 @@ impl RealCanvas {
 
     /// The quantities of the field's samples a contour at the playhead reads, from the records drawn: which payload they
     /// are of, the field's size, the names and each name's samples (rows from the bottom), the rectangle unset. `None` where the records
-    /// hold outcomes alone.
+    /// hold outcomes alone. Read once a payload.
     pub fn scalars(&self) -> Option<crate::side::FigureScalars> {
         let (id, payload) = self.current();
+        let mut held = self.scalars.lock().expect("the scalars lock");
+        if held.as_ref().is_none_or(|(of, _)| *of != id) {
+            #[cfg(test)]
+            self.scalars_read.fetch_add(1, Ordering::SeqCst);
+            *held = Some((id, Self::read_scalars(id, &payload)));
+        }
+        held.as_ref().and_then(|(_, scalars)| scalars.clone())
+    }
+
+    fn read_scalars(id: u64, payload: &Payload) -> Option<crate::side::FigureScalars> {
         let stored = payload.stored.as_ref()?;
         let at = |f: fn(&engine::field::Record) -> f64| -> Vec<f64> {
             stored.records.iter().map(f).collect()
@@ -799,7 +817,7 @@ impl RealCanvas {
                 "E", "K", "U", "virial", "m1", "m2", "m3", "rho", "lambda", "r_min", "t_end",
                 "state", "d_min", "drift",
             ],
-            columns,
+            columns: Arc::new(columns),
         })
     }
 

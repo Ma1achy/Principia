@@ -7,7 +7,8 @@
 //! the last pass's on the plane the view pans and zooms over, so under a pan or a zoom they are where they belong, and
 //! only the part of the figure that has just come into view waits for a pass.
 //!
-//! **In the browser**, which has no other thread, the rows are evaluated on the frame's own, a few milliseconds a frame.
+//! **In the browser**, which has no other thread, the rows are evaluated and the lines solved on the frame's own, a few
+//! milliseconds a frame.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -148,8 +149,8 @@ impl Pass {
         }
     }
 
-    /// Evaluates rows while `more` says so; whether the grid is done.
-    fn run(&mut self, pool: Option<&Pool>, rows: usize, more: impl Fn() -> bool) -> bool {
+    /// Evaluates rows and then solves the lines while `more` says so; whether the pass is done.
+    fn run(&mut self, pool: Option<&Pool>, rows: usize, more: &(dyn Fn() -> bool + Sync)) -> bool {
         let Some(source) = &self.source else {
             return true;
         };
@@ -159,14 +160,14 @@ impl Pass {
             }
             self.evaluation.advance(source, rows, pool);
         }
-        true
+        self.evaluation
+            .solve(source, &self.sets, &mut self.held, pool, more)
     }
 
-    fn finish(mut self, pool: Option<&Pool>) -> Done {
+    /// The lines of a pass that is done.
+    fn finish(self) -> Done {
         let lines = match &self.source {
-            Some(source) => self
-                .evaluation
-                .finish(source, &self.sets, &mut self.held, pool),
+            Some(_) => self.evaluation.into_lines(),
             None => vec![SetLines::default(); self.sets.len()],
         };
         Done {
@@ -369,11 +370,11 @@ impl Contours {
                     return;
                 }
                 let begun = Instant::now();
-                if pass.run(None, 1, || begun.elapsed() < STEP) {
+                if pass.run(None, 1, &|| begun.elapsed() < STEP) {
                     let Some(Running::Stepped(pass)) = self.running.take() else {
                         return;
                     };
-                    Some(pass.finish(None))
+                    Some(pass.finish())
                 } else {
                     None
                 }
@@ -443,8 +444,8 @@ fn spawn(ctx: &egui::Context, mut pass: Pass) -> Running {
         (Arc::clone(&stop), Arc::clone(&slot));
     let thread = std::thread::spawn(move || {
         let pool = pool();
-        if pass.run(pool, ROWS, || !stopped.load(Ordering::Relaxed)) {
-            let done = pass.finish(pool);
+        if pass.run(pool, ROWS, &|| !stopped.load(Ordering::Relaxed)) {
+            let done = pass.finish();
             *out.lock().expect("the contours' slot") = Some(done);
             ctx.request_repaint();
         }
@@ -466,6 +467,7 @@ mod tests {
     use eframe::egui::{pos2, Rect};
     use engine::contract::sim_config::Plane;
     use engine::outcome_presets::Preset;
+    use std::sync::atomic::AtomicUsize;
 
     fn clip() -> Rect {
         Rect::from_min_max(pos2(10.0, 20.0), pos2(210.0, 140.0))
@@ -767,5 +769,43 @@ mod tests {
     fn a_held_level_belongs_to_its_chart() {
         check_same(&same_chart);
         rejects("any two keys", || check_same(&|_, _| true));
+    }
+
+    /// Pass criterion: a stepped pass whose time is up at every look still ends, in at least ten times as many frames as
+    /// its grid has rows once its set has many levels, so the solving is shared out too; with the lines of a pass run
+    /// at once. Control: the solving done in the frame the grid is.
+    fn check_shared_out(at_once: bool) {
+        let mut sets = vec![sets().remove(1)];
+        sets[0].levels = Levels::Count(60);
+        let plane = view([0.0, 0.0], 1.0);
+        let key = Key {
+            rect: span_rect(&plane.map, SPAN),
+            plane,
+            size: [40, 24],
+            sets: sets.iter().map(Traced::of).collect(),
+        };
+        let pass = || Pass::new(key.clone(), true, sets.clone(), vec![None]);
+        let mut whole = pass();
+        assert!(whole.run(None, 1, &|| true));
+        let mut stepped = pass();
+        let mut frames = 0;
+        loop {
+            frames += 1;
+            let looks = AtomicUsize::new(0);
+            let grid_done = stepped.evaluation.is_done();
+            // One look answered yes, as the first of a frame is.
+            let more = || (at_once && grid_done) || looks.fetch_add(1, Ordering::Relaxed) == 0;
+            if stepped.run(None, 1, &more) {
+                break;
+            }
+        }
+        assert_eq!(whole.finish().lines, stepped.finish().lines);
+        assert!(frames >= 10 * 24, "the pass took {frames} frames");
+    }
+
+    #[test]
+    fn the_lines_are_solved_a_share_a_frame() {
+        check_shared_out(false);
+        rejects("the lines solved in one frame", || check_shared_out(true));
     }
 }

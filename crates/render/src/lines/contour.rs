@@ -56,8 +56,8 @@ pub fn level_range(set: &ContourSet, held: &mut Option<[f64; 2]>, view: [f64; 2]
     }
 }
 
-/// The levels of a set over the values in view `[low, high]`: `Count(n)` spreads `n` evenly with both ends included
-/// (a single level sits in the middle), `Step` takes the multiples of its step from its start that fall in range, and
+/// The levels of a set over the values in view `[low, high]`: `Count(n)` puts one in the middle of
+/// each of `n` equal parts, `Step` takes the multiples of its step from its start that fall in range, and
 /// `List` is as given. `log` spaces a count geometrically; it needs a positive range and falls back to linear.
 pub fn levels(spec: &Levels, log: bool, range: [f64; 2]) -> Vec<f64> {
     let [low, high] = range;
@@ -65,13 +65,8 @@ pub fn levels(spec: &Levels, log: bool, range: [f64; 2]) -> Vec<f64> {
         Levels::List(v) => v.clone(),
         Levels::Count(n) => {
             let n = (*n as usize).min(MAX_LEVELS);
-            let t = |k: usize| {
-                if n == 1 {
-                    0.5
-                } else {
-                    k as f64 / (n - 1) as f64
-                }
-            };
+            // Don't put a level on an end of the range: the line there is a speck round the extremum, or nothing.
+            let t = |k: usize| (k as f64 + 0.5) / n as f64;
             if log && low > 0.0 && high > 0.0 {
                 let (a, b) = (libm::log(low), libm::log(high));
                 (0..n).map(|k| libm::exp(a + t(k) * (b - a))).collect()
@@ -232,27 +227,71 @@ pub fn trace(
     cut: &dyn Fn(usize, usize) -> bool,
     value: Option<Value>,
 ) -> Vec<(Vec<Pt>, bool)> {
-    let [w, h] = grid.size;
-    let mut placed: HashMap<Edge, Option<Pt>> = HashMap::new();
-    let mut segments: Vec<(Edge, Edge)> = Vec::new();
-    for j in 0..h.saturating_sub(1) {
-        for i in 0..w.saturating_sub(1) {
-            let found = cell(grid, level, i, j);
-            if found.is_empty() || cut(i, j) {
-                continue;
-            }
-            for (a, b) in found {
-                let [a_at, b_at] = [a, b].map(|e| {
-                    *placed
-                        .entry(e)
-                        .or_insert_with(|| crossing(grid, level, e, value))
-                });
-                if a_at.is_some() && b_at.is_some() {
-                    segments.push((a, b));
+    let mut tracer = Tracer::default();
+    tracer.advance(grid, level, cut, value, &|| true);
+    tracer.join()
+}
+
+/// A [`trace`] part done: the segments of the cells looked at so far, in row order.
+#[derive(Debug, Default)]
+pub struct Tracer {
+    /// The next cell.
+    next: [usize; 2],
+    placed: HashMap<Edge, Option<Pt>>,
+    segments: Vec<(Edge, Edge)>,
+}
+
+impl Tracer {
+    /// Looks at cells while `more` says so, asking after each cell the line is in and each row; whether every cell is
+    /// looked at. The other arguments are [`trace`]'s, the same at every call.
+    pub fn advance(
+        &mut self,
+        grid: &Grid,
+        level: f64,
+        cut: &dyn Fn(usize, usize) -> bool,
+        value: Option<Value>,
+        more: &dyn Fn() -> bool,
+    ) -> bool {
+        let [w, h] = grid.size.map(|n| n.saturating_sub(1));
+        while self.next[1] < h {
+            let j = self.next[1];
+            while self.next[0] < w {
+                let i = self.next[0];
+                self.next[0] += 1;
+                let found = cell(grid, level, i, j);
+                if found.is_empty() || cut(i, j) {
+                    continue;
+                }
+                for (a, b) in found {
+                    let [a_at, b_at] = [a, b].map(|e| {
+                        *self
+                            .placed
+                            .entry(e)
+                            .or_insert_with(|| crossing(grid, level, e, value))
+                    });
+                    if a_at.is_some() && b_at.is_some() {
+                        self.segments.push((a, b));
+                    }
+                }
+                if !more() {
+                    return false;
                 }
             }
+            self.next = [0, j + 1];
+            if self.next[1] < h && !more() {
+                return false;
+            }
         }
+        true
     }
+
+    /// The segments joined into polylines.
+    pub fn join(self) -> Vec<(Vec<Pt>, bool)> {
+        join(&self.placed, &self.segments)
+    }
+}
+
+fn join(placed: &HashMap<Edge, Option<Pt>>, segments: &[(Edge, Edge)]) -> Vec<(Vec<Pt>, bool)> {
     // Each edge is shared by at most two segments, the cell either side of it.
     let mut at_edge: HashMap<Edge, Vec<usize>> = HashMap::new();
     for (k, (a, b)) in segments.iter().enumerate() {
@@ -523,7 +562,7 @@ mod tests {
         check_seam(false)
     );
 
-    // Pass criteria, written before the run: with follow off a pan (the values in view from [0, 1] to [1, 3]) leaves a
+    // Pass criteria, written before the run: with follow off a pan (the values in view from [0, 3] to [1, 7]) leaves a
     // count's levels as they were; with it on they are the new view's; a step's are its multiples in the new view.
     fn check_follow(follow_by_default: bool) {
         let mut set = ContourSet {
@@ -544,14 +583,14 @@ mod tests {
                 level_range(set, &mut held, view),
             )
         };
-        assert_eq!(over(&set, [0.0, 1.0]), [0.0, 0.5, 1.0]);
+        assert_eq!(over(&set, [0.0, 3.0]), [0.5, 1.5, 2.5]);
         assert_eq!(
-            over(&set, [1.0, 3.0]),
-            [0.0, 0.5, 1.0],
+            over(&set, [1.0, 7.0]),
+            [0.5, 1.5, 2.5],
             "a pan moved the levels"
         );
         set.follow_view = true;
-        assert_eq!(over(&set, [1.0, 3.0]), [1.0, 2.0, 3.0]);
+        assert_eq!(over(&set, [1.0, 7.0]), [2.0, 4.0, 6.0]);
         set.follow_view = false;
         set.levels = Levels::Step {
             start: 0.0,
@@ -574,8 +613,8 @@ mod tests {
 
     fn check_levels(levels: LevelsFn) {
         assert_eq!(
-            levels(&Levels::Count(5), false, [0.0, 1.0]),
-            [0.0, 0.25, 0.5, 0.75, 1.0],
+            levels(&Levels::Count(5), false, [0.0, 5.0]),
+            [0.5, 1.5, 2.5, 3.5, 4.5],
             "levels by count"
         );
         assert_eq!(levels(&Levels::Count(1), false, [0.0, 2.0]), [1.0]);
@@ -603,7 +642,7 @@ mod tests {
 
     negative_control!(
         contour_levels,
-        "a count spaced over n intervals, so the top level falls short of the range's end",
+        "a count with a level on the range's end, where a line is a speck round the extremum",
         expected = "levels by count",
         check_levels(&|spec, log, range| match spec {
             Levels::Count(n) if !log => (0..*n)

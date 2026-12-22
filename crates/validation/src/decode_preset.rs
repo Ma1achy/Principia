@@ -9,6 +9,9 @@
 //! **The reference** is the f64 decode, `engine::decode_dispatch::decode_only`, at the f32 chart point the fragment
 //! decoded, widened (pitfalls §10: the inputs held fixed), and `Φ`'s `z` from the chart's own `map` at f64.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
+
 use engine::contract::fast_math::FastMath;
 use engine::decode_dispatch::{decode_only, DecodeStage};
 use engine::synthetic::Synthetic;
@@ -239,6 +242,15 @@ fn context(grid: Grid) -> Context {
     }
 }
 
+/// What a scene's pipeline is made from: the device, which of the two bind group sets it reads (no table bound), the
+/// target's format and the module.
+type PipelineKey = (wgpu::Device, bool, wgpu::TextureFormat, String);
+
+thread_local! {
+    /// The pipelines this thread's scenes have drawn with.
+    static PIPELINES: RefCell<HashMap<PipelineKey, wgpu::RenderPipeline>> = RefCell::default();
+}
+
 impl Scene {
     /// `chart` over `quads[0]` × `quads[1]` quads of one sample, each `tile_px` square, quad `q` at the depth-`depth`
     /// cell `cells[q]`.
@@ -348,15 +360,32 @@ impl Scene {
             ViewOutput::Colour => wgpu::TextureFormat::Rgba32Float,
             ViewOutput::Words => wgpu::TextureFormat::Rgba32Uint,
         };
-        headless::render(
+        let draw = Draw {
+            module,
+            entry: bind::ENTRY,
+            layouts: &bound.layout_refs(),
+            groups: &bound.group_refs(),
+        };
+        let key = (
+            device.clone(),
+            self.table.is_empty(),
+            format,
+            module.to_owned(),
+        );
+        // Compiling a table-route module takes seconds on lavapipe, and a sweep over depths draws each many times.
+        let pipeline = match PIPELINES.with_borrow(|made| made.get(&key).cloned()) {
+            Some(pipeline) => pipeline,
+            None => {
+                let made = headless::pipeline(device, &draw, format)?;
+                PIPELINES.with_borrow_mut(|all| all.insert(key, made.clone()));
+                made
+            }
+        };
+        headless::render_with(
             device,
             queue,
-            &Draw {
-                module,
-                entry: bind::ENTRY,
-                layouts: &bound.layout_refs(),
-                groups: &bound.group_refs(),
-            },
+            &pipeline,
+            draw.groups,
             Target {
                 width,
                 height,

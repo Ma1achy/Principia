@@ -2991,7 +2991,12 @@ impl<S: EngineSide> App<S> {
         let grid = self.snapshot.render.overlays.grid;
         if let Some(ground) = self.side.figure_ground([r, g, b]) {
             let axes = explore::axis_labels::axes_of(&self.snapshot.sim, drawn.span);
-            let scalars = self.side.figure_scalars();
+            // Every record is read for these: only for a line that shows them.
+            let scalars = self
+                .lines
+                .reads_playhead()
+                .then(|| self.side.figure_scalars())
+                .flatten();
             let plane = self.side.figure_plane();
             // The quad lines are lines of the engine like the grid's: the same pass draws them, each toggle its own.
             let outline = explore::chart_outline::requests(
