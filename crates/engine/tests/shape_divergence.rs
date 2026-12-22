@@ -7,7 +7,7 @@
 //!   Trajectory panel following the cursor does not. Control: a policy that runs it on hover.
 //! - **One request, both f32 runs** (`shape_divergence_overlay_dispatch`): one request to the service dispatches one job
 //!   and delivers a comparison holding the f32 run and its nudged twin, each starting from the f32 IC (the nudged one
-//!   differing from it in every component of `r` and `p` by one ulp, a zero to the least subnormal), and the two f64 runs. Control: the nudged
+//!   differing from it in every component of `r` and `p` by one ulp, a zero to the least normal f32), and the two f64 runs. Control: the nudged
 //!   twin read from the un-nudged run.
 //! - **The trace is the survey's march** (`shape_divergence_overlay_is_the_survey`): the f32 run's fate and `t_end` are
 //!   those of the survey's own march of the same narrowed IC in its default chunk, bit for bit. Control: the f32 run
@@ -160,7 +160,11 @@ fn check_dispatch(twin_unnudged: bool) {
     {
         assert_eq!(
             *b as f32,
-            (*a as f32).next_up(),
+            if *a == 0.0 {
+                f32::MIN_POSITIVE
+            } else {
+                (*a as f32).next_up()
+            },
             "a component not nudged by one ulp"
         );
     }

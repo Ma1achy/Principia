@@ -133,9 +133,14 @@ horizons differ by **2.3×**: ~16 crossing times against ~37.
 propagating different amplifications of different round-off; a disagreement there is **not** evidence
 of a bug, and an agreement is **not** evidence of correctness. **The cross-check is gated on
 `t < t_max(f32)`** and reported as *not applicable* beyond it, rather than silently producing
-divergences that look like defects. The gate stands (R-93); the value of `t_max(f32)` is measured against
-the GPU kernel (R-119), not taken from the figures here (§7). The re-run of the change-10 cross-checks (R-35,
-confirmed by R-105) supplies the f64 figure and the method.
+divergences that look like defects. The value of `t_max(f32)` is measured on the kernel the GPU runs, one row a
+backend (`cargo xtask gate f32-horizon --measure`; `fixtures/gates/f32-horizon/record.json`), not taken from the figures
+here: the earliest time at which more than a tenth of any chart's pixels, of those past the mark or still being compared,
+have an f32 trace past the "faithful until" mark (a
+shape-sphere chord of 10⁻³) from their f64 one. Inside it a pixel past the mark is explained where its own one-ulp f32
+twin has moved a hundredth of the mark by then, and unexplained otherwise. A twin whose nudge the step's rounding
+erases is its run bit for bit from there on, as §7.8's one-ulp shift is at f64: it explains nothing, and the report says so. A backend with no row
+measured under the march's occupant is not checked. §7.8 supplies the f64 figure.
 
 ### 4.2 The horizon is a field, not a constant
 
@@ -230,10 +235,12 @@ and the trade is explicit: **each factor of 4 in samples (halving spacing in 2D)
 2. **`t_max` annotates refinement; it doesn't gate it** (settled, R-93). Refusing to refine past a
    quad's own horizon was defensible, but `lambda` is itself uncertain there, so the gate would rest on
    a quantity measured in the regime where it is least reliable.
-3. **f32 horizon verification.** The f32 figure (~16) is derived, not measured — all experiments here
-   were f64. It is measured against the GPU kernel directly, and that measurement is the value the
-   cross-check gate reads (R-119), since it is the tighter of the two constraints and the one users will
-   meet first; the change-10 re-run (R-35) supplies the f64 figure and the method.
+3. **f32 horizon verification.** Measured, under Heggie × RK4, by the gate §4.1 names. It belongs to the chart: on
+   the third-body-at-rest chart a tenth of the pixels past the "faithful until" mark or still being compared is past it by
+   `t` of about 11, on Burrau's by about 26. From one draw of pixels to another the first moves by about one: five draws on
+   the CPU's lanes gave 9.75 to 10.75, and the recorded value is one draw's. By the measurement's end, `t = 30`, no tenth is on the latent and (L_z, E) charts, where nearly every pixel escapes promptly and
+   an escape's shape settles, nor on the Broucke–Hénon plane, whose bound pixels stay together. The smallest over the
+   charts is the value the cross-check reads.
 
 ---
 

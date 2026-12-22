@@ -51,7 +51,7 @@ pub struct Allowed {
 }
 
 /// The reads the product has, with the functions that lead to them.
-pub const ALLOWED: [Allowed; 13] = [
+pub const ALLOWED: [Allowed; 14] = [
     Allowed {
         path: "crates/engine/src/flat_grid.rs",
         names: &[
@@ -135,10 +135,17 @@ pub const ALLOWED: [Allowed; 13] = [
     },
     Allowed {
         path: "crates/engine/src/inspector/gpu_trace.rs",
-        names: &["rounds", "run_f32", "compare", "spawn"],
+        names: &["rounds", "run_f32", "run_f32_each", "compare", "spawn"],
         purpose: Purpose::Snapshot,
-        why: "the one-pixel f32 trace's mark, one slot read after each interval, and its state at the end: only for a \
-              comparison the Inspector or a pin asked for, on the comparison's own thread, never per frame",
+        why: "the f32 trace's marks, read after each interval, and its state at the end: one pixel's for a \
+              comparison the Inspector or a pin asked for, on the comparison's own thread, never per frame; many \
+              pixels' only for the horizon gate",
+    },
+    Allowed {
+        path: "crates/engine/src/inspector/traces.rs",
+        names: &["traces"],
+        purpose: Purpose::Snapshot,
+        why: "one pixel's two traces, asked for by a click: its f32 one is the read above, never per frame",
     },
     Allowed {
         path: "crates/gui/src/side.rs",
