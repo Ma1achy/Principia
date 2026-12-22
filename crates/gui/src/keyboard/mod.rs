@@ -8,7 +8,10 @@
 //! it stands aside only while a text field holds the keyboard: one being typed in (interaction mode on a text scope,
 //! after Enter or a click on it) takes every key but Esc, Enter and Tab, a field of lines every key but Esc, and any
 //! other text entry the mouse focused (a value's typed entry, egui's) every key. A key's release goes to whoever saw
-//! its press. The menus are scopes too: the focus inside a menu opens it, and a menu the mouse opens takes the focus.
+//! its press. While no text is typed the layer drops the system's own repeats of every key pressed without Cmd or
+//! Ctrl and repeats the zoom keys itself, so they go at the GUI's rate as the arrows do; while the shortcuts are open
+//! it takes every key but F3. The menus are scopes too: the focus inside a menu opens it, and a menu the mouse opens
+//! takes the focus.
 //! In either mode the letter and Space shortcuts are egui's to read, Ctrl+Z is never the layer's, and `?` opens the
 //! shortcuts.
 //!
@@ -61,8 +64,31 @@ struct Press {
 enum Taken {
     /// One of its keys.
     Key(Press),
-    /// The window lost the focus: no release comes for a key held then.
-    FocusLost,
+    /// The held key repeats no more: the window lost the focus, so no release comes for it, or a key passed on to the
+    /// app was pressed after it.
+    LetGo,
+}
+
+/// A key that is down.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Down {
+    /// The key by its place on the keyboard. Don't match a release on the logical key: with Shift let go first, `+`
+    /// goes down as Plus and comes up as Equals, and would repeat for ever.
+    place: Key,
+    /// The key as pressed.
+    key: Key,
+    /// Whether the layer took its press, so its release is the layer's too.
+    ours: bool,
+}
+
+/// Where in `down` the key is whose release came as `key` at `place`. eframe's web backend releases the keys held when
+/// Cmd or Ctrl comes up with no place, as a browser sends no release for them, so such a release is matched on the key
+/// as pressed.
+fn released(down: &[Down], key: Key, place: Option<Key>) -> Option<usize> {
+    down.iter().position(|d| match place {
+        Some(place) => d.place == place,
+        None => d.key == key,
+    })
 }
 
 impl Place {
@@ -79,8 +105,11 @@ pub struct Keyboard {
     stain: ScopeTree,
     repeat: Repeat,
     pending: Vec<Taken>,
-    /// The keys whose press the layer took: their releases are its own; every other release is egui's.
-    down: Vec<Key>,
+    /// The keys that are down, but for those pressed with Cmd or Ctrl. Don't read a press's `repeat` for this: the
+    /// window's events never set it, egui filling it in only once the layer has read them.
+    down: Vec<Down>,
+    /// The zoom key held, of those passed on to the app: its repeats are added to the input.
+    passed: Repeat,
     /// The pointer buttons whose press the overlay swallowed: their releases are swallowed too.
     swallowed: Vec<PointerButton>,
     places: Vec<(ScopeId, Place)>,
@@ -131,6 +160,7 @@ impl Keyboard {
             repeat: Repeat::default(),
             pending: Vec::new(),
             down: Vec::new(),
+            passed: Repeat::default(),
             swallowed: Vec::new(),
             places: Vec::new(),
             shortcuts_open: false,
@@ -183,15 +213,42 @@ impl Keyboard {
     pub fn follow_input(&mut self, raw: &RawInput) {
         for event in &raw.events {
             self.navigating = navigation_after(self.navigating, event);
+            match *event {
+                Event::WindowFocused(false) => self.down.clear(),
+                Event::Key {
+                    key,
+                    physical_key,
+                    pressed,
+                    modifiers,
+                    ..
+                } => {
+                    let place = physical_key.unwrap_or(key);
+                    if !pressed {
+                        if let Some(i) = released(&self.down, key, physical_key) {
+                            self.down.remove(i);
+                        }
+                    } else if !keymap::command_held(modifiers)
+                        && !self.down.iter().any(|d| d.place == place)
+                    {
+                        self.down.push(Down {
+                            place,
+                            key,
+                            ours: false,
+                        });
+                    }
+                }
+                _ => {}
+            }
         }
     }
 
     /// Takes the table's keys out of `raw`, before egui's pass sees them, and the release of each key whose press it
     /// took; the rest are egui's, and, while the overlay is closed, so is every key while a text entry the mouse
     /// focused that is no text scope holds the keyboard, and every key but Esc, Enter, Tab and Shift+Tab while a text
-    /// scope is typed in, after Enter or a click on it (R-409 G4, G5; R-456). The system's own repeats go with their
-    /// press: the layer drops its own, as it repeats them itself. A lost window focus forgets the held keys. While the
-    /// overlay is open it takes every click: a press outside its frame closes it.
+    /// scope is typed in, after Enter or a click on it. The system's own repeats reach egui only while text is typed
+    /// or for a key pressed with Cmd or Ctrl; otherwise the layer repeats its own keys, and adds the repeats of a held
+    /// zoom key to `raw`. A lost window focus forgets the held keys. While the overlay is open it takes every key but
+    /// F3, and every click: a press outside its frame closes it.
     pub fn take_keys(&mut self, ctx: &egui::Context, raw: &mut RawInput) {
         let typing = !self.shortcuts_open && self.typing.is_some();
         let lines = self.typing.is_some_and(|id| {
@@ -210,10 +267,15 @@ impl Keyboard {
         let Self {
             pending,
             down,
+            passed,
             swallowed,
             navigating,
             ..
         } = self;
+        let now = repeat::millis(raw.time.unwrap_or_else(|| ctx.input(|i| i.time)));
+        if aside || typing || overlay.is_some() {
+            *passed = Repeat::default();
+        }
         raw.events.retain(|event| {
             // Keyboard navigation as it was before this event, which then turns it on or off (R-460, R-464).
             let was = *navigating;
@@ -221,49 +283,77 @@ impl Keyboard {
             match *event {
                 Event::WindowFocused(false) => {
                     down.clear();
-                    pending.push(Taken::FocusLost);
+                    *passed = Repeat::default();
+                    pending.push(Taken::LetGo);
                     true
                 }
                 Event::Key {
                     key,
+                    physical_key,
                     pressed,
-                    repeat: system_repeat,
+                    repeat: marked,
                     modifiers,
-                    ..
                 } => {
-                    let layers = down.contains(&key);
-                    let press = Taken::Key(Press {
-                        key,
-                        modifiers,
-                        pressed,
-                        reveal: !was,
-                    });
+                    let place = physical_key.unwrap_or(key);
+                    let held = down.iter().position(|d| d.place == place);
+                    let press = |key| {
+                        Taken::Key(Press {
+                            key,
+                            modifiers,
+                            pressed,
+                            reveal: !was,
+                        })
+                    };
                     if !pressed {
-                        if layers {
-                            down.retain(|k| *k != key);
-                            pending.push(press);
+                        let up = released(down, key, physical_key);
+                        let Some(up) = up.map(|i| down.remove(i)) else {
+                            return true;
+                        };
+                        if up.ours {
+                            pending.push(press(up.key));
+                        } else {
+                            passed.release(up.key);
                         }
-                        return !layers;
+                        return !up.ours;
                     }
-                    if system_repeat {
-                        return !layers;
+                    // Don't follow a key pressed with Cmd or Ctrl, or repeat it: a Mac browser sends its release only
+                    // when Cmd comes up, so each tap after the first would read as a repeat. egui has it as it came.
+                    if keymap::command_held(modifiers) && held.is_none() {
+                        *passed = Repeat::default();
+                        pending.push(Taken::LetGo);
+                        return overlay.is_none();
                     }
-                    let Some(command) = keymap::command(key, modifiers) else {
-                        return true;
-                    };
-                    let ends = match lines {
-                        true => command == Command::Back,
-                        false => keymap::ends_typing(command),
-                    };
-                    if aside || (typing && !ends) {
-                        return true;
+                    if marked || held.is_some() {
+                        let ours = held.is_some_and(|i| down[i].ours);
+                        return !ours && (aside || typing);
                     }
-                    if !layers {
-                        down.push(key);
+                    let taken = keymap::command(key, modifiers).filter(|&command| {
+                        let ends = match lines {
+                            true => command == Command::Back,
+                            false => keymap::ends_typing(command),
+                        };
+                        !aside && (!typing || ends)
+                    });
+                    down.push(Down {
+                        place,
+                        key,
+                        ours: taken.is_some(),
+                    });
+                    *passed = Repeat::default();
+                    if taken.is_some() {
+                        pending.push(press(key));
+                        return false;
                     }
-                    pending.push(press);
-                    false
+                    if overlay.is_some() {
+                        return key == Key::F3;
+                    }
+                    pending.push(Taken::LetGo);
+                    if keymap::zooms(key) && !aside && !typing {
+                        passed.press(key, modifiers, now);
+                    }
+                    true
                 }
+                Event::Copy | Event::Cut | Event::Paste(_) => overlay.is_none(),
                 Event::PointerButton {
                     pos,
                     button,
@@ -287,6 +377,15 @@ impl Keyboard {
                 _ => true,
             }
         });
+        if let Some((key, modifiers, n)) = passed.due(now) {
+            raw.events.extend((0..n).map(|_| Event::Key {
+                key,
+                physical_key: None,
+                pressed: true,
+                repeat: true,
+                modifiers,
+            }));
+        }
         if close_overlay {
             self.shortcuts_open = false;
         }
@@ -300,7 +399,10 @@ impl Keyboard {
         self.activated.clear();
         self.typing = None;
         self.pending.clear();
-        self.down.clear();
+        for key in &mut self.down {
+            key.ours = false;
+        }
+        self.passed = Repeat::default();
         self.swallowed.clear();
         self.repeat = Repeat::default();
     }
@@ -325,7 +427,7 @@ impl Keyboard {
         let mut fired = Vec::new();
         for taken in std::mem::take(&mut self.pending) {
             let press = match taken {
-                Taken::FocusLost => {
+                Taken::LetGo => {
                     self.repeat = Repeat::default();
                     continue;
                 }
@@ -651,7 +753,8 @@ impl Keyboard {
 
     /// The time the held key's next repeat falls due, in seconds of input time, while one is held.
     pub fn next_repeat_s(&self) -> Option<f64> {
-        self.repeat.next_due_ms().map(|ms| ms as f64 / 1000.0)
+        let due = [self.repeat.next_due_ms(), self.passed.next_due_ms()];
+        due.into_iter().flatten().min().map(|ms| ms as f64 / 1000.0)
     }
 
     /// Forgets last frame's places, before the frame draws its scopes.

@@ -936,7 +936,21 @@ impl<S: EngineSide> App<S> {
         if held {
             self.view.transport.playing = false;
         }
-        if !self.present && ctx.input(|i| i.key_pressed(Key::F3)) {
+        // Held, F3 toggles once: the system's repeats are not presses.
+        let f3 = ctx.input(|i| {
+            i.events.iter().any(|e| {
+                matches!(
+                    e,
+                    egui::Event::Key {
+                        key: Key::F3,
+                        pressed: true,
+                        repeat: false,
+                        ..
+                    }
+                )
+            })
+        });
+        if !self.present && f3 {
             self.shown = !self.shown;
         }
         // A request of the GUI's own moved the state: read it before the clock advances from it.

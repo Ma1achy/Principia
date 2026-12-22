@@ -340,7 +340,7 @@ pub const SHORTCUTS: [(&str, &str); 11] = [
     ),
     ("Figure: arrows", "pan, after Enter"),
     ("Figure: + / −", "zoom, in either mode"),
-    ("K", "lock at the point under the pointer, in either mode"),
+    ("K", "lock under the pointer, or at the view's centre"),
     (
         "Compass: arrows",
         "after Enter: tilt in Tilt, move the slice along the normal in Slice; Shift ×10, Alt ×0.1",

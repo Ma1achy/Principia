@@ -1036,7 +1036,8 @@ steps are confirmed as #174 built them, and recorded in R-404.
 
 Locking (K, a shortcut with the focus in the Figure, in either keyboard mode (§G3, R-409); or right-click → lock
 here) **does not move the view** (R-866): it pins the clicked pixel where it is on screen and marks it with a gold
-reticle there. The pin's initial in-plane excursion is that pixel's offset from the view's centre.
+reticle there. K with the pointer off the figure pins the view's centre. The pin's initial in-plane
+excursion is that pixel's offset from the view's centre.
 Every tilted plane passes through it, so it's the one point that stays still while the picture turns: tilt and zoom turn
 about the pin, and the pinned pixel stays fixed on screen. The compass shows the same point as a gold pin.
 *Was (before R-866):* "Locking (K, a shortcut with the focus in the Figure, in either keyboard mode (§G3, R-409); or
