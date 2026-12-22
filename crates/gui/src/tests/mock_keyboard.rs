@@ -2109,14 +2109,16 @@ fn mock_keyboard_trajectory_and_time_scopes_in_order() {
             trajectory::KEPT,
         ]
     );
-    let into_time = walk_into(6, 5);
+    let into_time = walk_into(6, 7);
     assert!(into_time.iter().all(|p| p[0] == time::TIME));
     assert_eq!(
         leaves(&into_time),
         [
+            time::RESTART,
             time::BACK,
             time::PLAY,
             time::STEP,
+            time::LOOP,
             time::SPEED,
             time::SCRUBBER,
             time::SCRUBBER

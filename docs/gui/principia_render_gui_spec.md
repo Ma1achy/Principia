@@ -608,9 +608,12 @@ badge, a fallback note or "Picture missing…".
   each drag one undo entry (R-458). Its cube's H, V and D axis labels are buttons that choose the slice's dimensions
   (R-459). A section reset or Home drives it live too, the cube easing to the new plane as after a click, its mode
   unchanged (R-466).
-- **Time:** play, step, a scrubber, speed. Transport (play / pause / speed / loop) is `ViewUI` state: not undoable, not
-  on the sim key (R-96). The GUI's clock advances `RenderState`'s playhead each frame through a `SetField` marked "no
-  history"; a manual scrub is one coalesced undo entry (R-101). **Scrubbing back re-integrates** to that time, so the figure refines
+- **Time:** restart, play, step, loop, a scrubber, speed. Transport (play / pause / speed / loop) is `ViewUI` state: not
+  undoable, not on the sim key. The GUI's clock advances `RenderState`'s playhead through a `SetField` marked "no
+  history", a whole number of landings a frame (speed is landings per frame), and waits at each for the figure: every
+  landing played is drawn once, refined as at rest where that comes within a quarter of a second, else as far as it came. Pause holds the playhead and not the compute, so a view moved while
+  paused catches up to the held time. Restart is the playhead at 0, one undo entry like a manual scrub, which is one
+  coalesced undo entry. Loop starts again from 0 at `T`, or when every visible sample has latched. **Scrubbing back re-integrates** to that time, so the figure refines
   progressively, the scrubber's hover tip saying so. It is not instant, and its progress shows ("refining · 72%"). The
   figure follows the playhead: each quad of the view is marched from 0 to the playhead's landing, the latest landing of
   the sim key's `Δ_sync` grid at or before it (the horizon past it), and one picture is at one landing, so the figure

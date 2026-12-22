@@ -453,7 +453,9 @@ table.
   playhead march is the frame loop (TASK-M8-90), its live set the view's quads and its promotion the picture moving to
   the playhead's landing once every quad is there; what is left is the off-loop catch-up, and the tasks that waited on
   this one build on TASK-M8-90
-- Transport: pause, restart, loop and the playhead clock (TASK-M5-22)
+- Transport: pause, restart, loop and the playhead clock (TASK-M5-22). Built: play moves whole landings
+  (`engine::frame::transport`), waits at each for the figure to refine, a quarter of a second at most; loop restarts at `T` or when every visible sample has latched. A view refined on the
+  CPU does not come within the wait, so there play shows the cover; the off-loop catch-up is what is left (TASK-M5-21)
 - Checkerboard in the frame loop: live set only, render resolution, three-state control, landings-per-frame ceiling (TASK-M5-23)
 - Loop hygiene: never wait, the planner's per-frame submit budget and its focus stop, background priority,
   backgrounding (TASK-M5-24). The per-frame budget and the in-flight limit are built; the rest is not

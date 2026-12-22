@@ -537,6 +537,66 @@ fn check_resolution(call: &str) {
     );
 }
 
+/// A function after a struct with a `#[cfg(test)]` field is read: the field's attribute blanks nothing past it.
+fn check_after_a_test_field(source: &str) {
+    let funcs = funcs_of(&[("crates/gui/src/a.rs", source)]);
+    assert!(
+        funcs.iter().any(|f| f.name == "after"),
+        "the function after a test-only field is not read"
+    );
+}
+
+#[test]
+fn lint_gesture_compile_reads_past_a_test_only_field() {
+    check_after_a_test_field(
+        "struct S {\n    a: u8,\n    #[cfg(test)]\n    b: u8,\n}\n\n#[cfg(test)]\nstruct T {\n    c: u8,\n}\n\n\
+         impl S {\n    fn new() -> Self {\n        Self {\n            a: 0,\n            #[cfg(test)]\n            b: 0,\n        }\n    }\n    fn after(&self) {}\n}\n",
+    );
+}
+
+negative_control!(
+    lint_gesture_compile_reads_past_a_test_only_field,
+    "the function inside a test-only item",
+    expected = "the function after a test-only field is not read",
+    check_after_a_test_field("#[cfg(test)]\nimpl S {\n    fn after(&self) {}\n}\n")
+);
+
+/// A method call in a lower crate is not linked to a higher crate's method of the same name on a type of the same
+/// name: the engine's `run.idle()` never reaches the GUI's `Run::idle`.
+fn check_crate_direction(gui: &str) {
+    let files = [
+        (
+            "crates/engine/src/a.rs",
+            "struct Run;\nfn pan(run: &Run) { run.idle(); }\n",
+        ),
+        (
+            gui,
+            "impl Run { pub fn idle(&self, d: &wgpu::Device) { d.create_render_pipeline(todo!()); } }\n",
+        ),
+    ];
+    let root = Named {
+        path: "crates/engine/src/a.rs",
+        ..ROOT
+    };
+    let found = search(&funcs_of(&files), &[root], &[]).expect("lint ran");
+    assert!(
+        found.is_empty(),
+        "a lower crate's call is linked to a higher crate's method: {found:?}"
+    );
+}
+
+#[test]
+fn lint_gesture_compile_links_no_call_up_the_crates() {
+    check_crate_direction("crates/gui/src/bench.rs");
+}
+
+negative_control!(
+    lint_gesture_compile_links_no_call_up_the_crates,
+    "the method in the caller's own crate",
+    expected = "a lower crate's call is linked to a higher crate's method",
+    check_crate_direction("crates/engine/src/bench.rs")
+);
+
 #[test]
 fn lint_gesture_compile_links_a_call_to_the_module_it_names() {
     check_resolution("fn pan() { tame::build(); }\n");

@@ -137,9 +137,18 @@ impl FieldBackend for Recorder {
 /// `inner`, whose finished jobs are handed over once none is still marching: what the side cancels, and so which copies
 /// a quad is decided from, does not depend on which worker finishes first. Don't compare two sides' trees without it: the
 /// camera splits a quad when its copy 0 lands, and cancels its copy 1 where that is still marching.
-struct InStep {
+pub(super) struct InStep {
     inner: Threaded,
     held: Vec<Delivery>,
+}
+
+impl InStep {
+    pub(super) fn new(inner: Threaded) -> Self {
+        Self {
+            inner,
+            held: Vec::new(),
+        }
+    }
 }
 
 impl QuadSource for InStep {
@@ -239,10 +248,8 @@ fn play(on: On, arm: Arm) -> Vec<Landed> {
         stale: arm == Arm::Stale,
         asked: Arc::clone(&asked),
     };
-    let mut side = RealSide::with_canvas(sim, render, canvas).following(InStep {
-        inner: Threaded::with_workers(Arc::new(backend), 2),
-        held: Vec::new(),
-    });
+    let mut side = RealSide::with_canvas(sim, render, canvas)
+        .following(InStep::new(Threaded::with_workers(Arc::new(backend), 2)));
     if arm == Arm::AskedOnly {
         side = side.keeping_the_asked_only();
     }

@@ -126,6 +126,7 @@ mod synthetic;
 mod time_coordinate;
 mod trajectory_interface;
 mod trajectory_interface_integrator;
+mod transport;
 mod virial_descriptor;
 mod warps_authoring;
 mod well_posedness;

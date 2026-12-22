@@ -145,6 +145,13 @@ pub fn finished(ctx: &egui::Context, which: &str) {
     ctx.data_mut(|d| d.remove::<f64>(Id::new(("loading started", which))));
 }
 
+/// Whether the indicator of the job `which` was drawn on the last frame.
+#[cfg(test)]
+pub(crate) fn shown(ctx: &egui::Context, which: &str) -> bool {
+    let layer = egui::LayerId::new(Order::Foreground, Id::new(("loading", which)));
+    ctx.memory(|m| m.areas().visible_last_frame(&layer))
+}
+
 /// Draws the indicator of the job `which` over `over`, centred: the mark, the bar below it where `fraction` is known,
 /// and the label and the value. Nothing until the job has run [`DELAY`]. Keeps the frames coming while it shows.
 pub fn show(ctx: &egui::Context, over: Rect, which: &str, label: &str, fraction: Option<f64>) {

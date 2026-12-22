@@ -269,6 +269,9 @@ pub mod backwards_table;
 // documented in the module itself, whose links resolve there.
 pub mod field;
 
+/// The frame loop's clock side: playback's step over the landings.
+pub mod frame;
+
 /// The checkerboard march: half a quad's texels march each landing while the playhead plays forward.
 pub mod checkerboard;
 
