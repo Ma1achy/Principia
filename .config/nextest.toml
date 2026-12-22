@@ -283,6 +283,11 @@ success-output = "immediate"
 filter = "binary_id(=validation::gpu_kernel) & test(/^(parity_harness_gpu|tier_l_gpu)::/)"
 success-output = "immediate"
 
+# The three-arm test's report, each criterion's count against its allowance and the flip rate in the chaotic mask.
+[[profile.gpu-kernel.overrides]]
+filter = "binary_id(=validation::gpu_kernel) & test(/^three_arm_gpu::/)"
+success-output = "immediate"
+
 # The Windows runner's `win-vulkan` (`.github/workflows/win-gpu.yml`). Twelve tests are reported there, not
 # asserted, on the RTX 2080 SUPER, a driver other than CI's Metal and lavapipe: the compute fast-math probe's, the
 # near-tie golden cases' (held only on CI's backends, elsewhere reported),
