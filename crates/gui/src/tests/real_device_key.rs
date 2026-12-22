@@ -8,7 +8,6 @@
 
 use std::sync::Arc;
 
-use engine::contract::fast_math::FastMath;
 use engine::field::Field;
 use engine::quadtree::cache::Source;
 use engine::quadtree::device::{Device, Gpu, ModuleHash};
@@ -45,11 +44,7 @@ impl QuadSource for OnDevice {
 
 /// A browser adapter running a module: any GPU identity will do.
 fn gpu() -> Device {
-    Gpu::web(
-        "apple",
-        "metal-3",
-        ModuleHash::of("fn main() {}", FastMath::Off),
-    )
+    Gpu::web("apple", "metal-3", ModuleHash::of("fn main() {}"))
 }
 
 /// The side following `device`'s source, its quads all in.

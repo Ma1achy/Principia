@@ -1,0 +1,671 @@
+//! Contour sets evaluated on the chart's decode (principia_lines.md §4): each expression at every node of a grid over the
+//! figure, one decode a node, then its levels and the lines at them ([`render::lines::contour`]).
+//!
+//! **The route is the picture's.** A node decodes as the field's march decodes a sample there: the anchor's chart at f32
+//! ([`Held`]), the figure's rectangle of the anchor's plane as its window, the plane's repeats reduced, f64 from there
+//! on. Don't decode the view's own plane instead: its `z₀` rounded to f32 is another chart's than the anchor's once the
+//! figure is a few million times smaller than the plane, and the lines would slide off the picture. Don't read the
+//! quads' records either: they are f32, a texel apart, and change with every refinement.
+//!
+//! **No value.** A node the picture draws as no system (a decode tagged with a reason, or not finite once narrowed to the
+//! record's f32) has no value for any variable, nor has one past the square of a chart defined on `[0, 1]²` for that
+//! chart's own axes, so no line enters either.
+//!
+//! **Where a line is.** Each vertex is solved on the decode along its cell's edge, so on it the expression holds its level
+//! to rounding, whatever the grid; a coarser grid misses small features, and never moves a line.
+//!
+//! **A blend** ([`BlendSource`]) has two charts: an expression that names a chart's axes or a latent control is drawn once
+//! for each end, that end's values in it, at the end's share; any other once, on the blend's own state. Don't draw one
+//! line of the share-weighted sum `(1 − s)·h_A + s·h_B`: it lies on neither end's ruler.
+//!
+//! **Domain** (pitfalls §10): one frame, the chart, the window, the held `L_z` and the links held fixed.
+
+use kernel::chart::{Chart as _, Latent};
+use kernel::decode::{Degenerate, Ic};
+use kernel::encode::encode;
+use kernel::generated::links::Defaults;
+use kernel::shape::{shape_vec, weighted_jacobi};
+use render::lines::contour::{level_range, levels, trace, Grid, Value};
+use render::lines::expr::Expr;
+use render::lines::model::ContourSet;
+use render::lines::polyline::Pt;
+
+use crate::chart_authoring::registry::{angular_momentum, energy, inertia, kinetic, potential};
+use crate::computed_axes::chart::ChartAxes;
+use crate::computed_axes::{edge_axis, LinearWindow, Side};
+use crate::contract::sim_config::{Links, Plane, SimConfig, Window};
+use crate::field::chart::{Decode, Held};
+use crate::field::FieldError;
+use crate::first_slice::narrow;
+use crate::path::anchor::state_at;
+use crate::path::blend::{Blend, End, Leaves, Pixel};
+use crate::path::{Map, View};
+use crate::pool::Pool;
+use crate::quadtree::repeat::Repeats;
+
+/// The variables' names, as an expression writes them, in the order its values are held: the chart's axes (`h` and `v` in
+/// the units of the figure's rulers) and raw coordinates, the eight latent controls, then the starting state, bodies
+/// counted from 1.
+///
+/// The plan is unclear here; chose radians for every angle but a chart's own axis, because the functions `atan2` and
+/// `acos` give radians, and `h` and `v` must read what the ruler does.
+#[rustfmt::skip]
+pub const NAMES: &[&str] = &[
+    "h", "v", "s", "t",
+    "z_α", "z_β", "z_q0", "z_q1", "z_q2", "z_q3", "z_μ1", "z_μ2",
+    "E", "K", "U", "Lz", "I", "virial",
+    "m1", "m2", "m3",
+    "r12", "r13", "r23",
+    "area",
+    "α", "β", "θ", "φ",
+    "γ1", "γ2", "γ3",
+    "Eb12", "Eb13", "Eb23",
+];
+
+/// How many variables an expression over the starting state may name.
+pub const VARIABLES: usize = NAMES.len();
+
+/// Where `name` is in [`NAMES`].
+const fn index(name: &str) -> usize {
+    let mut i = 0;
+    loop {
+        let (a, b) = (NAMES[i].as_bytes(), name.as_bytes());
+        let mut k = 0;
+        while a.len() == b.len() && k < a.len() && a[k] == b[k] {
+            k += 1;
+        }
+        if k == b.len() {
+            return i;
+        }
+        i += 1;
+    }
+}
+
+const LATENT: usize = index("z_α");
+const Z_BETA: usize = index("z_β");
+const STATE: usize = index("E");
+const M: usize = index("m1");
+const R: usize = index("r12");
+const AREA: usize = index("area");
+const SHAPE: usize = index("α");
+const GAMMA: usize = index("γ1");
+const BINDING: usize = index("Eb12");
+
+/// The starting state's angles that jump by a turn across a seam.
+fn seamed(i: usize) -> bool {
+    matches!(NAMES[i], "β" | "θ")
+}
+
+/// The pairs, in the order the variables name them.
+fn pairs() -> [(usize, usize); 3] {
+    [(0, 1), (0, 2), (1, 2)]
+}
+
+/// Which variables the expressions being evaluated read.
+pub type Wanted = [bool; VARIABLES];
+
+/// What the variables are read from at a point `at` of the figure, `[0, 1]²`, `t` up.
+pub trait Source: Sync {
+    /// Writes the variables `wanted` names at `at`; `false` where the point is no system, which has no value at all.
+    /// One the point has no value of is NaN.
+    fn read(&self, at: [f64; 2], wanted: &Wanted, out: &mut [f64; VARIABLES]) -> bool;
+
+    /// Whether the variable `i` is an angle that jumps by a turn across a seam, where no line belongs.
+    fn jumps(&self, i: usize) -> bool {
+        seamed(i)
+    }
+}
+
+fn dot(a: [f64; 2], b: [f64; 2]) -> f64 {
+    a[0] * b[0] + a[1] * b[1]
+}
+
+fn cross(a: [f64; 2], b: [f64; 2]) -> f64 {
+    a[0] * b[1] - a[1] * b[0]
+}
+
+fn sub(a: [f64; 2], b: [f64; 2]) -> [f64; 2] {
+    [a[0] - b[0], a[1] - b[1]]
+}
+
+/// The angle of `(x, y)` in a turn from 0, as the shape sphere's ruler and the encode's `β` have it.
+fn turn(y: f64, x: f64) -> f64 {
+    let a = libm::atan2(y, x);
+    if a < 0.0 {
+        a + 2.0 * core::f64::consts::PI
+    } else {
+        a
+    }
+}
+
+/// Whether the picture draws this decode as a system: untagged, and finite as the f32 record holds it.
+fn is_system(ic: &Ic<f64>, tag: Option<Degenerate>) -> bool {
+    let n = narrow(ic);
+    tag.is_none()
+        && n.m
+            .iter()
+            .chain(n.r.iter().flatten())
+            .chain(n.p.iter().flatten())
+            .all(|x| x.is_finite())
+}
+
+/// The starting-state variables of `ic`.
+fn read_state(ic: &Ic<f64>, wanted: &Wanted, out: &mut [f64; VARIABLES]) {
+    if !wanted[STATE..].contains(&true) {
+        return;
+    }
+    out[STATE..M].copy_from_slice(&[
+        energy(ic),
+        kinetic(ic),
+        potential(ic),
+        angular_momentum(ic),
+        inertia(ic),
+        2.0 * kinetic(ic) / -potential(ic),
+    ]);
+    out[M..R].copy_from_slice(&ic.m);
+    for (k, &(i, j)) in pairs().iter().enumerate() {
+        let d = sub(ic.r[j], ic.r[i]);
+        let r = libm::hypot(d[0], d[1]);
+        out[R + k] = r;
+        if wanted[BINDING + k] {
+            let (mi, mj) = (ic.m[i], ic.m[j]);
+            let w = [0, 1].map(|x| ic.p[j][x] / mj - ic.p[i][x] / mi);
+            out[BINDING + k] = 0.5 * (mi * mj / (mi + mj)) * dot(w, w) - mi * mj / r;
+        }
+    }
+    let side = |i: usize, j: usize| sub(ic.r[j], ic.r[i]);
+    // The plan is unclear here; chose the area without its sign because the name says no orientation, and `φ` carries it.
+    out[AREA] = 0.5 * cross(side(0, 1), side(0, 2)).abs();
+    if wanted[SHAPE..GAMMA].contains(&true) {
+        let (rho, lambda) = weighted_jacobi(ic.r, ic.m);
+        let n = shape_vec(rho, lambda);
+        out[SHAPE..GAMMA].copy_from_slice(&[
+            libm::atan2(
+                libm::hypot(lambda[0], lambda[1]),
+                libm::hypot(rho[0], rho[1]),
+            ),
+            turn(cross(rho, lambda), dot(rho, lambda)),
+            turn(n[1], n[0]),
+            libm::atan2(libm::hypot(n[0], n[1]), n[2]),
+        ]);
+    }
+    if wanted[GAMMA..BINDING].contains(&true) {
+        for i in 0..3 {
+            let (a, b) = (side(i, (i + 1) % 3), side(i, (i + 2) % 3));
+            out[GAMMA + i] = libm::atan2(cross(a, b).abs(), dot(a, b));
+        }
+    }
+}
+
+/// A chart's own coordinates: its axes as the figure's rulers read them, and its latent controls.
+///
+/// The plan is unclear here (a tilted chart's axes "show how they have turned", and its rulers read no tilt); chose the
+/// rulers' untilted numbers for `h`, `v`, `s` and `t`, so the grid's lines stay on the ticks.
+enum Own {
+    /// The latent chart, with `[a, b]` of each axis's number `a + b·x` along the plane's coordinate `x`.
+    Latent {
+        chart: Box<Latent<f64>>,
+        axes: [Option<[f64; 2]>; 2],
+    },
+    /// A registered chart; `default_links` says whether the encode below inverts its links.
+    Chart {
+        axes: Box<ChartAxes>,
+        default_links: bool,
+    },
+    /// A chart whose coordinates are not known here.
+    Unknown,
+}
+
+impl Own {
+    /// Whether the variable `i` jumps by a turn across a seam. `z_β` does where it is encoded from the state, as `β`
+    /// less a quarter turn; on the latent chart it is the plane's own coordinate, which runs on past a turn.
+    fn jumps(&self, i: usize) -> bool {
+        seamed(i) || (i == Z_BETA && matches!(self, Own::Chart { .. }))
+    }
+
+    fn latent(plane: &Plane) -> Self {
+        let window = LinearWindow::latent(plane);
+        Own::Latent {
+            chart: Box::new(Latent {
+                z0: plane.z0,
+                q1: plane.q1,
+                q2: plane.q2,
+            }),
+            axes: [Side::Bottom, Side::Left]
+                .map(|side| edge_axis(&window, side, 1).ok().and_then(|e| e.linear)),
+        }
+    }
+
+    fn of(sim: &SimConfig, plane: &Plane) -> Self {
+        match ChartAxes::of(sim) {
+            None if sim.chart.id == crate::contract::sim_config::ChartId::Latent => {
+                Self::latent(plane)
+            }
+            None => Own::Unknown,
+            Some(axes) => Own::Chart {
+                axes: Box::new(axes),
+                default_links: sim.links == Links::defaults(),
+            },
+        }
+    }
+
+    /// The chart and latent variables at the chart point `p`, the figure's point `at`, whose state is `ic`.
+    ///
+    /// The plan is unclear here (`s` and `t` are "the raw chart coordinates in [0, 1]", which a chart drawn over a plane
+    /// has none of); chose the figure's own fractions there because they are the only ones in `[0, 1]`.
+    fn read(
+        &self,
+        at: [f64; 2],
+        p: [f64; 2],
+        ic: &Ic<f64>,
+        wanted: &Wanted,
+        out: &mut [f64; VARIABLES],
+    ) {
+        out[..STATE].fill(f64::NAN);
+        let latent = wanted[LATENT..STATE].contains(&true);
+        match self {
+            Own::Latent { chart, axes } => {
+                for k in 0..2 {
+                    out[k] = axes[k].map_or(f64::NAN, |[a, b]| a + b * p[k]);
+                }
+                out[2..LATENT].copy_from_slice(&at);
+                if latent {
+                    out[LATENT..STATE].copy_from_slice(&chart.map::<f64>(p[0], p[1]).z.z);
+                }
+            }
+            Own::Chart {
+                axes,
+                default_links,
+            } => {
+                if axes.is_linear() {
+                    out[..2].copy_from_slice(&p);
+                    out[2..LATENT].copy_from_slice(&at);
+                } else if p.iter().all(|x| (0.0..=1.0).contains(x)) {
+                    // Past the square `value` holds the edge's number, a plateau no line belongs on.
+                    out[0] = axes.value(0, p);
+                    out[1] = axes.value(1, p);
+                    out[2..LATENT].copy_from_slice(&p);
+                }
+                // The plan is unclear here; chose no value under links off their default because the encode inverts the
+                // default ones only, and another link's control would be the wrong number.
+                if latent && *default_links {
+                    out[LATENT..STATE].copy_from_slice(&encode::<Defaults, f64>(ic).z.z);
+                }
+            }
+            Own::Unknown => {}
+        }
+    }
+}
+
+/// The variables on the chart a sim key names, over a rectangle of its plane.
+pub struct ChartSource {
+    held: Held,
+    key: SimConfig,
+    repeats: Repeats,
+    own: Own,
+}
+
+impl ChartSource {
+    /// The figure that shows `rect = [u₀, v₀, u₁, v₁]` of the plane the quads are cells of, under the sim key `anchor`
+    /// they are computed under. An error where the key's chart does not build.
+    pub fn new(anchor: &SimConfig, rect: [f64; 4]) -> Result<Self, FieldError> {
+        let [u0, v0, u1, v1] = rect;
+        let half = |a: f64, b: f64| (b - a) / 2.0;
+        let shown = Window {
+            centre: [u0 + half(u0, u1), v0 + half(v0, v1)],
+            half: [half(u0, u1), half(v0, v1)],
+        };
+        let key = crate::quadtree::shown_key(anchor, shown);
+        let held = Held::of(&key)?;
+        held.check_hold(key.chart.lz_star)?;
+        Ok(Self {
+            own: Own::of(&key, &key.plane),
+            repeats: Repeats::of_sim(&key),
+            held,
+            key,
+        })
+    }
+
+    /// The state at the figure's point `at`; `None` where the picture draws no system.
+    pub fn state(&self, at: [f64; 2]) -> Option<Ic<f64>> {
+        let p = self.key.chart.window.at(at[0], at[1]);
+        let out = self.held.decode(self.repeats.reduce(p), &self.key).ok()?;
+        is_system(&out.ic, out.degenerate).then_some(out.ic)
+    }
+}
+
+impl Source for ChartSource {
+    fn read(&self, at: [f64; 2], wanted: &Wanted, out: &mut [f64; VARIABLES]) -> bool {
+        let Some(ic) = self.state(at) else {
+            return false;
+        };
+        let p = self.key.chart.window.at(at[0], at[1]);
+        self.own.read(at, p, &ic, wanted, out);
+        read_state(&ic, wanted, out);
+        true
+    }
+
+    fn jumps(&self, i: usize) -> bool {
+        self.own.jumps(i)
+    }
+}
+
+/// The variables on a blend frame: the starting state the blend's own, the chart and latent variables an end's.
+pub struct BlendSource<'a, L> {
+    blend: &'a Blend,
+    leaves: &'a L,
+    end: Option<(&'a View, Own)>,
+}
+
+/// The coordinates of a blend's end; a nested blend has none of its own. They are the chart's the end's sim key names: the
+/// key has no word for the sphere's exponential map, so an end drawn by it would read the spherical map's axes.
+fn own_of(view: &View) -> Own {
+    let latent = view.sim.chart.id == crate::contract::sim_config::ChartId::Latent;
+    match view.map {
+        Map::Latent if latent => Own::latent(&view.sim.plane),
+        Map::Kernel(_) if !latent => Own::of(&view.sim, &view.sim.plane),
+        _ => Own::Unknown,
+    }
+}
+
+impl<'a, L: Leaves + Sync> BlendSource<'a, L> {
+    /// The blend's own state alone: what an expression that names no chart or latent variable reads.
+    pub fn whole(blend: &'a Blend, leaves: &'a L) -> Self {
+        Self {
+            blend,
+            leaves,
+            end: None,
+        }
+    }
+
+    /// The end `end`'s chart and latent variables over the blend's state.
+    pub fn at_end(blend: &'a Blend, leaves: &'a L, end: End) -> Self {
+        let view = blend.end(end);
+        Self {
+            blend,
+            leaves,
+            end: Some((view, own_of(view))),
+        }
+    }
+
+    /// What `expr` is drawn from on this frame, each with its share of opacity: at an end's share, compared exactly, that
+    /// end alone at full strength.
+    pub fn passes(blend: &'a Blend, leaves: &'a L, expr: &Expr) -> Vec<(Self, f64)> {
+        let s = blend.s();
+        if !(0..STATE).any(|i| expr.reads(i)) {
+            return vec![(Self::whole(blend, leaves), 1.0)];
+        }
+        [(End::A, 1.0 - s), (End::B, s)]
+            .into_iter()
+            .filter(|(_, share)| *share > 0.0)
+            .map(|(end, share)| (Self::at_end(blend, leaves, end), share))
+            .collect()
+    }
+}
+
+impl<L: Leaves + Sync> Source for BlendSource<'_, L> {
+    fn read(&self, at: [f64; 2], wanted: &Wanted, out: &mut [f64; VARIABLES]) -> bool {
+        let state = |pixel| match pixel {
+            Ok(Pixel::State { decoded, .. }) if is_system(&decoded.ic, decoded.degenerate) => {
+                Some(decoded.ic)
+            }
+            _ => None,
+        };
+        let Some(ic) = state(self.blend.decode(self.leaves, at)) else {
+            return false;
+        };
+        out[..STATE].fill(f64::NAN);
+        if let Some((view, own)) = &self.end {
+            let address = self.blend.address(at);
+            // A latent control off the latent chart is read from the end's own state.
+            let own_ic = if wanted[LATENT..STATE].contains(&true) {
+                state(state_at(view, self.leaves, address))
+            } else {
+                Some(ic)
+            };
+            let Some(own_ic) = own_ic else {
+                return false;
+            };
+            let p = match view.map {
+                Map::Latent => address,
+                _ => view.sim.chart.window.at(address[0], address[1]),
+            };
+            own.read(address, p, &own_ic, wanted, out);
+        }
+        read_state(&ic, wanted, out);
+        true
+    }
+
+    fn jumps(&self, i: usize) -> bool {
+        self.end.as_ref().map_or(seamed(i), |(_, own)| own.jumps(i))
+    }
+}
+
+/// One line of a set.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Line {
+    pub level: f64,
+    /// Its points on the figure, `[0, 1]²`, `t` up.
+    pub points: Vec<Pt>,
+    pub closed: bool,
+}
+
+/// What a set draws: its levels, the range of its values in view, and its lines.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SetLines {
+    /// `None` where the expression has no value in view.
+    pub range: Option<[f64; 2]>,
+    pub levels: Vec<f64>,
+    pub lines: Vec<Line>,
+}
+
+/// One set's expression and its values on the rows done.
+#[derive(Clone, Debug)]
+struct Sheet {
+    expr: Option<Expr>,
+    values: Vec<Option<f64>>,
+    /// Each node's seamed angles, one after another; the same count at every node.
+    angles: Vec<f64>,
+}
+
+/// A row's values and seamed angles, one pair a set.
+type Row = Vec<(Vec<Option<f64>>, Vec<f64>)>;
+
+/// The sets evaluated over a grid a few rows at a time, so a caller with no thread of its own keeps its frame rate. The
+/// nodes span the figure edge to edge.
+#[derive(Clone, Debug)]
+pub struct Evaluation {
+    size: [usize; 2],
+    sheets: Vec<Sheet>,
+    wanted: Wanted,
+    done: usize,
+}
+
+/// The figure's point at the grid position `p` of a grid of `size` nodes.
+fn point([w, h]: [usize; 2], p: Pt) -> [f64; 2] {
+    [p[0] / (w - 1) as f64, p[1] / (h - 1) as f64]
+}
+
+impl Evaluation {
+    /// `sets` over a grid of `size` nodes, at least two each way. A set whose expression does not read draws nothing.
+    pub fn new(sets: &[ContourSet], size: [usize; 2]) -> Self {
+        let sheets: Vec<Sheet> = sets
+            .iter()
+            .map(|set| Sheet {
+                expr: Expr::parse(&set.expr, NAMES).ok(),
+                values: Vec::new(),
+                angles: Vec::new(),
+            })
+            .collect();
+        let wanted = core::array::from_fn(|i| {
+            sheets
+                .iter()
+                .any(|s| s.expr.as_ref().is_some_and(|e| e.reads(i)))
+        });
+        Self {
+            size: size.map(|n| n.max(2)),
+            sheets,
+            wanted,
+            done: 0,
+        }
+    }
+
+    /// Whether every row is evaluated.
+    pub fn is_done(&self) -> bool {
+        self.done == self.size[1]
+    }
+
+    /// Evaluates the next `rows` rows, on `pool`'s workers where there is one.
+    pub fn advance(&mut self, source: &dyn Source, rows: usize, pool: Option<&Pool>) {
+        let n = rows.min(self.size[1] - self.done);
+        let row = |k: usize| self.row(source, self.done + k);
+        let rows: Vec<Row> = match pool {
+            Some(pool) => pool
+                .map(n, |k| Ok::<_, core::convert::Infallible>(row(k)))
+                .unwrap_or_else(|e| match e {}),
+            None => (0..n).map(row).collect(),
+        };
+        for row in rows {
+            for (sheet, (values, angles)) in self.sheets.iter_mut().zip(row) {
+                sheet.values.extend(values);
+                sheet.angles.extend(angles);
+            }
+        }
+        self.done += n;
+    }
+
+    fn row(&self, source: &dyn Source, j: usize) -> Row {
+        let mut out: Row = vec![(Vec::with_capacity(self.size[0]), Vec::new()); self.sheets.len()];
+        let mut vars = [f64::NAN; VARIABLES];
+        for i in 0..self.size[0] {
+            let at = point(self.size, [i as f64, j as f64]);
+            if !source.read(at, &self.wanted, &mut vars) {
+                vars.fill(f64::NAN);
+            }
+            for (sheet, (values, angles)) in self.sheets.iter().zip(&mut out) {
+                values.push(sheet.expr.as_ref().and_then(|e| e.eval(&vars)));
+                if let Some(e) = &sheet.expr {
+                    e.angles(&vars, &|i| source.jumps(i), angles);
+                }
+            }
+        }
+        out
+    }
+
+    /// Each set's lines, once every row is done. `held[k]` is set `k`'s held range ([`level_range`]).
+    pub fn finish(
+        self,
+        source: &dyn Source,
+        sets: &[ContourSet],
+        held: &mut [Option<[f64; 2]>],
+        pool: Option<&Pool>,
+    ) -> Vec<SetLines> {
+        assert!(self.is_done(), "a grid with rows left");
+        let size = self.size;
+        let wanted = self.wanted;
+        self.sheets
+            .into_iter()
+            .zip(sets.iter().zip(held))
+            .map(|(sheet, (set, held))| {
+                let grid = Grid {
+                    size,
+                    values: sheet.values,
+                };
+                let (Some(expr), Some(range)) = (&sheet.expr, grid.range()) else {
+                    return SetLines::default();
+                };
+                let levels = levels(&set.levels, set.log_spacing, level_range(set, held, range));
+                let per = sheet.angles.len() / grid.values.len();
+                let angle =
+                    |i: usize, j: usize, k: usize| sheet.angles[(j * size[0] + i) * per + k];
+                let cut = |i: usize, j: usize| {
+                    (0..per).any(|k| {
+                        let c = [
+                            angle(i, j, k),
+                            angle(i + 1, j, k),
+                            angle(i, j + 1, k),
+                            angle(i + 1, j + 1, k),
+                        ];
+                        let hi = c.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+                        let lo = c.iter().copied().fold(f64::INFINITY, f64::min);
+                        hi - lo > core::f64::consts::PI
+                    })
+                };
+                let lines_at = |level: f64| -> Vec<Line> {
+                    let value = |p: Pt| {
+                        let mut vars = [f64::NAN; VARIABLES];
+                        source
+                            .read(point(size, p), &wanted, &mut vars)
+                            .then(|| expr.eval(&vars))
+                            .flatten()
+                    };
+                    trace(&grid, level, &cut, Some(&value as Value))
+                        .into_iter()
+                        .map(|(points, closed)| Line {
+                            level,
+                            points: points.into_iter().map(|p| point(size, p)).collect(),
+                            closed,
+                        })
+                        .collect()
+                };
+                let per_level: Vec<Vec<Line>> = match pool {
+                    Some(pool) => pool
+                        .map(levels.len(), |k| {
+                            Ok::<_, core::convert::Infallible>(lines_at(levels[k]))
+                        })
+                        .unwrap_or_else(|e| match e {}),
+                    None => levels.iter().map(|&l| lines_at(l)).collect(),
+                };
+                SetLines {
+                    range: Some(range),
+                    lines: per_level.into_iter().flatten().collect(),
+                    levels,
+                }
+            })
+            .collect()
+    }
+}
+
+/// The lines of `sets` over a grid of `size` nodes, all at once.
+pub fn lines(
+    source: &dyn Source,
+    sets: &[ContourSet],
+    size: [usize; 2],
+    held: &mut [Option<[f64; 2]>],
+    pool: Option<&Pool>,
+) -> Vec<SetLines> {
+    let mut evaluation = Evaluation::new(sets, size);
+    evaluation.advance(source, usize::MAX, pool);
+    evaluation.finish(source, sets, held, pool)
+}
+
+/// The lines of `set` on a blend frame: one list for each of [`BlendSource::passes`], with its share of opacity.
+/// `held` is the held range of the whole frame's pass or end `A`'s, then end `B`'s.
+pub fn blend_lines<L: Leaves + Sync>(
+    blend: &Blend,
+    leaves: &L,
+    set: &ContourSet,
+    size: [usize; 2],
+    held: &mut [Option<[f64; 2]>; 2],
+    pool: Option<&Pool>,
+) -> Vec<(f64, SetLines)> {
+    let Ok(expr) = Expr::parse(&set.expr, NAMES) else {
+        return Vec::new();
+    };
+    BlendSource::passes(blend, leaves, &expr)
+        .into_iter()
+        .map(|(source, share)| {
+            let b = source
+                .end
+                .as_ref()
+                .is_some_and(|(view, _)| core::ptr::eq(*view, &blend.b));
+            let held = &mut held[usize::from(b)..][..1];
+            let sets = core::slice::from_ref(set);
+            let mut drawn = lines(&source, sets, size, held, pool);
+            (share, drawn.remove(0))
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests;

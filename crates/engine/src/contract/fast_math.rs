@@ -1,7 +1,7 @@
 //! The compute shaders' fast-math setting, and each shader stage's fast-math mode as compiled (R-297; parity contract
 //! §4). The setting is the one the project sets and records: off by default, on only as an opt-in optimisation, never
-//! inherited silently from a backend. Later tasks carry it on the sim key (TASK-M4-08), in the embedded record
-//! (TASK-M7-31) and in the GUI (TASK-M8-43); the session header records it with each stage's compiled mode (telemetry
+//! inherited silently from a backend. It is on the sim key
+//! ([`SimConfig::fast_math`](super::sim_config::SimConfig::fast_math)) and in the embedded record; the session header records it with each stage's compiled mode (telemetry
 //! §5, TASK-M0-44).
 
 use serde::{Deserialize, Deserializer, Serialize};

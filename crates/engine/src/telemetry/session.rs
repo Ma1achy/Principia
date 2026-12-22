@@ -167,8 +167,7 @@ pub fn git_commit(dir: &Path) -> String {
 /// memory is recorded as its own variant, the machine's RAM, never as VRAM (telemetry §2). The f64 rate is recorded as
 /// unavailable, `null`: no backend the harness opens reports one (telemetry §2). A headless run has no display.
 /// Fails when an adapter is given and the machine's RAM is not reported, rather than write a size it doesn't know.
-/// The compute fast-math setting recorded is the default, off, the one every run asks for until the sim key carries it
-/// (TASK-M4-08); [`header_with_fast_math`] records another.
+/// The compute fast-math setting recorded is the default, off; [`header_with_fast_math`] records another.
 pub fn header(
     adapter: Option<&Adapter>,
     host: &Host,

@@ -99,6 +99,7 @@ pub fn sim(plane: Plane) -> SimConfig {
         links: Links::defaults(),
         integrator: Integrator::default(),
         kernel_variant: KernelVariant::Physics,
+        fast_math: Default::default(),
         horizon: Horizon::at(IMAGE_HORIZON),
         collision: Collision::default(),
         escape: Default::default(),
@@ -122,9 +123,10 @@ pub fn after(sim: &SimConfig, edits: &[SetField]) -> SimConfig {
 }
 
 /// FNV-1a 64 of `sim`'s canonical serialisation, a latent key's `"id":"latent"` and `"lz_star":null`, the default
-/// `"delta_sync":0.125` and the default quality group (`tau` 0.01, both add-ons off) left out: the stored digests were
-/// taken without them, so they are stripped to keep them valid (`contract`'s canonical tests hold their own text). Only
-/// the defaults are stripped, so another `Δ_sync` or `tau`, or an add-on switched on, still moves the key.
+/// `"delta_sync":0.125`, `"fast_math":"off"` and quality group (`tau` 0.01, both add-ons off) left out: the stored
+/// digests were taken without them, so they are stripped to keep them valid (`contract`'s canonical tests hold their own
+/// text). Only the defaults are stripped, so another `Δ_sync`, math mode or `tau`, or an add-on switched on, still moves
+/// the key.
 pub fn key(sim: &SimConfig) -> u64 {
     let text = canonical::to_string(sim).expect("canonical");
     fnv(text
@@ -133,6 +135,7 @@ pub fn key(sim: &SimConfig) -> u64 {
             r#""chart":{"#,
             1,
         )
+        .replacen(r#""fast_math":"off","#, "", 1)
         .replacen(r#""horizon":{"delta_sync":0.125,"#, r#""horizon":{"#, 1)
         .replacen(
             r#""quality":{"checkerboard":"permanent","ftle":false,"spread_copy":false,"tau":0.01}"#,

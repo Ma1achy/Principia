@@ -369,7 +369,7 @@ negative_control!(
     )
 );
 
-/// A change to the engine's GPU host side runs every shard without the kernel-only check, alongside a render change too;
+/// A change to the engine's GPU host side or to the three-arm test runs every shard without the kernel-only check, alongside a render change too;
 /// the engine's other code runs none.
 #[cfg(unix)]
 fn check_touch_host(name: &str, script: &str) {
@@ -383,6 +383,8 @@ fn check_touch_host(name: &str, script: &str) {
         &["crates/engine/src/quadtree/gpu.rs"][..],
         &["crates/engine/src/compute/hlsl.rs"],
         &["crates/engine/src/gpu.rs", "crates/render/src/lib.rs"],
+        &["crates/validation/tests/gpu_kernel/three_arm_gpu.rs"],
+        &["crates/validation/src/three_arm.rs"],
     ] {
         assert_eq!(
             repo.touched(paths),

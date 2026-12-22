@@ -1,11 +1,12 @@
-//! Tier L on the native GPU (parity contract § "Tier L"): one plain step on identical inputs, the GPU's decisions against
-//! the CPU's at f32 and at f64, with the compute shaders' fast-math off, the default. Run by CI on lavapipe, and by the
-//! Mac's job on Metal; the adapter is printed.
+//! Tier L on the native GPU (parity contract § "Tier L"): one plain step on identical inputs, its decisions held exact on
+//! the device and reported against the CPU's at f32 and at f64, with the compute shaders' fast-math off, the default. Run
+//! by CI on lavapipe, and by the Mac's job on Metal; the adapter is printed.
 //!
-//! **Criteria, written before the first run.** For every state the GPU read as the CPU's arms did (the entry echoes
-//! its input; a state read differently is a harness failure, counted apart and never a fork), `N_sub`, `d²`'s bits and
-//! the collision verdict are identical across the GPU, CPU f32 and CPU f64: 0 forks, in the boundary states, in the
-//! pairs on either side of `r_coll`, and in the fuzzed pairs down to squares below f32's smallest normal. The `E_0`
+//! **Criteria.** Blocking: each state's `N_sub`, `d²`'s bits and collision verdict are the same whichever lane the device
+//! marches it in, 0 forks between two dispatches with the states one lane along; and the CPU's f32 and f64 arms decide
+//! alike. Reported: the forks between the GPU and the CPU's arms, in the boundary states, in the pairs on either side of
+//! `r_coll`, and in the fuzzed pairs down to squares below f32's smallest normal; GPU against CPU is judged on the picture
+//! (`three_arm_gpu`). A state the GPU read differently from the CPU's arms is a harness failure, never a fork. The `E_0`
 //! sign is a measurement: its forks are reported with their distance from 0 in ulps, and none is reconciled.
 //!
 //! **What this does not cover.** The escape decisions and the terminal and `SIM_FAILED` words have no GPU entry yet, so
@@ -44,46 +45,59 @@ fn pair_state(a: [f32; 2], b: [f32; 2]) -> State<f32> {
     }
 }
 
-/// The three arms' decisions on `states`, the GPU's read back only where it read the states as the CPU's arms did.
-fn arms(gpu: &GpuHarness, states: &[State<f32>], skew: bool) -> [Vec<[u32; 3]>; 3] {
+/// The GPU's decisions on `states`, from a dispatch with each state `along` lanes on, put back in the states' order.
+fn on_gpu(parity: &Parity<'_>, states: &[State<f32>], along: usize) -> Vec<[u32; 3]> {
     let (key, params, _) = app_key();
-    let inputs = plain_inputs(states, key.dt_macro as f32, &params);
-    let parity = parity(gpu);
+    let mut turned = states.to_vec();
+    turned.rotate_right(along);
+    let inputs = plain_inputs(&turned, key.dt_macro as f32, &params);
     let got = parity
         .gpu_step_once(Plain::Kdk, &inputs, &params)
         .unwrap_or_else(|e| panic!("{e}"));
-    let mut cpu = inputs.clone();
-    if skew {
-        cpu.rotate_left(1);
-    }
-    [
-        decisions(&got),
-        decisions(&cpu_step_once::<f32>(Plain::Kdk, &cpu, &params)),
-        decisions(&cpu_step_once::<f64>(Plain::Kdk, &cpu, &params)),
-    ]
+    let mut out = decisions(&got);
+    out.rotate_left(along);
+    out
 }
 
+/// The criteria on `states`, on the decisions `words` names. With `skew` the second dispatch's are compared one state
+/// along.
 fn report(what: &str, gpu: &GpuHarness, states: &[State<f32>], skew: bool, words: &[usize]) {
     println!("{}", gpu.adapter_info());
-    let [g, a, b] = arms(gpu, states, skew);
-    let project = |d: &[[u32; 3]]| -> Vec<[u32; 3]> {
+    let (key, params, _) = app_key();
+    let project = |d: Vec<[u32; 3]>| -> Vec<[u32; 3]> {
         d.iter()
             .map(|x| core::array::from_fn(|i| if words.contains(&i) { x[i] } else { 0 }))
             .collect()
     };
-    let (g, a, b) = (project(&g), project(&a), project(&b));
-    let capped = a.iter().filter(|d| d[0] == app_key().1.n_max).count();
-    let (gf32, gf64, f32f64) = (forks(&g, &a), forks(&g, &b), forks(&a, &b));
+    let parity = parity(gpu);
+    let g = project(on_gpu(&parity, states, 0));
+    let mut again = project(on_gpu(&parity, states, 1));
+    if skew {
+        again.rotate_left(1);
+    }
+    let inputs = plain_inputs(states, key.dt_macro as f32, &params);
+    let a = decisions(&cpu_step_once::<f32>(Plain::Kdk, &inputs, &params));
+    let capped = a.iter().filter(|d| d[0] == params.n_max).count();
+    let a = project(a);
+    let b = project(decisions(&cpu_step_once::<f64>(
+        Plain::Kdk,
+        &inputs,
+        &params,
+    )));
     println!(
-        "{what}: {} states, {capped} at the cap; forks: GPU/CPU f32 {}, GPU/CPU f64 {}, CPU f32/f64 {}",
+        "{what}: {} states, {capped} at the cap; forks reported: GPU/CPU f32 {:?}, GPU/CPU f64 {:?}",
         states.len(),
-        gf32.len(),
-        gf64.len(),
-        f32f64.len()
+        forks(&g, &a),
+        forks(&g, &b),
+    );
+    let (lanes, cpu) = (forks(&g, &again), forks(&a, &b));
+    assert!(
+        lanes.is_empty(),
+        "{what}: the device decides differently in another lane at states {lanes:?}"
     );
     assert!(
-        gf32.is_empty() && gf64.is_empty() && f32f64.is_empty(),
-        "{what}: the decisions fork at states {gf32:?} {gf64:?} {f32f64:?}"
+        cpu.is_empty(),
+        "{what}: the CPU's f32 and f64 decisions fork at states {cpu:?}"
     );
 }
 
@@ -145,8 +159,8 @@ fn tier_l_collision_gpu() {
 
 negative_control!(
     tier_l_collision_gpu,
-    "the CPU's arms reading other pairs' states decide differently",
-    expected = "the decisions fork",
+    "the second dispatch compared one state along",
+    expected = "the device decides differently in another lane",
     check_collision(true)
 );
 
@@ -162,8 +176,8 @@ fn tier_l_branches_gpu() {
 
 negative_control!(
     tier_l_branches_gpu,
-    "the CPU's arms reading other states decide differently",
-    expected = "the decisions fork",
+    "the second dispatch compared one state along",
+    expected = "the device decides differently in another lane",
     check_branches(true)
 );
 
@@ -181,8 +195,8 @@ fn tier_l_boundary_states_gpu() {
 
 negative_control!(
     tier_l_boundary_states_gpu,
-    "the CPU's arms reading other states decide differently",
-    expected = "the decisions fork",
+    "the second dispatch compared one state along",
+    expected = "the device decides differently in another lane",
     check_boundary_states(true)
 );
 

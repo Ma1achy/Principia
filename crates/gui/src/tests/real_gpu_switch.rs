@@ -16,7 +16,6 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
-use engine::contract::fast_math::FastMath;
 use engine::field::{Cpu, Field};
 use engine::quadtree::cache::Source;
 use engine::quadtree::device::{Device, Gpu, ModuleHash};
@@ -55,11 +54,7 @@ impl QuadSource for Counted {
 }
 
 fn gpu() -> Device {
-    Gpu::web(
-        "test",
-        "host-lanes",
-        ModuleHash::of("fn main() {}", FastMath::Off),
-    )
+    Gpu::web("test", "host-lanes", ModuleHash::of("fn main() {}"))
 }
 
 /// The horizon: short, so the host's lanes march the start view's quads in moments.

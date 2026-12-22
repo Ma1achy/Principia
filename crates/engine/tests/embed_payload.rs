@@ -64,6 +64,7 @@ fn state() -> (SimConfig, RenderState) {
             links: Links::defaults(),
             integrator: Integrator::default(),
             kernel_variant: KernelVariant::Physics,
+            fast_math: Default::default(),
             horizon: Horizon::at(50.0),
             collision: Collision::default(),
             escape: Default::default(),
@@ -82,14 +83,14 @@ fn state() -> (SimConfig, RenderState) {
 }
 
 fn written(fast_math: FastMath) -> Payload {
-    let (sim, render) = state();
+    let (mut sim, render) = state();
+    sim.fast_math = fast_math;
     let uniforms = SimUniforms::default();
     payload(
         &sim,
         &render,
         &Settings {
             uniforms: &uniforms,
-            fast_math,
             ensemble: (3, 9),
             brightness: None,
             quality: BTreeMap::new(),
@@ -227,7 +228,6 @@ mod per_link {
 
     use std::collections::BTreeMap;
 
-    use engine::contract::fast_math::FastMath;
     use engine::contract::render_state::{Hover, Overlays, Palette, Playhead, RenderState};
     use engine::contract::sim_config::*;
     use engine::contract::sim_uniforms::SimUniforms;
@@ -264,6 +264,7 @@ mod per_link {
                 links,
                 integrator: Integrator::default(),
                 kernel_variant: KernelVariant::Physics,
+                fast_math: Default::default(),
                 horizon: Horizon::at(50.0),
                 collision: Collision::default(),
                 quality: Quality::default(),
@@ -289,7 +290,6 @@ mod per_link {
             &render,
             &Settings {
                 uniforms: &uniforms,
-                fast_math: FastMath::Off,
                 ensemble: (3, 9),
                 brightness: None,
                 quality: BTreeMap::new(),

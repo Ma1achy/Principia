@@ -16,7 +16,6 @@
 //!   ejections and 4 collisions, Closure 122 and 22; the Distance floor 138 triple ejections, 2 + 2 single escapes and 2
 //!   collisions with the stop option off, 71 + 71 single escapes and 2 collisions with it on.)
 
-use engine::contract::fast_math::FastMath;
 use engine::contract::render_state::{Hover, Overlays, Palette, Playhead, RenderState, StainGraph};
 use engine::contract::sim_config::{
     Chart, Collision, Escape, EscapeRule, Horizon, Integrator, KernelVariant, Latent, Links, Lock,
@@ -56,6 +55,7 @@ fn sim(rule: EscapeRule, stop: bool, t: f64) -> SimConfig {
         links: Links::defaults(),
         integrator: Integrator::default(),
         kernel_variant: KernelVariant::Physics,
+        fast_math: Default::default(),
         horizon: Horizon::at(t),
         collision: Collision::default(),
         escape: Escape {
@@ -176,7 +176,6 @@ fn embedded(sim: &SimConfig) -> Vec<u8> {
     };
     let settings = Settings {
         uniforms: &uniforms,
-        fast_math: FastMath::Off,
         ensemble: (0, 1),
         brightness: None,
         quality: Default::default(),

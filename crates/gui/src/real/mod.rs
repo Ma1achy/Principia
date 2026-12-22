@@ -26,7 +26,8 @@ use engine::contract::sim_config::SimConfig;
 use engine::contract::stain::assembled::Tier;
 use engine::contract::stain::chart_position;
 use engine::contract::stain::view::{self, CompileError, FrameInputs, Records, Stain, StainView};
-use engine::field::{Field, FieldBackend, RecordBytes, Stored};
+use engine::field::{measured, Field, FieldBackend, RecordBytes, Stored};
+use engine::render::colour::outcome::{shown, Shown};
 
 use crate::stain::needs::Run;
 
@@ -731,7 +732,7 @@ impl RealCanvas {
         (payload.field.size, payload.field.rgba8())
     }
 
-    /// The starting-state quantities of the field's samples, read from the records' descriptors: which payload they
+    /// The quantities of the field's samples a contour at the playhead reads, from the records drawn: which payload they
     /// are of, the field's size, the names and each name's samples (rows from the bottom), the rectangle unset. `None` where the records
     /// hold outcomes alone.
     pub fn scalars(&self) -> Option<crate::side::FigureScalars> {
@@ -740,7 +741,7 @@ impl RealCanvas {
         let at = |f: fn(&engine::field::Record) -> f64| -> Vec<f64> {
             stored.records.iter().map(f).collect()
         };
-        let columns = vec![
+        let mut columns = vec![
             at(|r| f64::from(r.ic.K_0) + f64::from(r.ic.V_0)),
             at(|r| f64::from(r.ic.K_0)),
             at(|r| f64::from(r.ic.V_0)),
@@ -752,13 +753,38 @@ impl RealCanvas {
             at(|r| f64::from(r.ic.lambda_mag)),
             at(|r| f64::from(r.ic.r_min_pair_0)),
         ];
+        let read: Vec<_> = stored
+            .records
+            .iter()
+            .map(|r| r.read(&stored.read))
+            .collect();
+        // A sample that decoded to no system has no end, state or drift to draw a line through.
+        let ended = |name: &str| -> Vec<f64> {
+            read.iter()
+                .zip(&payload.field.outcomes)
+                .map(|(s, o)| match measured::scalar(s, name) {
+                    Some(x) if shown(o.state, o.detail, false) != Shown::DecodeFailed => {
+                        f64::from(x)
+                    }
+                    _ => f64::NAN,
+                })
+                .collect()
+        };
+        let tick = f64::from(stored.read.dt_macro);
+        columns.extend([
+            ended("t_end_step").into_iter().map(|t| t * tick).collect(),
+            ended("state"),
+            ended("d_min"),
+            ended("energy_drift"),
+        ]);
         Some(crate::side::FigureScalars {
             id,
             // Where the quad is on the figure is the side's to say.
             rect: [0.0; 4],
             size: payload.field.size,
             names: vec![
-                "E", "K", "U", "virial", "m1", "m2", "m3", "rho", "lambda", "r_min",
+                "E", "K", "U", "virial", "m1", "m2", "m3", "rho", "lambda", "r_min", "t_end",
+                "state", "d_min", "drift",
             ],
             columns,
         })

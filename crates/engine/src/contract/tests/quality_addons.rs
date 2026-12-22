@@ -10,6 +10,8 @@
 //!   quality group.
 
 use crate::contract::canonical;
+#[cfg(feature = "controls")]
+use crate::contract::keys::SimKey;
 use crate::contract::sim_config::{
     Chart, Checkerboard, Collision, Horizon, Integrator, KernelVariant, Links, Lock, Plane,
     Quality, SimConfig, Slice, SliceFrame, Window, Z_Q3,
@@ -42,6 +44,7 @@ fn sim(quality: Quality) -> SimConfig {
         links: Links::defaults(),
         integrator: Integrator::default(),
         kernel_variant: KernelVariant::Physics,
+        fast_math: Default::default(),
         horizon: Horizon::at(50.0),
         collision: Collision::default(),
         escape: Default::default(),
@@ -165,7 +168,9 @@ validation::negative_control!(
     expected = "the spread copy add-on changes copy 0's quad key",
     check_quad_key(&|anchor, copy| {
         let mut k = shipped(anchor, copy);
-        k.sim.quality = anchor.quality.clone();
+        let mut config = k.sim.config().clone();
+        config.quality = anchor.quality.clone();
+        k.sim = SimKey::raw(config);
         k
     })
 );

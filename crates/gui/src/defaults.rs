@@ -55,6 +55,7 @@ pub fn state(t: f64, stain_graph: StainGraph) -> (SimConfig, RenderState) {
             links: Links::defaults(),
             integrator: Integrator::default(),
             kernel_variant: KernelVariant::Physics,
+            fast_math: Default::default(),
             horizon: Horizon::at(T_MAX),
             collision: Collision::default(),
             escape: Default::default(),

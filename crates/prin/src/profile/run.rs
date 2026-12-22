@@ -251,6 +251,7 @@ pub(crate) fn skeleton() -> (SimConfig, RenderState) {
         links: Links::defaults(),
         integrator: Integrator::default(),
         kernel_variant: KernelVariant::Physics,
+        fast_math: Default::default(),
         horizon: Horizon::at(0.0),
         collision: Collision::default(),
         escape: Default::default(),

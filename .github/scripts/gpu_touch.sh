@@ -2,7 +2,7 @@
 # Prints which GPU shards this run needs: `run`, whether any; `kernel`, whether the kernel's build reads what changed;
 # and `shards`, gpu-shard's matrix entries as JSON. Without BASE_REF (push, schedule, dispatch) it's every shard. On a
 # pull request it's every shard when its diff against origin/$BASE_REF touches one of `paths`, git pathspecs, or one of
-# `host`, the engine's code that runs the kernel (without the kernel's build), else the render controls alone when it
+# `host`, the code that runs the kernel (without the kernel's build), else the render controls alone when it
 # touches crates/render, else none.
 # `paths` covers every entry of kernel_cache::INPUTS (xtask/tests/ci_gpu_kernel.rs).
 set -euo pipefail
@@ -28,7 +28,7 @@ paths=(
 )
 
 # The engine's GPU host side, which dispatches the kernel and reads its buffers back: a change here can break CPU/GPU
-# agreement while the kernel's build stays the same.
+# agreement while the kernel's build stays the same. And the three-arm test, which only these shards run.
 host=(
   crates/engine/src/bringup.rs
   crates/engine/src/compute.rs
@@ -38,6 +38,8 @@ host=(
   crates/engine/src/gpu.rs
   crates/engine/src/quadtree/device.rs
   crates/engine/src/quadtree/gpu.rs
+  crates/validation/src/three_arm.rs
+  crates/validation/tests/gpu_kernel
 )
 
 render='{"name": "controls render", "controls": "render"}'
