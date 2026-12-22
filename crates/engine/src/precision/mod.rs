@@ -42,9 +42,8 @@ pub use crate::decode_dispatch::{decode_only, decode_only_with};
 
 use crate::compute::ComputeError;
 use crate::contract::sim_config::SimConfig;
-use crate::contract::sim_uniforms::{dt_macro_for, SimUniforms};
 use crate::dispatch::validate::validate;
-use crate::first_slice::{Quad, SliceChart};
+use crate::first_slice::{sim_uniforms, Quad, SliceChart};
 
 /// The full-f64 `SimState` (payload §1) the Precision ring returns.
 pub type SimState64 = SimStateBaseOf<f64>;
@@ -64,23 +63,11 @@ pub struct MarchKey64 {
     pub stop_on_escape: bool,
 }
 
-/// `sim_key`'s march values at f64: its horizon `T`, `dt_macro` the horizon's, its `Δ_sync`, its escape group's stop
-/// option, every other loop value Part 3's default, validated as dispatch validates it (under `none`, `Δ_sync` whole
-/// blocks within the interval cap, as [`crate::first_slice::uniforms_for`] holds it); dispatch's refusal as an error.
+/// `sim_key`'s march values at f64: its [`sim_uniforms`], the ones the f32 march reads, validated as dispatch validates
+/// them; dispatch's refusal as an error.
 pub fn march_key(sim_key: &SimConfig) -> Result<MarchKey64, ComputeError> {
-    let t = sim_key.horizon.t;
-    let uniforms = SimUniforms {
-        t_horizon: t,
-        dt_macro: dt_macro_for(t),
-        delta_sync: sim_key.horizon.delta_sync,
-        stop_on_escape: sim_key.escape.stop_on_escape,
-        ..SimUniforms::default()
-    };
     let refused = |e: crate::dispatch::validate::DispatchError| ComputeError(format!("{e:?}"));
-    if sim_key.integrator.regularisation == crate::contract::sim_config::Regularisation::None {
-        crate::dispatch::validate::check_none_grid(uniforms.delta_sync, uniforms.n_max)
-            .map_err(refused)?;
-    }
+    let uniforms = sim_uniforms(sim_key).map_err(refused)?;
     let valid = validate(&uniforms).map_err(refused)?;
     Ok(MarchKey64 {
         loop_values: valid.wrapper_uniforms_f64(),

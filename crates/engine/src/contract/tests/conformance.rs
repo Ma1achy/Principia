@@ -1682,6 +1682,7 @@ mod conformance_cases {
         hover: Hover,
         horizon: Horizon,
         links: Links,
+        collision: Collision,
         escape: crate::contract::sim_config::Escape,
         quality: crate::contract::sim_config::Quality,
         integrator: Integrator,
@@ -1710,6 +1711,7 @@ mod conformance_cases {
                 hover: Hover::default(),
                 horizon: sim().horizon,
                 links: sim().links,
+                collision: sim().collision,
                 escape: sim().escape,
                 quality: sim().quality,
                 integrator: sim().integrator,
@@ -1762,6 +1764,9 @@ mod conformance_cases {
                     &mut self.horizon,
                     h.clone(),
                 ))),
+                Edit::Sim(SimField::Collision(c)) => Edit::Sim(SimField::Collision(
+                    std::mem::replace(&mut self.collision, c.clone()),
+                )),
                 Edit::Sim(SimField::Escape(e)) => Edit::Sim(SimField::Escape(std::mem::replace(
                     &mut self.escape,
                     e.clone(),
@@ -1973,6 +1978,7 @@ mod conformance_cases {
                     lock: self.lock.clone(),
                     horizon: self.horizon.clone(),
                     links: self.links.clone(),
+                    collision: self.collision.clone(),
                     escape: self.escape.clone(),
                     quality: self.quality.clone(),
                     integrator: self.integrator,

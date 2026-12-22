@@ -9,8 +9,8 @@
 //! - `tier_table_restore`: a record read back at each number of tiers is the state it was written from where it holds
 //!   it, and the default, said, where it does not; a node whose text this build lacks or has changed is said.
 //! - `tier_table_march_identity`: the march's identity is the same on every call, another for each constant changed
-//!   (the substep law, a threshold, each step-control value at either width), and the same under another horizon, `Δ_sync`
-//!   or stop option, which the sim key holds.
+//!   (the substep law, a threshold, each step-control value at either width), and the same under another horizon, `Δ_sync`,
+//!   `r_coll` or stop option, which the sim key holds.
 
 use engine::contract::canonical;
 use engine::contract::render_state::{Occupant, RenderState};
@@ -329,11 +329,11 @@ fn tier_table_march_identity() {
         let law = base.with_substep_law(r_sub, gamma_sub, n_max);
         check_march(&march_of(&law.expect("a substep law"), |_| {}, |_| {}));
     }
-    let r_coll = SimUniforms {
-        r_coll: base.r_coll * 2.0,
+    let tau = SimUniforms {
+        tau: base.tau * 2.0,
         ..base
     };
-    check_march(&march_of(&r_coll, |_| {}, |_| {}));
+    check_march(&march_of(&tau, |_| {}, |_| {}));
 
     let edits: [fn(&mut HgParams<f64>); 10] = [
         |p| p.eta *= 2.0,
@@ -355,6 +355,7 @@ fn tier_table_march_identity() {
     // What the sim key holds is no part of it.
     let held = SimUniforms {
         delta_sync: base.delta_sync * 2.0,
+        r_coll: base.r_coll * 2.0,
         stop_on_escape: !base.stop_on_escape,
         ..base.with_horizon(100.0)
     };

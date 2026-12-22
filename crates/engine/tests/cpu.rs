@@ -18,6 +18,7 @@ mod backwards_table_blend_place;
 mod backwards_table_depth;
 mod backwards_table_extended;
 mod baked_cap;
+mod blast_radius;
 mod blend_chart;
 mod bringup;
 mod builtins_as_yours;

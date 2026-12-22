@@ -26,7 +26,7 @@ use engine::contract::render_state::{
 };
 use engine::contract::sample::{Sample, Start};
 use engine::contract::set_field::{Edit, HistoryKey, RenderField, SetField, SimField};
-use engine::contract::sim_config::{Plane, SimConfig};
+use engine::contract::sim_config::{Collision, Plane, SimConfig};
 use engine::contract::snapshot::{LiveMemory, Snapshot};
 use engine::contract::store::StateStore;
 use engine::hover::{orbit_key, trace, HoverKey};
@@ -176,6 +176,9 @@ fn every_edit() -> Vec<Edit> {
         SimField::Chart(s.chart.clone()),
         SimField::Window(s.chart.window),
         SimField::Horizon(s.horizon.clone()),
+        SimField::Collision(Collision {
+            r_coll: 1.0 / 700.0,
+        }),
         SimField::Escape(s.escape.clone()),
         SimField::Integrator(s.integrator),
         SimField::Quality(s.quality.clone()),
@@ -211,6 +214,7 @@ fn every_edit() -> Vec<Edit> {
             | SimField::Chart(_)
             | SimField::Window(_)
             | SimField::Horizon(_)
+            | SimField::Collision(_)
             | SimField::Escape(_)
             | SimField::Integrator(_)
             | SimField::Quality(_)

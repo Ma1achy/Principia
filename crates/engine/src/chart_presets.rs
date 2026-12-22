@@ -19,9 +19,9 @@
 //! The plane is only right on the default links, so [`ChartPreset::edits`] sends them and [`ChartPreset::of`] requires
 //! them.
 //!
-//! **Not carried.** A reference config also names a collision radius and an escape radius. The sim key holds neither
-//! (the key's collision group is empty and the escape rule is Fewbody's), so a config preset sets the plane and the
-//! horizon only.
+//! **Not carried.** A reference config also names a collision radius and an escape radius. The escape rule is Fewbody's,
+//! which reads no radius, and the collision radius is the user's setting, which picking a preset leaves as it is: a
+//! config preset sets the plane and the horizon only.
 
 use crate::contract::set_field::SimField;
 use crate::contract::sim_config::{

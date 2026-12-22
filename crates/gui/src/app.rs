@@ -2362,6 +2362,7 @@ impl<S: EngineSide> App<S> {
         w.run.mirror(&self.snapshot.sim.escape);
         w.run.mirror_occupant(&self.snapshot.sim.integrator);
         w.run.mirror_quality(&self.snapshot.sim.quality);
+        w.run.mirror_collision(&self.snapshot.sim.collision);
         windows::run::activate(id, &mut w.run, &self.snapshot.sim.horizon, edits);
         windows::profiler::activate(id, &mut w.profiler);
         windows::display::activate(id, &mut w.display);
@@ -2446,6 +2447,7 @@ impl<S: EngineSide> App<S> {
                         w.run.mirror(&snapshot.sim.escape);
                         w.run.mirror_occupant(&snapshot.sim.integrator);
                         w.run.mirror_quality(&snapshot.sim.quality);
+                        w.run.mirror_collision(&snapshot.sim.collision);
                         windows::run::show(
                             ui,
                             keys,
@@ -2628,6 +2630,7 @@ impl<S: EngineSide> App<S> {
             SimField::Links(sim.links),
             SimField::Integrator(sim.integrator),
             SimField::Horizon(sim.horizon),
+            SimField::Collision(sim.collision),
             SimField::Escape(sim.escape),
             SimField::Quality(sim.quality),
         ]

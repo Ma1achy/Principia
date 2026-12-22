@@ -441,7 +441,8 @@ table.
   and the other pinned classes are not
 - Memory estimator: payload, word buffer and render targets (TASK-M5-10)
 - Memory budgets, the hard cap and continuous pressure (TASK-M5-11)
-- Blast radius: what each knob invalidates, and r_coll on the sim key (TASK-M5-12)
+- Blast radius: what each knob invalidates, and r_coll on the sim key (TASK-M5-12). Built (`engine::contract::invalidate`,
+  read off the keys; the Run window sends `r_coll`). The warning beside each setting (TASK-M8-03) is not
 - Navigation as chart-uniform edits: in-plane re-addressing and new identities (TASK-M5-13)
 - The quad source seam: submit, poll and cancel by job; a source never blocks, the browser's read is `Poll::Pending`,
   and the planner holds the in-flight limit (TASK-M5-14). The seam, the real march on worker threads and on the calling thread (several jobs in flight, each cancelled by

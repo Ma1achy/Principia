@@ -316,8 +316,8 @@ the hash differs it says so. The snapshot, the link and the `tEXt` chunk carry t
 **The march's identity.** Tier 1 also holds the 64-bit FNV-1a, sixteen hex digits, of the constants a view's `SimConfig`
 does not hold and its march runs under: the substep law, the thresholds and floors, the units, the regularisers' step
 control at f64 and f32 (`η`, `Δ_ref`, the predictive limit, the step budget, the landing's retakes), and the version of
-what a march's outputs mean (`engine::embed_payload::march_identity`). A new default for the horizon, `Δ_sync` or the
-stop option leaves it alone: `SimConfig` holds those. A record under other constants loads, because the view is the
+what a march's outputs mean (`engine::embed_payload::march_identity`). A new default for the horizon, `Δ_sync`,
+`r_coll` or the stop option leaves it alone: `SimConfig` holds those. A record under other constants loads, because the view is the
 same, and says its pixels may differ.
 
 **The Print graph travels in `RenderState` (`principia_print_graph.md` §9).** `RenderState.print` is part of the

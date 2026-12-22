@@ -135,6 +135,7 @@ pub fn key(sim: &SimConfig) -> u64 {
             r#""chart":{"#,
             1,
         )
+        .replacen(r#""collision":{"r_coll":0.001}"#, r#""collision":{}"#, 1)
         .replacen(r#""fast_math":"off","#, "", 1)
         .replacen(r#""horizon":{"delta_sync":0.125,"#, r#""horizon":{"#, 1)
         .replacen(

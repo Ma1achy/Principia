@@ -361,8 +361,7 @@ pub struct MarchKey {
     pub loop_values: WrapperUniforms<f32>,
     /// `Δ_sync` at f32, the landing grid ([`crate::dispatch::validate::Validated::delta_sync_f32`]).
     pub delta_sync: f32,
-    /// The collision threshold of the key's `r_coll` ([`crate::dispatch::validate::Validated::collision_radius`]),
-    /// Part 3's default `r_coll = 1e-3`: the collision branch fires as dispatch's integration would.
+    /// The collision threshold of the key's `r_coll` ([`crate::dispatch::validate::Validated::collision_radius`]).
     pub radius: CollisionRadius,
     /// Whether the first escape label stops the march ([`crate::dispatch::validate::Validated::stop_on_escape`]): off,
     /// the default, the label is live; on, the first label ends the march and stays (`kernel::driver::cadence`'s note).
@@ -371,8 +370,9 @@ pub struct MarchKey {
     pub fast_math: FastMath,
 }
 
-/// The compute uniforms of `sim`: its horizon, its `Δ_sync` and its escape group's stop option, every other field
-/// Part 3's default. The one place a `SimConfig`'s clock and stop option become the engine's `SimUniforms`.
+/// The compute uniforms of `sim`: its horizon, its `Δ_sync`, its `r_coll` and its escape group's stop option, every other
+/// field Part 3's default. The one place a `SimConfig`'s values become the engine's `SimUniforms`: every march, on the
+/// CPU at either width and on the GPU, reads them from here, so no two sides test another `r_coll`.
 ///
 /// Under `none` the key's `Δ_sync` and `N_max` must make whole blocks within the interval step cap
 /// ([`crate::dispatch::validate::check_none_interval`]).
@@ -381,6 +381,7 @@ pub fn sim_uniforms(sim: &SimConfig) -> Result<SimUniforms, DispatchError> {
         t_horizon: sim.horizon.t,
         dt_macro: dt_macro_for(sim.horizon.t),
         delta_sync: sim.horizon.delta_sync,
+        r_coll: sim.collision.r_coll,
         stop_on_escape: sim.escape.stop_on_escape,
         ..SimUniforms::default()
     };
