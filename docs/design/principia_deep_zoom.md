@@ -6,13 +6,13 @@
 
 ## The precision split (the CPU/GPU seam, decode side)
 
-Deep zoom is the **decode-side instance** of "CPU high-fidelity, GPU throughput." The global/nonlinear precision lives in **f64 on the CPU**; the GPU does only **local, relative, f32** arithmetic. Two mechanisms implement it: quad-local coordinates for the UV→sample step, and the linearised decoder for the sample→IC step.
+Deep zoom is the **decode-side instance** of "CPU high-fidelity, GPU throughput." The global/nonlinear precision lives in **f64 on the CPU**; the GPU does only **local, relative, f32** arithmetic. Two mechanisms implement it: quad-local coordinates for the UV→sample step, and the linearised decoder for the sample→IC step, which the CPU expands itself.
 
 | Component | Precision | Job |
 |---|---|---|
-| CPU (quadtree manager) | f64 | quad bounds, centre/half-width, `x₀` and `J_D`, scheduling |
-| GPU (per-quad uniforms) | f32 | `c, h, x₀, J_D` — exact half-widths, slight centre offset |
-| GPU (kernel) | f32 | quad-local sample positions, IC via `x₀ + J_D·δ`, integration |
+| CPU (quadtree manager) | f64 | quad bounds, centre/half-width, `x₀` and `J_D`, each patched sample's `x₀ + J_D·δ`, narrowed once to its f32 record, scheduling |
+| GPU (per-quad uniforms) | f32 | `c, h` — exact half-widths, slight centre offset; no `x₀` or `J_D` |
+| GPU (kernel) | f32 | quad-local sample positions, integration from the finished records |
 | Pixel inspector | f64 (CPU) | single-trajectory witness at full precision |
 
 **Coordinate conventions (the CPU/GPU seam is also a Y-convention seam — see `principia_coordinate_conventions_note.md`).** Three spaces nest, and the CPU and GPU must share the same orientation or the quad-local decode is silently mirrored:
@@ -72,17 +72,17 @@ ulp, and the criterion holds while the step spans at least 16 ulps.
 
 **Fix.** Linearise the decode about the quad centre. Error is `O(h²)` — at depth 30, `h ~ 10⁻⁹`, so error `~ 10⁻¹⁸`, far below anything representable.
 
-- **CPU precompute (f64), per deep quad:** evaluate the full decode at the centre, `x₀ = D(c_u, c_v)` in f64 (the reference IC); compute `J_D = ∂D/∂(u,v)` at the centre by **central differences in f64** (two decode evals per axis, the step rule below). *13 Nov 2026 (R-989, RQ-797 Q1 (a)):* `x₀` and `J_D` stay on the CPU; nothing of them is uploaded for the integrator. *Was:* "Pass `x₀` (→f32) and `J_D` (→f32) as uniforms."
-- **CPU expansion (f64), per patched sample (R-989, RQ-797 Q1 (a), 13 Nov 2026):** `x = x₀ + J_D · δ` in f64, where `δ` is the quad-local UV offset, narrowed once to f32: that is the sample's record, the correctly rounded value of its f64 sum, the same on every backend (with R-991's pinned maths library). The GPU reads only finished records and runs neither the nonlinear pipeline nor the patch; collapse and `AT_F32_FLOOR` are read on the CPU from the narrowed records, with nothing read back (R-142). A patched sample carries the quad centre's descriptor, tag and branch words, which R-990's check makes right on every patched quad. *Was:* "- **GPU kernel (f32):** `x = x₀ + J_D · δ`, where `δ` is the quad-local UV offset. A few fused multiply-adds (continuous — the decode is not a branch input, so FMA latitude here is honest divergence, not a determinism concern); the nonlinear pipeline never runs on the GPU."
+- **CPU precompute (f64), per deep quad:** `x₀ = D(c_u, c_v)`, the full decode at the centre, and `J_D = ∂D/∂(u,v)` there by the chart's exact slopes: the one decode source run at dual numbers, one seed a column, on the chart as the field holds it. Central differences are the check of the slopes, never their source. `x₀` and `J_D` stay on the CPU; nothing of them is uploaded for the integrator.
+- **What has no patch.** A quad is decoded exactly, sample by sample, where its chart declares no exact slope, its footprint meets a kink, its centre or a corner is no system, or a slope is not finite.
+- **A morph between two views** has a patch of its own, since its ends may have no slope and its great circle turns fast near opposite shapes. The blend is decoded at nine points of the quad, its centre, corners and edge midpoints. The slopes are the differences across the quad: a slope's error reaches a sample only times the half-width, so at any depth this one's is far under the patch's own curvature error. The patch is taken only where it is within 1/64 of the distance between neighbouring samples of the exact decode at all eight outer points; a quad that is not, or holds the pin, a blank or a change of flags, is decoded sample by sample.
+- **CPU expansion (f64), per patched sample:** `x = x₀ + J_D · δ` in f64, where `δ` is the quad-local UV offset, taken from the sample's index and the half-width; narrowed once to f32, that is the sample's record, the correctly rounded value of its f64 sum and the same on every backend. This is a quad's forward table with one cell: the same records, by the same builder, as the exact table. The GPU reads only finished records and runs neither the nonlinear pipeline nor the patch; collapse and `AT_F32_FLOOR` are read on the CPU from the narrowed records, with nothing read back. A patched sample carries the quad centre's descriptor, tag and branch words.
 
-**`J_D`'s step rule (R-633, closing RQ-600).** Every central-difference Jacobian of the decode takes the encode
-contract's step (`principia_inverse_encode_contract.md` Part 4, "How it is evaluated"): along input coordinate `k`,
-`h_k = ε^{1/3}·max(1, |x_k|)` in f64, `ε` f64's machine epsilon and `x_k` the coordinate stepped (`u` or `v` for
-`J_D`, `z_k` for the latent Jacobian), the difference divided by the step actually taken, `(x + h) − (x − h)` as
-rounded in f64, not by `2h`. It is `J_D`'s step, the latent Jacobian's (below) and the trace fade's Jacobian's (R-596,
-`principia_lines.md` §8). A secant at the quad's half-width is not this rule: that is the cell-width collapse the
-prototype records, and the fix it needs is a Jacobian not built by a secant at the cell width (R-633, RQ-600's option
-(b) rejected).
+**The central difference's step.** Where a decode's Jacobian is taken by a central difference (the check of `J_D`, the
+latent Jacobian below, the trace fade's), it takes the encode contract's step
+(`principia_inverse_encode_contract.md` Part 4, "How it is evaluated"): along input coordinate `k`,
+`h_k = ε^{1/3}·max(1, |x_k|)` in f64, `ε` f64's machine epsilon and `x_k` the coordinate stepped, the difference divided
+by the step actually taken, `(x + h) − (x − h)` as rounded in f64, not by `2h`. A secant at the quad's half-width is not
+this rule: that is the cell-width collapse the prototype records.
 
 **What the precision buys, and where the floor sits (R-632, closing RQ-578).** The nonlinear precision lives in `x₀` (computed in f64, so its f32 cast is the best possible representation of the true centre IC). `J_D` is *rates of change* — `O(1)`, no precision lost in f32. But `x = x₀ + J_D·δ` is an absolute f32 number of order `|x₀|`, and the f32 integrator on the GPU starts from it: adjacent ICs closer than f32's ulp at `|x₀|` are one IC to it, whichever decoder produced them. So on the f32 GPU path the linearised decoder's floor is the **measured value, quoted with the coordinate magnitude `|x₀|`** (§1's rule), not a fixed depth: a gate measures the f32 GPU path's distinguishable depth as integrated, at stated coordinate magnitudes (REQ-DEC-052), and the docs and the gates take the measured value, an R-71 calibration (REQ-DEC-051). The linear path stays, for speed (below) and for the f64-anchored decode (§ "Couplings to the contract", c). A floor near ~50 needs the sum and the integration in f64: on the CPU, or the precision ladder under RQ-577, ruled after M3 (R-630). *Was:* "**Why the precision survives.** The nonlinear precision lives in `x₀` (computed in f64, so its f32 cast is the best possible representation of the true centre IC). `J_D` is *rates of change* — `O(1)`, no precision lost in f32. Floor moves from ~23 to **~50+**."
 
@@ -94,11 +94,11 @@ prototype records, and the fix it needs is a Jacobian not built by a secant at t
 
 Jacobian cost: microseconds per quad on the CPU, amortised over `N²` samples. Negligible.
 
-**The latent Jacobian (R-550, RQ-341 (a)).** A second Jacobian shares this method and is not `J_D`: a CPU, f64,
+**The latent Jacobian.** A second Jacobian of the decoder is not `J_D`: a CPU, f64,
 central-difference Jacobian `∂x/∂z` of the decoder with **8 columns**, one per latent direction (two decode evaluations
-per direction, the step rule `J_D`'s, above, with `x_k = z_k`), at a latent point (`z₀`, or the hovered pixel's on an
+per direction, at the step above with `x_k = z_k`), at a latent point (`z₀`, or the hovered pixel's on an
 affine chart). It is taken
-of the decoder's output in the view's coordinates, after canonicalisation, the scale gauge and `η_E` (RQ-345 (b)), so
+of the decoder's output in the view's coordinates, after canonicalisation, the scale gauge and `η_E`, so
 it differentiates the state the integrator starts from. The compass's Jacobi and Shape views and their steer read it
 (render_gui_spec § "The compass: look and views (R-451, R-452)"): `J q̂₁`, `J q̂₂` on the slice plane's orthonormalised
 pair, the area stretch `√(|J q̂₁|²|J q̂₂|² − (J q̂₁·J q̂₂)²)` on that pair, so it does not move with the zoom σ or the
@@ -114,7 +114,7 @@ Built in three layers, each a working system; later layers add capability withou
 |---|---|---|
 | **0 — flat grid** | no cache | Defines the three contracts: `SimState` (compute output), decoder (quad-local UV → IC), fragment shader (`SimState` → colour) |
 | **1 — quad cache + ancestor fallback** | slippy map | Panning never blanks — a cached ancestor always shows; zoom shows blurry ancestors that sharpen as children finish. Data flow identical to L0; CPU tracks cache membership only; **no sim data flows GPU→CPU**; FIFO queue |
-| **2 — adaptive refinement** | budget allocation | CPU→GPU adds the linearised-decoder uniforms; refinement driven by trajectory coherence / ensemble spread (FTLE is on from Medium up — memory-tiers doc) |
+| **2 — adaptive refinement** | budget allocation | CPU→GPU adds the patched quads' records, expanded on the CPU; refinement driven by trajectory coherence / ensemble spread (FTLE is on from Medium up — memory-tiers doc) |
 
 **The quadtree is adaptive scientific sampling, not just LOD.** It allocates simulation budget by *local dynamical complexity*: smooth basin interiors stay coarse even at large screen area; filamentary boundaries refine even when visually small. "Resolution" means both screen resolution and dynamical-complexity resolution.
 
@@ -135,8 +135,8 @@ only. On a latent or flat chart, which has no limit on pan or zoom-out (`princip
 "Latent and flat charts: no limit on pan or zoom-out"), the f32 floor arrives sooner at large chart coordinates, because
 the floor depends on where you zoom; (iii) and (iv), with R-537 EX8's root-cell anchor for the f32 centre (TASK-M8-57),
 handle it there as at the root. Far from the origin the decoder saturates (`principia_chart_reference.md` §0), and the
-f64 decode is flat there too: `σ` rounds to 1 in f64 past about 37 and `tanh` to ±1 past about 19, so `J_D`'s central
-differences (§2 a) are 0, and the full and the linearised decoders' samples collapse because the field is flat, not
+f64 decode is flat there too: `σ` rounds to 1 in f64 past about 37 and `tanh` to ±1 past about 19, so `J_D`
+(§2 a) is 0, and the full and the linearised decoders' samples collapse because the field is flat, not
 because f32 has run out; (iii) and (iv) fire at home zoom. Stopping refinement there is harmless, the field being flat,
 at a quad whose f64 `J_D` columns along the view's plane are all 0. A band quad (`principia_chart_reference.md` §5.4),
 saturated along one in-plane axis only, also collapses and then stops terminally at (iv) (REQ-SCHED-062), above the
@@ -168,13 +168,13 @@ not raised for a quad every collapsed pair of which is a saturation collapse". *
 
 ## Couplings to the contract
 
-**a. The linearised object is the full chart→IC composite, not the decoder `D` alone.** What varies with `(u,v)` is the whole map: quad UV → `Φ` → z → decode → canonicalise → physical. Because `J_D` is taken by **central differences in f64**, the deep-zoom path is chart-agnostic — it linearises whatever the composite is, including nonlinear axis warps, the invariant downstream solve, and the Burrau curve embed. The four axis kinds need **zero** special-casing here. The one thing not to do: linearise only the innermost decoder and drop the chart map's contribution.
+**a. The linearised object is the full chart→IC composite, not the decoder `D` alone.** What varies with `(u,v)` is the whole map: quad UV → `Φ` → z → decode → canonicalise → physical. Because `J_D` is the one decode source run at dual numbers, the deep-zoom path is chart-agnostic — it linearises whatever the composite is, including nonlinear axis warps, the invariant downstream solve, and the Burrau curve embed. The four axis kinds need **zero** special-casing here. The one thing not to do: linearise only the innermost decoder and drop the chart map's contribution.
 
-**b. `|det J_D|` is the shared measure weight from Part 2.5.** `J_D = ∂physical/∂(u,v)` factors through the link derivatives (softmax Jacobian, sigmoid slope, curve tangent). Its determinant *is* the local sampling-measure factor that Part 2.5 requires to travel with a link for quantitative honesty. The CPU already computes `J_D` per deep quad for the linear decode — take `|det J_D|` and the per-quad measure weight is free. Integrity machinery and deep-zoom machinery share one Jacobian; compute once, use for both.
+**b. `|det J_D|` is the shared measure weight from Part 2.5.** `J_D = ∂physical/∂(u,v)` factors through the link derivatives (softmax Jacobian, sigmoid slope, curve tangent). Its determinant *is* the local sampling-measure factor that Part 2.5 requires to travel with a link for quantitative honesty. `J_D` is 15 × 2, so its `|det J_D|` is the Gram area factor `√det(J_DᵀJ_D)`. The linear decode computes one a quad, at the centre; the measure weight is per sample, from each sample's own slope.
 
-*13 Nov 2026 (R-996, RQ-800 (a)):* the measure weight is per sample, the Gram area factor `√det(J_DᵀJ_D)` of each sample's own exact (tier 1) or implicit (tier 2) slope, not one `|det J_D|` per quad; on a tier-3 map a central difference at R-633's step per sample, labelled, admitted per map only by the Richardson check written before any run, a map that fails giving unweighted chart-area fractions (REQ-VAL-094). Where the paragraph above takes the weight once per quad from the patch's `J_D`, it is the *Was*.
+On a map with no exact slope the weight is a central difference per sample, labelled, admitted per map only by a Richardson check written before any run; a map that fails gives unweighted chart-area fractions.
 
-**c. The f64-anchored decode isolates CPU/GPU divergence to the integrator.** Once the decode is anchored in f64 (`x₀`, `J_D` both f64-computed), the GPU's IC is the best f32 representation of the true IC, so the *decode* barely diverges between CPU and GPU. The divergence the pixel inspector then shows is almost purely **integration** divergence — exactly the quantity worth witnessing. The linearised decoder doesn't only buy depth; it cleans the divergence signal.
+**c. The f64-anchored decode isolates CPU/GPU divergence to the integrator.** Once the decode is anchored in f64 (`x₀`, `J_D` both f64-computed), the record the GPU reads is the best f32 representation of the true IC, so the *decode* barely diverges between CPU and GPU. The divergence the pixel inspector then shows is almost purely **integration** divergence — exactly the quantity worth witnessing. The linearised decoder doesn't only buy depth; it cleans the divergence signal.
 
 ---
 

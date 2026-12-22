@@ -1,0 +1,11 @@
+{
+  "gate": "det-jd-links",
+  "inputs": ["links.json", "default_parameters.json"],
+  "threshold": {
+    "value": 1e-11,
+    "requirement": "the area factor of the decoder's slopes is the exponential of the links' summed log-dets",
+    "status": "provisional",
+    "ruling": "proposed before any run: f64 rounding, about 1e-16, through links whose slopes fall to 1e-2 at the points' edge, with room for the decode's hundred operations"
+  },
+  "min_regions": { "value": null, "requirement": "every selection of the blocks' links" }
+}

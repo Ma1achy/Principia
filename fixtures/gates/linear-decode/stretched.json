@@ -1,0 +1,7 @@
+{
+  "description": "The slopes a thousandth too long: the error falls as h, not h².",
+  "charts": ["latent", "shape_sphere_exponential", "lz_energy"],
+  "centre": [0.3701171875, 0.6103515625],
+  "slopes": "stretched",
+  "expected": "fail"
+}

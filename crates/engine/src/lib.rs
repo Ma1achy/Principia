@@ -258,6 +258,9 @@ pub mod ftle;
 // documented in the module itself, whose links resolve there.
 pub mod forward_table;
 
+/// Deep zoom's linearised decoder: a quad's centre and exact slopes in f64, expanded per sample and narrowed once.
+pub mod deep;
+
 // The backwards table on the CPU: a chart's state-to-chart-point direction by a baked table and a search; documented in
 // the module itself, whose links resolve there.
 pub mod backwards_table;

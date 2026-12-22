@@ -25,7 +25,7 @@
 
 use crate::chart::{Chart, ValidationResult, REGISTRY};
 use crate::dual::Dual;
-use crate::generated::links::Selection;
+use crate::generated::links::{LinkParams, Selection};
 
 /// How a chart's slopes are obtained.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -229,10 +229,15 @@ fn components(ic: &crate::decode::Ic<Dual>) -> [Dual; 15] {
 
 /// The decode's value and exact slopes at `(u, v)`: `(value, ∂/∂u, ∂/∂v)`, each of the 15 components, the decode run
 /// twice at [`Dual`], one seed per column.
+///
+/// Pass the chart at the type its caller holds it at. Don't widen an f32-held chart to f64 first: the shape sphere takes
+/// π at its parameters' type, so the widened chart is another map, about 1e-7 away in value and slope.
 pub fn exact<S, C>(chart: &C, u: f64, v: f64) -> (Components, Components, Components)
 where
     S: Selection,
-    C: Chart<Param = f64>,
+    C: Chart,
+    f64: From<C::Param>,
+    Dual: From<C::Param>,
 {
     let cu = components(
         &chart
@@ -244,6 +249,30 @@ where
             .decode::<S, Dual>(Dual::constant(u), Dual::variable(v))
             .ic,
     );
+    (cu.map(|c| c.v), cu.map(|c| c.d), cv.map(|c| c.d))
+}
+
+/// [`exact`] at the tunable link parameters `p`, the key's active values: a slope taken at the defaults would be another
+/// map's.
+pub fn exact_params<S, C>(
+    chart: &C,
+    u: f64,
+    v: f64,
+    p: &LinkParams<f64>,
+) -> (Components, Components, Components)
+where
+    S: Selection,
+    C: Chart,
+    f64: From<C::Param>,
+    Dual: From<C::Param>,
+{
+    let p = LinkParams {
+        mu_max: Dual::constant(p.mu_max),
+        q_max: Dual::constant(p.q_max),
+    };
+    let column = |u: Dual, v: Dual| components(&chart.decode_params::<S, Dual>(u, v, &p).ic);
+    let cu = column(Dual::variable(u), Dual::constant(v));
+    let cv = column(Dual::constant(u), Dual::variable(v));
     (cu.map(|c| c.v), cu.map(|c| c.d), cv.map(|c| c.d))
 }
 
@@ -312,7 +341,9 @@ type Grid = [[(Components, Components); 5]; 5];
 fn slope_grid<S, C>(chart: &C, u: f64, v: f64, h: f64) -> Grid
 where
     S: Selection,
-    C: Chart<Param = f64>,
+    C: Chart,
+    f64: From<C::Param>,
+    Dual: From<C::Param>,
 {
     core::array::from_fn(|i| {
         core::array::from_fn(|j| {
@@ -350,7 +381,9 @@ fn jumps_in(grid: &Grid) -> bool {
 pub fn jump<S, C>(chart: &C, u: f64, v: f64, h: f64) -> bool
 where
     S: Selection,
-    C: Chart<Param = f64>,
+    C: Chart,
+    f64: From<C::Param>,
+    Dual: From<C::Param>,
 {
     jumps_in(&slope_grid::<S, C>(chart, u, v, h))
 }
@@ -371,7 +404,9 @@ fn only_unsited(declared: &Declaration) -> Option<Kink> {
 pub fn flag<S, C>(chart: &C, declared: &Declaration, u: f64, v: f64, h: f64) -> Option<Hit>
 where
     S: Selection,
-    C: Chart<Param = f64>,
+    C: Chart,
+    f64: From<C::Param>,
+    Dual: From<C::Param>,
 {
     if let Some(site) = declared.sites.iter().find(|s| (s.meets)(u, v, h)) {
         return Some(Hit {

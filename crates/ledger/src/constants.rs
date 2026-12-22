@@ -603,6 +603,22 @@ pub const BLEND_HOLD_STEPS: ConstantBuilder = ConstantBuilder {
     provisional: None,
 };
 
+/// The most a morph's patched quad may miss its exact decode by at the quad's outer points, over the distance between
+/// neighbouring samples. With the 1.5 a quadratic error can grow by between the points, every sample stays within 1/32
+/// of a step, under what a picture of the samples can show, wherever f64's rounding of the decode is well under that
+/// step. A ratio, no unit.
+pub const MORPH_PATCH_MISS: ConstantBuilder = ConstantBuilder {
+    name: "morph_patch_miss",
+    value: Some(Value::Exact(0.015625)),
+    class: Some(Admissibility::CanonicalUnits),
+    citation: Some(Citation::Corpus {
+        file: "docs/design/principia_deep_zoom.md",
+        section: "2. Linearised decoder — IC precision",
+    }),
+    relative_basis: None,
+    provisional: None,
+};
+
 /// The version of what a sim key's outputs mean, the first byte of the sim key: raised with every change to how a key's
 /// march or its stored words read, so no output of an older march is taken for a newer one's. 3: `Δ_sync` a runtime
 /// setting, the read side's landing count, Welford's `h` and the renormalisations read at the key's own `Δ_sync`. A
@@ -2738,6 +2754,7 @@ pub const REGISTER: &[ConstantBuilder] = &[
     DISPATCH_CALL_WORK,
     DISPATCH_CHUNK_WORK,
     BLEND_HOLD_STEPS,
+    MORPH_PATCH_MISS,
     SIM_KEY_VERSION,
     FOLD_AREA_FLOOR,
     PATH_PROBE_SIDE,
