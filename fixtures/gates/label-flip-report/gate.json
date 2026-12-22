@@ -1,0 +1,14 @@
+{
+  "gate": "label-flip-report",
+  "inputs": [
+    "agree.json",
+    "off-the-mask.json",
+    "on-the-mask-explained.json",
+    "on-the-mask-unexplained.json",
+    "on-the-mask-unprobed.json"
+  ],
+  "measurement": {
+    "requirement": "the parity contract, § 2",
+    "ruling": "reported, never judged"
+  }
+}
