@@ -989,6 +989,8 @@ pub(crate) struct CheckerControls {
     pub counts_refused_copies: bool,
     /// A Cancel halts at once, a checkered picture standing.
     pub halts_checkered: bool,
+    /// Cancel's fill-in waits for the lag alone, a failed quad's fill-in awaited for ever.
+    pub finishes_through_failure: bool,
 }
 
 /// Why a side has no GPU source: it was opened without one.
@@ -2767,7 +2769,10 @@ impl RealSide {
     /// While stepping, a landing takes two frames' work at least: its first half asks the live set checkered at `k`
     /// (each quad's phase texels marched the one landing from `k − 1`), its second asks it whole at `k` (the other half
     /// marched the one landing), and the step goes on to `k + 1` only once every quad the second asked is held whole
-    /// and the playhead is past `k`. So no texel marches two landings on its turn. Not stepping, or a playhead behind
+    /// and the playhead is past `k`. So no texel of a quad drawn marches two landings on its turn. A quad refined away
+    /// between the halves (a root its children replace) is not asked by the second, so its other half goes on two
+    /// landings at its next march: its records are still the integration's own, it is not drawn while its children
+    /// are, and asking it whole each landing costs a job a landing. Not stepping, or a playhead behind
     /// the step (a scrub back) or more than a landing ahead of it, the playhead's landing is asked whole: the fill-in
     /// or a catch-up. In a gesture a half asks the cover and the view's quads in flight.
     fn step_to(&mut self, playhead: Option<u32>) -> Option<u32> {
@@ -2831,7 +2836,12 @@ impl RealSide {
 
     /// Halts a Cancel deferred for a fill-in once the picture is whole.
     fn finish_halt(&mut self) {
-        if self.finishing && self.lag().is_none_or(|l| l == 0) {
+        // A quad failed: its fill-in will never come, so the halt does not wait on the lag.
+        #[cfg(test)]
+        let failed = !self.failed.is_empty() && !self.checker_controls.finishes_through_failure;
+        #[cfg(not(test))]
+        let failed = !self.failed.is_empty();
+        if self.finishing && (failed || self.lag().is_none_or(|l| l == 0)) {
             self.finishing = false;
             self.halted = true;
             self.queued = 0;
@@ -3176,7 +3186,7 @@ impl RealSide {
         let pinned = self.cache.keys().filter(|k| self.cache.is_pinned(k));
         Some(
             pinned
-                .filter(|k| k.landing == shown && !stay.contains(k))
+                .filter(|k| k.landing == shown && !stay.iter().any(|s| s.same_entry(k)))
                 .count(),
         )
     }

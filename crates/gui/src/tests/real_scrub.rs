@@ -885,7 +885,7 @@ struct Play {
     checkered: u64,
     /// The landing and flavour of the jobs asked in play, a run of one once: `true` checkered.
     flavours: Vec<(Option<u32>, bool)>,
-    /// The marches begun from zero after the play's first landing.
+    /// The marches begun from zero after the landing of the play's first march from zero (in a pan, the cover's).
     from_zero_after_first: u64,
     /// The most landings one texel went on in one job of the play, from a kept march.
     max_step: u32,
@@ -1006,6 +1006,8 @@ fn play(setting: Checkerboard, controls: CheckerControls, pan: bool) -> Play {
     let mut span = [0.0, 0.0, 1.0, 1.0];
     let flavours_before = side.asked_flavours.len();
     let mut from_zero_after_first = 0;
+    // The landing the play's first march from zero fell in.
+    let mut began: Option<u32> = None;
     for k in landing(2) + 1..=landing(3) {
         let mut t = f64::from(k) / 8.0;
         // In a pan the view's own quads wait for the camera to stop: the landing is given a few frames instead.
@@ -1039,9 +1041,14 @@ fn play(setting: Checkerboard, controls: CheckerControls, pan: bool) -> Play {
             }
             moving.extend(side.lag());
             max_step = max_step.max(side.marched().map_or(0, |m| m.max_step));
-            // `marched` is the last frame's: summed over the landings after the first.
-            if k > landing(2) + 1 {
-                from_zero_after_first += side.marched().map_or(0, |m| m.from_zero);
+            // `marched` is the last frame's: summed over the landings after the one the first march from zero fell in.
+            // In a pan that is the cover's first march, which must begin from zero: the view's own quads in flight may
+            // deliver a landing before the cover is asked for at all.
+            let from_zero = side.marched().map_or(0, |m| m.from_zero);
+            match began {
+                Some(b) if k > b => from_zero_after_first += from_zero,
+                None if k > landing(2) && from_zero > 0 => began = Some(k),
+                _ => {}
             }
             // In a pan, six frames at least and the landing drawn: a cover quad is checkered only where its landing
             // before is held, so a playhead that outruns a slow machine's march would never checker one.
@@ -1489,13 +1496,13 @@ fn check_halves(run: &Play) {
     );
     assert_eq!(
         run.from_zero_after_first, 0,
-        "{} marches began from zero after the pan's first landing",
+        "{} marches began from zero after the cover's first march",
         run.from_zero_after_first
     );
 }
 
 /// In a pan under Motion only, each landing is marched in two halves: a checkered half and then its whole one, the
-/// cover's marches kept between them, so no texel goes on two landings in one job and no march after the first landing
+/// cover's marches kept between them, so no texel goes on two landings in one job and no march after the cover's first
 /// begins from zero. Controls: a cover quad held
 /// in either flavour never asked again; a cover quad's march dropped once held.
 #[test]
@@ -1561,6 +1568,10 @@ struct RefusingFill {
     checkered_at: std::collections::HashSet<Option<u32>>,
     refuse: Option<engine::quadtree::planner::JobId>,
     refused: Arc<std::sync::atomic::AtomicBool>,
+    /// Where set, every whole job at this landing fails: a fill-in that never comes.
+    fail_whole_at: Arc<Mutex<Option<Option<u32>>>>,
+    /// The landing of each whole job asked.
+    whole_jobs: std::collections::HashMap<engine::quadtree::planner::JobId, Option<u32>>,
 }
 
 impl engine::quadtree::planner::QuadSource for RefusingFill {
@@ -1570,6 +1581,9 @@ impl engine::quadtree::planner::QuadSource for RefusingFill {
     ) -> engine::quadtree::planner::JobId {
         let key = &request.key;
         let job = self.inner.submit(request);
+        if !key.checkered {
+            self.whole_jobs.insert(job, key.landing);
+        }
         if key.copy == 1 {
             if key.checkered {
                 self.checkered_at.insert(key.landing);
@@ -1582,7 +1596,11 @@ impl engine::quadtree::planner::QuadSource for RefusingFill {
 
     fn poll(&mut self, budget: usize) -> Vec<engine::quadtree::planner::Delivery> {
         let mut out = self.inner.poll(budget);
+        let fail_at = *self.fail_whole_at.lock().expect("the failing landing");
         for d in &mut out {
+            if fail_at.is_some() && self.whole_jobs.get(&d.job).copied() == fail_at {
+                d.result = Err("the fill-in failed".to_owned());
+            }
             if Some(d.job) == self.refuse {
                 d.result = Err("copy 1 refused".to_owned());
                 self.refused.store(true, Ordering::SeqCst);
@@ -1629,6 +1647,8 @@ impl engine::quadtree::planner::QuadSource for RefusingFill {
 enum Stop {
     /// Cancel pressed on a picture a landing behind.
     Cancel,
+    /// Cancel pressed on a picture a landing behind, every whole job at its landing failing from then on.
+    CancelFailing,
     /// The playhead stopped once copy 1's fill-in was refused, `E = 3`.
     Refused,
     /// `E = 3`: on a picture a landing behind, an export asked for and the view zoomed in a hair a frame for 200
@@ -1640,66 +1660,7 @@ enum Stop {
 /// and an export asked for; the presented picture's lag once the side has nothing more to do, and whether the side
 /// then calls the figure whole.
 fn stopped_in_play(stop: Stop, controls: CheckerControls) -> (Option<u32>, bool) {
-    let (sim, render) = start();
-    let canvas = Arc::new(
-        RealCanvas::open(&Field {
-            size: [2, 2],
-            outcomes: vec![Default::default(); 4],
-        })
-        .expect("a GPU adapter for the real canvas"),
-    );
-    let refused = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let source = RefusingFill {
-        inner: Threaded::with_workers(Arc::new(Cpu), 1),
-        checkered_at: Default::default(),
-        refuse: None,
-        refused: refused.clone(),
-    };
-    let mut side = RealSide::with_canvas(sim, render, canvas).following(source);
-    side.checker_controls = controls;
-    side.set_quad_resolution(N);
-    side.set_planner(planner_at(0.0, false));
-    if matches!(stop, Stop::Refused | Stop::Zoom) {
-        side.set_copies(3);
-    }
-    side.engine().set_field(SetField {
-        edit: Edit::Sim(SimField::Horizon(Horizon::at(8.0))),
-        no_history: false,
-    });
-    let quality = side.engine().snapshot().sim.quality.clone();
-    side.engine().set_field(SetField {
-        edit: Edit::Sim(SimField::Quality(Quality {
-            checkerboard: Checkerboard::Permanent,
-            ..quality
-        })),
-        no_history: false,
-    });
-    side.engine().set_field(playhead_edit(2.0));
-    let settled = |s: &RealSide| !s.computing() && s.at_playhead();
-    frames_until(&mut side, settled);
-    let end = Instant::now() + Duration::from_secs(300);
-    'play: for k in landing(2) + 1..=landing(6) {
-        let mut t = f64::from(k) / 8.0;
-        loop {
-            assert!(Instant::now() < end, "the play never stopped");
-            side.engine().set_field(playhead_edit(t));
-            frame(&mut side);
-            match stop {
-                Stop::Cancel if side.lag() == Some(1) => {
-                    side.cancel_compute();
-                    break 'play;
-                }
-                Stop::Refused if refused.load(Ordering::SeqCst) => break 'play,
-                Stop::Zoom if side.lag() == Some(1) => break 'play,
-                _ => {}
-            }
-            if settled(&side) {
-                break;
-            }
-            t += 1e-9;
-            std::thread::sleep(Duration::from_millis(2));
-        }
-    }
+    let mut side = played_to(stop, controls);
     side.exporting(true);
     // The zoom: in a gesture no copy past 0 is asked. The side must not read the source idle (an export's release)
     // while a copy of the view's quads is not held whole: the lag reads copy 0 alone.
@@ -1736,6 +1697,81 @@ fn stopped_in_play(stop: Stop, controls: CheckerControls) -> (Option<u32>, bool)
     (side.lag(), side.whole())
 }
 
+/// The view settled at 2 under Permanent, played a landing at a time until `stop`: the side, the playhead left where it
+/// stopped.
+fn played_to(stop: Stop, controls: CheckerControls) -> RealSide {
+    let (sim, render) = start();
+    let canvas = Arc::new(
+        RealCanvas::open(&Field {
+            size: [2, 2],
+            outcomes: vec![Default::default(); 4],
+        })
+        .expect("a GPU adapter for the real canvas"),
+    );
+    let refused = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let fail_whole_at = Arc::new(Mutex::new(None));
+    let source = RefusingFill {
+        inner: Threaded::with_workers(Arc::new(Cpu), 1),
+        checkered_at: Default::default(),
+        refuse: None,
+        refused: refused.clone(),
+        fail_whole_at: fail_whole_at.clone(),
+        whole_jobs: Default::default(),
+    };
+    let mut side = RealSide::with_canvas(sim, render, canvas).following(source);
+    side.checker_controls = controls;
+    side.set_quad_resolution(N);
+    side.set_planner(planner_at(0.0, false));
+    if matches!(stop, Stop::Refused | Stop::Zoom) {
+        side.set_copies(3);
+    }
+    side.engine().set_field(SetField {
+        edit: Edit::Sim(SimField::Horizon(Horizon::at(8.0))),
+        no_history: false,
+    });
+    let quality = side.engine().snapshot().sim.quality.clone();
+    side.engine().set_field(SetField {
+        edit: Edit::Sim(SimField::Quality(Quality {
+            checkerboard: Checkerboard::Permanent,
+            ..quality
+        })),
+        no_history: false,
+    });
+    side.engine().set_field(playhead_edit(2.0));
+    let settled = |s: &RealSide| !s.computing() && s.at_playhead();
+    frames_until(&mut side, settled);
+    let end = Instant::now() + Duration::from_secs(300);
+    'play: for k in landing(2) + 1..=landing(6) {
+        let mut t = f64::from(k) / 8.0;
+        loop {
+            assert!(Instant::now() < end, "the play never stopped");
+            side.engine().set_field(playhead_edit(t));
+            frame(&mut side);
+            match stop {
+                Stop::Cancel if side.lag() == Some(1) => {
+                    side.cancel_compute();
+                    break 'play;
+                }
+                Stop::CancelFailing if side.lag() == Some(1) => {
+                    *fail_whole_at.lock().expect("the failing landing") =
+                        side.drawn_landing().flatten().map(Some);
+                    side.cancel_compute();
+                    break 'play;
+                }
+                Stop::Refused if refused.load(Ordering::SeqCst) => break 'play,
+                Stop::Zoom if side.lag() == Some(1) => break 'play,
+                _ => {}
+            }
+            if settled(&side) {
+                break;
+            }
+            t += 1e-9;
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+    side
+}
+
 fn check_stopped_whole((lag, whole): (Option<u32>, bool)) {
     assert_eq!(
         lag,
@@ -1760,6 +1796,57 @@ fn checkerboard_an_export_in_a_zoom_waits_for_every_copy() {
             },
         ))
     });
+}
+
+/// Cancel pressed on a picture a landing behind, its fill-in then failing: whether the side comes to rest and then
+/// follows a scrub to landing 7, each within 3,000 frames.
+fn cancelled_on_a_failing_fill(controls: CheckerControls) -> (bool, bool) {
+    let mut side = played_to(Stop::CancelFailing, controls);
+    let mut rested = false;
+    for _ in 0..3000 {
+        frame(&mut side);
+        if !side.computing() {
+            rested = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    side.engine().set_field(playhead_edit(7.0));
+    let mut followed = false;
+    for _ in 0..3000 {
+        frame(&mut side);
+        if side.drawn_landing() == Some(Some(landing(7))) {
+            followed = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    (rested, followed)
+}
+
+fn check_follows_after_a_failed_fill((rested, followed): (bool, bool)) {
+    assert!(
+        rested,
+        "the side never came to rest after the fill-in failed"
+    );
+    assert!(followed, "the figure never followed the scrub");
+}
+
+/// Cancel pressed on a picture a landing behind, its fill-in's job then failing: the side halts, and the figure follows a
+/// scrub. Control: the halt awaiting the failed fill-in.
+#[test]
+fn checkerboard_a_cancel_whose_fill_in_fails_halts() {
+    check_follows_after_a_failed_fill(cancelled_on_a_failing_fill(CheckerControls::default()));
+    rejects_with(
+        "the halt awaiting the failed fill-in",
+        "never came to rest",
+        || {
+            check_follows_after_a_failed_fill(cancelled_on_a_failing_fill(CheckerControls {
+                finishes_through_failure: true,
+                ..Default::default()
+            }))
+        },
+    );
 }
 
 /// Cancel pressed on a picture a landing behind half its texels: the fill-in is finished, and the picture at rest, the
