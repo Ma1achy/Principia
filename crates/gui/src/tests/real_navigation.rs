@@ -1,5 +1,5 @@
 //! Navigation on the real side: what each gesture reuses of the quads computed and what it marches, on the CPU march at
-//! 16 texels, a horizon of 4 and one level of refinement. A quad is told by what it computes, whatever anchor and
+//! 16 texels, a horizon of 2 and one level of refinement. A quad is told by what it computes, whatever anchor and
 //! address named it. Pass criteria, written before the runs:
 //!
 //! - **Every gesture and its undoing**, each chart, from a view panned and zoomed off its preset, by the app's own
@@ -33,7 +33,7 @@ use engine::quadtree::device::Device;
 use engine::quadtree::march::Threaded;
 use engine::quadtree::planner::{Delivery, JobId, MarchCount, QuadSource, Request};
 
-use super::support::{headless, rejects};
+use super::support::{headless, rejects_with};
 use crate::app::App;
 use crate::capture::{FORMAT, PIXELS_PER_POINT};
 use crate::explore::manifold_view::{curved_tilt, lock, navigate, Out, Scratch};
@@ -41,6 +41,7 @@ use crate::headless::Headless;
 use crate::layout::{Layout, Placement};
 use crate::real::{start, RealCanvas};
 use crate::side::{EngineSide, FigureView, NavigationFault, PlannerControls, RealSide};
+use crate::windows::quality::Knob;
 
 const N: usize = 16;
 /// The figure, in points: what a drag is read against.
@@ -141,13 +142,13 @@ struct Cost {
     anchored: u64,
 }
 
-/// The side on `sim` at a horizon of 4 over a canvas, its march logged and holdable, and the canvas.
+/// The side on `sim` at a horizon of 2 over a canvas, its march logged and holdable, and the canvas.
 fn side(
     mut sim: SimConfig,
     held: &Arc<AtomicBool>,
 ) -> (RealSide, Arc<RealCanvas>, Arc<Mutex<Log>>) {
     let (_, render) = start();
-    sim.horizon = Horizon::at(4.0);
+    sim.horizon = Horizon::at(2.0);
     let canvas = Arc::new(
         RealCanvas::open(&Field {
             size: [2, 2],
@@ -393,8 +394,8 @@ const GESTURES: [(&str, Gesture, Gesture); 9] = [
     ("rotate", |r| r.tilt(0.0, 25.0), |r| r.tilt(0.0, -25.0)),
     (
         "horizon",
-        |r| r.set(SimField::Horizon(Horizon::at(5.0))),
-        |r| r.set(SimField::Horizon(Horizon::at(4.0))),
+        |r| r.set(SimField::Horizon(Horizon::at(3.0))),
+        |r| r.set(SimField::Horizon(Horizon::at(2.0))),
     ),
 ];
 
@@ -484,8 +485,13 @@ fn check_gestures(chart: usize, which: fn(&str) -> bool, fault: Option<Navigatio
 }
 
 #[test]
-fn gestures_reuse_latent() {
-    check_gestures(0, |_| true, None);
+fn gestures_reuse_latent_in_plane() {
+    check_gestures(0, in_plane, None);
+}
+
+#[test]
+fn gestures_reuse_latent_off_plane() {
+    check_gestures(0, |g| !in_plane(g), None);
 }
 
 #[test]
@@ -500,16 +506,22 @@ fn gestures_reuse_free_fall() {
 
 #[test]
 fn gestures_reuse_controls() {
-    rejects("anchored on the view, a pan", || {
-        check_gestures(
-            0,
-            |g| g == "pan, half a view",
-            Some(NavigationFault::AnchoredOnTheView),
-        )
-    });
-    rejects("no held plane read, a tilt", || {
-        check_gestures(0, |g| g == "tilt", Some(NavigationFault::HeldPlanesUnread))
-    });
+    rejects_with(
+        "anchored on the view, a pan",
+        "undone: the quads shown",
+        || {
+            check_gestures(
+                0,
+                |g| g == "pan, half a view",
+                Some(NavigationFault::AnchoredOnTheView),
+            )
+        },
+    );
+    rejects_with(
+        "no held plane read, a tilt",
+        "undone: the quads shown",
+        || check_gestures(0, |g| g == "tilt", Some(NavigationFault::HeldPlanesUnread)),
+    );
 }
 
 /// The app over the logged side, panned and zoomed by the pointer alone, `there` and then `back`.
@@ -517,6 +529,9 @@ fn check_app(there: &[Move], back: &[Move], fault: Option<NavigationFault>) {
     let (side, _, log) = side(start().0, &Arc::new(AtomicBool::new(false)));
     let mut app = App::new(side, FORMAT);
     app.side().mislaying_the_view(fault);
+    app.windows.run.quality.set_n(N);
+    app.windows.run.quality.touch(Knob::E, "0");
+    app.windows.run.refine = false;
     let mut headless = headless();
     let figure = Layout::new(headless.screen(), PIXELS_PER_POINT).figure;
     let settle = |app: &mut App<RealSide>, headless: &mut Headless| {
@@ -621,16 +636,18 @@ fn app_pan_and_zoom_away_and_back() {
 #[test]
 fn app_pan_and_zoom_controls() {
     let fault = Some(NavigationFault::AnchoredOnTheView);
-    rejects("a pan anchored on the view", || {
+    rejects_with("a pan anchored on the view", "marched again", || {
         check_app(
             &[Move::Drag(120.0, 40.0)],
             &[Move::Drag(-120.0, -40.0)],
             fault,
         )
     });
-    rejects("a zoom anchored on the view", || {
-        check_app(&[Move::Wheel(8.0)], &[Move::Wheel(-8.0)], fault)
-    });
+    rejects_with(
+        "a zoom anchored on the view",
+        "the quads shown on the way back",
+        || check_app(&[Move::Wheel(8.0)], &[Move::Wheel(-8.0)], fault),
+    );
 }
 
 /// A tilt of `chart` with the march held, then let go.
@@ -678,7 +695,7 @@ fn check_tilt(chart: usize, fault: Option<NavigationFault>) {
 fn tilt_draws_no_old_picture() {
     check_tilt(0, None);
     check_tilt(1, None);
-    rejects("the picture stays up", || {
+    rejects_with("the picture stays up", "the old picture is drawn", || {
         check_tilt(0, Some(NavigationFault::PictureStays))
     });
 }
