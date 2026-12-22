@@ -293,6 +293,30 @@ negative_control!(
     check_engine_bench("hover_control", Which::One("a"))
 );
 
+/// Every engine bench names an example engine has, and `telemetry-overhead` is one of them.
+fn check_examples_exist(benches: &[(&str, &str)]) {
+    let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../crates/engine/examples");
+    for (bench, example) in benches {
+        assert!(
+            examples.join(format!("{example}.rs")).is_file(),
+            "bench {bench} names no example of engine's: {example}"
+        );
+    }
+    assert!(benches.contains(&("telemetry-overhead", "telemetry_overhead")));
+}
+
+#[test]
+fn bench_engine_examples_exist() {
+    check_examples_exist(xtask::bench::ENGINE_BENCHES);
+}
+
+negative_control!(
+    bench_engine_examples_exist,
+    "a bench whose example is not there",
+    expected = "names no example of engine's",
+    check_examples_exist(&[("telemetry-overhead", "no_such_example")])
+);
+
 /// `bench path_cover` runs engine's example alone, release-built, with no kernel build, trace or baseline.
 fn check_path_cover(case: &str, which: Which<'_>) {
     let (root, cargo) = stand_in(case, OK);

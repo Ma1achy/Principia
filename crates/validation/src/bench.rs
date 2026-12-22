@@ -601,6 +601,7 @@ pub fn frame(index: u64, scope: &str, ms: f64) -> FrameRecord {
         quads_reused: 0,
         samples: 0,
         substeps_total: 0,
+        substep_histogram: None,
         playhead_dt: 0.0,
         camera_delta: 0.0,
         tree_depth_max: 0,

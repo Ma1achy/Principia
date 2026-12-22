@@ -113,6 +113,7 @@ pub fn frame(i: u64) -> FrameRecord {
         quads_reused: 1778,
         samples: 64 * 64 * 2 * 9,
         substeps_total: 2_400_000 + (hash(i as f64 + 0.5) * 200_000.0) as u64,
+        substep_histogram: None,
         playhead_dt: 0.0,
         camera_delta: 0.0,
         tree_depth_max: 12,

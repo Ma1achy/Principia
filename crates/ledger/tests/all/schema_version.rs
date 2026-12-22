@@ -734,8 +734,9 @@ const SIM_KEY: [&str; 1] = ["sim_key_version"];
 /// step cap, which changes a march only past a cap hit, and a capped march says so in its own `budget_bits` bit 31; and
 /// the quad cache's byte budget, which decides which quads stay resident and no bit one holds; and the march's worker
 /// count and first stride, which decide which thread marches a quad and in what order its samples are, and no bit one
-/// holds; and the survey's tile side, which decides which dispatch marches a slot, and no bit it writes.
-const SCHEDULING: [&str; 9] = [
+/// holds; and the survey's tile side, which decides which dispatch marches a slot, and no bit it writes;
+/// and the telemetry file's idle thinning, which decides which frame records are written.
+const SCHEDULING: [&str; 10] = [
     "forward_table_chunk",
     "survey_quad_side",
     "survey_tile_side",
@@ -745,6 +746,7 @@ const SCHEDULING: [&str; 9] = [
     "dispatch_call_work",
     "march_workers",
     "march_first_stride",
+    "telemetry_idle_keep",
 ];
 
 /// The blend chart's and path's: the mass hold's step bound and the fold indicator's area floor, the path probe grid,

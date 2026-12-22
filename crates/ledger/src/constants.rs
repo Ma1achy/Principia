@@ -501,6 +501,20 @@ pub const QUAD_CACHE_BYTES: ConstantBuilder = ConstantBuilder {
     provisional: None,
 };
 
+/// The telemetry file's idle thinning, 300: one idle frame in this many is written (`engine::telemetry::writer`), one
+/// in five seconds at 60 fps, and every frame that moved, played or computed. It bounds a file's size and changes
+/// no record. Admissible as expressed in canonical units: a frame count. Provisional until the M5 gate.
+pub const TELEMETRY_IDLE_KEEP: ConstantBuilder = ConstantBuilder {
+    name: "telemetry_idle_keep",
+    value: Some(Value::Exact(300.0)),
+    class: Some(Admissibility::CanonicalUnits),
+    citation: Some(Citation::Calibration(
+        "dd_telemetry_and_tiers 5: a long session's file size, with every motion frame kept",
+    )),
+    relative_basis: None,
+    provisional: Some("M5"),
+};
+
 /// The one march's step cap per sync interval, 16384 steps, retakes counted: an interval that
 /// reaches it lands with one step to the boundary, so it takes at most the cap and one step, or ends exhausted where
 /// the step rule's own step falls short, and sets `budget_bits` bit 31
@@ -2699,6 +2713,7 @@ pub const REGISTER: &[ConstantBuilder] = &[
     QUAD_CACHE_BYTES,
     MARCH_WORKERS,
     MARCH_FIRST_STRIDE,
+    TELEMETRY_IDLE_KEEP,
     DISPATCH_CHUNK_SUBSTEPS,
     DISPATCH_CALL_WORK,
     DISPATCH_CHUNK_WORK,

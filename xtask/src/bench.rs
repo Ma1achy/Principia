@@ -26,6 +26,7 @@ pub const ENGINE_BENCHES: &[(&str, &str)] = &[
     ("dispatch-chunk", "dispatch_chunk"),
     ("path_cover", "path_cover"),
     ("hover-computeic", "hover_computeic"),
+    ("telemetry-overhead", "telemetry_overhead"),
     ("time-column", "time_column"),
 ];
 
