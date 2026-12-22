@@ -84,6 +84,7 @@ mod marcher;
 mod measured_range;
 mod membrane;
 mod nav;
+mod navigation;
 mod node_description;
 mod node_needs;
 mod node_registry;

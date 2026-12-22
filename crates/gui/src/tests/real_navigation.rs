@@ -16,7 +16,7 @@
 //!
 //! What a pan or a zoom asks for beside the quads it ends on is the cover of where it is heading, coarser than they are.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -78,6 +78,8 @@ fn computes(key: &QuadKey) -> String {
 struct Log {
     asked: Vec<String>,
     delivered: BTreeSet<String>,
+    /// The level each was last asked for at, on its frame.
+    level: BTreeMap<String, i32>,
 }
 
 /// The real march, its requests and deliveries logged; while `held`, none is delivered.
@@ -93,7 +95,9 @@ impl QuadSource for Logged {
         let job = self.march.submit(request);
         let what = computes(&request.key);
         self.jobs.push((job, what.clone()));
-        self.log.lock().expect("the log").asked.push(what);
+        let mut log = self.log.lock().expect("the log");
+        log.asked.push(what.clone());
+        log.level.insert(what, request.key.address.level);
         job
     }
     fn poll(&mut self, budget: usize) -> Vec<Delivery> {
@@ -140,6 +144,9 @@ struct Cost {
     shown: usize,
     /// How many times the side anchored its quads anew.
     anchored: u64,
+    /// The finest level asked for but not shown, and the coarsest shown.
+    beside: Option<i32>,
+    coarsest: i32,
 }
 
 /// The side on `sim` at a horizon of 2 over a canvas, its march logged and holdable, and the canvas.
@@ -338,6 +345,18 @@ impl Rig {
             reused: shown.iter().filter(|q| !asked.contains(q)).count(),
             shown: shown.len(),
             anchored,
+            beside: asked
+                .iter()
+                .filter(|q| !shown.contains(**q))
+                .map(|q| log.level[*q])
+                .max(),
+            coarsest: self
+                .side
+                .shown_keys()
+                .iter()
+                .map(|k| k.address.level)
+                .min()
+                .expect("a quad shown"),
         }
     }
 }
@@ -446,8 +465,10 @@ fn check_gestures(chart: usize, which: fn(&str) -> bool, fault: Option<Navigatio
                 reused,
                 shown,
                 anchored,
+                beside,
+                coarsest,
             } = c;
-            format!("{new}/{again}/{reused}/{shown}, {anchored}")
+            format!("{new}/{again}/{reused}/{shown}, {anchored}, {beside:?} {coarsest}")
         };
         println!("| {chart} | {name} | {} | {} |", row(a), row(b));
         assert_eq!(after, before, "{chart}, {name} undone: the quads shown");
@@ -463,6 +484,12 @@ fn check_gestures(chart: usize, which: fn(&str) -> bool, fault: Option<Navigatio
             a.again, 0,
             "{chart}, {name}: a quad delivered was asked for again"
         );
+        for c in [a, b] {
+            assert!(
+                c.beside.is_none_or(|level| level < c.coarsest),
+                "{chart}, {name}: a quad asked for and not shown is as fine as one shown"
+            );
+        }
         match in_plane(name) {
             true => assert_eq!(
                 (a.anchored, b.anchored),

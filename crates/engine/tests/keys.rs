@@ -241,6 +241,8 @@ pub(crate) struct Rig {
     anchor: SimConfig,
     /// A fault: the quads held are dropped where the render state changes.
     drop_on_render: bool,
+    /// A fault: the planes of the quads held are not looked at for an anchor.
+    held_unread: bool,
     look: RenderState,
     /// `E`, the supersampling copies beside copy 0.
     pub(crate) copies: u32,
@@ -261,9 +263,16 @@ impl Rig {
             cache: QuadCache::default(),
             anchor: view(),
             drop_on_render: false,
+            held_unread: false,
             look: look(),
             copies: 0,
         }
+    }
+
+    #[cfg(feature = "controls")]
+    pub(crate) fn reading_no_held_plane(mut self) -> Self {
+        self.held_unread = true;
+        self
     }
 
     /// One frame of `sim` and `render` at landing `k`, every quad it asks for marched to its end.
@@ -272,7 +281,12 @@ impl Rig {
             self.cache = QuadCache::default();
         }
         self.look = render.clone();
-        self.anchor = anchor(&self.anchor, sim);
+        let held = self.cache.keys().map(|k| k.sim.config());
+        self.anchor = engine::contract::keys::anchor(
+            Some(&self.anchor),
+            held.filter(|_| !self.held_unread),
+            sim,
+        );
         let settings = Settings {
             landing: Some(k),
             checkerboard: false,
