@@ -377,18 +377,22 @@ impl ViewMap {
         if det.is_nan() || det <= tol * g11 * g22 {
             return None;
         }
-        let scale = norm(&anchor.q1) + norm(&anchor.q2);
-        // `w` in the anchor's basis, `None` where it leaves the anchor's span.
-        let coords = |w: &[f64; 8]| -> Option<[f64; 2]> {
+        // The view's own size, and the rounding of a centre moved there by many small pans, in the centres' size. Don't
+        // allow for the anchor's size: a view zoomed far in is smaller than that allowance, so a tilt or a slice of it
+        // would pass for a pan and be drawn from the anchor's quads.
+        let size = norm(&view.q1) + norm(&view.q2);
+        let rounding = pow2(-44) * (norm(&anchor.z0) + norm(&view.z0));
+        // `w` in the anchor's basis, `None` where it leaves the anchor's span by more than `slack`.
+        let coords = |w: &[f64; 8], slack: f64| -> Option<[f64; 2]> {
             let (b1, b2) = (dot(&anchor.q1, w), dot(&anchor.q2, w));
             let c = [(g22 * b1 - g12 * b2) / det, (g11 * b2 - g12 * b1) / det];
             let rest: [f64; 8] =
                 core::array::from_fn(|k| w[k] - c[0] * anchor.q1[k] - c[1] * anchor.q2[k]);
-            (norm(&rest) <= tol * (norm(w) + scale)).then_some(c)
+            (norm(&rest) <= slack).then_some(c)
         };
-        let d = coords(&sub(&view.z0, &anchor.z0))?;
-        let a1 = coords(&view.q1)?;
-        let a2 = coords(&view.q2)?;
+        let d = coords(&sub(&view.z0, &anchor.z0), tol * size + rounding)?;
+        let a1 = coords(&view.q1, tol * norm(&view.q1))?;
+        let a2 = coords(&view.q2, tol * norm(&view.q2))?;
         // A pan and a zoom keep each view axis along its anchor axis.
         let off = a1[1].abs().max(a2[0].abs());
         let diag = a1[0].abs().max(a2[1].abs());

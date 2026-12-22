@@ -28,7 +28,7 @@
 //! - `sim_key_link_params`: two views differing in one link parameter share no entry.
 
 use engine::contract::fast_math::FastMath;
-use engine::contract::keys::{in_plane, Build, BuildConstants, RenderKey, SimKey};
+use engine::contract::keys::{Build, BuildConstants, RenderKey, SimKey};
 use engine::contract::render_state::{
     Hover, Overlays, Palette, Playhead, RenderState, StainGraph, TimeAxisSpec,
 };
@@ -203,12 +203,9 @@ pub(crate) fn edited(edit: fn(&mut SimConfig)) -> SimConfig {
     s
 }
 
-/// The anchor a front end keeps its quads on: `held` while `view` is a pan or a zoom of it, else `view`.
+/// The anchor a front end keeps its quads on from `held`, no quad held.
 pub(crate) fn anchor(held: &SimConfig, view: &SimConfig) -> SimConfig {
-    match in_plane(held, view) {
-        true => held.clone(),
-        false => view.clone(),
-    }
+    engine::contract::keys::anchor(Some(held), [], view)
 }
 
 /// `key` with `component` dropped: the edited config is keyed as the base.

@@ -1,13 +1,27 @@
-//! Navigation on the real side: what each gesture reuses of the quads computed and what it marches. The gestures are the
-//! app's own routes (`navigate`, `dispatch` and the panel's edits through `Out::sends`), a frame every 16 ms while one
-//! lasts, then at rest until every quad is in; the quads are the CPU march's, at 16 texels, a horizon of 4 and one level
-//! of refinement.
+//! Navigation on the real side: what each gesture reuses of the quads computed and what it marches, on the CPU march at
+//! 16 texels, a horizon of 4 and one level of refinement. A quad is told by what it computes, whatever anchor and
+//! address named it. Pass criteria, written before the runs:
+//!
+//! - **Every gesture and its undoing**, each chart, from a view panned and zoomed off its preset, by the app's own
+//!   routes: undone, the view shows the quads it showed before the gesture and asks for none of them, and nothing is
+//!   asked for that was delivered before. On the way out, a pan, a zoom and the lock ask for nothing delivered before;
+//!   the lock and unlock ask for nothing; a slice, a tilt, a rotation and a horizon show no quad they had. Controls: the
+//!   side anchored on the view, whose pan marches its region again; the side that reads no held plane, whose tilt back
+//!   marches the picture it had again.
+//! - **The app**, on pointer events: a drag away and back, and the wheel in and out, ask for no quad shown before.
+//!   Control: the side anchored on the view.
+//! - **A tilt draws no picture of the plane it left**, on the latent chart and a curved one: with the march held, the
+//!   frame after the tilt draws none of the old picture and gives the lines no ground of it; with it let go, the quads
+//!   drawn are the new plane's. Control: a side whose picture stays up.
+//!
+//! What a pan or a zoom asks for beside the quads it ends on is the cover of where it is heading, coarser than they are.
 
 use std::collections::BTreeSet;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use eframe::egui;
+use eframe::egui::{self, Event, Modifiers, PointerButton};
 use engine::contract::interface::EngineInterface;
 use engine::contract::set_field::{Edit, SetField, SimField};
 use engine::contract::sim_config::{ChartId, Horizon, SimConfig};
@@ -19,10 +33,14 @@ use engine::quadtree::device::Device;
 use engine::quadtree::march::Threaded;
 use engine::quadtree::planner::{Delivery, JobId, MarchCount, QuadSource, Request};
 
+use super::support::{headless, rejects};
+use crate::app::App;
+use crate::capture::{FORMAT, PIXELS_PER_POINT};
 use crate::explore::manifold_view::{curved_tilt, lock, navigate, Out, Scratch};
-use crate::layout::Placement;
+use crate::headless::Headless;
+use crate::layout::{Layout, Placement};
 use crate::real::{start, RealCanvas};
-use crate::side::{EngineSide, FigureView, PlannerControls, RealSide};
+use crate::side::{EngineSide, FigureView, NavigationFault, PlannerControls, RealSide};
 
 const N: usize = 16;
 /// The figure, in points: what a drag is read against.
@@ -61,9 +79,10 @@ struct Log {
     delivered: BTreeSet<String>,
 }
 
-/// The real march, its requests and deliveries logged.
+/// The real march, its requests and deliveries logged; while `held`, none is delivered.
 struct Logged {
     march: Threaded,
+    held: Arc<AtomicBool>,
     jobs: Vec<(JobId, String)>,
     log: Arc<Mutex<Log>>,
 }
@@ -77,6 +96,9 @@ impl QuadSource for Logged {
         job
     }
     fn poll(&mut self, budget: usize) -> Vec<Delivery> {
+        if self.held.load(Ordering::Relaxed) {
+            return Vec::new();
+        }
         let done = self.march.poll(budget);
         for d in &done {
             if let Some(at) = self.jobs.iter().position(|(j, _)| *j == d.job) {
@@ -115,49 +137,78 @@ struct Cost {
     again: usize,
     reused: usize,
     shown: usize,
+    /// How many times the side anchored its quads anew.
+    anchored: u64,
 }
+
+/// The side on `sim` at a horizon of 4 over a canvas, its march logged and holdable, and the canvas.
+fn side(
+    mut sim: SimConfig,
+    held: &Arc<AtomicBool>,
+) -> (RealSide, Arc<RealCanvas>, Arc<Mutex<Log>>) {
+    let (_, render) = start();
+    sim.horizon = Horizon::at(4.0);
+    let canvas = Arc::new(
+        RealCanvas::open(&Field {
+            size: [2, 2],
+            outcomes: vec![Default::default(); 4],
+        })
+        .expect("a GPU adapter for the real canvas"),
+    );
+    let log = Arc::new(Mutex::new(Log::default()));
+    let mut side = RealSide::with_canvas(sim, render, canvas.clone()).following(Logged {
+        march: Threaded::new(Arc::new(Cpu)),
+        held: held.clone(),
+        jobs: Vec::new(),
+        log: log.clone(),
+    });
+    side.set_quad_resolution(N);
+    let size = [FIGURE.x as u32, FIGURE.y as u32];
+    side.figure_view(FigureView {
+        size,
+        placement: PLACED,
+        clip: [0, 0, size[0], size[1]],
+        background: [0, 0, 0],
+    });
+    (side, canvas, log)
+}
+
+/// The figure's own rect.
+const PLACED: Placement = Placement {
+    centre: [0.0, 0.0],
+    half: [1.0, 1.0],
+};
 
 struct Rig {
     side: RealSide,
+    canvas: Arc<RealCanvas>,
+    held: Arc<AtomicBool>,
     log: Arc<Mutex<Log>>,
     scratch: Scratch,
     time: f64,
 }
 
 impl Rig {
-    fn new(mut sim: SimConfig) -> Self {
-        let (_, render) = start();
-        sim.horizon = Horizon::at(4.0);
-        let canvas = Arc::new(
-            RealCanvas::open(&Field {
-                size: [2, 2],
-                outcomes: vec![Default::default(); 4],
-            })
-            .expect("a GPU adapter for the real canvas"),
-        );
-        let log = Arc::new(Mutex::new(Log::default()));
-        let mut side = RealSide::with_canvas(sim, render, canvas).following(Logged {
-            march: Threaded::new(Arc::new(Cpu)),
-            jobs: Vec::new(),
-            log: log.clone(),
-        });
-        side.set_quad_resolution(N);
-        let size = [FIGURE.x as u32, FIGURE.y as u32];
-        side.figure_view(FigureView {
-            size,
-            placement: Placement {
-                centre: [0.0, 0.0],
-                half: [1.0, 1.0],
-            },
-            clip: [0, 0, size[0], size[1]],
-            background: [0, 0, 0],
-        });
+    fn new(sim: SimConfig) -> Self {
+        let held = Arc::new(AtomicBool::new(false));
+        let (side, canvas, log) = side(sim, &held);
         let mut rig = Rig {
             side,
+            canvas,
+            held,
             log,
             scratch: Scratch::default(),
             time: 0.0,
         };
+        rig.settle();
+        rig
+    }
+
+    /// The view off its preset: panned and zoomed in.
+    fn panned(sim: SimConfig) -> Self {
+        let mut rig = Self::new(sim);
+        rig.drag(0.3, 0.1);
+        rig.wheel(3, (0.5, 0.5));
         rig.settle();
         rig
     }
@@ -221,7 +272,7 @@ impl Rig {
     fn drag(&mut self, x: f32, y: f32) {
         for _ in 0..8 {
             self.send(|sim, _, out| {
-                let step = egui::vec2(x * FIGURE.x / 8.0, -y * FIGURE.y / 8.0);
+                let step = egui::vec2(x * FIGURE.x, -y * FIGURE.y) / 8.0;
                 out.send_edit(navigate::pan(&sim.plane, step, FIGURE));
             });
         }
@@ -267,6 +318,7 @@ impl Rig {
 
     /// What `gesture` cost, at rest after it.
     fn cost(&mut self, gesture: impl FnOnce(&mut Self)) -> Cost {
+        let anchors = self.side.anchors();
         let (asked, before) = {
             let log = self.log.lock().expect("the log");
             (log.asked.len(), log.delivered.clone())
@@ -274,6 +326,7 @@ impl Rig {
         gesture(self);
         self.settle();
         let shown = self.side.shown_keys();
+        let anchored = self.side.anchors() - anchors;
         let log = self.log.lock().expect("the log");
         let asked: BTreeSet<&String> = log.asked[asked..].iter().collect();
         let again = asked.iter().filter(|q| before.contains(**q)).count();
@@ -283,15 +336,24 @@ impl Rig {
             again,
             reused: shown.iter().filter(|q| !asked.contains(q)).count(),
             shown: shown.len(),
+            anchored,
         }
     }
 }
 
+/// The view the app opens on, and the ones the chart picker's outcome presets make of it.
 fn charts() -> [(&'static str, SimConfig); 3] {
+    let picked = |preset: Preset| {
+        let mut sim = start().0;
+        for field in preset.edits(&sim) {
+            engine::contract::store::write_sim(&mut sim, field);
+        }
+        sim
+    };
     [
         ("latent", start().0),
-        ("shape sphere", Preset::ShapeSphere.sim()),
-        ("free fall", Preset::FreeFall.sim()),
+        ("shape sphere", picked(Preset::ShapeSphere)),
+        ("free fall", picked(Preset::FreeFall)),
     ]
 }
 
@@ -346,39 +408,277 @@ fn step(r: &mut Rig, by: f64) {
     });
 }
 
-#[test]
-fn measure() {
-    println!(
-        "| chart | view | gesture | away: new/again/reused/shown | back: new/again/reused/shown |"
-    );
-    for (chart, sim) in charts() {
-        for panned in [false, true] {
-            for (name, away, back) in GESTURES {
-                if (chart != "latent" && name == "rotate")
-                    || (chart == "free fall" && name == "tilt")
-                {
-                    continue;
-                }
-                let mut rig = Rig::new(sim.clone());
-                if panned {
-                    rig.drag(0.3, 0.1);
-                    rig.wheel(3, (0.5, 0.5));
-                    rig.settle();
-                }
-                let (a, b) = (rig.cost(away), rig.cost(back));
-                println!(
-                    "| {chart} | {} | {name} | {}/{}/{}/{} | {}/{}/{}/{} |",
-                    if panned { "panned, zoomed" } else { "opened" },
-                    a.new,
-                    a.again,
-                    a.reused,
-                    a.shown,
-                    b.new,
-                    b.again,
-                    b.reused,
-                    b.shown
-                );
-            }
+/// Whether a gesture leaves the view on the quads of the plane and settings it had.
+fn in_plane(gesture: &str) -> bool {
+    ["pan", "zoom", "lock"]
+        .iter()
+        .any(|g| gesture.starts_with(g))
+}
+
+/// Whether the chart has the gesture: a curved chart has no rotation and its slice sliders move no start it shows, and
+/// the free-fall plane has no tilt.
+fn has(chart: &str, gesture: &str) -> bool {
+    match gesture {
+        "slice" | "rotate" => chart == "latent",
+        "tilt" => chart != "free fall",
+        _ => true,
+    }
+}
+
+/// The gestures named by `which` of `chart` from its panned view, each and its undoing, the side following as `fault`
+/// has it: a row of the table each, held to the criteria.
+fn check_gestures(chart: usize, which: fn(&str) -> bool, fault: Option<NavigationFault>) {
+    let (chart, sim) = charts()[chart].clone();
+    let mut rig = Rig::panned(sim);
+    rig.side.mislaying_the_view(fault);
+    for (name, away, back) in GESTURES {
+        if !has(chart, name) || !which(name) {
+            continue;
+        }
+        let before: BTreeSet<String> = rig.side.shown_keys().iter().map(computes).collect();
+        let (a, b) = (rig.cost(away), rig.cost(back));
+        let after: BTreeSet<String> = rig.side.shown_keys().iter().map(computes).collect();
+        let row = |c: Cost| {
+            let Cost {
+                new,
+                again,
+                reused,
+                shown,
+                anchored,
+            } = c;
+            format!("{new}/{again}/{reused}/{shown}, {anchored}")
+        };
+        println!("| {chart} | {name} | {} | {} |", row(a), row(b));
+        assert_eq!(after, before, "{chart}, {name} undone: the quads shown");
+        assert_eq!(
+            b.reused, b.shown,
+            "{chart}, {name} undone: a quad shown was asked for"
+        );
+        assert_eq!(
+            b.again, 0,
+            "{chart}, {name} undone: a quad delivered was asked for again"
+        );
+        assert_eq!(
+            a.again, 0,
+            "{chart}, {name}: a quad delivered was asked for again"
+        );
+        match in_plane(name) {
+            true => assert_eq!(
+                (a.anchored, b.anchored),
+                (0, 0),
+                "{chart}, {name}: anchored anew"
+            ),
+            false => assert_eq!(
+                a.reused, 0,
+                "{chart}, {name}: a quad of the picture left is shown"
+            ),
+        }
+        if name.starts_with("lock") {
+            assert_eq!(
+                (a.new, b.new),
+                (0, 0),
+                "{chart}, {name}: a quad was asked for"
+            );
         }
     }
+}
+
+#[test]
+fn gestures_reuse_latent() {
+    check_gestures(0, |_| true, None);
+}
+
+#[test]
+fn gestures_reuse_shape_sphere() {
+    check_gestures(1, |_| true, None);
+}
+
+#[test]
+fn gestures_reuse_free_fall() {
+    check_gestures(2, |_| true, None);
+}
+
+#[test]
+fn gestures_reuse_controls() {
+    rejects("anchored on the view, a pan", || {
+        check_gestures(
+            0,
+            |g| g == "pan, half a view",
+            Some(NavigationFault::AnchoredOnTheView),
+        )
+    });
+    rejects("no held plane read, a tilt", || {
+        check_gestures(0, |g| g == "tilt", Some(NavigationFault::HeldPlanesUnread))
+    });
+}
+
+/// The app over the logged side, panned and zoomed by the pointer alone, `there` and then `back`.
+fn check_app(there: &[Move], back: &[Move], fault: Option<NavigationFault>) {
+    let (side, _, log) = side(start().0, &Arc::new(AtomicBool::new(false)));
+    let mut app = App::new(side, FORMAT);
+    app.side().mislaying_the_view(fault);
+    let mut headless = headless();
+    let figure = Layout::new(headless.screen(), PIXELS_PER_POINT).figure;
+    let settle = |app: &mut App<RealSide>, headless: &mut Headless| {
+        let end = Instant::now() + Duration::from_secs(120);
+        let mut still = 0;
+        // A few frames past the last job: the gesture's debounce passes on the frames' clock.
+        while still < 12 {
+            let _ = headless.frame(app, Vec::new());
+            still = if app.side().computing() { 0 } else { still + 1 };
+            assert!(Instant::now() < end, "the view was never computed");
+        }
+    };
+    let play = |app: &mut App<RealSide>, headless: &mut Headless, moves: &[Move]| {
+        for m in moves {
+            for events in m.events(figure) {
+                let _ = headless.frame(app, events);
+            }
+        }
+        settle(app, headless);
+    };
+    let shown = |app: &mut App<RealSide>| -> BTreeSet<String> {
+        app.side().shown_keys().iter().map(computes).collect()
+    };
+    settle(&mut app, &mut headless);
+    let (before, sim) = (shown(&mut app), app.side().engine().snapshot().sim);
+    play(&mut app, &mut headless, there);
+    assert_ne!(
+        app.side().engine().snapshot().sim.plane,
+        sim.plane,
+        "the view never moved"
+    );
+    let asked = log.lock().expect("the log").asked.len();
+    play(&mut app, &mut headless, back);
+    let log = log.lock().expect("the log");
+    let again: Vec<&String> = log.asked[asked..]
+        .iter()
+        .filter(|q| log_before(&log, asked, q))
+        .collect();
+    assert_eq!(shown(&mut app), before, "the quads shown on the way back");
+    assert!(again.is_empty(), "marched again: {again:?}");
+}
+
+/// Whether `quad` was asked for before the `at`-th request.
+fn log_before(log: &Log, at: usize, quad: &String) -> bool {
+    log.asked[..at].contains(quad)
+}
+
+/// A pointer gesture on the figure.
+#[derive(Clone, Copy)]
+enum Move {
+    /// A primary drag by this many points, right and down.
+    Drag(f32, f32),
+    /// This many notches of the wheel up, over the figure's centre.
+    Wheel(f32),
+}
+
+impl Move {
+    fn events(self, figure: egui::Rect) -> Vec<Vec<Event>> {
+        let from = figure.center();
+        match self {
+            Move::Drag(x, y) => {
+                let button = |pos, pressed| Event::PointerButton {
+                    pos,
+                    button: PointerButton::Primary,
+                    pressed,
+                    modifiers: Modifiers::NONE,
+                };
+                let to = from + egui::vec2(x, y);
+                vec![
+                    vec![Event::PointerMoved(from)],
+                    vec![button(from, true)],
+                    vec![Event::PointerMoved(from + egui::vec2(x, y) / 2.0)],
+                    vec![Event::PointerMoved(to)],
+                    vec![button(to, false)],
+                    vec![Event::PointerGone],
+                ]
+            }
+            Move::Wheel(lines) => vec![
+                vec![Event::PointerMoved(from)],
+                vec![Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Line,
+                    delta: egui::vec2(0.0, lines),
+                    phase: egui::TouchPhase::Move,
+                    modifiers: Modifiers::NONE,
+                }],
+                vec![Event::PointerGone],
+            ],
+        }
+    }
+}
+
+#[test]
+fn app_pan_and_zoom_away_and_back() {
+    check_app(
+        &[Move::Drag(120.0, 40.0)],
+        &[Move::Drag(-120.0, -40.0)],
+        None,
+    );
+    check_app(&[Move::Wheel(8.0)], &[Move::Wheel(-8.0)], None);
+}
+
+#[test]
+fn app_pan_and_zoom_controls() {
+    let fault = Some(NavigationFault::AnchoredOnTheView);
+    rejects("a pan anchored on the view", || {
+        check_app(
+            &[Move::Drag(120.0, 40.0)],
+            &[Move::Drag(-120.0, -40.0)],
+            fault,
+        )
+    });
+    rejects("a zoom anchored on the view", || {
+        check_app(&[Move::Wheel(8.0)], &[Move::Wheel(-8.0)], fault)
+    });
+}
+
+/// A tilt of `chart` with the march held, then let go.
+fn check_tilt(chart: usize, fault: Option<NavigationFault>) {
+    let (chart, sim) = charts()[chart].clone();
+    let mut rig = Rig::panned(sim);
+    rig.side.mislaying_the_view(fault);
+    let old = rig.canvas.drawn_field();
+    let blank = |f: &Field| f.outcomes.iter().all(|o| *o == Default::default());
+    assert!(!blank(&old), "{chart}: no picture to leave");
+    assert!(
+        rig.side.figure_ground([0; 3]).is_some(),
+        "{chart}: no ground to leave"
+    );
+    let kept: BTreeSet<String> = rig.side.shown_keys().iter().map(computes).collect();
+    rig.held.store(true, Ordering::Relaxed);
+    rig.tilt(20.0, 0.0);
+    for _ in 0..3 {
+        rig.frame();
+        assert!(rig.side.figure(PLACED).is_some(), "{chart}: no canvas");
+        assert!(
+            blank(&rig.canvas.drawn_field()),
+            "{chart}: the old picture is drawn"
+        );
+        assert!(
+            rig.side.figure_ground([0; 3]).is_none(),
+            "{chart}: the old picture is read"
+        );
+    }
+    rig.held.store(false, Ordering::Relaxed);
+    rig.settle();
+    let now: BTreeSet<String> = rig.side.shown_keys().iter().map(computes).collect();
+    assert!(now.is_disjoint(&kept), "{chart}: a quad of the plane left");
+    assert!(
+        !blank(&rig.canvas.drawn_field()),
+        "{chart}: the new plane is not drawn"
+    );
+    assert!(
+        rig.side.figure_ground([0; 3]).is_some(),
+        "{chart}: the new plane is not read"
+    );
+}
+
+#[test]
+fn tilt_draws_no_old_picture() {
+    check_tilt(0, None);
+    check_tilt(1, None);
+    rejects("the picture stays up", || {
+        check_tilt(0, Some(NavigationFault::PictureStays))
+    });
 }
