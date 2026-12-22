@@ -305,6 +305,11 @@ pub mod inspector;
 // itself.
 pub mod ic_record;
 
+/// The memory a view needs, estimated before any of it is allocated.
+pub mod memory {
+    pub mod estimate;
+}
+
 // A statistic's measure over a flat grid: weighted into a named measure, or labelled per pixel of the chart: documented
 // in the module itself.
 pub mod statistic;

@@ -29,6 +29,7 @@ pub const ENGINE_BENCHES: &[(&str, &str)] = &[
     ("hover-computeic", "hover_computeic"),
     ("telemetry-overhead", "telemetry_overhead"),
     ("time-column", "time_column"),
+    ("memory-fit-margin", "memory_fit_margin"),
 ];
 
 /// The engine benches that dispatch the survey kernel, so `run` builds the kernel first. The plan is unclear here: it

@@ -1498,7 +1498,7 @@ enum Stand {
 
 /// Every provisional register entry with its gate and calibration requirement, and the entries confirmed at the M1
 /// gate. A snapshot of the register: when an entry's gate or requirement moves, this table moves with it.
-const TABLE: [(&str, Stand); 85] = [
+const TABLE: [(&str, Stand); 87] = [
     ("log_floor_d_min", Stand::Confirmed),
     ("log_floor_dE_max", Stand::Confirmed),
     ("log_floor_dLz_max", Stand::Confirmed),
@@ -1603,6 +1603,17 @@ const TABLE: [(&str, Stand); 85] = [
     (
         "ic_residual_bound",
         Stand::Until("M8", "ic_save 3.2: the bound on the IC record's z residual"),
+    ),
+    (
+        "memory_fixed_bytes",
+        Stand::Until(
+            "M5",
+            "memory_tiers §8: the process beside the payload and the targets",
+        ),
+    ),
+    (
+        "memory_fit_margin",
+        Stand::Until("M5", "memory_tiers §7: the memory-fit safety margin"),
     ),
     (
         "telemetry_idle_keep",

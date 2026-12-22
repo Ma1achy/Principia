@@ -25,7 +25,7 @@
 
 *Grounded memory estimates and the six named quality tiers the auto-quality controller ladders between. This supersedes an earlier version that mistakenly keyed quality on viewport resolution and included per-quad pixel interpolation — both removed (see the taxonomy and the "no fabricated detail" rule below).*
 
-*Memory model verified against the payload spec: **payload = `bytes × (E+1) × render_px`** (the shadow is inside `SimState`, so `(E+1)`, not `2(E+1)` — that's the compute/trajectory count). Hot `SimState` = **152 B** (FTLE-on) / **104 B** (FTLE-off) from TASK-M3-41 on, **144 / 96 B** as generated until then (recomputed, R-40 / D6, then with R-603's and R-605's two u32s, perf review 5661999637 of PR #293, P1; *was* 144 / 96 B); word = **16 B × (E+1) × render_px** (symbolic features on). **The §4 totals add the render-target term** (the rasterised image buffers: ~3 full RGBA at **display** resolution — the swap chain / final composite are necessarily display-sized — plus ~3 at **render** resolution for backdrop/intermediates); they still exclude bake texture, staging, and driver/browser/OS overhead. `render_px = display_px × render_scale²` — see §2's two-resolution model (sample density is not a separate knob — the screen floor pins one sample per render pixel). 13 Nov 2026 (TASK-M3-71, R-973): the collision floor's own 8 B (dd_simstate_payload §1) make the generated widths 152 / 104 B, so the figures quoted at 152 / 104 B hold as generated now; from TASK-M3-41 on the widths are 160 / 112 B, whose figures that task's recheck gives.*
+*Memory model verified against the payload spec: **payload = `bytes × (E+1) × render_px`** (the shadow is inside `SimState`, so `(E+1)`, not `2(E+1)` — that's the compute/trajectory count). Hot `SimState` = **176 B** (FTLE-on) / **128 B** (FTLE-off); word = **16 B × (E+1) × render_px** (symbolic features on). **The §4 totals add the render-target term** (the rasterised image buffers: ~3 full RGBA at **display** resolution — the swap chain / final composite are necessarily display-sized — plus ~3 at **render** resolution for backdrop/intermediates); they still exclude bake texture, staging, and driver/browser/OS overhead. `render_px = display_px × render_scale²` — see §2's two-resolution model (sample density is not a separate knob — the screen floor pins one sample per render pixel).*
 
 ---
 
@@ -82,9 +82,11 @@ render_px      = display_px × render_scale²
 payload_mem    = (E+1) × bytes × render_px                       (the SimState samples — one per render pixel at the floor)
 render_targets = k_d × display_px × 4  +  k_r × render_px × 4    (k_d ≈ 3 display-res: swap chain + final composite;
                                                                   k_r ≈ 3 render-res: backdrop + compositing intermediates)
-reduction_mem  = size_of(QuadReduction) × quads                  (one per quad at every N, R-422: the leaves,
-                                                                  render_px / N² at the floor, plus their ancestors)
-total          ≈ payload_mem + reduction_mem + render_targets + fixed   (fixed = bake texture, staging)
+reduction_mem  = size_of(QuadReduction) × quads                  (one per quad at every N: the leaves, render_px / N²
+                                                                  at the floor, plus their ancestors)
+total          = payload_mem + reduction_mem + render_targets
+process        = total + descriptor_mem + carried_mem + fixed    (fixed = device, pipelines, bake texture, staging)
+fits           = process × (1 + margin) ≤ available memory
 ```
 
 **v1 web's GUI canvas (R-620).** In v1 web the GUI draws on its own main-thread canvas above the engine's
@@ -94,18 +96,15 @@ OffscreenCanvas, with no compositing step, so it is one more display-res surface
 
 > **Why the split matters:** the swap chain / final composite are *necessarily display-sized* (that's what is presented), so they do **not** shrink with `render_scale` — only the render-res intermediates do. An all-at-render-resolution model undercounts targets exactly where the term matters (low `render_scale` on big displays). Corrected here; only the sub-native tiers' totals move.
 
-- **`payload_mem`** — the sample memory. `(E+1)` (shadow is inside `SimState`), `bytes` = 160/112 as generated, with the escape rule's lagged `n̂` register (payload §1), 168/120 from TASK-M3-41 on; this document's tables are still at 152/104, the widths before the register, so each `payload_mem` figure below is 5.3 % (FTLE-on) or 7.7 % (FTLE-off) low (*was* "152/104 from TASK-M3-41 on, 144/96 as generated until then" before the collision floor's 8 B, 15 Nov 2026, TASK-M3-71, R-973, applied per R-369; and 144/96 before R-603's and R-605's two u32s, payload §1), `render_px` = live sample count (one per render pixel — the screen floor, not a separate spp factor).
-- **`reduction_mem`** (R-422) — one `QuadReduction` per quad, at every `N`, Custom's included: its size is dd_generation_root
-  §3.7's, which TASK-M5-01 measures (R-410), and `quads` counts the leaves (`render_px / N²`) and their ancestors (at
-  most 4/3 of the leaves in a full quadtree). It falls as `1/N²` per render pixel, so at a small Custom `N` it is of the
-  order of `SimState`'s, and the model counts it at every `N`. §4's totals predate the term and were worked out at
-  the old `N` of 8 and 16; at `N = 64` the term is 16 to 64 times smaller than it would have been there, and the totals
-  are recomputed with it.
+- **`payload_mem`** — the sample memory. `(E+1)` (shadow is inside `SimState`), `bytes` = 176 with FTLE on and 128 with it off, the generated widths, plus the word's 16 when symbolic features are on; `render_px` = live sample count (one per render pixel — the screen floor, not a separate spp factor).
+- **`reduction_mem`** — one `QuadReduction` (180 B) per quad, at every `N`, Custom's included; `quads` counts the leaves (`render_px / N²`) and every level above them to a single quad (about 4/3 of the leaves). It falls as `1/N²` per render pixel: at `N = 64` it is under 0.1 % of the states, at `N = 4` over 5 %.
+- **`descriptor_mem`, `carried_mem`** — 64 B of `ICDescriptor` a sample, and 72 B of carried state a sample under a regularised occupant, both `× (E+1)`. They are in the process estimate, not in §4's totals.
+- **`fixed`, `margin`** — `MEMORY_FIXED_BYTES` and `MEMORY_FIT_MARGIN` in the constants register, measured by `cargo xtask bench memory-fit-margin`.
 - **`render_targets`** — the **rasterised image itself uses VRAM**: ~3 buffers at **display** resolution (swap chain + final composite — fixed regardless of tier) + ~3 at **render** resolution (backdrop + intermediates — scale with `render_scale²`). At native (`render_scale = 1`) the six together ≈ 0.05 GB @1080p / 0.09 @1440p / 0.20 @4K; below native only the render-res half shrinks.
 - **`render_scale` is the quadratic lever** — it changes `render_px`, so it cuts payload, render targets, *and* per-frame compute **all at once**. The single most effective performance knob (this is why games lean on dynamic resolution).
 
 
-**Render targets dominate at the low end.** At Potato@4K, render targets (0.11 GB — mostly the display-sized swap chain, which `render_scale` cannot shrink) are **~68%** of the 0.16 GB total — the image buffers *exceed* the payload. At Extreme@4K they're ~1% (rounding error under 22.5 GB at the generated 152 / 104 B, the collision floor's 8 B included; TASK-M3-41's recheck gives the figure at 160 / 112 B from TASK-M3-41 on; *was* "under 22.5 GB from TASK-M3-41 on, 21.4 GB until then" before the collision floor's 8 B, 15 Nov 2026, TASK-M3-71, R-973, applied per R-369; and "under 21 GB" at 144 / 96 B). So the render-target term matters *exactly* where the payload is smallest: weak devices on big displays, the memory-constrained case the low tiers serve. This is why it can't be dropped from the model — and why the display-vs-render split above can't be either.
+**Render targets dominate at the low end.** At Potato@4K, render targets (0.11 GB — mostly the display-sized swap chain, which `render_scale` cannot shrink) are **~61%** of the 0.17 GB total — the image buffers *exceed* the payload. At Extreme@4K they're under 1% (0.20 of 25.68 GB). So the render-target term matters *exactly* where the payload is smallest: weak devices on big displays, the memory-constrained case the low tiers serve. This is why it can't be dropped from the model — and why the display-vs-render split above can't be either.
 
 ---
 
@@ -181,18 +180,16 @@ being right.
 
 | Tier | 1080p display | 1440p display | 4K display |
 |---|---|---|---|
-| Potato | 0.04 | 0.07 | 0.16 |
-| Low | 0.09 | 0.17 | 0.37 |
-| Medium | 0.43 | 0.77 | 1.72 |
-| **High** | **1.44** | 2.57 | 5.77 |
-| Ultra *(provisional)* | 2.84 | 5.04 | 11.35 |
-| Extreme *(provisional)* | 5.62 | 10.00 | **22.49** |
+| Potato | 0.04 | 0.08 | 0.17 |
+| Low | 0.11 | 0.19 | 0.42 |
+| Medium | 0.49 | 0.87 | 1.95 |
+| **High** | **1.64** | 2.92 | 6.57 |
+| Ultra *(provisional)* | 3.23 | 5.75 | 12.94 |
+| Extreme *(provisional)* | 6.42 | 11.41 | **25.68** |
 
-*(Figures include the render-target term (3 display-res + 3 render-res buffers), at the 152 / 104 B widths of TASK-M3-41 on plus the 16 B word where the tier has it; the generated 144 / 96 B widths give the *Was* figures below until then (R-40 / D6; R-603 and R-605 add 8 B, payload §1). Split at 4K: Potato 0.05 payload + 0.11 targets — the display-sized buffers dominate the low tiers; High 5.57 + 0.20; Extreme 22.30 + 0.20.) 13 Nov 2026 (TASK-M3-71, R-973): the collision floor's own 8 B (dd_simstate_payload §1) make the generated widths 152 / 104 B, so the figures quoted at 152 / 104 B hold as generated now; from TASK-M3-41 on the widths are 160 / 112 B, whose figures that task's recheck gives.*
+*(States at 176 / 128 B, the 16 B word where the tier has it, one 180 B reduction a quad at `N = 64`, and 3 display-res + 3 render-res buffers. Split at 4K, payload + targets: Potato 0.07 + 0.11 — the display-sized buffers dominate the low tiers; High 6.37 + 0.20; Extreme 25.48 + 0.20. The reductions are under a megabyte at every tier. `engine::memory::estimate` gives these figures, and its tests read this table.)*
 
-*Was, at the 144 / 96 B widths (perf review 5661999637 of PR #293, P1, applied per R-369): Potato 0.04 / 0.07 / 0.16; Low 0.09 / 0.16 / 0.36; Medium 0.41 / 0.73 / 1.65; High 1.38 / 2.45 / 5.51; Ultra 2.70 / 4.81 / 10.82; Extreme 5.36 / 9.53 / 21.43; split at 4K High 5.31 + 0.20, Extreme 21.23 + 0.20. Potato's row has no word and no FTLE and is unchanged at two decimals. The totals still predate the reduction term, which TASK-M5-10 adds (§3).*
-
-**Reading it:** *High @ 1080p ≈ 1.4 GB* is the sweet spot. *Extreme @ 4K ≈ 22.5 GB* from TASK-M3-41 on, ≈ 21.4 GB until then (provisional, R-137; *was* ≈ 21 GB at 144 / 96 B) is the deliberate "melts current top-end" corner (fits a 24 GB 4090 at 4K; a later card runs it easily — the rung's already there). The low tiers are cheap because `render_scale < 1` shrinks *both* payload and render targets — Potato@1080p renders at 480×270 and lands at 0.04 GB (most of it the display-sized swap chain), genuinely a "does your potato run it" fallback. Every tier's render pixels are still real, sharp samples at the screen floor; the low tiers just render fewer of them and upscale.
+**Reading it:** *High @ 1080p ≈ 1.6 GB* is the sweet spot. *Extreme @ 4K ≈ 25.7 GB* (provisional) is the deliberate "melts current top-end" corner (past a 24 GB card at 4K; a later card runs it — the rung's already there). The low tiers are cheap because `render_scale < 1` shrinks *both* payload and render targets — Potato@1080p renders at 480×270 and lands at 0.04 GB (most of it the display-sized swap chain), genuinely a "does your potato run it" fallback. Every tier's render pixels are still real, sharp samples at the screen floor; the low tiers just render fewer of them and upscale.
 
 ---
 
@@ -206,8 +203,8 @@ Under memory/compute pressure, auto-mode pulls in this order (top levers cut **b
 | **E (SSAA)** | `(E+1)` linear on payload + compute `2(E+1)` | 16×→1× is 16× |
 | **refinement floor** | stop subdividing coarser than pixel-size (tiles 2× pixels etc.) — fewer live samples + less compute, *under motion only*; snaps back to the pixel floor at rest — must-split above the floor is the at-rest target; during a gesture the frame budget governs (R-108) | view-relative; a motion lever, not a tier setting |
 | **checkerboard** | compute half the render pixels per frame while the playhead advances, reconstruct the rest from the previous landing, `t − Δ_sync` (SSAA-resolved) — **~2× per-frame compute, saves NO memory**; self-erases at rest (`principia_checkerboard_contract.md`) | throughput-only motion lever; three-state user setting (permanent default / motion-only / off); orthogonal to and stacks with render_scale |
-| **FTLE** | ×1.5 (drops the shadow + its compute) | on/off |
-| **word** | +11–17% | on/off |
+| **FTLE** | ×1.4 (drops the shadow + its compute) | on/off |
+| **word** | +9–13% | on/off |
 | **display resolution** | *scale, not quality* — a given (the window); not a lever, but sets the baseline everything multiplies against | linear in area |
 
 `render_scale` is the heaviest hammer (quadratic, touches all three costs) — but it's the *uniformly-soft* one, so for a research view the controller may prefer E and the refinement floor first, reaching for render_scale under harder pressure. The **refinement floor** is the motion lever: during an active pan/zoom, let quads stop one or two levels above pixel-size (coarser, fewer samples, cheaper) and snap to the true pixel floor at rest — this is the "get the gist while moving, sharpen on stop" behaviour, and it is *not* a persistent quality setting (it lives in the scheduler's motion adaptation, not the tier). When **locked to native**, render_scale is off the table and adaptation runs on E → refinement-floor → FTLE → word — with the timescale caveat that **E and the refinement floor move live under motion** (copies drop/respawn without invalidating the nominal; the floor is view-relative), while **FTLE and word are sim-key rung components** that change only at natural invalidation moments (chart change, restart, re-detect — quality/device note §6), never mid-march.
@@ -243,13 +240,11 @@ is capped for it.
 
 **Live:** pull **render_scale / E / refinement-floor** down the sub-rungs under motion; restore at rest. If **locked to native**, render_scale is held at 1.0 and adaptation runs on E and the refinement floor only. Never exceed the memory ceiling (the hard clamp) — live adjustment operates *within* the boot-selected memory tier.
 
-**Examples** (totals at the stated display, from §4's table at the 152 / 104 B widths, as generated with the collision floor's 8 B; TASK-M3-41's recheck recomputes them at 160 / 112 B from TASK-M3-41 on; *was* "at the 152 / 104 B widths of TASK-M3-41 on, the *Was* figures below until then" before the collision floor's 8 B, 15 Nov 2026, TASK-M3-71, R-973, applied per R-369; memory is rarely the binding constraint above the low end — compute usually is):
-- **16 GB M-series Pro, 1440p:** boots **High** (~2.6 GB) comfortably, reaches **Ultra** (~5.0 GB, provisional); compute-bound not memory-bound — drops E under motion.
-- **8 GB discrete, 1080p:** **High** (~1.4 GB) or **Ultra** (~2.8 GB, provisional) with wide memory margin; frame budget decides.
-- **2 GB integrated laptop, 4K panel:** memory-tight — **Low** (0.37 GB, renders at 0.5×→1920×1080) is the safe boot; **Medium** (1.72 GB with FTLE) may fit memory but likely fails the compute probe (FTLE's 2× trajectories on a weak iGPU), so auto holds Low.
-- **Phone (~1 GB), 1080p:** **Potato** (0.04 GB, 480×270 upscaled) or **Low** (0.09 GB) — both FTLE-off, which is what keeps them affordable on a phone GPU (the gating is doing compute work here, not memory).
-
-*Was, at the 144 / 96 B widths (perf review 5662126729 of PR #293, the sweep, applied per R-369): High ~2.4 GB and Ultra ~4.8 GB at 1440p; Ultra ~2.7 GB at 1080p; Low 0.36 GB and Medium 1.65 GB at 4K. The figures follow §4's table; High at 1080p and the phone's Potato and Low are unchanged at this rounding.*
+**Examples** (totals at the stated display, from §4's table; memory is rarely the binding constraint above the low end — compute usually is):
+- **16 GB M-series Pro, 1440p:** boots **High** (~2.9 GB) comfortably, reaches **Ultra** (~5.8 GB, provisional); compute-bound not memory-bound — drops E under motion.
+- **8 GB discrete, 1080p:** **High** (~1.6 GB) or **Ultra** (~3.2 GB, provisional) with wide memory margin; frame budget decides.
+- **2 GB integrated laptop, 4K panel:** memory-tight — **Low** (0.42 GB, renders at 0.5×→1920×1080) is the safe boot; **Medium** (1.95 GB with FTLE) leaves almost no margin and likely fails the compute probe (FTLE's 2× trajectories on a weak iGPU), so auto holds Low.
+- **Phone (~1 GB), 1080p:** **Potato** (0.04 GB, 480×270 upscaled) or **Low** (0.11 GB) — both FTLE-off, which is what keeps them affordable on a phone GPU (the gating is doing compute work here, not memory).
 
 ---
 

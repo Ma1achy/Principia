@@ -941,44 +941,25 @@ fn set_last_symbol(packed_a: u32, sym: u32) -> u32 {
 
 **Storage multiplier is `(E+1)`, NOT `2(E+1)`.** Critical distinction:
 - **The *trajectory / compute* count is `(E+1)(1 + 𝟙_FTLE)`** — per nominal sample there are `(E+1)` samples (base + E ensemble copies), each running its own trajectory *plus* a Benettin shadow **only when FTLE is enabled**. So integrations/pixel = `2(E+1)` with FTLE on, `(E+1)` with FTLE off. This is the number for the compute/probe estimate (quality-device note).
-- **`(E+1)` is the *storage* multiplier** (both tiers) — there are `(E+1)` `SimState`s per nominal sample, and **each `SimState` already contains its shadow** (the `r_sh, p_sh` fields, part of the 160 B from TASK-M3-41 on, of the generated 152 B until then; *was* "part of the 152 B from TASK-M3-41 on, of the generated 144 B until then" before the collision floor's 8 B, and "part of the 144 B" before R-603's and R-605's words). Multiplying storage by `2(E+1)` would **double-count the shadow** (once in the struct size, once in the multiplier). Memory = `bytes × (E+1) × live_pixels`.
+- **`(E+1)` is the *storage* multiplier** (both tiers) — there are `(E+1)` `SimState`s per nominal sample, and **each `SimState` already contains its shadow** (the `r_sh, p_sh` fields, part of its 176 B). Multiplying storage by `2(E+1)` would **double-count the shadow** (once in the struct size, once in the multiplier). Memory = `bytes × (E+1) × live_pixels`.
 
 **No double-buffering.** The march updates state **in place** each step (temporal note) — samples are independent (no stencil/neighbour hazard: each sample's force loop couples only its own 3 bodies), so read-modify-write of a sample's own slot is safe, no ping-pong copy.
 
-> **Recomputed at 144 / 96 B (pending change 9).** The closure field (§1) moved `SimStateFTLE` 136 → 144
-> (**+5.9%**) and `SimStateBase` 88 → 96 (**+9.1%**). Both stay 8-byte aligned, so nothing repacks. The
-> figures below were at the new widths (since recomputed at 152 / 104 B, the next note; perf review 5662126729 of PR #293, the sweep); at the old widths they were 1.261 / 0.863 / 0.431 / 5.043 / 1.725 GB.
+**The carried buffer adds 72 B per sample at f32** under a regularised occupant that carries its state (§1), `×(E+1)` like the word buffer. The default occupant, Heggie × RK4, is one, and so is logH (which uses three of its fourteen floats and pays the same element), so by default every sample pays it: **+41%** on the 176 B FTLE-on `SimState` and **+56%** on the 128 B FTLE-off one. Only a run under a stepper alone pays nothing. On the table's rows that is 0.597 GB at 1080p E=3, 0.299 GB at 1080p E=1, 2.389 GB at 4K E=3 and 1.194 GB at 4K E=1, on top of each row's total (72 B × (E+1) × pixels; decimal GB). The rows below are without it. A Benettin shadow marched beside a regularised sample would need an element of its own, which is not counted here. **It does not have one yet**: the absolute-form shadow (`kernel::driver::benettin`) marches by the seam's uncarried call, so under Heggie it would re-register at every call, uncounted, beside a sample registered once. Nothing runs the FTLE tier under Heggie today; it must carry the shadow's state, or refuse to build, before it does.
 
-> **Recomputed at 152 / 104 B, the widths from TASK-M3-41 on (R-603, R-605; perf review 5661999637 of PR #293, P1); until then the generated 144 / 96 B give the figures quoted at the end of this note.** R-603's and R-605's two u32s (§1) moved
-> `SimStateFTLE` 144 → 152 (**+5.6%**) and `SimStateBase` 96 → 104 (**+8.3%**), still 8-byte aligned. The figures below
-> are at 152 / 104 B; at 144 / 96 B they were 1.327 / 0.929 / 0.464 / 5.308 / 1.858 GB, with hot parts 1.194 / 0.796 /
-> 0.398 / 4.778 / 1.593 GB.
-
-> **The collision floor's 8 B (13 Nov 2026, TASK-M3-71, R-973).** The record's own 8 B (§1) make the generated widths
-> 152 / 104 B, the widths the table below is at, so its figures hold as generated now. From TASK-M3-41 on the widths are
-> 160 / 112 B: hot 1.327 / 0.929 / 0.464 / 5.308 / 1.858 GB, totals 1.460 / 1.062 / 0.531 / 5.839 / 2.123 GB.
-
-> **The lagged `n̂` register's 8 B (TASK-M3-12).** The generated widths are now 160 / 112 B, so the figures that hold
-> as generated are the ones the note above gives for 160 / 112 B: hot 1.327 / 0.929 / 0.464 / 5.308 / 1.858 GB, totals
-> 1.460 / 1.062 / 0.531 / 5.839 / 2.123 GB. The table below is still at 152 / 104 B. From TASK-M3-41 on the widths are
-> 168 / 120 B: an FTLE-on row's hot part is its 160 B figure times 168/160, an FTLE-off row's its 112 B figure times
-> 120/112.
-
-**The carried buffer adds 72 B per sample at f32** under a regularised occupant that carries its state (§1), `×(E+1)` like the word buffer. The default occupant, Heggie × RK4, is one, and so is logH (which uses three of its fourteen floats and pays the same element), so by default every sample pays it: **+45%** on the 160 B FTLE-on `SimState` and **+64%** on the 112 B FTLE-off one. Only a run under a stepper alone pays nothing. On the table's rows that is 0.597 GB at 1080p E=3, 0.299 GB at 1080p E=1, 2.389 GB at 4K E=3 and 1.194 GB at 4K E=1, on top of each row's total (72 B × (E+1) × pixels; decimal GB). The rows below are without it. A Benettin shadow marched beside a regularised sample would need an element of its own, which is not counted here. **It does not have one yet**: the absolute-form shadow (`kernel::driver::benettin`) marches by the seam's uncarried call, so under Heggie it would re-register at every call, uncounted, beside a sample registered once. Nothing runs the FTLE tier under Heggie today; it must carry the shadow's state, or refuse to build, before it does.
-
-Per-sample: hot `SimState` **176 B (FTLE-on) / 128 B (FTLE-off)** effective with the re-boot's two u32s (TASK-M3-21; 168 / 120 B before them; at 176 / 128 B the hot parts are 1.460 / 1.062 / 0.531 / 5.839 / 2.123 GB), with the lagged `n̂` register (TASK-M3-12) and R-603's and R-605's two words (TASK-M3-41); 160 / 112 B before the two words, 152 / 104 B before the register; the table below is at 152 / 104 B, and at 168 / 120 B its hot parts are 1.393 / 0.995 / 0.498 / 5.574 / 1.991 GB + word buffer **16 B** (when symbolic features active; separable — also `×(E+1)`, no shadow, appended in place). Scales as `bytes × (E+1) × live_pixels`. Exact figures (decimal GB, 1920×1080 / 3840×2160):
+Per-sample: hot `SimState` **176 B (FTLE-on) / 128 B (FTLE-off)** + word buffer **16 B** (when symbolic features active; separable — also `×(E+1)`, no shadow, appended in place). Scales as `bytes × (E+1) × live_pixels`. Exact figures (decimal GB, 1920×1080 / 3840×2160; `engine::memory::estimate` gives them, and its tests read this table):
 
 | Config (at the stated *render* resolution) | Hot | +Word | Total |
 |---|---|---|---|
-| 1080p E=3 FTLE-on (High-like) | 1.261 GB | 0.133 | **1.393 GB** |
-| 1080p E=3 FTLE-off | 0.863 GB | 0.133 | **0.995 GB** |
-| 1080p E=1 FTLE-off | 0.431 GB | 0.066 | **0.498 GB** |
-| 4K E=3 FTLE-on (High-like) | 5.043 GB | 0.531 | **5.574 GB** |
-| 4K E=1 FTLE-off | 1.725 GB | 0.265 | **1.991 GB** |
+| 1080p E=3 FTLE-on (High-like) | 1.460 GB | 0.133 | **1.593 GB** |
+| 1080p E=3 FTLE-off | 1.062 GB | 0.133 | **1.194 GB** |
+| 1080p E=1 FTLE-off | 0.531 GB | 0.066 | **0.597 GB** |
+| 4K E=3 FTLE-on (High-like) | 5.839 GB | 0.531 | **6.370 GB** |
+| 4K E=1 FTLE-off | 2.123 GB | 0.265 | **2.389 GB** |
 
-Span ~96 MB (phone: FTLE-off E=0 720p, hot only) to ~5.6 GB (4K FTLE-on E=3) as generated, at 152 / 104 B with the collision floor's 8 B, and ~103 MB to ~5.8 GB from TASK-M3-41 on, at 160 / 112 B, managed by the quality/device controller. **These rows are payload-only at the stated render resolution** — tier totals including render targets and each tier's `render_scale` are in `principia_memory_tiers.md` §4 (whose High@4K payload split is 5.57 GB at the generated 152 B width, matching the row here, and 5.84 GB at the 160 B width from TASK-M3-41 on, which that task's recheck writes there). Unified-memory devices (Apple Silicon) get a different budget heuristic than discrete-VRAM (build-time note).
+Span ~118 MB (phone: FTLE-off E=0 720p, hot only) to ~6.4 GB (4K FTLE-on E=3), managed by the quality/device controller. **These rows are payload-only at the stated render resolution** — tier totals including render targets and each tier's `render_scale` are in `principia_memory_tiers.md` §4 (whose High@4K payload split is 6.37 GB, matching the row here). Unified-memory devices (Apple Silicon) get a different budget heuristic than discrete-VRAM (build-time note).
 
-> **The payload budget is NOT the process budget.** These figures are the *logical payload only*. They exclude render targets, quad metadata, staging/readback buffers, transient allocations during export or resize, shader/driver overhead, and the browser + OS. So "1080p E=4 FTLE-on fits in 1.8 GB" (1.74 GB at the generated 152 B, with the collision floor's 8 B; 1.82 GB at 160 B from TASK-M3-41 on, past 1.8 GB, so that task's recheck restates the example) means the *payload* fits — the full process budget on, e.g., a 16 GB unified-memory machine is viable but **needs measurement**, not assumed-comfortable. Do not claim large headroom from the payload figure alone.
+> **The payload budget is NOT the process budget.** These figures are the *logical payload only*. They exclude render targets, quad metadata, staging/readback buffers, transient allocations during export or resize, shader/driver overhead, and the browser + OS. So "1080p E=4 FTLE-on fits in 2.0 GB" means the *payload* fits — the full process budget on, e.g., a 16 GB unified-memory machine is viable but **needs measurement**, not assumed-comfortable. Do not claim large headroom from the payload figure alone.
 
 **WebGPU allocation — logical buffers are SHARDED.** WebGPU guaranteed defaults: **`maxStorageBufferBindingSize` = 128 MiB, `maxBufferSize` = 256 MiB** (adapters may expose larger, but the baseline must be assumed for reach). So "the `SimState` buffer" and "the word buffer" are **logical** entities implemented as *many* physical quad/chunk buffers — a multi-GB payload cannot be one `GPUBuffer` and cannot be bound in one binding, regardless of available memory. Sharding is per-quad (natural — quads are the compute/eviction unit already); the allocator hands out chunk buffers and the scheduler tracks which quad lives in which chunk. Hard constraint, not an optimisation.
 
