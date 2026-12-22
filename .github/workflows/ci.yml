@@ -101,11 +101,25 @@ jobs:
       - uses: taiki-e/install-action@c509219cf42fba86913069efd0ade2458c59337b # v2.90.1
         with:
           tool: cargo-nextest@0.9.146
-      # Dependencies optimised (the shader and GUI libraries are much of the time); our own crates stay unoptimised, the
-      # code these tests are for. The binaries' debug info stripped: it is most of the archive's bytes (40 GB of files,
-      # 8.4 GB without it), every shard downloads the archive, and a 7 GB one doesn't arrive in time when six shards
-      # pull it at once. A panic still names its file and line; only a backtrace loses its line numbers.
-      - run: cargo nextest archive --workspace --locked --config 'profile.test.package."*".opt-level=2' --config 'profile.test.strip="debuginfo"' --archive-file "$RUNNER_TEMP/tests.tar.zst"
+      # Optimised: the dependencies, and the crates whose code the tests spend their time in. Don't raise `gui`, `xtask`
+      # or `prin` to match: their own code is a small part of their tests' time, and optimising their test binaries costs
+      # this job, which every shard waits for, more minutes than the shards get back. Debug assertions and overflow
+      # checks are named so the level can't turn them off: some tests exist only under them. No debug info, and the
+      # standard library's stripped: it is most of the archive's bytes, every shard downloads the archive, and a 7 GB
+      # one doesn't arrive in time when six shards pull it at once. A panic still names its file and line; only a
+      # backtrace loses its line numbers.
+      - run: >-
+          cargo nextest archive --workspace --locked
+          --config 'profile.test.package."*".opt-level=2'
+          --config 'profile.test.opt-level=1'
+          --config 'profile.test.package.gui.opt-level=0'
+          --config 'profile.test.package.xtask.opt-level=0'
+          --config 'profile.test.package.prin.opt-level=0'
+          --config 'profile.test.debug-assertions=true'
+          --config 'profile.test.overflow-checks=true'
+          --config 'profile.test.debug=false'
+          --config 'profile.test.strip="debuginfo"'
+          --archive-file "$RUNNER_TEMP/tests.tar.zst"
       - name: The archive's hash, for the shards to check what they download
         id: hash
         run: echo "sha256=$(sha256sum "$RUNNER_TEMP/tests.tar.zst" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
