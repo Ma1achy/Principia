@@ -808,6 +808,19 @@ struct Wanted {
 }
 
 impl Wanted {
+    /// The baseline cover, the tree's roots, and its ancestor chain ([`engine::quadtree::pins`]).
+    fn baseline(&self) -> Vec<QuadAddress> {
+        let level = self.tree.nodes.iter().map(|n| n.address.level).min();
+        let roots: Vec<QuadAddress> = self
+            .tree
+            .nodes
+            .iter()
+            .map(|n| n.address)
+            .filter(|a| Some(a.level) == level)
+            .collect();
+        engine::quadtree::pins::baseline_chain(&roots)
+    }
+
     /// The key of copy `copy` of the quad at `address` under `anchor`, its records at `landing`.
     fn key_at(
         &self,
@@ -818,6 +831,32 @@ impl Wanted {
     ) -> QuadKey {
         let quad = Quad { address, n: self.n };
         QuadKey::of_copy(anchor, &quad, self.source.clone(), copy).at_landing(landing)
+    }
+}
+
+/// Pins what the view must not lose beside the quads it draws: the quads it asks for at the playhead's landing with the
+/// `cover` asked for in motion, and at that landing and the one shown the baseline cover and its ancestor chain. Don't
+/// leave the quads asked for unpinned: the picture waits at the landing shown until every cell is in at the playhead's,
+/// so quads that evicted each other here would never complete it.
+fn pin_view(
+    cache: &mut QuadCache,
+    w: &Wanted,
+    cover: Option<&[QuadAddress]>,
+    anchor: &SimConfig,
+    show: Option<u32>,
+    copies: u32,
+) {
+    let mut pin = |address: QuadAddress, landing: Option<u32>| {
+        for k in 0..copies {
+            cache.pin(&w.key_at(anchor, address, k, landing));
+        }
+    };
+    for &address in w.order.iter().chain(cover.unwrap_or_default()) {
+        pin(address, w.landing);
+    }
+    for address in w.baseline() {
+        pin(address, w.landing);
+        pin(address, show);
     }
 }
 
@@ -978,6 +1017,9 @@ pub struct RealSide {
     /// The tests' stale frontier: kept as it is when its check disagrees.
     #[cfg(test)]
     frontier_kept_stale: bool,
+    /// The tests' pins on the quads drawn alone.
+    #[cfg(test)]
+    pins_only_draws: bool,
     /// Frames at rest whose queue was not the from-scratch rank's.
     #[cfg(test)]
     frontier_stale_frames: u64,
@@ -1183,6 +1225,8 @@ impl RealSide {
             #[cfg(test)]
             frontier_kept_stale: false,
             #[cfg(test)]
+            pins_only_draws: false,
+            #[cfg(test)]
             frontier_stale_frames: 0,
             cancelled: Vec::new(),
             quad_n: crate::real::QUAD_N,
@@ -1295,6 +1339,8 @@ impl RealSide {
             frontier_updates: 0,
             #[cfg(test)]
             frontier_kept_stale: false,
+            #[cfg(test)]
+            pins_only_draws: false,
             #[cfg(test)]
             frontier_stale_frames: 0,
             cancelled: Vec::new(),
@@ -1848,6 +1894,19 @@ impl RealSide {
     pub(crate) fn asking_unclamped_copies(mut self) -> Self {
         self.unclamped_copies = true;
         self
+    }
+
+    /// The side pinning the quads it draws and no others: a control's.
+    #[cfg(test)]
+    pub(crate) fn pinning_only_draws(mut self) -> Self {
+        self.pins_only_draws = true;
+        self
+    }
+
+    /// The quad cache.
+    #[cfg(test)]
+    pub(crate) fn cache_mut(&mut self) -> &mut QuadCache {
+        &mut self.cache
     }
 
     /// The side with its live tree begun afresh at every landing: a control's.
@@ -2458,6 +2517,10 @@ impl RealSide {
         for address in w.order.iter().rev() {
             self.cache.get(&w.keys[address]);
         }
+        #[cfg(test)]
+        let pins_view = !self.pins_only_draws;
+        #[cfg(not(test))]
+        let pins_view = true;
         // One picture is at one landing: the read side reads every record at one set of values, and a quad at another
         // landing would be left blank. So the playhead's landing is drawn once every cell has a quad there (its own or
         // an ancestor's); until then the picture stays at the landing it was drawn at, or moves to one a finished job
@@ -2472,7 +2535,8 @@ impl RealSide {
             && !(self.waited() && self.landed_share(anchor, w.landing) >= 1.0)
         {
             // The picture shown is on the canvas already: the leases go to the quads coming in. Don't leave them on the
-            // old ones, or the cache holds two landings, passes its budget and evicts the new quads for ever.
+            // old ones, or the cache holds two whole landings and passes its budget. Only the old one's baseline cover
+            // stays, for a view moved meanwhile to be drawn from.
             let key = |address, copy| w.key_at(anchor, address, copy, w.landing);
             let draws = draw::draw_list(&w.grid.cells(), &self.cache, &|a| key(a, 0));
             let copies = self.resolved_planes(&w.grid, w.n);
@@ -2482,6 +2546,11 @@ impl RealSide {
             let leased = true;
             if leased {
                 lease(&mut self.cache, &draws, copies, &key);
+                if pins_view {
+                    let (cover, shown) = (self.cover.as_deref(), self.drawn.as_ref());
+                    let shown = shown.map_or(w.landing, |d| d.landing);
+                    pin_view(&mut self.cache, w, cover, anchor, shown, copies);
+                }
             }
             self.dirty = true;
             return;
@@ -2515,6 +2584,10 @@ impl RealSide {
         let copies = self.resolved_planes(&w.grid, n);
         let copy_key = |address: QuadAddress, k: u32| w.key_at(anchor, address, k, show);
         lease(&mut self.cache, &draws, copies, &copy_key);
+        if pins_view {
+            let cover = self.cover.as_deref();
+            pin_view(&mut self.cache, w, cover, anchor, show, copies);
+        }
         let repeats = engine::quadtree::repeat::Repeats::of_sim(anchor);
         let mut bodies = Vec::with_capacity(copies as usize);
         for k in 0..copies {
@@ -2608,6 +2681,28 @@ impl RealSide {
         self.since.is_none_or(|t| t.elapsed() >= self.play_wait)
     }
 
+    /// While play waits for the landing wanted, the quads pinned at the landing shown that are not its baseline cover or
+    /// that cover's ancestors; `None` where the picture is at the landing wanted.
+    #[cfg(test)]
+    pub(crate) fn old_leases(&self) -> Option<usize> {
+        let (w, anchor) = (self.wanted.as_ref()?, self.anchor.as_ref()?);
+        let shown = self.drawn.as_ref()?.landing;
+        if !self.playing || shown == w.landing {
+            return None;
+        }
+        let copies = self.resolved_planes(&w.grid, w.n);
+        let mut stay = Vec::new();
+        for address in w.baseline() {
+            stay.extend((0..copies).map(|k| w.key_at(anchor, address, k, shown)));
+        }
+        let pinned = self.cache.keys().filter(|k| self.cache.is_pinned(k));
+        Some(
+            pinned
+                .filter(|k| k.landing == shown && !stay.contains(k))
+                .count(),
+        )
+    }
+
     /// The quads the picture was last drawn from, an ancestor's where the cell's own was not held.
     #[cfg(test)]
     pub(crate) fn drawn_from(&self) -> std::collections::BTreeSet<String> {
@@ -2697,8 +2792,15 @@ impl RealSide {
                     );
                 }
                 Ok(body) => {
-                    // Only a finished pass reaches here, so what is kept is a whole quad.
-                    if self.cache.insert(key, body) {
+                    // Only a finished pass reaches here, so what is kept is a whole quad. One of the view's is
+                    // pinned at once, or the next delivery could evict it; `show_quads` takes the pins anew.
+                    let of_view = (cell.is_some() && self.canvas.is_some()).then(|| key.clone());
+                    #[cfg(test)]
+                    let of_view = of_view.filter(|_| !self.pins_only_draws);
+                    if self.cache.insert_costed(key, body, delivery.cost) {
+                        if let Some(key) = of_view {
+                            self.cache.pin(&key);
+                        }
                         if let Some(address) = address {
                             self.computed.insert(address);
                         }

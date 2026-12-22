@@ -22,7 +22,7 @@
 //! rested, the periphery is asked for coarser, one level per `r_f` of distance, at most [`Settings::max_drop`] below the
 //! screen's level; at rest every quad is at the screen's level. Don't read the pointer anywhere but [`Camera::pointer`].
 
-use super::cache::{QuadCache, QuadKey, Source};
+use super::cache::{Cost, QuadCache, QuadKey, Source};
 use super::device::Device;
 use super::{Quad, QuadAddress};
 use crate::checkerboard::Checker;
@@ -69,6 +69,8 @@ pub struct Delivery {
     pub job: JobId,
     /// The whole quad, or why there is none.
     pub result: Result<Body, String>,
+    /// What the quad took to compute, which the cache weighs its eviction by; nothing for a failure.
+    pub cost: Cost,
 }
 
 /// Where quads come from. No clock: `poll` is a unit of work, not a span of time.
@@ -640,6 +642,7 @@ impl QuadSource for StandIn {
                         field: Self::field(request.quad.address, request.quad.n),
                         why: FieldError::NoRecords,
                     }),
+                    cost: Cost::default(),
                 });
             } else {
                 at += 1;

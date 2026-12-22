@@ -6,7 +6,8 @@
 //! finish. The browser has no threads: it builds [`Stepped`] and never this.
 //!
 //! **[`Stepped`]** runs jobs on the calling thread: each [`QuadSource::poll`] marches a fixed number of samples, oldest
-//! job first, so a page stays responsive. It reads no clock; the caller chooses how many samples a poll spends. Its
+//! job first, so a page stays responsive. The caller chooses how many samples a poll spends: it reads the clock only to
+//! say what a job cost. Its
 //! samples are [`Marcher`]'s, which are [`Cpu`](crate::field::Cpu)'s bit for bit, in the coarse-first order of
 //! [`Progress`], so a finished job is the same body a [`Threaded`] job over the `Cpu` backend delivers.
 //!
@@ -23,6 +24,9 @@
 //! useful of the rest. Each kept march has its own lock, so jobs of other quads march beside it while two jobs of one quad take
 //! their turns.
 //!
+//! **What a quad cost** ([`Delivery::cost`]) is its job's time on the clock and, for a job that went on from an earlier
+//! landing, the time the kept march had already taken from `t = 0`. A wait for the kept march's lock is not in it.
+//!
 //! **A quad outside the chart's domain never reaches the backend**: a [`Threaded`] worker labels it itself
 //! ([`super::domain`]) and keeps the labels as it keeps a march. A [`Stepped`] job settles each of its texels the same
 //! way at the texel's start, and marches none.
@@ -31,7 +35,12 @@
 //! ([`JobError::Lost`]), is delivered as that job's `Err`; the worker survives it.
 
 use std::collections::VecDeque;
+#[cfg(not(target_arch = "wasm32"))]
+use std::time::Instant;
+#[cfg(target_arch = "wasm32")]
+use web_time::Instant;
 
+use super::cache::Cost;
 use super::device::Device;
 use super::planner::{Delivery, JobId, MarchCount, QuadSource, Request};
 use crate::checkerboard::Checker;
@@ -61,6 +70,8 @@ pub enum Fault {
     IgnoreKeep,
     /// The kept marches have no budget.
     NoKeptBudget,
+    /// A march begun again keeps the time it took before.
+    KeepCost,
     /// A checkered job marched from 0 delivers the landing's whole body: its off phase a landing ahead of its bundle's.
     WholeFallback,
     /// A checkered job goes on with a kept march whose texels stand past their landings.
@@ -115,6 +126,13 @@ impl Faults {
     fn no_kept_budget(self) -> bool {
         #[cfg(feature = "controls")]
         return self.fault == Some(Fault::NoKeptBudget);
+        #[cfg(not(feature = "controls"))]
+        false
+    }
+
+    fn keep_cost(self) -> bool {
+        #[cfg(feature = "controls")]
+        return self.fault == Some(Fault::KeepCost);
         #[cfg(not(feature = "controls"))]
         false
     }
@@ -184,6 +202,11 @@ fn begins_again(k: &dyn Kept, landing: Option<u32>, checker: Option<Checker>, ah
         .any(|(i, &t)| t + u32::from(!checker.marches(i)) > to)
 }
 
+/// The milliseconds since `begun`.
+fn ms_since(begun: Instant) -> f64 {
+    begun.elapsed().as_secs_f64() * 1e3
+}
+
 /// What `request` is marched at: the quad's sim key, its texels across and up, the copy and the landing.
 fn job_of(request: &Request) -> (SimConfig, [usize; 2], u32, Option<u32>) {
     (
@@ -210,11 +233,11 @@ mod threaded {
 
     use ledger::constants::{KEPT_MARCH_BYTES, MARCH_WORKERS};
 
-    use super::super::cache::QuadKey;
+    use super::super::cache::{Cost, QuadKey};
     use super::super::device::Device;
     use super::super::domain;
     use super::super::planner::{Delivery, JobId, MarchCount, QuadSource, Request};
-    use super::{job_of, take, Faults};
+    use super::{job_of, ms_since, take, Faults, Instant};
     use crate::checkerboard::Checker;
     use crate::contract::sim_config::SimConfig;
     use crate::field::{Cancel, FieldBackend, Kept};
@@ -237,11 +260,37 @@ mod threaded {
     /// A kept march behind its own lock, `None` until its first job makes it.
     type Slot = Arc<Mutex<Option<Box<dyn Kept>>>>;
 
-    /// A kept march and the bytes it held after its last job.
+    /// A kept march, the bytes it held after its last job and the milliseconds its jobs have taken from `t = 0`.
     struct Held {
         march: QuadKey,
         kept: Slot,
         bytes: usize,
+        ms: f64,
+    }
+
+    /// When a job's own work began, and what the kept march it goes on had taken before it.
+    struct Timer {
+        begun: Instant,
+        before_ms: f64,
+        job_ms: Option<f64>,
+    }
+
+    impl Timer {
+        fn start() -> Self {
+            Self {
+                begun: Instant::now(),
+                before_ms: 0.0,
+                job_ms: None,
+            }
+        }
+
+        /// The job's cost, its time stopped at the first call: what the kept march records is what is delivered.
+        fn cost(&mut self) -> Cost {
+            Cost {
+                job_ms: *self.job_ms.get_or_insert_with(|| ms_since(self.begun)),
+                before_ms: self.before_ms,
+            }
+        }
     }
 
     #[derive(Default)]
@@ -514,6 +563,7 @@ mod threaded {
         backend: &dyn FieldBackend,
         job: &Job,
         faults: Faults,
+        timer: &mut Timer,
     ) -> Result<Option<Body>, JobError> {
         let landing = faults.landing(job.landing);
         let from_zero = |count: &mut MarchCount| {
@@ -535,6 +585,7 @@ mod threaded {
                         march: job.march.clone(),
                         kept: Arc::clone(&slot),
                         bytes: 0,
+                        ms: 0.0,
                     });
                     Some(slot)
                 }
@@ -545,10 +596,12 @@ mod threaded {
             return from_zero_body(backend, job, landing, faults);
         };
         let mut kept = slot.lock().unwrap_or_else(|p| p.into_inner());
+        *timer = Timer::start();
         let checker = job.checker.filter(|_| landing.is_some());
         let behind =
             |k: &dyn Kept| super::begins_again(k, landing, checker, !faults.ignore_ahead());
-        if kept.as_deref().is_none_or(behind) {
+        let begins = kept.as_deref().is_none_or(behind);
+        if begins {
             *kept = None;
             let made = guarded(faults, || {
                 let outside = (!faults.march_outside() && backend.skips_outside(&job.sim))
@@ -578,6 +631,17 @@ mod threaded {
         }
         let k = kept.as_mut().expect("a kept march");
         let (from, to) = (k.stands(), landing.unwrap_or(k.top()));
+        if let Some(h) = shared
+            .lock()
+            .held
+            .iter_mut()
+            .find(|h| Arc::ptr_eq(&h.kept, &slot))
+        {
+            if begins && !faults.keep_cost() {
+                h.ms = 0.0;
+            }
+            timer.before_ms = h.ms;
+        }
         // A kept march a copy's checker reaches from behind first catches up to the landing before (`Kept::to_checkered`).
         let result = guarded(faults, || {
             let stored = k.to_checkered(landing, checker, &job.cancel);
@@ -589,6 +653,8 @@ mod threaded {
             Ok((Ok(stored), bytes, marched)) => {
                 if let Some(h) = st.held.iter_mut().find(|h| Arc::ptr_eq(&h.kept, &slot)) {
                     h.bytes = bytes;
+                    // A cancelled job's too: the march keeps what it did.
+                    h.ms = timer.cost().rebuild_ms();
                     st.trim();
                 }
                 // Counted only when it lands: a cancelled march reached no landing worth showing.
@@ -612,6 +678,7 @@ mod threaded {
                 st.held.retain(|h| !Arc::ptr_eq(&h.kept, &slot));
                 from_zero(&mut st.count);
                 drop((st, kept));
+                *timer = Timer::start();
                 from_zero_body(backend, job, landing, faults)
             }
             Err(lost) => {
@@ -688,7 +755,9 @@ mod threaded {
                     st = shared.wake.wait(st).expect("the march's lock");
                 }
             };
-            let result = march(shared, backend, &job, faults);
+            let mut timer = Timer::start();
+            let result = march(shared, backend, &job, faults, &mut timer);
+            let cost = timer.cost();
             let mut st = shared.lock();
             // The flag is re-read under the lock: a cancel that came while the job marched has removed it from `live`.
             if !faults.no_guard() && !st.live.contains_key(&job.id) {
@@ -703,9 +772,11 @@ mod threaded {
                 Ok(None) => Err("the march stopped before its quad was done".to_owned()),
                 Err(error) => Err(error.to_string()),
             };
+            let cost = result.as_ref().map_or(Cost::default(), |_| cost);
             st.done.push_back(Delivery {
                 job: job.id,
                 result,
+                cost,
             });
         }
     }
@@ -853,6 +924,8 @@ impl Progress {
 struct Marching {
     id: JobId,
     progress: Progress,
+    /// The milliseconds its samples have taken.
+    ms: f64,
 }
 
 /// The march on the calling thread ([the module](self)).
@@ -902,7 +975,9 @@ impl Stepped {
                 return;
             };
             let before = job.progress.computed();
+            let begun = Instant::now();
             let step = job.progress.step(samples);
+            job.ms += ms_since(begun);
             samples = samples.saturating_sub(job.progress.computed() - before);
             let id = job.id;
             if step.as_ref().is_ok_and(Option::is_none) && job.progress.computed() == before {
@@ -923,10 +998,12 @@ impl Stepped {
                     let texels = job.progress.total() as u64;
                     self.count.texels += texels;
                     self.count.texels_marched += texels;
+                    let cost = Cost::from_zero(job.ms);
                     self.jobs.pop_front();
                     self.done.push_back(Delivery {
                         job: id,
                         result: Ok(Body::Stored(picture.stored)),
+                        cost,
                     });
                 }
                 Ok(_) => {}
@@ -938,6 +1015,7 @@ impl Stepped {
         self.done.push_back(Delivery {
             job,
             result: Err(JobError::Refused(why).to_string()),
+            cost: Cost::default(),
         });
     }
 }
@@ -948,7 +1026,11 @@ impl QuadSource for Stepped {
         self.next += 1;
         let (sim, size, copy, landing) = job_of(request);
         match Progress::at_landing(&sim, size, copy, self.faults.landing(landing)) {
-            Ok(progress) => self.jobs.push_back(Marching { id, progress }),
+            Ok(progress) => self.jobs.push_back(Marching {
+                id,
+                progress,
+                ms: 0.0,
+            }),
             Err(why) => self.fail(id, why),
         }
         id

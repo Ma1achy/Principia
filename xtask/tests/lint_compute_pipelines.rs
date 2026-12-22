@@ -676,6 +676,62 @@ negative_control!(
     ]))
 );
 
+/// The functions the lint reads in a file whose struct, literal and impl hold test-only fields and items: every product
+/// function, however many test-only fields stand before it, and no test's.
+fn check_test_only_fields(source: &str) {
+    let names: Vec<String> = funcs_of(&[("crates/gui/src/side.rs", source)])
+        .into_iter()
+        .map(|f| f.name)
+        .collect();
+    assert_eq!(
+        names,
+        ["new", "first", "second", "third"],
+        "a product function is hidden, or a test's is read"
+    );
+}
+
+const TEST_ONLY_FIELDS: &str = "struct Side {
+    held: bool,
+    #[cfg(test)]
+    pub(crate) skip: Option<fn(u32, u32) -> u32>,
+    #[cfg(test)]
+    #[allow(dead_code)]
+    stale: Pair<{ 2 }>
+}
+impl Side {
+    fn new() -> Self {
+        Self {
+            held: false,
+            #[cfg(test)]
+            skip: None,
+            #[cfg(test)]
+            stale: Pair { a: [1, 2], b: 3 }
+        }
+    }
+    fn first(&self) {}
+    #[cfg(test)]
+    fn hidden<A, B>(&self) { self.first(); }
+    fn second(&self) {}
+    #[cfg(test)]
+    std::thread_local!(static X: u32 = 1;);
+    fn third(&self) {}
+}
+#[cfg(test)]
+mod tests { #[cfg(test)] fn inner() {} fn outer() {} }
+";
+
+#[test]
+fn lint_gesture_compile_reads_the_functions_after_test_only_fields() {
+    check_test_only_fields(TEST_ONLY_FIELDS);
+}
+
+negative_control!(
+    lint_gesture_compile_reads_the_functions_after_test_only_fields,
+    "a function that is itself a test's",
+    expected = "a product function is hidden",
+    check_test_only_fields(&TEST_ONLY_FIELDS.replace("fn first", "#[cfg(test)] fn first"))
+);
+
 /// A root or hand-off that is no function is an error.
 fn check_stale(roots: &[Named]) {
     let err = search(&funcs_of(&CHAIN), roots, &[]).expect_err("a stale root passes");
