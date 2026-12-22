@@ -19,6 +19,9 @@
 //!   first at most it, cheapest first. Control: pins ignored.
 //! - `growth_waits_for_memory`: a tree that may not grow stops a split none of whose quads is held, as `budget`, and
 //!   counts it; with one of the four held it splits as ever. Control: a tree that grows whatever the memory.
+//! - `a_tree_carried_on_is_no_growth`: a live tree of the root and its children, whose playhead moves to a landing that
+//!   holds the root alone while the tree may not grow, asks for the children there and keeps their marches. Control: the
+//!   tree not carried from the landing before.
 //! - `leaves_fit_out_of_pressure`: for caps from 1 MiB to 8 GiB at five `N` and four plane counts, the view's quads, a
 //!   third as many ancestors and the root at two landings are at most the pressure's onset, and one leaf more would not
 //!   be, but for the one leaf always given. Control: leaves counted without the second landing.
@@ -34,8 +37,11 @@ use engine::field::{Field, FieldError, Outcome};
 use engine::field_service::Body;
 use engine::memory::budget::{self, cap, onset, view_bytes, Budget, Fit, Limits, Shares, Why};
 use engine::memory::device::{Available, Kind};
-use engine::memory::estimate::{Estimate, Settings};
+#[cfg(feature = "controls")]
+use engine::memory::estimate::Estimate;
+use engine::memory::estimate::Settings;
 use engine::memory::pressure::{self, Reading, State};
+use engine::quadtree::adaptive::live::Live;
 use engine::quadtree::adaptive::{self, Camera, Decision, Floor, Held, Policy};
 #[cfg(feature = "controls")]
 use engine::quadtree::cache::Fault;
@@ -412,6 +418,57 @@ negative_control!(
     "a tree that grows whatever the memory",
     expected = "the split does not wait",
     check_growth(true)
+);
+
+fn check_same_tree(afresh: bool) {
+    let root = QuadAddress::root();
+    let children = root.children().expect("the root's children");
+    let camera = Camera {
+        view: [0.0, 0.0, 1.0, 1.0],
+        root_px: 128.0,
+    };
+    let mut policy = Policy {
+        grain: 64,
+        max_rel_depth: 1,
+        floor: Floor::Trigger,
+        budget_level: None,
+        alpha_lo: Policy::alpha_lo(),
+        third_scale: true,
+        integration_floor: true,
+        balance: true,
+        grows: true,
+    };
+    let mut live = Live::new();
+    let every = |_| Held::Unresolvable;
+    live.pass(&[root], 64, &every, &camera, &policy);
+    assert_eq!(live.marches().len(), 5, "the root and its children");
+    if afresh {
+        live = Live::new();
+    }
+    policy.grows = false;
+    let next = |a| {
+        if a == root {
+            Held::Unresolvable
+        } else {
+            Held::Not
+        }
+    };
+    let tree = live.pass(&[root], 64, &next, &camera, &policy).tree;
+    assert_eq!(tree.held_back, [], "the next landing's tree went coarser");
+    assert_eq!(tree.pending().len(), 4);
+    assert!(children.iter().all(|c| live.marches().contains(c)));
+}
+
+#[test]
+fn a_tree_carried_on_is_no_growth() {
+    check_same_tree(false);
+}
+
+negative_control!(
+    a_tree_carried_on_is_no_growth,
+    "the tree not carried from the landing before",
+    expected = "the next landing's tree went coarser",
+    check_same_tree(true)
 );
 
 type Leaves<'a> = dyn Fn(usize, usize, usize) -> usize + 'a;

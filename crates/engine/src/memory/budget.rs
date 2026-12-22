@@ -24,9 +24,6 @@ use super::estimate::Settings;
 use crate::field::ensemble::{copies, Tier};
 use crate::quadtree::cache::quad_bytes;
 
-/// The landings a view's quads are held at once: the one shown and the one coming in.
-const LANDINGS: usize = 2;
-
 /// The tiers, dearest first.
 pub const TIERS: [Tier; 6] = [
     Tier::Extreme,
@@ -51,7 +48,7 @@ pub fn onset(cap: usize) -> usize {
 /// The bytes `quads` quads of `n × n` texels hold, `planes` copies each, at both landings a view holds.
 fn held(quads: usize, n: usize, planes: usize) -> usize {
     quads
-        .saturating_mul(LANDINGS)
+        .saturating_mul(2)
         .saturating_mul(planes)
         .saturating_mul(quad_bytes(n))
 }

@@ -245,7 +245,8 @@ pub struct Policy {
     /// ([`Decision::BalanceForced`]).
     pub balance: bool,
     /// Whether the tree may grow. Off, under memory pressure, a split none of whose quads is held yet is
-    /// `BudgetExhausted`. Don't stop a split with some of its quads held: the picture would go coarser.
+    /// `BudgetExhausted`. Don't stop a split with some of its quads held, or in the live tree at the landing before: the
+    /// picture would go coarser, and in play the quads' kept marches would be let go and begin again from 0.
     pub grows: bool,
 }
 
@@ -816,12 +817,13 @@ pub fn tree<'a>(
     camera: &Camera,
     policy: &Policy,
 ) -> Tree {
-    remembering(roots, n, held, camera, policy, &|_, _| false)
+    remembering(roots, n, held, camera, policy, &|_, _| false, &|_| false)
 }
 
 /// [`tree`] with the live tree's merge memories: `stands(a, r)` is whether the quad at `a`, resolved as `r`, was merged
 /// back for no gain and its memory still stands ([`live`]). Where it does, a quadrant the criterion would split is
-/// `Floor`.
+/// `Floor`. `had(a)` is whether the live tree holds the quad at `a` already, at whatever landing: a split into those is
+/// no growth ([`Policy::grows`]).
 pub fn remembering<'a>(
     roots: &[QuadAddress],
     n: usize,
@@ -829,6 +831,7 @@ pub fn remembering<'a>(
     camera: &Camera,
     policy: &Policy,
     stands: &dyn Fn(QuadAddress, &QuadResolve) -> bool,
+    had: &dyn Fn(QuadAddress) -> bool,
 ) -> Tree {
     let deepest = policy.deepest(camera);
     let mut forced = HashSet::new();
@@ -841,6 +844,7 @@ pub fn remembering<'a>(
             camera,
             policy,
             stands,
+            had,
             forced: &forced,
         };
         let mut t = Tree::default();
@@ -909,6 +913,7 @@ struct Look<'a, 'h> {
     camera: &'h Camera,
     policy: &'h Policy,
     stands: &'h dyn Fn(QuadAddress, &QuadResolve) -> bool,
+    had: &'h dyn Fn(QuadAddress) -> bool,
     /// The cells the 2:1 balance splits: a leaf's cell, a whole quad's or a quadrant's.
     forced: &'h HashSet<QuadAddress>,
 }
@@ -942,6 +947,7 @@ fn descend(t: &mut Tree, address: QuadAddress, complexity: f64, at: &Look) {
         camera,
         policy,
         stands,
+        had,
         forced,
     } = *at;
     let seen = camera.sees(address);
@@ -1045,7 +1051,7 @@ fn descend(t: &mut Tree, address: QuadAddress, complexity: f64, at: &Look) {
         .is_some_and(|deepest| level + 1 > deepest);
     let held_back = !policy.grows
         && !over_budget
-        && children.is_some_and(|c| c.iter().all(|&c| matches!(held(c), Held::Not)));
+        && children.is_some_and(|c| c.iter().all(|&c| matches!(held(c), Held::Not) && !had(c)));
     if held_back
         && (forced.contains(&address) || quadrants.iter().any(|q| q.0 == Some(Decision::Split)))
     {

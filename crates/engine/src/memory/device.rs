@@ -12,9 +12,6 @@ use ledger::constants::MEMORY_ASSUMED_BYTES;
 /// The variable that stands in for the device's reading, in MiB.
 pub const AVAILABLE_VAR: &str = "PRIN_MEMORY_MIB";
 
-/// The bytes a 32-bit page addresses.
-pub const PAGE_BYTES: u64 = 1 << 32;
-
 /// Where a figure comes from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -64,7 +61,8 @@ impl Available {
         let bytes = gib
             .filter(|g| g.is_finite() && *g > 0.0)
             .map(|g| (g * f64::from(1u32 << 30)) as u64);
-        Self::of(bytes.map(|b| b.min(PAGE_BYTES)), Kind::Whole)
+        // A 32-bit page addresses no more than 4 GiB.
+        Self::of(bytes.map(|b| b.min(1 << 32)), Kind::Whole)
     }
 }
 
@@ -75,9 +73,6 @@ mod platform {
     use std::time::Duration;
 
     use super::{Available, Kind, AVAILABLE_VAR};
-
-    /// How often the reading is taken.
-    const EVERY: Duration = Duration::from_secs(1);
 
     /// The operating system's reading, 0 where it gives none.
     fn read(system: &mut Option<sysinfo::System>) -> u64 {
@@ -106,7 +101,7 @@ mod platform {
             let _ = std::thread::Builder::new()
                 .name("memory watch".to_owned())
                 .spawn(move || loop {
-                    std::thread::sleep(EVERY);
+                    std::thread::sleep(Duration::from_secs(1));
                     last.store(read(&mut system), Ordering::Relaxed);
                 });
             last
@@ -144,8 +139,8 @@ mod platform {
 
     /// The bytes the page has taken from the browser: the most it has held at once, since they are never given back.
     pub fn page() -> Option<u64> {
-        const PAGE: u64 = 1 << 16;
-        Some(core::arch::wasm32::memory_size::<0>() as u64 * PAGE)
+        // Counted in wasm's own pages, of 64 KiB.
+        Some(core::arch::wasm32::memory_size::<0>() as u64 * (1 << 16))
     }
 }
 

@@ -1064,12 +1064,15 @@ fn a_held_side_has_nothing_to_wait_for_and_the_capture_is_let_through() {
 /// last; then the playhead moved to a landing none of the view's quads is held at.
 fn among_dear_quads(pins_view: bool) -> RealSide {
     use engine::contract::keys::SimKey;
-    use engine::quadtree::cache::{quad_bytes, Cost, QuadCache};
-    let (mut side, _) = nine(false);
+    use engine::quadtree::cache::{quad_bytes, Cost};
+    let (side, _) = nine(false);
+    let least = (1..)
+        .find(|quads| engine::memory::budget::leaves_within(quads * quad_bytes(N), N, 1) >= 9)
+        .expect("a cache that holds the view");
+    let mut side = side.with_cache_of(least * quad_bytes(N));
     if !pins_view {
         side = side.pinning_only_draws();
     }
-    *side.cache_mut() = QuadCache::with_budget(12 * quad_bytes(N));
     settle(&mut side);
     assert!(side.at_playhead(), "the view starts complete");
     assert_eq!(side.cache_mut().len(), 9, "the view's quads");
@@ -1079,7 +1082,7 @@ fn among_dear_quads(pins_view: bool) -> RealSide {
         let body = cache.peek(&key).expect("its body").clone();
         (key, body)
     };
-    // The stand-in's quads hold no records, so more than twelve of them fill the budget.
+    // The stand-in's quads hold no records, so more than `least` of them fill the budget.
     let quads = cache.budget() / (cache.bytes() / cache.len());
     for i in 0..quads {
         let mut dear = key.clone();

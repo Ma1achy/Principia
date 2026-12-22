@@ -2453,6 +2453,7 @@ fn check_memory_honours_trust(third_scale: bool) {
         &on_root(8.0),
         &p,
         &|a, _| a.level == 1,
+        &|_| false,
     );
     assert!(
         t.floored_by_memory.is_empty()
