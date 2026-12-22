@@ -41,12 +41,12 @@ use eframe::egui::{
     Sense, Slider, Stroke, Ui, UiBuilder, Vec2,
 };
 use engine::contract::sample::Sample;
-use engine::contract::sim_config::{
-    Collision, Horizon, Integrator, KernelVariant, Latent, Quality,
-};
+use engine::contract::sim_config::{Collision, Horizon, Integrator, KernelVariant, Quality};
 use engine::contract::snapshot::Snapshot;
 use engine::contract::view_ui::KeptOrbits;
+use engine::render::lines::model::{Dash, Library};
 
+use super::trace_draw::{Look, Projected, TraceStyle};
 use crate::keyboard::keymap::{multiplier, Direction};
 use crate::keyboard::scopes::{Adjust, Arrows, Base, Scope, ScopeId, ScopeTree, StepKind};
 use crate::keyboard::Keyboard;
@@ -554,20 +554,16 @@ impl Scratch {
         self.tab = Tab::UnderCursor;
     }
 
-    /// Re-integrates the pinned IC through `compute_ic` when the inputs as they stand, `inputs`, differ from those its
-    /// orbit read (R-453 D5); the orbit as it was while `compute_ic` gives none.
-    pub fn repin(
-        &mut self,
-        inputs: Inputs,
-        compute_ic: impl FnOnce(&Latent, [f64; 2]) -> Option<Sample>,
-    ) {
+    /// Re-integrates the pinned orbit through `reintegrate` when the inputs as they stand, `inputs`, differ from those its
+    /// orbit read; the orbit as it was while `reintegrate` gives none.
+    pub fn repin(&mut self, inputs: Inputs, reintegrate: impl FnOnce(&Sample) -> Option<Sample>) {
         let Some(pin) = &mut self.pin else {
             return;
         };
         if pin.inputs == inputs {
             return;
         }
-        if let Some(sample) = compute_ic(&pin.sample.ic, pin.sample.at) {
+        if let Some(sample) = reintegrate(&pin.sample) {
             pin.sample = sample;
         }
         pin.inputs = inputs;
@@ -981,6 +977,10 @@ pub struct Panel<'a> {
     pub scratch: &'a mut Scratch,
     /// The keyboard layer, for the places of the controls.
     pub keyboard: &'a mut Keyboard,
+    /// How the orbit's paths are drawn: the figure's trace, its colour the kept orbit's own on a kept tab.
+    pub trace: &'a TraceStyle,
+    /// The style library.
+    pub library: &'a Library,
 }
 
 /// Draws the panel in `rect`.
@@ -1022,12 +1022,20 @@ pub fn show(ui: &mut Ui, rect: Rect, panel: &mut Panel<'_>) {
     if let Some(orbit) = &orbit {
         let i = index_at(panel.scratch.orbit_t, orbit.path_t, orbit.shape.len());
         let v = panel.scratch.views_of(panel.scratch.tab);
-        real_space(ui, a.real.shrink(8.0), orbit, i, &v.real);
+        let style = match panel.scratch.tab {
+            Tab::UnderCursor => panel.trace.clone(),
+            Tab::Kept(k) => panel.trace.kept(k, panel.library),
+        };
+        let look = Look {
+            trace: &style.trace,
+            library: panel.library,
+        };
+        real_space(ui, a.real.shrink(8.0), orbit, i, &v.real, look);
         if panel.scratch.unwrapped {
-            unwrapped(ui, a.sphere.shrink(8.0), orbit, i, &v.unwrapped);
+            unwrapped(ui, a.sphere.shrink(8.0), orbit, i, &v.unwrapped, look);
         } else {
             let angle = panel.scratch.angle;
-            sphere(ui, a.sphere.shrink(8.0), orbit, angle, i, &v.sphere);
+            sphere(ui, a.sphere.shrink(8.0), orbit, angle, i, &v.sphere, look);
         }
         stats(ui, a.stats, orbit);
     }
@@ -1146,7 +1154,7 @@ fn tabs(ui: &mut Ui, rect: Rect, panel: &mut Panel<'_>) {
 
 /// Real space: the three bodies' paths, fitted to `rect` and seen through `view`, each with its position at the
 /// playhead.
-pub fn real_space(ui: &Ui, rect: Rect, orbit: &Sample, i: usize, view: &PanZoom) {
+pub fn real_space(ui: &Ui, rect: Rect, orbit: &Sample, i: usize, view: &PanZoom, look: Look<'_>) {
     let painter = ui.painter_at(rect);
     let [x0, y0, x1, y1] = fit(&orbit.bodies);
     let to = |p: &[f64; 2]| {
@@ -1157,11 +1165,17 @@ pub fn real_space(ui: &Ui, rect: Rect, orbit: &Sample, i: usize, view: &PanZoom)
         on_square(rect, [vx, -vy])
     };
     for (path, colour) in orbit.bodies.iter().zip(BODY_COLOURS) {
-        let points: Vec<Pos2> = path.iter().map(to).collect();
-        painter.add(egui::Shape::line(
-            points,
-            Stroke::new(1.2, colour.gamma_multiply(0.8)),
-        ));
+        let points: Vec<Option<Pos2>> = path.iter().map(|p| Some(to(p))).collect();
+        look.body(
+            &painter,
+            &Projected {
+                points: &points,
+                shade: &[],
+                marks: &span_marks(orbit, points.len()),
+            },
+            (colour, 0.8, 1.2),
+            Dash::Solid,
+        );
         if let Some(p) = path.get(i) {
             painter.circle_filled(to(p), 3.5, colour);
         }
@@ -1170,7 +1184,15 @@ pub fn real_space(ui: &Ui, rect: Rect, orbit: &Sample, i: usize, view: &PanZoom)
 
 /// The shape sphere turned `angle` degrees and seen through `orbit`'s view: its outline, its x, y, z axes, and the
 /// path, its far side faint. The orbit moves where the path is drawn, never the path (R-453 D8).
-pub fn sphere(ui: &Ui, rect: Rect, orbit: &Sample, angle: f64, i: usize, view: &Orbit) {
+pub fn sphere(
+    ui: &Ui,
+    rect: Rect,
+    orbit: &Sample,
+    angle: f64,
+    i: usize,
+    view: &Orbit,
+    look: Look<'_>,
+) {
     let painter = ui.painter_at(rect);
     let weak = ui.visuals().weak_text_color();
     let size = 0.86 * view.zoom.exp2();
@@ -1196,22 +1218,30 @@ pub fn sphere(ui: &Ui, rect: Rect, orbit: &Sample, angle: f64, i: usize, view: &
         .iter()
         .map(|p| view_at(on_sphere(*p), yaw, pitch))
         .collect();
-    let ink = ui.visuals().text_color();
-    for w in points.windows(2) {
-        let near = w[0].1 >= 0.0 && w[1].1 >= 0.0;
-        let colour = if near {
-            ink
-        } else {
-            ink.gamma_multiply(FAR_SIDE)
-        };
-        painter.line_segment(
-            [
-                on_square(rect, shrink(w[0].0)),
-                on_square(rect, shrink(w[1].0)),
-            ],
-            Stroke::new(1.2, colour),
-        );
-    }
+    // A segment is near where both its ends are: the shade of its first point.
+    let near = |k: usize| points.get(k).is_none_or(|p| p.1 >= 0.0);
+    let shade: Vec<f64> = (0..points.len())
+        .map(|k| {
+            if near(k) && near(k + 1) {
+                1.0
+            } else {
+                f64::from(FAR_SIDE)
+            }
+        })
+        .collect();
+    let line: Vec<Option<Pos2>> = points
+        .iter()
+        .map(|(p, _)| Some(on_square(rect, shrink(*p))))
+        .collect();
+    look.shape(
+        &painter,
+        &Projected {
+            points: &line,
+            shade: &shade,
+            marks: &span_marks(orbit, line.len()),
+        },
+        None,
+    );
     if let Some((p, _)) = points.get(i) {
         painter.circle_filled(on_square(rect, shrink(*p)), 3.5, AXIS_COLOURS[2]);
     }
@@ -1224,19 +1254,46 @@ fn through(rect: Rect, view: &PanZoom, p: Pos2) -> Pos2 {
     rect.center() + vec2(x as f32 * half.x, y as f32 * half.y)
 }
 
+/// The times of the first and last of `n` equally spaced points of `orbit`.
+fn span_marks(orbit: &Sample, n: usize) -> [(f64, usize); 2] {
+    [(0.0, 0), (orbit.path_t, n.saturating_sub(1))]
+}
+
+/// The shape path placed by `to`, broken where it wraps, with the time of each of its points.
+fn unwrapped_line(
+    orbit: &Sample,
+    to: impl Fn([f64; 2]) -> Pos2,
+) -> (Vec<Option<Pos2>>, Vec<(f64, usize)>) {
+    let mut line = Vec::with_capacity(orbit.shape.len());
+    let mut marks = Vec::with_capacity(orbit.shape.len());
+    let last = orbit.shape.len().saturating_sub(1).max(1) as f64;
+    for (k, p) in orbit.shape.iter().enumerate() {
+        if k > 0 && wraps(orbit.shape[k - 1], *p) {
+            line.push(None);
+        }
+        marks.push((orbit.path_t * k as f64 / last, line.len()));
+        line.push(Some(to(*p)));
+    }
+    (line, marks)
+}
+
 /// The unwrapped (equirectangular) view, seen through `view`: `θ` across, `φ` down, the path broken where it wraps.
-pub fn unwrapped(ui: &Ui, rect: Rect, orbit: &Sample, i: usize, view: &PanZoom) {
+pub fn unwrapped(ui: &Ui, rect: Rect, orbit: &Sample, i: usize, view: &PanZoom, look: Look<'_>) {
     let painter = ui.painter_at(rect);
     let weak = ui.visuals().weak_text_color();
     let to = |p: [f64; 2]| through(rect, view, unwrapped_point(rect, p));
     let map = Rect::from_two_pos(through(rect, view, rect.min), through(rect, view, rect.max));
     painter.rect_stroke(map, 0.0, Stroke::new(1.0, weak), egui::StrokeKind::Inside);
-    let ink = ui.visuals().text_color();
-    for w in orbit.shape.windows(2) {
-        if !wraps(w[0], w[1]) {
-            painter.line_segment([to(w[0]), to(w[1])], Stroke::new(1.2, ink));
-        }
-    }
+    let (line, marks) = unwrapped_line(orbit, to);
+    look.shape(
+        &painter,
+        &Projected {
+            points: &line,
+            shade: &[],
+            marks: &marks,
+        },
+        None,
+    );
     if let Some(p) = orbit.shape.get(i) {
         painter.circle_filled(to(*p), 3.5, AXIS_COLOURS[2]);
     }

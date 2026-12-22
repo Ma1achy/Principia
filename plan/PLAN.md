@@ -286,14 +286,16 @@ The non-visual validation runs alongside C2, never instead of it.
   Hermite where two steps are more than 2 px apart on the figure. A worker off the UI thread, cancelled when the cursor
   moves on, cut to a boundary budget while it moves and run whole once it rests (TASK-M8-09). The browser build marches
   on the page's thread under the same budget.
-- The hover trace on the figure (`explore::trace_draw`): the smooth stroke over its dark outline, faded off the slice,
-  time ticks with labels, direction arrows (four shapes and a dot; spaced by path length, time or count), colour along
-  time in the proof of concept's seven ramps, the head, its tail and the faint rest while the Trajectory panel plays,
-  the start star, the icon of how the run ended, rings where the line leaves and re-enters the chart, at the proof of
+- The traces on the figure, the hover's, the pinned orbit's and the kept ones' in their palette, and the orbit views'
+  paths, all by the line system's one renderer (`render::lines::trace`): the smooth stroke over its dark outline, faded
+  off the slice, broken where a shown control is clamped, its last stretch dashed where the run was cut short, time
+  ticks with labels, direction arrows (four shapes and a dot; spaced by path length, time or count), colour along time
+  in the proof of concept's seven ramps, the head, its tail and the faint rest while the Trajectory panel plays, the
+  start star, the icon of how the run ended, rings where the line leaves and re-enters the chart, at the proof of
   concept's looks and defaults, pinned by a per-pixel golden test against its own drawing code
   (`crates/gui/golden/poc_trace.js`); the outcome label beside the cursor (TASK-M8-10). Next: the controls for all of
   it in the Trace window, Overlays ▾ and the Trajectory panel, the other icon sets and the syzygies, seams, window
-  edges and join jumps, the own clock and once / loop / back and forth, kept orbits' palette, the custom ramp.
+  edges and join jumps, the own clock and once / loop / back and forth, the custom ramp.
 - The Trajectory panel on the real engine: the hovered trajectory in real space, the centre-of-mass frame and the
   shape sphere or unwrapped view, with its time slider, and "Kept orbits" keeping one (TASK-M8-11, first part). Not
   yet: pinning an IC and re-integrating it, the FTLE and the F₂ word (the hover does not compute them), the Trace

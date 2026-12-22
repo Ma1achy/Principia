@@ -2,13 +2,15 @@
 //! fate beside the f64 run's, the three pairs' marks, the reading of the fates, and the footnote; and the f32 run drawn
 //! dashed over the f64 one on pane 2's sphere and in pane 3's real space.
 
-use eframe::egui::{self, Pos2, Rect, Shape, Stroke, Ui};
+use eframe::egui::{self, Pos2, Rect, Ui};
 use engine::contract::display;
 use engine::inspector::canonical::Hopf;
 use engine::inspector::gpu_trace::{Comparison, Fates, Pair, Run};
 use engine::inspector::readouts::Orbit;
+use engine::render::lines::model::Dash;
 
 use super::pane_canonical::SphereMap;
+use crate::explore::trace_draw::{Look, Projected};
 use crate::explore::trajectory::{fit, on_square, PanZoom, BODY_COLOURS};
 
 /// trajectory_viewing §5's footnote, its honest form, verbatim.
@@ -146,46 +148,42 @@ pub fn show(ui: &mut Ui, comparison: Option<&Result<Comparison, String>>) {
     }
 }
 
-/// A run's shape-sphere points on `map`, broken where `θ` wraps.
-fn sphere_lines(map: &SphereMap, run: &Run) -> Vec<Vec<Pos2>> {
-    let mut lines: Vec<Vec<Pos2>> = vec![Vec::new()];
+/// A path on a view with the times of its points.
+type Timed = (Vec<Option<Pos2>>, Vec<(f64, usize)>);
+
+/// A run's shape-sphere points on `map`, broken where `θ` wraps, with the landings' times.
+fn sphere_line(map: &SphereMap, c: &Comparison, run: &Run) -> Timed {
+    let (mut points, mut times) = (Vec::new(), Vec::new());
     let mut last: Option<f64> = None;
     for l in &run.landings {
         if !l.n.iter().all(|x| x.is_finite()) {
-            lines.push(Vec::new());
+            points.push(None);
             last = None;
             continue;
         }
         let h = Hopf::of_n(l.n);
         if last.is_some_and(|t| (h.theta - t).abs() > std::f64::consts::PI) {
-            lines.push(Vec::new());
+            points.push(None);
         }
         last = Some(h.theta);
-        if let Some(line) = lines.last_mut() {
-            line.push(map.at(&h));
-        }
+        times.push((c.time(l.k), points.len()));
+        points.push(Some(map.at(&h)));
     }
-    lines.retain(|l| l.len() > 1);
-    lines
+    (points, times)
 }
 
-/// The two curves on pane 2's sphere: the f64 run solid, the f32 run dashed over it.
-pub fn draw_sphere(ui: &Ui, rect: Rect, map: &SphereMap, c: &Comparison) {
+/// The two curves on pane 2's sphere: the f64 run in the trace's own line, the f32 run dashed over it.
+pub fn draw_sphere(ui: &Ui, rect: Rect, map: &SphereMap, c: &Comparison, look: Look<'_>) {
     let painter = ui.painter_at(rect);
-    let colour = ui.visuals().text_color();
-    for line in sphere_lines(map, &c.f64) {
-        painter.add(Shape::line(
-            line,
-            Stroke::new(1.2, colour.gamma_multiply(0.7)),
-        ));
-    }
-    for line in sphere_lines(map, &c.f32) {
-        painter.extend(Shape::dashed_line(
-            &line,
-            Stroke::new(1.2, MARK_F32),
-            4.0,
-            3.0,
-        ));
+    let f32_line = Some((MARK_F32, Dash::Pattern(vec![4.0, 3.0])));
+    for (run, other) in [(&c.f64, None), (&c.f32, f32_line)] {
+        let (points, marks) = sphere_line(map, c, run);
+        let path = Projected {
+            points: &points,
+            shade: &[],
+            marks: &marks,
+        };
+        look.shape(&painter, &path, other);
     }
 }
 
@@ -193,7 +191,14 @@ pub fn draw_sphere(ui: &Ui, rect: Rect, map: &SphereMap, c: &Comparison) {
 pub const MARK_F32: egui::Color32 = egui::Color32::from_rgb(255, 170, 60);
 
 /// The f32 run's bodies dashed over pane 3's paths, in the orbit's fit and `view`.
-pub fn draw_real(ui: &Ui, rect: Rect, orbit: &Orbit, view: &PanZoom, c: &Comparison) {
+pub fn draw_real(
+    ui: &Ui,
+    rect: Rect,
+    orbit: &Orbit,
+    view: &PanZoom,
+    c: &Comparison,
+    look: Look<'_>,
+) {
     let painter = ui.painter_at(rect);
     let [x0, y0, x1, y1] = fit(&orbit.bodies);
     let to = |p: &[f64; 2]| {
@@ -202,21 +207,25 @@ pub fn draw_real(ui: &Ui, rect: Rect, orbit: &Orbit, view: &PanZoom, c: &Compari
         let [vx, vy] = view.apply([x, -y]);
         on_square(rect, [vx, -vy])
     };
-    for (k, colour) in BODY_COLOURS.iter().enumerate() {
-        let points: Vec<Pos2> = c
-            .f32
-            .landings
-            .iter()
-            .filter(|l| l.r[k].iter().all(|x| x.is_finite()))
-            .map(|l| to(&l.r[k]))
-            .collect();
-        if points.len() > 1 {
-            painter.extend(Shape::dashed_line(
-                &points,
-                Stroke::new(1.0, colour.gamma_multiply(0.9)),
-                3.0,
-                3.0,
-            ));
-        }
+    for (k, colour) in BODY_COLOURS.into_iter().enumerate() {
+        let landings = || {
+            c.f32
+                .landings
+                .iter()
+                .filter(|l| l.r[k].iter().all(|x| x.is_finite()))
+        };
+        let points: Vec<Option<Pos2>> = landings().map(|l| Some(to(&l.r[k]))).collect();
+        let marks: Vec<(f64, usize)> = landings().map(|l| c.time(l.k)).zip(0..).collect();
+        let path = Projected {
+            points: &points,
+            shade: &[],
+            marks: &marks,
+        };
+        look.body(
+            &painter,
+            &path,
+            (colour, 0.9, 1.0),
+            Dash::Pattern(vec![3.0, 3.0]),
+        );
     }
 }

@@ -180,7 +180,16 @@ delete its line when it's done.
   angles back from a basis the GUI wrote. The pin's address is read from `z_locked` by `manifold_view::chart_coords`,
   the engine having no inverse of `lock::point`. The leaves for pan, zoom, control and tilt are given the plane alone;
   `Out::sends` turns their basis edits about the pin through `leaf::rebase`.
-- **The line engine is built to the boards except the trace and a few settings.** Not yet drawn in the real app: the hover and pinned trace (yellow curves in `overview.png`, `trace*.png`), its markers, icon sets, arrows, time ticks, fade and sound (the trace sessions); the area contour set (the records carry no triangle area, so the second default set is the starting closest-pair distance); the Print preset's through-the-medium drawing order; colour-vision simulation of the lines (no mode in the render state yet); the lines' settings are not saved with the view. The web build of the lines is unverified (no wasm target on the build machine).
+- **Nine long kept orbits draw slower than a 60 Hz frame.** At horizon 50 on a 4-core machine with a software renderer,
+  release build, a GUI frame's CPU time is 1.1 ms with no orbit kept, 26.9 ms with nine (204,560 points) and 54.3 ms
+  while the plane tilts. The still frame places nothing, so its cost is the drawing; what the tilt adds is not
+  explained. The browser build also places the lines on the page's thread, 24 to 57 ms each as timed natively.
+- **Under momentum links other than the default ones, a trace is placed as if they were the default.** Every vertex is
+  encoded with `kernel::generated::links::Defaults` (`engine::hover::path`), so the line is off the pixels the view
+  shows; encode with the view's links (`engine::field::links`). `Sample.ic` is written by the same encode, so what
+  still opens a sample by it (the Inspector) gets a clamped start where the default links don't reach the state; the
+  traces and the Trajectory panel use `Sample.start`.
+- **The line engine is built to the boards except the trace and a few settings.** Not yet drawn in the real app: the trace's icon sets, fade and sound (the trace sessions); the area contour set (the records carry no triangle area, so the second default set is the starting closest-pair distance); the Print preset's through-the-medium drawing order; colour-vision simulation of the lines (no mode in the render state yet); the lines' settings are not saved with the view. The web build of the lines is unverified (no wasm target on the build machine).
 - **The extreme-mass-ratio chart's f32 energy drift below 10⁻⁴ has no known mechanism.** With one small body beside two large ones, `decode_blocks::mass_ladder` reads f32 drift 5·10⁻⁵ at 10⁻⁵, 6·10⁻³ at 10⁻⁶ and 0.14 at 10⁻⁷ while f64 stays under 10⁻⁹ to 10⁻⁷; the chart clamps f32 at −4. Refined four times (64 steps of period/64) the f64 drift at 10⁻⁸ falls from 5·10⁻⁸ to 1·10⁻¹⁰, so that failure is step control; the f32 drift and the f64 drift at 10⁻⁷ do not fall (3·10⁻¹⁰ either way, f32 0.2 at 10⁻⁷ and 10⁻⁸), so they are not step-limited. Ratios above 0 (body 1 or 2 the large one) are unmeasured and clamped at 0.
 - **The hatch and the decoded image can disagree.** The axis extension types (`kernel::chart::extension`) hatch the
   mass simplex's negative-mass pixels and the invariant warp past its spin edges and below `t = 0`, while the

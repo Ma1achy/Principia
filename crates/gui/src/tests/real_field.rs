@@ -5,6 +5,7 @@
 //! bottom. The capture shoots the origin slice of z_α × z_β, its field computed from that state. Each check also runs
 //! on an input it must reject (through `rejects`).
 
+use engine::contract::sample::{Sample, Start};
 use std::sync::{Arc, Mutex};
 
 use eframe::egui;
@@ -13,6 +14,10 @@ use engine::contract::legend::SWATCHES;
 use engine::contract::sim_config::{SimConfig, Window};
 use engine::field::{Cpu, Field, FieldBackend, FieldError, Outcome};
 use engine::quadtree::Quad;
+use engine::render::lines::model::{
+    Animation, ArrowShape, ArrowSpacing, Arrows, Colouring, Length, Library, LineRef, TimeTicks,
+    Trace, TraceKind, TraceLook, TRACE,
+};
 
 use super::support::rejects;
 use crate::app::App;
@@ -20,6 +25,7 @@ use crate::capture::{render_frame_on, FORMAT, PIXELS_PER_POINT, SIZE};
 use crate::cli::real::open_capture;
 use crate::explore::manifold_view::tilt::Angles;
 use crate::explore::manifold_view::{View, AXES};
+use crate::explore::trace_draw::TraceStyle;
 use crate::headless::Headless;
 use crate::mock::field::MockField;
 use crate::real::{capture_view, compute, start, RealCanvas};
@@ -1440,6 +1446,7 @@ fn real_hover_inline_tracer_is_the_workers() {
         size: FRAME,
         texel: [10, 15],
         budget: None,
+        start: None,
     };
     let want = trace(&key, &|| false).expect("a trace");
     let mut inline = HoverTracer::new(true);
@@ -1608,38 +1615,314 @@ fn real_hover_the_trajectory_panel_shows_the_hovered_orbit_and_keeps_it() {
     rejects("the pointer off the figure", || check_panel(false));
 }
 
+// The pinned and kept orbits on the figure. Pass criteria, written before the runs:
+//
+// - A kept orbit's path starts within 1e-5 of the figure at the texel it was kept from.
+// - Tilting the plane moves the path with no march, the path before shown until the new one is placed. Controls: the
+//   plane left as it was, and a horizon changed, which has no path until it is marched again.
+// - An orbit whose march panics is given up on and the one after it is marched, within a minute. Control: a march that
+//   comes in.
+// - Changing the view's momentum link leaves the path as it was, point for point. Control: the orbit the changed links
+//   make of the kept `z`.
+// - An orbit pinned under another momentum link and integrated again at a longer horizon starts bit for bit where it did.
+//   Control: it is marched from its sample's latent point.
+// - With one orbit kept and one pinned the app strokes a line in the first kept colour and one in the trace's own, with
+//   the pointer off the figure. Control: with neither, no line of either colour.
+
+/// [`hover_side`]'s side at a short horizon: the orbits' lines are the property, not the field behind them.
+fn orbit_side() -> RealSide {
+    let (mut sim, render) = start();
+    sim.horizon = engine::contract::sim_config::Horizon::at(2.0);
+    let quad = Quad::root(FRAME[0]);
+    let quad_sim = quad.sim(&sim);
+    let field = compute(&Cpu, &quad_sim, quad.size()).expect("the real field");
+    RealSide::new(sim, render).drawing(quad_sim, field)
+}
+
+/// The path from `z` on the figure, once its run is in.
+fn orbit_path(side: &mut RealSide, z: &Start) -> HoverPath {
+    let begun = std::time::Instant::now();
+    loop {
+        let path = side.orbit_paths(&[*z]).remove(0);
+        if let Some(path) = path.filter(|_| !side.orbits().pending()) {
+            return path;
+        }
+        assert!(
+            begun.elapsed() < std::time::Duration::from_secs(300),
+            "the orbit's run never came in"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+}
+
+/// The sample of texel (12, 13) of the start view.
+fn kept_sample(side: &mut RealSide) -> Sample {
+    let quad_sim = Quad::root(FRAME[0]).sim(&side.engine().snapshot().sim);
+    let key = HoverKey {
+        sim: quad_sim,
+        size: FRAME,
+        texel: [12, 13],
+        budget: Some(1),
+        gap: 1.0,
+        view: [0.0, 0.0, 1.0, 1.0],
+        start: None,
+    };
+    let trace = trace(&key, &|| false).expect("a trace");
+    engine::hover::sample::of(&trace, centre(12, 13), 0.0, 1.0)
+}
+
+/// What the view changes under a kept orbit.
+#[derive(Clone, Copy, PartialEq)]
+enum Change {
+    Nothing,
+    Tilt,
+    Horizon,
+}
+
+fn check_orbit_follows(change: Change) {
+    let mut side = orbit_side();
+    let z = kept_sample(&mut side).start;
+    let before = orbit_path(&mut side, &z);
+    let [s, t] = centre(12, 13);
+    let [a, b] = before.points[0].expect("a start");
+    assert!(
+        (a - s).abs() < 1e-5 && (b - t).abs() < 1e-5,
+        "the orbit starts at ({a}, {b}), not at its texel"
+    );
+    if change == Change::Tilt {
+        let plane = side.engine().snapshot().sim.plane.clone();
+        let mut q1 = plane.q1.map(|q| 0.8 * q);
+        q1[2] = 0.6;
+        side.engine().set_field(SetField {
+            edit: Edit::Sim(engine::contract::set_field::SimField::Basis { q1, q2: plane.q2 }),
+            no_history: true,
+        });
+    }
+    if change == Change::Horizon {
+        let horizon = engine::contract::sim_config::Horizon::at(3.0);
+        side.engine().set_field(SetField {
+            edit: Edit::Sim(engine::contract::set_field::SimField::Horizon(horizon)),
+            no_history: true,
+        });
+    }
+    let stale = side.orbit_paths(&[z]).remove(0).expect("no run was lost");
+    assert!(
+        !side.orbits().marching(),
+        "the tilt marched the orbit again"
+    );
+    assert_eq!(
+        stale.points, before.points,
+        "the line shown while the new one is placed"
+    );
+    let after = orbit_path(&mut side, &z);
+    assert_ne!(
+        after.points, before.points,
+        "the path did not follow the plane"
+    );
+}
+
+#[test]
+fn real_orbits_are_traced_and_follow_the_plane() {
+    check_orbit_follows(Change::Tilt);
+    rejects("the plane left as it was", || {
+        check_orbit_follows(Change::Nothing)
+    });
+    rejects("a change that needs another march", || {
+        check_orbit_follows(Change::Horizon)
+    });
+}
+
+/// Two orbits, the march of the first panicking where `panics`: it is given up on, and the second's comes in.
+fn check_panicked_orbit(panics: bool) {
+    use crate::real::orbits::OrbitTraces;
+    let (mut sim, _) = start();
+    sim.horizon = engine::contract::sim_config::Horizon::at(0.5);
+    let mut z = sim.plane.z0;
+    let first = Start::of_latent(z);
+    z[0] += 0.1;
+    let second = Start::of_latent(z);
+    let bad = engine::hover::orbit_key(&sim, &first).expect("a key");
+    let service =
+        engine::hover::HoverService::with_runner(std::sync::Arc::new(move |key, stop| {
+            assert!(!(panics && *key == bad), "this orbit's march panics");
+            trace(key, stop)
+        }));
+    let mut orbits = OrbitTraces::on(service);
+    let begun = std::time::Instant::now();
+    let site = (sim.clone(), 0.01, [0.0, 0.0, 1.0, 1.0]);
+    loop {
+        orbits.follow(&[first, second], &sim);
+        orbits.place(&site);
+        if !orbits.pending() {
+            break;
+        }
+        assert!(
+            begun.elapsed() < std::time::Duration::from_secs(60),
+            "an orbit is asked for still"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    assert!(orbits.line(&second, &sim).is_some(), "the second");
+    assert!(orbits.line(&first, &sim).is_none(), "the first");
+}
+
+#[test]
+fn real_orbits_go_on_past_a_march_that_panics() {
+    check_panicked_orbit(true);
+    rejects("a march that comes in", || check_panicked_orbit(false));
+}
+
+/// The path of a kept orbit once the view's momentum link has changed; `redecoded` takes the orbit the changed links make
+/// of its `z`.
+fn check_orbit_survives_links(redecoded: bool) {
+    let mut side = orbit_side();
+    let sample = kept_sample(&mut side);
+    let mut z = sample.start;
+    let before = orbit_path(&mut side, &z);
+    let mut links = side.engine().snapshot().sim.links.clone();
+    let momenta = engine::contract::links::Block::Momenta;
+    *momenta.of_mut(&mut links) = engine::contract::links::switched(momenta.of(&links), "tanh_q");
+    side.engine().set_field(SetField {
+        edit: Edit::Sim(engine::contract::set_field::SimField::Links(links)),
+        no_history: true,
+    });
+    if redecoded {
+        let sim = side.engine().snapshot().sim.clone();
+        let other = engine::hover::trace_ic(&sim, sample.ic, &|| false).expect("a trace");
+        z = engine::hover::sample::of(&other, [0.5; 2], 0.0, 1.0).start;
+    }
+    let after = orbit_path(&mut side, &z);
+    assert_eq!(after.points, before.points, "another orbit is drawn");
+}
+
+#[test]
+fn real_orbits_stay_the_ones_kept_when_the_links_change() {
+    check_orbit_survives_links(false);
+    rejects("its z decoded under the new links", || {
+        check_orbit_survives_links(true)
+    });
+}
+
+/// An orbit pinned under the `tanh_q` momentum link, integrated again after an edit to the horizon: from its own start, or
+/// where `by_latent` from its sample's latent point.
+fn check_repinned(by_latent: bool) {
+    let (mut sim, render) = start();
+    sim.horizon = engine::contract::sim_config::Horizon::at(1.0);
+    let momenta = engine::contract::links::Block::Momenta;
+    *momenta.of_mut(&mut sim.links) =
+        engine::contract::links::switched(momenta.of(&sim.links), "tanh_q");
+    let z = sim.plane.z0;
+    let mut side = RealSide::new(sim, render);
+    let pinned = side.compute_ic(&z, [0.5; 2]).expect("the pin's sample");
+    side.engine().set_field(SetField {
+        edit: Edit::Sim(engine::contract::set_field::SimField::Horizon(
+            engine::contract::sim_config::Horizon::at(2.0),
+        )),
+        no_history: true,
+    });
+    let again = if by_latent {
+        side.compute_ic(&pinned.ic, pinned.at)
+    } else {
+        side.reintegrate(&pinned)
+    };
+    let again = again.expect("the pin's sample");
+    assert!(again.path_t > pinned.path_t, "the horizon was not read");
+    assert_eq!(again.start, pinned.start, "another orbit is pinned");
+}
+
+#[test]
+fn real_orbits_a_pin_integrated_again_is_the_orbit_pinned() {
+    check_repinned(false);
+    rejects("marched from its latent point", || check_repinned(true));
+}
+
+fn check_orbits_drawn(there: bool) {
+    let mut side = orbit_side();
+    let sample = kept_sample(&mut side);
+    let mut app = App::new(side, FORMAT);
+    let mut headless = Headless::new(SIZE, PIXELS_PER_POINT);
+    let _ = headless.frame(&mut app, Vec::new());
+    if there {
+        app.view.kept_orbits.orbits.push(sample.clone());
+        let inputs = crate::explore::trajectory::Inputs::of(app.snapshot());
+        app.trajectory.pin(sample, inputs);
+    }
+    let begun = std::time::Instant::now();
+    loop {
+        let _ = headless.frame(&mut app, Vec::new());
+        if !app.side().orbits().pending() {
+            break;
+        }
+        assert!(
+            begun.elapsed() < std::time::Duration::from_secs(300),
+            "the orbits' runs never came in"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    let shapes = super::support::shapes(&mut headless, &mut app);
+    let figure = crate::layout::Layout::new(headless.screen(), PIXELS_PER_POINT).figure;
+    let stroked = |[r, g, b]: [u8; 3]| {
+        shapes.iter().any(|s| match s {
+            egui::Shape::Path(p) => {
+                p.stroke.color == egui::epaint::ColorMode::Solid(egui::Color32::from_rgb(r, g, b))
+                    && figure.contains(p.points[0])
+            }
+            _ => false,
+        })
+    };
+    let own = Library::default()
+        .resolve(&app.trace_style.trace.line)
+        .expect("a style");
+    for colour in [
+        engine::render::lines::model::TRACE_PALETTE[0],
+        own.stroke.colour,
+    ] {
+        assert!(stroked(colour), "no line in {colour:?} on the figure");
+    }
+}
+
+#[test]
+fn real_orbits_kept_and_pinned_are_drawn_on_the_figure() {
+    check_orbits_drawn(true);
+    rejects("nothing kept and nothing pinned", || {
+        check_orbits_drawn(false)
+    });
+}
+
 /// The trace's settings as the proof of concept starts them (`docs/gui/reference/trace/trace_markers.html`: the `value`
 /// and `checked` of its controls and the constants of `drawTrace`), written out here, not read from the app's own.
-fn poc_defaults() -> crate::explore::trace_draw::TraceStyle {
-    crate::explore::trace_draw::TraceStyle {
-        // `<input type="color" id="colv" value="#fff27a">`
-        colour: [0xff, 0xf2, 0x7a],
-        // `<input id="tw" value="2.2">`, and the outline `lineWidth = w + 2.2`
-        width: 2.2,
-        outline: 2.2,
-        // `<input id="fade" checked>`, `Math.max(0.18, Math.exp(-d / 1.2))`
-        fade: true,
-        fade_floor: 0.18,
-        // `<option value="2" selected>Every 2</option>`, `<input id="tickl" checked>`
-        tick_every: Some(2.0),
-        tick_labels: true,
-        // `<option value="filled" selected>`, `<input id="asz" value="8">`, `<option value="dt" selected>`, `aval` 10 / 10
-        arrow_shape: crate::explore::trace_draw::ArrowShape::Filled,
-        arrow_size: 8.0,
-        arrow_spacing: crate::explore::trace_draw::ArrowSpacing::Time,
-        arrow_value: 10.0,
-        // Not the proof of concept's: a fast stretch of the orbit crosses the figure between two time steps.
-        arrow_fill: true,
-        // `<select id="col">` starts on a fixed colour, `<select id="ramp">` on Sunset, `rrev` unchecked
-        colouring: crate::explore::trace_draw::Colouring::Fixed,
-        ramp: crate::explore::trace_draw::Ramp::Sunset,
-        ramp_reverse: false,
-        // `<option value="playhead" selected>`, `<input id="head" checked>`, `tail` and `ghost` unchecked, `tdt` 3
-        animation: crate::explore::trace_draw::Animation::Playhead,
-        head_marker: true,
-        tail: false,
-        tail_dt: 3.0,
-        ghost: false,
+fn poc_defaults() -> TraceStyle {
+    TraceStyle {
+        trace: Trace {
+            kind: TraceKind::Hover,
+            line: LineRef::named(TRACE),
+            length: Length::ToPlayhead,
+            break_at_chart_exit: true,
+            look: TraceLook {
+                // `<input id="fade" checked>`, `Math.max(0.18, Math.exp(-d / 1.2))`
+                fade: Some(0.18),
+                // `<option value="2" selected>Every 2</option>`, `<input id="tickl" checked>`
+                ticks: Some(TimeTicks {
+                    every: 2.0,
+                    labels: true,
+                }),
+                arrows: Arrows {
+                    // `<option value="filled" selected>`, `<input id="asz" value="8">`, `<option value="dt" selected>`,
+                    // `aval` 10 / 10
+                    shape: ArrowShape::Filled,
+                    size: 8.0,
+                    spacing: ArrowSpacing::Time(1.0),
+                    // Not the proof of concept's: a fast stretch of the orbit crosses the figure between two time steps.
+                    fill: true,
+                },
+                // `<select id="col">` starts on a fixed colour
+                colouring: Colouring::Fixed,
+                // `<option value="playhead" selected>`, `<input id="head" checked>`, `ghost` unchecked
+                animation: Animation::Playhead,
+                head_marker: true,
+                ghost: false,
+            },
+        },
         // `<input id="isz" value="1.4">`, `m_end checked`, `m_pin checked`
         icon_size: 1.4,
         end_icon: true,
@@ -1647,12 +1930,18 @@ fn poc_defaults() -> crate::explore::trace_draw::TraceStyle {
     }
 }
 
-fn check_defaults(app_default: crate::explore::trace_draw::TraceStyle) {
+fn check_defaults(app_default: TraceStyle, width: f64) {
     assert_eq!(
         app_default,
         poc_defaults(),
         "the trace starts off the proof of concept's settings"
     );
+    // `<input type="color" id="colv" value="#fff27a">`, `<input id="tw" value="2.2">`, and the outline
+    // `lineWidth = w + 2.2`, half of it on each side.
+    let line = Library::default().resolve(&app_default.trace.line).unwrap();
+    assert_eq!(line.stroke.colour, [0xff, 0xf2, 0x7a]);
+    assert_eq!(line.stroke.width, width);
+    assert_eq!(line.outline.unwrap().width, 1.1);
     // The fade's floor and its scale live where the ink is made, in the engine: the proof of concept's too.
     assert_eq!(engine::hover::path::FADE_FLOOR, 0.18);
     assert_eq!(engine::hover::path::FADE_SCALE, 1.2);
@@ -1660,12 +1949,14 @@ fn check_defaults(app_default: crate::explore::trace_draw::TraceStyle) {
 
 #[test]
 fn the_trace_starts_at_the_proof_of_concepts_settings() {
-    check_defaults(crate::explore::trace_draw::TraceStyle::default());
+    check_defaults(TraceStyle::default(), 2.2);
     rejects("a width of 2.3", || {
-        check_defaults(crate::explore::trace_draw::TraceStyle {
-            width: 2.3,
-            ..Default::default()
-        })
+        check_defaults(TraceStyle::default(), 2.3)
+    });
+    rejects("arrows of 9 px", || {
+        let mut style = TraceStyle::default();
+        style.trace.look.arrows.size = 9.0;
+        check_defaults(style, 2.2)
     });
 }
 

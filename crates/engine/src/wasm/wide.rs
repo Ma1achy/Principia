@@ -1,5 +1,6 @@
-//! The numbers the canonical serialisation cannot carry as numbers: a non-finite `f64`, and a `u64`, which it writes as a
-//! string and serde would not read back as an integer. Used as `#[serde(with = "crate::wasm::wide")]`.
+//! The numbers the canonical serialisation cannot carry as numbers: a non-finite `f64`; `-0`, which it writes as `0`; and
+//! a `u64`, which it writes as a string and serde would not read back as an integer. Used as
+//! `#[serde(with = "crate::wasm::wide")]`.
 //!
 //! Don't fall back to serde_json's own writing of a NaN: it writes `null`, which an `Option<f64>` reads back as `None`.
 
@@ -23,7 +24,8 @@ pub enum Number {
 impl Wide for f64 {
     type Wire = Number;
     fn widen(&self) -> Number {
-        if self.is_finite() {
+        let negative_zero = *self == 0.0 && self.is_sign_negative();
+        if self.is_finite() && !negative_zero {
             Number::Finite(*self)
         } else {
             Number::Word(self.to_string())
@@ -32,7 +34,7 @@ impl Wide for f64 {
     fn narrow(wire: Number) -> Result<Self, String> {
         match wire {
             Number::Finite(v) => Ok(v),
-            Number::Word(w) if ["NaN", "inf", "-inf"].contains(&w.as_str()) => {
+            Number::Word(w) if ["NaN", "inf", "-inf", "-0"].contains(&w.as_str()) => {
                 w.parse().map_err(|_| format!("{w:?} is no number"))
             }
             Number::Word(w) => Err(format!("{w:?} is no number")),

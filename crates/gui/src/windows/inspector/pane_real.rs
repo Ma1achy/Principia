@@ -3,14 +3,16 @@
 //! colour, its disc at the cursor, and the path so far drawn over the whole of it, so the scrub reads as motion. The pane
 //! is the Trajectory panel's view widget: a drag pans, the wheel zooms about the pointer, a double-click restores it.
 
-use eframe::egui::{self, Pos2, Rect, Stroke, Ui};
+use eframe::egui::{Pos2, Rect, Ui};
 use engine::inspector::readouts::Orbit;
+use engine::render::lines::model::Dash;
 
+use crate::explore::trace_draw::{Look, Projected};
 use crate::explore::trajectory::{fit, on_square, PanZoom, BODY_COLOURS};
 
 /// Draws pane 3 in `rect`: `orbit`'s three paths through `view`, each faint, bright up to the path's state `i`, with
 /// the bodies' discs there.
-pub fn draw(ui: &Ui, rect: Rect, orbit: &Orbit, i: usize, view: &PanZoom) {
+pub fn draw(ui: &Ui, rect: Rect, orbit: &Orbit, i: usize, view: &PanZoom, look: Look<'_>) {
     let painter = ui.painter_at(rect);
     let [x0, y0, x1, y1] = fit(&orbit.bodies);
     let to = |p: &[f64; 2]| {
@@ -20,17 +22,22 @@ pub fn draw(ui: &Ui, rect: Rect, orbit: &Orbit, i: usize, view: &PanZoom) {
         let [vx, vy] = view.apply([x, -y]);
         on_square(rect, [vx, -vy])
     };
+    let marks: Vec<(f64, usize)> = orbit.times.iter().copied().zip(0..).collect();
     for (path, colour) in orbit.bodies.iter().zip(BODY_COLOURS) {
-        let points: Vec<Pos2> = path.iter().map(to).collect();
+        let points: Vec<Option<Pos2>> = path.iter().map(|p| Some(to(p))).collect();
         let now = (i + 1).min(points.len());
-        painter.add(egui::Shape::line(
-            points.clone(),
-            Stroke::new(1.0, colour.gamma_multiply(0.35)),
-        ));
-        painter.add(egui::Shape::line(
-            points[..now].to_vec(),
-            Stroke::new(1.3, colour.gamma_multiply(0.9)),
-        ));
+        for (points, opacity, width) in [(&points[..], 0.35, 1.0), (&points[..now], 0.9, 1.3)] {
+            look.body(
+                &painter,
+                &Projected {
+                    points,
+                    shade: &[],
+                    marks: &marks[..points.len().min(marks.len())],
+                },
+                (colour, opacity, width),
+                Dash::Solid,
+            );
+        }
         if let Some(p) = path.get(i) {
             painter.circle_filled(to(p), 3.5, colour);
         }

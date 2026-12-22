@@ -118,6 +118,7 @@ pub fn integrate(ic: Latent, at: [f64; 2], t: f64, t_max: f64) -> Sample {
     Sample {
         at,
         ic,
+        start: engine::contract::sample::Start::of_latent(ic),
         fate: decided.then_some(label),
         t_end: decided.then_some(end),
         ftle: Some(0.02 + 0.1 * ic_hash(&ic, 4.0)),

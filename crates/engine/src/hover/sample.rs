@@ -12,7 +12,7 @@ use kernel::generated::links::Defaults;
 
 use super::Trace;
 use crate::contract::display;
-use crate::contract::sample::Sample;
+use crate::contract::sample::{Sample, Start};
 use crate::precision::rk45;
 
 /// The shape sphere's `(θ, φ)` of the configuration `(m, r)`, `n = (sin φ cos θ, sin φ sin θ, cos φ)`, `θ` in `[0, 2π)`
@@ -89,6 +89,7 @@ pub fn of(trace: &Trace, at: [f64; 2], playhead: f64, horizon: f64) -> Sample {
     Sample {
         at,
         ic: encode::<Defaults, f64>(&trace.ic64).z.z,
+        start: Start::new(&trace.ic64, trace.degenerate),
         fate: name.filter(|_| decided),
         t_end: t_end.filter(|_| decided),
         ftle: None,

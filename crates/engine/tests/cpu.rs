@@ -6,6 +6,8 @@
 //! files), `measurements` (long and `#[ignore]`d runs, with their own commands) and `validated_chart` (spawns cargo).
 
 // Shared by several modules, so each is loaded once here: a file loaded as two modules is a lint error.
+#[allow(dead_code)]
+mod blend_pairs;
 mod path_shim;
 mod path_support;
 #[allow(dead_code)]
@@ -70,6 +72,7 @@ mod invariant_second_sheet_mc;
 mod keys;
 mod legend_chart_position;
 mod legend_drawn;
+mod line_traces;
 mod link_params_lookup;
 mod lock;
 mod lock_moves_no_view;
