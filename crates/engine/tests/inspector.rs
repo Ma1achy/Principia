@@ -27,7 +27,9 @@ use kernel::generated::links::Defaults;
 use kernel::occupant::rk4::Rk4;
 use render::raster::Grid;
 
-use engine::contract::sim_config::{Horizon, SimConfig, Window};
+use engine::contract::sim_config::{
+    Horizon, Integrator, Regularisation, SimConfig, Stepper, Window,
+};
 use engine::first_slice::Quad;
 use engine::inspector::{nan_max, Inspection, Inspector};
 use engine::picking::Screen;
@@ -498,12 +500,12 @@ negative_control!(
 //   past −8 octaves with its strongest line in 110–880 Hz; t_c's branch is Bound below E = 0 and Unbound at and above.
 // - **listen_follow**: past t_end follow voices nothing; the three windows' spans at the head times match §4's
 //   formulas to 10⁻¹²; with no head the sound is the whole run's chord.
-// - **listen_loudness**: RMS_FLOOR is within 1 % of 10 × max(4.9e-8, L₆₀), L₆₀ re-measured here; Lagrange rotating under
-//   Angles only reads level 0; the perturbed one (body 2's v_x × 1.01) sounds; the level is √min(1, rms/0.1) clamped.
+// - **listen_loudness**: RMS_FLOOR is within 1 % of 10 × max(4.9e-8, L₆₀), L₆₀ re-measured here by none × RK4; by the
+//   default pair Lagrange rotating under Angles only reads level 0; the perturbed one (body 2's v_x × 1.01) sounds; the level is √min(1, rms/0.1) clamped.
 
 use engine::inspector::sonify::{
-    self, cents, effect_inputs, fft, fit_shift, hz, interval, series, Branch, Channels, Listen,
-    Listening, Rms, Run, Settings, Signal, Spectrum, WindowKind,
+    self, cents, effect_inputs, fft, fit_shift, hz, interval, series, start_at, Branch, Channels,
+    Listen, Listening, Rms, Run, Settings, Signal, Spectrum, WindowKind,
 };
 use kernel::decode::Ic;
 
@@ -1419,8 +1421,17 @@ mod control_listen_follow_held {
 
 // listen_loudness
 
-fn lagrange_max_rms(vx1: f64) -> f64 {
-    let run = run_of(&lagrange_ic(vx1), 60.0);
+/// The loudest shape rms of a Lagrange run by `none × RK4`, whose noise the floor is measured from, or by the pair the
+/// app marches.
+fn lagrange_max_rms_by(vx1: f64, calibration: bool) -> f64 {
+    let mut sim = key(60.0);
+    if calibration {
+        sim.integrator = Integrator {
+            regularisation: Regularisation::None,
+            stepper: Stepper::Rk4,
+        };
+    }
+    let run = Run::of_ic(&lagrange_ic(vx1), &sim).unwrap();
     Listening::of(
         &run,
         &Settings {
@@ -1429,6 +1440,10 @@ fn lagrange_max_rms(vx1: f64) -> f64 {
         },
     )
     .max_rms
+}
+
+fn lagrange_max_rms(vx1: f64) -> f64 {
+    lagrange_max_rms_by(vx1, true)
 }
 
 fn check_floor(l60: f64, floor: f64) {
@@ -1445,7 +1460,7 @@ fn check_sounds(floor: f64, vx1: f64, sounds: bool) {
         ..Settings::default()
     };
     let rms = Rms {
-        shape: lagrange_max_rms(vx1),
+        shape: lagrange_max_rms_by(vx1, false),
     };
     let level = rms.level_with(floor, &s);
     assert_eq!(
@@ -1524,7 +1539,7 @@ fn listen_fit_and_hover_run() {
     assert_eq!(fit_shift(1760.0), -1);
     assert_eq!(fit_shift(55.0), 1);
     let sim = key(2.0);
-    let run = Run::at(&sim, [0.3, 0.6]).unwrap();
+    let run = Run::of_ic(&start_at(&sim, [0.3, 0.6]).unwrap().ic(), &sim).unwrap();
     assert!(run.t.len() > 100 && run.r[0].iter().all(|p| p.iter().all(|x| x.is_finite())));
     assert_eq!(run.t_end(), *run.t.last().unwrap());
     let _ = (Channels::Mono, WindowKind::Grows);
@@ -1545,8 +1560,8 @@ mod control_listen_fit_and_hover_run_cap {
 
 // listen_curve: the drawn spectrum keeps a narrow line, at its frequency, on its channel.
 //
-// Criterion, fixed before the run: a pure anticlockwise winding at 0.25 per unit time has its largest left point within
-// a bin and half a grid step of 0.25 (a point covers a bin range, and neighbours' ranges overlap by a bin), and the right channel's largest point is under a tenth of the left's.
+// Criterion, fixed before the run: a pure anticlockwise winding at 0.25 per unit time has its largest left bin within
+// a bin of 0.25, and the right channel's largest is under a tenth of the left's.
 
 fn check_curve(left: &[f32], right: &[f32], f_of: impl Fn(usize) -> f64) {
     let top = |v: &[f32]| {
@@ -1561,7 +1576,7 @@ fn check_curve(left: &[f32], right: &[f32], f_of: impl Fn(usize) -> f64) {
     let s = Settings::default();
     let df = (s.n - 1) as f64 / (60.0 * s.nf as f64);
     assert!(
-        (f_of(i) - 0.25).abs() <= df + 0.25 * (libm::exp2(1.0 / 48.0) - 1.0),
+        (f_of(i) - 0.25).abs() <= df,
         "winding line at {} not 0.25",
         f_of(i)
     );
@@ -1575,10 +1590,10 @@ fn check_curve(left: &[f32], right: &[f32], f_of: impl Fn(usize) -> f64) {
 fn listen_curve() {
     let run = winding(0.25);
     let l = Listening::of(&run, &Settings::default());
-    let c = &l.whole.curve;
-    println!("curve: {} points from {}", c.left.len(), c.f_lo);
+    let c = &l.whole.magnitudes;
+    println!("spectrum: {} bins of {}", c.left.len(), c.df);
     assert!(c.left.len() > 100 && c.left.len() == c.right.len() && c.left.len() == c.mono.len());
-    check_curve(&c.left, &c.right, |i| c.f(i));
+    check_curve(&c.left, &c.right, |i| i as f64 * c.df);
 }
 
 mod control_listen_curve {
@@ -1590,8 +1605,8 @@ mod control_listen_curve {
         {
             let run = winding(0.25);
             let l = Listening::of(&run, &Settings::default());
-            let c = &l.whole.curve;
-            check_curve(&c.right, &c.left, |i| c.f(i))
+            let c = &l.whole.magnitudes;
+            check_curve(&c.right, &c.left, |i| i as f64 * c.df)
         }
     );
 }
@@ -1605,8 +1620,8 @@ mod control_listen_curve_both_sides {
         {
             let run = winding(0.25);
             let l = Listening::of(&run, &Settings::default());
-            let c = &l.whole.curve;
-            check_curve(&c.left, &c.left, |i| c.f(i))
+            let c = &l.whole.magnitudes;
+            check_curve(&c.left, &c.left, |i| i as f64 * c.df)
         }
     );
 }
@@ -2090,7 +2105,7 @@ fn check_run_refuses_other_charts(id: engine::contract::sim_config::ChartId) {
     let mut sim = key(2.0);
     sim.chart.id = id;
     assert!(
-        Run::at(&sim, [0.3, 0.6]).is_err(),
+        start_at(&sim, [0.3, 0.6]).is_err(),
         "the run of {id:?} was decoded from the latent chart"
     );
 }

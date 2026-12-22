@@ -924,10 +924,10 @@ mod outcome_presets {
         check_round_trip([3.0, 4.0, 6.0])
     );
 
-    // Pass criterion: the sonified run is decoded from a checked chart only, so `Run::at` on the free-fall key is an
+    // Pass criterion: the sonified run is decoded from a checked chart only, so `start_at` on the free-fall key is an
     // error. Control: the same call on the `(L_z, E)` key, which it does decode, is not an error.
     fn check_run_refused(preset: Preset) {
-        let refused = engine::inspector::sonify::Run::at(&preset.sim(), [0.5, 0.5]).is_err();
+        let refused = engine::inspector::sonify::start_at(&preset.sim(), [0.5, 0.5]).is_err();
         assert!(refused, "the run of {} was not refused", preset.id());
     }
 
@@ -1165,7 +1165,10 @@ mod outcome_presets {
             .expect("decode");
             Run::of_ic(&out.ic, &sim).expect("run")
         } else {
-            Run::at(&sim, at).expect("run")
+            {
+                let start = engine::inspector::sonify::start_at(&sim, at).expect("start");
+                Run::of_ic(&start.ic(), &sim).expect("run")
+            }
         };
         let from_run: f64 = (0..3)
             .map(|i| run.m[i] * (run.r[0][i][0] * run.v[0][i][1] - run.r[0][i][1] * run.v[0][i][0]))

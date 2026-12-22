@@ -152,6 +152,24 @@ pub struct Collect<'a> {
     pub stop: &'a dyn Fn() -> bool,
 }
 
+impl<'a> Collect<'a> {
+    /// Nothing marched yet, from `start`.
+    pub fn new(start: State<f64>, budget: Option<u32>, stop: &'a dyn Fn() -> bool) -> Self {
+        Self {
+            vertices: vec![Vertex {
+                t: Some(0.0),
+                state: start,
+            }],
+            budget,
+            boundaries: 0,
+            steps: 0,
+            closest: f64::INFINITY,
+            cut: std::cell::Cell::new(false),
+            stop,
+        }
+    }
+}
+
 impl Walk for Collect<'_> {
     fn at(&mut self, state: &State<f64>, boundary: Option<(u32, f64)>) {
         if boundary.is_none() {
@@ -339,6 +357,7 @@ pub fn ic_of(s: &State<f64>) -> Ic<f64> {
 }
 
 /// The line through `vertices`, and where each sync boundary falls on it.
+#[derive(Clone, Debug, PartialEq)]
 pub struct Line {
     /// The points.
     pub points: Vec<Point>,
@@ -411,52 +430,85 @@ pub fn line(
     gap: f64,
     view: [f64; 4],
 ) -> Line {
-    let mut out = Line {
-        points: Vec::new(),
-        marks: Vec::new(),
-        seams: 0,
-        depth: 0,
-        truncated: false,
-    };
-    let Some(first) = vertices.first() else {
-        return out;
-    };
-    let t = times(vertices);
-    let m = first.state.m;
-    let mut previous = chart.place(&ic_of(&first.state), start);
-    previous.at = start.or(previous.at);
-    out.points.push(previous);
-    if let Some(t0) = first.t {
-        out.marks.push((t0, 0));
+    let mut drawing = Drawing::new(chart, vertices, start);
+    while drawing.piece(chart, vertices, gap, view) {}
+    drawing.out
+}
+
+/// [`line`] a piece at a time, for a caller that has only part of a frame to give it.
+pub struct Drawing {
+    /// The line so far.
+    pub out: Line,
+    times: Vec<f64>,
+    previous: Point,
+    /// The piece to draw next: from this vertex to the one after it.
+    next: usize,
+}
+
+impl Drawing {
+    /// The line's first point.
+    pub fn new(chart: &dyn Placer, vertices: &[Vertex], start: Option<[f64; 2]>) -> Self {
+        let mut out = Line {
+            points: Vec::new(),
+            marks: Vec::new(),
+            seams: 0,
+            depth: 0,
+            truncated: false,
+        };
+        let mut previous = Point { at: None, ink: 0.0 };
+        if let Some(first) = vertices.first() {
+            previous = chart.place(&ic_of(&first.state), start);
+            previous.at = start.or(previous.at);
+            out.points.push(previous);
+            if let Some(t0) = first.t {
+                out.marks.push((t0, 0));
+            }
+        }
+        Self {
+            out,
+            times: times(vertices),
+            previous,
+            next: 0,
+        }
     }
-    for (w, pair) in vertices.windows(2).enumerate() {
-        let (a, b) = (&pair[0].state, &pair[1].state);
-        let next = chart.place(&ic_of(b), previous.at);
-        let h = t[w + 1] - t[w];
+
+    /// Draws one piece; whether there is another.
+    pub fn piece(
+        &mut self,
+        chart: &dyn Placer,
+        vertices: &[Vertex],
+        gap: f64,
+        view: [f64; 4],
+    ) -> bool {
+        let w = self.next;
+        let Some([from, to]) = vertices.get(w..w + 2) else {
+            return false;
+        };
+        let (a, b) = (&from.state, &to.state);
+        let next = chart.place(&ic_of(b), self.previous.at);
+        let h = self.times[w + 1] - self.times[w];
         if h > 0.0 && h.is_finite() {
             refine(
                 chart,
-                &m,
-                (a, previous),
+                &a.m,
+                (a, self.previous),
                 (b, next),
                 h,
                 gap,
                 view,
                 0,
-                &mut out,
+                &mut self.out,
             );
         }
-        out.points.push(next);
-        if let Some(tb) = pair[1].t {
-            out.marks.push((tb, out.points.len() - 1));
+        self.out.points.push(next);
+        if let Some(tb) = to.t {
+            self.out.marks.push((tb, self.out.points.len() - 1));
         }
-        previous = next;
-        if out.points.len() > MAX_POINTS {
-            out.truncated = true;
-            break;
-        }
+        self.previous = next;
+        self.next += 1;
+        self.out.truncated = self.out.points.len() > MAX_POINTS;
+        !self.out.truncated
     }
-    out
 }
 
 /// The points strictly between the states `a` and `b` (already placed), `h` apart in time, pushed into `out`: the
