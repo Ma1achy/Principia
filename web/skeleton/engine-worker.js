@@ -1,7 +1,7 @@
 // The engine's worker: its own wasm context, which holds the state store, takes the edits and the input in and posts the
 // snapshot out. It has no canvas and draws nothing: the figure's frame loop is not in a worker yet, so the page does not
 // start this one.
-import init, { engine_frame, engine_input, engine_open, engine_set_field, engine_shared_input } from "./gui.js";
+import init, { engine_frame, engine_input, engine_open, engine_posted, engine_set_field, engine_shared_input } from "./gui.js";
 
 const ready = init().then(() => engine_open());
 
@@ -26,6 +26,7 @@ function frame() {
     if (text !== undefined) {
       refusing = false;
       self.postMessage({ type: "snapshot", text });
+      engine_posted(performance.now());
     }
   } catch (e) {
     if (!isRefusal(e)) return report(e);

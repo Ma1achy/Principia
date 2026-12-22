@@ -14,6 +14,10 @@
 //! occupant, coefficients and step rule), its states read at the same landings. The nudged twins move each of the
 //! twelve components of `r` and `p` one ulp toward `+∞` at their run's precision ([`nudge32`], [`nudge64`]).
 //!
+//! **One landing a dispatch, on purpose.** Don't dispatch the trace in the register's chunk: a slot keeps the mark of
+//! the landing it stopped on alone, so a chunk of several landings returns one state for all of them. An interval's
+//! step cap bounds the dispatch.
+//!
 //! **The chord** between two runs at landing `k` is `|n_a − n_b|`, their signed shape-sphere vectors' distance, 0 to 2,
 //! a non-finite value read as 2; it is read only at landings both runs reached ([`chords`]). "Faithful until" and
 //! "parted at" are the first landings past [`FAITHFUL`] and [`PARTED`].
@@ -34,7 +38,7 @@ use kernel::generated::links::Defaults;
 use kernel::occupant::State;
 use kernel::payload::{sd_detail, sd_state, tm_t_end_step, STATE_DECODE_FAILED, STATE_ESCAPE};
 use kernel::shape::{shape_vec, weighted_jacobi};
-use kernel::stage::survey::{load_mark, load_state, SlotMark};
+use kernel::stage::survey::{load_mark, load_state, mark_words, state_words};
 
 use crate::contract::sim_config::{Integrator, Latent, SimConfig};
 use crate::field::occupant::bind;
@@ -93,7 +97,7 @@ pub struct Landing {
 }
 
 impl Landing {
-    fn of(k: u32, m: [f64; 3], r: [[f64; 2]; 3], p: [[f64; 2]; 3]) -> Self {
+    pub(super) fn of(k: u32, m: [f64; 3], r: [[f64; 2]; 3], p: [[f64; 2]; 3]) -> Self {
         let (rho, lambda) = weighted_jacobi(r, m);
         Self {
             k,
@@ -132,17 +136,26 @@ impl Run {
     }
 }
 
-/// What marches the f32 trace's one slot: the survey on a device ([`OnDevice`]) or its lanes on the host ([`OnHost`]).
+/// What a march leaves: every slot's `SimState` words and mark words, as the survey's buffers hold them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Left {
+    /// The `SimState` words.
+    pub states: Vec<u32>,
+    /// The marks' words.
+    pub marks: Vec<u32>,
+}
+
+/// What marches the f32 trace's slots: the survey on a device ([`OnDevice`]) or its lanes on the host ([`OnHost`]).
 pub trait Rounds: Send + Sync {
-    /// `slots` marched under `key` by `integrator`'s survey entry in chunks of one interval, `each` handed slot 0's
-    /// mark after every chunk but the last; `None` where `each` said stop. Returns slot 0's `SimState` and its last mark.
+    /// `slots` marched under `key` by `integrator`'s survey entry in chunks of one interval, `each` handed the
+    /// marks' words after every chunk but the last; `None` where `each` said stop.
     fn rounds(
         &self,
         key: &MarchKey,
         integrator: Integrator,
         slots: &Slots,
-        each: &mut dyn FnMut(&SlotMark) -> bool,
-    ) -> Result<Option<(kernel::payload::SimStateBase, SlotMark)>, String>;
+        each: &mut dyn FnMut(&[u32]) -> bool,
+    ) -> Result<Option<Left>, String>;
 
     /// Whether the rounds run on a GPU.
     fn on_gpu(&self) -> bool;
@@ -158,8 +171,8 @@ impl Rounds for OnHost {
         key: &MarchKey,
         integrator: Integrator,
         slots: &Slots,
-        each: &mut dyn FnMut(&SlotMark) -> bool,
-    ) -> Result<Option<(kernel::payload::SimStateBase, SlotMark)>, String> {
+        each: &mut dyn FnMut(&[u32]) -> bool,
+    ) -> Result<Option<Left>, String> {
         let lane = plain_lane(integrator)
             .ok_or_else(|| format!("the survey bakes no entry of {integrator:?}"))?;
         let u = Chunk::intervals(1)
@@ -170,10 +183,13 @@ impl Rounds for OnHost {
             .marching_words(true);
         let mut stopped = false;
         let (b, _) = cpu_rounds(lane, &u, &key.loop_values.thresholds, slots, |_, b| {
-            stopped = !each(&load_mark(&b.marks, 0));
+            stopped = !each(&b.marks);
             !stopped
         });
-        Ok((!stopped).then(|| (load_state(&b.states, 0), load_mark(&b.marks, 0))))
+        Ok((!stopped).then_some(Left {
+            states: b.states,
+            marks: b.marks,
+        }))
     }
 
     fn on_gpu(&self) -> bool {
@@ -212,8 +228,8 @@ impl Rounds for OnDevice {
         key: &MarchKey,
         integrator: Integrator,
         slots: &Slots,
-        each: &mut dyn FnMut(&SlotMark) -> bool,
-    ) -> Result<Option<(kernel::payload::SimStateBase, SlotMark)>, String> {
+        each: &mut dyn FnMut(&[u32]) -> bool,
+    ) -> Result<Option<Left>, String> {
         let grid = flat_grid_of(slots.len());
         let survey = Survey::new(&self.device, &grid, key, 0, slots, true)
             .map_err(|e| e.0)?
@@ -229,7 +245,7 @@ impl Rounds for OnDevice {
                 None,
                 |_, _| match survey.marks(&self.device, &self.queue) {
                     Ok(words) => {
-                        stopped = !each(&load_mark(&words, 0));
+                        stopped = !each(&words);
                         !stopped
                     }
                     Err(e) => {
@@ -245,9 +261,10 @@ impl Rounds for OnDevice {
         if stopped {
             return Ok(None);
         }
-        let states = survey.states(&self.device, &self.queue).map_err(|e| e.0)?;
-        let marks = survey.marks(&self.device, &self.queue).map_err(|e| e.0)?;
-        Ok(Some((load_state(&states, 0), load_mark(&marks, 0))))
+        Ok(Some(Left {
+            states: survey.states(&self.device, &self.queue).map_err(|e| e.0)?,
+            marks: survey.marks(&self.device, &self.queue).map_err(|e| e.0)?,
+        }))
     }
 
     fn on_gpu(&self) -> bool {
@@ -255,15 +272,25 @@ impl Rounds for OnDevice {
     }
 }
 
-/// `ic` with each component of `r` and `p` moved one ulp toward `+∞` at f32.
+/// `ic` with each component of `r` and `p` moved to the next larger normal f32, or to `+0` from the least negative
+/// normal; a zero and either sign's subnormals to the least normal.
 ///
-/// A zero component becomes the least subnormal, which a device that flushes subnormals reads as 0: that component
-/// is then not nudged.
+/// Don't use `next_up` alone: it takes a zero to the least subnormal, which a device that flushes subnormals reads as
+/// the zero it was, so a start at rest would keep all six momenta un-nudged there and not on the host.
 pub fn nudge32(ic: &Ic<f32>) -> Ic<f32> {
+    let up = |x: f32| {
+        if x == 0.0 || x.is_subnormal() {
+            f32::MIN_POSITIVE
+        } else if x == -f32::MIN_POSITIVE {
+            0.0
+        } else {
+            x.next_up()
+        }
+    };
     Ic {
         m: ic.m,
-        r: ic.r.map(|v| v.map(f32::next_up)),
-        p: ic.p.map(|v| v.map(f32::next_up)),
+        r: ic.r.map(|v| v.map(up)),
+        p: ic.p.map(|v| v.map(up)),
     }
 }
 
@@ -288,6 +315,9 @@ fn widen2(v: [[f32; 2]; 3]) -> [[f64; 2]; 3] {
     v.map(|x| x.map(f64::from))
 }
 
+/// One f32 start: its f64 decode, narrowed once to be marched, its degeneracy, and whether it is the nudged twin.
+pub type Narrowed = (Ic<f64>, Option<Degenerate>, bool);
+
 /// The f32 run of `start` under `sim` (the module's note), nudged where `nudged`, its rounds by `rounds`, while `stop`
 /// says no; `None` where it stopped.
 pub fn run_f32(
@@ -297,49 +327,71 @@ pub fn run_f32(
     nudged: bool,
     stop: &dyn Fn() -> bool,
 ) -> Result<Option<Run>, String> {
+    let (ic, degenerate) = start.decoded(sim)?;
+    let runs = run_f32_each(rounds, sim, &[(ic, degenerate, nudged)], stop)?;
+    Ok(runs.and_then(|r| r.into_iter().next()))
+}
+
+/// The f32 runs of `starts` under `sim`, in order, marched together as one survey's slots: each is the run its start
+/// has alone, as slots share nothing. `None` where `stop` said stop.
+pub fn run_f32_each(
+    rounds: &dyn Rounds,
+    sim: &SimConfig,
+    starts: &[Narrowed],
+    stop: &dyn Fn() -> bool,
+) -> Result<Option<Vec<Run>>, String> {
     crate::field::occupant::check_gpu(sim.integrator).map_err(|e| format!("{e:?}"))?;
-    let (ic64, degenerate) = start.decoded(sim)?;
-    let narrowed = narrow(&ic64);
-    let ic = if nudged { nudge32(&narrowed) } else { narrowed };
     let key = uniforms_for(sim).map_err(|e| format!("{e:?}"))?;
-    let top = key.loop_values.horizon_steps;
-    let mut slots = Slots::with_capacity(flat_grid_of(1).samples());
-    slots.push(&ic, degenerate, key.radius, top);
-    pad(&mut slots, flat_grid_of(1).samples());
-    let m = ic.m.map(f64::from);
-    let mut run = Run {
-        ic: widen(&ic),
-        landings: vec![Landing::of(0, m, widen2(ic.r), widen2(ic.p))],
-        state: 0,
-        detail: 0,
-        t_end: 0.0,
-    };
-    let mut each = |mark: &SlotMark| {
-        if mark.marched {
-            run.push(Landing::of(
-                mark.mark.k,
-                m,
-                widen2(mark.mark.r),
-                widen2(mark.mark.p),
-            ));
+    let count = flat_grid_of(starts.len()).samples();
+    let mut slots = Slots::with_capacity(count);
+    let mut runs = Vec::with_capacity(starts.len());
+    for (ic64, degenerate, nudged) in starts {
+        let narrowed = narrow(ic64);
+        let ic = if *nudged {
+            nudge32(&narrowed)
+        } else {
+            narrowed
+        };
+        slots.push(&ic, *degenerate, key.radius, key.loop_values.horizon_steps);
+        let ic = widen(&ic);
+        runs.push(Run {
+            ic,
+            landings: vec![Landing::of(0, ic.m, ic.r, ic.p)],
+            state: 0,
+            detail: 0,
+            t_end: 0.0,
+        });
+    }
+    pad(&mut slots, count);
+    let record = |runs: &mut Vec<Run>, marks: &[u32]| {
+        for (i, run) in runs.iter_mut().enumerate() {
+            let at = load_mark(marks, i * mark_words());
+            if at.marched {
+                let m = run.ic.m;
+                run.push(Landing::of(
+                    at.mark.k,
+                    m,
+                    widen2(at.mark.r),
+                    widen2(at.mark.p),
+                ));
+            }
         }
-        !stop()
     };
-    let Some((state, last)) = rounds.rounds(&key, sim.integrator, &slots, &mut each)? else {
+    let left = rounds.rounds(&key, sim.integrator, &slots, &mut |marks| {
+        record(&mut runs, marks);
+        !stop()
+    })?;
+    let Some(left) = left else {
         return Ok(None);
     };
-    if last.marched {
-        run.push(Landing::of(
-            last.mark.k,
-            m,
-            widen2(last.mark.r),
-            widen2(last.mark.p),
-        ));
+    record(&mut runs, &left.marks);
+    for (i, run) in runs.iter_mut().enumerate() {
+        let state = load_state(&left.states, i * state_words());
+        run.state = sd_state(state.packed_a);
+        run.detail = sd_detail(state.packed_a);
+        run.t_end = f64::from(tm_t_end_step(state.times)) * f64::from(key.loop_values.dt_macro);
     }
-    run.state = sd_state(state.packed_a);
-    run.detail = sd_detail(state.packed_a);
-    run.t_end = f64::from(tm_t_end_step(state.times)) * f64::from(key.loop_values.dt_macro);
-    Ok(Some(run))
+    Ok(Some(runs))
 }
 
 /// The landings of an f64 march, while `stop` says no.
@@ -371,8 +423,17 @@ pub fn run_f64(
     nudged: bool,
     stop: &dyn Fn() -> bool,
 ) -> Result<Option<Run>, String> {
-    let (decoded, degenerate) = start.decoded(sim)?;
-    let ic = if nudged { nudge64(&decoded) } else { decoded };
+    let (ic, degenerate) = start.decoded(sim)?;
+    run_f64_from(sim, &ic, degenerate, nudged, stop)
+}
+
+/// The landings of [`run_f64_from`]'s run alone, up to where `stop` said stop: one march, where its fate takes a second.
+pub fn landings_f64(
+    sim: &SimConfig,
+    ic: &Ic<f64>,
+    degenerate: Option<Degenerate>,
+    stop: &dyn Fn() -> bool,
+) -> Result<Vec<Landing>, String> {
     let key = march_key(sim).map_err(|e| e.0)?;
     let bound = bind(sim.integrator).map_err(|e| format!("{e:?}"))?;
     let mut walk = Landings {
@@ -380,9 +441,23 @@ pub fn run_f64(
         list: vec![Landing::of(0, ic.m, ic.r, ic.p)],
         stop,
     };
-    if t0(&ic, degenerate, &key.radius).state != STATE_DECODE_FAILED {
-        (bound.march64)(&ic, &key, &mut walk);
+    if t0(ic, degenerate, &key.radius).state != STATE_DECODE_FAILED {
+        (bound.march64)(ic, &key, &mut walk);
     }
+    Ok(walk.list)
+}
+
+/// [`run_f64`] from the decoded `ic`, tagged `degenerate` or not.
+pub fn run_f64_from(
+    sim: &SimConfig,
+    ic: &Ic<f64>,
+    degenerate: Option<Degenerate>,
+    nudged: bool,
+    stop: &dyn Fn() -> bool,
+) -> Result<Option<Run>, String> {
+    let ic = if nudged { nudge64(ic) } else { *ic };
+    let landings = landings_f64(sim, &ic, degenerate, stop)?;
+    let bound = bind(sim.integrator).map_err(|e| format!("{e:?}"))?;
     // The fate is a second march, which reads no `stop`: don't start it for a run already stopped.
     if stop() {
         return Ok(None);
@@ -391,7 +466,7 @@ pub fn run_f64(
     let a = marched.sim_state.packed_a;
     Ok(Some(Run {
         ic,
-        landings: walk.list,
+        landings,
         state: sd_state(a),
         detail: sd_detail(a),
         t_end: f64::from(tm_t_end_step(marched.sim_state.times)) * marched.dt_macro,
@@ -399,14 +474,14 @@ pub fn run_f64(
 }
 
 /// The chords between `a` and `b` at each landing both reached, `(k, |n_a − n_b|)`; a non-finite chord reads 2.
-pub fn chords(a: &Run, b: &Run) -> Vec<(u32, f64)> {
+pub fn chords(a: &[Landing], b: &[Landing]) -> Vec<(u32, f64)> {
     let mut out = Vec::new();
     let mut j = 0;
-    for la in &a.landings {
-        while j < b.landings.len() && b.landings[j].k < la.k {
+    for la in a {
+        while j < b.len() && b[j].k < la.k {
             j += 1;
         }
-        let Some(lb) = b.landings.get(j).filter(|lb| lb.k == la.k) else {
+        let Some(lb) = b.get(j).filter(|lb| lb.k == la.k) else {
             continue;
         };
         let d = (0..3)
@@ -432,6 +507,11 @@ pub struct Pair {
 impl Pair {
     /// `a` against `b`, the marks at `faithful` and `parted`.
     pub fn of(a: &Run, b: &Run, faithful: f64, parted: f64) -> Self {
+        Self::of_landings(&a.landings, &b.landings, faithful, parted)
+    }
+
+    /// [`Pair::of`] two runs' landings.
+    pub fn of_landings(a: &[Landing], b: &[Landing], faithful: f64, parted: f64) -> Self {
         let chords = chords(a, b);
         let past = |mark: f64| chords.iter().find(|(_, c)| *c > mark).map(|(k, _)| *k);
         Self {

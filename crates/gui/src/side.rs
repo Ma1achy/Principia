@@ -17,7 +17,7 @@ use engine::contract::keys::in_plane;
 use engine::contract::log::{Severity, Source};
 use engine::contract::profile::Trace;
 use engine::contract::render_state::RenderState;
-use engine::contract::sample::Sample;
+use engine::contract::sample::{Sample, Start};
 use engine::contract::sim_config::{Latent, Plane, SimConfig};
 use engine::contract::snapshot::Snapshot;
 use engine::contract::store::StateStore;
@@ -255,6 +255,12 @@ pub trait EngineSide {
         None
     }
 
+    /// The traces on the figure of the runs from `orbits`, the pinned and kept orbits' starts, one for each; `None` for
+    /// one whose run is not in yet, or where the engine side traces nothing.
+    fn orbit_paths(&mut self, orbits: &[Start]) -> Vec<Option<HoverPath>> {
+        vec![None; orbits.len()]
+    }
+
     /// The sample of the trajectory under the cursor, for the Trajectory panel: what the real engine's hover traces,
     /// read at the snapshot's playhead. `None` where there is none, which is every frame of the mock, whose snapshot
     /// carries its own.
@@ -263,9 +269,14 @@ pub trait EngineSide {
     }
 
     /// `computeIC` (trajectory_viewing §1, §6): the sample of the IC `ic`, given at the figure point `at`, integrated
-    /// under the sim key as it stands and read at the playhead, as the hover's sample is: what the Trajectory panel's
-    /// pin re-integrates (R-453 D1, D5). `None` when the engine side has none.
+    /// under the sim key as it stands and read at the playhead, as the hover's sample is. `None` when the engine side
+    /// has none.
     fn compute_ic(&mut self, ic: &Latent, at: [f64; 2]) -> Option<Sample>;
+
+    /// `sample`'s own orbit integrated again under the sim key as it stands; `None` when the engine side has none.
+    fn reintegrate(&mut self, sample: &Sample) -> Option<Sample> {
+        self.compute_ic(&sample.ic, sample.at)
+    }
 
     /// The Inspector's `computeIC` (render_gui_spec §G8; trajectory_viewing §1): the picked IC at the latent point `z`,
     /// marched under `sim` at f64 on the CPU with its path. `None` where the sim key or the decode is refused.
@@ -294,8 +305,8 @@ pub trait EngineSide {
     }
 }
 
-/// The hover trace as the figure draws it.
-#[derive(Clone, Debug, PartialEq)]
+/// A trace as the figure draws it: the hover's, the pinned orbit's or a kept one's.
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct HoverPath {
     /// The path on the figure, each state's `(s, t)`; `None` where the state has no value on the plane, which breaks
     /// the line. Empty while the march is not in.
@@ -310,6 +321,32 @@ pub struct HoverPath {
     pub marks: Vec<(f64, usize)>,
     /// How the run ended, for the end icon; none before the march is in.
     pub ending: Option<Ending>,
+}
+
+impl HoverPath {
+    /// The path of `trace` along the line `(points, ink, marks)` on a plane `map` carries to the figure, unlabelled.
+    fn of(
+        trace: &engine::hover::Trace,
+        (points, ink, marks): (
+            impl Iterator<Item = Option<[f64; 2]>>,
+            Vec<f32>,
+            &[(f64, usize)],
+        ),
+        map: &ViewMap,
+    ) -> Self {
+        Self {
+            points: points.map(|p| p.map(|p| map.plane_to_view(p))).collect(),
+            complete: trace.complete,
+            label: None,
+            ink,
+            marks: marks.to_vec(),
+            ending: match (&trace.outcome, trace.complete) {
+                (Some(o), _) => Ending::of(Some((o.state, o.detail))),
+                (None, false) => Some(Ending::Incomplete),
+                (None, true) => None,
+            },
+        }
+    }
 }
 
 /// How a traced run ended, as the end icon shows it.
@@ -1062,6 +1099,8 @@ pub struct RealSide {
     failure: Option<String>,
     /// The trajectory of the pixel under the cursor.
     hover: crate::real::hover::HoverTracer,
+    /// The pinned and kept orbits' runs.
+    orbits: crate::real::orbits::OrbitTraces,
     /// The span of the view the figure shows and its size in pixels, as last told: what the line is smoothed to.
     span: [f64; 4],
     /// Whether the egui layer is shown: the quads cover `[0, 1]²` then, else `span`.
@@ -1091,9 +1130,9 @@ pub struct RealSide {
     covered: [f64; 4],
     /// The wall clock Time's clock reads while playing.
     clock: WallClock,
-    /// The last IC [`EngineSide::compute_ic`] marched, the sim key it marched under and its trace, and how many marches
-    /// it has run.
-    pinned: Option<(SimConfig, Latent, engine::hover::Trace)>,
+    /// The last pinned IC marched, by the keys it is asked for by (as it was picked, and by its start), its trace, and
+    /// how many marches there have been.
+    pinned: Option<(Vec<engine::hover::HoverKey>, engine::hover::Trace)>,
     ic_marches: u64,
     /// The playhead's `t` at the last frame: a frame whose playhead moved forward from it is one the playhead advances.
     last_t: Option<f64>,
@@ -1158,6 +1197,28 @@ pub(crate) enum ClockFault {
 }
 
 impl RealSide {
+    /// The sample at `at` of the pinned IC of `key`. It blocks for the marches, so the trace is kept: the same IC under
+    /// the same key is read again at the playhead with no march. Don't march again when only the playhead moved: playing
+    /// moves it every frame.
+    fn pinned_sample(&mut self, key: engine::hover::HoverKey, at: [f64; 2]) -> Option<Sample> {
+        let (t, horizon) = (self.store.render().playhead.t, self.store.sim().horizon.t);
+        let read = |trace| engine::hover::sample::of(trace, at, t, horizon);
+        if let Some((_, trace)) = self.pinned.as_ref().filter(|(k, _)| k.contains(&key)) {
+            return Some(read(trace));
+        }
+        self.ic_marches += 1;
+        let trace = engine::hover::trace(&key, &|| false).ok()?;
+        let sample = read(&trace);
+        let mut keys = vec![key];
+        // The figure draws this run, asked for by its start.
+        if let Ok(orbit) = engine::hover::orbit_key(self.store.sim(), &sample.start) {
+            self.orbits.hold(orbit.clone(), Some(trace.clone()));
+            keys.push(orbit);
+        }
+        self.pinned = Some((keys, trace));
+        Some(sample)
+    }
+
     /// The real engine's state store over the explicit initial state, with no canvas and so no figure.
     pub fn new(sim: SimConfig, render: RenderState) -> Self {
         Self {
@@ -1261,6 +1322,7 @@ impl RealSide {
             serials: 0,
             failure: None,
             hover: crate::real::hover::HoverTracer::new(false),
+            orbits: Default::default(),
             span: [0.0, 0.0, 1.0, 1.0],
             layer_shown: false,
             figure_px: [1000.0, 1000.0],
@@ -1396,6 +1458,7 @@ impl RealSide {
             serials: 0,
             failure: None,
             hover: crate::real::hover::HoverTracer::new(false),
+            orbits: Default::default(),
             span: [0.0, 0.0, 1.0, 1.0],
             layer_shown: false,
             figure_px: [1000.0, 1000.0],
@@ -2502,6 +2565,12 @@ impl RealSide {
         self.hover.trace()
     }
 
+    /// The pinned and kept orbits' runs and lines, for the tests.
+    #[cfg(test)]
+    pub fn orbits(&self) -> &crate::real::orbits::OrbitTraces {
+        &self.orbits
+    }
+
     /// The texel under the cursor, found in whichever quad of the drawn grid holds it: the quad's sim key, its size,
     /// the texel in it and the quad's field. None where the cursor is on no texel, or no quad that holds it is in
     /// the cache (a trace needs its field's outcome).
@@ -2559,6 +2628,7 @@ impl RealSide {
             budget: None,
             gap,
             view,
+            start: None,
         };
         Some((texel, key, field, body))
     }
@@ -3577,8 +3647,10 @@ impl EngineSide for RealSide {
 
     /// Whether the source has jobs still to come, so the app draws on until they are in.
     fn computing(&self) -> bool {
+        // An orbit's run or line to come keeps the app drawing; it is no part of the field the playback clock waits for.
         self.outstanding()
             || self.hover.pending()
+            || self.orbits.pending()
             // A step short of the playhead, or at its first half, has halves to come.
             || (self.step_short && !self.halted && !self.held)
             || self.finishing
@@ -3715,22 +3787,39 @@ impl EngineSide for RealSide {
         let label = engine::contract::display::name_of(o.state, o.detail).map(str::to_owned);
         let trace = self.hover_trace_of(&key);
         Some(HoverPath {
-            points: trace.map_or_else(Vec::new, |t| {
-                t.points
-                    .iter()
-                    .map(|p| p.map(|p| map.plane_to_view(p)))
-                    .collect()
-            }),
-            complete: trace.is_some_and(|t| t.complete),
             label,
-            ink: trace.map_or_else(Vec::new, |t| t.ink.clone()),
-            marks: trace.map_or_else(Vec::new, |t| t.marks.clone()),
-            ending: trace.and_then(|t| match (&t.outcome, t.complete) {
-                (Some(o), _) => Ending::of(Some((o.state, o.detail))),
-                (None, false) => Some(Ending::Incomplete),
-                (None, true) => None,
-            }),
+            ..trace.map_or_else(HoverPath::default, |t| {
+                let points = t.points.iter().copied();
+                HoverPath::of(t, (points, t.ink.clone(), &t.marks), &map)
+            })
         })
+    }
+
+    fn orbit_paths(&mut self, orbits: &[Start]) -> Vec<Option<HoverPath>> {
+        let sim = self.store.sim().clone();
+        self.orbits.follow(orbits, &sim);
+        let Some(drawn) = &self.drawn else {
+            return vec![None; orbits.len()];
+        };
+        // On the drawn plane, as the hover's line is, so a pan or a zoom places nothing again; on the view's own where
+        // the drawn plane does not map onto it (a tilt in hand).
+        let map = ViewMap::between(&drawn.plane, &sim.plane);
+        let (gap, view) = self.smoothing(drawn);
+        let on = SimConfig {
+            plane: map.map_or(&sim.plane, |_| &drawn.plane).clone(),
+            ..sim.keyed()
+        };
+        self.orbits.place(&(on, gap, view));
+        orbits
+            .iter()
+            .map(|z| {
+                let (trace, (on, ..), line) = self.orbits.line(z, &sim)?;
+                let map = ViewMap::between(&on.plane, &sim.plane).unwrap_or(ViewMap::identity());
+                let points = line.points.iter().map(|p| p.at);
+                let ink = line.points.iter().map(|p| p.ink).collect();
+                Some(HoverPath::of(trace, (points, ink, &line.marks), &map))
+            })
+            .collect()
     }
 
     /// The sample of the trace under the cursor, once the march is in.
@@ -3762,27 +3851,15 @@ impl EngineSide for RealSide {
     }
 
     /// The pinned IC marched as a one-texel field under the sim key as it stands and read at the playhead, as the hover's
-    /// sample is. It blocks for the two marches, so the trace is kept: the same IC under the same key is read again at
-    /// the playhead with no march. Don't march again when only the playhead moved: playing moves it every frame.
-    /// None where the key or the decode is refused.
+    /// sample is. None where the key or the decode is refused.
     fn compute_ic(&mut self, ic: &Latent, at: [f64; 2]) -> Option<Sample> {
-        let sim = self.store.sim().clone();
-        let held = self
-            .pinned
-            .as_ref()
-            .is_some_and(|(key, z, _)| *key == sim.keyed() && z == ic);
-        if !held {
-            self.ic_marches += 1;
-            let trace = engine::hover::trace_ic(&sim, *ic, &|| false).ok()?;
-            self.pinned = Some((sim.keyed(), *ic, trace));
-        }
-        let (_, _, trace) = self.pinned.as_ref()?;
-        Some(engine::hover::sample::of(
-            trace,
-            at,
-            self.store.render().playhead.t,
-            sim.horizon.t,
-        ))
+        let key = engine::hover::ic_key(self.store.sim(), *ic).ok()?;
+        self.pinned_sample(key, at)
+    }
+
+    fn reintegrate(&mut self, sample: &Sample) -> Option<Sample> {
+        let key = engine::hover::orbit_key(self.store.sim(), &sample.start).ok()?;
+        self.pinned_sample(key, sample.at)
     }
 }
 

@@ -56,10 +56,10 @@ use validation::negative_control;
 use crate::path_support;
 
 /// Texels across: the smallest quad whose records still differ from texel to texel.
-const N: usize = 4;
+pub(crate) const N: usize = 4;
 
-type SimEdit = (&'static str, fn(&mut SimConfig));
-type RenderEdit = (&'static str, fn(&mut RenderState));
+pub(crate) type SimEdit = (&'static str, fn(&mut SimConfig));
+pub(crate) type RenderEdit = (&'static str, fn(&mut RenderState));
 type KeyOf<'a> = &'a dyn Fn(&SimConfig) -> SimKey;
 
 fn axis(k: usize) -> [f64; 8] {
@@ -67,7 +67,7 @@ fn axis(k: usize) -> [f64; 8] {
 }
 
 /// The latent chart on its `z_α × z_β` plane, to `T = 1`: eight landings.
-fn view() -> SimConfig {
+pub(crate) fn view() -> SimConfig {
     SimConfig {
         horizon: Horizon::at(1.0),
         ..path_support::sim(Plane {
@@ -89,7 +89,7 @@ fn first_stains(n: usize) -> Vec<StainGraph> {
     all.into_iter().take(n).map(|p| p.graph).collect()
 }
 
-fn look() -> RenderState {
+pub(crate) fn look() -> RenderState {
     RenderState {
         stain_graph: outcome_stain(),
         overlays: Overlays::default(),
@@ -107,7 +107,7 @@ fn swapped_links() -> Links {
 }
 
 /// Every edit a march reads. Those the CPU marches from the latent view come first; [`KEY_ONLY`] have no march here.
-const MARCHED: [SimEdit; 13] = [
+pub(crate) const MARCHED: [SimEdit; 14] = [
     ("the chart", |s| {
         s.chart.id = ChartId::third_body([3.0, 4.0, 5.0]).expect("positive masses")
     }),
@@ -129,9 +129,10 @@ const MARCHED: [SimEdit; 13] = [
     ("T", |s| s.horizon.t = 1.5),
     ("Δ_sync", |s| s.horizon.delta_sync = 0.1),
     ("the stop option", |s| s.escape.stop_on_escape = true),
+    ("r_coll", |s| s.collision.r_coll = 0.25),
 ];
 
-const KEY_ONLY: [SimEdit; 3] = [
+pub(crate) const KEY_ONLY: [SimEdit; 3] = [
     ("an axis's mapping", |s| {
         s.chart.mapping[0] = Mapping::Linear
     }),
@@ -142,7 +143,7 @@ const KEY_ONLY: [SimEdit; 3] = [
 ];
 
 /// Every edit of the sim config no march reads.
-const UNREAD: [SimEdit; 5] = [
+pub(crate) const UNREAD: [SimEdit; 6] = [
     ("the lock", |s| {
         s.lock.locked = true;
         s.lock.z_locked = s.plane.z0;
@@ -154,10 +155,14 @@ const UNREAD: [SimEdit; 5] = [
     ("tau", |s| s.quality.tau *= 0.5),
     ("the spread copy", |s| s.quality.spread_copy = true),
     ("the FTLE add-on", |s| s.quality.ftle = true),
+    // How a quad is marched to its records, not what they are: a quad held whole is served under any setting.
+    ("the checkerboard", |s| {
+        s.quality.checkerboard = engine::contract::sim_config::Checkerboard::Off
+    }),
 ];
 
 /// The edits that move the view on the plane it is on.
-const IN_PLANE: [SimEdit; 3] = [
+pub(crate) const IN_PLANE: [SimEdit; 3] = [
     ("a pan", |s| {
         s.plane.z0 = core::array::from_fn(|i| s.plane.z0[i] + 0.25 * s.plane.q1[i])
     }),
@@ -173,7 +178,7 @@ const IN_PLANE: [SimEdit; 3] = [
 ];
 
 /// Every edit the colour pass is keyed on.
-const COLOURED: [RenderEdit; 4] = [
+pub(crate) const COLOURED: [RenderEdit; 4] = [
     ("the stain", |r| r.stain_graph = first_stains(2).remove(1)),
     ("an overlay", |r| r.overlays.grid = !r.overlays.grid),
     ("the debug view", |r| r.debug_view = true),
@@ -190,12 +195,12 @@ const COLOURED: [RenderEdit; 4] = [
 ];
 
 /// The render state's values that are in no key.
-const UNKEYED_RENDER: [RenderEdit; 2] = [
+pub(crate) const UNKEYED_RENDER: [RenderEdit; 2] = [
     ("the playhead", |r| r.playhead.t = 0.5),
     ("the hover", |r| r.hover.at = Some([0.25, 0.75])),
 ];
 
-fn edited(edit: fn(&mut SimConfig)) -> SimConfig {
+pub(crate) fn edited(edit: fn(&mut SimConfig)) -> SimConfig {
     let mut s = view();
     edit(&mut s);
     assert_ne!(s, view(), "the edit changes nothing");
@@ -203,7 +208,7 @@ fn edited(edit: fn(&mut SimConfig)) -> SimConfig {
 }
 
 /// The anchor a front end keeps its quads on: `held` while `view` is a pan or a zoom of it, else `view`.
-fn anchor(held: &SimConfig, view: &SimConfig) -> SimConfig {
+pub(crate) fn anchor(held: &SimConfig, view: &SimConfig) -> SimConfig {
     match in_plane(held, view) {
         true => held.clone(),
         false => view.clone(),
@@ -223,7 +228,7 @@ fn dropping(edit: fn(&mut SimConfig)) -> impl Fn(&SimConfig) -> SimKey {
 /// Runs `check` once with each of `parts` dropped. Panics with `every part dropped fails` only where each run failed
 /// naming its part, so a part whose loss goes unseen fails the control.
 #[cfg(feature = "controls")]
-fn each_dropped<T: Copy>(parts: &[(&'static str, T)], check: impl Fn(T)) {
+pub(crate) fn each_dropped<T: Copy>(parts: &[(&'static str, T)], check: impl Fn(T)) {
     for (name, part) in parts {
         let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| check(*part)));
         let said = run.err().and_then(|e| e.downcast::<String>().ok());
@@ -237,36 +242,39 @@ fn each_dropped<T: Copy>(parts: &[(&'static str, T)], check: impl Fn(T)) {
 
 /// The root quad of a view followed as a front end does: the anchor kept over a pan, the plan made by `resolve`, the
 /// quads marched on the CPU and kept.
-struct Rig {
+pub(crate) struct Rig {
     source: Threaded,
     cache: QuadCache,
     anchor: SimConfig,
     /// A fault: the quads held are dropped where the render state changes.
     drop_on_render: bool,
     look: RenderState,
+    /// `E`, the supersampling copies beside copy 0.
+    pub(crate) copies: u32,
 }
 
 /// What one frame did.
-struct Frame {
-    resolved: Resolved,
-    count: MarchCount,
-    /// The records drawn, as text.
-    records: String,
+pub(crate) struct Frame {
+    pub(crate) resolved: Resolved,
+    pub(crate) count: MarchCount,
+    /// The records drawn, as text: copy 0's.
+    pub(crate) records: String,
 }
 
 impl Rig {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             source: Threaded::with_workers(std::sync::Arc::new(Cpu), 1),
             cache: QuadCache::default(),
             anchor: view(),
             drop_on_render: false,
             look: look(),
+            copies: 0,
         }
     }
 
     /// One frame of `sim` and `render` at landing `k`, every quad it asks for marched to its end.
-    fn frame(&mut self, sim: &SimConfig, render: &RenderState, k: u32) -> Frame {
+    pub(crate) fn frame(&mut self, sim: &SimConfig, render: &RenderState, k: u32) -> Frame {
         if self.drop_on_render && *render != self.look {
             self.cache = QuadCache::default();
         }
@@ -275,6 +283,7 @@ impl Rig {
         let settings = Settings {
             landing: Some(k),
             checkerboard: false,
+            copies: self.copies,
             ..Settings::default()
         };
         let resolved = lower(&self.anchor, render, &settings, &self.cache)
@@ -309,7 +318,7 @@ impl Rig {
 }
 
 /// `sim` and `render` resolved for the root quad under `settings` with `cache` held.
-fn lower(
+pub(crate) fn lower(
     sim: &SimConfig,
     render: &RenderState,
     settings: &Settings,
@@ -671,7 +680,7 @@ fn check_link_params(key: &dyn Fn(&SimConfig) -> QuadKey) {
 }
 
 /// A whole quad of outcomes.
-fn whole() -> Body {
+pub(crate) fn whole() -> Body {
     let field = engine::field::Field {
         size: [N, N],
         outcomes: vec![Default::default(); N * N],
@@ -959,7 +968,7 @@ negative_control!(
     })
 );
 
-fn gpu(adapter: &str, driver: &str, module: &str) -> Source {
+pub(crate) fn gpu(adapter: &str, driver: &str, module: &str) -> Source {
     let mut info = wgpu::AdapterInfo::new(wgpu::DeviceType::IntegratedGpu, wgpu::Backend::Vulkan);
     info.name = adapter.to_owned();
     Source::Real(Gpu::native(&info, driver, ModuleHash::of(module)).expect("a native adapter"))

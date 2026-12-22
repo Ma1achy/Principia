@@ -475,7 +475,7 @@ fn old_records_are_refused_by_name() {
     check_refused_by_name(
         restore_chart(&old_text).map(|_| ()),
         "principia-view-state-v1",
-        "principia-view-state-v6",
+        "principia-view-state-v7",
     );
     // A record as the build before the split threshold wrote it: format v2, its quality group empty.
     let mut v2: serde_json::Value = serde_json::from_str(&current).unwrap();
@@ -484,7 +484,7 @@ fn old_records_are_refused_by_name() {
     check_refused_by_name(
         restore_chart(&serde_json::to_string(&v2).unwrap()).map(|_| ()),
         "principia-view-state-v2",
-        "principia-view-state-v6",
+        "principia-view-state-v7",
     );
     let uniforms = SimUniforms::default();
     let payload = payload_for(
@@ -542,7 +542,7 @@ fn strip_held_k(chart: &mut serde_json::Value) {
 }
 
 // Pass criterion, written before the run: a Burrau θ × L_z ViewState record from before `held_k`
-// (`principia-view-state-v3`) is refused naming that format and `principia-view-state-v6`, and so is such an image
+// (`principia-view-state-v3`) is refused naming that format and `principia-view-state-v7`, and so is such an image
 // record (`principia-image-record-v2`, naming the current one), not with a missing field's message.
 #[test]
 fn pre_held_k_records_are_refused_by_name() {
@@ -550,7 +550,7 @@ fn pre_held_k_records_are_refused_by_name() {
     check_refused_by_name(
         restore_chart(&view.to_string()).map(|_| ()),
         "principia-view-state-v3",
-        "principia-view-state-v6",
+        "principia-view-state-v7",
     );
     check_refused_by_name(
         Payload::from_bytes(&serde_json::to_vec(&image).unwrap())
@@ -572,7 +572,7 @@ negative_control!(
                 .map(|_| ())
                 .map_err(|e| e.to_string()),
             "principia-view-state-v3",
-            "principia-view-state-v6",
+            "principia-view-state-v7",
         )
     }
 );
@@ -602,7 +602,7 @@ fn pre_addon_records() -> (serde_json::Value, serde_json::Value) {
 }
 
 // Pass criterion, written before the run: a ViewState record from before the add-ons (`principia-view-state-v4`, its
-// quality group `tau` alone) is refused naming that format and `principia-view-state-v6`, and so is such an image record
+// quality group `tau` alone) is refused naming that format and `principia-view-state-v7`, and so is such an image record
 // (`principia-image-record-v3`, naming the current one), not with a missing field's message.
 #[test]
 fn pre_addon_records_are_refused_by_name() {
@@ -610,7 +610,7 @@ fn pre_addon_records_are_refused_by_name() {
     check_refused_by_name(
         restore_chart(&view.to_string()).map(|_| ()),
         "principia-view-state-v4",
-        "principia-view-state-v6",
+        "principia-view-state-v7",
     );
     check_refused_by_name(
         Payload::from_bytes(&serde_json::to_vec(&image).unwrap())
@@ -632,7 +632,7 @@ negative_control!(
                 .map(|_| ())
                 .map_err(|e| e.to_string()),
             "principia-view-state-v4",
-            "principia-view-state-v6",
+            "principia-view-state-v7",
         )
     }
 );
@@ -650,13 +650,13 @@ fn pre_math_mode_record() -> serde_json::Value {
 }
 
 // Pass criterion, written before the run: a ViewState record from before the math mode (`principia-view-state-v5`) is
-// refused naming that format and `principia-view-state-v6`, not with a missing field's message.
+// refused naming that format and `principia-view-state-v7`, not with a missing field's message.
 #[test]
 fn pre_math_mode_records_are_refused_by_name() {
     check_refused_by_name(
         restore_chart(&pre_math_mode_record().to_string()).map(|_| ()),
         "principia-view-state-v5",
-        "principia-view-state-v6",
+        "principia-view-state-v7",
     );
 }
 
@@ -670,7 +670,50 @@ negative_control!(
                 .map(|_| ())
                 .map_err(|e| e.to_string()),
             "principia-view-state-v5",
+            "principia-view-state-v7",
+        )
+    }
+);
+
+/// A ViewState record written before the sim key held the collision radius: it names its old format, its collision group
+/// empty.
+fn pre_collision_record() -> serde_json::Value {
+    let mut view: serde_json::Value = serde_json::from_str(
+        &export_chart(&sim(plane()), &ChartRecord::default()).expect("a record"),
+    )
+    .unwrap();
+    view["schema"] = "principia-view-state-v6".into();
+    let removed = view["sim"]["collision"]
+        .as_object_mut()
+        .unwrap()
+        .remove("r_coll");
+    assert!(removed.is_some(), "no collision radius to strip");
+    view
+}
+
+// Pass criterion, written before the run: a ViewState record from before the collision radius
+// (`principia-view-state-v6`) is refused naming that format and `principia-view-state-v7`, not with a missing field's
+// message.
+#[test]
+fn pre_collision_records_are_refused_by_name() {
+    check_refused_by_name(
+        restore_chart(&pre_collision_record().to_string()).map(|_| ()),
+        "principia-view-state-v6",
+        "principia-view-state-v7",
+    );
+}
+
+negative_control!(
+    pre_collision_records_are_refused_by_name,
+    "a reader that checks no format reads the old sim key and fails on the missing field",
+    expected = "the older record is not refused by name",
+    {
+        check_refused_by_name(
+            serde_json::from_value::<SimConfig>(pre_collision_record()["sim"].clone())
+                .map(|_| ())
+                .map_err(|e| e.to_string()),
             "principia-view-state-v6",
+            "principia-view-state-v7",
         )
     }
 );
@@ -689,7 +732,7 @@ negative_control!(
                 .map(|_| ())
                 .map_err(|e| e.to_string()),
             "principia-view-state-v1",
-            "principia-view-state-v6",
+            "principia-view-state-v7",
         )
     }
 );

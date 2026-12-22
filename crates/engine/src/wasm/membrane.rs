@@ -132,6 +132,9 @@ impl<E: EngineInterface> Host<E> {
     /// the two parts sized by what is on screen, then without its oldest log entries, and logs what was left out. The
     /// state itself is never cut: one that alone is past the limit is refused,
     /// and its log waits for the next.
+    ///
+    /// The period runs from the post, so say when that was with [`Host::posted`]. Don't count from `now`: a text slow to
+    /// write is posted late, and the next would follow it by less than a period.
     pub fn post(&mut self, now: f64) -> Result<Option<String>, Refused> {
         if self
             .posted_at
@@ -188,6 +191,10 @@ impl<E: EngineInterface> Host<E> {
         update.snapshot.log = log.into_iter().skip(gone).collect();
         update.snapshot.log.push(left_out(gone));
         within_size(&update).map(Some)
+    }
+    /// The last text [`Host::post`] gave was posted at `now`, on the same clock.
+    pub fn posted(&mut self, now: f64) {
+        self.posted_at = Some(now);
     }
 }
 

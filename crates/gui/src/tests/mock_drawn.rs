@@ -54,6 +54,33 @@ fn segments(drawn: &[Shape]) -> Vec<([Pos2; 2], Color32)> {
         .collect()
 }
 
+/// The steps from point to point of the paths in `drawn`, with their colours.
+fn steps(drawn: &[Shape]) -> Vec<([Pos2; 2], Color32)> {
+    drawn
+        .iter()
+        .filter_map(|s| match s {
+            Shape::Path(p) => match p.stroke.color {
+                egui::epaint::ColorMode::Solid(c) => Some((&p.points, c)),
+                _ => None,
+            },
+            _ => None,
+        })
+        .flat_map(|(points, c)| points.windows(2).map(move |w| ([w[0], w[1]], c)))
+        .collect()
+}
+
+/// The colour of `app`'s traces, `scale` of the line style's opacity.
+fn trace_colour(app: &App<MockSide>, scale: f32) -> Color32 {
+    let style = app
+        .lines
+        .library
+        .resolve(&app.trace_style.trace.line)
+        .expect("the trace's style");
+    let [r, g, b] = style.stroke.colour;
+    let opacity = style.stroke.opacity * f64::from(scale);
+    Color32::from_rgba_unmultiplied(r, g, b, (opacity * 255.0).round() as u8)
+}
+
 /// The filled circles of `drawn`: centre, radius, fill.
 fn dots(drawn: &[Shape]) -> Vec<(Pos2, f32, Color32)> {
     drawn
@@ -90,9 +117,17 @@ fn sphere_point(rect: Rect, p: [f64; 2], angle: f64) -> (Pos2, f64) {
 }
 
 /// Asserts the sphere of `orbit` at `angle` in `rect` is drawn in `drawn`: its outline, its three axes and its path,
-/// near and far, and the playhead's dot at point `i`.
-fn check_sphere(drawn: &[Shape], rect: Rect, orbit: &Sample, angle: f64, i: usize, ink: Color32) {
+/// near and far in the colours `inks`, and the playhead's dot at point `i`.
+fn check_sphere(
+    drawn: &[Shape],
+    rect: Rect,
+    orbit: &Sample,
+    angle: f64,
+    i: usize,
+    inks: [Color32; 2],
+) {
     let lines = segments(drawn);
+    let path = steps(drawn);
     let circles = dots(drawn);
     let r = rect.width().min(rect.height()) / 2.0;
     assert!(
@@ -118,14 +153,9 @@ fn check_sphere(drawn: &[Shape], rect: Rect, orbit: &Sample, angle: f64, i: usiz
     let (mut n_near, mut n_far) = (0, 0);
     for w in points.windows(2) {
         let front = w[0].1 >= 0.0 && w[1].1 >= 0.0;
-        let colour = if front {
-            ink
-        } else {
-            ink.gamma_multiply(FAR_SIDE)
-        };
+        let colour = inks[usize::from(!front)];
         assert!(
-            lines
-                .iter()
+            path.iter()
                 .any(|(p, c)| near(p[0], w[0].0) && near(p[1], w[1].0) && *c == colour),
             "the path's segment from {:?}, {}",
             w[0].0,
@@ -161,13 +191,13 @@ fn mock_hover_drawn_sphere_and_real_space() {
     let a = areas(layout.trajectory);
     let i = index_at(app.trajectory.orbit_t, orbit.path_t, orbit.shape.len());
     assert!(i > 0 && i < orbit.shape.len() - 1);
-    let ink = h.ctx.global_style().visuals.text_color();
-    check_sphere(&drawn, a.sphere.shrink(8.0), &orbit, angle, i, ink);
+    let inks = [trace_colour(&app, 1.0), trace_colour(&app, FAR_SIDE)];
+    check_sphere(&drawn, a.sphere.shrink(8.0), &orbit, angle, i, inks);
     rejects("the sphere at another angle", || {
-        check_sphere(&drawn, a.sphere.shrink(8.0), &orbit, angle + 30.0, i, ink)
+        check_sphere(&drawn, a.sphere.shrink(8.0), &orbit, angle + 30.0, i, inks)
     });
     rejects("the playhead at the start", || {
-        check_sphere(&drawn, a.sphere.shrink(8.0), &orbit, angle, 0, ink)
+        check_sphere(&drawn, a.sphere.shrink(8.0), &orbit, angle, 0, inks)
     });
     // Real space: each body's path fitted to the square, with its dot at the playhead.
     let rect = a.real.shrink(8.0);
@@ -238,12 +268,13 @@ fn mock_hover_drawn_unwrapped() {
     app.trajectory.orbit_t = orbit.path_t * 0.7;
     let drawn = shapes(&mut h, &mut app);
     let rect = areas(layout.trajectory).sphere.shrink(8.0);
-    let ink = h.ctx.global_style().visuals.text_color();
+    let ink = trace_colour(&app, 1.0);
     let lines = segments(&drawn);
+    let path = steps(&drawn);
     let mut skipped = 0;
     for w in orbit.shape.windows(2) {
         let (a, b) = (unwrapped_point(rect, w[0]), unwrapped_point(rect, w[1]));
-        let found = lines
+        let found = path
             .iter()
             .any(|(p, c)| near(p[0], a) && near(p[1], b) && *c == ink);
         assert_eq!(found, !wraps(w[0], w[1]), "the step from {:?}", w[0]);

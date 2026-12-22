@@ -5,12 +5,12 @@
 //! an input it must reject.
 
 use engine::contract::set_field::{Edit, SetField, SimField};
-use engine::contract::sim_config::Horizon;
+use engine::contract::sim_config::{Collision, Horizon};
 use engine::contract::sim_uniforms::SimUniforms;
 use engine::contract::view_ui::Window;
 use engine::field::ensemble::{copies, Tier};
 
-use super::support::{click_scope, frame_texts, headless, mock_app, rejects};
+use super::support::{click_scope, frame_texts, headless, mock_app, rejects, rejects_with};
 use crate::app::App;
 use crate::headless::Headless;
 use crate::keyboard::keymap::Direction;
@@ -850,4 +850,135 @@ fn run_fields_occupant_is_the_sim_configs() {
     rejects("a draft that is not refreshed from the snapshot", || {
         check_occupant_one_source(true)
     });
+}
+
+/// `r_coll` is the snapshot's `SimConfig::collision` and nothing else: a typed radius the march takes is one undoable
+/// `SimField::Collision`, one it would refuse is none, with its reason and the typed text kept, and the draft shows the
+/// snapshot's radius after an undo. `own_state` is the control's bug: a draft never refreshed from the snapshot.
+fn check_r_coll_one_source(own_state: bool) {
+    let mut d = Draft::default();
+    let edit = d.type_r_coll("0.002").expect("a new radius is sent");
+    assert!(!edit.no_history, "undoable");
+    let Edit::Sim(SimField::Collision(sent)) = edit.edit else {
+        panic!("r_coll sent {:?}", edit.edit);
+    };
+    assert_eq!(sent, Collision { r_coll: 0.002 });
+    assert!(d.type_r_coll("0.002").is_none(), "the same radius sent");
+    // 1e20's square is past f32's largest number.
+    for typed in ["-1", "1e20", "inf", "x"] {
+        assert!(d.type_r_coll(typed).is_none(), "{typed} sent");
+        assert!(d.refused.is_some(), "{typed}: no reason");
+        d.mirror_collision(&sent);
+        let shown = &d.text[run::FIELDS
+            .iter()
+            .position(|f| f.id == run::R_COLL)
+            .unwrap()];
+        assert_eq!(shown, typed, "the typed text is not kept");
+    }
+    // An undo puts the snapshot back; the window shows it.
+    if !own_state {
+        d.mirror_collision(&Collision::default());
+    }
+    let shown = d.text[run::FIELDS
+        .iter()
+        .position(|f| f.id == run::R_COLL)
+        .unwrap()]
+    .clone();
+    assert_eq!(
+        (d.sim.r_coll, shown.as_str(), d.refused),
+        (0.001, "0.001", None),
+        "the Run window keeps an r_coll of its own, not the snapshot's"
+    );
+}
+
+#[test]
+fn run_fields_r_coll_is_the_sim_configs() {
+    check_r_coll_one_source(false);
+    rejects_with(
+        "a draft that is not refreshed from the snapshot",
+        "keeps an r_coll of its own",
+        || check_r_coll_one_source(true),
+    );
+}
+
+/// `r_coll` typed by the keys: 2 after `0.001` is not sent while the box is being typed in, and Tab sends 0.0012.
+#[test]
+fn run_fields_r_coll_is_sent_on_leaving_the_box() {
+    let (mut app, mut h) = run_open(run::INTEGRATION, run::R_COLL);
+    click_field(&mut h, &mut app, run::INTEGRATION, run::R_COLL);
+    type_char(&mut h, &mut app, '2');
+    let holds = |app: &App<MockSide>, want: f64| {
+        assert_eq!(app.snapshot().sim.collision.r_coll, want, "the radius held")
+    };
+    holds(&app, 0.001);
+    super::support::press(
+        &mut h,
+        &mut app,
+        eframe::egui::Key::Tab,
+        eframe::egui::Modifiers::NONE,
+    );
+    settle(&mut h, &mut app);
+    holds(&app, 0.0012);
+    rejects_with("the radius before", "the radius held", || {
+        holds(&app, 0.001)
+    });
+}
+
+/// A loaded view brings its collision radius. Control: the view loaded without it.
+#[test]
+fn run_fields_a_loaded_view_brings_its_r_coll() {
+    let loaded = |saved: f64| {
+        let (mut app, mut h) = (mock_app(), headless());
+        settle(&mut h, &mut app);
+        let mut sim = app.snapshot().sim.clone();
+        sim.collision.r_coll = saved;
+        let link = crate::share::Sidecar::of(&sim, &app.snapshot().render, app.view.f3_fill)
+            .link()
+            .expect("a link");
+        app.load(&link).expect("loaded");
+        settle(&mut h, &mut app);
+        app.snapshot().sim.collision.r_coll
+    };
+    let brings = |r: f64| assert_eq!(r, 0.0125, "the loaded radius");
+    brings(loaded(0.0125));
+    rejects_with("the default radius saved", "the loaded radius", || {
+        brings(loaded(0.001))
+    });
+}
+
+/// The note beside `r_coll` is shown exactly where the substeps reach `N_max` above it, checked against the kernel's own
+/// table: `N_sub` is `N_max` just inside [`run::saturation_radius`] and less just outside. Control: the radius doubled.
+#[test]
+fn run_fields_r_coll_says_where_the_substeps_cap_first() {
+    let sim = SimUniforms::default();
+    let none = Integrator {
+        regularisation: Regularisation::None,
+        stepper: Stepper::Kdk,
+    };
+    let at = |r: f64| sim.thresholds.bucket((r * r) as f32).min(sim.n_max);
+    let caps_at = |r: f64| {
+        assert_eq!(at(r * 0.99), sim.n_max, "capped just inside {r}");
+        assert!(at(r * 1.01) < sim.n_max, "not capped just outside {r}");
+    };
+    let r = run::saturation_radius(&sim);
+    caps_at(r);
+    rejects_with("twice the radius", "capped just inside", || {
+        caps_at(2.0 * r)
+    });
+    let shown = |o, r_coll| run::caps_first(o, &SimUniforms { r_coll, ..sim });
+    assert!(shown(none, r * 0.99) && !shown(none, r * 1.01));
+    assert!(!shown(Integrator::default(), 0.0), "no N_max under Heggie");
+    // In the window, beside the field, under `none` and not under the default occupant.
+    let drawn = |to: Option<&str>| {
+        let (mut app, mut h) = run_open(run::INTEGRATION, run::R_COLL);
+        if let Some(id) = to {
+            click_field(&mut h, &mut app, run::INTEGRATION, id);
+            settle(&mut h, &mut app);
+        }
+        frame_texts(&mut h, &mut app)
+            .iter()
+            .any(|t| t == "substeps cap first")
+    };
+    assert!(drawn(Some("run_reg_none")), "no note under none");
+    assert!(!drawn(None), "the note under Heggie");
 }

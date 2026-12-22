@@ -17,3 +17,4 @@ pub mod label;
 pub mod model;
 pub mod pass;
 pub mod polyline;
+pub mod trace;

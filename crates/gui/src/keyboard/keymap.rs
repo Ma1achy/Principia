@@ -61,7 +61,7 @@ pub enum ScrollKey {
 }
 
 /// Whether `m` holds Ctrl or Cmd, which the table leaves to the system and to Ctrl+Z.
-fn command_held(m: Modifiers) -> bool {
+pub fn command_held(m: Modifiers) -> bool {
     m.ctrl || m.command || m.mac_cmd
 }
 
@@ -124,6 +124,12 @@ pub fn repeats(command: Command) -> bool {
             | Command::Arrow(_)
             | Command::Scroll(ScrollKey::PageUp | ScrollKey::PageDown)
     )
+}
+
+/// Whether `key` is a zoom key, which the figure and the Trajectory panel's views read: it repeats while held, as the
+/// arrows do, and no other key passed on to the app does.
+pub fn zooms(key: Key) -> bool {
+    matches!(key, Key::Plus | Key::Equals | Key::Minus)
 }
 
 /// The `?` overlay's global rows: render_gui_spec §G3's table, key and action, then F3, which hides the layer

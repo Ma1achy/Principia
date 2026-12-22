@@ -10,6 +10,7 @@
 pub mod held;
 pub mod hover;
 pub mod legend;
+pub mod orbits;
 pub mod paced;
 pub mod quadtree;
 pub mod stain;

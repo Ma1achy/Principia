@@ -242,7 +242,8 @@ pub fn figure_coords(figure: Rect, pos: egui::Pos2) -> (f64, f64) {
 }
 
 /// The figure's gestures on its canvas `figure`: drag to pan, the wheel to zoom, K over a point or right-click › lock
-/// here to lock there, and, with the Figure scope focused, + / − to zoom. Each point is read in `field`, where the
+/// here to lock there, and, with the Figure scope focused, + / − to zoom and K to lock at the view's centre while the
+/// pointer is off the figure. Each point is read in `field`, where the
 /// field's `[0, 1]²` is (`crate::layout::Layout::field`), so a pan follows the pointer at the field's scale whatever
 /// the canvas's size (R-462 J4). Takes no key while a text field holds the keyboard.
 /// Returns the figure point `(s, t)` to pin in the Trajectory panel, if any: a primary click's with no drag past egui's
@@ -288,14 +289,17 @@ pub fn figure(
                 None => out.edit(zoom_by(&now.plane, octaves), None, scratch),
             }
         }
-        if !typing && ui.input(|i| i.key_pressed(Key::K)) {
-            if let Some(pos) = response.hover_pos() {
-                let plane = out.now(sim).plane;
-                super::lock::lock_at(&plane, figure_coords(field, pos), scratch, out);
-            }
-        }
         if !typing && ui.input(|i| i.key_pressed(Key::P)) {
             pin = response.hover_pos().or(pin);
+        }
+    }
+    if !typing && ui.input(|i| i.key_pressed(Key::K)) {
+        // The plan is unclear here; chose the view's centre for K with the pointer off the focused figure, because it is
+        // the point the zoom keys zoom about.
+        let centre = focused.then(|| field.center());
+        if let Some(pos) = response.hover_pos().or(centre) {
+            let plane = out.now(sim).plane;
+            super::lock::lock_at(&plane, figure_coords(field, pos), scratch, out);
         }
     }
     if response.secondary_clicked() {

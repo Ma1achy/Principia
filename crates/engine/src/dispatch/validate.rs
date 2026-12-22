@@ -426,12 +426,7 @@ fn finite_positive(x: f64) -> bool {
 
 /// The carried lengths and thresholds, the softening length, the units and the landing grid (the module's note).
 fn check_carried(u: &SimUniforms) -> Result<(), DispatchError> {
-    if !finite_not_negative(u.r_coll) {
-        return Err(DispatchError::CollisionRadius { r_coll: u.r_coll });
-    }
-    if !((u.r_coll * u.r_coll) as f32).is_finite() {
-        return Err(DispatchError::CollisionThreshold { r_coll: u.r_coll });
-    }
+    check_r_coll(u.r_coll)?;
     if !finite_positive(u.tau) {
         return Err(DispatchError::EscapeThreshold { tau: u.tau });
     }
@@ -469,6 +464,18 @@ pub fn check_delta_sync(delta_sync: f64) -> Result<(), DispatchError> {
     // NaN is in no range, so it is refused here too.
     if !(DELTA_SYNC_FLOOR..=DELTA_SYNC_CEILING).contains(&delta_sync) {
         return Err(DispatchError::SyncQuantum { delta_sync });
+    }
+    Ok(())
+}
+
+/// Whether the march can run on the collision radius `r_coll` (the module's note): finite, not negative, its square
+/// finite once rounded to f32.
+pub fn check_r_coll(r_coll: f64) -> Result<(), DispatchError> {
+    if !finite_not_negative(r_coll) {
+        return Err(DispatchError::CollisionRadius { r_coll });
+    }
+    if !((r_coll * r_coll) as f32).is_finite() {
+        return Err(DispatchError::CollisionThreshold { r_coll });
     }
     Ok(())
 }

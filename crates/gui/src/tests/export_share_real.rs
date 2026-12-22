@@ -54,6 +54,9 @@
 //!   writer says, short of the custom source at each and of the view at 48²; the file reads whole from its chunk; the
 //!   pixels alone read the same `SimConfig` and say what is missing, the playhead at the picture's horizon where the
 //!   view is; a chunk of another `SimConfig` is not read for them. Control: the pixels alone checked as whole.
+//! - `load_refuses_an_older_view_by_name`: a view as the format before the collision radius held it, its collision group
+//!   empty, is refused naming that format and this one, as a snapshot, in a PNG's pixels and in its chunk alone. Control:
+//!   the same view under this format's name is refused for the missing field instead.
 //! - `load_says_other_march_constants`: a record written under other march constants loads and says so; this build's says
 //!   nothing. Control: the changed record checked as saying nothing.
 //! - `png_other_march`: a PNG whose pixels and chunk hold one `SimConfig` under different march constants reads from its
@@ -1254,6 +1257,75 @@ fn load_refuses_a_bad_record() {
                 "tilt_x 8",
             )
         },
+    );
+}
+
+/// `json`, a view's record, as the format before the collision radius held it, under the name `format`.
+fn before_r_coll(json: &str, format: &str) -> String {
+    let old = json
+        .replace(share::FORMAT, format)
+        .replace("\"collision\":{\"r_coll\":0.001}", "\"collision\":{}");
+    assert!(old.contains("\"collision\":{}"), "no radius to strip");
+    old
+}
+
+/// `view` in a grey 128² PNG as [`before_r_coll`] writes it, in the pixels where `in_pixels`, else in the chunk alone.
+fn png_before_r_coll(view: &Sidecar, in_pixels: bool, format: &str) -> Vec<u8> {
+    use engine::render::embed::png::{export_png_json, ExportOptions, PixelEmbed};
+    let image = engine::render::headless::Image {
+        width: 128,
+        height: 128,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        bytes: vec![128; 128 * 128 * 4],
+    };
+    let old =
+        |tier: Vec<u8>| before_r_coll(std::str::from_utf8(&tier).unwrap(), format).into_bytes();
+    let mut tiers = view.tiered().unwrap();
+    tiers.physics = old(tiers.physics);
+    tiers.colour = old(tiers.colour);
+    tiers.view = old(tiers.view);
+    tiers.source = tiers.source.map(old);
+    let json = before_r_coll(&view.to_json().unwrap(), format);
+    let options = ExportOptions {
+        pixels: in_pixels,
+        text: true,
+    };
+    let mut png = Vec::new();
+    let wrote = export_png_json(&image, json.as_bytes(), &tiers, options, &[], &mut png)
+        .expect("written")
+        .pixels;
+    assert_eq!(
+        matches!(wrote, PixelEmbed::Embedded(_)),
+        in_pixels,
+        "what the pixels hold"
+    );
+    png
+}
+
+#[test]
+fn load_refuses_an_older_view_by_name() {
+    let r = rig();
+    let s = r.app.snapshot();
+    let view = Sidecar::of(&s.sim, &s.render, r.app.view.f3_fill);
+    let check = |format: &str| {
+        let refusals = [
+            Sidecar::from_json(&before_r_coll(&view.to_json().unwrap(), format)).err(),
+            share::read_png(&png_before_r_coll(&view, true, format)).err(),
+            share::read_png(&png_before_r_coll(&view, false, format)).err(),
+        ];
+        for why in refusals {
+            let why = why.expect("the older view read, not refused");
+            assert!(
+                why.contains("principia-view-v2") && why.contains(share::FORMAT),
+                "the older view is not refused by name: {why}"
+            );
+        }
+    };
+    check("principia-view-v2");
+    rejects_with(
+        "a format that did not move with the field",
+        "not refused by name: sim: missing field `r_coll`",
+        || check(share::FORMAT),
     );
 }
 

@@ -944,7 +944,21 @@ impl<S: EngineSide> App<S> {
         if held {
             self.view.transport.playing = false;
         }
-        if !self.present && ctx.input(|i| i.key_pressed(Key::F3)) {
+        // Held, F3 toggles once: the system's repeats are not presses.
+        let f3 = ctx.input(|i| {
+            i.events.iter().any(|e| {
+                matches!(
+                    e,
+                    egui::Event::Key {
+                        key: Key::F3,
+                        pressed: true,
+                        repeat: false,
+                        ..
+                    }
+                )
+            })
+        });
+        if !self.present && f3 {
             self.shown = !self.shown;
         }
         // A request of the GUI's own moved the state: read it before the clock advances from it.
@@ -1431,6 +1445,8 @@ impl<S: EngineSide> App<S> {
                 kept: &mut self.view.kept_orbits,
                 scratch: &mut self.trajectory,
                 keyboard: &mut self.keyboard,
+                trace: &self.trace_style,
+                library: &self.lines.library,
             },
         );
         explore::time::show(
@@ -1689,15 +1705,48 @@ impl<S: EngineSide> App<S> {
         if self.listen.busy() {
             ctx.request_repaint();
         }
+        self.draw_orbits(&ctx, uncovered, field);
         // The real engine's hover: the trajectory under the cursor traced on the figure, the pixel's outcome beside it.
         if let (Some(path), Some(cursor), Some(_)) =
             (self.side.hover_path(), pointer, self.hover_sent)
         {
             let head = self.trajectory_playhead();
-            explore::trace_draw::draw(&ctx, uncovered, field, &path, &self.trace_style, head);
+            explore::trace_draw::draw(
+                &ctx,
+                (uncovered, field),
+                &path,
+                &self.trace_style,
+                &self.lines.library,
+                head,
+            );
             if let Some(label) = path.label {
                 explore::hover_label::show(&ctx, uncovered, cursor, label);
             }
+        }
+    }
+
+    /// Draws the kept orbits' traces on the figure, the pinned one's over them.
+    fn draw_orbits(&mut self, ctx: &egui::Context, figure: egui::Rect, field: egui::Rect) {
+        let kept = &self.view.kept_orbits.orbits;
+        let pin = self.trajectory.pin.as_ref().map(|p| p.sample.start);
+        let orbits: Vec<_> = kept.iter().map(|s| s.start).chain(pin).collect();
+        let (style, library) = (&self.trace_style, &self.lines.library);
+        let count = kept.len();
+        // The Trajectory panel plays the orbit of the tab it shows.
+        let shown = match self.trajectory.tab {
+            explore::trajectory::Tab::UnderCursor => count,
+            explore::trajectory::Tab::Kept(i) => i,
+        };
+        let head = self.trajectory_playhead();
+        for (i, path) in self.side.orbit_paths(&orbits).iter().enumerate() {
+            let Some(path) = path else { continue };
+            let style = if i < count {
+                style.kept(i, library)
+            } else {
+                style.pinned()
+            };
+            let head = head.filter(|_| i == shown);
+            explore::trace_draw::draw(ctx, (figure, field), path, &style, library, head);
         }
     }
 
@@ -2194,7 +2243,7 @@ impl<S: EngineSide> App<S> {
         let inputs = explore::trajectory::Inputs::of(&self.snapshot);
         let side = &mut self.side;
         self.trajectory
-            .repin(inputs, |ic, at| side.compute_ic(ic, at));
+            .repin(inputs, |sample| side.reintegrate(sample));
     }
 
     /// Pins the sample at the figure point `at`, `(s, t)`, in the Trajectory panel: its IC on the chart as it stands,
@@ -2326,6 +2375,7 @@ impl<S: EngineSide> App<S> {
         w.run.mirror(&self.snapshot.sim.escape);
         w.run.mirror_occupant(&self.snapshot.sim.integrator);
         w.run.mirror_quality(&self.snapshot.sim.quality);
+        w.run.mirror_collision(&self.snapshot.sim.collision);
         windows::run::activate(id, &mut w.run, &self.snapshot.sim.horizon, edits);
         windows::profiler::activate(id, &mut w.profiler);
         windows::display::activate(id, &mut w.display);
@@ -2410,6 +2460,7 @@ impl<S: EngineSide> App<S> {
                         w.run.mirror(&snapshot.sim.escape);
                         w.run.mirror_occupant(&snapshot.sim.integrator);
                         w.run.mirror_quality(&snapshot.sim.quality);
+                        w.run.mirror_collision(&snapshot.sim.collision);
                         windows::run::show(
                             ui,
                             keys,
@@ -2457,6 +2508,10 @@ impl<S: EngineSide> App<S> {
                         &mut w.inspector,
                         &mut self.view.inspector.t_cursor,
                         (&mut self.view.kept_orbits, edits, &snapshot.sim.plane),
+                        explore::trace_draw::Look {
+                            trace: &self.trace_style.trace,
+                            library: &self.lines.library,
+                        },
                     ),
                     Window::Console => {
                         let view = windows::console::View {
@@ -2588,6 +2643,7 @@ impl<S: EngineSide> App<S> {
             SimField::Links(sim.links),
             SimField::Integrator(sim.integrator),
             SimField::Horizon(sim.horizon),
+            SimField::Collision(sim.collision),
             SimField::Escape(sim.escape),
             SimField::Quality(sim.quality),
         ]

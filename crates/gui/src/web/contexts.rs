@@ -85,6 +85,15 @@ pub fn engine_frame(now: f64) -> Result<Option<String>, JsValue> {
     })
 }
 
+/// The snapshot [`engine_frame`] gave was posted at `now` milliseconds: the next is due a period after.
+#[wasm_bindgen]
+pub fn engine_posted(now: f64) -> Result<(), JsValue> {
+    with(|e| {
+        e.host.posted(now);
+        Ok(())
+    })
+}
+
 /// The answer to the inspector's request `request`, marched while word 0 of `wanted` is its number, or to the end
 /// without `wanted`.
 #[wasm_bindgen]

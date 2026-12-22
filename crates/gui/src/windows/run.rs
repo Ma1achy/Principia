@@ -12,7 +12,8 @@
 //! snapshot when the window opens and sent as one undoable `SetField`, `SimField::Horizon`, on Recompute, on a typed
 //! value, and every frame a drag moves it; `Δ_sync` shown as the snapshot holds it and sent the same way on a typed
 //! value the engine would march. The split threshold is `SimConfig`'s `quality.tau`, mirrored from the snapshot and sent
-//! as one undoable `SimField::Quality` on a typed value. The other fields are a GUI-local `SimUniforms` draft until the
+//! as one undoable `SimField::Quality` on a typed value; `r_coll` is `SimConfig`'s `collision.r_coll`, the same way as a
+//! `SimField::Collision`. The other fields are a GUI-local `SimUniforms` draft until the
 //! real engine reads them.
 //!
 //! This module builds the quality selector, its named tiers and the Custom fields on the mock; the real engine's
@@ -21,10 +22,11 @@
 use eframe::egui::{Button, Checkbox, ProgressBar, RichText, Slider, SliderClamping, TextEdit, Ui};
 
 use engine::contract::set_field::{Edit, SetField, SimField};
-use engine::contract::sim_config::{Checkerboard, Escape, Horizon};
+use engine::contract::sim_config::{Checkerboard, Collision, Escape, Horizon};
 use engine::contract::sim_uniforms::SimUniforms;
 use engine::dispatch::validate::{
-    check_delta_sync, check_none_grid, DispatchError, DELTA_SYNC_CEILING, DELTA_SYNC_FLOOR,
+    check_delta_sync, check_none_grid, check_r_coll, DispatchError, DELTA_SYNC_CEILING,
+    DELTA_SYNC_FLOOR,
 };
 use engine::field::ensemble::Tier;
 
@@ -212,12 +214,21 @@ const fn field(id: ScopeId, name: &'static str, section: ScopeId) -> Field {
     Field { id, name, section }
 }
 
+/// `r_coll`, typed.
+pub const R_COLL: ScopeId = "run_r_coll";
+
+/// `r_coll`'s place in [`FIELDS`].
+fn r_coll_index() -> usize {
+    let at = FIELDS.iter().position(|f| f.id == R_COLL);
+    at.expect("r_coll is a field")
+}
+
 /// The `SimUniforms` fields, in the order drawn, each under Part 3's name.
 pub const FIELDS: [Field; 9] = [
     field("run_n_max", "N_max", INTEGRATION),
     field("run_r_sub", "r_sub", INTEGRATION),
     field("run_gamma_sub", "gamma_sub", INTEGRATION),
-    field("run_r_coll", "r_coll", INTEGRATION),
+    field(R_COLL, "r_coll", INTEGRATION),
     field("run_r_close", "r_close", INTEGRATION),
     field("run_eps_e", "eps_E", INTEGRATION),
     field("run_eps_l", "eps_L", INTEGRATION),
@@ -267,7 +278,7 @@ pub fn value(id: &str, s: &SimUniforms) -> String {
         "run_n_max" => s.n_max.to_string(),
         "run_r_sub" => number(s.r_sub),
         "run_gamma_sub" => number(s.gamma_sub),
-        "run_r_coll" => number(s.r_coll),
+        R_COLL => number(s.r_coll),
         "run_r_close" => number(s.r_close),
         "run_eps_e" => number(s.eps_e),
         "run_eps_l" => number(s.eps_l),
@@ -315,11 +326,12 @@ pub fn set(id: &str, s: &SimUniforms, text: &str) -> Result<SimUniforms, String>
         }
         "run_r_sub" => out = law(parsed()?, s.gamma_sub, s.n_max)?,
         "run_gamma_sub" => out = law(s.r_sub, parsed()?, s.n_max)?,
-        "run_r_coll" => {
+        R_COLL => {
             let v = parsed()?;
             if v < 0.0 {
                 return Err("min 0".to_owned());
             }
+            check_r_coll(v).map_err(|_| "too large".to_owned())?;
             out.r_coll = v;
         }
         "run_r_close" => out.r_close = positive("r_close")?,
@@ -347,7 +359,8 @@ pub struct Draft {
     pub t_text: String,
     /// The last typed `T` refused, with its reason.
     pub t_refused: Option<String>,
-    /// The other `SimUniforms` values.
+    /// The other `SimUniforms` values; `r_coll` a mirror of the snapshot's `SimConfig::collision` that the app refreshes
+    /// each frame ([`Draft::mirror_collision`]).
     pub sim: SimUniforms,
     /// The text fields' text, in [`FIELDS`]' order, then the ceiling's.
     pub text: Vec<String>,
@@ -666,6 +679,31 @@ impl Draft {
         }
     }
 
+    /// Refreshes the draft's `r_coll` from the snapshot's, so an undo, a redo or a loaded record shows; the typed text
+    /// follows only a change, so a refused value, or one still being typed, stays.
+    pub fn mirror_collision(&mut self, collision: &Collision) {
+        if self.sim.r_coll != collision.r_coll {
+            self.sim.r_coll = collision.r_coll;
+            let i = r_coll_index();
+            self.text[i] = number(collision.r_coll);
+            if matches!(self.refused, Some((at, _)) if at == i) {
+                self.refused = None;
+            }
+        }
+    }
+
+    /// A typed `r_coll`: taken as [`Draft::type_field`] takes it, and then the undoable edit that sends it; `None` where
+    /// it is refused or unchanged.
+    pub fn type_r_coll(&mut self, text: &str) -> Option<SetField> {
+        let before = self.sim.r_coll;
+        self.type_field(R_COLL, text);
+        let r_coll = self.sim.r_coll;
+        (r_coll != before).then_some(SetField {
+            edit: Edit::Sim(SimField::Collision(Collision { r_coll })),
+            no_history: false,
+        })
+    }
+
     /// A typed split threshold: taken where it is above 0 and at most 1, and then the undoable edit that sends it,
     /// `None` where it is refused or unchanged.
     pub fn type_tau(&mut self, text: &str) -> Option<SetField> {
@@ -884,20 +922,54 @@ fn refused(ui: &mut Ui, note: &str) {
 }
 
 /// One `SimUniforms` field's row.
-fn field_row(ui: &mut Ui, keys: &mut Keys<'_>, draft: &mut Draft, i: usize) {
+fn field_row(
+    ui: &mut Ui,
+    keys: &mut Keys<'_>,
+    draft: &mut Draft,
+    i: usize,
+    edits: &mut Vec<SetField>,
+) {
     let field = &FIELDS[i];
     ui.horizontal(|ui| {
         label(ui, field.name);
         let mut text = draft.text[i].clone();
         let edit = ui.add(TextEdit::singleline(&mut text).desired_width(80.0));
-        if edit.changed() {
+        if field.id == R_COLL {
+            // Taken on leaving the box: each value sent is a recompute, and `0.` on the way to `0.002` is none asked for.
+            draft.text[i] = text;
+            if edit.lost_focus() {
+                let t = draft.text[i].clone();
+                edits.extend(draft.type_r_coll(&t));
+            }
+        } else if edit.changed() {
             draft.type_field(field.id, &text);
         }
         keys.place(field.id, &edit);
         if let Some((_, note)) = draft.refused.as_ref().filter(|(at, _)| *at == i) {
             refused(ui, note);
         }
+        if field.id == R_COLL && caps_first(draft.occupant, &draft.sim) {
+            let note = RichText::new("substeps cap first")
+                .color(ui.visuals().warn_fg_color)
+                .small();
+            ui.label(note).on_hover_text(CAPS_FIRST);
+        }
     });
+}
+
+/// The tip of the note beside `r_coll` ([`caps_first`]).
+pub const CAPS_FIRST: &str =
+    "below the separation where the substeps reach N_max: closer passes are marched under-resolved and flagged saturated";
+
+/// Whether the substeps reach `N_max` at a separation above `r_coll`, so a pass between the two is under-resolved, not
+/// a collision: under `none` alone, since no regularised march has an `N_max`.
+pub fn caps_first(occupant: Integrator, sim: &SimUniforms) -> bool {
+    occupant.regularisation == Regularisation::None && sim.r_coll < saturation_radius(sim)
+}
+
+/// The separation below which `N_sub = ⌈(r_sub/r)^γ_sub⌉` is `N_max`: `r_sub·(N_max − 1)^(−1/γ_sub)`.
+pub fn saturation_radius(sim: &SimUniforms) -> f64 {
+    sim.r_sub * libm::pow(f64::from(sim.n_max) - 1.0, -1.0 / sim.gamma_sub)
 }
 
 /// A selector row of selectable buttons; the clicked one is returned.
@@ -991,7 +1063,7 @@ pub fn show(
         }
         keys.place(STOP_ON_ESCAPE, &stop);
         for i in (0..FIELDS.len()).filter(|&i| FIELDS[i].section == ESCAPE) {
-            field_row(ui, keys, draft, i);
+            field_row(ui, keys, draft, i, edits);
         }
     });
     section(ui, keys, REFINEMENT, "Refinement", |ui, keys| {
@@ -1121,7 +1193,7 @@ fn integration(
         }
     });
     for i in (0..FIELDS.len()).filter(|&i| FIELDS[i].section == INTEGRATION) {
-        field_row(ui, keys, draft, i);
+        field_row(ui, keys, draft, i, edits);
     }
     let o = draft.occupant;
     if let Some(r) = selector(

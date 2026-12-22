@@ -117,10 +117,11 @@ pub fn march_fingerprint(
     at_f64: &HgParams<f64>,
     at_f32: &HgParams<f32>,
 ) -> String {
-    // Don't hash the horizon, `Δ_sync` or the stop option: the sim key holds them, so a new default for one would mark
-    // every older picture as integrated otherwise. At horizon 0 `dt_macro` is its floor, which the key does not hold.
+    // Don't hash the horizon, `Δ_sync`, `r_coll` or the stop option: the sim key holds them, so a new default for one
+    // would mark every older picture as integrated otherwise. At horizon 0 `dt_macro` is its floor, which the key does not hold.
     let mut bytes = SimUniforms {
         delta_sync: 0.0,
+        r_coll: 0.0,
         stop_on_escape: false,
         ..uniforms.with_horizon(0.0)
     }
@@ -269,7 +270,7 @@ pub fn payload_for(
             n_max: u.n_max,
             r_sub: u.r_sub,
             gamma_sub: u.gamma_sub,
-            r_coll: u.r_coll,
+            r_coll: sim.collision.r_coll,
             r_close: u.r_close,
             eps_e: u.eps_e,
             eps_l: u.eps_l,

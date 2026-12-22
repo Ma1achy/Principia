@@ -36,7 +36,7 @@ Divergence is the observable. Click a pixel → its trajectories in shape and re
 - `xtask` gate `f32-horizon`: GPU-kernel runs measuring the f32 predictability horizon; the value recorded in `fixtures/gates/`.
 
 ## Acceptance tests
-- `cargo test -p engine inspector_traces` — on a Burrau IC the inspector returns both traces and a divergence time; no path nudges one trace toward the other.
+- `cargo test -p engine inspector_traces` — on a Burrau IC the inspector returns both traces, which collide before they part and so have no divergence time, and on another start of its chart that parts, a divergence time; no path nudges one trace toward the other.
 - `cargo test -p engine inspector_match_integrator` — match-integrator mode binds the active GPU occupant/params on the f64 CPU build; RK45 is not a wrapper occupant.
 - Code reviewer — debug views are fragment occupants; the diff calls the shared kernel twice, at two precisions.
 - `cargo test -p validation crosscheck_horizon_gate` — the gate reads the recorded GPU measurement of t_max(f32); the inspector/cross-check past it reports "not applicable" rather than a divergence.

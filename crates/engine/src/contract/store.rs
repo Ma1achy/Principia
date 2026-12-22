@@ -108,6 +108,9 @@ pub fn write_sim(sim: &mut SimConfig, field: SimField) -> SimField {
         SimField::Chart(chart) => SimField::Chart(replace(&mut sim.chart, chart)),
         SimField::Window(window) => SimField::Window(replace(&mut sim.chart.window, window)),
         SimField::Horizon(horizon) => SimField::Horizon(replace(&mut sim.horizon, horizon)),
+        SimField::Collision(collision) => {
+            SimField::Collision(replace(&mut sim.collision, collision))
+        }
         SimField::Escape(escape) => SimField::Escape(replace(&mut sim.escape, escape)),
         SimField::Quality(quality) => SimField::Quality(replace(&mut sim.quality, quality)),
         SimField::Integrator(integrator) => {
@@ -307,6 +310,7 @@ pub fn edit_value(edit: &Edit) -> String {
             w.centre[0], w.centre[1], w.half[0], w.half[1]
         ),
         Edit::Sim(SimField::Horizon(h)) => h.t.to_string(),
+        Edit::Sim(SimField::Collision(c)) => c.r_coll.to_string(),
         Edit::Sim(SimField::Escape(e)) => format!(
             "{}{}",
             e.rule.id(),
@@ -363,6 +367,7 @@ pub fn edit_path(edit: &Edit) -> &'static str {
         Edit::Sim(SimField::Chart(_)) => "Chart",
         Edit::Sim(SimField::Window(_)) => "Chart.window",
         Edit::Sim(SimField::Horizon(_)) => "Horizon.t",
+        Edit::Sim(SimField::Collision(_)) => "Collision.r_coll",
         Edit::Sim(SimField::Escape(_)) => "Escape",
         Edit::Sim(SimField::Integrator(_)) => "Integrator",
         Edit::Sim(SimField::Quality(_)) => "Quality",

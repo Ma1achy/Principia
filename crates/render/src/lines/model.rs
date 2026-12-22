@@ -359,21 +359,271 @@ pub enum TraceKind {
     Marked(u64),
 }
 
-/// How much of a trajectory a trace shows.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+/// How much of a trajectory a trace shows. The head is the playhead while the trace plays and the run's end otherwise.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Length {
+    /// Everything from `t = 0` to the head.
     ToPlayhead,
+    /// The times `[from, to]`, wherever the head is.
     Window(f64, f64),
+    /// The last `Δt` before the head.
     LastDt(f64),
 }
 
-/// A trajectory drawn as a line.
+/// The shape of a direction arrow.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ArrowShape {
+    /// No arrows.
+    Off,
+    /// A filled triangle.
+    Filled,
+    /// An open chevron.
+    Chevron,
+    /// A half barb.
+    Barb,
+    /// A triangle with a notch in its tail.
+    Notched,
+    /// A dot.
+    Dot,
+}
+
+/// How the direction arrows are spaced.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub enum ArrowSpacing {
+    /// Every this many base px of line.
+    Path(f64),
+    /// Every this many time units.
+    Time(f64),
+    /// This many along the trace.
+    Count(usize),
+}
+
+/// The direction arrows along a trace.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Arrows {
+    pub shape: ArrowShape,
+    /// Base px.
+    pub size: f64,
+    pub spacing: ArrowSpacing,
+    /// Whether a long visible stretch with no arrow gets one by path length, over a spacing by time: a fast stretch
+    /// crosses the figure between two time steps.
+    pub fill: bool,
+}
+
+/// The time ticks along a trace.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TimeTicks {
+    /// A tick every this many time units.
+    pub every: f64,
+    pub labels: bool,
+}
+
+/// The colour ramps along time, each as its stops.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Ramp {
+    Sunset,
+    Viridis,
+    Magma,
+    Ice,
+    Ember,
+    Aurora,
+    Mono,
+}
+
+impl Ramp {
+    /// Every ramp, in the order listed.
+    pub const ALL: [Ramp; 7] = [
+        Ramp::Sunset,
+        Ramp::Viridis,
+        Ramp::Magma,
+        Ramp::Ice,
+        Ramp::Ember,
+        Ramp::Aurora,
+        Ramp::Mono,
+    ];
+
+    /// The ramp's name as listed.
+    pub fn name(self) -> &'static str {
+        match self {
+            Ramp::Sunset => "Sunset",
+            Ramp::Viridis => "Viridis",
+            Ramp::Magma => "Magma",
+            Ramp::Ice => "Ice",
+            Ramp::Ember => "Ember",
+            Ramp::Aurora => "Aurora",
+            Ramp::Mono => "Mono",
+        }
+    }
+
+    fn stops(self) -> &'static [[u8; 3]] {
+        match self {
+            Ramp::Sunset => &[
+                [0xff, 0xf2, 0x7a],
+                [0xff, 0x8a, 0x5b],
+                [0xe0, 0x45, 0x7b],
+                [0x7a, 0x4c, 0xff],
+                [0x3b, 0xc7, 0xff],
+            ],
+            Ramp::Viridis => &[
+                [0x44, 0x01, 0x54],
+                [0x3b, 0x52, 0x8b],
+                [0x21, 0x91, 0x8c],
+                [0x5e, 0xc9, 0x62],
+                [0xfd, 0xe7, 0x25],
+            ],
+            Ramp::Magma => &[
+                [0x3b, 0x0f, 0x70],
+                [0x8c, 0x29, 0x81],
+                [0xde, 0x49, 0x68],
+                [0xfe, 0x9f, 0x6d],
+                [0xfc, 0xfd, 0xbf],
+            ],
+            Ramp::Ice => &[
+                [0xf2, 0xfb, 0xff],
+                [0x9e, 0xdc, 0xff],
+                [0x4a, 0x9b, 0xff],
+                [0x5b, 0x3b, 0xff],
+            ],
+            Ramp::Ember => &[
+                [0xff, 0xf4, 0xd6],
+                [0xff, 0xc1, 0x5a],
+                [0xff, 0x6a, 0x2b],
+                [0xb3, 0x12, 0x2e],
+            ],
+            Ramp::Aurora => &[
+                [0xb7, 0xf2, 0x8a],
+                [0x3b, 0xd6, 0xb0],
+                [0x3b, 0x8b, 0xff],
+                [0xc9, 0x4b, 0xff],
+            ],
+            Ramp::Mono => &[[0xff, 0xff, 0xff], [0x6a, 0x6d, 0x74]],
+        }
+    }
+
+    /// The colour at `f` of the way along the ramp, `f` held to `[0, 1]`, rounded per channel.
+    pub fn at(self, reverse: bool, f: f64) -> Srgb8 {
+        let stops = self.stops();
+        let n = stops.len();
+        let f = if reverse { 1.0 - f } else { f };
+        let x = f.clamp(0.0, 1.0) * (n - 1) as f64;
+        let i = (x.floor() as usize).min(n - 2);
+        let u = x - i as f64;
+        std::array::from_fn(|k| {
+            let (a, b) = (f64::from(stops[i][k]), f64::from(stops[i + 1][k]));
+            (a + (b - a) * u).round() as u8
+        })
+    }
+}
+
+/// What colours a trace's line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Colouring {
+    /// The line style's own colour.
+    Fixed,
+    /// A ramp along the time of the run.
+    Time { ramp: Ramp, reverse: bool },
+}
+
+/// What moves a trace's head.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Animation {
+    /// The whole trace, always.
+    Static,
+    /// The trace up to the playhead while it plays.
+    Playhead,
+}
+
+/// What is drawn of a trace over its line style: the fade, the ticks, the arrows, the colouring and the head.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TraceLook {
+    /// The least opacity the line fades to off the slice; `None` draws it unfaded.
+    pub fade: Option<f64>,
+    pub ticks: Option<TimeTicks>,
+    pub arrows: Arrows,
+    pub colouring: Colouring,
+    pub animation: Animation,
+    /// Whether the head is marked and labelled with its time, while the trace plays.
+    pub head_marker: bool,
+    /// Whether, while the trace plays, the rest of it is drawn faintly.
+    pub ghost: bool,
+}
+
+impl Default for TraceLook {
+    fn default() -> Self {
+        Self {
+            fade: Some(0.18),
+            ticks: Some(TimeTicks {
+                every: 2.0,
+                labels: true,
+            }),
+            arrows: Arrows {
+                shape: ArrowShape::Filled,
+                size: 8.0,
+                spacing: ArrowSpacing::Time(1.0),
+                fill: true,
+            },
+            colouring: Colouring::Fixed,
+            animation: Animation::Playhead,
+            head_marker: true,
+            ghost: false,
+        }
+    }
+}
+
+/// The kept traces' colours, taken in turn.
+pub const TRACE_PALETTE: [Srgb8; 6] = [
+    [0x7F, 0xE3, 0xFF],
+    [0xFF, 0x9E, 0xC4],
+    [0xB7, 0xF2, 0x8A],
+    [0xFF, 0xB8, 0x6B],
+    [0xC9, 0xA7, 0xFF],
+    [0x9E, 0xF0, 0xD2],
+];
+
+/// A trajectory drawn as a line: how, not where. The path comes with each drawing ([`super::trace::Path`]), so one
+/// `Trace` draws a run on the figure and in the orbit views alike.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Trace {
     pub kind: TraceKind,
     pub line: LineRef,
     pub length: Length,
+    /// Whether the line stops where the path leaves the chart; joined across the gap otherwise.
     pub break_at_chart_exit: bool,
+    pub look: TraceLook,
+}
+
+impl Trace {
+    /// A trace of `kind` in the Trace style.
+    pub fn new(kind: TraceKind) -> Self {
+        Self {
+            kind,
+            line: LineRef::named(TRACE),
+            length: Length::ToPlayhead,
+            break_at_chart_exit: true,
+            look: TraceLook::default(),
+        }
+    }
+
+    /// This trace as `kind`, for the `i`-th kept orbit in the palette's `i`-th colour.
+    pub fn kept(&self, i: usize, library: &Library) -> Self {
+        let mut trace = Self {
+            kind: TraceKind::Kept(i as u64),
+            ..self.clone()
+        };
+        trace.recolour(TRACE_PALETTE[i % TRACE_PALETTE.len()], library);
+        trace
+    }
+
+    /// Overrides the line's colour, its other fields kept. Nothing where the library lacks the line's style.
+    pub fn recolour(&mut self, colour: Srgb8, library: &Library) {
+        if let Some(style) = library.resolve(&self.line) {
+            self.line.overrides.stroke = Some(Stroke {
+                colour,
+                ..style.stroke
+            });
+            self.look.colouring = Colouring::Fixed;
+        }
+    }
 }
 
 /// What one side of the axes shows.

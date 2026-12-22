@@ -400,7 +400,7 @@ fn mock_trajectory_pin_state_reintegrates_only_on_changed_inputs() {
     assert_eq!(scratch.first(), Some(&s));
     // The same inputs: no integration.
     let mut calls = 0;
-    scratch.repin(inputs.clone(), |_, _| {
+    scratch.repin(inputs.clone(), |_| {
         calls += 1;
         None
     });
@@ -409,19 +409,19 @@ fn mock_trajectory_pin_state_reintegrates_only_on_changed_inputs() {
     let mut later = inputs.clone();
     later.playhead = 3.0;
     let fresh = integrate(s.ic, s.at, 3.0, MOCK_T_MAX);
-    scratch.repin(later.clone(), |ic, at| {
+    scratch.repin(later.clone(), |sample| {
         calls += 1;
-        Some(integrate(*ic, at, 3.0, MOCK_T_MAX))
+        Some(integrate(sample.ic, sample.at, 3.0, MOCK_T_MAX))
     });
     assert_eq!((calls, scratch.first()), (1, Some(&fresh)));
     let mut longer = later.clone();
     longer.horizon.t = 70.0;
-    scratch.repin(longer.clone(), |_, _| None);
+    scratch.repin(longer.clone(), |_| None);
     assert_eq!(scratch.first(), Some(&fresh));
     assert_eq!(scratch.pin.as_ref().map(|p| &p.inputs), Some(&longer));
     rejects("a repin that integrates on equal inputs", || {
         let mut n = 0;
-        scratch.clone().repin(longer.clone(), |_, _| {
+        scratch.clone().repin(longer.clone(), |_| {
             n += 1;
             None
         });
@@ -429,7 +429,7 @@ fn mock_trajectory_pin_state_reintegrates_only_on_changed_inputs() {
     });
     // No pin: nothing to integrate. Hovered keeps the last sample, and none keeps it too.
     let mut none = Scratch::default();
-    none.repin(inputs, |_, _| panic!("no pin to integrate"));
+    none.repin(inputs, |_| panic!("no pin to integrate"));
     none.hovered(Some(&s));
     none.hovered(None);
     assert_eq!(none.first(), Some(&s));

@@ -60,7 +60,7 @@ pub struct Table {
 ///
 /// Don't destructure the struct instead: of a pattern written by a macro the compiler does not name the field left out.
 macro_rules! rows {
-    ($ty:ident { $($field:ident: $row:tt,)+ }) => {{
+    ($ty:ident { $($field:ident: $row:tt),+ $(,)? }) => {{
         const _: fn() -> $ty = || built!($ty { $($field: $row,)+ });
         &[$(row!($field $row)),+]
     }};
@@ -70,7 +70,7 @@ macro_rules! row {
     ($field:ident ($ty:ident {} $tier:ident)) => {
         Row::Leaf(stringify!($field), Tier::$tier)
     };
-    ($field:ident ($ty:ident { $($inner:ident: $row:tt,)+ })) => {
+    ($field:ident ($ty:ident { $($inner:ident: $row:tt),+ $(,)? })) => {
         Row::Group(stringify!($field), &[$(row!($inner $row)),+])
     };
     ($field:ident [$rows:ident]) => {
@@ -91,7 +91,7 @@ macro_rules! row {
 
 /// The struct with every field the rows name, each never evaluated.
 macro_rules! built {
-    ($ty:ident { $($field:ident: $row:tt,)+ }) => {
+    ($ty:ident { $($field:ident: $row:tt),+ $(,)? }) => {
         $ty { $($field: built!(@ $row)),+ }
     };
     (@ ($ty:ident {} $tier:ident)) => {
@@ -127,11 +127,18 @@ pub const TIERS: Table = Table {
     sim: rows!(SimConfig {
         chart: (Chart {
             id: Physics,
-            window: (Window { centre: Physics, half: Physics, }),
+            window: (Window {
+                centre: Physics,
+                half: Physics,
+            }),
             mapping: Physics,
             lz_star: Physics,
         }),
-        plane: (Plane { z0: Physics, q1: Physics, q2: Physics, }),
+        plane: (Plane {
+            z0: Physics,
+            q1: Physics,
+            q2: Physics,
+        }),
         slice: (Slice {
             frame: (SliceFrame {
                 normal: Physics,
@@ -142,20 +149,50 @@ pub const TIERS: Table = Table {
                 tau2: Physics,
             }),
         }),
-        lock: (Lock { locked: Physics, z_locked: Physics, }),
-        links: (Links {
-            mass: (LinkChoice { id: Physics, params: Physics, }),
-            alpha: (LinkChoice { id: Physics, params: Physics, }),
-            beta: (LinkChoice { id: Physics, params: Physics, }),
-            momenta: (LinkChoice { id: Physics, params: Physics, }),
+        lock: (Lock {
+            locked: Physics,
+            z_locked: Physics,
         }),
-        integrator: (Integrator { regularisation: Physics, stepper: Physics, }),
+        links: (Links {
+            mass: (LinkChoice {
+                id: Physics,
+                params: Physics,
+            }),
+            alpha: (LinkChoice {
+                id: Physics,
+                params: Physics,
+            }),
+            beta: (LinkChoice {
+                id: Physics,
+                params: Physics,
+            }),
+            momenta: (LinkChoice {
+                id: Physics,
+                params: Physics,
+            }),
+        }),
+        integrator: (Integrator {
+            regularisation: Physics,
+            stepper: Physics,
+        }),
         kernel_variant: Physics,
         fast_math: Physics,
-        horizon: (Horizon { t: Physics, delta_sync: Physics, }),
-        collision: (Collision {} Physics),
-        escape: (Escape { rule: Physics, params: Physics, stop_on_escape: Physics, }),
-        quality: (Quality { tau: Physics, spread_copy: Physics, ftle: Physics, checkerboard: Physics, }),
+        horizon: (Horizon {
+            t: Physics,
+            delta_sync: Physics,
+        }),
+        collision: (Collision { r_coll: Physics }),
+        escape: (Escape {
+            rule: Physics,
+            params: Physics,
+            stop_on_escape: Physics,
+        }),
+        quality: (Quality {
+            tau: Physics,
+            spread_copy: Physics,
+            ftle: Physics,
+            checkerboard: Physics,
+        }),
     }),
     render: rows!(RenderState {
         stain_graph: [Colour, nodes.occupant.shader.source => Source],

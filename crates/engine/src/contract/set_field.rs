@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::contract::render_state::{Hover, Overlays, Playhead, StainGraph, TimeAxisSpec};
 use crate::contract::sim_config::{
-    Chart, Escape, Horizon, Integrator, Latent, Links, Lock, Quality, SliceFrame, Window,
+    Chart, Collision, Escape, Horizon, Integrator, Latent, Links, Lock, Quality, SliceFrame, Window,
 };
 
 /// One typed edit: a field path with its value (gui_state_contract §2).
@@ -65,6 +65,8 @@ pub enum SimField {
     /// The horizon `T`, a sim key, undoable (R-69): the Run window's `T_horizon`, in `[50, 200]` (render_gui_spec §G5,
     /// R-132; gui_state_contract §2).
     Horizon(Horizon),
+    /// The collision radius `r_coll`, a sim key and undoable: the Run window's `r_coll`.
+    Collision(Collision),
     /// The escape rule and the stop option, the whole group in one edit, a sim key and undoable: the Run window's
     /// Escape section.
     Escape(Escape),

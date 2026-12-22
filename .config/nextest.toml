@@ -234,6 +234,11 @@ default-filter = """
 filter = "binary_id(=validation::gpu_kernel) & test(/^tier_n_gpu::/)"
 success-output = "immediate"
 
+# The f32 horizon on the job's backend: `f32_horizon_gpu` prints its row of `fixtures/gates/f32-horizon/record.json`.
+[[profile.gpu-kernel.overrides]]
+filter = "binary_id(=validation::gpu_kernel) & test(/^f32_horizon_gpu::/)"
+success-output = "immediate"
+
 # Decoder test 12's measurements on lavapipe: `decode_cross_backend_continuous` prints
 # each domain's worst difference against f64 and against the native f32 decode, and the gpu-kernel job shows it on
 # success, so the proposal record in `validation::decode_f32_eps` can cite the backend's numbers.
