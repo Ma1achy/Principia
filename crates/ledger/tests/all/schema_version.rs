@@ -751,10 +751,11 @@ const SCHEDULING: [&str; 11] = [
     "telemetry_idle_keep",
 ];
 
-/// The blend chart's and path's: the mass hold's step bound and the fold indicator's area floor, the path probe grid,
-/// the re-timing table's knots, the Gram flags' ratios, the seam's jump and the alignment fit's bound, which decide a mid
-/// frame's state and flag, never what a stored bit means, so they are not hashed.
-const BLEND: [&str; 8] = [
+/// The blend chart's and path's: the mass hold's step bound, the patched quad's bound and the fold indicator's area
+/// floor, the path probe grid, the re-timing table's knots, the Gram flags' ratios, the seam's jump and the alignment
+/// fit's bound, which decide a mid frame's state and flag, never what a stored bit means, so they are not hashed.
+const BLEND: [&str; 9] = [
+    "morph_patch_miss",
     "blend_hold_steps",
     "fold_area_floor",
     "path_probe_side",

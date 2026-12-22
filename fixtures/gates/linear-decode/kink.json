@@ -1,0 +1,7 @@
+{
+  "description": "The shape sphere at its centre, where the slope has no value: no quad there has a patch.",
+  "charts": ["shape_sphere_exponential"],
+  "centre": [0.5, 0.5],
+  "slopes": "exact",
+  "expected": "refused"
+}

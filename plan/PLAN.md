@@ -493,7 +493,9 @@ Refinement where the picture needs it, and zoom past the f32 floor through the o
   gate / tolerance pair sweep are not
 - Merging under a live playhead: coarsening, resident count and merge memory (TASK-M6-06)
 - The linearised decoder: x₀ and J_D in f64 on the CPU, x₀ + J_D·δ expanded on the CPU in f64 and narrowed once
-  (TASK-M6-07)
+  (TASK-M6-07). Built, J_D by the chart's exact slopes and a morph's by differences checked against its exact decode;
+  no quad is routed to it until the switchover. A tilt, a linear axis mapping and a curved chart under other links have
+  no patch and are decoded exactly
 - The decoder switchover and AT_F32_FLOOR: DECODE_MODE, collapse detection, the linear-path uniform (TASK-M6-08)
 - The per-quad measure weight |det J_D| and the quantitative-claims path (TASK-M6-09)
 - The integration floor: quads the integrator does not resolve stop refining, flagged floor-limited (TASK-M6-10).

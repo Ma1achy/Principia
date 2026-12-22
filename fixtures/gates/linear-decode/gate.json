@@ -1,0 +1,11 @@
+{
+  "gate": "linear-decode",
+  "inputs": ["charts.json", "stretched.json", "kink.json"],
+  "threshold": {
+    "value": 0.02,
+    "requirement": "the linearisation error is second order in the quad's half-width",
+    "status": "provisional",
+    "ruling": "proposed before any run: the fitted error stands 1e4 above rounding, and the cubic term is under 1e-3 of it"
+  },
+  "min_regions": { "value": null, "requirement": "one fit a chart" }
+}
