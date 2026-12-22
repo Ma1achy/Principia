@@ -504,20 +504,30 @@ mod threaded {
         let k = kept.as_mut().expect("a kept march");
         let (from, to) = (k.stands(), landing.unwrap_or(k.top()));
         // A kept march a copy's checker reaches from behind first catches up to the landing before (`Kept::to_checkered`).
+        let before = k.texels().to_vec();
         let result = guarded(faults, || {
             let stored = k.to_checkered(landing, checker, &job.cancel);
-            (stored, k.bytes(), k.marched())
+            let step = before
+                .iter()
+                .zip(k.texels())
+                .map(|(&b, &a)| a.saturating_sub(b))
+                .max()
+                .unwrap_or(0);
+            (stored, k.bytes(), k.marched(), step)
         });
         let mut st = shared.lock();
         match result {
-            Ok((Ok(stored), bytes, marched)) => {
+            Ok((Ok(stored), bytes, marched, step)) => {
                 if let Some(h) = st.held.iter_mut().find(|h| Arc::ptr_eq(&h.kept, &slot)) {
                     h.bytes = bytes;
                 }
                 // Counted only when it lands: a cancelled march reached no landing worth showing.
                 if stored.is_some() {
                     match &from {
-                        Some(_) => st.count.continued += 1,
+                        Some(_) => {
+                            st.count.continued += 1;
+                            st.count.max_step = st.count.max_step.max(step);
+                        }
                         None => st.count.from_zero += 1,
                     }
                     st.count.landings += u64::from(to - from.unwrap_or(0).min(to));
@@ -527,7 +537,7 @@ mod threaded {
                 Ok(stored.map(Body::Stored))
             }
             // Refused: the march from 0 says why, and falls back as it does.
-            Ok((Err(_), _, _)) => {
+            Ok((Err(_), _, _, _)) => {
                 *kept = None;
                 st.held.retain(|h| !Arc::ptr_eq(&h.kept, &slot));
                 from_zero(&mut st.count);

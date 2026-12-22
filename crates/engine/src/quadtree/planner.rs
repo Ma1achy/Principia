@@ -129,6 +129,9 @@ pub struct MarchCount {
     pub texels: u64,
     /// Of those, the texels that marched to the job's landing; the rest the checkerboard held one landing behind.
     pub texels_marched: u64,
+    /// The most landings one texel went on in one job that went on from a kept march: 1 where every texel marches one
+    /// landing at a time.
+    pub max_step: u32,
 }
 
 /// What the camera shows, in the anchor plane's coordinates.

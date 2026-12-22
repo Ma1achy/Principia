@@ -850,8 +850,14 @@ fn centre_first(mut quads: Vec<QuadAddress>, centre: [f64; 2]) -> Vec<QuadAddres
 pub(crate) struct CheckerControls {
     /// No colour is kept: every texel a landing behind is shaded from its record.
     pub keeps_no_colour: bool,
-    /// The fill-in is never asked for: a picture checkered at the playhead stays so.
+    /// The fill-in is never asked for: a step goes from one checkered half to the next, and a picture checkered at the
+    /// playhead stays so.
     pub no_fill_in: bool,
+    /// A playhead any number of landings ahead of the step is stepped to in halves, never caught up whole.
+    pub no_catch_up: bool,
+    /// The playhead's landing asked checkered on every frame it advances, a texel marching two landings on its turn: the
+    /// schedule before the step took two frames.
+    pub every_landing: bool,
     /// Every texel keeps its colour, a fresh one too.
     pub keeps_every_colour: bool,
     /// The setting is read as Permanent whatever it is.
@@ -1017,8 +1023,18 @@ pub struct RealSide {
     ic_marches: u64,
     /// The playhead's `t` at the last frame: a frame whose playhead moved forward from it is one the playhead advances.
     last_t: Option<f64>,
-    /// This frame checkers the live set (`engine::checkerboard::checkers`).
+    /// The setting checkers this frame (`engine::checkerboard::checkers`): the side steps its landings in halves.
+    stepping: bool,
+    /// The landing the side steps to while stepping, and whether it stands at its first half: `(k, true)` asks the
+    /// live set checkered at `k`, its phase texels marched from `k − 1`; `(k, false)` asks it whole at `k`, the other
+    /// half marched the one landing. `None` while not stepping: the playhead's landing is asked whole.
+    step: Option<(u32, bool)>,
+    /// This frame asks the live set checkered: the first half of a step.
     checkering: bool,
+    /// The step stands short of the playhead's landing, or at its first half.
+    step_short: bool,
+    /// The half last scheduled, `(k, first)` as in `step`, and whether every quad it asked is held in its flavour.
+    half: Option<(u32, bool, bool)>,
     /// An export waits for a whole picture: the checkerboard is off until it is taken.
     exporting: bool,
     /// The last frame was followed with `exporting` set.
@@ -1101,7 +1117,11 @@ impl RealSide {
             pinned: None,
             ic_marches: 0,
             last_t: None,
+            stepping: false,
+            step: None,
             checkering: false,
+            step_short: false,
+            half: None,
             exporting: false,
             export_followed: false,
             presented: None,
@@ -1212,7 +1232,11 @@ impl RealSide {
             pinned: None,
             ic_marches: 0,
             last_t: None,
+            stepping: false,
+            step: None,
             checkering: false,
+            step_short: false,
+            half: None,
             exporting: false,
             export_followed: false,
             presented: None,
@@ -1470,8 +1494,47 @@ impl RealSide {
         let n = self.quad_n();
         let anchor = self.anchored(&view, restart);
         // The figure follows the playhead: the quads are asked for, and the tree decided, at its landing. A quad at
-        // another landing is another key, so a scrub grows the tree afresh from the cover.
-        let landing = self.playhead_landing(&anchor);
+        // another landing is another key, so a scrub grows the tree afresh from the cover. While the setting checkers,
+        // the side steps towards it a half landing a frame instead ([`RealSide::step_to`]).
+        let playhead = self.playhead_landing(&anchor);
+        let t = self.store.render().playhead.t;
+        // The camera's motion is last frame's cover: this frame's is decided after the tree.
+        let moment = engine::checkerboard::Moment {
+            advancing: self.last_t.replace(t).is_some_and(|last| t > last),
+            camera_moving: self.cover.is_some(),
+            exporting: self.exporting,
+        };
+        #[cfg(test)]
+        let moment = engine::checkerboard::Moment {
+            camera_moving: moment.camera_moving && !self.checker_controls.still_camera,
+            ..moment
+        };
+        let setting = anchor.quality.checkerboard;
+        #[cfg(test)]
+        let setting = match self.checker_controls.ignores_setting {
+            true => engine::contract::sim_config::Checkerboard::Permanent,
+            false => setting,
+        };
+        let checkers = self.quads_ref().is_some_and(|q| q.checkers());
+        self.stepping = engine::checkerboard::checkers(setting, moment) && checkers;
+        let landing = self.step_to(playhead);
+        #[cfg(test)]
+        if self.checker_controls.every_landing {
+            self.step = None;
+            self.step_short = false;
+            self.checkering = self.stepping;
+        }
+        #[cfg(test)]
+        let landing = if self.checker_controls.every_landing {
+            playhead
+        } else {
+            landing
+        };
+        #[cfg(test)]
+        if self.checker_controls.no_fill_in && checkers {
+            self.checkering |=
+                !moment.exporting && setting != engine::contract::sim_config::Checkerboard::Off;
+        }
         let map = ViewMap::between(&anchor.plane, &view.plane).unwrap_or(ViewMap::identity());
         let covered = if self.layer_shown {
             [0.0, 0.0, 1.0, 1.0]
@@ -1526,30 +1589,6 @@ impl RealSide {
             Grid::covering(ahead, coarse, max).cells()
         });
         let pointer = self.store.render().hover.at.map(|at| map.view_to_plane(at));
-        let t = self.store.render().playhead.t;
-        let moment = engine::checkerboard::Moment {
-            advancing: self.last_t.replace(t).is_some_and(|last| t > last),
-            camera_moving: self.cover.is_some(),
-            exporting: self.exporting,
-        };
-        #[cfg(test)]
-        let moment = engine::checkerboard::Moment {
-            camera_moving: moment.camera_moving && !self.checker_controls.still_camera,
-            ..moment
-        };
-        let setting = anchor.quality.checkerboard;
-        #[cfg(test)]
-        let setting = match self.checker_controls.ignores_setting {
-            true => engine::contract::sim_config::Checkerboard::Permanent,
-            false => setting,
-        };
-        self.checkering = engine::checkerboard::checkers(setting, moment)
-            && self.quads_ref().is_some_and(|q| q.checkers());
-        #[cfg(test)]
-        if self.checker_controls.no_fill_in && self.quads_ref().is_some_and(|q| q.checkers()) {
-            self.checkering |=
-                !moment.exporting && setting != engine::contract::sim_config::Checkerboard::Off;
-        }
         self.schedule(&anchor, rect, pointer);
         self.show_quads(&anchor);
         let share = self.landed_share(&anchor, landing);
@@ -2008,7 +2047,8 @@ impl RealSide {
             return;
         }
         let Some(w) = &self.wanted else { return };
-        // Not checkering, a quad held checkered is still to do: its fill-in is to come.
+        // Not checkering, a quad held checkered is still to do: its fill-in is to come. Every quad of the view counts,
+        // asked or not: in a gesture the view's own wait, and a waiting export must not read the source idle.
         let todo = w
             .order
             .iter()
@@ -2042,6 +2082,21 @@ impl RealSide {
                 )
                 .collect(),
         };
+        // Every copy the picture resolves: a copy left behind would be marched two landings on the next half.
+        let copies = self.asked_copies(&w.grid, w.n);
+        let left = asked
+            .iter()
+            .filter(|a| !self.failed.contains(a))
+            .flat_map(|a| (0..=copies).map(move |copy| (*a, copy)))
+            .filter(|&(a, copy)| {
+                let key = w.key_at(anchor, a, copy, w.landing);
+                match self.checkering {
+                    true => !self.cache.contains(&key),
+                    false => !self.cache.holds(&key),
+                }
+            })
+            .count();
+        self.half = self.step.map(|(k, first)| (k, first, left == 0));
         let wanted = planner_wanted(&w.tree, &asked);
         // A quad whose job failed is not asked for again, any copy of it: every key of a plan shares the anchor and `N`.
         let failed: Vec<QuadAddress> = w
@@ -2294,6 +2349,63 @@ impl RealSide {
         self.hover.follow(key);
     }
 
+    /// The landing this frame asks for, `playhead` the playhead's, and whether it asks it checkered (`checkering`).
+    /// While stepping, a landing takes two frames' work at least: its first half asks the live set checkered at `k`
+    /// (each quad's phase texels marched the one landing from `k − 1`), its second asks it whole at `k` (the other half
+    /// marched the one landing), and the step goes on to `k + 1` only once every quad the second asked is held whole
+    /// and the playhead is past `k`. So no texel marches two landings on its turn. Not stepping, or a playhead behind
+    /// the step (a scrub back) or more than a landing ahead of it, the playhead's landing is asked whole: the fill-in
+    /// or a catch-up. In a gesture a half asks the cover and the view's quads in flight.
+    fn step_to(&mut self, playhead: Option<u32>) -> Option<u32> {
+        let Some(p) = playhead.filter(|_| self.stepping) else {
+            self.step = None;
+            self.step_short = false;
+            self.checkering = false;
+            return playhead;
+        };
+        // A step begins where the picture already stands whole, so the first landing played is a checkered half, not
+        // a catch-up.
+        let whole_at = self
+            .presented
+            .as_ref()
+            .filter(|shown| shown.lag() == 0)
+            .and_then(|shown| shown.landing)
+            .filter(|&k| k <= p);
+        // A playhead more than a landing ahead of the step (a scrub forward, or a source slower than the play) is caught
+        // up whole: the step re-seats at it, and the landings between are never asked.
+        #[cfg(test)]
+        let reach = if self.checker_controls.no_catch_up {
+            u32::MAX
+        } else {
+            1
+        };
+        #[cfg(not(test))]
+        let reach = 1;
+        let (k, first) = match self.step {
+            Some((k, first)) if k <= p && p - k <= reach => (k, first),
+            _ => (whole_at.filter(|&w| p - w <= reach).unwrap_or(p), false),
+        };
+        // A half is done when every quad it asked is held in its flavour: the view's at rest, in a gesture the cover's
+        // and the view's in flight. Don't read the presented picture instead: in a gesture the view's own quads are
+        // not asked, so a picture a landing behind would pin the step on its second half.
+        let done = self.half == Some((k, first, true));
+        #[cfg(test)]
+        let skip_second = self.checker_controls.no_fill_in;
+        #[cfg(not(test))]
+        let skip_second = false;
+        let (k, first) = match (done, first) {
+            (false, _) => (k, first),
+            (true, true) if skip_second => (k + u32::from(p > k), true),
+            (true, true) => (k, false),
+            (true, false) if p > k => (k + 1, true),
+            (true, false) => (k, false),
+        };
+        self.step = Some((k, first));
+        self.step_short = first || k < p;
+        self.checkering = first;
+        Some(k)
+    }
+
     /// The playhead's landing on `anchor`'s grid: the landing the figure follows.
     fn playhead_landing(&self, anchor: &SimConfig) -> Option<u32> {
         let landing = engine::quadtree::playhead_landing(anchor, self.store.render().playhead.t);
@@ -2500,7 +2612,11 @@ impl RealSide {
         let Some((anchor, _)) = &d.anchored else {
             return false;
         };
-        d.landing == w.landing && d.grid == w.grid && self.landed_share(anchor, w.landing) >= 1.0
+        // The playhead's landing, not the one asked: a step a half behind it is not at the playhead.
+        d.landing == self.playhead_landing(anchor)
+            && d.landing == w.landing
+            && d.grid == w.grid
+            && self.landed_share(anchor, w.landing) >= 1.0
     }
 
     /// The quads of the view as the picture draws them, each its quad's sim key and its own body at the drawn landing;
@@ -3018,6 +3134,8 @@ impl EngineSide for RealSide {
         // Once a frame has been followed under the export, a texel a landing behind is work still to come (its
         // fill-in), so nothing to come is the whole picture, or all of it that halted, held or failed quads let be.
         // Don't release on `computing` alone before that frame: a checkered picture in play has nothing in flight.
+        // In a gesture the view's own quads are not asked, but `queued` still counts them, so the source never idles
+        // on the cover with a texel behind.
         self.export_followed && !self.computing()
     }
 
@@ -3036,6 +3154,8 @@ impl EngineSide for RealSide {
                 && !self.held)
             || self.hover.pending()
             || (self.queued > 0 && !self.halted && !self.held)
+            // A step short of the playhead, or at its first half, has halves to come.
+            || (self.step_short && !self.halted && !self.held)
     }
 
     fn progress(&self) -> Option<(u64, u64)> {

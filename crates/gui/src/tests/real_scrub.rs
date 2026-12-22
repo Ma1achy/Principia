@@ -45,6 +45,12 @@
 //!   - `checkerboard_in_play_lags_one_landing_at_most_and_none_at_rest`: no frame in play presents a texel more than one
 //!     landing behind; at rest none is, and every quad drawn holds the CPU march's records at 3 byte for byte.
 //!     Control: the side that never asks for the fill-in.
+//!   - `checkerboard_a_playhead_far_ahead_is_caught_up_whole`: the side at rest at 2, the playhead jumped to 6: no
+//!     picture presented stands at a landing between. Control: the side that steps to any playhead in halves.
+//!   - `checkerboard_in_play_a_texel_marches_one_landing_a_turn`: under Permanent, checkered jobs are asked and no
+//!     texel goes on more than one landing in one job from a kept march: a landing takes two frames, half its texels
+//!     each. Control: the playhead's landing asked checkered on every frame it advances, a texel marching two landings
+//!     on its turn.
 //!   - `checkerboard_in_play_the_three_states`: Permanent asks for checkered jobs and presents a picture a landing
 //!     behind; Motion only and Off ask for none and never present one. Control: every setting read as Permanent.
 //!   - `checkerboard_at_rest_the_figure_is_the_full_frames`: the figure at rest under Permanent, read back as the export
@@ -877,6 +883,8 @@ struct Play {
     resting: Option<u32>,
     /// The checkered jobs the side asked for.
     checkered: u64,
+    /// The most landings one texel went on in one job of the play, from a kept march.
+    max_step: u32,
     landing: Option<Option<u32>>,
     quads: usize,
     drawn: Vec<(SimConfig, Body)>,
@@ -903,7 +911,7 @@ fn planner_at(time: f64, motion: bool) -> PlannerControls {
 
 /// The view settled at 2, played on a landing at a time to 3, then left to settle at 3: the side on the CPU march
 /// (marches kept), `setting` the checkerboard, `controls` its controls. The figure is drawn on every frame, as the
-/// window draws it. Where `pan`, the camera pans on every frame of the play, a thousandth of the plane a frame at 60
+/// window draws it. Where `pan`, the camera pans the view's span on every frame of the play, a thousandth of the plane a frame at 60
 /// frames a second, the side's motion on.
 fn play(setting: Checkerboard, controls: CheckerControls, pan: bool) -> Play {
     let (sim, render) = start();
@@ -982,8 +990,10 @@ fn play(setting: Checkerboard, controls: CheckerControls, pan: bool) -> Play {
     // the play goes at the march's pace, whatever the machine's load.
     let mut moving = Vec::new();
     let mut in_play = Vec::new();
+    let mut max_step = 0;
     let mut frames = 0u32;
     let play_end = Instant::now() + Duration::from_secs(300);
+    let mut span = [0.0, 0.0, 1.0, 1.0];
     for k in landing(2) + 1..=landing(3) {
         let mut t = f64::from(k) / 8.0;
         // In a pan the view's own quads wait for the camera to stop: the landing is given a few frames instead.
@@ -992,21 +1002,23 @@ fn play(setting: Checkerboard, controls: CheckerControls, pan: bool) -> Play {
             at_k += 1;
             assert!(Instant::now() < play_end, "the play never caught up at {k}");
             side.engine().set_field(playhead_edit(t));
+            // The pan moves the view's span over the plane, the anchor kept, as a drag does.
             if pan {
                 frames += 1;
                 side.set_planner(planner_at(f64::from(frames) / 60.0, true));
-                side.engine().set_field(SetField {
-                    edit: Edit::Sim(SimField::Z0(point(
-                        &plane,
-                        0.75 + f64::from(frames) * 1e-3,
-                        0.75,
-                    ))),
-                    no_history: true,
-                });
+                let shift = f64::from(frames) * 1e-3;
+                span = [shift, 0.0, 1.0 + shift, 1.0];
+                side.show_span(span);
+            } else {
+                frame(&mut side);
             }
-            frame(&mut side);
-            in_play = draw(&side);
+            let drawn = draw(&side);
+            // The last frame presented a landing behind: the one whose kept colours the kept-colour test reads.
+            if side.lag() == Some(1) {
+                in_play = drawn;
+            }
             moving.extend(side.lag());
+            max_step = max_step.max(side.marched().map_or(0, |m| m.max_step));
             // In a pan, six frames at least and the landing drawn: a cover quad is checkered only where its landing
             // before is held, so a playhead that outruns a slow machine's march would never checker one.
             let drawn = side.drawn_landing() == Some(Some(k));
@@ -1026,7 +1038,7 @@ fn play(setting: Checkerboard, controls: CheckerControls, pan: bool) -> Play {
             frames += 1;
             side.set_planner(planner_at(f64::from(frames) / 60.0, true));
         }
-        frame(&mut side);
+        side.show_span(span);
         draw(&side);
         rested += 1;
         std::thread::sleep(Duration::from_millis(15));
@@ -1036,6 +1048,7 @@ fn play(setting: Checkerboard, controls: CheckerControls, pan: bool) -> Play {
         moving,
         resting: side.lag(),
         checkered: side.checkered_asks,
+        max_step,
         landing: side.drawn_landing(),
         quads: side.refinement().map_or(0, |r| r.quads),
         drawn: side.drawn_bodies(),
@@ -1327,6 +1340,110 @@ fn an_export_waiting_on_a_failed_figure_holds_no_playback() {
         "playback stood still",
         || check_plays_on(played_under_a_failed_export(true)),
     );
+}
+
+fn check_one_landing_a_turn(run: &Play) {
+    assert!(run.checkered > 0, "the play asked for no checkered job");
+    assert_eq!(
+        run.max_step, 1,
+        "a texel went on {} landings in one job of the play",
+        run.max_step
+    );
+}
+
+/// In play under Permanent each texel marches one landing at a time: a landing takes two frames, half its texels
+/// each. Control: the playhead's landing asked checkered on every frame it advances.
+#[test]
+fn checkerboard_in_play_a_texel_marches_one_landing_a_turn() {
+    check_one_landing_a_turn(&plays().permanent);
+    let every = play(
+        Checkerboard::Permanent,
+        CheckerControls {
+            every_landing: true,
+            ..Default::default()
+        },
+        false,
+    );
+    rejects_with("every landing checkered", "landings in one job", || {
+        check_one_landing_a_turn(&every)
+    });
+}
+
+/// The side at rest at 2 under Permanent, on the CPU march; then the playhead jumps forward to 6, as a scrub or a slow
+/// source leaves it, and stands. The landings the pictures presented stand at until one is whole at 6.
+fn jump_ahead(controls: CheckerControls) -> Vec<u32> {
+    let (sim, render) = start();
+    let canvas = Arc::new(
+        RealCanvas::open(&Field {
+            size: [2, 2],
+            outcomes: vec![Default::default(); 4],
+        })
+        .expect("a GPU adapter for the real canvas"),
+    );
+    let mut side = RealSide::with_canvas(sim, render, canvas)
+        .following(Threaded::with_workers(Arc::new(Cpu), 1));
+    side.checker_controls = controls;
+    side.set_quad_resolution(N);
+    side.set_planner(planner_at(0.0, false));
+    side.figure_view(FigureView {
+        size: [48, 48],
+        placement: Placement {
+            centre: [0.0, 0.0],
+            half: [0.5, 0.5],
+        },
+        clip: [0, 0, 48, 48],
+        background: [0, 0, 0],
+    });
+    side.engine().set_field(SetField {
+        edit: Edit::Sim(SimField::Horizon(Horizon::at(8.0))),
+        no_history: false,
+    });
+    side.engine().set_field(playhead_edit(2.0));
+    frames_until(&mut side, |s| !s.computing() && s.at_playhead());
+    // Two frames a hair apart, so the next reads the playhead advancing.
+    side.engine().set_field(playhead_edit(6.0));
+    frame(&mut side);
+    side.engine().set_field(playhead_edit(6.0 + 1e-9));
+    let mut shown = Vec::new();
+    let end = Instant::now() + Duration::from_secs(300);
+    loop {
+        assert!(Instant::now() < end, "the side never caught up to 6");
+        frame(&mut side);
+        if let Some(Some(k)) = side.drawn_landing() {
+            if shown.last() != Some(&k) {
+                shown.push(k);
+            }
+        }
+        if side.drawn_landing() == Some(Some(landing(6))) && side.lag() == Some(0) {
+            return shown;
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
+fn check_caught_up_whole(shown: &[u32]) {
+    let between: Vec<u32> = shown
+        .iter()
+        .copied()
+        .filter(|&k| k > landing(2) && k < landing(6))
+        .collect();
+    assert!(
+        between.is_empty(),
+        "the side stepped through the landings {between:?} on its way to a playhead ahead"
+    );
+}
+
+/// A playhead more than a landing ahead of the step is caught up whole: no landing between is asked or presented.
+/// Control: the side that steps to any playhead in halves.
+#[test]
+fn checkerboard_a_playhead_far_ahead_is_caught_up_whole() {
+    check_caught_up_whole(&jump_ahead(CheckerControls::default()));
+    rejects_with("steps in halves to any playhead", "stepped through", || {
+        check_caught_up_whole(&jump_ahead(CheckerControls {
+            no_catch_up: true,
+            ..Default::default()
+        }))
+    });
 }
 
 /// Motion only checkers a play the camera pans through, Off never does. Control: the side that reads the camera as
