@@ -1,5 +1,6 @@
 //! `mock_time` (REQ-GUI-173; render_gui_spec §G2, §G3; R-404, R-409 G1–G6): Time plays through no-history `SetField`s
-//! on the playhead, at the transport's speed, and stops at the horizon `T`; its step buttons move by one `TimeStep`,
+//! on the playhead, whole landings at the transport's landings per frame, and stops at the horizon `T`, or with the loop
+//! on starts again from 0; restart puts it at 0; its step buttons move by one `TimeStep`,
 //! each an undoable `SetField`; a scrub is live, its edit sent every frame the time moves, the drag one entry and one
 //! console line (R-458 F2); Space plays in Time, in either mode;
 //! in interaction mode on the scrubber, ← → step the time by `TimeStep`, on speed by `Bounded`. Each check also runs on
@@ -8,19 +9,21 @@
 use eframe::egui::{self, Event, Key, Modifiers, PointerButton};
 use engine::contract::interface::EngineInterface;
 use engine::contract::set_field::{Edit, RenderField, SetField};
+use engine::contract::sim_config::Horizon;
 use engine::contract::view_ui::{KeyMode, Transport};
+use engine::frame::transport::Figure;
 
 use super::support::{focus, headless, keys_on, mock_app, playhead, press, rejects};
 use crate::app::App;
-use crate::clock::{Clock, Playback, TimeSource};
+use crate::clock::{Clock, Playing, TimeSource};
 use crate::explore::time::{
-    self, moved, speed_after, time_step, toggle_play, BACK, PLAY, SCRUBBER, SPEED, SPEED_DEFAULT,
-    SPEED_RANGE, STEP, TIME,
+    self, moved, speed_after, time_step, toggle_play, BACK, LOOP, PLAY, RESTART, SCRUBBER, SPEED,
+    SPEED_DEFAULT, SPEED_RANGE, STEP, TIME,
 };
 use crate::headless::Headless;
-use crate::mock::clock::{MockClock, MOCK_DT};
+use crate::mock::clock::MockClock;
 use crate::mock::{MockEngine, MOCK_T_MAX};
-use crate::side::MockSide;
+use crate::side::{EngineSide, MockSide};
 
 const NONE: Modifiers = Modifiers::NONE;
 
@@ -93,9 +96,10 @@ fn mock_time_play_advances_through_no_history_setfields() {
     frames(&mut h, &mut app, 30);
     let (t, depth) = now(&mut h, &mut app);
     assert!(
-        t > 0.3 && t < 0.7,
-        "about half a second of t at speed 1: {t}"
+        (25.0..=35.0).contains(&(t / DELTA)),
+        "about a landing a frame at speed 1: {t}"
     );
+    assert_eq!((t / DELTA).fract(), 0.0, "between landings: {t}");
     assert_eq!(depth, 0, "playing enters nothing in the history");
     let lines = playhead_lines(&app, from);
     check_no_history(&lines, 20);
@@ -114,44 +118,67 @@ fn mock_time_play_advances_through_no_history_setfields() {
     );
 }
 
-/// The clock at `speed`, from `t`, over `ticks` ticks of a running mock clock: the playhead it last wrote.
-fn played(speed: f64, t: f64, t_max: f64, ticks: usize) -> Option<f64> {
+/// The default grid's landing.
+const DELTA: f64 = 0.125;
+
+/// A transport playing at `speed`.
+fn transport(speed: f64, looping: bool) -> Transport {
+    Transport {
+        playing: true,
+        speed,
+        looping,
+    }
+}
+
+/// Every playhead the clock writes under `transport`, from `t`, over `ticks` ticks of a running mock clock, the figure
+/// always at the playhead.
+fn written(transport: Transport, t: f64, t_max: f64, ticks: usize) -> Vec<f64> {
     let mut clock = Clock::new();
     let mut source = MockClock::running();
     let mut at = t;
-    let mut last = None;
+    let mut out = Vec::new();
     for _ in 0..=ticks {
-        let playback = Playback {
-            playing: true,
-            speed,
+        let playing = Playing {
+            transport,
             t: at,
-            t_max,
+            horizon: Horizon::at(t_max),
+            figure: Figure {
+                at_playhead: true,
+                latched: false,
+            },
         };
         if let Some(SetField {
             edit: Edit::Render(RenderField::Playhead(p)),
             no_history,
-        }) = clock.frame(&mut source, playback)
+        }) = clock.frame(&mut source, &playing)
         {
             assert!(no_history);
             at = p.t;
-            last = Some(p.t);
+            out.push(p.t);
         }
     }
-    last
+    out
+}
+
+/// The clock's last playhead at `speed`, not looping.
+fn played(speed: f64, t: f64, t_max: f64, ticks: usize) -> Option<f64> {
+    written(transport(speed, false), t, t_max, ticks)
+        .last()
+        .copied()
 }
 
 #[test]
 fn mock_time_speed_scales_play_and_stays_in_its_range() {
     let one = played(1.0, 0.0, MOCK_T_MAX, 60).unwrap();
     let two = played(2.0, 0.0, MOCK_T_MAX, 60).unwrap();
-    assert!((one - 60.0 * MOCK_DT).abs() < 1e-9, "{one}");
-    assert!(
-        (two - 2.0 * one).abs() < 1e-9,
-        "twice the speed, twice the t: {two}"
+    assert_eq!(one, 60.0 * DELTA, "a landing a tick");
+    assert_eq!(two, 120.0 * DELTA, "two landings a tick");
+    assert_eq!(
+        played(0.125, 0.0, MOCK_T_MAX, 60),
+        Some(7.0 * DELTA),
+        "a landing every eighth tick"
     );
-    rejects("a speed that does not scale", || {
-        assert!((one - two).abs() < 1e-9)
-    });
+    rejects("a speed that does not scale", || assert_eq!(one, two));
     // The speed's steps: R-404's Bounded, 1/100 of its range, kept in it, at both ends.
     let (lo, hi) = SPEED_RANGE;
     let step = (hi - lo) / 100.0;
@@ -174,7 +201,7 @@ fn mock_time_speed_scales_play_and_stays_in_its_range() {
 #[test]
 fn mock_time_play_stops_at_the_horizon() {
     // The clock: from just below T it writes T; from T, or past it, nothing.
-    let below = MOCK_T_MAX - MOCK_DT / 2.0;
+    let below = MOCK_T_MAX - DELTA / 2.0;
     assert_eq!(played(1.0, below, MOCK_T_MAX, 1), Some(MOCK_T_MAX));
     assert_eq!(played(1.0, MOCK_T_MAX, MOCK_T_MAX, 5), None);
     assert_eq!(played(1.0, MOCK_T_MAX + 1.0, MOCK_T_MAX, 5), None);
@@ -189,20 +216,14 @@ fn mock_time_play_stops_at_the_horizon() {
         )
     });
     // A paused clock writes nothing.
-    let mut clock = Clock::new();
-    let mut source = MockClock::running();
-    let paused = Playback {
+    let paused = Transport {
         playing: false,
-        speed: 1.0,
-        t: 0.0,
-        t_max: MOCK_T_MAX,
+        ..transport(1.0, false)
     };
-    for _ in 0..3 {
-        assert_eq!(clock.frame(&mut source, paused), None);
-    }
+    assert!(written(paused, 0.0, MOCK_T_MAX, 3).is_empty());
     // The app: playing from just below T, the playhead reaches T and the transport stops.
     let (mut app, mut h) = app();
-    app.set_field(playhead(MOCK_T_MAX - 0.1, false));
+    app.set_field(playhead(MOCK_T_MAX - 0.5, false));
     frames(&mut h, &mut app, 2);
     press_button(&mut h, &mut app, PLAY);
     frames(&mut h, &mut app, 30);
@@ -212,8 +233,70 @@ fn mock_time_play_stops_at_the_horizon() {
     let depth = now(&mut h, &mut app).1;
     press_button(&mut h, &mut app, PLAY);
     let (t, after) = now(&mut h, &mut app);
-    assert!(t < 0.2, "from the start: {t}");
+    assert!(t < 1.0, "from the start: {t}");
     assert_eq!(after, depth + 1);
+}
+
+/// Play stops at the horizon however it came there. Pass criteria: the loop turned off with the playhead at `T`, and a
+/// scrub to `T` while playing, each leave the transport paused there; the loop turned off just after it went back to 0
+/// leaves it playing. Control: the loop left on at `T`.
+#[test]
+fn mock_time_play_does_not_stand_at_the_horizon() {
+    let live = |app: &mut App<MockSide>| app.side().engine().snapshot().render.playhead.t;
+    // Played with the loop on until the playhead is `at_end`, or is back from it.
+    let looped = |at_end: bool| {
+        let (mut app, mut h) = app();
+        app.set_field(playhead(MOCK_T_MAX - 0.5, false));
+        frames(&mut h, &mut app, 2);
+        app.view.transport.looping = true;
+        app.view.transport.playing = true;
+        for _ in 0..200 {
+            let t = live(&mut app);
+            if if at_end { t >= MOCK_T_MAX } else { t < 1.0 } {
+                return (app, h);
+            }
+            frames(&mut h, &mut app, 1);
+        }
+        panic!("the playhead never came there");
+    };
+    let check = |off: bool| {
+        let (mut app, mut h) = looped(true);
+        app.view.transport.looping = !off;
+        frames(&mut h, &mut app, 3);
+        assert!(!app.view.transport.playing, "play stands at the horizon");
+        assert_eq!(live(&mut app), MOCK_T_MAX);
+    };
+    check(true);
+    rejects("the loop left on", || check(false));
+
+    let (mut app, mut h) = looped(false);
+    app.view.transport.looping = false;
+    frames(&mut h, &mut app, 3);
+    assert!(app.view.transport.playing, "play stopped just after a loop");
+
+    // The mock's frames are further apart than the app's snapshots, so the snapshot still at T is given to the clock.
+    let (mut clock, mut source) = (Clock::new(), MockClock::running());
+    let at_end = Playing {
+        transport: transport(1.0, true),
+        t: MOCK_T_MAX,
+        horizon: Horizon::at(MOCK_T_MAX),
+        figure: Figure {
+            at_playhead: true,
+            latched: false,
+        },
+    };
+    assert_eq!(clock.playhead(MOCK_T_MAX), MOCK_T_MAX);
+    while clock.frame(&mut source, &at_end).is_none() {}
+    assert_eq!(clock.playhead(MOCK_T_MAX), 0.0, "the old snapshot is read");
+
+    let (mut app, mut h) = self::app();
+    app.view.transport.playing = true;
+    app.set_field(playhead(MOCK_T_MAX, false));
+    frames(&mut h, &mut app, 3);
+    assert!(
+        !app.view.transport.playing,
+        "a scrub to the horizon plays on"
+    );
 }
 
 #[test]
@@ -223,7 +306,7 @@ fn mock_time_toggle_play_restarts_only_at_the_horizon() {
     let t_max = snapshot.sim.horizon.t;
     let paused = || Transport {
         playing: false,
-        speed: 1.0,
+        ..transport(1.0, false)
     };
     let toggled = |t: f64, transport: &mut Transport| {
         let mut s = snapshot.clone();
@@ -232,28 +315,71 @@ fn mock_time_toggle_play_restarts_only_at_the_horizon() {
         toggle_play(&s, transport, &mut edits);
         edits
     };
-    let mut transport = paused();
-    assert_eq!(toggled(t_max, &mut transport), [time::playhead_edit(0.0)]);
-    assert!(transport.playing);
-    let mut transport = paused();
+    let mut stopped = paused();
+    assert_eq!(toggled(t_max, &mut stopped), [time::playhead_edit(0.0)]);
+    assert!(stopped.playing);
+    let mut stopped = paused();
     assert_eq!(
-        toggled(t_max + 1.0, &mut transport),
+        toggled(t_max + 1.0, &mut stopped),
         [time::playhead_edit(0.0)]
     );
-    let mut transport = paused();
-    assert!(toggled(t_max - 1e-9, &mut transport).is_empty());
-    assert!(transport.playing);
+    let mut just_short = paused();
+    assert!(toggled(t_max - 1e-9, &mut just_short).is_empty());
+    assert!(just_short.playing);
     // Playing, at T, it pauses and moves nothing.
-    let mut transport = Transport {
-        playing: true,
-        speed: 1.0,
-    };
-    assert!(toggled(t_max, &mut transport).is_empty());
-    assert!(!transport.playing);
+    let mut playing = transport(1.0, false);
+    assert!(toggled(t_max, &mut playing).is_empty());
+    assert!(!playing.playing);
     rejects("a play from T that does not restart", || {
         let mut transport = paused();
         assert!(toggled(t_max, &mut transport).is_empty())
     });
+}
+
+#[test]
+fn mock_time_loop_starts_again_at_the_horizon() {
+    // The clock: T is shown, then 0, then the first landing.
+    let looped = |looping| written(transport(1.0, looping), MOCK_T_MAX - DELTA, MOCK_T_MAX, 3);
+    let want = [MOCK_T_MAX, 0.0, DELTA];
+    assert_eq!(looped(true), want);
+    rejects("the loop off", || assert_eq!(looped(false), want));
+    // The app: the loop button toggles, the loop enters no history and play goes on past T.
+    let (mut app, mut h) = app();
+    app.set_field(playhead(MOCK_T_MAX - 0.5, false));
+    frames(&mut h, &mut app, 2);
+    let depth = now(&mut h, &mut app).1;
+    press_button(&mut h, &mut app, LOOP);
+    assert!(app.view.transport.looping);
+    press_button(&mut h, &mut app, PLAY);
+    frames(&mut h, &mut app, 30);
+    let (t, after) = now(&mut h, &mut app);
+    assert!(app.view.transport.playing, "the loop plays on past T");
+    assert!(t < MOCK_T_MAX / 2.0, "from the start again: {t}");
+    assert_eq!(after, depth, "the loop enters nothing in the history");
+    press_button(&mut h, &mut app, LOOP);
+    assert!(!app.view.transport.looping);
+}
+
+#[test]
+fn mock_time_restart_puts_the_playhead_at_zero() {
+    for playing in [false, true] {
+        let (mut app, mut h) = app();
+        app.set_field(playhead(20.0, false));
+        app.view.transport.playing = playing;
+        frames(&mut h, &mut app, 2);
+        let (t, depth) = now(&mut h, &mut app);
+        assert!(t >= 20.0);
+        rejects("a playhead that has not restarted", || assert!(t < 1.0));
+        press_button(&mut h, &mut app, RESTART);
+        let (t, after) = now(&mut h, &mut app);
+        if playing {
+            assert!(t < 1.0, "playing on from 0: {t}");
+        } else {
+            assert_eq!(t, 0.0);
+        }
+        assert_eq!(app.view.transport.playing, playing, "play and pause stand");
+        assert_eq!(after, depth + 1, "one entry, as a step's");
+    }
 }
 
 // --- Step and back: one TimeStep, each an undoable SetField ------------------------------------------------------------
@@ -490,7 +616,7 @@ fn mock_time_scopes_in_order_and_their_kinds() {
     let tree = app.keyboard.tree(engine::contract::view_ui::Mode::Explore);
     assert_eq!(
         tree.children(Some(TIME)),
-        [BACK, PLAY, STEP, SPEED, SCRUBBER]
+        [RESTART, BACK, PLAY, STEP, LOOP, SPEED, SCRUBBER]
     );
     use crate::keyboard::scopes::{Arrows, StepKind};
     assert_eq!(
@@ -501,13 +627,13 @@ fn mock_time_scopes_in_order_and_their_kinds() {
         tree.get(SPEED).map(|s| s.arrows),
         Some(Arrows::Adjust(StepKind::Bounded))
     );
-    for id in [BACK, PLAY, STEP] {
+    for id in [RESTART, BACK, PLAY, STEP, LOOP] {
         assert!(tree.get(id).unwrap().activates, "{id}");
     }
     rejects("Time's elements in another order", || {
         assert_eq!(
             tree.children(Some(TIME)),
-            [PLAY, BACK, STEP, SPEED, SCRUBBER]
+            [BACK, RESTART, PLAY, STEP, LOOP, SPEED, SCRUBBER]
         )
     });
 }
@@ -515,7 +641,7 @@ fn mock_time_scopes_in_order_and_their_kinds() {
 #[test]
 fn mock_time_readouts_and_ticks() {
     assert_eq!(time::readout(12.4), "t 12.40");
-    assert_eq!(time::speed_readout(1.0), "× 1.00");
+    assert_eq!(time::speed_readout(1.0), "1.00 /frame");
     // The playhead's boundary is the latest at or before it, in integers: 12.4 = 99·Δ + 0.025, and 12.5 is boundary 100.
     assert_eq!(time::boundary_readout(12.4, 0.125), "boundary 99 · Δ 0.125");
     assert_eq!(

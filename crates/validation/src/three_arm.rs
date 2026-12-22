@@ -116,22 +116,11 @@ impl Case {
         }
     }
 
-    /// The zero view: the latent chart's `z_α × z_β` over its default window, every other coordinate 0.
+    /// [`zero_view`] at the case's horizon and pair.
     pub fn sim(&self) -> SimConfig {
-        let axis = |k: usize| core::array::from_fn(|i| if i == k { 1.0f32 } else { 0.0 });
-        let quad = Quad {
-            chart: Latent {
-                z0: [0.0; 8],
-                q1: axis(0),
-                q2: axis(1),
-            },
-            window: engine::contract::sim_config::Window::SQUARE,
-            size: [1, 1],
-        };
         SimConfig {
-            horizon: Horizon::at(self.t),
             integrator: self.integrator(),
-            ..quad.sim_key()
+            ..zero_view(self.t)
         }
     }
 
@@ -142,20 +131,43 @@ impl Case {
 
     /// The records every arm marches, row by row from the bottom left, decoded by the field's own decode.
     pub fn records(&self) -> Slots {
-        let key = self.key();
-        let marcher = Marcher::new(&self.sim(), [self.n, self.n], false).expect("the marcher");
-        let mut slots = Slots::with_capacity(self.n * self.n);
-        for i in 0..self.n * self.n {
-            let d = marcher.decoded(i).expect("the decode");
-            slots.push(
-                &narrow(&d.ic),
-                d.degenerate,
-                key.radius,
-                key.loop_values.horizon_steps,
-            );
-        }
-        slots
+        records_of(&self.sim(), self.n)
     }
+}
+
+/// The zero view to the horizon `t`: the latent chart's `z_α × z_β` over its default window, every other coordinate 0.
+pub fn zero_view(t: f64) -> SimConfig {
+    let axis = |k: usize| core::array::from_fn(|i| if i == k { 1.0f32 } else { 0.0 });
+    let quad = Quad {
+        chart: Latent {
+            z0: [0.0; 8],
+            q1: axis(0),
+            q2: axis(1),
+        },
+        window: engine::contract::sim_config::Window::SQUARE,
+        size: [1, 1],
+    };
+    SimConfig {
+        horizon: Horizon::at(t),
+        ..quad.sim_key()
+    }
+}
+
+/// The f32 records of `sim`'s window at `n × n` samples, row by row from the bottom left.
+pub fn records_of(sim: &SimConfig, n: usize) -> Slots {
+    let key = uniforms_for(sim).expect("the march key");
+    let marcher = Marcher::new(sim, [n, n], false).expect("the marcher");
+    let mut slots = Slots::with_capacity(n * n);
+    for i in 0..n * n {
+        let d = marcher.decoded(i).expect("the decode");
+        slots.push(
+            &narrow(&d.ic),
+            d.degenerate,
+            key.radius,
+            key.loop_values.horizon_steps,
+        );
+    }
+    slots
 }
 
 /// What is compared of one sample's march.
@@ -379,7 +391,12 @@ pub fn cpu_f32(case: &Case, slots: &Slots) -> Vec<End> {
 
 /// The CPU f64 arm: the same march from the same f32 records, widened.
 pub fn cpu_f64(case: &Case, slots: &Slots) -> Vec<End> {
-    let key = engine::precision::march_key(&case.sim()).expect("the f64 march key");
+    march_f64(case.occupant, &case.sim(), slots)
+}
+
+/// `slots` marched at f64 under `occupant` and what `sim` says of the march.
+pub fn march_f64(occupant: Occupant, sim: &SimConfig, slots: &Slots) -> Vec<End> {
+    let key = engine::precision::march_key(sim).expect("the f64 march key");
     let u = key.loop_uniforms();
     fn run<P: Pair, R: WrapperReal>(
         ic: &Ic<R>,
@@ -400,7 +417,7 @@ pub fn cpu_f64(case: &Case, slots: &Slots) -> Vec<End> {
             r: ic.r.map(|v| v.map(f64::from)),
             p: ic.p.map(|v| v.map(f64::from)),
         };
-        match case.occupant {
+        match occupant {
             Occupant::Default => run::<SurveyOccupant, f64>(&ic, &u, &key),
             Occupant::NoneKdk => run::<Kdk, f64>(&ic, &u, &key),
         }
@@ -461,7 +478,7 @@ pub fn faulty_starts(slots: &Slots, fault: Fault) -> Slots {
 
 /// The class of a system whose bodies 0 and 1 are swapped: a collision's and an escape's detail names a body or the pair
 /// opposite it.
-fn swapped_back((state, detail): (u32, u32)) -> (u32, u32) {
+pub fn swapped_back((state, detail): (u32, u32)) -> (u32, u32) {
     let detail = match (state, detail) {
         (STATE_COLLISION | STATE_ESCAPE, 0) => 1,
         (STATE_COLLISION | STATE_ESCAPE, 1) => 0,
@@ -648,17 +665,16 @@ impl Report {
     }
 }
 
-/// Whether each texel of an `n × n` field has a side neighbour of another class.
-fn edges(a: &[End], n: usize) -> Vec<bool> {
-    let class = |x: usize, y: usize| a[y * n + x].class;
+/// Whether each texel of an `n × n` field has a side neighbour of another class, `class(i)` being texel `i`'s.
+pub fn edges<C: PartialEq>(n: usize, class: impl Fn(usize) -> C) -> Vec<bool> {
     (0..n * n)
         .map(|i| {
             let (x, y) = (i % n, i / n);
-            let c = class(x, y);
-            (x > 0 && class(x - 1, y) != c)
-                || (x + 1 < n && class(x + 1, y) != c)
-                || (y > 0 && class(x, y - 1) != c)
-                || (y + 1 < n && class(x, y + 1) != c)
+            let c = class(i);
+            (x > 0 && class(i - 1) != c)
+                || (x + 1 < n && class(i + 1) != c)
+                || (y > 0 && class(i - n) != c)
+                || (y + 1 < n && class(i + n) != c)
         })
         .collect()
 }
@@ -670,11 +686,11 @@ fn near(i: usize, n: usize, d: usize) -> impl Iterator<Item = usize> {
         .flat_map(move |v| (x.saturating_sub(d)..=(x + d).min(n - 1)).map(move |u| v * n + u))
 }
 
-/// The boundary texels of either field with none of the other's within [`D`].
-fn misplaced(a: &[bool], b: &[bool], n: usize) -> usize {
+/// The boundary texels of either field with none of the other's within `d`.
+pub fn misplaced(a: &[bool], b: &[bool], n: usize, d: usize) -> usize {
     let lone = |from: &[bool], to: &[bool]| {
         (0..n * n)
-            .filter(|&i| from[i] && !near(i, n, D).any(|j| to[j]))
+            .filter(|&i| from[i] && !near(i, n, d).any(|j| to[j]))
             .count()
     };
     lone(a, b) + lone(b, a)
@@ -745,11 +761,11 @@ pub fn judge(gpu: &[End], cpu: &Cpu, n: usize, landing: u32) -> Report {
             .count()
     };
     checks.push(Check::new("capped", cap(gpu), cap(noise), samples));
-    let (eg, ea, eb) = (edges(gpu, n), edges(f32s, n), edges(f64s, n));
+    let [eg, ea, eb] = [gpu, f32s, f64s].map(|a| edges(n, |i| a[i].class));
     checks.push(Check::new(
         "boundary",
-        misplaced(&eg, &eb, n),
-        misplaced(&ea, &eb, n),
+        misplaced(&eg, &eb, n, D),
+        misplaced(&ea, &eb, n, D),
         samples,
     ));
     Report {

@@ -92,6 +92,7 @@ mod picking;
 mod place_routes;
 mod points_of_interest_maths;
 mod pool;
+mod prebake;
 mod precision_ring;
 mod preset_addressing_gpu;
 mod preset_library;
@@ -123,9 +124,11 @@ mod supersample;
 mod symmetry_filter;
 mod sync_quantum;
 mod synthetic;
+mod tier_table;
 mod time_coordinate;
 mod trajectory_interface;
 mod trajectory_interface_integrator;
+mod transport;
 mod virial_descriptor;
 mod warps_authoring;
 mod well_posedness;
@@ -137,7 +140,13 @@ mod layout {
     use validation::negative_control;
 
     /// The binaries whose root declares modules, and the stems of the files that are a `[[test]]` target themselves.
-    const ROOTS: [&str; 4] = ["cpu.rs", "gpu_kernel.rs", "goldens.rs", "measurements.rs"];
+    const ROOTS: [&str; 5] = [
+        "cpu.rs",
+        "gpu_kernel.rs",
+        "goldens.rs",
+        "measurements.rs",
+        "validated_chart.rs",
+    ];
 
     /// Each `tests/*.rs` file's stem is a module of a root file, or a `[[test]]` target of its own named in
     /// `Cargo.toml`. A file none reaches compiles into nothing, and its tests stop running without a word.

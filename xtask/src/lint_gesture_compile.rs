@@ -184,7 +184,9 @@ fn without_tests(code: &str) -> String {
     while let Some(i) = text[from..].find("#[cfg(test)]") {
         let at = text[..from + i].chars().count();
         if let Some(open) = (at..c.len()).find(|&j| c[j] == '{' || c[j] == ';') {
-            if c[open] == '{' {
+            // Don't blank a field's: a `#[cfg(test)]` struct field or literal field has no braces of its own, and the
+            // next `{` is past the struct's end, whose closing brace would go with it and every function after it.
+            if c[open] == '{' && !a_field(&c[at..open]) {
                 let end = close(&c, open);
                 (at..=end).for_each(|j| {
                     if c[j] != '\n' {
@@ -196,6 +198,24 @@ fn without_tests(code: &str) -> String {
         from += i + "#[cfg(test)]".len();
     }
     c.into_iter().collect()
+}
+
+/// Whether `item`, an attribute and what follows it up to its first `{` or `;`, is a struct field or a field of a
+/// struct literal: a `,` or a struct's closing `}` outside every bracket. A signature's commas are inside its
+/// parentheses or angle brackets (an arrow's `>` closes none).
+fn a_field(item: &[char]) -> bool {
+    let mut depth = 0i32;
+    let mut prev = ' ';
+    for &x in item.iter().skip_while(|&&x| x != ']').skip(1) {
+        match x {
+            '(' | '[' | '<' => depth += 1,
+            ')' | ']' | '>' if !(x == '>' && (prev == '-' || prev == '=')) => depth -= 1,
+            ',' | '}' if depth <= 0 => return true,
+            _ => {}
+        }
+        prev = x;
+    }
+    false
 }
 
 /// The type an `impl` header names: after `for` where there is one, else the first path.
@@ -454,6 +474,86 @@ const COMMON: [&str; 28] = [
     "ceil", "round", "keys", "entry", "from", "into",
 ];
 
+/// The workspace crate a file of `crates/<name>/` is in; `None` outside them.
+fn crate_of(path: &Path) -> Option<String> {
+    let parts: Vec<_> = path
+        .components()
+        .map(|c| c.as_os_str().to_string_lossy())
+        .collect();
+    parts
+        .windows(2)
+        .rev()
+        .find(|w| w[0] == "crates")
+        .map(|w| w[1].to_string())
+}
+
+/// Each workspace crate's workspace dependencies, through any chain, from the `[dependencies]` of each
+/// `crates/<name>/Cargo.toml`.
+fn depends() -> &'static std::collections::HashMap<String, std::collections::HashSet<String>> {
+    static DEPS: std::sync::OnceLock<
+        std::collections::HashMap<String, std::collections::HashSet<String>>,
+    > = std::sync::OnceLock::new();
+    DEPS.get_or_init(|| {
+        let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("../crates");
+        let names: Vec<String> = std::fs::read_dir(&crates)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|e| e.path().join("Cargo.toml").is_file())
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        let direct: std::collections::HashMap<String, Vec<String>> = names
+            .iter()
+            .map(|n| {
+                let toml =
+                    std::fs::read_to_string(crates.join(n).join("Cargo.toml")).unwrap_or_default();
+                let section = toml
+                    .split("\n[")
+                    .find(|s| s.starts_with("dependencies]"))
+                    .unwrap_or("");
+                let deps = names
+                    .iter()
+                    .filter(|m| {
+                        *m != n
+                            && section.lines().any(|l| {
+                                l.trim_start().starts_with(m.as_str())
+                                    && l.trim_start()[m.len()..]
+                                        .trim_start()
+                                        .starts_with(['=', '.'])
+                            })
+                    })
+                    .cloned()
+                    .collect();
+                (n.clone(), deps)
+            })
+            .collect();
+        names
+            .iter()
+            .map(|n| {
+                let mut seen = std::collections::HashSet::new();
+                let mut stack = vec![n.clone()];
+                while let Some(c) = stack.pop() {
+                    for d in direct.get(&c).into_iter().flatten() {
+                        if seen.insert(d.clone()) {
+                            stack.push(d.clone());
+                        }
+                    }
+                }
+                (n.clone(), seen)
+            })
+            .collect()
+    })
+}
+
+/// Whether a function in `from` can call one in `to`: the same crate, or one it depends on. Don't link by name across
+/// the other way: a lower crate's `run.idle()` is never a higher crate's `Run::idle`, however the types are named.
+fn reachable(from: &Path, to: &Path) -> bool {
+    match (crate_of(from), crate_of(to)) {
+        (Some(a), Some(b)) if a != b => depends().get(&a).is_none_or(|d| d.contains(&b)),
+        _ => true,
+    }
+}
+
 /// Whether the modules of `a` and `b` are the same, parent and child, or siblings: what a `super::` or `self::` import
 /// can reach.
 fn near(a: &Path, b: &Path) -> bool {
@@ -473,7 +573,11 @@ fn near(a: &Path, b: &Path) -> bool {
 /// that name whose type the caller's file names, or else to the only function of the name when it is not a
 /// [`COMMON`] one.
 pub(crate) fn resolve<'a>(funcs: &'a [Func], from: &Func, call: &Call) -> Vec<&'a Func> {
-    let named = || funcs.iter().filter(|f| f.name == call.name);
+    let named = || {
+        funcs
+            .iter()
+            .filter(|f| f.name == call.name && reachable(&from.path, &f.path))
+    };
     if call.method_on_self {
         return named().filter(|f| f.owner == from.owner).collect();
     }

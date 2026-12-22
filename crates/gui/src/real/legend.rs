@@ -58,9 +58,21 @@ pub fn weights(
 
 /// [`weights`] before the repeats are taken out: the pixels each sample is drawn on.
 fn drawn_on(size: [usize; 2], placement: Placement, counted: Option<Counted>) -> Vec<u64> {
+    let [columns, rows] = pixels_across(size, placement, counted);
+    rows.iter()
+        .flat_map(|&r| columns.iter().map(move |&c| r * c))
+        .collect()
+}
+
+/// The pixels each column and each row of a `size` field is drawn on; 1 each where there is no figure yet.
+pub fn pixels_across(
+    size: [usize; 2],
+    placement: Placement,
+    counted: Option<Counted>,
+) -> [Vec<u64>; 2] {
     let [w, h] = size;
     let Some(Counted { viewport, clip }) = counted else {
-        return vec![1; w * h];
+        return [vec![1; w], vec![1; h]];
     };
     let vp = viewport.map(f64::from);
     // The cell holding a pixel centre at `at` along axis `k`, of `n` cells.
@@ -84,7 +96,5 @@ fn drawn_on(size: [usize; 2], placement: Placement, counted: Option<Counted>) ->
             rows[j] += 1;
         }
     }
-    rows.iter()
-        .flat_map(|&r| columns.iter().map(move |&c| r * c))
-        .collect()
+    [columns, rows]
 }

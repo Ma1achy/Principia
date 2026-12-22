@@ -929,6 +929,7 @@
   - TASK-M4-09
 - id: TASK-M4-17
   milestone: C4
+  status: done
   title: 'The uniform-grid survey: CPU↔GPU aggregate agreement, and the prebake path'
   depends_on:
   - TASK-M4-09

@@ -38,6 +38,7 @@ pub mod contract {
     pub mod sim_uniforms;
     pub mod snapshot;
     pub mod store;
+    pub mod tiers;
     pub mod view_state;
     pub mod view_ui;
 
@@ -269,6 +270,9 @@ pub mod backwards_table;
 // documented in the module itself, whose links resolve there.
 pub mod field;
 
+/// The frame loop's clock side: playback's step over the landings.
+pub mod frame;
+
 /// The checkerboard march: half a quad's texels march each landing while the playhead plays forward.
 pub mod checkerboard;
 
@@ -284,6 +288,9 @@ pub mod measure;
 /// `cargo xtask codegen` (`ledger::reduction`), and [`QuadMeta`](quadtree::meta::QuadMeta), the CPU-side quad metadata,
 /// which is never a reduction member (§3.7, "Not reduction fields").
 pub mod quadtree;
+
+/// The prebake: a uniform grid of quads over a sim key's window, every one marched to one time and stitched.
+pub mod prebake;
 
 // The Precision ring: computeIC, computeQuad, stepOnce and decodeOnly over the kernel at f64, and the Inspector's RK45
 // reference, held outside the occupant system (parity_contract §1; TASK-M3-19): documented in the module itself.

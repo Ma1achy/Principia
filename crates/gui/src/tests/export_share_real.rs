@@ -39,8 +39,9 @@
 //! - `load_fill_undo`: a view saved in Fit and loaded into an app in Extend, and one saved in Extend loaded into Fit,
 //!   take the saved fill; Undo gives back the app's own fill with its state, Redo the loaded one. Control: the fill a
 //!   load leaves after Undo when it is set outside the load's entry (the loaded one) is not the app's own.
-//! - `state_canonical_text`: `SimConfig`'s and `RenderState`'s text in the snapshot JSON, the decoded share link and the
-//!   pxpack's inflated record is byte-equal to `canonical::to_string`'s. Control: serde_json's struct-order text is not
+//! - `state_canonical_text`: `SimConfig`'s and `RenderState`'s text in the snapshot JSON and the decoded share link is
+//!   byte-equal to `canonical::to_string`'s, and in the pxpack's inflated record `SimConfig`'s is, and `RenderState`'s
+//!   to that text without the shipped nodes' sources. Control: serde_json's struct-order text is not
 //!   in the snapshot.
 //! - `export_pair_warning`: under Heggie × KDK the snapshot, the link and the PNG carry the occupant and the measured
 //!   warning, and loading each says it; under Heggie × RK4 they carry the occupant and `"warning":null`. Control: a
@@ -49,6 +50,15 @@
 //!   both, and loading restores the mode. Control: a snapshot without the field is refused.
 //! - `export_tilt_map`: a view under Lean at τ = (30°, 20°) holds `"tilt_map":"lean"` in each carrier and reopens with
 //!   the basis bit for bit. Control: the frame reopened under the default map differs.
+//! - `png_partial_record`: a view with a custom node, exported at 48², 64² and 128²: the pixels hold the tiers the
+//!   writer says, short of the custom source at each and of the view at 48²; the file reads whole from its chunk; the
+//!   pixels alone read the same `SimConfig` and say what is missing, the playhead at the picture's horizon where the
+//!   view is; a chunk of another `SimConfig` is not read for them. Control: the pixels alone checked as whole.
+//! - `load_says_other_march_constants`: a record written under other march constants loads and says so; this build's says
+//!   nothing. Control: the changed record checked as saying nothing.
+//! - `png_other_march`: a PNG whose pixels and chunk hold one `SimConfig` under different march constants reads from its
+//!   pixels, whole or partial, and says so where they are not this build's; partial pixels read from a chunk of their
+//!   own constants. Control: the chunk alone, which says nothing of the constants the picture was drawn under.
 //! - `present_real`: present mode's capture equals F3-hidden's, in Extend and in Fit. Control: present in Fit against
 //!   F3 hidden in Extend.
 
@@ -57,7 +67,7 @@ use std::sync::Arc;
 
 use eframe::egui::{vec2, Key, Rect};
 use engine::contract::canonical;
-use engine::contract::render_state::Overlays;
+use engine::contract::render_state::{NodeId, NodeKind, Occupant, Overlays, RenderState};
 use engine::contract::set_field::{Edit, RenderField, SetField, SimField};
 use engine::contract::sim_config::{Integrator, Regularisation, Stepper, TiltMap};
 use engine::contract::view_ui::F3Fill;
@@ -699,6 +709,105 @@ fn png_pxpack_roundtrip() {
     );
 }
 
+/// A grey `side`² image's PNG with `sidecar` in its pixels and its chunk; what the pixels got.
+fn small_png(sidecar: &Sidecar, side: u32) -> (Vec<u8>, engine::render::embed::tiers::Embedded) {
+    let image = engine::render::headless::Image {
+        width: side,
+        height: side,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        bytes: vec![128; (side * side * 4) as usize],
+    };
+    let mut png = Vec::new();
+    let wrote = share::write_png(&image, sidecar, true, None, &mut png).expect("written");
+    let engine::render::embed::png::PixelEmbed::Embedded(e) = wrote else {
+        panic!("{side}²: {wrote:?}");
+    };
+    (png, e)
+}
+
+/// Adds a custom node too long for a small image's pixels: a comment of noise, so it does not deflate to nothing.
+fn add_noisy_node(render: &mut RenderState) -> NodeId {
+    let noise: String = (0..12_000)
+        .map(|i| char::from(b'a' + (crate::defaults::hash(f64::from(i)) * 26.0) as u8))
+        .collect();
+    let source = format!("// {noise}\nfn value(ctx: Ctx) -> f32 {{ return 1.0; }}\n");
+    render
+        .stain_graph
+        .add(NodeKind::Map, Occupant::Custom(source))
+        .expect("a node")
+}
+
+#[test]
+fn png_partial_record() {
+    use engine::render::embed::tiers::Tier;
+    let r = rig();
+    let (mut sim, mut render) = (
+        r.app.snapshot().sim.clone(),
+        r.app.snapshot().render.clone(),
+    );
+    sim.horizon.t = 12.5;
+    let id = add_noisy_node(&mut render);
+    let want = Sidecar::of(&sim, &render, F3Fill::Fit);
+    let mut partial_views = 0;
+    // 48² is too small for the view (864 B), so its record holds less.
+    for side in [48, 64, 128] {
+        let (png, wrote) = small_png(&want, side);
+        println!("png_partial_record: {side}²: {wrote}");
+        assert_eq!(wrote.had, Tier::Source);
+        assert!(wrote.held < Tier::Source, "{side}² holds {wrote}");
+        let (whole, from) = share::read_png(&png).expect("a sidecar");
+        assert_eq!(from, Carrier::Chunk);
+        assert!(whole == want, "the chunk's view is not the one exported");
+
+        let mut reader = png::Decoder::new(std::io::Cursor::new(&png))
+            .read_info()
+            .unwrap();
+        let mut rgba = vec![0; reader.output_buffer_size().unwrap()];
+        reader.next_frame(&mut rgba).unwrap();
+        let (alone, from) = share::read_png(&bare_png(&rgba, [side, side])).expect("a sidecar");
+        assert_eq!(from, Carrier::Pixels);
+        assert_eq!(alone.sim, want.sim, "the physics from the pixels");
+        let whole = |s: &Sidecar| assert!(s.notes.is_empty(), "{side}² says {:?}", s.notes);
+        rejects_with("the pixels alone read as whole", "² says", || {
+            whole(&alone)
+        });
+        let at_horizon = |t: f64| assert_eq!(t, 12.5, "{side}²'s playhead without a view");
+        if wrote.held < Tier::View {
+            partial_views += 1;
+            at_horizon(alone.render.playhead.t);
+            rejects_with(
+                "the start view's playhead",
+                "playhead without a view",
+                || at_horizon(crate::real::start().1.playhead.t),
+            );
+        }
+        if wrote.held >= Tier::Colour {
+            let node = alone.render.stain_graph.nodes().find(|n| n.id == id);
+            assert_eq!(node.unwrap().occupant, Occupant::None, "the custom node");
+            assert_eq!(
+                alone.render.stain_graph.nodes().count(),
+                render.stain_graph.nodes().count()
+            );
+        }
+
+        // The pixels of this view beside the chunk of another.
+        let mut other = want.clone();
+        other.sim.plane.z0[0] += 0.125;
+        let mut mixed = Vec::new();
+        let image = engine::render::headless::Image {
+            width: side,
+            height: side,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            bytes: rgba,
+        };
+        share::write_png(&image, &other, false, None, &mut mixed).expect("written");
+        let (got, from) = share::read_png(&mixed).expect("a sidecar");
+        assert_eq!(from, Carrier::Pixels, "another picture's chunk is read");
+        assert_eq!(got.sim, want.sim);
+    }
+    assert!(partial_views > 0, "no size left the view out");
+}
+
 /// Moves the rig's view off every default the test can reach: z₀, the debug view, an overlay, the playhead and Fit.
 fn moved(r: &mut Rig) {
     let mut z0 = r.app.snapshot().sim.plane.z0;
@@ -883,10 +992,22 @@ fn state_canonical_text() {
     };
     let packed =
         String::from_utf8(engine::render::embed::png::inflate(&rec.record).unwrap()).unwrap();
-    for text in [&json, &linked, &packed] {
+    for text in [&json, &linked] {
         check_holds(text, "sim", &sim);
         check_holds(text, "render", &render);
     }
+    let mut by_hash: serde_json::Value = serde_json::from_str(&render).unwrap();
+    for node in by_hash["stain_graph"]["nodes"].as_array_mut().unwrap() {
+        if let Some(shader) = node.pointer_mut("/occupant/shader") {
+            shader.as_object_mut().unwrap().remove("source");
+        }
+    }
+    check_holds(&packed, "sim", &sim);
+    check_holds(
+        &packed,
+        "render",
+        &canonical::json_to_string(&by_hash).unwrap(),
+    );
     // The control's bug: the text serde_json writes in the structs' field order.
     let plain = serde_json::to_string(&s.sim).unwrap();
     assert_ne!(plain, sim, "the control differs from the canonical text");
@@ -1134,6 +1255,88 @@ fn load_refuses_a_bad_record() {
             )
         },
     );
+}
+
+#[test]
+fn load_says_other_march_constants() {
+    let mut r = rig();
+    let s = r.app.snapshot();
+    let want = Sidecar::of(&s.sim, &s.render, r.app.view.f3_fill);
+    let changed = read_edited(&want, |v| v["march"] = "0000000000000000".into())
+        .expect("the view is the same");
+    let silent = |s: &Sidecar| assert!(s.notes.is_empty(), "it says {:?}", s.notes);
+    silent(&read_edited(&want, |_| {}).expect("the record read"));
+    rejects_with("other march constants", "other constants than this", || {
+        silent(&changed)
+    });
+    let text = want
+        .to_json()
+        .unwrap()
+        .replace(&engine::embed_payload::march_identity(), "0000000000000000");
+    let path = dir("march").join("view.json");
+    std::fs::write(&path, text).unwrap();
+    let note = load(&mut r, &path.display().to_string());
+    assert!(note.contains("other constants"), "the load's note: {note}");
+}
+
+/// A grey 128² PNG of `view`, its pixels' record under the march constants `pixels` and its chunk's under `chunk`;
+/// whether the pixels hold the whole view.
+fn png_under(view: &Sidecar, in_pixels: bool, pixels: &str, chunk: &str) -> (Vec<u8>, bool) {
+    use engine::render::embed::png::{export_png_json, ExportOptions, PixelEmbed};
+    let image = engine::render::headless::Image {
+        width: 128,
+        height: 128,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        bytes: vec![128; 128 * 128 * 4],
+    };
+    let json = view
+        .to_json()
+        .unwrap()
+        .replace(&engine::embed_payload::march_identity(), chunk);
+    let options = ExportOptions {
+        pixels: in_pixels,
+        text: true,
+    };
+    let tiers = view.tiered_under(pixels).unwrap();
+    let mut png = Vec::new();
+    let wrote = export_png_json(&image, json.as_bytes(), &tiers, options, &[], &mut png)
+        .expect("written")
+        .pixels;
+    let whole = matches!(wrote, PixelEmbed::Embedded(e) if e.held == e.had);
+    (png, whole)
+}
+
+#[test]
+fn png_other_march() {
+    let r = rig();
+    let s = r.app.snapshot();
+    let whole = Sidecar::of(&s.sim, &s.render, r.app.view.f3_fill);
+    let mut partial = whole.clone();
+    add_noisy_node(&mut partial.render);
+    let ours = engine::embed_payload::march_identity();
+    let other = "0000000000000000";
+    let check = |png: &[u8], from: Carrier, says_other: bool| {
+        let (got, carrier) = share::read_png(png).expect("a sidecar");
+        assert_eq!(carrier, from, "read from the wrong carrier");
+        let said = got.notes.iter().any(|n| n.contains("other constants"));
+        assert_eq!(said, says_other, "the notes are {:?}", got.notes);
+    };
+    for (view, is_whole) in [(&whole, true), (&partial, false)] {
+        for (pixels, chunk) in [(other, ours.as_str()), (ours.as_str(), other)] {
+            let (png, held) = png_under(view, true, pixels, chunk);
+            assert_eq!(held, is_whole, "what the pixels hold");
+            check(&png, Carrier::Pixels, pixels == other);
+        }
+    }
+    let (png, _) = png_under(&partial, true, other, other);
+    check(&png, Carrier::Chunk, true);
+    let (png, _) = png_under(&whole, true, other, other);
+    check(&png, Carrier::Pixels, true);
+
+    rejects_with("the chunk alone", "the notes are []", || {
+        let (png, _) = png_under(&whole, false, other, &ours);
+        check(&png, Carrier::Chunk, true)
+    });
 }
 
 /// The schema `v` already names.

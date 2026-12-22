@@ -455,6 +455,12 @@ jobs:
         env:
           NEXTEST_PROFILE: gpu-kernel
         run: cargo nextest run -p validation -p xtask -p engine --partition hash:${{ matrix.slice }}/2
+      # Nightly, and by hand before a release: too long for every merge. It reports, so only a broken run fails it.
+      # Optimised, as its CPU surveys take ten times as long without.
+      - name: The aggregate survey, the GPU's uniform grid against the CPU's
+        if: ${{ !cancelled() && matrix.slice == 1 && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+        timeout-minutes: 30
+        run: cargo run --release --locked -p validation --bin gate -- --root . aggregate-survey --run
       - name: Every negative control fires
         if: ${{ !cancelled() && matrix.controls }}
         run: cargo xtask controls --package ${{ matrix.controls }}

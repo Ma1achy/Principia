@@ -75,7 +75,7 @@ path = "tests/goldens.rs"
 name = "measurements"
 path = "tests/measurements.rs"
 
-# Runs cargo on a forged fixture tree.
+# Runs cargo on a forged fixture tree, and on a copy of the engine with a field added.
 [[test]]
 name = "validated_chart"
 path = "tests/validated_chart.rs"

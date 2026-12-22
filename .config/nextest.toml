@@ -272,6 +272,11 @@ success-output = "immediate"
 filter = "binary_id(=engine::gpu_kernel) & test(=baked_cap_gpu::baked_cap_v1_decode_time)"
 success-output = "immediate"
 
+# The aggregate survey's report on the job's backend, a coarse grid's: printed, never asserted.
+[[profile.gpu-kernel.overrides]]
+filter = "binary_id(=validation::gpu_kernel) & test(/^aggregate_survey_gpu::/)"
+success-output = "immediate"
+
 # Region D's baked entry against the CPU at f32: the worst eps per quantity and the bitwise count, printed on success.
 [[profile.gpu-kernel.overrides]]
 filter = "binary_id(=engine::gpu_kernel) & test(=region_d_variant_gpu::region_d_variant_gpu)"

@@ -1,0 +1,13 @@
+{
+  "gate": "survey-statistic",
+  "inputs": [
+    "threshold-covers-noise.json",
+    "no-noise-seen.json",
+    "doubling-holds.json",
+    "doubling-moves.json"
+  ],
+  "measurement": {
+    "requirement": "the parity contract, § 5",
+    "ruling": "reported, never judged"
+  }
+}

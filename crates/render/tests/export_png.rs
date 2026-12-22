@@ -20,7 +20,7 @@ use std::collections::BTreeMap;
 
 use render::embed::payload::{
     Brightness, Build, Chart, Colour, Ensemble, Escape, FastMath, IntegratorOccupant, Node,
-    Payload, Polarity, Sim, Slice, Tier, FORMAT,
+    Payload, Polarity, Quality, Sim, Slice, Tier, FORMAT,
 };
 use render::embed::png::{
     export_png, parse_text, payload_of, read_png, text_of, ExportKind, ExportOptions,
@@ -61,6 +61,13 @@ fn payload(label: &str) -> Payload {
         },
         sim: Sim {
             t_horizon: 50.0,
+            delta_sync: 0.05,
+            kernel_variant: json!("standard"),
+            quality: Quality {
+                tau: 1.25,
+                spread_copy: true,
+                ftle: false,
+            },
             dt_macro: 0.001_5,
             n_max: 64,
             r_sub: 0.05,
@@ -83,12 +90,14 @@ fn payload(label: &str) -> Payload {
             },
         },
         ensemble: Ensemble { e: 3, n: 9 },
-        colour: Colour {
+        colour: Some(Colour {
             nodes: vec![Node {
                 id: 0,
                 kind: "combiner".to_owned(),
                 occupant: Some(label.to_owned()),
                 params: BTreeMap::from([("gain".to_owned(), vec![0.5, 1.5])]),
+                ramp: None,
+                custom: false,
                 source: None,
             }],
             wires: vec![[0, 1, 0]],
@@ -97,7 +106,9 @@ fn payload(label: &str) -> Payload {
                 polarity: Polarity::Low,
                 ramp_window: [0.125, 3.5],
             }),
-        },
+            time_axis: Some(json!({"mode":"sheet"})),
+            view: Some(json!({"playhead":{"t":12.5}})),
+        }),
         tier: Tier::default(),
     }
 }
