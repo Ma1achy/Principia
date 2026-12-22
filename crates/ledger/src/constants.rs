@@ -476,7 +476,7 @@ pub const MARCH_WORKERS: ConstantBuilder = ConstantBuilder {
 /// on at every landing: 595 MiB at the CPU's 7.1 MiB a march, 132 MiB at the GPU survey's 1.6. Don't set it under that
 /// view's: its quads past the budget march from 0 at every landing. A memory bound, no physical value: a march begun
 /// again gives the same records. Admissible as expressed in canonical units: a byte count.
-// The plan is unclear here; chose a budget of the marches' own over the quad cache's 128 MiB, which holds 18 of the 84.
+// The plan is unclear here; chose a budget of the marches' own beside the quad cache's.
 pub const KEPT_MARCH_BYTES: ConstantBuilder = ConstantBuilder {
     name: "kept_march_bytes",
     value: Some(Value::Exact(671_088_640.0)),
@@ -500,21 +500,6 @@ pub const MARCH_FIRST_STRIDE: ConstantBuilder = ConstantBuilder {
     citation: Some(Citation::Corpus {
         file: "docs/contracts/principia_scheduler_contract.md",
         section: "Part 8 — Continuous refinement & the live-to-live handoff",
-    }),
-    relative_basis: None,
-    provisional: None,
-};
-
-/// The quad cache's byte budget, 128 MiB: the computed quads `engine::quadtree::cache` keeps for a view to come back to,
-/// least recently used out first once their stored words and outcomes exceed it. A memory bound, no physical value:
-/// which quads are resident changes no bit a quad holds. Admissible as expressed in canonical units: a byte count.
-pub const QUAD_CACHE_BYTES: ConstantBuilder = ConstantBuilder {
-    name: "quad_cache_bytes",
-    value: Some(Value::Exact(134_217_728.0)),
-    class: Some(Admissibility::CanonicalUnits),
-    citation: Some(Citation::Corpus {
-        file: "docs/design/principia_dd_telemetry_and_tiers.md",
-        section: "6.2a Budgeting before allocating",
     }),
     relative_basis: None,
     provisional: None,
@@ -568,6 +553,51 @@ pub const MEMORY_FIT_MARGIN: ConstantBuilder = ConstantBuilder {
     class: Some(Admissibility::CanonicalUnits),
     citation: Some(Citation::Calibration(
         "memory_tiers §7: the memory-fit safety margin",
+    )),
+    relative_basis: None,
+    provisional: Some("M5"),
+};
+
+/// The share of the memory a device has free that the computed quads and their kept marches may hold: the hard cap
+/// (`engine::memory::budget`). Measured by `cargo xtask bench process-memory`. A memory bound, no physical value: which
+/// quads are resident changes no bit a quad holds.
+// The plan is unclear here; chose one share for every tier because the tier already sets how much a view needs, and the
+// memory the rest of the machine needs is the same whichever tier runs.
+pub const MEMORY_CAP_FRACTION: ConstantBuilder = ConstantBuilder {
+    name: "memory_cap_fraction",
+    value: Some(Value::Exact(0.5)),
+    class: Some(Admissibility::CanonicalUnits),
+    citation: Some(Citation::Calibration(
+        "memory_tiers §4.1: the share of the free memory the cache may hold",
+    )),
+    relative_basis: None,
+    provisional: Some("M5"),
+};
+
+/// The share of its cap past which the quad cache is under pressure (`engine::memory::pressure`): the tree stops
+/// growing there. The room above it holds the quads one frame may land, so the cache is never past its cap before the
+/// tree has stopped. Measured by `cargo xtask bench process-memory`.
+pub const MEMORY_PRESSURE_ONSET: ConstantBuilder = ConstantBuilder {
+    name: "memory_pressure_onset",
+    value: Some(Value::Exact(0.9)),
+    class: Some(Admissibility::CanonicalUnits),
+    citation: Some(Citation::Calibration(
+        "dd_telemetry_and_tiers 6.2a: where the tree stops growing",
+    )),
+    relative_basis: None,
+    provisional: Some("M5"),
+};
+
+/// The free memory taken for a device that does not say, 1 GiB: every browser but Chromium's, and an operating system
+/// whose reading fails.
+// The plan is unclear here; chose 1 GiB because half of it holds the default tier's whole view and a phone's browser
+// ends a page that takes much more.
+pub const MEMORY_ASSUMED_BYTES: ConstantBuilder = ConstantBuilder {
+    name: "memory_assumed_bytes",
+    value: Some(Value::Exact(1_073_741_824.0)),
+    class: Some(Admissibility::CanonicalUnits),
+    citation: Some(Citation::Calibration(
+        "memory_tiers §7: the memory of a device that does not report it",
     )),
     relative_basis: None,
     provisional: Some("M5"),
@@ -2821,11 +2851,13 @@ pub const REGISTER: &[ConstantBuilder] = &[
     FORWARD_TABLE_CHUNK,
     SURVEY_QUAD_SIDE,
     SURVEY_TILE_SIDE,
-    QUAD_CACHE_BYTES,
     DISPLAY_TARGETS,
     RENDER_TARGETS,
     MEMORY_FIXED_BYTES,
     MEMORY_FIT_MARGIN,
+    MEMORY_CAP_FRACTION,
+    MEMORY_PRESSURE_ONSET,
+    MEMORY_ASSUMED_BYTES,
     MARCH_WORKERS,
     KEPT_MARCH_BYTES,
     MARCH_FIRST_STRIDE,

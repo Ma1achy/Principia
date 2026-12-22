@@ -569,6 +569,7 @@ fn policy_of(arm: &Arm) -> Policy {
         third_scale: arm.third_scale,
         integration_floor: arm.integration_floor,
         balance: arm.balance,
+        grows: true,
     }
 }
 

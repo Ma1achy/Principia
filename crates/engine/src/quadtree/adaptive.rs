@@ -244,6 +244,9 @@ pub struct Policy {
     /// The 2:1 balance: a leaf the view sees two or more levels coarser than a neighbour splits
     /// ([`Decision::BalanceForced`]).
     pub balance: bool,
+    /// Whether the tree may grow. Off, under memory pressure, a split none of whose quads is held yet is
+    /// `BudgetExhausted`. Don't stop a split with some of its quads held: the picture would go coarser.
+    pub grows: bool,
 }
 
 impl Policy {
@@ -693,6 +696,8 @@ pub struct Tree {
     pub refused_by_trust: Vec<QuadAddress>,
     /// The quads the 2:1 balance made: a child of a leaf it split, which the criterion did not ask for.
     pub balance_forced: Vec<QuadAddress>,
+    /// The quads whose split waits for memory ([`Policy::grows`]).
+    pub held_back: Vec<QuadAddress>,
 }
 
 impl Tree {
@@ -1038,8 +1043,18 @@ fn descend(t: &mut Tree, address: QuadAddress, complexity: f64, at: &Look) {
     let over_budget = policy
         .budget_level
         .is_some_and(|deepest| level + 1 > deepest);
+    let held_back = !policy.grows
+        && !over_budget
+        && children.is_some_and(|c| c.iter().all(|&c| matches!(held(c), Held::Not)));
+    if held_back
+        && (forced.contains(&address) || quadrants.iter().any(|q| q.0 == Some(Decision::Split)))
+    {
+        t.held_back.push(address);
+    }
     let quadrants = quadrants.map(|(d, share)| match d {
-        Some(Decision::Split) if over_budget => (Some(Decision::BudgetExhausted), share),
+        Some(Decision::Split) if over_budget || held_back => {
+            (Some(Decision::BudgetExhausted), share)
+        }
         d => (d, share),
     });
     // The balance splits a whole leaf's cell (its four quadrants) or a quadrant's, after the criterion and never in its
@@ -1049,6 +1064,7 @@ fn descend(t: &mut Tree, address: QuadAddress, complexity: f64, at: &Look) {
     let quadrants: [(Option<Decision>, f64); 4] = std::array::from_fn(|k| match quadrants[k] {
         (Some(d), share)
             if d.balances()
+                && !held_back
                 && level < policy.deepest(camera)
                 && (forced.contains(&address)
                     || children.is_some_and(|c| forced.contains(&c[k]))) =>

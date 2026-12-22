@@ -23,7 +23,9 @@
 //! earlier landing where a landing costs the same; and a dear quad nobody comes back to outlives only about its own
 //! cost's worth of cheaper evictions. Don't drop the clock and weigh cost by recency alone: a budget filled with an old
 //! key's dear quads would never let one go, and the view's cheap new quads would evict each other for ever. The quad just
-//! inserted is never the victim, and a quad larger than the whole budget is not kept.
+//! inserted is never the victim, and a quad larger than the whole budget is not kept. The budget is the caller's and may
+//! move ([`QuadCache::set_budget`]): the app's is a share of the memory the device has ([`crate::memory::budget`]).
+//! [`QuadCache::reclaim`] evicts in the same order down to a size the caller names.
 //!
 //! **Pins** ([`QuadCache::pin`]) hold the quads the view draws and asks for, the ancestors that stand in for missing
 //! ones, and the baseline cover with its ancestor chain ([`super::pins`]): a pinned quad is never a victim, so a budget
@@ -33,7 +35,7 @@
 //! In memory only, and the same code in the browser: nothing here touches a file or reads the time. The costs are
 //! measured by the source, so which quads are held can differ between runs, never what a quad holds.
 
-use ledger::constants::QUAD_CACHE_BYTES;
+use std::collections::{BTreeMap, HashMap};
 
 use super::device::Device;
 use super::repeat::{Image, Repeats};
@@ -42,9 +44,6 @@ use crate::contract::keys::SimKey;
 use crate::contract::sim_config::SimConfig;
 use crate::field::{Outcome, Record};
 use crate::field_service::Body;
-
-/// The default byte budget.
-pub const BUDGET: usize = QUAD_CACHE_BYTES.number() as usize;
 
 /// What a cached quad is: the sim key it was computed under, its quad and its resolution.
 #[derive(Clone, Debug, PartialEq)]
@@ -272,11 +271,25 @@ fn without_driver(source: &Source) -> Source {
     }
 }
 
+/// The parts of a key that are quick to hash: a lookup compares sim keys only among the entries that share them.
+type Slot = (QuadAddress, usize, u32, Option<u32>);
+
+fn slot(key: &QuadKey) -> Slot {
+    (key.address, key.n, key.copy, key.landing)
+}
+
 /// The cache ([the module](self)).
 pub struct QuadCache {
-    /// Oldest first: the next victim is at the front.
-    entries: Vec<Entry>,
+    /// Each entry under the count of its last use, so the least recently used is first.
+    entries: BTreeMap<u64, Entry>,
+    /// The entries' places by [`slot`]. Don't look a key up by walking the entries: a frame looks up hundreds, and a
+    /// budget of gigabytes holds thousands.
+    index: HashMap<Slot, Vec<u64>>,
+    /// The next use's count.
+    uses: u64,
     bytes: usize,
+    /// Of them, the pinned entries'.
+    pinned_bytes: usize,
     budget: usize,
     /// The highest resistance evicted so far.
     clock: f64,
@@ -284,9 +297,10 @@ pub struct QuadCache {
     fault: Option<Fault>,
 }
 
+/// A cache with no budget, which never evicts.
 impl Default for QuadCache {
     fn default() -> Self {
-        Self::with_budget(BUDGET)
+        Self::with_budget(usize::MAX)
     }
 }
 
@@ -294,8 +308,11 @@ impl QuadCache {
     /// A cache holding up to `budget` bytes.
     pub fn with_budget(budget: usize) -> Self {
         Self {
-            entries: Vec::new(),
+            entries: BTreeMap::new(),
+            index: HashMap::new(),
+            uses: 0,
             bytes: 0,
+            pinned_bytes: 0,
             budget,
             clock: 0.0,
             #[cfg(feature = "controls")]
@@ -349,20 +366,74 @@ impl QuadCache {
         }
     }
 
-    fn position(&self, key: &QuadKey) -> Option<usize> {
-        self.entries.iter().position(|e| self.matches(e, key))
+    /// Whether a lookup compares every entry: under a fault that leaves out a part of the key the index is by.
+    #[cfg(feature = "controls")]
+    fn unindexed(&self) -> bool {
+        matches!(
+            self.fault,
+            Some(Fault::IgnoreAddress | Fault::IgnoreN | Fault::IgnoreCopy | Fault::IgnoreLanding)
+        )
+    }
+
+    #[cfg(not(feature = "controls"))]
+    fn unindexed(&self) -> bool {
+        false
+    }
+
+    fn position(&self, key: &QuadKey) -> Option<u64> {
+        if self.unindexed() {
+            return self
+                .entries
+                .iter()
+                .find(|(_, e)| self.matches(e, key))
+                .map(|(at, _)| *at);
+        }
+        self.index
+            .get(&slot(key))?
+            .iter()
+            .copied()
+            .find(|at| self.matches(&self.entries[at], key))
+    }
+
+    /// Puts `entry` in as the most recently used.
+    fn put(&mut self, entry: Entry) -> u64 {
+        let at = self.uses;
+        self.uses += 1;
+        self.bytes += entry.bytes;
+        if entry.pinned {
+            self.pinned_bytes += entry.bytes;
+        }
+        self.index.entry(slot(&entry.key)).or_default().push(at);
+        self.entries.insert(at, entry);
+        at
+    }
+
+    /// Takes the entry at `at` out.
+    fn take(&mut self, at: u64) -> Option<Entry> {
+        let entry = self.entries.remove(&at)?;
+        self.bytes -= entry.bytes;
+        if entry.pinned {
+            self.pinned_bytes -= entry.bytes;
+        }
+        let of = slot(&entry.key);
+        if let Some(places) = self.index.get_mut(&of) {
+            places.retain(|p| *p != at);
+            if places.is_empty() {
+                self.index.remove(&of);
+            }
+        }
+        Some(entry)
     }
 
     /// The body of the quad `key` names, which becomes the most recently used; `None` where it is not held.
     pub fn get(&mut self, key: &QuadKey) -> Option<&Body> {
-        let at = self.position(key)?;
+        let mut at = self.position(key)?;
         if !self.touch_fault() {
-            let mut entry = self.entries.remove(at);
+            let mut entry = self.take(at)?;
             entry.resistance = self.resistance(&entry.cost);
-            self.entries.push(entry);
-            return self.entries.last().map(|e| &e.body);
+            at = self.put(entry);
         }
-        Some(&self.entries[at].body)
+        Some(&self.entries[&at].body)
     }
 
     #[cfg(feature = "controls")]
@@ -377,12 +448,12 @@ impl QuadCache {
 
     /// The body of the quad `key` names, with no change of its recency; `None` where it is not held.
     pub fn peek(&self, key: &QuadKey) -> Option<&Body> {
-        self.position(key).map(|at| &self.entries[at].body)
+        self.position(key).map(|at| &self.entries[&at].body)
     }
 
     /// The key the quad `key` names is held under: its flavour ([`QuadKey::checkered`]) the body's, whatever `key`'s.
     pub fn held_key(&self, key: &QuadKey) -> Option<&QuadKey> {
-        self.position(key).map(|at| &self.entries[at].key)
+        self.position(key).map(|at| &self.entries[&at].key)
     }
 
     /// Whether the quad `key` names is held as `key`'s own flavour.
@@ -393,11 +464,7 @@ impl QuadCache {
 
     /// Drops the quad `key` names: whether it was held.
     pub fn remove(&mut self, key: &QuadKey) -> bool {
-        let Some(at) = self.position(key) else {
-            return false;
-        };
-        self.bytes -= self.entries.remove(at).bytes;
-        true
+        self.position(key).and_then(|at| self.take(at)).is_some()
     }
 
     /// Whether the quad `key` names is held, with no change of its recency.
@@ -419,30 +486,44 @@ impl QuadCache {
         if !whole || bytes > self.budget {
             return false;
         }
-        let mut pinned = false;
-        if let Some(at) = self.position(&key) {
-            let old = self.entries.remove(at);
-            pinned = old.pinned;
-            self.bytes -= old.bytes;
-        }
-        self.bytes += bytes;
-        self.entries.push(Entry {
+        let old = self.position(&key).and_then(|at| self.take(at));
+        let entry = Entry {
+            resistance: self.resistance(&cost),
             key,
             body,
             bytes,
             cost,
-            resistance: self.resistance(&cost),
-            pinned,
-        });
-        while self.bytes > self.budget && self.entries.len() > 1 {
-            let Some(victim) = self.victim() else { break };
-            let gone = self.entries.remove(victim);
-            self.bytes -= gone.bytes;
+            pinned: old.is_some_and(|old| old.pinned),
+        };
+        let newest = self.put(entry);
+        self.evict_to(self.budget, Some(newest));
+        true
+    }
+
+    /// Evicts the unpinned quads of least resistance until at most `bytes` are held or only pinned quads are left: how
+    /// many went.
+    pub fn reclaim(&mut self, bytes: usize) -> usize {
+        self.evict_to(bytes, None)
+    }
+
+    /// [`QuadCache::reclaim`], never taking the entry at `spare`.
+    fn evict_to(&mut self, bytes: usize, spare: Option<u64>) -> usize {
+        let mut gone = 0;
+        while self.bytes > bytes {
+            let Some(victim) = self.victim(spare).and_then(|at| self.take(at)) else {
+                break;
+            };
+            gone += 1;
             if !self.no_aging() {
-                self.clock = self.clock.max(gone.resistance);
+                self.clock = self.clock.max(victim.resistance);
             }
         }
-        true
+        gone
+    }
+
+    /// Moves the budget. Nothing is evicted until the next insert or [`QuadCache::reclaim`].
+    pub fn set_budget(&mut self, budget: usize) {
+        self.budget = budget;
     }
 
     /// The resistance of a quad of `cost` used now.
@@ -456,47 +537,49 @@ impl QuadCache {
         self.clock + cost.rebuild_ms()
     }
 
-    /// The entry to evict: the unpinned one, not the newest, of least resistance; the least recent of a tie. `None`
-    /// where every other quad is pinned.
-    fn victim(&self) -> Option<usize> {
+    /// The entry to evict: the unpinned one, not `spare`, of least resistance; the least recent of a tie. `None` where
+    /// every other quad is pinned.
+    fn victim(&self, spare: Option<u64>) -> Option<u64> {
+        let mut others = self.entries.iter().filter(|(at, _)| Some(**at) != spare);
         if self.evict_newest() {
-            return Some(self.entries.len() - 2);
+            return others.next_back().map(|(at, _)| *at);
         }
         let ignore_pins = self.ignores_pins();
-        self.entries[..self.entries.len() - 1]
-            .iter()
-            .enumerate()
+        others
             .filter(|(_, e)| ignore_pins || !e.pinned)
             .min_by(|(a, x), (b, y)| x.resistance.total_cmp(&y.resistance).then(a.cmp(b)))
-            .map(|(at, _)| at)
+            .map(|(at, _)| *at)
     }
 
     /// Pins the quad `key` names so it is never evicted: whether it is held.
     pub fn pin(&mut self, key: &QuadKey) -> bool {
-        match self.position(key) {
-            Some(at) => {
-                self.entries[at].pinned = true;
-                true
-            }
-            None => false,
+        let Some(entry) = self.position(key).and_then(|at| self.entries.get_mut(&at)) else {
+            return false;
+        };
+        if !entry.pinned {
+            entry.pinned = true;
+            self.pinned_bytes += entry.bytes;
         }
+        true
     }
 
     /// Releases every pin.
     pub fn unpin_all(&mut self) {
-        for entry in &mut self.entries {
+        for entry in self.entries.values_mut() {
             entry.pinned = false;
         }
+        self.pinned_bytes = 0;
     }
 
     /// What the quad `key` names took to compute; `None` where it is not held.
     pub fn cost(&self, key: &QuadKey) -> Option<Cost> {
-        self.position(key).map(|at| self.entries[at].cost)
+        self.position(key).map(|at| self.entries[&at].cost)
     }
 
     /// Whether the quad `key` names is held and pinned.
     pub fn is_pinned(&self, key: &QuadKey) -> bool {
-        self.position(key).is_some_and(|at| self.entries[at].pinned)
+        self.position(key)
+            .is_some_and(|at| self.entries[&at].pinned)
     }
 
     /// The finest held quad that contains the one `key` names (its parent, else its grandparent, and so on to the
@@ -571,6 +654,11 @@ impl QuadCache {
         self.bytes
     }
 
+    /// The bytes an eviction could give back: the unpinned quads'.
+    pub fn evictable(&self) -> usize {
+        self.bytes - self.pinned_bytes
+    }
+
     /// The byte budget.
     pub fn budget(&self) -> usize {
         self.budget
@@ -578,6 +666,6 @@ impl QuadCache {
 
     /// The quads held, least recently used first.
     pub fn keys(&self) -> impl Iterator<Item = &QuadKey> {
-        self.entries.iter().map(|e| &e.key)
+        self.entries.values().map(|e| &e.key)
     }
 }
