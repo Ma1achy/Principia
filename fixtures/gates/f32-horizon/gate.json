@@ -1,0 +1,18 @@
+{
+  "gate": "f32-horizon",
+  "inputs": [
+    "control-inside.json",
+    "control-explained.json",
+    "control-unexplained.json",
+    "control-past-horizon.json",
+    "control-not-measured.json",
+    "control-past-horizon-read-as-a-parting.json",
+    "control-unexplained-read-as-explained.json",
+    "control-tenth.json",
+    "control-tenth-of-all-ever-parted.json"
+  ],
+  "measurement": {
+    "requirement": "the f32 predictability horizon, measured on the kernel the atlas runs",
+    "ruling": "measured and reported, never a threshold"
+  }
+}

@@ -1,0 +1,284 @@
+{
+  "rows": [
+    {
+      "backend": "host",
+      "measured": {
+        "adapter": "the survey's lanes on the CPU, no GPU",
+        "occupant": "Heggie × Rk4",
+        "t": 30.0,
+        "seed": 4161,
+        "charts": [
+          {
+            "chart": "latent",
+            "pairs": 16,
+            "escaped": 14,
+            "collided": 0,
+            "past": [
+              0,
+              0
+            ],
+            "tenth": [
+              null,
+              null
+            ],
+            "counts": [
+              null,
+              null
+            ],
+            "largest_chord": [
+              2.9577953433252403e-6,
+              4.824494165780256e-6,
+              0.000011297681719841426
+            ]
+          },
+          {
+            "chart": "L_z-E",
+            "pairs": 16,
+            "escaped": 15,
+            "collided": 1,
+            "past": [
+              0,
+              0
+            ],
+            "tenth": [
+              null,
+              null
+            ],
+            "counts": [
+              null,
+              null
+            ],
+            "largest_chord": [
+              4.790716517060385e-6,
+              7.4105171350734314e-6,
+              0.00005652211943047548
+            ]
+          },
+          {
+            "chart": "Burrau (nu, K)",
+            "pairs": 48,
+            "escaped": 15,
+            "collided": 17,
+            "past": [
+              4,
+              1
+            ],
+            "tenth": [
+              25.375,
+              null
+            ],
+            "counts": [
+              [
+                4,
+                27
+              ],
+              null
+            ],
+            "largest_chord": [
+              1.8186945014573448e-6,
+              4.963537303398474e-6,
+              0.00011083235091596604
+            ]
+          },
+          {
+            "chart": "third body at rest",
+            "pairs": 256,
+            "escaped": 10,
+            "collided": 210,
+            "past": [
+              45,
+              8
+            ],
+            "tenth": [
+              10.75,
+              26.125
+            ],
+            "counts": [
+              [
+                8,
+                59
+              ],
+              [
+                5,
+                44
+              ]
+            ],
+            "largest_chord": [
+              3.671498252156871e-7,
+              7.3904628267658044e-6,
+              0.009327350276182417
+            ]
+          },
+          {
+            "chart": "Broucke-Henon",
+            "pairs": 16,
+            "escaped": 0,
+            "collided": 0,
+            "past": [
+              0,
+              0
+            ],
+            "tenth": [
+              null,
+              null
+            ],
+            "counts": [
+              null,
+              null
+            ],
+            "largest_chord": [
+              0.000039061934681365316,
+              0.00011732513993626106,
+              0.0003045797220201809
+            ]
+          }
+        ],
+        "growth": 0.5042633765703227
+      }
+    },
+    {
+      "backend": "vulkan-lavapipe",
+      "measured": {
+        "adapter": "adapter: llvmpipe (LLVM 20.1.2, 256 bits) | backend: Vulkan | driver: llvmpipe Mesa 25.2.8-0ubuntu0.24.04.5 (LLVM 20.1.2)",
+        "occupant": "Heggie × Rk4",
+        "t": 30.0,
+        "seed": 4161,
+        "charts": [
+          {
+            "chart": "latent",
+            "pairs": 16,
+            "escaped": 14,
+            "collided": 0,
+            "past": [
+              0,
+              0
+            ],
+            "tenth": [
+              null,
+              null
+            ],
+            "counts": [
+              null,
+              null
+            ],
+            "largest_chord": [
+              2.9549756385547143e-6,
+              5.057463265620048e-6,
+              0.00001119853471383822
+            ]
+          },
+          {
+            "chart": "L_z-E",
+            "pairs": 16,
+            "escaped": 15,
+            "collided": 1,
+            "past": [
+              0,
+              0
+            ],
+            "tenth": [
+              null,
+              null
+            ],
+            "counts": [
+              null,
+              null
+            ],
+            "largest_chord": [
+              4.667990394851806e-6,
+              7.46090293856167e-6,
+              0.00005478324538415132
+            ]
+          },
+          {
+            "chart": "Burrau (nu, K)",
+            "pairs": 48,
+            "escaped": 15,
+            "collided": 17,
+            "past": [
+              4,
+              1
+            ],
+            "tenth": [
+              26.0,
+              null
+            ],
+            "counts": [
+              [
+                4,
+                27
+              ],
+              null
+            ],
+            "largest_chord": [
+              1.8691994166014487e-6,
+              5.12113319170392e-6,
+              0.00010444363445006925
+            ]
+          },
+          {
+            "chart": "third body at rest",
+            "pairs": 256,
+            "escaped": 10,
+            "collided": 209,
+            "past": [
+              46,
+              8
+            ],
+            "tenth": [
+              10.625,
+              25.25
+            ],
+            "counts": [
+              [
+                7,
+                61
+              ],
+              [
+                5,
+                44
+              ]
+            ],
+            "largest_chord": [
+              3.698125810518029e-7,
+              7.342685661548277e-6,
+              0.00974059256597829
+            ]
+          },
+          {
+            "chart": "Broucke-Henon",
+            "pairs": 16,
+            "escaped": 0,
+            "collided": 0,
+            "past": [
+              0,
+              0
+            ],
+            "tenth": [
+              null,
+              null
+            ],
+            "counts": [
+              null,
+              null
+            ],
+            "largest_chord": [
+              0.00004490813752761979,
+              0.00011429285686374255,
+              0.0002659554780037698
+            ]
+          }
+        ],
+        "growth": 0.605172454326566
+      }
+    },
+    {
+      "backend": "metal",
+      "measured": null
+    },
+    {
+      "backend": "dx12",
+      "measured": null
+    }
+  ]
+}

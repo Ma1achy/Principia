@@ -68,6 +68,7 @@ mod hold_class;
 mod hold_encode;
 mod inspector;
 mod inspector_routing;
+mod inspector_traces;
 mod invariant_second_sheet_mc;
 mod keys;
 mod legend_chart_position;

@@ -372,7 +372,9 @@ only integrates the starting systems the CPU hands it.
 - FTLE on the GPU: the f32 shadow form and the horizon map (TASK-M4-13)
 - Seam cross-check views on GPU payloads, and the live steps-per-interval heatmap (TASK-M4-14)
 - The closure field on the Config α×β z_q = 0 plane: free-fall orbits light up (TASK-M4-15)
-- The pixel inspector's engine side: f64 trace, f32 GPU trace and the divergence overlay (TASK-M4-16)
+- The pixel inspector's engine side: f64 trace, f32 GPU trace and the divergence overlay (TASK-M4-16). Built
+  (`engine::inspector::traces`, `cargo xtask gate f32-horizon`); the horizon is measured on the CPU's lanes and lavapipe,
+  not yet on Metal or DX12, and the Inspector window does not call it yet
 - The uniform-grid survey: CPU↔GPU aggregate agreement, and the prebake path (TASK-M4-17). `engine::prebake` marches
   uniform quads to one time and stitches them; `gate survey-statistic --measure` sets the sampling noise and
   `gate aggregate-survey --run` reports the GPU against the CPU within it, nightly
