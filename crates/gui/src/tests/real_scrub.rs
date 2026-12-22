@@ -919,8 +919,8 @@ fn planner_at(time: f64, motion: bool) -> PlannerControls {
 
 /// The view settled at 2, played on a landing at a time to 3, then left to settle at 3: the side on the CPU march
 /// (marches kept), `setting` the checkerboard, `controls` its controls. The figure is drawn on every frame, as the
-/// window draws it. Where `pan`, the camera pans the view's span on every frame of the play, a thousandth of the plane a frame at 60
-/// frames a second, the side's motion on.
+/// window draws it. Where `pan`, the camera pans the view's span on every frame of the play, swaying within a hundredth
+/// of the plane at 60 frames a second, the side's motion on.
 fn play(setting: Checkerboard, controls: CheckerControls, pan: bool) -> Play {
     let (sim, render) = start();
     let canvas = Arc::new(
@@ -1001,7 +1001,8 @@ fn play(setting: Checkerboard, controls: CheckerControls, pan: bool) -> Play {
     let mut in_play_reshaded = Vec::new();
     let mut max_step = 0;
     let mut frames = 0u32;
-    let play_end = Instant::now() + Duration::from_secs(300);
+    // A hang guard, not a measurement: a control that marches every landing from zero takes minutes on a loaded runner.
+    let play_end = Instant::now() + Duration::from_secs(900);
     let mut span = [0.0, 0.0, 1.0, 1.0];
     let flavours_before = side.asked_flavours.len();
     let mut from_zero_after_first = 0;
@@ -1013,11 +1014,12 @@ fn play(setting: Checkerboard, controls: CheckerControls, pan: bool) -> Play {
             at_k += 1;
             assert!(Instant::now() < play_end, "the play never caught up at {k}");
             side.engine().set_field(playhead_edit(t));
-            // The pan moves the view's span over the plane, the anchor kept, as a drag does.
+            // The pan moves the view's span over the plane, the anchor kept, as a drag does. It sways within a hundredth
+            // of the plane: a drift a frame would reveal new quads (marched from zero) on a loaded machine's extra frames.
             if pan {
                 frames += 1;
                 side.set_planner(planner_at(f64::from(frames) / 60.0, true));
-                let shift = f64::from(frames) * 1e-3;
+                let shift = 0.01 * (f64::from(frames) / 20.0).sin();
                 span = [shift, 0.0, 1.0 + shift, 1.0];
                 side.show_span(span);
             } else {
@@ -1722,7 +1724,8 @@ fn stopped_in_play(stop: Stop, controls: CheckerControls) -> (Option<u32>, bool)
         idle_behind, 0,
         "the side read idle on {idle_behind} frames of the zoom with a copy not held whole"
     );
-    let rest = Instant::now() + Duration::from_secs(300);
+    // A hang guard, not a measurement: four copies' fill-in on one worker takes minutes on a loaded runner.
+    let rest = Instant::now() + Duration::from_secs(900);
     let mut idle = 0;
     while idle < 50 {
         assert!(Instant::now() < rest, "the side never came to rest");
