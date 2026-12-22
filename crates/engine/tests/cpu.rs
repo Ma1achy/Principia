@@ -35,6 +35,7 @@ mod curved_view;
 mod custom_duplicate;
 mod decode_dispatch;
 mod decode_saturated_beta;
+mod domain_skip;
 mod edge_clamp;
 mod edge_clamp_floor;
 mod edge_composed;

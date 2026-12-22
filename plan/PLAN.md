@@ -420,7 +420,9 @@ table.
   choice of level from the view's size on screen are built (the vertical slice); the per-quad refinement is not
 - The quad request: the quad, its sim key, its cache key and the planner's flags (TASK-M5-04). Built, with the sample
   positions of the CPU backend (the quad's window; texel centres); the per-quad uniforms are not
-- Chart-domain quad skip and the label of skipped pixels (TASK-M5-05)
+- Chart-domain quad skip and the label of skipped pixels (TASK-M5-05). Built: the march's worker asks the chart's
+  `validate` about each quad copy, and labels one wholly outside the domain without asking the backend. The planner does
+  not ask, because labelling a quad takes milliseconds and the planner runs on the frame's thread
 - Sim key, render key, cache identity and the payload compatibility signature (TASK-M5-06)
 - Payload store: the per-copy index map, chunk sharding, SimState and word in lockstep (TASK-M5-07)
 - The current-state cache: lookup, resume points, preview vs refined, no history (TASK-M5-08)

@@ -467,6 +467,13 @@ coordinates and checks each shown axis on its own (R-538 TF2.1; `principia_lines
      masses, reads it as the chart's range, not its feasibility (`principia_chart_decoder_contract.md` Part 3, step 3;
      physics review 5911915550 of PR #546).
    - Mixed-axis charts inherit both axes' constraints.
+
+   **What a pixel outside carries.** A point this layer refuses and the decode gives no system is labelled
+   `decode_failed`, with the decoder's own reason in `detail` and the decoded descriptor beside it. It never steps, so
+   its record is the same at every landing. A quad wholly outside is skipped (`principia_scheduler_contract.md`
+   Part 6), and each of its pixels carries that same label, its own `detail` and descriptor included, bit for bit what
+   marching the quad would store. So no pixel is unlabelled, and no backend is given an initial condition of a skipped
+   quad. A point this layer refuses but the decode still draws as a system is marched and carries its outcome.
 3. **Decode sanity.** After decoding: all masses positive; CoM at the origin and total momentum zero, both within
    tolerance. This catches individually valid coordinates that combine into a degenerate configuration.
    **There is no coincident-bodies rejection (R-13).** A looked-up IC takes the same path as any pixel: bodies
