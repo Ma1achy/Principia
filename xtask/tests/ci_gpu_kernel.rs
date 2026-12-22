@@ -1226,18 +1226,69 @@ fn uses(ci: &Yaml, job: &str, action: &str) -> Vec<Yaml> {
 /// downloading it at once run out of time.
 #[cfg(unix)]
 fn check_archive_stripped(ci: &str) {
-    let ci = parse(ci);
-    let archive: Vec<String> = steps_of(&ci, "build-tests")
+    let archive = archive_command(ci);
+    assert!(
+        archive.contains(r#"--config 'profile.test.strip="debuginfo"'"#),
+        "the archive keeps its binaries' debug info: {archive}"
+    );
+}
+
+/// The one command that archives the tests.
+#[cfg(unix)]
+fn archive_command(ci: &str) -> String {
+    let archive: Vec<String> = steps_of(&parse(ci), "build-tests")
         .iter()
         .filter_map(|s| s["run"].as_str())
         .filter(|r| r.starts_with("cargo nextest archive"))
         .map(str::to_owned)
         .collect();
     assert_eq!(archive.len(), 1, "build-tests archives the tests once");
-    assert!(
-        archive[0].contains(r#"--config 'profile.test.strip="debuginfo"'"#),
-        "the archive keeps its binaries' debug info: {}",
-        archive[0]
+    archive[0].clone()
+}
+
+/// The archive's tests are built with debug assertions and overflow checks, whatever their optimisation level: without
+/// them, tests that exist only under `debug_assertions` vanish and an overflow wraps in silence.
+#[cfg(unix)]
+fn check_archive_checked(ci: &str) {
+    let archive = archive_command(ci);
+    for check in ["debug-assertions", "overflow-checks"] {
+        assert!(
+            archive.contains(&format!("--config 'profile.test.{check}=true'")),
+            "the archive is built without {check}: {archive}"
+        );
+    }
+}
+
+#[test]
+#[cfg(unix)]
+fn test_archive_keeps_its_checks() {
+    check_archive_checked(CI);
+}
+
+#[cfg(unix)]
+negative_control!(
+    test_archive_keeps_its_checks,
+    "an archive built with debug assertions off",
+    expected = "the archive is built without debug-assertions",
+    check_archive_checked(&edited(
+        CI,
+        "profile.test.debug-assertions=true",
+        "profile.test.debug-assertions=false"
+    ))
+);
+
+#[cfg(all(unix, feature = "controls"))]
+mod archive_unchecked_overflow {
+    use super::*;
+    negative_control!(
+        test_archive_keeps_its_checks,
+        "an archive built without overflow checks",
+        expected = "the archive is built without overflow-checks",
+        check_archive_checked(&edited(
+            CI,
+            "          --config 'profile.test.overflow-checks=true'\n",
+            ""
+        ))
     );
 }
 
@@ -1254,7 +1305,7 @@ negative_control!(
     expected = "the archive keeps its binaries' debug info",
     check_archive_stripped(&edited(
         CI,
-        r#" --config 'profile.test.strip="debuginfo"'"#,
+        r#"--config 'profile.test.strip="debuginfo"'"#,
         ""
     ))
 );
