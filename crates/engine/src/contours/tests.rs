@@ -886,8 +886,10 @@ mod summed_control {
 
 // ── contour_steps ──────────────────────────────────────────────────────────────────────────────────────────────────
 //
-// Pass: the lines are the same, bit for bit, whether the grid is evaluated at once, three rows at a time, or on the
-// pool's workers. Control: a pass that misses a row.
+// Pass: the lines are the same, bit for bit, whether the grid is evaluated and solved at once, three rows and one unit of
+// solving at a time, or on the pool's workers; and between two looks at whether to go on, a solve decodes at most
+// `MOST` points, four edges' worth, with the lines taking at least ten times that in all. Controls: a pass that misses a
+// row; the lines solved in one go.
 
 fn check_steps(skip: bool) {
     let source = ChartSource::new(&Preset::LzEnergy.sim(), WHOLE).unwrap();
@@ -909,16 +911,74 @@ fn check_steps(skip: bool) {
     }
     if skip {
         for sheet in &mut evaluation.sheets {
-            sheet.values.rotate_left(size[0]);
+            sheet.grid.values.rotate_left(size[0]);
         }
     }
-    let stepped = evaluation.finish(&source, &sets, &mut held, None);
-    assert_eq!(whole, stepped, "the stepped grid draws other lines");
+    while !evaluation.solve(&source, &sets, &mut held, None, &|| false) {}
+    assert_eq!(
+        whole,
+        evaluation.into_lines(),
+        "the stepped grid draws other lines"
+    );
+}
+
+/// Four edges solved with every evaluation one can take.
+const MOST: usize = 4 * 80;
+
+/// A source that counts the points decoded.
+struct Counted(ChartSource, core::sync::atomic::AtomicUsize);
+
+impl Source for Counted {
+    fn read(&self, at: [f64; 2], wanted: &Wanted, out: &mut [f64; VARIABLES]) -> bool {
+        self.1.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+        self.0.read(at, wanted, out)
+    }
+}
+
+fn check_shares(asked: bool) {
+    use core::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+    let source = Counted(
+        ChartSource::new(&Preset::LzEnergy.sim(), WHOLE).unwrap(),
+        AtomicUsize::new(0),
+    );
+    let mut many = set("E", &[]);
+    many.levels = Levels::Count(40);
+    let sets = [many, set("r12", &[1.0])];
+    let mut evaluation = Evaluation::new(&sets, [160, 40]);
+    evaluation.advance(&source, usize::MAX, None);
+    let start = source.1.load(Relaxed);
+    let (last, most) = (AtomicUsize::new(start), AtomicUsize::new(0));
+    let more = || {
+        if asked {
+            let now = source.1.load(Relaxed);
+            most.fetch_max(now - last.swap(now, Relaxed), Relaxed);
+        }
+        true
+    };
+    assert!(evaluation.solve(&source, &sets, &mut [None; 2], None, &more));
+    more();
+    let all = source.1.load(Relaxed) - start;
+    most.fetch_max(source.1.load(Relaxed) - last.load(Relaxed), Relaxed);
+    assert!(all >= 10 * MOST, "only {all} points in all");
+    let most = most.load(Relaxed);
+    assert!(most <= MOST, "{most} points between two looks");
 }
 
 #[test]
 fn contour_steps() {
     check_steps(false);
+    check_shares(true);
+}
+
+mod shares_control {
+    use super::*;
+
+    negative_control!(
+        contour_steps,
+        "the lines solved without a look at the time",
+        expected = "points between two looks",
+        check_shares(false)
+    );
 }
 
 negative_control!(

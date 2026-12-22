@@ -559,3 +559,40 @@ fn code_views_show_the_text_compiled_and_problems_the_authors_line() {
     let texts = frame_texts(&mut h, &mut app);
     rejects("the fixed graph's frame", || marked(&texts));
 }
+
+/// Pass criterion: ten Explore frames with the default sets read no record for the playhead's lines; with a set at the
+/// playhead shown, ten frames read them once, and once more after the next payload; with it hidden, none.
+/// Control: the set at the playhead shown from the start.
+fn check_records_read(shown: bool) {
+    use engine::render::lines::model::ReadAt;
+    let (sim, _) = start();
+    let stored = Cpu.stored(&sim, [4, 4]).expect("the stored field");
+    let (side, canvas) = open_capture(&Cpu, [4, 4], None).expect("the real side");
+    let mut app = App::new(side, FORMAT);
+    app.view.mode = Mode::Explore;
+    let mut h = Headless::new(SIZE, PIXELS_PER_POINT);
+    let mut read = |app: &mut App<RealSide>| {
+        let before = canvas.scalars_read.load(Ordering::SeqCst);
+        for _ in 0..10 {
+            let _ = h.frame(app, Vec::new());
+        }
+        canvas.scalars_read.load(Ordering::SeqCst) - before
+    };
+    if shown {
+        app.lines.sets[0].read_at = ReadAt::Playhead;
+    }
+    assert_eq!(read(&mut app), 0, "records read for no line");
+    app.lines.sets[0].read_at = ReadAt::Playhead;
+    assert_eq!(read(&mut app), 1, "records read again for one payload");
+    canvas.set_payload(Payload::stored(stored.clone()));
+    assert_eq!(read(&mut app), 1, "the next payload's records not read");
+    app.lines.sets[0].visible = false;
+    canvas.set_payload(Payload::stored(stored));
+    assert_eq!(read(&mut app), 0, "records read for a hidden line");
+}
+
+#[test]
+fn the_records_are_read_only_for_a_line_at_the_playhead() {
+    check_records_read(false);
+    rejects("a set at the playhead shown", || check_records_read(true));
+}

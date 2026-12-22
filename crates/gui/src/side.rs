@@ -663,7 +663,7 @@ pub struct FigureScalars {
     /// The quantities' names, as an expression writes them.
     pub names: Vec<&'static str>,
     /// Each quantity's samples, rows from the bottom (`t` up); NaN where a record has no value.
-    pub columns: Vec<Vec<f64>>,
+    pub columns: Arc<Vec<Vec<f64>>>,
 }
 
 /// The figure as the app draws it (R-406; R-467 D2): its viewport's size in physical pixels, the shown rect's placement

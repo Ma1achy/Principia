@@ -1046,6 +1046,7 @@ mod contours {
     use crate::tests::support::rejects;
     use eframe::egui::{pos2, Rect};
     use engine::render::lines::model::ReadAt;
+    use std::sync::Arc;
 
     fn scalars() -> FigureScalars {
         let (w, h) = (5, 4);
@@ -1054,10 +1055,10 @@ mod contours {
             rect: [0.0, 0.0, 1.0, 1.0],
             size: [w, h],
             names: vec!["E", "virial"],
-            columns: vec![
+            columns: Arc::new(vec![
                 (0..w * h).map(|i| (i % w) as f64).collect(),
                 vec![1.0; w * h],
-            ],
+            ]),
         }
     }
 

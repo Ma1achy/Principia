@@ -117,7 +117,7 @@ pub const ALLOWED: [Allowed; 14] = [
     },
     Allowed {
         path: "crates/render/src/headless.rs",
-        names: &["read_back", "render"],
+        names: &["read_back", "render", "render_with"],
         purpose: Purpose::Capture,
         why: "an offscreen render read for a golden or a screenshot",
     },

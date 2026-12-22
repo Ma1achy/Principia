@@ -571,49 +571,108 @@ negative_control!(
     ])
 );
 
-/// Whether, for every row, the node's picture is the generated text's, bit for bit; `how` makes the ramp the node is.
-fn check_pictures(how: &dyn Fn(&FieldRamp) -> FieldRamp) {
+/// The parts the rows are drawn in, a test each: every row is a pipeline or two to compile, and in one test they take
+/// half of what a balanced CI shard does.
+const PARTS: usize = 4;
+
+/// The rows part `part` draws: one in [`PARTS`] of them all.
+fn part_rows(part: usize) -> Vec<(Slot, String, FieldRamp)> {
+    [Slot::Colour, Slot::Brightness]
+        .into_iter()
+        .flat_map(|slot| ramps(slot).into_iter().map(move |(f, r)| (slot, f, r)))
+        .skip(part)
+        .step_by(PARTS)
+        .collect()
+}
+
+/// Whether, for every row of part `part`, the node's picture is the generated text's, bit for bit; `how` makes the ramp
+/// the node is.
+fn check_pictures(part: usize, how: &dyn Fn(&FieldRamp) -> FieldRamp) {
     let h = GpuHarness::new().expect("a GPU device");
     let old = before();
     let mut rows = 0;
-    for slot in [Slot::Colour, Slot::Brightness] {
-        for (field, ramp) in ramps(slot) {
-            let shape = slot.shape();
-            let node = how(&ramp);
-            let was = &old[&format!("{field} {}", slot_name(slot))];
-            let now = node.node_text(shape).unwrap_or_else(|e| panic!("{e}"));
-            let post = (slot == Slot::Brightness).then(|| {
-                (
-                    old[&format!("{field} post")].clone(),
-                    node.node_text(Shape::Recolour)
-                        .unwrap_or_else(|e| panic!("{e}")),
-                )
-            });
-            let a = picture(&h, &field, shape, was, post.as_ref().map(|p| p.0.as_str()));
-            let b = picture(&h, &field, shape, &now, post.as_ref().map(|p| p.1.as_str()));
-            let n = a.iter().zip(&b).filter(|(x, y)| x != y).count();
-            assert_eq!(
-                n,
-                0,
-                "{field} {}: {n} pixel(s) differ from the generated ramp's",
-                shape.function()
-            );
-            rows += 1;
-        }
+    for (slot, field, ramp) in part_rows(part) {
+        let shape = slot.shape();
+        let node = how(&ramp);
+        let was = &old[&format!("{field} {}", slot_name(slot))];
+        let now = node.node_text(shape).unwrap_or_else(|e| panic!("{e}"));
+        let post = (slot == Slot::Brightness).then(|| {
+            (
+                old[&format!("{field} post")].clone(),
+                node.node_text(Shape::Recolour)
+                    .unwrap_or_else(|e| panic!("{e}")),
+            )
+        });
+        let a = picture(&h, &field, shape, was, post.as_ref().map(|p| p.0.as_str()));
+        let b = picture(&h, &field, shape, &now, post.as_ref().map(|p| p.1.as_str()));
+        let n = a.iter().zip(&b).filter(|(x, y)| x != y).count();
+        assert_eq!(
+            n,
+            0,
+            "{field} {}: {n} pixel(s) differ from the generated ramp's",
+            shape.function()
+        );
+        rows += 1;
     }
     println!("rows drawn, none with a differing pixel: {rows}");
 }
 
-#[test]
-fn every_ramp_draws_the_picture_it_drew() {
-    check_pictures(&|r| r.clone());
+/// `parts`, drawn, are every ramp of both slots, once.
+fn check_parts(parts: &[usize]) {
+    let mut drawn: Vec<String> = parts
+        .iter()
+        .flat_map(|&p| part_rows(p))
+        .map(|(slot, field, _)| format!("{field} {}", slot_name(slot)))
+        .collect();
+    drawn.sort();
+    let mut all: Vec<String> = [Slot::Colour, Slot::Brightness]
+        .into_iter()
+        .flat_map(|slot| {
+            ramps(slot)
+                .into_iter()
+                .map(move |(f, _)| format!("{f} {}", slot_name(slot)))
+        })
+        .collect();
+    all.sort();
+    assert_eq!(drawn, all, "the parts aren't every ramp once");
 }
 
-negative_control!(
-    every_ramp_draws_the_picture_it_drew,
-    "the node made as the next field",
-    expected = "pixel(s) differ from the generated ramp's",
-    check_pictures(&next_field)
+/// The parts' tests, and the check that they are all of them.
+macro_rules! parts {
+    ($($name:ident = $part:literal),+) => {
+        $(
+            #[test]
+            fn $name() {
+                check_pictures($part, &|r| r.clone());
+            }
+
+            negative_control!(
+                $name,
+                "the node made as the next field",
+                expected = "pixel(s) differ from the generated ramp's",
+                check_pictures($part, &next_field)
+            );
+        )+
+
+        #[test]
+        fn the_parts_draw_every_ramp_once() {
+            check_parts(&[$($part),+]);
+        }
+
+        negative_control!(
+            the_parts_draw_every_ramp_once,
+            "a part no test draws",
+            expected = "the parts aren't every ramp once",
+            check_parts(&[$($part),+][1..])
+        );
+    };
+}
+
+parts!(
+    every_ramp_draws_the_picture_it_drew_0 = 0,
+    every_ramp_draws_the_picture_it_drew_1 = 1,
+    every_ramp_draws_the_picture_it_drew_2 = 2,
+    every_ramp_draws_the_picture_it_drew_3 = 3
 );
 
 // ── The specs the golden scenes and the runtime copies use ────────────────────────────────────────────────────────

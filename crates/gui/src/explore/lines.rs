@@ -8,6 +8,7 @@
 //! the sim key: a line setting is display only.
 
 use std::cell::RefCell;
+use std::sync::Arc;
 
 use eframe::egui::{self, Color32, FontId, Mesh, Pos2, Rect, Vec2};
 use engine::render::colour::space::linear_to_srgb;
@@ -15,11 +16,11 @@ use engine::render::lines::axes::{
     build as build_axes, major_values, AxesDrawing, Preset, Scale, TickText,
 };
 use engine::render::lines::contour::{extract, level_range, levels, Grid};
-use engine::render::lines::draw::{build, Drawing, Request};
+use engine::render::lines::draw::{build, Drawing, Request, Text};
 use engine::render::lines::expr::Expr;
 use engine::render::lines::ink::{to_linear, Func, Linear};
 use engine::render::lines::model::{
-    Axes, ContourSet, Levels, Library, LineRef, ReadAt, DASHED_SECONDARY, GRID, SCREEN_CONTOUR,
+    Axes, ContourSet, Ink, Levels, Library, LineRef, ReadAt, DASHED_SECONDARY, GRID, SCREEN_CONTOUR,
 };
 use engine::render::lines::polyline::{Polyline, Pt};
 
@@ -62,6 +63,32 @@ pub struct LinesState {
     /// The sets of the starting state, evaluated on the chart's decode.
     contours: RefCell<Contours>,
     cache: RefCell<Option<Cached>>,
+    strokes: RefCell<Option<Strokes>>,
+    /// How often the strokes were built.
+    #[cfg(test)]
+    built: std::cell::Cell<usize>,
+}
+
+/// What the strokes over the figure are drawn from.
+#[derive(Debug, PartialEq)]
+struct Under {
+    requests: Vec<Request>,
+    clip: Rect,
+    span: [f64; 4],
+    /// The figure's colours, where a line's ink reads them. Don't hold them for fixed ink: every refinement of the
+    /// picture would then build the strokes again.
+    ground: Option<FigureGround>,
+    /// The text's size on the screen depends on it.
+    pixels_per_point: f32,
+}
+
+/// The strokes and labels over the figure as last built: a still view paints them again. The lines have a vertex about
+/// every point of the figure, so building them is most of a frame.
+#[derive(Debug)]
+struct Strokes {
+    under: Under,
+    meshes: Vec<Arc<Mesh>>,
+    labels: Vec<Text>,
 }
 
 /// The contours of every set at the playhead, as last extracted, and the ranges their levels are held to.
@@ -229,6 +256,9 @@ impl Default for LinesState {
             points: crate::explore::points::PointsState::default(),
             contours: RefCell::default(),
             cache: RefCell::new(None),
+            strokes: RefCell::default(),
+            #[cfg(test)]
+            built: Default::default(),
         }
     }
 }
@@ -243,6 +273,15 @@ impl LinesState {
     pub fn set_axes(&mut self, preset: Preset) {
         self.preset = preset;
         self.axes = Axes::preset(preset);
+    }
+
+    /// Whether a line shown reads the records at the playhead.
+    pub fn reads_playhead(&self) -> bool {
+        self.visible
+            && self
+                .sets
+                .iter()
+                .any(|s| s.visible && s.read_at == ReadAt::Playhead)
     }
 
     /// Whether a contour set's lines are still being evaluated for the view shown.
@@ -376,7 +415,7 @@ pub(crate) fn extract_sets(
             let mut vars = vec![0.0; names.len()];
             let values = (0..w * h)
                 .map(|i| {
-                    for (v, column) in vars.iter_mut().zip(&scalars.columns) {
+                    for (v, column) in vars.iter_mut().zip(scalars.columns.iter()) {
                         *v = column[i];
                     }
                     expr.eval(&vars)
@@ -501,12 +540,12 @@ fn paint_text(
     draw(corner, colour_of.0);
 }
 
-/// Draws `drawing`'s meshes and then its placed labels with `painter`.
-fn paint_drawing(painter: &egui::Painter, drawing: &Drawing) {
-    for mesh in meshes(drawing) {
-        painter.add(mesh);
+/// Draws `meshes` and then the placed `labels` with `painter`.
+fn paint_strokes(painter: &egui::Painter, meshes: &[Arc<Mesh>], labels: &[Text]) {
+    for mesh in meshes {
+        painter.add(Arc::clone(mesh));
     }
-    for text in &drawing.labels {
+    for text in labels {
         let p = &text.placed;
         paint_text(
             painter,
@@ -628,12 +667,33 @@ pub fn paint_figure(
         }
     }
     requests.extend(extra);
-    let drawing = build(
-        &requests,
-        &Func(|p| ground_at(ground, clip, span, p)),
-        &measure_with(&painter),
-    );
-    paint_drawing(&painter, &drawing);
+    let reads_ground = requests
+        .iter()
+        .any(|r| matches!(r.style.ink, Ink::Smart { .. }));
+    let under = Under {
+        requests,
+        clip,
+        span,
+        ground: reads_ground.then(|| ground.clone()),
+        pixels_per_point: painter.ctx().pixels_per_point(),
+    };
+    let mut strokes = state.strokes.borrow_mut();
+    if strokes.as_ref().is_none_or(|s| s.under != under) {
+        #[cfg(test)]
+        state.built.set(state.built.get() + 1);
+        let drawing = build(
+            &under.requests,
+            &Func(|p| ground_at(ground, clip, span, p)),
+            &measure_with(&painter),
+        );
+        *strokes = Some(Strokes {
+            under,
+            meshes: meshes(&drawing).into_iter().map(Arc::new).collect(),
+            labels: drawing.labels,
+        });
+    }
+    let strokes = strokes.as_ref().expect("the strokes were just built");
+    paint_strokes(&painter, &strokes.meshes, &strokes.labels);
 }
 
 /// The axes' lines and labels for the figure at `figure` (points, y down) whose axes read `ranges`.
@@ -823,5 +883,117 @@ mod tests {
         let default = LinesState::from_flags(None, None).expect("no flag");
         assert!(default.landmarks && default.equator);
         assert!(std::panic::catch_unwind(|| check_none(&LinesState::default())).is_err());
+    }
+
+    const CLIP: Rect = Rect {
+        min: Pos2::new(10.0, 20.0),
+        max: Pos2::new(210.0, 140.0),
+    };
+
+    /// What one frame's figure is drawn from.
+    #[derive(Clone)]
+    struct Scene {
+        line: Request,
+        span: [f64; 4],
+        ground: FigureGround,
+    }
+
+    type Change = fn(&mut Scene);
+
+    fn scene(ink: Ink) -> Scene {
+        let mut style = Library::default()
+            .resolve(&LineRef::named(SCREEN_CONTOUR))
+            .expect("the style");
+        style.ink = ink;
+        Scene {
+            line: Request {
+                line: Polyline::open(vec![[20.0, 30.0], [120.0, 90.0], [200.0, 60.0]]),
+                style,
+                label: Some(-0.2),
+                text: None,
+            },
+            span: [0.0, 0.0, 1.0, 1.0],
+            ground: FigureGround {
+                rect: [0.0, 0.0, 1.0, 1.0],
+                size: [1, 1],
+                rgba: vec![0, 0, 0, 255],
+                background: [0; 3],
+            },
+        }
+    }
+
+    /// One frame of `scene` on `state`: what it paints.
+    fn painted(ctx: &egui::Context, state: &LinesState, scene: &Scene) -> Vec<egui::Shape> {
+        let axes = [0, 1].map(|_| Axis {
+            name: String::new(),
+            low: 0.0,
+            high: 1.0,
+        });
+        let mut out = ctx.run_ui(Default::default(), |ui| {
+            paint_figure(
+                state,
+                ui.painter(),
+                CLIP,
+                scene.span,
+                &axes,
+                false,
+                (&scene.ground, None, None, vec![scene.line.clone()]),
+            );
+        });
+        out.textures_delta.clear();
+        out.shapes.into_iter().map(|s| s.shape).collect()
+    }
+
+    /// Pass criterion: ten frames of a still figure build its strokes once. After a change of the line, its style, the
+    /// span or, under smart ink, the colours beneath, a frame builds them once more and paints what a state that never
+    /// drew the old ones paints; under fixed ink a change of the colours builds nothing.
+    /// Controls: the strokes dropped each frame; the old strokes taken for the new figure's.
+    fn check_strokes(dropped: bool, stale: bool) {
+        let smart = Ink::Smart {
+            radius: 6.0,
+            hysteresis: 0.25,
+            mode: engine::render::lines::model::SmartMode::LightDark,
+        };
+        let changes: [(&str, Change); 4] = [
+            ("line", |s| s.line.line.points[1][1] = 100.0),
+            ("style", |s| s.line.style.stroke.width += 1.0),
+            ("span", |s| s.span = [0.0, 0.0, 0.5, 0.5]),
+            ("colours", |s| s.ground.rgba = vec![255; 4]),
+        ];
+        for (name, change) in changes {
+            for ink in [Ink::Fixed, smart] {
+                let ctx = egui::Context::default();
+                let state = LinesState::default();
+                let mut scene = scene(ink);
+                for _ in 0..10 {
+                    if dropped {
+                        *state.strokes.borrow_mut() = None;
+                    }
+                    painted(&ctx, &state, &scene);
+                }
+                assert_eq!(state.built.get(), 1, "a still figure's strokes built again");
+                change(&mut scene);
+                let fresh = LinesState::default();
+                let want = painted(&ctx, &fresh, &scene);
+                if stale {
+                    let under = fresh.strokes.take().expect("strokes").under;
+                    state.strokes.borrow_mut().as_mut().expect("strokes").under = under;
+                }
+                assert!(
+                    painted(&ctx, &state, &scene) == want,
+                    "the strokes of the old {name}"
+                );
+                let again = usize::from(name != "colours" || ink != Ink::Fixed);
+                assert_eq!(state.built.get(), 1 + again, "after a change of the {name}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_still_figure_keeps_its_strokes() {
+        use crate::tests::support::rejects;
+        check_strokes(false, false);
+        rejects("the strokes dropped", || check_strokes(true, false));
+        rejects("the old strokes kept", || check_strokes(false, true));
     }
 }
