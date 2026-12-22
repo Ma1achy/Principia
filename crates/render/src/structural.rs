@@ -1,7 +1,6 @@
-//! The CPU mirror of the structural occupants (debug_tooling_plan §F; colour_composition §6; render_gui_spec §12.1;
-//! TASK-M1-13), for the assertions that compare their renders with it: the structural debug views under
-//! `shaders/wgsl/frag/debug/` (`s_depth`, `s_state`, …), which read `ctx.quad`, and the post occupants under
-//! `shaders/wgsl/frag/recolour/`: the fallback ancestor tint and the pending hatch. Each
+//! The CPU mirror of what draws the scheduler's state, for the assertions that compare their renders with it: the
+//! structural debug views under `shaders/wgsl/frag/debug/` (`s_depth`, `s_state`, …), which read `ctx.quad`, and the
+//! compositor's quad marks, the fallback tint and the pending hatch ([`crate::quad_marks`]). Each
 //! function computes, in f64, what its WGSL namesake computes in f32; the styling constants are the definition
 //! REQ-TOOL-124 writes into debug_tooling_plan §F, which the WGSL files hold too (`render/tests/structural.rs` holds
 //! them to these). Colours are linear RGB unless a name says sRGB.
@@ -156,7 +155,7 @@ pub fn mix(a: Rgb, b: Rgb, t: f64) -> Rgb {
     [0, 1, 2].map(|c| a[c] + (b[c] - a[c]) * t)
 }
 
-/// The fallback tint (`frag/post/fallback_tint.wgsl`) on `rgb` for a quad whose `ancestor_gap` is `gap`: mixed
+/// The fallback tint (`quad_marks.wgsl`'s `fallback_tint`) on `rgb` for a quad whose `ancestor_gap` is `gap`: mixed
 /// [`FALLBACK_OPACITY`] toward [`FALLBACK_TINT_SRGB8`] when the gap is above 0; unchanged at 0 and where the lane is
 /// absent.
 pub fn fallback_tint(rgb: Rgb, gap: u32) -> Rgb {
@@ -174,7 +173,7 @@ pub fn pending_on(frag_xy: [f64; 2]) -> bool {
     (p[0] - p[1]).rem_euclid(PENDING_PERIOD) < PENDING_LINE
 }
 
-/// The pending hatch (`frag/post/pending_hatch.wgsl`) on `rgb` at the pixel `frag_xy` of a quad in `state`: a pending
+/// The pending hatch (`quad_marks.wgsl`'s `pending_hatch`) on `rgb` at the pixel `frag_xy` of a quad in `state`: a pending
 /// quad's line pixels in [`PENDING_SRGB8`]; every other pixel unchanged.
 pub fn pending_hatch(rgb: Rgb, state: u32, frag_xy: [f64; 2]) -> Rgb {
     if state == PENDING && pending_on(frag_xy) {

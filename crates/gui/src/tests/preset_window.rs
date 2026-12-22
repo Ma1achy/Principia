@@ -9,6 +9,8 @@
 //!   `Presets` if production, else its debug group's name; every registry debug view under `group_of`'s name; a row is
 //!   locked exactly where its file is debug or its entry is locked, and holds its file's measure; each preset's graph
 //!   is its own row's, by exact graph and by `Catalogue::loaded`;
+//! - `edited`: a site-blend preset with a sharpness no preset has is still on its own row, though they all hold the same
+//!   nodes;
 //! - `badge`: filtered to one locked row, the list names one lock badge and paints one (its body and shackle as
 //!   shapes, since no font of the theme has a padlock glyph); to one production row, neither;
 //! - `fork`: after a combiner choice on the loaded "Quad top-left (RB)", the graph holds the choice, the preset loaded
@@ -114,6 +116,37 @@ fn check_by_group(c: &Content) {
         );
         assert_eq!(r.map(|r| r.locked), Some(e.locked), "{}: its lock", e.id);
     }
+}
+
+/// The row a preset is on once `edit` has set one of its params, for each site-blend preset.
+fn check_edited_stays_its_row(row_of: &dyn Fn(&StainGraph) -> Option<usize>) {
+    let mut seen = 0;
+    for p in preset::library().expect("the presets") {
+        let Some(n) = p.graph.nodes().find(|n| n.params.contains_key("sharpness")) else {
+            continue;
+        };
+        let own = catalogue().loaded(&p.graph).expect("its row");
+        let mut edited = p.graph.clone();
+        edited
+            .set_param(n.id, "sharpness", vec![5.5])
+            .expect("a sharpness");
+        assert_eq!(row_of(&edited), Some(own), "{}: left its row", p.id);
+        seen += 1;
+    }
+    assert!(seen >= 2, "{seen} site blends");
+}
+
+#[test]
+fn preset_window_an_edited_preset_stays_its_row() {
+    check_edited_stays_its_row(&|g| catalogue().loaded(g));
+    let first = preset::library()
+        .expect("the presets")
+        .into_iter()
+        .find(|p| p.graph.nodes().any(|n| n.params.contains_key("sharpness")))
+        .expect("a site blend");
+    rejects("the first row of the same nodes", || {
+        check_edited_stays_its_row(&|_| catalogue().loaded(&first.graph))
+    });
 }
 
 #[test]

@@ -493,7 +493,9 @@ Refinement where the picture needs it, and zoom past the f32 floor through the o
   gate / tolerance pair sweep are not
 - Merging under a live playhead: coarsening, resident count and merge memory (TASK-M6-06)
 - The linearised decoder: x₀ and J_D in f64 on the CPU, x₀ + J_D·δ expanded on the CPU in f64 and narrowed once
-  (TASK-M6-07)
+  (TASK-M6-07). Built, J_D by the chart's exact slopes and a morph's by differences checked against its exact decode;
+  no quad is routed to it until the switchover. A tilt, a linear axis mapping and a curved chart under other links have
+  no patch and are decoded exactly
 - The decoder switchover and AT_F32_FLOOR: DECODE_MODE, collapse detection, the linear-path uniform (TASK-M6-08)
 - The per-quad measure weight |det J_D| and the quantitative-claims path (TASK-M6-09)
 - The integration floor: quads the integrator does not resolve stop refining, flagged floor-limited (TASK-M6-10).
@@ -739,7 +741,9 @@ sequences, measurement and research tools, the browser build and the release che
 - Research (v2): continuation, Poincaré return map, side by side with linked views (11_research.png) (TASK-M8-36)
 - Browser build (v1 web): the wasm engine in a Web Worker on an OffscreenCanvas, the main-thread shell, coi-
   serviceworker (TASK-M8-37)
-- V1 web's membranes: set_field and SAB input in, the ~10 Hz snapshot out, the inspector worker (TASK-M8-38)
+- V1 web's membranes: set_field and SAB input in, the ~10 Hz snapshot out, the inspector worker (TASK-M8-38). Built: both
+  workers' entries, the messages and input cells, the GUI's remote engine and the lint. Not built: the page starting
+  them (it still runs the whole app on its main thread), a consumer for the motion, and click-to-inspect in the page
 - The fixed scripted suite and the calibration campaign (TASK-M8-39)
 - Benchmark scenarios as data, one runner, and `prin bench run/show/report/compare` (TASK-C8-01)
 - Browser gates: Tier-N on real browsers, and the Playwright fragment goldens (TASK-M8-40)

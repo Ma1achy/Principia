@@ -36,6 +36,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::contract::stain::folder::Folder;
 use crate::contract::stain::graph::{GraphError, Node, NodeId, NodeKind, Occupant, StainGraph};
+use crate::contract::stain::modes::Mode;
 use crate::contract::stain::ramp::Ramp;
 
 /// The id prefix of the per-field sources the by-name `field` form stands for: `source/ctx.E_0` is the shipped `field` source set to `E_0`.
@@ -237,6 +238,8 @@ struct NodeForm {
     /// Each `field` uniform's field by its name, never its place in the ledger's order, which a ledger change moves.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     fields: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    modes: Vec<Mode>,
 }
 
 /// The uniforms of node `n`'s code that are fields, each with the fields it chooses among.
@@ -277,6 +280,7 @@ impl Serialize for Node {
             params,
             ramp: self.ramp.clone(),
             fields,
+            modes: self.modes.clone(),
         }
         .serialize(s)
     }
@@ -294,6 +298,7 @@ impl<'de> Deserialize<'de> for Node {
             params: n.params,
             ramp: n.ramp,
             lost_fields: BTreeMap::new(),
+            modes: n.modes,
         };
         // A field is saved by name. One this build has no field of opens at its default, and says so.
         // The plan is unclear here; chose to open the stain with the node noting the missing field, because a refusal

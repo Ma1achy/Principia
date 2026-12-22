@@ -7,13 +7,15 @@
 //! Tilt section's target dropdowns (R-390, "Contract fields"; R-457), and the debug view with View › Debug view
 //! (R-467 D5).
 
+use serde::{Deserialize, Serialize};
+
 use crate::contract::render_state::{Hover, Overlays, Playhead, StainGraph, TimeAxisSpec};
 use crate::contract::sim_config::{
     Chart, Escape, Horizon, Integrator, Latent, Links, Lock, Quality, SliceFrame, Window,
 };
 
 /// One typed edit: a field path with its value (gui_state_contract §2).
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SetField {
     /// The field edited, and its new value.
     pub edit: Edit,
@@ -26,11 +28,11 @@ pub struct SetField {
 /// each field's value at the first of them and its after the last value sent; an edit under another key, or under
 /// none, closes the entry. A drag sends every frame's edit under its own key; a command of several edits (a lock, a
 /// section reset, Home) sends them in one frame under one fresh key.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct HistoryKey(pub u64);
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HistoryKey(#[serde(with = "crate::wasm::wide")] pub u64);
 
 /// The field path, by surface, carrying its value (gui_state_contract §2).
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Edit {
     /// A `SimConfig` field: re-integrates.
     Sim(SimField),
@@ -40,7 +42,7 @@ pub enum Edit {
 
 /// A `SimConfig` field with its value (gui_state_contract §2; R-133). Navigation is chart construction: pan and
 /// slice edit `z₀`, zoom, tilt and rotation the basis (chart_decoder_contract Part 4), each gesture one edit.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum SimField {
     /// `Plane.z0`: pan, slice, a slider's excursion, and the recentring of a lock (render_gui_spec §G4).
     Z0(Latent),
@@ -87,7 +89,7 @@ pub enum SimField {
 }
 
 /// A `RenderState` field with its value (gui_state_contract §2; R-133).
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum RenderField {
     /// The playhead `t` (RQ-243): the GUI's no-history clock advance (R-101) and a scrub (R-96) both write it.
     Playhead(Playhead),

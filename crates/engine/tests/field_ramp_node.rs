@@ -358,7 +358,7 @@ negative_control!(
     the_three_ramps_are_in_the_library,
     "the colour ramp taken out of the library",
     expected = "the library has no",
-    check_library(Some("colour/field_ramp"))
+    check_library(Some("map/field_ramp"))
 );
 
 // ── What a ramp needs follows its field ───────────────────────────────────────────────────────────────────────

@@ -95,13 +95,8 @@ negative_control!(
     "a preset whose graph has one parameter changed no longer matches its pin",
     expected = "a preset's code moved",
     {
-        // A view with a recolour appended is not the view that was pinned.
-        let mut g = structural::view("s_state").expect("a view");
-        structural::overlay(
-            &mut g,
-            engine::stain::Occupant::Named("fallback_tint".into()),
-        )
-        .expect("an overlay");
+        // Another view is not the view that was pinned.
+        let g = structural::view("s_depth").expect("a view");
         let stored = std::fs::read_to_string(FILE).expect("the pin file");
         let pinned = stored
             .lines()

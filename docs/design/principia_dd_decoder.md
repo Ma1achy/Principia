@@ -18,7 +18,7 @@ From the **core design + integrator contracts**: physics defined once, compiled 
 
 From the **lowering contract**: link selection and chart type are **baked** (monomorphised Rust variants — lowering Part 2, not WGSL snippets); `z₀, q₁, q₂`, slice values are **uniforms**; `DECODE_MODE` (full vs linearised) is a per-quad workgroup-uniform flag; mass is **always produced by the decode snippet** — `SimUniforms.m[3]` is advisory only.
 
-From the **deep-zoom contract**: the linearised path replaces the decode with `x₀ + J_D·δ`; `J_D` is central differences **of the full chart→IC composite** in f64 — chart-agnostic, no per-axis-kind special-casing; error `O(h²)`; `|det J_D|` doubles as the measure weight.
+From the **deep-zoom contract**: the linearised path replaces the decode with `x₀ + J_D·δ`; `J_D` is the exact slope, by dual numbers, **of the full chart→IC composite** in f64 — chart-agnostic, no per-axis-kind special-casing; error `O(h²)`; `|det J_D|` doubles as the measure weight.
 
 From the **inverse-encode contract**: decoded states are **already canonical** (T2 exercises block inverses only); the block decodes must be invertible with the closed forms of §3; the invariant momentum construction *is* the canonical fibre choice (encode reuses decode).
 

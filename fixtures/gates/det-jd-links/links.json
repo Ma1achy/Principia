@@ -1,0 +1,9 @@
+{
+  "description": "Every selection of the blocks' links at three quarters of the default parameters, 40 points on [−2, 2]⁸.",
+  "seed": 11,
+  "points": 40,
+  "reach": 2.0,
+  "parameters": 0.75,
+  "sum": "registry",
+  "expected": "pass"
+}

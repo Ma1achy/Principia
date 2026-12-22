@@ -12,12 +12,13 @@
 // @about A field's value through a curve and a gradient, with every kind of setting the editor draws.
 // @maps its field [lin, 0 to 1]
 // @glyph swatches "Tints"
+// @mode 14
 // @symbol t
 // @unit bands
 // @class 0 "dark"
 // @class 1 "bright"
 // @input value
-// @port value "Field" accepts scalar | vector | categorical | position required unit "ε"
+// @port value "Field" accepts scalar | vector | categorical | position | value required unit "ε"
 // @input extra
 // @port extra "Extra field" accepts scalar optional
 // @uniform ramp: gradient<8> = oklab 0:(0.25, 0.0, 0.0) 1:(0.875, 0.0, 0.0)

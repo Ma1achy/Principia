@@ -45,7 +45,7 @@ use engine::contract::set_field::{Edit, RenderField, SetField};
 use engine::contract::stain::assembled::node_source;
 use engine::contract::stain::custom::Status;
 use engine::contract::stain::describe::{describe_node, from_source, Description, Shown, Standing};
-use engine::contract::stain::edit::StainEdit;
+use engine::contract::stain::edit::{self, StainEdit};
 use engine::contract::stain::preset::Loaded;
 
 use crate::keyboard::scopes::{Adjust, Scope, ScopeId, ScopeTree};
@@ -374,7 +374,10 @@ impl Scratch {
         if self.locked.contains(uniform) {
             return None;
         }
-        edited(g, |g| g.set_param(node, uniform, value))
+        edited(g, |next| {
+            next.set_param(node, uniform, value)?;
+            edit::follow(g, next, node)
+        })
     }
 }
 

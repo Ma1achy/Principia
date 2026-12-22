@@ -44,7 +44,7 @@ use render::colour::site_blend::{self, Kernel, Preset, Space};
 use render::colour::space::oklab_to_linear;
 use validation::negative_control;
 
-const SHADER: &str = include_str!("../shaders/wgsl/frag/colour/chart_position_result.wgsl");
+const SHADER: &str = include_str!("../shaders/wgsl/frag/map/chart_position_result.wgsl");
 
 /// What a control breaks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

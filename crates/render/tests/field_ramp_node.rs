@@ -1,4 +1,4 @@
-//! A field ramp is one shipped node per slot (`colour/field_ramp`, `brightness/field_ramp`, `post/field_ramp`) with the
+//! A field ramp is one shipped node per slot (`map/field_ramp`, `brightness/field_ramp`, `post/field_ramp`) with the
 //! field, curve, range, polarity and ramp as its parameters. Pass criteria, written before the runs:
 //!
 //! - For every readable scalar field and each slot (colour, brightness, and the brightness ramp's post), the shipped

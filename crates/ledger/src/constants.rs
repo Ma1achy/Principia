@@ -603,6 +603,22 @@ pub const BLEND_HOLD_STEPS: ConstantBuilder = ConstantBuilder {
     provisional: None,
 };
 
+/// The most a morph's patched quad may miss its exact decode by at the quad's outer points, over the distance between
+/// neighbouring samples. With the 1.5 a quadratic error can grow by between the points, every sample stays within 1/32
+/// of a step, under what a picture of the samples can show, wherever f64's rounding of the decode is well under that
+/// step. A ratio, no unit.
+pub const MORPH_PATCH_MISS: ConstantBuilder = ConstantBuilder {
+    name: "morph_patch_miss",
+    value: Some(Value::Exact(0.015625)),
+    class: Some(Admissibility::CanonicalUnits),
+    citation: Some(Citation::Corpus {
+        file: "docs/design/principia_deep_zoom.md",
+        section: "2. Linearised decoder — IC precision",
+    }),
+    relative_basis: None,
+    provisional: None,
+};
+
 /// The version of what a sim key's outputs mean, the first byte of the sim key: raised with every change to how a key's
 /// march or its stored words read, so no output of an older march is taken for a newer one's. 3: `Δ_sync` a runtime
 /// setting, the read side's landing count, Welford's `h` and the renormalisations read at the key's own `Δ_sync`. A
@@ -2699,6 +2715,29 @@ pub const IC_RESIDUAL_BOUND: ConstantBuilder = ConstantBuilder {
     provisional: Some("M8"),
 };
 
+/// A number of the browser build's membrane, cited to the section that sets its rhythm.
+const fn membrane(name: &'static str, value: f64) -> ConstantBuilder {
+    ConstantBuilder {
+        name,
+        value: Some(Value::Exact(value)),
+        class: Some(Admissibility::CanonicalUnits),
+        citation: Some(Citation::Corpus {
+            file: "docs/contracts/principia_caching_contract.md",
+            section: "Part 6a — The threading model: the render loop lives in a worker (and that worker is the wasm engine)",
+        }),
+        relative_basis: None,
+        provisional: None,
+    }
+}
+
+/// The least time between two snapshots posted to the GUI, in milliseconds.
+pub const SNAPSHOT_PERIOD_MS: ConstantBuilder = membrane("snapshot_period_ms", 100.0);
+/// The most bytes of one snapshot's text. The plan is unclear here (it says GUI-sized); chose half a mebibyte because it is
+/// under the 64 × 64 quad's records, the smallest thing that must never cross.
+pub const SNAPSHOT_MAX_BYTES: ConstantBuilder = membrane("snapshot_max_bytes", 524_288.0);
+/// The fixed-point steps in one unit of an input cell: 32 bits then hold 32,767 points at a 65,536th.
+pub const INPUT_SCALE: ConstantBuilder = membrane("input_scale", 65_536.0);
+
 /// The register: the constants the payload ledger uses (TASK-M0-08), the word's per-substep crossing capacity
 /// (TASK-M3-15), the chart constants the link registry reads
 /// (TASK-M2-01; dd_generation_root §3.9), the invariant charts' warp defaults (TASK-M2-12), the Burrau `ν = 1/2`
@@ -2738,6 +2777,7 @@ pub const REGISTER: &[ConstantBuilder] = &[
     DISPATCH_CALL_WORK,
     DISPATCH_CHUNK_WORK,
     BLEND_HOLD_STEPS,
+    MORPH_PATCH_MISS,
     SIM_KEY_VERSION,
     FOLD_AREA_FLOOR,
     PATH_PROBE_SIDE,
@@ -2917,4 +2957,7 @@ pub const REGISTER: &[ConstantBuilder] = &[
     HONESTY_PARTED,
     ROUTING_AGREEMENT,
     IC_RESIDUAL_BOUND,
+    SNAPSHOT_PERIOD_MS,
+    SNAPSHOT_MAX_BYTES,
+    INPUT_SCALE,
 ];

@@ -554,7 +554,7 @@ fn refused(at_pivot: Decoded<f64>) -> DecodeOut<f64> {
 
 impl<C: Curve> Curved<C> {
     /// Whether the key adds nothing to the chart: no tilt, every axis warped, the default links.
-    fn own(&self, key: &SimConfig) -> bool {
+    pub(crate) fn own(&self, key: &SimConfig) -> bool {
         self.tilt.is_none()
             && self.mapping == [Mapping::Warped; 2]
             && key.links == Links::defaults()

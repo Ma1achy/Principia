@@ -13,6 +13,10 @@
 //   loading      the loading screen is gone within LOAD_LIMIT_MS;
 //   start        the page never says "The skeleton could not start";
 //   watchdog     no gap between two animation frames longer than WATCHDOG_MS: a page that stops responding.
+//   membrane     on the loaded page, over each transport: an edit sent to the engine's worker shows in a snapshot, 20
+//                edits a frame apart give snapshots posted at least SNAPSHOT_GAP_MS apart by the worker's clock, and an edit that makes
+//                the state too large to post is refused and clearing it brings the snapshots back, and the inspector's
+//                worker answers a pixel with a whole trace, all within MEMBRANE_MS, the page's frames never MEMBRANE_GAP_MS apart.
 // With WebGPU (Chromium):
 //   blank        the figure's square is lit: at least MIN_LIT of its pixels are not black (the field's pixels arrive a
 //                pass at a time, and a software-rendered page takes minutes to finish them, so how many colours they
@@ -42,6 +46,13 @@ const DEFAULT_LOAD_LIMIT_MS = 90_000;
 // A figure that is not yet lit is given this long to be.
 const SETTLE_MS = 8000;
 const DWELL_MS = 2500;
+const MEMBRANE_MS = 60_000;
+// A control waits this long for what never comes, on one transport.
+const MEMBRANE_CONTROL_MS = 30_000;
+// The engine calls a snapshot due 100 ms after the last; writing its text moves the moment it is posted. Don't time the
+// arrivals: a busy page takes in two waiting messages back to back.
+const SNAPSHOT_GAP_MS = 60;
+const MEMBRANE_GAP_MS = 1000;
 const VIEWPORTS = [
   { name: "21x9", width: 2560, height: 1080 },
   { name: "16x9", width: 1920, height: 1080 },
@@ -61,6 +72,10 @@ const CONTROLS = {
   panic: { check: "panic", note: "the app reports a panic" },
   "slow-load": { check: "loading", note: "the load limit is 100 ms", limit: 100 },
   hang: { check: "watchdog", note: "the main thread is held past the watchdog" },
+  "edit-lost": { check: "membrane", note: "the engine's worker drops the edits it is sent" },
+  "snapshot-flood": { check: "membrane", note: "the engine's worker posts a snapshot every frame" },
+  "refusal-ends": { check: "membrane", note: "the engine's worker stops at the first snapshot refused" },
+  "inspector-lost": { check: "membrane", note: "the inspector's worker never answers" },
   shader: { check: "webgpu", webgpu: true, note: "the browser is given a shader it refuses" },
   "device-lost": { check: "webgpu", webgpu: true, note: "the WebGPU device is destroyed" },
   blank: { check: "blank", webgpu: true, note: "the figure is drawn black" },
@@ -119,6 +134,24 @@ const server = createServer(async (request, response) => {
     const text = (await readFile(join(site, name), "utf8")).replace('note.textContent = "Needs WebGPU";', 'note.textContent = "Needs WebGPU: this browser has none";');
     return send(200, text, "text/javascript");
   }
+  if (name === "timed-worker.js") return send(200, 'import "./stamp.js"; import "./engine-worker.js";', "text/javascript");
+  if (name === "stamp.js") {
+    const text = "const post = self.postMessage.bind(self); self.postMessage = (m) => post({ ...m, at: performance.now() });";
+    return send(200, text, "text/javascript");
+  }
+  if (controlName === "snapshot-flood" && name === "engine-worker.js") {
+    const text = (await readFile(join(site, name), "utf8")).replace("engine_frame(performance.now())", "engine_frame(1000 * performance.now())");
+    return send(200, text, "text/javascript");
+  }
+  if (controlName === "refusal-ends" && name === "engine-worker.js") {
+    const text = (await readFile(join(site, name), "utf8")).replace("refusing = true;", "return;");
+    return send(200, text, "text/javascript");
+  }
+  if (controlName === "edit-lost" && name === "engine-worker.js") {
+    const text = (await readFile(join(site, name), "utf8")).replace("engine_set_field(data.cells, data.text)", "void 0");
+    return send(200, text, "text/javascript");
+  }
+  if (controlName === "inspector-lost" && name === "inspector-worker.js") return send(200, "self.onmessage = () => {};", "text/javascript");
   if (controlName === "module-404" && name === "gui_bg.wasm") return send(404, "", "text/plain");
   if (controlName === "site-file-404" && name === "favicon-animated.js") return send(404, "", "text/plain");
   if (controlName === "module-corrupt" && name === "gui_bg.wasm") return send(200, Buffer.alloc(1 << 20, 7), "application/wasm");
@@ -287,6 +320,101 @@ if (failures.length === 0 && (!done || loadMs > loadLimit + 250)) {
 s = (await state()) ?? s;
 if (s?.failed?.startsWith("The skeleton could not start")) fail("start", s.failed);
 for (const failure of ownFailures) fail("requests", failure);
+
+// ---- the membrane: the two workers of the built site, over each transport ----
+async function membrane(isolated) {
+  return page.evaluate(async ({ isolated, limit }) => {
+    const { openInput } = await import("./input.js");
+    const { openEngine } = await import("./membrane.js");
+    const { openInspector } = await import("./inspector.js");
+    const scope = {
+      crossOriginIsolated: isolated && crossOriginIsolated,
+      SharedArrayBuffer: globalThis.SharedArrayBuffer,
+      requestAnimationFrame: (f) => requestAnimationFrame(f),
+      Worker,
+    };
+    const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+    const until = Date.now() + limit;
+    const within = async (ready, what) => {
+      while (!ready()) {
+        if (Date.now() > until) throw new Error(`${what} never came`);
+        await frame();
+      }
+    };
+    const worker = new Worker("timed-worker.js", { type: "module" });
+    let inspector = null;
+    try {
+      const input = openInput(worker, scope);
+      const came = [];
+      const posted = [];
+      worker.addEventListener("message", ({ data }) => { if (data.type === "snapshot") posted.push(data.at); });
+      let failed = null;
+      const refusals = [];
+      const onFailed = (reason) => { failed = reason; };
+      const engine = openEngine(worker, input, {
+        onSnapshot: (text) => came.push({ bytes: text.length, update: JSON.parse(text) }),
+        onRefused: (reason) => refusals.push(reason),
+        onFailed,
+      });
+      const shown = () => came.at(-1)?.update.snapshot.render.playhead.t;
+      await within(() => failed || came.length, "a first snapshot");
+      for (let t = 1; t <= 20; t++) {
+        input.pointer(t, t, true);
+        input.add({ panX: 1 });
+        engine.setField(JSON.stringify({ SetField: { edit: { Render: { Playhead: { t } } }, no_history: true } }));
+        await frame();
+      }
+      await within(() => failed || shown() === 20, "the snapshot of the last edit");
+      const axis = (name) => ({ time_vertical: true, ic_axis: name, t_lo: 0, t_hi: 1, log: false, rows: 1 });
+      const setAxis = (value) => engine.setField(JSON.stringify({ SetField: { edit: { Render: { TimeAxis: value } }, no_history: true } }));
+      setAxis(axis("x".repeat(600_000)));
+      await within(() => failed || refusals.length, "the refusal of a state too large");
+      setAxis(null);
+      await within(() => failed || came.at(-1).update.calls === 22, "a snapshot after the refusal");
+      const since = posted.slice(1).map((at, i) => at - posted[i]);
+      const { sim } = came.at(-1).update.snapshot;
+      let answer = null;
+      const asked = performance.now();
+      inspector = openInspector({ onAnswer: (text) => { answer = JSON.parse(text); }, onFailed, scope });
+      window.__takeGap();
+      inspector.ask((id) => JSON.stringify({ id, sim, size: [16, 16], texel: [5, 9], budget: null, gap: 0.002, view: [0, 0, 1, 1] }));
+      await within(() => failed || answer, "the inspector's answer");
+      const gap = window.__takeGap();
+      if (failed) throw new Error(failed);
+      return {
+        transport: input.transport,
+        calls: came.at(-1).update.calls,
+        refusals: refusals.length,
+        least: Math.min(...since),
+        bytes: Math.max(...came.map((s) => s.bytes)),
+        complete: answer.result.Ok?.complete ?? answer.result.Err,
+        inspectMs: performance.now() - asked,
+        gap,
+      };
+    } finally {
+      worker.terminate();
+      inspector?.close();
+    }
+  }, { isolated, limit: controlName ? MEMBRANE_CONTROL_MS : MEMBRANE_MS });
+}
+async function checkMembrane() {
+  for (const isolated of controlName ? [true] : [true, false]) {
+    try {
+      const m = await membrane(isolated);
+      const want = isolated ? "shared" : "posted";
+      if (m.transport !== want) fail("membrane", `the page chose the ${m.transport} transport, not ${want}`);
+      if (m.calls !== 22) fail("membrane", `${want}: the engine took ${m.calls} edits, not 22`);
+      if (m.refusals !== 1) fail("membrane", `${want}: ${m.refusals} refusals said, not 1`);
+      if (m.least < SNAPSHOT_GAP_MS) fail("membrane", `${want}: two snapshots posted ${m.least.toFixed(1)} ms apart`);
+      if (m.complete !== true) fail("membrane", `${want}: the inspector's trace: ${m.complete}`);
+      if (m.gap > MEMBRANE_GAP_MS) fail("membrane", `${want}: no animation frame for ${Math.round(m.gap)} ms while the inspector ran`);
+      note.push(`membrane, ${want}: snapshots posted ${m.least.toFixed(0)} ms apart at least, ${m.bytes} bytes at most; the inspector answered in ${Math.round(m.inspectMs)} ms, largest frame gap ${Math.round(m.gap)} ms`);
+    } catch (e) {
+      fail("membrane", `${isolated ? "shared" : "posted"}: ${e.message}`);
+    }
+  }
+}
+if (failures.length === 0 && (!control || control.check === "membrane")) await checkMembrane();
 
 const shots = [];
 async function shoot(name, png) {

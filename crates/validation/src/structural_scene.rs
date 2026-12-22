@@ -1,7 +1,7 @@
 //! The golden harness's structural scenes (`m1-structural`, and the structural views' cases in `debug-views`; RQ-229,
 //! RQ-237; TASK-M1-13): a structural synthetic set (`engine::synthetic::Synthetic::structural`), its context uniforms,
 //! and a stain graph from the structural presets (`engine::structural`): a `ctx.quad` debug view, or the flat mid-grey,
-//! with the post occupants after it. `golden_harness` renders one as it renders a `golden_scene` scene, through the
+//! with the compositor's quad marks over it. `golden_harness` renders one as it renders a `golden_scene` scene, through the
 //! render harness (`render::bind::preset_module` and `upload`), and [`StructuralScene::expected`] is its CPU twin, from
 //! the set's CPU `RenderQuad` words through `render::structural`, the occupants' CPU mirror.
 //!
@@ -15,14 +15,17 @@
 //!
 //! The boundary lines of quads and tiles are not scenes: they are lines of the line engine's overlay pass.
 
-use engine::stain::{GraphError, Occupant, StainGraph};
+use engine::stain::{GraphError, StainGraph};
 use engine::structural;
 use engine::synthetic::Synthetic;
 use render::assemble::Stain;
 use render::bind::Context;
+use render::headless::{self, Target};
 use render::present::Rgb;
+use render::quad_marks::{QuadMark, QuadMarks, QuadStatus};
 use render::raster::Grid;
 use render::structural::{self as mirror, QuadMeta};
+use wgpu::util::DeviceExt as _;
 
 use crate::golden_scene::render_stain;
 
@@ -42,15 +45,6 @@ pub const NAMES: [&str; 12] = [
     "pending_hatch",
 ];
 
-/// A post a scene appends, in order.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Post {
-    /// The fallback tint, `fallback_tint`.
-    Tint,
-    /// The pending hatch, `pending_hatch`.
-    Pending,
-}
-
 /// One structural scene.
 #[derive(Debug)]
 pub struct StructuralScene {
@@ -59,7 +53,8 @@ pub struct StructuralScene {
     pub context: Context,
     /// The structural view in the colour slot.
     pub view: &'static str,
-    pub posts: Vec<Post>,
+    /// The compositor passes over it, in order.
+    pub marks: Vec<QuadMark>,
 }
 
 /// The context every scene reads with: `golden_scene`'s, its valid sample count every tile's.
@@ -89,10 +84,10 @@ pub fn scene(name: &str) -> Result<StructuralScene, String> {
         )
     })?;
     let views = |e: u32| Grid::new([5, 2], 2, e, 8);
-    let (grid, view, posts) = match name {
+    let (grid, view, marks) = match name {
         "s_spread_ensemble" => (views(1)?, "s_spread", vec![]),
-        "fallback_tint" => (views(0)?, "s_state", vec![Post::Tint]),
-        "pending_hatch" => (views(0)?, "s_state", vec![Post::Pending]),
+        "fallback_tint" => (views(0)?, "s_state", vec![QuadMark::FallbackTint]),
+        "pending_hatch" => (views(0)?, "s_state", vec![QuadMark::PendingHatch]),
         view => (views(0)?, view, vec![]),
     };
     Ok(StructuralScene {
@@ -100,7 +95,7 @@ pub fn scene(name: &str) -> Result<StructuralScene, String> {
         set: Synthetic::structural(grid, &[3, 20])?,
         context: context(grid),
         view,
-        posts,
+        marks,
     })
 }
 
@@ -127,22 +122,11 @@ impl StructuralScene {
         (!values.is_empty()).then_some([lo, hi])
     }
 
-    /// The scene's stain graph: the view's preset ([`structural::view`]) with its `u_range` set, then each post.
+    /// The scene's stain graph: the view's preset ([`structural::view`]) with its `u_range` set.
     pub fn graph(&self) -> Result<StainGraph, GraphError> {
         let mut g = structural::view(self.view)?;
         if let (Some(range), Some(node)) = (self.u_range(), structural::colour_node(&g)) {
             g.set_param(node, "u_range", range.to_vec())?;
-        }
-        for post in &self.posts {
-            let occupant = |id: &str| Occupant::Named(id.to_owned());
-            match post {
-                Post::Tint => {
-                    structural::overlay(&mut g, occupant("fallback_tint"))?;
-                }
-                Post::Pending => {
-                    structural::overlay(&mut g, occupant("pending_hatch"))?;
-                }
-            }
         }
         Ok(g)
     }
@@ -165,14 +149,90 @@ impl StructuralScene {
             .graph()
             .and_then(|g| g.canonical())
             .map_err(|e| e.to_string())?;
-        render_stain(
+        let mut pixels = render_stain(
             device,
             queue,
             canonical.stain(),
             &self.set,
             &self.context,
             &|node, name| canonical.nodes.get(node)?.params.get(name).cloned(),
-        )
+        )?;
+        for mark in &self.marks {
+            pixels = self.marked(device, queue, *mark, &pixels)?;
+        }
+        Ok(pixels)
+    }
+
+    /// `pixels` with `mark` drawn over them by the compositor's pass.
+    fn marked(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        mark: QuadMark,
+        pixels: &[[f32; 4]],
+    ) -> Result<Vec<[f32; 4]>, String> {
+        let (width, height) = self.size();
+        let target = Target {
+            width,
+            height,
+            format: wgpu::TextureFormat::Rgba32Float,
+        };
+        let descriptor = |usage| wgpu::TextureDescriptor {
+            label: Some("quad mark"),
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: target.format,
+            usage,
+            view_formats: &[],
+        };
+        let bytes: Vec<u8> = pixels
+            .iter()
+            .flatten()
+            .flat_map(|c| c.to_le_bytes())
+            .collect();
+        let source = device.create_texture_with_data(
+            queue,
+            &descriptor(wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST),
+            wgpu::util::TextureDataOrder::LayerMajor,
+            &bytes,
+        );
+        let drawn = device.create_texture(&descriptor(
+            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        ));
+        let quads: Vec<QuadStatus> = (0..self.context.grid.quad_count())
+            .map(|q| self.quad(q))
+            .map(|q| QuadStatus {
+                state: q.state,
+                ancestor_gap: q.ancestor_gap,
+            })
+            .collect();
+        let mut encoder = device.create_command_encoder(&Default::default());
+        QuadMarks::new(device, target.format)?.draw(
+            device,
+            &mut encoder,
+            mark,
+            &self.context.grid,
+            &quads,
+            &source.create_view(&Default::default()),
+            &drawn.create_view(&Default::default()),
+        )?;
+        queue.submit([encoder.finish()]);
+        Ok(headless::read_back(device, queue, &drawn, target)?
+            .bytes
+            .as_chunks::<16>()
+            .0
+            .iter()
+            .map(|p| {
+                let (c, _) = p.as_chunks::<4>();
+                [0, 1, 2, 3].map(|k| f32::from_le_bytes(c[k]))
+            })
+            .collect())
     }
 
     /// The render's CPU twin: the pixels' linear RGB, rows from the top, from the set's CPU `RenderQuad` words and the
@@ -201,10 +261,10 @@ impl StructuralScene {
             self.u_range().unwrap_or([0.0, 1.0]),
         )
         .ok_or_else(|| format!("`{id}` is no structural view"))?;
-        for post in &self.posts {
-            rgb = match post {
-                Post::Tint => mirror::fallback_tint(rgb, q.ancestor_gap),
-                Post::Pending => mirror::pending_hatch(rgb, q.state, frag),
+        for mark in &self.marks {
+            rgb = match mark {
+                QuadMark::FallbackTint => mirror::fallback_tint(rgb, q.ancestor_gap),
+                QuadMark::PendingHatch => mirror::pending_hatch(rgb, q.state, frag),
             };
         }
         Ok(rgb)

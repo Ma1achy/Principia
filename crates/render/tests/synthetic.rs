@@ -1631,7 +1631,7 @@ mod synthetic_fields {
         let hand = format!("shaders/wgsl/frag/{debug_dir}/qa_depth.wgsl");
         let got = scan_of(&[
             (&hand, HAND_DEBUG),
-            ("shaders/wgsl/frag/colour/qa_plain.wgsl", PLAIN),
+            ("shaders/wgsl/frag/map/qa_plain.wgsl", PLAIN),
             ("frag/debug/generated/qa_view.wgsl", GENERATED),
         ])
         .unwrap_or_else(|e| panic!("{e}"));
@@ -1647,7 +1647,7 @@ mod synthetic_fields {
                 })
         };
         assert_eq!(find("debug/qa_depth"), (Shape::Value, Category::Debug));
-        assert_eq!(find("colour/qa_plain"), (Shape::Colour, Category::Slot));
+        assert_eq!(find("map/qa_plain"), (Shape::Colour, Category::Slot));
         assert_eq!(
             find("debug/generated/qa_view"),
             (Shape::Colour, Category::Debug)

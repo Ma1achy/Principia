@@ -19,23 +19,24 @@ The engine↔GUI membrane has exactly three crossings for engine state, in v1 we
 - `docs/contracts/principia_gui_state_contract.md` § "1. The one-way dependency rule"
 
 ## Deliverables
-- `crates/engine/src/wasm/membrane.rs` — the three exports only, serialised in and out.
-- `crates/engine/src/wasm/input.rs` — the SAB and postMessage backends behind one trait, boot selection.
-- `web/src/{input,snapshot,inspector}.ts`; `crates/engine/src/wasm/inspector_entry.rs` — the second wasm context running TASK-M8-09's worker.
-- Tests: `sab_coalesce`, `boot_selects_backend`, `snapshot_rate`, `transports_equal`.
-- `cargo xtask lint membrane` (`xtask/src/lint_membrane.rs`, the CI check of both lists), its control fixtures in `cargo test -p xtask lint_membrane`.
+- `crates/engine/src/wasm/{membrane,input,inspector_entry}.rs` — the engine's end, without browser types so its tests run natively: the host that takes edits and gives the throttled snapshot, the GUI's remote, the input cells and the inspector's answer; `crates/gui/src/web/contexts.rs` — the exports that carry them, in the app's one wasm module, which each worker instantiates for itself.
+- `web/skeleton/{input,membrane,inspector}.js` — the page's end: the two input transports and the boot's choice, the engine worker's messages, the inspector's latest-wins; `web/skeleton/{engine-worker,inspector-worker}.js` — the two workers.
+- Tests: `sab_coalesce`, `boot_selects_backend`, `snapshot_rate`, `transports_equal`, and the `membrane` check of `web/skeleton/runner/smoke.mjs`.
+- `cargo xtask lint membrane` (`xtask/src/lint_membrane.rs`, the CI check of both lists; the browser functions allowed are `xtask/src/membrane_imports.txt`), its control fixtures in `cargo test -p xtask lint_membrane`.
 
 ## Acceptance tests
-- `npm --prefix web test -- sab_coalesce` — burst of pointermoves produces one SAB state, not queued messages.
-- `npm --prefix web test -- boot_selects_backend` — boot without isolation selects postMessage; engine code path identical.
-- `npm --prefix web test -- snapshot_rate` — message rate ≤ ~10 Hz; payload contains no quad tree or payload data; the GUI repaints every frame between snapshots from the last one received.
-- `npm --prefix web test -- transports_equal` — both transports deliver the same edit sequence; snapshot rate is capped.
+- `cargo test -p xtask sab_coalesce` — a burst of pointer moves leaves one shared state and queues no message.
+- `cargo test -p xtask boot_selects_backend` — a page that is not cross-origin isolated selects postMessage.
+- `cargo test -p engine --test cpu snapshot_rate` — snapshots at least 100 ms apart; the GUI reads the last one every frame between them.
+- `cargo test -p engine --test cpu transports_equal` and `cargo test -p xtask transports_equal` — both transports deliver the same edits and the same motion, on the engine's end and on the page's.
+- `node web/skeleton/runner/smoke.mjs <site>`, the `membrane` check, in Chromium and WebKit — in the built page, over each transport: edits in, throttled snapshots out, and the inspector's answer from its own worker while the page keeps its frames.
 - Review checklist (code reviewer) — no wasm-bindgen object handle is exported to JS; snapshot payload size is GUI-sized.
 - Review checklist (code reviewer) of the wasm-bindgen layer — review the wasm-bindgen layer: exported functions take/return serialised data only; no exported struct with callable methods reaches the scheduler or other internals.
-- `cargo xtask lint membrane` and `cargo test -p xtask lint_membrane` — each wasm module's imports and exports, and the messages between the two contexts, checked against the three crossings and the platform list, the lint passing on the build; controls, as xtask fixtures: an extra export or message carrying engine state, a platform crossing missing from the list, and an engine-sized message, each fail the lint, naming the crossing.
+- `cargo xtask lint membrane [--site <built site>]` and `cargo test -p xtask lint_membrane` — each wasm module's imports and exports, and the messages between the two contexts, checked against the three crossings and the platform list, the lint passing on the build; controls, as xtask fixtures: an extra export or message carrying engine state, a platform crossing missing from the list, and an engine-sized message, each fail the lint, naming the crossing.
 - Review checklist (the reviewers) — systems_architecture §3's row 14 states how `prin profile query --live` reaches the page's profiler in v1 web, as plain data.
 - Review checklist (perf reviewer) — inspector runs in a separate worker; main thread never blocks.
 
 ## Notes
 - The browser build is v1 web, the whole native app in the browser, which needs more crossings than the three (downloads, file drops, the clipboard, audio and more; measured in `docs/design/principia_systems_architecture.md` § "3. The membrane — the deployment view (demoted, not diminished)", "v1 web, and what it crosses"). The three crossings stay for engine state, and the platform list is the second list, both enforced in CI; egui runs in its own wasm context on the main thread, the engine in its worker.
-- Definition written here (the reviewers approve before merge): the browser transport of `prin profile query --live`, v1 web's platform-list row 14, written into systems_architecture §3.
+- The browser transport of `prin profile query --live` is defined in systems_architecture §3's row 14; the Profiler (TASK-M8-28) builds it.
+- The page starts neither worker until the engine's frame loop runs in one (TASK-M8-37).

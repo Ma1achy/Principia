@@ -111,7 +111,7 @@ negative_control!(
         let mut s = shipped();
         let (name, kind, text) = s
             .iter()
-            .find(|(n, ..)| n == "registry colour/outcome_state")
+            .find(|(n, ..)| n == "registry map/outcome_state")
             .cloned()
             .unwrap_or_else(|| panic!("no outcome_state"));
         s.push((
@@ -1285,7 +1285,7 @@ fn check_margin_is_as_it_was(unwrapped: bool) {
     let shipped = registry::registry()
         .unwrap_or_else(|e| panic!("{e}"))
         .into_iter()
-        .find(|e| e.id == "colour/margin")
+        .find(|e| e.id == "map/margin")
         .unwrap_or_else(|| panic!("no margin"))
         .source;
     assert!(

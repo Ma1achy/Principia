@@ -15,6 +15,8 @@ pub mod drawn;
 
 pub use render::colour::outcome::{name as outcome_palette, Palette, Swatch, K, SWATCHES};
 
+use serde::{Deserialize, Serialize};
+
 use ledger::display::fields::Kind;
 use ledger::schema::RangeState;
 use render::colour::palette;
@@ -27,7 +29,7 @@ pub use render::present::{
 
 /// The keys of the stain on show, one per dimension, in the order the evaluation walks back from OUT (render_gui_spec
 /// §G6): the colour dimension's first, then what brightness, or any second channel, encodes.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Legend {
     /// The keys, in order.
     pub keys: Vec<LegendKey>,
@@ -35,7 +37,7 @@ pub struct Legend {
 
 /// One dimension's key (render_gui_spec §G6). The kinds §G6 lists beyond these (direction, coordinate, post line
 /// samples, ticks through a curve) join with TASK-M8-22's evaluation.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum LegendKey {
     /// Categorical: swatches, with their shares of the view.
     Categorical {
@@ -60,8 +62,10 @@ pub enum LegendKey {
         /// What the dimension is, e.g. "brightness · t_end (late fade)".
         title: String,
         /// The domain's low end.
+        #[serde(with = "crate::wasm::wide")]
         lo: f64,
         /// The domain's high end.
+        #[serde(with = "crate::wasm::wide")]
         hi: f64,
         /// What the low end reads as, e.g. "full".
         lo_note: String,
@@ -75,8 +79,10 @@ pub enum LegendKey {
         /// What the dimension is, e.g. "State map · on the target chart".
         title: String,
         /// The slot's colours over the chart, in the chart's own aspect ratio, with no brightness.
+        #[serde(with = "crate::wasm::picture")]
         picture: ChartPicture,
         /// Where the hovered system is now, or why it is not marked; none where no pixel is hovered.
+        #[serde(with = "crate::wasm::picture::mark")]
         mark: Option<ChartMark>,
     },
 }
@@ -104,22 +110,24 @@ impl Legend {
 }
 
 /// One class of a categorical key.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct LegendEntry {
     /// Its label, as a person reads it: 1-based (R-449).
     pub label: String,
     /// How it is drawn.
     pub swatch: SwatchStyle,
     /// Its share of the view, in percent.
+    #[serde(with = "crate::wasm::wide")]
     pub share: f64,
     /// The number of the figure's pixels drawn in it, where the key counts pixels, as the debug view's "Debug" key does
     /// (R-467 D5); `None` for a key that gives shares only.
+    #[serde(with = "crate::wasm::wide")]
     pub count: Option<u64>,
 }
 
 /// How a class is drawn: a flat colour, the "not yet" style (R-399), the hatch (R-136) or the NaN / Inf style (R-467
 /// D6), none of the three ever flat.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SwatchStyle {
     /// One flat colour, 8-bit sRGB.
     Flat([u8; 3]),

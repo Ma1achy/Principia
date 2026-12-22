@@ -94,7 +94,7 @@ fn check_fires_at_its_line(rel: &str) {
 
 #[test]
 fn lint_wgsl_ctx_occupant_is_presented_after_the_stain_context() {
-    check_fires_at_its_line(&format!("{OCCUPANT_DIR}/recolour/test.wgsl"));
+    check_fires_at_its_line(&format!("{OCCUPANT_DIR}/map/test.wgsl"));
     check_fires_at_its_line(&format!("{OCCUPANT_DIR}/debug/test.wgsl"));
 }
 

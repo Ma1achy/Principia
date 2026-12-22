@@ -424,11 +424,23 @@ impl View {
                 continue;
             };
             let Some(target) = &read.range else { continue };
-            let Some(field) = &target.field else { continue };
-            let measured = self
-                .measured
-                .entry(field.clone())
-                .or_insert_with(|| stored.and_then(|s| s.measured(field)));
+            // A map that reads its wire takes the wired field's own range, any other its view's.
+            let (key, field, raw) = match &target.field {
+                Some(f) => (f.clone(), f.clone(), false),
+                None => match engine::contract::stain::describe::wired_field(g, n.id) {
+                    Some(f) => (format!("{f} raw"), f, true),
+                    None => continue,
+                },
+            };
+            let measured = self.measured.entry(key).or_insert_with(|| {
+                stored.and_then(|s| {
+                    if raw {
+                        s.measured_raw(&field)
+                    } else {
+                        s.measured(&field)
+                    }
+                })
+            });
             if let Some(range) = *measured {
                 self.waiting
                     .insert((n.id, target.uniform.clone()), range.to_vec());

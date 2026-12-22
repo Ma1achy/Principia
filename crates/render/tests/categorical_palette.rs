@@ -778,7 +778,7 @@ fn check_no_escaper(fields: &[String], modes: &[String]) {
         "the registry has an `escaper` mode"
     );
     assert!(
-        fields.iter().any(|f| f == "state") && modes.iter().any(|m| m == "colour/outcome_state"),
+        fields.iter().any(|f| f == "state") && modes.iter().any(|m| m == "map/outcome_state"),
         "the lists are not the ledger's and the registry's"
     );
 }

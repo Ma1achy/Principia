@@ -147,6 +147,16 @@ pub fn named(kind: Kind, name: &str) -> Result<&'static Entry, RegistryError> {
     }
 }
 
+/// The maps that are map modes ([`Entry::mode`]), in the order of their places.
+pub fn modes() -> Result<Vec<&'static Entry>, RegistryError> {
+    let mut out = Vec::new();
+    for e in shipped()? {
+        out.extend(e.mode()?.map(|place| (place, e)));
+    }
+    out.sort_by_key(|(place, _)| *place);
+    Ok(out.into_iter().map(|(_, e)| e).collect())
+}
+
 /// The render crate's own registry: the entries of the files its build scanned and embedded ([`SHIPPED`]). It reads
 /// no file, so it is the same wherever the binary runs; each entry's `path` names the file in the crate it was built
 /// from.

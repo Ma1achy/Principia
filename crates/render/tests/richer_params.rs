@@ -874,120 +874,108 @@ negative_control!(
     check_port("[0, 2]")
 );
 
-fn check_no_new_words(extra: Option<&str>) {
-    // Pass criterion: no shipped source declares a richer type or a `@port`, so the pinned code is untouched; but
-    // `source/field`, whose one uniform is a `field`; the three field ramps, whose uniforms are a `field`, a gradient
-    // and plain numbers; the Chazy colours, each with one `@port` and plain numbers;
-    // and Chart position's result, with one `@port` and Site blend's two lists.
+/// Every shipped source that declares a port or a uniform of a richer type, with each one it declares.
+const RICHER: [(&str, &[&str]); 19] = [
+    ("map/angle_value", &["port v"]),
+    (
+        "map/chart_position_result",
+        &["port field", "list sites", "list colours"],
+    ),
+    ("map/chazy_final_motion", &["port class"]),
+    ("map/chazy_status_map", &["port class"]),
+    ("map/class_value", &["port k"]),
+    ("map/colour_ramp", &["port x", "gradient colours"]),
+    ("map/field_ramp", &["field field", "gradient colours"]),
+    ("map/field_styles", &["field field"]),
+    ("map/hue_wheel", &["port v"]),
+    ("map/length_value", &["port v"]),
+    ("map/palette", &["port k", "list colours"]),
+    ("map/plane_blend", &["port v", "list sites", "list colours"]),
+    ("map/site_blend", &["port n", "list sites", "list colours"]),
+    ("map/sphere_pattern", &["port n"]),
+    ("map/two_channels", &["port v"]),
+    ("map/value_bands", &["port x"]),
+    ("map/value_curve", &["port x", "list points"]),
+    ("map/value_ramp", &["field field"]),
+    ("source/field", &["field field"]),
+];
+
+/// The ports and the uniforms of a richer type that `d` declares, in order.
+fn richer_words(d: &Declaration) -> Vec<String> {
+    let ports = d
+        .described
+        .ports
+        .iter()
+        .map(|p| format!("port {}", p.input));
+    let uniforms = d.uniforms.iter().filter_map(|u| {
+        let ty = match u.ty {
+            UniformType::Gradient(_) => "gradient",
+            UniformType::List { .. } => "list",
+            UniformType::Lut(_) => "lut",
+            UniformType::Field => "field",
+            UniformType::Image => "image",
+            _ => return None,
+        };
+        Some(format!("{ty} {}", u.name))
+    });
+    ports.chain(uniforms).collect()
+}
+
+fn check_richer_words(edit: impl Fn(&mut Vec<(String, String)>)) {
+    // Pass criterion: a shipped source declares a port or a richer type only where `RICHER` lists it, and exactly
+    // those it lists, so a source that is to stay plain cannot gain one unseen.
     let mut sources: Vec<(String, String)> = render::registry::registry()
         .unwrap_or_else(|e| panic!("{e}"))
         .into_iter()
         .map(|e| (e.id, e.source))
         .collect();
-    sources.extend(extra.map(|t| ("planted".to_owned(), t.to_owned())));
+    edit(&mut sources);
+    for (id, _) in RICHER {
+        assert!(sources.iter().any(|(s, _)| s == id), "{id} is not shipped");
+    }
     for (id, source) in sources {
         let d = Declaration::parse(&source).unwrap_or_else(|x| panic!("{id}: {x}"));
-        if id == "source/field" {
-            assert!(
-                d.described.ports.is_empty()
-                    && matches!(
-                        d.uniforms.iter().map(|u| u.ty).collect::<Vec<_>>()[..],
-                        [UniformType::Field]
-                    ),
-                "{id} uses a richer word other than its one field"
-            );
-            continue;
-        }
-        if id == "colour/chart_position_result" {
-            let lists: Vec<&str> = d
-                .uniforms
-                .iter()
-                .filter(|u| matches!(u.ty, UniformType::List { .. }))
-                .map(|u| u.name.as_str())
-                .collect();
-            assert!(
-                d.described.ports.len() == 1
-                    && lists == ["sites", "colours"]
-                    && d.uniforms.iter().all(|u| !matches!(
-                        u.ty,
-                        UniformType::Gradient(_)
-                            | UniformType::Lut(_)
-                            | UniformType::Field
-                            | UniformType::Image
-                    )),
-                "{id} uses a richer word other than its one port and Site blend's two lists"
-            );
-            continue;
-        }
-        if id.starts_with("colour/chazy_") {
-            assert!(
-                d.described.ports.len() == 1
-                    && d.uniforms.iter().all(|u| !matches!(
-                        u.ty,
-                        UniformType::Gradient(_)
-                            | UniformType::List { .. }
-                            | UniformType::Lut(_)
-                            | UniformType::Field
-                            | UniformType::Image
-                    )),
-                "{id} uses a richer word other than its one port"
-            );
-            continue;
-        }
-        if id.ends_with("/field_ramp")
-            || id.ends_with("/value_ramp")
-            || id.ends_with("/field_styles")
-        {
-            assert!(
-                d.described.ports.is_empty()
-                    && d.uniforms.iter().all(|u| !matches!(
-                        u.ty,
-                        UniformType::List { .. } | UniformType::Lut(_) | UniformType::Image
-                    )),
-                "{id} uses a richer word other than a field and a gradient"
-            );
-            continue;
-        }
-        if id.ends_with("/site_blend") {
-            assert!(
-                d.uniforms.iter().all(|u| !matches!(
-                    u.ty,
-                    UniformType::Gradient(_)
-                        | UniformType::Lut(_)
-                        | UniformType::Field
-                        | UniformType::Image
-                )),
-                "{id} uses a richer word other than its two lists and its one port"
-            );
-            continue;
-        }
-        assert!(
-            d.described.ports.is_empty()
-                && d.uniforms.iter().all(|u| !matches!(
-                    u.ty,
-                    UniformType::Gradient(_)
-                        | UniformType::List { .. }
-                        | UniformType::Lut(_)
-                        | UniformType::Field
-                        | UniformType::Image
-                )),
-            "{id} uses a richer word"
+        let listed = RICHER
+            .iter()
+            .find(|(l, _)| *l == id)
+            .map_or(&[][..], |l| l.1);
+        assert_eq!(
+            richer_words(&d),
+            listed,
+            "{id}: its richer words, as listed"
         );
     }
 }
 
 #[test]
-fn no_shipped_source_uses_a_new_word_yet() {
-    check_no_new_words(None);
+fn shipped_sources_use_only_the_richer_words_listed() {
+    check_richer_words(|_| {});
 }
 
 negative_control!(
-    no_shipped_source_uses_a_new_word_yet,
-    "a source with a gradient uniform uses a richer word",
-    expected = "uses a richer word",
-    check_no_new_words(Some(
-        "// @uniform g: gradient<2> = linear 0:(0,0,0) 1:(1,1,1)\n"
-    ))
+    shipped_sources_use_only_the_richer_words_listed,
+    "a source that is not listed declares a gradient",
+    expected = "its richer words, as listed",
+    check_richer_words(|s| {
+        let text = "// @uniform g: gradient<2> = linear 0:(0,0,0) 1:(1,1,1)\n";
+        s.push(("planted".into(), text.into()));
+    })
+);
+
+negative_control!(
+    shipped_sources_use_only_the_richer_words_listed_no_more,
+    "a listed source declares one more than it lists",
+    expected = "its richer words, as listed",
+    check_richer_words(|s| {
+        let (_, text) = s
+            .iter_mut()
+            .find(|(id, _)| id == "map/angle_value")
+            .expect("shipped");
+        text.insert_str(
+            0,
+            "// @uniform g: gradient<2> = linear 0:(0,0,0) 1:(1,1,1)\n",
+        );
+    })
 );
 
 // ── A field parameter before a slider ─────────────────────────────────────────────────────────────────────────────

@@ -31,6 +31,8 @@ png = "0.18"
 # `cargo xtask lint wgsl` parses and validates the generated WGSL with naga, wgpu's own front end, at wgpu 30's version
 # (REQ-RENDER-001). Its one entry is below, with build-kernel's features.
 sha2 = "0.10"
+# `cargo xtask lint membrane` reads the exports and the message types from the source: kernel's tests' syn, at its version.
+syn = { version = "2", features = ["full", "visit"] }
 # `cargo xtask build-kernel` compiles `crates/kernel` to SPIR-V with rust-gpu, through cargo-gpu's installer, which builds
 # the `rustc_codegen_spirv` backend on the pinned nightly (rust-toolchain.toml), and translates it to WGSL with naga,
 # wgpu's own version (canonical_spec §1 item 2; lowering Part 2). Exact: rust-gpu 0.10.0-alpha.1 is the release whose

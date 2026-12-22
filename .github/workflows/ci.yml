@@ -73,6 +73,7 @@ jobs:
       - run: cargo xtask lint wgsl
       - run: cargo xtask lint compute-pipelines
       - run: cargo xtask lint no-alloc
+      - run: cargo xtask lint membrane
       - name: Every test has a registered negative control
         run: cargo xtask controls --list
       # A struct field gated on the kernel's `controls` feature must not break a crate built with that feature on
@@ -337,6 +338,9 @@ jobs:
       - name: Build the site
         if: steps.touch.outputs.run == 'true'
         run: cargo xtask web-skeleton --out "$RUNNER_TEMP/site"
+      - name: Every browser function the module imports is on the platform list
+        if: steps.touch.outputs.run == 'true'
+        run: cargo xtask lint membrane --site "$RUNNER_TEMP/site"
       - name: The page loads and draws in WebKit and Chromium
         if: steps.touch.outputs.run == 'true'
         uses: ./.github/actions/web-smoke

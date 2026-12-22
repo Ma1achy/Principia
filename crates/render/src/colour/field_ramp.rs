@@ -874,6 +874,7 @@ fn scalar(name: &str) -> Result<ScalarField, String> {
 /// whether `word` is one of them.
 pub fn knows(param: &str, word: &str) -> bool {
     super::site_blend::knows(param, word)
+        || super::map_modes::knows(param, word)
         || matches!(
             (param, word),
             ("field", "read" | "valid" | "unset" | "non_finite")
@@ -885,6 +886,9 @@ pub fn knows(param: &str, word: &str) -> bool {
 /// The parameters the word `uniforms.<param>.<word>` reads: a parameter nothing reads can never matter.
 pub fn uses(param: &str, word: &str) -> &'static [&'static str] {
     if let Some(used) = super::site_blend::uses(param, word) {
+        return used;
+    }
+    if let Some(used) = super::map_modes::uses(param, word) {
         return used;
     }
     const PLACE: [&str; 8] = [
@@ -929,6 +933,9 @@ pub fn word(
 ) -> Result<Option<String>, String> {
     if let Some(site_blend) = super::site_blend::word(value, param, word) {
         return site_blend;
+    }
+    if let Some(map) = super::map_modes::word(value, param, word) {
+        return map;
     }
     let get = |name: &str| value(name).ok_or_else(|| format!("the node declares no `{name}`"));
     let one = |name: &str| -> Result<f64, String> {

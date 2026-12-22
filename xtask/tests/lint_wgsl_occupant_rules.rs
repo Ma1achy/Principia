@@ -120,7 +120,7 @@ fn placed(name: &str) -> String {
     } else if name.starts_with("source_") {
         format!("{SOURCE_DIR}/test.wgsl")
     } else {
-        format!("{OCCUPANT_DIR}/colour/test.wgsl")
+        format!("{OCCUPANT_DIR}/map/test.wgsl")
     }
 }
 
@@ -379,7 +379,7 @@ fn occupancy_table() -> Vec<(String, Option<Occupancy>)> {
             Some(Occupancy::Guarded),
         ),
         (
-            format!("{OCCUPANT_DIR}/colour/outcome_state.wgsl"),
+            format!("{OCCUPANT_DIR}/map/outcome_state.wgsl"),
             Some(Occupancy::Guarded),
         ),
         (
@@ -920,20 +920,20 @@ fn colour(ctx: Ctx) -> vec3<f32> {
     fn guard_probes() -> Vec<Probe> {
         vec![
             put(
-                "crates/render/shaders/wgsl/frag/colour/qa_guarded.wgsl",
+                "crates/render/shaders/wgsl/frag/map/qa_guarded.wgsl",
                 GUARDED,
             ),
             put(
-                "crates/render/shaders/wgsl/frag/colour/qa_unguarded.wgsl",
+                "crates/render/shaders/wgsl/frag/map/qa_unguarded.wgsl",
                 UNGUARDED,
             ),
             // Every non-debug occupant directory that reads the context, and the runtime WGSL's field ramps.
             put(
-                "crates/render/shaders/wgsl/frag/recolour/qa_unguarded.wgsl",
+                "crates/render/shaders/wgsl/frag/combiner/qa_unguarded.wgsl",
                 OCCUPANT_UNGUARDED,
             ),
             put(
-                "crates/render/shaders/wgsl/frag/value/qa_unguarded.wgsl",
+                "crates/render/shaders/wgsl/frag/math/qa_unguarded.wgsl",
                 OCCUPANT_UNGUARDED,
             ),
             put(
@@ -989,10 +989,7 @@ fn colour(ctx: Ctx) -> vec3<f32> {
 
     fn nan_probes() -> Vec<Probe> {
         vec![
-            put(
-                "crates/render/shaders/wgsl/frag/colour/qa_nan.wgsl",
-                NAN_TESTS,
-            ),
+            put("crates/render/shaders/wgsl/frag/map/qa_nan.wgsl", NAN_TESTS),
             put(
                 "crates/render/frag/runtime/field_ramp/qa_nan.wgsl",
                 NAN_TESTS,
@@ -1055,7 +1052,7 @@ fn qa_read_side_shadow(s: SimState) -> f32 {
     fn shadow_probes() -> Vec<Probe> {
         vec![
             put(
-                "crates/render/shaders/wgsl/frag/colour/qa_shadow.wgsl",
+                "crates/render/shaders/wgsl/frag/map/qa_shadow.wgsl",
                 SHADOW_IN_OCCUPANT,
             ),
             // A debug view that is not the shadow's own field view is held to the rule.
@@ -1161,7 +1158,7 @@ fn colour(ctx: Ctx) -> vec3<f32> {
     fn seam_probes() -> Vec<Probe> {
         vec![
             put(
-                "crates/render/shaders/wgsl/frag/colour/qa_deny.wgsl",
+                "crates/render/shaders/wgsl/frag/map/qa_deny.wgsl",
                 &format!("{UNIFORM}{DENY_LIST}"),
             ),
             put(
@@ -1169,7 +1166,7 @@ fn colour(ctx: Ctx) -> vec3<f32> {
                 &format!("{UNIFORM}{DENY_LIST}"),
             ),
             put(
-                "crates/render/shaders/wgsl/frag/colour/qa_payload.wgsl",
+                "crates/render/shaders/wgsl/frag/map/qa_payload.wgsl",
                 &format!("{UNIFORM}{PAYLOAD_READS}"),
             ),
             // A debug view is a colour occupant: seams 5 and 6 bind it too, outside the named exceptions.
@@ -1192,7 +1189,7 @@ fn colour(ctx: Ctx) -> vec3<f32> {
         check_probes(&unmarked(seam_probes()))
     );
 
-    /// Each named exception is to its one rule: a structural view and the fallback tint still may not read the integrator's
+    /// Each named exception is to its one rule: the structural views still may not read the integrator's
     /// parameters or decode the word; the coordinate preset excepted from the chart rule may not read the scheduler's
     /// fields; the whole-word hash may not read the chart.
     fn exception_probes() -> Vec<Probe> {
@@ -1202,7 +1199,7 @@ fn colour(ctx: Ctx) -> vec3<f32> {
             "fn qa_x(ctx: Ctx) -> f32 {\n    return f32(ctx.quad.depth) + ctx.params.delta_0; // qa: integrator-state\n}\n",
         ),
         append(
-            "crates/render/shaders/wgsl/frag/recolour/fallback_tint.wgsl",
+            "crates/render/shaders/wgsl/frag/debug/s_state.wgsl",
             "fn qa_x(ctx: Ctx) -> u32 {\n    return ctx.quad.depth + ctx.sample.word.y; // qa: raw-word\n}\n",
         ),
         append(

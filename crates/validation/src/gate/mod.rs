@@ -107,6 +107,8 @@ pub const REGISTRY: &[&dyn Gate] = &[
     &DecodeSanityGate,
     &NsubBucketGate,
     &DecodeAgreementGate,
+    &crate::decoder_test11::LinearDecodeGate,
+    &crate::det_jd_links::DetJdLinksGate,
     &LiteratureImportGate,
     &ProjectionParityGate,
     &LcInverseGate,

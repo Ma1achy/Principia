@@ -1,0 +1,7 @@
+{
+  "description": "The latent plane, the exponential-map shape sphere and the (L_z, E) chart about (379, 625)/1024, clear of the sphere's centre and the parabola.",
+  "charts": ["latent", "shape_sphere_exponential", "lz_energy"],
+  "centre": [0.3701171875, 0.6103515625],
+  "slopes": "exact",
+  "expected": "pass"
+}

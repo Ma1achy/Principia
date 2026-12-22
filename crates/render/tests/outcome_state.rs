@@ -1,5 +1,5 @@
 //! The outcome state and detail views (TASK-M1-10, as R-444 to R-447 change them, TASK-M2-32): the outcome palette,
-//! the built-in colour `outcome_state` (`shaders/wgsl/frag/colour/outcome_state.wgsl`; colour_composition §1.4; R-77,
+//! the built-in colour `outcome_state` (`shaders/wgsl/frag/map/outcome_state.wgsl`; colour_composition §1.4; R-77,
 //! R-444 to R-447), and the debug catalogue's `state` and `detail` views, rendered through the golden harness's scenes
 //! (`validation::golden_scene`, `m1-outcome` and `debug-views`):
 //! - REQ-COL-002: one sample per class renders exactly §1.4's sRGB values, the nine classes physical outcomes only; a

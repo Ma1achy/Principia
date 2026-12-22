@@ -10,6 +10,7 @@ pub mod chazy;
 pub mod combine;
 pub mod defaults;
 pub mod field_ramp;
+pub mod map_modes;
 pub mod outcome;
 pub mod palette;
 pub mod site_blend;

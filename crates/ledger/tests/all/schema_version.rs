@@ -751,10 +751,11 @@ const SCHEDULING: [&str; 11] = [
     "telemetry_idle_keep",
 ];
 
-/// The blend chart's and path's: the mass hold's step bound and the fold indicator's area floor, the path probe grid,
-/// the re-timing table's knots, the Gram flags' ratios, the seam's jump and the alignment fit's bound, which decide a mid
-/// frame's state and flag, never what a stored bit means, so they are not hashed.
-const BLEND: [&str; 8] = [
+/// The blend chart's and path's: the mass hold's step bound, the patched quad's bound and the fold indicator's area
+/// floor, the path probe grid, the re-timing table's knots, the Gram flags' ratios, the seam's jump and the alignment
+/// fit's bound, which decide a mid frame's state and flag, never what a stored bit means, so they are not hashed.
+const BLEND: [&str; 9] = [
+    "morph_patch_miss",
     "blend_hold_steps",
     "fold_area_floor",
     "path_probe_side",
@@ -818,6 +819,10 @@ const TRACE: [&str; 12] = [
     "ic_residual_bound",
 ];
 
+/// The browser membrane's snapshot period and size, and its input cells' fixed point: how messages cross, never a stored
+/// bit.
+const MEMBRANE: [&str; 3] = ["snapshot_period_ms", "snapshot_max_bytes", "input_scale"];
+
 #[test]
 fn schema_version_hashes_the_registers_stored_bits_entries() {
     for name in STORED_BITS {
@@ -865,6 +870,7 @@ fn schema_version_hashes_the_registers_stored_bits_entries() {
                 || CHAZY.contains(&k.name)
                 || JACOBI_AC.contains(&k.name)
                 || TRACE.contains(&k.name)
+                || MEMBRANE.contains(&k.name)
                 || SIM_KEY.contains(&k.name),
             "`{}` is neither a stored-bits entry nor a chart constant, so it is not hashed",
             k.name
@@ -990,7 +996,7 @@ fn schema_version_hashes_the_registers_stored_bits_entries() {
             "the Chazy parameter `{name}` is not an unhashed register entry"
         );
     }
-    for name in TRACE {
+    for name in TRACE.iter().chain(&MEMBRANE).copied() {
         assert!(
             REGISTER.iter().any(|k| k.name == name) && !STORED_BITS.contains(&name),
             "the trace number `{name}` is not an unhashed register entry"

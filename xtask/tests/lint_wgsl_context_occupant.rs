@@ -1,5 +1,5 @@
 //! `cargo xtask lint wgsl` over a built-in occupant of a slot that reads the stain's context (`xtask::lint_wgsl::
-//! CONTEXT_SLOTS`): the outcome palette, `colour/outcome_state.wgsl`, reads `ctx.sample`, so it is linted
+//! CONTEXT_SLOTS`): the outcome palette, `map/outcome_state.wgsl`, reads `ctx.sample`, so it is linted
 //! as the assembler presents it, after the prelude, the library, the unpack layer, the read side and the stain's
 //! context, then its `// @uniform` block, as a generated debug view is. The same file under a directory that is no slot
 //! does not lint. Each test has a registered negative control.
@@ -59,7 +59,7 @@ fn workspace(slot: &str) -> (PathBuf, String) {
     }
     files.push((
         occupant.clone(),
-        read(&repo().join(format!("{OCCUPANT_DIR}/colour/outcome_state.wgsl"))),
+        read(&repo().join(format!("{OCCUPANT_DIR}/map/outcome_state.wgsl"))),
     ));
     files.push(("Cargo.toml".to_owned(), String::new()));
     for (rel, text) in files {
@@ -90,7 +90,7 @@ fn check_lints_clean(slot: &str) {
 fn lint_wgsl_context_occupant_lints_after_the_stain_context() {
     assert_eq!(
         CONTEXT_SLOTS,
-        ["colour", "value", "recolour", "source", "combiner", "constant", "math"]
+        ["source", "map", "combiner", "constant", "math"]
     );
     for slot in CONTEXT_SLOTS {
         check_lints_clean(slot);
