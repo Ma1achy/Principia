@@ -10,8 +10,9 @@
 //!   landing given 60 s to refine and a cache that holds one and a half landings of the view, played from 0 to landing 4:
 //!   each landing from 1 is drawn with one set of quads for as long as it stands, never coarse first, and the set is the
 //!   one the figure at rest is drawn with after a scrub to that landing; at one landing at least it holds a quad below
-//!   the cover. Controls: a side that gives a landing no time, which plays the cover; and one that keeps the leases of the
-//!   picture shown, whose cache never holds the next landing whole, given 15 s in all.
+//!   the cover. On every frame play waits for the next landing, no quad of the picture shown is pinned but its baseline
+//!   cover and that cover's ancestors, and some of those frames show a picture with a quad below the cover. Controls: a
+//!   side that gives a landing no time, which plays the cover; and one that keeps the leases of the picture shown.
 //! - **`real_play_goes_on_from_its_marches`.** The same view on the CPU march, which keeps its marches: from landing 2 to 4
 //!   every job, the root's and its four children's, each a centre and a copy, goes on from its kept march, ten a landing,
 //!   and none is marched from 0, a pause at 3 and play again between them. Control: a side that keeps the marches of the
@@ -267,7 +268,7 @@ fn real_play_draws_every_landing() {
     );
 }
 
-fn check_refined(wait: u64, limit: u64, adapt: impl FnOnce(RealSide) -> RealSide) {
+fn check_refined(wait: u64, adapt: impl FnOnce(RealSide) -> RealSide) {
     // One landing of the view is the root and its four children, each its centre and one copy.
     let landing = 5 * 2 * engine::quadtree::cache::quad_bytes(N);
     let mut rig = Rig::new(started(1.0), |s| {
@@ -277,18 +278,25 @@ fn check_refined(wait: u64, limit: u64, adapt: impl FnOnce(RealSide) -> RealSide
     rig.app.windows.run.quality.custom.e = 1;
     rig.app.windows.run.quality.custom.max_rel_depth = 1;
     rig.until(|r| r.settled());
-    rig.limit = Duration::from_secs(limit);
+    let waits = std::cell::Cell::new(0);
     let sets = std::cell::RefCell::new(BTreeMap::<u32, BTreeSet<BTreeSet<String>>>::new());
     rig.play(
         false,
         |r, landing| {
             let k = landing.expect("short of the horizon");
             let set = r.app.side().drawn_from();
+            if let Some(old) = r.app.side().old_leases() {
+                assert_eq!(
+                    old, 0,
+                    "the picture shown keeps its leases while play waits"
+                );
+                waits.set(waits.get() + usize::from(set.len() > 1));
+            }
             sets.borrow_mut().entry(k).or_default().insert(set);
         },
         |r, drawn| drawn.last() == Some(&Some(4)) && r.t() > 0.5,
     );
-    rig.limit = LIMIT;
+    assert!(waits.get() > 0, "play never waited on a refined picture");
     rig.app.view.transport.playing = false;
     let mut below = 0;
     for k in 1..=4u32 {
@@ -313,16 +321,16 @@ fn check_refined(wait: u64, limit: u64, adapt: impl FnOnce(RealSide) -> RealSide
 
 #[test]
 fn real_play_draws_the_refined_quads() {
-    check_refined(60, 120, |s| s);
+    check_refined(60, |s| s);
     rejects_with(
         "a side that gives a landing no time",
         "was not played with the quads at rest",
-        || check_refined(0, 120, |s| s),
+        || check_refined(0, |s| s),
     );
     rejects_with(
         "a side that keeps the leases of the picture shown",
-        "never done",
-        || check_refined(60, 15, |s| s.misleading_the_clock(ClockFault::OldLeases)),
+        "the picture shown keeps its leases while play waits",
+        || check_refined(60, |s| s.misleading_the_clock(ClockFault::OldLeases)),
     );
 }
 

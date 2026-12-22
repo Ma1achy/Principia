@@ -1,0 +1,85 @@
+{
+ "expected": "pass",
+ "description": "a flip on the mask into a class a CPU f32 march ends in from a start a few ulps off",
+ "beside": {
+  "name": "on-the-mask-explained",
+  "f64": [
+   [
+    1,
+    0
+   ],
+   [
+    0,
+    2
+   ],
+   [
+    2,
+    1
+   ],
+   [
+    1,
+    0
+   ]
+  ],
+  "mask": [
+   true,
+   true,
+   true,
+   false
+  ],
+  "backends": {
+   "Metal": [
+    [
+     1,
+     0
+    ],
+    [
+     2,
+     1
+    ],
+    [
+     2,
+     1
+    ],
+    [
+     1,
+     0
+    ]
+   ],
+   "lavapipe": [
+    [
+     1,
+     0
+    ],
+    [
+     0,
+     2
+    ],
+    [
+     2,
+     1
+    ],
+    [
+     1,
+     0
+    ]
+   ]
+  },
+  "probes": {
+   "1": [
+    [
+     0,
+     2
+    ],
+    [
+     2,
+     1
+    ]
+   ]
+  }
+ },
+ "reads": [
+  "sample 1: EXPLAINED DIVERGENCE: Metal (2, 1), lavapipe (0, 2), CPU f64 (0, 2)",
+  "| Metal against lavapipe | 1 of 3 (0.3333) | 0 of 1 (0.0000) |"
+ ]
+}

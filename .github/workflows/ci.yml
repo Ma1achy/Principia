@@ -2,7 +2,8 @@
 # After a merge to main, and nightly: test-workspace (the tests that run cargo on the workspace) and gpu-kernel (the
 # GPU-kernel suites, every negative control and the golden renders, in shards). gpu-kernel also runs, not required, on a
 # PR that touches the kernel, and with the render controls' shard alone on one that touches only crates/render
-# (gpu_touch.sh). Caches are saved from main only; PR runs restore them.
+# (gpu_touch.sh). parity-metal reports the parity suite on Metal, never required, nightly and on a PR that touches the
+# kernel or the suite. Caches are saved from main only; PR runs restore them.
 name: ci
 
 on:
@@ -455,6 +456,22 @@ jobs:
         env:
           NEXTEST_PROFILE: gpu-kernel
         run: cargo nextest run -p validation -p xtask -p engine --partition hash:${{ matrix.slice }}/2
+      # For parity-metal, which can't build the kernel: the WGSL built here, and this backend's ends beside it.
+      - name: The parity suite's record on lavapipe
+        if: ${{ !cancelled() && matrix.slice == 2 }}
+        continue-on-error: true
+        timeout-minutes: 15
+        run: cargo xtask gate label-flip-report --record target/parity/lavapipe.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ !cancelled() && matrix.slice == 2 }}
+        continue-on-error: true
+        with:
+          name: parity
+          overwrite: true
+          path: |
+            target/spirv/**/*.wgsl
+            target/parity/lavapipe.json
+          retention-days: 7
       # Nightly, and by hand before a release: too long for every merge. It reports, so only a broken run fails it.
       # Optimised, as its CPU surveys take ten times as long without.
       - name: The aggregate survey, the GPU's uniform grid against the CPU's
@@ -474,6 +491,47 @@ jobs:
           name: hlsl-dxc-${{ strategy.job-index }}
           path: target/hlsl-dxc
           if-no-files-found: ignore
+
+  parity-metal:
+    # The parity suite on Metal, and its labels against lavapipe's: a report, never required and in no other job's
+    # `needs`. Nightly, and on a pull request whose GPU suites run. Hosted macOS can't build the kernel in the time, so it
+    # reads the WGSL a shard built; it runs after a shard that failed too, whose record may be the interesting one.
+    needs: [gpu-touch, gpu-shard]
+    if: >-
+      !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'schedule')
+      && contains(needs.gpu-touch.outputs.shards, '"slice"')
+    runs-on: macos-15
+    timeout-minutes: 15
+    continue-on-error: true
+    env:
+      PRIN_GPU_BACKEND: metal
+      # Two thirds of the run is CPU marches, ten times slower unoptimised.
+      CARGO_PROFILE_DEV_OPT_LEVEL: "1"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: parity-metal
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: ./.github/actions/cargo-ci-config
+      - name: Fetch the kernel's WGSL and lavapipe's record
+        timeout-minutes: 3
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: parity
+          path: target
+      - run: cargo build --locked -p validation --bin gate
+      - name: The parity suite on Metal
+        run: |
+          set -o pipefail
+          target/debug/gate --root . label-flip-report --run target/parity/metal.json | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Metal against lavapipe
+        run: |
+          set -o pipefail
+          target/debug/gate --root . label-flip-report --compare target/parity/metal.json target/parity/lavapipe.json \
+            | tee -a "$GITHUB_STEP_SUMMARY"
 
   gpu-kernel:
     # Passes only when every shard gpu-touch asked for did: all of them when the kernel changed. Skipped only when

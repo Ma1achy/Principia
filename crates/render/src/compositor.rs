@@ -460,6 +460,18 @@ impl Layers {
         (self.width, self.height)
     }
 
+    /// The bytes the layers' texels take: what `engine::memory::estimate` counts as the render-sized targets.
+    pub fn bytes(&self) -> u64 {
+        [&self.fresh, &self.backdrop, &self.scratch]
+            .map(|view| {
+                let texture = view.texture();
+                let texel = texture.format().block_copy_size(None).unwrap_or(0);
+                u64::from(texture.width()) * u64::from(texture.height()) * u64::from(texel)
+            })
+            .iter()
+            .sum()
+    }
+
     /// The fresh layer, which the colour pass draws.
     pub fn fresh(&self) -> &wgpu::TextureView {
         &self.fresh
@@ -474,5 +486,10 @@ impl Layers {
     /// The backdrop.
     pub fn backdrop(&self) -> &wgpu::TextureView {
         &self.backdrop
+    }
+
+    /// The blur's intermediate: the backdrop between its two passes.
+    pub fn scratch(&self) -> &wgpu::TextureView {
+        &self.scratch
     }
 }

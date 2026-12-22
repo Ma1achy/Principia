@@ -54,6 +54,8 @@
 //!   writer says, short of the custom source at each and of the view at 48²; the file reads whole from its chunk; the
 //!   pixels alone read the same `SimConfig` and say what is missing, the playhead at the picture's horizon where the
 //!   view is; a chunk of another `SimConfig` is not read for them. Control: the pixels alone checked as whole.
+//! - `load_refuses_another_math_mode`: a link to the view as it stands but with fast math on is refused naming the math
+//!   mode, so a view is never shown in a mode it was not made in. Control: the link in the figure's own mode loads.
 //! - `load_refuses_an_older_view_by_name`: a view as the format before the collision radius held it, its collision group
 //!   empty, is refused naming that format and this one, as a snapshot, in a PNG's pixels and in its chunk alone. Control:
 //!   the same view under this format's name is refused for the missing field instead.
@@ -1258,6 +1260,31 @@ fn load_refuses_a_bad_record() {
             )
         },
     );
+}
+
+#[test]
+fn load_refuses_another_math_mode() {
+    use engine::contract::fast_math::FastMath;
+    let refused = |mode: FastMath| {
+        let mut r = rig();
+        let s = r.app.snapshot();
+        let sim = engine::contract::sim_config::SimConfig {
+            fast_math: mode,
+            ..s.sim.clone()
+        };
+        let link = Sidecar::of(&sim, &s.render, r.app.view.f3_fill)
+            .link()
+            .expect("a link");
+        let got = r.app.load(&link);
+        assert!(
+            got.as_ref().is_err_and(|e| e.contains("math mode")),
+            "the math mode is not refused: {got:?}"
+        );
+    };
+    refused(FastMath::On);
+    rejects_with("the figure's own mode", "not refused", || {
+        refused(FastMath::Off)
+    });
 }
 
 /// `json`, a view's record, as the format before the collision radius held it, under the name `format`.

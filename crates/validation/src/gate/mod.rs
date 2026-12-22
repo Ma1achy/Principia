@@ -181,6 +181,7 @@ pub const MEASUREMENTS: &[&dyn MeasurementGate] = &[
     &tier_n::TierNTolerancesGate,
     &tier_n::TierNGate,
     &tier_n::GpuVsF64Gate,
+    &crate::parity::flips::LabelFlipGate,
     &crate::f32_horizon::F32HorizonGate,
     &survey::SurveyStatisticGate,
     &survey::AggregateSurveyGate,

@@ -27,6 +27,10 @@
 //!   marches the centres for every copy.
 //! - A backend that marches no copy but the centre refuses copy 1 as that job's `Err`, never copy 0's picture under
 //!   copy 1's key. Control: a backend that serves the centres for every copy is delivered as copy 1.
+//! - A quad's cost is its job's time and, before it, all of the time its kept march had taken from `t = 0`, equal bit for
+//!   bit to the last delivery's. Control: a source that keeps no march.
+//! - A stepped job's cost is the time of every poll it took: at least 8 times the least of its polls, one sample each
+//!   of 16, and at most their sum. Control: the least poll's time.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
@@ -39,7 +43,7 @@ use crate::contract::sim_config::{Horizon, SimConfig, Window};
 use crate::field::{Cancel, Cpu, Field, FieldBackend, FieldError, Stored};
 use crate::field_service::Body;
 use crate::first_slice::Quad as SliceQuad;
-use crate::quadtree::cache::{QuadKey, Source};
+use crate::quadtree::cache::{Cost, QuadKey, Source};
 use crate::quadtree::planner::{Delivery, JobId, QuadSource, Request};
 use crate::quadtree::{Quad, QuadAddress};
 use kernel::chart::Latent;
@@ -1174,4 +1178,142 @@ validation::negative_control!(
     "the test of texels past their landing left out",
     expected = "goes on after landing 2 was cancelled",
     check_begins_again(false)
+);
+
+/// The costs the deliveries of one quad copy carry, taken to `landings` in turn by `source`.
+fn costs_of(source: &mut dyn QuadSource, landings: &[u32]) -> Vec<Cost> {
+    landings
+        .iter()
+        .map(|&landing| {
+            let mut request = request(0);
+            request.key = request.key.at_landing(Some(landing));
+            let job = source.submit(&request);
+            let done = collect(source, 1);
+            assert_eq!(done[0].job, job);
+            assert!(done[0].result.is_ok(), "{:?}", done[0].result);
+            done[0].cost
+        })
+        .collect()
+}
+
+/// Each job's cost is its own time, and before it the whole of the job it went on from: the first from 0, and each
+/// later `before_ms` the last's `rebuild_ms`, bit for bit, so the cost of rebuilding rises with the landing.
+fn check_costs(source: &mut dyn QuadSource) {
+    let costs = costs_of(source, &[1, 2, 4]);
+    assert!(costs.iter().all(|c| c.job_ms > 0.0), "a job cost nothing");
+    assert_eq!(costs[0].before_ms, 0.0, "the first job marched from 0");
+    for pair in costs.windows(2) {
+        assert_eq!(
+            pair[1].before_ms,
+            pair[0].rebuild_ms(),
+            "the jobs before are not counted: {costs:?}"
+        );
+        assert!(
+            pair[1].rebuild_ms() > pair[1].before_ms,
+            "a later landing is no dearer: {costs:?}"
+        );
+    }
+}
+
+#[test]
+fn a_quads_cost_counts_the_march_from_zero() {
+    let _serial = serial();
+    check_costs(&mut Threaded::with_workers(Arc::new(Cpu), 1));
+}
+
+#[cfg(feature = "controls")]
+validation::negative_control!(
+    a_quads_cost_counts_the_march_from_zero,
+    "a source that keeps no march, whose every job is from 0",
+    expected = "the jobs before are not counted",
+    check_costs(&mut Threaded::faulty(Arc::new(Cpu), 1, Fault::NoKeep))
+);
+
+/// The playhead back at an earlier landing, as a loop or a restart takes it: the march begins again from 0, so nothing is
+/// before that job's cost, and the next landing's counts that job alone.
+fn check_costs_after_a_step_back(source: &mut dyn QuadSource) {
+    let costs = costs_of(source, &[1, 4, 1, 2]);
+    assert_eq!(costs[1].before_ms, costs[0].rebuild_ms(), "{costs:?}");
+    assert_eq!(
+        costs[2].before_ms, 0.0,
+        "the lap before is counted: {costs:?}"
+    );
+    assert_eq!(costs[3].before_ms, costs[2].rebuild_ms(), "{costs:?}");
+}
+
+#[test]
+fn a_quads_cost_after_a_step_back_counts_from_zero() {
+    let _serial = serial();
+    check_costs_after_a_step_back(&mut Threaded::with_workers(Arc::new(Cpu), 1));
+}
+
+#[cfg(feature = "controls")]
+validation::negative_control!(
+    a_quads_cost_after_a_step_back_counts_from_zero,
+    "a march begun again that keeps the time it took before",
+    expected = "the lap before is counted",
+    check_costs_after_a_step_back(&mut Threaded::faulty(Arc::new(Cpu), 1, Fault::KeepCost))
+);
+
+/// A source with no room to keep a march drops each quad's after its job, so every job marches from 0 and its cost
+/// names nothing before it.
+fn check_dropped_costs(source: Threaded) {
+    let mut source = source.with_kept_budget(0);
+    let costs = costs_of(&mut source, &[1, 2, 4]);
+    assert!(
+        costs.iter().all(|c| c.before_ms == 0.0 && c.job_ms > 0.0),
+        "a dropped march's time is still counted: {costs:?}"
+    );
+    assert_eq!(source.marched().over_budget, 3, "a march dropped a job");
+}
+
+#[test]
+fn a_march_dropped_for_the_budget_costs_from_zero_again() {
+    let _serial = serial();
+    check_dropped_costs(Threaded::with_workers(Arc::new(Cpu), 1));
+}
+
+#[cfg(feature = "controls")]
+validation::negative_control!(
+    a_march_dropped_for_the_budget_costs_from_zero_again,
+    "a source whose kept marches have no budget",
+    expected = "a dropped march's time is still counted",
+    check_dropped_costs(Threaded::faulty(Arc::new(Cpu), 1, Fault::NoKeptBudget))
+);
+
+/// The stepped march's cost is the time of every poll its samples took, not the last's alone: a job of 16 samples at
+/// one a poll costs at least 8 times the least poll.
+fn check_stepped_cost(last_poll_alone: bool) {
+    let mut source = Stepped::new(1);
+    source.submit(&request(0));
+    let (mut polls, mut done) = (Vec::new(), Vec::new());
+    while done.is_empty() {
+        let begun = Instant::now();
+        done = source.poll(1);
+        polls.push(begun.elapsed().as_secs_f64() * 1e3);
+    }
+    let least = polls.iter().copied().fold(f64::INFINITY, f64::min);
+    let cost = if last_poll_alone {
+        Cost::from_zero(least)
+    } else {
+        done[0].cost
+    };
+    assert_eq!(cost.before_ms, 0.0);
+    assert!(
+        cost.job_ms >= 8.0 * least && cost.job_ms <= polls.iter().sum(),
+        "the polls' time is not the job's: {cost:?}, {polls:?}"
+    );
+}
+
+#[test]
+fn a_stepped_quads_cost_is_every_polls_time() {
+    let _serial = serial();
+    check_stepped_cost(false);
+}
+
+validation::negative_control!(
+    a_stepped_quads_cost_is_every_polls_time,
+    "one poll's time",
+    expected = "the polls' time is not the job's",
+    check_stepped_cost(true)
 );

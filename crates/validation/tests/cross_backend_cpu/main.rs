@@ -11,6 +11,7 @@ pub mod decode_f32_eps;
 pub mod descriptor_inputs;
 pub mod f32_horizon;
 pub mod generated_layout;
+pub mod parity_suite;
 pub mod parity_synth;
 pub mod survey;
 pub mod three_arm;

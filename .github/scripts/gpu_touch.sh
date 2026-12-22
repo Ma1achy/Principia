@@ -28,7 +28,7 @@ paths=(
 )
 
 # The engine's GPU host side, which dispatches the kernel and reads its buffers back: a change here can break CPU/GPU
-# agreement while the kernel's build stays the same. And the three-arm test, which only these shards run.
+# agreement while the kernel's build stays the same. And the parity suite, which only these shards run.
 host=(
   crates/engine/src/bringup.rs
   crates/engine/src/compute.rs
@@ -40,8 +40,10 @@ host=(
   crates/engine/src/prebake.rs
   crates/engine/src/quadtree/device.rs
   crates/engine/src/quadtree/gpu.rs
+  crates/validation/src/parity
   crates/validation/src/three_arm.rs
   crates/validation/tests/gpu_kernel
+  fixtures/gates/parity_fixtures
 )
 
 render='{"name": "controls render", "controls": "render"}'

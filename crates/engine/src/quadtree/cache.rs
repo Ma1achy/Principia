@@ -16,17 +16,22 @@
 //! samples as they arrive: a hit would draw the unfinished part as outcomes.
 //!
 //! **The budget** is a count of bytes ([`QuadCache::bytes`]): each quad's outcomes and stored records at their size in
-//! memory. Past it a quad goes by cost-weighted recency: the victim is the unpinned quad with the least `cost` times
-//! its `rank` plus one, `rank` counting from the least recently used, so with equal costs it is the least recently used and a quad
-//! that was dear to compute outlives a cheaper, more recent one. A hit or an insert makes a quad the most recent; the
-//! quad just inserted is never the victim, and a quad larger than the whole budget is not kept.
+//! memory. Past it the victim is the unpinned quad of least resistance, the least recently used of a tie. A quad's
+//! resistance is set when it is inserted or hit, to `clock + rebuild_ms`: `rebuild_ms` is what marching it from `t = 0`
+//! to its landing took ([`Cost::rebuild_ms`]), and `clock` starts at 0 and rises to each victim's resistance. So with
+//! equal costs eviction is least recently used; of two quads used at one time the cheaper goes first, and the one at the
+//! earlier landing where a landing costs the same; and a dear quad nobody comes back to outlives only about its own
+//! cost's worth of cheaper evictions. Don't drop the clock and weigh cost by recency alone: a budget filled with an old
+//! key's dear quads would never let one go, and the view's cheap new quads would evict each other for ever. The quad just
+//! inserted is never the victim, and a quad larger than the whole budget is not kept.
 //!
-//! **Pins** ([`QuadCache::pin`]) hold the quads the view draws and the ancestors that stand in for missing ones: a
-//! pinned quad is never a victim, so a budget that is too small for the view overflows rather than blanking it. The
-//! caller re-pins each frame ([`QuadCache::unpin_all`], then `pin`): a pin is a lease on the frame, not a property of
+//! **Pins** ([`QuadCache::pin`]) hold the quads the view draws and asks for, the ancestors that stand in for missing
+//! ones, and the baseline cover with its ancestor chain ([`super::pins`]): a pinned quad is never a victim, so a budget
+//! that is too small for the view overflows rather than blanking it. The caller re-pins each frame ([`QuadCache::unpin_all`], then `pin`): a pin is a lease on the frame, not a property of
 //! the quad. [`QuadCache::nearest_ancestor`] finds the finest held quad that contains a missing one.
 //!
-//! In memory only, and the same code in the browser: nothing here touches a file or a clock.
+//! In memory only, and the same code in the browser: nothing here touches a file or reads the time. The costs are
+//! measured by the source, so which quads are held can differ between runs, never what a quad holds.
 
 use ledger::constants::QUAD_CACHE_BYTES;
 
@@ -149,12 +154,40 @@ pub(crate) fn keyed_address(image: Image, own: QuadAddress, copy: u32) -> QuadAd
     }
 }
 
+/// What a quad took to compute, in milliseconds.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Cost {
+    /// The job that delivered it.
+    pub job_ms: f64,
+    /// The jobs before that one, which marched the quad from `t = 0` to the landing it went on from; 0 where the job
+    /// marched from 0.
+    pub before_ms: f64,
+}
+
+impl Cost {
+    /// The cost of a quad one job marched from `t = 0`.
+    pub fn from_zero(job_ms: f64) -> Self {
+        Self {
+            job_ms,
+            before_ms: 0.0,
+        }
+    }
+
+    /// What marching the quad from `t = 0` to its landing took: what its eviction would spend again. Don't weigh the
+    /// job alone: a quad that went on by one landing to a deep `t` took one landing's time and would cost them all.
+    pub fn rebuild_ms(&self) -> f64 {
+        let ms = |x: f64| if x.is_finite() { x.max(0.0) } else { 0.0 };
+        ms(self.before_ms) + ms(self.job_ms)
+    }
+}
+
 struct Entry {
     key: QuadKey,
     body: Body,
     bytes: usize,
-    /// What the quad cost to compute, in any unit the caller keeps (1 where it does not say).
-    cost: u32,
+    cost: Cost,
+    /// The clock at its last use plus what rebuilding it takes ([the module](self)).
+    resistance: f64,
     pinned: bool,
 }
 
@@ -219,6 +252,10 @@ pub enum Fault {
     IgnorePins,
     /// Eviction ignores each quad's cost: the least recently used goes.
     IgnoreCost,
+    /// Eviction weighs the last job alone, not the march from `t = 0` before it.
+    IgnoreDepth,
+    /// The clock stands still: a dear quad never ages.
+    NoAging,
 }
 
 /// `source` with its GPU's driver made unknown: what the [`Fault::IgnoreDriver`] control compares.
@@ -241,6 +278,8 @@ pub struct QuadCache {
     entries: Vec<Entry>,
     bytes: usize,
     budget: usize,
+    /// The highest resistance evicted so far.
+    clock: f64,
     #[cfg(feature = "controls")]
     fault: Option<Fault>,
 }
@@ -258,6 +297,7 @@ impl QuadCache {
             entries: Vec::new(),
             bytes: 0,
             budget,
+            clock: 0.0,
             #[cfg(feature = "controls")]
             fault: None,
         }
@@ -317,7 +357,8 @@ impl QuadCache {
     pub fn get(&mut self, key: &QuadKey) -> Option<&Body> {
         let at = self.position(key)?;
         if !self.touch_fault() {
-            let entry = self.entries.remove(at);
+            let mut entry = self.entries.remove(at);
+            entry.resistance = self.resistance(&entry.cost);
             self.entries.push(entry);
             return self.entries.last().map(|e| &e.body);
         }
@@ -364,16 +405,15 @@ impl QuadCache {
         self.position(key).is_some()
     }
 
-    /// Keeps `body` as the quad `key` names, in place of any the key already had, and evicts the least recently used
-    /// quads until the budget holds. Whether it was kept: not where it is not `n × n` samples (a pass that did not
-    /// finish) or is larger than the budget.
+    /// [`QuadCache::insert_costed`] for a quad whose cost is not known: it is taken as free to compute again.
     pub fn insert(&mut self, key: QuadKey, body: Body) -> bool {
-        self.insert_costed(key, body, 1)
+        self.insert_costed(key, body, Cost::default())
     }
 
-    /// [`QuadCache::insert`] for a quad that cost `cost` to compute: a dearer quad outlives a cheaper one of the same
-    /// age.
-    pub fn insert_costed(&mut self, key: QuadKey, body: Body, cost: u32) -> bool {
+    /// Keeps `body`, which took `cost` to compute, as the quad `key` names, in place of any the key already had, and
+    /// evicts the quads of least resistance until the budget holds ([the module](self)). Whether it was kept: not where
+    /// it is not `n × n` samples (a pass that did not finish) or is larger than the budget.
+    pub fn insert_costed(&mut self, key: QuadKey, body: Body, cost: Cost) -> bool {
         let whole = is_whole(&body, key.n) || self.store_partial();
         let bytes = body_bytes(&body);
         if !whole || bytes > self.budget {
@@ -390,32 +430,44 @@ impl QuadCache {
             key,
             body,
             bytes,
-            cost: cost.max(1),
+            cost,
+            resistance: self.resistance(&cost),
             pinned,
         });
         while self.bytes > self.budget && self.entries.len() > 1 {
             let Some(victim) = self.victim() else { break };
-            self.bytes -= self.entries.remove(victim).bytes;
+            let gone = self.entries.remove(victim);
+            self.bytes -= gone.bytes;
+            if !self.no_aging() {
+                self.clock = self.clock.max(gone.resistance);
+            }
         }
         true
     }
 
-    /// The entry to evict: the unpinned one, not the newest, with the least `cost × (rank + 1)`; the least recent of a
-    /// tie. `None` where every other quad is pinned.
+    /// The resistance of a quad of `cost` used now.
+    fn resistance(&self, cost: &Cost) -> f64 {
+        #[cfg(feature = "controls")]
+        match self.fault {
+            Some(Fault::IgnoreCost) => return self.clock,
+            Some(Fault::IgnoreDepth) => return self.clock + cost.job_ms,
+            _ => {}
+        }
+        self.clock + cost.rebuild_ms()
+    }
+
+    /// The entry to evict: the unpinned one, not the newest, of least resistance; the least recent of a tie. `None`
+    /// where every other quad is pinned.
     fn victim(&self) -> Option<usize> {
         if self.evict_newest() {
             return Some(self.entries.len() - 2);
         }
-        let ignore_cost = self.ignores_cost();
         let ignore_pins = self.ignores_pins();
         self.entries[..self.entries.len() - 1]
             .iter()
             .enumerate()
             .filter(|(_, e)| ignore_pins || !e.pinned)
-            .min_by_key(|(rank, e)| {
-                let cost = if ignore_cost { 1 } else { u64::from(e.cost) };
-                (cost * (*rank as u64 + 1), *rank)
-            })
+            .min_by(|(a, x), (b, y)| x.resistance.total_cmp(&y.resistance).then(a.cmp(b)))
             .map(|(at, _)| at)
     }
 
@@ -435,6 +487,11 @@ impl QuadCache {
         for entry in &mut self.entries {
             entry.pinned = false;
         }
+    }
+
+    /// What the quad `key` names took to compute; `None` where it is not held.
+    pub fn cost(&self, key: &QuadKey) -> Option<Cost> {
+        self.position(key).map(|at| self.entries[at].cost)
     }
 
     /// Whether the quad `key` names is held and pinned.
@@ -480,12 +537,12 @@ impl QuadCache {
     }
 
     #[cfg(feature = "controls")]
-    fn ignores_cost(&self) -> bool {
-        self.fault(Fault::IgnoreCost)
+    fn no_aging(&self) -> bool {
+        self.fault(Fault::NoAging)
     }
 
     #[cfg(not(feature = "controls"))]
-    fn ignores_cost(&self) -> bool {
+    fn no_aging(&self) -> bool {
         false
     }
 
@@ -509,7 +566,7 @@ impl QuadCache {
         self.entries.is_empty()
     }
 
-    /// The bytes held, never past [`QuadCache::budget`].
+    /// The bytes held: past [`QuadCache::budget`] only where the pinned quads are.
     pub fn bytes(&self) -> usize {
         self.bytes
     }
