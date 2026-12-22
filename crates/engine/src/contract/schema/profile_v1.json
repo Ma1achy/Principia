@@ -175,6 +175,10 @@
         "quads_reused": { "$ref": "#/$defs/count" },
         "samples": { "$ref": "#/$defs/count" },
         "substeps_total": { "$ref": "#/$defs/count" },
+        "substep_histogram": {
+          "$comment": "Not required: a frame without it did not record it. Never null.",
+          "type": "array", "minItems": 17, "maxItems": 17, "items": { "$ref": "#/$defs/count32" }
+        },
         "playhead_dt": { "type": "number" },
         "camera_delta": { "type": "number", "minimum": 0 },
         "tree_depth_max": { "$ref": "#/$defs/count32" },

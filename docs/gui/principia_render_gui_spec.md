@@ -1107,10 +1107,24 @@ is read as telemetry §5 says (R-497, K3)." The profiler names the stage "print 
 **For agents, the same data structured:**
 ```
 prin profile --scenario deep_zoom_03 --frames 600 --json out/prof.json   # a fixed scenario, headless
+prin profile report out/prof.json                                       # p50 / p95 / p99 / max, moving and still
 prin profile diff out/base.json out/prof.json --threshold 5%            # exits non-zero on regression
 prin profile query "top 10 scopes by p95" --live                        # query while running, same schema
 ```
-Scenarios are deterministic. Buttons: Export trace (JSON; it also writes the Chrome Trace Event format for Perfetto
+Scenarios are deterministic.
+
+**`deep_zoom_03`** zooms the quadtree the app draws from, on the CPU, with no adapter and no present stage:
+- **the chart:** the start plane, `z₀ = 0` over the first two latent axes, on the default integrator, to a horizon of 1;
+- **the camera path:** a square view centred on (0.38598510206627, 0.03), a point on the edge between the starts that
+  collide by the horizon and those that do not. It is one plane unit wide at frame 0 and halves every 25 frames until
+  frame 500, then holds still. The path is a function of the frame's index alone;
+- **the depth:** twenty octaves, to a view 2⁻²⁰ wide. A 64-point figure keeps a quad at 32 to 64 points across, so the
+  view is one or two quads wide and the tree goes from level 1 to level 21;
+- **the work:** quads of 4 × 4 samples, one copy, 4 samples marched a frame on the calling thread, so which quads land
+  in which frame is counted and never timed;
+- **the frame count:** 600, 500 of them moving. A shorter run is the start of the same path.
+
+Buttons: Export trace (JSON; it also writes the Chrome Trace Event format for Perfetto
 and `chrome://tracing`, R-207), Open in Tracy, Headless render….
 
 **Run benchmark… (R-493 to R-499; `principia_benchmark.md` §5.1).** A button of the Profiler window, beside Export trace.

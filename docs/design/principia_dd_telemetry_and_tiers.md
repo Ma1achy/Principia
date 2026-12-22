@@ -58,6 +58,11 @@ tree_depth_max     and leaf count
 stage_ms           breakdown: integrate / reduce / colour / upload / present
 ```
 
+`quads_computed`, `samples`, `substeps_total` and `substep_histogram` count a quad in the frame it lands. A frame that
+marched a quad part way has its cost in `stage_ms.integrate` and no count, so on a march that runs on the frame's own
+thread, read a run of frames, not one, against the work it did. The histogram counts each pixel once, by its largest
+`N_sub`, the substeps of one macro-step, which is what `N_max` caps; never by its `total_substeps`, a whole march's sum.
+
 - `dmin_nan_unset` — u32, the number of `d_min` packs this frame that stored a NaN as the unset value (R-281, R-288)
 - `dmin_negative_floored` — u32, the number of `d_min` packs this frame that clamped a negative value to the floor (R-281, R-288)
 
@@ -140,6 +145,8 @@ or the settings ladder.
 **The headline number is `frac_frames_over_41.7ms`, measured DURING MOTION.** Static frames can take
 longer without anyone minding; a dropped frame mid-pan is immediately visible. So the telemetry must
 separate moving frames from still ones — `camera_delta > 0` is the discriminator and it is free.
+`prin profile report` prints both, and the headline; a trace in which nothing moved has no headline, never 0. In a
+bounded session (§5) the still frames' percentiles are over the frames kept, and the report says how many were left out.
 
 ---
 
@@ -247,8 +254,14 @@ A tier that lowers `N` on a bandwidth-bound device is optimising the wrong axis.
 - **Also: Chrome Trace Event format (R-207).** Export trace also writes the same capture in the Chrome Trace Event
   format, openable in Perfetto and `chrome://tracing`, alongside schema v1: CPU scopes as complete events, GPU passes
   on their own track, counters as counter events. Schema v1 stays the file `prin profile` and the dev GUI read.
-- **Bounded size.** A long session at 60 fps is 200k+ frame records. Either downsample on write
-  (keep every frame during motion, every Nth while idle) or roll up idle stretches into summaries.
+- **Bounded size.** A long session at 60 fps is 200k+ frame records, so an app's session is downsampled on write
+  (`engine::telemetry::writer`): every frame that moved, played, computed a quad or had one being marched is kept, and of
+  the idle ones the first of each stretch, every Nth after it and the session's last, each record unchanged with its
+  own `frame` index. N is the register's
+  `telemetry_idle_keep`, 300 (one idle record every five seconds at 60 fps), a proposal not yet confirmed. Ten minutes
+  at 60 fps, a tenth of it moving, are 7.9 MB at 2.1 kB a record, against 75.6 MB with every frame written; nearly all
+  of it is the motion, so a session's size follows how long it moved. A profile's or a benchmark's trace is never
+  thinned: its frame count is part of what it is compared by.
 
 **Profiler schema v1: the keys and the nesting (R-56, R-72).** This is the definition REQ-TOOL-120 asks for. Its typed
 form is `engine::contract::profile`, and its JSON Schema is `crates/engine/src/contract/schema/profile_v1.json`; both
@@ -375,7 +388,8 @@ frame_ms        wall clock
 quads_computed  quads_reused  samples  substeps_total
 substep_histogram  [u32; 17]: §2's per-pixel substep bins, 16 equal bins then the cap bin (R-545, RQ-286; R-614)
 playhead_dt     how far time moved (signed): the change in the playhead's simulation time t this frame
-camera_delta    pan/zoom magnitude: > 0 when the camera moved this frame, 0 when it did not
+camera_delta    pan/zoom magnitude: > 0 when the camera moved this frame, 0 when it did not; the centre's move in
+                widths of the view before, plus the zoom in octaves (`engine::telemetry::record::camera_delta`)
 tree_depth_max  leaf_count
 dmin_nan_unset  dmin_negative_floored
 stage_ms        {integrate, reduce, colour, upload, present}: each stage's ms
@@ -434,7 +448,7 @@ on the profiler/telemetry readback a frame or two late, never stalling a frame (
 (`principia_integrator_contract.md` Part 3, physical time). It is negative when the playhead moves back and 0 when it
 does not move, and it is not wall-clock time. v1 makes only the sign of `camera_delta` normative: `camera_delta > 0`
 means the camera moved (panned or zoomed) this frame and 0 means it did not, the moving/still discriminator of §3.
-The magnitude's metric is not defined in v1; the task that first consumes the magnitude defines it.
+The magnitude's metric is the one the key list above gives.
 
 **A stage's nested sections** sit beneath it:
 
@@ -469,7 +483,7 @@ build.
 - The overhead must be small enough to leave on. A timestamp per stage and a counter increment per
   frame is nanoseconds against a 16.7 ms budget; it does not need to be conditional.
 - **`prin` and the interactive path share the frame record.** A batch render emits the same
-  structure with `camera_delta = 0` and no present stage. One format, one parser, one set of
+  structure with no present stage, and `camera_delta = 0` unless its scenario moves a camera. One format, one parser, one set of
   percentile code.
 - The provenance line from §5 is part of it, not a separate concern.
 

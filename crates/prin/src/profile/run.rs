@@ -7,7 +7,7 @@
 //! incomplete".
 //!
 //! A scenario is fixed and deterministic: the same name and frame count give the same frame count and the same scope
-//! and event sequence. `synthetic_frames` is the only one registered.
+//! and event sequence. `synthetic_frames` does no physics; `deep_zoom_03` ([`super::deep_zoom`]) zooms the quadtree.
 //!
 //! No scenario does GPU work, so no run opens a GPU adapter, and the header is the no-GPU form: `backend.api` "none"
 //! and the GPU's fields null. A run never opens an adapter only to fill the header: the header probe,
@@ -40,6 +40,8 @@ pub(crate) struct Scenario {
     /// for each frame as it completes. `gpu` is the only way the run can reach a GPU adapter; a scenario with no GPU
     /// work never asks it.
     run: ScenarioRun,
+    /// The sim key it runs under, for the header.
+    sim: fn() -> SimConfig,
 }
 
 /// A scenario's run: its frame count, its way to a GPU adapter, and where its frames go.
@@ -47,10 +49,18 @@ pub(crate) type ScenarioRun =
     fn(frames: u32, gpu: &mut AdapterRequest<'_>, out: &mut Out<'_>) -> Result<(), String>;
 
 /// The registered scenarios.
-pub(crate) const SCENARIOS: &[Scenario] = &[Scenario {
-    name: "synthetic_frames",
-    run: synthetic_frames,
-}];
+pub(crate) const SCENARIOS: &[Scenario] = &[
+    Scenario {
+        name: "synthetic_frames",
+        run: synthetic_frames,
+        sim: || skeleton().0,
+    },
+    Scenario {
+        name: "deep_zoom_03",
+        run: super::deep_zoom::deep_zoom_03,
+        sim: super::deep_zoom::sim,
+    },
+];
 
 /// The registered scenario called `name`.
 pub(crate) fn find(name: &str) -> Option<&'static Scenario> {
@@ -196,10 +206,13 @@ pub(crate) fn main(name: &str, frames: u32, path: &Path) -> Result<ExitCode, Str
 }
 
 /// The run's full configuration (telemetry §5): `{"scenario": NAME, "frames": N, "sim": SimConfig, "render":
-/// RenderState}`, the two structs as [`skeleton`] holds them, each in the canonical serialisation. `frames` is a u32,
+/// RenderState}`, the scenario's sim key and [`skeleton`]'s render state, each in the canonical serialisation. `frames` is a u32,
 /// so it is a JSON number; only a u64 is written as a string.
 fn config(scenario: &str, frames: u32) -> Result<Map<String, Value>, String> {
-    let (sim, render) = skeleton();
+    let render = skeleton().1;
+    let sim = (find(scenario)
+        .ok_or_else(|| format!("prin profile: {scenario:?} is not a registered scenario"))?
+        .sim)();
     let mut config = Map::new();
     config.insert("scenario".to_owned(), Value::from(scenario));
     config.insert("frames".to_owned(), Value::from(frames));
@@ -308,11 +321,11 @@ fn synthetic_frames(
     Ok(())
 }
 
-fn ms_since(start: Instant) -> f64 {
+pub(super) fn ms_since(start: Instant) -> f64 {
     start.elapsed().as_secs_f64() * 1000.0
 }
 
-fn synthetic_frame(index: u64) -> FrameRecord {
+pub(super) fn synthetic_frame(index: u64) -> FrameRecord {
     let frame_start = Instant::now();
     let mut stage_ms = [0.0; 4];
     let mut sections: Vec<StageSections> = Vec::with_capacity(4);
@@ -364,6 +377,7 @@ fn synthetic_frame(index: u64) -> FrameRecord {
         quads_reused: 0,
         samples: 0,
         substeps_total: 0,
+        substep_histogram: None,
         playhead_dt: 0.0,
         camera_delta: 0.0,
         tree_depth_max: 0,

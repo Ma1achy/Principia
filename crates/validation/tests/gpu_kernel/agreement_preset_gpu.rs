@@ -7,10 +7,12 @@
 //! - `agreement_preset_healthy`: on every M2 chart, an 8 × 8 lattice whose descriptors the kernel decode stage wrote,
 //!   every sample compared and within the tolerance, and `E₀` the f32 sum of the stored `K₀ + V₀`, bit for bit. Control:
 //!   a dispatch scramble, each descriptor written nine samples on, disagrees.
-//! - `agreement_preset_twin`: the colour view against its CPU twin (`agreement::colour` over `agreement::ratio`) on a
-//!   lattice with non-finite stored operands (`V₀ = ±∞`, `K₀ = NaN`, each by its bits) and one stored `K₀` moved far
-//!   off: the non-finite ones draw the hatch, the moved one red, the rest green, each pixel the twin's colour. Control:
-//!   a twin that compares the non-finite samples instead of hatching them differs.
+//! - `agreement_preset_twin`: the preset's colour against its CPU twin (`agreement::colour`) on a lattice with non-finite
+//!   stored operands (`V₀ = ±∞`, `K₀ = NaN`, each by its bits), one stored `K₀` moved far off, and stored operands
+//!   planted along both ramps. A view returning its own ratio and colour, so both from one pipeline, holds the ramp;
+//!   the preset's own draw, another pipeline than the words view's, is held within what the two may round apart. Don't
+//!   compare the two pipelines' colours more tightly: DX12 rounds `E` an ulp apart between them. Controls: a twin that
+//!   compares the non-finite samples instead of hatching them, a slope 3 % low, the next sample's ratio in either.
 //! - `agreement_preset_stage_into_places`: `Scene::stage_into` writes sample `q`'s descriptor at sample
 //!   `(q + shift) mod count`. Control: the placement read with another shift.
 //! - `agreement_preset_gate_runs`: the `decode-agreement` gate through its trait on 4 × 4 lattices: healthy passes,
@@ -77,101 +79,301 @@ negative_control!(
     check_healthy(9)
 );
 
-/// The colour view against its CPU twin; `honest` false makes the twin compare the non-finite samples instead.
-fn check_twin(honest: bool) {
+/// The size of a planted sample's stored `K₀` and `−V₀`: large enough that the decode's own tolerance, under `10⁻³` in `E`,
+/// is nothing beside the comparison's, `2·64·eps·2²⁴ = 256`.
+const PLANTED_SIZE: f32 = 16_777_216.0;
+
+/// The planted samples' `E₀`, taken in turn; each even, so `K₀ = 2²⁴ + E₀` is exact. Against a tolerance of 256 and a
+/// fragment `E` between 0 and 77, the first four give ratios from 0.07 to 0.88, the rest over 1.2.
+const PLANTED_E0: [f32; 7] = [96.0, 144.0, 192.0, 224.0, 384.0, 2048.0, 65536.0];
+
+/// A comparison's own f32 arithmetic, from a ratio to its colour.
+const COLOUR_EPS: f64 = 1e-5;
+
+/// What a control breaks in [`check_twin`].
+#[derive(Clone, Copy, PartialEq)]
+enum Fault {
+    None,
+    /// The twin compares the non-finite samples instead of hatching them.
+    Hatch,
+    /// The shader's green ramp has a slope 3 % low.
+    Slope,
+    /// The twin of the view that returns its own ratio takes the next sample's.
+    Neighbour,
+    /// The twin of the preset's own draw takes the next sample's ratio.
+    DrawnNeighbour,
+}
+
+/// The preset's WGSL with a view returning, from one `Agreement`, its ratio's bits (`INVALID` where not compared) and
+/// its colour's: one pipeline, so the ramp is held at the ratio it was drawn from.
+fn ratio_and_colour(fault: Fault) -> String {
+    const RAMP: &str = "0.15 + 0.35 * a.ratio";
+    let text = agreement::preset().view().to_owned();
+    let mut prelude = text[..text.rfind("fn view(").expect("the preset has a view")].to_owned();
+    assert!(prelude.contains(RAMP), "the preset's WGSL has no {RAMP}");
+    if fault == Fault::Slope {
+        prelude = prelude.replace(RAMP, "0.15 + 0.3395 * a.ratio");
+    }
+    format!(
+        "{prelude}
+fn view(rc: RenderContext, l: Lanes) -> vec4<u32> {{
+    let a = agreement_at(rc, l);
+    let c = agreement_colour(a, vec2<f32>(l.screen.pixel) + vec2<f32>(0.5));
+    return vec4<u32>(select({INVALID}u, bitcast<u32>(a.ratio), a.valid), bitcast<vec3<u32>>(c));
+}}
+"
+    )
+}
+
+/// The ratio word of a sample that is not compared: a NaN's bits.
+const INVALID: u32 = 0x7fc0_0000;
+
+/// The spacing of f32 above `x`.
+fn ulp(x: f64) -> f64 {
+    let x = (x as f32).abs();
+    f64::from(x.next_up()) - f64::from(x)
+}
+
+/// The preset's tolerance on `|E − E₀|` for the stored `(K₀, V₀)`, with the decode `own`'s conditioning term.
+fn tolerance(stored: [f32; 2], own: &kernel::stage::decode::DecodeOut<f32>) -> f64 {
+    let [k, v] = stored.map(|x| f64::from(x).abs().max(1.0));
+    f64::from(agreement::FACTOR)
+        * f64::from(f32::EPSILON)
+        * (k + v + agreement::conditioning(own.ic.m, own.ic.r))
+}
+
+/// How far two pipelines' ratios of one sample may lie apart. The words view and the preset's own are compiled apart,
+/// and may round and order their sums differently. Each does three additions, `K + V`, `K₀ + V₀` and their difference;
+/// with `K₀` and `V₀` of opposite signs, in any order no partial sum passes `P = max(|K₀|, |V₀|) + |K| + |V|`, so each
+/// is within `½ulp(P)`, `3·ulp(P)` over both pipelines. Their decodes of `(K, V)` are each within the preset's tolerance at the decode's own scale.
+///
+/// A sample whose stored operands are its own decode's gets over 2 from the second term, no bound at all: only its
+/// class, green, is checked across pipelines. The planted samples get 0.024, the moved one under 2 in 40 000.
+fn pipelines_apart(stored: [f32; 2], own: &kernel::stage::decode::DecodeOut<f32>) -> f64 {
+    let d = &own.descriptor;
+    let [k, v, k_0, v_0] = [d.K_0, d.V_0, stored[0], stored[1]].map(|x| f64::from(x).abs());
+    (3.0 * ulp(k_0.max(v_0) + k + v) + 2.0 * tolerance([d.K_0, d.V_0], own))
+        / tolerance(stored, own)
+}
+
+/// How far the colour moves when the ratio `r` moves by `gap` on its side of 1: the green ramp's slope 0.35, the red's
+/// `0.5/(16·ln 2·r)` at its steepest.
+fn colour_apart(r: f64, gap: f64) -> f64 {
+    if r <= 1.0 {
+        0.35 * gap
+    } else {
+        0.5 / (16.0 * std::f64::consts::LN_2) * gap / (r - gap).max(1.0)
+    }
+}
+
+/// The preset's colour against its CPU twin. The ramp is held at the ratio the same pipeline returns, within
+/// [`COLOUR_EPS`]; the preset's own draw at the words view's ratio, within [`pipelines_apart`].
+fn check_twin(fault: Fault) {
     let gpu = GpuHarness::new().unwrap_or_else(|e| panic!("{e}"));
     let mut scene = Scene::lattice(DecodeChart::Latent, [8, 8], 3).unwrap();
     let outs = scene
         .stage_into(gpu.device(), gpu.queue(), &wgsl(), 0)
         .unwrap();
     let poisoned = [3u32, 20, 41];
+    let moved = 50u32;
+    // The odd samples but the poisoned ones: a backend whose fragment decode is the stage's bit for bit draws every
+    // other compared sample at ratio 0, where no slope shows.
+    let planted = |q: u32| {
+        (q % 2 == 1 && !poisoned.contains(&q))
+            .then(|| PLANTED_E0[(q / 2) as usize % PLANTED_E0.len()])
+    };
+    for q in 0..64 {
+        if let Some(e_0) = planted(q) {
+            let d = scene.set.ic(q);
+            d.K_0 = PLANTED_SIZE + e_0;
+            d.V_0 = -PLANTED_SIZE;
+        }
+    }
     scene.set.ic(3).V_0 = f32::NEG_INFINITY;
     scene.set.ic(20).V_0 = f32::INFINITY;
     scene.set.ic(41).K_0 = f32::NAN;
-    let moved = 50u32;
     scene.set.ic(moved).K_0 += 1.0;
+
     let words = scene.agreement(gpu.device(), gpu.queue()).unwrap();
-    let image = scene
+    let paired = scene
+        .draw_view(
+            gpu.device(),
+            gpu.queue(),
+            &ratio_and_colour(fault),
+            render::bind::ViewOutput::Words,
+        )
+        .unwrap();
+    let drawn = scene
         .draw(gpu.device(), gpu.queue(), &agreement::preset())
         .unwrap();
     let grid = scene.context.grid;
     let (width, height) = scene.size();
-    let (mut hatched, mut red, mut green) = (0, 0, 0);
-    for y in 0..height {
-        for x in 0..width {
-            let q = grid.cell(x, y).quad;
-            let w = words[q as usize];
-            let stored = *scene.set.ic(q);
-            let gpu_ratio = (w[1] != 0).then(|| f64::from(f32::from_bits(w[0])));
-            // The twin's ratio from the same operands: the fragment's E (`K + V`, written whole) and the stored K₀, V₀,
-            // with the decode stage's (m, r) at the sample's point for the fragment's own, which the words don't carry.
-            let own = outs[q as usize].ic;
-            let twin = agreement::ratio(
-                0.0,
-                f32::from_bits(w[2]),
-                stored.K_0,
-                stored.V_0,
-                own.m,
-                own.r,
-            );
+    let pixels: Vec<(u32, u32, u32)> = (0..height)
+        .flat_map(|y| (0..width).map(move |x| (x, y)))
+        .map(|(x, y)| (x, y, grid.cell(x, y).quad))
+        .collect();
+    let mut paired_ratio = vec![None; pixels.len()];
+    for &(x, y, q) in &pixels {
+        let w = paired.words(x, y)[0];
+        paired_ratio[q as usize] = (w != INVALID).then(|| f64::from(f32::from_bits(w)));
+    }
+    let word_ratio: Vec<Option<f64>> = words
+        .iter()
+        .map(|w| (w[1] != 0).then(|| f64::from(f32::from_bits(w[0]))))
+        .collect();
+    // The ratio the twin is given for sample `q`; the next sample's under the fault `neighbour`.
+    let given = |ratios: &[Option<f64>], q: u32, neighbour: Fault| {
+        let at = (q + u32::from(fault == neighbour)) as usize % ratios.len();
+        match ratios[at] {
+            None if fault == Fault::Hatch => Some(0.0),
+            r => r,
+        }
+    };
+
+    let mut wrong = Vec::new();
+    let mut steps = Vec::new();
+    for &(x, y, q) in &pixels {
+        let w = words[q as usize];
+        let stored = *scene.set.ic(q);
+        let own = &outs[q as usize];
+        // The twin's ratio from the same operands: the fragment's E (`K + V`, written whole) and the stored K₀, V₀,
+        // with the decode stage's (m, r) at the sample's point for the fragment's own, which the words don't carry.
+        let twin = agreement::ratio(
+            0.0,
+            f32::from_bits(w[2]),
+            stored.K_0,
+            stored.V_0,
+            own.ic.m,
+            own.ic.r,
+        );
+        for ratio in [word_ratio[q as usize], paired_ratio[q as usize]] {
             assert_eq!(
-                twin.is_some(),
-                gpu_ratio.is_some(),
-                "pixel ({x}, {y}): the twin and the GPU differ on whether the operands are finite"
-            );
-            if let (Some(t), Some(g)) = (twin, gpu_ratio) {
-                // E₀ summed at f32 on the GPU and at f64 by the twin: at most half an ulp of E₀ apart, under one eps
-                // of the scale, 1/FACTOR of the tolerance; the scale's conditioning term from the stage's (m, r), a few
-                // ulps from the fragment's, within 10⁻⁵ of the ratio.
-                assert!(
-                    (t - g).abs() <= 1.0 / f64::from(agreement::FACTOR) + 1e-5 * t,
-                    "sample {q}: the twin's ratio {t} is not the GPU's {g}"
-                );
-            }
-            let expected = if honest {
-                gpu_ratio
-            } else {
-                Some(gpu_ratio.unwrap_or(0.0))
-            };
-            let want = agreement::colour(expected, [f64::from(x) + 0.5, f64::from(y) + 0.5]);
-            let got = image.words(x, y);
-            for k in 0..3 {
-                let g = f64::from(f32::from_bits(got[k]));
-                assert!(
-                    (g - want[k]).abs() <= 1e-5,
-                    "pixel ({x}, {y}) sample {q}: channel {k} is {g}, the twin's {}: the hatch or the ramp differs",
-                    want[k]
-                );
-            }
-            match expected {
-                None => hatched += 1,
-                Some(r) if r > 1.0 => red += 1,
-                Some(_) => green += 1,
-            }
-            assert_eq!(
-                expected.is_none(),
+                ratio.is_none(),
                 poisoned.contains(&q),
                 "sample {q}: hatched where its operands are finite, or compared where one is not"
             );
-            if q == moved {
-                assert!(expected.is_some_and(|r| r > 1.0), "the moved K₀ agrees");
+            if let Some(r) = ratio {
+                assert_eq!(
+                    r > 1.0,
+                    q == moved || planted(q).is_some_and(|e_0| e_0 > 256.0),
+                    "sample {q}: the ratio {r} is on the wrong side of 1"
+                );
+            }
+        }
+        assert_eq!(
+            twin.is_some(),
+            word_ratio[q as usize].is_some(),
+            "pixel ({x}, {y}): the twin and the GPU differ on whether the operands are finite"
+        );
+        if let (Some(t), Some(g)) = (twin, word_ratio[q as usize]) {
+            // E₀ summed at f32 on the GPU and at f64 by the twin: at most half an ulp of E₀ apart, under one eps
+            // of the scale, 1/FACTOR of the tolerance; the scale's conditioning term from the stage's (m, r), a few
+            // ulps from the fragment's, within 10⁻⁵ of the ratio.
+            assert!(
+                (t - g).abs() <= 1.0 / f64::from(agreement::FACTOR) + 1e-5 * t,
+                "sample {q}: the twin's ratio {t} is not the GPU's {g}"
+            );
+        }
+
+        let centre = [f64::from(x) + 0.5, f64::from(y) + 0.5];
+        let hatch = poisoned.contains(&q);
+        let p = paired.words(x, y);
+        let got = [p[1], p[2], p[3]].map(|b| f64::from(f32::from_bits(b)));
+        let ratio = given(&paired_ratio, q, Fault::Neighbour);
+        let want = agreement::colour(ratio, centre);
+        let near = (0..3).all(|k| (got[k] - want[k]).abs() <= COLOUR_EPS);
+        if !near {
+            wrong.push(format!(
+                "pixel ({x}, {y}) sample {q}: {got:?} at the view's own ratio {ratio:?}, the twin's {want:?}: {}",
+                if hatch { "the hatch or the ramp differs" } else { "the ramp is not the twin's" }
+            ));
+        }
+
+        let d = drawn.words(x, y);
+        let got = [d[0], d[1], d[2]].map(|b| f64::from(f32::from_bits(b)));
+        let ratio = given(&word_ratio, q, Fault::DrawnNeighbour);
+        let want = agreement::colour(ratio, centre);
+        let gap = pipelines_apart([stored.K_0, stored.V_0], own);
+        // The channel the ratio moves; the others are 0 on both ramps, and the hatch does not depend on the ratio.
+        let (moving, apart) = match ratio {
+            None => (3, 0.0),
+            Some(r) if r <= 1.0 => (1, colour_apart(r, gap)),
+            Some(r) => (0, colour_apart(r, gap)),
+        };
+        let near = (0..3).all(|k| {
+            (got[k] - want[k]).abs() <= COLOUR_EPS + if k == moving { apart } else { 0.0 }
+        });
+        let on_ramp = moving != 1 || (0.15 - 1e-6..=0.5 + 1e-6).contains(&got[1]);
+        if !near || !on_ramp {
+            wrong.push(format!(
+                "pixel ({x}, {y}) sample {q}: the preset draws {got:?}, the twin's {want:?} at the words' ratio \
+                 {ratio:?}, {apart:e} allowed: {}",
+                if hatch { "the hatch or the ramp differs" } else { "the preset's own draw differs" }
+            ));
+        }
+        if let (Some(r), None, 1) = (word_ratio[q as usize], planted(q), moving) {
+            let step =
+                ulp(f64::from(f32::from_bits(w[2]))) / tolerance([stored.K_0, stored.V_0], own);
+            let moved_by = ((got[1] - 0.15) / 0.35 - r) / step;
+            if moved_by.abs() > 0.01 {
+                steps.push(format!("sample {q}: {moved_by:.3}"));
             }
         }
     }
-    assert_eq!((hatched, red, green), (3, 1, 60));
+    println!(
+        "the preset's draw less the words view, in ulps of E, where not 0: [{}]",
+        steps.join(", ")
+    );
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 #[test]
 fn agreement_preset_twin() {
-    check_twin(true);
+    check_twin(Fault::None);
 }
 
 negative_control!(
     agreement_preset_twin,
     "a twin that compares non-finite operands instead of hatching them must differ",
     expected = "the hatch or the ramp differs",
-    check_twin(false)
+    check_twin(Fault::Hatch)
 );
+
+#[cfg(feature = "controls")]
+mod agreement_preset_twin_slope {
+    use super::*;
+
+    negative_control!(
+        agreement_preset_twin,
+        "a ramp with a slope 3 % low must differ from the twin's at the view's own ratio",
+        expected = "the ramp is not the twin's",
+        check_twin(Fault::Slope)
+    );
+}
+
+#[cfg(feature = "controls")]
+mod agreement_preset_twin_neighbour {
+    use super::*;
+
+    negative_control!(
+        agreement_preset_twin,
+        "the next sample's ratio must not give this sample's colour",
+        expected = "the ramp is not the twin's",
+        check_twin(Fault::Neighbour)
+    );
+}
+
+#[cfg(feature = "controls")]
+mod agreement_preset_twin_drawn_neighbour {
+    use super::*;
+
+    negative_control!(
+        agreement_preset_twin,
+        "the next sample's ratio must not give the colour the preset draws, in the bound between two pipelines",
+        expected = "the preset's own draw differs",
+        check_twin(Fault::DrawnNeighbour)
+    );
+}
 
 /// The decode stage's descriptors land where `stage_into` says: sample `q`'s at `(q + shift) mod count`; `claimed` is
 /// the shift the placement is checked against (the control gives another).

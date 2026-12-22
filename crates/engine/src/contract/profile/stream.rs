@@ -85,8 +85,15 @@ impl<W: Write> Stream<W> {
         write_line(&mut self.writer, frame)?;
         self.written += 1;
         self.unflushed += 1;
+        self.flush_due(now)
+    }
+
+    /// Flushes the frame lines written since the last flush if a flush is due by [`Flush`]; [`Stream::frame`] does it
+    /// itself. A caller that leaves a frame out calls this in its place, or the lines before a run of them wait for
+    /// the next frame written.
+    pub fn flush_due(&mut self, now: Instant) -> Result<(), serde_json::Error> {
         let elapsed = now.saturating_duration_since(self.flushed_at);
-        if self.flush.due(self.unflushed, elapsed) {
+        if self.unflushed > 0 && self.flush.due(self.unflushed, elapsed) {
             self.writer.flush().map_err(serde_json::Error::io)?;
             self.unflushed = 0;
             self.flushed_at = now;

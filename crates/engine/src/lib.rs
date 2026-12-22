@@ -294,13 +294,16 @@ pub mod statistic;
 // (dd_telemetry_and_tiers §6; TASK-M3-20): documented in the module itself.
 pub mod pool;
 
-/// Telemetry (dd_telemetry_and_tiers): the session-header probe that `prin profile` and the benchmark runner share
-/// (§2, §5; TASK-M0-19).
+/// Telemetry (dd_telemetry_and_tiers): the session-header probe that `prin profile` and the benchmark runner share, what
+/// a frame's record is filled from, and the bounded session file.
 pub mod telemetry {
+    pub mod record;
     pub mod session;
+    pub mod writer;
 
     #[cfg(test)]
     mod tests {
+        mod frame;
         mod session_header;
         mod session_header_driver;
         mod session_header_fast_math;

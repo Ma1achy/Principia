@@ -26,6 +26,7 @@ use crate::contract::sim_config::{Plane, SimConfig, Window};
 pub mod adaptive;
 pub mod cache;
 pub mod device;
+pub mod domain;
 pub mod draw;
 pub mod frontier;
 mod generated;

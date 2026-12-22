@@ -137,6 +137,7 @@ fn frame(index: u64, camera_delta: f64, present: bool) -> FrameRecord {
         quads_reused: 48,
         samples: 16 * 64 * 64 * 5,
         substeps_total: 1_234_567,
+        substep_histogram: None,
         playhead_dt: -0.5,
         camera_delta,
         tree_depth_max: 7,
@@ -535,6 +536,91 @@ fn edited_frame(edit: impl FnOnce(&mut serde_json::Map<String, Value>)) -> Value
 fn quadtree_scope() -> Value {
     json!({"name": "quadtree", "start_ms": 0.0, "ms": 1.0, "children": []})
 }
+
+// ----- the substep histogram -----
+
+/// The interactive trace with its first frame's `substep_histogram` set to `value`.
+fn with_histogram(value: Value) -> Value {
+    edited_frame(|f| {
+        f.insert("substep_histogram".to_owned(), value);
+    })
+}
+
+/// The schema and the reader take a frame with 17 counts and one with no key, which reads as not recorded and is
+/// written back with no key; both refuse `null`, 16 or 18 counts and a count past a u32.
+fn check_histogram_key(edit: impl Fn(Value) -> Value) {
+    let bins: Vec<u32> = (0..17).collect();
+    let doc = edit(json!(bins));
+    check_accepted(&doc, "a histogram of 17 counts");
+    let trace = read(file_of(&doc).as_slice()).expect("the trace reads");
+    assert_eq!(
+        trace.frames[0].substep_histogram.map(|b| b.to_vec()),
+        Some(bins),
+        "the histogram is not the one written"
+    );
+    assert_eq!(written(&trace), doc, "the histogram is not written back");
+    let without = written(&interactive());
+    check_accepted(&without, "a frame without a histogram");
+    assert!(
+        without["frames"][0].get("substep_histogram").is_none(),
+        "a histogram not recorded is written"
+    );
+    for (value, what) in [
+        (Value::Null, "a null histogram"),
+        (json!(vec![0; 16]), "a histogram of 16 counts"),
+        (json!(vec![0; 18]), "a histogram of 18 counts"),
+        (json!(vec![1u64 << 32; 17]), "a histogram past a u32"),
+    ] {
+        check_rejected(&edit(value), what);
+    }
+}
+
+#[test]
+fn profile_v1_substep_histogram_key() {
+    check_histogram_key(with_histogram);
+}
+
+validation::negative_control!(
+    profile_v1_substep_histogram_key,
+    "a null read as a frame without the key must fail",
+    expected = "a null histogram was accepted by profile_v1.json",
+    check_histogram_key(|value| if value.is_null() {
+        written(&interactive())
+    } else {
+        with_histogram(value)
+    })
+);
+
+/// The frame's definition, with `edit` made to it, takes a frame without the histogram.
+fn check_histogram_optional(edit: impl Fn(&mut Value)) {
+    let mut schema: Value = serde_json::from_str(SCHEMA_V1).expect("profile_v1.json is JSON");
+    edit(&mut schema["$defs"]["frame"]);
+    let root = schema.as_object_mut().expect("an object");
+    root.remove("oneOf");
+    root.insert("$ref".to_owned(), json!("#/$defs/frame"));
+    let validator = jsonschema::validator_for(&schema).expect("a JSON Schema");
+    assert!(
+        validator.is_valid(&written(&interactive())["frames"][0]),
+        "the schema requires the histogram"
+    );
+}
+
+#[test]
+fn profile_v1_substep_histogram_is_optional() {
+    check_histogram_optional(|_| {});
+}
+
+validation::negative_control!(
+    profile_v1_substep_histogram_is_optional,
+    "a schema that requires the key must fail",
+    expected = "the schema requires the histogram",
+    check_histogram_optional(|frame| {
+        let required = frame["required"]
+            .as_array_mut()
+            .expect("required is a list");
+        required.push(json!("substep_histogram"));
+    })
+);
 
 // ----- REQ-TOOL-005 -----
 
