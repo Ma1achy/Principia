@@ -32,6 +32,8 @@ pub(crate) enum MemoryFault {
     Refuses(usize),
     /// The view's pins are let go before each reclaim.
     IgnoresPins,
+    /// The coarsest quad over the view is not pinned.
+    ForgetsCoarsest,
 }
 
 /// The budget and the pressure as the side holds them between frames.
@@ -67,6 +69,11 @@ impl Memory {
     /// Whether the pressure's next frame would move something.
     pub(super) fn unsettled(&self) -> bool {
         self.unsettled
+    }
+
+    #[cfg(test)]
+    pub(super) fn forgets_the_coarsest(&self) -> bool {
+        self.fault == Some(MemoryFault::ForgetsCoarsest)
     }
 
     pub(super) fn ask(&mut self, copies: u32) {
@@ -302,6 +309,13 @@ impl RealSide {
             self.drop_resolves();
         }
         self.memory.unsettled = pressure::unsettled(next, &self.pressure());
+        #[cfg(test)]
+        if matches!(
+            self.memory.fault,
+            Some(MemoryFault::Unwatched | MemoryFault::NeverBack)
+        ) {
+            self.memory.unsettled = false;
+        }
     }
 
     /// Lets go of the resolves of quads no longer held. Don't keep them: the tree reads a resolved quad as held and

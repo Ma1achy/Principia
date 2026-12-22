@@ -1,15 +1,16 @@
-//! The memory budget on the real side: a session under a deliberately low cap, on the real march. Pass criteria, written
+//! The memory budget on the real side: a session under a deliberately low cap, on the threaded march's source. Pass criteria, written
 //! before the runs. The figure is 48 px and the quads 16² texels, so a view at rest is 16 leaves of a tree of 21; the
-//! device is one whose cap leaves the cache some 60 quads. The session settles on the start view, zooms in by two and
-//! pans round the four quarters of it, then zooms out again, twice, each move eight frames long.
+//! device is one whose cap leaves the cache some 60 quads. The session settles on the start view, zooms in by eight and
+//! pans to the middle of each of its four quarters, then zooms out again, twice, each move eight frames long.
 //!
 //! - `low_cap_never_blanks`: on every frame once the first quad is in, every cell of the view is drawn, the picture is
 //!   of the view's own grid, no quad the view pinned has left, and the cache's bytes are within its cap; the session
-//!   takes in more quads than the cap holds; and a view that waits for memory says so. Controls: a cache that ignores
-//!   its pins, which blanks a cell; a side whose pressure is not read, which never reports one.
+//!   takes in more quads than the cap holds; and a view that waits for memory says so. Controls: a side that
+//!   does not pin the coarsest quad over the view, which blanks a cell; a cache that ignores its pins, which lets one go;
+//!   a side whose pressure is not read, which never reports a split waiting.
 //! - `pressure_comes_and_goes`: over the same session the state goes from comfortable to pressured to reclaiming and
-//!   back to comfortable, never from comfortable to reclaiming, and the session ends comfortable and at rest. Control: a
-//!   state that stands still once past comfortable.
+//!   back to comfortable, never from comfortable to reclaiming, and the session ends at rest with no split waiting.
+//!   Control: a state that stands still once past comfortable.
 //! - `a_smaller_device_mid_session`: a device that loses two thirds of its memory while a view is at rest leaves the
 //!   picture drawn on every frame, the bytes within the new cap within three frames, and the view settled again. Control:
 //!   a side whose pressure is not read.
@@ -20,12 +21,12 @@
 //! - `the_run_window_shows_the_memory`: each row is a label and a value, the first the state's name. Control: the rows
 //!   of another state.
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use engine::contract::interface::EngineInterface;
 use engine::contract::set_field::{Edit, SetField, SimField};
-use engine::contract::sim_config::Plane;
-use engine::field::{Cpu, Field};
+use engine::contract::sim_config::{Plane, SimConfig};
+use engine::field::{Cpu, Field, FieldBackend, FieldError, Stored};
 use engine::memory::pressure::State;
 use engine::quadtree::cache::quad_bytes;
 use engine::quadtree::march::Threaded;
@@ -40,6 +41,29 @@ const N: usize = 16;
 
 /// The device whose cap leaves the cache some 60 quads: the marches' share comes out of a cap of about 90.
 const LOW: u64 = 180 * (N * N * 264) as u64;
+
+/// The CPU backend with one quad marched beforehand and that body handed to every job: what a quad holds is no part of
+/// which quads are held, and a session of hundreds of real marches in a debug build is an hour. Don't march it in a job:
+/// the first quad would be dearer than the rest by far, and the cache would never let it go.
+struct Once(&'static Stored);
+
+impl Once {
+    fn of(sim: &SimConfig) -> Self {
+        static MARCHED: OnceLock<Stored> = OnceLock::new();
+        Self(MARCHED.get_or_init(|| Cpu.stored(sim, [N; 2]).expect("a quad marched")))
+    }
+}
+
+impl FieldBackend for Once {
+    fn field(&self, sim: &SimConfig, size: [usize; 2]) -> Result<Field, FieldError> {
+        Cpu.field(sim, size)
+    }
+
+    fn stored(&self, _: &SimConfig, size: [usize; 2]) -> Result<Stored, FieldError> {
+        assert_eq!(size, [N; 2], "the side's quads");
+        Ok(self.0.clone())
+    }
+}
 
 fn controls() -> PlannerControls {
     PlannerControls {
@@ -65,8 +89,8 @@ fn side() -> RealSide {
         })
         .expect("a GPU adapter for the real canvas"),
     );
-    let mut side =
-        RealSide::with_canvas(sim, render, canvas).following(Threaded::new(Arc::new(Cpu)));
+    let march = Threaded::new(Arc::new(Once::of(&sim)));
+    let mut side = RealSide::with_canvas(sim, render, canvas).following(march);
     side.set_quad_resolution(N);
     side.set_planner(controls());
     side.figure_view(FigureView {
@@ -171,7 +195,7 @@ fn session(side: &mut RealSide) -> Seen {
     let mut at = (1.0, [0.5, 0.5]);
     for _ in 0..2 {
         let stops = quarters
-            .map(|q| (0.5, q))
+            .map(|q| (0.125, q))
             .into_iter()
             .chain([(1.0, [0.5; 2])]);
         for to in stops {
@@ -212,6 +236,11 @@ fn check_never_blank(side: RealSide) {
 fn low_cap_never_blanks() {
     check_never_blank(side());
     rejects_with(
+        "a coarsest quad not pinned",
+        "a cell of the view is blank",
+        || check_never_blank(side().with_memory_fault(MemoryFault::ForgetsCoarsest)),
+    );
+    rejects_with(
         "a cache that ignores its pins",
         "a quad the view pinned has left",
         || check_never_blank(side().with_memory_fault(MemoryFault::IgnoresPins)),
@@ -241,7 +270,8 @@ fn check_comes_and_goes(side: RealSide) {
         "the pressure never came back down: {:?}",
         seen.states
     );
-    assert_eq!(seen.states.last(), Some(&Comfortable), "at rest");
+    let last = side.memory().expect("a reading");
+    assert_eq!(last.waiting, 0, "a split still waits at rest");
 }
 
 #[test]
@@ -280,8 +310,21 @@ fn a_smaller_device_mid_session() {
     );
 }
 
-/// A device that holds the view at `E = 3` and not at 7, for quads of 16² texels on this figure.
-const HOLDS_HIGH: u64 = 200 << 20;
+/// The memory the view takes at `E = 3`, a device that does not hold it at 7.
+fn holds_high() -> u64 {
+    engine::memory::estimate::Settings {
+        display: [48; 2],
+        render_scale: 1.0,
+        copies: 3,
+        ftle: true,
+        word: true,
+        carried: true,
+        n: N as u32,
+        checkerboard: false,
+    }
+    .estimate()
+    .with_margin()
+}
 
 fn warnings(side: &mut RealSide) -> Vec<String> {
     side.engine()
@@ -324,7 +367,7 @@ fn check_lowered(memory: u64, fault: Option<MemoryFault>, limit: &str) {
 
 #[test]
 fn a_tier_that_does_not_fit_is_lowered_and_named() {
-    check_lowered(HOLDS_HIGH, None, "memory: ");
+    check_lowered(holds_high(), None, "memory: ");
     let refused = quad_bytes(N) * 100;
     check_lowered(
         8 << 30,

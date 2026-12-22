@@ -844,9 +844,7 @@ impl Wanted {
 }
 
 /// Pins what the view must not lose beside the quads it draws: the tree's quads at the playhead's landing with the
-/// `cover` asked for in motion, and at that landing and the one shown the baseline cover, its ancestor chain and the
-/// coarsest quad held over the view: the chain ends just above the view, so that one alone stands behind a pan or a zoom
-/// out to quads that were let go. Don't
+/// `cover` asked for in motion, and at that landing and the one shown the baseline cover and its ancestor chain. Don't
 /// leave the quads asked for unpinned: the picture waits at the landing shown until every cell is in at the playhead's,
 /// so quads that evicted each other here would never complete it. Nor the split quads above them: one evicted is a pending
 /// root of its subtree again, and the picture falls back to it.
@@ -858,16 +856,6 @@ fn pin_view(
     show: Option<u32>,
     copies: u32,
 ) {
-    let chain = w.baseline();
-    let coarsest: Vec<(QuadAddress, Option<u32>)> = chain
-        .last()
-        .into_iter()
-        .flat_map(|&over| [(over, w.landing), (over, show)])
-        .filter_map(|(over, landing)| {
-            let key = w.key_at(anchor, over, 0, landing);
-            Some((cache.coarsest_ancestor(&key)?, landing))
-        })
-        .collect();
     let mut pin = |address: QuadAddress, landing: Option<u32>| {
         for k in 0..copies {
             cache.pin(&w.key_at(anchor, address, k, landing));
@@ -879,12 +867,31 @@ fn pin_view(
     for node in &w.tree.nodes {
         pin(node.address, w.landing);
     }
-    for address in chain {
+    for address in w.baseline() {
         pin(address, w.landing);
         pin(address, show);
     }
-    for (address, landing) in coarsest {
-        pin(address, landing);
+}
+
+/// Pins the coarsest quad held over the view, at the playhead's landing and the one shown: the baseline's chain ends just
+/// above the view, so this one alone stands behind a pan or a zoom out to quads never computed or let go.
+fn pin_coarsest(
+    cache: &mut QuadCache,
+    w: &Wanted,
+    anchor: &SimConfig,
+    show: Option<u32>,
+    copies: u32,
+) {
+    let Some(&over) = w.baseline().last() else {
+        return;
+    };
+    for landing in [w.landing, show] {
+        let key = w.key_at(anchor, over, 0, landing);
+        if let Some(address) = cache.coarsest_ancestor(&key) {
+            for k in 0..copies {
+                cache.pin(&w.key_at(anchor, address, k, landing));
+            }
+        }
     }
 }
 
@@ -2613,6 +2620,7 @@ impl RealSide {
                     let (cover, shown) = (self.cover.as_deref(), self.drawn.as_ref());
                     let shown = shown.map_or(w.landing, |d| d.landing);
                     pin_view(&mut self.cache, w, cover, anchor, shown, copies);
+                    pin_coarsest(&mut self.cache, w, anchor, shown, copies);
                 }
             }
             self.dirty = true;
@@ -2650,6 +2658,13 @@ impl RealSide {
         if pins_view {
             let cover = self.cover.as_deref();
             pin_view(&mut self.cache, w, cover, anchor, show, copies);
+            #[cfg(test)]
+            let coarsest = !self.memory.forgets_the_coarsest();
+            #[cfg(not(test))]
+            let coarsest = true;
+            if coarsest {
+                pin_coarsest(&mut self.cache, w, anchor, show, copies);
+            }
         }
         let repeats = engine::quadtree::repeat::Repeats::of_sim(anchor);
         let mut bodies = Vec::with_capacity(copies as usize);
