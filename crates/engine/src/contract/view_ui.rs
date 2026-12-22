@@ -143,13 +143,16 @@ pub enum Window {
 /// Linked views for side by side (gui_state_contract §2; v2, R-106).
 pub struct LinkedViews {}
 
-/// Playback transport: play/pause/speed/loop (gui_state_contract §2; R-96, R-101). The GUI's clock reads it and
-/// advances the playhead through a no-history `SetField` while playing (R-101; RQ-246).
+/// Playback transport: play, pause, speed and loop. The GUI's clock reads it and advances the playhead through a
+/// no-history `SetField` while playing ([`crate::frame::transport`]); it invalidates nothing.
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Transport {
     /// Play (`true`) or pause (`false`).
     pub playing: bool,
-    /// The playback speed: the playhead moves this many units of `t` for each unit its clock's time source moves.
+    /// The playback speed, in landings per frame: every state shown is a whole landing at any speed.
     pub speed: f64,
+    /// Whether playback starts again from 0 at its end: the horizon, or every visible sample latched.
+    pub looping: bool,
 }
 
 /// The mode switch's mode (render_gui_spec §G2, "the mode switch **Explore / Stain**"; RQ-249).

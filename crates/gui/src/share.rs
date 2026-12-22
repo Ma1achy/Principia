@@ -2,10 +2,12 @@
 //! three carriers of the sidecar (the snapshot JSON, the share link and the PNG with its pxpack).
 //!
 //! **The sidecar** ([`Sidecar`]) is one JSON object, keys in JCS order: `build` (this build's decoder identity, schema
-//! version, the record's format and each link's entry hash), `f3_fill` (`extend` or `fit`), `render` and `sim` (the
-//! state in its one canonical serialisation, byte for byte what `engine::contract::canonical` writes), and `warning`
-//! (the occupant's measured warning, or `null`). The snapshot JSON is that text; the share link carries it
-//! percent-encoded; a PNG carries it in its low bits (pxpack, when asked for) and in a `tEXt` chunk (always).
+//! version, the record's format and each link's entry hash), `f3_fill` (`extend` or `fit`), `march` (the constants the
+//! view was integrated under), `render` and `sim` (the state in its one canonical serialisation, byte for byte what
+//! `engine::contract::canonical` writes), and `warning` (the occupant's measured warning, or `null`). The snapshot JSON
+//! is that text; the share link carries it percent-encoded; a PNG carries it in a `tEXt` chunk (always) and, when asked
+//! for, as many of its tiers as fit in its low bits (pxpack; [`Sidecar::tiered`]), where a shipped node is its id and
+//! hash without its text.
 //! The symmetry filter's export line and the IC exports join here as keys of their own, read and written by
 //! [`Sidecar::to_json`] and [`Sidecar::from_json`].
 //!
@@ -21,21 +23,33 @@ use engine::contract::canonical;
 use engine::contract::canvas::Canvas;
 use engine::contract::render_state::RenderState;
 use engine::contract::sim_config::{Latent, SimConfig};
+use engine::contract::tiers;
 use engine::contract::view_ui::F3Fill;
 use engine::render::embed::payload::Build;
 use engine::render::embed::png::{self as embed_png, ExportOptions, PixelEmbed};
 use engine::render::embed::reader::Outcome;
+use engine::render::embed::tiers::{Tier, Tiered};
 use engine::render::headless::Image;
 
 /// The format the sidecar's `build.format` names, so a reader tells it from the typed image record
-/// (`principia-image-record-v2`) the same low-bit carrier also holds.
-pub const FORMAT: &str = "principia-view-v1";
+/// (`engine::render::embed::payload::FORMAT`) the same low-bit carrier also holds.
+pub const FORMAT: &str = "principia-view-v2";
 
 /// The `tEXt` keyword the stain's WGSL is written under, beside the record's own `Principia` chunk.
 pub const WGSL_KEYWORD: &str = "Principia WGSL";
 
 /// The share link up to its state: version 1, then `s=`, the snapshot JSON percent-encoded.
 pub const LINK_PREFIX: &str = "principia://view?v=1&s=";
+
+/// A carrier's record, as [`read_png`] weighs it against the other's.
+struct Held {
+    /// The view it gives back.
+    view: Sidecar,
+    /// The identity of the constants its picture was integrated under.
+    march: String,
+    /// Whether it gives back the whole view as written: no tier missing, no text replaced.
+    whole: bool,
+}
 
 /// One view as every export carries it.
 #[derive(Clone, Debug, PartialEq)]
@@ -48,6 +62,8 @@ pub struct Sidecar {
     pub f3_fill: F3Fill,
     /// The occupant's warning where its pair was measured not to work: the measured text, as the writer's build had it.
     pub warning: Option<String>,
+    /// What of the view read is not what its picture was drawn with, a line each, to be shown; none where all of it is.
+    pub notes: Vec<String>,
 }
 
 impl Sidecar {
@@ -58,20 +74,44 @@ impl Sidecar {
             render: render.clone(),
             f3_fill,
             warning: engine::field::occupant::warning(sim.integrator).map(str::to_owned),
+            notes: Vec::new(),
         }
+    }
+
+    /// This build, as the sidecar names it.
+    fn build(&self) -> Result<Build, String> {
+        Ok(Build {
+            format: FORMAT.to_owned(),
+            ..engine::embed_payload::build_for(&self.sim.links)?
+        })
+    }
+
+    /// The sidecar as a PNG's low bits hold it, tier by tier.
+    pub fn tiered(&self) -> Result<Tiered, String> {
+        self.tiered_under(&engine::embed_payload::march_identity())
+    }
+
+    /// [`Sidecar::tiered`] of a picture integrated under the constants `march` identifies.
+    pub(crate) fn tiered_under(&self, march: &str) -> Result<Tiered, String> {
+        tiers::View {
+            build: &self.build()?,
+            march,
+            sim: &self.sim,
+            warning: self.warning.as_deref(),
+            render: &self.render,
+            f3_fill: fill_name(self.f3_fill),
+        }
+        .tiered()
     }
 
     /// The snapshot JSON. `render` and `sim` are each [`canonical::to_string`]'s text, so equal state is equal text.
     pub fn to_json(&self) -> Result<String, String> {
         let text = |e: canonical::Error| format!("{e:?}");
-        let build = Build {
-            format: FORMAT.to_owned(),
-            ..engine::embed_payload::build_for(&self.sim.links)?
-        };
         Ok(format!(
-            "{{\"build\":{},\"f3_fill\":\"{}\",\"render\":{},\"sim\":{},\"warning\":{}}}",
-            canonical::to_string(&build).map_err(text)?,
+            "{{\"build\":{},\"f3_fill\":\"{}\",\"march\":\"{}\",\"render\":{},\"sim\":{},\"warning\":{}}}",
+            canonical::to_string(&self.build()?).map_err(text)?,
             fill_name(self.f3_fill),
+            engine::embed_payload::march_identity(),
             canonical::to_string(&self.render).map_err(text)?,
             canonical::to_string(&self.sim).map_err(text)?,
             canonical::to_string(&self.warning).map_err(text)?,
@@ -81,6 +121,13 @@ impl Sidecar {
     /// The sidecar a snapshot JSON holds, refused where it is not one of this format or its decoder or a link's entry
     /// differs from this build's: no default stands in for what it names.
     pub fn from_json(text: &str) -> Result<Self, String> {
+        // Whole, so there is no field to take from the default.
+        Ok(Self::from_tiers(text, Tier::Source)?.view)
+    }
+
+    /// [`Sidecar::from_json`] of a record that holds the tiers up to `held`: the rest is the app's default, named in
+    /// [`Sidecar::notes`].
+    fn from_tiers(text: &str, held: Tier) -> Result<Held, String> {
         let value: serde_json::Value =
             serde_json::from_str(text).map_err(|e| format!("not JSON: {e}"))?;
         let field = |key: &str| value.get(key).cloned().ok_or_else(|| format!("no `{key}`"));
@@ -91,8 +138,6 @@ impl Sidecar {
         }
         let sim: SimConfig =
             serde_json::from_value(field("sim")?).map_err(|e| format!("sim: {e}"))?;
-        let render: RenderState =
-            serde_json::from_value(field("render")?).map_err(|e| format!("render: {e}"))?;
         sim.links.check()?;
         let dims = std::mem::size_of::<Latent>() / std::mem::size_of::<f64>();
         let frame = &sim.slice.frame;
@@ -129,22 +174,48 @@ impl Sidecar {
         if !changed.is_empty() || build.entries.len() != ours.entries.len() {
             return Err(format!("links changed: {}", changed.join(", ")));
         }
-        let f3_fill = match field("f3_fill")?.as_str() {
-            Some("extend") => F3Fill::Extend,
-            Some("fit") => F3Fill::Fit,
-            other => return Err(format!("f3_fill {other:?}")),
+        for (key, tier) in [("render", Tier::Colour), ("f3_fill", Tier::View)] {
+            if (held >= tier) != value.get(key).is_some() {
+                return Err(format!(
+                    "a record of the tiers up to {}, and `{key}` is {}",
+                    held.name(),
+                    if held >= tier { "missing" } else { "there" }
+                ));
+            }
+        }
+        // The picture's own horizon, not the start view's: a fixed time could lie past the end of the march.
+        let mut default = crate::real::start().1;
+        default.playhead.t = sim.horizon.t;
+        let (render, mut notes) = tiers::restore(value.get("render").cloned(), held, &default)?;
+        let whole = notes.is_empty();
+        let march = match field("march")? {
+            serde_json::Value::String(m) => m,
+            other => return Err(format!("march {other}")),
+        };
+        // The plan is unclear here; chose a note over a refusal, because the view is the same and only its pixels may
+        // differ.
+        if march != engine::embed_payload::march_identity() {
+            notes.push("integrated under other constants than this build's".to_owned());
+        }
+        let f3_fill = match value.get("f3_fill").map(|v| v.as_str()) {
+            None => F3Fill::default(),
+            Some(Some("extend")) => F3Fill::Extend,
+            Some(Some("fit")) => F3Fill::Fit,
+            Some(other) => return Err(format!("f3_fill {other:?}")),
         };
         let warning = match field("warning")? {
             serde_json::Value::Null => None,
             serde_json::Value::String(w) => Some(w),
             other => return Err(format!("warning {other}")),
         };
-        Ok(Self {
+        let view = Self {
             sim,
             render,
             f3_fill,
             warning,
-        })
+            notes,
+        };
+        Ok(Held { view, march, whole })
     }
 
     /// The share link.
@@ -216,8 +287,8 @@ pub(crate) fn latin1(source: &str) -> String {
     out
 }
 
-/// Writes `image` as a PNG to `out`: the sidecar in a `tEXt` chunk always, in the low bits when `pxpack`, and the
-/// stain's WGSL in a chunk of its own when given. What the low bits got is returned.
+/// Writes `image` as a PNG to `out`: the sidecar in a `tEXt` chunk always, what fits of it in the low bits when `pxpack`,
+/// and the stain's WGSL in a chunk of its own when given. What the low bits got is returned.
 pub fn write_png(
     image: &Image,
     sidecar: &Sidecar,
@@ -232,14 +303,8 @@ pub fn write_png(
         pixels: pxpack,
         text: true,
     };
-    // A custom node's source rides in `render`, so the header's source flag says so.
-    let source = sidecar.render.stain_graph.nodes().any(|n| {
-        matches!(
-            n.occupant,
-            engine::contract::render_state::Occupant::Custom(_)
-        )
-    });
-    embed_png::export_png_json(image, json.as_bytes(), source, options, &extra, out)
+    let tiers = sidecar.tiered()?;
+    embed_png::export_png_json(image, json.as_bytes(), &tiers, options, &extra, out)
         .map(|e| e.pixels)
 }
 
@@ -248,25 +313,38 @@ pub fn write_png(
 pub enum Carrier {
     /// The low bits: the pixels alone.
     Pixels,
-    /// The `tEXt` chunk, the pixels holding no record.
+    /// The `tEXt` chunk, the pixels holding no record or less of it.
     Chunk,
 }
 
 /// The sidecar a PNG holds: its low bits' record first, else its `tEXt` chunk; refused where neither holds one.
+///
+/// Where the pixels hold less than the whole view, the chunk is read instead if it holds all of it and is of the same
+/// physics, the march's constants included.
 pub fn read_png(bytes: &[u8]) -> Result<(Sidecar, Carrier), String> {
     let found = embed_png::read_png(bytes)?;
-    if let Outcome::Recovered(recovered) = &found.pixels {
-        let json = embed_png::inflate(&recovered.record).map_err(|e| e.to_string())?;
-        let text = String::from_utf8(json).map_err(|e| e.to_string())?;
-        return Ok((Sidecar::from_json(&text)?, Carrier::Pixels));
-    }
-    match found.text {
-        Some(Ok((_, json))) => {
-            let text = String::from_utf8(json).map_err(|e| e.to_string())?;
-            Ok((Sidecar::from_json(&text)?, Carrier::Chunk))
+    let text = |json: Vec<u8>| String::from_utf8(json).map_err(|e| e.to_string());
+    let chunk = found.text.map(|chunk| match chunk {
+        Ok((_, json)) => Sidecar::from_tiers(&text(json)?, Tier::Source),
+        Err(e) => Err(e.to_string()),
+    });
+    let Outcome::Recovered(recovered) = &found.pixels else {
+        return Ok((chunk.ok_or("no embedded state")??.view, Carrier::Chunk));
+    };
+    let json = embed_png::inflate(&recovered.record).map_err(|e| e.to_string())?;
+    let pixels = Sidecar::from_tiers(&text(json)?, recovered.record.flags.tiers)?;
+    match chunk {
+        // A chunk of another physics is another picture's, whatever it holds. Don't compare the notes instead: they also
+        // say when the constants are not this build's, so a chunk under this build's would hide that the picture's differ.
+        Some(Ok(chunk))
+            if !pixels.whole
+                && chunk.whole
+                && chunk.view.sim == pixels.view.sim
+                && chunk.march == pixels.march =>
+        {
+            Ok((chunk.view, Carrier::Chunk))
         }
-        Some(Err(e)) => Err(e.to_string()),
-        None => Err("no embedded state".to_owned()),
+        _ => Ok((pixels.view, Carrier::Pixels)),
     }
 }
 

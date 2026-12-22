@@ -912,6 +912,30 @@ impl RealCanvas {
         legend
     }
 
+    /// Whether every sample `counted` shows has latched (`engine::frame::transport::latched`), of the picture set last,
+    /// drawn yet or not; false for a picture with no records.
+    ///
+    /// The plan is unclear here; chose the centre copies at `E > 0`, whose outcomes are the ones the legend counts.
+    pub fn latched(&self, counted: Option<legend::Counted>, stop_on_escape: bool) -> bool {
+        // The payload first, then the pending one, the order [`Self::current`] locks them in.
+        let shown = self.payload.lock().expect("the payload lock");
+        let pending = self.pending.lock().expect("the pending lock");
+        let payload = pending.as_ref().unwrap_or(&shown.1);
+        let Some(stored) = &payload.stored else {
+            return false;
+        };
+        let size = payload.field.size;
+        let [columns, rows] = legend::pixels_across(size, self.placement(), counted);
+        rows.iter()
+            .zip(stored.records.chunks(size[0].max(1)))
+            .all(|(&row, samples)| {
+                row == 0
+                    || columns.iter().zip(samples).all(|(&column, r)| {
+                        column == 0 || engine::frame::transport::latched(r, stop_on_escape)
+                    })
+            })
+    }
+
     /// What drawing the stain reported: the last draw's report, and the note on the records.
     pub fn reported(&self) -> stain::Drawn {
         stain::Drawn {

@@ -20,6 +20,7 @@ mod embed_hybrid;
 mod embed_payload;
 mod embed_record;
 mod embed_survives;
+mod embed_tiers;
 mod embed_tiled;
 mod field_kinds;
 mod field_source;

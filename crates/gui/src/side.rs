@@ -8,6 +8,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
 
 use engine::checkerboard::Checker;
 use engine::contract::canvas::Canvas;
@@ -20,8 +21,10 @@ use engine::contract::sample::Sample;
 use engine::contract::sim_config::{Latent, Plane, SimConfig};
 use engine::contract::snapshot::Snapshot;
 use engine::contract::store::StateStore;
+use engine::contract::view_ui::Transport;
 use engine::field::Field;
 use engine::field_service::Body;
+use engine::frame::transport::Figure;
 use engine::hover::HoverKey;
 use engine::inspector::gpu_trace::TraceKey;
 use engine::inspector::ic_edit::PlainIc;
@@ -39,6 +42,7 @@ use engine::quadtree::resolve::{self, QuadResolve};
 use engine::quadtree::state::{Facts, QuadState};
 use engine::quadtree::{Quad, QuadAddress, ViewMap};
 
+use crate::clock::time::Instant;
 use crate::clock::{TimeSource, WallClock};
 use crate::layout::{Layout, Placement};
 
@@ -115,6 +119,23 @@ pub trait EngineSide {
 
     /// The time source the app's clock reads; `None` holds the clock.
     fn time_source(&mut self) -> Option<&mut dyn TimeSource>;
+
+    /// Whether the figure stands whole at the playhead's landing, however many frames that took: the one thing the
+    /// playback clock waits for before it moves the playhead on. A side that brings a landing in over several frames
+    /// answers false until the last of them. By default there is nothing to wait for: the mock's figure is drawn at any
+    /// time at once.
+    fn landing_whole(&self) -> bool {
+        true
+    }
+
+    /// Told the transport each frame before the figure is painted; where the figure stands for the playback clock:
+    /// [`EngineSide::landing_whole`], and, where the transport loops, whether every visible sample has latched.
+    fn standing(&mut self, _transport: Transport) -> Figure {
+        Figure {
+            at_playhead: self.landing_whole(),
+            latched: false,
+        }
+    }
 
     /// While a scrub re-integrates, how far it has come, `0` to `1`: Time reads it as "refining · N%". On the real
     /// side it is the view's quads at the playhead's landing over the view's quads, from the frame the playhead's
@@ -1006,6 +1027,10 @@ pub struct RealSide {
     /// [`EngineSide::collect`] does nothing: a control's.
     #[cfg(test)]
     uncollected: bool,
+    #[cfg(test)]
+    clock_fault: Option<ClockFault>,
+    #[cfg(test)]
+    drawn_from: Vec<QuadAddress>,
     /// The source told to keep only the marches a pass asks for: a control's.
     #[cfg(test)]
     keeps_the_asked_only: bool,
@@ -1020,6 +1045,13 @@ pub struct RealSide {
     halted: bool,
     /// Cancel was pressed on a picture a landing behind: its fill-in is asked, and the side halts once it is whole.
     finishing: bool,
+    /// Whether the transport plays, as last told.
+    playing: bool,
+    /// When the landing wanted was first asked for, and how long play waits for it to refine.
+    since: Option<Instant>,
+    play_wait: Duration,
+    /// The anchor and the region of its plane the picture was last drawn for.
+    pictured: Option<(u64, [f64; 4])>,
     /// Recompute was pressed: the next request restarts the job for a key the same as the last's.
     restart: bool,
     /// The device prompt is up: no job starts or steps ([`EngineSide::hold_compute`]).
@@ -1087,6 +1119,41 @@ pub struct RealSide {
     /// The picture last presented, and how many have been: what the next keeps colours of.
     presented: Option<crate::real::held::Presented>,
     serials: u64,
+}
+
+/// How long play waits on a landing whose quads cover the view for them to refine, before it draws what has come and
+/// moves on: a machine that refines a landing within it plays the figure as it is at rest, a slower one plays the cover
+/// and keeps moving.
+///
+/// The plan is unclear here; chose a quarter of a second because four landings a second still read as motion, and a view
+/// refined on the CPU takes seconds a landing.
+pub const PLAY_WAIT: Duration = Duration::from_millis(250);
+
+/// Pins every quad `draws` reads, its copies below `copies` with it, after releasing the rest; `key` names a quad's copy.
+fn lease(
+    cache: &mut QuadCache,
+    draws: &[draw::Draw],
+    copies: u32,
+    key: &dyn Fn(QuadAddress, u32) -> QuadKey,
+) {
+    draw::pin_draws(draws, cache, &|a| key(a, 0));
+    for d in draws {
+        for k in 1..copies {
+            cache.pin(&key(d.from, k));
+        }
+    }
+}
+
+/// What a control's side tells the playback clock wrong.
+#[cfg(test)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ClockFault {
+    /// The figure is always at the playhead.
+    Unwaited,
+    /// The view has never latched.
+    LatchUnread,
+    /// The picture shown keeps its leases while the next landing comes in.
+    OldLeases,
 }
 
 impl RealSide {
@@ -1158,6 +1225,10 @@ impl RealSide {
             #[cfg(test)]
             uncollected: false,
             #[cfg(test)]
+            clock_fault: None,
+            #[cfg(test)]
+            drawn_from: Vec::new(),
+            #[cfg(test)]
             keeps_the_asked_only: false,
             #[cfg(test)]
             live_per_landing: None,
@@ -1165,6 +1236,10 @@ impl RealSide {
             queued: 0,
             halted: false,
             finishing: false,
+            playing: false,
+            since: None,
+            play_wait: PLAY_WAIT,
+            pictured: None,
             restart: false,
             held: false,
             clock: WallClock::running(),
@@ -1284,6 +1359,10 @@ impl RealSide {
             #[cfg(test)]
             uncollected: false,
             #[cfg(test)]
+            clock_fault: None,
+            #[cfg(test)]
+            drawn_from: Vec::new(),
+            #[cfg(test)]
             keeps_the_asked_only: false,
             #[cfg(test)]
             live_per_landing: None,
@@ -1291,6 +1370,10 @@ impl RealSide {
             queued: 0,
             halted: false,
             finishing: false,
+            playing: false,
+            since: None,
+            play_wait: PLAY_WAIT,
+            pictured: None,
             restart: false,
             held: false,
             clock: WallClock::running(),
@@ -1949,6 +2032,27 @@ impl RealSide {
         self
     }
 
+    /// The side whose play waits `wait` for a landing to refine, not [`PLAY_WAIT`].
+    #[cfg(test)]
+    pub(crate) fn play_waiting(mut self, wait: Duration) -> Self {
+        self.play_wait = wait;
+        self
+    }
+
+    /// The side with a quad cache of `budget` bytes.
+    #[cfg(test)]
+    pub(crate) fn with_cache_of(mut self, budget: usize) -> Self {
+        self.cache = QuadCache::with_budget(budget);
+        self
+    }
+
+    /// The side that tells the playback clock wrong ([`ClockFault`]): a control's.
+    #[cfg(test)]
+    pub(crate) fn misleading_the_clock(mut self, fault: ClockFault) -> Self {
+        self.clock_fault = Some(fault);
+        self
+    }
+
     /// The side on a device that holds at most `planes` planes of a picture.
     #[cfg(test)]
     pub(crate) fn on_device_of_planes(mut self, planes: usize) -> Self {
@@ -2017,6 +2121,7 @@ impl RealSide {
             self.refused_copies.clear();
             self.computed.clear();
             self.cancelled.clear();
+            self.since = Some(Instant::now());
         }
         let moved = self
             .wanted
@@ -2630,6 +2735,30 @@ impl RealSide {
         // landing would be left blank. So the playhead's landing is drawn once every cell has a quad there (its own or
         // an ancestor's); until then the picture stays at the landing it was drawn at, or moves to one a finished job
         // brings nearer the playhead. A new anchor has no picture to keep, so its quads are drawn as they arrive.
+        // Playing, the next landing's picture is drawn once, as fine as it comes: don't draw it as its quads refine, or
+        // every landing flickers from coarse to fine. A view that moved is drawn at once: the last picture does not
+        // cover it.
+        if self.playing
+            && self.pictured == Some((self.anchors, self.covered))
+            && self.drawn.as_ref().is_some_and(|d| d.landing != w.landing)
+            && self.outstanding()
+            && !(self.waited() && self.landed_share(anchor, w.landing) >= 1.0)
+        {
+            // The picture shown is on the canvas already: the leases go to the quads coming in. Don't leave them on the
+            // old ones, or the cache holds two landings, passes its budget and evicts the new quads for ever.
+            let key = |address, copy| w.key_at(anchor, address, copy, w.landing);
+            let draws = draw::draw_list(&w.grid.cells(), &self.cache, &|a| key(a, 0));
+            let copies = self.resolved_planes(&w.grid, w.n);
+            #[cfg(test)]
+            let leased = self.clock_fault != Some(ClockFault::OldLeases);
+            #[cfg(not(test))]
+            let leased = true;
+            if leased {
+                lease(&mut self.cache, &draws, copies, &key);
+            }
+            self.dirty = true;
+            return;
+        }
         let cells = w.grid.cells();
         let complete = |landing: Option<u32>| {
             let key_of = |address| w.key_at(anchor, address, 0, landing);
@@ -2654,16 +2783,11 @@ impl RealSide {
         let n = w.n;
         let key_of = |address: QuadAddress| w.key_at(anchor, address, 0, show);
         let draws = draw::draw_list(&cells, &self.cache, &key_of);
-        draw::pin_draws(&draws, &mut self.cache, &key_of);
         let by_cell: HashMap<QuadAddress, &draw::Draw> =
             draws.iter().map(|d| (d.cell, d)).collect();
         let copies = self.resolved_planes(&w.grid, n);
         let copy_key = |address: QuadAddress, k: u32| w.key_at(anchor, address, k, show);
-        for d in &draws {
-            for k in 1..copies {
-                self.cache.pin(&copy_key(d.from, k));
-            }
-        }
+        lease(&mut self.cache, &draws, copies, &copy_key);
         // A bundle part checkered and part whole is a fill-in under way: the picture shown stays until every copy is
         // whole. Don't draw it with copy 0 standing in for the others: its anti-aliasing would drop at every pause.
         // A copy the source refused is left out: its body held from before would pin the picture checkered, and it is
@@ -2780,6 +2904,11 @@ impl RealSide {
                 self.serials = presented.serial;
                 self.presented = Some(presented);
                 canvas.set_payload(payload);
+                self.pictured = Some((self.anchors, self.covered));
+                #[cfg(test)]
+                {
+                    self.drawn_from = draws.iter().map(|d| d.from).collect();
+                }
                 self.drawn = Some(Drawn {
                     plane,
                     grid: grid_now,
@@ -2859,6 +2988,33 @@ impl RealSide {
             && d.landing == w.landing
             && d.grid == w.grid
             && self.landed_share(anchor, w.landing) >= 1.0
+    }
+
+    /// Whether a quad of the view is still to come at the landing it is wanted at. A quad whose job failed is never asked
+    /// for again: its pending leaf is not work to come.
+    fn outstanding(&self) -> bool {
+        let pending = self.wanted.as_ref().is_some_and(|w| {
+            w.tree
+                .pending()
+                .iter()
+                .any(|(a, _)| w.keys.contains_key(a) && !self.failed.contains(a))
+        });
+        self.quads_ref().is_some_and(QuadSource::busy)
+            || ((pending || self.queued > 0)
+                && self.quads_ref().is_some()
+                && !self.halted
+                && !self.held)
+    }
+
+    /// Whether play has given the landing wanted its time to refine ([`PLAY_WAIT`]).
+    fn waited(&self) -> bool {
+        self.since.is_none_or(|t| t.elapsed() >= self.play_wait)
+    }
+
+    /// The quads the picture was last drawn from, an ancestor's where the cell's own was not held.
+    #[cfg(test)]
+    pub(crate) fn drawn_from(&self) -> std::collections::BTreeSet<String> {
+        self.drawn_from.iter().map(|a| a.to_string()).collect()
     }
 
     /// The quads of the view as the picture draws them, each its quad's sim key and its own body at the drawn landing;
@@ -3416,19 +3572,8 @@ impl EngineSide for RealSide {
 
     /// Whether the source has jobs still to come, so the app draws on until they are in.
     fn computing(&self) -> bool {
-        self.quads_ref().is_some_and(QuadSource::busy)
-            // A quad whose job failed is never asked for again: its pending leaf is not work to come.
-            || (self.wanted.as_ref().is_some_and(|w| {
-                w.tree
-                    .pending()
-                    .iter()
-                    .any(|(a, _)| w.keys.contains_key(a) && !self.failed.contains(a))
-            })
-                && self.quads_ref().is_some()
-                && !self.halted
-                && !self.held)
+        self.outstanding()
             || self.hover.pending()
-            || (self.queued > 0 && !self.halted && !self.held)
             // A step short of the playhead, or at its first half, has halves to come.
             || (self.step_short && !self.halted && !self.held)
             || self.finishing
@@ -3472,6 +3617,55 @@ impl EngineSide for RealSide {
 
     fn time_source(&mut self) -> Option<&mut dyn TimeSource> {
         Some(&mut self.clock)
+    }
+
+    /// Whether playback may leave the playhead's landing: the figure is drawn there, refined as at rest or as far as it
+    /// came within [`PLAY_WAIT`], or nothing more will come of waiting (no quads are followed, Cancel stopped them, or
+    /// the ones missing failed).
+    ///
+    /// Don't pass it at the first complete cover: the playhead would leave before any quad is refined, and play would
+    /// draw the coarsest quads alone however fast the machine.
+    ///
+    /// The plan is unclear here; chose to hold the playhead while the Stain page hides the figure, because no quad is
+    /// asked for there.
+    fn landing_whole(&self) -> bool {
+        #[cfg(test)]
+        if self.clock_fault == Some(ClockFault::Unwaited) {
+            return true;
+        }
+        if self.canvas.is_none() || self.quads_ref().is_none() {
+            return true;
+        }
+        let (Some(w), Some(anchor)) = (&self.wanted, &self.anchor) else {
+            return false;
+        };
+        if self.held || w.landing != self.playhead_landing(anchor) {
+            return false;
+        }
+        let done = !self.outstanding();
+        self.halted
+            || (self.at_playhead() && (done || self.waited()))
+            || (done && !self.failed.is_empty())
+    }
+
+    fn standing(&mut self, transport: Transport) -> Figure {
+        self.playing = transport.playing;
+        let looping = transport.playing && transport.looping;
+        let at_playhead = self.landing_whole();
+        let stop = self.store.sim().escape.stop_on_escape;
+        let latched = looping
+            && at_playhead
+            && self.at_playhead()
+            && self
+                .canvas
+                .as_ref()
+                .is_some_and(|c| c.latched(self.counted, stop));
+        #[cfg(test)]
+        let latched = latched && self.clock_fault != Some(ClockFault::LatchUnread);
+        Figure {
+            at_playhead,
+            latched,
+        }
     }
 
     fn trace(&self) -> Option<&Trace> {

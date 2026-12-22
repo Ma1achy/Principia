@@ -9,21 +9,27 @@ use kernel::decode::{decode, Ic, Latent as Controls};
 use kernel::generated::links::{Defaults, NAMES};
 use kernel::occupant::{DebugOccupant, Occupant as Stepper, Selection};
 use kernel::payload::PAYLOAD_SCHEMA_VERSION;
+use kernel::regularisation::az::AzReal;
+use kernel::regularisation::heggie::{HgConfig, HgParams};
 use kernel::regularisation::pairs::{Choice, HeggieTime, LogHMode};
+use kernel::regularisation::sync::{delta_sync, eta};
+use kernel::stage::survey::FieldValues;
 use ledger::version::fnv1a64;
 use render::embed::payload::{
     Brightness, Build, Chart, Colour, Ensemble, EntryIdentity, Escape, FastMath,
-    IntegratorOccupant, Node, Payload, Reader, Recreation, Refusal, Sim, Slice, Tier, FORMAT,
-    LATENT_LEN,
+    IntegratorOccupant, Node, Payload, Quality, Reader, Recreation, Refusal, Sim, Slice, Tier,
+    FORMAT, LATENT_LEN,
 };
+use render::embed::tiers::Tier as StateTier;
 use render::registry;
 
 use crate::chart_record::ChartRecord;
 use crate::contract::fast_math::FastMath as EngineFastMath;
 use crate::contract::render_state::{NodeKind, Occupant, RenderState};
 use crate::contract::sim_config::{Links, SimConfig};
-use crate::contract::sim_uniforms::SimUniforms;
+use crate::contract::sim_uniforms::{dt_macro_for, SimUniforms};
 use crate::contract::stain::saved::FIELD_ID;
+use crate::contract::tiers::{state_upto, TIERS};
 use crate::first_slice::SliceChart;
 
 /// The decoder's identity: the 64-bit FNV-1a of what this build's decode and charts do, not of how they are written.
@@ -90,6 +96,67 @@ fn probe(i: u64) -> [f64; LATENT_LEN] {
 /// A u64 as the payload writes it: sixteen lowercase hex digits.
 pub fn hex(x: u64) -> String {
     format!("{x:016x}")
+}
+
+/// The march's identity: the 64-bit FNV-1a, as [`hex`], of the constants a view's sim key does not hold and its march
+/// runs under (the substep law, the thresholds and floors, the units, the regularisers' step control at both widths) and
+/// of the version of what a march's outputs mean. The decoder's identity covers none of these: under another value the
+/// same starts are integrated otherwise.
+pub fn march_identity() -> String {
+    march_fingerprint(&SimUniforms::default(), &step_control(), &step_control())
+}
+
+/// The regularisers' step-control values at width `R`: the ones every regularised pair marches with.
+pub fn step_control<R: AzReal>() -> HgParams<R> {
+    FieldValues::params(delta_sync(), eta())
+}
+
+/// [`march_identity`] of the constants `uniforms` and the step control `at_f64` and `at_f32`.
+pub fn march_fingerprint(
+    uniforms: &SimUniforms,
+    at_f64: &HgParams<f64>,
+    at_f32: &HgParams<f32>,
+) -> String {
+    // Don't hash the horizon, `Δ_sync` or the stop option: the sim key holds them, so a new default for one would mark
+    // every older picture as integrated otherwise. At horizon 0 `dt_macro` is its floor, which the key does not hold.
+    let mut bytes = SimUniforms {
+        delta_sync: 0.0,
+        stop_on_escape: false,
+        ..uniforms.with_horizon(0.0)
+    }
+    .sim_key_bytes();
+    step_control_bytes(at_f64, &mut bytes);
+    step_control_bytes(at_f32, &mut bytes);
+    hex(fnv1a64(&bytes))
+}
+
+/// `params`' bytes, but for `Δ_sync`, which the sim key holds. Each field is named, so one added does not compile until
+/// it is hashed here.
+fn step_control_bytes<R: AzReal + Into<f64>>(params: &HgParams<R>, out: &mut Vec<u8>) {
+    let HgParams {
+        eta,
+        delta_sync: _,
+        delta_ref,
+        tiny,
+        predictive_f,
+        step_budget_rate,
+        n_min,
+        clamp,
+        secant_tries,
+        bisect_tries,
+        time,
+    } = *params;
+    for x in [eta, delta_ref, tiny, predictive_f, step_budget_rate] {
+        out.extend(x.into().to_bits().to_be_bytes());
+    }
+    for n in [n_min, secant_tries, bisect_tries] {
+        out.extend(n.to_be_bytes());
+    }
+    out.push(u8::from(clamp));
+    out.push(match time {
+        HeggieTime::Eq20 => 0,
+        HeggieTime::Eq22 => 1,
+    });
 }
 
 /// This build's decoder identity and schema version, as the reader compares them.
@@ -175,6 +242,12 @@ pub fn payload_for(
     let json = |v: &dyn erased::Ser| v.value();
     let u = settings.uniforms;
     let delta = sim.lock.excursion(&sim.plane.z0);
+    let [_, view] = state_upto(&TIERS, sim, render, StateTier::View)?;
+    let mut view = view.ok_or("the render key has no fields")?;
+    let members = view.as_object_mut().ok_or("the render key is no object")?;
+    // The graph and the time axis are the colour's, and are beside the view.
+    members.remove("stain_graph");
+    let time_axis = members.remove("time_axis");
     Ok(Payload {
         build: build_for(&sim.links)?,
         slice: Slice {
@@ -189,8 +262,10 @@ pub fn payload_for(
             blocks: json(&sim.links)?,
         },
         sim: Sim {
-            t_horizon: u.t_horizon,
-            dt_macro: u.dt_macro,
+            // Don't take the clock from the uniforms, which hold it too: the state is what is recreated.
+            t_horizon: sim.horizon.t,
+            dt_macro: dt_macro_for(sim.horizon.t),
+            delta_sync: sim.horizon.delta_sync,
             n_max: u.n_max,
             r_sub: u.r_sub,
             gamma_sub: u.gamma_sub,
@@ -203,6 +278,12 @@ pub fn payload_for(
             integrator: IntegratorOccupant {
                 stepper: stepper_id(sim.integrator.pair().stepper).to_owned(),
                 regularisation: regularisation_id(sim.integrator.pair().regularisation).to_owned(),
+            },
+            kernel_variant: json(&sim.kernel_variant)?,
+            quality: Quality {
+                tau: sim.quality.tau,
+                spread_copy: sim.quality.spread_copy,
+                ftle: sim.quality.ftle,
             },
             fast_math: match sim.fast_math {
                 EngineFastMath::Off => FastMath::Off,
@@ -218,7 +299,12 @@ pub fn payload_for(
             e: settings.ensemble.0,
             n: settings.ensemble.1,
         },
-        colour: colour(render, settings.brightness.clone()),
+        colour: Some(colour(
+            render,
+            time_axis,
+            view,
+            settings.brightness.clone(),
+        )?),
         tier: Tier {
             settings: settings.quality.clone(),
         },
@@ -269,7 +355,12 @@ pub fn escape_of(payload: &Payload) -> Result<crate::contract::sim_config::Escap
 }
 
 /// The stain graph as a colour spec: a shipped node by its id and parameters, a custom or pinned node with its source.
-fn colour(render: &RenderState, brightness: Option<Brightness>) -> Colour {
+fn colour(
+    render: &RenderState,
+    time_axis: Option<serde_json::Value>,
+    view: serde_json::Value,
+    brightness: Option<Brightness>,
+) -> Result<Colour, String> {
     let graph = &render.stain_graph;
     let nodes = graph
         .nodes()
@@ -281,25 +372,29 @@ fn colour(render: &RenderState, brightness: Option<Brightness>) -> Colour {
                 Occupant::Custom(text) => (None, Some(text.clone())),
                 Occupant::Pinned(p) => (Some(p.id.clone()), Some(p.source.clone())),
             };
-            Node {
+            Ok(Node {
                 id: n.id.0,
                 kind: kind_name(n.kind).to_owned(),
                 occupant,
                 params: n.params.clone(),
+                ramp: n.ramp.as_ref().map(erased::Ser::value).transpose()?,
+                custom: source.is_some(),
                 source,
-            }
+            })
         })
-        .collect();
+        .collect::<Result<_, String>>()?;
     let wires = graph
         .wires()
         .iter()
         .map(|w| [w.from.0, w.to.0, w.port])
         .collect();
-    Colour {
+    Ok(Colour {
         nodes,
         wires,
         brightness,
-    }
+        time_axis,
+        view: Some(view),
+    })
 }
 
 /// The stepper's id as the record stores it: a fixed table, not the enum's `Debug` text, so renaming a variant never

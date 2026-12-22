@@ -8,6 +8,7 @@ use render::embed::record::{
     Variant, ALPHA_BITS_PER_PIXEL, CRC_LEN, HEADER_FIELDS, HEADER_LEN, MAGIC, RGB_BITS_PER_PIXEL,
     VERSION,
 };
+use render::embed::tiers::Tier;
 use validation::negative_control;
 
 /// §7's measured config-only payload, deflated.
@@ -22,7 +23,7 @@ fn record_with(len: usize) -> Record {
     Record {
         flags: Flags {
             variant: Variant::Tiled,
-            source: false,
+            tiers: Tier::Physics,
         },
         n_records: 9,
         payload: (0..len).map(|i| (i * 37 + 11) as u8).collect(),
@@ -95,7 +96,7 @@ fn embed_record_wire_bytes_are_big_endian() {
     record.n_records = 0x0A0B;
     record.flags = Flags {
         variant: Variant::Hybrid,
-        source: true,
+        tiers: Tier::Source,
     };
     let bytes = encoded(&record);
     check_wire_bytes(&record, &bytes);
@@ -243,7 +244,7 @@ fn with_flags_byte(flags: u8) -> Vec<u8> {
 }
 
 /// Each of the 256 flags bytes decodes exactly when it is a defined combination (§2, "Flag bits"): variant 0–2 in
-/// bits 0–1, `source` in bit 2, bits 3–7 clear.
+/// bits 0–1, every tier up to one in bits 2–4, bits 5–7 clear.
 fn check_flags(defined: fn(u8) -> bool) {
     for byte in 0..=255u8 {
         let decoded = decode(&with_flags_byte(byte));
@@ -269,28 +270,28 @@ fn check_flags(defined: fn(u8) -> bool) {
 
 #[test]
 fn embed_record_flags_only_defined_bits_decode() {
-    check_flags(|byte| byte & 0b1111_1000 == 0 && byte & 0b11 != 0b11);
+    check_flags(|byte| byte & 0b11 != 0b11 && matches!(byte >> 2, 0b000 | 0b010 | 0b110 | 0b111));
     assert_eq!(
-        Flags::from_byte(0b110),
+        Flags::from_byte(0b1_1110),
         Some(Flags {
             variant: Variant::Hybrid,
-            source: true
+            tiers: Tier::Source
         })
     );
     assert_eq!(
         Flags::from_byte(0b001),
         Some(Flags {
             variant: Variant::Redundant,
-            source: false
+            tiers: Tier::Physics
         })
     );
 }
 
 negative_control!(
     embed_record_flags_only_defined_bits_decode,
-    "treating a reserved bit as defined must fail the flags check",
-    expected = "were discarded",
-    check_flags(|byte| byte & 0b1111_0000 == 0 && byte & 0b11 != 0b11)
+    "treating source without colour as defined must fail the flags check",
+    expected = "defined flags 0x04 were discarded",
+    check_flags(|byte| byte & 0b11 != 0b11 && matches!(byte >> 2, 0b000..=0b010 | 0b110 | 0b111))
 );
 
 /// `bytes`, with anything after it, decodes to `expected`.
@@ -397,7 +398,7 @@ fn check_version_discard(version: u8) {
 
 #[test]
 fn embed_record_other_version_is_discarded() {
-    for version in [0, 1, 2, VERSION + 1, 255] {
+    for version in [0, 1, 2, 3, VERSION + 1, 255] {
         check_version_discard(version);
     }
 }
@@ -770,6 +771,7 @@ mod record_fields {
         decode, encode, read_tile, record_bits, tile_grid, tile_origin, tile_side, write_tile,
         Discard, Flags, Record, Variant,
     };
+    use render::embed::tiers::Tier;
     use validation::negative_control;
 
     // ---------------------------------------------------------------------------------------------------------------
@@ -777,8 +779,8 @@ mod record_fields {
 
     /// §2, "Magic and version": the proposed magic.
     const DOC_MAGIC: [u8; 4] = [0x8F, 0x50, 0x72, 0x6E];
-    /// §2: the proposed version byte, 3.
-    const DOC_VERSION: u8 = 3;
+    /// §2: the version byte, 4.
+    const DOC_VERSION: u8 = 4;
     /// §2: the PNG signature.
     const PNG_SIGNATURE: [u8; 8] = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
 
@@ -826,22 +828,28 @@ mod record_fields {
             .collect()
     }
 
-    fn rec(variant: Variant, source: bool, n_records: u16, payload: Vec<u8>) -> Record {
+    fn rec(variant: Variant, tiers: Tier, n_records: u16, payload: Vec<u8>) -> Record {
         Record {
-            flags: Flags { variant, source },
+            flags: Flags { variant, tiers },
             n_records,
             payload,
         }
     }
 
-    /// §2's flag byte for a variant and `source`: variant in bits 0–1 (tiled 0, redundant 1, hybrid 2), source bit 2.
-    fn doc_flags(variant: Variant, source: bool) -> u8 {
+    /// §2's flag byte: the variant in bits 0–1 (tiled 0, redundant 1, hybrid 2), then `source` bit 2, `colour` bit 3 and
+    /// `view` bit 4, each set with every tier before it.
+    fn doc_flags(variant: Variant, tiers: Tier) -> u8 {
         let v = match variant {
             Variant::Tiled => 0,
             Variant::Redundant => 1,
             Variant::Hybrid => 2,
         };
-        v | (u8::from(source) << 2)
+        v | match tiers {
+            Tier::Physics => 0,
+            Tier::Colour => 0b0_1000,
+            Tier::View => 0b1_1000,
+            Tier::Source => 0b1_1100,
+        }
     }
 
     // ---------------------------------------------------------------------------------------------------------------
@@ -863,7 +871,13 @@ mod record_fields {
     #[test]
     fn embed_record_version_new_record_is_current() {
         for (i, len) in [0usize, 1, 382, 2969].into_iter().enumerate() {
-            let bytes = encode(&rec(Variant::Tiled, false, 9, payload(len, i as u32))).unwrap();
+            let bytes = encode(&rec(
+                Variant::Tiled,
+                Tier::Physics,
+                9,
+                payload(len, i as u32),
+            ))
+            .unwrap();
             check_new_version(&bytes);
         }
     }
@@ -887,7 +901,7 @@ mod record_fields {
 
     #[test]
     fn embed_record_version_other_version_is_discarded() {
-        for v in [0u8, 1, 2, 4, 0x7F, 0xFF] {
+        for v in [0u8, 1, 2, 3, 5, 0x7F, 0xFF] {
             check_version_refused(v);
         }
     }
@@ -914,17 +928,17 @@ mod record_fields {
     fn embed_record_crc_bytes_are_section_2_by_hand() {
         assert_eq!(own_crc(b"123456789"), 0xCBF4_3926, "own CRC is not PNG's");
         let cases = [
-            (Variant::Tiled, false, 1u16, 0usize),
-            (Variant::Tiled, false, 961, 382),
-            (Variant::Redundant, true, 0x0102, 0x0304),
-            (Variant::Hybrid, false, u16::MAX, 2969),
-            (Variant::Hybrid, true, 0xA55A, 70_000),
+            (Variant::Tiled, Tier::Physics, 1u16, 0usize),
+            (Variant::Tiled, Tier::Physics, 961, 382),
+            (Variant::Redundant, Tier::Source, 0x0102, 0x0304),
+            (Variant::Hybrid, Tier::Physics, u16::MAX, 2969),
+            (Variant::Hybrid, Tier::Source, 0xA55A, 70_000),
         ];
-        for (i, (variant, source, n, len)) in cases.into_iter().enumerate() {
+        for (i, (variant, tiers, n, len)) in cases.into_iter().enumerate() {
             let p = payload(len, i as u32 + 1);
-            let expected = by_hand(DOC_MAGIC, DOC_VERSION, doc_flags(variant, source), n, &p);
+            let expected = by_hand(DOC_MAGIC, DOC_VERSION, doc_flags(variant, tiers), n, &p);
             assert_eq!(expected.len(), 16 + len + 4);
-            check_wire(&rec(variant, source, n, p), &expected);
+            check_wire(&rec(variant, tiers, n, p), &expected);
         }
     }
 
@@ -938,7 +952,7 @@ mod record_fields {
             expected[6..10].reverse();
             let hc = own_crc(&expected[..12]);
             expected[12..16].copy_from_slice(&hc.to_be_bytes());
-            check_wire(&rec(Variant::Tiled, false, 0x0102, p), &expected);
+            check_wire(&rec(Variant::Tiled, Tier::Physics, 0x0102, p), &expected);
         }
     );
 
@@ -955,16 +969,16 @@ mod record_fields {
             .into_iter()
             .enumerate()
         {
-            for source in [false, true] {
+            for tiers in Tier::ALL {
                 let p = payload(100 + i, i as u32);
                 let mut b = by_hand(
                     DOC_MAGIC,
                     DOC_VERSION,
-                    doc_flags(variant, source),
+                    doc_flags(variant, tiers),
                     0x1234,
                     &p,
                 );
-                let expected = rec(variant, source, 0x1234, p);
+                let expected = rec(variant, tiers, 0x1234, p);
                 check_decodes(&b, &expected);
                 b.extend_from_slice(&[0xFF; 37]);
                 check_decodes(&b, &expected);
@@ -979,7 +993,7 @@ mod record_fields {
         {
             let p = payload(100, 0);
             let b = by_hand(DOC_MAGIC, DOC_VERSION, 0, 0x1234, &p);
-            check_decodes(&b, &rec(Variant::Tiled, false, 0x3412, p));
+            check_decodes(&b, &rec(Variant::Tiled, Tier::Physics, 0x3412, p));
         }
     );
 
@@ -1011,7 +1025,7 @@ mod record_fields {
             .map(|i| {
                 rec(
                     [Variant::Tiled, Variant::Redundant, Variant::Hybrid][i % 3],
-                    i % 2 == 1,
+                    Tier::ALL[i % 4],
                     4,
                     payload(382, 100 + i as u32),
                 )
@@ -1033,8 +1047,8 @@ mod record_fields {
         expected = "was not discarded",
         check_one_corrupt(
             &[
-                rec(Variant::Tiled, false, 2, payload(382, 1)),
-                rec(Variant::Tiled, false, 2, payload(382, 2))
+                rec(Variant::Tiled, Tier::Physics, 2, payload(382, 1)),
+                rec(Variant::Tiled, Tier::Physics, 2, payload(382, 2))
             ],
             0,
             200,
@@ -1084,9 +1098,9 @@ mod record_fields {
         let hc = own_crc(&long[..12]);
         long[12..16].copy_from_slice(&hc.to_be_bytes());
         check_discarded(&long, "claiming a 4 GiB payload");
-        // Every undefined flags byte with valid CRCs: variant 3, or any reserved bit 3–7 set.
+        // Every undefined flags byte with valid CRCs.
         for f in 0..=255u8 {
-            if f & 0b1111_1000 != 0 || f & 0b11 == 3 {
+            if doc_defined(f).is_none() {
                 check_discarded(
                     &by_hand(DOC_MAGIC, DOC_VERSION, f, 1, &p),
                     "flagged with an undefined combination",
@@ -1105,30 +1119,37 @@ mod record_fields {
         )
     );
 
-    /// §2, "Flag bits": a flags byte is defined iff its variant (bits 0–1) is not 3 and bits 3–7 are 0.
-    fn doc_defined(f: u8) -> bool {
-        f & 0b1111_1000 == 0 && f & 0b11 != 3
+    /// §2, "Flag bits": the tiers a flags byte says are embedded, or `None` where the byte is undefined: its variant (bits
+    /// 0–1) is 3, a bit of 5–7 is set, or its tiers are not every tier up to one.
+    fn doc_defined(f: u8) -> Option<Tier> {
+        if f & 0b1110_0000 != 0 || f & 0b11 == 3 {
+            return None;
+        }
+        match f & 0b1_1100 {
+            0 => Some(Tier::Physics),
+            0b0_1000 => Some(Tier::Colour),
+            0b1_1000 => Some(Tier::View),
+            0b1_1100 => Some(Tier::Source),
+            _ => None,
+        }
     }
 
-    /// Decodes a record with flags byte `f` and valid CRCs: it decodes, to §2's variant and `source`, iff `defined`.
-    fn check_flags_byte(f: u8, defined: bool) {
+    /// Decodes a record with flags byte `f` and valid CRCs: to §2's variant and `tiers`, or discarded where there are none.
+    fn check_flags_byte(f: u8, tiers: Option<Tier>) {
         let got = decode(&by_hand(DOC_MAGIC, DOC_VERSION, f, 1, b"p"));
-        match (defined, got) {
-            (true, Ok(d)) => {
+        match (tiers, got) {
+            (Some(tiers), Ok(d)) => {
                 let variant =
                     [Variant::Tiled, Variant::Redundant, Variant::Hybrid][usize::from(f & 3)];
                 assert_eq!(
                     d.record.flags,
-                    Flags {
-                        variant,
-                        source: f & 4 != 0
-                    },
+                    Flags { variant, tiers },
                     "flags byte {f:#04x} decoded to the wrong flags"
                 );
             }
-            (true, Err(e)) => panic!("defined flags byte {f:#04x} discarded: {e:?}"),
-            (false, Ok(_)) => panic!("undefined flags byte {f:#04x} decoded"),
-            (false, Err(e)) => {
+            (Some(_), Err(e)) => panic!("defined flags byte {f:#04x} discarded: {e:?}"),
+            (None, Ok(_)) => panic!("undefined flags byte {f:#04x} decoded"),
+            (None, Err(e)) => {
                 assert_eq!(e, Discard::Flags, "flags byte {f:#04x} discarded for {e:?}")
             }
         }
@@ -1143,9 +1164,9 @@ mod record_fields {
 
     negative_control!(
         embed_record_crc_flags_bits_are_section_2,
-        "a definition that takes source (bit 2) for a reserved bit must fail on 0x04",
-        expected = "undefined flags byte 0x04 decoded",
-        check_flags_byte(0x04, false)
+        "a definition that takes colour (bit 3) for a reserved bit must fail on 0x08",
+        expected = "undefined flags byte 0x08 decoded",
+        check_flags_byte(0x08, None)
     );
 
     // ---------------------------------------------------------------------------------------------------------------
@@ -1169,7 +1190,7 @@ mod record_fields {
     #[test]
     fn embed_record_version_magic_proposal_is_section_2() {
         check_magic(DOC_MAGIC);
-        let bytes = encode(&rec(Variant::Tiled, false, 1, payload(10, 1))).unwrap();
+        let bytes = encode(&rec(Variant::Tiled, Tier::Physics, 1, payload(10, 1))).unwrap();
         assert_eq!(bytes[..4], DOC_MAGIC, "new record's magic is not §2's");
     }
 
@@ -1334,7 +1355,7 @@ mod record_fields {
     #[test]
     fn embed_tile_side_bit_order_and_placement() {
         for (b, before) in [(3u32, 0u8), (3, 1), (1, 0), (1, 1)] {
-            let bytes = encode(&rec(Variant::Tiled, true, 9, payload(382, 5))).unwrap();
+            let bytes = encode(&rec(Variant::Tiled, Tier::Source, 9, payload(382, 5))).unwrap();
             let side = tile_side(8 * bytes.len() as u64, b);
             let mut lows = vec![before; (side * side * b) as usize];
             write_tile(&bytes, side, b, &mut lows);
@@ -1375,6 +1396,7 @@ mod record_counts {
         decode, encode, placed_records, read_tile, record_bits, tile_grid, tile_side, Flags,
         Record, Variant, ALPHA_BITS_PER_PIXEL, RGB_BITS_PER_PIXEL,
     };
+    use render::embed::tiers::Tier;
     use validation::negative_control;
 
     /// §2: a config-only record's payload is §7's 382 B, the record 16 + 382 + 4 = 402 B.
@@ -1563,7 +1585,7 @@ mod record_counts {
         let record = Record {
             flags: Flags {
                 variant: Variant::Tiled,
-                source: false,
+                tiers: Tier::Physics,
             },
             n_records: n,
             payload: payload(PAYLOAD_LEN),

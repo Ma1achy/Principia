@@ -10,23 +10,19 @@
 
 use std::io::{Cursor, Write};
 
-use miniz_oxide::deflate::compress_to_vec;
 use miniz_oxide::inflate::decompress_to_vec_with_limit;
 
 use super::payload::{Payload, PayloadError};
 use super::reader::{read, Outcome};
 use super::record::{Record, VERSION};
-use super::writer::{embed, EmbedError, Placed};
+use super::tiers::{self, embed, Embedded, Tiered};
+use super::writer::EmbedError;
 use super::Image;
 use crate::export::write_png_with;
 use crate::headless::Image as Readback;
 
 /// The `tEXt` chunk's keyword.
 pub const TEXT_KEYWORD: &str = "Principia";
-
-/// DEFLATE's level 9: the payload is written once and read often, and the smaller it is the smaller the image that
-/// holds it.
-const DEFLATE_LEVEL: u8 = 9;
 
 /// The most a payload may inflate to, so a corrupt record cannot make a reader allocate without bound.
 const INFLATE_LIMIT: usize = 16 << 20;
@@ -64,12 +60,12 @@ impl ExportOptions {
 pub enum PixelEmbed {
     /// Not asked for: the pixels are the renderer's.
     Off,
-    /// Written, so many records.
-    Embedded(Placed),
-    /// Asked for, but not one tile of the record fits the image: nothing was written to the pixels. The writer never
-    /// truncates; the `tEXt` chunk still carries the payload whole.
+    /// Written: so many records, holding these tiers.
+    Embedded(Embedded),
+    /// Asked for, but not one tile of the physics alone fits the image: nothing was written to the pixels. The `tEXt`
+    /// chunk still carries the record whole.
     TooSmall {
-        /// The tile side the record needs, in pixels.
+        /// The tile side the physics needs, in pixels.
         side: u32,
     },
 }
@@ -95,12 +91,22 @@ pub struct Found {
 
 /// The payload as a record carries it: its JSON, DEFLATE-compressed.
 pub fn compress(payload: &Payload) -> Result<Vec<u8>, PayloadError> {
-    Ok(compress_to_vec(&payload.to_bytes()?, DEFLATE_LEVEL))
+    Ok(tiers::compress(&payload.to_bytes()?))
 }
 
-/// The payload a record's bytes hold: inflated, then read as JSON.
+/// The payload a record's bytes hold: inflated, then read as JSON. Refused where it does not hold the tiers the
+/// record's flags say.
 pub fn payload_of(record: &Record) -> Result<Payload, PayloadError> {
-    Payload::from_bytes(&inflate(record)?)
+    let payload = Payload::from_bytes(&inflate(record)?)?;
+    let (held, said) = (payload.held(), record.flags.tiers);
+    if held != said {
+        return Err(PayloadError(format!(
+            "the record's flags say it holds the tiers up to {}, and its payload holds those up to {}",
+            said.name(),
+            held.name()
+        )));
+    }
+    Ok(payload)
 }
 
 /// The JSON bytes a record holds: its payload inflated.
@@ -155,24 +161,25 @@ pub fn parse_text(text: &str) -> Result<(u8, Vec<u8>), PayloadError> {
     Ok((version, bytes))
 }
 
-/// Writes `image` as a PNG to `out` with the provenance `options` ask for: the payload in the low bits of the pixels
-/// and/or a `tEXt` chunk. With both off, the PNG is the renderer's pixels alone, byte for byte.
+/// Writes `image` as a PNG to `out` with the provenance `options` ask for: the payload in the low bits of the pixels,
+/// as many of its tiers as fit, and/or whole in a `tEXt` chunk. With both off, the PNG is the renderer's pixels alone,
+/// byte for byte.
 pub fn export_png(
     image: &Readback,
     payload: &Payload,
     options: ExportOptions,
     out: impl Write,
 ) -> Result<Exported, String> {
-    let json = payload.to_bytes().map_err(|e| e.to_string())?;
-    export_png_json(image, &json, payload.carries_source(), options, &[], out)
+    let tiers = payload.tiered().map_err(|e| e.to_string())?;
+    export_png_json(image, tiers.whole(), &tiers, options, &[], out)
 }
 
-/// [`export_png`] of any record's JSON bytes, `source` its header's custom-source flag, with `extra` written as further
-/// `tEXt` chunks, keyword then text, after the record's.
+/// [`export_png`] of any record's JSON bytes: `json` the `tEXt` chunk's, `tiers` the pixels', with `extra` written as
+/// further `tEXt` chunks, keyword then text, after the record's.
 pub fn export_png_json(
     image: &Readback,
     json: &[u8],
-    source: bool,
+    tiers: &Tiered,
     options: ExportOptions,
     extra: &[(&str, &str)],
     out: impl Write,
@@ -183,11 +190,8 @@ pub fn export_png_json(
     let mut pixels = PixelEmbed::Off;
     if options.pixels {
         let mut canvas = Image::new(image.width, image.height, true, bytes);
-        let compressed = compress_to_vec(json, DEFLATE_LEVEL);
-        // The plan is unclear here; chose to leave the pixels untouched when the whole payload does not fit, because
-        // dropping custom source (and then colour) to fit is the tiers' task, not this export's.
-        pixels = match embed(&mut canvas, &compressed, source) {
-            Ok(placed) => PixelEmbed::Embedded(placed),
+        pixels = match embed(&mut canvas, tiers) {
+            Ok(embedded) => PixelEmbed::Embedded(embedded),
             Err(EmbedError::TooSmall { side, .. }) => PixelEmbed::TooSmall { side },
             Err(e) => return Err(format!("{e:?}")),
         };

@@ -93,7 +93,7 @@ The GUI requirement adds **no new state** — it says *expose all of it*. Conseq
 - **The uploaded picture (R-585; `principia_uploaded_picture.md`).** The Picture base's uploaded picture is `RenderState`'s `PictureRef { hash, name, w, h, resample }`, a reference, never the texels; its `SetField` sends the reference only, one undo entry (REQ-GUI-340), after the store has the bytes; it is tier 2 in `tiers.rs`.
 - **The IC's marks (R-586; `principia_ic_save.md`).** `Trace.ic` is an `IcRef = OnChart { chart, uv } | Built(IcRecord)` (`principia_lines.md` §3), so a marked IC, a `Trace` of kind `Marked(id)` in `Lines`, travels with `RenderState`; the kept-orbit list stays `ViewUI`, and a kept orbit's `Trace` is in `Lines` and travels too, its `ic` an `IcRef`, while the Trajectory panel's kept-orbit tabs, `ViewUI`, do not (R-553, R-590, closing RQ-564). *Was:* "(a kept orbit's `Trace` in `Lines`, R-553, is RQ-564's).".
   Mark and Mark all kept are each one `SetField` on `RenderField::Lines`, one undo entry (R-69; fix round 1 of PR #287, gui review 5638052211, G1, applied per R-369).
-- `ViewUI`'s playback transport is `Transport { playing: bool, speed: f64 }`: `speed` scales the GUI clock's time source, so the clock's no-history advance (R-101) is the source's elapsed time, in units of `t`, times `speed`, stopping at `T`. Loop is not yet a field. `ViewUI`'s kept orbits are `KeptOrbits { orbits }`, each a copy of the snapshot's sample when it was kept; like the rest of `ViewUI`, never read by the engine, never undoable (R-69).
+- `ViewUI`'s playback transport is `Transport { playing: bool, speed: f64, looping: bool }`: `speed` is landings of the `Δ_sync` grid per frame of playback, and the clock's no-history advance is a whole number of landings (`engine::frame::transport`), taken only once the figure is drawn at the playhead's landing, its quads given a bounded time to refine. At `T` play stops, or with `looping` on starts again from 0, as it does when every visible sample has latched. `ViewUI`'s kept orbits are `KeptOrbits { orbits }`, each a copy of the snapshot's sample when it was kept; like the rest of `ViewUI`, never read by the engine, never undoable (R-69).
 - `RenderState`'s overlay set is `Overlays`, one bool per toggle of Overlays ▾ (`principia_render_gui_spec.md` §G2): `quad_lines`, `texel_grid`, `quad_labels`, `queue_ranks`, `cancelled_quads`, `cache_state`, `depth_colouring`, `priority_heatmap`, `unresolved`, `split_merge_activity`; `substep_density`, `substep_cap_hits`, `nan_invalid_pixels`, `energy_drift`; `forbidden_region`, `grid`, `burrau_lattice`, `chart_outline`; `class_edges`, `t_end_contours`. `chart_outline`, the edge of the chart's primary square `[0,1]²` of its own parameters, is on by default and the only toggle that is; a debug view as the figure draws it whatever the toggle says, without writing it. Its `SetField` path is `RenderField::Overlays`, the whole set in one edit, undoable, logged as "SetField Overlays [before] → [after]" with the names of the toggles on. The quad toggles are lines of the line engine's overlay pass, each toggle its own lines (a quad in flight is the Computing border colour of `quad_lines`, not a toggle of its own).
 - `RenderState`'s hover is `Hover { at: Option<(s, t)> }`: the figure point under the cursor, `(s, t)` in `[0, 1]²` with `t` up, or none when the cursor is off the figure or the layer hidden. The engine reads it, to integrate and draw the hover path and to sample the IC under the cursor, so it is `RenderState`'s, not `ViewUI`'s; its `SetField` path is `RenderField::Hover`, always marked "no history" like the playhead's advance (R-101), so a hover never enters undo, and it is logged as "SetField Hover.at before → after (no history)". The GUI sends it only when it changes.
 - The snapshot carries the legend's keys, `Legend { keys }`, evaluated from the stain walking back from OUT, one key per dimension in OUT's order (`principia_render_gui_spec.md` §G6): a categorical key `{ title, entries }`, each entry `{ label, swatch, share }`, its swatch a flat sRGB colour or the "not yet" style (R-399) and its share in percent of the view; or a bar key `{ title, lo, hi, lo_note, hi_note, samples }`, the channel's sRGB samples at equal steps over its declared domain `[lo, hi]`. The GUI draws exactly these keys, in order, and holds none of its own.
@@ -204,24 +204,25 @@ The GUI requirement adds **no new state** — it says *expose all of it*. Conseq
   and bitwise in the canonical serialisation, on every path: snapshot JSON, share links, pxpack (a saved view's
   snapshot), the profiler header's `config`, the animation spec object and the PNG `tEXt` chunk. `ViewUI` is not
   exported; R-472's `f3_fill` rides beside the two as a sidecar field, outside the identity (R-484, J3). The one lossy
-  path is the image's low-bit embedding, which drops whole tiers, custom source first, then colour, never tier 1
-  (`principia_dd_image_embedding.md` §6). Every field of `SimConfig` and `RenderState` is assigned a tier in one table,
-  `crates/engine/src/contract/tiers.rs`: one function destructuring both structs and every group with no `..`, and
-  every enum by a `match` with no wildcard, so a field added without a tier does not compile; the embedding's writer
-  and the tests read it (R-484, J8). No struct of either type serialises to `{}` in a state whose every field is off
+  path is the image's low-bit embedding, which drops whole tiers, custom source first, then the view (overlays, lines,
+  playhead, hover), then colour, never tier 1 (`principia_dd_image_embedding.md` §6). Every field of `SimConfig` and
+  `RenderState` is assigned a tier in one table, `crates/engine/src/contract/tiers.rs`, whose macro builds both structs
+  and every group from its rows with no `..`, so a field added without a tier does not compile and the build names it; a
+  field that is an enum or a map has one tier for all of it. The embedding's writer and the tests read the table. No
+  struct of either type serialises to `{}` in a state whose every field is off
   its default (R-484, T2; maps and lists may be empty). An image export's identity is on the record it wrote, its
   frozen windows and `base_width` included (R-588).
 
-**The Print graph (R-485 to R-492; `principia_print_graph.md` §4, §9).**
-- `RenderState` gains `print: PrintGraph`, the Print graph the figure is printed through (R-491): the design doc §4.1's
+**The Print graph (`principia_print_graph.md` §4, §9).**
+- `RenderState` gains `print: PrintGraph`, the Print graph the figure is printed through: the design doc §4.1's
   graph object (`format` `principia.print/1`, `name`, `settings`, `nodes`, each `{ type, params, in }`, and `out`),
-  its preset, when it came from one, recorded **by value**, the graph it expanded to, with the preset's id as a label
-  (R-491). The default is Plain, the identity. It serialises with `RenderState` in the one canonical serialisation
-  (R-309, R-318), node ids sorted by JCS and carrying no meaning, so it travels everywhere `RenderState` goes and
-  round-trips bitwise (R-484, RT1). Its `SetField` path is `RenderField::Print`, the whole graph in one edit, a render
-  key that re-integrates nothing and never touches the sim key; it is undoable (R-69), a drag on one of its settings
-  coalescing into one entry (R-96), and Reset to Plain one entry. In R-484's tier table the graph with its built-in
-  nodes is tier 2 and a custom WGSL node's source tier 3 (R-491).
+  its preset, when it came from one, recorded **by value**, the graph it expanded to, with the preset's id as a label.
+  The default is Plain, the identity. It serialises with `RenderState` in the one canonical serialisation,
+  node ids sorted by JCS and carrying no meaning, so it travels everywhere `RenderState` goes and
+  round-trips bitwise. Its `SetField` path is `RenderField::Print`, the whole graph in one edit, a render
+  key that re-integrates nothing and never touches the sim key; it is undoable, a drag on one of its settings
+  coalescing into one entry, and Reset to Plain one entry. In the tier table the graph with its built-in
+  nodes is tier 2a and a custom WGSL node's source tier 3.
 - **Editor positions are `ViewUI`'s** (R-491; design doc §4.1): where each Print graph node sits on the graph editor's
   canvas, its pan and zoom and the selection are the editor's own, never the graph's, so moving a node is no undo entry
   and two equal graphs serialise equal, as the stain graph's are (below).

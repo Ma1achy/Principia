@@ -371,7 +371,9 @@ only integrates the starting systems the CPU hands it.
 - Seam cross-check views on GPU payloads, and the live steps-per-interval heatmap (TASK-M4-14)
 - The closure field on the Config α×β z_q = 0 plane: free-fall orbits light up (TASK-M4-15)
 - The pixel inspector's engine side: f64 trace, f32 GPU trace and the divergence overlay (TASK-M4-16)
-- The uniform-grid survey: CPU↔GPU aggregate agreement, and the prebake path (TASK-M4-17)
+- The uniform-grid survey: CPU↔GPU aggregate agreement, and the prebake path (TASK-M4-17). `engine::prebake` marches
+  uniform quads to one time and stitches them; `gate survey-statistic --measure` sets the sampling noise and
+  `gate aggregate-survey --run` reports the GPU against the CPU within it, nightly
 - The permanent parity suite in CI: the three-arm test, Tier N, Tier S and the label-flip report (TASK-M4-18)
 - First kernel benchmarks: the march's bottleneck, N = 8 vs 16, and one quad thread-count constant (TASK-M4-19)
 - Compute fast-math on against off: the march's speed, and the differences measured and reported (TASK-M4-20)
@@ -453,7 +455,9 @@ table.
   playhead march is the frame loop (TASK-M8-90), its live set the view's quads and its promotion the picture moving to
   the playhead's landing once every quad is there; what is left is the off-loop catch-up, and the tasks that waited on
   this one build on TASK-M8-90
-- Transport: pause, restart, loop and the playhead clock (TASK-M5-22)
+- Transport: pause, restart, loop and the playhead clock (TASK-M5-22). Built: play moves whole landings
+  (`engine::frame::transport`), waits at each for the figure to refine, a quarter of a second at most; loop restarts at `T` or when every visible sample has latched. A view refined on the
+  CPU does not come within the wait, so there play shows the cover; the off-loop catch-up is what is left (TASK-M5-21)
 - Checkerboard in the frame loop: live set only, render resolution, three-state control, landings-per-frame ceiling (TASK-M5-23)
 - Loop hygiene: never wait, the planner's per-frame submit budget and its focus stop, background priority,
   backgrounding (TASK-M5-24). The per-frame budget and the in-flight limit are built; the rest is not
@@ -622,7 +626,8 @@ stain. Overlays are not in the stain: they are the app's one Overlays menu's (Ov
   frames in the window, the further playhead fields (TASK-M8-51), and the evaluation-pass budget, which the CPU
   route misses at half and quarter grids and is still to be timed on the Mac
 - The embedding's tiers: the tier table, the drop from the bottom and never below physics, the colour flag and
-  layout version 4, the report, and capacity re-measured (TASK-M7-44)
+  layout version 4, the report, and capacity re-measured (TASK-M7-44). Tier 2 is split by the measurement: the stain
+  above what is drawn over it, a flag each
 - The decoder's identity per link: each recorded link's own entry hash, refusing exactly the changed link
   (TASK-M7-45)
 - Chart position: the source, its projection onto each target's quotient, the four results, the edge clamp, the

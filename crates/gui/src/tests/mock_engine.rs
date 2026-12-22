@@ -6,10 +6,14 @@
 
 use engine::contract::interface::EngineInterface;
 use engine::contract::log::{Severity, Source};
+use engine::contract::set_field::{Edit, RenderField};
+use engine::contract::sim_config::Horizon;
 use engine::contract::snapshot::History;
+use engine::contract::view_ui::Transport;
+use engine::frame::transport::Figure;
 
 use super::support::{headless, mock_app, playhead, rejects};
-use crate::clock::{Clock, Playback, TimeSource};
+use crate::clock::{Clock, Playing, TimeSource};
 use crate::mock::clock::{MockClock, MOCK_DT, MOCK_TICK_HZ};
 use crate::mock::{MockEngine, MOCK_ERROR, MOCK_FRAME, MOCK_START_MS, MOCK_WARNING};
 use crate::side::EngineSide;
@@ -168,7 +172,7 @@ fn mock_engine_frozen_clock_holds() {
     assert_eq!(running.rate_hz(), MOCK_TICK_HZ);
 }
 
-/// The app's clock on the mock's tick: while playing, each frame advances the playhead by the mock's `dt` through a
+/// The app's clock on the mock's tick: while playing, each frame advances the playhead by one landing through a
 /// no-history SetField, the history unchanged; while paused, it holds.
 fn check_clock(frames_playing: u32) {
     let mut app = mock_app();
@@ -181,7 +185,7 @@ fn check_clock(frames_playing: u32) {
     }
     // The first playing frame reads the tick the paused frame left, so every playing frame moves the playhead.
     let s = app.snapshot().clone();
-    let want = 1.0 + f64::from(frames_playing) * MOCK_DT;
+    let want = 1.0 + f64::from(frames_playing) * 0.125;
     assert!(
         (s.render.playhead.t - want).abs() < 1e-9,
         "the playhead is {} after {frames_playing} playing frames, expected {want}",
@@ -243,14 +247,29 @@ fn mock_engine_app_clock_resyncs_after_undo() {
     assert!(app.snapshot().render.playhead.t >= 10.0);
 }
 
-/// A transport at speed 1, `playing` or not, the snapshot's playhead `t`, the horizon far off.
-fn play(playing: bool, t: f64) -> Playback {
-    Playback {
-        playing,
-        speed: 1.0,
+/// A transport at a landing a frame, `playing` or not, the snapshot's playhead `t`, the horizon far off, the figure at
+/// the playhead.
+fn play(playing: bool, t: f64) -> Playing {
+    Playing {
+        transport: Transport {
+            playing,
+            speed: 1.0,
+            looping: false,
+        },
         t,
-        t_max: 1e9,
+        horizon: Horizon::at(1e6),
+        figure: Figure {
+            at_playhead: true,
+            latched: false,
+        },
     }
+}
+
+/// [`play`] with the figure not yet at the playhead.
+fn waiting(t: f64) -> Playing {
+    let mut now = play(true, t);
+    now.figure.at_playhead = false;
+    now
 }
 
 /// A time source that moves only when told to.
@@ -266,47 +285,170 @@ impl TimeSource for Manual {
     }
 }
 
-/// The clock writes nothing on its first tick, nothing when the source has not moved, and nothing while paused; it
-/// starts from the snapshot's playhead, then from its own, until resynced.
+/// The clock writes nothing on its first tick, nothing until a frame of playback is due, and nothing while paused; it
+/// starts from the snapshot's playhead, then from its own, until resynced. A source at one tick a second: a frame is one
+/// second.
 #[test]
 fn mock_engine_clock_frames() {
     let mut clock = Clock::new();
     let mut source = Manual(5.0);
     assert_eq!(
-        clock.frame(&mut source, play(true, 0.0)),
+        clock.frame(&mut source, &play(true, 0.0)),
         None,
         "no tick to measure from"
     );
     assert_eq!(
-        clock.frame(&mut source, play(true, 0.0)),
+        clock.frame(&mut source, &play(true, 0.0)),
         None,
         "the source did not move"
     );
     source.0 = 5.5;
     assert_eq!(
-        clock.frame(&mut source, play(true, 2.0)),
-        Some(playhead(2.5, true))
+        clock.frame(&mut source, &play(true, 2.0)),
+        None,
+        "half a frame"
     );
-    source.0 = 6.0;
-    assert_eq!(
-        clock.frame(&mut source, play(true, 2.0)),
-        Some(playhead(3.0, true)),
-        "from its own playhead"
-    );
-    clock.resync();
     source.0 = 6.25;
     assert_eq!(
-        clock.frame(&mut source, play(true, 8.0)),
-        Some(playhead(8.25, true)),
-        "from the snapshot's"
+        clock.frame(&mut source, &play(true, 2.0)),
+        Some(playhead(2.125, true))
     );
     source.0 = 7.0;
-    assert_eq!(clock.frame(&mut source, play(false, 8.0)), None, "paused");
-    source.0 = 7.5;
     assert_eq!(
-        clock.frame(&mut source, play(true, 1.0)),
-        Some(playhead(1.5, true)),
+        clock.frame(&mut source, &play(true, 2.0)),
+        Some(playhead(2.25, true)),
+        "the quarter frame left over counts, and from its own playhead"
+    );
+    clock.resync();
+    source.0 = 8.0;
+    assert_eq!(
+        clock.frame(&mut source, &play(true, 8.0)),
+        Some(playhead(8.125, true)),
+        "from the snapshot's"
+    );
+    source.0 = 9.0;
+    assert_eq!(clock.frame(&mut source, &play(false, 8.0)), None, "paused");
+    source.0 = 10.0;
+    assert_eq!(
+        clock.frame(&mut source, &play(true, 1.0)),
+        Some(playhead(1.125, true)),
         "a pause resyncs"
+    );
+    rejects("a playhead that keeps its own time over a pause", || {
+        let mut clock = Clock::new();
+        let mut source = Manual(0.0);
+        clock.frame(&mut source, &play(true, 5.0));
+        source.0 = 1.0;
+        clock.frame(&mut source, &play(true, 5.0));
+        source.0 = 2.0;
+        assert_eq!(
+            clock.frame(&mut source, &play(true, 1.0)),
+            Some(playhead(1.125, true))
+        );
+    });
+}
+
+/// While the figure is behind the playhead the clock holds, however long; on the first frame the figure is there it
+/// moves one landing, and the wait is not made up after it.
+#[test]
+fn mock_engine_clock_waits_for_the_figure() {
+    let check = |behind: &dyn Fn(f64) -> Playing| {
+        let mut clock = Clock::new();
+        let mut source = Manual(0.0);
+        clock.frame(&mut source, &play(true, 0.0));
+        for _ in 0..10 {
+            source.0 += 1.0;
+            assert_eq!(clock.frame(&mut source, &behind(0.0)), None, "ran ahead");
+        }
+        source.0 += 0.1;
+        assert_eq!(
+            clock.frame(&mut source, &play(true, 0.0)),
+            Some(playhead(0.125, true))
+        );
+        source.0 += 0.1;
+        assert_eq!(
+            clock.frame(&mut source, &play(true, 0.0)),
+            None,
+            "the wait made up"
+        );
+    };
+    check(&waiting);
+    super::support::rejects_with("a clock told the figure is there", "ran ahead", || {
+        check(&|t| play(true, t))
+    });
+}
+
+/// A side that brings a landing in over two frames, as a checkerboard does: the first half, then the rest. It goes on by
+/// one landing at a time, and to a playhead further off it goes whole, in one frame.
+#[derive(Default)]
+struct TwoFrames {
+    whole: u32,
+    half: bool,
+    /// The landings it stood whole at.
+    drawn: Vec<u32>,
+}
+
+impl TwoFrames {
+    fn frame(&mut self, playhead: u32) {
+        if playhead == self.whole + 1 && !self.half {
+            self.half = true;
+        } else if playhead != self.whole {
+            (self.whole, self.half) = (playhead, false);
+        }
+        if !self.half && self.drawn.last() != Some(&self.whole) {
+            self.drawn.push(self.whole);
+        }
+    }
+}
+
+/// On a side that takes two frames a landing the clock moves on what the side has drawn, not on frames. Pass criteria,
+/// written before the run: over 40 frames at speed 1 every landing from 0 is drawn whole, none skipped, at two frames
+/// each, so 20 of them within one; at speed 3 every third landing is. Control: a clock told each frame that the landing is
+/// whole.
+#[test]
+fn mock_engine_clock_waits_for_a_landing_of_two_frames() {
+    let drawn = |speed: f64, asks: bool| {
+        let mut clock = Clock::new();
+        let mut source = Manual(0.0);
+        let mut side = TwoFrames::default();
+        let mut t = 0.0;
+        clock.frame(&mut source, &play(true, t));
+        for _ in 0..40 {
+            source.0 += 1.0;
+            let mut now = play(true, t);
+            now.transport.speed = speed;
+            let landing = (t * 8.0) as u32;
+            now.figure.at_playhead = !asks || (side.whole == landing && !side.half);
+            if let Some(edit) = clock.frame(&mut source, &now) {
+                let Edit::Render(RenderField::Playhead(p)) = edit.edit else {
+                    panic!("the clock wrote another field");
+                };
+                t = p.t;
+            }
+            side.frame((t * 8.0) as u32);
+        }
+        side.drawn
+    };
+    let check = |asks: bool| {
+        let landings = drawn(1.0, asks);
+        let last = landings.len() as u32;
+        // The first landing drawn is 0 only where the clock has not moved on the first frame.
+        let from = landings[0];
+        assert_eq!(
+            landings,
+            (from..from + last).collect::<Vec<_>>(),
+            "a landing was skipped"
+        );
+        assert!(from <= 1 && (19..=21).contains(&last), "{landings:?}");
+    };
+    check(true);
+    let threes = drawn(3.0, true);
+    assert!(threes.len() > 10, "{threes:?}");
+    assert!(threes.windows(2).all(|w| w[1] == w[0] + 3), "{threes:?}");
+    super::support::rejects_with(
+        "a clock that moves every frame",
+        "a landing was skipped",
+        || check(false),
     );
 }
 
@@ -423,11 +565,11 @@ fn mock_engine_app_reads_its_own_undoable_edit_at_once() {
     });
 }
 
-/// `clock` stands at one unit of `t` and one second.
+/// `clock` stands at one second.
 fn check_one_second(clock: &MockClock) {
     assert!(
         (clock.now() - 1.0).abs() < 1e-9,
-        "t after a second's ticks: {}",
+        "after a second's ticks: {}",
         clock.now()
     );
     assert_eq!(clock.elapsed_ms(), 1000);

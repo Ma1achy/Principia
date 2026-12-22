@@ -1,0 +1,836 @@
+{
+  "rows": [
+    {
+      "case": {
+        "t": 10.0,
+        "stop_on_escape": false
+      },
+      "n": 16,
+      "levels": [
+        {
+          "statistic": {
+            "share": {
+              "state": 0,
+              "detail": 0
+            }
+          },
+          "value": 0.00390625,
+          "noise": 0.01171875,
+          "threshold": 0.01171875
+        },
+        {
+          "statistic": {
+            "share": {
+              "state": 0,
+              "detail": 1
+            }
+          },
+          "value": 0.00390625,
+          "noise": 0.01171875,
+          "threshold": 0.01171875
+        },
+        {
+          "statistic": {
+            "share": {
+              "state": 0,
+              "detail": 2
+            }
+          },
+          "value": 0.0078125,
+          "noise": 0.0078125,
+          "threshold": 0.01171875
+        },
+        {
+          "statistic": {
+            "share": {
+              "state": 1,
+              "detail": 0
+            }
+          },
+          "value": 0.4296875,
+          "noise": 0.07421875,
+          "threshold": 0.07421875
+        },
+        {
+          "statistic": {
+            "share": {
+              "state": 2,
+              "detail": 0
+            }
+          },
+          "value": 0.203125,
+          "noise": 0.0390625,
+          "threshold": 0.0390625
+        },
+        {
+          "statistic": {
+            "share": {
+              "state": 2,
+              "detail": 1
+            }
+          },
+          "value": 0.203125,
+          "noise": 0.0546875,
+          "threshold": 0.0546875
+        },
+        {
+          "statistic": {
+            "share": {
+              "state": 2,
+              "detail": 2
+            }
+          },
+          "value": 0.1484375,
+          "noise": 0.0390625,
+          "threshold": 0.0390625
+        },
+        {
+          "statistic": "boundary",
+          "value": 168.0,
+          "noise": 0.0,
+          "threshold": 0.017857142857142856
+        },
+        {
+          "statistic": "class_boundary",
+          "value": 168.0,
+          "noise": 0.054380664652567974,
+          "threshold": 0.054380664652567974
+        },
+        {
+          "statistic": "decay",
+          "value": 142.0,
+          "noise": 0.11226180613090297,
+          "threshold": 0.11226180613090297
+        }
+      ]
+    },
+    {
+      "case": {
+        "t": 10.0,
+        "stop_on_escape": false
+      },
+      "n": 32,
+      "levels": [
+        {
+          "statistic": {
+            "share": {
+              "state": 0,
+              "detail": 0
+            }
+          },
+          "value": 0.00390625,
+          "noise": 0.0048828125,
+          "threshold": 0.0048828125
+        },
+        {
+          "statistic": {
+            "share": {
+              "state": 0,
+              "detail": 1
+            }
+          },
+          "value": 0.00390625,
+          "noise": 0.0048828125,
+          "threshold": 0.0048828125
+        },
+        {
+          "statistic": {
+            "share": {
+              "state": 0,
+              "detail": 2
+            }
+          },
+          "value": 0.00390625,
+          "noise": 0.0048828125,
+          "threshold": 0.0048828125
+        },
+        {
+          "statistic": {
+            "share": {
+              "state": 1,
+              "detail": 0
+            }
+          },
+          "value": 0.453125,
+          "noise": 0.0205078125,
+          "threshold": 0.0205078125
+        },
+        {
+          "statistic": {
+            "share": {
+              "state": 2,
+              "detail": 0
+            }
+          },
+          "value": 0.197265625,
+          "noise": 0.009765625,
+          "threshold": 0.009765625
+        },
+        {
+          "statistic": {
+            "share": {
+              "state": 2,
+              "detail": 1
+            }
+          },
+          "value": 0.197265625,
+          "noise": 0.0146484375,
+          "threshold": 0.0146484375
+        },
+        {
+          "statistic": {
+            "share": {
+              "state": 2,
+              "detail": 2
+            }
+          },
+          "value": 0.140625,
+          "noise": 0.01953125,
+          "threshold": 0.01953125
+        },
+        {
+          "statistic": "boundary",
+          "value": 492.0,
+          "noise": 0.0,
+          "threshold": 0.006097560975609756
+        },
+        {
+          "statistic": "class_boundary",
+          "value": 492.0,
+          "noise": 0.029850746268656716,
+          "threshold": 0.029850746268656716
+        },
+        {
+          "statistic": "decay",
+          "value": 548.0,
+          "noise": 0.047985968346164976,
+          "threshold": 0.047985968346164976
+        }
+      ]
+    },
+    {
+      "case": {
+        "t": 10.0,
+        "stop_on_escape": false
+      },
+      "n": 64,
+      "levels": [
+        {
+          "statistic": {
+            "share": {
+              "state": 0,
+              "detail": 0
+            }
+          },
+          "value": 0.00439453125,
+          "noise": 0.002197265625,
+          "threshold": 0.002197265625
+        },
+        {
+          "statistic": {
+            "share": {
+              "state": 0,
+              "detail": 1
+            }
+          },
+          "value": 0.00439453125,
+          "noise": 0.001708984375,
+          "threshold": 0.001708984375
+        },
+        {
+          "statistic": {
+            "share": {
+              "state": 0,
+              "detail": 2
+            }
+          },
+          "value": 0.0048828125,
+          "noise": 0.002685546875,
+          "threshold": 0.002685546875
+        },
+        {
+          "statistic": {
+            "share": {
+              "state": 1,
+              "detail": 0
+            }
+          },
+          "value": 0.4306640625,
+          "noise": 0.009765625,
+          "threshold": 0.009765625
+        },
+        {
+          "statistic": {
+            "share": {
+              "state": 2,
+              "detail": 0
+            }
+          },
+          "value": 0.20166015625,
+          "noise": 0.005859375,
+          "threshold": 0.005859375
+        },
+        {
+          "statistic": {
+            "share": {
+              "state": 2,
+              "detail": 1
+            }
+          },
+          "value": 0.20166015625,
+          "noise": 0.008544921875,
+          "threshold": 0.008544921875
+        },
+        {
+          "statistic": {
+            "share": {
+              "state": 2,
+              "detail": 2
+            }
+          },
+          "value": 0.15234375,
+          "noise": 0.00927734375,
+          "threshold": 0.00927734375
+        },
+        {
+          "statistic": "boundary",
+          "value": 1408.0,
+          "noise": 0.0051660516605166054,
+          "threshold": 0.0051660516605166054
+        },
+        {
+          "statistic": "class_boundary",
+          "value": 1408.0,
+          "noise": 0.024723247232472326,
+          "threshold": 0.024723247232472326
+        },
+        {
+          "statistic": "decay",
+          "value": 2276.0,
+          "noise": 0.014950184245777542,
+          "threshold": 0.014950184245777542
+        }
+      ]
+    },
+    {
+      "case": {
+        "t": 10.0,
+        "stop_on_escape": false
+      },
+      "n": 128,
+      "levels": [
+        {
+          "statistic": {
+            "share": {
+              "state": 0,
+              "detail": 0
+            }
+          },
+          "value": 0.0032958984375,
+          "noise": 0.00048828125,
+          "threshold": 0.00048828125
+        },
+        {
+          "statistic": {
+            "share": {
+              "state": 0,
+              "detail": 1
+            }
+          },
+          "value": 0.0032958984375,
+          "noise": 0.00054931640625,
+          "threshold": 0.00054931640625
+        },
+        {
+          "statistic": {
+            "share": {
+              "state": 0,
+              "detail": 2
+            }
+          },
+          "value": 0.004150390625,
+          "noise": 0.0008544921875,
+          "threshold": 0.0008544921875
+        },
+        {
+          "statistic": {
+            "share": {
+              "state": 1,
+              "detail": 0
+            }
+          },
+          "value": 0.4385986328125,
+          "noise": 0.0030517578125,
+          "threshold": 0.0030517578125
+        },
+        {
+          "statistic": {
+            "share": {
+              "state": 2,
+              "detail": 0
+            }
+          },
+          "value": 0.20147705078125,
+          "noise": 0.00341796875,
+          "threshold": 0.00341796875
+        },
+        {
+          "statistic": {
+            "share": {
+              "state": 2,
+              "detail": 1
+            }
+          },
+          "value": 0.20147705078125,
+          "noise": 0.00396728515625,
+          "threshold": 0.00396728515625
+        },
+        {
+          "statistic": {
+            "share": {
+              "state": 2,
+              "detail": 2
+            }
+          },
+          "value": 0.147705078125,
+          "noise": 0.00341796875,
+          "threshold": 0.00341796875
+        },
+        {
+          "statistic": "boundary",
+          "value": 3574.0,
+          "noise": 0.01311654597622626,
+          "threshold": 0.01311654597622626
+        },
+        {
+          "statistic": "class_boundary",
+          "value": 3574.0,
+          "noise": 0.02943592552026287,
+          "threshold": 0.02943592552026287
+        },
+        {
+          "statistic": "decay",
+          "value": 9022.0,
+          "noise": 0.006363793957678832,
+          "threshold": 0.006363793957678832
+        }
+      ]
+    },
+    {
+      "case": {
+        "t": 50.0,
+        "stop_on_escape": true
+      },
+      "n": 16,
+      "levels": [
+        {
+          "statistic": {
+            "share": {
+              "state": 0,
+              "detail": 0
+            }
+          },
+          "value": 0.02734375,
+          "noise": 0.03125,
+          "threshold": 0.03125
+        },
+        {
+          "statistic": {
+            "share": {
+              "state": 0,
+              "detail": 1
+            }
+          },
+          "value": 0.02734375,
+          "noise": 0.03515625,
+          "threshold": 0.03515625
+        },
+        {
+          "statistic": {
+            "share": {
+              "state": 0,
+              "detail": 2
+            }
+          },
+          "value": 0.0234375,
+          "noise": 0.03125,
+          "threshold": 0.03125
+        },
+        {
+          "statistic": {
+            "share": {
+              "state": 1,
+              "detail": 0
+            }
+          },
+          "value": 0.203125,
+          "noise": 0.078125,
+          "threshold": 0.078125
+        },
+        {
+          "statistic": {
+            "share": {
+              "state": 2,
+              "detail": 0
+            }
+          },
+          "value": 0.2734375,
+          "noise": 0.06640625,
+          "threshold": 0.06640625
+        },
+        {
+          "statistic": {
+            "share": {
+              "state": 2,
+              "detail": 1
+            }
+          },
+          "value": 0.265625,
+          "noise": 0.05859375,
+          "threshold": 0.05859375
+        },
+        {
+          "statistic": {
+            "share": {
+              "state": 2,
+              "detail": 2
+            }
+          },
+          "value": 0.1796875,
+          "noise": 0.0625,
+          "threshold": 0.0625
+        },
+        {
+          "statistic": "boundary",
+          "value": 174.0,
+          "noise": 0.0,
+          "threshold": 0.017241379310344827
+        },
+        {
+          "statistic": "class_boundary",
+          "value": 174.0,
+          "noise": 0.09836065573770492,
+          "threshold": 0.09836065573770492
+        },
+        {
+          "statistic": "decay",
+          "value": 204.0,
+          "noise": 0.11312217194570134,
+          "threshold": 0.11312217194570134
+        }
+      ]
+    },
+    {
+      "case": {
+        "t": 50.0,
+        "stop_on_escape": true
+      },
+      "n": 32,
+      "levels": [
+        {
+          "statistic": {
+            "share": {
+              "state": 0,
+              "detail": 0
+            }
+          },
+          "value": 0.0458984375,
+          "noise": 0.013671875,
+          "threshold": 0.013671875
+        },
+        {
+          "statistic": {
+            "share": {
+              "state": 0,
+              "detail": 1
+            }
+          },
+          "value": 0.0458984375,
+          "noise": 0.0185546875,
+          "threshold": 0.0185546875
+        },
+        {
+          "statistic": {
+            "share": {
+              "state": 0,
+              "detail": 2
+            }
+          },
+          "value": 0.0380859375,
+          "noise": 0.0087890625,
+          "threshold": 0.0087890625
+        },
+        {
+          "statistic": {
+            "share": {
+              "state": 1,
+              "detail": 0
+            }
+          },
+          "value": 0.173828125,
+          "noise": 0.021484375,
+          "threshold": 0.021484375
+        },
+        {
+          "statistic": {
+            "share": {
+              "state": 2,
+              "detail": 0
+            }
+          },
+          "value": 0.2373046875,
+          "noise": 0.017578125,
+          "threshold": 0.017578125
+        },
+        {
+          "statistic": {
+            "share": {
+              "state": 2,
+              "detail": 1
+            }
+          },
+          "value": 0.244140625,
+          "noise": 0.025390625,
+          "threshold": 0.025390625
+        },
+        {
+          "statistic": {
+            "share": {
+              "state": 2,
+              "detail": 2
+            }
+          },
+          "value": 0.21484375,
+          "noise": 0.029296875,
+          "threshold": 0.029296875
+        },
+        {
+          "statistic": "boundary",
+          "value": 668.0,
+          "noise": 0.0,
+          "threshold": 0.004491017964071856
+        },
+        {
+          "statistic": "class_boundary",
+          "value": 668.0,
+          "noise": 0.0705521472392638,
+          "threshold": 0.0705521472392638
+        },
+        {
+          "statistic": "decay",
+          "value": 846.0,
+          "noise": 0.05156777129973167,
+          "threshold": 0.05156777129973167
+        }
+      ]
+    },
+    {
+      "case": {
+        "t": 50.0,
+        "stop_on_escape": true
+      },
+      "n": 64,
+      "levels": [
+        {
+          "statistic": {
+            "share": {
+              "state": 0,
+              "detail": 0
+            }
+          },
+          "value": 0.03466796875,
+          "noise": 0.0078125,
+          "threshold": 0.0078125
+        },
+        {
+          "statistic": {
+            "share": {
+              "state": 0,
+              "detail": 1
+            }
+          },
+          "value": 0.035888671875,
+          "noise": 0.006103515625,
+          "threshold": 0.006103515625
+        },
+        {
+          "statistic": {
+            "share": {
+              "state": 0,
+              "detail": 2
+            }
+          },
+          "value": 0.037841796875,
+          "noise": 0.00537109375,
+          "threshold": 0.00537109375
+        },
+        {
+          "statistic": {
+            "share": {
+              "state": 1,
+              "detail": 0
+            }
+          },
+          "value": 0.17822265625,
+          "noise": 0.01025390625,
+          "threshold": 0.01025390625
+        },
+        {
+          "statistic": {
+            "share": {
+              "state": 2,
+              "detail": 0
+            }
+          },
+          "value": 0.2509765625,
+          "noise": 0.008544921875,
+          "threshold": 0.008544921875
+        },
+        {
+          "statistic": {
+            "share": {
+              "state": 2,
+              "detail": 1
+            }
+          },
+          "value": 0.24755859375,
+          "noise": 0.01220703125,
+          "threshold": 0.01220703125
+        },
+        {
+          "statistic": {
+            "share": {
+              "state": 2,
+              "detail": 2
+            }
+          },
+          "value": 0.21484375,
+          "noise": 0.017578125,
+          "threshold": 0.017578125
+        },
+        {
+          "statistic": "boundary",
+          "value": 2342.0,
+          "noise": 0.0,
+          "threshold": 0.0012809564474807857
+        },
+        {
+          "statistic": "class_boundary",
+          "value": 2342.0,
+          "noise": 0.05360956856044426,
+          "threshold": 0.05360956856044426
+        },
+        {
+          "statistic": "decay",
+          "value": 3364.0,
+          "noise": 0.015969891646591683,
+          "threshold": 0.015969891646591683
+        }
+      ]
+    },
+    {
+      "case": {
+        "t": 50.0,
+        "stop_on_escape": true
+      },
+      "n": 128,
+      "levels": [
+        {
+          "statistic": {
+            "share": {
+              "state": 0,
+              "detail": 0
+            }
+          },
+          "value": 0.03472900390625,
+          "noise": 0.00225830078125,
+          "threshold": 0.00225830078125
+        },
+        {
+          "statistic": {
+            "share": {
+              "state": 0,
+              "detail": 1
+            }
+          },
+          "value": 0.03411865234375,
+          "noise": 0.00238037109375,
+          "threshold": 0.00238037109375
+        },
+        {
+          "statistic": {
+            "share": {
+              "state": 0,
+              "detail": 2
+            }
+          },
+          "value": 0.0372314453125,
+          "noise": 0.00341796875,
+          "threshold": 0.00341796875
+        },
+        {
+          "statistic": {
+            "share": {
+              "state": 1,
+              "detail": 0
+            }
+          },
+          "value": 0.18017578125,
+          "noise": 0.0062255859375,
+          "threshold": 0.0062255859375
+        },
+        {
+          "statistic": {
+            "share": {
+              "state": 2,
+              "detail": 0
+            }
+          },
+          "value": 0.2532958984375,
+          "noise": 0.00384521484375,
+          "threshold": 0.00384521484375
+        },
+        {
+          "statistic": {
+            "share": {
+              "state": 2,
+              "detail": 1
+            }
+          },
+          "value": 0.25335693359375,
+          "noise": 0.00421142578125,
+          "threshold": 0.00421142578125
+        },
+        {
+          "statistic": {
+            "share": {
+              "state": 2,
+              "detail": 2
+            }
+          },
+          "value": 0.20709228515625,
+          "noise": 0.00372314453125,
+          "threshold": 0.00372314453125
+        },
+        {
+          "statistic": "boundary",
+          "value": 8075.0,
+          "noise": 0.0,
+          "threshold": 0.00037151702786377707
+        },
+        {
+          "statistic": "class_boundary",
+          "value": 8075.0,
+          "noise": 0.05402896398069068,
+          "threshold": 0.05402896398069068
+        },
+        {
+          "statistic": "decay",
+          "value": 13426.0,
+          "noise": 0.010651191899393564,
+          "threshold": 0.010651191899393564
+        }
+      ]
+    }
+  ]
+}

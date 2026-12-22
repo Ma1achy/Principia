@@ -36,6 +36,7 @@ pub mod order_scaling;
 pub mod replication;
 pub mod report;
 pub mod reregistration;
+pub mod survey;
 pub mod symplectic;
 pub mod tier_n;
 pub mod word_calculus;
@@ -180,6 +181,8 @@ pub const MEASUREMENTS: &[&dyn MeasurementGate] = &[
     &tier_n::TierNTolerancesGate,
     &tier_n::TierNGate,
     &tier_n::GpuVsF64Gate,
+    &survey::SurveyStatisticGate,
+    &survey::AggregateSurveyGate,
 ];
 
 /// `gate.json`'s `measurement`: what it is measured under, in place of a threshold.
