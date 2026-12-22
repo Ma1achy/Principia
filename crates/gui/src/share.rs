@@ -32,8 +32,10 @@ use engine::render::embed::tiers::{Tier, Tiered};
 use engine::render::headless::Image;
 
 /// The format the sidecar's `build.format` names, so a reader tells it from the typed image record
-/// (`engine::render::embed::payload::FORMAT`) the same low-bit carrier also holds.
-pub const FORMAT: &str = "principia-view-v2";
+/// (`engine::render::embed::payload::FORMAT`) the same low-bit carrier also holds. Its version moves with a field added
+/// to `SimConfig` or `RenderState`, so an older record is refused by its name, not for the field it lacks; a
+/// `principia-view-v2` record has no collision radius.
+pub const FORMAT: &str = "principia-view-v3";
 
 /// The `tEXt` keyword the stain's WGSL is written under, beside the record's own `Principia` chunk.
 pub const WGSL_KEYWORD: &str = "Principia WGSL";

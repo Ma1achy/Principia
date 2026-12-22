@@ -26,6 +26,7 @@ pub mod embed_capacity;
 pub mod embed_roundtrip;
 pub mod eps_phys;
 pub mod escape_checks;
+pub mod f32_horizon;
 pub mod first_slice;
 pub mod gate;
 pub mod gauge;

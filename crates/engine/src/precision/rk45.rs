@@ -245,6 +245,17 @@ pub fn integrate(start: &State<f64>, times: &[f64], params: &Rk45Params) -> Rk45
     integrate_with(&Tableau::dormand_prince(), start, times, params)
 }
 
+/// [`integrate`], asking `stop` before each step; `None` where it said stop.
+pub fn integrate_until(
+    start: &State<f64>,
+    times: &[f64],
+    params: &Rk45Params,
+    stop: &dyn Fn() -> bool,
+) -> Option<Rk45Run> {
+    let tableau = Tableau::dormand_prince();
+    march(&tableau, start, times, params, underflowed, stop)
+}
+
 /// [`integrate`] with the tableau `tableau`, the controls' seam. A tableau that is not first-same-as-last evaluates
 /// each step's first stage afresh.
 pub fn integrate_with(
@@ -271,6 +282,18 @@ pub fn integrate_with_rule(
     params: &Rk45Params,
     underflow: fn(f64, f64, bool) -> bool,
 ) -> Rk45Run {
+    march(tableau, start, times, params, underflow, &|| false).expect("nothing stops it")
+}
+
+/// The run under every seam; `None` where `stop`, asked before each step, said stop.
+fn march(
+    tableau: &Tableau,
+    start: &State<f64>,
+    times: &[f64],
+    params: &Rk45Params,
+    underflow: fn(f64, f64, bool) -> bool,
+    stop: &dyn Fn() -> bool,
+) -> Option<Rk45Run> {
     debug_assert!(
         times.iter().all(|t| t.is_finite() && *t >= 0.0) && times.windows(2).all(|w| w[0] <= w[1]),
         "the reference's times must be finite, non-negative and non-decreasing"
@@ -286,7 +309,7 @@ pub fn integrate_with_rule(
     let finite = y.iter().chain(&m).all(|v| v.is_finite());
     if !finite {
         run.end = Rk45End::NonFinite;
-        return run;
+        return Some(run);
     }
     let fsal = tableau.fsal();
     let mut k1 = rhs(&m, &y);
@@ -294,16 +317,19 @@ pub fn integrate_with_rule(
     let mut h = first_step(&y, &k1, params);
     for &target in times {
         while t < target {
+            if stop() {
+                return None;
+            }
             if run.accepted + run.rejected >= params.max_steps {
                 run.end = Rk45End::Exhausted;
-                return run;
+                return Some(run);
             }
             let left = target - t;
             let landing = h >= left;
             let h_try = if landing { left } else { h };
             if underflow(h_try, t, landing) {
                 run.end = Rk45End::Underflow;
-                return run;
+                return Some(run);
             }
             let (high, low, last) = stages(tableau, &m, &y, &k1, h_try);
             let err = error_norm(&y, &high, &low, params);
@@ -335,7 +361,7 @@ pub fn integrate_with_rule(
         }
         run.states.push(unflatten(&m, &y));
     }
-    run
+    Some(run)
 }
 
 /// The first step: Hairer's starting estimate `0.01·‖y‖/‖ẏ‖` in the error norm's scale, `10⁻⁶` where either is too

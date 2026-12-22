@@ -286,14 +286,16 @@ The non-visual validation runs alongside C2, never instead of it.
   Hermite where two steps are more than 2 px apart on the figure. A worker off the UI thread, cancelled when the cursor
   moves on, cut to a boundary budget while it moves and run whole once it rests (TASK-M8-09). The browser build marches
   on the page's thread under the same budget.
-- The hover trace on the figure (`explore::trace_draw`): the smooth stroke over its dark outline, faded off the slice,
-  time ticks with labels, direction arrows (four shapes and a dot; spaced by path length, time or count), colour along
-  time in the proof of concept's seven ramps, the head, its tail and the faint rest while the Trajectory panel plays,
-  the start star, the icon of how the run ended, rings where the line leaves and re-enters the chart, at the proof of
+- The traces on the figure, the hover's, the pinned orbit's and the kept ones' in their palette, and the orbit views'
+  paths, all by the line system's one renderer (`render::lines::trace`): the smooth stroke over its dark outline, faded
+  off the slice, broken where a shown control is clamped, its last stretch dashed where the run was cut short, time
+  ticks with labels, direction arrows (four shapes and a dot; spaced by path length, time or count), colour along time
+  in the proof of concept's seven ramps, the head, its tail and the faint rest while the Trajectory panel plays, the
+  start star, the icon of how the run ended, rings where the line leaves and re-enters the chart, at the proof of
   concept's looks and defaults, pinned by a per-pixel golden test against its own drawing code
   (`crates/gui/golden/poc_trace.js`); the outcome label beside the cursor (TASK-M8-10). Next: the controls for all of
   it in the Trace window, Overlays ▾ and the Trajectory panel, the other icon sets and the syzygies, seams, window
-  edges and join jumps, the own clock and once / loop / back and forth, kept orbits' palette, the custom ramp.
+  edges and join jumps, the own clock and once / loop / back and forth, the custom ramp.
 - The Trajectory panel on the real engine: the hovered trajectory in real space, the centre-of-mass frame and the
   shape sphere or unwrapped view, with its time slider, and "Kept orbits" keeping one (TASK-M8-11, first part). Not
   yet: pinning an IC and re-integrating it, the FTLE and the F₂ word (the hover does not compute them), the Trace
@@ -370,7 +372,9 @@ only integrates the starting systems the CPU hands it.
 - FTLE on the GPU: the f32 shadow form and the horizon map (TASK-M4-13)
 - Seam cross-check views on GPU payloads, and the live steps-per-interval heatmap (TASK-M4-14)
 - The closure field on the Config α×β z_q = 0 plane: free-fall orbits light up (TASK-M4-15)
-- The pixel inspector's engine side: f64 trace, f32 GPU trace and the divergence overlay (TASK-M4-16)
+- The pixel inspector's engine side: f64 trace, f32 GPU trace and the divergence overlay (TASK-M4-16). Built
+  (`engine::inspector::traces`, `cargo xtask gate f32-horizon`); the horizon is measured on the CPU's lanes and lavapipe,
+  not yet on Metal or DX12, and the Inspector window does not call it yet
 - The uniform-grid survey: CPU↔GPU aggregate agreement, and the prebake path (TASK-M4-17). `engine::prebake` marches
   uniform quads to one time and stitches them; `gate survey-statistic --measure` sets the sampling noise and
   `gate aggregate-survey --run` reports the GPU against the CPU within it, nightly
@@ -437,7 +441,8 @@ table.
   and the other pinned classes are not
 - Memory estimator: payload, word buffer and render targets (TASK-M5-10)
 - Memory budgets, the hard cap and continuous pressure (TASK-M5-11)
-- Blast radius: what each knob invalidates, and r_coll on the sim key (TASK-M5-12)
+- Blast radius: what each knob invalidates, and r_coll on the sim key (TASK-M5-12). Built (`engine::contract::invalidate`,
+  read off the keys; the Run window sends `r_coll`). The warning beside each setting (TASK-M8-03) is not
 - Navigation as chart-uniform edits: in-plane re-addressing and new identities (TASK-M5-13)
 - The quad source seam: submit, poll and cancel by job; a source never blocks, the browser's read is `Poll::Pending`,
   and the planner holds the in-flight limit (TASK-M5-14). The seam, the real march on worker threads and on the calling thread (several jobs in flight, each cancelled by
@@ -723,7 +728,9 @@ sequences, measurement and research tools, the browser build and the release che
   (TASK-M8-08)
 - Listen, 1: the signal, spectrum, pitch, windows, channels and loudness from the one computeIC integration, with
   the audio out (TASK-M8-12)
-- Keyboard scopes, global and in-scope keys, focus ring and breadcrumb (07_keyboard.png) (TASK-M8-13)
+- Keyboard scopes, global and in-scope keys, focus ring and breadcrumb (07_keyboard.png) (TASK-M8-13). Built, and
+  checked on the real engine: every key row in both modes, held keys at the GUI's own rate, K at the view's centre with
+  the pointer off the figure, and the `?` sheet taking every key
 - Run window: integration, escape and refinement settings under their contract names (04_windows.png) (TASK-M8-24)
 - Quality warnings (Green / Yellow / Red), per-choice suppression, and the target-utilisation ceiling (TASK-M8-25)
 - Telemetry: the full calibration record, binding resource, throttling inference, passive mode (TASK-M8-26)

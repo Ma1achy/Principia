@@ -9,11 +9,13 @@
 
 use eframe::egui::{self, vec2, Event, Key, Modifiers, MouseWheelUnit, PointerButton, Pos2, Rect};
 use engine::contract::view_ui::{KeyMode, Window};
+use engine::render::lines::model::Library;
 
 use super::support::{click, headless, mock_app, press, rejects, shapes};
 use crate::app::App;
 use crate::capture::PIXELS_PER_POINT;
 use crate::explore::manifold_view::navigate::OCTAVES_PER_LINE;
+use crate::explore::trace_draw::{Look, TraceStyle};
 use crate::explore::trajectory::{
     self, areas, keep, on_sphere, remove, unwrapped_point, view, view_at, zoom_presses, Orbit,
     PanZoom, Scratch, Tab, Views, ORBIT_DEG_PER_POINT, PAN_ZOOM_RANGE, PITCH_LIMIT_DEG, REAL_VIEW,
@@ -726,6 +728,11 @@ fn mock_trajectory_views_draw_through_their_views() {
     let r = 80.0_f32;
     let i = 7;
     let near = |a: Pos2, b: Pos2| (a - b).length() < 1e-3;
+    let (style, library) = (TraceStyle::default(), Library::default());
+    let look = Look {
+        trace: &style.trace,
+        library: &library,
+    };
     // The sphere: its outline 0.86 r at the default, twice that zoomed in an octave; the playhead's point where the
     // orbit's view puts it.
     let orbit = Orbit {
@@ -734,10 +741,10 @@ fn mock_trajectory_views_draw_through_their_views() {
         zoom: 1.0,
     };
     let (dot, outline) = circles(&painted(|ui| {
-        trajectory::sphere(ui, rect, &s, 10.0, i, &orbit)
+        trajectory::sphere(ui, rect, &s, 10.0, i, &orbit, look)
     }));
     let (_, rest) = circles(&painted(|ui| {
-        trajectory::sphere(ui, rect, &s, 10.0, i, &Orbit::default())
+        trajectory::sphere(ui, rect, &s, 10.0, i, &Orbit::default(), look)
     }));
     assert!((rest[0] - 0.86 * r).abs() < 1e-3, "{rest:?}");
     assert!((outline[0] - 2.0 * 0.86 * r).abs() < 1e-3, "{outline:?}");
@@ -756,7 +763,9 @@ fn mock_trajectory_views_draw_through_their_views() {
         centre: [0.2, -0.1],
         zoom: 0.5,
     };
-    let (dots, _) = circles(&painted(|ui| trajectory::real_space(ui, rect, &s, i, &pan)));
+    let (dots, _) = circles(&painted(|ui| {
+        trajectory::real_space(ui, rect, &s, i, &pan, look)
+    }));
     let [x0, y0, x1, y1] = trajectory::fit(&s.bodies);
     for (k, d) in dots.iter().enumerate() {
         let p = s.bodies[k][i];
@@ -769,7 +778,9 @@ fn mock_trajectory_views_draw_through_their_views() {
         assert!(near(*d, want), "body {k}: {d:?} {want:?}");
     }
     // The unwrapped view: the playhead's point where the pan and zoom put its place on the map.
-    let (dot, _) = circles(&painted(|ui| trajectory::unwrapped(ui, rect, &s, i, &pan)));
+    let (dot, _) = circles(&painted(|ui| {
+        trajectory::unwrapped(ui, rect, &s, i, &pan, look)
+    }));
     let flat = unwrapped_point(rect, s.shape[i]);
     let half = rect.size() / 2.0;
     let [vx, vy] = pan.apply([

@@ -573,7 +573,7 @@ pub fn provenance(preset: Preset, sim: &SimConfig, tally: Option<Tally>) -> Vec<
         sim.integrator.regularisation.label(),
         sim.integrator.stepper.label(),
         sim.horizon.t,
-        uniforms.r_coll
+        sim.collision.r_coll
     ));
     lines.push(escape_line(sim, &uniforms));
     lines.push(

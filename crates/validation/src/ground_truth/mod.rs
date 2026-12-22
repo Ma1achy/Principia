@@ -32,12 +32,11 @@ use std::path::PathBuf;
 use serde::Deserialize;
 
 use engine::compute::ComputeError;
-use engine::contract::sim_config::{Horizon, SimConfig};
+use engine::contract::sim_config::{Collision, Horizon, SimConfig};
 use engine::precision::march_key as sim_march_key;
 /// A march's values at f64, re-exported for the kernel crate's anchor tests, which reach the engine only through this
 /// dev-dependency.
 pub use engine::precision::MarchKey64;
-use kernel::detect::collision::CollisionRadius;
 use kernel::regularisation::az::AzReal;
 use kernel::regularisation::heggie::{HgConfig, HgParams, DEFAULT_TIME};
 
@@ -101,16 +100,13 @@ impl std::fmt::Display for Provenance {
     }
 }
 
-/// A march's values: the sim key's at horizon `t` (dispatch's validation, `engine::precision::march_key`), with the
-/// collision radius `r_coll` in place of the sim key's default, since `SimConfig`'s collision group carries none yet.
+/// A march's values: the sim key's at horizon `t` and collision radius `r_coll` (dispatch's validation,
+/// `engine::precision::march_key`).
 pub fn march_key(t: f64, r_coll: f64) -> Result<MarchKey64, ComputeError> {
-    let key = sim_march_key(&SimConfig {
+    sim_march_key(&SimConfig {
         horizon: Horizon::at(t),
+        collision: Collision { r_coll },
         ..latent_sim_key([0.0; 8])
-    })?;
-    Ok(MarchKey64 {
-        radius: CollisionRadius::from_r_coll(r_coll),
-        ..key
     })
 }
 

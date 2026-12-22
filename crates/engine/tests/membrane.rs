@@ -24,12 +24,12 @@ use engine::contract::log::{LogEntry, Severity, Source as LogSource};
 use engine::contract::render_state::{
     Hover, Overlays, Palette, Playhead, RenderState, StainGraph, TimeAxisSpec,
 };
-use engine::contract::sample::Sample;
+use engine::contract::sample::{Sample, Start};
 use engine::contract::set_field::{Edit, HistoryKey, RenderField, SetField, SimField};
-use engine::contract::sim_config::{Plane, SimConfig};
+use engine::contract::sim_config::{Collision, Plane, SimConfig};
 use engine::contract::snapshot::{LiveMemory, Snapshot};
 use engine::contract::store::StateStore;
-use engine::hover::{trace, HoverKey};
+use engine::hover::{orbit_key, trace, HoverKey};
 use engine::wasm::input::{Cell, Cells, Input, Motion, Posted, Shared, Source, SCALE};
 use engine::wasm::inspector_entry::{answer, Answer, Inspected, Request};
 use engine::wasm::membrane::{decode, encode, Call, Host, Remote, Update, SNAPSHOT_MAX_BYTES};
@@ -176,6 +176,9 @@ fn every_edit() -> Vec<Edit> {
         SimField::Chart(s.chart.clone()),
         SimField::Window(s.chart.window),
         SimField::Horizon(s.horizon.clone()),
+        SimField::Collision(Collision {
+            r_coll: 1.0 / 700.0,
+        }),
         SimField::Escape(s.escape.clone()),
         SimField::Integrator(s.integrator),
         SimField::Quality(s.quality.clone()),
@@ -211,6 +214,7 @@ fn every_edit() -> Vec<Edit> {
             | SimField::Chart(_)
             | SimField::Window(_)
             | SimField::Horizon(_)
+            | SimField::Collision(_)
             | SimField::Escape(_)
             | SimField::Integrator(_)
             | SimField::Quality(_)
@@ -288,6 +292,48 @@ fn chart_key(size: [usize; 2]) -> LegendKey {
     }
 }
 
+/// A start with the numbers a text loses first.
+const START: Start = Start {
+    m: [1.0 / 3.0, 0.1, 5e-324],
+    r: [[-0.0, 0.0], [f64::MAX, f64::MIN_POSITIVE], [1e21, -1e-7]],
+    p: [[f64::NAN, f64::INFINITY], [0.1 + 0.2, -1.0], [1e16, 0.7]],
+    degenerate: Some(4),
+};
+
+/// A kept orbit is marched from the start its sample carries, on whichever side of the membrane it was kept: every
+/// number arrives bit for bit, and the degenerate reason with it.
+fn check_start(on_way: fn(Start) -> Start) {
+    let back: Start = decode(&encode(&on_way(START)).expect("a start")).expect("a start");
+    let bits = |s: &Start| {
+        let all =
+            s.m.iter()
+                .chain(s.r.as_flattened())
+                .chain(s.p.as_flattened());
+        all.map(|x| x.to_bits()).collect::<Vec<_>>()
+    };
+    assert_eq!(bits(&back), bits(&START), "a start changed on the way");
+    for why in kernel::decode::degenerate::ALL {
+        let sent = Start::new(&START.ic(), Some(why));
+        let back: Start = decode(&encode(&sent).expect("a start")).expect("a start");
+        assert_eq!(back.degenerate(), Some(why), "a reason changed on the way");
+    }
+}
+
+#[test]
+fn membrane_carries_a_start_bit_for_bit() {
+    check_start(|s| s);
+}
+
+negative_control!(
+    membrane_carries_a_start_bit_for_bit,
+    "a start narrowed to f32",
+    expected = "a start changed on the way",
+    check_start(|mut s| {
+        s.m = s.m.map(|x| f64::from(x as f32));
+        s
+    })
+);
+
 /// A snapshot with every part filled.
 fn full() -> Snapshot {
     let mut snapshot = store().snapshot();
@@ -335,6 +381,7 @@ fn full() -> Snapshot {
     snapshot.sample = Some(Sample {
         at: [0.5, 0.25],
         ic: [1.0 / 3.0; 8],
+        start: START,
         fate: Some("escape body 1".into()),
         t_end: None,
         ftle: Some(f64::NAN),
@@ -631,6 +678,41 @@ negative_control!(
     check_torn(2)
 );
 
+/// 60 Hz frames, the first snapshot's text 85 ms in the writing and the others' 1 ms: the posts are a period apart. The
+/// engine is told of each post where `told`.
+fn check_slow_write(told: bool) {
+    let mut host = Host::new(store(), Posted::default());
+    let mut posts: Vec<f64> = Vec::new();
+    let mut now = 0.0;
+    for _ in 0..60 {
+        if host.post(now).expect("a snapshot").is_some() {
+            now += if posts.is_empty() { 85.0 } else { 1.0 };
+            posts.push(now);
+            if told {
+                host.posted(now);
+            }
+        }
+        now += 1000.0 / 60.0;
+    }
+    let gaps = posts.windows(2).map(|w| w[1] - w[0]);
+    let least = gaps.fold(f64::INFINITY, f64::min);
+    println!("{} posts, {least:.1} ms apart at least", posts.len());
+    assert!(posts.len() >= 5, "only {} posts", posts.len());
+    assert!(least >= 100.0 - 1e-6, "two posts {least:.1} ms apart");
+}
+
+#[test]
+fn snapshot_slow_to_write_keeps_the_period() {
+    check_slow_write(true);
+}
+
+negative_control!(
+    snapshot_slow_to_write_keeps_the_period,
+    "the period counted from the frame's start",
+    expected = "two posts",
+    check_slow_write(false)
+);
+
 /// A snapshot whose legend is a picture `side` square: whether it is kept.
 fn check_size(side: usize) {
     let mut engine = store();
@@ -784,8 +866,33 @@ fn hover_key() -> HoverKey {
         budget: None,
         gap: 0.002,
         view: [0.0, 0.0, 1.0, 1.0],
+        start: None,
     }
 }
+
+/// The inspector asked for a kept orbit marches the orbit kept.
+fn check_orbit_answer(on_way: fn(Request) -> Request) {
+    let start = Start::new(&trace(&hover_key(), &|| false).expect("a trace").ic64, None);
+    let mut key = orbit_key(&hover_key().sim, &start).expect("a key");
+    key.budget = Some(1);
+    let text = encode(&on_way(Request::new(1, &key))).expect("a request");
+    let reply = answer(&text, &|| Some(1)).expect("an answer");
+    let got = decode::<Answer>(&reply).expect("an answer").result;
+    let want = Inspected::from(&trace(&key, &|| false).expect("a trace"));
+    assert_eq!(got.expect("a trace").ic64, want.ic64, "another orbit");
+}
+
+#[test]
+fn inspector_marches_a_kept_orbit_from_its_start() {
+    check_orbit_answer(|r| r);
+}
+
+negative_control!(
+    inspector_marches_a_kept_orbit_from_its_start,
+    "a request without the start",
+    expected = "another orbit",
+    check_orbit_answer(|r| Request { start: None, ..r })
+);
 
 /// The request for [`hover_key`] answered while the page wants `wanted`, against the trace made here.
 fn check_answer(id: u32, wanted: u32) {

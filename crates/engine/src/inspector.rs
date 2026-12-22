@@ -27,6 +27,7 @@ pub mod ic_edit;
 pub mod readouts;
 pub mod routing;
 pub mod sonify;
+pub mod traces;
 
 use kernel::chart::ChartDecode;
 use kernel::decode::{Degenerate, Ic};

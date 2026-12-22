@@ -130,6 +130,10 @@
     {
       "line": "sim key.fast_math: recorded absent, now \"off\" (every golden)",
       "reason": "the sim key serialises the whole SimConfig, which now holds the compute shaders' math mode, off by default: the mode the goldens were made in, so their pixels are unchanged; the key's text gains one field. A difference by design, accepted with the change that puts the math mode on the sim key"
+    },
+    {
+      "line": "sim key.collision.r_coll: recorded absent, now 0.001 (every golden)",
+      "reason": "the sim key now holds the collision radius, at the default every march already ran at, so no golden's pixels change; the key's text gains one field. A difference by design"
     }
   ]
 }

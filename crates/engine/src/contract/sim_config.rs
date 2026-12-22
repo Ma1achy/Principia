@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 
 use kernel::generated::links::{LinkParams, Selection};
 use ledger::constants::{
-    DELTA_SYNC, MU_MAX, Q_MAX, REFINE_TAU, SLICE_AXIS_Z_Q3, WINDOW_SQUARE_CENTRE,
+    DELTA_SYNC, MU_MAX, Q_MAX, REFINE_TAU, R_COLL, SLICE_AXIS_Z_Q3, WINDOW_SQUARE_CENTRE,
     WINDOW_SQUARE_HALF,
 };
 use ledger::links::{self as registry, Slot};
@@ -840,10 +840,24 @@ impl Horizon {
     }
 }
 
-/// Collision radius `r_coll` (gui_state_contract §2).
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+/// The collision radius `r_coll`, a sim key: a change marches again from `t = 0`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Collision {}
+pub struct Collision {
+    /// `r_coll`, a length in canonical units, where the hyperradius `R = 1`: a pair closer than it is a collision. 0
+    /// labels only pairs whose f32 positions coincide.
+    pub r_coll: f64,
+}
+
+/// Don't derive this: a derived default is `r_coll = 0`, which stops labelling collisions wherever a config is filled in
+/// by default.
+impl Default for Collision {
+    fn default() -> Self {
+        Self {
+            r_coll: R_COLL.number(),
+        }
+    }
+}
 
 /// Quality settings (gui_state_contract §2, §6).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

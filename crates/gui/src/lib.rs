@@ -159,6 +159,7 @@ mod tests {
     mod real_field;
     mod real_gpu_switch;
     mod real_inspector_shots;
+    mod real_keyboard;
     mod real_legend;
     mod real_lock_compass_time;
     mod real_planner;

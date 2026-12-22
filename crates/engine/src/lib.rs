@@ -25,6 +25,7 @@ pub mod contract {
     pub mod fast_math;
     pub mod history;
     pub mod interface;
+    pub mod invalidate;
     pub mod keys;
     pub mod legend;
     pub mod links;

@@ -63,10 +63,11 @@ pub enum Carries {
 use Carries::{Nothing, Platform, State as Crosses};
 
 /// The exports, by name; a method as `Struct::method`.
-pub const EXPORTS: [(&str, Carries); 10] = [
+pub const EXPORTS: [(&str, Carries); 11] = [
     ("engine_frame", Crosses(State::Snapshot)),
     ("engine_input", Platform(1)),
     ("engine_open", Nothing),
+    ("engine_posted", Platform(12)),
     ("engine_set_field", Crosses(State::SetField)),
     ("engine_shared_input", Platform(1)),
     ("inspect", Platform(3)),

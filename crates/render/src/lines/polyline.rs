@@ -16,13 +16,13 @@ pub struct Polyline {
 }
 
 /// A polyline's vertices and their arc lengths, built once so many points and slices cost a search each, not a rebuild.
-struct Arc {
+pub(super) struct Arc {
     v: Vec<Pt>,
     c: Vec<f64>,
 }
 
 impl Arc {
-    fn new(line: &Polyline) -> Self {
+    pub(super) fn new(line: &Polyline) -> Self {
         Self {
             v: line.vertices(),
             c: line.cumulative(),
@@ -49,7 +49,7 @@ impl Arc {
         )
     }
 
-    fn slice(&self, from: f64, to: f64) -> Vec<Pt> {
+    pub(super) fn slice(&self, from: f64, to: f64) -> Vec<Pt> {
         let mut out = vec![self.at(from).0];
         let first = self.c.partition_point(|&s| s <= from);
         let last = self.c.partition_point(|&s| s < to);

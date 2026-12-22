@@ -21,11 +21,11 @@ use crate::contract::sim_config::SimConfig;
 
 /// The format a record written by this build names: `sim` holds the escape group, the quality group (the split
 /// threshold `tau` and the Potato and Low add-ons), each curved chart's tilt and the held `K`'s warp on Burrau θ × L_z
-/// (`held_k`), and the compute math mode, `chart` the chart's definition. A `principia-view-state-v5` record has no math
-/// mode, a `principia-view-state-v4` record no add-ons, a
+/// (`held_k`), the compute math mode and the collision radius, `chart` the chart's definition. A
+/// `principia-view-state-v6` record has no collision radius, a `principia-view-state-v5` record no math mode, a `principia-view-state-v4` record no add-ons, a
 /// `principia-view-state-v3` record no `held_k`, and a `principia-view-state-v2` record no `tau`; each is refused by its
 /// name: don't give any of these fields a serde default to read them, since `sim_config.rs` defaults no field.
-pub const SCHEMA_ID: &str = "principia-view-state-v6";
+pub const SCHEMA_ID: &str = "principia-view-state-v7";
 
 /// The format of a record with no `schema` member: a bare `SimConfig`, which has no escape group or chart definition.
 pub const FIRST_SCHEMA: &str = "principia-view-state-v1";

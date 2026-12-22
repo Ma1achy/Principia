@@ -4,9 +4,70 @@
 //! and summarises it across; the path it draws on the figure, the hover trace, stays engine-side, drawn by the
 //! compositor. The real engine's is TASK-M8-10's and TASK-M8-11's; until then its snapshot carries none.
 
+use kernel::decode::{decode, degenerate, Degenerate, Ic};
+use kernel::generated::links::Defaults;
 use serde::{Deserialize, Serialize};
 
 use crate::contract::sim_config::Latent;
+
+/// The state an orbit starts from, in plain numbers, as a snapshot carries it to the page.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Start {
+    /// The masses.
+    #[serde(with = "crate::wasm::wide")]
+    pub m: [f64; 3],
+    /// The positions.
+    #[serde(with = "crate::wasm::wide")]
+    pub r: [[f64; 2]; 3],
+    /// The momenta.
+    #[serde(with = "crate::wasm::wide")]
+    pub p: [[f64; 2]; 3],
+    /// Why its decode is degenerate, if it is, as the reason's place in [`degenerate::ALL`]: the march refuses some of
+    /// those.
+    pub degenerate: Option<u32>,
+}
+
+impl Start {
+    /// The start at the state `ic`, as it was decoded.
+    pub fn new(ic: &Ic<f64>, degenerate: Option<Degenerate>) -> Self {
+        Self {
+            m: ic.m,
+            r: ic.r,
+            p: ic.p,
+            degenerate: degenerate.map(|why| why as u32),
+        }
+    }
+
+    /// The start at the latent point `z` under the default links.
+    pub fn of_latent(z: Latent) -> Self {
+        let out = decode::<Defaults, f64>(&kernel::decode::Latent::new(z));
+        Self::new(&out.ic, out.degenerate)
+    }
+
+    /// The state.
+    pub fn ic(&self) -> Ic<f64> {
+        Ic {
+            m: self.m,
+            r: self.r,
+            p: self.p,
+        }
+    }
+
+    /// Why its decode is degenerate, if it is.
+    pub fn degenerate(&self) -> Option<Degenerate> {
+        let why = self.degenerate?;
+        degenerate::ALL.into_iter().find(|d| *d as u32 == why)
+    }
+
+    /// Whether every number in it is finite.
+    pub fn is_finite(&self) -> bool {
+        self.m
+            .iter()
+            .chain(self.r.as_flattened())
+            .chain(self.p.as_flattened())
+            .all(|x| x.is_finite())
+    }
+}
 
 /// One sample: the IC at a point of the figure and its orbit, summarised (gui_state_contract §2).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -17,6 +78,9 @@ pub struct Sample {
     /// Its IC, `z(s, t)` (chart_decoder_contract Part 3).
     #[serde(with = "crate::wasm::wide")]
     pub ic: Latent,
+    /// The state its orbit starts from. Don't march `ic` for this orbit: `ic` is this state's encode under the default
+    /// links, which clamps what they don't reach, and a decode under other links or a hold is another state.
+    pub start: Start,
     /// Its fate once decided at the playhead, a terminal `state` or `bounded` at the horizon (payload §2): the display
     /// name of its `state` and `detail`, 1-based ("escape body 1", "collision 1–2", "bounded"), from the one conversion
     /// function ([`crate::contract::display::name`]; R-449). `None` while it is still interacting.

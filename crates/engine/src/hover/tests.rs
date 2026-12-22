@@ -37,6 +37,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use kernel::chart::Latent;
+use kernel::encode::project::project;
 use kernel::generated::links::Defaults;
 use validation::negative_control;
 
@@ -78,6 +79,7 @@ fn key(sim: &SimConfig, n: usize, texel: [usize; 2], budget: Option<u32>) -> Hov
         budget,
         gap: GAP,
         view: [-0.5, -0.5, 1.5, 1.5],
+        start: None,
     }
 }
 
@@ -380,6 +382,7 @@ fn stub(key: &HoverKey) -> Trace {
             r: [[0.0; 2]; 3],
             p: [[0.0; 2]; 3],
         }),
+        degenerate: None,
         times: vec![0.0],
         states: Vec::new(),
         points: vec![None],
@@ -392,6 +395,7 @@ fn stub(key: &HoverKey) -> Trace {
         steps: 0,
         closest: f64::INFINITY,
         word: None,
+        vertices: Vec::new(),
     }
 }
 
@@ -1071,7 +1075,7 @@ fn check_near_collision(cap: usize) {
             state: state(1e-6),
         },
     ];
-    let out = line(&held, &vertices, 0.05, [-1.5, -1.5, 1.5, 1.5]);
+    let out = line(&held, &vertices, None, 0.05, [-1.5, -1.5, 1.5, 1.5]);
     assert!(out.depth <= MAX_DEPTH, "depth {} past the limit", out.depth);
     assert!(
         out.points.len() <= cap.min(MAX_POINTS + 1 + vertices.len()),

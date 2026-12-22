@@ -2,8 +2,8 @@
 //! the engine's log, so the entries of those reads must still reach the console.
 //!
 //! Pass criteria, written before the runs (the mock engine):
-//! - `load_logs_its_set_fields`: loading a link adds exactly 16 `SetField` lines to the console, one for each field of
-//!   the load's entry (15) and the hover's "(no history)" line. Control: the entries held by the depth reads dropped.
+//! - `load_logs_its_set_fields`: loading a link adds exactly 17 `SetField` lines to the console, one for each field of
+//!   the load's entry (16) and the hover's "(no history)" line. Control: the entries held by the depth reads dropped.
 //! - `undo_logs_an_open_drag_once`: an Undo while a drag's entry is open logs the drag's one line exactly once.
 //!   Control: the same with the held entries dropped.
 
@@ -48,11 +48,11 @@ fn load_lines(drop: bool) -> usize {
 
 #[test]
 fn load_logs_its_set_fields() {
-    assert_eq!(load_lines(false), 16, "the load's lines in the console");
+    assert_eq!(load_lines(false), 17, "the load's lines in the console");
     rejects_with(
         "the depth read's entries dropped",
         "the load's lines in the console",
-        || assert_eq!(load_lines(true), 16, "the load's lines in the console"),
+        || assert_eq!(load_lines(true), 17, "the load's lines in the console"),
     );
 }
 
