@@ -298,6 +298,8 @@ pub mod real {
         if let Some(t) = horizon {
             sim.horizon.t = t.parse().map_err(|_| format!("capture: --horizon `{t}`"))?;
         }
+        // The picture at its own horizon, whatever set it: the capture view's time may lie past or short of it.
+        render.playhead.t = sim.horizon.t;
         for (name, value) in set {
             let g = &mut render.stain_graph;
             let ids: Vec<_> = g
