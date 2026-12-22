@@ -96,8 +96,9 @@ parent merged for no gain remembers its structured weight, and the quad lines' r
 and labels a leaf a merge re-formed. The planner's queue is the persistent frontier
 (`engine::quadtree::frontier`): held across frames, bucketed by `P_complexity`, the camera's terms derived at query time,
 updated only when the tree is decided again and checked against the planner's from-scratch rank after every update; the
-quad lines read its size, its margin and the check. Not built: the stain-graph quad lines on the overlay pass; time continuing from cached
-landings, so each resident quad is marched again from `t = 0` at a new landing. Next slice step: the stain
+quad lines read its size, its margin and the check. In play each quad copy of the live tree goes on from the landing before (`engine::quadtree::keep`), its march kept
+within a byte budget (`KEPT_MARCH_BYTES`, 640 MiB): past it the quads least useful to the view march from `t = 0` again.
+Not built: the stain-graph quad lines on the overlay pass. Next slice step: the stain
 graph colouring the real quads (their records, not the outcome palette alone).
 
 ## C2 — The chart system

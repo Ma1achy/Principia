@@ -19,7 +19,8 @@
 //! **A march goes on from the last landing.** A [`Threaded`] source keeps each quad copy's march between its jobs
 //! ([`crate::field::Kept`], where its backend keeps one): a job at a later landing goes on from where the last stopped,
 //! one at an earlier landing marches afresh from 0, and [`QuadSource::keep`] drops the marches of quads no longer
-//! wanted. Each kept march has its own lock, so jobs of other quads march beside it while two jobs of one quad take
+//! wanted and, past the source's byte budget ([`KEPT_MARCH_BYTES`](ledger::constants::KEPT_MARCH_BYTES)), the least
+//! useful of the rest. Each kept march has its own lock, so jobs of other quads march beside it while two jobs of one quad take
 //! their turns.
 //!
 //! **A quad outside the chart's domain never reaches the backend**: a [`Threaded`] worker labels it itself
@@ -56,8 +57,10 @@ pub enum Fault {
     NoKeep,
     /// A backend's panic in the kept march unwinds out of the worker.
     Unguarded,
-    /// A keep drops no kept march.
+    /// A keep drops no kept march it does not name.
     IgnoreKeep,
+    /// The kept marches have no budget.
+    NoKeptBudget,
     /// A checkered job marched from 0 delivers the landing's whole body: its off phase a landing ahead of its bundle's.
     WholeFallback,
     /// A checkered job goes on with a kept march whose texels stand past their landings.
@@ -105,6 +108,13 @@ impl Faults {
     fn ignore_keep(self) -> bool {
         #[cfg(feature = "controls")]
         return self.fault == Some(Fault::IgnoreKeep);
+        #[cfg(not(feature = "controls"))]
+        false
+    }
+
+    fn no_kept_budget(self) -> bool {
+        #[cfg(feature = "controls")]
+        return self.fault == Some(Fault::NoKeptBudget);
         #[cfg(not(feature = "controls"))]
         false
     }
@@ -198,7 +208,7 @@ mod threaded {
     use std::collections::{HashMap, VecDeque};
     use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 
-    use ledger::constants::MARCH_WORKERS;
+    use ledger::constants::{KEPT_MARCH_BYTES, MARCH_WORKERS};
 
     use super::super::cache::QuadKey;
     use super::super::device::Device;
@@ -246,6 +256,10 @@ mod threaded {
         shutdown: bool,
         /// The kept marches, one a quad copy.
         held: Vec<Held>,
+        /// The quad copies last named by [`QuadSource::keep`], most useful first.
+        order: Vec<QuadKey>,
+        /// The bytes the kept marches may hold.
+        budget: usize,
         /// What the jobs marched since it was last taken.
         count: MarchCount,
     }
@@ -257,6 +271,32 @@ mod threaded {
                 .iter()
                 .find(|h| same_march(&h.march, march))
                 .map(|h| Arc::clone(&h.kept))
+        }
+
+        /// Drops the least useful marches until the rest hold at most the budget: the keep's order, then the ones it does
+        /// not name, oldest first. The bytes are those each held after its last job, so this runs where they are
+        /// recorded as well as at a keep; past the budget are only marches a worker has in hand. Don't keep a smaller
+        /// march behind one that did not fit: the order would no longer say which quads restart.
+        fn trim(&mut self) {
+            if self.held.iter().map(|h| h.bytes).sum::<usize>() <= self.budget {
+                return;
+            }
+            let rank = |h: &Held| self.order.iter().position(|w| same_march(&h.march, w));
+            let mut ranked: Vec<(usize, Held)> = std::mem::take(&mut self.held)
+                .into_iter()
+                .map(|h| (rank(&h).unwrap_or(usize::MAX), h))
+                .collect();
+            ranked.sort_by_key(|(at, _)| *at);
+            let mut bytes = 0;
+            let fits = ranked
+                .iter()
+                .take_while(|(_, h)| {
+                    bytes += h.bytes;
+                    bytes <= self.budget
+                })
+                .count();
+            self.count.over_budget += (ranked.len() - fits) as u64;
+            self.held = ranked.into_iter().take(fits).map(|(_, h)| h).collect();
         }
     }
 
@@ -313,14 +353,30 @@ mod threaded {
             Self::start(backend, workers, Faults { fault: Some(fault) }, Device::Cpu)
         }
 
+        /// This source with `bytes` for its kept marches in place of the register's.
+        pub fn with_kept_budget(self, bytes: usize) -> Self {
+            if !self.faults.no_kept_budget() {
+                self.shared.lock().budget = bytes;
+            }
+            self
+        }
+
         fn start(
             backend: Arc<dyn FieldBackend>,
             workers: usize,
             faults: Faults,
             device: Device,
         ) -> Self {
+            let budget = if faults.no_kept_budget() {
+                usize::MAX
+            } else {
+                KEPT_MARCH_BYTES.number() as usize
+            };
             let shared = Arc::new(Shared {
-                state: Mutex::default(),
+                state: Mutex::new(State {
+                    budget,
+                    ..State::default()
+                }),
                 wake: Condvar::new(),
             });
             let workers = (0..workers.max(1))
@@ -411,16 +467,18 @@ mod threaded {
             self.device.clone()
         }
 
-        /// Drops every kept march whose quad copy no key of `wanted` names (their landings are not read). A march a
-        /// worker holds is dropped when its job ends.
+        /// Drops every kept march whose quad copy no key of `wanted` names (their landings are not read), then the last of
+        /// `wanted` past the budget. A march a worker holds is dropped when its job ends.
         fn keep(&mut self, wanted: &[QuadKey]) {
-            if self.faults.ignore_keep() {
-                return;
+            let mut st = self.shared.lock();
+            if !self.faults.ignore_keep() {
+                st.held
+                    .retain(|h| wanted.iter().any(|w| same_march(&h.march, w)));
             }
-            self.shared
-                .lock()
-                .held
-                .retain(|h| wanted.iter().any(|w| same_march(&h.march, w)));
+            if st.order != wanted {
+                st.order = wanted.to_vec();
+            }
+            st.trim();
         }
 
         fn marched(&mut self) -> MarchCount {
@@ -531,6 +589,7 @@ mod threaded {
             Ok((Ok(stored), bytes, marched)) => {
                 if let Some(h) = st.held.iter_mut().find(|h| Arc::ptr_eq(&h.kept, &slot)) {
                     h.bytes = bytes;
+                    st.trim();
                 }
                 // Counted only when it lands: a cancelled march reached no landing worth showing.
                 if stored.is_some() {

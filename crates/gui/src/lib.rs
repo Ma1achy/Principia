@@ -162,6 +162,7 @@ mod tests {
     mod real_legend;
     mod real_lock_compass_time;
     mod real_planner;
+    mod real_play;
     mod real_recompute;
     mod real_scrub;
     mod real_stain;
