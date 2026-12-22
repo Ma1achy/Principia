@@ -324,15 +324,16 @@ pub struct HoverPath {
 }
 
 impl HoverPath {
-    /// The path of a run that ended in `ending` (none: cut short) along `line`, placed at `site`, on the plane of `view`.
+    /// The path of a run that ended in `ending` (none: cut short) along `line`, placed at `site`, on the plane of `view`;
+    /// none where the one does not map onto the other.
     pub fn along(
         line: &engine::hover::path::Line,
         site: &crate::real::orbits::Site,
         view: &SimConfig,
         ending: Option<(u32, u32)>,
-    ) -> Self {
-        let map = ViewMap::between(&site.0.plane, &view.plane).unwrap_or(ViewMap::identity());
-        Self {
+    ) -> Option<Self> {
+        let map = ViewMap::between(&site.0.plane, &view.plane)?;
+        Some(Self {
             points: line
                 .points
                 .iter()
@@ -343,7 +344,7 @@ impl HoverPath {
             ink: line.points.iter().map(|p| p.ink).collect(),
             marks: line.marks.clone(),
             ending: ending.map_or(Some(Ending::Incomplete), |e| Ending::of(Some(e))),
-        }
+        })
     }
 
     /// The path of `trace` along the line `(points, ink, marks)` on a plane `map` carries to the figure, unlabelled.

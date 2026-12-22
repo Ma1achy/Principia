@@ -1734,7 +1734,9 @@ impl<S: EngineSide> App<S> {
             site: self.side.trace_site().filter(|_| on),
             head,
             now: ctx.input(|i| i.time),
-            idle: !self.side.computing(),
+            // Quads marched on the CPU, or drawn from the browser's one thread, would wait for the run.
+            idle: !self.side.computing()
+                || (self.side.on_gpu() && cfg!(not(target_arch = "wasm32"))),
         });
         if on {
             // Below the listen row, so the toggle that opened the window stays reachable.
@@ -1765,9 +1767,9 @@ impl<S: EngineSide> App<S> {
         start: &engine::contract::sample::Start,
     ) -> Option<crate::side::HoverPath> {
         let (heard, site, line) = self.listen.line()?;
-        (heard.onward() && heard.key.start == *start).then(|| {
-            crate::side::HoverPath::along(line, site, &self.snapshot.sim, heard.marched.ending)
-        })
+        let shown = heard.onward() && heard.key.start == *start;
+        let (sim, ending) = (&self.snapshot.sim, heard.marched.ending);
+        crate::side::HoverPath::along(line, site, sim, ending).filter(|_| shown)
     }
 
     /// Draws the kept orbits' traces on the figure, the pinned one's over them, and the sweep's.
@@ -1792,7 +1794,9 @@ impl<S: EngineSide> App<S> {
         if let Some((heard, site, line)) = self.listen.line().filter(|_| self.listen.sweeping()) {
             let path =
                 crate::side::HoverPath::along(line, site, &self.snapshot.sim, heard.marched.ending);
-            explore::trace_draw::draw(ctx, (figure, field), &path, style, library, None);
+            if let Some(path) = path {
+                explore::trace_draw::draw(ctx, (figure, field), &path, style, library, None);
+            }
         }
         for (i, path) in paths.iter().enumerate() {
             let Some(path) = path else { continue };

@@ -292,7 +292,7 @@ pub fn window(listen: &mut Listen, ctx: &egui::Context, rect: Rect, head: Option
     let inside = rect.size() - margin.sum() - Vec2::splat(2.0);
     // The two plots share what the panel shows without scrolling.
     let plots = inside.y - ctx.global_style().spacing.item_spacing.y;
-    let half = (plots / 2.0).clamp(100.0, 190.0);
+    let half = (plots / 2.0 - 5.0).clamp(100.0, 190.0);
     egui::Window::new("Listen")
         .id(egui::Id::new(WINDOW_ID))
         .title_bar(false)

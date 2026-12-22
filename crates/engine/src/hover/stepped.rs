@@ -264,6 +264,13 @@ impl SteppedRun {
         u.tick = fine_tick(&u);
         let refused = t0(ic, degenerate, &key.radius).state == STATE_DECODE_FAILED;
         let state = state_of(ic);
+        let mut line = Collect::new(state, None, &|| false);
+        let mut run = Run::of_states(&[0.0], &[state]);
+        if gap > 0.0 {
+            // Grown as it goes, a long run is copied whole inside one short call.
+            line.vertices.reserve(u.landings as usize * 64);
+            run.reserve((horizon / gap) as usize + 2);
+        }
         Self {
             advance,
             end: budget.map_or(u.landings, |b| b.min(u.landings)),
@@ -278,11 +285,11 @@ impl SteppedRun {
                 at: None,
             },
             record: Record64 {
-                line: Collect::new(state, None, &|| false),
+                line,
                 samples: Samples {
                     gap,
                     tick: u.tick,
-                    run: Run::of_states(&[0.0], &[state]),
+                    run,
                     stepped: None,
                     newest: None,
                 },

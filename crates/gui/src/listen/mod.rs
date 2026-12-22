@@ -55,7 +55,7 @@ pub struct Frame<'a> {
     pub head: Option<f64>,
     /// The frame's time, in seconds.
     pub now: f64,
-    /// Whether the map has nothing to compute.
+    /// Whether the map has nothing to compute that a run going on would delay.
     pub idle: bool,
 }
 
@@ -169,11 +169,11 @@ impl Listen {
         self.pending
     }
 
-    /// Whether a longer run is shown or in the making.
+    /// Whether a longer run is shown or in the making, the map's horizon `map`.
     #[cfg(test)]
-    pub fn going_on(&self) -> bool {
+    pub fn going_on(&self, map: f64) -> bool {
         let asked = self.asked.as_ref();
-        self.pending && asked.is_some_and(|a| a.key.horizon == self.horizon)
+        self.pending && asked.is_some_and(|a| a.key.horizon > map)
             || self.heard.as_ref().is_some_and(Heard::onward)
     }
 
@@ -219,7 +219,7 @@ impl Listen {
         } else {
             synth::SETTING
         };
-        if let Some(taken) = self.take(frame.idle) {
+        if let Some(taken) = self.take() {
             fade = taken;
         }
         if turned_on {
@@ -277,8 +277,13 @@ impl Listen {
                 // The plan is unclear on a run kept from a cursor that left; it follows a change of the horizon, because
                 // it is the run shown, but goes on no further by itself.
                 let held = source.held || frame.now - since >= DWELL;
-                if heard.onward() || (present && !sweeping && held) {
+                let goes = heard.onward() || (present && !sweeping && held);
+                if goes && (frame.idle || heard.key == onward) {
                     want = onward;
+                } else if goes {
+                    // It waits for the map, as far as it has gone.
+                    want = heard.key.clone();
+                    self.ripening = true;
                 } else {
                     self.ripening = present && !sweeping;
                 }
@@ -292,7 +297,10 @@ impl Listen {
         let goes_on = want.budget.is_none() && want != near;
         let asked = Asked {
             // Only a line the figure has no other trace for is placed: a longer run's and the sweep's.
-            site: frame.site.clone().filter(|_| goes_on || sweeping),
+            site: match current.filter(|_| goes_on && !frame.idle) {
+                Some(heard) => heard.placed.as_ref().map(|p| p.0.clone()),
+                None => frame.site.clone().filter(|_| goes_on || sweeping),
+            },
             key: want,
             settings: self.settings,
         };
@@ -328,8 +336,8 @@ impl Listen {
     }
 
     /// Takes in what was made; the fade to it.
-    fn take(&mut self, idle: bool) -> Option<f32> {
-        let (key, made) = self.worker.poll(idle)?;
+    fn take(&mut self) -> Option<f32> {
+        let (key, made) = self.worker.poll()?;
         let asked = self.asked.as_ref()?;
         let wanted = asked.key == key;
         match made {

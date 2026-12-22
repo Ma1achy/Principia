@@ -12,6 +12,10 @@
 //! - **Past the map's horizon** (`stepped_run_past_the_map`): the march of a key with the horizon 20 sent to 60 is the
 //!   march of the key with the horizon 60, bit for bit, its ending included; and it goes to 400, past what a map may.
 //!   Control: sent a landing short.
+//! - **Its line is thinned to what shows** (`stepped_run_thinned_line`): of a run's line to t = 60, every point in the view
+//!   is within `gap / 4` of a kept piece, no kept piece crosses the view more than that from the whole line, each
+//!   boundary's mark is on the same point as before, and fewer than half the points are left. Control: thinned at eight
+//!   times the gap.
 //! - **It ends as the Inspector's does** (`stepped_run_ending`): the ending is the Inspector's march's `state` and
 //!   `detail`, Burrau's a collision; a budget-cut march has none. Control: Burrau under a horizon short of the collision.
 //! - **Its times are the steps' own** (`stepped_run_times`): with every step sampled, each sample's state is on the
@@ -290,4 +294,80 @@ negative_control!(
     "sent a landing short",
     expected = "not the march to its own horizon",
     check_past(60.0 - 0.125)
+);
+
+/// How far `p` is from the piece `a`–`b`.
+fn off(p: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
+    let d = [b[0] - a[0], b[1] - a[1]];
+    let long = d[0] * d[0] + d[1] * d[1];
+    let along = ((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]) / long.max(f64::MIN_POSITIVE);
+    let u = along.clamp(0.0, 1.0);
+    f64::hypot(a[0] + u * d[0] - p[0], a[1] + u * d[1] - p[1])
+}
+
+fn check_thinned(by: f64) {
+    use engine::hover::path::Drawing;
+    let (gap, view) = (1.0 / 256.0, [-1.5, -1.5, 1.5, 1.5]);
+    let mut sim = sim(20.0, Regularisation::Heggie);
+    sim.plane.q1[0] = 1.0;
+    sim.plane.q2[1] = 1.0;
+    let start = Start::new(&eight(), None);
+    let mut run = SteppedRun::to(&start, &sim, 60.0, None, 0.01).expect("a run");
+    while !run.advance(u32::MAX) {}
+    let vertices = run.finish().vertices;
+    let chart = engine::hover::placer(&sim).expect("a chart");
+    let mut drawing = Drawing::new(&chart, &vertices, None);
+    while drawing.piece(&chart, &vertices, gap, view) {}
+    let whole = drawing.out;
+    let thin = whole.thinned(by * gap, view);
+    let inside = |p: [f64; 2]| (0..2).all(|k| view[k] <= p[k] && p[k] <= view[k + 2]);
+    let mut seen = 0;
+    // Between two boundaries the kept points are a run of the whole line's.
+    assert_eq!(whole.marks.len(), thin.marks.len());
+    for (w, t) in whole.marks.windows(2).zip(thin.marks.windows(2)) {
+        assert!(w[0].0 == t[0].0 && whole.points[w[0].1] == thin.points[t[0].1]);
+        let all = &whole.points[w[0].1..=w[1].1];
+        let kept: Vec<[f64; 2]> = thin.points[t[0].1..=t[1].1]
+            .iter()
+            .filter_map(|p| p.at)
+            .collect();
+        for p in all.iter().filter_map(|p| p.at).filter(|p| inside(*p)) {
+            let far = kept
+                .windows(2)
+                .map(|k| off(p, k[0], k[1]))
+                .fold(f64::INFINITY, f64::min);
+            assert!(far <= gap / 4.0, "a point {far} off the thinned line");
+            seen += 1;
+        }
+        let all: Vec<[f64; 2]> = all.iter().filter_map(|p| p.at).collect();
+        for k in kept.windows(2) {
+            let mid = [(k[0][0] + k[1][0]) / 2.0, (k[0][1] + k[1][1]) / 2.0];
+            if inside(mid) {
+                let far = all
+                    .windows(2)
+                    .map(|k| off(mid, k[0], k[1]))
+                    .fold(f64::INFINITY, f64::min);
+                assert!(far <= gap / 4.0, "a kept piece {far} off the whole line");
+            }
+        }
+    }
+    println!(
+        "{} of {} points, {seen} in view",
+        thin.points.len(),
+        whole.points.len()
+    );
+    assert!(seen > 1000, "only {seen} points in view");
+    assert!(2 * thin.points.len() < whole.points.len());
+}
+
+#[test]
+fn stepped_run_thinned_line() {
+    check_thinned(1.0);
+}
+
+negative_control!(
+    stepped_run_thinned_line,
+    "thinned at eight times the gap",
+    expected = "off the thinned line",
+    check_thinned(8.0)
 );

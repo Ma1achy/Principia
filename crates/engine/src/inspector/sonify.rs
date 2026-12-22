@@ -57,6 +57,13 @@ impl Run {
         }
     }
 
+    /// Makes room for `samples` more.
+    pub(crate) fn reserve(&mut self, samples: usize) {
+        self.t.reserve(samples);
+        self.r.reserve(samples);
+        self.v.reserve(samples);
+    }
+
     /// Adds the state at `t`, after every sample there is.
     pub fn push(&mut self, t: f64, state: &kernel::occupant::State<f64>) {
         self.t.push(t);

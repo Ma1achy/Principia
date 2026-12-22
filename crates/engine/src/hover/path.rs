@@ -430,6 +430,121 @@ pub fn line(
     drawing.out
 }
 
+impl Line {
+    /// The line without the points no eye would miss, a long march's steps being far finer than its curve needs: every
+    /// point dropped is within `gap / 4` of the chord that stands for it (the bow [`refine`] leaves), or, where the
+    /// pieces beside it are clear of the `view`, within half its own distance from it. The boundaries' points, the
+    /// breaks and the ink's changes stay.
+    pub fn thinned(&self, gap: f64, view: [f64; 4]) -> Self {
+        let at = |i: usize| self.points.get(i).and_then(|p| p.at);
+        let reach = |i: usize, p: [f64; 2]| {
+            let beside = [at(i.wrapping_sub(1)), at(i + 1)];
+            if beside.into_iter().flatten().any(|q| near(view, p, q)) {
+                return gap / 4.0;
+            }
+            let clear = f64::max(
+                f64::max(view[0] - p[0], p[0] - view[2]),
+                f64::max(view[1] - p[1], p[1] - view[3]),
+            );
+            f64::max(gap / 4.0, clear / 2.0)
+        };
+        let mut points: Vec<Point> = Vec::new();
+        let mut marks = Vec::with_capacity(self.marks.len());
+        let mut next = self.marks.iter().peekable();
+        let mut cone = Cone::OPEN;
+        for (i, p) in self.points.iter().enumerate() {
+            // Whether the chord from the last kept point can run to this one past those between.
+            let stands = |points: &[Point], cone: &Cone| match (points.last(), p.at) {
+                (
+                    Some(Point {
+                        at: Some(from),
+                        ink,
+                    }),
+                    Some(to),
+                ) => (ink - p.ink).abs() <= 0.02 && cone.holds(*from, to),
+                _ => false,
+            };
+            if i > 0 && !stands(&points, &cone) {
+                // The point before ends the chord, unless it is the one kept last.
+                if cone.past {
+                    points.push(self.points[i - 1]);
+                }
+                cone = Cone::OPEN;
+            }
+            let marked = next.peek().is_some_and(|m| m.1 == i);
+            let from = points.last().and_then(|p| p.at);
+            match (from, p.at) {
+                (Some(from), Some(to)) if !marked && i + 1 < self.points.len() => {
+                    cone.narrow(from, to, reach(i, to));
+                }
+                _ => {
+                    points.push(*p);
+                    cone = Cone::OPEN;
+                }
+            }
+            while next.peek().is_some_and(|m| m.1 == i) {
+                marks.extend(next.next().map(|m| (m.0, points.len() - 1)));
+            }
+        }
+        Self {
+            points,
+            marks,
+            ..*self
+        }
+    }
+}
+
+/// The directions a chord may leave a point in and pass every point since within its reach.
+struct Cone {
+    /// Where the directions are measured from, once a point is out of reach.
+    zero: Option<f64>,
+    low: f64,
+    high: f64,
+    /// The farthest point's distance: a chord to a nearer one would stop short of it.
+    far: f64,
+    /// Whether any point is past.
+    past: bool,
+}
+
+impl Cone {
+    const OPEN: Self = Self {
+        zero: None,
+        low: f64::NEG_INFINITY,
+        high: f64::INFINITY,
+        far: 0.0,
+        past: false,
+    };
+
+    fn turn(&self, from: [f64; 2], to: [f64; 2]) -> f64 {
+        let angle = libm::atan2(to[1] - from[1], to[0] - from[0]);
+        let two_pi = 2.0 * core::f64::consts::PI;
+        let turn = angle - self.zero.unwrap_or(angle);
+        turn - two_pi * libm::round(turn / two_pi)
+    }
+
+    fn holds(&self, from: [f64; 2], to: [f64; 2]) -> bool {
+        let turn = self.turn(from, to);
+        distance(from, to) >= self.far && self.low <= turn && turn <= self.high
+    }
+
+    fn narrow(&mut self, from: [f64; 2], to: [f64; 2], reach: f64) {
+        self.past = true;
+        let d = distance(from, to);
+        // A point within reach of the chord's start is near it whatever way the chord goes.
+        if d <= reach {
+            return;
+        }
+        let turn = self.turn(from, to);
+        if self.zero.is_none() {
+            self.zero = Some(libm::atan2(to[1] - from[1], to[0] - from[0]));
+        }
+        let half = libm::asin(reach / d);
+        self.low = self.low.max(turn - half);
+        self.high = self.high.min(turn + half);
+        self.far = self.far.max(d);
+    }
+}
+
 /// [`line`] a piece at a time, for a caller that has only part of a frame to give it.
 pub struct Drawing {
     /// The line so far.

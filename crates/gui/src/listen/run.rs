@@ -249,7 +249,8 @@ impl Work {
             }
             Stage::Place(place) => {
                 let site = self.job.site.clone().expect("a site to place at");
-                self.placed = Some(Arc::new((site, Some(place.1.out))));
+                let line = place.1.out.thinned(site.1, site.2);
+                self.placed = Some(Arc::new((site, Some(line))));
             }
             Stage::Events(found, _) => self.events = Some(Arc::new(found)),
             Stage::Done => {}
@@ -396,8 +397,8 @@ impl Worker {
         }
     }
 
-    /// What was made since the last frame. `idle`: the map has nothing to compute, so a run may go on in this frame.
-    pub fn poll(&mut self, idle: bool) -> Option<Made> {
+    /// What was made since the last frame.
+    pub fn poll(&mut self) -> Option<Made> {
         match self {
             #[cfg(not(target_arch = "wasm32"))]
             Self::Thread { made, .. } => made.try_iter().last(),
@@ -418,9 +419,6 @@ impl Worker {
                     return Some(made);
                 }
                 let onward = work.as_ref()?.job.onward();
-                if onward && !idle {
-                    return None;
-                }
                 let slice = if onward { ONWARD_SLICE } else { SLICE };
                 let begun = Instant::now();
                 loop {
