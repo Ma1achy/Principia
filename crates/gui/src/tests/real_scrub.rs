@@ -896,6 +896,8 @@ struct Play {
     in_play: Vec<u8>,
     /// The same picture presented again with no colour kept, every texel behind shaded from its record.
     in_play_reshaded: Vec<u8>,
+    /// The texels the side classed kept over the play.
+    kept: u64,
     pixels: Vec<u8>,
 }
 
@@ -1002,7 +1004,7 @@ fn play(setting: Checkerboard, controls: CheckerControls, pan: bool) -> Play {
     let play_end = Instant::now() + Duration::from_secs(300);
     let mut span = [0.0, 0.0, 1.0, 1.0];
     let flavours_before = side.asked_flavours.len();
-    let mut from_zero_first = None;
+    let mut from_zero_after_first = 0;
     for k in landing(2) + 1..=landing(3) {
         let mut t = f64::from(k) / 8.0;
         // In a pan the view's own quads wait for the camera to stop: the landing is given a few frames instead.
@@ -1035,6 +1037,10 @@ fn play(setting: Checkerboard, controls: CheckerControls, pan: bool) -> Play {
             }
             moving.extend(side.lag());
             max_step = max_step.max(side.marched().map_or(0, |m| m.max_step));
+            // `marched` is the last frame's: summed over the landings after the first.
+            if k > landing(2) + 1 {
+                from_zero_after_first += side.marched().map_or(0, |m| m.from_zero);
+            }
             // In a pan, six frames at least and the landing drawn: a cover quad is checkered only where its landing
             // before is held, so a playhead that outruns a slow machine's march would never checker one.
             let drawn = side.drawn_landing() == Some(Some(k));
@@ -1044,11 +1050,8 @@ fn play(setting: Checkerboard, controls: CheckerControls, pan: bool) -> Play {
             t += 1e-9;
             std::thread::sleep(Duration::from_millis(2));
         }
-        from_zero_first.get_or_insert(side.marched().map_or(0, |m| m.from_zero));
     }
     let flavours = side.asked_flavours[flavours_before..].to_vec();
-    let from_zero_after_first =
-        side.marched().map_or(0, |m| m.from_zero) - from_zero_first.unwrap_or(0);
     // At rest, the camera's clock running on: a pan ends once it has stood still a while.
     let rest_end = Instant::now() + Duration::from_secs(300);
     let mut rested = 0;
@@ -1076,6 +1079,7 @@ fn play(setting: Checkerboard, controls: CheckerControls, pan: bool) -> Play {
         drawn: side.drawn_bodies(),
         in_play,
         in_play_reshaded,
+        kept: side.kept_texels,
         pixels,
     }
 }
@@ -1551,11 +1555,255 @@ fn checkerboard_in_a_pan_motion_only_checkers() {
     );
 }
 
+/// A source that refuses copy 1's whole job at the first landing it was asked checkered at: a copy refused in the
+/// fill-in.
+struct RefusingFill {
+    inner: Threaded,
+    checkered_at: std::collections::HashSet<Option<u32>>,
+    refuse: Option<engine::quadtree::planner::JobId>,
+    refused: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl engine::quadtree::planner::QuadSource for RefusingFill {
+    fn submit(
+        &mut self,
+        request: &engine::quadtree::planner::Request,
+    ) -> engine::quadtree::planner::JobId {
+        let key = &request.key;
+        let job = self.inner.submit(request);
+        if key.copy == 1 {
+            if key.checkered {
+                self.checkered_at.insert(key.landing);
+            } else if self.refuse.is_none() && self.checkered_at.contains(&key.landing) {
+                self.refuse = Some(job);
+            }
+        }
+        job
+    }
+
+    fn poll(&mut self, budget: usize) -> Vec<engine::quadtree::planner::Delivery> {
+        let mut out = self.inner.poll(budget);
+        for d in &mut out {
+            if Some(d.job) == self.refuse {
+                d.result = Err("copy 1 refused".to_owned());
+                self.refused.store(true, Ordering::SeqCst);
+            }
+        }
+        out
+    }
+
+    fn cancel(&mut self, job: engine::quadtree::planner::JobId) {
+        self.inner.cancel(job)
+    }
+
+    fn busy(&self) -> bool {
+        self.inner.busy()
+    }
+
+    fn device(&self) -> engine::quadtree::device::Device {
+        self.inner.device()
+    }
+
+    fn set_frame_budget(&mut self, budget: Option<Duration>) {
+        self.inner.set_frame_budget(budget)
+    }
+
+    fn progress(&self) -> Option<(u64, u64)> {
+        self.inner.progress()
+    }
+
+    fn keep(&mut self, wanted: &[engine::quadtree::cache::QuadKey]) {
+        self.inner.keep(wanted)
+    }
+
+    fn marched(&mut self) -> engine::quadtree::planner::MarchCount {
+        self.inner.marched()
+    }
+
+    fn checkers(&self) -> bool {
+        self.inner.checkers()
+    }
+}
+
+/// How a play is stopped in [`stopped_in_play`].
+#[derive(Clone, Copy)]
+enum Stop {
+    /// Cancel pressed on a picture a landing behind.
+    Cancel,
+    /// The playhead stopped once copy 1's fill-in was refused, `E = 3`.
+    Refused,
+    /// `E = 3`: on a picture a landing behind, an export asked for and the view zoomed in a hair a frame for 200
+    /// frames, revealing no new quad.
+    Zoom,
+}
+
+/// The view settled at 2 under Permanent, played a landing at a time until `stop`, the playhead then left where it is
+/// and an export asked for; the presented picture's lag once the side has nothing more to do, and whether the side
+/// then calls the figure whole.
+fn stopped_in_play(stop: Stop, controls: CheckerControls) -> (Option<u32>, bool) {
+    let (sim, render) = start();
+    let canvas = Arc::new(
+        RealCanvas::open(&Field {
+            size: [2, 2],
+            outcomes: vec![Default::default(); 4],
+        })
+        .expect("a GPU adapter for the real canvas"),
+    );
+    let refused = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let source = RefusingFill {
+        inner: Threaded::with_workers(Arc::new(Cpu), 1),
+        checkered_at: Default::default(),
+        refuse: None,
+        refused: refused.clone(),
+    };
+    let mut side = RealSide::with_canvas(sim, render, canvas).following(source);
+    side.checker_controls = controls;
+    side.set_quad_resolution(N);
+    side.set_planner(planner_at(0.0, false));
+    if matches!(stop, Stop::Refused | Stop::Zoom) {
+        side.set_copies(3);
+    }
+    side.engine().set_field(SetField {
+        edit: Edit::Sim(SimField::Horizon(Horizon::at(8.0))),
+        no_history: false,
+    });
+    let quality = side.engine().snapshot().sim.quality.clone();
+    side.engine().set_field(SetField {
+        edit: Edit::Sim(SimField::Quality(Quality {
+            checkerboard: Checkerboard::Permanent,
+            ..quality
+        })),
+        no_history: false,
+    });
+    side.engine().set_field(playhead_edit(2.0));
+    let settled = |s: &RealSide| !s.computing() && s.at_playhead();
+    frames_until(&mut side, settled);
+    let end = Instant::now() + Duration::from_secs(300);
+    'play: for k in landing(2) + 1..=landing(6) {
+        let mut t = f64::from(k) / 8.0;
+        loop {
+            assert!(Instant::now() < end, "the play never stopped");
+            side.engine().set_field(playhead_edit(t));
+            frame(&mut side);
+            match stop {
+                Stop::Cancel if side.lag() == Some(1) => {
+                    side.cancel_compute();
+                    break 'play;
+                }
+                Stop::Refused if refused.load(Ordering::SeqCst) => break 'play,
+                Stop::Zoom if side.lag() == Some(1) => break 'play,
+                _ => {}
+            }
+            if settled(&side) {
+                break;
+            }
+            t += 1e-9;
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+    side.exporting(true);
+    // The zoom: in a gesture no copy past 0 is asked. The side must not read the source idle (an export's release)
+    // while a copy of the view's quads is not held whole: the lag reads copy 0 alone.
+    let mut idle_behind = 0;
+    if matches!(stop, Stop::Zoom) {
+        for f in 1..=200u32 {
+            side.set_planner(planner_at(f64::from(f) / 60.0, true));
+            let z = f64::from(f) * 1e-4;
+            side.show_span([z, z, 1.0 - z, 1.0 - z]);
+            if !side.computing() && side.copies_not_whole > 0 {
+                idle_behind += 1;
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        for f in 201..=300u32 {
+            side.set_planner(planner_at(f64::from(f) / 60.0, true));
+            side.show_span([0.02, 0.02, 0.98, 0.98]);
+            std::thread::sleep(Duration::from_millis(15));
+        }
+    }
+    assert_eq!(
+        idle_behind, 0,
+        "the side read idle on {idle_behind} frames of the zoom with a copy not held whole"
+    );
+    let rest = Instant::now() + Duration::from_secs(300);
+    let mut idle = 0;
+    while idle < 50 {
+        assert!(Instant::now() < rest, "the side never came to rest");
+        frame(&mut side);
+        idle = if side.computing() { 0 } else { idle + 1 };
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    (side.lag(), side.whole())
+}
+
+fn check_stopped_whole((lag, whole): (Option<u32>, bool)) {
+    assert_eq!(
+        lag,
+        Some(0),
+        "the picture at rest has a texel a landing behind"
+    );
+    assert!(whole, "the side never calls the whole picture whole");
+}
+
+/// With `E = 3`, an export asked for on a picture a landing behind and the view zoomed in a hair: the side never reads
+/// idle while a copy of the view's quads is not held whole, and at rest the picture is whole. Control: the count of quads still to do reading
+/// copy 0 alone.
+#[test]
+fn checkerboard_an_export_in_a_zoom_waits_for_every_copy() {
+    check_stopped_whole(stopped_in_play(Stop::Zoom, CheckerControls::default()));
+    rejects_with("copy 0 counted alone", "read idle on", || {
+        check_stopped_whole(stopped_in_play(
+            Stop::Zoom,
+            CheckerControls {
+                counts_copy_zero_only: true,
+                ..Default::default()
+            },
+        ))
+    });
+}
+
+/// Cancel pressed on a picture a landing behind half its texels: the fill-in is finished, and the picture at rest, the
+/// one an export takes, is whole. Control: the side that halts at once, the checkered picture standing.
+#[test]
+fn checkerboard_a_cancel_in_play_rests_whole() {
+    check_stopped_whole(stopped_in_play(Stop::Cancel, CheckerControls::default()));
+    rejects_with("Cancel halting at once", "a texel a landing behind", || {
+        check_stopped_whole(stopped_in_play(
+            Stop::Cancel,
+            CheckerControls {
+                halts_checkered: true,
+                ..Default::default()
+            },
+        ))
+    });
+}
+
+/// With `E = 3`, copy 1's fill-in refused: the refused copy is drawn as copy 0 and the picture at rest is whole.
+/// Control: the refused copy's checkered body still counted among the bundle's flavours.
+#[test]
+fn checkerboard_a_copy_refused_in_the_fill_in_rests_whole() {
+    check_stopped_whole(stopped_in_play(Stop::Refused, CheckerControls::default()));
+    rejects_with(
+        "the refused copy counted",
+        "a texel a landing behind",
+        || {
+            check_stopped_whole(stopped_in_play(
+                Stop::Refused,
+                CheckerControls {
+                    counts_refused_copies: true,
+                    ..Default::default()
+                },
+            ))
+        },
+    );
+}
+
 fn check_kept(run: &Play) {
     assert!(
         run.moving.contains(&1),
         "the play presented no picture a landing behind"
     );
+    assert!(run.kept > 0, "no texel's colour was kept in play");
     assert!(
         !run.in_play.is_empty() && run.in_play.len() == run.in_play_reshaded.len(),
         "the play never presented its last landing checkered"

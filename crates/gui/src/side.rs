@@ -888,6 +888,10 @@ pub(crate) struct CheckerControls {
     pub cover_any_flavour: bool,
     /// In a gesture a cover quad's march is dropped once it is held.
     pub drops_cover_marches: bool,
+    /// A copy the source refused still counts in a bundle's flavours.
+    pub counts_refused_copies: bool,
+    /// A Cancel halts at once, a checkered picture standing.
+    pub halts_checkered: bool,
 }
 
 /// Why a side has no GPU source: it was opened without one.
@@ -953,6 +957,13 @@ pub struct RealSide {
     pub(crate) checker_controls: CheckerControls,
     #[cfg(test)]
     pub(crate) checkered_asks: u64,
+    /// The texels classed kept, over every picture presented.
+    #[cfg(test)]
+    pub(crate) kept_texels: u64,
+    /// The view's quad copies, every copy the picture resolves, not held whole at the last schedule: checkered or not
+    /// held, a refused one aside.
+    #[cfg(test)]
+    pub(crate) copies_not_whole: usize,
     /// The landing and flavour of the jobs asked, in order, a run of one once: `true` checkered.
     #[cfg(test)]
     pub(crate) asked_flavours: Vec<(Option<u32>, bool)>,
@@ -1007,6 +1018,8 @@ pub struct RealSide {
     queued: usize,
     /// Cancel was pressed: nothing is asked for until the grid moves or Recompute.
     halted: bool,
+    /// Cancel was pressed on a picture a landing behind: its fill-in is asked, and the side halts once it is whole.
+    finishing: bool,
     /// Recompute was pressed: the next request restarts the job for a key the same as the last's.
     restart: bool,
     /// The device prompt is up: no job starts or steps ([`EngineSide::hold_compute`]).
@@ -1118,6 +1131,10 @@ impl RealSide {
             #[cfg(test)]
             checkered_asks: 0,
             #[cfg(test)]
+            kept_texels: 0,
+            #[cfg(test)]
+            copies_not_whole: 0,
+            #[cfg(test)]
             asked_flavours: Vec::new(),
             cancelled: Vec::new(),
             quad_n: crate::real::QUAD_N,
@@ -1147,6 +1164,7 @@ impl RealSide {
             dirty: false,
             queued: 0,
             halted: false,
+            finishing: false,
             restart: false,
             held: false,
             clock: WallClock::running(),
@@ -1239,6 +1257,10 @@ impl RealSide {
             #[cfg(test)]
             checkered_asks: 0,
             #[cfg(test)]
+            kept_texels: 0,
+            #[cfg(test)]
+            copies_not_whole: 0,
+            #[cfg(test)]
             asked_flavours: Vec::new(),
             cancelled: Vec::new(),
             quad_n: crate::real::QUAD_N,
@@ -1268,6 +1290,7 @@ impl RealSide {
             dirty: false,
             queued: 0,
             halted: false,
+            finishing: false,
             restart: false,
             held: false,
             clock: WallClock::running(),
@@ -1360,6 +1383,7 @@ impl RealSide {
         if !self.use_stand_in {
             self.settings.source = self.real_source();
             self.halted = false;
+            self.finishing = false;
             self.dirty = true;
         }
     }
@@ -1446,6 +1470,7 @@ impl RealSide {
             self.real_source()
         };
         self.halted = false;
+        self.finishing = false;
         self.dirty = true;
     }
 
@@ -1627,6 +1652,7 @@ impl RealSide {
         }
         self.schedule(&anchor, rect, pointer);
         self.show_quads(&anchor);
+        self.finish_halt();
         let share = self.landed_share(&anchor, landing);
         self.scrub.frame(self.anchors, landing, share);
         if self.halted || self.held {
@@ -2017,6 +2043,7 @@ impl RealSide {
         self.computed.retain(|a| keys.contains_key(a));
         if moved {
             self.halted = false;
+            self.finishing = false;
         }
         self.dirty = true;
         let order = centre_first(keys.keys().copied().collect(), centre);
@@ -2074,6 +2101,7 @@ impl RealSide {
         self.refused_copies.clear();
         self.cancel_flight();
         self.halted = false;
+        self.finishing = false;
         self.dirty = true;
     }
 
@@ -2156,6 +2184,20 @@ impl RealSide {
                 !held
             })
             .count();
+        #[cfg(test)]
+        {
+            let copies = self.asked_copies(&w.grid, n);
+            self.copies_not_whole = w
+                .order
+                .iter()
+                .filter(|a| !self.failed.contains(a))
+                .flat_map(|a| (0..=copies).map(move |copy| (*a, copy)))
+                .filter(|&(a, copy)| {
+                    !self.refused_copies.contains(&(w.keys[&a].address, copy))
+                        && !self.cache.holds(&w.key_at(anchor, a, copy, w.landing))
+                })
+                .count();
+        }
         self.queued = if self.halted { 0 } else { todo };
         if self.halted {
             return;
@@ -2490,6 +2532,15 @@ impl RealSide {
     /// the step (a scrub back) or more than a landing ahead of it, the playhead's landing is asked whole: the fill-in
     /// or a catch-up. In a gesture a half asks the cover and the view's quads in flight.
     fn step_to(&mut self, playhead: Option<u32>) -> Option<u32> {
+        // Cancelled on a picture a landing behind: its own landing is asked whole, wherever the playhead went.
+        if self.finishing {
+            if let Some(k) = self.presented.as_ref().and_then(|p| p.landing) {
+                self.step = self.step.map(|_| (k, false));
+                self.step_short = false;
+                self.checkering = false;
+                return Some(k);
+            }
+        }
         let Some(p) = playhead.filter(|_| self.stepping) else {
             self.step = None;
             self.step_short = false;
@@ -2537,6 +2588,16 @@ impl RealSide {
         self.step_short = (first && !skip_second) || k < p;
         self.checkering = first;
         Some(k)
+    }
+
+    /// Halts a Cancel deferred for a fill-in once the picture is whole.
+    fn finish_halt(&mut self) {
+        if self.finishing && self.lag().is_none_or(|l| l == 0) {
+            self.finishing = false;
+            self.halted = true;
+            self.queued = 0;
+            self.cancel_flight();
+        }
     }
 
     /// The playhead's landing on `anchor`'s grid: the landing the figure follows.
@@ -2605,9 +2666,26 @@ impl RealSide {
         }
         // A bundle part checkered and part whole is a fill-in under way: the picture shown stays until every copy is
         // whole. Don't draw it with copy 0 standing in for the others: its anti-aliasing would drop at every pause.
-        let mixed = draws
-            .iter()
-            .any(|d| !draw::one_flavour(&self.cache, &|k| copy_key(d.from, k), copies));
+        // A copy the source refused is left out: its body held from before would pin the picture checkered, and it is
+        // drawn as copy 0 ([`draw::copy_body`]).
+        #[cfg(test)]
+        let counts_refused = self.checker_controls.counts_refused_copies;
+        #[cfg(not(test))]
+        let counts_refused = false;
+        let mixed = draws.iter().any(|d| {
+            let zero = copy_key(d.from, 0);
+            let flavours: Vec<bool> = (0..copies)
+                .filter(|&k| {
+                    k == 0 || counts_refused || !self.refused_copies.contains(&(zero.address, k))
+                })
+                .filter_map(|k| {
+                    self.cache
+                        .held_key(&copy_key(d.from, k))
+                        .map(|h| h.checkered)
+                })
+                .collect();
+            flavours.windows(2).any(|pair| pair[0] != pair[1])
+        });
         if mixed && self.drawn.is_some() {
             self.dirty = true;
             return;
@@ -2672,6 +2750,11 @@ impl RealSide {
             for c in classes.iter_mut() {
                 *c = (*c).max(engine::render::pipeline_cache::HOLD_KEPT as u8);
             }
+        }
+        #[cfg(test)]
+        {
+            let kept = engine::render::pipeline_cache::HOLD_KEPT as u8;
+            self.kept_texels += classes.iter().filter(|&&c| c == kept).count() as u64;
         }
         presented.shown = shown;
         match crate::real::Payload::of_bodies(bodies) {
@@ -2756,7 +2839,6 @@ impl RealSide {
     }
 
     /// How many landings the presented picture's stalest texel stands behind its landing; `None` before one is.
-    #[cfg(test)]
     pub(crate) fn lag(&self) -> Option<u32> {
         self.presented
             .as_ref()
@@ -3292,6 +3374,16 @@ impl EngineSide for RealSide {
     }
 
     fn cancel_compute(&mut self) {
+        // A picture a landing behind half its texels is not one to stop at: its fill-in, one landing, is finished first
+        // and the side halts then ([`RealSide::finish_halt`]).
+        #[cfg(test)]
+        let finish = !self.checker_controls.halts_checkered;
+        #[cfg(not(test))]
+        let finish = true;
+        if finish && self.lag().is_some_and(|l| l > 0) {
+            self.finishing = true;
+            return;
+        }
         self.halted = true;
         self.queued = 0;
         self.cancel_flight();
@@ -3319,7 +3411,7 @@ impl EngineSide for RealSide {
         // Don't release on `computing` alone before that frame: a checkered picture in play has nothing in flight.
         // In a gesture the view's own quads are not asked, but `queued` still counts them, so the source never idles
         // on the cover with a texel behind.
-        self.export_followed && !self.computing()
+        self.export_followed && !self.computing() && self.lag().is_none_or(|l| l == 0)
     }
 
     /// Whether the source has jobs still to come, so the app draws on until they are in.
@@ -3339,6 +3431,7 @@ impl EngineSide for RealSide {
             || (self.queued > 0 && !self.halted && !self.held)
             // A step short of the playhead, or at its first half, has halves to come.
             || (self.step_short && !self.halted && !self.held)
+            || self.finishing
     }
 
     fn progress(&self) -> Option<(u64, u64)> {

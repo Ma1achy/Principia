@@ -60,7 +60,7 @@ impl Presented {
             && self.grid == other.grid
             && self.n == other.n
             && self.planes == other.planes
-            && self.shown.len() == other.shown.len()
+            && self.cells.len() == other.cells.len()
     }
 }
 
@@ -75,7 +75,8 @@ pub fn classes(
 ) -> (Vec<u8>, Vec<Option<u32>>) {
     let n = now.n;
     let width = now.grid.across[0] as usize * n;
-    let same = before.filter(|b| b.same_layer(now) && keep);
+    // `now.shown` is filled from this: compare `before`'s against the texels classed, not against `now`'s.
+    let same = before.filter(|b| b.same_layer(now) && b.shown.len() == behind.len() && keep);
     let mut classes = vec![HOLD_FRESH as u8; behind.len()];
     let mut shown = vec![None; behind.len()];
     for (t, &late) in behind.iter().enumerate() {

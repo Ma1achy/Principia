@@ -1,7 +1,7 @@
 //! The checkerboard march: while the playhead plays forward a landing at a time, a quad whose march goes on from the
-//! last landing marches half its texels to the new landing and holds the other half one landing behind; the next
-//! landing the halves swap. Each texel's march state stays resident while it is held, and when its phase comes round
-//! it marches the two landings to the current one.
+//! last landing marches half its texels to the new landing and holds the other half one landing behind; a second job
+//! then marches that other half the one landing, so the landing is whole before the next begins ("Two frames a
+//! landing" below). Each texel's march state stays resident while it is held.
 //!
 //! **The phase is a texel's, never a copy's.** Texel `(x, y)` of the quad at `address` marches at landing `k` where
 //! `address`'s parity + `x + y + k` is even ([`Checker::marches`]), from the address and the texel alone. Every copy of a
