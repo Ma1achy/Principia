@@ -22,7 +22,7 @@
 //! whose true colour changes over the landing; the state map's own errors as an extra arm. Criterion, written before
 //! the run: mean ≤ 2 levels.
 //!
-//! `cargo run --release -p gui --example checker_measure -- frames [--px P] [--frames F] [--workers W] [--refine]`
+//! `cargo run --release -p gui --example checker_measure -- frames [--px P] [--frames F] [--workers W] [--refine] [--pan]`
 //! `cargo run --release -p gui --example checker_measure -- stale [--px P] [--workers W]`
 
 use std::sync::Arc;
@@ -66,6 +66,10 @@ struct Rig {
     side: RealSide,
     figure: Arc<dyn Canvas>,
     px: u32,
+    planner: PlannerControls,
+    /// Where `--pan`, the frames the camera has panned: the view sways a few hundredths of the plane, the side's motion
+    /// on, so every frame of the play is in a gesture.
+    pan: Option<u32>,
 }
 
 impl Rig {
@@ -82,7 +86,7 @@ impl Rig {
             .following(Threaded::with_workers(Arc::new(Cpu), workers));
         side.set_quad_resolution(N);
         side.set_copies(e);
-        side.set_planner(PlannerControls {
+        let planner = PlannerControls {
             foveation: false,
             focus_weight: 1.0,
             stand_in: false,
@@ -93,7 +97,8 @@ impl Rig {
             max_rel_depth: gui::windows::quality::tier_settings(gui::windows::quality::AUTO_TIER)
                 .max_rel_depth,
             frame_budget_ms: None,
-        });
+        };
+        side.set_planner(planner);
         let view = FigureView {
             size: [px, px],
             placement: Placement {
@@ -124,7 +129,13 @@ impl Rig {
             no_history: false,
         });
         let figure = side.figure(view.placement).expect("the figure");
-        Self { side, figure, px }
+        Self {
+            side,
+            figure,
+            px,
+            planner,
+            pan: None,
+        }
     }
 
     fn settled(&self) -> bool {
@@ -134,8 +145,21 @@ impl Rig {
     /// One frame at `t`.
     fn frame(&mut self, t: f64) -> Duration {
         self.side.engine().set_field(playhead_edit(t));
+        let span = match &mut self.pan {
+            None => [0.0, 0.0, 1.0, 1.0],
+            Some(f) => {
+                *f += 1;
+                self.side.set_planner(PlannerControls {
+                    time: f64::from(*f) / 60.0,
+                    motion: true,
+                    ..self.planner
+                });
+                let shift = 0.02 * (f64::from(*f) / 50.0).sin();
+                [shift, 0.0, 1.0 + shift, 1.0]
+            }
+        };
         let before = Instant::now();
-        self.side.show_span([0.0, 0.0, 1.0, 1.0]);
+        self.side.show_span(span);
         before.elapsed()
     }
 
@@ -184,10 +208,19 @@ struct Landing {
     draw: f64,
 }
 
-fn play(setting: Checkerboard, px: u32, frames: u32, workers: usize) -> Vec<Landing> {
+fn play(setting: Checkerboard, px: u32, frames: u32, workers: usize, pan: bool) -> Vec<Landing> {
     let mut rig = Rig::new(setting, 3, px, workers, None);
     rig.rest(0.0);
     rig.draw();
+    // In a pan the view's own quads wait for the camera to stop, so the side never settles: a landing is done once its
+    // picture is drawn whole.
+    if pan {
+        rig.pan = Some(0);
+    }
+    let done = |rig: &Rig, k: u32| match pan {
+        false => rig.settled(),
+        true => rig.side.drawn_landing() == Some(Some(k)) && rig.side.lag() == Some(0),
+    };
     if let Some(r) = rig.side.refinement() {
         println!("{}: the view's quads {} a plane", setting.label(), r.quads);
     }
@@ -211,7 +244,7 @@ fn play(setting: Checkerboard, px: u32, frames: u32, workers: usize) -> Vec<Land
                 landings += m.landings;
                 texels += m.texels_marched;
             }
-            if rig.settled() {
+            if done(&rig, k) {
                 let integration = arrived.elapsed() - calls - call;
                 let drawn = Instant::now();
                 rig.draw();
@@ -266,12 +299,22 @@ fn frames() {
     let px = arg("--px", 256);
     let frames = arg("--frames", 300);
     let workers = arg("--workers", 4) as usize;
-    println!("frames: figure {px}² px · N {N} · E 3 · {frames} landings · {workers} workers");
+    let pan = std::env::args().any(|a| a == "--pan");
+    // In a pan the on arm is Motion only: a gesture is when it acts.
+    let on_setting = if pan {
+        Checkerboard::MotionOnly
+    } else {
+        Checkerboard::Permanent
+    };
+    println!(
+        "frames: figure {px}² px · N {N} · E 3 · {frames} landings · {workers} workers{}",
+        if pan { " · panning" } else { "" }
+    );
     // The arms interleaved, so a drift in the machine's load falls on both.
     for run in 1..=arg("--runs", 3) {
         println!("run {run}");
-        let off = play(Checkerboard::Off, px, frames, workers);
-        let on = play(Checkerboard::Permanent, px, frames, workers);
+        let off = play(Checkerboard::Off, px, frames, workers, pan);
+        let on = play(on_setting, px, frames, workers, pan);
         let (i0, p0, f0) = report("off", &off);
         let (i1, p1, f1) = report("on", &on);
         println!(

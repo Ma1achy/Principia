@@ -3043,7 +3043,7 @@ impl RealSide {
     }
 
     /// How many landings the presented picture's stalest texel stands behind its landing; `None` before one is.
-    pub(crate) fn lag(&self) -> Option<u32> {
+    pub fn lag(&self) -> Option<u32> {
         self.presented
             .as_ref()
             .map(crate::real::held::Presented::lag)
