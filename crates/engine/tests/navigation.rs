@@ -9,7 +9,7 @@
 //!   compile.
 //! - `pan_tilt_away_and_back`: a pan and a zoom, and back, march nothing; a slice, a tilt or a horizon from a panned view
 //!   marches its own quad, and back marches nothing and shows the first records; the first quad is held throughout and no
-//!   gesture's blast radius is `Invalidated`.
+//!   gesture's blast radius is `Invalidated`; the horizon's is, and its quads are found again all the same.
 //! - `anchor_is_the_last_frame_of_the_plane`: the frame followed is kept where the view is on its plane, before any
 //!   held; else the last held frame of the view's plane; and a chart of another kind opens on its own frame.
 //! - `tilt_new_identities`: a tilt, a rotation and a slice are each held beside the first plane's quad under its own key,
@@ -256,10 +256,12 @@ fn check_away_and_back(rig: &mut Rig, name: &str, away: &SimConfig, in_its_plane
     let submits = |f: &crate::keys::Frame| f.resolved.dispatch.submit.len();
     assert_eq!(submits(&rig.frame(&panned, &look(), 8)), 0, "a pan marches");
     let there = rig.frame(away, &look(), 8);
-    assert_ne!(
-        blast(&panned, away),
-        Quads::Invalidated,
-        "{name}: a gesture invalidates"
+    // The horizon is on the signature: its quads are computed another way, and the held ones wait for it to come back.
+    let invalidates = panned.horizon != away.horizon;
+    assert_eq!(
+        blast(&panned, away) == Quads::Invalidated,
+        invalidates,
+        "{name}: what it does to the quads held"
     );
     assert_eq!(
         submits(&there),

@@ -450,7 +450,8 @@ table.
 - Navigation as chart-uniform edits: in-plane re-addressing and new identities (TASK-M5-13). Built
   (`engine::contract::keys::anchor`: one rule for the frame quads are addressed on). On a curved chart the window's pan and
   zoom still move the latent plane, which the chart does not read, and not `chart.window`: the axis labels, landmarks and
-  symmetry overlay read the window and do not follow
+  symmetry overlay read the window and do not follow. A slice below the f64 rounding of a panned centre (5% of the view at
+  2⁴⁰ zoom) passes for a pan
 - The quad source seam: submit, poll and cancel by job; a source never blocks, the browser's read is `Poll::Pending`,
   and the planner holds the in-flight limit (TASK-M5-14). The seam, the real march on worker threads and on the calling thread (several jobs in flight, each cancelled by
   its own id, `engine::quadtree::march`), and the stand-in source are built; the GPU backend's positional readback and the measurement path are not
