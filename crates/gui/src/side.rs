@@ -2638,6 +2638,11 @@ impl RealSide {
             .collect()
     }
 
+    /// How many pictures have been presented: one a frame that changed what the figure shows.
+    pub fn presentations(&self) -> u64 {
+        self.serials
+    }
+
     /// The landing the picture drawn stands at, `None` the horizon's; none where no quad is drawn.
     pub fn drawn_landing(&self) -> Option<Option<u32>> {
         self.drawn

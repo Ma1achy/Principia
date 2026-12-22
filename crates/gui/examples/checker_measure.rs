@@ -194,9 +194,14 @@ fn play(setting: Checkerboard, px: u32, frames: u32, workers: usize) -> Vec<Land
     let mut out = Vec::new();
     // What the source marched over the run: a kept march that begins again from 0 shows here, not in the times.
     let (mut from_zero, mut continued, mut landings, mut texels) = (0, 0, 0, 0);
+    // The playhead goes on a landing once the side has presented the last whole: the pace of a source that bounds
+    // the play. A frame is one picture presented: a half of a landing while checkering, a whole landing off.
+    let started = Instant::now();
+    let mut pictures = 0;
     for k in 1..=frames {
         let mut t = f64::from(k) / 8.0;
         let arrived = Instant::now();
+        let first = rig.side.presentations();
         let mut calls = Duration::ZERO;
         loop {
             let call = rig.frame(t);
@@ -210,15 +215,17 @@ fn play(setting: Checkerboard, px: u32, frames: u32, workers: usize) -> Vec<Land
                 let integration = arrived.elapsed() - calls - call;
                 let drawn = Instant::now();
                 rig.draw();
+                let halves = (rig.side.presentations() - first).max(1) as f64;
+                pictures += halves as u64;
                 out.push(Landing {
-                    integration: ms(integration),
-                    call: ms(call),
+                    integration: ms(integration) / halves,
+                    call: ms(calls + call) / halves,
                     draw: ms(drawn.elapsed()),
                 });
                 if k % 5 == 0 {
                     let l = out.last().expect("a landing");
                     eprintln!(
-                        "{}: landing {k}: integration {:.1} ms, side call {:.1} ms, draw {:.1} ms",
+                        "{}: landing {k}: {halves} pictures; a picture's integration {:.1} ms, side calls {:.1} ms, draw {:.1} ms",
                         setting.label(),
                         l.integration,
                         l.call,
@@ -232,9 +239,13 @@ fn play(setting: Checkerboard, px: u32, frames: u32, workers: usize) -> Vec<Land
             std::thread::sleep(Duration::from_micros(200));
         }
     }
+    let seconds = started.elapsed().as_secs_f64();
     println!(
-        "{}: jobs from 0 {from_zero}, continued {continued}; landings marched {landings}; texels marched {texels}",
-        setting.label()
+        "{}: jobs from 0 {from_zero}, continued {continued}; landings marched {landings}; texels marched {texels}; \
+         pictures {pictures}; texels marched a picture {:.0}; landings a second {:.2}",
+        setting.label(),
+        texels as f64 / pictures.max(1) as f64,
+        f64::from(frames) / seconds
     );
     out
 }
@@ -276,9 +287,10 @@ fn step(rig: &mut Rig, k: u32) -> (Vec<u8>, Vec<u8>, Vec<u8>) {
     let then = rig.draw();
     let mut t = f64::from(k) / 8.0;
     let end = Instant::now() + Duration::from_secs(3600);
+    // The first picture presented at `k`: while checkering, its first half, the other a landing behind.
     loop {
         rig.frame(t);
-        if rig.settled() {
+        if rig.side.drawn_landing() == Some(Some(k)) {
             break;
         }
         assert!(Instant::now() < end, "the step to {k} never presented");
