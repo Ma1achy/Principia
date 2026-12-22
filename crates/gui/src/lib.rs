@@ -168,6 +168,7 @@ mod tests {
     mod real_stain;
     mod real_stain_drawn;
     mod real_stepped;
+    mod real_transport;
     mod real_without_mock;
     mod run_fields;
     mod save_view_as_chart;

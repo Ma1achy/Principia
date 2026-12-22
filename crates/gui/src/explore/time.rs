@@ -1,16 +1,15 @@
-//! Time (render_gui_spec §G2, §G3; GUI_DESIGN_NOTES § "01 Explore"; 01_main.png): bottom centre, play, step, a
-//! scrubber and speed. Transport, play / pause and speed, is `ViewUI`'s: not undoable, never read by the engine. The
-//! GUI's clock advances the playhead through `SetField`s marked "no history" while playing (`crate::clock`); a step is
-//! one `SetField`, and a scrub is live, the playhead edit sent every frame the dragged time changes, so the display time
-//! follows the drag, and the whole drag is one coalesced entry, the app sending each frame's edit under the pointer's
-//! hold's key. While a scrub re-integrates, its progress, the engine side's
-//! ([`crate::side::EngineSide::refining`]), reads "refining · N%" under the scrubber.
+//! Time (render_gui_spec §G2, §G3; 01_main.png): bottom centre, restart, step back, play, step, loop, speed and a
+//! scrubber. Transport, play / pause, speed and loop, is `ViewUI`'s: not undoable, never read by the engine. The GUI's
+//! clock advances the playhead by whole landings through `SetField`s marked "no history" while playing
+//! (`crate::clock`); a step or a restart is one `SetField`, and a scrub is live, the playhead edit sent every frame the
+//! dragged time changes, so the display time follows the drag, and the whole drag is one coalesced entry, the app
+//! sending each frame's edit under the pointer's hold's key. While a scrub re-integrates, its progress, the engine
+//! side's ([`crate::side::EngineSide::refining`]), reads "refining · N%" under the scrubber.
 //!
-//! Its keys (§G3, R-409 F1): Time is a scope with children, step back, play, step, speed and the scrubber, in the
-//! order drawn. In navigation mode the arrows move between them and step no time; Enter on a button acts as its click;
-//! Enter on the scrubber or on speed starts interaction mode, in which ← → step the time by `TimeStep`, 1/100 of
-//! `[0, T]`, or the speed by `Bounded`, 1/100 of its range (R-404). Space plays with the focus on Time or any element in
-//! it, in either mode.
+//! Its keys (§G3): Time is a scope with children, in the order drawn. In navigation mode the arrows move between them
+//! and step no time; Enter on a button acts as its click; Enter on the scrubber or on speed starts interaction mode, in
+//! which ← → step the time by `TimeStep`, 1/100 of `[0, T]`, or the speed by `Bounded`, 1/100 of its range. Space plays
+//! with the focus on Time or any element in it, in either mode.
 
 use eframe::egui::{self, Button, Rect, RichText, Slider, Ui, UiBuilder};
 use engine::contract::render_state::Playhead;
@@ -23,12 +22,16 @@ use crate::keyboard::Keyboard;
 
 /// Time's big scope.
 pub const TIME: ScopeId = "time";
+/// Restart: the playhead to 0.
+pub const RESTART: ScopeId = "time_restart";
 /// Step back one `TimeStep`.
 pub const BACK: ScopeId = "time_back";
 /// Play / pause.
 pub const PLAY: ScopeId = "time_play";
 /// Step on one `TimeStep`.
 pub const STEP: ScopeId = "time_step";
+/// Loop, on or off.
+pub const LOOP: ScopeId = "time_loop";
 /// The playback speed.
 pub const SPEED: ScopeId = "time_speed";
 /// The scrubber.
@@ -40,7 +43,11 @@ pub const TITLE: &str = "Time";
 pub const SCRUB_TIP: &str = "Scrubbing back re-integrates";
 /// The scrub's progress, before its percentage.
 pub const REFINING: &str = "refining";
-/// The step-back button's label (a look choice, R-390: 01_main.png's ⏮).
+/// The restart button's label.
+pub const RESTART_LABEL: &str = "⟲";
+/// The loop button's label.
+pub const LOOP_LABEL: &str = "🔁";
+/// The step-back button's label (01_main.png's ⏮).
 pub const BACK_LABEL: &str = "⏮";
 /// The play button's label while paused.
 pub const PLAY_LABEL: &str = "▶";
@@ -49,11 +56,18 @@ pub const PAUSE_LABEL: &str = "⏸";
 /// The step button's label (01_main.png's ⏭).
 pub const STEP_LABEL: &str = "⏭";
 
-/// The playback speed's range, `×` the clock's own rate (a look choice, R-390: 01_main.png shows "× 1"; four times
-/// slower to four times faster). Its keyboard step is R-404's `Bounded`, 1/100 of it.
-pub const SPEED_RANGE: (f64, f64) = (0.25, 4.0);
-/// The speed the transport starts at.
+/// The playback speed's range, in landings per frame. Below 1 the playhead rests on each landing for several frames.
+/// The plan is unclear here; chose an eighth to eight, because at the default grid that is about one unit of `t` a
+/// second up to sixty.
+pub const SPEED_RANGE: (f64, f64) = (0.125, 8.0);
+/// The speed the transport starts at: one landing per frame.
 pub const SPEED_DEFAULT: f64 = 1.0;
+/// The speed's hover tip.
+pub const SPEED_TIP: &str = "Landings per frame";
+
+/// A transport button's least width, in points, and the gap between them.
+const BUTTON_W: f32 = 28.0;
+const BUTTON_GAP: f32 = 4.0;
 
 /// The panel's margin, in points (a look choice, R-390).
 pub const MARGIN: f32 = 12.0;
@@ -61,9 +75,11 @@ pub const MARGIN: f32 = 12.0;
 /// Joins Time's elements to `tree` under its big scope, in the order drawn, with its rows of the `?` overlay.
 pub fn register(tree: &mut ScopeTree) {
     tree.register(None, Scope::group(TIME, TITLE));
+    tree.register(Some(TIME), Scope::control(RESTART, "restart"));
     tree.register(Some(TIME), Scope::control(BACK, "step back"));
     tree.register(Some(TIME), Scope::control(PLAY, "play"));
     tree.register(Some(TIME), Scope::control(STEP, "step"));
+    tree.register(Some(TIME), Scope::control(LOOP, "loop"));
     tree.register(Some(TIME), Scope::value(SPEED, "speed", StepKind::Bounded));
     tree.register(
         Some(TIME),
@@ -115,7 +131,11 @@ pub fn toggle_play(snapshot: &Snapshot, transport: &mut Transport, edits: &mut V
     transport.playing = !transport.playing;
 }
 
-/// Enter on Time's control `id`, as its click: play toggles, the steps step.
+/// Enter on Time's control `id`, as its click: play and loop toggle, the steps step, restart puts the playhead at 0 and
+/// leaves play and pause as they are.
+///
+/// The plan is unclear here; chose to give restart a history entry, as a step or a scrub has, because it is a move the
+/// user made and undo brings the time back. The loop's own return to 0 is the clock's and has none.
 pub fn activate(
     id: &str,
     snapshot: &Snapshot,
@@ -124,6 +144,8 @@ pub fn activate(
 ) {
     let (t, t_max) = (snapshot.render.playhead.t, snapshot.sim.horizon.t);
     match id {
+        RESTART => edits.push(playhead_edit(0.0)),
+        LOOP => transport.looping = !transport.looping,
         PLAY => toggle_play(snapshot, transport, edits),
         BACK => edits.push(playhead_edit(moved(t, -time_step(t_max), t_max))),
         STEP => edits.push(playhead_edit(moved(t, time_step(t_max), t_max))),
@@ -174,9 +196,9 @@ pub fn refining_text(fraction: f64) -> String {
     format!("{REFINING} · {:.0}%", (100.0 * fraction).clamp(0.0, 100.0))
 }
 
-/// The speed readout: "× 1.00".
+/// The speed readout, landings per frame: "1.00 /frame".
 pub fn speed_readout(speed: f64) -> String {
-    format!("× {speed:.2}")
+    format!("{speed:.2} /frame")
 }
 
 /// The scrubber's tick labels: 0 to `t_max` in five equal steps, each as a whole number when it is one.
@@ -231,45 +253,52 @@ pub fn show(ui: &mut Ui, rect: Rect, panel: &mut Panel<'_>) {
     let body = rect.shrink(MARGIN);
     let mut column = ui.new_child(UiBuilder::new().max_rect(body));
     column.spacing_mut().item_spacing.y = 8.0;
-    column.label(RichText::new(TITLE).heading());
     let held = panel.held;
-    column.add_enabled_ui(held.is_none(), |column| {
-        column.horizontal(|row| {
-            let back = row.add(Button::new(BACK_LABEL).min_size(egui::vec2(32.0, 0.0)));
-            panel.keyboard.place_widget(BACK, &back);
-            if back.clicked() {
-                activate(BACK, snapshot, panel.transport, panel.edits);
-            }
-            let label = if panel.transport.playing {
-                PAUSE_LABEL
-            } else {
-                PLAY_LABEL
-            };
-            let play = row.add(
-                Button::selectable(panel.transport.playing, label).min_size(egui::vec2(32.0, 0.0)),
-            );
-            panel.keyboard.place_widget(PLAY, &play);
-            if play.clicked() {
-                activate(PLAY, snapshot, panel.transport, panel.edits);
-            }
-            let step = row.add(Button::new(STEP_LABEL).min_size(egui::vec2(32.0, 0.0)));
-            panel.keyboard.place_widget(STEP, &step);
-            if step.clicked() {
-                activate(STEP, snapshot, panel.transport, panel.edits);
-            }
-            row.add_space(8.0);
+    column.horizontal(|row| {
+        row.label(RichText::new(TITLE).heading());
+        row.add_space(8.0);
+        row.add_enabled_ui(held.is_none(), |row| {
             row.label(RichText::new(readout(t)).monospace());
             row.label(
                 RichText::new(boundary_readout(t, snapshot.sim.horizon.delta_sync)).monospace(),
             );
+        });
+    });
+    column.add_enabled_ui(held.is_none(), |column| {
+        column.horizontal(|row| {
+            row.spacing_mut().item_spacing.x = BUTTON_GAP;
+            let (playing, looping) = (panel.transport.playing, panel.transport.looping);
+            let play = if playing { PAUSE_LABEL } else { PLAY_LABEL };
+            for (id, label, on, tip) in [
+                (RESTART, RESTART_LABEL, false, "Restart"),
+                (BACK, BACK_LABEL, false, "Step back"),
+                (PLAY, play, playing, "Play / pause"),
+                (STEP, STEP_LABEL, false, "Step"),
+                (LOOP, LOOP_LABEL, looping, "Loop"),
+            ] {
+                let button = row
+                    .add(
+                        Button::new(label)
+                            .selected(on)
+                            .min_size(egui::vec2(BUTTON_W, 0.0)),
+                    )
+                    .on_hover_text(tip);
+                panel.keyboard.place_widget(id, &button);
+                if button.clicked() {
+                    activate(id, snapshot, panel.transport, panel.edits);
+                }
+            }
             row.add_space(8.0);
             let mut speed = panel.transport.speed;
-            row.spacing_mut().slider_width = 90.0;
-            let slider = row.add(
-                Slider::new(&mut speed, SPEED_RANGE.0..=SPEED_RANGE.1)
-                    .show_value(false)
-                    .text(RichText::new(speed_readout(panel.transport.speed)).monospace()),
-            );
+            row.spacing_mut().slider_width = 70.0;
+            let slider = row
+                .add(
+                    Slider::new(&mut speed, SPEED_RANGE.0..=SPEED_RANGE.1)
+                        .show_value(false)
+                        .logarithmic(true)
+                        .text(RichText::new(speed_readout(panel.transport.speed)).monospace()),
+                )
+                .on_hover_text(SPEED_TIP);
             panel.keyboard.place_widget(SPEED, &slider);
             if slider.changed() {
                 panel.transport.speed = speed.clamp(SPEED_RANGE.0, SPEED_RANGE.1);

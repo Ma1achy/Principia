@@ -142,10 +142,9 @@ pub const ALLOWED: [Allowed; 13] = [
     },
     Allowed {
         path: "crates/gui/src/side.rs",
-        names: &["new", "compare"],
+        names: &["compare"],
         purpose: Purpose::Snapshot,
-        why: "the real side's comparison service, started on the first request and handed each one; `new` starts \
-              none, but the `#[cfg(test)]` fields in its struct literal make the parser read on into `compare`",
+        why: "the real side's comparison service, started on the first request and handed each one",
     },
     Allowed {
         path: "crates/gui/src/capture.rs",

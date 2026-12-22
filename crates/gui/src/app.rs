@@ -38,7 +38,7 @@ use engine::contract::view_ui::{
     Mode, Selection, Transport, ViewUI, Window, Windows,
 };
 
-use crate::clock::{Clock, Playback};
+use crate::clock::{Clock, Playing};
 use crate::explore;
 use crate::keyboard::scopes::ScopeId;
 use crate::keyboard::Keyboard;
@@ -98,6 +98,7 @@ pub fn initial_view() -> ViewUI {
         transport: Transport {
             playing: false,
             speed: explore::time::SPEED_DEFAULT,
+            looping: false,
         },
         mode: Mode::Explore,
         f3_fill: Default::default(),
@@ -942,11 +943,19 @@ impl<S: EngineSide> App<S> {
         if std::mem::take(&mut self.reread) {
             self.read();
         }
-        let playback = Playback {
-            playing: self.view.transport.playing,
-            speed: self.view.transport.speed,
+        // Play stops at the horizon however it came there: a scrub, or the loop turned off while it stood there. The clock
+        // only holds, so no edit of its tells.
+        if !self.view.transport.looping
+            && self.clock.playhead(self.snapshot.render.playhead.t) >= self.snapshot.sim.horizon.t
+        {
+            self.view.transport.playing = false;
+        }
+        let transport = self.view.transport;
+        let playing = Playing {
+            transport,
             t: self.snapshot.render.playhead.t,
-            t_max: self.snapshot.sim.horizon.t,
+            horizon: self.snapshot.sim.horizon.clone(),
+            figure: self.side.standing(transport),
         };
         let orbit = explore::trajectory::shown(
             self.trajectory.tab,
@@ -961,7 +970,7 @@ impl<S: EngineSide> App<S> {
         let ticked = self.side.time_source().map(|source| {
             (
                 first_pass
-                    .then(|| self.clock.frame(source, playback))
+                    .then(|| self.clock.frame(source, &playing))
                     .flatten(),
                 source.rate_hz(),
                 source.held_seconds(),
@@ -972,13 +981,13 @@ impl<S: EngineSide> App<S> {
         let mut seconds = now;
         if let Some((edit, rate_hz, held)) = ticked {
             seconds = held.unwrap_or(now);
-            if playback.playing || moving {
+            if transport.playing || moving {
                 ctx.request_repaint_after(std::time::Duration::from_secs_f64(1.0 / rate_hz));
             }
             if let Some(edit) = edit {
                 if let Edit::Render(RenderField::Playhead(p)) = &edit.edit {
-                    // At the horizon the clock stops, and so does the transport.
-                    if p.t >= playback.t_max {
+                    // At the horizon the clock stops, and so does the transport, unless it loops.
+                    if p.t >= playing.horizon.t && !transport.looping {
                         self.view.transport.playing = false;
                     }
                 }
@@ -1260,6 +1269,8 @@ impl<S: EngineSide> App<S> {
         }
         if std::mem::take(&mut self.windows.run.cancel) {
             self.side.cancel_compute();
+            // Don't let play go on: the next landing asks for its quads and undoes the cancel.
+            self.view.transport.playing = false;
         }
         // Pane 1's edit, once over: the IC as built integrated through `computeICState`, and the orbit handed back.
         if let Some(ic) = self.windows.inspector.take_request() {
@@ -2849,8 +2860,9 @@ impl<S: EngineSide> App<S> {
                 });
             return;
         }
-        // The job in hand, on the figure it computes: the mark, and the bar where the job knows how far it is.
-        if self.side.computing() || self.side.compiling() {
+        // The job in hand, on the figure it computes: the mark, and the bar where the job knows how far it is. Not while
+        // the transport plays: a job is always in hand then, and the mark would cover the picture play is there to show.
+        if (self.side.computing() && !self.view.transport.playing) || self.side.compiling() {
             let fraction = crate::loading::fraction(self.side.progress());
             let label = if self.side.computing() {
                 "Field"

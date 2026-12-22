@@ -7,8 +7,7 @@ use crate::clock::TimeSource;
 /// How many ticks a second the mock's clock runs at while playing (placeholder content, RQ-246).
 pub const MOCK_TICK_HZ: f64 = 60.0;
 
-/// How far the playhead's `t` moves per tick (placeholder content, RQ-246): one unit of `t` a second at
-/// [`MOCK_TICK_HZ`].
+/// The seconds a tick stands for.
 pub const MOCK_DT: f64 = 1.0 / 60.0;
 
 /// The mock's deterministic tick.
