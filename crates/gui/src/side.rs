@@ -1045,8 +1045,9 @@ pub struct RealSide {
     halted: bool,
     /// Cancel was pressed on a picture a landing behind: its fill-in is asked, and the side halts once it is whole.
     finishing: bool,
-    /// Whether the transport plays, as last told.
+    /// Whether the transport plays, as last told, and whether forward.
     playing: bool,
+    playing_forward: bool,
     /// When the landing wanted was first asked for, and how long play waits for it to refine.
     since: Option<Instant>,
     play_wait: Duration,
@@ -1237,6 +1238,7 @@ impl RealSide {
             halted: false,
             finishing: false,
             playing: false,
+            playing_forward: false,
             since: None,
             play_wait: PLAY_WAIT,
             pictured: None,
@@ -1371,6 +1373,7 @@ impl RealSide {
             halted: false,
             finishing: false,
             playing: false,
+            playing_forward: false,
             since: None,
             play_wait: PLAY_WAIT,
             pictured: None,
@@ -1641,7 +1644,9 @@ impl RealSide {
         let t = self.store.render().playhead.t;
         // The camera's motion is last frame's cover: this frame's is decided after the tree.
         let moment = engine::checkerboard::Moment {
-            advancing: self.last_t.replace(t).is_some_and(|last| t > last),
+            // Playing forward advances on every frame, those the clock holds the playhead on while a landing comes in
+            // too: else only the frame it moves on would checker.
+            advancing: self.last_t.replace(t).is_some_and(|last| t > last) || self.playing_forward,
             camera_moving: self.cover.is_some(),
             exporting: self.exporting,
         };
@@ -3650,6 +3655,7 @@ impl EngineSide for RealSide {
 
     fn standing(&mut self, transport: Transport) -> Figure {
         self.playing = transport.playing;
+        self.playing_forward = transport.playing && transport.speed > 0.0;
         let looping = transport.playing && transport.looping;
         let at_playhead = self.landing_whole();
         let stop = self.store.sim().escape.stop_on_escape;
