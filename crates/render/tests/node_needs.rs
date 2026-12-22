@@ -45,9 +45,19 @@ fn colour(body: &str) -> Needs {
 fn hand_list() -> BTreeMap<&'static str, &'static [&'static str]> {
     let mut m: BTreeMap<&'static str, &'static [&'static str]> = BTreeMap::new();
     for id in [
-        "colour/chart_position_result",
-        "colour/margin",
-        "colour/site_blend",
+        "map/angle_value",
+        "map/two_channels",
+        "map/chart_position_result",
+        "map/class_value",
+        "map/hue_wheel",
+        "map/length_value",
+        "map/lightness_of",
+        "map/lightness_range",
+        "map/margin",
+        "map/palette",
+        "map/plane_blend",
+        "map/site_blend",
+        "map/sphere_pattern",
         // The combiners, constants and maths read only their inputs and uniforms: no sample, no pixel place.
         "combiner/add",
         "combiner/chroma_times_lightness",
@@ -151,14 +161,14 @@ fn hand_list() -> BTreeMap<&'static str, &'static [&'static str]> {
         m.insert(leak(format!("debug/{id}")), &["range", "quad"]);
     }
     m.insert("debug/s_state", &["quad"]);
-    for id in ["fallback_tint", "pending_hatch"] {
-        m.insert(leak(format!("recolour/{id}")), &["quad"]);
-    }
     // A field ramp as the shipped file holds it, on the field it defaults to, the FTLE with its measured range; each
     // field's own ramp needs what that field is.
-    m.insert("colour/field_ramp", &["ftle", "range"]);
-    m.insert("value/value_ramp", &["ftle", "range"]);
-    m.insert("recolour/field_styles", &["ftle"]);
+    m.insert("map/field_ramp", &["ftle", "range"]);
+    m.insert("map/value_ramp", &["ftle", "range"]);
+    m.insert("map/field_styles", &["ftle"]);
+    m.insert("map/value_bands", &["range", "pure"]);
+    m.insert("map/colour_ramp", &["range", "pure"]);
+    m.insert("map/value_curve", &["range", "pure"]);
     m
 }
 
@@ -242,7 +252,7 @@ negative_control!(
     derived_needs_match_the_hand_list,
     "the hand list claims the outcome palette needs the FTLE",
     expected = "derived needs differ from the hand list",
-    check_hand_list(Some(("colour/outcome_state", &["ftle"])))
+    check_hand_list(Some(("map/outcome_state", &["ftle"])))
 );
 
 // ── Fixtures written to be hard ───────────────────────────────────────────────────────────────────────────────────

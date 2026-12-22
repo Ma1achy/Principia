@@ -1030,6 +1030,20 @@ pub fn check_wire(from: PortType, to: Kind, port: PortType) -> Result<(), Assemb
     )))
 }
 
+/// Whether in-port `port` of an occupant with `declaration` is a field input whose `@port` line accepts a value too.
+pub fn takes_value(declaration: &Declaration, shape: Option<Shape>, port: usize) -> bool {
+    let skip = usize::from(shape.is_some_and(Shape::takes_colour));
+    port.checked_sub(skip)
+        .and_then(|k| declaration.inputs.get(k))
+        .is_some_and(|input| {
+            declaration
+                .described
+                .ports
+                .iter()
+                .any(|p| p.input == input.name && p.accepts.contains(&declare::Accepts::Value))
+        })
+}
+
 // ── The graph ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
 /// One node: its kind, its occupant, and the node feeding each in-port, by position, `None` where absent.
@@ -1101,7 +1115,8 @@ impl Stain {
                     )));
                 }
                 let Some(got) = types[j] else { continue };
-                if check_wire(got, n.kind, port).is_err() {
+                let value = got == PortType::F32 && takes_value(&d, shape, k);
+                if !value && check_wire(got, n.kind, port).is_err() {
                     problems.push(Problem {
                         node: i,
                         port: k,
@@ -1989,7 +2004,25 @@ fn shade(
     let tail = stain.nodes[stain.out()].inputs.first().copied().flatten();
     match tail {
         Some(j) => {
-            let _ = writeln!(out, "    let out = {};", colour_of(j));
+            // A value map gives NaN where it has no value, so a ramp after it draws the invalid colour; one that
+            // reaches OUT unmapped must not leave NaN in the picture.
+            let may_be_nan = live.iter().any(|&i| {
+                !gone(i)
+                    && stain.nodes[i].kind == Kind::Map
+                    && stain.shapes[i].is_some_and(|s| s.output() == PortType::F32)
+                    && stain.texts[i]
+                        .as_deref()
+                        .is_some_and(|t| t.contains("canonical_nan()"))
+            });
+            if may_be_nan {
+                let _ = writeln!(
+                    out,
+                    "    let shown = {};\n    let out = select(PRESENT_INVALID, shown, is_finite(shown.x) && is_finite(shown.y) && is_finite(shown.z));",
+                    colour_of(j)
+                );
+            } else {
+                let _ = writeln!(out, "    let out = {};", colour_of(j));
+            }
         }
         None => {
             let _ = writeln!(

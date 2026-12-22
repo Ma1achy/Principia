@@ -5,7 +5,7 @@
 //!   its own node or one upstream of it, which would loop), whatever its type: a wire that does not fit its port is a
 //!   problem of the graph, the port reading as unwired, never a refusal; while it is dragged, the in-ports that take it
 //!   are highlighted and the rest dimmed; released on empty canvas, it opens a menu of only the nodes with an in-port
-//!   of its type, and a pick adds that node there, wired, as one undoable edit.
+//!   of its type, less the map modes that do not take what it carries, and a pick adds that node there, wired, as one undoable edit.
 //! - `stain_remove_undo`: Delete on a map node sets it to None and draws it ghosted where it was; its Restore puts back
 //!   the graph as it was; undo and redo step over both, one `SetField` each; Delete on `OUT` is refused; a second
 //!   Delete removes the ghost.
@@ -24,6 +24,7 @@ use eframe::egui::{self, pos2, vec2, Event, Key, Modifiers, PointerButton, Pos2,
 use engine::contract::render_state::{NodeId, NodeKind, Occupant, PortType, StainGraph};
 use engine::contract::set_field::{Edit, RenderField};
 use engine::contract::stain::edit::{apply, StainEdit};
+use engine::contract::stain::modes;
 use engine::contract::view_ui::Mode;
 use gui::app::App;
 use gui::capture::{FORMAT, PIXELS_PER_POINT, SIZE};
@@ -368,7 +369,22 @@ fn stain_canvas_typed_wiring() {
         .stain_content()
         .expect("the mock serves content");
     let all = palette::entries(&content);
-    let offered = palette::accepting(all.clone(), PortType::Field);
+    let of_type = palette::accepting(all.clone(), PortType::Field);
+    let what = rig.graph().gives(FATE).expect("read");
+    let offered = palette::taking(of_type.clone(), what);
+    // No mode on it would switch as it is wired.
+    let check_modes = |offered: &[(palette::Entry, u32)]| {
+        for (e, _) in offered {
+            if let Occupant::Named(name) = &e.occupant {
+                if modes::mode(name).is_some() {
+                    let what = what.expect("the source states a subtype");
+                    assert!(modes::takes(name, what).expect("read"), "{name} is offered");
+                }
+            }
+        }
+    };
+    check_modes(&offered);
+    rejects("every entry with a field in-port", || check_modes(&of_type));
     let check_menu = |offered: &[(palette::Entry, u32)]| {
         assert!(!offered.is_empty(), "the menu offers something");
         for (e, port) in offered {
@@ -394,7 +410,7 @@ fn stain_canvas_typed_wiring() {
         .filter(|e| e.ins.iter().any(|&t| attaches(PortType::Field, t)))
         .count();
     assert_eq!(
-        offered.len(),
+        of_type.len(),
         expected,
         "the menu is the palette filtered by §6"
     );
@@ -1187,13 +1203,14 @@ fn node_palette_right_click_opens_it_and_a_pick_adds_an_unwired_node() {
     assert_eq!(rig.graph(), before, "one undo removes the node");
 }
 
-/// The first map shader whose controls hold a gradient.
+/// The first map shader whose controls hold a gradient and that is no mode, so it stays as it is whatever is wired in.
 fn gradient_colour(content: &gui::stain::Content) -> Occupant {
     use engine::contract::stain::describe::{describe, Control};
     content
         .choices
         .iter()
         .filter(|c| c.slot == NodeKind::Map)
+        .filter(|c| !matches!(&c.occupant, Occupant::Named(n) if modes::mode(n).is_some()))
         .find(|c| {
             describe(NodeKind::Map, &c.occupant, &Default::default()).is_ok_and(|d| {
                 d.controls

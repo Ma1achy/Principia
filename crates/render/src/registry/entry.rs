@@ -149,7 +149,7 @@ impl Entry {
     }
 
     /// The name a node of its slot calls it by: its id less its slot's directory where it is under one,
-    /// `outcome_state` for `colour/outcome_state`, else its whole id, `debug/generated/state`.
+    /// `outcome_state` for `map/outcome_state`, else its whole id, `debug/generated/state`.
     // The plan is unclear here; chose in-slot names for files under a slot's directory because saved stains and their
     // keys already name the combiners, the outcome palette, margin and the overlays so.
     pub fn name(&self) -> &str {
@@ -157,6 +157,16 @@ impl Entry {
             Category::Slot => self.id.split_once('/').map_or(&self.id, |(_, rest)| rest),
             Category::Debug => &self.id,
         }
+    }
+
+    /// Its place among the map modes, where it is a map that states one (`@mode`).
+    pub fn mode(&self) -> Result<Option<u32>, RegistryError> {
+        if self.slot.kind() != Kind::Map {
+            return Ok(None);
+        }
+        assemble::Declaration::parse(&self.source)
+            .map(|d| d.described.mode)
+            .map_err(|why| RegistryError::Occupant(self.path.clone(), why))
     }
 
     /// The occupant this entry gives a node of `kind`: its WGSL, in its own kind only. Any other kind refuses it,

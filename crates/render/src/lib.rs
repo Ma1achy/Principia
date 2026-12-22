@@ -85,6 +85,7 @@ pub mod pipeline_cache;
 pub mod present;
 pub mod presets;
 pub mod print;
+pub mod quad_marks;
 pub mod raster;
 pub mod registry;
 pub mod resolve;

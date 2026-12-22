@@ -24,6 +24,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::contract::canonical;
+use crate::contract::stain::modes::{self, Mode};
 use crate::contract::stain::ports::{Direction, Port, Ports, Subtype};
 pub use crate::contract::stain::ramp::Ramp;
 pub use crate::contract::stain::saved::Pinned;
@@ -122,6 +123,8 @@ pub struct Node {
     /// A `field` uniform's saved field that no field of this build is, by uniform: the stain opened with the uniform at
     /// its default, and the editor says which field is gone. Saved again as it was.
     pub lost_fields: BTreeMap<String, String>,
+    /// The settings of the modes a map held before the one it holds, the last held last ([`modes`](super::modes)).
+    pub modes: Vec<Mode>,
 }
 
 /// One wire: from a node's out-port into another's in-port, by its position: a u32, as the graph serialises with
@@ -224,6 +227,7 @@ impl StainGraph {
                     params: BTreeMap::new(),
                     ramp: None,
                     lost_fields: BTreeMap::new(),
+                    modes: Vec::new(),
                 },
             )]),
             wires: BTreeMap::new(),
@@ -252,6 +256,11 @@ impl StainGraph {
                 port: u32::try_from(port).expect("an in-port's position fits a u32"),
             })
             .collect()
+    }
+
+    /// The node wired into in-port `port` of `to`.
+    pub fn feeder(&self, to: NodeId, port: usize) -> Option<NodeId> {
+        self.wires.get(&(to, port)).copied()
     }
 
     /// The nodes, in id order.
@@ -291,6 +300,7 @@ impl StainGraph {
                     params: BTreeMap::new(),
                     ramp: None,
                     lost_fields: BTreeMap::new(),
+                    modes: Vec::new(),
                 },
             );
             Ok(())
@@ -368,10 +378,13 @@ impl StainGraph {
     }
 
     /// Sets node `id`'s occupant; the wires into in-ports it no longer has and the params its schema no longer
-    /// declares are dropped.
+    /// declares are dropped, but a map going from one mode to another keeps each mode's own ([`modes`](super::modes)).
     pub fn set_occupant(&mut self, id: NodeId, occupant: Occupant) -> Result<(), GraphError> {
         self.edit(|g| {
             let n = g.nodes.get_mut(&id).ok_or_else(|| no_node(id))?;
+            if modes::change(n, &occupant) {
+                return g.drop_stale_wires(id);
+            }
             n.occupant = occupant;
             let d = assemble::declaration(n.kind.into(), &(&n.occupant).into())?;
             n.params
@@ -479,12 +492,7 @@ impl StainGraph {
             let Some(got) = self.ports_of(to)?.inputs.get(port).and_then(|p| p.subtype) else {
                 continue;
             };
-            let word = match got {
-                Subtype::Scalar => assemble::declare::Accepts::Scalar,
-                Subtype::Vector => assemble::declare::Accepts::Vector,
-                Subtype::Categorical => assemble::declare::Accepts::Categorical,
-                Subtype::Point(_) => assemble::declare::Accepts::Position,
-            };
+            let word = assemble::declare::Accepts::from(got);
             if !line.accepts.is_empty() && !line.accepts.contains(&word) {
                 out.push(WireNote {
                     node: to,
@@ -529,9 +537,8 @@ impl StainGraph {
                 direction: Direction::In,
                 ty,
                 subtype: self
-                    .wires
-                    .get(&(id, k))
-                    .and_then(|f| self.source_subtype(&self.nodes[f])),
+                    .origin(id, k)
+                    .and_then(|f| self.source_subtype(&self.nodes[&f])),
             })
             .collect();
         let shape = assemble::occupant_shape(n.kind.into(), &(&n.occupant).into())?;
@@ -547,9 +554,16 @@ impl StainGraph {
         Ok(Ports { inputs, outputs })
     }
 
-    /// The subtype a source's out-port carries: that of the field its `field` parameter holds (render_gui_spec Part II
-    /// §5); `None` for any other node, and for a source with no such parameter.
+    /// The subtype a source's out-port carries: that of the field it reads; `None` for any other node.
     fn source_subtype(&self, n: &Node) -> Option<Subtype> {
+        assemble::field_subtype(&self.source_field(n)?)
+            .ok()
+            .map(Into::into)
+    }
+
+    /// The field source `n` reads, the one its `field` parameter holds; `None` for any other node, and for a source
+    /// with no such parameter.
+    pub fn source_field(&self, n: &Node) -> Option<String> {
         if n.kind != NodeKind::Source {
             return None;
         }
@@ -559,11 +573,10 @@ impl StainGraph {
             .iter()
             .find(|u| u.ty == assemble::UniformType::Field)?;
         let at = n.params.get(&u.name).and_then(|v| v.first()).copied();
-        let name = assemble::source_fields()
+        assemble::source_fields()
             .ok()?
             .into_iter()
-            .nth(at.unwrap_or(u.default[0]) as usize)?;
-        assemble::field_subtype(&name).ok().map(Into::into)
+            .nth(at.unwrap_or(u.default[0]) as usize)
     }
 
     /// Applies `f` to a copy and keeps it only if it passes [`StainGraph::check`].

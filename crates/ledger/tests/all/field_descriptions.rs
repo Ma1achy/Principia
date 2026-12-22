@@ -366,3 +366,39 @@ negative_control!(
         .to_lowercase()
         .contains(&s.to_lowercase()))
 );
+
+/// Checks that each of `absent` is described by no readable field, is in a group, and points at a readable field.
+fn check_absent(absent: &[fields::Absent]) {
+    for a in absent {
+        assert!(
+            DESCRIPTIONS.iter().all(|d| d.label != a.label),
+            "`{}` is a field the payload has",
+            a.label
+        );
+        assert!(GROUPS.contains(&a.group), "`{}`'s group", a.label);
+        assert!(
+            fields::field(a.instead).is_some(),
+            "`{}` points at `{}`, no field",
+            a.label,
+            a.instead
+        );
+        assert_eq!(label_problems(a.label, false), Vec::<String>::new());
+        assert!(fields::absent(&a.label.to_uppercase()).any(|b| b == a));
+    }
+}
+
+#[test]
+fn absent_fields_are_absent() {
+    assert_eq!(fields::ABSENT.len(), 4);
+    check_absent(&fields::ABSENT);
+}
+
+negative_control!(
+    absent_fields_are_absent,
+    "a readable field listed as absent",
+    expected = "is a field the payload has",
+    check_absent(&[fields::Absent {
+        label: DESCRIPTIONS[0].label,
+        ..fields::ABSENT[0]
+    }])
+);

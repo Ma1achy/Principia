@@ -165,35 +165,35 @@ fn check_scan_slots(files: &[(&str, &str)]) {
     assert_eq!(
         got,
         [
-            ("colour/c", Shape::Colour, Category::Slot),
             ("combiner/m", Shape::Combine, Category::Slot),
             ("debug/generated/v", Shape::Colour, Category::Debug),
             ("debug/heat", Shape::Value, Category::Debug),
-            ("recolour/p", Shape::Recolour, Category::Slot),
-            ("value/b", Shape::Value, Category::Slot),
+            ("map/b", Shape::Value, Category::Slot),
+            ("map/c", Shape::Colour, Category::Slot),
+            ("map/p", Shape::Recolour, Category::Slot),
         ],
         "the scanned entries"
     );
-    let colour = &entries[0];
-    assert_eq!(colour.uniform_schema.len(), 1, "colour/c's uniformSchema");
+    let colour = &entries[4];
+    assert_eq!(colour.uniform_schema.len(), 1, "map/c's uniformSchema");
     assert_eq!(colour.uniform_schema[0].name, "gain");
-    assert_eq!(colour.input_domains.len(), 1, "colour/c's inputDomains");
+    assert_eq!(colour.input_domains.len(), 1, "map/c's inputDomains");
     assert_eq!(colour.input_domains[0].domain, Some((0.0, 1.0)));
-    assert_eq!(colour.source, COLOUR, "colour/c's source");
+    assert_eq!(colour.source, COLOUR, "map/c's source");
 }
 
 fn slot_files() -> Vec<(&'static str, &'static str)> {
     vec![
-        ("shaders/wgsl/frag/colour/c.wgsl", COLOUR),
-        ("shaders/wgsl/frag/value/b.wgsl", VALUE),
+        ("shaders/wgsl/frag/map/c.wgsl", COLOUR),
+        ("shaders/wgsl/frag/map/b.wgsl", VALUE),
         ("shaders/wgsl/frag/combiner/m.wgsl", COMBINER),
-        ("shaders/wgsl/frag/recolour/p.wgsl", RECOLOUR),
+        ("shaders/wgsl/frag/map/p.wgsl", RECOLOUR),
         ("shaders/wgsl/frag/debug/heat.wgsl", DEBUG_VALUE),
         (
             "frag/debug/generated/v.wgsl",
             "fn colour(ctx: Ctx) -> vec3<f32> { return vec3<f32>(0.0); }\n",
         ),
-        ("shaders/wgsl/frag/colour/notes.txt", "not a shader"),
+        ("shaders/wgsl/frag/map/notes.txt", "not a shader"),
     ]
 }
 
@@ -210,7 +210,7 @@ negative_control!(
         &slot_files()
             .into_iter()
             .map(|(p, t)| if p.ends_with("heat.wgsl") {
-                ("shaders/wgsl/frag/recolour/heat.wgsl", RECOLOUR)
+                ("shaders/wgsl/frag/map/heat.wgsl", RECOLOUR)
             } else {
                 (p, t)
             })
@@ -239,18 +239,18 @@ const NO_ONE_SLOT: &str = "defines no slot function";
 fn registry_scan_refuses_a_file_without_one_slot_function() {
     // Under no directory at all.
     check_refused(("shaders/wgsl/frag/stray.wgsl", COLOUR), NO_ONE_SLOT);
-    check_refused(("shaders/wgsl/frag/colour.wgsl", COLOUR), NO_ONE_SLOT);
+    check_refused(("shaders/wgsl/frag/map.wgsl", COLOUR), NO_ONE_SLOT);
     // Under a slot directory, with no slot function or with two.
     check_refused(
         (
-            "shaders/wgsl/frag/colour/none.wgsl",
+            "shaders/wgsl/frag/map/none.wgsl",
             "fn helper() -> f32 { return 0.0; }\n",
         ),
         NO_ONE_SLOT,
     );
     check_refused(
         (
-            "shaders/wgsl/frag/colour/two.wgsl",
+            "shaders/wgsl/frag/map/two.wgsl",
             "fn colour(ctx: Ctx) -> vec3<f32> { return vec3<f32>(0.0); }\n\
              fn value(ctx: Ctx) -> f32 { return 0.0; }\n",
         ),
@@ -262,16 +262,16 @@ negative_control!(
     registry_scan_refuses_a_file_without_one_slot_function,
     "a file in a slot directory defining one slot function is scanned",
     expected = "was not refused",
-    check_refused(("shaders/wgsl/frag/colour/s.wgsl", COLOUR), NO_ONE_SLOT)
+    check_refused(("shaders/wgsl/frag/map/s.wgsl", COLOUR), NO_ONE_SLOT)
 );
 
-/// The slot is the function the file defines, whatever its directory is called: `value` in `colour/` is a value.
+/// The slot is the function the file defines, whatever its directory is called: a colour in `field/` is a colour.
 fn check_directory_is_not_the_slot(want: Shape) {
     let root = scratch("directory");
     write(
         &root,
         &[
-            ("shaders/wgsl/frag/colour/v.wgsl", VALUE),
+            ("shaders/wgsl/frag/map/v.wgsl", VALUE),
             ("shaders/wgsl/frag/field/c.wgsl", COLOUR),
         ],
     );
@@ -285,8 +285,8 @@ fn check_directory_is_not_the_slot(want: Shape) {
     assert_eq!(
         slots,
         [
-            ("colour/v".to_owned(), Shape::Value),
-            ("field/c".to_owned(), want)
+            ("field/c".to_owned(), want),
+            ("map/v".to_owned(), Shape::Value)
         ],
         "the slot is the function's, not the directory's"
     );
@@ -328,7 +328,7 @@ negative_control!(
 #[test]
 fn registry_scan_refuses_a_malformed_declaration() {
     check_refused(
-        ("shaders/wgsl/frag/colour/bad.wgsl", "// @unifrom gain: f32 = 1.0\nfn colour(ctx: Ctx) -> vec3<f32> { return vec3<f32>(0.0); }\n"),
+        ("shaders/wgsl/frag/map/bad.wgsl", "// @unifrom gain: f32 = 1.0\nfn colour(ctx: Ctx) -> vec3<f32> { return vec3<f32>(0.0); }\n"),
         "declaration, line 1",
     );
 }
@@ -338,7 +338,7 @@ negative_control!(
     "a well-formed declaration is scanned",
     expected = "was not refused",
     check_refused(
-        ("shaders/wgsl/frag/colour/good.wgsl", COLOUR),
+        ("shaders/wgsl/frag/map/good.wgsl", COLOUR),
         "declaration, line 1"
     )
 );

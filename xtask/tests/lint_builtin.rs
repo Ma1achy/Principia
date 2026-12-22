@@ -35,7 +35,7 @@ fn tree(tag: &str, code: &[(&str, &str)]) -> Scratch {
         fs::create_dir_all(file.parent().expect("a parent")).expect("tree created");
         fs::write(file, source).expect("file written");
     };
-    for shipped in ["combiner/multiply", "colour/outcome_state", "source/field"] {
+    for shipped in ["combiner/multiply", "map/outcome_state", "source/field"] {
         write(
             &format!("crates/render/shaders/wgsl/frag/{shipped}.wgsl"),
             "fn f() {}\n",

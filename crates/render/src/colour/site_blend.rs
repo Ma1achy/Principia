@@ -1,5 +1,5 @@
 //! Family A, site-blend (colour_composition §1.1): a direction `n̂` coloured by the weighted mean of site colours,
-//! `blend(colours, weights(kernel, {n̂·p_i}), space)`. This is the CPU twin of the shipped node `colour/site_blend` and
+//! `blend(colours, weights(kernel, {n̂·p_i}), space)`. This is the CPU twin of the shipped node `map/site_blend` and
 //! the owner of its two files, `shaders/wgsl/site_blend/vmf.blocks` (the kernels) and `blend.blocks` (the blend spaces),
 //! whose sections the node writes into its own code (`uniforms.kernel.weights`, `uniforms.space.mean`).
 //!

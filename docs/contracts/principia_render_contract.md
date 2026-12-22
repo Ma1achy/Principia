@@ -181,8 +181,7 @@ Part 2's validity rules, the shadow rule of `principia_dd_generation_root.md` §
   as unchecked.
 - **The exceptions**, each to the one rule it names, as Part 5, Part 6 or the debug views' exception requires them: the
   field views of `r_sh` and `p_sh` and their direction-cosine reductions read the shadow (Part 6: a view per field,
-  every struct); the structural views `debug/s_*` and the posts `fallback_tint` and `pending_hatch` read the scheduler's
-  quad fields (Part 6: the quad fields and the structural overlays); the FTLE-running and diffusion-slope views read
+  every struct); the structural views `debug/s_*` read the scheduler's quad fields (Part 6: the quad fields); the FTLE-running and diffusion-slope views read
   `ctx.params.delta_sync` and `ctx.params.tick` (Part 5, "Live-state & array inspection": `S/t` and `C_ty/C_tt`); the whole-word hash view hands
   the word to `dbg_hash_word` (Part 6's word views: `dbg_hash` of the uint4); and the coordinate presets read the quad's
   frame (Part 6's UV view; debug tooling plan §F's UV passthrough); and Chart position, the state map's source, reads

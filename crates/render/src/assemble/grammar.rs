@@ -38,6 +38,7 @@ pub const DECLARATIONS: &[Row] = &[
     row("about", "// @about <text>", "One sentence on what the node does."),
     row("maps", "// @maps <input> [<scale>]", "What the node's input means and its scale, written into the editor's \"maps … → …\" line."),
     row("glyph", "// @glyph <glyph>", "The state glyph drawn under the title."),
+    row("mode", "// @mode <n>", "Makes a map one of the map modes, the `n`th of them: a map in one mode goes to another when it is given what it does not take."),
     row("control", "// @control <uniform> <control> \"<label>\" [clauses]", "How one uniform is edited; at most one line a uniform."),
     row("id", "// @id <id>", "The node's identity: one to eight segments of `a`–`z`, `A`–`Z`, `0`–`9`, `_` and `-` joined by `/`, never a path."),
     row("author", "// @author <text>", "Who wrote it, for the shaders list."),
@@ -126,6 +127,11 @@ pub const SUBTYPES: &[Row] = &[
         "A class per sample, named by the ledger.",
     ),
     row("position", "position", "A place in the plane."),
+    row(
+        "value",
+        "value",
+        "A computed value, wired from a map's or a maths node's out-port and read in the input's `x`.",
+    ),
 ];
 
 /// The types a `@uniform` names beyond numbers and short vectors.

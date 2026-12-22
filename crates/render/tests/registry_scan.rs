@@ -1,5 +1,5 @@
 //! The fragment registry (gui_state_contract §3), on a temporary `frag/` tree and on the crate's own:
-//! - a `.wgsl` file dropped into `frag/colour/` is listed by the rebuilt registry, in the build's table
+//! - a `.wgsl` file dropped into `frag/map/` is listed by the rebuilt registry, in the build's table
 //!   and in the scan, with no code edited; a custom registered at run time appears the same way; the compositor's
 //!   fixed passes are not scanned; the crate's registry is the build's embedded scan and reads no file
 //!   (e));
@@ -57,7 +57,7 @@ const TREE: [(&str, &str); 6] = [
     ("frag/debug/reductions/rho_dircos.wgsl", PLAIN_COLOUR),
     ("shaders/wgsl/compositor/blur.wgsl", RECOLOUR),
     ("shaders/wgsl/lib/oklab.wgsl", RECOLOUR),
-    ("shaders/wgsl/frag/colour/notes.txt", PLAIN_COLOUR),
+    ("shaders/wgsl/frag/map/notes.txt", PLAIN_COLOUR),
 ];
 
 /// The ids the scan gives [`TREE`].
@@ -142,18 +142,18 @@ fn check_dropped(dropped: (&str, &str), id: &str, slot: Shape) {
 #[test]
 fn registry_scan_lists_a_dropped_file() {
     check_dropped(
-        ("shaders/wgsl/frag/colour/new.wgsl", COLOUR),
-        "colour/new",
+        ("shaders/wgsl/frag/map/new.wgsl", COLOUR),
+        "map/new",
         Shape::Colour,
     );
     check_dropped(
-        ("shaders/wgsl/frag/value/deep/lit.wgsl", VALUE),
-        "value/deep/lit",
+        ("shaders/wgsl/frag/map/deep/lit.wgsl", VALUE),
+        "map/deep/lit",
         Shape::Value,
     );
     check_dropped(
-        ("shaders/wgsl/frag/recolour/new.wgsl", RECOLOUR),
-        "recolour/new",
+        ("shaders/wgsl/frag/map/new.wgsl", RECOLOUR),
+        "map/new",
         Shape::Recolour,
     );
     check_dropped(
@@ -174,7 +174,7 @@ negative_control!(
     expected = "is not listed by the build's scan",
     check_dropped(
         ("shaders/wgsl/compositor/new.wgsl", COLOUR),
-        "colour/new",
+        "map/new",
         Shape::Colour
     )
 );
@@ -252,22 +252,22 @@ fn check_custom(id: &str, source: &str) {
 #[test]
 fn registry_scan_registers_a_runtime_custom() {
     // Before, between and after the tree's ids.
-    check_custom("colour/custom", COLOUR);
-    check_custom("value/custom", VALUE);
-    check_custom("recolour/custom", RECOLOUR);
+    check_custom("combiner/custom", COMBINER);
+    check_custom("map/custom", COLOUR);
+    check_custom("math/custom", VALUE);
 
     // Registering at an id again replaces the entry and returns the one it replaced.
     let mut entries = Vec::new();
     assert_eq!(
-        registry::register(&mut entries, "colour/custom", PLAIN_COLOUR),
+        registry::register(&mut entries, "map/custom", PLAIN_COLOUR),
         Ok(None)
     );
     let first = entries[0].clone();
     assert_eq!(
-        registry::register(&mut entries, "colour/custom", COLOUR),
+        registry::register(&mut entries, "map/custom", COLOUR),
         Ok(Some(first))
     );
-    assert_eq!(ids(&entries), ["colour/custom"]);
+    assert_eq!(ids(&entries), ["map/custom"]);
     assert_eq!(entries[0].source, COLOUR);
 
     // A custom is refused as a scanned file is, and a refusal registers nothing.
@@ -279,10 +279,10 @@ fn registry_scan_registers_a_runtime_custom() {
     assert!(matches!(
         registry::register(
             &mut entries,
-            "colour/bad",
+            "map/bad",
             "// @unifrom x: f32 = 1.0\nfn colour(ctx: Ctx) -> vec3<f32> { return vec3<f32>(0.0); }\n"
         ),
-        Err(RegistryError::Occupant(path, _)) if path == Path::new("colour/bad.wgsl")
+        Err(RegistryError::Occupant(path, _)) if path == Path::new("map/bad.wgsl")
     ));
     // A file that defines no slot function, or two, is no occupant.
     for text in [
@@ -290,8 +290,8 @@ fn registry_scan_registers_a_runtime_custom() {
         "fn colour(ctx: Ctx) -> vec3<f32> { return vec3<f32>(0.0); }\nfn value(ctx: Ctx) -> f32 { return 0.0; }\n",
     ] {
         assert_eq!(
-            registry::register(&mut entries, "colour/none", text),
-            Err(RegistryError::NoSlot(PathBuf::from("colour/none.wgsl")))
+            registry::register(&mut entries, "map/none", text),
+            Err(RegistryError::NoSlot(PathBuf::from("map/none.wgsl")))
         );
     }
     assert_eq!(entries, before);
@@ -305,8 +305,8 @@ negative_control!(
         let root = scratch("custom_control");
         write(&root, &TREE);
         let mut registered = registry::scan(&root).expect("the scan");
-        registry::register(&mut registered, "value/custom", COLOUR).expect("registers");
-        write(&root, &[("shaders/wgsl/frag/colour/custom.wgsl", COLOUR)]);
+        registry::register(&mut registered, "source/custom", COLOUR).expect("registers");
+        write(&root, &[("shaders/wgsl/frag/map/custom.wgsl", COLOUR)]);
         let dropped = registry::scan(&root).expect("the scan");
         let _ = std::fs::remove_dir_all(&root);
         assert_eq!(ids(&registered), ids(&dropped), "the ids, in order");
@@ -418,10 +418,10 @@ fn check_slots(entries: &[Entry], own: impl Fn(&Entry) -> Kind) {
 fn one_of_each() -> Vec<Entry> {
     let mut entries = Vec::new();
     for (id, source) in [
-        ("colour/c", COLOUR),
-        ("value/b", VALUE),
+        ("map/c", COLOUR),
+        ("map/b", VALUE),
         ("combiner/k", COMBINER),
-        ("recolour/p", RECOLOUR),
+        ("map/p", RECOLOUR),
         ("debug/b", VALUE),
     ] {
         registry::register(&mut entries, id, source).expect("registers");
@@ -436,11 +436,11 @@ fn registry_slots_refuse_another_slot() {
     assert_eq!(
         slots,
         [
-            Shape::Colour,
             Shape::Combine,
             Shape::Value,
-            Shape::Recolour,
-            Shape::Value
+            Shape::Value,
+            Shape::Colour,
+            Shape::Recolour
         ],
         "each file's slot function"
     );
@@ -452,16 +452,16 @@ fn registry_slots_refuse_another_slot() {
     // A colour occupant in a combiner.
     let colour = entries
         .iter()
-        .find(|e| e.id == "colour/c")
+        .find(|e| e.id == "map/c")
         .expect("the colour");
     let refused = colour.occupant(Kind::Combiner).expect_err("refused");
     assert_eq!(
         refused,
-        RegistryError::WrongSlot("colour/c".into(), Shape::Colour, Kind::Combiner)
+        RegistryError::WrongSlot("map/c".into(), Shape::Colour, Kind::Combiner)
     );
     assert_eq!(
         refused.to_string(),
-        "`colour/c` is a map occupant, valid only in its slot: the combiner slot does not take it"
+        "`map/c` is a map occupant, valid only in its slot: the combiner slot does not take it"
     );
 }
 
@@ -498,9 +498,7 @@ fn check_six_fields(entries: &[Entry]) {
         );
         let by_directory: Option<&[Shape]> = match dirs.split('/').next() {
             Some("source") => Some(&[Shape::Source]),
-            Some("colour") => Some(&[Shape::Colour]),
-            Some("value") => Some(&[Shape::Value]),
-            Some("recolour") => Some(&[Shape::Recolour, Shape::Measure]),
+            Some("map") => Some(&[Shape::Colour, Shape::Value, Shape::Recolour, Shape::Measure]),
             Some("combiner") => Some(&[Shape::Combine]),
             Some("constant") => Some(&[Shape::Number, Shape::Swatch]),
             Some("math") => Some(&[Shape::Math, Shape::Compose]),
@@ -538,8 +536,7 @@ fn check_six_fields(entries: &[Entry]) {
 fn registry_slots_every_entry_has_six_fields() {
     let entries = registry::registry().expect("the crate's registry");
     check_six_fields(&entries);
-    // No measure is shipped.
-    for slot in Shape::ALL.into_iter().filter(|s| *s != Shape::Measure) {
+    for slot in Shape::ALL {
         assert!(
             entries.iter().any(|e| e.slot == slot),
             "the crate has no `{}` occupant",
@@ -626,10 +623,7 @@ fn registry_input_domains_inherit_by_default() {
     );
     let ours = one_of_each();
     check_input_domains(&ours);
-    let colour = ours
-        .iter()
-        .find(|e| e.id == "colour/c")
-        .expect("the colour");
+    let colour = ours.iter().find(|e| e.id == "map/c").expect("the colour");
     let domains: Vec<(&str, Option<(f64, f64)>)> = colour
         .input_domains
         .iter()
@@ -644,7 +638,8 @@ negative_control!(
     expected = "has 0 inputs",
     {
         let mut entries = one_of_each();
-        entries[0].input_domains.clear();
+        let map = entries.iter_mut().find(|e| e.slot == Shape::Colour);
+        map.expect("a colour").input_domains.clear();
         check_input_domains(&entries)
     }
 );
@@ -727,7 +722,7 @@ fn on_wire(node: &Entry, input: usize, range: Range) -> Resolved {
 fn our_colour() -> Entry {
     one_of_each()
         .into_iter()
-        .find(|e| e.id == "colour/c")
+        .find(|e| e.id == "map/c")
         .expect("the colour")
 }
 
@@ -866,10 +861,10 @@ mod registry_scan_findings {
     /// One occupant in each of five scanned directories: its file under `frag/`, its text, and the slot function and
     /// the category it gives it (the debug one a colour occupant, tagged debug).
     const FIVE: [(&str, &str, Shape, Category); 5] = [
-        ("colour/qa_c", COLOUR, Shape::Colour, Category::Slot),
-        ("value/qa_b", VALUE, Shape::Value, Category::Slot),
+        ("map/qa_c", COLOUR, Shape::Colour, Category::Slot),
+        ("map/qa_b", VALUE, Shape::Value, Category::Slot),
         ("combiner/qa_m", COMBINER, Shape::Combine, Category::Slot),
-        ("recolour/qa_p", RECOLOUR, Shape::Recolour, Category::Slot),
+        ("map/qa_p", RECOLOUR, Shape::Recolour, Category::Slot),
         ("debug/qa_d", PLAIN_COLOUR, Shape::Colour, Category::Debug),
     ];
 
@@ -1100,7 +1095,7 @@ mod registry_scan_findings {
         "a custom whose text declares another domain than the dropped file's must fail the comparison",
         expected = "is not the entry its dropped file is",
         check_custom(
-            "colour/qa_c",
+            "map/qa_c",
             COLOUR,
             &COLOUR.replace("[2.0, 5.0]", "[2.0, 6.0]")
         )
@@ -1187,7 +1182,7 @@ mod registry_scan_findings {
             let mut passes = Vec::new();
             wgsl_under(&render.join(COMPOSITOR), &mut passes);
             let mut stray = entries[0].clone();
-            stray.id = "recolour/qa_stray".to_owned();
+            stray.id = "map/qa_stray".to_owned();
             stray.source = std::fs::read_to_string(&passes[0]).expect("the pass");
             entries.push(stray);
             check_compositor_absent(&render, &entries, "the tampered registry")
@@ -1201,9 +1196,7 @@ mod registry_scan_findings {
     fn directory_slots(id: &str) -> Option<&'static [Shape]> {
         match id.split('/').next() {
             Some("source") => Some(&[Shape::Source]),
-            Some("colour") => Some(&[Shape::Colour]),
-            Some("value") => Some(&[Shape::Value]),
-            Some("recolour") => Some(&[Shape::Recolour, Shape::Measure]),
+            Some("map") => Some(&[Shape::Colour, Shape::Value, Shape::Recolour, Shape::Measure]),
             Some("combiner") => Some(&[Shape::Combine]),
             Some("constant") => Some(&[Shape::Number, Shape::Swatch]),
             Some("math") => Some(&[Shape::Math, Shape::Compose]),
@@ -1240,11 +1233,11 @@ mod registry_scan_findings {
                     e.id
                 ),
             }
-            if e.id.starts_with("colour/") {
+            if e.id.starts_with("map/") {
                 let refused = e.occupant(Kind::Combiner);
                 assert!(
                     refused.is_err(),
-                    "the colour occupant `{}` is taken by the combiner slot",
+                    "the map occupant `{}` is taken by the combiner slot",
                     e.id
                 );
             }
@@ -1259,7 +1252,7 @@ mod registry_scan_findings {
         check_slots(&registry::registry().expect("the crate's registry"));
         // A custom registered at run time is held to its slot as a file is.
         let mut with_custom = Vec::new();
-        registry::register(&mut with_custom, "colour/qa_custom", PLAIN_COLOUR)
+        registry::register(&mut with_custom, "map/qa_custom", PLAIN_COLOUR)
             .expect("registering a colour custom");
         check_slots(&with_custom);
     }
@@ -1272,7 +1265,7 @@ mod registry_scan_findings {
             let mut entries = five();
             let colour = entries
                 .iter_mut()
-                .find(|e| e.id == "colour/qa_c")
+                .find(|e| e.id == "map/qa_c")
                 .expect("the colour");
             colour.slot = Shape::Combine;
             check_slots(&entries)
@@ -1337,7 +1330,7 @@ mod registry_scan_findings {
         // The values, for the one that declares each kind of line.
         let colour = ours
             .iter()
-            .find(|e| e.id == "colour/qa_c")
+            .find(|e| e.id == "map/qa_c")
             .expect("the colour");
         let gain = &colour.uniform_schema[0];
         assert_eq!(
@@ -1367,7 +1360,7 @@ mod registry_scan_findings {
             let mut entries = five();
             let colour = entries
                 .iter_mut()
-                .find(|e| e.id == "colour/qa_c")
+                .find(|e| e.id == "map/qa_c")
                 .expect("the colour");
             colour.uniform_schema.clear();
             check_six_fields(&entries, five_text)
@@ -1406,17 +1399,14 @@ mod registry_scan_findings {
         check_input_domains(&ours);
         let colour = ours
             .iter()
-            .find(|e| e.id == "colour/qa_c")
+            .find(|e| e.id == "map/qa_c")
             .expect("the colour");
         assert_eq!(
             inputs_of(colour),
             vec![("a".to_owned(), Some((2.0, 5.0))), ("b".to_owned(), None)],
             "a declared domain, and an untransformed input recording inherits"
         );
-        let value = ours
-            .iter()
-            .find(|e| e.id == "value/qa_b")
-            .expect("the value");
+        let value = ours.iter().find(|e| e.id == "map/qa_b").expect("the value");
         assert_eq!(
             inputs_of(value),
             vec![("field".to_owned(), None)],
@@ -1438,7 +1428,7 @@ mod registry_scan_findings {
             let mut entries = five();
             let colour = entries
                 .iter_mut()
-                .find(|e| e.id == "colour/qa_c")
+                .find(|e| e.id == "map/qa_c")
                 .expect("the colour");
             colour.input_domains[1].domain = Some((0.0, 1.0));
             check_input_domains(&entries)
@@ -1508,13 +1498,12 @@ mod registry_scan_findings {
         let ours = five();
         let colour = ours
             .iter()
-            .find(|e| e.id == "colour/qa_c")
+            .find(|e| e.id == "map/qa_c")
             .expect("the colour");
         check_wired(|input, range| colour.domain(input, range));
         // The same of a custom registered at run time.
         let mut customs = Vec::new();
-        registry::register(&mut customs, "colour/qa_custom", COLOUR)
-            .expect("registering the custom");
+        registry::register(&mut customs, "map/qa_custom", COLOUR).expect("registering the custom");
         check_wired(|input, range| customs[0].domain(input, range));
     }
 
@@ -1617,8 +1606,7 @@ mod registry_scan_findings {
     /// the crate's own registry.
     fn unruled_entries() -> Vec<Entry> {
         let mut entries = five();
-        registry::register(&mut entries, "colour/qa_custom", COLOUR)
-            .expect("registering the custom");
+        registry::register(&mut entries, "map/qa_custom", COLOUR).expect("registering the custom");
         entries.extend(registry::registry().expect("the crate's registry"));
         entries
     }

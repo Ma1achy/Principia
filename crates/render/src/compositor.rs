@@ -123,13 +123,13 @@ pub fn blur_words(direction: Direction, weights: &[f32]) -> Result<Vec<u32>, Str
 
 /// One fixed pass: its pipeline and its bind group's layout.
 #[derive(Debug)]
-struct Pass {
+pub(crate) struct Pass {
     pipeline: wgpu::RenderPipeline,
-    layout: wgpu::BindGroupLayout,
+    pub(crate) layout: wgpu::BindGroupLayout,
 }
 
 /// A texture binding entry, unfilterable float, visible to the fragment stage.
-fn texture_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
+pub(crate) fn texture_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
     wgpu::BindGroupLayoutEntry {
         binding,
         visibility: wgpu::ShaderStages::FRAGMENT,
@@ -143,7 +143,7 @@ fn texture_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
 }
 
 /// `entry` of `wgsl` as a pass drawing into `format`, its group 0 laid out as `entries`.
-fn pass(
+pub(crate) fn pass(
     device: &wgpu::Device,
     vs: &wgpu::ShaderModule,
     wgsl: &str,
@@ -193,7 +193,7 @@ fn pass(
 }
 
 /// Encodes one full-target draw of `pass` into `target`, cleared to transparent first, with `group` bound.
-fn draw(
+pub(crate) fn draw(
     encoder: &mut wgpu::CommandEncoder,
     pass: &Pass,
     group: &wgpu::BindGroup,

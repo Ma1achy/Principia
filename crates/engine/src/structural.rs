@@ -3,14 +3,11 @@
 //! - [`view`]: a structural debug view, `frag/debug/<id>.wgsl` (`s_depth`, `s_state`, `s_impurity`, …), a colour
 //!   occupant reading `ctx.quad`, fed the zero source its input does not read, into `OUT`, as the debug catalogue
 //!   bakes a view (`render::registry::Catalogue`).
-//! - [`overlay`]: a recolour appended before `OUT`: the fallback tint (`fallback_tint`) or the pending hatch
-//!   (`pending_hatch`), which read `ctx.quad`.
 //!
-//! The boundary lines of quads and tiles are not here: they are lines of the line engine's overlay pass (the Overlays
-//! menu's quad lines), never a node of the stain graph.
+//! The boundary lines of quads and the fallback tint and pending hatch are not here: the first are lines of the line
+//! engine's overlay pass, the others compositor passes (`render::quad_marks`), never nodes of the stain graph.
 //!
 //! [`view`]: crate::structural::view
-//! [`overlay`]: crate::structural::overlay
 
 use render::registry;
 
@@ -61,18 +58,6 @@ fn out_of(g: &StainGraph) -> Result<NodeId, GraphError> {
         .find(|n| n.kind == NodeKind::Out)
         .map(|n| n.id)
         .ok_or_else(|| GraphError("the graph has no OUT".to_owned()))
-}
-
-/// Appends a recolour map occupied by `occupant` before `OUT`: fed what fed `OUT`, feeding `OUT`. Its id. The
-/// fallback tint and the pending hatch are drawn this way: over the picture, from `ctx.quad`, never part of what a
-/// stain draws.
-pub fn overlay(g: &mut StainGraph, occupant: Occupant) -> Result<NodeId, GraphError> {
-    let from = tail(g)?;
-    let out = out_of(g)?;
-    let p = g.add(NodeKind::Map, occupant)?;
-    g.connect(from, p, 0)?;
-    g.connect(p, out, 0)?;
-    Ok(p)
 }
 
 /// The colour map of a structural view ([`view`]): the one feeding `OUT`.

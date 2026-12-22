@@ -2188,7 +2188,7 @@ mod margin_node {
     }
 
     const MARKED: [&str; 2] = [
-        "crates/render/shaders/wgsl/frag/colour/margin.wgsl",
+        "crates/render/shaders/wgsl/frag/map/margin.wgsl",
         "crates/render/tests/stain_graph.rs",
     ];
 

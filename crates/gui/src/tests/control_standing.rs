@@ -151,11 +151,14 @@ struct Drawn {
     group: Option<String>,
 }
 
-/// Whether the inspector draws `c`. A gradient with no stops is not drawn yet (`stain::controls`), so a ramp's colours
-/// show no control.
+/// Whether the inspector draws `c`. A list, a curve, an image and a gradient with no stops have no editor yet
+/// (`stain::controls`), so a palette's or a ramp's colours show no control.
 fn is_drawn(c: &ControlView) -> bool {
-    c.control != Control::Hidden
-        && !matches!(&c.control, Control::Gradient(stops) if stops.is_empty())
+    match &c.control {
+        Control::Hidden | Control::List | Control::Curve | Control::ImagePicker => false,
+        Control::Gradient(stops) => !stops.is_empty(),
+        _ => true,
+    }
 }
 
 /// The controls of `d` in `drawing`, down the panel, and every line there.

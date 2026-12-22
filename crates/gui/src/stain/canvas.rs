@@ -1198,7 +1198,8 @@ fn graph(ui: &mut Ui, rect: Rect, toggles: Rect, frame: &mut Frame<'_>, keys: &m
     }
     if let (Some(m), Some(c)) = (canvas.menu.as_mut(), frame.content) {
         if m.offered.is_none() {
-            m.offered = Some(palette::accepting(palette::entries(c), m.ty));
+            let offered = palette::accepting(palette::entries(c), m.ty);
+            m.offered = Some(palette::taking(offered, g.gives(m.from).ok().flatten()));
         }
     }
     if let Some(m) = canvas.menu.clone() {

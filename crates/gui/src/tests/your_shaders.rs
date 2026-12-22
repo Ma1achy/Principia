@@ -424,7 +424,7 @@ fn every_node(memory: &Memory) -> Vec<(NodeKind, Occupant)> {
 
 #[test]
 fn moving_every_control_to_its_ends_leaves_the_source_the_id_and_the_folder() {
-    let memory = Memory::of(&[("colour/warm.wgsl", &warm("1", "0.5", "1.0"))]);
+    let memory = Memory::of(&[("map/warm.wgsl", &warm("1", "0.5", "1.0"))]);
     let (mut app, mut h) = app_on(&memory);
     let before = memory.files();
     let (mut moves, mut ranged) = (0, 0);
@@ -497,7 +497,7 @@ fn moving_every_control_to_its_ends_leaves_the_source_the_id_and_the_folder() {
         let to_file = |g: StainGraph, _: NodeId| {
             let mut folder = written.clone();
             folder
-                .write("colour/warm.wgsl", b"changed", true)
+                .write("map/warm.wgsl", b"changed", true)
                 .expect("a write");
             g
         };
@@ -564,7 +564,7 @@ fn check_made(
 
 #[test]
 fn save_as_a_node_makes_one_shader_whose_defaults_are_the_values() {
-    let memory = Memory::of(&[("colour/warm.wgsl", &warm("1", "0.5", "1.0"))]);
+    let memory = Memory::of(&[("map/warm.wgsl", &warm("1", "0.5", "1.0"))]);
     let (mut app, mut h) = app_on(&memory);
     let g = set_palette();
     hold(&mut app, &mut h, &g, PALETTE);
@@ -580,7 +580,7 @@ fn save_as_a_node_makes_one_shader_whose_defaults_are_the_values() {
     assert_eq!(app.stain.yours.form, None);
     assert_eq!(memory.writes(), [""; 0], "Cancel wrote");
     save_as(&mut app, &mut h, "My outcomes", "me/outcomes");
-    assert_eq!(memory.writes(), ["colour/me.outcomes.wgsl"]);
+    assert_eq!(memory.writes(), ["map/me.outcomes.wgsl"]);
     check_made(
         &before,
         &memory.files(),
@@ -593,7 +593,7 @@ fn save_as_a_node_makes_one_shader_whose_defaults_are_the_values() {
     assert!(drawn(
         &mut app,
         &mut h,
-        "saved as me/outcomes in colour/me.outcomes.wgsl"
+        "saved as me/outcomes in map/me.outcomes.wgsl"
     ));
     let c = content(&mut app);
     assert!(!row(&c, "My outcomes").is_empty(), "listed at once");
@@ -606,7 +606,7 @@ fn save_as_a_node_makes_one_shader_whose_defaults_are_the_values() {
             .filter(|l| !l.starts_with("// @name"))
             .map(|l| format!("{l}\n"))
             .collect();
-        dropped.insert("colour/me.outcomes.wgsl".into(), format!("{header}{text}"));
+        dropped.insert("map/me.outcomes.wgsl".into(), format!("{header}{text}"));
         check_made(
             &before,
             &dropped,
@@ -620,9 +620,9 @@ fn save_as_a_node_makes_one_shader_whose_defaults_are_the_values() {
     for (id, why) in [
         ("me/warm", FolderError::Taken("me/warm".into())),
         (
-            "colour/outcome_state",
+            "map/outcome_state",
             FolderError::Id(
-                "colour/outcome_state".into(),
+                "map/outcome_state".into(),
                 "it is the id of one of ours".into(),
             ),
         ),
@@ -653,7 +653,7 @@ fn check_edited(g: &StainGraph, node: NodeId, from: &str, mark: &str) {
 
 #[test]
 fn an_edit_to_code_that_is_not_yours_stays_in_the_stain_until_saved() {
-    let memory = Memory::of(&[("colour/warm.wgsl", &warm("1", "0.5", "1.0"))]);
+    let memory = Memory::of(&[("map/warm.wgsl", &warm("1", "0.5", "1.0"))]);
     let (mut app, mut h) = app_on(&memory);
     let g = default_graph();
     hold(&mut app, &mut h, &g, PALETTE);
@@ -667,14 +667,14 @@ fn an_edit_to_code_that_is_not_yours_stays_in_the_stain_until_saved() {
     let depth0 = depth(&app);
     click_on(&mut app, &mut h, yours::APPLY);
     assert_eq!(depth(&app), depth0 + 1, "one undoable edit");
-    let palette = "colour/outcome_state";
+    let palette = "map/outcome_state";
     check_edited(graph(&app), PALETTE, palette, mark);
     rejects("the shipped node", || {
         check_edited(&g, PALETTE, palette, mark)
     });
     assert_eq!(memory.files(), before);
     assert_eq!(memory.writes(), [""; 0]);
-    let from = "edited in this stain, not saved · from colour/outcome_state";
+    let from = "edited in this stain, not saved · from map/outcome_state";
     assert!(drawn(&mut app, &mut h, from));
     // It is no one's file to save over: only Save as a node.
     let held = content(&mut app)
@@ -692,7 +692,7 @@ fn an_edit_to_code_that_is_not_yours_stays_in_the_stain_until_saved() {
     assert_eq!(graph(&app), &edited);
     // Saved, the node is the shader saved.
     save_as(&mut app, &mut h, "Mine", "me/mine");
-    assert_eq!(memory.writes(), ["colour/me.mine.wgsl"]);
+    assert_eq!(memory.writes(), ["map/me.mine.wgsl"]);
     assert_eq!(id(graph(&app), PALETTE).as_deref(), Some("me/mine"));
     assert_eq!(
         graph(&app).node(PALETTE).map(|n| n.occupant.clone()),
@@ -708,7 +708,7 @@ fn an_edit_to_code_that_is_not_yours_stays_in_the_stain_until_saved() {
 /// The names typed for one shader are not another's: they go with the node's code, through an edit of it.
 #[test]
 fn a_save_being_named_goes_with_the_nodes_code() {
-    let memory = Memory::of(&[("colour/warm.wgsl", &warm("1", "0.5", "1.0"))]);
+    let memory = Memory::of(&[("map/warm.wgsl", &warm("1", "0.5", "1.0"))]);
     let (mut app, mut h) = app_on(&memory);
     let g = default_graph();
     hold(&mut app, &mut h, &g, PALETTE);
@@ -740,7 +740,7 @@ fn a_save_being_named_goes_with_the_nodes_code() {
 
 #[test]
 fn a_save_closes_the_form_of_its_own_node_alone() {
-    let memory = Memory::of(&[("colour/warm.wgsl", &warm("1", "0.5", "1.0"))]);
+    let memory = Memory::of(&[("map/warm.wgsl", &warm("1", "0.5", "1.0"))]);
     let (mut app, mut h) = app_on(&memory);
     hold(
         &mut app,
@@ -758,7 +758,7 @@ fn a_save_closes_the_form_of_its_own_node_alone() {
     app.stain.canvas.selection = [PALETTE].into();
     let _ = h.frame(&mut app, Vec::new());
     click_on(&mut app, &mut h, yours::SAVE_FILE);
-    assert_eq!(memory.writes(), ["colour/warm.wgsl"]);
+    assert_eq!(memory.writes(), ["map/warm.wgsl"]);
     app.stain.canvas.selection = [FADE].into();
     let _ = h.frame(&mut app, Vec::new());
     let stays = |app: &mut Mock, h: &mut Headless| {
@@ -911,9 +911,9 @@ fn the_code_takes_lines() {
 #[test]
 fn an_edit_of_your_shader_is_saved_to_its_file_alone() {
     let memory = Memory::of(&[
-        ("colour/warm.wgsl", &warm("1", "0.5", "1.0")),
+        ("map/warm.wgsl", &warm("1", "0.5", "1.0")),
         (
-            "colour/other.wgsl",
+            "map/other.wgsl",
             &warm("1", "0.5", "1.0").replace("me/warm", "me/other"),
         ),
     ]);
@@ -931,9 +931,9 @@ fn an_edit_of_your_shader_is_saved_to_its_file_alone() {
     check_edited(graph(&app), PALETTE, "me/warm", "0.9");
     assert_eq!(memory.files(), before, "nothing is written until saved");
     click_on(&mut app, &mut h, yours::SAVE_FILE);
-    assert_eq!(memory.writes(), ["colour/warm.wgsl"]);
+    assert_eq!(memory.writes(), ["map/warm.wgsl"]);
     let mut want = before.clone();
-    want.insert("colour/warm.wgsl".into(), text.clone());
+    want.insert("map/warm.wgsl".into(), text.clone());
     assert_eq!(memory.files(), want);
     assert_eq!(
         graph(&app).node(PALETTE).map(|n| n.occupant.clone()),
@@ -945,10 +945,10 @@ fn an_edit_of_your_shader_is_saved_to_its_file_alone() {
     // The file changed by another program after the edit: refused as the engine says, and left.
     type_code(&mut app, &mut h, &warm("3", "0.5", "0.8"));
     click_on(&mut app, &mut h, yours::APPLY);
-    memory.put("colour/warm.wgsl", &warm("4", "0.5", "0.1"));
+    memory.put("map/warm.wgsl", &warm("4", "0.5", "0.1"));
     let theirs = memory.files();
     click_on(&mut app, &mut h, yours::SAVE_FILE);
-    let why = FolderError::Changed("colour/warm.wgsl".into()).to_string();
+    let why = FolderError::Changed("map/warm.wgsl".into()).to_string();
     let check = |app: &mut Mock, h: &mut Headless, files: &BTreeMap<String, String>| {
         assert!(drawn(app, h, &why), "{why}");
         assert_eq!(files, &theirs);
@@ -962,7 +962,7 @@ fn an_edit_of_your_shader_is_saved_to_its_file_alone() {
 
 #[test]
 fn a_newer_file_is_offered_and_taken_or_kept_from() {
-    let memory = Memory::of(&[("colour/warm.wgsl", &warm("1.9", "0.5", "1.0"))]);
+    let memory = Memory::of(&[("map/warm.wgsl", &warm("1.9", "0.5", "1.0"))]);
     let (mut app, mut h) = app_on(&memory);
     let g = coloured(occupant(&memory, "me/warm"));
     hold(&mut app, &mut h, &g, PALETTE);
@@ -975,7 +975,7 @@ fn a_newer_file_is_offered_and_taken_or_kept_from() {
     rejects("an offer before the file changes", || {
         offered(&mut app, &mut h)
     });
-    memory.put("colour/warm.wgsl", &warm("1.10", "0.5", "0.7"));
+    memory.put("map/warm.wgsl", &warm("1.10", "0.5", "0.7"));
     // Read as the window gets the focus back.
     let _ = h.frame(&mut app, vec![Event::WindowFocused(true)]);
     settle(&mut app, &mut h);
@@ -1014,10 +1014,10 @@ fn a_newer_file_is_offered_and_taken_or_kept_from() {
 /// The offer's words, of every pair of versions: never "newer" of an older file.
 #[test]
 fn a_stain_loaded_is_offered_what_the_last_was_kept_from() {
-    let memory = Memory::of(&[("colour/warm.wgsl", &warm("1", "0.5", "1.0"))]);
+    let memory = Memory::of(&[("map/warm.wgsl", &warm("1", "0.5", "1.0"))]);
     let (mut app, mut h) = app_on(&memory);
     let g = coloured(occupant(&memory, "me/warm"));
-    memory.put("colour/warm.wgsl", &warm("2", "0.5", "0.7"));
+    memory.put("map/warm.wgsl", &warm("2", "0.5", "0.7"));
     hold(&mut app, &mut h, &g, PALETTE);
     let _ = h.frame(&mut app, vec![Event::WindowFocused(true)]);
     settle(&mut app, &mut h);
@@ -1091,7 +1091,7 @@ fn the_offers_words_compare_the_versions() {
 #[test]
 fn two_files_of_one_id_are_a_choice() {
     let (a, b) = (warm("1", "0.5", "1.0"), warm("2", "0.5", "0.4"));
-    let memory = Memory::of(&[("colour/a.wgsl", &a), ("colour/b.wgsl", &b)]);
+    let memory = Memory::of(&[("map/a.wgsl", &a), ("map/b.wgsl", &b)]);
     let (mut app, mut h) = app_on(&memory);
     let asked = |app: &mut Mock, h: &mut Headless| {
         assert!(drawn(app, h, "One id, 2 files · me/warm"));
@@ -1113,7 +1113,7 @@ fn two_files_of_one_id_are_a_choice() {
         .find(|c| c.name == "Warm")
         .expect("offered");
     assert_eq!(choice.source, b, "the file chosen");
-    for file in ["colour/a.wgsl", "colour/b.wgsl"] {
+    for file in ["map/a.wgsl", "map/b.wgsl"] {
         assert!(drawn(&mut app, &mut h, file), "{file} is still drawn");
     }
     rejects("a choice not made", || asked(&mut app, &mut h));
@@ -1132,18 +1132,18 @@ fn two_files_of_one_id_are_a_choice() {
 #[test]
 fn a_file_refused_is_shown_with_its_reason_and_the_rest_is_used() {
     let memory = Memory::of(&[
-        ("colour/warm.wgsl", &warm("1", "0.5", "1.0")),
+        ("map/warm.wgsl", &warm("1", "0.5", "1.0")),
         (
-            "colour/nameless.wgsl",
+            "map/nameless.wgsl",
             "fn colour(ctx: Ctx) -> vec3<f32> { return vec3<f32>(0.0); }\n",
         ),
         (
-            "value/wrong.wgsl",
+            "combiner/wrong.wgsl",
             &warm("1", "0.5", "1.0").replace("me/warm", "me/wrong"),
         ),
         (
-            "colour/ours.wgsl",
-            &warm("1", "0.5", "1.0").replace("me/warm", "colour/outcome_state"),
+            "map/ours.wgsl",
+            &warm("1", "0.5", "1.0").replace("me/warm", "map/outcome_state"),
         ),
     ]);
     let (mut app, mut h) = app_on(&memory);
@@ -1187,9 +1187,9 @@ fn canvas_shapes(app: &mut Mock, h: &mut Headless) -> Vec<String> {
 fn a_shader_of_yours_is_listed_beside_ours_and_drawn_as_ours_is() {
     let ours = source(&default_graph(), PALETTE);
     let memory = Memory::of(&[
-        ("colour/mine.wgsl", &format!("// @id me/palette\n{ours}")),
-        ("colour/warm.wgsl", &warm("1", "0.5", "1.0")),
-        ("recolour/new.wgsl", "// @id me/post\n// @name Post\n// @group Of mine\nfn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> { return rgb; }\n"),
+        ("map/mine.wgsl", &format!("// @id me/palette\n{ours}")),
+        ("map/warm.wgsl", &warm("1", "0.5", "1.0")),
+        ("map/new.wgsl", "// @id me/post\n// @name Post\n// @group Of mine\nfn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> { return rgb; }\n"),
     ]);
     let (mut app, mut h) = app_on(&memory);
     hold(&mut app, &mut h, &default_graph(), PALETTE);
@@ -1231,8 +1231,8 @@ fn a_shader_of_yours_is_listed_beside_ours_and_drawn_as_ours_is() {
         assert_eq!(
             from,
             [
-                "ours · colour/outcome_state",
-                "yours · me/palette · colour/mine.wgsl"
+                "ours · map/outcome_state",
+                "yours · me/palette · map/mine.wgsl"
             ]
         );
         for (k, want) in plain.graphs.iter().enumerate() {
@@ -1262,7 +1262,7 @@ fn a_shader_of_yours_is_listed_beside_ours_and_drawn_as_ours_is() {
     assert!(drawn(
         &mut app,
         &mut h,
-        "yours · me/warm · by Someone · version 1 · colour/warm.wgsl"
+        "yours · me/warm · by Someone · version 1 · map/warm.wgsl"
     ));
     // And found by the filter.
     app.stain.library.filter = "warm".into();
@@ -1277,7 +1277,7 @@ fn a_shader_of_yours_is_listed_beside_ours_and_drawn_as_ours_is() {
 
 #[test]
 fn no_frame_reads_the_folder_and_frames_go_on_while_it_is_read() {
-    let memory = Memory::of(&[("colour/warm.wgsl", &warm("1", "0.5", "1.0"))]);
+    let memory = Memory::of(&[("map/warm.wgsl", &warm("1", "0.5", "1.0"))]);
     let (begun, began) = mpsc::channel();
     let (release, released) = mpsc::channel();
     memory.0.lock().expect("the folder").gate = Some((begun, released));
@@ -1396,8 +1396,8 @@ fn nothing_is_made_on_disk_until_something_is_saved() {
         [
             "data",
             "data/shaders",
-            "data/shaders/colour",
-            "data/shaders/colour/me.mine.wgsl"
+            "data/shaders/map",
+            "data/shaders/map/me.mine.wgsl"
         ]
     );
     rejects("a folder made", || empty(&mut app, &mut h));
@@ -1410,7 +1410,7 @@ fn nothing_is_made_on_disk_until_something_is_saved() {
     drop(app);
     assert!(temp
         .paths()
-        .contains(&"data/shaders/value/me.last.wgsl".to_owned()));
+        .contains(&"data/shaders/map/me.last.wgsl".to_owned()));
 }
 
 /// A path out of the folder makes nothing, the folder itself included.
@@ -1424,7 +1424,7 @@ fn a_refused_path_makes_no_folder() {
         assert_eq!(temp.paths(), [""; 0]);
     };
     check("../out.wgsl");
-    rejects("a path in it", || check("colour/in.wgsl"));
+    rejects("a path in it", || check("map/in.wgsl"));
 }
 
 #[test]
@@ -1487,13 +1487,13 @@ fn without_a_folder_nothing_is_saved_and_the_editor_says_so() {
 fn every_control_of_your_shaders_is_reached_by_the_keys() {
     let warm1 = warm("1", "0.5", "1.0");
     let memory = Memory::of(&[
-        ("colour/warm.wgsl", &warm1),
-        ("colour/a.wgsl", &warm1.replace("me/warm", "me/twice")),
-        ("colour/b.wgsl", &warm1.replace("me/warm", "me/twice")),
+        ("map/warm.wgsl", &warm1),
+        ("map/a.wgsl", &warm1.replace("me/warm", "me/twice")),
+        ("map/b.wgsl", &warm1.replace("me/warm", "me/twice")),
     ]);
     let (mut app, mut h) = app_on(&memory);
     let g = coloured(occupant(&memory, "me/warm"));
-    memory.put("colour/warm.wgsl", &warm("2", "0.5", "0.3"));
+    memory.put("map/warm.wgsl", &warm("2", "0.5", "0.3"));
     hold(&mut app, &mut h, &g, PALETTE);
     click_on(&mut app, &mut h, yours::SAVE_AS);
     click_on(&mut app, &mut h, yours::SAVE);

@@ -258,7 +258,7 @@ fn check_shipped_occupants_lint(dir: &str) {
     };
     let shipped: Vec<_> = reports.iter().filter(|r| r.file.starts_with(dir)).collect();
     assert!(
-        ["combiner", "source", "recolour", "math", "constant", "colour", "value"]
+        ["combiner", "source", "map", "math", "constant"]
             .iter()
             .all(|slot| shipped
                 .iter()

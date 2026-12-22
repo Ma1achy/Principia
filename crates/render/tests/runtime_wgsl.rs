@@ -11,7 +11,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use render::assemble::{self, Occupant};
+use render::assemble::{self, params, Declaration, Occupant};
 use render::colour::field_ramp::{Compaction, FieldRamp, Lut, Map, Ramp, ScalarField};
 use validation::negative_control;
 use validation::presets::{self, CoordinateMode};
@@ -36,7 +36,7 @@ fn ramp(field: &str) -> Result<FieldRamp, String> {
 }
 
 /// Every runtime writer's WGSL, by its path under [`DIR`]: `field_ramp/<field>.wgsl`, the ramp of every field a
-/// `ScalarField` reads, and `debug/presets/<preset>_<slot function>.wgsl`, each custom occupant of each preset.
+/// `ScalarField` reads, `map/<mode>.wgsl`, each map mode that is no WGSL until it is made, and `debug/presets/<preset>_<slot function>.wgsl`, each custom occupant of each preset.
 fn written() -> BTreeMap<String, String> {
     let mut out = BTreeMap::new();
     let l = ledger::payload::ledger();
@@ -55,6 +55,16 @@ fn written() -> BTreeMap<String, String> {
                 format!("field_ramp_post/{}.wgsl", e.name),
                 lightness.style_post(),
             );
+        }
+    }
+    // The map modes written through the words of a baked parameter, each made at its defaults.
+    for mode in render::registry::modes().unwrap_or_else(|e| panic!("{e}")) {
+        let d = Declaration::parse(&mode.source).unwrap_or_else(|e| panic!("{e}"));
+        let baked: Vec<_> = d.uniforms.iter().filter(|u| u.is_baked()).collect();
+        if !baked.is_empty() {
+            let text = params::specialise(&mode.source, &baked, &|u| u.default.clone())
+                .unwrap_or_else(|e| panic!("{}: {e}", mode.id));
+            out.insert(format!("{}.wgsl", mode.id), text);
         }
     }
     let graphs = [
@@ -150,8 +160,9 @@ fn runtime_wgsl_is_checked_in() {
         want.keys().any(|k| k == "field_ramp/ftle.wgsl")
             && want
                 .keys()
-                .any(|k| k.starts_with("debug/presets/coordinate_uv")),
-        "the writers emit the field ramps and the presets: {:?}",
+                .any(|k| k.starts_with("debug/presets/coordinate_uv"))
+            && want.contains_key("map/value_curve.wgsl"),
+        "the writers emit the field ramps, the made modes and the presets: {:?}",
         want.keys().collect::<Vec<_>>()
     );
     if std::env::var_os(BLESS).is_some() {

@@ -659,6 +659,10 @@ fn field_picker(ui: &mut Ui, c: &ControlView, part: &Part, draw: &mut Draw<'_, '
                 }
             });
         }
+        for a in fields::absent(&draw.picker.search) {
+            let instead = fields::field(a.instead).map_or("", |f| f.description.label);
+            ui.weak(format!("{} · absent · see {instead}", a.label));
+        }
     });
     draw.keys.place_rect(ui, part.scope.id, shown.response.rect);
 }

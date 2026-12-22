@@ -26,7 +26,7 @@ use render::chart_position::slot::NodeParams;
 use render::chart_position::{code, result_colour_with, Quotient, Settings, Status, EDGE};
 use validation::negative_control;
 
-const NODE: &str = include_str!("../shaders/wgsl/frag/colour/chart_position_result.wgsl");
+const NODE: &str = include_str!("../shaders/wgsl/frag/map/chart_position_result.wgsl");
 const POINTS: usize = 64;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

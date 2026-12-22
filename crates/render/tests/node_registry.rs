@@ -82,9 +82,9 @@ negative_control!(
         let mut entries = registry::registry().expect("the registry");
         let e = entries
             .iter_mut()
-            .find(|e| e.id == "colour/margin")
+            .find(|e| e.id == "map/margin")
             .expect("margin");
-        e.id = "colour/margin_elsewhere".into();
+        e.id = "map/margin_elsewhere".into();
         check_named(&entries, &shipped);
     }
 );
@@ -187,14 +187,14 @@ fn check_twice_refused(
         other => panic!("an id given twice was not refused: {other:?}"),
     }
     let table = [
-        ("colour/a", "shaders/wgsl/frag/colour/a.wgsl", VIEW),
-        ("colour/a", "shaders/wgsl/frag/colour/a_copy.wgsl", VIEW),
+        ("map/a", "shaders/wgsl/frag/map/a.wgsl", VIEW),
+        ("map/a", "shaders/wgsl/frag/map/a_copy.wgsl", VIEW),
     ];
     match registry::embedded(Path::new("render"), &table) {
         Err(e @ RegistryError::Twice(..)) => {
             let why = e.to_string();
             assert!(
-                why.contains("colour/a.wgsl") && why.contains("colour/a_copy.wgsl"),
+                why.contains("map/a.wgsl") && why.contains("map/a_copy.wgsl"),
                 "the refusal does not name both files: {why}"
             );
         }

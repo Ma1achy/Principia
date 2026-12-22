@@ -40,11 +40,13 @@ enum Cover {
     /// A toggle of the overlay set (`engine::contract::render_state::Overlays`), by its field's name: lines of the line
     /// engine's overlay pass, never a node of the stain graph.
     Overlay(&'static str),
+    /// A compositor pass over the picture (`render::quad_marks`), by its fragment entry.
+    Mark(&'static str),
     /// Split off the M1 checklist: the requirement that holds it and the task that closes that requirement.
     Held(&'static str, &'static str),
 }
 
-use Cover::{Flag, Held, Overlay, Preset, Views};
+use Cover::{Flag, Held, Mark, Overlay, Preset, Views};
 
 /// One row of Part 6's field-view table: the start of its view group, and its cells, each named as the row's text
 /// names it, with how it is ticked.
@@ -227,8 +229,8 @@ const COVERAGE: &[Row] = &[
             ("quadtree boundaries", Overlay("quad_lines")),
             // The leaf outlines are the borders of the quads drawn.
             ("active leaf outlines", Overlay("quad_lines")),
-            ("fallback tint", Views(&["recolour/fallback_tint"])),
-            ("pending hatch", Views(&["recolour/pending_hatch"])),
+            ("fallback tint", Mark("fallback_tint")),
+            ("pending hatch", Mark("pending_hatch")),
             // R-425.
             ("visible-set", Held("REQ-TOOL-166", "TASK-M5-29")),
             ("locked/stale", Held("REQ-TOOL-166", "TASK-M5-29")),
@@ -321,6 +323,10 @@ fn check_coverage(contract: &str, rows: &[Row], ids: &[String], this: &str, _pla
                         "`{cell}`: the overlay set has no `{toggle}`"
                     );
                 }
+                Mark(entry) => assert!(
+                    render::quad_marks::WGSL.contains(&format!("@fragment\nfn {entry}(")),
+                    "`{cell}`: the compositor has no pass `{entry}`"
+                ),
                 Flag(test) => assert!(
                     this.contains(&format!("#[test]\nfn {test}()")),
                     "`{cell}`: this file has no test `{test}`"

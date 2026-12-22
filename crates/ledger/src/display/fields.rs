@@ -782,6 +782,50 @@ pub fn problems(
     out
 }
 
+/// A field a person would look for that nothing in the payload gives: listed as absent, never made up from another.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Absent {
+    pub label: &'static str,
+    /// One of [`GROUPS`].
+    pub group: &'static str,
+    /// The readable field that says the most of what it would, by its read path.
+    pub instead: &'static str,
+}
+
+/// The fields the payload lacks.
+pub const ABSENT: [Absent; 4] = [
+    Absent {
+        label: "Escaping body",
+        group: STATUS,
+        instead: "ctx.sample.detail",
+    },
+    Absent {
+        label: "Escape direction",
+        group: STATUS,
+        instead: "ctx.sample.state",
+    },
+    Absent {
+        label: "Eight-class word",
+        group: SHAPE,
+        instead: "ctx.sample.last_symbol",
+    },
+    Absent {
+        label: "Continuous time to event",
+        group: TIME,
+        instead: "ctx.sample.t_end_step",
+    },
+];
+
+/// The [`ABSENT`] fields whose label or group holds `search`, case aside.
+pub fn absent(search: &str) -> impl Iterator<Item = &'static Absent> {
+    let s = search.trim().to_lowercase();
+    ABSENT.iter().filter(move |a| {
+        [a.label, a.group]
+            .iter()
+            .any(|t| t.to_lowercase().contains(&s))
+    })
+}
+
 /// Every readable field, its description and its kind, in the table's order; refused where [`problems`] finds any.
 pub fn fields() -> Result<&'static [Field], String> {
     static FIELDS: OnceLock<Result<Vec<Field>, String>> = OnceLock::new();

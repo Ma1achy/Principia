@@ -171,7 +171,7 @@ fn put(dir: &std::path::Path, rel: &str, text: &str) {
 /// offered nothing. Then a file changed only in its default: still the saved picture.
 fn check_draws_as_saved(open: &dyn Fn(&str, &Folder) -> StainGraph) {
     let dir = temp("draws");
-    put(&dir, "colour/warm.wgsl", &warm("1", "0.5", BODY));
+    put(&dir, "map/warm.wgsl", &warm("1", "0.5", BODY));
     let disk = Disk::new(&dir);
     let v1 = scan(&disk);
     assert!(v1.problems().is_empty(), "{:?}", v1.problems());
@@ -184,7 +184,7 @@ fn check_draws_as_saved(open: &dyn Fn(&str, &Folder) -> StainGraph) {
         "{json}"
     );
 
-    put(&dir, "colour/warm.wgsl", &warm("2", "1.5", BODY_2));
+    put(&dir, "map/warm.wgsl", &warm("2", "1.5", BODY_2));
     let v2 = scan(&disk);
     let reopened = open(&json, &v2);
     assert!(
@@ -220,11 +220,11 @@ fn check_draws_as_saved(open: &dyn Fn(&str, &Folder) -> StainGraph) {
     );
 
     // Only the default changes, with no value set: it draws the saved default, not the file's.
-    put(&dir, "colour/warm.wgsl", &warm("1", "0.5", BODY));
+    put(&dir, "map/warm.wgsl", &warm("1", "0.5", BODY));
     let unset = stain_with(scan(&disk).shader("me/warm").expect("me/warm").occupant());
     let then = picture(&unset);
     let json = serde_json::to_string(&unset).expect("saved");
-    put(&dir, "colour/warm.wgsl", &warm("1", "1.5", BODY));
+    put(&dir, "map/warm.wgsl", &warm("1", "1.5", BODY));
     let changed = scan(&disk);
     assert!(
         picture(&open(&json, &changed)) == then,
@@ -292,10 +292,10 @@ negative_control!(
 
 fn twins() -> Memory {
     Memory::with(&[
-        ("colour/a.wgsl", &warm("1", "0.5", BODY)),
-        ("colour/b.wgsl", &warm("2", "0.5", BODY_2)),
+        ("map/a.wgsl", &warm("1", "0.5", BODY)),
+        ("map/b.wgsl", &warm("2", "0.5", BODY_2)),
         (
-            "colour/other.wgsl",
+            "map/other.wgsl",
             &warm("1", "0.5", BODY).replace("me/warm", "me/other"),
         ),
     ])
@@ -310,7 +310,7 @@ fn check_twins(scan_with: &dyn Fn(&Memory, &Choices) -> Folder) {
     match f.shader("me/warm") {
         Err(FolderError::Duplicate(id, files)) => {
             assert_eq!(id, "me/warm");
-            assert_eq!(files, ["colour/a.wgsl", "colour/b.wgsl"]);
+            assert_eq!(files, ["map/a.wgsl", "map/b.wgsl"]);
         }
         other => panic!("two files with one id were used unasked: {other:?}"),
     }
@@ -336,7 +336,7 @@ fn check_twins(scan_with: &dyn Fn(&Memory, &Choices) -> Folder) {
         "an unchosen duplicate offered as an update"
     );
 
-    let wrong: Choices = [("me/warm".to_owned(), "colour/other.wgsl".to_owned())].into();
+    let wrong: Choices = [("me/warm".to_owned(), "map/other.wgsl".to_owned())].into();
     assert!(
         matches!(
             scan_with(&m, &wrong).shader("me/warm"),
@@ -344,14 +344,14 @@ fn check_twins(scan_with: &dyn Fn(&Memory, &Choices) -> Folder) {
         ),
         "a choice of a file not giving the id was taken"
     );
-    let choose: Choices = [("me/warm".to_owned(), "colour/b.wgsl".to_owned())].into();
+    let choose: Choices = [("me/warm".to_owned(), "map/b.wgsl".to_owned())].into();
     let f = scan_with(&m, &choose);
     let s = f.shader("me/warm").expect("chosen");
-    assert_eq!(s.file, "colour/b.wgsl");
+    assert_eq!(s.file, "map/b.wgsl");
     assert_eq!(s.described.node_version.as_deref(), Some("2"));
     let d: Vec<_> = f.duplicates().collect();
     assert_eq!(d[0].files.len(), 2, "a file not chosen is no longer listed");
-    assert_eq!(d[0].chosen.as_deref(), Some("colour/b.wgsl"));
+    assert_eq!(d[0].chosen.as_deref(), Some("map/b.wgsl"));
     assert_eq!(
         g.updates_in(Some(&f)).len(),
         1,
@@ -403,7 +403,7 @@ fn holding(entry: &render::registry::Entry) -> (StainGraph, NodeId) {
 /// nothing was written to it; every ranged uniform of every shipped node is moved to both ends. The folder half holds
 /// by type (a setting takes no folder or writer), so its control is the source half's.
 fn check_settings(set: &dyn Fn(&StainGraph, StainEdit) -> StainGraph) {
-    let mine = Memory::with(&[("colour/warm.wgsl", &warm("1", "0.5", BODY))]);
+    let mine = Memory::with(&[("map/warm.wgsl", &warm("1", "0.5", BODY))]);
     let files = mine.files.clone();
     let yours = scan(&mine).shader("me/warm").expect("me/warm").clone();
     let mut moves = 0;
@@ -570,8 +570,8 @@ fn check_save_as(given: &dyn Fn(&StainGraph, NodeId) -> StainGraph) {
     )
     .unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(g, before_graph, "the save changed the stain");
-    assert_eq!(*m.writes.borrow(), ["colour/me.saved.wgsl"]);
-    assert_eq!(saved.file, "colour/me.saved.wgsl");
+    assert_eq!(*m.writes.borrow(), ["map/me.saved.wgsl"]);
+    assert_eq!(saved.file, "map/me.saved.wgsl");
     let f2 = scan(&m);
     assert!(f2.problems().is_empty(), "{:?}", f2.problems());
     let s = f2.shader("me/saved").expect("the new shader");
@@ -697,7 +697,7 @@ negative_control!(
 /// offered no update; revert gives the shipped source back; saving the edit of a source not yours is refused by
 /// `save_edit` and made a new shader of yours by `save_as_node`.
 fn check_edit_stays(open: &dyn Fn(&str) -> StainGraph) {
-    let mut m = Memory::with(&[("colour/warm.wgsl", &warm("1", "0.5", BODY))]);
+    let mut m = Memory::with(&[("map/warm.wgsl", &warm("1", "0.5", BODY))]);
     let files = m.files.clone();
     let f = scan(&m);
     let entry = render::registry::named(Kind::Map, "outcome_state").expect("the outcome palette");
@@ -773,7 +773,7 @@ negative_control!(
 /// Your own shader, edited: the edit stays in the stain, offered no update, until `save_edit` writes it over its file;
 /// an edit that changes its `@id` is refused.
 fn check_your_edit(open: &dyn Fn(&str, &Folder) -> StainGraph) {
-    let mut m = Memory::with(&[("colour/warm.wgsl", &warm("1", "0.5", BODY))]);
+    let mut m = Memory::with(&[("map/warm.wgsl", &warm("1", "0.5", BODY))]);
     let f = scan(&m);
     let mut g = stain_with(f.shader("me/warm").expect("mine").occupant());
     let text = warm("2", "0.5", BODY_2);
@@ -793,8 +793,8 @@ fn check_your_edit(open: &dyn Fn(&str, &Folder) -> StainGraph) {
     assert!(m.writes.borrow().is_empty());
     assert!(g.updates_in(Some(&f)).is_empty());
     let s = save_edit(&g, NodeId(2), &f, &mut m).expect("saved");
-    assert_eq!(*m.writes.borrow(), ["colour/warm.wgsl"]);
-    assert_eq!(m.files["colour/warm.wgsl"], text.as_bytes());
+    assert_eq!(*m.writes.borrow(), ["map/warm.wgsl"]);
+    assert_eq!(m.files["map/warm.wgsl"], text.as_bytes());
     assert_eq!(
         s.occupant,
         scan(&m).shader("me/warm").expect("mine").occupant()
@@ -845,7 +845,7 @@ fn check_an_id_cannot_name_a_path_or_be_ours(is_yours: &dyn Fn(&str) -> bool) {
         "me/x.y",
         "me//x",
         "",
-        "colour/outcome_state",
+        "map/outcome_state",
         "debug/generated/E_0",
         "source/ctx.E_0",
         "nul",
@@ -859,7 +859,7 @@ fn check_an_id_cannot_name_a_path_or_be_ours(is_yours: &dyn Fn(&str) -> bool) {
             "`{id}` was saved"
         );
         let file = warm("1", "0.5", BODY).replace("me/warm", id);
-        let one = Memory::with(&[("colour/x.wgsl", &file)]);
+        let one = Memory::with(&[("map/x.wgsl", &file)]);
         assert!(
             scan(&one).shaders().next().is_none(),
             "`{id}` was read as an id"
@@ -871,7 +871,7 @@ fn check_an_id_cannot_name_a_path_or_be_ours(is_yours: &dyn Fn(&str) -> bool) {
         assert!(!is_yours(&e.id), "`{}` of ours was taken as an id", e.id);
     }
     // An id ours do not use is yours, whatever its first segment.
-    assert!(is_yours("colour/mine"));
+    assert!(is_yours("map/mine"));
 }
 
 /// Pass: each path that climbs out, is absolute, has a drive or a backslash, names a Windows device, or ends a part in
@@ -886,15 +886,15 @@ fn check_a_path_cannot_leave_the_folder(is_path: &dyn Fn(&str) -> bool) {
         "c:",
         "./a",
         "con.wgsl",
-        "colour/NUL",
-        "colour/com1.x.wgsl",
+        "map/NUL",
+        "map/com1.x.wgsl",
         "x.",
-        "colour/x ",
+        "map/x ",
         "aux",
     ] {
         assert!(!is_path(p), "`{p}` is a path inside the folder");
     }
-    assert!(is_path("colour/me.warm.wgsl"));
+    assert!(is_path("map/me.warm.wgsl"));
 }
 
 #[test]
@@ -928,8 +928,8 @@ negative_control!(
 fn check_a_link_in_the_folder_is_refused_and_the_rest_is_usable(
     scan_of: &dyn Fn(&Memory) -> Folder,
 ) {
-    let mut m = Memory::with(&[("colour/warm.wgsl", &warm("1", "0.5", BODY))]);
-    m.links.insert("colour/elsewhere.wgsl".into());
+    let mut m = Memory::with(&[("map/warm.wgsl", &warm("1", "0.5", BODY))]);
+    m.links.insert("map/elsewhere.wgsl".into());
     let f = scan_of(&m);
     assert!(f.shader("me/warm").is_ok());
     assert_eq!(f.problems().len(), 1, "{:?}", f.problems());
@@ -982,16 +982,13 @@ fn check_on_disk_links_are_not_followed(scan_of: &dyn Fn(&std::path::Path) -> Fo
     let outside = temp("outside");
     put(
         &outside,
-        "colour/theirs.wgsl",
+        "map/theirs.wgsl",
         &warm("1", "0.5", BODY).replace("me/warm", "them/theirs"),
     );
-    put(&dir, "colour/warm.wgsl", &warm("1", "0.5", BODY));
-    std::os::unix::fs::symlink(
-        outside.join("colour/theirs.wgsl"),
-        dir.join("colour/link.wgsl"),
-    )
-    .expect("a link");
-    std::os::unix::fs::symlink(outside.join("colour"), dir.join("recolour"))
+    put(&dir, "map/warm.wgsl", &warm("1", "0.5", BODY));
+    std::os::unix::fs::symlink(outside.join("map/theirs.wgsl"), dir.join("map/link.wgsl"))
+        .expect("a link");
+    std::os::unix::fs::symlink(outside.join("map"), dir.join("source"))
         .expect("a linked directory");
     let mut disk = Disk::new(&dir);
     let f = scan_of(&dir);
@@ -999,32 +996,29 @@ fn check_on_disk_links_are_not_followed(scan_of: &dyn Fn(&std::path::Path) -> Fo
     assert!(f.shader("me/warm").is_ok());
     assert_eq!(f.problems().len(), 2, "{:?}", f.problems());
     assert!(
-        disk.read("recolour/theirs.wgsl", 1 << 20).is_err(),
+        disk.read("source/theirs.wgsl", 1 << 20).is_err(),
         "read through a linked directory"
     );
     assert!(
-        disk.write("recolour/new.wgsl", b"x", false).is_err(),
+        disk.write("source/new.wgsl", b"x", false).is_err(),
         "wrote through a linked directory"
     );
     assert!(
-        disk.write("colour/link.wgsl", b"x", true).is_err(),
+        disk.write("map/link.wgsl", b"x", true).is_err(),
         "wrote through a linked file"
     );
-    assert!(!outside.join("colour/new.wgsl").exists());
+    assert!(!outside.join("map/new.wgsl").exists());
     // A hard link cannot be seen as one: a replace must change the name, never the file it shares with outside.
-    std::fs::hard_link(
-        outside.join("colour/theirs.wgsl"),
-        dir.join("colour/hard.txt"),
-    )
-    .expect("a hard link");
-    disk.write("colour/hard.txt", b"replaced", true)
+    std::fs::hard_link(outside.join("map/theirs.wgsl"), dir.join("map/hard.txt"))
+        .expect("a hard link");
+    disk.write("map/hard.txt", b"replaced", true)
         .expect("replaced");
     assert_eq!(
-        std::fs::read(dir.join("colour/hard.txt")).expect("ours"),
+        std::fs::read(dir.join("map/hard.txt")).expect("ours"),
         b"replaced"
     );
     assert_eq!(
-        std::fs::read_to_string(outside.join("colour/theirs.wgsl")).expect("theirs"),
+        std::fs::read_to_string(outside.join("map/theirs.wgsl")).expect("theirs"),
         warm("1", "0.5", BODY).replace("me/warm", "them/theirs")
     );
     let _ = std::fs::remove_dir_all(&dir);
@@ -1085,15 +1079,15 @@ negative_control!(
 fn check_one_bad_file_is_reported_and_the_rest_is_usable(ours_id: &str) {
     let good = warm("1", "0.5", BODY);
     let m = Memory::with(&[
-        ("colour/warm.wgsl", &good),
-        ("colour/no_id.wgsl", &good.replace("// @id me/warm\n", "")),
+        ("map/warm.wgsl", &good),
+        ("map/no_id.wgsl", &good.replace("// @id me/warm\n", "")),
         (
-            "colour/bad_wgsl.wgsl",
+            "map/bad_wgsl.wgsl",
             &good.replace("// @uniform", "// @uniformx"),
         ),
-        ("colour/ours.wgsl", &good.replace("me/warm", ours_id)),
+        ("map/ours.wgsl", &good.replace("me/warm", ours_id)),
         ("nowhere/x.wgsl", &good.replace("me/warm", "me/nowhere")),
-        ("colour/readme.txt", "not a shader"),
+        ("map/readme.txt", "not a shader"),
         (
             ".git/colour/hidden.wgsl",
             &good.replace("me/warm", "me/hidden"),
@@ -1110,10 +1104,10 @@ fn check_one_bad_file_is_reported_and_the_rest_is_usable(ours_id: &str) {
     assert_eq!(
         bad,
         [
-            "colour/bad_wgsl.wgsl",
-            "colour/no_id.wgsl",
-            "colour/ours.wgsl",
             "combiner/wrong_slot.wgsl",
+            "map/bad_wgsl.wgsl",
+            "map/no_id.wgsl",
+            "map/ours.wgsl",
             "nowhere/x.wgsl"
         ],
         "{:?}",
@@ -1123,7 +1117,7 @@ fn check_one_bad_file_is_reported_and_the_rest_is_usable(ours_id: &str) {
 
 #[test]
 fn one_bad_file_is_reported_and_the_rest_is_usable() {
-    check_one_bad_file_is_reported_and_the_rest_is_usable("colour/outcome_state");
+    check_one_bad_file_is_reported_and_the_rest_is_usable("map/outcome_state");
 }
 
 negative_control!(
@@ -1144,7 +1138,7 @@ fn check_size_bound(scan_within: &ScanWithin) {
         file_bytes: 64,
         ..Limits::default()
     };
-    let f = scan_within(&Memory::with(&[("colour/a.wgsl", &good)]), limits);
+    let f = scan_within(&Memory::with(&[("map/a.wgsl", &good)]), limits);
     assert!(
         f.shaders().next().is_none() && f.problems().iter().any(|p| p.why.contains("more than 64")),
         "the size bound was not applied: {:?}",
@@ -1158,7 +1152,7 @@ fn check_depth_bound(scan_within: &ScanWithin) {
         depth: 1,
         ..Limits::default()
     };
-    let f = scan_within(&Memory::with(&[("colour/deep/b.wgsl", &good)]), limits);
+    let f = scan_within(&Memory::with(&[("map/deep/b.wgsl", &good)]), limits);
     assert!(
         f.shaders().next().is_none()
             && f.problems().iter().any(|p| p.why.contains("deeper than 1")),
@@ -1172,7 +1166,7 @@ fn check_count_bound(scan_within: &ScanWithin) {
     let many: Vec<(String, String)> = (0..10)
         .map(|k| {
             (
-                format!("colour/f{k}.wgsl"),
+                format!("map/f{k}.wgsl"),
                 good.replace("me/warm", &format!("me/f{k}")),
             )
         })
@@ -1248,7 +1242,7 @@ negative_control!(
 fn check_a_records_label_puts_a_node_back_where_the_code_is_here(
     restore: &dyn Fn(&Folder, &Label) -> Result<Occupant, FolderError>,
 ) {
-    let m = Memory::with(&[("colour/warm.wgsl", &warm("1", "0.5", BODY))]);
+    let m = Memory::with(&[("map/warm.wgsl", &warm("1", "0.5", BODY))]);
     let f = scan(&m);
     let mut g = stain_with(f.shader("me/warm").expect("mine").occupant());
     g.set_param(NodeId(2), "gain", vec![1.0]).expect("a value");
@@ -1263,7 +1257,7 @@ fn check_a_records_label_puts_a_node_back_where_the_code_is_here(
         Ok(f.shader("me/warm").expect("mine").occupant())
     );
     let other = scan(&Memory::with(&[(
-        "colour/warm.wgsl",
+        "map/warm.wgsl",
         &warm("1", "0.5", BODY_2),
     )]));
     assert!(restore(&other, &l).is_err(), "other code put back");
@@ -1369,7 +1363,7 @@ fn check_save_edit_refuses_a_moved_file(
     let v1 = warm("1", "0.5", BODY);
     let v2 = warm("2", "0.5", BODY_2);
     let edit_of = |base: &str| {
-        let f = scan(&Memory::with(&[("colour/warm.wgsl", base)]));
+        let f = scan(&Memory::with(&[("map/warm.wgsl", base)]));
         let g = stain_with(f.shader("me/warm").expect("mine").occupant());
         let o = edited(&g, NodeId(2), &format!("{base}// an edit\n")).expect("an edit");
         through_apply(
@@ -1390,23 +1384,23 @@ fn check_save_edit_refuses_a_moved_file(
         assert!(m.writes.borrow().is_empty(), "{what}: a refused save wrote");
     };
     // Made from version 1; the folder holds version 2.
-    let mut m = Memory::with(&[("colour/warm.wgsl", &v2)]);
+    let mut m = Memory::with(&[("map/warm.wgsl", &v2)]);
     let f = scan(&m);
     refused("an older file's edit", &edit_of(&v1), &f, &mut m);
     // Made on another machine, whose `me/warm` is other code.
     let theirs = v1.replace("0.2, 0.1", "0.9, 0.9");
     refused("another machine's edit", &edit_of(&theirs), &f, &mut m);
     // The file changes after the scan.
-    let mut m = Memory::with(&[("colour/warm.wgsl", &v1)]);
+    let mut m = Memory::with(&[("map/warm.wgsl", &v1)]);
     let f = scan(&m);
     m.files
-        .insert("colour/warm.wgsl".into(), v2.as_bytes().to_vec());
+        .insert("map/warm.wgsl".into(), v2.as_bytes().to_vec());
     refused("a file changed since the scan", &edit_of(&v1), &f, &mut m);
     // As it was: written.
-    let mut m = Memory::with(&[("colour/warm.wgsl", &v1)]);
+    let mut m = Memory::with(&[("map/warm.wgsl", &v1)]);
     let f = scan(&m);
     save(&edit_of(&v1), &f, &mut m).unwrap_or_else(|e| panic!("{e}"));
-    assert_eq!(*m.writes.borrow(), ["colour/warm.wgsl"]);
+    assert_eq!(*m.writes.borrow(), ["map/warm.wgsl"]);
 }
 
 fn save_node_2(g: &StainGraph, f: &Folder, m: &mut Memory) -> Result<(), FolderError> {
@@ -1475,7 +1469,7 @@ fn save_by_line(g: &StainGraph, _: &Folder, m: &mut Memory) -> Result<(), Folder
             }
         })
         .collect();
-    let file = "colour/me.kept.wgsl";
+    let file = "map/me.kept.wgsl";
     m.write(file, rewritten.as_bytes(), false)
         .map_err(|e| FolderError::Io(file.to_owned(), e.to_string()))
 }
@@ -1496,7 +1490,7 @@ type Read = dyn Fn(&Memory) -> (Vec<String>, Vec<String>);
 fn check_ids_differing_in_capitals_are_one(read: &Read) {
     let upper = warm("1", "1.0", BODY).replace("me/warm", "me/Warm");
     let lower = warm("1", "1.0", BODY_2);
-    let memory = Memory::with(&[("colour/a.wgsl", &upper), ("colour/b.wgsl", &lower)]);
+    let memory = Memory::with(&[("map/a.wgsl", &upper), ("map/b.wgsl", &lower)]);
     let (ids, why) = read(&memory);
     assert!(
         ids == ["me/Warm"],
