@@ -1479,12 +1479,12 @@ fn check_halves(run: &Play) {
         "the pan asked no checkered half: {:?}",
         run.flavours
     );
-    // Every checkered half asked is followed by its own whole half before the next landing's checkered one.
-    for pair in run.flavours.windows(2) {
-        if let [(k, true), (next, true)] = *pair {
-            panic!("a checkered half at {k:?} was followed by another at {next:?}: no whole half between them");
-        }
-    }
+    // Read off the marches, not the asks: a whole half the view's own quads already in flight cover asks nothing.
+    assert!(
+        run.max_step <= 1,
+        "a texel went on {} landings in one job of the pan",
+        run.max_step
+    );
     assert_eq!(
         run.from_zero_after_first, 0,
         "{} marches began from zero after the pan's first landing",
@@ -1493,7 +1493,8 @@ fn check_halves(run: &Play) {
 }
 
 /// In a pan under Motion only, each landing is marched in two halves: a checkered half and then its whole one, the
-/// cover's marches kept between them, so no march after the first landing begins from zero. Controls: a cover quad held
+/// cover's marches kept between them, so no texel goes on two landings in one job and no march after the first landing
+/// begins from zero. Controls: a cover quad held
 /// in either flavour never asked again; a cover quad's march dropped once held.
 #[test]
 fn checkerboard_in_a_pan_each_landing_is_marched_in_halves() {
@@ -1502,20 +1503,16 @@ fn checkerboard_in_a_pan_each_landing_is_marched_in_halves() {
         CheckerControls::default(),
         true,
     ));
-    rejects_with(
-        "the second half never asked",
-        "no whole half between",
-        || {
-            check_halves(&play(
-                Checkerboard::MotionOnly,
-                CheckerControls {
-                    cover_any_flavour: true,
-                    ..Default::default()
-                },
-                true,
-            ))
-        },
-    );
+    rejects_with("the second half never asked", "landings in one job", || {
+        check_halves(&play(
+            Checkerboard::MotionOnly,
+            CheckerControls {
+                cover_any_flavour: true,
+                ..Default::default()
+            },
+            true,
+        ))
+    });
     rejects_with("the cover's marches dropped", "began from zero", || {
         check_halves(&play(
             Checkerboard::MotionOnly,

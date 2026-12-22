@@ -444,7 +444,11 @@ enum Back {
 fn check_back_to_zero(back: Back, ahead: bool) {
     let landing = 5 * 2 * engine::quadtree::cache::quad_bytes(N);
     let source = Threaded::with_workers(Arc::new(Hiding { ahead }), 2);
-    let mut rig = Rig::on(started(0.5), source, N, |s| {
+    // Each picture in play is compared with the whole march at its landing: the checkerboard, which shows half the
+    // texels a landing behind in play, is off (its own tests hold what it draws).
+    let mut sim = started(0.5);
+    sim.quality.checkerboard = engine::contract::sim_config::Checkerboard::Off;
+    let mut rig = Rig::on(sim, source, N, |s| {
         s.play_waiting(Duration::from_secs(60))
             .with_cache_of(landing * 3 / 2)
     });
