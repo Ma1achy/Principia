@@ -90,6 +90,18 @@ slow-timeout = { period = "120s", terminate-after = 8 }
 filter = "binary_id(=gui) & test(=tests::real_recompute::the_quads_follow_the_span_of_the_field_shown)"
 threads-required = "num-test-threads"
 
+# The gui tests that play a real side through many landings and wait on it: the checkerboard's plays and stops, Loop
+# on latch, and the refined play. Each starts a march of its own on worker threads; four side by side on a 4-core
+# shard starve each other past their hang guards. In the group `gui-heavy` they run one at a time, beside the other
+# tests. The `ci` profile inherits this override.
+[[profile.default.overrides]]
+filter = """
+    (binary_id(=gui) & test(/^tests::real_scrub::checkerboard_/))
+    | (binary_id(=gui) & test(=tests::real_transport::real_loop_restarts_on_latch))
+    | (binary_id(=gui) & test(=tests::real_transport::real_play_draws_the_refined_quads))
+"""
+test-group = "gui-heavy"
+
 # The tests that catch the mutants of the projection, drift, golden-scene and colour-look sources run first, ahead of
 # the slow GPU suites. It is for the mutants gate again: a mutant runs its package's tests in priority and then name
 # order until one fails, and `--max-fail=1:immediate` (`.cargo/mutants.toml`) stops the run there at once. In name order
@@ -147,6 +159,7 @@ run-wrapper = "queue-pidns"
 
 [test-groups]
 xtask-cargo = { max-threads = 1 }
+gui-heavy = { max-threads = 1 }
 
 # The CI split: the tests that need the built kernel, `target/spirv/kernel.spv` and `kernel.wgsl`,
 # which `cargo xtask build-kernel` writes, run in CI's `gpu-kernel` job under the `gpu-kernel` profile, the codegen
