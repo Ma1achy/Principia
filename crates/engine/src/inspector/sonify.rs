@@ -1,6 +1,6 @@
 //! Listen's analysis (`docs/design/principia_listen.md` §1 to §4, §6, §7 and §9's effect inputs): the hovered IC's
 //! `computeIC` run read as a signal, its spectrum, its pitch and its loudness. Everything here is a pure function of the
-//! run and the settings, on the CPU, so the inspector's worker runs it and the frame loop pays nothing.
+//! run and the settings, on the CPU, so a worker runs it and the frame loop pays nothing.
 //!
 //! **Don't use `θ` where `e^{iθ}` goes**: `θ + 2π` is the same point, so the angle drifts and a sawtooth's harmonics
 //! land in the spectrum. **Don't take a real FFT of the complex channel**: the sign of its frequency is the stereo
@@ -18,6 +18,7 @@ use crate::contract::sample::Start;
 use crate::contract::sim_config::SimConfig;
 use crate::field::chart::{Decode, Held};
 use crate::hover::stepped::SteppedRun;
+use crate::quadtree::repeat::Repeats;
 
 /// One `computeIC` run as Listen reads it: the masses (total 1, `G = 1`) and, per sample, the time, the positions and
 /// the velocities of the three bodies.
@@ -149,24 +150,14 @@ impl Run {
     }
 }
 
-/// The start under the figure point `at`, `(s, t)` in the sim key's window, decoded at f64 from the chart the field is
-/// computed with.
+/// The start under the figure point `at`, `(s, t)` in the sim key's window: the field's decode there, at f64.
 pub fn start_at(sim: &SimConfig, at: [f64; 2]) -> Result<Start, ComputeError> {
-    // The third-body plane's and the Šuvakov plane's decode is not checked against the field's here: refuse it rather
-    // than sound an unverified start.
-    if matches!(
-        sim.chart.id,
-        crate::contract::sim_config::ChartId::ThirdBody { .. }
-            | crate::contract::sim_config::ChartId::SuvakovPlane { .. }
-    ) {
-        return Err(ComputeError(
-            "the run is decoded from the latent chart only".into(),
-        ));
-    }
-    let uv = sim.chart.window.at(at[0], at[1]);
-    let out = Held::of(sim)
-        .and_then(|chart| chart.decode(uv, sim))
-        .map_err(|e| ComputeError(e.to_string()))?;
+    let refused = |e: crate::field::FieldError| ComputeError(e.to_string());
+    let chart = Held::of(sim).map_err(refused)?;
+    chart.check_hold(sim.chart.lz_star).map_err(refused)?;
+    // Past a repeating axis's first period the field decodes the point it repeats, as here.
+    let uv = Repeats::of_sim(sim).reduce(sim.chart.window.at(at[0], at[1]));
+    let out = chart.decode(uv, sim).map_err(refused)?;
     Ok(Start::new(&out.ic, out.degenerate))
 }
 

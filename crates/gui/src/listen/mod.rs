@@ -1,0 +1,572 @@
+//! Listen in the app (`principia_listen.md` §5, §10 to §12): the run the figure traces, under the cursor or pinned, is
+//! read as sound ([`run`]), its lines are voiced ([`synth`]), and its spectrum, spectrogram and values are drawn below
+//! the listen row ([`view`]).
+//!
+//! **One run, two horizons.** The run heard is the one traced: the same start by the same march. A cursor held still, or a
+//! pin, sends it on past the map's horizon to Listen's own, and the longer line and the longer sound come in in one
+//! frame: [`Listen::update`] takes a made run whole, and the app draws [`Listen::line`] after it. A run its event ended
+//! has nowhere to go on to.
+
+pub mod known;
+pub mod run;
+pub mod spectrogram;
+pub mod spectrum;
+pub mod synth;
+pub mod view;
+
+use std::sync::Arc;
+
+use engine::contract::sample::Start;
+use engine::contract::sim_config::SimConfig;
+use engine::hover::path::Line;
+use engine::inspector::sonify::{self, Branch, Listening, Settings, Sound};
+
+use crate::real::orbits::Site;
+use known::{Known, Sweep};
+use run::{Heard, Job, Key, Worker};
+use synth::{Shared, Target};
+use view::note;
+
+/// How long the cursor is held on a start before its run goes on, in seconds.
+pub const DWELL: f64 = 0.280;
+
+/// The run to hear.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Source {
+    pub start: Start,
+    /// The boundaries its trace is cut at while the cursor moves.
+    pub budget: Option<u32>,
+    /// Whether it is pinned.
+    pub held: bool,
+    /// Its figure point.
+    pub at: [f64; 2],
+}
+
+/// What Listen reads each frame.
+pub struct Frame<'a> {
+    /// The listen toggle.
+    pub on: bool,
+    /// The pinned run, or the one under the cursor; none leaves the last one sounding.
+    pub source: Option<Source>,
+    pub sim: &'a SimConfig,
+    /// Where the figure draws traces.
+    pub site: Option<Site>,
+    /// The time the trace's head stands at while it plays.
+    pub head: Option<f64>,
+    /// The frame's time, in seconds.
+    pub now: f64,
+    /// Whether the map has nothing to compute.
+    pub idle: bool,
+}
+
+/// What a run was asked for with.
+#[derive(Clone, PartialEq)]
+struct Asked {
+    key: Key,
+    settings: Settings,
+    site: Option<Site>,
+}
+
+/// Listen's state in the app.
+pub struct Listen {
+    worker: Worker,
+    shared: Arc<Shared>,
+    #[cfg(any(
+        target_os = "macos",
+        target_os = "windows",
+        target_arch = "wasm32",
+        feature = "audio"
+    ))]
+    output: Option<Result<synth::Output, String>>,
+    asked: Option<Asked>,
+    pending: bool,
+    /// The run last sent here, and since when it has been that start.
+    source: Option<(Source, f64)>,
+    /// Whether a frame is due for a dwell still running.
+    ripening: bool,
+    pub settings: Settings,
+    pub volume: f64,
+    /// How far a held run goes, in time units: 20, 60, 150 or 400.
+    pub horizon: f64,
+    /// The seconds a sweep takes.
+    pub sweep_seconds: f64,
+    pub(crate) sweep: Option<Sweep>,
+    sweep_asked: bool,
+    /// The known orbit asked for, for the app to pin.
+    pub(crate) known: Option<Known>,
+    /// Puts the controls above the readouts and the plots (a capture's step, which has no scrolling).
+    pub controls_first: bool,
+    pub(crate) heard: Option<Heard>,
+    /// Counts the readings that came in, so the spectrogram's texture is made once for each.
+    generation: u64,
+    texture: Option<(u64, eframe::egui::TextureHandle)>,
+    pub(crate) failure: Option<String>,
+    on: bool,
+    last: Target,
+}
+
+impl Default for Listen {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Listen {
+    pub fn new() -> Self {
+        Self::on_worker(Worker::new())
+    }
+
+    /// Its runs made in frame slices, as in the browser.
+    pub fn in_frames() -> Self {
+        Self::on_worker(Worker::frames())
+    }
+
+    fn on_worker(worker: Worker) -> Self {
+        Listen {
+            worker,
+            shared: Arc::new(Shared::default()),
+            #[cfg(any(
+                target_os = "macos",
+                target_os = "windows",
+                target_arch = "wasm32",
+                feature = "audio"
+            ))]
+            output: None,
+            asked: None,
+            pending: false,
+            source: None,
+            ripening: false,
+            settings: Settings::default(),
+            volume: 0.6,
+            horizon: 60.0,
+            sweep_seconds: 10.0,
+            sweep: None,
+            sweep_asked: false,
+            known: None,
+            controls_first: false,
+            heard: None,
+            generation: 0,
+            texture: None,
+            failure: None,
+            on: false,
+            last: Target::default(),
+        }
+    }
+
+    /// Whether Listen is sounding.
+    pub fn on(&self) -> bool {
+        self.on
+    }
+
+    /// Whether a run is being made, a dwell is running or a sweep is under way, so the app draws on.
+    pub fn busy(&self) -> bool {
+        self.on && (self.pending || self.ripening || self.sweep.is_some())
+    }
+
+    /// Whether a run is being made.
+    #[cfg(test)]
+    pub fn pending(&self) -> bool {
+        self.pending
+    }
+
+    /// Starts a sweep along the current run's row, or stops the one under way.
+    pub fn press_sweep(&mut self) {
+        if self.sweep.take().is_none() {
+            self.sweep_asked = true;
+        }
+    }
+
+    /// One frame ([`Frame`]): asks for the run to hear, takes in what was made, and sets the sound to it.
+    pub fn update(&mut self, frame: Frame<'_>) {
+        let turned_on = frame.on && !self.on;
+        if turned_on {
+            self.open_output();
+        }
+        self.on = frame.on;
+        if !frame.on {
+            self.sweep = None;
+            self.silence();
+            self.cancel();
+            return;
+        }
+        if std::mem::take(&mut self.sweep_asked) {
+            let row = self.source.as_ref().map(|(s, _)| s.at[1]);
+            self.sweep = Some(Sweep::begin(frame.now, row, self.sweep_seconds));
+        }
+        let swept = self.swept(&frame);
+        let source = swept
+            .or(frame.source)
+            .filter(|source| source.start.is_finite());
+        if let Some(source) = source {
+            let since = match &self.source {
+                Some((was, since)) if was.start == source.start => *since,
+                _ => frame.now,
+            };
+            self.source = Some((source, since));
+        }
+        self.ripening = false;
+        self.ask(&frame, source.is_some(), swept.is_some());
+        let mut fade = if self.last.n == 0 || frame.head.is_some() {
+            synth::FOLLOW
+        } else {
+            synth::SETTING
+        };
+        if let Some(taken) = self.take(frame.idle) {
+            fade = taken;
+        }
+        if turned_on {
+            fade = synth::TURNED_ON;
+        }
+        let target = Target {
+            fade,
+            ..Target::of(&self.sound(frame.head), self.volume)
+        };
+        if !target.same(&self.last) {
+            self.last = target;
+            self.shared.set(target);
+        }
+    }
+
+    /// The run of the sweep's point, which ends once it is across.
+    fn swept(&mut self, frame: &Frame<'_>) -> Option<Source> {
+        let sweep = self.sweep?;
+        let Some(at) = sweep.at(frame.now) else {
+            self.sweep = None;
+            return None;
+        };
+        Some(Source {
+            start: sweep.start(frame.sim, frame.now)?,
+            budget: None,
+            held: false,
+            at,
+        })
+    }
+
+    /// Asks for the run to hear where it is not the one heard or asked for. `present`: the source is still there, not
+    /// kept from a cursor that left; `sweeping`: it is the sweep's.
+    fn ask(&mut self, frame: &Frame<'_>, present: bool, sweeping: bool) {
+        let Some((source, since)) = self.source else {
+            return;
+        };
+        let far = SimConfig {
+            horizon: engine::contract::sim_config::Horizon {
+                t: self.horizon,
+                ..frame.sim.horizon.clone()
+            },
+            ..frame.sim.clone()
+        };
+        let keys = Key::new(source.start, frame.sim, source.budget).and_then(|now| {
+            Ok((
+                now,
+                Key::new(source.start, frame.sim, None)?,
+                Key::new(source.start, &far, None)?,
+            ))
+        });
+        let (now, near, onward) = match keys {
+            Ok(keys) => keys,
+            Err(e) => {
+                self.failure = Some(e);
+                return;
+            }
+        };
+        let current = self.heard.as_ref().filter(|h| h.near == near);
+        // A run heard whole is not cut again.
+        let mut want = match current {
+            Some(_) if now.budget.is_some() => near.clone(),
+            _ => now,
+        };
+        let whole = current.filter(|h| h.key.budget.is_none());
+        if let Some(heard) = whole.filter(|_| self.horizon > frame.sim.horizon.t) {
+            if heard.bounded() {
+                // The plan is unclear on a run kept from a cursor that left; it follows a change of the horizon, because
+                // it is the run shown, but goes on no further by itself.
+                let held = source.held || frame.now - since >= DWELL;
+                if heard.onward() || (present && !sweeping && held) {
+                    want = onward;
+                } else {
+                    self.ripening = present && !sweeping;
+                }
+            } else if heard.marched.run.t_end() <= self.horizon {
+                want = heard.key.clone();
+            }
+        }
+        if current.is_some_and(|h| h.key.budget.is_some()) && want == near && !present {
+            want = current.expect("just read").key.clone();
+        }
+        let goes_on = want.budget.is_none() && want != near;
+        let asked = Asked {
+            // Only a line the figure has no other trace for is placed: a longer run's and the sweep's.
+            site: frame.site.clone().filter(|_| goes_on || sweeping),
+            key: want,
+            settings: self.settings,
+        };
+        if self.asked.as_ref() == Some(&asked) {
+            return;
+        }
+        let made = self.heard.as_ref().is_some_and(|h| {
+            h.key == asked.key
+                && h.read.listening.settings == asked.settings
+                && (asked.site.is_none() || h.placed.as_ref().map(|p| &p.0) == asked.site.as_ref())
+        });
+        self.asked = Some(asked.clone());
+        self.pending = !made;
+        if made {
+            self.worker.cancel();
+            return;
+        }
+        self.worker.submit(Job {
+            key: asked.key,
+            near,
+            sim: if goes_on { far } else { frame.sim.clone() },
+            settings: asked.settings,
+            site: asked.site,
+            have: self.heard.clone().map(Arc::new),
+        });
+    }
+
+    fn cancel(&mut self) {
+        self.worker.cancel();
+        self.asked = None;
+        self.pending = false;
+        self.ripening = false;
+    }
+
+    /// Takes in what was made; the fade to it.
+    fn take(&mut self, idle: bool) -> Option<f32> {
+        let (key, made) = self.worker.poll(idle)?;
+        let asked = self.asked.as_ref()?;
+        let wanted = asked.key == key;
+        match made {
+            // A run going on that nothing asks for any more is dropped; one the cursor has moved on from still sounds.
+            Ok(heard) if wanted || !heard.onward() => {
+                let read = heard.read.listening.settings;
+                let placed = heard.placed.as_ref().map(|p| &p.0) == asked.site.as_ref();
+                if wanted && read == asked.settings && (asked.site.is_none() || placed) {
+                    self.pending = false;
+                }
+                let fade = match &self.heard {
+                    Some(was) if was.key == heard.key => synth::SETTING,
+                    Some(was) if was.near == heard.near && heard.onward() => synth::LONGER_RUN,
+                    _ => synth::NEW_RUN,
+                };
+                if !self
+                    .heard
+                    .as_ref()
+                    .is_some_and(|was| Arc::ptr_eq(&was.read, &heard.read))
+                {
+                    self.generation += 1;
+                }
+                self.heard = Some(heard);
+                self.failure = None;
+                Some(fade)
+            }
+            Ok(_) => None,
+            Err(e) => {
+                if wanted {
+                    self.pending = false;
+                    self.heard = None;
+                    self.failure = Some(e);
+                }
+                None
+            }
+        }
+    }
+
+    /// The line of the run heard, and where it was placed, where the figure has no other trace of it.
+    pub fn line(&self) -> Option<(&Heard, &Site, &Line)> {
+        let heard = self.heard.as_ref().filter(|_| self.on)?;
+        let placed = heard.placed.as_ref()?;
+        Some((heard, &placed.0, placed.1.as_ref()?))
+    }
+
+    /// Whether the line of [`Listen::line`] is the sweep's.
+    pub fn sweeping(&self) -> bool {
+        self.sweep.is_some()
+    }
+
+    fn silence(&mut self) {
+        if self.last.n != 0 {
+            self.last = Target {
+                fade: synth::TURNED_ON,
+                ..Target::default()
+            };
+            self.shared.set(self.last);
+        }
+    }
+
+    #[cfg(any(
+        target_os = "macos",
+        target_os = "windows",
+        target_arch = "wasm32",
+        feature = "audio"
+    ))]
+    fn open_output(&mut self) {
+        if !matches!(self.output, Some(Ok(_))) {
+            self.output = Some(synth::Output::open(self.shared.clone()));
+        }
+    }
+
+    #[cfg(not(any(
+        target_os = "macos",
+        target_os = "windows",
+        target_arch = "wasm32",
+        feature = "audio"
+    )))]
+    fn open_output(&mut self) {}
+
+    /// What sounds with the head at `head`; the whole run's chord with none.
+    pub fn sound(&self, head: Option<f64>) -> Sound {
+        self.heard.as_ref().map_or_else(
+            || Sound {
+                lines: vec![],
+                level: 0.0,
+                entropy: 0.0,
+            },
+            |h| h.read.listening.sound(head),
+        )
+    }
+
+    /// The target the audio was last given.
+    #[cfg(test)]
+    pub fn target(&self) -> &Target {
+        &self.last
+    }
+
+    /// Where the sound goes.
+    pub fn output_line(&self) -> String {
+        #[cfg(any(
+            target_os = "macos",
+            target_os = "windows",
+            target_arch = "wasm32",
+            feature = "audio"
+        ))]
+        {
+            return match &self.output {
+                Some(Ok(o)) => o.name.clone(),
+                Some(Err(e)) => e.clone(),
+                None => "off".into(),
+            };
+        }
+        #[allow(unreachable_code)]
+        "not built with audio".into()
+    }
+
+    /// The analysis that sounds: the whole run's, or in follow mode the frame at the head.
+    pub(crate) fn analysis_of(l: &Listening, head: Option<f64>) -> &sonify::Analysis {
+        match head {
+            Some(t) if l.settings.listen == sonify::Listen::Follow => {
+                let i = l
+                    .frames
+                    .partition_point(|(ft, _)| *ft <= t)
+                    .saturating_sub(1);
+                l.frames.get(i).map_or(&l.whole, |f| &f.1)
+            }
+            _ => &l.whole,
+        }
+    }
+
+    /// The window's labels and values.
+    pub fn rows(&self, head: Option<f64>) -> Vec<(&'static str, String)> {
+        let mut rows = vec![("Output", self.output_line())];
+        let Some(heard) = &self.heard else {
+            let state = match (&self.failure, self.pending) {
+                (_, true) => "analysing".into(),
+                (Some(why), _) => format!("silent: not a system ({why})"),
+                (None, _) => "no run".into(),
+            };
+            rows.push(("State", state));
+            return rows;
+        };
+        let l = &heard.read.listening;
+        let s = &l.settings;
+        let sound = l.sound(head);
+        let a = Self::analysis_of(l, head);
+        let follows = head.is_some() && s.listen == sonify::Listen::Follow;
+        let state = match self.silence_of(heard, &sound, head.filter(|_| follows)) {
+            _ if self.pending => "analysing".into(),
+            Some(why) => format!("silent: {why}"),
+            None => "sounding".into(),
+        };
+        rows.push(("State", state));
+        rows.push(("Run", run_line(heard)));
+        rows.push((
+            "Window",
+            if std::ptr::eq(a, &l.whole) {
+                "whole run".into()
+            } else {
+                format!("at the head · t {:.2}–{:.2}", a.span[0], a.span[1])
+            },
+        ));
+        rows.push((
+            "Pitch",
+            format!("1/t_c → {} Hz, {:+} oct", s.f_ref, l.pitch.shift),
+        ));
+        let branch = match l.pitch.branch {
+            Branch::Bound => "from E (bound)",
+            Branch::Unbound => "from I (E ≥ 0)",
+        };
+        rows.push(("t_c", format!("{:.4} {branch}", l.pitch.t_c)));
+        rows.push(("Entropy", format!("{:.3}", a.entropy)));
+        let clamps = format!("{:.0}–{:.0} %", 100.0 * s.min_level, 100.0 * s.max_level);
+        rows.push((
+            "Movement",
+            if sound.level > 0.0 {
+                let level = 100.0 * sound.level;
+                format!("shape rms {:.3} → level {level:.0} % of {clamps}", a.rms)
+            } else {
+                format!("shape rms {:.1e} → level 0 %", a.rms)
+            },
+        ));
+        rows.push((
+            "Periods per window",
+            if a.periods > 0.0 && a.periods < 20.0 {
+                format!("{:.1} (under 20)", a.periods)
+            } else {
+                format!("{:.1}", a.periods)
+            },
+        ));
+        let mut lines = sound.lines;
+        lines.sort_by(|x, y| y.weight.total_cmp(&x.weight));
+        for (label, line) in ["Peak 1", "Peak 2", "Peak 3", "Peak 4"].iter().zip(&lines) {
+            rows.push((label, note(line.hz)));
+        }
+        if let Some(name) = a.named_interval() {
+            rows.push(("Interval", name.into()));
+        }
+        rows
+    }
+
+    /// Why nothing sounds, where nothing does: `head` the playhead's time while the sound follows it.
+    fn silence_of(&self, heard: &Heard, sound: &Sound, head: Option<f64>) -> Option<String> {
+        let end = heard.marched.run.t_end();
+        if heard.marched.refused() {
+            Some("not a system".into())
+        } else if head.is_some_and(|t| t > end) {
+            Some(match ended_by(heard) {
+                Some(by) => format!("the run ended at t = {end:.2} by {by}"),
+                None => format!("the run ended at t = {end:.2}"),
+            })
+        } else if sound.lines.is_empty() || sound.level == 0.0 {
+            Some("the shape does not move".into())
+        } else {
+            None
+        }
+    }
+}
+
+/// The event that ended a run before its horizon, if one did.
+fn ended_by(heard: &Heard) -> Option<&'static str> {
+    let (state, detail) = heard.marched.ending.filter(|_| !heard.bounded())?;
+    engine::contract::display::name_of(state, detail)
+}
+
+/// How far the run went, of how far it was asked to, and how it ended.
+fn run_line(heard: &Heard) -> String {
+    let end = heard.marched.run.t_end();
+    let how = match (heard.marched.ending, ended_by(heard)) {
+        (None, _) => "truncated: coarser",
+        (Some(_), Some(by)) => by,
+        (Some(_), None) => "bounded",
+    };
+    format!("t = 0–{end:.2} of {} · {how}", heard.horizon)
+}

@@ -2100,30 +2100,6 @@ mod pane2 {
     );
 }
 
-/// A run is decoded from the latent chart only: a key naming the third-body plane is refused, a latent key is not.
-fn check_run_refuses_other_charts(id: engine::contract::sim_config::ChartId) {
-    let mut sim = key(2.0);
-    sim.chart.id = id;
-    assert!(
-        start_at(&sim, [0.3, 0.6]).is_err(),
-        "the run of {id:?} was decoded from the latent chart"
-    );
-}
-
-#[test]
-fn run_refuses_a_key_naming_another_chart() {
-    check_run_refuses_other_charts(
-        engine::contract::sim_config::ChartId::third_body([1.0; 3]).unwrap(),
-    );
-}
-
-negative_control!(
-    run_refuses_a_key_naming_another_chart,
-    "a latent key asserted refused",
-    expected = "was decoded from the latent chart",
-    check_run_refuses_other_charts(engine::contract::sim_config::ChartId::Latent)
-);
-
 // ── The readouts ─────────────────────────────────────────────────────────────────────────────────────────────────
 
 mod readouts {

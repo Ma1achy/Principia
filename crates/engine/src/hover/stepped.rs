@@ -207,6 +207,14 @@ pub struct Marched64 {
     pub ending: Option<(u32, u32)>,
 }
 
+impl Marched64 {
+    /// Whether the start is no system to march: its decode failed.
+    pub fn refused(&self) -> bool {
+        self.ending
+            .is_some_and(|(state, _)| state == STATE_DECODE_FAILED)
+    }
+}
+
 impl SteppedRun {
     /// The march of `start` under `sim`, not begun: to the horizon, or `budget` landings where that is sooner; its
     /// samples no closer than `gap` in time.

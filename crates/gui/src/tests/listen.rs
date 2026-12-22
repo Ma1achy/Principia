@@ -15,11 +15,17 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 use std::sync::Arc;
 
+use engine::contract::interface::EngineInterface;
 use engine::contract::sim_config::SimConfig;
 
-use super::support::{click_scope, frame_texts, headless, real_app, rejects};
+use super::support::{click_scope, frame_texts, headless, real_app, rejects, rejects_with};
 use crate::capture::hover_point;
-use crate::listen::{note, Listen, Shared, Synth, Target, Voicer};
+use crate::listen::known::{Known, Sweep};
+use crate::listen::synth::{Shared, Synth, Target, Voicer};
+use crate::listen::view::note;
+use crate::listen::{spectrogram, Frame, Listen, Source, DWELL};
+use crate::real::orbits::Site;
+use crate::side::EngineSide;
 
 thread_local! {
     static ALLOCATIONS: Cell<usize> = const { Cell::new(0) };
@@ -166,15 +172,56 @@ fn real_sim() -> SimConfig {
     crate::real::start().0
 }
 
-fn wait(listen: &mut Listen, sim: &SimConfig, at: [f64; 2]) {
+/// The start under `at`, as a cursor held there sends it.
+fn under(sim: &SimConfig, at: [f64; 2]) -> Source {
+    Source {
+        start: engine::inspector::sonify::start_at(sim, at).expect("a start"),
+        budget: None,
+        held: false,
+        at,
+    }
+}
+
+fn frame<'a>(sim: &'a SimConfig, source: Option<Source>, now: f64) -> Frame<'a> {
+    Frame {
+        on: true,
+        source,
+        sim,
+        site: Some(site(sim)),
+        head: None,
+        now,
+        idle: true,
+    }
+}
+
+/// The figure over the sim's own plane, drawn 500 points wide.
+fn site(sim: &SimConfig) -> Site {
+    (sim.keyed(), 1.0 / 256.0, [-2.0, -2.0, 2.0, 2.0])
+}
+
+/// Frames at the time `now` until `done`, or two minutes.
+fn frames_until(
+    listen: &mut Listen,
+    sim: &SimConfig,
+    source: Option<Source>,
+    now: f64,
+    done: impl Fn(&Listen) -> bool,
+) {
     let begun = std::time::Instant::now();
     loop {
-        listen.update(true, Some(at), sim, None);
-        if !listen.busy() || begun.elapsed().as_secs() > 120 {
-            break;
+        listen.update(frame(sim, source, now));
+        if done(listen) {
+            return;
         }
-        std::thread::sleep(std::time::Duration::from_millis(20));
+        assert!(begun.elapsed().as_secs() < 120, "the run never came");
+        std::thread::sleep(std::time::Duration::from_millis(2));
     }
+}
+
+fn wait(listen: &mut Listen, sim: &SimConfig, at: [f64; 2]) {
+    let source = Some(under(sim, at));
+    listen.update(frame(sim, source, 0.0));
+    frames_until(listen, sim, source, 0.0, |l| !l.pending());
 }
 
 #[test]
@@ -186,22 +233,20 @@ fn listen_hover_run_on_the_real_engine() {
     println!("{rows:#?}");
     let has = |label: &str| rows.iter().any(|(l, _)| *l == label);
     assert!(
-        has("t_c") && has("Octave shift") && has("Entropy"),
+        has("t_c") && has("Pitch") && has("Entropy"),
         "no analysis in {rows:?}"
     );
-    let sound = listen.last_sound();
+    let sound = listen.sound(None);
     assert!(
         !sound.lines.is_empty(),
         "the run at the cursor voices nothing: {rows:?}"
     );
     rejects("a run that never arrived", || {
-        let mut idle = Listen::new();
-        let rows = idle.rows(None);
+        let rows = Listen::new().rows(None);
         assert!(
             rows.iter().any(|(l, _)| *l == "t_c"),
             "no analysis in {rows:?}"
         );
-        idle.update(false, None, &sim, None);
     });
 }
 
@@ -275,13 +320,19 @@ fn listen_window_draws_every_glyph_it_can_show() {
     wait(&mut listen, &sim, [0.57, 0.55]);
     gather(&listen, None);
     gather(&listen, Some(3.0));
+    gather(&listen, Some(1e6));
+    let heard = listen.heard.as_ref().expect("a run");
+    let read = &heard.read.listening;
+    for (a, whole) in [(&read.whole, true), (&read.frames[3].1, false)] {
+        texts.push(crate::listen::spectrum::title(read, a, whole));
+    }
     // Every note name, at the extremes of the pitch fit and both signs of the cents.
     for step in 0..120 {
         let hz = 110.0 * libm::pow(2.0, f64::from(step) / 12.0 + 0.013);
         texts.push(note(hz));
         texts.push(note(hz * 0.99));
     }
-    texts.extend(crate::listen_view::texts());
+    texts.extend(crate::listen::view::texts());
     texts.push(listen.output_line());
     let bad = undrawn(&texts);
     assert!(bad.is_empty(), "no glyph for {bad:?} in the window's texts");
@@ -422,7 +473,7 @@ fn listen_starts_at_the_proof_of_concepts_defaults() {
 /// its dot, as a placement that ignores its neighbours would, and those do overlap.
 #[test]
 fn spectrum_peak_chips_never_overlap() {
-    use crate::listen_view::peak_chips;
+    use crate::listen::spectrum::peak_chips;
     use eframe::egui::{pos2, Rect};
     let plot = Rect::from_min_max(pos2(40.0, 32.0), pos2(500.0, 150.0));
     let dots = [
@@ -461,10 +512,11 @@ fn listen_asks_again(edit: impl FnOnce(&mut SimConfig)) -> bool {
     sim.horizon.t = 4.0;
     let mut listen = Listen::new();
     wait(&mut listen, &sim, [0.57, 0.55]);
-    assert!(!listen.busy(), "the first run did not land");
+    assert!(!listen.pending(), "the first run did not land");
+    let source = Some(under(&sim, [0.57, 0.55]));
     edit(&mut sim);
-    listen.update(true, Some([0.57, 0.55]), &sim, None);
-    listen.busy()
+    listen.update(frame(&sim, source, 0.0));
+    listen.pending()
 }
 
 #[test]
@@ -483,4 +535,679 @@ fn listen_a_tau_edit_asks_nothing() {
             );
         },
     );
+}
+
+// --- The longer run (`listen_dwell`) ---------------------------------------------------------------------------------
+//
+// Pass criteria, fixed before the first run. The map's horizon is 20, Listen's 60, the runs the figure-eight (bounded),
+// one its event ends before 20 and one that parts without stopping; each is made on the thread and in frame slices.
+// - **Held, it goes on**: 0.27 s after the start came nothing past the map's horizon is asked for; from 0.28 s it is, and
+//   a pin asks for it in the first frame after its first run landed.
+// - **In one frame**: in the frame the target first changes to the longer run's, its line is there, of the same march,
+//   reaching past t = 59; in every frame before, neither is. The fade is 260 ms.
+// - **It is the same run going on**: the longer run's samples begin with the shorter one's.
+// - **An ended run is not extended**, however long it is held.
+// - **A cursor that moves on cancels it**: no longer run of the start it left is ever heard.
+// - **The map**: in the app, held for a second on one point, the number of quads computed does not change.
+
+/// What a frame shows of Listen: how far the sound's run went, and how far its line does.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Shown {
+    sound: f64,
+    line: Option<f64>,
+}
+
+fn shown(listen: &Listen) -> Option<Shown> {
+    let heard = listen.heard.as_ref()?;
+    Some(Shown {
+        sound: heard.read.listening.t_end,
+        line: listen
+            .line()
+            .and_then(|(_, _, line)| line.marks.last().map(|m| m.0)),
+    })
+}
+
+/// Fails unless every frame's sound is of the run its line is, past the map's horizon `t`.
+fn check_together(frames: &[Shown], t: f64) {
+    for shown in frames {
+        let (heard, drawn) = (
+            shown.sound > t + 0.5,
+            shown.line.is_some_and(|l| l > t + 0.5),
+        );
+        assert!(
+            heard == drawn,
+            "the sound and the trace are not of one run: {shown:?}"
+        );
+    }
+    let last = frames.last().expect("frames");
+    assert!(last.sound > 59.0, "the run did not go on: {last:?}");
+}
+
+fn known(which: Known) -> Source {
+    Source {
+        start: which.start(),
+        budget: None,
+        held: false,
+        at: [0.5; 2],
+    }
+}
+
+fn twenty() -> SimConfig {
+    let mut sim = real_sim();
+    sim.horizon.t = 20.0;
+    sim
+}
+
+/// The frames from the first run's landing to the longer one's, the start `held` or dwelt on.
+fn goes_on(mut listen: Listen, held: bool) -> Vec<Shown> {
+    let sim = twenty();
+    let source = Some(Source {
+        held,
+        ..known(Known::Eight)
+    });
+    // Held or not, the first run is asked for first: what ends it is not known before.
+    listen.update(frame(&sim, source, 5.0));
+    let far = |l: &Listen| shown(l).is_some_and(|s| s.sound > 20.5);
+    frames_until(&mut listen, &sim, source, 5.0, |l| l.heard.is_some());
+    let short = listen.heard.clone().expect("a run");
+    assert!(short.bounded() && !short.onward());
+    let mut frames = vec![shown(&listen).unwrap()];
+    if !held {
+        listen.update(frame(&sim, source, 5.0 + DWELL - 0.01));
+        assert!(!listen.pending(), "it went on before the dwell");
+        assert!(listen.busy(), "no frame is asked for at the dwell's end");
+    }
+    let now = if held { 5.0 } else { 5.0 + DWELL + 1e-9 };
+    listen.update(frame(&sim, source, now));
+    assert!(listen.pending(), "it was not asked to go on");
+    let before = *listen.target();
+    while !far(&listen) {
+        frames.push(shown(&listen).unwrap());
+        assert!(listen.target().same(&before), "the sound changed first");
+        listen.update(frame(&sim, source, now));
+        std::thread::sleep(std::time::Duration::from_micros(200));
+        assert!(frames.len() < 200_000, "the longer run never came");
+    }
+    frames.push(shown(&listen).unwrap());
+    assert!(!listen.target().same(&before), "the sound did not change");
+    assert_eq!(listen.target().fade, 0.260);
+    let long = listen.heard.clone().expect("a run");
+    let n = short.marched.run.t.len() - 1;
+    assert!(
+        long.marched.run.r[..n] == short.marched.run.r[..n],
+        "the longer run is another run"
+    );
+    // The cursor gone, it is still the run shown.
+    listen.update(frame(&sim, None, now + 1.0));
+    assert!(!listen.pending() && far(&listen));
+    frames
+}
+
+/// Whether the run of `source`, held a minute, was asked to go on past the first that landed.
+fn asked_on(source: Source) -> bool {
+    let sim = twenty();
+    let mut listen = Listen::new();
+    frames_until(&mut listen, &sim, Some(source), 0.0, |l| l.heard.is_some());
+    listen.update(frame(&sim, Some(source), 60.0));
+    listen.pending() || listen.heard.as_ref().unwrap().onward()
+}
+
+/// Burrau's triangle at three tenths of its size, whose bodies collide well before t = 20.
+fn ended_start() -> Source {
+    let mut source = known(Known::Burrau);
+    source.start.r = source.start.r.map(|r| r.map(|x| 0.3 * x));
+    source
+}
+
+/// A start of the default map whose bodies part before t = 20, by an event its march does not stop at.
+fn parted_start() -> Source {
+    under(&twenty(), [0.57, 0.55])
+}
+
+#[test]
+fn listen_dwell() {
+    for held in [false, true] {
+        for listen in [Listen::new(), Listen::in_frames()] {
+            check_together(&goes_on(listen, held), 20.0);
+        }
+    }
+    let check_ended = |source: Source| {
+        assert!(!asked_on(source), "a run its event ended was sent on");
+    };
+    for ended in [ended_start(), parted_start()] {
+        check_ended(ended);
+        check_ended(Source {
+            held: true,
+            ..ended
+        });
+    }
+    rejects_with("a run that can go on", "was sent on", || {
+        check_ended(known(Known::Eight))
+    });
+    rejects_with("the sound without the trace", "not of one run", || {
+        let mut frames = goes_on(Listen::new(), true);
+        frames.last_mut().unwrap().line = None;
+        check_together(&frames, 20.0);
+    });
+}
+
+/// The longest run heard of the first start, the cursor `moving` on once its longer run is asked for.
+fn heard_after_leaving(mut listen: Listen, moving: bool) -> f64 {
+    let sim = twenty();
+    let first = Some(known(Known::Eight));
+    frames_until(&mut listen, &sim, first, 0.0, |l| l.heard.is_some());
+    listen.update(frame(&sim, first, 1.0));
+    assert!(listen.pending(), "it was not asked to go on");
+    let next = if moving {
+        Some(under(&sim, [0.57, 0.55]))
+    } else {
+        first
+    };
+    let mut longest = 0.0_f64;
+    for _ in 0..600 {
+        listen.update(frame(&sim, next, 1.1));
+        let heard = listen.heard.as_ref().unwrap();
+        if heard.key.start == first.unwrap().start {
+            longest = longest.max(heard.read.listening.t_end);
+        }
+        if !listen.pending() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    longest
+}
+
+#[test]
+fn listen_dwell_cancelled() {
+    let check = |longest: f64| assert!(longest < 20.5, "the run the cursor left went on");
+    check(heard_after_leaving(Listen::new(), true));
+    check(heard_after_leaving(Listen::in_frames(), true));
+    rejects_with("a cursor that stays", "went on", || {
+        check(heard_after_leaving(Listen::new(), false))
+    });
+}
+
+/// While the map computes, a run made in frame slices goes on by nothing; the run under the cursor is still made.
+#[test]
+fn listen_dwell_waits_for_the_map() {
+    let sim = twenty();
+    let run = |idle: bool| {
+        let mut listen = Listen::in_frames();
+        let source = Some(known(Known::Eight));
+        let step = |listen: &mut Listen, now: f64| {
+            listen.update(Frame {
+                idle,
+                ..frame(&sim, source, now)
+            });
+        };
+        for _ in 0..20_000 {
+            step(&mut listen, 0.0);
+            if listen.heard.is_some() {
+                break;
+            }
+        }
+        assert!(listen.heard.is_some(), "the run under the cursor waited");
+        for _ in 0..20_000 {
+            step(&mut listen, 1.0);
+            if !listen.pending() {
+                break;
+            }
+        }
+        listen.heard.unwrap().onward()
+    };
+    let check = |went_on: bool| assert!(!went_on, "it went on under a computing map");
+    check(run(false));
+    rejects_with("an idle map", "went on under", || check(run(true)));
+}
+
+// --- The spectrogram is display only (`listen_display_only`) ----------------------------------------------------------
+//
+// Pass criteria, fixed before the first run, on the figure-eight and a run of the map to t = 60:
+// - What Listen voices, its whole analysis and every frame, is `Listening::of` the run alone, bit for bit, under every
+//   window kind: nothing the picture does reaches it.
+// - Each column's row is §11's formula worked out again from the frame's spectrum to 10⁻⁹, and blank exactly where its bin is
+//   under 4 or past the last.
+// - Each silence names its reason.
+
+/// §11's formula, written out from the document.
+fn contrast(mono: &[f32], df: f64, hz_per: f64) -> Vec<Option<f64>> {
+    let rows = 240;
+    let (lo, hi) = (30.0_f64.ln(), 6000.0_f64.ln());
+    let raw: Vec<Option<f64>> = (0..rows)
+        .map(|r| {
+            let f = (lo + (hi - lo) * (1.0 - (f64::from(r) + 0.5) / f64::from(rows))).exp();
+            let k = f / hz_per / df;
+            let k0 = k.floor();
+            if k0 < 4.0 || k0 as usize + 1 >= mono.len() {
+                return None;
+            }
+            let (a, b) = (mono[k0 as usize], mono[k0 as usize + 1]);
+            let m = f64::from(a) * (1.0 - (k - k0)) + f64::from(b) * (k - k0);
+            Some(20.0 * m.max(f64::MIN_POSITIVE).log10())
+        })
+        .collect();
+    let top = raw.iter().flatten().fold(f64::MIN, |a, b| a.max(*b));
+    let raw: Vec<Option<f64>> = raw.iter().map(|v| v.map(|v| v.max(top - 90.0))).collect();
+    (0..raw.len())
+        .map(|r| {
+            let near: Vec<f64> = (0..raw.len())
+                .filter(|s| s.abs_diff(r) <= 16)
+                .filter_map(|s| raw[s])
+                .collect();
+            let mean = near.iter().sum::<f64>() / near.len() as f64;
+            raw[r].map(|db| ((db - mean + 3.0) / 14.0).clamp(0.0, 1.0).powf(0.8))
+        })
+        .collect()
+}
+
+fn check_column(got: &[Option<f64>], want: &[Option<f64>]) {
+    assert_eq!(got.len(), want.len());
+    for (r, (g, w)) in got.iter().zip(want).enumerate() {
+        let same = match (g, w) {
+            (Some(g), Some(w)) => (g - w).abs() < 1e-9,
+            (None, None) => true,
+            _ => false,
+        };
+        assert!(same, "row {r} is {g:?}, not the formula's {w:?}");
+    }
+}
+
+fn check_voiced(
+    heard: &engine::inspector::sonify::Listening,
+    alone: &engine::inspector::sonify::Listening,
+) {
+    assert!(heard == alone, "the picture reached what is voiced");
+}
+
+#[test]
+fn listen_display_only() {
+    use engine::inspector::sonify::{Listening, WindowKind};
+    let sim = twenty();
+    let mut listen = Listen::new();
+    let mut seen = 0;
+    for source in [known(Known::Eight), under(&sim, [0.57, 0.55])] {
+        for window in [
+            WindowKind::FixedCentred,
+            WindowKind::Grows,
+            WindowKind::GrowsLastHalf,
+        ] {
+            listen.settings.window = window;
+            listen.update(frame(&sim, Some(source), 0.0));
+            frames_until(&mut listen, &sim, Some(source), 0.0, |l| !l.pending());
+            let heard = listen.heard.as_ref().expect("a run");
+            let read = &heard.read.listening;
+            check_voiced(read, &Listening::of(&heard.marched.run, &listen.settings));
+            for (_, a) in read.frames.iter().step_by(3) {
+                let m = &a.magnitudes;
+                if m.mono.is_empty() {
+                    continue;
+                }
+                let want = contrast(&m.mono, m.df, read.pitch.hz(1.0));
+                check_column(&spectrogram::column(m, &read.pitch), &want);
+                seen += 1;
+            }
+        }
+    }
+    assert!(seen > 50, "only {seen} columns");
+    let heard = listen.heard.clone().expect("a run");
+    let read = &heard.read.listening;
+    let m = &read.frames[read.frames.len() / 2].1.magnitudes;
+    // At a bin a semitone wide the low rows fall on the first four bins.
+    let coarse = engine::inspector::sonify::Magnitudes {
+        df: read.pitch.frequency(30.0),
+        ..m.clone()
+    };
+    let column = spectrogram::column(&coarse, &read.pitch);
+    check_column(&column, &contrast(&m.mono, coarse.df, read.pitch.hz(1.0)));
+    let blank = column.iter().filter(|v| v.is_none()).count();
+    assert!(blank > 0, "no row fell on the first four bins");
+    rejects_with("the raw decibels drawn", "not the formula's", || {
+        let raw: Vec<Option<f64>> = spectrogram::column(m, &read.pitch)
+            .iter()
+            .map(|v| v.map(|v| v + 0.01))
+            .collect();
+        check_column(&raw, &contrast(&m.mono, m.df, read.pitch.hz(1.0)));
+    });
+    rejects_with(
+        "the contrast leaking into the lines",
+        "what is voiced",
+        || {
+            let mut leaked = read.clone();
+            let peak = &mut leaked.whole.mono[0].0;
+            peak.weight *= spectrogram::column(m, &read.pitch)
+                .iter()
+                .flatten()
+                .fold(0.0, |a, b| a + b);
+            check_voiced(&leaked, read);
+        },
+    );
+}
+
+fn state_row(listen: &Listen, head: Option<f64>) -> String {
+    let rows = listen.rows(head);
+    rows.iter()
+        .find(|r| r.0 == "State")
+        .expect("a state")
+        .1
+        .clone()
+}
+
+#[test]
+fn listen_display_only_names_a_silence() {
+    use engine::inspector::sonify::Signal;
+    let sim = twenty();
+    let say = |source: Source, signal: Signal, head: Option<f64>| {
+        let mut listen = Listen::new();
+        listen.settings.signal = signal;
+        frames_until(&mut listen, &sim, Some(source), 0.0, |l| l.heard.is_some());
+        state_row(&listen, head)
+    };
+    let check = |state: &str, why: &str| {
+        assert!(
+            state.starts_with(why),
+            "the state is {state:?}, not {why:?}"
+        );
+    };
+    let angles = Signal::AnglesOnly;
+    let rotation = Signal::AnglesRotation;
+    check(
+        &say(known(Known::Lagrange), angles, None),
+        "silent: the shape does not move",
+    );
+    let ended = say(ended_start(), rotation, Some(19.9));
+    check(&ended, "silent: the run ended at t = ");
+    assert!(ended.contains(" by "), "no event in {ended:?}");
+    let mut no_system = known(Known::Eight);
+    no_system.start.degenerate = Some(1);
+    check(&say(no_system, rotation, None), "silent: not a system");
+    check(&say(known(Known::Eight), rotation, None), "sounding");
+    rejects_with("a run that sounds", "the state is", || {
+        check(
+            &say(known(Known::Eight), rotation, None),
+            "silent: the shape does not move",
+        )
+    });
+}
+
+// --- The known orbits and the sweep (`listen_known_orbits`) -----------------------------------------------------------
+//
+// Pass criteria, fixed before the first run:
+// - Each orbit's start is §12's masses, positions and velocities to 10⁻¹⁵, its masses summing to 1 and its centre of mass
+//   at rest at the origin to 10⁻¹⁵.
+// - Its button pins it, and with no dwell the run goes on to Listen's horizon, or to its own end before that.
+// - A sweep's points are §12's at every 60 ms to 10⁻¹², along the row it began on, held 2 % in from the edges; it is over
+//   once across, or pressed again; and over a sweep in the app the engine is sent no `SetField`.
+
+type Bodies = ([f64; 3], [[f64; 2]; 3], [[f64; 2]; 3]);
+
+/// §12's digits.
+fn in_the_document(known: Known) -> Bodies {
+    let third = 1.0 / 3.0;
+    let (rx, ry) = (0.97000436, 0.24308753);
+    let s = 3.0_f64.sqrt().recip();
+    let (vx, vy) = (-0.93240737 * s, -0.86473146 * s);
+    let eight = |k: f64| {
+        (
+            [third; 3],
+            [[-rx, ry], [rx, -ry], [0.0, 0.0]],
+            [[-vx / 2.0 * k, -vy / 2.0], [-vx / 2.0, -vy / 2.0], [vx, vy]],
+        )
+    };
+    match known {
+        Known::Eight => eight(1.0),
+        Known::EightPerturbed => eight(1.01),
+        Known::Burrau => (
+            [0.25, third, 5.0 / 12.0],
+            [[1.0, 3.0], [-2.0, -1.0], [1.0, -1.0]],
+            [[0.0; 2]; 3],
+        ),
+        Known::Lagrange => {
+            let h = 3.0_f64.sqrt() / 2.0;
+            let w = (1.0 / (3.0 * 3.0_f64.sqrt())).sqrt();
+            (
+                [third; 3],
+                [[1.0, 0.0], [-0.5, h], [-0.5, -h]],
+                [[0.0, w], [-w * h, -0.5 * w], [w * h, -0.5 * w]],
+            )
+        }
+    }
+}
+
+fn check_known(got: &engine::contract::sample::Start, (m, r, v): Bodies, balanced: bool) {
+    let near = |a: f64, b: f64| assert!((a - b).abs() < 1e-15, "{a} is not the document's {b}");
+    near(got.m.iter().sum(), 1.0);
+    for i in 0..3 {
+        near(got.m[i], m[i]);
+        for k in 0..2 {
+            near(got.r[i][k], r[i][k]);
+            near(got.p[i][k], m[i] * v[i][k]);
+        }
+    }
+    for k in 0..2 {
+        near((0..3).map(|i| got.m[i] * got.r[i][k]).sum(), 0.0);
+        if balanced {
+            near((0..3).map(|i| got.p[i][k]).sum(), 0.0);
+        }
+    }
+}
+
+#[test]
+fn listen_known_orbits() {
+    for known in Known::ALL {
+        // A push on one body moves the centre of mass.
+        let balanced = known != Known::EightPerturbed;
+        check_known(&known.start(), in_the_document(known), balanced);
+    }
+    rejects_with("a digit off", "is not the document's", || {
+        let mut start = Known::Burrau.start();
+        start.r[1][0] += 1e-8;
+        check_known(&start, in_the_document(Known::Burrau), true);
+    });
+}
+
+fn listening_app() -> (
+    crate::app::App<crate::side::RealSide>,
+    crate::headless::Headless,
+) {
+    let mut app = real_app();
+    let mut h = headless();
+    app.trajectory.listen = true;
+    for _ in 0..4 {
+        let _ = h.frame(&mut app, Vec::new());
+    }
+    (app, h)
+}
+
+fn horizon(
+    app: &mut crate::app::App<crate::side::RealSide>,
+    h: &mut crate::headless::Headless,
+    t: f64,
+) {
+    use engine::contract::set_field::{Edit, SetField, SimField};
+    use engine::contract::sim_config::Horizon;
+    app.side().engine().set_field(SetField {
+        edit: Edit::Sim(SimField::Horizon(Horizon::at(t))),
+        no_history: false,
+    });
+    let _ = h.frame(app, Vec::new());
+}
+
+/// Frames until the run of `known` has gone as far as it goes, the button pressed.
+fn check_pinned(known: Known, pressed: Known) {
+    let (mut app, mut h) = listening_app();
+    horizon(&mut app, &mut h, 20.0);
+    app.listen.known = Some(pressed);
+    let begun = std::time::Instant::now();
+    loop {
+        let _ = h.frame(&mut app, Vec::new());
+        let there = app.listen.heard.as_ref().is_some_and(|heard| {
+            heard.key.start == pressed.start() && heard.marched.run.t_end() > 54.0
+        });
+        if there {
+            break;
+        }
+        assert!(begun.elapsed().as_secs() < 30, "{pressed:?} never came");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let pin = app.trajectory.pin.as_ref().expect("a pin");
+    assert!(
+        pin.sample.start == known.start(),
+        "{known:?} was not the orbit pinned"
+    );
+}
+
+#[test]
+fn listen_known_orbits_pinned() {
+    std::thread::scope(|s| {
+        for known in Known::ALL {
+            s.spawn(move || check_pinned(known, known));
+        }
+    });
+    rejects_with("another button", "was not the orbit pinned", || {
+        check_pinned(Known::Eight, Known::Lagrange)
+    });
+}
+
+fn check_sweep(sweep: &Sweep, row: f64) {
+    for k in 0..=166 {
+        let now = 3.0 + 0.06 * f64::from(k);
+        let at = sweep.at(now + 0.03).expect("under way");
+        let want = 0.02 + 0.96 * 0.06 * f64::from(k) / 10.0;
+        assert!(
+            (at[0] - want).abs() < 1e-12 && (at[1] - row).abs() < 1e-12,
+            "step {k} is at {at:?}, not ({want}, {row})"
+        );
+    }
+    assert_eq!(sweep.at(13.2), None, "still under way past its time");
+}
+
+#[test]
+fn listen_known_orbits_sweep() {
+    check_sweep(&Sweep::begin(3.0, Some(0.3), 10.0), 0.3);
+    check_sweep(&Sweep::begin(3.0, None, 10.0), 0.5);
+    check_sweep(&Sweep::begin(3.0, Some(1.0), 10.0), 0.98);
+    rejects_with("another row", "step 0 is at", || {
+        check_sweep(&Sweep::begin(3.0, Some(0.4), 10.0), 0.3)
+    });
+}
+
+/// Over a sweep in the app: the starts heard, with the sim and render states the engine holds unchanged unless `edited`.
+fn check_sweep_in_the_app(edited: bool) {
+    let (mut app, mut h) = listening_app();
+    horizon(&mut app, &mut h, 4.0);
+    let held = |app: &mut crate::app::App<crate::side::RealSide>| {
+        let snapshot = app.side().engine().snapshot();
+        (snapshot.sim.clone(), snapshot.render.hover.clone())
+    };
+    let before = held(&mut app);
+    app.listen.sweep_seconds = 3.0;
+    app.listen.press_sweep();
+    h.set_frame_step(0.004);
+    let mut starts: Vec<engine::contract::sample::Start> = Vec::new();
+    let begun = std::time::Instant::now();
+    while starts.len() < 4 {
+        let _ = h.frame(&mut app, Vec::new());
+        assert!(
+            app.listen.sweeping(),
+            "it stopped after {} runs",
+            starts.len()
+        );
+        if let Some(heard) = &app.listen.heard {
+            if starts.last() != Some(&heard.key.start) {
+                starts.push(heard.key.start);
+            }
+        }
+        assert!(
+            begun.elapsed().as_secs() < 60,
+            "{} runs heard",
+            starts.len()
+        );
+        std::thread::sleep(std::time::Duration::from_millis(8));
+    }
+    if edited {
+        let edit = crate::explore::hover_label::hover_edit(Some([0.5, 0.5]));
+        app.side().engine().set_field(edit);
+        let _ = h.frame(&mut app, Vec::new());
+    }
+    assert!(
+        held(&mut app) == before,
+        "the sweep edited the engine's state"
+    );
+    app.listen.press_sweep();
+    let _ = h.frame(&mut app, Vec::new());
+    assert!(!app.listen.sweeping(), "pressed again, it goes on");
+}
+
+#[test]
+fn listen_known_orbits_sweep_in_the_app() {
+    check_sweep_in_the_app(false);
+    rejects_with("a sweep that moves the hover", "edited the engine", || {
+        check_sweep_in_the_app(true)
+    });
+}
+
+/// What making a run costs, by phase and by the longest single step: printed, not judged.
+#[test]
+#[ignore = "a measurement"]
+fn listen_costs() {
+    use crate::listen::run::{Job, Key, Work};
+    for (map, t) in [
+        (4.0, 4.0),
+        (50.0, 50.0),
+        (50.0, 60.0),
+        (50.0, 150.0),
+        (50.0, 400.0),
+    ] {
+        for (name, source) in [
+            ("figure-eight", known(Known::Eight)),
+            ("default map", parted_start()),
+        ] {
+            let mut near = real_sim();
+            near.horizon.t = map;
+            let mut sim = near.clone();
+            sim.horizon.t = t;
+            let begun = std::time::Instant::now();
+            let mut work = Work::new(Job {
+                key: Key::new(source.start, &sim, None).unwrap(),
+                near: Key::new(source.start, &near, None).unwrap(),
+                site: Some(site(&sim)),
+                sim,
+                settings: Default::default(),
+                have: None,
+            })
+            .unwrap();
+            let mut phases: Vec<(&str, f64, f64)> = Vec::new();
+            loop {
+                let phase = work.phase();
+                let at = std::time::Instant::now();
+                let done = work.step().unwrap();
+                let ms = at.elapsed().as_secs_f64() * 1e3;
+                match phases.last_mut() {
+                    Some(last) if last.0 == phase => {
+                        last.1 += ms;
+                        last.2 = last.2.max(ms);
+                    }
+                    _ => phases.push((phase, ms, ms)),
+                }
+                if done {
+                    break;
+                }
+            }
+            let heard = work.finish();
+            println!(
+                "T {t:>3} {name}: {:.1} ms, {} samples, {} frames, line {:?}",
+                begun.elapsed().as_secs_f64() * 1e3,
+                heard.marched.run.t.len(),
+                heard.read.listening.frames.len(),
+                heard
+                    .placed
+                    .as_ref()
+                    .and_then(|p| p.1.as_ref().map(|l| (l.points.len(), l.truncated))),
+            );
+            for (phase, all, most) in phases {
+                println!("      {phase:<8} {all:>8.1} ms, longest step {most:.2} ms");
+            }
+        }
+    }
 }

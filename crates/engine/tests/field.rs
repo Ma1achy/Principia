@@ -924,23 +924,41 @@ mod outcome_presets {
         check_round_trip([3.0, 4.0, 6.0])
     );
 
-    // Pass criterion: the sonified run is decoded from a checked chart only, so `start_at` on the free-fall key is an
-    // error. Control: the same call on the `(L_z, E)` key, which it does decode, is not an error.
-    fn check_run_refused(preset: Preset) {
-        let refused = engine::inspector::sonify::start_at(&preset.sim(), [0.5, 0.5]).is_err();
-        assert!(refused, "the run of {} was not refused", preset.id());
+    // Pass criterion: on every preset's chart, a held `L_z` and a window past a repeating axis's first period included,
+    // the start under each point of a 5 × 5 grid of the window is the field's own decode there, bit for bit. Control: the
+    // point's mirror across the window.
+    fn check_start_is_the_fields(preset: Preset, mirrored: bool) {
+        let mut sim = preset.sim();
+        if preset == Preset::ShapeSphere {
+            let w = &mut sim.chart.window;
+            w.centre[0] += 3.0 * w.half[0];
+        }
+        let marcher = engine::field::Marcher::new(&sim, [5, 5], false).expect("a marcher");
+        for i in 0..25 {
+            let (s, t) = (((i % 5) as f64 + 0.5) / 5.0, ((i / 5) as f64 + 0.5) / 5.0);
+            let at = [if mirrored { 1.0 - s } else { s }, t];
+            let field = marcher.decoded(i).expect("a decode");
+            assert_eq!(
+                engine::inspector::sonify::start_at(&sim, at).expect("a start"),
+                engine::contract::sample::Start::new(&field.ic, field.degenerate),
+                "{}: not the field's decode at {at:?}",
+                preset.id()
+            );
+        }
     }
 
     #[test]
-    fn the_free_fall_run_is_refused() {
-        check_run_refused(Preset::FreeFall);
+    fn a_listen_start_is_the_fields_decode() {
+        for preset in Preset::ALL {
+            check_start_is_the_fields(preset, false);
+        }
     }
 
     negative_control!(
-        the_free_fall_run_is_refused,
-        "a chart the run is decoded from",
-        expected = "was not refused",
-        check_run_refused(Preset::LzEnergy)
+        a_listen_start_is_the_fields_decode,
+        "the mirrored point",
+        expected = "not the field's decode",
+        check_start_is_the_fields(Preset::LzEnergy, true)
     );
 
     /// The `(L_z, E)` preset's frozen shape is the equilateral triangle: the decoded potential is `−1/(3√3)` at equal

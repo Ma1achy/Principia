@@ -29,27 +29,27 @@ const HALO: Color32 = Color32::from_rgb(0x0b, 0x0b, 0x0e);
 const INK: Color32 = Color32::from_rgb(0xf5, 0xf4, 0xf0);
 
 /// The dimmer light of icons' strokes.
-const SOFT: Color32 = Color32::from_rgb(0xd6, 0xd3, 0xcb);
+pub(crate) const SOFT: Color32 = Color32::from_rgb(0xd6, 0xd3, 0xcb);
 
 /// The escaping body's colour, bodies 1, 2, 3.
-const BODY: [Color32; 3] = [
+pub(crate) const BODY: [Color32; 3] = [
     Color32::from_rgb(0xf0, 0xde, 0x32),
     Color32::from_rgb(0xe0, 0x34, 0xc6),
     Color32::from_rgb(0x30, 0xc8, 0xdc),
 ];
 
 /// The colliding pair's colour, 1–2, 1–3, 2–3.
-const PAIR: [Color32; 3] = [
+pub(crate) const PAIR: [Color32; 3] = [
     Color32::from_rgb(0xde, 0x2d, 0x2d),
     Color32::from_rgb(0x2e, 0xbc, 0x4e),
     Color32::from_rgb(0x34, 0x62, 0xe0),
 ];
 
 /// A triple collision's colour.
-const TRIPLE: Color32 = Color32::from_rgb(0xf2, 0x96, 0x20);
+pub(crate) const TRIPLE: Color32 = Color32::from_rgb(0xf2, 0x96, 0x20);
 
 /// A triple ejection's colour.
-const EJECTION: Color32 = Color32::from_rgb(0x61, 0x15, 0x97);
+pub(crate) const EJECTION: Color32 = Color32::from_rgb(0x61, 0x15, 0x97);
 
 /// What a trace is drawn with: the line system's trace, and the icons' settings.
 #[derive(Clone, Debug, PartialEq)]

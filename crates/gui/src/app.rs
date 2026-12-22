@@ -1670,33 +1670,20 @@ impl<S: EngineSide> App<S> {
             }
             explore::hover_label::show(&ctx, uncovered, cursor, text);
         }
-        // Listen: the toggle, the cursor's IC and, while the trace plays, its head; the window beside the Trajectory panel.
-        let head = self
-            .view
-            .transport
-            .playing
-            .then_some(self.snapshot.render.playhead.t);
-        self.listen.update(
-            self.trajectory.listen,
-            self.hover_sent,
-            &self.snapshot.sim,
-            head,
-        );
-        if self.trajectory.listen {
-            // Below the listen row, so the toggle that opened the window stays reachable.
-            let mut rect = layout.trajectory;
-            rect.min.y =
-                (self.trajectory.listen_bottom + 4.0).clamp(rect.min.y, rect.max.y - 120.0);
-            crate::listen_view::window(&mut self.listen, &ctx, rect, head);
-        }
-        if self.listen.busy() {
-            ctx.request_repaint();
-        }
+        self.follow_listen(&ctx, layout);
         self.draw_orbits(&ctx, uncovered, field);
         // The real engine's hover: the trajectory under the cursor traced on the figure, the pixel's outcome beside it.
         if let (Some(path), Some(cursor), Some(_)) =
             (self.side.hover_path(), pointer, self.hover_sent)
         {
+            let start = self.side.hover_start().map(|(start, _)| start);
+            let path = match start.and_then(|start| self.longer_path(&start)) {
+                Some(longer) => crate::side::HoverPath {
+                    label: path.label,
+                    ..longer
+                },
+                None => path,
+            };
             let head = self.trajectory_playhead();
             explore::trace_draw::draw(
                 &ctx,
@@ -1712,7 +1699,78 @@ impl<S: EngineSide> App<S> {
         }
     }
 
-    /// Draws the kept orbits' traces on the figure, the pinned one's over them.
+    /// Listen's frame, before the traces are drawn: a run that went on changes its line and its sound in one frame.
+    fn follow_listen(&mut self, ctx: &egui::Context, layout: &Layout) {
+        let on = self.trajectory.listen;
+        let head = self.trajectory_playhead().or(self
+            .view
+            .transport
+            .playing
+            .then_some(self.snapshot.render.playhead.t));
+        // The plan is unclear on a cursor over the map while an orbit is pinned; chose the pin because it is what the
+        // panel shows and plays.
+        let source = match &self.trajectory.pin {
+            Some(pin) => Some(crate::listen::Source {
+                start: pin.sample.start,
+                budget: None,
+                held: true,
+                at: pin.sample.at,
+            }),
+            None => self
+                .hover_sent
+                .filter(|_| self.trajectory.follow)
+                .zip(self.side.hover_start())
+                .map(|(at, (start, budget))| crate::listen::Source {
+                    start,
+                    budget,
+                    held: false,
+                    at,
+                }),
+        };
+        self.listen.update(crate::listen::Frame {
+            on,
+            source,
+            sim: &self.snapshot.sim,
+            site: self.side.trace_site().filter(|_| on),
+            head,
+            now: ctx.input(|i| i.time),
+            idle: !self.side.computing(),
+        });
+        if on {
+            // Below the listen row, so the toggle that opened the window stays reachable.
+            let mut rect = layout.trajectory;
+            rect.min.y =
+                (self.trajectory.listen_bottom + 4.0).clamp(rect.min.y, rect.max.y - 120.0);
+            crate::listen::view::window(&mut self.listen, ctx, rect, head);
+        }
+        if let Some(known) = self.listen.known.take() {
+            let start = known.start();
+            let asked = crate::listen::known::unread(start);
+            match self.side.reintegrate(&asked) {
+                Some(sample) => {
+                    let inputs = explore::trajectory::Inputs::of(&self.snapshot);
+                    self.trajectory.pin(sample, inputs);
+                }
+                None => self.listen.failure = Some("no orbit is traced on this chart".into()),
+            }
+        }
+        if self.listen.busy() {
+            ctx.request_repaint();
+        }
+    }
+
+    /// The line of the run from `start` as Listen has it, where it has gone on past the map's horizon.
+    fn longer_path(
+        &self,
+        start: &engine::contract::sample::Start,
+    ) -> Option<crate::side::HoverPath> {
+        let (heard, site, line) = self.listen.line()?;
+        (heard.onward() && heard.key.start == *start).then(|| {
+            crate::side::HoverPath::along(line, site, &self.snapshot.sim, heard.marched.ending)
+        })
+    }
+
+    /// Draws the kept orbits' traces on the figure, the pinned one's over them, and the sweep's.
     fn draw_orbits(&mut self, ctx: &egui::Context, figure: egui::Rect, field: egui::Rect) {
         let kept = &self.view.kept_orbits.orbits;
         let pin = self.trajectory.pin.as_ref().map(|p| p.sample.start);
@@ -1725,7 +1783,18 @@ impl<S: EngineSide> App<S> {
             explore::trajectory::Tab::Kept(i) => i,
         };
         let head = self.trajectory_playhead();
-        for (i, path) in self.side.orbit_paths(&orbits).iter().enumerate() {
+        let mut paths = self.side.orbit_paths(&orbits);
+        if let (Some(pin), Some(path)) = (&pin, paths.last_mut()) {
+            if let Some(longer) = self.longer_path(pin) {
+                *path = Some(longer);
+            }
+        }
+        if let Some((heard, site, line)) = self.listen.line().filter(|_| self.listen.sweeping()) {
+            let path =
+                crate::side::HoverPath::along(line, site, &self.snapshot.sim, heard.marched.ending);
+            explore::trace_draw::draw(ctx, (figure, field), &path, style, library, None);
+        }
+        for (i, path) in paths.iter().enumerate() {
             let Some(path) = path else { continue };
             let style = if i < count {
                 style.kept(i, library)

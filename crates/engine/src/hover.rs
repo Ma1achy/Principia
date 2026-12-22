@@ -166,8 +166,7 @@ impl Trace {
     /// This run's line on the plane `sim` shows, at `gap` in `view` (as [`HoverKey`]'s): no march is made, so a kept
     /// orbit follows every move of the plane.
     pub fn line_on(&self, sim: &SimConfig, gap: f64, view: [f64; 4]) -> Result<Line, HoverError> {
-        let chart = Held::of(sim)?;
-        placeable(&chart)?;
+        let chart = placer(sim)?;
         Ok(path::line(&chart, &self.vertices, None, gap, view))
     }
 }
@@ -198,6 +197,13 @@ fn placeable(chart: &Held) -> Result<(), HoverError> {
     Err(HoverError::Field(FieldError::Decode(
         "the hover trace places states on the latent chart or the third-body plane only".into(),
     )))
+}
+
+/// The chart `sim` shows, to place states on its plane by; refused where no trace is placed on it.
+pub fn placer(sim: &SimConfig) -> Result<Held, HoverError> {
+    let chart = Held::of(sim)?;
+    placeable(&chart)?;
+    Ok(chart)
 }
 
 /// A run of the f64 march.
