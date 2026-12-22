@@ -7,6 +7,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::contract::sample::Start;
 use crate::contract::sim_config::SimConfig;
 use crate::hover::{trace, HoverKey, Trace};
 use crate::wasm::membrane::{decode, encode, Refused};
@@ -22,6 +23,7 @@ pub struct Request {
     pub budget: Option<u32>,
     pub gap: f64,
     pub view: [f64; 4],
+    pub start: Option<Start>,
 }
 
 impl Request {
@@ -34,6 +36,7 @@ impl Request {
             budget: key.budget,
             gap: key.gap,
             view: key.view,
+            start: key.start,
         }
     }
 
@@ -45,6 +48,7 @@ impl Request {
             budget: self.budget,
             gap: self.gap,
             view: self.view,
+            start: self.start,
         }
     }
 }

@@ -21,6 +21,9 @@ use kernel::driver::advance::Cadence;
 use kernel::driver::cadence::WrapperCadence;
 use kernel::driver::carried::Carried;
 use kernel::driver::march::{march, Pair};
+use kernel::encode::project::{project, Projected};
+use kernel::encode::{encode, Encoded};
+use kernel::generated::links::Defaults;
 use kernel::occupant::{Geom, State};
 use kernel::payload::SimStateBaseOf;
 
@@ -241,60 +244,47 @@ pub fn ink(distance: f64) -> f32 {
     (libm::exp(-distance / FADE_SCALE) as f32).max(FADE_FLOOR)
 }
 
-/// A state of the line: the plane point and the ink, from the state's encode.
-fn place(chart: &Held, ic: &Ic<f64>) -> Point {
-    use kernel::encode::encode;
-    use kernel::encode::project::project;
-    use kernel::generated::links::Defaults;
-    let e = encode::<Defaults, f64>(ic);
-    match chart {
-        Held::Latent(c) => {
-            let p = project::<Defaults, f64, _>(c, &e, 0.0);
-            Point {
-                at: p.placed.then_some(p.point),
-                ink: ink(off_slice(c, &e.z.z)),
-            }
-        }
-        // The third-body plane holds every state (it is the whole space at rest), so the ink is full; a state with no
-        // value (`ρ = 0`) is unplaced and breaks the line.
-        Held::ThirdBody(c) => {
-            let p = project::<Defaults, f64, _>(c, &e, 0.0);
-            Point {
-                at: p.placed.then_some(p.point),
-                ink: 1.0,
-            }
-        }
-        // Charts over a frozen shape or the mass simplex have no off-slice distance; the trace refuses them before any
-        // state is placed ([`super::trace`]), so these arms only keep the match total.
-        Held::InvariantLe(c) => {
-            let p = project::<Defaults, f64, _>(&c.chart, &e, 0.0);
-            Point {
-                at: p.placed.then_some(p.point),
-                ink: 1.0,
-            }
-        }
-        Held::MassSimplex(c) => {
-            let p = project::<Defaults, f64, _>(&c.chart, &e, 0.0);
-            Point {
-                at: p.placed.then_some(p.point),
-                ink: 1.0,
-            }
-        }
-        Held::SuvakovPlane(c) => {
-            let p = project::<Defaults, f64, _>(c, &e, 0.0);
-            Point {
-                at: p.placed.then_some(p.point),
-                ink: 1.0,
-            }
-        }
+/// What places the states of a run on the plane its line is drawn on.
+pub trait Placer {
+    /// Where `state` is and its ink, `previous` the place of the state before it on the line, none at its start and
+    /// after a break. No place breaks the line.
+    fn place(&self, state: &Ic<f64>, previous: Option<[f64; 2]>) -> Point;
+}
+
+/// The shared projection of the encoded state `e` onto `chart`; none for a chart no trace is placed on.
+pub fn projected(chart: &Held, e: &Encoded<f64>) -> Option<Projected<f64>> {
+    Some(match chart {
+        Held::Latent(c) => project::<Defaults, f64, _>(c, e, 0.0),
+        Held::ThirdBody(c) => project::<Defaults, f64, _>(c, e, 0.0),
+        Held::SuvakovPlane(c) => project::<Defaults, f64, _>(c, e, 0.0),
+        Held::InvariantLe(c) => project::<Defaults, f64, _>(&c.chart, e, 0.0),
+        Held::MassSimplex(c) => project::<Defaults, f64, _>(&c.chart, e, 0.0),
         Held::BurrauThetaK(_)
         | Held::BurrauThetaLz(_)
         | Held::BurrauThetaDeltaM(_)
-        | Held::ShapeSphere(_) => Point { at: None, ink: 1.0 },
+        | Held::ShapeSphere(_) => return None,
+    })
+}
+
+/// A state's place on a chart with an inverse. Don't read `placed` alone: a shown control clamped by its link still has
+/// a value, the clamp's, and the line would run along the edge of the control's range instead of breaking there.
+impl Placer for Held {
+    fn place(&self, state: &Ic<f64>, _previous: Option<[f64; 2]>) -> Point {
+        let e = encode::<Defaults, f64>(state);
+        Point {
+            at: projected(self, &e)
+                .filter(|p| p.placed && !p.leaves)
+                .map(|p| p.point),
+            ink: match self {
+                Held::Latent(c) => ink(off_slice(c, &e.z.z)),
+                // The third-body plane is the whole space at rest; the others have no off-slice distance.
+                _ => 1.0,
+            },
+        }
     }
 }
 
-fn distance(a: [f64; 2], b: [f64; 2]) -> f64 {
+pub(crate) fn distance(a: [f64; 2], b: [f64; 2]) -> f64 {
     ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)).sqrt()
 }
 
@@ -410,9 +400,17 @@ pub(crate) fn times(vertices: &[Vertex]) -> Vec<f64> {
     t
 }
 
-/// The line through `vertices` under `chart`, no two points more than `gap` apart on the plane where it passes the
-/// `view` (`[u₀, v₀, u₁, v₁]`); a piece wholly clear of it, by its own length, is left a chord, since it is never seen.
-pub fn line(chart: &Held, vertices: &[Vertex], gap: f64, view: [f64; 4]) -> Line {
+/// The line through `vertices` as `chart` places them, no two points more than `gap` apart on the plane where it passes
+/// the `view` (`[u₀, v₀, u₁, v₁]`); a piece wholly clear of it, by its own length, is left a chord, since it is never
+/// seen. `start` is the first state's place where the caller knows it (the hovered pixel, whose state it is), so the
+/// line starts there exactly, not a decode and an encode away.
+pub fn line(
+    chart: &dyn Placer,
+    vertices: &[Vertex],
+    start: Option<[f64; 2]>,
+    gap: f64,
+    view: [f64; 4],
+) -> Line {
     let mut out = Line {
         points: Vec::new(),
         marks: Vec::new(),
@@ -425,14 +423,15 @@ pub fn line(chart: &Held, vertices: &[Vertex], gap: f64, view: [f64; 4]) -> Line
     };
     let t = times(vertices);
     let m = first.state.m;
-    let mut previous = place(chart, &ic_of(&first.state));
+    let mut previous = chart.place(&ic_of(&first.state), start);
+    previous.at = start.or(previous.at);
     out.points.push(previous);
     if let Some(t0) = first.t {
         out.marks.push((t0, 0));
     }
     for (w, pair) in vertices.windows(2).enumerate() {
         let (a, b) = (&pair[0].state, &pair[1].state);
-        let next = place(chart, &ic_of(b));
+        let next = chart.place(&ic_of(b), previous.at);
         let h = t[w + 1] - t[w];
         if h > 0.0 && h.is_finite() {
             refine(
@@ -464,7 +463,7 @@ pub fn line(chart: &Held, vertices: &[Vertex], gap: f64, view: [f64; 4]) -> Line
 /// piece is halved at its Hermite midpoint while it is `gap` long or bows more than `gap / 4` off its chord.
 #[allow(clippy::too_many_arguments)]
 fn refine(
-    chart: &Held,
+    chart: &dyn Placer,
     m: &[f64; 3],
     (a, pa): (&State<f64>, Point),
     (b, pb): (&State<f64>, Point),
@@ -482,7 +481,7 @@ fn refine(
         return;
     }
     let mid = midstate(m, a, b, h);
-    let pm = place(chart, &ic_of(&mid));
+    let pm = chart.place(&ic_of(&mid), Some(p));
     let Some(mp) = pm.at else {
         // The path leaves the plane's reach and returns inside the piece.
         out.points.push(Point { at: None, ink: 0.0 });

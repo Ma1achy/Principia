@@ -45,7 +45,7 @@ use engine::inspector::ic_edit::{PlainIc, SplitMix};
 use engine::inspector::readouts::Orbit;
 use engine::inspector::routing::{self, Path, Route, Routed, TwoPath};
 
-use crate::explore::trajectory;
+use crate::explore::{trace_draw, trajectory};
 use crate::keyboard::scopes::{Adjust, Base, Scope, ScopeId, ScopeTree, StepKind};
 use crate::windows::{note, Keys};
 
@@ -630,13 +630,14 @@ fn section(ui: &mut Ui, keys: &mut Keys<'_>, id: ScopeId, title: &str, add: impl
     keys.place_rect(ui, id, rect);
 }
 
-/// Draws the window's content, the cursor `t`; its clicks act as Enter does.
+/// Draws the window's content, the cursor `t`, its paths in `look`; its clicks act as Enter does.
 pub fn show(
     ui: &mut Ui,
     keys: &mut Keys<'_>,
     state: &mut State,
     t: &mut f64,
     (kept, edits, plane): (&mut KeptOrbits, &mut Vec<SetField>, &Plane),
+    look: trace_draw::Look<'_>,
 ) {
     let mut clicked: Vec<ScopeId> = Vec::new();
     row(
@@ -726,7 +727,7 @@ pub fn show(
                                 let map =
                                     pane_canonical::SphereMap::viewed(rect, state.constructor.view);
                                 if let (true, Some(Ok(c))) = (state.precision, &state.comparison) {
-                                    comparison::draw_sphere(ui, rect, &map, c);
+                                    comparison::draw_sphere(ui, rect, &map, c, look);
                                 }
                                 timeline::sphere_hover(ui, &pane, &map, orbit, t);
                             }
@@ -735,9 +736,16 @@ pub fn show(
                             let real = &mut state.views.real;
                             trajectory::pan_zoom_input(ui, &pane, rect.center(), vec2(r, r), real);
                             if let Some(orbit) = &state.orbit {
-                                pane_real::draw(ui, rect, orbit, i, &state.views.real);
+                                pane_real::draw(ui, rect, orbit, i, &state.views.real, look);
                                 if let (true, Some(Ok(c))) = (state.precision, &state.comparison) {
-                                    comparison::draw_real(ui, rect, orbit, &state.views.real, c);
+                                    comparison::draw_real(
+                                        ui,
+                                        rect,
+                                        orbit,
+                                        &state.views.real,
+                                        c,
+                                        look,
+                                    );
                                 }
                             }
                         }

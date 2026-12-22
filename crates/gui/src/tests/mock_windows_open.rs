@@ -16,6 +16,7 @@ use super::support::{
 };
 use crate::app::App;
 use crate::capture::{footer_point, PIXELS_PER_POINT};
+use crate::explore::trace_draw::Look;
 use crate::headless::Headless;
 use crate::keyboard::keymap::Direction;
 use crate::keyboard::scopes::{Adjust, StepKind};
@@ -30,6 +31,14 @@ use crate::windows::{
 fn settle(h: &mut Headless, app: &mut App<MockSide>) {
     for _ in 0..8 {
         let _ = h.frame(app, Vec::new());
+    }
+}
+
+/// The look the app draws the Inspector's paths in.
+fn look_of(app: &App<MockSide>) -> Look<'_> {
+    Look {
+        trace: &app.trace_style.trace,
+        library: &app.lines.library,
     }
 }
 
@@ -1719,7 +1728,7 @@ fn t_cursor_shared() {
     let discs = |app: &App<MockSide>, i: usize| -> Vec<String> {
         let rect = pane(app, 2);
         geometry(&super::mock_windows_drawn::painted(|ui| {
-            pane_real::draw(ui, rect, &orbit, i, &Default::default())
+            pane_real::draw(ui, rect, &orbit, i, &Default::default(), look_of(app))
         }))
         .into_iter()
         .filter(|g| g.starts_with("circle"))
@@ -2653,6 +2662,7 @@ fn mock_windows_open_inspector_panes_drawn_by_their_functions() {
                     &orbit,
                     i,
                     &Default::default(),
+                    look_of(&app),
                 )
             })),
         ];
@@ -2676,6 +2686,7 @@ fn mock_windows_open_inspector_panes_drawn_by_their_functions() {
                     &orbit,
                     i,
                     &Default::default(),
+                    look_of(&app),
                 )
             }));
             check(0, &other)

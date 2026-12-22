@@ -37,22 +37,17 @@
 //! at every size, because the unit is a fraction of width; (3) the trace length 5000.
 
 use engine::blend_place::{place_blend, BlendMap};
-use engine::contract::sim_config::Plane;
-use engine::path::blend::{Blend, ChartLeaves, LatentLeaves, Leaves, Pixel};
-use engine::path::{BlendPath, View};
+use engine::path::blend::{Blend, Leaves, Pixel};
 use engine::trajectory::{Lagrange, Member, Trajectory};
-use kernel::chart::lock_solve::{Damping, Map as _, Spec};
-use kernel::chart::{InvariantLE, Latent, ShapeSphere};
+use kernel::chart::lock_solve::Map as _;
 use kernel::decode::Ic;
-use kernel::encode::place::{blocks, Nearest, Place, Reading, Settings, Status};
-use kernel::generated::links::{Defaults, LinkParams};
+use kernel::encode::place::{blocks, Nearest, Place, Status};
+use kernel::generated::links::Defaults;
 use std::fmt::Write as _;
 use std::time::Instant;
-use validation::first_slice::{Preset, GRIDS};
 use validation::negative_control;
 
-use crate::path_shim;
-use path_shim::sim_of;
+use crate::blend_pairs::{pair1, pair2, settings, Frame, STEP, TOLERANCE};
 
 const SEED: u64 = 0x2100_5EED_0000_0001;
 const PIXELS: usize = 16;
@@ -64,33 +59,8 @@ const WIDTHS: [f64; 3] = [512.0, 1024.0, 1920.0];
 const GAP_PX: f64 = 8.0;
 const P3_VERTICES: usize = 5000;
 const P3_RUNS: usize = 5;
-const TOLERANCE: f64 = 128.0 * f64::EPSILON;
-const STEP: f64 = 1e-6;
-const SIDE: usize = 64;
 /// One pixel at the widest picture, as a fraction of width: P2's reference.
 const ONE_PX: f64 = 1.0 / 1920.0;
-
-fn settings() -> Settings {
-    Settings {
-        solve: Spec::new(
-            200,
-            32.0 * f64::EPSILON,
-            1e-10,
-            1e-12,
-            Damping {
-                initial: 1e-3,
-                increase: 10.0,
-                decrease: 0.1,
-                ceiling: 1e12,
-            },
-        ),
-        tolerance: TOLERANCE,
-        distinct: 1e-6,
-        reading: Reading::Signed,
-        params: LinkParams::DEFAULT,
-        curve_tolerance: 0.0,
-    }
-}
 
 // ── The two pairs ──────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -122,13 +92,6 @@ enum Mode {
     Chain,
     NearestChain,
     Grid,
-}
-
-struct Frame<L, A, B> {
-    name: &'static str,
-    zero: Blend,
-    leaves: L,
-    ends: (A, B),
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -245,75 +208,6 @@ impl<L: Leaves, A: Place, B: Place> Pair for Frame<L, A, B> {
             }
             _ => None,
         }
-    }
-}
-
-fn plane_of(chart: &Latent<f32>) -> Plane {
-    Plane {
-        z0: chart.z0.map(f64::from),
-        q1: chart.q1.map(f64::from),
-        q2: chart.q2.map(f64::from),
-    }
-}
-
-type Leaf1 = (
-    LatentLeaves<Defaults>,
-    ChartLeaves<ShapeSphere<f32>, Defaults>,
-);
-
-/// The latent chart to the exponential-map sphere.
-fn pair1() -> Frame<Leaf1, Latent<f64>, ShapeSphere<f32>> {
-    let latent = <Latent<f32> as Preset>::quad(GRIDS[0], [SIDE, SIDE]);
-    let sphere = <ShapeSphere<f32> as Preset>::quad(GRIDS[0], [SIDE, SIDE]);
-    let plane = plane_of(&latent.chart);
-    let mut sim = sim_of(&plane);
-    sim.chart.window = sphere.window;
-    let to = View::kernel(&sphere.chart, sim).expect("a registry chart");
-    let zero =
-        Blend::new(View::latent(sim_of(&plane)), to, BlendPath::BlockLine, 0.0).expect("a blend");
-    Frame {
-        name: "latent to shape sphere",
-        zero,
-        leaves: (
-            LatentLeaves::new(),
-            ChartLeaves::new(sphere.chart).expect("a registry chart"),
-        ),
-        ends: (
-            Latent {
-                z0: plane.z0,
-                q1: plane.q1,
-                q2: plane.q2,
-            },
-            sphere.chart,
-        ),
-    }
-}
-
-type Leaf2 = (
-    ChartLeaves<InvariantLE<f32>, Defaults>,
-    ChartLeaves<ShapeSphere<f32>, Defaults>,
-);
-
-/// The `(L_z, E)` chart to the exponential-map sphere.
-fn pair2() -> Frame<Leaf2, InvariantLE<f32>, ShapeSphere<f32>> {
-    let invariant = <InvariantLE<f32> as Preset>::quad(GRIDS[0], [SIDE, SIDE]);
-    let sphere = <ShapeSphere<f32> as Preset>::quad(GRIDS[0], [SIDE, SIDE]);
-    let plane = plane_of(&<Latent<f32> as Preset>::quad(GRIDS[0], [SIDE, SIDE]).chart);
-    let mut from = sim_of(&plane);
-    from.chart.window = invariant.window;
-    let mut to = sim_of(&plane);
-    to.chart.window = sphere.window;
-    let a = View::kernel(&invariant.chart, from).expect("a registry chart");
-    let b = View::kernel(&sphere.chart, to).expect("a registry chart");
-    let zero = Blend::new(a, b, BlendPath::BlockLine, 0.0).expect("a blend");
-    Frame {
-        name: "(L_z, E) to shape sphere",
-        zero,
-        leaves: (
-            ChartLeaves::new(invariant.chart).expect("a registry chart"),
-            ChartLeaves::new(sphere.chart).expect("a registry chart"),
-        ),
-        ends: (invariant.chart, sphere.chart),
     }
 }
 
