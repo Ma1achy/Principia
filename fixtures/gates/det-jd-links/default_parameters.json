@@ -1,0 +1,9 @@
+{
+  "description": "The same points, the log-dets read at the default parameters rather than the key's.",
+  "seed": 11,
+  "points": 40,
+  "reach": 2.0,
+  "parameters": 0.75,
+  "sum": "default_parameters",
+  "expected": "fail"
+}

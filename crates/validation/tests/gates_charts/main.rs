@@ -7,6 +7,7 @@
 pub mod bodyplane;
 pub mod bringup_cpu;
 pub mod decode_sanity_gate;
+pub mod decoder_test11;
 pub mod embed_roundtrip;
 pub mod eps_phys_gate;
 pub mod gauge;

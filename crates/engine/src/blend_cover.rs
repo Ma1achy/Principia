@@ -17,7 +17,7 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use kernel::decode::Ic;
 
 use crate::forward_table::build_with;
-use crate::path::blend::{Blend, Leaves, Pixel};
+use crate::path::blend::{Blend, Flags, Leaves, Pixel};
 use crate::path::PathError;
 
 /// One bit of a pixel's mask byte.
@@ -37,6 +37,12 @@ impl Bit {
     pub fn is_in(self, mask: u8) -> bool {
         mask & self as u8 != 0
     }
+}
+
+/// The mask byte of a system with `flags`.
+pub(crate) fn bits(flags: Flags) -> u8 {
+    (u8::from(flags.antipodal_tie) * Bit::AntipodalTie as u8)
+        | (u8::from(flags.m01_held) * Bit::M01Held as u8)
 }
 
 /// A blend's cover: the forward table and each pixel's mask byte.
@@ -66,6 +72,17 @@ pub fn cover<L: Leaves + Sync>(
     size: [usize; 2],
     threads: NonZeroUsize,
 ) -> Result<Cover, PathError> {
+    cover_at(blend, leaves, size, threads, |i| address(size, i))
+}
+
+/// [`cover`] with sample `i` at the address `at(i)`.
+pub(crate) fn cover_at<L: Leaves + Sync>(
+    blend: &Blend,
+    leaves: &L,
+    size: [usize; 2],
+    threads: NonZeroUsize,
+    at: impl Fn(usize) -> [f64; 2] + Sync,
+) -> Result<Cover, PathError> {
     let n = size[0] * size[1];
     let mask: Vec<AtomicU8> = (0..n).map(|_| AtomicU8::new(0)).collect();
     let zero = Ic {
@@ -74,11 +91,9 @@ pub fn cover<L: Leaves + Sync>(
         p: [[0.0; 2]; 3],
     };
     let words = build_with(n, threads, |i| -> Result<Ic<f64>, PathError> {
-        Ok(match blend.decode(leaves, address(size, i))? {
+        Ok(match blend.decode(leaves, at(i))? {
             Pixel::State { decoded, flags } => {
-                let bits = (u8::from(flags.antipodal_tie) * Bit::AntipodalTie as u8)
-                    | (u8::from(flags.m01_held) * Bit::M01Held as u8);
-                mask[i].store(bits, Ordering::Relaxed);
+                mask[i].store(bits(flags), Ordering::Relaxed);
                 decoded.ic
             }
             Pixel::Blank(_) => {

@@ -2,12 +2,15 @@
 //! accumulated since the previous snapshot, so no membrane crossing is added (systems_architecture §6, invariant 10).
 //! The console lists them (render_gui_spec §G12) and the footer counts them.
 
+use serde::{Deserialize, Serialize};
+
 /// One log entry: `{ severity, at, source, message }` (gui_state_contract §2).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LogEntry {
     /// How bad it is.
     pub severity: Severity,
     /// When it was logged: the wall-clock time, in milliseconds since the Unix epoch, UTC. A u64 (R-329).
+    #[serde(with = "crate::wasm::wide")]
     pub at: u64,
     /// What logged it.
     pub source: Source,
@@ -16,7 +19,7 @@ pub struct LogEntry {
 }
 
 /// An entry's severity (gui_state_contract §2).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Severity {
     /// An error: the footer counts it.
     Error,
@@ -27,7 +30,7 @@ pub enum Severity {
 }
 
 /// An entry's source (gui_state_contract §2; render_gui_spec §G12's list).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Source {
     /// The stain.
     Stain,

@@ -14,32 +14,12 @@ use crate::app::{window_title, App};
 use crate::measure::{Environment, Measured, Session};
 use crate::real::web::Start;
 
+mod contexts;
+
 /// The title of the page.
 #[wasm_bindgen]
 pub fn title() -> String {
     window_title(false).to_owned()
-}
-
-/// The page's field computed whole, blocking, as `[state, detail]` per sample row-major: what the page ends on, for the
-/// browser check that it is the desktop's.
-#[wasm_bindgen]
-pub fn field_outcomes() -> Result<Vec<u32>, JsValue> {
-    let (sim, _) = crate::real::capture_view();
-    let mut progress =
-        engine::quadtree::march::Progress::new(&sim, crate::real::FIELD_SIZE).map_err(fail)?;
-    loop {
-        if let Some(picture) = progress.step(usize::MAX).map_err(fail)? {
-            if picture.finished {
-                return Ok(picture
-                    .stored
-                    .field
-                    .outcomes
-                    .iter()
-                    .flat_map(|o| [o.state, o.detail])
-                    .collect());
-            }
-        }
-    }
 }
 
 /// A failure, as the loader reads it.
