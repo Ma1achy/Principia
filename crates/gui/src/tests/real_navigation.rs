@@ -744,7 +744,7 @@ fn tilt_draws_no_old_picture() {
 /// Whether the view's own orbit, its line in, still has one at every frame after `gesture` while no quad lands.
 fn check_orbit(gesture: impl FnOnce(&mut Rig)) {
     let mut rig = Rig::panned(charts()[0].1.clone());
-    let z = Start::of_latent(&rig.sim().plane.z0);
+    let z = Start::of_latent(rig.sim().plane.z0);
     let end = Instant::now() + Duration::from_secs(60);
     while rig.side.orbit_paths(&[z])[0].is_none() || rig.side.orbits().pending() {
         assert!(Instant::now() < end, "the orbit's run never came in");

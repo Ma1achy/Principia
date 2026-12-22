@@ -21,8 +21,12 @@
 
 use engine::contract::invalidate::{Blast, Quads, View as Shown};
 use engine::contract::keys::{anchor, in_plane, SimKey};
-use engine::contract::set_field::{Edit, SetField, SimField};
-use engine::contract::sim_config::{ChartTilt, Horizon, Plane, SimConfig};
+#[cfg(feature = "controls")]
+use engine::contract::set_field::SimField;
+use engine::contract::set_field::{Edit, SetField};
+#[cfg(feature = "controls")]
+use engine::contract::sim_config::Horizon;
+use engine::contract::sim_config::{ChartTilt, Plane, SimConfig};
 use engine::contract::store::write_sim;
 use engine::decode_dispatch::held_uniforms;
 use engine::lock::kernel_chart;
