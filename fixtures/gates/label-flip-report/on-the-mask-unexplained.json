@@ -1,0 +1,85 @@
+{
+ "expected": "fail",
+ "description": "a flip on the mask into a class no CPU f32 march ends in",
+ "beside": {
+  "name": "on-the-mask-unexplained",
+  "f64": [
+   [
+    1,
+    0
+   ],
+   [
+    0,
+    2
+   ],
+   [
+    2,
+    1
+   ],
+   [
+    1,
+    0
+   ]
+  ],
+  "mask": [
+   true,
+   true,
+   true,
+   false
+  ],
+  "backends": {
+   "Metal": [
+    [
+     1,
+     0
+    ],
+    [
+     2,
+     1
+    ],
+    [
+     2,
+     1
+    ],
+    [
+     1,
+     0
+    ]
+   ],
+   "lavapipe": [
+    [
+     1,
+     0
+    ],
+    [
+     0,
+     2
+    ],
+    [
+     2,
+     1
+    ],
+    [
+     1,
+     0
+    ]
+   ]
+  },
+  "probes": {
+   "1": [
+    [
+     0,
+     2
+    ],
+    [
+     1,
+     0
+    ]
+   ]
+  }
+ },
+ "reads": [
+  "on-the-mask-unexplained: UNEXPLAINED",
+  "sample 1: UNEXPLAINED: Metal (2, 1)"
+ ]
+}

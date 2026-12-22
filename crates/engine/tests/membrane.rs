@@ -752,6 +752,36 @@ negative_control!(
     check_slow_write(false)
 );
 
+/// Shared memory that arrives after an edit and a post: the edit stands, and the next post is a period after. The engine
+/// is kept, or opened again.
+fn check_late_memory(kept: bool) {
+    let mut host = Host::new(store(), Posted::default());
+    host.engine().set_field(playhead(3.0));
+    assert!(host.post(0.0).expect("a snapshot").is_some());
+    host.posted(0.0);
+    if !kept {
+        host = Host::new(store(), Posted::default());
+    }
+    host.read_from(Shared::new(|i| stamp(0)[i]));
+    let early = host.post(50.0).expect("a snapshot");
+    assert!(early.is_none(), "posted 50 ms after the last");
+    let text = host.post(100.0).expect("a snapshot").expect("due");
+    let Update { snapshot, .. } = decode(&text).expect("a snapshot");
+    assert_eq!(snapshot.render.playhead.t, 3.0);
+}
+
+#[test]
+fn shared_memory_arriving_late_keeps_the_engine() {
+    check_late_memory(true);
+}
+
+negative_control!(
+    shared_memory_arriving_late_keeps_the_engine,
+    "a new engine for the shared memory",
+    expected = "posted 50 ms after the last",
+    check_late_memory(false)
+);
+
 /// A snapshot whose legend is a picture `side` square: whether it is kept.
 fn check_size(side: usize) {
     let mut engine = store();

@@ -1,0 +1,149 @@
+{
+ "about": "The parity suite's starts in the sim's units, each number the shortest decimal of its f32, and each one's mark under the default pair and under none x KDK. validation::parity::scenes says what a mark means and measures it.",
+ "scenes": [
+  {
+   "name": "figure-eight",
+   "about": "The Chenciner-Montgomery figure-eight (validation::drift::figure_eight).",
+   "default": "regular",
+   "none_kdk": "regular",
+   "m": [0.33333334, 0.33333334, 0.33333334],
+   "r": [[-1.2247449, -3.3745356e-17], [1.2247449, 3.3745356e-17], [0.0, -0.0]],
+   "p": [[-0.060363032, -0.09263995], [-0.060363032, -0.09263995], [0.120726064, 0.1852799]]
+  },
+  {
+   "name": "lagrange",
+   "about": "Lagrange's turning equilateral triangle, masses 0.97, 0.02, 0.01: inside the bound for linear stability.",
+   "default": "regular",
+   "none_kdk": "regular",
+   "m": [0.97, 0.02, 0.01],
+   "r": [[-0.14605156, -0.050593745], [5.6960106, -0.050593745], [2.7749796, 5.0087805]],
+   "p": [[0.0034755159, -0.01003295], [7.166012e-5, 0.008067733], [-0.003547176, 0.001965217]]
+  },
+  {
+   "name": "hierarchy",
+   "about": "A binary of eccentricity 0.3 with a third body on a circular orbit six semi-major axes out (validation::drift::hierarchy).",
+   "default": "regular",
+   "none_kdk": "regular",
+   "m": [0.5, 0.3, 0.2],
+   "r": [[-0.68454754, 0.0], [-0.15719241, 0.0], [1.9471575, 0.0]],
+   "p": [[0.0, -0.25731426], [0.0, 0.15475747], [0.0, 0.102556795]]
+  },
+  {
+   "name": "close-passages",
+   "about": "A binary of eccentricity 0.9 with a third body four semi-major axes out (validation::drift::close_encounter): deep passages, resolved.",
+   "default": "regular",
+   "none_kdk": "regular",
+   "m": [0.45, 0.45, 0.1],
+   "r": [[-0.8995503, 0.0], [0.36648348, 0.0], [2.3988008, 0.0]],
+   "p": [[0.0, -0.087553956], [0.0, 0.032426666], [0.0, 0.055127293]]
+  },
+  {
+   "name": "ejection",
+   "about": "A circular binary and a third body leaving faster than escape speed.",
+   "default": "regular",
+   "none_kdk": "regular",
+   "m": [0.4, 0.4, 0.2],
+   "r": [[-0.8589557, 0.0], [-0.07808688, 0.0], [1.8740852, 0.0]],
+   "p": [[-0.13579763, -0.24770103], [-0.13579763, 0.15716928], [0.27159527, 0.09053176]]
+  },
+  {
+   "name": "flyby",
+   "about": "A circular binary and a third body passing wide of it and leaving.",
+   "default": "regular",
+   "none_kdk": "regular",
+   "m": [0.4, 0.35, 0.25],
+   "r": [[0.3278084, -0.31723395], [0.64504236, -0.31723395], [-1.4275527, 0.9517018]],
+   "p": [[-0.26631856, -0.287017], [-0.23302874, 0.287017], [0.4993473, -9.239781e-18]]
+  },
+  {
+   "name": "infall",
+   "about": "Two bodies falling straight together from rest, the third far off.",
+   "default": "regular",
+   "none_kdk": "regular",
+   "m": [0.4, 0.4, 0.2],
+   "r": [[-0.33620447, -0.4802921], [0.26416066, -0.4802921], [0.14408763, 1.9211684]],
+   "p": [[0.0, 0.0], [0.0, 0.0], [0.0, 0.0]]
+  },
+  {
+   "name": "fall-37",
+   "about": "Texel 37 of the app's zero view at 16 x 16, a fall from rest at equal masses. An early collision.",
+   "default": "regular",
+   "none_kdk": "regular",
+   "m": [0.33333334, 0.33333334, 0.33333334],
+   "r": [[-1.2412032, -0.33663574], [0.68835187, -0.33663574], [0.5528513, 0.6732715]],
+   "p": [[0.0, 0.0], [0.0, 0.0], [0.0, 0.0]]
+  },
+  {
+   "name": "burrau",
+   "about": "Burrau's 3-4-5 fall from rest.",
+   "default": "regular",
+   "none_kdk": "chaotic",
+   "m": [0.25, 0.33333334, 0.41666666],
+   "r": [[-1.3416408, -0.4472136], [0.8944272, -0.4472136], [0.08944272, 0.62609905]],
+   "p": [[0.0, 0.0], [0.0, 0.0], [0.0, 0.0]]
+  },
+  {
+   "name": "fall-8",
+   "about": "Texel 8 of the app's zero view at 16 x 16, a fall from rest at equal masses.",
+   "default": "regular",
+   "none_kdk": "chaotic",
+   "m": [0.33333334, 0.33333334, 0.33333334],
+   "r": [[-1.2573254, -0.30307293], [0.4317112, -0.30307293], [0.8256143, 0.60614586]],
+   "p": [[0.0, 0.0], [0.0, 0.0], [0.0, 0.0]]
+  },
+  {
+   "name": "fall-9",
+   "about": "Texel 9 of the app's zero view at 16 x 16, a fall from rest at equal masses.",
+   "default": "chaotic",
+   "none_kdk": "chaotic",
+   "m": [0.33333334, 0.33333334, 0.33333334],
+   "r": [[-1.2316874, -0.31680995], [0.36865145, -0.31680995], [0.8630359, 0.6336199]],
+   "p": [[0.0, 0.0], [0.0, 0.0], [0.0, 0.0]]
+  },
+  {
+   "name": "fall-15",
+   "about": "Texel 15 of the app's zero view at 16 x 16, a fall from rest at equal masses.",
+   "default": "chaotic",
+   "none_kdk": "chaotic",
+   "m": [0.33333334, 0.33333334, 0.33333334],
+   "r": [[-1.0391177, -0.3782481], [0.008715379, -0.3782481], [1.0304023, 0.7564962]],
+   "p": [[0.0, 0.0], [0.0, 0.0], [0.0, 0.0]]
+  },
+  {
+   "name": "fall-57",
+   "about": "Texel 57 of the app's zero view at 16 x 16, a fall from rest at equal masses.",
+   "default": "chaotic",
+   "none_kdk": "chaotic",
+   "m": [0.33333334, 0.33333334, 0.33333334],
+   "r": [[-1.0856614, -0.45284724], [0.51467746, -0.45284724], [0.57098395, 0.9056945]],
+   "p": [[0.0, 0.0], [0.0, 0.0], [0.0, 0.0]]
+  },
+  {
+   "name": "fall-63",
+   "about": "Texel 63 of the app's zero view at 16 x 16, a fall from rest at equal masses.",
+   "default": "chaotic",
+   "none_kdk": "chaotic",
+   "m": [0.33333334, 0.33333334, 0.33333334],
+   "r": [[-0.8647732, -0.54066676], [0.18305981, -0.54066676], [0.6817134, 1.0813335]],
+   "p": [[0.0, 0.0], [0.0, 0.0], [0.0, 0.0]]
+  },
+  {
+   "name": "fall-65",
+   "about": "Texel 65 of the app's zero view at 16 x 16, a fall from rest at equal masses.",
+   "default": "chaotic",
+   "none_kdk": "chaotic",
+   "m": [0.33333334, 0.33333334, 0.33333334],
+   "r": [[-1.223841, -0.2973606], [0.945672, -0.2973606], [0.27816895, 0.5947212]],
+   "p": [[0.0, 0.0], [0.0, 0.0], [0.0, 0.0]]
+  },
+  {
+   "name": "fall-77",
+   "about": "Texel 77 of the app's zero view at 16 x 16, a fall from rest at equal masses.",
+   "default": "chaotic",
+   "none_kdk": "chaotic",
+   "m": [0.33333334, 0.33333334, 0.33333334],
+   "r": [[-0.8736156, -0.55406237], [0.3553124, -0.55406237], [0.5183032, 1.1081247]],
+   "p": [[0.0, 0.0], [0.0, 0.0], [0.0, 0.0]]
+  }
+ ]
+}

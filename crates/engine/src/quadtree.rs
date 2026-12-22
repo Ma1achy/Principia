@@ -36,6 +36,7 @@ pub mod keep;
 pub mod march;
 pub mod meta;
 pub mod motion;
+pub mod pins;
 pub mod planner;
 pub mod repeat;
 pub mod resolve;

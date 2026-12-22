@@ -8,59 +8,27 @@
 use std::path::Path;
 use std::time::Instant;
 
-use engine::contract::fast_math::FastMath;
-use engine::field::CHUNK_WORK;
-use engine::flat_grid::{Chunk, FlatGrid, Slots, Survey, SurveyPipelines};
-use engine::variants::ModuleLoader;
-use validation::gpu::GpuHarness;
+use engine::flat_grid::Slots;
 use validation::negative_control;
-use validation::three_arm::{ends, judge, landing_ticks, Case, Cpu, End, Occupant};
-
-struct Gpu {
-    h: GpuHarness,
-    pipelines: SurveyPipelines,
-}
-
-impl Gpu {
-    fn open() -> Gpu {
-        let built = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/spirv");
-        let wgsl = std::fs::read_to_string(built.join("survey.wgsl"))
-            .expect("target/spirv/survey.wgsl: run `cargo xtask build-kernel` first");
-        let h = GpuHarness::new().unwrap_or_else(|e| panic!("{e}"));
-        let loader = ModuleLoader::from_dir(&built);
-        let pipelines = SurveyPipelines::new(h.device(), &wgsl, loader, FastMath::default())
-            .unwrap_or_else(|e| panic!("{e}"));
-        Gpu { h, pipelines }
-    }
-
-    fn march(&self, case: &Case, slots: &Slots) -> Vec<End> {
-        let (device, queue) = (self.h.device(), self.h.queue());
-        let grid = FlatGrid::new((slots.len() / 64).trailing_zeros() / 2);
-        assert_eq!(grid.samples(), slots.len(), "not a flat grid's count");
-        let survey = Survey::new(device, &grid, &case.key(), 0, slots, false)
-            .expect("the survey")
-            .marching(case.integrator());
-        let chunk = Chunk::work(CHUNK_WORK).expect("the register's chunk");
-        survey
-            .run_chunked(device, queue, &self.pipelines, chunk, |_, _| true)
-            .expect("the march");
-        ends(&survey.states(device, queue).expect("the readback"))
-    }
-}
+use validation::parity::device::Device;
+use validation::three_arm::{judge, landing_ticks, Case, Cpu, Occupant};
 
 /// The three arms on one case, the device handed `given(records)`.
 fn check(occupant: Occupant, t: f64, n: usize, given: impl Fn(&Slots) -> Slots) {
     let case = Case { occupant, t, n };
     let slots = case.records();
-    let gpu = Gpu::open();
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let device = Device::open(&root).unwrap_or_else(|e| panic!("{e}"));
     let start = Instant::now();
-    let on_gpu = gpu.march(&case, &given(&slots));
+    let on_gpu = device
+        .march(&case, &given(&slots))
+        .unwrap_or_else(|e| panic!("{e}"));
     let gpu_s = start.elapsed().as_secs_f64();
     let cpu = Cpu::march(&case, &slots);
     let report = judge(&on_gpu, &cpu, n, landing_ticks(&case.key()));
     println!(
         "{}\n{case:?}, the GPU in {gpu_s:.0} s: {report}",
-        gpu.h.adapter_info()
+        device.gpu.adapter_info()
     );
     report.check();
 }

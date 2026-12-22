@@ -520,6 +520,59 @@ pub const QUAD_CACHE_BYTES: ConstantBuilder = ConstantBuilder {
     provisional: None,
 };
 
+/// The display-sized render targets the memory estimate counts: the swap chain's images and the final composite.
+pub const DISPLAY_TARGETS: ConstantBuilder = ConstantBuilder {
+    name: "display_targets",
+    value: Some(Value::Exact(3.0)),
+    class: Some(Admissibility::CanonicalUnits),
+    citation: Some(Citation::Corpus {
+        file: "docs/design/principia_memory_tiers.md",
+        section: "3. Memory model — payload + render targets",
+    }),
+    relative_basis: None,
+    provisional: None,
+};
+
+/// The render-sized targets the memory estimate counts: the compositor's fresh layer, backdrop and blur
+/// (`render::compositor::Layers`).
+pub const RENDER_TARGETS: ConstantBuilder = ConstantBuilder {
+    name: "render_targets",
+    value: Some(Value::Exact(3.0)),
+    class: Some(Admissibility::CanonicalUnits),
+    citation: Some(Citation::Corpus {
+        file: "docs/design/principia_memory_tiers.md",
+        section: "3. Memory model — payload + render targets",
+    }),
+    relative_basis: None,
+    provisional: None,
+};
+
+/// What the process holds whatever the settings, in bytes: the device, the driver and the compositor's pipelines.
+/// Measured by `cargo xtask bench memory-fit-margin`.
+pub const MEMORY_FIXED_BYTES: ConstantBuilder = ConstantBuilder {
+    name: "memory_fixed_bytes",
+    value: Some(Value::Exact(134_217_728.0)),
+    class: Some(Admissibility::CanonicalUnits),
+    citation: Some(Citation::Calibration(
+        "memory_tiers §8: the process beside the payload and the targets",
+    )),
+    relative_basis: None,
+    provisional: Some("M5"),
+};
+
+/// The share of a process estimate the fit check asks for on top of it. Measured by `cargo xtask bench
+/// memory-fit-margin`.
+pub const MEMORY_FIT_MARGIN: ConstantBuilder = ConstantBuilder {
+    name: "memory_fit_margin",
+    value: Some(Value::Exact(0.05)),
+    class: Some(Admissibility::CanonicalUnits),
+    citation: Some(Citation::Calibration(
+        "memory_tiers §7: the memory-fit safety margin",
+    )),
+    relative_basis: None,
+    provisional: Some("M5"),
+};
+
 /// The telemetry file's idle thinning, 300: one idle frame in this many is written (`engine::telemetry::writer`), one
 /// in five seconds at 60 fps, and every frame that moved, played or computed. It bounds a file's size and changes
 /// no record. Admissible as expressed in canonical units: a frame count. Provisional until the M5 gate.
@@ -2769,6 +2822,10 @@ pub const REGISTER: &[ConstantBuilder] = &[
     SURVEY_QUAD_SIDE,
     SURVEY_TILE_SIDE,
     QUAD_CACHE_BYTES,
+    DISPLAY_TARGETS,
+    RENDER_TARGETS,
+    MEMORY_FIXED_BYTES,
+    MEMORY_FIT_MARGIN,
     MARCH_WORKERS,
     KEPT_MARCH_BYTES,
     MARCH_FIRST_STRIDE,

@@ -120,7 +120,7 @@
 //!   the cache do. Over every `(state, event)` pair, `after` gives exactly the table's targets. Controls: the table
 //!   missing any one of its moves is rejected, and so is the table with a move added that nothing does.
 
-use super::cache::{QuadCache, QuadKey};
+use super::cache::{Cost, QuadCache, QuadKey};
 use crate::contract::keys::SimKey;
 use crate::contract::sim_config::{ChartId, KernelVariant, Mapping, Stepper};
 use crate::field::{Cancel, FieldError};
@@ -2434,9 +2434,13 @@ fn check_cost(make: &dyn Fn(usize) -> QuadCache) {
     let n = 4;
     let mut cache = make(quad_budget(n, 3));
     let dear = key_of(lvl(3, 0, 0), n);
-    assert!(cache.insert_costed(dear.clone(), outcomes_body(n), 10));
+    assert!(cache.insert_costed(dear.clone(), outcomes_body(n), Cost::from_zero(10.0)));
     for i in 1..=3 {
-        assert!(cache.insert_costed(key_of(lvl(3, i, 0), n), outcomes_body(n), 1));
+        assert!(cache.insert_costed(
+            key_of(lvl(3, i, 0), n),
+            outcomes_body(n),
+            Cost::from_zero(1.0)
+        ));
     }
     assert!(
         cache.contains(&dear),

@@ -396,8 +396,28 @@ pub fn cpu_f64(case: &Case, slots: &Slots) -> Vec<End> {
 
 /// `slots` marched at f64 under `occupant` and what `sim` says of the march.
 pub fn march_f64(occupant: Occupant, sim: &SimConfig, slots: &Slots) -> Vec<End> {
+    let march = marcher_f64(occupant, sim);
+    each(slots, |ic, _| {
+        march(&Ic {
+            m: ic.m.map(f64::from),
+            r: ic.r.map(|v| v.map(f64::from)),
+            p: ic.p.map(|v| v.map(f64::from)),
+        })
+    })
+}
+
+/// The CPU f64 arm's march of starts that need not be f32 records.
+pub fn cpu_f64_of(case: &Case, starts: &[Ic<f64>]) -> Vec<End> {
+    let march = marcher_f64(case.occupant, &case.sim());
+    engine::pool::shared()
+        .expect("the CPU pool")
+        .map(starts.len(), |i| Ok::<End, ()>(march(&starts[i])))
+        .expect("the CPU march")
+}
+
+/// The f64 march of one start.
+fn marcher_f64(occupant: Occupant, sim: &SimConfig) -> impl Fn(&Ic<f64>) -> End + Sync {
     let key = engine::precision::march_key(sim).expect("the f64 march key");
-    let u = key.loop_uniforms();
     fn run<P: Pair, R: WrapperReal>(
         ic: &Ic<R>,
         u: &kernel::driver::march::LoopUniforms<R>,
@@ -411,17 +431,13 @@ pub fn march_f64(occupant: Occupant, sim: &SimConfig, slots: &Slots) -> Vec<End>
             u.landings,
         ))
     }
-    each(slots, |ic, _| {
-        let ic = Ic {
-            m: ic.m.map(f64::from),
-            r: ic.r.map(|v| v.map(f64::from)),
-            p: ic.p.map(|v| v.map(f64::from)),
-        };
+    move |ic| {
+        let u = key.loop_uniforms();
         match occupant {
-            Occupant::Default => run::<SurveyOccupant, f64>(&ic, &u, &key),
-            Occupant::NoneKdk => run::<Kdk, f64>(&ic, &u, &key),
+            Occupant::Default => run::<SurveyOccupant, f64>(ic, &u, &key),
+            Occupant::NoneKdk => run::<Kdk, f64>(ic, &u, &key),
         }
-    })
+    }
 }
 
 /// `slots` with every start changed by `f`.

@@ -1,0 +1,74 @@
+{
+ "expected": "pass",
+ "description": "one backend flips where the CPU's own precisions disagree",
+ "beside": {
+  "name": "off-the-mask",
+  "f64": [
+   [
+    1,
+    0
+   ],
+   [
+    0,
+    2
+   ],
+   [
+    2,
+    1
+   ],
+   [
+    1,
+    0
+   ]
+  ],
+  "mask": [
+   true,
+   true,
+   true,
+   false
+  ],
+  "backends": {
+   "Metal": [
+    [
+     1,
+     0
+    ],
+    [
+     0,
+     2
+    ],
+    [
+     2,
+     1
+    ],
+    [
+     0,
+     2
+    ]
+   ],
+   "lavapipe": [
+    [
+     1,
+     0
+    ],
+    [
+     0,
+     2
+    ],
+    [
+     2,
+     1
+    ],
+    [
+     1,
+     0
+    ]
+   ]
+  },
+  "probes": {}
+ },
+ "reads": [
+  "off-the-mask: EXPLAINED DIVERGENCE",
+  "| Metal against lavapipe | 0 of 3 (0.0000) | 1 of 1 (1.0000) |"
+ ]
+}

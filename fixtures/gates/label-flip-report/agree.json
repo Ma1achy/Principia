@@ -1,0 +1,93 @@
+{
+ "expected": "pass",
+ "description": "two backends that give the CPU's class everywhere",
+ "beside": {
+  "name": "agree",
+  "f64": [
+   [
+    1,
+    0
+   ],
+   [
+    0,
+    2
+   ],
+   [
+    2,
+    1
+   ],
+   [
+    1,
+    0
+   ]
+  ],
+  "mask": [
+   true,
+   true,
+   true,
+   false
+  ],
+  "backends": {
+   "Metal": [
+    [
+     1,
+     0
+    ],
+    [
+     0,
+     2
+    ],
+    [
+     2,
+     1
+    ],
+    [
+     1,
+     0
+    ]
+   ],
+   "lavapipe": [
+    [
+     1,
+     0
+    ],
+    [
+     0,
+     2
+    ],
+    [
+     2,
+     1
+    ],
+    [
+     1,
+     0
+    ]
+   ]
+  },
+  "probes": {},
+  "swapped": [
+   [
+    1,
+    0
+   ],
+   [
+    0,
+    2
+   ],
+   [
+    2,
+    2
+   ],
+   [
+    1,
+    0
+   ]
+  ]
+ },
+ "reads": [
+  "agree: PASS",
+  "| Metal against lavapipe | 0 of 3 (0.0000) | 0 of 1 (0.0000) |",
+  "| for scale, CPU f32 with bodies swapped against CPU f64 | 1 of 3 (0.3333) | 0 of 1 (0.0000) |"
+ ]
+}

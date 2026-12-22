@@ -938,6 +938,7 @@
 - id: TASK-M4-18
   milestone: C4
   title: 'The permanent parity suite in CI: the three-arm test, Tier N, Tier S and the label-flip report'
+  status: done
   depends_on:
   - TASK-M4-03
   - TASK-M4-04
