@@ -631,6 +631,41 @@ negative_control!(
     check_torn(2)
 );
 
+/// 60 Hz frames, the first snapshot's text 85 ms in the writing and the others' 1 ms: the posts are a period apart. The
+/// engine is told of each post where `told`.
+fn check_slow_write(told: bool) {
+    let mut host = Host::new(store(), Posted::default());
+    let mut posts: Vec<f64> = Vec::new();
+    let mut now = 0.0;
+    for _ in 0..60 {
+        if host.post(now).expect("a snapshot").is_some() {
+            now += if posts.is_empty() { 85.0 } else { 1.0 };
+            posts.push(now);
+            if told {
+                host.posted(now);
+            }
+        }
+        now += 1000.0 / 60.0;
+    }
+    let gaps = posts.windows(2).map(|w| w[1] - w[0]);
+    let least = gaps.fold(f64::INFINITY, f64::min);
+    println!("{} posts, {least:.1} ms apart at least", posts.len());
+    assert!(posts.len() >= 5, "only {} posts", posts.len());
+    assert!(least >= 100.0 - 1e-6, "two posts {least:.1} ms apart");
+}
+
+#[test]
+fn snapshot_slow_to_write_keeps_the_period() {
+    check_slow_write(true);
+}
+
+negative_control!(
+    snapshot_slow_to_write_keeps_the_period,
+    "the period counted from the frame's start",
+    expected = "two posts",
+    check_slow_write(false)
+);
+
 /// A snapshot whose legend is a picture `side` square: whether it is kept.
 fn check_size(side: usize) {
     let mut engine = store();
