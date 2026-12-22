@@ -56,12 +56,12 @@ pixels wide, and the address, as lines of the line engine (`render::lines`: styl
 computed quad under `(sim key, quad address, N, device, landing)`, the landing the playhead's (TASK-M8-90), the sim key (`engine::contract::keys::SimKey`: the config's fields a march reads, the compute math mode among them, and
 the digest of the payload schema and the build's constants) with the anchor's window reset since the address is the
 rectangle, and the device (`engine::quadtree::device`: the CPU, or the GPU's API, adapter, vendor, driver and module hash,
-which its quad source reports) so a quad is served only to the device that wrote it; `RealSide` looks the quad up when the key changes, draws a hit on that frame with no pass and keeps each finished pass. A least-recently-used byte
-budget (`QUAD_CACHE_BYTES`, 128 MiB, counting outcomes and stored records) evicts; only whole `N × N` quads are kept, and
+which its quad source reports) so a quad is served only to the device that wrote it; `RealSide` looks the quad up when the key changes, draws a hit on that frame with no pass and keeps each finished pass. A byte budget
+(`QUAD_CACHE_BYTES`, 128 MiB, counting outcomes and stored records) evicts the unpinned quad that is cheapest to rebuild and longest unused; only whole `N × N` quads are kept, and
 a cancelled pass delivers nothing, so it leaves no entry. It is in memory, the same code native and in the browser; the
 quad lines overlay says whether each quad came from the cache and how full it is. Of the full cache (the sim key and
-signature, the current-state cache, eviction) this is the identity half and a plain LRU: resume points, preview versus
-refined, pinned covers and the cost weighting wait for the quadtree and the scheduler.
+signature, the current-state cache, eviction) this is the identity half and eviction; resume points and preview versus
+refined wait for the quadtree and the scheduler.
 
 **The grid** (`engine::quadtree::grid`): one level at a time, chosen from the view's size on screen, so the start view is
 exactly one quad. `QuadAddress` levels, columns and rows are signed: level `L ≥ 0` has cells `2^-L` across, a negative
@@ -378,7 +378,10 @@ only integrates the starting systems the CPU hands it.
 - The uniform-grid survey: CPU↔GPU aggregate agreement, and the prebake path (TASK-M4-17). `engine::prebake` marches
   uniform quads to one time and stitches them; `gate survey-statistic --measure` sets the sampling noise and
   `gate aggregate-survey --run` reports the GPU against the CPU within it, nightly
-- The permanent parity suite in CI: the three-arm test, Tier N, Tier S and the label-flip report (TASK-M4-18)
+- The permanent parity suite in CI: the three-arm test, Tier N, Tier S and the label-flip report (TASK-M4-18).
+  `validation::parity` holds the scenes, each marked regular or chaotic by measurement; the GPU shards hold the regular
+  ones on every kernel change; `gate label-flip-report --run` reports a backend, `--compare` two, and `parity-metal` does
+  both on Metal, never required
 - First kernel benchmarks: the march's bottleneck, N = 8 vs 16, and one quad thread-count constant (TASK-M4-19)
 - Compute fast-math on against off: the march's speed, and the differences measured and reported (TASK-M4-20)
 - Link parameters on the GPU: the uniform, bitwise today's at the defaults, and a parameter change that moves only
@@ -436,10 +439,11 @@ table.
   (`engine::contract::keys`).
 - Payload store: the per-copy index map, chunk sharding, SimState and word in lockstep (TASK-M5-07)
 - The current-state cache: lookup, resume points, preview vs refined, no history (TASK-M5-08)
-- Eviction: cost-weighted LRU with t_cached, and the pinned classes (TASK-M5-09). Built for the quad cache: pins held
-  for a frame, and a victim by cost and recency (the app passes no costs yet, so it evicts by recency and pins); t_cached
-  and the other pinned classes are not
-- Memory estimator: payload, word buffer and render targets (TASK-M5-10)
+- Eviction: cost-weighted LRU with t_cached, and the pinned classes (TASK-M5-09). Built for the quad cache: each
+  quad's cost is its march's time from `t = 0`, ages out when unused, and the view's quads and its baseline chain are
+  pinned; the backdrop's and a Sequence preview's pins wait for those features
+- Memory estimator: payload, word buffer and render targets (TASK-M5-10). Built as
+  `engine::memory::estimate`; nothing calls it until the budgets and the tier controller do
 - Memory budgets, the hard cap and continuous pressure (TASK-M5-11)
 - Blast radius: what each knob invalidates, and r_coll on the sim key (TASK-M5-12). Built (`engine::contract::invalidate`,
   read off the keys; the Run window sends `r_coll`). The warning beside each setting (TASK-M8-03) is not

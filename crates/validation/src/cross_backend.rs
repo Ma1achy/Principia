@@ -2774,7 +2774,7 @@ impl MeasurementGate for CrossBackendGate {
 }
 
 /// The commit of the workspace at `root`.
-fn commit(root: &Path) -> Result<String, String> {
+pub(crate) fn commit(root: &Path) -> Result<String, String> {
     let out = std::process::Command::new("git")
         .arg("-C")
         .arg(root)

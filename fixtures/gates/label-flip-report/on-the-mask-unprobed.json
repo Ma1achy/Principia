@@ -1,0 +1,67 @@
+{
+ "expected": "fail",
+ "description": "a flip on the mask with no probe of its own",
+ "beside": {
+  "name": "on-the-mask-unprobed",
+  "f64": [
+   [
+    1,
+    0
+   ],
+   [
+    0,
+    2
+   ],
+   [
+    2,
+    1
+   ],
+   [
+    1,
+    0
+   ]
+  ],
+  "mask": [
+   true,
+   true,
+   true,
+   false
+  ],
+  "backends": {
+   "Metal": [
+    [
+     2,
+     1
+    ],
+    [
+     2,
+     1
+    ],
+    [
+     2,
+     1
+    ],
+    [
+     1,
+     0
+    ]
+   ]
+  },
+  "probes": {
+   "1": [
+    [
+     0,
+     2
+    ],
+    [
+     2,
+     1
+    ]
+   ]
+  }
+ },
+ "reads": [
+  "sample 0: UNEXPLAINED, not probed: Metal (2, 1)",
+  "sample 1: EXPLAINED DIVERGENCE"
+ ]
+}

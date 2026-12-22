@@ -369,7 +369,7 @@ negative_control!(
     )
 );
 
-/// A change to the engine's GPU host side or to the three-arm test runs every shard without the kernel-only check, alongside a render change too;
+/// A change to the engine's GPU host side or to the parity suite runs every shard without the kernel-only check, alongside a render change too;
 /// the engine's other code runs none.
 #[cfg(unix)]
 fn check_touch_host(name: &str, script: &str) {
@@ -387,6 +387,8 @@ fn check_touch_host(name: &str, script: &str) {
         &["crates/engine/src/gpu.rs", "crates/render/src/lib.rs"],
         &["crates/validation/tests/gpu_kernel/three_arm_gpu.rs"],
         &["crates/validation/src/three_arm.rs"],
+        &["crates/validation/src/parity/tier_s.rs"],
+        &["fixtures/gates/parity_fixtures/scenes.json"],
     ] {
         assert_eq!(
             repo.touched(paths),
@@ -939,8 +941,9 @@ mod gate_blind {
         gpu_kernel_passes_only_when_every_shard_did,
         "a gate that doesn't need the shards",
         expected = "what gpu-kernel needs",
-        check_gate(&edited(
+        check_gate(&edited_in(
             CI,
+            "gpu-kernel",
             "needs: [gpu-touch, gpu-shard]",
             "needs: [gpu-touch]"
         ))

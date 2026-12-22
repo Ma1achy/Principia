@@ -1057,3 +1057,126 @@ fn a_held_side_has_nothing_to_wait_for_and_the_capture_is_let_through() {
         ))
     });
 }
+
+// ── what the cache may evict ─────────────────────────────────────────────────────────────────────────────────────────
+
+/// A view of nine quads and a cache with room for twelve, filled with another key's dear quads, each dearer than the
+/// last; then the playhead moved to a landing none of the view's quads is held at.
+fn among_dear_quads(pins_view: bool) -> RealSide {
+    use engine::contract::keys::SimKey;
+    use engine::quadtree::cache::{quad_bytes, Cost, QuadCache};
+    let (mut side, _) = nine(false);
+    if !pins_view {
+        side = side.pinning_only_draws();
+    }
+    *side.cache_mut() = QuadCache::with_budget(12 * quad_bytes(N));
+    settle(&mut side);
+    assert!(side.at_playhead(), "the view starts complete");
+    assert_eq!(side.cache_mut().len(), 9, "the view's quads");
+    let cache = side.cache_mut();
+    let (key, body) = {
+        let key = cache.keys().next().expect("a quad").clone();
+        let body = cache.peek(&key).expect("its body").clone();
+        (key, body)
+    };
+    // The stand-in's quads hold no records, so more than twelve of them fill the budget.
+    let quads = cache.budget() / (cache.bytes() / cache.len());
+    for i in 0..quads {
+        let mut dear = key.clone();
+        let mut sim = key.sim.config().clone();
+        sim.horizon.t = 100.0 + i as f64;
+        dear.sim = SimKey::of(&sim);
+        cache.insert_costed(dear, body.clone(), Cost::from_zero(1000.0 + i as f64));
+    }
+    side.engine().set_field(SetField {
+        edit: Edit::Render(RenderField::Playhead(
+            engine::contract::render_state::Playhead { t: 1.0 },
+        )),
+        no_history: false,
+    });
+    side
+}
+
+fn check_a_view_completes_among_dear_quads(pins_view: bool) {
+    let mut side = among_dear_quads(pins_view);
+    for _ in 0..200 {
+        frame(&mut side);
+    }
+    assert!(
+        side.at_playhead() && !side.computing(),
+        "the view's quads evict each other"
+    );
+}
+
+/// Pass criteria, written before the run: with the budget full of quads of 1000 ms and more that no view shows, a view
+/// whose own quads are free to compute (the stand-in's) moves its playhead and is complete at the new landing, with
+/// nothing in flight, within 200 frames. Control: the side pinning only the quads it draws, whose picture is still
+/// waiting for its quads at frame 200.
+#[test]
+fn a_views_quads_are_not_evicted_by_dear_ones_nobody_shows() {
+    check_a_view_completes_among_dear_quads(true);
+    rejects_with(
+        "pins on the quads drawn alone",
+        "the view's quads evict each other",
+        || check_a_view_completes_among_dear_quads(false),
+    );
+}
+
+fn check_play_keeps_the_picture_shown(pins_view: bool) {
+    let mut side = among_dear_quads(pins_view).play_waiting(std::time::Duration::from_secs(60));
+    let shown = side.drawn_landing();
+    let mut waited = 0;
+    for _ in 0..200 {
+        side.standing(engine::contract::view_ui::Transport {
+            playing: true,
+            speed: 1.0,
+            looping: false,
+        });
+        frame(&mut side);
+        if side.drawn_landing() != shown {
+            break;
+        }
+        waited += 1;
+        // The dear quads stand at this landing too, under horizons of 100 and more.
+        let held = side
+            .bodies_at(shown.expect("a picture"))
+            .iter()
+            .filter(|(key, _)| key.sim.config().horizon.t < 100.0)
+            .count();
+        assert_eq!(held, 9, "the picture shown lost its cover while play waits");
+    }
+    assert!(waited > 0, "play waited for nothing");
+    assert!(side.at_playhead(), "the next landing never came in");
+}
+
+/// Pass criteria, written before the run: the same full cache with the transport playing. On every frame play waits for
+/// the next landing the cache still holds the nine quads of the picture shown, which a view moved meanwhile is drawn
+/// from, and the landing comes in within 200 frames. Control: the side pinning only the quads it draws.
+#[test]
+fn a_picture_shown_keeps_its_cover_while_play_waits() {
+    check_play_keeps_the_picture_shown(true);
+    rejects_with(
+        "pins on the quads coming in alone",
+        "the picture shown lost its cover while play waits",
+        || check_play_keeps_the_picture_shown(false),
+    );
+}
+
+/// Pass criteria, written before the run: on the real march every quad the cache holds was given what it took, more
+/// than 0 ms. Control: the stand-in's quads, which cost nothing.
+#[test]
+fn the_cache_is_given_what_each_quad_cost() {
+    let check = || {
+        let mut side = side(false);
+        settle(&mut side);
+        let cache = side.cache_mut();
+        assert!(!cache.is_empty());
+        let keys: Vec<_> = cache.keys().cloned().collect();
+        for key in keys {
+            let cost = cache.cost(&key).expect("a held quad");
+            assert!(cost.rebuild_ms() > 0.0, "a quad at no cost");
+        }
+    };
+    real(check);
+    rejects_with("quads that cost nothing", "a quad at no cost", check);
+}

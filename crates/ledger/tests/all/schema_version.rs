@@ -751,6 +751,15 @@ const SCHEDULING: [&str; 11] = [
     "telemetry_idle_keep",
 ];
 
+/// The memory estimate's: the counts of render targets, the process's fixed part and the fit's margin, which decide
+/// whether a view is offered and no bit it holds, so they are not hashed.
+const MEMORY: [&str; 4] = [
+    "display_targets",
+    "render_targets",
+    "memory_fixed_bytes",
+    "memory_fit_margin",
+];
+
 /// The blend chart's and path's: the mass hold's step bound, the patched quad's bound and the fold indicator's area
 /// floor, the path probe grid, the re-timing table's knots, the Gram flags' ratios, the seam's jump and the alignment
 /// fit's bound, which decide a mid frame's state and flag, never what a stored bit means, so they are not hashed.
@@ -865,6 +874,7 @@ fn schema_version_hashes_the_registers_stored_bits_entries() {
                 || COUNT_CAST.contains(&k.name)
                 || EXACT_ARITHMETIC.contains(&k.name)
                 || SCHEDULING.contains(&k.name)
+                || MEMORY.contains(&k.name)
                 || BLEND.contains(&k.name)
                 || REFINE.contains(&k.name)
                 || CHAZY.contains(&k.name)
