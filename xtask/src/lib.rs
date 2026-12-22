@@ -24,6 +24,7 @@ pub mod lint_parity_tiers;
 pub mod lint_readback;
 pub mod lint_wgsl;
 pub mod screenshot;
+pub mod shards;
 pub mod web_skeleton;
 
 use std::path::{Path, PathBuf};

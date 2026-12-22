@@ -16,8 +16,12 @@ concurrency:
   group: pages
   cancel-in-progress: false
 
+# The same as ci.yml's: rust-cache keys on these, and ci.yml's web-smoke restores the cache this workflow keeps.
 env:
+  CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  CARGO_PROFILE_TEST_DEBUG: line-tables-only
 
 jobs:
   build:

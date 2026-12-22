@@ -8,7 +8,7 @@ use super::model::{Ink, LineStyle};
 use super::polyline::{dash_spans, stroke_spans, Mesh, Polyline, Span};
 
 /// One line to draw.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Request {
     pub line: Polyline,
     pub style: LineStyle,
