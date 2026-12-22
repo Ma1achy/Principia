@@ -371,7 +371,9 @@ only integrates the starting systems the CPU hands it.
 - Seam cross-check views on GPU payloads, and the live steps-per-interval heatmap (TASK-M4-14)
 - The closure field on the Config α×β z_q = 0 plane: free-fall orbits light up (TASK-M4-15)
 - The pixel inspector's engine side: f64 trace, f32 GPU trace and the divergence overlay (TASK-M4-16)
-- The uniform-grid survey: CPU↔GPU aggregate agreement, and the prebake path (TASK-M4-17)
+- The uniform-grid survey: CPU↔GPU aggregate agreement, and the prebake path (TASK-M4-17). `engine::prebake` marches
+  uniform quads to one time and stitches them; `gate survey-statistic --measure` sets the sampling noise and
+  `gate aggregate-survey --run` reports the GPU against the CPU within it, nightly
 - The permanent parity suite in CI: the three-arm test, Tier N, Tier S and the label-flip report (TASK-M4-18)
 - First kernel benchmarks: the march's bottleneck, N = 8 vs 16, and one quad thread-count constant (TASK-M4-19)
 - Compute fast-math on against off: the march's speed, and the differences measured and reported (TASK-M4-20)

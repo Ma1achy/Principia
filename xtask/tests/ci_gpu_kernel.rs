@@ -382,6 +382,7 @@ fn check_touch_host(name: &str, script: &str) {
     for paths in [
         &["crates/engine/src/quadtree/gpu.rs"][..],
         &["crates/engine/src/compute/hlsl.rs"],
+        &["crates/engine/src/prebake.rs"],
         &["crates/engine/src/gpu.rs", "crates/render/src/lib.rs"],
         &["crates/validation/tests/gpu_kernel/three_arm_gpu.rs"],
         &["crates/validation/src/three_arm.rs"],

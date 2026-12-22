@@ -1,0 +1,16 @@
+{
+  "gate": "aggregate-survey",
+  "inputs": [
+    "within-noise.json",
+    "share-off.json",
+    "boundary-off.json",
+    "decays-late.json",
+    "rounding-moves-it.json",
+    "far-past-rounding.json",
+    "another-size.json"
+  ],
+  "measurement": {
+    "requirement": "the parity contract, § 5",
+    "ruling": "reported, never judged"
+  }
+}

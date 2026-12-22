@@ -4,6 +4,7 @@
 //! and names this file as a `[[test]]`; a file in this folder that no `mod` here reaches compiles into nothing, so
 //! its tests would stop running without a word.
 
+pub mod aggregate_survey_gpu;
 pub mod agreement_preset_gpu;
 pub mod bringup;
 pub mod codegen_selftest;

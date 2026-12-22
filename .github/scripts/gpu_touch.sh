@@ -36,6 +36,7 @@ host=(
   crates/engine/src/decode_dispatch.rs
   crates/engine/src/flat_grid.rs
   crates/engine/src/gpu.rs
+  crates/engine/src/prebake.rs
   crates/engine/src/quadtree/device.rs
   crates/engine/src/quadtree/gpu.rs
   crates/validation/src/three_arm.rs

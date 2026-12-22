@@ -268,7 +268,7 @@ pub(crate) fn shown_key(anchor: &SimConfig, shown: Window) -> SimConfig {
 
 /// The cell `cell`, a window on the unit square, read inside `outer`: `outer`'s centre and half-width at the cell's
 /// corners. The root cell (centre and half `½`) maps to `outer` bit for bit.
-fn within(outer: &Window, cell: &Window) -> Window {
+pub(crate) fn within(outer: &Window, cell: &Window) -> Window {
     Window {
         centre: [0, 1].map(|k| outer.centre[k] + outer.half[k] * (2.0 * cell.centre[k] - 1.0)),
         half: [0, 1].map(|k| outer.half[k] * (2.0 * cell.half[k])),

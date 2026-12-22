@@ -289,6 +289,9 @@ pub mod measure;
 /// which is never a reduction member (§3.7, "Not reduction fields").
 pub mod quadtree;
 
+/// The prebake: a uniform grid of quads over a sim key's window, every one marched to one time and stitched.
+pub mod prebake;
+
 // The Precision ring: computeIC, computeQuad, stepOnce and decodeOnly over the kernel at f64, and the Inspector's RK45
 // reference, held outside the occupant system (parity_contract §1; TASK-M3-19): documented in the module itself.
 pub mod precision;

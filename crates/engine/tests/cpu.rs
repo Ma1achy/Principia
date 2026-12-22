@@ -92,6 +92,7 @@ mod picking;
 mod place_routes;
 mod points_of_interest_maths;
 mod pool;
+mod prebake;
 mod precision_ring;
 mod preset_addressing_gpu;
 mod preset_library;
