@@ -25,7 +25,7 @@ use kernel::decode::{Degenerate, Ic};
 use kernel::encode::encode;
 use kernel::generated::links::Defaults;
 use kernel::shape::{shape_vec, weighted_jacobi};
-use render::lines::contour::{level_range, levels, trace, Grid, Value};
+use render::lines::contour::{level_range, levels, Grid, Tracer, Value};
 use render::lines::expr::Expr;
 use render::lines::model::ContourSet;
 use render::lines::polyline::Pt;
@@ -460,10 +460,10 @@ pub struct SetLines {
 }
 
 /// One set's expression and its values on the rows done.
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 struct Sheet {
     expr: Option<Expr>,
-    values: Vec<Option<f64>>,
+    grid: Grid,
     /// Each node's seamed angles, one after another; the same count at every node.
     angles: Vec<f64>,
 }
@@ -473,12 +473,15 @@ type Row = Vec<(Vec<Option<f64>>, Vec<f64>)>;
 
 /// The sets evaluated over a grid a few rows at a time, so a caller with no thread of its own keeps its frame rate. The
 /// nodes span the figure edge to edge.
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub struct Evaluation {
     size: [usize; 2],
     sheets: Vec<Sheet>,
     wanted: Wanted,
     done: usize,
+    solving: Option<Solving>,
+    /// The lines of the sets solved, in order.
+    lines: Vec<SetLines>,
 }
 
 /// The figure's point at the grid position `p` of a grid of `size` nodes.
@@ -489,11 +492,15 @@ fn point([w, h]: [usize; 2], p: Pt) -> [f64; 2] {
 impl Evaluation {
     /// `sets` over a grid of `size` nodes, at least two each way. A set whose expression does not read draws nothing.
     pub fn new(sets: &[ContourSet], size: [usize; 2]) -> Self {
+        let size = size.map(|n| n.max(2));
         let sheets: Vec<Sheet> = sets
             .iter()
             .map(|set| Sheet {
                 expr: Expr::parse(&set.expr, NAMES).ok(),
-                values: Vec::new(),
+                grid: Grid {
+                    size,
+                    values: Vec::new(),
+                },
                 angles: Vec::new(),
             })
             .collect();
@@ -503,10 +510,12 @@ impl Evaluation {
                 .any(|s| s.expr.as_ref().is_some_and(|e| e.reads(i)))
         });
         Self {
-            size: size.map(|n| n.max(2)),
+            size,
             sheets,
             wanted,
             done: 0,
+            solving: None,
+            lines: Vec::new(),
         }
     }
 
@@ -527,7 +536,7 @@ impl Evaluation {
         };
         for row in rows {
             for (sheet, (values, angles)) in self.sheets.iter_mut().zip(row) {
-                sheet.values.extend(values);
+                sheet.grid.values.extend(values);
                 sheet.angles.extend(angles);
             }
         }
@@ -552,75 +561,175 @@ impl Evaluation {
         out
     }
 
-    /// Each set's lines, once every row is done. `held[k]` is set `k`'s held range ([`level_range`]).
+    /// Finds the sets' lines, once every row is done, while `more` says so; whether every set has its lines. Call it
+    /// again to go on from where it stopped. `held[k]` is set `k`'s held range ([`level_range`]).
+    ///
+    /// `more` is asked after some work, never before it, so every call gets on. Don't ask first: a caller whose time is
+    /// always up would never finish. It is asked every row and every cell a line is in, so a call outlasts it by one
+    /// cell's solves or the joining of one level. On `pool`'s workers, a level each, a set that is stopped starts over.
+    pub fn solve(
+        &mut self,
+        source: &dyn Source,
+        sets: &[ContourSet],
+        held: &mut [Option<[f64; 2]>],
+        pool: Option<&Pool>,
+        more: &(dyn Fn() -> bool + Sync),
+    ) -> bool {
+        assert!(self.is_done(), "a grid with rows left");
+        while self.lines.len() < self.sheets.len() {
+            let k = self.lines.len();
+            let sheet = &self.sheets[k];
+            let Some(expr) = &sheet.expr else {
+                self.lines.push(SetLines::default());
+                continue;
+            };
+            if self.solving.is_none() {
+                let Some(range) = sheet.grid.range() else {
+                    self.lines.push(SetLines::default());
+                    continue;
+                };
+                let set = &sets[k];
+                self.solving = Some(Solving {
+                    range,
+                    levels: levels(
+                        &set.levels,
+                        set.log_spacing,
+                        level_range(set, &mut held[k], range),
+                    ),
+                    level: 0,
+                    tracer: Tracer::default(),
+                    lines: Vec::new(),
+                });
+            }
+            let solving = self.solving.as_mut().expect("the set in hand");
+            let at = Solver {
+                source,
+                expr,
+                sheet,
+                wanted: &self.wanted,
+            };
+            match pool {
+                Some(pool) => {
+                    let levels = &solving.levels;
+                    let per_level = pool
+                        .map(levels.len(), |i| {
+                            let mut tracer = Tracer::default();
+                            let done = more() && at.advance(&mut tracer, levels[i], more);
+                            Ok::<_, core::convert::Infallible>(
+                                done.then(|| at.join(tracer, levels[i])),
+                            )
+                        })
+                        .unwrap_or_else(|e| match e {});
+                    let Some(lines) = per_level.into_iter().collect::<Option<Vec<_>>>() else {
+                        return false;
+                    };
+                    solving.lines = lines.into_iter().flatten().collect();
+                }
+                None => {
+                    while let Some(&level) = solving.levels.get(solving.level) {
+                        if !at.advance(&mut solving.tracer, level, more) {
+                            return false;
+                        }
+                        let tracer = core::mem::take(&mut solving.tracer);
+                        solving.lines.extend(at.join(tracer, level));
+                        solving.level += 1;
+                        if !more() {
+                            return false;
+                        }
+                    }
+                }
+            }
+            let done = self.solving.take().expect("the set in hand");
+            self.lines.push(SetLines {
+                range: Some(done.range),
+                levels: done.levels,
+                lines: done.lines,
+            });
+        }
+        true
+    }
+
+    /// Each set's lines, once [`Evaluation::solve`] has them all.
+    pub fn into_lines(self) -> Vec<SetLines> {
+        assert_eq!(
+            self.lines.len(),
+            self.sheets.len(),
+            "a set without its lines"
+        );
+        self.lines
+    }
+
+    /// Each set's lines, once every row is done: [`Evaluation::solve`] all at once.
     pub fn finish(
-        self,
+        mut self,
         source: &dyn Source,
         sets: &[ContourSet],
         held: &mut [Option<[f64; 2]>],
         pool: Option<&Pool>,
     ) -> Vec<SetLines> {
-        assert!(self.is_done(), "a grid with rows left");
-        let size = self.size;
-        let wanted = self.wanted;
-        self.sheets
+        self.solve(source, sets, held, pool, &|| true);
+        self.into_lines()
+    }
+}
+
+/// The set whose lines are being found: those of the levels before `level`, and that level's part done.
+#[derive(Debug)]
+struct Solving {
+    range: [f64; 2],
+    levels: Vec<f64>,
+    level: usize,
+    tracer: Tracer,
+    lines: Vec<Line>,
+}
+
+/// What a set's lines are solved on.
+struct Solver<'a> {
+    source: &'a dyn Source,
+    expr: &'a Expr,
+    sheet: &'a Sheet,
+    wanted: &'a Wanted,
+}
+
+impl Solver<'_> {
+    /// Whether an angle's seam runs through the cell `(i, j)`.
+    fn cut(&self, i: usize, j: usize) -> bool {
+        let Grid { size, values } = &self.sheet.grid;
+        let per = self.sheet.angles.len() / values.len();
+        let angle = |i: usize, j: usize, k: usize| self.sheet.angles[(j * size[0] + i) * per + k];
+        (0..per).any(|k| {
+            let c = [
+                angle(i, j, k),
+                angle(i + 1, j, k),
+                angle(i, j + 1, k),
+                angle(i + 1, j + 1, k),
+            ];
+            let hi = c.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+            let lo = c.iter().copied().fold(f64::INFINITY, f64::min);
+            hi - lo > core::f64::consts::PI
+        })
+    }
+
+    fn advance(&self, tracer: &mut Tracer, level: f64, more: &dyn Fn() -> bool) -> bool {
+        let value = |p: Pt| {
+            let mut vars = [f64::NAN; VARIABLES];
+            self.source
+                .read(point(self.sheet.grid.size, p), self.wanted, &mut vars)
+                .then(|| self.expr.eval(&vars))
+                .flatten()
+        };
+        let cut = |i: usize, j: usize| self.cut(i, j);
+        tracer.advance(&self.sheet.grid, level, &cut, Some(&value as Value), more)
+    }
+
+    fn join(&self, tracer: Tracer, level: f64) -> Vec<Line> {
+        let size = self.sheet.grid.size;
+        tracer
+            .join()
             .into_iter()
-            .zip(sets.iter().zip(held))
-            .map(|(sheet, (set, held))| {
-                let grid = Grid {
-                    size,
-                    values: sheet.values,
-                };
-                let (Some(expr), Some(range)) = (&sheet.expr, grid.range()) else {
-                    return SetLines::default();
-                };
-                let levels = levels(&set.levels, set.log_spacing, level_range(set, held, range));
-                let per = sheet.angles.len() / grid.values.len();
-                let angle =
-                    |i: usize, j: usize, k: usize| sheet.angles[(j * size[0] + i) * per + k];
-                let cut = |i: usize, j: usize| {
-                    (0..per).any(|k| {
-                        let c = [
-                            angle(i, j, k),
-                            angle(i + 1, j, k),
-                            angle(i, j + 1, k),
-                            angle(i + 1, j + 1, k),
-                        ];
-                        let hi = c.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-                        let lo = c.iter().copied().fold(f64::INFINITY, f64::min);
-                        hi - lo > core::f64::consts::PI
-                    })
-                };
-                let lines_at = |level: f64| -> Vec<Line> {
-                    let value = |p: Pt| {
-                        let mut vars = [f64::NAN; VARIABLES];
-                        source
-                            .read(point(size, p), &wanted, &mut vars)
-                            .then(|| expr.eval(&vars))
-                            .flatten()
-                    };
-                    trace(&grid, level, &cut, Some(&value as Value))
-                        .into_iter()
-                        .map(|(points, closed)| Line {
-                            level,
-                            points: points.into_iter().map(|p| point(size, p)).collect(),
-                            closed,
-                        })
-                        .collect()
-                };
-                let per_level: Vec<Vec<Line>> = match pool {
-                    Some(pool) => pool
-                        .map(levels.len(), |k| {
-                            Ok::<_, core::convert::Infallible>(lines_at(levels[k]))
-                        })
-                        .unwrap_or_else(|e| match e {}),
-                    None => levels.iter().map(|&l| lines_at(l)).collect(),
-                };
-                SetLines {
-                    range: Some(range),
-                    lines: per_level.into_iter().flatten().collect(),
-                    levels,
-                }
+            .map(|(points, closed)| Line {
+                level,
+                points: points.into_iter().map(|p| point(size, p)).collect(),
+                closed,
             })
             .collect()
     }
