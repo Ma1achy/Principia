@@ -49,9 +49,11 @@ const DWELL_MS = 2500;
 const MEMBRANE_MS = 60_000;
 // A control waits this long for what never comes, on one transport.
 const MEMBRANE_CONTROL_MS = 30_000;
-// The engine calls a snapshot due 100 ms after the last; writing its text moves the moment it is posted. Don't time the
-// arrivals: a busy page takes in two waiting messages back to back.
+// The engine posts a snapshot at least 100 ms after the last. Don't time the arrivals: a busy page takes in two waiting
+// messages back to back.
 const SNAPSHOT_GAP_MS = 60;
+// The first snapshot is held this long before it is posted, as a cold module on a busy machine holds it.
+const SLOW_WRITE_MS = 85;
 const MEMBRANE_GAP_MS = 1000;
 const VIEWPORTS = [
   { name: "21x9", width: 2560, height: 1080 },
@@ -74,6 +76,7 @@ const CONTROLS = {
   hang: { check: "watchdog", note: "the main thread is held past the watchdog" },
   "edit-lost": { check: "membrane", note: "the engine's worker drops the edits it is sent" },
   "snapshot-flood": { check: "membrane", note: "the engine's worker posts a snapshot every frame" },
+  "frame-spaced": { check: "membrane", note: "the engine spaces snapshots by their frames' starts, not their posts" },
   "refusal-ends": { check: "membrane", note: "the engine's worker stops at the first snapshot refused" },
   "inspector-lost": { check: "membrane", note: "the inspector's worker never answers" },
   shader: { check: "webgpu", webgpu: true, note: "the browser is given a shader it refuses" },
@@ -136,11 +139,23 @@ const server = createServer(async (request, response) => {
   }
   if (name === "timed-worker.js") return send(200, 'import "./stamp.js"; import "./engine-worker.js";', "text/javascript");
   if (name === "stamp.js") {
-    const text = "const post = self.postMessage.bind(self); self.postMessage = (m) => post({ ...m, at: performance.now() });";
+    const text = `
+      const post = self.postMessage.bind(self);
+      let held = false;
+      self.postMessage = (m) => {
+        const until = performance.now() + (held || m.type !== "snapshot" ? 0 : ${SLOW_WRITE_MS});
+        while (performance.now() < until);
+        held ||= m.type === "snapshot";
+        post({ ...m, at: performance.now() });
+      };`;
     return send(200, text, "text/javascript");
   }
   if (controlName === "snapshot-flood" && name === "engine-worker.js") {
     const text = (await readFile(join(site, name), "utf8")).replace("engine_frame(performance.now())", "engine_frame(1000 * performance.now())");
+    return send(200, text, "text/javascript");
+  }
+  if (controlName === "frame-spaced" && name === "engine-worker.js") {
+    const text = (await readFile(join(site, name), "utf8")).replace("engine_posted(performance.now());", "");
     return send(200, text, "text/javascript");
   }
   if (controlName === "refusal-ends" && name === "engine-worker.js") {

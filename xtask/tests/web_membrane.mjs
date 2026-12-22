@@ -135,11 +135,28 @@ const SCENARIOS = {
     worker.onmessage({ data: { type: "inspected", text: "4" } });
     check(answered.join() === "3", `answered after a clear: ${answered}`);
   },
+  async period_runs_from_the_post() {
+    writeFileSync(join(dir, "gui.js"), `
+      export default async () => {};
+      export const engine_open = () => {}, engine_input = () => {}, engine_shared_input = () => {}, engine_set_field = () => {};
+      export const engine_frame = () => engine.write(), engine_posted = (now) => engine.told.push(now);`);
+    let now = 0;
+    const { requestAnimationFrame, frame } = page(false);
+    const posts = [];
+    Object.defineProperty(globalThis, "performance", { value: { now: () => now } });
+    globalThis.self = Object.assign(globalThis, { requestAnimationFrame, postMessage: () => posts.push(now) });
+    globalThis.engine = { told: [], write: () => { now += 85; return "text"; } };
+    await load("engine-worker.js");
+    await new Promise((resolve) => setTimeout(resolve));
+    frame();
+    check(posts.join() === "85", `posted at ${posts}`);
+    check(engine.told.join() === "85", `the engine was told of a post at: ${engine.told.join() || "none"}`);
+  },
   async snapshots_resume_after_a_refusal() {
     // The worker's script over a module whose engine refuses while `engine.says` throws.
     writeFileSync(join(dir, "gui.js"), `
       export default async () => {};
-      export const engine_open = () => {}, engine_input = () => {}, engine_shared_input = () => {};
+      export const engine_open = () => {}, engine_input = () => {}, engine_shared_input = () => {}, engine_posted = () => {};
       export const engine_set_field = (cells, text) => engine.edit(text);
       export const engine_frame = () => engine.says();`);
     const { requestAnimationFrame, frame } = page(false);

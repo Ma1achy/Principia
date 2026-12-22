@@ -10,6 +10,7 @@
 //! - `canvas_once`: the canvas is transferred once, and a second hand-over is refused.
 //! - `inspector_latest_wins`: of three requests, the first marching, the second is never sent, and only the third answered;
 //!   the first is told to stop.
+//! - `period_runs_from_the_post`: the engine is told when a snapshot was posted, not when its frame began.
 //! - `snapshots_resume_after_a_refusal`: a refused snapshot is said once and the next that fits is posted; a trap ends it.
 //! - The cells and their scale are the engine's own.
 
@@ -123,6 +124,13 @@ scenario!(
     "a second hand-over let through",
     expected = "the canvas was handed over twice",
     ("membrane.js", "handed = true;", "")
+);
+
+scenario!(
+    period_runs_from_the_post,
+    "the engine is not told of the post",
+    expected = "the engine was told of a post at: none",
+    ("engine-worker.js", "engine_posted(performance.now());", "")
 );
 
 scenario!(
