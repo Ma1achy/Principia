@@ -52,8 +52,11 @@ const MEMBRANE_CONTROL_MS = 30_000;
 // The engine posts a snapshot at least 100 ms after the last. Don't time the arrivals: a busy page takes in two waiting
 // messages back to back.
 const SNAPSHOT_GAP_MS = 60;
-// The first snapshot is held this long before it is posted, as a cold module on a busy machine holds it.
+// The first snapshot is held this long before it is posted, as a cold module on a busy machine holds it. The shared
+// memory is given to the worker right after a post: a busy worker can take its first frames before that message.
 const SLOW_WRITE_MS = 85;
+// Under this the posts' times are printed.
+const SNAPSHOT_PERIOD_MS = 100;
 const MEMBRANE_GAP_MS = 1000;
 const VIEWPORTS = [
   { name: "21x9", width: 2560, height: 1080 },
@@ -77,6 +80,7 @@ const CONTROLS = {
   "edit-lost": { check: "membrane", note: "the engine's worker drops the edits it is sent" },
   "snapshot-flood": { check: "membrane", note: "the engine's worker posts a snapshot every frame" },
   "frame-spaced": { check: "membrane", note: "the engine spaces snapshots by their frames' starts, not their posts" },
+  "engine-reopened": { check: "membrane", note: "the engine is opened again when the shared memory arrives" },
   "refusal-ends": { check: "membrane", note: "the engine's worker stops at the first snapshot refused" },
   "inspector-lost": { check: "membrane", note: "the inspector's worker never answers" },
   shader: { check: "webgpu", webgpu: true, note: "the browser is given a shader it refuses" },
@@ -142,11 +146,22 @@ const server = createServer(async (request, response) => {
     const text = `
       const post = self.postMessage.bind(self);
       let held = false;
+      let late = null;
+      let given = false;
+      self.addEventListener("message", (e) => {
+        if (given || !e.data.shared) return;
+        e.stopImmediatePropagation();
+        late = e.data;
+      });
       self.postMessage = (m) => {
         const until = performance.now() + (held || m.type !== "snapshot" ? 0 : ${SLOW_WRITE_MS});
         while (performance.now() < until);
-        held ||= m.type === "snapshot";
         post({ ...m, at: performance.now() });
+        if (m.type !== "snapshot") return;
+        held = true;
+        if (given || !late) return;
+        given = true;
+        queueMicrotask(() => self.dispatchEvent(new MessageEvent("message", { data: late })));
       };`;
     return send(200, text, "text/javascript");
   }
@@ -156,6 +171,10 @@ const server = createServer(async (request, response) => {
   }
   if (controlName === "frame-spaced" && name === "engine-worker.js") {
     const text = (await readFile(join(site, name), "utf8")).replace("engine_posted(performance.now());", "");
+    return send(200, text, "text/javascript");
+  }
+  if (controlName === "engine-reopened" && name === "engine-worker.js") {
+    const text = (await readFile(join(site, name), "utf8")).replace("engine_shared_input(data.shared)", "(engine_open(), engine_shared_input(data.shared))");
     return send(200, text, "text/javascript");
   }
   if (controlName === "refusal-ends" && name === "engine-worker.js") {
@@ -350,8 +369,10 @@ async function membrane(isolated) {
     };
     const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
     const until = Date.now() + limit;
+    let failed = null;
     const within = async (ready, what) => {
       while (!ready()) {
+        if (failed) throw new Error(failed);
         if (Date.now() > until) throw new Error(`${what} never came`);
         await frame();
       }
@@ -363,7 +384,6 @@ async function membrane(isolated) {
       const came = [];
       const posted = [];
       worker.addEventListener("message", ({ data }) => { if (data.type === "snapshot") posted.push(data.at); });
-      let failed = null;
       const refusals = [];
       const onFailed = (reason) => { failed = reason; };
       const engine = openEngine(worker, input, {
@@ -372,20 +392,20 @@ async function membrane(isolated) {
         onFailed,
       });
       const shown = () => came.at(-1)?.update.snapshot.render.playhead.t;
-      await within(() => failed || came.length, "a first snapshot");
+      await within(() => came.length, "a first snapshot");
       for (let t = 1; t <= 20; t++) {
         input.pointer(t, t, true);
         input.add({ panX: 1 });
         engine.setField(JSON.stringify({ SetField: { edit: { Render: { Playhead: { t } } }, no_history: true } }));
         await frame();
       }
-      await within(() => failed || shown() === 20, "the snapshot of the last edit");
+      await within(() => shown() === 20, "the snapshot of the last edit");
       const axis = (name) => ({ time_vertical: true, ic_axis: name, t_lo: 0, t_hi: 1, log: false, rows: 1 });
       const setAxis = (value) => engine.setField(JSON.stringify({ SetField: { edit: { Render: { TimeAxis: value } }, no_history: true } }));
       setAxis(axis("x".repeat(600_000)));
-      await within(() => failed || refusals.length, "the refusal of a state too large");
+      await within(() => refusals.length, "the refusal of a state too large");
       setAxis(null);
-      await within(() => failed || came.at(-1).update.calls === 22, "a snapshot after the refusal");
+      await within(() => came.at(-1).update.calls === 22, "a snapshot after the refusal");
       const since = posted.slice(1).map((at, i) => at - posted[i]);
       const { sim } = came.at(-1).update.snapshot;
       let answer = null;
@@ -393,7 +413,7 @@ async function membrane(isolated) {
       inspector = openInspector({ onAnswer: (text) => { answer = JSON.parse(text); }, onFailed, scope });
       window.__takeGap();
       inspector.ask((id) => JSON.stringify({ id, sim, size: [16, 16], texel: [5, 9], budget: null, gap: 0.002, view: [0, 0, 1, 1] }));
-      await within(() => failed || answer, "the inspector's answer");
+      await within(() => answer, "the inspector's answer");
       const gap = window.__takeGap();
       if (failed) throw new Error(failed);
       return {
@@ -401,6 +421,7 @@ async function membrane(isolated) {
         calls: came.at(-1).update.calls,
         refusals: refusals.length,
         least: Math.min(...since),
+        posts: posted.map((at) => (at - posted[0]).toFixed(1)).join(", "),
         bytes: Math.max(...came.map((s) => s.bytes)),
         complete: answer.result.Ok?.complete ?? answer.result.Err,
         inspectMs: performance.now() - asked,
@@ -420,10 +441,11 @@ async function checkMembrane() {
       if (m.transport !== want) fail("membrane", `the page chose the ${m.transport} transport, not ${want}`);
       if (m.calls !== 22) fail("membrane", `${want}: the engine took ${m.calls} edits, not 22`);
       if (m.refusals !== 1) fail("membrane", `${want}: ${m.refusals} refusals said, not 1`);
-      if (m.least < SNAPSHOT_GAP_MS) fail("membrane", `${want}: two snapshots posted ${m.least.toFixed(1)} ms apart`);
+      const posts = m.least < SNAPSHOT_PERIOD_MS ? ` (posted at ${m.posts} ms)` : "";
+      if (m.least < SNAPSHOT_GAP_MS) fail("membrane", `${want}: two snapshots posted ${m.least.toFixed(1)} ms apart${posts}`);
       if (m.complete !== true) fail("membrane", `${want}: the inspector's trace: ${m.complete}`);
       if (m.gap > MEMBRANE_GAP_MS) fail("membrane", `${want}: no animation frame for ${Math.round(m.gap)} ms while the inspector ran`);
-      note.push(`membrane, ${want}: snapshots posted ${m.least.toFixed(0)} ms apart at least, ${m.bytes} bytes at most; the inspector answered in ${Math.round(m.inspectMs)} ms, largest frame gap ${Math.round(m.gap)} ms`);
+      note.push(`membrane, ${want}: snapshots posted ${m.least.toFixed(0)} ms apart at least${posts}, ${m.bytes} bytes at most; the inspector answered in ${Math.round(m.inspectMs)} ms, largest frame gap ${Math.round(m.gap)} ms`);
     } catch (e) {
       fail("membrane", `${isolated ? "shared" : "posted"}: ${e.message}`);
     }

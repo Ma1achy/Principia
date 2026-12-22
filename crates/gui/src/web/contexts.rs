@@ -6,7 +6,7 @@
 use std::cell::RefCell;
 
 use engine::contract::store::StateStore;
-use engine::wasm::input::{Cell, Cells, Post, Posted, Shared, Source};
+use engine::wasm::input::{Cell, Cells, Post, Posted, Shared};
 use engine::wasm::inspector_entry;
 use engine::wasm::membrane::Host;
 use js_sys::{Atomics, Int32Array};
@@ -22,12 +22,6 @@ struct Engine {
 
 thread_local! {
     static ENGINE: RefCell<Option<Engine>> = const { RefCell::new(None) };
-}
-
-fn open(source: impl Source + 'static, post: Post) {
-    let (sim, render) = crate::real::capture_view();
-    let host = Host::new(StateStore::new(sim, render), source);
-    ENGINE.with_borrow_mut(|e| *e = Some(Engine { host, post }));
 }
 
 fn with<T>(f: impl FnOnce(&mut Engine) -> Result<T, JsValue>) -> Result<T, JsValue> {
@@ -48,14 +42,20 @@ pub fn engine_open() {
     hook_panics();
     let posted = Posted::default();
     let post = posted.post();
-    open(posted, post);
+    let (sim, render) = crate::real::capture_view();
+    let host = Host::new(StateStore::new(sim, render), posted);
+    ENGINE.with_borrow_mut(|e| *e = Some(Engine { host, post }));
 }
 
-/// Reads the input from `shared` from now on. The page sends it before any edit.
+/// Reads the input from `shared` from now on. The page sends it before any edit, but it can arrive after the first
+/// frames: don't open a new engine for it, which would forget when the last snapshot was posted.
 #[wasm_bindgen]
-pub fn engine_shared_input(shared: Int32Array) {
+pub fn engine_shared_input(shared: Int32Array) -> Result<(), JsValue> {
     let load = move |i: usize| Atomics::load(&shared, i as u32).unwrap_or(0);
-    open(Shared::new(load), Posted::default().post());
+    with(|e| {
+        e.host.read_from(Shared::new(load));
+        Ok(())
+    })
 }
 
 /// The input's newest posted state.

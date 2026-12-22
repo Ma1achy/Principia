@@ -92,6 +92,11 @@ impl<E: EngineInterface> Host<E> {
         }
     }
 
+    /// Reads the input from `source` from now on. The engine, its unsent log and the time of the last post stay.
+    pub fn read_from(&mut self, source: impl Source + 'static) {
+        self.source = Box::new(source);
+    }
+
     pub fn engine(&mut self) -> &mut E {
         &mut self.engine
     }
