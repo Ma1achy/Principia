@@ -107,7 +107,7 @@ pub fn note(hz: f64) -> String {
 /// gathered from `Listen::rows` and the plots' titles.
 pub fn texts() -> Vec<String> {
     let mut out: Vec<String> = LABELS.iter().map(|s| (*s).to_string()).collect();
-    out.extend(["Listen", "fit band", "no run"].map(String::from));
+    out.extend(["fit band", "no run"].map(String::from));
     out.extend(Known::ALL.iter().map(|k| k.label().to_string()));
     out.extend(LOUDNESS.iter().map(|o| o.1.to_string()));
     out.extend(MODE.iter().map(|o| o.1.to_string()));
@@ -130,6 +130,8 @@ fn combo<T: Copy + PartialEq>(ui: &mut egui::Ui, id: &str, value: &mut T, option
     let shown = options.iter().find(|o| o.0 == *value).map_or("", |o| o.1);
     egui::ComboBox::from_id_salt(id)
         .selected_text(shown)
+        .width(ui.available_width().min(170.0))
+        .truncate()
         .show_ui(ui, |ui| {
             for (v, label) in options {
                 ui.selectable_value(value, *v, *label);
@@ -216,7 +218,7 @@ fn gestures(ui: &mut egui::Ui, listen: &mut Listen) {
             }
         }
     });
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         let sweep = egui::Button::selectable(listen.sweeping(), LABELS[15]);
         if ui.add(sweep).clicked() {
             listen.press_sweep();
@@ -280,38 +282,48 @@ fn picture(listen: &mut Listen, ctx: &egui::Context) -> Option<egui::TextureHand
     Some(texture)
 }
 
+/// The window's id.
+pub const WINDOW_ID: &str = "listen_window";
+
 /// The window, in `rect`, the trace's head at `head`.
 pub fn window(listen: &mut Listen, ctx: &egui::Context, rect: Rect, head: Option<f64>) {
     let picture = picture(listen, ctx);
+    let margin = egui::Margin::same(4);
+    let inside = rect.size() - margin.sum() - Vec2::splat(2.0);
+    // The two plots share what the panel shows without scrolling.
+    let plots = inside.y - ctx.global_style().spacing.item_spacing.y;
+    let half = (plots / 2.0).clamp(100.0, 190.0);
     egui::Window::new("Listen")
-        .id(egui::Id::new("listen_window"))
+        .id(egui::Id::new(WINDOW_ID))
+        .title_bar(false)
+        .frame(egui::Frame::window(&ctx.global_style()).inner_margin(margin))
         .fixed_pos(rect.left_top())
-        .default_size(rect.size())
-        .resizable(false)
-        .collapsible(false)
+        .fixed_size(inside)
         .show(ctx, |ui| {
             egui::ScrollArea::vertical()
-                .max_height(rect.height() - 40.0)
+                .max_height(inside.y)
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
+                    let column = ui.available_width() - 110.0;
                     if listen.controls_first {
                         gestures(ui, listen);
                         controls(ui, listen);
                         ui.separator();
                     }
                     let heard = listen.heard.as_ref();
-                    spectrum::draw(ui, heard, head);
-                    spectrogram::draw(ui, heard, picture.as_ref(), head);
+                    spectrum::draw(ui, half, heard, head);
+                    spectrogram::draw(ui, half, heard, picture.as_ref(), head);
                     if !listen.controls_first {
                         gestures(ui, listen);
                     }
                     ui.separator();
                     egui::Grid::new("listen_rows")
                         .num_columns(2)
+                        .max_col_width(column)
                         .show(ui, |ui| {
                             for (label, value) in &listen.rows(head) {
                                 ui.label(*label);
-                                ui.label(value);
+                                ui.add(egui::Label::new(value).wrap());
                                 ui.end_row();
                             }
                         });

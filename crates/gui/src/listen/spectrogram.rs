@@ -216,11 +216,12 @@ fn events(painter: &egui::Painter, lane: Rect, heard: &Heard, x: impl Fn(f64) ->
 
 pub fn draw(
     ui: &mut egui::Ui,
+    height: f32,
     heard: Option<&Heard>,
     picture: Option<&egui::TextureHandle>,
     head: Option<f64>,
 ) {
-    let (painter, outer, mut plot) = frame(ui, 172.0, 15.0);
+    let (painter, outer, mut plot) = frame(ui, height, 15.0);
     let Some(heard) = heard else {
         text(
             &painter,

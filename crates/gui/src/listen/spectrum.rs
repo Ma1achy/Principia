@@ -79,8 +79,8 @@ fn curve(m: &[f32], df: f64, pitch: &Pitch, top: f32, wide: f32) -> Vec<(f32, f3
     out
 }
 
-pub fn draw(ui: &mut egui::Ui, heard: Option<&Heard>, head: Option<f64>) {
-    let (painter, outer, plot) = frame(ui, 190.0, 30.0);
+pub fn draw(ui: &mut egui::Ui, height: f32, heard: Option<&Heard>, head: Option<f64>) {
+    let (painter, outer, plot) = frame(ui, height, 30.0);
     let Some(heard) = heard else {
         text(
             &painter,

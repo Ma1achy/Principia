@@ -260,7 +260,7 @@ fn listen_window_shows_with_listen_on_only() {
     let layout = crate::layout::Layout::new(h.screen(), crate::capture::PIXELS_PER_POINT);
     let off = frame_texts(&mut h, &mut app);
     assert!(
-        !off.iter().any(|t| t == "Listen"),
+        !off.iter().any(|t| t == "loudness"),
         "the window is up with listen off: {off:?}"
     );
     // The Trajectory panel's own listen button, clicked where it is drawn.
@@ -274,8 +274,7 @@ fn listen_window_shows_with_listen_on_only() {
     let _ = h.frame(&mut app, vec![eframe::egui::Event::PointerMoved(at)]);
     let on = frame_texts(&mut h, &mut app);
     assert!(
-        on.iter().any(|t| t == "Listen")
-            && on.iter().any(|t| t == "Output")
+        on.iter().any(|t| t == "Output")
             && on.iter().any(|t| t == "loudness")
             && on.iter().any(|t| t == "reset"),
         "no Listen window: {on:?}"
@@ -1218,99 +1217,198 @@ fn listen_costs() {
     }
 }
 
-/// One arm of [`listen_frames`]: the milliseconds each frame took, the seconds the map took to come in, and how many
-/// frames had a run going on in the making or shown.
+/// Fails unless the window, `grown` past its room, is inside the panel: the figure's painter covers what is outside it.
+fn check_inside(grown: f32) {
+    let (mut app, mut h) = listening_app();
+    app.listen.known = Some(Known::Eight);
+    let begun = std::time::Instant::now();
+    while app.listen.heard.is_none() || app.listen.pending() {
+        let _ = h.frame(&mut app, Vec::new());
+        assert!(begun.elapsed().as_secs() < 30, "no run came");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let _ = h.frame(&mut app, Vec::new());
+    let id = eframe::egui::Id::new(crate::listen::view::WINDOW_ID);
+    let window = h.ctx.memory(|m| m.area_rect(id)).expect("the window");
+    let panel = crate::layout::Layout::new(h.screen(), crate::capture::PIXELS_PER_POINT).trajectory;
+    assert!(
+        panel.expand(0.5).contains_rect(window.expand(grown)),
+        "the window {window:?} is out of the panel {panel:?}"
+    );
+}
+
+#[test]
+fn listen_window_is_inside_its_panel() {
+    check_inside(0.0);
+    rejects_with("a window wider than its room", "out of the panel", || {
+        check_inside(8.0)
+    });
+}
+
+/// The app over a map its quads are marched for on threads, and a place the cursor's run is bounded at.
+struct Bench {
+    app: crate::app::App<crate::side::RealSide>,
+    h: crate::headless::Headless,
+    at: eframe::egui::Pos2,
+    arms: u32,
+}
+
+/// What the cursor does over an arm: held on a bounded run, always moving, or moving half a second and held the next.
+#[derive(Clone, Copy, Debug)]
+enum Cursor {
+    Held,
+    Moving,
+    StopAndGo,
+}
+
+/// One arm of [`listen_frames`]: the milliseconds each frame took, the quads that came in, and how many frames had a
+/// longer run shown or in the making.
 struct Arm {
     frames: Vec<f64>,
-    map: f64,
+    quads: u64,
     onward: usize,
 }
 
-/// The app at 60 frames a second over a computing map, then for a second after it, the cursor `moving` or held.
-fn arm(moving: bool, longer: bool, in_frames: bool) -> Arm {
-    use crate::real::RealCanvas;
-    let (mut sim, render) = crate::real::capture_view();
-    sim.horizon.t = 20.0;
-    let canvas = std::sync::Arc::new(
-        RealCanvas::open(&engine::field::Field {
+impl Bench {
+    fn new() -> Self {
+        let (sim, render) = crate::real::capture_view();
+        let blank = engine::field::Field {
             size: [2, 2],
             outcomes: vec![Default::default(); 4],
-        })
-        .expect("an adapter"),
-    );
-    let side = crate::side::RealSide::with_canvas(sim, render, canvas).following(
-        engine::quadtree::march::Threaded::new(std::sync::Arc::new(engine::field::Cpu)),
-    );
-    let mut app = crate::app::App::new(side, crate::capture::FORMAT);
-    app.windows.run.quality.set_n(16);
-    if in_frames {
-        app.listen = Listen::in_frames();
-    }
-    app.listen.horizon = if longer { 400.0 } else { 20.0 };
-    app.trajectory.listen = true;
-    let mut h = headless();
-    let layout = crate::layout::Layout::new(h.screen(), crate::capture::PIXELS_PER_POINT);
-    let c = layout.figure.center();
-    let begun = std::time::Instant::now();
-    let mut got = Arm {
-        frames: vec![],
-        map: 0.0,
-        onward: 0,
-    };
-    let mut settled = None;
-    for k in 0.. {
-        let at = std::time::Instant::now();
-        let x = if moving {
-            60.0 * (k as f32 * 0.05).sin()
-        } else {
-            7.0
         };
-        let _ = h.frame(
-            &mut app,
-            vec![eframe::egui::Event::PointerMoved(
-                c + eframe::egui::vec2(x, 11.0),
-            )],
-        );
-        got.frames.push(at.elapsed().as_secs_f64() * 1e3);
-        got.onward += usize::from(app.listen.heard.as_ref().is_some_and(|h| h.onward()));
-        let t = begun.elapsed().as_secs_f64();
-        if k > 5 && settled.is_none() && !app.side().computing() {
-            settled = Some(t);
+        let canvas = crate::real::RealCanvas::open(&blank).expect("an adapter");
+        let side = crate::side::RealSide::with_canvas(sim, render, std::sync::Arc::new(canvas))
+            .following(engine::quadtree::march::Threaded::new(std::sync::Arc::new(
+                engine::field::Cpu,
+            )));
+        let mut app = crate::app::App::new(side, crate::capture::FORMAT);
+        app.windows.run.quality.set_n(16);
+        app.trajectory.listen = true;
+        let h = headless();
+        let figure =
+            crate::layout::Layout::new(h.screen(), crate::capture::PIXELS_PER_POINT).figure;
+        let mut bench = Self {
+            app,
+            h,
+            at: figure.center(),
+            arms: 0,
+        };
+        horizon(&mut bench.app, &mut bench.h, 20.0);
+        // The first frames compile the stain; the search over the figure outlasts them.
+        let begun = std::time::Instant::now();
+        for k in 0.. {
+            let n = k as f32;
+            let off = eframe::egui::vec2((n * 0.618).fract() - 0.5, (n * 0.414).fract() - 0.5);
+            let at = figure.center() + 0.7 * off * figure.height();
+            app_until_heard(&mut bench, at);
+            let heard = bench.app.listen.heard.as_ref();
+            if heard.is_some_and(|h| h.bounded()) && begun.elapsed().as_secs() >= 5 {
+                bench.at = at;
+                return bench;
+            }
+            assert!(begun.elapsed().as_secs() < 40, "no bounded run found");
         }
-        if settled.is_some_and(|s| t > s + 1.0) || t > 12.0 {
-            break;
-        }
-        let rest = 1.0 / 60.0 - at.elapsed().as_secs_f64();
-        std::thread::sleep(std::time::Duration::from_secs_f64(rest.max(0.0)));
+        unreachable!()
     }
-    got.map = settled.unwrap_or(f64::NAN);
-    got
+
+    /// Three seconds at 60 frames a second over a map computed anew.
+    fn arm(&mut self, cursor: Cursor, longer: bool, in_frames: bool) -> Arm {
+        self.arms += 1;
+        self.app.listen = if in_frames {
+            Listen::in_frames()
+        } else {
+            Listen::new()
+        };
+        let map = 20.0 + 0.125 * f64::from(self.arms);
+        self.app.listen.horizon = if longer { 400.0 } else { map };
+        self.h.set_frame_step(1.0 / 60.0);
+        horizon(&mut self.app, &mut self.h, map);
+        let computed = |app: &mut crate::app::App<crate::side::RealSide>| {
+            app.side()
+                .quad_overlay()
+                .map_or(0, |o| o.live.computed as u64)
+        };
+        let mut before = computed(&mut self.app);
+        let mut got = Arm {
+            frames: vec![],
+            quads: 0,
+            onward: 0,
+        };
+        for k in 0..180 {
+            let begun = std::time::Instant::now();
+            let moves = match cursor {
+                Cursor::Held => false,
+                Cursor::Moving => true,
+                Cursor::StopAndGo => k / 30 % 2 == 0,
+            };
+            let x = if moves {
+                40.0 * (k as f32 * 0.05).sin()
+            } else {
+                0.0
+            };
+            let at = self.at + eframe::egui::vec2(x, 0.0);
+            let moved = vec![eframe::egui::Event::PointerMoved(at)];
+            let _ = self.h.frame(&mut self.app, moved);
+            got.frames.push(begun.elapsed().as_secs_f64() * 1e3);
+            // A new map's tree counts from none.
+            let now = computed(&mut self.app);
+            got.quads += if now >= before { now - before } else { now };
+            before = now;
+            let listen = &self.app.listen;
+            got.onward += usize::from(listen.going_on());
+            let rest = 1.0 / 60.0 - begun.elapsed().as_secs_f64();
+            std::thread::sleep(std::time::Duration::from_secs_f64(rest.max(0.0)));
+        }
+        got
+    }
+}
+
+fn app_until_heard(bench: &mut Bench, at: eframe::egui::Pos2) {
+    for _ in 0..200 {
+        let moved = vec![eframe::egui::Event::PointerMoved(at)];
+        let _ = bench.h.frame(&mut bench.app, moved);
+        if bench.app.listen.heard.is_some() && !bench.app.listen.pending() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
 }
 
 /// Whether the longer run delays a frame or the map's quads: each arm with Listen's horizon at 400 against the same with it
 /// at the map's own, in turn, three times.
 ///
-/// Criteria, fixed before the first run in a release build: the 99th percentile frame is within 1 ms of the control's, no
-/// frame but the first five is over 16.7 ms unless the control has one too, and the map comes in within 5 % of the
-/// control's median. Printed, not judged.
+/// Criteria, fixed before the first run in a release build: over the three, the 99th percentile frame is within 1 ms of
+/// the control's, and the quads that came in within 5 % of the control's. Printed, not judged, but for the held arm on a
+/// thread, which measures nothing unless a run went on in it.
 #[test]
 #[ignore = "a measurement"]
 fn listen_frames() {
-    let _ = arm(false, false, false);
+    let mut bench = Bench::new();
     for in_frames in [false, true] {
-        for moving in [false, true] {
-            for longer in [false, true, false, true, false, true] {
-                let a = arm(moving, longer, in_frames);
-                let mut f = a.frames[5..].to_vec();
+        for cursor in [Cursor::Held, Cursor::Moving, Cursor::StopAndGo] {
+            let mut of = [(vec![], vec![], 0), (vec![], vec![], 0)];
+            for k in 0..6 {
+                let arm = bench.arm(cursor, k % 2 == 1, in_frames);
+                let sum = &mut of[k % 2];
+                sum.0.extend(arm.frames);
+                sum.1.push(arm.quads);
+                sum.2 += arm.onward;
+            }
+            for (name, (mut f, quads, onward)) in ["control", "longer "].into_iter().zip(of) {
                 f.sort_by(f64::total_cmp);
                 let q = |p: f64| f[((f.len() - 1) as f64 * p) as usize];
                 println!(
-                    "{} {} {}: {} frames, median {:.2} p99 {:.2} longest {:.2} ms, map in {:.2} s, {} frames of the longer run",
+                    "{} {cursor:?} {name}: {} frames, median {:.2} p99 {:.2} longest {:.2} ms, quads {quads:?} = {}, {onward} frames with a longer run",
                     if in_frames { "in frames" } else { "on thread" },
-                    if moving { "moving" } else { "held  " },
-                    if longer { "longer " } else { "control" },
-                    f.len(), q(0.5), q(0.99), q(1.0), a.map, a.onward,
+                    f.len(),
+                    q(0.5),
+                    q(0.99),
+                    q(1.0),
+                    quads.iter().sum::<u64>(),
                 );
+                if !in_frames && matches!(cursor, Cursor::Held) && name == "longer " {
+                    assert!(onward > 0, "no run went on: nothing was measured");
+                }
             }
         }
     }

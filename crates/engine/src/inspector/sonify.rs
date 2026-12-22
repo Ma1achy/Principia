@@ -1301,6 +1301,11 @@ pub struct Event {
 
 /// The syzygies and close approaches of `run`, in time order (§9's table).
 pub fn events(run: &Run) -> Vec<Event> {
+    events_among(run, 1..run.t.len())
+}
+
+/// Those of [`events`] found at the samples `at`, from 1 on, for a caller that has only part of a frame to give it.
+pub fn events_among(run: &Run, at: core::ops::Range<usize>) -> Vec<Event> {
     let pairs = [(0, 1), (0, 2), (1, 2)];
     let n = run.t.len();
     let apart = |i: usize, (a, b): (usize, usize)| {
@@ -1313,7 +1318,7 @@ pub fn events(run: &Run) -> Vec<Event> {
         (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
     };
     let mut out = Vec::new();
-    for i in 1..n {
+    for i in at {
         let (before, now) = (area(i - 1), area(i));
         // A run that starts in line has not crossed anything yet.
         if (before < 0.0 && now >= 0.0) || (before > 0.0 && now <= 0.0) {

@@ -371,52 +371,47 @@ pub struct Line {
     pub truncated: bool,
 }
 
-/// The times of the states of `vertices`, the interior ones by their share of the path between boundaries.
-pub(crate) fn times(vertices: &[Vertex]) -> Vec<f64> {
-    let mut t: Vec<f64> = vertices.iter().map(|v| v.t.unwrap_or(f64::NAN)).collect();
-    let mut i = 0;
-    while i < vertices.len() {
-        if !t[i].is_nan() {
-            i += 1;
-            continue;
-        }
-        let from = i - 1;
-        let mut to = i;
-        while to < vertices.len() && t[to].is_nan() {
-            to += 1;
-        }
-        // The march was cut inside an interval: the states after the last boundary have none after them, so `pace`
-        // (the last whole interval's time per path length) stands in.
-        let seg = |a: usize, b: usize| -> f64 {
-            let (a, b) = (&vertices[a].state, &vertices[b].state);
-            let mut s = 0.0;
-            for k in 0..3 {
-                s += libm::hypot(b.r[k][0] - a.r[k][0], b.r[k][1] - a.r[k][1]);
-            }
-            s.max(1e-300)
-        };
-        if to < vertices.len() {
-            let span: Vec<f64> = (from..to).map(|k| seg(k, k + 1)).collect();
-            let total: f64 = span.iter().sum();
-            let dt = t[to] - t[from];
-            let mut acc = 0.0;
-            for (n, s) in span.iter().enumerate().take(to - from - 1) {
-                acc += s;
-                t[from + 1 + n] = t[from] + dt * acc / total;
-            }
-        } else if from >= 1 {
-            let pace = (t[from] - t[from - 1]) / seg(from - 1, from);
-            for n in from + 1..to {
-                t[n] = t[n - 1] + seg(n - 1, n) * pace;
-            }
-        } else {
-            for n in from + 1..to {
-                t[n] = t[from];
-            }
-        }
-        i = to;
+/// Adds to `t`, the times of the first of `vertices`, those as far as the next boundary: the interior ones by their share
+/// of the path between boundaries.
+fn more_times(vertices: &[Vertex], t: &mut Vec<f64>) {
+    let next = t.len();
+    if let Some(at) = vertices[next].t.filter(|at| !at.is_nan()) {
+        t.push(at);
+        return;
     }
-    t
+    let from = next - 1;
+    let known = |v: &Vertex| v.t.is_some_and(|t| !t.is_nan());
+    let to = vertices[next..]
+        .iter()
+        .position(known)
+        .map_or(vertices.len(), |n| next + n);
+    // The march was cut inside an interval: the states after the last boundary have none after them, so `pace`
+    // (the last whole interval's time per path length) stands in.
+    let seg = |a: usize, b: usize| -> f64 {
+        let (a, b) = (&vertices[a].state, &vertices[b].state);
+        let mut s = 0.0;
+        for k in 0..3 {
+            s += libm::hypot(b.r[k][0] - a.r[k][0], b.r[k][1] - a.r[k][1]);
+        }
+        s.max(1e-300)
+    };
+    if to < vertices.len() {
+        let span: Vec<f64> = (from..to).map(|k| seg(k, k + 1)).collect();
+        let total: f64 = span.iter().sum();
+        let dt = vertices[to].t.unwrap_or(f64::NAN) - t[from];
+        let mut acc = 0.0;
+        for s in &span[..to - next] {
+            acc += s;
+            t.push(t[from] + dt * acc / total);
+        }
+    } else if from >= 1 {
+        let pace = (t[from] - t[from - 1]) / seg(from - 1, from);
+        for n in next..to {
+            t.push(t[n - 1] + seg(n - 1, n) * pace);
+        }
+    } else {
+        t.resize(to, t[from]);
+    }
 }
 
 /// The line through `vertices` as `chart` places them, no two points more than `gap` apart on the plane where it passes
@@ -439,6 +434,7 @@ pub fn line(
 pub struct Drawing {
     /// The line so far.
     pub out: Line,
+    /// The times of the vertices as far as they are needed.
     times: Vec<f64>,
     previous: Point,
     /// The piece to draw next: from this vertex to the one after it.
@@ -466,7 +462,7 @@ impl Drawing {
         }
         Self {
             out,
-            times: times(vertices),
+            times: Vec::new(),
             previous,
             next: 0,
         }
@@ -484,6 +480,9 @@ impl Drawing {
         let Some([from, to]) = vertices.get(w..w + 2) else {
             return false;
         };
+        while self.times.len() < w + 2 {
+            more_times(vertices, &mut self.times);
+        }
         let (a, b) = (&from.state, &to.state);
         let next = chart.place(&ic_of(b), self.previous.at);
         let h = self.times[w + 1] - self.times[w];

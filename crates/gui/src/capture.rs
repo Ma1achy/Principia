@@ -37,6 +37,8 @@ pub enum Step {
     Listen,
     /// Put the Listen window's controls above its readouts.
     ListenControls,
+    /// Pin a known orbit from the Listen window.
+    ListenKnown(crate::listen::known::Known),
     /// Make the mock raise a warning.
     RaiseWarning,
     /// Make the mock raise an error.
@@ -406,7 +408,7 @@ pub const LOCK_AT: (f32, f32) = (0.35, 0.6);
 
 /// The steps by name: the closed list (RQ-253), with the keyboard's keys (TASK-M6-25), the Manifold view's
 /// (TASK-M6-26), the hover, Alt+1 and Space (TASK-M6-27), and R-451 B8's compass cases (TASK-M6-33).
-pub const STEPS: [(&str, Step); 67] = [
+pub const STEPS: [(&str, Step); 69] = [
     ("state_map", Step::StateMap),
     ("quad_overlay_off", Step::QuadOverlayOff),
     ("f3", Step::F3),
@@ -462,6 +464,14 @@ pub const STEPS: [(&str, Step); 67] = [
     ("run_low_addons", Step::Run(RunCase::LowAddons)),
     ("listen", Step::Listen),
     ("listen_controls", Step::ListenControls),
+    (
+        "listen_eight",
+        Step::ListenKnown(crate::listen::known::Known::Eight),
+    ),
+    (
+        "listen_burrau",
+        Step::ListenKnown(crate::listen::known::Known::Burrau),
+    ),
     ("inspector_pane1", Step::Inspector(InspectorCase::Pane1)),
     (
         "inspector_fit_large",
@@ -816,6 +826,7 @@ fn play<S: crate::side::EngineSide>(
         Step::F3 => frames.extend(key(Key::F3, Modifiers::NONE)),
         Step::Listen => app.trajectory.listen = true,
         Step::ListenControls => app.listen.controls_first = true,
+        Step::ListenKnown(known) => app.listen.known = Some(*known),
         Step::Tab => frames.extend(key(Key::Tab, Modifiers::NONE)),
         Step::ShiftTab => frames.extend(key(Key::Tab, Modifiers::SHIFT)),
         Step::Enter => frames.extend(key(Key::Enter, Modifiers::NONE)),

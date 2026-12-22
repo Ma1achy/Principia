@@ -14,7 +14,7 @@ use engine::field::chart::Held;
 use engine::hover::path::{Drawing, Line};
 use engine::hover::placer;
 use engine::hover::stepped::{Marched64, SteppedRun};
-use engine::inspector::sonify::{events, Analyser, Event, Listening, Settings};
+use engine::inspector::sonify::{events_among, Analyser, Event, Listening, Settings};
 use engine::precision::{march_key, MarchKey64};
 
 use super::spectrogram::Columns;
@@ -110,7 +110,8 @@ impl Heard {
 
 enum Stage {
     March(Box<SteppedRun>),
-    Events,
+    /// The events so far, and the sample to look at next.
+    Events(Vec<Event>, usize),
     Analyse(Box<Analyser>),
     Colour(Box<Listening>, Columns),
     Place(Box<(Held, Drawing)>),
@@ -130,8 +131,9 @@ pub struct Work {
 /// The samples a run is kept at, at most: past this many the marches of long horizons would be hundreds of megabytes.
 const SAMPLES: f64 = 131_072.0;
 
-/// The landings marched, the frames read, the columns coloured and the pieces placed in one step.
+/// The landings marched, the samples searched for events, the frames read, the columns coloured and the pieces placed in one step.
 const LANDINGS: u32 = 1;
+const EVENT_SAMPLES: usize = 2048;
 const COLUMNS: usize = 8;
 const PIECES: usize = 32;
 
@@ -166,7 +168,7 @@ impl Work {
                 .map_err(|e| e.to_string());
         };
         if self.events.is_none() {
-            return Ok(Stage::Events);
+            return Ok(Stage::Events(Vec::new(), 1));
         }
         if self.read.is_none() {
             let analyser = Analyser::new(&marched.run, &job.settings);
@@ -190,7 +192,7 @@ impl Work {
     pub fn phase(&self) -> &'static str {
         match self.stage {
             Stage::March(_) => "march",
-            Stage::Events => "events",
+            Stage::Events(..) => "events",
             Stage::Analyse(_) => "analyse",
             Stage::Colour(..) => "colour",
             Stage::Place(_) => "place",
@@ -202,10 +204,12 @@ impl Work {
     pub fn step(&mut self) -> Result<bool, String> {
         let over = match &mut self.stage {
             Stage::March(march) => march.advance(LANDINGS),
-            Stage::Events => {
+            Stage::Events(found, next) => {
                 let run = &self.marched.as_ref().expect("marched").run;
-                self.events = Some(Arc::new(events(run)));
-                true
+                let end = run.t.len().min(*next + EVENT_SAMPLES);
+                found.extend(events_among(run, *next..end));
+                *next = end;
+                end == run.t.len()
             }
             Stage::Analyse(analyser) => {
                 let run = &self
@@ -247,7 +251,8 @@ impl Work {
                 let site = self.job.site.clone().expect("a site to place at");
                 self.placed = Some(Arc::new((site, Some(place.1.out))));
             }
-            Stage::Events | Stage::Done => {}
+            Stage::Events(found, _) => self.events = Some(Arc::new(found)),
+            Stage::Done => {}
         }
         self.stage = self.next()?;
         Ok(matches!(self.stage, Stage::Done))

@@ -169,6 +169,14 @@ impl Listen {
         self.pending
     }
 
+    /// Whether a longer run is shown or in the making.
+    #[cfg(test)]
+    pub fn going_on(&self) -> bool {
+        let asked = self.asked.as_ref();
+        self.pending && asked.is_some_and(|a| a.key.horizon == self.horizon)
+            || self.heard.as_ref().is_some_and(Heard::onward)
+    }
+
     /// Starts a sweep along the current run's row, or stops the one under way.
     pub fn press_sweep(&mut self) {
         if self.sweep.take().is_none() {
