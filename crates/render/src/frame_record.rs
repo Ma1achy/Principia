@@ -46,11 +46,19 @@ pub struct FrameRecord {
     pub samples: u64,
     /// The honest cost measure.
     pub substeps_total: u64,
+    /// Pixels by their substep count this frame: sixteen equal half-open bins over `[0, N_max)`, then the cap hits
+    /// alone (`engine::telemetry::record::substep_bin`). `None` is not recorded, never sixteen zeros, and writes no key.
+    #[serde(
+        default,
+        deserialize_with = "not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub substep_histogram: Option<[u32; 17]>,
     /// How far time moved (signed): the change in the playhead's simulation time `t`, in the unit of `T_horizon`;
     /// negative when the playhead moves back. Not wall-clock time.
     pub playhead_dt: f64,
     /// Pan/zoom magnitude: > 0 when the camera moved this frame, 0 when it did not (a static frame, a batch render).
-    /// v1 makes only that sign normative; the magnitude's metric is defined by the task that first consumes it.
+    /// v1 makes only that sign normative; the magnitude is `engine::telemetry::record::camera_delta`'s.
     pub camera_delta: f64,
     /// The quad tree's maximum depth.
     pub tree_depth_max: u32,
@@ -279,6 +287,15 @@ where
     Option::deserialize(deserializer)
 }
 
+/// Reads a key that may be missing but never `null`: its value, where [`nullable`] would take a `null` as absent.
+fn not_null<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    T::deserialize(deserializer).map(Some)
+}
+
 // ── The frame clock ───────────────────────────────────────────────────────────────────────────────────────────────
 
 /// Frame `frame`'s record before anything is measured: every time and counter 0, no present stage, each stage's
@@ -296,6 +313,7 @@ pub fn blank(frame: u64) -> FrameRecord {
         quads_reused: 0,
         samples: 0,
         substeps_total: 0,
+        substep_histogram: None,
         playhead_dt: 0.0,
         camera_delta: 0.0,
         tree_depth_max: 0,

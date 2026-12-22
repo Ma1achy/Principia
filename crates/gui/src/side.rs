@@ -970,6 +970,9 @@ pub struct RealSide {
     /// [`EngineSide::collect`] does nothing: a control's.
     #[cfg(test)]
     uncollected: bool,
+    /// The source told to keep only the marches a pass asks for: a control's.
+    #[cfg(test)]
+    keeps_the_asked_only: bool,
     /// The live tree begun afresh at every landing, the landing the last one grew at: a control's.
     #[cfg(test)]
     live_per_landing: Option<Option<Option<u32>>>,
@@ -1111,6 +1114,8 @@ impl RealSide {
             #[cfg(test)]
             uncollected: false,
             #[cfg(test)]
+            keeps_the_asked_only: false,
+            #[cfg(test)]
             live_per_landing: None,
             dirty: false,
             queued: 0,
@@ -1227,6 +1232,8 @@ impl RealSide {
             collected: false,
             #[cfg(test)]
             uncollected: false,
+            #[cfg(test)]
+            keeps_the_asked_only: false,
             #[cfg(test)]
             live_per_landing: None,
             dirty: false,
@@ -1821,6 +1828,34 @@ impl RealSide {
         self
     }
 
+    /// The side whose source keeps only the marches each pass asks for: a control's.
+    #[cfg(test)]
+    pub(crate) fn keeping_the_asked_only(mut self) -> Self {
+        self.keeps_the_asked_only = true;
+        self
+    }
+
+    /// The sim keys of the quads whose marches the live tree has a use for, and the tree last drawn from: the tests'.
+    #[cfg(test)]
+    pub(crate) fn live_tree(&self) -> (Vec<SimConfig>, Option<adaptive::Tree>) {
+        let Some((anchor, w)) = self.anchor.as_ref().zip(self.wanted.as_ref()) else {
+            return (Vec::new(), None);
+        };
+        let sim = |address| Quad { address, n: w.n }.sim(anchor);
+        let held = self.live.marches().into_iter().map(sim).collect();
+        (held, Some(w.tree.clone()))
+    }
+
+    /// Every body the cache holds at `landing`, by address and copy: the tests'.
+    #[cfg(test)]
+    pub(crate) fn bodies_at(&self, landing: Option<u32>) -> Vec<(QuadKey, Body)> {
+        self.cache
+            .keys()
+            .filter(|k| k.landing == landing)
+            .filter_map(|k| Some((k.clone(), self.cache.peek(k)?.clone())))
+            .collect()
+    }
+
     /// The side whose frontier misses its `k`th update (counted from 1): a control's.
     #[cfg(test)]
     pub(crate) fn missing_frontier_update(mut self, k: u64) -> Self {
@@ -2058,6 +2093,7 @@ impl RealSide {
             return;
         }
         let Some(w) = &self.wanted else { return };
+        let n = w.n;
         // Not checkering, a quad held checkered is still to do: its fill-in is to come. Every quad of the view counts,
         // asked or not: in a gesture the view's own wait, and a waiting export must not read the source idle.
         let todo = w
@@ -2212,8 +2248,16 @@ impl RealSide {
                 jobs.push((quads.submit(request), request.key.clone()));
             }
         }
+        let tree = self.live.marches();
+        #[cfg(test)]
+        let tree = if self.keeps_the_asked_only {
+            Vec::new()
+        } else {
+            tree
+        };
+        let keep = engine::quadtree::keep::order(&camera, &settings, anchor, n, &plan.keep, &tree);
         if let Some(quads) = self.quads() {
-            quads.keep(&plan.keep);
+            quads.keep(&keep);
         }
         self.flight.retain(|(job, _)| !plan.cancel.contains(job));
         self.flight.extend(jobs);

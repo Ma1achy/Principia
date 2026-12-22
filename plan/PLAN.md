@@ -95,8 +95,9 @@ parent merged for no gain remembers its structured weight, and the quad lines' r
 and labels a leaf a merge re-formed. The planner's queue is the persistent frontier
 (`engine::quadtree::frontier`): held across frames, bucketed by `P_complexity`, the camera's terms derived at query time,
 updated only when the tree is decided again and checked against the planner's from-scratch rank after every update; the
-quad lines read its size, its margin and the check. Not built: the stain-graph quad lines on the overlay pass; time continuing from cached
-landings, so each resident quad is marched again from `t = 0` at a new landing. Next slice step: the stain
+quad lines read its size, its margin and the check. In play each quad copy of the live tree goes on from the landing before (`engine::quadtree::keep`), its march kept
+within a byte budget (`KEPT_MARCH_BYTES`, 640 MiB): past it the quads least useful to the view march from `t = 0` again.
+Not built: the stain-graph quad lines on the overlay pass. Next slice step: the stain
 graph colouring the real quads (their records, not the outcome palette alone).
 
 ## C2 — The chart system
@@ -456,7 +457,10 @@ table.
 - The two-regime scheduler: in-motion coarse cover, debounce and the backdrop reference (TASK-M5-25). The gesture, the debounce, the coarse cover and the prefetch are built (`engine::quadtree::motion`); the backdrop reference is not
 - Compositor: the stale backdrop, blur as the one signal, never blank (TASK-M5-26)
 - No compile on the gesture path: the variant set as built, loaded on first use, and a lint that fails if a gesture handler reaches pipeline creation (TASK-M5-27)
-- The frame record, percentiles and the bounded telemetry file (TASK-M5-28)
+- The frame record, percentiles and the bounded telemetry file (TASK-M5-28). Built: the record with its substep
+  histogram, the bounded file, `prin profile report`, the `deep_zoom_03` scenario and the overhead bench. Left: the
+  app's own loop filling the record and the Profiler window drawing it, and the GPU's `d_min` and substep counts with
+  their asynchronous readback
 - Tier 3 quad debug shaders and the quad-state transition table (TASK-M5-29). Built: the quad debug views as lines of
   the line engine's overlay pass, one Debug-group toggle each (quad lines, with in flight as the Computing border colour;
   texel grid; quad address and level; queue rank; cancelled quads; cache state), and the table of moves a quad makes

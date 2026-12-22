@@ -32,6 +32,7 @@ pub mod frontier;
 mod generated;
 pub mod gpu;
 pub mod grid;
+pub mod keep;
 pub mod march;
 pub mod meta;
 pub mod motion;
@@ -427,5 +428,7 @@ impl ViewMap {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_keep;
 #[cfg(test)]
 mod tests_landing;

@@ -470,6 +470,25 @@ pub const MARCH_WORKERS: ConstantBuilder = ConstantBuilder {
     provisional: None,
 };
 
+/// The byte budget of the marches a quad source keeps between landings, 640 MiB (`engine::quadtree::march`): past it the
+/// marches least useful to the view are dropped, and their quads march from 0 when next asked for. The refined view of a
+/// 1024² figure at `N = 64` with 3 copies beside each quad is up to 84 marches (1 + 4 + 16 quads of 4 planes), each asked
+/// on at every landing: 595 MiB at the CPU's 7.1 MiB a march, 132 MiB at the GPU survey's 1.6. Don't set it under that
+/// view's: its quads past the budget march from 0 at every landing. A memory bound, no physical value: a march begun
+/// again gives the same records. Admissible as expressed in canonical units: a byte count.
+// The plan is unclear here; chose a budget of the marches' own over the quad cache's 128 MiB, which holds 18 of the 84.
+pub const KEPT_MARCH_BYTES: ConstantBuilder = ConstantBuilder {
+    name: "kept_march_bytes",
+    value: Some(Value::Exact(671_088_640.0)),
+    class: Some(Admissibility::CanonicalUnits),
+    citation: Some(Citation::Corpus {
+        file: "docs/design/principia_dd_telemetry_and_tiers.md",
+        section: "6.2a Budgeting before allocating",
+    }),
+    relative_basis: None,
+    provisional: None,
+};
+
 /// The coarsest lattice spacing of the calling-thread march's first pass, 8 samples: each later pass halves it down to 1,
 /// the whole field (`engine::quadtree::march::strides`), so the first picture comes from 1/64 of the work. A schedule, no
 /// physical value: the order the samples are computed in changes no bit of any. Admissible as expressed in canonical
@@ -499,6 +518,20 @@ pub const QUAD_CACHE_BYTES: ConstantBuilder = ConstantBuilder {
     }),
     relative_basis: None,
     provisional: None,
+};
+
+/// The telemetry file's idle thinning, 300: one idle frame in this many is written (`engine::telemetry::writer`), one
+/// in five seconds at 60 fps, and every frame that moved, played or computed. It bounds a file's size and changes
+/// no record. Admissible as expressed in canonical units: a frame count. Provisional until the M5 gate.
+pub const TELEMETRY_IDLE_KEEP: ConstantBuilder = ConstantBuilder {
+    name: "telemetry_idle_keep",
+    value: Some(Value::Exact(300.0)),
+    class: Some(Admissibility::CanonicalUnits),
+    citation: Some(Citation::Calibration(
+        "dd_telemetry_and_tiers 5: a long session's file size, with every motion frame kept",
+    )),
+    relative_basis: None,
+    provisional: Some("M5"),
 };
 
 /// The one march's step cap per sync interval, 16384 steps, retakes counted: an interval that
@@ -2698,7 +2731,9 @@ pub const REGISTER: &[ConstantBuilder] = &[
     SURVEY_TILE_SIDE,
     QUAD_CACHE_BYTES,
     MARCH_WORKERS,
+    KEPT_MARCH_BYTES,
     MARCH_FIRST_STRIDE,
+    TELEMETRY_IDLE_KEEP,
     DISPATCH_CHUNK_SUBSTEPS,
     DISPATCH_CALL_WORK,
     DISPATCH_CHUNK_WORK,

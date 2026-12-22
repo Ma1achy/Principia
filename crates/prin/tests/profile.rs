@@ -38,13 +38,18 @@ fn path_str(path: &Path) -> &str {
     path.to_str().expect("a scratch path is not UTF-8")
 }
 
-/// Runs `prin profile --scenario synthetic_frames --frames N --json PATH`; the file's path and text.
+/// `prin profile --scenario synthetic_frames`'s file, [`traced`].
 fn synthetic(frames: u32) -> (Scratch, String) {
-    let path = scratch("synthetic.jsonl");
+    traced("synthetic_frames", "synthetic.jsonl", frames)
+}
+
+/// Runs `prin profile --scenario SCENARIO --frames N --json PATH`; the file's path and text.
+fn traced(scenario: &str, file: &str, frames: u32) -> (Scratch, String) {
+    let path = scratch(file);
     let out = prin(&[
         "profile",
         "--scenario",
-        "synthetic_frames",
+        scenario,
         "--frames",
         &frames.to_string(),
         "--json",
@@ -411,6 +416,240 @@ validation::negative_control!(
         r#""events":[{"name":"synthetic_frame","at_ms":0.0,"detail":null}]}"#
     ))
 );
+
+/// A batch run's trace and an app's, whose frame moves and presents, read with the one reader: the batch's frames have
+/// `camera_delta` 0 and no present stage, the app's both.
+fn check_batch_parses(batch: &str) {
+    let frames = |text: &str| {
+        profile::read(text.as_bytes())
+            .expect("the reader rejects the file")
+            .frames
+    };
+    let batch_frames = frames(batch);
+    assert_eq!(batch_frames.len(), 4);
+    for f in &batch_frames {
+        assert_eq!(f.camera_delta, 0.0, "a batch frame moved");
+        assert!(f.stage_ms.present.is_none() && f.stages.present.is_none());
+    }
+    let mut lines = values_of(batch);
+    lines[1]["camera_delta"] = json!(0.5);
+    lines[1]["stage_ms"]["present"] = json!(1.0);
+    lines[1]["stages"]["present"] =
+        json!({"scopes": [], "gpu_passes": [], "allocations": [], "events": []});
+    let app = &frames(&file_of(&lines))[0];
+    assert!(app.camera_delta > 0.0 && app.stage_ms.present == Some(1.0));
+}
+
+#[test]
+fn batch_parses_interactive() {
+    check_batch_parses(&synthetic(4).1);
+}
+
+validation::negative_control!(
+    batch_parses_interactive,
+    "a batch frame with a moving camera must fail",
+    expected = "a batch frame moved",
+    check_batch_parses(&synthetic(4).1.replacen(
+        r#""camera_delta":0.0"#,
+        r#""camera_delta":0.5"#,
+        1
+    ))
+);
+
+/// `prin profile report` on a trace cut off in its fourth frame: exit 0, the session told incomplete, the cut bytes
+/// counted, and the three whole frames' times. A path with no file is refused, named.
+fn check_report_command(cut: impl Fn(&str) -> String) {
+    let text = synthetic(4).1;
+    let whole: usize = text.split_inclusive('\n').take(4).map(str::len).sum();
+    let path = write_scratch("report_cut.jsonl", &cut(&text[..whole + 20]));
+    let out = prin(&["profile", "report", path_str(&path)]);
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success(), "the report failed: {out:?}");
+    for line in [
+        "session incomplete",
+        "the last line was cut off: 20 bytes dropped",
+        "(3 frames)",
+        "frac_frames_over_41.7ms, moving: no moving frames",
+    ] {
+        assert!(stdout.contains(line), "the report lacks {line:?}: {stdout}");
+    }
+    let none = scratch("report_none.jsonl");
+    let out = prin(&["profile", "report", path_str(&none)]);
+    assert!(!out.status.success(), "a missing file was reported");
+    assert!(String::from_utf8_lossy(&out.stderr).contains("cannot read"));
+}
+
+#[test]
+fn profile_report_command() {
+    check_report_command(str::to_owned);
+}
+
+validation::negative_control!(
+    profile_report_command,
+    "a trace with no cut line must fail",
+    expected = "the report lacks \"the last line was cut off",
+    check_report_command(|text| text[..text.len() - 20].to_owned())
+);
+
+/// Two runs of `deep_zoom_03` for `frames` frames, at once, the second's text through `edit`: `frames` frames each, and
+/// the same scopes and events in the same order. The first's text.
+fn check_deep_zoom_repeats(frames: u32, edit: impl Fn(String) -> String) -> String {
+    let run = |file: &'static str| move || traced("deep_zoom_03", file, frames).1;
+    let (a, b) = std::thread::scope(|s| {
+        let a = s.spawn(run("deep_zoom_a.jsonl"));
+        let b = s.spawn(run("deep_zoom_b.jsonl"));
+        (a.join().expect("a run"), b.join().expect("a run"))
+    });
+    let (first, second) = (sequence(&a), sequence(&edit(b)));
+    assert_eq!(first.len(), frames as usize, "the first run's frames");
+    assert_eq!(second.len(), first.len(), "the runs' frame counts differ");
+    for (i, (x, y)) in first.iter().zip(&second).enumerate() {
+        assert_eq!(x, y, "the runs' scopes and events differ at frame {i}");
+    }
+    a
+}
+
+/// `deep_zoom_03` is a zoom: 600 frames, of which the 500 after the first move; quads are computed at every level the
+/// tree goes through, from its first to its last at least 19 deeper; and its report has the moving frames' headline.
+fn check_deep_zoom(text: &str) {
+    let trace = profile::read(text.as_bytes()).expect("the trace is schema v1");
+    let moving = trace.frames.iter().filter(|f| f.camera_delta > 0.0).count();
+    assert_eq!(moving, 500, "the moving frames");
+    let level = |f: &profile::FrameRecord| f.tree_depth_max;
+    let (first, last) = (level(&trace.frames[0]), level(&trace.frames[599]));
+    assert!(last >= first + 19, "the zoom goes from {first} to {last}");
+    let mut computed: std::collections::BTreeMap<u32, u64> = Default::default();
+    for f in &trace.frames {
+        *computed.entry(level(f)).or_default() += f.quads_computed;
+    }
+    println!("quads computed while the tree is at each level: {computed:?}");
+    for l in first..=last {
+        assert!(
+            computed.get(&l).is_some_and(|&n| n > 0),
+            "no quad was computed at level {l}: {computed:?}"
+        );
+    }
+    let samples: u64 = trace.frames.iter().map(|f| f.samples).sum();
+    let quads: u64 = computed.values().sum();
+    assert_eq!(samples, 16 * quads, "samples are quads of 4 x 4");
+}
+
+/// A trace [`check_deep_zoom`] passes, made of `synthetic_frames`' without a march, its frame lines through `edit`: the
+/// controls' trace, since a zoom's own takes half a minute.
+#[cfg(feature = "controls")]
+fn zoom_like(edit: impl Fn(usize, &mut Value)) -> String {
+    let mut lines = values_of(&synthetic(600).1);
+    for i in 0..600 {
+        let frame = &mut lines[i + 1];
+        let level = 1 + (i * 20 / 500).min(20);
+        frame["camera_delta"] = json!(if (1..=500).contains(&i) { 0.04 } else { 0.0 });
+        frame["tree_depth_max"] = json!(level);
+        frame["quads_computed"] = json!(1);
+        frame["samples"] = json!(16);
+        edit(i, frame);
+    }
+    file_of(&lines)
+}
+
+/// [`check_deep_zoom`] on [`zoom_like`]'s trace: it passes unedited, so a failure is the edit's.
+#[cfg(feature = "controls")]
+fn check_zoom_like(edit: impl Fn(usize, &mut Value)) {
+    check_deep_zoom(&zoom_like(|_, _| {}));
+    check_deep_zoom(&zoom_like(edit));
+}
+
+#[test]
+fn profile_deep_zoom_03() {
+    check_deep_zoom(&check_deep_zoom_repeats(600, |text| text));
+}
+
+validation::negative_control!(
+    profile_deep_zoom_03,
+    "a run with one event more must fail",
+    expected = "the runs' scopes and events differ at frame",
+    drop(check_deep_zoom_repeats(8, |text| {
+        let event = r#"{"name":"quad_submitted","at_ms":0.0,"detail":null}"#;
+        text.replacen(r#""events":[]"#, &format!(r#""events":[{event}]"#), 1)
+    }))
+);
+
+#[cfg(feature = "controls")]
+mod zoom_moving {
+    use super::*;
+
+    validation::negative_control!(
+        profile_deep_zoom_03,
+        "a zoom that rests a frame early must fail",
+        expected = "the moving frames",
+        check_zoom_like(|i, f| if i == 500 {
+            f["camera_delta"] = json!(0.0);
+        })
+    );
+}
+
+#[cfg(feature = "controls")]
+mod zoom_depth {
+    use super::*;
+
+    validation::negative_control!(
+        profile_deep_zoom_03,
+        "a zoom that stops short must fail",
+        expected = "the zoom goes from",
+        check_zoom_like(|i, f| {
+            let _ = i;
+            let l = f["tree_depth_max"].as_u64().unwrap().min(12);
+            f["tree_depth_max"] = json!(l);
+        })
+    );
+}
+
+#[cfg(feature = "controls")]
+mod zoom_level {
+    use super::*;
+
+    validation::negative_control!(
+        profile_deep_zoom_03,
+        "a level with no quad computed must fail",
+        expected = "no quad was computed at level 7",
+        check_zoom_like(|i, f| {
+            let _ = i;
+            if f["tree_depth_max"] == json!(7) {
+                f["quads_computed"] = json!(0);
+                f["samples"] = json!(0);
+            }
+        })
+    );
+}
+
+#[cfg(feature = "controls")]
+mod zoom_samples {
+    use super::*;
+
+    validation::negative_control!(
+        profile_deep_zoom_03,
+        "samples that are not the quads' must fail",
+        expected = "samples are quads of 4 x 4",
+        check_zoom_like(|i, f| if i == 3 {
+            f["samples"] = json!(15);
+        })
+    );
+}
+
+#[cfg(feature = "controls")]
+mod frame_count {
+    use super::*;
+
+    validation::negative_control!(
+        profile_deep_zoom_03,
+        "a run a frame short must fail",
+        expected = "the runs' frame counts differ",
+        drop(check_deep_zoom_repeats(8, |text| {
+            let mut lines = lines_of(&text);
+            lines.remove(3);
+            lines.join("\n")
+        }))
+    );
+}
 
 /// The frames are measured and in place: indexed from 0; frame_ms > 0, and the frames' total at most the run's wall
 /// clock, `elapsed_ms`; the four stages' ms sum to at most frame_ms; a scope's ms at most its stage's, a child's at
@@ -2277,7 +2516,7 @@ mod cli {
     #[test]
     fn profile_scenario_unregistered_name_refused() {
         for name in [
-            "deep_zoom_03",
+            "deep_zoom_04",
             "synthetic",
             "Synthetic_Frames",
             "synthetic_frames2",
@@ -3176,23 +3415,25 @@ mod cli {
         );
     }
 
-    /// `prin profile --scenario synthetic_frames` runs and writes its trace, and opens no GPU adapter.
+    /// Each registered scenario runs and writes its trace, and opens no GPU adapter.
     #[test]
     fn profile_no_gpu_run_requests_no_adapter() {
-        let path = scratch("no_adapter.jsonl");
-        let out = with_load_log(Command::new(env!("CARGO_BIN_EXE_prin")).args([
-            "profile",
-            "--scenario",
-            "synthetic_frames",
-            "--frames",
-            "3",
-            "--json",
-            s(&path),
-        ]));
-        assert!(out.status.success(), "prin profile failed: {out:?}");
-        let text = std::fs::read_to_string(&path).expect("prin profile wrote no file");
-        assert_eq!(text.lines().count(), 5, "not a 3-frame trace: {text}");
-        check_opened_no_adapter(&out, "the synthetic_frames run");
+        for scenario in ["synthetic_frames", "deep_zoom_03"] {
+            let path = scratch("no_adapter.jsonl");
+            let out = with_load_log(Command::new(env!("CARGO_BIN_EXE_prin")).args([
+                "profile",
+                "--scenario",
+                scenario,
+                "--frames",
+                "3",
+                "--json",
+                s(&path),
+            ]));
+            assert!(out.status.success(), "prin profile failed: {out:?}");
+            let text = std::fs::read_to_string(&path).expect("prin profile wrote no file");
+            assert_eq!(text.lines().count(), 5, "not a 3-frame trace: {text}");
+            check_opened_no_adapter(&out, scenario);
+        }
     }
 
     validation::negative_control!(
