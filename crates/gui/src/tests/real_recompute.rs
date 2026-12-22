@@ -46,7 +46,7 @@ use engine::quadtree::march::Threaded;
 use engine::quadtree::planner::QuadSource;
 use engine::quadtree::Quad;
 
-use super::support::{click_scope, headless, rejects};
+use super::support::{click_scope, headless, rejects, rejects_with};
 use crate::app::App;
 use crate::capture::{render_frame_on, FORMAT, PIXELS_PER_POINT, SIZE};
 use crate::headless::Headless;
@@ -1603,8 +1603,8 @@ fn real_outcomes_only_payload_reads_on_the_default_grid() {
     });
 }
 
-/// The app's horizon taken to `to` by the Run window's Recompute, the playhead at rest on it, and undone.
-fn check_horizon_playhead(to: f64, press: bool) {
+/// The app's horizon, written `alone` or as it is, taken to `to` by the Run window's Recompute, the playhead at rest on it, and undone.
+fn check_horizon_playhead(to: f64, alone: bool) {
     let probe = Arc::new(Probe::default());
     let (mut app, mut h) = run_window(&probe);
     let t = app.side().engine().snapshot().sim.horizon.t;
@@ -1619,8 +1619,12 @@ fn check_horizon_playhead(to: f64, press: bool) {
     let before = read(&mut app);
     window_holds_still(&mut app, &mut h);
     app.windows.run.t_horizon = to;
-    if press {
-        click_scope(&mut h, &mut app, run::RECOMPUTE);
+    click_scope(&mut h, &mut app, run::RECOMPUTE);
+    if alone {
+        app.side().engine().set_field(SetField {
+            edit: Edit::Render(RenderField::Playhead(Playhead { t })),
+            no_history: true,
+        });
     }
     assert_eq!(read(&mut app), [to, to], "the horizon and the playhead");
     app.side().engine().undo();
@@ -1628,14 +1632,13 @@ fn check_horizon_playhead(to: f64, press: bool) {
 }
 
 // Criterion: the Run window's horizon, lowered or raised, takes the playhead at rest on it along, and one undo restores
-// both. Control: a Recompute never pressed.
+// both. Control: the horizon written alone.
 #[test]
 fn the_run_windows_horizon_takes_the_playhead() {
-    check_horizon_playhead(2.0, true);
-    check_horizon_playhead(60.0, true);
-    rejects("a Recompute never pressed", || {
-        check_horizon_playhead(2.0, false)
-    });
+    check_horizon_playhead(2.0, false);
+    check_horizon_playhead(60.0, false);
+    let (what, expected) = ("the horizon alone", "the horizon and the playhead");
+    rejects_with(what, expected, || check_horizon_playhead(2.0, true));
 }
 
 /// Fails unless a capture opened with these flags shows its horizon's time.
@@ -1667,7 +1670,11 @@ fn a_capture_starts_at_its_horizon() {
     check_capture(None, None, crate::defaults::T_MAX, |_| {});
     let own = Preset::ShapeSphere.sim().horizon.t;
     check_capture(Some(Preset::ShapeSphere), None, own, |_| {});
-    rejects("the capture view's time", || {
+    let (what, expected) = (
+        "the capture view's time",
+        "the capture's horizon and playhead",
+    );
+    rejects_with(what, expected, || {
         check_capture(None, Some("2"), 2.0, |side| {
             let t = crate::real::capture_view().1.playhead.t;
             side.engine().set_field(SetField {

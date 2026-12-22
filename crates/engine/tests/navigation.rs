@@ -1,6 +1,7 @@
 //! Navigation as edits of the one chart: what a gesture writes, what it asks to be computed, and what it leaves held.
 //!
-//! Pass criteria. All are equalities but the sizes of `small_turns_are_not_pans`.
+//! Pass criteria. All are equalities but the sizes of `small_turns_are_not_pans`. All were written before the runs but
+//! the slice's size there, set after a first run at 10⁻⁶ of the view at every zoom failed from 2³⁰ on.
 //!
 //! - `gesture_is_uniform_diff`: a pan, a zoom, a slice, a tilt, a rotation and the lock write `z₀`, the basis or the lock
 //!   and nothing else, a curved chart's tilt its chart; and the uniform the kernel receives after each is, bit for bit,
@@ -16,19 +17,17 @@
 //! - `blend_pan_keeps_its_ends`: a morph's pan and zoom, at any depth of it, are a pan and a zoom of each end: the latent
 //!   end stays in the plane its quads are keyed on, the curved end moves its window alone, and the depth stays.
 //! - `small_turns_are_not_pans`: at zooms to 2⁴⁰, a tilt by 10⁻⁶ of the view's size is off the plane and a pan by half a
-//!   view is on it; so is a slice by 10⁻⁶ of the view off it, or by 2⁻⁴¹ where that is larger: below it a slice is not
-//!   told from the rounding of a centre panned there, which the map allows for.
+//!   view is on it; a slice is off it by 10⁻⁶ of the view, or by 2⁻⁴¹ where that is larger, which at 2⁴⁰ is half a view:
+//!   below the map's allowance for the rounding of a centre panned there, a slice is not told from a pan.
 
 use engine::contract::invalidate::{Blast, Quads, View as Shown};
 use engine::contract::keys::{anchor, in_plane, SimKey};
-#[cfg(feature = "controls")]
-use engine::contract::set_field::SimField;
-use engine::contract::set_field::{Edit, SetField};
-#[cfg(feature = "controls")]
-use engine::contract::sim_config::Horizon;
-use engine::contract::sim_config::{ChartTilt, Plane, SimConfig};
+use engine::contract::set_field::{Edit, SetField, SimField};
+use engine::contract::sim_config::{ChartTilt, Horizon, Plane, SimConfig};
 use engine::contract::store::write_sim;
 use engine::decode_dispatch::held_uniforms;
+use engine::first_slice::uniforms_for;
+use engine::flat_grid::survey_uniforms;
 use engine::lock::kernel_chart;
 use engine::outcome_presets::Preset;
 use engine::path::leaf::{self, Affine, CentreOnPin, OnLatent, Scale};
@@ -37,6 +36,7 @@ use engine::quadtree::cache::Source;
 use engine::quadtree::ViewMap;
 use kernel::chart::Latent;
 use kernel::stage::decode::DecodeUniforms;
+use kernel::stage::survey::SurveyUniforms;
 use validation::negative_control;
 
 use crate::blend_pairs;
@@ -98,6 +98,13 @@ const LOCK: Gesture = ("the lock", |s| {
     .to_vec()
 });
 
+const HORIZON: Gesture = ("a horizon", |s| {
+    vec![SetField {
+        edit: Edit::Sim(SimField::Horizon(Horizon::at(2.0 * s.horizon.t))),
+        no_history: false,
+    }]
+});
+
 fn after(sim: &SimConfig, edits: &[SetField]) -> SimConfig {
     let mut sim = sim.clone();
     for e in edits {
@@ -117,9 +124,9 @@ fn went(sim: &SimConfig, gesture: Gesture) -> SimConfig {
 
 // ── What a gesture writes ────────────────────────────────────────────────────────────────────────────────────────────
 
-/// The words of the uniform the kernel is given for `sim`.
+/// The words of the uniforms the kernel is given for `sim`: the decode's and the march's.
 fn uniform(sim: &SimConfig) -> Vec<u32> {
-    // Every field by name: a locked mode, a view mode or a camera added to either fails to compile here.
+    // Every field by name: a locked mode, a view mode or a camera added to one fails to compile here.
     let Latent { z0, q1, q2 } = kernel_chart(sim);
     let DecodeUniforms {
         chart,
@@ -133,6 +140,14 @@ fn uniform(sim: &SimConfig) -> Vec<u32> {
         .collect();
     words.extend(flags.to_array());
     words.extend(energy.to_array());
+    let march = uniforms_for(sim).expect("a view the march takes");
+    let SurveyUniforms {
+        key,
+        slice,
+        chunk,
+        sync,
+    } = survey_uniforms(&march, 64).expect("a view the march takes");
+    words.extend([key, slice, chunk, sync].iter().flat_map(|r| r.to_array()));
     words
 }
 
@@ -263,7 +278,7 @@ fn check_all_away_and_back(rig: fn() -> Rig) {
     for gesture in [PAN, ZOOM] {
         check_away_and_back(&mut rig(), gesture.0, &went(&panned, gesture), true);
     }
-    for gesture in [SLICE, TILT, ROTATION] {
+    for gesture in [SLICE, TILT, ROTATION, HORIZON] {
         check_away_and_back(&mut rig(), gesture.0, &went(&panned, gesture), false);
     }
 }
