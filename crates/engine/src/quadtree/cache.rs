@@ -599,6 +599,19 @@ impl QuadCache {
         }
     }
 
+    /// The coarsest held quad that contains the one `key` names.
+    pub fn coarsest_ancestor(&self, key: &QuadKey) -> Option<QuadAddress> {
+        let mut at = key.clone();
+        let mut coarsest = None;
+        while let Some(up) = at.address.parent() {
+            at.address = up;
+            if self.contains(&at) {
+                coarsest = Some(up);
+            }
+        }
+        coarsest
+    }
+
     #[cfg(feature = "controls")]
     fn store_partial(&self) -> bool {
         self.fault(Fault::StorePartial)

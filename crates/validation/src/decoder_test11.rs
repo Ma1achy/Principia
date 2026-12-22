@@ -309,7 +309,9 @@ pub fn uploaded(n: usize) -> Result<usize, String> {
 /// descriptor a sample, 128 bytes, against 45 floats (180 bytes) for one `x₀` and `J_D`, so `N²·128/180`, 182 at
 /// `N = 16`. EXPLAINED DIVERGENCE if the layout's own padding accounts for a difference.
 fn upload() -> Result<String, String> {
-    let cap = ledger::constants::QUAD_CACHE_BYTES.number();
+    // The quads' share of the memory taken for a device that reports none.
+    let cap =
+        engine::memory::budget::cap(ledger::constants::MEMORY_ASSUMED_BYTES.number() as u64) as f64;
     let mut out = String::from("| N | bytes a patched quad | over one x₀ and J_D (180 B) | of the quad cache's bytes |\n|---|---|---|---|\n");
     for n in [8, 16, 32, 64] {
         let bytes = uploaded(n)? as f64;

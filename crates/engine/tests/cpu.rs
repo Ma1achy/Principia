@@ -85,6 +85,7 @@ mod marcher;
 mod measured_range;
 mod membrane;
 mod memory_estimate;
+mod memory_pressure;
 mod nav;
 mod node_description;
 mod node_needs;

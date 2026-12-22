@@ -15,13 +15,24 @@ pub const AVAILABLE_VAR: &str = "PRIN_MEMORY_MIB";
 /// The bytes a 32-bit page addresses.
 pub const PAGE_BYTES: u64 = 1 << 32;
 
-/// What the device says is free.
+/// Where a figure comes from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// The operating system's: what is free beside everything held, this process's own included.
+    Free,
+    /// A whole: the machine's memory as a browser tells it, or a figure named.
+    Whole,
+    /// The device says nothing: a whole, assumed.
+    Assumed,
+}
+
+/// The memory a device has for this process.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Available {
     /// The bytes.
     pub bytes: u64,
-    /// Whether the device said so; `false` where the figure is assumed.
-    pub read: bool,
+    /// Where they come from.
+    pub kind: Kind,
 }
 
 impl Available {
@@ -29,15 +40,23 @@ impl Available {
     pub fn assumed() -> Self {
         Self {
             bytes: MEMORY_ASSUMED_BYTES.number() as u64,
-            read: false,
+            kind: Kind::Assumed,
         }
     }
 
-    /// `bytes`, as the device reports them; [`Available::assumed`] where it reports none.
-    pub fn of(bytes: Option<u64>) -> Self {
+    /// `bytes` as `kind` has them; [`Available::assumed`] where there are none.
+    pub fn of(bytes: Option<u64>, kind: Kind) -> Self {
         bytes
             .filter(|&b| b > 0)
-            .map_or_else(Self::assumed, |bytes| Self { bytes, read: true })
+            .map_or_else(Self::assumed, |bytes| Self { bytes, kind })
+    }
+
+    /// What there is for quads that already hold `held` bytes: free memory does not count those, a whole does.
+    pub fn with_held(&self, held: usize) -> u64 {
+        match self.kind {
+            Kind::Free => self.bytes.saturating_add(held as u64),
+            Kind::Whole | Kind::Assumed => self.bytes,
+        }
     }
 
     /// A page's memory from `navigator.deviceMemory`, in GiB: at most what a page addresses.
@@ -45,7 +64,7 @@ impl Available {
         let bytes = gib
             .filter(|g| g.is_finite() && *g > 0.0)
             .map(|g| (g * f64::from(1u32 << 30)) as u64);
-        Self::of(bytes.map(|b| b.min(PAGE_BYTES)))
+        Self::of(bytes.map(|b| b.min(PAGE_BYTES)), Kind::Whole)
     }
 }
 
@@ -55,7 +74,7 @@ mod platform {
     use std::sync::OnceLock;
     use std::time::Duration;
 
-    use super::{Available, AVAILABLE_VAR};
+    use super::{Available, Kind, AVAILABLE_VAR};
 
     /// How often the reading is taken.
     const EVERY: Duration = Duration::from_secs(1);
@@ -77,7 +96,7 @@ mod platform {
     pub fn available() -> Available {
         static NAMED: OnceLock<Option<u64>> = OnceLock::new();
         if let Some(bytes) = *NAMED.get_or_init(named) {
-            return Available::of(Some(bytes));
+            return Available::of(Some(bytes), Kind::Whole);
         }
         static LAST: OnceLock<&'static AtomicU64> = OnceLock::new();
         let last = LAST.get_or_init(|| {
@@ -92,7 +111,7 @@ mod platform {
                 });
             last
         });
-        Available::of(Some(last.load(Ordering::Relaxed)))
+        Available::of(Some(last.load(Ordering::Relaxed)), Kind::Free)
     }
 
     /// The bytes the page has taken from the browser: none here, where a process gives memory back.
