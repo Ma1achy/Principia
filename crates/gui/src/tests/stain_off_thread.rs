@@ -25,7 +25,7 @@ use engine::contract::view_ui::Mode;
 
 use super::mock_stain_preview::{graph, on_stain};
 use super::real_stain_drawn::{app, every_class, plain, plain_in, Counting};
-use super::support::{frame_texts, rejects, FORMAT};
+use super::support::{frame_texts, rejects, settle_lines, FORMAT};
 use crate::app::App;
 use crate::headless::Headless;
 use crate::real::stain::{Compiler, TIER};
@@ -381,6 +381,9 @@ fn a_compile_asks_for_the_frames_that_show_its_end() {
     let mut on = |app: &mut App<RealSide>, (mode, shown): (Mode, bool)| {
         app.view.mode = mode;
         app.shown = shown;
+        if mode == Mode::Explore {
+            settle_lines(app, &mut h);
+        }
         delay(app, &mut h)
     };
     for page in pages {
@@ -416,6 +419,10 @@ fn check_shows_unprompted(mode: Mode, asked_for: bool) {
         delay(&out)
     };
     for _ in 0..3 {
+        let _ = frame(&mut app, &mut h);
+    }
+    if mode == Mode::Explore {
+        settle_lines(&mut app, &mut h);
         let _ = frame(&mut app, &mut h);
     }
     assert!(!frame(&mut app, &mut h).is_zero(), "the app is at rest");

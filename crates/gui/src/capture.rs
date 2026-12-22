@@ -1126,9 +1126,10 @@ fn settle_field(
     loop {
         let _ = headless.frame(app, Vec::new());
         let status = app.side().refinement();
+        let computing = app.side().computing() || app.lines.busy();
         // Nothing asked for and nothing running (a side that follows nothing, or one held under the device prompt):
         // there is nothing to wait on, as `finished` reads a missing status.
-        if nothing_to_wait_on(status, app.side().computing()) {
+        if nothing_to_wait_on(status, computing) {
             return Ok(());
         }
         if let Some(r) = status.filter(|r| said != Some((r.level, r.held))) {
@@ -1143,7 +1144,7 @@ fn settle_field(
                 r.texel_px
             );
         }
-        if status.is_some_and(|r| r.settled()) && !app.side().computing() {
+        if status.is_some_and(|r| r.settled()) && !computing {
             return Ok(());
         }
         if status.is_some_and(|r| r.halted || r.failed > 0) {

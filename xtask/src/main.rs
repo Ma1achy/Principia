@@ -25,6 +25,8 @@ Commands:
                                   frame's record timed against 1 % of a 60 Hz frame; printed, never gated
                                   `path_cover` is a CPU bench, engine's example: one coarse cover of a blend (240 x
                                   135 samples) timed against its 4 ms chart-side target, and the whole frame; printed
+                                  `contour_pass` is a CPU bench, engine's example: the contour sets' lines over the grid
+                                  drawn while the view moves, 960 x 540, timed against 8.3 ms, half a frame; printed
                                   `dispatch-chunk` is engine's example on the GPU (kernel built first): the chunked
                                   survey's per-chunk durations on this machine's adapter against the chunk bound,
                                   printed, never gated; run it on the Mac (Metal), never on a hosted runner

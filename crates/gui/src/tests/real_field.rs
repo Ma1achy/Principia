@@ -1039,6 +1039,7 @@ mod contours {
     use crate::side::FigureScalars;
     use crate::tests::support::rejects;
     use eframe::egui::{pos2, Rect};
+    use engine::render::lines::model::ReadAt;
 
     fn scalars() -> FigureScalars {
         let (w, h) = (5, 4);
@@ -1058,10 +1059,11 @@ mod contours {
         let sets = {
             let mut state = LinesState::default();
             state.sets.truncate(1);
+            state.sets[0].read_at = ReadAt::Playhead;
             state.sets[0].levels = engine::render::lines::model::Levels::List(vec![1.5]);
             state.sets
         };
-        let contours = extract_sets(&sets, &scalars());
+        let contours = extract_sets(&sets, &scalars(), &mut [None]);
         assert_eq!(contours[0].len(), 1, "one line at the level");
         let at = to_screen([1.5, 0.0]);
         assert_eq!(at, [200.0, 350.0], "the line's screen point");
@@ -1080,13 +1082,16 @@ mod contours {
     /// The two sets over the field, the first hidden or not; `ignore` is the control: visibility not read.
     fn check_sets(hide: bool, ignore: bool) {
         let mut state = LinesState::default();
+        for set in &mut state.sets {
+            set.read_at = ReadAt::Playhead;
+        }
         state.sets[0].levels = engine::render::lines::model::Levels::List(vec![1.5]);
         state.sets[0].visible = !hide || ignore;
-        let drawn = extract_sets(&state.sets, &scalars());
+        let drawn = extract_sets(&state.sets, &scalars(), &mut [None; 2]);
         assert_eq!(drawn[0].is_empty(), hide, "a hidden set drew");
         state.sets[1].expr = "nothing".to_owned();
         assert!(
-            extract_sets(&state.sets, &scalars())[1].is_empty(),
+            extract_sets(&state.sets, &scalars(), &mut [None; 2])[1].is_empty(),
             "an unknown name drew"
         );
     }

@@ -20,7 +20,7 @@ use engine::field::{Cpu, Field, FieldBackend, Outcome, Stored};
 use engine::presets;
 
 use super::mock_stain_preview::{graph, on_stain, select};
-use super::support::{click, frame_texts, rejects};
+use super::support::{click, frame_texts, rejects, settle_lines};
 use crate::app::App;
 use crate::capture::{render_frame_on, FORMAT, PIXELS_PER_POINT, SIZE};
 use crate::cli::real::open_capture;
@@ -259,6 +259,9 @@ pub(super) fn picture(
     let _ = h.frame(app, Vec::new());
     let _ = render_frame_on(canvas, app, h);
     canvas.wait();
+    if mode == Mode::Explore {
+        settle_lines(app, h);
+    }
     let shot = render_frame_on(canvas, app, h);
     let px = |v: f32| (v * PIXELS_PER_POINT).round() as usize;
     let [x0, y0, x1, y1] = if mode == Mode::Stain {

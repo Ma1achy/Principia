@@ -17,6 +17,8 @@ use ledger::constants::{
 use ledger::links::{self as registry, Slot};
 use serde::{Deserialize, Serialize};
 
+use super::fast_math::FastMath;
+
 /// The sim key (gui_state_contract §2): every sim-side knob, as a typed field.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -36,6 +38,9 @@ pub struct SimConfig {
     /// The kernel variant: physics, or colour_composition Appendix A's bring-up mode, "the only sim-key item" of
     /// colour_composition §0 (RQ-221). A change re-integrates, as for any sim-key field (caching contract Part 2).
     pub kernel_variant: KernelVariant,
+    /// The compute shaders' math mode: the same kernel compiled with the other mode gives other bits, so a change
+    /// re-integrates.
+    pub fast_math: FastMath,
     /// `T`, `dt`, the thresholds and `eps`.
     pub horizon: Horizon,
     /// The collision radius `r_coll`.
@@ -48,13 +53,21 @@ pub struct SimConfig {
 }
 
 impl SimConfig {
-    /// What a march is keyed on: this config with the fields the march never reads reset (the quality group: `tau`,
+    /// What a march is keyed on: this config with the fields the march never reads reset. They are the slice frame, which
+    /// only says how the plane's basis was reached; the lock, which moves no start; and the quality group: `tau`,
     /// which the footprint resolve reads after the march; the spread-copy add-on, which is the copy count, each copy its
-    /// own entry; and the FTLE add-on, which no march reads yet). Every cache of a march compares and keys through this,
+    /// own entry; and the FTLE add-on, which no march reads yet. Every cache of a march compares and keys through this,
     /// never through the whole config: a `tau` edit or an add-on toggled would march every quad again for the same
     /// records. The change that marches the shadow must key the FTLE add-on here.
     pub fn keyed(&self) -> SimConfig {
         SimConfig {
+            slice: Slice {
+                frame: SliceFrame::along(Z_Q3),
+            },
+            lock: Lock {
+                locked: false,
+                z_locked: [0.0; LATENT_DIM],
+            },
             quality: Quality::default(),
             ..self.clone()
         }

@@ -83,6 +83,7 @@ fn view(t: f64) -> SimConfig {
         links: Links::defaults(),
         integrator: Integrator::default(),
         kernel_variant: KernelVariant::Physics,
+        fast_math: Default::default(),
         horizon: Horizon::at(t),
         collision: Collision::default(),
         escape: Default::default(),

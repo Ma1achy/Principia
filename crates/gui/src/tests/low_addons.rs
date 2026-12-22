@@ -296,3 +296,32 @@ fn low_addons_keep_the_anchor() {
         })
     });
 }
+
+/// Criterion, written before the run: a slice normal picked and a lock set, neither of which any march reads, keep the
+/// side's anchor, so the picture's quads are not marched again. Control: a tilt of the plane re-anchors.
+#[test]
+fn a_slice_normal_and_a_lock_keep_the_anchor() {
+    use engine::contract::set_field::{Edit, SetField, SimField};
+    let send = |edit| SetField {
+        edit: Edit::Sim(edit),
+        no_history: false,
+    };
+    check_anchor_kept(|sim| {
+        let mut frame = sim.slice.frame;
+        frame.normal -= 1;
+        send(SimField::SliceFrame { frame, basis: None })
+    });
+    check_anchor_kept(|sim| {
+        send(SimField::Lock(engine::contract::sim_config::Lock {
+            locked: true,
+            z_locked: sim.plane.z0,
+        }))
+    });
+    rejects_with("a tilt", "the side re-anchored", || {
+        check_anchor_kept(|sim| {
+            let (mut q1, q2) = (sim.plane.q1, sim.plane.q2);
+            q1[3] += 0.5;
+            send(SimField::Basis { q1, q2 })
+        })
+    });
+}

@@ -53,7 +53,8 @@ a chart choice) or Recompute anchors a new quad; a resize of the figure changes 
 address, the rectangle, the texel mappings and the view's map of the plane, `gui::real::quadtree` the screen's pixel ↔ view
 pair and the quad's placement; the "quad lines" overlay (Overlays ▾, Debug group) draws the border, the texel grid where texels are at least six
 pixels wide, and the address, as lines of the line engine (`render::lines`: styles, labels clear of each other). The browser build runs the same quad through the stepped march (`engine::quadtree::march::Stepped`). **The quad cache** (`engine::quadtree::cache`) keeps each
-computed quad under `(sim key, quad address, N, device, landing)`, the landing the playhead's (TASK-M8-90), the sim key with the anchor's window reset since the address is the
+computed quad under `(sim key, quad address, N, device, landing)`, the landing the playhead's (TASK-M8-90), the sim key (`engine::contract::keys::SimKey`: the config's fields a march reads, the compute math mode among them, and
+the digest of the payload schema and the build's constants) with the anchor's window reset since the address is the
 rectangle, and the device (`engine::quadtree::device`: the CPU, or the GPU's API, adapter, vendor, driver and module hash,
 which its quad source reports) so a quad is served only to the device that wrote it; `RealSide` looks the quad up when the key changes, draws a hit on that frame with no pass and keeps each finished pass. A least-recently-used byte
 budget (`QUAD_CACHE_BYTES`, 128 MiB, counting outcomes and stored records) evicts; only whole `N × N` quads are kept, and
@@ -95,8 +96,9 @@ parent merged for no gain remembers its structured weight, and the quad lines' r
 and labels a leaf a merge re-formed. The planner's queue is the persistent frontier
 (`engine::quadtree::frontier`): held across frames, bucketed by `P_complexity`, the camera's terms derived at query time,
 updated only when the tree is decided again and checked against the planner's from-scratch rank after every update; the
-quad lines read its size, its margin and the check. Not built: the stain-graph quad lines on the overlay pass; time continuing from cached
-landings, so each resident quad is marched again from `t = 0` at a new landing. Next slice step: the stain
+quad lines read its size, its margin and the check. In play each quad copy of the live tree goes on from the landing before (`engine::quadtree::keep`), its march kept
+within a byte budget (`KEPT_MARCH_BYTES`, 640 MiB): past it the quads least useful to the view march from `t = 0` again.
+Not built: the stain-graph quad lines on the overlay pass. Next slice step: the stain
 graph colouring the real quads (their records, not the outcome palette alone).
 
 ## C2 — The chart system
@@ -357,7 +359,8 @@ only integrates the starting systems the CPU hands it.
 - Tier B and Tier N: integer fields exact, continuous values within measured native-wgpu tolerances (TASK-M4-04)
 - Flat-grid compute: in-kernel decode from chart uniforms, one workgroup per quad, an in-place march (TASK-M4-05)
 - The baked compute variants: regularisation × stepper × FTLE, each its own precompiled module loaded on first use, every pair on the GPU, with copy_index a uniform (TASK-M4-06)
-- The sim key, the render key and resolve() (TASK-M4-08)
+- The sim key, the render key and resolve() (TASK-M4-08). Built, with the compute math mode on the sim key; the app's
+  frame still calls the planner and the colour pass itself, and moves onto `resolve()` with the frame loop.
 - Bounded dispatch: marches chunked at landings that return before a watchdog (TASK-M4-09)
 - The frame loop over the flat grid, advancing whole landings (TASK-M4-10). Superseded in form: the figure follows
   the playhead on the quadtree, each quad job marched to the playhead's landing (TASK-M8-90); the flat grid is no
@@ -423,7 +426,8 @@ table.
 - Chart-domain quad skip and the label of skipped pixels (TASK-M5-05). Built: the march's worker asks the chart's
   `validate` about each quad copy, and labels one wholly outside the domain without asking the backend. The planner does
   not ask, because labelling a quad takes milliseconds and the planner runs on the frame's thread
-- Sim key, render key, cache identity and the payload compatibility signature (TASK-M5-06)
+- Sim key, render key, cache identity and the payload compatibility signature (TASK-M5-06). Built
+  (`engine::contract::keys`).
 - Payload store: the per-copy index map, chunk sharding, SimState and word in lockstep (TASK-M5-07)
 - The current-state cache: lookup, resume points, preview vs refined, no history (TASK-M5-08)
 - Eviction: cost-weighted LRU with t_cached, and the pinned classes (TASK-M5-09). Built for the quad cache: pins held
@@ -611,7 +615,10 @@ stain. Overlays are not in the stain: they are the app's one Overlays menu's (Ov
 - The line engine: its overlay pass, data model and styles, polylines with dashes by arc length, smart ink and
   labels (TASK-M7-42)
 - Contours: the expression's variables and totality, evaluation on the decode, levels, marching squares, and
-  energy contours that follow the active mapping (TASK-M7-43)
+  energy contours that follow the active mapping (TASK-M7-43). Built: all of these in the app's window, and in the
+  engine a blend frame's lines from both its ends. Not built: the patch past a one-cell decoder switch, blend
+  frames in the window, the further playhead fields (TASK-M8-51), and the evaluation-pass budget, which the CPU
+  route misses at half and quarter grids and is still to be timed on the Mac
 - The embedding's tiers: the tier table, the drop from the bottom and never below physics, the colour flag and
   layout version 4, the report, and capacity re-measured (TASK-M7-44)
 - The decoder's identity per link: each recorded link's own entry hash, refusing exactly the changed link

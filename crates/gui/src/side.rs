@@ -11,11 +11,12 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use engine::contract::canvas::Canvas;
 use engine::contract::interface::EngineInterface;
+use engine::contract::keys::in_plane;
 use engine::contract::log::{Severity, Source};
 use engine::contract::profile::Trace;
 use engine::contract::render_state::RenderState;
 use engine::contract::sample::Sample;
-use engine::contract::sim_config::{Latent, Lock, Plane, SimConfig};
+use engine::contract::sim_config::{Latent, Plane, SimConfig};
 use engine::contract::snapshot::Snapshot;
 use engine::contract::store::StateStore;
 use engine::field::Field;
@@ -88,8 +89,14 @@ pub trait EngineSide {
         None
     }
 
-    /// The starting-state quantities of the quad's samples for the contour sets; `None` where the records hold none.
+    /// The quad's samples for the contour sets read at the playhead; `None` where the records hold none.
     fn figure_scalars(&self) -> Option<FigureScalars> {
+        None
+    }
+
+    /// The plane the figure's quads are cells of and where the view is on it, for the lines evaluated on the chart's
+    /// decode; `None` where the side has no chart.
+    fn figure_plane(&self) -> Option<FigurePlane> {
         None
     }
 
@@ -568,7 +575,16 @@ impl FigureGround {
     }
 }
 
-/// The starting-state quantities the contours read, one value per field sample: the descriptor each record holds.
+/// The plane the figure's quads are cells of, and the view on it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FigurePlane {
+    /// The key the quads are computed under, less what no decode reads.
+    pub anchor: SimConfig,
+    /// The view's map to the anchor's plane.
+    pub map: ViewMap,
+}
+
+/// The quantities a contour set at the playhead reads, one value per field sample, from the records the picture draws.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FigureScalars {
     /// Which payload the samples are of: a contour set is evaluated again when it changes.
@@ -946,6 +962,9 @@ pub struct RealSide {
     /// [`EngineSide::collect`] does nothing: a control's.
     #[cfg(test)]
     uncollected: bool,
+    /// The source told to keep only the marches a pass asks for: a control's.
+    #[cfg(test)]
+    keeps_the_asked_only: bool,
     /// The live tree begun afresh at every landing, the landing the last one grew at: a control's.
     #[cfg(test)]
     live_per_landing: Option<Option<Option<u32>>>,
@@ -1059,6 +1078,8 @@ impl RealSide {
             #[cfg(test)]
             uncollected: false,
             #[cfg(test)]
+            keeps_the_asked_only: false,
+            #[cfg(test)]
             live_per_landing: None,
             dirty: false,
             queued: 0,
@@ -1160,6 +1181,8 @@ impl RealSide {
             collected: false,
             #[cfg(test)]
             uncollected: false,
+            #[cfg(test)]
+            keeps_the_asked_only: false,
             #[cfg(test)]
             live_per_landing: None,
             dirty: false,
@@ -1366,26 +1389,15 @@ impl RealSide {
 
     /// The sim key the quads are computed under for the view `sim`: the anchor kept while `sim` is a pan and a zoom of
     /// it, else `sim` itself, anchoring new quads. Don't key the quads on the view: a pan would recompute samples that
-    /// did not change. The anchor holds no lock: the field reads nothing of it (`engine::lock::kernel_chart`), so don't
-    /// key the quads on it, or a lock and an unlock would recompute the whole picture they leave where it is.
+    /// did not change. Nor on the lock or the slice frame, which the field reads nothing of (`engine::lock::kernel_chart`):
+    /// a lock and an unlock, or a slice normal picked, would recompute the whole picture they leave where it is.
     fn anchored(&mut self, sim: &SimConfig, reanchor: bool) -> SimConfig {
-        let sim = &SimConfig {
-            lock: Lock {
-                locked: false,
-                z_locked: [0.0; 8],
-            },
-            ..sim.clone()
-        };
-        // Kept across an edit of a field the march never reads (the quality group: `tau`, which the resolves read, and
-        // the Potato and Low add-ons), which the anchor then takes.
-        let kept = self.anchor.as_mut().filter(|a| {
-            !reanchor
-                && SimConfig {
-                    plane: a.plane.clone(),
-                    ..sim.keyed()
-                } == a.keyed()
-                && ViewMap::between(&a.plane, &sim.plane).is_some()
-        });
+        // Kept across an edit of a field the march never reads (`SimConfig::keyed`); the anchor takes the quality group,
+        // whose `tau` the resolves read.
+        let kept = self
+            .anchor
+            .as_mut()
+            .filter(|a| !reanchor && in_plane(a, sim));
         match kept {
             Some(anchor) => {
                 anchor.quality = sim.quality.clone();
@@ -1699,6 +1711,34 @@ impl RealSide {
         self
     }
 
+    /// The side whose source keeps only the marches each pass asks for: a control's.
+    #[cfg(test)]
+    pub(crate) fn keeping_the_asked_only(mut self) -> Self {
+        self.keeps_the_asked_only = true;
+        self
+    }
+
+    /// The sim keys of the quads whose marches the live tree has a use for, and the tree last drawn from: the tests'.
+    #[cfg(test)]
+    pub(crate) fn live_tree(&self) -> (Vec<SimConfig>, Option<adaptive::Tree>) {
+        let Some((anchor, w)) = self.anchor.as_ref().zip(self.wanted.as_ref()) else {
+            return (Vec::new(), None);
+        };
+        let sim = |address| Quad { address, n: w.n }.sim(anchor);
+        let held = self.live.marches().into_iter().map(sim).collect();
+        (held, Some(w.tree.clone()))
+    }
+
+    /// Every body the cache holds at `landing`, by address and copy: the tests'.
+    #[cfg(test)]
+    pub(crate) fn bodies_at(&self, landing: Option<u32>) -> Vec<(QuadKey, Body)> {
+        self.cache
+            .keys()
+            .filter(|k| k.landing == landing)
+            .filter_map(|k| Some((k.clone(), self.cache.peek(k)?.clone())))
+            .collect()
+    }
+
     /// The side whose frontier misses its `k`th update (counted from 1): a control's.
     #[cfg(test)]
     pub(crate) fn missing_frontier_update(mut self, k: u64) -> Self {
@@ -1936,6 +1976,7 @@ impl RealSide {
             return;
         }
         let Some(w) = &self.wanted else { return };
+        let n = w.n;
         let todo = w
             .order
             .iter()
@@ -2060,8 +2101,16 @@ impl RealSide {
                 jobs.push((quads.submit(request), request.key.clone()));
             }
         }
+        let tree = self.live.marches();
+        #[cfg(test)]
+        let tree = if self.keeps_the_asked_only {
+            Vec::new()
+        } else {
+            tree
+        };
+        let keep = engine::quadtree::keep::order(&camera, &settings, anchor, n, &plan.keep, &tree);
         if let Some(quads) = self.quads() {
-            quads.keep(&plan.keep);
+            quads.keep(&keep);
         }
         self.flight.retain(|(job, _)| !plan.cancel.contains(job));
         self.flight.extend(jobs);
@@ -2730,6 +2779,23 @@ impl EngineSide for RealSide {
         let mut scalars = canvas.scalars()?;
         scalars.rect = self.view_map(drawn).rect_in_view(drawn.grid.rect());
         Some(scalars)
+    }
+
+    fn figure_plane(&self) -> Option<FigurePlane> {
+        let sim = self.store.sim();
+        let on = |anchor: &SimConfig| {
+            Some(FigurePlane {
+                map: ViewMap::between(&anchor.plane, &sim.plane)?,
+                anchor: anchor.keyed(),
+            })
+        };
+        // A side that computes no quads has no anchor: the view is then its own.
+        self.anchor.as_ref().and_then(on).or_else(|| {
+            Some(FigurePlane {
+                anchor: sim.keyed(),
+                map: ViewMap::identity(),
+            })
+        })
     }
 
     fn recompute(&mut self) {

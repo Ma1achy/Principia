@@ -25,6 +25,7 @@ pub mod contract {
     pub mod fast_math;
     pub mod history;
     pub mod interface;
+    pub mod keys;
     pub mod legend;
     pub mod links;
     pub mod log;
@@ -106,6 +107,9 @@ pub mod blend_place;
 
 /// Points of interest's maths: the signed saved point, its mark on a chart or a blend frame, and the near-match.
 pub mod points_of_interest;
+
+/// Contour sets evaluated on the chart's decode, on a chart or a blend frame.
+pub mod contours;
 
 /// Time as the map's last coordinate: the playhead the window's centre along it, a pixel's time to an integer boundary
 /// index, read through the trajectory interface (TASK-M2-91).
@@ -231,6 +235,9 @@ pub mod decode_dispatch;
 // The decode entries baked beyond the gallery, the axis cap and their pipelines made on first use: documented in the
 // module itself.
 pub mod variants;
+
+/// `resolve()`: a view's state lowered to the compute and fragment keys, their uniforms and the dispatch plan.
+pub mod resolve;
 
 // The first slice, R-926's route on three of the kernel's charts against today's decode (TASK-M2-86): documented in the
 // module itself, whose links resolve there.

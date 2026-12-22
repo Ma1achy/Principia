@@ -1202,8 +1202,13 @@ pub fn checker_line(m: &engine::quadtree::planner::MarchCount) -> String {
 /// The Run window's readout of the march: the landings the quads' jobs marched over the last frame, how many jobs went
 /// on from a kept march and how many began at 0, and the marches kept with their bytes.
 pub fn marched_line(m: &engine::quadtree::planner::MarchCount) -> String {
+    let dropped = if m.over_budget > 0 {
+        format!(" · {} dropped for memory", m.over_budget)
+    } else {
+        String::new()
+    };
     format!(
-        "landings marched this frame: {} · continued {} · from 0 {}\nkept marches: {} · {:.1} MiB",
+        "landings marched this frame: {} · continued {} · from 0 {}\nkept marches: {} · {:.1} MiB{dropped}",
         m.landings,
         m.continued,
         m.from_zero,

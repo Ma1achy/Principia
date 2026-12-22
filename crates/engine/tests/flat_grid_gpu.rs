@@ -922,6 +922,47 @@ mod survey_variants_gpu {
         (slots, key)
     }
 
+    /// Pass criterion, written before the run: a quad's march under a key in one math mode creates pipelines compiled
+    /// with that mode and none with the other, for each mode in turn on one device.
+    fn check_binds_the_keys_mode(key_in: fn(MarchKey, FastMath) -> MarchKey) {
+        use engine::quadtree::gpu::{OnGpu, SurveyRun};
+        let h = GpuHarness::new().unwrap_or_else(|e| panic!("{e}"));
+        let wgsl = std::fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/spirv/survey.wgsl"),
+        )
+        .expect("the survey's module: run `cargo xtask build-kernel` first");
+        let (slots, key) = bench(0.5);
+        for (mode, other) in [(FastMath::Off, FastMath::On), (FastMath::On, FastMath::Off)] {
+            let gpu = OnGpu::new(h.device(), h.queue(), &wgsl, modules())
+                .unwrap_or_else(|e| panic!("{e}"));
+            gpu.run(
+                &key_in(key, mode),
+                Default::default(),
+                &slots,
+                &engine::field::Cancel::new(),
+            )
+            .unwrap_or_else(|e| panic!("{e}"))
+            .expect("the march is not cancelled");
+            assert_eq!(gpu.pipelines().of(mode).setting(), mode, "the mode's set");
+            assert!(
+                gpu.pipelines().of(mode).created() > 0 && gpu.pipelines().of(other).created() == 0,
+                "a march in mode {mode:?} binds pipelines of another mode"
+            );
+        }
+    }
+
+    #[test]
+    fn a_march_binds_the_pipelines_of_its_keys_math_mode() {
+        check_binds_the_keys_mode(|key, fast_math| MarchKey { fast_math, ..key });
+    }
+
+    negative_control!(
+        a_march_binds_the_pipelines_of_its_keys_math_mode,
+        "a march key that ignores the mode asked for",
+        expected = "binds pipelines of another mode",
+        check_binds_the_keys_mode(|key, _| key)
+    );
+
     fn buffer(device: &wgpu::Device, words: &[u32], usage: wgpu::BufferUsages) -> wgpu::Buffer {
         use wgpu::util::DeviceExt;
         let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
@@ -2023,7 +2064,6 @@ mod quad_source {
     use std::path::PathBuf;
     use std::time::{Duration, Instant};
 
-    use engine::contract::fast_math::FastMath;
     use engine::contract::sim_config::{Horizon, SimConfig, Window};
     use engine::field::{Cpu, FieldBackend, Stored};
     use engine::field_service::Body;
@@ -2067,8 +2107,7 @@ mod quad_source {
         } else {
             reported
         };
-        Gpu::native(&info, &driver, modules.hash(FastMath::default()))
-            .unwrap_or_else(|e| panic!("{e}"))
+        Gpu::native(&info, &driver, modules.hash()).unwrap_or_else(|e| panic!("{e}"))
     }
 
     /// The GPU's quad source on the harness's device, its slots read back in mirrored order where `mirrored`.
@@ -2086,14 +2125,8 @@ mod quad_source {
     fn gpu_with(field: impl FnOnce(OnGpu) -> SurveyField<OnGpu>) -> Threaded {
         let modules = Modules::read(&spirv()).unwrap_or_else(|e| panic!("{e}"));
         let h = harness();
-        let run = OnGpu::new(
-            h.device(),
-            h.queue(),
-            &modules.base,
-            modules.loader(),
-            FastMath::default(),
-        )
-        .unwrap_or_else(|e| panic!("{e}"));
+        let run = OnGpu::new(h.device(), h.queue(), &modules.base, modules.loader())
+            .unwrap_or_else(|e| panic!("{e}"));
         gpu_source(field(run), identity(&modules))
     }
 
@@ -2358,14 +2391,8 @@ mod quad_source {
     fn field_with(field: impl FnOnce(OnGpu) -> SurveyField<OnGpu>) -> SurveyField<OnGpu> {
         let modules = Modules::read(&spirv()).unwrap_or_else(|e| panic!("{e}"));
         let h = harness();
-        let run = OnGpu::new(
-            h.device(),
-            h.queue(),
-            &modules.base,
-            modules.loader(),
-            FastMath::default(),
-        )
-        .unwrap_or_else(|e| panic!("{e}"));
+        let run = OnGpu::new(h.device(), h.queue(), &modules.base, modules.loader())
+            .unwrap_or_else(|e| panic!("{e}"));
         field(run)
     }
 

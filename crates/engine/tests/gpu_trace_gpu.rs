@@ -14,7 +14,6 @@
 use std::path::Path;
 use std::sync::OnceLock;
 
-use engine::contract::fast_math::FastMath;
 use engine::contract::sim_config::{Horizon, SimConfig, Window};
 use engine::first_slice::Quad;
 use engine::inspector::gpu_trace::{
@@ -45,7 +44,6 @@ fn device() -> OnDevice {
         h.device(),
         h.queue(),
         &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/spirv"),
-        FastMath::default(),
     )
     .unwrap_or_else(|e| panic!("the survey's modules: run `cargo xtask build-kernel` first: {e}"))
 }

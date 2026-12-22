@@ -1,0 +1,304 @@
+//! The keys a view is computed and drawn under, each a typed value.
+//!
+//! - [`SimKey`]: what a march is keyed on. A change to it marches again from `t = 0`.
+//! - [`RenderKey`]: what the colour pass is keyed on. A change to it recolours the records held and dispatches no march.
+//! - [`CacheIdentity`] and [`CompatSignature`]: a cached quad's key in its two parts, which picture the quad is a cell
+//!   of and how its records were made. A lookup needs both equal ([`QuadKey::same_entry`]).
+//!
+//! The playhead, the hover, an in-plane pan or zoom, the lock, the slice frame, `tau` and the copy count `E` are in
+//! none of them: the playhead's landing is an entry's own ([`QuadKey::landing`]), and a pan or a zoom keeps the anchor the
+//! key is made from ([`in_plane`]).
+//!
+//! Nothing here is keyed on an initial condition: two charts that pass through one start each compute it. Don't look a
+//! record up by its start: its descriptor and its place in the quad are its chart's.
+
+use std::sync::OnceLock;
+
+use kernel::payload::PAYLOAD_SCHEMA_VERSION;
+use ledger::constants::{DELTA_DEP, R_POLE};
+use ledger::version::fnv1a64;
+
+use super::canonical;
+use super::fast_math::FastMath;
+use super::render_state::{GraphError, Overlays, Palette, RenderState, TimeAxisSpec};
+use super::sim_config::{
+    Chart, Collision, Escape, Horizon, Integrator, KernelVariant, Links, Plane, SimConfig, Window,
+};
+use super::sim_uniforms::SimUniforms;
+use crate::quadtree::cache::{QuadKey, Source};
+use crate::quadtree::{holds_window, QuadAddress, ViewMap};
+
+/// The constants a build compiles in that change what a march stores, read from the constants register, and the
+/// payload's schema: none is a field of the sim config, so the key carries their digest ([`Build`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BuildConstants {
+    /// The payload schema's hash, which the ledger generates: any stored bit moved changes it.
+    pub schema: u64,
+    /// The loop parameters no config field sets, at the register's values (`N_max` among them), under the sim key's
+    /// version.
+    pub uniforms: SimUniforms,
+    /// `η`, the regularised steppers' step factor.
+    pub eta: f64,
+    /// `r_pole`, the radius of the shape sphere's pole disc.
+    pub r_pole: f64,
+    /// `δ_dep`, the closure's departure threshold: it decides the departed bit, `closure_min` and `closure_step`.
+    pub delta_dep: f64,
+}
+
+impl BuildConstants {
+    /// This build's.
+    pub fn current() -> Self {
+        Self {
+            schema: PAYLOAD_SCHEMA_VERSION,
+            uniforms: SimUniforms::default(),
+            eta: kernel::regularisation::sync::eta::<f64>(),
+            r_pole: R_POLE.number(),
+            delta_dep: DELTA_DEP.number(),
+        }
+    }
+}
+
+/// The digest of a build's constants, with its schema kept whole.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Build {
+    /// The payload schema's hash.
+    pub schema: u64,
+    /// The 64-bit FNV-1a of the other constants' bytes.
+    pub constants: u64,
+}
+
+impl Build {
+    /// The digest of `c`.
+    pub fn of(c: &BuildConstants) -> Self {
+        // Destructured, so a constant added is hashed or the build fails.
+        let BuildConstants {
+            schema,
+            uniforms,
+            eta,
+            r_pole,
+            delta_dep,
+        } = c;
+        let mut bytes = uniforms.sim_key_bytes();
+        for x in [eta, r_pole, delta_dep] {
+            bytes.extend(x.to_bits().to_be_bytes());
+        }
+        Self {
+            schema: *schema,
+            constants: fnv1a64(&bytes),
+        }
+    }
+
+    /// This build's, hashed once: a frame makes hundreds of keys.
+    pub fn current() -> Self {
+        static CURRENT: OnceLock<Build> = OnceLock::new();
+        *CURRENT.get_or_init(|| Build::of(&BuildConstants::current()))
+    }
+}
+
+/// What a march is keyed on: the sim config with every field no march reads reset, and the build's constants.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SimKey {
+    /// [`SimConfig::keyed`], its window reset to the unit square where the chart's window is not part of what a quad is a
+    /// cell of ([`holds_window`]).
+    config: SimConfig,
+    /// The build's constants.
+    build: Build,
+}
+
+impl SimKey {
+    /// The key of `sim` in this build.
+    pub fn of(sim: &SimConfig) -> Self {
+        Self::in_build(sim, Build::current())
+    }
+
+    /// The key of `sim` in the build `build`.
+    pub fn in_build(sim: &SimConfig, build: Build) -> Self {
+        let mut config = sim.keyed();
+        if !holds_window(&sim.chart.id) {
+            config.chart.window = Window::SQUARE;
+        }
+        Self { config, build }
+    }
+
+    /// A key of `config` as it stands, nothing reset: a control's.
+    #[cfg(any(test, feature = "controls"))]
+    pub fn raw(config: SimConfig) -> Self {
+        Self {
+            config,
+            build: Build::current(),
+        }
+    }
+
+    /// The config a march under this key reads.
+    pub fn config(&self) -> &SimConfig {
+        &self.config
+    }
+
+    /// The build's constants.
+    pub fn build(&self) -> Build {
+        self.build
+    }
+
+    /// The key as one number: the 64-bit FNV-1a of the config's canonical text and the build's digest. For a record or
+    /// a log; a cache compares the keys themselves, so no two that differ ever share an entry.
+    pub fn digest(&self) -> Result<u64, canonical::Error> {
+        let mut bytes = canonical::to_string(&self.config)?.into_bytes();
+        bytes.extend(self.build.schema.to_be_bytes());
+        bytes.extend(self.build.constants.to_be_bytes());
+        Ok(fnv1a64(&bytes))
+    }
+}
+
+/// Whether `view` is `anchor` panned and zoomed in its own plane, every other keyed field equal: the quads computed
+/// under `anchor` are then the view's too, and the key stays the anchor's. A tilt, a rotation or a slice moved off the
+/// plane is not.
+///
+/// The plan is unclear here; chose to key a quad on its anchor's plane, frame included, because its address is relative
+/// to that frame: two anchors on one plane do not share quads.
+pub fn in_plane(anchor: &SimConfig, view: &SimConfig) -> bool {
+    let view_there = SimConfig {
+        plane: anchor.plane.clone(),
+        ..view.keyed()
+    };
+    view_there == anchor.keyed() && ViewMap::between(&anchor.plane, &view.plane).is_some()
+}
+
+/// What the colour pass is keyed on. The playhead and the hover are not in it: each is a value the pass reads every
+/// frame.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RenderKey {
+    /// The stain graph's live nodes, wires, params and ramps ([`crate::stain::Canonical::render_key`]).
+    pub graph: u64,
+    /// The overlay set.
+    pub overlays: Overlays,
+    /// The palette and compaction params.
+    pub palette: Palette,
+    /// Whether pixels that are not a system are drawn in the debug styles.
+    pub debug_view: bool,
+    /// The time axis, where the chart has one.
+    pub time_axis: Option<TimeAxisSpec>,
+}
+
+impl RenderKey {
+    /// The key of `render`; an error where its stain graph has no canonical form.
+    pub fn of(render: &RenderState) -> Result<Self, GraphError> {
+        // Destructured, so a field added is keyed here or left out by name.
+        let RenderState {
+            stain_graph,
+            overlays,
+            palette,
+            playhead: _,
+            hover: _,
+            debug_view,
+            time_axis,
+        } = render;
+        Ok(Self {
+            graph: stain_graph.canonical()?.render_key(),
+            overlays: overlays.clone(),
+            palette: palette.clone(),
+            debug_view: *debug_view,
+            time_axis: time_axis.clone(),
+        })
+    }
+}
+
+/// Which picture a cached quad is a cell of: the chart with its params, the slice plane and the quad's address. The same
+/// address under two charts or two planes is two quads.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CacheIdentity<'a> {
+    /// The chart's id and params, its window and mappings among them.
+    pub chart: &'a Chart,
+    /// The slice plane: the anchor's.
+    pub plane: &'a Plane,
+    /// The quad.
+    pub address: QuadAddress,
+}
+
+/// How a cached quad's records were made: a quad whose signature differs is another computation of the same place, and is
+/// never served for it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CompatSignature<'a> {
+    /// The texels across and up.
+    pub n: usize,
+    /// Which supersampling copy. How many there are, `E`, is not here: more copies leave the ones held as they are.
+    pub copy: u32,
+    /// What computed it: the device, its driver and its module.
+    pub source: &'a Source,
+    /// Each block's link id and parameter values.
+    pub links: &'a Links,
+    /// The regularisation and the stepper.
+    pub integrator: Integrator,
+    /// The kernel variant.
+    pub kernel_variant: KernelVariant,
+    /// The compute math mode.
+    pub fast_math: FastMath,
+    /// `T` and `Δ_sync`.
+    pub horizon: &'a Horizon,
+    /// The collision group.
+    pub collision: &'a Collision,
+    /// The escape rule and the stop option.
+    pub escape: &'a Escape,
+    /// The payload schema and the build's constants, the decode's version among them.
+    pub build: Build,
+}
+
+impl QuadKey {
+    /// The key's two parts.
+    pub fn parts(&self) -> (CacheIdentity<'_>, CompatSignature<'_>) {
+        // Destructured, so a field added to either goes to one of the parts or is left out by name. The three left out of
+        // the config are at their reset values in every key.
+        let QuadKey {
+            sim: SimKey { config, build },
+            address,
+            n,
+            source,
+            copy,
+            landing: _,
+            checkered: _,
+        } = self;
+        let SimConfig {
+            chart,
+            plane,
+            slice: _,
+            lock: _,
+            links,
+            integrator,
+            kernel_variant,
+            fast_math,
+            horizon,
+            collision,
+            escape,
+            quality: _,
+        } = config;
+        (
+            CacheIdentity {
+                chart,
+                plane,
+                address: *address,
+            },
+            CompatSignature {
+                n: *n,
+                copy: *copy,
+                source,
+                links,
+                integrator: *integrator,
+                kernel_variant: *kernel_variant,
+                fast_math: *fast_math,
+                horizon,
+                collision,
+                escape,
+                build: *build,
+            },
+        )
+    }
+
+    /// Which picture the quad is a cell of.
+    pub fn identity(&self) -> CacheIdentity<'_> {
+        self.parts().0
+    }
+
+    /// How the quad's records were made.
+    pub fn signature(&self) -> CompatSignature<'_> {
+        self.parts().1
+    }
+}

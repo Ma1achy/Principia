@@ -103,6 +103,7 @@ fn capture_view() -> SimConfig {
         links: Links::defaults(),
         integrator: Integrator::default(),
         kernel_variant: KernelVariant::Physics,
+        fast_math: Default::default(),
         horizon: Horizon::at(HORIZON),
         collision: Collision::default(),
         escape: Default::default(),

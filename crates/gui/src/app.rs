@@ -2541,6 +2541,10 @@ impl<S: EngineSide> App<S> {
         if sim.kernel_variant != self.snapshot.sim.kernel_variant {
             return Err(format!("kernel variant {:?}", sim.kernel_variant));
         }
+        // Nor the compute math mode.
+        if sim.fast_math != self.snapshot.sim.fast_math {
+            return Err(format!("compute math mode {:?}", sim.fast_math));
+        }
         let at = |edit| SetField {
             edit,
             no_history: false,
@@ -2891,6 +2895,7 @@ impl<S: EngineSide> App<S> {
         if let Some(ground) = self.side.figure_ground([r, g, b]) {
             let axes = explore::axis_labels::axes_of(&self.snapshot.sim, drawn.span);
             let scalars = self.side.figure_scalars();
+            let plane = self.side.figure_plane();
             // The quad lines are lines of the engine like the grid's: the same pass draws them, each toggle its own.
             let outline = explore::chart_outline::requests(
                 explore::chart_outline::on(
@@ -2928,12 +2933,13 @@ impl<S: EngineSide> App<S> {
             explore::lines::paint_figure(
                 &self.lines,
                 &painter,
-                clip,
+                drawn.clip,
                 drawn.span,
                 &axes,
                 grid,
                 (
                     &ground,
+                    plane.as_ref(),
                     scalars.as_ref(),
                     outline
                         .into_iter()

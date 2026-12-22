@@ -58,6 +58,7 @@ pub mod structural_scene;
 pub mod suspect;
 pub mod synth;
 pub mod table_route;
+pub mod three_arm;
 pub mod tier_l;
 pub mod warp_time;
 

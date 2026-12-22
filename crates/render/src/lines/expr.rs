@@ -313,6 +313,44 @@ impl Expr {
         v.is_finite().then_some(v)
     }
 
+    /// Whether the expression reads the variable of index `i`.
+    pub fn reads(&self, i: usize) -> bool {
+        match self {
+            Expr::Num(_) => false,
+            Expr::Var(k) => *k == i,
+            Expr::Neg(e) => e.reads(i),
+            Expr::Bin(_, a, b) => a.reads(i) || b.reads(i),
+            Expr::Call(_, args) => args.iter().any(|a| a.reads(i)),
+        }
+    }
+
+    /// Pushes onto `out` the value at `vars` of every part that is an angle with a seam, in a fixed order: each variable
+    /// `is_angle` names and each `atan2`. Between two neighbouring samples such a part changes by more than half a turn
+    /// only across its seam, where the expression jumps and crosses no level.
+    pub fn angles(&self, vars: &[f64], is_angle: &dyn Fn(usize) -> bool, out: &mut Vec<f64>) {
+        match self {
+            Expr::Num(_) => {}
+            Expr::Var(i) => {
+                if is_angle(*i) {
+                    out.push(self.raw(vars));
+                }
+            }
+            Expr::Neg(e) => e.angles(vars, is_angle, out),
+            Expr::Bin(_, a, b) => {
+                a.angles(vars, is_angle, out);
+                b.angles(vars, is_angle, out);
+            }
+            Expr::Call(f, args) => {
+                if *f == Func::Atan2 {
+                    out.push(self.raw(vars));
+                }
+                for a in args {
+                    a.angles(vars, is_angle, out);
+                }
+            }
+        }
+    }
+
     fn raw(&self, vars: &[f64]) -> f64 {
         match self {
             Expr::Num(v) => *v,
@@ -433,6 +471,28 @@ mod tests {
         "a nest deeper than the limit is not accepted",
         expected = "was refused",
         nesting(10_000)
+    );
+
+    // Pass criterion, written before the run: `b + atan2(a, 2) − a` reads both variables and has two seamed angles, `b`
+    // (named one) and the `atan2`, in the order written.
+    fn check_parts(b_is_an_angle: bool) {
+        let e = Expr::parse("b + atan2(a, 2) - a", &["a", "b", "c"]).unwrap();
+        assert_eq!([0, 1, 2].map(|i| e.reads(i)), [true, true, false]);
+        let mut out = Vec::new();
+        e.angles(&[0.5, 0.25], &|i| b_is_an_angle && i == 1, &mut out);
+        assert_eq!(out, [0.25, libm::atan2(0.5, 2.0)], "the seamed angles");
+    }
+
+    #[test]
+    fn expression_parts() {
+        check_parts(true);
+    }
+
+    negative_control!(
+        expression_parts,
+        "a variable's own seam not reported",
+        expected = "the seamed angles",
+        check_parts(false)
     );
 
     #[test]

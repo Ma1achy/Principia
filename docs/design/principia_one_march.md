@@ -276,7 +276,7 @@ Each has a control arm that fails when the property is broken.
    - Reported: the flip rate inside the chaotic mask. Pixels whose interval hit the step cap are excluded from the
      regular mask and counted.
    - Controls that must turn it red: a force summed over one pair; inertia without the third body; the
-     `atan2(y, −0)` flip; landing retakes off; a decode sign swap. A 1-ulp IC perturbation stays green.
+     landing off, its clamp and its retakes; a sign swapped in the start. A 1-ulp IC perturbation stays green.
    - Tier N (one decode, one step) stays blocking.
 2. **GPU against itself, exact:** a march split into 1, 2, 3 or 7 intervals per chunk gives the same words, bit for
    bit, for every pair; compacted equals uncompacted; on Metal under the shipped math mode.

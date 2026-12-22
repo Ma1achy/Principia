@@ -126,6 +126,10 @@
     {
       "line": "sim key.quality.spread_copy: recorded absent, now false (every golden)",
       "reason": "the sim key serialises the whole SimConfig, and the quality group now holds the Potato and Low tiers' two add-ons, spread copy and FTLE, both off by default. No kernel reads them (spread copy is the copy count, and the quad cache's key resets the group), so the goldens' pixels are unchanged; the key's text gains two fields. A difference by design, accepted with the change that adds the add-ons"
+    },
+    {
+      "line": "sim key.fast_math: recorded absent, now \"off\" (every golden)",
+      "reason": "the sim key serialises the whole SimConfig, which now holds the compute shaders' math mode, off by default: the mode the goldens were made in, so their pixels are unchanged; the key's text gains one field. A difference by design, accepted with the change that puts the math mode on the sim key"
     }
   ]
 }

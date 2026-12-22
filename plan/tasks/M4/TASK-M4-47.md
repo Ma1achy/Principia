@@ -20,8 +20,8 @@ pair is the chaos floor the GPU is judged against. This test replaces every bitw
   the `t_end` window and `total_substeps` within 1% agree; pixels whose interval hit the step cap excluded from the
   mask and counted; the class histogram within k× the CPU f32/f64 gap; boundary placement within d pixels; k and d
   written before the first run. The flip rate inside the chaotic mask reported.
-- Its controls, each red, each control's expected margin written before the run: a force summed over one pair; inertia without the third body; the `atan2(y, −0)` flip;
-  landing retakes off; a decode sign swap. A 1-ulp IC perturbation stays green.
+- Its controls, each red, each control's expected margin written before the run: a force summed over one pair; inertia without the third body;
+  the landing off, its clamp and its retakes; a sign swapped in the start. A 1-ulp IC perturbation stays green.
 - The bitwise CPU/GPU word checks it replaces removed; Tier N (one decode, one step) stays blocking.
 
 ## Acceptance tests
