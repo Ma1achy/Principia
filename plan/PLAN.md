@@ -624,7 +624,8 @@ stain. Overlays are not in the stain: they are the app's one Overlays menu's (Ov
   frames in the window, the further playhead fields (TASK-M8-51), and the evaluation-pass budget, which the CPU
   route misses at half and quarter grids and is still to be timed on the Mac
 - The embedding's tiers: the tier table, the drop from the bottom and never below physics, the colour flag and
-  layout version 4, the report, and capacity re-measured (TASK-M7-44)
+  layout version 4, the report, and capacity re-measured (TASK-M7-44). Tier 2 is split by the measurement: the stain
+  above what is drawn over it, a flag each
 - The decoder's identity per link: each recorded link's own entry hash, refusing exactly the changed link
   (TASK-M7-45)
 - Chart position: the source, its projection onto each target's quotient, the four results, the edge clamp, the

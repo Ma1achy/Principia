@@ -9,6 +9,8 @@
 //! The description also fixes the values a newly written record carries in `magic` and `version` ([`MAGIC`],
 //! [`VERSION`]), so [`encode`] writes those and no other, and [`decode`] discards a record of any other version.
 
+use super::tiers::Tier;
+
 /// A header field's wire form: its width in bytes, and its bytes most significant first (§2, "Byte order").
 trait Field: Sized {
     /// The field's width in bytes.
@@ -142,7 +144,7 @@ const _: () = assert!(HEADER_LEN == 16, "§2 gives a 16-byte header");
 pub const MAGIC: [u8; 4] = [0x8F, 0x50, 0x72, 0x6E];
 
 /// The record layout's version: the only one written and the only one read.
-pub const VERSION: u8 = 3;
+pub const VERSION: u8 = 4;
 
 /// The variant a record's writer used (§5), flag bits 0–1.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -155,36 +157,49 @@ pub enum Variant {
     Hybrid,
 }
 
-/// A record's flag bits (§2, "Flag bits").
+/// A record's flag bits (§2, "Flag bits"): bits 0–1 the variant, bit 2 `source`, bit 3 `colour`, bit 4
+/// `view`, bits 5–7 reserved.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Flags {
     /// Bits 0–1.
     pub variant: Variant,
-    /// Bit 2: the payload carries the source of at least one ejected WGSL node (§6).
-    pub source: bool,
+    /// The last tier the payload holds, bits 2 to 4: none for the physics alone, then `colour`, `view` and `source`, each
+    /// with those before it. Any other combination is no set of tiers, and has no value here.
+    pub tiers: Tier,
 }
 
 impl Flags {
     /// Bits 0–1, the variant.
-    const VARIANT: u8 = 0b011;
+    const VARIANT: u8 = 0b0011;
     /// Bit 2, `source`.
-    const SOURCE: u8 = 0b100;
-    /// Bits 3–7, reserved.
-    const RESERVED: u8 = 0b1111_1000;
+    const SOURCE: u8 = 0b0100;
+    /// Bit 3, `colour`.
+    const COLOUR: u8 = 0b1000;
+    /// Bit 4, `view`.
+    // The plan is unclear here; chose the first reserved bit for the half of tier 2 that drops first, because a record
+    // must say which half it holds.
+    const VIEW: u8 = 0b1_0000;
+    /// Bits 5–7, reserved.
+    const RESERVED: u8 = 0b1110_0000;
 
-    /// The flags byte: each defined combination spelled out.
+    /// The flags byte.
     pub fn to_byte(self) -> u8 {
-        match (self.variant, self.source) {
-            (Variant::Tiled, false) => 0b000,
-            (Variant::Redundant, false) => 0b001,
-            (Variant::Hybrid, false) => 0b010,
-            (Variant::Tiled, true) => 0b100,
-            (Variant::Redundant, true) => 0b101,
-            (Variant::Hybrid, true) => 0b110,
-        }
+        let variant = match self.variant {
+            Variant::Tiled => 0,
+            Variant::Redundant => 1,
+            Variant::Hybrid => 2,
+        };
+        let tiers = match self.tiers {
+            Tier::Physics => 0,
+            Tier::Colour => Self::COLOUR,
+            Tier::View => Self::COLOUR | Self::VIEW,
+            Tier::Source => Self::COLOUR | Self::VIEW | Self::SOURCE,
+        };
+        variant | tiers
     }
 
-    /// The flags a byte holds, or `None` when its variant is the reserved `3` or a reserved bit (3–7) is set.
+    /// The flags a byte holds, or `None` when its variant is the reserved `3`, a reserved bit (5–7) is set, or its
+    /// tiers are not every tier up to one: `source` without `colour`, say.
     pub fn from_byte(byte: u8) -> Option<Self> {
         if byte & Self::RESERVED != 0 {
             return None;
@@ -195,10 +210,15 @@ impl Flags {
             2 => Variant::Hybrid,
             _ => return None,
         };
-        Some(Self {
-            variant,
-            source: byte & Self::SOURCE != 0,
-        })
+        let held = |bit: u8| byte & bit != 0;
+        let tiers = match (held(Self::COLOUR), held(Self::VIEW), held(Self::SOURCE)) {
+            (false, false, false) => Tier::Physics,
+            (true, false, false) => Tier::Colour,
+            (true, true, false) => Tier::View,
+            (true, true, true) => Tier::Source,
+            _ => return None,
+        };
+        Some(Self { variant, tiers })
     }
 }
 

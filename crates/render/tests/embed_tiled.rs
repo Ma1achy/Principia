@@ -6,6 +6,7 @@ use render::embed::record::{
     bit_slot, crc32, encode, read_tile, record_bits, tile_grid, tile_origin, tile_side, write_tile,
     Flags, Record, Variant, HEADER_LEN, VERSION,
 };
+use render::embed::tiers::Tier;
 use render::embed::writer::{embed, EmbedError, Placed};
 use render::embed::{Image, Plane};
 use validation::negative_control;
@@ -40,7 +41,7 @@ fn canvas(width: u32, height: u32, alpha: bool) -> Image {
 /// A `width` × `height` RGBA canvas with `payload` embedded.
 fn embedded(width: u32, height: u32, payload: &[u8]) -> Image {
     let mut image = canvas(width, height, true);
-    embed(&mut image, payload, false).expect("the payload embeds");
+    embed(&mut image, payload, Tier::Physics).expect("the payload embeds");
     image
 }
 
@@ -62,7 +63,7 @@ fn record_bytes(payload: &[u8], n_records: u16) -> Vec<u8> {
     encode(&Record {
         flags: Flags {
             variant: Variant::Tiled,
-            source: false,
+            tiers: Tier::Physics,
         },
         n_records,
         payload: payload.to_vec(),
@@ -197,7 +198,7 @@ fn check_tiles_hold(image: &Image, plane: Plane, side: u32, bytes: &[u8], count:
 fn embed_rgb_alpha_tiles_hold_whole_records() {
     let data = payload(CONFIG_PAYLOAD, 3);
     let mut image = canvas(128, 128, true);
-    let placed = embed(&mut image, &data, false).expect("the payload embeds");
+    let placed = embed(&mut image, &data, Tier::Physics).expect("the payload embeds");
     assert_eq!(placed, Placed { rgb: 9, alpha: 4 });
     let bytes = record_bytes(&data, 9);
     check_tiles_hold(&image, Plane::Rgb, 33, &bytes, 9);
@@ -250,7 +251,7 @@ fn embed_rgb_alpha_changes_only_the_records_low_bits() {
     let data = payload(CONFIG_PAYLOAD, 4);
     let before = canvas(128, 128, true);
     let mut after = before.clone();
-    embed(&mut after, &data, false).expect("the payload embeds");
+    embed(&mut after, &data, Tier::Physics).expect("the payload embeds");
     check_low_bits_only(&before, &after, Plane::Rgb, data.len());
     check_low_bits_only(&before, &after, Plane::Alpha, data.len());
 }
@@ -263,7 +264,7 @@ negative_control!(
         let data = payload(CONFIG_PAYLOAD, 4);
         let before = canvas(128, 128, true);
         let mut after = before.clone();
-        embed(&mut after, &data, false).expect("the payload embeds");
+        embed(&mut after, &data, Tier::Physics).expect("the payload embeds");
         after.pixels_mut()[5] ^= 2;
         check_low_bits_only(&before, &after, Plane::Rgb, data.len())
     }
@@ -289,7 +290,7 @@ fn embed_rgb_alpha_image_smaller_than_one_tile_is_refused() {
     let data = payload(CONFIG_PAYLOAD, 5);
     let before = canvas(32, 32, true);
     let mut after = before.clone();
-    let result = embed(&mut after, &data, false);
+    let result = embed(&mut after, &data, Tier::Physics);
     check_refused(result, &before, &after, 33);
 }
 
@@ -301,7 +302,7 @@ negative_control!(
         let data = payload(CONFIG_PAYLOAD, 5);
         let before = canvas(33, 33, true);
         let mut after = before.clone();
-        let result = embed(&mut after, &data, false);
+        let result = embed(&mut after, &data, Tier::Physics);
         check_refused(result, &before, &after, 33)
     }
 );
@@ -365,7 +366,7 @@ negative_control!(
 /// `forge` is set.
 fn two_record_image(data: &[u8], forge: bool) -> Image {
     let mut image = canvas(66, 33, false);
-    embed(&mut image, data, false).expect("the payload embeds");
+    embed(&mut image, data, Tier::Physics).expect("the payload embeds");
     if forge {
         let mut wrong = data.to_vec();
         wrong[3] ^= 0xFF;
@@ -476,7 +477,7 @@ negative_control!(
     check_corrupt(read(&all_corrupted(&payload(CONFIG_PAYLOAD, 9), 1)))
 );
 
-/// `outcome` recovered `data` at the current version, tiled with the `source` bit set, and reports `how`.
+/// `outcome` recovered `data` at the current version, tiled with every tier flagged, and reports `how`.
 fn check_report(outcome: Outcome, data: &[u8], how: How) {
     let Outcome::Recovered(recovered) = outcome else {
         panic!("a valid image was not recovered: {outcome:?}");
@@ -487,7 +488,7 @@ fn check_report(outcome: Outcome, data: &[u8], how: How) {
         Record {
             flags: Flags {
                 variant: Variant::Tiled,
-                source: true
+                tiers: Tier::Source
             },
             n_records: 9,
             payload: data.to_vec(),
@@ -511,7 +512,7 @@ const PRISTINE_128: How = How {
 fn embed_outcomes_valid_is_recovered_with_report() {
     let data = payload(CONFIG_PAYLOAD, 10);
     let mut image = canvas(128, 128, true);
-    embed(&mut image, &data, true).expect("the payload embeds");
+    embed(&mut image, &data, Tier::Source).expect("the payload embeds");
     check_report(read(&image), &data, PRISTINE_128);
 }
 
@@ -522,13 +523,13 @@ negative_control!(
     {
         let data = payload(CONFIG_PAYLOAD, 10);
         let mut image = canvas(128, 128, true);
-        embed(&mut image, &data, true).expect("the payload embeds");
+        embed(&mut image, &data, Tier::Source).expect("the payload embeds");
         flip(&mut image, Plane::Rgb, (2, 1), 33, 8 * 40);
         check_report(read(&image), &data, PRISTINE_128)
     }
 );
 
-/// A 128² image whose every record has version 4 and a header CRC that covers it, so each is intact but for its
+/// A 128² image whose every record has the version after this one and a header CRC that covers it, so each is intact but for its
 /// version.
 fn other_version_image(data: &[u8]) -> Image {
     let mut image = canvas(128, 128, true);
@@ -570,13 +571,14 @@ negative_control!(
     {
         let data = payload(CONFIG_PAYLOAD, 11);
         let mut image = canvas(128, 128, true);
-        embed(&mut image, &data, true).expect("the payload embeds");
+        embed(&mut image, &data, Tier::Source).expect("the payload embeds");
         check_other_version_refused(read(&image))
     }
 );
 
 mod tiled_layout {
     use render::embed::reader::{read, Dihedral, Outcome};
+    use render::embed::tiers::Tier;
     use render::embed::writer::embed;
     use render::embed::Image;
     use validation::negative_control;
@@ -586,7 +588,7 @@ mod tiled_layout {
 
     /// §2, "Magic and version": the proposed magic and version.
     const DOC_MAGIC: [u8; 4] = [0x8F, 0x50, 0x72, 0x6E];
-    const DOC_VERSION: u8 = 3;
+    const DOC_VERSION: u8 = 4;
     /// §7: the measured config-only payload, deflated.
     const CONFIG: usize = 382;
 
@@ -810,14 +812,14 @@ mod tiled_layout {
             let payload = noise(CONFIG, seed + 100);
             let before = noisy(w, h, true, seed);
             let mut after = before.clone();
-            embed(&mut after, &payload, false).expect("embeds");
+            embed(&mut after, &payload, Tier::Physics).expect("embeds");
             check_layout(&before, &after, &payload, rgb, alpha);
         }
         // A short payload: smaller tiles, more of them.
         let payload = noise(10, 9);
         let before = noisy(64, 64, true, 9);
         let mut after = before.clone();
-        embed(&mut after, &payload, false).expect("embeds");
+        embed(&mut after, &payload, Tier::Physics).expect("embeds");
         let s3 = doc_side(10, 3);
         let s1 = doc_side(10, 1);
         check_layout(
@@ -837,7 +839,7 @@ mod tiled_layout {
             let payload = noise(CONFIG, 102);
             let before = noisy(128, 128, true, 2);
             let mut after = before.clone();
-            embed(&mut after, &payload, false).unwrap();
+            embed(&mut after, &payload, Tier::Physics).unwrap();
             let at = slot(&after, P::Rgb, 2, 2, 33, 8 * 100 + 3);
             after.pixels_mut()[at] ^= 1;
             check_layout(&before, &after, &payload, 9, 4);
@@ -873,13 +875,13 @@ mod tiled_layout {
         for (n, tiles, seed) in [(128u32, 9u32, 11u32), (512, 225, 12)] {
             let payload = noise(CONFIG, seed);
             let mut img = noisy(n, n, true, seed);
-            embed(&mut img, &payload, false).expect("embeds");
+            embed(&mut img, &payload, Tier::Physics).expect("embeds");
             check_rgb_alone(&read(&strip_alpha(&img)), &payload, tiles);
         }
         // Stripped and then also its whole alpha plane's content gone: an RGB-only image embedded directly.
         let payload = noise(CONFIG, 13);
         let mut img = noisy(128, 128, false, 13);
-        embed(&mut img, &payload, false).expect("embeds an RGB image");
+        embed(&mut img, &payload, Tier::Physics).expect("embeds an RGB image");
         check_rgb_alone(&read(&img), &payload, 9);
     }
 
@@ -890,7 +892,7 @@ mod tiled_layout {
         {
             let payload = noise(CONFIG, 11);
             let mut img = noisy(128, 128, true, 11);
-            embed(&mut img, &payload, false).unwrap();
+            embed(&mut img, &payload, Tier::Physics).unwrap();
             let mut rgb = strip_alpha(&img);
             let fresh = noise(rgb.pixels().len(), 999);
             for (p, f) in rgb.pixels_mut().iter_mut().zip(fresh) {
@@ -919,7 +921,7 @@ mod tiled_layout {
     fn embed_rgb_alpha_alpha_is_systematic_copy() {
         let payload = noise(CONFIG, 21);
         let mut img = noisy(128, 128, true, 21);
-        embed(&mut img, &payload, false).expect("embeds");
+        embed(&mut img, &payload, Tier::Physics).expect("embeds");
         // Wipe every RGB low bit to 0 (all-zero low plane never reads as the magic, §2).
         for (k, p) in img.pixels_mut().iter_mut().enumerate() {
             if k % 4 != 3 {
@@ -936,7 +938,7 @@ mod tiled_layout {
         {
             let payload = noise(CONFIG, 21);
             let mut img = noisy(128, 128, true, 21);
-            embed(&mut img, &payload, false).unwrap();
+            embed(&mut img, &payload, Tier::Physics).unwrap();
             for p in img.pixels_mut() {
                 *p &= !1;
             }
@@ -1132,7 +1134,7 @@ mod tiled_layout {
         // 8 of 9 RGB tiles damaged so their CRC fails (each a different bit), one intact: the intact one is the vote.
         let payload = noise(CONFIG, 61);
         let mut img = noisy(128, 128, false, 61);
-        embed(&mut img, &payload, false).expect("embeds");
+        embed(&mut img, &payload, Tier::Physics).expect("embeds");
         for (k, (c, r)) in grid(&img, 33).into_iter().enumerate().take(8) {
             let at = slot(&img, P::Rgb, c, r, 33, 8 * (16 + 7 * k as u64) + 2);
             img.pixels_mut()[at] ^= 1;
@@ -1147,7 +1149,7 @@ mod tiled_layout {
         {
             let payload = noise(CONFIG, 61);
             let mut img = noisy(128, 128, false, 61);
-            embed(&mut img, &payload, false).unwrap();
+            embed(&mut img, &payload, Tier::Physics).unwrap();
             for (k, (c, r)) in grid(&img, 33).into_iter().enumerate() {
                 let at = slot(&img, P::Rgb, c, r, 33, 8 * (16 + 7 * k as u64) + 2);
                 img.pixels_mut()[at] ^= 1;
@@ -1190,7 +1192,7 @@ mod tiled_layout {
         expected = "not 'no embedded state'",
         {
             let mut img = noisy(128, 128, true, 71);
-            embed(&mut img, &noise(CONFIG, 1), false).unwrap();
+            embed(&mut img, &noise(CONFIG, 1), Tier::Physics).unwrap();
             check_none(&read(&img));
         }
     );
@@ -1205,7 +1207,7 @@ mod tiled_layout {
     /// Every record of both planes damaged, each by one flipped bit at `bit` (record bit index).
     fn all_damaged(bit: u64, seed: u32) -> Image {
         let mut img = noisy(128, 128, true, seed);
-        embed(&mut img, &noise(CONFIG, seed), false).expect("embeds");
+        embed(&mut img, &noise(CONFIG, seed), Tier::Physics).expect("embeds");
         for (c, r) in grid(&img, 33) {
             let at = slot(&img, P::Rgb, c, r, 33, bit);
             img.pixels_mut()[at] ^= 1;
@@ -1240,7 +1242,7 @@ mod tiled_layout {
         expected = "not 'present, corrupt'",
         {
             let mut img = noisy(128, 128, true, 81);
-            embed(&mut img, &noise(CONFIG, 81), false).unwrap();
+            embed(&mut img, &noise(CONFIG, 81), Tier::Physics).unwrap();
             check_corrupt(&read(&img));
         }
     );
@@ -1277,7 +1279,7 @@ mod tiled_layout {
         ] {
             let payload = noise(CONFIG, seed);
             let mut img = noisy(n, n, true, seed);
-            embed(&mut img, &payload, false).expect("embeds");
+            embed(&mut img, &payload, Tier::Physics).expect("embeds");
             check_report(&read(&img), &payload, tiles, Some(alpha));
         }
     }
@@ -1289,7 +1291,7 @@ mod tiled_layout {
         {
             let payload = noise(CONFIG, 92);
             let mut img = noisy(128, 128, true, 92);
-            embed(&mut img, &payload, false).unwrap();
+            embed(&mut img, &payload, Tier::Physics).unwrap();
             let at = slot(&img, P::Rgb, 1, 1, 33, 8 * 40);
             img.pixels_mut()[at] ^= 1;
             check_report(&read(&img), &payload, 9, Some(4));
@@ -1313,7 +1315,7 @@ mod tiled_layout {
     fn embed_outcomes_three_on_one_image() {
         let payload = noise(CONFIG, 101);
         let mut img = noisy(128, 128, true, 101);
-        embed(&mut img, &payload, false).expect("embeds");
+        embed(&mut img, &payload, Tier::Physics).expect("embeds");
         let valid = read(&img);
         let damaged = all_damaged(8 * 30, 101);
         let mut wiped = img.clone();
@@ -1339,6 +1341,7 @@ mod tiled_definition {
     use render::embed::hybrid::{self, Redundancy};
     use render::embed::reader::Outcome;
     use render::embed::record::Variant;
+    use render::embed::tiers::Tier;
     use render::embed::writer;
     use render::embed::Image;
     use validation::negative_control;
@@ -1386,7 +1389,7 @@ mod tiled_definition {
     ) -> (Image, Vec<u8>) {
         let payload = bytes(CONFIG, seed ^ 0x0BAD_CAFE);
         let mut image = canvas(width, height, alpha, seed);
-        hybrid::embed(&mut image, &payload, false, redundancy).expect("the payload embeds");
+        hybrid::embed(&mut image, &payload, Tier::Physics, redundancy).expect("the payload embeds");
         (image, payload)
     }
 
@@ -1473,7 +1476,7 @@ mod tiled_definition {
         {
             let payload = bytes(CONFIG, 1);
             let mut image = canvas(256, 256, false, 1);
-            writer::embed(&mut image, &payload, false).expect("the payload embeds");
+            writer::embed(&mut image, &payload, Tier::Physics).expect("the payload embeds");
             let rotated = rotate(&image, ANGLES[3], 7);
             recovered_hybrid(&hybrid::read(&rotated), &payload, "tiled rotated 7.3°");
         }
@@ -1554,7 +1557,7 @@ mod tiled_definition {
         {
             let payload = bytes(CONFIG, 4);
             let mut image = canvas(164, 164, false, 4);
-            assert!(hybrid::embed(&mut image, &payload, false, Redundancy::K25).is_err());
+            assert!(hybrid::embed(&mut image, &payload, Tier::Physics, Redundancy::K25).is_err());
             recovered_hybrid(&hybrid::read(&image), &payload, "164²");
         }
     );
@@ -1568,7 +1571,8 @@ mod tiled_definition {
     fn embed_hybrid_rotation_tiled_does_not_survive_rotation() {
         let payload = bytes(CONFIG, 5);
         let mut image = canvas(256, 256, true, 5);
-        let placed = writer::embed(&mut image, &payload, false).expect("the payload embeds");
+        let placed =
+            writer::embed(&mut image, &payload, Tier::Physics).expect("the payload embeds");
         assert_eq!(placed.rgb, 49, "§7: 49 tiles at 256²");
         let outcome = hybrid::read(&rotate(&image, 7.0, 0));
         assert!(
@@ -1584,7 +1588,7 @@ mod tiled_definition {
         {
             let payload = bytes(CONFIG, 5);
             let mut image = canvas(256, 256, true, 5);
-            writer::embed(&mut image, &payload, false).expect("the payload embeds");
+            writer::embed(&mut image, &payload, Tier::Physics).expect("the payload embeds");
             let outcome = hybrid::read(&rotate(&image, 0.0, 0));
             assert!(
                 !matches!(outcome, Outcome::Recovered(_)),

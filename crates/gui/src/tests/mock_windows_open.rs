@@ -615,7 +615,8 @@ fn mock_windows_open_export_controls() {
     let json = export::snapshot_json(&sidecar).unwrap();
     assert!(
         json.starts_with("{\"build\":{")
-            && json.contains(",\"f3_fill\":\"extend\",\"render\":{")
+            && json.contains(",\"f3_fill\":\"extend\",\"march\":\"")
+            && json.contains("\",\"render\":{")
             && json.contains(",\"sim\":{"),
         "{json}"
     );

@@ -9,18 +9,25 @@
 //!   matches is recreated; a schema that differs with the decoder and every link the same is recreated without
 //!   reusing a stored payload.
 //! - `embed_fast_math`: `off` and `on` each survive embed → extract and are the setting recreation restores.
-//! - `embed_colour_spec`: a payload of shipped nodes holds no source and leaves the header's source flag off; an
-//!   ejected node's payload holds its source and sets the flag; an id the reader lacks is a listed fallback that
+//! - `embed_colour_spec`: a payload of shipped nodes holds no source and leaves the source tier out; an ejected node's
+//!   payload holds its source and has the source tier; an id the reader lacks is a listed fallback that
 //!   names it, and a known id is none.
+//! - `embed_payload_tiers`: the payload cut to the tiers up to each says it holds those and no more, survives its
+//!   bytes, and keeps the physics whole; recreated, it says the colour, the view or the custom source is missing; a
+//!   record whose flags name other tiers than its payload holds is refused.
 
 use std::collections::BTreeMap;
 
 use render::assemble::Kind;
 use render::embed::payload::{
-    Brightness, Build, Chart, Colour, Ensemble, EntryIdentity, Escape, FastMath,
-    IntegratorOccupant, Node, Payload, Polarity, Reader, Refusal, Sim, Slice, Tier, BLOCKS, FORMAT,
+    Brightness, Build, Chart, Colour, Ensemble, EntryIdentity, Escape, Fallback, FastMath,
+    IntegratorOccupant, Node, Payload, Polarity, Quality, Reader, Refusal, Sim, Slice, Tier,
+    BLOCKS, FORMAT,
 };
+use render::embed::png::payload_of;
 use render::embed::reader::{read, Outcome};
+use render::embed::record::{Flags, Record, Variant};
+use render::embed::tiers::{compress, Tier as Held};
 use render::embed::writer::embed;
 use render::embed::Image;
 use render::registry;
@@ -59,6 +66,8 @@ fn node(id: u32, kind: &str, occupant: Option<&str>, source: Option<&str>) -> No
         kind: kind.to_owned(),
         occupant: occupant.map(str::to_owned),
         params: BTreeMap::from([("gain".to_owned(), vec![0.5, 1.5])]),
+        ramp: None,
+        custom: source.is_some(),
         source: source.map(str::to_owned),
     }
 }
@@ -93,6 +102,13 @@ fn payload(fast_math: FastMath, nodes: Vec<Node>) -> Payload {
         },
         sim: Sim {
             t_horizon: 50.0,
+            delta_sync: 0.05,
+            kernel_variant: json!("standard"),
+            quality: Quality {
+                tau: 1.25,
+                spread_copy: true,
+                ftle: false,
+            },
             dt_macro: 0.001_5,
             n_max: 64,
             r_sub: 0.05,
@@ -115,7 +131,7 @@ fn payload(fast_math: FastMath, nodes: Vec<Node>) -> Payload {
             },
         },
         ensemble: Ensemble { e: 3, n: 9 },
-        colour: Colour {
+        colour: Some(Colour {
             nodes,
             wires: vec![[0, 1, 0]],
             brightness: Some(Brightness {
@@ -123,7 +139,9 @@ fn payload(fast_math: FastMath, nodes: Vec<Node>) -> Payload {
                 polarity: Polarity::Low,
                 ramp_window: [0.125, 3.5],
             }),
-        },
+            time_axis: Some(json!({"mode":"sheet"})),
+            view: Some(json!({"playhead":{"t":12.5}})),
+        }),
         tier: Tier {
             settings: BTreeMap::from([("render_scale".to_owned(), 0.5)]),
         },
@@ -150,7 +168,7 @@ fn through_image(p: &Payload) -> Payload {
         ]);
     }
     let mut image = Image::new(256, 256, true, pixels);
-    embed(&mut image, &bytes, p.carries_source()).expect("the payload fits one tile");
+    embed(&mut image, &bytes, p.held()).expect("the payload fits one tile");
     match read(&image) {
         Outcome::Recovered(r) => Payload::from_bytes(&r.record.payload).expect("the payload reads"),
         other => panic!("the embedded payload is not recovered: {other:?}"),
@@ -180,7 +198,8 @@ const TOP: [&str; 6] = ["build", "colour", "ensemble", "sim", "slice", "tier"];
 const SLICE: [&str; 9] = [
     "chart", "delta", "frame", "links", "lock", "q1", "q2", "z0", "z_locked",
 ];
-const SIM: [&str; 14] = [
+const SIM: [&str; 17] = [
+    "delta_sync",
     "dt_macro",
     "eps_e",
     "eps_l",
@@ -189,7 +208,9 @@ const SIM: [&str; 14] = [
     "fast_math",
     "gamma_sub",
     "integrator",
+    "kernel_variant",
     "n_max",
+    "quality",
     "r_close",
     "r_coll",
     "r_sub",
@@ -405,12 +426,15 @@ fn registry_has(kind: &str, id: &str) -> bool {
 
 fn check_colour(p: &Payload, wants_source: bool, wants_fallback: Option<&str>) {
     assert_eq!(
-        p.carries_source(),
+        p.held() == Held::Source,
         wants_source,
         "the payload's source flag is wrong"
     );
     assert_eq!(
-        p.colour.nodes.iter().any(|n| n.source.is_some()),
+        p.colour
+            .iter()
+            .flat_map(|c| &c.nodes)
+            .any(|n| n.source.is_some()),
         wants_source,
         "the payload's nodes disagree with the source flag"
     );
@@ -428,7 +452,7 @@ fn check_colour(p: &Payload, wants_source: bool, wants_fallback: Option<&str>) {
                 .fallbacks
                 .first()
                 .expect("no fallback notice for an unknown id");
-            assert_eq!(f.unknown, id);
+            assert!(matches!(f, Fallback::Unknown { unknown, .. } if unknown == id));
             assert!(
                 f.to_string().contains(id),
                 "the notice does not name the id"
@@ -453,7 +477,7 @@ fn embed_colour_spec() {
     let with_source = payload(FastMath::Off, ejected);
     let back = through_image(&with_source);
     check_colour(&back, true, None);
-    assert!(back.colour.nodes[2].source.is_some());
+    assert!(back.colour.unwrap().nodes[2].source.is_some());
 
     let mut unknown = shipped();
     unknown.push(node(
@@ -483,6 +507,80 @@ negative_control!(
         ));
         check_colour(&payload(FastMath::Off, unknown), false, None)
     }
+);
+
+// --- embed_payload_tiers -------------------------------------------------------------------------------------------
+
+/// A shipped graph with one custom node.
+fn custom() -> Payload {
+    let mut nodes = shipped();
+    nodes.push(node(2, "post", None, Some("fn post() {}")));
+    payload(FastMath::Off, nodes)
+}
+
+fn check_cut(whole: &Payload, upto: Held, flagged: Held, missing: Option<&Fallback>) {
+    let tiers = whole.tiered().expect("the payload serialises");
+    let json = tiers.upto(upto).expect("a custom node gives every tier");
+    let record = Record {
+        flags: Flags {
+            variant: Variant::Tiled,
+            tiers: flagged,
+        },
+        n_records: 1,
+        payload: compress(json),
+    };
+    let cut = payload_of(&record).expect("the record's flags are its payload's");
+    assert_eq!(cut.held(), upto);
+    assert_eq!(
+        (&cut.build, &cut.slice, &cut.sim, cut.ensemble, &cut.tier),
+        (
+            &whole.build,
+            &whole.slice,
+            &whole.sim,
+            whole.ensemble,
+            &whole.tier
+        ),
+        "the physics is cut"
+    );
+    let r = cut
+        .recreate(&reader(WRITER, SCHEMA, &registry_has))
+        .expect("recreates");
+    assert_eq!(r.fallbacks.first(), missing, "what is said to be missing");
+}
+
+#[test]
+fn embed_payload_tiers() {
+    let whole = custom();
+    let no_source = Fallback::NoSource {
+        node: 2,
+        kind: "post".to_owned(),
+    };
+    check_cut(&whole, Held::Source, Held::Source, None);
+    check_cut(&whole, Held::View, Held::View, Some(&no_source));
+    check_cut(&whole, Held::Colour, Held::Colour, Some(&no_source));
+    check_cut(
+        &whole,
+        Held::Physics,
+        Held::Physics,
+        Some(&Fallback::NoColour),
+    );
+    let shipped = payload(FastMath::Off, shipped());
+    assert_eq!(shipped.held(), Held::View);
+    assert_eq!(
+        shipped
+            .cut(Held::Colour)
+            .recreate(&reader(WRITER, SCHEMA, &registry_has))
+            .expect("recreates")
+            .fallbacks,
+        [Fallback::NoView]
+    );
+}
+
+negative_control!(
+    embed_payload_tiers,
+    "a record flagged with a tier its payload does not hold must be refused",
+    expected = "the record's flags are its payload's",
+    check_cut(&custom(), Held::Physics, Held::Colour, None)
 );
 
 // --- embed_escape_and_chart ----------------------------------------------------------------------------------------

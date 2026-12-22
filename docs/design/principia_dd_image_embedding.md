@@ -62,13 +62,15 @@ header = magic(4) ‖ version(1) ‖ flags(1) ‖ payload_len(4) ‖ n_records(2
   - bits 0–1, the variant the writer used (§5): `0` tiled, `1` redundant, `2` hybrid; `3` is reserved;
   - bit 2, `source`: the payload carries the source of at least one ejected WGSL node (§6), so a reader knows before
     it inflates the payload that the image carries code that overrides a built-in colouring;
-  - bit 3, `colour` (from version 4, R-484): the payload carries tier 2, `RenderState` (§6, "Tiers"); any record
-    carries tier 1, and bit 2 marks tier 3. `source` set with `colour` clear is not a defined combination;
-  - bits 4–7 are reserved and written `0`.
+  - bit 3, `colour`: the payload carries the stain, tier 2a (§6, "Tiers");
+  - bit 4, `view`: the payload carries what is drawn over it, tier 2b;
+  - bits 5–7 are reserved and written `0`.
 
-  *Was (version 3):* "bits 3–7 are reserved and written `0`." Version 4 defines bit 3 (R-484, J5).
+  Every record carries tier 1. Bits 2 to 4 name every tier up to one: none for the physics alone, `colour`, `colour` and
+  `view`, or all three. Any other combination, `source` without `colour` among them, is not defined.
 
-  A record whose variant is `3` or whose reserved bits are not all `0` is discarded whole: a later layout that needs a
+  A record whose variant is `3`, whose reserved bits are not all `0` or whose tiers are not a defined combination is
+  discarded whole: a later layout that needs a
   new flag bumps `version` instead.
 - **`n_records`** counts the records the writer placed in the RGB plane: its grid's tiles at the RGB side (below), at
   most 65,535 (the field's largest value). The reader reports the records it recovered from the RGB plane against it,
@@ -101,8 +103,8 @@ header = magic(4) ‖ version(1) ‖ flags(1) ‖ payload_len(4) ‖ n_records(2
   `record_bits = 8 × (16 + payload_len + 4)`: §3's side is the RGB plane's, `b = 3`, and the alpha plane's is `b = 1`.
   Each plane's tiles sit in a grid from the image's top-left pixel, tile `(c, r)` at pixel `(c × side, r × side)`, with
   `⌊width / side⌋` columns and `⌊height / side⌋` rows; the strip beyond the last whole tile is not written. A
-  402 B record gives an RGB side of 33, and the grid then holds §7's 1, 9, 49, 225 and 961 tiles at 64², 128², 256²,
-  512² and 1024²; a record carrying both of §7's payloads, 382 + 2,969 B, gives a side of 95 and §7's second column.
+  402 B record gives an RGB side of 33, and the grid then holds 1, 9, 49, 225 and 961 tiles at 64², 128², 256²,
+  512² and 1024²; a 3,371 B record gives a side of 95 and 0, 1, 4, 25 and 100 tiles.
 - **The hybrid layout (flag variant `2`; R-72, REQ-TOOL-110).** The hybrid variant (§5) writes each bit of the record
   `k` times, side by side, in a *block* of `m` × `m` pixels, `k = m²`; `m` is the block side (`b` above is a plane's
   bits per pixel). Two redundancies are offered, §5's measured `k = 9` (`m = 3`) and `k = 25` (`m = 5`); `m` is odd, so
@@ -136,9 +138,8 @@ header = magic(4) ‖ version(1) ‖ flags(1) ‖ payload_len(4) ‖ n_records(2
 
   The magic is `8F 50 72 6E`.
 
-**Version 4 (R-483, R-484; proposed, R-71, REQ-TOOL-109, confirmed with the magic at the M7 gate).** The layout's
-version is bumped to **4**: the payload's `SimConfig` carries `Links` filled (§6), which a version-3 reader's
-`deny_unknown_fields` cannot read, and the flags define bit 3, `colour`. A record of any other version is discarded.
+**Version 4 (proposed, confirmed with the magic at the M7 gate).** The payload's `SimConfig` carries `Links` filled (§6)
+and the flags name the tiers, bits 2 to 4. A record of any other version is discarded.
 
 **Read = collect every intact record, majority-vote per byte.** With 9+ records at the smallest
 resolution, repetition *is* the error correction and Reed–Solomon buys less than a dependency
@@ -236,7 +237,7 @@ colour              mode + every parameter: kernel, temperature, blend space, si
 tier                the quality settings actually used
 ```
 
-**What the escape rule, the chart and the quality add-ons add (record format `principia-image-record-v4`).** `sim.escape` is `{ rule, params, stop_on_escape }`, the `SimConfig` escape group (`principia_gui_state_contract.md` §2): the rule by its id (`fewbody`, `closure`, `energy_floor`, `distance_floor`, `chazy`), its parameters by name, and whether the first escape label stops the march. `slice.chart` is `{ id, params, definition, edges }`: a built-in chart by its `id` (`latent`, or a registry chart's name) with `definition` null; a saved chart (curved slices included), a blend or a Chart builder chart by its full `definition`, with `id` `saved`, `blend` or `builder`, written as `engine::chart_record` writes it; `edges` the kind the view asks for on each edge, `[axis][side]`, by id or null. The sim key's chart id also carries each curved chart's tilt and Burrau θ × L_z's `held_k`, which `principia-image-record-v2` records lack. `sim.quality` holds the split threshold `tau` and the Potato and Low tiers' add-ons, `spread_copy` and `ftle`, all written in full; a `principia-image-record-v3` record has no add-ons. `build.format` names the format of these fields; a record with none is `principia-image-record-v1`, and it, a `principia-image-record-v2` and a `principia-image-record-v3` record are refused by those names before a field is read, not misread. `build.schema` is unchanged: it is the generated hash of the stored payload's words, which none of these fields touch.
+**What the escape rule, the chart and the quality add-ons add (record format `principia-image-record-v5`).** `sim.escape` is `{ rule, params, stop_on_escape }`, the `SimConfig` escape group (`principia_gui_state_contract.md` §2): the rule by its id (`fewbody`, `closure`, `energy_floor`, `distance_floor`, `chazy`), its parameters by name, and whether the first escape label stops the march. `slice.chart` is `{ id, params, definition, edges }`: a built-in chart by its `id` (`latent`, or a registry chart's name) with `definition` null; a saved chart (curved slices included), a blend or a Chart builder chart by its full `definition`, with `id` `saved`, `blend` or `builder`, written as `engine::chart_record` writes it; `edges` the kind the view asks for on each edge, `[axis][side]`, by id or null. The sim key's chart id also carries each curved chart's tilt and Burrau θ × L_z's `held_k`. `sim.quality` holds the split threshold `tau` and the Potato and Low tiers' add-ons, `spread_copy` and `ftle`, all written in full. The kernel variant and Δ_sync are in `sim` too. `build.format` names the format of these fields, and a record of any other format is refused by its name before a field is read, not misread. `build.schema` is unchanged: it is the generated hash of the stored payload's words, which none of these fields touch.
 
 **Contract names, not the prototype's (R-81).** Every field is named as the contracts name it
 (`principia_gui_state_contract.md` §2, integrator_contract Part 3), over the 8-D latent. There is
@@ -289,29 +290,42 @@ read, before anything renders:
   records. A fallback must be visible (below).
 
 
-**Tiers (R-484).** The record is the one channel whose capacity the image sets, so it degrades by tier, and only it
-does. When the record does not fit, the writer drops whole tiers from the bottom:
+**Tiers.** The record is the one channel whose capacity the image sets, so it degrades by tier, and only it does. When the
+record does not fit, the writer drops whole tiers from the bottom:
 
 | Tier | Contents | Dropped |
 |---|---|---|
-| **1. Physics** | The build hash and schema version, each recorded link's entry hash (R-521), and the whole of `SimConfig`: chart and params (a saved chart by value), plane, slice frame and tilt (map, angles, targets), lock, links and their parameters, integrator, kernel variant, horizon and thresholds, collision radius, quality, and the ensemble `E` and `N`. A Result's image (R-572, `principia_results.md` §3.3) adds its `run` block: precision, `nx × ny`, the stored times and the copies option, read as "result, f64, 1024²". | Never. If tier 1 does not fit once, the image is reported **not embedded**; it is never written partially. |
-| **2. Colour** | `RenderState` as built-ins, plus references: the colour mode's enum and every parameter, the ramp window and the frozen windows (`frozen_ranges`, R-581), `base_width` (R-583), the overlays, the line system (marked ICs included, R-586), the playhead, the hover, the debug view and the uploaded picture's `PictureRef` (R-585); and the sidecar's `f3_fill` (R-472) and export block (R-581). *Was:* "`RenderState` as built-ins: the colour mode's enum and every parameter, the ramp window, the overlays, the line system, the playhead, the hover and the debug view; and the sidecar's `f3_fill` (R-472)." | Only after tier 3. |
-| **3. Custom source** | Each ejected WGSL node's source (custom frag shaders and nodes); the `source` flag (§2, bit 2). | First. |
+| **1. Physics** | The build hash and schema version, each recorded link's entry hash, the march's identity (below), and the whole of `SimConfig`: chart and params (a saved chart by value), plane, slice frame and tilt (map, angles, targets), lock, links and their parameters, integrator, kernel variant, compute math mode, horizon and thresholds, collision radius, quality, and the ensemble `E` and `N`. A Result's image (`principia_results.md` §3.3) adds its `run` block: precision, `nx × ny`, the stored times and the copies option, read as "result, f64, 1024²". | Never. If tier 1 does not fit once, the image is reported **not embedded**; it is never written partially. |
+| **2a. Colour** | `RenderState`'s stain: the graph's built-in nodes and wires, every parameter, the ramp window and the frozen windows (`frozen_ranges`), `base_width`, the palette, the time axis (without it the picture is another chart's), the uploaded picture's `PictureRef`, and the sidecar's export block. | After tiers 3 and 2b. |
+| **2b. View** | What is drawn over the stain and when it is read: the overlays, the line system (marked ICs included), the playhead, the hover, the debug view; and the sidecar's `f3_fill`. | After tier 3. |
+| **3. Custom source** | Each ejected WGSL node's source (custom frag shaders and nodes), and the source of a node held by value because its file differs. | First. |
 
-The writer serialises tier 1, tiers 1 and 2, and all three, and embeds the largest whose record gives at least one RGB
-tile at the image's size (§2's tile rule); the header's flags say which tiers the record holds (§2, bits 2 and 3). A
-tier is never cut. Every field's tier is assigned in one table, read by the writer and the tests
-(`principia_gui_state_contract.md` §2, `crates/engine/src/contract/tiers.rs`). The `tEXt` chunk has no capacity limit,
-so it always carries all three tiers. A view recreated without tier 2 renders the default stain; without tier 3, each
-custom node with its slot's default built-in occupant; either is badged as a fallback (§9).
+The writer serialises tier 1, tiers 1 and 2a, tiers 1 and 2, and all of them, and embeds the largest whose record gives
+at least one RGB tile at the image's size (§2's tile rule); the header's flags say which tiers the record holds (§2,
+bits 2 to 4). A tier is never cut. Every field's tier is assigned in one table, read by the writer and the tests
+(`principia_gui_state_contract.md` §2, `crates/engine/src/contract/tiers.rs`). The `tEXt` chunk has no capacity limit, so
+it always carries every tier, and a reader takes it over a partial pixel record of the same `SimConfig` and the same
+march's identity (below). A view recreated without tier 2a renders the default stain; without tier 2b, the default
+overlays and the playhead at the picture's horizon; without tier 3, each custom node with its slot empty. Each is said
+when the view is loaded (§9).
 
-**The Print graph travels in `RenderState` (R-491; `principia_print_graph.md` §9).** `RenderState.print` is part of the
+**A shipped node travels by id and hash.** In the pixels a node this build ships is its id and its file's hash, without
+the file's text, in every tier: 3 KB every default render has already. A reader fills in its own file's text, and where
+the hash differs it says so. The snapshot, the link and the `tEXt` chunk carry the text too.
+
+**The march's identity.** Tier 1 also holds the 64-bit FNV-1a, sixteen hex digits, of the constants a view's `SimConfig`
+does not hold and its march runs under: the substep law, the thresholds and floors, the units, the regularisers' step
+control at f64 and f32 (`η`, `Δ_ref`, the predictive limit, the step budget, the landing's retakes), and the version of
+what a march's outputs mean (`engine::embed_payload::march_identity`). A new default for the horizon, `Δ_sync` or the
+stop option leaves it alone: `SimConfig` holds those. A record under other constants loads, because the view is the
+same, and says its pixels may differ.
+
+**The Print graph travels in `RenderState` (`principia_print_graph.md` §9).** `RenderState.print` is part of the
 record, **by value**: a preset is the graph it expanded to, with its preset id as a label, so a later build's change to
 a built-in preset never changes what an old record reproduces. The graph, its built-in nodes, their parameters,
-settings and wires are **tier 2** (colour); a custom WGSL node's source is **tier 3** (custom source), dropped first.
+settings and wires are **tier 2a** (colour); a custom WGSL node's source is **tier 3** (custom source), dropped first.
 A record without tier 3 recreates the Print graph with each custom node shown as missing and the figure rendered
-without it, badged; a record without tier 2 renders Plain, badged as a fallback (§9). Whether tier 2 splits further is
-RQ-386, and a Print graph is part of what tier 2 holds there. The figure export's default is Plain (R-489), the record
+without it, badged; a record without tier 2a, where the graph is, renders Plain, badged as a fallback (§9). The figure export's default is Plain, the record
 carrying the graph either way.
 
 **Attachments (R-585; `principia_uploaded_picture.md` §3.4).** Content too big for the low bits travels outside the
@@ -336,34 +350,46 @@ image it came from is exactly the class of silent wrongness this project exists 
 
 ## 7. Measured capacity and behaviour
 
-**To be re-measured (R-483, X6; TASK-M7-44).** The table below was measured at 596 B of JSON, 382 B deflated, before
-the record carried the links, the tilt fields and a saved chart's definition (§6). It is re-measured at the new
-payload, a saved tilted chart and a non-default link included, for tier 1 alone, tiers 1 and 2, and all three
-(§6, "Tiers"), at 64² to 1024², and rewritten here with the measurement. The bound it is read against: a tile of side
-`s` holds a record of `3·s²` bits, so at 64² one RGB tile holds a record of at most 1,536 B, a payload of at most
-1,516 B deflated. If 64² no longer holds one tile of tier 1, or of tiers 1 and 2, this section says so. **The writer
-never truncates** to fit: a record whose tier 1 does not fit is reported as not embedded, and the `tEXt` chunk still
+A tile of side `s` holds a record of `3·s²` bits, so at 64² one RGB tile holds a record of at most 1,536 B. The writer
+never truncates to fit: a record whose tier 1 does not fit is reported as not embedded, and the `tEXt` chunk still
 carries it whole.
 
-**Whether tier 2 splits waits for this re-measure (R-522).** RQ-386 asks whether tier 2 should split, its built-ins
-and the ramp window above the overlays and lines, if tier 2 often does not fit at small sizes. The human rules it after
-the re-measure: TASK-M7-44 reports tier 2's own size and, at 64² and 128², whether tiers 1 and 2 fit for the default
-stain and for the fixture `tier2_typical_stain` (REQ-TOOL-174 names its contents), and RQ-386 returns to the human with those numbers. Meanwhile tier 2 is whole.
+The table counts the RGB tiles each square image holds of the app's own record, at each set of tiers
+(`validation::embed_capacity`, printed by `cargo nextest run -p validation --test gates_charts embed_capacity_table
+--no-capture`). Two views: the one the app starts on, and one with a tilted curved chart by value, a non-default link
+with its parameter moved, a lock and full-mantissa bases. Two stains: the app's default, and `tier2_typical_stain`, a
+built-in colour mode other than the default with every parameter off its default, a fixed ramp window and two overlays
+on. The custom source is a shipped file of ordinary size, `value_ramp.wgsl`, as a custom node.
 
-*5 Nov 2026 (R-802, closing RQ-386 (c)):* the measurement decides, and the question no longer returns to the owner. Tier 2
-stays whole unless tiers 1 and 2 fail to fit at 64² or 128² for `tier2_typical_stain`. If they fail, it splits: tier 2a,
-the stain graph's built-ins, their parameters and the ramp window, above tier 2b, overlays, lines, the playhead and
-hover, and `f3_fill`, 2b dropping first. TASK-M7-44 measures, and builds the split if it is called for.
+| record | JSON | record bytes | 64² | 128² | 256² | 512² | 1024² |
+|---|---|---|---|---|---|---|---|
+| start view: tier 1 | 1134 | 633 | 1 | 9 | 36 | 144 | 576 |
+| start view: tiers 1, 2a, default stain | 1573 | 818 | 1 | 4 | 25 | 100 | 441 |
+| start view: tiers 1, 2, default stain | 2131 | 1059 | 1 | 4 | 16 | 81 | 324 |
+| start view: all tiers, default stain | 4408 | 1912 | 0 | 1 | 9 | 49 | 196 |
+| start view: tiers 1, 2a, typical stain | 3679 | 1537 | 0 | 1 | 9 | 49 | 225 |
+| start view: tiers 1, 2, typical stain | 4239 | 1788 | 0 | 1 | 9 | 49 | 196 |
+| start view: tiers 1, 2, typical stain, line system | 7573 | 2555 | 0 | 1 | 9 | 36 | 144 |
+| start view: all tiers, typical stain | 6516 | 2611 | 0 | 1 | 9 | 36 | 144 |
+| tilted view: tier 1 | 1908 | 1082 | 1 | 4 | 16 | 81 | 324 |
+| tilted view: tiers 1, 2a, default stain | 2347 | 1270 | 1 | 4 | 16 | 64 | 289 |
+| tilted view: tiers 1, 2, default stain | 2905 | 1524 | 1 | 4 | 16 | 64 | 256 |
+| tilted view: all tiers, default stain | 5182 | 2402 | 0 | 1 | 9 | 36 | 144 |
+| tilted view: tiers 1, 2a, typical stain | 4453 | 1996 | 0 | 1 | 9 | 49 | 196 |
+| tilted view: tiers 1, 2, typical stain | 5013 | 2259 | 0 | 1 | 9 | 36 | 169 |
+| tilted view: tiers 1, 2, typical stain, line system | 8347 | 3021 | 0 | 1 | 4 | 25 | 121 |
+| tilted view: all tiers, typical stain | 7290 | 3097 | 0 | 1 | 4 | 25 | 121 |
 
-**Config-only payload 596 B JSON → 382 B deflated. Full `frag.glsl` 11,367 B → 2,969 B.**
-
-| resolution | config only | config + full shader |
-|---|---|---|
-| 64² | 1 tile | too small |
-| 128² | 9 tiles | 1 tile |
-| 256² | 49 tiles | 4 tiles |
-| 512² | 225 tiles | 25 tiles |
-| **1024²** | **961 tiles** | **100 tiles** |
+- **Tier 1 fits at 64² for both views**, with the four entry hashes in it.
+- **At 64², tiers 1 and 2 fit for the default stain and not for the typical one**, so tier 2 is split. Tiers 1 and 2a of
+  the typical stain are just over the tile's limit on the start view and well over it on the tilted one, so there the
+  image keeps its physics alone. What the split saves is the stain of a view whose tier 2 is only just too large. The
+  record holds the build's own hashes, whose compressed length moves by a byte or two from build to build.
+- **At 128² both fit**, and so does a custom source of this size.
+- **Tier 2's own size**, the record's growth from tier 1: 426 B for the default stain on the start view (185 B of it 2a)
+  and 1,155 B for the typical one (904 B of it 2a).
+- **The line system is not in `RenderState`**, so no record holds it. Its row is what a record would take with the Grid
+  preset and one contour set of three levels beside the overlays.
 
 **From 128² up, an image carries the code that coloured it.**
 
@@ -434,7 +460,7 @@ scale both survive, which LSB cannot touch at any redundancy. It was still rejec
   definition, §6's identity); *state present, links unrecorded*, recreated only on the user's acceptance (§6, "Old
   records"); or *recovered*, saying which tiers it recovered and which the original had but the record did not
   embed, for example "recovered: physics and colour; custom shader source not embedded (it was in the original),
-  rendering with the built-in fallback". The recreated view is badged as a fallback wherever it differs (§6: "A
+  rendering with the built-in fallback". The load's message names each part that differs (§6: "A
   fallback must be visible"). The writer reports at export time which tiers fit at that resolution, so the user knows
   before sharing.
 - **Golden-image test**: embed → PNG round-trip → extract → assert bitwise-equal config, at every

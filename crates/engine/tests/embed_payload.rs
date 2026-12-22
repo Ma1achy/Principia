@@ -5,6 +5,8 @@
 //!   decode; the fingerprint of a decode with one low bit of one output flipped differs from it; a record whose
 //!   decoder is that other fingerprint, or this one with a digit changed, is refused by `recreate`; a record written by
 //!   this build is recreated.
+//! - `embed_payload_clock_is_the_states`: under uniforms of another horizon and stop option the payload holds the
+//!   state's own, and the macro-step of the state's horizon, on its floor (12.5) and above it (100).
 //! - `embed_payload_from_state`: the payload built from default state survives bytes → payload unchanged, holds the
 //!   settings it was given, and its `links` and `frame` read back as the contract's `Links` and `SliceFrame`.
 //!
@@ -33,7 +35,7 @@ use std::collections::BTreeMap;
 use engine::contract::fast_math::FastMath;
 use engine::contract::render_state::{Hover, Overlays, Palette, Playhead, RenderState};
 use engine::contract::sim_config::*;
-use engine::contract::sim_uniforms::SimUniforms;
+use engine::contract::sim_uniforms::{dt_macro_for, SimUniforms};
 use engine::embed_payload::{decoder_identity, fingerprint, hex, payload, recreate, Settings};
 use engine::stain::StainGraph;
 use kernel::decode::{decode, Ic};
@@ -98,6 +100,46 @@ fn written(fast_math: FastMath) -> Payload {
     )
     .expect("the state is a payload")
 }
+
+/// The payload of the default state, its horizon set to `at` and its stop option on, has them under the uniforms' own;
+/// `horizon` is the one expected and `dt_macro` its macro-step.
+fn check_clock(at: f64, horizon: f64, dt_macro: f64) {
+    let (mut sim, render) = state();
+    sim.horizon = Horizon::at(at);
+    sim.escape.stop_on_escape = true;
+    let uniforms = SimUniforms::default();
+    assert!(uniforms.t_horizon != at && !uniforms.stop_on_escape);
+    let p = payload(
+        &sim,
+        &render,
+        &Settings {
+            uniforms: &uniforms,
+            ensemble: (3, 9),
+            brightness: None,
+            quality: BTreeMap::new(),
+        },
+    )
+    .expect("the state is a payload");
+    assert_eq!(p.sim.t_horizon, horizon, "the payload's horizon");
+    assert_eq!(p.sim.dt_macro, dt_macro, "the payload's macro-step");
+    assert_eq!(p.sim.delta_sync, sim.horizon.delta_sync);
+    assert!(p.sim.escape.stop_on_escape);
+}
+
+#[test]
+fn embed_payload_clock_is_the_states() {
+    let floor = SimUniforms::default().dt_macro;
+    assert_ne!(dt_macro_for(100.0), floor);
+    check_clock(12.5, 12.5, floor);
+    check_clock(100.0, 100.0, dt_macro_for(100.0));
+}
+
+validation::negative_control!(
+    embed_payload_clock_is_the_states,
+    "the uniforms' macro-step must fail",
+    expected = "the payload's macro-step",
+    check_clock(100.0, 100.0, SimUniforms::default().dt_macro)
+);
 
 /// `decode` with one low bit of the first mass flipped.
 fn flipped(z: &kernel::decode::Latent<f64>) -> Ic<f64> {

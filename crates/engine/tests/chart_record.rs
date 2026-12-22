@@ -503,7 +503,7 @@ fn old_records_are_refused_by_name() {
             .map(|_| ())
             .map_err(|e| e.to_string()),
         "principia-image-record-v1",
-        "principia-image-record-v4",
+        render::embed::payload::FORMAT,
     );
 }
 
@@ -543,7 +543,7 @@ fn strip_held_k(chart: &mut serde_json::Value) {
 
 // Pass criterion, written before the run: a Burrau θ × L_z ViewState record from before `held_k`
 // (`principia-view-state-v3`) is refused naming that format and `principia-view-state-v6`, and so is such an image
-// record (`principia-image-record-v2`, naming `principia-image-record-v4`), not with a missing field's message.
+// record (`principia-image-record-v2`, naming the current one), not with a missing field's message.
 #[test]
 fn pre_held_k_records_are_refused_by_name() {
     let (view, image) = pre_held_k_records();
@@ -557,7 +557,7 @@ fn pre_held_k_records_are_refused_by_name() {
             .map(|_| ())
             .map_err(|e| e.to_string()),
         "principia-image-record-v2",
-        "principia-image-record-v4",
+        render::embed::payload::FORMAT,
     );
 }
 
@@ -603,7 +603,7 @@ fn pre_addon_records() -> (serde_json::Value, serde_json::Value) {
 
 // Pass criterion, written before the run: a ViewState record from before the add-ons (`principia-view-state-v4`, its
 // quality group `tau` alone) is refused naming that format and `principia-view-state-v6`, and so is such an image record
-// (`principia-image-record-v3`, naming `principia-image-record-v4`), not with a missing field's message.
+// (`principia-image-record-v3`, naming the current one), not with a missing field's message.
 #[test]
 fn pre_addon_records_are_refused_by_name() {
     let (view, image) = pre_addon_records();
@@ -617,7 +617,7 @@ fn pre_addon_records_are_refused_by_name() {
             .map(|_| ())
             .map_err(|e| e.to_string()),
         "principia-image-record-v3",
-        "principia-image-record-v4",
+        render::embed::payload::FORMAT,
     );
 }
 

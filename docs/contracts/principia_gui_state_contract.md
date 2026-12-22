@@ -204,24 +204,25 @@ The GUI requirement adds **no new state** — it says *expose all of it*. Conseq
   and bitwise in the canonical serialisation, on every path: snapshot JSON, share links, pxpack (a saved view's
   snapshot), the profiler header's `config`, the animation spec object and the PNG `tEXt` chunk. `ViewUI` is not
   exported; R-472's `f3_fill` rides beside the two as a sidecar field, outside the identity (R-484, J3). The one lossy
-  path is the image's low-bit embedding, which drops whole tiers, custom source first, then colour, never tier 1
-  (`principia_dd_image_embedding.md` §6). Every field of `SimConfig` and `RenderState` is assigned a tier in one table,
-  `crates/engine/src/contract/tiers.rs`: one function destructuring both structs and every group with no `..`, and
-  every enum by a `match` with no wildcard, so a field added without a tier does not compile; the embedding's writer
-  and the tests read it (R-484, J8). No struct of either type serialises to `{}` in a state whose every field is off
+  path is the image's low-bit embedding, which drops whole tiers, custom source first, then the view (overlays, lines,
+  playhead, hover), then colour, never tier 1 (`principia_dd_image_embedding.md` §6). Every field of `SimConfig` and
+  `RenderState` is assigned a tier in one table, `crates/engine/src/contract/tiers.rs`, whose macro builds both structs
+  and every group from its rows with no `..`, so a field added without a tier does not compile and the build names it; a
+  field that is an enum or a map has one tier for all of it. The embedding's writer and the tests read the table. No
+  struct of either type serialises to `{}` in a state whose every field is off
   its default (R-484, T2; maps and lists may be empty). An image export's identity is on the record it wrote, its
   frozen windows and `base_width` included (R-588).
 
-**The Print graph (R-485 to R-492; `principia_print_graph.md` §4, §9).**
-- `RenderState` gains `print: PrintGraph`, the Print graph the figure is printed through (R-491): the design doc §4.1's
+**The Print graph (`principia_print_graph.md` §4, §9).**
+- `RenderState` gains `print: PrintGraph`, the Print graph the figure is printed through: the design doc §4.1's
   graph object (`format` `principia.print/1`, `name`, `settings`, `nodes`, each `{ type, params, in }`, and `out`),
-  its preset, when it came from one, recorded **by value**, the graph it expanded to, with the preset's id as a label
-  (R-491). The default is Plain, the identity. It serialises with `RenderState` in the one canonical serialisation
-  (R-309, R-318), node ids sorted by JCS and carrying no meaning, so it travels everywhere `RenderState` goes and
-  round-trips bitwise (R-484, RT1). Its `SetField` path is `RenderField::Print`, the whole graph in one edit, a render
-  key that re-integrates nothing and never touches the sim key; it is undoable (R-69), a drag on one of its settings
-  coalescing into one entry (R-96), and Reset to Plain one entry. In R-484's tier table the graph with its built-in
-  nodes is tier 2 and a custom WGSL node's source tier 3 (R-491).
+  its preset, when it came from one, recorded **by value**, the graph it expanded to, with the preset's id as a label.
+  The default is Plain, the identity. It serialises with `RenderState` in the one canonical serialisation,
+  node ids sorted by JCS and carrying no meaning, so it travels everywhere `RenderState` goes and
+  round-trips bitwise. Its `SetField` path is `RenderField::Print`, the whole graph in one edit, a render
+  key that re-integrates nothing and never touches the sim key; it is undoable, a drag on one of its settings
+  coalescing into one entry, and Reset to Plain one entry. In the tier table the graph with its built-in
+  nodes is tier 2a and a custom WGSL node's source tier 3.
 - **Editor positions are `ViewUI`'s** (R-491; design doc §4.1): where each Print graph node sits on the graph editor's
   canvas, its pan and zoom and the selection are the editor's own, never the graph's, so moving a node is no undo entry
   and two equal graphs serialise equal, as the stain graph's are (below).

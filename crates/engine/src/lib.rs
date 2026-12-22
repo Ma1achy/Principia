@@ -38,6 +38,7 @@ pub mod contract {
     pub mod sim_uniforms;
     pub mod snapshot;
     pub mod store;
+    pub mod tiers;
     pub mod view_state;
     pub mod view_ui;
 

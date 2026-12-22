@@ -22,6 +22,7 @@ pub mod decode_sanity;
 pub mod decoder_test11;
 pub mod det_jd_links;
 pub mod drift;
+pub mod embed_capacity;
 pub mod embed_roundtrip;
 pub mod eps_phys;
 pub mod escape_checks;

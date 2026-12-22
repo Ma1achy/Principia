@@ -2608,8 +2608,8 @@ impl<S: EngineSide> App<S> {
             None if from.starts_with(crate::share::LINK_PREFIX) => "loaded the link".to_owned(),
             None => format!("loaded {from}"),
         };
-        if let Some(warning) = sidecar.warning {
-            note.push_str(&format!(" · {warning}"));
+        for line in sidecar.notes.iter().chain(&sidecar.warning) {
+            note.push_str(&format!(" · {line}"));
         }
         Ok(note)
     }
@@ -3143,7 +3143,7 @@ impl PngJob {
             Ok((w, h, pixels)) => {
                 let embedded = match pixels {
                     PixelEmbed::Off => "pxpack off".to_owned(),
-                    PixelEmbed::Embedded(placed) => format!("pxpack {} records", placed.rgb),
+                    PixelEmbed::Embedded(e) => format!("pxpack {} records: {e}", e.placed.rgb),
                     PixelEmbed::TooSmall { side } => format!("pxpack not embedded: tile {side} px"),
                 };
                 format!("wrote {} · {w} × {h} · {embedded}", self.path.display())
