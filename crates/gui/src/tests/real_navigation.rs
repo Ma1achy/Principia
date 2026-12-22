@@ -531,7 +531,7 @@ fn check_app(there: &[Move], back: &[Move], fault: Option<NavigationFault>) {
     app.side().mislaying_the_view(fault);
     app.windows.run.quality.set_n(N);
     app.windows.run.quality.touch(Knob::E, "0");
-    app.windows.run.refine = false;
+    app.windows.run.quality.touch(Knob::MaxRelDepth, "1");
     let mut headless = headless();
     let figure = Layout::new(headless.screen(), PIXELS_PER_POINT).figure;
     let settle = |app: &mut App<RealSide>, headless: &mut Headless| {
@@ -556,6 +556,7 @@ fn check_app(there: &[Move], back: &[Move], fault: Option<NavigationFault>) {
         app.side().shown_keys().iter().map(computes).collect()
     };
     settle(&mut app, &mut headless);
+    let first = log.lock().expect("the log").asked.len();
     let (before, sim) = (shown(&mut app), app.side().engine().snapshot().sim);
     play(&mut app, &mut headless, there);
     assert_ne!(
@@ -564,12 +565,17 @@ fn check_app(there: &[Move], back: &[Move], fault: Option<NavigationFault>) {
         "the view never moved"
     );
     let asked = log.lock().expect("the log").asked.len();
+    assert!(asked > first, "the view moved and asked for no quad");
     play(&mut app, &mut headless, back);
     let log = log.lock().expect("the log");
     let again: Vec<&String> = log.asked[asked..]
         .iter()
         .filter(|q| log_before(&log, asked, q))
         .collect();
+    println!(
+        "app: {first} asked for at first, {asked} after the move, {} back",
+        log.asked.len()
+    );
     assert_eq!(shown(&mut app), before, "the quads shown on the way back");
     assert!(again.is_empty(), "marched again: {again:?}");
 }
@@ -584,7 +590,7 @@ fn log_before(log: &Log, at: usize, quad: &String) -> bool {
 enum Move {
     /// A primary drag by this many points, right and down.
     Drag(f32, f32),
-    /// This many notches of the wheel up, over the figure's centre.
+    /// This many notches of the wheel up, over a point off the figure's centre.
     Wheel(f32),
 }
 
@@ -610,7 +616,7 @@ impl Move {
                 ]
             }
             Move::Wheel(lines) => vec![
-                vec![Event::PointerMoved(from)],
+                vec![Event::PointerMoved(from + egui::vec2(70.0, 30.0))],
                 vec![Event::MouseWheel {
                     unit: egui::MouseWheelUnit::Line,
                     delta: egui::vec2(0.0, lines),
@@ -623,6 +629,13 @@ impl Move {
     }
 }
 
+/// A zoom in and out about a point off the centre, on a pan, so that undone the centre is the first one only to
+/// rounding: a view anchored on itself again is then another plane.
+const ZOOM: ([Move; 2], [Move; 2]) = (
+    [Move::Drag(50.0, 30.0), Move::Wheel(13.0)],
+    [Move::Wheel(-13.0), Move::Drag(-50.0, -30.0)],
+);
+
 #[test]
 fn app_pan_and_zoom_away_and_back() {
     check_app(
@@ -630,7 +643,7 @@ fn app_pan_and_zoom_away_and_back() {
         &[Move::Drag(-120.0, -40.0)],
         None,
     );
-    check_app(&[Move::Wheel(8.0)], &[Move::Wheel(-8.0)], None);
+    check_app(&ZOOM.0, &ZOOM.1, None);
 }
 
 #[test]
@@ -643,11 +656,9 @@ fn app_pan_and_zoom_controls() {
             fault,
         )
     });
-    rejects_with(
-        "a zoom anchored on the view",
-        "the quads shown on the way back",
-        || check_app(&[Move::Wheel(8.0)], &[Move::Wheel(-8.0)], fault),
-    );
+    rejects_with("a zoom anchored on the view", "marched again", || {
+        check_app(&ZOOM.0, &ZOOM.1, fault)
+    });
 }
 
 /// A tilt of `chart` with the march held, then let go.
