@@ -195,13 +195,13 @@ fn play(setting: Checkerboard, px: u32, frames: u32, workers: usize) -> Vec<Land
     // What the source marched over the run: a kept march that begins again from 0 shows here, not in the times.
     let (mut from_zero, mut continued, mut landings, mut texels) = (0, 0, 0, 0);
     // The playhead goes on a landing once the side has presented the last whole: the pace of a source that bounds
-    // the play. A frame is one picture presented: a half of a landing while checkering, a whole landing off.
+    // the play. A frame is one schedule step the side asks: a half of a landing while checkering, a whole landing off.
     let started = Instant::now();
     let mut pictures = 0;
     for k in 1..=frames {
         let mut t = f64::from(k) / 8.0;
         let arrived = Instant::now();
-        let first = rig.side.presentations();
+        let first = rig.side.asks();
         let mut calls = Duration::ZERO;
         loop {
             let call = rig.frame(t);
@@ -215,7 +215,7 @@ fn play(setting: Checkerboard, px: u32, frames: u32, workers: usize) -> Vec<Land
                 let integration = arrived.elapsed() - calls - call;
                 let drawn = Instant::now();
                 rig.draw();
-                let halves = (rig.side.presentations() - first).max(1) as f64;
+                let halves = (rig.side.asks() - first).max(1) as f64;
                 pictures += halves as u64;
                 out.push(Landing {
                     integration: ms(integration) / halves,
@@ -225,7 +225,7 @@ fn play(setting: Checkerboard, px: u32, frames: u32, workers: usize) -> Vec<Land
                 if k % 5 == 0 {
                     let l = out.last().expect("a landing");
                     eprintln!(
-                        "{}: landing {k}: {halves} pictures; a picture's integration {:.1} ms, side calls {:.1} ms, draw {:.1} ms",
+                        "{}: landing {k}: {halves} frames; a frame's wall time outside the side call {:.1} ms, side calls {:.1} ms, draw {:.1} ms",
                         setting.label(),
                         l.integration,
                         l.call,
@@ -242,7 +242,7 @@ fn play(setting: Checkerboard, px: u32, frames: u32, workers: usize) -> Vec<Land
     let seconds = started.elapsed().as_secs_f64();
     println!(
         "{}: jobs from 0 {from_zero}, continued {continued}; landings marched {landings}; texels marched {texels}; \
-         pictures {pictures}; texels marched a picture {:.0}; landings a second {:.2}",
+         frames {pictures}; texels marched a frame {:.0}; landings a second {:.2}",
         setting.label(),
         texels as f64 / pictures.max(1) as f64,
         f64::from(frames) / seconds
@@ -257,7 +257,7 @@ fn report(name: &str, l: &[Landing]) -> (f64, f64, f64) {
     let p = p50(l.iter().map(|x| x.call + x.draw).collect());
     let f = p50(l.iter().map(|x| x.integration + x.call + x.draw).collect());
     println!(
-        "{name:>4}: integration p50 {i:9.2} ms · presentation p50 {p:8.2} ms (side call {c:8.2}, draw {d:8.2}) · frame p50 {f:9.2} ms"
+        "{name:>4}: waiting on the march p50 {i:9.2} ms · presentation p50 {p:8.2} ms (side call {c:8.2}, draw {d:8.2}) · frame p50 {f:9.2} ms"
     );
     (i, p, f)
 }
@@ -267,17 +267,21 @@ fn frames() {
     let frames = arg("--frames", 300);
     let workers = arg("--workers", 4) as usize;
     println!("frames: figure {px}² px · N {N} · E 3 · {frames} landings · {workers} workers");
-    let off = play(Checkerboard::Off, px, frames, workers);
-    let on = play(Checkerboard::Permanent, px, frames, workers);
-    let (i0, p0, f0) = report("off", &off);
-    let (i1, p1, f1) = report("on", &on);
-    println!(
-        "on / off: integration {:.3}× · presentation {:.3}× · frame {:.3}× (criterion ≤ 0.6×: {})",
-        i1 / i0,
-        p1 / p0,
-        f1 / f0,
-        if f1 <= 0.6 * f0 { "met" } else { "not met" }
-    );
+    // The arms interleaved, so a drift in the machine's load falls on both.
+    for run in 1..=arg("--runs", 3) {
+        println!("run {run}");
+        let off = play(Checkerboard::Off, px, frames, workers);
+        let on = play(Checkerboard::Permanent, px, frames, workers);
+        let (i0, p0, f0) = report("off", &off);
+        let (i1, p1, f1) = report("on", &on);
+        println!(
+            "on / off: waiting on the march {:.3}× · presentation {:.3}× · frame {:.3}× (criterion ≤ 0.6×: {})",
+            i1 / i0,
+            p1 / p0,
+            f1 / f0,
+            if f1 <= 0.6 * f0 { "met" } else { "not met" }
+        );
+    }
 }
 
 /// At landing `k`: the picture presented on the step from `k − 1` to `k`, and the true frame at `k` and at `k − 1`.

@@ -1033,6 +1033,10 @@ pub struct RealSide {
     checkering: bool,
     /// The step stands short of the playhead's landing, or at its first half.
     step_short: bool,
+    /// The landing and flavour last asked, and how many times what is asked has changed: one a schedule step, a half
+    /// of a landing while checkering and a whole landing off.
+    last_ask: Option<(Option<u32>, bool)>,
+    asks: u64,
     /// The half last scheduled, `(k, first)` as in `step`, and whether every quad it asked is held in its flavour.
     half: Option<(u32, bool, bool)>,
     /// An export waits for a whole picture: the checkerboard is off until it is taken.
@@ -1121,6 +1125,8 @@ impl RealSide {
             step: None,
             checkering: false,
             step_short: false,
+            last_ask: None,
+            asks: 0,
             half: None,
             exporting: false,
             export_followed: false,
@@ -1236,6 +1242,8 @@ impl RealSide {
             step: None,
             checkering: false,
             step_short: false,
+            last_ask: None,
+            asks: 0,
             half: None,
             exporting: false,
             export_followed: false,
@@ -1589,6 +1597,9 @@ impl RealSide {
             Grid::covering(ahead, coarse, max).cells()
         });
         let pointer = self.store.render().hover.at.map(|at| map.view_to_plane(at));
+        if self.last_ask.replace((landing, self.checkering)) != Some((landing, self.checkering)) {
+            self.asks += 1;
+        }
         self.schedule(&anchor, rect, pointer);
         self.show_quads(&anchor);
         let share = self.landed_share(&anchor, landing);
@@ -2638,9 +2649,10 @@ impl RealSide {
             .collect()
     }
 
-    /// How many pictures have been presented: one a frame that changed what the figure shows.
-    pub fn presentations(&self) -> u64 {
-        self.serials
+    /// How many schedule steps the side has asked: one each time the landing or flavour it asks changes, a half of a
+    /// landing while checkering and a whole landing off.
+    pub fn asks(&self) -> u64 {
+        self.asks
     }
 
     /// The landing the picture drawn stands at, `None` the horizon's; none where no quad is drawn.
