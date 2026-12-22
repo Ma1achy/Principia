@@ -290,6 +290,7 @@ pub struct QuadCache {
     bytes: usize,
     /// Of them, the pinned entries'.
     pinned_bytes: usize,
+    evicted: u64,
     budget: usize,
     /// The highest resistance evicted so far.
     clock: f64,
@@ -313,6 +314,7 @@ impl QuadCache {
             uses: 0,
             bytes: 0,
             pinned_bytes: 0,
+            evicted: 0,
             budget,
             clock: 0.0,
             #[cfg(feature = "controls")]
@@ -514,6 +516,7 @@ impl QuadCache {
                 break;
             };
             gone += 1;
+            self.evicted += 1;
             if !self.no_aging() {
                 self.clock = self.clock.max(victim.resistance);
             }
@@ -670,6 +673,11 @@ impl QuadCache {
     /// The bytes an eviction could give back: the unpinned quads'.
     pub fn evictable(&self) -> usize {
         self.bytes - self.pinned_bytes
+    }
+
+    /// The quads evicted so far, by an insert at the budget or a reclaim.
+    pub fn evicted(&self) -> u64 {
+        self.evicted
     }
 
     /// The byte budget.

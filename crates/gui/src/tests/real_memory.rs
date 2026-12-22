@@ -1,5 +1,5 @@
-//! The memory budget on the real side: a session under a deliberately low cap, on the threaded march's source. Pass criteria, written
-//! before the runs. The figure is 48 px and the quads 16² texels, so a view at rest is 16 leaves of a tree of 21; the
+//! The memory budget on the real side: a session under a deliberately low cap, on the threaded march's
+//! source. Pass criteria, written before the runs. The figure is 48 px and the quads 16² texels, so a view at rest is 16 leaves of a tree of 21; the
 //! device is one whose cap leaves the cache some 60 quads. The session settles on the start view, zooms in by eight and
 //! pans to the middle of each of its four quarters, then zooms out again, twice, each move eight frames long.
 //!
@@ -7,10 +7,12 @@
 //!   of the view's own grid, no quad the view pinned has left, and the cache's bytes are within its cap; the session
 //!   takes in more quads than the cap holds; and a view that waits for memory says so. Controls: a side that
 //!   does not pin the coarsest quad over the view, which blanks a cell; a cache that ignores its pins, which lets one go;
-//!   a side whose pressure is not read, which never reports a split waiting.
+//!   a side whose pressure is not read, which never reports a split waiting. The frame times are
+//!   printed beside the same session's with room for every quad.
 //! - `pressure_comes_and_goes`: over the same session the state goes from comfortable to pressured to reclaiming and
 //!   back to comfortable, never from comfortable to reclaiming, and the session ends at rest with no split waiting.
-//!   Control: a state that stands still once past comfortable.
+//!   A frame that evicts while under pressure says it is reclaiming. Controls: a state that stands still once past
+//!   comfortable; an insert's evictions not read.
 //! - `a_smaller_device_mid_session`: a device that loses two thirds of its memory while a view is at rest leaves the
 //!   picture drawn on every frame, the bytes within the new cap within three frames, and the view settled again. Control:
 //!   a side whose pressure is not read.
@@ -131,15 +133,26 @@ struct Seen {
     states: Vec<State>,
     waited: usize,
     computed: std::collections::HashSet<String>,
-    slowest_ms: f64,
+    /// Each frame's time.
+    ms: Vec<f64>,
+    /// The frames under pressure that evicted and did not say so.
+    unnamed: usize,
     fullest: f64,
 }
 
 impl Seen {
+    /// The frame times' median, 95th percentile and largest, ms.
+    fn times(&self) -> [f64; 3] {
+        let mut ms = self.ms.clone();
+        ms.sort_by(f64::total_cmp);
+        [0.5, 0.95, 1.0].map(|q| ms[((ms.len() - 1) as f64 * q) as usize])
+    }
+
     fn frame(&mut self, side: &mut RealSide) {
+        let (was, gone) = (side.memory().map(|m| m.state), side.cache_mut().evicted());
         let start = std::time::Instant::now();
         frame(side);
-        self.slowest_ms = self.slowest_ms.max(start.elapsed().as_secs_f64() * 1e3);
+        self.ms.push(start.elapsed().as_secs_f64() * 1e3);
         assert_eq!(side.blank_cells(), Some(0), "a cell of the view is blank");
         assert_eq!(side.pins_lost(), 0, "a quad the view pinned has left");
         let m = side.memory().expect("a reading");
@@ -150,6 +163,9 @@ impl Seen {
             m.shares.cache,
             m.state
         );
+        if side.cache_mut().evicted() > gone && was != Some(State::Comfortable) {
+            self.unnamed += usize::from(m.state != State::Reclaiming);
+        }
         if self.states.last() != Some(&m.state) {
             self.states.push(m.state);
         }
@@ -218,11 +234,11 @@ fn check_never_blank(side: RealSide) {
     let seen = session(&mut side);
     let cap = side.memory().expect("a reading").shares.cache;
     println!(
-        "cap {} quads · {} quads taken in · fullest {:.3} · slowest frame {:.2} ms · {} splits waiting at most",
+        "cap {} quads · {} quads taken in · fullest {:.3} · frame ms, median, p95 and most {:.1?} · {} splits waiting at most",
         cap / quad_bytes(N),
         seen.computed.len(),
         seen.fullest,
-        seen.slowest_ms,
+        seen.times(),
         seen.waited,
     );
     assert!(
@@ -235,6 +251,11 @@ fn check_never_blank(side: RealSide) {
 #[test]
 fn low_cap_never_blanks() {
     check_never_blank(side());
+    let mut roomy = side();
+    let [median, p95, most] = session(&mut roomy).times();
+    println!(
+        "the same session with room for every quad: frame ms {median:.1}, {p95:.1}, {most:.1}"
+    );
     rejects_with(
         "a coarsest quad not pinned",
         "a cell of the view is blank",
@@ -270,6 +291,10 @@ fn check_comes_and_goes(side: RealSide) {
         "the pressure never came back down: {:?}",
         seen.states
     );
+    assert_eq!(
+        seen.unnamed, 0,
+        "quads evicted in a state that says none are"
+    );
     let last = side.memory().expect("a reading");
     assert_eq!(last.waiting, 0, "a split still waits at rest");
 }
@@ -281,6 +306,11 @@ fn pressure_comes_and_goes() {
         "a state that stands still",
         "the pressure never came back down",
         || check_comes_and_goes(side().with_memory_fault(MemoryFault::NeverBack)),
+    );
+    rejects_with(
+        "an insert's evictions not read",
+        "quads evicted in a state that says none are",
+        || check_comes_and_goes(side().with_memory_fault(MemoryFault::EvictionsUnread)),
     );
 }
 

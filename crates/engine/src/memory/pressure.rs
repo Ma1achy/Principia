@@ -7,8 +7,9 @@
 //! page's allocator, for the next quads, and not to the browser.
 //!
 //! Reclaiming follows pressured, never comfortable directly, so a frame that finds the cache full has first stopped the
-//! tree. It begins where the cache is past its cap, or where the tree waits to grow and a quad outside the view can make
-//! room. Where every quad held is the view's there is nothing to give back: the state stays pressured and the picture as
+//! tree. It begins where the cache is past its cap, where an insert had to evict to stay within it, or where the tree
+//! waits to grow and a quad outside the view can make room. The insert keeps the cap in every state; the reclaim then
+//! takes a frame's worth at once, so the frames after it need not evict one by one. Where every quad held is the view's there is nothing to give back: the state stays pressured and the picture as
 //! fine as it is, and the splits that wait are counted (`adaptive::Tree::held_back`).
 //!
 //! No clock and no platform read is here, so the browser and the desktop run the same states.
@@ -54,6 +55,8 @@ pub struct Reading {
     pub evictable: usize,
     /// Whether a split waits for memory.
     pub waiting: bool,
+    /// Whether an insert evicted since the last frame.
+    pub evicted: bool,
 }
 
 /// What a reclaim brings the bytes held down to: as far under the onset of pressure as the cap is above it, so the tree
@@ -68,7 +71,7 @@ pub fn next(state: State, now: &Reading) -> State {
         State::Comfortable
     } else if state == State::Comfortable {
         State::Pressured
-    } else if now.evictable > 0 && (now.held > now.cap || now.waiting) {
+    } else if now.evictable > 0 && (now.held > now.cap || now.waiting || now.evicted) {
         State::Reclaiming
     } else {
         State::Pressured

@@ -131,6 +131,7 @@ fn check_states(next: &Next) {
             cap: cache.budget(),
             evictable: cache.evictable(),
             waiting: true,
+            evicted: false,
         };
         state = next(state, &now);
         match state {

@@ -223,7 +223,11 @@ pub fn fit_by(
 /// Whether the allocator has `bytes` to give now, as one block given straight back. In the browser this grows the page's
 /// memory, which never shrinks, so ask only for bytes about to be held.
 pub fn reserve(bytes: usize) -> bool {
-    Vec::<u8>::new().try_reserve_exact(bytes).is_ok()
+    let mut block = Vec::<u8>::new();
+    let granted = block.try_reserve_exact(bytes).is_ok();
+    // Without this the compiler may drop the unused block and answer that it was granted.
+    std::hint::black_box(&block);
+    granted
 }
 
 /// The budget as the session goes: the fit and the shares under the last free memory acted on.

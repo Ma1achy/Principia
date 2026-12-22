@@ -1102,6 +1102,10 @@ fn among_dear_quads(pins_view: bool) -> RealSide {
 
 fn check_a_view_completes_among_dear_quads(pins_view: bool) {
     let mut side = among_dear_quads(pins_view);
+    if !pins_view {
+        // A reclaim makes room for the whole view, pinned or not.
+        side = side.with_memory_fault(crate::side::memory::MemoryFault::EvictionsUnread);
+    }
     for _ in 0..200 {
         frame(&mut side);
     }
@@ -1113,13 +1117,13 @@ fn check_a_view_completes_among_dear_quads(pins_view: bool) {
 
 /// Pass criteria, written before the run: with the budget full of quads of 1000 ms and more that no view shows, a view
 /// whose own quads are free to compute (the stand-in's) moves its playhead and is complete at the new landing, with
-/// nothing in flight, within 200 frames. Control: the side pinning only the quads it draws, whose picture is still
-/// waiting for its quads at frame 200.
+/// nothing in flight, within 200 frames. Control: the side pinning only the quads it draws and reclaiming nothing when
+/// an insert evicts, whose picture is still waiting for its quads at frame 200.
 #[test]
 fn a_views_quads_are_not_evicted_by_dear_ones_nobody_shows() {
     check_a_view_completes_among_dear_quads(true);
     rejects_with(
-        "pins on the quads drawn alone",
+        "pins on the quads drawn alone and no reclaim",
         "the view's quads evict each other",
         || check_a_view_completes_among_dear_quads(false),
     );

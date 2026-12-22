@@ -32,6 +32,8 @@ pub(crate) enum MemoryFault {
     Refuses(usize),
     /// The view's pins are let go before each reclaim.
     IgnoresPins,
+    /// The inserts' evictions are not read.
+    EvictionsUnread,
     /// The coarsest quad over the view is not pinned.
     ForgetsCoarsest,
 }
@@ -44,6 +46,8 @@ pub(super) struct Memory {
     asked: u32,
     state: State,
     unsettled: bool,
+    /// The cache's evictions as the last frame left them.
+    evicted: u64,
     /// The memory taken for the device's: a test's.
     #[cfg(test)]
     device: Option<Available>,
@@ -276,6 +280,7 @@ impl RealSide {
             cap: self.cache.budget(),
             evictable: self.cache.evictable(),
             waiting: self.waiting() > 0,
+            evicted: self.cache.evicted() > self.memory.evicted,
         }
     }
 
@@ -285,7 +290,17 @@ impl RealSide {
 
     /// Reads the pressure and, reclaiming, lets go of the quads the view does not hold, with their resolves.
     pub(super) fn relieve(&mut self) {
-        let next = pressure::next(self.memory.state, &self.pressure());
+        let now = self.pressure();
+        #[cfg(test)]
+        let now = if self.memory.fault == Some(MemoryFault::EvictionsUnread) {
+            pressure::Reading {
+                evicted: false,
+                ..now
+            }
+        } else {
+            now
+        };
+        let next = pressure::next(self.memory.state, &now);
         #[cfg(test)]
         let next = match self.memory.fault {
             Some(MemoryFault::Unwatched) => State::Comfortable,
@@ -306,8 +321,11 @@ impl RealSide {
                 self.cache.unpin_all();
             }
             self.cache.reclaim(pressure::mark(self.cache.budget()));
+        }
+        if self.cache.evicted() > self.memory.evicted {
             self.drop_resolves();
         }
+        self.memory.evicted = self.cache.evicted();
         self.memory.unsettled = pressure::unsettled(next, &self.pressure());
         #[cfg(test)]
         if matches!(
