@@ -167,7 +167,10 @@ delete its line when it's done.
   unchunked: the shadow's state between chunks is not kept in a slot. A regularised pair has no FTLE entry, and on
   the CPU its FTLE reads invalid (`has_ftle` false): its joint shadow step is not built (TASK-M3-74). The trajectory
   interface (`engine::trajectory::Integrated`) marches Heggie × RK4 whatever the sim key names.
-- **Recreating a record is not yet wired into the GUI's record reading.** `engine::embed_payload::recreate` and `Recreation::reuse_stored` have no caller outside tests, so a refused record or a stored payload not to be reused is not yet acted on by the app.
+- **No export carries the line system.** The styles, contour sets and landmarks (`render::lines::model::Lines`) are the
+  window's own and not in `RenderState`, so a shared picture opens without its lines. In `RenderState` they are tier 2b.
+- **Recreating a record is not yet wired into the GUI's record reading.** `engine::embed_payload::recreate` and `Recreation::reuse_stored` have no caller outside tests, so a refused record or a stored payload not to be reused is not yet acted on by the app. `reuse_stored` reads the schema version alone: before a stored payload is reused, a different march identity must block it too.
+- **The app's shared picture does not say how many samples or which backend drew it.** The ensemble's `E` and `N` are tier 1 in the design, and only the typed record (`engine::embed_payload::Settings`) holds them.
 - **The kernel's `stage::decode` entries (`*Defaults::ENTRY`) are still compiled per chart.** No pair is baked in the engine any more (the lowering names a registered chart, nothing counts entries), but the entries stay as the GPU's test and parity entries (`baked_cap_gpu`, `region_d_variant_gpu`, the decode-stage cross-backend checks). Deleting them is a kernel change with a WGSL re-emit, and takes those GPU tests with it.
 - **The GUI still holds chart code of its own** (one chart system, the last of step c). Its saved-chart record
   (`gui/src/explore/manifold_view/saved.rs`: `SavedChart`, its settings JSON, `holds`, `split`, the active-chart mark)

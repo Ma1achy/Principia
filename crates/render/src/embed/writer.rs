@@ -9,6 +9,7 @@ use super::record::{
     encode, placed_records, record_bits, tile_grid, tile_side, write_tile, EncodeError, Flags,
     Record, Variant,
 };
+use super::tiers::Tier;
 use super::{Image, Plane};
 
 /// What the writer placed.
@@ -37,11 +38,11 @@ pub enum EmbedError {
 }
 
 /// Embeds `payload` (the compressed canonical JSON, §2 "Payload serialisation") in `image` under the tiled variant,
-/// with `source` its flag bit 2 (§6). The image is left untouched when the writer returns an error.
+/// `tiers` the last tier it holds, which its flags say. The image is left untouched when the writer returns an error.
 ///
 /// The RGB plane's tiles are written row by row from the top-left, at most the 65,535 `n_records` can count (§2,
 /// "`n_records`"); every tile of the alpha plane's grid is written.
-pub fn embed(image: &mut Image, payload: &[u8], source: bool) -> Result<Placed, EmbedError> {
+pub fn embed(image: &mut Image, payload: &[u8], tiers: Tier) -> Result<Placed, EmbedError> {
     let n_records = placed_records(image.width(), image.height(), payload.len());
     let bits = record_bits(payload.len());
     if n_records == 0 {
@@ -54,7 +55,7 @@ pub fn embed(image: &mut Image, payload: &[u8], source: bool) -> Result<Placed, 
     let record = Record {
         flags: Flags {
             variant: Variant::Tiled,
-            source,
+            tiers,
         },
         n_records,
         payload: payload.to_vec(),

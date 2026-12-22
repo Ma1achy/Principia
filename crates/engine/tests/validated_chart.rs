@@ -1,5 +1,6 @@
-//! Only the validator builds a `ValidatedChart` (`engine::chart_authoring`; lowering contract Part 5; REQ-SYS-013;
-//! TASK-M2-14): `validated_chart_only_from_validate` checks that `fixtures/validated_chart`, which builds one with a
+//! engine's tests that spawn cargo, as one binary: `tier_table_fields`, and this file's own.
+//!
+//! Only the validator builds a `ValidatedChart` (`engine::chart_authoring`; lowering contract Part 5): `validated_chart_only_from_validate` checks that `fixtures/validated_chart`, which builds one with a
 //! struct literal outside the crate, fails to compile, and fails only for the literal's private fields (E0451). Its
 //! control builds the same chart through `validate`, which compiles, so the check fails.
 
@@ -12,6 +13,7 @@ use validation::spawn::Spawn;
 
 #[path = "../../validation/tests/support/fixture_tree.rs"]
 mod fixture_tree;
+mod tier_table_fields;
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))

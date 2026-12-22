@@ -30,6 +30,7 @@ use super::record::{
     Flags, Record, Variant,
 };
 use super::search::{lows, search_blocks, Search};
+use super::tiers::Tier;
 use super::writer::{EmbedError, Placed};
 use super::{Image, Plane};
 use std::cmp::Reverse;
@@ -89,14 +90,14 @@ pub struct Rotation {
 }
 
 /// Embeds `payload` (the compressed canonical JSON, §2 "Payload serialisation") in `image` under the hybrid variant
-/// with `redundancy`, `source` its flag bit 2 (§6). The image is left untouched when the writer returns an error.
+/// with `redundancy`, `tiers` the last tier it holds, which its flags say. The image is left untouched when the writer returns an error.
 ///
 /// The RGB plane's tiles are written row by row from the top-left, at most the 65,535 `n_records` can count (§2,
 /// "`n_records`"); every tile of the alpha plane's grid is written.
 pub fn embed(
     image: &mut Image,
     payload: &[u8],
-    source: bool,
+    tiers: Tier,
     redundancy: Redundancy,
 ) -> Result<Placed, EmbedError> {
     let m = redundancy.block();
@@ -111,7 +112,7 @@ pub fn embed(
     let record = Record {
         flags: Flags {
             variant: Variant::Hybrid,
-            source,
+            tiers,
         },
         n_records,
         payload: payload.to_vec(),

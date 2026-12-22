@@ -8,6 +8,7 @@
 use proptest::prelude::*;
 use render::embed::reader::{read, Count, Dihedral, How, Outcome, Transform};
 use render::embed::record::MAGIC;
+use render::embed::tiers::Tier;
 use render::embed::writer::embed;
 use render::embed::{Image, Plane};
 use validation::{negative_control, prop};
@@ -48,7 +49,7 @@ fn canvas(width: u32, height: u32, seed: u32) -> Image {
 fn embedded(width: u32, height: u32, len: usize, seed: u32) -> (Image, Vec<u8>) {
     let payload = noise(len, seed ^ 0x5EED);
     let mut image = canvas(width, height, seed);
-    embed(&mut image, &payload, false).expect("the payload embeds");
+    embed(&mut image, &payload, Tier::Physics).expect("the payload embeds");
     (image, payload)
 }
 
@@ -647,7 +648,7 @@ fn check_survives(entry: Survive, seed: u32) {
     let before = canvas(SIZE, SIZE, seed);
     let payload = noise(CONFIG_PAYLOAD, seed ^ 0x5EED);
     let mut after = before.clone();
-    embed(&mut after, &payload, false).expect("the payload embeds");
+    embed(&mut after, &payload, Tier::Physics).expect("the payload embeds");
     check_max_delta_1(&before, &after);
     check_recovered(
         &read(&entry.apply(&after, seed.wrapping_add(1))),
@@ -714,7 +715,7 @@ fn embed_survives_max_pixel_delta_is_1() {
         }
     }
     let mut after = before.clone();
-    embed(&mut after, &noise(CONFIG_PAYLOAD, 14), false).expect("the payload embeds");
+    embed(&mut after, &noise(CONFIG_PAYLOAD, 14), Tier::Physics).expect("the payload embeds");
     check_max_delta_1(&before, &after);
 }
 
@@ -733,6 +734,7 @@ negative_control!(
 mod survives_transforms {
     use proptest::prelude::*;
     use render::embed::reader::{read, Dihedral, Outcome, Recovered};
+    use render::embed::tiers::Tier;
     use render::embed::writer::embed;
     use render::embed::Image;
     use validation::{negative_control, prop};
@@ -779,7 +781,7 @@ mod survives_transforms {
         let before = canvas(width, height, seed);
         let payload = bytes(len, seed ^ 0xA5A5_5A5A);
         let mut after = before.clone();
-        embed(&mut after, &payload, false).expect("the payload embeds");
+        embed(&mut after, &payload, Tier::Physics).expect("the payload embeds");
         (before, after, payload)
     }
 
@@ -1367,7 +1369,7 @@ mod survives_transforms {
                         Image::new(SIDE, SIDE, alpha, vec![fill; (SIDE * SIDE) as usize * c]);
                     let payload = bytes(len, u64::from(fill) + len as u64);
                     let mut after = before.clone();
-                    embed(&mut after, &payload, false).expect("the payload embeds");
+                    embed(&mut after, &payload, Tier::Physics).expect("the payload embeds");
                     after.pixels_mut()[0] = after.pixels()[0].wrapping_add(bump);
                     check_delta_1(&before, &after);
                     assert!(before != after, "the embedding changed nothing");
@@ -1430,6 +1432,7 @@ mod survives_transforms {
 mod survives_present {
     use proptest::prelude::*;
     use render::embed::reader::{read, CorruptReason, Outcome};
+    use render::embed::tiers::Tier;
     use render::embed::writer::embed;
     use render::embed::{Image, Plane};
     use validation::{negative_control, prop};
@@ -1521,7 +1524,7 @@ mod survives_present {
     /// tile of both planes: every header intact, every record discarded.
     fn all_records_corrupted() -> Image {
         let mut image = canvas(SIDE, SIDE, 31);
-        embed(&mut image, &bytes(CONFIG, 32), false).expect("the payload embeds");
+        embed(&mut image, &bytes(CONFIG, 32), Tier::Physics).expect("the payload embeds");
         for (plane, (side, n)) in [(Plane::Rgb, RGB), (Plane::Alpha, ALPHA)] {
             for row in 0..n {
                 for col in 0..n {
@@ -1749,7 +1752,7 @@ mod survives_present {
         expected = "a plain image reads as state present",
         {
             let mut image = canvas(128, 128, 51);
-            embed(&mut image, &bytes(CONFIG, 52), false).expect("the payload embeds");
+            embed(&mut image, &bytes(CONFIG, 52), Tier::Physics).expect("the payload embeds");
             check_plain_is_none(&image)
         }
     );

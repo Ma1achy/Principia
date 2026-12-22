@@ -15,14 +15,14 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use super::tiers::{Tier as Held, Tiered};
+
 /// The latent's length: `z₀`, `q₁`, `q₂` and `z_locked` are 8-vectors (chart_decoder_contract Part 2).
 pub const LATENT_LEN: usize = 8;
 
-/// The format this build writes and reads: the record's fields as they stand, the escape group (`sim.escape`), the
-/// quality group with the Potato and Low add-ons (`sim.quality`), each curved chart's tilt and Burrau θ × L_z's `held_k`
-/// in the sim key, and the chart's definition and edge kinds (`slice.chart`) included. A `principia-image-record-v3`
-/// record has no add-ons and a `principia-image-record-v2` record no `held_k`, and each is refused by its name.
-pub const FORMAT: &str = "principia-image-record-v4";
+/// The format this build writes and reads: the record's fields as they stand. A record of any other is refused by its
+/// name.
+pub const FORMAT: &str = "principia-image-record-v5";
 
 /// The format a record with no `build.format` is read as: its fields have no escape group or chart definition.
 pub const FIRST_FORMAT: &str = "principia-image-record-v1";
@@ -42,8 +42,9 @@ pub struct Payload {
     pub sim: Sim,
     /// The ensemble.
     pub ensemble: Ensemble,
-    /// The colour spec.
-    pub colour: Colour,
+    /// The colour spec; `None` in a record that holds the physics alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub colour: Option<Colour>,
     /// The quality settings actually used.
     pub tier: Tier,
 }
@@ -128,6 +129,8 @@ pub enum FastMath {
 pub struct Sim {
     pub t_horizon: f64,
     pub dt_macro: f64,
+    /// The sampling grid, in time units.
+    pub delta_sync: f64,
     pub n_max: u32,
     pub r_sub: f64,
     pub gamma_sub: f64,
@@ -140,10 +143,23 @@ pub struct Sim {
     pub escape_window: f64,
     /// The integrator occupant: the stepper and the regularisation it runs under.
     pub integrator: IntegratorOccupant,
+    /// The kernel variant, as `SimConfig` serialises it.
+    pub kernel_variant: Value,
+    /// The quality group: the split threshold and the add-ons.
+    pub quality: Quality,
     /// The compute shaders' fast-math setting.
     pub fast_math: FastMath,
     /// The escape rule and the stop option.
     pub escape: Escape,
+}
+
+/// The quality group: the split threshold and whether each add-on runs.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Quality {
+    pub tau: f64,
+    pub spread_copy: bool,
+    pub ftle: bool,
 }
 
 /// The escape group (`gui_state_contract` §2): the rule by its id, its parameters by name, and whether the first
@@ -184,6 +200,12 @@ pub struct Colour {
     pub wires: Vec<[u32; 3]>,
     /// The brightness field, its polarity and the ramp window; `None` where the colouring has no brightness field.
     pub brightness: Option<Brightness>,
+    /// The chart's time axis while it has one, as `RenderState` serialises it.
+    pub time_axis: Option<Value>,
+    /// The rest of the render key (overlays, playhead, hover, debug view), as `RenderState` serialises it; `None` in a
+    /// record without its view tier.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub view: Option<Value>,
 }
 
 /// One colour node: what occupies it, by id, and its parameters.
@@ -197,7 +219,12 @@ pub struct Node {
     pub occupant: Option<String>,
     /// Each parameter's name and components.
     pub params: BTreeMap<String, Vec<f64>>,
-    /// An ejected node's WGSL source; `None` for every shipped node.
+    /// The node's own colour ramp, where it has one.
+    pub ramp: Option<Value>,
+    /// Whether the node ran a text no build ships. Kept apart from `source`: a record without its custom source still
+    /// says which nodes had one, so none is drawn as something else in silence.
+    pub custom: bool,
+    /// A custom node's WGSL source, where the record holds it.
     pub source: Option<String>,
 }
 
@@ -271,6 +298,8 @@ impl Payload {
         for (name, x) in [
             ("t_horizon", sim.t_horizon),
             ("dt_macro", sim.dt_macro),
+            ("delta_sync", sim.delta_sync),
+            ("quality.tau", sim.quality.tau),
             ("r_sub", sim.r_sub),
             ("gamma_sub", sim.gamma_sub),
             ("r_coll", sim.r_coll),
@@ -288,7 +317,7 @@ impl Payload {
                 .values()
                 .map(|&x| ("an escape parameter", x)),
         );
-        for n in &self.colour.nodes {
+        for n in self.colour.iter().flat_map(|c| &c.nodes) {
             floats.extend(
                 n.params
                     .values()
@@ -296,7 +325,7 @@ impl Payload {
                     .map(|&x| ("a colour parameter", x)),
             );
         }
-        if let Some(b) = &self.colour.brightness {
+        if let Some(b) = self.colour.as_ref().and_then(|c| c.brightness.as_ref()) {
             floats.extend(b.ramp_window.iter().map(|&x| ("ramp_window", x)));
         }
         floats.extend(self.tier.settings.values().map(|&x| ("a tier setting", x)));
@@ -341,9 +370,53 @@ impl Payload {
         }
     }
 
-    /// Whether the record's header must say it carries source: some node is ejected WGSL.
+    /// Whether some node's custom source is here.
     pub fn carries_source(&self) -> bool {
-        self.colour.nodes.iter().any(|n| n.source.is_some())
+        self.colour
+            .iter()
+            .flat_map(|c| &c.nodes)
+            .any(|n| n.source.is_some())
+    }
+
+    /// The last tier the payload holds, by what is in it: what its record's flags must say.
+    pub fn held(&self) -> Held {
+        match &self.colour {
+            None => Held::Physics,
+            Some(_) if self.carries_source() => Held::Source,
+            Some(c) if c.view.is_some() => Held::View,
+            Some(_) => Held::Colour,
+        }
+    }
+
+    /// The payload cut to the tiers up to `upto`: without its custom source, then its view, then its colour.
+    pub fn cut(&self, upto: Held) -> Payload {
+        let mut cut = self.clone();
+        if upto < Held::Colour {
+            cut.colour = None;
+        }
+        if let (true, Some(colour)) = (upto < Held::View, &mut cut.colour) {
+            colour.view = None;
+        }
+        if upto < Held::Source {
+            for n in cut.colour.iter_mut().flat_map(|c| &mut c.nodes) {
+                n.source = None;
+            }
+        }
+        cut
+    }
+
+    /// The payload's bytes at each number of tiers.
+    pub fn tiered(&self) -> Result<Tiered, PayloadError> {
+        let upto = |tier| self.cut(tier).to_bytes();
+        Ok(Tiered {
+            physics: upto(Held::Physics)?,
+            colour: upto(Held::Colour)?,
+            view: upto(Held::View)?,
+            source: self
+                .carries_source()
+                .then(|| upto(Held::Source))
+                .transpose()?,
+        })
     }
 }
 
@@ -434,21 +507,41 @@ impl std::fmt::Display for Refusal {
 
 impl std::error::Error for Refusal {}
 
-/// A colouring the reading build does not have, said aloud: the node is drawn with its slot's default instead.
+/// A colouring the record or the reading build does not have, said aloud.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Fallback {
-    pub node: u32,
-    pub kind: String,
-    pub unknown: String,
+pub enum Fallback {
+    /// The record holds no colour: the default stain is drawn.
+    NoColour,
+    /// The record holds no view: the overlays, playhead and hover are the defaults.
+    NoView,
+    /// A custom node's source was not embedded: the node is drawn with its slot empty.
+    NoSource { node: u32, kind: String },
+    /// This build has no such occupant: the node is drawn with its slot's default.
+    Unknown {
+        node: u32,
+        kind: String,
+        unknown: String,
+    },
 }
 
 impl std::fmt::Display for Fallback {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            f,
-            "colour node {} ({}): `{}` is not in this build, drawn with the slot's default",
-            self.node, self.kind, self.unknown
-        )
+        match self {
+            Fallback::NoColour => f.write_str("colour not embedded, drawn with the default stain"),
+            Fallback::NoView => f.write_str("view not embedded, overlays and playhead at their defaults"),
+            Fallback::NoSource { node, kind } => write!(
+                f,
+                "colour node {node} ({kind}): custom source not embedded, drawn without it"
+            ),
+            Fallback::Unknown {
+                node,
+                kind,
+                unknown,
+            } => write!(
+                f,
+                "colour node {node} ({kind}): `{unknown}` is not in this build, drawn with the slot's default"
+            ),
+        }
     }
 }
 
@@ -477,19 +570,15 @@ impl Payload {
         }
         self.check_links(&self.build.entries, reader)?;
         let reuse_stored = self.build.schema == reader.schema;
-        let fallbacks = self
-            .colour
-            .nodes
-            .iter()
-            .filter_map(|n| match (&n.occupant, &n.source) {
-                (Some(id), None) if !(reader.has_occupant)(&n.kind, id) => Some(Fallback {
-                    node: n.id,
-                    kind: n.kind.clone(),
-                    unknown: id.clone(),
-                }),
-                _ => None,
-            })
-            .collect();
+        let fallbacks = match &self.colour {
+            None => vec![Fallback::NoColour],
+            Some(colour) => colour
+                .nodes
+                .iter()
+                .filter_map(|n| fallback(n, reader))
+                .chain(colour.view.is_none().then_some(Fallback::NoView))
+                .collect(),
+        };
         Ok(Recreation {
             fast_math: self.sim.fast_math,
             fallbacks,
@@ -552,4 +641,23 @@ impl Payload {
             lead,
         })
     }
+}
+
+/// What `n` is drawn with instead under `reader`, if not itself.
+fn fallback(n: &Node, reader: &Reader<'_>) -> Option<Fallback> {
+    if n.source.is_some() {
+        return None;
+    }
+    if n.custom {
+        return Some(Fallback::NoSource {
+            node: n.id,
+            kind: n.kind.clone(),
+        });
+    }
+    let id = n.occupant.as_ref()?;
+    (!(reader.has_occupant)(&n.kind, id)).then(|| Fallback::Unknown {
+        node: n.id,
+        kind: n.kind.clone(),
+        unknown: id.clone(),
+    })
 }

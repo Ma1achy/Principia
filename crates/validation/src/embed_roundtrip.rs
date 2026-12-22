@@ -36,6 +36,7 @@ use render::embed::payload::{Brightness, Payload, Polarity};
 use render::embed::png::{compress, export_png, payload_of, read_png, ExportOptions, PixelEmbed};
 use render::embed::reader::Outcome;
 use render::embed::record::{placed_records, record_len};
+use render::embed::tiers::Embedded;
 use render::headless::Image as Readback;
 use serde::Deserialize;
 
@@ -211,7 +212,7 @@ pub fn round_trip_with(side: u32, options: ExportOptions) -> Result<String, Stri
     let image = canvas(side, side);
     let mut file = Vec::new();
     let done = export_png(&image, &written, options, &mut file)?;
-    let PixelEmbed::Embedded(placed) = done.pixels else {
+    let PixelEmbed::Embedded(Embedded { placed, .. }) = done.pixels else {
         return Err(format!(
             "{side}²: the payload was not embedded: {:?}",
             done.pixels

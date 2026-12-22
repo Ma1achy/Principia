@@ -9,6 +9,7 @@
 use render::embed::hybrid::{self, Redundancy, Rotation, DEFAULT};
 use render::embed::reader::{self, Corrupt, CorruptReason, Dihedral, Outcome};
 use render::embed::record::{bit_slot, encode, record_bit, Flags, Record, Variant};
+use render::embed::tiers::Tier;
 use render::embed::writer::{self, EmbedError, Placed};
 use render::embed::{Image, Plane};
 use validation::negative_control;
@@ -55,7 +56,7 @@ fn embedded(
 ) -> (Image, Vec<u8>) {
     let payload = noise(len, seed ^ 0x5EED);
     let mut image = canvas(width, height, seed);
-    hybrid::embed(&mut image, &payload, false, redundancy).expect("the payload embeds");
+    hybrid::embed(&mut image, &payload, Tier::Physics, redundancy).expect("the payload embeds");
     (image, payload)
 }
 
@@ -421,7 +422,7 @@ fn variant(outcome: &Outcome) -> Variant {
 fn embed_hybrid_rotation_tiled_stays_the_default() {
     let payload = noise(CONFIG_PAYLOAD, 5);
     let mut tiled = canvas(256, 256, 5);
-    writer::embed(&mut tiled, &payload, false).expect("the payload embeds");
+    writer::embed(&mut tiled, &payload, Tier::Physics).expect("the payload embeds");
     assert_eq!(
         variant(&hybrid::read(&tiled)),
         Variant::Tiled,
@@ -464,7 +465,7 @@ fn check_layout(
     let bytes = encode(&Record {
         flags: Flags {
             variant: Variant::Hybrid,
-            source: false,
+            tiers: Tier::Physics,
         },
         n_records,
         payload: payload.to_vec(),
@@ -516,8 +517,8 @@ fn embed_hybrid_rotation_layout_is_k_copies_of_each_bit() {
         let before = canvas(512, 512, 6);
         let payload = noise(CONFIG_PAYLOAD, 6);
         let mut image = before.clone();
-        let placed =
-            hybrid::embed(&mut image, &payload, false, redundancy).expect("the payload embeds");
+        let placed = hybrid::embed(&mut image, &payload, Tier::Physics, redundancy)
+            .expect("the payload embeds");
         assert_eq!(
             placed,
             Placed { rgb, alpha },
@@ -535,7 +536,7 @@ negative_control!(
         let before = canvas(512, 512, 6);
         let payload = noise(CONFIG_PAYLOAD, 6);
         let mut image = before.clone();
-        writer::embed(&mut image, &payload, false).expect("the payload embeds");
+        writer::embed(&mut image, &payload, Tier::Physics).expect("the payload embeds");
         check_layout(&before, &image, &payload, Redundancy::K25, 9);
     }
 );
@@ -547,7 +548,7 @@ negative_control!(
 fn tiles_placed(len: usize, redundancy: Redundancy) -> [u16; 5] {
     [64, 128, 256, 512, 1024].map(|size| {
         let mut image = Image::new(size, size, false, vec![0; (size * size * 3) as usize]);
-        match hybrid::embed(&mut image, &vec![0; len], false, redundancy) {
+        match hybrid::embed(&mut image, &vec![0; len], Tier::Physics, redundancy) {
             Ok(placed) => placed.rgb,
             Err(EmbedError::TooSmall { .. }) => 0,
             Err(other) => panic!("the payload did not embed: {other:?}"),
@@ -592,7 +593,8 @@ negative_control!(
         check_capacity(|len, _| {
             [64, 128, 256, 512, 1024].map(|size| {
                 let mut image = Image::new(size, size, false, vec![0; (size * size * 3) as usize]);
-                writer::embed(&mut image, &vec![0; len], false).map_or(0, |placed| placed.rgb)
+                writer::embed(&mut image, &vec![0; len], Tier::Physics)
+                    .map_or(0, |placed| placed.rgb)
             })
         })
     }
@@ -604,7 +606,12 @@ negative_control!(
 fn embed_hybrid_rotation_too_small_is_refused() {
     let before = canvas(128, 128, 7);
     let mut image = before.clone();
-    let result = hybrid::embed(&mut image, &noise(CONFIG_PAYLOAD, 7), false, DEFAULT);
+    let result = hybrid::embed(
+        &mut image,
+        &noise(CONFIG_PAYLOAD, 7),
+        Tier::Physics,
+        DEFAULT,
+    );
     assert_eq!(
         result,
         Err(EmbedError::TooSmall {
@@ -623,7 +630,12 @@ negative_control!(
     expected = "the image was not refused",
     {
         let mut image = canvas(128, 128, 7);
-        let result = hybrid::embed(&mut image, &noise(CONFIG_PAYLOAD, 7), false, Redundancy::K9);
+        let result = hybrid::embed(
+            &mut image,
+            &noise(CONFIG_PAYLOAD, 7),
+            Tier::Physics,
+            Redundancy::K9,
+        );
         assert_eq!(
             result,
             Err(EmbedError::TooSmall {
@@ -974,6 +986,7 @@ mod hybrid_definition {
     use render::embed::hybrid::{self, Redundancy};
     use render::embed::reader::{self, Dihedral, Outcome, Recovered};
     use render::embed::record::Variant;
+    use render::embed::tiers::Tier;
     use render::embed::Image;
     use validation::negative_control;
 
@@ -1078,7 +1091,8 @@ mod hybrid_definition {
             assert_eq!(redundancy.k(), m * m, "§2: k = m²");
             let payload = bytes(CONFIG, u64::from(m));
             let mut image = canvas(WIDTH, HEIGHT, u64::from(m));
-            let placed = hybrid::embed(&mut image, &payload, false, redundancy).expect("embeds");
+            let placed =
+                hybrid::embed(&mut image, &payload, Tier::Physics, redundancy).expect("embeds");
             // §2 by hand: 523 × 347 is 104 × 69 blocks of 5 (3 × 2 RGB tiles, 1 alpha) and 174 × 115 of 3 (5 × 3, 3 × 2).
             assert_eq!(
                 (u32::from(placed.rgb), placed.alpha),
@@ -1096,7 +1110,7 @@ mod hybrid_definition {
         {
             let payload = bytes(CONFIG, 5);
             let mut image = canvas(WIDTH, HEIGHT, 5);
-            hybrid::embed(&mut image, &payload, false, Redundancy::K25).expect("embeds");
+            hybrid::embed(&mut image, &payload, Tier::Physics, Redundancy::K25).expect("embeds");
             // Slot 0 of every RGB tile, at the block's pixel (4, 4): the record's first bit, R.
             for r in 0..2 {
                 for c in 0..3 {
@@ -1145,7 +1159,8 @@ mod hybrid_definition {
             let m = redundancy.block();
             let before = canvas(WIDTH, HEIGHT, 50 + u64::from(m));
             let mut after = before.clone();
-            hybrid::embed(&mut after, &bytes(CONFIG, 7), false, redundancy).expect("embeds");
+            hybrid::embed(&mut after, &bytes(CONFIG, 7), Tier::Physics, redundancy)
+                .expect("embeds");
             check_untouched_outside_the_grids(&before, &after, m);
         }
     }
@@ -1157,7 +1172,8 @@ mod hybrid_definition {
         {
             let before = canvas(WIDTH, HEIGHT, 55);
             let mut after = before.clone();
-            render::embed::writer::embed(&mut after, &bytes(CONFIG, 7), false).expect("embeds");
+            render::embed::writer::embed(&mut after, &bytes(CONFIG, 7), Tier::Physics)
+                .expect("embeds");
             check_untouched_outside_the_grids(&before, &after, 5);
         }
     );
@@ -1228,7 +1244,7 @@ mod hybrid_definition {
     fn embed_hybrid_rotation_report_angle_direction() {
         let payload = bytes(CONFIG, 8);
         let mut image = canvas(256, 256, 8);
-        hybrid::embed(&mut image, &payload, false, Redundancy::K25).expect("embeds");
+        hybrid::embed(&mut image, &payload, Tier::Physics, Redundancy::K25).expect("embeds");
         for (turn, dihedral, degrees) in [
             (7.0, Dihedral::Identity, 7),
             (97.0, Dihedral::Rot90, 7),
@@ -1252,7 +1268,7 @@ mod hybrid_definition {
         {
             let payload = bytes(CONFIG, 8);
             let mut image = canvas(256, 256, 8);
-            hybrid::embed(&mut image, &payload, false, Redundancy::K25).expect("embeds");
+            hybrid::embed(&mut image, &payload, Tier::Physics, Redundancy::K25).expect("embeds");
             check_report(
                 &hybrid::read(&rotate(&image, -34.0)),
                 &payload,
@@ -1285,7 +1301,7 @@ mod hybrid_definition {
     fn noisy_report(redundancy: Redundancy, p: f64, written: Redundancy) {
         let payload = bytes(CONFIG, 9);
         let mut image = canvas(512, 512, 9);
-        hybrid::embed(&mut image, &payload, false, written).expect("embeds");
+        hybrid::embed(&mut image, &payload, Tier::Physics, written).expect("embeds");
         noise(&mut image, p, 90);
         // Alpha too, so §4's searches find no intact alpha record either.
         let draws = bytes(image.pixels().len(), 91);
