@@ -13,6 +13,7 @@ pub mod invariant_gradient_gpu;
 pub mod loop_shape;
 pub mod one_projection_agreement_gpu;
 pub mod parity_harness_gpu;
+pub mod three_arm_gpu;
 pub mod tier_l_gpu;
 pub mod tier_n_gpu;
 pub mod toolchain;
