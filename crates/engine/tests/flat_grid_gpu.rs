@@ -924,7 +924,8 @@ mod survey_variants_gpu {
 
     /// A module with the default pair's entries and the survey's bindings, and no physics: the live-slot list stays
     /// zero, so a march of it ends after one round. Don't build the survey itself with fast math on in a test DX12 runs:
-    /// wgpu compiles that mode with FXC, which cannot unroll the survey's loops (`engine::compute`'s `hlsl`).
+    /// wgpu compiles that mode with FXC, which cannot unroll the survey's loops (`engine::compute`'s `hlsl`). Each
+    /// invocation writes its own element: FXC refuses a write that all of them make to one (X3694).
     fn stand_in() -> String {
         use engine::flat_grid::{COUNT_ENTRY, SCAN_ENTRY, SCATTER_ENTRY, SURVEY_ENTRY};
         // Each entry's buffers after its first uniform, by binding. An entry uses all of them, or its layout would lack
@@ -963,10 +964,12 @@ mod survey_variants_gpu {
                     &format!("@group(0) @binding({at}) var<storage, {kind}> {name}: array<u32>;\n");
                 body += &match *kind {
                     "read" => format!("    x += {name}[0];\n"),
-                    _ => format!("    {name}[0] = min({name}[0], x);\n"),
+                    _ => format!("    {name}[id.x] = min({name}[id.x], x);\n"),
                 };
             }
-            out += &format!("@compute @workgroup_size(64)\nfn {entry}() {{\n{body}}}\n");
+            out += &format!(
+                "@compute @workgroup_size(64)\nfn {entry}(@builtin(global_invocation_id) id: vec3<u32>) {{\n{body}}}\n"
+            );
         }
         out
     }
