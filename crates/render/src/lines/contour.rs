@@ -5,10 +5,15 @@
 //!
 //! Points come out in grid units: sample `(i, j)` is at `[i, j]`. Joining is by the identity of the cell edge a
 //! point is on, never by comparing coordinates, so two segments that share an edge always join.
+//!
+//! [`trace`] places a crossing with the quantity itself where the caller can evaluate it between the samples. Linear
+//! interpolation is off by the square of the cell's size, so a line labelled `E = c` would hold `c` to the grid's
+//! resolution only; solved along the cell edge it holds `c` to rounding on any grid, and the grid decides only which
+//! features are found.
 
 use std::collections::HashMap;
 
-use super::model::Levels;
+use super::model::{ContourSet, Levels};
 use super::polyline::Pt;
 
 /// Values on a regular grid, `size[0]` columns by `size[1]` rows, row-major; `None` where the quantity has no value.
@@ -34,6 +39,23 @@ impl Grid {
     }
 }
 
+/// The most levels a set draws.
+const MAX_LEVELS: usize = 10_000;
+
+/// The range `set`'s levels are spread over while the values in view are `view`: with "follow the view's range" on, the
+/// view's own; off, the range `held` since the set was first drawn on the chart, so a pan or a zoom moves no level. The
+/// caller clears `held` where the set's quantity or the chart is another one.
+///
+/// The plan is unclear here; chose the view's range for a step whether it follows or not because a step's levels are
+/// fixed multiples wherever the view is, and a held range would leave the ground a pan uncovers without lines.
+pub fn level_range(set: &ContourSet, held: &mut Option<[f64; 2]>, view: [f64; 2]) -> [f64; 2] {
+    if set.follow_view || matches!(set.levels, Levels::Step { .. }) {
+        view
+    } else {
+        *held.get_or_insert(view)
+    }
+}
+
 /// The levels of a set over the values in view `[low, high]`: `Count(n)` spreads `n` evenly with both ends included
 /// (a single level sits in the middle), `Step` takes the multiples of its step from its start that fall in range, and
 /// `List` is as given. `log` spaces a count geometrically; it needs a positive range and falls back to linear.
@@ -42,7 +64,7 @@ pub fn levels(spec: &Levels, log: bool, range: [f64; 2]) -> Vec<f64> {
     match spec {
         Levels::List(v) => v.clone(),
         Levels::Count(n) => {
-            let n = *n as usize;
+            let n = (*n as usize).min(MAX_LEVELS);
             let t = |k: usize| {
                 if n == 1 {
                     0.5
@@ -64,7 +86,7 @@ pub fn levels(spec: &Levels, log: bool, range: [f64; 2]) -> Vec<f64> {
             let first = libm::ceil((low - start) / step - 1e-9) as i64;
             let last = libm::floor((high - start) / step + 1e-9) as i64;
             (first..=last)
-                .take(10_000)
+                .take(MAX_LEVELS)
                 .map(|k| start + k as f64 * step)
                 .collect()
         }
@@ -75,26 +97,83 @@ pub fn levels(spec: &Levels, log: bool, range: [f64; 2]) -> Vec<f64> {
 /// and `(i, j + 1)`.
 type Edge = (u8, usize, usize);
 
-fn point(grid: &Grid, level: f64, e: Edge) -> Pt {
+/// The position `t` along the edge `e`, in grid units.
+fn along(e: Edge, t: f64) -> Pt {
     let (kind, i, j) = e;
-    let (a, b) = if kind == 0 {
-        ((i, j), (i + 1, j))
+    if kind == 0 {
+        [i as f64 + t, j as f64]
     } else {
-        ((i, j), (i, j + 1))
-    };
-    let (va, vb) = (
-        grid.at(a.0, a.1).unwrap_or(level),
-        grid.at(b.0, b.1).unwrap_or(level),
+        [i as f64, j as f64 + t]
+    }
+}
+
+/// The quantity at a grid position between the samples, `None` where it has no value.
+pub type Value<'a> = &'a dyn Fn(Pt) -> Option<f64>;
+
+/// The most evaluations one crossing takes: a bracket halved this often is below an `f64`'s spacing.
+const MAX_SOLVE: usize = 80;
+
+/// How close to its level a solved crossing's value is, relative to the level or the edge's own jump, whichever is
+/// larger: a few hundred times `f64`'s rounding, which the quantity's own evaluation spends.
+const SOLVE_TOLERANCE: f64 = 1e-13;
+
+/// Where the quantity crosses `level` on the edge `e`: linear between the two samples, or, with `value`, solved on it.
+/// `None` where the edge has no crossing though its ends lie either side of the level: the quantity has no value at a
+/// point between them, or it is a pole, whose jump grows as the bracket closes. A finite step (a comparison's 0 to 1)
+/// keeps its jump and is a crossing.
+fn crossing(grid: &Grid, level: f64, e: Edge, value: Option<Value>) -> Option<Pt> {
+    let (kind, i, j) = e;
+    let (fa, fb) = (
+        grid.at(i, j)? - level,
+        grid.at(i + usize::from(kind == 0), j + usize::from(kind == 1))? - level,
     );
-    let t = if vb == va {
-        0.5
-    } else {
-        (level - va) / (vb - va)
+    let jump = (fb - fa).abs();
+    let linear = if fa == fb { 0.5 } else { fa / (fa - fb) };
+    let Some(value) = value else {
+        return Some(along(e, linear));
     };
-    [
-        a.0 as f64 + t * (b.0 - a.0) as f64,
-        a.1 as f64 + t * (b.1 - a.1) as f64,
-    ]
+    let tolerance = SOLVE_TOLERANCE * jump.max(level.abs());
+    // Regula falsi with the Illinois halving, a bisection every third step so a kink cannot stall it. Don't take a
+    // free secant or Newton step: past the bracket is another cell, or no system.
+    let (mut lo, mut hi) = ((0.0, fa), (1.0, fb));
+    let (mut wa, mut wb) = (fa, fb);
+    if fa == 0.0 {
+        return Some(along(e, 0.0));
+    }
+    if fb == 0.0 {
+        return Some(along(e, 1.0));
+    }
+    for k in 0..MAX_SOLVE {
+        let middle = 0.5 * (lo.0 + hi.0);
+        let t = if k % 3 == 2 {
+            middle
+        } else {
+            let t = lo.0 + (hi.0 - lo.0) * (wa / (wa - wb));
+            if t > lo.0 && t < hi.0 {
+                t
+            } else {
+                middle
+            }
+        };
+        if t <= lo.0 || t >= hi.0 {
+            break;
+        }
+        let f = value(along(e, t))? - level;
+        if f.abs() <= tolerance {
+            return Some(along(e, t));
+        }
+        if (f > 0.0) == (lo.1 > 0.0) {
+            lo = (t, f);
+            wa = f;
+            wb *= 0.5;
+        } else {
+            hi = (t, f);
+            wb = f;
+            wa *= 0.5;
+        }
+    }
+    let (a, b) = (lo.1.abs(), hi.1.abs());
+    ((hi.1 - lo.1).abs() <= 2.0 * jump).then(|| along(e, if a <= b { lo.0 } else { hi.0 }))
 }
 
 /// The segments of the cell with lower-left sample `(i, j)`, as pairs of edges.
@@ -139,13 +218,39 @@ fn cell(grid: &Grid, level: f64, i: usize, j: usize) -> Vec<(Edge, Edge)> {
     }
 }
 
-/// The contour polylines of `grid` at `level`, in grid units. A closed contour is returned closed.
+/// The contour polylines of `grid` at `level`, in grid units, its crossings linear between the samples. A closed contour
+/// is returned closed.
 pub fn extract(grid: &Grid, level: f64) -> Vec<(Vec<Pt>, bool)> {
+    trace(grid, level, &|_, _| false, None)
+}
+
+/// [`extract`] with each crossing solved on `value` where it is given, and no segment in a cell `(i, j)` that is `cut`:
+/// one an angle's seam runs through, where the quantity jumps by a turn and crosses no level.
+pub fn trace(
+    grid: &Grid,
+    level: f64,
+    cut: &dyn Fn(usize, usize) -> bool,
+    value: Option<Value>,
+) -> Vec<(Vec<Pt>, bool)> {
     let [w, h] = grid.size;
+    let mut placed: HashMap<Edge, Option<Pt>> = HashMap::new();
     let mut segments: Vec<(Edge, Edge)> = Vec::new();
     for j in 0..h.saturating_sub(1) {
         for i in 0..w.saturating_sub(1) {
-            segments.extend(cell(grid, level, i, j));
+            let found = cell(grid, level, i, j);
+            if found.is_empty() || cut(i, j) {
+                continue;
+            }
+            for (a, b) in found {
+                let [a_at, b_at] = [a, b].map(|e| {
+                    *placed
+                        .entry(e)
+                        .or_insert_with(|| crossing(grid, level, e, value))
+                });
+                if a_at.is_some() && b_at.is_some() {
+                    segments.push((a, b));
+                }
+            }
         }
     }
     // Each edge is shared by at most two segments, the cell either side of it.
@@ -211,7 +316,7 @@ pub fn extract(grid: &Grid, level: f64) -> Vec<(Vec<Pt>, bool)> {
             head.reverse();
         }
         let edges: Vec<Edge> = head.into_iter().chain(chain).collect();
-        let mut points: Vec<Pt> = edges.iter().map(|e| point(grid, level, *e)).collect();
+        let mut points: Vec<Pt> = edges.iter().filter_map(|e| placed[e]).collect();
         if closed {
             points.pop();
         }
@@ -339,6 +444,132 @@ mod tests {
                 })
                 .collect()
         })
+    );
+
+    // Pass criteria, written before the run: on a grid of 21 samples each way the level 0.25 of `h² + v²` is solved to
+    // 1e-12 at every vertex (the linear crossing is about 1e-3 off); the poles of `1/h` are no contour of level 5, which
+    // is one line; a comparison's step is one line at the step to 1e-12.
+    fn check_solved(solve: bool) {
+        let n = 21;
+        let at = |p: Pt| p.map(|c| -1.0 + 2.0 * c / (n - 1) as f64);
+        let lines_of = |src: &str, level: f64| {
+            let e = Expr::parse(src, &["h", "v"]).unwrap();
+            let value = move |p: Pt| e.eval(&at(p));
+            trace(
+                &field(src, n),
+                level,
+                &|_, _| false,
+                solve.then_some(&value as Value),
+            )
+        };
+        for p in &lines_of("h^2 + v^2", 0.25)[0].0 {
+            let [x, y] = at(*p);
+            let off = (x * x + y * y - 0.25).abs();
+            assert!(off < 1e-12, "a vertex is {off} off its level");
+        }
+        // `h = 0.03` is the pole, off every sample column.
+        assert_eq!(lines_of("1/(h - 0.03)", 5.0).len(), 1, "the pole is drawn");
+        let step = lines_of("h < 0.03", 0.5);
+        assert_eq!(step.len(), 1, "the step is drawn");
+        assert!(step[0].0.iter().all(|p| (at(*p)[0] - 0.03).abs() < 1e-12));
+    }
+
+    #[test]
+    fn contour_solved() {
+        check_solved(true);
+    }
+
+    negative_control!(
+        contour_solved,
+        "the crossings left linear between the samples",
+        expected = "off its level",
+        check_solved(false)
+    );
+
+    // Pass criterion, written before the run: `atan2(v, h)` at level 1 is one ray, drawn on the side of positive `h`
+    // only; the seam along negative `h`, where the angle jumps by a turn, is no line.
+    fn check_seam(cut_it: bool) {
+        let n = 20;
+        let g = field("atan2(v, h)", n);
+        let cut = |i: usize, j: usize| {
+            let c = [(i, j), (i + 1, j), (i, j + 1), (i + 1, j + 1)].map(|(i, j)| g.at(i, j));
+            let (lo, hi) = c
+                .iter()
+                .flatten()
+                .fold((f64::MAX, f64::MIN), |(l, h), v| (l.min(*v), h.max(*v)));
+            cut_it && hi - lo > core::f64::consts::PI
+        };
+        let lines = trace(&g, 1.0, &cut, None);
+        let middle = (n - 1) as f64 / 2.0;
+        assert!(
+            lines
+                .iter()
+                .flat_map(|l| &l.0)
+                .all(|p| p[0] >= middle - 1.0),
+            "a line along the seam"
+        );
+        assert!(!lines.is_empty());
+    }
+
+    #[test]
+    fn contour_seam() {
+        check_seam(true);
+    }
+
+    negative_control!(
+        contour_seam,
+        "the seam's cells traced like any other",
+        expected = "a line along the seam",
+        check_seam(false)
+    );
+
+    // Pass criteria, written before the run: with follow off a pan (the values in view from [0, 1] to [1, 3]) leaves a
+    // count's levels as they were; with it on they are the new view's; a step's are its multiples in the new view.
+    fn check_follow(follow_by_default: bool) {
+        let mut set = ContourSet {
+            name: String::new(),
+            visible: true,
+            expr: "h".to_owned(),
+            read_at: crate::lines::model::ReadAt::StartingState,
+            levels: Levels::Count(3),
+            log_spacing: false,
+            follow_view: follow_by_default,
+            line: crate::lines::model::LineRef::named(crate::lines::model::GRID),
+        };
+        let mut held = None;
+        let mut over = |set: &ContourSet, view| {
+            levels(
+                &set.levels,
+                set.log_spacing,
+                level_range(set, &mut held, view),
+            )
+        };
+        assert_eq!(over(&set, [0.0, 1.0]), [0.0, 0.5, 1.0]);
+        assert_eq!(
+            over(&set, [1.0, 3.0]),
+            [0.0, 0.5, 1.0],
+            "a pan moved the levels"
+        );
+        set.follow_view = true;
+        assert_eq!(over(&set, [1.0, 3.0]), [1.0, 2.0, 3.0]);
+        set.follow_view = false;
+        set.levels = Levels::Step {
+            start: 0.0,
+            step: 1.0,
+        };
+        assert_eq!(over(&set, [1.0, 3.0]), [1.0, 2.0, 3.0]);
+    }
+
+    #[test]
+    fn contour_levels_follow() {
+        check_follow(false);
+    }
+
+    negative_control!(
+        contour_levels_follow,
+        "a set that follows the view by default",
+        expected = "a pan moved the levels",
+        check_follow(true)
     );
 
     fn check_levels(levels: LevelsFn) {

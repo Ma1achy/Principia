@@ -89,8 +89,14 @@ pub trait EngineSide {
         None
     }
 
-    /// The starting-state quantities of the quad's samples for the contour sets; `None` where the records hold none.
+    /// The quad's samples for the contour sets read at the playhead; `None` where the records hold none.
     fn figure_scalars(&self) -> Option<FigureScalars> {
+        None
+    }
+
+    /// The plane the figure's quads are cells of and where the view is on it, for the lines evaluated on the chart's
+    /// decode; `None` where the side has no chart.
+    fn figure_plane(&self) -> Option<FigurePlane> {
         None
     }
 
@@ -569,7 +575,16 @@ impl FigureGround {
     }
 }
 
-/// The starting-state quantities the contours read, one value per field sample: the descriptor each record holds.
+/// The plane the figure's quads are cells of, and the view on it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FigurePlane {
+    /// The key the quads are computed under, less what no decode reads.
+    pub anchor: SimConfig,
+    /// The view's map to the anchor's plane.
+    pub map: ViewMap,
+}
+
+/// The quantities a contour set at the playhead reads, one value per field sample, from the records the picture draws.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FigureScalars {
     /// Which payload the samples are of: a contour set is evaluated again when it changes.
@@ -2720,6 +2735,23 @@ impl EngineSide for RealSide {
         let mut scalars = canvas.scalars()?;
         scalars.rect = self.view_map(drawn).rect_in_view(drawn.grid.rect());
         Some(scalars)
+    }
+
+    fn figure_plane(&self) -> Option<FigurePlane> {
+        let sim = self.store.sim();
+        let on = |anchor: &SimConfig| {
+            Some(FigurePlane {
+                map: ViewMap::between(&anchor.plane, &sim.plane)?,
+                anchor: anchor.keyed(),
+            })
+        };
+        // A side that computes no quads has no anchor: the view is then its own.
+        self.anchor.as_ref().and_then(on).or_else(|| {
+            Some(FigurePlane {
+                anchor: sim.keyed(),
+                map: ViewMap::identity(),
+            })
+        })
     }
 
     fn recompute(&mut self) {

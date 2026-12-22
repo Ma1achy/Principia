@@ -16,6 +16,23 @@ use crate::headless::{Headless, Name};
 use crate::mock::MockEngine;
 use crate::side::{EngineSide, MockSide, RealSide};
 
+/// Runs frames of Explore until the contour lines are at rest, as they arrive some frames after the picture: for a test
+/// that compares two pictures, or that asks whether the app is at rest.
+pub fn settle_lines(app: &mut App<RealSide>, h: &mut Headless) {
+    let begun = std::time::Instant::now();
+    loop {
+        let _ = h.frame(app, Vec::new());
+        if !app.lines.busy() {
+            return;
+        }
+        assert!(
+            begun.elapsed().as_secs() < 60,
+            "the lines are never at rest"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
 /// The mock's slice frame, the defaults on its chart `z_α × z_β`: the normal and both targets `z_q3` (gui_state_contract
 /// §2).
 pub const SLICE_FRAME: SliceFrame = SliceFrame::along(Z_Q3);

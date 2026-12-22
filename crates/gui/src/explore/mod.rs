@@ -13,6 +13,7 @@ pub mod breadcrumb;
 pub mod chart_outline;
 pub mod clamped_marks;
 pub mod compass;
+pub mod contours;
 pub mod direction_label;
 pub mod footer;
 
