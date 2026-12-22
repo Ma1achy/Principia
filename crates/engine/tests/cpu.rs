@@ -67,6 +67,7 @@ mod general_numerical_solve;
 mod graph_opens;
 mod hold_class;
 mod hold_encode;
+mod horizon_playhead;
 mod inspector;
 mod inspector_routing;
 mod inspector_traces;

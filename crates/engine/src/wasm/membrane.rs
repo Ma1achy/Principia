@@ -250,11 +250,15 @@ impl Remote {
     /// Writes `call` over the state shown. An undo is not: only the engine's history knows what it restores.
     fn show(&mut self, call: &Call) {
         if let Call::SetField(edit) | Call::SetFieldUnder { edit, .. } = call {
+            let ends = store::Ends::of(&self.shown.sim, &self.shown.render);
             store::write(
                 &mut self.shown.sim,
                 &mut self.shown.render,
                 edit.edit.clone(),
             );
+            if let Some(at) = ends.playhead_after(&self.shown.sim, &self.shown.render) {
+                self.shown.render.playhead = at;
+            }
         }
     }
 

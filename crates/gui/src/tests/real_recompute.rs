@@ -37,9 +37,11 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use engine::contract::interface::EngineInterface;
+use engine::contract::render_state::Playhead;
 use engine::contract::set_field::{Edit, RenderField, SetField, SimField};
 use engine::contract::sim_config::Horizon;
 use engine::field::{Cancel, Cpu, Field, FieldBackend, Outcome, Stored};
+use engine::outcome_presets::Preset;
 use engine::quadtree::march::Threaded;
 use engine::quadtree::planner::QuadSource;
 use engine::quadtree::Quad;
@@ -1598,5 +1600,80 @@ fn real_outcomes_only_payload_reads_on_the_default_grid() {
         let mut inputs = crate::real::blank().inputs;
         inputs.delta_sync = 0.0;
         check_outcomes_grid(&inputs)
+    });
+}
+
+/// The app's horizon taken to `to` by the Run window's Recompute, the playhead at rest on it, and undone.
+fn check_horizon_playhead(to: f64, press: bool) {
+    let probe = Arc::new(Probe::default());
+    let (mut app, mut h) = run_window(&probe);
+    let t = app.side().engine().snapshot().sim.horizon.t;
+    app.side().engine().set_field(SetField {
+        edit: Edit::Render(RenderField::Playhead(Playhead { t })),
+        no_history: true,
+    });
+    let read = |app: &mut App<RealSide>| {
+        let s = app.side().engine().snapshot();
+        [s.sim.horizon.t, s.render.playhead.t]
+    };
+    let before = read(&mut app);
+    window_holds_still(&mut app, &mut h);
+    app.windows.run.t_horizon = to;
+    if press {
+        click_scope(&mut h, &mut app, run::RECOMPUTE);
+    }
+    assert_eq!(read(&mut app), [to, to], "the horizon and the playhead");
+    app.side().engine().undo();
+    assert_eq!(read(&mut app), before, "undone");
+}
+
+// Criterion: the Run window's horizon, lowered or raised, takes the playhead at rest on it along, and one undo restores
+// both. Control: a Recompute never pressed.
+#[test]
+fn the_run_windows_horizon_takes_the_playhead() {
+    check_horizon_playhead(2.0, true);
+    check_horizon_playhead(60.0, true);
+    rejects("a Recompute never pressed", || {
+        check_horizon_playhead(2.0, false)
+    });
+}
+
+/// Fails unless a capture opened with these flags shows its horizon's time.
+fn check_capture(preset: Option<Preset>, horizon: Option<&str>, want: f64, on: fn(&mut RealSide)) {
+    let (mut side, _) = crate::cli::real::open_capture_following(
+        Arc::new(Cpu),
+        preset,
+        &[],
+        None,
+        horizon,
+        (None, None),
+        &[],
+    )
+    .expect("the capture's side");
+    on(&mut side);
+    let s = side.engine().snapshot();
+    assert_eq!(
+        [s.sim.horizon.t, s.render.playhead.t],
+        [want, want],
+        "the capture's horizon and playhead"
+    );
+}
+
+// Criterion: a capture opens with its playhead on its horizon, given by its flag, by its preset or by neither. Control:
+// the capture view's own time under a horizon of 2.
+#[test]
+fn a_capture_starts_at_its_horizon() {
+    check_capture(None, Some("2"), 2.0, |_| {});
+    check_capture(None, None, crate::defaults::T_MAX, |_| {});
+    let own = Preset::ShapeSphere.sim().horizon.t;
+    check_capture(Some(Preset::ShapeSphere), None, own, |_| {});
+    rejects("the capture view's time", || {
+        check_capture(None, Some("2"), 2.0, |side| {
+            let t = crate::real::capture_view().1.playhead.t;
+            side.engine().set_field(SetField {
+                edit: Edit::Render(RenderField::Playhead(Playhead { t })),
+                no_history: true,
+            });
+        })
     });
 }
