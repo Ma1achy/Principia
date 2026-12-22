@@ -727,7 +727,9 @@ sequences, measurement and research tools, the browser build and the release che
   (TASK-M8-08)
 - Listen, 1: the signal, spectrum, pitch, windows, channels and loudness from the one computeIC integration, with
   the audio out (TASK-M8-12)
-- Keyboard scopes, global and in-scope keys, focus ring and breadcrumb (07_keyboard.png) (TASK-M8-13)
+- Keyboard scopes, global and in-scope keys, focus ring and breadcrumb (07_keyboard.png) (TASK-M8-13). Built, and
+  checked on the real engine: every key row in both modes, held keys at the GUI's own rate, K at the view's centre with
+  the pointer off the figure, and the `?` sheet taking every key
 - Run window: integration, escape and refinement settings under their contract names (04_windows.png) (TASK-M8-24)
 - Quality warnings (Green / Yellow / Red), per-choice suppression, and the target-utilisation ceiling (TASK-M8-25)
 - Telemetry: the full calibration record, binding resource, throttling inference, passive mode (TASK-M8-26)

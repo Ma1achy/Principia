@@ -651,15 +651,24 @@ fn key(key: Key, modifiers: Modifiers) -> Event {
     }
 }
 
-/// The events `take_keys` leaves to egui of `events`, then the layer's run on `focus`.
+/// The events `take_keys` leaves to egui of `events`, key presses, then the layer's run on `focus`; the keys then come
+/// up, a press of a key still down being the system's repeat.
 fn step(
     ctx: &egui::Context,
     keyboard: &mut Keyboard,
     focus: &mut Focus,
     events: Vec<Event>,
 ) -> Vec<Event> {
-    let mut r = raw(events);
+    let mut r = raw(events.clone());
     keyboard.take_keys(ctx, &mut r);
+    let _ = keyboard.run(ctx, Mode::Explore, focus, 0.0);
+    let mut up = raw(events);
+    for event in &mut up.events {
+        if let Event::Key { pressed, .. } = event {
+            *pressed = false;
+        }
+    }
+    keyboard.take_keys(ctx, &mut up);
     let _ = keyboard.run(ctx, Mode::Explore, focus, 0.0);
     r.events
 }
