@@ -922,15 +922,61 @@ mod survey_variants_gpu {
         (slots, key)
     }
 
+    /// A module with the default pair's entries and the survey's bindings, and no physics: the live-slot list stays
+    /// zero, so a march of it ends after one round. Don't build the survey itself with fast math on in a test DX12 runs:
+    /// wgpu compiles that mode with FXC, which cannot unroll the survey's loops (`engine::compute`'s `hlsl`).
+    fn stand_in() -> String {
+        use engine::flat_grid::{COUNT_ENTRY, SCAN_ENTRY, SCATTER_ENTRY, SURVEY_ENTRY};
+        // Each entry's buffers after its first uniform, by binding. An entry uses all of them, or its layout would lack
+        // the rest; `min` with what is there leaves a zero list at zero.
+        let entries: [(&str, &[&str]); 4] = [
+            (
+                SURVEY_ENTRY,
+                &[
+                    "uniform",
+                    "read",
+                    "read_write",
+                    "read_write",
+                    "read_write",
+                    "read",
+                ],
+            ),
+            (COUNT_ENTRY, &["read", "read", "read", "read_write"]),
+            (SCAN_ENTRY, &["read_write", "read_write"]),
+            (
+                SCATTER_ENTRY,
+                &["read", "read", "read", "read", "read_write"],
+            ),
+        ];
+        let mut out = String::new();
+        for (e, (entry, buffers)) in entries.iter().enumerate() {
+            out += &format!("@group(0) @binding(0) var<uniform> u{e}: vec4<u32>;\n");
+            let mut body = format!("    var x = u{e}.x;\n");
+            for (b, kind) in buffers.iter().enumerate() {
+                let (name, at) = (format!("b{e}_{b}"), b + 1);
+                if *kind == "uniform" {
+                    out += &format!("@group(0) @binding({at}) var<uniform> {name}: vec4<u32>;\n");
+                    body += &format!("    x += {name}.x;\n");
+                    continue;
+                }
+                out +=
+                    &format!("@group(0) @binding({at}) var<storage, {kind}> {name}: array<u32>;\n");
+                body += &match *kind {
+                    "read" => format!("    x += {name}[0];\n"),
+                    _ => format!("    {name}[0] = min({name}[0], x);\n"),
+                };
+            }
+            out += &format!("@compute @workgroup_size(64)\nfn {entry}() {{\n{body}}}\n");
+        }
+        out
+    }
+
     /// Pass criterion, written before the run: a quad's march under a key in one math mode creates pipelines compiled
     /// with that mode and none with the other, for each mode in turn on one device.
     fn check_binds_the_keys_mode(key_in: fn(MarchKey, FastMath) -> MarchKey) {
         use engine::quadtree::gpu::{OnGpu, SurveyRun};
         let h = GpuHarness::new().unwrap_or_else(|e| panic!("{e}"));
-        let wgsl = std::fs::read_to_string(
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/spirv/survey.wgsl"),
-        )
-        .expect("the survey's module: run `cargo xtask build-kernel` first");
+        let wgsl = stand_in();
         let (slots, key) = bench(0.5);
         for (mode, other) in [(FastMath::Off, FastMath::On), (FastMath::On, FastMath::Off)] {
             let gpu = OnGpu::new(h.device(), h.queue(), &wgsl, modules())
