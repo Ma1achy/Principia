@@ -46,7 +46,6 @@ use std::time::{Duration, Instant};
 #[cfg(feature = "controls")]
 use super::Fault;
 use super::{gpu_source, OnCpu, SurveyField};
-use crate::contract::fast_math::FastMath;
 use crate::contract::sim_config::{
     EscapeRule, Horizon, Integrator, Regularisation, SimConfig, Stepper, Window,
 };
@@ -87,11 +86,7 @@ fn view(horizon: f64) -> SimConfig {
 
 /// A GPU's identity: any will do, the source only reports it.
 fn gpu() -> Device {
-    Gpu::web(
-        "test",
-        "host-lanes",
-        ModuleHash::of("fn main() {}", FastMath::Off),
-    )
+    Gpu::web("test", "host-lanes", ModuleHash::of("fn main() {}"))
 }
 
 /// The request for the quad at `address`, `n` texels across, keyed on `source`'s device.
@@ -451,7 +446,7 @@ fn check_modules_keyed(identity: fn(&super::Modules) -> ModuleHash) {
 
 #[test]
 fn the_module_identity_covers_every_module_the_source_compiles() {
-    check_modules_keyed(|m| m.hash(FastMath::Off));
+    check_modules_keyed(|m| m.hash());
 }
 
 validation::negative_control!(
@@ -459,7 +454,7 @@ validation::negative_control!(
     "an identity of the base module alone",
     expected = "two builds with different pair modules share a module identity",
     {
-        check_modules_keyed(|m| ModuleHash::of(&m.base, FastMath::Off));
+        check_modules_keyed(|m| ModuleHash::of(&m.base));
     }
 );
 

@@ -268,7 +268,7 @@ pub(super) fn check_ends(a: &View, b: &View, plane_only: bool) -> Result<(), Pat
     let mut sb = b.sim.keyed();
     sb.plane = a.sim.plane.clone();
     sb.chart.window = a.sim.chart.window;
-    if a.sim.keyed() != sb {
+    if a.sim.keyed() != sb || a.sim.slice != b.sim.slice || a.sim.lock != b.sim.lock {
         return Err(PathError::Refused(
             "ends differing in more than the window: a chart change is the blend's",
         ));

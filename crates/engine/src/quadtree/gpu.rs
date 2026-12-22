@@ -30,7 +30,6 @@ use super::device::{Device, Gpu, ModuleHash};
 use super::march::Threaded;
 use crate::checkerboard::Checker;
 use crate::compute::ComputeError;
-use crate::contract::fast_math::FastMath;
 use crate::contract::sim_config::{EscapeRule, Integrator, SimConfig};
 use crate::field::kept::check_landing;
 use crate::field::record::narrow_descriptor;
@@ -40,7 +39,7 @@ use crate::field::{
 use crate::first_slice::{narrow, uniforms_for, MarchKey};
 use crate::flat_grid::{
     cpu_rounds, cpu_rounds_on, survey_uniforms, Chunk, CpuSurvey, FlatGrid, Index, Slots, Survey,
-    SurveyPipelines,
+    SurveyModes,
 };
 use crate::variants::{plain_lane, ModuleLoader};
 
@@ -124,23 +123,28 @@ fn zero_carried(marks: &mut [u32]) {
 pub struct OnGpu {
     device: wgpu::Device,
     queue: wgpu::Queue,
-    pipelines: Arc<SurveyPipelines>,
+    pipelines: Arc<SurveyModes>,
 }
 
 impl OnGpu {
-    /// The survey on `device` from the base module `wgsl` and the pairs' `modules`, compiled under `setting`.
+    /// The survey on `device` from the base module `wgsl` and the pairs' `modules`, each march compiled in its
+    /// key's math mode.
     pub fn new(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         wgsl: &str,
         modules: ModuleLoader,
-        setting: FastMath,
     ) -> Result<Self, ComputeError> {
         Ok(Self {
             device: device.clone(),
             queue: queue.clone(),
-            pipelines: Arc::new(SurveyPipelines::new(device, wgsl, modules, setting)?),
+            pipelines: Arc::new(SurveyModes::new(device, wgsl, modules)?),
         })
+    }
+
+    /// The pipelines of each math mode, those marched so far created.
+    pub fn pipelines(&self) -> &SurveyModes {
+        &self.pipelines
     }
 }
 
@@ -165,7 +169,7 @@ impl SurveyRun for OnGpu {
             .rounds(
                 &self.device,
                 &self.queue,
-                &self.pipelines,
+                self.pipelines.of(key.fast_math),
                 Chunk::MARCH,
                 &Index::Compacted,
                 None,
@@ -212,7 +216,7 @@ impl SurveyRun for OnGpu {
 struct KeptOnGpu {
     device: wgpu::Device,
     queue: wgpu::Queue,
-    pipelines: Arc<SurveyPipelines>,
+    pipelines: Arc<SurveyModes>,
     survey: Survey,
     slots: usize,
 }
@@ -233,7 +237,7 @@ impl KeptRun for KeptOnGpu {
             .rounds(
                 &self.device,
                 &self.queue,
-                &self.pipelines,
+                self.pipelines.of(key.fast_math),
                 Chunk::MARCH,
                 &Index::Compacted,
                 None,
@@ -913,9 +917,9 @@ impl Modules {
         Ok(Self { base, variants })
     }
 
-    /// The hash of every module under `setting`: the base, then each pair's entry and text, so a pair's module rebuilt
+    /// The hash of every module: the base, then each pair's entry and text, so a pair's module rebuilt
     /// with the base unchanged is another module.
-    pub fn hash(&self, setting: FastMath) -> ModuleHash {
+    pub fn hash(&self) -> ModuleHash {
         let mut all = self.base.clone();
         for (v, text) in &self.variants {
             all.push('\0');
@@ -923,7 +927,7 @@ impl Modules {
             all.push('\0');
             all.push_str(text);
         }
-        ModuleHash::of(&all, setting)
+        ModuleHash::of(&all)
     }
 
     /// A loader that gives each pair's module from these texts, never from disk.
@@ -945,7 +949,7 @@ impl Modules {
 }
 
 /// The GPU's quad source on `device` (opened from `adapter`), its survey modules read once from `dir` ([`Modules`]),
-/// compiled under `setting`, and the identity its quads are keyed on. `driver` is the driver's version where the
+/// and the identity its quads are keyed on. `driver` is the driver's version where the
 /// adapter reports none (Metal: the system's); an error where the modules are not built or the adapter cannot be keyed.
 pub fn open_source(
     adapter: &wgpu::AdapterInfo,
@@ -953,7 +957,6 @@ pub fn open_source(
     queue: &wgpu::Queue,
     dir: &std::path::Path,
     driver: Option<&str>,
-    setting: FastMath,
 ) -> Result<Threaded, String> {
     let modules = Modules::read(dir)?;
     let reported = super::device::reported_driver(adapter);
@@ -962,9 +965,8 @@ pub fn open_source(
     } else {
         reported
     };
-    let identity = Gpu::native(adapter, &driver, modules.hash(setting))?;
-    let run =
-        OnGpu::new(device, queue, &modules.base, modules.loader(), setting).map_err(|e| e.0)?;
+    let identity = Gpu::native(adapter, &driver, modules.hash())?;
+    let run = OnGpu::new(device, queue, &modules.base, modules.loader()).map_err(|e| e.0)?;
     Ok(gpu_source(SurveyField::new(run), identity))
 }
 

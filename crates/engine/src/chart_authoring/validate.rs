@@ -290,7 +290,7 @@ impl<C: Authored> ValidatedChart<C> {
 
 /// What resolve reads of a validated chart (lowering contract Part 5): the chart, the type its compute key hashes,
 /// its kind, and whether its kinds demand a curve tangent or invariant targets among the chart uniforms. The keys and
-/// the dispatch are TASK-M4-08's.
+/// the dispatch are [`resolve`](crate::resolve::resolve)'s.
 #[derive(Clone, Copy, Debug)]
 pub struct Resolved<'a, C> {
     /// The chart.

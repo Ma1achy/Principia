@@ -121,6 +121,7 @@
 //!   missing any one of its moves is rejected, and so is the table with a move added that nothing does.
 
 use super::cache::{QuadCache, QuadKey};
+use crate::contract::keys::SimKey;
 use crate::contract::sim_config::{ChartId, KernelVariant, Mapping, Stepper};
 use crate::field::{Cancel, FieldError};
 use crate::field_service::Body;
@@ -711,8 +712,6 @@ fn sim_variants() -> Vec<(&'static str, SimConfig)> {
         s.chart.id = ChartId::third_body([3.0, 4.0, 5.0]).expect("positive masses")
     });
     with("plane", &|s| s.plane.z0[2] += 0.25);
-    with("slice", &|s| s.slice.frame.tau1 += 0.5);
-    with("lock", &|s| s.lock.locked = !s.lock.locked);
     with("links", &|s| {
         s.links.mass.params.insert("probe".into(), 3.0);
     });
@@ -720,6 +719,7 @@ fn sim_variants() -> Vec<(&'static str, SimConfig)> {
     with("kernel_variant", &|s| {
         s.kernel_variant = KernelVariant::BringUp
     });
+    with("fast_math", &|s| s.fast_math = FastMath::On);
     with("horizon", &|s| s.horizon.t += 1.0);
     with("horizon's Δ_sync", &|s| s.horizon.delta_sync = 0.25);
     with("escape", &|s| {
@@ -769,6 +769,43 @@ fn check_key_fields(make: &dyn Fn() -> QuadCache) {
         "an anchor differing only in its window misses"
     );
 }
+
+/// Criterion: a quad kept under an anchor is found under the anchor with its slice frame or its lock changed.
+fn check_frame_and_lock_keep_the_quad(key: &dyn Fn(&SimConfig, &Quad) -> QuadKey) {
+    let quad = Quad {
+        address: cell(1),
+        n: 8,
+    };
+    let mut cache = QuadCache::default();
+    assert!(
+        cache.insert(key(&sim(2.0), &quad), outcomes_body(8)),
+        "kept"
+    );
+    let (mut turned, mut locked) = (sim(2.0), sim(2.0));
+    turned.slice.frame.tau1 += 0.5;
+    locked.lock.locked = !locked.lock.locked;
+    for (what, s) in [("slice frame", turned), ("lock", locked)] {
+        assert!(
+            cache.get(&key(&s, &quad)).is_some(),
+            "a {what} edit loses the quads held"
+        );
+    }
+}
+
+#[test]
+fn the_slice_frame_and_the_lock_keep_the_quads_held() {
+    check_frame_and_lock_keep_the_quad(&cpu_key);
+}
+
+validation::negative_control!(
+    the_slice_frame_and_the_lock_keep_the_quads_held,
+    "a key that keeps the slice frame and the lock",
+    expected = "a slice frame edit loses the quads held",
+    check_frame_and_lock_keep_the_quad(&|anchor, quad| QuadKey {
+        sim: SimKey::raw(anchor.clone()),
+        ..cpu_key(anchor, quad)
+    })
+);
 
 #[test]
 fn a_key_differing_in_any_one_field_misses() {
@@ -3245,11 +3282,7 @@ validation::negative_control!(
         let todo: Vec<_> = order
             .iter()
             .map(|&address| QuadKey {
-                sim: {
-                    let mut s = anchor.clone();
-                    s.chart.window = Window::SQUARE;
-                    s
-                },
+                sim: SimKey::of(&anchor),
                 address,
                 n,
                 source: Source::cpu(),
@@ -3934,7 +3967,9 @@ fn check_window_in_key(reset: bool) {
     let key = |s: &SimConfig| {
         let mut k = cpu_key(s, &quad);
         if reset {
-            k.sim.chart.window = Window::SQUARE;
+            let mut config = k.sim.config().clone();
+            config.chart.window = Window::SQUARE;
+            k.sim = SimKey::raw(config);
         }
         k
     };
@@ -3966,7 +4001,7 @@ fn check_masses_kept(rebuild_from_f32: bool) {
             sim.chart.id = crate::field::chart::third_body(masses).id();
         }
         let key = cpu_key(&anchor, &quad);
-        for id in [sim.chart.id, key.sim.chart.id] {
+        for id in [sim.chart.id, key.sim.config().chart.id] {
             let ChartId::ThirdBody { masses: got } = id else {
                 panic!("the quad left the free-fall plane");
             };
@@ -4303,7 +4338,7 @@ fn check_device_in_key(make: &dyn Fn() -> QuadCache) {
         address: cell(1),
         n: 8,
     };
-    let module = ModuleHash::of(MODULE_A, FastMath::Off);
+    let module = ModuleHash::of(MODULE_A);
     let gpu = lavapipe("Mesa 24.0.5", module);
     let on = |device: Device| QuadKey::from(&sim(2.0), &quad, Source::Real(device));
     let native = |backend, name: &str, vendor, driver: &str, module| {
@@ -4348,17 +4383,7 @@ fn check_device_in_key(make: &dyn Fn() -> QuadCache) {
         ("the driver", on(lavapipe("Mesa 24.1.0", module))),
         (
             "the module",
-            on(lavapipe(
-                "Mesa 24.0.5",
-                ModuleHash::of(MODULE_B, FastMath::Off),
-            )),
-        ),
-        (
-            "the module's fast-math setting",
-            on(lavapipe(
-                "Mesa 24.0.5",
-                ModuleHash::of(MODULE_A, FastMath::On),
-            )),
+            on(lavapipe("Mesa 24.0.5", ModuleHash::of(MODULE_B))),
         ),
     ];
     let mut cache = make();
@@ -4392,33 +4417,10 @@ validation::negative_control!(
     check_device_in_key(&|| QuadCache::faulty(1 << 20, Fault::IgnoreDriver))
 );
 
-fn check_module_hash(hash: &dyn Fn(&str, FastMath) -> ModuleHash) {
-    let a = hash(MODULE_A, FastMath::Off);
-    assert_eq!(
-        a,
-        hash(MODULE_A, FastMath::Off),
-        "the same module hashes alike"
-    );
-    assert_ne!(a, hash(MODULE_B, FastMath::Off), "the module's text");
-    assert_ne!(a, hash(MODULE_A, FastMath::On), "the module's setting");
-}
-
-#[test]
-fn a_module_hash_differs_with_its_text_and_its_setting() {
-    check_module_hash(&ModuleHash::of);
-}
-
-validation::negative_control!(
-    a_module_hash_differs_with_its_text_and_its_setting,
-    "a hash of the text alone does not see the fast-math setting",
-    expected = "the module's setting",
-    check_module_hash(&|wgsl, _| ModuleHash::of(wgsl, FastMath::Off))
-);
-
 type Native = dyn Fn(&wgpu::AdapterInfo, &str, ModuleHash) -> Result<Device, String>;
 
 fn check_native(native: &Native) {
-    let module = ModuleHash::of(MODULE_A, FastMath::Off);
+    let module = ModuleHash::of(MODULE_A);
     let vulkan = adapter(wgpu::Backend::Vulkan, "llvmpipe", 0x10005);
     // Metal reports no driver, so its reported driver is empty and its caller must give the system's version.
     let metal = adapter(wgpu::Backend::Metal, "Apple M2", 0);
@@ -4469,7 +4471,7 @@ validation::negative_control!(
 );
 
 fn check_web(web: &dyn Fn(&str, &str, ModuleHash) -> Device) {
-    let module = ModuleHash::of(MODULE_A, FastMath::Off);
+    let module = ModuleHash::of(MODULE_A);
     let held = web("apple", "metal-3", module);
     let Device::Gpu(g) = &held else {
         panic!("the browser's device is the CPU");
@@ -4482,7 +4484,7 @@ fn check_web(web: &dyn Fn(&str, &str, ModuleHash) -> Device) {
     );
     assert_ne!(held, web("nvidia", "metal-3", module), "the vendor");
     assert_ne!(held, web("apple", "common-3", module), "the architecture");
-    let rebuilt = ModuleHash::of(MODULE_B, FastMath::Off);
+    let rebuilt = ModuleHash::of(MODULE_B);
     assert_ne!(held, web("apple", "metal-3", rebuilt), "the module");
     let native = lavapipe("Mesa 24.0.5", module);
     assert_ne!(held, native, "a native adapter");
@@ -4682,7 +4684,7 @@ fn check_copy_bodies(through_image: bool) {
     let image = poles.image(own);
     let anchor = sim(2.0);
     let key_of = |k: u32| QuadKey {
-        sim: anchor.clone(),
+        sim: SimKey::raw(anchor.clone()),
         address: super::cache::keyed_address(image, own, k),
         n,
         source: Source::cpu(),
@@ -4829,7 +4831,7 @@ validation::negative_control!(
     "a key that keeps the anchor's quality",
     expected = "a tau change re-keys the quad",
     check_tau_keeps_the_key(&|anchor, quad| QuadKey {
-        sim: anchor.clone(),
+        sim: SimKey::raw(anchor.clone()),
         ..QuadKey::from(anchor, quad, Source::cpu())
     })
 );

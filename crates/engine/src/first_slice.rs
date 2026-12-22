@@ -50,6 +50,7 @@ use kernel::stage::decode::{
 };
 
 use crate::compute::ComputeError;
+use crate::contract::fast_math::FastMath;
 use crate::contract::sim_config::{
     Chart, ChartId, Collision, Horizon, Integrator, KernelVariant, Links, Lock, Plane, Quality,
     SimConfig, Slice, SliceFrame, Window, Z_Q3,
@@ -130,6 +131,7 @@ impl<C: SliceChart> Quad<C> {
             links: Links::defaults(),
             integrator: Integrator::default(),
             kernel_variant: KernelVariant::Physics,
+            fast_math: Default::default(),
             horizon: Horizon::at(0.0),
             collision: Collision::default(),
             escape: Default::default(),
@@ -352,7 +354,7 @@ pub fn today<C: SliceChart>(quad: &Quad<C>) -> Vec<DecodeOut<f32>> {
 }
 
 /// What a march reads from the sim key, as dispatch validates it: the f32 loop values, the landing grid, the collision
-/// threshold and the stop option.
+/// threshold, the stop option and the compute math mode.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct MarchKey {
     /// The loop values at f32 ([`crate::dispatch::validate::Validated::wrapper_uniforms_f32`]).
@@ -365,14 +367,16 @@ pub struct MarchKey {
     /// Whether the first escape label stops the march ([`crate::dispatch::validate::Validated::stop_on_escape`]): off,
     /// the default, the label is live; on, the first label ends the march and stays (`kernel::driver::cadence`'s note).
     pub stop_on_escape: bool,
+    /// The math mode a GPU march's pipelines are compiled with; the CPU's march has one and ignores it.
+    pub fast_math: FastMath,
 }
 
-/// The march key of `sim`: its horizon, its `Δ_sync` and its escape group's stop option, every other field Part 3's
-/// default. The one place a `SimConfig`'s clock and stop option become the engine's `SimUniforms`.
+/// The compute uniforms of `sim`: its horizon, its `Δ_sync` and its escape group's stop option, every other field
+/// Part 3's default. The one place a `SimConfig`'s clock and stop option become the engine's `SimUniforms`.
 ///
 /// Under `none` the key's `Δ_sync` and `N_max` must make whole blocks within the interval step cap
 /// ([`crate::dispatch::validate::check_none_interval`]).
-pub fn uniforms_for(sim: &SimConfig) -> Result<MarchKey, DispatchError> {
+pub fn sim_uniforms(sim: &SimConfig) -> Result<SimUniforms, DispatchError> {
     let key = SimUniforms {
         t_horizon: sim.horizon.t,
         dt_macro: dt_macro_for(sim.horizon.t),
@@ -383,7 +387,15 @@ pub fn uniforms_for(sim: &SimConfig) -> Result<MarchKey, DispatchError> {
     if sim.integrator.regularisation == crate::contract::sim_config::Regularisation::None {
         crate::dispatch::validate::check_none_grid(key.delta_sync, key.n_max)?;
     }
-    march_key(&key)
+    Ok(key)
+}
+
+/// The march key of `sim`: its [`sim_uniforms`] as dispatch validates them, and its math mode.
+pub fn uniforms_for(sim: &SimConfig) -> Result<MarchKey, DispatchError> {
+    Ok(MarchKey {
+        fast_math: sim.fast_math,
+        ..march_key(&sim_uniforms(sim)?)?
+    })
 }
 
 /// The sim key with horizon `t` and every other field Part 3's default, `dt_macro` the horizon's (R-132), as dispatch
@@ -405,6 +417,7 @@ pub fn march_key(key: &SimUniforms) -> Result<MarchKey, DispatchError> {
         delta_sync: valid.delta_sync_f32(),
         radius: valid.collision_radius(),
         stop_on_escape: valid.stop_on_escape(),
+        fast_math: FastMath::default(),
     })
 }
 

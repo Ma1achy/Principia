@@ -62,7 +62,7 @@ pub fn named(a: &View, b: &View) -> Named {
     let mut rest = b.sim.keyed();
     rest.plane = a.sim.plane.clone();
     rest.chart.window = a.sim.chart.window;
-    if a.sim.keyed() != rest {
+    if a.sim.keyed() != rest || a.sim.slice != b.sim.slice || a.sim.lock != b.sim.lock {
         return Named::BlockLine;
     }
     match a.window() {

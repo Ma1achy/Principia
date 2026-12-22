@@ -331,6 +331,36 @@ struct Slot {
     making: Mutex<()>,
 }
 
+/// The survey's pipelines under each compute math mode, one set a mode: a march binds its key's
+/// ([`MarchKey::fast_math`]), so a change of mode never runs code compiled with the other. A mode no march asks for
+/// compiles nothing.
+pub struct SurveyModes {
+    off: SurveyPipelines,
+    on: SurveyPipelines,
+}
+
+impl SurveyModes {
+    /// Both modes' pipelines from the base survey module `wgsl` and the pairs' `modules`; none is created yet.
+    pub fn new(
+        device: &wgpu::Device,
+        wgsl: &str,
+        modules: ModuleLoader,
+    ) -> Result<Self, ComputeError> {
+        Ok(Self {
+            off: SurveyPipelines::new(device, wgsl, modules.clone(), FastMath::Off)?,
+            on: SurveyPipelines::new(device, wgsl, modules, FastMath::On)?,
+        })
+    }
+
+    /// The pipelines compiled with `mode`.
+    pub fn of(&self, mode: FastMath) -> &SurveyPipelines {
+        match mode {
+            FastMath::Off => &self.off,
+            FastMath::On => &self.on,
+        }
+    }
+}
+
 /// The survey's pipelines, each created on first use and then kept, and shareable across threads: a thread that wants an
 /// entry another is compiling waits for it. Don't create entries up front: a pipeline is a full shader compile (the
 /// march's is the longest the GPU tests wait on), and a frame uses the march, the list's three passes and the resolve.
@@ -363,6 +393,11 @@ impl SurveyPipelines {
             slots: Default::default(),
             pairs: std::array::from_fn(|_| Slot::default()),
         })
+    }
+
+    /// The math mode they are compiled with.
+    pub fn setting(&self) -> FastMath {
+        self.setting
     }
 
     /// How many entries have been created.

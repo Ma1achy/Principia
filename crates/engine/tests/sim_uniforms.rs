@@ -1058,11 +1058,10 @@ fn collision_softening_defaults_every_value_on_the_sim_key() {
     check_every_value_keyed(&SimUniforms::sim_key_bytes);
 }
 
-/// `key_of` changes for a change to each carried value.
-fn check_every_value_keyed(key_of: &dyn Fn(&SimUniforms) -> Vec<u8>) {
+/// The defaults with each carried value changed in turn, named.
+pub(crate) fn every_value_changed() -> [(&'static str, SimUniforms); 17] {
     let d = SimUniforms::default();
-    let base = key_of(&d);
-    let changed: [(&str, SimUniforms); 17] = [
+    [
         (
             "t_horizon",
             SimUniforms {
@@ -1122,8 +1121,13 @@ fn check_every_value_keyed(key_of: &dyn Fn(&SimUniforms) -> Vec<u8>) {
                 ..d
             },
         ),
-    ];
-    for (name, u) in changed {
+    ]
+}
+
+/// `key_of` changes for a change to each carried value.
+fn check_every_value_keyed(key_of: &dyn Fn(&SimUniforms) -> Vec<u8>) {
+    let base = key_of(&SimUniforms::default());
+    for (name, u) in every_value_changed() {
         assert_ne!(key_of(&u), base, "{name} is off the sim key");
     }
 }

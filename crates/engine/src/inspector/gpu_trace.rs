@@ -39,7 +39,7 @@ use kernel::stage::survey::{load_mark, load_state, SlotMark};
 use crate::contract::sim_config::{Integrator, Latent, SimConfig};
 use crate::field::occupant::bind;
 use crate::first_slice::{narrow, uniforms_for, MarchKey};
-use crate::flat_grid::{cpu_rounds, survey_uniforms, Chunk, Index, Slots, Survey, SurveyPipelines};
+use crate::flat_grid::{cpu_rounds, survey_uniforms, Chunk, Index, Slots, Survey, SurveyModes};
 use crate::hover::path::Walk;
 use crate::precision::{decode_only, march_key};
 use crate::quadtree::gpu::{flat_grid_of, pad, Modules};
@@ -185,23 +185,22 @@ impl Rounds for OnHost {
 pub struct OnDevice {
     device: wgpu::Device,
     queue: wgpu::Queue,
-    pipelines: SurveyPipelines,
+    pipelines: SurveyModes,
 }
 
 impl OnDevice {
-    /// The survey on `device` from the modules `cargo xtask build-kernel` wrote under `dir`, compiled under `setting`;
-    /// an error where they are not built.
+    /// The survey on `device` from the modules `cargo xtask build-kernel` wrote under `dir`, each march compiled in
+    /// its key's math mode; an error where they are not built.
     pub fn open(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         dir: &std::path::Path,
-        setting: crate::contract::fast_math::FastMath,
     ) -> Result<Self, String> {
         let modules = Modules::read(dir)?;
         Ok(Self {
             device: device.clone(),
             queue: queue.clone(),
-            pipelines: SurveyPipelines::new(device, &modules.base, modules.loader(), setting)
+            pipelines: SurveyModes::new(device, &modules.base, modules.loader())
                 .map_err(|e| e.0)?,
         })
     }
@@ -224,7 +223,7 @@ impl Rounds for OnDevice {
             .rounds(
                 &self.device,
                 &self.queue,
-                &self.pipelines,
+                self.pipelines.of(key.fast_math),
                 Chunk::intervals(1),
                 &Index::Compacted,
                 None,
