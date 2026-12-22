@@ -80,7 +80,17 @@ pub fn render(
             draw.groups.len()
         ));
     }
-    let pipeline = checked(device, draw.entry, || {
+    let pipeline = pipeline(device, draw, target.format)?;
+    render_with(device, queue, &pipeline, draw.groups, target)
+}
+
+/// [`render`]'s pipeline: `draw`'s module at its entry point, over the full target, into `format`.
+pub fn pipeline(
+    device: &wgpu::Device,
+    draw: &Draw<'_>,
+    format: wgpu::TextureFormat,
+) -> Result<wgpu::RenderPipeline, String> {
+    checked(device, draw.entry, || {
         let fs = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some(draw.entry),
             source: wgpu::ShaderSource::Wgsl(draw.module.into()),
@@ -110,7 +120,7 @@ pub fn render(
                 entry_point: Some(draw.entry),
                 compilation_options: Default::default(),
                 targets: &[Some(wgpu::ColorTargetState {
-                    format: target.format,
+                    format,
                     blend: None,
                     write_mask: wgpu::ColorWrites::ALL,
                 })],
@@ -118,7 +128,17 @@ pub fn render(
             multiview_mask: None,
             cache: None,
         })
-    })?;
+    })
+}
+
+/// [`render`]'s draw, by a `pipeline` made for `groups`' layouts and `target`'s format; another is refused by wgpu.
+pub fn render_with(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    pipeline: &wgpu::RenderPipeline,
+    groups: &[&wgpu::BindGroup],
+    target: Target,
+) -> Result<Image, String> {
     let extent = wgpu::Extent3d {
         width: target.width,
         height: target.height,
@@ -154,8 +174,8 @@ pub fn render(
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            pass.set_pipeline(&pipeline);
-            for (g, group) in (0u32..).zip(draw.groups) {
+            pass.set_pipeline(pipeline);
+            for (g, group) in (0u32..).zip(groups) {
                 pass.set_bind_group(g, *group, &[]);
             }
             pass.draw(0..3, 0..1);

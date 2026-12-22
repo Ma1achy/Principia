@@ -440,3 +440,44 @@ negative_control!(
     expected = "the CPU's pole value",
     check_poles(true)
 );
+
+/// The words two views write on one scene, drawn in turn: first, second, then the first again, by its kept pipeline.
+fn alternate(first: u32, second: u32) -> [u32; 3] {
+    let gpu = GpuHarness::new().unwrap_or_else(|e| panic!("{e}"));
+    let scene = Scene::lattice(DecodeChart::Latent, [1, 1], 1).expect("a scene");
+    [first, second, first].map(|word| {
+        let view = format!(
+            "fn view(rc: RenderContext, l: Lanes) -> vec4<u32> {{ return vec4<u32>({word}u); }}"
+        );
+        scene
+            .draw_view(
+                gpu.device(),
+                gpu.queue(),
+                &view,
+                render::bind::ViewOutput::Words,
+            )
+            .expect("the view draws")
+            .words(0, 0)[0]
+    })
+}
+
+/// A scene keeps the pipelines it made, and still draws the module it is given, bit for bit.
+#[test]
+fn a_scene_draws_the_module_it_is_given() {
+    assert_eq!(
+        alternate(7, 9),
+        [7, 9, 7],
+        "a kept pipeline drew another module"
+    );
+}
+
+negative_control!(
+    a_scene_draws_the_module_it_is_given,
+    "the first module drawn in the second's place",
+    expected = "a kept pipeline drew another module",
+    assert_eq!(
+        alternate(7, 7),
+        [7, 9, 7],
+        "a kept pipeline drew another module"
+    )
+);

@@ -14,7 +14,10 @@ mod scratch;
 mod stand_in_support;
 
 mod bench;
+mod ci_caches;
 mod ci_gpu_kernel;
+#[cfg(unix)]
+mod ci_mesa_shaders;
 mod ci_win_mtimes;
 mod ci_win_no_wsl;
 mod ci_win_retry;
@@ -54,6 +57,7 @@ mod lint_wgsl_views;
 mod naga_validate;
 mod paths;
 mod scratch_guard;
+mod shards;
 mod stand_in;
 mod unexpected_cfgs;
 mod web_membrane;

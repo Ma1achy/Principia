@@ -1,0 +1,39 @@
+# lavapipe's compiled shaders, kept from one run to the next. Compiling a shader to machine code is most of a render
+# test's time, and Mesa keeps what it compiled in a folder of files, each named by a hash of the shader, the
+# pipeline's state, the driver's and LLVM's builds, and some of the CPU's features. So a pull request's changed shader is
+# compiled, and only an unchanged one is read back. The rest of the CPU is in the cache's key (mesa_shaders.sh).
+#
+# Used twice in a job: before its tests, to restore; after them with `save: "true"`, which keeps the folder, from main
+# only. The nightly run restores nothing, so every shader is compiled from nothing once a day. What it then keeps, if
+# that set of shaders wasn't kept before, is the folder later runs find first: the way old shaders leave the cache.
+name: mesa-shaders
+description: lavapipe's compiled shaders, restored before a job's tests and kept after them on main
+inputs:
+  name:
+    description: What the job runs, one word; jobs that draw different shaders keep separate folders
+    required: true
+  save:
+    description: '"true" after the tests'
+    required: false
+    default: "false"
+runs:
+  using: composite
+  steps:
+    - id: keys
+      shell: bash
+      env:
+        NAME: ${{ inputs.name }}
+      run: bash "$GITHUB_ACTION_PATH/mesa_shaders.sh" >> "$GITHUB_OUTPUT"
+    - if: inputs.save != 'true' && github.event_name != 'schedule'
+      uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      with:
+        path: ~/.cache/mesa_shader_cache
+        key: ${{ steps.keys.outputs.key }}
+        restore-keys: ${{ steps.keys.outputs.prefix }}
+    # A key that exists is left as it is: the folder holds the same shaders. Never an empty folder: its key is the one a
+    # restore asks for first, so it would hide every other.
+    - if: inputs.save == 'true' && github.ref == 'refs/heads/main' && steps.keys.outputs.empty == 'false'
+      uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      with:
+        path: ~/.cache/mesa_shader_cache
+        key: ${{ steps.keys.outputs.key }}
