@@ -15,7 +15,7 @@ conditions, integrate every pixel, colour each by how it ends, and measure what 
 ## Build and test
 - `cargo xtask build-kernel` before GPU tests; `cargo nextest run` for tests.
 - `cargo fmt` and `cargo clippy --workspace --all-targets -- -D warnings` must be clean.
-- On the Mac, compile through the job queue (`orch/`), never directly.
+- On the Mac, compile through the job queue (`orch/` on the X10 drive, outside the repo), never directly.
 
 ## Quality bar
 - A test that guards a property has a control arm that fails when it's broken. A test that can't fail isn't one.
@@ -34,10 +34,10 @@ brackets after it for reference: "the real field in the window (TASK-C1-01)", ne
 
 ## Decisions
 Nothing is set in stone; the code is the source of truth. When the plan or a doc is unclear, wrong or has a gap,
-make the call: change the code and the plan text, and give a one-line reason in the PR description. Nothing else:
-no decision log, no quoting the owner, no ruling, requirement or review ids in code, docs or PR text, no "Was" or
-"Removed lines" notes. No backwards compatibility: there is no old app and no old files. Where the plan asks to
-keep an old path, format, conversion or fixture, delete that line from the plan instead.
+make the call: change the code and the plan text, leave one line in the code where it fills a gap ("The plan is
+unclear here; chose X because Y"), and give a one-line reason in the PR. Nothing else: no decision log, no quoting
+the owner, no ruling, requirement or review ids in code, docs or PR text, no "Was" or "Removed lines" notes. No
+backwards compatibility: where the plan asks to keep an old path, format, conversion or fixture, delete that line.
 
 ## Comments
 Comments explain the code: algorithms, architecture, non-obvious implementation details, and
