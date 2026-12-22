@@ -882,6 +882,12 @@ pub(crate) struct CheckerControls {
     pub still_camera: bool,
     /// An export neither turns the checkerboard off nor waits: the figure is whole for it at once.
     pub ignores_export: bool,
+    /// The side's count of quads still to do reads copy 0 alone.
+    pub counts_copy_zero_only: bool,
+    /// In a gesture a cover quad held in either flavour is not asked again: its second half is never marched.
+    pub cover_any_flavour: bool,
+    /// In a gesture a cover quad's march is dropped once it is held.
+    pub drops_cover_marches: bool,
 }
 
 /// Why a side has no GPU source: it was opened without one.
@@ -947,6 +953,9 @@ pub struct RealSide {
     pub(crate) checker_controls: CheckerControls,
     #[cfg(test)]
     pub(crate) checkered_asks: u64,
+    /// The landing and flavour of the jobs asked, in order, a run of one once: `true` checkered.
+    #[cfg(test)]
+    pub(crate) asked_flavours: Vec<(Option<u32>, bool)>,
     cancelled: Vec<QuadAddress>,
     /// The quad's texel resolution `N`, as the control last set it.
     quad_n: usize,
@@ -1108,6 +1117,8 @@ impl RealSide {
             checker_controls: CheckerControls::default(),
             #[cfg(test)]
             checkered_asks: 0,
+            #[cfg(test)]
+            asked_flavours: Vec::new(),
             cancelled: Vec::new(),
             quad_n: crate::real::QUAD_N,
             anchor: None,
@@ -1227,6 +1238,8 @@ impl RealSide {
             checker_controls: CheckerControls::default(),
             #[cfg(test)]
             checkered_asks: 0,
+            #[cfg(test)]
+            asked_flavours: Vec::new(),
             cancelled: Vec::new(),
             quad_n: crate::real::QUAD_N,
             anchor: None,
@@ -2067,9 +2080,21 @@ impl RealSide {
     /// Whether the cover cell `c` is worth asking for: not held, and not one whose every view cell below it is already
     /// drawn from a held quad (a zoom in on held quads asks for nothing coarser). A cell off the view, which the
     /// prefetch wants, has no view cell below it and is wanted.
-    fn cover_needed(cache: &QuadCache, anchor: &SimConfig, w: &Wanted, c: QuadAddress) -> bool {
+    /// `whole`, the step's second half: a cover quad held checkered is still to ask.
+    fn cover_needed(
+        cache: &QuadCache,
+        anchor: &SimConfig,
+        w: &Wanted,
+        c: QuadAddress,
+        whole: bool,
+    ) -> bool {
         let key_of = |address: QuadAddress| w.key_at(anchor, address, 0, w.landing);
-        if cache.contains(&key_of(c)) {
+        let held = if whole {
+            cache.holds(&key_of(c))
+        } else {
+            cache.contains(&key_of(c))
+        };
+        if held {
             return false;
         }
         let below: Vec<QuadAddress> = w
@@ -2081,8 +2106,10 @@ impl RealSide {
         if below.is_empty() {
             return true;
         }
+        // In the whole half a cell drawn from a quad held checkered is still to do.
         let drawn: HashSet<QuadAddress> = draw::draw_list(&below, cache, &key_of)
             .iter()
+            .filter(|d| !whole || cache.holds(&key_of(d.from)))
             .map(|d| d.cell)
             .collect();
         below.iter().any(|g| !drawn.contains(g))
@@ -2101,17 +2128,32 @@ impl RealSide {
         let n = w.n;
         // Not checkering, a quad held checkered is still to do: its fill-in is to come. Every quad of the view counts,
         // asked or not: in a gesture the view's own wait, and a waiting export must not read the source idle.
+        // Every copy the picture resolves, a refused one aside: in a gesture no copy past 0 is asked, and an export
+        // waiting on a picture whose copies are still checkered must not read the source idle.
+        #[cfg(test)]
+        let todo_copies = if self.checker_controls.counts_copy_zero_only {
+            0
+        } else {
+            self.asked_copies(&w.grid, n)
+        };
+        #[cfg(not(test))]
+        let todo_copies = self.asked_copies(&w.grid, n);
         let todo = w
             .order
             .iter()
-            .filter(|a| {
-                let key = &w.keys[a];
+            .filter(|a| !self.failed.contains(a))
+            .flat_map(|a| (0..=todo_copies).map(move |copy| (*a, copy)))
+            .filter(|&(a, copy)| {
+                if copy > 0 && self.refused_copies.contains(&(w.keys[&a].address, copy)) {
+                    return false;
+                }
+                let key = w.key_at(anchor, a, copy, w.landing);
                 let held = if self.checkering {
-                    self.cache.contains(key)
+                    self.cache.contains(&key)
                 } else {
-                    self.cache.holds(key)
+                    self.cache.holds(&key)
                 };
-                !held && !self.failed.contains(a)
+                !held
             })
             .count();
         self.queued = if self.halted { 0 } else { todo };
@@ -2120,12 +2162,19 @@ impl RealSide {
         }
         // In a gesture: the cover, and the view's own quads already computing (they are not thrown away by a small
         // pan; one the view has left is no longer among the view's and is cancelled).
+        // While stepping, the step's whole half asks a cover quad held checkered again: else the held half would go
+        // on two landings at the next checkered half.
+        #[cfg(test)]
+        let whole_half = !self.checkering && !self.checker_controls.cover_any_flavour;
+        #[cfg(not(test))]
+        let whole_half = !self.checkering;
+        let whole_half = whole_half && self.step.is_some();
         let asked: Vec<QuadAddress> = match &self.cover {
             None => w.order.clone(),
             Some(cover) => cover
                 .iter()
                 .copied()
-                .filter(|c| Self::cover_needed(&self.cache, anchor, w, *c))
+                .filter(|c| Self::cover_needed(&self.cache, anchor, w, *c, whole_half))
                 .chain(
                     w.order
                         .iter()
@@ -2233,6 +2282,24 @@ impl RealSide {
             .map(|(_, key)| key.address)
             .collect();
         drop(failed);
+        // While stepping in a gesture, every cover quad's march is kept, held or not: the next half continues it, so
+        // a pan's landing is marched in halves rather than from zero each landing.
+        #[cfg(test)]
+        let keeps_cover = !self.checker_controls.drops_cover_marches;
+        #[cfg(not(test))]
+        let keeps_cover = true;
+        let mut asked_keep = plan.keep.clone();
+        if let (Some(cover), Some(_), true) = (&self.cover, self.step, keeps_cover) {
+            let copies = settings.copies;
+            for &c in cover {
+                for copy in 0..=copies {
+                    let key = w.key_at(anchor, c, copy, w.landing).at_landing(None);
+                    if !asked_keep.contains(&key) {
+                        asked_keep.push(key);
+                    }
+                }
+            }
+        }
         self.rank = plan.rank;
         if !cancelled.is_empty() {
             self.cancelled = cancelled;
@@ -2243,6 +2310,12 @@ impl RealSide {
         #[cfg(test)]
         {
             self.checkered_asks += plan.submit.iter().filter(|r| r.key.checkered).count() as u64;
+            for r in &plan.submit {
+                let half = (r.key.landing, r.key.checkered);
+                if self.asked_flavours.last() != Some(&half) {
+                    self.asked_flavours.push(half);
+                }
+            }
         }
         let mut jobs = Vec::new();
         if let Some(quads) = self.quads() {
@@ -2260,7 +2333,7 @@ impl RealSide {
         } else {
             tree
         };
-        let keep = engine::quadtree::keep::order(&camera, &settings, anchor, n, &plan.keep, &tree);
+        let keep = engine::quadtree::keep::order(&camera, &settings, anchor, n, &asked_keep, &tree);
         if let Some(quads) = self.quads() {
             quads.keep(&keep);
         }
@@ -2653,6 +2726,33 @@ impl RealSide {
         }
         let key_of = |address| w.key_at(anchor, address, 0, landing);
         draw::draw_list(&cells, &self.cache, &key_of).len() as f64 / cells.len() as f64
+    }
+
+    /// Presents the picture shown again with no colour kept: every texel a landing behind shaded from its record under
+    /// the landing before's inputs, the rest under the picture's. The same records drawn both ways: the kept-colour
+    /// test's reference.
+    #[cfg(test)]
+    pub(crate) fn reshade_every_texel_behind(&self) {
+        use engine::render::pipeline_cache::{HOLD_BEHIND, HOLD_FRESH};
+        let (Some(canvas), Some(p)) = (&self.canvas, &self.presented) else {
+            return;
+        };
+        let current = canvas.current().1;
+        let Some(hold) = &current.hold else { return };
+        let classes = p
+            .shown
+            .iter()
+            .map(|&t| if t.is_some() && t != p.landing { HOLD_BEHIND } else { HOLD_FRESH } as u8)
+            .collect();
+        canvas.set_payload(crate::real::Payload {
+            serial: current.serial | 1 << 62,
+            hold: Some(Arc::new(crate::real::held::PictureHold {
+                after: u64::MAX,
+                classes,
+                behind: hold.behind,
+            })),
+            ..(*current).clone()
+        });
     }
 
     /// How many landings the presented picture's stalest texel stands behind its landing; `None` before one is.

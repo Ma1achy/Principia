@@ -883,6 +883,10 @@ struct Play {
     resting: Option<u32>,
     /// The checkered jobs the side asked for.
     checkered: u64,
+    /// The landing and flavour of the jobs asked in play, a run of one once: `true` checkered.
+    flavours: Vec<(Option<u32>, bool)>,
+    /// The marches begun from zero after the play's first landing.
+    from_zero_after_first: u64,
     /// The most landings one texel went on in one job of the play, from a kept march.
     max_step: u32,
     landing: Option<Option<u32>>,
@@ -890,8 +894,8 @@ struct Play {
     drawn: Vec<(SimConfig, Body)>,
     /// The figure as the export reads it, on the frame the play presented its last landing, and at rest.
     in_play: Vec<u8>,
-    /// A hash of the records drawn on that frame: two runs' figures there are of the same records where it agrees.
-    in_play_records: u64,
+    /// The same picture presented again with no colour kept, every texel behind shaded from its record.
+    in_play_reshaded: Vec<u8>,
     pixels: Vec<u8>,
 }
 
@@ -992,11 +996,13 @@ fn play(setting: Checkerboard, controls: CheckerControls, pan: bool) -> Play {
     // the play goes at the march's pace, whatever the machine's load.
     let mut moving = Vec::new();
     let mut in_play = Vec::new();
-    let mut in_play_records = 0;
+    let mut in_play_reshaded = Vec::new();
     let mut max_step = 0;
     let mut frames = 0u32;
     let play_end = Instant::now() + Duration::from_secs(300);
     let mut span = [0.0, 0.0, 1.0, 1.0];
+    let flavours_before = side.asked_flavours.len();
+    let mut from_zero_first = None;
     for k in landing(2) + 1..=landing(3) {
         let mut t = f64::from(k) / 8.0;
         // In a pan the view's own quads wait for the camera to stop: the landing is given a few frames instead.
@@ -1018,14 +1024,14 @@ fn play(setting: Checkerboard, controls: CheckerControls, pan: bool) -> Play {
             let drawn = draw(&side);
             // The play's last landing presented checkered: the picture whose kept colours the kept-colour test reads,
             // the same landing in every run.
-            if side.lag() == Some(1) && side.drawn_landing() == Some(Some(landing(3))) {
+            // Once: the picture shown again is no longer the one whose colours were kept.
+            if in_play.is_empty()
+                && side.lag() == Some(1)
+                && side.drawn_landing() == Some(Some(landing(3)))
+            {
                 in_play = drawn;
-                in_play_records = {
-                    use std::hash::{Hash, Hasher};
-                    let mut h = std::collections::hash_map::DefaultHasher::new();
-                    format!("{:?}", side.drawn_bodies()).hash(&mut h);
-                    h.finish()
-                };
+                side.reshade_every_texel_behind();
+                in_play_reshaded = draw(&side);
             }
             moving.extend(side.lag());
             max_step = max_step.max(side.marched().map_or(0, |m| m.max_step));
@@ -1038,7 +1044,11 @@ fn play(setting: Checkerboard, controls: CheckerControls, pan: bool) -> Play {
             t += 1e-9;
             std::thread::sleep(Duration::from_millis(2));
         }
+        from_zero_first.get_or_insert(side.marched().map_or(0, |m| m.from_zero));
     }
+    let flavours = side.asked_flavours[flavours_before..].to_vec();
+    let from_zero_after_first =
+        side.marched().map_or(0, |m| m.from_zero) - from_zero_first.unwrap_or(0);
     // At rest, the camera's clock running on: a pan ends once it has stood still a while.
     let rest_end = Instant::now() + Duration::from_secs(300);
     let mut rested = 0;
@@ -1058,12 +1068,14 @@ fn play(setting: Checkerboard, controls: CheckerControls, pan: bool) -> Play {
         moving,
         resting: side.lag(),
         checkered: side.checkered_asks,
+        flavours,
+        from_zero_after_first,
         max_step,
         landing: side.drawn_landing(),
         quads: side.refinement().map_or(0, |r| r.quads),
         drawn: side.drawn_bodies(),
         in_play,
-        in_play_records,
+        in_play_reshaded,
         pixels,
     }
 }
@@ -1457,6 +1469,61 @@ fn checkerboard_a_playhead_far_ahead_is_caught_up_whole() {
     });
 }
 
+fn check_halves(run: &Play) {
+    assert!(
+        run.flavours.iter().any(|&(_, c)| c),
+        "the pan asked no checkered half: {:?}",
+        run.flavours
+    );
+    // Every checkered half asked is followed by its own whole half before the next landing's checkered one.
+    for pair in run.flavours.windows(2) {
+        if let [(k, true), (next, true)] = *pair {
+            panic!("a checkered half at {k:?} was followed by another at {next:?}: no whole half between them");
+        }
+    }
+    assert_eq!(
+        run.from_zero_after_first, 0,
+        "{} marches began from zero after the pan's first landing",
+        run.from_zero_after_first
+    );
+}
+
+/// In a pan under Motion only, each landing is marched in two halves: a checkered half and then its whole one, the
+/// cover's marches kept between them, so no march after the first landing begins from zero. Controls: a cover quad held
+/// in either flavour never asked again; a cover quad's march dropped once held.
+#[test]
+fn checkerboard_in_a_pan_each_landing_is_marched_in_halves() {
+    check_halves(&play(
+        Checkerboard::MotionOnly,
+        CheckerControls::default(),
+        true,
+    ));
+    rejects_with(
+        "the second half never asked",
+        "no whole half between",
+        || {
+            check_halves(&play(
+                Checkerboard::MotionOnly,
+                CheckerControls {
+                    cover_any_flavour: true,
+                    ..Default::default()
+                },
+                true,
+            ))
+        },
+    );
+    rejects_with("the cover's marches dropped", "began from zero", || {
+        check_halves(&play(
+            Checkerboard::MotionOnly,
+            CheckerControls {
+                drops_cover_marches: true,
+                ..Default::default()
+            },
+            true,
+        ))
+    });
+}
+
 /// Motion only checkers a play the camera pans through, Off never does. Control: the side that reads the camera as
 /// still.
 #[test]
@@ -1484,19 +1551,19 @@ fn checkerboard_in_a_pan_motion_only_checkers() {
     );
 }
 
-fn check_kept(kept: &Play, reshaded: &Play) {
+fn check_kept(run: &Play) {
     assert!(
-        kept.moving.contains(&1),
+        run.moving.contains(&1),
         "the play presented no picture a landing behind"
     );
     assert!(
-        !kept.in_play.is_empty() && !reshaded.in_play.is_empty(),
-        "the play presented its last landing checkered in neither run"
+        !run.in_play.is_empty() && run.in_play.len() == run.in_play_reshaded.len(),
+        "the play never presented its last landing checkered"
     );
-    let differ = kept
+    let differ = run
         .in_play
         .chunks(4)
-        .zip(reshaded.in_play.chunks(4))
+        .zip(run.in_play_reshaded.chunks(4))
         .filter(|(a, b)| a != b)
         .count();
     assert_eq!(
@@ -1506,27 +1573,11 @@ fn check_kept(kept: &Play, reshaded: &Play) {
 }
 
 /// On the frame the play presents its last landing, a landing behind half the figure, the figure with its colours
-/// kept is the figure with every texel behind shaded again from its records, pixel for pixel. Control: the side that
-/// keeps every colour, a fresh texel's too.
+/// kept is the same picture presented again with every texel behind shaded from its record, pixel for pixel.
+/// Control: the side that keeps every colour, a fresh texel's too.
 #[test]
 fn checkerboard_in_play_a_kept_colour_is_the_texels_own() {
-    // The two runs are compared only where they drew the same records: under load a quad can be held checkered in
-    // one and whole in the other, and their figures then differ by right.
-    let kept = &plays().permanent;
-    let reshaded = (0..4)
-        .map(|_| {
-            play(
-                Checkerboard::Permanent,
-                CheckerControls {
-                    keeps_no_colour: true,
-                    ..Default::default()
-                },
-                false,
-            )
-        })
-        .find(|r| r.in_play_records == kept.in_play_records)
-        .expect("no run reshading every texel behind drew the records the kept run drew");
-    check_kept(kept, &reshaded);
+    check_kept(&plays().permanent);
     let stale = play(
         Checkerboard::Permanent,
         CheckerControls {
@@ -1538,7 +1589,7 @@ fn checkerboard_in_play_a_kept_colour_is_the_texels_own() {
     rejects_with(
         "every colour kept",
         "differ from it with every texel",
-        || check_kept(&stale, &reshaded),
+        || check_kept(&stale),
     );
 }
 
