@@ -456,7 +456,10 @@ table.
 - The two-regime scheduler: in-motion coarse cover, debounce and the backdrop reference (TASK-M5-25). The gesture, the debounce, the coarse cover and the prefetch are built (`engine::quadtree::motion`); the backdrop reference is not
 - Compositor: the stale backdrop, blur as the one signal, never blank (TASK-M5-26)
 - No compile on the gesture path: the variant set as built, loaded on first use, and a lint that fails if a gesture handler reaches pipeline creation (TASK-M5-27)
-- The frame record, percentiles and the bounded telemetry file (TASK-M5-28)
+- The frame record, percentiles and the bounded telemetry file (TASK-M5-28). Built: the record with its substep
+  histogram, the bounded file, `prin profile report`, the `deep_zoom_03` scenario and the overhead bench. Left: the
+  app's own loop filling the record and the Profiler window drawing it, and the GPU's `d_min` and substep counts with
+  their asynchronous readback
 - Tier 3 quad debug shaders and the quad-state transition table (TASK-M5-29). Built: the quad debug views as lines of
   the line engine's overlay pass, one Debug-group toggle each (quad lines, with in flight as the Computing border colour;
   texel grid; quad address and level; queue rank; cancelled quads; cache state), and the table of moves a quad makes
