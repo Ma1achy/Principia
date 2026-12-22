@@ -725,6 +725,10 @@ fn check_survey(sim: &SimConfig) -> Result<(), FieldError> {
 }
 
 impl<R: SurveyRun> FieldBackend for SurveyField<R> {
+    fn skips_outside(&self, sim: &SimConfig) -> bool {
+        check_survey(sim).is_ok()
+    }
+
     fn field(&self, sim: &SimConfig, size: [usize; 2]) -> Result<Field, FieldError> {
         Ok(self.stored(sim, size)?.field)
     }

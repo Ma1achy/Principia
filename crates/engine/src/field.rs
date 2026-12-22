@@ -69,6 +69,7 @@ pub use dispatch::{call_work, Batch, Dispatch, Lanes, Poll, SlotBuffers, CALL_WO
 
 pub use ensemble::Supersampled;
 pub use error::{check_steps, FieldError};
+pub(crate) use kept::check_landing;
 pub use kept::{CpuKept, Kept};
 /// The escape rule a march takes when none is named, for a front end that shows the default.
 pub use kernel::detect::escape_rule::DefaultRule;
@@ -223,6 +224,14 @@ pub trait FieldBackend: Send + Sync {
     ) -> Option<Result<Box<dyn Kept>, FieldError>> {
         let _ = (sim, size, copy);
         None
+    }
+
+    /// Whether a quad of `sim` wholly outside its chart's domain may be labelled without asking this backend
+    /// (`crate::quadtree::domain`). False where the backend decodes a chart of its own, whose domain the key does not
+    /// name, and where it refuses the key, so that the refusal is reported and not hidden behind labels.
+    fn skips_outside(&self, sim: &SimConfig) -> bool {
+        let _ = sim;
+        true
     }
 }
 
@@ -756,6 +765,20 @@ impl Marcher {
             self.word,
         );
         Ok((slot, record::narrow_descriptor(&out.descriptor)))
+    }
+
+    /// Sample `i`'s record where the label at the start settles it, with no march; `None` where it is to be marched.
+    pub fn label(&self, i: usize) -> Result<Option<(Outcome, Record)>, FieldError> {
+        let (slot, ic) = self.begin(i, 0)?;
+        let record::Slot::Done(s) = slot else {
+            return Ok(None);
+        };
+        let record = Record {
+            sim: s.sim,
+            word: s.word,
+            ic,
+        };
+        Ok(Some((s.outcome, record)))
     }
 
     /// Copy `copy` of sample `i`'s decode at f64, the IC the field narrows and marches.

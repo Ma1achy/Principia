@@ -114,6 +114,8 @@ pub struct MarchCount {
     pub continued: u64,
     /// Jobs marched from 0.
     pub from_zero: u64,
+    /// Jobs whose quad lies wholly outside its chart's domain, labelled and not marched (`super::domain`).
+    pub skipped: u64,
     /// The marches kept now.
     pub kept: usize,
     /// The bytes they hold, as each was after its last job.
