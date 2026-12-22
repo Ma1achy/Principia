@@ -2401,7 +2401,7 @@ impl RealSide {
             (true, false) => (k, false),
         };
         self.step = Some((k, first));
-        self.step_short = first || k < p;
+        self.step_short = (first && !skip_second) || k < p;
         self.checkering = first;
         Some(k)
     }

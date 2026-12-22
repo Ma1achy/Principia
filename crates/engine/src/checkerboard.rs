@@ -27,9 +27,14 @@
 //! bundles of the live set, every copy of one quad at one landing alike ([`crate::quadtree::cache::QuadKey::checkered`],
 //! with [`crate::quadtree::planner::Request::checker`] its phase); catch-up is never checkered.
 //!
+//! **Two frames a landing.** While checkering, the GUI side asks each landing twice: checkered at `k` (each quad's
+//! phase texels marched from `k − 1`), then whole at `k` (the other half marched the one landing), so no texel marches
+//! two landings in one job.
+//!
 //! **Self-erasing.** On a frame that does not checker, every quad is asked whole, so a quad held checkered at the
 //! playhead's landing is asked again whole there: its kept march goes on, marching the held half the one landing it
-//! stands behind. So the picture at rest, at pause and at both ends of the timeline is a whole landing.
+//! stands behind. So the picture at rest, at pause and at both ends of the timeline is a whole landing. After a scrub
+//! back the kept march cannot go back: that fill-in marches from zero.
 
 use kernel::payload::{landing_tick, ReadParams};
 

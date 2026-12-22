@@ -890,6 +890,8 @@ struct Play {
     drawn: Vec<(SimConfig, Body)>,
     /// The figure as the export reads it, on the frame the play presented its last landing, and at rest.
     in_play: Vec<u8>,
+    /// A hash of the records drawn on that frame: two runs' figures there are of the same records where it agrees.
+    in_play_records: u64,
     pixels: Vec<u8>,
 }
 
@@ -990,6 +992,7 @@ fn play(setting: Checkerboard, controls: CheckerControls, pan: bool) -> Play {
     // the play goes at the march's pace, whatever the machine's load.
     let mut moving = Vec::new();
     let mut in_play = Vec::new();
+    let mut in_play_records = 0;
     let mut max_step = 0;
     let mut frames = 0u32;
     let play_end = Instant::now() + Duration::from_secs(300);
@@ -1013,9 +1016,16 @@ fn play(setting: Checkerboard, controls: CheckerControls, pan: bool) -> Play {
                 frame(&mut side);
             }
             let drawn = draw(&side);
-            // The last frame presented a landing behind: the one whose kept colours the kept-colour test reads.
-            if side.lag() == Some(1) {
+            // The play's last landing presented checkered: the picture whose kept colours the kept-colour test reads,
+            // the same landing in every run.
+            if side.lag() == Some(1) && side.drawn_landing() == Some(Some(landing(3))) {
                 in_play = drawn;
+                in_play_records = {
+                    use std::hash::{Hash, Hasher};
+                    let mut h = std::collections::hash_map::DefaultHasher::new();
+                    format!("{:?}", side.drawn_bodies()).hash(&mut h);
+                    h.finish()
+                };
             }
             moving.extend(side.lag());
             max_step = max_step.max(side.marched().map_or(0, |m| m.max_step));
@@ -1053,6 +1063,7 @@ fn play(setting: Checkerboard, controls: CheckerControls, pan: bool) -> Play {
         quads: side.refinement().map_or(0, |r| r.quads),
         drawn: side.drawn_bodies(),
         in_play,
+        in_play_records,
         pixels,
     }
 }
@@ -1478,6 +1489,10 @@ fn check_kept(kept: &Play, reshaded: &Play) {
         kept.moving.contains(&1),
         "the play presented no picture a landing behind"
     );
+    assert!(
+        !kept.in_play.is_empty() && !reshaded.in_play.is_empty(),
+        "the play presented its last landing checkered in neither run"
+    );
     let differ = kept
         .in_play
         .chunks(4)
@@ -1495,15 +1510,23 @@ fn check_kept(kept: &Play, reshaded: &Play) {
 /// keeps every colour, a fresh texel's too.
 #[test]
 fn checkerboard_in_play_a_kept_colour_is_the_texels_own() {
-    let reshaded = play(
-        Checkerboard::Permanent,
-        CheckerControls {
-            keeps_no_colour: true,
-            ..Default::default()
-        },
-        false,
-    );
-    check_kept(&plays().permanent, &reshaded);
+    // The two runs are compared only where they drew the same records: under load a quad can be held checkered in
+    // one and whole in the other, and their figures then differ by right.
+    let kept = &plays().permanent;
+    let reshaded = (0..4)
+        .map(|_| {
+            play(
+                Checkerboard::Permanent,
+                CheckerControls {
+                    keeps_no_colour: true,
+                    ..Default::default()
+                },
+                false,
+            )
+        })
+        .find(|r| r.in_play_records == kept.in_play_records)
+        .expect("no run reshading every texel behind drew the records the kept run drew");
+    check_kept(kept, &reshaded);
     let stale = play(
         Checkerboard::Permanent,
         CheckerControls {
