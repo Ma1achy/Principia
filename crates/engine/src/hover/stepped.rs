@@ -224,12 +224,25 @@ impl SteppedRun {
         budget: Option<u32>,
         gap: f64,
     ) -> Result<Self, HoverError> {
+        Self::to(start, sim, sim.horizon.t, budget, gap)
+    }
+
+    /// [`SteppedRun::new`] to the time `horizon` in place of `sim`'s: any, since the bound on a map's horizon is on what
+    /// its thousands of marches cost, and the step reads no horizon.
+    pub fn to(
+        start: &Start,
+        sim: &SimConfig,
+        horizon: f64,
+        budget: Option<u32>,
+        gap: f64,
+    ) -> Result<Self, HoverError> {
         let key = march_key(sim).map_err(|e| HoverError::Compute(e.0))?;
         let bound = bind(sim.integrator).map_err(|e| HoverError::Field(e.into()))?;
         Ok(Self::of(
             &start.ic(),
             start.degenerate(),
             &key,
+            horizon,
             bound.advance64,
             budget,
             gap,
@@ -240,11 +253,14 @@ impl SteppedRun {
         ic: &Ic<f64>,
         degenerate: Option<Degenerate>,
         key: &MarchKey64,
+        horizon: f64,
         advance: Advance64,
         budget: Option<u32>,
         gap: f64,
     ) -> Self {
         let mut u = key.loop_uniforms();
+        // A horizon on the landing grid is that landing, whichever way its quotient rounds.
+        u.landings = libm::floor(horizon / u.delta_sync * (1.0 + f64::EPSILON)) as u32;
         u.tick = fine_tick(&u);
         let refused = t0(ic, degenerate, &key.radius).state == STATE_DECODE_FAILED;
         let state = state_of(ic);

@@ -248,27 +248,15 @@ impl Listen {
         let Some((source, since)) = self.source else {
             return;
         };
-        let far = SimConfig {
-            horizon: engine::contract::sim_config::Horizon {
-                t: self.horizon,
-                ..frame.sim.horizon.clone()
-            },
-            ..frame.sim.clone()
-        };
-        let keys = Key::new(source.start, frame.sim, source.budget).and_then(|now| {
-            Ok((
-                now,
-                Key::new(source.start, frame.sim, None)?,
-                Key::new(source.start, &far, None)?,
-            ))
-        });
-        let (now, near, onward) = match keys {
-            Ok(keys) => keys,
+        let now = match Key::new(source.start, frame.sim, source.budget) {
+            Ok(key) => key,
             Err(e) => {
                 self.failure = Some(e);
                 return;
             }
         };
+        let near = now.to(frame.sim.horizon.t);
+        let onward = now.to(self.horizon);
         let current = self.heard.as_ref().filter(|h| h.near == near);
         // A run heard whole is not cut again.
         let mut want = match current {
@@ -317,7 +305,7 @@ impl Listen {
         self.worker.submit(Job {
             key: asked.key,
             near,
-            sim: if goes_on { far } else { frame.sim.clone() },
+            sim: frame.sim.clone(),
             settings: asked.settings,
             site: asked.site,
             have: self.heard.clone().map(Arc::new),
@@ -568,5 +556,5 @@ fn run_line(heard: &Heard) -> String {
         (Some(_), Some(by)) => by,
         (Some(_), None) => "bounded",
     };
-    format!("t = 0–{end:.2} of {} · {how}", heard.horizon)
+    format!("t = 0–{end:.2} of {} · {how}", heard.key.horizon)
 }

@@ -1094,7 +1094,14 @@ fn listen_known_orbits_sweep() {
 
 /// Over a sweep in the app: the starts heard, with the sim and render states the engine holds unchanged unless `edited`.
 fn check_sweep_in_the_app(edited: bool) {
-    let (mut app, mut h) = listening_app();
+    // The app's own opening view: along the skeleton state's middle row every point is one start.
+    let (sim, render) = crate::real::start();
+    let mut app = crate::app::App::new(
+        crate::side::RealSide::new(sim, render),
+        crate::capture::FORMAT,
+    );
+    let mut h = headless();
+    app.trajectory.listen = true;
     horizon(&mut app, &mut h, 4.0);
     let held = |app: &mut crate::app::App<crate::side::RealSide>| {
         let snapshot = app.side().engine().snapshot();
@@ -1163,14 +1170,13 @@ fn listen_costs() {
             ("figure-eight", known(Known::Eight)),
             ("default map", parted_start()),
         ] {
-            let mut near = real_sim();
-            near.horizon.t = map;
-            let mut sim = near.clone();
-            sim.horizon.t = t;
+            let mut sim = real_sim();
+            sim.horizon.t = map;
+            let near = Key::new(source.start, &sim, None).unwrap();
             let begun = std::time::Instant::now();
             let mut work = Work::new(Job {
-                key: Key::new(source.start, &sim, None).unwrap(),
-                near: Key::new(source.start, &near, None).unwrap(),
+                key: near.to(t),
+                near,
                 site: Some(site(&sim)),
                 sim,
                 settings: Default::default(),
@@ -1207,6 +1213,104 @@ fn listen_costs() {
             );
             for (phase, all, most) in phases {
                 println!("      {phase:<8} {all:>8.1} ms, longest step {most:.2} ms");
+            }
+        }
+    }
+}
+
+/// One arm of [`listen_frames`]: the milliseconds each frame took, the seconds the map took to come in, and how many
+/// frames had a run going on in the making or shown.
+struct Arm {
+    frames: Vec<f64>,
+    map: f64,
+    onward: usize,
+}
+
+/// The app at 60 frames a second over a computing map, then for a second after it, the cursor `moving` or held.
+fn arm(moving: bool, longer: bool, in_frames: bool) -> Arm {
+    use crate::real::RealCanvas;
+    let (mut sim, render) = crate::real::capture_view();
+    sim.horizon.t = 20.0;
+    let canvas = std::sync::Arc::new(
+        RealCanvas::open(&engine::field::Field {
+            size: [2, 2],
+            outcomes: vec![Default::default(); 4],
+        })
+        .expect("an adapter"),
+    );
+    let side = crate::side::RealSide::with_canvas(sim, render, canvas).following(
+        engine::quadtree::march::Threaded::new(std::sync::Arc::new(engine::field::Cpu)),
+    );
+    let mut app = crate::app::App::new(side, crate::capture::FORMAT);
+    app.windows.run.quality.set_n(16);
+    if in_frames {
+        app.listen = Listen::in_frames();
+    }
+    app.listen.horizon = if longer { 400.0 } else { 20.0 };
+    app.trajectory.listen = true;
+    let mut h = headless();
+    let layout = crate::layout::Layout::new(h.screen(), crate::capture::PIXELS_PER_POINT);
+    let c = layout.figure.center();
+    let begun = std::time::Instant::now();
+    let mut got = Arm {
+        frames: vec![],
+        map: 0.0,
+        onward: 0,
+    };
+    let mut settled = None;
+    for k in 0.. {
+        let at = std::time::Instant::now();
+        let x = if moving {
+            60.0 * (k as f32 * 0.05).sin()
+        } else {
+            7.0
+        };
+        let _ = h.frame(
+            &mut app,
+            vec![eframe::egui::Event::PointerMoved(
+                c + eframe::egui::vec2(x, 11.0),
+            )],
+        );
+        got.frames.push(at.elapsed().as_secs_f64() * 1e3);
+        got.onward += usize::from(app.listen.heard.as_ref().is_some_and(|h| h.onward()));
+        let t = begun.elapsed().as_secs_f64();
+        if k > 5 && settled.is_none() && !app.side().computing() {
+            settled = Some(t);
+        }
+        if settled.is_some_and(|s| t > s + 1.0) || t > 12.0 {
+            break;
+        }
+        let rest = 1.0 / 60.0 - at.elapsed().as_secs_f64();
+        std::thread::sleep(std::time::Duration::from_secs_f64(rest.max(0.0)));
+    }
+    got.map = settled.unwrap_or(f64::NAN);
+    got
+}
+
+/// Whether the longer run delays a frame or the map's quads: each arm with Listen's horizon at 400 against the same with it
+/// at the map's own, in turn, three times.
+///
+/// Criteria, fixed before the first run in a release build: the 99th percentile frame is within 1 ms of the control's, no
+/// frame but the first five is over 16.7 ms unless the control has one too, and the map comes in within 5 % of the
+/// control's median. Printed, not judged.
+#[test]
+#[ignore = "a measurement"]
+fn listen_frames() {
+    let _ = arm(false, false, false);
+    for in_frames in [false, true] {
+        for moving in [false, true] {
+            for longer in [false, true, false, true, false, true] {
+                let a = arm(moving, longer, in_frames);
+                let mut f = a.frames[5..].to_vec();
+                f.sort_by(f64::total_cmp);
+                let q = |p: f64| f[((f.len() - 1) as f64 * p) as usize];
+                println!(
+                    "{} {} {}: {} frames, median {:.2} p99 {:.2} longest {:.2} ms, map in {:.2} s, {} frames of the longer run",
+                    if in_frames { "in frames" } else { "on thread" },
+                    if moving { "moving" } else { "held  " },
+                    if longer { "longer " } else { "control" },
+                    f.len(), q(0.5), q(0.99), q(1.0), a.map, a.onward,
+                );
             }
         }
     }

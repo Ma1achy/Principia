@@ -28,27 +28,39 @@ pub struct Key {
     pub start: Start,
     march: MarchKey64,
     integrator: Integrator,
+    /// How far it goes, in time units.
+    pub horizon: f64,
     /// The sync boundaries it is cut at, if it is.
     pub budget: Option<u32>,
 }
 
 impl Key {
-    /// The march of `start` under `sim`.
+    /// The march of `start` under `sim`, to its horizon.
     pub fn new(start: Start, sim: &SimConfig, budget: Option<u32>) -> Result<Self, String> {
         Ok(Self {
             start,
             march: march_key(sim).map_err(|e| e.0)?,
             integrator: sim.integrator,
+            horizon: sim.horizon.t,
             budget,
         })
     }
+
+    /// The whole march on to `horizon`.
+    pub fn to(&self, horizon: f64) -> Self {
+        Self {
+            horizon,
+            budget: None,
+            ..self.clone()
+        }
+    }
 }
 
-/// What to make: the run of `key`, which is `sim`'s, read under `settings`, its line at `site` where it is to be drawn.
+/// What to make: the run of `key` under `sim`, read under `settings`, its line at `site` where it is to be drawn.
 #[derive(Clone)]
 pub struct Job {
     pub key: Key,
-    /// The key of the same start's whole march to the map's own horizon.
+    /// The key of the same start's whole march to the map's own horizon, `sim`'s.
     pub near: Key,
     pub sim: SimConfig,
     pub settings: Settings,
@@ -77,8 +89,6 @@ pub struct Read {
 pub struct Heard {
     pub key: Key,
     pub near: Key,
-    /// How far it was asked to go, in time units.
-    pub horizon: f64,
     pub marched: Arc<Marched64>,
     pub events: Arc<Vec<Event>>,
     pub read: Arc<Read>,
@@ -100,6 +110,7 @@ impl Heard {
 
 enum Stage {
     March(Box<SteppedRun>),
+    Events,
     Analyse(Box<Analyser>),
     Colour(Box<Listening>, Columns),
     Place(Box<(Held, Drawing)>),
@@ -111,7 +122,7 @@ pub struct Work {
     pub job: Job,
     stage: Stage,
     marched: Option<Arc<Marched64>>,
-    events: Arc<Vec<Event>>,
+    events: Option<Arc<Vec<Event>>>,
     read: Option<Arc<Read>>,
     placed: Option<Arc<(Site, Option<Line>)>>,
 }
@@ -129,9 +140,7 @@ impl Work {
         let have = job.have.clone().filter(|h| h.key == job.key);
         let mut work = Self {
             marched: have.as_ref().map(|h| h.marched.clone()),
-            events: have
-                .as_ref()
-                .map_or_else(Default::default, |h| h.events.clone()),
+            events: have.as_ref().map(|h| h.events.clone()),
             read: have
                 .as_ref()
                 .filter(|h| h.read.listening.settings == job.settings)
@@ -150,11 +159,15 @@ impl Work {
     fn next(&self) -> Result<Stage, String> {
         let job = &self.job;
         let Some(marched) = &self.marched else {
-            let gap = f64::max(1e-3, job.sim.horizon.t / SAMPLES);
-            return SteppedRun::new(&job.key.start, &job.sim, job.key.budget, gap)
+            let (key, sim) = (&job.key, &job.sim);
+            let gap = f64::max(1e-3, key.horizon / SAMPLES);
+            return SteppedRun::to(&key.start, sim, key.horizon, key.budget, gap)
                 .map(|m| Stage::March(Box::new(m)))
                 .map_err(|e| e.to_string());
         };
+        if self.events.is_none() {
+            return Ok(Stage::Events);
+        }
         if self.read.is_none() {
             let analyser = Analyser::new(&marched.run, &job.settings);
             return Ok(Stage::Analyse(Box::new(analyser)));
@@ -177,6 +190,7 @@ impl Work {
     pub fn phase(&self) -> &'static str {
         match self.stage {
             Stage::March(_) => "march",
+            Stage::Events => "events",
             Stage::Analyse(_) => "analyse",
             Stage::Colour(..) => "colour",
             Stage::Place(_) => "place",
@@ -188,6 +202,11 @@ impl Work {
     pub fn step(&mut self) -> Result<bool, String> {
         let over = match &mut self.stage {
             Stage::March(march) => march.advance(LANDINGS),
+            Stage::Events => {
+                let run = &self.marched.as_ref().expect("marched").run;
+                self.events = Some(Arc::new(events(run)));
+                true
+            }
             Stage::Analyse(analyser) => {
                 let run = &self
                     .marched
@@ -210,9 +229,7 @@ impl Work {
         }
         match std::mem::replace(&mut self.stage, Stage::Done) {
             Stage::March(march) => {
-                let marched = march.finish();
-                self.events = Arc::new(events(&marched.run));
-                self.marched = Some(Arc::new(marched));
+                self.marched = Some(Arc::new(march.finish()));
             }
             Stage::Analyse(analyser) => {
                 let listening = analyser.finish();
@@ -230,7 +247,7 @@ impl Work {
                 let site = self.job.site.clone().expect("a site to place at");
                 self.placed = Some(Arc::new((site, Some(place.1.out))));
             }
-            Stage::Done => {}
+            Stage::Events | Stage::Done => {}
         }
         self.stage = self.next()?;
         Ok(matches!(self.stage, Stage::Done))
@@ -242,9 +259,8 @@ impl Work {
         Heard {
             key: self.job.key,
             near: self.job.near,
-            horizon: self.job.sim.horizon.t,
             marched: self.marched.expect("a run made"),
-            events: self.events,
+            events: self.events.expect("a run made"),
             read: self.read.expect("a run made"),
             placed: self
                 .placed

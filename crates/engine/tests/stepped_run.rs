@@ -9,6 +9,9 @@
 //! - **Running on is the same run** (`stepped_run_goes_on`): the march to `T = 40` begins with the march to `T = 20`, bit
 //!   for bit, in its samples (the shorter one's last is a sample of the longer, or falls between two) and its vertices.
 //!   Control: the longer march of a start one ulp away.
+//! - **Past the map's horizon** (`stepped_run_past_the_map`): the march of a key with the horizon 20 sent to 60 is the
+//!   march of the key with the horizon 60, bit for bit, its ending included; and it goes to 400, past what a map may.
+//!   Control: sent a landing short.
 //! - **It ends as the Inspector's does** (`stepped_run_ending`): the ending is the Inspector's march's `state` and
 //!   `detail`, Burrau's a collision; a budget-cut march has none. Control: Burrau under a horizon short of the collision.
 //! - **Its times are the steps' own** (`stepped_run_times`): with every step sampled, each sample's state is on the
@@ -253,4 +256,38 @@ negative_control!(
     "the times moved by a stored tick",
     expected = "off its step's",
     check_times(Regularisation::Heggie, 1e-3)
+);
+
+fn check_past(to: f64) {
+    let start = Start::new(&eight(), None);
+    let map = sim(20.0, Regularisation::Heggie);
+    let mut sent = SteppedRun::to(&start, &map, to, None, 0.01).expect("a run");
+    while !sent.advance(9) {}
+    let whole = go(
+        &eight(),
+        &sim(60.0, Regularisation::Heggie),
+        None,
+        u32::MAX,
+        0.01,
+    );
+    assert!(sent.finish() == whole, "not the march to its own horizon");
+}
+
+#[test]
+fn stepped_run_past_the_map() {
+    check_past(60.0);
+    let map = sim(20.0, Regularisation::Heggie);
+    let start = Start::new(&eight(), None);
+    let mut far = SteppedRun::to(&start, &map, 400.0, None, 0.01).expect("a run");
+    while !far.advance(u32::MAX) {}
+    let far = far.finish();
+    assert_eq!(far.ending.map(|e| e.0), Some(1), "not bounded at 400");
+    assert!((far.run.t_end() - 400.0).abs() < 1e-9);
+}
+
+negative_control!(
+    stepped_run_past_the_map,
+    "sent a landing short",
+    expected = "not the march to its own horizon",
+    check_past(60.0 - 0.125)
 );
