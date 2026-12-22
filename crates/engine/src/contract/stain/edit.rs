@@ -133,6 +133,9 @@ pub fn apply(graph: &StainGraph, edit: &StainEdit) -> Result<SetField, Refusal> 
         StainEdit::Wire { from, to, port } => {
             wire(graph, *from, *to, *port)?;
             next.connect(*from, *to, *port as usize)?;
+            if *port == 0 {
+                next.follow_into(*to)?;
+            }
         }
         StainEdit::Unwire { to, port } => {
             kind_of(graph, *to)?;
@@ -141,10 +144,13 @@ pub fn apply(graph: &StainGraph, edit: &StainEdit) -> Result<SetField, Refusal> 
         StainEdit::Occupant { node, occupant } => {
             kind_of(graph, *node)?;
             next.set_occupant(*node, occupant.clone())?;
+            // The mode picked for a map stands, whatever arrives.
+            follow(graph, &mut next, *node)?;
         }
         StainEdit::Param { node, name, value } => {
             kind_of(graph, *node)?;
             next.set_param(*node, name, value.clone())?;
+            follow(graph, &mut next, *node)?;
         }
         StainEdit::Ramp { node, ramp } => {
             kind_of(graph, *node)?;
@@ -162,6 +168,15 @@ pub fn apply(graph: &StainGraph, edit: &StainEdit) -> Result<SetField, Refusal> 
         edit: Edit::Render(RenderField::StainGraph(next)),
         no_history: false,
     })
+}
+
+/// The maps node `node` feeds follow what it gives, where the edit from `was` to `now` changed that: any other edit of it
+/// leaves a mode picked against the type standing.
+pub fn follow(was: &StainGraph, now: &mut StainGraph, node: NodeId) -> Result<(), GraphError> {
+    if was.ports_of(node)?.outputs != now.ports_of(node)?.outputs {
+        now.follow(node)?;
+    }
+    Ok(())
 }
 
 /// Refuses `action` on a fixed singleton.

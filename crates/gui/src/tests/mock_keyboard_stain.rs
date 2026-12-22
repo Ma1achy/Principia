@@ -159,8 +159,13 @@ fn mock_keyboard_stain_library_rows_and_groups() {
     // The drawer's disabled buttons are walked but do nothing.
     let rows = app.console().len();
     press(&mut h, &mut app, Key::ArrowDown, NONE);
-    for _ in 0..140 {
+    // To the walk's last element, where another press moves nothing.
+    for _ in 0..crate::stain::ROW_IDS.len() {
+        let before = focus(&app).join("/");
         press(&mut h, &mut app, Key::ArrowRight, NONE);
+        if focus(&app).join("/") == before {
+            break;
+        }
     }
     assert_eq!(focus(&app), ["stain_library", "stain_lib_export"]);
     press(&mut h, &mut app, Key::Enter, NONE);

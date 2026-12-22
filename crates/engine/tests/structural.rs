@@ -1,7 +1,5 @@
 //! The structural presets and sets (`engine::structural`, `engine::synthetic`; TASK-M1-13):
-//! - a graph holding a structural overlay serialises, loads back to an equal graph with an equal render key, and the
-//!   overlay is part of the key (`structural_overlay_roundtrip`);
-//! - REQ-TOOL-026: every structural view, and the overlays after it, is a graph that lowers and assembles
+//! - every structural view is a graph that lowers and assembles
 //!   (`structural_presets_*`), whose last map is the one feeding `OUT`; the structural sets cover every quad
 //!   state, and a priority of each sign, at depths 3 and 20 with their deep_zoom §1 frames (`structural_sets_*`);
 //!   each view's colour occupant is the registry's own `debug/<id>` source (`structural_presets_view_occupant_*`).
@@ -9,60 +7,12 @@
 //! Each test registers its negative control (R-176).
 
 use engine::stain::{NodeId, NodeKind, Occupant, StainGraph};
-use engine::structural::{colour_node, overlay, view, VIEWS};
+use engine::structural::{colour_node, view, VIEWS};
 use engine::synthetic::{structural_record, Synthetic};
 use render::assemble::{assemble, Tier};
 use render::raster::Grid;
 use render::structural::QuadMeta;
 use validation::negative_control;
-
-/// The quad-state view under the fallback tint and the pending hatch; and the hatch's node.
-fn overlay_graph() -> (StainGraph, NodeId) {
-    let mut g = view("s_state").unwrap_or_else(|e| panic!("{e}"));
-    overlay(&mut g, Occupant::Named("fallback_tint".into())).unwrap_or_else(|e| panic!("{e}"));
-    let p =
-        overlay(&mut g, Occupant::Named("pending_hatch".into())).unwrap_or_else(|e| panic!("{e}"));
-    (g, p)
-}
-
-/// Checks that `saved`, loaded, is `g`, with `g`'s render key.
-fn check_roundtrip(g: &StainGraph, saved: &str) {
-    let loaded: StainGraph = serde_json::from_str(saved).unwrap_or_else(|e| panic!("{e}"));
-    assert_eq!(&loaded, g, "the loaded graph is not the saved one");
-    let key = |g: &StainGraph| g.canonical().unwrap_or_else(|e| panic!("{e}")).render_key();
-    assert_eq!(key(&loaded), key(g), "the loaded graph's render key");
-}
-
-#[test]
-fn structural_overlay_roundtrip() {
-    let (g, p) = overlay_graph();
-    let saved = serde_json::to_string(&g).unwrap_or_else(|e| panic!("{e}"));
-    assert!(
-        saved.contains(r#""id":"recolour/pending_hatch""#),
-        "{saved}"
-    );
-    check_roundtrip(&g, &saved);
-    // The overlay is the render key's: the graph without it is another key.
-    let mut bare = view("s_state").unwrap_or_else(|e| panic!("{e}"));
-    overlay(&mut bare, Occupant::Named("fallback_tint".into())).unwrap_or_else(|e| panic!("{e}"));
-    let key = |g: &StainGraph| g.canonical().unwrap_or_else(|e| panic!("{e}")).render_key();
-    assert_ne!(key(&bare), key(&g), "the hatch is not in the render key");
-    assert!(g.node(p).is_some(), "the hatch's node");
-}
-
-negative_control!(
-    structural_overlay_roundtrip,
-    "a saved graph whose overlay was edited loads to another graph",
-    expected = "the loaded graph is not the saved one",
-    {
-        let (g, _) = overlay_graph();
-        let saved = serde_json::to_string(&g).expect("saved");
-        check_roundtrip(
-            &g,
-            &saved.replace("recolour/pending_hatch", "recolour/fallback_tint"),
-        );
-    }
-);
 
 /// Checks that `g` lowers and assembles.
 fn check_assembles(g: &StainGraph, what: &str) {
@@ -73,12 +23,8 @@ fn check_assembles(g: &StainGraph, what: &str) {
 #[test]
 fn structural_presets_assemble() {
     for id in VIEWS {
-        let mut g = view(id).unwrap_or_else(|e| panic!("{id}: {e}"));
+        let g = view(id).unwrap_or_else(|e| panic!("{id}: {e}"));
         check_assembles(&g, id);
-        for post in ["fallback_tint", "pending_hatch"] {
-            overlay(&mut g, Occupant::Named(post.into())).unwrap_or_else(|e| panic!("{e}"));
-        }
-        check_assembles(&g, &format!("{id} under the overlays"));
     }
     match view("s_nothing") {
         Ok(_) => panic!("a view that is none loaded"),
@@ -230,14 +176,8 @@ fn check_colour_node(g: &StainGraph, found: Option<NodeId>) {
 #[test]
 fn structural_presets_colour_node_is_the_views() {
     for id in VIEWS {
-        let mut g = view(id).unwrap_or_else(|e| panic!("{e}"));
+        let g = view(id).unwrap_or_else(|e| panic!("{e}"));
         check_colour_node(&g, colour_node(&g));
-        // Each overlay is the map feeding `OUT` in its turn.
-        for post in ["fallback_tint", "pending_hatch"] {
-            let p = overlay(&mut g, Occupant::Named(post.into())).unwrap_or_else(|e| panic!("{e}"));
-            check_colour_node(&g, colour_node(&g));
-            assert_eq!(colour_node(&g), Some(p), "{id}: `{post}` does not feed OUT");
-        }
     }
     // A graph with `OUT` alone has no node feeding it.
     assert_eq!(

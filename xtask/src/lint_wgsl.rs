@@ -77,6 +77,7 @@ use std::path::{Path, PathBuf};
 
 mod occupant;
 
+use engine::render::assemble::params;
 use naga::{
     AddressSpace, Arena, ArraySize, BinaryOperator, Block, Expression, Function, Handle, Literal,
     MathFunction, Module, RelationalFunction, Scalar, ScalarKind, Span, Statement, TypeInner,
@@ -177,12 +178,11 @@ pub fn occupancy(rel: &str) -> Option<Occupancy> {
 
 /// The exceptions (render contract Part 4), each a file, or every file whose path begins so, excepted from one rule:
 /// the shadow's field views and direction-cosine reductions read it (Part 6: a view per field, every struct); the
-/// structural views and the fallback tint and pending hatch read the scheduler's quad fields (Part 6: the quad fields
-/// and the structural overlays); the FTLE-running and diffusion-slope views read `dt_macro` (Part 5, "Live-state &
+/// structural views read the scheduler's quad fields (Part 6: the quad fields); the FTLE-running and diffusion-slope views read `dt_macro` (Part 5, "Live-state &
 /// array inspection"); the whole-word hash hands the word to `dbg_hash_word` (Part 6's word views); and the coordinate
 /// presets read the quad's frame (Part 6's UV view; debug_tooling_plan §F); and Chart position reads its target chart's
 /// projection ([`CHART_POSITION`]).
-pub const EXCEPTIONS: [(&str, Rule); 14] = [
+pub const EXCEPTIONS: [(&str, Rule); 12] = [
     (
         "crates/render/frag/debug/generated/r_sh.wgsl",
         Rule::ShadowRead,
@@ -201,14 +201,6 @@ pub const EXCEPTIONS: [(&str, Rule); 14] = [
     ),
     (
         "crates/render/shaders/wgsl/frag/debug/s_",
-        Rule::SchedulerState,
-    ),
-    (
-        "crates/render/shaders/wgsl/frag/recolour/fallback_tint.wgsl",
-        Rule::SchedulerState,
-    ),
-    (
-        "crates/render/shaders/wgsl/frag/recolour/pending_hatch.wgsl",
         Rule::SchedulerState,
     ),
     (
@@ -600,13 +592,11 @@ pub fn projection(source: &str) -> Result<String, String> {
 
 /// The slots whose occupants read the stain's context, `ctx` (render contract Part 1): a built-in occupant under one
 /// of these directories of [`OCCUPANT_DIR`] is linted as a generated debug view is, after [`view_context`] and its
-/// `// @uniform` block (`colour/outcome_state.wgsl` reads `ctx.sample`, and a source,
+/// `// @uniform` block (`map/outcome_state.wgsl` reads `ctx.sample`, and a source,
 /// `fn source(ctx: Ctx) -> Field`, reads it too). Every shipped slot function takes a
 /// `Ctx` (a combiner or a maths node reads `ctx.inputs`), so every directory is listed; a file under any other
 /// directory is linted after [`occupant_context`], where `Ctx` is not in scope.
-pub const CONTEXT_SLOTS: [&str; 7] = [
-    "colour", "value", "recolour", "source", "combiner", "constant", "math",
-];
+pub const CONTEXT_SLOTS: [&str; 5] = ["source", "map", "combiner", "constant", "math"];
 
 /// What precedes a built-in occupant's `source` when it is linted, as the assembler presents a node (render contract
 /// Part 2; gui_state_contract §3): the prelude, the `library` files after it, then the occupant's `// @uniform` block,
@@ -635,6 +625,7 @@ pub fn occupant_context(prelude: &str, library: &[String], source: &str) -> Resu
 /// before `:` and a type between `:` and `=` is an error.
 pub fn uniform_block(source: &str) -> Result<String, String> {
     let mut members = Vec::new();
+    let mut types = Vec::new();
     for (k, line) in source.lines().enumerate() {
         let Some(rest) = line.trim_start().strip_prefix("// @uniform") else {
             continue;
@@ -654,6 +645,12 @@ pub fn uniform_block(source: &str) -> Result<String, String> {
         // baked value into the code instead.
         let baked = rest.trim_end().ends_with(" baked");
         if ty != "field" && !baked {
+            // A gradient, a list and a lookup table are structs the assembler writes; any other type is WGSL's own.
+            let parsed = params::parse_type(ty).map_err(|e| format!("line {}: {e}", k + 1))?;
+            let ty = parsed
+                .and_then(params::struct_name)
+                .unwrap_or_else(|| ty.to_owned());
+            types.extend(parsed);
             members.push(format!("    {name}: {ty},\n"));
         }
     }
@@ -661,7 +658,8 @@ pub fn uniform_block(source: &str) -> Result<String, String> {
         return Ok(String::new());
     }
     let first = ledger::gen::prelude::uniforms_binding();
-    let mut out = String::from("struct OccupantUniforms {\n");
+    let mut out = params::library(&types);
+    out.push_str("struct OccupantUniforms {\n");
     out.extend(members);
     out.push_str(&format!(
         "}}\n@group({}) @binding({}) var<uniform> uniforms: OccupantUniforms;\n",

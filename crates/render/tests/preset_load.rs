@@ -176,7 +176,7 @@ fn debug_groups_hold() {
         );
     }
     assert_eq!(group_of("debug/s_cache_age"), Some(DebugGroup::Profiling));
-    assert_eq!(group_of("colour/outcome_state"), None);
+    assert_eq!(group_of("map/outcome_state"), None);
 }
 
 negative_control!(

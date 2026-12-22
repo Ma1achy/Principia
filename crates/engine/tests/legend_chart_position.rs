@@ -26,7 +26,7 @@ use engine::contract::stain::graph::{NodeId, Occupant, StainGraph};
 use engine::field::{Field, Outcome};
 use validation::negative_control;
 
-const NODE: &str = include_str!("../../render/shaders/wgsl/frag/colour/chart_position_result.wgsl");
+const NODE: &str = include_str!("../../render/shaders/wgsl/frag/map/chart_position_result.wgsl");
 const BAR: usize = 16;
 
 fn state_map() -> StainGraph {

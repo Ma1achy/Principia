@@ -261,7 +261,7 @@ fn the_library_is_the_registry_and_none_of_it_is_dropped() {
 #[test]
 fn every_graph_the_library_loads_assembles() {
     for e in library().expect("the library") {
-        let view = e.id == "colour/outcome_state" || (e.debug && e.slot == NodeKind::Map);
+        let view = e.id == "map/outcome_state" || (e.debug && e.slot == NodeKind::Map);
         assert_eq!(e.graph.is_some(), view, "{}", e.id);
         if let Some(Err(why)) = e.graph.as_ref().map(|g| assemble(g, TIER)) {
             panic!("{}: {why}", e.id);

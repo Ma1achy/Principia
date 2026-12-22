@@ -19,7 +19,7 @@ pub use render::assemble::declare::{Accepts, Format};
 pub use render::assemble::matters::{Lack, Needs as NodeNeeds};
 pub use render::assemble::{Control, Glyph, UniformType};
 
-use crate::contract::stain::graph::{GraphError, Node, NodeKind, Occupant};
+use crate::contract::stain::graph::{GraphError, Node, NodeId, NodeKind, Occupant, StainGraph};
 
 /// A node's description.
 #[derive(Clone, Debug, PartialEq)]
@@ -657,4 +657,13 @@ pub fn measured_range(
         uniform: uniform.uniform.clone(),
         field,
     }))
+}
+
+/// The field wired into the first in-port of node `id` of `graph`, past reroutes, where it is one number a sample: what the
+/// range of a map that reads its wire is of ([`MeasuredRange::field`] is none for one), on the field's own scale
+/// (`Stored::measured_raw`), since its wire carries the value and not a view of it.
+pub fn wired_field(graph: &StainGraph, id: NodeId) -> Option<String> {
+    let from = graph.node(graph.origin(id, 0)?)?;
+    let name = graph.source_field(from)?;
+    crate::field::measured::is_scalar(&name).then_some(name)
 }

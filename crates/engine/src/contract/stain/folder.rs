@@ -37,11 +37,12 @@ use crate::contract::stain::graph::{GraphError, NodeId, NodeKind, Occupant, Pinn
 use crate::contract::stain::saved::{self, FIELD_ID};
 
 /// The directories a file of the folder may be under, as ours, each with the shapes of function it may define.
-const SLOT_DIRS: [(&str, &[Shape]); 7] = [
+const SLOT_DIRS: [(&str, &[Shape]); 5] = [
     ("source", &[Shape::Source]),
-    ("colour", &[Shape::Colour]),
-    ("value", &[Shape::Value]),
-    ("recolour", &[Shape::Recolour, Shape::Measure]),
+    (
+        "map",
+        &[Shape::Colour, Shape::Value, Shape::Recolour, Shape::Measure],
+    ),
     ("combiner", &[Shape::Combine]),
     ("constant", &[Shape::Number, Shape::Swatch]),
     ("math", &[Shape::Math, Shape::Compose]),

@@ -122,7 +122,7 @@ fn node(over: &StainGraph, e: &Entry, carry: bool) -> Node {
     let declared: Vec<String> = assemble::declaration(e.kind, &(&occupant).into())
         .map(|d| d.uniforms.into_iter().map(|u| u.name).collect())
         .unwrap_or_default();
-    let (params, ramp, lost_fields) = match was.filter(|_| carry) {
+    let (params, ramp, lost_fields, modes) = match was.filter(|_| carry) {
         Some(w) => (
             w.params
                 .iter()
@@ -131,8 +131,9 @@ fn node(over: &StainGraph, e: &Entry, carry: bool) -> Node {
                 .collect(),
             w.ramp.clone(),
             w.lost_fields.clone(),
+            w.modes.clone(),
         ),
-        None => (BTreeMap::new(), None, BTreeMap::new()),
+        None => (BTreeMap::new(), None, BTreeMap::new(), Vec::new()),
     };
     Node {
         id: NodeId(e.id),
@@ -141,6 +142,7 @@ fn node(over: &StainGraph, e: &Entry, carry: bool) -> Node {
         params,
         ramp,
         lost_fields,
+        modes,
     }
 }
 

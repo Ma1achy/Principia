@@ -9,7 +9,9 @@
 
 use engine::contract::render_state::{Node, NodeId, NodeKind, Occupant, PortType, StainGraph};
 use engine::contract::stain::assembled::source_fields;
+use engine::contract::stain::describe::Accepts;
 use engine::contract::stain::edit::StainEdit;
+use engine::contract::stain::modes::{self, Arriving};
 
 use super::{controls, Content};
 
@@ -26,6 +28,8 @@ pub struct Entry {
     pub name: String,
     /// The node's in-ports' types, in order.
     pub ins: Vec<PortType>,
+    /// Whether its first in-port, a field, takes a computed value too.
+    pub value: bool,
 }
 
 /// The heading of a source group: the field picker's group's title after "Source · ".
@@ -53,6 +57,16 @@ fn ins(kind: NodeKind, occupant: &Occupant) -> Option<Vec<PortType>> {
     g.in_ports(id).ok()
 }
 
+/// Whether a node of `kind` holding `occupant` is a map whose field input takes a computed value.
+fn takes_value(kind: NodeKind, occupant: &Occupant) -> bool {
+    let Occupant::Named(name) = occupant else {
+        return false;
+    };
+    kind == NodeKind::Map
+        && modes::mode(name).is_some()
+        && modes::takes(name, Arriving::Field(Accepts::Value)).unwrap_or(false)
+}
+
 /// Every entry, in the palette's order, the entries the graph would refuse left out.
 pub fn entries(content: &Content) -> Vec<Entry> {
     let mut out = Vec::new();
@@ -67,6 +81,7 @@ pub fn entries(content: &Content) -> Vec<Entry> {
                     occupant,
                     name: controls::field_label(&fields[j]).to_owned(),
                     ins,
+                    value: false,
                 });
             }
         }
@@ -85,6 +100,7 @@ pub fn entries(content: &Content) -> Vec<Entry> {
                     occupant: c.occupant.clone(),
                     name: c.name.to_owned(),
                     ins,
+                    value: takes_value(kind, &c.occupant),
                 });
             }
         }
@@ -92,13 +108,32 @@ pub fn entries(content: &Content) -> Vec<Entry> {
     out
 }
 
-/// The entries a wire of type `ty` can feed: those with an in-port of its type, each with that port's place.
+/// The entries a wire of type `ty` can feed: those with an in-port of its type or that takes it, each with that port's place.
 pub fn accepting(entries: Vec<Entry>, ty: PortType) -> Vec<(Entry, u32)> {
     entries
         .into_iter()
         .filter_map(|e| {
-            let port = e.ins.iter().position(|&t| t == ty)?;
+            let port = e
+                .ins
+                .iter()
+                .position(|&t| t == ty)
+                .or((ty == PortType::F32 && e.value).then_some(0))?;
             Some((e, u32::try_from(port).ok()?))
+        })
+        .collect()
+}
+
+/// `offered` less the map modes that do not take `what`: a wire into one would switch it to another mode at once, so the
+/// node made would not be the node picked. All of them where what the wire carries is not known.
+pub fn taking(offered: Vec<(Entry, u32)>, what: Option<Arriving>) -> Vec<(Entry, u32)> {
+    let Some(what) = what else { return offered };
+    offered
+        .into_iter()
+        .filter(|(e, _)| match &e.occupant {
+            Occupant::Named(name) if e.kind == NodeKind::Map && modes::mode(name).is_some() => {
+                modes::takes(name, what).unwrap_or(false)
+            }
+            _ => true,
         })
         .collect()
 }

@@ -107,7 +107,7 @@ pub fn field_ramp_params(
 /// One entry of the library: an occupant of the registry.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Entry {
-    /// Its registry id, `colour/outcome_state`.
+    /// Its registry id, `map/outcome_state`.
     pub id: String,
     /// Whether it is a debug occupant.
     pub debug: bool,

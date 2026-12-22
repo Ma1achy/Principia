@@ -18,6 +18,7 @@
 //! - `@glyph <glyph>`, one of [`Glyph`]'s words: `name`, `dropdown`, `swatches` (optionally `"<control group>"`,
 //!   the colour controls of that group as chips, or of the group a choice naming it has chosen, else every colour
 //!   control), `ramp`, `gradient` (the first gradient control) and `none`.
+//! - `@mode <n>`: the map is one of the map modes, the `n`th.
 //! - `@control <uniform> <control> "<label>" [in "<group>"] [order <integer>]`, one per uniform at most, the uniform
 //!   declared anywhere in the source by `@uniform`. The controls are [`Control`]'s: `slider` (a scalar with a range),
 //!   `log_slider` (an `f32` whose range is above 0), `stepper` (`i32` or `u32`), `toggle` (`i32` or `u32`, range
@@ -236,13 +237,15 @@ pub struct PortLine {
     pub line: usize,
 }
 
-/// A field subtype a port takes.
+/// What a port takes: a field's subtype, or a value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Accepts {
     Scalar,
     Vector,
     Categorical,
     Position,
+    /// A computed value, one `f32`, read in the input's `x`.
+    Value,
 }
 
 impl Accepts {
@@ -252,6 +255,7 @@ impl Accepts {
             Accepts::Vector => "vector",
             Accepts::Categorical => "categorical",
             Accepts::Position => "position",
+            Accepts::Value => "value",
         }
     }
 }
@@ -265,6 +269,8 @@ pub struct Described {
     pub maps: Option<String>,
     /// The glyph and its line.
     pub glyph: Option<(Glyph, usize)>,
+    /// Its place among the map modes, where it is one.
+    pub mode: Option<u32>,
     pub controls: Vec<ControlLine>,
     pub ports: Vec<PortLine>,
     pub id: Option<String>,
@@ -328,6 +334,13 @@ pub(super) fn read(
         "glyph" => {
             twice(out.glyph.is_some())?;
             out.glyph = Some((glyph(rest)?, line));
+        }
+        "mode" => {
+            twice(out.mode.is_some())?;
+            let Ok(place) = rest.trim().parse() else {
+                return refuse("a mode's place is a whole number");
+            };
+            out.mode = Some(place);
         }
         "port" => out.ports.push(port(rest, line)?),
         "symbol" | "unit" => {
@@ -522,6 +535,7 @@ fn port(rest: &str, line: usize) -> Result<PortLine, Refusal> {
                         Some("vector") => Accepts::Vector,
                         Some("categorical") => Accepts::Categorical,
                         Some("position") => Accepts::Position,
+                        Some("value") => Accepts::Value,
                         _ => {
                             return refuse(
                                 format!("a subtype is {}", grammar::list(SUBTYPES)),

@@ -3,7 +3,7 @@
 //! - RQ-238: the stain's `CtxQuad` is colour_composition §3's quad lane, member for member the harness's
 //!   (`render::bind::quad_lane`), and `preset_module` fills each `RenderQuad` member from `quad_read` by `QUAD_LANE`'s
 //!   mapping (`structural_ctx_*`); `shade_sample`, which places no quad, fills the quad and tile lanes with the absence
-//!   NaN, a u32 member with its bits, so the views draw the hatch and the overlays pass the colour on
+//!   NaN, a u32 member with its bits, so the views draw the hatch
 //!   (`structural_absent_*`);
 //! - REQ-TOOL-124: the pending hatch and the fallback tint as debug_tooling_plan §F defines them, in the WGSL and the
 //!   mirror alike; each differs from `debug_invalid`'s hatch in pattern and in colours; and REQ-COL-055's no-collision
@@ -27,8 +27,7 @@ use validation::synthetic::simstate_words;
 use super::palettes;
 
 const CONTEXT: &str = include_str!("../shaders/wgsl/stain/context.wgsl");
-const TINT: &str = include_str!("../shaders/wgsl/frag/recolour/fallback_tint.wgsl");
-const PENDING: &str = include_str!("../shaders/wgsl/frag/recolour/pending_hatch.wgsl");
+const MARKS: &str = render::quad_marks::WGSL;
 const S_STATE: &str = include_str!("../shaders/wgsl/frag/debug/s_state.wgsl");
 
 // ── The stain's quad and tile lanes (RQ-238) ────────────────────────────────────────────────────────────────────────
@@ -149,29 +148,19 @@ fn all_absent() -> String {
 /// The zero source.
 const ZERO: &str = "fn source(ctx: Ctx) -> Field { return Field(0.0, 0.0, 0.0, 0.0); }";
 
-/// `colour` fed the zero source, then each built-in recolour of `posts`, each fed the colour before it and the zero
-/// source at its field in-ports, then OUT.
-fn stain(colour: &str, posts: &[&str]) -> Stain {
+/// `colour` fed the zero source, then OUT.
+fn stain(colour: &str) -> Stain {
     let n = |kind, occupant, inputs: &[Option<usize>]| Node {
         kind,
         occupant,
         inputs: inputs.to_vec(),
     };
-    let mut nodes = vec![
+    Stain::new(vec![
         n(Kind::Source, Occupant::Custom(ZERO.to_owned()), &[]),
         n(Kind::Map, Occupant::Custom(colour.to_owned()), &[Some(0)]),
-    ];
-    for p in posts {
-        let at = nodes.len();
-        let occupant = Occupant::Named((*p).into());
-        let d = assemble::declaration(Kind::Map, &occupant).unwrap_or_else(|e| panic!("{e}"));
-        let mut inputs = vec![Some(at - 1)];
-        inputs.extend(vec![Some(0); d.inputs.len()]);
-        nodes.push(n(Kind::Map, occupant, &inputs));
-    }
-    let at = nodes.len();
-    nodes.push(n(Kind::Out, Occupant::None, &[Some(at - 1)]));
-    Stain::new(nodes).unwrap_or_else(|e| panic!("{e}"))
+        n(Kind::Out, Occupant::None, &[Some(1)]),
+    ])
+    .unwrap_or_else(|e| panic!("{e}"))
 }
 
 /// The test entry: shades sample 0 through `shade_sample`, which places no quad, at the pixel; the colour's bits.
@@ -209,15 +198,14 @@ fn near(a: Rgb, b: Rgb) -> bool {
     a.iter().zip(&b).all(|(x, y)| (x - y).abs() <= 1e-5)
 }
 
-/// Checks that through `shade_sample` every quad and tile lane member reads absent, the overlays pass that colour on,
-/// and the state view draws the hatch.
-fn check_absent(h: &GpuHarness, posts: &[&str]) {
-    let white = draw(h, &stain(&all_absent(), posts));
+/// Checks that through `shade_sample` every quad and tile lane member reads absent, and the state view draws the hatch.
+fn check_absent(h: &GpuHarness, colour: &str) {
+    let white = draw(h, &stain(colour));
     assert!(
         near(white, [1.0; 3]),
         "a lane member is not absent: {white:?}"
     );
-    let hatch = draw(h, &stain(S_STATE, &[]));
+    let hatch = draw(h, &stain(S_STATE));
     assert!(
         near(hatch, present::debug_invalid([0.5, 0.5])),
         "the state view of an absent quad is not the hatch: {hatch:?}"
@@ -227,37 +215,33 @@ fn check_absent(h: &GpuHarness, posts: &[&str]) {
 #[test]
 fn structural_absent_lanes_read_the_absence_nan() {
     let h = GpuHarness::new().unwrap_or_else(|e| panic!("{e}"));
-    check_absent(&h, &["fallback_tint", "pending_hatch"]);
+    check_absent(&h, &all_absent());
 }
 
 negative_control!(
     structural_absent_lanes_read_the_absence_nan,
-    "a post drawing over every pixel does not pass the absent lane's colour on",
+    "a colour that is black whatever the lanes hold does not read them absent",
     expected = "a lane member is not absent",
     {
         let h = GpuHarness::new().unwrap_or_else(|e| panic!("{e}"));
         let black = "fn colour(ctx: Ctx) -> vec3<f32> { return vec3<f32>(0.0); }";
-        let white = draw(&h, &stain(black, &["fallback_tint"]));
-        assert!(
-            near(white, [1.0; 3]),
-            "a lane member is not absent: {white:?}"
-        );
+        check_absent(&h, black);
     }
 );
 
 // ── The styling (REQ-TOOL-124) ──────────────────────────────────────────────────────────────────────────────────────
 
-/// Checks that the WGSL `tint` and `pending` hold the mirror's styling constants.
-fn check_constants(tint: &str, pending: &str) {
+/// Checks that the WGSL `marks` holds the mirror's styling constants.
+fn check_constants(marks: &str) {
     let [r, g, b] = mirror::FALLBACK_TINT_SRGB8;
     for (text, want, what) in [
         (
-            tint,
+            marks,
             format!("const FALLBACK_TINT_SRGB8: vec3<f32> = vec3<f32>({r}.0, {g}.0, {b}.0);"),
             "the tint's colour",
         ),
         (
-            tint,
+            marks,
             format!(
                 "const FALLBACK_OPACITY: f32 = {:?};",
                 mirror::FALLBACK_OPACITY
@@ -265,7 +249,7 @@ fn check_constants(tint: &str, pending: &str) {
             "the tint's opacity",
         ),
         (
-            pending,
+            marks,
             {
                 let [r, g, b] = mirror::PENDING_SRGB8;
                 format!("const PENDING_SRGB8: vec3<f32> = vec3<f32>({r}.0, {g}.0, {b}.0);")
@@ -273,18 +257,18 @@ fn check_constants(tint: &str, pending: &str) {
             "the hatch's colour",
         ),
         (
-            pending,
+            marks,
             format!("const PENDING_PERIOD: i32 = {};", mirror::PENDING_PERIOD),
             "the hatch's period",
         ),
         (
-            pending,
+            marks,
             format!("const PENDING_LINE: i32 = {};", mirror::PENDING_LINE),
             "the hatch's line width",
         ),
         (
-            pending,
-            format!("ctx.quad.state != {}u", mirror::PENDING),
+            marks,
+            format!("const PENDING_STATE: u32 = {}u;", mirror::PENDING),
             "the pending state",
         ),
     ] {
@@ -294,14 +278,14 @@ fn check_constants(tint: &str, pending: &str) {
 
 #[test]
 fn structural_styling_wgsl_is_the_mirrors() {
-    check_constants(TINT, PENDING);
+    check_constants(MARKS);
 }
 
 negative_control!(
     structural_styling_wgsl_is_the_mirrors,
     "a tint at opacity 0.5 is not the mirror's",
     expected = "the tint's opacity is not the mirror's",
-    check_constants(&TINT.replace("= 0.4;", "= 0.5;"), PENDING)
+    check_constants(&MARKS.replace("= 0.4;", "= 0.5;"))
 );
 
 /// The OKLab distance between two linear colours.

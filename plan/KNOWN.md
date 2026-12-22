@@ -132,6 +132,12 @@ delete its line when it's done.
   one file each, and which §9.6's six groups file all as diagnostic; the other bivariate presets (the shape-sphere n̂ ×
   FTLE, × diffusion, × ensemble spread and × t_end); the `fuzziness` and `map_gradient` effects (a node sees one
   fragment, so the map gradient needs a pass over the colour buffer; neither is a stain node now); the OKLab-uniform swatch set listing.
+- **The stain library lacks part of `stain_editor.md` §4e.** Not built: the quad lanes (index, level) as source fields in
+  the shipped library, so the UV and quad-index presets still carry their own WGSL; site colours taken from a ramp and
+  sites placed on a ring; the Fibonacci preset holds 32 sites, the node's cap, where the design asks for 48; the inspector
+  has no editor for a list, a lookup table or an image setting, so a palette's own swatches, a curve's points and the
+  plane blend's sites cannot be changed there. The payload does not hold the escaping body, the escape direction, an
+  eight-class word or a continuous time to event, which the picker lists as absent.
 - **The GPU's held decode and the CPU's give different tags.** On main and after PR #147, the decode stage's held
   decode on the GPU (Metal) under `E* = 5`, `L* = 0.3` on the latent chart gives a different `DEGENERATE` tag from the
   CPU's f32 `sample_held` at 2,935 of 4,096 points, though the hold's tags are meant to be exact. The 1-ulp GPU/CPU

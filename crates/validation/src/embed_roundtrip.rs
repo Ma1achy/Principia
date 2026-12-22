@@ -48,7 +48,7 @@ pub const GATE: &str = "embed-capacity";
 pub const GOLDEN: &str = "embed-roundtrip";
 /// The shader the payload carries from [`SHADER_FROM`] up: a shipped map node.
 /// of §7's measured full shader (11,367 B).
-const SHADER: &str = include_str!("../../render/shaders/wgsl/frag/value/value_ramp.wgsl");
+const SHADER: &str = include_str!("../../render/shaders/wgsl/frag/map/value_ramp.wgsl");
 
 /// The smallest side at which the payload carries a custom node's full source (§7: "from 128² up").
 pub const SHADER_FROM: u32 = 128;

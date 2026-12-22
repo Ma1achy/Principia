@@ -60,10 +60,25 @@ pub struct Catalogue {
 
 impl Catalogue {
     /// The row whose graph is `g`, its params aside but a field they pick, whether `g` names its shaders or holds their
-    /// texts.
+    /// texts. Of several, which differ in their params alone as the site-blend presets do, the one sharing the most of
+    /// `g`'s params, the first of equals: an edited preset stays its own row.
     pub fn loaded(&self, g: &StainGraph) -> Option<usize> {
-        let g = sources(g)?;
-        self.sources.iter().position(|of| of.as_ref() == Some(&g))
+        let of = sources(g)?;
+        let shared = |row: usize| {
+            let preset = self.tables.graphs[row].as_ref();
+            g.nodes()
+                .filter_map(|n| Some((n, preset?.node(n.id)?)))
+                .flat_map(|(n, m)| {
+                    n.params
+                        .iter()
+                        .filter(|(k, v)| m.params.get(*k) == Some(*v))
+                })
+                .count()
+        };
+        (0..self.sources.len())
+            .filter(|&row| self.sources[row].as_ref() == Some(&of))
+            .rev()
+            .max_by_key(|&row| shared(row))
     }
 
     /// The tables with `folder`'s shaders in them, each in its own group beside ours and among its kind's choices, the

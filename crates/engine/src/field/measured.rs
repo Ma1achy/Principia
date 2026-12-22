@@ -29,6 +29,11 @@ pub(crate) fn has_view(name: &str) -> bool {
     numeric(name).is_some()
 }
 
+/// Whether the field `name` is one number a sample, so that [`Stored::measured_raw`] can range it.
+pub(crate) fn is_scalar(name: &str) -> bool {
+    scalar(&SimState::default(), name).is_some()
+}
+
 /// The read-side member `name` of `s` as the view reads it; none where it is no scalar member (a vector, the word, a
 /// quantity the read side does not hold).
 pub fn scalar(s: &SimState, name: &str) -> Option<f32> {
@@ -88,14 +93,30 @@ impl Stored {
     /// non-finite value.
     pub fn measured(&self, field: &str) -> Option<[f64; 2]> {
         let view = numeric(field)?;
-        let values = self
-            .records
-            .iter()
-            .map(|r| scalar(&r.read(&self.read), field))
-            .collect::<Option<Vec<f32>>>()?;
+        let values = self.values(field)?;
         if !values.iter().any(|&x| view.on_ramp(x)) {
             return None;
         }
         Some(view.measured(&values)).filter(|r| r.iter().all(|v| v.is_finite()))
+    }
+
+    /// The least and greatest of `field`'s values, not of its view's: the range of a map whose wire carries the field
+    /// itself, a field with no numeric view included. None where it is no scalar member, or no sample has a finite value
+    /// that is neither its sentinel nor its unset value.
+    pub fn measured_raw(&self, field: &str) -> Option<[f64; 2]> {
+        let view = numeric(field);
+        let mut values = self.values(field)?;
+        values.retain(|&x| x.is_finite() && view.is_none_or(|v| v.on_ramp(x)));
+        let lo = values.iter().copied().reduce(f32::min)?;
+        let hi = values.iter().copied().reduce(f32::max)?;
+        Some([f64::from(lo), f64::from(hi)])
+    }
+
+    /// Each record's `field`; none where it is no scalar member.
+    fn values(&self, field: &str) -> Option<Vec<f32>> {
+        self.records
+            .iter()
+            .map(|r| scalar(&r.read(&self.read), field))
+            .collect()
     }
 }
