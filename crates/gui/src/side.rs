@@ -2633,6 +2633,19 @@ impl RealSide {
             .collect()
     }
 
+    /// The keys of the quads the picture's leaves are drawn from.
+    #[cfg(test)]
+    pub(crate) fn shown_keys(&self) -> Vec<QuadKey> {
+        let Some(w) = &self.wanted else {
+            return Vec::new();
+        };
+        let leaves: HashSet<QuadAddress> = w.tree.leaves.iter().map(|l| l.from).collect();
+        leaves
+            .iter()
+            .filter_map(|a| w.keys.get(a).cloned())
+            .collect()
+    }
+
     /// The landing the picture drawn stands at, `None` the horizon's; none where no quad is drawn.
     pub fn drawn_landing(&self) -> Option<Option<u32>> {
         self.drawn
