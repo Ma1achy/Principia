@@ -13,6 +13,8 @@
 //! - **A tilt draws no picture of the plane it left**, on the latent chart and a curved one: with the march held, the
 //!   frame after the tilt draws none of the old picture and gives the lines no ground of it; with it let go, the quads
 //!   drawn are the new plane's. Control: a side whose picture stays up.
+//! - **A tilt keeps a kept orbit's line** while the new plane's quads are awaited. Control: a horizon, whose orbit is
+//!   another run.
 //!
 //! What a pan or a zoom asks for beside the quads it ends on is the cover of where it is heading, coarser than they are.
 
@@ -23,6 +25,7 @@ use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Event, Modifiers, PointerButton};
 use engine::contract::interface::EngineInterface;
+use engine::contract::sample::Start;
 use engine::contract::set_field::{Edit, SetField, SimField};
 use engine::contract::sim_config::{ChartId, Horizon, SimConfig};
 use engine::field::{Cpu, Field};
@@ -735,5 +738,30 @@ fn tilt_draws_no_old_picture() {
     check_tilt(1, None);
     rejects_with("the picture stays up", "the old picture is drawn", || {
         check_tilt(0, Some(NavigationFault::PictureStays))
+    });
+}
+
+/// Whether the view's own orbit, its line in, still has one at every frame after `gesture` while no quad lands.
+fn check_orbit(gesture: impl FnOnce(&mut Rig)) {
+    let mut rig = Rig::panned(charts()[0].1.clone());
+    let z = Start::of_latent(&rig.sim().plane.z0);
+    let end = Instant::now() + Duration::from_secs(60);
+    while rig.side.orbit_paths(&[z])[0].is_none() || rig.side.orbits().pending() {
+        assert!(Instant::now() < end, "the orbit's run never came in");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    rig.held.store(true, Ordering::Relaxed);
+    gesture(&mut rig);
+    for _ in 0..3 {
+        rig.frame();
+        assert!(rig.side.orbit_paths(&[z])[0].is_some(), "the line is gone");
+    }
+}
+
+#[test]
+fn tilt_keeps_the_orbits() {
+    check_orbit(|r| r.tilt(20.0, 0.0));
+    rejects_with("a horizon, a new run", "the line is gone", || {
+        check_orbit(|r| r.set(SimField::Horizon(Horizon::at(3.0))))
     });
 }

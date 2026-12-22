@@ -1114,7 +1114,6 @@ fn lease(
     }
 }
 
-/// What a control's side tells the playback clock wrong.
 /// A wrong way to follow a gesture: a control's.
 #[cfg(test)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1127,6 +1126,7 @@ pub(crate) enum NavigationFault {
     PictureStays,
 }
 
+/// What a control's side tells the playback clock wrong.
 #[cfg(test)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ClockFault {
@@ -1552,9 +1552,10 @@ impl RealSide {
     }
 
     /// The sim key the quads are computed under for the view `sim`: the anchor kept while `sim` is a pan and a zoom of
-    /// it, else `sim` on the plane [`anchor`] picks from the anchor and the quads held, anchoring new quads. Don't key the quads on the view: a pan would recompute samples that
-    /// did not change. Nor on the lock or the slice frame, which the field reads nothing of (`engine::lock::kernel_chart`):
-    /// a lock and an unlock, or a slice normal picked, would recompute the whole picture they leave where it is.
+    /// it, else `sim` on the plane [`anchor`] picks from the anchor and the quads held, anchoring new quads.
+    /// Don't key the quads on the view: a pan would recompute samples that did not change. Nor on the lock or the slice
+    /// frame, which the field reads nothing of (`engine::lock::kernel_chart`): a lock and an unlock, or a slice normal
+    /// picked, would recompute the whole picture they leave where it is.
     fn anchored(&mut self, sim: &SimConfig, reanchor: bool) -> SimConfig {
         #[cfg(test)]
         let reanchor = reanchor
@@ -2004,13 +2005,13 @@ impl RealSide {
         self
     }
 
-    /// The side that tells the playback clock wrong ([`ClockFault`]): a control's.
     /// The side following gestures as `fault` has it.
     #[cfg(test)]
     pub(crate) fn mislaying_the_view(&mut self, fault: Option<NavigationFault>) {
         self.navigation_fault = fault;
     }
 
+    /// The side that tells the playback clock wrong ([`ClockFault`]): a control's.
     #[cfg(test)]
     pub(crate) fn misleading_the_clock(mut self, fault: ClockFault) -> Self {
         self.clock_fault = Some(fault);
@@ -3356,15 +3357,16 @@ impl EngineSide for RealSide {
     fn orbit_paths(&mut self, orbits: &[Start]) -> Vec<Option<HoverPath>> {
         let sim = self.store.sim().clone();
         self.orbits.follow(orbits, &sim);
-        let Some(drawn) = &self.drawn else {
-            return vec![None; orbits.len()];
-        };
-        // On the drawn plane, as the hover's line is, so a pan or a zoom places nothing again; on the view's own where
-        // the drawn plane does not map onto it (a tilt in hand).
-        let map = self.view_map(drawn);
-        let (gap, view) = self.smoothing(&map.unwrap_or(ViewMap::identity()));
+        // On the drawn plane, as the hover's line is, so a pan or a zoom places nothing again; on the view's own where no
+        // picture of it is drawn (a tilt in hand).
+        let drawn = self
+            .drawn
+            .as_ref()
+            .and_then(|d| Some((&d.plane, self.view_map(d)?)));
+        let (plane, map) = drawn.unwrap_or((&sim.plane, ViewMap::identity()));
+        let (gap, view) = self.smoothing(&map);
         let on = SimConfig {
-            plane: map.map_or(&sim.plane, |_| &drawn.plane).clone(),
+            plane: plane.clone(),
             ..sim.keyed()
         };
         self.orbits.place(&(on, gap, view));
