@@ -324,3 +324,7 @@ pub mod telemetry {
 // The backwards table on an extended chart: the invariant chart with its spin edges unfolded, a table of sheet 1 only,
 // a state looked up as itself and as its time reverse; documented in the module itself, whose links resolve there.
 pub mod backwards_table_extended;
+
+// The browser build's membrane, browser types apart: the messages between the GUI's wasm context, the engine's and the
+// inspector's: documented in the module itself.
+pub mod wasm;

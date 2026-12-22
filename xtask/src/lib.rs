@@ -18,6 +18,7 @@ pub mod lint_builtin;
 pub mod lint_compute;
 pub mod lint_constants;
 pub mod lint_gesture_compile;
+pub mod lint_membrane;
 pub mod lint_no_alloc;
 pub mod lint_parity_tiers;
 pub mod lint_readback;

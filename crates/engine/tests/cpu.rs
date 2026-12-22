@@ -77,6 +77,7 @@ mod lookup;
 mod map_modes;
 mod marcher;
 mod measured_range;
+mod membrane;
 mod nav;
 mod node_description;
 mod node_needs;

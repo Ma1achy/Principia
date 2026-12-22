@@ -122,6 +122,9 @@ Commands:
                                   `extern crate alloc`, in the kernel's physics and driver layers
                                   (crates/kernel/src/{physics,driver}), naming file, line and token
                                   (integrator_contract Part 2c rule 5; REQ-PERF-002)
+  lint membrane [--site <dir>]    fail on an export of the browser build, or a message between its contexts, that is on
+                                  neither list of crossings or carries an engine-sized type; with --site, on a
+                                  browser function the built page imports that is on no platform crossing
   lint parity-tiers               fail on an integrator-suite test with no parity-tier tag, or a tag whose tier is
                                   not parity_contract §8's for its kind (crates/kernel/tests/parity_tiers.rs)
   screenshot (<suite> | --all)    run the GUI screenshot suite fixtures/screenshot/<suite>/, or every suite: a layout
@@ -191,6 +194,10 @@ fn main() -> ExitCode {
         ["lint", "wgsl"] => xtask::lint_wgsl::run(&workspace_manifest()),
         ["lint", "compute-pipelines"] => xtask::lint_compute::run(&workspace_manifest()),
         ["lint", "no-alloc"] => xtask::lint_no_alloc::run(&workspace_manifest()),
+        ["lint", "membrane"] => xtask::lint_membrane::run(&workspace_manifest(), None),
+        ["lint", "membrane", "--site", site] => {
+            xtask::lint_membrane::run(&workspace_manifest(), Some(Path::new(site)))
+        }
         ["lint", "parity-tiers"] => xtask::lint_parity_tiers::run(&workspace_manifest()),
         ["web-skeleton"] => {
             xtask::web_skeleton::build("wasm-bindgen", &xtask::web_skeleton::default_out())

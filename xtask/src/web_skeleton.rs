@@ -12,13 +12,18 @@ use std::process::Command;
 pub const WASM_BINDGEN_VERSION: &str = "0.2.129";
 
 /// The files of `web/skeleton` the site is made of. The runner stays out: it drives the site.
-pub const SITE_FILES: [&str; 6] = [
+pub const SITE_FILES: [&str; 11] = [
     "index.html",
     "coi-serviceworker.js",
     "loader.js",
     "loading.js",
     "worker.js",
     "probe-worker.js",
+    "input.js",
+    "membrane.js",
+    "engine-worker.js",
+    "inspector.js",
+    "inspector-worker.js",
 ];
 
 /// The brand's files the page uses, as (directory under `brand/`, file): the animated mark in both themes, the animated

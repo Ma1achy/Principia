@@ -1,0 +1,58 @@
+# The browser functions the module may import, each on the platform list's row that needs it: <row> <name>...
+# Row 0 is no crossing. A trailing * names every import that starts so. `cargo xtask lint membrane --site` reads this.
+
+# The module's own plumbing: JavaScript values, promises and typed arrays.
+0 Window WorkerGlobalScope set __wbindgen* _wbg_* static_accessor_* instanceof_* prototypesetcall call new new_* get get_unchecked at is push
+0 length then resolve queueMicrotask includes from of value values next done iterator isArray entries buffer
+0 byteLength byteOffset subarray slice
+
+# Input, and the elements it comes from (row 1).
+1 load activeElement addEventListener altKey appendChild blur body button changedTouches clientX clientY createElement
+1 ctrlKey deltaMode deltaX deltaY document elementFromPoint focus force getComputedStyle getPropertyValue
+1 getRootNode id identifier inputType insertBefore isComposing item key keyCode metaKey nextSibling parentNode
+1 preventDefault querySelector querySelectorAll remove removeEventListener selectionEnd selectionStart
+1 setAttribute setProperty shiftKey stopPropagation style touches type
+
+# Resize (row 2).
+2 blockSize bottom contentBoxSize contentRect devicePixelContentBoxSize devicePixelRatio disconnect
+2 getBoundingClientRect height inlineSize left observe offsetLeft offsetTop right top width
+
+# GPU commands, WebGPU and WebGL2 (row 4); the setters fill its descriptors, and a few set an event, a text box or an audio buffer.
+4 set_* max* min* uniform* subgroup* activeTexture adapterInfo architecture attachShader beginComputePass
+4 beginQuery beginRenderPass bindAttribLocation bindBuffer bindBufferRange bindFramebuffer bindRenderbuffer
+4 bindSampler bindTexture bindVertexArray* blendColor blendEquation* blendFunc* blitFramebuffer bufferData
+4 bufferSubData clear clearBuffer* clearDepth clearStencil clientWaitSync code colorMask compileShader
+4 compressedTexSubImage* configure copyBufferSubData copyBufferToBuffer copyBufferToTexture copyTexSubImage*
+4 copyTextureToBuffer copyTextureToTexture createBindGroup createBindGroupLayout createBuffer createCommandEncoder
+4 createComputePipeline createComputePipelineAsync createFramebuffer createPipelineLayout createProgram
+4 createQuery createQuerySet createRenderPipeline createRenderPipelineAsync createRenderbuffer createSampler
+4 createShader createShaderModule createTexture createVertexArray* createView cullFace delete* depthFunc depthMask
+4 depthRange description destroy disable disableVertexAttribArray dispatchWorkgroups dispatchWorkgroupsIndirect
+4 draw draw* enable enableVertexAttribArray end endQuery features fenceSync finish flush framebuffer* frontFace
+4 getBindGroupLayout getBufferSubData getCompilationInfo getContext getCurrentTexture getExtension
+4 getIndexedParameter getMappedRange getParameter getPreferredCanvasFormat getProgram* getQueryParameter
+4 getShader* getSupported* getSyncParameter getUniform* gpu has info invalidateFramebuffer isFallbackAdapter label
+4 limits lineNum linkProgram lost mapAsync onSubmittedWorkDone pixelStorei polygonOffset popErrorScope
+4 pushErrorScope queryCounterEXT queue readBuffer readPixels reason renderbufferStorage* requestAdapter
+4 requestDevice resolveQuerySet samplerParameter* scissor setBindGroup setIndexBuffer setPipeline setScissorRect
+4 setVertexBuffer setViewport shaderSource size stencil* submit tex* unconfigure unmap usage useProgram vendor
+4 vertexAttrib* viewport write writeBuffer writeTexture writeTimestamp
+
+# Dropped files (row 7).
+7 arrayBuffer dataTransfer files items
+
+# The clipboard (row 8).
+8 clipboard clipboardData getData writeText
+
+# The URL (row 9).
+9 hash host hostname href location open origin port protocol search
+
+# Audio (row 10).
+10 close connect copyToChannel createBufferSource currentTime destination maxChannelCount resume start
+
+# Storage (row 11).
+11 getItem localStorage removeItem setItem
+
+# Page facts and clocks (row 12).
+12 cancelAnimationFrame clearInterval clearTimeout error hidden isSecureContext matchMedia matches message name
+12 navigator now performance requestAnimationFrame setInterval setTimeout stack userAgent
