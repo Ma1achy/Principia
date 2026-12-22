@@ -25,6 +25,7 @@ use crate::deps::cargo;
 pub const ENGINE_BENCHES: &[(&str, &str)] = &[
     ("dispatch-chunk", "dispatch_chunk"),
     ("path_cover", "path_cover"),
+    ("contour_pass", "contour_pass"),
     ("hover-computeic", "hover_computeic"),
     ("telemetry-overhead", "telemetry_overhead"),
     ("time-column", "time_column"),

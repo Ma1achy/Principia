@@ -614,7 +614,10 @@ stain. Overlays are not in the stain: they are the app's one Overlays menu's (Ov
 - The line engine: its overlay pass, data model and styles, polylines with dashes by arc length, smart ink and
   labels (TASK-M7-42)
 - Contours: the expression's variables and totality, evaluation on the decode, levels, marching squares, and
-  energy contours that follow the active mapping (TASK-M7-43)
+  energy contours that follow the active mapping (TASK-M7-43). Built: all of these in the app's window, and in the
+  engine a blend frame's lines from both its ends. Not built: the patch past a one-cell decoder switch, blend
+  frames in the window, the further playhead fields (TASK-M8-51), and the evaluation-pass budget, which the CPU
+  route misses at half and quarter grids and is still to be timed on the Mac
 - The embedding's tiers: the tier table, the drop from the bottom and never below physics, the colour flag and
   layout version 4, the report, and capacity re-measured (TASK-M7-44)
 - The decoder's identity per link: each recorded link's own entry hash, refusing exactly the changed link

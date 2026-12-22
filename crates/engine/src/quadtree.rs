@@ -253,6 +253,18 @@ pub(crate) fn floored_landing(sim: &SimConfig, t: f64) -> Option<u32> {
     (k < u64::from(grid.steps())).then_some(k as u32)
 }
 
+/// The sim key a sample of the picture decodes under where the window `shown` of the anchor's plane is what is sampled:
+/// [`Quad::sim`]'s, for any rectangle of the plane.
+pub(crate) fn shown_key(anchor: &SimConfig, shown: Window) -> SimConfig {
+    let mut sim = anchor.keyed();
+    sim.chart.window = if holds_window(&anchor.chart.id) {
+        within(&anchor.chart.window, &shown)
+    } else {
+        shown
+    };
+    sim
+}
+
 /// The cell `cell`, a window on the unit square, read inside `outer`: `outer`'s centre and half-width at the cell's
 /// corners. The root cell (centre and half `½`) maps to `outer` bit for bit.
 fn within(outer: &Window, cell: &Window) -> Window {
@@ -290,12 +302,7 @@ impl Quad {
     /// included, is the anchor's. Don't clone the anchor whole: it carries `tau`, which no march reads, and a key built
     /// on it (the hover's) would march again on a `tau` edit.
     pub fn sim(&self, anchor: &SimConfig) -> SimConfig {
-        let mut sim = anchor.keyed();
-        sim.chart.window = self.address.window();
-        if holds_window(&anchor.chart.id) {
-            sim.chart.window = within(&anchor.chart.window, &sim.chart.window);
-        }
-        sim
+        shown_key(anchor, self.address.window())
     }
 
     /// The quad's rectangle in plane coordinates, `[u₀, v₀, u₁, v₁]`; the same whatever `n` is.

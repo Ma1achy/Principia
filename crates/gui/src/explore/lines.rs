@@ -14,7 +14,7 @@ use engine::render::colour::space::linear_to_srgb;
 use engine::render::lines::axes::{
     build as build_axes, major_values, AxesDrawing, Preset, Scale, TickText,
 };
-use engine::render::lines::contour::{extract, levels, Grid};
+use engine::render::lines::contour::{extract, level_range, levels, Grid};
 use engine::render::lines::draw::{build, Drawing, Request};
 use engine::render::lines::expr::Expr;
 use engine::render::lines::ink::{to_linear, Func, Linear};
@@ -24,7 +24,8 @@ use engine::render::lines::model::{
 use engine::render::lines::polyline::{Polyline, Pt};
 
 use crate::explore::axis_labels::Axis;
-use crate::side::{FigureGround, FigureScalars};
+use crate::explore::contours::{over_picture, Contours, HeldRanges};
+use crate::side::{FigureGround, FigurePlane, FigureScalars};
 
 /// The Grid preset's step, in the axis's own units: the mock-up's.
 pub const GRID_STEP: f64 = 0.1;
@@ -58,15 +59,18 @@ pub struct LinesState {
     pub symmetry_mask: crate::explore::symmetry_overlay::Cache,
     /// The saved points of interest: their stars and similar-systems contours join the lines.
     pub points: crate::explore::points::PointsState,
+    /// The sets of the starting state, evaluated on the chart's decode.
+    contours: RefCell<Contours>,
     cache: RefCell<Option<Cached>>,
 }
 
-/// The contours of every set, as last extracted.
+/// The contours of every set at the playhead, as last extracted, and the ranges their levels are held to.
 #[derive(Debug)]
 struct Cached {
     id: u64,
     key: String,
     sets: Vec<Vec<Contour>>,
+    held: HeldRanges,
 }
 
 /// One contour line: its level and its points in the field's sample units.
@@ -106,7 +110,7 @@ pub enum Following {
     Chart(Option<engine::outcome_presets::Preset>),
 }
 
-/// The contour sets a new view has: the energy of the starting state, labelled, and the starting closest-pair distance, dashed (the mock-up's second set is the triangle area, which the records do not hold).
+/// The contour sets a new view has: the energy of the starting state, labelled, and the starting closest-pair distance, dashed.
 pub fn default_sets() -> Vec<ContourSet> {
     let mut energy = LineRef::named(SCREEN_CONTOUR);
     let mut label = Library::default().styles[SCREEN_CONTOUR].label.clone();
@@ -126,7 +130,7 @@ pub fn default_sets() -> Vec<ContourSet> {
         ContourSet {
             name: "Closest pair".to_owned(),
             visible: true,
-            expr: "r_min".to_owned(),
+            expr: "min(r12, r13, r23)".to_owned(),
             read_at: ReadAt::StartingState,
             levels: Levels::Count(4),
             log_spacing: false,
@@ -223,6 +227,7 @@ impl Default for LinesState {
             symmetry_chart: Following::Unseen,
             symmetry_mask: Default::default(),
             points: crate::explore::points::PointsState::default(),
+            contours: RefCell::default(),
             cache: RefCell::new(None),
         }
     }
@@ -238,6 +243,11 @@ impl LinesState {
     pub fn set_axes(&mut self, preset: Preset) {
         self.preset = preset;
         self.axes = Axes::preset(preset);
+    }
+
+    /// Whether a contour set's lines are still being evaluated for the view shown.
+    pub fn busy(&self) -> bool {
+        self.contours.borrow().busy()
     }
 
     /// Applies what the menu asked for.
@@ -345,13 +355,19 @@ pub fn grid_requests(library: &Library, axes: &[Axis; 2], clip: Rect) -> Vec<Req
     out
 }
 
-/// The contours of every set over `scalars`: one list of lines per set, a hidden or unreadable set's empty.
-pub(crate) fn extract_sets(sets: &[ContourSet], scalars: &FigureScalars) -> Vec<Vec<Contour>> {
+/// The contours of every set read at the playhead, over `scalars`, `held[k]` the range set `k`'s levels are held to: one
+/// list of lines per set, a hidden or unreadable set's empty.
+pub(crate) fn extract_sets(
+    sets: &[ContourSet],
+    scalars: &FigureScalars,
+    held: &mut [Option<[f64; 2]>],
+) -> Vec<Vec<Contour>> {
     let names: Vec<&str> = scalars.names.clone();
     let [w, h] = scalars.size;
     sets.iter()
-        .map(|set| {
-            if !set.visible || set.read_at != ReadAt::StartingState {
+        .zip(held)
+        .map(|(set, held)| {
+            if !set.visible || set.read_at != ReadAt::Playhead {
                 return Vec::new();
             }
             let Ok(expr) = Expr::parse(&set.expr, &names) else {
@@ -373,7 +389,7 @@ pub(crate) fn extract_sets(sets: &[ContourSet], scalars: &FigureScalars) -> Vec<
             let Some(range) = grid.range() else {
                 return Vec::new();
             };
-            levels(&set.levels, set.log_spacing, range)
+            levels(&set.levels, set.log_spacing, level_range(set, held, range))
                 .into_iter()
                 .flat_map(|level| {
                     extract(&grid, level)
@@ -520,8 +536,8 @@ fn measure_with(painter: &egui::Painter) -> impl Fn(&str, f64) -> [f64; 2] + '_ 
     }
 }
 
-/// The grid and the contour sets over the figure `clip`, which shows `span` of the field: over `ground`, from
-/// `scalars`'s quantities. `grid` says whether the grid is on.
+/// The grid and the contour sets over the figure `clip`, which shows `span` of the field: over `ground`, a set of the
+/// starting state on `plane`'s decode and one at the playhead from `scalars`. `grid` says whether the grid is on.
 pub fn paint_figure(
     state: &LinesState,
     painter: &egui::Painter,
@@ -529,15 +545,42 @@ pub fn paint_figure(
     span: [f64; 4],
     axes: &[Axis; 2],
     grid: bool,
-    (ground, scalars, extra): (&FigureGround, Option<&FigureScalars>, Vec<Request>),
+    (ground, plane, scalars, extra): (
+        &FigureGround,
+        Option<&FigurePlane>,
+        Option<&FigureScalars>,
+        Vec<Request>,
+    ),
 ) {
+    let mut contours = state.contours.borrow_mut();
     if !state.visible {
+        contours.update(painter.ctx(), &state.sets, None, (clip, span));
         return;
     }
-    let painter = painter.with_clip_rect(clip);
+    let on = over_picture((clip, span), ground.rect);
+    contours.update(
+        painter.ctx(),
+        &state.sets,
+        plane.filter(|_| on.is_some()),
+        on.unwrap_or((clip, span)),
+    );
+    let painter = painter.with_clip_rect(clip.intersect(painter.clip_rect()));
     let mut requests = Vec::new();
     if grid {
         requests.extend(grid_requests(&state.library, axes, clip));
+    }
+    for set in &state.sets {
+        let Some(style) = state.library.resolve(&set.line) else {
+            continue;
+        };
+        for (level, points, closed) in contours.lines(set, plane, (clip, span)) {
+            requests.push(Request {
+                line: Polyline { points, closed },
+                style: style.clone(),
+                label: Some(level),
+                text: None,
+            });
+        }
     }
     if let Some(scalars) = scalars {
         let key = serde_json::to_string(&state.sets).unwrap_or_default();
@@ -546,10 +589,20 @@ pub fn paint_figure(
             .as_ref()
             .is_none_or(|c| c.id != scalars.id || c.key != key)
         {
+            let mut held = cache.take().map_or_else(HeldRanges::default, |c| c.held);
+            let mut ranges = plane.map_or_else(
+                || vec![None; state.sets.len()],
+                |p| held.of_sets(&state.sets, &p.anchor),
+            );
+            let sets = extract_sets(&state.sets, scalars, &mut ranges);
+            if let Some(p) = plane {
+                held.hold(&state.sets, &p.anchor, ranges);
+            }
             *cache = Some(Cached {
                 id: scalars.id,
                 key,
-                sets: extract_sets(&state.sets, scalars),
+                sets,
+                held,
             });
         }
         let cached = cache.as_ref().expect("the cache was just filled");
