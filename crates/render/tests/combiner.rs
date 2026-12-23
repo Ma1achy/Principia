@@ -1256,16 +1256,21 @@ mod combiner_truth_table {
         )
     );
 
-    negative_control!(
-        combiner_replace_l_default_l_is_b_independent_reference_rgb,
-        "Multiply's output is not OKLab(b, Cₐ, C_b)",
-        expected = "is not OKLab",
-        check_default_l_is_b(
-            combine::replace_l_oklab,
-            combine::replace_l_oklab,
-            |_, c, b| combine::multiply(c, b),
-        )
-    );
+    #[cfg(feature = "controls")]
+    mod of_rgb {
+        use super::*;
+
+        negative_control!(
+            combiner_replace_l_default_l_is_b_independent_reference,
+            "Multiply's output is not OKLab(b, Cₐ, C_b)",
+            expected = "is not OKLab",
+            check_default_l_is_b(
+                combine::replace_l_oklab,
+                combine::replace_l_oklab,
+                |_, c, b| combine::multiply(c, b),
+            )
+        );
+    }
 
     /// A non-default range maps b = 0 to L_min and b = 1 to L_max, and b = ½ to their midpoint (the map is the affine
     /// `L_min + (L_max − L_min)·b`); through the RGB output, read back by the reference, likewise.
@@ -1472,22 +1477,32 @@ mod combiner_truth_table {
         check_truth_table(|c, rgb, b| combine::combine(c, rgb, Some(b.unwrap_or(0.0))))
     );
 
-    negative_control!(
-        combiner_none_identity_truth_table_independent_reference_none_colour,
-        "colour None read as black is not the identity",
-        expected = "table row",
-        check_truth_table(|c, rgb, b| combine::combine(c, Some(rgb.unwrap_or([0.0; 3])), b))
-    );
+    #[cfg(feature = "controls")]
+    mod none_colour {
+        use super::*;
 
-    negative_control!(
-        combiner_none_identity_truth_table_independent_reference_mid_grey,
-        "both None as OKLab(0.5,0,0) is not the tabled mid-grey",
-        expected = "None+None",
-        check_truth_table(|c, rgb, b| match (rgb, b) {
-            (None, None) => ref_rgb([0.5, 0.0, 0.0]),
-            _ => combine::combine(c, rgb, b),
-        })
-    );
+        negative_control!(
+            combiner_none_identity_truth_table_independent_reference,
+            "colour None read as black is not the identity",
+            expected = "table row",
+            check_truth_table(|c, rgb, b| combine::combine(c, Some(rgb.unwrap_or([0.0; 3])), b))
+        );
+    }
+
+    #[cfg(feature = "controls")]
+    mod mid_grey {
+        use super::*;
+
+        negative_control!(
+            combiner_none_identity_truth_table_independent_reference,
+            "both None as OKLab(0.5,0,0) is not the tabled mid-grey",
+            expected = "None+None",
+            check_truth_table(|c, rgb, b| match (rgb, b) {
+                (None, None) => ref_rgb([0.5, 0.0, 0.0]),
+                _ => combine::combine(c, rgb, b),
+            })
+        );
+    }
 
     // ── On the GPU: the assembled stain with the built-in combiners ────────────────────────────────────────────────
 

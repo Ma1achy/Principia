@@ -2934,7 +2934,9 @@ impl<S: EngineSide> App<S> {
             return;
         };
         // The note comes back from the paint callback after this frame: draw one more to show it.
-        if shown && self.queue_png(ctx, layout, drawn.clip, background) {
+        // A picture the view has left is not the view's: the export waits for its own.
+        let export = shown && !self.side.stale();
+        if export && self.queue_png(ctx, layout, drawn.clip, background) {
             ctx.request_repaint();
         }
         // The console covers what it is over, on a layer this one draws above; hidden, the layer has none.
@@ -2949,7 +2951,7 @@ impl<S: EngineSide> App<S> {
                 canvas,
                 format: self.format,
                 // A hidden figure is placed for its own layer, not the window's: a waiting job is drawn by a shown frame.
-                export: if shown {
+                export: if export {
                     Arc::clone(&self.png)
                 } else {
                     Default::default()

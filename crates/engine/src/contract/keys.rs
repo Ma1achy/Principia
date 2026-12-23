@@ -22,7 +22,8 @@ use super::canonical;
 use super::fast_math::FastMath;
 use super::render_state::{GraphError, Overlays, Palette, RenderState, TimeAxisSpec};
 use super::sim_config::{
-    Chart, Collision, Escape, Horizon, Integrator, KernelVariant, Links, Plane, SimConfig, Window,
+    Chart, ChartTilt, Collision, Escape, Horizon, Integrator, KernelVariant, Links, Plane,
+    SimConfig, Window,
 };
 use super::sim_uniforms::SimUniforms;
 use crate::quadtree::cache::{QuadKey, Source};
@@ -99,7 +100,7 @@ impl Build {
 #[derive(Clone, Debug, PartialEq)]
 pub struct SimKey {
     /// [`SimConfig::keyed`], its window reset to the unit square where the chart's window is not part of what a quad is a
-    /// cell of ([`holds_window`]).
+    /// cell of ([`holds_window`]), and its chart's tilt to none where it is of no angle.
     config: SimConfig,
     /// The build's constants.
     build: Build,
@@ -116,6 +117,10 @@ impl SimKey {
         let mut config = sim.keyed();
         if !holds_window(&sim.chart.id) {
             config.chart.window = Window::SQUARE;
+        }
+        // A tilt of no angle decodes as the chart untilted, whatever its targets and pivot: one picture, so one key.
+        if config.chart.id.tilt().is_some_and(ChartTilt::untilted) {
+            config.chart.id = config.chart.id.with_tilt(None).unwrap_or(config.chart.id);
         }
         Self { config, build }
     }
@@ -149,18 +154,64 @@ impl SimKey {
     }
 }
 
+/// Where `view` is on the picture keyed on `on`: the pan and zoom of it, or `None` where the view is of another chart or
+/// another plane, whatever else of the two keys differs. A picture is drawn only where it has a place: a tilt, a slice
+/// or a chart switch leaves none, and drawing the old picture there would show starts the view does not have.
+pub fn placed(on: &SimConfig, view: &SimConfig) -> Option<ViewMap> {
+    let chart = |sim| SimKey::of(sim).config.chart;
+    if chart(on) != chart(view) {
+        return None;
+    }
+    // The same plane is in place even where it spans nothing, as a curved chart's unread plane may.
+    match on.plane == view.plane {
+        true => Some(ViewMap::identity()),
+        false => ViewMap::between(&on.plane, &view.plane),
+    }
+}
+
+/// `view` with its quads addressed on `plane`.
+fn on_plane(plane: &Plane, view: &SimConfig) -> SimConfig {
+    SimConfig {
+        plane: plane.clone(),
+        ..view.clone()
+    }
+}
+
 /// Whether `view` is `anchor` panned and zoomed in its own plane, every other keyed field equal: the quads computed
 /// under `anchor` are then the view's too, and the key stays the anchor's. A tilt, a rotation or a slice moved off the
 /// plane is not.
 ///
-/// The plan is unclear here; chose to key a quad on its anchor's plane, frame included, because its address is relative
-/// to that frame: two anchors on one plane do not share quads.
+/// A quad is keyed on its anchor's plane, frame included, because its address is relative to that frame: two anchors on
+/// one plane do not share quads, so [`anchor`] keeps a view on the frame it has.
 pub fn in_plane(anchor: &SimConfig, view: &SimConfig) -> bool {
-    let view_there = SimConfig {
-        plane: anchor.plane.clone(),
-        ..view.keyed()
+    SimKey::of(&on_plane(&anchor.plane, view)) == SimKey::of(anchor)
+        && placed(anchor, view).is_some()
+}
+
+/// The anchor of `view`'s quads: `view` with the plane its quads are addressed on. That is the plane of `current`, the
+/// anchor held, where the view is a pan and a zoom of it, whatever else changed; else the last such plane among `held`,
+/// the configs of the quads held, least recent first; else the view's own. So a tilt, a slice or a horizon left and come
+/// back to finds the quads it left, wherever the view had been panned to.
+///
+/// Don't anchor on the view whenever a keyed field changes: its frame is then where the pan had come to, whose quads lie
+/// across the ones held and share none.
+///
+/// Only the same kind of chart is on a held plane. Another kind reads the plane otherwise, so a chart opened from a
+/// panned view would open panned.
+pub fn anchor<'a>(
+    current: Option<&SimConfig>,
+    held: impl IntoIterator<Item = &'a SimConfig>,
+    view: &SimConfig,
+) -> SimConfig {
+    let kind = |sim: &SimConfig| std::mem::discriminant(&sim.chart.id);
+    let holds = |on: &&SimConfig| {
+        kind(on) == kind(view)
+            && (on.plane == view.plane || ViewMap::between(&on.plane, &view.plane).is_some())
     };
-    view_there == anchor.keyed() && ViewMap::between(&anchor.plane, &view.plane).is_some()
+    let on = current
+        .filter(holds)
+        .or_else(|| held.into_iter().filter(holds).last());
+    on_plane(on.map_or(&view.plane, |on| &on.plane), view)
 }
 
 /// What the colour pass is keyed on. The playhead and the hover are not in it: each is a value the pass reads every

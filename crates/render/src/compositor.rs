@@ -20,12 +20,10 @@ pub const LAYER_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrg
 pub const ENCODED_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
 /// The most weights a blur pass takes, the centre's and one per tap out from it: the uniform block's capacity, a blur
-/// radius of at most 15 render pixels, not the radius. The radius is REQ-RENDER-079, an R-71 calibration requirement
-/// (caching contract Part 5) owned by TASK-M5-26 and confirmed by the human at the M5 gate; until then the weights,
-/// and so the radius, are the caller's, and the calibration may raise this capacity.
+/// radius of at most 15 render pixels. The radius itself is the caller's, who gives the weights.
 pub const MAX_TAPS: usize = 16;
 
-/// The blur pass's uniform block's size in bytes: direction, tap count, padding, and [`MAX_TAPS`] weights.
+/// The blur pass's uniform block's size in bytes: direction, tap count, rows a band, and [`MAX_TAPS`] weights.
 const BLUR_BYTES: u64 = 80;
 
 /// The full-target vertex stage, shared by the colour pass and the compositor's passes.
@@ -102,9 +100,9 @@ impl Direction {
     }
 }
 
-/// The blur pass's uniform block for `direction` and `weights`, the centre's first: `(dx, dy, taps, 0)`, then the
-/// weights, zero-filled to [`MAX_TAPS`]. Refused for no weight, more than [`MAX_TAPS`], or a weight that is not finite.
-pub fn blur_words(direction: Direction, weights: &[f32]) -> Result<Vec<u32>, String> {
+/// The blur pass's uniform block for `direction` and `weights`, the centre's first, over bands of `rows` rows each
+/// blurred apart from the others, 0 for the whole texture as one: `(dx, dy, taps, rows)`, then the weights, zero-filled to [`MAX_TAPS`]. Refused for no weight, more than [`MAX_TAPS`], or a weight that is not finite.
+pub fn blur_words(direction: Direction, weights: &[f32], rows: u32) -> Result<Vec<u32>, String> {
     if weights.is_empty() || weights.len() > MAX_TAPS {
         return Err(format!(
             "a blur takes 1 to {MAX_TAPS} weights; {} given",
@@ -115,7 +113,7 @@ pub fn blur_words(direction: Direction, weights: &[f32]) -> Result<Vec<u32>, Str
         return Err(format!("the blur weight {w} is not finite"));
     }
     let [dx, dy] = direction.step();
-    let mut words = vec![dx as u32, dy as u32, weights.len() as u32, 0];
+    let mut words = vec![dx as u32, dy as u32, weights.len() as u32, rows];
     words.extend(weights.iter().map(|w| w.to_bits()));
     words.resize(4 + MAX_TAPS, 0);
     Ok(words)
@@ -374,8 +372,9 @@ impl Compositor {
     }
 
     /// Encodes the backdrop's update: `source`, a layer of the layers' size other than their backdrop and scratch,
-    /// copied into the backdrop, then blurred across and down with `weights`, the centre's first ([`blur_words`]).
+    /// copied into the backdrop, then blurred across and down with `weights` in bands of `rows` rows ([`blur_words`]).
     /// Refused for weights [`blur_words`] refuses; nothing is encoded then.
+    #[allow(clippy::too_many_arguments)]
     pub fn update_backdrop(
         &self,
         device: &wgpu::Device,
@@ -384,9 +383,10 @@ impl Compositor {
         layers: &Layers,
         source: &wgpu::TextureView,
         weights: &[f32],
+        rows: u32,
     ) -> Result<(), String> {
-        let across = blur_words(Direction::Across, weights)?;
-        let down = blur_words(Direction::Down, weights)?;
+        let across = blur_words(Direction::Across, weights, rows)?;
+        let down = blur_words(Direction::Down, weights, rows)?;
         queue.write_buffer(&layers.blur_buffers[0], 0, &bytes(&across));
         queue.write_buffer(&layers.blur_buffers[1], 0, &bytes(&down));
         let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -486,6 +486,16 @@ impl Layers {
     /// The backdrop.
     pub fn backdrop(&self) -> &wgpu::TextureView {
         &self.backdrop
+    }
+
+    /// The backdrop viewed as [`ENCODED_FORMAT`], as [`Layers::fresh_encoded`] is of the fresh layer.
+    pub fn backdrop_encoded(&self) -> wgpu::TextureView {
+        let texture = self.backdrop.texture();
+        texture.create_view(&wgpu::TextureViewDescriptor {
+            label: Some("backdrop, encoded"),
+            format: Some(ENCODED_FORMAT),
+            ..Default::default()
+        })
     }
 
     /// The blur's intermediate: the backdrop between its two passes.

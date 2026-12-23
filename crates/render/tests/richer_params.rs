@@ -962,21 +962,26 @@ negative_control!(
     })
 );
 
-negative_control!(
-    shipped_sources_use_only_the_richer_words_listed_no_more,
-    "a listed source declares one more than it lists",
-    expected = "its richer words, as listed",
-    check_richer_words(|s| {
-        let (_, text) = s
-            .iter_mut()
-            .find(|(id, _)| id == "map/angle_value")
-            .expect("shipped");
-        text.insert_str(
-            0,
-            "// @uniform g: gradient<2> = linear 0:(0,0,0) 1:(1,1,1)\n",
-        );
-    })
-);
+#[cfg(feature = "controls")]
+mod one_more_word {
+    use super::*;
+
+    negative_control!(
+        shipped_sources_use_only_the_richer_words_listed,
+        "a listed source declares one more than it lists",
+        expected = "its richer words, as listed",
+        check_richer_words(|s| {
+            let (_, text) = s
+                .iter_mut()
+                .find(|(id, _)| id == "map/angle_value")
+                .expect("shipped");
+            text.insert_str(
+                0,
+                "// @uniform g: gradient<2> = linear 0:(0,0,0) 1:(1,1,1)\n",
+            );
+        })
+    );
+}
 
 // ── A field parameter before a slider ─────────────────────────────────────────────────────────────────────────────
 

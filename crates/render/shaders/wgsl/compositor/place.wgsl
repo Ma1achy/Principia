@@ -23,7 +23,7 @@ struct PlaceUniform {
     place: vec4<f32>,
     background: vec4<f32>,
     // x: the copies; y: 1 where the texels are encoded; z: 1 to average the encoded values as they are (a test's
-    // control only).
+    // control only); w: 1 where the layer bound is the blurred one, read by no pass, so that its bind group is its own.
     resolve: vec4<u32>,
 };
 

@@ -163,6 +163,7 @@ mod tests {
     mod real_legend;
     mod real_lock_compass_time;
     mod real_memory;
+    mod real_navigation;
     mod real_planner;
     mod real_play;
     mod real_recompute;

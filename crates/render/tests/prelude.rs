@@ -2072,12 +2072,17 @@ mod prelude_ramps_and_helpers {
         );
     }
 
-    negative_control!(
-        prelude_luts_twilight_is_its_own_table,
-        "twilight's first stop is not viridis's",
-        expected = "ramp_twilight at stop 0",
-        check_twilight_is_not_viridis(&gpu())
-    );
+    #[cfg(feature = "controls")]
+    mod twilight_read_as_viridis {
+        use super::*;
+
+        negative_control!(
+            prelude_luts_ramps_at_the_published_stops,
+            "twilight's first stop is not viridis's",
+            expected = "ramp_twilight at stop 0",
+            check_twilight_is_not_viridis(&gpu())
+        );
+    }
 
     // ── range_norm ─────────────────────────────────────────────────────────────────────────────────────
 
@@ -2257,35 +2262,45 @@ mod prelude_ramps_and_helpers {
         )
     );
 
-    negative_control!(
-        dbg_helpers_cat_order,
-        "an Okabe–Ito palette in another order must fail",
-        expected = "dbg_cat(1, 2)",
-        check_dbg_cat(
-            &gpu(),
-            Spec {
-                okabe_ito: {
-                    let mut p = SPEC.okabe_ito;
-                    p.swap(1, 2);
-                    p
-                },
-                ..SPEC
-            }
-        )
-    );
+    #[cfg(feature = "controls")]
+    mod another_order {
+        use super::*;
 
-    negative_control!(
-        dbg_helpers_cat_chroma,
-        "a golden-angle palette at another chroma must fail",
-        expected = "dbg_cat(",
-        check_dbg_cat(
-            &gpu(),
-            Spec {
-                golden_lc: (0.75, 0.10),
-                ..SPEC
-            }
-        )
-    );
+        negative_control!(
+            dbg_helpers_cat,
+            "an Okabe–Ito palette in another order must fail",
+            expected = "dbg_cat(1, 2)",
+            check_dbg_cat(
+                &gpu(),
+                Spec {
+                    okabe_ito: {
+                        let mut p = SPEC.okabe_ito;
+                        p.swap(1, 2);
+                        p
+                    },
+                    ..SPEC
+                }
+            )
+        );
+    }
+
+    #[cfg(feature = "controls")]
+    mod another_chroma {
+        use super::*;
+
+        negative_control!(
+            dbg_helpers_cat,
+            "a golden-angle palette at another chroma must fail",
+            expected = "dbg_cat(",
+            check_dbg_cat(
+                &gpu(),
+                Spec {
+                    golden_lc: (0.75, 0.10),
+                    ..SPEC
+                }
+            )
+        );
+    }
 
     /// `dbg_flag`, `dbg_hash_u32`, `dbg_lin` and `dbg_log` return their defined colours on fixture inputs.
     fn check_scalar_helpers(gpu: &GpuHarness, spec: Spec) {

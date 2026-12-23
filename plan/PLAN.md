@@ -451,7 +451,11 @@ table.
   what `navigator.deviceMemory` says, else 1 GiB. The render targets are counted in the fit and not capped
 - Blast radius: what each knob invalidates, and r_coll on the sim key (TASK-M5-12). Built (`engine::contract::invalidate`,
   read off the keys; the Run window sends `r_coll`). The warning beside each setting (TASK-M8-03) is not
-- Navigation as chart-uniform edits: in-plane re-addressing and new identities (TASK-M5-13)
+- Navigation as chart-uniform edits: in-plane re-addressing and new identities (TASK-M5-13). Built
+  (`engine::contract::keys::anchor`: one rule for the frame quads are addressed on). On a curved chart the window's pan and
+  zoom still move the latent plane, which the chart does not read, and not `chart.window`: the axis labels, landmarks and
+  symmetry overlay read the window and do not follow. A slice below the f64 rounding of a panned centre (5% of the view at
+  2⁴⁰ zoom) passes for a pan
 - The quad source seam: submit, poll and cancel by job; a source never blocks, the browser's read is `Poll::Pending`,
   and the planner holds the in-flight limit (TASK-M5-14). The seam, the real march on worker threads and on the calling thread (several jobs in flight, each cancelled by
   its own id, `engine::quadtree::march`), and the stand-in source are built; the GPU backend's positional readback and the measurement path are not
@@ -475,7 +479,9 @@ table.
 - Loop hygiene: never wait, the planner's per-frame submit budget and its focus stop, background priority,
   backgrounding (TASK-M5-24). The per-frame budget and the in-flight limit are built; the rest is not
 - The two-regime scheduler: in-motion coarse cover, debounce and the backdrop reference (TASK-M5-25). The gesture, the debounce, the coarse cover and the prefetch are built (`engine::quadtree::motion`); the backdrop reference is not
-- Compositor: the stale backdrop, blur as the one signal, never blank (TASK-M5-26)
+- Compositor: the stale backdrop, blur as the one signal, never blank (TASK-M5-26). Built for a plane change:
+  the picture left stays up blurred, in its own texels, until the new plane's first quads land. The backdrop under a
+  half-covered new plane, its pins and the blur's calibrated radius are not
 - No compile on the gesture path: the variant set as built, loaded on first use, and a lint that fails if a gesture handler reaches pipeline creation (TASK-M5-27)
 - The frame record, percentiles and the bounded telemetry file (TASK-M5-28). Built: the record with its substep
   histogram, the bounded file, `prin profile report`, the `deep_zoom_03` scenario and the overhead bench. Left: the
