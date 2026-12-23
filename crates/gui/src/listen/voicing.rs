@@ -228,6 +228,20 @@ impl Conductor {
         super::voicing_view::line(&self.scene.effects, self.spread)
     }
 
+    /// The lines told last, at the levels they are heard at before the effects; none where nothing sounds.
+    pub fn lines(&self) -> Lines {
+        let loud = match self.scene.play {
+            Play::Nothing => return Lines::NONE,
+            Play::Chord { loud, .. } => loud,
+            Play::Follow => 1.0,
+        };
+        let mut lines = Lines::NONE;
+        for (hz, level, pan) in self.scene.lines.iter() {
+            lines.push(hz, level * loud * self.scene.volume, pan);
+        }
+        lines
+    }
+
     /// Tells the audio nothing sounds.
     pub fn hush(&mut self) {
         self.heard = Heard::Nothing;
@@ -312,7 +326,10 @@ impl Conductor {
 
     fn tell(&mut self, scene: Scene, beat: bool, shots: Vec<(Shot, f32)>) {
         if scene != self.scene || beat || !shots.is_empty() {
-            self.scene = scene;
+            // The audio refuses a scene with a number that is not finite, and sounds the last.
+            if scene.finite() {
+                self.scene = scene;
+            }
             self.shared.tell(&scene, beat, shots);
         }
     }

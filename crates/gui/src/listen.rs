@@ -10,9 +10,9 @@ pub mod voicing_view;
 use std::sync::Arc;
 
 use engine::contract::sim_config::SimConfig;
-use engine::inspector::sonify::{self, Branch, Listening, Run, Settings, Sound};
+use engine::inspector::sonify::{self, Branch, Listening, Run, Settings};
 
-use graph::scene::{Shared, Voicer};
+use graph::scene::{Lines, Shared, Voicer};
 use voicing::{Conductor, Cue, Moments, Voicing};
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -90,7 +90,7 @@ pub struct Analysed {
     pub moments: Moments,
     pub run_end: f64,
     /// The figure point its run starts under.
-    at: [f64; 2],
+    pub at: [f64; 2],
     /// The spectrogram of the follow track, drawn once per analysis.
     pub spectrogram: eframe::egui::ColorImage,
 }
@@ -178,6 +178,14 @@ impl Worker {
             Worker::Inline(slot) => slot.take(),
         }
     }
+}
+
+/// What sounds, for whatever draws it.
+pub struct Sounding<'a> {
+    /// The run it is of.
+    pub run: &'a Analysed,
+    /// The voices: each one's pitch in Hz, before the Doppler shift, its level and its pan.
+    pub lines: Lines,
 }
 
 /// Listen's state in the app.
@@ -331,16 +339,11 @@ impl Listen {
     )))]
     fn open_output(&mut self) {}
 
-    /// What sounds now, with no head: the whole run's chord.
-    pub fn last_sound(&self) -> Sound {
-        self.analysed.as_ref().map_or_else(
-            || Sound {
-                lines: vec![],
-                level: 0.0,
-                entropy: 0.0,
-            },
-            |a| a.listening.sound(None),
-        )
+    /// What sounds now; nothing while Listen is off, before a run lands and past a run's end.
+    pub fn sounding(&self) -> Option<Sounding<'_>> {
+        let lines = self.conductor.lines();
+        let run = self.analysed.as_ref().filter(|_| lines.n > 0)?;
+        Some(Sounding { run, lines })
     }
 
     /// Where the sound goes.

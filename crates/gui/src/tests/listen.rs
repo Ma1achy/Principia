@@ -159,11 +159,26 @@ fn listen_hover_run_on_the_real_engine() {
         has("t_c") && has("Octave shift") && has("Entropy"),
         "no analysis in {rows:?}"
     );
-    let sound = listen.last_sound();
-    assert!(
-        !sound.lines.is_empty(),
-        "the run at the cursor voices nothing: {rows:?}"
-    );
+    // What sounds is the run's chord, each line at its level and the volume.
+    let check_sounding = |volume: f64| {
+        let now = listen.sounding().expect("the run at the cursor is silent");
+        assert_eq!(now.run.at, [0.57, 0.55]);
+        let chord = now.run.listening.sound(None);
+        assert_eq!(now.lines.n, chord.lines.len());
+        for ((hz, level, pan), line) in now.lines.iter().zip(&chord.lines) {
+            let want = line.weight * chord.level * volume;
+            assert!((f64::from(hz) / line.hz - 1.0).abs() < 1e-6);
+            assert!((f64::from(pan) - line.pan).abs() < 1e-6);
+            assert!(
+                (f64::from(level) / want - 1.0).abs() < 1e-5,
+                "a line sounds at {level}, not {want}"
+            );
+        }
+    };
+    check_sounding(listen.volume);
+    rejects_with("another volume", "a line sounds at", || check_sounding(1.0));
+    listen.update(false, None, &sim, None);
+    assert!(listen.sounding().is_none(), "sounding while off");
     rejects("a run that never arrived", || {
         let mut idle = Listen::new();
         let rows = idle.rows(None);

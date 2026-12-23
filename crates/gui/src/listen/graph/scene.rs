@@ -94,6 +94,21 @@ pub struct Scene {
     pub effects: Effects,
 }
 
+impl Scene {
+    /// Whether every number in it is one.
+    pub fn finite(&self) -> bool {
+        let e = &self.effects;
+        let loud = match self.play {
+            Play::Chord { loud, .. } => loud,
+            Play::Nothing | Play::Follow => 0.0,
+        };
+        let alone = [loud, self.fade, self.volume, e.wet, e.cents, e.width];
+        let mut lines = self.lines.iter();
+        alone.iter().all(|x| x.is_finite())
+            && lines.all(|(hz, level, pan)| hz.is_finite() && level.is_finite() && pan.is_finite())
+    }
+}
+
 /// The events kept for the audio's next callback.
 const KEPT: usize = 16;
 
@@ -119,12 +134,20 @@ pub struct Shared {
 
 impl Shared {
     /// Tells the audio `scene`, whether a beat fell, and the events passed with their level.
+    ///
+    /// Don't pass on a number that is not finite: a smoothed gain, a filter or the room never leaves NaN, so one would
+    /// silence the graph for good. Such a scene is dropped and the one before it sounds on.
     pub fn tell(&self, scene: &Scene, beat: bool, shots: impl IntoIterator<Item = (Shot, f32)>) {
         if let Ok(mut told) = self.told.lock() {
             told.version += 1;
-            told.scene = *scene;
+            if scene.finite() {
+                told.scene = *scene;
+            }
             told.beats += u64::from(beat);
-            for shot in shots {
+            for shot in shots
+                .into_iter()
+                .filter(|s| s.1.is_finite() && s.0.finite())
+            {
                 let place = told.fired as usize % KEPT;
                 told.shots[place] = Some(shot);
                 told.fired += 1;
@@ -169,6 +192,9 @@ impl Voicer {
     pub fn new(rate: f32, shared: Arc<Shared>) -> Self {
         // What passed before the output opened is not sounded late.
         let (beats, fired) = shared.told.lock().map_or((0, 0), |t| (t.beats, t.fired));
+        // macOS allocates a mutex at its first lock, which must not be the callback's.
+        #[cfg(test)]
+        drop(shared.heard_on.lock());
         Voicer {
             graph: Graph::new(rate),
             shared,

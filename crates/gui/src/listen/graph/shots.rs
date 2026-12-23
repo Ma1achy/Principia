@@ -16,6 +16,12 @@ pub enum Shot {
     Syzygy(u8),
 }
 
+impl Shot {
+    pub fn finite(&self) -> bool {
+        !matches!(self, Shot::Close(_, depth) if !depth.is_finite())
+    }
+}
+
 /// Bodies 1, 2 and 3 from left to right.
 fn side(body: u8) -> f32 {
     f32::from(body.min(2)) * 0.8 - 0.8

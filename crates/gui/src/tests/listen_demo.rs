@@ -568,6 +568,108 @@ fn listen_graph() {
     );
 }
 
+// --- listen_not_finite and listen_device_range -------------------------------------------------------------------
+
+fn loud(volume: f32) -> Scene {
+    let mut lines = Lines::NONE;
+    for i in 0..32 {
+        lines.push(110.0 * libm::powf(2.0, i as f32 / 8.0), 0.03, 0.0);
+    }
+    Scene {
+        instrument: Instrument::named("supersaw").unwrap(),
+        play: Play::Follow,
+        lines,
+        fade: 0.1,
+        volume,
+        effects: Effects {
+            wet: 1.6,
+            cents: 0.0,
+            bits: 16,
+            width: 2.0,
+        },
+    }
+}
+
+/// The last tenth of the second after `scene` is told and then a good one, `tell` telling it.
+fn after(scene: &Scene, tell: impl Fn(&Arc<Shared>, &mut Voicer, &Scene)) -> Vec<f32> {
+    let shared = Arc::new(Shared::default());
+    let mut voicer = Voicer::new(RATE, shared.clone());
+    let mut out = vec![0.0; 9_600];
+    tell(&shared, &mut voicer, scene);
+    voicer.fill(&mut out, 2);
+    shared.tell(&loud(0.6), false, []);
+    for _ in 0..9 {
+        voicer.fill(&mut out, 2);
+    }
+    out
+}
+
+fn check_sounds(out: &[f32]) {
+    assert!(out.iter().all(|x| x.is_finite()), "the sound is lost");
+    assert!(out.iter().any(|x| x.abs() > 0.01), "nothing sounds");
+}
+
+/// Criterion, fixed before the run: a scene with NaN or infinity in any one number leaves the sound after it finite and
+/// above 0.01.
+#[test]
+fn listen_not_finite() {
+    let spoil: [fn(&mut Scene, f32); 9] = [
+        |s, x| s.lines.hz[3] = x,
+        |s, x| s.lines.level[3] = x,
+        |s, x| s.lines.pan[3] = x,
+        |s, x| s.fade = x,
+        |s, x| s.volume = x,
+        |s, x| s.effects.wet = x,
+        |s, x| s.effects.cents = x,
+        |s, x| s.effects.width = x,
+        |s, x| s.play = Play::Chord { serial: 1, loud: x },
+    ];
+    let told = |shared: &Arc<Shared>, _: &mut Voicer, scene: &Scene| {
+        shared.tell(scene, false, [(Shot::Close([0, 1], f32::NAN), 0.8)]);
+        shared.tell(scene, false, [(Shot::Escape(None), f32::NAN)]);
+    };
+    for x in [f32::NAN, f32::INFINITY] {
+        for spoil in spoil {
+            let mut scene = loud(0.6);
+            spoil(&mut scene, x);
+            check_sounds(&after(&scene, told));
+        }
+    }
+    rejects_with("a scene let past", "the sound is lost", || {
+        let mut scene = loud(0.6);
+        scene.volume = f32::NAN;
+        check_sounds(&after(&scene, |_, voicer, scene| voicer.graph.play(scene)));
+    });
+}
+
+/// Criterion, fixed before the run: with 40 events at once at 150 % over 32 lines in the widest, wettest hall, the
+/// graph's own peak passes 1, and no sample given to the device does.
+#[test]
+fn listen_device_range() {
+    let graph = || {
+        let mut graph = Graph::settled(RATE, loud(1.0).effects);
+        graph.play(&loud(1.0));
+        for _ in 0..4_800 {
+            graph.frame();
+        }
+        for _ in 0..40 {
+            graph.fire(Shot::Collision(None), 1.5);
+        }
+        graph
+    };
+    let peak = |x: &[f32]| x.iter().fold(0.0, |most: f32, x| most.max(x.abs()));
+    let check = |peak: f32| assert!(peak <= 1.0, "a sample of {peak} for the device");
+    let mut out = vec![0.0; 48_000];
+    graph().fill(&mut out, 2);
+    check(peak(&out));
+    let mut whole = graph();
+    let own: Vec<f32> = (0..24_000).flat_map(|_| whole.frame()).collect();
+    println!("the graph's own peak {}", peak(&own));
+    rejects_with("the graph's own samples", "for the device", || {
+        check(peak(&own))
+    });
+}
+
 // --- listen_output_thread ---------------------------------------------------------------------------------------
 
 /// The app's own output on ALSA's null device, which every Linux machine has: elsewhere there may be no device to open.

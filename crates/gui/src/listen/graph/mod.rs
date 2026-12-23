@@ -385,9 +385,12 @@ impl Graph {
     }
 
     /// Fills `out`, interleaved at `channels`: one channel hears both ears mixed, and those past the second nothing.
+    ///
+    /// The compressor holds the sound under 1 but for the odd peak at the loudest settings, and what a device does with
+    /// a sample past 1 is its own affair: it is cut off here, as a browser cuts the demo's.
     pub fn fill(&mut self, out: &mut [f32], channels: usize) {
         for frame in out.chunks_mut(channels) {
-            let [l, r] = self.frame();
+            let [l, r] = self.frame().map(|x| x.clamp(-1.0, 1.0));
             match frame {
                 [one] => *one = 0.5 * (l + r),
                 [left, right, rest @ ..] => {
