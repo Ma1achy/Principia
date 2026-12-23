@@ -470,6 +470,69 @@ pub const MARCH_WORKERS: ConstantBuilder = ConstantBuilder {
     provisional: None,
 };
 
+/// The quads the GPU's source marches at once, 2: each has one dispatch round on the device at a time, so this many rounds
+/// at most are queued there ahead of a frame's own draw (`engine::quadtree::gpu`). The smallest number in the policy's 1
+/// to 4 within 5% of the best throughput of them on a software adapter (`engine/examples/gpu_in_flight.rs`): more only
+/// make a moved view wait longer. A scheduling bound, no physical value: each quad is marched
+/// in buffers of its own, and which are marched together changes no bit of any. Provisional: to be
+/// measured on a GPU. Admissible as expressed in canonical units: a job count.
+pub const GPU_JOBS_IN_FLIGHT: ConstantBuilder = ConstantBuilder {
+    name: "gpu_jobs_in_flight",
+    value: Some(Value::Exact(2.0)),
+    class: Some(Admissibility::CanonicalUnits),
+    citation: Some(Citation::Calibration(
+        "scheduler_contract Part 6: the job limit within 1 to 4, by throughput and pan latency on a GPU",
+    )),
+    relative_basis: None,
+    provisional: Some("M5"),
+};
+
+/// How long a worker thread sleeps between asking whether a GPU readback is in, 100 µs (`engine::dispatch::readback`).
+/// Sleeping holds no lock of the device, which waiting in the driver would. A schedule, no physical value: it changes
+/// when words are read, never the words. Admissible as expressed in canonical units: a count of microseconds.
+pub const READBACK_POLL_MICROS: ConstantBuilder = ConstantBuilder {
+    name: "readback_poll_micros",
+    value: Some(Value::Exact(100.0)),
+    class: Some(Admissibility::CanonicalUnits),
+    citation: Some(Citation::Corpus {
+        file: "docs/contracts/principia_caching_contract.md",
+        section: "Part 6 — The responsiveness invariant: the main thread never waits",
+    }),
+    relative_basis: None,
+    provisional: None,
+};
+
+/// The measurement path's grid, 256 samples a side of the region (`engine::dispatch::measure`): a share of its 65,536
+/// samples has a standard error of at most 0.2 %. A resolution, no physical value: each sample is a whole simulation
+/// whatever the grid. Admissible as expressed in canonical units: a sample count.
+// The plan is unclear here; chose 256 because the Measure tool's finest level but one is as fine.
+pub const MEASURE_GRID_SIDE: ConstantBuilder = ConstantBuilder {
+    name: "measure_grid_side",
+    value: Some(Value::Exact(256.0)),
+    class: Some(Admissibility::CanonicalUnits),
+    citation: Some(Citation::Corpus {
+        file: "docs/contracts/principia_scheduler_contract.md",
+        section: "Part 2 — Refinement density is not probability density (enforced here, because this is where it would break)",
+    }),
+    relative_basis: None,
+    provisional: None,
+};
+
+/// The side of one quad of the measurement path's grid, 64 samples: one dispatch of the GPU survey, so each round of a
+/// measurement is one dispatch between the view's. A dispatch shape, no physical value. Admissible as expressed in
+/// canonical units: a sample count.
+pub const MEASURE_QUAD_SIDE: ConstantBuilder = ConstantBuilder {
+    name: "measure_quad_side",
+    value: Some(Value::Exact(64.0)),
+    class: Some(Admissibility::CanonicalUnits),
+    citation: Some(Citation::Corpus {
+        file: "docs/contracts/principia_scheduler_contract.md",
+        section: "Part 2 — Refinement density is not probability density (enforced here, because this is where it would break)",
+    }),
+    relative_basis: None,
+    provisional: None,
+};
+
 /// The byte budget of the marches a quad source keeps between landings, 640 MiB (`engine::quadtree::march`): past it the
 /// marches least useful to the view are dropped, and their quads march from 0 when next asked for. The refined view of a
 /// 1024² figure at `N = 64` with 3 copies beside each quad is up to 84 marches (1 + 4 + 16 quads of 4 planes), each asked
@@ -2968,6 +3031,10 @@ pub const REGISTER: &[ConstantBuilder] = &[
     MEMORY_ASSUMED_BYTES,
     MEMORY_PAGE_SHARE,
     MARCH_WORKERS,
+    GPU_JOBS_IN_FLIGHT,
+    READBACK_POLL_MICROS,
+    MEASURE_GRID_SIDE,
+    MEASURE_QUAD_SIDE,
     KEPT_MARCH_BYTES,
     MARCH_FIRST_STRIDE,
     TELEMETRY_IDLE_KEEP,
