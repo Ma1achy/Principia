@@ -105,7 +105,7 @@ pub fn marched(k: u32) -> Result<Stored, String> {
         .ok_or_else(|| "a march nothing cancelled".to_owned())
 }
 
-/// `stored`'s picture through the interval steps' view, a tile a sample.
+/// `stored`'s picture through the interval steps' view, a sample to a block of pixels.
 pub fn heatmap(name: &'static str, stored: &Stored) -> Result<Scene, String> {
     static CASE: OnceLock<DebugCase> = OnceLock::new();
     let case = CASE.get_or_init(|| DebugCase {

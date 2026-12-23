@@ -10,7 +10,7 @@
 //!   at f64; held inside the pole disc, and on leaving it taken from the longitude it went in at. Within
 //!   `4 ε·|θ̃| + 16 ε/ρ` for the smaller planar radius `ρ` of the two shape points, since a component's rounding of a
 //!   few `ε` turns a longitude by that over `ρ`; the stored reference adds half of its own step, `π/65535`. The turn
-//!   count and the sense are the reference phase's.
+//!   count and the sense are those of the reference steps' sum.
 //! - **The diffusion slope** ([`welford`]): the streamed slope against a least-squares line through the `y` of the stored
 //!   states, at f64, in f32 `ε` of the steepest slope `n` landings can hold, `6/(n·h)`: every `y` is in `[0, 4]`, so
 //!   the steepest line has the first half of them 0 and the rest 4.
@@ -20,8 +20,9 @@
 
 use engine::contract::sim_config::SimConfig;
 use engine::field::{Cancel, FieldBackend, Stored};
-use kernel::driver::shape::{r_pole, NO_REFERENCE};
+use kernel::driver::shape::r_pole;
 use kernel::driver::welford::{chord2, y, Welford};
+use kernel::generated::constants::THETA_REF_STEPS;
 use kernel::payload::{
     fgw_reduced_length, fgw_symbol, fgw_truncated, landing_tick, set_dE_max, SimState,
 };
@@ -140,7 +141,7 @@ pub fn winding(series: &[Stored]) -> Result<Went, String> {
                         (
                             longitude(n) - from,
                             16.0 * EPS / radius(n).min(at)
-                                + core::f64::consts::PI / f64::from(NO_REFERENCE),
+                                + core::f64::consts::PI / f64::from(THETA_REF_STEPS),
                         )
                     })
                 }
@@ -158,7 +159,7 @@ pub fn winding(series: &[Stored]) -> Result<Went, String> {
                     wrap(step)
                 ));
             }
-            phase += theta - before;
+            phase += wrap(step);
             let turns = phase / core::f64::consts::TAU;
             let near = (turns - turns.round()).abs() < 1e-4;
             if !near && (now.orbit_count != turns.abs() as u32 || now.retrograde != (phase < 0.0)) {

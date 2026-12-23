@@ -60,7 +60,7 @@ fn render(s: &Scene) -> Vec<[f32; 4]> {
         .unwrap_or_else(|e| panic!("{e}"))
 }
 
-/// What each sample of `s` shows, by its tile's first pixel.
+/// What each sample of `s` shows, by the first of its pixels.
 fn shown(s: &Scene, n: usize) -> Vec<Shown> {
     let image = render(s);
     let near = |a: Rgb, b: Rgb| a.iter().zip(&b).all(|(x, y)| (x - y).abs() <= 1e-5);
