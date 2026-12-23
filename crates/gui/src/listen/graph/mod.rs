@@ -353,11 +353,13 @@ impl Graph {
             *x = crush(*x, self.bits);
         }
         let (w0, w1) = self.width.advance();
-        for i in 0..BLOCK {
+        let [left, right] = &mut x;
+        for (i, (l, r)) in left.iter_mut().zip(right).enumerate() {
             let w = w0 + (w1 - w0) * along(i);
-            let (l, r) = (x[0][i], x[1][i]);
-            x[0][i] = 0.5 * ((1.0 + w) * l + (1.0 - w) * r);
-            x[1][i] = 0.5 * ((1.0 - w) * l + (1.0 + w) * r);
+            (*l, *r) = (
+                0.5 * ((1.0 + w) * *l + (1.0 - w) * *r),
+                0.5 * ((1.0 - w) * *l + (1.0 + w) * *r),
+            );
         }
         let (d0, d1) = self.wet.advance();
         let late = self.room.run(&x, d0 > 0.0 || d1 > 0.0);

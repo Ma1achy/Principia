@@ -207,7 +207,7 @@ impl Room {
         self.filled += BLOCK;
         let [short, long] = &mut self.stretches;
         let [l, r] = &mut self.input;
-        if self.filled % SHORT == 0 {
+        if self.filled.is_multiple_of(SHORT) {
             let last = LONG + self.filled - 2 * SHORT..LONG + self.filled;
             short.turn([&l[last.clone()], &r[last]], heard);
         }

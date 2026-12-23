@@ -4,7 +4,7 @@
 //! exponential knee and a release that is faster the more it holds down, because the demo is heard in a browser that
 //! does so.
 
-use super::dsp::{Mono, BLOCK};
+use super::dsp::Mono;
 
 const THRESHOLD: f64 = -24.0;
 const KNEE: f64 = 30.0;
@@ -112,8 +112,9 @@ impl Press {
     pub fn run(&mut self, x: &mut [Mono; 2]) {
         let (up, step) = self.motion();
         let aim = libm::asinf(self.detected.min(1.0)) * core::f32::consts::FRAC_2_PI;
-        for i in 0..BLOCK {
-            let level = x[0][i].abs().max(x[1][i].abs());
+        let [left, right] = x;
+        for (l, r) in left.iter_mut().zip(right) {
+            let level = l.abs().max(r.abs());
             let wanted = if level <= 1e-4 {
                 1.0
             } else {
@@ -133,10 +134,9 @@ impl Press {
             };
             // The gain is moved as an angle, whose sine it is: it eases in to no reduction.
             let gain = libm::sinf(self.gain * core::f32::consts::FRAC_PI_2) * self.makeup;
-            let late = core::mem::replace(&mut self.delay[self.at], [x[0][i], x[1][i]]);
+            let late = core::mem::replace(&mut self.delay[self.at], [*l, *r]);
             self.at = (self.at + 1) % self.delay.len();
-            x[0][i] = late[0] * gain;
-            x[1][i] = late[1] * gain;
+            (*l, *r) = (late[0] * gain, late[1] * gain);
         }
     }
 }
