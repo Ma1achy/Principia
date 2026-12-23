@@ -337,7 +337,7 @@ fn listen_window_draws_every_glyph_it_can_show() {
     let mut gather = |listen: &Listen, head: Option<f64>| {
         for (label, value) in listen.rows(head) {
             texts.push(label.to_string());
-            texts.push(value);
+            texts.extend(value.lines().map(str::to_string));
         }
     };
     gather(&listen, None);
