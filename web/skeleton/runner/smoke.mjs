@@ -1,5 +1,5 @@
 // The browser smoke test: `node smoke.mjs <site directory> --browser chromium|webkit [--shots <dir>] [--control <name>]
-// [--load-limit-ms <n>]`, and `node smoke.mjs --list-controls`.
+// [--load-limit-ms <n>] [--only memory]`, and `node smoke.mjs --list-controls`.
 //
 // Serves the built site as Pages does (no isolation headers: coi-serviceworker supplies them), opens it in headless
 // Chromium on its software WebGPU, or in headless WebKit, and holds the page to the criteria below. They are written
@@ -26,12 +26,24 @@
 //   interaction  after each step of the scripted pass (pan, wheel zoom, key zoom, hover, Overlays menu, a line set
 //                toggled, a stain preset) no console error, no rejection, no panic, no WebGPU message, no failed
 //                request, the animation frames keep coming, and the figure's square is still lit.
+// With `--only memory` (Chromium), after the load criteria and in place of the rest:
+//   memory       left idle on Explore from the opening view for IDLE_MS, the browser's processes together never rise
+//                more than MEMORY_LIMIT_MB over the lowest they were at (each the median of three samples; all are read,
+//                as a GPU process that grows and dies ends lower than it began). A sampling interval in
+//                which the app's own allocations changed (its wasm heap, its live GPU buffers and textures) is left out:
+//                a stage of the picture takes a hundred megabytes at once and keeps to it. If over a third of the
+//                intervals changed, none is left out. The software GPU is slower than the display, which is what makes
+//                unfinished frames pile up; those are in none of the app's counts;
+//   held         in that minute the app's own allocations never pass HELD_LIMIT_MB, so what `memory` leaves out is bounded;
+//   unseen       the app's heap was found, so that count means something;
+//   watchdog     the minute gives at least LEAST_SAMPLES samples, and the page still draws in its second half.
 // Without WebGPU (WebKit on Linux only; Chromium must have it and fails the webgpu check without): the app is WebGPU-only, so the page ends on the label "Needs WebGPU" and nothing
 // else (no explanation text): a deliberate refusal, not a load failure. Every check above still applies to that page, and
 // "could not start" fails it. The module is still fetched, compiled and instantiated first, so a module a browser cannot
 // load fails here too.
 //
 // `--control <name>` breaks exactly one thing and passes only if the run then fails in the check that thing belongs to.
+import { execFileSync } from "node:child_process";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -58,6 +70,13 @@ const SLOW_WRITE_MS = 85;
 // Under this the posts' times are printed.
 const SNAPSHOT_PERIOD_MS = 100;
 const MEMBRANE_GAP_MS = 1000;
+const IDLE_MS = 60_000;
+const SAMPLE_MS = 2000;
+const MEMORY_LIMIT_MB = 100;
+const HELD_LIMIT_MB = 350;
+const LEAST_SAMPLES = 15;
+// The idle page is stopped here, before it takes the machine's memory: far over the limit already.
+const MEMORY_RUNAWAY_MB = 500;
 const VIEWPORTS = [
   { name: "21x9", width: 2560, height: 1080 },
   { name: "16x9", width: 1920, height: 1080 },
@@ -87,6 +106,8 @@ const CONTROLS = {
   "device-lost": { check: "webgpu", webgpu: true, note: "the WebGPU device is destroyed" },
   blank: { check: "blank", webgpu: true, note: "the figure is drawn black" },
   "not-square": { check: "square", webgpu: true, note: "the field's square is reported stretched" },
+  unpaced: { check: "memory", webgpu: true, only: "memory", note: "every frame is said to be finished at once, so the app never waits for the GPU" },
+  "heap-steps": { check: "held", webgpu: true, only: "memory", note: "the app's heap grows 200 MB at a time and keeps it" },
   "interaction-error": { check: "interaction", webgpu: true, note: "a pointer press logs an error" },
   "interaction-blank": { check: "interaction", webgpu: true, note: "a wheel step blanks the figure" },
 };
@@ -97,15 +118,16 @@ if (args.includes("--list-controls")) {
   process.exit(0);
 }
 const option = (flag) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : null);
-const flagValues = new Set(["--browser", "--shots", "--control", "--load-limit-ms"].map(option));
+const flagValues = new Set(["--browser", "--shots", "--control", "--load-limit-ms", "--only"].map(option));
 const site = args.find((a) => !a.startsWith("--") && !flagValues.has(a));
 const browserName = option("--browser") ?? "chromium";
 const shotsDir = option("--shots");
 const controlName = option("--control");
 const control = controlName ? CONTROLS[controlName] : null;
 if (controlName && !control) throw new Error(`no control named ${controlName}; --list-controls names them`);
-if (!site || !["chromium", "webkit"].includes(browserName)) {
-  throw new Error("usage: node smoke.mjs <site directory> --browser chromium|webkit [--shots <dir>] [--control <name>]");
+const only = control?.only ?? option("--only");
+if (!site || !["chromium", "webkit"].includes(browserName) || ![null, "memory"].includes(only)) {
+  throw new Error("usage: node smoke.mjs <site directory> --browser chromium|webkit [--shots <dir>] [--control <name>] [--only memory]");
 }
 const loadLimit = Number(option("--load-limit-ms") ?? control?.limit ?? DEFAULT_LOAD_LIMIT_MS);
 
@@ -235,6 +257,38 @@ if (controlName === "shader") {
 }
 if (controlName === "no-webgpu") {
   await context.addInitScript(() => Object.defineProperty(Navigator.prototype, "gpu", { configurable: true, get: () => undefined }));
+}
+if (only === "memory") {
+  // The bytes the app itself holds: `window.__held()`.
+  await context.addInitScript(() => {
+    if (typeof GPUDevice === "undefined") return;
+    let gpu = 0;
+    let heap = null;
+    const count = (made, bytes) => {
+      const destroy = made.destroy;
+      let live = true;
+      gpu += bytes;
+      made.destroy = function () { if (live) gpu -= bytes; live = false; return destroy.call(this); };
+      return made;
+    };
+    const { createBuffer, createTexture } = GPUDevice.prototype;
+    GPUDevice.prototype.createBuffer = function (d) { return count(createBuffer.call(this, d), d.size); };
+    // Four bytes a texel for every format: only a change is read.
+    GPUDevice.prototype.createTexture = function (d) { const t = createTexture.call(this, d); return count(t, 4 * t.width * t.height * t.depthOrArrayLayers); };
+    for (const name of ["instantiate", "instantiateStreaming"]) {
+      const real = WebAssembly[name];
+      WebAssembly[name] = async (...from) => {
+        const result = await real.apply(WebAssembly, from);
+        heap = (result.instance ?? result).exports.memory ?? heap;
+        return result;
+      };
+    }
+    window.__growHeap = (mb) => { const from = heap.buffer.byteLength; heap.grow(mb * 16); new Uint8Array(heap.buffer, from).fill(1); };
+    window.__held = () => ({ heap: heap?.buffer.byteLength ?? 0, gpu });
+  });
+}
+if (controlName === "unpaced") {
+  await context.addInitScript(() => { GPUQueue.prototype.onSubmittedWorkDone = () => Promise.resolve(); });
 }
 if (controlName === "blank") {
   await context.addInitScript(() => { window.__freeze = true; });
@@ -451,7 +505,76 @@ async function checkMembrane() {
     }
   }
 }
-if (failures.length === 0 && (!control || control.check === "membrane")) await checkMembrane();
+if (failures.length === 0 && !only && (!control || control.check === "membrane")) await checkMembrane();
+
+// The resident memory of every process this one started, by Chromium's process type, in MB.
+function memory() {
+  const rows = execFileSync("ps", ["-axo", "pid=,ppid=,rss=,args="], { encoding: "utf8", maxBuffer: 1 << 26 }).trim().split("\n")
+    .map((line) => line.match(/^\s*(\d+)\s+(\d+)\s+(\d+)\s+(.*)$/).slice(1))
+    .map(([pid, parent, kb, args]) => ({ pid: Number(pid), parent: Number(parent), mb: Number(kb) / 1024, type: args.match(/--type=([\w-]+)/)?.[1] ?? "browser" }));
+  const started = new Set([process.pid]);
+  for (let size = 0; size < started.size; ) {
+    size = started.size;
+    for (const row of rows) if (started.has(row.parent)) started.add(row.pid);
+  }
+  const by = { total: 0 };
+  for (const { pid, mb, type } of rows) {
+    if (!started.has(pid) || pid === process.pid) continue;
+    by[type] = (by[type] ?? 0) + mb;
+    by.total += mb;
+  }
+  return by;
+}
+async function checkMemory() {
+  const samples = [];
+  const held = [];
+  const median = (values) => [...values].sort((a, b) => a - b)[1];
+  // Read on both sides of each sample: read once, a change beside the sample would be laid to the wrong interval.
+  const hold = () => page.evaluate(() => JSON.stringify(window.__held()));
+  const changes = () => held.map((h, i) => i > 0 && h.after !== held[i - 1].before);
+  const growth = () => {
+    const changed = changes();
+    const leave = changed.filter(Boolean).length <= (samples.length - 1) / 3;
+    let left = 0;
+    const totals = samples.map((m, i) => {
+      if (leave && changed[i]) left += m.total - samples[i - 1].total;
+      return m.total - left;
+    });
+    const threes = totals.slice(2).map((_, i) => median(totals.slice(i, i + 3)));
+    let lowest = Infinity;
+    return Math.max(0, ...threes.map((at) => at - (lowest = Math.min(lowest, at))));
+  };
+  const frames = async () => (await state())?.frames ?? 0;
+  const framesBefore = await frames();
+  let framesHalfway = null;
+  const holds = (i) => { const h = JSON.parse(held[i].after); return { heap: h.heap / 1048576, gpu: h.gpu / 1048576 }; };
+  const over = () => held.some((_, i) => holds(i).heap + holds(i).gpu > HELD_LIMIT_MB);
+  const begun = Date.now();
+  while (Date.now() - begun < IDLE_MS && !over() && !(samples.length >= 3 && growth() > MEMORY_RUNAWAY_MB)) {
+    if (framesHalfway === null && Date.now() - begun > IDLE_MS / 2) framesHalfway = await frames();
+    if (controlName === "heap-steps") await page.evaluate(() => window.__growHeap(200));
+    const before = await hold();
+    samples.push(memory());
+    held.push({ before, after: await hold() });
+    await page.waitForTimeout(SAMPLE_MS);
+  }
+  const now = await state();
+  watch(now);
+  const seconds = Math.round((Date.now() - begun) / 1000);
+  const parts = Object.keys(samples.at(-1)).map((of) => `${of} ${Math.round(samples[0][of] ?? 0)} to ${Math.round(samples.at(-1)[of])}`);
+  const said = `${Math.round(growth())} MB over the lowest at most, ${seconds} s idle (limit ${MEMORY_LIMIT_MB}), ${(now?.frames ?? 0) - framesBefore} frames; in MB: ${parts.join(", ")}`;
+  note.push(`memory: ${said}`);
+  const took = (i) => ` [heap ${Math.round(holds(i).heap)}, GPU ${Math.round(holds(i).gpu)}]`;
+  const changed = changes();
+  note.push(`memory, every ${SAMPLE_MS / 1000} s, in MB, with what the app holds where it changed: ${samples.map((m, i) => `${Math.round(m.total)}${i === 0 || changed[i] ? took(i) : ""}`).join(" ")}`);
+  if (holds(held.length - 1).heap === 0) fail("unseen", "the app's heap was never seen, so its own allocations were not counted");
+  if (growth() > MEMORY_LIMIT_MB) fail("memory", said);
+  if (over()) fail("held", `the app itself holds${took(held.length - 1)} MB, over ${HELD_LIMIT_MB}`);
+  if (failures.length > 0) return;
+  // The field still computes, so a page that draws nothing has stopped, and its memory says nothing.
+  if (samples.length < LEAST_SAMPLES) fail("watchdog", `only ${samples.length} samples in the idle minute`);
+  if (framesHalfway === null || now?.frames <= framesHalfway) fail("watchdog", `no frame drawn in the idle minute's second half: ${said}`);
+}
 
 const shots = [];
 async function shoot(name, png) {
@@ -482,6 +605,7 @@ if (failures.length === 0 && s?.hasGpu === false) {
   // window's centre.
   await page.mouse.click(VIEWPORTS[1].width / 2 - 90, VIEWPORTS[1].height / 2 + 53);
   await page.waitForTimeout(1500);
+  if (only === "memory") await checkMemory();
   // ---- the field, at three window shapes ----
   const measureField = async (label) => {
     let field = null;
@@ -496,7 +620,7 @@ if (failures.length === 0 && s?.hasGpu === false) {
     } while (Date.now() < deadline && (!field || result.lit < MIN_LIT) && failures.length === 0);
     return { field, ...result };
   };
-  for (const view of VIEWPORTS) {
+  for (const view of only ? [] : VIEWPORTS) {
     if (failures.length) break;
     await page.setViewportSize({ width: view.width, height: view.height });
     const measured = await measureField(view.name);
@@ -513,7 +637,7 @@ if (failures.length === 0 && s?.hasGpu === false) {
   }
 
   // ---- the scripted pass, at 1920 × 1080 ----
-  if (failures.length === 0) {
+  if (failures.length === 0 && !only) {
     await page.setViewportSize({ width: VIEWPORTS[1].width, height: VIEWPORTS[1].height });
     await page.waitForTimeout(1500);
     phase = "interaction";

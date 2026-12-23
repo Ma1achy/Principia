@@ -64,33 +64,48 @@ for name,board in VARIANTS.items():
     print(name, len(lib))
 # animated favicon
 open(f'{OUT}/favicon-animated.js','w').write('''/* Animated Principia favicon (Chrome, Edge, Firefox; Safari keeps the static favicon).
-   Include principia-icon-light.js and principia-icon-dark.js first, then this file.
-   It follows prefers-color-scheme, redraws the tab icon ~15 times a second, and pauses when the tab is hidden.  */
+   Serve favicon-frames-light.png and favicon-frames-dark.png (icons/web/) from the same directory as this file,
+   or name theirs, relative to this file, in the script tag's data-frames.
+   It follows prefers-color-scheme, redraws the tab icon 8 times a second, and pauses when the tab is hidden.
+   The frames are the brand's mark drawn ahead of time. Don't draw them from the SVG here: the browser keeps megabytes
+   for every new SVG image, over a gigabyte in the first minute. */
 (function () {
-  const FPS = 15, PX = 64;
+  const FRAMES = 288, COLUMNS = 20, PX = 64, LOOP = 36, STILL = 17 - 6;
+  const own = document.currentScript, base = new URL(own.dataset.frames || '', own.src);
   const link = document.querySelector('link[rel~="icon"]') || Object.assign(document.head.appendChild(document.createElement('link')), { rel: 'icon' });
   const cv = document.createElement('canvas'); cv.width = cv.height = PX; const cx = cv.getContext('2d');
   const dark = matchMedia('(prefers-color-scheme: dark)');
   const reduce = matchMedia('(prefers-reduced-motion: reduce)');
-  let t0 = performance.now(), busy = false;
-  function draw(t) {
-    if (busy) return; busy = true;
-    const mark = PrincipiaMark[dark.matches ? 'icon-dark' : 'icon-light'];
-    const svg = mark.svgAt(t, { size: PX, weight: 1.6, transparent: true, backdrop: 'transparent' }).replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" ');
-    const img = new Image();
-    img.onload = () => { cx.clearRect(0, 0, PX, PX); cx.drawImage(img, 0, 0, PX, PX); link.href = cv.toDataURL('image/png'); busy = false; };
-    img.onerror = () => { busy = false; };
-    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg.replace(/^<div[^>]*>/, '').replace(/<\\/div>$/, ''));
+  const t0 = performance.now();
+  let icons = [], atlas = null, shown = -1;
+  function draw() {
+    if (!atlas.complete || !atlas.naturalWidth) return;
+    const t = reduce.matches ? STILL : (performance.now() - t0) / 1000;
+    const i = Math.floor((t / LOOP) * FRAMES) % FRAMES;
+    if (i === shown) return;
+    if (!icons[i]) {
+      cx.clearRect(0, 0, PX, PX);
+      cx.drawImage(atlas, (i % COLUMNS) * PX, Math.floor(i / COLUMNS) * PX, PX, PX, 0, 0, PX, PX);
+      icons[i] = cv.toDataURL('image/png');
+    }
+    shown = i;
+    link.href = icons[i];
   }
-  if (reduce.matches) { draw(17); return; }
-  setInterval(() => { if (!document.hidden) draw(6 + (performance.now() - t0) / 1000); }, 1000 / FPS);
+  function load() {
+    icons = []; shown = -1;
+    atlas = new Image();
+    atlas.onload = draw;
+    atlas.src = new URL(dark.matches ? 'favicon-frames-dark.png' : 'favicon-frames-light.png', base).href;
+  }
+  load();
+  dark.addEventListener('change', load);
+  setInterval(() => { if (!document.hidden) draw(); }, (1000 * LOOP) / FRAMES);
 })();
 ''')
 open(f'{OUT}/favicon-demo.html','w').write('''<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>Principia</title>
 <link rel="icon" href="../../icons/web/favicon.ico" sizes="any">
-<script src="principia-icon-light.js"></script><script src="principia-icon-dark.js"></script>
-<script src="favicon-animated.js" defer></script>
+<script src="favicon-animated.js" data-frames="../../icons/web/" defer></script>
 <style>body{font:16px/1.5 "Helvetica Neue",Helvetica,Arial,sans-serif;margin:48px;color:#1d1b19;background:#efe9dc}@media (prefers-color-scheme: dark){body{background:#0d0c0b;color:#efe9dc}}</style>
 </head><body><p>Look at this tab: the favicon is animated.</p></body></html>
 ''')
