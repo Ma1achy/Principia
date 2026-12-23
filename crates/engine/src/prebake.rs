@@ -152,6 +152,7 @@ impl Prebake {
             },
             records,
             read,
+            steps: None,
         }))
     }
 }

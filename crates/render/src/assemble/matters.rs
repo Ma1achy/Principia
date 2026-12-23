@@ -1546,6 +1546,7 @@ pub fn shader(kind: Kind, text: &str) -> Result<Shader, AssembleError> {
                 text,
                 declaration.uniforms.as_slice(),
             )))?);
+            source.push_str(crate::interval_steps::block(std::iter::once(text)));
             let mut extra = Vec::new();
             // A baked uniform is read as it defaults, as the assembler reads it.
             let code = super::params::specialise(&code_text(text), &baked, &|u| u.default.clone())?;

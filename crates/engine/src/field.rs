@@ -58,6 +58,7 @@ pub mod chart;
 pub mod dispatch;
 pub mod ensemble;
 pub mod error;
+pub mod interval_steps;
 pub mod kept;
 pub mod links;
 pub mod measured;
@@ -73,7 +74,7 @@ pub(crate) use kept::check_landing;
 pub use kept::{CpuKept, Kept};
 /// The escape rule a march takes when none is named, for a front end that shows the default.
 pub use kernel::detect::escape_rule::DefaultRule;
-pub use record::{ColumnRefused, Record, RecordBytes, Stored};
+pub use record::{ColumnRefused, Record, RecordBytes, Stored, NO_STEPS};
 
 /// How one sample ends: its outcome class's `state` and `detail` (payload §2).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -470,6 +471,7 @@ impl FieldBackend for Cpu {
             field: Field { size, outcomes },
             records,
             read,
+            steps: None,
         };
         check_steps(sim, &stored.read)?;
         Ok(Some(stored))
@@ -522,6 +524,7 @@ impl Cpu {
             field: Field { size, outcomes },
             records,
             read,
+            steps: None,
         })
     }
 
@@ -870,6 +873,7 @@ impl Marcher {
             },
             records,
             read,
+            steps: None,
         })
     }
 
@@ -889,6 +893,7 @@ impl Marcher {
             },
             records,
             read,
+            steps: None,
         })
     }
 }

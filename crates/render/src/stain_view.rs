@@ -83,6 +83,9 @@ pub struct Records<'a> {
     pub word: &'a [u8],
     /// The `ICDescriptor` buffer's elements.
     pub ic: &'a [u8],
+    /// Each sample's steps in the interval that ends at the records' landing, one u32 a sample
+    /// ([`crate::interval_steps`]), where they are known.
+    pub steps: Option<&'a [u8]>,
 }
 
 /// The size in bytes of one element of the ledger's struct `name`.
@@ -117,7 +120,13 @@ impl Records<'_> {
                 ));
             }
         }
-        Ok(())
+        match self.steps.map(<[u8]>::len) {
+            Some(len) if len != samples * 4 => Err(format!(
+                "the interval steps are {len} B; {samples} samples of 4 B are {} B",
+                samples * 4
+            )),
+            _ => Ok(()),
+        }
     }
 }
 
@@ -261,6 +270,7 @@ impl StainView {
         self.render
             .set_sim(buffer("stain view simstate", records.simstate), word);
         self.render.set_ic(buffer("stain view ic", records.ic));
+        self.render.set_steps(records.steps);
         self.uploads += 1;
         Ok(())
     }

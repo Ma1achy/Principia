@@ -191,7 +191,7 @@ struct Entry {
     pinned: bool,
 }
 
-/// The bytes a body holds: its samples' outcomes and, where it has them, their stored records.
+/// The bytes a body holds: its samples' outcomes and, where it has them, their stored records and interval steps.
 fn body_bytes(body: &Body) -> usize {
     let samples = match body {
         Body::Stored(s) => s.records.len(),
@@ -202,14 +202,20 @@ fn body_bytes(body: &Body) -> usize {
             Body::Stored(_) => size_of::<Record>(),
             Body::Outcomes { .. } => 0,
         };
-    samples.saturating_mul(per)
+    let steps = match body {
+        Body::Stored(s) => s.steps.as_ref().map_or(0, Vec::len),
+        Body::Outcomes { .. } => 0,
+    };
+    samples
+        .saturating_mul(per)
+        .saturating_add(steps.saturating_mul(size_of::<u32>()))
 }
 
 /// The bytes a whole `n × n` quad with records holds in the cache: what [`QuadCache::budget`] is divided by to say how many
 /// quads fit.
 pub fn quad_bytes(n: usize) -> usize {
     n.saturating_mul(n)
-        .saturating_mul(size_of::<Outcome>() + size_of::<Record>())
+        .saturating_mul(size_of::<Outcome>() + size_of::<Record>() + size_of::<u32>())
 }
 
 /// Whether `body` is a whole quad of `n × n` samples, with a record for each where it has records.

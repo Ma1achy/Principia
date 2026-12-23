@@ -548,8 +548,9 @@ fn lint_lib(root: &Path, accessors: &BTreeSet<String>) -> Result<Vec<FileReport>
         }) {
             view_context(root).and_then(|context| {
                 let context = format!(
-                    "{context}{}{}",
+                    "{context}{}{}{}",
                     projection(&source)?,
+                    engine::render::interval_steps::block(std::iter::once(source.as_str())),
                     uniform_block(&source)?
                 );
                 let source = at_default_fields(&source);

@@ -32,6 +32,8 @@ Presentation registry debug/accumulators/drift_max_vs_final: 5407913657967ae4
 Debug registry debug/accumulators/drift_max_vs_final: 39caa4c440f0074d
 Presentation registry debug/accumulators/ftle_running: 16b914ecc030e14e
 Debug registry debug/accumulators/ftle_running: 5f1dad7120574b81
+Presentation registry debug/accumulators/interval_steps: 239df74597b42a6f
+Debug registry debug/accumulators/interval_steps: ed0b8b972b0939b0
 Presentation registry debug/checks/diffusion: 39bfb9c3319c4f8f
 Debug registry debug/checks/diffusion: 5fe556209670e49e
 Presentation registry debug/checks/winding: dc74eeeac326b974

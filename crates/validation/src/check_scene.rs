@@ -1,20 +1,43 @@
 //! The golden scenes of the debug checks that need samples of their own, not the showcase's (`crate::golden_scene`):
-//! `drift-shape`'s, the drift max-vs-final view of each quantity over [`DRIFT_SHAPES`].
+//! `drift-shape`'s, the drift max-vs-final view of each quantity over [`DRIFT_SHAPES`]; and `substep-heatmap`'s, the
+//! interval steps of one marched picture at each landing of [`HEATMAP_LANDINGS`].
 
 use std::sync::OnceLock;
 
+use engine::field::interval_steps::Counted;
+use engine::field::{Cancel, Cpu, FieldBackend, Kept, Stored};
+use engine::synthetic::Synthetic;
 use kernel::payload::{angular_momentum_z, hamiltonian};
 
-use crate::golden_scene::{row_scene, Colouring, DebugCase, Scene};
+use render::raster::Grid;
+
+use crate::golden_scene::{context, row_scene, Colouring, DebugCase, Scene};
+use crate::three_arm::zero_view;
 
 /// The scenes, by name.
-pub const NAMES: [&str; 2] = ["drift_shape_energy", "drift_shape_lz"];
+pub const NAMES: [&str; 5] = [
+    "drift_shape_energy",
+    "drift_shape_lz",
+    "substep_heatmap_10",
+    "substep_heatmap_11",
+    "substep_heatmap_14",
+];
+
+/// The landings of the `substep-heatmap` scenes, `Δ_sync` = 0.125 apart: `t` = 1.25, 1.375 and 1.75, as the first
+/// encounters that pass and do not collide move inward from the picture's top and bottom edges.
+pub const HEATMAP_LANDINGS: [u32; 3] = [10, 11, 14];
+
+/// The samples across and up of the `substep-heatmap` scenes.
+pub const HEATMAP_SIZE: usize = 20;
 
 /// `name`'s scene, or why not.
 pub fn scene(name: &str) -> Result<Scene, String> {
     match name {
         "drift_shape_energy" => drift_shape(NAMES[0], 0),
         "drift_shape_lz" => drift_shape(NAMES[1], 1),
+        "substep_heatmap_10" => heatmap(NAMES[2], &marched(HEATMAP_LANDINGS[0])?),
+        "substep_heatmap_11" => heatmap(NAMES[3], &marched(HEATMAP_LANDINGS[1])?),
+        "substep_heatmap_14" => heatmap(NAMES[4], &marched(HEATMAP_LANDINGS[2])?),
         _ => Err(format!(
             "no check scene `{name}`; the scenes are {}",
             NAMES.join(", ")
@@ -68,4 +91,40 @@ fn drift_shape(name: &'static str, quantity: usize) -> Result<Scene, String> {
         (ic.m0, ic.m1, ic.m2) = (m[0], m[1], m[2]);
     }
     Ok(s)
+}
+
+/// The capture's view, `z_α × z_β` with every other coordinate 0, marched to landing `k` with its interval steps.
+pub fn marched(k: u32) -> Result<Stored, String> {
+    let mut kept = Counted::new(
+        Cpu.kept(&zero_view(10.0), [HEATMAP_SIZE; 2], 0)
+            .ok_or("the CPU keeps its march")?
+            .map_err(|e| e.to_string())?,
+    );
+    kept.to(Some(k), &Cancel::new())
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "a march nothing cancelled".to_owned())
+}
+
+/// `stored`'s picture through the interval steps' view, a tile a sample.
+pub fn heatmap(name: &'static str, stored: &Stored) -> Result<Scene, String> {
+    static CASE: OnceLock<DebugCase> = OnceLock::new();
+    let case = CASE.get_or_init(|| DebugCase {
+        name: "substep_heatmap".to_owned(),
+        id: "debug/accumulators/interval_steps".to_owned(),
+        params: Vec::new(),
+        nudge: 0,
+    });
+    let grid =
+        Grid::new(stored.field.size.map(|n| n as u32), 1, 0, 1).map_err(|e| e.to_string())?;
+    let mut set = Synthetic::flat(grid, 0);
+    let steps = stored.steps.as_ref().ok_or("the march counted no steps")?;
+    for (i, (record, &n)) in (0u32..).zip(stored.records.iter().zip(steps)) {
+        set.set_record(i, record).set_steps(i, n);
+    }
+    Ok(Scene {
+        name,
+        set,
+        context: context(grid),
+        colouring: Colouring::Debug(case),
+    })
 }

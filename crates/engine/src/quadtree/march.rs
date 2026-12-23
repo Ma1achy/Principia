@@ -240,6 +240,7 @@ mod threaded {
     use super::{job_of, ms_since, take, Faults, Instant};
     use crate::checkerboard::Checker;
     use crate::contract::sim_config::SimConfig;
+    use crate::field::interval_steps::Counted;
     use crate::field::{Cancel, FieldBackend, Kept};
     use crate::field_service::{job_body, Body, JobError};
 
@@ -613,7 +614,7 @@ mod threaded {
                 }
             });
             *kept = match made {
-                Ok(Some(Ok(k))) => Some(k),
+                Ok(Some(Ok(k))) => Some(Box::new(Counted::new(k))),
                 // A backend that panicked making its march: this slot dropped, the job lost, the worker kept.
                 Err(why) => {
                     drop(kept);

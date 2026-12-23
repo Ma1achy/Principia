@@ -173,10 +173,9 @@ const COVERAGE: &[Row] = &[
                 "drift max-vs-final",
                 Views(&["debug/accumulators/drift_max_vs_final"]),
             ),
-            // R-113.
             (
                 "live current-substep count → effort heatmap",
-                Held("REQ-TOOL-132", "TASK-M3-22"),
+                Views(&["debug/accumulators/interval_steps"]),
             ),
         ],
     },

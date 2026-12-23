@@ -6,6 +6,8 @@ Presentation registry debug/accumulators/drift_max_vs_final: 6b135b6418ab4108 no
 Debug registry debug/accumulators/drift_max_vs_final: 5395973f0622621b nodes [0] inputs [(1, 0)] uniforms [] fields []
 Presentation registry debug/accumulators/ftle_running: 0c23458f842a572a nodes [0] inputs [(1, 0)] uniforms [] fields []
 Debug registry debug/accumulators/ftle_running: 3bfead91e7eba857 nodes [0] inputs [(1, 0)] uniforms [] fields []
+Presentation registry debug/accumulators/interval_steps: 9a8d3f1710528f27 nodes [0] inputs [(1, 0)] uniforms [] fields []
+Debug registry debug/accumulators/interval_steps: 878e98c072dc0706 nodes [0] inputs [(1, 0)] uniforms [] fields []
 Presentation registry debug/checks/diffusion: c2ec0bdf0297876d nodes [0] inputs [(1, 0)] uniforms [] fields []
 Debug registry debug/checks/diffusion: 2e76c8c8b60ab0ea nodes [0] inputs [(1, 0)] uniforms [] fields []
 Presentation registry debug/checks/winding: dbf4b93afc7aa84c nodes [0] inputs [(1, 0)] uniforms [] fields []
