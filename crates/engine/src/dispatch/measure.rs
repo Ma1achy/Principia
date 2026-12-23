@@ -28,6 +28,7 @@ use crate::field::{Cancel, Field, FieldBackend, FieldError, Stored};
 use crate::field_service::{guarded, JobError};
 use crate::quadtree::device::Device;
 use crate::quadtree::march::Progress;
+use crate::quadtree::shown_key;
 
 /// How a grid is cut: `across` quads a side of `n` texels a side.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -80,7 +81,8 @@ enum Run {
 
 /// A region on its uniform grid ([the module](self)).
 pub struct Uniform {
-    sim: SimConfig,
+    anchor: SimConfig,
+    region: Window,
     cut: Cut,
     device: Device,
     cancel: Cancel,
@@ -93,7 +95,7 @@ pub struct Uniform {
 }
 
 impl Uniform {
-    /// The region `rect = [u₀, v₀, u₁, v₁]` of `anchor`'s plane cut as `cut`, marched on a thread through `backend`,
+    /// The region `rect = [u₀, v₀, u₁, v₁]` of `anchor`'s plane, in the coordinates of a quad's rectangle, cut as `cut`, marched on a thread through `backend`,
     /// which computes on `device`.
     pub fn threaded(
         anchor: &SimConfig,
@@ -104,7 +106,8 @@ impl Uniform {
     ) -> Self {
         let (tell, told) = channel();
         let mut grid = Self::new(anchor, rect, cut, device, Run::Thread(told));
-        let (sims, cancel) = (grid.sims(), grid.cancel.clone());
+        let sims: Vec<_> = (0..cut.across * cut.across).map(|q| grid.sim(q)).collect();
+        let cancel = grid.cancel.clone();
         let marched = std::thread::Builder::new()
             .name("principia-measure".into())
             .spawn(move || {
@@ -137,13 +140,13 @@ impl Uniform {
     }
 
     fn new(anchor: &SimConfig, rect: [f64; 4], cut: Cut, device: Device, run: Run) -> Self {
-        let mut sim = anchor.clone();
-        sim.chart.window = Window {
+        let region = Window {
             centre: [(rect[0] + rect[2]) / 2.0, (rect[1] + rect[3]) / 2.0],
             half: [(rect[2] - rect[0]) / 2.0, (rect[3] - rect[1]) / 2.0],
         };
         Self {
-            sim,
+            anchor: anchor.clone(),
+            region,
             cut,
             device,
             cancel: Cancel::new(),
@@ -155,15 +158,10 @@ impl Uniform {
         }
     }
 
-    /// Each quad's sim key, in the grid's order.
-    fn sims(&self) -> Vec<SimConfig> {
-        (0..self.cut.across * self.cut.across)
-            .map(|q| {
-                let mut sim = self.sim.clone();
-                sim.chart.window = self.cut.window(self.sim.chart.window, q);
-                sim
-            })
-            .collect()
+    /// Quad `q`'s sim key, as the figure's quads are keyed. Don't set the chart's window to the quad's by hand: a chart
+    /// that holds a window of its own would be sampled somewhere else than the figure draws.
+    fn sim(&self, q: usize) -> SimConfig {
+        shown_key(&self.anchor, self.cut.window(self.region, q))
     }
 
     /// Takes the quads done; a grid with no thread first marches up to `samples` samples. Whether more are to come.
@@ -196,15 +194,13 @@ impl Uniform {
 
     /// Marches up to `samples` samples of the quad in hand: the quad, once whole.
     fn step(&mut self, samples: usize) -> Option<Quad> {
-        let q = self.quads.len();
+        let sim = self.sim(self.quads.len());
         let Run::Stepped(hand) = &mut self.run else {
             return None;
         };
         let mut left = samples.max(1);
         let mut march = || -> Result<Option<Stored>, FieldError> {
             if hand.is_none() {
-                let mut sim = self.sim.clone();
-                sim.chart.window = self.cut.window(self.sim.chart.window, q);
                 *hand = Some(Progress::new(&sim, [self.cut.n; 2])?);
             }
             while let Some(progress) = hand.as_mut().filter(|_| left > 0) {
@@ -276,6 +272,11 @@ impl Uniform {
             self.quads.len()
         };
         (done, all)
+    }
+
+    /// Whether [`Uniform::poll`] marches the samples itself.
+    pub fn marches_here(&self) -> bool {
+        matches!(self.run, Run::Stepped(_))
     }
 
     /// What computes the grid.

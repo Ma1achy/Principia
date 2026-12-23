@@ -5,8 +5,9 @@
 //! - The grid over the whole square, threaded on the CPU, threaded on the survey's lanes and stepped, is the CPU field
 //!   of the square in one piece, every sample's outcome and record bit for bit. Control: a backend that answers each
 //!   quad with its left neighbour's samples.
-//! - The backend is asked for `across²` quads, each `n × n` samples and one `across`th of the region a side, no two the
-//!   same, and the grid ends with `(across · n)²` samples. Control: a cut one quad narrower.
+//! - The backend is asked for `across²` quads of `n × n` samples, one after another, under the sim keys the quadtree gives
+//!   its quads of that level, on the latent chart and on one that holds a window of its own, and the grid ends with
+//!   `(across · n)²` samples. Controls: a cut one quad narrower; a chart's own window written over by the quad's.
 //! - While the backend is held inside a quad, a poll and a cancel each return within [`PROMPT`], the grid says it has
 //!   not ended, and a cancelled one never finishes and asks for no quad after the one in hand. Control: the thread
 //!   joined where it is cancelled.
@@ -18,11 +19,12 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use super::{Cut, Uniform};
-use crate::contract::sim_config::{Horizon, SimConfig, Window};
+use crate::contract::sim_config::{ChartId, Horizon, SimConfig, Window};
 use crate::field::{Cancel, Cpu, Field, FieldBackend, FieldError, Stored};
 use crate::first_slice::Quad as SliceQuad;
 use crate::quadtree::device::Device;
 use crate::quadtree::gpu::{OnCpu, SurveyField};
+use crate::quadtree::{Quad, QuadAddress};
 use kernel::chart::Latent;
 
 /// The longest a call that must not wait may take: far over a scheduler's slice, far under [`HELD`].
@@ -55,6 +57,17 @@ fn view() -> SimConfig {
         horizon: Horizon::at(4.0),
         ..quad.sim_key()
     }
+}
+
+/// A chart that holds a window of its own, off the square's middle.
+fn windowed() -> SimConfig {
+    let mut sim = view();
+    sim.chart.id = ChartId::third_body([3.0, 4.0, 5.0]).expect("three masses");
+    sim.chart.window = Window {
+        centre: [0.25, -0.5],
+        half: [0.75, 0.5],
+    };
+    sim
 }
 
 /// A backend over the CPU's that does to a quad what the test asks.
@@ -145,44 +158,70 @@ validation::negative_control!(
     }
 );
 
-fn check_asked(cut: Cut) {
-    let asked = Arc::new(Mutex::new(Vec::new()));
-    let log = Arc::clone(&asked);
-    let spy = Spy(move |sim: &SimConfig, size: [usize; 2], cancel: &Cancel| {
-        let w = sim.chart.window;
-        log.lock().expect("the log").push((w.centre, w.half, size));
-        Cpu.stored_until(sim, size, cancel)
-    });
-    let grid = end(threaded(cut, Arc::new(spy)));
-    let mut asked = asked.lock().expect("the log").clone();
-    let one = Window::SQUARE.half.map(|h| h / CUT.across as f64);
-    assert!(
-        asked.iter().all(|a| a.1 == one && a.2 == [CUT.n; 2]),
-        "a quad of another size or density"
-    );
-    asked.sort_by(|a, b| a.0.partial_cmp(&b.0).expect("finite centres"));
-    asked.dedup();
-    assert_eq!(asked.len(), CUT.across * CUT.across);
-    let samples = grid.finished().expect("the samples").records.len();
-    assert_eq!(samples, CUT.side() * CUT.side());
+fn check_asked(cut: Cut, keys: fn(&SimConfig, &Quad) -> SimConfig) {
+    for anchor in [view(), windowed()] {
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let log = Arc::clone(&asked);
+        // The samples are not looked at, so every quad is answered with one quad's.
+        let one = Cpu.stored(&view(), [CUT.n; 2]).expect("a quad");
+        let spy = Spy(move |sim: &SimConfig, size: [usize; 2], _: &Cancel| {
+            log.lock().expect("the log").push((sim.clone(), size));
+            Ok(Some(one.clone()))
+        });
+        let grid = Uniform::threaded(&anchor, SQUARE, cut, Arc::new(spy), Device::Cpu);
+        let grid = end(grid);
+        let asked = asked.lock().expect("the log").clone();
+        // Four quads a side are the quadtree's second level.
+        let want: Vec<_> = (0..CUT.across * CUT.across)
+            .map(|q| {
+                let [i, j] = [q % CUT.across, q / CUT.across].map(|k| k as i32);
+                let address = QuadAddress { level: 2, i, j };
+                let quad = Quad { address, n: CUT.n };
+                (keys(&anchor, &quad), [CUT.n; 2])
+            })
+            .collect();
+        assert!(asked == want, "the grid is not the quadtree's quads");
+        let samples = grid.finished().expect("the samples").records.len();
+        assert_eq!(samples, CUT.side() * CUT.side());
+    }
 }
 
 #[test]
 fn a_uniform_grid_asks_for_equal_quads_and_every_sample() {
-    check_asked(CUT);
+    check_asked(CUT, |anchor, quad| quad.sim(anchor));
 }
 
 validation::negative_control!(
     a_uniform_grid_asks_for_equal_quads_and_every_sample,
     "a cut one quad narrower",
-    expected = "a quad of another size or density",
+    expected = "the grid is not the quadtree's quads",
     {
-        check_asked(Cut {
+        let narrow = Cut {
             across: CUT.across - 1,
             ..CUT
-        });
+        };
+        check_asked(narrow, |anchor, quad| quad.sim(anchor));
     }
 );
+
+/// The second control: a chart's own window written over by the quad's.
+#[cfg(feature = "controls")]
+mod window_written_over {
+    use super::*;
+
+    validation::negative_control!(
+        a_uniform_grid_asks_for_equal_quads_and_every_sample,
+        "a chart's own window written over by the quad's",
+        expected = "the grid is not the quadtree's quads",
+        {
+            check_asked(CUT, |anchor, quad| {
+                let mut sim = quad.sim(anchor);
+                sim.chart.window = quad.address.window();
+                sim
+            });
+        }
+    );
+}
 
 fn check_prompt(cancel: fn(&mut Uniform)) {
     let (inside, go) = (
