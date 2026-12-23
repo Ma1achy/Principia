@@ -15,16 +15,42 @@ use crate::checkerboard::Checker;
 ///
 /// A landing reached from further back is reached in two goes, the landing before it and then the landing, since the
 /// march keeps no history: the records are the same either way, as every kept march's are.
+///
+/// A landing cancelled on the way keeps the totals it was to be counted from, so it is counted when it is asked for
+/// again: the march then stands on it, and the landing before can't be read any more.
 pub struct Counted {
     inner: Box<dyn Kept>,
     /// The last landing whose texels all stand on it, their totals there and the steps of the interval that ends there.
     last: Option<(u32, Vec<u32>, Vec<u32>)>,
+    #[cfg(feature = "controls")]
+    forgets: bool,
 }
 
 impl Counted {
     /// `inner`, its intervals counted.
     pub fn new(inner: Box<dyn Kept>) -> Self {
-        Self { inner, last: None }
+        Self {
+            inner,
+            last: None,
+            #[cfg(feature = "controls")]
+            forgets: false,
+        }
+    }
+
+    /// [`Counted::new`] that drops its totals at a cancelled landing: a control's.
+    #[cfg(feature = "controls")]
+    pub fn forgetting(inner: Box<dyn Kept>) -> Self {
+        Self {
+            forgets: true,
+            ..Self::new(inner)
+        }
+    }
+
+    fn forgets(&self) -> bool {
+        #[cfg(feature = "controls")]
+        return self.forgets;
+        #[cfg(not(feature = "controls"))]
+        false
     }
 }
 
@@ -68,6 +94,9 @@ impl Kept for Counted {
             }
         }
         let Some(mut stored) = self.inner.to_checkered(landing, None, cancel)? else {
+            if !self.forgets() {
+                self.last = last;
+            }
             return Ok(None);
         };
         let now = totals(&stored);

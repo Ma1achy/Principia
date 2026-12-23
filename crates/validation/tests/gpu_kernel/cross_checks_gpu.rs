@@ -2,7 +2,8 @@
 //! capture's view read back: 16 × 16 samples to `T = 10`, `cross_backend_cpu/cross_checks.rs` with the backend alone
 //! changed.
 //!
-//! Criteria, written before the first run: the CPU's, bound for bound, and the slope within the same register tolerance.
+//! Criteria, written before the first run: the CPU's, bound for bound, the slope within the same register tolerance, and
+//! every word empty at landing 0.
 //! The controls break one accumulator of the payloads read back.
 
 use std::sync::OnceLock;
@@ -62,4 +63,16 @@ negative_control!(
     "the time deviation taken from the new mean",
     expected = "eps of the steepest off its fit",
     check(Some(Broken::TimeFromTheNewMean))
+);
+
+#[test]
+fn cross_checks_gpu_word_from_empty() {
+    check(None);
+}
+
+negative_control!(
+    cross_checks_gpu_word_from_empty,
+    "the lengths the symbols can't show one too long, from the start",
+    expected = "at landing 0, before any crossing",
+    check(Some(Broken::HiddenLengthOneLong))
 );

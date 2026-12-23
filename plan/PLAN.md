@@ -375,7 +375,8 @@ only integrates the starting systems the CPU hands it.
   `gate cross-check-tolerances` holds the two tolerances. The heatmap hatches under the checkerboard and in the browser's
   stepped march, where no interval is counted, and counting stops each quad's first march to a landing once at the one
   before, a readback not yet measured on a GPU; the winding view does not check the phase against the current shape's
-  longitude
+  longitude, the word view cannot see a length out by leading `a`s, and the diffusion view sees only a co-moment no fit
+  can reach: the marched checks hold the phase, the accumulators, and every word empty at landing 0
 - The closure field on the Config α×β z_q = 0 plane: free-fall orbits light up (TASK-M4-15)
 - The pixel inspector's engine side: f64 trace, f32 GPU trace and the divergence overlay (TASK-M4-16). Built
   (`engine::inspector::traces`, `cargo xtask gate f32-horizon`); the horizon is measured on the CPU's lanes and lavapipe,

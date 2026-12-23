@@ -5,6 +5,11 @@
 //! slope within its register tolerance; each check goes over the case it would be empty without, a stopped sample, a
 //! recovered drift and a word with symbols among them. Each control breaks one accumulator.
 //!
+//! The word's own symbols can't show a length out by leading `a`s, so every one of the 256 words is also empty at
+//! landing 0. `cross_checks_word_from_empty`'s control moves only the lengths the symbols can't show, from landing 0 on;
+//! `cross_checks_word_symbols_miss_a_leading_a` holds that the symbols alone do pass those, empty words and words with
+//! symbols both among them, so the control is of the landing 0 check and nothing else.
+//!
 //! `welford_fit_vs_fit`: the same fit at f64 through `computeIC`, at three points of the view to `T = 2`, before any of them stops, each landing's
 //! state read off the march's path: the streamed slope is the least-squares line's within the same tolerance in f64
 //! `ε`. Control: the line through the landings but the first.
@@ -15,9 +20,10 @@ use engine::field::Stored;
 use engine::inspector::readouts::compute_ic;
 use engine::quadtree::gpu::{OnCpu, SurveyField};
 use kernel::driver::welford::{c_tt, chord2};
+use kernel::payload::fgw_length_raw;
 use kernel::shape::shape;
 use validation::cross_checks::{
-    drift_shape, fitted, series, slope_error, welford, winding, word, Broken, Went,
+    drift_shape, fitted, series, slope_error, welford, winding, word, word_symbols, Broken, Went,
 };
 use validation::negative_control;
 use validation::three_arm::zero_view;
@@ -120,10 +126,47 @@ fn cross_checks_word() {
 
 negative_control!(
     cross_checks_word,
-    "every length one too long",
+    "every length past landing 0 one too long",
     expected = "is not the word its symbols make",
     check_word(Some(Broken::LengthOneLong))
 );
+
+#[test]
+fn cross_checks_word_from_empty() {
+    check_word(None);
+}
+
+negative_control!(
+    cross_checks_word_from_empty,
+    "the lengths the symbols can't show one too long, from the start",
+    expected = "at landing 0, before any crossing",
+    check_word(Some(Broken::HiddenLengthOneLong))
+);
+
+/// The symbols' check passes `broken`, which moves the lengths of empty words and of words with symbols.
+fn check_hidden(broken: Broken) {
+    let mut landings = marched().to_vec();
+    broken.apply(&mut landings);
+    let (mut empty, mut lettered) = (0, 0);
+    for (stored, was) in landings.iter().zip(marched()) {
+        for (a, b) in stored.records.iter().zip(&was.records) {
+            let moved = usize::from(a.word != b.word);
+            if fgw_length_raw(b.word) == 0 {
+                empty += moved;
+            } else {
+                lettered += moved;
+            }
+        }
+    }
+    println!("lengths moved: {empty} of empty words, {lettered} of words with symbols");
+    assert!(empty > 0 && lettered > 0, "one kind of word is not moved");
+    word_symbols(&landings).unwrap_or_else(|e| panic!("the symbols show it: {e}"));
+}
+
+#[test]
+fn cross_checks_word_symbols_miss_a_leading_a() {
+    check_hidden(Broken::HiddenLengthOneLong);
+}
 
 fn check_fit(from: usize) {
     let sim = zero_view(2.0);

@@ -11,6 +11,10 @@
 //! - `word_bookkeeping`: words appended from known crossings hold the length of the freely reduced sequence, and the view
 //!   agrees; a word that overflowed is amber; a length one short, a length one long, and another last symbol are red.
 //!   Control: the length never checked against the integer.
+//! - `word_bookkeeping_misses_a_leading_a`: what the view can't show. `abb`, `a` and the empty word (`last_symbol` 0) with
+//!   a length one long, and `aab` and `a` with one one short, are green, since each is the same integer and last symbol
+//!   as the word with an `a` more or fewer in front. `abb` one short, and an empty word one long whose `last_symbol` still
+//!   reads `b`, are red. Control: the same words with `a` and `b` exchanged.
 //! - `drift_shape_flags_a_broken_latch`: a maximum below its drift is red, for the energy and for `L_z`, and one at it or
 //!   above it is not, one that its storage rounds down by the most included. Control: the view that draws the ratio alone.
 
@@ -338,14 +342,6 @@ fn check_word(edit: &dyn Fn(String) -> String) {
             format!("{c:?}"),
         ));
     }
-    let length_moved = |w: [u32; 4], by: u32| {
-        [
-            w[0],
-            w[1],
-            w[2],
-            (w[3] & ((1 << LENGTH_AT) - 1)) | (fgw_length_raw(w).wrapping_add(by) << LENGTH_AT),
-        ]
-    };
     let (word, last) = appended(&[3, 0, 2, 1, 3]);
     let last = last.expect("a word of five symbols");
     cases.push((
@@ -380,6 +376,16 @@ fn check_word(edit: &dyn Fn(String) -> String) {
 /// The word's length: the top 7 bits of its last limb.
 const LENGTH_AT: u32 = 25;
 
+/// `w` with its length moved `by`, its integer kept.
+fn length_moved(w: [u32; 4], by: u32) -> [u32; 4] {
+    [
+        w[0],
+        w[1],
+        w[2],
+        (w[3] & ((1 << LENGTH_AT) - 1)) | (fgw_length_raw(w).wrapping_add(by) << LENGTH_AT),
+    ]
+}
+
 #[test]
 fn word_bookkeeping() {
     check_word(&as_built);
@@ -390,6 +396,49 @@ negative_control!(
     "the length and last symbol taken as they are stored",
     expected = "a length one long: the word view",
     check_word(&|s| s.replace("first && last", "true"))
+);
+
+/// The words a moved length hides in, their symbols through `letter`.
+fn check_hidden_lengths(letter: fn(u32) -> u32) {
+    const LONG: u32 = 1;
+    const SHORT: u32 = u32::MAX;
+    // (symbols, the length's move, `last_symbol` where the word is empty, what the view shows)
+    let cases: [(&[u32], u32, u32, Shown); 7] = [
+        (&[0, 2, 2], LONG, 0, Shown::Agrees),
+        (&[0], LONG, 0, Shown::Agrees),
+        (&[], LONG, 0, Shown::Agrees),
+        (&[0, 0, 2], SHORT, 0, Shown::Agrees),
+        (&[0], SHORT, 0, Shown::Agrees),
+        (&[0, 2, 2], SHORT, 0, Shown::Disagrees),
+        (&[], LONG, 2, Shown::Disagrees),
+    ];
+    let fill = |s: &mut Scene| {
+        for (i, (symbols, by, empty_last, _)) in (0u32..).zip(&cases) {
+            let symbols: Vec<u32> = symbols.iter().map(|&x| letter(x)).collect();
+            let (word, last) = appended(&symbols);
+            s.set
+                .sample(i)
+                .word_raw(length_moved(word, *by))
+                .last_symbol(last.unwrap_or(*empty_last));
+        }
+    };
+    let drawn = view("debug/checks/word", cases.len(), &[], &as_built, &fill);
+    for (got, (symbols, by, _, want)) in drawn.iter().zip(&cases) {
+        let way = if *by == LONG { "long" } else { "short" };
+        assert_eq!(got, want, "{symbols:?} one {way}: the word view");
+    }
+}
+
+#[test]
+fn word_bookkeeping_misses_a_leading_a() {
+    check_hidden_lengths(|s| s);
+}
+
+negative_control!(
+    word_bookkeeping_misses_a_leading_a,
+    "words that start with b, whose length the view does check",
+    expected = "[0, 2, 2] one long: the word view",
+    check_hidden_lengths(|s| s ^ 2)
 );
 
 // ── The drift's shape ────────────────────────────────────────────────────────────────────────────────────────────

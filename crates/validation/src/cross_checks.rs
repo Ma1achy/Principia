@@ -16,15 +16,21 @@
 //!   the steepest line has the first half of them 0 and the rest 4.
 //! - **Drift shape** ([`drift_shape`]): a largest drift is never below the drift beside it, past the rounding of both, and
 //!   never falls.
-//! - **The word** ([`word`]): its symbols, decoded and appended again, give the same word and last symbol.
+//! - **The word** ([`word`]): its symbols, decoded and appended again, give the same word and last symbol
+//!   ([`word_symbols`]). That can't show a length out by leading `a`s: `a` is code 0 and the same symbol again digit 0, so
+//!   `a…` at length `L` and `aa…` at `L + 1` are one integer with one last symbol, and an empty word at length 1 is `a`.
+//!   So every word is also held to be empty at landing 0, where no crossing can have happened: a length out from the
+//!   start fails there, whatever its symbols. A length that goes wrong at a later append and leaves a word starting with
+//!   `a` still passes; the kernel's tests hold the append itself to a reference reducer.
 
 use engine::contract::sim_config::SimConfig;
-use engine::field::{Cancel, FieldBackend, Stored};
+use engine::field::{Cancel, FieldBackend, Record, Stored};
 use kernel::driver::shape::r_pole;
 use kernel::driver::welford::{chord2, y, Welford};
 use kernel::generated::constants::THETA_REF_STEPS;
 use kernel::payload::{
-    fgw_reduced_length, fgw_symbol, fgw_truncated, landing_tick, set_dE_max, SimState,
+    fgw_length_raw, fgw_pack, fgw_reduced_length, fgw_symbol, fgw_truncated, landing_tick,
+    sd_last_symbol, set_dE_max, SimState, FGW_CAPACITY,
 };
 use kernel::shape::{config_in_disc, longitude, shape, wrap};
 use render::present::{drift_band_energy, drift_band_lz};
@@ -35,6 +41,9 @@ const EPS: f64 = f32::EPSILON as f64;
 
 /// The largest relative rounding of a stored maximum: half of its 8-bit fraction's last place.
 const HALF_CODE: f32 = 1.0 / 512.0;
+
+/// One more on a word's length, in its last limb.
+const LENGTH_ONE: u32 = 1 << 25;
 
 /// Every landing of `sim`'s march on `field`, from 0 to its last, at `n × n` samples.
 pub fn series(field: &dyn FieldBackend, sim: &SimConfig, n: usize) -> Result<Vec<Stored>, String> {
@@ -262,8 +271,21 @@ pub fn drift_shape(series: &[Stored]) -> Result<Went, String> {
     Ok(went)
 }
 
-/// The words' bookkeeping.
+/// The words' bookkeeping: every word empty at landing 0, then [`word_symbols`].
 pub fn word(series: &[Stored]) -> Result<Went, String> {
+    for (i, record) in series[0].records.iter().enumerate() {
+        if record.word != fgw_pack([0; 4], 0) {
+            return Err(format!(
+                "sample {i}: a word of length {} at landing 0, before any crossing",
+                fgw_length_raw(record.word)
+            ));
+        }
+    }
+    word_symbols(series)
+}
+
+/// Each word against its own symbols, blind to a length out by leading `a`s (the module's note).
+pub fn word_symbols(series: &[Stored]) -> Result<Went, String> {
     let mut went = Went::default();
     for (k, stored) in series.iter().enumerate() {
         for (i, record) in stored.records.iter().enumerate() {
@@ -299,13 +321,39 @@ pub enum Broken {
     TimeFromTheNewMean,
     /// The largest energy drift is the last one.
     MaximumFollows,
-    /// Every word's length is one too long.
+    /// The length of every word with a symbol is one too long.
     LengthOneLong,
+    /// Every length is one too long, from landing 0, of the words whose own symbols can't show it: the empty ones, and
+    /// those that start with `a`.
+    HiddenLengthOneLong,
+}
+
+/// Whether one more on `record`'s length only puts an `a` before its symbols: it starts with `a`, or is empty with
+/// `last_symbol` reading `a`, as where no crossing has happened.
+fn hides_one_long(record: &Record) -> bool {
+    let w = record.word;
+    if fgw_truncated(w) || fgw_reduced_length(w) == FGW_CAPACITY {
+        return false;
+    }
+    let first = if fgw_reduced_length(w) == 0 {
+        sd_last_symbol(record.sim.packed_a)
+    } else {
+        fgw_symbol(w, 0)
+    };
+    first == 0
 }
 
 impl Broken {
     /// `series` as a march with this accumulator broken leaves it.
     pub fn apply(self, series: &mut [Stored]) {
+        if self == Self::HiddenLengthOneLong {
+            for record in series.iter_mut().flat_map(|s| &mut s.records) {
+                if hides_one_long(record) {
+                    record.word[3] += LENGTH_ONE;
+                }
+            }
+            return;
+        }
         for i in 0..series[0].records.len() {
             let last = completed(series, i);
             let m = masses(&series[0], i);
@@ -329,7 +377,12 @@ impl Broken {
                     Self::MaximumFollows => {
                         record.sim.packed_b = set_dE_max(record.sim.packed_b, s.energy_drift.abs());
                     }
-                    Self::LengthOneLong => record.word[3] += 1 << 25,
+                    Self::LengthOneLong => {
+                        if !fgw_truncated(record.word) && fgw_reduced_length(record.word) > 0 {
+                            record.word[3] += LENGTH_ONE;
+                        }
+                    }
+                    Self::HiddenLengthOneLong => unreachable!("applied above, from landing 0"),
                 }
             }
         }

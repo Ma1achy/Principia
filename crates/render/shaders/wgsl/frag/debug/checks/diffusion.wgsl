@@ -1,14 +1,18 @@
-// The diffusion cross-check (render contract Part 6, "Cross-check views"): the Welford accumulators against what any fit
-// must obey. Green where both hold, red where either fails; the hatch before the second landing, and for a non-finite
-// accumulator.
+// The diffusion cross-check (render contract Part 6, "Cross-check views"): the read side's slope against `C_ty`, and
+// `C_ty` against the largest any fit can reach. Green where both hold, red where either fails; the hatch before the
+// second landing, and for a non-finite accumulator.
 // - The read side's slope is the slope computed here from `C_ty`, over `C_tt = h²·Σ(i − (n + 1)/2)²` in its other closed
 //   form, `h²·(n³ − n)/12`, `n` the sample's own landings and `h = Δ_sync`, to `DIFFUSION_TOL`.
 // - `y`, a squared chord of the unit sphere, is in `[0, 4]`, so `Σ(y − ȳ)² ≤ n·ȳ·(4 − ȳ)` and, by Cauchy–Schwarz,
-//   `|C_ty| ≤ √(C_tt·n·ȳ·(4 − ȳ))`. This one reads both accumulators, so a broken accumulator fails it where the slope,
-//   the same function of the same `C_ty`, would still agree. It is met to `4nε`, the f32 running sum's rounding.
+//   `|C_ty| ≤ √(C_tt·n·ȳ·(4 − ȳ))`. It is met to `4nε`, the f32 running sum's rounding.
+//
+// Green does not certify the accumulators. The slope is recomputed from the same `C_ty`, so it checks the read alone, and
+// the bound catches only a co-moment too large for any `y` in `[0, 4]` of that mean: a deviation from the wrong mean, a
+// landing skipped or a landing count one out stays inside it. `validation::cross_checks` checks the accumulators,
+// against the marched states.
 // @name diffusion
 // @group Debug · checks
-// @about Whether the diffusion slope and its Welford accumulators agree.
+// @about Whether the diffusion slope is its co-moment's, and the co-moment is one a fit can reach.
 // @maps C_ty, mean_y against the slope [flag]
 // @glyph name
 

@@ -4,8 +4,13 @@
 // length and last symbol are no reduced word's.
 //
 // Appending symbols `d₀, e₁, …` gives `W = (…(d₀·3 + e₁)·3 + …)`, `d₀ < 4` and each `e < 3`, so a word of `L` symbols
-// divided by 3 `L − 1` times is its first symbol, below 4, and an empty word is 0. A length one too long passes that only
-// where the first symbol is `a`, code 0; the last symbol, whose code depends on every digit before it, then disagrees.
+// divided by 3 `L − 1` times is its first symbol, below 4, and an empty word is 0. The last symbol's code depends on
+// every digit before it, so a length one out disagrees by one or the other for every word but these.
+//
+// Green does not certify the length: the integer does not hold its own symbol count. `a` is code 0 and the same symbol
+// again is digit 0, so `a…` at `L` and `aa…` at `L + 1` are one integer with one last symbol, and an empty word at length
+// 1 is `a` where `last_symbol` still reads 0. A length out by leading `a`s, too long or too short, stays green.
+// `validation::cross_checks` also holds every word to be empty where the march starts.
 // @name word
 // @group Debug · checks
 // @about Whether the word's length, its symbols and the last symbol agree.
