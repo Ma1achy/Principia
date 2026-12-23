@@ -15,7 +15,7 @@ const SHORT: usize = 512;
 const LONG: usize = 4096;
 
 /// The impulse: noise dying as `(1 − t/T)^2.6`, an ear each, at the level Web Audio's convolver normalises one to.
-fn impulse(rate: f32, random: &mut Random) -> [Vec<f32>; 2] {
+pub fn impulse(rate: f32, random: &mut Random) -> [Vec<f32>; 2] {
     let len = (f64::from(rate) * SECONDS) as usize;
     let mut ears = [(); 2].map(|()| {
         (0..len)
@@ -242,47 +242,5 @@ fn accumulate(sum: &mut Bins, x: (&[f32], &[f32]), h: (&[f32], &[f32])) {
     for k in 0..n {
         sr[k] += xr[k] * hr[k] - xi[k] * hi[k];
         si[k] += xr[k] * hi[k] + xi[k] * hr[k];
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The parts sum to the direct convolution, to 10⁻⁵ of its largest value: noise of a second and a silence through the
-    /// whole impulse at 4 kHz. The control's room is a sample late.
-    #[test]
-    fn listen_room_is_the_convolution() {
-        let rate = 4000.0;
-        let impulse = impulse(rate, &mut Random::seeded(3));
-        let mut random = Random::seeded(7);
-        let n = 20_000;
-        let input: Vec<f32> = (0..n)
-            .map(|i| if i < 4000 { random.noise() as f32 } else { 0.0 })
-            .collect();
-        let mut room = Room::new(rate, &mut Random::seeded(3));
-        let mut out = Vec::new();
-        for x in input.chunks(BLOCK) {
-            let mut b = [0.0; BLOCK];
-            b[..x.len()].copy_from_slice(x);
-            out.extend(room.run(&[b, b], true)[1]);
-        }
-        let direct = |i: usize| -> f64 {
-            (0..=i.min(impulse[1].len() - 1))
-                .map(|k| f64::from(impulse[1][k]) * f64::from(input[i - k]))
-                .sum()
-        };
-        let places: Vec<usize> = (0..n).step_by(97).collect();
-        let want: Vec<f64> = places.iter().map(|i| direct(*i)).collect();
-        let most = want.iter().fold(0.0f64, |m, x| m.max(x.abs()));
-        let off = |late: usize| {
-            let far = places.iter().zip(&want);
-            far.map(|(i, w)| (f64::from(out[i.saturating_sub(late)]) - w).abs())
-                .fold(0.0, f64::max)
-                / most
-        };
-        println!("off by {:.1e} of the largest value", off(0));
-        assert!(off(0) < 1e-5, "{}", off(0));
-        assert!(off(1) > 1e-2, "a room a sample late passes: {}", off(1));
     }
 }

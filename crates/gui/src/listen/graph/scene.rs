@@ -98,13 +98,13 @@ pub struct Scene {
 const KEPT: usize = 16;
 
 /// The scene and its moments, as the audio reads them.
-#[derive(Clone, Copy, Default)]
-struct Told {
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Told {
     version: u64,
-    scene: Scene,
+    pub scene: Scene,
     /// How many beats and events there have been, and the newest events with their levels, a ring.
-    beats: u64,
-    fired: u64,
+    pub beats: u64,
+    pub fired: u64,
     shots: [Option<(Shot, f32)>; KEPT],
 }
 
@@ -125,6 +125,29 @@ impl Shared {
                 told.fired += 1;
             }
         }
+    }
+}
+
+#[cfg(test)]
+impl Shared {
+    /// What was told last.
+    pub fn told(&self) -> Told {
+        *self.0.lock().unwrap()
+    }
+
+    /// The newest `n` events.
+    pub fn newest(&self, n: u64) -> Vec<(Shot, f32)> {
+        let told = self.told();
+        assert!(n <= KEPT as u64, "{n} events in one frame");
+        (told.fired - n..told.fired)
+            .filter_map(|i| told.shots[i as usize % KEPT])
+            .collect()
+    }
+
+    /// Runs `op` with the lock held, as the frame loop has it while it tells.
+    pub fn holding(&self, op: impl FnOnce()) {
+        let _told = self.0.lock().unwrap();
+        op();
     }
 }
 

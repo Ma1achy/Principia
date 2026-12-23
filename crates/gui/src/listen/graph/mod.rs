@@ -448,8 +448,13 @@ impl Graph {
         out
     }
 
-    /// A voice of this graph.
-    pub fn voice(&self, instrument: Instrument) -> Voice {
-        Voice::new(instrument.recipe(), &self.waves, self.rate)
+    /// Back to its first block, where the noise and the slow oscillators begin.
+    pub fn rewind(&mut self) {
+        self.blocks = 0;
+    }
+
+    /// A voice of this graph, by any recipe of the table's waves.
+    pub fn voice(&self, recipe: &'static recipes::Recipe) -> Voice {
+        Voice::new(recipe, &self.waves, self.rate)
     }
 }
