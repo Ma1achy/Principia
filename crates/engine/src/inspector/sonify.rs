@@ -13,7 +13,12 @@
 
 use kernel::decode::Ic;
 use kernel::occupant::rk4::Rk4;
-use kernel::payload::{sd_detail, sd_state, STATE_COLLISION, STATE_ESCAPE};
+use kernel::payload::{
+    sd_detail, sd_state, DETAIL_COLLISION_ALL_THREE_TRIPLE_COLLISION, DETAIL_COLLISION_PAIR_0,
+    DETAIL_COLLISION_PAIR_1, DETAIL_COLLISION_PAIR_2, DETAIL_ESCAPE_ALL_THREE_TRIPLE_EJECTION,
+    DETAIL_ESCAPE_BODY_0, DETAIL_ESCAPE_BODY_1, DETAIL_ESCAPE_BODY_2, STATE_COLLISION,
+    STATE_ESCAPE,
+};
 
 use crate::compute::ComputeError;
 use crate::contract::sim_config::SimConfig;
@@ -42,12 +47,16 @@ impl Ending {
     /// `(1–2, 1–3, 2–3)`: it is the body that is not in the pair.
     pub fn what(&self) -> Option<Ended> {
         match (self.state, self.detail) {
-            (STATE_COLLISION, 0) => Some(Ended::Collision(Some([1, 2]))),
-            (STATE_COLLISION, 1) => Some(Ended::Collision(Some([0, 2]))),
-            (STATE_COLLISION, 2) => Some(Ended::Collision(Some([0, 1]))),
-            (STATE_COLLISION, _) => Some(Ended::Collision(None)),
-            (STATE_ESCAPE, body @ 0..=2) => Some(Ended::Escape(Some(body as u8))),
-            (STATE_ESCAPE, _) => Some(Ended::Escape(None)),
+            (STATE_COLLISION, DETAIL_COLLISION_PAIR_0) => Some(Ended::Collision(Some([1, 2]))),
+            (STATE_COLLISION, DETAIL_COLLISION_PAIR_1) => Some(Ended::Collision(Some([0, 2]))),
+            (STATE_COLLISION, DETAIL_COLLISION_PAIR_2) => Some(Ended::Collision(Some([0, 1]))),
+            (STATE_COLLISION, DETAIL_COLLISION_ALL_THREE_TRIPLE_COLLISION) => {
+                Some(Ended::Collision(None))
+            }
+            (STATE_ESCAPE, DETAIL_ESCAPE_BODY_0) => Some(Ended::Escape(Some(0))),
+            (STATE_ESCAPE, DETAIL_ESCAPE_BODY_1) => Some(Ended::Escape(Some(1))),
+            (STATE_ESCAPE, DETAIL_ESCAPE_BODY_2) => Some(Ended::Escape(Some(2))),
+            (STATE_ESCAPE, DETAIL_ESCAPE_ALL_THREE_TRIPLE_EJECTION) => Some(Ended::Escape(None)),
             _ => None,
         }
     }

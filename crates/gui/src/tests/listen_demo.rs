@@ -192,15 +192,15 @@ const SEGMENT: usize = 8192;
 /// what that leaks at the loud pitches hides the quiet bands.
 fn measure(fourier: &Fourier, x: &[f32]) -> Measured {
     let mut bands = vec![0.0f64; BANDS];
+    let hann: Vec<f32> = (0..SEGMENT)
+        .map(|i| {
+            let u = i as f64 / SEGMENT as f64;
+            (0.5 - 0.5 * libm::cos(2.0 * core::f64::consts::PI * u)) as f32
+        })
+        .collect();
     let mut from = 0;
     while from + SEGMENT <= x.len() {
-        let mut re: Vec<f32> = (0..SEGMENT)
-            .map(|i| {
-                let u = i as f64 / SEGMENT as f64;
-                let hann = 0.5 - 0.5 * libm::cos(2.0 * core::f64::consts::PI * u);
-                x[from + i] * hann as f32
-            })
-            .collect();
+        let mut re: Vec<f32> = hann.iter().zip(&x[from..]).map(|(h, x)| h * x).collect();
         let mut im = vec![0.0; SEGMENT];
         fourier.run(&mut re, &mut im);
         for k in 1..SEGMENT / 2 {
@@ -462,7 +462,7 @@ fn fields(html: &str) -> std::collections::BTreeSet<&str> {
         .collect()
 }
 
-/// The source files of the app under `dir`, its tests aside: the browser's too.
+/// The source files of the app under `dir`, its tests aside.
 fn sources(dir: &std::path::Path, out: &mut Vec<(String, String)>) {
     for entry in std::fs::read_dir(dir).unwrap() {
         let path = entry.unwrap().path();
@@ -544,13 +544,18 @@ fn listen_graph() {
     assert!(missing.is_empty(), "no part for the demo's {missing:?}");
 
     let mut app = Vec::new();
-    for dir in ["crates/gui/src", "crates/gui/web"] {
-        let dir = root().join(dir);
-        if dir.is_dir() {
-            sources(&dir, &mut app);
-        }
+    sources(&root().join("crates/gui/src"), &mut app);
+    // The page's own scripts, not the runners beside them, whose dependencies are installed there.
+    let page = std::fs::read_dir(root().join("web/skeleton")).unwrap();
+    let mut scripts = 0;
+    for path in page.map(|e| e.unwrap().path()).filter(|p| p.is_file()) {
+        app.push((
+            path.display().to_string(),
+            std::fs::read_to_string(&path).unwrap(),
+        ));
+        scripts += 1;
     }
-    assert!(app.len() > 50);
+    assert!(app.len() > 50 && scripts > 5);
     check_one_synthesis(&app);
     rejects_with(
         "a second synthesis for the browser",
