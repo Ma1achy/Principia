@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 
 use super::recipes::Instrument;
 use super::shots::Shot;
-use super::Graph;
+use super::{Graph, BANKS, TRACKED};
 
 /// How many lines a scene has at most: a chord's 32 peaks an ear.
 pub const LINES: usize = 64;
@@ -109,6 +109,56 @@ impl Scene {
     }
 }
 
+/// Every voice the graph can have at once: each chord's and both follow tracks'.
+const VOICES: usize = BANKS * LINES + 2 * TRACKED;
+
+/// Below this gain, −100 dB, a voice is not heard.
+const UNHEARD: f32 = 1e-5;
+
+/// The voices heard at one moment.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Voices {
+    n: usize,
+    hz: [f32; VOICES],
+    ears: [[f32; 2]; VOICES],
+    /// The blocks the graph had computed by then: an output that has stopped calling adds none.
+    pub blocks: u64,
+    /// The version of what was told that it sounds.
+    pub version: u64,
+}
+
+impl Voices {
+    /// Empties it, `blocks` computed.
+    pub fn clear(&mut self, blocks: u64) {
+        (self.n, self.blocks) = (0, blocks);
+    }
+
+    /// Adds a voice, if it is heard.
+    pub fn push(&mut self, hz: f32, ears: [f32; 2]) {
+        if self.n < VOICES && ears[0].max(ears[1]) >= UNHEARD {
+            (self.hz[self.n], self.ears[self.n]) = (hz, ears);
+            self.n += 1;
+        }
+    }
+
+    /// Each voice's pitch in Hz and its gain in each ear.
+    pub fn iter(&self) -> impl Iterator<Item = (f32, [f32; 2])> + '_ {
+        (0..self.n).map(|i| (self.hz[i], self.ears[i]))
+    }
+}
+
+impl Default for Voices {
+    fn default() -> Self {
+        Voices {
+            n: 0,
+            hz: [0.0; VOICES],
+            ears: [[0.0; 2]; VOICES],
+            blocks: 0,
+            version: 0,
+        }
+    }
+}
+
 /// The events kept for the audio's next callback.
 const KEPT: usize = 16;
 
@@ -127,12 +177,23 @@ pub struct Told {
 #[derive(Default)]
 pub struct Shared {
     told: Mutex<Told>,
+    voices: Mutex<Voices>,
     /// The thread the audio was last computed on.
     #[cfg(test)]
     pub heard_on: Mutex<Option<std::thread::ThreadId>>,
 }
 
 impl Shared {
+    /// The voices heard at the audio's last callback.
+    pub fn voices(&self) -> Voices {
+        self.voices.lock().map_or_else(|v| *v.into_inner(), |v| *v)
+    }
+
+    /// The version of what was told last.
+    pub fn version(&self) -> u64 {
+        self.told.lock().map_or(0, |t| t.version)
+    }
+
     /// Tells the audio `scene`, whether a beat fell, and the events passed with their level.
     ///
     /// Don't pass on a number that is not finite: a smoothed gain, a filter or the room never leaves NaN, so one would
@@ -175,6 +236,7 @@ impl Shared {
     /// Runs `op` with the lock held, as the frame loop has it while it tells.
     pub fn holding(&self, op: impl FnOnce()) {
         let _told = self.told.lock().unwrap();
+        let _voices = self.voices.lock().unwrap();
         op();
     }
 }
@@ -193,6 +255,7 @@ impl Voicer {
         // What passed before the output opened is not sounded late.
         let (beats, fired) = shared.told.lock().map_or((0, 0), |t| (t.beats, t.fired));
         // macOS allocates a mutex at its first lock, which must not be the callback's.
+        drop(shared.voices.lock());
         #[cfg(test)]
         drop(shared.heard_on.lock());
         Voicer {
@@ -204,8 +267,8 @@ impl Voicer {
         }
     }
 
-    /// One callback: what was told since the last, then the buffer. Don't wait for the lock: held by the frame loop, it
-    /// would stall the audio; what is missed is heard next time.
+    /// One callback: what was told since the last, then the buffer, then the voices heard at its end. Don't wait for a
+    /// lock: held by the frame loop, it would stall the audio; what is missed is heard, or shown, next time.
     pub fn fill(&mut self, out: &mut [f32], channels: usize) {
         #[cfg(test)]
         {
@@ -230,5 +293,9 @@ impl Voicer {
             self.graph.play(&told.scene);
         }
         self.graph.fill(out, channels);
+        if let Ok(mut voices) = self.shared.voices.try_lock() {
+            self.graph.voices(&mut voices);
+            voices.version = self.version;
+        }
     }
 }

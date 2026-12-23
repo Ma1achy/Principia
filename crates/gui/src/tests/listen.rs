@@ -23,13 +23,15 @@ use engine::quadtree::planner::{Delivery, JobId, QuadSource, Request};
 use super::support::{click_scope, frame_texts, headless, real_app, rejects, rejects_with};
 use crate::capture::hover_point;
 use crate::listen::graph::recipes::Instrument;
-use crate::listen::graph::scene::{Effects, Lines, Play, Scene, Shared, Voicer};
+use crate::listen::graph::scene::{Effects, Lines, Play, Scene, Shared, Voicer, Voices};
 use crate::listen::graph::shots::Shot;
+use crate::listen::graph::Graph;
 use crate::listen::known::{Known, Sweep};
+use crate::listen::output::Output;
 use crate::listen::run::Heard;
 use crate::listen::view::note;
 use crate::listen::voicing::Voicing;
-use crate::listen::{spectrogram, Frame, Listen, Source, DWELL};
+use crate::listen::{spectrogram, Frame, Listen, Source, DWELL, STOPPED};
 use crate::real::orbits::Site;
 use crate::side::EngineSide;
 
@@ -120,6 +122,7 @@ fn run_callbacks(extra: impl Fn(usize)) -> usize {
     });
     assert!(out.iter().any(|x| *x != 0.0), "the callback is silent");
     assert_eq!(voicer.graph.shots.fired, 4);
+    assert_eq!(shared.voices().iter().count(), 3, "the voices not written");
     n
 }
 
@@ -284,9 +287,11 @@ fn listen_window_shows_with_listen_on_only() {
     };
     assert_eq!(missing(&on), Vec::<&str>::new(), "controls not shown");
     assert!(on.iter().any(|t| t == "Sine (pure)"), "no instrument shown");
-    // The readouts lengthen as the run lands: measure and scroll after it.
+    // The readouts lengthen as a run lands: measure and scroll after it. No figure is drawn here to trace one from.
+    horizon(&mut app, &mut h, 20.0);
+    app.listen.known = Some(Known::Eight);
     let start = std::time::Instant::now();
-    while app.listen.heard.is_none() {
+    while app.listen.heard.is_none() || app.listen.busy() {
         assert!(start.elapsed().as_secs() < 50, "no run landed");
         std::thread::sleep(std::time::Duration::from_millis(5));
         let _ = h.frame(&mut app, Vec::new());
@@ -994,7 +999,18 @@ fn listen_display_only_names_a_silence() {
         let mut listen = Listen::new();
         listen.settings.signal = signal;
         frames_until(&mut listen, &sim, Some(source), 0.0, |l| l.heard.is_some());
-        state_row(&listen, head)
+        // What sounded before the head's place dies away first.
+        let begun = std::time::Instant::now();
+        loop {
+            listen.update(Frame {
+                head,
+                ..frame(&sim, Some(source), 0.0)
+            });
+            if !listen.moving() || begun.elapsed().as_secs() > 20 {
+                return state_row(&listen, head);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
     };
     let check = |state: &str, why: &str| {
         assert!(
@@ -1696,4 +1712,262 @@ fn listen_frames() {
             }
         }
     }
+}
+
+// --- The voices shown (`listen_voices_shown`) ----------------------------------------------------------------------
+//
+// Pass criteria, fixed before the first run. The samples the graph renders are projected on each voice shown, a twentieth
+// of a second about the moment it is read (a longer window reads a fade high), under the compressor's threshold, with no crush, width or reverb.
+// - **Level**: in each ear every voice shown is there at its gain, times one constant an instrument, within 2 % of the
+//   loudest: a chord to either side a semitone up by Doppler, two chords at five moments of a cross-over, and a music
+//   box, an octave above its lines, from 0.1 s to 1.5 s after its strike.
+// - **Pitch**: a voice 35 ms into a glide of 12 Hz is within 0.1 % of the pitch rendered.
+// - **Stopped**: 0.5 s after the last callback, or with the output closed, no voice is shown and the state is silent.
+
+/// The frames the compressor holds the sound back by.
+const HELD_BACK: usize = 288;
+
+/// Each voice's pitch and its gain in each ear.
+type HeardAt = Vec<(f32, [f32; 2])>;
+/// The voices a graph told a scene is taken to have.
+type Showing = fn(&Graph, &Scene) -> HeardAt;
+
+fn as_heard(graph: &Graph, _: &Scene) -> HeardAt {
+    let mut voices = Voices::default();
+    graph.voices(&mut voices);
+    voices.iter().collect()
+}
+
+/// The lines asked for, taken for the voices.
+fn as_told(_: &Graph, scene: &Scene) -> HeardAt {
+    let loud = match scene.play {
+        Play::Chord { loud, .. } => loud,
+        _ => 1.0,
+    };
+    let lines = scene.lines.iter();
+    lines
+        .map(|(hz, level, pan)| {
+            let ears = crate::listen::graph::dsp::panned(pan);
+            (hz, ears.map(|p| p * level * loud * scene.volume))
+        })
+        .collect()
+}
+
+/// `x` projected on `hz` under a Hann window: its amplitude and phase.
+fn projected(x: &[f64], hz: f64) -> (f64, f64) {
+    let (mut re, mut im, mut all) = (0.0, 0.0, 0.0);
+    let n = x.len() as f64;
+    for (i, x) in x.iter().enumerate() {
+        let turn = core::f64::consts::TAU * i as f64;
+        let w = 0.5 - 0.5 * (turn / n).cos();
+        let (s, c) = (turn * hz / 48_000.0).sin_cos();
+        (re, im, all) = (re + w * x * c, im - w * x * s, all + w);
+    }
+    (2.0 * re.hypot(im) / all, im.atan2(re))
+}
+
+/// What is shown at the middle of the next `n` frames, and those frames, each ear's.
+fn moment(graph: &mut Graph, scene: &Scene, n: usize, show: Showing) -> (HeardAt, [Vec<f64>; 2]) {
+    let before: Vec<_> = (0..n / 2).map(|_| graph.frame()).collect();
+    let shown = show(graph, scene);
+    let after: Vec<_> = (0..n / 2 + HELD_BACK).map(|_| graph.frame()).collect();
+    let all: Vec<_> = before.into_iter().chain(after).skip(HELD_BACK).collect();
+    let ears = [0, 1].map(|ear| all.iter().map(|x| f64::from(x[ear])).collect());
+    (shown, ears)
+}
+
+fn sounded(id: &str, serial: u32, lines: &[(f32, f32, f32)], cents: f32) -> Scene {
+    let mut scene = Scene {
+        instrument: Instrument::named(id).unwrap(),
+        play: Play::Chord { serial, loud: 0.8 },
+        lines: Lines::NONE,
+        fade: 0.26,
+        volume: 0.5,
+        effects: Effects {
+            cents,
+            ..Effects::default()
+        },
+    };
+    for (hz, level, pan) in lines {
+        scene.lines.push(*hz, *level, *pan);
+    }
+    scene
+}
+
+/// Fails unless every voice shown is rendered at its gain times the constant `k`, which the first moment sets.
+fn check_levels(graph: &mut Graph, scene: &Scene, k: &mut Option<f64>, show: Showing) {
+    let (shown, ears) = moment(graph, scene, 2_400, show);
+    assert!(!shown.is_empty(), "no voice shown");
+    let loudest = shown.iter().flat_map(|v| v.1).fold(0.0, f32::max);
+    for (hz, gains) in &shown {
+        for (gain, x) in gains.iter().zip(&ears) {
+            let rendered = projected(x, f64::from(*hz)).0;
+            let k = *k.get_or_insert(rendered / f64::from(*gain));
+            let off = (rendered / k - f64::from(*gain)).abs() / f64::from(loudest);
+            assert!(
+                off < 0.02,
+                "{hz} Hz is shown at {gain}, and rendered at {}",
+                rendered / k
+            );
+        }
+    }
+}
+
+fn render(graph: &mut Graph, seconds: f64) {
+    for _ in 0..(seconds * 48_000.0) as usize {
+        graph.frame();
+    }
+}
+
+fn check_sides(show: Showing) {
+    let mut graph = Graph::new(48_000.0);
+    let lines = [(330.0, 0.05, -0.9), (550.0, 0.03, 0.9), (770.0, 0.04, 0.2)];
+    let scene = sounded("sine", 1, &lines, 100.0);
+    graph.play(&scene);
+    render(&mut graph, 3.0);
+    let mut k = None;
+    check_levels(&mut graph, &scene, &mut k, show);
+    // The constant is the compressor's own gain, not a level read off the display.
+    assert!((1.0..4.0).contains(&k.unwrap()), "{k:?}");
+}
+
+fn check_crossing(show: Showing) {
+    let mut graph = Graph::new(48_000.0);
+    let one = sounded("sine", 1, &[(330.0, 0.05, -0.5)], 0.0);
+    graph.play(&one);
+    render(&mut graph, 3.0);
+    let mut k = None;
+    check_levels(&mut graph, &one, &mut k, show);
+    let two = sounded("sine", 2, &[(550.0, 0.05, 0.5)], 0.0);
+    graph.play(&two);
+    for _ in 0..5 {
+        check_levels(&mut graph, &two, &mut k, show);
+    }
+}
+
+fn check_dying(show: Showing) {
+    let mut graph = Graph::settled(48_000.0, Effects::default());
+    let mut scene = sounded(
+        "musicbox",
+        1,
+        &[(330.0, 0.05, -0.5), (440.0, 0.03, 0.5)],
+        0.0,
+    );
+    (scene.volume, scene.fade) = (1.0, 0.001);
+    graph.play(&scene);
+    render(&mut graph, 0.05);
+    let mut k = None;
+    for _ in 0..12 {
+        check_levels(&mut graph, &scene, &mut k, show);
+        render(&mut graph, 0.02);
+    }
+}
+
+fn check_glide(show: Showing) {
+    let mut graph = Graph::new(48_000.0);
+    let at = |hz: f32| Scene {
+        play: Play::Follow,
+        ..sounded("sine", 0, &[(hz, 0.05, 0.0)], 30.0)
+    };
+    graph.play(&at(440.0));
+    render(&mut graph, 3.0);
+    let on = at(452.0);
+    graph.play(&on);
+    render(&mut graph, 0.025);
+    let (shown, [left, _]) = moment(&mut graph, &on, 960, show);
+    let hz = f64::from(shown[0].0);
+    // How much faster than the pitch shown the phase turns over 480 frames, from one half's start to the other's.
+    let (first, second) = (projected(&left[..480], hz).1, projected(&left[480..], hz).1);
+    let turn = core::f64::consts::TAU;
+    let gained = second - first - turn * hz * 0.01;
+    let slip = (gained + turn / 2.0).rem_euclid(turn) - turn / 2.0;
+    let rendered = hz + slip / (turn * 0.01);
+    assert!(
+        (rendered / hz - 1.0).abs() < 1e-3,
+        "{hz} Hz is shown, and {rendered} Hz rendered"
+    );
+}
+
+#[test]
+fn listen_voices_shown() {
+    type Check = (&'static str, fn(Showing));
+    let checks: [Check; 4] = [
+        ("a chord to either side", check_sides),
+        ("a cross-over", check_crossing),
+        ("a struck voice", check_dying),
+        ("a glide", check_glide),
+    ];
+    for (what, check) in checks {
+        println!("{what}");
+        check(as_heard);
+        rejects_with(what, "Hz is shown", || check(as_told));
+    }
+}
+
+/// The state shown `after` seconds past the last callback of an output, `closed` or only stopped.
+fn check_stopped(closed: bool, after: f64) {
+    let sim = twenty();
+    let mut listen = Listen::new();
+    // No longer run is asked for as the time passes.
+    listen.horizon = sim.horizon.t;
+    let source = Some(known(Known::Eight));
+    frames_until(&mut listen, &sim, source, 0.0, |l| {
+        l.heard.is_some() && l.voices().next().is_some()
+    });
+    assert_eq!(state_row(&listen, None), "sounding");
+    if closed {
+        listen.close_output();
+    } else {
+        listen.stop_output();
+        // Its last callback is taken in at the time 0.
+        listen.update(frame(&sim, source, 0.0));
+    }
+    listen.update(frame(&sim, source, after));
+    let state = state_row(&listen, None);
+    assert!(
+        listen.voices().next().is_none() && state == "silent: the output is closed",
+        "an output that has gone is shown as {state:?}"
+    );
+}
+
+#[test]
+fn listen_voices_shown_stopped() {
+    check_stopped(true, 0.0);
+    check_stopped(false, STOPPED);
+    rejects_with(
+        "an output that still may call",
+        "an output that has gone",
+        || check_stopped(false, 0.9 * STOPPED),
+    );
+}
+
+// --- No device (`listen_no_device`) --------------------------------------------------------------------------------
+//
+// Pass criteria, fixed before the first run: a test build asking for the real output is refused before a device is
+// looked for; Listen turned on in the app plays to the silent output, which calls back on a thread of its own.
+
+fn check_refused(output: Result<Output, String>) {
+    let why = output.err().expect("a test build opened an output");
+    assert_eq!(why, "a test build opens no audio device");
+}
+
+#[cfg(any(target_os = "macos", target_os = "windows", feature = "audio"))]
+#[test]
+fn listen_no_device() {
+    check_refused(Output::open(Arc::new(Shared::default())));
+    rejects_with("an output that opens", "opened an output", || {
+        check_refused(Output::silent(Arc::new(Shared::default())))
+    });
+    let (mut app, mut h) = listening_app();
+    let _ = h.frame(&mut app, Vec::new());
+    assert_eq!(app.listen.output_line(), "silent");
+    let shared = Arc::new(Shared::default());
+    let _output = Output::silent(shared.clone()).unwrap();
+    let begun = std::time::Instant::now();
+    while shared.heard_on.lock().unwrap().is_none() {
+        assert!(begun.elapsed().as_secs() < 20, "it never called back");
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    let on = *shared.heard_on.lock().unwrap();
+    assert_ne!(on, Some(std::thread::current().id()));
 }

@@ -14,7 +14,7 @@ use engine::field::chart::Held;
 use engine::hover::path::{Drawing, Line, Thinning};
 use engine::hover::placer;
 use engine::hover::stepped::{Marched64, SteppedRun};
-use engine::inspector::sonify::{self, events_among, Analyser, Event, Listening, Settings};
+use engine::inspector::sonify::{events_among, Analyser, EffectTrack, Event, Listening, Settings};
 use engine::precision::{march_key, MarchKey64};
 
 use super::spectrogram::Columns;
@@ -101,7 +101,12 @@ pub struct Heard {
 impl Heard {
     /// Whether nothing ended it before its horizon.
     pub fn bounded(&self) -> bool {
-        Ending::of(self.marched.ending) == Some(Ending::Horizon)
+        Ending::of(self.outcome()) == Some(Ending::Horizon)
+    }
+
+    /// The payload's `state` and `detail` of its end; none where it was cut.
+    pub fn outcome(&self) -> Option<(u32, u32)> {
+        self.marched.ending.map(|e| e.outcome())
     }
 
     /// Whether it went on past the map's horizon.
@@ -116,6 +121,7 @@ enum Stage {
     Events(Vec<Event>, usize),
     Analyse(Box<Analyser>),
     Colour(Box<Listening>, Columns),
+    Effects(Box<(Listening, ColorImage, EffectTrack)>),
     Place(Box<(Held, Drawing)>),
     Thin(Box<(Line, Thinning)>),
     Done,
@@ -200,6 +206,7 @@ impl Work {
             Stage::Events(..) => "events",
             Stage::Analyse(_) => "analyse",
             Stage::Colour(..) => "colour",
+            Stage::Effects(..) => "effects",
             Stage::Place(_) => "place",
             Stage::Thin(_) => "thin",
             Stage::Done => "done",
@@ -226,6 +233,10 @@ impl Work {
                 !analyser.frame(run)
             }
             Stage::Colour(listening, columns) => (0..COLUMNS).any(|_| !columns.next(listening)),
+            Stage::Effects(made) => {
+                let run = &self.marched.as_ref().expect("marched").run;
+                made.2.more(run, EVENT_SAMPLES)
+            }
             Stage::Place(place) => {
                 let (chart, drawing) = place.as_mut();
                 let vertices = &self.marched.as_ref().expect("marched").vertices;
@@ -253,14 +264,19 @@ impl Work {
                 return Ok(false);
             }
             Stage::Colour(listening, columns) => {
-                let marched = self.marched.as_ref().expect("marched");
-                let (state, detail) = marched.ending.unwrap_or_default();
-                let t = marched.run.t_end();
-                let ending = sonify::Ending { state, detail, t };
+                let run = &self.marched.as_ref().expect("marched").run;
+                let effects = EffectTrack::new(run, listening.pitch.t_c);
+                self.stage = Stage::Effects(Box::new((*listening, columns.finish(), effects)));
+                return Ok(false);
+            }
+            Stage::Effects(made) => {
+                let (listening, image, effects) = *made;
+                let ending = self.marched.as_ref().expect("marched").ending;
+                let events = self.events.as_ref().expect("events before the reading");
                 self.read = Some(Arc::new(Read {
-                    moments: Moments::of(&marched.run, listening.pitch.t_c, &ending),
-                    listening: *listening,
-                    image: columns.finish(),
+                    listening,
+                    moments: Moments::of(events, ending.as_ref(), effects),
+                    image,
                 }));
             }
             Stage::Place(place) => {

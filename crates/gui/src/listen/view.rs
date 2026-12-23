@@ -107,7 +107,7 @@ pub fn note(hz: f64) -> String {
 /// gathered from `Listen::rows` and the plots' titles.
 pub fn texts() -> Vec<String> {
     let mut out: Vec<String> = LABELS.iter().map(|s| (*s).to_string()).collect();
-    out.extend(["fit band", "no run"].map(String::from));
+    out.extend(["fit band", "no run", spectrum::VOICES].map(String::from));
     out.extend(Known::ALL.iter().map(|k| k.label().to_string()));
     out.extend(LOUDNESS.iter().map(|o| o.1.to_string()));
     out.extend(MODE.iter().map(|o| o.1.to_string()));
@@ -309,12 +309,12 @@ pub fn window(listen: &mut Listen, ctx: &egui::Context, rect: Rect, head: Option
                 .show(ui, |ui| {
                     let column = ui.available_width() - 110.0;
                     if listen.controls_first {
-                        gestures(ui, listen);
                         controls(ui, listen);
+                        gestures(ui, listen);
                         ui.separator();
                     }
                     let heard = listen.heard.as_ref();
-                    spectrum::draw(ui, half, heard, head);
+                    spectrum::draw(ui, half, listen, head);
                     spectrogram::draw(ui, half, heard, picture.as_ref(), head);
                     if !listen.controls_first {
                         gestures(ui, listen);

@@ -1758,6 +1758,9 @@ impl<S: EngineSide> App<S> {
         }
         if self.listen.busy() {
             ctx.request_repaint();
+        } else if self.listen.voices().next().is_some() {
+            // An output that stops tells nobody: look again, so what it left is not shown as sounding.
+            ctx.request_repaint_after_secs(crate::listen::STOPPED as f32);
         }
     }
 
@@ -1768,7 +1771,7 @@ impl<S: EngineSide> App<S> {
     ) -> Option<crate::side::HoverPath> {
         let (heard, site, line) = self.listen.line()?;
         let shown = heard.onward() && heard.key.start == *start;
-        let (sim, ending) = (&self.snapshot.sim, heard.marched.ending);
+        let (sim, ending) = (&self.snapshot.sim, heard.outcome());
         crate::side::HoverPath::along(line, site, sim, ending).filter(|_| shown)
     }
 
@@ -1793,7 +1796,7 @@ impl<S: EngineSide> App<S> {
         }
         if let Some((heard, site, line)) = self.listen.line().filter(|_| self.listen.sweeping()) {
             let path =
-                crate::side::HoverPath::along(line, site, &self.snapshot.sim, heard.marched.ending);
+                crate::side::HoverPath::along(line, site, &self.snapshot.sim, heard.outcome());
             if let Some(path) = path {
                 explore::trace_draw::draw(ctx, (figure, field), &path, style, library, None);
             }

@@ -673,8 +673,11 @@ fn listen_device_range() {
 // --- listen_output_thread ---------------------------------------------------------------------------------------
 
 /// The app's own output on ALSA's null device, which every Linux machine has: elsewhere there may be no device to open.
+///
+/// Run by hand: `PRIN_TEST_AUDIO_DEVICE=1 cargo test -p gui --lib listen_output_thread -- --ignored`.
 #[cfg(all(target_os = "linux", feature = "audio"))]
 #[test]
+#[ignore = "opens an audio device"]
 fn listen_output_thread() {
     use cpal::traits::{DeviceTrait, HostTrait};
     let elsewhere = |shared: &Shared| {

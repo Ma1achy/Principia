@@ -2879,13 +2879,29 @@ fn check_ending(run: &Run, ending: &sonify::Ending) {
     assert!(ending.t <= run.t_end() + 1e-9, "an ending after the end");
 }
 
+/// The run and its ending as Listen makes them.
+fn ended_at(sim: &SimConfig, at: [f64; 2]) -> (Run, sonify::Ending) {
+    let start = start_at(sim, at).unwrap();
+    let mut march = engine::hover::stepped::SteppedRun::new(&start, sim, None, 0.0).unwrap();
+    while !march.advance(u32::MAX) {}
+    let marched = march.finish();
+    (marched.run, marched.ending.unwrap())
+}
+
 fn endings() -> Vec<(Run, sonify::Ending)> {
     let on = |n: f64, i: usize| [i as f64 % n, libm::floor(i as f64 / n)].map(|x| (x + 0.5) / n);
     // At 21, 27 and 30 a body meets one of a tight pair, which is still the nearer pair at the last sample.
     let two = [0, 20, 58, 21, 27, 30, 26, 45, 76].map(|i| (axes(40.0), on(10.0, i)));
     two.into_iter()
         .chain([(key(20.0), on(6.0, 5))])
-        .map(|(sim, at)| Run::ended_at(&sim, at).unwrap())
+        .map(|(mut sim, at)| {
+            // The starts were picked by how this pair ends them; near a collision another pair's run ends otherwise.
+            sim.integrator = Integrator {
+                regularisation: Regularisation::None,
+                stepper: Stepper::Rk4,
+            };
+            ended_at(&sim, at)
+        })
         .collect()
 }
 
@@ -2908,9 +2924,9 @@ fn listen_ending() {
 
 fn check_escape_time(at: impl Fn(&sonify::Ending, &Run) -> f64) {
     let mut sim = key(100.0);
-    let (run, ending) = Run::ended_at(&sim, ESCAPES).unwrap();
+    let (run, ending) = ended_at(&sim, ESCAPES);
     sim.escape.stop_on_escape = true;
-    let (stopped, _) = Run::ended_at(&sim, ESCAPES).unwrap();
+    let (stopped, _) = ended_at(&sim, ESCAPES);
     println!("escape at {}, stopped at {}", ending.t, stopped.t_end());
     assert!(stopped.t_end() < run.t_end() - 1.0);
     let off = (at(&ending, &run) - stopped.t_end()).abs();

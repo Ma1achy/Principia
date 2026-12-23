@@ -12,12 +12,10 @@
 #![allow(clippy::neg_cmp_op_on_partial_ord)]
 
 use kernel::decode::Ic;
-use kernel::occupant::rk4::Rk4;
 use kernel::payload::{
-    sd_detail, sd_state, DETAIL_COLLISION_ALL_THREE_TRIPLE_COLLISION, DETAIL_COLLISION_PAIR_0,
-    DETAIL_COLLISION_PAIR_1, DETAIL_COLLISION_PAIR_2, DETAIL_ESCAPE_ALL_THREE_TRIPLE_EJECTION,
-    DETAIL_ESCAPE_BODY_0, DETAIL_ESCAPE_BODY_1, DETAIL_ESCAPE_BODY_2, STATE_COLLISION,
-    STATE_ESCAPE,
+    DETAIL_COLLISION_ALL_THREE_TRIPLE_COLLISION, DETAIL_COLLISION_PAIR_0, DETAIL_COLLISION_PAIR_1,
+    DETAIL_COLLISION_PAIR_2, DETAIL_ESCAPE_ALL_THREE_TRIPLE_EJECTION, DETAIL_ESCAPE_BODY_0,
+    DETAIL_ESCAPE_BODY_1, DETAIL_ESCAPE_BODY_2, STATE_COLLISION, STATE_ESCAPE,
 };
 
 use crate::compute::ComputeError;
@@ -25,7 +23,6 @@ use crate::contract::sample::Start;
 use crate::contract::sim_config::SimConfig;
 use crate::field::chart::{Decode, Held};
 use crate::hover::stepped::SteppedRun;
-use crate::precision::{march_key, MarchKey64};
 use crate::quadtree::repeat::Repeats;
 
 /// How a run ended: the payload's `state` and `detail`, and when.
@@ -46,6 +43,11 @@ pub enum Ended {
 }
 
 impl Ending {
+    /// Its `state` and `detail`.
+    pub fn outcome(&self) -> (u32, u32) {
+        (self.state, self.detail)
+    }
+
     /// What it was, if not the horizon or a failure. Don't read a collision's `detail` as the pair's place in
     /// `(1–2, 1–3, 2–3)`: it is the body that is not in the pair.
     pub fn what(&self) -> Option<Ended> {
@@ -124,43 +126,6 @@ impl Run {
             .map_err(|e| ComputeError(e.to_string()))?;
         while !march.advance(u32::MAX) {}
         Ok(march.finish().run)
-    }
-
-    /// The run of the IC under the figure point `at`, `(s, t)` in the sim key's window, and how and when it ended.
-    pub fn ended_at(sim: &SimConfig, at: [f64; 2]) -> Result<(Self, Ending), ComputeError> {
-        // The third-body plane's and the Šuvakov plane's run is not checked against its chart: refuse it rather than march an unverified start.
-        if matches!(
-            sim.chart.id,
-            crate::contract::sim_config::ChartId::ThirdBody { .. }
-                | crate::contract::sim_config::ChartId::SuvakovPlane { .. }
-        ) {
-            return Err(ComputeError(
-                "the run is decoded from the latent chart only".into(),
-            ));
-        }
-        let uv = sim.chart.window.at(at[0], at[1]);
-        let to_err = |e: crate::field::FieldError| ComputeError(e.to_string());
-        let out = Held::of(sim)
-            .and_then(|chart| chart.decode(uv, sim))
-            .map_err(to_err)?;
-        let key = march_key(sim)?;
-        let (state, times, path) = super::march::<Rk4>(&out.ic, out.degenerate, &key);
-        // With the stop option off a march goes on past an escape, and its last time says only where it was cut off:
-        // the escape itself is where a march that stops on one stops.
-        let left = sd_state(state.packed_a) == STATE_ESCAPE && !key.stop_on_escape;
-        let stopped = left.then(|| {
-            let stopping = MarchKey64 {
-                stop_on_escape: true,
-                ..key
-            };
-            super::march::<Rk4>(&out.ic, out.degenerate, &stopping).1
-        });
-        let ending = Ending {
-            state: sd_state(state.packed_a),
-            detail: sd_detail(state.packed_a),
-            t: *stopped.as_ref().unwrap_or(&times).last().unwrap_or(&0.0),
-        };
-        Ok((Self::of_states(&times, &path), ending))
     }
 
     /// The centre of mass position and velocity at sample `i`.
@@ -1327,7 +1292,7 @@ impl Run {
 /// What the effects read, along a run.
 #[derive(Clone, Debug, PartialEq)]
 pub struct EffectTrack {
-    t_c: f64,
+    pub t_c: f64,
     energy: f64,
     /// The sample times, and `R` and `L_z` at each.
     t: Vec<f64>,
@@ -1338,16 +1303,32 @@ pub struct EffectTrack {
 
 impl EffectTrack {
     pub fn of(run: &Run, t_c: f64) -> Self {
-        let n = run.t.len();
-        let at: Vec<(f64, f64)> = (0..n).map(|i| run.radius_and_lz(i)).collect();
-        let sum = |of: fn(&(f64, f64)) -> f64| at.iter().map(of).sum::<f64>() / n as f64;
+        let mut track = Self::new(run, t_c);
+        while !track.more(run, usize::MAX) {}
+        track
+    }
+
+    /// The track with none of its samples read yet: [`EffectTrack::more`] reads them.
+    pub fn new(run: &Run, t_c: f64) -> Self {
         EffectTrack {
-            mean: (sum(|x| x.0), sum(|x| x.1)),
             t_c,
             energy: run.energy_and_inertia().0,
-            t: run.t.clone(),
-            at,
+            t: Vec::with_capacity(run.t.len()),
+            at: Vec::with_capacity(run.t.len()),
+            mean: (0.0, 0.0),
         }
+    }
+
+    /// Reads `samples` more of `run`; whether they are all read.
+    pub fn more(&mut self, run: &Run, samples: usize) -> bool {
+        let (from, n) = (self.t.len(), run.t.len());
+        for i in from..n.min(from.saturating_add(samples)) {
+            let (r, lz) = run.radius_and_lz(i);
+            self.t.push(run.t[i]);
+            self.at.push((r, lz));
+            self.mean = (self.mean.0 + r / n as f64, self.mean.1 + lz / n as f64);
+        }
+        self.t.len() == n
     }
 
     /// The effect inputs at the head `t` (the sample at or before it), or, for a chord, `None` for the mean over the

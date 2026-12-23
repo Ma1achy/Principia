@@ -191,7 +191,7 @@ negative_control!(
 fn check_ending(ic: &Ic<f64>, sim: &SimConfig, want: u32) {
     let marched = (bind(sim.integrator).expect("a pair").marched)(ic, None, sim).expect("a march");
     let word = marched.sim_state.packed_a;
-    let ending = go(ic, sim, None, 11, 0.01).ending;
+    let ending = go(ic, sim, None, 11, 0.01).ending.map(|e| e.outcome());
     println!("ending {ending:?}");
     assert_eq!(
         ending,
@@ -320,7 +320,7 @@ fn stepped_run_past_the_map() {
     let mut far = SteppedRun::to(&start, &map, 400.0, None, 0.01).expect("a run");
     while !far.advance(u32::MAX) {}
     let far = far.finish();
-    assert_eq!(far.ending.map(|e| e.0), Some(1), "not bounded at 400");
+    assert_eq!(far.ending.map(|e| e.state), Some(1), "not bounded at 400");
     assert!((far.run.t_end() - 400.0).abs() < 1e-9);
 }
 

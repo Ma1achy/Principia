@@ -1,12 +1,11 @@
-//! The spectrum of what sounds (`principia_listen.md` §11): decibels below its strongest line over the pitch, the left and
-//! right channels in two colours, its four strongest lines named.
+//! The spectrum of what sounds (`principia_listen.md` §11): decibels below the run's strongest line over the pitch, the
+//! left and right channels in two colours, and over it the voices heard now, a dot an ear, the four loudest named.
 
 use eframe::egui::{self, epaint::Mesh, Align2, Color32, Pos2, Rect, Shape, Stroke, Vec2};
 use engine::inspector::sonify::{audible, Analysis, Channels, Listening, Pitch};
 
-use super::run::Heard;
 use super::view::{chip, frame, note, octaves, text, DIM, GRID, SMALL, TITLE};
-use super::Listen;
+use super::{decibels, Listen};
 
 const LEFT: Color32 = Color32::from_rgb(0x5a, 0xb4, 0xff);
 const RIGHT: Color32 = Color32::from_rgb(0xe0, 0xa0, 0x30);
@@ -38,6 +37,9 @@ pub fn title(l: &Listening, a: &Analysis, whole: bool) -> String {
         a.entropy, l.pitch.f_ref
     )
 }
+
+/// The voices' legend.
+pub const VOICES: &str = "● voices sounding";
 
 pub fn legend(channels: Channels) -> [(&'static str, Color32); 2] {
     match channels {
@@ -79,9 +81,9 @@ fn curve(m: &[f32], df: f64, pitch: &Pitch, top: f32, wide: f32) -> Vec<(f32, f3
     out
 }
 
-pub fn draw(ui: &mut egui::Ui, height: f32, heard: Option<&Heard>, head: Option<f64>) {
+pub fn draw(ui: &mut egui::Ui, height: f32, listen: &Listen, head: Option<f64>) {
     let (painter, outer, plot) = frame(ui, height, 30.0);
-    let Some(heard) = heard else {
+    let Some(heard) = &listen.heard else {
         text(
             &painter,
             outer.center(),
@@ -110,6 +112,13 @@ pub fn draw(ui: &mut egui::Ui, height: f32, heard: Option<&Heard>, head: Option<
             *colour,
         );
     }
+    text(
+        &painter,
+        outer.right_top() + Vec2::new(-6.0, 14.0),
+        Align2::RIGHT_TOP,
+        VOICES,
+        TITLE,
+    );
     let at = |x: f32, down: f32| {
         Pos2::new(
             plot.left() + x * plot.width(),
@@ -165,7 +174,7 @@ pub fn draw(ui: &mut egui::Ui, height: f32, heard: Option<&Heard>, head: Option<
         .copied()
         .fold(0.0, f32::max);
     if top <= 0.0 {
-        return;
+        return voices(&painter, plot, listen, mono, at);
     }
     let ppp = ui.ctx().pixels_per_point();
     for (v, colour) in drawn {
@@ -198,7 +207,7 @@ pub fn draw(ui: &mut egui::Ui, height: f32, heard: Option<&Heard>, head: Option<
             );
         }
     }
-    peaks(&painter, plot, a, l, top, at);
+    voices(&painter, plot, listen, mono, at);
 }
 
 pub fn db_label(db: f64) -> String {
@@ -224,29 +233,44 @@ fn filled(points: &[Pos2], foot: f32, colour: Color32) -> Mesh {
     mesh
 }
 
-/// The four strongest lines: a dot on each and its note beside it.
-fn peaks(
+/// The voices heard: a dot at each one's level in each ear, below the loudest line the audio was told, and the note of
+/// each of the four loudest beside it.
+fn voices(
     painter: &egui::Painter,
     plot: Rect,
-    a: &Analysis,
-    l: &Listening,
-    top: f32,
+    listen: &Listen,
+    mono: bool,
     at: impl Fn(f32, f32) -> Pos2,
 ) {
+    let strongest = listen.strongest();
+    let whole = |ears: [f64; 2]| libm::hypot(ears[0], ears[1]);
+    // With nothing told, what is left dies away below its own loudest.
+    let top = match (listen.loudest(), strongest.first()) {
+        (told, _) if told > 0.0 => told,
+        (_, Some(voice)) => whole(voice.1),
+        _ => return,
+    };
+    let place = |hz: f64, gain: f64| {
+        let (x, down) = (along(hz), (-decibels(gain / top) / DEPTH) as f32);
+        ((0.0..=1.0).contains(&x) && down <= 1.0).then(|| at(x, down.max(0.0)))
+    };
     let mut dots = Vec::new();
     let mut words = Vec::new();
-    for (p, _) in a.mono.iter().take(4) {
-        let hz = l.pitch.hz(p.f);
-        let x = along(hz);
-        let Some(m) = a.magnitudes.mono.get(p.bin) else {
-            continue;
+    for (i, (hz, ears)) in strongest.into_iter().enumerate() {
+        let shown = if mono {
+            [(whole(ears), MONO), (0.0, MONO)]
+        } else {
+            [(ears[1], RIGHT), (ears[0], LEFT)]
         };
-        if !(0.0..=1.0).contains(&x) {
-            continue;
+        for (gain, colour) in shown {
+            if let Some(dot) = place(hz, gain) {
+                painter.circle(dot, 2.6, colour, Stroke::new(1.0, Color32::BLACK));
+            }
         }
-        let db = 20.0 * libm::log10(f64::from(m.max(f32::MIN_POSITIVE) / top));
-        dots.push(at(x, (-db / DEPTH).clamp(0.0, 1.0) as f32));
-        words.push(note(hz));
+        if let Some(dot) = place(hz, ears[0].max(ears[1])).filter(|_| i < 4) {
+            dots.push(dot);
+            words.push(note(hz));
+        }
     }
     let font = egui::FontId::proportional(SMALL);
     let widths: Vec<f32> = words
@@ -260,13 +284,12 @@ fn peaks(
         })
         .collect();
     let chips = peak_chips(&dots, &widths, plot, SMALL + 5.0);
-    for (i, ((dot, rect), word)) in dots.iter().zip(&chips).zip(&words).enumerate() {
-        let (radius, colour) = if i == 0 {
-            (3.2, Color32::WHITE)
+    for (i, (rect, word)) in chips.iter().zip(&words).enumerate() {
+        let colour = if i == 0 {
+            Color32::WHITE
         } else {
-            (2.2, Color32::from_gray(180))
+            Color32::from_gray(180)
         };
-        painter.circle_filled(*dot, radius, colour);
         chip(painter, *rect, word, colour);
     }
 }

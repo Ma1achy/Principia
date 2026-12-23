@@ -26,14 +26,18 @@ use engine::hover::path::Line;
 use engine::inspector::sonify::{self, Branch, Listening, Settings, Sound};
 
 use crate::real::orbits::Site;
-use graph::scene::Shared;
+use graph::scene::{Shared, Voices};
 use known::{Known, Sweep};
+use output::Output;
 use run::{Heard, Job, Key, Worker};
 use view::note;
 use voicing::{Change, Conductor, Cue, Voicing};
 
 /// How long the cursor is held on a start before its run goes on, in seconds.
 pub const DWELL: f64 = 0.280;
+
+/// An output that has not called for this long, in seconds, has stopped.
+pub const STOPPED: f64 = 0.5;
 
 /// The run to hear.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -76,13 +80,15 @@ struct Asked {
 pub struct Listen {
     worker: Worker,
     shared: Arc<Shared>,
-    #[cfg(any(
-        target_os = "macos",
-        target_os = "windows",
-        target_arch = "wasm32",
-        feature = "audio"
-    ))]
-    output: Option<Result<output::Output, String>>,
+    output: Option<Result<Output, String>>,
+    /// Plays to no device: a capture's, and a test's.
+    pub quiet: bool,
+    /// The voices last heard, when the output last called, and whether it still does.
+    voices: Box<Voices>,
+    called: f64,
+    calls: bool,
+    /// Whether the voices heard are still changing, so the app draws on.
+    moving: bool,
     asked: Option<Asked>,
     pending: bool,
     /// The run last sent here, and since when it has been that start.
@@ -136,13 +142,12 @@ impl Listen {
             conductor: Conductor::new(shared.clone()),
             shared,
             voicing: Voicing::default(),
-            #[cfg(any(
-                target_os = "macos",
-                target_os = "windows",
-                target_arch = "wasm32",
-                feature = "audio"
-            ))]
             output: None,
+            quiet: cfg!(test),
+            voices: Box::default(),
+            called: 0.0,
+            calls: false,
+            moving: false,
             asked: None,
             pending: false,
             source: None,
@@ -169,9 +174,10 @@ impl Listen {
         self.on
     }
 
-    /// Whether a run is being made, a dwell is running or a sweep is under way, so the app draws on.
+    /// Whether a run is being made, a dwell is running, a sweep is under way or the voices are changing, so the app draws
+    /// on.
     pub fn busy(&self) -> bool {
-        self.on && (self.pending || self.ripening || self.sweep.is_some())
+        self.on && (self.pending || self.ripening || self.sweep.is_some() || self.moving)
     }
 
     /// Whether a run is being made.
@@ -198,7 +204,7 @@ impl Listen {
     /// One frame ([`Frame`]): asks for the run to hear, takes in what was made, and sets the sound to it.
     pub fn update(&mut self, frame: Frame<'_>) {
         if frame.on && !self.on {
-            self.open_output();
+            self.open_output(frame.now);
         }
         self.on = frame.on;
         if !frame.on {
@@ -237,6 +243,7 @@ impl Listen {
             }),
             None => self.conductor.hush(),
         }
+        self.hear(frame.now);
     }
 
     /// The run of the sweep's point, which ends once it is across.
@@ -389,25 +396,44 @@ impl Listen {
         self.sweep.is_some()
     }
 
-    #[cfg(any(
-        target_os = "macos",
-        target_os = "windows",
-        target_arch = "wasm32",
-        feature = "audio"
-    ))]
-    fn open_output(&mut self) {
+    fn open_output(&mut self, now: f64) {
         if !matches!(self.output, Some(Ok(_))) {
-            self.output = Some(output::Output::open(self.shared.clone()));
+            let shared = self.shared.clone();
+            self.output = Some(if self.quiet {
+                Output::silent(shared)
+            } else {
+                Output::open(shared)
+            });
+            self.called = now;
         }
     }
 
-    #[cfg(not(any(
-        target_os = "macos",
-        target_os = "windows",
-        target_arch = "wasm32",
-        feature = "audio"
-    )))]
-    fn open_output(&mut self) {}
+    /// Reads the voices heard, none where the output has stopped calling.
+    fn hear(&mut self, now: f64) {
+        let voices = self.shared.voices();
+        if voices.blocks != self.voices.blocks {
+            self.called = now;
+        }
+        let open = matches!(self.output, Some(Ok(_)));
+        self.calls = open && now - self.called < STOPPED;
+        let changed = !voices.iter().eq(self.voices.iter());
+        self.moving = self.calls && (changed || voices.version != self.shared.version());
+        *self.voices = voices;
+    }
+
+    /// The voices heard: each one's pitch in Hz and its gain in each ear, before the crush, the width, the reverb and
+    /// the compressor.
+    pub fn voices(&self) -> impl Iterator<Item = (f64, [f64; 2])> + '_ {
+        let heard = self.voices.iter().filter(|_| self.on && self.calls);
+        heard.map(|(hz, ears)| (f64::from(hz), ears.map(f64::from)))
+    }
+
+    /// The loudest gain the audio was told, which the voices are drawn against.
+    pub fn loudest(&self) -> f64 {
+        let lines = self.conductor.lines();
+        let most = lines.iter().fold(0.0, |most: f32, l| most.max(l.1));
+        f64::from(most)
+    }
 
     /// What sounds with the head at `head`; the whole run's chord with none.
     pub fn sound(&self, head: Option<f64>) -> Sound {
@@ -429,21 +455,31 @@ impl Listen {
 
     /// Where the sound goes.
     pub fn output_line(&self) -> String {
-        #[cfg(any(
-            target_os = "macos",
-            target_os = "windows",
-            target_arch = "wasm32",
-            feature = "audio"
-        ))]
-        {
-            return match &self.output {
-                Some(Ok(o)) => o.name.clone(),
-                Some(Err(e)) => e.clone(),
-                None => "off".into(),
-            };
+        match &self.output {
+            Some(Ok(o)) => o.name.clone(),
+            Some(Err(e)) => e.clone(),
+            None => "off".into(),
         }
-        #[allow(unreachable_code)]
-        "not built with audio".into()
+    }
+
+    /// Closes the output.
+    #[cfg(test)]
+    pub fn close_output(&mut self) {
+        self.output = None;
+    }
+
+    /// Stops the output's calls, as a device that goes away does, and leaves it open.
+    #[cfg(test)]
+    pub fn stop_output(&self) {
+        if let Some(Ok(output)) = &self.output {
+            output.stop();
+        }
+    }
+
+    /// Whether the voices heard are still changing.
+    #[cfg(test)]
+    pub fn moving(&self) -> bool {
+        self.moving
     }
 
     /// The analysis that sounds: the whole run's, or in follow mode the frame at the head.
@@ -479,8 +515,10 @@ impl Listen {
         let follows = head.is_some() && s.listen == sonify::Listen::Follow;
         let state = match self.silence_of(heard, &sound, head.filter(|_| follows)) {
             _ if self.pending => "analysing".into(),
+            _ if self.voices().next().is_some() => "sounding".into(),
             Some(why) => format!("silent: {why}"),
-            None => "sounding".into(),
+            None if !self.calls => "silent: the output is closed".into(),
+            None => "silent".into(),
         };
         rows.push(("State", state));
         rows.push(("Run", run_line(heard)));
@@ -521,15 +559,26 @@ impl Listen {
                 format!("{:.1}", a.periods)
             },
         ));
-        let mut lines = sound.lines;
-        lines.sort_by(|x, y| y.weight.total_cmp(&x.weight));
-        for (label, line) in ["Peak 1", "Peak 2", "Peak 3", "Peak 4"].iter().zip(&lines) {
-            rows.push((label, note(line.hz)));
+        rows.push(("Voices", format!("{}", self.voices().count())));
+        rows.push((
+            "Levels",
+            "before crush, width, reverb and compressor".into(),
+        ));
+        for (label, voice) in VOICES.iter().zip(self.strongest()) {
+            rows.push((label, voice_line(voice)));
         }
         if let Some(name) = a.named_interval() {
             rows.push(("Interval", name.into()));
         }
         rows
+    }
+
+    /// The voices heard, the loudest first.
+    pub fn strongest(&self) -> Vec<(f64, [f64; 2])> {
+        let mut voices: Vec<_> = self.voices().collect();
+        let power = |v: &(f64, [f64; 2])| v.1[0] * v.1[0] + v.1[1] * v.1[1];
+        voices.sort_by(|a, b| power(b).total_cmp(&power(a)));
+        voices
     }
 
     /// Why nothing sounds, where nothing does: `head` the playhead's time while the sound follows it.
@@ -550,10 +599,24 @@ impl Listen {
     }
 }
 
+/// The labels of the strongest voices.
+const VOICES: [&str; 4] = ["Voice 1", "Voice 2", "Voice 3", "Voice 4"];
+
+/// A gain in decibels.
+pub fn decibels(gain: f64) -> f64 {
+    20.0 * libm::log10(gain)
+}
+
+/// A voice's pitch and its level, both ears together.
+fn voice_line((hz, [left, right]): (f64, [f64; 2])) -> String {
+    let level = decibels(libm::hypot(left, right));
+    format!("{} · {level:.0} dB", note(hz)).replace('-', "−")
+}
+
 /// The event that ended a run before its horizon, if one did.
 fn ended_by(heard: &Heard) -> Option<&'static str> {
-    let (state, detail) = heard.marched.ending.filter(|_| !heard.bounded())?;
-    engine::contract::display::name_of(state, detail)
+    let ending = heard.marched.ending.filter(|_| !heard.bounded())?;
+    engine::contract::display::name_of(ending.state, ending.detail)
 }
 
 /// How far the run went, of how far it was asked to, and how it ended.

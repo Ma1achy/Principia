@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use engine::inspector::sonify::{
-    self, events, EffectInputs, EffectTrack, Ended, Ending, Happening, Listening, Run,
+    self, EffectInputs, EffectTrack, Ended, Ending, Event, Happening, Listening,
 };
 
 use super::graph::recipes::Instrument;
@@ -120,9 +120,10 @@ pub struct Moments {
 }
 
 impl Moments {
-    pub fn of(run: &Run, t_c: f64, ending: &Ending) -> Self {
-        let mut shots: Vec<(f64, Shot)> = events(run)
-            .into_iter()
+    /// Of the run whose syzygies and close approaches are `events`; no `ending` where its march was cut.
+    pub fn of(events: &[Event], ending: Option<&Ending>, effects: EffectTrack) -> Self {
+        let mut shots: Vec<(f64, Shot)> = events
+            .iter()
             .map(|e| {
                 let shot = match e.what {
                     Happening::Syzygy(body) => Shot::Syzygy(body),
@@ -133,18 +134,22 @@ impl Moments {
                 (e.t, shot)
             })
             .collect();
-        shots.extend(ending.what().map(|what| {
-            let shot = match what {
-                Ended::Collision(pair) => Shot::Collision(pair),
-                Ended::Escape(body) => Shot::Escape(body),
-            };
-            (ending.t, shot)
-        }));
+        shots.extend(
+            ending
+                .and_then(|e| Some((e.t, e.what()?)))
+                .map(|(t, what)| {
+                    let shot = match what {
+                        Ended::Collision(pair) => Shot::Collision(pair),
+                        Ended::Escape(body) => Shot::Escape(body),
+                    };
+                    (t, shot)
+                }),
+        );
         shots.sort_by(|a, b| a.0.total_cmp(&b.0));
         Moments {
-            t_c,
+            t_c: effects.t_c,
             shots,
-            effects: EffectTrack::of(run, t_c),
+            effects,
         }
     }
 

@@ -225,7 +225,7 @@ fn events(painter: &egui::Painter, lane: Rect, heard: &Heard, x: impl Fn(f64) ->
                 at + Vec2::new(0.0, half),
                 at - Vec2::new(half, 0.0),
             ],
-            ending_colour(Ending::of(heard.marched.ending)),
+            ending_colour(Ending::of(heard.outcome())),
             Stroke::NONE,
         ));
     }

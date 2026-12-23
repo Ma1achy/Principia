@@ -20,6 +20,7 @@ use kernel::driver::march::{march_from, LoopUniforms, Mark, Pair, Start as From}
 use kernel::occupant::{Geom, State};
 use kernel::payload::{
     bb_budget_exhausted, sd_detail, sd_is_failed, sd_state, SimStateBaseOf, STATE_DECODE_FAILED,
+    STATE_ESCAPE,
 };
 
 use super::path::{Collect, Vertex, Walk};
@@ -27,7 +28,7 @@ use super::HoverError;
 use crate::contract::sample::Start;
 use crate::contract::sim_config::SimConfig;
 use crate::field::occupant::bind;
-use crate::inspector::sonify::Run;
+use crate::inspector::sonify::{Ending, Run};
 use crate::precision::{march_key, state_of, MarchKey64};
 
 /// A tick fine enough to be a step's time: `Δ_sync` over a power of two, as fine as keeps `landings` intervals of it
@@ -80,6 +81,7 @@ struct Recording<'a> {
     inner: WrapperCadence<f64>,
     line: &'a mut Collect<'static>,
     samples: &'a mut Samples,
+    left: &'a mut Option<f64>,
 }
 
 impl Cadence<f64> for Recording<'_> {
@@ -96,6 +98,9 @@ impl Cadence<f64> for Recording<'_> {
     fn sample(&mut self, state: &State<f64>, index: u32, quantum: f64) {
         self.inner.sample(state, index, quantum);
         self.line.at(state, Some((index, quantum)));
+        if self.left.is_none() && self.inner.events().escape.fired {
+            *self.left = Some(f64::from(index) * quantum);
+        }
     }
 
     fn bucket_d2(&self, r: &[[f64; 2]; 3]) -> f32 {
@@ -157,6 +162,7 @@ pub fn advance64<P: Pair>(slot: &mut Slot64, end: u32, record: &mut Record64) ->
         inner: slot.cadence.take().expect("a slot between calls"),
         line: &mut record.line,
         samples: &mut record.samples,
+        left: &mut record.left,
     };
     let (out, recording, mark) = march_from::<P::Reg, P::Step, f64, _, ()>(
         &slot.u,
@@ -183,6 +189,9 @@ pub type Advance64 = fn(&mut Slot64, u32, &mut Record64) -> bool;
 pub struct Record64 {
     line: Collect<'static>,
     samples: Samples,
+    /// When a body was first found to have left: where a march that stops on an escape stops. With the stop option off
+    /// the march goes on from there, and its last time says only where it was cut off.
+    left: Option<f64>,
 }
 
 /// A march in hand ([the module](self)).
@@ -203,15 +212,14 @@ pub struct Marched64 {
     pub run: Run,
     /// Its states the line is drawn through, [`super::run`]'s.
     pub vertices: Vec<Vertex>,
-    /// How it ended, the payload's `state` and `detail`; none where its budget cut it, which decided nothing.
-    pub ending: Option<(u32, u32)>,
+    /// How and when it ended; none where its budget cut it, which decided nothing.
+    pub ending: Option<Ending>,
 }
 
 impl Marched64 {
     /// Whether the start is no system to march: its decode failed.
     pub fn refused(&self) -> bool {
-        self.ending
-            .is_some_and(|(state, _)| state == STATE_DECODE_FAILED)
+        self.ending.is_some_and(|e| e.state == STATE_DECODE_FAILED)
     }
 }
 
@@ -293,6 +301,7 @@ impl SteppedRun {
                     stepped: None,
                     newest: None,
                 },
+                left: None,
             },
             ended: refused,
             refused,
@@ -319,7 +328,9 @@ impl SteppedRun {
 
     /// The march as far as it went.
     pub fn finish(self) -> Marched64 {
-        let ending = if self.refused {
+        let left = self.record.left;
+        let run = self.record.samples.finish();
+        let outcome = if self.refused {
             Some((STATE_DECODE_FAILED, 0))
         } else {
             // The loop's own record is unlabelled: how the run ended is the cadence's to write.
@@ -330,8 +341,15 @@ impl SteppedRun {
                 .map(|((out, _), cadence)| monitored(out, cadence).packed_a)
                 .map(|word| (sd_state(word), sd_detail(word)))
         };
+        let ending = outcome.map(|(state, detail)| Ending {
+            state,
+            detail,
+            t: left
+                .filter(|_| state == STATE_ESCAPE)
+                .unwrap_or(run.t_end()),
+        });
         Marched64 {
-            run: self.record.samples.finish(),
+            run,
             vertices: self.record.line.vertices,
             ending,
         }

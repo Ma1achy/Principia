@@ -827,7 +827,8 @@ fn play<S: crate::side::EngineSide>(
 ) -> Result<(), String> {
     match step {
         Step::F3 => frames.extend(key(Key::F3, Modifiers::NONE)),
-        Step::Listen => app.trajectory.listen = true,
+        // A capture makes no sound on the machine it runs on.
+        Step::Listen => (app.trajectory.listen, app.listen.quiet) = (true, true),
         Step::ListenControls => app.listen.controls_first = true,
         Step::ListenKnown(known) => app.listen.known = Some(*known),
         Step::Tab => frames.extend(key(Key::Tab, Modifiers::NONE)),
@@ -1061,7 +1062,7 @@ pub fn shoot_real(
                 }
             }
             Step::ListenHold => {
-                app.trajectory.listen = true;
+                (app.trajectory.listen, app.listen.quiet) = (true, true);
                 let begun = crate::clock::time::Instant::now();
                 // Along the figure's middle, where the bounded runs lie among the rest.
                 let went_on = (0..60).any(|k| {
