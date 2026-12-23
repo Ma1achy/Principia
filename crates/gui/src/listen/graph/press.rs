@@ -97,7 +97,10 @@ impl Press {
             // From a full release at no reduction to a tenth of it at 12 dB, 5 dB each.
             let held = (-apart / 12.0).clamp(0.0, 1.0);
             let seconds = RELEASE * 0.98 * libm::powf(0.092, held);
-            (true, amplitude(f64::from(5.0 / (seconds * self.rate))) as f32)
+            (
+                true,
+                amplitude(f64::from(5.0 / (seconds * self.rate))) as f32,
+            )
         } else {
             self.attack = self.attack.max(apart).max(0.5);
             // To within a quarter of a decibel in the attack.

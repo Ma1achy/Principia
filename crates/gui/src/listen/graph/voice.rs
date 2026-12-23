@@ -96,7 +96,10 @@ impl Voice {
         }
         Voice {
             recipe,
-            waves: [waves.index(recipe.a), waves.index(recipe.b.unwrap_or(recipe.a))],
+            waves: [
+                waves.index(recipe.a),
+                waves.index(recipe.b.unwrap_or(recipe.a)),
+            ],
             on: false,
             hz: 220.0,
             sounded: 0.0,
@@ -246,7 +249,9 @@ impl Voice {
 
         let vibrato = r.vib.map_or(0.0, |[hz, cents]| cents * shared.slow(hz));
         let bent = bend(vibrato + shared.cents) / shared.rate;
-        let own = r.bvib.map_or(1.0, |[hz, cents]| bend(cents * shared.slow(hz)));
+        let own = r
+            .bvib
+            .map_or(1.0, |[hz, cents]| bend(cents * shared.slow(hz)));
         let to = Ends {
             a: (x * bent).min(0.5),
             b: (x * self.ratio * own * bent).min(0.5),

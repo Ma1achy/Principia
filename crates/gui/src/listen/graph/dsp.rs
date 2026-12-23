@@ -49,11 +49,7 @@ impl Param {
 
     /// After [`Param::to`]: `delay` seconds on, to `target` at `tau`.
     pub fn then(&mut self, delay: f32, target: f32, tau: f32, dt: f32) {
-        self.next = Some((
-            libm::roundf(delay / dt) as u32,
-            target,
-            step_of(tau, dt),
-        ));
+        self.next = Some((libm::roundf(delay / dt) as u32, target, step_of(tau, dt)));
     }
 
     /// One block on: the values at its start and its end.

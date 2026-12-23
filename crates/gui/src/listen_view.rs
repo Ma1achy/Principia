@@ -151,6 +151,7 @@ pub fn texts() -> Vec<String> {
     for db in [0, 20, 40, 60] {
         out.push(format!("-{db} dB"));
     }
+    out.extend(crate::listen::voicing_view::texts());
     out.push("t 12.3".into());
     out.push("0 %".into());
     out.push("100 %".into());
@@ -312,10 +313,12 @@ fn controls(ui: &mut egui::Ui, listen: &mut Listen) -> bool {
                 changed = true;
             }
             ui.end_row();
+            crate::listen::voicing_view::controls(ui, &mut listen.voicing);
         });
     changed |= ui.checkbox(&mut s.fit, LABELS[12]).changed();
     if ui.button(LABELS[13]).clicked() {
         listen.settings = Settings::default();
+        listen.voicing = Default::default();
         listen.volume = 0.6;
         listen.horizon = 60.0;
         changed = true;

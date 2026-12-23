@@ -347,7 +347,8 @@ impl Graph {
                 *x *= v0 + (v1 - v0) * along(i);
             }
         }
-        self.shots.render(&self.waves, &self.noise, rate, dt, &mut x);
+        self.shots
+            .render(&self.waves, &self.noise, rate, dt, &mut x);
         for x in x.iter_mut().flatten() {
             *x = crush(*x, self.bits);
         }

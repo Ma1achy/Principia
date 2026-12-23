@@ -236,7 +236,9 @@ impl Shots {
                 layer,
                 wait: libm::roundf((LATENCY + layer.delay) / dt) as u32,
                 blocks: 0,
-                gain: layer.pan.map_or([level; 2], |p| panned(p).map(|g| g * level)),
+                gain: layer
+                    .pan
+                    .map_or([level; 2], |p| panned(p).map(|g| g * level)),
                 phase: 0.0,
                 filter: Filter::default(),
                 noise,
@@ -287,7 +289,8 @@ impl Shots {
                 out[1][i] += y * p.gain[1];
             }
         }
-        self.playing.retain(|p| p.blocks as f32 * dt < p.layer.length);
+        self.playing
+            .retain(|p| p.blocks as f32 * dt < p.layer.length);
     }
 
     pub fn silent(&self) -> bool {
