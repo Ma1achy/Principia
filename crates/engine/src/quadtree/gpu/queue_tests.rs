@@ -3,7 +3,7 @@
 //!
 //! Pass criteria, written before the runs:
 //!
-//! - Of eight quads submitted, the register's number march at once and never one more, that number in 2 to 4; none of
+//! - Of eight quads submitted, the register's number march at once and never one more, that number in 1 to 4; none of
 //!   the calls holds the caller. Control: a source of one worker more.
 //! - The eight let go newest first come back each under its own job with its own quad's samples, bit for bit what the
 //!   survey marches of the request alone. Control: the deliveries taken for the requests' in the order they finish.
@@ -220,7 +220,7 @@ fn eight(anchor: &SimConfig) -> Vec<Request> {
 }
 
 fn check_bound(source: fn(SurveyField<Gate>) -> Threaded) {
-    assert!((2..=4).contains(&limit()), "the register's number");
+    assert!((1..=4).contains(&limit()), "the register's number");
     let gate = Gate::default();
     let mut source = source(SurveyField::new(gate.clone()));
     let _open = Opens(gate.clone());

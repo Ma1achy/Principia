@@ -108,7 +108,7 @@ impl Classified {
 }
 
 /// `count` of `total` in percent; undefined, NaN, where `total` is 0 (§G6: drawn "—", never 0).
-fn share(count: u64, total: u64) -> f64 {
+pub fn share(count: u64, total: u64) -> f64 {
     if total == 0 {
         f64::NAN
     } else {
@@ -472,7 +472,7 @@ pub fn node_window(g: &StainGraph, n: &Node) -> chart_position::Window {
 }
 
 /// The outcome palette's key: the nine classes in the set the node shows, each its swatch as the node holds it,
-/// through the class mask, each sample its class as [`outcome::shown`] gives it.
+/// through the class mask, each sample its class ([`crate::field::Outcome::class`]).
 fn outcome_key(frame: &Frame, n: &Node) -> Pending {
     let p = outcome::shipped();
     let set = (one(frame.graph, n, p.set_param, 0.0) as usize).min(p.sets.len() - 1);
@@ -481,11 +481,7 @@ fn outcome_key(frame: &Frame, n: &Node) -> Pending {
         .field
         .outcomes
         .iter()
-        // The real draw binds no chart classification yet, so no sample is forbidden: the decode is the test.
-        .map(|o| match outcome::shown(o.state, o.detail, false) {
-            outcome::Shown::Swatch(k) => u8::try_from(k).ok(),
-            outcome::Shown::Forbidden | outcome::Shown::DecodeFailed => None,
-        })
+        .map(|o| o.class().and_then(|k| u8::try_from(k).ok()))
         .collect();
     let entries = p.sets[set]
         .1

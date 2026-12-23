@@ -2178,8 +2178,7 @@ mod measure_tool {
         let shares = app.dimension.reading().shares.expect("the grid's shares");
         assert_eq!(shares.device, on);
         let rows = crate::windows::measure::share_rows(&shares);
-        let (counts, none) = shares.counts.expect("every sample");
-        assert_eq!(counts.iter().sum::<usize>() + none, CUT.side() * CUT.side());
+        let counts = shares.counts.expect("every sample");
         let whole = |plane: [f64; 4]| {
             let mut sim = key.sim.clone();
             sim.chart.window = Rect {

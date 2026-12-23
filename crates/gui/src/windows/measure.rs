@@ -6,12 +6,14 @@
 //! [`crate::dimension`]'s.
 
 use eframe::egui::{self, vec2, Align2, Button, Color32, FontId, Pos2, Sense, Stroke, Ui};
+use engine::contract::legend::drawn::share;
 use engine::measure::{Fit, Point};
-
 use engine::quadtree::device::Device;
 use engine::render::colour::outcome;
+use engine::statistic::Measure;
 
 use crate::dimension::{Reading, Shares, Tool};
+use crate::explore::legend::share as shown;
 use crate::keyboard::scopes::{Scope, ScopeId, ScopeTree};
 use crate::windows::{form_label, note, section, Keys};
 
@@ -66,12 +68,18 @@ pub fn region_text(plane: [f64; 4]) -> String {
     format!("{:.3} × {:.3}", plane[2] - plane[0], plane[3] - plane[1])
 }
 
-/// A share of the region as the window writes it.
+/// A share as the window writes it, by the legend's rule: `—` where no system was counted.
 pub fn share_text(count: usize, of: usize) -> String {
-    format!("{:.1}%", 100.0 * count as f64 / of as f64)
+    let text = shown(share(count as u64, of as u64));
+    if text == "—" {
+        text
+    } else {
+        format!("{text}%")
+    }
 }
 
-/// The uniform grid's rows: its samples, what computes it, and each outcome found with its share.
+/// The uniform grid's rows: its samples, what computes it, how many of them are systems, what a share is of, and each
+/// outcome found with its share of the systems; every outcome, undefined, where there is no system.
 pub fn share_rows(s: &Shares<'_>) -> Vec<(&'static str, String)> {
     let device = match &s.device {
         Device::Cpu => "CPU",
@@ -81,21 +89,21 @@ pub fn share_rows(s: &Shares<'_>) -> Vec<(&'static str, String)> {
         ("grid", format!("{0} × {0}", s.side)),
         ("on", device.to_owned()),
     ];
-    let Some((counts, none)) = &s.counts else {
+    let Some(counts) = &s.counts else {
         if s.failure.is_none() {
             rows.push(("quads", format!("{} / {}", s.quads.0, s.quads.1)));
         }
         return rows;
     };
-    let all = counts.iter().sum::<usize>() + none;
+    let systems = counts.iter().sum::<usize>();
+    rows.push(("counted", format!("{systems} / {}", s.side * s.side)));
+    rows.push(("shares", Measure::PerPixel.to_string()));
     let labels = outcome::SWATCHES.iter().map(|w| w.label);
-    let found = labels
-        .zip(counts.iter().copied())
-        .chain([("decode failed", *none)]);
     rows.extend(
-        found
-            .filter(|(_, count)| *count > 0)
-            .map(|(label, count)| (label, share_text(count, all))),
+        labels
+            .zip(counts.iter().copied())
+            .filter(|(_, count)| *count > 0 || systems == 0)
+            .map(|(label, count)| (label, share_text(count, systems))),
     );
     rows
 }

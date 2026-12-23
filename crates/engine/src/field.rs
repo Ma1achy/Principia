@@ -84,6 +84,18 @@ pub struct Outcome {
     pub detail: u32,
 }
 
+impl Outcome {
+    /// The class its outcome is counted in, in `SWATCHES`' order; `None` where the sample is not a system (a decode
+    /// failure), which leaves every share and the total.
+    // No chart classification is bound to a sample, so none reads as forbidden: the decode is the test.
+    pub fn class(self) -> Option<usize> {
+        match shown(self.state, self.detail, false) {
+            Shown::Swatch(k) => Some(k),
+            Shown::Forbidden | Shown::DecodeFailed => None,
+        }
+    }
+}
+
 /// A field: an [`Outcome`] per sample of a `w × h` quad, row by row from the bottom left.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Field {
@@ -109,12 +121,11 @@ impl Field {
         counts.into_iter().collect()
     }
 
-    /// How many samples the outcome palette draws in each of its classes, in `SWATCHES`' order; a sample it draws as
-    /// the canvas background (a decode failure) is in none.
+    /// How many samples count in each outcome class ([`Outcome::class`]); their sum is the systems counted.
     pub fn classes(&self) -> [usize; K] {
         let mut counts = [0; K];
         for o in &self.outcomes {
-            if let Shown::Swatch(k) = shown(o.state, o.detail, false) {
+            if let Some(k) = o.class() {
                 counts[k] += 1;
             }
         }

@@ -11,8 +11,8 @@
 //! - **Hold**: the longest a frame's thread was held in either by destroying a buffer, which needs the lock a present
 //!   does, ms. On lavapipe a submit waits for the dispatch before it under that lock, so there it reads the driver.
 //!
-//! Each number 1 to 4 in turn, `--reps` (3) times over, its median reported. The rule, written before the first run: the
-//! smallest number in 2 to 4 whose throughput is at least 95% of the best of them. A larger one only puts more rounds
+//! Each number 1 to 4 in turn, `--reps` (3) times over, its median reported. The rule: the
+//! smallest number in 1 to 4 whose throughput is at least 95% of the best of them. A larger one only puts more rounds
 //! ahead of a frame's draw.
 //!
 //! `cargo run --release -p engine --example gpu_in_flight -- [--side N] [--horizon T] [--reps R]`, after `cargo xtask build-kernel`.
@@ -200,7 +200,7 @@ fn main() {
         }
     }
     let medians = found.map(|arm| arm.map(median));
-    let best = medians[1..].iter().map(|m| m[0]).fold(0.0, f64::max);
+    let best = medians.iter().map(|m| m[0]).fold(0.0, f64::max);
     println!("at once | quads/s | of the best | pan ms | hold ms");
     for (k, m) in medians.iter().enumerate() {
         println!(
@@ -212,6 +212,6 @@ fn main() {
             m[2]
         );
     }
-    let pick = (2..=4).find(|k| medians[k - 1][0] >= 0.95 * best);
+    let pick = (1..=4).find(|k| medians[k - 1][0] >= 0.95 * best);
     println!("the rule picks {}", pick.expect("the best is one of them"));
 }

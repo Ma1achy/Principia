@@ -1936,8 +1936,9 @@ frame, the same stepped count in the native and the browser build.
 
 **And the outcome shares.** The same square on a uniform grid of `256 × 256` samples, marched to the horizon by the
 figure's own backend (`engine::dispatch::measure`): the window shows the grid, whether the CPU or the GPU computed it,
-and the share of the samples each outcome takes. The shares are of the plane's area as the chart draws it, not of a
-measure on the initial conditions.
+how many of the samples are systems, and the share of those each outcome takes, by the legend's rule (§G6): a sample
+that is not a system leaves every share and the total, and a region with no system reads "—". The shares are `per pixel
+of this chart`, not of a measure on the initial conditions.
 
 ## G11. Research — first pass (v2) (`11_research.png`)
 

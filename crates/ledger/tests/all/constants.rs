@@ -1626,7 +1626,7 @@ const TABLE: [(&str, Stand); 88] = [
         "gpu_jobs_in_flight",
         Stand::Until(
             "M5",
-            "scheduler_contract Part 6: the job limit within 2 to 4, by throughput and pan latency on a GPU",
+            "scheduler_contract Part 6: the job limit within 1 to 4, by throughput and pan latency on a GPU",
         ),
     ),
 ];

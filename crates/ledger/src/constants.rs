@@ -471,17 +471,17 @@ pub const MARCH_WORKERS: ConstantBuilder = ConstantBuilder {
 };
 
 /// The quads the GPU's source marches at once, 2: each has one dispatch round on the device at a time, so this many rounds
-/// at most are queued there ahead of a frame's own draw (`engine::quadtree::gpu`). The smallest number in the policy's 2
-/// to 4 within 5% of the best throughput of them (`engine/examples/gpu_in_flight.rs`): one quad is read back while the
-/// other marches, and more only make a moved view wait longer. A scheduling bound, no physical value: each quad is marched
-/// in buffers of its own, and which are marched together changes no bit of any. Provisional: measured on a software
-/// adapter, not yet on a GPU. Admissible as expressed in canonical units: a job count.
+/// at most are queued there ahead of a frame's own draw (`engine::quadtree::gpu`). The smallest number in the policy's 1
+/// to 4 within 5% of the best throughput of them on a software adapter (`engine/examples/gpu_in_flight.rs`): more only
+/// make a moved view wait longer. A scheduling bound, no physical value: each quad is marched
+/// in buffers of its own, and which are marched together changes no bit of any. Provisional: on the
+/// one GPU measured, 1 is as fast and answers a moved view in half the time. Admissible as expressed in canonical units: a job count.
 pub const GPU_JOBS_IN_FLIGHT: ConstantBuilder = ConstantBuilder {
     name: "gpu_jobs_in_flight",
     value: Some(Value::Exact(2.0)),
     class: Some(Admissibility::CanonicalUnits),
     citation: Some(Citation::Calibration(
-        "scheduler_contract Part 6: the job limit within 2 to 4, by throughput and pan latency on a GPU",
+        "scheduler_contract Part 6: the job limit within 1 to 4, by throughput and pan latency on a GPU",
     )),
     relative_basis: None,
     provisional: Some("M5"),

@@ -12,6 +12,8 @@
 //!   range's words. Control: the sections asked for in another order than they are checked in.
 //! - Two readbacks waiting at once are each answered with their own words, the later submitted taken first, and a readback
 //!   given up answers again when used again. Control: the two answers taken for each other.
+//! - A readback whose staging buffer is gone, as on a lost device, answers with an error, and giving it up raises none.
+//!   Control: the buffer unmapped with no error scope about it.
 //! - No source of the engine or of the window's frame waits in the driver but those [`WAITS`] names, none of which the
 //!   march or a frame calls. Control: a file with such a wait in it.
 
@@ -256,6 +258,35 @@ validation::negative_control!(
     expected = "a readback was answered with another's words",
     {
         check_two_at_once(true);
+    }
+);
+
+fn check_lost(give_up: fn(&Readback)) {
+    let h = harness();
+    let words = buffer(&h, &[1, 2, 3]);
+    let readback = Readback::whole(h.device(), &[&words]);
+    let pending = readback.submit(
+        h.queue(),
+        h.device().create_command_encoder(&Default::default()),
+    );
+    readback.staging.destroy();
+    let answer = pending.wait(h.device());
+    println!("readback: a lost buffer answers {answer:?}");
+    assert!(answer.is_err(), "a lost buffer was read");
+    give_up(&readback);
+}
+
+#[test]
+fn a_readback_whose_buffer_is_lost_answers_with_an_error() {
+    check_lost(|_| ());
+}
+
+validation::negative_control!(
+    a_readback_whose_buffer_is_lost_answers_with_an_error,
+    "the buffer unmapped with no error scope",
+    expected = "wgpu error: Validation Error",
+    {
+        check_lost(|readback| readback.staging.unmap());
     }
 );
 

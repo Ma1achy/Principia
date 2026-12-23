@@ -27,6 +27,7 @@ struct Section {
 /// Buffer ranges copied into one staging buffer and mapped together. It may be used again once its [`Pending`] is
 /// answered or dropped.
 pub struct Readback {
+    device: wgpu::Device,
     staging: wgpu::Buffer,
     sections: Vec<Section>,
 }
@@ -48,7 +49,11 @@ impl Readback {
             usage: wgpu::BufferUsages::MAP_READ.union(wgpu::BufferUsages::COPY_DST),
             mapped_at_creation: false,
         });
-        Self { staging, sections }
+        Self {
+            device: device.clone(),
+            staging,
+            sections,
+        }
     }
 
     /// A readback of `buffers`, each whole.
@@ -149,7 +154,14 @@ impl Pending<'_> {
 
 impl Drop for Pending<'_> {
     fn drop(&mut self) {
+        // On a lost device the buffer is gone and the unmap an error no caller could act on: the readback has said its
+        // own. Don't leave it uncaught, or wgpu panics the worker.
+        let scope = self
+            .of
+            .device
+            .push_error_scope(wgpu::ErrorFilter::Validation);
         self.of.staging.unmap();
+        drop(scope.pop());
     }
 }
 

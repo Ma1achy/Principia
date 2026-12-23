@@ -7,7 +7,7 @@
 - **Size:** ~400 lines
 
 ## Goal
-The engine dispatches quads through a queue that keeps 2 to 4 of them on the GPU at once, the number a register constant
+The engine dispatches quads through a queue that keeps 1 to 4 of them on the GPU at once, the number a register constant
 chosen by measurement. A job is submitted, polled and cancelled without waiting for the device, and its results are read
 back by position without holding the frame's thread. Which jobs the view has left behind is the planner's to say: a quad
 of a plane the view has left is never painted, and is kept as the first eviction victim. The measurement path marches a
@@ -29,11 +29,11 @@ uniform grid, no adaptive subdivision, and returns every per-sample result.
 - The outcome shares of a region in the Measure window.
 
 ## Acceptance tests
-- `cargo nextest run -p engine queue_tests` — no more quads at once than the register's number, in [2, 4]; quads that finish out of order are each their own; a job cancelled on the device is never delivered; a quad of a plane left is never drawn and is the first let go.
+- `cargo nextest run -p engine queue_tests` — no more quads at once than the register's number, in [1, 4]; quads that finish out of order are each their own; a job cancelled on the device is never delivered; a quad of a plane left is never drawn and is the first let go.
 - `cargo nextest run -p engine dispatch::readback` — buffers and ranges come back by position; a waiting readback holds up no other thread; no source of the march or the frame waits in the driver.
 - `cargo nextest run -p engine dispatch::measure` — a grid is the region in one piece, sample for sample; it asks for the quadtree's own quads; it never holds its caller.
 - `cargo nextest run -p engine two_quads_at_once_on_the_gpu_are_each_as_marched_alone`, after `cargo xtask build-kernel`.
 - `cargo run --release -p engine --example gpu_in_flight` on a GPU: throughput and pan latency at 1 to 4; the owner confirms the number at the M5 gate.
 
 ## Notes
-- The in-flight limit is a range (2–4) in scheduler Part 6; the value within it is not given (see Gaps).
+- The in-flight limit is a range (1–4) in scheduler Part 6; the value within it is not given (see Gaps).

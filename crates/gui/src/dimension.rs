@@ -73,8 +73,9 @@ pub struct Shares<'a> {
     pub device: Device,
     /// The quads done and to do.
     pub quads: (usize, usize),
-    /// The samples of each outcome class, in the palette's order, and those of none; once every sample is in.
-    pub counts: Option<([usize; outcome::K], usize)>,
+    /// The samples counted in each outcome class, in the palette's order, once every sample is in. A sample that is not a
+    /// system is in none.
+    pub counts: Option<[usize; outcome::K]>,
     /// Why there are none.
     pub failure: Option<&'a str>,
 }
@@ -115,7 +116,7 @@ pub struct Tool {
     grid_of: Option<(RegionKey, Cut)>,
     grid: Option<Uniform>,
     /// The finished grid's samples by class.
-    counts: Option<([usize; outcome::K], usize)>,
+    counts: Option<[usize; outcome::K]>,
     /// The grids given up whose thread has not ended.
     ending: Vec<Uniform>,
 }
@@ -323,10 +324,7 @@ impl Tool {
                 return true;
             }
         }
-        self.counts = grid.finished().map(|all| {
-            let counts = all.field.classes();
-            (counts, all.records.len() - counts.iter().sum::<usize>())
-        });
+        self.counts = grid.finished().map(|all| all.field.classes());
         false
     }
 

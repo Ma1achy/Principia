@@ -1,4 +1,4 @@
-//! When the tool begins its uniform grid.
+//! When the tool begins its uniform grid, and what its shares count.
 //!
 //! Pass criteria, written before the runs:
 //!
@@ -6,19 +6,28 @@
 //!   is asked for on the first frame. Control: each judged as the other.
 //! - Counting again at other levels asks for no quad again; another region gives the grid up and begins its own. Control:
 //!   the first region's judged as another.
+//! - On `(L_z, E)` with `L_z` linear, where part of the square is no system, the window's shares are the legend's of the
+//!   same samples to its written decimal, the systems counted are the samples the legend counts, and fewer than all.
+//!   Control: the shares taken over every sample, systems or not.
+//! - Of a region with no system in it every share reads "—" and none a number.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use engine::contract::sim_config::SimConfig;
+use engine::contract::legend::drawn;
+use engine::contract::legend::LegendKey;
+use engine::contract::sim_config::{Mapping, SimConfig};
 use engine::dispatch::measure::Cut;
 use engine::field::{Cancel, Cpu, Field, FieldBackend, FieldError, Stored};
+use engine::outcome_presets::Preset;
 use engine::quadtree::device::{Device, Gpu, ModuleHash};
+use engine::render::colour::outcome;
 
 use super::Tool;
 use crate::side::RegionKey;
 use crate::tests::support::rejects;
+use crate::windows::measure::{share_rows, share_text};
 
 const CUT: Cut = Cut { across: 2, n: 1 };
 
@@ -113,4 +122,105 @@ fn counting_again_at_other_levels_keeps_the_grid() {
     rejects("another region", || check(&tool));
     finish(&mut tool);
     assert_eq!(quads(), 2 * first);
+}
+
+/// `(L_z, E)` with `L_z` linear, whose square runs past the domain's end.
+fn past_the_domain(plane: [f64; 4]) -> RegionKey {
+    let mut sim = Preset::LzEnergy.sim();
+    sim.chart.mapping = [Mapping::Linear, Mapping::Warped];
+    sim.horizon.t = 2.0;
+    RegionKey {
+        sim,
+        plane,
+        view: plane,
+        parallel: false,
+    }
+}
+
+/// The finished tool over `plane`, on a grid of 16 × 16.
+fn measured(plane: [f64; 4]) -> Tool {
+    let mut tool = tool(&Asked::default(), gpu());
+    tool.cut = Cut { across: 2, n: 8 };
+    tool.start(past_the_domain(plane));
+    finish(&mut tool);
+    tool
+}
+
+/// The outcome rows the window writes of `tool`.
+fn outcomes(tool: &Tool) -> Vec<(&'static str, String)> {
+    let mut rows = share_rows(&tool.reading().shares.expect("the grid's rows"));
+    rows.retain(|(label, _)| outcome::SWATCHES.iter().any(|s| s.label == *label));
+    rows
+}
+
+#[test]
+fn the_shares_are_the_legends_where_some_samples_are_no_system() {
+    let tool = measured([0.0, 0.0, 1.0, 1.0]);
+    let all = tool
+        .grid
+        .as_ref()
+        .and_then(|g| g.finished())
+        .expect("a grid");
+    let samples = all.field.outcomes.len();
+    let (_, render) = crate::real::capture_view();
+    let legend = drawn::legend(
+        &drawn::Frame {
+            graph: &render.stain_graph,
+            field: &all.field,
+            records: Some(all),
+            ranges: &Default::default(),
+            horizon_steps: 1,
+            bar_samples: 2,
+        },
+        &vec![1; samples],
+    );
+    let Some(LegendKey::Categorical { entries, .. }) = legend.keys.first() else {
+        panic!("no outcome key: {legend:?}");
+    };
+    let want: Vec<_> = entries
+        .iter()
+        .filter(|e| e.share > 0.0)
+        .map(|e| (e.label.clone(), format!("{:.1}%", e.share)))
+        .collect();
+    let check = |rows: &[(&str, String)]| {
+        let rows: Vec<_> = rows
+            .iter()
+            .map(|(l, v)| (l.to_string(), v.clone()))
+            .collect();
+        assert_eq!(rows, want, "the shares are not the legend's");
+    };
+    let counts = tool.counts.expect("the counts");
+    let systems: usize = counts.iter().sum();
+    let decoded = all.field.outcomes.iter().filter(|o| o.class().is_some());
+    println!("{systems} of {samples} are systems: {want:?}");
+    assert!(systems == decoded.count() && 0 < systems && systems < samples);
+    let rows = share_rows(&tool.reading().shares.expect("the grid's rows"));
+    assert!(rows.contains(&("counted", format!("{systems} / {samples}"))));
+    assert!(rows.contains(&("shares", "per pixel of this chart".to_owned())));
+    check(&outcomes(&tool));
+    rejects("shares of every sample, systems or not", || {
+        let over_all: Vec<_> = outcome::SWATCHES
+            .iter()
+            .zip(counts)
+            .filter(|(_, count)| *count > 0)
+            .map(|(s, count)| (s.label, share_text(count, samples)))
+            .collect();
+        check(&over_all);
+    });
+}
+
+#[test]
+fn a_region_with_no_system_reads_a_dash() {
+    let dashes = |tool: &Tool| {
+        let rows = outcomes(tool);
+        assert!(
+            rows.len() == outcome::K && rows.iter().all(|(_, v)| v == "—"),
+            "a share where nothing was counted: {rows:?}"
+        );
+    };
+    let none = measured([0.0, 0.0, 0.02, 0.02]);
+    assert_eq!(none.counts, Some([0; outcome::K]), "a system in the corner");
+    dashes(&none);
+    let some = measured([0.0, 0.0, 1.0, 1.0]);
+    rejects("a region with systems in it", || dashes(&some));
 }
