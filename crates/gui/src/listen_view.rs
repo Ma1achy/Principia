@@ -271,6 +271,7 @@ fn controls(ui: &mut egui::Ui, listen: &mut Listen) -> bool {
         .num_columns(2)
         .spacing([10.0, 4.0])
         .show(ui, |ui| {
+            crate::listen::voicing_view::controls(ui, &mut listen.voicing);
             ui.label(LABELS[0]);
             changed |= combo(ui, "listen_loudness", &mut s.loudness, &LOUDNESS);
             ui.end_row();
@@ -313,7 +314,6 @@ fn controls(ui: &mut egui::Ui, listen: &mut Listen) -> bool {
                 changed = true;
             }
             ui.end_row();
-            crate::listen::voicing_view::controls(ui, &mut listen.voicing);
         });
     changed |= ui.checkbox(&mut s.fit, LABELS[12]).changed();
     if ui.button(LABELS[13]).clicked() {

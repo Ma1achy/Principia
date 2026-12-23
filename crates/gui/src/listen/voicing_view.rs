@@ -11,7 +11,8 @@ const STRIKES: [(Strikes, &str); 3] = [
     (Strikes::Crossing, "every t_c ÷"),
     (Strikes::LineChange, "line changes"),
 ];
-/// Every control's label, in the order they are drawn.
+/// Every control's label, in the order they are drawn. Don't lengthen the first column's: the window outgrows its panel,
+/// and the figure covers its left edge.
 pub const LABELS: [&str; 13] = [
     "instrument",
     "strikes on",
@@ -25,7 +26,7 @@ pub const LABELS: [&str; 13] = [
     "reverb · spread",
     "doppler · expansion",
     "bit-crush · entropy",
-    "width · angular momentum",
+    "width · L_z",
 ];
 
 /// Every string the controls can show.
@@ -35,7 +36,7 @@ pub fn texts() -> Vec<String> {
     out.extend(STRIKES.iter().map(|s| s.1.to_string()));
     out.extend([1, 2, 4].map(|n: u32| n.to_string()));
     out.push(times(1.4));
-    out.push(line(&Effects::default(), 1.0));
+    out.extend(line(&Effects::default(), 1.0).lines().map(str::to_string));
     out
 }
 
@@ -46,7 +47,7 @@ fn times(x: f64) -> String {
 /// The effects as the window reads them out, `spread` the run's `R/R₀`.
 pub fn line(effects: &Effects, spread: f64) -> String {
     format!(
-        "spread ×{spread:.2} · Doppler {:+.0}¢ · {} bits · width {:.0} %",
+        "spread ×{spread:.2} · Doppler {:+.0}¢\n{} bits · width {:.0} %",
         effects.cents,
         effects.bits,
         100.0 * effects.width
