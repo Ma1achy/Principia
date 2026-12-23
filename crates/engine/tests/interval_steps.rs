@@ -9,6 +9,9 @@
 //! - asked again after a cancel, the records `stored_at`'s too: a landing played to, a jump cancelled in either of its two
 //!   goes, a landing it already stood on, and one past a landing that was cancelled
 //!   (`interval_steps_survive_a_cancelled_landing`).
+//!
+//! A jump's job reads as done only once it is delivered (`a_jump_is_not_done_before_its_delivery`): its first go marches
+//! every sample, and counted whole there it would show a finished quad with an interval still to march.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -210,4 +213,40 @@ negative_control!(
     "the totals dropped at a cancelled landing",
     expected = "the steps after a cancel",
     check_cancelled(&Cpu, Counted::forgetting)
+);
+
+/// A jump to landing 9 in two goes, by `jump`: some samples are counted, never all of them, until the job is delivered.
+fn check_progress(jump: &dyn Fn(Box<dyn Kept>, &Cancel)) {
+    let samples = (SIZE[0] * SIZE[1]) as u64;
+    let cancel = Cancel::new();
+    cancel.expect(samples);
+    let inner = Cpu
+        .kept(&zero_view(10.0), SIZE, 0)
+        .expect("a backend that keeps its march")
+        .expect("the kept march");
+    jump(inner, &cancel);
+    let (done, total) = cancel.progress();
+    assert!(done > 0, "a jump counted nothing");
+    assert!(done < total, "a jump read as done before its delivery");
+    cancel.finished(samples);
+    assert_eq!(cancel.progress(), (samples, samples));
+}
+
+#[test]
+fn a_jump_is_not_done_before_its_delivery() {
+    check_progress(&|inner, cancel| {
+        let got = Counted::new(inner).to(Some(9), cancel);
+        assert!(got.expect("the landing").is_some());
+    });
+}
+
+negative_control!(
+    a_jump_is_not_done_before_its_delivery,
+    "two goes that share the job's own count",
+    expected = "a jump read as done before its delivery",
+    check_progress(&|mut inner, cancel| {
+        for k in [8, 9] {
+            assert!(inner.to(Some(k), cancel).expect("the landing").is_some());
+        }
+    })
 );

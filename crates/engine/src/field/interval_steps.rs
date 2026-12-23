@@ -85,16 +85,18 @@ impl Kept for Counted {
             return self.inner.to_checkered(landing, checker, cancel);
         }
         let mut last = self.last.take();
+        let mut go = cancel.clone();
         if let Some(before) = at.checked_sub(1) {
             let held = |k: u32| last.as_ref().is_some_and(|l| l.0 == k);
             if !held(before) && !held(at) && self.stands().is_none_or(|k| k <= before) {
-                let Some(stored) = self.inner.to(Some(before), cancel)? else {
+                go = cancel.part();
+                let Some(stored) = self.inner.to(Some(before), &go)? else {
                     return Ok(None);
                 };
                 last = Some((before, totals(&stored), Vec::new()));
             }
         }
-        let Some(mut stored) = self.inner.to_checkered(landing, None, cancel)? else {
+        let Some(mut stored) = self.inner.to_checkered(landing, None, &go)? else {
             if !self.forgets() {
                 self.last = last;
             }
