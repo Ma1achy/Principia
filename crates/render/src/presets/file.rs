@@ -2,13 +2,13 @@
 //! its whole graph, so the library's listing and what selecting a preset loads come from one file.
 //!
 //! ```json
-//! { "name": "n̂ × FTLE", "group": "addressing", "measure": "…", "graph": { "nodes": […], "wires": […] } }
+//! { "name": "Quad UV", "group": "addressing", "measure": "…", "graph": { "nodes": […], "wires": […] } }
 //! ```
 //!
 //! The graph is the engine's saved stain, left as JSON here: `render` has no graph type, and `engine` reads it as it
 //! reads any saved stain. A shipped preset names a shipped source by id (`{"builtin": …}`), never by value, so it follows
 //! that source's file; its inline text is for what no shipped source holds. The section is the directory: a `debug`
-//! preset loads locked and holds a [`DebugGroup`]; a `production` one loads editable and holds none.
+//! preset loads locked and holds a [`DebugGroup`]; a `production` one loads editable and says what it [`Shows`].
 
 use serde::Deserialize;
 
@@ -64,6 +64,29 @@ impl DebugGroup {
     }
 }
 
+/// What a production preset shows: the heading the library lists it under.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Shows {
+    Outcomes,
+    Scalar,
+    Direction,
+}
+
+impl Shows {
+    /// The three, in the order the library lists them.
+    pub const ALL: [Shows; 3] = [Shows::Outcomes, Shows::Scalar, Shows::Direction];
+
+    /// The heading.
+    pub fn name(self) -> &'static str {
+        match self {
+            Shows::Outcomes => "Outcomes",
+            Shows::Scalar => "Scalar",
+            Shows::Direction => "Direction",
+        }
+    }
+}
+
 /// The group of the shipped debug source `id` (`debug/s_depth`): the group colour_composition §9.6 files it under.
 // The plan is unclear here (§9.6 names groups, not every view); chose a view of the ledger's generated payload fields to
 // be diagnostic and the quad cache age to be profiling, because §9.6 files the payload field views and the cache age
@@ -87,6 +110,8 @@ struct Raw {
     #[serde(default)]
     group: Option<DebugGroup>,
     #[serde(default)]
+    shows: Option<Shows>,
+    #[serde(default)]
     measure: Option<String>,
     graph: serde_json::Value,
 }
@@ -101,6 +126,8 @@ pub struct File {
     pub section: Section,
     /// The debug group; `Some` exactly for a debug preset.
     pub group: Option<DebugGroup>,
+    /// What it shows; `Some` exactly for a production preset.
+    pub shows: Option<Shows>,
     /// What a quantitative preset measures, in words; `None` for one that measures nothing.
     pub measure: Option<String>,
     /// The saved stain, as the engine reads it.
@@ -126,9 +153,19 @@ macro_rules! files {
 
 files! {
     Production / "production" / "outcome",
+    Production / "production" / "outcome_time",
+    Production / "production" / "who_escapes",
+    Production / "production" / "fate_time_chaos",
     Production / "production" / "outcome_ftle",
     Production / "production" / "outcome_t_end",
     Production / "production" / "state_map",
+    Production / "production" / "time_to_event",
+    Production / "production" / "ftle",
+    Production / "production" / "energy",
+    Production / "production" / "angular_momentum",
+    Production / "production" / "shape",
+    Production / "production" / "shape_ftle",
+    Production / "production" / "three_fields",
     Production / "production" / "vmf_full",
     Production / "production" / "vmf_oi",
     Production / "production" / "voronoi_6",
@@ -160,11 +197,17 @@ pub fn parse(section: Section, id: &'static str, text: &str) -> Result<File, Str
         }
         _ => {}
     }
+    if raw.shows.is_some() != (section == Section::Production) {
+        return Err(format!(
+            "preset `{id}`: a production preset says what it shows, and a debug one does not"
+        ));
+    }
     Ok(File {
         id,
         name: raw.name,
         section,
         group: raw.group,
+        shows: raw.shows,
         measure: raw.measure,
         graph: raw.graph,
     })

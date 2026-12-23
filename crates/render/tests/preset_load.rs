@@ -112,13 +112,40 @@ fn check_parse(section: Section, text: &str) -> Result<file::File, String> {
 #[test]
 fn preset_load_refuses_a_group_in_the_wrong_section() {
     let graph = r#""graph": {"nodes": [], "wires": []}"#;
-    let debug_without = format!(r#"{{"name": "a", {graph}}}"#);
-    let production_with = format!(r#"{{"name": "a", "group": "validity", {graph}}}"#);
-    assert!(check_parse(Section::Debug, &debug_without).is_err());
-    assert!(check_parse(Section::Production, &production_with).is_err());
-    assert!(check_parse(Section::Debug, &production_with).is_ok());
-    assert!(check_parse(Section::Production, &debug_without).is_ok());
+    let without = format!(r#"{{"name": "a", {graph}}}"#);
+    let with = format!(r#"{{"name": "a", "group": "validity", {graph}}}"#);
+    let shown = format!(r#"{{"name": "a", "shows": "scalar", {graph}}}"#);
+    let both = format!(r#"{{"name": "a", "shows": "scalar", "group": "validity", {graph}}}"#);
+    assert!(check_parse(Section::Debug, &without).is_err());
+    assert!(check_parse(Section::Production, &both).is_err());
+    assert!(check_parse(Section::Debug, &with).is_ok());
+    assert!(check_parse(Section::Production, &shown).is_ok());
 }
+
+/// A production preset says which of the library's groups it is under; a debug one is under Debug and says none.
+#[test]
+fn preset_load_a_production_preset_says_what_it_shows() {
+    let graph = r#""graph": {"nodes": [], "wires": []}"#;
+    let silent = format!(r#"{{"name": "a", {graph}}}"#);
+    let unknown = format!(r#"{{"name": "a", "shows": "colour", {graph}}}"#);
+    let debug = format!(r#"{{"name": "a", "shows": "scalar", "group": "validity", {graph}}}"#);
+    assert!(check_parse(Section::Production, &silent).is_err());
+    assert!(check_parse(Section::Production, &unknown).is_err());
+    assert!(check_parse(Section::Debug, &debug).is_err());
+    for f in file::files().expect("the library reads") {
+        assert_eq!(f.shows.is_none(), f.locked(), "{}", f.id);
+    }
+}
+
+negative_control!(
+    preset_load_a_production_preset_says_what_it_shows,
+    "a production preset that does not say what it shows is accepted by a loader that does not check",
+    expected = "a production preset says what it shows",
+    {
+        let text = r#"{"name": "a", "graph": {"nodes": [], "wires": []}}"#;
+        check_parse(Section::Production, text).map(|_| ()).unwrap_or_else(|e| panic!("{e}"));
+    }
+);
 
 negative_control!(
     preset_load_refuses_a_group_in_the_wrong_section,

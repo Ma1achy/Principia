@@ -4,6 +4,7 @@
 // @about The magnitude, clipped at 1.
 // @maps a vector's x and y
 // @glyph name
+// @picture lines "0.1,0.5 0.9,0.5 | 0.1,0.2 0.1,0.8 | 0.9,0.2 0.9,0.8"
 // @mode 10
 // @input v
 // @port v "Vector" accepts vector | position required

@@ -7,6 +7,7 @@
 // @about A gradient along the value.
 // @maps a value
 // @glyph name
+// @picture gradient "#440154 #3b528b #21918c #5ec962 #fde725"
 // @mode 3
 // @input x
 // @port x "Value" accepts scalar | value required

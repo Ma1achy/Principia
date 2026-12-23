@@ -7,7 +7,7 @@
 //! ([`super::palette`]); Delete on the selection.
 //!
 //! A node's place, the pan and the zoom and the selection are the editor's own state, never the graph's, so none of
-//! those gestures is a `SetField` (gui_state_contract §2, "The stain graph"). A wire, a node made from the menu, a
+//! those gestures is a `SetField`. A wire, a node made from the menu, a
 //! Delete and a Restore are edits of the graph: the machine leaves each as an [`Ask`], which the page turns into one
 //! `SetField` ([`resolve`]), so it goes through the preset loaded and undo covers it.
 //!
@@ -29,14 +29,16 @@ use engine::contract::set_field::{Edit, RenderField, SetField};
 use engine::contract::stain::custom::Status;
 use engine::contract::stain::describe::{Description, Shown};
 use engine::contract::stain::edit::{apply, Refusal, StainEdit};
+use engine::contract::stain::ports::Subtype;
 
-use super::{controls, description, palette, yours, Content, View, NODE_IDS, VIEWS};
+use super::{controls, description, palette, status, tools, Content, View, NODE_IDS, VIEWS};
 use crate::keyboard::scopes::ScopeId;
 use crate::windows::Keys;
 
 mod add;
 mod wires;
 
+pub use add::{Adding, OffPin};
 pub use wires::WIRE_HIT;
 
 /// A node's width on the canvas at zoom 1, in points; `OUT`'s is [`OUT_W`] (02_stain.png's, a look choice, R-390).
@@ -67,8 +69,10 @@ pub const LINE_POINTS: f32 = 40.0;
 pub const GRID: f32 = 24.0;
 /// The most dots the grid draws along an axis: more than any screen holds at the least spacing.
 pub const MAX_DOTS_PER_AXIS: f32 = 4096.0;
-/// The canvas's hint line along its foot: the gestures it takes and the types' colours.
-pub const HINT: &str = "drag: marquee · space- or middle-drag: pan · scroll: zoom · types:";
+/// The most the whole graph is zoomed to fit the canvas.
+pub const FRAME_ZOOM: f32 = 1.1;
+/// The dot of a stain that compiled.
+pub const OK: Color32 = Color32::from_rgb(120, 200, 120);
 /// The darkest of a brightness node's ramp glyph, as a fraction of full (a look choice, R-390).
 pub const RAMP_DARKEST: f32 = 0.25;
 /// A selected node's accent outline's width (§8): apart from the focus ring's, so the two never read as one.
@@ -80,9 +84,6 @@ pub const TOGGLE_H: f32 = 22.0;
 pub const PORT_HIT: f32 = 9.0;
 /// How much a ghosted node's colours keep, and a dimmed port's (a look choice).
 pub const GHOST: f32 = 0.35;
-/// The drag-off-a-pin menu's greatest height, in points.
-pub const MENU_H: f32 = 360.0;
-
 /// The wire and port colour of each type (02_stain.png: `field` grey, colour salmon, brightness cyan; a look
 /// choice, R-390).
 pub fn type_colour(t: PortType) -> Color32 {
@@ -152,6 +153,36 @@ enum Gesture {
         origin: Pos2,
         at: Pos2,
     },
+    /// A wire dragged off the unwired in-port `port` of `to`, of its type, its loose end at `at`; a press that never
+    /// passes [`DRAG_THRESHOLD`] is a click on `to`.
+    Reach {
+        to: NodeId,
+        port: u32,
+        ty: PortType,
+        origin: Pos2,
+        at: Pos2,
+    },
+}
+
+/// What a drag of the primary button on empty canvas does.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Tool {
+    /// Draws a marquee.
+    #[default]
+    Select,
+    /// Pans.
+    Pan,
+}
+
+/// What is to be shown when the canvas is next drawn, which knows its size.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Look {
+    /// The whole graph.
+    All,
+    /// This node, selected, at the canvas's centre.
+    Node(NodeId),
+    /// The add menu.
+    Add,
 }
 
 /// What a gesture asks of the graph: [`resolve`] makes each one `SetField`, or says why not.
@@ -166,7 +197,14 @@ pub enum Ask {
         port: u32,
         at: Pos2,
     },
-    /// Add the node of `entry` at `at` on the canvas, at zoom 1, wired to nothing: the right-click palette's pick.
+    /// Add the node of `entry` at `at` on the canvas, at zoom 1, and wire it into `to`'s in-port `port`.
+    Feed {
+        entry: palette::Entry,
+        to: NodeId,
+        port: u32,
+        at: Pos2,
+    },
+    /// Add the node of `entry` at `at` on the canvas, at zoom 1, wired to nothing.
     Add { entry: palette::Entry, at: Pos2 },
     /// Remove the wire into `to`'s in-port `port`.
     Unwire { to: NodeId, port: u32 },
@@ -185,19 +223,6 @@ pub enum Ask {
     Restore(NodeId),
 }
 
-/// The drag-off-a-pin menu, open: the wire it was opened by, its type, and where it opened, in points.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Menu {
-    /// The node whose out-port the wire was dragged from.
-    pub from: NodeId,
-    /// The wire's type.
-    pub ty: PortType,
-    /// Where it was released.
-    pub at: Pos2,
-    /// The entries it offers, each with the in-port the wire goes into: read once, when first drawn.
-    pub offered: Option<Vec<(palette::Entry, u32)>>,
-}
-
 /// What a colour or brightness node held before Delete set it to None: the node, and the wires into it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Removed {
@@ -213,18 +238,26 @@ pub struct Removed {
 pub struct Canvas {
     /// The pan and the zoom.
     pub view: Zoom,
+    /// The tool.
+    pub tool: Tool,
+    /// What the next frame shows.
+    pub look: Option<Look>,
+    /// The node whose picture was clicked, and where its list of shaders opens.
+    pub choose: Option<(NodeId, Pos2)>,
     /// Each node's place, its top-left corner on the canvas at zoom 1.
     pub positions: BTreeMap<NodeId, Pos2>,
+    /// The graph a load asked for, until it is the one drawn.
+    pub arriving: Option<StainGraph>,
+    /// Each placed node's column.
+    columns: BTreeMap<NodeId, usize>,
     /// The selected nodes.
     pub selection: BTreeSet<NodeId>,
     /// The marquee being dragged, in points.
     pub marquee: Option<Rect>,
     /// The edits the gestures ask, not yet made.
     pub asked: Vec<Ask>,
-    /// The drag-off-a-pin menu, when open.
-    pub menu: Option<Menu>,
-    /// The right-click palette, when open: where it opened, in points.
-    pub add_menu: Option<Pos2>,
+    /// The add menu, when open.
+    pub adding: Option<Adding>,
     /// The selected wire, by the node and in-port it feeds; never together with a selected node.
     pub wire_selected: Option<(NodeId, u32)>,
     /// What each colour or brightness node set to None by Delete held.
@@ -259,8 +292,8 @@ fn column(kind: NodeKind) -> (usize, f32) {
     }
 }
 
-/// The columns' left edges, at zoom 1 (02_stain.png's, a look choice, R-390).
-pub const COLUMNS: [f32; 4] = [24.0, 244.0, 464.0, 680.0];
+/// The columns' left edges, at zoom 1: four fit the canvas at the window's first size.
+pub const COLUMNS: [f32; 4] = [16.0, 226.0, 436.0, 640.0];
 /// The rows' spacing in a column.
 pub const ROW_SPACING: f32 = 180.0;
 
@@ -270,25 +303,44 @@ pub fn default_position(kind: NodeKind, k: usize) -> Pos2 {
     pos2(COLUMNS[c], top + k as f32 * ROW_SPACING)
 }
 
-/// The in-ports' labels of a node of `kind` with `ports`: the combiner's colour and value, else each type.
-pub fn port_labels(kind: NodeKind, ports: &[PortType]) -> Vec<&'static str> {
-    ports
-        .iter()
-        .enumerate()
-        .map(|(i, &t)| match (kind, i) {
-            (NodeKind::Combiner, 0) => "colour",
-            (NodeKind::Combiner, _) => "value",
-            _ => type_name(t),
-        })
-        .collect()
+/// The label of in-port `i` of the `of` a node of `kind` described by `d` has: what it is to the image for `OUT`, its
+/// name where the source declares its inputs, the word its `@maps` line has for it where that lists them ("colour ·
+/// lightness…", the last standing for each past it), else its number.
+pub fn port_label(kind: NodeKind, d: &Description, i: usize, of: usize) -> String {
+    if kind == NodeKind::Out {
+        return "image".to_owned();
+    }
+    if let Some(p) = d.ports.get(i) {
+        return p.label.to_lowercase();
+    }
+    let maps = d.maps.split(" → ").next().unwrap_or("");
+    let words: Vec<&str> = maps.split(" · ").collect();
+    match words[..] {
+        [_] => {}
+        [.., last] if i + 1 >= words.len() && last.ends_with('…') => {
+            let last = last.trim_end_matches('…');
+            return format!("{last} {}", i + 2 - words.len());
+        }
+        _ if i < words.len() => return words[i].to_owned(),
+        _ => {}
+    }
+    if of == 1 {
+        "in".to_owned()
+    } else {
+        format!("in {}", i + 1)
+    }
 }
 
-/// A type's name, as the ports read it.
-pub fn type_name(t: PortType) -> &'static str {
-    match t {
-        PortType::Field => "field",
-        PortType::Vec3 => "vec3",
-        PortType::F32 => "f32",
+/// What a port of type `t` carries, in the words the ports read; a field by its subtype `s`.
+pub fn flows(t: PortType, s: Option<Subtype>) -> &'static str {
+    match (t, s) {
+        (PortType::Vec3, _) => "colour",
+        (PortType::F32, _) => "value",
+        (_, Some(Subtype::Categorical)) => "category",
+        (_, Some(Subtype::Scalar)) => "scalar",
+        (_, Some(Subtype::Vector)) => "vector",
+        (_, Some(Subtype::Point(_))) => "position",
+        (PortType::Field, None) => "field",
     }
 }
 
@@ -325,6 +377,10 @@ pub struct Drawn {
     pub ins: Vec<PortType>,
     /// The node feeding each in-port, in order; none where it is unwired.
     pub sources: Vec<Option<NodeId>>,
+    /// What each in-port is given, its type and in words; none where it is unwired.
+    pub given: Vec<Option<(PortType, &'static str)>>,
+    /// What its out-port gives, in words.
+    pub gives: Option<&'static str>,
     /// The type on its out-port: its kind's where it fixes one, else its occupant's; none for `OUT` and for a node
     /// whose occupant gives none.
     pub out: Option<PortType>,
@@ -355,9 +411,20 @@ impl Drawn {
 
 impl Canvas {
     /// Gives each node of `g` without a place its default one, in id order within its column, and forgets the places
-    /// and the selection of nodes no longer in it.
+    /// and the selection of nodes no longer in it. A graph just loaded is placed afresh, as is one with a node in
+    /// another column than its id had: ids recur across graphs, so an undone load would keep the other graph's places.
     pub fn place(&mut self, g: &StainGraph) {
         let ids: BTreeSet<NodeId> = g.nodes().map(|n| n.id).collect();
+        let columns: BTreeMap<_, _> = g.nodes().map(|n| (n.id, column(n.kind).0)).collect();
+        let moved = |(id, c): (&NodeId, &usize)| self.columns.get(id).is_some_and(|was| was != c);
+        let arrived = self.arriving.as_ref() == Some(g);
+        if arrived || columns.iter().any(moved) {
+            self.positions.clear();
+        }
+        if arrived {
+            self.arriving = None;
+        }
+        self.columns = columns;
         self.positions.retain(|id, _| ids.contains(id));
         self.selection.retain(|id| ids.contains(id));
         self.removed.retain(|id, _| ids.contains(id));
@@ -379,11 +446,12 @@ impl Canvas {
     /// The nodes of `g` as drawn on a canvas whose top-left is `origin`, in id order, the last on top.
     pub fn drawn(&self, g: &StainGraph, origin: Pos2) -> Vec<Drawn> {
         let wires = g.wires();
+        let out_of = |id| g.ports_of(id).ok()?.outputs.first().copied();
         g.nodes()
             .filter_map(|n| {
                 let at = *self.positions.get(&n.id)?;
                 let ins = g.in_ports(n.id).unwrap_or_default();
-                let sources = (0..ins.len())
+                let sources: Vec<Option<NodeId>> = (0..ins.len())
                     .map(|i| {
                         wires
                             .iter()
@@ -391,11 +459,12 @@ impl Canvas {
                             .map(|w| w.from)
                     })
                     .collect();
-                let out = g
-                    .ports_of(n.id)
-                    .ok()
-                    .and_then(|p| p.outputs.first().map(|o| o.ty))
-                    .or(n.kind.output());
+                let port = out_of(n.id);
+                let out = port.map(|o| o.ty).or(n.kind.output());
+                let given = |from: &Option<NodeId>| {
+                    let o = out_of((*from)?)?;
+                    Some((o.ty, flows(o.ty, o.subtype)))
+                };
                 let size = size(n.kind, ins.len()) * self.view.zoom;
                 let min = origin + self.view.pan + at.to_vec2() * self.view.zoom;
                 Some(Drawn {
@@ -403,7 +472,9 @@ impl Canvas {
                     kind: n.kind,
                     rect: Rect::from_min_size(min, size),
                     ins,
+                    given: sources.iter().map(given).collect(),
                     sources,
+                    gives: out.map(|t| flows(t, port.and_then(|o| o.subtype))),
                     out,
                 })
             })
@@ -431,12 +502,11 @@ impl Canvas {
         if self.busy() {
             return;
         }
-        if button == Button::Middle || space {
+        if button == Button::Middle || space || self.tool == Tool::Pan {
             self.gesture = Gesture::Pan { last: at };
             return;
         }
-        self.menu = None;
-        self.add_menu = None;
+        self.adding = None;
         self.wire_selected = None;
         match Self::port_at(nodes, at, self.view.zoom) {
             Some(PortAt::Out(from, ty)) => {
@@ -447,6 +517,17 @@ impl Canvas {
                 if let Some((from, ty)) = Self::head_of(nodes, to, port) {
                     self.gesture = Gesture::Detach {
                         from,
+                        to,
+                        port,
+                        ty,
+                        origin: at,
+                        at,
+                    };
+                    return;
+                }
+                let of = nodes.iter().find(|d| d.id == to);
+                if let Some(&ty) = of.and_then(|d| d.ins.get(port as usize)) {
+                    self.gesture = Gesture::Reach {
                         to,
                         port,
                         ty,
@@ -482,7 +563,9 @@ impl Canvas {
                 self.view.pan += at - *last;
                 *last = at;
             }
-            Gesture::Wire { at: end, .. } | Gesture::Detach { at: end, .. } => *end = at,
+            Gesture::Wire { at: end, .. }
+            | Gesture::Detach { at: end, .. }
+            | Gesture::Reach { at: end, .. } => *end = at,
             Gesture::Press {
                 node,
                 origin,
@@ -519,20 +602,28 @@ impl Canvas {
         if let Gesture::Wire { from, ty, .. } = self.gesture {
             match Self::port_at(nodes, at, self.view.zoom) {
                 Some(PortAt::In(to, port)) => self.asked.push(Ask::Wire { from, to, port }),
-                _ if Self::hit(nodes, at).is_none() => {
-                    self.menu = Some(Menu {
-                        from,
-                        ty,
-                        at,
-                        offered: None,
-                    })
-                }
+                _ if Self::hit(nodes, at).is_none() => self.open_add(at, OffPin::From(from, ty)),
                 _ => {}
             }
             self.targets = None;
         }
         if let Gesture::Detach { .. } = self.gesture {
             self.release_detach(at, nodes);
+        }
+        if let Gesture::Reach {
+            to, port, origin, ..
+        } = self.gesture
+        {
+            match Self::port_at(nodes, at, self.view.zoom) {
+                _ if (at - origin).length() <= DRAG_THRESHOLD => {
+                    self.selection = BTreeSet::from([to]);
+                }
+                Some(PortAt::Out(from, _)) => self.asked.push(Ask::Wire { from, to, port }),
+                None if Self::hit(nodes, at).is_none() => {
+                    self.open_add(at, OffPin::Into(to, port));
+                }
+                _ => {}
+            }
         }
         if let Gesture::Press { node, dragging, .. } = self.gesture {
             match (node, dragging) {
@@ -587,6 +678,16 @@ impl Canvas {
         }
     }
 
+    /// The wire being dragged off an unwired in-port: the node and port, its type and its loose end.
+    pub fn reaching(&self) -> Option<(NodeId, u32, PortType, Pos2)> {
+        match self.gesture {
+            Gesture::Reach {
+                to, port, ty, at, ..
+            } => Some((to, port, ty, at)),
+            _ => None,
+        }
+    }
+
     /// Delete pressed: asks to delete the selection.
     pub fn delete(&mut self) {
         if let Some((to, port)) = self.wire_selected {
@@ -628,6 +729,40 @@ impl Canvas {
         let from = at - origin;
         self.view.pan = from - (from - self.view.pan) * (new / old);
         self.view.zoom = new;
+    }
+
+    /// Shows what was asked for, `nodes` as drawn on the canvas `rect`.
+    fn look(&mut self, rect: Rect, nodes: &[Drawn]) {
+        let bounds = |on: &dyn Fn(&Drawn) -> bool| {
+            let rects = nodes.iter().filter(|d| on(d)).map(|d| d.rect);
+            rects.reduce(Rect::union)
+        };
+        match self.look.take() {
+            Some(Look::Add) => {
+                let at = pos2(rect.center().x - 170.0, rect.min.y + rect.height() / 3.0);
+                self.open_add(at, OffPin::None);
+            }
+            Some(Look::Node(id)) => {
+                if let Some(at) = bounds(&|d| d.id == id) {
+                    self.selection = BTreeSet::from([id]);
+                    self.view.pan += rect.center() - at.center();
+                }
+            }
+            Some(Look::All) => {
+                let Some(b) = bounds(&|_| true) else {
+                    return;
+                };
+                let old = self.view.zoom;
+                let room = rect.size() - vec2(60.0, 80.0);
+                let fit = (room.x / b.width()).min(room.y / b.height()) * old;
+                let zoom = fit.clamp(ZOOM_MIN, FRAME_ZOOM);
+                // The bounds' centre on the canvas at zoom 1 goes to the middle of `rect`.
+                let centre = (b.center() - rect.min - self.view.pan) / old;
+                self.view.pan = rect.size() / 2.0 - centre * zoom;
+                self.view.zoom = zoom;
+            }
+            None => {}
+        }
     }
 
     /// Pans the least that brings `rect` inside `within`, when it fits: the focus's scroll to a node.
@@ -703,6 +838,7 @@ pub fn restores_to(canvas: &Canvas, n: &Node) -> Option<String> {
 pub fn resolve(ask: Ask, g: &StainGraph, canvas: &mut Canvas) -> Option<SetField> {
     let mut removed = Vec::new();
     let mut made = None;
+    let mut beside = None;
     let mut partly = None;
     let next = match &ask {
         Ask::Wire { from, to, port } => step(
@@ -718,14 +854,34 @@ pub fn resolve(ask: Ask, g: &StainGraph, canvas: &mut Canvas) -> Option<SetField
             entry,
             port,
             at,
+        } => {
+            // Through a map where the wire cannot feed the node itself: the map first, then the node beside it.
+            let through = entry.through.as_ref().map(|map| {
+                let (added, map) = add(g, map)?;
+                let next = wired(&added, *from, map, 0)?;
+                Ok::<_, String>((next, map))
+            });
+            let (before, from, at) = match through.transpose() {
+                Err(why) => return refuse(canvas, why),
+                Ok(Some((next, map))) => {
+                    beside = Some((map, *at));
+                    (next, map, *at + vec2(NODE_W + GRID, 0.0))
+                }
+                Ok(None) => (g.clone(), *from, *at),
+            };
+            add(&before, entry).and_then(|(added, id)| {
+                made = Some((id, at));
+                wired(&added, from, id, *port)
+            })
+        }
+        Ask::Feed {
+            entry,
+            to,
+            port,
+            at,
         } => add(g, entry).and_then(|(added, id)| {
             made = Some((id, *at));
-            let wire = StainEdit::Wire {
-                from: *from,
-                to: id,
-                port: *port,
-            };
-            step(&added, &wire)
+            wired(&added, id, *to, *port)
         }),
         Ask::Add { entry, at } => add(g, entry).map(|(next, id)| {
             made = Some((id, *at));
@@ -820,10 +976,7 @@ pub fn resolve(ask: Ask, g: &StainGraph, canvas: &mut Canvas) -> Option<SetField
     };
     let next = match next {
         Ok(next) => next,
-        Err(why) => {
-            canvas.note = Some(why);
-            return None;
-        }
+        Err(why) => return refuse(canvas, why),
     };
     canvas.note = partly;
     canvas.wire_selected = None;
@@ -833,6 +986,7 @@ pub fn resolve(ask: Ask, g: &StainGraph, canvas: &mut Canvas) -> Option<SetField
     for (id, r) in removed {
         canvas.removed.insert(id, r);
     }
+    canvas.positions.extend(beside);
     if let Some((id, at)) = made {
         canvas.positions.insert(id, at);
         canvas.selection = BTreeSet::from([id]);
@@ -841,6 +995,17 @@ pub fn resolve(ask: Ask, g: &StainGraph, canvas: &mut Canvas) -> Option<SetField
         edit: Edit::Render(RenderField::StainGraph(next)),
         no_history: false,
     })
+}
+
+/// Notes on the canvas why an edit was refused.
+fn refuse(canvas: &mut Canvas, why: String) -> Option<SetField> {
+    canvas.note = Some(why);
+    None
+}
+
+/// `g` with `from` wired into in-port `port` of `to`.
+fn wired(g: &StainGraph, from: NodeId, to: NodeId, port: u32) -> Result<StainGraph, String> {
+    step(g, &StainEdit::Wire { from, to, port })
 }
 
 /// `g` with a node of `entry` added, and its id.
@@ -889,7 +1054,7 @@ fn restore(g: &StainGraph, r: &Removed) -> Result<StainGraph, String> {
 }
 
 /// A kind as a node's title reads it.
-fn kind_name(kind: NodeKind) -> &'static str {
+pub fn kind_name(kind: NodeKind) -> &'static str {
     match kind {
         NodeKind::Out => "OUT",
         other => engine::render::assemble::Kind::from(other).name(),
@@ -903,8 +1068,8 @@ pub fn title(kind: NodeKind, d: &Description) -> String {
 
 /// Feeds the frame's pointer events on `rect` to `canvas`: presses inside it, off `toggles` and on its own layer;
 /// every move and release, so a drag goes on past its edge; and the wheel over it. Delete or Backspace, while no text
-/// is being typed and the pointer is over the canvas or the focus on one of its nodes (`focused`), deletes the selection;
-/// Esc closes the menu.
+/// is being typed and the pointer is over the canvas or the focus on one of its nodes (`focused`), deletes the
+/// selection, and A opens the add menu; a tool's own key is its click.
 fn gestures(
     ui: &Ui,
     rect: Rect,
@@ -912,6 +1077,7 @@ fn gestures(
     canvas: &mut Canvas,
     nodes: &[Drawn],
     focused: bool,
+    clicked: &mut Vec<ScopeId>,
 ) {
     let (events, space, hover) = ui.input(|i| {
         (
@@ -940,7 +1106,7 @@ fn gestures(
                 button: PointerButton::Secondary,
                 pressed: true,
                 ..
-            } if ours(pos) => canvas.open_add(pos, nodes),
+            } if ours(pos) => canvas.right_click(pos, nodes),
             Event::PointerButton {
                 pos,
                 button,
@@ -977,12 +1143,29 @@ fn gestures(
                 ..
             } if !typing && (focused || at.is_some_and(ours)) => canvas.delete(),
             Event::Key {
-                key: Key::Escape,
+                key: Key::A,
                 pressed: true,
+                repeat: false,
+                modifiers,
                 ..
-            } => {
-                canvas.menu = None;
-                canvas.add_menu = None;
+            } if !typing && modifiers.is_none() && (focused || at.is_some_and(ours)) => {
+                let at = at.filter(|p| ours(*p)).unwrap_or(rect.center());
+                canvas.open_add(at, OffPin::None);
+            }
+            Event::Key {
+                key,
+                pressed: true,
+                repeat: false,
+                modifiers,
+                ..
+            } if !typing && modifiers.is_none() && (focused || at.is_some_and(ours)) => {
+                clicked.extend(match key {
+                    Key::V => Some(tools::SELECT),
+                    Key::H => Some(tools::PAN),
+                    Key::F => Some(tools::FRAME),
+                    Key::Backtick => Some(tools::CONSOLE),
+                    _ => None,
+                });
             }
             _ => {}
         }
@@ -999,8 +1182,6 @@ pub struct Frame<'a> {
     pub view: &'a mut View,
     /// The canvas's state.
     pub canvas: &'a mut Canvas,
-    /// The code being typed.
-    pub yours: &'a mut yours::Scratch,
 }
 
 /// Draws the canvas in `rect`: its toggle, and the graph or the code its toggle shows. The controls clicked are pushed
@@ -1019,38 +1200,20 @@ pub fn show(
     own.set_clip_rect(rect.intersect(ui.clip_rect()));
     let toggles = toggle(&mut own, rect, *frame.view, keys, clicked);
     match frame.view {
-        View::Graph => graph(&mut own, rect, toggles, frame, keys),
-        View::Pipeline | View::Node => {
-            let typed = yours::editable(frame.content, &frame.canvas.selection)
-                .filter(|_| *frame.view == View::Node);
-            if let Some(node) = typed {
-                let top = toggles.center().y - TOGGLE_H / 2.0;
-                let area = Rect::from_min_max(pos2(rect.min.x, top), rect.max);
-                yours::code(&mut own, area, node, frame.yours, keys, clicked);
-                return;
-            }
-            let text = frame
-                .content
-                .map_or_else(String::new, |c| match frame.view {
-                    View::Pipeline => c.pipeline.clone(),
-                    _ => match frame.canvas.selection.iter().next() {
-                        Some(id) if frame.canvas.selection.len() == 1 => {
-                            c.node_code.get(id).cloned().unwrap_or_default()
-                        }
-                        _ => "// select one node to see its WGSL".to_owned(),
-                    },
-                });
+        View::Graph => graph(&mut own, rect, toggles, frame, keys, clicked),
+        View::Pipeline => {
+            let text = frame.content.map_or("", |c| c.pipeline.as_str());
             let below = Rect::from_min_max(pos2(rect.min.x, toggles.max.y), rect.max).shrink(12.0);
             let mut code = own.new_child(UiBuilder::new().max_rect(below));
             egui::ScrollArea::both()
                 .id_salt("stain_canvas_code")
                 .auto_shrink(false)
-                .show(&mut code, |ui| super::code_view::code(ui, &text));
+                .show(&mut code, |ui| super::code_view::code(ui, text));
         }
     }
 }
 
-/// Draws the `Graph · Pipeline WGSL · Node WGSL` toggle at the canvas's top right; returns its rect.
+/// Draws the `Graph · Pipeline WGSL` toggle at the canvas's top right; returns its rect.
 fn toggle(
     ui: &mut Ui,
     rect: Rect,
@@ -1080,16 +1243,24 @@ fn toggle(
 }
 
 /// Draws the graph view: the grid, the wires, the nodes, the wire being dragged and the marquee, after the frame's
-/// gestures; then the menu, if open, and the hint.
-fn graph(ui: &mut Ui, rect: Rect, toggles: Rect, frame: &mut Frame<'_>, keys: &mut Keys<'_>) {
+/// gestures; then the menu, if open, and why the last edit was refused.
+fn graph(
+    ui: &mut Ui,
+    rect: Rect,
+    toggles: Rect,
+    frame: &mut Frame<'_>,
+    keys: &mut Keys<'_>,
+    clicked: &mut Vec<ScopeId>,
+) {
     let g = frame.graph;
     let canvas = &mut *frame.canvas;
     canvas.place(g);
+    canvas.look(rect, &canvas.drawn(g, rect.min));
     let nodes = canvas.drawn(g, rect.min);
     let focused = nodes
         .iter()
         .any(|d| node_scope(d.id).is_some_and(|s| keys.focused.as_deref() == Some(s)));
-    gestures(ui, rect, toggles, canvas, &nodes, focused);
+    gestures(ui, rect, toggles, canvas, &nodes, focused, clicked);
     match canvas.wiring() {
         Some((from, ..)) if canvas.targets.as_ref().is_none_or(|(f, _)| *f != from) => {
             canvas.targets = Some((from, Canvas::wire_targets(g, from)));
@@ -1113,7 +1284,8 @@ fn graph(ui: &mut Ui, rect: Rect, toggles: Rect, frame: &mut Frame<'_>, keys: &m
     for p in grid_dots(rect, canvas.view) {
         painter.circle_filled(p, 1.0, dot);
     }
-    // The wires, under the nodes, from each out-port to the in-port it feeds, in its type's colour.
+    // The wires, under the nodes, from each out-port to the in-port it feeds, in the colour of what it
+    // carries: a value wired to a colour is a value until it is in.
     for w in g.wires() {
         let (Some(from), Some(to)) = (
             nodes.iter().find(|d| d.id == w.from),
@@ -1122,7 +1294,7 @@ fn graph(ui: &mut Ui, rect: Rect, toggles: Rect, frame: &mut Frame<'_>, keys: &m
             continue;
         };
         let port = w.port as usize;
-        let Some(&t) = to.ins.get(port) else {
+        let Some(t) = from.out.filter(|_| port < to.ins.len()) else {
             continue;
         };
         if canvas.detaching() == Some((w.to, w.port)) {
@@ -1167,8 +1339,10 @@ fn graph(ui: &mut Ui, rect: Rect, toggles: Rect, frame: &mut Frame<'_>, keys: &m
                 .map(|i| canvas.takes(d.id, u32::try_from(i).unwrap_or(u32::MAX)))
                 .collect(),
         };
-        if node(ui, &painter, frame.content, n, d, zoom, &state) {
-            canvas.asked.push(Ask::Restore(d.id));
+        match node(ui, &painter, frame.content, n, d, zoom, &state) {
+            Some(_) if state.restore => canvas.asked.push(Ask::Restore(d.id)),
+            Some(at) => canvas.choose = Some((d.id, at)),
+            None => {}
         }
         if let Some(scope) = node_scope(d.id) {
             keys.keyboard.place(scope, d.rect.intersect(rect));
@@ -1187,6 +1361,20 @@ fn graph(ui: &mut Ui, rect: Rect, toggles: Rect, frame: &mut Frame<'_>, keys: &m
             ));
         }
     }
+    if let Some((to, port, ty, at)) = canvas.reaching() {
+        if let Some(d) = nodes.iter().find(|d| d.id == to) {
+            let curve = wire(at, d.in_port(port as usize, zoom), zoom);
+            let stroke = Stroke::new(wire_width(zoom), type_colour(ty));
+            painter.add(Shape::CubicBezier(
+                egui::epaint::CubicBezierShape::from_points_stroke(
+                    curve,
+                    false,
+                    Color32::TRANSPARENT,
+                    stroke,
+                ),
+            ));
+        }
+    }
     if let Some(m) = canvas.marquee {
         painter.rect(
             m,
@@ -1196,39 +1384,12 @@ fn graph(ui: &mut Ui, rect: Rect, toggles: Rect, frame: &mut Frame<'_>, keys: &m
             StrokeKind::Inside,
         );
     }
-    if let (Some(m), Some(c)) = (canvas.menu.as_mut(), frame.content) {
-        if m.offered.is_none() {
-            let offered = palette::accepting(palette::entries(c), m.ty);
-            m.offered = Some(palette::taking(offered, g.gives(m.from).ok().flatten()));
-        }
+    if let Some(c) = frame.content {
+        add::show(ui, rect, g, c, canvas);
     }
-    if let Some(m) = canvas.menu.clone() {
-        menu(ui, rect, &m, canvas);
-    }
-    if let (Some(at), Some(c)) = (canvas.add_menu, frame.content) {
-        add::show(ui, rect, at, &palette::entries(c), canvas);
-    }
-    hint(&painter, &visuals, rect, canvas.note.as_deref());
-}
-
-/// The menu a wire released on empty canvas opens: the palette's entries that take its type, by group; a pick asks for
-/// the node, wired, where the menu opened. A press off it closes it.
-fn menu(ui: &Ui, rect: Rect, m: &Menu, canvas: &mut Canvas) {
-    let entries = m.offered.as_deref().unwrap_or_default();
-    let place = canvas.place_of(rect, m.at);
-    let names: Vec<&palette::Entry> = entries.iter().map(|(e, _)| e).collect();
-    let (picked, off) = add::list(ui, "stain_wire_menu", m.at, &names);
-    if let Some(k) = picked {
-        let (entry, port) = entries[k].clone();
-        canvas.asked.push(Ask::Create {
-            from: m.from,
-            entry,
-            port,
-            at: place,
-        });
-        canvas.menu = None;
-    } else if off {
-        canvas.menu = None;
+    type_key(&painter, &visuals, rect);
+    if let Some(note) = &canvas.note {
+        refused(&painter, &visuals, rect, note);
     }
 }
 
@@ -1270,44 +1431,43 @@ pub fn node_scope(id: NodeId) -> Option<ScopeId> {
     NODE_IDS.get(id.0 as usize).copied()
 }
 
-/// The hint along the canvas's foot, with the types' colours, and why the last edit was refused.
-fn hint(painter: &egui::Painter, visuals: &egui::Visuals, rect: Rect, note: Option<&str>) {
-    let font = FontId::monospace(11.0);
-    let y = rect.max.y - 14.0;
-    let strip = Rect::from_min_max(pos2(rect.min.x, y - 10.0), pos2(rect.max.x, rect.max.y));
-    painter.rect_filled(strip, 0.0, visuals.extreme_bg_color);
-    let text = painter.text(
-        pos2(rect.min.x + 12.0, y),
-        egui::Align2::LEFT_CENTER,
-        HINT,
-        font.clone(),
-        visuals.weak_text_color(),
-    );
-    let mut x = text.max.x + 8.0;
-    for (name, t) in [
-        ("field", PortType::Field),
-        ("colour", PortType::Vec3),
-        ("value", PortType::F32),
-    ] {
-        let r = painter.text(
-            pos2(x, y),
+/// The types of the type key, by the names it gives them.
+pub const TYPES: [(&str, PortType); 3] = [
+    ("field", PortType::Field),
+    ("colour", PortType::Vec3),
+    ("value", PortType::F32),
+];
+
+/// The colours of the ports' types, named along the canvas's foot.
+fn type_key(painter: &egui::Painter, visuals: &egui::Visuals, rect: Rect) {
+    let (mut x, y) = (rect.min.x + 12.0, rect.max.y - 14.0);
+    for (name, t) in TYPES {
+        painter.circle_filled(pos2(x + 4.0, y), 4.0, type_colour(t));
+        let drawn = painter.text(
+            pos2(x + 12.0, y),
             egui::Align2::LEFT_CENTER,
             name,
-            font.clone(),
+            FontId::monospace(11.0),
             visuals.weak_text_color(),
         );
-        painter.circle_filled(pos2(r.max.x + 7.0, y), 4.0, type_colour(t));
-        x = r.max.x + 20.0;
+        x = drawn.max.x + 12.0;
     }
-    if let Some(note) = note {
-        painter.text(
-            pos2(rect.max.x - 12.0, y),
-            egui::Align2::RIGHT_CENTER,
-            note,
-            font,
-            visuals.warn_fg_color,
-        );
-    }
+}
+
+/// Why the last edit was refused, above the canvas's foot.
+fn refused(painter: &egui::Painter, visuals: &egui::Visuals, rect: Rect, note: &str) {
+    let ink = visuals.warn_fg_color;
+    let text = painter.layout_no_wrap(note.to_owned(), FontId::proportional(12.0), ink);
+    let at = rect.left_bottom() + vec2(12.0, -32.0 - text.size().y);
+    let ground = Rect::from_min_size(at, text.size()).expand2(vec2(8.0, 4.0));
+    painter.rect(
+        ground,
+        3.0,
+        visuals.window_fill,
+        visuals.widgets.noninteractive.bg_stroke,
+        StrokeKind::Inside,
+    );
+    painter.galley(at, text, ink);
 }
 
 /// How a node is drawn beyond its graph: selected, ghosted, restorable, each in-port wired or not, and, while a wire
@@ -1327,8 +1487,8 @@ pub struct NodeState {
 }
 
 /// Draws node `d`: its box, its title, its state glyph, its ports and their labels, and the accent outline when
-/// selected (§8); ghosted, in faded colours with None for its name and its Restore in place of its glyph. Returns whether
-/// its Restore was clicked.
+/// selected (§8); ghosted, in faded colours with None for its name and its Restore in place of its glyph. Returns
+/// where a list opens under its glyph or its Restore, once that is clicked.
 fn node(
     ui: &mut Ui,
     painter: &egui::Painter,
@@ -1337,7 +1497,7 @@ fn node(
     d: &Drawn,
     zoom: f32,
     state: &NodeState,
-) -> bool {
+) -> Option<Pos2> {
     let shown = description(content, n);
     let visuals = &ui.visuals().clone();
     let fade = |c: Color32| {
@@ -1353,13 +1513,28 @@ fn node(
         false => visuals.window_fill,
     };
     painter.rect_filled(r, 3.0 * zoom, fill);
+    let mut wrong = content
+        .into_iter()
+        .flat_map(|c| status::of_node(c, n.id))
+        .peekable();
     let stroke = if state.selected {
         Stroke::new(SELECTED_W, visuals.selection.stroke.color)
+    } else if wrong.peek().is_some() {
+        Stroke::new(SELECTED_W, visuals.error_fg_color)
     } else {
         let s = visuals.widgets.noninteractive.bg_stroke;
         Stroke::new(s.width, fade(s.color))
     };
     painter.rect_stroke(r, 3.0 * zoom, stroke, StrokeKind::Inside);
+    let mut foot = r.left_bottom() + vec2(0.0, 4.0 * zoom);
+    for said in wrong {
+        let font = FontId::proportional(11.0 * zoom);
+        let ink = visuals.error_fg_color;
+        let text = painter.layout(said.to_owned(), font, ink, r.width());
+        let below = foot + vec2(0.0, text.size().y);
+        painter.galley(foot, text, ink);
+        foot = below;
+    }
     let title_rect = d.title(zoom);
     painter.line_segment(
         [title_rect.left_bottom(), title_rect.right_bottom()],
@@ -1395,7 +1570,7 @@ fn node(
             .on_hover_text(why);
     }
     ui.put(label, egui::Label::new(job).selectable(false).truncate());
-    let mut restored = false;
+    let mut pressed = None;
     if has_glyph(n.kind) {
         let glyph = Rect::from_min_size(
             pos2(r.min.x + 12.0 * zoom, title_rect.max.y + 5.0 * zoom),
@@ -1403,15 +1578,24 @@ fn node(
         );
         if state.restore {
             let button = egui::Button::new(RichText::new("Restore").size(12.0 * zoom));
-            restored = ui.put(glyph, button).clicked();
+            pressed = ui.put(glyph, button).clicked().then(|| glyph.left_bottom());
         } else if !state.ghost {
             state_glyph(painter, visuals, &shown, glyph, zoom);
+            let id = ui.id().with(("glyph", n.id));
+            let face = ui
+                .interact(glyph, id, egui::Sense::click())
+                .on_hover_cursor(egui::CursorIcon::PointingHand);
+            face.widget_info(|| {
+                egui::WidgetInfo::labeled(egui::WidgetType::ComboBox, true, &shown.name)
+            });
+            pressed = face.clicked().then(|| glyph.left_bottom());
         }
     }
     let font = FontId::proportional(12.0 * zoom);
-    for (i, label) in port_labels(n.kind, &d.ins).into_iter().enumerate() {
+    for i in 0..d.ins.len() {
+        let label = port_label(n.kind, &shown, i, d.ins.len());
         let p = d.in_port(i, zoom);
-        let colour = fade(type_colour(d.ins[i]));
+        let colour = fade(type_colour(d.given[i].map_or(d.ins[i], |g| g.0)));
         match state.takes.get(i).copied().flatten() {
             Some(true) => {
                 painter.circle_filled(p, PORT_R * zoom * 1.4, colour);
@@ -1430,15 +1614,24 @@ fn node(
         }
         let text = match state.wired.get(i) {
             Some(false) => format!("{label} · None"),
-            _ => label.to_owned(),
+            _ => label,
         };
         painter.text(
             p + vec2(12.0 * zoom, 0.0),
             egui::Align2::LEFT_CENTER,
             text,
             font.clone(),
-            fade(visuals.weak_text_color()),
+            fade(visuals.text_color()),
         );
+        if let Some((_, given)) = d.given[i] {
+            painter.text(
+                pos2(r.max.x - 12.0 * zoom, p.y),
+                egui::Align2::RIGHT_CENTER,
+                given,
+                font.clone(),
+                fade(visuals.weak_text_color()),
+            );
+        }
     }
     if let Some(t) = d.out {
         let p = d.out_port(zoom);
@@ -1446,12 +1639,12 @@ fn node(
         painter.text(
             p - vec2(12.0 * zoom, 0.0),
             egui::Align2::RIGHT_CENTER,
-            type_name(t),
+            d.gives.unwrap_or_default(),
             font,
             fade(visuals.weak_text_color()),
         );
     }
-    restored
+    pressed
 }
 
 /// The mark beside a node's title for its compile status, its colour, and what it means.
@@ -1463,7 +1656,7 @@ pub fn status_mark(
         Status::Failed => (
             "✘",
             visuals.error_fg_color,
-            "its code does not compile: it is drawn at its last valid code, and Problems says why",
+            "its code does not compile: it is drawn at its last valid code",
         ),
         Status::Compiling => ("…", visuals.weak_text_color(), "its code is compiling"),
         Status::Valid => ("✔", visuals.weak_text_color(), "its code compiled"),

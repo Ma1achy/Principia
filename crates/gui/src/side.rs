@@ -2614,6 +2614,14 @@ impl RealSide {
         self.hover.follow(key);
     }
 
+    /// Whether the canvas draws a computed field. It opens on a stand-in, a picture of no key: until a quad lands or a
+    /// computed field is opened, there is nothing computed.
+    fn drawn_computed(&self) -> bool {
+        self.drawn
+            .as_ref()
+            .is_some_and(|d| d.anchored.is_some() || d.opened.is_some())
+    }
+
     /// The playhead's landing on `anchor`'s grid: the landing the figure follows.
     fn playhead_landing(&self, anchor: &SimConfig) -> Option<u32> {
         let landing = engine::quadtree::playhead_landing(anchor, self.store.render().playhead.t);
@@ -3040,14 +3048,8 @@ impl EngineSide for RealSide {
         for outcome in finished {
             self.log_compiled(outcome);
         }
-        // The canvas opens on a stand-in, a picture of no key: until a quad lands or a computed field is opened, there
-        // is nothing computed to key.
-        let computed = self
-            .drawn
-            .as_ref()
-            .is_some_and(|d| d.anchored.is_some() || d.opened.is_some());
         let mut legend = match &self.canvas {
-            Some(canvas) if computed => canvas.legend(self.counted, self.systems()),
+            Some(canvas) if self.drawn_computed() => canvas.legend(self.counted, self.systems()),
             _ => Default::default(),
         };
         // The mark follows the cursor, so it is set on the legend after the canvas's, whose classes it never touches.
@@ -3501,9 +3503,10 @@ impl EngineSide for RealSide {
         Some(content)
     }
 
-    /// The canvas, the field over the preview's whole rect, in the stain as last compiled: the figure's own picture.
-    /// A picture the view has left is taken down: the Stain page asks for no quad, so it would stay up as long as the
-    /// page. Don't return `None` for it: the page's preview is the only draw there, and a stain compiles as it is drawn.
+    /// The figure's own picture, the span shown over the preview's whole rect, in the stain as last compiled; none while
+    /// the canvas holds only the stand-in it opened on. A picture the view has left is taken down: a stain is not to be
+    /// judged on it. Don't return `None` in its place, though no quad is held: the page's preview is the only draw
+    /// there, and a stain compiles as it is drawn.
     fn preview(&self) -> Option<Arc<dyn Canvas>> {
         #[cfg(test)]
         if self.navigation_fault == Some(NavigationFault::NoPreviewOfThePictureLeft) && self.stale()
@@ -3513,7 +3516,11 @@ impl EngineSide for RealSide {
         if self.stale() {
             self.take_down();
         }
-        self.canvas()
+        // No picture is drawn once one is left, so a picture that is not computed is the stand-in.
+        if self.source.is_some() && self.drawn.is_some() && !self.drawn_computed() {
+            return None;
+        }
+        self.figure(Placement::of_span(self.span))
     }
 
     /// Compiles the store's graph, off this thread; what comes of it is logged from the stain, now or when it is done.

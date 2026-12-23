@@ -1,0 +1,133 @@
+{
+  "name": "Built from three fields",
+  "shows": "direction",
+  "graph": {
+    "nodes": [
+      {
+        "id": 0,
+        "kind": "out",
+        "occupant": "none",
+        "params": {}
+      },
+      {
+        "id": 1,
+        "kind": "source",
+        "occupant": {
+          "field": "ftle"
+        },
+        "params": {}
+      },
+      {
+        "id": 2,
+        "kind": "map",
+        "occupant": {
+          "builtin": "value_curve"
+        },
+        "params": {
+          "points": [
+            0,
+            0.0,
+            0.25,
+            0.4353,
+            0.5,
+            0.6598,
+            0.75,
+            0.8415,
+            1,
+            1.0
+          ]
+        }
+      },
+      {
+        "id": 3,
+        "kind": "source",
+        "occupant": {
+          "field": "t_end_fraction"
+        },
+        "params": {}
+      },
+      {
+        "id": 4,
+        "kind": "map",
+        "occupant": {
+          "builtin": "value_curve"
+        },
+        "params": {
+          "low_end": [
+            0.0
+          ],
+          "high_end": [
+            0.0
+          ],
+          "points": [
+            0.0,
+            0.25,
+            1.0,
+            0.0
+          ]
+        }
+      },
+      {
+        "id": 5,
+        "kind": "source",
+        "occupant": {
+          "field": "n"
+        },
+        "params": {}
+      },
+      {
+        "id": 6,
+        "kind": "map",
+        "occupant": {
+          "builtin": "angle_value"
+        },
+        "params": {}
+      },
+      {
+        "id": 7,
+        "kind": "math",
+        "occupant": {
+          "builtin": "compose_oklch"
+        },
+        "params": {}
+      }
+    ],
+    "wires": [
+      {
+        "from": 1,
+        "port": 0,
+        "to": 2
+      },
+      {
+        "from": 3,
+        "port": 0,
+        "to": 4
+      },
+      {
+        "from": 5,
+        "port": 0,
+        "to": 6
+      },
+      {
+        "from": 2,
+        "port": 0,
+        "to": 7
+      },
+      {
+        "from": 4,
+        "port": 1,
+        "to": 7
+      },
+      {
+        "from": 6,
+        "port": 2,
+        "to": 7
+      },
+      {
+        "from": 7,
+        "port": 0,
+        "to": 0
+      }
+    ]
+  }
+}

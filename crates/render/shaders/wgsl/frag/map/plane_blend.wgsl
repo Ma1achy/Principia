@@ -6,6 +6,7 @@
 // @about Weighted mean of site colours by nearness in the plane.
 // @maps a vector's x and y
 // @glyph name
+// @picture gradient "#de2d2d #2ebc4e #3462e0"
 // @mode 7
 // @input v
 // @port v "Vector" accepts vector | position required

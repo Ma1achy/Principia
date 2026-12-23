@@ -4,6 +4,7 @@
 // @about Multiplies where the first input is dark and screens where it is light.
 // @maps base · blend
 // @glyph dropdown
+// @picture text "×+"
 fn combine(ctx: Ctx) -> vec3<f32> {
     let a = ctx.inputs[0].xyz;
     if (ctx.input_count < 2u) { return a; }

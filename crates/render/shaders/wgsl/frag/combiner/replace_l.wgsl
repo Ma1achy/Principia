@@ -8,6 +8,7 @@
 // @about The lightness sets OKLab L from L min to L max; the colour keeps its hue and chroma.
 // @maps colour · lightness
 // @glyph dropdown
+// @picture text "L←"
 // @uniform l_min: f32 = 0.0
 // @control l_min fields "L min" order 0
 // @uniform l_max: f32 = 1.0

@@ -240,5 +240,6 @@
       }
     ]
   },
-  "name": "Fibonacci"
+  "name": "Fibonacci",
+  "shows": "direction"
 }

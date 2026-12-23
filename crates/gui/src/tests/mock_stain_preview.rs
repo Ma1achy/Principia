@@ -12,7 +12,7 @@ use eframe::egui::{
 use engine::contract::render_state::{NodeId, Occupant, StainGraph};
 
 use super::field_source_window::{pick, picked};
-use super::support::{click, frame_texts, headless, mock_app, nodes, rejects, FORMAT};
+use super::support::{choose, click, frame_texts, headless, mock_app, nodes, rejects, FORMAT};
 use crate::app::App;
 use crate::capture::{render_frame, Shot, PIXELS_PER_POINT};
 use crate::headless::Headless;
@@ -24,6 +24,7 @@ use crate::side::{EngineSide, MockSide};
 use crate::stain::canvas::TITLE_H;
 use crate::stain::preview::fit;
 use crate::stain::Regions;
+use crate::stain::SHADER;
 use engine::contract::view_ui::Mode;
 
 /// The mock's colour's source and its brightness.
@@ -99,7 +100,7 @@ fn mock_stain_preview_a_choice_is_one_undoable_set_field() {
     let (mut app, mut h) = on_stain(mock_app());
     select(&mut app, &mut h, COMBINER);
     let (g0, d0, rows) = (graph(&app).clone(), depth(&app), app.console().len());
-    click(&mut h, &mut app, "Replace-L");
+    choose(&mut h, &mut app, SHADER, "Replace-L");
     let _ = h.frame(&mut app, Vec::new());
     let replaced = |g: &StainGraph| {
         g.node(COMBINER).map(|n| &n.occupant) == Some(&Occupant::Named("replace_l".into()))
@@ -417,14 +418,14 @@ fn mock_stain_preview_recompile() {
     // An edit, auto-recompile on: one more.
     select(&mut app, &mut h, COMBINER);
     let rows = app.console().len();
-    click(&mut h, &mut app, "Replace-L");
+    choose(&mut h, &mut app, SHADER, "Replace-L");
     let _ = h.frame(&mut app, Vec::new());
     assert_eq!(recompiled(&app, rows), 1);
     // Off: an edit recompiles nothing.
     click(&mut h, &mut app, "auto-recompile");
     assert!(!app.stain.auto_recompile);
     let rows = app.console().len();
-    click(&mut h, &mut app, "Multiply");
+    choose(&mut h, &mut app, SHADER, "Multiply");
     let _ = h.frame(&mut app, Vec::new());
     assert!(logged(&app, rows)
         .iter()
@@ -477,40 +478,26 @@ fn mock_stain_preview_pipeline_is_cached() {
     });
 }
 
-/// The inspector's sections follow the node: a source's "Source shader", the combiner's "Mode" with its occupant selected,
-/// no shader actions on OUT; and the Problems pane's heading counts the problems.
+/// The inspector follows the node: its shader's dropdown reads what the node holds, and OUT has no shader's actions; the
+/// Problems pane's heading counts the problems.
 #[test]
 fn mock_stain_preview_inspector_sections() {
     let (mut app, mut h) = on_stain(mock_app());
     select(&mut app, &mut h, OUTCOME);
     let texts = frame_texts(&mut h, &mut app);
-    assert!(texts.iter().any(|t| t == "▾ Source shader") && !texts.iter().any(|t| t == "▾ Mode"));
-    assert!(texts.iter().any(|t| t == "Edit this node's WGSL"));
+    assert!(texts.iter().any(|t| t == "Edit WGSL…"));
     select(&mut app, &mut h, COMBINER);
-    let texts = frame_texts(&mut h, &mut app);
-    assert!(texts.iter().any(|t| t == "▾ Mode") && !texts.iter().any(|t| t == "▾ Source shader"));
-    // The combiner's occupant, Multiply, is the choice shown selected.
     let all = nodes(&mut h, &mut app);
-    let rect = |t: &str| all.iter().find(|n| n.text == t).map(|n| n.rect).unwrap();
-    let fill = h.ctx.global_style().visuals.selection.bg_fill;
-    let drawn = super::support::shapes(&mut h, &mut app);
-    let lit = |r: Rect| {
-        drawn.iter().any(|s| matches!(s, eframe::egui::Shape::Rect(x) if x.fill == fill && r.contains(x.rect.center())))
+    let place = app.keyboard.place_of(SHADER).expect("the dropdown").rect;
+    let reads = |t: &str| {
+        let on = |r: Rect| place.expand(1.0).contains_rect(r);
+        assert!(all.iter().any(|n| n.text == t && on(n.rect)), "{t}");
     };
-    assert!(lit(rect("Multiply")) && !lit(rect("Replace-L")));
+    reads("Multiply");
     app.stain.canvas.selection = [crate::mock::stain::OUT].into();
     let texts = frame_texts(&mut h, &mut app);
-    assert!(texts.iter().any(|t| t == "OUT · to the style"), "{texts:?}");
-    assert!(!texts.iter().any(|t| t == "Edit this node's WGSL"));
-    assert!(texts.iter().any(|t| t == "Problems · 0"));
-    let mut content = app.side().stain_content().unwrap();
-    content.problems = vec!["a".into(), "b".into()];
-    assert_eq!(
-        crate::stain::problems::heading(Some(&content)),
-        "Problems · 2"
-    );
-    assert_eq!(crate::stain::problems::heading(None), "Problems · 0");
-    rejects("Replace-L shown selected", || {
-        assert!(lit(rect("Replace-L")))
-    });
+    assert!(texts.iter().any(|t| t == "OUT · To the image"), "{texts:?}");
+    assert!(!texts.iter().any(|t| t == "Edit WGSL…"));
+    assert!(texts.iter().any(|t| t == "0 problems"));
+    rejects("another shader's name", || reads("Replace-L"));
 }

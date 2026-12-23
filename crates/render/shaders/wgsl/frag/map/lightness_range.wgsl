@@ -5,6 +5,7 @@
 // @about Keeps the lightness between two levels.
 // @maps a colour
 // @glyph name
+// @picture lines "0,0.2 0.31,0.2 0.69,0.8 1,0.8"
 // @mode 12
 // @uniform low: f32 = 0.2 [0, 1]
 // @control low slider "L min"

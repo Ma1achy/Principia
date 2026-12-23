@@ -5,6 +5,7 @@
 // @about Equal steps along the value.
 // @maps a value
 // @glyph name
+// @picture lines "0,0 0.25,0 0.25,0.33 0.5,0.33 0.5,0.67 0.75,0.67 0.75,1 1,1"
 // @mode 5
 // @input x
 // @port x "Value" accepts scalar | value required

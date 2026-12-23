@@ -50,6 +50,9 @@ fn text_of(app: &App<MockSide>, id: &str) -> String {
     if id == run::SPLIT_TAU.id {
         return app.windows.run.tau_text.clone();
     }
+    if id == crate::windows::console::COMMAND {
+        return app.windows.console.command.clone();
+    }
     if id == run::DELTA_SYNC {
         return app.windows.run.delta_text.clone();
     }
