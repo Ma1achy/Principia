@@ -84,6 +84,7 @@ fn burrau() -> Ic<f64> {
     }
 }
 
+#[cfg(feature = "controls")]
 fn nudged(mut ic: Ic<f64>) -> Ic<f64> {
     ic.r[0][0] = ic.r[0][0].next_up();
     ic

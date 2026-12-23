@@ -1648,6 +1648,8 @@ fn mock_keyboard_capture_steps() {
             "run_low_addons",
             "listen",
             "listen_controls",
+            "listen_eight",
+            "listen_burrau",
             "inspector_pane1",
             "inspector_fit_large",
             "inspector_fit_small",

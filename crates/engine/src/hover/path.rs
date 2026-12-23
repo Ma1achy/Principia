@@ -371,6 +371,16 @@ pub struct Line {
     pub truncated: bool,
 }
 
+/// The times of the states of `vertices`, all of them.
+#[cfg(test)]
+pub(crate) fn times(vertices: &[Vertex]) -> Vec<f64> {
+    let mut t = Vec::new();
+    while t.len() < vertices.len() {
+        more_times(vertices, &mut t);
+    }
+    t
+}
+
 /// Adds to `t`, the times of the first of `vertices`, those as far as the next boundary: the interior ones by their share
 /// of the path between boundaries.
 fn more_times(vertices: &[Vertex], t: &mut Vec<f64>) {
@@ -451,7 +461,7 @@ impl Line {
         let mut points: Vec<Point> = Vec::new();
         let mut marks = Vec::with_capacity(self.marks.len());
         let mut next = self.marks.iter().peekable();
-        let mut cone = Cone::OPEN;
+        let mut cone = Cone::open();
         for (i, p) in self.points.iter().enumerate() {
             // Whether the chord from the last kept point can run to this one past those between.
             let stands = |points: &[Point], cone: &Cone| match (points.last(), p.at) {
@@ -469,7 +479,7 @@ impl Line {
                 if cone.past {
                     points.push(self.points[i - 1]);
                 }
-                cone = Cone::OPEN;
+                cone = Cone::open();
             }
             let marked = next.peek().is_some_and(|m| m.1 == i);
             let from = points.last().and_then(|p| p.at);
@@ -479,7 +489,7 @@ impl Line {
                 }
                 _ => {
                     points.push(*p);
-                    cone = Cone::OPEN;
+                    cone = Cone::open();
                 }
             }
             while next.peek().is_some_and(|m| m.1 == i) {
@@ -507,13 +517,16 @@ struct Cone {
 }
 
 impl Cone {
-    const OPEN: Self = Self {
-        zero: None,
-        low: f64::NEG_INFINITY,
-        high: f64::INFINITY,
-        far: 0.0,
-        past: false,
-    };
+    /// Every direction: no point is past yet.
+    fn open() -> Self {
+        Self {
+            zero: None,
+            low: f64::NEG_INFINITY,
+            high: f64::INFINITY,
+            far: 0.0,
+            past: false,
+        }
+    }
 
     fn turn(&self, from: [f64; 2], to: [f64; 2]) -> f64 {
         let angle = libm::atan2(to[1] - from[1], to[0] - from[0]);

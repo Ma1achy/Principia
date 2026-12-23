@@ -693,7 +693,8 @@ fn listen_dwell() {
 /// The longest run heard of the first start, the cursor `moving` on once its longer run is asked for.
 fn heard_after_leaving(mut listen: Listen, moving: bool) -> f64 {
     let sim = twenty();
-    let first = Some(known(Known::Eight));
+    let source = known(Known::Eight);
+    let first = Some(source);
     frames_until(&mut listen, &sim, first, 0.0, |l| l.heard.is_some());
     listen.update(frame(&sim, first, 1.0));
     assert!(listen.pending(), "it was not asked to go on");
@@ -706,7 +707,7 @@ fn heard_after_leaving(mut listen: Listen, moving: bool) -> f64 {
     for _ in 0..600 {
         listen.update(frame(&sim, next, 1.1));
         let heard = listen.heard.as_ref().unwrap();
-        if heard.key.start == first.unwrap().start {
+        if heard.key.start == source.start {
             longest = longest.max(heard.read.listening.t_end);
         }
         if !listen.pending() {

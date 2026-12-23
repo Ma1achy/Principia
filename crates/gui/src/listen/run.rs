@@ -290,11 +290,11 @@ pub enum Worker {
     },
     /// In [`Worker::poll`], a slice at a time: the browser's.
     Frames {
-        work: Option<Work>,
+        work: Option<Box<Work>>,
         /// The newest job, waiting for the one in hand.
-        next: Option<Job>,
+        next: Option<Box<Job>>,
         /// A job refused before it began.
-        refused: Option<Made>,
+        refused: Option<Box<Made>>,
     },
 }
 
@@ -374,7 +374,7 @@ impl Worker {
                 if work.as_ref().is_some_and(|w| w.job.onward()) {
                     *work = None;
                 }
-                *next = Some(job);
+                *next = Some(Box::new(job));
             }
         }
     }
@@ -390,7 +390,7 @@ impl Worker {
                 if work.as_ref().is_some_and(|w| w.job.onward()) {
                     *work = None;
                 }
-                if next.as_ref().is_some_and(Job::onward) {
+                if next.as_ref().is_some_and(|job| job.onward()) {
                     *next = None;
                 }
             }
@@ -410,13 +410,13 @@ impl Worker {
                 if work.is_none() {
                     let job = next.take()?;
                     let key = job.key.clone();
-                    match Work::new(job) {
-                        Ok(w) => *work = Some(w),
-                        Err(e) => *refused = Some((key, Err(e))),
+                    match Work::new(*job) {
+                        Ok(w) => *work = Some(Box::new(w)),
+                        Err(e) => *refused = Some(Box::new((key, Err(e)))),
                     }
                 }
                 if let Some(made) = refused.take() {
-                    return Some(made);
+                    return Some(*made);
                 }
                 let onward = work.as_ref()?.job.onward();
                 let slice = if onward { ONWARD_SLICE } else { SLICE };
