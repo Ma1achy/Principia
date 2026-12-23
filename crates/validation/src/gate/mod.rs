@@ -100,6 +100,7 @@ pub const REGISTRY: &[&dyn Gate] = &[
     &DecodeF32EpsGate,
     &ShapeRoundtripGate,
     &InvariantGradientGate,
+    &crate::cross_check_tolerances::CrossCheckTolerancesGate,
     &EpsPhysGate,
     &InspectorHandlesGate,
     &InspectorRoundtripGate,

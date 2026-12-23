@@ -16,5 +16,6 @@ pub mod roundtrip_preset;
 pub mod roundtrip_preset_golden;
 pub mod shape_scene;
 pub mod structural_scene;
+mod substep_heatmap;
 pub mod supersample_picture;
 pub mod tier_b;

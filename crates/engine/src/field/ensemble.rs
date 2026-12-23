@@ -118,6 +118,7 @@ impl Supersampled {
             },
             records: self.records[range].to_vec(),
             read: self.read,
+            steps: None,
         }
     }
 
