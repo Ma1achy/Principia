@@ -2285,10 +2285,10 @@
 - id: TASK-M8-60
   milestone: C8
   title: 'Listen, 3: horizon and dwell, the spectrum, spectrogram and readout, sweep a row and the known orbits'
+  status: done
   depends_on:
   - TASK-M8-12
   - TASK-M8-49
-  status: done
 - id: TASK-M8-61
   milestone: C8
   title: 'The trace in Explore, 1: the Trajectory panel''s tabs, previews, Trace and Numbers sections, Overlays ▾ › Trace, T, ⇧T and Y, and the trace''s look'

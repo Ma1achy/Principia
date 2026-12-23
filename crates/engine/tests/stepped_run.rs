@@ -10,7 +10,8 @@
 //!   for bit, in its samples (the shorter one's last is a sample of the longer, or falls between two) and its vertices.
 //!   Control: the longer march of a start one ulp away.
 //! - **Past the map's horizon** (`stepped_run_past_the_map`): the march of a key with the horizon 20 sent to 60 is the
-//!   march of the key with the horizon 60, bit for bit, its ending included; and it goes to 400, past what a map may.
+//!   march of the key with the horizon 60, bit for bit, its ending included; and it goes to 400, past what a map may,
+//!   through every state the march to 60 goes through (`stepped_run_past_the_map_is_the_same_march`).
 //!   Control: sent a landing short.
 //! - **Its line is thinned to what shows** (`stepped_run_thinned_line`): of a run's line to t = 60, every point in the view
 //!   is within `gap / 4` of a kept piece, no kept piece crosses the view more than that from the whole line, each
@@ -277,6 +278,39 @@ fn check_past(to: f64) {
     );
     assert!(sent.finish() == whole, "not the march to its own horizon");
 }
+
+/// Fails unless every state `near` marched through is `far`'s, bit for bit.
+fn check_same_march(near: &Marched64, far: &Marched64) {
+    let n = near.vertices.len();
+    assert!(n > 1000 && far.vertices.len() > n);
+    assert!(
+        near.vertices[..] == far.vertices[..n],
+        "the longer march is another march"
+    );
+}
+
+#[test]
+fn stepped_run_past_the_map_is_the_same_march() {
+    let map = sim(20.0, Regularisation::Heggie);
+    let start = Start::new(&eight(), None);
+    // The recorded times' tick is coarser over the landings to 400; the march is not.
+    let run = |to| {
+        let mut run = SteppedRun::to(&start, &map, to, None, 0.01).expect("a run");
+        while !run.advance(u32::MAX) {}
+        run.finish()
+    };
+    check_same_march(&run(60.0), &run(400.0));
+}
+
+negative_control!(
+    stepped_run_past_the_map_is_the_same_march,
+    "a start an ulp away",
+    expected = "the longer march is another march",
+    {
+        let run = |ic: &Ic<f64>, t| go(ic, &sim(t, Regularisation::Heggie), None, u32::MAX, 0.01);
+        check_same_march(&run(&eight(), 20.0), &run(&nudged(eight()), 60.0))
+    }
+);
 
 #[test]
 fn stepped_run_past_the_map() {

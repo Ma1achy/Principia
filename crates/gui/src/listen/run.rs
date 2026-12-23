@@ -11,7 +11,7 @@ use eframe::egui::ColorImage;
 use engine::contract::sample::Start;
 use engine::contract::sim_config::{Integrator, SimConfig};
 use engine::field::chart::Held;
-use engine::hover::path::{Drawing, Line};
+use engine::hover::path::{Drawing, Line, Thinning};
 use engine::hover::placer;
 use engine::hover::stepped::{Marched64, SteppedRun};
 use engine::inspector::sonify::{events_among, Analyser, Event, Listening, Settings};
@@ -115,6 +115,7 @@ enum Stage {
     Analyse(Box<Analyser>),
     Colour(Box<Listening>, Columns),
     Place(Box<(Held, Drawing)>),
+    Thin(Box<(Line, Thinning)>),
     Done,
 }
 
@@ -131,11 +132,13 @@ pub struct Work {
 /// The samples a run is kept at, at most: past this many the marches of long horizons would be hundreds of megabytes.
 const SAMPLES: f64 = 131_072.0;
 
-/// The landings marched, the samples searched for events, the frames read, the columns coloured and the pieces placed in one step.
+/// The landings marched, the samples searched for events, the frames read, the columns coloured, the pieces placed and the points
+/// thinned in one step.
 const LANDINGS: u32 = 1;
 const EVENT_SAMPLES: usize = 2048;
 const COLUMNS: usize = 8;
-const PIECES: usize = 32;
+const PIECES: usize = 4;
+const THINNED: usize = 4096;
 
 impl Work {
     pub fn new(job: Job) -> Result<Self, String> {
@@ -196,6 +199,7 @@ impl Work {
             Stage::Analyse(_) => "analyse",
             Stage::Colour(..) => "colour",
             Stage::Place(_) => "place",
+            Stage::Thin(_) => "thin",
             Stage::Done => "done",
         }
     }
@@ -226,6 +230,11 @@ impl Work {
                 let (_, gap, view) = self.job.site.as_ref().expect("a site to place at");
                 (0..PIECES).any(|_| !drawing.piece(chart, vertices, *gap, *view))
             }
+            Stage::Thin(thin) => {
+                let (line, thinning) = thin.as_mut();
+                let (_, gap, view) = self.job.site.as_ref().expect("a site to place at");
+                !thinning.more(line, *gap, *view, THINNED)
+            }
             Stage::Done => return Ok(true),
         };
         if !over {
@@ -248,9 +257,14 @@ impl Work {
                 }));
             }
             Stage::Place(place) => {
+                let line = place.1.out;
+                let thinning = Thinning::new(&line);
+                self.stage = Stage::Thin(Box::new((line, thinning)));
+                return Ok(false);
+            }
+            Stage::Thin(thin) => {
                 let site = self.job.site.clone().expect("a site to place at");
-                let line = place.1.out.thinned(site.1, site.2);
-                self.placed = Some(Arc::new((site, Some(line))));
+                self.placed = Some(Arc::new((site, Some(thin.1.out))));
             }
             Stage::Events(found, _) => self.events = Some(Arc::new(found)),
             Stage::Done => {}

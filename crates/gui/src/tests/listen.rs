@@ -9,7 +9,7 @@
 //! - **No allocation**: 2000 callbacks of 512 frames, a new target arriving in the middle, make no allocation.
 //! - **Pan**: a hard-left line has no right gain, and left² + right² is the line's gain² to 10⁻⁶.
 //! - **Real engine**: the default start's IC at the cursor point, marched by `computeIC`, voices at least one line.
-//! - **Window**: with listen on the frame names "Listen" and its rows; with it off, neither.
+//! - **Window**: with listen on the frame shows its rows and controls; with it off, neither.
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
@@ -281,7 +281,7 @@ fn listen_window_shows_with_listen_on_only() {
     );
     rejects("listen off read as on", || {
         assert!(
-            off.iter().any(|t| t == "Listen"),
+            off.iter().any(|t| t == "loudness"),
             "the window is up with listen off"
         );
     });

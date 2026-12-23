@@ -446,7 +446,41 @@ impl Line {
     /// pieces beside it are clear of the `view`, within half its own distance from it. The boundaries' points, the
     /// breaks and the ink's changes stay.
     pub fn thinned(&self, gap: f64, view: [f64; 4]) -> Self {
-        let at = |i: usize| self.points.get(i).and_then(|p| p.at);
+        let mut thinning = Thinning::new(self);
+        while thinning.more(self, gap, view, self.points.len()) {}
+        thinning.out
+    }
+}
+
+/// [`Line::thinned`] some points at a time, for a caller that has only part of a frame to give it.
+pub struct Thinning {
+    /// The line so far.
+    pub out: Line,
+    cone: Cone,
+    /// The point and the mark to read next.
+    next: usize,
+    mark: usize,
+}
+
+impl Thinning {
+    /// Nothing read yet of `line`.
+    pub fn new(line: &Line) -> Self {
+        Self {
+            out: Line {
+                points: Vec::new(),
+                marks: Vec::new(),
+                ..*line
+            },
+            cone: Cone::open(),
+            next: 0,
+            mark: 0,
+        }
+    }
+
+    /// Reads `count` more points of `line`; whether there are others.
+    pub fn more(&mut self, line: &Line, gap: f64, view: [f64; 4], count: usize) -> bool {
+        let (points, cone) = (&mut self.out.points, &mut self.cone);
+        let at = |i: usize| line.points.get(i).and_then(|p| p.at);
         let reach = |i: usize, p: [f64; 2]| {
             let beside = [at(i.wrapping_sub(1)), at(i + 1)];
             if beside.into_iter().flatten().any(|q| near(view, p, q)) {
@@ -458,11 +492,8 @@ impl Line {
             );
             f64::max(gap / 4.0, clear / 2.0)
         };
-        let mut points: Vec<Point> = Vec::new();
-        let mut marks = Vec::with_capacity(self.marks.len());
-        let mut next = self.marks.iter().peekable();
-        let mut cone = Cone::open();
-        for (i, p) in self.points.iter().enumerate() {
+        let end = line.points.len().min(self.next + count);
+        for (i, p) in line.points.iter().enumerate().take(end).skip(self.next) {
             // Whether the chord from the last kept point can run to this one past those between.
             let stands = |points: &[Point], cone: &Cone| match (points.last(), p.at) {
                 (
@@ -474,33 +505,31 @@ impl Line {
                 ) => (ink - p.ink).abs() <= 0.02 && cone.holds(*from, to),
                 _ => false,
             };
-            if i > 0 && !stands(&points, &cone) {
+            if i > 0 && !stands(points, cone) {
                 // The point before ends the chord, unless it is the one kept last.
                 if cone.past {
-                    points.push(self.points[i - 1]);
+                    points.push(line.points[i - 1]);
                 }
-                cone = Cone::open();
+                *cone = Cone::open();
             }
-            let marked = next.peek().is_some_and(|m| m.1 == i);
+            let marked = line.marks.get(self.mark).is_some_and(|m| m.1 == i);
             let from = points.last().and_then(|p| p.at);
             match (from, p.at) {
-                (Some(from), Some(to)) if !marked && i + 1 < self.points.len() => {
+                (Some(from), Some(to)) if !marked && i + 1 < line.points.len() => {
                     cone.narrow(from, to, reach(i, to));
                 }
                 _ => {
                     points.push(*p);
-                    cone = Cone::open();
+                    *cone = Cone::open();
                 }
             }
-            while next.peek().is_some_and(|m| m.1 == i) {
-                marks.extend(next.next().map(|m| (m.0, points.len() - 1)));
+            while let Some((t, _)) = line.marks.get(self.mark).filter(|m| m.1 == i) {
+                self.out.marks.push((*t, points.len() - 1));
+                self.mark += 1;
             }
         }
-        Self {
-            points,
-            marks,
-            ..*self
-        }
+        self.next = end;
+        end < line.points.len()
     }
 }
 

@@ -37,6 +37,8 @@ pub enum Step {
     Listen,
     /// Put the Listen window's controls above its readouts.
     ListenControls,
+    /// Hold the cursor on a run that is bounded at the map's horizon and goes on to Listen's.
+    ListenHold,
     /// Pin a known orbit from the Listen window.
     ListenKnown(crate::listen::known::Known),
     /// Make the mock raise a warning.
@@ -408,7 +410,7 @@ pub const LOCK_AT: (f32, f32) = (0.35, 0.6);
 
 /// The steps by name: the closed list (RQ-253), with the keyboard's keys (TASK-M6-25), the Manifold view's
 /// (TASK-M6-26), the hover, Alt+1 and Space (TASK-M6-27), and R-451 B8's compass cases (TASK-M6-33).
-pub const STEPS: [(&str, Step); 69] = [
+pub const STEPS: [(&str, Step); 70] = [
     ("state_map", Step::StateMap),
     ("quad_overlay_off", Step::QuadOverlayOff),
     ("f3", Step::F3),
@@ -464,6 +466,7 @@ pub const STEPS: [(&str, Step); 69] = [
     ("run_low_addons", Step::Run(RunCase::LowAddons)),
     ("listen", Step::Listen),
     ("listen_controls", Step::ListenControls),
+    ("listen_hold", Step::ListenHold),
     (
         "listen_eight",
         Step::ListenKnown(crate::listen::known::Known::Eight),
@@ -842,6 +845,7 @@ fn play<S: crate::side::EngineSide>(
             frames.push(vec![Event::PointerMoved(lock_point(layout.field))]);
             frames.extend(key(Key::K, Modifiers::NONE));
         }
+        Step::ListenHold => return Err("capture: `listen_hold` is the real engine's".into()),
         Step::RaiseWarning | Step::RaiseError => {
             return Err(format!("capture: `{step:?}` raises on the mock only"));
         }
@@ -1054,6 +1058,28 @@ pub fn shoot_real(
                     let _ = headless.frame(&mut app, Vec::new());
                     waited += 1;
                     assert!(waited < 3000, "the hover trace never completed");
+                }
+            }
+            Step::ListenHold => {
+                app.trajectory.listen = true;
+                let begun = crate::clock::time::Instant::now();
+                // Along the figure's middle, where the bounded runs lie among the rest.
+                let went_on = (0..60).any(|k| {
+                    let x = layout.figure.width() * (0.3 + 0.005 * k as f32);
+                    let at =
+                        layout.figure.left_center() + egui::vec2(x, -0.06 * layout.figure.height());
+                    app.listen.heard = None;
+                    // Past the cursor's rest, the listen dwell and the run itself.
+                    for _ in 0..60 {
+                        let _ = headless.frame(&mut app, vec![Event::PointerMoved(at)]);
+                        std::thread::sleep(std::time::Duration::from_millis(20));
+                    }
+                    let heard = app.listen.heard.as_ref();
+                    heard.is_some_and(|h| h.onward() && h.bounded())
+                        || begun.elapsed().as_secs() > 120
+                });
+                if !went_on || begun.elapsed().as_secs() > 120 {
+                    return Err("capture: no run under the cursor went on".into());
                 }
             }
             other => {
