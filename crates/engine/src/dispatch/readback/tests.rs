@@ -1,5 +1,8 @@
 //! The readback on this machine's GPU, with no kernel module: a spinning shader stands in for a round of the march.
 //!
+//! Run these a process a test, as `cargo nextest` does: tests that share a process share its one device, and on lavapipe
+//! another test's `submit` holds the device's lock until the dispatch before it is done.
+//!
 //! Pass criteria, written before the runs:
 //!
 //! - While a worker waits for a dispatch of at least [`LONG`], another thread that destroys a buffer on the same device,
