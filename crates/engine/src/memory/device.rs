@@ -61,14 +61,11 @@ mod platform {
 
     use super::{free_and_held, Available, AVAILABLE_VAR};
 
-    /// What the quads and their marches held as the last frame said.
-    static HELD: AtomicU64 = AtomicU64::new(0);
-
     /// The operating system's reading with what was held as it was taken, 0 where it gives none. Don't add what is held
     /// later: a reclaim would lower the figure until the next reading, and the tier with it.
-    fn read(system: &mut Option<sysinfo::System>) -> u64 {
+    fn read(system: &mut Option<sysinfo::System>, held: &AtomicU64) -> u64 {
         system.as_mut().map_or(0, |s| {
-            let held = HELD.load(Ordering::Relaxed);
+            let held = held.load(Ordering::Relaxed);
             s.refresh_memory();
             free_and_held(s.total_memory(), s.used_memory(), held)
         })
@@ -81,25 +78,38 @@ mod platform {
 
     /// The memory free now to quads that hold `held` bytes, to the second. The first call starts the watch.
     pub fn available(held: usize) -> Available {
-        HELD.store(held as u64, Ordering::Relaxed);
         static NAMED: OnceLock<Option<u64>> = OnceLock::new();
         if let Some(bytes) = *NAMED.get_or_init(named) {
             return Available::of(Some(bytes));
         }
-        static LAST: OnceLock<&'static AtomicU64> = OnceLock::new();
-        let last = LAST.get_or_init(|| {
+        /// What the quads and their marches held as the last frame said, and the last reading.
+        #[derive(Default)]
+        struct Watch {
+            held: AtomicU64,
+            last: AtomicU64,
+        }
+        static WATCH: OnceLock<&'static Watch> = OnceLock::new();
+        let watch = WATCH.get_or_init(|| {
             let mut system = sysinfo::System::new().ok();
-            let last: &'static AtomicU64 = Box::leak(Box::new(AtomicU64::new(read(&mut system))));
+            let watch: &'static Watch = Box::leak(Box::default());
+            let read_now = move |system: &mut Option<sysinfo::System>| {
+                watch
+                    .last
+                    .store(read(system, &watch.held), Ordering::Relaxed);
+            };
+            watch.held.store(held as u64, Ordering::Relaxed);
+            read_now(&mut system);
             // With no thread to spare the first reading stands.
             let _ = std::thread::Builder::new()
                 .name("memory watch".to_owned())
                 .spawn(move || loop {
                     std::thread::sleep(Duration::from_secs(1));
-                    last.store(read(&mut system), Ordering::Relaxed);
+                    read_now(&mut system);
                 });
-            last
+            watch
         });
-        Available::of(Some(last.load(Ordering::Relaxed)))
+        watch.held.store(held as u64, Ordering::Relaxed);
+        Available::of(Some(watch.last.load(Ordering::Relaxed)))
     }
 
     /// The bytes the page has taken from the browser: none here, where a process gives memory back.

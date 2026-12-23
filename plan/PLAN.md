@@ -446,7 +446,7 @@ table.
   `engine::memory::estimate`; the budgets call it, the tier controller does not yet
 - Memory budgets, the hard cap and continuous pressure (TASK-M5-11). Built (`engine::memory::{budget, pressure,
   device}`): the quads and the kept marches share a cap of half the memory the device has free, read once a second, and
-  a tier that does not fit runs with fewer copies, said in the Run window. Past nine tenths of the cache's share the
+  a tier that does not fit runs with fewer copies, then with a smaller `N`, said in the Run window. Past nine tenths of the cache's share the
   tree stops growing; at the cap quads are let go down to eight tenths. A browser reports no free memory: the page takes
   half what `navigator.deviceMemory` says the machine has, else 1 GiB. The render targets are counted in the fit and not capped
 - Blast radius: what each knob invalidates, and r_coll on the sim key (TASK-M5-12). Built (`engine::contract::invalidate`,

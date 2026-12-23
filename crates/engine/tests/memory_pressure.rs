@@ -518,6 +518,8 @@ negative_control!(
 struct System {
     total: u64,
     used: u64,
+    /// Read by the control alone.
+    #[cfg_attr(not(feature = "controls"), allow(dead_code))]
     available: u64,
 }
 
