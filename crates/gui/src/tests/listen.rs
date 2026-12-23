@@ -13,14 +13,19 @@
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use engine::contract::interface::EngineInterface;
 use engine::contract::sim_config::SimConfig;
+use engine::quadtree::device::Device;
+use engine::quadtree::march::Threaded;
+use engine::quadtree::planner::{Delivery, JobId, QuadSource, Request};
 
 use super::support::{click_scope, frame_texts, headless, real_app, rejects, rejects_with};
 use crate::capture::hover_point;
 use crate::listen::known::{Known, Sweep};
+use crate::listen::run::Heard;
 use crate::listen::synth::{Shared, Synth, Target, Voicer};
 use crate::listen::view::note;
 use crate::listen::{spectrogram, Frame, Listen, Source, DWELL};
@@ -318,7 +323,7 @@ fn listen_window_draws_every_glyph_it_can_show() {
     gather(&listen, None);
     wait(&mut listen, &sim, [0.57, 0.55]);
     gather(&listen, None);
-    gather(&listen, Some(3.0));
+    gather(&listen, Some(0.5));
     gather(&listen, Some(1e6));
     let heard = listen.heard.as_ref().expect("a run");
     let read = &heard.read.listening;
@@ -547,7 +552,8 @@ fn listen_a_tau_edit_asks_nothing() {
 // - **It is the same run going on**: the longer run's samples begin with the shorter one's.
 // - **An ended run is not extended**, however long it is held.
 // - **A cursor that moves on cancels it**: no longer run of the start it left is ever heard.
-// - **The map**: in the app, held for a second on one point, the number of quads computed does not change.
+// - **The map**: in the app, the cursor held until its run has gone on and a second more, no quad is asked for and the
+//   sim state is the same.
 
 /// What a frame shows of Listen: how far the sound's run went, and how far its line does.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1275,7 +1281,14 @@ struct Arm {
 }
 
 impl Bench {
+    /// Its quads marched on threads.
     fn new() -> Self {
+        // The first frames compile the stain; the search over the figure outlasts them.
+        Self::over(threads(), 20.0, 5)
+    }
+
+    /// Its quads marched by `source` to `t`, `warm` seconds at least spent finding the place.
+    fn over(source: impl QuadSource + 'static, t: f64, warm: u64) -> Self {
         let (sim, render) = crate::real::capture_view();
         let blank = engine::field::Field {
             size: [2, 2],
@@ -1283,9 +1296,7 @@ impl Bench {
         };
         let canvas = crate::real::RealCanvas::open(&blank).expect("an adapter");
         let side = crate::side::RealSide::with_canvas(sim, render, std::sync::Arc::new(canvas))
-            .following(engine::quadtree::march::Threaded::new(std::sync::Arc::new(
-                engine::field::Cpu,
-            )));
+            .following(source);
         let mut app = crate::app::App::new(side, crate::capture::FORMAT);
         app.windows.run.quality.set_n(16);
         app.windows.run.refine = false;
@@ -1299,8 +1310,7 @@ impl Bench {
             at: figure.center(),
             arms: 0,
         };
-        horizon(&mut bench.app, &mut bench.h, 20.0);
-        // The first frames compile the stain; the search over the figure outlasts them.
+        horizon(&mut bench.app, &mut bench.h, t);
         let begun = std::time::Instant::now();
         for k in 0.. {
             let n = k as f32;
@@ -1308,7 +1318,7 @@ impl Bench {
             let at = figure.center() + 0.7 * off * figure.height();
             app_until_heard(&mut bench, at);
             let heard = bench.app.listen.heard.as_ref();
-            if heard.is_some_and(|h| h.bounded()) && begun.elapsed().as_secs() >= 5 {
+            if heard.is_some_and(|h| h.bounded()) && begun.elapsed().as_secs() >= warm {
                 bench.at = at;
                 return bench;
             }
@@ -1388,6 +1398,82 @@ fn app_until_heard(bench: &mut Bench, at: eframe::egui::Pos2) {
         }
         std::thread::sleep(std::time::Duration::from_millis(2));
     }
+}
+
+fn threads() -> Threaded {
+    Threaded::new(Arc::new(engine::field::Cpu))
+}
+
+/// The march on threads, the quads asked of it counted.
+struct Asked {
+    march: Threaded,
+    quads: Arc<AtomicUsize>,
+}
+
+impl QuadSource for Asked {
+    fn submit(&mut self, request: &Request) -> JobId {
+        self.quads.fetch_add(1, Ordering::Relaxed);
+        self.march.submit(request)
+    }
+    fn poll(&mut self, budget: usize) -> Vec<Delivery> {
+        self.march.poll(budget)
+    }
+    fn cancel(&mut self, job: JobId) {
+        self.march.cancel(job);
+    }
+    fn busy(&self) -> bool {
+        self.march.busy()
+    }
+    fn device(&self) -> Device {
+        self.march.device()
+    }
+}
+
+/// Holds the cursor until its run has gone on and for a second after, the map's horizon `edited` meanwhile or not: fails
+/// if a quad was asked for or the engine's sim state changed.
+fn check_map_unchanged(bench: &mut Bench, quads: &AtomicUsize, edited: Option<f64>) {
+    let begun = std::time::Instant::now();
+    let hold = |bench: &mut Bench, until: &dyn Fn(&mut Bench) -> bool| {
+        while !until(bench) {
+            let moved = vec![eframe::egui::Event::PointerMoved(bench.at)];
+            let _ = bench.h.frame(&mut bench.app, moved);
+            assert!(begun.elapsed().as_secs() < 40, "the wait never ended");
+            std::thread::sleep(std::time::Duration::from_millis(4));
+        }
+    };
+    hold(bench, &|b| !b.app.side().computing());
+    let sim = bench.app.side().engine().snapshot().sim;
+    let before = quads.load(Ordering::Relaxed);
+    assert!(before > 0, "no quad was ever asked for");
+    if let Some(t) = edited {
+        horizon(&mut bench.app, &mut bench.h, t);
+    } else {
+        hold(bench, &|b| {
+            b.app.listen.heard.as_ref().is_some_and(Heard::onward)
+        });
+    }
+    let on = std::time::Instant::now();
+    hold(bench, &|_| on.elapsed().as_secs_f64() > 1.0);
+    let after = quads.load(Ordering::Relaxed);
+    assert!(
+        after == before && bench.app.side().engine().snapshot().sim == sim,
+        "the longer run changed the map: {before} quads asked for, then {after}"
+    );
+}
+
+#[test]
+fn listen_dwell_leaves_the_map() {
+    let quads = Arc::new(AtomicUsize::new(0));
+    let source = Asked {
+        march: threads(),
+        quads: quads.clone(),
+    };
+    // Most runs are bounded at so near a horizon, so the place is found at once.
+    let mut bench = Bench::over(source, 1.0, 0);
+    check_map_unchanged(&mut bench, &quads, None);
+    rejects_with("an edit of the map's horizon", "changed the map", || {
+        check_map_unchanged(&mut bench, &quads, Some(0.5))
+    });
 }
 
 /// Whether the longer run delays a frame or the map's quads: each arm with Listen's horizon at 400 against the same with it
