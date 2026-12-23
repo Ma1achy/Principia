@@ -1975,12 +1975,16 @@ fn the_trace_starts_at_the_proof_of_concepts_settings() {
 //   to 100% within their rounding. Control: the counts of the region's left half.
 
 mod measure_tool {
+    use std::sync::Arc;
+
     use eframe::egui::{Event, Modifiers, PointerButton, Pos2};
     use engine::contract::sim_config::Window as Rect;
     use engine::contract::view_ui::Window;
     use engine::dispatch::measure::Cut;
     use engine::field::{Cpu, FieldBackend};
     use engine::measure::{BoxCounter, Region, Settings};
+    use engine::quadtree::device::Device;
+    use engine::quadtree::planner::{Delivery, JobId, QuadSource, Request};
 
     use crate::app::App;
     use crate::headless::Headless;
@@ -1991,6 +1995,33 @@ mod measure_tool {
     const LEVELS: u32 = 2;
     const HORIZON: f64 = 6.0;
     const CUT: Cut = Cut { across: 2, n: 4 };
+
+    /// A source with the CPU's backend that delivers no quad, so the figure's own do not hold the pool.
+    struct Backed;
+
+    impl QuadSource for Backed {
+        fn submit(&mut self, _: &Request) -> JobId {
+            JobId(0)
+        }
+
+        fn poll(&mut self, _: usize) -> Vec<Delivery> {
+            Vec::new()
+        }
+
+        fn cancel(&mut self, _: JobId) {}
+
+        fn busy(&self) -> bool {
+            true
+        }
+
+        fn device(&self) -> Device {
+            Device::Cpu
+        }
+
+        fn backend(&self) -> Option<Arc<dyn FieldBackend>> {
+            Some(Arc::new(Cpu))
+        }
+    }
 
     fn drag(h: &mut Headless, app: &mut App<RealSide>, from: Pos2, to: Pos2) {
         let button = |pos, pressed| Event::PointerButton {
@@ -2067,6 +2098,9 @@ mod measure_tool {
             "points {:?} samples {} failure {:?}",
             reading.points, reading.samples, reading.failure
         );
+        // This side's source has no backend, as the page's has none: the grid is marched on this thread after the count.
+        let shares = reading.shares.as_ref().expect("the grid");
+        assert!(shares.counts.is_some() && *shares.device == Device::Cpu);
         let fit = reading.fit.expect("a fit over the dragged region");
         let plane = reading.plane.expect("the region");
         let key = app
@@ -2092,6 +2126,52 @@ mod measure_tool {
             other.dimension += 0.1;
             assert_eq!(other, direct(plane), "the app's count is the engine's");
         });
+        let texts = frame_texts(&mut h, &mut app);
+        assert!(
+            texts
+                .iter()
+                .any(|t| t.starts_with("D = ") && t.contains(" ± ")),
+            "no `D = … ± …` in {texts:?}"
+        );
+        // Closing the window leaves the tool.
+        app.close_window(&ctx, Window::Measure);
+        let _ = h.frame(&mut app, Vec::new());
+        check_placed(&app, false);
+        rejects("a region kept after the window closed", || {
+            check_placed(&app, true)
+        });
+    }
+
+    #[test]
+    fn the_measure_windows_shares_are_the_regions() {
+        let (mut sim, render) = crate::real::start();
+        sim.horizon.t = HORIZON;
+        let mut app = App::new(
+            RealSide::new(sim, render).following(Backed),
+            crate::capture::FORMAT,
+        );
+        let mut h = headless();
+        let _ = h.frame(&mut app, Vec::new());
+        let ctx = h.ctx.clone();
+        app.open_window(&ctx, Window::Measure, None);
+        app.dimension.cut = CUT;
+        let _ = h.frame(&mut app, Vec::new());
+        let (from, to) = square(&h);
+        drag(&mut h, &mut app, from, to);
+        // The count, which is far longer, is not waited for.
+        let done = |app: &App<RealSide>| {
+            let shares = app.dimension.reading().shares.expect("a grid");
+            assert_eq!(shares.failure, None);
+            shares.counts.is_some()
+        };
+        while !done(&app) {
+            let _ = h.frame(&mut app, Vec::new());
+        }
+        let plane = app.dimension.reading().plane.expect("the region");
+        let key = app
+            .side()
+            .measure_region([0.0, 0.0, 1.0, 1.0])
+            .expect("a key");
         let on = app.side().measure_backend().expect("a backend").1;
         let shares = app.dimension.reading().shares.expect("the grid's shares");
         assert_eq!(*shares.device, on);
@@ -2131,19 +2211,6 @@ mod measure_tool {
             off.abs() <= 0.05 * percent.len() as f64 + 1e-9,
             "{percent:?}"
         );
-        assert!(
-            texts
-                .iter()
-                .any(|t| t.starts_with("D = ") && t.contains(" ± ")),
-            "no `D = … ± …` in {texts:?}"
-        );
-        // Closing the window leaves the tool.
-        app.close_window(&ctx, Window::Measure);
-        let _ = h.frame(&mut app, Vec::new());
-        check_placed(&app, false);
-        rejects("a region kept after the window closed", || {
-            check_placed(&app, true)
-        });
     }
 }
 
