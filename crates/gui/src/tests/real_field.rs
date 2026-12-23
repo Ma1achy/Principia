@@ -1983,7 +1983,7 @@ mod measure_tool {
     use engine::dispatch::measure::Cut;
     use engine::field::{Cpu, FieldBackend};
     use engine::measure::{BoxCounter, Region, Settings};
-    use engine::quadtree::device::Device;
+    use engine::quadtree::device::{Device, Gpu, ModuleHash};
     use engine::quadtree::planner::{Delivery, JobId, QuadSource, Request};
 
     use crate::app::App;
@@ -1996,7 +1996,8 @@ mod measure_tool {
     const HORIZON: f64 = 6.0;
     const CUT: Cut = Cut { across: 2, n: 4 };
 
-    /// A source with the CPU's backend that delivers no quad, so the figure's own do not hold the pool.
+    /// A source that delivers no quad, so the figure's own do not hold the pool, and says its backend, the CPU's, is a
+    /// GPU's, so the grid does not wait for the count.
     struct Backed;
 
     impl QuadSource for Backed {
@@ -2015,7 +2016,7 @@ mod measure_tool {
         }
 
         fn device(&self) -> Device {
-            Device::Cpu
+            Gpu::web("test", "backed", ModuleHash::of(""))
         }
 
         fn backend(&self) -> Option<Arc<dyn FieldBackend>> {
@@ -2100,7 +2101,7 @@ mod measure_tool {
         );
         // This side's source has no backend, as the page's has none: the grid is marched on this thread after the count.
         let shares = reading.shares.as_ref().expect("the grid");
-        assert!(shares.counts.is_some() && *shares.device == Device::Cpu);
+        assert!(shares.counts.is_some() && shares.device == Device::Cpu);
         let fit = reading.fit.expect("a fit over the dragged region");
         let plane = reading.plane.expect("the region");
         let key = app
@@ -2159,7 +2160,7 @@ mod measure_tool {
         let _ = h.frame(&mut app, Vec::new());
         let (from, to) = square(&h);
         drag(&mut h, &mut app, from, to);
-        // The count, which is far longer, is not waited for.
+        // The count, far longer, is not waited for.
         let done = |app: &App<RealSide>| {
             let shares = app.dimension.reading().shares.expect("a grid");
             assert_eq!(shares.failure, None);
@@ -2175,7 +2176,7 @@ mod measure_tool {
             .expect("a key");
         let on = app.side().measure_backend().expect("a backend").1;
         let shares = app.dimension.reading().shares.expect("the grid's shares");
-        assert_eq!(*shares.device, on);
+        assert_eq!(shares.device, on);
         let rows = crate::windows::measure::share_rows(&shares);
         let (counts, none) = shares.counts.expect("every sample");
         assert_eq!(counts.iter().sum::<usize>() + none, CUT.side() * CUT.side());

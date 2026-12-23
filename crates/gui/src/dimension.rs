@@ -4,9 +4,10 @@
 //! uniform grid of it (`engine::dispatch::measure`). Don't take the shares from the count's samples or the figure's
 //! quads: both are denser at the boundaries.
 //!
-//! **Where the grid runs.** On the figure's own backend, the GPU's or the CPU's, on a thread of the grid's; in the
-//! browser, once the count is done, in the count's share of the frame. A grid given up is kept until its thread ends,
-//! since dropping it before would hold the frame.
+//! **Where the grid runs.** On the figure's own backend, on a thread of the grid's: at once on the GPU, and on the CPU
+//! once the count is done. In the browser it is then marched in the count's share of the frame. Don't start the CPU's
+//! beside the count: they share the worker pool, and a batch the frame waits for would wait behind a whole quad. A grid
+//! given up is kept until its thread ends, since dropping it before would hold the frame.
 //!
 //! **Where the count runs.** The same stepped count in both builds: each frame spends up to [`FRAME_BUDGET`] on batches of
 //! simulations, the batch sized from how long the last one took. Natively a batch is marched on the engine's worker
@@ -69,7 +70,7 @@ pub struct Shares<'a> {
     /// The samples a side.
     pub side: usize,
     /// What computes it.
-    pub device: &'a Device,
+    pub device: Device,
     /// The quads done and to do.
     pub quads: (usize, usize),
     /// The samples of each outcome class, in the palette's order, and those of none; once every sample is in.
@@ -110,6 +111,8 @@ pub struct Tool {
     placed: Option<Placed>,
     job: Option<Job>,
     failure: Option<String>,
+    /// The region the grid is of and its cut; `grid` is `None` until it is begun.
+    grid_of: Option<(RegionKey, Cut)>,
     grid: Option<Uniform>,
     /// The finished grid's samples by class.
     counts: Option<([usize; outcome::K], usize)>,
@@ -127,6 +130,7 @@ impl Default for Tool {
             placed: None,
             job: None,
             failure: None,
+            grid_of: None,
             grid: None,
             counts: None,
             ending: Vec::new(),
@@ -166,6 +170,7 @@ impl Tool {
     /// Cancels the grid, and keeps it until its thread ends.
     fn give_up_grid(&mut self) {
         self.counts = None;
+        self.grid_of = None;
         if let Some(grid) = self.grid.take() {
             grid.cancel();
             self.ending.push(grid);
@@ -180,8 +185,8 @@ impl Tool {
 
     /// Whether the count or the grid is still running.
     pub fn running(&self) -> bool {
-        let sampling = |g: &Uniform| g.finished().is_none() && g.failure().is_none();
-        self.counting() || self.grid.as_ref().is_some_and(sampling)
+        let failed = self.grid.as_ref().is_some_and(|g| g.failure().is_some());
+        self.counting() || (self.grid_of.is_some() && self.counts.is_none() && !failed)
     }
 
     fn counting(&self) -> bool {
@@ -216,13 +221,17 @@ impl Tool {
         };
         let counter = BoxCounter::new(settings);
         self.failure = None;
-        self.give_up_grid();
-        self.grid = Some(match self.backend.clone() {
-            Some((backend, device)) => {
-                Uniform::threaded(&key.sim, key.plane, self.cut, backend, device)
-            }
-            None => Uniform::stepped(&key.sim, key.plane, self.cut),
-        });
+        // The levels are the count's alone: a grid of the same region by the same device stands.
+        let of = (key.clone(), self.cut);
+        let stands = self.grid_of.as_ref() == Some(&of)
+            && self
+                .grid
+                .as_ref()
+                .is_none_or(|g| g.failure().is_none() && *g.device() == self.next_device());
+        if !stands {
+            self.give_up_grid();
+            self.grid_of = Some(of);
+        }
         self.job = Some(Job {
             region: Region::new(&key.sim, key.plane, counter.settings().base, key.parallel),
             counter,
@@ -285,17 +294,30 @@ impl Tool {
         counting || sampling
     }
 
+    /// What the next grid is computed on.
+    fn next_device(&self) -> Device {
+        self.backend
+            .as_ref()
+            .map_or(Device::Cpu, |(_, device)| device.clone())
+    }
+
     fn sample(&mut self, counting: bool) -> bool {
         let began = Instant::now();
-        let Some(grid) = &mut self.grid else {
+        let Some((key, cut)) = &self.grid_of else {
             return false;
         };
         if self.counts.is_some() {
             return false;
         }
-        if grid.marches_here() && counting {
+        if self.grid.is_none() && counting && self.next_device() == Device::Cpu {
             return true;
         }
+        let grid = self.grid.get_or_insert_with(|| match self.backend.clone() {
+            Some((backend, device)) => {
+                Uniform::threaded(&key.sim, key.plane, *cut, backend, device)
+            }
+            None => Uniform::stepped(&key.sim, key.plane, *cut),
+        });
         while grid.poll(1) {
             if !grid.marches_here() || began.elapsed() >= FRAME_BUDGET {
                 return true;
@@ -353,12 +375,15 @@ impl Tool {
         .clamped();
         let base = u64::from(settings.base);
         let cells = [base, base << settings.levels];
-        let shares = self.grid.as_ref().map(|grid| Shares {
-            side: self.cut.side(),
-            device: grid.device(),
-            quads: grid.progress(),
-            counts: self.counts,
-            failure: grid.failure(),
+        let shares = self.grid_of.as_ref().map(|(_, cut)| {
+            let grid = self.grid.as_ref();
+            Shares {
+                side: cut.side(),
+                device: grid.map_or_else(|| self.next_device(), |g| g.device().clone()),
+                quads: grid.map_or((0, cut.across * cut.across), Uniform::progress),
+                counts: self.counts,
+                failure: grid.and_then(Uniform::failure),
+            }
         });
         let Some(job) = &self.job else {
             return Reading {
@@ -427,3 +452,6 @@ impl Tool {
         );
     }
 }
+
+#[cfg(test)]
+mod tests;

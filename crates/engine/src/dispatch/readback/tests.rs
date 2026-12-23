@@ -96,7 +96,8 @@ impl Spin {
         encoder
     }
 
-    /// A loop count whose dispatch takes at least [`LONG`]: doubled up to it, so no dispatch runs for seconds.
+    /// A loop count whose dispatch takes twice [`LONG`] or more, so that a run half as long again still judges: doubled
+    /// up to it, so no dispatch runs for seconds.
     fn long(&self, h: &GpuHarness) -> u32 {
         let mut count = 1 << 16;
         loop {
@@ -106,7 +107,7 @@ impl Spin {
                 .submit(h.queue(), self.record(h, &over))
                 .wait(h.device())
                 .expect("the spin's words");
-            if begun.elapsed() >= LONG.mul_f64(1.25) {
+            if begun.elapsed() >= LONG * 2 {
                 return count;
             }
             count = count.checked_mul(2).expect("a loop count");

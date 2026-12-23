@@ -73,7 +73,7 @@ pub fn share_text(count: usize, of: usize) -> String {
 
 /// The uniform grid's rows: its samples, what computes it, and each outcome found with its share.
 pub fn share_rows(s: &Shares<'_>) -> Vec<(&'static str, String)> {
-    let device = match s.device {
+    let device = match &s.device {
         Device::Cpu => "CPU",
         Device::Gpu(_) => "GPU",
     };

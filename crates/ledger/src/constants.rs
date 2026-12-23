@@ -518,7 +518,7 @@ pub const MEASURE_GRID_SIDE: ConstantBuilder = ConstantBuilder {
     provisional: None,
 };
 
-/// The side of one quad of the measurement path's grid, 64 samples: one tile of the GPU survey, so each round of a
+/// The side of one quad of the measurement path's grid, 64 samples: one dispatch of the GPU survey, so each round of a
 /// measurement is one dispatch between the view's. A dispatch shape, no physical value. Admissible as expressed in
 /// canonical units: a sample count.
 pub const MEASURE_QUAD_SIDE: ConstantBuilder = ConstantBuilder {
