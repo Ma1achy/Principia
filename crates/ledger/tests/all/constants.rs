@@ -1529,9 +1529,18 @@ const TABLE: [(&str, Stand); 89] = [
     ("near_match_tolerance", Stand::Until("M2", "REQ-GUI-428")),
     (
         "invariant_gradient_tol_eps",
-        Stand::Until("M4", "REQ-VAL-112"),
+        Stand::Until(
+            "M4",
+            "render contract Part 6, Cross-check views: the chart gradient's tolerance",
+        ),
     ),
-    ("welford_slope_tol_eps", Stand::Until("M4", "REQ-VAL-112")),
+    (
+        "welford_slope_tol_eps",
+        Stand::Until(
+            "M4",
+            "render contract Part 6, Cross-check views: the diffusion slope's tolerance",
+        ),
+    ),
     ("decode_sanity", Stand::Until("M2", "REQ-ENC-027")),
     ("zero_class", Stand::Until("M2", "REQ-ENC-037")),
     ("literature_import_tol", Stand::Until("M2", "REQ-VAL-120")),

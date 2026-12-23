@@ -1512,7 +1512,7 @@ pub const INVARIANT_GRADIENT_TOL_EPS: ConstantBuilder = proposed(
     "invariant_gradient_tol_eps",
     256.0,
     Admissibility::CanonicalUnits,
-    "REQ-VAL-112",
+    "render contract Part 6, Cross-check views: the chart gradient's tolerance",
     "M4",
 );
 
@@ -1523,7 +1523,7 @@ pub const WELFORD_SLOPE_TOL_EPS: ConstantBuilder = proposed(
     "welford_slope_tol_eps",
     64.0,
     Admissibility::CanonicalUnits,
-    "REQ-VAL-112",
+    "render contract Part 6, Cross-check views: the diffusion slope's tolerance",
     "M4",
 );
 

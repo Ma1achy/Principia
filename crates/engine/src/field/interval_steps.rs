@@ -17,7 +17,8 @@ use crate::checkerboard::Checker;
 /// march keeps no history: the records are the same either way, as every kept march's are.
 ///
 /// A landing cancelled on the way keeps the totals it was to be counted from, so it is counted when it is asked for
-/// again: the march then stands on it, and the landing before can't be read any more.
+/// again: the march then stands on it, and the landing before can't be read any more. One cancelled in the first of two
+/// goes keeps none: the march may then stand on the landing before, and that one, asked for next, is not counted.
 pub struct Counted {
     inner: Box<dyn Kept>,
     /// The last landing whose texels all stand on it, their totals there and the steps of the interval that ends there.

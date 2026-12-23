@@ -7,6 +7,6 @@
     "welford.json",
     "welford_broken.json"
   ],
-  "threshold": { "value": 1, "requirement": "REQ-VAL-112", "status": "provisional", "ruling": "R-71" },
-  "min_regions": { "value": null, "requirement": "REQ-VAL-112" }
+  "threshold": { "value": 1, "requirement": "render contract Part 6, Cross-check views: the two tolerances", "status": "provisional", "ruling": "proposed, to be confirmed at M4" },
+  "min_regions": { "value": null, "requirement": "render contract Part 6, Cross-check views: the two tolerances" }
 }

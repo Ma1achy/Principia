@@ -123,7 +123,7 @@
 use super::cache::{Cost, QuadCache, QuadKey};
 use crate::contract::keys::SimKey;
 use crate::contract::sim_config::{ChartId, KernelVariant, Mapping, Stepper};
-use crate::field::{Cancel, FieldError};
+use crate::field::{Cancel, FieldError, NO_STEPS};
 use crate::field_service::Body;
 
 use super::{Quad, QuadAddress, ViewMap};
@@ -2690,6 +2690,59 @@ validation::negative_control!(
     "the part's rectangle ignored",
     expected = "the filled cell is not the ancestor's texel",
     check_fill(true)
+);
+
+/// Three cells in a row, two counted with counts of their own and one whose steps are not known between them, joined:
+/// every texel's steps are its own cell's, and the uncounted cell's are [`NO_STEPS`]. `swapped` exchanges the counted
+/// cells' steps.
+fn check_joined_steps(swapped: bool) {
+    let n = 4;
+    let grid = Grid::covering([0.0, 0.0, 3.0, 1.0], 0, 99);
+    assert_eq!(grid.len(), 3, "three cells");
+    let sim = sim(2.0);
+    let march = Cpu
+        .stored_at(&sim, [n; 2], 0, Some(0), &Cancel::new())
+        .expect("the march")
+        .expect("nothing cancels it");
+    let counts = |base: u32| (0..(n * n) as u32).map(|i| base + i).collect::<Vec<_>>();
+    let with = |steps: Option<Vec<u32>>| {
+        Body::Stored(Stored {
+            steps,
+            ..march.clone()
+        })
+    };
+    let (a, b) = if swapped { (200, 100) } else { (100, 200) };
+    let bodies = [with(Some(counts(a))), with(None), with(Some(counts(b)))];
+    let parts = bodies.each_ref().map(|b| Some((b, [0.0, 0.0, 1.0, 1.0])));
+    let Some(Body::Stored(joined)) = assemble_from(&grid, n, &parts) else {
+        panic!("a picture of records");
+    };
+    let steps = joined.steps.expect("the counted cells' steps");
+    assert_eq!(steps.len(), 3 * n * n);
+    for y in 0..n {
+        for x in 0..n {
+            let i = (x + n * y) as u32;
+            let got = [0, 1, 2].map(|c| steps[y * 3 * n + c * n + x]);
+            assert_eq!(
+                got,
+                [100 + i, NO_STEPS, 200 + i],
+                "the joined steps are not each cell's own at ({x}, {y})"
+            );
+        }
+    }
+}
+
+#[test]
+fn joined_quads_keep_their_own_interval_steps() {
+    check_joined_steps(false);
+}
+
+#[cfg(feature = "controls")]
+validation::negative_control!(
+    joined_quads_keep_their_own_interval_steps,
+    "two cells' steps exchanged",
+    expected = "the joined steps are not each cell's own",
+    check_joined_steps(true)
 );
 
 // ---- Reuse from the axes' repetition. ------------------------------------------------------------------------------

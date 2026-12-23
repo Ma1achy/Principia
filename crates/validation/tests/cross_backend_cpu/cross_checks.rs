@@ -159,14 +159,21 @@ fn check_hidden(broken: Broken) {
         }
     }
     println!("lengths moved: {empty} of empty words, {lettered} of words with symbols");
-    assert!(empty > 0 && lettered > 0, "one kind of word is not moved");
     word_symbols(&landings).unwrap_or_else(|e| panic!("the symbols show it: {e}"));
+    assert!(empty > 0 && lettered > 0, "one kind of word is not moved");
 }
 
 #[test]
 fn cross_checks_word_symbols_miss_a_leading_a() {
     check_hidden(Broken::HiddenLengthOneLong);
 }
+
+negative_control!(
+    cross_checks_word_symbols_miss_a_leading_a,
+    "the length of every word with a symbol one too long",
+    expected = "the symbols show it",
+    check_hidden(Broken::LengthOneLong)
+);
 
 fn check_fit(from: usize) {
     let sim = zero_view(2.0);
