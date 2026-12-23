@@ -111,7 +111,7 @@ pub fn controls(ui: &mut egui::Ui, v: &mut Voicing) {
         ui.add_enabled(
             effect.on,
             egui::Slider::new(&mut effect.amount, 0.0..=most)
-                .step_by(0.05)
+                .max_decimals(2)
                 .custom_formatter(|v, _| times(v))
                 .custom_parser(|s| s.trim().trim_start_matches('×').parse::<f64>().ok()),
         );

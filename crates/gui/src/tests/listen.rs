@@ -12,13 +12,15 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 use std::sync::Arc;
 
+use eframe::egui::{self, Event};
 use engine::contract::sim_config::SimConfig;
 
-use super::support::{click_scope, frame_texts, headless, real_app, rejects};
+use super::support::{click, click_scope, frame_texts, headless, real_app, rejects};
 use crate::capture::hover_point;
 use crate::listen::graph::recipes::Instrument;
 use crate::listen::graph::scene::{Effects, Lines, Play, Scene, Shared, Voicer};
 use crate::listen::graph::shots::Shot;
+use crate::listen::voicing::Voicing;
 use crate::listen::{note, Listen};
 
 thread_local! {
@@ -194,7 +196,7 @@ fn listen_window_shows_with_listen_on_only() {
         "the panel's listen button did not turn listen on"
     );
     let at = hover_point(layout.figure);
-    let _ = h.frame(&mut app, vec![eframe::egui::Event::PointerMoved(at)]);
+    let _ = h.frame(&mut app, vec![Event::PointerMoved(at)]);
     let on = frame_texts(&mut h, &mut app);
     assert!(
         on.iter().any(|t| t == "Listen")
@@ -203,6 +205,38 @@ fn listen_window_shows_with_listen_on_only() {
             && on.iter().any(|t| t == "reset"),
         "no Listen window: {on:?}"
     );
+    let missing = |shown: &[String]| -> Vec<&str> {
+        let labels = crate::listen::voicing_view::LABELS.into_iter();
+        labels.filter(|l| !shown.iter().any(|t| t == l)).collect()
+    };
+    assert_eq!(missing(&on), Vec::<&str>::new(), "controls not shown");
+    assert!(on.iter().any(|t| t == "Sine (pure)"), "no instrument shown");
+    // `reset` puts the sound's own controls back too.
+    let opens = Voicing::default();
+    app.listen.voicing.instrument = Instrument::named("gong").unwrap();
+    app.listen.voicing.crush.on = true;
+    let on = frame_texts(&mut h, &mut app);
+    assert!(on.iter().any(|t| t == "Gong"), "no instrument shown");
+    // The button is under the controls: the wheel over the window brings it up.
+    let over = layout.trajectory.center() + egui::vec2(0.0, 60.0);
+    let _ = h.frame(&mut app, vec![Event::PointerMoved(over)]);
+    for _ in 0..30 {
+        let wheel = Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, -400.0),
+            phase: egui::TouchPhase::Move,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let _ = h.frame(&mut app, vec![wheel]);
+    }
+    for _ in 0..30 {
+        let _ = h.frame(&mut app, Vec::new());
+    }
+    click(&mut h, &mut app, "reset");
+    assert_eq!(app.listen.voicing, opens, "reset left the voicing");
+    rejects("labels of a window that is not up", || {
+        assert_eq!(missing(&off), Vec::<&str>::new(), "controls not shown");
+    });
     rejects("listen off read as on", || {
         assert!(
             off.iter().any(|t| t == "Listen"),
