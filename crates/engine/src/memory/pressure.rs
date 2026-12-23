@@ -9,8 +9,9 @@
 //! Reclaiming follows pressured, never comfortable directly, so a frame that finds the cache full has first stopped the
 //! tree. It begins where the cache is past its cap, where an insert had to evict to stay within it, or where the tree
 //! waits to grow and a quad outside the view can make room. The insert keeps the cap in every state; the reclaim then
-//! takes a frame's worth at once, so the frames after it need not evict one by one. Where every quad held is the view's there is nothing to give back: the state stays pressured and the picture as
-//! fine as it is, and the splits that wait are counted (`adaptive::Tree::held_back`).
+//! takes a frame's worth at once, so the frames after it need not evict one by one. Where every quad held is the view's
+//! there is nothing to give back: the state stays pressured and the picture as fine as it is, and the splits that wait
+//! are counted (`adaptive::Tree::held_back`).
 //!
 //! No clock and no platform read is here, so the browser and the desktop run the same states.
 
