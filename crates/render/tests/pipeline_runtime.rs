@@ -1521,19 +1521,19 @@ negative_control!(
 
 /// The blur's uniform words, and its refusals.
 fn check_blur_words(taps: usize) {
-    let w = blur_words(Direction::Across, &[0.5, 0.25]).unwrap_or_else(|e| panic!("{e}"));
+    let w = blur_words(Direction::Across, &[0.5, 0.25], 0).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(w.len(), 4 + MAX_TAPS);
     assert_eq!(&w[..6], &[1, 0, 2, 0, 0.5f32.to_bits(), 0.25f32.to_bits()]);
     assert!(w[6..].iter().all(|&x| x == 0));
-    let d = blur_words(Direction::Down, &[1.0]).unwrap_or_else(|e| panic!("{e}"));
+    let d = blur_words(Direction::Down, &[1.0], 0).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(&d[..5], &[0, 1, 1, 0, 1.0f32.to_bits()]);
-    assert!(blur_words(Direction::Down, &[]).is_err());
-    assert!(blur_words(Direction::Down, &[f32::NAN]).is_err());
+    assert!(blur_words(Direction::Down, &[], 0).is_err());
+    assert!(blur_words(Direction::Down, &[f32::NAN], 0).is_err());
     assert!(
-        blur_words(Direction::Down, &vec![0.0; taps]).is_ok(),
+        blur_words(Direction::Down, &vec![0.0; taps], 0).is_ok(),
         "{taps} taps refused"
     );
-    assert!(blur_words(Direction::Down, &[0.0; MAX_TAPS + 1]).is_err());
+    assert!(blur_words(Direction::Down, &[0.0; MAX_TAPS + 1], 0).is_err());
 }
 
 #[test]
@@ -1601,6 +1601,7 @@ fn check_compositor(weights: &[f32]) {
             &layers,
             &spot.create_view(&Default::default()),
             weights,
+            0,
         )
         .unwrap_or_else(|e| panic!("{e}"));
     compositor.composite(
@@ -1633,7 +1634,8 @@ fn check_compositor(weights: &[f32]) {
             &mut device.create_command_encoder(&Default::default()),
             &layers,
             layers.fresh(),
-            &[]
+            &[],
+            0,
         )
         .is_err());
 }

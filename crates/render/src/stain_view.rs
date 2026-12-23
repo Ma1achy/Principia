@@ -146,6 +146,8 @@ pub struct StainView {
     background: [u8; 3],
     /// The copies of each sample the records hold, at least 1.
     copies: u32,
+    /// The blur's weights, the centre's first; empty draws the layer sharp.
+    blur: Vec<f32>,
     /// The control's: the copies' encoded bytes averaged as they are.
     #[cfg(feature = "controls")]
     gamma_mean: bool,
@@ -205,6 +207,7 @@ impl StainView {
             uploads: 0,
             background: crate::present::CANVAS_BACKGROUND_SRGB8,
             copies,
+            blur: Vec::new(),
             #[cfg(feature = "controls")]
             gamma_mean: false,
         };
@@ -340,6 +343,12 @@ impl StainView {
         self.background = background;
     }
 
+    /// Draws the layer blurred with `weights`, the centre's first, a texel a tap (`crate::compositor::blur_words`), or
+    /// sharp where there are none. A blurred picture is one that is not current.
+    pub fn set_blur(&mut self, weights: Vec<f32>) {
+        self.blur = weights;
+    }
+
     /// The placement uniform's words: the placement, the background in the space the target is written in, linear
     /// for an sRGB-typed target, encoded for any other, and the resolve's: the copies, and whether the layer's texels
     /// reach the shader encoded (a non-sRGB target's), to be decoded before they are averaged.
@@ -368,7 +377,12 @@ impl StainView {
         let encoded = u32::from(!self.format.is_srgb());
         let mut words = [0; 12];
         words[..8].copy_from_slice(&floats);
-        words[8..].copy_from_slice(&[self.copies, encoded, gamma, 0]);
+        words[8..].copy_from_slice(&[
+            self.copies,
+            encoded,
+            gamma,
+            u32::from(!self.blur.is_empty()),
+        ]);
         words
     }
 
@@ -396,9 +410,10 @@ impl StainView {
                     },
                     wgpu::BindGroupEntry {
                         binding: 1,
-                        resource: wgpu::BindingResource::TextureView(layer(
+                        resource: wgpu::BindingResource::TextureView(&layer(
                             self.format,
                             &self.render,
+                            words[11] == 1,
                         )),
                     },
                 ],
@@ -418,7 +433,11 @@ impl StainView {
     pub fn prepare(&mut self) -> Result<(), String> {
         let background = crate::present::srgb8(self.background).map(|c| c as f32);
         self.render.set_background(background);
-        self.render.draw_stain(&self.inputs)
+        self.render.draw_stain(&self.inputs)?;
+        if self.blur.is_empty() {
+            return Ok(());
+        }
+        self.render.blur_fresh(&self.blur, self.size[1])
     }
 
     /// Records the placement pass into `pass`, a pass over a target of the view's format: the layer at `placement` in
@@ -495,12 +514,14 @@ impl StainView {
     }
 }
 
-/// `render`'s fresh layer through the view a `format` target needs.
-fn layer(format: wgpu::TextureFormat, render: &RenderLoop) -> &wgpu::TextureView {
-    if format.is_srgb() {
-        render.layers().fresh()
-    } else {
-        render.layers().fresh_encoded()
+/// `render`'s fresh layer, or its blurred copy, through the view a `format` target needs.
+fn layer(format: wgpu::TextureFormat, render: &RenderLoop, blurred: bool) -> wgpu::TextureView {
+    let layers = render.layers();
+    match (blurred, format.is_srgb()) {
+        (false, true) => layers.fresh().clone(),
+        (false, false) => layers.fresh_encoded().clone(),
+        (true, true) => layers.backdrop().clone(),
+        (true, false) => layers.backdrop_encoded(),
     }
 }
 
