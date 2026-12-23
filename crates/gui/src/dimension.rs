@@ -223,13 +223,15 @@ impl Tool {
         };
         let counter = BoxCounter::new(settings);
         self.failure = None;
-        // The levels are the count's alone: a grid of the same region by the same device stands.
+        // The levels are the count's alone: a grid of the same region by the same device stands. Don't let the CPU's
+        // stand unfinished: the count would run beside it.
         let of = (key.clone(), self.cut);
         let stands = self.grid_of.as_ref() == Some(&of)
             && self
                 .grid
                 .as_ref()
-                .is_none_or(|g| g.failure().is_none() && *g.device() == self.next_device());
+                .is_none_or(|g| g.failure().is_none() && *g.device() == self.next_device())
+            && (self.counts.is_some() || self.next_device() != Device::Cpu);
         if !stands {
             self.give_up_grid();
             self.grid_of = Some(of);
@@ -291,7 +293,13 @@ impl Tool {
     /// has done. Whether there is more to do.
     pub fn run(&mut self) -> bool {
         self.ending.retain(|g| !g.ended());
-        let counting = self.count();
+        // A grid of the CPU's given up holds the pool until its samples in hand are done.
+        let pool_held = self.ending.iter().any(|g| *g.device() == Device::Cpu);
+        let counting = if pool_held {
+            self.counting()
+        } else {
+            self.count()
+        };
         let sampling = self.sample(counting);
         counting || sampling
     }

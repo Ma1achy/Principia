@@ -194,7 +194,7 @@ Recorded so the contract is self-contained. **The split decision is `Policy::Tol
 
 **Zoom-out is nearly free (R-257).** Zooming in reveals deeper quads that may not exist yet; zooming out reveals shallower quads that the tree already holds with valid reductions. A benchmark asserts that the count of newly computed quads after a zoom-out is ≈ 0, within a tolerance that is a calibration (R-71). A larger count means something is recomputing what the tree already holds.
 
-**Cancellation.** WebGPU dispatches can't be cancelled mid-flight; the scheduler skips *subsequent* passes for quads no longer visible. In-flight limit 1–4 jobs; an epoch counter discards stale results (a result for a quad the camera has left is dropped, not written — consistent with Part 1: dropping a computation changes nothing about any payload).
+**Cancellation.** WebGPU dispatches can't be cancelled mid-flight; the scheduler skips *subsequent* passes for quads no longer visible. In-flight limit 1–4 jobs; a result's key is its epoch: a quad of a plane the view has left is never drawn, and is kept at no cost, so it is the first the cache lets go (consistent with Part 1: neither changes anything about any payload).
 
 **Quads outside the chart's domain are not marched.** A quad copy is judged on the points its march would start from, each sample's own point for that copy, by the active chart's `validate`, the function lookup and lock call:
 

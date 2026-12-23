@@ -474,8 +474,8 @@ pub const MARCH_WORKERS: ConstantBuilder = ConstantBuilder {
 /// at most are queued there ahead of a frame's own draw (`engine::quadtree::gpu`). The smallest number in the policy's 1
 /// to 4 within 5% of the best throughput of them on a software adapter (`engine/examples/gpu_in_flight.rs`): more only
 /// make a moved view wait longer. A scheduling bound, no physical value: each quad is marched
-/// in buffers of its own, and which are marched together changes no bit of any. Provisional: on the
-/// one GPU measured, 1 is as fast and answers a moved view in half the time. Admissible as expressed in canonical units: a job count.
+/// in buffers of its own, and which are marched together changes no bit of any. Provisional: to be
+/// measured on a GPU. Admissible as expressed in canonical units: a job count.
 pub const GPU_JOBS_IN_FLIGHT: ConstantBuilder = ConstantBuilder {
     name: "gpu_jobs_in_flight",
     value: Some(Value::Exact(2.0)),

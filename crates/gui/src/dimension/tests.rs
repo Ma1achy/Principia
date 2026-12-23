@@ -7,8 +7,13 @@
 //! - Counting again at other levels asks for no quad again; another region gives the grid up and begins its own. Control:
 //!   the first region's judged as another.
 //! - A region replaced twice while the first grid's quad is held on the device: one quad is on it at most, no frame waits
-//!   for it, and once it is let go the last region's grid alone is marched and finishes. Control: two at once.
-//! - On `(L_z, E)` with `L_z` linear, where part of the square is no system, the window's shares are the legend's of the
+//!   for it, and once it is let go the last region's grid alone is marched and finishes. Control: the next grid begun
+//!   without waiting for the one given up.
+//! - On the CPU, counting again at other levels while the grid is held inside a quad counts no sample until the quad is
+//!   let go, no frame waits for it, and the grid is marched again after the count. Control: the unfinished grid left
+//!   standing.
+//! - On `(L_z, E)` with `L_z` linear, where part of the region is no system, the window's shares, of more
+//!   than one outcome, are the legend's of the
 //!   same samples to its written decimal, the systems counted are the samples the legend counts, and fewer than all.
 //!   Control: the shares taken over every sample, systems or not.
 //! - Of a region with no system in it every share reads "—" and none a number.
@@ -82,6 +87,8 @@ fn finish(tool: &mut Tool) {
     let begun = Instant::now();
     while tool.counts.is_none() {
         tool.run();
+        let failure = tool.grid.as_ref().and_then(|g| g.failure());
+        assert_eq!(failure, None, "the grid failed");
         assert!(begun.elapsed() < Duration::from_secs(60), "no shares");
     }
 }
@@ -130,7 +137,7 @@ fn counting_again_at_other_levels_keeps_the_grid() {
 fn past_the_domain(plane: [f64; 4]) -> RegionKey {
     let mut sim = Preset::LzEnergy.sim();
     sim.chart.mapping = [Mapping::Linear, Mapping::Warped];
-    sim.horizon.t = 2.0;
+    sim.horizon.t = 6.0;
     RegionKey {
         sim,
         plane,
@@ -157,7 +164,8 @@ fn outcomes(tool: &Tool) -> Vec<(&'static str, String)> {
 
 #[test]
 fn the_shares_are_the_legends_where_some_samples_are_no_system() {
-    let tool = measured([0.0, 0.0, 1.0, 1.0]);
+    // The foot of the parabola, where pairs collide close by the domain's end.
+    let tool = measured([0.375, 0.0, 0.625, 0.2]);
     let all = tool
         .grid
         .as_ref()
@@ -195,7 +203,8 @@ fn the_shares_are_the_legends_where_some_samples_are_no_system() {
     let systems: usize = counts.iter().sum();
     let decoded = all.field.outcomes.iter().filter(|o| o.class().is_some());
     println!("{systems} of {samples} are systems: {want:?}");
-    assert!(systems == decoded.count() && 0 < systems && systems < samples);
+    assert!(systems == decoded.count() && systems < samples);
+    assert!(want.len() > 1, "one outcome alone");
     let rows = share_rows(&tool.reading().shares.expect("the grid's rows"));
     assert!(rows.contains(&("counted", format!("{systems} / {samples}"))));
     assert!(rows.contains(&("shares", "per pixel of this chart".to_owned())));
@@ -275,36 +284,99 @@ impl Drop for LetGo {
     }
 }
 
-#[test]
-fn a_region_replaced_puts_one_measurement_on_the_device_at_most() {
-    let gated = Gated::default();
+/// [`region`], counted on the worker pool.
+fn short(x: f64) -> RegionKey {
+    let mut key = region(x);
+    key.parallel = true;
+    key
+}
+
+/// A tool whose first grid is held inside a quad, marched on `device`.
+fn holding(gated: &Gated, device: Device) -> Tool {
     let mut tool = Tool {
-        backend: Some((Arc::new(gated.clone()), gpu())),
+        backend: Some((Arc::new(gated.clone()), device)),
         ..tool(&Asked::default(), gpu())
     };
+    tool.levels = 1;
+    tool.start(short(0.25));
+    let begun = Instant::now();
+    while gated.0 .0.lock().expect("the gate").here == 0 {
+        assert!(tool.run(), "the grid never began");
+        assert!(begun.elapsed() < Duration::from_secs(60), "no grid");
+    }
+    tool
+}
+
+/// The most measurements on the device at once as a region is replaced twice, the first grid held; `waits` false, the
+/// tool forgets the grids it gave up, so the next does not wait for them.
+fn most_at_once(waits: bool) -> usize {
+    let gated = Gated::default();
+    let mut tool = holding(&gated, gpu());
+    let mut forgotten = Vec::new();
     let let_go = LetGo(gated.clone());
-    let (gate, moved) = &*gated.0;
-    tool.start(region(0.25));
-    tool.run();
-    let held = gate.lock().expect("the gate");
-    drop(moved.wait_while(held, |g| g.here == 0).expect("the gate"));
     for x in [0.3, 0.35] {
-        tool.start(region(x));
+        tool.start(short(x));
+        if !waits {
+            forgotten.append(&mut tool.ending);
+        }
         for _ in 0..5 {
             assert!(tool.run(), "the grid is not waited for");
             std::thread::sleep(Duration::from_millis(5));
         }
     }
-    let check = |most: usize| assert_eq!(most, 1, "measurements on the device at once");
-    let (most, first) = {
-        let g = gate.lock().expect("the gate");
-        (g.most, g.asked.len())
-    };
-    check(most);
-    rejects("two at once", || check(2));
+    let first = gated.0 .0.lock().expect("the gate").asked.len();
     drop(let_go);
     finish(&mut tool);
-    let g = gate.lock().expect("the gate");
-    check(g.most);
-    assert_eq!(g.asked.len(), first + CUT.across * CUT.across);
+    let g = gated.0 .0.lock().expect("the gate");
+    if waits {
+        assert_eq!(g.asked.len(), first + CUT.across * CUT.across);
+    }
+    g.most
+}
+
+#[test]
+fn a_region_replaced_puts_one_measurement_on_the_device_at_most() {
+    let check = |most: usize| assert_eq!(most, 1, "measurements on the device at once");
+    check(most_at_once(true));
+    rejects("the next begun without waiting", || {
+        check(most_at_once(false))
+    });
+}
+
+/// The samples a new count at other levels takes while the CPU's grid is held inside a quad; `stands` true, the
+/// unfinished grid is left standing beside it.
+fn counted_beside_the_grid(stands: bool) -> u64 {
+    let gated = Gated::default();
+    let mut tool = holding(&gated, Device::Cpu);
+    assert!(!tool.counting(), "the grid began beside the first count");
+    let let_go = LetGo(gated.clone());
+    tool.levels = 2;
+    tool.start(short(0.25));
+    if stands {
+        tool.grid = tool.ending.pop();
+    }
+    for _ in 0..5 {
+        assert!(tool.run(), "the count is not waited for");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let beside = tool.reading().samples;
+    assert_eq!(gated.0 .0.lock().expect("the gate").here, 1);
+    drop(let_go);
+    if !stands {
+        finish(&mut tool);
+        assert!(!tool.counting() && tool.reading().samples > 0);
+        // The quad held, which was given up, and the grid again.
+        let asked = gated.0 .0.lock().expect("the gate").asked.len();
+        assert_eq!(asked, 1 + CUT.across * CUT.across);
+    }
+    beside
+}
+
+#[test]
+fn a_new_count_never_runs_beside_the_cpus_grid() {
+    let check = |samples: u64| assert_eq!(samples, 0, "counted beside the grid");
+    check(counted_beside_the_grid(false));
+    rejects("an unfinished grid left standing", || {
+        check(counted_beside_the_grid(true))
+    });
 }
