@@ -2144,7 +2144,8 @@ mod measure_tool {
 
     #[test]
     fn the_measure_windows_shares_are_the_regions() {
-        let (mut sim, render) = crate::real::start();
+        // The zero view: the start's plane nearly all flies apart.
+        let (mut sim, render) = crate::real::capture_view();
         sim.horizon.t = HORIZON;
         let mut app = App::new(
             RealSide::new(sim, render).following(Backed),
@@ -2187,12 +2188,12 @@ mod measure_tool {
             let field = Cpu.stored(&sim, [CUT.side(); 2]).expect("the region");
             field.field.classes()
         };
+        eprintln!("shares {rows:?} of {plane:?}");
         assert_eq!(counts, whole(plane), "the shares are not the region's");
         rejects("the counts of the region's left half", || {
             let half = [plane[0], plane[1], (plane[0] + plane[2]) / 2.0, plane[3]];
             assert_eq!(counts, whole(half), "the shares are not the region's");
         });
-        eprintln!("shares {rows:?}");
         let texts = frame_texts(&mut h, &mut app);
         let written = |label: &str, value: &str| {
             texts.iter().any(|t| t == label) && texts.iter().any(|t| t == value)
