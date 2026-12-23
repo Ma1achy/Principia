@@ -256,6 +256,20 @@ pub mod real {
         ))
     }
 
+    /// The stain `id` names: a preset by its file's name, or a debug view by its source's id (`debug/checks/word`).
+    fn named_stain(id: &str) -> Result<engine::contract::stain::graph::StainGraph, String> {
+        let presets = engine::contract::stain::preset::library().map_err(|e| e.to_string())?;
+        if let Some(p) = presets.into_iter().find(|p| p.id == id) {
+            return Ok(p.graph);
+        }
+        engine::contract::stain::assembled::library()
+            .map_err(|e| e.to_string())?
+            .into_iter()
+            .find(|e| e.id == id)
+            .and_then(|e| e.graph)
+            .ok_or(format!("capture: --stain names no stain `{id}`"))
+    }
+
     /// The real side the capture shoots: at the capture's view ([`capture_view`]), not the start state, following the
     /// quads through the threaded march like the window does, over a blank canvas. Nothing is computed here: the
     /// capture's first frames ask for the quads and wait until the view is finished ([`capture::finished`]).
@@ -288,12 +302,7 @@ pub mod real {
                 .ok_or("capture: --masses are not positive")?;
         }
         if let Some(id) = stain {
-            let id = engine::contract::stain::preset::library()
-                .map_err(|e| e.to_string())?
-                .into_iter()
-                .find(|p| p.id == id && !p.locked())
-                .ok_or(format!("capture: --stain names no production stain `{id}`"))?;
-            render.stain_graph = id.graph;
+            render.stain_graph = named_stain(id)?;
         }
         if let Some(t) = horizon {
             sim.horizon.t = t.parse().map_err(|_| format!("capture: --horizon `{t}`"))?;

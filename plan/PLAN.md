@@ -370,7 +370,11 @@ only integrates the starting systems the CPU hands it.
 - Checkerboard march: a per-pixel phase mask over whole sample bundles (TASK-M4-11)
 - Checkerboard self-erasing: catch-up at rest, the three-state control and export force-off (TASK-M4-12)
 - FTLE on the GPU: the f32 shadow form and the horizon map (TASK-M4-13)
-- Seam cross-check views on GPU payloads, and the live steps-per-interval heatmap (TASK-M4-14)
+- Seam cross-check views on GPU payloads, and the live steps-per-interval heatmap (TASK-M4-14). Built: the views are
+  locked Debug stains, `validation::cross_checks` follows every landing of a kept march on the CPU and on a device, and
+  `gate cross-check-tolerances` holds the two tolerances. The heatmap hatches under the checkerboard and in the browser's
+  stepped march, where no interval is counted; the winding view does not check the phase against the current shape's
+  longitude
 - The closure field on the Config α×β z_q = 0 plane: free-fall orbits light up (TASK-M4-15)
 - The pixel inspector's engine side: f64 trace, f32 GPU trace and the divergence overlay (TASK-M4-16). Built
   (`engine::inspector::traces`, `cargo xtask gate f32-horizon`); the horizon is measured on the CPU's lanes and lavapipe,

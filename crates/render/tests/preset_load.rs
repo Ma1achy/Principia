@@ -175,7 +175,17 @@ fn debug_groups_hold() {
             "{id}"
         );
     }
-    assert_eq!(group_of("debug/s_cache_age"), Some(DebugGroup::Profiling));
+    for id in [
+        "s_cache_age",
+        "derived/total_substeps_log2",
+        "accumulators/interval_steps",
+    ] {
+        assert_eq!(
+            group_of(&format!("debug/{id}")),
+            Some(DebugGroup::Profiling),
+            "{id}"
+        );
+    }
     assert_eq!(group_of("map/outcome_state"), None);
 }
 

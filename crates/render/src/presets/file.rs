@@ -74,6 +74,7 @@ pub fn group_of(id: &str) -> Option<DebugGroup> {
         "s_depth" | "s_impurity" | "s_state" | "s_spread" | "s_suspect" | "s_priority"
         | "s_coherence" | "s_ancestor_gap" => DebugGroup::QuadStructure,
         "s_cache_age" => DebugGroup::Profiling,
+        "accumulators/interval_steps" => DebugGroup::Profiling,
         r if r.starts_with("derived/total_substeps") => DebugGroup::Profiling,
         _ => DebugGroup::Diagnostic,
     })
