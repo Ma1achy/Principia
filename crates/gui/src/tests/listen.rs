@@ -1271,11 +1271,14 @@ enum Cursor {
     Pinned,
 }
 
-/// One arm of [`listen_frames`]: the milliseconds each frame took while the map computed and after, the seconds the map
-/// took to come in, and how many frames had a longer run shown or in the making, while it computed and after.
+/// One arm of [`listen_frames`]: the milliseconds each frame took while the map computed and after, those after that
+/// a longer run was in the making in and those it was shown in, the seconds the map took to come in, and how many frames
+/// had a longer run shown or in the making, while it computed and after.
 struct Arm {
     computing: Vec<f64>,
     idle: Vec<f64>,
+    making: Vec<f64>,
+    shown: Vec<f64>,
     map: f64,
     onward: [usize; 2],
 }
@@ -1341,6 +1344,8 @@ impl Bench {
         let mut got = Arm {
             computing: vec![],
             idle: vec![],
+            making: vec![],
+            shown: vec![],
             map: f64::NAN,
             onward: [0; 2],
         };
@@ -1376,6 +1381,15 @@ impl Bench {
                 }
             } else {
                 got.idle.push(ms);
+                if self.app.listen.going_on(map) {
+                    let making = self.app.listen.pending();
+                    let of = if making {
+                        &mut got.making
+                    } else {
+                        &mut got.shown
+                    };
+                    of.push(ms);
+                }
             }
             got.onward[usize::from(!got.map.is_nan())] +=
                 usize::from(self.app.listen.going_on(map));
@@ -1477,7 +1491,8 @@ fn listen_dwell_leaves_the_map() {
 }
 
 /// Whether the longer run delays a frame or the map's quads: each arm with Listen's horizon at 400 against the same with it
-/// at the map's own, in turn, four times, over a map of one quad marched on the CPU's threads.
+/// at the map's own, in turn, four times, over a map of one quad marched on the CPU's threads. The control runs twice in
+/// each turn: how far its two arms are apart is what the machine does by itself.
 ///
 /// Criteria, fixed before this form's first run in a release build: over the four, the 99th percentile frame is within
 /// 1 ms of the control's while the map computes and after, and the map's median time to come in within 5 % of the
@@ -1493,31 +1508,38 @@ fn listen_frames() {
             Cursor::StopAndGo,
             Cursor::Pinned,
         ] {
-            let mut of = [(); 2].map(|()| (vec![], vec![], vec![], [0; 2]));
-            for k in 0..8 {
-                let arm = bench.arm(cursor, k % 2 == 1, in_frames);
-                let sum = &mut of[k % 2];
+            let mut of = [(); 3].map(|()| (vec![], vec![], vec![], vec![], vec![], [0; 2]));
+            for k in 0..12 {
+                let arm = bench.arm(cursor, k % 3 == 1, in_frames);
+                let sum = &mut of[k % 3];
                 sum.0.extend(arm.computing);
                 sum.1.extend(arm.idle);
-                sum.2.push(arm.map);
-                for (sum, n) in sum.3.iter_mut().zip(arm.onward) {
+                sum.2.extend(arm.making);
+                sum.3.extend(arm.shown);
+                sum.4.push(arm.map);
+                for (sum, n) in sum.5.iter_mut().zip(arm.onward) {
                     *sum += n;
                 }
             }
-            for (name, (busy, idle, mut map, onward)) in ["control", "longer "].into_iter().zip(of)
-            {
+            let names = ["control", "longer ", "control again"];
+            for (name, (busy, idle, making, shown, mut map, onward)) in names.into_iter().zip(of) {
                 let of = |mut f: Vec<f64>| {
+                    if f.is_empty() {
+                        return "none".to_string();
+                    }
                     f.sort_by(f64::total_cmp);
                     let q = |p: f64| f[((f.len() - 1) as f64 * p) as usize];
                     let (mid, high, most) = (q(0.5), q(0.99), q(1.0));
-                    format!("{mid:.2} / {high:.2} / {most:.2}")
+                    format!("{mid:.2} / {high:.2} / {most:.2} of {}", f.len())
                 };
                 map.sort_by(f64::total_cmp);
                 println!(
-                    "{} {cursor:?} {name}: frame median / p99 / longest, computing {} ms, idle {} ms; map in {:.2?} s; frames with a longer run {onward:?}",
+                    "{} {cursor:?} {name}: frame median / p99 / longest, computing {}, idle {} (longer run in the making {}, shown {}) ms; map in {:.2?} s; frames with a longer run {onward:?}",
                     if in_frames { "in frames" } else { "on thread" },
                     of(busy),
                     of(idle),
+                    of(making),
+                    of(shown),
                     map,
                 );
                 if !in_frames && matches!(cursor, Cursor::Held) && name == "longer " {

@@ -314,7 +314,7 @@ pub enum Worker {
 
 /// The part of a frame [`Worker::Frames`] takes, in seconds: more for the run under the cursor than for one going on.
 const SLICE: f64 = 0.004;
-const ONWARD_SLICE: f64 = 0.002;
+const ONWARD_SLICE: f64 = 0.0005;
 
 impl Worker {
     /// The build's own: a thread where there are threads.
