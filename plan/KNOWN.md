@@ -242,3 +242,6 @@ delete its line when it's done.
 - **In the browser, Listen's sound is computed on the page's own thread.** cpal's browser output calls back there, so a
   long frame or an analysis can leave a gap in the sound; an audio worklet would give it a thread. Heard in Chromium
   only: Safari may refuse the audio context, which is opened from a frame rather than in the click.
+- **The equilateral start at rest is not labelled a triple collision.** At `z = 0` the three bodies fall together
+  exactly, the march steps through the meeting, and `Run::ended_at` calls the run bounded at `t = 60` with the bodies
+  flung out to some 23,000 times the starting radius. Starts beside it are ordinary.
