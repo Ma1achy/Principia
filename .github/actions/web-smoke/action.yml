@@ -26,6 +26,10 @@ runs:
           node smoke.mjs "${{ inputs.site }}" --browser "$browser" --shots "${{ inputs.shots }}" || status=1
         done
         exit $status
+    - name: The page's memory does not grow while it sits idle
+      shell: bash
+      working-directory: web/skeleton/runner
+      run: node smoke.mjs "${{ inputs.site }}" --browser chromium --only memory
     - name: Every control fails in its own check
       shell: bash
       working-directory: web/skeleton/runner
