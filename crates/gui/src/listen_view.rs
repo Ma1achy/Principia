@@ -650,7 +650,11 @@ pub fn window(listen: &mut Listen, ctx: &egui::Context, rect: Rect, head: Option
                         .show(ui, |ui| {
                             for (label, value) in &rows {
                                 ui.label(*label);
-                                ui.label(value);
+                                // Wrapped: a long value would widen the window over the figure.
+                                ui.vertical(|ui| {
+                                    ui.set_max_width(rect.width() - 160.0);
+                                    ui.label(value);
+                                });
                                 ui.end_row();
                             }
                         });

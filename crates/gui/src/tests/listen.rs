@@ -175,9 +175,6 @@ fn listen_hover_run_on_the_real_engine() {
     });
 }
 
-/// The widest choice a control shows.
-const WIDEST: &str = "follows the shape's movement";
-
 #[test]
 fn listen_window_shows_with_listen_on_only() {
     let mut app = real_app();
@@ -214,6 +211,13 @@ fn listen_window_shows_with_listen_on_only() {
     };
     assert_eq!(missing(&on), Vec::<&str>::new(), "controls not shown");
     assert!(on.iter().any(|t| t == "Sine (pure)"), "no instrument shown");
+    // The readouts lengthen as the run lands: measure and scroll after it.
+    let start = std::time::Instant::now();
+    while app.listen.analysed.is_none() {
+        assert!(start.elapsed().as_secs() < 50, "no run landed");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        let _ = h.frame(&mut app, Vec::new());
+    }
     // With the controls first, all of the sound's own are in the window unscrolled.
     app.listen.controls_first = true;
     for _ in 0..3 {
@@ -230,29 +234,22 @@ fn listen_window_shows_with_listen_on_only() {
             .rect
     };
     let left = label("instrument").unwrap()[0];
-    let check_fits = |rects: &[[f64; 4]]| {
-        let scale = f64::from(crate::capture::PIXELS_PER_POINT);
-        let foot = f64::from(layout.trajectory.bottom()) * scale;
-        let low = rects.iter().fold(0.0, |low, r| r[3].max(low));
-        assert!(
-            low > 0.0 && low < foot,
-            "a control ends at {low}, the window at {foot}"
-        );
-        // The first column with the widest choice beside it, within the panel less its margins.
-        let most = (f64::from(layout.trajectory.width()) - 20.0) * scale;
-        let first = rects.iter().filter(|r| r[0] == left);
-        let first = first.fold(0.0, |wide, r| (r[2] - r[0]).max(wide));
-        let choice = names.iter().find(|n| n.name == WIDEST).unwrap();
-        let choice = choice.rect.unwrap();
-        let wide = first + 15.0 + choice[2] - choice[0];
-        assert!(wide <= most, "the controls take {wide} of {most} pixels");
-    };
+    let scale = f64::from(crate::capture::PIXELS_PER_POINT);
+    let (edge, foot) = (layout.trajectory.left(), layout.trajectory.bottom());
+    let (edge, foot) = (f64::from(edge) * scale, f64::from(foot) * scale);
     let mine: Vec<[f64; 4]> = names.iter().filter(mine).filter_map(|n| n.rect).collect();
-    check_fits(&mine);
-    rejects_with("a label that widens the window", "of 5", || {
-        let mut mine = mine.clone();
-        mine.push([left, 0.0, left + 262.0, 20.0]);
-        check_fits(&mine);
+    let low = mine.iter().fold(0.0, |low, r| r[3].max(low));
+    assert!(
+        low > 0.0 && low < foot,
+        "a control ends at {low}, the window at {foot}"
+    );
+    // A window wider than the panel is pushed left, under the figure.
+    let check_inside = |left: f64| {
+        assert!(left >= edge, "the labels start at {left}, left of {edge}");
+    };
+    check_inside(left);
+    rejects_with("a window pushed over the figure", "left of", || {
+        check_inside(left - 40.0);
     });
     app.listen.controls_first = false;
     // `reset` puts the sound's own controls back too.
@@ -261,13 +258,6 @@ fn listen_window_shows_with_listen_on_only() {
     app.listen.voicing.crush.on = true;
     let on = frame_texts(&mut h, &mut app);
     assert!(on.iter().any(|t| t == "Gong"), "no instrument shown");
-    // The readouts lengthen as the run lands: scroll after it.
-    let start = std::time::Instant::now();
-    while app.listen.analysed.is_none() {
-        assert!(start.elapsed().as_secs() < 50, "no run landed");
-        std::thread::sleep(std::time::Duration::from_millis(5));
-        let _ = h.frame(&mut app, Vec::new());
-    }
     // The button is under the controls: the wheel over the window brings it up.
     let over = layout.trajectory.center() + egui::vec2(0.0, 60.0);
     let _ = h.frame(&mut app, vec![Event::PointerMoved(over)]);
@@ -290,7 +280,6 @@ fn listen_window_shows_with_listen_on_only() {
     let left = label.rect.unwrap()[0];
     let r = names.iter().filter(|n| of(n, "reset"));
     let r = r.filter_map(|n| n.rect).find(|r| r[0] == left).unwrap();
-    let scale = f64::from(crate::capture::PIXELS_PER_POINT);
     let middle = |a: f64, b: f64| ((a + b) / 2.0 / scale) as f32;
     let button = egui::pos2(middle(r[0], r[2]), middle(r[1], r[3]));
     assert!(

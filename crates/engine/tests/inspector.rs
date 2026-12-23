@@ -2714,6 +2714,56 @@ mod control_listen_chord {
     );
 }
 
+// listen_fallback_pan: a frame with no spectral line is heard by its mean rates, each no farther aside than a line.
+//
+// Criterion, fixed before the run: rates wholly to either side sound at pan ∓0.9 exactly, in mono at 0.
+
+/// The pans of the head's lines where its frame has mean rates and no peaks.
+fn fallback_pans(channels: Channels) -> Vec<f64> {
+    let s = Settings {
+        channels,
+        ..Settings::default()
+    };
+    let mut l = Listening::of(&run_of(&eight_ic(1.0, 1.0), 20.0), &s);
+    for (_, frame) in &mut l.frames {
+        frame.mono.clear();
+        frame.rates = [-1.0, 1.0]
+            .map(|pan| sonify::Rate {
+                f: pan * 0.5,
+                weight: 1.0,
+                pan,
+            })
+            .to_vec();
+    }
+    l.head(10.0).lines.iter().map(|l| l.pan).collect()
+}
+
+fn check_pans(pans: &[f64], want: [f64; 2]) {
+    assert_eq!(pans, want, "a rate is heard too far aside");
+}
+
+#[test]
+fn listen_fallback_pan() {
+    check_pans(&fallback_pans(Channels::Winding), [-0.9, 0.9]);
+    check_pans(&fallback_pans(Channels::Mono), [0.0, 0.0]);
+}
+
+mod control_listen_fallback_pan {
+    use super::*;
+    negative_control!(
+        listen_fallback_pan,
+        "a rate's pan taken whole",
+        expected = "too far aside",
+        check_pans(
+            &fallback_pans(Channels::Winding)
+                .iter()
+                .map(|p| p / 0.9)
+                .collect::<Vec<_>>(),
+            [-0.9, 0.9]
+        )
+    );
+}
+
 // listen_ending: a run's ending names the bodies that met or left.
 //
 // Criterion, fixed before the run: of the starts below, six end in a collision, over all three pairs, and four in an

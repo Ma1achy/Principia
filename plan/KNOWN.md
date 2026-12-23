@@ -242,6 +242,7 @@ delete its line when it's done.
 - **In the browser, Listen's sound is computed on the page's own thread.** cpal's browser output calls back there, so a
   long frame or an analysis can leave a gap in the sound; an audio worklet would give it a thread. Heard in Chromium
   only: Safari may refuse the audio context, which is opened from a frame rather than in the click.
-- **The equilateral start at rest is not labelled a triple collision.** At `z = 0` the three bodies fall together
-  exactly, the march steps through the meeting, and `Run::ended_at` calls the run bounded at `t = 60` with the bodies
-  flung out to some 23,000 times the starting radius. Starts beside it are ordinary.
+- **Starts at or beside the equilateral triangle at rest can pass through the triple collision unlabelled.** On the
+  `z_α`, `z_β` plane, `z = 0` and starts up to 0.002 from it end "bounded" at `t = 60` with the bodies flung out to
+  between 900 and 270,000 starting radii, at an energy of −0.19: the march steps through the meeting, at `t` near 2.53. Other starts as near
+  are labelled a collision there, as are those from 0.008 out, or a plain escape.
