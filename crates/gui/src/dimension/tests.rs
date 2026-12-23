@@ -6,13 +6,15 @@
 //!   is asked for on the first frame. Control: each judged as the other.
 //! - Counting again at other levels asks for no quad again; another region gives the grid up and begins its own. Control:
 //!   the first region's judged as another.
+//! - A region replaced twice while the first grid's quad is held on the device: one quad is on it at most, no frame waits
+//!   for it, and once it is let go the last region's grid alone is marched and finishes. Control: two at once.
 //! - On `(L_z, E)` with `L_z` linear, where part of the square is no system, the window's shares are the legend's of the
 //!   same samples to its written decimal, the systems counted are the samples the legend counts, and fewer than all.
 //!   Control: the shares taken over every sample, systems or not.
 //! - Of a region with no system in it every share reads "—" and none a number.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use engine::contract::legend::drawn;
@@ -223,4 +225,86 @@ fn a_region_with_no_system_reads_a_dash() {
     dashes(&none);
     let some = measured([0.0, 0.0, 1.0, 1.0]);
     rejects("a region with systems in it", || dashes(&some));
+}
+
+/// Holds every quad until it is let go, and counts those on the device at once.
+#[derive(Clone, Default)]
+struct Gated(Arc<(Mutex<Gate>, Condvar)>);
+
+#[derive(Default)]
+struct Gate {
+    open: bool,
+    here: usize,
+    most: usize,
+    asked: Vec<SimConfig>,
+}
+
+impl FieldBackend for Gated {
+    fn field(&self, sim: &SimConfig, size: [usize; 2]) -> Result<Field, FieldError> {
+        Cpu.field(sim, size)
+    }
+
+    fn stored_until(
+        &self,
+        sim: &SimConfig,
+        size: [usize; 2],
+        cancel: &Cancel,
+    ) -> Result<Option<Stored>, FieldError> {
+        let (gate, moved) = &*self.0;
+        let mut g = gate.lock().expect("the gate");
+        g.here += 1;
+        g.most = g.most.max(g.here);
+        g.asked.push(sim.clone());
+        moved.notify_all();
+        // A round already submitted runs to its end, whatever is cancelled.
+        let mut g = moved.wait_while(g, |g| !g.open).expect("the gate");
+        g.here -= 1;
+        drop(g);
+        Cpu.stored_until(sim, size, cancel)
+    }
+}
+
+/// Lets every quad go when dropped, so a failed check does not leave the tool's drop waiting for a held one.
+struct LetGo(Gated);
+
+impl Drop for LetGo {
+    fn drop(&mut self) {
+        let (gate, moved) = &*self.0 .0;
+        gate.lock().unwrap_or_else(|e| e.into_inner()).open = true;
+        moved.notify_all();
+    }
+}
+
+#[test]
+fn a_region_replaced_puts_one_measurement_on_the_device_at_most() {
+    let gated = Gated::default();
+    let mut tool = Tool {
+        backend: Some((Arc::new(gated.clone()), gpu())),
+        ..tool(&Asked::default(), gpu())
+    };
+    let let_go = LetGo(gated.clone());
+    let (gate, moved) = &*gated.0;
+    tool.start(region(0.25));
+    tool.run();
+    let held = gate.lock().expect("the gate");
+    drop(moved.wait_while(held, |g| g.here == 0).expect("the gate"));
+    for x in [0.3, 0.35] {
+        tool.start(region(x));
+        for _ in 0..5 {
+            assert!(tool.run(), "the grid is not waited for");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+    let check = |most: usize| assert_eq!(most, 1, "measurements on the device at once");
+    let (most, first) = {
+        let g = gate.lock().expect("the gate");
+        (g.most, g.asked.len())
+    };
+    check(most);
+    rejects("two at once", || check(2));
+    drop(let_go);
+    finish(&mut tool);
+    let g = gate.lock().expect("the gate");
+    check(g.most);
+    assert_eq!(g.asked.len(), first + CUT.across * CUT.across);
 }

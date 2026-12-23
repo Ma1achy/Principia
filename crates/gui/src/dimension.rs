@@ -7,7 +7,8 @@
 //! **Where the grid runs.** On the figure's own backend, on a thread of the grid's: at once on the GPU, and on the CPU
 //! once the count is done. In the browser it is then marched in the count's share of the frame. Don't start the CPU's
 //! beside the count: they share the worker pool, and a batch the frame waits for would wait behind a whole quad. A grid
-//! given up is kept until its thread ends, since dropping it before would hold the frame.
+//! given up is kept until its thread ends, since dropping it before would hold the frame, and the next is begun only
+//! then: its last round may still be on the device, and a measurement is one round beside the view's at most.
 //!
 //! **Where the count runs.** The same stepped count in both builds: each frame spends up to [`FRAME_BUDGET`] on batches of
 //! simulations, the batch sized from how long the last one took. Natively a batch is marched on the engine's worker
@@ -310,7 +311,8 @@ impl Tool {
         if self.counts.is_some() {
             return false;
         }
-        if self.grid.is_none() && counting && self.next_device() == Device::Cpu {
+        let shared = counting && self.next_device() == Device::Cpu;
+        if self.grid.is_none() && (shared || !self.ending.is_empty()) {
             return true;
         }
         let grid = self.grid.get_or_insert_with(|| match self.backend.clone() {
