@@ -540,6 +540,10 @@ fn check_small_device(side: RealSide) {
         rows.contains(&("N", "32 → 16".to_owned())),
         "N is not lowered: {rows:?}"
     );
+    assert!(
+        rows.contains(&("N limit", "quads: 4 of 2 MiB".to_owned())),
+        "{rows:?}"
+    );
     let home = side.engine().snapshot().sim.plane.clone();
     look(&mut side, &home, 1.0, [1.0, 1.0]);
     Seen::default().settle_from_blank(&mut side);

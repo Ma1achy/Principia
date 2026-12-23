@@ -6,7 +6,7 @@
 //! the last frame's view's, and the quads a pan is about to be drawn from are let go.
 
 use engine::contract::log::{Severity, Source};
-use engine::memory::budget::{self, Budget, Limits, Shares, Why};
+use engine::memory::budget::{self, Budget, Limits, MarchSize, Shares, Why};
 use engine::memory::device::{self, Available};
 use engine::memory::estimate;
 use engine::memory::pressure::{self, State};
@@ -52,8 +52,9 @@ pub(super) struct Memory {
     unsettled: bool,
     /// The cache's evictions as the last frame left them.
     evicted: u64,
-    /// The bytes a kept march takes, by the last ones kept.
-    march: usize,
+    march: MarchSize<(usize, bool)>,
+    /// `N` as last noted in the console.
+    noted_n: Option<usize>,
     /// The memory taken for the device's: a test's.
     #[cfg(test)]
     device: Option<Available>,
@@ -152,6 +153,8 @@ pub struct Reading {
     pub copies: [u32; 2],
     /// `N` as asked and as run.
     pub n: [usize; 2],
+    /// The bytes a view at the `N` asked for needs and the cap, where they lowered it.
+    pub n_limit: Option<[usize; 2]>,
     /// Why `E` is run lower than asked.
     pub lowered: Option<Why>,
     /// The bytes the browser's page has taken, which it never gives back.
@@ -160,6 +163,10 @@ pub struct Reading {
 
 fn mib(bytes: u64) -> String {
     format!("{:.0}", bytes as f64 / f64::from(1u32 << 20))
+}
+
+fn limit_text([need, of]: [usize; 2]) -> String {
+    format!("{} of {} MiB", mib(need as u64), mib(of as u64))
 }
 
 /// `E` as the tier it is named by, where one is: the cheapest where two share it.
@@ -209,6 +216,9 @@ impl Reading {
         if self.n[0] != self.n[1] {
             rows.push(("N", format!("{} → {}", self.n[0], self.n[1])));
         }
+        if let Some(limit) = self.n_limit {
+            rows.push(("N limit", format!("quads: {}", limit_text(limit))));
+        }
         if let Some(page) = self.page {
             rows.push(("page memory", format!("{} MiB", mib(page))));
         }
@@ -241,9 +251,8 @@ impl RealSide {
                 .bytes,
             samples: self.canvas.as_ref().map_or(usize::MAX, |c| c.max_samples()),
         };
-        if self.marched.kept_bytes > 0 {
-            self.memory.march = self.marched.kept_bytes / self.marched.kept.max(1);
-        }
+        let (kept, bytes) = (self.marched.kept, self.marched.kept_bytes);
+        self.memory.march.see((n, self.use_gpu), kept, bytes);
         let was = self.memory.budget.fit().copied();
         let mut held = std::mem::take(&mut self.memory.budget);
         held.follow(&asked, &limits, &mut |bytes| self.memory.reserve(bytes));
@@ -271,6 +280,19 @@ impl RealSide {
             );
             self.note(Severity::Warn, Source::Integrator, line);
         }
+        let limit = self.n_limit();
+        if self.memory.noted_n.replace(n) != Some(n) {
+            if let Some(limit) = limit {
+                let line = format!("N: {} → {n} · quads: {}", self.quad_n, limit_text(limit));
+                self.note(Severity::Warn, Source::Integrator, line);
+            }
+        }
+    }
+
+    /// What a view at the `N` asked for needs and the cap, where that lowered it.
+    fn n_limit(&self) -> Option<[usize; 2]> {
+        let (cap, asked) = (self.memory.budget.cap()?, self.quad_n);
+        (self.n_within(asked) < asked).then(|| [budget::least_cap(asked), cap])
     }
 
     /// The most leaves of `n × n` texels the view's tree may have in the cache's share.
@@ -284,9 +306,12 @@ impl RealSide {
         if self.memory.cache.is_some() || self.memory.fault == Some(MemoryFault::KeepsN) {
             return n;
         }
-        let Some(cap) = self.memory.budget.cap() else {
-            return n;
-        };
+        // Before the first frame the reading itself, or the first fit would be at an `N` that never runs.
+        let cap = self
+            .memory
+            .budget
+            .cap()
+            .unwrap_or_else(|| budget::cap(self.memory.available(self.cache.bytes()).bytes));
         let least = crate::real::QUAD_RESOLUTIONS[0];
         crate::real::QUAD_RESOLUTIONS
             .into_iter()
@@ -296,16 +321,10 @@ impl RealSide {
     }
 
     /// The marches of `keep`, most useful first, that their share holds, by what the last marches kept took each. Don't
-    /// divide by the marches kept now: with none kept the share would hold any number, and every other frame would keep
-    /// them all.
+    /// go by the marches kept now: with none kept the share would hold any number, and every other frame would keep them
+    /// all.
     pub(super) fn marches_within<'a>(&self, keep: &'a [QuadKey]) -> &'a [QuadKey] {
-        let per = self.memory.march;
-        let most = self
-            .memory
-            .shares()
-            .marches
-            .checked_div(per)
-            .unwrap_or(usize::MAX);
+        let most = self.memory.march.within(self.memory.shares().marches);
         &keep[..keep.len().min(most)]
     }
 
@@ -431,6 +450,7 @@ impl RealSide {
             waiting: self.waiting(),
             copies: [self.memory.asked, self.settings.copies],
             n: [self.quad_n, self.quad_n()],
+            n_limit: self.n_limit(),
             lowered: self.memory.budget.fit().and_then(|f| f.lowered),
             page: device::page(),
         }

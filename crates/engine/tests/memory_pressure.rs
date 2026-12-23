@@ -25,6 +25,8 @@
 //! - `leaves_fit_out_of_pressure`: for caps from 1 MiB to 8 GiB at five `N` and four plane counts, the view's quads, a
 //!   third as many ancestors and the root at two landings are at most the pressure's onset, and one leaf more would not
 //!   be, but for the one leaf always given. Control: leaves counted without the second landing.
+//! - `a_march_size_is_of_its_own_n`: after `N` falls from 256, whose marches are larger than their share, to 64, marches are
+//!   kept again, and eight of them once one's size is seen. Control: the size carried over the change.
 //! - `free_memory_counts_what_is_held`: on a system that counts this process's pages as available, as macOS does, and on
 //!   one that does not, quads stored leave the cap where it was to a byte. Controls: a cap on the free memory alone; the
 //!   system's own figure of what is available.
@@ -510,6 +512,34 @@ negative_control!(
     "leaves counted without the second landing",
     expected = "are under pressure",
     check_leaves(&|cache, n, planes| budget::leaves_within(2 * cache, n, planes))
+);
+
+/// 114 MB marches at `N = 256`, then `N = 64`, whose first two frames still count the old ones and keep none after.
+fn check_march_size(kind: &dyn Fn(usize) -> usize) {
+    let (large, share) = (114_000_000, 57_000_000);
+    let mut size = budget::MarchSize::default();
+    for _ in 0..4 {
+        size.see(kind(256), 2, 2 * large);
+    }
+    assert_eq!(size.within(share), 0, "a march larger than the share");
+    for (kept, bytes) in [(2, 2 * large), (2, 2 * large), (0, 0), (0, 0)] {
+        size.see(kind(64), kept, bytes);
+    }
+    assert!(size.within(share) > 0, "no march of the smaller N is kept");
+    size.see(kind(64), 4, 4 * large / 16);
+    assert_eq!(size.within(share), 8);
+}
+
+#[test]
+fn a_march_size_is_of_its_own_n() {
+    check_march_size(&|n| n);
+}
+
+negative_control!(
+    a_march_size_is_of_its_own_n,
+    "a size carried over a change of N",
+    expected = "no march of the smaller N is kept",
+    check_march_size(&|_| 0)
 );
 
 // ── the device ───────────────────────────────────────────────────────────────────────────────────────────────────────

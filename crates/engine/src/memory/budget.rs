@@ -64,6 +64,12 @@ pub fn least_leaves() -> usize {
     2 * 2
 }
 
+/// The least cap that holds a view of quads of `n × n` texels, one copy each, out of pressure.
+pub fn least_cap(n: usize) -> usize {
+    let view = held(with_ancestors(least_leaves()), n, 1);
+    (view as f64 / MEMORY_PRESSURE_ONSET.number()) as usize
+}
+
 /// Whether a cap of `cap` bytes holds a view of quads of `n × n` texels, one copy each: one that does not needs a
 /// smaller `n`, since no level covers every view with fewer than [`least_leaves`].
 pub fn holds_a_view(cap: usize, n: usize) -> bool {
@@ -243,6 +249,50 @@ pub fn reserve(bytes: usize) -> bool {
     // Without this the compiler may drop the unused block and answer that it was granted.
     std::hint::black_box(&block);
     granted
+}
+
+/// The bytes one kept march takes, by the marches last kept of the same `kind`: their `N` and their device.
+#[derive(Clone, Copy, Debug)]
+pub struct MarchSize<K> {
+    kind: Option<K>,
+    /// The kind was the last frame's too.
+    settled: bool,
+    bytes: Option<usize>,
+}
+
+impl<K> Default for MarchSize<K> {
+    fn default() -> Self {
+        Self {
+            kind: None,
+            settled: false,
+            bytes: None,
+        }
+    }
+}
+
+impl<K: PartialEq> MarchSize<K> {
+    /// Takes in a frame's count: `kept` marches of `bytes` in all. A change of kind forgets the size, and the counts of
+    /// that frame and the next are still the old kind's. Don't carry a size over: a large one would keep no march of the
+    /// small kind, and with none kept nothing would ever put it right.
+    pub fn see(&mut self, kind: K, kept: usize, bytes: usize) {
+        if self.kind.as_ref() != Some(&kind) {
+            *self = Self {
+                kind: Some(kind),
+                ..Self::default()
+            };
+        } else if !self.settled {
+            self.settled = true;
+        } else if bytes > 0 {
+            self.bytes = Some(bytes / kept.max(1));
+        }
+    }
+
+    /// How many marches a share of `share` bytes holds: any number while their size is not known.
+    pub fn within(&self, share: usize) -> usize {
+        self.bytes
+            .and_then(|b| share.checked_div(b))
+            .unwrap_or(usize::MAX)
+    }
 }
 
 /// The budget as the session goes: the fit and the shares under the last free memory acted on.
