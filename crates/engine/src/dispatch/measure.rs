@@ -95,8 +95,8 @@ pub struct Uniform {
 }
 
 impl Uniform {
-    /// The region `rect = [u₀, v₀, u₁, v₁]` of `anchor`'s plane, in the coordinates of a quad's rectangle, cut as `cut`, marched on a thread through `backend`,
-    /// which computes on `device`.
+    /// The region `rect = [u₀, v₀, u₁, v₁]` of `anchor`'s plane, in the coordinates of a quad's rectangle, cut as `cut`,
+    /// marched on a thread through `backend`, which computes on `device`.
     pub fn threaded(
         anchor: &SimConfig,
         rect: [f64; 4],
