@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use eframe::egui::{self, ViewportId};
 
-use super::support::{headless, mock_app, rejects};
+use super::support::{headless, mock_app, rejects_with};
 use crate::pace::{next_frame, Pace, MOST};
 
 /// The delay the playing app asks its next frame after, with `unfinished` frames, counted or not.
@@ -47,7 +47,9 @@ fn check_held(counted: bool) {
 fn a_playing_app_waits_for_a_gpu_that_is_behind() {
     assert!(delay(MOST - 1, true) < Duration::from_secs(1), "stopped");
     check_held(true);
-    rejects("frames nobody counts", || check_held(false));
+    rejects_with("frames nobody counts", "the GPU behind", || {
+        check_held(false)
+    });
 }
 
 /// Draws whenever egui asks, as the page does, on a GPU that finishes one frame in every three draws at most, and
@@ -66,7 +68,8 @@ fn most_unfinished(ask: impl Fn(&egui::Context)) -> usize {
     for turn in 0..300 {
         if due.swap(false, Ordering::SeqCst) {
             frames.push_back(pace.begin(&ctx));
-            let _ = ctx.run_ui(egui::RawInput::default(), |ui| ask(ui.ctx()));
+            let mut out = ctx.run_ui(egui::RawInput::default(), |ui| ask(ui.ctx()));
+            out.textures_delta.clear();
             drawn += 1;
         }
         most = most.max(frames.len());
@@ -88,7 +91,7 @@ fn check_bounded(ask: impl Fn(&egui::Context)) {
 #[test]
 fn frames_never_queue_up_behind_a_slow_gpu() {
     check_bounded(next_frame);
-    rejects("frames asked of egui directly", || {
+    rejects_with("frames asked of egui directly", "frames unfinished", || {
         check_bounded(egui::Context::request_repaint);
     });
 }
@@ -147,6 +150,6 @@ fn nothing_asks_for_a_frame_around_the_pace() {
     ] {
         let mut broken = files.clone();
         broken.push((src.join("windows/new.rs"), ask.to_owned()));
-        rejects(ask, || check_only_the_pace_asks(&broken));
+        rejects_with(ask, "windows/new.rs", || check_only_the_pace_asks(&broken));
     }
 }
