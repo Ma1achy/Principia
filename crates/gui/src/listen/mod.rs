@@ -109,6 +109,8 @@ pub struct Listen {
     pub(crate) known: Option<Known>,
     /// Puts the controls above the readouts and the plots (a capture's step, which has no scrolling).
     pub controls_first: bool,
+    /// Puts the known orbits, the sweep and the readouts above the plots, for a capture too.
+    pub readout_first: bool,
     pub(crate) heard: Option<Heard>,
     /// Counts the readings that came in, so the spectrogram's texture is made once for each.
     generation: u64,
@@ -160,6 +162,7 @@ impl Listen {
             sweep_asked: false,
             known: None,
             controls_first: false,
+            readout_first: false,
             heard: None,
             generation: 0,
             texture: None,
@@ -573,12 +576,9 @@ impl Listen {
         rows
     }
 
-    /// The voices heard, the loudest first.
+    /// The voices heard, those at one pitch together, the loudest first.
     pub fn strongest(&self) -> Vec<(f64, [f64; 2])> {
-        let mut voices: Vec<_> = self.voices().collect();
-        let power = |v: &(f64, [f64; 2])| v.1[0] * v.1[0] + v.1[1] * v.1[1];
-        voices.sort_by(|a, b| power(b).total_cmp(&power(a)));
-        voices
+        at_one_pitch(self.voices().collect())
     }
 
     /// Why nothing sounds, where nothing does: `head` the playhead's time while the sound follows it.
@@ -597,6 +597,24 @@ impl Listen {
             None
         }
     }
+}
+
+/// `from` with those within a cent of each other added up, the loudest first. A line of both ears is a voice in each,
+/// and the two start together, so their gains add.
+pub fn at_one_pitch(mut from: Vec<(f64, [f64; 2])>) -> Vec<(f64, [f64; 2])> {
+    from.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut voices: Vec<(f64, [f64; 2])> = Vec::with_capacity(from.len());
+    for (hz, ears) in from {
+        match voices.last_mut() {
+            Some((at, sum)) if 1200.0 * libm::log2(hz / *at) < 1.0 => {
+                *sum = [sum[0] + ears[0], sum[1] + ears[1]];
+            }
+            _ => voices.push((hz, ears)),
+        }
+    }
+    let power = |v: &(f64, [f64; 2])| v.1[0] * v.1[0] + v.1[1] * v.1[1];
+    voices.sort_by(|a, b| power(b).total_cmp(&power(a)));
+    voices
 }
 
 /// The labels of the strongest voices.

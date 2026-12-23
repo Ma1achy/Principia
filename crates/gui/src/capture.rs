@@ -37,6 +37,8 @@ pub enum Step {
     Listen,
     /// Put the Listen window's controls above its readouts.
     ListenControls,
+    /// Put the known orbits, the sweep and the readouts above the plots.
+    ListenReadout,
     /// Hold the cursor on a run that is bounded at the map's horizon and goes on to Listen's.
     ListenHold,
     /// Pin a known orbit from the Listen window.
@@ -410,7 +412,7 @@ pub const LOCK_AT: (f32, f32) = (0.35, 0.6);
 
 /// The steps by name: the closed list (RQ-253), with the keyboard's keys (TASK-M6-25), the Manifold view's
 /// (TASK-M6-26), the hover, Alt+1 and Space (TASK-M6-27), and R-451 B8's compass cases (TASK-M6-33).
-pub const STEPS: [(&str, Step); 70] = [
+pub const STEPS: [(&str, Step); 71] = [
     ("state_map", Step::StateMap),
     ("quad_overlay_off", Step::QuadOverlayOff),
     ("f3", Step::F3),
@@ -466,6 +468,7 @@ pub const STEPS: [(&str, Step); 70] = [
     ("run_low_addons", Step::Run(RunCase::LowAddons)),
     ("listen", Step::Listen),
     ("listen_controls", Step::ListenControls),
+    ("listen_readout", Step::ListenReadout),
     ("listen_hold", Step::ListenHold),
     (
         "listen_eight",
@@ -830,6 +833,7 @@ fn play<S: crate::side::EngineSide>(
         // A capture makes no sound on the machine it runs on.
         Step::Listen => (app.trajectory.listen, app.listen.quiet) = (true, true),
         Step::ListenControls => app.listen.controls_first = true,
+        Step::ListenReadout => app.listen.readout_first = true,
         Step::ListenKnown(known) => app.listen.known = Some(*known),
         Step::Tab => frames.extend(key(Key::Tab, Modifiers::NONE)),
         Step::ShiftTab => frames.extend(key(Key::Tab, Modifiers::SHIFT)),

@@ -211,6 +211,20 @@ fn controls(ui: &mut egui::Ui, listen: &mut Listen) {
     }
 }
 
+/// The labels and values, each value at most `column` wide.
+fn readout(ui: &mut egui::Ui, listen: &Listen, head: Option<f64>, column: f32) {
+    egui::Grid::new("listen_rows")
+        .num_columns(2)
+        .max_col_width(column)
+        .show(ui, |ui| {
+            for (label, value) in &listen.rows(head) {
+                ui.label(*label);
+                ui.add(egui::Label::new(value).wrap());
+                ui.end_row();
+            }
+        });
+}
+
 /// The known orbits and the sweep.
 fn gestures(ui: &mut egui::Ui, listen: &mut Listen) {
     ui.horizontal_wrapped(|ui| {
@@ -313,23 +327,20 @@ pub fn window(listen: &mut Listen, ctx: &egui::Context, rect: Rect, head: Option
                         gestures(ui, listen);
                         ui.separator();
                     }
+                    if listen.readout_first {
+                        gestures(ui, listen);
+                        readout(ui, listen, head, column);
+                    }
                     let heard = listen.heard.as_ref();
                     spectrum::draw(ui, half, listen, head);
                     spectrogram::draw(ui, half, heard, picture.as_ref(), head);
-                    if !listen.controls_first {
+                    if !listen.controls_first && !listen.readout_first {
                         gestures(ui, listen);
                     }
                     ui.separator();
-                    egui::Grid::new("listen_rows")
-                        .num_columns(2)
-                        .max_col_width(column)
-                        .show(ui, |ui| {
-                            for (label, value) in &listen.rows(head) {
-                                ui.label(*label);
-                                ui.add(egui::Label::new(value).wrap());
-                                ui.end_row();
-                            }
-                        });
+                    if !listen.readout_first {
+                        readout(ui, listen, head, column);
+                    }
                     if !listen.controls_first {
                         ui.separator();
                         controls(ui, listen);

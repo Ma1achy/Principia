@@ -1904,6 +1904,24 @@ fn listen_voices_shown() {
     }
 }
 
+/// A line in both ears is a voice in each, a chip and a row for it once.
+#[test]
+fn listen_voices_at_one_pitch() {
+    let voices = vec![
+        (262.0, [0.02, 0.01]),
+        (131.0, [0.01, 0.0]),
+        (262.05, [0.01, 0.03]),
+        (264.0, [0.001, 0.0]),
+    ];
+    let check = |shown: &[(f64, [f64; 2])]| {
+        assert_eq!(shown.len(), 3, "a pitch is named twice: {shown:?}");
+        assert!((shown[0].1[0] - 0.03).abs() < 1e-12 && (shown[0].1[1] - 0.04).abs() < 1e-12);
+        assert_eq!((shown[1].0, shown[2].0), (131.0, 264.0));
+    };
+    check(&crate::listen::at_one_pitch(voices.clone()));
+    rejects_with("each voice by itself", "named twice", || check(&voices));
+}
+
 /// The state shown `after` seconds past the last callback of an output, `closed` or only stopped.
 fn check_stopped(closed: bool, after: f64) {
     let sim = twenty();
