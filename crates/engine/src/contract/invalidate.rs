@@ -16,7 +16,7 @@
 //!
 //! The playhead's landing is not a change of either part: a quad at another landing is the same march, gone on.
 
-use super::keys::{in_plane, RenderKey, SimKey};
+use super::keys::{anchor, RenderKey, SimKey};
 use super::render_state::{GraphError, RenderState};
 use super::sim_config::SimConfig;
 use crate::quadtree::cache::{QuadKey, Source};
@@ -69,15 +69,14 @@ impl Blast {
 
 fn quads(before: &View, after: &View) -> Quads {
     // As a front end anchors its quads: a pan or a zoom keeps the anchor, and so the key.
-    let same_plane = in_plane(&before.sim, &after.sim);
-    let anchor = if same_plane { &before.sim } else { &after.sim };
-    let (was, now) = (root_key(&before.sim, before), root_key(anchor, after));
+    let anchor = anchor(Some(&before.sim), [], &after.sim);
+    let (was, now) = (root_key(&before.sim, before), root_key(&anchor, after));
     // The signature first: a change of both leaves nothing held that is served.
     if was.signature() != now.signature() {
         Quads::Invalidated
     } else if was.identity() != now.identity() {
         Quads::NewPicture
-    } else if same_plane && before.sim.plane != after.sim.plane {
+    } else if before.sim.plane != after.sim.plane {
         Quads::Readdressed
     } else {
         Quads::Kept

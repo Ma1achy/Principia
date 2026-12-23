@@ -28,7 +28,7 @@
 //! - `sim_key_link_params`: two views differing in one link parameter share no entry.
 
 use engine::contract::fast_math::FastMath;
-use engine::contract::keys::{in_plane, Build, BuildConstants, RenderKey, SimKey};
+use engine::contract::keys::{Build, BuildConstants, RenderKey, SimKey};
 use engine::contract::render_state::{
     Hover, Overlays, Palette, Playhead, RenderState, StainGraph, TimeAxisSpec,
 };
@@ -207,12 +207,9 @@ pub(crate) fn edited(edit: fn(&mut SimConfig)) -> SimConfig {
     s
 }
 
-/// The anchor a front end keeps its quads on: `held` while `view` is a pan or a zoom of it, else `view`.
+/// The anchor a front end keeps its quads on from `held`, no quad held.
 pub(crate) fn anchor(held: &SimConfig, view: &SimConfig) -> SimConfig {
-    match in_plane(held, view) {
-        true => held.clone(),
-        false => view.clone(),
-    }
+    engine::contract::keys::anchor(Some(held), [], view)
 }
 
 /// `key` with `component` dropped: the edited config is keyed as the base.
@@ -248,6 +245,8 @@ pub(crate) struct Rig {
     anchor: SimConfig,
     /// A fault: the quads held are dropped where the render state changes.
     drop_on_render: bool,
+    /// A fault: the planes of the quads held are not looked at for an anchor.
+    held_unread: bool,
     look: RenderState,
     /// `E`, the supersampling copies beside copy 0.
     pub(crate) copies: u32,
@@ -268,9 +267,16 @@ impl Rig {
             cache: QuadCache::default(),
             anchor: view(),
             drop_on_render: false,
+            held_unread: false,
             look: look(),
             copies: 0,
         }
+    }
+
+    #[cfg(feature = "controls")]
+    pub(crate) fn reading_no_held_plane(mut self) -> Self {
+        self.held_unread = true;
+        self
     }
 
     /// One frame of `sim` and `render` at landing `k`, every quad it asks for marched to its end.
@@ -279,7 +285,12 @@ impl Rig {
             self.cache = QuadCache::default();
         }
         self.look = render.clone();
-        self.anchor = anchor(&self.anchor, sim);
+        let held = self.cache.keys().map(|k| k.sim.config());
+        self.anchor = engine::contract::keys::anchor(
+            Some(&self.anchor),
+            held.filter(|_| !self.held_unread),
+            sim,
+        );
         let settings = Settings {
             landing: Some(k),
             checkerboard: false,

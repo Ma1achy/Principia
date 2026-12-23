@@ -142,6 +142,16 @@ pub fn compute(
     backend.field(sim, size).map_err(|e| e.to_string())
 }
 
+/// The blur of a picture the view has left, `size` samples across and up: a triangle's weights, their sum 1, reaching a
+/// 32nd of its longer side in samples, and no further than a blur pass can. It is wide enough that no quad's detail
+/// reads as current, and narrow enough that the basins stay where they are.
+fn stale_blur(size: [u32; 2]) -> Vec<f32> {
+    let reach =
+        (size[0].max(size[1]) / 32).clamp(1, engine::render::compositor::MAX_TAPS as u32 - 1);
+    let sum = ((reach + 1) * (reach + 1)) as f32;
+    (0..=reach).map(|k| (reach + 1 - k) as f32 / sum).collect()
+}
+
 /// A field as it is drawn: its samples' records, as the GPU reads them, and the read side's values to read them at.
 #[derive(Clone, Debug)]
 pub struct Payload {
@@ -636,6 +646,8 @@ pub struct RealCanvas {
     placement: Mutex<Placement>,
     /// The canvas background, 8-bit sRGB: the colour the window is cleared to.
     background: Mutex<[u8; 3]>,
+    /// The payload is a picture the view has left, drawn blurred.
+    stale: AtomicBool,
     /// What the last draw reported.
     drawn: Mutex<stain::Drawn>,
     /// The legend last built, and what it was built from.
@@ -682,6 +694,7 @@ impl RealCanvas {
             reads: Mutex::default(),
             placement: Mutex::new(Placement::IDENTITY),
             background: Mutex::new(crate::device::default_background()),
+            stale: AtomicBool::new(false),
             drawn: Mutex::default(),
             legend: Mutex::default(),
             drew_compiling: AtomicBool::new(false),
@@ -730,6 +743,17 @@ impl RealCanvas {
     /// The next draws show `payload`, a newer pass of the field: swapped in whole, never drawn half way.
     pub fn set_payload(&self, payload: Payload) {
         *self.pending.lock().expect("the pending lock") = Some(Arc::new(payload));
+        self.stale.store(false, Ordering::SeqCst);
+    }
+
+    /// The draws show the payload blurred, until the next is set: it is no picture of the view.
+    pub fn set_stale(&self) {
+        self.stale.store(true, Ordering::SeqCst);
+    }
+
+    /// Whether the draws show the payload blurred.
+    pub fn stale(&self) -> bool {
+        self.stale.load(Ordering::SeqCst)
     }
 
     /// The payload the draws show, taking a newer one set since, and how many have been shown.
@@ -1115,6 +1139,11 @@ impl RealCanvas {
         v.settle();
         v.view
             .set_background(*self.background.lock().expect("the background lock"));
+        v.view.set_blur(if self.stale() {
+            stale_blur(size)
+        } else {
+            Vec::new()
+        });
         // The layer is drawn in a submit of its own, before the pass this is recorded into is submitted.
         let generation = v.view.cache().generation();
         let shading = |generation| Shading {

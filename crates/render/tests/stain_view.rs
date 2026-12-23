@@ -21,6 +21,9 @@
 //!   its neighbours' now hold, and a fresh or behind texel its new record's colour, every 8-bit code exactly
 //!   (`stale_reconstruction_keeps_each_held_texels_own_colour`): the reconstruction reads the texel's own last colour
 //!   and nothing else.
+//! - Blurred, a field of two copies is each copy blurred on the CPU in linear light, reads past a copy's own edge
+//!   clamped to it, and the two averaged, within 2 codes a channel on both targets: a code for the two 8-bit stores
+//!   between the passes, one for the average's (`stain_view_blurs_each_copy`).
 //!
 //! Each test registers its negative control, which breaks its property and shows the check fails.
 
@@ -692,6 +695,112 @@ negative_control!(
     "the way back with a comment appended to the colour's text: a new fragment key",
     expected = "the way back compiled",
     check_graph_back(true)
+);
+
+// ── The blur of a picture that is not current ─────────────────────────────────────────────────────────────────────
+
+/// Row `y`, column `x` of `field`, 8 across, blurred across and down with `weights`, reads clamped to `rows` rows.
+fn cpu_blur(field: &[[f64; 3]], rows: usize, weights: &[f32], x: usize, y: usize) -> [f64; 3] {
+    let w = W as usize;
+    let mut out = [0.0; 3];
+    let tap = |k: isize| f64::from(weights[k.unsigned_abs()]);
+    let reach = weights.len() as isize - 1;
+    for dy in -reach..=reach {
+        for dx in -reach..=reach {
+            let sx = (x as isize + dx).clamp(0, w as isize - 1) as usize;
+            let sy = (y as isize + dy).clamp(0, rows as isize - 1) as usize;
+            for (o, c) in out.iter_mut().zip(field[sy * w + sx]) {
+                *o += tap(dx) * tap(dy) * c;
+            }
+        }
+    }
+    out
+}
+
+/// Two copies of the field, the second its rows the other way up, blurred by `weights`, against the CPU's blur of the
+/// two in bands of `band` rows.
+fn check_blur(weights: Vec<f32>, band: usize) {
+    let h = gpu();
+    let (one, two) = (records(false), records(true));
+    let both = |a: &[u8], b: &[u8]| [a, b].concat();
+    let (simstate, word, ic) = (
+        both(&one.simstate, &two.simstate),
+        both(&one.word, &two.word),
+        both(&one.ic, &two.ic),
+    );
+    let swatches = outcome::defaults();
+    let sample = |i: u32| present::srgb8(cpu_palette(i, &swatches));
+    let n = W * H;
+    let field: Vec<[f64; 3]> = (0..n)
+        .map(sample)
+        .chain((0..n).map(|i| sample((H - 1 - i / W) * W + i % W)))
+        .collect();
+    for format in [
+        wgpu::TextureFormat::Rgba8UnormSrgb,
+        wgpu::TextureFormat::Rgba8Unorm,
+    ] {
+        let mut v = StainView::with_copies(
+            h.device(),
+            h.queue(),
+            format,
+            [W, H],
+            2,
+            Records {
+                simstate: &simstate,
+                word: &word,
+                ic: &ic,
+            },
+            Tier::FULL,
+            INPUTS,
+        )
+        .unwrap_or_else(|e| panic!("{e}"));
+        let stain = canonical(&outcome_graph().0);
+        v.set_stain(&stain, &keys(&stain))
+            .unwrap_or_else(|e| panic!("{e}"));
+        v.wait();
+        v.set_blur(weights.clone());
+        let image = v.render(W * PX, H * PX).unwrap_or_else(|e| panic!("{e}"));
+        let mut worst = 0;
+        for y in 0..image.height {
+            for x in 0..image.width {
+                let i = sample_at(x, y) as usize;
+                let (sx, sy) = (i % W as usize, i / W as usize);
+                let copy = |k: usize| {
+                    let row = k * H as usize + sy;
+                    let first = row / band * band * W as usize;
+                    cpu_blur(&field[first..], band, &weights, sx, row % band)
+                };
+                let (a, b) = (copy(0), copy(1));
+                for c in 0..3 {
+                    let l = (a[c] + b[c]) / 2.0;
+                    let e = if l <= 0.0031308 {
+                        l * 12.92
+                    } else {
+                        1.055 * libm::pow(l, 1.0 / 2.4) - 0.055
+                    };
+                    let want = (e * 255.0).round() as u8;
+                    worst = worst.max(want.abs_diff(image.texel(x, y)[c]));
+                }
+            }
+        }
+        println!("{format:?}: at most {worst} codes from the CPU's blur");
+        assert!(worst <= 2, "{format:?}: {worst} codes from the CPU's blur");
+    }
+}
+
+/// A triangle of reach 2.
+const BLUR: [f32; 3] = [3.0 / 9.0, 2.0 / 9.0, 1.0 / 9.0];
+
+#[test]
+fn stain_view_blurs_each_copy() {
+    check_blur(BLUR.to_vec(), H as usize);
+}
+
+negative_control!(
+    stain_view_blurs_each_copy,
+    "the copies blurred as one picture: each one's edge takes in the other's",
+    expected = "codes from the CPU's blur",
+    check_blur(BLUR.to_vec(), 2 * H as usize)
 );
 
 // ── A broken node keeps the last picture ──────────────────────────────────────────────────────────────────────────
