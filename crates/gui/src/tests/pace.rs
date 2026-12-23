@@ -1,6 +1,8 @@
-//! An app that keeps drawing never has more than one frame over [`MOST`] unfinished, and is drawn on as they finish.
+//! An app that keeps drawing never has more than one frame over [`MOST`] unfinished, and is drawn on as they finish; and
+//! nothing in the crate asks egui for a frame but the pace.
 
 use std::collections::VecDeque;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -89,4 +91,62 @@ fn frames_never_queue_up_behind_a_slow_gpu() {
     rejects("frames asked of egui directly", || {
         check_bounded(egui::Context::request_repaint);
     });
+}
+
+/// The calls that ask egui for a frame, in the crate's own source.
+const ASKS: [&str; 4] = [
+    ".request_repaint",
+    "Context::request_repaint",
+    "Spinner::new",
+    ".spinner()",
+];
+
+fn sources(dir: &Path, out: &mut Vec<(PathBuf, String)>) {
+    for entry in std::fs::read_dir(dir).expect("the crate's source") {
+        let path = entry.expect("an entry").path();
+        if path.is_dir() {
+            sources(&path, out);
+        } else if path.extension().is_some_and(|e| e == "rs") {
+            let text = std::fs::read_to_string(&path).expect("a source file");
+            out.push((path, text));
+        }
+    }
+}
+
+fn check_only_the_pace_asks(files: &[(PathBuf, String)]) {
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut around = Vec::new();
+    for (path, text) in files {
+        if *path == src.join("pace.rs") || path.starts_with(src.join("tests")) {
+            continue;
+        }
+        for (i, line) in text.lines().enumerate() {
+            let code = line.split("//").next().unwrap_or_default();
+            if ASKS.iter().any(|ask| code.contains(ask)) {
+                around.push(format!("{}:{}", path.display(), i + 1));
+            }
+        }
+    }
+    assert!(
+        around.is_empty(),
+        "frames asked around the pace: {around:?}"
+    );
+}
+
+#[test]
+fn nothing_asks_for_a_frame_around_the_pace() {
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut files = Vec::new();
+    sources(&src, &mut files);
+    assert!(files.iter().any(|(path, _)| *path == src.join("app.rs")));
+    check_only_the_pace_asks(&files);
+    for ask in [
+        "ctx.request_repaint();",
+        "ui.ctx().request_repaint_after(d);",
+        "ui.add(egui::Spinner::new());",
+    ] {
+        let mut broken = files.clone();
+        broken.push((src.join("windows/new.rs"), ask.to_owned()));
+        rejects(ask, || check_only_the_pace_asks(&broken));
+    }
 }

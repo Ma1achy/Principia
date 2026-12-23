@@ -2,7 +2,7 @@
 //! last ones, and holds every byte uploaded for each until it has: a page that asks for its next frame at once, on a
 //! GPU slower than the display, grows by hundreds of megabytes a second. So what keeps the app drawing asks here for
 //! the next frame ([`next_frame`], [`next_frame_in`]), and with [`MOST`] frames unfinished it comes when one is done.
-//! Don't call `ctx.request_repaint()` from code that runs every frame.
+//! Don't call `ctx.request_repaint()` or its kin anywhere else in the crate, nor show egui's `Spinner`, which does.
 //!
 //! Only the page counts its frames ([`Pace::install`]); a native window's present waits for the GPU itself.
 

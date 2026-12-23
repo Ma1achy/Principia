@@ -1195,7 +1195,10 @@ impl<S: EngineSide> App<S> {
         self.shortcuts(&ctx, &mut actions, &mut edits, &mut out);
         self.console_shortcut(&ctx);
         if let Some(due) = self.keyboard.next_repeat_s() {
-            ctx.request_repaint_after(std::time::Duration::from_secs_f64((due - now).max(0.0)));
+            crate::pace::next_frame_in(
+                &ctx,
+                std::time::Duration::from_secs_f64((due - now).max(0.0)),
+            );
         }
         self.keyboard.clear_places();
         let tree = self.keyboard.tree(self.view.mode);
@@ -2939,7 +2942,7 @@ impl<S: EngineSide> App<S> {
         // A picture the view has left is not the view's: the export waits for its own.
         let export = shown && !self.side.stale();
         if export && self.queue_png(ctx, layout, drawn.clip, background) {
-            ctx.request_repaint();
+            crate::pace::next_frame(ctx);
         }
         // The console covers what it is over, on a layer this one draws above; hidden, the layer has none.
         let clip = if shown {

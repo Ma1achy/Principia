@@ -141,7 +141,7 @@ impl Job {
                 });
                 if keep_going() {
                     *slot.lock().expect("the render's slot") = Some(result);
-                    ctx.request_repaint();
+                    crate::pace::next_frame(&ctx);
                 }
             });
         }

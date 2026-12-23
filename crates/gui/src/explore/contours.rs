@@ -447,7 +447,7 @@ fn spawn(ctx: &egui::Context, mut pass: Pass) -> Running {
         if pass.run(pool, ROWS, &|| !stopped.load(Ordering::Relaxed)) {
             let done = pass.finish();
             *out.lock().expect("the contours' slot") = Some(done);
-            ctx.request_repaint();
+            crate::pace::next_frame(&ctx);
         }
     });
     Running::Thread {
