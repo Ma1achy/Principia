@@ -13,7 +13,8 @@ use std::time::Duration;
 
 use eframe::egui::{Context, Event, RawInput, ViewportId};
 
-/// The frames that may be unfinished when the next is drawn: one being drawn and one queued behind it.
+/// The frames that may be counted unfinished when the next is drawn. The GPU can hold one more: a frame is counted
+/// finished once all before it are, as its own work is submitted after it is counted.
 pub const MOST: usize = 2;
 
 /// At once. Don't ask with zero: egui draws two frames for that.

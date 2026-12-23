@@ -27,10 +27,14 @@
 //                toggled, a stain preset) no console error, no rejection, no panic, no WebGPU message, no failed
 //                request, the animation frames keep coming, and the figure's square is still lit.
 // With `--only memory` (Chromium), after the load criteria and in place of the rest:
-//   memory       left idle on Explore from the opening view for IDLE_MS, the browser's processes together end with at
-//                most MEMORY_LIMIT_MB more than they began with (each end the median of three samples; in between,
-//                what the opening leaves behind comes and goes). The software GPU is slower than the display, which is
-//                what makes unfinished frames pile up. The page still draws.
+//   memory       left idle on Explore from the opening view for IDLE_MS, the browser's processes together never rise
+//                more than MEMORY_LIMIT_MB over the lowest they were at (each the median of three samples; all are read,
+//                as a GPU process that grows and dies ends lower than it began). A sampling interval in
+//                which the app's own allocations changed (its wasm heap, its live GPU buffers and textures) is left out:
+//                a stage of the picture takes a hundred megabytes at once and keeps to it. More than MOST_CHANGES such
+//                intervals are growth of the app's own, and none is left out. The software GPU is slower than the
+//                display, which is what makes unfinished frames pile up; those are in none of the app's counts. The page
+//                still draws.
 // Without WebGPU (WebKit on Linux only; Chromium must have it and fails the webgpu check without): the app is WebGPU-only, so the page ends on the label "Needs WebGPU" and nothing
 // else (no explanation text): a deliberate refusal, not a load failure. Every check above still applies to that page, and
 // "could not start" fails it. The module is still fetched, compiled and instantiated first, so a module a browser cannot
@@ -67,6 +71,8 @@ const MEMBRANE_GAP_MS = 1000;
 const IDLE_MS = 60_000;
 const SAMPLE_MS = 2000;
 const MEMORY_LIMIT_MB = 100;
+// Of about 30 intervals; one change can fall in two.
+const MOST_CHANGES = 10;
 // The idle page is stopped here, before it takes the machine's memory: far over the limit already.
 const MEMORY_RUNAWAY_MB = 500;
 const VIEWPORTS = [
@@ -248,6 +254,34 @@ if (controlName === "shader") {
 }
 if (controlName === "no-webgpu") {
   await context.addInitScript(() => Object.defineProperty(Navigator.prototype, "gpu", { configurable: true, get: () => undefined }));
+}
+if (only === "memory") {
+  // The bytes the app itself holds: `window.__held()`.
+  await context.addInitScript(() => {
+    if (typeof GPUDevice === "undefined") return;
+    let gpu = 0;
+    let heap = null;
+    const count = (made, bytes) => {
+      const destroy = made.destroy;
+      let live = true;
+      gpu += bytes;
+      made.destroy = function () { if (live) gpu -= bytes; live = false; return destroy.call(this); };
+      return made;
+    };
+    const { createBuffer, createTexture } = GPUDevice.prototype;
+    GPUDevice.prototype.createBuffer = function (d) { return count(createBuffer.call(this, d), d.size); };
+    // Four bytes a texel for every format: only a change is read.
+    GPUDevice.prototype.createTexture = function (d) { const t = createTexture.call(this, d); return count(t, 4 * t.width * t.height * t.depthOrArrayLayers); };
+    for (const name of ["instantiate", "instantiateStreaming"]) {
+      const real = WebAssembly[name];
+      WebAssembly[name] = async (...from) => {
+        const result = await real.apply(WebAssembly, from);
+        heap = (result.instance ?? result).exports.memory ?? heap;
+        return result;
+      };
+    }
+    window.__held = () => ({ heap: heap?.buffer.byteLength ?? 0, gpu });
+  });
 }
 if (controlName === "unpaced") {
   await context.addInitScript(() => { GPUQueue.prototype.onSubmittedWorkDone = () => Promise.resolve(); });
@@ -489,24 +523,45 @@ function memory() {
 }
 async function checkMemory() {
   const samples = [];
-  const median = (three, of) => three.map((m) => m[of] ?? 0).sort((a, b) => a - b)[1];
-  const growth = (of) => median(samples.slice(-3), of) - median(samples.slice(0, 3), of);
+  const held = [];
+  const median = (values) => [...values].sort((a, b) => a - b)[1];
+  // Read on both sides of each sample: read once, a change beside the sample would be laid to the wrong interval.
+  const hold = () => page.evaluate(() => JSON.stringify(window.__held()));
+  const changes = () => held.map((h, i) => i > 0 && h.after !== held[i - 1].before);
+  const growth = () => {
+    const changed = changes();
+    const leave = changed.filter(Boolean).length <= MOST_CHANGES;
+    let left = 0;
+    const totals = samples.map((m, i) => {
+      if (leave && changed[i]) left += m.total - samples[i - 1].total;
+      return m.total - left;
+    });
+    const threes = totals.slice(2).map((_, i) => median(totals.slice(i, i + 3)));
+    let lowest = Infinity;
+    return Math.max(...threes.map((at) => at - (lowest = Math.min(lowest, at))));
+  };
   const framesBefore = (await state())?.frames ?? 0;
   const begun = Date.now();
-  while (Date.now() - begun < IDLE_MS && !(samples.length >= 6 && growth("total") > MEMORY_RUNAWAY_MB)) {
+  while (Date.now() - begun < IDLE_MS && !(samples.length >= 6 && growth() > MEMORY_RUNAWAY_MB)) {
+    const before = await hold();
     samples.push(memory());
+    held.push({ before, after: await hold() });
     await page.waitForTimeout(SAMPLE_MS);
   }
   const now = await state();
   watch(now);
   const seconds = Math.round((Date.now() - begun) / 1000);
-  const parts = Object.keys(samples.at(-1)).map((of) => `${of} ${Math.round(median(samples.slice(0, 3), of))} to ${Math.round(median(samples.slice(-3), of))}`);
-  const said = `${Math.round(growth("total"))} MB more after ${seconds} s idle (limit ${MEMORY_LIMIT_MB}), ${(now?.frames ?? 0) - framesBefore} frames; in MB: ${parts.join(", ")}`;
+  const parts = Object.keys(samples.at(-1)).map((of) => `${of} ${Math.round(samples[0][of] ?? 0)} to ${Math.round(samples.at(-1)[of])}`);
+  const said = `${Math.round(growth())} MB over the lowest at most, ${seconds} s idle (limit ${MEMORY_LIMIT_MB}), ${(now?.frames ?? 0) - framesBefore} frames; in MB: ${parts.join(", ")}`;
   note.push(`memory: ${said}`);
-  note.push(`memory, every ${SAMPLE_MS / 1000} s, in MB: ${samples.map((m) => Math.round(m.total)).join(" ")}`);
-  if (growth("total") > MEMORY_LIMIT_MB) fail("memory", said);
+  const mb = (bytes) => Math.round(bytes / 1048576);
+  const took = (i) => { const h = JSON.parse(held[i].after); return ` [heap ${mb(h.heap)}, GPU ${mb(h.gpu)}]`; };
+  const changed = changes();
+  note.push(`memory, every ${SAMPLE_MS / 1000} s, in MB, with what the app holds where it changed: ${samples.map((m, i) => `${Math.round(m.total)}${i === 0 || changed[i] ? took(i) : ""}`).join(" ")}`);
+  if (JSON.parse(held.at(-1).after).heap === 0) fail("memory", "the app's heap was never seen, so its own allocations were not counted");
+  if (growth() > MEMORY_LIMIT_MB) fail("memory", said);
   // The field still computes, so a page that draws nothing has stopped, and its memory says nothing.
-  if (now?.frames === framesBefore) fail("memory", `no frame drawn while idle: ${said}`);
+  if (now?.frames === framesBefore) fail("watchdog", `no frame drawn while idle: ${said}`);
 }
 
 const shots = [];

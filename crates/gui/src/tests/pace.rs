@@ -1,5 +1,5 @@
-//! A page on a slow GPU never has more than [`MOST`] frames unfinished, whoever asks for the next one, is drawn on as they
-//! finish, and loses no input to the frames held back.
+//! A page on a slow GPU never has more than [`MOST`] frames counted unfinished, whoever asks for the next one, is drawn on
+//! as they finish, and loses no input to the frames held back.
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
