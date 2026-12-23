@@ -61,16 +61,17 @@ fn largest_step(x: &[f32]) -> f32 {
         .fold(0.0, f32::max)
 }
 
-/// The run of the real engine the events and the strikes are read on, which ends as bodies 1 and 3 meet, and what it is
-/// heard as.
-fn real() -> &'static (Run, Ending, Listening) {
-    static RUN: OnceLock<(Run, Ending, Listening)> = OnceLock::new();
+/// The run of the real engine the events and the strikes are read on, which ends as bodies 1 and 3 meet, how it ended,
+/// what it is heard as and what happens along it.
+fn real() -> &'static (Run, Ending, Listening, Moments) {
+    static RUN: OnceLock<(Run, Ending, Listening, Moments)> = OnceLock::new();
     RUN.get_or_init(|| {
         let mut sim = crate::real::capture_view().0;
         sim.horizon.t = 60.0;
         let (run, ending) = Run::ended_at(&sim, [0.5 / 6.0, 4.5 / 6.0]).unwrap();
         let listening = Listening::of(&run, &Settings::default());
-        (run, ending, listening)
+        let moments = Moments::of(&run, listening.pitch.t_c, &ending);
+        (run, ending, listening, moments)
     })
 }
 
@@ -148,8 +149,7 @@ fn check_chords(fade: f32) {
 
 /// The cross-fade told for each change of what sounds.
 fn check_fades() {
-    let (run, ending, listening) = real();
-    let moments = Moments::of(run, listening.pitch.t_c, ending);
+    let (_, _, listening, moments) = real();
     let shared = Arc::new(Shared::default());
     let mut conductor = Conductor::new(shared.clone());
     let sine = Voicing::default();
@@ -162,7 +162,7 @@ fn check_fades() {
             reading,
             same_run,
             listening,
-            moments: &moments,
+            moments,
             head,
             volume: 0.6,
             voicing,
@@ -353,14 +353,13 @@ fn check_default(starts: Instrument) {
 
 /// What the graph is told of the run at the head `head`, under `voicing`.
 fn told(voicing: &Voicing, head: Option<f64>) -> Scene {
-    let (run, ending, listening) = real();
+    let (_, _, listening, moments) = real();
     let shared = Arc::new(Shared::default());
-    let moments = Moments::of(run, listening.pitch.t_c, ending);
     Conductor::new(shared.clone()).conduct(&Cue {
         reading: 1,
         same_run: false,
         listening,
-        moments: &moments,
+        moments,
         head,
         volume: 0.6,
         voicing,
@@ -444,7 +443,7 @@ fn ticks(run: &Run) -> Vec<f64> {
 
 /// Plays the run's head under `voicing`: at each time, whether a beat fell and the events told.
 fn played(voicing: &Voicing, at: &[Option<f64>], ending: &Ending) -> Vec<(bool, Vec<(Shot, f32)>)> {
-    let (run, _, listening) = real();
+    let (run, _, listening, _) = real();
     let moments = Moments::of(run, listening.pitch.t_c, ending);
     let shared = Arc::new(Shared::default());
     let mut conductor = Conductor::new(shared.clone());
@@ -517,7 +516,7 @@ fn check_strikes(beats: &[bool], extra: impl Fn(usize) -> bool, want: usize) {
 
 #[test]
 fn listen_strikes_on() {
-    let (run, ending, listening) = real();
+    let (run, ending, listening, _) = real();
     let beats = |strikes| -> Vec<bool> {
         let voicing = Voicing {
             strikes,
@@ -663,7 +662,7 @@ fn ears(shot: Shot) -> [f64; 2] {
 
 #[test]
 fn listen_events() {
-    let (run, met, _) = real();
+    let (run, met, ..) = real();
     let end = run.t_end();
     assert!(end < 60.0);
     let all = Voicing {
@@ -819,7 +818,7 @@ fn listen_effects() {
     assert_eq!(v.effects(&x), Effects::default());
 
     // Read at the head, and for a chord over the run, where nothing expands.
-    let (run, _, listening) = real();
+    let (run, _, listening, _) = real();
     let v = Voicing::default();
     let of = |entropy: f64, t: Option<f64>| {
         v.effects(&sonify::effect_inputs(run, listening.pitch.t_c, entropy, t))

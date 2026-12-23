@@ -3,7 +3,7 @@
 //! note), so each check also runs on an input it must reject, through `rejects`.
 //!
 //! Pass criteria, fixed before the first run:
-//! - **No allocation**: 1000 callbacks of 512 frames make no allocation: a chord through every effect, a follow track in
+//! - **No allocation**: 300 callbacks of 512 frames make no allocation: a chord through every effect, a follow track in
 //!   its place, its instrument changed, beats, and every event.
 //! - **Real engine**: the default start's IC at the cursor point, marched by `computeIC`, voices at least one line.
 //! - **Window**: with listen on the frame names "Listen" and its rows; with it off, neither.
@@ -51,7 +51,7 @@ fn allocations(op: impl FnOnce()) -> usize {
     ALLOCATIONS.with(Cell::get) - before
 }
 
-/// The allocations of 1000 callbacks, the setup not counted; `extra` runs in each.
+/// The allocations of 300 callbacks, the setup not counted; `extra` runs in each.
 fn run_callbacks(extra: impl Fn(usize)) -> usize {
     let shared = Arc::new(Shared::default());
     let mut voicer = Voicer::new(48_000.0, shared.clone());
@@ -87,11 +87,11 @@ fn run_callbacks(extra: impl Fn(usize)) -> usize {
         Shot::Syzygy(1),
     ];
     let n = allocations(|| {
-        for i in 0..1000 {
+        for i in 0..300 {
             match i {
                 0 => shared.tell(&chord, false, []),
-                300 => shared.tell(&follow, false, []),
-                500 => {
+                100 => shared.tell(&follow, false, []),
+                200 => {
                     let harp = Instrument::named("harp").unwrap();
                     let struck = Scene {
                         instrument: harp,

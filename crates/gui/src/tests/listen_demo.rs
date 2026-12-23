@@ -11,6 +11,8 @@
 //! - **Graph** (`listen_graph`): the callback's samples, in buffers of any size, are the graph's bit for bit; it
 //!   answers while the frame loop holds the scene; each part of a recipe the demo's `makeVoice` reads changes the
 //!   graph's sound by more than −60 dB when it is taken out.
+//! - **Thread** (`listen_output_thread`): a `cpal` stream on ALSA's null device computes the samples on a thread that is
+//!   not the one that opened it.
 //! - **Room** (`listen_room`): the reverb's parts sum to the direct convolution to 10⁻⁵ of its largest value.
 
 use std::sync::Arc;
@@ -559,6 +561,43 @@ fn listen_graph() {
             check_one_synthesis(&two);
         },
     );
+}
+
+// --- listen_output_thread ---------------------------------------------------------------------------------------
+
+/// The app's own output on ALSA's null device, which every Linux machine has: elsewhere there may be no device to open.
+#[cfg(all(target_os = "linux", feature = "audio"))]
+#[test]
+fn listen_output_thread() {
+    use cpal::traits::{DeviceTrait, HostTrait};
+    let elsewhere = |shared: &Shared| {
+        let begun = std::time::Instant::now();
+        loop {
+            let on = *shared.heard_on.lock().unwrap();
+            if let Some(on) = on {
+                let here = std::thread::current().id();
+                assert!(on != here, "the frame loop's thread computes the audio");
+                return;
+            }
+            assert!(begun.elapsed().as_secs() < 20, "the output never called");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    };
+    let null = cpal::default_host()
+        .output_devices()
+        .unwrap()
+        .find(|d| d.id().is_ok_and(|id| id.to_string() == "alsa:null"))
+        .expect("ALSA's null device");
+    let shared = Arc::new(Shared::default());
+    shared.tell(&scene(), false, []);
+    let output = crate::listen::Output::on(&null, shared.clone()).unwrap();
+    elsewhere(&shared);
+    drop(output);
+    rejects_with("audio computed here", "the frame loop's thread", || {
+        let shared = Arc::new(Shared::default());
+        Voicer::new(RATE, shared.clone()).fill(&mut [0.0; 64], 2);
+        elsewhere(&shared);
+    });
 }
 
 // --- listen_room ------------------------------------------------------------------------------------------------

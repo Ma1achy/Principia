@@ -110,12 +110,17 @@ pub struct Told {
 
 /// Between the app and the audio.
 #[derive(Default)]
-pub struct Shared(Mutex<Told>);
+pub struct Shared {
+    told: Mutex<Told>,
+    /// The thread the audio was last computed on.
+    #[cfg(test)]
+    pub heard_on: Mutex<Option<std::thread::ThreadId>>,
+}
 
 impl Shared {
     /// Tells the audio `scene`, whether a beat fell, and the events passed with their level.
     pub fn tell(&self, scene: &Scene, beat: bool, shots: impl IntoIterator<Item = (Shot, f32)>) {
-        if let Ok(mut told) = self.0.lock() {
+        if let Ok(mut told) = self.told.lock() {
             told.version += 1;
             told.scene = *scene;
             told.beats += u64::from(beat);
@@ -132,7 +137,7 @@ impl Shared {
 impl Shared {
     /// What was told last.
     pub fn told(&self) -> Told {
-        *self.0.lock().unwrap()
+        *self.told.lock().unwrap()
     }
 
     /// The newest `n` events.
@@ -146,7 +151,7 @@ impl Shared {
 
     /// Runs `op` with the lock held, as the frame loop has it while it tells.
     pub fn holding(&self, op: impl FnOnce()) {
-        let _told = self.0.lock().unwrap();
+        let _told = self.told.lock().unwrap();
         op();
     }
 }
@@ -163,7 +168,7 @@ pub struct Voicer {
 impl Voicer {
     pub fn new(rate: f32, shared: Arc<Shared>) -> Self {
         // What passed before the output opened is not sounded late.
-        let (beats, fired) = shared.0.lock().map_or((0, 0), |t| (t.beats, t.fired));
+        let (beats, fired) = shared.told.lock().map_or((0, 0), |t| (t.beats, t.fired));
         Voicer {
             graph: Graph::new(rate),
             shared,
@@ -176,7 +181,11 @@ impl Voicer {
     /// One callback: what was told since the last, then the buffer. Don't wait for the lock: held by the frame loop, it
     /// would stall the audio; what is missed is heard next time.
     pub fn fill(&mut self, out: &mut [f32], channels: usize) {
-        let news = match self.shared.0.try_lock() {
+        #[cfg(test)]
+        {
+            *self.shared.heard_on.lock().unwrap() = Some(std::thread::current().id());
+        }
+        let news = match self.shared.told.try_lock() {
             Ok(told) if told.version != self.version => Some(*told),
             _ => None,
         };

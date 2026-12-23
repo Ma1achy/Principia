@@ -40,11 +40,16 @@ pub struct Output {
 impl Output {
     /// Opens the default output and plays what `shared` is told through it; an error as a line for the window.
     pub fn open(shared: Arc<Shared>) -> Result<Output, String> {
-        use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-        let host = cpal::default_host();
-        let device = host
+        use cpal::traits::HostTrait;
+        let device = cpal::default_host()
             .default_output_device()
             .ok_or_else(|| "no audio output device".to_string())?;
+        Self::on(&device, shared)
+    }
+
+    /// Plays what `shared` is told through `device`, on the thread the platform calls it on.
+    pub fn on(device: &cpal::Device, shared: Arc<Shared>) -> Result<Output, String> {
+        use cpal::traits::{DeviceTrait, StreamTrait};
         let config = device
             .default_output_config()
             .map_err(|e| format!("audio config: {e}"))?;
