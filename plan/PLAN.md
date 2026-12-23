@@ -373,7 +373,8 @@ only integrates the starting systems the CPU hands it.
 - Seam cross-check views on GPU payloads, and the live steps-per-interval heatmap (TASK-M4-14). Built: the views are
   locked Debug stains, `validation::cross_checks` follows every landing of a kept march on the CPU and on a device, and
   `gate cross-check-tolerances` holds the two tolerances. The heatmap hatches under the checkerboard and in the browser's
-  stepped march, where no interval is counted; the winding view does not check the phase against the current shape's
+  stepped march, where no interval is counted, and counting stops each quad's first march to a landing once at the one
+  before, a readback not yet measured on a GPU; the winding view does not check the phase against the current shape's
   longitude
 - The closure field on the Config α×β z_q = 0 plane: free-fall orbits light up (TASK-M4-15)
 - The pixel inspector's engine side: f64 trace, f32 GPU trace and the divergence overlay (TASK-M4-16). Built
