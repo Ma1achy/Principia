@@ -480,10 +480,9 @@ pub const GPU_JOBS_IN_FLIGHT: ConstantBuilder = ConstantBuilder {
     name: "gpu_jobs_in_flight",
     value: Some(Value::Exact(2.0)),
     class: Some(Admissibility::CanonicalUnits),
-    citation: Some(Citation::Corpus {
-        file: "docs/contracts/principia_scheduler_contract.md",
-        section: "Part 6 — The settled policy",
-    }),
+    citation: Some(Citation::Calibration(
+        "scheduler_contract Part 6: the job limit within 2 to 4, by throughput and pan latency on a GPU",
+    )),
     relative_basis: None,
     provisional: Some("M5"),
 };

@@ -1934,6 +1934,11 @@ classifier is the outcome class. The validation fixture is the edges of the hole
 dimension is `ln 8 / ln 3 ≈ 1.8928`, and a straight boundary, whose dimension is 1. The count runs a share of each
 frame, the same stepped count in the native and the browser build.
 
+**And the outcome shares.** The same square on a uniform grid of `256 × 256` samples, marched to the horizon by the
+figure's own backend (`engine::dispatch::measure`): the window shows the grid, whether the CPU or the GPU computed it,
+and the share of the samples each outcome takes. The shares are of the plane's area as the chart draws it, not of a
+measure on the initial conditions.
+
 **The measurement path owns `FULL_RETENTION`** (scheduler_contract Part 5, bit 4): a uniform grid with every sample kept
 (R-39).
 

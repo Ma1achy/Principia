@@ -1622,6 +1622,13 @@ const TABLE: [(&str, Stand); 87] = [
             "dd_telemetry_and_tiers 5: a long session's file size, with every motion frame kept",
         ),
     ),
+    (
+        "gpu_jobs_in_flight",
+        Stand::Until(
+            "M5",
+            "scheduler_contract Part 6: the job limit within 2 to 4, by throughput and pan latency on a GPU",
+        ),
+    ),
 ];
 
 /// The requirement the colour slot's calibrations are proposed under.
