@@ -2020,7 +2020,7 @@ pub fn show(
     scratch.compass.shown = Some(shown);
     scratch.compass.moving = shown != target;
     if scratch.compass.moving {
-        ui.ctx().request_repaint();
+        crate::pace::next_frame(ui.ctx());
     }
     let painter = ui.painter_at(rect);
     let (readout, axes) = match view {

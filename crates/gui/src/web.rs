@@ -12,6 +12,7 @@ use web_sys::HtmlCanvasElement;
 
 use crate::app::{window_title, App};
 use crate::measure::{Environment, Measured, Session};
+use crate::pace::Pace;
 use crate::real::web::Start;
 
 mod contexts;
@@ -47,10 +48,14 @@ fn hook_panics() {
 struct Announced<A> {
     app: A,
     ready: Option<Function>,
+    pace: Pace,
+    queue: wgpu::Queue,
 }
 
 impl<A: eframe::App> eframe::App for Announced<A> {
     fn ui(&mut self, ui: &mut eframe::egui::Ui, frame: &mut eframe::Frame) {
+        // Before this frame's own submit, so the frame is finished once all before it are.
+        self.queue.on_submitted_work_done(self.pace.begin(ui.ctx()));
         publish_field(ui);
         self.app.ui(ui, frame);
         if let Some(ready) = self.ready.take() {
@@ -138,8 +143,9 @@ pub async fn start_main(
         instance: context.instance,
         adapter: context.adapter,
         device: context.device,
-        queue: context.queue,
+        queue: context.queue.clone(),
     });
+    let queue = context.queue;
     let runner = WebRunner::new();
     runner
         .start(
@@ -157,6 +163,8 @@ pub async fn start_main(
                 Ok(Box::new(Announced {
                     app: Measured::new(app, session, sink(report)),
                     ready: Some(ready),
+                    pace: Pace::install(&cc.egui_ctx),
+                    queue,
                 }))
             }),
         )

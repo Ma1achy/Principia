@@ -1005,7 +1005,7 @@ pub fn show(
     let dt = ui.input(|i| i.stable_dt).min(0.25);
     draft.tick(dt);
     if draft.running() {
-        ui.ctx().request_repaint();
+        crate::pace::next_frame(ui.ctx());
     }
     section(ui, keys, INTEGRATION, "Integration", |ui, keys| {
         integration(ui, keys, draft, horizon, edits);

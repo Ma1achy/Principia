@@ -278,7 +278,7 @@ impl Contours {
         // A pass on its own thread asks for the frame that takes its lines. Don't ask here for it too: the app would
         // redraw at full rate for as long as the pass runs.
         if matches!(self.running, Some(Running::Stepped(_))) {
-            ctx.request_repaint();
+            crate::pace::next_frame(ctx);
         }
     }
 

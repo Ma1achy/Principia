@@ -158,7 +158,7 @@ pub fn show(ctx: &egui::Context, over: Rect, which: &str, label: &str, fraction:
     if running(ctx, which) < DELAY {
         // Frames keep coming so the delay runs out. Don't ask for one at the delay's end instead: egui takes that
         // over an immediate request the app made, and the app's own frames for the job go late.
-        ctx.request_repaint();
+        crate::pace::next_frame(ctx);
         return;
     }
     let dark = ctx.global_style().visuals.dark_mode;
@@ -230,5 +230,5 @@ pub fn show(ctx: &egui::Context, over: Rect, which: &str, label: &str, fraction:
                 );
             }
         });
-    ctx.request_repaint();
+    crate::pace::next_frame(ctx);
 }
