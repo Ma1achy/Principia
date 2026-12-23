@@ -1551,7 +1551,7 @@ impl<S: EngineSide> App<S> {
         // The axes stand against the figure's own edges, the view square's, not the canvas's around it.
         let (figure, span) = explore::axis_labels::figure_in(canvas, field);
         let (strip_x, strip_y) = explore::axis_labels::strips(figure);
-        let sim = &self.snapshot.sim;
+        let sim = self.pictured();
         let ticks = self.lines.visible && !self.lines.axes.ends_only;
         let figure_axes = self.figure_axes(figure, span);
         let left = explore::axis_labels::left_room(figure, layout.axis_y);
@@ -2020,6 +2020,11 @@ impl<S: EngineSide> App<S> {
         requests
     }
 
+    /// The view the figure's axes name: the snapshot's, or the one a live drag's picture is of.
+    fn pictured(&self) -> &engine::contract::sim_config::SimConfig {
+        self.side.glimpsed().unwrap_or(&self.snapshot.sim)
+    }
+
     /// The computed axes of the figure at `figure` showing `span`: the chart is the latent one until a chart switch or a
     /// blend puts another in the view's place ([`explore::axis_labels::FigureChart`]).
     fn figure_axes(&self, figure: egui::Rect, span: [f64; 4]) -> explore::axis_labels::FigureAxes {
@@ -2029,7 +2034,7 @@ impl<S: EngineSide> App<S> {
             _ => 56.0,
         };
         explore::axis_labels::FigureAxes::compute(
-            &explore::axis_labels::FigureChart::of(&self.snapshot.sim),
+            &explore::axis_labels::FigureChart::of(self.pictured()),
             span,
             [f64::from(figure.width()), f64::from(figure.height())],
             min_px,
@@ -2681,13 +2686,13 @@ impl<S: EngineSide> App<S> {
         if !self.lines.visible || self.lines.axes.ends_only {
             let labels = axes
                 .labels()
-                .unwrap_or_else(|| explore::axis_labels::axes_of(&self.snapshot.sim, span));
+                .unwrap_or_else(|| explore::axis_labels::axes_of(self.pictured(), span));
             explore::axis_labels::paint_ends(painter, style, strips, figure, &labels);
         } else {
             let left = explore::axis_labels::left_room(figure, layout.axis_y);
             let ticks =
                 explore::lines::tick_rects(&self.lines, painter, figure, left, &axes.scales);
-            let titles = explore::axis_labels::titles(&self.snapshot.sim);
+            let titles = explore::axis_labels::titles(self.pictured());
             explore::axis_labels::paint_titles(painter, style, figure, &ticks, &titles);
             explore::lines::paint_axes(&self.lines, painter, figure, left, &axes.scales);
         }
@@ -2888,6 +2893,7 @@ impl<S: EngineSide> App<S> {
             stand_in: self.windows.run.stand_in,
             gpu: self.windows.run.gpu,
             motion: self.windows.run.motion,
+            dragging: ctx.input(|i| i.pointer.any_down()),
             refine: self.windows.run.refine,
             max_rel_depth: quality.max_rel_depth,
             frame_budget_ms: quality.frame_budget_ms,

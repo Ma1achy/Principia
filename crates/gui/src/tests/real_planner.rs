@@ -125,6 +125,7 @@ fn controls(foveation: bool) -> PlannerControls {
         gpu: false,
         time: 0.0,
         motion: true,
+        dragging: false,
         refine: REFINING.with(std::cell::Cell::get),
         max_rel_depth: crate::windows::quality::tier_settings(crate::windows::quality::AUTO_TIER)
             .max_rel_depth,

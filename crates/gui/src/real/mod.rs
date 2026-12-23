@@ -575,6 +575,8 @@ pub struct RealCanvas {
     background: Mutex<[u8; 3]>,
     /// The payload is a picture the view has left, drawn blurred.
     stale: AtomicBool,
+    /// The payload is a glimpse of a plane a live drag passed through, drawn sharp.
+    glimpse: AtomicBool,
     /// What the last draw reported.
     drawn: Mutex<stain::Drawn>,
     /// The legend last built, and what it was built from.
@@ -619,6 +621,7 @@ impl RealCanvas {
             placement: Mutex::new(Placement::IDENTITY),
             background: Mutex::new(crate::device::default_background()),
             stale: AtomicBool::new(false),
+            glimpse: AtomicBool::new(false),
             drawn: Mutex::default(),
             legend: Mutex::default(),
             drew_compiling: AtomicBool::new(false),
@@ -666,11 +669,23 @@ impl RealCanvas {
     pub fn set_payload(&self, payload: Payload) {
         *self.pending.lock().expect("the pending lock") = Some(Arc::new(payload));
         self.stale.store(false, Ordering::SeqCst);
+        self.glimpse.store(false, Ordering::SeqCst);
     }
 
     /// The draws show the payload blurred, until the next is set: it is no picture of the view.
     pub fn set_stale(&self) {
         self.stale.store(true, Ordering::SeqCst);
+        self.glimpse.store(false, Ordering::SeqCst);
+    }
+
+    /// The payload is of a plane a live drag passed through, until the next is set: drawn sharp, and not the view's.
+    pub fn set_glimpse(&self) {
+        self.glimpse.store(true, Ordering::SeqCst);
+    }
+
+    /// Whether the payload is of a plane a live drag passed through.
+    pub fn glimpse(&self) -> bool {
+        self.glimpse.load(Ordering::SeqCst)
     }
 
     /// Whether the draws show the payload blurred.

@@ -168,6 +168,7 @@ fn scrub(adapt: impl FnOnce(RealSide) -> RealSide) -> Run {
         gpu: false,
         time: 0.0,
         motion: false,
+        dragging: false,
         refine: false,
         max_rel_depth: crate::windows::quality::tier_settings(crate::windows::quality::AUTO_TIER)
             .max_rel_depth,
@@ -745,6 +746,7 @@ fn scrub_back(forget: bool) -> Back {
         gpu: false,
         time: 0.0,
         motion: false,
+        dragging: false,
         refine: false,
         max_rel_depth: crate::windows::quality::tier_settings(crate::windows::quality::AUTO_TIER)
             .max_rel_depth,

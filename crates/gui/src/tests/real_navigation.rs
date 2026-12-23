@@ -250,6 +250,7 @@ impl Rig {
             gpu: false,
             time: self.time,
             motion: true,
+            dragging: false,
             refine: true,
             max_rel_depth: 1,
             frame_budget_ms: None,

@@ -262,6 +262,7 @@ fn play(on: On, arm: Arm) -> Vec<Landed> {
         gpu: false,
         time: 0.0,
         motion: false,
+        dragging: false,
         refine: true,
         max_rel_depth: 1,
         frame_budget_ms: None,

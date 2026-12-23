@@ -3,6 +3,9 @@
 //! away; once the view has held still for the debounce, the full plan resumes. The same samples give the view's
 //! velocity, which the prefetch reads to look ahead of a pan.
 //!
+//! A drag that changes the plane (a tilt, a slice, a rotation) makes every quad held another plane's, and does so each
+//! frame. The planes are sampled, not tracked ([`Sampler`]).
+//!
 //! There is no clock here: the caller says what time it is, in seconds, so a run is the same everywhere.
 
 use super::QuadAddress;
@@ -89,6 +92,36 @@ impl Motion {
             moving: now - self.moved < self.settings.debounce,
             velocity: self.velocity,
         }
+    }
+}
+
+/// Which plane the quads asked for are of while a drag changes the plane each frame: one is kept until its cover is
+/// drawn, then the newest is taken and those between are skipped. Don't follow every edit: each would drop the last
+/// one's jobs, and no plane's cover would land before the drag ends.
+#[derive(Clone, Debug)]
+pub struct Sampler<P> {
+    hand: Option<P>,
+}
+
+impl<P> Default for Sampler<P> {
+    fn default() -> Self {
+        Self { hand: None }
+    }
+}
+
+impl<P: Clone> Sampler<P> {
+    /// The plane to ask for this frame, `newest` the view's: the one in hand while it is `held`, which the caller says
+    /// where a drag is live, the cover in hand is still to come and `newest` is another plane; else `newest`.
+    pub fn next(&mut self, newest: &P, held: impl FnOnce(&P) -> bool) -> P {
+        if !self.hand.as_ref().is_some_and(held) {
+            self.hand = Some(newest.clone());
+        }
+        self.hand.clone().unwrap_or_else(|| newest.clone())
+    }
+
+    /// The plane last asked for.
+    pub fn hand(&self) -> Option<&P> {
+        self.hand.as_ref()
     }
 }
 

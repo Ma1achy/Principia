@@ -181,6 +181,7 @@ fn main() {
         gpu: false,
         time: 0.0,
         motion: false,
+        dragging: false,
         refine: true,
         max_rel_depth: gui::windows::quality::tier_settings(gui::windows::quality::AUTO_TIER)
             .max_rel_depth,

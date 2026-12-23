@@ -73,10 +73,15 @@ pub trait EngineSide {
     /// REQ-GUI-230's.
     fn fit(&mut self, _k: Option<f64>) {}
 
-    /// Whether the figure shows a picture the view has left, blurred, and none of its own: it is there to look at and no
-    /// reading or export is of it.
+    /// Whether the figure shows a picture that is not the view's, blurred or a live drag's glimpse, and none of its own:
+    /// it is there to look at and no reading or export is of it.
     fn stale(&self) -> bool {
         false
+    }
+
+    /// The view the figure's picture is of, where a live drag has it on another plane than the view's: the axes name it.
+    fn glimpsed(&self) -> Option<&SimConfig> {
+        None
     }
 
     /// The span of the field the figure shows this frame, `[s₀, t₀, s₁, t₁]` of the field's `[0, 1]²`, `t` Y-up: the
@@ -404,6 +409,8 @@ pub struct PlannerControls {
     pub time: f64,
     /// Whether a gesture asks only for the coarse cover.
     pub motion: bool,
+    /// Whether the pointer is down: a plane that changes meanwhile is a drag's.
+    pub dragging: bool,
     /// Whether the adaptive tree grows below the view's cover.
     pub refine: bool,
     /// `MAX_REL_DEPTH`: the levels past the camera's the tree may go.
@@ -773,6 +780,15 @@ impl Refinement {
     }
 }
 
+/// Whether `to` is `from` on another plane, nothing else the quads are keyed on changed.
+fn turns(from: &SimConfig, to: &SimConfig) -> bool {
+    let back = SimConfig {
+        plane: from.plane.clone(),
+        ..to.clone()
+    };
+    !in_plane(from, to) && in_plane(from, &back)
+}
+
 /// The picture on the canvas: the grid of quads it is made of and the plane of the key they were computed under.
 struct Drawn {
     plane: Plane,
@@ -784,6 +800,8 @@ struct Drawn {
     landing: Option<u32>,
     /// A field computed ahead and drawn as it is (the capture's): the hover reads it as one quad.
     opened: Option<Sampled>,
+    /// Drawn while a drag was live, from a coarse cover: it stays up sharp, as a glimpse, when the view moves on.
+    in_drag: bool,
 }
 
 impl Drawn {
@@ -1085,6 +1103,16 @@ pub struct RealSide {
     viewed: Option<SimConfig>,
     /// Where the picture the view has left stood on the figure, `[s₀, t₀, s₁, t₁]`.
     stood: Option<[f64; 4]>,
+    /// The planes a drag's quads are asked of.
+    sampler: motion::Sampler<SimConfig>,
+    /// The pointer is down ([`PlannerControls::dragging`]).
+    dragging: bool,
+    /// The view last seen by [`RealSide::sampling`], and when its plane last changed.
+    turned: Option<(SimConfig, f64)>,
+    /// A drag is changing the plane: only a coarse cover is asked for, and it is drawn whole.
+    turning: bool,
+    /// The glimpse up, where the canvas shows one, and the view it is of.
+    glimpse: Option<(Drawn, SimConfig)>,
     #[cfg(test)]
     navigation_fault: Option<NavigationFault>,
     #[cfg(test)]
@@ -1195,6 +1223,8 @@ pub(crate) enum NavigationFault {
     StainReadsThePictureLeft,
     /// The Stain page is given no canvas while a picture of a plane the view has left is up.
     NoPreviewOfThePictureLeft,
+    /// A drag asks for the quads of every plane it passes, none kept until its cover is drawn.
+    EveryPlaneFollowed,
 }
 
 /// What a control's side tells the playback clock wrong.
@@ -1296,6 +1326,11 @@ impl RealSide {
             clock_fault: None,
             viewed: None,
             stood: None,
+            sampler: motion::Sampler::default(),
+            dragging: false,
+            turned: None,
+            turning: false,
+            glimpse: None,
             #[cfg(test)]
             navigation_fault: None,
             #[cfg(test)]
@@ -1352,6 +1387,7 @@ impl RealSide {
             anchored: None,
             landing: None,
             opened: None,
+            in_drag: false,
         };
         Self {
             store: StateStore::new(sim, render),
@@ -1415,6 +1451,11 @@ impl RealSide {
             clock_fault: None,
             viewed: None,
             stood: None,
+            sampler: motion::Sampler::default(),
+            dragging: false,
+            turned: None,
+            turning: false,
+            glimpse: None,
             #[cfg(test)]
             navigation_fault: None,
             #[cfg(test)]
@@ -1468,6 +1509,7 @@ impl RealSide {
             anchored: None,
             landing: None,
             opened: None,
+            in_drag: false,
         });
         drawn.opened = Some(Sampled { sim, field });
         self
@@ -1680,8 +1722,23 @@ impl RealSide {
     /// no quad of it lands and the figure would be blank until the drag ends.
     fn leave_picture(&mut self, view: &SimConfig) {
         let viewed = self.viewed.replace(view.clone());
+        // A glimpse is a live drag's alone: at rest it would read as the view's.
+        if !self.turning && self.canvas.as_ref().is_some_and(|c| c.glimpse()) {
+            if let Some((glimpse, of)) = self.glimpse.take() {
+                self.stood = glimpse
+                    .map(&of)
+                    .map(|m| m.rect_in_view(glimpse.grid.rect()));
+            }
+            if let Some(canvas) = &self.canvas {
+                canvas.set_stale();
+            }
+        }
         let Some(drawn) = &self.drawn else { return };
         if self.view_map(drawn).is_some() {
+            return;
+        }
+        if self.turning && drawn.in_drag {
+            self.set_aside();
             return;
         }
         let stood = viewed.and_then(|v| Some(drawn.map(&v)?.rect_in_view(drawn.grid.rect())));
@@ -1698,6 +1755,54 @@ impl RealSide {
         match (&self.canvas, stood) {
             (Some(canvas), Some(_)) => canvas.set_stale(),
             _ => self.take_down(),
+        }
+    }
+
+    /// Whether a drag is changing the plane: the pointer is down and the plane changed within the debounce, nothing else
+    /// of the key with it.
+    fn sampling(&mut self, newest: &SimConfig) -> bool {
+        let Some(time) = self.time.filter(|_| self.gestures) else {
+            return false;
+        };
+        let at = match &self.turned {
+            Some((last, at)) if in_plane(last, newest) => *at,
+            Some((last, _)) if turns(last, newest) => time,
+            _ => f64::NEG_INFINITY,
+        };
+        self.turned = Some((newest.clone(), at));
+        #[cfg(test)]
+        if self.navigation_fault == Some(NavigationFault::EveryPlaneFollowed) {
+            return false;
+        }
+        self.dragging && time - at < self.motion_settings.debounce
+    }
+
+    /// The view whose quads are asked for: the newest, or the one a live drag has in hand until its cover is drawn. One
+    /// that can't be drawn, its march cancelled or a quad of it failed, is let go.
+    fn sampled(&mut self, newest: &SimConfig) -> SimConfig {
+        let drawn = self
+            .pictured
+            .is_some_and(|(anchor, _)| anchor == self.anchors);
+        let waits = self.turning && !drawn && !self.halted && self.failed.is_empty();
+        self.sampler
+            .next(newest, |hand| waits && turns(hand, newest))
+    }
+
+    /// Sets the picture just drawn aside as a glimpse where it is of another plane than the view's, so that nothing
+    /// reads it as the view's.
+    fn set_aside(&mut self) {
+        let Some(drawn) = self.drawn.take_if(|d| d.map(self.store.sim()).is_none()) else {
+            return;
+        };
+        if let (Some(canvas), Some((anchor, _))) = (&self.canvas, &drawn.anchored) {
+            canvas.set_glimpse();
+            let of = self
+                .sampler
+                .hand()
+                .filter(|h| in_plane(anchor, h))
+                .unwrap_or(anchor)
+                .clone();
+            self.glimpse = Some((drawn, of));
         }
     }
 
@@ -1726,10 +1831,12 @@ impl RealSide {
             return;
         }
         let restart = std::mem::take(&mut self.restart);
-        let view = self.store.sim().clone();
+        let newest = self.store.sim().clone();
         let n = self.quad_n();
+        self.turning = self.sampling(&newest);
+        self.leave_picture(&newest);
+        let view = self.sampled(&newest);
         let anchor = self.anchored(&view, restart);
-        self.leave_picture(&view);
         // The figure follows the playhead: the quads are asked for, and the tree decided, at its landing. A quad at
         // another landing is another key, so a scrub grows the tree afresh from the cover.
         let landing = self.playhead_landing(&anchor);
@@ -1776,16 +1883,20 @@ impl RealSide {
             .time
             .filter(|_| self.gestures)
             .map(|time| self.motion.observe(time, rect));
-        self.cover = gesture.filter(|g| g.moving).map(|g| {
-            let ahead = motion::prefetch_rect(
-                rect,
-                g.velocity,
-                self.motion_settings.lookahead,
-                self.motion_settings.reach,
-            );
-            let coarse = level.saturating_sub(self.motion_settings.cover_offset);
-            Grid::covering(ahead, coarse, max).cells()
-        });
+        let coarse = level.saturating_sub(self.motion_settings.cover_offset);
+        self.cover = if self.turning {
+            Some(Grid::covering(rect, coarse, max).cells())
+        } else {
+            gesture.filter(|g| g.moving).map(|g| {
+                let ahead = motion::prefetch_rect(
+                    rect,
+                    g.velocity,
+                    self.motion_settings.lookahead,
+                    self.motion_settings.reach,
+                );
+                Grid::covering(ahead, coarse, max).cells()
+            })
+        };
         let pointer = self.store.render().hover.at.map(|at| map.view_to_plane(at));
         self.schedule(&anchor, rect, pointer);
         self.show_quads(&anchor);
@@ -2680,6 +2791,11 @@ impl RealSide {
             .flatten()
             .filter(|l| order(*l) <= order(w.landing) && complete(*l))
             .max_by_key(|l| order(*l));
+        // A plane a drag passes through is drawn once its cover is whole: part of it would stand beside another plane's.
+        if self.turning && !complete(w.landing) {
+            self.dirty = true;
+            return;
+        }
         let show = if complete(w.landing) {
             w.landing
         } else {
@@ -2734,8 +2850,10 @@ impl RealSide {
                     anchored: Some((anchor.clone(), n)),
                     landing: show,
                     opened: None,
+                    in_drag: self.turning,
                 });
                 self.shown = Some((self.anchors, show));
+                self.set_aside();
                 // A failure stays while a quad of the view has failed; one of an older key goes with its picture.
                 self.failure = self.failure.take().filter(|_| !self.failed.is_empty());
             }
@@ -2950,7 +3068,8 @@ impl RealSide {
                 compiler.reads(),
             )
         };
-        let (graph, projection) = crate::real::chart_position_view(graph, self.store.sim());
+        let of = self.glimpsed().unwrap_or(self.store.sim());
+        let (graph, projection) = crate::real::chart_position_view(graph, of);
         canvas.set_projection(projection);
         canvas.set_stain(graph);
         canvas.set_reads(reads);
@@ -3064,7 +3183,11 @@ impl EngineSide for RealSide {
             .drawn
             .as_ref()
             .and_then(|drawn| Some((self.view_map(drawn)?, drawn.grid.rect())))
-            .or_else(|| Some((ViewMap::identity(), self.stood.filter(|_| self.stale())?)))
+            .or_else(|| {
+                let (drawn, of) = self.glimpse.as_ref().filter(|_| canvas.glimpse())?;
+                Some((drawn.map(of)?, drawn.grid.rect()))
+            })
+            .or_else(|| Some((ViewMap::identity(), self.stood.filter(|_| canvas.stale())?)))
             .map_or(placement, |(map, rect)| {
                 crate::real::quadtree::rect_placement(placement, &map, rect)
             });
@@ -3073,7 +3196,14 @@ impl EngineSide for RealSide {
     }
 
     fn stale(&self) -> bool {
-        self.canvas.as_ref().is_some_and(|c| c.stale())
+        self.canvas
+            .as_ref()
+            .is_some_and(|c| c.stale() || c.glimpse())
+    }
+
+    fn glimpsed(&self) -> Option<&SimConfig> {
+        let up = self.canvas.as_ref().is_some_and(|c| c.glimpse());
+        self.glimpse.as_ref().filter(|_| up).map(|(_, of)| of)
     }
 
     /// The canvas told the background, the colour the window is cleared to. The figure's size in pixels is no part of
@@ -3267,6 +3397,7 @@ impl EngineSide for RealSide {
         self.set_gpu(controls.gpu);
         self.time = Some(controls.time);
         self.gestures = controls.motion;
+        self.dragging = controls.dragging;
         self.refining = controls.refine;
         if self.max_rel_depth != controls.max_rel_depth {
             self.max_rel_depth = controls.max_rel_depth;
