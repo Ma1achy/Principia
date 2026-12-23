@@ -1,5 +1,5 @@
 # The built site in headless Chromium (software WebGPU) and headless WebKit, the criteria of web/skeleton/runner/smoke.mjs,
-# then every control: each breaks one thing and must fail in its own check. The site must be built already.
+# the idle page's memory over a minute, then every control: each breaks one thing and must fail in its own check. The site must be built already.
 name: web-smoke
 description: The built site, in Chromium and WebKit, with its controls
 inputs:
