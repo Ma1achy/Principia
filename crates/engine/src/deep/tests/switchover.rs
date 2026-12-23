@@ -442,6 +442,7 @@ fn check_terminal(told: bool) {
         third_scale: true,
         integration_floor: true,
         balance: true,
+        grows: true,
     };
     let held = |address: QuadAddress| {
         let sim = Quad { address, n: N }.sim(&anchor);

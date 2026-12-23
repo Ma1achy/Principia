@@ -458,7 +458,11 @@ table.
   2⁴⁰ zoom) passes for a pan
 - The quad source seam: submit, poll and cancel by job; a source never blocks, the browser's read is `Poll::Pending`,
   and the planner holds the in-flight limit (TASK-M5-14). The seam, the real march on worker threads and on the calling thread (several jobs in flight, each cancelled by
-  its own id, `engine::quadtree::march`), and the stand-in source are built; the GPU backend's positional readback and the measurement path are not
+  its own id, `engine::quadtree::march`), the stand-in source, the GPU's positional readback, polled so that it never holds the
+  frame (`engine::dispatch::readback`), its bound on quads at once (`gpu_jobs_in_flight`, to be confirmed on a real GPU
+  with `engine/examples/gpu_in_flight.rs`), the planner's word on which quads the view has left (`planner::superseded`)
+  and the measurement path (`engine::dispatch::measure`, a uniform grid with every sample, the outcome shares in the
+  Measure window) are built; the browser's GPU source is not: its page marches on the CPU
 - Baseline-first tier and display-only ancestor fallback (TASK-M5-15). The ancestor fallback is built as a draw list
   (a missing cell is drawn from its finest held ancestor, marked stale); the baseline-first tier is not
 - Ensemble copies: Halton offsets and copies as scheduler leaves (TASK-M5-16)
