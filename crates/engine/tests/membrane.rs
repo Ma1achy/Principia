@@ -7,6 +7,7 @@
 //! - **The snapshot's rate.** Over ten seconds of 60 Hz frames no two snapshots are under 100 ms apart, and the GUI reads
 //!   one every frame. At least 80 are sent, so a host that sends none fails too.
 //! - **A drag keeps its motion.** 60 frames of read, add 1, write end at exactly 60 on both sides.
+//! - **A horizon carries its playhead at once.** Before the engine answers, the GUI shows the state the engine will.
 //! - **The transports agree.** One script of gestures and edits, delivered through shared memory read at arbitrary moments
 //!   and by messages, gives the engine the same edits with the same motion before each.
 //! - **A snapshot is GUI-sized.** One with a legend past the limit goes without it, under the limit, and says so.
@@ -26,7 +27,7 @@ use engine::contract::render_state::{
 };
 use engine::contract::sample::{Sample, Start};
 use engine::contract::set_field::{Edit, HistoryKey, RenderField, SetField, SimField};
-use engine::contract::sim_config::{Collision, Plane, SimConfig};
+use engine::contract::sim_config::{Collision, Horizon, Plane, SimConfig};
 use engine::contract::snapshot::{LiveMemory, Snapshot};
 use engine::contract::store::StateStore;
 use engine::hover::{orbit_key, trace, HoverKey};
@@ -503,6 +504,44 @@ negative_control!(
     "a GUI that reads only the last snapshot",
     expected = "motion was lost",
     check_drag(|_, last| last.render.playhead.t)
+);
+
+/// The state the GUI shows after a horizon is lowered or raised under a playhead at rest on it, the edit not answered,
+/// against the engine's after the same edit.
+fn check_shown_ahead(shown: fn(Snapshot) -> Snapshot) {
+    for t in [2.0, 400.0] {
+        let edit = SetField {
+            edit: Edit::Sim(SimField::Horizon(Horizon::at(t))),
+            no_history: false,
+        };
+        let mut engine = store();
+        engine.set_field(playhead(engine.sim().horizon.t));
+        let mut remote = Remote::new(engine.snapshot(), |_| {});
+        remote.set_field(edit.clone());
+        engine.set_field(edit);
+        let ahead = shown(remote.snapshot());
+        let then = engine.snapshot();
+        assert_eq!(ahead.sim, then.sim);
+        assert_eq!(
+            ahead.render, then.render,
+            "the playhead before the engine answers"
+        );
+    }
+}
+
+#[test]
+fn remote_shows_a_horizon_as_the_engine_will() {
+    check_shown_ahead(|shown| shown);
+}
+
+negative_control!(
+    remote_shows_a_horizon_as_the_engine_will,
+    "a GUI that writes the horizon alone",
+    expected = "the playhead before the engine answers",
+    check_shown_ahead(|mut shown| {
+        shown.render.playhead.t = store().sim().horizon.t;
+        shown
+    })
 );
 
 /// The page's end of the cells: what `web/skeleton/input.js` writes.

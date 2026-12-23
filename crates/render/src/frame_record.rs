@@ -694,6 +694,24 @@ impl RenderLoop {
         self.colour(inputs)
     }
 
+    /// Copies the fresh layer into the backdrop, blurred with `weights` in bands of `rows` rows
+    /// ([`Compositor::update_backdrop`]).
+    pub fn blur_fresh(&self, weights: &[f32], rows: u32) -> Result<(), String> {
+        let mut encoder = self.device.create_command_encoder(&Default::default());
+        let fresh = self.layers.fresh();
+        self.compositor.update_backdrop(
+            &self.device,
+            &self.queue,
+            &mut encoder,
+            &self.layers,
+            fresh,
+            weights,
+            rows,
+        )?;
+        self.queue.submit([encoder.finish()]);
+        Ok(())
+    }
+
     /// The colour stage: the stain into the fresh layer, or the layer cleared and why.
     fn colour(&mut self, inputs: &FrameInputs) -> Result<(), String> {
         self.cache.poll();

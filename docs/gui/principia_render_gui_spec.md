@@ -613,7 +613,8 @@ badge, a fallback note or "Picture missing…".
   history", a whole number of landings a frame (speed is landings per frame), and waits at each for the figure: every
   landing played is drawn once, refined as at rest where that comes within a quarter of a second, else as far as it came. Pause holds the playhead and not the compute, so a view moved while
   paused catches up to the held time. Restart is the playhead at 0, one undo entry like a manual scrub, which is one
-  coalesced undo entry. Loop starts again from 0 at `T`, or when every visible sample has latched. **Scrubbing back re-integrates** to that time, so the figure refines
+  coalesced undo entry. A horizon lowered below the playhead brings it to the horizon, a playhead at the horizon follows it up, and any
+  other stays, in the horizon's own undo entry. Loop starts again from 0 at `T`, or when every visible sample has latched. **Scrubbing back re-integrates** to that time, so the figure refines
   progressively, the scrubber's hover tip saying so. It is not instant, and its progress shows ("refining · 72%"). The
   figure follows the playhead: each quad of the view is marched from 0 to the playhead's landing, the latest landing of
   the sim key's `Δ_sync` grid at or before it (the horizon past it), and one picture is at one landing, so the figure

@@ -95,6 +95,22 @@ impl History {
         lines
     }
 
+    /// Records `edit`, already applied, as part of the edit recorded last, whose mark and key it has, and returns the
+    /// lines to log now: one undo restores both.
+    pub fn carry(&mut self, before: Edit, edit: &SetField) -> Vec<String> {
+        let line = set_field_message(&before, edit);
+        if edit.no_history {
+            return vec![line];
+        }
+        if let Some(entry) = self.undo.last_mut() {
+            entry.edits.push((before, edit.edit.clone()));
+        }
+        match self.open {
+            Some(_) => Vec::new(),
+            None => vec![line],
+        }
+    }
+
     /// The drag or command under `key` has ended: its entry, if it is the open one, closes, and its lines are returned
     /// to log. Any other key returns none.
     pub fn end_key(&mut self, key: HistoryKey) -> Vec<String> {

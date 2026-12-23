@@ -12,7 +12,7 @@ use crate::contract::history::History;
 use crate::contract::interface::EngineInterface;
 use crate::contract::legend::Legend;
 use crate::contract::log::{LogEntry, Severity, Source};
-use crate::contract::render_state::{Occupant, Overlays, RenderState, StainGraph};
+use crate::contract::render_state::{Occupant, Overlays, Playhead, RenderState, StainGraph};
 use crate::contract::set_field::{Edit, HistoryKey, RenderField, SetField, SimField};
 use crate::contract::sim_config::{Latent, SimConfig, SliceFrame, TiltMap};
 use crate::contract::snapshot::{self, FrameSummary, Precision, Snapshot, Tier};
@@ -81,9 +81,28 @@ impl StateStore {
 
     /// Applies `edit` and records it in the history under `key` ([`History::record`]), logging what that returns.
     fn apply(&mut self, edit: SetField, key: Option<HistoryKey>) {
+        let ends = Ends::of(&self.sim, &self.render);
         let before = self.write(edit.edit.clone());
         let lines = self.history.record(before, &edit, key);
         self.log_lines(lines);
+        if let Some(playhead) = ends.playhead_after(&self.sim, &self.render) {
+            let follow = SetField {
+                edit: Edit::Render(RenderField::Playhead(playhead)),
+                ..edit
+            };
+            // In the edit's own history entry, so one undo restores both.
+            let before = self.write(follow.edit.clone());
+            let lines = self.history.carry(before, &follow);
+            self.log_lines(lines);
+        }
+    }
+
+    /// Brings a playhead an undo or a redo left past the horizon to it, in no history: play may have moved it, in none
+    /// either, since the entry was made.
+    fn hold_playhead(&mut self, ends: Ends) {
+        if ends.playhead_after(&self.sim, &self.render).is_some() {
+            self.render.playhead.t = self.render.playhead.t.min(self.sim.horizon.t);
+        }
     }
 
     /// Logs each of `lines` as one `info` entry from `contract`.
@@ -126,6 +145,40 @@ pub fn write_sim(sim: &mut SimConfig, field: SimField) -> SimField {
                 )
             }),
         },
+    }
+}
+
+/// Where the playhead may stand before an edit: up to the horizon, or held while the chart has a time axis.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Ends {
+    horizon: f64,
+    held: bool,
+}
+
+impl Ends {
+    /// The state's before the edit.
+    pub fn of(sim: &SimConfig, render: &RenderState) -> Self {
+        Self {
+            horizon: sim.horizon.t,
+            held: render.time_axis.is_some(),
+        }
+    }
+
+    /// Where the edit that made the state `sim`, `render` takes the playhead, `None` where it stays: to the horizon
+    /// where that now lies before it, and where the playhead stood at the horizon before, so a view shown at its end
+    /// stays at its end when the horizon is raised. While the chart has a time axis the playhead is held; leaving it
+    /// brings one past the horizon to it.
+    ///
+    /// The plan is unclear here; chose the state's write, not the time bar, because every reader of the playhead would
+    /// otherwise have to know that it may lie past the end of the march.
+    pub fn playhead_after(self, sim: &SimConfig, render: &RenderState) -> Option<Playhead> {
+        let (t, now) = (render.playhead.t, Self::of(sim, render));
+        let moves = now != self
+            && !now.held
+            && now.horizon.is_finite()
+            && t != now.horizon
+            && (t > now.horizon || (!self.held && t >= self.horizon));
+        moves.then_some(Playhead { t: now.horizon })
     }
 }
 
@@ -435,18 +488,22 @@ impl EngineInterface for StateStore {
     }
 
     fn undo(&mut self) {
+        let ends = Ends::of(&self.sim, &self.render);
         let (sim, render) = (&mut self.sim, &mut self.render);
         let lines = self.history.undo(|before| {
             write(sim, render, before);
         });
         self.log_lines(lines);
+        self.hold_playhead(ends);
     }
 
     fn redo(&mut self) {
+        let ends = Ends::of(&self.sim, &self.render);
         let (sim, render) = (&mut self.sim, &mut self.render);
         let lines = self.history.redo(|after| {
             write(sim, render, after);
         });
         self.log_lines(lines);
+        self.hold_playhead(ends);
     }
 }

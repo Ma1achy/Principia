@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use engine::contract::canvas::Canvas;
 use engine::contract::interface::EngineInterface;
-use engine::contract::keys::in_plane;
+use engine::contract::keys::{anchor, in_plane, placed};
 use engine::contract::log::{Severity, Source};
 use engine::contract::profile::Trace;
 use engine::contract::render_state::RenderState;
@@ -72,6 +72,12 @@ pub trait EngineSide {
     /// screen scale, which asks for finer quads. No `SetField`. Nothing by default: the real engine's Fit is
     /// REQ-GUI-230's.
     fn fit(&mut self, _k: Option<f64>) {}
+
+    /// Whether the figure shows a picture the view has left, blurred, and none of its own: it is there to look at and no
+    /// reading or export is of it.
+    fn stale(&self) -> bool {
+        false
+    }
 
     /// The span of the field the figure shows this frame, `[s₀, t₀, s₁, t₁]` of the field's `[0, 1]²`, `t` Y-up: the
     /// engine side computes only what of it it does not already hold, keeping what it has, so a canvas resized by a
@@ -780,6 +786,17 @@ struct Drawn {
     opened: Option<Sampled>,
 }
 
+impl Drawn {
+    /// `sim`'s view on the picture's plane, `None` where it is no pan and zoom of it.
+    fn map(&self, sim: &SimConfig) -> Option<ViewMap> {
+        match &self.anchored {
+            Some((anchor, _)) => placed(anchor, sim),
+            None if self.plane == sim.plane => Some(ViewMap::identity()),
+            None => ViewMap::between(&self.plane, &sim.plane),
+        }
+    }
+}
+
 /// The sim key a field was computed under, and the field: what the hover traces.
 struct Sampled {
     sim: SimConfig,
@@ -1064,6 +1081,12 @@ pub struct RealSide {
     uncollected: bool,
     #[cfg(test)]
     clock_fault: Option<ClockFault>,
+    /// The view last followed.
+    viewed: Option<SimConfig>,
+    /// Where the picture the view has left stood on the figure, `[s₀, t₀, s₁, t₁]`.
+    stood: Option<[f64; 4]>,
+    #[cfg(test)]
+    navigation_fault: Option<NavigationFault>,
     #[cfg(test)]
     drawn_from: Vec<QuadAddress>,
     /// The source told to keep only the marches a pass asks for: a control's.
@@ -1152,6 +1175,26 @@ fn lease(
             cache.pin(&key(d.from, k));
         }
     }
+}
+
+/// A wrong way to follow a gesture: a control's.
+#[cfg(test)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum NavigationFault {
+    /// Every view that is not the anchor's own is anchored on itself, a pan's too.
+    AnchoredOnTheView,
+    /// A view off the anchor's plane is anchored on itself, though quads of its plane are held.
+    HeldPlanesUnread,
+    /// A picture of a plane the view has left stays up as the view's own.
+    PictureStays,
+    /// A picture of a plane the view has left is taken down, and the figure is blank.
+    PictureTakenDown,
+    /// Cancel leaves a picture of a plane the view has left up, though no quad is to come.
+    CancelKeepsThePicture,
+    /// The stain is told the ranges measured over a picture of a plane the view has left.
+    StainReadsThePictureLeft,
+    /// The Stain page is given no canvas while a picture of a plane the view has left is up.
+    NoPreviewOfThePictureLeft,
 }
 
 /// What a control's side tells the playback clock wrong.
@@ -1251,6 +1294,10 @@ impl RealSide {
             uncollected: false,
             #[cfg(test)]
             clock_fault: None,
+            viewed: None,
+            stood: None,
+            #[cfg(test)]
+            navigation_fault: None,
             #[cfg(test)]
             drawn_from: Vec::new(),
             #[cfg(test)]
@@ -1366,6 +1413,10 @@ impl RealSide {
             uncollected: false,
             #[cfg(test)]
             clock_fault: None,
+            viewed: None,
+            stood: None,
+            #[cfg(test)]
+            navigation_fault: None,
             #[cfg(test)]
             drawn_from: Vec::new(),
             #[cfg(test)]
@@ -1580,10 +1631,15 @@ impl RealSide {
     }
 
     /// The sim key the quads are computed under for the view `sim`: the anchor kept while `sim` is a pan and a zoom of
-    /// it, else `sim` itself, anchoring new quads. Don't key the quads on the view: a pan would recompute samples that
-    /// did not change. Nor on the lock or the slice frame, which the field reads nothing of (`engine::lock::kernel_chart`):
-    /// a lock and an unlock, or a slice normal picked, would recompute the whole picture they leave where it is.
+    /// it, else `sim` on the plane [`anchor`] picks from the anchor and the quads held, anchoring new quads.
+    /// Don't key the quads on the view: a pan would recompute samples that did not change. Nor on the lock or the slice
+    /// frame, which the field reads nothing of (`engine::lock::kernel_chart`): a lock and an unlock, or a slice normal
+    /// picked, would recompute the whole picture they leave where it is.
     fn anchored(&mut self, sim: &SimConfig, reanchor: bool) -> SimConfig {
+        #[cfg(test)]
+        let reanchor = reanchor
+            || (self.navigation_fault == Some(NavigationFault::AnchoredOnTheView)
+                && self.anchor.as_ref().is_some_and(|a| a.plane != sim.plane));
         // Kept across an edit of a field the march never reads (`SimConfig::keyed`); the anchor takes the quality group,
         // whose `tau` the resolves read.
         let kept = self
@@ -1596,11 +1652,59 @@ impl RealSide {
                 anchor.clone()
             }
             None => {
-                self.anchor = Some(sim.clone());
+                let held = self.cache.keys().map(|k| k.sim.config());
+                let next = anchor(self.anchor.as_ref(), held, sim);
+                #[cfg(test)]
+                let next = match self.navigation_fault {
+                    Some(
+                        NavigationFault::AnchoredOnTheView | NavigationFault::HeldPlanesUnread,
+                    ) => sim.clone(),
+                    _ => next,
+                };
+                // The level is the frame's: kept with it, so a horizon left and come back to is shown at the level held.
+                if self.anchor.as_ref().is_none_or(|a| a.plane != next.plane) {
+                    self.level = None;
+                }
+                self.anchor = Some(next.clone());
                 self.anchors += 1;
-                self.level = None;
-                sim.clone()
+                next
             }
+        }
+    }
+
+    /// Leaves a picture of another plane or another chart: it stays on the canvas where it stood, blurred, until the new
+    /// anchor's first quads land, and nothing is read off it, the side drawing no quad meanwhile. A picture of the
+    /// view's own plane at another setting is still the view's.
+    ///
+    /// Don't draw it sharp: it would read as the new plane. Don't take it down: a drag changes the plane every frame, so
+    /// no quad of it lands and the figure would be blank until the drag ends.
+    fn leave_picture(&mut self, view: &SimConfig) {
+        let viewed = self.viewed.replace(view.clone());
+        let Some(drawn) = &self.drawn else { return };
+        if self.view_map(drawn).is_some() {
+            return;
+        }
+        let stood = viewed.and_then(|v| Some(drawn.map(&v)?.rect_in_view(drawn.grid.rect())));
+        #[cfg(test)]
+        if self.navigation_fault == Some(NavigationFault::PictureStays) {
+            return;
+        }
+        self.drawn = None;
+        self.dirty = true;
+        #[cfg(test)]
+        let stood =
+            stood.filter(|_| self.navigation_fault != Some(NavigationFault::PictureTakenDown));
+        self.stood = stood;
+        match (&self.canvas, stood) {
+            (Some(canvas), Some(_)) => canvas.set_stale(),
+            _ => self.take_down(),
+        }
+    }
+
+    /// The canvas as it opens, no quad computed.
+    fn take_down(&self) {
+        if let Some(canvas) = &self.canvas {
+            canvas.set_payload(crate::real::blank());
         }
     }
 
@@ -1625,10 +1729,11 @@ impl RealSide {
         let view = self.store.sim().clone();
         let n = self.quad_n();
         let anchor = self.anchored(&view, restart);
+        self.leave_picture(&view);
         // The figure follows the playhead: the quads are asked for, and the tree decided, at its landing. A quad at
         // another landing is another key, so a scrub grows the tree afresh from the cover.
         let landing = self.playhead_landing(&anchor);
-        let map = ViewMap::between(&anchor.plane, &view.plane).unwrap_or(ViewMap::identity());
+        let map = placed(&anchor, &view).unwrap_or(ViewMap::identity());
         let covered = if self.layer_shown {
             [0.0, 0.0, 1.0, 1.0]
         } else {
@@ -2007,6 +2112,12 @@ impl RealSide {
         self
     }
 
+    /// The side following gestures as `fault` has it.
+    #[cfg(test)]
+    pub(crate) fn mislaying_the_view(&mut self, fault: Option<NavigationFault>) {
+        self.navigation_fault = fault;
+    }
+
     /// The side that tells the playback clock wrong ([`ClockFault`]): a control's.
     #[cfg(test)]
     pub(crate) fn misleading_the_clock(mut self, fault: ClockFault) -> Self {
@@ -2378,7 +2489,8 @@ impl RealSide {
     )> {
         let at = self.store.render().hover.at?;
         let drawn = self.drawn.as_ref()?;
-        let plane = self.view_map(drawn).view_to_plane(at);
+        let map = self.view_map(drawn)?;
+        let plane = map.view_to_plane(at);
         let (sim, quad, texel, field, body) = if let Some(opened) = &drawn.opened {
             let quad = Quad::root(opened.field.size[0]);
             let texel = quad.texel_at(plane)?;
@@ -2407,7 +2519,7 @@ impl RealSide {
                 })?;
             (quad.sim(anchor), quad, texel, body.field(), Some(body))
         };
-        let (gap, view) = self.smoothing(drawn);
+        let (gap, view) = self.smoothing(&map);
         let key = HoverKey {
             sim,
             size: quad.size(),
@@ -2459,8 +2571,7 @@ impl RealSide {
     /// How finely the line is drawn and where: [`SMOOTH_PX`] on the figure as the plane distance between two points,
     /// and the plane rectangle the figure shows, grown by a quarter. Both are held to powers of two, so a zoom or a pan
     /// asks for a new line only when it has changed the scale or the place by a factor, not at every frame.
-    fn smoothing(&self, drawn: &Drawn) -> (f64, [f64; 4]) {
-        let map = self.view_map(drawn);
+    fn smoothing(&self, map: &ViewMap) -> (f64, [f64; 4]) {
         let [s0, t0, s1, t1] = self.span;
         let (a, b) = (map.view_to_plane([s0, t0]), map.view_to_plane([s1, t1]));
         let (u0, u1) = (a[0].min(b[0]), a[0].max(b[0]));
@@ -2728,6 +2839,19 @@ impl RealSide {
             .collect()
     }
 
+    /// The keys of the quads the picture's leaves are drawn from.
+    #[cfg(test)]
+    pub(crate) fn shown_keys(&self) -> Vec<QuadKey> {
+        let Some(w) = &self.wanted else {
+            return Vec::new();
+        };
+        let leaves: HashSet<QuadAddress> = w.tree.leaves.iter().map(|l| l.from).collect();
+        leaves
+            .iter()
+            .filter_map(|a| w.keys.get(a).cloned())
+            .collect()
+    }
+
     /// The landing the picture drawn stands at, `None` the horizon's; none where no quad is drawn.
     pub fn drawn_landing(&self) -> Option<Option<u32>> {
         self.drawn
@@ -2736,10 +2860,10 @@ impl RealSide {
             .map(|d| d.landing)
     }
 
-    /// The view's map of the drawn picture's plane, the identity where the view is no pan and zoom of it: the last
-    /// picture stays where it was until the new anchor's quads replace it.
-    fn view_map(&self, drawn: &Drawn) -> ViewMap {
-        ViewMap::between(&drawn.plane, &self.store.sim().plane).unwrap_or(ViewMap::identity())
+    /// The view's map of the drawn picture's plane, `None` where the view is no pan and zoom of it: nothing is then read
+    /// or drawn off the picture. A field opened ahead, of no anchor, is placed by its plane alone.
+    fn view_map(&self, drawn: &Drawn) -> Option<ViewMap> {
+        drawn.map(self.store.sim())
     }
 
     /// Takes the jobs the source has finished: a quad of the view is kept in the cache and the picture drawn again; a
@@ -2935,17 +3059,21 @@ impl EngineSide for RealSide {
     /// covering the figure's span around it ([`RealSide::follow`]); where no quad is drawn, the canvas background.
     fn figure(&self, placement: Placement) -> Option<Arc<dyn Canvas>> {
         let canvas = self.stained()?;
-        // The quad drawn is placed in the figure by the view's map of its plane.
-        let placed = match &self.drawn {
-            Some(drawn) => crate::real::quadtree::rect_placement(
-                placement,
-                &self.view_map(drawn),
-                drawn.grid.rect(),
-            ),
-            None => placement,
-        };
-        canvas.set_placement(placed);
+        // The quad drawn is placed in the figure by the view's map of its plane, a picture left where it last stood.
+        let at = self
+            .drawn
+            .as_ref()
+            .and_then(|drawn| Some((self.view_map(drawn)?, drawn.grid.rect())))
+            .or_else(|| Some((ViewMap::identity(), self.stood.filter(|_| self.stale())?)))
+            .map_or(placement, |(map, rect)| {
+                crate::real::quadtree::rect_placement(placement, &map, rect)
+            });
+        canvas.set_placement(at);
         Some(Arc::new(crate::real::FigureCanvas(canvas)) as Arc<dyn Canvas>)
+    }
+
+    fn stale(&self) -> bool {
+        self.canvas.as_ref().is_some_and(|c| c.stale())
     }
 
     /// The canvas told the background, the colour the window is cleared to. The figure's size in pixels is no part of
@@ -2987,7 +3115,7 @@ impl EngineSide for RealSide {
     /// figure, where its quad is in the cache and the queue, and why it stopped.
     fn quad_overlay(&self) -> Option<QuadOverlay> {
         let drawn = self.drawn.as_ref()?;
-        let map = self.view_map(drawn);
+        let map = self.view_map(drawn)?;
         let w = self.wanted.as_ref().filter(|w| w.grid == drawn.grid);
         // Each region and the quad it shows: the tree's leaves, else the grid's cells each its own.
         let regions: Vec<(QuadAddress, QuadAddress, Option<adaptive::Decision>, i32)> = match w {
@@ -3094,7 +3222,7 @@ impl EngineSide for RealSide {
         let canvas = self.canvas.as_ref()?;
         let (size, rgba) = canvas.ground();
         Some(FigureGround {
-            rect: self.view_map(drawn).rect_in_view(drawn.grid.rect()),
+            rect: self.view_map(drawn)?.rect_in_view(drawn.grid.rect()),
             size,
             rgba,
             background,
@@ -3105,7 +3233,7 @@ impl EngineSide for RealSide {
         let drawn = self.drawn.as_ref()?;
         let canvas = self.canvas.as_ref()?;
         let mut scalars = canvas.scalars()?;
-        scalars.rect = self.view_map(drawn).rect_in_view(drawn.grid.rect());
+        scalars.rect = self.view_map(drawn)?.rect_in_view(drawn.grid.rect());
         Some(scalars)
     }
 
@@ -3113,7 +3241,7 @@ impl EngineSide for RealSide {
         let sim = self.store.sim();
         let on = |anchor: &SimConfig| {
             Some(FigurePlane {
-                map: ViewMap::between(&anchor.plane, &sim.plane)?,
+                map: placed(anchor, sim)?,
                 anchor: anchor.keyed(),
             })
         };
@@ -3191,13 +3319,13 @@ impl EngineSide for RealSide {
 
     fn chart_square(&self) -> Option<[f64; 4]> {
         let drawn = self.drawn.as_ref()?;
-        Some(self.view_map(drawn).rect_in_view([0.0, 0.0, 1.0, 1.0]))
+        Some(self.view_map(drawn)?.rect_in_view([0.0, 0.0, 1.0, 1.0]))
     }
 
     fn quad_queue(&self) -> Option<QuadQueue> {
         let drawn = self.drawn.as_ref()?;
         let w = self.wanted.as_ref()?;
-        let map = self.view_map(drawn);
+        let map = self.view_map(drawn)?;
         let rect = |a: QuadAddress| (a, map.rect_in_view(a.rect()));
         let ranked = self
             .rank
@@ -3226,6 +3354,15 @@ impl EngineSide for RealSide {
         self.halted = true;
         self.queued = 0;
         self.cancel_flight();
+        // Blurred means loading, and nothing is: don't leave the picture up, or an export waits for quads that never
+        // come.
+        #[cfg(test)]
+        if self.navigation_fault == Some(NavigationFault::CancelKeepsThePicture) {
+            return;
+        }
+        if self.stale() {
+            self.take_down();
+        }
     }
 
     fn failure(&self) -> Option<String> {
@@ -3249,7 +3386,7 @@ impl EngineSide for RealSide {
     fn measure_region(&self, view: [f64; 4]) -> Option<RegionKey> {
         // The region is clipped to the drawn grid; with no canvas yet the figure is the key's own plane, unmoved: the root quad.
         let (map, quad) = match &self.drawn {
-            Some(drawn) => (self.view_map(drawn), drawn.grid.rect()),
+            Some(drawn) => (self.view_map(drawn)?, drawn.grid.rect()),
             None => (ViewMap::identity(), Quad::root(1).rect()),
         };
         let a = map.view_to_plane([view[0], view[1]]);
@@ -3332,11 +3469,20 @@ impl EngineSide for RealSide {
     }
 
     fn stain_content(&self) -> Option<crate::stain::Content> {
-        let drawn = self
+        let mut drawn = self
             .canvas
             .as_ref()
             .map(|c| c.reported())
             .unwrap_or_default();
+        let stale = self.stale();
+        #[cfg(test)]
+        let stale =
+            stale && self.navigation_fault != Some(NavigationFault::StainReadsThePictureLeft);
+        // The ranges measured and the note are of the records drawn, a picture the view has left.
+        if stale {
+            drawn.ranges.clear();
+            drawn.notes.clear();
+        }
         let graph = &self.store.render().stain_graph;
         let mut content = self.compiler().content(graph, &drawn);
         content.run = self.canvas.as_ref().map(|c| c.run());
@@ -3344,7 +3490,17 @@ impl EngineSide for RealSide {
     }
 
     /// The canvas, the field over the preview's whole rect, in the stain as last compiled: the figure's own picture.
+    /// A picture the view has left is taken down: the Stain page asks for no quad, so it would stay up as long as the
+    /// page. Don't return `None` for it: the page's preview is the only draw there, and a stain compiles as it is drawn.
     fn preview(&self) -> Option<Arc<dyn Canvas>> {
+        #[cfg(test)]
+        if self.navigation_fault == Some(NavigationFault::NoPreviewOfThePictureLeft) && self.stale()
+        {
+            return None;
+        }
+        if self.stale() {
+            self.take_down();
+        }
         self.canvas()
     }
 
@@ -3363,7 +3519,7 @@ impl EngineSide for RealSide {
     /// moves it and recomputes nothing; the label is the field's outcome for that texel.
     fn hover_path(&self) -> Option<HoverPath> {
         let (texel, key, field) = self.hover_site()?;
-        let map = self.view_map(self.drawn.as_ref()?);
+        let map = self.view_map(self.drawn.as_ref()?)?;
         let o = field.at(texel[0], texel[1]);
         let label = engine::contract::display::name_of(o.state, o.detail).map(str::to_owned);
         let trace = self.hover_trace_of(&key);
@@ -3379,15 +3535,16 @@ impl EngineSide for RealSide {
     fn orbit_paths(&mut self, orbits: &[Start]) -> Vec<Option<HoverPath>> {
         let sim = self.store.sim().clone();
         self.orbits.follow(orbits, &sim);
-        let Some(drawn) = &self.drawn else {
-            return vec![None; orbits.len()];
-        };
-        // On the drawn plane, as the hover's line is, so a pan or a zoom places nothing again; on the view's own where
-        // the drawn plane does not map onto it (a tilt in hand).
-        let map = ViewMap::between(&drawn.plane, &sim.plane);
-        let (gap, view) = self.smoothing(drawn);
+        // On the drawn plane, as the hover's line is, so a pan or a zoom places nothing again; on the view's own where no
+        // picture of it is drawn (a tilt in hand).
+        let drawn = self
+            .drawn
+            .as_ref()
+            .and_then(|d| Some((&d.plane, self.view_map(d)?)));
+        let (plane, map) = drawn.unwrap_or((&sim.plane, ViewMap::identity()));
+        let (gap, view) = self.smoothing(&map);
         let on = SimConfig {
-            plane: map.map_or(&sim.plane, |_| &drawn.plane).clone(),
+            plane: plane.clone(),
             ..sim.keyed()
         };
         self.orbits.place(&(on, gap, view));
