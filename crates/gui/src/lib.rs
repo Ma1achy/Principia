@@ -85,6 +85,8 @@ mod tests {
     mod latent_unbounded_navigation;
     mod layout_least_window;
     mod listen;
+    mod listen_demo;
+    mod listen_voices;
     mod load_keeps_the_log;
     mod loading_indicator;
     mod lock_moves_no_view;
