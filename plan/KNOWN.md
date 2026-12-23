@@ -239,3 +239,6 @@ delete its line when it's done.
   parent's box in `persists` has no blind test. The entry-cap rate (median 0.66 near-field, 0.55 sea) runs the other way: a footprint whose copies hit the cap more often
   resolves more often under refinement (AUC 0.41 and 0.35 for staying unresolved). What marks a footprint the
   integrator cannot resolve under Heggie is open: the calibration traces on near-collision fixtures are not built.
+- **In the browser, Listen's sound is computed on the page's own thread.** cpal's browser output calls back there, so a
+  long frame or an analysis can leave a gap in the sound; an audio worklet would give it a thread. Heard in Chromium
+  only: Safari may refuse the audio context, which is opened from a frame rather than in the click.
