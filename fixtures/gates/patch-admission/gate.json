@@ -1,0 +1,11 @@
+{
+  "gate": "patch-admission",
+  "inputs": ["charts.json", "unbounded.json", "centre_left_out.json", "refuses_all.json"],
+  "threshold": {
+    "value": 0.05,
+    "requirement": "every start a patch places is its decode's, bit for bit, with no number further from it than its bound, and away from every edge at most this share is decoded",
+    "status": "provisional",
+    "ruling": "proposed before any run: a bound a hundredth of an f32 ulp wide sends a few samples in a hundred to the decode"
+  },
+  "min_regions": { "value": null, "requirement": "one tally a set" }
+}

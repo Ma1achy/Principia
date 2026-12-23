@@ -1065,6 +1065,8 @@ pub struct RealSide {
     refused_copies: HashSet<(QuadAddress, u32)>,
     /// Each drawn quad's footprint resolve, once all its copies are held, for the unresolved overlay.
     resolves: Resolves,
+    /// Which quads have run out of f32 starts.
+    floors: engine::deep::floor::Floors,
     /// The planner asks for `E` copies as told, past those the picture resolves: a control's.
     #[cfg(test)]
     unclamped_copies: bool,
@@ -1283,6 +1285,7 @@ impl RealSide {
             failed: HashSet::new(),
             refused_copies: HashSet::new(),
             resolves: Resolves::default(),
+            floors: Default::default(),
             #[cfg(test)]
             unclamped_copies: false,
             #[cfg(test)]
@@ -1402,6 +1405,7 @@ impl RealSide {
             failed: HashSet::new(),
             refused_copies: HashSet::new(),
             resolves: Resolves::default(),
+            floors: Default::default(),
             #[cfg(test)]
             unclamped_copies: false,
             #[cfg(test)]
@@ -1756,9 +1760,11 @@ impl RealSide {
         if restart {
             self.recompute_quads();
         }
+        self.floors.under(&anchor, n);
+        let level = self.floors.level(rect, screen_level);
         // The roots are the level whose grid holds the whole view within `max`, not the screen's own: a view needing
         // more cells than `max` would leave its margin blank.
-        let level = crate::real::quadtree::level_within(rect, screen_level, max);
+        let level = crate::real::quadtree::level_within(rect, level, max);
         let cover = Grid::covering(rect, level, max);
         // Taken in once a frame: a quad arriving after `collect` waits for the next frame, so the figure never runs
         // ahead of the reading the panels drew.
@@ -1872,6 +1878,12 @@ impl RealSide {
                 // the camera must decide. A quad already resolved is decided whether or not it is still cached.
                 let held = |address: QuadAddress| {
                     let k0 = key(address, 0);
+                    // Below the screen floor the footprints decide, and read repeats themselves.
+                    let taken =
+                        self.cache.contains(&k0) || self.resolves.quads.contains_key(&address);
+                    if taken && camera.texel_px(address.level, n) > 1.0 && self.floors.at(address) {
+                        return adaptive::Held::F32Floor;
+                    }
                     if planes > 1 {
                         if let Some(r) = self.resolves.quads.get(&address) {
                             return adaptive::Held::Resolved(r);

@@ -32,11 +32,10 @@ use crate::checkerboard::Checker;
 use crate::compute::ComputeError;
 use crate::contract::sim_config::{EscapeRule, Integrator, SimConfig};
 use crate::field::kept::check_landing;
-use crate::field::record::narrow_descriptor;
 use crate::field::{
     Cancel, Field, FieldBackend, FieldError, Kept, Marcher, Outcome, Record, Stored,
 };
-use crate::first_slice::{narrow, uniforms_for, MarchKey};
+use crate::first_slice::{uniforms_for, MarchKey};
 use crate::flat_grid::{
     cpu_rounds, cpu_rounds_on, survey_uniforms, Chunk, CpuSurvey, FlatGrid, Index, Slots, Survey,
     SurveyModes,
@@ -511,15 +510,7 @@ impl<R: SurveyRun> SurveyField<R> {
         let key = uniforms_for(sim)?;
         let n = marcher.len();
         let pool = crate::pool::shared().map_err(|e| FieldError::Pool(e.0))?;
-        let decoded = pool.map(n, |i| {
-            marcher.decoded(i).map(|d| {
-                (
-                    narrow(&d.ic),
-                    d.degenerate,
-                    narrow_descriptor(&d.descriptor),
-                )
-            })
-        })?;
+        let decoded = pool.map(n, |i| marcher.start(i, 0))?;
         let mut slots = Slots::with_capacity(flat_grid_of(n).samples());
         for (ic, degenerate, _) in &decoded {
             slots.push(ic, *degenerate, key.radius, marcher.top());
@@ -784,15 +775,7 @@ impl<R: SurveyRun> FieldBackend for SurveyField<R> {
         };
         let n = marcher.len();
         let pool = crate::pool::shared().map_err(|e| FieldError::Pool(e.0))?;
-        let decoded = pool.map(n, |i| {
-            marcher.decoded(i).map(|d| {
-                (
-                    narrow(&d.ic),
-                    d.degenerate,
-                    narrow_descriptor(&d.descriptor),
-                )
-            })
-        })?;
+        let decoded = pool.map(n, |i| marcher.start(i, 0))?;
         if cancel.is_set() {
             return Ok(None);
         }

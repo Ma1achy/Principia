@@ -5,20 +5,25 @@
 //! - [`linearise`]: `x₀`, `J_D` and `|det J_D|`, once per quad, or why the quad has none.
 //! - [`morph`]: the same for a morph between two views, its slopes differences checked against the exact decode.
 //! - [`patch`]: the expansion, each sample's sum taken in f64 and narrowed once into the record an exact sample has.
+//! - [`switchover`]: which quads a march places by a patch, and which of their samples.
+//! - [`floor`]: where f32 has no more starts to tell apart, and a quad stops.
 //!
 //! The GPU reads finished records: neither `x₀` nor `J_D` is uploaded. Don't expand on the GPU: at f32 the sum rounds
 //! three times where the record rounds once, and two backends would start from different records.
 //!
-//! No quad takes this route by itself: what admits a quad, and the depth it is tried from, belong to the decoder
-//! switchover.
+//! `field::Marcher` chooses the route once a quad, so the CPU's march, the starts uploaded to the GPU, a hovered pixel's
+//! trace and a kept march share it.
 
+pub mod floor;
 pub mod linearise;
 pub mod morph;
 pub mod patch;
+pub mod switchover;
 
 pub use linearise::{linearise, Linearised, Refusal};
 pub use morph::linearise_morph;
-pub use patch::{delta, table};
+pub use patch::{delta, delta_at, table};
+pub use switchover::{Patched, Start};
 
 #[cfg(test)]
 mod tests;

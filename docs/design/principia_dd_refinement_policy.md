@@ -21,11 +21,9 @@ This was misread for a long stretch, including in this corpus. The quadtree's va
 1. **Time to first frame.** The root quad is `N² = 64` footprints — effectively instant. You see the
    slice immediately and it sharpens. That is what makes tilting and slicing feel responsive, and it
    is **independent of what the total saving turns out to be**.
-2. **Arbitrary zoom.** A uniform grid cannot zoom past its own resolution. The adaptive tree plus the
-   linearised decoder (`principia_deep_zoom.md`) reaches, on the f32 GPU path, its measured floor, quoted
-   with the coordinate magnitude `|x₀|` (deep zoom §1 and §2; REQ-DEC-051); a floor near ~50 needs the sum
-   and the integration in f64 (R-632, closing RQ-578). **This is the feature; the tree exists for it.**
-   *Was:* "The adaptive tree plus the linearised decoder (`principia_deep_zoom.md`) reaches depth ~50."
+2. **Deep zoom.** A uniform grid cannot zoom past its own resolution. The adaptive tree zooms until neighbouring
+   samples begin alike in f32, about level 21 to 24 where the start's numbers are near 1 (`principia_deep_zoom.md` §4);
+   past that the march itself needs more precision. **This is the feature; the tree exists for it.**
 3. **Total compute**, which varies enormously by slice and is the subject of §5.
 
 > A frame does not have to converge within the frame budget. **The application has to stay
@@ -69,7 +67,7 @@ make the converged tree hang on when they landed. So under the shipped trigger t
 view; it weighs only the planner's order.
 
 **Past the floor and off screen the criterion decides** (`engine::quadtree::adaptive`). At or below the floor in view,
-and off screen at any size, a resolved block keeps, §2's stop floors, a repeated decode stops as `Collapsed`, an
+and off screen at any size, a resolved block keeps, §2's stop floors, a repeated decode stops as `F32Floor`, an
 exhausted block is `Undetermined`, and an unresolved block splits, down to `MAX_REL_DEPTH` or the picture's budget. A
 quad there whose copies are still to come waits for them, so the converged tree does not hang on when they landed.
 `ScreenFloor` is now only the camera's stop for a quad with no copies to read. Off-screen quads are asked for after the
@@ -282,7 +280,7 @@ only where the criterion decides depth.
   645. In the build the memory itself is what holds the parent, so deleting it re-splits instead; the
   same rule holds in its other form: a memory is dropped only when its parent splits again, resolves or
   is released, never because it was not read (a parent not yet held at a new landing keeps it), nor
-  because a quadrant that outranks `Floor` (`Undetermined`, `Collapsed`) names the parent's whole stop.
+  because a quadrant that outranks `Floor` (`Undetermined`, `F32Floor`) names the parent's whole stop.
 - **A capped leaf must stay re-decidable.** A leaf stopped by the camera floor originally left the
   frontier permanently, so a parent that later resolved could never merge it — **149 quads against a
   static 69, finer rather than coarser.** Caps are re-tested every boundary, because a resolved quad
@@ -361,7 +359,7 @@ runs 0.30× at `tau=eps` and **15.26×** at `tau=eps/3.3`.
 
 ## 6. Decision variants, and the second budget line
 
-`Keep`, `Split`, `Floor`, `ScreenFloor`, `Undetermined`, `Collapsed`, `Merged`, `BalanceForced`, `IntegrationFloor`.
+`Keep`, `Split`, `Floor`, `ScreenFloor`, `Undetermined`, `F32Floor`, `Merged`, `BalanceForced`, `IntegrationFloor`.
 
 **`IntegrationFloor`** (`engine::quadtree::adaptive`): a block stops there where, among its unresolved footprints, at
 least `refine_floor_share` have a copy whose separation hit the regularised floor and at least as many a drift-suspect
