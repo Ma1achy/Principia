@@ -1130,12 +1130,15 @@ fn a_held_side_has_nothing_to_wait_for_and_the_capture_is_let_through() {
 /// last; then the playhead moved to a landing none of the view's quads is held at.
 fn among_dear_quads(pins_view: bool) -> RealSide {
     use engine::contract::keys::SimKey;
-    use engine::quadtree::cache::{quad_bytes, Cost, QuadCache};
-    let (mut side, _) = nine(false);
+    use engine::quadtree::cache::{quad_bytes, Cost};
+    let (side, _) = nine(false);
+    let least = (1..)
+        .find(|quads| engine::memory::budget::leaves_within(quads * quad_bytes(N), N, 1) >= 9)
+        .expect("a cache that holds the view");
+    let mut side = side.with_cache_of(least * quad_bytes(N));
     if !pins_view {
         side = side.pinning_only_draws();
     }
-    *side.cache_mut() = QuadCache::with_budget(12 * quad_bytes(N));
     settle(&mut side);
     assert!(side.at_playhead(), "the view starts complete");
     assert_eq!(side.cache_mut().len(), 9, "the view's quads");
@@ -1145,7 +1148,7 @@ fn among_dear_quads(pins_view: bool) -> RealSide {
         let body = cache.peek(&key).expect("its body").clone();
         (key, body)
     };
-    // The stand-in's quads hold no records, so more than twelve of them fill the budget.
+    // The stand-in's quads hold no records, so more than `least` of them fill the budget.
     let quads = cache.budget() / (cache.bytes() / cache.len());
     for i in 0..quads {
         let mut dear = key.clone();
@@ -1165,6 +1168,10 @@ fn among_dear_quads(pins_view: bool) -> RealSide {
 
 fn check_a_view_completes_among_dear_quads(pins_view: bool) {
     let mut side = among_dear_quads(pins_view);
+    if !pins_view {
+        // A reclaim makes room for the whole view, pinned or not.
+        side = side.with_memory_fault(crate::side::memory::MemoryFault::EvictionsUnread);
+    }
     for _ in 0..200 {
         frame(&mut side);
     }
@@ -1176,13 +1183,13 @@ fn check_a_view_completes_among_dear_quads(pins_view: bool) {
 
 /// Pass criteria, written before the run: with the budget full of quads of 1000 ms and more that no view shows, a view
 /// whose own quads are free to compute (the stand-in's) moves its playhead and is complete at the new landing, with
-/// nothing in flight, within 200 frames. Control: the side pinning only the quads it draws, whose picture is still
-/// waiting for its quads at frame 200.
+/// nothing in flight, within 200 frames. Control: the side pinning only the quads it draws and reclaiming nothing when
+/// an insert evicts, whose picture is still waiting for its quads at frame 200.
 #[test]
 fn a_views_quads_are_not_evicted_by_dear_ones_nobody_shows() {
     check_a_view_completes_among_dear_quads(true);
     rejects_with(
-        "pins on the quads drawn alone",
+        "pins on the quads drawn alone and no reclaim",
         "the view's quads evict each other",
         || check_a_view_completes_among_dear_quads(false),
     );

@@ -289,7 +289,8 @@ impl Live {
             let stands = |a: QuadAddress, r: &QuadResolve| {
                 memory.get(&a).is_some_and(|&w| memory_stands(w, key(r)))
             };
-            remembering(roots, n, held, camera, policy, &stands)
+            let had = |a: QuadAddress| self.resident.contains(&a);
+            remembering(roots, n, held, camera, policy, &stands, &had)
         };
         let index = Index::of(&tree);
         // A quad still to come is not taken in until it is held: nothing has been computed for it yet.

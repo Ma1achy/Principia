@@ -569,6 +569,7 @@ fn policy_of(arm: &Arm) -> Policy {
         third_scale: arm.third_scale,
         integration_floor: arm.integration_floor,
         balance: arm.balance,
+        grows: true,
     }
 }
 
@@ -1119,6 +1120,7 @@ fn frontier(name: &str, dir: &Path, from: usize) {
     let (n, figure, cap, budget, frames_max) = (8usize, 64.0, 65536usize / 64, 4usize, 400usize);
     let all = resolves(&lattices, n, COPIES);
     let policy = Policy {
+        grows: true,
         grain: 8,
         max_rel_depth: MAX_REL_DEPTH,
         floor: Floor::Trigger,
