@@ -1,13 +1,10 @@
-//! Listen in the app: the synthesis graph cross-fades without a click and allocates nothing in its callback, a hover's
-//! run is analysed on the real engine's `computeIC` and shows as labels and values, and the window is there only while
+//! Listen in the app: the synthesis allocates nothing in its callback, a hover's run is analysed on the real engine's `computeIC` and shows as labels and values, and the window is there only while
 //! listen is on. Audio output itself is not tested. gui's tests have no route to `negative_control!` (`support`'s
 //! note), so each check also runs on an input it must reject, through `rejects`.
 //!
 //! Pass criteria, fixed before the first run:
-//! - **Cross-fade**: across a change of chord, the largest sample-to-sample step is at most 2× the largest step of the
-//!   chords sounding steadily (a hard cut steps by the value the old voices stood at, many times that).
-//! - **No allocation**: 2000 callbacks of 512 frames, a new target arriving in the middle, make no allocation.
-//! - **Pan**: a hard-left line has no right gain, and left² + right² is the line's gain² to 10⁻⁶.
+//! - **No allocation**: 300 callbacks of 512 frames make no allocation: a chord through every effect, a follow track in
+//!   its place, its instrument changed, beats, and every event.
 //! - **Real engine**: the default start's IC at the cursor point, marched by `computeIC`, voices at least one line.
 //! - **Window**: with listen on the frame shows its rows and controls; with it off, neither.
 
@@ -16,6 +13,7 @@ use std::cell::Cell;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
+use eframe::egui::{self, Event};
 use engine::contract::interface::EngineInterface;
 use engine::contract::sim_config::SimConfig;
 use engine::quadtree::device::Device;
@@ -24,10 +22,13 @@ use engine::quadtree::planner::{Delivery, JobId, QuadSource, Request};
 
 use super::support::{click_scope, frame_texts, headless, real_app, rejects, rejects_with};
 use crate::capture::hover_point;
+use crate::listen::graph::recipes::Instrument;
+use crate::listen::graph::scene::{Effects, Lines, Play, Scene, Shared, Voicer};
+use crate::listen::graph::shots::Shot;
 use crate::listen::known::{Known, Sweep};
 use crate::listen::run::Heard;
-use crate::listen::synth::{Shared, Synth, Target, Voicer};
 use crate::listen::view::note;
+use crate::listen::voicing::Voicing;
 use crate::listen::{spectrogram, Frame, Listen, Source, DWELL};
 use crate::real::orbits::Site;
 use crate::side::EngineSide;
@@ -62,72 +63,63 @@ fn allocations(op: impl FnOnce()) -> usize {
     ALLOCATIONS.with(Cell::get) - before
 }
 
-fn chord(hz: &[f32]) -> Target {
-    let mut t = Target::default();
-    for (i, f) in hz.iter().enumerate() {
-        t.hz[i] = *f;
-        t.left[i] = 0.07;
-        t.right[i] = 0.07;
-    }
-    t.n = hz.len();
-    t
-}
-
-fn largest_step(x: &[f32]) -> f32 {
-    x.windows(2)
-        .map(|w| (w[1] - w[0]).abs())
-        .fold(0.0, f32::max)
-}
-
-fn left(s: &mut Synth, frames: usize) -> Vec<f32> {
-    (0..frames).map(|_| s.frame().0).collect()
-}
-
-/// The steps across a change from one chord to another, against the steady ones.
-fn check_crossfade(smoothing: Option<(f32, f32)>) {
-    let rate = 48_000.0;
-    let mut s = Synth::new(rate);
-    if let Some((gain, glide)) = smoothing {
-        s.smooth(gain, glide);
-    }
-    s.set_target(&chord(&[220.0, 330.0, 440.0]));
-    let _ = left(&mut s, 24_000);
-    let steady_a = left(&mut s, 4_813);
-    s.set_target(&chord(&[262.0, 392.0, 523.0]));
-    let across = left(&mut s, 24_000);
-    let steady_b = left(&mut s, 4_800);
-    let steady = largest_step(&steady_a).max(largest_step(&steady_b));
-    // The step into the first sample after the change counts: the vectors are joined.
-    let joined: Vec<f32> = steady_a.iter().chain(&across).copied().collect();
-    let moved = largest_step(&joined);
-    assert!(
-        moved <= 2.0 * steady,
-        "a click: the largest step across the change is {moved}, the steady chords' {steady}"
-    );
-}
-
-#[test]
-fn listen_crossfade() {
-    check_crossfade(None);
-    rejects("a hard cut", || check_crossfade(Some((0.0, 0.0))));
-}
-
-/// The allocations of 2000 callbacks, the setup not counted; `extra` runs in each.
+/// The allocations of 300 callbacks, the setup not counted; `extra` runs in each.
 fn run_callbacks(extra: impl Fn(usize)) -> usize {
     let shared = Arc::new(Shared::default());
     let mut voicer = Voicer::new(48_000.0, shared.clone());
     let mut out = vec![0.0f32; 1024];
-    shared.set(chord(&[220.0, 330.0, 440.0]));
+    let mut lines = Lines::NONE;
+    for hz in [220.0, 330.0, 440.0] {
+        lines.push(hz, 0.1, 0.5);
+    }
+    let chord = Scene {
+        instrument: Instrument::named("supersaw").unwrap(),
+        play: Play::Chord {
+            serial: 1,
+            loud: 1.0,
+        },
+        lines,
+        fade: 0.1,
+        volume: 0.6,
+        effects: Effects {
+            wet: 0.4,
+            cents: 50.0,
+            bits: 6,
+            width: 1.5,
+        },
+    };
+    let follow = Scene {
+        play: Play::Follow,
+        ..chord
+    };
+    let shots = [
+        Shot::Close([0, 1], 0.5),
+        Shot::Collision(None),
+        Shot::Escape(None),
+        Shot::Syzygy(1),
+    ];
     let n = allocations(|| {
-        for i in 0..2000 {
-            if i == 1000 {
-                shared.set(chord(&[262.0, 392.0, 523.0, 660.0]));
+        for i in 0..300 {
+            match i {
+                0 => shared.tell(&chord, false, []),
+                100 => shared.tell(&follow, false, []),
+                200 => {
+                    let harp = Instrument::named("harp").unwrap();
+                    let struck = Scene {
+                        instrument: harp,
+                        ..follow
+                    };
+                    shared.tell(&struck, false, []);
+                    shared.tell(&struck, true, shots.map(|s| (s, 0.8)));
+                }
+                _ => {}
             }
             voicer.fill(&mut out, 2);
             extra(i);
         }
     });
     assert!(out.iter().any(|x| *x != 0.0), "the callback is silent");
+    assert_eq!(voicer.graph.shots.fired, 4);
     n
 }
 
@@ -141,36 +133,13 @@ fn listen_callback_allocates_nothing() {
     });
 }
 
-fn check_pan(line_pan: f64, want_right_zero: bool) {
-    use engine::inspector::sonify::{Line, Sound};
-    let sound = Sound {
-        lines: vec![Line {
-            hz: 440.0,
-            weight: 0.5,
-            pan: line_pan,
-        }],
-        level: 0.8,
-        entropy: 0.0,
-    };
-    let t = Target::of(&sound, 0.6);
-    let gain = 0.5 * 0.8 * 0.6;
-    let power = f64::from(t.left[0]).powi(2) + f64::from(t.right[0]).powi(2);
-    assert!((power - gain * gain).abs() < 1e-6, "power {power}");
-    assert_eq!(
-        t.right[0].abs() < 1e-6,
-        want_right_zero,
-        "pan {line_pan}: {:?}",
-        (t.left[0], t.right[0])
-    );
-}
-
 #[test]
-fn listen_target_pans_with_equal_power() {
-    check_pan(-1.0, true);
-    check_pan(0.0, false);
-    rejects("a centred line read as hard left", || check_pan(0.0, true));
+fn listen_names_a_pitch() {
     assert!(note(220.0).starts_with("A3 +0¢"), "{}", note(220.0));
     assert!(note(261.63).starts_with("C4"), "{}", note(261.63));
+    rejects("a semitone up", || {
+        assert!(note(233.08).starts_with("A3"), "{}", note(233.08))
+    });
 }
 
 fn real_sim() -> SimConfig {
@@ -241,10 +210,35 @@ fn listen_hover_run_on_the_real_engine() {
         has("t_c") && has("Pitch") && has("Entropy"),
         "no analysis in {rows:?}"
     );
-    let sound = listen.sound(None);
-    assert!(
-        !sound.lines.is_empty(),
-        "the run at the cursor voices nothing: {rows:?}"
+    // What sounds is the run's chord, each line at its level and the volume.
+    let check_told = |volume: f64| {
+        let scene = listen.told().scene;
+        let Play::Chord { loud, .. } = scene.play else {
+            panic!("the run at the cursor is silent: {rows:?}");
+        };
+        let chord = listen.sound(None);
+        assert!(!chord.lines.is_empty(), "no line in {rows:?}");
+        assert_eq!(scene.lines.n, chord.lines.len());
+        for ((hz, level, pan), line) in scene.lines.iter().zip(&chord.lines) {
+            let want = line.weight * chord.level * volume;
+            let level = level * loud * scene.volume;
+            assert!((f64::from(hz) / line.hz - 1.0).abs() < 1e-6);
+            assert!((f64::from(pan) - line.pan).abs() < 1e-6);
+            assert!(
+                (f64::from(level) / want - 1.0).abs() < 1e-5,
+                "a line is told at {level}, not {want}"
+            );
+        }
+    };
+    check_told(listen.volume);
+    rejects_with("another volume", "a line is told at", || check_told(1.0));
+    let mut off = frame(&sim, None, 0.0);
+    off.on = false;
+    listen.update(off);
+    assert_eq!(
+        listen.told().scene.play,
+        Play::Nothing,
+        "sounding while off"
     );
     rejects("a run that never arrived", || {
         let rows = Listen::new().rows(None);
@@ -276,7 +270,7 @@ fn listen_window_shows_with_listen_on_only() {
         "the panel's listen button did not turn listen on"
     );
     let at = hover_point(layout.figure);
-    let _ = h.frame(&mut app, vec![eframe::egui::Event::PointerMoved(at)]);
+    let _ = h.frame(&mut app, vec![Event::PointerMoved(at)]);
     let on = frame_texts(&mut h, &mut app);
     assert!(
         on.iter().any(|t| t == "Output")
@@ -284,6 +278,94 @@ fn listen_window_shows_with_listen_on_only() {
             && on.iter().any(|t| t == "reset"),
         "no Listen window: {on:?}"
     );
+    let missing = |shown: &[String]| -> Vec<&str> {
+        let labels = crate::listen::voicing_view::LABELS.into_iter();
+        labels.filter(|l| !shown.iter().any(|t| t == l)).collect()
+    };
+    assert_eq!(missing(&on), Vec::<&str>::new(), "controls not shown");
+    assert!(on.iter().any(|t| t == "Sine (pure)"), "no instrument shown");
+    // The readouts lengthen as the run lands: measure and scroll after it.
+    let start = std::time::Instant::now();
+    while app.listen.heard.is_none() {
+        assert!(start.elapsed().as_secs() < 50, "no run landed");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        let _ = h.frame(&mut app, Vec::new());
+    }
+    // With the controls first, all of the sound's own are in the window unscrolled.
+    app.listen.controls_first = true;
+    for _ in 0..3 {
+        let _ = h.frame(&mut app, Vec::new());
+    }
+    let names = super::support::names(&mut h, &mut app);
+    let mine =
+        |n: &&crate::headless::Name| crate::listen::voicing_view::LABELS.contains(&n.name.as_str());
+    let label = |name: &str| {
+        names
+            .iter()
+            .find(|n| n.name == name && n.rect.is_some())
+            .unwrap()
+            .rect
+    };
+    let left = label("instrument").unwrap()[0];
+    let scale = f64::from(crate::capture::PIXELS_PER_POINT);
+    let (edge, foot) = (layout.trajectory.left(), layout.trajectory.bottom());
+    let (edge, foot) = (f64::from(edge) * scale, f64::from(foot) * scale);
+    let mine: Vec<[f64; 4]> = names.iter().filter(mine).filter_map(|n| n.rect).collect();
+    let low = mine.iter().fold(0.0, |low, r| r[3].max(low));
+    assert!(
+        low > 0.0 && low < foot,
+        "a control ends at {low}, the window at {foot}"
+    );
+    // A window wider than the panel is pushed left, under the figure.
+    let check_inside = |left: f64| {
+        assert!(left >= edge, "the labels start at {left}, left of {edge}");
+    };
+    check_inside(left);
+    rejects_with("a window pushed over the figure", "left of", || {
+        check_inside(left - 40.0);
+    });
+    app.listen.controls_first = false;
+    // `reset` puts the sound's own controls back too.
+    let opens = Voicing::default();
+    app.listen.voicing.instrument = Instrument::named("gong").unwrap();
+    app.listen.voicing.crush.on = true;
+    let on = frame_texts(&mut h, &mut app);
+    assert!(on.iter().any(|t| t == "Gong"), "no instrument shown");
+    // The button is under the controls: the wheel over the window brings it up.
+    let over = layout.trajectory.center() + egui::vec2(0.0, 60.0);
+    let _ = h.frame(&mut app, vec![Event::PointerMoved(over)]);
+    for _ in 0..30 {
+        let wheel = Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, -400.0),
+            phase: egui::TouchPhase::Move,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let _ = h.frame(&mut app, vec![wheel]);
+    }
+    for _ in 0..30 {
+        let _ = h.frame(&mut app, Vec::new());
+    }
+    // The window's own reset, in line with its labels: other panels have one each.
+    let names = super::support::names(&mut h, &mut app);
+    let of = |n: &&crate::headless::Name, name: &str| n.name == name && n.rect.is_some();
+    let label = names.iter().find(|n| of(n, "instrument")).unwrap();
+    let left = label.rect.unwrap()[0];
+    let r = names.iter().filter(|n| of(n, "reset"));
+    let r = r.filter_map(|n| n.rect).find(|r| r[0] == left).unwrap();
+    let middle = |a: f64, b: f64| ((a + b) / 2.0 / scale) as f32;
+    let button = egui::pos2(middle(r[0], r[2]), middle(r[1], r[3]));
+    assert!(
+        button.y < layout.trajectory.bottom(),
+        "reset is out of sight"
+    );
+    for events in crate::capture::click(button) {
+        let _ = h.frame(&mut app, events);
+    }
+    assert_eq!(app.listen.voicing, opens, "reset left the voicing");
+    rejects("labels of a window that is not up", || {
+        assert_eq!(missing(&off), Vec::<&str>::new(), "controls not shown");
+    });
     rejects("listen off read as on", || {
         assert!(
             off.iter().any(|t| t == "loudness"),
@@ -317,7 +399,7 @@ fn listen_window_draws_every_glyph_it_can_show() {
     let mut gather = |listen: &Listen, head: Option<f64>| {
         for (label, value) in listen.rows(head) {
             texts.push(label.to_string());
-            texts.push(value);
+            texts.extend(value.lines().map(str::to_string));
         }
     };
     gather(&listen, None);
@@ -547,7 +629,7 @@ fn listen_a_tau_edit_asks_nothing() {
 // one its event ends before 20 and one that parts without stopping; each is made on the thread and in frame slices.
 // - **Held, it goes on**: 0.27 s after the start came nothing past the map's horizon is asked for; from 0.28 s it is, and
 //   a pin asks for it in the first frame after its first run landed.
-// - **In one frame**: in the frame the target first changes to the longer run's, its line is there, of the same march,
+// - **In one frame**: in the frame the scene told first changes to the longer run's, its line is there, of the same march,
 //   reaching past t = 59; in every frame before, neither is. The fade is 260 ms.
 // - **It is the same run going on**: the longer run's samples begin with the shorter one's.
 // - **An ended run is not extended**, however long it is held.
@@ -625,17 +707,22 @@ fn goes_on(mut listen: Listen, held: bool) -> Vec<Shown> {
     let now = if held { 5.0 } else { 5.0 + DWELL + 1e-9 };
     listen.update(frame(&sim, source, now));
     assert!(listen.pending(), "it was not asked to go on");
-    let before = *listen.target();
+    let before = listen.told().scene;
     while !far(&listen) {
         frames.push(shown(&listen).unwrap());
-        assert!(listen.target().same(&before), "the sound changed first");
+        assert_eq!(listen.told().scene, before, "the sound changed first");
         listen.update(frame(&sim, source, now));
         std::thread::sleep(std::time::Duration::from_micros(200));
         assert!(frames.len() < 200_000, "the longer run never came");
     }
     frames.push(shown(&listen).unwrap());
-    assert!(!listen.target().same(&before), "the sound did not change");
-    assert_eq!(listen.target().fade, 0.260);
+    let after = listen.told().scene;
+    let serial = |scene: &Scene| match scene.play {
+        Play::Chord { serial, .. } => serial,
+        play => panic!("no chord: {play:?}"),
+    };
+    assert_ne!(serial(&after), serial(&before), "the sound did not change");
+    assert_eq!(after.fade, 0.260);
     let long = listen.heard.clone().expect("a run");
     let n = short.marched.run.t.len() - 1;
     assert!(

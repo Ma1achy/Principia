@@ -121,6 +121,7 @@ pub fn texts() -> Vec<String> {
     for c in [Channels::Winding, Channels::Stereo, Channels::Mono] {
         out.extend(spectrum::legend(c).iter().map(|l| l.0.to_string()));
     }
+    out.extend(super::voicing_view::texts());
     out.extend([0.0, 20.0, 40.0, 60.0].map(spectrum::db_label));
     out.extend(["t 12.3", "0 %", "100 %", "2f", "8f", "0.05"].map(String::from));
     out
@@ -159,6 +160,7 @@ fn controls(ui: &mut egui::Ui, listen: &mut Listen) {
         .num_columns(2)
         .spacing([10.0, 4.0])
         .show(ui, |ui| {
+            super::voicing_view::controls(ui, &mut listen.voicing);
             ui.label(LABELS[0]);
             combo(ui, "listen_loudness", &mut s.loudness, &LOUDNESS);
             ui.end_row();
@@ -202,6 +204,7 @@ fn controls(ui: &mut egui::Ui, listen: &mut Listen) {
     ui.checkbox(&mut s.fit, LABELS[12]);
     if ui.button(LABELS[13]).clicked() {
         listen.settings = Settings::default();
+        listen.voicing = Default::default();
         listen.volume = 0.6;
         listen.horizon = 60.0;
         listen.sweep_seconds = 10.0;

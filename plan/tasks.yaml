@@ -2279,6 +2279,7 @@
 - id: TASK-M8-59
   milestone: C8
   title: 'Listen, 2: the voices, the 39 instruments and makeVoice, strikes on the trajectory''s beats, the events and the effects'
+  status: done
   depends_on:
   - TASK-M8-12
   - TASK-M8-38

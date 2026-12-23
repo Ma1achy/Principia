@@ -12,13 +12,58 @@
 #![allow(clippy::neg_cmp_op_on_partial_ord)]
 
 use kernel::decode::Ic;
+use kernel::occupant::rk4::Rk4;
+use kernel::payload::{
+    sd_detail, sd_state, DETAIL_COLLISION_ALL_THREE_TRIPLE_COLLISION, DETAIL_COLLISION_PAIR_0,
+    DETAIL_COLLISION_PAIR_1, DETAIL_COLLISION_PAIR_2, DETAIL_ESCAPE_ALL_THREE_TRIPLE_EJECTION,
+    DETAIL_ESCAPE_BODY_0, DETAIL_ESCAPE_BODY_1, DETAIL_ESCAPE_BODY_2, STATE_COLLISION,
+    STATE_ESCAPE,
+};
 
 use crate::compute::ComputeError;
 use crate::contract::sample::Start;
 use crate::contract::sim_config::SimConfig;
 use crate::field::chart::{Decode, Held};
 use crate::hover::stepped::SteppedRun;
+use crate::precision::{march_key, MarchKey64};
 use crate::quadtree::repeat::Repeats;
+
+/// How a run ended: the payload's `state` and `detail`, and when.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Ending {
+    pub state: u32,
+    pub detail: u32,
+    pub t: f64,
+}
+
+/// What ended a run before its horizon: bodies are 0 to 2.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ended {
+    /// Two bodies met, the lesser first; none where all three did.
+    Collision(Option<[u8; 2]>),
+    /// The body that left; none where all three parted.
+    Escape(Option<u8>),
+}
+
+impl Ending {
+    /// What it was, if not the horizon or a failure. Don't read a collision's `detail` as the pair's place in
+    /// `(1–2, 1–3, 2–3)`: it is the body that is not in the pair.
+    pub fn what(&self) -> Option<Ended> {
+        match (self.state, self.detail) {
+            (STATE_COLLISION, DETAIL_COLLISION_PAIR_0) => Some(Ended::Collision(Some([1, 2]))),
+            (STATE_COLLISION, DETAIL_COLLISION_PAIR_1) => Some(Ended::Collision(Some([0, 2]))),
+            (STATE_COLLISION, DETAIL_COLLISION_PAIR_2) => Some(Ended::Collision(Some([0, 1]))),
+            (STATE_COLLISION, DETAIL_COLLISION_ALL_THREE_TRIPLE_COLLISION) => {
+                Some(Ended::Collision(None))
+            }
+            (STATE_ESCAPE, DETAIL_ESCAPE_BODY_0) => Some(Ended::Escape(Some(0))),
+            (STATE_ESCAPE, DETAIL_ESCAPE_BODY_1) => Some(Ended::Escape(Some(1))),
+            (STATE_ESCAPE, DETAIL_ESCAPE_BODY_2) => Some(Ended::Escape(Some(2))),
+            (STATE_ESCAPE, DETAIL_ESCAPE_ALL_THREE_TRIPLE_EJECTION) => Some(Ended::Escape(None)),
+            _ => None,
+        }
+    }
+}
 
 /// One `computeIC` run as Listen reads it: the masses (total 1, `G = 1`) and, per sample, the time, the positions and
 /// the velocities of the three bodies.
@@ -79,6 +124,43 @@ impl Run {
             .map_err(|e| ComputeError(e.to_string()))?;
         while !march.advance(u32::MAX) {}
         Ok(march.finish().run)
+    }
+
+    /// The run of the IC under the figure point `at`, `(s, t)` in the sim key's window, and how and when it ended.
+    pub fn ended_at(sim: &SimConfig, at: [f64; 2]) -> Result<(Self, Ending), ComputeError> {
+        // The third-body plane's and the Šuvakov plane's run is not checked against its chart: refuse it rather than march an unverified start.
+        if matches!(
+            sim.chart.id,
+            crate::contract::sim_config::ChartId::ThirdBody { .. }
+                | crate::contract::sim_config::ChartId::SuvakovPlane { .. }
+        ) {
+            return Err(ComputeError(
+                "the run is decoded from the latent chart only".into(),
+            ));
+        }
+        let uv = sim.chart.window.at(at[0], at[1]);
+        let to_err = |e: crate::field::FieldError| ComputeError(e.to_string());
+        let out = Held::of(sim)
+            .and_then(|chart| chart.decode(uv, sim))
+            .map_err(to_err)?;
+        let key = march_key(sim)?;
+        let (state, times, path) = super::march::<Rk4>(&out.ic, out.degenerate, &key);
+        // With the stop option off a march goes on past an escape, and its last time says only where it was cut off:
+        // the escape itself is where a march that stops on one stops.
+        let left = sd_state(state.packed_a) == STATE_ESCAPE && !key.stop_on_escape;
+        let stopped = left.then(|| {
+            let stopping = MarchKey64 {
+                stop_on_escape: true,
+                ..key
+            };
+            super::march::<Rk4>(&out.ic, out.degenerate, &stopping).1
+        });
+        let ending = Ending {
+            state: sd_state(state.packed_a),
+            detail: sd_detail(state.packed_a),
+            t: *stopped.as_ref().unwrap_or(&times).last().unwrap_or(&0.0),
+        };
+        Ok((Self::of_states(&times, &path), ending))
     }
 
     /// The centre of mass position and velocity at sample `i`.
@@ -1108,57 +1190,47 @@ impl Listening {
     }
 
     /// The whole run as one chord (§5): one voice per peak between 30 Hz and 6 kHz, the left's at pan −0.9, the right's
-    /// at +0.9, in mono at 0; each at `0.22·a/Σa`, ×1.3 in stereo.
+    /// at +0.9, in mono at 0; each at `0.22·a/Σa` of its ear's, ×1.3 in stereo.
     pub fn chord(&self) -> Sound {
         let s = &self.settings;
         let a = &self.whole;
         let stereo = s.channels != Channels::Mono;
-        let mut lines: Vec<Line> = Vec::new();
-        if !a.rates.is_empty() {
-            let rates_left: Vec<&Rate> = a.rates.iter().filter(|r| r.pan <= 0.01).collect();
-            for r in &a.rates {
-                let pan = if !stereo || (rates_left.len() == a.rates.len()) {
-                    0.0
-                } else if r.pan <= 0.01 {
-                    -0.9
-                } else {
-                    0.9
-                };
-                lines.push(Line {
-                    hz: self.pitch.hz(r.f.abs()),
-                    weight: r.weight,
-                    pan,
-                });
+        let peaks =
+            |of: &[Peak]| -> Vec<(f64, f64)> { of.iter().map(|p| (p.f, p.weight)).collect() };
+        let rates = |of: &dyn Fn(&Rate) -> bool| -> Vec<(f64, f64)> {
+            let of = a.rates.iter().filter(|r| of(r));
+            of.map(|r| (r.f.abs(), r.weight)).collect()
+        };
+        // Each ear is a set of its own, weighed by itself.
+        let sets: Vec<(f64, Vec<(f64, f64)>)> = match (stereo, a.rates.is_empty()) {
+            (true, true) => vec![(-0.9, peaks(&a.left)), (0.9, peaks(&a.right))],
+            (true, false) => {
+                let mut left = rates(&|r| r.pan <= 0.01);
+                if left.is_empty() {
+                    left = rates(&|_| true);
+                }
+                vec![(-0.9, left), (0.9, rates(&|r| r.pan > 0.01))]
             }
-        } else if stereo {
-            for p in &a.left {
-                lines.push(Line {
-                    hz: self.pitch.hz(p.f),
-                    weight: p.weight,
-                    pan: -0.9,
-                });
+            (false, true) => {
+                let mono = a.mono.iter().map(|(p, _)| (p.f, p.weight));
+                vec![(0.0, mono.collect())]
             }
-            for p in &a.right {
-                lines.push(Line {
-                    hz: self.pitch.hz(p.f),
-                    weight: p.weight,
-                    pan: 0.9,
-                });
-            }
-        } else {
-            for (p, _) in &a.mono {
-                lines.push(Line {
-                    hz: self.pitch.hz(p.f),
-                    weight: p.weight,
-                    pan: 0.0,
-                });
-            }
-        }
-        lines.retain(|l| self.audible(l.hz));
-        let sum: f64 = lines.iter().map(|l| l.weight).sum();
+            (false, false) => vec![(0.0, rates(&|_| true))],
+        };
         let gain = if stereo { 1.3 } else { 1.0 };
-        for l in &mut lines {
-            l.weight = 0.22 * l.weight / sum * gain;
+        let mut lines: Vec<Line> = Vec::new();
+        for (pan, set) in sets {
+            let heard: Vec<(f64, f64)> = set
+                .into_iter()
+                .map(|(f, weight)| (self.pitch.hz(f), weight))
+                .filter(|(hz, _)| self.audible(*hz))
+                .collect();
+            let sum: f64 = heard.iter().map(|l| l.1).sum();
+            lines.extend(heard.into_iter().map(|(hz, weight)| Line {
+                hz,
+                weight: 0.22 * weight / sum * gain,
+                pan,
+            }));
         }
         let rms = Rms { shape: a.rms };
         Sound {
@@ -1186,7 +1258,7 @@ impl Listening {
                 lines.push(Line {
                     hz: self.pitch.hz(r.f.abs()),
                     weight: r.weight,
-                    pan: if stereo { r.pan * 0.9 / 0.8 } else { 0.0 },
+                    pan: if stereo { 0.9 * r.pan } else { 0.0 },
                 });
             }
         } else {
@@ -1252,37 +1324,62 @@ impl Run {
     }
 }
 
-/// The effect inputs at the head `t` (the sample at or before it), or, for a chord, `None` for the mean over the samples
-/// with `Ṙ` taken as 0.
-pub fn effect_inputs(run: &Run, t_c: f64, entropy: f64, t: Option<f64>) -> EffectInputs {
-    let (e, _) = run.energy_and_inertia();
-    let n = run.t.len();
-    let r0 = run.radius_and_lz(0).0;
-    let r0 = if r0 > 0.0 { r0 } else { 1.0 };
-    let rl: Vec<(f64, f64)> = (0..n).map(|i| run.radius_and_lz(i)).collect();
-    let (spread, doppler, lz) = match t {
-        Some(t) => {
-            let i = run.t.partition_point(|x| *x <= t).saturating_sub(1);
-            let (lo, hi) = (i.saturating_sub(1), (i + 1).min(n - 1));
-            let rdot = if hi > lo && run.t[hi] > run.t[lo] {
-                (rl[hi].0 - rl[lo].0) / (run.t[hi] - run.t[lo])
-            } else {
-                0.0
-            };
-            (rl[i].0 / r0, rdot * t_c / rl[i].0, rl[i].1)
+/// What the effects read, along a run.
+#[derive(Clone, Debug, PartialEq)]
+pub struct EffectTrack {
+    t_c: f64,
+    energy: f64,
+    /// The sample times, and `R` and `L_z` at each.
+    t: Vec<f64>,
+    at: Vec<(f64, f64)>,
+    /// Their means.
+    mean: (f64, f64),
+}
+
+impl EffectTrack {
+    pub fn of(run: &Run, t_c: f64) -> Self {
+        let n = run.t.len();
+        let at: Vec<(f64, f64)> = (0..n).map(|i| run.radius_and_lz(i)).collect();
+        let sum = |of: fn(&(f64, f64)) -> f64| at.iter().map(of).sum::<f64>() / n as f64;
+        EffectTrack {
+            mean: (sum(|x| x.0), sum(|x| x.1)),
+            t_c,
+            energy: run.energy_and_inertia().0,
+            t: run.t.clone(),
+            at,
         }
-        None => {
-            let mean_r = rl.iter().map(|x| x.0).sum::<f64>() / n as f64;
-            let mean_lz = rl.iter().map(|x| x.1).sum::<f64>() / n as f64;
-            (mean_r / r0, 0.0, mean_lz)
-        }
-    };
-    EffectInputs {
-        spread,
-        doppler,
-        entropy,
-        width: libm::sqrt(lz * lz * e.abs()),
     }
+
+    /// The effect inputs at the head `t` (the sample at or before it), or, for a chord, `None` for the mean over the
+    /// samples with `Ṙ` taken as 0.
+    pub fn inputs(&self, entropy: f64, t: Option<f64>) -> EffectInputs {
+        let (rl, n) = (&self.at, self.t.len());
+        let r0 = if rl[0].0 > 0.0 { rl[0].0 } else { 1.0 };
+        let (spread, doppler, lz) = match t {
+            Some(t) => {
+                let i = self.t.partition_point(|x| *x <= t).saturating_sub(1);
+                let (lo, hi) = (i.saturating_sub(1), (i + 1).min(n - 1));
+                let rdot = if hi > lo && self.t[hi] > self.t[lo] {
+                    (rl[hi].0 - rl[lo].0) / (self.t[hi] - self.t[lo])
+                } else {
+                    0.0
+                };
+                (rl[i].0 / r0, rdot * self.t_c / rl[i].0, rl[i].1)
+            }
+            None => (self.mean.0 / r0, 0.0, self.mean.1),
+        };
+        EffectInputs {
+            spread,
+            doppler,
+            entropy,
+            width: libm::sqrt(lz * lz * self.energy.abs()),
+        }
+    }
+}
+
+/// [`EffectTrack::inputs`] of one moment of `run`.
+pub fn effect_inputs(run: &Run, t_c: f64, entropy: f64, t: Option<f64>) -> EffectInputs {
+    EffectTrack::of(run, t_c).inputs(entropy, t)
 }
 
 // ---------------------------------------------------------------------------------------------------------------

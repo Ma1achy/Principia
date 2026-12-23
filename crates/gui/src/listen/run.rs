@@ -14,10 +14,11 @@ use engine::field::chart::Held;
 use engine::hover::path::{Drawing, Line, Thinning};
 use engine::hover::placer;
 use engine::hover::stepped::{Marched64, SteppedRun};
-use engine::inspector::sonify::{events_among, Analyser, Event, Listening, Settings};
+use engine::inspector::sonify::{self, events_among, Analyser, Event, Listening, Settings};
 use engine::precision::{march_key, MarchKey64};
 
 use super::spectrogram::Columns;
+use super::voicing::Moments;
 use crate::clock::time::Instant;
 use crate::real::orbits::Site;
 use crate::side::Ending;
@@ -80,6 +81,7 @@ impl Job {
 #[derive(Debug, PartialEq)]
 pub struct Read {
     pub listening: Listening,
+    pub moments: Moments,
     /// The follow track's spectrogram, a pixel a frame and a row.
     pub image: ColorImage,
 }
@@ -251,7 +253,12 @@ impl Work {
                 return Ok(false);
             }
             Stage::Colour(listening, columns) => {
+                let marched = self.marched.as_ref().expect("marched");
+                let (state, detail) = marched.ending.unwrap_or_default();
+                let t = marched.run.t_end();
+                let ending = sonify::Ending { state, detail, t };
                 self.read = Some(Arc::new(Read {
+                    moments: Moments::of(&marched.run, listening.pitch.t_c, &ending),
                     listening: *listening,
                     image: columns.finish(),
                 }));

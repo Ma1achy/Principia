@@ -1,18 +1,22 @@
 //! Listen in the app (`principia_listen.md` §5, §10 to §12): the run the figure traces, under the cursor or pinned, is
-//! read as sound ([`run`]), its lines are voiced ([`synth`]), and its spectrum, spectrogram and values are drawn below
-//! the listen row ([`view`]).
+//! read as sound ([`run`]), its lines and what happens along it are conducted ([`voicing`]) into one synthesis graph
+//! ([`graph`]), whose samples go to the platform's audio ([`output`]), and its spectrum, spectrogram and values are drawn
+//! below the listen row ([`view`]).
 //!
 //! **One run, two horizons.** The run heard is the one traced: the same start by the same march. A cursor held still, or a
 //! pin, sends it on past the map's horizon to Listen's own, and the longer line and the longer sound come in in one
 //! frame: [`Listen::update`] takes a made run whole, and the app draws [`Listen::line`] after it. A run its event ended
 //! has nowhere to go on to.
 
+pub mod graph;
 pub mod known;
+pub mod output;
 pub mod run;
 pub mod spectrogram;
 pub mod spectrum;
-pub mod synth;
 pub mod view;
+pub mod voicing;
+pub mod voicing_view;
 
 use std::sync::Arc;
 
@@ -22,10 +26,11 @@ use engine::hover::path::Line;
 use engine::inspector::sonify::{self, Branch, Listening, Settings, Sound};
 
 use crate::real::orbits::Site;
+use graph::scene::Shared;
 use known::{Known, Sweep};
 use run::{Heard, Job, Key, Worker};
-use synth::{Shared, Target};
 use view::note;
+use voicing::{Change, Conductor, Cue, Voicing};
 
 /// How long the cursor is held on a start before its run goes on, in seconds.
 pub const DWELL: f64 = 0.280;
@@ -77,7 +82,7 @@ pub struct Listen {
         target_arch = "wasm32",
         feature = "audio"
     ))]
-    output: Option<Result<synth::Output, String>>,
+    output: Option<Result<output::Output, String>>,
     asked: Option<Asked>,
     pending: bool,
     /// The run last sent here, and since when it has been that start.
@@ -85,6 +90,8 @@ pub struct Listen {
     /// Whether a frame is due for a dwell still running.
     ripening: bool,
     pub settings: Settings,
+    pub voicing: Voicing,
+    conductor: Conductor,
     pub volume: f64,
     /// How far a held run goes, in time units: 20, 60, 150 or 400.
     pub horizon: f64,
@@ -101,8 +108,9 @@ pub struct Listen {
     generation: u64,
     texture: Option<(u64, eframe::egui::TextureHandle)>,
     pub(crate) failure: Option<String>,
+    /// What the reading heard is to the one before it.
+    change: Change,
     on: bool,
-    last: Target,
 }
 
 impl Default for Listen {
@@ -122,9 +130,12 @@ impl Listen {
     }
 
     fn on_worker(worker: Worker) -> Self {
+        let shared = Arc::new(Shared::default());
         Listen {
             worker,
-            shared: Arc::new(Shared::default()),
+            conductor: Conductor::new(shared.clone()),
+            shared,
+            voicing: Voicing::default(),
             #[cfg(any(
                 target_os = "macos",
                 target_os = "windows",
@@ -148,8 +159,8 @@ impl Listen {
             generation: 0,
             texture: None,
             failure: None,
+            change: Change::Run,
             on: false,
-            last: Target::default(),
         }
     }
 
@@ -186,14 +197,13 @@ impl Listen {
 
     /// One frame ([`Frame`]): asks for the run to hear, takes in what was made, and sets the sound to it.
     pub fn update(&mut self, frame: Frame<'_>) {
-        let turned_on = frame.on && !self.on;
-        if turned_on {
+        if frame.on && !self.on {
             self.open_output();
         }
         self.on = frame.on;
         if !frame.on {
             self.sweep = None;
-            self.silence();
+            self.conductor.hush();
             self.cancel();
             return;
         }
@@ -214,24 +224,18 @@ impl Listen {
         }
         self.ripening = false;
         self.ask(&frame, source.is_some(), swept.is_some());
-        let mut fade = if self.last.n == 0 || frame.head.is_some() {
-            synth::FOLLOW
-        } else {
-            synth::SETTING
-        };
-        if let Some(taken) = self.take() {
-            fade = taken;
-        }
-        if turned_on {
-            fade = synth::TURNED_ON;
-        }
-        let target = Target {
-            fade,
-            ..Target::of(&self.sound(frame.head), self.volume)
-        };
-        if !target.same(&self.last) {
-            self.last = target;
-            self.shared.set(target);
+        self.take();
+        match &self.heard {
+            Some(heard) => self.conductor.conduct(&Cue {
+                reading: self.generation,
+                change: self.change,
+                listening: &heard.read.listening,
+                moments: &heard.read.moments,
+                head: frame.head,
+                volume: self.volume,
+                voicing: &self.voicing,
+            }),
+            None => self.conductor.hush(),
         }
     }
 
@@ -335,10 +339,12 @@ impl Listen {
         self.ripening = false;
     }
 
-    /// Takes in what was made; the fade to it.
-    fn take(&mut self) -> Option<f32> {
-        let (key, made) = self.worker.poll()?;
-        let asked = self.asked.as_ref()?;
+    /// Takes in what was made.
+    fn take(&mut self) {
+        let Some((key, made)) = self.worker.poll() else {
+            return;
+        };
+        let Some(asked) = &self.asked else { return };
         let wanted = asked.key == key;
         match made {
             // A run going on that nothing asks for any more is dropped; one the cursor has moved on from still sounds.
@@ -348,30 +354,25 @@ impl Listen {
                 if wanted && read == asked.settings && (asked.site.is_none() || placed) {
                     self.pending = false;
                 }
-                let fade = match &self.heard {
-                    Some(was) if was.key == heard.key => synth::SETTING,
-                    Some(was) if was.near == heard.near && heard.onward() => synth::LONGER_RUN,
-                    _ => synth::NEW_RUN,
-                };
-                if !self
-                    .heard
-                    .as_ref()
-                    .is_some_and(|was| Arc::ptr_eq(&was.read, &heard.read))
-                {
+                let was = self.heard.as_ref();
+                if !was.is_some_and(|was| Arc::ptr_eq(&was.read, &heard.read)) {
                     self.generation += 1;
+                    self.change = match was {
+                        Some(was) if was.key == heard.key => Change::Setting,
+                        Some(was) if was.near == heard.near && heard.onward() => Change::Longer,
+                        _ => Change::Run,
+                    };
                 }
                 self.heard = Some(heard);
                 self.failure = None;
-                Some(fade)
             }
-            Ok(_) => None,
+            Ok(_) => {}
             Err(e) => {
                 if wanted {
                     self.pending = false;
                     self.heard = None;
                     self.failure = Some(e);
                 }
-                None
             }
         }
     }
@@ -388,16 +389,6 @@ impl Listen {
         self.sweep.is_some()
     }
 
-    fn silence(&mut self) {
-        if self.last.n != 0 {
-            self.last = Target {
-                fade: synth::TURNED_ON,
-                ..Target::default()
-            };
-            self.shared.set(self.last);
-        }
-    }
-
     #[cfg(any(
         target_os = "macos",
         target_os = "windows",
@@ -406,7 +397,7 @@ impl Listen {
     ))]
     fn open_output(&mut self) {
         if !matches!(self.output, Some(Ok(_))) {
-            self.output = Some(synth::Output::open(self.shared.clone()));
+            self.output = Some(output::Output::open(self.shared.clone()));
         }
     }
 
@@ -430,10 +421,10 @@ impl Listen {
         )
     }
 
-    /// The target the audio was last given.
+    /// What the audio was told last.
     #[cfg(test)]
-    pub fn target(&self) -> &Target {
-        &self.last
+    pub fn told(&self) -> graph::scene::Told {
+        self.shared.told()
     }
 
     /// Where the sound goes.
@@ -511,6 +502,7 @@ impl Listen {
         };
         rows.push(("t_c", format!("{:.4} {branch}", l.pitch.t_c)));
         rows.push(("Entropy", format!("{:.3}", a.entropy)));
+        rows.push(("Effects", self.conductor.effects_line()));
         let clamps = format!("{:.0}–{:.0} %", 100.0 * s.min_level, 100.0 * s.max_level);
         rows.push((
             "Movement",
