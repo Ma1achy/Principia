@@ -146,14 +146,18 @@ the other two:
 
 | Tier | `eps` — convergence target | frame budget | hard cap |
 |---|---|---|---|
-| **Potato** | `1e-1` | 41.7 ms floor acceptable | 25% of available memory |
-| **Low** | `5e-2` | 33 ms | 35% |
+| **Potato** | `1e-1` | 41.7 ms floor acceptable | 50% of available memory |
+| **Low** | `5e-2` | 33 ms | 50% |
 | **Medium** | `2e-2` | 16.7 ms goal | 50% |
-| **High** | `1e-2` | 16.7 ms | 60% |
-| **Ultra** | `5e-3` | 16.7 ms | 70% |
-| **Extreme** | `1e-3` | best effort | 80% |
+| **High** | `1e-2` | 16.7 ms | 50% |
+| **Ultra** | `5e-3` | 16.7 ms | 50% |
+| **Extreme** | `1e-3` | best effort | 50% |
 
-**Every number in this table is a placeholder** and is labelled as one in the config. They are chosen
+**The hard cap is one fraction at every tier** (`MEMORY_CAP_FRACTION`): what memory a machine has to spare does not
+depend on the tier, and at 1 GiB free a process at its cap fits only with a fraction up to 0.66, Extreme's and Ultra's
+included (`cargo xtask bench process-memory`).
+
+**Every other number in this table is a placeholder** and is labelled as one in the config. They are chosen
 to be in the right ballpark and ordered correctly, nothing more. **The calibration campaign
 (`principia_dd_telemetry_and_tiers.md` §7) sets the real values** by running each device across the
 whole ladder, including settings it will obviously fail, because a boundary cannot be seen from one

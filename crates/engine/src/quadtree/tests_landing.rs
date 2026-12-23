@@ -718,7 +718,7 @@ validation::negative_control!(
     "a cache whose lookup ignores the landing",
     expected = "landing 4 is served landing 3's quad",
     check_landings_cached(QuadCache::faulty(
-        crate::quadtree::cache::BUDGET,
+        usize::MAX,
         crate::quadtree::cache::Fault::IgnoreLanding
     ))
 );

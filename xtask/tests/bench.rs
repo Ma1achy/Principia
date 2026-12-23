@@ -357,16 +357,21 @@ fn check_all_runs_engine(case: &str, answers: Answers) {
     let calls = calls(&root);
     assert!(
         result.is_ok()
-            && ["hover_computeic", "time_column", "memory_fit_margin"]
-                .iter()
-                .all(|example| {
-                    calls
-                        .iter()
-                        .any(|c| c.ends_with(&format!("-p engine --example {example}")))
-                })
+            && [
+                "hover_computeic",
+                "time_column",
+                "memory_fit_margin",
+                "process_memory",
+            ]
+            .iter()
+            .all(|example| {
+                calls
+                    .iter()
+                    .any(|c| c.ends_with(&format!("-p engine --example {example}")))
+            })
             && calls
                 .last()
-                .is_some_and(|c| c.ends_with("-p engine --example memory_fit_margin")),
+                .is_some_and(|c| c.ends_with("-p engine --example process_memory")),
         "bench --all did not run the engine bench last: {result:?}, calls {calls:?}"
     );
 }
