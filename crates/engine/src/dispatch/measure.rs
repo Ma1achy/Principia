@@ -76,7 +76,7 @@ enum Run {
     /// A thread of the grid's own, telling each quad as it is done, in order.
     Thread(Receiver<Quad>),
     /// The calling thread: the quad in hand, on the CPU.
-    Stepped(Option<Progress>),
+    Stepped(Option<Box<Progress>>),
 }
 
 /// A region on its uniform grid ([the module](self)).
@@ -201,7 +201,7 @@ impl Uniform {
         let mut left = samples.max(1);
         let mut march = || -> Result<Option<Stored>, FieldError> {
             if hand.is_none() {
-                *hand = Some(Progress::new(&sim, [self.cut.n; 2])?);
+                *hand = Some(Box::new(Progress::new(&sim, [self.cut.n; 2])?));
             }
             while let Some(progress) = hand.as_mut().filter(|_| left > 0) {
                 let before = progress.computed();
@@ -240,12 +240,12 @@ impl Uniform {
             field: Field {
                 size: [side; 2],
                 outcomes: (0..all)
-                    .map(|i| from(i))
+                    .map(&from)
                     .map(|(q, k)| self.quads[q].field.outcomes[k])
                     .collect(),
             },
             records: (0..all)
-                .map(|i| from(i))
+                .map(from)
                 .map(|(q, k)| self.quads[q].records[k])
                 .collect(),
             read: self.quads[0].read,
