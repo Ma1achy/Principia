@@ -13,12 +13,12 @@
 
 use kernel::decode::Ic;
 use kernel::occupant::rk4::Rk4;
-use kernel::payload::{sd_detail, sd_state, tm_t_end_step, STATE_COLLISION, STATE_ESCAPE};
+use kernel::payload::{sd_detail, sd_state, STATE_COLLISION, STATE_ESCAPE};
 
 use crate::compute::ComputeError;
 use crate::contract::sim_config::SimConfig;
 use crate::field::chart::{Decode, Held};
-use crate::precision::march_key;
+use crate::precision::{march_key, MarchKey64};
 
 /// How a run ended: the payload's `state` and `detail`, and when.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -122,10 +122,20 @@ impl Run {
             .map_err(to_err)?;
         let key = march_key(sim)?;
         let (state, times, path) = super::march::<Rk4>(&out.ic, out.degenerate, &key);
+        // With the stop option off a march goes on past an escape, and its last time says only where it was cut off:
+        // the escape itself is where a march that stops on one stops.
+        let left = sd_state(state.packed_a) == STATE_ESCAPE && !key.stop_on_escape;
+        let stopped = left.then(|| {
+            let stopping = MarchKey64 {
+                stop_on_escape: true,
+                ..key
+            };
+            super::march::<Rk4>(&out.ic, out.degenerate, &stopping).1
+        });
         let ending = Ending {
             state: sd_state(state.packed_a),
             detail: sd_detail(state.packed_a),
-            t: f64::from(tm_t_end_step(state.times)) * key.loop_values.dt_macro,
+            t: *stopped.as_ref().unwrap_or(&times).last().unwrap_or(&0.0),
         };
         Ok((Self::of_states(&times, &path), ending))
     }

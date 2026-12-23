@@ -2718,8 +2718,8 @@ mod control_listen_chord {
 //
 // Criterion, fixed before the run: of the starts below, on the default window, six collide by t = 20 and four have a
 // body escape by t = 100, over all three pairs. At each collision the pair named is the nearest pair of the run's
-// last sample, and at each escape the body named is the farthest from the centre of mass there; the ending is no later
-// than that sample.
+// last sample, and at each escape the body named is the farthest from the centre of mass there. The ending is no later
+// than that sample, and an escape's is where a march that stops on escapes ends, to a step (1e-3).
 
 /// The nearest pair and the farthest body at the last sample.
 fn seen(run: &Run) -> ([u8; 2], u8) {
@@ -2783,6 +2783,34 @@ fn listen_ending() {
     pairs.sort_unstable();
     pairs.dedup();
     assert_eq!(pairs.len(), 3, "not every pair is met: {pairs:?}");
+    check_escape_time(|ending, _| ending.t);
+}
+
+fn check_escape_time(at: impl Fn(&sonify::Ending, &Run) -> f64) {
+    let mut sim = key(100.0);
+    let (run, ending) = Run::ended_at(&sim, ESCAPES).unwrap();
+    sim.escape.stop_on_escape = true;
+    let (stopped, _) = Run::ended_at(&sim, ESCAPES).unwrap();
+    println!("escape at {}, stopped at {}", ending.t, stopped.t_end());
+    assert!(stopped.t_end() < run.t_end() - 1.0);
+    let off = (at(&ending, &run) - stopped.t_end()).abs();
+    assert!(
+        off < 1e-3,
+        "the escape is {off} from where the march stops on it"
+    );
+}
+
+/// A start whose body 1 leaves.
+const ESCAPES: [f64; 2] = [0.5 / 6.0, 0.5 / 6.0];
+
+mod control_listen_ending_time {
+    use super::*;
+    negative_control!(
+        listen_ending,
+        "an escape timed at the run's end, which the playhead may never reach",
+        expected = "from where the march stops on it",
+        check_escape_time(|_, run| run.t_end())
+    );
 }
 
 mod control_listen_ending {
