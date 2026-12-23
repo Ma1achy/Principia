@@ -19,6 +19,8 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use super::Readback;
+use crate::compute::{pipeline, ComputeKernel, ComputeShader};
+use crate::contract::fast_math::FastMath;
 use validation::gpu::GpuHarness;
 
 /// The shortest dispatch the first criterion is judged on.
@@ -53,44 +55,30 @@ fn buffer(h: &GpuHarness, words: &[u32]) -> wgpu::Buffer {
 
 /// The spinning dispatch, recorded over a buffer that says how long.
 struct Spin {
-    pipeline: wgpu::ComputePipeline,
+    kernel: ComputeKernel,
 }
 
 impl Spin {
     fn new(h: &GpuHarness) -> Self {
-        let module = h
-            .device()
-            .create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some("spin"),
-                source: wgpu::ShaderSource::Wgsl(SPIN.into()),
-            });
-        let pipeline = h
-            .device()
-            .create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-                label: Some("spin"),
-                layout: None,
-                module: &module,
-                entry_point: Some("main"),
-                compilation_options: Default::default(),
-                cache: None,
-            });
-        Self { pipeline }
+        let shader = ComputeShader {
+            label: "spin",
+            wgsl: SPIN,
+            entry: "main",
+        };
+        // Whole numbers only, so the setting changes nothing; on, no backend asks a feature of the device for it.
+        let kernel = pipeline(h.device(), &shader, FastMath::On).unwrap_or_else(|e| panic!("{e}"));
+        Self { kernel }
     }
 
     fn record(&self, h: &GpuHarness, over: &wgpu::Buffer) -> wgpu::CommandEncoder {
-        let group = h.device().create_bind_group(&wgpu::BindGroupDescriptor {
-            label: None,
-            layout: &self.pipeline.get_bind_group_layout(0),
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: over.as_entire_binding(),
-            }],
-        });
+        let bindings = self
+            .kernel
+            .bind(h.device(), &[&[over]])
+            .unwrap_or_else(|e| panic!("{e}"));
         let mut encoder = h.device().create_command_encoder(&Default::default());
         {
             let mut pass = encoder.begin_compute_pass(&Default::default());
-            pass.set_pipeline(&self.pipeline);
-            pass.set_bind_group(0, &group, &[]);
+            self.kernel.set(&mut pass, &bindings);
             pass.dispatch_workgroups(1, 1, 1);
         }
         encoder
