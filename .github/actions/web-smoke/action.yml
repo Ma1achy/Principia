@@ -36,9 +36,16 @@ runs:
       run: |
         status=0
         for browser in webkit chromium; do
-          for control in $(node smoke.mjs --list-controls | cut -f1); do
+          for control in $(node smoke.mjs --list-controls | awk -F'\t' '$2 != "memory" && $2 != "held" {print $1}'); do
             echo "== $browser $control"
             node smoke.mjs "${{ inputs.site }}" --browser "$browser" --control "$control" || status=1
           done
         done
+        # The memory controls together, to save their time: each reads its own browser alone.
+        pids=()
+        for control in $(node smoke.mjs --list-controls | awk -F'\t' '$2 == "memory" || $2 == "held" {print $1}'); do
+          node smoke.mjs "${{ inputs.site }}" --browser chromium --control "$control" & pids+=($!)
+        done
+        test "${#pids[@]}" -gt 0 || status=1
+        for pid in "${pids[@]}"; do wait "$pid" || status=1; done
         exit $status

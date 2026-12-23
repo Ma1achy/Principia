@@ -31,10 +31,12 @@
 //                more than MEMORY_LIMIT_MB over the lowest they were at (each the median of three samples; all are read,
 //                as a GPU process that grows and dies ends lower than it began). A sampling interval in
 //                which the app's own allocations changed (its wasm heap, its live GPU buffers and textures) is left out:
-//                a stage of the picture takes a hundred megabytes at once and keeps to it. More than MOST_CHANGES such
-//                intervals are growth of the app's own, and none is left out. The software GPU is slower than the
-//                display, which is what makes unfinished frames pile up; those are in none of the app's counts. The page
-//                still draws.
+//                a stage of the picture takes a hundred megabytes at once and keeps to it. If over a third of the
+//                intervals changed, none is left out. The software GPU is slower than the display, which is what makes
+//                unfinished frames pile up; those are in none of the app's counts;
+//   held         in that minute the app's own allocations never pass HELD_LIMIT_MB, so what `memory` leaves out is bounded;
+//   unseen       the app's heap was found, so that count means something;
+//   watchdog     the minute gives at least LEAST_SAMPLES samples, and the page still draws in its second half.
 // Without WebGPU (WebKit on Linux only; Chromium must have it and fails the webgpu check without): the app is WebGPU-only, so the page ends on the label "Needs WebGPU" and nothing
 // else (no explanation text): a deliberate refusal, not a load failure. Every check above still applies to that page, and
 // "could not start" fails it. The module is still fetched, compiled and instantiated first, so a module a browser cannot
@@ -71,8 +73,8 @@ const MEMBRANE_GAP_MS = 1000;
 const IDLE_MS = 60_000;
 const SAMPLE_MS = 2000;
 const MEMORY_LIMIT_MB = 100;
-// Of about 30 intervals; one change can fall in two.
-const MOST_CHANGES = 10;
+const HELD_LIMIT_MB = 350;
+const LEAST_SAMPLES = 15;
 // The idle page is stopped here, before it takes the machine's memory: far over the limit already.
 const MEMORY_RUNAWAY_MB = 500;
 const VIEWPORTS = [
@@ -105,6 +107,7 @@ const CONTROLS = {
   blank: { check: "blank", webgpu: true, note: "the figure is drawn black" },
   "not-square": { check: "square", webgpu: true, note: "the field's square is reported stretched" },
   unpaced: { check: "memory", webgpu: true, only: "memory", note: "every frame is said to be finished at once, so the app never waits for the GPU" },
+  "heap-steps": { check: "held", webgpu: true, only: "memory", note: "the app's heap grows 200 MB at a time and keeps it" },
   "interaction-error": { check: "interaction", webgpu: true, note: "a pointer press logs an error" },
   "interaction-blank": { check: "interaction", webgpu: true, note: "a wheel step blanks the figure" },
 };
@@ -280,6 +283,7 @@ if (only === "memory") {
         return result;
       };
     }
+    window.__growHeap = (mb) => { const from = heap.buffer.byteLength; heap.grow(mb * 16); new Uint8Array(heap.buffer, from).fill(1); };
     window.__held = () => ({ heap: heap?.buffer.byteLength ?? 0, gpu });
   });
 }
@@ -530,7 +534,7 @@ async function checkMemory() {
   const changes = () => held.map((h, i) => i > 0 && h.after !== held[i - 1].before);
   const growth = () => {
     const changed = changes();
-    const leave = changed.filter(Boolean).length <= MOST_CHANGES;
+    const leave = changed.filter(Boolean).length <= (samples.length - 1) / 3;
     let left = 0;
     const totals = samples.map((m, i) => {
       if (leave && changed[i]) left += m.total - samples[i - 1].total;
@@ -538,11 +542,17 @@ async function checkMemory() {
     });
     const threes = totals.slice(2).map((_, i) => median(totals.slice(i, i + 3)));
     let lowest = Infinity;
-    return Math.max(...threes.map((at) => at - (lowest = Math.min(lowest, at))));
+    return Math.max(0, ...threes.map((at) => at - (lowest = Math.min(lowest, at))));
   };
-  const framesBefore = (await state())?.frames ?? 0;
+  const frames = async () => (await state())?.frames ?? 0;
+  const framesBefore = await frames();
+  let framesHalfway = null;
+  const holds = (i) => { const h = JSON.parse(held[i].after); return { heap: h.heap / 1048576, gpu: h.gpu / 1048576 }; };
+  const over = () => held.some((_, i) => holds(i).heap + holds(i).gpu > HELD_LIMIT_MB);
   const begun = Date.now();
-  while (Date.now() - begun < IDLE_MS && !(samples.length >= 6 && growth() > MEMORY_RUNAWAY_MB)) {
+  while (Date.now() - begun < IDLE_MS && !over() && !(samples.length >= 3 && growth() > MEMORY_RUNAWAY_MB)) {
+    if (framesHalfway === null && Date.now() - begun > IDLE_MS / 2) framesHalfway = await frames();
+    if (controlName === "heap-steps") await page.evaluate(() => window.__growHeap(200));
     const before = await hold();
     samples.push(memory());
     held.push({ before, after: await hold() });
@@ -554,14 +564,16 @@ async function checkMemory() {
   const parts = Object.keys(samples.at(-1)).map((of) => `${of} ${Math.round(samples[0][of] ?? 0)} to ${Math.round(samples.at(-1)[of])}`);
   const said = `${Math.round(growth())} MB over the lowest at most, ${seconds} s idle (limit ${MEMORY_LIMIT_MB}), ${(now?.frames ?? 0) - framesBefore} frames; in MB: ${parts.join(", ")}`;
   note.push(`memory: ${said}`);
-  const mb = (bytes) => Math.round(bytes / 1048576);
-  const took = (i) => { const h = JSON.parse(held[i].after); return ` [heap ${mb(h.heap)}, GPU ${mb(h.gpu)}]`; };
+  const took = (i) => ` [heap ${Math.round(holds(i).heap)}, GPU ${Math.round(holds(i).gpu)}]`;
   const changed = changes();
   note.push(`memory, every ${SAMPLE_MS / 1000} s, in MB, with what the app holds where it changed: ${samples.map((m, i) => `${Math.round(m.total)}${i === 0 || changed[i] ? took(i) : ""}`).join(" ")}`);
-  if (JSON.parse(held.at(-1).after).heap === 0) fail("memory", "the app's heap was never seen, so its own allocations were not counted");
+  if (holds(held.length - 1).heap === 0) fail("unseen", "the app's heap was never seen, so its own allocations were not counted");
   if (growth() > MEMORY_LIMIT_MB) fail("memory", said);
+  if (over()) fail("held", `the app itself holds${took(held.length - 1)} MB, over ${HELD_LIMIT_MB}`);
+  if (failures.length > 0) return;
   // The field still computes, so a page that draws nothing has stopped, and its memory says nothing.
-  if (now?.frames === framesBefore) fail("watchdog", `no frame drawn while idle: ${said}`);
+  if (samples.length < LEAST_SAMPLES) fail("watchdog", `only ${samples.length} samples in the idle minute`);
+  if (framesHalfway === null || now?.frames <= framesHalfway) fail("watchdog", `no frame drawn in the idle minute's second half: ${said}`);
 }
 
 const shots = [];
