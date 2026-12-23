@@ -1,13 +1,17 @@
 //! Measure (render_gui_spec §G10; 10_measure.png): the box-counting dimension of the outcome boundaries in a square
 //! dragged on the figure. The window shows the region, the levels the count refines to and the cells across they
-//! give, what classifies a sample, the log-log points with their fitted line, and `D` with the fit's standard error.
+//! give, what classifies a sample, the log-log points with their fitted line, and `D` with the fit's standard error;
+//! under them the uniform grid, what computes it, and the share of the region each outcome takes.
 //! Opening the window arms the tool; closing it leaves the tool, as Esc does. The count itself is
 //! [`crate::dimension`]'s.
 
 use eframe::egui::{self, vec2, Align2, Button, Color32, FontId, Pos2, Sense, Stroke, Ui};
 use engine::measure::{Fit, Point};
 
-use crate::dimension::{Reading, Tool};
+use engine::quadtree::device::Device;
+use engine::render::colour::outcome;
+
+use crate::dimension::{Reading, Shares, Tool};
 use crate::keyboard::scopes::{Scope, ScopeId, ScopeTree};
 use crate::windows::{form_label, note, section, Keys};
 
@@ -60,6 +64,40 @@ pub fn dimension_text(fit: &Fit) -> String {
 /// The region as the window writes it: the plane's two spans.
 pub fn region_text(plane: [f64; 4]) -> String {
     format!("{:.3} × {:.3}", plane[2] - plane[0], plane[3] - plane[1])
+}
+
+/// A share of the region as the window writes it.
+pub fn share_text(count: usize, of: usize) -> String {
+    format!("{:.1}%", 100.0 * count as f64 / of as f64)
+}
+
+/// The uniform grid's rows: its samples, what computes it, and each outcome found with its share.
+pub fn share_rows(s: &Shares<'_>) -> Vec<(&'static str, String)> {
+    let device = match s.device {
+        Device::Cpu => "CPU",
+        Device::Gpu(_) => "GPU",
+    };
+    let mut rows = vec![
+        ("grid", format!("{0} × {0}", s.side)),
+        ("on", device.to_owned()),
+    ];
+    let Some((counts, none)) = &s.counts else {
+        if s.failure.is_none() {
+            rows.push(("quads", format!("{} / {}", s.quads.0, s.quads.1)));
+        }
+        return rows;
+    };
+    let all = counts.iter().sum::<usize>() + none;
+    let labels = outcome::SWATCHES.iter().map(|w| w.label);
+    let found = labels
+        .zip(counts.iter().copied())
+        .chain([("decode failed", *none)]);
+    rows.extend(
+        found
+            .filter(|(_, count)| *count > 0)
+            .map(|(label, count)| (label, share_text(count, all))),
+    );
+    rows
 }
 
 /// The log-log plot: `ln N` on `ln (1/ε)`, the points and the fitted line.
@@ -182,5 +220,20 @@ fn rows(ui: &mut Ui, r: &Reading<'_>) {
     }
     if let Some(why) = r.failure {
         note(ui, why);
+    }
+    if let Some(shares) = &r.shares {
+        ui.add_space(6.0);
+        egui::Grid::new("measure shares")
+            .num_columns(2)
+            .show(ui, |ui| {
+                for (label, value) in share_rows(shares) {
+                    form_label(ui, label);
+                    ui.monospace(value);
+                    ui.end_row();
+                }
+            });
+        if let Some(why) = shares.failure {
+            note(ui, why);
+        }
     }
 }

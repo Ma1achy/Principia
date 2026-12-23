@@ -470,13 +470,15 @@ pub const MARCH_WORKERS: ConstantBuilder = ConstantBuilder {
     provisional: None,
 };
 
-/// The quads the GPU's source marches at once, 4: each has one dispatch round on the device at a time, so this many rounds
-/// at most are queued there ahead of a frame's own draw (`engine::quadtree::gpu`). A scheduling bound, no physical value:
-/// each quad is marched in buffers of its own, and which are marched together changes no bit of any. Provisional: chosen
-/// on a software adapter, not yet measured on a GPU. Admissible as expressed in canonical units: a job count.
+/// The quads the GPU's source marches at once, 2: each has one dispatch round on the device at a time, so this many rounds
+/// at most are queued there ahead of a frame's own draw (`engine::quadtree::gpu`). The smallest number in the policy's 2
+/// to 4 within 5% of the best throughput of them (`engine/examples/gpu_in_flight.rs`): one quad is read back while the
+/// other marches, and more only make a moved view wait longer. A scheduling bound, no physical value: each quad is marched
+/// in buffers of its own, and which are marched together changes no bit of any. Provisional: measured on a software
+/// adapter, not yet on a GPU. Admissible as expressed in canonical units: a job count.
 pub const GPU_JOBS_IN_FLIGHT: ConstantBuilder = ConstantBuilder {
     name: "gpu_jobs_in_flight",
-    value: Some(Value::Exact(4.0)),
+    value: Some(Value::Exact(2.0)),
     class: Some(Admissibility::CanonicalUnits),
     citation: Some(Citation::Corpus {
         file: "docs/contracts/principia_scheduler_contract.md",

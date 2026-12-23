@@ -1970,10 +1970,16 @@ fn the_trace_starts_at_the_proof_of_concepts_settings() {
 //   count of the region the side resolved, at the same levels; the window writes `D = … ± …`. Control: a fit whose
 //   dimension is 0.1 off.
 // - Closing the window drops the region. Control: a window left open keeps it.
+// - The grid the app marches over the dragged region gives each outcome class the count a march of the region in one
+//   piece on the CPU gives it, on the device the figure's quads are computed on; the window writes the shares, which sum
+//   to 100% within their rounding. Control: the counts of the region's left half.
 
 mod measure_tool {
     use eframe::egui::{Event, Modifiers, PointerButton, Pos2};
+    use engine::contract::sim_config::Window as Rect;
     use engine::contract::view_ui::Window;
+    use engine::dispatch::measure::Cut;
+    use engine::field::{Cpu, FieldBackend};
     use engine::measure::{BoxCounter, Region, Settings};
 
     use crate::app::App;
@@ -1984,6 +1990,7 @@ mod measure_tool {
 
     const LEVELS: u32 = 2;
     const HORIZON: f64 = 6.0;
+    const CUT: Cut = Cut { across: 2, n: 4 };
 
     fn drag(h: &mut Headless, app: &mut App<RealSide>, from: Pos2, to: Pos2) {
         let button = |pos, pressed| Event::PointerButton {
@@ -2040,6 +2047,7 @@ mod measure_tool {
         let ctx = h.ctx.clone();
         app.open_window(&ctx, Window::Measure, None);
         app.dimension.levels = LEVELS;
+        app.dimension.cut = CUT;
         let _ = h.frame(&mut app, Vec::new());
         let sim = app.snapshot().sim.clone();
         drag(&mut h, &mut app, from, to);
@@ -2084,7 +2092,45 @@ mod measure_tool {
             other.dimension += 0.1;
             assert_eq!(other, direct(plane), "the app's count is the engine's");
         });
+        let on = app.side().measure_backend().expect("a backend").1;
+        let shares = app.dimension.reading().shares.expect("the grid's shares");
+        assert_eq!(*shares.device, on);
+        let rows = crate::windows::measure::share_rows(&shares);
+        let (counts, none) = shares.counts.expect("every sample");
+        assert_eq!(counts.iter().sum::<usize>() + none, CUT.side() * CUT.side());
+        let whole = |plane: [f64; 4]| {
+            let mut sim = key.sim.clone();
+            sim.chart.window = Rect {
+                centre: [0, 1].map(|k| (plane[k] + plane[k + 2]) / 2.0),
+                half: [0, 1].map(|k| (plane[k + 2] - plane[k]) / 2.0),
+            };
+            let field = Cpu.stored(&sim, [CUT.side(); 2]).expect("the region");
+            field.field.classes()
+        };
+        assert_eq!(counts, whole(plane), "the shares are not the region's");
+        rejects("the counts of the region's left half", || {
+            let half = [plane[0], plane[1], (plane[0] + plane[2]) / 2.0, plane[3]];
+            assert_eq!(counts, whole(half), "the shares are not the region's");
+        });
+        eprintln!("shares {rows:?}");
         let texts = frame_texts(&mut h, &mut app);
+        let written = |label: &str, value: &str| {
+            texts.iter().any(|t| t == label) && texts.iter().any(|t| t == value)
+        };
+        assert!(
+            rows.iter().all(|(l, v)| written(l, v)),
+            "{rows:?} not in {texts:?}"
+        );
+        let percent: Vec<f64> = rows
+            .iter()
+            .filter_map(|(_, v)| v.strip_suffix('%')?.parse().ok())
+            .collect();
+        assert!(percent.len() > 1, "one outcome alone");
+        let off = percent.iter().sum::<f64>() - 100.0;
+        assert!(
+            off.abs() <= 0.05 * percent.len() as f64 + 1e-9,
+            "{percent:?}"
+        );
         assert!(
             texts
                 .iter()

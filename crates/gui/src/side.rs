@@ -161,6 +161,12 @@ pub trait EngineSide {
         None
     }
 
+    /// What marches a measurement's grid off the frame: the figure's own backend and the device it computes on; none
+    /// where no thread may call it.
+    fn measure_backend(&self) -> Option<crate::dimension::Backend> {
+        None
+    }
+
     /// The profiler trace, schema v1 (R-56), the Profiler window shows; `None` when the engine side has none.
     fn trace(&self) -> Option<&Trace>;
 
@@ -2921,7 +2927,9 @@ impl RealSide {
                     let of_view = (cell.is_some() && self.canvas.is_some()).then(|| key.clone());
                     #[cfg(test)]
                     let of_view = of_view.filter(|_| !self.pins_only_draws);
-                    if self.cache.insert_costed(key, body, delivery.cost) {
+                    let now = self.wanted.as_ref().and_then(|w| w.keys.values().next());
+                    let cost = planner::kept_cost(&key, now, delivery.cost);
+                    if self.cache.insert_costed(key, body, cost) {
                         if let Some(key) = of_view {
                             self.cache.pin(&key);
                         }
@@ -3409,6 +3417,11 @@ impl EngineSide for RealSide {
             view: map.rect_in_view(plane),
             parallel: cfg!(not(target_arch = "wasm32")),
         })
+    }
+
+    fn measure_backend(&self) -> Option<crate::dimension::Backend> {
+        let source = self.real_quads_ref()?;
+        Some((source.backend()?, source.device()))
     }
 
     fn time_source(&mut self) -> Option<&mut dyn TimeSource> {
