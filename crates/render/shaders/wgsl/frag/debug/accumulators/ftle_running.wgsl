@@ -1,7 +1,6 @@
-// The FTLE-running accumulator view (render contract Part 5, "Live-state & array inspection"; debug_tooling_plan §E):
-// the Benettin sum over the elapsed time, `S/t` with `t = step_count · dt_macro`, a live approximation; the finalised
-// read, `S_final/(step_count · dt)`, is the derived `ftle` view's (payload §5). Undefined before the first step, where
-// it reads the canonical quiet NaN and draws the hatch; otherwise its literal place on the viridis ramp (R-136).
+// The running FTLE, the Benettin sum over the elapsed time, `S/t` with `t = step_count · dt_macro`: a live
+// approximation, where the derived `ftle` view is the finalised value. Before the first step it is NaN and draws the
+// hatch; otherwise it takes its literal place on Viridis.
 // @name ftle_running
 // @group Debug · accumulators
 // @about The running FTLE, the Benettin sum over the elapsed time.

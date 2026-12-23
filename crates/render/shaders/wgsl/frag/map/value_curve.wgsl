@@ -6,6 +6,7 @@
 // @about A transfer curve you shape by its points.
 // @maps a value
 // @glyph name
+// @picture lines "0,0 0.02,0.14 0.05,0.22 0.1,0.32 0.2,0.45 0.35,0.59 0.5,0.71 0.75,0.87 1,1"
 // @mode 4
 // @input x
 // @port x "Value" accepts scalar | value required

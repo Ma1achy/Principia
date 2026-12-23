@@ -12,6 +12,7 @@
 // @about A field's value through a curve and a gradient, with every kind of setting the editor draws.
 // @maps its field [lin, 0 to 1]
 // @glyph swatches "Tints"
+// @picture lines "0,0 0.5,0.7 1,1"
 // @mode 14
 // @symbol t
 // @unit bands

@@ -32,10 +32,12 @@ use engine::field::record::NoTap;
 use engine::field::{Marcher, Outcome};
 use engine::first_slice::narrow;
 use engine::outcome_presets::Preset;
+use engine::quadtree::resolve::nan_max;
 use engine::quadtree::{Quad, QuadAddress};
 use kernel::decode::Ic;
 use kernel::slope::Components;
 
+use super::within;
 use crate::decode_f32_eps::SplitMix;
 
 /// The edges measured a chart and level.
@@ -84,11 +86,12 @@ pub struct Tally {
 }
 
 impl Tally {
-    fn add(mut self, o: &Tally) -> Tally {
+    /// The two tallies' edges together.
+    pub fn with(mut self, o: &Tally) -> Tally {
         self.edges += o.edges;
         self.redrawn += o.redrawn;
-        self.size = self.size.max(o.size);
-        self.steepest = self.steepest.max(o.steepest);
+        self.size = nan_max(self.size, o.size);
+        self.steepest = nan_max(self.steepest, o.steepest);
         for k in 0..2 {
             self.exact[k] += o.exact[k];
             self.patched[k] += o.patched[k];
@@ -96,7 +99,7 @@ impl Tally {
         self.moved += o.moved;
         self.records += o.records;
         self.differ += o.differ;
-        if o.furthest > self.furthest {
+        if further(o.furthest, self.furthest) {
             (self.furthest, self.there) = (o.furthest, o.there);
         }
         for k in 0..3 {
@@ -108,29 +111,35 @@ impl Tally {
     /// The criteria the tally misses.
     pub fn misses(&self) -> Vec<String> {
         let mut out = Vec::new();
-        if self.differ * 100 > self.records || self.furthest > 1.0 {
+        if self.differ * 100 > self.records || !within(self.furthest, 1.0) {
             out.push(format!(
                 "{} of {} records differ from the exact ones, by up to {} ulp (a component of {:.3e}, the patch {:.3e} off, its curvature's {:.3e})",
                 self.differ, self.records, self.furthest, self.there[0], self.there[1], self.there[2]
             ));
         }
         let off = |a: f64, b: f64| (a / b - 1.0).abs();
-        if off(self.patched[1], self.exact[1]) > 0.01 {
+        if !within(off(self.patched[1], self.exact[1]), 0.01) {
             out.push("the seam step is not the exact records'".to_owned());
         }
         let ratio = |s: [f64; 2]| s[1] / s[0];
-        if (ratio(self.patched) - ratio(self.exact)).abs() > 0.01 {
+        if !within((ratio(self.patched) - ratio(self.exact)).abs(), 0.01) {
             out.push("the seam-to-quad ratio is not the exact records'".to_owned());
         }
         let [quad, seam, _] = self.flips.map(|f| f as f64);
         if seam > quad + 3.0 * (seam + quad).sqrt() {
             out.push("more outcomes flip across the seam than in the quad".to_owned());
         }
-        if off(self.moved, self.exact[1]) < 0.1 {
+        let moved = off(self.moved, self.exact[1]);
+        if moved.is_nan() || moved < 0.1 {
             out.push("VOID: the moved neighbour does not show".to_owned());
         }
         out
     }
+}
+
+/// Whether `a` takes the place of `most` as the largest: a NaN does, and nothing takes its place.
+fn further(a: f64, most: f64) -> bool {
+    !most.is_nan() && (a.is_nan() || a > most)
 }
 
 /// The summed absolute step between two records.
@@ -212,8 +221,12 @@ fn edge(
         edges: 1,
         size: components(&a.centre.ic)
             .iter()
-            .fold(0.0, |m, x| m.max(x.abs())),
-        steepest: a.slopes.iter().flatten().fold(0.0, |m, x| m.max(x.abs())),
+            .fold(0.0, |m, x| nan_max(m, x.abs())),
+        steepest: a
+            .slopes
+            .iter()
+            .flatten()
+            .fold(0.0, |m, x| nan_max(m, x.abs())),
         exact: [step(&full[0], &full[1]), step(&full[1], &full[2])],
         patched: [
             step(&patched[0], &patched[1]),
@@ -230,7 +243,7 @@ fn edge(
         for k in 0..15 {
             let near = (e[k] as f32).abs();
             let ulps = (p[k] - e[k]).abs() / (f64::from(near.next_up()) - f64::from(near));
-            if ulps > t.furthest {
+            if further(ulps, t.furthest) {
                 let bend = 0.5 * (d[k] + mirrored[i][k]) - centres[i][k];
                 (t.furthest, t.there) = (ulps, [d[k], (x[k] - d[k]).abs(), bend.abs()]);
             }
@@ -290,7 +303,7 @@ pub fn tally(anchor: &SimConfig, level: i32, edges: usize, march: bool) -> Resul
         drawn.sort_by_key(|(k, _)| *k);
         Ok(drawn
             .iter()
-            .fold(Tally::default(), |sum, (_, t)| sum.add(t)))
+            .fold(Tally::default(), |sum, (_, t)| sum.with(t)))
     })
 }
 

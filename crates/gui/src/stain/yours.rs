@@ -9,7 +9,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use eframe::egui::{self, pos2, vec2, Align, Button, Rect, RichText, TextEdit, Ui, UiBuilder};
+use eframe::egui::{self, vec2, Align, Button, RichText, TextEdit, Ui};
 use engine::contract::render_state::{Node, NodeId, Occupant, StainGraph};
 use engine::contract::set_field::{Edit, RenderField, SetField};
 use engine::contract::stain::assembled::node_source;
@@ -18,12 +18,10 @@ use engine::contract::stain::edit::Refusal;
 use engine::contract::stain::folder::{self, Duplicate, Folder, Problem, Shader};
 use engine::contract::stain::saved::{self, Update};
 
-use super::{catalogue, code_view, intern, Content, Out, REVERT};
+use super::{catalogue, code_view, intern, Content, Out, Page, REVERT};
 use crate::keyboard::scopes::{Scope, ScopeId};
 use crate::windows::Keys;
 
-/// The line's height under the library, in points.
-pub const SHELF_H: f32 = 26.0;
 /// The refused files, and the ids given twice, the panel draws; the rest are counted.
 pub const SHOWN: usize = 50;
 
@@ -49,6 +47,8 @@ pub const CANCEL: ScopeId = "stain_yours_cancel";
 pub const CODE: ScopeId = "stain_code_text";
 /// Applies the code typed.
 pub const APPLY: ScopeId = "stain_code_apply";
+/// Closes the dialog.
+pub const CLOSE: ScopeId = "stain_code_close";
 /// Drops the code typed.
 pub const DISCARD: ScopeId = "stain_code_discard";
 
@@ -82,8 +82,8 @@ pub struct Shelf {
     pub saving: bool,
     /// Why it could not be read.
     pub failed: Option<String>,
-    /// How many shaders it gives.
-    pub shaders: usize,
+    /// The shaders it gives, each its name and its kind.
+    pub shaders: Vec<(String, &'static str)>,
     /// The updates the stain's nodes are offered.
     pub offers: Vec<Offer>,
     /// The ids two files or more give.
@@ -181,6 +181,12 @@ pub fn origin(shader: &Shader) -> String {
         out.push_str(&format!(" · {licence}"));
     }
     format!("{out} · {}", shader.file)
+}
+
+/// What the shader is called: its `@name`, else its id.
+pub fn name(shader: &Shader) -> String {
+    let named = shader.described.name.as_ref();
+    named.unwrap_or(&shader.id).clone()
 }
 
 /// What node `n` holds, with `folder`'s shaders; none of a node that holds no shader.
@@ -498,8 +504,14 @@ pub fn activate(
                 author: Some(author).filter(|a| !a.is_empty()),
             }
         }),
+        CLOSE => {
+            s.editing = None;
+            return true;
+        }
         APPLY | DISCARD => {
-            let code = node.and_then(|n| Some((n, shelf?.held(n)?.code.clone()?)));
+            let code = s
+                .editing
+                .and_then(|n| Some((n, shelf?.held(n)?.code.clone()?)));
             let draft = code.and_then(|(n, base)| s.yours.draft(n, &base).cloned());
             let Some(Draft { node, base, text }) = draft else {
                 return true;
@@ -524,6 +536,7 @@ pub fn activate(
                         s.yours.say(Some(node), line, false);
                     }
                     s.yours.remembered.insert(node, carried.remembered);
+                    s.editing = None;
                     out.edits.push(edit);
                 }
                 Err(why) => s.yours.say(Some(node), why, true),
@@ -614,33 +627,28 @@ fn can_save(shelf: &Shelf) -> bool {
     shelf.folder.is_some() && !shelf.saving
 }
 
-/// The one node of `selection` and its code, where it has any.
-pub fn editable<'a>(
-    content: Option<&'a Content>,
-    selection: &BTreeSet<NodeId>,
-) -> Option<(NodeId, &'a str)> {
-    let node = *selection.iter().next().filter(|_| selection.len() == 1)?;
-    let code = content?.yours.held(node)?.code.as_deref()?;
-    Some((node, code))
+/// Node `node`'s code, where it can be typed in.
+fn editable(content: &Content, node: NodeId) -> Option<&str> {
+    content.yours.held(node)?.code.as_deref()
 }
 
-/// The scopes of the code as it is typed.
-pub fn code_scopes(content: &Content, s: &super::Scratch) -> impl Iterator<Item = Scope> {
-    let code = editable(Some(content), &s.canvas.selection);
-    let typed = code.is_some_and(|(node, base)| s.yours.draft(node, base).is_some());
-    let buttons = [
-        Scope::control(APPLY, "Apply"),
-        Scope::control(DISCARD, "Discard"),
-    ];
-    code.map(|_| Scope::lines(CODE, "the node's WGSL"))
-        .into_iter()
-        .chain(buttons.into_iter().filter(move |_| typed))
+/// The scopes of the dialog on node `node`'s code.
+pub fn code_scopes(content: &Content, s: &super::Scratch, node: NodeId) -> Vec<Scope> {
+    let code = editable(content, node);
+    let typed = code.is_some_and(|base| s.yours.draft(node, base).is_some());
+    let mut out = vec![Scope::control(CLOSE, "Close")];
+    out.extend(code.map(|_| Scope::lines(CODE, "the node's WGSL")));
+    if typed {
+        out.push(Scope::control(APPLY, "Apply"));
+        out.push(Scope::control(DISCARD, "Discard"));
+    }
+    out
 }
 
 /// Draws the library's line on the folder: how many shaders, updates, ids to choose and files refused.
 pub fn line(ui: &mut Ui, shelf: &Shelf, keys: &mut Keys<'_>, clicked: &mut Vec<ScopeId>) {
     let visuals = ui.visuals().clone();
-    let mut text = format!("Your shaders · {}", shelf.shaders);
+    let mut text = format!("Your shaders · {}", shelf.shaders.len());
     let mut wants = Vec::new();
     let (open, twice, bad) = (
         shelf.open().count(),
@@ -748,10 +756,10 @@ pub fn panel(
     ui.separator();
     ui.label(RichText::new("Your shaders").heading());
     let Some(path) = &shelf.folder else {
-        ui.label(RichText::new("there is no folder for them here").weak());
+        ui.label(RichText::new("no folder").weak());
         return;
     };
-    let status = match (shelf.reading, shelf.shaders) {
+    let status = match (shelf.reading, shelf.shaders.len()) {
         (true, _) => "reading the folder…".to_owned(),
         (false, 0) => "none yet".to_owned(),
         (false, n) => count(n, "shader"),
@@ -761,8 +769,8 @@ pub fn panel(
         ui.label(RichText::new(status).weak());
     });
     ui.label(RichText::new(path).monospace().weak());
-    if shelf.shaders > catalogue::LISTED {
-        let more = shelf.shaders - catalogue::LISTED;
+    if shelf.shaders.len() > catalogue::LISTED {
+        let more = shelf.shaders.len() - catalogue::LISTED;
         ui.label(RichText::new(format!("{more} more are not listed in the library")).weak());
     }
     if let Some(why) = &shelf.failed {
@@ -828,7 +836,7 @@ pub fn shader(
     let held = shelf.held(node);
     let on = can_save(shelf) && held.is_some();
     let why = match (&shelf.folder, shelf.saving) {
-        (None, _) => "there is no folder for your shaders here",
+        (None, _) => "no folder for your shaders",
         (_, true) => "saving…",
         _ => "this node holds no shader",
     };
@@ -844,7 +852,7 @@ pub fn shader(
         ui.label(RichText::new(&held.from).weak());
         let typed = held.code.as_ref().and_then(|base| s.draft(node, base));
         if typed.is_some() {
-            let note = "code typed in Node WGSL is not applied, so not saved";
+            let note = "typed WGSL not applied";
             ui.label(RichText::new(note).weak());
         }
     }
@@ -876,39 +884,70 @@ pub fn shader(
     said(ui, s, Some(node));
 }
 
-/// Draws node `node`'s code, `base`, to be typed in, in `area`: its buttons on the toggle's row, the text under it.
-pub fn code(
+/// Draws the dialog node `node`'s WGSL is read and typed in; the node, while it stays open.
+pub fn dialog(
+    ui: &Ui,
+    page: &Page<'_>,
+    node: NodeId,
+    s: &mut Scratch,
+    keys: &mut Keys<'_>,
+    clicked: &mut Vec<ScopeId>,
+) -> Option<NodeId> {
+    let (n, content) = (page.graph.node(node)?, page.content?);
+    let ctx = ui.ctx().clone();
+    let size = (ctx.content_rect().size() - vec2(48.0, 48.0)).min(vec2(820.0, 560.0));
+    let shown = egui::Modal::new(egui::Id::new("stain_wgsl")).show(&ctx, |ui| {
+        ui.set_min_size(size);
+        ui.set_max_size(size);
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Edit WGSL").strong());
+            let title = super::canvas::title(n.kind, &super::description(Some(content), n));
+            let named = format!("{title} · node {}", node.0);
+            ui.label(RichText::new(named).monospace().weak());
+            ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                button(ui, (CLOSE, "Close"), true, keys, clicked);
+            });
+        });
+        match editable(content, node) {
+            Some(base) => code(ui, (node, base), s, keys, clicked),
+            None => {
+                let text = content.node_code.get(&node).map_or("", String::as_str);
+                egui::ScrollArea::both()
+                    .auto_shrink(false)
+                    .show(ui, |ui| code_view::code(ui, text));
+            }
+        }
+    });
+    (!shown.should_close()).then_some(node)
+}
+
+/// Draws node `node`'s code, `base`, to be typed in: the text, then its buttons and why it was last refused.
+fn code(
     ui: &mut Ui,
-    area: Rect,
     (node, base): (NodeId, &str),
     s: &mut Scratch,
     keys: &mut Keys<'_>,
     clicked: &mut Vec<ScopeId>,
 ) {
-    let bar_h = super::canvas::TOGGLE_H;
-    let bar = Rect::from_min_size(area.min + vec2(12.0, 0.0), vec2(area.width() / 2.0, bar_h));
-    let mut row = ui.new_child(
-        UiBuilder::new()
-            .max_rect(bar)
-            .layout(egui::Layout::left_to_right(Align::Center)),
-    );
-    if s.draft(node, base).is_some() {
-        button(&mut row, (APPLY, "Apply"), true, keys, clicked);
-        button(&mut row, (DISCARD, "Discard"), true, keys, clicked);
-        row.label(RichText::new("typed, not applied").weak());
-    }
-    let mut top = area.min.y + bar_h + 8.0;
-    let refused = s.said.as_ref().is_some_and(|said| said.refused);
-    if refused && s.draft(node, base).is_some() {
-        let mut strip = ui.new_child(UiBuilder::new().max_rect(Rect::from_min_max(
-            pos2(area.min.x + 12.0, top),
-            pos2(area.max.x - 12.0, area.max.y),
-        )));
-        said(&mut strip, s, Some(node));
-        top = strip.min_rect().max.y + 8.0;
-    }
-    let below = Rect::from_min_max(pos2(area.min.x, top), area.max).shrink(12.0);
-    let mut pane = ui.new_child(UiBuilder::new().max_rect(below));
+    let typed = s.draft(node, base).is_some();
+    ui.with_layout(egui::Layout::bottom_up(Align::Min), |ui| {
+        if typed {
+            ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                button(ui, (APPLY, "Apply"), true, keys, clicked);
+                button(ui, (DISCARD, "Discard"), true, keys, clicked);
+            });
+            if s.said.as_ref().is_some_and(|said| said.refused) {
+                said(ui, s, Some(node));
+            }
+        }
+        ui.with_layout(egui::Layout::top_down(Align::Min), |ui| {
+            text(ui, (node, base), s, keys);
+        });
+    });
+}
+
+/// Draws node `node`'s code, `base`, as it is typed.
+fn text(ui: &mut Ui, (node, base): (NodeId, &str), s: &mut Scratch, keys: &mut Keys<'_>) {
     let mut text = s
         .draft(node, base)
         .map_or_else(|| base.to_owned(), |d| d.text.clone());
@@ -919,7 +958,7 @@ pub fn code(
     let edit = egui::ScrollArea::both()
         .id_salt(("stain_yours_code", node))
         .auto_shrink(false)
-        .show(&mut pane, |ui| {
+        .show(ui, |ui| {
             ui.add(
                 TextEdit::multiline(&mut text)
                     .id_salt(("stain_yours_code", node))

@@ -4,6 +4,7 @@
 // @about a·(1 − t) + b·t.
 // @maps values
 // @glyph name
+// @picture text "lerp"
 // @input a
 // @input b
 // @input t

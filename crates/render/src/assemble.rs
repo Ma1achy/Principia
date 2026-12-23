@@ -340,7 +340,7 @@ pub mod grammar;
 pub mod matters;
 pub mod params;
 
-pub use declare::{code_text, key_text, Control, ControlLine, Described, Glyph};
+pub use declare::{code_text, key_text, Control, ControlLine, Described, Glyph, Pictogram};
 
 /// A uniform's type.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

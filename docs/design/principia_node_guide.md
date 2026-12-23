@@ -34,6 +34,7 @@ Each is a real line comment, `// @<word> …`, one to a line. Anything else afte
 | `about` | `// @about <text>` | One sentence on what the node does. |
 | `maps` | `// @maps <input> [<scale>]` | What the node's input means and its scale, written into the editor's "maps … → …" line. |
 | `glyph` | `// @glyph <glyph>` | The state glyph drawn under the title. |
+| `picture` | `// @picture <picture>` | The small picture beside the node's name in a list and on a dropdown's face; without one, its glyph's. |
 | `mode` | `// @mode <n>` | Makes a map one of the map modes, the `n`th of them: a map in one mode goes to another when it is given what it does not take. |
 | `control` | `// @control <uniform> <control> "<label>" [clauses]` | How one uniform is edited; at most one line a uniform. |
 | `id` | `// @id <id>` | The node's identity: one to eight segments of `a`–`z`, `A`–`Z`, `0`–`9`, `_` and `-` joined by `/`, never a path. |
@@ -103,6 +104,17 @@ For a `@glyph` line.
 | `ramp` | `ramp` | A ramp from full to dark, what a brightness does. |
 | `gradient` | `gradient` | The first gradient control's stops. |
 | `none` | `none` | Nothing. |
+
+### Pictures
+
+For a `@picture` line.
+
+| Word | Form | Meaning |
+|---|---|---|
+| `text` | `text "<text>"` | One to four characters. |
+| `steps` | `steps "<#rrggbb> …"` | Flat colours side by side, sRGB. |
+| `gradient` | `gradient "<#rrggbb> …"` | Colours run into each other, evenly spaced, sRGB. |
+| `lines` | `lines "<x>,<y> <x>,<y> … \| …"` | Lines through points of the unit square, y up. |
 
 ### Port clauses
 
@@ -278,6 +290,7 @@ The same file `prin node check` accepts, in `crates/render/tests/data/node_compl
 // @about A field's value through a curve and a gradient, with every kind of setting the editor draws.
 // @maps its field [lin, 0 to 1]
 // @glyph swatches "Tints"
+// @picture lines "0,0 0.5,0.7 1,1"
 // @mode 14
 // @symbol t
 // @unit bands

@@ -440,12 +440,9 @@ impl Shaders {
             .map_err(|why| why.to_string())
     }
 
-    /// Puts your shaders in the editor's content `c` for `g`: in its library and its choices, and the shelf.
+    /// Puts your shaders in the editor's content `c` for `g`: among its choices, and on the shelf.
     pub fn list(&mut self, c: &mut Content, g: &StainGraph) {
         if let Some(t) = &self.tables {
-            c.library = t.groups.clone();
-            c.modes = t.modes;
-            c.graphs = t.graphs.clone();
             c.choices = t.choices.clone();
         }
         if self.shelf.as_ref().is_none_or(|(of, _)| of != g) {
@@ -479,7 +476,10 @@ impl Shaders {
             reading: self.asked > 0,
             saving: self.saving.is_some(),
             failed: self.failed.clone(),
-            shaders: folder.shaders().count(),
+            shaders: folder
+                .shaders()
+                .map(|s| (yours::name(s), canvas::kind_name(s.kind())))
+                .collect(),
             offers: offers.collect(),
             duplicates: folder.duplicates().cloned().collect(),
             refused: folder.problems().to_vec(),

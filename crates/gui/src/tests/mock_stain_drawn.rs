@@ -17,8 +17,8 @@ use crate::layout::Layout;
 use crate::mock::stain::{COMBINER, OUT};
 use crate::side::MockSide;
 use crate::stain::canvas::{
-    default_position, grid_dots, size, type_colour, type_name, wire, wire_width, Drawn, Zoom,
-    GLYPH_H, HINT, NODE_W, OUT_W, PORT_R, RAMP_DARKEST, ROW_H, SELECTED_W, TITLE_H,
+    default_position, grid_dots, size, type_colour, wire, wire_width, Drawn, Zoom, GLYPH_H, NODE_W,
+    OUT_W, PORT_R, RAMP_DARKEST, ROW_H, SELECTED_W, TITLE_H, TYPES,
 };
 use crate::stain::Regions;
 
@@ -167,6 +167,7 @@ fn check_box(all: &[Shape], d: &Drawn, visuals: &egui::Visuals, selected: bool) 
     let ts = texts(all);
     let cs = circles(all);
     for (i, &t) in d.ins.iter().enumerate() {
+        let t = d.given[i].map_or(t, |g| g.0);
         let p = d.in_port(i, Z);
         assert!(
             cs.iter()
@@ -188,9 +189,9 @@ fn check_box(all: &[Shape], d: &Drawn, visuals: &egui::Visuals, selected: bool) 
         );
         let label = ts
             .iter()
-            .find(|l| l.text == type_name(t) && close(l.rect.max.x, p.x - 12.0 * Z))
+            .filter(|l| close(l.rect.max.x, p.x - 12.0 * Z) && close(l.rect.center().y, p.y))
+            .find(|l| Some(l.text.as_str()) == d.gives)
             .expect("the out-port's label");
-        assert!(close(label.rect.center().y, p.y));
         assert_eq!(label.size, 12.0 * Z);
     }
 }
@@ -317,7 +318,7 @@ fn mock_stain_drawn_the_combiner_and_out() {
     check_box(&all, &d, &visuals, false);
     check_face(&all, &d, "Multiply", &visuals);
     let ts = texts(&all);
-    for (i, label) in ["colour", "value"].into_iter().enumerate() {
+    for (i, label) in ["in 1", "in 2"].into_iter().enumerate() {
         let p = d.in_port(i, Z);
         let l = ts
             .iter()
@@ -362,7 +363,10 @@ fn mock_stain_drawn_the_wires() {
             .find(|b| (0..4).all(|i| close_pos(b.points[i], points[i])))
             .unwrap_or_else(|| panic!("the wire {w:?}"));
         assert_eq!(b.stroke.width, wire_width(Z));
-        assert_eq!(b.stroke.color, ColorMode::Solid(type_colour(to.ins[port])));
+        assert_eq!(
+            b.stroke.color,
+            ColorMode::Solid(type_colour(from.out.expect("a type")))
+        );
     }
     rejects("a wire from the in-port", || {
         let w = g.wires()[0];
@@ -446,47 +450,26 @@ fn mock_stain_drawn_the_grid_on_the_canvas() {
     rejects("no grid", || assert!(got.is_empty()));
 }
 
-/// The hint along the canvas's foot, over its strip, and each type's name and dot after it.
+/// The type key along the canvas's foot: each type's name beside a dot in its colour.
 #[test]
-fn mock_stain_drawn_the_hint() {
+fn mock_stain_drawn_the_type_key() {
     let (mut app, mut h) = stain_app();
     let all = shapes(&mut h, &mut app);
-    let rect = canvas_rect(&h);
-    let visuals = visuals(&h);
-    let y = rect.max.y - 14.0;
-    let strip = Rect::from_min_max(pos2(rect.min.x, y - 10.0), rect.max);
-    assert!(rects(&all)
-        .iter()
-        .any(|r| close_rect(r.rect, strip) && r.fill == visuals.extreme_bg_color));
-    let ts = texts(&all);
-    let hint = text_in(&ts, HINT, strip);
-    assert!(close(hint.rect.min.x, rect.min.x + 12.0) && close(hint.rect.center().y, y));
-    let mut left = hint.rect.max.x + 8.0;
-    let cs = circles(&all);
-    for (name, t) in [
-        ("field", PortType::Field),
-        ("colour", PortType::Vec3),
-        ("value", PortType::F32),
-    ] {
-        let label = ts
-            .iter()
-            .find(|l| l.text == name && close(l.rect.center().y, y))
-            .unwrap_or_else(|| panic!("{name}"));
-        assert!(
-            close(label.rect.min.x, left),
-            "{name}: {label:?} from {left}"
-        );
-        let dot = pos2(label.rect.max.x + 7.0, y);
-        assert!(
-            cs.iter()
-                .any(|c| close_pos(c.0, dot) && c.1 == 4.0 && c.2 == type_colour(t)),
-            "{name}'s dot"
-        );
-        left = label.rect.max.x + 20.0;
-    }
-    rejects("the hint at the canvas's top", || {
-        assert!(close(hint.rect.center().y, rect.min.y + 14.0))
-    });
+    let y = canvas_rect(&h).max.y - 14.0;
+    let (ts, cs) = (texts(&all), circles(&all));
+    let check = |y: f32| {
+        for (name, t) in TYPES {
+            let mut row = ts.iter().filter(|l| close(l.rect.center().y, y));
+            let label = row.find(|l| l.text == name);
+            let dot = pos2(label.expect("its name").rect.min.x - 8.0, y);
+            let drawn = cs
+                .iter()
+                .any(|c| close_pos(c.0, dot) && c.2 == type_colour(t));
+            assert!(drawn, "its dot");
+        }
+    };
+    check(y);
+    rejects("the canvas's top", || check(canvas_rect(&h).min.y + 14.0));
 }
 
 /// The toggle at the canvas's top right, the view shown selected.
@@ -501,18 +484,17 @@ fn mock_stain_drawn_the_toggle() {
             .unwrap_or_else(|| panic!("{label}"))
             .rect
     };
-    let node = button("Node WGSL");
+    let (graph, pipeline) = (button("Graph"), button("Pipeline WGSL"));
     // Within half a point: AccessKit's bounds are the button's, rounded to the pixel.
     assert!(
-        (node.max.x - (rect.max.x - 12.0)).abs() <= 0.5,
-        "{node:?} {rect:?}"
+        (pipeline.max.x - (rect.max.x - 12.0)).abs() <= 0.5,
+        "{pipeline:?} {rect:?}"
     );
     assert!(
-        (node.center().y - (rect.min.y + 8.0 + 11.0)).abs() <= 0.5,
-        "{node:?} {rect:?}"
+        (pipeline.center().y - (rect.min.y + 8.0 + 11.0)).abs() <= 0.5,
+        "{pipeline:?} {rect:?}"
     );
-    let (graph, pipeline) = (button("Graph"), button("Pipeline WGSL"));
-    assert!(graph.max.x <= pipeline.min.x && pipeline.max.x <= node.min.x);
+    assert!(graph.max.x <= pipeline.min.x);
     let fill = visuals(&h).selection.bg_fill;
     let drawn = rects(&shapes(&mut h, &mut app));
     let filled = |r: Rect| {
@@ -520,7 +502,7 @@ fn mock_stain_drawn_the_toggle() {
             .iter()
             .any(|s| s.fill == fill && r.contains(s.rect.center()))
     };
-    assert!(filled(graph) && !filled(pipeline) && !filled(node));
+    assert!(filled(graph) && !filled(pipeline));
     rejects("Pipeline WGSL shown selected", || assert!(filled(pipeline)));
 }
 
@@ -546,6 +528,8 @@ fn mock_stain_drawn_node_geometry() {
         kind,
         rect: Rect::from_min_size(pos2(10.0, 20.0), size(kind, ins.len()) * Z),
         sources: vec![None; ins.len()],
+        given: vec![None; ins.len()],
+        gives: Some("colour"),
         ins,
         out: Some(PortType::Vec3),
     };
@@ -597,31 +581,20 @@ fn mock_stain_drawn_click_node_point() {
     });
 }
 
-/// The toggle's code views: Pipeline WGSL the whole pipeline's; Node WGSL the one selected node's, else a prompt.
+/// The toggle's Pipeline WGSL view shows the whole pipeline's code, and the graph's does not.
 #[test]
 fn mock_stain_drawn_code_views() {
     use crate::side::EngineSide;
     use crate::stain::View;
     let (mut app, mut h) = stain_app();
     let content = app.side().stain_content().expect("the mock's content");
-    // The code view ends each line with a newline.
-    let prompt = "// select one node to see its WGSL\n";
-    let shown = |app: &mut App<MockSide>, h: &mut Headless, view: View, ids: &[NodeId]| {
+    let shown = |app: &mut App<MockSide>, h: &mut Headless, view: View| {
         app.stain.view = view;
-        app.stain.canvas.selection = ids.iter().copied().collect();
         super::support::frame_texts(h, app)
     };
-    let pipeline = shown(&mut app, &mut h, View::Pipeline, &[]);
+    let pipeline = shown(&mut app, &mut h, View::Pipeline);
     assert!(pipeline.contains(&content.pipeline), "{pipeline:?}");
-    let one = shown(&mut app, &mut h, View::Node, &[NodeId(5)]);
-    assert!(one.contains(&content.node_code[&NodeId(5)]), "{one:?}");
-    assert!(!one.iter().any(|t| t == prompt));
-    for ids in [&[][..], &[NodeId(2), NodeId(5)][..]] {
-        let none = shown(&mut app, &mut h, View::Node, ids);
-        assert!(none.iter().any(|t| t == prompt), "{ids:?}: {none:?}");
-        assert!(!none.contains(&content.node_code[&NodeId(5)]));
-    }
-    let graph = shown(&mut app, &mut h, View::Graph, &[]);
+    let graph = shown(&mut app, &mut h, View::Graph);
     assert!(!graph.contains(&content.pipeline));
     rejects("the pipeline in the graph view", || {
         assert!(graph.contains(&content.pipeline))
@@ -661,7 +634,7 @@ fn mock_stain_drawn_titles() {
             &describe(kind, &occupant, &Default::default()).expect("a description"),
         )
     };
-    assert_eq!(of(NodeKind::Out, Occupant::None), "OUT · to the style");
+    assert_eq!(of(NodeKind::Out, Occupant::None), "OUT · To the image");
     assert_eq!(of(NodeKind::Source, Occupant::None), "source · None");
     assert_eq!(of(NodeKind::Map, Occupant::None), "map · None");
     assert_eq!(
@@ -674,7 +647,7 @@ fn mock_stain_drawn_titles() {
     rejects("a source's none read as OUT's", || {
         assert_eq!(
             of(NodeKind::Source, Occupant::None),
-            "source · to the style"
+            "source · To the image"
         )
     });
 }
@@ -724,37 +697,42 @@ fn mock_stain_drawn_code_classes() {
     });
 }
 
-/// The code pane under the canvas shows the assembled code; the drawer's filter passes the rows holding its text.
+/// The drawer's areas: inset 12 across and 10 down, its foot as tall as what it holds: two headings of 26, the buttons'
+/// 30, a row of 22 for each stain of yours up to four, a line of 30 while one is typed, and 18 for each shader up to
+/// four.
 #[test]
-fn mock_stain_drawn_code_pane_and_filter() {
-    use crate::side::EngineSide;
-    use crate::stain::library::passes;
-    let (mut app, mut h) = stain_app();
-    let code = app.side().stain_content().expect("content").code;
-    let texts = super::support::frame_texts(&mut h, &mut app);
-    assert!(texts.contains(&code), "{texts:?}");
-    assert!(passes("FTLE (Lyapunov)", " ftle "));
-    assert!(passes("anything", ""));
-    assert!(!passes("Total energy E₀", "ftle"));
-    rejects("a row without the text passing", || {
-        assert!(passes("Total energy E₀", "ftle"))
+fn mock_stain_drawn_library_areas() {
+    use crate::stain::library::{areas, State};
+    use crate::stain::your_stains::{Form, Kind, Stains};
+    let drawer = Rect::from_min_max(pos2(0.0, 40.0), pos2(200.0, 640.0));
+    let mut stains = Stains::default();
+    let mut check = |yours: usize, typed: bool, shaders: usize, foot: f32| {
+        while stains.list().len() < yours {
+            stains.save(&engine::presets::outcome().expect("a stain"), "One");
+        }
+        stains.form = typed.then(|| Form {
+            kind: Kind::Import,
+            text: String::new(),
+        });
+        let top = 630.0 - foot;
+        let want = (
+            Rect::from_min_max(pos2(12.0, 50.0), pos2(188.0, top)),
+            Rect::from_min_max(pos2(12.0, top), pos2(188.0, 630.0)),
+        );
+        assert_eq!(areas(drawer, &State::default(), &stains, shaders), want);
+    };
+    check(0, false, 0, 82.0);
+    check(0, true, 2, 82.0 + 30.0 + 36.0);
+    check(1, false, 0, 82.0 + 22.0);
+    check(6, false, 9, 82.0 + 88.0 + 72.0);
+    rejects("a foot that grows without end", || {
+        check(6, false, 9, 82.0 + 132.0 + 162.0)
     });
 }
 
-/// The drawer's areas: inset 12 across and 10 down, its foot the last 30 points.
-#[test]
-fn mock_stain_drawn_library_areas() {
-    use crate::stain::library::areas;
-    let (list, foot) = areas(Rect::from_min_max(pos2(0.0, 40.0), pos2(200.0, 640.0)));
-    assert_eq!(
-        list,
-        Rect::from_min_max(pos2(12.0, 50.0), pos2(188.0, 600.0))
-    );
-    assert_eq!(
-        foot,
-        Rect::from_min_max(pos2(12.0, 600.0), pos2(188.0, 630.0))
-    );
-    rejects("a foot below the drawer", || assert_eq!(foot.max.y, 660.0));
+/// The drawer's list and foot as `app` has them.
+fn areas_of(app: &crate::app::App<crate::side::MockSide>, drawer: Rect) -> (Rect, Rect) {
+    crate::stain::library::areas(drawer, &app.stain.library, &app.stain.stains, 0)
 }
 
 /// The drawer as drawn: its count, its rows with the loaded one highlighted (the second `ftle`, not its namesake), its filter's width, its buttons in the
@@ -765,7 +743,7 @@ fn mock_stain_drawn_the_library() {
     let (mut app, mut h) = stain_app();
     let ppp = h.pixels_per_point();
     let drawer = Regions::new(&Layout::new(h.screen(), ppp), ppp, false).library;
-    let (list, foot) = crate::stain::library::areas(drawer);
+    let (list, foot) = areas_of(&app, drawer);
     let all = nodes(&mut h, &mut app);
     let find =
         |all: &[super::support::Node], t: &str| all.iter().find(|n| n.text == t).map(|n| n.rect);
@@ -776,8 +754,8 @@ fn mock_stain_drawn_the_library() {
         .modes
         .to_string();
     assert!(find(&all, &count).is_some(), "the catalogue's count");
-    let margin = find(&all, "   Margin").expect("a row");
-    assert!(list.contains_rect(margin));
+    let row = find(&all, "Outcome × FTLE").expect("a row");
+    assert!(list.contains_rect(row));
     let new = find(&all, "New").expect("New");
     assert!(foot.expand(0.5).contains_rect(new), "{new:?} in {foot:?}");
     let filter = all
@@ -794,16 +772,16 @@ fn mock_stain_drawn_the_library() {
     let filtered = nodes(&mut h, &mut app);
     let named: Vec<Rect> = filtered
         .iter()
-        .filter(|n| n.text.starts_with("   ftle ("))
+        .filter(|n| n.text.starts_with("ftle ("))
         .map(|n| n.rect)
         .collect();
     assert_eq!(named.len(), 2, "two rows are named ftle");
     let passing = filtered
         .iter()
-        .filter(|n| n.text.starts_with("   ") && n.text.to_lowercase().contains("ftle"))
+        .filter(|n| list.contains(n.rect.min) && n.text.to_lowercase().contains("ftle"))
         .count();
     assert!(find(&filtered, &passing.to_string()).is_some());
-    assert!(find(&filtered, "   Margin").is_none());
+    assert!(find(&filtered, "Outcome class").is_none());
     for events in crate::capture::click(named[1].center()) {
         let _ = h.frame(&mut app, events);
     }
@@ -821,7 +799,7 @@ fn mock_stain_drawn_the_library() {
     // Collapsed: no rows.
     app.stain.library.collapsed = true;
     let collapsed = nodes(&mut h, &mut app);
-    assert!(!collapsed.iter().any(|n| n.text.starts_with("   ftle")));
+    assert!(find(&collapsed, "New").is_none() && find(&collapsed, "▾ Debug").is_none());
     assert!(find(&collapsed, "▸").is_some());
     rejects("its namesake highlighted", || assert!(lit(named[0])));
 }
@@ -843,7 +821,7 @@ fn mock_stain_drawn_library_rows_keep_their_marks() {
     let (mut app, mut h) = stain_app();
     let ppp = h.pixels_per_point();
     let drawer = Regions::new(&Layout::new(h.screen(), ppp), ppp, false).library;
-    let (list, _) = crate::stain::library::areas(drawer);
+    let (list, _) = areas_of(&app, drawer);
     let all = shapes(&mut h, &mut app);
     let rows: Vec<&std::sync::Arc<egui::Galley>> = all
         .iter()

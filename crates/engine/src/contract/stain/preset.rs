@@ -8,7 +8,7 @@
 //! becomes a preset again.
 
 use render::presets::file;
-pub use render::presets::file::{group_of, DebugGroup, Section};
+pub use render::presets::file::{group_of, DebugGroup, Section, Shows};
 
 use crate::contract::set_field::{Edit, RenderField};
 use crate::contract::stain::edit::{self, Refusal, StainEdit};
@@ -24,6 +24,8 @@ pub struct Preset {
     pub section: Section,
     /// The debug group; `Some` exactly for a debug preset.
     pub group: Option<DebugGroup>,
+    /// What it shows; `Some` exactly for a production preset.
+    pub shows: Option<Shows>,
     /// What a quantitative preset measures, in words.
     pub measure: Option<String>,
     pub graph: StainGraph,
@@ -45,6 +47,7 @@ pub fn read(file: file::File) -> Result<Preset, GraphError> {
         name: file.name,
         section: file.section,
         group: file.group,
+        shows: file.shows,
         measure: file.measure,
         graph,
     })

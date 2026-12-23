@@ -88,7 +88,7 @@ In view above the screen floor the camera splits (a trigger: every quad in view 
 `engine/examples/adaptive_measure.rs` measures it against the veto, the grain and the copies). At or below the floor, and
 off screen, the criterion decides depth: a resolved block keeps, the area exponent's stop floors a split that showed no
 gain (with neighbour agreement telling structure from noise, an empty box told from a full one, a negative exponent
-never floored), a repeated decode is Collapsed, and an unresolved block splits down to `MAX_REL_DEPTH` levels below
+never floored), a repeated decode is F32Floor, and an unresolved block splits down to `MAX_REL_DEPTH` levels below
 the view, the picture's budget or the deepest level. Off-screen quads are asked for after the picture's, within the
 refinement's cap. The draw list shows the mixed-level leaves the view sees; the quad lines label each leaf with its depth
 and decision, and their readout weighs the stops by the subtree each forecloses. The live tree (`engine::quadtree::adaptive::live`) holds the tree across the playhead's landings: it coarsens by merges, a
@@ -506,7 +506,7 @@ table.
 
 ## C6 — Adaptive refinement and deep zoom
 
-Refinement where the picture needs it, and zoom past the f32 floor through the one-cell table.
+Refinement where the picture needs it, and zoom down to the f32 floor, where a quad stops.
 
 - The refinement decision and the quad lifecycle: terminal vs refinable (TASK-M6-01)
 - The split gate: the screen floor, the sliding MAX_REL_DEPTH and the motion refinement floor (TASK-M6-02)
@@ -518,10 +518,16 @@ Refinement where the picture needs it, and zoom past the f32 floor through the o
   gate / tolerance pair sweep are not
 - Merging under a live playhead: coarsening, resident count and merge memory (TASK-M6-06)
 - The linearised decoder: x₀ and J_D in f64 on the CPU, x₀ + J_D·δ expanded on the CPU in f64 and narrowed once
-  (TASK-M6-07). Built, J_D by the chart's exact slopes and a morph's by differences checked against its exact decode;
-  no quad is routed to it until the switchover. A tilt, a linear axis mapping and a curved chart under other links have
-  no patch and are decoded exactly
-- The decoder switchover and AT_F32_FLOOR: DECODE_MODE, collapse detection, the linear-path uniform (TASK-M6-08)
+  (TASK-M6-07). Built, J_D by the chart's exact slopes and a morph's by differences checked against its exact decode. A
+  tilt, a linear axis mapping and a curved chart under other links have no patch and are decoded exactly
+- The decoder switchover and AT_F32_FLOOR (TASK-M6-08). Built. From level 20 (`DEEP_ZOOM_SWITCH_LEVEL`, counted with the
+  length of the plane's directions) `field::Marcher` takes a sample's start from the quad's patch where the patch's bound
+  shows it is the exact decode's bit for bit, and decodes it otherwise (gate `patch-admission`). So the switch moves no
+  pixel, opens no seam, needs no `DECODE_MODE` on the GPU, no uniform and no collapse to trigger it, and one start
+  serves the CPU's march, the GPU's, a hovered trace and the inspector. The decode is f64 on either route, so a patch
+  buys time and no sharpness. A quad stops as `F32Floor` once at least half the neighbouring starts along every axis are
+  equal in f32 (`engine::deep::floor`): a band, flat along one axis, goes on; and the view's own cover is drawn from
+  the quads that stopped, not from quads under them. Sharper than that needs an f64 march, not planned here
 - The per-quad measure weight |det J_D| and the quantitative-claims path (TASK-M6-09)
 - The integration floor: quads the integrator does not resolve stop refining, flagged floor-limited (TASK-M6-10).
   Built: a block stops as `IntegrationFloor` where most of its unresolved footprints have a copy at the separation

@@ -98,7 +98,8 @@ pub fn area([a, b]: &[Components; 2]) -> f64 {
     libm::sqrt(aa) * libm::sqrt(dot(&rest, &rest))
 }
 
-/// The linearisation of the quad whose sim key is `sim`: its window is the quad's rectangle (`quadtree::Quad::sim`).
+/// The linearisation of the quad whose sim key is `sim`: its window is the quad's rectangle (`quadtree::Quad::sim`). That
+/// there is one says nothing of how near the decode it is: [`super::switchover`] checks that.
 pub fn linearise(sim: &SimConfig) -> Result<Linearised, Refusal> {
     let held = Held::of(sim).map_err(Refusal::Decode)?;
     let repeats = Repeats::of_sim(sim);

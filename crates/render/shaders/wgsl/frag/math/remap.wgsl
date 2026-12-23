@@ -4,6 +4,7 @@
 // @about x from one range onto another.
 // @maps a value
 // @glyph name
+// @picture lines "0,0.25 1,0.75"
 // @input x
 // @uniform in_lo: f32 = 0.0
 // @control in_lo fields "In min"

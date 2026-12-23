@@ -1,8 +1,7 @@
-// The drift-shape view (render contract Part 5, "Live-state & array inspection"; Part 6, "Drift shape"): the current
-// drift's magnitude over the running maximum, `|H(r, p) − E_0| / dE_max` (`u_quantity` 0) or `|L_z(r, p) − Lz_0| /
-// dLz_max` (1), on the viridis ramp over [0, 1]. Near 1 the drift is secular, still at its maximum; near 0 it was a
-// transient spike that recovered: the reason both are kept (payload §5). Before any drift is latched, a maximum of 0,
-// the ratio is undefined and the hatch is drawn, as for a non-finite operand.
+// The current drift's magnitude over its running maximum, `|H(r, p) − E_0| / dE_max` (`u_quantity` 0) or `|L_z(r, p) −
+// Lz_0| / dLz_max` (1), on Viridis over [0, 1]. Near 1 the drift is secular, still at its maximum; near 0 it was a
+// spike that recovered. Before any drift the maximum is 0, the ratio undefined, and the hatch is drawn, as for a
+// non-finite operand.
 //
 // A maximum below the drift it is the maximum of is a broken latch, drawn red. The two are compared past their
 // rounding: the drift views' neutral band, twice, once for the drift computed here and once for the march's, and half a

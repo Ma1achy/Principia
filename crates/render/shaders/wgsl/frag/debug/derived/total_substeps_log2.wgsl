@@ -1,8 +1,5 @@
-// The derived complexity-proxy view (render contract Part 6, the `times` row: "total_substeps_log2 from the u32";
-// debug_tooling_plan §B, "DERIVED views"): `total_substeps_log2 = ⌊log₂ total_substeps⌋`, 0 for a total ≤ 1 (R-86),
-// computed in the fragment from the exact stored u32 `total_substeps` by the read side's own `total_substeps_log2`
-// (render contract Part 5), never a descriptor field, on the viridis ramp over [0, 31], the u32's whole octave range,
-// as the word view draws its reduced length over [0, 76].
+// The substeps taken, as ⌊log₂ total_substeps⌋, 0 for a total of 1 or less, on Viridis over [0, 31], the whole range of
+// the stored u32.
 // @name total_substeps_log2
 // @group Debug · derived
 // @about The total substeps taken, as ⌊log₂⌋.

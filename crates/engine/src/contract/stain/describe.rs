@@ -17,7 +17,7 @@ use render::assemble::{self, Declaration};
 
 pub use render::assemble::declare::{Accepts, Format};
 pub use render::assemble::matters::{Lack, Needs as NodeNeeds};
-pub use render::assemble::{Control, Glyph, UniformType};
+pub use render::assemble::{Control, Glyph, Pictogram, UniformType};
 
 use crate::contract::stain::graph::{GraphError, Node, NodeId, NodeKind, Occupant, StainGraph};
 
@@ -32,6 +32,8 @@ pub struct Description {
     /// The inspector's "maps … → …" line.
     pub maps: String,
     pub glyph: Shown,
+    /// Its small picture, where it declares one.
+    pub picture: Option<Pictogram>,
     pub controls: Vec<ControlView>,
     /// What each declared field input says about itself, in declaration order.
     pub ports: Vec<PortView>,
@@ -227,7 +229,7 @@ pub fn from_source(
     let Some(text) = source else {
         return Ok(Description {
             name: if kind == NodeKind::Out {
-                "to the style"
+                "To the image"
             } else {
                 "None"
             }
@@ -240,6 +242,7 @@ pub fn from_source(
                 maps(kind, None, None)
             },
             glyph: shown(kind, None, &[]),
+            picture: None,
             controls: Vec::new(),
             ports: Vec::new(),
             out: OutPort::default(),
@@ -280,6 +283,7 @@ pub fn from_source(
         about: d.about.clone().unwrap_or_default(),
         maps: maps(kind, shape, d.maps.as_deref().map(named).as_deref()),
         glyph: shown(kind, d.glyph.as_ref().map(|(g, _)| g), &controls),
+        picture: d.picture.clone(),
         controls,
         ports: declaration
             .inputs
@@ -322,20 +326,20 @@ fn maps(kind: NodeKind, shape: Option<assemble::Shape>, declared: Option<&str>) 
     let out = shape.map_or(PortType::Vec3, assemble::Shape::output);
     let out = match out {
         PortType::Field => "field",
-        PortType::Vec3 => "vec3",
-        PortType::F32 => "f32",
+        PortType::Vec3 => "colour",
+        PortType::F32 => "value",
     };
     match (kind, shape, declared) {
         (NodeKind::Source, _, m) => format!("reads {} → field", m.unwrap_or("ctx")),
         (NodeKind::Map, Some(s), m) if s.takes_colour() => {
-            format!("{} by {} → {out}", "vec3", m.unwrap_or("its field"))
+            format!("colour by {} → {out}", m.unwrap_or("its field"))
         }
         (NodeKind::Map, _, m) => format!("maps {} → {out}", m.unwrap_or("its field")),
-        (NodeKind::Combiner, _, m) => format!("{} → vec3", m.unwrap_or("colours")),
+        (NodeKind::Combiner, _, m) => format!("{} → colour", m.unwrap_or("colours")),
         (NodeKind::Constant, _, m) => format!("{} → {out}", m.unwrap_or("a constant")),
         (NodeKind::Math, _, m) => format!("{} → {out}", m.unwrap_or("values")),
         (NodeKind::Reroute, _, _) => "its input, unchanged".to_owned(),
-        (NodeKind::Out, _, _) => "the stain's output, to the style (Display)".to_owned(),
+        (NodeKind::Out, _, _) => "the stain's image".to_owned(),
     }
 }
 

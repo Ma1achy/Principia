@@ -96,5 +96,6 @@
       }
     ]
   },
-  "name": "Octant"
+  "name": "Octant",
+  "shows": "direction"
 }

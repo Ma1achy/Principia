@@ -1,4 +1,4 @@
-// Chart position (state map SM1, SM5, SM5a, SM7): where the sample's system is now on a target chart. The point on
+// Chart position: where the sample's system is now on a target chart. The point on
 // the target's quotient is the field's xyz: on a flat chart the point in chart units and the frame (0 the chart frame,
 // 1 the View frame), which the colour node compacts, a left axis at ±1e38 on its side; n̂ on the shape sphere. Its w
 // is the projection's result plus 16 times the quotient, 0 a plane, 1 the sphere, 2 the simplex

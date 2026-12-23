@@ -322,7 +322,7 @@ impl MockEngine {
         &self.store.render().stain_graph
     }
 
-    /// Recompiles the stain, as the Problems pane's Recompile asks: logs [`stain::RECOMPILED`] from the stain.
+    /// Recompiles the stain, as the status line's Recompile asks: logs [`stain::RECOMPILED`] from the stain.
     pub fn recompile(&mut self) {
         self.push(Severity::Info, Source::Stain, stain::RECOMPILED.to_owned());
     }

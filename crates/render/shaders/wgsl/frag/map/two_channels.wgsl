@@ -5,6 +5,7 @@
 // @about Two components into red and green, red and blue, or blue and green.
 // @maps a vector's x and y
 // @glyph name
+// @picture gradient "#de2d2d #e6dc3c #2ebc4e"
 // @mode 8
 // @input v
 // @port v "Vector" accepts vector | position required
