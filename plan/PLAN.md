@@ -57,7 +57,7 @@ computed quad under `(sim key, quad address, N, device, landing)`, the landing t
 the digest of the payload schema and the build's constants) with the anchor's window reset since the address is the
 rectangle, and the device (`engine::quadtree::device`: the CPU, or the GPU's API, adapter, vendor, driver and module hash,
 which its quad source reports) so a quad is served only to the device that wrote it; `RealSide` looks the quad up when the key changes, draws a hit on that frame with no pass and keeps each finished pass. A byte budget
-(`QUAD_CACHE_BYTES`, 128 MiB, counting outcomes and stored records) evicts the unpinned quad that is cheapest to rebuild and longest unused; only whole `N × N` quads are kept, and
+(its share of the memory cap, `engine::memory::budget`, counting outcomes and stored records) evicts the unpinned quad that is cheapest to rebuild and longest unused; only whole `N × N` quads are kept, and
 a cancelled pass delivers nothing, so it leaves no entry. It is in memory, the same code native and in the browser; the
 quad lines overlay says whether each quad came from the cache and how full it is. Of the full cache (the sim key and
 signature, the current-state cache, eviction) this is the identity half and eviction; resume points and preview versus
@@ -72,7 +72,7 @@ goes finer while a quad is at least the band's top across and coarser while unde
 its level, and the start view is one quad at any figure size. It is the
 quad's size on screen that is chosen, not a texel size, so the Run window's `N` still sets the resolution. `Grid::covering` takes the view's rectangle of the anchor's plane and gives the fewest whole cells that hold it
 (an edge within a thousand-millionth of a cell of a seam is on it), at most `MAX_QUADS` of them, 25 (five across a square
-view): each quad is a pass and the cache holds `128 MiB / (N² × record size)` of them, which the cap also keeps under (a
+view): each quad is a pass and the cache holds its budget over `N² × record size` of them, which the cap also keeps under (a
 view that needs more than the cache would evict its own quads and compute them again each frame), and the canvas's
 `max_samples` bounds the one picture. Past the cap the grid is the block around the view's centre and the rest of the
 figure is blank where the cap holds the view past it. `RealSide` asks its source for the missing quads, up to the planner's in-flight limit (4),
@@ -97,7 +97,7 @@ and labels a leaf a merge re-formed. The planner's queue is the persistent front
 (`engine::quadtree::frontier`): held across frames, bucketed by `P_complexity`, the camera's terms derived at query time,
 updated only when the tree is decided again and checked against the planner's from-scratch rank after every update; the
 quad lines read its size, its margin and the check. In play each quad copy of the live tree goes on from the landing before (`engine::quadtree::keep`), its march kept
-within a byte budget (`KEPT_MARCH_BYTES`, 640 MiB): past it the quads least useful to the view march from `t = 0` again.
+within a byte budget (its share of the memory cap, `KEPT_MARCH_BYTES`, 640 MiB, at most): past it the quads least useful to the view march from `t = 0` again.
 Not built: the stain-graph quad lines on the overlay pass. Next slice step: the stain
 graph colouring the real quads (their records, not the outcome palette alone).
 
@@ -449,8 +449,12 @@ table.
   quad's cost is its march's time from `t = 0`, ages out when unused, and the view's quads and its baseline chain are
   pinned; the backdrop's and a Sequence preview's pins wait for those features
 - Memory estimator: payload, word buffer and render targets (TASK-M5-10). Built as
-  `engine::memory::estimate`; nothing calls it until the budgets and the tier controller do
-- Memory budgets, the hard cap and continuous pressure (TASK-M5-11)
+  `engine::memory::estimate`; the budgets call it, the tier controller does not yet
+- Memory budgets, the hard cap and continuous pressure (TASK-M5-11). Built (`engine::memory::{budget, pressure,
+  device}`): the quads and the kept marches share a cap of half the memory the device has free, read once a second, and
+  a tier that does not fit runs with fewer copies, then with a smaller `N`, said in the Run window. Past nine tenths of the cache's share the
+  tree stops growing; at the cap quads are let go down to eight tenths. A browser reports no free memory: the page takes
+  half what `navigator.deviceMemory` says the machine has, else 1 GiB. The render targets are counted in the fit and not capped
 - Blast radius: what each knob invalidates, and r_coll on the sim key (TASK-M5-12). Built (`engine::contract::invalidate`,
   read off the keys; the Run window sends `r_coll`). The warning beside each setting (TASK-M8-03) is not
 - Navigation as chart-uniform edits: in-plane re-addressing and new identities (TASK-M5-13). Built

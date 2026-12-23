@@ -117,6 +117,7 @@ fn check_live(afresh: bool) {
     five.extend(root.children().expect("the root's children"));
     five.sort_by_key(|a| (a.level, a.j, a.i));
     let policy = Policy {
+        grows: true,
         grain: N,
         max_rel_depth: 30,
         floor: Floor::Trigger,
