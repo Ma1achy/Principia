@@ -18,6 +18,7 @@ use validation::decoder_test11::{self, faults, fitted, morphs, seams, Fit, Linea
 use validation::det_jd_links::{self, areas, selections, Arm, DetJdLinksGate, Sum, ARMS};
 use validation::gate::{self, Gate, Verdict};
 use validation::negative_control;
+use validation::patch_admission::{self, PatchAdmissionGate};
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -356,4 +357,232 @@ negative_control!(
     "one start for the whole quad must fail",
     expected = "is not its own decode",
     check_refused(true)
+);
+
+// Pass criterion: a NaN anywhere among the components makes the gap a NaN; a patch with a NaN slope misses by a NaN and
+// its seam with a sound neighbour is one. Control: a finite number in the NaN's place.
+fn check_reductions(x: f64) {
+    for k in [0, 7, 14] {
+        let mut a = [1.0; 15];
+        a[k] += x;
+        let gap = decoder_test11::gap(&a, &[0.0; 15]);
+        assert!(gap.is_nan(), "a gap drops the NaN: {gap}");
+    }
+    let (half, centre, ends) = ([pow2(-15); 2], [0.3; 2], morphs::ends());
+    let blend = morphs::blends()[0].1.clone();
+    let good = morph::linearise_morph(&blend, &ends, centre, half, [16; 2]).expect("a patch");
+    let mut bad = good;
+    bad.slopes[0][9] += x;
+    let [off, _] = morphs::miss(&blend, &ends, centre, &bad).expect("decodes");
+    assert!(off.is_nan(), "the miss drops a NaN");
+    for pair in [[&good, &bad], [&bad, &good]] {
+        assert!(
+            morphs::seam(pair[0], pair[1]).is_nan(),
+            "a seam drops a NaN"
+        );
+    }
+}
+
+#[test]
+fn a_nan_reaches_every_measured_distance() {
+    check_reductions(f64::NAN);
+}
+
+negative_control!(
+    a_nan_reaches_every_measured_distance,
+    "a finite number in the NaN's place must fail",
+    expected = "a gap drops the NaN",
+    check_reductions(0.0)
+);
+
+// Pass criterion: a morph's tally with a NaN miss, seam or least wrong miss misses exactly one criterion, and one with
+// none misses none. Control: a number within every bound in the NaN's place.
+fn check_morph_tally(x: f64) {
+    let good = morphs::Tally {
+        patched: 1,
+        wrong: 1.0,
+        ..Default::default()
+    };
+    assert!(good.misses().is_empty());
+    type Set = fn(&mut morphs::Tally, f64);
+    let sets: [Set; 3] = [|t, x| t.miss[0] = x, |t, x| t.seam = x, |t, x| t.wrong = x];
+    for set in sets {
+        let mut t = good.clone();
+        set(&mut t, x);
+        assert_eq!(t.misses().len(), 1, "a morph's tally reads it as within");
+    }
+}
+
+#[test]
+fn a_morphs_tally_counts_a_nan_as_a_miss() {
+    check_morph_tally(f64::NAN);
+}
+
+negative_control!(
+    a_morphs_tally_counts_a_nan_as_a_miss,
+    "a number within the bounds must fail",
+    expected = "a morph's tally reads it as within",
+    check_morph_tally(0.0)
+);
+
+// Pass criterion: a seam tally with a NaN in it misses a criterion, and one with none misses none; and the furthest
+// record of two tallies is a NaN whichever has it. Control: numbers within every bound.
+fn check_seam_tally(x: f64) {
+    let good = seams::Tally {
+        records: 300,
+        exact: [1.0; 2],
+        patched: [1.0; 2],
+        moved: 2.0,
+        ..Default::default()
+    };
+    assert!(good.misses().is_empty());
+    type Set = fn(&mut seams::Tally, f64);
+    let sets: [Set; 3] = [
+        |t, x| t.furthest = x,
+        |t, x| t.patched[0] = x,
+        |t, x| t.moved = 2.0 * x,
+    ];
+    for set in sets {
+        let mut t = good;
+        set(&mut t, x);
+        assert!(!t.misses().is_empty(), "a seam tally reads it as within");
+    }
+    let mut bad = good;
+    bad.furthest = x;
+    for sum in [good.with(&bad), bad.with(&good)] {
+        assert!(sum.furthest.is_nan(), "a sum of tallies drops a NaN");
+    }
+}
+
+#[test]
+fn a_seam_tally_counts_a_nan_as_a_miss() {
+    check_seam_tally(f64::NAN);
+}
+
+negative_control!(
+    a_seam_tally_counts_a_nan_as_a_miss,
+    "a number within the bounds must fail",
+    expected = "a seam tally reads it as within",
+    check_seam_tally(1.0)
+);
+
+// Pass criterion: a fit whose footprint meets a kink of its chart is refused with the kink named. Control: the charts
+// that have none there.
+fn check_kink(input: &str) {
+    let gate = LinearDecodeGate;
+    let config = gate::config(&root(), gate.name()).expect("the gate's config");
+    let path = root().join("fixtures/gates/linear-decode").join(input);
+    let mut value: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(path).expect("the input")).expect("JSON");
+    value.as_object_mut().expect("an object").remove("expected");
+    let got = gate.run(&config, input, &value).map(|r| r.verdict);
+    assert!(
+        got.as_ref().is_err_and(|e| e.contains("Kink")),
+        "{input} is not refused at its kink: {got:?}"
+    );
+}
+
+#[test]
+fn linear_decode_refuses_a_kink() {
+    check_kink("kink.json");
+}
+
+negative_control!(
+    linear_decode_refuses_a_kink,
+    "a smooth centre must fail",
+    expected = "is not refused at its kink",
+    check_kink("charts.json")
+);
+
+// ---- Which samples a deep quad's patch places. ---------------------------------------------------------------------
+
+// Pass criterion: on 20 quads of each set, two a level (the gate itself takes 512), on, beside and away from the edge of
+// the systems and the sphere's centre, and on the Burrau charts, no start a patch places differs from its decode's in a
+// bit, no number is past its bound, and away from the edges at most 1 sample in 20 is decoded. Control: the slopes with no bound on what they miss.
+fn check_admission(route: patch_admission::Route) {
+    use patch_admission::Set;
+    for set in [
+        Set::EdgeInside,
+        Set::EdgeNear,
+        Set::LzEnergyAway,
+        Set::KinkNear,
+        Set::ShapeSphereAway,
+        Set::Burrau,
+    ] {
+        let tally = patch_admission::judged(set, 20, route).expect("a tally");
+        println!("{set:?}: {tally:?}");
+        assert_eq!(
+            patch_admission::faults(set, &tally, 0.05),
+            Vec::<String>::new(),
+            "a patch's starts are out of bounds on {set:?}"
+        );
+    }
+}
+
+#[test]
+fn patch_admission_passes_its_charts() {
+    check_admission(patch_admission::Route::Shipped);
+}
+
+negative_control!(
+    patch_admission_passes_its_charts,
+    "slopes with no bound must fail",
+    expected = "a patch's starts are out of bounds",
+    check_admission(patch_admission::Route::Unbounded)
+);
+
+// Pass criterion: on 40 latent quads whose slice centre is 30 to 150,000 out along `z_β`, every one with a patch, no start
+// placed differs from its decode's in a bit and no number is past its bound; and some samples are placed. Control: the
+// bound without the size of the centre, at which the decode rounds.
+fn check_far_centre(route: patch_admission::Route) {
+    let set = patch_admission::Set::FarCentre;
+    let tally = patch_admission::judged(set, 40, route).expect("a tally");
+    assert_eq!(tally.with_patch, 40);
+    assert!(tally.placed > 0, "nothing is placed");
+    assert_eq!(
+        patch_admission::faults(set, &tally, 0.05),
+        Vec::<String>::new(),
+        "a far centre's rounding is out of bounds"
+    );
+}
+
+#[test]
+fn a_far_slice_centre_is_within_the_bound() {
+    check_far_centre(patch_admission::Route::Shipped);
+}
+
+negative_control!(
+    a_far_slice_centre_is_within_the_bound,
+    "a bound blind to the centre must fail",
+    expected = "a far centre's rounding is out of bounds",
+    check_far_centre(patch_admission::Route::CentreLeftOut)
+);
+
+// Pass criterion: a check that lets no patch through fails the gate, which counts what is decoded, on the fixture too.
+// Control: the shipped one.
+fn check_refusing(route: patch_admission::Route) {
+    let set = patch_admission::Set::LzEnergyAway;
+    let tally = patch_admission::judged(set, 4, route).expect("a tally");
+    assert_eq!(tally.wrong, 0);
+    assert_eq!(
+        patch_admission::faults(set, &tally, 0.05).len(),
+        1,
+        "decoding everything is not a fault"
+    );
+    assert_eq!(
+        verdict(&PatchAdmissionGate, "refuses_all.json"),
+        Verdict::Fail
+    );
+}
+
+#[test]
+fn a_check_that_patches_nothing_fails() {
+    check_refusing(patch_admission::Route::RefusesAll);
+}
+
+negative_control!(
+    a_check_that_patches_nothing_fails,
+    "a check that patches them must have no fault",
+    expected = "decoding everything is not a fault",
+    check_refusing(patch_admission::Route::Shipped)
 );

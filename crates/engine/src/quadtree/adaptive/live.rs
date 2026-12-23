@@ -91,7 +91,7 @@ pub(crate) struct Rules {
     /// A memory whose parent is not decided this pass (not yet held at a new landing) is kept. Off: dropped.
     pub hidden_memory: bool,
     /// A memory stands while its parent stops as anything but Keep or Seam. Off: only while it stops as Floor, so a
-    /// parent whose other quadrants outrank Floor (Undetermined, Collapsed) loses it and splits again.
+    /// parent whose other quadrants outrank Floor (Undetermined, F32Floor) loses it and splits again.
     pub memory_past_floor: bool,
     /// A newly remembered merge is a change of the pass. Off: a pass that only remembers reads still.
     pub remembering_moves: bool,
@@ -364,7 +364,7 @@ impl Live {
         self.counts.resident = self.resident.len();
         // A memory goes when its parent splits again, resolves or leaves; one under a quad still to come is kept. Don't
         // keep it only while the parent reads Floor: a quadrant that outranks Floor in the parent's stop (Undetermined,
-        // Collapsed) would drop it, and the parent would split and merge in turn for ever.
+        // F32Floor) would drop it, and the parent would split and merge in turn for ever.
         let (hidden, past_floor) = (self.rules.hidden_memory, self.rules.memory_past_floor);
         self.memory.retain(|&a, _| match index.status(a) {
             Status::Held => match index.nodes.get(&a) {

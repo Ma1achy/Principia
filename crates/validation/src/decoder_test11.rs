@@ -23,6 +23,7 @@ use serde::Deserialize;
 
 use engine::deep::linearise::{assemble, chart_slopes, components};
 use engine::deep::{table, Linearised};
+use engine::quadtree::resolve::nan_max;
 use kernel::chart::{Chart, ChartDecode, InvariantLE, Latent, ShapeSphere};
 use kernel::dual::Dual;
 use kernel::generated::links::Defaults;
@@ -129,12 +130,22 @@ fn patch<C: ChartDecode<Param = f32>>(
     assemble(centre, columns, [h; 2]).map_err(|r| format!("refused: {r:?}"))
 }
 
-/// The largest component of `a − b`.
-fn gap(a: &Components, b: &Components) -> f64 {
+/// Whether `x` is at most `most`. A NaN is not: don't write the failure as `x > most`, which a NaN passes.
+fn within(x: f64, most: f64) -> bool {
+    x <= most
+}
+
+/// The smaller of `a` and `b`, NaN where either is.
+fn nan_min(a: f64, b: f64) -> f64 {
+    -nan_max(-a, -b)
+}
+
+/// The largest component of `a − b`, NaN where one is.
+pub fn gap(a: &Components, b: &Components) -> f64 {
     a.iter()
         .zip(b)
         .map(|(a, b)| (a - b).abs())
-        .fold(0.0, f64::max)
+        .fold(0.0, nan_max)
 }
 
 /// The largest second derivative of `chart` at `at`, from the exact slopes `2⁻¹⁰` either side.
@@ -151,7 +162,7 @@ where
             let ((_, au, av), (_, bu, bv)) = (s(1.0), s(-1.0));
             [gap(&au, &bu), gap(&av, &bv)]
         })
-        .fold(0.0, f64::max)
+        .fold(0.0, nan_max)
         / (2.0 * g)
 }
 
@@ -212,7 +223,7 @@ pub fn fit<C: ChartDecode<Param = f32>>(
     slopes: Slopes,
 ) -> Result<Fit, String> {
     let x0 = full(chart, at);
-    let size = x0.iter().fold(0.0f64, |m, x| m.max(x.abs()));
+    let size = x0.iter().fold(0.0f64, |m, x| nan_max(m, x.abs()));
     let f = curvature(chart, at);
     let mut errors = Vec::new();
     let mut centred = true;
@@ -224,7 +235,7 @@ pub fn fit<C: ChartDecode<Param = f32>>(
         for (s, t) in (0..9).map(|k| (f64::from(k % 3 - 1), f64::from(k / 3 - 1))) {
             let d = [s * h, t * h];
             let e = full(chart, [at[0] + d[0], at[1] + d[1]]);
-            worst = worst.max(gap(&components(&p.at(d).ic), &e));
+            worst = nan_max(worst, gap(&components(&p.at(d).ic), &e));
         }
         errors.push((level, worst));
     }
@@ -394,7 +405,7 @@ impl Gate for LinearDecodeGate {
                     ] {
                         match fit_chart(chart, at, Slopes::Exact) {
                             Ok(f) => {
-                                worst = worst.max((f.slope - 2.0).abs());
+                                worst = nan_max(worst, (f.slope - 2.0).abs());
                                 println!("{at:?}");
                                 for line in lines(chart, &f) {
                                     println!("  {line}");
