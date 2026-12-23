@@ -1338,7 +1338,8 @@ impl Bench {
         } else {
             Listen::new()
         };
-        let map = 10.0 + 0.125 * f64::from(self.arms);
+        // Never 20, whose map the bench has already: it would come from the cache.
+        let map = 7.5 + 0.125 * f64::from(self.arms);
         self.app.listen.horizon = if longer { 400.0 } else { map };
         self.h.set_frame_step(1.0 / 60.0);
         let mut got = Arm {
@@ -1376,7 +1377,9 @@ impl Bench {
             let ms = begun.elapsed().as_secs_f64() * 1e3;
             if got.map.is_nan() {
                 got.computing.push(ms);
-                if k > 3 && !self.app.side().computing() {
+                // Not `computing()`: it counts the run under the cursor too.
+                let quads = self.app.side().refinement();
+                if k > 3 && quads.is_some_and(|q| q.held == q.quads && q.computing == 0) {
                     got.map = start.elapsed().as_secs_f64();
                 }
             } else {
