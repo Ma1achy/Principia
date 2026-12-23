@@ -1863,10 +1863,16 @@ fn check_orbits_drawn(there: bool) {
     let shapes = super::support::shapes(&mut headless, &mut app);
     let figure = crate::layout::Layout::new(headless.screen(), PIXELS_PER_POINT).figure;
     let stroked = |[r, g, b]: [u8; 3]| {
+        let colour = egui::Color32::from_rgb(r, g, b);
         shapes.iter().any(|s| match s {
             egui::Shape::Path(p) => {
-                p.stroke.color == egui::epaint::ColorMode::Solid(egui::Color32::from_rgb(r, g, b))
+                p.stroke.color == egui::epaint::ColorMode::Solid(colour)
                     && figure.contains(p.points[0])
+            }
+            // A trace drawn before is a mesh. The start star is one of its colour too, of 11 vertices.
+            egui::Shape::Mesh(m) => {
+                let of = |v: &&egui::epaint::Vertex| v.color == colour && figure.contains(v.pos);
+                m.vertices.iter().filter(of).count() > 11
             }
             _ => false,
         })
