@@ -2662,3 +2662,142 @@ mod readouts {
         })
     );
 }
+
+// listen_chord: each ear of the whole run's chord is a set of its own.
+//
+// Criterion, fixed before the run: on the figure-eight, whose left ear has six lines and its right two, the levels at pan −0.9 sum to 0.286
+// (0.22 × 1.3) within 1e-12, those at +0.9 too, and there is no other pan. In mono they sum to 0.22 at pan 0.
+
+fn check_ears(lines: &[sonify::Line], ears: &[f64], each: f64) {
+    for ear in ears {
+        let of = lines.iter().filter(|l| l.pan == *ear);
+        let sum: f64 = of.map(|l| l.weight).sum();
+        assert!(
+            (sum - each).abs() < 1e-12,
+            "the ear at {ear} is weighed {sum}, not {each}"
+        );
+    }
+    let stray = lines.iter().find(|l| !ears.contains(&l.pan));
+    assert!(stray.is_none(), "a line at no ear: {stray:?}");
+}
+
+fn chord_of(channels: Channels) -> Vec<sonify::Line> {
+    let s = Settings {
+        channels,
+        ..Settings::default()
+    };
+    let run = run_of(&eight_ic(1.0, 1.0), 20.0);
+    Listening::of(&run, &s).chord().lines
+}
+
+#[test]
+fn listen_chord() {
+    let stereo = chord_of(Channels::Winding);
+    println!("{stereo:?}");
+    check_ears(&stereo, &[-0.9, 0.9], 0.22 * 1.3);
+    check_ears(&chord_of(Channels::Mono), &[0.0], 0.22);
+}
+
+mod control_listen_chord {
+    use super::*;
+    negative_control!(
+        listen_chord,
+        "the two ears weighed as one set, so the fuller one is the louder",
+        expected = "is weighed",
+        {
+            let mut lines = chord_of(Channels::Winding);
+            for l in &mut lines {
+                l.weight *= if l.pan < 0.0 { 0.8 } else { 1.2 };
+            }
+            check_ears(&lines, &[-0.9, 0.9], 0.22 * 1.3)
+        }
+    );
+}
+
+// listen_ending: a run's ending names the bodies that met or left.
+//
+// Criterion, fixed before the run: of the starts below, on the default window, six collide by t = 20 and four have a
+// body escape by t = 100, over all three pairs. At each collision the pair named is the nearest pair of the run's
+// last sample, and at each escape the body named is the farthest from the centre of mass there; the ending is no later
+// than that sample.
+
+/// The nearest pair and the farthest body at the last sample.
+fn seen(run: &Run) -> ([u8; 2], u8) {
+    let r = run.r.last().unwrap();
+    let apart = |[a, b]: [u8; 2]| {
+        let (a, b) = (r[usize::from(a)], r[usize::from(b)]);
+        libm::hypot(b[0] - a[0], b[1] - a[1])
+    };
+    let pairs = [[0u8, 1], [0, 2], [1, 2]];
+    let near = pairs
+        .into_iter()
+        .min_by(|a, b| apart(*a).total_cmp(&apart(*b)))
+        .unwrap();
+    let com: [f64; 2] = core::array::from_fn(|k| (0..3).map(|i| run.m[i] * r[i][k]).sum());
+    let from = |i: u8| libm::hypot(r[usize::from(i)][0] - com[0], r[usize::from(i)][1] - com[1]);
+    let far = (0..3u8)
+        .max_by(|a, b| from(*a).total_cmp(&from(*b)))
+        .unwrap();
+    (near, far)
+}
+
+fn check_ending(run: &Run, ending: &sonify::Ending) {
+    let (near, far) = seen(run);
+    match ending.what() {
+        Some(sonify::Ended::Collision(Some(pair))) => {
+            assert_eq!(pair, near, "the pair that met is not the pair named");
+        }
+        Some(sonify::Ended::Escape(Some(body))) => {
+            assert_eq!(body, far, "the body that left is not the body named");
+        }
+        what => panic!("neither a pair nor a body named: {what:?}"),
+    }
+    assert!(ending.t <= run.t_end() + 1e-9, "an ending after the end");
+}
+
+/// The starts that collide: places in a 24 × 24 grid.
+const MET: [usize; 6] = [456, 482, 505, 506, 528, 555];
+
+fn endings() -> Vec<(Run, sonify::Ending)> {
+    let on = |n: f64, i: usize| [i as f64 % n, libm::floor(i as f64 / n)].map(|x| (x + 0.5) / n);
+    let met = MET.map(|i| (20.0, on(24.0, i)));
+    let left = [0, 6, 20, 33].map(|i| (100.0, on(6.0, i)));
+    met.into_iter()
+        .chain(left)
+        .map(|(t, at)| Run::ended_at(&key(t), at).unwrap())
+        .collect()
+}
+
+#[test]
+fn listen_ending() {
+    let endings = endings();
+    let mut pairs = Vec::new();
+    for (run, ending) in &endings {
+        println!("{:?} at {}", ending.what(), ending.t);
+        check_ending(run, ending);
+        if let Some(sonify::Ended::Collision(Some(pair))) = ending.what() {
+            pairs.push(pair);
+        }
+    }
+    assert_eq!((endings.len(), pairs.len()), (10, 6));
+    pairs.sort_unstable();
+    pairs.dedup();
+    assert_eq!(pairs.len(), 3, "not every pair is met: {pairs:?}");
+}
+
+mod control_listen_ending {
+    use super::*;
+    negative_control!(
+        listen_ending,
+        "a collision's detail read as the pair's place in 1–2, 1–3, 2–3",
+        expected = "is not the pair named",
+        {
+            for (run, mut ending) in endings() {
+                if matches!(ending.what(), Some(sonify::Ended::Collision(Some(_)))) {
+                    ending.detail = 2 - ending.detail;
+                    check_ending(&run, &ending);
+                }
+            }
+        }
+    );
+}
