@@ -1,0 +1,7 @@
+{
+  "description": "The bound without the size of the slice centre, at which the decode rounds: samples are past it.",
+  "sets": ["far_centre"],
+  "quads": 64,
+  "route": "centre_left_out",
+  "expected": "fail"
+}

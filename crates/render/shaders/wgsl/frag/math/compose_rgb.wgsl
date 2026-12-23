@@ -4,6 +4,7 @@
 // @about Red, green and blue, three values, into a colour.
 // @maps three values
 // @glyph name
+// @picture text "RGB"
 // @input red
 // @input green
 // @input blue

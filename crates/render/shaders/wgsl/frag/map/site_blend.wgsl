@@ -7,6 +7,7 @@
 // @about Weighted mean of site colours by nearness to each site's direction.
 // @maps n̂
 // @glyph name
+// @picture gradient "#de2d2d #2ebc4e #3462e0"
 // @input n
 // @port n "Direction" accepts vector required
 // @uniform kernel: u32 = 0 [0, 5] baked

@@ -1,11 +1,8 @@
-//! The assembled code under the canvas (render_gui_spec Part II §1, §10; 02_stain.png), and the code the canvas's
-//! Pipeline WGSL and Node WGSL views show: the engine side's text, in egui's monospace, comments, keywords and types
-//! in their colours. Read-only here: a node's own code is typed in [`super::yours`].
+//! WGSL as the canvas's Pipeline WGSL view and the Edit WGSL dialog show it: in egui's monospace, comments, keywords
+//! and types in their colours. Read-only here: a node's own code is typed in [`super::yours`].
 
 use eframe::egui::text::LayoutJob;
-use eframe::egui::{self, vec2, Color32, FontId, Rect, TextFormat, Ui, UiBuilder};
-
-use super::Content;
+use eframe::egui::{self, Color32, FontId, TextFormat, Ui};
 
 /// WGSL's keywords the code colours.
 pub const KEYWORDS: [&str; 8] = [
@@ -116,22 +113,4 @@ pub fn job(ui: &Ui, text: &str) -> LayoutJob {
         }
     }
     job
-}
-
-/// Draws the assembled code in `rect`; with no content, an empty pane.
-pub fn show(ui: &mut Ui, rect: Rect, content: Option<&Content>) {
-    let visuals = ui.visuals().clone();
-    ui.painter().rect_filled(rect, 0.0, visuals.panel_fill);
-    ui.painter().line_segment(
-        [rect.left_top(), rect.right_top()],
-        visuals.widgets.noninteractive.bg_stroke,
-    );
-    let mut pane = ui.new_child(UiBuilder::new().max_rect(rect.shrink2(vec2(12.0, 10.0))));
-    pane.set_clip_rect(rect.intersect(ui.clip_rect()));
-    if let Some(c) = content {
-        egui::ScrollArea::both()
-            .id_salt("stain_code_text")
-            .auto_shrink(false)
-            .show(&mut pane, |ui| code(ui, &c.code));
-    }
 }

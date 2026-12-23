@@ -1,8 +1,6 @@
-// The diffusion-slope accumulator view (render contract Part 5, "Live-state & array inspection"; debug_tooling_plan
-// §E; render contract Part 6, "Diffusion (Welford)"): `C_ty/C_tt(n)` from the Welford co-moment `C_ty` and the
-// closed-form `C_tt(n) = h²·n(n²−1)/12`, computed in the fragment by the read side's own `diffusion_slope` (payload §4,
-// §5), `n` the sample's own `t_end_step`. An invalid fit, `n < 2`, reads NaN (R-245) and draws the hatch; a valid one
-// its literal place on the viridis ramp (R-136).
+// The diffusion slope `C_ty/C_tt(n)`: the Welford co-moment `C_ty` over the closed form `C_tt(n) = h²·n(n²−1)/12`, `n`
+// the sample's `t_end_step`. A fit of fewer than two steps is NaN and draws the hatch; a valid one takes its literal
+// place on Viridis.
 // @name diffusion_slope
 // @group Debug · accumulators
 // @about The diffusion slope C_ty / C_tt(n) from the Welford co-moment.

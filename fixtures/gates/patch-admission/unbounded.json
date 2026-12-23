@@ -1,0 +1,7 @@
+{
+  "description": "The same slopes with no bound on what they miss: samples are placed that are not their decode's.",
+  "sets": ["edge_near", "kink_near"],
+  "quads": 64,
+  "route": "unbounded",
+  "expected": "fail"
+}

@@ -22,17 +22,17 @@
 
 use engine::contract::render_state::{NodeId, NodeKind, Occupant, StainGraph};
 use engine::contract::stain::assembled;
-use engine::contract::stain::preset::{self, group_of, Section};
+use engine::contract::stain::preset::{self, Section};
 
 use super::mock_stain_preview::{graph, on_stain, select};
-use super::support::{click, click_scope, frame_texts, mock_app, rejects, shapes};
+use super::support::{choose, click_scope, frame_texts, mock_app, rejects, shapes};
 use crate::app::App;
 use crate::headless::Headless;
 use crate::layout::Layout;
 use crate::side::{EngineSide, MockSide};
-use crate::stain::catalogue::{catalogue, PRESETS};
+use crate::stain::catalogue::{catalogue, DEBUG};
 use crate::stain::library::{self as drawer, BODY, LOCK};
-use crate::stain::{Content, Regions, ROW_IDS};
+use crate::stain::{Content, Regions, ROW_IDS, SHADER};
 use eframe::egui::{Rect, Shape};
 
 type Mock = App<MockSide>;
@@ -74,25 +74,13 @@ fn load<S: EngineSide>(app: &mut App<S>, h: &mut Headless, c: &Content, name: &s
 
 fn check_by_group(c: &Content) {
     let entries = assembled::library().expect("the registry");
-    let registry: Vec<StainGraph> = entries.iter().filter_map(|e| e.graph.clone()).collect();
     for p in preset::library().expect("the presets") {
-        if registry.contains(&p.graph) {
-            continue;
-        }
         let (title, r) = row(c, &p.name);
-        let want = match p.group {
-            Some(g) => g.name(),
-            None => PRESETS,
-        };
+        let want = p.shows.map_or(DEBUG, |s| s.name());
         assert_eq!(title, want, "{}: listed under another group", p.id);
         assert_eq!(r.locked, p.section == Section::Debug, "{}: its lock", p.id);
         assert_eq!(r.measure, p.measure, "{}: its measure", p.id);
-        assert_eq!(
-            c.graphs[r.place].as_ref(),
-            Some(&p.graph),
-            "{}: its graph",
-            p.id
-        );
+        assert_eq!(c.graphs[r.place], p.graph, "{}: its graph", p.id);
         assert_eq!(
             catalogue().loaded(&p.graph),
             Some(r.place),
@@ -100,8 +88,8 @@ fn check_by_group(c: &Content) {
             p.id
         );
     }
-    for e in entries.iter().filter(|e| e.debug) {
-        let group = group_of(&e.id).expect("a debug id").name();
+    for e in entries.iter().filter(|e| e.debug && e.graph.is_some()) {
+        let group = DEBUG;
         let rows = &c
             .library
             .iter()
@@ -158,9 +146,9 @@ fn preset_window_by_group() {
     let mut groups = moved.library.to_vec();
     let at = groups
         .iter()
-        .position(|g| g.title == "addressing")
-        .expect("addressing");
-    groups[at].title = "diagnostic";
+        .position(|g| g.title == DEBUG)
+        .expect("the debug group");
+    groups[at].title = "Outcomes";
     moved.library = groups.into();
     rejects("a debug preset in another group", || check_by_group(&moved));
     let mut unlocked = c.clone();
@@ -261,7 +249,7 @@ fn check_fork(unguarded: bool) {
     assert!(frame_texts(&mut h, &mut app).iter().any(|t| t == LOCK));
     let map = colour_map(graph(&app));
     select(&mut app, &mut h, map);
-    click(&mut h, &mut app, "Margin");
+    choose(&mut h, &mut app, SHADER, "Margin");
     let _ = h.frame(&mut app, Vec::new());
     let margin = Occupant::Named("margin".into());
     assert_eq!(graph(&app).node(map).map(|n| &n.occupant), Some(&margin));
@@ -276,13 +264,11 @@ fn check_fork(unguarded: bool) {
     assert_eq!(&p.graph, graph(&app));
     let c = content(&mut app);
     let k = place(&c, TL_RB);
-    assert_eq!(
-        c.graphs[k].as_ref(),
-        Some(&file),
-        "the library's preset moved"
-    );
+    assert_eq!(c.graphs[k], file, "the library's preset moved");
     let state = &app.stain.library;
     assert_ne!(drawer::highlighted(&c, state, Some(&p)), Some(k));
+    // With nothing selected the inspector is headed by the stain's name.
+    app.stain.canvas.selection.clear();
     assert!(frame_texts(&mut h, &mut app).contains(&custom));
 }
 
@@ -317,7 +303,7 @@ fn check_undo(unguarded: bool) {
     );
     let map = colour_map(graph(&app));
     select(&mut app, &mut h, map);
-    click(&mut h, &mut app, "Margin");
+    choose(&mut h, &mut app, SHADER, "Margin");
     let _ = h.frame(&mut app, Vec::new());
     assert!(app.stain.preset.as_ref().is_some_and(|p| !p.locked));
     app.undo();
@@ -346,7 +332,11 @@ fn check_measure(name: &str) {
         .expect("outcome_ftle")
         .measure
         .expect("a measure");
-    let texts = frame_texts(&mut h, &mut app);
+    // It is the row's hover, and nothing on the page.
+    assert!(!frame_texts(&mut h, &mut app).contains(&measure));
+    let row = app.keyboard.place_of(ROW_IDS[place(&c, name)]);
+    let at = row.expect("its row").rect.center();
+    let texts = super::support::hovered_texts(&mut h, &mut app, at);
     assert!(
         texts.contains(&measure),
         "the measure is not drawn: {texts:?}"

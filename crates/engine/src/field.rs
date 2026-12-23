@@ -625,6 +625,8 @@ pub struct Marcher {
     horizon: f64,
     /// The plane's repetition: a sample decodes at its canonical coordinate ([`crate::quadtree::repeat::Repeats::reduce`]).
     repeats: crate::quadtree::repeat::Repeats,
+    /// The quad's patch, where it is deep enough and has one ([`crate::deep::switchover`]).
+    patch: Option<crate::deep::Patched>,
     /// The copy the marcher's copy 0 is ([`Marcher::at_copy`]): copy `k` asked of it is copy `base + k` of the field.
     base: u32,
 }
@@ -662,6 +664,9 @@ impl Marcher {
             word,
             horizon: sim.horizon.t,
             repeats,
+            patch: crate::deep::switchover::is_deep(sim)
+                .then(|| crate::deep::Patched::of(sim).ok())
+                .flatten(),
             base: 0,
         })
     }
@@ -670,7 +675,19 @@ impl Marcher {
     /// did before a repeat shared its source's coordinate. For a control that shows what the reduction removes.
     pub fn unreduced(mut self) -> Self {
         self.repeats = crate::quadtree::repeat::Repeats::none();
+        self.patch = None;
         self
+    }
+
+    /// The march decoding every sample, however deep its quad: what a patch is measured against.
+    pub fn unpatched(mut self) -> Self {
+        self.patch = None;
+        self
+    }
+
+    /// The quad's patch, `None` where every sample is decoded.
+    pub fn patch(&self) -> Option<&crate::deep::Patched> {
+        self.patch.as_ref()
     }
 
     /// [`Marcher::new`], the starts from `source` instead of the latent chart's decode.
@@ -682,6 +699,7 @@ impl Marcher {
     ) -> Result<Self, FieldError> {
         Ok(Self {
             source: Some(source),
+            patch: None,
             ..Self::new(sim, size, word)?
         })
     }
@@ -765,17 +783,35 @@ impl Marcher {
         i: usize,
         copy: u32,
     ) -> Result<(record::Slot, kernel::payload::ICDescriptor), FieldError> {
-        let out = self.decoded_copy(i, copy)?;
+        let (ic, degenerate, descriptor) = self.start(i, copy)?;
         let slot = (self.occupant.start)(
             self.rule,
             &self.grid,
-            &narrow(&out.ic),
-            out.degenerate,
+            &ic,
+            degenerate,
             self.key.radius,
             self.key.stop_on_escape,
             self.word,
         );
-        Ok((slot, record::narrow_descriptor(&out.descriptor)))
+        Ok((slot, descriptor))
+    }
+
+    /// Copy `copy` of sample `i`'s start as every march takes it, on either backend, and its record keeps it: from the
+    /// quad's patch where that is the decode's bit for bit, else the decode narrowed once.
+    pub fn start(&self, i: usize, copy: u32) -> Result<crate::deep::Start, FieldError> {
+        let patched = self.patch.as_ref().and_then(|p| {
+            let off = ensemble::offset(self.base + copy);
+            p.at(crate::deep::delta_at(p.half, self.quad.size, i, off))
+        });
+        if let Some(start) = patched {
+            return Ok(start);
+        }
+        let out = self.decoded_copy(i, copy)?;
+        Ok((
+            narrow(&out.ic),
+            out.degenerate,
+            record::narrow_descriptor(&out.descriptor),
+        ))
     }
 
     /// Sample `i`'s record where the label at the start settles it, with no march; `None` where it is to be marched.
@@ -805,7 +841,7 @@ impl Marcher {
             .decode(self.repeats.reduce(at), &self.decode_key)
     }
 
-    /// Sample `i`'s decode at f64: the IC the field marches, widened from the f32 it narrows to.
+    /// Sample `i`'s decode at f64, which narrows to the start the field marches ([`Marcher::start`]).
     pub fn decoded(&self, i: usize) -> Result<DecodeOut<f64>, FieldError> {
         self.decoded_copy(i, 0)
     }
@@ -828,9 +864,8 @@ impl Marcher {
         i: usize,
         tap: &mut dyn record::Tap,
     ) -> Result<(Outcome, Ic<f32>), FieldError> {
-        let out = self.decoded_copy(i, 0)?;
-        let ic = narrow(&out.ic);
-        Ok((self.traced_ic(&ic, out.degenerate, tap), ic))
+        let (ic, degenerate, _) = self.start(i, 0)?;
+        Ok((self.traced_ic(&ic, degenerate, tap), ic))
     }
 
     /// The march [`Marcher::traced`] runs, from the IC `ic` rather than a sample's decode: a start moved by an ulp, to

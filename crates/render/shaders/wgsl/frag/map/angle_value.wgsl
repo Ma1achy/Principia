@@ -5,6 +5,7 @@
 // @about The direction, 0 to 1.
 // @maps a vector's x and y
 // @glyph name
+// @picture lines "0.9,0.1 0.2,0.1 0.7,0.9"
 // @mode 9
 // @input v
 // @port v "Vector" accepts vector | position required

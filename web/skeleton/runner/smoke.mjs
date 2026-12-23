@@ -530,10 +530,11 @@ if (failures.length === 0 && s?.hasGpu === false) {
       ["key zoom", async () => { const c = await centre(); await mouse.move(c.x, c.y); await keyboard.press("="); await keyboard.press("-"); }],
       ["hover", async () => { const c = await centre(); await mouse.move(c.x - 60, c.y - 60, { steps: 4 }); await mouse.move(c.x + 60, c.y + 60, { steps: 4 }); }],
       // The positions are the default layout's at 1920 × 1080: the top bar's Overlays menu, one of its contour sets, the
-      // Stain page's tab, and its library's second preset.
+      // Stain page's tab, its library's filter, and the first row the filter leaves. The stain is one coloured by the
+      // outcome alone: until the engine's own field lands the figure holds nothing else, and any other stain is dark.
       ["overlays menu", async () => { await mouse.click(231, 17); }],
       ["line set toggle", async () => { await mouse.click(241, 439); await keyboard.press("Escape"); }],
-      ["stain preset", async () => { await mouse.click(597, 17); await page.waitForTimeout(800); await mouse.click(88, 655); await page.waitForTimeout(1500); await mouse.click(545, 17); }],
+      ["stain preset", async () => { await mouse.click(597, 17); await page.waitForTimeout(800); await mouse.click(120, 81); await page.waitForTimeout(300); await keyboard.type("who escapes"); await page.waitForTimeout(800); await mouse.click(120, 136); await page.waitForTimeout(1500); await mouse.click(545, 17); }],
     ];
     for (const [name, run] of STEPS) {
       const before = failures.length;

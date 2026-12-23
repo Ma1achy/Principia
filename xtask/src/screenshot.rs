@@ -207,8 +207,8 @@ pub enum GuiStep {
     Decoder,
     /// Show the Stain canvas's Pipeline WGSL view.
     PipelineWgsl,
-    /// Show the Stain canvas's Node WGSL view.
-    NodeWgsl,
+    /// Open the Edit WGSL dialog on the Stain canvas's selected node.
+    EditWgsl,
     /// Select the Stain canvas's brightness node and press Delete: it shows ghosted.
     RemoveBrightness,
     /// Click the middle of the wire from the colour node to the combiner: it is selected.
@@ -289,7 +289,7 @@ impl GuiStep {
             GuiStep::CompassCaseBadge => "compass_case_badge",
             GuiStep::Decoder => "decoder",
             GuiStep::PipelineWgsl => "pipeline_wgsl",
-            GuiStep::NodeWgsl => "node_wgsl",
+            GuiStep::EditWgsl => "edit_wgsl",
             GuiStep::RemoveBrightness => "remove_brightness",
             GuiStep::SelectWire => "select_wire",
             GuiStep::OpenPalette => "open_palette",

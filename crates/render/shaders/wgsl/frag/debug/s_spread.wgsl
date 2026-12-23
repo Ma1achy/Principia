@@ -1,9 +1,6 @@
-// A structural view (debug_tooling_plan §F; colour_composition §6, "§F structural views → `ctx.quad` presets";
-// REQ-TOOL-026; TASK-M1-13), the ensemble-spread view: `ctx.quad.spread`, §3.7's `max(spread_shape, spread_event)`,
-// each bounded to [0, 1], on Viridis over the fixed [0, 1] (`RANGE_AUTO` 0), or the measured range. It is present iff
-// the view contains an ensemble, read as the prelude's `has_ensemble()` (R-145; RQ-239): with no ensemble (E = 0) the
-// view draws the absence NaN's hatch, `debug_invalid` (R-136), whatever the quad holds. A lane the raster did not place
-// (`shade_sample`) holds the absence NaN and draws the hatch too.
+// The quad's ensemble spread on Viridis: the larger of the shape's and the event's, each in [0, 1]. The ramp spans [0,
+// 1], or the measured range with `RANGE_AUTO` 1. With no ensemble (`has_ensemble()` false) it draws the hatch, whatever
+// the quad holds. A quad with no value holds NaN here, which draws the hatch.
 // @name s_spread
 // @group Debug · structure
 // @about The quad's ensemble spread, present when the view holds an ensemble.

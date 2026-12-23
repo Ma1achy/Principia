@@ -1,6 +1,6 @@
 //! What the engine says of a node's controls (`engine::contract::stain::describe::standing`): which cannot change the
 //! picture with the settings as they are, and the setting that would let each. A control that cannot is drawn dimmed,
-//! with why in words ([`words`]), and stays a control: that is information, never a lock. A control the engine has not
+//! with why in words on hover ([`words`]), and stays a control: that is information, never a lock. A control the engine has not
 //! answered for, or cannot judge, is drawn as any other.
 //!
 //! **Off the frame.** The first answer for a shader compiles it, so a thread of its own asks the engine ([`Standings`]),

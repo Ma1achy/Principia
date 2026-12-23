@@ -1,0 +1,7 @@
+{
+  "description": "Quads of levels 21 to 30 on, beside and away from the edge of the (L_z, E) chart's systems, and beside and away from the shape sphere's centre, on latent planes far out along z_beta, and on the Burrau charts.",
+  "sets": ["edge_inside", "edge_near", "lz_energy_away", "kink_near", "shape_sphere_away", "far_centre", "burrau"],
+  "quads": 512,
+  "route": "shipped",
+  "expected": "pass"
+}

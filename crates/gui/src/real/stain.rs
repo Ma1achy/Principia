@@ -15,7 +15,7 @@ use engine::contract::stain::view::CompileError;
 use crate::clock::time::Instant;
 use crate::stain::catalogue::{catalogue, key};
 use crate::stain::needs::{node_read_as, reads, Reads};
-use crate::stain::problems::located;
+use crate::stain::status::located;
 use crate::stain::{described, node_code, Content};
 
 /// The tier the real engine's records are stored at.
@@ -374,7 +374,7 @@ impl Compiler {
         let mut problems = held.problems.clone();
         let (described, undescribed) = described(g);
         problems.extend(undescribed);
-        let mut notes = drawn.notes.clone();
+        let notes = drawn.notes.clone();
         // An error is its graph's own: while one compiles, the last one's are not shown as its.
         let asked = self.asked.as_ref().map(|a| a.key);
         let compiling = self.compiling()
@@ -413,23 +413,14 @@ impl Compiler {
             })
             .collect();
         let compiled = match self.asked.as_ref().map(|a| &a.outcome) {
-            _ if compiling => "compiling · the last that did stays".to_owned(),
+            _ if stale => "changes not compiled".to_owned(),
+            _ if compiling => "compiling".to_owned(),
             Some(Outcome::Assembled(ms)) if failed.is_empty() => {
-                format!("✔ assembled and validated · {ms:.1} ms")
+                format!("compiled · {ms:.1} ms")
             }
-            _ => "✘ does not compile · the last that did stays".to_owned(),
+            _ => "does not compile".to_owned(),
         };
         problems.extend(failed);
-        if stale {
-            notes.push("note: edited since; Recompile draws it".to_owned());
-        }
-        if let Ok(form) = g.canonical() {
-            notes.push(format!(
-                "note: {} of {} nodes live",
-                form.nodes.len(),
-                g.nodes().count()
-            ));
-        }
         let (code, mut pipeline) = self
             .valid
             .as_ref()
@@ -437,8 +428,6 @@ impl Compiler {
             .unwrap_or_default();
         // The text the picture's pipeline was compiled from, not the assembler's again: that one keeps what the proof
         // drops and the declarations the pipeline blanks, and misses a sound edit beside a node that fell back.
-        // The plan is unclear here; chose to leave the code under the canvas the assembler's, every node kept, because
-        // it maps its text back to the nodes on the canvas, which a dropped node would vanish from.
         if let Some(source) = &drawn.source {
             pipeline = source.to_string();
         }
@@ -454,6 +443,7 @@ impl Compiler {
             status,
             compiled,
             compiling,
+            stale,
             problems,
             notes,
             choices: tables.choices.clone(),

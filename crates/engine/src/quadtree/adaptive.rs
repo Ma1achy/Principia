@@ -19,9 +19,10 @@
 //! as [`Decision::Floor`], and so does a block unresolved with no structure in it whose spread did not fall (noise at
 //! this sampling). An empty coarse box is told from a full one by its unresolved count, and a negative exponent never
 //! floors. A quad with no resolved ancestor has no exponent and never floors. A block whose decode repeated
-//! ([`super::resolve::repeats`]) is never kept or floored: it stops as [`Decision::Collapsed`] where the criterion
-//! decides. A block none of whose unresolved footprints has a finite spread (masked or non-finite copies) has no spread
-//! to judge: it is never floored, and stops as [`Decision::Undetermined`] where the criterion decides.
+//! ([`super::resolve::repeats`]) is never kept or floored: it stops as [`Decision::F32Floor`] where the criterion
+//! decides. A quad that has run out of f32 starts stops whole wherever it is ([`Held::F32Floor`]). A block none of
+//! whose unresolved footprints has a finite spread (masked or non-finite copies) has no spread to judge: it is never
+//! floored, and stops as [`Decision::Undetermined`] where the criterion decides.
 //!
 //! **The trust flag** (dd_generation_root § 3.7). A block with an untrusted footprint (`error_ratio` over
 //! `refine_error_ratio_trust`) has a spread partly made of integration error, so its two-scale exponent may be the
@@ -38,7 +39,7 @@
 //! ([`Camera::texel_px`]).
 //!
 //! **`decide`'s order** ([`decide_in`]): MaxLevel → (criterion first) Keep or Seam, Floor → in view above the floor:
-//! MaxRelDepth, (veto) Collapsed, (veto) Undetermined, Split → else: MaxRelDepth → Collapsed → Undetermined → Split.
+//! MaxRelDepth, (veto) F32Floor, (veto) Undetermined, Split → else: MaxRelDepth → F32Floor → Undetermined → Split.
 //! `Pending` and `BudgetExhausted` are set by the tree, outside `decide`. A quad with no copies to resolve is decided by
 //! the camera alone ([`by_camera`]), the only place [`Decision::ScreenFloor`] comes from.
 //!
@@ -82,8 +83,9 @@ pub enum Decision {
     BudgetExhausted,
     /// The split that made it showed no gain, or it is unresolved noise: going deeper re-samples it.
     Floor,
-    /// Its decode repeated: fewer distinct initial conditions than footprints, so a finer cell repeats more.
-    Collapsed,
+    /// Its neighbouring samples begin alike in f32, so a finer cell marches the same starts again: the whole quad's
+    /// ([`Held::F32Floor`]), or a block's where the criterion decides. Terminal.
+    F32Floor,
     /// Released by a merge: the live tree let it go when its parent stopped again ([`live`]). Never a leaf.
     Merged,
     /// The integrator did not resolve it: most of its unresolved footprints have a copy whose separation hit the
@@ -108,7 +110,7 @@ impl Decision {
         Self::Undetermined,
         Self::BudgetExhausted,
         Self::Floor,
-        Self::Collapsed,
+        Self::F32Floor,
         Self::Merged,
         Self::IntegrationFloor,
         Self::BalanceForced,
@@ -127,7 +129,7 @@ impl Decision {
             Self::Undetermined => "undetermined",
             Self::BudgetExhausted => "budget",
             Self::Floor => "floor",
-            Self::Collapsed => "collapsed",
+            Self::F32Floor => "f32 floor",
             Self::Merged => "merged",
             Self::IntegrationFloor => "integration floor",
             Self::BalanceForced => "balance",
@@ -143,7 +145,7 @@ impl Decision {
             Self::BudgetExhausted => 9,
             Self::MaxRelDepth => 8,
             Self::ScreenFloor => 7,
-            Self::Collapsed => 6,
+            Self::F32Floor => 6,
             Self::Undetermined => 5,
             Self::IntegrationFloor => 4,
             Self::Floor => 3,
@@ -167,7 +169,7 @@ impl Decision {
     }
 
     /// Whether the 2:1 balance may split a leaf that stopped for it: a criterion's stop that a finer cell does not
-    /// contradict. Don't split a terminal stop (the integration floor, Undetermined, Collapsed) or a cap: a finer cell
+    /// contradict. Don't split a terminal stop (the integration floor, Undetermined, F32Floor) or a cap: a finer cell
     /// re-samples what the integrator or the decode cannot resolve, and a cap is the depth the view allows.
     fn balances(self) -> bool {
         matches!(self, Self::Keep | Self::Seam | Self::Floor)
@@ -274,6 +276,9 @@ pub enum Held<'a> {
     Unresolvable,
     /// Every copy, resolved.
     Resolved(&'a QuadResolve),
+    /// Its centres, and it has run out of f32 starts (`crate::deep::floor`): it stops whatever its copies say, above the
+    /// screen floor too. A fact of the address, so when its copies land moves no split.
+    F32Floor,
 }
 
 /// A structured count read as structure only above chance (`refine_structure_min`).
@@ -555,13 +560,13 @@ fn decide_why(
         return (Decision::MaxLevel, false);
     }
     let above = above_floor(level, n, camera, read.seen);
-    let collapsed = counts.repeat > 0;
+    let repeats = counts.repeat > 0;
     // Every unresolved footprint ran out of steps or has no finite spread. Don't test the two kinds apart: a block of
     // some of each passes both tests, and its median is then over the truncated copies alone. Don't let the median of
     // the finite spreads stand for a block with none: it reads no fall, and the noise stop would floor it.
     let blind = counts.unresolved > 0 && counts.unresolved == counts.exhausted + counts.unread;
     let mut refused = false;
-    if (policy.floor == Floor::Veto || !above) && !collapsed {
+    if (policy.floor == Floor::Veto || !above) && !repeats {
         if counts.unresolved == 0 {
             // A resolved block with a seam footprint stops as Seam, so the stop says why.
             let d = if counts.seam > 0 {
@@ -596,14 +601,14 @@ fn decide_why(
     if past_rel_depth(level, camera, policy) {
         return (Decision::MaxRelDepth, refused);
     }
-    // In view above the floor under the trigger the camera splits, Undetermined and Collapsed unread: a quad decided
+    // In view above the floor under the trigger the camera splits, Undetermined and F32Floor unread: a quad decided
     // while its copies were still to come splits, so stopping it once they land would make the converged tree hang
     // on when they landed.
     if above && policy.floor == Floor::Trigger {
         return (Decision::Split, refused);
     }
-    if collapsed {
-        return (Decision::Collapsed, refused);
+    if repeats {
+        return (Decision::F32Floor, refused);
     }
     // A blind block stops: finer cells don't resolve it, and a block with structure past those footprints still
     // splits.
@@ -957,6 +962,7 @@ fn descend(t: &mut Tree, address: QuadAddress, complexity: f64, at: &Look) {
     let level = address.level;
     let quadrants: [(Option<Decision>, f64); 4] = match held(address) {
         Held::Not => return whole(t, Decision::Pending, complexity),
+        Held::F32Floor => return whole(t, Decision::F32Floor, complexity),
         Held::Waiting if policy.floor == Floor::Veto => {
             return whole(t, Decision::Pending, complexity)
         }

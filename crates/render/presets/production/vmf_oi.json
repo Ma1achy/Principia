@@ -87,5 +87,6 @@
       }
     ]
   },
-  "name": "vMF OI"
+  "name": "vMF OI",
+  "shows": "direction"
 }

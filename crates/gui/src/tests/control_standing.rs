@@ -1,12 +1,12 @@
-//! A control that cannot change the picture now is dimmed, with the setting that would make it matter. The pass
-//! criteria:
+//! A control that cannot change the picture now is dimmed, and its hover names the setting that would make it matter. The
+//! pass criteria:
 //! - Over every shipped source and every field's ramp, at its defaults and at each value of each choice and toggle: the
-//!   controls dimmed are exactly those the engine says cannot matter, each with the engine's setting in words, and
-//!   no other line of that kind is drawn. At least 40 (control, setting) pairs are dimmed over at least 20 sources.
+//!   controls dimmed are exactly those the engine says cannot matter, each has the engine's setting in words, and no
+//!   such words are on the page. At least 40 (control, setting) pairs are dimmed over at least 20 sources.
 //! - A control no setting lets matter, and one no single setting does, say so; a control of a shader the engine cannot
 //!   judge is drawn as any other, as is every control until the engine answers.
-//! - Every dimmed control carries the words: under it, or once on its section's heading where every control there has
-//!   the same; a section of mixed reasons has them under each.
+//! - Every dimmed control's hover has its words, a gradient's stop its own; one that can matter has none. A heading is
+//!   dimmed where every control of its section is, and only there.
 //! - A dimmed control of every kind takes the keyboard's and the mouse's edits, each one `SetField`, and the keys reach
 //!   every widget of it.
 //! - The engine is never asked on the UI thread; frames go on while it is asked; a drag asks nothing, a choice asks
@@ -21,7 +21,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::Duration;
 
-use eframe::egui::{self, Color32, Key, Modifiers, Rect, Shape};
+use eframe::egui::{self, Color32, Rect, Shape};
 use engine::contract::render_state::{NodeId, NodeKind, Occupant, StainGraph};
 use engine::contract::stain::describe::{
     standing, Control, ControlView, Description, Matters, Needs, Standing,
@@ -33,7 +33,7 @@ use super::node_editor::{
     check_values, go, holding, on_colour, shipped, steps, value, Bench, Drawing, EXAMPLE,
 };
 use super::reachability::{check_reached, drawn_controls, walk};
-use super::support::{click_scope, keys_on, nodes, press, rejects, texts as names};
+use super::support::{click_scope, keys_on, nodes, rejects, step_focused};
 use crate::app::App;
 use crate::headless::Headless;
 use crate::layout::Layout;
@@ -142,13 +142,12 @@ fn texts(shapes: &[Shape]) -> Vec<(String, Rect, f32)> {
     out
 }
 
-/// One control as drawn: its uniform, its label's alpha, the lines under it, and what its section's heading says.
+/// One control as drawn: its uniform, its label's alpha, and its section's heading's.
 #[derive(Clone, Debug, PartialEq)]
 struct Drawn {
     uniform: String,
     alpha: f32,
-    lines: Vec<String>,
-    group: Option<String>,
+    heading: f32,
 }
 
 /// Whether the inspector draws `c`. A list, a curve, an image and a gradient with no stops have no editor yet
@@ -161,7 +160,7 @@ fn is_drawn(c: &ControlView) -> bool {
     }
 }
 
-/// The controls of `d` in `drawing`, down the panel, and every line there.
+/// The controls of `d` in `drawing`, down the panel, where no words of any are on the page.
 fn read(drawing: &Drawing, d: &Description) -> Vec<Drawn> {
     let all = texts(&drawing.shapes);
     let mut at: Vec<(usize, Rect)> = d
@@ -186,15 +185,12 @@ fn read(drawing: &Drawing, d: &Description) -> Vec<Drawn> {
         let title = format!("▾ {}", s.title);
         let heading = all
             .iter()
-            .filter(|(t, r, _)| t.starts_with(&title) && place.rect.expand(2.0).contains_rect(*r))
-            .map(|(t, ..)| t[title.len()..].to_owned())
-            .next()
+            .find(|(t, r, _)| *t == title && place.rect.expand(2.0).contains_rect(*r))
             .unwrap_or_else(|| panic!("{title} is not drawn in its place"));
-        let words = heading.strip_prefix(" · ").map(str::to_owned);
-        groups.extend(s.controls.iter().map(|(k, _)| (*k, words.clone())));
+        groups.extend(s.controls.iter().map(|(k, _)| (*k, heading.2)));
     }
     let mut out = Vec::new();
-    for (i, (k, rect)) in at.iter().enumerate() {
+    for (k, rect) in &at {
         let c = &d.controls[*k];
         let y = rect.expand(2.0).y_range();
         let label = all
@@ -203,24 +199,14 @@ fn read(drawing: &Drawing, d: &Description) -> Vec<Drawn> {
             .filter(|(_, r, _)| r.min.x > drawing.inspector.min.x)
             .map(|(_, _, a)| *a)
             .next();
-        let end = at.get(i + 1).map_or(f32::INFINITY, |(_, r)| r.min.y);
-        let lines = all
-            .iter()
-            .filter(|(t, r, _)| {
-                t.starts_with("no effect") && r.center().y >= rect.min.y && r.center().y < end
-            })
-            .map(|(t, ..)| t.clone())
-            .collect();
         out.push(Drawn {
             uniform: c.uniform.clone(),
             alpha: label.unwrap_or_else(|| panic!("{}: no label drawn", c.label)),
-            lines,
-            group: groups[k].clone(),
+            heading: groups[k],
         });
     }
-    let lines = all.iter().filter(|(t, ..)| t.starts_with("no effect"));
-    let held: usize = out.iter().map(|d| d.lines.len()).sum();
-    assert_eq!(lines.count(), held, "a line of no control's");
+    let line = all.iter().find(|(t, ..)| t.contains("no effect"));
+    assert_eq!(line, None, "a control's words are on the page");
     out
 }
 
@@ -239,77 +225,60 @@ fn said(m: &Matters) -> Option<String> {
 }
 
 /// Asserts that `drawn` is dimmed, against the same controls `plain`, exactly where `engine` says a control cannot
-/// matter, with the engine's setting in words; returns the dimmed uniforms. A gradient that edits several uniforms is
-/// dimmed where none of them can matter, and says one's setting.
+/// matter, a gradient where none of its stops can, and a heading where no control under it can; and that `words` has the
+/// engine's setting for each. Returns the dimmed uniforms.
 fn check_dimmed(
     drawn: &[Drawn],
     plain: &[Drawn],
     d: &Description,
     engine: &[Standing],
+    words: &dyn Fn(&ControlView) -> Option<String>,
 ) -> BTreeSet<String> {
-    let of = |u: &str| {
-        let s = engine.iter().find(|s| s.uniform == u);
-        &s.unwrap_or_else(|| panic!("no standing for {u}")).matters
-    };
-    // What a control says: of a gradient's stops, the one nearest to mattering.
-    let words = |c: &ControlView| -> Option<String> {
+    let each = |c: &ControlView| -> Vec<Option<String>> {
         let stops = c.stops.iter().map(|s| s.uniform.as_str());
-        let each = std::iter::once(c.uniform.as_str()).chain(stops);
-        let each: Vec<String> = each.map(|u| said(of(u))).collect::<Option<_>>()?;
-        let nearest = |w: &String| (!w.contains("matters when"), !w.contains("single"));
-        each.into_iter().min_by_key(nearest)
+        std::iter::once(c.uniform.as_str())
+            .chain(stops)
+            .map(|u| {
+                let s = engine.iter().find(|s| s.uniform == u);
+                said(&s.unwrap_or_else(|| panic!("no standing for {u}")).matters)
+            })
+            .collect()
     };
-    // What its section's heading says: the words of each control there, where they are one.
-    let shared = |c: &ControlView| -> Option<String> {
-        let shown = d.controls.iter().filter(|b| b.control != Control::Hidden);
-        let group = shown.filter(|b| b.group == c.group);
-        let mut each: BTreeSet<Option<String>> = group.map(words).collect();
-        let one = each.pop_first().flatten();
-        one.filter(|_| each.is_empty())
-    };
+    let dead = |c: &ControlView| each(c).iter().all(Option::is_some);
+    let near = |got: f32, want: f32| (got - want).abs() < 0.02;
     let mut dimmed = BTreeSet::new();
     assert_eq!(drawn.len(), plain.len());
     for c in d.controls.iter().filter(|c| is_drawn(c)) {
-        let uniforms = || {
-            let stops = c.stops.iter().map(|s| s.uniform.as_str());
-            std::iter::once(c.uniform.as_str()).chain(stops)
-        };
         let find = |all: &[Drawn]| {
             let found = all.iter().find(|d| d.uniform == c.uniform);
             found.expect("a control").clone()
         };
         let (now, was) = (find(drawn), find(plain));
-        assert!(was.lines.is_empty() && was.group.is_none(), "{was:?}");
-        let each: Vec<Option<String>> = uniforms().map(|u| said(of(u))).collect();
         let ratio = now.alpha / was.alpha;
-        if each.iter().all(Option::is_some) {
-            assert!(
-                (ratio - DIMMED).abs() < 0.02,
-                "{} cannot matter and is drawn as if it could: {ratio}",
-                c.uniform
-            );
-            let says: Vec<&String> = now.lines.iter().chain(&now.group).collect();
-            assert_eq!(says.len(), 1, "{}: no words, or twice", c.uniform);
-            let line = Some(says[0].clone());
-            assert!(
-                each.contains(&line),
-                "{} says {line:?}, the engine {each:?}",
-                c.uniform
-            );
-            assert_eq!(now.group, shared(c), "{}: its group's heading", c.uniform);
+        let want = if dead(c) { DIMMED } else { 1.0 };
+        assert!(near(ratio, want), "{}: {ratio}, not {want}", c.uniform);
+        let mut group = d.controls.iter().filter(|b| b.group == c.group);
+        let whole = group.all(|b| b.control == Control::Hidden || dead(b));
+        let want = if whole { DIMMED } else { 1.0 };
+        let ratio = now.heading / was.heading;
+        assert!(near(ratio, want), "{}'s heading: {ratio}", c.uniform);
+        let says = words(c);
+        if dead(c) {
+            // Of a gradient's stops, the one nearest to mattering speaks.
+            let nearest = |w: &String| (!w.contains("matters when"), !w.contains("single"));
+            let want = each(c).into_iter().flatten().min_by_key(nearest);
+            assert_eq!(says, want, "{}: its words", c.uniform);
             dimmed.insert(c.uniform.clone());
         } else {
-            assert!(
-                (ratio - 1.0).abs() < 1e-3,
-                "{} can matter and is dimmed: {ratio}",
-                c.uniform
-            );
-            let stops: Vec<String> = each.into_iter().flatten().collect();
-            assert_eq!(now.lines, stops, "{}: its words", c.uniform);
-            assert_eq!(now.group, None, "{}: its group's heading", c.uniform);
+            assert_eq!(says, None, "{}: its words", c.uniform);
         }
     }
     dimmed
+}
+
+/// What the app says of a control where the engine answers `engine`.
+fn spoken(engine: &[Standing]) -> impl Fn(&ControlView) -> Option<String> + '_ {
+    |c| crate::stain::standing::words(c, engine)
 }
 
 /// A control can matter where nothing is dimmed: `g`'s node `id` drawn with `c`.
@@ -360,7 +329,9 @@ fn check_everywhere(bench: &mut Bench, all: &mut Standings, g: &StainGraph, id: 
     for at in settings(g, id) {
         let c = listed(all, &at, id);
         let got = drawn(bench, &at, &c, id);
-        dimmed += check_dimmed(&got, &plain, &c.described[&id], &judged(&at, id)).len();
+        let engine = judged(&at, id);
+        let words = spoken(&c.standing[&id]);
+        dimmed += check_dimmed(&got, &plain, &c.described[&id], &engine, &words).len();
     }
     dimmed
 }
@@ -394,7 +365,7 @@ fn a_dimmed_control_is_exactly_one_the_engine_says_cannot_matter() {
     let plain = drawn(&mut bench, &g, &silent(&c), id);
     let mut check = |c: &Content| {
         let got = drawn(&mut bench, &g, c, id);
-        check_dimmed(&got, &plain, &d, &engine)
+        check_dimmed(&got, &plain, &d, &engine, &spoken(&c.standing[&id]))
     };
     let dimmed = check(&c);
     assert_eq!(dimmed.len(), 9, "{dimmed:?}");
@@ -435,12 +406,8 @@ fn a_dimmed_control_is_exactly_one_the_engine_says_cannot_matter() {
         }));
     });
     rejects("no words", || {
-        let mut got = drawn(&mut bench, &g, &c, id);
-        for d in &mut got {
-            d.lines.clear();
-            d.group = None;
-        }
-        check_dimmed(&got, &plain, &d, &engine);
+        let got = drawn(&mut bench, &g, &c, id);
+        check_dimmed(&got, &plain, &d, &engine, &|_| None);
     });
 }
 
@@ -463,54 +430,46 @@ fn colour(ctx: Ctx) -> vec3<f32> {
 }
 "#;
 
+/// The words drawn with the pointer resting on the label of the `k`th control of `g`'s node `id`.
+fn hovered(bench: &mut Bench, g: &StainGraph, c: &Content, id: NodeId, k: usize) -> Vec<String> {
+    let at = |d: &Drawing| {
+        let place = d.keyboard.place_of(controls::scope(k));
+        place.expect("the control").rect.left_center() + egui::vec2(6.0, 0.0)
+    };
+    let to = at(&bench.draw(g, c, id, &[]));
+    bench.pointer = Some(to);
+    let last = [(); 2].map(|()| bench.draw(g, c, id, &[]));
+    bench.pointer = Some(egui::pos2(0.0, 0.0));
+    let all = texts(&last[1].shapes).into_iter().map(|(t, ..)| t);
+    all.filter(|t| t.contains("no effect")).collect()
+}
+
+/// Asserts that each control of `g`'s node `id` says on hover what `want` has for its uniform.
+fn check_hovers(bench: &mut Bench, g: &StainGraph, c: &Content, id: NodeId, want: &[(&str, &str)]) {
+    let d = &c.described[&id];
+    for (uniform, words) in want {
+        let k = d.controls.iter().position(|c| c.uniform == *uniform);
+        let got = hovered(bench, g, c, id, k.expect("a control"));
+        let said = got.iter().any(|t| t == words) || (words.is_empty() && got.is_empty());
+        assert!(said, "{uniform} says {got:?}, not {words:?}");
+    }
+}
+
 #[test]
-fn a_group_says_a_shared_reason_once_and_every_dimmed_control_carries_the_words() {
+fn a_dimmed_controls_hover_has_its_words() {
     let (mut bench, mut all) = (tall(), Standings::default());
     let (g, id) = holding(NodeKind::Map, Occupant::Custom(GROUPS.to_owned()));
     check_everywhere(&mut bench, &mut all, &g, id);
     let c = listed(&mut all, &g, id);
-    let d = c.described[&id].clone();
-    let plain = drawn(&mut bench, &g, &silent(&c), id);
-    let got = drawn(&mut bench, &g, &c, id);
-    let says = |u: &str| {
-        let d = got.iter().find(|d| d.uniform == u).expect("a control");
-        (d.lines.clone(), d.group.clone())
-    };
-    let full = "no effect now · matters when “Mode” is full".to_owned();
-    let never = "no effect · its shader never uses it".to_owned();
-    assert_eq!(says("x"), (vec![], Some(full.clone())));
-    assert_eq!(says("y"), (vec![], Some(full.clone())));
-    assert_eq!(says("z"), (vec![full], None));
-    assert_eq!(says("w"), (vec![never], None));
-    check_dimmed(&got, &plain, &d, &judged(&g, id));
-    for (what, u) in [("a heading's words removed", "y"), ("a control's own", "w")] {
-        rejects(what, || {
-            let mut got = got.clone();
-            let of = got.iter_mut().find(|d| d.uniform == u);
-            let of = of.expect("a control");
-            of.lines.clear();
-            of.group = None;
-            check_dimmed(&got, &plain, &d, &judged(&g, id));
-        });
-    }
-    // The palette's group of nine says it once.
-    let palette = engine::contract::legend::outcome_palette().to_owned();
-    let (g, id) = holding(NodeKind::Map, Occupant::Named(palette));
-    let c = listed(&mut all, &g, id);
-    let mut check_once = |c: &Content| {
-        let drawing = bench.draw(&g, c, id, &[]);
-        let all = texts(&drawing.shapes);
-        let words = all.iter().filter(|(t, ..)| t.contains("no effect"));
-        assert_eq!(words.count(), 1, "said once");
-    };
-    check_once(&c);
-    rejects("one of the nine of another reason", || {
-        let mut said = judged(&g, id);
-        let one = said.iter_mut().find(|s| s.uniform == "oklab_bounded");
-        one.expect("a control").matters = Matters::Never;
-        let mut c = c.clone();
-        c.standing.insert(id, said.into());
-        check_once(&c);
+    let full = "no effect now · matters when “Mode” is full";
+    let never = "no effect · its shader never uses it";
+    let want = [("mode", ""), ("x", full), ("z", full), ("w", never)];
+    check_hovers(&mut bench, &g, &c, id, &want);
+    rejects("another control's words", || {
+        check_hovers(&mut bench, &g, &c, id, &[("w", full)])
+    });
+    rejects("words with nothing dimmed", || {
+        check_hovers(&mut bench, &g, &silent(&c), id, &want)
     });
 }
 
@@ -521,31 +480,28 @@ fn what_no_setting_lets_matter_says_so_and_what_cannot_be_judged_is_drawn_as_eve
     let dimmed = check_everywhere(&mut bench, &mut all, &g, id);
     assert!(dimmed > 10, "{dimmed}");
     let c = listed(&mut all, &g, id);
-    let got = drawn(&mut bench, &g, &c, id);
-    let lines = |u: &str| {
-        got.iter()
-            .find(|d| d.uniform == u)
-            .expect("it")
-            .lines
-            .clone()
+    let view = |u: &str| {
+        let d = &c.described[&id];
+        d.controls.iter().find(|c| c.uniform == u).expect("it")
     };
-    let cool = "no effect now · matters when “Mode” is cool";
-    assert_eq!(lines("cool"), [cool]);
-    assert_eq!(lines("dark"), [cool], "the whole gradient");
-    assert_eq!(lines("low"), [cool], "its second stop alone");
-    assert_eq!(
-        lines("deep"),
-        ["no effect now · no single setting would change that"]
-    );
-    assert_eq!(lines("gain"), ["no effect · its shader never uses it"]);
-    assert_eq!(lines("warm"), [""; 0]);
+    let says = |u: &str| crate::stain::standing::words(view(u), &c.standing[&id]);
+    let cool = Some("no effect now · matters when “Mode” is cool".to_owned());
+    assert_eq!(says("cool"), cool);
+    assert_eq!(says("dark"), cool, "the whole gradient");
+    assert_eq!(says("low"), None, "its first stop can matter");
+    let stop = |u| crate::stain::standing::stop_words(view("low"), u, &c.standing[&id]);
+    assert_eq!((stop("low"), stop("high")), (None, cool.clone()));
+    let single = "no effect now · no single setting would change that";
+    assert_eq!(says("deep").as_deref(), Some(single));
+    let never = "no effect · its shader never uses it";
+    assert_eq!(says("gain").as_deref(), Some(never));
+    assert_eq!(says("warm"), None);
     // A relabelled choice is said by its new label.
     let relabelled = FIXTURE.replace("\"Mode\"", "\"Look\"");
     let (g, id) = holding(NodeKind::Map, Occupant::Custom(relabelled));
     let c = listed(&mut all, &g, id);
-    let got = drawn(&mut bench, &g, &c, id);
-    let cool = got.iter().find(|d| d.uniform == "cool").expect("it");
-    assert_eq!(cool.lines, ["no effect now · matters when “Look” is cool"]);
+    let look = "no effect now · matters when “Look” is cool";
+    check_hovers(&mut bench, &g, &c, id, &[("cool", look)]);
     // Code that does not compile cannot be judged.
     let check_plain = |bench: &mut Bench, text: String| {
         let (g, id) = holding(NodeKind::Map, Occupant::Custom(text));
@@ -627,11 +583,29 @@ fn on_gated() -> (App<MockSide>, Headless, NodeId) {
     (app, h, id)
 }
 
-/// The lines drawn in the inspector.
-fn lines(app: &mut App<MockSide>, h: &mut Headless) -> usize {
-    let drawn = names(&super::support::names(h, app));
-    let line = |t: &&String| t.contains("no effect");
-    drawn.iter().filter(line).count()
+/// How many controls of the node selected are drawn dimmed.
+fn dimmed(app: &mut App<MockSide>, h: &mut Headless) -> usize {
+    let out = h.frame(app, Vec::new());
+    dimmed_in(&out, h, app)
+}
+
+fn dimmed_in(out: &egui::FullOutput, h: &Headless, app: &App<MockSide>) -> usize {
+    let g = graph(app);
+    let id = app.stain.selected().expect("a node selected");
+    let labels: Vec<String> = content(g).described[&id]
+        .controls
+        .iter()
+        .map(|c| c.label.clone())
+        .collect();
+    let ppp = h.pixels_per_point();
+    let inspector = Regions::new(&Layout::new(h.screen(), ppp), ppp, false).right;
+    let shapes: Vec<Shape> = out.shapes.iter().map(|s| s.shape.clone()).collect();
+    let full = 255.0 * DIMMED;
+    let mut all = texts(&shapes);
+    all.retain(|(t, r, a)| {
+        labels.contains(t) && inspector.contains(r.min) && (a - full).abs() < 2.0
+    });
+    all.len()
 }
 
 /// Asserts that each step of [`steps`] by the keyboard edits its uniform on the gated node, one `SetField` each.
@@ -650,14 +624,9 @@ fn check_keyboard(locked: bool) {
     let (mut got, mut want) = (Vec::new(), Vec::new());
     for (scope, uniform, expected) in steps() {
         go(&mut app, &mut h, scope);
-        assert!(lines(&mut app, &mut h) > 5, "{scope}: nothing is dimmed");
+        assert!(dimmed(&mut app, &mut h) > 5, "{scope}: nothing is dimmed");
         let (g0, depth) = (graph(&app).clone(), app.snapshot().history.undo_depth);
-        press(&mut h, &mut app, Key::Enter, Modifiers::NONE);
-        if app.view.focus.mode == KeyMode::Interaction {
-            press(&mut h, &mut app, Key::ArrowRight, Modifiers::NONE);
-            press(&mut h, &mut app, Key::Enter, Modifiers::NONE);
-        }
-        let _ = h.frame(&mut app, Vec::new());
+        step_focused(&mut h, &mut app);
         assert_ne!(graph(&app), &g0, "{scope}: no edit");
         assert_eq!(app.snapshot().history.undo_depth, depth + 1, "{scope}");
         got.push((uniform, value(&app, id, uniform)));
@@ -671,7 +640,6 @@ fn check_mouse(locked: bool) {
     let (mut app, mut h, id) = on_gated();
     let clicks = [
         ("stain_insp_param_4", "invert"),
-        ("stain_insp_param_0_1", "mode"),
         ("stain_insp_param_5_0", "mask"),
         ("stain_insp_param_2", "scale"),
         ("stain_insp_param_3", "strength"),
@@ -684,7 +652,7 @@ fn check_mouse(locked: bool) {
     app.set_field(preset);
     for (scope, uniform) in clicks {
         go(&mut app, &mut h, scope);
-        assert!(lines(&mut app, &mut h) > 5, "{scope}: nothing is dimmed");
+        assert!(dimmed(&mut app, &mut h) > 5, "{scope}: nothing is dimmed");
         let (before, depth) = (value(&app, id, uniform), app.snapshot().history.undo_depth);
         click_scope(&mut h, &mut app, scope);
         let _ = h.frame(&mut app, Vec::new());
@@ -735,7 +703,7 @@ fn the_keys_reach_every_dimmed_control() {
         }
     }
     assert!(widgets > 200, "{widgets} widgets");
-    assert!(lines(&mut app, &mut h) > 5, "nothing is dimmed");
+    assert!(dimmed(&mut app, &mut h) > 5, "nothing is dimmed");
 }
 
 // ── Off the frame ──────────────────────────────────────────────────────────────────────────────────────────────────
@@ -820,7 +788,7 @@ fn check_frames(text: &str, least: usize, rest: usize, broken: Broken) {
         out.viewport_output[&egui::ViewportId::ROOT].repaint_delay
     };
     for _ in 0..10 {
-        assert_eq!(lines(&mut app, &mut h), 0, "dimmed with no answer");
+        assert_eq!(dimmed(&mut app, &mut h), 0, "dimmed with no answer");
         assert_eq!(
             delay(&mut app, &mut h),
             Duration::ZERO,
@@ -830,8 +798,8 @@ fn check_frames(text: &str, least: usize, rest: usize, broken: Broken) {
     assert!(app.standings.pending());
     release.send(()).expect("the thread waits");
     app.standings.wait();
-    let dimmed = lines(&mut app, &mut h);
-    assert!(dimmed >= least, "{dimmed} lines");
+    let shown = dimmed(&mut app, &mut h);
+    assert!(shown >= least, "{shown} dimmed");
     let after: Vec<Duration> = (0..rest).map(|_| delay(&mut app, &mut h)).collect();
     let last = after[rest - 1];
     assert_ne!(last, Duration::ZERO, "still asked for: {after:?}");
@@ -867,12 +835,7 @@ fn an_answer_is_drawn_in_the_frames_it_asks_for() {
     let mut shown = 0;
     loop {
         let out = h.frame(&mut app, Vec::new());
-        shown = shown.max(
-            names(&h.names(&out))
-                .iter()
-                .filter(|t| t.starts_with("no effect"))
-                .count(),
-        );
+        shown = shown.max(dimmed_in(&out, &h, &app));
         if out.viewport_output[&egui::ViewportId::ROOT].repaint_delay != Duration::ZERO {
             break;
         }

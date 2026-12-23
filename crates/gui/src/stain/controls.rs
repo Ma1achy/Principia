@@ -1,29 +1,29 @@
 //! The inspector's controls, drawn from a node's description: every control of the fixed set
 //! (`render::assemble::declare`), in sections by control group, each section folding. One list, [`sections`], is what
 //! is drawn, what joins the keyboard's scopes and what a click, Enter or an arrow acts on, so none can be drawn and not
-//! reached. Every widget is drawn in the panel, none in a popup: a popup's widgets are on a layer of their own, which
-//! the scopes do not reach.
+//! reached. A choice and a field picker are a dropdown: one scope, which opens the editor's popup ([`super::popup`]),
+//! whose rows take the keys themselves.
 //!
-//! Enter on a toggle, a choice's value or a flag acts as its click; on a colour, a gradient or a vector it goes into
+//! Enter on a toggle, a dropdown or a flag acts as its click; on a colour, a gradient or a vector it goes into
 //! its channels, stops or components; and on a number it starts interaction, in which the arrows step it, ×10 with
 //! Shift and ×0.1 with Alt. A step is a hundredth of a slider's range (of its logarithm's, a log slider's; one at
 //! least, of whole numbers), one of a stepper or of an 8-bit channel, and a degree of an angle.
 //!
-//! A control that cannot change the picture now is dimmed, with why in words under it, or on its section's heading where
-//! every control there shares them ([`standing`]), and acts as it always does.
+//! A control that cannot change the picture now is dimmed, why on hover ([`standing`]), and acts as it always does.
 
 use std::collections::BTreeSet;
 use std::sync::OnceLock;
 
 use eframe::egui::{
-    self, vec2, Button, Color32, DragValue, Rect, RichText, Sense, Slider, Stroke, Ui, WidgetInfo,
+    self, vec2, Color32, DragValue, Rect, RichText, Sense, Slider, Stroke, Ui, WidgetInfo,
     WidgetType,
 };
 use engine::contract::display::fields;
 use engine::contract::stain::assembled::source_fields;
 use engine::contract::stain::describe::{Control, ControlView, Description, Standing, UniformType};
 
-use super::{intern, standing};
+use super::popup::{Item, Popup};
+use super::{intern, picture, standing, Drop};
 use crate::keyboard::scopes::{Adjust, Base, Scope, ScopeId, StepKind};
 use crate::windows::Keys;
 
@@ -47,21 +47,9 @@ pub enum Act {
     Set(String, Vec<f64>),
     /// The arrows step a component.
     Step(Step),
-    /// Nothing: the keys type into it.
-    Type,
-    /// A click opens or closes the field picker's group of this title; Enter goes into its fields.
-    Fold(String),
+    /// Enter or a click opens its options in the popup ([`options`]).
+    Drop,
 }
-
-/// What the field pickers show: the search typed, and the groups closed, by title.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Picker {
-    pub search: String,
-    pub closed: BTreeSet<String>,
-}
-
-/// The field picker's search hint, in the form of the library's.
-pub const SEARCH_HINT: &str = "filter fields…";
 
 /// The group of the fields the field descriptions do not describe.
 pub const OTHER: &str = "Other";
@@ -121,17 +109,6 @@ pub fn field_groups(names: &[String]) -> Vec<(&'static str, Vec<usize>)> {
     out
 }
 
-/// Whether the search `search` passes the field `name` of group `title`: its label, symbol, id or search words
-/// ([`fields::Field::passes`]), or its group's title, holds the search's text, case aside; an empty search passes every
-/// field.
-pub fn passes(search: &str, title: &str, name: &str) -> bool {
-    let own = match described(name) {
-        Some(f) => f.passes(search),
-        None => super::library::passes(name, search),
-    };
-    own || super::library::passes(title, search)
-}
-
 /// A component the arrows step.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Step {
@@ -170,17 +147,11 @@ pub struct Section {
     pub controls: Vec<(usize, Part)>,
 }
 
-/// `d`'s controls in sections, each group where its first control is, a field picker showing all its fields. A hidden
-/// control is in none.
+/// `d`'s controls in sections, each group where its first control is. A hidden control is in none.
 pub fn sections(d: &Description) -> Vec<Section> {
-    sections_in(d, &Picker::default())
-}
-
-/// [`sections`], a field picker showing what `picker` lets it.
-pub fn sections_in(d: &Description, picker: &Picker) -> Vec<Section> {
     let mut out: Vec<Section> = Vec::new();
     for (k, c) in d.controls.iter().enumerate() {
-        let Some(part) = part(k, c, picker) else {
+        let Some(part) = part(k, c) else {
             continue;
         };
         let title = c.group.as_deref().unwrap_or(UNGROUPED);
@@ -241,7 +212,7 @@ fn by(c: &ControlView) -> By {
 }
 
 /// Control `c`, at place `k`, as scopes; none where it is hidden.
-fn part(k: usize, c: &ControlView, picker: &Picker) -> Option<Part> {
+fn part(k: usize, c: &ControlView) -> Option<Part> {
     let id = scope(k);
     let label = intern(&c.label);
     let step = |at: usize, by: By| {
@@ -279,9 +250,11 @@ fn part(k: usize, c: &ControlView, picker: &Picker) -> Option<Part> {
         // The editors of version 2's types (a gradient with its own stops, a list, a lut and an image) are not drawn
         // yet: their value is more than a few numbers, and the editor for each is its own piece of work.
         Control::Hidden | Control::List | Control::Curve | Control::ImagePicker => return None,
-        // The plan is unclear here; chose to list every field, though a `field` declared without `any` takes only its
-        // default's kind, because the description does not say which: the graph refuses the others, and nothing changes.
-        Control::FieldPicker => group(picker_parts(id, c, picker)),
+        Control::FieldPicker | Control::Choice(_) => Part {
+            scope: Scope::control(id, label),
+            act: Act::Drop,
+            parts: Vec::new(),
+        },
         Control::Gradient(stops) if stops.is_empty() => return None,
         Control::Slider => value(StepKind::Bounded, By::Share),
         Control::LogSlider => value(StepKind::Bounded, By::Log),
@@ -292,7 +265,6 @@ fn part(k: usize, c: &ControlView, picker: &Picker) -> Option<Part> {
             act: Act::Set(c.uniform.clone(), vec![f64::from(first(&c.value) == 0.0)]),
             parts: Vec::new(),
         },
-        Control::Choice(names) => group(sets(names, &|j| j as f64)),
         Control::Flags(names) => {
             let bits = first(&c.value) as u32;
             group(sets(names, &|j| f64::from(bits ^ (1 << j))))
@@ -332,52 +304,50 @@ pub fn field_names() -> &'static [String] {
     NAMES.get_or_init(|| source_fields().unwrap_or_default())
 }
 
-/// The scope of the field picker `of`'s search.
-pub fn search_scope(of: ScopeId) -> ScopeId {
-    intern(&format!("{of}_search"))
-}
-
-/// The scope of the field picker `of`'s group `g`.
-fn group_scope(of: ScopeId, g: usize) -> ScopeId {
-    intern(&format!("{of}_group_{g}"))
-}
-
-/// The field picker `c`'s parts, in scope `id`: its search, then each group with a field the search passes, its fields
-/// under it unless it is closed. The field picked is always listed, so it stays in reach whatever the search.
-fn picker_parts(id: ScopeId, c: &ControlView, picker: &Picker) -> Vec<Part> {
-    let picked = first(&c.value) as usize;
-    let mut out = vec![Part {
-        scope: Scope::text(search_scope(id), "filter fields"),
-        act: Act::Type,
-        parts: Vec::new(),
-    }];
-    let names = &c.fields;
-    for (g, (title, fields)) in field_groups(names).iter().enumerate() {
-        let shown: Vec<usize> = fields
-            .iter()
-            .copied()
-            .filter(|&j| j == picked || passes(&picker.search, title, &names[j]))
-            .collect();
-        if shown.is_empty() {
-            continue;
+/// The rows the dropdown of `c` lists, each with the value it sets.
+// The plan is unclear here; chose to list every field, though a `field` declared without `any` takes only its default's
+// kind, because the description does not say which: the graph refuses the others, and nothing changes.
+pub fn options(c: &ControlView) -> Vec<(Item, f64)> {
+    let now = first(&c.value);
+    if let Control::Choice(names) = &c.control {
+        let item = |j: usize, name: &String| {
+            let item = Item::new(name, "", "", "").picture(picture::named(name));
+            (item.current(now == j as f64), j as f64)
+        };
+        return names.iter().enumerate().map(|(j, n)| item(j, n)).collect();
+    }
+    let mut out = Vec::new();
+    for (title, places) in field_groups(&c.fields) {
+        for j in places {
+            let item = field_item(&c.fields[j], title);
+            out.push((item.current(now == j as f64), j as f64));
         }
-        let closed = picker.closed.contains(*title);
-        let rows = shown
-            .into_iter()
-            .filter(|&j| !closed || j == picked)
-            .map(|j| Part {
-                scope: Scope::control(inner(id, j), field_label(&names[j])),
-                act: Act::Set(c.uniform.clone(), vec![j as f64]),
-                parts: Vec::new(),
-            })
-            .collect();
-        out.push(Part {
-            scope: Scope::group(group_scope(id, g), title),
-            act: Act::Fold((*title).to_owned()),
-            parts: rows,
-        });
+    }
+    for a in fields::ABSENT {
+        let instead = fields::field(a.instead).map_or("", |f| f.description.label);
+        let item = Item::new(a.label, "Absent", &format!("see {instead}"), a.group);
+        out.push((item.disabled(true), now));
     }
     out
+}
+
+/// The row of the field `name` under `group`: its type and what reads it, found by its symbol and its other names too.
+pub fn field_item(name: &str, group: &str) -> Item {
+    let Some(f) = described(name) else {
+        return Item::new(field_label(name), group, "", name);
+    };
+    let d = f.description;
+    let kind = match f.kind {
+        fields::Kind::Categorical { .. } => "category",
+        fields::Kind::Flag { .. } => "flag",
+        fields::Kind::Number { .. } => "scalar",
+        fields::Kind::Vector { .. } => "vector",
+        fields::Kind::Point { .. } => "point",
+    };
+    let symbol = d.symbol.map_or("", |(_, ascii)| ascii);
+    let names = format!("{name} {symbol} {} {}", d.search.join(" "), d.about);
+    let about = format!("{kind} · {}", d.path);
+    Item::new(d.label, group, &about, &names).picture(picture::field(name))
 }
 
 /// A vector's components' names.
@@ -524,10 +494,8 @@ pub struct Draw<'a, 'k> {
     pub edits: &'a mut Vec<(String, Vec<f64>)>,
     /// What the engine says of the node's uniforms.
     pub standing: &'a [Standing],
-    /// Whether the section's heading says why none of its controls can matter, so they do not.
-    pub shared: bool,
-    /// What the field pickers show; their search is typed into it.
-    pub picker: &'a mut Picker,
+    /// The dropdown open, placed under its box as that is drawn.
+    pub drop: &'a mut Option<Drop>,
     /// The uniforms the node's editor cannot hold ([`super::morph`]): dimmed, with a hover tip.
     pub unmappable: &'a [String],
 }
@@ -551,28 +519,19 @@ impl Draw<'_, '_> {
 /// The hover tip of a control the editor cannot hold.
 pub const UNMAPPABLE: &str = "no place in this editor";
 
-/// How far in the words under a dimmed control start, in points.
-const WORDS_INDENT: i8 = 10;
-
-/// Draws `control`, dimmed where there are words of `why`, over them unless they are `shared`.
-fn dimmed(ui: &mut Ui, why: Option<String>, shared: bool, control: impl FnOnce(&mut Ui)) {
-    let full = ui.opacity();
-    if why.is_some() {
+/// Draws `control`, dimmed where there are words of `why`, which are its hover's.
+fn dimmed(ui: &mut Ui, why: Option<String>, control: impl FnOnce(&mut Ui)) {
+    let Some(why) = why else {
+        return control(ui);
+    };
+    let drawn = ui.scope(|ui| {
         ui.multiply_opacity(standing::DIMMED);
-    }
-    control(ui);
-    ui.set_opacity(full);
-    if let Some(why) = why.filter(|_| !shared) {
-        // Under its control, nearer it than the next.
-        ui.add_space(-0.5 * ui.spacing().item_spacing.y);
-        egui::Frame::NONE
-            .inner_margin(egui::Margin {
-                left: WORDS_INDENT,
-                bottom: 2,
-                ..Default::default()
-            })
-            .show(ui, |ui| ui.label(RichText::new(why).small().weak()));
-    }
+        control(ui);
+    });
+    // Over the control, not under it: a widget that takes clicks keeps the hover from what is below it.
+    let over = drawn.response.id.with("why");
+    ui.interact(drawn.response.rect, over, Sense::hover())
+        .on_hover_text(why);
 }
 
 /// Draws control `c` as `part`.
@@ -583,7 +542,7 @@ pub fn show(ui: &mut Ui, c: &ControlView, part: &Part, draw: &mut Draw<'_, '_>) 
         if flagged {
             ui.multiply_opacity(standing::DIMMED);
         }
-        dimmed(ui, why, draw.shared, |ui| control(ui, c, part, draw));
+        dimmed(ui, why, |ui| control(ui, c, part, draw));
     });
     if flagged {
         shown.response.on_hover_text(UNMAPPABLE);
@@ -593,7 +552,18 @@ pub fn show(ui: &mut Ui, c: &ControlView, part: &Part, draw: &mut Draw<'_, '_>) 
 fn control(ui: &mut Ui, c: &ControlView, part: &Part, draw: &mut Draw<'_, '_>) {
     match &c.control {
         Control::Hidden | Control::List | Control::Curve | Control::ImagePicker => {}
-        Control::FieldPicker => field_picker(ui, c, part, draw),
+        Control::FieldPicker | Control::Choice(_) => {
+            let shown = chosen(c);
+            let picture = match c.control {
+                Control::FieldPicker => picture::field(&shown.0),
+                _ => picture::named(&shown.0),
+            };
+            ui.horizontal(|ui| {
+                ui.label(&c.label);
+                let width = ui.available_width();
+                dropdown(ui, &shown.1, picture, width, 1.0, part.scope.id, draw);
+            });
+        }
         Control::Gradient(stops) if stops.is_empty() => {}
         Control::Slider | Control::LogSlider => slider(ui, c, part, draw),
         Control::Stepper => stepper(ui, c, part, draw),
@@ -602,12 +572,6 @@ fn control(ui: &mut Ui, c: &ControlView, part: &Part, draw: &mut Draw<'_, '_>) {
             let toggle = ui.checkbox(&mut on, &c.label);
             draw.put(part, &toggle);
         }
-        Control::Choice(names) => named(ui, c, part, draw, |ui, j| {
-            ui.add(Button::selectable(
-                first(&c.value) == j as f64,
-                names[j].as_str(),
-            ))
-        }),
         Control::Flags(names) => named(ui, c, part, draw, |ui, j| {
             let mut on = first(&c.value) as u32 & (1 << j) != 0;
             ui.checkbox(&mut on, names[j].as_str())
@@ -619,53 +583,66 @@ fn control(ui: &mut Ui, c: &ControlView, part: &Part, draw: &mut Draw<'_, '_>) {
     }
 }
 
-/// The field picker: its label, its search, and its groups, each heading folding a list of its fields.
-fn field_picker(ui: &mut Ui, c: &ControlView, part: &Part, draw: &mut Draw<'_, '_>) {
-    let shown = ui.vertical(|ui| {
-        ui.label(&c.label);
-        let mut parts = part.parts.iter();
-        if let Some(search) = parts.next() {
-            let edit = ui.add(
-                egui::TextEdit::singleline(&mut draw.picker.search)
-                    .hint_text(SEARCH_HINT)
-                    .desired_width(ui.available_width()),
-            );
-            draw.keys.place(search.scope.id, &edit);
-        }
-        for group in parts {
-            let Act::Fold(title) = &group.act else {
-                continue;
-            };
-            let arrow = if draw.picker.closed.contains(title) {
-                "▸"
-            } else {
-                "▾"
-            };
-            let heading = ui
-                .add(Button::new(RichText::new(format!("{arrow} {title}")).strong()).frame(false));
-            draw.put(group, &heading);
-            ui.indent(group.scope.id, |ui| {
-                for row in &group.parts {
-                    let Act::Set(_, value) = &row.act else {
-                        continue;
-                    };
-                    let picked = value.first() == c.value.first();
-                    let j = value.first().copied().unwrap_or(0.0) as usize;
-                    let name = c.fields.get(j).map_or("", String::as_str);
-                    let button = ui
-                        .add(Button::selectable(picked, row.scope.label))
-                        .on_hover_text(field_tooltip(name));
-                    draw.put(row, &button);
-                }
-            });
-        }
-        for a in fields::absent(&draw.picker.search) {
-            let instead = fields::field(a.instead).map_or("", |f| f.description.label);
-            ui.weak(format!("{} · absent · see {instead}", a.label));
-        }
-    });
-    draw.keys.place_rect(ui, part.scope.id, shown.response.rect);
+/// What the dropdown of `c` is on: its name, and what its box reads.
+pub fn chosen(c: &ControlView) -> (String, String) {
+    let names = match &c.control {
+        Control::Choice(names) => names,
+        _ => &c.fields,
+    };
+    let name = names.get(first(&c.value) as usize);
+    let name = name.cloned().unwrap_or_default();
+    let label = match c.control {
+        Control::FieldPicker => field_label(&name).to_owned(),
+        _ => name.clone(),
+    };
+    (name, label)
 }
+
+/// A dropdown's box, `width` wide at zoom 1, reading `text` beside `picture`: a click opens its popup, which it places.
+pub fn dropdown(
+    ui: &mut Ui,
+    text: &str,
+    picture: Option<picture::Picture>,
+    width: f32,
+    zoom: f32,
+    scope: ScopeId,
+    draw: &mut Draw<'_, '_>,
+) {
+    let (rect, response) =
+        ui.allocate_exact_size(vec2(width, BOX_H) * vec2(1.0, zoom), Sense::click());
+    response.widget_info(|| WidgetInfo::labeled(WidgetType::ComboBox, true, text));
+    let look = *ui.style().interact(&response);
+    let painter = ui.painter();
+    painter.rect_filled(rect, look.corner_radius, look.weak_bg_fill);
+    let ink = look.fg_stroke.color;
+    let mut left = rect.min.x + 6.0 * zoom;
+    if let Some(p) = picture {
+        let size = picture::SIZE * zoom;
+        let at = Rect::from_center_size(egui::pos2(left + size.x / 2.0, rect.center().y), size);
+        p.paint(painter, at, ink);
+        left = at.max.x + 8.0 * zoom;
+    }
+    let font = egui::FontId::proportional(13.0 * zoom);
+    let mut job = egui::text::LayoutJob::simple_singleline(text.to_owned(), font.clone(), ink);
+    job.wrap = egui::text::TextWrapping::truncate_at_width(rect.max.x - left - 18.0 * zoom);
+    let galley = ui.fonts_mut(|f| f.layout_job(job));
+    let at = egui::pos2(left, rect.center().y - galley.size().y / 2.0);
+    ui.painter().galley(at, galley, ink);
+    let arrow = rect.right_center() - vec2(6.0 * zoom, 0.0);
+    ui.painter()
+        .text(arrow, egui::Align2::RIGHT_CENTER, "▾", font, ink);
+    if response.clicked() {
+        draw.clicked.push(scope);
+    }
+    draw.keys.place(scope, &response);
+    if let Some(open) = draw.drop.as_mut().filter(|d| d.scope == scope) {
+        let at = rect.left_bottom() + vec2(0.0, 2.0);
+        open.popup.get_or_insert_with(|| Popup::new(at));
+    }
+}
+
+/// A dropdown's box's height.
+pub const BOX_H: f32 = 20.0;
 
 fn slider(ui: &mut Ui, c: &ControlView, part: &Part, draw: &mut Draw<'_, '_>) {
     let (lo, hi) = c.range.unwrap_or((0.0, 1.0));
@@ -806,7 +783,7 @@ fn stops(ui: &mut Ui, c: &ControlView, part: &Part, draw: &mut Draw<'_, '_>) {
         for (j, ((uniform, value), p)) in values.into_iter().zip(&part.parts).enumerate() {
             ui.push_id(j, |ui| {
                 let why = standing::stop_words(c, uniform, draw.standing);
-                dimmed(ui, why, false, |ui| {
+                dimmed(ui, why, |ui| {
                     swatch(ui, &stop_label(j), uniform, value, c.range, p, draw);
                 });
             });

@@ -23,6 +23,7 @@
 use eframe::egui::{self, pos2, vec2, Event, Key, Modifiers, PointerButton, Pos2, Rect};
 use engine::contract::render_state::{NodeId, NodeKind, Occupant, PortType, StainGraph};
 use engine::contract::set_field::{Edit, RenderField};
+use engine::contract::stain::describe::Accepts;
 use engine::contract::stain::edit::{apply, StainEdit};
 use engine::contract::stain::modes;
 use engine::contract::view_ui::Mode;
@@ -33,7 +34,7 @@ use gui::layout::Layout;
 use gui::mock::stain::{default_graph, COMBINER, OUT};
 use gui::mock::MockEngine;
 use gui::side::{EngineSide, MockSide};
-use gui::stain::canvas::{Drawn, TITLE_H};
+use gui::stain::canvas::{default_position, Adding, Drawn, OffPin, TITLE_H};
 use gui::stain::{palette, Regions};
 
 /// The mock's nodes (`gui::mock::stain::default_graph`): its two sources, its palette map and its fade map.
@@ -190,6 +191,30 @@ impl Rig {
         self.idle(2);
     }
 
+    /// The add menu, open.
+    fn menu(&self) -> Adding {
+        self.app
+            .stain
+            .canvas
+            .adding
+            .clone()
+            .expect("the menu is open")
+    }
+
+    /// The names of the rows the open menu shows, best first.
+    fn found(&self) -> Vec<String> {
+        let menu = self.menu();
+        let offered = menu.offered.expect("read once drawn");
+        let name = |&k: &usize| offered[k].0.name.clone();
+        menu.popup.found.iter().map(name).collect()
+    }
+
+    /// Types `text` into what has the focus.
+    fn type_text(&mut self, text: &str) {
+        let _ = self.frame(vec![Event::Text(text.to_owned())]);
+        self.idle(2);
+    }
+
     /// Whether any control is named `name`.
     fn shows(&mut self, name: &str) -> bool {
         self.names().iter().any(|n| n.name == name)
@@ -212,11 +237,6 @@ fn feeding(g: &StainGraph, to: NodeId, port: u32) -> Option<NodeId> {
         .into_iter()
         .find(|w| w.to == to && w.port == port)
         .map(|w| w.from)
-}
-
-/// The menu's rule, the oracle: a wire of type `from` is offered the nodes with an in-port of its own type.
-fn attaches(from: PortType, to: PortType) -> bool {
-    from == to
 }
 
 /// The nodes upstream of `id` in `g`: those that feed it, directly or through others.
@@ -361,60 +381,41 @@ fn stain_canvas_typed_wiring() {
     );
     rig.hold(rig.out_port(FATE), empty);
     rig.release(empty);
-    let menu = rig.app.stain.canvas.menu.clone().expect("the menu opened");
-    assert_eq!((menu.from, menu.ty), (FATE, PortType::Field));
+    let menu = rig.menu();
+    assert_eq!(menu.pin, OffPin::From(FATE, PortType::Field));
     let content = rig
         .app
         .side()
         .stain_content()
         .expect("the mock serves content");
     let all = palette::entries(&content);
-    let of_type = palette::accepting(all.clone(), PortType::Field);
     let what = rig.graph().gives(FATE).expect("read");
-    let offered = palette::taking(of_type.clone(), what);
-    // No mode on it would switch as it is wired.
-    let check_modes = |offered: &[(palette::Entry, u32)]| {
-        for (e, _) in offered {
-            if let Occupant::Named(name) = &e.occupant {
-                if modes::mode(name).is_some() {
-                    let what = what.expect("the source states a subtype");
-                    assert!(modes::takes(name, what).expect("read"), "{name} is offered");
-                }
+    let scalar = Accepts::Scalar;
+    assert_eq!(what, Some(modes::Arriving::Field(scalar)));
+    let offered = menu.offered.expect("read once drawn");
+    // The rule, restated: a map mode is offered where it takes a scalar, a maths node behind a map, and any other node
+    // where a field in-port says it takes a scalar or says nothing.
+    let takes = |e: &palette::Entry| {
+        if let Occupant::Named(name) = &e.occupant {
+            if e.kind == NodeKind::Map && modes::mode(name).is_some() {
+                return modes::takes(name, modes::Arriving::Field(scalar)).expect("read");
             }
         }
+        let port = |(k, t): (usize, &PortType)| {
+            let words = e.accepts.get(k).cloned().unwrap_or_default();
+            *t == PortType::Field && (words.is_empty() || words.contains(&scalar))
+        };
+        e.kind == NodeKind::Math || e.ins.iter().enumerate().any(port)
     };
-    check_modes(&offered);
-    rejects("every entry with a field in-port", || check_modes(&of_type));
-    let check_menu = |offered: &[(palette::Entry, u32)]| {
-        assert!(!offered.is_empty(), "the menu offers something");
-        for (e, port) in offered {
-            assert_eq!(
-                e.ins.get(*port as usize).copied(),
-                Some(PortType::Field),
-                "{} takes a field at its port {port}",
-                e.name
-            );
-        }
+    let names = |of: &[palette::Entry]| of.iter().map(|e| e.name.clone()).collect::<Vec<_>>();
+    let check_menu = |offered: &[palette::Entry]| {
+        let want: Vec<palette::Entry> = all.iter().filter(|e| takes(e)).cloned().collect();
+        assert!(!want.is_empty(), "the menu offers something");
+        assert_eq!(names(offered), names(&want));
     };
-    check_menu(&offered);
-    let sources: Vec<(palette::Entry, u32)> = all
-        .iter()
-        .filter(|e| e.kind == NodeKind::Source)
-        .map(|e| (e.clone(), 0))
-        .collect();
-    assert!(!sources.is_empty(), "the palette holds the sources");
-    rejects("the sources, which take no wire", || check_menu(&sources));
-    // Every entry with a field in-port is offered, and nothing else.
-    let expected = all
-        .iter()
-        .filter(|e| e.ins.iter().any(|&t| attaches(PortType::Field, t)))
-        .count();
-    assert_eq!(
-        of_type.len(),
-        expected,
-        "the menu is the palette filtered by §6"
-    );
-
+    let listed: Vec<palette::Entry> = offered.iter().map(|(e, _)| e.clone()).collect();
+    check_menu(&listed);
+    rejects("every node", || check_menu(&all));
     let pick = offered
         .iter()
         .find(|(e, _)| {
@@ -423,7 +424,8 @@ fn stain_canvas_typed_wiring() {
         .map(|(e, port)| (e.clone(), *port))
         .expect("a brightness node takes a field");
     let before = rig.graph();
-    rig.click_named(&pick.0.name);
+    rig.type_text(&pick.0.name);
+    rig.key(Key::Enter);
     let after = rig.graph();
     let made: Vec<_> = after
         .nodes()
@@ -438,7 +440,7 @@ fn stain_canvas_typed_wiring() {
         "the new node is wired from the source"
     );
     assert!(
-        rig.app.stain.canvas.menu.is_none(),
+        rig.app.stain.canvas.adding.is_none(),
         "the pick closes the menu"
     );
     let at = rig.app.stain.canvas.positions[&n.id];
@@ -906,15 +908,21 @@ fn wire_drag_filter_a_wire_dims_what_the_graph_refuses_and_offers_what_takes_its
         check_highlights(&other, PALETTE)
     });
     rig.release(empty);
-    let menu = rig.app.stain.canvas.menu.clone().expect("the menu opened");
-    assert_eq!((menu.from, menu.ty), (PALETTE, PortType::Vec3));
+    assert_eq!(rig.menu().pin, OffPin::From(PALETTE, PortType::Vec3));
     let content = rig.app.side().stain_content().expect("content");
     let all = palette::entries(&content);
-    let offered = palette::accepting(all.clone(), PortType::Vec3);
+    let what = rig.graph().gives(PALETTE).expect("read");
+    let offered = palette::accepting(all.clone(), PortType::Vec3, what);
     check_vec3_menu(&offered);
     let takers = all
         .iter()
         .filter(|e| e.kind != NodeKind::Source && e.ins.contains(&PortType::Vec3))
+        .filter(|e| match &e.occupant {
+            Occupant::Named(n) if e.kind == NodeKind::Map && modes::mode(n).is_some() => {
+                modes::takes(n, modes::Arriving::Colour).expect("read")
+            }
+            _ => true,
+        })
         .count();
     assert_eq!(
         offered.len(),
@@ -926,7 +934,7 @@ fn wire_drag_filter_a_wire_dims_what_the_graph_refuses_and_offers_what_takes_its
             && offered.iter().any(|(e, _)| e.kind == NodeKind::Map),
         "the menu holds combiners and maps"
     );
-    let fields = palette::accepting(all, PortType::Field);
+    let fields = palette::accepting(all, PortType::Field, None);
     rejects("the menu of a field wire", || check_vec3_menu(&fields));
     // The menu on screen lists them, and no source.
     let names = rig.names();
@@ -977,7 +985,10 @@ fn wire_remove_dragging_off_the_head() {
     rig.release(empty);
     let g1 = rig.graph();
     check_removed(&g0, &g1, COMBINER, 0);
-    assert!(rig.app.stain.canvas.menu.is_none(), "no create menu opens");
+    assert!(
+        rig.app.stain.canvas.adding.is_none(),
+        "no create menu opens"
+    );
     assert!(
         rig.drawn(COMBINER).sources[0].is_none(),
         "the in-port is drawn unwired, reading None"
@@ -1053,7 +1064,7 @@ fn wire_remove_a_click_on_a_head_keeps_the_wire_and_a_redirect_is_one_edit() {
 }
 
 /// Pass criterion: the right-click palette lists, under their headings, every source field by the picker's groups,
-/// then the map, combiner, constant and maths shaders in the inspector's order; no entry is OUT or a whole graph.
+/// then the source, map, combiner, constant and maths shaders in the inspector's order; no entry is OUT or a whole graph.
 fn check_palette(entries: &[palette::Entry], content: &gui::stain::Content) {
     use gui::stain::controls::{field_groups, field_label};
     let fields = engine::contract::stain::assembled::source_fields().expect("fields");
@@ -1066,6 +1077,12 @@ fn check_palette(entries: &[palette::Entry], content: &gui::stain::Content) {
             ));
         }
     }
+    let shaders = content
+        .choices
+        .iter()
+        .filter(|c| c.slot == NodeKind::Source && !matches!(c.occupant, Occupant::Field(_)));
+    let shaders = shaders.map(|c| ("Source".to_owned(), c.name.to_owned()));
+    want.extend(shaders);
     let sources: Vec<(String, String)> = entries
         .iter()
         .filter(|e| e.kind == NodeKind::Source)
@@ -1130,11 +1147,78 @@ fn node_palette_lists_the_sources_by_group_and_the_library_loads_whole_graphs() 
         check_palette(&shuffled, &content)
     });
     // The library is not a node source: each row loads a whole graph, with OUT.
-    let graphs: Vec<&StainGraph> = content.graphs.iter().flatten().collect();
+    let graphs: Vec<&StainGraph> = content.graphs.iter().collect();
     assert!(!graphs.is_empty(), "the library holds graphs");
     for g in graphs {
         assert!(g.nodes().count() >= 3, "a library row is a whole graph");
     }
+}
+
+/// Asserts that each node of the graph drawn is in its kind's column, no two at one place; `fresh`, that each is at its
+/// default place.
+fn check_placed(rig: &Rig, fresh: bool) {
+    let g = rig.graph();
+    let mut rows = std::collections::BTreeMap::new();
+    let mut taken = Vec::new();
+    for n in g.nodes() {
+        let at = rig.app.stain.canvas.positions[&n.id];
+        let column = default_position(n.kind, 0).x;
+        let k = rows.entry(column as i32).or_insert(0);
+        let home = default_position(n.kind, *k);
+        *k += 1;
+        assert!(
+            at.x == home.x && !taken.contains(&at),
+            "node {} is out of place",
+            n.id.0
+        );
+        assert!(!fresh || at == home, "node {} is not at home", n.id.0);
+        taken.push(at);
+    }
+}
+
+#[test]
+fn a_loaded_stain_and_its_undo_are_placed_afresh() {
+    let mut rig = Rig::new();
+    let opening = rig.graph();
+    rig.click_named("Who escapes");
+    let loaded = rig.graph();
+    assert_ne!(loaded, opening, "the row loads its stain");
+    let kind = |g: &StainGraph, id| g.nodes().find(|n| n.id == id).map(|n| n.kind);
+    assert!(
+        loaded
+            .nodes()
+            .any(|n| kind(&opening, n.id).is_some_and(|k| k != n.kind)),
+        "an id is another kind of node in each graph"
+    );
+    check_placed(&rig, true);
+    // The next stain has the same ids in the same columns, so only its loading can send a moved node home.
+    let map = loaded
+        .nodes()
+        .find(|n| n.kind == NodeKind::Map)
+        .expect("a map")
+        .id;
+    let moved = rig.app.stain.canvas.positions[&map] + egui::vec2(0.0, 40.0);
+    rig.app.stain.canvas.positions.insert(map, moved);
+    rig.idle(1);
+    assert_eq!(rig.app.stain.canvas.positions[&map], moved, "it stays put");
+    rig.click_named("Time to event");
+    let next = rig.graph();
+    assert_eq!(kind(&next, map), Some(NodeKind::Map));
+    check_placed(&rig, true);
+    rig.undo();
+    rig.undo();
+    rig.idle(2);
+    assert_eq!(rig.graph(), opening, "the load is undone");
+    check_placed(&rig, true);
+    // The places of the other graph's ids, as they stand without the fresh start.
+    let g = rig.graph();
+    for n in loaded.nodes().filter(|n| kind(&g, n.id).is_some()) {
+        let at = default_position(n.kind, 0);
+        rig.app.stain.canvas.positions.insert(n.id, at);
+    }
+    rejects("nodes at the last graph's places", || {
+        check_placed(&rig, false)
+    });
 }
 
 #[test]
@@ -1145,17 +1229,14 @@ fn node_palette_right_click_opens_it_and_a_pick_adds_an_unwired_node() {
     let entries = palette::entries(&content);
     // On a node: nothing opens.
     rig.right_click(rig.title(PALETTE));
-    assert_eq!(
-        rig.app.stain.canvas.add_menu, None,
-        "a node takes no palette"
-    );
+    assert_eq!(rig.app.stain.canvas.adding, None, "a node takes no palette");
     let empty = empty_point(&rig);
     let on_canvas: Vec<String> = rig.names().into_iter().map(|n| n.name).collect();
     rig.right_click(empty);
-    assert_eq!(rig.app.stain.canvas.add_menu, Some(empty));
+    assert_eq!((rig.menu().pin, rig.menu().popup.at), (OffPin::None, empty));
     // A press off it closes it, a right-click opens it again.
-    rig.click(empty + vec2(250.0, 0.0));
-    assert_eq!(rig.app.stain.canvas.add_menu, None);
+    rig.click(rig.canvas.min + vec2(4.0, 4.0));
+    assert_eq!(rig.app.stain.canvas.adding, None);
     rig.right_click(empty);
     let titles = ["Map", "Combiner", "Constant", "Maths", "Source · Time"];
     for t in titles {
@@ -1171,6 +1252,8 @@ fn node_palette_right_click_opens_it_and_a_pick_adds_an_unwired_node() {
         })
         .expect("a source to pick")
         .clone();
+    // Not the whole name, which the search would then show too.
+    rig.type_text(&pick.name[..pick.name.len() - 1]);
     rig.click_named(&pick.name);
     let after = rig.graph();
     let made: Vec<_> = after
@@ -1196,11 +1279,174 @@ fn node_palette_right_click_opens_it_and_a_pick_adds_an_unwired_node() {
     );
     assert_eq!(rig.app.stain.canvas.selection, [id].into());
     assert_eq!(
-        rig.app.stain.canvas.add_menu, None,
+        rig.app.stain.canvas.adding, None,
         "the pick closes the menu"
     );
     rig.undo();
     assert_eq!(rig.graph(), before, "one undo removes the node");
+}
+
+/// Asserts that `names`, the rows of an add menu, hold every one of `with` and none of `without`.
+fn check_offers(names: &[String], with: &[&str], without: &[&str]) {
+    let has = |n: &&str| names.iter().any(|m| m == n);
+    let missing: Vec<_> = with.iter().filter(|n| !has(n)).collect();
+    let extra: Vec<_> = without.iter().filter(|n| has(n)).collect();
+    assert!(
+        missing.is_empty() && extra.is_empty(),
+        "missing {missing:?}, offered {extra:?}"
+    );
+}
+
+/// Pass criterion: dragged off a scalar source, the menu holds the ramp, the curve, the bands and the maths, and neither
+/// the palette nor the hue wheel; off a categorical one, the palette and not the ramp.
+#[test]
+fn the_add_menu_off_an_out_pin_lists_what_takes_the_field() {
+    let scalar = |names: &[String]| {
+        let with = ["Colour ramp", "Curve", "Bands", "One minus", "Multiply"];
+        check_offers(names, &with, &["Palette", "Hue wheel"]);
+    };
+    let category = |names: &[String]| check_offers(names, &["Palette"], &["Colour ramp"]);
+    let mut rig = Rig::new();
+    let empty = empty_point(&rig);
+    let mut off = |from| {
+        rig.hold(rig.out_port(from), empty);
+        rig.release(empty);
+        let names = rig.found();
+        rig.key(Key::Escape);
+        assert_eq!(rig.app.stain.canvas.adding, None, "Esc closes it");
+        names
+    };
+    let (fate, outcome) = (off(FATE), off(OUTCOME));
+    scalar(&fate);
+    category(&outcome);
+    rejects("the category's menu", || scalar(&outcome));
+    rejects("the scalar's menu", || category(&fate));
+}
+
+/// Pass criterion: a maths node picked off a scalar pin is one edit that leaves the graph with no problem it did not
+/// have: a map stands between them, as a maths in-port reads no field.
+#[test]
+fn a_maths_node_off_a_scalar_pin_is_fed_through_a_map() {
+    let mut rig = Rig::new();
+    let before = rig.graph();
+    let empty = empty_point(&rig);
+    rig.hold(rig.out_port(FATE), empty);
+    rig.release(empty);
+    rig.type_text("one minus");
+    rig.key(Key::Enter);
+    let after = rig.graph();
+    let new = |kind| {
+        let made = |n: &&engine::contract::render_state::Node| {
+            n.kind == kind && before.node(n.id).is_none()
+        };
+        after.nodes().find(made).expect("added").id
+    };
+    let (maths, map) = (new(NodeKind::Math), new(NodeKind::Map));
+    let check = |g: &StainGraph| {
+        assert_eq!(feeding(g, maths, 0), Some(map));
+        assert_eq!(feeding(g, map, 0), Some(FATE));
+        assert_eq!(
+            g.problems().expect("read").len(),
+            before.problems().expect("read").len()
+        );
+    };
+    check(&after);
+    // The control: the source wired straight in.
+    let mut straight = after.clone();
+    straight
+        .connect(FATE, maths, 0)
+        .expect("no wire is refused");
+    rejects("a field wired into a value", || check(&straight));
+    rig.undo();
+    assert_eq!(rig.graph(), before, "one undo takes both nodes away");
+}
+
+/// Pass criterion: a wire dragged off an unwired in-pin lists only nodes whose out-port it takes, and the pick is wired
+/// into it, one edit.
+#[test]
+fn the_add_menu_off_an_in_pin_lists_what_feeds_it() {
+    let mut rig = Rig::new();
+    let empty = empty_point(&rig);
+    // Its wire is dragged off first, which opens nothing.
+    rig.hold(rig.in_port(PALETTE, 0), empty);
+    rig.release(empty);
+    assert_eq!(rig.app.stain.canvas.adding, None);
+    let before = rig.graph();
+    rig.hold(rig.in_port(PALETTE, 0), empty);
+    rig.release(empty);
+    assert_eq!(rig.menu().pin, OffPin::Into(PALETTE, 0));
+    let names = rig.found();
+    let check = |names: &[String]| check_offers(names, &["Status now"], &["Palette", "Add"]);
+    check(&names);
+    let content = rig.app.side().stain_content().expect("content");
+    let all: Vec<String> = palette::entries(&content)
+        .into_iter()
+        .map(|e| e.name)
+        .collect();
+    rejects("every node", || check(&all));
+    rig.type_text("status now");
+    rig.key(Key::Enter);
+    let after = rig.graph();
+    let fed = feeding(&after, PALETTE, 0).expect("wired in");
+    assert!(before.node(fed).is_none(), "by the node added");
+    rig.undo();
+    assert_eq!(
+        rig.graph(),
+        before,
+        "one undo removes the node and its wire"
+    );
+}
+
+/// Pass criterion: A over the canvas opens the menu with nothing typed; "grdient" finds Colour ramp first and
+/// "lyapunov" FTLE; "zzqx" finds nothing, offers no other word, and Enter then adds nothing.
+#[test]
+fn the_add_menu_is_searched_by_typo_and_synonym() {
+    let mut rig = Rig::new();
+    let empty = empty_point(&rig);
+    let before = rig.graph();
+    let _ = rig.frame(vec![Event::PointerMoved(empty)]);
+    let mut search = |text: &str| {
+        let _ = rig.frame(vec![
+            Event::Key {
+                key: Key::A,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Modifiers::NONE,
+            },
+            Event::Text("a".to_owned()),
+        ]);
+        rig.idle(2);
+        assert_eq!(
+            rig.menu().popup.query,
+            "",
+            "the key that opened it is typed"
+        );
+        rig.type_text(text);
+        let found = (rig.found(), rig.menu().popup.meant);
+        if text == "zzqx" {
+            rig.key(Key::Enter);
+            assert_eq!(rig.graph(), before, "Enter on nothing found");
+        }
+        rig.key(Key::Escape);
+        // Let go, or the next press would be a repeat.
+        rig.key(Key::A);
+        rig.key(Key::Escape);
+        found
+    };
+    let first = |(names, meant): &(Vec<String>, Option<String>), want: &str| {
+        assert_eq!(
+            (names.first().map(String::as_str), meant),
+            (Some(want), &None)
+        );
+    };
+    let nothing = |found: &(Vec<String>, Option<String>)| assert_eq!(found, &(Vec::new(), None));
+    let [typo, synonym, none] = ["grdient", "lyapunov", "zzqx"].map(&mut search);
+    first(&typo, "Colour ramp");
+    first(&synonym, "FTLE");
+    nothing(&none);
+    rejects("another search", || first(&synonym, "Colour ramp"));
+    rejects("a search that finds", || nothing(&typo));
 }
 
 /// The first map shader whose controls hold a gradient and that is no mode, so it stays as it is whatever is wired in.
@@ -1318,11 +1564,7 @@ fn wire_remove_the_screenshot_steps_select_the_wire_and_open_the_palette() {
     for events in gui::capture::right_click(at) {
         let _ = rig.frame(events);
     }
-    assert_eq!(
-        rig.app.stain.canvas.add_menu,
-        Some(at),
-        "the palette step opens it"
-    );
+    assert_eq!(rig.menu().popup.at, at, "the palette step opens it");
     // The control: a click on the empty point selects no wire and opens no palette.
     let mut other = Rig::new();
     for events in gui::capture::click(at) {

@@ -18,8 +18,10 @@ pub const FORMAT: &str = "principia-stain";
 pub const VERSION: u32 = 1;
 /// How many your-stains rows the keyboard reaches.
 pub const MAX: usize = 64;
-/// The name New gives a stain, before a number makes it unique.
-pub const NEW_NAME: &str = "New stain";
+/// What leads the name Save gives a stain, before a number makes it unique.
+pub const MINE: &str = "my ";
+/// The name of a stain saved from a graph with none.
+const UNNAMED: &str = "stain";
 
 /// One stain of yours.
 #[derive(Clone, Debug, PartialEq)]
@@ -232,9 +234,11 @@ impl Stains {
         Ok(())
     }
 
-    /// Keeps `graph` as a new stain; its place.
-    pub fn new_stain(&mut self, graph: &StainGraph) -> usize {
-        let name = self.unique(NEW_NAME, None, true);
+    /// Keeps `graph`, called `name` on the canvas, as a new stain; its place.
+    pub fn save(&mut self, graph: &StainGraph, name: &str) -> usize {
+        let name = name.trim().trim_start_matches(MINE);
+        let name = if name.is_empty() { UNNAMED } else { name };
+        let name = self.unique(&format!("{MINE}{name}"), None, true);
         self.add(Yours {
             name,
             graph: graph.clone(),

@@ -1,8 +1,5 @@
-// A structural view (debug_tooling_plan §F; colour_composition §6, "§F structural views → `ctx.quad` presets";
-// REQ-TOOL-026; TASK-M1-13), the impurity view: `ctx.quad.impurity`, §3.7's `outcome_impurity`, `1 − max(class
-// fraction)`, on Magma (colour_composition §6) over the fixed [0, 1] (`RANGE_AUTO` 0), or the measured range. It reads
-// quad metadata, not payload. A lane the raster did not place (`shade_sample`) holds the absence NaN, or its bits in a
-// u32 member, and draws `debug_invalid`'s hatch (R-136).
+// The quad's outcome impurity, 1 − its largest class fraction, on Magma. The ramp spans [0, 1], or the measured range
+// with `RANGE_AUTO` 1. A quad with no value holds NaN here, which draws the hatch.
 // @name s_impurity
 // @group Debug · structure
 // @about The quad's outcome impurity, 1 − its largest class fraction.

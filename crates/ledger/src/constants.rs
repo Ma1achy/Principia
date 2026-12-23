@@ -735,6 +735,77 @@ pub const MORPH_PATCH_MISS: ConstantBuilder = ConstantBuilder {
     provisional: None,
 };
 
+/// The level from which a quad of a plane of unit directions is tried for a patch in place of its samples' own decodes. An
+/// exponent of 2, no unit.
+pub const DEEP_ZOOM_SWITCH_LEVEL: ConstantBuilder = ConstantBuilder {
+    name: "deep_zoom_switch_level",
+    value: Some(Value::Exact(20.0)),
+    class: Some(Admissibility::CanonicalUnits),
+    citation: Some(Citation::Corpus {
+        file: "docs/design/principia_deep_zoom.md",
+        section: "2. Linearised decoder — IC precision",
+    }),
+    relative_basis: None,
+    provisional: None,
+};
+
+/// What the largest miss of a quad's patch at its corners and edge midpoints is multiplied by to bound every sample's: 1.5
+/// for a quadratic error, the rest for the cubic terms. A ratio, no unit.
+pub const PATCH_BOUND: ConstantBuilder = ConstantBuilder {
+    name: "patch_bound",
+    value: Some(Value::Exact(2.0)),
+    class: Some(Admissibility::CanonicalUnits),
+    citation: Some(Citation::Corpus {
+        file: "docs/design/principia_deep_zoom.md",
+        section: "2. Linearised decoder — IC precision",
+    }),
+    relative_basis: None,
+    provisional: None,
+};
+
+/// The f64 ulps of the numbers a decode sums that a patched sample's bound allows for the decode's own rounding. A count,
+/// no unit.
+pub const PATCH_ROUNDING: ConstantBuilder = ConstantBuilder {
+    name: "patch_rounding",
+    value: Some(Value::Exact(8.0)),
+    class: Some(Admissibility::CanonicalUnits),
+    citation: Some(Citation::Corpus {
+        file: "docs/design/principia_deep_zoom.md",
+        section: "2. Linearised decoder — IC precision",
+    }),
+    relative_basis: None,
+    provisional: None,
+};
+
+/// The share of neighbouring samples along an axis with one f32 start from which the axis has run out of starts. Where
+/// the numbers of a start step independently, a share `s` of equal neighbours leaves a split `2/(1 + √s)` times as many
+/// starts along the axis: at a half, 1.17. Numbers that step together leave more, up to about twice. A share, no unit.
+pub const F32_FLOOR_SHARE: ConstantBuilder = ConstantBuilder {
+    name: "f32_floor_share",
+    value: Some(Value::Exact(0.5)),
+    class: Some(Admissibility::CanonicalUnits),
+    citation: Some(Citation::Corpus {
+        file: "docs/design/principia_deep_zoom.md",
+        section: "4. Sliding depth bound",
+    }),
+    relative_basis: None,
+    provisional: None,
+};
+
+/// The lines of samples read along each axis of a quad to tell whether it has run out of f32 starts. Two of `N`
+/// neighbours each put the share within a few hundredths of the quad's. A count, no unit.
+pub const F32_FLOOR_LINES: ConstantBuilder = ConstantBuilder {
+    name: "f32_floor_lines",
+    value: Some(Value::Exact(2.0)),
+    class: Some(Admissibility::CanonicalUnits),
+    citation: Some(Citation::Corpus {
+        file: "docs/design/principia_deep_zoom.md",
+        section: "4. Sliding depth bound",
+    }),
+    relative_basis: None,
+    provisional: None,
+};
+
 /// The version of what a sim key's outputs mean, the first byte of the sim key: raised with every change to how a key's
 /// march or its stored words read, so no output of an older march is taken for a newer one's. 3: `Δ_sync` a runtime
 /// setting, the read side's landing count, Welford's `h` and the renormalisations read at the key's own `Δ_sync`. A
@@ -2902,6 +2973,11 @@ pub const REGISTER: &[ConstantBuilder] = &[
     DISPATCH_CHUNK_WORK,
     BLEND_HOLD_STEPS,
     MORPH_PATCH_MISS,
+    DEEP_ZOOM_SWITCH_LEVEL,
+    PATCH_BOUND,
+    PATCH_ROUNDING,
+    F32_FLOOR_SHARE,
+    F32_FLOOR_LINES,
     SIM_KEY_VERSION,
     FOLD_AREA_FLOOR,
     PATH_PROBE_SIDE,

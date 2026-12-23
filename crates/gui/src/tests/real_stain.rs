@@ -6,20 +6,20 @@
 use engine::contract::render_state::{NodeId, NodeKind, Occupant, StainGraph};
 use engine::contract::set_field::{Edit, RenderField, SetField};
 use engine::contract::stain::assembled::{assemble, library, node_source};
-use engine::contract::stain::preset::{self, group_of, DebugGroup, Section};
+use engine::contract::stain::preset::{self, group_of, DebugGroup, Shows};
 use engine::contract::stain::saved::FIELD_SOURCE;
 use engine::presets;
 
 use super::field_source_window::{pick, picked};
 use super::mock_stain_preview::{check_one_edit, depth, graph, logged, on_stain, select};
-use super::support::{click, click_scope, frame_texts, rejects, FORMAT};
+use super::support::{choose, click, click_scope, frame_texts, rejects, FORMAT};
 use crate::app::App;
 use crate::headless::Headless;
 use crate::real::stain::TIER;
 use crate::real::start;
 use crate::side::{EngineSide, RealSide};
-use crate::stain::catalogue::{grouped, told_apart, FIELD, PRESETS};
-use crate::stain::{library as drawer, Content, CHOICE_IDS, GROUP_IDS, ROW_IDS};
+use crate::stain::catalogue::{told_apart, DEBUG, FIELD};
+use crate::stain::{library as drawer, Content, GROUP_IDS, ROW_IDS};
 
 /// The start graph's nodes: the source of `state` and the outcome palette, into `OUT`.
 const SOURCE: NodeId = NodeId(2);
@@ -124,74 +124,51 @@ fn the_content_is_the_assemblers_and_the_registrys() {
     }
     assert_eq!(
         c.loaded.and_then(|k| drawer::row(&c, k)),
-        Some("Outcome palette")
+        Some("Outcome class")
     );
 }
 
 /// A heading and its rows' names and graphs.
-type Listed = (String, Vec<(String, Option<StainGraph>)>);
+type Listed = (String, Vec<(String, StainGraph)>);
 
-/// The library as it is listed: each heading with its rows' names and graphs. The registry's slots' entries by their
-/// descriptions' groups, the field source named "Field"; then the production presets no registry row loads, under one heading; then the debug section,
-/// each group's preset files and then the registry's debug views `group_of` files there, two of one name told apart.
+/// The library as it is listed: the production presets by what each shows, then the debug section, each group's preset
+/// files and then the registry's debug views `group_of` files there, two of one name told apart.
 fn listing() -> Vec<Listed> {
+    let presets = preset::library().expect("the presets");
     let entries = library().expect("the library");
-    let (ours, debug): (Vec<_>, Vec<_>) = entries.into_iter().partition(|e| !e.debug);
-    let mut out: Vec<Listed> = grouped(ours)
+    let mut out: Vec<Listed> = Shows::ALL
         .into_iter()
-        .map(|(t, es)| {
-            (
-                t,
-                es.into_iter()
-                    .map(|e| match e.name == FIELD_SOURCE {
-                        true => (FIELD.to_owned(), e.graph),
-                        false => (e.description.name, e.graph),
-                    })
-                    .collect(),
-            )
+        .map(|shows| {
+            let rows = presets.iter().filter(|p| p.shows == Some(shows));
+            let rows = rows.map(|p| (p.name.clone(), p.graph.clone()));
+            (shows.name().to_owned(), rows.collect())
         })
         .collect();
-    let loads: Vec<StainGraph> = out
-        .iter()
-        .flat_map(|(_, r)| r.iter().filter_map(|r| r.1.clone()))
-        .collect();
-    let presets: Vec<_> = preset::library()
-        .expect("the presets")
-        .into_iter()
-        .filter(|p| !loads.contains(&p.graph))
-        .collect();
-    let mut push = |title: &str, name: String, g: Option<StainGraph>| match out
-        .iter_mut()
-        .find(|(t, _)| t == title)
-    {
-        Some((_, rows)) => rows.push((name, g)),
-        None => out.push((title.to_owned(), vec![(name, g)])),
-    };
-    for p in presets.iter().filter(|p| p.section == Section::Production) {
-        push(PRESETS, p.name.clone(), Some(p.graph.clone()));
-    }
+    let mut debug = Vec::new();
     for group in DebugGroup::ALL {
         for p in presets.iter().filter(|p| p.group == Some(group)) {
-            push(group.name(), p.name.clone(), Some(p.graph.clone()));
+            debug.push((p.name.clone(), p.graph.clone()));
         }
-        let views: Vec<_> = debug
-            .iter()
-            .filter(|e| group_of(&e.id) == Some(group))
-            .collect();
-        for e in &views {
-            let shared = views
-                .iter()
-                .filter(|v| v.description.name == e.description.name)
-                .count()
-                > 1;
-            let name = if shared {
-                told_apart(e)
-            } else {
-                e.description.name.clone()
+        for e in entries.iter().filter(|e| group_of(&e.id) == Some(group)) {
+            let Some(g) = e.graph.clone().filter(|_| e.debug) else {
+                continue;
             };
-            push(group.name(), name, e.graph.clone());
+            if presets.iter().any(|p| p.graph == g) {
+                continue;
+            }
+            debug.push((e.description.name.clone(), g));
+            let k = debug.len() - 1;
+            if entries.iter().any(|o| {
+                o.debug
+                    && o.graph.is_some()
+                    && o.id != e.id
+                    && o.description.name == e.description.name
+            }) {
+                debug[k].0 = told_apart(e);
+            }
         }
     }
+    out.push((DEBUG.to_owned(), debug));
     out
 }
 
@@ -234,7 +211,6 @@ fn check_library(c: &Content) {
         "a row or a group with no scope"
     );
     assert!(c.library.len() <= GROUP_IDS.len());
-    assert!(c.choices.len() <= CHOICE_IDS.len());
 }
 
 #[test]
@@ -247,7 +223,7 @@ fn the_library_is_the_registry_and_none_of_it_is_dropped() {
     rejects("a library short of a group", || check_library(&short));
     let mut renamed = c.clone();
     let mut groups = c.library.to_vec();
-    groups[0].title = "colour";
+    groups[0].title = "production";
     renamed.library = groups.into();
     rejects("a heading taken from the directory", || {
         check_library(&renamed)
@@ -285,7 +261,7 @@ fn a_choice_is_one_undoable_set_field_that_reaches_the_code() {
     select(&mut app, &mut h, PALETTE);
     let (g0, d0, rows) = (graph(&app).clone(), depth(&app), app.console().len());
     let c0 = content(&mut app);
-    click(&mut h, &mut app, "Chazy status");
+    choose(&mut h, &mut app, crate::stain::SHADER, "Chazy status");
     let _ = h.frame(&mut app, Vec::new());
     let replaced = |g: &StainGraph| {
         g.node(PALETTE).map(|n| &n.occupant) == Some(&Occupant::Named("chazy_status_map".into()))
@@ -347,13 +323,7 @@ fn a_library_row_loads_its_whole_graph_and_a_source_takes_a_field() {
     app.undo();
     let _ = h.frame(&mut app, Vec::new());
     assert_eq!(graph(&app), &g0);
-    assert_eq!(loaded(&content(&mut app)), Some("Outcome palette"));
-    // A row with no graph is only selected.
-    let d = depth(&app);
-    load(&mut app, &mut h, "Multiply");
-    assert_eq!((graph(&app), depth(&app)), (&g0, d));
-    let selected = app.stain.library.selected.expect("a row selected");
-    assert_eq!(drawer::row(&c, selected), Some("Multiply"));
+    assert_eq!(loaded(&content(&mut app)), Some("Outcome class"));
     // A source's field, picked in its inspector.
     select(&mut app, &mut h, SOURCE);
     pick(&mut app, &mut h, SOURCE, "energy_drift");
@@ -370,7 +340,7 @@ fn with_auto_recompile_off_an_edit_waits_for_recompile() {
     let g0 = graph(&app).clone();
     click(&mut h, &mut app, "auto-recompile");
     select(&mut app, &mut h, PALETTE);
-    click(&mut h, &mut app, "Chazy status");
+    choose(&mut h, &mut app, crate::stain::SHADER, "Chazy status");
     let _ = h.frame(&mut app, Vec::new());
     let g1 = graph(&app).clone();
     assert_ne!(g1, g0);
@@ -379,7 +349,7 @@ fn with_auto_recompile_off_an_edit_waits_for_recompile() {
     };
     let stale = content(&mut app);
     check(stale.clone(), &g0);
-    assert!(stale.notes.iter().any(|n| n.contains("edited since")));
+    assert_eq!(stale.compiled, "changes not compiled");
     rejects("the edit drawn with no recompile", || {
         check(stale.clone(), &g1)
     });
@@ -387,7 +357,11 @@ fn with_auto_recompile_off_an_edit_waits_for_recompile() {
     let _ = h.frame(&mut app, Vec::new());
     let fresh = content(&mut app);
     check(fresh.clone(), &g1);
-    assert!(!fresh.notes.iter().any(|n| n.contains("edited since")));
+    assert!(
+        fresh.compiled.starts_with("compiled · "),
+        "{}",
+        fresh.compiled
+    );
 }
 
 /// Sends the graph `g` as an edit, and recompiles.
@@ -432,7 +406,7 @@ fn a_graph_that_does_not_compile_is_a_problem_and_the_last_code_stays() {
     assert!(c.node_code[&PALETTE].contains("nothing"), "the node's own");
     assert!(frame_texts(&mut h, &mut app)
         .iter()
-        .any(|t| t == "Problems · 1"));
+        .any(|t| t.starts_with("1 problem · ")));
     assert!(logged(&app, rows)
         .iter()
         .any(|m| m.starts_with("stain does not compile")));
@@ -458,8 +432,8 @@ fn a_param_edit_assembles_nothing_and_an_occupant_swap_does() {
     let (g0, d0, rows) = (graph(&app).clone(), depth(&app), app.console().len());
     let n0 = app.side().assemblies();
     assert_eq!(n0, 1, "the start graph, once, however many frames drew it");
-    // The palette's swatch set: its second value's button sets 1.
-    click_scope(&mut h, &mut app, "stain_insp_param_0_1");
+    // The palette's swatch set: its second value sets 1.
+    choose(&mut h, &mut app, "stain_insp_param_0", "OKLab");
     let _ = h.frame(&mut app, Vec::new());
     let set = |g: &StainGraph| {
         g.node(PALETTE).and_then(|n| n.params.get("swatch_set")) == Some(&vec![1.0])
@@ -476,7 +450,7 @@ fn a_param_edit_assembles_nothing_and_an_occupant_swap_does() {
         "{:?}",
         logged(&app, rows)
     );
-    click(&mut h, &mut app, "Margin");
+    choose(&mut h, &mut app, crate::stain::SHADER, "Margin");
     let _ = h.frame(&mut app, Vec::new());
     assert_eq!(
         graph(&app).node(PALETTE).map(|n| &n.occupant),

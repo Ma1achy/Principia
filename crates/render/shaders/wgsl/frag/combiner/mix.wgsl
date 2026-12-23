@@ -5,6 +5,7 @@
 // @about Blends the inputs in linear RGB, by the weight with two.
 // @maps colours and values
 // @glyph dropdown
+// @picture text "lerp"
 // @uniform weight: f32 = 0.5 [0.0, 1.0]
 // @control weight slider "Weight"
 fn combine(ctx: Ctx) -> vec3<f32> {

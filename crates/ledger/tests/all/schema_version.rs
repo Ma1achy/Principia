@@ -794,6 +794,16 @@ const REFINE: [&str; 7] = [
     "refine_floor_share",
 ];
 
+/// Deep zoom's: the level a quad's patch is tried from, its bound and rounding, which choose the route to a start and not
+/// its bits, and where a quad runs out of f32 starts, which stops the tree; so they are not hashed.
+const DEEP: [&str; 5] = [
+    "deep_zoom_switch_level",
+    "patch_bound",
+    "patch_rounding",
+    "f32_floor_share",
+    "f32_floor_lines",
+];
+
 /// The collinear-perpendicular Jacobi plane's preset: its home `L`, the window the preset opens on, and the two
 /// landmark values of `a`, which place a view and its lines, never what a stored bit means, so they are not hashed.
 const JACOBI_AC: [&str; 7] = [
@@ -883,6 +893,7 @@ fn schema_version_hashes_the_registers_stored_bits_entries() {
                 || MEMORY.contains(&k.name)
                 || BLEND.contains(&k.name)
                 || REFINE.contains(&k.name)
+                || DEEP.contains(&k.name)
                 || CHAZY.contains(&k.name)
                 || JACOBI_AC.contains(&k.name)
                 || TRACE.contains(&k.name)
