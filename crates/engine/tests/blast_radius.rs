@@ -17,7 +17,7 @@
 //!   once to f32, bit for bit.
 
 use engine::contract::invalidate::{Blast, Quads, View};
-use engine::contract::keys::{in_plane, SimKey};
+use engine::contract::keys::SimKey;
 use engine::contract::sim_config::{Collision, SimConfig};
 use engine::contract::sim_uniforms::SimUniforms;
 use engine::first_slice::uniforms_for;
@@ -30,8 +30,8 @@ use validation::negative_control;
 #[cfg(feature = "controls")]
 use crate::keys::each_dropped;
 use crate::keys::{
-    edited, gpu, look, lower, view, whole, RenderEdit, Rig, SimEdit, COLOURED, IN_PLANE, KEY_ONLY,
-    MARCHED, N, UNKEYED_RENDER, UNREAD,
+    anchor, edited, gpu, look, lower, view, whole, RenderEdit, Rig, SimEdit, COLOURED, IN_PLANE,
+    KEY_ONLY, MARCHED, N, UNKEYED_RENDER, UNREAD,
 };
 
 // ── The rule, setting by setting ─────────────────────────────────────────────────────────────────────────────────────
@@ -140,11 +140,8 @@ fn check_rows(held: &View, rows: &[Row], blast: &dyn Fn(&View, &View) -> Blast) 
         for picture in [&held.sim, &elsewhere] {
             assert!(cache.insert(key_of(picture, held), whole()), "kept");
         }
-        let anchor = match in_plane(&held.sim, &after.sim) {
-            true => &held.sim,
-            false => &after.sim,
-        };
-        let served = [anchor, &held.sim, &elsewhere].map(|p| cache.contains(&key_of(p, after)));
+        let anchor = anchor(&held.sim, &after.sim);
+        let served = [&anchor, &held.sim, &elsewhere].map(|p| cache.contains(&key_of(p, after)));
         let expected = match want.quads {
             Quads::Kept | Quads::Readdressed => [true, true, true],
             Quads::NewPicture => [false, true, true],
@@ -206,25 +203,30 @@ negative_control!(
     }
 );
 
-negative_control!(
-    blast_radius_per_knob_unread,
-    "a rule that invalidates on a setting no march reads",
-    expected = "the lock: the blast radius",
-    {
-        let held = before();
-        check_rows(
-            &held,
-            &rows(&held),
-            &|b, a| match a.sim.lock == b.sim.lock {
-                true => shipped(b, a),
-                false => Blast {
-                    quads: Quads::Invalidated,
-                    recolours: false,
+#[cfg(feature = "controls")]
+mod unread_setting {
+    use super::*;
+
+    negative_control!(
+        blast_radius_per_knob,
+        "a rule that invalidates on a setting no march reads",
+        expected = "the lock: the blast radius",
+        {
+            let held = before();
+            check_rows(
+                &held,
+                &rows(&held),
+                &|b, a| match a.sim.lock == b.sim.lock {
+                    true => shipped(b, a),
+                    false => Blast {
+                        quads: Quads::Invalidated,
+                        recolours: false,
+                    },
                 },
-            },
-        )
-    }
-);
+            )
+        }
+    );
+}
 
 // ── The copies and the planner's settings ────────────────────────────────────────────────────────────────────────────
 
@@ -419,9 +421,14 @@ negative_control!(
     })
 );
 
-negative_control!(
-    r_coll_sim_key_default,
-    "a default radius of 0, a derived `Default`'s",
-    expected = "the default r_coll",
-    check_r_coll(&Collision { r_coll: 0.0 }, &SimConfig::clone)
-);
+#[cfg(feature = "controls")]
+mod zero_default {
+    use super::*;
+
+    negative_control!(
+        r_coll_sim_key,
+        "a default radius of 0, a derived `Default`'s",
+        expected = "the default r_coll",
+        check_r_coll(&Collision { r_coll: 0.0 }, &SimConfig::clone)
+    );
+}

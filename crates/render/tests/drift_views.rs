@@ -527,38 +527,53 @@ negative_control!(
     }
 );
 
-negative_control!(
-    drift_view_compaction_default_is_symlog,
-    "a default that isn't `symlog` on `diverging`",
-    expected = "not its compaction's placement",
-    {
-        let view = VIEWS[1];
-        let s = compaction_scene(view, debug(view.id, Mode::Lin.params()));
-        check_placement(view, Mode::Default, &s, &render(&gpu(), &s));
-    }
-);
+#[cfg(feature = "controls")]
+mod default_not_symlog {
+    use super::*;
 
-negative_control!(
-    drift_view_compaction_lin_ends,
-    "a drift beyond ±R not saturated, on a `symlog` render",
-    expected = "a drift below −R is not c−",
-    {
-        let view = VIEWS[0];
-        let s = compaction_scene(view, debug(view.id, &[]));
-        check_lin_ends(&s, &render(&gpu(), &s));
-    }
-);
+    negative_control!(
+        drift_view_compaction_each_at_its_place_on_its_ramp,
+        "a default that isn't `symlog` on `diverging`",
+        expected = "not its compaction's placement",
+        {
+            let view = VIEWS[1];
+            let s = compaction_scene(view, debug(view.id, Mode::Lin.params()));
+            check_placement(view, Mode::Default, &s, &render(&gpu(), &s));
+        }
+    );
+}
 
-negative_control!(
-    drift_view_compaction_log_unsigned,
-    "a signed render read as `log`",
-    expected = "a loss and a gain of one size differ",
-    {
-        let view = VIEWS[0];
-        let s = compaction_scene(view, debug(view.id, &[]));
-        check_log_unsigned(view, &s, &render(&gpu(), &s));
-    }
-);
+#[cfg(feature = "controls")]
+mod lin_ends {
+    use super::*;
+
+    negative_control!(
+        drift_view_compaction_each_at_its_place_on_its_ramp,
+        "a drift beyond ±R not saturated, on a `symlog` render",
+        expected = "a drift below −R is not c−",
+        {
+            let view = VIEWS[0];
+            let s = compaction_scene(view, debug(view.id, &[]));
+            check_lin_ends(&s, &render(&gpu(), &s));
+        }
+    );
+}
+
+#[cfg(feature = "controls")]
+mod log_unsigned {
+    use super::*;
+
+    negative_control!(
+        drift_view_compaction_each_at_its_place_on_its_ramp,
+        "a signed render read as `log`",
+        expected = "a loss and a gain of one size differ",
+        {
+            let view = VIEWS[0];
+            let s = compaction_scene(view, debug(view.id, &[]));
+            check_log_unsigned(view, &s, &render(&gpu(), &s));
+        }
+    );
+}
 
 /// Checks the CPU mirror, `present::dbg_drift`, against each compaction's placement written here.
 fn check_mirror(mirror: fn(f32, u32, bool, f64, f64, [f64; 2]) -> Rgb) {
@@ -663,10 +678,19 @@ type Vec2s = [[f32; 2]; 3];
 /// The samples of [`fresh_scene`]: the showcase's eight states, then the two whose reference is near zero.
 const FRESH: u32 = 10;
 
-/// The fresh set's states beyond the showcase's, as `(r, p, m)`: dd_integrator test 2's figure-eight at its start, whose
-/// `L_z` is 0 but for rounding, its `S` not; and a near-parabolic state, the dyadic tile's momenta scaled so that
-/// `K = |V|`, whose `E` is 0 but for rounding, its `K + |V|` not. The band relative to the reference is nearly empty on
-/// each, and the band of the rounding is not.
+/// The figure-eight's offset from the origin in [`near_zero_states`]. Don't leave the orbit at the origin: its start is
+/// symmetric about it, so its `L_z` cancels to exactly 0 in f32 by any order of evaluation, and a wrong band shows
+/// nothing.
+const EIGHT_AT: [f64; 2] = [1.625, 0.125];
+
+/// The factor on its momenta: a power of two, so its `L_z`'s rounding grows by it exactly, to more than one 8-bit step of
+/// the view.
+const EIGHT_FASTER: f64 = 8.0;
+
+/// The fresh set's states beyond the showcase's, as `(r, p, m)`: dd_integrator test 2's figure-eight at its start, moved
+/// to [`EIGHT_AT`] and [`EIGHT_FASTER`], whose `L_z` is 0 but for rounding, its `S` not; and a near-parabolic state, the
+/// dyadic quad's momenta scaled so that `K = |V|`, whose `E` is 0 but for rounding, its `K + |V|` not. The band relative
+/// to the reference is nearly empty on each, and the band of the rounding is not.
 fn near_zero_states() -> [(Vec2s, Vec2s, [f32; 3]); 2] {
     let eight = drift::figure_eight().ic;
     let f = |a: [[f64; 2]; 3]| a.map(|v| v.map(|c| c as f32));
@@ -675,7 +699,11 @@ fn near_zero_states() -> [(Vec2s, Vec2s, [f32; 3]); 2] {
     let scale = (v / k).sqrt();
     let p = P.map(|q| q.map(|c| (f64::from(c) * scale) as f32));
     [
-        (f(eight.r), f(eight.p), eight.m.map(|c| c as f32)),
+        (
+            f(eight.r.map(|[x, y]| [x + EIGHT_AT[0], y + EIGHT_AT[1]])),
+            f(eight.p.map(|v| v.map(|c| c * EIGHT_FASTER))),
+            eight.m.map(|c| c as f32),
+        ),
         (R, p, m),
     ]
 }
@@ -739,7 +767,8 @@ fn fresh(_: &Scene, _: u32, _: bool) -> f64 {
 }
 
 /// The fresh scene's references near zero: on the near-parabolic state `|E_0|`, on the figure-eight `|Lz_0|`, each
-/// under 2⁻²⁰ of its band's scale, so that a band relative to the reference is under 2⁻¹³ of the rounding there.
+/// under 2⁻²⁰ of its band's scale, so that a band relative to the reference is under 2⁻¹³ of the rounding there; and
+/// the figure-eight's rounding outside that band, so that the band shows.
 fn check_near_zero(s: &Scene) {
     let (eight, parabolic) = (s.read(8), s.read(9));
     let [.., s_eight] = exact(eight.r, eight.p, s.masses(8));
@@ -754,6 +783,31 @@ fn check_near_zero(s: &Scene) {
         "the near-parabolic state's E_0 {} is not near zero against K + |V| {kv}",
         parabolic.E_0
     );
+    for fused in [false, true] {
+        let shown = lz_f32(eight.r, eight.p, fused) - eight.Lz_0;
+        assert!(
+            shown.abs() > relative(eight.Lz_0),
+            "the figure-eight's L_z rounding {shown:e} (fused: {fused}) is inside a band relative to Lz_0"
+        );
+    }
+}
+
+/// `L_z` in f32, each body's products fused or not: a shader's compiler may do either.
+fn lz_f32(r: Vec2s, p: Vec2s, fused: bool) -> f32 {
+    let body = |j: usize| {
+        let ([x, y], [px, py]) = (r[j], p[j]);
+        if fused {
+            x.mul_add(py, -(y * px))
+        } else {
+            x * py - y * px
+        }
+    };
+    body(0) + body(1) + body(2)
+}
+
+/// The half-width `128·2⁻²³·|reference|`, the wrong band the controls draw.
+fn relative(reference: f32) -> f32 {
+    128.0 / 8_388_608.0 * reference.abs()
 }
 
 /// Every sample of `s` renders exactly `neutral` in the render `image`.
@@ -880,47 +934,67 @@ fn relative_band(view: View) -> Colouring {
     )
 }
 
-negative_control!(
-    drift_view_neutral_fresh_sample_renders_exactly_neutral_relative_band,
-    "the band relative to |Lz_0| (k = 128): the figure-eight's rounding shows",
-    expected = "not neutral",
-    {
-        let s = fresh_scene(relative_band(VIEWS[1]), &fresh);
-        check_neutral(&s, &render(&gpu(), &s), 8, c0(), VIEWS[1].id);
-    }
-);
+#[cfg(feature = "controls")]
+mod lz_relative_band {
+    use super::*;
 
-negative_control!(
-    drift_view_neutral_fresh_sample_renders_exactly_neutral_relative_band_energy,
-    "the band relative to |E_0| (k = 128): the near-parabolic state's rounding shows",
-    expected = "not neutral",
-    {
-        let s = fresh_scene(relative_band(VIEWS[2]), &fresh);
-        check_neutral(&s, &render(&gpu(), &s), 9, c0(), VIEWS[2].id);
-    }
-);
+    negative_control!(
+        drift_view_neutral_fresh_sample_renders_exactly_neutral,
+        "the band relative to |Lz_0| (k = 128): the figure-eight's rounding shows",
+        expected = "not neutral",
+        {
+            let s = fresh_scene(relative_band(VIEWS[1]), &fresh);
+            check_neutral(&s, &render(&gpu(), &s), 8, c0(), VIEWS[1].id);
+        }
+    );
+}
 
-negative_control!(
-    drift_view_neutral_fresh_sample_renders_exactly_neutral_unbanded_ramp,
-    "a field ramp on Lz_drift without the band: a fresh sample's rounding shows",
-    expected = "not neutral",
-    {
-        let [_, lz] = drift_ramps();
-        let s = fresh_scene(unbanded(&lz), &fresh);
-        check_fresh(&s, &render(&gpu(), &s), ramp_neutral(), "Lz_drift");
-    }
-);
+#[cfg(feature = "controls")]
+mod energy_relative_band {
+    use super::*;
 
-negative_control!(
-    drift_view_neutral_fresh_sample_renders_exactly_neutral_unbanded_ramp_energy,
-    "a field ramp on energy_drift without the band: a fresh sample's rounding shows",
-    expected = "not neutral",
-    {
-        let [energy, _] = drift_ramps();
-        let s = fresh_scene(unbanded(&energy), &fresh);
-        check_fresh(&s, &render(&gpu(), &s), ramp_neutral(), "energy_drift");
-    }
-);
+    negative_control!(
+        drift_view_neutral_fresh_sample_renders_exactly_neutral,
+        "the band relative to |E_0| (k = 128): the near-parabolic state's rounding shows",
+        expected = "not neutral",
+        {
+            let s = fresh_scene(relative_band(VIEWS[2]), &fresh);
+            check_neutral(&s, &render(&gpu(), &s), 9, c0(), VIEWS[2].id);
+        }
+    );
+}
+
+#[cfg(feature = "controls")]
+mod lz_unbanded_ramp {
+    use super::*;
+
+    negative_control!(
+        drift_view_neutral_fresh_sample_renders_exactly_neutral,
+        "a field ramp on Lz_drift without the band: a fresh sample's rounding shows",
+        expected = "not neutral",
+        {
+            let [_, lz] = drift_ramps();
+            let s = fresh_scene(unbanded(&lz), &fresh);
+            check_fresh(&s, &render(&gpu(), &s), ramp_neutral(), "Lz_drift");
+        }
+    );
+}
+
+#[cfg(feature = "controls")]
+mod energy_unbanded_ramp {
+    use super::*;
+
+    negative_control!(
+        drift_view_neutral_fresh_sample_renders_exactly_neutral,
+        "a field ramp on energy_drift without the band: a fresh sample's rounding shows",
+        expected = "not neutral",
+        {
+            let [energy, _] = drift_ramps();
+            let s = fresh_scene(unbanded(&energy), &fresh);
+            check_fresh(&s, &render(&gpu(), &s), ramp_neutral(), "energy_drift");
+        }
+    );
+}
 
 /// A scene's CPU twin `twin` places every fresh sample of the field ramp on `energy_drift`, the drift a scene reads
 /// (`Scene::value`), at the ramp's neutral, 0.5, as its WGSL does
@@ -1273,15 +1347,20 @@ negative_control!(
     )
 );
 
-negative_control!(
-    drift_view_neutral_band_scales_by_the_rounding_lz,
-    "the L_z band of |L_z|, the signed sum, rather than S",
-    expected = "the L_z band",
-    check_scales(present::drift_band_energy, |r, p| {
-        let [_, lz, ..] = exact(r, p, [1.0; 3]);
-        (lz.abs() * present::DRIFT_BAND_LZ) as f32
-    })
-);
+#[cfg(feature = "controls")]
+mod band_of_lz {
+    use super::*;
+
+    negative_control!(
+        drift_view_neutral_band_scales_by_the_rounding,
+        "the L_z band of |L_z|, the signed sum, rather than S",
+        expected = "the L_z band",
+        check_scales(present::drift_band_energy, |r, p| {
+            let [_, lz, ..] = exact(r, p, [1.0; 3]);
+            (lz.abs() * present::DRIFT_BAND_LZ) as f32
+        })
+    );
+}
 
 /// The mirror agrees with the assembled source on the band's literals.
 #[test]
@@ -1546,19 +1625,29 @@ negative_control!(
     guard_cut(VIEWS[0], 0.0)
 );
 
-negative_control!(
-    drift_view_non_finite_lz_guard_is_held,
-    "the `L_z` view at `lin` with its guard on `x` cut",
-    expected = "not the hatch",
-    guard_cut(VIEWS[1], 1.0)
-);
+#[cfg(feature = "controls")]
+mod lz_guard_cut {
+    use super::*;
 
-negative_control!(
-    drift_view_non_finite_derived_guard_is_held,
-    "the derived energy view at `log` with its guard on `x` cut",
-    expected = "not the hatch",
-    guard_cut(VIEWS[2], 2.0)
-);
+    negative_control!(
+        drift_view_non_finite_infinite_drift_hatches_under_every_compaction,
+        "the `L_z` view at `lin` with its guard on `x` cut",
+        expected = "not the hatch",
+        guard_cut(VIEWS[1], 1.0)
+    );
+}
+
+#[cfg(feature = "controls")]
+mod derived_guard_cut {
+    use super::*;
+
+    negative_control!(
+        drift_view_non_finite_infinite_drift_hatches_under_every_compaction,
+        "the derived energy view at `log` with its guard on `x` cut",
+        expected = "not the hatch",
+        guard_cut(VIEWS[2], 2.0)
+    );
+}
 
 /// The energy predicate's line in the `L_z` view.
 #[cfg(feature = "controls")]
