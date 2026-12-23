@@ -14,24 +14,18 @@ use ledger::constants::{MEMORY_ASSUMED_BYTES, MEMORY_PAGE_SHARE};
 /// The variable that stands in for the device's reading, in MiB.
 pub const AVAILABLE_VAR: &str = "PRIN_MEMORY_MIB";
 
-/// Where a figure comes from.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Kind {
-    /// The operating system's: what is free beside everything held, this process's own included.
-    Free,
-    /// A whole: the page's share of the machine's memory, or a figure named.
-    Whole,
-    /// The device says nothing: a whole, assumed.
-    Assumed,
-}
-
-/// The memory a device has for this process.
+/// The memory a device has for this process, what it already holds in quads included.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Available {
     /// The bytes.
     pub bytes: u64,
-    /// Where they come from.
-    pub kind: Kind,
+}
+
+/// What there is for quads that already hold `held` bytes where the system has `used` of its `total`: what is free, and
+/// what they hold. Don't take the system's own figure of what is available for it: macOS counts the pages in use in it,
+/// this process's too, so quads stored would be counted twice and the cap would rise as the cache fills.
+pub fn free_and_held(total: u64, used: u64, held: u64) -> u64 {
+    total.saturating_sub(used).saturating_add(held)
 }
 
 impl Available {
@@ -39,23 +33,14 @@ impl Available {
     pub fn assumed() -> Self {
         Self {
             bytes: MEMORY_ASSUMED_BYTES.number() as u64,
-            kind: Kind::Assumed,
         }
     }
 
-    /// `bytes` as `kind` has them; [`Available::assumed`] where there are none.
-    pub fn of(bytes: Option<u64>, kind: Kind) -> Self {
+    /// `bytes`; [`Available::assumed`] where there are none.
+    pub fn of(bytes: Option<u64>) -> Self {
         bytes
             .filter(|&b| b > 0)
-            .map_or_else(Self::assumed, |bytes| Self { bytes, kind })
-    }
-
-    /// What there is for quads that already hold `held` bytes: free memory does not count those, a whole does.
-    pub fn with_held(&self, held: usize) -> u64 {
-        match self.kind {
-            Kind::Free => self.bytes.saturating_add(held as u64),
-            Kind::Whole | Kind::Assumed => self.bytes,
-        }
+            .map_or_else(Self::assumed, |bytes| Self { bytes })
     }
 
     /// A page's memory from `navigator.deviceMemory`, in GiB: its share of the machine's, at most what a page addresses.
@@ -64,7 +49,7 @@ impl Available {
             .filter(|g| g.is_finite() && *g > 0.0)
             .map(|g| (g * MEMORY_PAGE_SHARE.number() * f64::from(1u32 << 30)) as u64);
         // A 32-bit page addresses no more than 4 GiB.
-        Self::of(bytes.map(|b| b.min(1 << 32)), Kind::Whole)
+        Self::of(bytes.map(|b| b.min(1 << 32)))
     }
 }
 
@@ -74,13 +59,18 @@ mod platform {
     use std::sync::OnceLock;
     use std::time::Duration;
 
-    use super::{Available, Kind, AVAILABLE_VAR};
+    use super::{free_and_held, Available, AVAILABLE_VAR};
 
-    /// The operating system's reading, 0 where it gives none.
+    /// What the quads and their marches held as the last frame said.
+    static HELD: AtomicU64 = AtomicU64::new(0);
+
+    /// The operating system's reading with what was held as it was taken, 0 where it gives none. Don't add what is held
+    /// later: a reclaim would lower the figure until the next reading, and the tier with it.
     fn read(system: &mut Option<sysinfo::System>) -> u64 {
         system.as_mut().map_or(0, |s| {
+            let held = HELD.load(Ordering::Relaxed);
             s.refresh_memory();
-            s.available_memory()
+            free_and_held(s.total_memory(), s.used_memory(), held)
         })
     }
 
@@ -89,11 +79,12 @@ mod platform {
         mib.checked_mul(1 << 20)
     }
 
-    /// The memory free now, to the second. The first call starts the watch.
-    pub fn available() -> Available {
+    /// The memory free now to quads that hold `held` bytes, to the second. The first call starts the watch.
+    pub fn available(held: usize) -> Available {
+        HELD.store(held as u64, Ordering::Relaxed);
         static NAMED: OnceLock<Option<u64>> = OnceLock::new();
         if let Some(bytes) = *NAMED.get_or_init(named) {
-            return Available::of(Some(bytes), Kind::Whole);
+            return Available::of(Some(bytes));
         }
         static LAST: OnceLock<&'static AtomicU64> = OnceLock::new();
         let last = LAST.get_or_init(|| {
@@ -108,7 +99,7 @@ mod platform {
                 });
             last
         });
-        Available::of(Some(last.load(Ordering::Relaxed)), Kind::Free)
+        Available::of(Some(last.load(Ordering::Relaxed)))
     }
 
     /// The bytes the page has taken from the browser: none here, where a process gives memory back.
@@ -133,8 +124,8 @@ mod platform {
             .as_f64()
     }
 
-    /// The memory taken as free to the page: its share of the machine's, read once.
-    pub fn available() -> Available {
+    /// The memory taken as free to the page: its share of the machine's, read once: a whole, whatever is held.
+    pub fn available(_held: usize) -> Available {
         static READ: OnceLock<Available> = OnceLock::new();
         *READ.get_or_init(|| Available::of_page(device_memory()))
     }

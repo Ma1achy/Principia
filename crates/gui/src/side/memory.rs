@@ -32,8 +32,12 @@ pub(crate) enum MemoryFault {
     Refuses(usize),
     /// The view's pins are let go before each reclaim.
     IgnoresPins,
+    /// The view's pins are let go before the quads that came in are stored.
+    StoresUnpinned,
     /// The inserts' evictions are not read.
     EvictionsUnread,
+    /// `N` is not lowered on a device that holds no view of it.
+    KeepsN,
     /// The coarsest quad over the view is not pinned.
     ForgetsCoarsest,
 }
@@ -48,6 +52,8 @@ pub(super) struct Memory {
     unsettled: bool,
     /// The cache's evictions as the last frame left them.
     evicted: u64,
+    /// The bytes a kept march takes, by the last ones kept.
+    march: usize,
     /// The memory taken for the device's: a test's.
     #[cfg(test)]
     device: Option<Available>,
@@ -58,6 +64,9 @@ pub(super) struct Memory {
     /// The quads pinned as the last frame read the pressure.
     #[cfg(test)]
     pinned: Vec<QuadKey>,
+    /// The quads pinned and then evicted, over the session.
+    #[cfg(test)]
+    lost: usize,
 }
 
 impl Memory {
@@ -92,18 +101,18 @@ impl Memory {
 
     #[cfg(test)]
     pub(super) fn take_device_as(&mut self, bytes: u64) {
-        self.device = Some(Available::of(Some(bytes), device::Kind::Whole));
+        self.device = Some(Available::of(Some(bytes)));
     }
 
     #[cfg(not(test))]
-    fn available(&self) -> Available {
-        device::available()
+    fn available(&self, held: usize) -> Available {
+        device::available(held)
     }
 
     #[cfg(test)]
-    fn available(&self) -> Available {
+    fn available(&self, _held: usize) -> Available {
         self.device
-            .unwrap_or_else(|| Available::of(Some(TEST_DEVICE), device::Kind::Whole))
+            .unwrap_or_else(|| Available::of(Some(TEST_DEVICE)))
     }
 
     fn reserve(&self, bytes: usize) -> bool {
@@ -141,6 +150,8 @@ pub struct Reading {
     pub waiting: usize,
     /// `E` as asked and as run.
     pub copies: [u32; 2],
+    /// `N` as asked and as run.
+    pub n: [usize; 2],
     /// Why `E` is run lower than asked.
     pub lowered: Option<Why>,
     /// The bytes the browser's page has taken, which it never gives back.
@@ -195,6 +206,9 @@ impl Reading {
             }
             rows.push(("tier limit", why_text(why)));
         }
+        if self.n[0] != self.n[1] {
+            rows.push(("N", format!("{} → {}", self.n[0], self.n[1])));
+        }
         if let Some(page) = self.page {
             rows.push(("page memory", format!("{} MiB", mib(page))));
         }
@@ -223,10 +237,13 @@ impl RealSide {
         let limits = Limits {
             available: self
                 .memory
-                .available()
-                .with_held(self.cache.bytes() + self.marched.kept_bytes),
+                .available(self.cache.bytes() + self.marched.kept_bytes)
+                .bytes,
             samples: self.canvas.as_ref().map_or(usize::MAX, |c| c.max_samples()),
         };
+        if self.marched.kept_bytes > 0 {
+            self.memory.march = self.marched.kept_bytes / self.marched.kept.max(1);
+        }
         let was = self.memory.budget.fit().copied();
         let mut held = std::mem::take(&mut self.memory.budget);
         held.follow(&asked, &limits, &mut |bytes| self.memory.reserve(bytes));
@@ -261,9 +278,28 @@ impl RealSide {
         budget::leaves_within(self.cache.budget(), n, self.planes())
     }
 
-    /// The marches of `keep`, most useful first, that their share holds, by what the marches kept now take each.
+    /// `n`, or the largest resolution under it of which the memory cap holds a view.
+    pub(super) fn n_within(&self, n: usize) -> usize {
+        #[cfg(test)]
+        if self.memory.cache.is_some() || self.memory.fault == Some(MemoryFault::KeepsN) {
+            return n;
+        }
+        let Some(cap) = self.memory.budget.cap() else {
+            return n;
+        };
+        let least = crate::real::QUAD_RESOLUTIONS[0];
+        crate::real::QUAD_RESOLUTIONS
+            .into_iter()
+            .rev()
+            .find(|&r| r <= n && budget::holds_a_view(cap, r))
+            .unwrap_or(least)
+    }
+
+    /// The marches of `keep`, most useful first, that their share holds, by what the last marches kept took each. Don't
+    /// divide by the marches kept now: with none kept the share would hold any number, and every other frame would keep
+    /// them all.
     pub(super) fn marches_within<'a>(&self, keep: &'a [QuadKey]) -> &'a [QuadKey] {
-        let per = self.marched.kept_bytes / self.marched.kept.max(1);
+        let per = self.memory.march;
         let most = self
             .memory
             .shares()
@@ -349,11 +385,28 @@ impl RealSide {
         });
     }
 
-    /// How many of the quads pinned when the last frame read the pressure are no longer held.
+    /// Counts the quads pinned as the last count was taken that are no longer held, before this frame's pins are taken.
     #[cfg(test)]
-    pub(crate) fn pins_lost(&self) -> usize {
-        let held = |k: &&QuadKey| !self.cache.contains(k);
-        self.memory.pinned.iter().filter(held).count()
+    pub(super) fn count_pins_lost(&mut self) {
+        let gone = |k: &QuadKey| !self.cache.contains(k);
+        self.memory.lost += self.memory.pinned.drain(..).filter(gone).count();
+    }
+
+    /// How many quads were evicted while the view pinned them, by an insert or a reclaim.
+    #[cfg(test)]
+    pub(crate) fn pins_lost(&mut self) -> usize {
+        let pinned = self.memory.pinned.clone();
+        self.count_pins_lost();
+        self.memory.pinned = pinned;
+        self.memory.lost
+    }
+
+    /// Lets go of the pins where the fault says so: before the quads that came in are stored.
+    #[cfg(test)]
+    pub(super) fn unpin_before_storing(&mut self) {
+        if self.memory.fault == Some(MemoryFault::StoresUnpinned) {
+            self.cache.unpin_all();
+        }
     }
 
     /// The cells of the view with no quad of their own or an ancestor's to be drawn from; `None` where the picture is
@@ -377,6 +430,7 @@ impl RealSide {
             shares: self.memory.shares(),
             waiting: self.waiting(),
             copies: [self.memory.asked, self.settings.copies],
+            n: [self.quad_n, self.quad_n()],
             lowered: self.memory.budget.fit().and_then(|f| f.lowered),
             page: device::page(),
         }

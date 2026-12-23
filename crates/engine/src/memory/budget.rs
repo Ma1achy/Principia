@@ -10,7 +10,8 @@
 //! view's quads fit the cap, one picture's samples fit the device's largest buffer and the allocator grants the view's
 //! bytes. One that does not takes the next tier's copies down, until none are left: every setting ends in one that runs,
 //! with the reason the one asked for did not ([`Why`]). With no copies left the view holds the quads that fit
-//! ([`leaves_within`]), so nothing is ever refused outright.
+//! ([`leaves_within`]), and where those are too few for a view the caller takes a smaller `N` ([`holds_a_view`]), so
+//! nothing is ever refused outright.
 //!
 //! The plan is unclear on what a lower tier gives up; chose its ensemble copies because they multiply every byte a view
 //! holds, and no key holds `E`: the quads already computed stay drawn, so a tier lowered mid-session blanks nothing.
@@ -56,6 +57,17 @@ fn held(quads: usize, n: usize, planes: usize) -> usize {
 /// The quads a view of `leaves` of them holds: the leaves and the coarser quads above them, a third as many and the root.
 fn with_ancestors(leaves: usize) -> usize {
     leaves.saturating_add(leaves.div_ceil(3)).saturating_add(1)
+}
+
+/// The least leaves the cache must hold for a view: the cells a view across a corner of the grid needs, at any level.
+pub fn least_leaves() -> usize {
+    2 * 2
+}
+
+/// Whether a cap of `cap` bytes holds a view of quads of `n × n` texels, one copy each: one that does not needs a
+/// smaller `n`, since no level covers every view with fewer than [`least_leaves`].
+pub fn holds_a_view(cap: usize, n: usize) -> bool {
+    held(with_ancestors(least_leaves()), n, 1) <= onset(cap)
 }
 
 /// The most leaves a view may have, `planes` copies each, for all it holds to stay out of pressure in a cache of
@@ -142,9 +154,11 @@ pub struct Fit {
     pub lowered: Option<Why>,
 }
 
-/// The view's quads at `s`: their bytes.
+/// The view's quads at `s`: their bytes, no fewer quads than a view across a corner of the grid holds.
 pub fn view_bytes(s: &Settings) -> usize {
-    let quads = usize::try_from(s.quads()).unwrap_or(usize::MAX);
+    let quads = usize::try_from(s.quads())
+        .unwrap_or(usize::MAX)
+        .max(with_ancestors(least_leaves()));
     held(quads, s.n as usize, planes(s))
 }
 
@@ -155,7 +169,8 @@ fn planes(s: &Settings) -> usize {
 /// What stops `s` under `limits`, `None` where it fits. `estimate` is its process's bytes with the margin.
 fn stops(s: &Settings, estimate: u64, limits: &Limits) -> Option<Why> {
     let [w, h] = s.render_size().map(u64::from);
-    let samples = (w * h).saturating_mul(planes(s) as u64);
+    let least = least_leaves() as u64 * u64::from(s.n).pow(2);
+    let samples = (w * h).max(least).saturating_mul(planes(s) as u64);
     // The least cache the view is out of pressure in.
     let view = (view_bytes(s) as f64 / MEMORY_PRESSURE_ONSET.number()) as u64;
     let cap = cap(limits.available) as u64;
@@ -250,6 +265,11 @@ impl Budget {
     /// The shares.
     pub fn shares(&self) -> Shares {
         self.shares
+    }
+
+    /// The cap, once [`Budget::follow`] has read one.
+    pub fn cap(&self) -> Option<usize> {
+        self.fit.map(|_| self.shares.cache + self.shares.marches)
     }
 
     /// Follows the settings asked for and the device's limits: whether the fit or the shares moved. Free memory that

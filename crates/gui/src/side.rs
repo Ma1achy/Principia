@@ -1756,10 +1756,12 @@ impl RealSide {
         }
     }
 
-    /// The texels across and up of a quad: the control's, or the largest below it the canvas can draw.
+    /// The texels across and up of a quad: the control's, or the largest below it of which the canvas can draw a view and
+    /// the memory cap hold one.
     fn quad_n(&self) -> usize {
         let max = self.canvas.as_ref().map_or(usize::MAX, |c| c.max_samples());
-        crate::real::quad_resolution(self.quad_n, max)
+        let drawn = max / engine::memory::budget::least_leaves();
+        self.n_within(crate::real::quad_resolution(self.quad_n, drawn))
     }
 
     /// Plans the quads to ask the source for, then draws the quads held. One planner for every source: the threaded
@@ -1775,6 +1777,7 @@ impl RealSide {
         }
         let restart = std::mem::take(&mut self.restart);
         let view = self.store.sim().clone();
+        self.follow_budget(self.quad_n());
         let n = self.quad_n();
         self.follow_budget(n);
         let anchor = self.anchored(&view, restart);
@@ -1814,6 +1817,8 @@ impl RealSide {
         if !std::mem::take(&mut self.collected) {
             self.deliver();
         }
+        #[cfg(test)]
+        self.count_pins_lost();
         let (tree, deepest) = self.grow(&anchor, &cover, n, rect, landing);
         let finest = tree.finest().unwrap_or(level).max(level);
         let grid = Grid::covering(rect, finest, max.max(self.refine_cap(n)));
@@ -1832,7 +1837,9 @@ impl RealSide {
                 self.motion_settings.lookahead,
                 self.motion_settings.reach,
             );
-            let coarse = level.saturating_sub(self.motion_settings.cover_offset);
+            let coarse = level
+                .saturating_sub(self.motion_settings.cover_offset)
+                .max(-QuadAddress::deepest());
             Grid::covering(ahead, coarse, max).cells()
         });
         let pointer = self.store.render().hover.at.map(|at| map.view_to_plane(at));
@@ -2948,6 +2955,8 @@ impl RealSide {
     /// Takes the jobs the source has finished: a quad of the view is kept in the cache and the picture drawn again; a
     /// failure is logged and its quad marked.
     fn deliver(&mut self) {
+        #[cfg(test)]
+        self.unpin_before_storing();
         let budget = self.settings.in_flight.max(1);
         let Some((deliveries, marched)) = self.quads().map(|t| (t.poll(budget), t.marched()))
         else {

@@ -6,7 +6,8 @@
 //! - `low_cap_never_blanks`: on every frame once the first quad is in, every cell of the view is drawn, the picture is
 //!   of the view's own grid, no quad the view pinned has left, and the cache's bytes are within its cap; the session
 //!   takes in more quads than the cap holds; and a view that waits for memory says so. Controls: a side that
-//!   does not pin the coarsest quad over the view, which blanks a cell; a cache that ignores its pins, which lets one go;
+//!   does not pin the coarsest quad over the view, which blanks a cell; a cache that ignores its pins as it reclaims, and
+//!   one that does as it stores, each of which lets one go;
 //!   a side whose pressure is not read, which never reports a split waiting. The frame times are
 //!   printed beside the same session's with room for every quad.
 //! - `pressure_comes_and_goes`: over the same session the state goes from comfortable to pressured to reclaiming and
@@ -24,6 +25,11 @@
 //!   fits, with every quad drawn; the readout names both tiers and the reason in labels and values, the console says it
 //!   once, and more memory brings the tier back. An allocator that refuses the view does the same, with its own reason.
 //!   Control: the same check on a device that holds it, which lowers nothing.
+//! - `a_view_across_a_corner_has_a_level`: for a view centred on a corner of the grid at ten zooms, and caps from nothing
+//!   to 1 GiB, the level drawn covers the whole view within the most quads allowed, at most two levels coarser than the
+//!   screen's. Control: one quad allowed, which no level covers the view with.
+//! - `a_device_too_small_for_n_lowers_it`: a device whose cap holds a view at 16 texels and none at 32 runs 32 at 16 and
+//!   says so, and a view across a corner of the grid settles with no cell blank. Control: a side that keeps `N`.
 //! - `the_run_window_shows_the_memory`: each row is a label and a value, the first the state's name. Control: the rows
 //!   of another state.
 
@@ -271,6 +277,11 @@ fn low_cap_never_blanks() {
         || check_never_blank(side().with_memory_fault(MemoryFault::IgnoresPins)),
     );
     rejects_with(
+        "a cache that stores over its pins",
+        "a quad the view pinned has left",
+        || check_never_blank(side().with_memory_fault(MemoryFault::StoresUnpinned)),
+    );
+    rejects_with(
         "a side whose pressure is not read",
         "no split was reported waiting",
         || check_never_blank(side().with_memory_fault(MemoryFault::Unwatched)),
@@ -489,6 +500,56 @@ fn a_tier_that_does_not_fit_is_lowered_and_named() {
     );
     rejects_with("a device that holds it", "the tier is not lowered", || {
         check_lowered(8 << 30, None, "")
+    });
+}
+
+fn check_corner(max_quads: &dyn Fn(usize, usize) -> usize) {
+    use crate::real::quadtree::level_within;
+    use engine::quadtree::grid::Grid;
+    for n in crate::real::QUAD_RESOLUTIONS {
+        for bytes in [0, 1 << 20, 8 << 20, 64 << 20, 1 << 30] {
+            for zoom in 0..10 {
+                let half = 0.5 * engine::quadtree::pow2(-zoom);
+                let rect = [-half, -half, half, half];
+                let max = max_quads(n, bytes);
+                let level = level_within(rect, zoom, max);
+                assert!(
+                    level >= zoom - 2 && Grid::covering(rect, level, usize::MAX).len() <= max,
+                    "no level covers the view: {level} of {zoom}, {max} quads of {n}² in {bytes}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_view_across_a_corner_has_a_level() {
+    check_corner(&|n, bytes| crate::real::quadtree::max_quads(n, bytes, usize::MAX));
+    rejects_with("one quad allowed", "no level covers the view", || {
+        check_corner(&|_, _| 1)
+    });
+}
+
+fn check_small_device(side: RealSide) {
+    // 14 quads of 32² under nine tenths of the cap's half take 8.4 MB, of 16² 2.1.
+    let mut side = side.on_memory_of(4 << 20);
+    side.set_quad_resolution(2 * N);
+    frame(&mut side);
+    let rows = side.memory().expect("a reading").rows();
+    assert!(
+        rows.contains(&("N", "32 → 16".to_owned())),
+        "N is not lowered: {rows:?}"
+    );
+    let home = side.engine().snapshot().sim.plane.clone();
+    look(&mut side, &home, 1.0, [1.0, 1.0]);
+    Seen::default().settle_from_blank(&mut side);
+}
+
+#[test]
+fn a_device_too_small_for_n_lowers_it() {
+    check_small_device(side());
+    rejects_with("a side that keeps N", "N is not lowered", || {
+        check_small_device(side().with_memory_fault(MemoryFault::KeepsN))
     });
 }
 

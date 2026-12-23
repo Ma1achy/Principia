@@ -510,9 +510,21 @@ impl QuadCache {
 
     /// [`QuadCache::reclaim`], never taking the entry at `spare`.
     fn evict_to(&mut self, bytes: usize, spare: Option<u64>) -> usize {
+        // An insert takes one or two; a reclaim takes thousands, in one order, since no eviction changes another's
+        // resistance. Don't look for each victim anew: that walks the whole cache once a quad, on the frame's thread.
+        let mut victims = match spare {
+            Some(_) => Vec::new(),
+            None if self.bytes > bytes => self.victims(),
+            None => return 0,
+        }
+        .into_iter();
         let mut gone = 0;
         while self.bytes > bytes {
-            let Some(victim) = self.victim(spare).and_then(|at| self.take(at)) else {
+            let next = match spare {
+                Some(_) => self.victim(spare),
+                None => victims.next(),
+            };
+            let Some(victim) = next.and_then(|at| self.take(at)) else {
                 break;
             };
             gone += 1;
@@ -552,6 +564,19 @@ impl QuadCache {
             .filter(|(_, e)| ignore_pins || !e.pinned)
             .min_by(|(a, x), (b, y)| x.resistance.total_cmp(&y.resistance).then(a.cmp(b)))
             .map(|(at, _)| *at)
+    }
+
+    /// Every entry [`QuadCache::victim`] would give in turn, in its order.
+    fn victims(&self) -> Vec<u64> {
+        let ignore_pins = self.ignores_pins();
+        let mut order: Vec<(f64, u64)> = self
+            .entries
+            .iter()
+            .filter(|(_, e)| ignore_pins || !e.pinned)
+            .map(|(at, e)| (e.resistance, *at))
+            .collect();
+        order.sort_unstable_by(|(x, a), (y, b)| x.total_cmp(y).then(a.cmp(b)));
+        order.into_iter().map(|(_, at)| at).collect()
     }
 
     /// Pins the quad `key` names so it is never evicted: whether it is held.
@@ -686,7 +711,7 @@ impl QuadCache {
     }
 
     /// The quads held, least recently used first.
-    pub fn keys(&self) -> impl Iterator<Item = &QuadKey> {
+    pub fn keys(&self) -> impl DoubleEndedIterator<Item = &QuadKey> {
         self.entries.values().map(|e| &e.key)
     }
 }

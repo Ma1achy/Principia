@@ -25,8 +25,12 @@
 //! - `leaves_fit_out_of_pressure`: for caps from 1 MiB to 8 GiB at five `N` and four plane counts, the view's quads, a
 //!   third as many ancestors and the root at two landings are at most the pressure's onset, and one leaf more would not
 //!   be, but for the one leaf always given. Control: leaves counted without the second landing.
-//! - `free_memory_counts_what_is_held`: quads stored out of free memory leave the cap where it was within a byte, and a
-//!   whole counts nothing twice. Control: a cap on the free memory alone.
+//! - `free_memory_counts_what_is_held`: on a system that counts this process's pages as available, as macOS does, and on
+//!   one that does not, quads stored leave the cap where it was to a byte. Controls: a cap on the free memory alone; the
+//!   system's own figure of what is available.
+//! - `a_cap_that_holds_a_view_holds_its_corner`: over caps from 1 MiB to 8 GiB and five `N`, a cap holds a view exactly
+//!   where its leaves are at least the four a view across a corner of the grid needs. Control: leaves counted at two
+//!   copies.
 //! - `a_page_takes_half_the_machine`: a page takes half the memory the browser says the machine has, at most 4 GiB; no
 //!   reading, no figure and 0 are the assumed 1 GiB. Control: the machine's memory taken whole.
 //! - `small_moves_are_not_followed`: free memory wandering within 5 % moves nothing over 100 frames; 10 % does. Control:
@@ -37,7 +41,7 @@ use engine::field::ensemble::copies;
 use engine::field::{Field, FieldError, Outcome};
 use engine::field_service::Body;
 use engine::memory::budget::{self, cap, onset, view_bytes, Budget, Fit, Limits, Shares, Why};
-use engine::memory::device::{Available, Kind};
+use engine::memory::device::{free_and_held, Available};
 #[cfg(feature = "controls")]
 use engine::memory::estimate::Estimate;
 use engine::memory::estimate::Settings;
@@ -510,35 +514,87 @@ negative_control!(
 
 // ── the device ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
-fn check_held(with_held: &dyn Fn(&Available, usize) -> u64) {
-    let whole = 8 * GIB;
-    let before = cap(with_held(&Available::of(Some(whole), Kind::Free), 0));
-    for held in [MIB as usize, 700 << 20, 3 << 30] {
-        let free = Available::of(Some(whole - held as u64), Kind::Free);
-        assert_eq!(
-            cap(with_held(&free, held)),
-            before,
-            "{held} bytes stored moved the cap"
-        );
-        let named = Available::of(Some(whole), Kind::Whole);
-        assert_eq!(
-            with_held(&named, held),
-            whole,
-            "a whole counts them already"
-        );
+/// A system as it reports itself: what it has, what is used, and what it calls available.
+struct System {
+    total: u64,
+    used: u64,
+    available: u64,
+}
+
+/// 16 GiB with 6 in use by others and `held` by this process. Linux and Windows call the unused rest available; macOS
+/// counts this process's own pages in it.
+fn systems(held: u64) -> [(&'static str, System); 2] {
+    let (total, used) = (16 * GIB, 6 * GIB + held);
+    let of = |available| System {
+        total,
+        used,
+        available,
+    };
+    [("Linux", of(total - used)), ("macOS", of(10 * GIB))]
+}
+
+fn check_held(bytes: &dyn Fn(&System, u64) -> u64) {
+    for held in [0, MIB, 700 * MIB, 3 * GIB] {
+        for (name, system) in systems(held) {
+            assert_eq!(
+                cap(bytes(&system, held)),
+                cap(10 * GIB),
+                "{name}: {held} bytes stored moved the cap"
+            );
+        }
     }
 }
 
 #[test]
 fn free_memory_counts_what_is_held() {
-    check_held(&Available::with_held);
+    check_held(&|s, held| free_and_held(s.total, s.used, held));
 }
 
 negative_control!(
     free_memory_counts_what_is_held,
     "a cap on the free memory alone",
-    expected = "stored moved the cap",
-    check_held(&|a, _| a.bytes)
+    expected = "Linux: 1048576 bytes stored moved the cap",
+    check_held(&|s, _| s.total - s.used)
+);
+
+/// The reading that is right on Linux and grows the cap on macOS.
+#[cfg(feature = "controls")]
+mod the_systems_own_figure {
+    use super::*;
+
+    negative_control!(
+        free_memory_counts_what_is_held,
+        "the system's own figure of what is available",
+        expected = "macOS: 1048576 bytes stored moved the cap",
+        check_held(&|s, held| s.available + held)
+    );
+}
+
+fn check_least(leaves_within: &Leaves) {
+    for log in 20..=33 {
+        let cap = 1usize << log;
+        for n in [16, 32, 64, 128, 256] {
+            let holds = budget::holds_a_view(cap, n);
+            let leaves = leaves_within(cap, n, 1);
+            assert_eq!(
+                holds,
+                leaves >= budget::least_leaves(),
+                "a cap of 2^{log} bytes at N = {n} has {leaves} leaves"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_cap_that_holds_a_view_holds_its_corner() {
+    check_least(&budget::leaves_within);
+}
+
+negative_control!(
+    a_cap_that_holds_a_view_holds_its_corner,
+    "leaves counted at two copies",
+    expected = "leaves",
+    check_least(&|cap, n, _| budget::leaves_within(cap, n, 2))
 );
 
 fn check_page(of_page: &dyn Fn(Option<f64>) -> Available) {
@@ -550,12 +606,12 @@ fn check_page(of_page: &dyn Fn(Option<f64>) -> Available) {
             "a page takes {} of {gib} GiB",
             page.bytes
         );
-        assert_eq!((page.bytes, page.kind), (most as u64, Kind::Whole));
+        assert_eq!(page.bytes, most as u64);
     }
     for none in [None, Some(0.0), Some(f64::NAN), Some(-1.0)] {
         assert_eq!(of_page(none), Available::assumed());
     }
-    assert_eq!(Available::of(Some(0), Kind::Free), Available::assumed());
+    assert_eq!(Available::of(Some(0)), Available::assumed());
     assert_eq!(Available::assumed().bytes, GIB);
 }
 

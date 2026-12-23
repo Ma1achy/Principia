@@ -200,7 +200,7 @@ pub fn in_plane(anchor: &SimConfig, view: &SimConfig) -> bool {
 /// panned view would open panned.
 pub fn anchor<'a>(
     current: Option<&SimConfig>,
-    held: impl IntoIterator<Item = &'a SimConfig>,
+    held: impl IntoIterator<Item = &'a SimConfig, IntoIter: DoubleEndedIterator>,
     view: &SimConfig,
 ) -> SimConfig {
     let kind = |sim: &SimConfig| std::mem::discriminant(&sim.chart.id);
@@ -210,7 +210,7 @@ pub fn anchor<'a>(
     };
     let on = current
         .filter(holds)
-        .or_else(|| held.into_iter().filter(holds).last());
+        .or_else(|| held.into_iter().rev().find(holds));
     on_plane(on.map_or(&view.plane, |on| &on.plane), view)
 }
 
