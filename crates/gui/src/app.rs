@@ -884,7 +884,7 @@ impl<S: EngineSide> App<S> {
         if self.is_open(Window::Measure) {
             self.dimension.follow(&self.snapshot.sim);
             if self.dimension.run() {
-                crate::pace::next_frame(&ctx);
+                ctx.request_repaint();
             }
         } else {
             self.dimension.clear();
@@ -910,12 +910,12 @@ impl<S: EngineSide> App<S> {
         }
         // At the end, so a compile this frame began asks for the next.
         if self.side.compiling() || self.side.computing() {
-            crate::pace::next_frame(&ctx);
+            ctx.request_repaint();
         }
         // The frame after an answer too, which draws it.
         if self.standings.pending() {
             self.standings.poll();
-            crate::pace::next_frame(&ctx);
+            ctx.request_repaint();
         }
     }
 
@@ -996,7 +996,7 @@ impl<S: EngineSide> App<S> {
         if let Some((edit, rate_hz, held)) = ticked {
             seconds = held.unwrap_or(now);
             if transport.playing || moving {
-                crate::pace::next_frame_in(&ctx, std::time::Duration::from_secs_f64(1.0 / rate_hz));
+                ctx.request_repaint_after(std::time::Duration::from_secs_f64(1.0 / rate_hz));
             }
             if let Some(edit) = edit {
                 if let Edit::Render(RenderField::Playhead(p)) = &edit.edit {
@@ -1008,7 +1008,7 @@ impl<S: EngineSide> App<S> {
                 self.side.engine().set_field(edit);
             }
         } else if moving {
-            crate::pace::next_frame(&ctx);
+            ctx.request_repaint();
         }
         let due = self
             .last_read
@@ -1018,10 +1018,7 @@ impl<S: EngineSide> App<S> {
             self.last_read = Some(now);
         }
         if !due {
-            crate::pace::next_frame_in(
-                &ctx,
-                std::time::Duration::from_secs_f64(SNAPSHOT_INTERVAL_S),
-            );
+            ctx.request_repaint_after(std::time::Duration::from_secs_f64(SNAPSHOT_INTERVAL_S));
         }
         self.follow_sample();
         self.trajectory.advance(seconds, span);
@@ -1195,10 +1192,7 @@ impl<S: EngineSide> App<S> {
         self.shortcuts(&ctx, &mut actions, &mut edits, &mut out);
         self.console_shortcut(&ctx);
         if let Some(due) = self.keyboard.next_repeat_s() {
-            crate::pace::next_frame_in(
-                &ctx,
-                std::time::Duration::from_secs_f64((due - now).max(0.0)),
-            );
+            ctx.request_repaint_after(std::time::Duration::from_secs_f64((due - now).max(0.0)));
         }
         self.keyboard.clear_places();
         let tree = self.keyboard.tree(self.view.mode);
@@ -1696,7 +1690,7 @@ impl<S: EngineSide> App<S> {
             crate::listen_view::window(&mut self.listen, &ctx, rect, head);
         }
         if self.listen.busy() {
-            crate::pace::next_frame(&ctx);
+            ctx.request_repaint();
         }
         self.draw_orbits(&ctx, uncovered, field);
         // The real engine's hover: the trajectory under the cursor traced on the figure, the pixel's outcome beside it.
@@ -2942,7 +2936,7 @@ impl<S: EngineSide> App<S> {
         // A picture the view has left is not the view's: the export waits for its own.
         let export = shown && !self.side.stale();
         if export && self.queue_png(ctx, layout, drawn.clip, background) {
-            crate::pace::next_frame(ctx);
+            ctx.request_repaint();
         }
         // The console covers what it is over, on a layer this one draws above; hidden, the layer has none.
         let clip = if shown {

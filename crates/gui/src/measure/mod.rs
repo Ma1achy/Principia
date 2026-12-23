@@ -692,7 +692,7 @@ impl<S: EngineSide> Measured<S> {
             session.watch_display(step, ctx.input(|i| i.viewport().outer_rect), read);
         }
         if session.running() {
-            crate::pace::next_frame(&ctx);
+            ctx.request_repaint();
         }
         let marks = session.marks.clone();
         let report = step.finished || !self.reported;
@@ -716,7 +716,7 @@ impl<S: EngineSide> Measured<S> {
         let buttons = panel(ui, panel_rect, session);
         // A run asked for starts next frame; the layer's keys are out of egui's input, so nothing else asks for one.
         if session.pending.is_some() {
-            crate::pace::next_frame(&ctx);
+            ctx.request_repaint();
         }
         // The places only while the layer runs: nothing clears them otherwise.
         if self.app.shown && !self.app.present {

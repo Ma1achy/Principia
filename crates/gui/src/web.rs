@@ -4,6 +4,7 @@
 //! never draws the mock's stand-in. The worker layout ([`WorkerApp`]) refuses to start until the plan's browser task
 //! gives it the real engine.
 
+use eframe::egui;
 use eframe::egui_wgpu::{WgpuSetup, WgpuSetupExisting};
 use eframe::{WebOptions, WebRunner};
 use js_sys::Function;
@@ -44,20 +45,36 @@ fn hook_panics() {
     }));
 }
 
-/// An app that tells the loader when its first frame has run, which is when the loading screen goes.
+/// An app that tells the loader when its first frame has run, which is when the loading screen goes, and draws no faster
+/// than the GPU ([`Pace`]).
 struct Announced<A> {
     app: A,
     ready: Option<Function>,
     pace: Pace,
     queue: wgpu::Queue,
+    /// The last frame's cursor and text field, which a frame held back keeps: eframe would show the arrow and take the
+    /// focus from the text.
+    kept: (egui::CursorIcon, Option<egui::output::IMEOutput>),
+    held: bool,
 }
 
 impl<A: eframe::App> eframe::App for Announced<A> {
-    fn ui(&mut self, ui: &mut eframe::egui::Ui, frame: &mut eframe::Frame) {
+    fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+        if self.held {
+            ctx.output_mut(|o| (o.cursor_icon, o.ime) = self.kept);
+        }
+        self.app.logic(ctx, frame);
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         // Before this frame's own submit, so the frame is finished once all before it are.
         self.queue.on_submitted_work_done(self.pace.begin(ui.ctx()));
         publish_field(ui);
         self.app.ui(ui, frame);
+        self.kept = ui.ctx().output(|o| (o.cursor_icon, o.ime));
+        if let Some(ime) = &mut self.kept.1 {
+            ime.should_interrupt_composition = false;
+        }
         if let Some(ready) = self.ready.take() {
             if let Err(e) = ready.call0(&JsValue::NULL) {
                 web_sys::console::error_1(&e);
@@ -65,15 +82,14 @@ impl<A: eframe::App> eframe::App for Announced<A> {
         }
     }
 
-    fn raw_input_hook(
-        &mut self,
-        ctx: &eframe::egui::Context,
-        raw_input: &mut eframe::egui::RawInput,
-    ) {
-        self.app.raw_input_hook(ctx, raw_input);
+    fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
+        self.held = self.pace.hold(raw_input);
+        if !self.held {
+            self.app.raw_input_hook(ctx, raw_input);
+        }
     }
 
-    fn clear_color(&self, visuals: &eframe::egui::Visuals) -> [f32; 4] {
+    fn clear_color(&self, visuals: &egui::Visuals) -> [f32; 4] {
         self.app.clear_color(visuals)
     }
 }
@@ -81,7 +97,7 @@ impl<A: eframe::App> eframe::App for Announced<A> {
 /// The field's rectangle, `[x, y, width, height]` in the canvas's physical pixels, as `window.__principiaField`: where
 /// the page's browser check measures that the field keeps its aspect in every window shape. It is the field of the
 /// layout's default splits, which is the one a fresh page draws; a saved split would move it.
-fn publish_field(ui: &eframe::egui::Ui) {
+fn publish_field(ui: &egui::Ui) {
     let ppp = ui.ctx().pixels_per_point();
     let field = crate::layout::Layout::new(ui.max_rect(), ppp).field;
     let values = js_sys::Array::of4(
@@ -163,8 +179,10 @@ pub async fn start_main(
                 Ok(Box::new(Announced {
                     app: Measured::new(app, session, sink(report)),
                     ready: Some(ready),
-                    pace: Pace::install(&cc.egui_ctx),
+                    pace: Pace::default(),
                     queue,
+                    kept: Default::default(),
+                    held: false,
                 }))
             }),
         )

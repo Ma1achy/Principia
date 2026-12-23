@@ -1,76 +1,67 @@
-//! An app that keeps drawing never has more than one frame over [`MOST`] unfinished, and is drawn on as they finish; and
-//! nothing in the crate asks egui for a frame but the pace.
+//! A page on a slow GPU never has more than [`MOST`] frames unfinished, whoever asks for the next one, is drawn on as they
+//! finish, and loses no input to the frames held back.
 
 use std::collections::VecDeque;
-use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::time::Duration;
 
-use eframe::egui::{self, ViewportId};
+use eframe::egui::{self, pos2, Event, PointerButton, RawInput, ViewportId};
 
-use super::support::{headless, mock_app, rejects_with};
-use crate::pace::{next_frame, Pace, MOST};
+use super::support::rejects_with;
+use crate::pace::{Pace, MOST};
 
-/// The delay the playing app asks its next frame after, with `unfinished` frames, counted or not.
-fn delay(unfinished: usize, counted: bool) -> Duration {
-    let (mut app, mut h) = (mock_app(), headless());
-    h.at_its_pace = true;
-    app.view.transport.playing = true;
-    let pace = if counted {
-        Pace::install(&h.ctx)
-    } else {
-        Pace::default()
-    };
-    // The first frames lay the app out, and egui asks for some of its own.
-    for _ in 0..10 {
-        let _ = h.frame(&mut app, Vec::new());
-    }
-    for _ in 0..unfinished {
-        drop(pace.begin(&h.ctx));
-    }
-    let out = h.frame(&mut app, Vec::new());
-    assert!(app.view.transport.playing, "the transport stopped");
-    out.viewport_output[&ViewportId::ROOT].repaint_delay
+const TURNS: usize = 300;
+
+/// What a page did over [`TURNS`] of the display.
+struct Page {
+    /// The most frames unfinished at once.
+    most: usize,
+    drawn: usize,
+    /// The pointer's places the drawn frames took, in order.
+    seen: Vec<f32>,
 }
 
-fn check_held(counted: bool) {
-    let delay = delay(MOST, counted);
-    assert_eq!(
-        delay,
-        Duration::MAX,
-        "a frame asked for with the GPU behind"
-    );
-}
-
-#[test]
-fn a_playing_app_waits_for_a_gpu_that_is_behind() {
-    assert!(delay(MOST - 1, true) < Duration::from_secs(1), "stopped");
-    check_held(true);
-    rejects_with("frames nobody counts", "the GPU behind", || {
-        check_held(false)
-    });
-}
-
-/// Draws whenever egui asks, as the page does, on a GPU that finishes one frame in every three draws at most, and
-/// returns the most frames unfinished at once. `ask` asks for the next frame from inside each.
-fn most_unfinished(ask: impl Fn(&egui::Context)) -> usize {
+/// Draws as eframe's page does, on a GPU that finishes one frame in every three turns at most: a turn draws if egui asked
+/// or `events` brings input, and a frame `hold` refuses is not run and leaves its input to the next. `ask` runs in each
+/// frame.
+fn page(
+    events: impl Fn(usize) -> Vec<Event>,
+    ask: impl Fn(&egui::Context),
+    hold: impl Fn(&Pace, &mut RawInput) -> bool,
+) -> Page {
     let ctx = egui::Context::default();
     let due = Arc::new(AtomicBool::new(true));
     let asked = Arc::clone(&due);
-    ctx.set_request_repaint_callback(move |info| {
-        assert_eq!(info.delay, Duration::ZERO, "a late frame");
-        asked.store(true, Ordering::SeqCst);
-    });
-    let pace = Pace::install(&ctx);
+    ctx.set_request_repaint_callback(move |_| asked.store(true, Ordering::SeqCst));
+    let pace = Pace::default();
     let mut frames = VecDeque::new();
-    let (mut most, mut drawn) = (0, 0);
-    for turn in 0..300 {
-        if due.swap(false, Ordering::SeqCst) {
-            frames.push_back(pace.begin(&ctx));
-            let mut out = ctx.run_ui(egui::RawInput::default(), |ui| ask(ui.ctx()));
-            out.textures_delta.clear();
-            drawn += 1;
+    let mut kept = RawInput::default();
+    let (mut most, mut drawn, mut seen) = (0, 0, Vec::new());
+    for turn in 0..TURNS {
+        let came = events(turn);
+        let wanted = !came.is_empty();
+        kept.events.extend(came);
+        if due.swap(false, Ordering::SeqCst) || wanted {
+            let mut raw = kept.take();
+            raw.viewports.entry(ViewportId::ROOT).or_default().occluded = Some(false);
+            if hold(&pace, &mut raw) {
+                assert_eq!(raw.viewport().occluded, Some(true), "eframe would draw");
+                let _ = ctx.run_logic(&raw, |_| {});
+                kept.append(raw);
+            } else {
+                frames.push_back(pace.begin(&ctx));
+                let mut out = ctx.run_ui(raw, |ui| {
+                    ui.input(|i| {
+                        seen.extend(i.events.iter().filter_map(|e| match e {
+                            Event::PointerMoved(at) => Some(at.x),
+                            _ => None,
+                        }));
+                    });
+                    ask(ui.ctx());
+                });
+                out.textures_delta.clear();
+                drawn += 1;
+            }
         }
         most = most.max(frames.len());
         if turn % 3 == 2 {
@@ -79,77 +70,77 @@ fn most_unfinished(ask: impl Fn(&egui::Context)) -> usize {
             }
         }
     }
-    assert!(drawn >= 100, "{drawn} frames drawn: the app stopped");
-    most
+    Page { most, drawn, seen }
 }
 
-fn check_bounded(ask: impl Fn(&egui::Context)) {
-    let most = most_unfinished(ask);
-    assert!(most <= MOST + 1, "{most} frames unfinished");
+fn moves(turn: usize) -> Vec<Event> {
+    vec![Event::PointerMoved(pos2(turn as f32, 0.0))]
+}
+
+fn check_bounded(
+    events: impl Fn(usize) -> Vec<Event>,
+    ask: impl Fn(&egui::Context),
+    hold: impl Fn(&Pace, &mut RawInput) -> bool,
+) -> Page {
+    let page = page(events, ask, hold);
+    assert!(page.most <= MOST, "{} frames unfinished", page.most);
+    assert!(
+        page.drawn >= TURNS / 3,
+        "{} frames drawn: stopped",
+        page.drawn
+    );
+    page
 }
 
 #[test]
 fn frames_never_queue_up_behind_a_slow_gpu() {
-    check_bounded(next_frame);
-    rejects_with("frames asked of egui directly", "frames unfinished", || {
-        check_bounded(egui::Context::request_repaint);
+    check_bounded(|_| Vec::new(), egui::Context::request_repaint, Pace::hold);
+    rejects_with("a page with no pace", "frames unfinished", || {
+        check_bounded(|_| Vec::new(), egui::Context::request_repaint, |_, _| false);
     });
 }
 
-/// The calls that ask egui for a frame, in the crate's own source.
-const ASKS: [&str; 4] = [
-    ".request_repaint",
-    "Context::request_repaint",
-    "Spinner::new",
-    ".spinner()",
-];
-
-fn sources(dir: &Path, out: &mut Vec<(PathBuf, String)>) {
-    for entry in std::fs::read_dir(dir).expect("the crate's source") {
-        let path = entry.expect("an entry").path();
-        if path.is_dir() {
-            sources(&path, out);
-        } else if path.extension().is_some_and(|e| e == "rs") {
-            let text = std::fs::read_to_string(&path).expect("a source file");
-            out.push((path, text));
-        }
-    }
+#[test]
+fn a_moving_pointer_queues_no_frames_and_loses_no_move() {
+    let page = check_bounded(moves, |_| {}, Pace::hold);
+    check_every_move(&page.seen);
+    rejects_with("a page with no pace", "frames unfinished", || {
+        check_bounded(moves, |_| {}, |_, _| false);
+    });
+    rejects_with("moves dropped", "a move was lost", || {
+        check_every_move(&page.seen.iter().copied().step_by(2).collect::<Vec<_>>());
+    });
 }
 
-fn check_only_the_pace_asks(files: &[(PathBuf, String)]) {
-    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let mut around = Vec::new();
-    for (path, text) in files {
-        if *path == src.join("pace.rs") || path.starts_with(src.join("tests")) {
-            continue;
-        }
-        for (i, line) in text.lines().enumerate() {
-            let code = line.split("//").next().unwrap_or_default();
-            if ASKS.iter().any(|ask| code.contains(ask)) {
-                around.push(format!("{}:{}", path.display(), i + 1));
-            }
-        }
+fn check_every_move(seen: &[f32]) {
+    let sent: Vec<f32> = (0..seen.len()).map(|turn| turn as f32).collect();
+    // The last few wait for a frame when the run ends.
+    assert!(seen.len() + 6 >= TURNS && seen == sent, "a move was lost");
+}
+
+/// A press must run its frame inside the browser's event, however far behind the GPU is.
+fn check_press_runs(hold: impl Fn(&Pace, &mut RawInput) -> bool) {
+    let ctx = egui::Context::default();
+    let pace = Pace::default();
+    for _ in 0..MOST {
+        drop(pace.begin(&ctx));
     }
-    assert!(
-        around.is_empty(),
-        "frames asked around the pace: {around:?}"
-    );
+    let mut raw = RawInput::default();
+    raw.events.extend(moves(0));
+    assert!(pace.hold(&mut raw), "drawn with the GPU behind");
+    raw.events.push(Event::PointerButton {
+        pos: pos2(0.0, 0.0),
+        button: PointerButton::Primary,
+        pressed: true,
+        modifiers: Default::default(),
+    });
+    assert!(!hold(&pace, &mut raw), "a press was held back");
 }
 
 #[test]
-fn nothing_asks_for_a_frame_around_the_pace() {
-    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let mut files = Vec::new();
-    sources(&src, &mut files);
-    assert!(files.iter().any(|(path, _)| *path == src.join("app.rs")));
-    check_only_the_pace_asks(&files);
-    for ask in [
-        "ctx.request_repaint();",
-        "ui.ctx().request_repaint_after(d);",
-        "ui.add(egui::Spinner::new());",
-    ] {
-        let mut broken = files.clone();
-        broken.push((src.join("windows/new.rs"), ask.to_owned()));
-        rejects_with(ask, "windows/new.rs", || check_only_the_pace_asks(&broken));
-    }
+fn a_press_is_never_held_back() {
+    check_press_runs(Pace::hold);
+    rejects_with("a press held", "a press was held back", || {
+        check_press_runs(|_, _| true);
+    });
 }

@@ -278,7 +278,7 @@ impl Contours {
         // A pass on its own thread asks for the frame that takes its lines. Don't ask here for it too: the app would
         // redraw at full rate for as long as the pass runs.
         if matches!(self.running, Some(Running::Stepped(_))) {
-            crate::pace::next_frame(ctx);
+            ctx.request_repaint();
         }
     }
 
@@ -447,7 +447,7 @@ fn spawn(ctx: &egui::Context, mut pass: Pass) -> Running {
         if pass.run(pool, ROWS, &|| !stopped.load(Ordering::Relaxed)) {
             let done = pass.finish();
             *out.lock().expect("the contours' slot") = Some(done);
-            crate::pace::next_frame(&ctx);
+            ctx.request_repaint();
         }
     });
     Running::Thread {

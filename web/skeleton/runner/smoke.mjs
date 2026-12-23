@@ -503,6 +503,7 @@ async function checkMemory() {
   const parts = Object.keys(samples.at(-1)).map((of) => `${of} ${Math.round(median(samples.slice(0, 3), of))} to ${Math.round(median(samples.slice(-3), of))}`);
   const said = `${Math.round(growth("total"))} MB more after ${seconds} s idle (limit ${MEMORY_LIMIT_MB}), ${(now?.frames ?? 0) - framesBefore} frames; in MB: ${parts.join(", ")}`;
   note.push(`memory: ${said}`);
+  note.push(`memory, every ${SAMPLE_MS / 1000} s, in MB: ${samples.map((m) => Math.round(m.total)).join(" ")}`);
   if (growth("total") > MEMORY_LIMIT_MB) fail("memory", said);
   // The field still computes, so a page that draws nothing has stopped, and its memory says nothing.
   if (now?.frames === framesBefore) fail("memory", `no frame drawn while idle: ${said}`);
