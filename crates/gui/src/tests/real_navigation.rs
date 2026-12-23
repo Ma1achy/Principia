@@ -28,6 +28,8 @@
 //!   byte for byte, the blur of the same picture with every texel shaded again from its record for its own landing.
 //!   Control: every texel shaded for the picture's landing. Cancel then, an export waiting: within ten frames nothing is
 //!   to come, nothing is blurred and the file is written. Control: the side that still counts the picture as presented.
+//!   The Stain page opened instead takes it down, and once left the new plane comes in whole. Control: the page given
+//!   no canvas.
 //! - **A tilt keeps a kept orbit's line** while the new plane's quads are awaited. Control: a horizon, whose orbit is
 //!   another run.
 //!
@@ -1136,6 +1138,43 @@ fn cancel_takes_a_checkered_picture_left_down() {
                 ..Default::default()
             })
         },
+    );
+}
+
+/// The Stain page opened while a tilt's old picture is up, checkered, then left with the march let go: the picture is
+/// taken down, and the new plane's comes in whole.
+fn check_checkered_stain_page(fault: Option<NavigationFault>) {
+    let mut rig = checkered(CheckerControls::default());
+    rig.side.mislaying_the_view(fault);
+    rig.tilt(20.0, 0.0);
+    let mut e = export_from("checkered-stain-page", rig);
+    e.app.pending_png = None;
+    e.frame();
+    assert!(e.app.side().stale(), "no old picture to take down");
+    e.app.view.mode = Mode::Stain;
+    e.frame();
+    assert!(!e.app.side().stale(), "the old picture stays on the page");
+    e.app.view.mode = Mode::Explore;
+    e.held.store(false, Ordering::Relaxed);
+    let end = Instant::now() + Duration::from_secs(120);
+    while e.app.side().computing() || !e.app.side().at_playhead() {
+        assert!(Instant::now() < end, "the new plane never came in");
+        e.frame();
+    }
+    assert_eq!(
+        e.app.side().lag(),
+        Some(0),
+        "the new plane is not whole at rest"
+    );
+}
+
+#[test]
+fn the_stain_page_takes_a_checkered_picture_left_down() {
+    check_checkered_stain_page(None);
+    rejects_with(
+        "no canvas on the page",
+        "the old picture stays on the page",
+        || check_checkered_stain_page(Some(NavigationFault::NoPreviewOfThePictureLeft)),
     );
 }
 
