@@ -179,10 +179,10 @@ pub fn occupancy(rel: &str) -> Option<Occupancy> {
 /// The exceptions (render contract Part 4), each a file, or every file whose path begins so, excepted from one rule:
 /// the shadow's field views and direction-cosine reductions read it (Part 6: a view per field, every struct); the
 /// structural views read the scheduler's quad fields (Part 6: the quad fields); the FTLE-running and diffusion-slope views read `dt_macro` (Part 5, "Live-state &
-/// array inspection"); the whole-word hash hands the word to `dbg_hash_word` (Part 6's word views); and the coordinate
+/// array inspection"), and the diffusion cross-check with them (Part 6, "Cross-check views"); the whole-word hash hands the word to `dbg_hash_word` (Part 6's word views); and the coordinate
 /// presets read the quad's frame (Part 6's UV view; debug_tooling_plan §F); and Chart position reads its target chart's
 /// projection ([`CHART_POSITION`]).
-pub const EXCEPTIONS: [(&str, Rule); 12] = [
+pub const EXCEPTIONS: [(&str, Rule); 13] = [
     (
         "crates/render/frag/debug/generated/r_sh.wgsl",
         Rule::ShadowRead,
@@ -209,6 +209,10 @@ pub const EXCEPTIONS: [(&str, Rule); 12] = [
     ),
     (
         "crates/render/shaders/wgsl/frag/debug/accumulators/diffusion_slope.wgsl",
+        Rule::IntegratorState,
+    ),
+    (
+        "crates/render/shaders/wgsl/frag/debug/checks/diffusion.wgsl",
         Rule::IntegratorState,
     ),
     (
