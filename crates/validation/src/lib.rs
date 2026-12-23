@@ -11,6 +11,7 @@ pub mod budget;
 pub mod change10;
 pub mod chart_position;
 pub mod chazy;
+pub mod check_scene;
 pub mod compare;
 pub mod control;
 pub mod convergence;

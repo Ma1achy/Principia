@@ -82,8 +82,8 @@ fn check_references(cases: &[DebugCase], scene_of: &dyn Fn(&'static DebugCase) -
 #[test]
 fn debug_scenes_render_their_references() {
     let cases = debug_cases().unwrap_or_else(|e| panic!("{e}"));
-    // One case per debug view but the structural ones, and the extra cases: 73 with `interval_capped`'s view.
-    assert_eq!(cases.len(), 73);
+    // One case per debug view but the structural ones, and the extra cases.
+    assert_eq!(cases.len(), 76);
     for c in cases {
         let by_name = scene(&c.name).unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(by_name.name, c.name, "`{}` names another scene", c.name);

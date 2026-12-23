@@ -192,9 +192,9 @@ Part 2's validity rules, the shadow rule of `principia_dd_generation_root.md` §
   views built so far. A later view that Part 5, Part 6 or the debug views' exception lets read what a rule forbids is
   excepted by the task that builds it, which adds it here, to the one rule it reads past, with the reason, and to the
   lint's list, as these were: so, when they are built, the DECODE view, its agreement presets and ROUNDTRIP, which read
-  `ctx.chart.z` (the chart's; Part 6's field views), the impurity-mask cross-check, which reads the quad's
-  `dominant_outcome` (the scheduler's; Part 6's cross-checks), and the diffusion (Welford) cross-check, which reads
-  `ctx.params.delta_sync` to recompute `C_tt(n)` (the integrator's; dd_generation_root §3.5).
+  `ctx.chart.z` (the chart's; Part 6's field views), and the impurity-mask cross-check, which reads the quad's
+  `dominant_outcome` (the scheduler's; Part 6's cross-checks). The diffusion (Welford) cross-check, `debug/checks/diffusion`,
+  is built, and reads `ctx.params.delta_sync` to recompute `C_tt(n)` (the integrator's; dd_generation_root §3.5).
 
 ---
 
@@ -654,8 +654,8 @@ Field views are unit tests; these are the integration tests. Each compares a val
 | **Invariant-chart gradient** | `E_0` (or `Lz_0`) rendered on an (L_z,E)/(L_z,K) chart | **the invariant downstream solve**: must be a perfect axis-aligned gradient; any deviation = broken solve or feasibility handling. The strongest single test in the catalogue — one glance certifies the hardest chart machinery |
 | Energy agreement | `E_0` (SimState) vs `K_0 + V_0` (ICDescriptor), log \|Δ\| | decode-time vs kernel-time energy computation across the two structs |
 | Winding consistency | derived `orbit_count = ⌊|θ̃|/2π⌋`, `retrograde = θ̃<0` vs the running `θ̃` accumulator | the derivation vs its live source; the terminal-latch policy |
-| Diffusion (Welford) | slope `C_ty/C_tt` in the fragment vs a reference computed the same way | the moment bookkeeping — an independent *fit* needs history (gone under lockstep); the algebraic re-derivation certifies the accumulators instead. Full fit-vs-fit lives in the CPU parity suite via `computeIC` |
-| Word bookkeeping | `fgw_reduced_length` vs the derived reduced-crossing count (topological word read) vs `fgw_truncated` | the symbol-append rule vs crossing derivation (word buffer) |
+| Diffusion (Welford) | slope `C_ty/C_tt` in the fragment vs a reference computed the same way, and `\|C_ty\|` within the largest co-moment a `y ∈ [0, 4]` of mean `mean_y` allows | the moment bookkeeping — an independent *fit* needs history (gone under lockstep); the algebraic re-derivation certifies the read, and the bound the accumulators. Full fit-vs-fit lives in the CPU parity suite via `computeIC` |
+| Word bookkeeping | `fgw_reduced_length` vs the derived reduced-crossing count (the symbols the word's integer holds, and the last of them against `last_symbol`) vs `fgw_truncated` | the symbol-append rule vs crossing derivation (word buffer) |
 | t_dmin round-trip | `tm_t_dmin_step` absolute tick of `dt_step` (no longer needs t_end) | the 16-bit timing quantisation |
 | Impurity mask | per-sample `class ⊕ detail` ≠ the quad's `dominant_outcome`, at the joint grain (`principia_dd_generation_root.md` §3.7; **no `majority_class` field** — R-20; `RenderQuad` exposes `dominant_outcome`) | sample↔quad reduction agreement; the mask's spatial mean must equal `outcome_impurity` |
 | Drift shape | `energy_drift` (final) vs `delta_E_max_abs` (max); same pair for L_z | secular loss vs a transient spike that recovered — the *reason* both are kept (the final derived at read, §3.1; the max an accumulator; R-246) |
