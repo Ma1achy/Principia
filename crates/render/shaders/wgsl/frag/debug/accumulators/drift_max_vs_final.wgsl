@@ -5,8 +5,8 @@
 // the ratio is undefined and the hatch is drawn, as for a non-finite operand.
 //
 // A maximum below the drift it is the maximum of is a broken latch, drawn red. The two are compared past their
-// rounding: the drift views' neutral band, twice, once for the drift computed here and once for the march's, and half an
-// f16 step of the stored maximum.
+// rounding: the drift views' neutral band, twice, once for the drift computed here and once for the march's, and half a
+// code of the stored maximum.
 // @name drift_max_vs_final
 // @group Debug · accumulators
 // @about The current drift over its running maximum: near 1 secular, near 0 a recovered spike.
@@ -15,8 +15,8 @@
 // @uniform u_quantity: u32 = 0 [0, 1]
 // @control u_quantity choice("energy", "L_z") "Quantity"
 
-// Half an f16 step, relative: 2⁻¹¹.
-const DRIFT_HALF_STEP: f32 = 4.8828125e-4;
+// The stored maximum's largest relative rounding, half the last place of its 8-bit fraction: 2⁻⁹.
+const DRIFT_HALF_STEP: f32 = 0.001953125;
 
 // The value the view shows: the ratio, NaN where it is undefined, −1 where the maximum is below the drift.
 fn view_value(ctx: Ctx) -> f32 {

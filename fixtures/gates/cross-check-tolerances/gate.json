@@ -1,0 +1,12 @@
+{
+  "gate": "cross-check-tolerances",
+  "inputs": [
+    "gradient_lz_e.json",
+    "gradient_lz_k.json",
+    "gradient_broken.json",
+    "welford.json",
+    "welford_broken.json"
+  ],
+  "threshold": { "value": 1, "requirement": "REQ-VAL-112", "status": "provisional", "ruling": "R-71" },
+  "min_regions": { "value": null, "requirement": "REQ-VAL-112" }
+}

@@ -16,6 +16,8 @@ pub mod compare;
 pub mod control;
 pub mod convergence;
 pub mod cross_backend;
+pub mod cross_check_tolerances;
+pub mod cross_checks;
 pub mod decode_agreement;
 pub mod decode_f32_eps;
 pub mod decode_preset;

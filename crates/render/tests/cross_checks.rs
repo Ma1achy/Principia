@@ -12,7 +12,7 @@
 //!   agrees; a word that overflowed is amber; a length one short, a length one long, and another last symbol are red.
 //!   Control: the length never checked against the integer.
 //! - `drift_shape_flags_a_broken_latch`: a maximum below its drift is red, for the energy and for `L_z`, and one at it or
-//!   above it is not. Control: the view that draws the ratio alone.
+//!   above it is not, one that its storage rounds down by the most included. Control: the view that draws the ratio alone.
 
 use render::present::{self, Rgb};
 use render::registry;
@@ -394,14 +394,15 @@ negative_control!(
 
 // ── The drift's shape ────────────────────────────────────────────────────────────────────────────────────────────
 
-/// A latch at `share` of the drift: 1 and above holds it, below does not.
+/// A latch at `share` of the drift: 1 and above holds it, below does not. The drift, 1.0019 of a power of two, lies just
+/// under half a code above one, so its maximum is stored rounded down by nearly the most it can be.
 const SHARES: [f32; 5] = [8.0, 1.0, 0.99, 0.5, 0.01];
 
 fn check_drift_shape(edit: &dyn Fn(String) -> String) {
     let r = [[0.6f32, -0.2], [-0.45, 0.55], [-0.15, -0.35]];
     let p = [[0.1f32, 0.3], [-0.25, -0.05], [0.15, -0.25]];
     let m = [0.4f32, 0.35, 0.25];
-    let drift = 0.0625f32;
+    let drift = 0.0625f32 * (1.0 + 0.49 / 256.0);
     let e = validation::golden_scene::hamiltonian(r, p, m);
     let l = validation::golden_scene::angular_momentum_z(r, p);
     for quantity in [0.0, 1.0] {

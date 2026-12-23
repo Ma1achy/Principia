@@ -575,9 +575,9 @@ const PRESENTATION: [&str; 46] = [
 /// decides whether `C` rescales, not what a stored bit means; and the arctangent generator's `arctan_sum_bits`
 /// (TASK-M2-26), whose values write the same file across their range, and which no stored bit depends on; and the
 /// closure's departure threshold `delta_dep` (TASK-M3-11; REQ-VAL-055), which decides which value `closure_min`,
-/// `closure_step` and the departed bit take, not what their bits mean, as `r_pole` does for `θ̃`. None is among the
+/// `closure_step` and the departed bit take, not what their bits mean, as `r_pole` does for `θ̃`; and the two cross-checks' tolerances, tests'. None is among the
 /// entries §3.8 hashes ("The hash"), so none is hashed.
-const CALIBRATIONS: [&str; 20] = [
+const CALIBRATIONS: [&str; 22] = [
     "r_pole",
     "n_norm_tol",
     "shape_vec_js_tol",
@@ -586,6 +586,8 @@ const CALIBRATIONS: [&str; 20] = [
     "lock_tolerance",
     "lock_solve_tolerance",
     "near_match_tolerance",
+    "invariant_gradient_tol_eps",
+    "welford_slope_tol_eps",
     "decode_sanity",
     "zero_class",
     "literature_import_tol",

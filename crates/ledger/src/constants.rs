@@ -1505,6 +1505,28 @@ pub const DIVERGING_X0: [(&str, ConstantBuilder); 2] =
 /// M1 gate (R-433), one entry in place of two test files' definitions.
 pub const N_NORM_TOL: ConstantBuilder = confirmed("n_norm_tol", 1.0 / 262_144.0, R433);
 
+/// The cross-check of the invariant charts' gradient: how far a pixel's `E₀` may lie from its row's target, and a row
+/// from constant, in f32 `ε` of `max(|E|, 1)`. The decode's own rounding measures 4.5; the solve that forgets the rigid
+/// rotation's energy, 8.4e6.
+pub const INVARIANT_GRADIENT_TOL_EPS: ConstantBuilder = proposed(
+    "invariant_gradient_tol_eps",
+    256.0,
+    Admissibility::CanonicalUnits,
+    "REQ-VAL-112",
+    "M4",
+);
+
+/// The cross-check of the diffusion slope: how far the streamed slope may lie from the least-squares line through the
+/// same landings, in f32 `ε` of the steepest slope `n` landings can hold, `6/(n·Δ_sync)`. At 80 landings a `y`'s own
+/// rounding, at most about 28 `ε`, tilts the line by up to 14, and the running sums, one rounding a landing, add about 40.
+pub const WELFORD_SLOPE_TOL_EPS: ConstantBuilder = proposed(
+    "welford_slope_tol_eps",
+    64.0,
+    Admissibility::CanonicalUnits,
+    "REQ-VAL-112",
+    "M4",
+);
+
 // ── The shape-sphere chart's calibrations (REQ-CHART-049, REQ-CHART-053; R-71, R-181, R-427) ────────────────────
 //
 // Two tolerances TASK-M2-08 proposes with their evidence, each provisional until the M2 gate (R-427) and read from
@@ -2933,6 +2955,8 @@ pub const REGISTER: &[ConstantBuilder] = &[
     LOCK_TOLERANCE,
     LOCK_SOLVE_TOLERANCE,
     NEAR_MATCH_TOLERANCE,
+    INVARIANT_GRADIENT_TOL_EPS,
+    WELFORD_SLOPE_TOL_EPS,
     DECODE_SANITY,
     ZERO_CLASS,
     LITERATURE_IMPORT_TOL,

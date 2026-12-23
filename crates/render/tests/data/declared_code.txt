@@ -28,8 +28,8 @@ Presentation registry constant/number: b68426144da3799f
 Debug registry constant/number: 2477bc48ad02a074
 Presentation registry debug/accumulators/diffusion_slope: 099cd4a6aeb6c5f9
 Debug registry debug/accumulators/diffusion_slope: 6653dcd681e8846a
-Presentation registry debug/accumulators/drift_max_vs_final: 5407913657967ae4
-Debug registry debug/accumulators/drift_max_vs_final: 39caa4c440f0074d
+Presentation registry debug/accumulators/drift_max_vs_final: edebaa35089942a0
+Debug registry debug/accumulators/drift_max_vs_final: d7c3354b955da6a7
 Presentation registry debug/accumulators/ftle_running: 16b914ecc030e14e
 Debug registry debug/accumulators/ftle_running: 5f1dad7120574b81
 Presentation registry debug/accumulators/interval_steps: 239df74597b42a6f

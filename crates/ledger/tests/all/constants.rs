@@ -702,6 +702,11 @@ fn check_list_by_gate(register: &[ConstantBuilder]) {
         );
     }
     assert_eq!(
+        provisional_until(register, "M4"),
+        ["invariant_gradient_tol_eps", "welford_slope_tol_eps"],
+        "the entries provisional until M4"
+    );
+    assert_eq!(
         provisional_until(register, "M8"),
         ["routing_agreement", "ic_residual_bound"],
         "the entries provisional until M8"
@@ -1498,7 +1503,7 @@ enum Stand {
 
 /// Every provisional register entry with its gate and calibration requirement, and the entries confirmed at the M1
 /// gate. A snapshot of the register: when an entry's gate or requirement moves, this table moves with it.
-const TABLE: [(&str, Stand); 87] = [
+const TABLE: [(&str, Stand); 89] = [
     ("log_floor_d_min", Stand::Confirmed),
     ("log_floor_dE_max", Stand::Confirmed),
     ("log_floor_dLz_max", Stand::Confirmed),
@@ -1522,6 +1527,11 @@ const TABLE: [(&str, Stand); 87] = [
     ("lock_tolerance", Stand::Until("M2", "REQ-CHART-158")),
     ("lock_solve_tolerance", Stand::Until("M2", "REQ-CHART-158")),
     ("near_match_tolerance", Stand::Until("M2", "REQ-GUI-428")),
+    (
+        "invariant_gradient_tol_eps",
+        Stand::Until("M4", "REQ-VAL-112"),
+    ),
+    ("welford_slope_tol_eps", Stand::Until("M4", "REQ-VAL-112")),
     ("decode_sanity", Stand::Until("M2", "REQ-ENC-027")),
     ("zero_class", Stand::Until("M2", "REQ-ENC-037")),
     ("literature_import_tol", Stand::Until("M2", "REQ-VAL-120")),
