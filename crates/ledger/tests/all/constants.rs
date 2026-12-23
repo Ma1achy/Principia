@@ -1498,7 +1498,7 @@ enum Stand {
 
 /// Every provisional register entry with its gate and calibration requirement, and the entries confirmed at the M1
 /// gate. A snapshot of the register: when an entry's gate or requirement moves, this table moves with it.
-const TABLE: [(&str, Stand); 90] = [
+const TABLE: [(&str, Stand); 91] = [
     ("log_floor_d_min", Stand::Confirmed),
     ("log_floor_dE_max", Stand::Confirmed),
     ("log_floor_dLz_max", Stand::Confirmed),
@@ -1634,6 +1634,13 @@ const TABLE: [(&str, Stand); 90] = [
         Stand::Until(
             "M5",
             "memory_tiers §7: the memory of a device that does not report it",
+        ),
+    ),
+    (
+        "memory_page_share",
+        Stand::Until(
+            "M5",
+            "memory_tiers §7: the share of a machine's memory free to a page",
         ),
     ),
     (

@@ -26,8 +26,9 @@
 //!   third as many ancestors and the root at two landings are at most the pressure's onset, and one leaf more would not
 //!   be, but for the one leaf always given. Control: leaves counted without the second landing.
 //! - `free_memory_counts_what_is_held`: quads stored out of free memory leave the cap where it was within a byte, and a
-//!   whole counts nothing twice; a page reads at most 4 GiB; no reading, no figure and 0 are the assumed 1 GiB. Control:
-//!   a cap on the free memory alone.
+//!   whole counts nothing twice. Control: a cap on the free memory alone.
+//! - `a_page_takes_half_the_machine`: a page takes half the memory the browser says the machine has, at most 4 GiB; no
+//!   reading, no figure and 0 are the assumed 1 GiB. Control: the machine's memory taken whole.
 //! - `small_moves_are_not_followed`: free memory wandering within 5 % moves nothing over 100 frames; 10 % does. Control:
 //!   a budget begun again each frame.
 
@@ -526,16 +527,6 @@ fn check_held(with_held: &dyn Fn(&Available, usize) -> u64) {
             "a whole counts them already"
         );
     }
-    for gib in [0.25, 2.0, 4.0, 8.0] {
-        let page = Available::of_page(Some(gib));
-        assert_eq!(page.bytes, (gib.min(4.0) * GIB as f64) as u64);
-        assert_eq!(page.kind, Kind::Whole);
-    }
-    for none in [None, Some(0.0), Some(f64::NAN), Some(-1.0)] {
-        assert_eq!(Available::of_page(none), Available::assumed());
-    }
-    assert_eq!(Available::of(Some(0), Kind::Free), Available::assumed());
-    assert_eq!(Available::assumed().bytes, GIB);
 }
 
 #[test]
@@ -548,6 +539,36 @@ negative_control!(
     "a cap on the free memory alone",
     expected = "stored moved the cap",
     check_held(&|a, _| a.bytes)
+);
+
+fn check_page(of_page: &dyn Fn(Option<f64>) -> Available) {
+    for gib in [0.25, 2.0, 4.0, 8.0, 32.0] {
+        let page = of_page(Some(gib));
+        let most = (gib / 2.0).min(4.0) * GIB as f64;
+        assert!(
+            page.bytes <= most as u64,
+            "a page takes {} of {gib} GiB",
+            page.bytes
+        );
+        assert_eq!((page.bytes, page.kind), (most as u64, Kind::Whole));
+    }
+    for none in [None, Some(0.0), Some(f64::NAN), Some(-1.0)] {
+        assert_eq!(of_page(none), Available::assumed());
+    }
+    assert_eq!(Available::of(Some(0), Kind::Free), Available::assumed());
+    assert_eq!(Available::assumed().bytes, GIB);
+}
+
+#[test]
+fn a_page_takes_half_the_machine() {
+    check_page(&Available::of_page);
+}
+
+negative_control!(
+    a_page_takes_half_the_machine,
+    "the machine's memory taken whole",
+    expected = "a page takes",
+    check_page(&|gib| Available::of_page(gib.map(|g| 2.0 * g)))
 );
 
 fn check_steady(afresh: bool) {

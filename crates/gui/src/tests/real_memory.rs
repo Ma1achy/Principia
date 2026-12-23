@@ -1,6 +1,6 @@
 //! The memory budget on the real side: a session under a deliberately low cap, on the threaded march's
-//! source. Pass criteria, written before the runs. The figure is 48 px and the quads 16² texels, so a view at rest is 16 leaves of a tree of 21; the
-//! device is one whose cap leaves the cache some 60 quads. The session settles on the start view, zooms in by eight and
+//! source. Pass criteria, written before the runs. The figure is 48 px and the quads 16² texels, so a view at rest is 16
+//! leaves of a tree of 21; the device is one whose cap leaves the cache some 60 quads. The session settles on the start view, zooms in by eight and
 //! pans to the middle of each of its four quarters, then zooms out again, twice, each move eight frames long.
 //!
 //! - `low_cap_never_blanks`: on every frame once the first quad is in, every cell of the view is drawn, the picture is
@@ -16,6 +16,10 @@
 //! - `a_smaller_device_mid_session`: a device that loses two thirds of its memory while a view is at rest leaves the
 //!   picture drawn on every frame, the bytes within the new cap within three frames, and the view settled again. Control:
 //!   a side whose pressure is not read.
+//! - `a_low_cap_tilts_with_a_picture_up`: the plane tilted six times under the low cap, eight frames a tilt and then at
+//!   rest: on every frame the figure shows the view's own quads with no cell blank or the picture it left, blurred; no
+//!   pinned quad has left; the bytes are within the cap; the planes left are reclaimed, and each new one ends drawn
+//!   sharp. Controls: a side that takes the picture left down; a side whose pressure is not read.
 //! - `a_tier_that_does_not_fit_is_lowered_and_named`: `E = 15` on a device that holds less runs the dearest tier that
 //!   fits, with every quad drawn; the readout names both tiers and the reason in labels and values, the console says it
 //!   once, and more memory brings the tier back. An allocator that refuses the view does the same, with its own reason.
@@ -37,7 +41,7 @@ use super::support::rejects_with;
 use crate::layout::Placement;
 use crate::real::{start, RealCanvas};
 use crate::side::memory::MemoryFault;
-use crate::side::{EngineSide, FigureView, PlannerControls, RealSide};
+use crate::side::{EngineSide, FigureView, NavigationFault, PlannerControls, RealSide};
 
 const N: usize = 16;
 
@@ -337,6 +341,85 @@ fn a_smaller_device_mid_session() {
         "a side whose pressure is not read",
         "past the new cap",
         || check_smaller_device(side().with_memory_fault(MemoryFault::Unwatched)),
+    );
+}
+
+/// Turns the plane's first axis by `angle` out of `home`'s plane.
+fn tilt(side: &mut RealSide, home: &Plane, angle: f64) {
+    let dot = |a: &[f64; 8], b: &[f64; 8]| a.iter().zip(b).map(|(x, y)| x * y).sum::<f64>();
+    // The coordinate axis furthest from the plane, less its parts in it.
+    let out = |k: usize| {
+        let mut w: [f64; 8] = core::array::from_fn(|i| if i == k { 1.0 } else { 0.0 });
+        for q in [&home.q1, &home.q2] {
+            let along = dot(&w, q) / dot(q, q);
+            w = core::array::from_fn(|i| w[i] - along * q[i]);
+        }
+        w
+    };
+    let normal = (0..8)
+        .map(out)
+        .max_by(|a, b| dot(a, a).total_cmp(&dot(b, b)))
+        .expect("eight axes");
+    let scale = (dot(&home.q1, &home.q1) / dot(&normal, &normal)).sqrt();
+    let q1 = core::array::from_fn(|i| angle.cos() * home.q1[i] + angle.sin() * scale * normal[i]);
+    let q2 = home.q2;
+    side.engine().set_field(SetField {
+        edit: Edit::Sim(SimField::Basis { q1, q2 }),
+        no_history: false,
+    });
+}
+
+fn check_tilts(side: RealSide) {
+    let mut side = side.on_memory_of(LOW);
+    let home = side.engine().snapshot().sim.plane.clone();
+    Seen::default().settle_from_blank(&mut side);
+    let mut states = Vec::new();
+    let mut left = 0;
+    let mut look = |side: &mut RealSide| {
+        frame(side);
+        let (blank, stale) = (side.blank_cells(), side.stale());
+        assert!(
+            stale || blank == Some(0),
+            "no picture is up: {blank:?} cells blank"
+        );
+        left += usize::from(stale);
+        assert_eq!(side.pins_lost(), 0, "a quad the view pinned has left");
+        let m = side.memory().expect("a reading");
+        assert!(m.cache <= m.shares.cache, "past the cap: {m:?}");
+        states.push(m.state);
+    };
+    for step in 1..=48 {
+        tilt(&mut side, &home, 0.01 * f64::from(step));
+        look(&mut side);
+        if step % 8 == 0 {
+            let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
+            while side.computing() || side.stale() {
+                look(&mut side);
+                assert!(std::time::Instant::now() < end, "the view never settles");
+                std::thread::sleep(std::time::Duration::from_micros(200));
+            }
+        }
+    }
+    println!("{left} of {} frames on the picture left", states.len());
+    assert!(left > 0, "no picture was left");
+    assert!(
+        states.contains(&State::Reclaiming),
+        "the planes left were not reclaimed"
+    );
+}
+
+#[test]
+fn a_low_cap_tilts_with_a_picture_up() {
+    check_tilts(side());
+    rejects_with("the picture left taken down", "no picture is up", || {
+        let mut side = side();
+        side.mislaying_the_view(Some(NavigationFault::PictureTakenDown));
+        check_tilts(side)
+    });
+    rejects_with(
+        "a side whose pressure is not read",
+        "the planes left were not reclaimed",
+        || check_tilts(side().with_memory_fault(MemoryFault::Unwatched)),
     );
 }
 

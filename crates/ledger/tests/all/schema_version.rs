@@ -751,8 +751,9 @@ const SCHEDULING: [&str; 10] = [
 
 /// The memory estimate's: the counts of render targets, the process's fixed part and the fit's margin, which decide
 /// whether a view is offered and no bit it holds, so they are not hashed; and the quad cache's cap, where its pressure
-/// begins and the memory taken for a device that reports none, which decide which quads are resident.
-const MEMORY: [&str; 7] = [
+/// begins, the memory taken for a device that reports none and a page's share of a machine's, which decide which quads
+/// are resident.
+const MEMORY: [&str; 8] = [
     "display_targets",
     "render_targets",
     "memory_fixed_bytes",
@@ -760,6 +761,7 @@ const MEMORY: [&str; 7] = [
     "memory_cap_fraction",
     "memory_pressure_onset",
     "memory_assumed_bytes",
+    "memory_page_share",
 ];
 
 /// The blend chart's and path's: the mass hold's step bound, the patched quad's bound and the fold indicator's area

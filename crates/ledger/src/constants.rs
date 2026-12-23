@@ -603,6 +603,21 @@ pub const MEMORY_ASSUMED_BYTES: ConstantBuilder = ConstantBuilder {
     provisional: Some("M5"),
 };
 
+/// The share of a machine's memory taken as free to a browser's page, which is told what the machine has and not what is
+/// free of it (`engine::memory::device`).
+// The plan is unclear here; chose a half because the system, the browser and its other pages hold much of a phone's
+// memory, and no page can read how much.
+pub const MEMORY_PAGE_SHARE: ConstantBuilder = ConstantBuilder {
+    name: "memory_page_share",
+    value: Some(Value::Exact(0.5)),
+    class: Some(Admissibility::CanonicalUnits),
+    citation: Some(Citation::Calibration(
+        "memory_tiers §7: the share of a machine's memory free to a page",
+    )),
+    relative_basis: None,
+    provisional: Some("M5"),
+};
+
 /// The telemetry file's idle thinning, 300: one idle frame in this many is written (`engine::telemetry::writer`), one
 /// in five seconds at 60 fps, and every frame that moved, played or computed. It bounds a file's size and changes
 /// no record. Admissible as expressed in canonical units: a frame count. Provisional until the M5 gate.
@@ -2858,6 +2873,7 @@ pub const REGISTER: &[ConstantBuilder] = &[
     MEMORY_CAP_FRACTION,
     MEMORY_PRESSURE_ONSET,
     MEMORY_ASSUMED_BYTES,
+    MEMORY_PAGE_SHARE,
     MARCH_WORKERS,
     KEPT_MARCH_BYTES,
     MARCH_FIRST_STRIDE,
