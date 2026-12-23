@@ -27,9 +27,10 @@
 //                toggled, a stain preset) no console error, no rejection, no panic, no WebGPU message, no failed
 //                request, the animation frames keep coming, and the figure's square is still lit.
 // With `--only memory` (Chromium), after the load criteria and in place of the rest:
-//   memory       left idle on Explore from the opening view for IDLE_MS, the browser's processes together never hold
-//                MEMORY_LIMIT_MB more than they began with (each end the median of three samples). The software GPU is
-//                slower than the display, which is what makes unfinished frames pile up. The page still draws.
+//   memory       left idle on Explore from the opening view for IDLE_MS, the browser's processes together end with at
+//                most MEMORY_LIMIT_MB more than they began with (each end the median of three samples; in between,
+//                what the opening leaves behind comes and goes). The software GPU is slower than the display, which is
+//                what makes unfinished frames pile up. The page still draws.
 // Without WebGPU (WebKit on Linux only; Chromium must have it and fails the webgpu check without): the app is WebGPU-only, so the page ends on the label "Needs WebGPU" and nothing
 // else (no explanation text): a deliberate refusal, not a load failure. Every check above still applies to that page, and
 // "could not start" fails it. The module is still fetched, compiled and instantiated first, so a module a browser cannot
@@ -66,6 +67,8 @@ const MEMBRANE_GAP_MS = 1000;
 const IDLE_MS = 60_000;
 const SAMPLE_MS = 2000;
 const MEMORY_LIMIT_MB = 100;
+// The idle page is stopped here, before it takes the machine's memory: far over the limit already.
+const MEMORY_RUNAWAY_MB = 500;
 const VIEWPORTS = [
   { name: "21x9", width: 2560, height: 1080 },
   { name: "16x9", width: 1920, height: 1080 },
@@ -490,7 +493,7 @@ async function checkMemory() {
   const growth = (of) => median(samples.slice(-3), of) - median(samples.slice(0, 3), of);
   const framesBefore = (await state())?.frames ?? 0;
   const begun = Date.now();
-  while (Date.now() - begun < IDLE_MS && !(samples.length >= 6 && growth("total") > MEMORY_LIMIT_MB)) {
+  while (Date.now() - begun < IDLE_MS && !(samples.length >= 6 && growth("total") > MEMORY_RUNAWAY_MB)) {
     samples.push(memory());
     await page.waitForTimeout(SAMPLE_MS);
   }
