@@ -976,4 +976,6 @@ pub fn open_source(
 }
 
 #[cfg(test)]
+mod queue_tests;
+#[cfg(test)]
 mod tests;
