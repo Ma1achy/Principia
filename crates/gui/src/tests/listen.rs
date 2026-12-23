@@ -1490,6 +1490,64 @@ fn listen_dwell_leaves_the_map() {
     });
 }
 
+/// The vertices of the frames that draw the trace of each of `shifts`, a run of a hundred points moved by so much.
+fn trace_frames(shifts: &[f64]) -> Vec<Vec<eframe::egui::epaint::Vertex>> {
+    use eframe::egui::{pos2, vec2, Context, RawInput, Rect};
+    let ctx = Context::default();
+    let rect = Rect::from_min_size(pos2(0.0, 0.0), vec2(400.0, 400.0));
+    let mut style = crate::explore::trace_draw::TraceStyle::default();
+    let ticks = style.trace.look.ticks.as_mut().expect("ticks by default");
+    ticks.labels = true;
+    let draw = |shift: f64| {
+        let k = |i: usize| i as f64 / 99.0;
+        let path = crate::side::HoverPath {
+            points: (0..100)
+                .map(|i| Some([0.1 + 0.7 * k(i) + shift, 0.5 + 0.3 * libm::sin(9.0 * k(i))]))
+                .collect(),
+            complete: true,
+            label: None,
+            ink: (0..100).map(|i| 1.0 - 0.8 * k(i) as f32).collect(),
+            marks: (0..100).map(|i| (12.0 * k(i), i)).collect(),
+            ending: Some(crate::side::Ending::Horizon),
+        };
+        let input = RawInput {
+            screen_rect: Some(rect),
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(input, |ui| {
+            let library = Default::default();
+            crate::explore::trace_draw::draw(ui.ctx(), (rect, rect), &path, &style, &library, None)
+        });
+        out.textures_delta.clear();
+        let drawn = ctx.tessellate(out.shapes, 1.0);
+        drawn
+            .into_iter()
+            .flat_map(|p| match p.primitive {
+                eframe::egui::epaint::Primitive::Mesh(mesh) => mesh.vertices,
+                eframe::egui::epaint::Primitive::Callback(_) => vec![],
+            })
+            .collect()
+    };
+    shifts.iter().map(|shift| draw(*shift)).collect()
+}
+
+/// A trace drawn again is kept, not stroked anew. Criterion, fixed before the first run: its later frames are its first,
+/// vertex for vertex, and a trace moved after it is the one drawn afresh where it moved to.
+#[test]
+fn listen_a_trace_kept_is_the_trace_drawn() {
+    let check = |got: &[_], want: &[_]| assert!(got == want, "the kept trace is another picture");
+    let frames = trace_frames(&[0.0, 0.0, 0.0, 0.1, 0.1]);
+    assert!(frames[0].len() > 400, "no trace was drawn");
+    let moved = &trace_frames(&[0.1])[0];
+    check(&frames[1], &frames[0]);
+    check(&frames[2], &frames[0]);
+    check(&frames[3], moved);
+    check(&frames[4], moved);
+    rejects_with("a trace kept where it was", "another picture", || {
+        check(&frames[2], moved)
+    });
+}
+
 /// Whether the longer run delays a frame or the map's quads: each arm with Listen's horizon at 400 against the same with it
 /// at the map's own, in turn, four times, over a map of one quad marched on the CPU's threads. The control runs twice in
 /// each turn: how far its two arms are apart is what the machine does by itself.

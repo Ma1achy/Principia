@@ -10,9 +10,12 @@
 //! No trigonometry: a direction is a unit vector, a rotation is its components, and the star's vertices are the
 //! tenth roots of unity written out.
 
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, OnceLock};
+
 use eframe::egui::{
-    self, pos2, vec2, Align2, Color32, FontId, Id, LayerId, Order, Painter, Pos2, Rect, Shape,
-    Stroke, Vec2,
+    self, epaint, pos2, vec2, Align2, Color32, FontId, Id, LayerId, Mesh, Order, Painter, Pos2,
+    Rect, Shape, Stroke, Vec2,
 };
 
 use engine::render::lines::model::{Colouring, Dash, Library, LineStyle, Srgb8, Trace, TraceKind};
@@ -389,6 +392,13 @@ fn pos(p: Pt) -> Pos2 {
     pos2(p[0] as f32, p[1] as f32)
 }
 
+fn stroke(points: &[Pt], width: f64, paint: Paint) -> Shape {
+    Shape::line(
+        points.iter().copied().map(pos).collect(),
+        Stroke::new(width as f32, ink(paint)),
+    )
+}
+
 /// Draws `marks` in order.
 pub fn paint(painter: &Painter, marks: &[Mark]) {
     let edge = |outline: &Option<(f64, Paint)>| {
@@ -401,10 +411,7 @@ pub fn paint(painter: &Painter, marks: &[Mark]) {
                 width,
                 paint,
             } => {
-                painter.add(Shape::line(
-                    points.iter().copied().map(pos).collect(),
-                    Stroke::new(*width as f32, ink(*paint)),
-                ));
+                painter.add(stroke(points, *width, *paint));
             }
             Mark::Disc {
                 centre,
@@ -464,7 +471,93 @@ pub fn draw(
     let painter = ctx
         .layer_painter(LayerId::new(Order::Foreground, Id::new("hover trace")))
         .with_clip_rect(figure);
-    let points: Vec<Option<Pt>> = path
+    let (kept, again) = kept(
+        ctx,
+        Drawn {
+            rects: (figure, field),
+            path: path.clone(),
+            trace: style.trace.clone(),
+            line,
+            playhead,
+            pixels_per_point: ctx.pixels_per_point(),
+        },
+    );
+    let drawn = &kept.marks;
+    let mut rest = &drawn.marks[..];
+    if again {
+        let (mesh, count) = kept.strokes(ctx);
+        painter.add(Shape::mesh(mesh.clone()));
+        rest = &rest[*count..];
+    }
+    paint(&painter, rest);
+    icons(&painter, figure, drawn, path.ending, style);
+    paint(&painter, &drawn.head);
+}
+
+/// What a trace is drawn from: two frames with the same draw the same.
+#[derive(Clone, Debug, PartialEq)]
+struct Drawn {
+    rects: (Rect, Rect),
+    path: HoverPath,
+    trace: Trace,
+    line: LineStyle,
+    playhead: Option<f64>,
+    pixels_per_point: f32,
+}
+
+/// A trace drawn, kept while the next frame draws it again: a run to a far horizon is thousands of points, too many to
+/// stroke anew each frame.
+struct Kept {
+    of: Drawn,
+    marks: trace::TraceDrawing,
+    /// The strokes `marks` begins with, tessellated once a second frame asks for them, so a trace being played is not
+    /// tessellated twice. Don't keep the texts so: egui moves its glyphs about its atlas.
+    strokes: OnceLock<(Arc<Mesh>, usize)>,
+    /// The pass it was last drawn in.
+    pass: AtomicU64,
+}
+
+impl Kept {
+    /// The strokes as one mesh, and how many marks they are.
+    fn strokes(&self, ctx: &egui::Context) -> &(Arc<Mesh>, usize) {
+        self.strokes.get_or_init(|| {
+            let options = ctx.options(|o| o.tessellation_options);
+            let mut tessellator =
+                epaint::Tessellator::new(self.of.pixels_per_point, options, [1; 2], Vec::new());
+            tessellator.set_clip_rect(self.of.rects.0);
+            let mut mesh = Mesh::default();
+            let mut count = 0;
+            for mark in &self.marks.marks {
+                let Mark::Line {
+                    points,
+                    width,
+                    paint,
+                } = mark
+                else {
+                    break;
+                };
+                tessellator.tessellate_shape(stroke(points, *width, *paint), &mut mesh);
+                count += 1;
+            }
+            (Arc::new(mesh), count)
+        })
+    }
+}
+
+/// The trace of `of` as it was drawn last frame, or drawn now; and whether it was.
+fn kept(ctx: &egui::Context, of: Drawn) -> (Arc<Kept>, bool) {
+    let id = Id::new("traces drawn");
+    let pass = ctx.cumulative_pass_nr();
+    let mut all: Vec<Arc<Kept>> = ctx.data(|d| d.get_temp(id)).unwrap_or_default();
+    all.retain(|k| k.pass.load(Ordering::Relaxed) + 1 >= pass);
+    if let Some(found) = all.iter().find(|k| k.of == of).cloned() {
+        found.pass.store(pass, Ordering::Relaxed);
+        ctx.data_mut(|d| d.insert_temp(id, all));
+        return (found, true);
+    }
+    let (figure, field) = of.rects;
+    let points: Vec<Option<Pt>> = of
+        .path
         .points
         .iter()
         .map(|p| {
@@ -474,23 +567,29 @@ pub fn draw(
             })
         })
         .collect();
-    let fades: Vec<f64> = path.ink.iter().copied().map(f64::from).collect();
-    let drawn = trace::draw(
-        &style.trace,
-        &line,
+    let fades: Vec<f64> = of.path.ink.iter().copied().map(f64::from).collect();
+    let marks = trace::draw(
+        &of.trace,
+        &of.line,
         &Path {
             points: &points,
             ink: &fades,
-            marks: &path.marks,
-            complete: path.complete,
+            marks: &of.path.marks,
+            complete: of.path.complete,
         },
         clip_of(figure),
-        playhead,
+        of.playhead,
         Site::Figure,
     );
-    paint(&painter, &drawn.marks);
-    icons(&painter, figure, &drawn, path.ending, style);
-    paint(&painter, &drawn.head);
+    let made = Arc::new(Kept {
+        of,
+        marks,
+        strokes: OnceLock::new(),
+        pass: AtomicU64::new(pass),
+    });
+    all.push(made.clone());
+    ctx.data_mut(|d| d.insert_temp(id, all));
+    (made, false)
 }
 
 /// The icons of a drawn trace: the rings at its breaks, the start star and how the run ended.

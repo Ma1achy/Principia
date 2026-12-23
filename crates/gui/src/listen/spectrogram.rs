@@ -171,19 +171,36 @@ fn ending_colour(ending: Option<Ending>) -> Color32 {
 }
 
 /// The run's events along `lane`: a tick at each syzygy in the middle body's colour, a triangle at each close approach in
-/// the pair's, a diamond at the end in the outcome's.
+/// the pair's, a diamond at the end in the outcome's. Of those of one kind on one pixel, a long run's by the hundred, only
+/// the first is drawn, and any deeper after it.
 fn events(painter: &egui::Painter, lane: Rect, heard: &Heard, x: impl Fn(f64) -> f32) {
     let mid = lane.center().y;
+    let ppp = painter.ctx().pixels_per_point();
+    let mut last = [(f32::NAN, 0.0); 6];
+    let mut hidden = |kind: usize, at: f32, depth: f64| {
+        let pixel = (at * ppp).floor();
+        let under = last[kind].0 == pixel && depth <= last[kind].1;
+        if !under {
+            last[kind] = (pixel, depth);
+        }
+        under
+    };
     for event in heard.events.iter() {
         let at = x(event.t);
         match event.what {
             Happening::Syzygy(body) => {
+                if hidden(usize::from(body), at, 0.0) {
+                    continue;
+                }
                 painter.line_segment(
                     [Pos2::new(at, lane.top() + 1.0), Pos2::new(at, mid)],
                     Stroke::new(1.0, BODY[usize::from(body)]),
                 );
             }
             Happening::Close(pair, depth) => {
+                if hidden(3 + usize::from(pair), at, depth) {
+                    continue;
+                }
                 let h = 2.5 + 3.0 * depth as f32;
                 let foot = lane.bottom() - 0.5;
                 painter.add(Shape::convex_polygon(
