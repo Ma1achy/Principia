@@ -17,6 +17,7 @@ use super::latent::Latent;
 use super::mass_simplex::MassSimplex;
 use super::mixed;
 use super::shape_sphere::{ShapeMap, ShapeSphere};
+use super::side_ratio::SideRatio;
 use super::suvakov_plane::SuvakovPlane;
 use crate::generated::constants::SAVED_PARENT_WORDS;
 
@@ -392,6 +393,22 @@ impl ParentParams for SuvakovPlane<f64> {
     fn read(r: &mut Reader<'_>) -> Option<Self> {
         Some(SuvakovPlane {
             m3: r.take()?,
+            centre: r.array()?,
+            half: r.array()?,
+        })
+    }
+}
+
+/// The masses, the window's centre and half-widths.
+impl ParentParams for SideRatio<f64> {
+    fn write(&self, w: &mut Writer<'_>) {
+        w.all(&self.m);
+        w.all(&self.centre);
+        w.all(&self.half);
+    }
+    fn read(r: &mut Reader<'_>) -> Option<Self> {
+        Some(SideRatio {
+            m: r.array()?,
             centre: r.array()?,
             half: r.array()?,
         })

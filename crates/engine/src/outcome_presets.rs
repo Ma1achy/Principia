@@ -19,6 +19,10 @@
 //!   bound radius at the key's middle mass, every start at the collinear configuration with total momentum zero. The
 //!   preset opens at equal masses and [`suvakov_edit`] sets another middle mass and its window together.
 //!
+//! - [`Preset::SideRatio`], the side ratios `(r₂₃/r₁₃, r₂₃/r₁₂)` over `[0, 2]²`, the equilateral triangle at its centre, every
+//!   start released from rest at `I = 1`. The masses are the key's own, as the free-fall plane's; a pair of ratios that
+//!   closes no triangle is no system.
+//!
 //! - [`Preset::BurrauThetaK`], [`Preset::BurrauThetaLz`] and [`Preset::BurrauThetaDeltaM`], the acute-angle Burrau
 //!   charts (chart_reference §4.5) over the register's full acute range, `θ` from the thinnest triangle of one leg
 //!   ordering to its leg-swapped twin: both labellings of each shape are drawn, `θ` and `π/2 − θ` the same triangle with
@@ -39,7 +43,7 @@ use kernel::chart::invariant::Invariant;
 use kernel::chart::suvakov_plane::bound_radius;
 use kernel::chart::{
     BurrauThetaDeltaM, BurrauThetaK, BurrauThetaLz, InvariantLE, MassSimplex, ShapeSphere,
-    SuvakovPlane, ThirdBody,
+    SideRatio, SuvakovPlane, ThirdBody,
 };
 use kernel::generated::constants::CHAZY_DELTA;
 use ledger::constants::{
@@ -51,7 +55,7 @@ use kernel::payload::STATE_RUNNING;
 use crate::contract::set_field::SimField;
 use crate::contract::sim_config::{Chart, ChartId, Escape, EscapeRule, SimConfig, Window};
 use crate::contract::sim_uniforms::SimUniforms;
-use crate::field::chart::{shape_sphere, suvakov_plane, third_body};
+use crate::field::chart::{shape_sphere, side_ratio, suvakov_plane, third_body};
 use crate::field::Field;
 use crate::first_slice::Quad;
 
@@ -67,6 +71,8 @@ pub enum Preset {
     RotatingSimplex,
     /// The free-fall plane `(ξ, η)`, released from rest, at the key's masses.
     FreeFall,
+    /// The side ratios at rest, the equilateral triangle at the centre, at the key's masses.
+    SideRatio,
     /// The Šuvakov plane `(p₁, p₂)`, at the key's middle mass.
     SuvakovPlane,
     /// The acute-angle Burrau chart `θ × K`, both leg orderings.
@@ -88,6 +94,8 @@ pub enum PresetChart {
     MassSimplex(MassSimplex<f32>),
     /// The free-fall plane at the preset's opening (equal) masses; the live masses are the sim key's.
     ThirdBody(ThirdBody<f32>),
+    /// The side-ratio plane at the preset's opening (equal) masses; the live masses are the sim key's.
+    SideRatio(SideRatio<f32>),
     /// The Šuvakov plane at the preset's opening (equal) middle mass; the live mass is the sim key's.
     SuvakovPlane(SuvakovPlane<f32>),
     /// `Φ_θ,K`.
@@ -102,10 +110,11 @@ pub enum PresetChart {
 
 impl Preset {
     /// Every preset, in the switcher's order.
-    pub const ALL: [Preset; 8] = [
+    pub const ALL: [Preset; 9] = [
         Preset::LzEnergy,
         Preset::RotatingSimplex,
         Preset::FreeFall,
+        Preset::SideRatio,
         Preset::SuvakovPlane,
         Preset::BurrauThetaK,
         Preset::BurrauThetaLz,
@@ -119,6 +128,7 @@ impl Preset {
             Preset::LzEnergy => "outcome_lz_energy",
             Preset::RotatingSimplex => "outcome_rotating_simplex",
             Preset::FreeFall => "outcome_free_fall_plane",
+            Preset::SideRatio => "outcome_side_ratio",
             Preset::SuvakovPlane => "outcome_suvakov_plane",
             Preset::BurrauThetaK => "outcome_burrau_theta_k",
             Preset::BurrauThetaLz => "outcome_burrau_theta_lz",
@@ -133,6 +143,7 @@ impl Preset {
             Preset::LzEnergy => "L_z × E, equilateral",
             Preset::RotatingSimplex => "Masses at L_z = ¼, Burrau shape",
             Preset::FreeFall => "Free-fall plane (third body at rest)",
+            Preset::SideRatio => "Side ratios at rest, equilateral centre",
             Preset::SuvakovPlane => "Šuvakov plane (outer-body velocity)",
             Preset::BurrauThetaK => "Burrau θ × K, both leg orderings",
             Preset::BurrauThetaLz => "Burrau θ × L_z, both leg orderings",
@@ -157,6 +168,7 @@ impl Preset {
                 eps_m: 1e-4,
             }),
             Preset::FreeFall => PresetChart::ThirdBody(third_body([1.0; 3])),
+            Preset::SideRatio => PresetChart::SideRatio(side_ratio([1.0 / 3.0; 3])),
             Preset::SuvakovPlane => PresetChart::SuvakovPlane(suvakov_plane(1.0)),
             Preset::BurrauThetaK => PresetChart::BurrauThetaK(BurrauThetaK {
                 theta_range: theta_range(),
@@ -179,12 +191,19 @@ impl Preset {
     }
 
     /// The window on the chart's coordinates: the chart's whole square, and on the free-fall plane the `(ξ, η)`
-    /// rectangle `±1.5` about the origin (the chart's own window is the identity, so this is the one).
+    /// rectangle `±1.5` about the origin (the chart's own window is the identity, so this is the one). The other planes
+    /// have theirs.
     pub fn window(self) -> Window {
         match self {
             Preset::FreeFall => Window {
                 centre: [0.0; 2],
                 half: [1.5; 2],
+            },
+            // The equilateral triangle is the ratios (1, 1); the square's far corner is the collinear start of three equal
+            // steps.
+            Preset::SideRatio => Window {
+                centre: [1.0; 2],
+                half: [1.0; 2],
             },
             Preset::SuvakovPlane => suvakov_window(1.0),
             _ => Window::SQUARE,
@@ -197,6 +216,7 @@ impl Preset {
         match self {
             Preset::LzEnergy
             | Preset::FreeFall
+            | Preset::SideRatio
             | Preset::SuvakovPlane
             | Preset::BurrauThetaK
             | Preset::BurrauThetaLz
@@ -226,6 +246,7 @@ impl Preset {
             Preset::LzEnergy
             | Preset::RotatingSimplex
             | Preset::FreeFall
+            | Preset::SideRatio
             | Preset::SuvakovPlane
             | Preset::BurrauThetaK
             | Preset::BurrauThetaLz
@@ -235,12 +256,14 @@ impl Preset {
     }
 
     /// The preset whose chart `sim` names, with any `L_z` held: the chart decides, so an edited `L*` still reads as the
-    /// preset's chart. The free-fall plane is read by its kind alone, whatever its masses.
+    /// preset's chart. The free-fall and side-ratio planes are read by their kind alone, whatever their
+    /// masses.
     pub fn of(sim: &SimConfig) -> Option<Preset> {
         Preset::ALL.into_iter().find(|p| {
             let own = p.sim().chart.id;
             match (own, sim.chart.id) {
                 (ChartId::ThirdBody { .. }, ChartId::ThirdBody { .. }) => true,
+                (ChartId::SideRatio { .. }, ChartId::SideRatio { .. }) => true,
                 (ChartId::SuvakovPlane { .. }, ChartId::SuvakovPlane { .. }) => true,
                 _ => sim
                     .chart
@@ -253,11 +276,12 @@ impl Preset {
 
     /// The edits that make `sim` this preset's: the chart group (its axes' mappings kept), the horizon, and the escape
     /// group with the stop option on, the rule kept. One command, one history entry. Where `sim` is already on the
-    /// free-fall plane its masses are kept.
+    /// free-fall or side-ratio plane its masses are kept.
     pub fn edits(self, sim: &SimConfig) -> Vec<SimField> {
         let mut own = self.sim();
         match (own.chart.id, sim.chart.id) {
-            (ChartId::ThirdBody { .. }, ChartId::ThirdBody { .. }) => own.chart.id = sim.chart.id,
+            (ChartId::ThirdBody { .. }, ChartId::ThirdBody { .. })
+            | (ChartId::SideRatio { .. }, ChartId::SideRatio { .. }) => own.chart.id = sim.chart.id,
             (ChartId::SuvakovPlane { .. }, ChartId::SuvakovPlane { m3 }) => {
                 own.chart.id = sim.chart.id;
                 own.chart.window = suvakov_window(m3);
@@ -330,6 +354,17 @@ impl Preset {
                     ChartId::third_body([1.0; 3]).expect("the equal masses are positive");
                 sim
             }
+            PresetChart::SideRatio(chart) => {
+                let mut sim = Quad {
+                    chart,
+                    window: self.window(),
+                    size: [1, 1],
+                }
+                .sim_key();
+                sim.chart.id =
+                    ChartId::side_ratio([1.0; 3]).expect("the equal masses are positive");
+                sim
+            }
             // The f32 sphere's own `id()` is the latent chart's: it may hold an exponential map the key cannot name.
             PresetChart::ShapeSphere(chart) => {
                 let mut sim = Quad {
@@ -361,12 +396,15 @@ fn theta_range() -> [f32; 2] {
     ]
 }
 
-/// The edit that puts `sim` on the free-fall plane at the masses in the ratio `ratio`, its window and every other
-/// field kept; `None` for a mass that is not positive and finite, or one that does not survive narrowing to f32
+/// The edit that sets the masses in the ratio `ratio` on the side-ratio plane, where `sim` is on it, or puts `sim` on the
+/// free-fall plane at them, its window and every other field kept; `None` for a mass that is not positive and finite, or one that does not survive narrowing to f32
 /// (the field holds the chart at f32). Two spellings of one ratio (3:4:5, 6:8:10) are one key.
 pub fn masses_edit(sim: &SimConfig, ratio: [f64; 3]) -> Option<SimField> {
-    let id = ChartId::third_body(ratio)?;
-    let ChartId::ThirdBody { masses } = id else {
+    let id = match sim.chart.id {
+        ChartId::SideRatio { .. } => ChartId::side_ratio(ratio)?,
+        _ => ChartId::third_body(ratio)?,
+    };
+    let (ChartId::ThirdBody { masses } | ChartId::SideRatio { masses }) = id else {
         return None;
     };
     masses.iter().all(|m| (*m as f32).is_normal()).then(|| {
@@ -409,10 +447,10 @@ pub fn suvakov_m3_of(sim: &SimConfig) -> Option<f64> {
     }
 }
 
-/// The masses of a free-fall key as a ratio: the key's own normalised triple.
+/// The masses of a free-fall or side-ratio key as a ratio: the key's own normalised triple.
 pub fn masses_of(sim: &SimConfig) -> Option<[f64; 3]> {
     match sim.chart.id {
-        ChartId::ThirdBody { masses } => Some(masses),
+        ChartId::ThirdBody { masses } | ChartId::SideRatio { masses } => Some(masses),
         _ => None,
     }
 }
@@ -540,6 +578,10 @@ pub fn provenance(preset: Preset, sim: &SimConfig, tally: Option<Tally>) -> Vec<
         ChartId::ShapeSphere { z_mass, z_mom, .. } => format!(
             "chart: shape sphere under the spherical map, I = 1, fibre phase 0; masses z_μ = ({}, {}), momenta z_q = ({}, {}, {}, {})",
             z_mass[0], z_mass[1], z_mom[0], z_mom[1], z_mom[2], z_mom[3]
+        ),
+        ChartId::SideRatio { masses } => format!(
+            "chart: side ratios (r₂₃/r₁₃, r₂₃/r₁₂), the bodies counted from 1: the triangle with these sides, body 3 above the line from body 1 to body 2, released from rest and rescaled to I = 1; masses m₁:m₂:m₃ = {}:{}:{} (normalised); a pair that closes no triangle is no system",
+            masses[0], masses[1], masses[2]
         ),
         ChartId::ThirdBody { masses } => format!(
             "chart: free-fall plane (ξ, η): body 2 at (ξ, η) with bodies 0 and 1 at (−½, 0) and (+½, 0), released from rest and rescaled to I = 1; masses m₀:m₁:m₂ = {}:{}:{} (normalised); a start with body 2 on body 0 or body 1 is a collision at t = 0",

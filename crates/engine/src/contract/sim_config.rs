@@ -102,10 +102,10 @@ pub struct Chart {
 /// to that chart alone, so a latent key cannot carry a mass simplex's shape or masses.
 ///
 /// Serialised `"latent"`, `{"invariant_le":{…}}`, `{"mass_simplex":{…}}`, `{"third_body":{"masses":[m₀,m₁,m₂]}}`,
-/// `{"suvakov_plane":{"m3":m₃}}`, `{"burrau_theta_k":{…}}`, `{"burrau_theta_lz":{…}}`, `{"burrau_theta_delta_m":{…}}` or
+/// `{"side_ratio":{"masses":[m₀,m₁,m₂]}}`, `{"suvakov_plane":{"m3":m₃}}`, `{"burrau_theta_k":{…}}`, `{"burrau_theta_lz":{…}}`, `{"burrau_theta_delta_m":{…}}` or
 /// `{"shape_sphere":{…}}`.
 ///
-/// A curved chart (every one but the latent chart, whose tilt is its basis, and the two planes with no slice) holds its
+/// A curved chart (every one but the latent chart, whose tilt is its basis, and the three planes with no slice) holds its
 /// own tilt, `tilt`, `null` untilted: the field decodes it, so it is part of the key and of the quad cache's identity.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
@@ -140,6 +140,12 @@ pub enum ChartId {
     ThirdBody {
         /// The masses, positive and summing to 1: one spelling per sim, so 3:4:5 and 6:8:10 are the same key
         /// ([`ChartId::third_body`]).
+        masses: [f64; 3],
+    },
+    /// The side-ratio plane `(r₂₃/r₁₃, r₂₃/r₁₂)` at rest, the bodies counted from 1: the triangle with these sides, every
+    /// start rescaled to `I = 1`; `window` is the rectangle of the two ratios shown.
+    SideRatio {
+        /// The masses, positive and summing to 1 ([`ChartId::side_ratio`]).
         masses: [f64; 3],
     },
     /// The Šuvakov plane `(p₁, p₂)`: the outer bodies at `∓1` with the middle body of mass `m₃` between them, the
@@ -241,12 +247,20 @@ impl ChartId {
     /// The third-body plane of the masses in the ratio `m`, normalised to sum 1; `None` for a mass that is not
     /// positive and finite.
     pub fn third_body(m: [f64; 3]) -> Option<Self> {
-        let sum = m[0] + m[1] + m[2];
-        let ok = m.iter().all(|x| x.is_finite() && *x > 0.0) && sum.is_finite();
-        ok.then(|| ChartId::ThirdBody {
-            masses: m.map(|x| x / sum),
-        })
+        normalised(m).map(|masses| ChartId::ThirdBody { masses })
     }
+
+    /// The side-ratio plane of the masses in the ratio `m`, normalised as [`ChartId::third_body`]'s.
+    pub fn side_ratio(m: [f64; 3]) -> Option<Self> {
+        normalised(m).map(|masses| ChartId::SideRatio { masses })
+    }
+}
+
+/// `m` over its sum; `None` for a mass that is not positive and finite.
+fn normalised(m: [f64; 3]) -> Option<[f64; 3]> {
+    let sum = m[0] + m[1] + m[2];
+    let ok = m.iter().all(|x| x.is_finite() && *x > 0.0) && sum.is_finite();
+    ok.then(|| m.map(|x| x / sum))
 }
 
 impl ChartId {
@@ -259,7 +273,10 @@ impl ChartId {
             | ChartId::BurrauThetaLz { tilt, .. }
             | ChartId::BurrauThetaDeltaM { tilt, .. }
             | ChartId::ShapeSphere { tilt, .. } => tilt.as_ref(),
-            ChartId::Latent | ChartId::ThirdBody { .. } | ChartId::SuvakovPlane { .. } => None,
+            ChartId::Latent
+            | ChartId::ThirdBody { .. }
+            | ChartId::SideRatio { .. }
+            | ChartId::SuvakovPlane { .. } => None,
         }
     }
 
@@ -267,7 +284,10 @@ impl ChartId {
     pub fn tiltable(&self) -> bool {
         !matches!(
             self,
-            ChartId::Latent | ChartId::ThirdBody { .. } | ChartId::SuvakovPlane { .. }
+            ChartId::Latent
+                | ChartId::ThirdBody { .. }
+                | ChartId::SideRatio { .. }
+                | ChartId::SuvakovPlane { .. }
         )
     }
 
@@ -290,9 +310,10 @@ impl ChartId {
             | ChartId::BurrauThetaLz { tilt, .. }
             | ChartId::BurrauThetaDeltaM { tilt, .. }
             | ChartId::ShapeSphere { tilt, .. } => *tilt = t,
-            ChartId::Latent | ChartId::ThirdBody { .. } | ChartId::SuvakovPlane { .. } => {
-                return None
-            }
+            ChartId::Latent
+            | ChartId::ThirdBody { .. }
+            | ChartId::SideRatio { .. }
+            | ChartId::SuvakovPlane { .. } => return None,
         }
         Some(self)
     }

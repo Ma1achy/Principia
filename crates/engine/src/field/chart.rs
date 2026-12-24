@@ -20,8 +20,8 @@ use kernel::chart::invariant::Invariant;
 use kernel::chart::shape_sphere::ShapeMap;
 use kernel::chart::{
     BurrauThetaDeltaM, BurrauThetaK, BurrauThetaLz, Chart, ChartDecode, HeldK, HeldLz, InvariantLE,
-    Latent, Mapped, Mapping, MassSimplex, RestStart, ShapeSphere, SuvakovPlane, ThirdBody,
-    ValidationResult,
+    Latent, Mapped, Mapping, MassSimplex, RestStart, ShapeSphere, SideRatio, SuvakovPlane,
+    ThirdBody, ValidationResult,
 };
 use kernel::decode::degenerate::Degenerate;
 use kernel::decode::Decoded;
@@ -59,6 +59,15 @@ pub fn third_body(masses: [f64; 3]) -> ThirdBody<f32> {
     ThirdBody {
         m: masses.map(|x| x as f32),
         q: [0.0; 4],
+        centre: [0.5; 2],
+        half: [0.5; 2],
+    }
+}
+
+/// The side-ratio plane at rest with `masses`, held at f32 with its own window the identity.
+pub fn side_ratio(masses: [f64; 3]) -> SideRatio<f32> {
+    SideRatio {
+        m: masses.map(|x| x as f32),
         centre: [0.5; 2],
         half: [0.5; 2],
     }
@@ -200,6 +209,8 @@ pub enum Held {
     MassSimplex(Curved<MassSimplex<f32>>),
     /// The third-body plane at rest.
     ThirdBody(ThirdBody<f32>),
+    /// The side-ratio plane at rest.
+    SideRatio(SideRatio<f32>),
     /// The Šuvakov plane at one middle mass.
     SuvakovPlane(SuvakovPlane<f32>),
     /// The acute-angle Burrau chart `Φ_θ,K`.
@@ -210,6 +221,19 @@ pub enum Held {
     BurrauThetaDeltaM(Curved<BurrauThetaDeltaM<f32>>),
     /// The shape sphere.
     ShapeSphere(Curved<ShapeSphere<f32>>),
+}
+
+/// Refuses the masses of a plane at rest that are not positive and normalised. A normalised key sums to 1 to the rounding
+/// of its own division, a few ulps; a ratio like 3:4:5 is refused, so two spellings of one system are never two keys.
+fn check_masses(masses: [f64; 3]) -> Result<(), FieldError> {
+    let sum = masses[0] + masses[1] + masses[2];
+    let positive = masses.iter().all(|m| m.is_finite() && *m > 0.0);
+    if positive && (sum - 1.0).abs() <= 4.0 * f64::EPSILON {
+        return Ok(());
+    }
+    Err(FieldError::Decode(format!(
+        "the masses {masses:?} are not positive and normalised to sum 1"
+    )))
 }
 
 /// The tilt `t` of a chart whose f64 form is `chart`, placed about its pivot; an error where a target is no hidden
@@ -295,16 +319,12 @@ impl Held {
                 Held::MassSimplex(curved(chart, &wide, mapping, tilt)?)
             }
             ChartId::ThirdBody { masses } => {
-                // A normalised key sums to 1 to the rounding of its own division, a few ulps; a ratio like 3:4:5 is
-                // refused, so two spellings of one system are never two keys.
-                let sum = masses[0] + masses[1] + masses[2];
-                let positive = masses.iter().all(|m| m.is_finite() && *m > 0.0);
-                if !positive || (sum - 1.0).abs() > 4.0 * f64::EPSILON {
-                    return Err(FieldError::Decode(format!(
-                        "the third-body masses {masses:?} are not positive and normalised to sum 1"
-                    )));
-                }
+                check_masses(masses)?;
                 Held::ThirdBody(third_body(masses))
+            }
+            ChartId::SideRatio { masses } => {
+                check_masses(masses)?;
+                Held::SideRatio(side_ratio(masses))
             }
             ChartId::SuvakovPlane { m3 } => {
                 if ChartId::suvakov_plane(m3).is_none() || !(m3 as f32).is_normal() {
@@ -400,6 +420,7 @@ impl Held {
             Held::InvariantLe(c) => validate_holds(&c.chart, None, lz_star),
             Held::MassSimplex(c) => validate_holds(&c.chart, None, lz_star),
             Held::ThirdBody(c) => validate_holds(c, None, lz_star),
+            Held::SideRatio(c) => validate_holds(c, None, lz_star),
             Held::SuvakovPlane(c) => validate_holds(c, None, lz_star),
             Held::BurrauThetaK(c) => validate_holds(&c.chart, None, lz_star),
             Held::BurrauThetaLz(c) => validate_holds(&c.chart.chart, None, lz_star),
@@ -584,6 +605,7 @@ impl Held {
             Held::InvariantLe(c) => c.validate(uv, key),
             Held::MassSimplex(c) => c.validate(uv, key),
             Held::ThirdBody(c) => Ok(c.validate_params(u, v, &params)),
+            Held::SideRatio(c) => Ok(c.validate_params(u, v, &params)),
             Held::SuvakovPlane(c) => Ok(c.validate_params(u, v, &params)),
             Held::BurrauThetaK(c) => c.validate(uv, key),
             Held::BurrauThetaLz(c) => c.validate(uv, key),
@@ -634,6 +656,7 @@ impl Decode for Held {
             Held::InvariantLe(c) => c.decode(uv, key),
             Held::MassSimplex(c) => c.decode(uv, key),
             Held::ThirdBody(c) => Decode::decode(c, uv, key),
+            Held::SideRatio(c) => Decode::decode(c, uv, key),
             Held::SuvakovPlane(c) => Decode::decode(c, uv, key),
             Held::BurrauThetaK(c) => c.decode(uv, key),
             Held::BurrauThetaLz(c) => c.decode(uv, key),

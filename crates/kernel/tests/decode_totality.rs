@@ -32,8 +32,8 @@ use kernel::chart::physical::{
 };
 use kernel::chart::{
     BurrauThetaDeltaM, BurrauThetaK, BurrauThetaLz, Chart, Float, InvariantLE, InvariantLK,
-    JacobiAc, Latent, MassSimplex, Mixed, ShapeMap, ShapeSphere, SuvakovPlane, ThirdBody,
-    ValidationResult, REGISTRY,
+    JacobiAc, Latent, MassSimplex, Mixed, ShapeMap, ShapeSphere, SideRatio, SuvakovPlane,
+    ThirdBody, ValidationResult, REGISTRY,
 };
 use kernel::decode::degenerate::{
     Degenerate, ALL, DETAIL_DECODE_FAILED_DEGENERATE_CONFIGURATION,
@@ -118,6 +118,7 @@ impl Totality for MassSimplex<f32> {}
 impl Totality for ThirdBody<f32> {}
 impl Totality for JacobiAc<f32> {}
 impl Totality for SuvakovPlane<f32> {}
+impl Totality for SideRatio<f32> {}
 impl<H: kernel::chart::mixed::Quantity, V: kernel::chart::mixed::Quantity> Totality
     for Mixed<H, V, f32>
 {
@@ -387,6 +388,14 @@ fn every_chart(v: &mut impl Visit) {
             m3: 1.0,
             centre: [0.5, 0.5],
             half: [0.5, 0.5],
+        },
+        Links::Defaults,
+    );
+    v.chart(
+        &SideRatio {
+            m: [0.25, 0.375, 0.375],
+            centre: [1.0, 1.0],
+            half: [1.0, 1.0],
         },
         Links::Defaults,
     );
@@ -1204,7 +1213,8 @@ mod failure_tags {
     use kernel::chart::mixed::{Alpha, PRhoX, ZMu1};
     use kernel::chart::{
         BurrauThetaDeltaM, BurrauThetaK, BurrauThetaLz, Chart, InvariantLE, InvariantLK, JacobiAc,
-        Latent, MassSimplex, Mixed, ShapeMap, ShapeSphere, SuvakovPlane, ThirdBody, REGISTRY,
+        Latent, MassSimplex, Mixed, ShapeMap, ShapeSphere, SideRatio, SuvakovPlane, ThirdBody,
+        REGISTRY,
     };
     use kernel::decode::degenerate::{Degenerate, ALL};
     use kernel::decode::energy_norm::decode_chart;
@@ -1434,6 +1444,11 @@ mod failure_tags {
             m3: rng.uniform(0.5, 10.0),
             centre: [rng.uniform(0.0, 1.0), rng.uniform(0.0, 1.0)],
             half: [0.5, 0.5],
+        });
+        e.on(&SideRatio {
+            m: [0.25, 0.375, 0.375],
+            centre: [1.0, 1.0],
+            half: [1.0, 1.0],
         });
     }
 

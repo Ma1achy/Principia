@@ -97,6 +97,7 @@ pub mod paired;
 pub mod parent;
 pub mod physical;
 pub mod shape_sphere;
+pub mod side_ratio;
 pub mod suvakov_plane;
 pub mod third_body;
 pub mod warp;
@@ -124,6 +125,7 @@ pub use mikkola_hietarinta::MikkolaHietarinta;
 pub use mixed::Mixed;
 pub use physical::{MixedEnergy, MixedMassRatio};
 pub use shape_sphere::{ShapeMap, ShapeSphere};
+pub use side_ratio::SideRatio;
 pub use suvakov_plane::SuvakovPlane;
 pub use third_body::ThirdBody;
 
@@ -140,7 +142,7 @@ use spirv_std::num_traits::FloatConst;
 /// saved and new tilts.
 ///
 /// [`BodyPlane`] (today's slice) is a `Φ` outside the `Chart` trait, so not here (`body_plane`'s note).
-pub const REGISTRY: [&str; 14] = [
+pub const REGISTRY: [&str; 15] = [
     "Latent",
     "ShapeSphere",
     "Burrau",
@@ -155,6 +157,7 @@ pub const REGISTRY: [&str; 14] = [
     "JacobiAc",
     "ThirdBody",
     "SuvakovPlane",
+    "SideRatio",
 ];
 
 /// What `Φ` hands the shared decoder (chart_reference §5.1: `ChartOut` is whatever `D` consumes). The latent chart
@@ -194,6 +197,8 @@ pub enum Constraint {
     AxisDomain,
     /// Layer 2, the acute-angle Burrau charts: `θ ∈ (0, π/2)`.
     BurrauTheta,
+    /// Layer 2, the side-ratio plane: positive ratios whose sides close a triangle.
+    Triangle,
     /// Layer 3, decode sanity: every decoded mass positive.
     DecodedMassPositive,
     /// Layer 3, decode sanity: the CoM at the origin, within tolerance.
