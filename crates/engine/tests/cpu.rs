@@ -72,6 +72,7 @@ mod horizon_playhead;
 mod inspector;
 mod inspector_routing;
 mod inspector_traces;
+mod interval_steps;
 mod invariant_second_sheet_mc;
 mod keys;
 mod legend_chart_position;

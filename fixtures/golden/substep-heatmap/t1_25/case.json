@@ -1,0 +1,1 @@
+{"render": {"harness": "substep_heatmap_10", "width": 20, "height": 20}, "reference": "reference.png", "tolerance": "exact", "expect": "pass", "lines": {"row_4": {"from": [0, 4], "to": [19, 4]}}}

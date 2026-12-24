@@ -1,0 +1,12 @@
+{
+  "gate": "cross-check-tolerances",
+  "inputs": [
+    "gradient_lz_e.json",
+    "gradient_lz_k.json",
+    "gradient_broken.json",
+    "welford.json",
+    "welford_broken.json"
+  ],
+  "threshold": { "value": 1, "requirement": "render contract Part 6, Cross-check views: the two tolerances", "status": "provisional", "ruling": "proposed, to be confirmed at M4" },
+  "min_regions": { "value": null, "requirement": "render contract Part 6, Cross-check views: the two tolerances" }
+}

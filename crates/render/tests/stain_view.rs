@@ -129,6 +129,7 @@ fn view(h: &GpuHarness, format: wgpu::TextureFormat, bytes: &Bytes) -> (StainVie
         simstate: &bytes.simstate,
         word: &bytes.word,
         ic: &bytes.ic,
+        steps: None,
     };
     let mut v = StainView::new(
         h.device(),
@@ -745,6 +746,7 @@ fn check_blur(weights: Vec<f32>, band: usize) {
                 simstate: &simstate,
                 word: &word,
                 ic: &ic,
+                steps: None,
             },
             Tier::FULL,
             INPUTS,

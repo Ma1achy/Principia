@@ -32,10 +32,12 @@
 //!   whose frontier misses its second update (the pan's) reads a disagreement and fails.
 //! - **`a_scrub_back_draws_the_stored_landing`.** The same rig on a backend that keeps each quad's march between
 //!   landings: settled at 2 (landing 16), then the playhead moved on to 6 and settled (landing 48), then scrubbed back
-//!   to 2. The move on to 6 begins no march: every job goes on from its quad's march at 16 to 48. The scrub back enters
-//!   the backend not at all (no march begun, none gone on, none from 0) and the figure ends at landing 16, every quad it
-//!   draws holding, byte for byte, the records the CPU march of that quad stores at landing 16. Control: the side with
-//!   landing 16's quads dropped from its cache before the scrub back marches on it.
+//!   to 2. The move on to 6 begins no march: each of the view's quads goes on from its own march at 16 to 48, in as many
+//!   goes as its source takes, each from where the last ended. The scrub back enters the backend not at all (no march
+//!   begun, none gone on, none from 0) and the figure ends at landing 16, every quad it draws holding, byte for byte, the
+//!   records the CPU march of that quad stores at landing 16. Controls: the side with landing 16's quads dropped from its
+//!   cache before the scrub back marches on it; and the recorded goes with a quad's first, its last, one between or all of
+//!   them left out, or with a march begun among them, each fail.
 //! - **`a_disagreeing_frontier_is_rebuilt`.** The side whose frontier misses its second update: the check reads the
 //!   disagreement, and no frame at rest from then on plans from a queue other than the from-scratch rank's. Control:
 //!   the side that keeps its stale frontier after the disagreement plans from it on the frames that follow.
@@ -625,17 +627,34 @@ fn a_disagreeing_frontier_is_rebuilt() {
 
 // ---- A scrub back draws the stored landing. -------------------------------------------------------------------------
 
-/// The CPU march with its marches kept between landings, recording each time it is entered: a march begun, a kept march
-/// gone on (from where to where), a march from 0.
+/// One entry of the backend.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Entry {
+    /// A kept march begun.
+    Begun,
+    /// A kept march gone on, from where it stood to a landing: one go.
+    On(Option<u32>, Option<u32>),
+    /// A march from 0 to a landing, none kept.
+    FromZero(Option<u32>),
+}
+
+/// A quad copy, by its sim key and its copy.
+type QuadCopy = (SimConfig, u32);
+
+/// The backend's entries in order, each with the quad copy it was for.
+type Entries = Vec<(QuadCopy, Entry)>;
+
+/// The CPU march with its marches kept between landings, recording each time it is entered.
 #[derive(Default)]
 struct KeptRecording {
-    entered: Arc<Mutex<Vec<String>>>,
+    entered: Arc<Mutex<Entries>>,
 }
 
 /// A kept march that records each landing it goes on to.
 struct Watched {
     inner: CpuKept,
-    entered: Arc<Mutex<Vec<String>>>,
+    quad: QuadCopy,
+    entered: Arc<Mutex<Entries>>,
 }
 
 impl Kept for Watched {
@@ -657,7 +676,7 @@ impl Kept for Watched {
         self.entered
             .lock()
             .expect("the record")
-            .push(format!("on from {from:?} to {landing:?}"));
+            .push((self.quad.clone(), Entry::On(from, landing)));
         self.inner.to_checkered(landing, checker, cancel)
     }
 
@@ -690,7 +709,7 @@ impl FieldBackend for KeptRecording {
         self.entered
             .lock()
             .expect("the record")
-            .push(format!("from 0 to {landing:?}"));
+            .push(((sim.clone(), copy), Entry::FromZero(landing)));
         Cpu.stored_at(sim, size, copy, landing, cancel)
     }
 
@@ -703,10 +722,11 @@ impl FieldBackend for KeptRecording {
         self.entered
             .lock()
             .expect("the record")
-            .push("begun".to_owned());
+            .push(((sim.clone(), copy), Entry::Begun));
         Some(CpuKept::new(sim, size, copy).map(|inner| {
             Box::new(Watched {
                 inner,
+                quad: (sim.clone(), copy),
                 entered: Arc::clone(&self.entered),
             }) as Box<dyn Kept>
         }))
@@ -717,8 +737,8 @@ impl FieldBackend for KeptRecording {
 struct Back {
     quads: usize,
     /// The backend's entries on the move on from 2 to 6, and on the scrub back to 2.
-    on: Vec<String>,
-    back: Vec<String>,
+    on: Entries,
+    back: Entries,
     landing: Option<Option<u32>>,
     drawn: Vec<(SimConfig, Body)>,
 }
@@ -791,22 +811,51 @@ fn scrub_back(forget: bool) -> Back {
     }
 }
 
+/// Each quad copy's entries in order, the copies in the order first entered.
+fn by_quad(entries: &Entries) -> Vec<Vec<Entry>> {
+    let mut quads: Vec<(&QuadCopy, Vec<Entry>)> = Vec::new();
+    for (quad, entry) in entries {
+        match quads.iter_mut().find(|(q, _)| *q == quad) {
+            Some((_, its)) => its.push(*entry),
+            None => quads.push((quad, vec![*entry])),
+        }
+    }
+    quads.into_iter().map(|(_, its)| its).collect()
+}
+
+/// `quads` quads each went on from the landing `from` to the landing `to`: goes forward only, each from where the last
+/// ended. Don't count the entries: a source may take a jump in several goes, as the interval steps' count does
+/// ([`engine::field::interval_steps`]).
+fn check_gone_on(entries: &Entries, quads: usize, from: u32, to: u32) {
+    let marched = by_quad(entries);
+    assert_eq!(
+        marched.len(),
+        quads,
+        "not every quad went on, or others did: {marched:?}"
+    );
+    for goes in &marched {
+        let mut at = from;
+        for go in goes {
+            match *go {
+                Entry::On(Some(a), Some(b)) if a == at && b > a => at = b,
+                _ => panic!("a quad did not go on from its march at {at}: {goes:?}"),
+            }
+        }
+        assert_eq!(at, to, "a quad's goes stop short of {to}: {goes:?}");
+    }
+}
+
 fn check_back(run: &Back) {
     assert!(
         run.quads >= 2,
         "the view shows {} quads, not several",
         run.quads
     );
-    let on = format!("on from Some({}) to Some({})", landing(2), landing(6));
-    assert!(
-        run.on.len() == run.quads && run.on.iter().all(|e| *e == on),
-        "the move on to 6 did not go on from each quad's march at 2: {:?}",
-        run.on
-    );
+    check_gone_on(&run.on, run.quads, landing(2), landing(6));
     assert!(
         run.back.is_empty(),
         "the scrub back marched: {:?}",
-        run.back
+        by_quad(&run.back)
     );
     assert_eq!(
         run.landing,
@@ -833,10 +882,42 @@ fn check_back(run: &Back) {
 
 #[test]
 fn a_scrub_back_draws_the_stored_landing() {
-    check_back(&scrub_back(false));
+    let run = scrub_back(false);
+    eprintln!("the move on to 6: {:?}", by_quad(&run.on));
+    check_back(&run);
     rejects_with(
         "landing 16's quads dropped from the cache",
         "the scrub back marched",
         || check_back(&scrub_back(true)),
     );
+
+    // One quad's goes in three, whatever the source took it in, and the others' as recorded.
+    let (from, to) = (landing(2), landing(6));
+    let quad = run.on[0].0.clone();
+    let others: Entries = run.on.iter().filter(|e| e.0 != quad).cloned().collect();
+    let with = |goes: &[Entry]| -> Entries {
+        let its = goes.iter().map(|&go| (quad.clone(), go));
+        others.iter().cloned().chain(its).collect()
+    };
+    let check = |goes: &[Entry]| check_gone_on(&with(goes), run.quads, from, to);
+    let on = |a: u32, b: u32| Entry::On(Some(a), Some(b));
+    let [first, between, last] = [on(from, 20), on(20, to - 1), on(to - 1, to)];
+    check(&[on(from, to)]);
+    check(&[first, between, last]);
+    let not_on = "a quad did not go on from its march";
+    rejects_with("a quad's first go left out", not_on, || {
+        check(&[between, last])
+    });
+    rejects_with("a go left out between two", not_on, || {
+        check(&[first, last])
+    });
+    rejects_with("a march begun again", not_on, || {
+        check(&[Entry::Begun, first, between, last])
+    });
+    rejects_with(
+        "a quad's last go left out",
+        "a quad's goes stop short",
+        || check(&[first, between]),
+    );
+    rejects_with("a quad left out", "not every quad went on", || check(&[]));
 }

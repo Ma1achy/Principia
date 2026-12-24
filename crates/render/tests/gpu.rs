@@ -21,6 +21,7 @@ mod colour_independence;
 mod combiner;
 mod compaction_ramps;
 mod coords;
+mod cross_checks;
 mod cvd;
 mod debug_view_styles;
 mod debug_views;

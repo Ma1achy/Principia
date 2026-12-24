@@ -158,6 +158,8 @@ pub struct Payload {
     pub field: Field,
     /// Its records.
     pub bytes: RecordBytes,
+    /// Each sample's steps in the interval that ends at the landing, one u32 a sample, where every copy's are known.
+    pub steps: Option<Vec<u8>>,
     /// The read side's values.
     pub inputs: FrameInputs,
     /// What the records do not hold, for the Problems pane; none where they are the field's own.
@@ -221,6 +223,10 @@ impl Payload {
             payload.bytes.simstate.extend(copy.bytes.simstate);
             payload.bytes.word.extend(copy.bytes.word);
             payload.bytes.ic.extend(copy.bytes.ic);
+            payload.steps = payload.steps.zip(copy.steps).map(|(mut a, b)| {
+                a.extend(b);
+                a
+            });
             payload.copies += 1;
         }
         Ok(payload)
@@ -260,6 +266,10 @@ impl Payload {
             inputs,
             field: stored.field.clone(),
             bytes,
+            steps: stored
+                .steps
+                .as_ref()
+                .map(|s| s.iter().flat_map(|n| n.to_le_bytes()).collect()),
             note: Some(NO_FTLE.to_owned()),
             stored: Some(Arc::new(stored)),
             copies: 1,
@@ -290,6 +300,7 @@ impl Payload {
             ),
             field,
             bytes,
+            steps: None,
             note: Some(OUTCOMES_ONLY.to_owned()),
             run: Run {
                 tier: Tier {
@@ -363,7 +374,12 @@ impl View {
     /// range measured over the old records is not the new ones'.
     fn load(&mut self, payload: &Payload, shown: u64) -> Result<(), String> {
         let RecordBytes { simstate, word, ic } = &payload.bytes;
-        self.view.set_records(Records { simstate, word, ic })?;
+        self.view.set_records(Records {
+            simstate,
+            word,
+            ic,
+            steps: payload.steps.as_deref(),
+        })?;
         self.view.set_inputs(payload.inputs);
         self.measured.clear();
         self.graph = None;
@@ -945,7 +961,12 @@ impl RealCanvas {
             format,
             payload.field.size.map(|n| n as u32),
             payload.copies,
-            Records { simstate, word, ic },
+            Records {
+                simstate,
+                word,
+                ic,
+                steps: payload.steps.as_deref(),
+            },
             stain::TIER,
             payload.inputs,
         )?;

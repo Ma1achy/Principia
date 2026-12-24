@@ -58,6 +58,7 @@ pub mod chart;
 pub mod dispatch;
 pub mod ensemble;
 pub mod error;
+pub mod interval_steps;
 pub mod kept;
 pub mod links;
 pub mod measured;
@@ -73,7 +74,7 @@ pub(crate) use kept::check_landing;
 pub use kept::{CpuKept, Kept};
 /// The escape rule a march takes when none is named, for a front end that shows the default.
 pub use kernel::detect::escape_rule::DefaultRule;
-pub use record::{ColumnRefused, Record, RecordBytes, Stored};
+pub use record::{ColumnRefused, Record, RecordBytes, Stored, NO_STEPS};
 
 /// How one sample ends: its outcome class's `state` and `detail` (payload §2).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -249,7 +250,17 @@ pub trait FieldBackend: Send + Sync {
 /// A flag a job in flight reads to know it is no longer wanted, and the count of its samples done over the samples it
 /// will march, which whoever shows the job reads. Clones share both.
 #[derive(Clone, Debug, Default)]
-pub struct Cancel(std::sync::Arc<Shared>);
+pub struct Cancel(std::sync::Arc<Shared>, Ticks);
+
+/// What a [`Cancel`]'s ticks count.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Ticks {
+    /// Every sample of the job.
+    #[default]
+    Whole,
+    /// All but the last, which waits for [`Cancel::finished`].
+    Part,
+}
 
 #[derive(Debug, Default)]
 struct Shared {
@@ -264,6 +275,13 @@ impl Cancel {
     /// A flag not set, with no samples counted.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// The same flag and count, for a march that is one of the several its job makes. Its ticks never bring the count to
+    /// the whole: only [`Cancel::finished`] does. Don't give such a march the job's own flag: the first would count every
+    /// sample, and the job would read as done with the rest still to march.
+    pub fn part(&self) -> Self {
+        Self(self.0.clone(), Ticks::Part)
     }
 
     /// Sets the flag.
@@ -285,9 +303,20 @@ impl Cancel {
 
     /// One sample marched. A backend that cannot say so leaves the count at nothing until [`Cancel::finished`].
     pub fn tick(&self) {
-        self.0
-            .done
-            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        use std::sync::atomic::Ordering::Relaxed;
+        match self.1 {
+            Ticks::Whole => {
+                self.0.done.fetch_add(1, Relaxed);
+            }
+            Ticks::Part => {
+                let total = self.0.total.load(Relaxed);
+                // Refused at the last sample: the count is as far as a part may bring it.
+                let _ = self
+                    .0
+                    .done
+                    .fetch_update(Relaxed, Relaxed, |d| (d + 1 < total).then_some(d + 1));
+            }
+        }
     }
 
     /// The job is delivered: its `samples` count whole, whether or not they were ticked.
@@ -481,6 +510,7 @@ impl FieldBackend for Cpu {
             field: Field { size, outcomes },
             records,
             read,
+            steps: None,
         };
         check_steps(sim, &stored.read)?;
         Ok(Some(stored))
@@ -533,6 +563,7 @@ impl Cpu {
             field: Field { size, outcomes },
             records,
             read,
+            steps: None,
         })
     }
 
@@ -916,6 +947,7 @@ impl Marcher {
             },
             records,
             read,
+            steps: None,
         })
     }
 
@@ -935,6 +967,7 @@ impl Marcher {
             },
             records,
             read,
+            steps: None,
         })
     }
 }
