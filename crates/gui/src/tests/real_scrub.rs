@@ -63,6 +63,10 @@
 //!     presents its last landing, half of it a landing behind, the figure with its colours kept equals, pixel for
 //!     pixel, the one with every texel behind shaded again from its records. Control: every colour kept, a fresh
 //!     texel's too.
+//!   - `checkerboard_in_play_contours_are_the_last_whole_pictures`: on every frame the contours read the last whole
+//!     picture presented, some frames showing one a landing behind. Control: the checkered picture's own records read.
+//!   - `checkerboard_in_play_every_texel_has_its_interval_steps`: no sample of a picture in play is without its interval
+//!     steps, under Permanent or Off. Control: a source that keeps no march.
 //!   - `checkerboard_an_export_in_play_is_whole`: the app playing under Permanent; an export asked for on a frame that
 //!     presents a picture a landing behind is taken with no texel behind, at the playhead. Control: the export that
 //!     neither turns the checkerboard off nor waits.
@@ -980,6 +984,10 @@ struct Play {
     /// The texels the side classed kept over the play.
     kept: u64,
     pixels: Vec<u8>,
+    /// Each frame's lag and the picture its contours read, by the canvas's count.
+    lines: Vec<(Option<u32>, Option<u64>)>,
+    /// The samples with no interval steps, summed over the pictures of the play.
+    uncounted: usize,
 }
 
 /// The planner's controls of the rig: one worker's view, nothing refined; the camera's clock at `time` seconds.
@@ -1003,6 +1011,21 @@ fn planner_at(time: f64, motion: bool) -> PlannerControls {
 /// window draws it. Where `pan`, the camera pans the view's span on every frame of the play, swaying within a hundredth
 /// of the plane at 60 frames a second, the side's motion on.
 fn play(setting: Checkerboard, controls: CheckerControls, pan: bool) -> Play {
+    play_on(
+        Threaded::with_workers(Arc::new(Cpu), 1),
+        setting,
+        controls,
+        pan,
+    )
+}
+
+/// [`play`] following `source`.
+fn play_on(
+    source: impl engine::quadtree::planner::QuadSource + 'static,
+    setting: Checkerboard,
+    controls: CheckerControls,
+    pan: bool,
+) -> Play {
     let (sim, render) = start();
     let canvas = Arc::new(
         RealCanvas::open(&Field {
@@ -1011,8 +1034,10 @@ fn play(setting: Checkerboard, controls: CheckerControls, pan: bool) -> Play {
         })
         .expect("a GPU adapter for the real canvas"),
     );
-    let mut side = RealSide::with_canvas(sim, render, canvas)
-        .following(Threaded::with_workers(Arc::new(Cpu), 1));
+    canvas
+        .contours_the_checker
+        .store(controls.contours_the_checker, Ordering::SeqCst);
+    let mut side = RealSide::with_canvas(sim, render, canvas.clone()).following(source);
     side.checker_controls = controls;
     side.set_quad_resolution(N);
     side.set_planner(planner_at(0.0, false));
@@ -1080,6 +1105,9 @@ fn play(setting: Checkerboard, controls: CheckerControls, pan: bool) -> Play {
     let mut moving = Vec::new();
     let mut in_play = Vec::new();
     let mut in_play_reshaded = Vec::new();
+    let lines_of = |side: &RealSide| (side.lag(), side.figure_scalars().map(|s| s.id));
+    let mut lines = vec![lines_of(&side)];
+    let mut uncounted = 0;
     let mut max_step = 0;
     let mut frames = 0u32;
     // A hang guard, not a measurement: a control that marches every landing from zero takes minutes on a loaded runner.
@@ -1121,6 +1149,8 @@ fn play(setting: Checkerboard, controls: CheckerControls, pan: bool) -> Play {
                 in_play_reshaded = draw(&side);
             }
             moving.extend(side.lag());
+            lines.push(lines_of(&side));
+            uncounted += uncounted_texels(&canvas);
             max_step = max_step.max(side.marched().map_or(0, |m| m.max_step));
             // `marched` is the last frame's: summed over the landings after the one the first march from zero fell in.
             // In a pan that is the cover's first march, which must begin from zero: the view's own quads in flight may
@@ -1171,7 +1201,21 @@ fn play(setting: Checkerboard, controls: CheckerControls, pan: bool) -> Play {
         in_play_reshaded,
         kept: side.kept_texels,
         pixels,
+        lines,
+        uncounted,
     }
+}
+
+/// The samples of the picture on `canvas` whose interval steps are not known.
+fn uncounted_texels(canvas: &RealCanvas) -> usize {
+    let picture = canvas.current().1;
+    let samples = picture.field.outcomes.len();
+    picture.steps.as_ref().map_or(samples, |steps| {
+        steps
+            .chunks_exact(4)
+            .filter(|n| **n == engine::field::NO_STEPS.to_le_bytes())
+            .count()
+    })
 }
 
 /// Each quad drawn holds the CPU march's records at landing 24, whole.
@@ -1281,6 +1325,67 @@ fn checkerboard_in_play_lags_one_landing_at_most_and_none_at_rest() {
     });
     rejects_with("no fill-in", "a quad drawn at rest", || {
         check_whole_at_3(&unfilled)
+    });
+}
+
+fn check_lines(run: &Play) {
+    let checkered = run.lines.iter().filter(|l| l.0 == Some(1)).count();
+    assert!(checkered > 0, "the play presented no picture behind");
+    let mut whole = None;
+    for (frame, &(lag, read)) in run.lines.iter().enumerate() {
+        assert!(read.is_some(), "frame {frame} has no contours to draw");
+        if lag == Some(0) {
+            whole = read;
+        }
+        assert_eq!(
+            read, whole,
+            "the contours of frame {frame} are not of the last whole picture"
+        );
+    }
+}
+
+/// The contours of a picture with texels a landing behind are the last whole picture's. Control: the checkered
+/// picture's own records read.
+#[test]
+fn checkerboard_in_play_contours_are_the_last_whole_pictures() {
+    check_lines(&plays().permanent);
+    let across = play(
+        Checkerboard::Permanent,
+        CheckerControls {
+            contours_the_checker: true,
+            ..Default::default()
+        },
+        false,
+    );
+    rejects_with(
+        "contours across the checker",
+        "are not of the last whole picture",
+        || check_lines(&across),
+    );
+}
+
+fn check_counted(run: &Play) {
+    assert_eq!(
+        run.uncounted, 0,
+        "{} samples of the play have no interval steps",
+        run.uncounted
+    );
+}
+
+/// Every sample of every picture of the play has its interval steps, checkered or whole. Control: a source that keeps no
+/// march, whose pictures count none.
+#[test]
+fn checkerboard_in_play_every_texel_has_its_interval_steps() {
+    check_counted(&plays().permanent);
+    check_counted(&plays().off);
+    let none = play_on(
+        Threaded::with_workers(Arc::new(Recording::default()), 1),
+        Checkerboard::Permanent,
+        CheckerControls::default(),
+        false,
+    );
+    rejects_with("no march kept", "have no interval steps", || {
+        check_counted(&none)
     });
 }
 
@@ -2027,6 +2132,7 @@ fn behind_after_two(by_classes: bool) -> u32 {
                 horizon_steps,
                 ..base.inputs
             },
+            whole: None,
         })),
         ..(*base).clone()
     };

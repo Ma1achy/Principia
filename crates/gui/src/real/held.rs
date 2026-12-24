@@ -22,6 +22,9 @@ pub struct PictureHold {
     pub classes: Vec<u8>,
     /// The read side's values the texels a landing behind are shaded under.
     pub behind: FrameInputs,
+    /// The serial of the last whole picture, where it is of the same cells: what a line drawn through the samples reads
+    /// until this one is whole. Across two landings' values a contour would follow the checker.
+    pub whole: Option<u64>,
 }
 
 /// A picture as it was presented, for the next to keep its colours.

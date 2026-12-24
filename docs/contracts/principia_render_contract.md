@@ -45,7 +45,10 @@ shown (`interval_steps()`). The Chazy lane is each sample's Chazy fields, whethe
 at the previous playhead, and when that class was decided, where a run measured it. The host fills it from the records
 drawn and those of the previous playhead when either changes, and a source reads it through the lane's own functions
 (`chazy_changed_read()`), so a colour or a mask downstream takes the fact as any other wired value. What the lane does
-not hold (no previous playhead, another view's samples, a run with no times) reads as not measured.
+not hold (no previous playhead, another view's samples, a run with no times) reads as not measured. Under the
+checkerboard a lane's element is of its texel's own landing, as the record beside it is: a texel held a landing behind has
+the steps of the interval that ends there, and its class is compared with the last whole picture before it. A picture with
+texels behind is never itself the previous playhead.
 
 **Custom is not a node kind: it is a node's own WGSL.** Swapping a node's shader source is the *only* extension mechanism; editing keeps the function's signature and the body is the user's. Built-in, debug, and custom occupants share one compile path: full fragment source regenerated from the shared prelude + one function per node + the generated `shade()` that walks the graph (render_gui_spec Part II §10.1); schema-driven uniforms; hot reload with per-node failure isolation (a broken custom keeps the last valid source in that node; the other nodes are untouched). The graph is acyclic and `OUT` is the only sink. **The built-in occupants are themselves customs through this path** — they are the proof it works, which is *why* the read-side interface below is identical for both.
 

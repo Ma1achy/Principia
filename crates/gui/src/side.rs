@@ -1049,6 +1049,8 @@ pub(crate) struct CheckerControls {
     pub halts_checkered: bool,
     /// Cancel's fill-in waits for the lag alone, a failed quad's fill-in awaited for ever.
     pub finishes_through_failure: bool,
+    /// A picture with texels a landing behind is read for the contours as a whole one (`RealCanvas::contours_the_checker`).
+    pub contours_the_checker: bool,
     /// A picture of a plane the view has left still counts as the one presented, its texels behind awaited.
     pub remembers_the_picture_left: bool,
 }
@@ -1273,6 +1275,8 @@ pub struct RealSide {
     /// The picture last presented, and how many have been: what the next keeps colours of.
     presented: Option<crate::real::held::Presented>,
     serials: u64,
+    /// The last whole picture presented: its serial, and the anchor count, grid and `N` its cells are of.
+    whole_picture: Option<(u64, (u64, Grid, usize))>,
 }
 
 /// How long play waits on a landing whose quads cover the view for them to refine, before it draws what has come and
@@ -1462,6 +1466,7 @@ impl RealSide {
             export_followed: false,
             presented: None,
             serials: 0,
+            whole_picture: None,
             failure: None,
             hover: crate::real::hover::HoverTracer::new(false),
             orbits: Default::default(),
@@ -1606,6 +1611,7 @@ impl RealSide {
             export_followed: false,
             presented: None,
             serials: 0,
+            whole_picture: None,
             failure: None,
             hover: crate::real::hover::HoverTracer::new(false),
             orbits: Default::default(),
@@ -3282,7 +3288,10 @@ impl RealSide {
         match crate::real::Payload::of_bodies(bodies) {
             Ok(mut payload) => {
                 payload.serial = presented.serial;
-                if behind.iter().any(|&b| b) {
+                let of = (presented.anchors, presented.grid, presented.n);
+                if !behind.iter().any(|&b| b) {
+                    self.whole_picture = Some((presented.serial, of));
+                } else {
                     // The plan is unclear here; chose the picture's measured ranges (over its records, half a landing
                     // behind) for the behind texels too, because the landing before's own ranges are not held.
                     let read = payload.stored.as_ref().map(|s| s.read);
@@ -3297,6 +3306,7 @@ impl RealSide {
                         after: self.presented.as_ref().map_or(0, |p| p.serial),
                         classes,
                         behind: behind_inputs,
+                        whole: self.whole_picture.filter(|w| w.1 == of).map(|w| w.0),
                     }));
                 }
                 self.serials = presented.serial;
@@ -3360,6 +3370,7 @@ impl RealSide {
                 after: u64::MAX,
                 classes,
                 behind: hold.behind,
+                whole: hold.whole,
             })),
             ..(*current).clone()
         });

@@ -1060,6 +1060,7 @@ fn blurred_again(rig: &Rig, own_landing: bool) -> Vec<u8> {
                 after: u64::MAX,
                 classes: unkept(&hold.classes),
                 behind: hold.behind,
+                whole: hold.whole,
             })
         }),
         ..(*picture).clone()
