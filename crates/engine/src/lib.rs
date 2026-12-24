@@ -165,10 +165,11 @@ pub mod export {
     pub use floor::below_floor;
 }
 
-/// Dispatch's refusals: a [`SimUniforms`](contract::sim_uniforms::SimUniforms) is held to the horizon's range and its
-/// u16 step limit, the `N_sub` table's generator and the `total_substeps` bound before anything is dispatched under it
-/// (integrator_contract Part 5; R-86, R-502, R-610; TASK-M3-06).
+/// Dispatch: what a [`SimUniforms`](contract::sim_uniforms::SimUniforms) must satisfy before anything is dispatched
+/// under it (integrator_contract Part 5), how the GPU's buffers are read back, and the measurement path's uniform grid.
 pub mod dispatch {
+    pub mod measure;
+    pub mod readback;
     pub mod validate;
 }
 

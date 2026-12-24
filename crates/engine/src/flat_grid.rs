@@ -42,6 +42,7 @@ use crate::compute::{pipeline, ComputeError, ComputeKernel, ComputeShader, Range
 use crate::contract::fast_math::FastMath;
 use crate::contract::sim_config::{Integrator, Regularisation, SimConfig, Stepper, Window};
 use crate::decode_dispatch::decode_only_with;
+use crate::dispatch::readback::Readback;
 use crate::dispatch::validate::check_total_substeps;
 use crate::field::{call_work, FieldError, CHUNK_WORK};
 use crate::first_slice::{narrow, MarchKey};
@@ -938,12 +939,7 @@ impl Survey {
             scatter.set(&mut pass, &scatter_bind);
             pass.dispatch_workgroups(block_groups, 1, 1);
         };
-        let readback = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("survey live total"),
-            size: 4,
-            usage: wgpu::BufferUsages::MAP_READ.union(wgpu::BufferUsages::COPY_DST),
-            mapped_at_creation: false,
-        });
+        let total = Readback::new(device, &[(&self.list, 0, 4)]);
         let mut round = 0;
         loop {
             let mut encoder = device.create_command_encoder(&Default::default());
@@ -959,9 +955,7 @@ impl Survey {
                 );
             }
             compact(&mut encoder);
-            encoder.copy_buffer_to_buffer(&self.list, 0, &readback, 0, 4);
-            queue.submit([encoder.finish()]);
-            let live = read_word(device, &readback)?;
+            let live = total.submit(queue, encoder).wait(device)?[0][0];
             round += 1;
             if live == 0 || !after_round(round, live) {
                 return Ok(round);
@@ -996,6 +990,25 @@ impl Survey {
         queue: &wgpu::Queue,
     ) -> Result<Vec<u32>, ComputeError> {
         read(device, queue, &self.states)
+    }
+
+    /// The `SimState` slots' words and, where the word buffer is allocated, the words', in one round trip.
+    pub fn states_and_words(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+    ) -> Result<(Vec<u32>, Option<Vec<u32>>), ComputeError> {
+        let mut buffers = vec![&self.states];
+        buffers.extend(self.words_on.then_some(&self.words));
+        let encoder = device.create_command_encoder(&Default::default());
+        let sections = Readback::whole(device, &buffers)
+            .submit(queue, encoder)
+            .wait(device)?;
+        let mut sections = sections.into_iter();
+        let states = sections
+            .next()
+            .ok_or_else(|| ComputeError("a readback with no sections".into()))?;
+        Ok((states, sections.next()))
     }
 
     /// The marks' words ([`kernel::stage::survey::mark_words`] a slot): the carried states and where each march stopped.
@@ -1148,53 +1161,17 @@ impl Chunk {
     }
 }
 
-/// The one word of `b`, a mapped-read buffer the submitted work copies into.
-fn read_word(device: &wgpu::Device, b: &wgpu::Buffer) -> Result<u32, ComputeError> {
-    let slice = b.slice(..);
-    slice.map_async(wgpu::MapMode::Read, |r| r.expect("readback map failed"));
-    device
-        .poll(wgpu::PollType::wait_indefinitely())
-        .map_err(|e| ComputeError(format!("device poll failed: {e}")))?;
-    let word = {
-        let view = slice
-            .get_mapped_range()
-            .map_err(|e| ComputeError(format!("readback range: {e:?}")))?;
-        u32::from_le_bytes([view[0], view[1], view[2], view[3]])
-    };
-    b.unmap();
-    Ok(word)
-}
-
-/// `b`'s words, read back.
+/// `b`'s words, read back. Waits as [`Readback`] does: on a worker thread.
 fn read(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     b: &wgpu::Buffer,
 ) -> Result<Vec<u32>, ComputeError> {
-    let readback = device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("survey readback"),
-        size: b.size(),
-        usage: wgpu::BufferUsages::MAP_READ.union(wgpu::BufferUsages::COPY_DST),
-        mapped_at_creation: false,
-    });
-    let mut encoder = device.create_command_encoder(&Default::default());
-    encoder.copy_buffer_to_buffer(b, 0, &readback, 0, b.size());
-    queue.submit([encoder.finish()]);
-    let slice = readback.slice(..);
-    slice.map_async(wgpu::MapMode::Read, |r| r.expect("readback map failed"));
-    device
-        .poll(wgpu::PollType::wait_indefinitely())
-        .map_err(|e| ComputeError(format!("device poll failed: {e}")))?;
-    let view = slice
-        .get_mapped_range()
-        .map_err(|e| ComputeError(format!("readback range: {e:?}")))?;
-    let words = view
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .map(|c| u32::from_le_bytes(*c))
-        .collect();
-    Ok(words)
+    let encoder = device.create_command_encoder(&Default::default());
+    let mut words = Readback::whole(device, &[b])
+        .submit(queue, encoder)
+        .wait(device)?;
+    Ok(words.swap_remove(0))
 }
 
 /// A survey's buffers on the CPU: the words of [`Survey::states`], [`Survey::marks`] and [`Survey::words`].
