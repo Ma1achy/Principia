@@ -1,6 +1,7 @@
 // The diffusion slope `C_ty/C_tt(n)`: the Welford co-moment `C_ty` over the closed form `C_tt(n) = h²·n(n²−1)/12`, `n`
-// the sample's `t_end_step`. A fit of fewer than two steps is NaN and draws the hatch; a valid one takes its literal
-// place on Viridis.
+// the landings the sample completed and `h = Δ_sync`, since the march samples `y` once a landing. Don't pass `t_end_step`
+// and the tick: they differ from those by `Δ_sync/τ`, and the slope by as much. A fit of fewer than two landings is NaN
+// and draws the hatch; a valid one takes its literal place on Viridis.
 // @name diffusion_slope
 // @group Debug · accumulators
 // @about The diffusion slope C_ty / C_tt(n) from the Welford co-moment.
@@ -9,7 +10,8 @@
 
 // The value the view shows: the slope, NaN for `n < 2`.
 fn view_value(ctx: Ctx) -> f32 {
-    return diffusion_slope(ctx.sample.C_ty, ctx.sample.t_end_step, ctx.params.dt_macro);
+    let h = ctx.params.delta_sync;
+    return diffusion_slope(ctx.sample.C_ty, landings(ctx.sample.t_end_step, h, ctx.params.dt_macro), h);
 }
 
 fn colour(ctx: Ctx) -> vec3<f32> {

@@ -81,6 +81,7 @@
 
 use std::sync::OnceLock;
 
+use engine::field::NO_STEPS;
 use engine::synthetic::Synthetic;
 use kernel::payload::{
     canonical_nan, sim_state_from_ftle, ReadParams, SD_DMIN_PAIR_SENTINEL, STATE_RUNNING,
@@ -840,6 +841,8 @@ pub fn showcase(set: &mut Synthetic, nudge: u32) {
         [2, 5, 0, 1, 7, 6, 4, 3],
         [3, 7, 4, 1, 6, 0, 2, 5],
     ];
+    // One not counted, one stopped, an ordinary interval's, encounters', and one past the ramp.
+    const INTERVAL_STEPS: [u32; 8] = [NO_STEPS, 0, 100, 113, 334, 602, 831, 2000];
     const TOTAL_SUBSTEPS: [u32; 8] = [0, 1, 37, 1000, 65536, 3, 123_456, 999_999];
     const STATES: [u32; 8] = [3, 1, 0, 2, 4, 5, 1, 0];
     const T_END: [u32; 8] = [0, 400, 1000, 2500, 370, 30, 9990, 5120];
@@ -922,7 +925,7 @@ pub fn showcase(set: &mut Synthetic, nudge: u32) {
             0 => (0.0, 0.0),
             _ => (
                 at(0.41, 0.45, 17),
-                SLOPE[k] * diffusion_c_tt(n / TICKS_PER_LANDING, delta_sync::<f32>()),
+                SLOPE[k] * (1.0 + g) * diffusion_c_tt(n / TICKS_PER_LANDING, delta_sync::<f32>()),
             ),
         };
         // Samples 3, 4 and 7 hold long words, 76, 76 and 74 symbols cycling from different starts, whose top limbs,
@@ -998,6 +1001,14 @@ pub fn showcase(set: &mut Synthetic, nudge: u32) {
         };
         let w = set.simstate(i).packed_a;
         set.sample(i).packed_a(kernel::payload::set_I_max(w, level));
+        set.set_steps(
+            i,
+            match INTERVAL_STEPS[k] {
+                0 => 0,
+                NO_STEPS => NO_STEPS,
+                c => c + 11 * t_nudge,
+            },
+        );
         let ic = set.ic(i);
         (ic.m0, ic.m1, ic.m2) = (m[0], m[1], m[2]);
         ic.q_mass = at(0.12, 0.1, 21);

@@ -77,7 +77,7 @@ fn request(anchor: &SimConfig, address: QuadAddress) -> Request {
     }
 }
 
-/// The rounds on the device: who came, who was let go, and the most there at once.
+/// The quads on the device: who came, who was let go, and the most marching at once.
 #[derive(Default)]
 struct Rounds {
     came: usize,
@@ -87,22 +87,28 @@ struct Rounds {
     open: bool,
 }
 
-/// The host's lanes, each quad's march held at its start until the test lets it go.
+/// The host's lanes, each quad's march held at its start until the test lets it go. A quad let go is held no more: its
+/// march reaches a landing further on in two goes, to count the last interval's steps, and each comes here.
 #[derive(Clone, Default)]
 struct Gate(Arc<(Mutex<Rounds>, Condvar)>);
 
 impl Gate {
-    fn pass(&self) {
+    /// `march` once the quad is let go, the quad inside until it is over. `quad` is its place among those that came,
+    /// given to it the first time.
+    fn through<T>(&self, quad: &mut Option<usize>, march: impl FnOnce() -> T) -> T {
         let (rounds, changed) = &*self.0;
         let mut r = rounds.lock().expect("the gate");
-        let me = r.came;
-        r.came += 1;
+        let me = *quad.get_or_insert(r.came);
+        r.came = r.came.max(me + 1);
         r.inside += 1;
         r.most = r.most.max(r.inside);
         while !r.open && !r.let_go.contains(&me) {
             r = changed.wait(r).expect("the gate");
         }
-        r.inside -= 1;
+        drop(r);
+        let marched = march();
+        self.change(|r| r.inside -= 1);
+        marched
     }
 
     fn change(&self, f: impl FnOnce(&mut Rounds)) {
@@ -141,8 +147,7 @@ impl SurveyRun for Gate {
         slots: &Slots,
         cancel: &Cancel,
     ) -> Result<Option<Marched>, FieldError> {
-        self.pass();
-        OnCpu.run(key, integrator, slots, cancel)
+        self.through(&mut None, || OnCpu.run(key, integrator, slots, cancel))
     }
 
     fn keep(
@@ -154,6 +159,7 @@ impl SurveyRun for Gate {
         Ok(Box::new(Gated {
             run: OnCpu.keep(key, integrator, slots)?,
             gate: self.clone(),
+            quad: None,
         }))
     }
 }
@@ -161,6 +167,7 @@ impl SurveyRun for Gate {
 struct Gated {
     run: Box<dyn KeptRun>,
     gate: Gate,
+    quad: Option<usize>,
 }
 
 impl KeptRun for Gated {
@@ -170,8 +177,9 @@ impl KeptRun for Gated {
         checker: Option<(u32, u32)>,
         cancel: &Cancel,
     ) -> Result<Option<Marched>, FieldError> {
-        self.gate.pass();
-        self.run.run_to(key, checker, cancel)
+        let run = &mut self.run;
+        self.gate
+            .through(&mut self.quad, || run.run_to(key, checker, cancel))
     }
 
     fn bytes(&self) -> usize {

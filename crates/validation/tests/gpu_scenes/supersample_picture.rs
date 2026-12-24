@@ -65,6 +65,7 @@ fn records(b: &RecordBytes) -> Records<'_> {
         simstate: &b.simstate,
         word: &b.word,
         ic: &b.ic,
+        steps: None,
     }
 }
 
