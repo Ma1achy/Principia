@@ -77,6 +77,10 @@ pub mod warp_time;
 /// through this dev-dependency (systems_architecture §7.1).
 pub use engine::synthetic;
 
+/// The correctly rounded maths, re-exported for the render crate's tests, as the harness is: the inputs of a test that
+/// compares with recorded bits take their sines and cosines from it, never from the platform.
+pub use engine::exact;
+
 /// The kernel's `times` packing (payload §2, §6), for ledger's round-trip test, which reaches the kernel only through
 /// this dev-dependency.
 pub use kernel::payload::{pack_times, set_t_dmin_step, tm_t_dmin_step, tm_t_end_step};

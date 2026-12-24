@@ -100,13 +100,13 @@ pub trait Real:
 }
 
 macro_rules! real {
-    ($t:ty) => {
+    ($t:ty, $cbrt:path) => {
         impl Real for $t {
             fn of(x: f64) -> Self {
                 x as $t
             }
             fn cbrt(self) -> Self {
-                <$t>::cbrt(self)
+                $cbrt(self)
             }
             fn powf(self, e: Self) -> Self {
                 <$t>::powf(self, e)
@@ -127,8 +127,9 @@ macro_rules! real {
     };
 }
 
-real!(f32);
-real!(f64);
+real!(f32, f32::cbrt);
+// Not `f64::cbrt`, the platform's: its last bits differ between platforms, and the site-blend presets' files record them.
+real!(f64, libm::cbrt);
 
 /// `m · v`, each coefficient rounded to `T` first.
 fn mul<T: Real>(m: &Mat3, v: [T; 3]) -> [T; 3] {
