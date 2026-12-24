@@ -11,6 +11,9 @@
 
 use crate::pipeline_cache::{bytes, FrameInputs};
 
+/// The debug view that draws it.
+pub const VIEW: &str = "debug/checks/uniform_echo";
+
 /// The WGSL the assembler places.
 pub const BLOCK: &str = include_str!("../wgsl/uniform_echo.wgsl");
 

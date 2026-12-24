@@ -231,6 +231,7 @@ fn titles(app: &App<MockSide>) -> Vec<String> {
             LegendKey::Categorical { title, .. }
             | LegendKey::Ramp { title, .. }
             | LegendKey::Number { title, .. }
+            | LegendKey::Values { title, .. }
             | LegendKey::Chart { title, .. } => title.clone(),
         })
         .collect()

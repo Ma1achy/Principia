@@ -27,7 +27,7 @@ use crate::compute::{pipeline, ComputeError, ComputeKernel, ComputeShader};
 use crate::contract::fast_math::FastMath;
 use crate::first_slice::MarchKey;
 
-pub use render::uniform_echo::{Swatch, MARCH, READ};
+pub use render::uniform_echo::{MARCH, READ};
 
 /// The pass that writes a survey's uniforms out as [`Words`], its entry [`DEVICE_ENTRY`].
 pub const DEVICE_WGSL: &str = include_str!("uniform_echo/device.wgsl");

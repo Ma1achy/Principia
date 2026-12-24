@@ -56,5 +56,6 @@ mod stain_graph;
 mod stain_view;
 mod structural;
 mod synthetic;
+mod uniform_echo;
 mod uv_absolute_banding;
 mod what_matters;

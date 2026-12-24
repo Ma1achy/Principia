@@ -16,7 +16,8 @@
 use eframe::egui::{self, pos2, vec2, Color32, Mesh, Rect, RichText, Shape, Ui, UiBuilder};
 use engine::contract::legend::{
     debug_invalid, linear_to_srgb, nan_inf_square, not_yet_dot_at, ChartMark, ChartPicture, Legend,
-    LegendEntry, LegendKey, SwatchStyle, NAN_INF_SRGB8, NOT_YET_DOT_SRGB8, NOT_YET_SRGB8,
+    LegendEntry, LegendKey, LegendValue, SwatchStyle, NAN_INF_SRGB8, NOT_YET_DOT_SRGB8,
+    NOT_YET_SRGB8,
 };
 
 use crate::keyboard::scopes::{Scope, ScopeId, ScopeTree};
@@ -212,6 +213,7 @@ pub fn key_height(key: &LegendKey) -> f32 {
         LegendKey::Categorical { entries, .. } => {
             ROW_H * (1 + entries.len().div_ceil(COLUMNS)) as f32
         }
+        LegendKey::Values { entries, .. } => ROW_H * (1 + entries.len().div_ceil(COLUMNS)) as f32,
         LegendKey::Ramp { .. } => ROW_H * 2.0 + BAR_H,
         LegendKey::Number { .. } => ROW_H * 2.0,
         LegendKey::Chart { .. } => ROW_H * 2.0 + BLOCK_H,
@@ -296,6 +298,7 @@ fn draw_key(ui: &mut Ui, area: Rect, key: &LegendKey) {
     let mut ui = ui.new_child(UiBuilder::new().max_rect(area));
     match key {
         LegendKey::Categorical { title, entries } => categorical(&mut ui, area, title, entries),
+        LegendKey::Values { title, entries } => values(&mut ui, area, title, entries),
         LegendKey::Number {
             title,
             range,
@@ -495,6 +498,27 @@ fn categorical(ui: &mut Ui, area: Rect, title: &str, entries: &[LegendEntry]) {
             egui::Label::new(RichText::new(value_text(entry)).monospace().small()),
             egui::Align::Max,
         );
+    }
+}
+
+/// A row a value, its name then its value: one that differs from what was sent in the error colour.
+fn values(ui: &mut Ui, area: Rect, title: &str, entries: &[LegendValue]) {
+    key_title(ui, area, title);
+    let origin = area.min + vec2(0.0, ROW_H);
+    for (i, entry) in entries.iter().enumerate() {
+        let cell = entry_rect(area.width(), origin, i);
+        let cell = Rect::from_min_max(cell.min, pos2(cell.max.x - GUTTER, cell.max.y));
+        put(
+            ui,
+            cell,
+            egui::Label::new(RichText::new(&entry.label).small()),
+            egui::Align::Min,
+        );
+        let mut value = RichText::new(&entry.value).monospace().small();
+        if entry.differs {
+            value = value.color(ui.visuals().error_fg_color);
+        }
+        put(ui, cell, egui::Label::new(value), egui::Align::Max);
     }
 }
 

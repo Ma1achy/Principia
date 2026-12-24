@@ -288,7 +288,7 @@ pub fn reads_as(out: &OutPort) -> Option<String> {
             not_set,
             ..
         } => crate::explore::legend::number_line(&range, unit.as_deref(), not_set.as_deref()),
-        LegendKey::Ramp { .. } | LegendKey::Chart { .. } => return None,
+        LegendKey::Ramp { .. } | LegendKey::Values { .. } | LegendKey::Chart { .. } => return None,
     };
     let symbol = out
         .symbol
