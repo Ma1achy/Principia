@@ -164,7 +164,7 @@ The per-quad dispatch request carries a bit-packed `flags` word:
 | 1 | `ENSEMBLE_ENABLED` | dispatch `E` jittered copies per grid position |
 | 2 | `FTLE_ENABLED` | compute the full Benettin FTLE (tier-gated) |
 | 3 | `PREVIEW_MODE` | reduced horizon, coarse integration (this Part) |
-| 4 | `FULL_RETENTION` | skip reduction and keep every per-sample result. **Owner: the measurement path** (R-39) — the Measure tool and matched N / 2N renders, a uniform grid with every sample retained (`principia_render_gui_spec.md` §G10) |
+| 4 | — | unused. Every quad's per-sample results are read back and kept already, so the measurement path (the Measure tool and matched N / 2N renders) is told apart by its uniform grid and needs no flag (`principia_render_gui_spec.md` §G10) |
 | 5 | `COMPUTE_IC_DESCRIPTOR` | write the `ICDescriptor` buffer alongside the results (dd_decoder §3.6) |
 | 6–7 | reserved | not `DEBUG_MODE`, which is a baked kernel variant (R-41) |
 
@@ -194,7 +194,7 @@ Recorded so the contract is self-contained. **The split decision is `Policy::Tol
 
 **Zoom-out is nearly free (R-257).** Zooming in reveals deeper quads that may not exist yet; zooming out reveals shallower quads that the tree already holds with valid reductions. A benchmark asserts that the count of newly computed quads after a zoom-out is ≈ 0, within a tolerance that is a calibration (R-71). A larger count means something is recomputing what the tree already holds.
 
-**Cancellation.** WebGPU dispatches can't be cancelled mid-flight; the scheduler skips *subsequent* passes for quads no longer visible. In-flight limit 2–4 jobs; an epoch counter discards stale results (a result for a quad the camera has left is dropped, not written — consistent with Part 1: dropping a computation changes nothing about any payload).
+**Cancellation.** WebGPU dispatches can't be cancelled mid-flight; the scheduler skips *subsequent* passes for quads no longer visible. In-flight limit 1–4 jobs; a result's key is its epoch: a quad of a plane the view has left is never drawn, and is kept at no cost, so it is the first the cache lets go (consistent with Part 1: neither changes anything about any payload).
 
 **Quads outside the chart's domain are not marched.** A quad copy is judged on the points its march would start from, each sample's own point for that copy, by the active chart's `validate`, the function lookup and lock call:
 

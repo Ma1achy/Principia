@@ -1,8 +1,16 @@
 //! The Measure tool: a square dragged on the figure, the box-counting dimension of the outcome boundaries inside it
 //! (`engine::measure`), computed on the real engine a share of each frame and shown in the Measure window
-//! ([`crate::windows::measure`]) with its fit and its uncertainty.
+//! ([`crate::windows::measure`]) with its fit and its uncertainty; and the share of the region each outcome takes, over a
+//! uniform grid of it (`engine::dispatch::measure`). Don't take the shares from the count's samples or the figure's
+//! quads: both are denser at the boundaries.
 //!
-//! **Where it runs.** The same stepped count in both builds: each frame spends up to [`FRAME_BUDGET`] on batches of
+//! **Where the grid runs.** On the figure's own backend, on a thread of the grid's: at once on the GPU, and on the CPU
+//! once the count is done. In the browser it is then marched in the count's share of the frame. Don't start the CPU's
+//! beside the count: they share the worker pool, and a batch the frame waits for would wait behind a whole quad. A grid
+//! given up is kept until its thread ends, since dropping it before would hold the frame, and the next is begun only
+//! then: its last round may still be on the device, and a measurement is one round beside the view's at most.
+//!
+//! **Where the count runs.** The same stepped count in both builds: each frame spends up to [`FRAME_BUDGET`] on batches of
 //! simulations, the batch sized from how long the last one took. Natively a batch is marched on the engine's worker
 //! pool; the browser has no worker threads, so there it is one simulation at a time and the batch stays small. Don't
 //! give the count a thread of its own: the page cannot, and one code path is the one the browser's check covers.
@@ -12,11 +20,16 @@
 //! it. While the tool is armed (the window is open) the figure's pan and zoom are off, and any other edit of the sim
 //! key drops the region: its boundaries belong to the key it was measured under.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use eframe::egui::{self, Color32, CursorIcon, Id, Pos2, Rect, Sense, Stroke, Vec2};
 use engine::contract::sim_config::SimConfig;
+use engine::dispatch::measure::{Cut, Uniform};
+use engine::field::FieldBackend;
 use engine::measure::{fit, BoxCounter, Fit, Point, Region, Settings};
+use engine::quadtree::device::Device;
+use engine::render::colour::outcome;
 
 use crate::clock::time::Instant;
 use crate::explore::manifold_view::navigate::figure_coords;
@@ -32,6 +45,9 @@ pub const MAX_MARKS: usize = 4000;
 /// The boundary's mark and the region's outline.
 const MARK: Color32 = Color32::from_rgb(255, 70, 70);
 const OUTLINE: Color32 = Color32::from_rgb(255, 200, 40);
+
+/// What marches the grid, and the device it computes on.
+pub type Backend = (Arc<dyn FieldBackend>, Device);
 
 /// A region placed on the figure and the sim key it was measured under.
 struct Placed {
@@ -50,6 +66,21 @@ struct Job {
     marks: Vec<[f32; 2]>,
 }
 
+/// What the window shows of the uniform grid.
+pub struct Shares<'a> {
+    /// The samples a side.
+    pub side: usize,
+    /// What computes it.
+    pub device: Device,
+    /// The quads done and to do.
+    pub quads: (usize, usize),
+    /// The samples counted in each outcome class, in the palette's order, once every sample is in. A sample that is not a
+    /// system is in none.
+    pub counts: Option<[usize; outcome::K]>,
+    /// Why there are none.
+    pub failure: Option<&'a str>,
+}
+
 /// What the window shows of the tool.
 pub struct Reading<'a> {
     /// The region in the plane's coordinates, `[u₀, v₀, u₁, v₁]`, once one is placed.
@@ -66,26 +97,45 @@ pub struct Reading<'a> {
     pub cells: [u64; 2],
     /// Why the count stopped, where it did.
     pub failure: Option<&'a str>,
+    /// The uniform grid, once a region is placed.
+    pub shares: Option<Shares<'a>>,
 }
 
 /// The tool's state.
 pub struct Tool {
     /// The levels below level 0 the count refines to.
     pub levels: u32,
+    /// How the uniform grid is cut.
+    pub cut: Cut,
+    /// What marches the next grid; `None` marches it here.
+    pub backend: Option<Backend>,
     drag: Option<[Pos2; 2]>,
     placed: Option<Placed>,
     job: Option<Job>,
     failure: Option<String>,
+    /// The region the grid is of and its cut; `grid` is `None` until it is begun.
+    grid_of: Option<(RegionKey, Cut)>,
+    grid: Option<Uniform>,
+    /// The finished grid's samples by class.
+    counts: Option<[usize; outcome::K]>,
+    /// The grids given up whose thread has not ended.
+    ending: Vec<Uniform>,
 }
 
 impl Default for Tool {
     fn default() -> Self {
         Self {
             levels: 4,
+            cut: Cut::default(),
+            backend: None,
             drag: None,
             placed: None,
             job: None,
             failure: None,
+            grid_of: None,
+            grid: None,
+            counts: None,
+            ending: Vec::new(),
         }
     }
 }
@@ -116,6 +166,18 @@ impl Tool {
         self.placed = None;
         self.job = None;
         self.failure = None;
+        self.give_up_grid();
+    }
+
+    /// Cancels the grid, and keeps it until its thread ends.
+    fn give_up_grid(&mut self) {
+        self.counts = None;
+        self.grid_of = None;
+        if let Some(grid) = self.grid.take() {
+            grid.cancel();
+            self.ending.push(grid);
+        }
+        self.ending.retain(|g| !g.ended());
     }
 
     /// Whether a region is placed.
@@ -123,8 +185,13 @@ impl Tool {
         self.placed.is_some()
     }
 
-    /// Whether the count is still running.
+    /// Whether the count or the grid is still running.
     pub fn running(&self) -> bool {
+        let failed = self.grid.as_ref().is_some_and(|g| g.failure().is_some());
+        self.counting() || (self.grid_of.is_some() && self.counts.is_none() && !failed)
+    }
+
+    fn counting(&self) -> bool {
         self.job
             .as_ref()
             .is_some_and(|j| j.counter.finished().is_none())
@@ -156,6 +223,19 @@ impl Tool {
         };
         let counter = BoxCounter::new(settings);
         self.failure = None;
+        // The levels are the count's alone: a grid of the same region by the same device stands. Don't let the CPU's
+        // stand unfinished: the count would run beside it.
+        let of = (key.clone(), self.cut);
+        let stands = self.grid_of.as_ref() == Some(&of)
+            && self
+                .grid
+                .as_ref()
+                .is_none_or(|g| g.failure().is_none() && *g.device() == self.next_device())
+            && (self.counts.is_some() || self.next_device() != Device::Cpu);
+        if !stands {
+            self.give_up_grid();
+            self.grid_of = Some(of);
+        }
         self.job = Some(Job {
             region: Region::new(&key.sim, key.plane, counter.settings().base, key.parallel),
             counter,
@@ -209,8 +289,56 @@ impl Tool {
         }
     }
 
-    /// Spends up to [`FRAME_BUDGET`] on the count. Whether it has more to do.
+    /// Spends up to [`FRAME_BUDGET`] on the count, or the grid where it is marched here, and takes what the grid's thread
+    /// has done. Whether there is more to do.
     pub fn run(&mut self) -> bool {
+        self.ending.retain(|g| !g.ended());
+        // A grid of the CPU's given up holds the pool until its samples in hand are done.
+        let pool_held = self.ending.iter().any(|g| *g.device() == Device::Cpu);
+        let counting = if pool_held {
+            self.counting()
+        } else {
+            self.count()
+        };
+        let sampling = self.sample(counting);
+        counting || sampling
+    }
+
+    /// What the next grid is computed on.
+    fn next_device(&self) -> Device {
+        self.backend
+            .as_ref()
+            .map_or(Device::Cpu, |(_, device)| device.clone())
+    }
+
+    fn sample(&mut self, counting: bool) -> bool {
+        let began = Instant::now();
+        let Some((key, cut)) = &self.grid_of else {
+            return false;
+        };
+        if self.counts.is_some() {
+            return false;
+        }
+        let shared = counting && self.next_device() == Device::Cpu;
+        if self.grid.is_none() && (shared || !self.ending.is_empty()) {
+            return true;
+        }
+        let grid = self.grid.get_or_insert_with(|| match self.backend.clone() {
+            Some((backend, device)) => {
+                Uniform::threaded(&key.sim, key.plane, *cut, backend, device)
+            }
+            None => Uniform::stepped(&key.sim, key.plane, *cut),
+        });
+        while grid.poll(1) {
+            if !grid.marches_here() || began.elapsed() >= FRAME_BUDGET {
+                return true;
+            }
+        }
+        self.counts = grid.finished().map(|all| all.field.classes());
+        false
+    }
+
+    fn count(&mut self) -> bool {
         let began = Instant::now();
         let Some(job) = &mut self.job else {
             return false;
@@ -255,6 +383,16 @@ impl Tool {
         .clamped();
         let base = u64::from(settings.base);
         let cells = [base, base << settings.levels];
+        let shares = self.grid_of.as_ref().map(|(_, cut)| {
+            let grid = self.grid.as_ref();
+            Shares {
+                side: cut.side(),
+                device: grid.map_or_else(|| self.next_device(), |g| g.device().clone()),
+                quads: grid.map_or((0, cut.across * cut.across), Uniform::progress),
+                counts: self.counts,
+                failure: grid.and_then(Uniform::failure),
+            }
+        });
         let Some(job) = &self.job else {
             return Reading {
                 plane: self.placed.as_ref().map(|p| p.key.plane),
@@ -264,6 +402,7 @@ impl Tool {
                 samples: 0,
                 cells,
                 failure: self.failure.as_deref(),
+                shares,
             };
         };
         let done = job.counter.finished();
@@ -278,6 +417,7 @@ impl Tool {
             samples: job.counter.samples(),
             cells: [base, base << job.counter.settings().levels],
             failure: self.failure.as_deref(),
+            shares,
         }
     }
 
@@ -320,3 +460,6 @@ impl Tool {
         );
     }
 }
+
+#[cfg(test)]
+mod tests;
