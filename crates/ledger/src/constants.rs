@@ -867,6 +867,34 @@ pub const F32_FLOOR_LINES: ConstantBuilder = ConstantBuilder {
     provisional: None,
 };
 
+/// How far back out of the place a precision event began the view goes before the event ends, as a factor of its size: just
+/// over a quarter of an octave, more than a hand on the wheel wavers and less than the octave between two levels.
+pub const PRECISION_EVENT_MARGIN: ConstantBuilder = ConstantBuilder {
+    name: "precision_event_margin",
+    value: Some(Value::Exact(1.2)),
+    class: Some(Admissibility::CanonicalUnits),
+    citation: Some(Citation::Corpus {
+        file: "docs/design/principia_deep_zoom.md",
+        section: "4. Sliding depth bound",
+    }),
+    relative_basis: None,
+    provisional: None,
+};
+
+/// How far inside a view its outermost quads are read for the precision events, as a share of its side: under a texel's
+/// width of a quad that fills it, so an edge on a seam reads the quad in view. No unit.
+pub const PRECISION_EVENT_INSET: ConstantBuilder = ConstantBuilder {
+    name: "precision_event_inset",
+    value: Some(Value::Exact(0.0078125)),
+    class: Some(Admissibility::CanonicalUnits),
+    citation: Some(Citation::Corpus {
+        file: "docs/design/principia_deep_zoom.md",
+        section: "4. Sliding depth bound",
+    }),
+    relative_basis: None,
+    provisional: None,
+};
+
 /// The version of what a sim key's outputs mean, the first byte of the sim key: raised with every change to how a key's
 /// march or its stored words read, so no output of an older march is taken for a newer one's. 3: `Δ_sync` a runtime
 /// setting, the read side's landing count, Welford's `h` and the renormalisations read at the key's own `Δ_sync`. A
@@ -3118,6 +3146,8 @@ pub const REGISTER: &[ConstantBuilder] = &[
     PATCH_ROUNDING,
     F32_FLOOR_SHARE,
     F32_FLOOR_LINES,
+    PRECISION_EVENT_MARGIN,
+    PRECISION_EVENT_INSET,
     SIM_KEY_VERSION,
     FOLD_AREA_FLOOR,
     PATH_PROBE_SIDE,

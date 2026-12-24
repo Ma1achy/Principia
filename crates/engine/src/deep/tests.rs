@@ -1,5 +1,6 @@
 //! The linearised decoder. Each test's pass criterion is written above it, before it was run.
 
+mod events;
 mod switchover;
 
 use std::num::NonZeroUsize;

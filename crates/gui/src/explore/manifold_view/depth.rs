@@ -1,7 +1,6 @@
 //! The depth readout and its precision warning (render_gui_spec §G2): the depth `2^-k`, from the zoom, and the quad
-//! level; the warning is raised by the snapshot's events, `DECODE_SWITCHOVER` on visible quads and `AT_F32_FLOOR`
-//! (R-54; gui_state_contract §2), never by a fixed depth. The readout's form is the artboard's, "f64 · 7 digits left ·
-//! linearise decode"; the event-driven warning on the real engine is TASK-M6-21's.
+//! level; the warning is raised by the snapshot's events, `DECODE_SWITCHOVER` and `AT_F32_FLOOR` on visible quads
+//! (gui_state_contract §2), never by a fixed depth.
 
 use eframe::egui::{self, Rect, RichText, Ui};
 use engine::contract::snapshot::Precision;
@@ -41,19 +40,17 @@ pub fn digits_left(zoom: f64) -> u32 {
         .max(0.0) as u32
 }
 
-/// The warning the snapshot's events raise at zoom `zoom`; `None` with no event.
+/// The label at the f32 floor.
+pub const F32_FLOOR: &str = "f32 floor";
+
+/// The one label the snapshot's events raise at zoom `zoom`, the floor's over the switchover's; `None` with no event.
 pub fn warning(precision: &Precision, zoom: f64) -> Option<String> {
-    let mut parts = Vec::new();
-    if precision.decode_switchover {
-        parts.push(format!(
-            "f64 · {} digits left · linearise decode",
-            digits_left(zoom)
-        ));
-    }
     if precision.at_f32_floor {
-        parts.push("at the f32 floor".to_owned());
+        return Some(F32_FLOOR.to_owned());
     }
-    (!parts.is_empty()).then(|| parts.join(" · "))
+    precision
+        .decode_switchover
+        .then(|| format!("f64 · {} digits left", digits_left(zoom)))
 }
 
 /// Draws the depth in row `depth` and the precision warning in row `precision`.

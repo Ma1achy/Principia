@@ -121,12 +121,18 @@ fn start(x: &[f32; STORED]) -> Start {
 /// by its directions, so a view of a plane of tiny directions is deep at a coarse address. Read the window, not the
 /// address: an anchor moved into the view starts the levels again.
 pub fn is_deep(sim: &SimConfig) -> bool {
+    let scale = scale(sim);
+    (0..2).all(|k| sim.chart.window.half[k] * scale[k] <= pow2(-(SWITCH_LEVEL + 1)))
+}
+
+/// How far a unit of `u` and of `v` moves the chart's own coordinates: the latent plane's directions, and 1 on a chart that
+/// reads the point itself.
+pub(super) fn scale(sim: &SimConfig) -> [f64; 2] {
     let longest = |q: &[f64; 8]| q.iter().fold(0.0, |m, x| nan_max(m, x.abs()));
-    let scale = match sim.chart.id {
+    match sim.chart.id {
         ChartId::Latent => [longest(&sim.plane.q1), longest(&sim.plane.q2)],
         _ => [1.0; 2],
-    };
-    (0..2).all(|k| sim.chart.window.half[k] * scale[k] <= pow2(-(SWITCH_LEVEL + 1)))
+    }
 }
 
 /// A quad's patch with what it can be off by.

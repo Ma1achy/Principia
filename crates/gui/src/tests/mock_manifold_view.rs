@@ -582,7 +582,7 @@ fn mock_manifold_view_the_precision_warning_follows_the_events() {
             at_f32_floor: false
         }
     );
-    let want = format!("f64 · {} digits left · linearise decode", digits_left(20.5));
+    let want = format!("f64 · {} digits left", digits_left(20.5));
     assert!(texts.contains(&want), "{want:?} in {texts:?}");
     let (floor, texts) = at_zoom(23.5);
     assert_eq!(
@@ -592,11 +592,11 @@ fn mock_manifold_view_the_precision_warning_follows_the_events() {
             at_f32_floor: true
         }
     );
-    let want = format!(
-        "f64 · {} digits left · linearise decode · at the f32 floor",
-        digits_left(23.5)
+    assert!(texts.iter().any(|t| t == F32_FLOOR), "{texts:?}");
+    assert!(
+        !texts.iter().any(|t| t.contains("digits left")),
+        "two labels at once: {texts:?}"
     );
-    assert!(texts.contains(&want), "{want:?} in {texts:?}");
     rejects("the warning without the event", || {
         let (_, texts) = at_zoom(19.5);
         assert!(!texts.iter().any(|t| t == NO_WARNING));
@@ -631,7 +631,7 @@ fn mock_manifold_view_depth_and_warning_texts() {
         decode_switchover: false,
         at_f32_floor: true,
     };
-    assert_eq!(warning(&floor, 0.0).as_deref(), Some("at the f32 floor"));
+    assert_eq!(warning(&floor, 0.0).as_deref(), Some(F32_FLOOR));
     rejects("a warning from the depth alone", || {
         assert!(warning(&none, 30.0).is_some())
     });
@@ -3269,7 +3269,7 @@ mod view_values {
     fn warns(texts: &[(String, Rect)], panel: Rect) -> bool {
         texts
             .iter()
-            .any(|(t, r)| panel.contains_rect(*r) && t.contains("linearise decode"))
+            .any(|(t, r)| panel.contains_rect(*r) && t.contains("digits left"))
     }
 
     #[test]

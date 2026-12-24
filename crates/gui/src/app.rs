@@ -2956,6 +2956,11 @@ impl<S: EngineSide> App<S> {
             time: ctx.input(|i| i.time),
         });
         self.side.show_span(drawn.span);
+        // The view is planned after the frame's snapshot is read, and an app at rest draws no further frame by itself.
+        if self.side.take_crossed() {
+            self.reread = true;
+            ctx.request_repaint();
+        }
         self.windows.run.marched = self.side.marched();
         self.windows.run.memory = self.side.memory();
         self.windows.run.checkerboard = crate::side::checkerboard();

@@ -89,6 +89,12 @@ pub trait EngineSide {
     /// viewport field.
     fn show_span(&mut self, span: [f64; 4]);
 
+    /// Whether a precision event of the snapshot began or ended since last asked. Never by default: the mock's follow the
+    /// edit that zooms.
+    fn take_crossed(&mut self) -> bool {
+        false
+    }
+
     /// The quad's texel resolution `N`, told each frame before [`EngineSide::show_span`]. Nothing by default: the mock
     /// has no quad.
     fn set_quad_resolution(&mut self, _n: usize) {}
@@ -1110,6 +1116,10 @@ pub struct RealSide {
     resolves: Resolves,
     /// Which quads have run out of f32 starts.
     floors: engine::deep::floor::Floors,
+    /// The precision events of the view, for the snapshot.
+    precision: engine::deep::events::Events,
+    /// An event began or ended and [`EngineSide::take_crossed`] has not told it.
+    crossed: bool,
     /// The planner asks for `E` copies as told, past those the picture resolves: a control's.
     #[cfg(test)]
     unclamped_copies: bool,
@@ -1330,6 +1340,8 @@ impl RealSide {
             refused_copies: HashSet::new(),
             resolves: Resolves::default(),
             floors: Default::default(),
+            precision: Default::default(),
+            crossed: false,
             #[cfg(test)]
             unclamped_copies: false,
             #[cfg(test)]
@@ -1451,6 +1463,8 @@ impl RealSide {
             refused_copies: HashSet::new(),
             resolves: Resolves::default(),
             floors: Default::default(),
+            precision: Default::default(),
+            crossed: false,
             #[cfg(test)]
             unclamped_copies: false,
             #[cfg(test)]
@@ -1819,6 +1833,7 @@ impl RealSide {
             self.recompute_quads();
         }
         self.floors.under(&anchor, n);
+        self.follow_precision(&anchor, n, rect, (screen_level, max));
         let level = self.floors.level(rect, screen_level);
         // The roots are the level whose grid holds the whole view within `max`, not the screen's own: a view needing
         // more cells than `max` would leave its margin blank.
@@ -1866,6 +1881,36 @@ impl RealSide {
         self.follow_hover();
     }
 
+    /// Tells the store where the view crosses into deep zoom, or back.
+    fn follow_precision(
+        &mut self,
+        anchor: &SimConfig,
+        n: usize,
+        rect: [f64; 4],
+        (screen_level, max): (i32, usize),
+    ) {
+        let crossed = if self.quads_ref().is_some() {
+            let view = engine::deep::events::View {
+                camera: adaptive::Camera {
+                    view: rect,
+                    root_px: crate::real::quadtree::root_px(rect, self.figure_px),
+                },
+                n,
+                // The screen's level, not the one a view under the floor is drawn at: that is what the floor did.
+                cover: crate::real::quadtree::level_within(rect, screen_level, max),
+                cap: self.refining.then(|| self.refine_cap(n)),
+                max_rel_depth: self.max_rel_depth,
+            };
+            self.precision.follow(anchor, view, &self.floors)
+        } else {
+            self.precision.clear()
+        };
+        if let Some(precision) = crossed {
+            self.store.set_precision(precision);
+            self.crossed = true;
+        }
+    }
+
     /// The adaptive tree of the view over `cover`'s cells at `landing`, and the deepest level its policy allows: each
     /// quad decided from what the cache holds of it. A quad whose copies are all held is resolved and the tree grown
     /// again, so a frame takes the tree as deep as its held quads allow.
@@ -1884,13 +1929,11 @@ impl RealSide {
         // The finest level whose grid the picture holds: past it a split is `BudgetExhausted`. With the tree off, the
         // cover's own.
         let cap = self.refine_cap(n).max(cover.len());
-        let mut budget_level = cover.level;
-        while self.refining
-            && budget_level < QuadAddress::deepest()
-            && Grid::covering(rect, budget_level + 1, usize::MAX).len() <= cap
-        {
-            budget_level += 1;
-        }
+        let budget_level = if self.refining {
+            engine::deep::events::budget_level(rect, cover.level, cap)
+        } else {
+            cover.level
+        };
         let policy = adaptive::Policy {
             grain: crate::real::DECISION_GRAIN,
             max_rel_depth: self.max_rel_depth,
@@ -3215,6 +3258,10 @@ impl EngineSide for RealSide {
     fn show_span(&mut self, span: [f64; 4]) {
         self.span = span;
         self.follow();
+    }
+
+    fn take_crossed(&mut self) -> bool {
+        std::mem::take(&mut self.crossed)
     }
 
     fn set_quad_resolution(&mut self, n: usize) {

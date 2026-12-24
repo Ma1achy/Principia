@@ -48,11 +48,11 @@ pub struct History {
 }
 
 /// The precision events, GUI-sized (gui_state_contract §2, R-54; deep_zoom §2; scheduler contract Part 4).
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Precision {
-    /// Whether `DECODE_SWITCHOVER` has fired on visible quads.
+    /// Whether a quad in view takes its starts from an f64 patch.
     pub decode_switchover: bool,
-    /// Whether `AT_F32_FLOOR` has been hit.
+    /// Whether a quad in view has run out of f32 starts, where the field is not flat.
     pub at_f32_floor: bool,
 }
 

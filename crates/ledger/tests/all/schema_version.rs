@@ -804,13 +804,16 @@ const REFINE: [&str; 7] = [
 ];
 
 /// Deep zoom's: the level a quad's patch is tried from, its bound and rounding, which choose the route to a start and not
-/// its bits, and where a quad runs out of f32 starts, which stops the tree; so they are not hashed.
-const DEEP: [&str; 5] = [
+/// its bits, and where a quad runs out of f32 starts, which stops the tree, and how long the snapshot's events last; so they are not
+/// hashed.
+const DEEP: [&str; 7] = [
     "deep_zoom_switch_level",
     "patch_bound",
     "patch_rounding",
     "f32_floor_share",
     "f32_floor_lines",
+    "precision_event_margin",
+    "precision_event_inset",
 ];
 
 /// The collinear-perpendicular Jacobi plane's preset: its home `L`, the window the preset opens on, and the two

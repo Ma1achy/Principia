@@ -19,10 +19,12 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 
-use super::switchover::is_deep;
+use super::linearise::{components, linearise};
+use super::switchover::{is_deep, scale};
 use crate::contract::sim_config::SimConfig;
 use crate::field::{FieldError, Marcher};
 use crate::quadtree::grid::Grid;
+use crate::quadtree::resolve::nan_max;
 use crate::quadtree::{Quad, QuadAddress};
 
 /// The share of equal neighbours from which an axis has run out.
@@ -102,11 +104,31 @@ pub fn reached(sim: &SimConfig, n: usize) -> Result<bool, FieldError> {
     Ok(true)
 }
 
+/// Whether the map is flat along both axes of the quad whose sim key is `sim`: at its slopes a move of a whole chart unit
+/// would not change the f64 state. Its samples are then alike because the field is, not because f32 has run out.
+///
+/// Don't judge it by the f64 decodes being equal, or by the step between samples: both hold of any map zoomed in past
+/// f64. A chart with no slope is not shown to be flat.
+pub fn flat(sim: &SimConfig) -> bool {
+    let Ok(l) = linearise(sim) else {
+        return false;
+    };
+    let size = components(&l.centre.ic)
+        .iter()
+        .fold(0.0, |m, x| nan_max(m, x.abs()));
+    let unit = scale(sim);
+    (0..2).all(|k| {
+        let half_ulp = 0.5 * f64::EPSILON * size * unit[k];
+        l.slopes[k].iter().all(|s| s.abs() <= half_ulp)
+    })
+}
+
 /// Which quads of an anchor's plane are at the floor, each measured once.
 #[derive(Debug, Default)]
 pub struct Floors {
     under: Option<(SimConfig, usize)>,
     quads: RefCell<HashMap<QuadAddress, bool>>,
+    flat: RefCell<HashMap<QuadAddress, bool>>,
 }
 
 impl Floors {
@@ -119,7 +141,7 @@ impl Floors {
         {
             *self = Self {
                 under: Some((anchor.clone(), n)),
-                quads: RefCell::default(),
+                ..Self::default()
             };
         }
     }
@@ -134,6 +156,19 @@ impl Floors {
             .borrow_mut()
             .entry(address)
             .or_insert_with(|| reached(&Quad { address, n: *n }.sim(anchor), *n).unwrap_or(false))
+    }
+
+    /// Whether the quad at `address` is at the floor and the field there is not flat: f32 has run out of starts that differ.
+    pub fn runs_out(&self, address: QuadAddress) -> bool {
+        let Some((anchor, n)) = &self.under else {
+            return false;
+        };
+        self.at(address)
+            && !*self
+                .flat
+                .borrow_mut()
+                .entry(address)
+                .or_insert_with(|| flat(&Quad { address, n: *n }.sim(anchor)))
     }
 
     /// The level to cover `rect` at: `level`, or the coarsest under it whose cells there are all at the floor. A view

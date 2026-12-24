@@ -28,6 +28,8 @@ pub struct StateStore {
     stamp: Option<u64>,
     /// The legend of the stain the figure draws, as the side that draws it last set it.
     legend: Legend,
+    /// The precision events as the engine side last told them.
+    precision: Precision,
 }
 
 impl StateStore {
@@ -40,12 +42,18 @@ impl StateStore {
             log: Vec::new(),
             stamp: None,
             legend: Legend::default(),
+            precision: Precision::default(),
         }
     }
 
     /// Sets the legend the snapshots carry: the keys of the stain the figure draws, which only its drawer knows.
     pub fn set_legend(&mut self, legend: Legend) {
         self.legend = legend;
+    }
+
+    /// Sets the precision events the snapshots carry, which only the side that plans the quads knows.
+    pub fn set_precision(&mut self, precision: Precision) {
+        self.precision = precision;
     }
 
     /// The sim key as it stands: what a quad's sim key is made from.
@@ -471,10 +479,7 @@ impl EngineInterface for StateStore {
                 undo_depth: self.history.undo_depth(),
                 redo_depth: self.history.redo_depth(),
             },
-            precision: Precision {
-                decode_switchover: false,
-                at_f32_floor: false,
-            },
+            precision: self.precision.clone(),
             frame: FrameSummary {
                 frame_ms: None,
                 fps: None,
