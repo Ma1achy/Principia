@@ -807,6 +807,8 @@ fn check_diverging_x0(register: &[ConstantBuilder]) {
             "chart_slot_disp_span",
             "chart_slot_tile_same",
             "chart_slot_tile_left",
+            "lut_sphere_kappa",
+            "lut_sphere_tolerance",
             "diverging_x0_E_0",
             "diverging_x0_Lz_0",
             "chazy_epsilon",
@@ -1503,7 +1505,7 @@ enum Stand {
 
 /// Every provisional register entry with its gate and calibration requirement, and the entries confirmed at the M1
 /// gate. A snapshot of the register: when an entry's gate or requirement moves, this table moves with it.
-const TABLE: [(&str, Stand); 94] = [
+const TABLE: [(&str, Stand); 96] = [
     ("log_floor_d_min", Stand::Confirmed),
     ("log_floor_dE_max", Stand::Confirmed),
     ("log_floor_dLz_max", Stand::Confirmed),
@@ -1612,6 +1614,8 @@ const TABLE: [(&str, Stand); 94] = [
     ("chart_slot_disp_span", Stand::Until("M7", CHART_SLOT)),
     ("chart_slot_tile_same", Stand::Until("M7", CHART_SLOT)),
     ("chart_slot_tile_left", Stand::Until("M7", CHART_SLOT)),
+    ("lut_sphere_kappa", Stand::Until("M7", LUT_SPHERE)),
+    ("lut_sphere_tolerance", Stand::Until("M7", LUT_SPHERE)),
     (
         "routing_agreement",
         Stand::Until(
@@ -1680,6 +1684,9 @@ const TABLE: [(&str, Stand); 94] = [
 
 /// The requirement the colour slot's calibrations are proposed under.
 const CHART_SLOT: &str = "state map SM6 and SM11 calibrations";
+
+/// The calibration the colour-map sphere's two values are proposed under.
+const LUT_SPHERE: &str = "dd_colouring unit test 4: the LUT sphere's blend";
 
 /// The stand `TABLE` gives `name`.
 fn stand(name: &str) -> Stand {

@@ -27,6 +27,7 @@ mod field_source;
 mod ftle_views_state_provisional;
 mod keyed_by_code;
 mod loop_bound;
+mod lut_sphere;
 mod node_declarations;
 mod node_guide;
 mod node_needs;

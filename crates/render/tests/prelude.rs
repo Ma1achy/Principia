@@ -1207,12 +1207,12 @@ const SECTION_7_1_PUBLISHED: [(&str, Published); 7] = [
     (
         "cividis",
         Published {
-            source: MATPLOTLIB,
+            source: "the cividis table its authors publish",
             len: 256,
-            first: [0.0, 0.135112, 0.304751],
-            middle: (127, [0.485141, 0.482451, 0.470384]),
-            last: [0.995737, 0.909344, 0.217772],
-            sum: 357.2571600000007,
+            first: [0.0, 32.0, 76.0],
+            middle: (127, [123.0, 123.0, 120.0]),
+            last: [255.0, 233.0, 69.0],
+            sum: 91080.0,
         },
     ),
     (
@@ -1422,20 +1422,10 @@ const COOLWARM: Published = Published {
     sum: 66.45168609999999,
 };
 
-/// The render tests' copy of the table, `tests/data/lut/coolwarm.txt`, which the hatch's measurement reads.
-fn coolwarm_test_copy() -> Vec<Rgb> {
-    palettes::table_stops(include_str!("data/lut/coolwarm.txt"))
-}
-
 #[test]
 fn ramp_coolwarm_matches_the_published_table_at_its_stops() {
     let stops = present::coolwarm_stops();
     check_published("cool-warm", &stops, &COOLWARM);
-    assert_eq!(
-        stops,
-        coolwarm_test_copy(),
-        "the ledger's cool-warm table is not the render tests' copy"
-    );
     check_lut_stops(&gpu(), as_is(), RAMP_COOLWARM, &stops, "cool-warm");
 }
 
@@ -2569,18 +2559,17 @@ mod prelude_ramps_and_helpers {
     /// A published table: its name, its stop count and qa's anchor stops.
     type Table = (&'static str, usize, &'static [(usize, Rgb)]);
 
-    /// colour_composition §7.1's LUTs whose stops are a published table, by name: the table file under
-    /// `crates/render/tests/data/lut/` (sRGB-encoded stops in [0, 1], one per line, `#` comments), its stop count, and
-    /// stops qa transcribed independently from the source the file names, matplotlib 3.8.0's `_cm_listed.py`
-    /// (`_<name>_data`) and `_cm.py` (`_coolwarm_data`, Moreland's table), so that the file is checked against the table
-    /// before it is measured. Viridis and twilight are drawn by the prelude's own ramps on the GPU ([`palette`]).
+    /// colour_composition §7.1's LUTs whose stops are a published table, by name: its stop count and stops transcribed
+    /// independently from the source its file names (sRGB-encoded, one per line, `#` comments; cividis's in 8 bits), so
+    /// that the file is checked against the table before it is measured. Viridis and twilight are drawn by the prelude's
+    /// own ramps on the GPU ([`palette`]).
     const TABLES: [Table; 6] = [
         (
             "cividis",
             256,
             &[
-                (0, [0.0, 0.135112, 0.304751]),
-                (255, [0.995737, 0.909344, 0.217772]),
+                (0, [0.0, 32.0 / 255.0, 76.0 / 255.0]),
+                (255, [1.0, 233.0 / 255.0, 69.0 / 255.0]),
             ],
         ),
         (
@@ -2632,14 +2621,19 @@ mod prelude_ramps_and_helpers {
 
     /// A published table's stops, read from its file and checked against `anchors` and `count`.
     fn table(name: &str, count: usize, anchors: &[(usize, Rgb)]) -> Vec<Rgb> {
-        let text = read(&format!("crates/render/tests/data/lut/{name}.txt"));
+        let dir = match name {
+            "turbo" => "crates/render/tests/data/lut",
+            _ => "crates/ledger/data/lut",
+        };
+        let scale = if name == "cividis" { 255.0 } else { 1.0 };
+        let text = read(&format!("{dir}/{name}.txt"));
         let stops: Vec<Rgb> = text
             .lines()
             .filter(|l| !l.starts_with('#') && !l.trim().is_empty())
             .map(|l| {
                 let v: Vec<f64> = l.split_whitespace().map(|x| x.parse().unwrap()).collect();
                 assert_eq!(v.len(), 3, "{name}: the line {l:?} is not one stop");
-                [v[0], v[1], v[2]]
+                [v[0], v[1], v[2]].map(|x| x / scale)
             })
             .collect();
         assert_eq!(

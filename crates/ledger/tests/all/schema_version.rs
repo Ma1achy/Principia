@@ -512,7 +512,7 @@ negative_control!(
 /// since TASK-M3-41), the hatch's numbers, the hue
 /// wheel's, the diverging fields' `x₀` (TASK-M7-05) and the custom-stop ramp's OKLab bound (TASK-M7-11). None decides
 /// a stored bit, so none is hashed (dd_generation_root §3.8, "The hash").
-const PRESENTATION: [&str; 46] = [
+const PRESENTATION: [&str; 48] = [
     "log_floor_d_min",
     "log_floor_dE_max",
     "log_floor_dE_reg_max",
@@ -559,6 +559,8 @@ const PRESENTATION: [&str; 46] = [
     "chart_slot_disp_span",
     "chart_slot_tile_same",
     "chart_slot_tile_left",
+    "lut_sphere_kappa",
+    "lut_sphere_tolerance",
 ];
 
 /// The calibrations the register holds: the M1 gate's (R-433), `r_pole`, the pole hold's radius, a march parameter that

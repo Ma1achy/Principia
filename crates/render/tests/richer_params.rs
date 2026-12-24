@@ -875,7 +875,7 @@ negative_control!(
 );
 
 /// Every shipped source that declares a port or a uniform of a richer type, with each one it declares.
-const RICHER: [(&str, &[&str]); 40] = [
+const RICHER: [(&str, &[&str]); 41] = [
     ("map/angle_value", &["port v"]),
     ("map/azimuth", &["port n"]),
     (
@@ -895,6 +895,7 @@ const RICHER: [(&str, &[&str]); 40] = [
     ("map/chazy_undecided", &["port t"]),
     ("map/checkers", &["port n"]),
     ("map/class_value", &["port k"]),
+    ("map/colour_map_sphere", &["port n"]),
     ("map/colour_ramp", &["port x", "gradient colours"]),
     ("map/field_ramp", &["field field", "gradient colours"]),
     ("map/field_styles", &["field field"]),
