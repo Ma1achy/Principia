@@ -1,6 +1,7 @@
-//! The stain inspector's controls for Replace-L's keep in gamut and for the colour-map sphere. The pass criteria:
+//! The stain inspector's controls for Replace-L and for the colour-map sphere. The pass criteria:
 //!
 //! - Replace-L's inspector draws a `Keep in gamut` checkbox; it is off, and a click turns it on in the graph as one edit.
+//! - Replace-L's `L min` and `L max` step inside [0, 1] and stop at 0 and at 1.
 //! - The sphere's inspector draws `Colour map`, a dropdown whose every map can be chosen, and `Sharpness`.
 //!
 //! Each check also runs on an input it must reject (through `rejects_with`).
@@ -8,17 +9,23 @@
 use eframe::egui::{Key, Modifiers};
 use engine::contract::render_state::{NodeId, NodeKind, Occupant};
 use engine::contract::set_field::{Edit, RenderField, SetField};
+use engine::contract::stain::assembled::node_source;
 
-use super::mock_stain_preview::on_stain;
+use super::mock_stain_preview::{graph, on_stain};
 use super::node_editor::{go, holding, value};
-use super::support::{click, click_scope, frame_texts, mock_app, press, rejects_with};
+use super::support::{click, click_scope, frame_texts, keys_on, mock_app, press, rejects_with};
 use crate::app::App;
 use crate::headless::Headless;
 use crate::side::MockSide;
 
 /// The app on the Stain page with a node of the shipped shader `name` selected.
 fn on(kind: NodeKind, name: &str) -> (App<MockSide>, Headless, NodeId) {
-    let (g, id) = holding(kind, Occupant::Named(name.to_owned()));
+    on_occupant(kind, Occupant::Named(name.to_owned()))
+}
+
+/// The app on the Stain page with a node of `occupant` selected.
+fn on_occupant(kind: NodeKind, occupant: Occupant) -> (App<MockSide>, Headless, NodeId) {
+    let (g, id) = holding(kind, occupant);
     let mut app = mock_app();
     app.set_field(SetField {
         edit: Edit::Render(RenderField::StainGraph(g)),
@@ -55,6 +62,51 @@ fn keep_in_gamut_is_a_checkbox_of_replace_l() {
         || {
             check_keep_in_gamut(true);
         },
+    );
+}
+
+/// Replace-L as `occupant`: from the middle of the range a key moves each limit, and at 0 and at
+/// 1 it stays.
+fn check_limits(occupant: Occupant) {
+    let (mut app, mut h, id) = on_occupant(NodeKind::Combiner, occupant);
+    keys_on(&mut h, &mut app);
+    for (scope, name) in [
+        ("stain_insp_param_0", "l_min"),
+        ("stain_insp_param_1", "l_max"),
+    ] {
+        for (from, key, want) in [
+            (0.5, Key::ArrowRight, 0.51),
+            (1.0, Key::ArrowRight, 1.0),
+            (0.0, Key::ArrowLeft, 0.0),
+        ] {
+            let edit = crate::stain::edited(graph(&app), |g| g.set_param(id, name, vec![from]));
+            app.set_field(edit.expect("a value"));
+            let _ = h.frame(&mut app, Vec::new());
+            go(&mut app, &mut h, scope);
+            for k in [Key::Enter, key, Key::Enter] {
+                press(&mut h, &mut app, k, Modifiers::NONE);
+            }
+            let _ = h.frame(&mut app, Vec::new());
+            let got = value(&app, id, name)[0];
+            assert!(
+                (got - want).abs() < 1e-9,
+                "{name} stepped from {from} is {got}, not {want}"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_lightness_limits_stop_at_black_and_white() {
+    check_limits(Occupant::Named("replace_l".to_owned()));
+    let text = node_source(NodeKind::Combiner, &Occupant::Named("replace_l".to_owned()));
+    let text = text.expect("a source").expect("its text");
+    let unlimited = text.replace(" [0.0, 1.0]\n", "\n");
+    assert_ne!(text, unlimited, "the source declares the limits' range");
+    rejects_with(
+        "limits with no range of their own",
+        "l_min stepped from 1",
+        || check_limits(Occupant::Custom(unlimited)),
     );
 }
 

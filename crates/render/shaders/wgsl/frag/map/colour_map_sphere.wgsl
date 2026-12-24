@@ -5,7 +5,7 @@
 // chosen map's colours are written into the code where the node is made (`render::colour::lut_sphere`, its CPU twin).
 // @name Colour map sphere
 // @group Colour
-// @about A colour map laid round the shape sphere with no seam.
+// @about A colour map laid round the shape sphere with no seam. Its colours change fastest near longitude 351° (342° for Cool-warm), where the map closes.
 // @maps n̂
 // @glyph name
 // @picture gradient "#440154 #3b528b #21918c #5ec962 #fde725 #440154"
