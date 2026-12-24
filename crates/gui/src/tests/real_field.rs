@@ -2362,7 +2362,7 @@ mod points_of_interest {
     fn save_through_the_menu(hover: bool) -> (PointsState, Vec<Request>) {
         use crate::app::App;
         use crate::explore::overlays_menu::{POINTS_NAME, POINTS_SAVE};
-        use crate::tests::support::{click, click_scope};
+        use crate::tests::support::{click, click_scope, wheel_to};
 
         let (side, _, _) = super::hover_side();
         let mut app = App::new(side, super::FORMAT);
@@ -2384,6 +2384,7 @@ mod points_of_interest {
             }
         }
         click(&mut h, &mut app, "Overlays ▾ 1");
+        wheel_to(&mut h, &mut app, "overlays", POINTS_NAME.0);
         click_scope(&mut h, &mut app, POINTS_NAME.0);
         let _ = h.frame(&mut app, vec![egui::Event::Text("a".to_owned())]);
         let _ = h.frame(&mut app, Vec::new());

@@ -325,7 +325,12 @@ impl Library {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Levels {
     Count(u32),
-    Step { start: f64, step: f64 },
+    /// Evenly over the middle of the values in view: a count's levels on a quantity with a pole are all at the pole.
+    Middle(u32),
+    Step {
+        start: f64,
+        step: f64,
+    },
     List(Vec<f64>),
 }
 

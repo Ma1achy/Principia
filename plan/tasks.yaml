@@ -1887,9 +1887,15 @@
 - id: TASK-M7-72
   milestone: C7
   title: Contours of any registered primitive
+  status: done
   depends_on:
   - TASK-M2-66
   - TASK-M7-43
+- id: TASK-M7-94
+  milestone: C7
+  title: The figure's lines kept in a GPU buffer, sent again only when they change
+  depends_on:
+  - TASK-M7-72
 - id: TASK-M7-73
   milestone: C7
   title: The five table debug views
@@ -2279,6 +2285,7 @@
 - id: TASK-M8-59
   milestone: C8
   title: 'Listen, 2: the voices, the 39 instruments and makeVoice, strikes on the trajectory''s beats, the events and the effects'
+  status: done
   depends_on:
   - TASK-M8-12
   - TASK-M8-38

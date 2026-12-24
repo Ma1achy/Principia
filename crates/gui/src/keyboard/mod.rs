@@ -130,6 +130,8 @@ pub struct Keyboard {
     left: Vec<ScopeId>,
     /// Whether keyboard navigation is on: the ring and the breadcrumb's focus path drawn (R-460 H4, R-464).
     navigating: bool,
+    /// The menu entry a key has just moved the focus to: scrolled into view when it is next drawn.
+    reveal: Option<String>,
 }
 
 impl Default for Keyboard {
@@ -173,6 +175,7 @@ impl Keyboard {
             openers: Vec::new(),
             left: Vec::new(),
             navigating: false,
+            reveal: None,
         }
     }
 
@@ -505,6 +508,7 @@ impl Keyboard {
             }
             self.open_menu =
                 menu_holding(tree, &focus.path).or(at_menu.filter(|m| ends_at(&focus.path, m)));
+            self.reveal = self.open_menu.and(focus.path.last().cloned());
         }
         self.show_menus(ctx, mode);
         self.follow_typing(ctx, mode, focus);
@@ -779,6 +783,10 @@ impl Keyboard {
 
     /// Scope `id` is the widget of `response`.
     pub fn place_widget(&mut self, id: ScopeId, response: &Response) {
+        if self.reveals(id) {
+            self.reveal = None;
+            response.scroll_to_me(None);
+        }
         self.places.push((
             id,
             Place {
@@ -788,6 +796,11 @@ impl Keyboard {
                 layer: Some(response.layer_id),
             },
         ));
+    }
+
+    /// Whether scope `id` is to be scrolled into view when it is next drawn.
+    pub fn reveals(&self, id: ScopeId) -> bool {
+        self.reveal.as_deref() == Some(id)
     }
 
     /// Where scope `id` was last drawn.
