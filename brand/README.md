@@ -31,15 +31,13 @@ code/
 
 Copy the files in `icons/web/` to your site's root and paste `head-snippet.html` into `<head>`. The favicon follows the visitor's light or dark theme.
 
-**Animated favicon (Chrome, Edge, Firefox).** Load the two icon modules and the favicon script; Safari keeps the static favicon.
+**Animated favicon (Chrome, Edge, Firefox).** Serve `favicon-frames-light.png` and `favicon-frames-dark.png` from `icons/web/` beside the favicon script, and load it; Safari keeps the static favicon.
 
 ```html
-<script src="principia-icon-light.js"></script>
-<script src="principia-icon-dark.js"></script>
 <script src="favicon-animated.js" defer></script>
 ```
 
-It redraws the tab icon about 15 times a second, follows `prefers-color-scheme`, pauses when the tab is hidden and shows a still frame under `prefers-reduced-motion`. App icons can't animate on iOS, macOS, Windows or Android, so those packs use a still frame (17 s into the loop).
+It redraws the tab icon 8 times a second from frames drawn ahead of time (`scripts/mark_atlas/` makes them), follows `prefers-color-scheme`, pauses when the tab is hidden and shows a still frame under `prefers-reduced-motion`. App icons can't animate on iOS, macOS, Windows or Android, so those packs use a still frame (17 s into the loop).
 
 **The animated mark or title on a page.** Each file in `code/web/` is self-contained, with no dependencies:
 
