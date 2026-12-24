@@ -72,14 +72,14 @@ pub mod contract {
     }
 
     #[cfg(test)]
-    mod tests {
+    pub(crate) mod tests {
         mod canonical;
         mod conformance;
         mod decoded;
         mod latent;
         mod links;
         mod occupant;
-        mod profile_v1;
+        pub(crate) mod profile_v1;
         mod quality_addons;
         mod stain;
         mod view_state;

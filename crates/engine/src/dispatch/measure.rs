@@ -24,10 +24,9 @@ use std::thread::JoinHandle;
 use ledger::constants::{MEASURE_GRID_SIDE, MEASURE_QUAD_SIDE};
 
 use crate::contract::sim_config::{SimConfig, Window};
-use crate::field::{Cancel, Field, FieldBackend, FieldError, Stored};
+use crate::field::{Cancel, CpuKept, Field, FieldBackend, FieldError, Kept, Stored};
 use crate::field_service::{guarded, JobError};
 use crate::quadtree::device::Device;
-use crate::quadtree::march::Progress;
 use crate::quadtree::shown_key;
 
 /// How a grid is cut: `across` quads a side of `n` texels a side.
@@ -75,8 +74,9 @@ type Quad = Result<Stored, JobError>;
 enum Run {
     /// A thread of the grid's own, telling each quad as it is done, in order.
     Thread(Receiver<Quad>),
-    /// The calling thread: the quad in hand, on the CPU.
-    Stepped(Option<Box<Progress>>),
+    /// The calling thread: the march of the quad in hand, on the CPU, dropped with its quad. Don't march it through a quad
+    /// source: that keeps every quad's march for a next landing, and the grid has none.
+    Stepped(Option<Box<CpuKept>>),
 }
 
 /// A region on its uniform grid ([the module](self)).
@@ -198,21 +198,18 @@ impl Uniform {
         let Run::Stepped(hand) = &mut self.run else {
             return None;
         };
-        let mut left = samples.max(1);
         let mut march = || -> Result<Option<Stored>, FieldError> {
-            if hand.is_none() {
-                *hand = Some(Box::new(Progress::new(&sim, [self.cut.n; 2])?));
+            let kept = match hand {
+                Some(kept) => kept,
+                None => hand.insert(Box::new(CpuKept::new(&sim, [self.cut.n; 2], 0)?)),
+            };
+            // A sample to the horizon is one of work and one for each landing.
+            let work = (samples.max(1) as u64).saturating_mul(1 + u64::from(kept.top()));
+            let stored = kept.step(None, None, work, &self.cancel)?.stored;
+            if stored.is_some() {
+                *hand = None;
             }
-            while let Some(progress) = hand.as_mut().filter(|_| left > 0) {
-                let before = progress.computed();
-                let picture = progress.step(left)?;
-                left -= progress.computed() - before;
-                if let Some(whole) = picture.filter(|p| p.finished) {
-                    *hand = None;
-                    return Ok(Some(whole.stored));
-                }
-            }
-            Ok(None)
+            Ok(stored)
         };
         march().map_err(JobError::Refused).transpose()
     }

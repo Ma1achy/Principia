@@ -86,8 +86,8 @@ impl Spin {
         encoder
     }
 
-    /// A loop count whose dispatch takes twice [`LONG`] or more, so that a run half as long again still judges: doubled
-    /// up to it, so no dispatch runs for seconds.
+    /// A loop count whose dispatch took twice [`LONG`] or more, doubled up to it, so no dispatch runs for seconds. A
+    /// stall of the machine can make a shorter one look it, so [`check_holds_up_no_thread`] judges by its own dispatch.
     fn long(&self, h: &GpuHarness) -> u32 {
         let mut count = 1 << 16;
         loop {
@@ -105,14 +105,19 @@ impl Spin {
     }
 }
 
-fn check_holds_up_no_thread(wait: fn(super::Pending<'_>, &wgpu::Device)) {
-    let h = harness();
-    let spin = Spin::new(&h);
-    let over = buffer(&h, &[1, spin.long(&h)]);
+/// The longest another thread's `destroy` took while a worker was in `wait` for a dispatch of `count` loops, and how long
+/// that dispatch took.
+fn held_up(
+    h: &GpuHarness,
+    spin: &Spin,
+    count: u32,
+    wait: fn(super::Pending<'_>, &wgpu::Device),
+) -> (Duration, Duration) {
+    let over = buffer(h, &[1, count]);
     let readback = Readback::whole(h.device(), &[&over]);
-    let (worst, dispatch) = std::thread::scope(|s| {
+    std::thread::scope(|s| {
         let begun = Instant::now();
-        let pending = readback.read_after(h.queue(), spin.record(&h, &over));
+        let pending = readback.read_after(h.queue(), spin.record(h, &over));
         let device = h.device();
         let worker = s.spawn(move || {
             wait(pending, device);
@@ -123,19 +128,32 @@ fn check_holds_up_no_thread(wait: fn(super::Pending<'_>, &wgpu::Device)) {
         let mut worst = Duration::ZERO;
         while !worker.is_finished() {
             let call = Instant::now();
-            buffer(&h, &[0]).destroy();
+            buffer(h, &[0]).destroy();
             worst = worst.max(call.elapsed());
             std::thread::sleep(Duration::from_millis(1));
         }
         (worst, worker.join().expect("the worker"))
-    });
+    })
+}
+
+fn check_holds_up_no_thread(wait: fn(super::Pending<'_>, &wgpu::Device)) {
+    let h = harness();
+    let spin = Spin::new(&h);
+    let mut count = spin.long(&h);
+    let (worst, dispatch) = loop {
+        let (worst, dispatch) = held_up(&h, &spin, count, wait);
+        if dispatch >= LONG {
+            break (worst, dispatch);
+        }
+        println!("readback: {dispatch:?} is too short to judge; twice the loops");
+        count = count.checked_mul(2).expect("a loop count");
+    };
     println!(
         "readback: a dispatch of {:.0} ms held another thread's destroy {:.2} ms at worst (line {:.0} ms)",
         dispatch.as_secs_f64() * 1e3,
         worst.as_secs_f64() * 1e3,
         dispatch.as_secs_f64() * 250.0
     );
-    assert!(dispatch >= LONG, "the dispatch was too short to judge");
     assert!(
         worst <= dispatch / 4,
         "a thread that destroys a buffer waited for the GPU"

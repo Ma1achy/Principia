@@ -9,8 +9,10 @@
 //! - **Winding** ([`winding`]): `θ̃`'s step over a landing is the wrapped difference of the stored states' longitudes,
 //!   at f64; held inside the pole disc, and on leaving it taken from the longitude it went in at. Within
 //!   `4 ε·|θ̃| + 16 ε/ρ` for the smaller planar radius `ρ` of the two shape points, since a component's rounding of a
-//!   few `ε` turns a longitude by that over `ρ`; the stored reference adds half of its own step, `π/65535`. The turn
-//!   count and the sense are those of the reference steps' sum.
+//!   few `ε` turns a longitude by that over `ρ`; the stored reference adds half of its own step, `π/65535`. A device
+//!   takes each longitude by its own `atan2` (`kernel::Real::arctangent2`), so its largest error there comes in twice,
+//!   once for each end of the step. It does not grow: `θ̃` is the difference of its end longitudes, and the errors
+//!   between cancel. The turn count and the sense are those of the reference steps' sum.
 //! - **The diffusion slope** ([`welford`]): the streamed slope against a least-squares line through the `y` of the stored
 //!   states, at f64, in f32 `ε` of the steepest slope `n` landings can hold, `6/(n·h)`: every `y` is in `[0, 4]`, so
 //!   the steepest line has the first half of them 0 and the rest 4.
@@ -116,8 +118,9 @@ pub struct Went {
     pub worst: f64,
 }
 
-/// `θ̃` and what is derived from it (the module's note); `worst` a share of the bound.
-pub fn winding(series: &[Stored]) -> Result<Went, String> {
+/// `θ̃` and what is derived from it (the module's note); `worst` a share of the bound. `atan2_error` is the largest error,
+/// in radians, of the `atan2` the march took its longitudes by, past rounding: 0 on the CPU.
+pub fn winding(series: &[Stored], atan2_error: f64) -> Result<Went, String> {
     let mut went = Went::default();
     for i in 0..series[0].records.len() {
         let m = masses(&series[0], i);
@@ -137,7 +140,7 @@ pub fn winding(series: &[Stored]) -> Result<Went, String> {
             let (step, bound) = match (inside_prev, inside) {
                 (false, false) => (
                     longitude(n) - longitude(n_prev),
-                    16.0 * EPS / radius(n).min(radius(n_prev)),
+                    16.0 * EPS / radius(n).min(radius(n_prev)) + 2.0 * atan2_error,
                 ),
                 (false, true) => {
                     entered = Some((longitude(n_prev), radius(n_prev)));
@@ -150,6 +153,7 @@ pub fn winding(series: &[Stored]) -> Result<Went, String> {
                         (
                             longitude(n) - from,
                             16.0 * EPS / radius(n).min(at)
+                                + 2.0 * atan2_error
                                 + core::f64::consts::PI / f64::from(THETA_REF_STEPS),
                         )
                     })

@@ -51,7 +51,7 @@ pub struct Allowed {
 }
 
 /// The reads the product has, with the functions that lead to them.
-pub const ALLOWED: [Allowed; 15] = [
+pub const ALLOWED: [Allowed; 16] = [
     Allowed {
         path: "crates/engine/src/dispatch/readback.rs",
         names: &["new", "whole", "read_after", "ready", "wait", "sections"],
@@ -92,6 +92,14 @@ pub const ALLOWED: [Allowed; 15] = [
         ],
         purpose: Purpose::Snapshot,
         why: "a GPU quad's slot states and words, read once when its march has ended or its kept survey has settled at a landing, for the quad cache to keep as it keeps the CPU's; and a control's read of the kept survey's marks",
+    },
+    Allowed {
+        path: "crates/engine/src/field/kept.rs",
+        names: &["step"],
+        purpose: Purpose::Snapshot,
+        why: "a kept march stepped from the calling thread, by default its whole landing, so a device's reads as \
+              `to_checkered` does; the page, which alone steps one, marches on the CPU, and a GPU source there needs \
+              a read that never waits first",
     },
     Allowed {
         path: "crates/engine/src/decode_dispatch.rs",

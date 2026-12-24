@@ -9,11 +9,24 @@
 //! **The CPU's** ([`CpuKept`]): every sample a [`Slot`](super::record::Slot) in column mode, asked for the one row of the
 //! landing, so each stops there and stores what a march topped there stores ([`super::record::Slot::want`]), then goes
 //! on from where it stands. The GPU's is a survey kept on the device (`crate::quadtree::gpu`).
+//!
+//! **On one thread** ([`Kept::step`]) a landing is marched a few whole texels a call, so a page keeps its frames. A
+//! landing dropped part way is a cancelled one: every texel stands on the landing before or on this one, and the rows
+//! taken for it are dropped. A texel already on it, asked again, re-reads the same record where its march stopped.
 
-use super::dispatch::{Batch, Dispatch, Lanes, Poll, SlotBuffers};
+use super::dispatch::{advance_slot, Batch, Dispatch, Lanes, Poll, SlotBuffers};
 use super::{shared_pool, Cancel, FieldError, Marcher, Outcome, Record, Stored};
 use crate::checkerboard::Checker;
 use crate::contract::sim_config::SimConfig;
+
+/// What one [`Kept::step`] did.
+#[derive(Clone, Debug)]
+pub struct Step {
+    /// The work it spent: a texel is one, and one more for each landing it marched.
+    pub work: u64,
+    /// The quad's records, once every texel stands on its landing.
+    pub stored: Option<Stored>,
+}
 
 /// A quad's march kept between landings ([the module](self)).
 pub trait Kept: Send {
@@ -41,6 +54,33 @@ pub trait Kept: Send {
         cancel: &Cancel,
     ) -> Result<Option<Stored>, FieldError>;
 
+    /// [`Kept::to_checkered`] on the calling thread, a share a call: at least one texel, then more until `work` is
+    /// spent, a texel's march never split. Called again with the same landing and checker, it goes on until it gives the
+    /// records; called with another, it begins that one, the last left as a cancel leaves it. `cancel` counts the texels;
+    /// where it is set, nothing marches and the landing part done is dropped.
+    ///
+    /// Under a counter (`super::interval_steps`) a landing jumped to takes a call more: the one before it is its own.
+    ///
+    /// The whole landing by default, whatever `work`: a march on a device has no texel to stop at.
+    // The plan is unclear here; chose to leave a device's march whole because the browser has no GPU quad source, and
+    // one needs a readback spread over frames (`dispatch::Poll::Pending`), which is not built.
+    fn step(
+        &mut self,
+        landing: Option<u32>,
+        checker: Option<Checker>,
+        _work: u64,
+        cancel: &Cancel,
+    ) -> Result<Step, FieldError> {
+        let from = self.stands().unwrap_or(0);
+        let to = landing.unwrap_or(self.top());
+        let stored = self.to_checkered(landing, checker, cancel)?;
+        if stored.is_none() && !cancel.is_set() {
+            return Err(stopped());
+        }
+        let work = self.marched() as u64 * (1 + u64::from(to.saturating_sub(from)));
+        Ok(Step { work, stored })
+    }
+
     /// The landing each texel stands on after the last landing that was reached, row by row; empty before the first.
     fn texels(&self) -> &[u32];
 
@@ -54,6 +94,11 @@ pub trait Kept: Send {
     fn outside(&self) -> bool {
         false
     }
+}
+
+/// A march that stopped with nothing asking it to.
+pub(crate) fn stopped() -> FieldError {
+    FieldError::Shape("the march stopped before its quad was done".into())
 }
 
 /// Refuses `landing` behind `stands` or past `top`.
@@ -80,6 +125,27 @@ pub enum Fault {
     ForgetCarried,
     /// A checkered landing stashes a copy of the held texels' records beside the march: an allocation the mask adds.
     StashHeld,
+    /// A landing dropped part way leaves the rows its texels took.
+    LeaveRows,
+    /// Each share ends one texel past the last it marched.
+    SkipAtShare,
+}
+
+/// A landing being marched a share at a time.
+struct Aim {
+    landing: u32,
+    checker: Option<Checker>,
+    /// The first texel not yet on its landing.
+    next: usize,
+    marched: usize,
+}
+
+/// The landing texel `j` is to stand on for `landing` under `checker`.
+fn target(landing: u32, checker: Option<Checker>, j: usize) -> u32 {
+    match checker {
+        Some(c) if !c.marches(j) => landing - 1,
+        _ => landing,
+    }
 }
 
 /// The CPU's kept march ([the module](self)).
@@ -88,14 +154,17 @@ pub struct CpuKept {
     marcher: Marcher,
     slots: SlotBuffers,
     stands: Option<u32>,
-    /// The landing each texel's march stands on, `None` before its first row; kept through a cancel, so a texel a
-    /// cancelled landing reached is known to stand there. Only the landing: a held texel's record is its slot's own,
-    /// asked for again at the landing it stands on, which re-reads the march where it stopped and steps nothing. Don't
-    /// keep a copy of the records here: it is a quarter again of the march's resident bytes.
+    /// The landing each texel's march stands on, `None` before its first row, read from the rows as they are taken
+    /// ([`CpuKept::row`]); kept through a cancel, so a texel a cancelled landing reached is known to stand there. Only
+    /// the landing: a held texel's record is its slot's own, asked for again at the landing it stands on, which re-reads
+    /// the march where it stopped and steps nothing. Don't keep a copy of the records here: it is a quarter again of the
+    /// march's resident bytes.
     at: Vec<Option<u32>>,
     /// [`Kept::texels`]: `at`'s landings after the last landing reached.
     texels: Vec<u32>,
     marched: usize,
+    /// The landing [`Kept::step`] is part way through.
+    aim: Option<Aim>,
     #[cfg(feature = "controls")]
     fault: Option<Fault>,
     #[cfg(feature = "controls")]
@@ -103,17 +172,13 @@ pub struct CpuKept {
 }
 
 impl CpuKept {
-    /// Copy `copy` of `sim`'s quad of `size` samples, decoded and begun, not yet marched.
+    /// Copy `copy` of `sim`'s quad of `size` samples, none begun: each texel is decoded by the first landing that asks
+    /// it. Don't decode them here: on a page's one thread a whole quad's decode is a stall of its own.
     pub fn new(sim: &SimConfig, size: [usize; 2], copy: u32) -> Result<Self, FieldError> {
         // The march's top is the horizon's: a row below it is what a march topped there stores.
         let marcher = Marcher::new(sim, size, true)?.at_copy(copy);
         let n = marcher.len();
         let slots = SlotBuffers::new(n, n);
-        shared_pool()?.map(n, |i| {
-            let (slot, descriptor) = marcher.begin(i, 0)?;
-            slots.put(i, slot, descriptor);
-            Ok::<_, FieldError>(())
-        })?;
         Ok(Self {
             sim: sim.clone(),
             marcher,
@@ -122,6 +187,7 @@ impl CpuKept {
             at: vec![None; n],
             texels: Vec::new(),
             marched: 0,
+            aim: None,
             #[cfg(feature = "controls")]
             fault: None,
             #[cfg(feature = "controls")]
@@ -152,6 +218,116 @@ impl CpuKept {
         #[cfg(not(feature = "controls"))]
         0
     }
+
+    /// Takes `landing` as the one marched to: the checker it is marched under and the landing itself, the horizon's own
+    /// where it is `None`. The horizon is never checkered: the run's last frame is whole.
+    fn begin(
+        &mut self,
+        landing: Option<u32>,
+        checker: Option<Checker>,
+    ) -> Result<(u32, Option<Checker>), FieldError> {
+        let (landing, checker) = self.aimed(landing, checker);
+        check_landing(self.stands, self.top(), landing)?;
+        self.drop_part();
+        #[cfg(feature = "controls")]
+        if self.fault == Some(Fault::ForgetCarried) && self.stands.is_some() {
+            for j in 0..self.slots.len() {
+                self.slots.forget_carried(j);
+            }
+        }
+        self.stands = Some(landing);
+        self.texels.clear();
+        Ok((landing, checker))
+    }
+
+    /// The horizon's grid is the one topped at its own landing: `None` reads as the top, never checkered.
+    fn aimed(&self, landing: Option<u32>, checker: Option<Checker>) -> (u32, Option<Checker>) {
+        let checker = checker.filter(|_| landing.is_some_and(|k| k > 0));
+        (landing.unwrap_or(self.top()), checker)
+    }
+
+    /// Texel `j` begun where it is not and asked for the row it is to stand on, `t` or, where it is held, the row it
+    /// stands on; whether it marches.
+    fn ask(&self, j: usize, t: u32) -> Result<(u32, bool), FieldError> {
+        if !self.slots.begun(j) {
+            let (slot, descriptor) = self.marcher.begin(j, 0)?;
+            self.slots.put(j, slot, descriptor);
+        }
+        let (row, marches) = match self.at[j] {
+            Some(k) if k >= t => (k, false),
+            _ => (t, true),
+        };
+        self.slots
+            .want(j, &[row])
+            .map_err(|e| FieldError::Shape(format!("landing {row} refused: {e:?}")))?;
+        Ok((row, marches))
+    }
+
+    /// The row texel `j` took, none left to take again: where the texel stands now, its landing reached or not.
+    fn row(&mut self, j: usize) -> Option<(u32, Outcome, Record)> {
+        if !self.slots.begun(j) {
+            return None;
+        }
+        let row = self.slots.take(j).pop()?;
+        self.at[j] = Some(row.0);
+        Some(row)
+    }
+
+    /// Every texel's [`CpuKept::row`].
+    fn rows(&mut self) -> Vec<Option<(u32, Outcome, Record)>> {
+        (0..self.slots.len()).map(|j| self.row(j)).collect()
+    }
+
+    /// Drops the landing [`CpuKept::step`] is part way through, and the rows taken for it. Don't keep them for a job
+    /// that asks the landing again: a march cut often would hold every one, and [`Kept::bytes`] does not count them.
+    fn drop_part(&mut self) {
+        if self.aim.take().is_none() {
+            return;
+        }
+        #[cfg(feature = "controls")]
+        if self.fault == Some(Fault::LeaveRows) {
+            return;
+        }
+        for j in 0..self.slots.len() {
+            self.row(j);
+        }
+    }
+
+    /// The records of `rows`, every texel on its landing, `marched` of them marched there.
+    fn landed(
+        &mut self,
+        rows: Vec<Option<(u32, Outcome, Record)>>,
+        landing: u32,
+        checker: Option<Checker>,
+        marched: usize,
+    ) -> Result<Stored, FieldError> {
+        let mut outcomes = Vec::with_capacity(rows.len());
+        let mut records = Vec::with_capacity(rows.len());
+        for (j, row) in rows.into_iter().enumerate() {
+            let (row, outcome, record) =
+                row.ok_or_else(|| FieldError::Shape(format!("sample {j} took no row")))?;
+            let t = target(landing, checker, j);
+            if row < t || row > landing {
+                return Err(FieldError::Shape(format!(
+                    "sample {j} stands on landing {row}, not {t}"
+                )));
+            }
+            outcomes.push(outcome);
+            records.push(record);
+            self.texels.push(row);
+        }
+        #[cfg(feature = "controls")]
+        if self.fault == Some(Fault::StashHeld) && checker.is_some() {
+            self.stash = (0..self.slots.len())
+                .filter(|&j| self.texels[j] < landing)
+                .map(|j| (outcomes[j], records[j]))
+                .collect();
+        }
+        self.marched = marched;
+        let stored = self.marcher.stored_on(landing, outcomes, records)?;
+        super::check_steps(&self.sim, &stored.read)?;
+        Ok(stored)
+    }
 }
 
 impl Kept for CpuKept {
@@ -173,81 +349,80 @@ impl Kept for CpuKept {
         checker: Option<Checker>,
         cancel: &Cancel,
     ) -> Result<Option<Stored>, FieldError> {
-        // The horizon's grid is the one topped at its own landing: `None` reads as the top. The horizon is never
-        // checkered: the run's last frame is whole.
-        let checker = checker.filter(|_| landing.is_some_and(|k| k > 0));
-        let landing = landing.unwrap_or(self.top());
-        check_landing(self.stands, self.top(), landing)?;
-        #[cfg(feature = "controls")]
-        if self.fault == Some(Fault::ForgetCarried) && self.stands.is_some() {
-            for j in 0..self.slots.len() {
-                self.slots.forget_carried(j);
-            }
-        }
-        self.stands = Some(landing);
-        self.texels.clear();
-        let target = |j: usize| match checker {
-            Some(c) if !c.marches(j) => landing - 1,
-            _ => landing,
-        };
-        let mut marched = 0;
-        for j in 0..self.slots.len() {
-            let t = target(j);
-            let row = match self.at[j] {
-                Some(k) if k >= t => k,
-                _ => {
-                    marched += 1;
-                    t
-                }
-            };
-            self.slots
-                .want(j, &[row])
-                .map_err(|e| FieldError::Shape(format!("landing {row} refused: {e:?}")))?;
-        }
+        let (landing, checker) = self.begin(landing, checker)?;
+        let pool = shared_pool()?;
+        let marched = pool
+            .map(self.slots.len(), |j| {
+                self.ask(j, target(landing, checker, j)).map(|(_, m)| m)
+            })?
+            .into_iter()
+            .filter(|&m| m)
+            .count();
         let batch = Batch {
             marcher: &self.marcher,
             cancel: Some(cancel),
         };
-        let done = Lanes::on(shared_pool()?).advance(&batch, &self.slots, u32::MAX)? == Poll::Done;
-        // Every row a slot took is where it stands now, the landing reached or not.
-        let rows: Vec<_> = (0..self.slots.len())
-            .map(|j| self.slots.take(j).pop())
-            .collect();
-        for (at, row) in self.at.iter_mut().zip(&rows) {
-            if let Some((k, _, _)) = row {
-                *at = Some(*k);
-            }
-        }
+        let done = Lanes::on(pool).advance(&batch, &self.slots, u32::MAX)? == Poll::Done;
+        let rows = self.rows();
         if !done || cancel.is_set() {
             return Ok(None);
         }
-        let (mut outcomes, mut records): (Vec<Outcome>, Vec<Record>) =
-            (Vec::with_capacity(self.slots.len()), Vec::new());
-        records.reserve(self.slots.len());
-        for (j, row) in rows.into_iter().enumerate() {
-            let (row, outcome, record) =
-                row.ok_or_else(|| FieldError::Shape(format!("sample {j} took no row")))?;
-            if row < target(j) || row > landing {
-                return Err(FieldError::Shape(format!(
-                    "sample {j} stands on landing {row}, not {}",
-                    target(j)
-                )));
+        self.landed(rows, landing, checker, marched).map(Some)
+    }
+
+    fn step(
+        &mut self,
+        landing: Option<u32>,
+        checker: Option<Checker>,
+        work: u64,
+        cancel: &Cancel,
+    ) -> Result<Step, FieldError> {
+        let (to, on) = self.aimed(landing, checker);
+        let going_on = |aim: &mut Aim| aim.landing == to && aim.checker == on;
+        let mut aim = match self.aim.take_if(going_on) {
+            Some(aim) => aim,
+            None => {
+                let (landing, checker) = self.begin(landing, checker)?;
+                Aim {
+                    landing,
+                    checker,
+                    next: 0,
+                    marched: 0,
+                }
             }
-            outcomes.push(outcome);
-            records.push(record);
-            self.texels.push(row);
+        };
+        let mut spent = 0;
+        while aim.next < self.slots.len() && (spent == 0 || spent < work) && !cancel.is_set() {
+            let j = aim.next;
+            let from = self.at[j].unwrap_or(0);
+            let (row, marches) = self.ask(j, target(aim.landing, aim.checker, j))?;
+            let batch = Batch {
+                marcher: &self.marcher,
+                cancel: Some(cancel),
+            };
+            advance_slot(&batch, &self.slots, j, u32::MAX)?;
+            aim.marched += usize::from(marches);
+            aim.next += 1;
+            spent += 1 + u64::from(row - from);
         }
         #[cfg(feature = "controls")]
-        if self.fault == Some(Fault::StashHeld) && checker.is_some() {
-            self.stash = (0..self.slots.len())
-                .filter(|&j| self.texels[j] < landing)
-                .map(|j| (outcomes[j], records[j]))
-                .collect();
+        if self.fault == Some(Fault::SkipAtShare) && aim.next < self.slots.len() {
+            aim.next += 1;
         }
-        self.marched = marched;
-        let stored = self.marcher.stored_on(landing, outcomes, records)?;
-        super::check_steps(&self.sim, &stored.read)?;
-        Ok(Some(stored))
+        let stored = if aim.next < self.slots.len() || cancel.is_set() {
+            self.aim = Some(aim);
+            if cancel.is_set() {
+                self.drop_part();
+            }
+            None
+        } else {
+            let rows = self.rows();
+            Some(self.landed(rows, aim.landing, aim.checker, aim.marched)?)
+        };
+        Ok(Step {
+            work: spent,
+            stored,
+        })
     }
 
     fn texels(&self) -> &[u32] {

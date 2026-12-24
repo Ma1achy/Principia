@@ -4,7 +4,8 @@
 //! **The cap.** The computed quads and the marches kept beside them hold at most [`MEMORY_CAP_FRACTION`] of the memory
 //! free to this process ([`cap`]): what the device has free and what they already hold. Don't take the share of the free
 //! memory alone: each quad stored would lower the cap it is stored under. The cap is split ([`Shares`]): the view's
-//! quads first, then up to `KEPT_MARCH_BYTES` for the marches, the rest to quads the view may come back to.
+//! quads first, then the marches up to what their source keeps at most ([`MARCHES`]), the rest to quads the view may come
+//! back to.
 //!
 //! **The fit** ([`fit`]). A setting fits where the process's estimate ([`super::estimate`]) fits the free memory, the
 //! view's quads fit the cap, one picture's samples fit the device's largest buffer and there is room for the view's
@@ -17,9 +18,11 @@
 //! holds, and no key holds `E`: the quads already computed stay drawn, so a tier lowered mid-session blanks nothing.
 //! Depth takes no memory of its own here: the view's samples are bounded whatever the depth.
 
-use ledger::constants::{
-    KEPT_MARCH_BYTES, MEMORY_CAP_FRACTION, MEMORY_FIT_MARGIN, MEMORY_PRESSURE_ONSET,
-};
+#[cfg(not(target_arch = "wasm32"))]
+use ledger::constants::KEPT_MARCH_BYTES as MARCHES;
+#[cfg(target_arch = "wasm32")]
+use ledger::constants::PAGE_KEPT_MARCH_BYTES as MARCHES;
+use ledger::constants::{MEMORY_CAP_FRACTION, MEMORY_FIT_MARGIN, MEMORY_PRESSURE_ONSET};
 
 use super::device::page_addresses;
 use super::estimate::Settings;
@@ -98,11 +101,18 @@ pub struct Shares {
 }
 
 impl Shares {
-    /// `cap` shared where the view's quads hold `view` bytes.
+    /// `cap` shared where the view's quads hold `view` bytes and the marches are kept by this build's source: the
+    /// worker threads', or in a browser the page's.
     pub fn of(cap: usize, view: usize) -> Self {
+        Self::keeping(cap, view, MARCHES.number() as usize)
+    }
+
+    /// [`Shares::of`] where the marches' source keeps at most `most` bytes of them. Don't share out more than that: the
+    /// source drops the marches past it whatever their share, so the rest would be held by nothing.
+    pub fn keeping(cap: usize, view: usize, most: usize) -> Self {
         // The view's bytes stay under the pressure's onset, so the cache's share is that much larger.
         let cache = (view as f64 / MEMORY_PRESSURE_ONSET.number()) as usize;
-        let marches = (cap.saturating_sub(cache) / 2).min(KEPT_MARCH_BYTES.number() as usize);
+        let marches = (cap.saturating_sub(cache) / 2).min(most);
         Self {
             cache: cap - marches,
             marches,

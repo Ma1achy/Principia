@@ -11,6 +11,9 @@
 //!   Control: a requirement that leaves out the quads' reductions, which admits it.
 //! - `hard_cap_fraction`: for each tier, twice the free memory is twice the cap to a byte, the shares sum to the cap and
 //!   the cache's share grows. Control: a cap that does not follow the device.
+//! - `a_pages_marches_share_is_what_it_keeps`: at every tier on pages of 1, 2 and 4 GiB, the marches' share is at most
+//!   the page's budget for them, and all of it at Potato on 4 GiB; the shares sum to the cap. Control: the worker
+//!   threads' budget.
 //! - `forced_tier_fallback`: an allocator that refuses Extreme's view and grants every smaller gives Ultra's copies, with
 //!   the refusal and its bytes as the reason. Control: the refusal not heard.
 //! - `cache_cap_bytes`: under caps of 5, 20 and 10 quads in turn, 200 inserts each at a new landing leave the bytes at
@@ -57,6 +60,7 @@ use engine::quadtree::adaptive::{self, Camera, Decision, Floor, Held, Policy};
 use engine::quadtree::cache::Fault;
 use engine::quadtree::cache::{quad_bytes, Cost, QuadCache, QuadKey, Source};
 use engine::quadtree::{Quad, QuadAddress};
+use ledger::constants::PAGE_KEPT_MARCH_BYTES;
 use validation::negative_control;
 
 const N: usize = 4;
@@ -273,6 +277,37 @@ negative_control!(
     "a cap that does not follow the device",
     expected = "does not double with it",
     check_fraction(&|_| 1 << 27)
+);
+
+fn check_page_marches(most: f64) {
+    let kept = PAGE_KEPT_MARCH_BYTES.number() as usize;
+    for tier in budget::TIERS {
+        let view = view_bytes(&asked(copies(tier), 64));
+        for gib in [1, 2, 4] {
+            let cap = cap(gib * GIB);
+            let shares = Shares::keeping(cap, view.min(onset(cap)), most as usize);
+            assert!(
+                shares.marches <= kept,
+                "{tier:?} on {gib} GiB: more is set aside for marches than the page keeps: {shares:?}"
+            );
+            assert_eq!(shares.cache + shares.marches, cap, "{tier:?} on {gib} GiB");
+        }
+    }
+    let potato = view_bytes(&asked(0, 64));
+    let shares = Shares::keeping(cap(4 * GIB), potato, most as usize);
+    assert_eq!(shares.marches, kept, "the page's budget is not used");
+}
+
+#[test]
+fn a_pages_marches_share_is_what_it_keeps() {
+    check_page_marches(PAGE_KEPT_MARCH_BYTES.number());
+}
+
+negative_control!(
+    a_pages_marches_share_is_what_it_keeps,
+    "the worker threads' budget",
+    expected = "more is set aside for marches than the page keeps",
+    check_page_marches(ledger::constants::KEPT_MARCH_BYTES.number())
 );
 
 fn check_fallback(hears: bool) {

@@ -536,9 +536,9 @@ pub const MEASURE_QUAD_SIDE: ConstantBuilder = ConstantBuilder {
 /// The byte budget of the marches a quad source keeps between landings, 640 MiB (`engine::quadtree::march`): past it the
 /// marches least useful to the view are dropped, and their quads march from 0 when next asked for. The refined view of a
 /// 1024² figure at `N = 64` with 3 copies beside each quad is up to 84 marches (1 + 4 + 16 quads of 4 planes), each asked
-/// on at every landing: 595 MiB at the CPU's 7.1 MiB a march, 132 MiB at the GPU survey's 1.6. Don't set it under that
-/// view's: its quads past the budget march from 0 at every landing. A memory bound, no physical value: a march begun
-/// again gives the same records. Admissible as expressed in canonical units: a byte count.
+/// on at every landing: 623 MiB at the 7.4 MiB a CPU march takes on a Mac, whose locks each hold 64 bytes more than
+/// elsewhere, and 135 MiB at the GPU survey's 1.6. Don't set it under that view's: its quads past the budget march from
+/// 0 at every landing. A memory bound, no physical value: a march begun again gives the same records. Admissible as expressed in canonical units: a byte count.
 // The plan is unclear here; chose a budget of the marches' own beside the quad cache's.
 pub const KEPT_MARCH_BYTES: ConstantBuilder = ConstantBuilder {
     name: "kept_march_bytes",
@@ -552,17 +552,33 @@ pub const KEPT_MARCH_BYTES: ConstantBuilder = ConstantBuilder {
     provisional: None,
 };
 
-/// The coarsest lattice spacing of the calling-thread march's first pass, 8 samples: each later pass halves it down to 1,
-/// the whole field (`engine::quadtree::march::strides`), so the first picture comes from 1/64 of the work. A schedule, no
-/// physical value: the order the samples are computed in changes no bit of any. Admissible as expressed in canonical
-/// units: a sample count, no unit.
-pub const MARCH_FIRST_STRIDE: ConstantBuilder = ConstantBuilder {
-    name: "march_first_stride",
-    value: Some(Value::Exact(8.0)),
+/// What a mutex holds outside itself from its first lock on Apple's systems, where std boxes a `pthread_mutex_t`, 64
+/// bytes on a 64-bit one; it holds nothing outside itself elsewhere. A memory count, no physical value: it decides which
+/// marches a budget keeps and no bit one holds. Admissible as expressed in canonical units: a byte count.
+pub const LOCK_BOX_BYTES: ConstantBuilder = ConstantBuilder {
+    name: "lock_box_bytes",
+    value: Some(Value::Exact(64.0)),
     class: Some(Admissibility::CanonicalUnits),
     citation: Some(Citation::Corpus {
-        file: "docs/contracts/principia_scheduler_contract.md",
-        section: "Part 8 — Continuous refinement & the live-to-live handoff",
+        file: "docs/design/principia_dd_telemetry_and_tiers.md",
+        section: "6.2a Budgeting before allocating",
+    }),
+    relative_basis: None,
+    provisional: None,
+};
+
+/// The byte budget of the marches a page keeps between landings (`engine::quadtree::march`'s `Stepped`), 144 MiB. A quad
+/// copy's at `N = 64` is 6.85 MiB on wasm32: the root and its four children, every one of High's four copies, are 137.0
+/// MiB. Play draws the coarsest whole picture at each landing, which is the root's; the default view at rest is 69
+/// marches, 473 MiB, past what a page should hold of a memory that never shrinks, and what is dropped marches from 0.
+/// Admissible as expressed in canonical units: a byte count.
+pub const PAGE_KEPT_MARCH_BYTES: ConstantBuilder = ConstantBuilder {
+    name: "page_kept_march_bytes",
+    value: Some(Value::Exact(150_994_944.0)),
+    class: Some(Admissibility::CanonicalUnits),
+    citation: Some(Citation::Corpus {
+        file: "docs/design/principia_dd_telemetry_and_tiers.md",
+        section: "6.2a Budgeting before allocating",
     }),
     relative_basis: None,
     provisional: None,
@@ -3089,7 +3105,8 @@ pub const REGISTER: &[ConstantBuilder] = &[
     MEASURE_GRID_SIDE,
     MEASURE_QUAD_SIDE,
     KEPT_MARCH_BYTES,
-    MARCH_FIRST_STRIDE,
+    PAGE_KEPT_MARCH_BYTES,
+    LOCK_BOX_BYTES,
     TELEMETRY_IDLE_KEEP,
     DISPATCH_CHUNK_SUBSTEPS,
     DISPATCH_CALL_WORK,

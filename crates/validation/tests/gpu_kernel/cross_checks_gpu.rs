@@ -2,8 +2,8 @@
 //! capture's view read back: 16 × 16 samples to `T = 10`, `cross_backend_cpu/cross_checks.rs` with the backend alone
 //! changed.
 //!
-//! Criteria, written before the first run: the CPU's, bound for bound, the slope within the same register tolerance, and
-//! every word empty at landing 0.
+//! Criteria: the CPU's, bound for bound, but for the phase, whose longitudes a device takes by its own `atan2`
+//! ([`ATAN2_ERROR`]); the slope within the same register tolerance, and every word empty at landing 0.
 //! The controls break one accumulator of the payloads read back.
 
 use std::sync::OnceLock;
@@ -14,6 +14,11 @@ use validation::gate::survey::gpu_field;
 use validation::gpu::GpuHarness;
 use validation::negative_control;
 use validation::three_arm::zero_view;
+
+/// The largest error of lavapipe's `atan2`, in radians: Mesa makes it from a degree-11 polynomial in `t = min/max` of the
+/// magnitudes (`kernel/tests/arctan.rs`'s `mesa_like`), at most 3.32e-6 off `arctan t` at eight million evenly spaced `t`
+/// in [0, 1], the largest at `t = 1`; the quadrants add rounding only. Metal's is far smaller. A device past it fails.
+const ATAN2_ERROR: f64 = 3.4e-6;
 
 fn check(broken: Option<Broken>) {
     static SERIES: OnceLock<Vec<Stored>> = OnceLock::new();
@@ -27,7 +32,7 @@ fn check(broken: Option<Broken>) {
     if let Some(b) = broken {
         b.apply(&mut landings);
     }
-    let phase = winding(&landings).unwrap_or_else(|e| panic!("{e}"));
+    let phase = winding(&landings, ATAN2_ERROR).unwrap_or_else(|e| panic!("{e}"));
     let slope = welford(&landings).unwrap_or_else(|e| panic!("{e}"));
     let drift = drift_shape(&landings).unwrap_or_else(|e| panic!("{e}"));
     let words = word(&landings).unwrap_or_else(|e| panic!("{e}"));
@@ -51,6 +56,18 @@ negative_control!(
     "a stopped sample's phase running on",
     expected = "its accumulators move at",
     check(Some(Broken::PhaseRunsOn))
+);
+
+#[test]
+fn cross_checks_gpu_winding_steps() {
+    check(None);
+}
+
+negative_control!(
+    cross_checks_gpu_winding_steps,
+    "a phase a hundredth too fast",
+    expected = "the phase steps by",
+    check(Some(Broken::PhaseScaled))
 );
 
 #[test]

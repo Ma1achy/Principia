@@ -7,6 +7,7 @@
 use eframe::egui;
 use eframe::egui_wgpu::{WgpuSetup, WgpuSetupExisting};
 use eframe::{WebOptions, WebRunner};
+use engine::quadtree::planner::MarchCount;
 use js_sys::Function;
 use wasm_bindgen::prelude::*;
 use web_sys::HtmlCanvasElement;
@@ -15,6 +16,7 @@ use crate::app::{window_title, App};
 use crate::measure::{Environment, Measured, Session};
 use crate::pace::Pace;
 use crate::real::web::Start;
+use crate::side::{EngineSide, RealSide};
 
 mod contexts;
 
@@ -47,8 +49,8 @@ fn hook_panics() {
 
 /// An app that tells the loader when its first frame has run, which is when the loading screen goes, and draws no faster
 /// than the GPU ([`Pace`]).
-struct Announced<A> {
-    app: A,
+struct Announced {
+    app: Measured<RealSide>,
     ready: Option<Function>,
     pace: Pace,
     queue: wgpu::Queue,
@@ -56,21 +58,25 @@ struct Announced<A> {
     /// focus from the text.
     kept: (egui::CursorIcon, Option<egui::output::IMEOutput>),
     held: bool,
+    /// What the field's jobs have marched since the page opened.
+    marched: MarchCount,
 }
 
-impl<A: eframe::App> eframe::App for Announced<A> {
+impl eframe::App for Announced {
     fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         if self.held {
             ctx.output_mut(|o| (o.cursor_icon, o.ime) = self.kept);
         }
-        self.app.logic(ctx, frame);
+        eframe::App::logic(&mut self.app, ctx, frame);
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         // Before this frame's own submit, so the frame is finished once all before it are.
         self.queue.on_submitted_work_done(self.pace.begin(ui.ctx()));
         publish_field(ui);
-        self.app.ui(ui, frame);
+        eframe::App::ui(&mut self.app, ui, frame);
+        // Here, not in `logic`: a frame held back marches nothing, and would add the last one's counts again.
+        self.publish_march();
         self.kept = ui.ctx().output(|o| (o.cursor_icon, o.ime));
         if let Some(ime) = &mut self.kept.1 {
             ime.should_interrupt_composition = false;
@@ -85,12 +91,46 @@ impl<A: eframe::App> eframe::App for Announced<A> {
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
         self.held = self.pace.hold(raw_input);
         if !self.held {
-            self.app.raw_input_hook(ctx, raw_input);
+            eframe::App::raw_input_hook(&mut self.app, ctx, raw_input);
         }
     }
 
     fn clear_color(&self, visuals: &egui::Visuals) -> [f32; 4] {
-        self.app.clear_color(visuals)
+        eframe::App::clear_color(&self.app, visuals)
+    }
+}
+
+impl Announced {
+    /// The march behind the figure as `window.__principiaMarch`, which the runner's play measurement reads: the landing
+    /// drawn (-1 before the first picture, the horizon's own as 65536), the jobs gone on and begun from 0, the landings
+    /// marched and the marches dropped for memory since the page opened, and the marches kept now with their bytes.
+    fn publish_march(&mut self) {
+        let side = self.app.app.side();
+        let m = side.marched().unwrap_or_default();
+        self.marched.continued += m.continued;
+        self.marched.from_zero += m.from_zero;
+        self.marched.landings += m.landings;
+        self.marched.over_budget += m.over_budget;
+        let landing = side
+            .drawn_landing()
+            .map_or(-1.0, |k| k.map_or(65_536.0, f64::from));
+        let values: js_sys::Array = [
+            landing,
+            self.marched.continued as f64,
+            self.marched.from_zero as f64,
+            self.marched.landings as f64,
+            self.marched.over_budget as f64,
+            m.kept as f64,
+            m.kept_bytes as f64,
+        ]
+        .into_iter()
+        .map(JsValue::from_f64)
+        .collect();
+        let _ = js_sys::Reflect::set(
+            &js_sys::global(),
+            &JsValue::from_str("__principiaMarch"),
+            &values,
+        );
     }
 }
 
@@ -183,6 +223,7 @@ pub async fn start_main(
                     queue,
                     kept: Default::default(),
                     held: false,
+                    marched: MarchCount::default(),
                 }))
             }),
         )

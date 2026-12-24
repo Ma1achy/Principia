@@ -736,8 +736,8 @@ const SIM_KEY: [&str; 1] = ["sim_key_version"];
 /// bit the table holds, so it is not hashed; and the survey's quad side, which lane marches a sample, which changes no bit
 /// either; the dispatch chunk's work bound and a call's fixed cost, which split a march and change no bit; the interval's
 /// step cap, which changes a march only past a cap hit, and a capped march says so in its own `budget_bits` bit 31; and
-/// the march's worker count and first stride, which decide which thread marches a quad and in what order its samples are,
-/// and no bit one holds; and the kept marches' byte budget, which decides which quads march from 0 and no bit one holds; and the
+/// the march's worker count, which decides which thread marches a quad, and no bit one holds; and the kept marches' byte
+/// budgets, which decide which quads march from 0 and no bit one holds; and the
 /// survey's tile side, which decides which dispatch marches a slot, and no bit it writes; and the telemetry file's idle
 /// thinning, which decides which frame records are written; and the GPU's jobs in flight and the readback's poll interval,
 /// which decide when a quad's words are read and no bit of them; and the measurement grid's sides, which decide how many
@@ -755,15 +755,15 @@ const SCHEDULING: [&str; 14] = [
     "measure_grid_side",
     "measure_quad_side",
     "kept_march_bytes",
-    "march_first_stride",
+    "page_kept_march_bytes",
     "telemetry_idle_keep",
 ];
 
 /// The memory estimate's: the counts of render targets, the process's fixed part and the fit's margin, which decide
 /// whether a view is offered and no bit it holds, so they are not hashed; and the quad cache's cap, where its pressure
 /// begins, the memory taken for a device that reports none and a page's share of a machine's, which decide which quads
-/// are resident.
-const MEMORY: [&str; 8] = [
+/// are resident; and the bytes a lock boxes, which a budget counts.
+const MEMORY: [&str; 9] = [
     "display_targets",
     "render_targets",
     "memory_fixed_bytes",
@@ -772,6 +772,7 @@ const MEMORY: [&str; 8] = [
     "memory_pressure_onset",
     "memory_assumed_bytes",
     "memory_page_share",
+    "lock_box_bytes",
 ];
 
 /// The blend chart's and path's: the mass hold's step bound, the patched quad's bound and the fold indicator's area

@@ -17,7 +17,7 @@
 //!   nothing, whose job is never seen to stop.
 //! - A poll delivers at most its budget and holds the rest for the next poll; every job is delivered once. Control: a
 //!   source that ignores the budget.
-//! - The stepped source marches its jobs only as it is polled, by `per_poll` samples a poll, and reports the samples
+//! - The stepped source marches its jobs only as it is polled, its work a poll, and reports the samples
 //!   done and to do summed over its jobs, none when idle. Control: a total of another size.
 //! - The threaded source reports a job busy until it is polled, and its samples summed over the jobs held.
 //!   Control: a total of another size.
@@ -31,6 +31,21 @@
 //!   bit to the last delivery's. Control: a source that keeps no march.
 //! - A stepped job's cost is the time of every poll it took: at least 8 times the least of its polls, one sample each
 //!   of 16, and at most their sum. Control: the least poll's time.
+//! - **`keep_a_walk_on_the_calling_thread_is_the_march_from_zeros`.** [`WALK`] through [`Stepped`]: every job delivered is
+//!   its backend's march from 0 at its landing, byte for byte, and each goes on or begins again as the walk says, whatever
+//!   the share; at a checkered landing its off phase is the march from 0's at the landing before. Controls: a kept march
+//!   that drops what it carries between landings; one that skips a texel where a share ends.
+//! - **`keep_a_cut_landing_leaves_no_rows_uncounted`.** A quad of 32 × 32 on the calling thread, landing 1 cut part way,
+//!   then reached, then landings 2 to 11 each cut part way, through [`Stepped`] and through the kept march alone (whose
+//!   last landing alone is cancelled, each before it replaced by the next): after the first cut and after the last, the
+//!   bytes held on this thread's heap are at most 2% above the bytes reported. Landing 11, cut and asked again, is then
+//!   the march from 0's, byte for byte. Controls: a kept march that leaves the rows, through each.
+//! - **`keep_a_source_counts_each_intervals_steps`.** A jump from landing 1 to 9 cut in each of its two goes and asked
+//!   again, on the calling thread, and a jump alone on a worker: the steps delivered are the totals at 9 less those at 8,
+//!   one march is kept, and its bytes are the uncounted march's and the counter's once. Control: a source whose marches
+//!   are not counted.
+//! - **`a_stepped_march_that_stops_unasked_is_an_error`.** A backend that gives no body with its flag clear, from 0 and
+//!   from a kept march: the job is that job's `Err` within 4 polls. Control: a backend that gives its body.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
@@ -38,12 +53,18 @@ use std::time::{Duration, Instant};
 
 #[cfg(feature = "controls")]
 use super::Fault;
-use super::{Progress, Stepped, Threaded};
+use super::{Stepped, Threaded};
+use crate::checkerboard::Checker;
 use crate::contract::sim_config::{Horizon, SimConfig, Window};
+use crate::contract::tests::profile_v1::held_bytes;
+use crate::field::interval_steps::Counted;
 use crate::field::{Cancel, Cpu, Field, FieldBackend, FieldError, Stored};
+use crate::field::{CpuKept, Kept};
 use crate::field_service::Body;
 use crate::first_slice::Quad as SliceQuad;
 use crate::quadtree::cache::{Cost, QuadKey, Source};
+use crate::quadtree::device::Device;
+use crate::quadtree::gpu::{OnCpu, SurveyField};
 use crate::quadtree::planner::{Delivery, JobId, QuadSource, Request};
 use crate::quadtree::{Quad, QuadAddress};
 use kernel::chart::Latent;
@@ -438,7 +459,7 @@ fn check_stepped_cancel(mut source: Stepped) {
             .result
             .as_ref()
             .expect("the job failed");
-        assert_eq!(stored(body), &direct(&requests[k]));
+        assert_eq!(uncounted(stored(body)), direct(&requests[k]));
     }
     assert!(!source.busy(), "a job is left");
 }
@@ -456,7 +477,7 @@ validation::negative_control!(
     expected = "a cancelled job was delivered",
     {
         let _one = serial();
-        check_stepped_cancel(Stepped::faulty(9, Fault::NoCancel));
+        check_stepped_cancel(Stepped::faulty(Arc::new(Cpu), 9, Fault::NoCancel));
     }
 );
 
@@ -644,7 +665,7 @@ fn check_stepped_failure(horizon: f64) {
         .result
         .as_ref()
         .expect("the next job failed");
-    assert_eq!(stored(body), &direct(&ok_request));
+    assert_eq!(uncounted(stored(body)), direct(&ok_request));
 }
 
 #[test]
@@ -783,7 +804,7 @@ fn all_marched_threaded(source: &mut dyn QuadSource) {
 fn a_poll_delivers_at_most_its_budget_and_holds_the_rest() {
     let _one = serial();
     // One poll's share marches all five jobs, so the first poll has five ready.
-    check_budget(&mut Stepped::new(1000), |_| {});
+    check_budget(&mut Stepped::new(1_000_000), |_| {});
     check_budget(
         &mut Threaded::with_workers(Arc::new(Cpu), 2),
         all_marched_threaded,
@@ -797,15 +818,19 @@ validation::negative_control!(
     expected = "a poll delivered more than its budget",
     {
         let _one = serial();
-        check_budget(&mut Stepped::faulty(1000, Fault::NoBudget), |_| {});
+        check_budget(
+            &mut Stepped::faulty(Arc::new(Cpu), 1_000_000, Fault::NoBudget),
+            |_| {},
+        );
     }
 );
 
 // ---- The samples a source reports. --------------------------------------------------------------------------------
 
-/// The stepped source marches `per_poll` samples a poll over its jobs, oldest first, and reports `(done, total)` summed.
+/// The stepped source marches its work a poll over its jobs, oldest first, and reports `(done, total)` summed.
 fn check_stepped_progress(total: u64) {
-    let mut source = Stepped::new(10);
+    // Ten texels of the first job, each the 31 landings of its first go and one.
+    let mut source = Stepped::new(320);
     assert_eq!(source.progress(), None, "an idle source reports progress");
     assert!(!source.busy());
     source.submit(&request_at(4.0, 0, 8));
@@ -883,62 +908,6 @@ validation::negative_control!(
     expected = "have not the whole jobs' samples to march",
     {
         check_threaded_progress(64);
-    }
-);
-
-// ---- The march's passes. ------------------------------------------------------------------------------------------
-
-/// The passes' strides are the register's first halved down to 1.
-fn check_strides(want: &[usize]) {
-    assert_eq!(super::strides(), want, "the passes do not halve to 1");
-}
-
-#[test]
-fn the_passes_halve_down_to_the_whole_field() {
-    check_strides(&[8, 4, 2, 1]);
-}
-
-validation::negative_control!(
-    the_passes_halve_down_to_the_whole_field,
-    "a schedule that stops short of the whole field is not the passes",
-    expected = "the passes do not halve to 1",
-    {
-        check_strides(&[8, 4, 2]);
-    }
-);
-
-/// Every sample is computed once, and the last picture is the field's own.
-fn check_passes(drop_last: bool) {
-    let sim = request(0).sim;
-    let size = [8, 8];
-    let mut progress = Progress::new(&sim, size).expect("the march");
-    let mut last = None;
-    while !progress.finished() {
-        if let Some(picture) = progress.step(5).expect("a step") {
-            last = Some(picture);
-        }
-    }
-    assert_eq!(progress.computed(), progress.total());
-    let last = last.expect("no pass ended");
-    assert!(last.finished);
-    let mut want = Cpu.stored(&sim, size).expect("the one shot");
-    if drop_last {
-        want.field.outcomes[1].state ^= 1;
-    }
-    assert_eq!(last.stored, want, "the last pass is not the field's");
-}
-
-#[test]
-fn the_last_pass_is_the_field_bit_for_bit() {
-    check_passes(false);
-}
-
-validation::negative_control!(
-    the_last_pass_is_the_field_bit_for_bit,
-    "a field with one outcome changed is not the last pass",
-    expected = "the last pass is not the field's",
-    {
-        check_passes(true);
     }
 );
 
@@ -1142,7 +1111,7 @@ validation::negative_control!(
 /// texel stands unknown, some perhaps on 2), and after a whole landing 2, a checkered landing 2 begins again from 0;
 /// a checkered landing 3 after the whole landing 2 goes on.
 fn check_begins_again(ahead: bool) {
-    use super::begins_again;
+    use super::shelf::begins_again;
     use crate::checkerboard::Checker;
     use crate::field::{CpuKept, Kept};
     let sim = crate::quadtree::tests_landing::kept_view();
@@ -1227,6 +1196,7 @@ fn check_costs(source: &mut dyn QuadSource) {
 fn a_quads_cost_counts_the_march_from_zero() {
     let _serial = serial();
     check_costs(&mut Threaded::with_workers(Arc::new(Cpu), 1));
+    check_costs(&mut Stepped::new(37));
 }
 
 #[cfg(feature = "controls")]
@@ -1253,6 +1223,7 @@ fn check_costs_after_a_step_back(source: &mut dyn QuadSource) {
 fn a_quads_cost_after_a_step_back_counts_from_zero() {
     let _serial = serial();
     check_costs_after_a_step_back(&mut Threaded::with_workers(Arc::new(Cpu), 1));
+    check_costs_after_a_step_back(&mut Stepped::new(37));
 }
 
 #[cfg(feature = "controls")]
@@ -1265,9 +1236,8 @@ validation::negative_control!(
 
 /// A source with no room to keep a march drops each quad's after its job, so every job marches from 0 and its cost
 /// names nothing before it.
-fn check_dropped_costs(source: Threaded) {
-    let mut source = source.with_kept_budget(0);
-    let costs = costs_of(&mut source, &[1, 2, 4]);
+fn check_dropped_costs(source: &mut dyn QuadSource) {
+    let costs = costs_of(source, &[1, 2, 4]);
     assert!(
         costs.iter().all(|c| c.before_ms == 0.0 && c.job_ms > 0.0),
         "a dropped march's time is still counted: {costs:?}"
@@ -1278,7 +1248,8 @@ fn check_dropped_costs(source: Threaded) {
 #[test]
 fn a_march_dropped_for_the_budget_costs_from_zero_again() {
     let _serial = serial();
-    check_dropped_costs(Threaded::with_workers(Arc::new(Cpu), 1));
+    check_dropped_costs(&mut Threaded::with_workers(Arc::new(Cpu), 1).with_kept_budget(0));
+    check_dropped_costs(&mut Stepped::new(37).with_kept_budget(0));
 }
 
 #[cfg(feature = "controls")]
@@ -1286,7 +1257,9 @@ validation::negative_control!(
     a_march_dropped_for_the_budget_costs_from_zero_again,
     "a source whose kept marches have no budget",
     expected = "a dropped march's time is still counted",
-    check_dropped_costs(Threaded::faulty(Arc::new(Cpu), 1, Fault::NoKeptBudget))
+    check_dropped_costs(
+        &mut Threaded::faulty(Arc::new(Cpu), 1, Fault::NoKeptBudget).with_kept_budget(0)
+    )
 );
 
 /// The stepped march's cost is the time of every poll its samples took, not the last's alone: a job of 16 samples at
@@ -1324,4 +1297,526 @@ validation::negative_control!(
     "one poll's time",
     expected = "the polls' time is not the job's",
     check_stepped_cost(true)
+);
+
+/// A playhead's walk on the calling thread: a job at each landing (`None` the horizon's own), one whose `cut` is set
+/// cancelled after a poll, one whose `checkered` is set on the checkerboard, each with whether its march begins at 0.
+/// Forward play, a pause's repeat, a job dropped part way and what follows it, a scrub back, two checkered landings
+/// dropped part way and what follows each, the run to the horizon and a loop's restart.
+const WALK: [Walked; 15] = [
+    at_landing(1).begins(),
+    at_landing(2),
+    at_landing(2),
+    at_landing(5).cut(),
+    at_landing(5),
+    at_landing(6).cut(),
+    at_landing(9),
+    at_landing(3).begins(),
+    at_landing(4),
+    at_landing(5).checkered().cut(),
+    at_landing(6).checkered(),
+    at_landing(7).checkered().cut(),
+    at_landing(7),
+    Walked {
+        landing: None,
+        ..at_landing(0)
+    },
+    at_landing(1).begins(),
+];
+
+/// A step of [`WALK`].
+#[derive(Clone, Copy)]
+struct Walked {
+    landing: Option<u32>,
+    cut: bool,
+    begins: bool,
+    checkered: bool,
+}
+
+const fn at_landing(k: u32) -> Walked {
+    Walked {
+        landing: Some(k),
+        cut: false,
+        begins: false,
+        checkered: false,
+    }
+}
+
+impl Walked {
+    const fn cut(self) -> Self {
+        Self { cut: true, ..self }
+    }
+
+    const fn begins(self) -> Self {
+        Self {
+            begins: true,
+            ..self
+        }
+    }
+
+    const fn checkered(self) -> Self {
+        Self {
+            checkered: true,
+            ..self
+        }
+    }
+}
+
+/// A body's record bytes.
+fn payload(s: &Stored) -> Vec<u8> {
+    let b = s.bytes();
+    [b.simstate, b.word, b.ic].concat()
+}
+
+fn check_walk(backend: Arc<dyn FieldBackend>, truth: &dyn FieldBackend, work: u64) {
+    let mut source = Stepped::over(backend, Device::Cpu, work);
+    let anchor = view(2.0);
+    let quad = Quad {
+        address: QuadAddress {
+            level: 0,
+            i: 0,
+            j: 0,
+        },
+        n: 8,
+    };
+    for (step, walked) in WALK.into_iter().enumerate() {
+        let Walked {
+            landing,
+            cut,
+            begins,
+            checkered,
+        } = walked;
+        let checker = landing
+            .filter(|_| checkered)
+            .map(|k| Checker::at(quad.address, quad.size(), k));
+        let request = Request {
+            quad,
+            sim: quad.sim(&anchor),
+            key: QuadKey::from(&anchor, &quad, Source::cpu())
+                .at_landing(landing)
+                .checkered_if(checkered),
+            checker,
+        };
+        let job = source.submit(&request);
+        if cut {
+            source.poll(1);
+            source.cancel(job);
+            assert!(!source.busy(), "step {step}: the job dropped is still held");
+            source.marched();
+            continue;
+        }
+        let got = loop {
+            if let Some(d) = source.poll(1).pop() {
+                break d;
+            }
+        };
+        assert_eq!(got.job, job, "step {step}");
+        let Body::Stored(got) = got.result.expect("the job's body") else {
+            panic!("a body with no records")
+        };
+        let from_zero = |landing: Option<u32>| {
+            truth
+                .stored_at(&request.sim, quad.size(), 0, landing, &Cancel::new())
+                .expect("the quad's march")
+                .expect("a march nothing cancelled")
+        };
+        let mut own = from_zero(landing);
+        if let Some(checker) = checker {
+            let before = from_zero(landing.map(|k| k - 1));
+            for i in (0..own.records.len()).filter(|&i| !checker.marches(i)) {
+                own.field.outcomes[i] = before.field.outcomes[i];
+                own.records[i] = before.records[i];
+            }
+        }
+        assert!(
+            payload(&got) == payload(&own) && got.field == own.field,
+            "step {step}, landing {landing:?}: not the march from 0's records"
+        );
+        let count = source.marched();
+        assert_eq!(
+            (count.continued, count.from_zero),
+            if begins { (0, 1) } else { (1, 0) },
+            "step {step}, landing {landing:?}: {count:?}"
+        );
+    }
+}
+
+/// Every step of [`WALK`] delivers its backend's march from 0 at that landing, byte for byte, and goes on or begins again
+/// as the walk says, on the CPU by a texel a poll, by 37 of work and whole, and on the GPU survey's lanes on the host.
+#[test]
+fn keep_a_walk_on_the_calling_thread_is_the_march_from_zeros() {
+    for work in [1, 37, u64::MAX] {
+        check_walk(Arc::new(Cpu), &Cpu, work);
+    }
+    let survey = || SurveyField::new(OnCpu);
+    check_walk(Arc::new(survey()), &survey(), 37);
+}
+
+/// [`Cpu`], whose kept march has a fault in it.
+#[cfg(feature = "controls")]
+struct Faulty(crate::field::kept::Fault);
+
+#[cfg(feature = "controls")]
+impl FieldBackend for Faulty {
+    fn field(&self, sim: &SimConfig, size: [usize; 2]) -> Result<Field, FieldError> {
+        Cpu.field(sim, size)
+    }
+
+    fn kept(
+        &self,
+        sim: &SimConfig,
+        size: [usize; 2],
+        copy: u32,
+    ) -> Option<Result<Box<dyn Kept>, FieldError>> {
+        let kept = CpuKept::faulty(sim, size, copy, self.0);
+        Some(kept.map(|k| Box::new(k) as Box<dyn Kept>))
+    }
+}
+
+#[cfg(feature = "controls")]
+mod walk_forgets {
+    use super::*;
+    use crate::field::kept::Fault;
+    validation::negative_control!(
+        keep_a_walk_on_the_calling_thread_is_the_march_from_zeros,
+        "a kept march that drops what it carries between landings",
+        expected = "not the march from 0's records",
+        check_walk(Arc::new(Faulty(Fault::ForgetCarried)), &Cpu, 37)
+    );
+}
+
+#[cfg(feature = "controls")]
+mod walk_skips {
+    use super::*;
+    use crate::field::kept::Fault;
+    validation::negative_control!(
+        keep_a_walk_on_the_calling_thread_is_the_march_from_zeros,
+        "a kept march that skips a texel where a share ends",
+        expected = "took no row",
+        check_walk(Arc::new(Faulty(Fault::SkipAtShare)), &Cpu, 37)
+    );
+}
+
+// ---- A landing cut part way leaves nothing its march does not count. ----------------------------------------------
+
+/// The landings cut one after another.
+const CUTS: std::ops::RangeInclusive<u32> = 2..=11;
+
+/// The work of one share: about half of the quad's texels gone on by a landing.
+const HALF: u64 = (HEAVY * HEAVY) as u64;
+
+/// Fails where the thread's heap has grown by over 2% more than `reported` since `before`.
+fn check_held(what: &str, before: isize, reported: usize) {
+    let held = held_bytes() - before;
+    println!("{what}: {reported} bytes reported, {held} held");
+    assert!(
+        held as f64 <= reported as f64 * 1.02,
+        "{what}: {held} bytes held, {reported} reported"
+    );
+}
+
+fn check_is_from_zero(got: &Stored, request: &Request, landing: u32) {
+    let own = Cpu
+        .stored_at(
+            &request.sim,
+            request.quad.size(),
+            0,
+            Some(landing),
+            &Cancel::new(),
+        )
+        .expect("the quad's march")
+        .expect("a march nothing cancelled");
+    assert!(
+        payload(got) == payload(&own) && got.field == own.field,
+        "a landing cut and asked again is not the march from 0's"
+    );
+}
+
+/// The cuts through the source: each job cancelled after one poll, the first after two, as one goes to landing 0.
+fn check_cut_jobs(backend: Arc<dyn FieldBackend>) {
+    let at = |k| {
+        let mut request = request_at(4.0, 0, HEAVY);
+        request.key = request.key.at_landing(Some(k));
+        request
+    };
+    let before = held_bytes();
+    let mut source = Stepped::over(backend, Device::Cpu, HALF);
+    let cut = |source: &mut Stepped, k, polls| {
+        let job = source.submit(&at(k));
+        for _ in 0..polls {
+            assert!(source.poll(1).is_empty(), "landing {k} is not cut part way");
+        }
+        let (done, of) = source.progress().expect("the job in hand");
+        assert!(0 < done && done < of, "landing {k} is not cut part way");
+        source.cancel(job);
+        source.marched().kept_bytes
+    };
+    let reported = cut(&mut source, 1, 2);
+    check_held("the first landing cut", before, reported);
+    let landed = |source: &mut Stepped, k| {
+        source.submit(&at(k));
+        collect(source, 1).remove(0).result.expect("the landing")
+    };
+    drop(landed(&mut source, 1));
+    let reported = CUTS.map(|k| cut(&mut source, k, 1)).last().expect("a cut");
+    check_held("ten landings cut", before, reported);
+    let k = *CUTS.end();
+    let body = landed(&mut source, k);
+    check_is_from_zero(stored(&body), &at(k), k);
+}
+
+/// The cuts on the kept march itself: each landing replaced by the next, the last cancelled.
+fn check_cut_march<K: Kept>(make: impl Fn(&Request) -> K) {
+    let request = request_at(4.0, 0, HEAVY);
+    let before = held_bytes();
+    let mut kept = make(&request);
+    let share = |kept: &mut K, k, cancel: &Cancel| {
+        kept.step(Some(k), None, HALF, cancel)
+            .expect("a share")
+            .stored
+    };
+    let whole = |kept: &mut K, k| loop {
+        if let Some(stored) = share(kept, k, &Cancel::new()) {
+            break stored;
+        }
+    };
+    drop(whole(&mut kept, 1));
+    let cancel = Cancel::new();
+    for k in CUTS {
+        assert!(
+            share(&mut kept, k, &cancel).is_none(),
+            "landing {k} is whole"
+        );
+    }
+    cancel.set();
+    let k = *CUTS.end();
+    assert!(
+        share(&mut kept, k, &cancel).is_none(),
+        "a cancelled landing"
+    );
+    check_held("ten landings replaced", before, kept.bytes());
+    check_is_from_zero(&whole(&mut kept, k), &request, k);
+}
+
+fn healthy(r: &Request) -> CpuKept {
+    CpuKept::new(&r.sim, r.quad.size(), 0).expect("the kept march")
+}
+
+#[test]
+fn keep_a_cut_landing_leaves_no_rows_uncounted() {
+    check_cut_jobs(Arc::new(Cpu));
+    check_cut_march(healthy);
+    check_cut_march(|r| Counted::new(Box::new(healthy(r))));
+}
+
+#[cfg(feature = "controls")]
+validation::negative_control!(
+    keep_a_cut_landing_leaves_no_rows_uncounted,
+    "a kept march that leaves the rows of the jobs cancelled",
+    expected = "the first landing cut: ",
+    check_cut_jobs(Arc::new(Faulty(crate::field::kept::Fault::LeaveRows)))
+);
+
+#[cfg(feature = "controls")]
+mod replaced_leaves {
+    use super::*;
+    use crate::field::kept::Fault;
+    validation::negative_control!(
+        keep_a_cut_landing_leaves_no_rows_uncounted,
+        "a kept march that leaves the rows of the landings replaced",
+        expected = "ten landings replaced: ",
+        check_cut_march(|r| {
+            CpuKept::faulty(&r.sim, r.quad.size(), 0, Fault::LeaveRows).expect("the kept march")
+        })
+    );
+}
+
+// ---- Every kept march counts its intervals' steps, once, whichever source keeps it. -------------------------------
+
+/// Landing 1, then a jump to 9 cut in its first go and in its second (both by a source on the calling thread) and
+/// asked again: one march is kept, and the steps delivered are the totals' difference. `source` is by whether its
+/// marches are counted; the counter's bytes are in the kept march's once.
+#[cfg(feature = "controls")]
+fn check_counted_steps(
+    source: impl Fn(bool) -> Box<dyn QuadSource>,
+    cuts: &[usize],
+    counted: bool,
+) {
+    let at = |k| {
+        let mut request = request_at(4.0, 0, 8);
+        request.key = request.key.at_landing(Some(k));
+        request
+    };
+    let direct = |k| {
+        let r = at(k);
+        Cpu.stored_at(&r.sim, r.quad.size(), 0, Some(k), &Cancel::new())
+            .expect("the quad's march")
+            .expect("a march nothing cancelled")
+    };
+    let run = |counted: bool, cuts: &[usize]| {
+        let mut source = source(counted);
+        source.submit(&at(1));
+        drop(collect(source.as_mut(), 1));
+        for &polls in cuts {
+            let job = source.submit(&at(9));
+            for _ in 0..polls {
+                assert!(source.poll(1).is_empty(), "the jump is not cut part way");
+            }
+            source.cancel(job);
+        }
+        source.submit(&at(9));
+        let body = collect(source.as_mut(), 1).remove(0).result;
+        let count = source.marched();
+        assert_eq!(count.kept, 1, "one quad's march is not kept once");
+        (
+            stored(&body.expect("the landing")).clone(),
+            count.kept_bytes,
+        )
+    };
+    let (got, bytes) = run(counted, cuts);
+    let (now, before) = (direct(9), direct(8));
+    assert!(uncounted(&got) == now, "counting changed the records");
+    let want: Vec<u32> = now
+        .records
+        .iter()
+        .zip(&before.records)
+        .map(|(a, b)| a.sim.total_substeps - b.sim.total_substeps)
+        .collect();
+    assert_eq!(got.steps, Some(want), "the steps a source delivers");
+    let (_, bare) = run(false, &[]);
+    assert_eq!(
+        bytes - bare,
+        size_of::<Counted>() + 64 * 2 * size_of::<u32>(),
+        "the counter's bytes in the kept march's"
+    );
+}
+
+#[cfg(feature = "controls")]
+fn stepped_counting(counted: bool) -> Box<dyn QuadSource> {
+    Box::new(if counted {
+        Stepped::new(16)
+    } else {
+        Stepped::faulty(Arc::new(Cpu), 16, Fault::Uncounted)
+    })
+}
+
+#[cfg(feature = "controls")]
+fn threaded_counting(counted: bool) -> Box<dyn QuadSource> {
+    Box::new(if counted {
+        Threaded::with_workers(Arc::new(Cpu), 1)
+    } else {
+        Threaded::faulty(Arc::new(Cpu), 1, Fault::Uncounted)
+    })
+}
+
+/// 64 texels and 16 of work a poll: a jump from 1 to 9 is 8 of work a texel in its first go and 2 in its second, so 2
+/// polls cut the first, and the 34 after them, the first go's last 30 and 4 more, the second.
+#[cfg(feature = "controls")]
+#[test]
+fn keep_a_source_counts_each_intervals_steps() {
+    check_counted_steps(stepped_counting, &[2, 34], true);
+    check_counted_steps(threaded_counting, &[], true);
+}
+
+#[cfg(feature = "controls")]
+validation::negative_control!(
+    keep_a_source_counts_each_intervals_steps,
+    "a source whose marches are not counted",
+    expected = "the steps a source delivers",
+    check_counted_steps(stepped_counting, &[], false)
+);
+
+// ---- A march that stops with its flag clear is an error, not a job marched for ever. ------------------------------
+
+/// A backend that gives no body, whatever its flag; `keeps` its march or not.
+struct Halts {
+    keeps: bool,
+}
+
+struct HaltedMarch;
+
+impl Kept for HaltedMarch {
+    fn stands(&self) -> Option<u32> {
+        None
+    }
+
+    fn top(&self) -> u32 {
+        8
+    }
+
+    fn to_checkered(
+        &mut self,
+        _: Option<u32>,
+        _: Option<Checker>,
+        _: &Cancel,
+    ) -> Result<Option<Stored>, FieldError> {
+        Ok(None)
+    }
+
+    fn texels(&self) -> &[u32] {
+        &[]
+    }
+
+    fn marched(&self) -> usize {
+        0
+    }
+
+    fn bytes(&self) -> usize {
+        0
+    }
+}
+
+impl FieldBackend for Halts {
+    fn field(&self, sim: &SimConfig, size: [usize; 2]) -> Result<Field, FieldError> {
+        Cpu.field(sim, size)
+    }
+
+    fn stored_at(
+        &self,
+        _: &SimConfig,
+        _: [usize; 2],
+        _: u32,
+        _: Option<u32>,
+        _: &Cancel,
+    ) -> Result<Option<Stored>, FieldError> {
+        Ok(None)
+    }
+
+    fn kept(
+        &self,
+        _: &SimConfig,
+        _: [usize; 2],
+        _: u32,
+    ) -> Option<Result<Box<dyn Kept>, FieldError>> {
+        self.keeps
+            .then(|| Ok(Box::new(HaltedMarch) as Box<dyn Kept>))
+    }
+}
+
+fn check_halts(backend: Arc<dyn FieldBackend>) {
+    let mut source = Stepped::over(backend, Device::Cpu, u64::MAX);
+    let mut request = request(0);
+    request.key = request.key.at_landing(Some(1));
+    let job = source.submit(&request);
+    let done: Vec<Delivery> = (0..4).flat_map(|_| source.poll(1)).collect();
+    let why = of(&done, job).map(|d| d.result.as_ref().err());
+    assert!(
+        why.flatten()
+            .is_some_and(|w| w.contains("stopped before its quad")),
+        "a march that stopped is not an error"
+    );
+    assert!(!source.busy(), "the job is still held");
+}
+
+#[test]
+fn a_stepped_march_that_stops_unasked_is_an_error() {
+    check_halts(Arc::new(Halts { keeps: false }));
+    check_halts(Arc::new(Halts { keeps: true }));
+}
+
+validation::negative_control!(
+    a_stepped_march_that_stops_unasked_is_an_error,
+    "a backend that gives its body",
+    expected = "a march that stopped is not an error",
+    check_halts(Arc::new(Cpu))
 );

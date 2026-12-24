@@ -157,7 +157,7 @@ pub fn decided_lightness(t: f32, t_pale: f32, t_dark: f32) -> f32 {
     } else if t <= t_pale {
         1.0
     } else {
-        1.0 - (t / t_pale).ln() / (t_dark / t_pale).ln()
+        1.0 - libm::logf(t / t_pale) / libm::logf(t_dark / t_pale)
     }
 }
 
