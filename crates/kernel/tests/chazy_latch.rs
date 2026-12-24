@@ -6,10 +6,14 @@
 //!   copies carry their own latches; the stored level's quantisation; and its measured effect on OS-candidate.
 //! - `chazy_live_playhead_*`: the label at `t` from a run stopped at `t` is the label at `t` from the run continued past
 //!   it.
+//! - `chazy_decided_latch`: fed each playhead of a run in turn, the "when it was decided" latch holds, exactly, the time
+//!   at which the unbroken stretch of the present committed coarse class began, found by looking back over the labels;
+//!   none while the label is a working state. On a marched fixture that commits, and on a history written by hand in
+//!   which the class changes, lapses and comes back, and a parabolic label passes without a reset.
 
 use kernel::chazy::{
-    chazy_class, classify, hyperradius, i_max_code, i_max_decode, ChazyCfg, Motion, Playhead,
-    Previous,
+    chazy_class, classify, hyperradius, i_max_code, i_max_decode, label_of, ChazyCfg, DecidedLatch,
+    Motion, Playhead, Previous,
 };
 use kernel::decode::Ic;
 use kernel::detect::label::Fired;
@@ -582,4 +586,87 @@ negative_control!(
     "a classifier reading the continued run's state 2 time units after t gives another label",
     expected = "the stopped run reads",
     check_live_playhead(200)
+);
+
+// ── When it was decided ────────────────────────────────────────────────────────────────────────────────────────
+
+/// When the coarse class at the end of `labels`, one a time unit, settled, by looking back over them.
+fn looked_back(labels: &[Motion]) -> Option<f64> {
+    let last = labels.last()?;
+    let class = match last {
+        Motion::H | Motion::Hp | Motion::P => [Motion::H, Motion::Hp, Motion::P],
+        Motion::He | Motion::Pe => [Motion::He, Motion::Pe, Motion::Pe],
+        Motion::BStable => [Motion::BStable; 3],
+        _ => return None,
+    };
+    let since = labels.iter().rposition(|l| !class.contains(l));
+    Some(since.map_or(0.0, |k| (k + 1) as f64))
+}
+
+/// The labels of a body receding from an eccentric pair at outer `K/U = 1.5`, from too near to commit until it has.
+fn escaping() -> Vec<Motion> {
+    let s = binary_plus_escaper(1.0, 0.5, 1.5, 1.5);
+    let ic = ic(&s);
+    let (_, watching) = watched(&ic, 2000);
+    let (e, r_0) = (s.energy(), hyperradius(&ic.m, &ic.r));
+    watching
+        .marks
+        .iter()
+        .map(|(_, r, p, level)| label_of(ic.m, *r, *p, e, r_0, *level))
+        .collect()
+}
+
+fn check_decided(observe: fn(&mut DecidedLatch<f64>, Motion, f64)) {
+    use Motion::*;
+    let by_hand = vec![
+        BSoFar,
+        Excursion,
+        He,
+        Pe,
+        He,
+        Excursion,
+        He,
+        He,
+        Hp,
+        H,
+        P,
+        Transient,
+        BStable,
+        BStable,
+        OsCandidate,
+        Pe,
+        He,
+    ];
+    let marched = escaping();
+    assert!(
+        !marched[0].committed() && marched.last().is_some_and(|l| l.committed()),
+        "the fixture does not go from undecided to decided"
+    );
+    for labels in [by_hand, marched] {
+        let mut latch = DecidedLatch::new();
+        for (k, label) in labels.iter().enumerate() {
+            observe(&mut latch, *label, k as f64);
+            assert_eq!(
+                latch.decided(),
+                looked_back(&labels[..=k]),
+                "decided, at playhead {k}, {label:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn chazy_decided_latch() {
+    check_decided(DecidedLatch::observe);
+}
+
+negative_control!(
+    chazy_decided_latch,
+    "a latch that keeps its first commit through a change of class holds the wrong time",
+    expected = "decided, at playhead",
+    check_decided(|latch, label, t| {
+        if latch.decided().is_none() {
+            latch.observe(label, t);
+        }
+    })
 );

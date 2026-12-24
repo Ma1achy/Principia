@@ -1,0 +1,174 @@
+{
+  "graph": {
+    "nodes": [
+      {
+        "id": 0,
+        "kind": "out",
+        "occupant": "none",
+        "params": {}
+      },
+      {
+        "id": 1,
+        "kind": "source",
+        "occupant": {
+          "builtin": "chazy_final"
+        },
+        "params": {}
+      },
+      {
+        "id": 2,
+        "kind": "map",
+        "occupant": {
+          "builtin": "chazy_final_motion"
+        },
+        "params": {}
+      },
+      {
+        "id": 3,
+        "kind": "source",
+        "occupant": {
+          "builtin": "chazy_decided"
+        },
+        "params": {}
+      },
+      {
+        "id": 4,
+        "kind": "map",
+        "occupant": {
+          "builtin": "chazy_decided_lightness"
+        },
+        "params": {}
+      },
+      {
+        "id": 5,
+        "kind": "combiner",
+        "occupant": {
+          "builtin": "replace_l"
+        },
+        "params": {
+          "l_max": [
+            0.9
+          ],
+          "l_min": [
+            0.3
+          ]
+        }
+      },
+      {
+        "id": 6,
+        "kind": "map",
+        "occupant": {
+          "builtin": "chazy_is_decided"
+        },
+        "params": {}
+      },
+      {
+        "id": 7,
+        "kind": "map",
+        "occupant": {
+          "builtin": "chazy_undecided"
+        },
+        "params": {}
+      },
+      {
+        "id": 8,
+        "kind": "map",
+        "occupant": {
+          "builtin": "chazy_runs"
+        },
+        "params": {}
+      },
+      {
+        "id": 9,
+        "kind": "combiner",
+        "occupant": {
+          "builtin": "mask"
+        },
+        "params": {}
+      },
+      {
+        "id": 10,
+        "kind": "combiner",
+        "occupant": {
+          "builtin": "mask"
+        },
+        "params": {}
+      }
+    ],
+    "wires": [
+      {
+        "from": 10,
+        "port": 0,
+        "to": 0
+      },
+      {
+        "from": 1,
+        "port": 0,
+        "to": 2
+      },
+      {
+        "from": 3,
+        "port": 0,
+        "to": 4
+      },
+      {
+        "from": 2,
+        "port": 0,
+        "to": 5
+      },
+      {
+        "from": 4,
+        "port": 1,
+        "to": 5
+      },
+      {
+        "from": 3,
+        "port": 0,
+        "to": 6
+      },
+      {
+        "from": 3,
+        "port": 0,
+        "to": 7
+      },
+      {
+        "from": 7,
+        "port": 0,
+        "to": 9
+      },
+      {
+        "from": 2,
+        "port": 1,
+        "to": 9
+      },
+      {
+        "from": 8,
+        "port": 2,
+        "to": 9
+      },
+      {
+        "from": 5,
+        "port": 0,
+        "to": 10
+      },
+      {
+        "from": 9,
+        "port": 1,
+        "to": 10
+      },
+      {
+        "from": 6,
+        "port": 2,
+        "to": 10
+      },
+      {
+        "from": 1,
+        "port": 0,
+        "to": 8
+      }
+    ]
+  },
+  "measure": "Chazy's class of the final motion sets the hue; how early it settled, to the landing after, sets the OKLab lightness L: palest by t = 10, darkest at t = 800, grey where it had not settled by the end of the run.",
+  "name": "When it was decided",
+  "shows": "outcomes"
+}

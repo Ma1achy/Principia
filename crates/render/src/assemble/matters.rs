@@ -1134,6 +1134,9 @@ pub struct Shader {
     /// Whether the text reads each declared uniform, by declaration order: a `field` is read as the field in the code, so
     /// it has no member to follow, and a read of it is counted as reaching the result.
     read: Vec<bool>,
+    /// Whether the code calls the Chazy lane's functions for the class at the previous playhead, and for when it was
+    /// decided: they read the lane, not the context, so no member of it follows them.
+    lane: [bool; 2],
     /// Whether the text calls `upstream`, which reads what arrives at the first in-port whatever its type.
     upstream: bool,
 }
@@ -1174,8 +1177,10 @@ pub struct Needs {
     pub measured_range: bool,
     /// The sample's step times (`t_end_step`, `t_dmin_step` and their fractions): the picture follows the playhead.
     pub time: bool,
-    /// The previous frame's class, a lane the context does not have yet.
+    /// The class at the previous playhead (`chazy_changed_read`).
     pub previous_class: bool,
+    /// The time the class was decided (`chazy_decided_read`), which only an offline run measures.
+    pub decided: bool,
     /// The sample's quad or tile (`ctx.quad`, `ctx.tile`).
     pub quad: bool,
     /// Whether the picture is a function of the sample alone, the same wherever it is drawn: what a bake to a texture
@@ -1193,6 +1198,7 @@ impl Needs {
                 measured_range: true,
                 time: true,
                 previous_class: true,
+                decided: true,
                 quad: true,
                 pure_in_n: false,
             };
@@ -1224,7 +1230,9 @@ impl Needs {
                 "t_end_fraction",
                 "t_dmin_fraction",
             ]),
-            previous_class: lane(&["previous"]),
+            // Read through the Chazy lane's functions, outside the context ([`Shader`]'s `lane`).
+            previous_class: false,
+            decided: false,
             quad: lane(&["quad", "tile"]),
             pure_in_n: !lane(&["frag_xy", "screen", "quad", "tile", "validity"]),
         }
@@ -1240,6 +1248,8 @@ pub enum Lack {
     Word,
     /// The ensemble's spread, in a run with no ensemble.
     Spread,
+    /// When the class was decided, which no run of the app measures.
+    Decided,
 }
 
 impl Lack {
@@ -1251,6 +1261,7 @@ impl Lack {
             Lack::Spread => {
                 "needs the ensemble's spread, which a run with no ensemble does not have"
             }
+            Lack::Decided => "needs when the class was decided, which only an offline run measures",
         }
     }
 }
@@ -1267,6 +1278,9 @@ impl Needs {
         }
         if self.spread && !ensemble {
             out.push(Lack::Spread);
+        }
+        if self.decided {
+            out.push(Lack::Decided);
         }
         out
     }
@@ -1421,7 +1435,12 @@ impl Shader {
     /// What the node needs from the frame, derived from what its source reads into its result (question 1): never
     /// declared by its author.
     pub fn needs(&self) -> Needs {
-        Needs::of(&self.never(), &self.declaration)
+        let [previous_class, decided] = self.lane;
+        Needs {
+            previous_class,
+            decided,
+            ..Needs::of(&self.never(), &self.declaration)
+        }
     }
 
     /// Each declared uniform's standing with the uniforms at `value(uniform)` (question 2, with question 1 for
@@ -1601,6 +1620,10 @@ pub fn shader(kind: Kind, text: &str) -> Result<Shader, AssembleError> {
         shape,
         declaration,
         read,
+        lane: {
+            let code = code_text(text);
+            [crate::chazy_lane::CHANGED_FN, crate::chazy_lane::DECIDED_FN].map(|f| code.contains(f))
+        },
         upstream: super::calls_by_name(text, &[super::UPSTREAM]),
     })
 }

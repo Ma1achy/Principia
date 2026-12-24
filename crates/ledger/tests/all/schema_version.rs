@@ -832,6 +832,13 @@ const CHAZY: [&str; 4] = [
     "chazy_delta",
 ];
 
+/// The Chazy time stains' calibrations: how a class is drawn, never a stored bit, so they are not hashed.
+const CHAZY_TIME: [&str; 3] = [
+    "chazy_decided_pale",
+    "chazy_decided_dark",
+    "chazy_unchanged_dim",
+];
+
 /// The hover trace's sampling and fade numbers, the CPU / GPU comparison's two marks and the Inspector's two-path
 /// agreement factor and the IC record's residual bound: they decide how a line is drawn, when it stops and how a reading
 /// is worded, never a stored bit, so they are not hashed.
@@ -901,6 +908,7 @@ fn schema_version_hashes_the_registers_stored_bits_entries() {
                 || REFINE.contains(&k.name)
                 || DEEP.contains(&k.name)
                 || CHAZY.contains(&k.name)
+                || CHAZY_TIME.contains(&k.name)
                 || JACOBI_AC.contains(&k.name)
                 || TRACE.contains(&k.name)
                 || MEMBRANE.contains(&k.name)

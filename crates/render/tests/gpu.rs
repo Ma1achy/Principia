@@ -17,6 +17,7 @@ mod chart_position_gpu;
 mod chart_position_slot_gpu;
 mod chazy_energy;
 mod chazy_stains;
+mod chazy_time;
 mod codegen;
 mod colour_independence;
 mod combiner;

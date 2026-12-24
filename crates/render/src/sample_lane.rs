@@ -1,5 +1,5 @@
-//! The sample lanes: values beside the stored records, one element a sample, that a stain reads through a function of its
-//! own ([`Lane::read_fn`]). The assembler places a lane's block only where a node calls that function, and only that
+//! The sample lanes: values beside the stored records, one element a sample, that a stain reads through functions of its
+//! own ([`Lane::read_fns`]). The assembler places a lane's block only where a node calls one of them, and only that
 //! stain's pipeline binds the buffer, so every other stain is the shader it was.
 
 /// A lane.
@@ -18,7 +18,7 @@ impl Lane {
     /// Every lane, in the order their blocks are placed, each at its own index `lane as usize`.
     pub const ALL: [Lane; LANES] = [Lane::Steps, Lane::Chazy];
 
-    /// The WGSL the assembler places: the binding, the private index of the sample, and the function a node calls.
+    /// The WGSL the assembler places: the binding, the private index of the sample, and the functions a node calls.
     pub const fn block(self) -> &'static str {
         match self {
             Lane::Steps => crate::interval_steps::BLOCK,
@@ -26,11 +26,23 @@ impl Lane {
         }
     }
 
-    /// The function a node calls.
-    pub const fn read_fn(self) -> &'static str {
+    /// The functions a node calls.
+    pub const fn read_fns(self) -> &'static [&'static str] {
         match self {
-            Lane::Steps => crate::interval_steps::READ_FN,
-            Lane::Chazy => crate::chazy_lane::READ_FN,
+            Lane::Steps => &[crate::interval_steps::READ_FN],
+            Lane::Chazy => &[
+                crate::chazy_lane::READ_FN,
+                crate::chazy_lane::DECIDED_FN,
+                crate::chazy_lane::CHANGED_FN,
+            ],
+        }
+    }
+
+    /// The lane's name, its buffer's label.
+    pub const fn label(self) -> &'static str {
+        match self {
+            Lane::Steps => "interval steps",
+            Lane::Chazy => "chazy lane",
         }
     }
 
@@ -59,11 +71,13 @@ impl Lane {
         }
     }
 
-    /// Whether the node code `text` calls [`Lane::read_fn`].
+    /// Whether the node code `text` calls any of [`Lane::read_fns`].
     pub fn reads(self, text: &str) -> bool {
-        text.split(self.read_fn())
-            .skip(1)
-            .any(|after| after.trim_start().starts_with('('))
+        self.read_fns().iter().any(|f| {
+            text.split(f)
+                .skip(1)
+                .any(|after| after.trim_start().starts_with('('))
+        })
     }
 
     /// Whether the assembled `source` binds the lane.
@@ -82,7 +96,7 @@ impl Lane {
         let unknown = self.unknown();
         let contents = bytes.filter(|b| !b.is_empty()).unwrap_or(&unknown);
         let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some(self.read_fn()),
+            label: Some(self.label()),
             size: contents.len() as u64,
             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,

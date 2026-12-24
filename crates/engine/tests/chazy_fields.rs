@@ -10,8 +10,17 @@
 //! - `chazy_legend_counts_the_classes`: each energy stain's hue key gives every class its weighted share of the samples
 //!   drawn, to 1e-9, and the shares sum to 100; records of outcomes alone give no class a share but the collision, the
 //!   rest being "not measured".
+//! - `chazy_lane_says_what_changed`: with the same samples at an earlier playhead, the lane marks exactly the samples
+//!   whose coarse class, `chazy_class`'s with the parabolic labels joined to their hyperbolic ones and the collision
+//!   apart, is another; some do and some do not. Samples that started elsewhere are compared with nothing.
+//! - `chazy_decided_by_shorter_runs`: a run's times of decision are those of its class at shorter horizons: at the time
+//!   given the coarse class is the final one and committed, one landing before it is another; a sample never decided
+//!   ends in a working state. Its records are the plain run's, bit for bit.
+//! - `chazy_decided_dates_no_collision`: a collided sample has no time, whatever class it held.
 //! - `chazy_quad_to_come_has_no_class`: exactly the samples of a quad still to come are not measured, in the lane and
 //!   in the legends' shares.
+//! - `chazy_time_legends`: the time stains' legends are their classes', then the times' bar from log₁₀ 10 to log₁₀ 800,
+//!   light to dark, with the undecided, or the mark.
 //! - `chazy_legend_energy_bar`: the second key is a bar over `[0, 1]` that starts, middles and ends on the greys of
 //!   OKLab L 0.3, 0.6 and 0.9, to an 8-bit step.
 
@@ -19,16 +28,18 @@ use std::collections::BTreeMap;
 
 use engine::contract::legend::drawn::{legend, Frame, NOT_MEASURED};
 use engine::contract::legend::{Legend, LegendKey};
-use engine::contract::sim_config::{Horizon, Window};
+use engine::contract::sim_config::{Horizon, SimConfig, Window};
 use engine::contract::stain::preset::graph;
 use engine::field::{chazy, Cpu, FieldBackend, RecordBytes, Stored};
 use engine::field_service::Body;
 use engine::first_slice::{today, Quad};
 use engine::quadtree::grid::{assemble_from, Grid};
 use kernel::chart::Latent;
-use kernel::chazy::{chazy_final, chazy_q, chazy_status, chazy_structure, hyperradius};
+use kernel::chazy::{
+    chazy_class, chazy_final, chazy_q, chazy_status, chazy_structure, hyperradius, Motion,
+};
 use kernel::payload::{sd_I_max, sd_state, ICDescriptor};
-use render::chazy_lane::{self, Chazy};
+use render::chazy_lane::{self, Chazy, Decided};
 use render::colour::chazy::{FINAL, STRUCTURE_SHOWN};
 use render::presets::file::Section;
 use validation::negative_control;
@@ -77,13 +88,21 @@ negative_control!(
     check_r0(|ic| ic.rho_mag)
 );
 
+const SIZE: [usize; 2] = [12, 12];
+
 fn stored() -> Stored {
-    let q = quad([0.0; 8], [12, 12]);
-    let sim = engine::contract::sim_config::SimConfig {
-        horizon: Horizon::at(20.0),
-        ..q.sim_key()
-    };
-    Cpu.stored(&sim, q.size).expect("the records")
+    stored_at(20.0, SIZE)
+}
+
+fn sim_at(t: f64, size: [usize; 2]) -> SimConfig {
+    SimConfig {
+        horizon: Horizon::at(t),
+        ..quad([0.0; 8], size).sim_key()
+    }
+}
+
+fn stored_at(t: f64, size: [usize; 2]) -> Stored {
+    Cpu.stored(&sim_at(t, size), size).expect("the records")
 }
 
 fn check_lane(lane: fn(&RecordBytes) -> Vec<u8>) {
@@ -106,6 +125,8 @@ fn check_lane(lane: fn(&RecordBytes) -> Vec<u8>) {
                 status: chazy_status(state, m, at, p, e, r_0, code),
                 structure: chazy_structure(m, at, p, e, r_0, code),
                 q: chazy_q(m, at, p, e, r_0, code),
+                decided: Decided::NotMeasured,
+                changed: None,
             }
         })
         .collect();
@@ -129,17 +150,178 @@ fn check_lane(lane: fn(&RecordBytes) -> Vec<u8>) {
 
 #[test]
 fn chazy_lane_is_the_kernels() {
-    check_lane(chazy::lane);
+    check_lane(|b| chazy::lane(b, None));
 }
 
 negative_control!(
     chazy_lane_is_the_kernels,
     "a lane read of records whose starts are gone differs",
     expected = "the lane is not the kernel's fields",
-    check_lane(|b| chazy::lane(&RecordBytes {
-        ic: b.ic.iter().map(|_| 0).collect(),
-        ..b.clone()
-    }))
+    check_lane(|b| chazy::lane(
+        &RecordBytes {
+            ic: b.ic.iter().map(|_| 0).collect(),
+            ..b.clone()
+        },
+        None
+    ))
+);
+
+/// [`coarse`] of a collided sample, no class's code.
+const COLLIDED: u32 = 99;
+
+/// A record's coarse class: its label, a parabolic one read as its hyperbolic neighbour; the collision past them all.
+fn coarse(r: &engine::field::Record) -> u32 {
+    let state = sd_state(r.sim.packed_a);
+    if state == kernel::payload::STATE_COLLISION {
+        return COLLIDED;
+    }
+    class_of(r)
+}
+
+/// The coarse class of the motion `r` holds, whatever its state.
+fn class_of(r: &engine::field::Record) -> u32 {
+    let m = [r.ic.m0, r.ic.m1, r.ic.m2];
+    let code = chazy_class(
+        m,
+        r.sim.r,
+        r.sim.p,
+        r.sim.E_0,
+        chazy::r_0(&r.ic),
+        sd_I_max(r.sim.packed_a),
+    );
+    match code {
+        c if c == Motion::Pe.code() => Motion::He.code(),
+        c if c == Motion::P.code() || c == Motion::Hp.code() => Motion::H.code(),
+        c => c,
+    }
+}
+
+fn check_changes(lane: fn(&RecordBytes, &RecordBytes) -> Vec<u8>) {
+    let (then, now) = (stored_at(10.0, SIZE), stored());
+    let changed = |bytes: Vec<u8>| -> Vec<Option<bool>> {
+        bytes
+            .chunks_exact(chazy_lane::STRIDE)
+            .map(|e| {
+                let word = |k: usize| u32::from_le_bytes(core::array::from_fn(|i| e[4 * k + i]));
+                Chazy::of_words([word(0), word(1), word(2), word(3)])
+                    .expect("measured")
+                    .changed
+            })
+            .collect()
+    };
+    let want: Vec<Option<bool>> = then
+        .records
+        .iter()
+        .zip(&now.records)
+        .map(|(a, b)| Some(coarse(a) != coarse(b)))
+        .collect();
+    let count = want.iter().filter(|c| **c == Some(true)).count();
+    println!("{count} of {} changed between 10 and 20", want.len());
+    assert!(count > 0 && count < want.len(), "nothing to tell apart");
+    assert!(
+        changed(lane(&now.bytes(), &then.bytes())) == want,
+        "the lane marks other samples than those whose class changed"
+    );
+    let mut elsewhere = then.bytes();
+    elsewhere.ic[0] ^= 1;
+    assert!(
+        changed(lane(&now.bytes(), &elsewhere))
+            .iter()
+            .all(Option::is_none),
+        "samples that started elsewhere are compared"
+    );
+}
+
+#[test]
+fn chazy_lane_says_what_changed() {
+    check_changes(|now, then| chazy::lane(now, Some(then)));
+}
+
+negative_control!(
+    chazy_lane_says_what_changed,
+    "a playhead compared with itself changes nothing",
+    expected = "the lane marks other samples",
+    check_changes(|now, _| chazy::lane(now, Some(now)))
+);
+
+const COARSE: [usize; 2] = [8, 8];
+
+/// `late` is added to each time of decision, in landings.
+fn check_decided(late: u32) {
+    let step = f64::from(kernel::regularisation::sync::delta_sync::<f32>());
+    let (run, decided) = chazy::decided(&sim_at(12.0, COARSE), COARSE).expect("the run");
+    assert!(
+        run.bytes() == stored_at(12.0, COARSE).bytes(),
+        "another run's records"
+    );
+    let last: Vec<u32> = run.records.iter().map(coarse).collect();
+    let committed =
+        |c: u32| c == Motion::He.code() || c == Motion::H.code() || c == Motion::BStable.code();
+    let mut landings: Vec<(usize, u32)> = Vec::new();
+    for (i, d) in decided.iter().enumerate() {
+        match d {
+            Decided::At(t) => landings.push((i, (f64::from(*t) / step).round() as u32 + late)),
+            Decided::Never => assert!(!committed(last[i]), "sample {i} is committed, undated"),
+            Decided::NotMeasured => panic!("sample {i} was not measured"),
+        }
+    }
+    println!("{} of {} decided by 12", landings.len(), decided.len());
+    // The three latest: an early one may be committed before the shortest horizon a run takes.
+    landings.sort_by_key(|(_, k)| core::cmp::Reverse(*k));
+    let latest = &landings[..landings.len().min(3)];
+    assert!(latest.len() == 3 && latest[2].1 > 8, "too few to check");
+    for &(i, k) in latest {
+        let at = |k: u32| coarse(&stored_at(f64::from(k) * step, COARSE).records[i]);
+        assert!(committed(last[i]), "sample {i} is decided, uncommitted");
+        assert_eq!(at(k), last[i], "sample {i} at the time given");
+        assert_ne!(
+            at(k - 1),
+            last[i],
+            "sample {i} was decided a landing before"
+        );
+    }
+}
+
+#[test]
+fn chazy_decided_by_shorter_runs() {
+    check_decided(0);
+}
+
+negative_control!(
+    chazy_decided_by_shorter_runs,
+    "times two landings late were decided before",
+    expected = "was decided a landing before",
+    check_decided(2)
+);
+
+/// `date` is given what the run says of each collided sample in a committed class.
+fn check_collided(date: fn(Decided) -> Decided) {
+    let mut sim = sim_at(12.0, COARSE);
+    // Large enough that some collide after their class is committed.
+    sim.collision.r_coll = 0.01;
+    let (run, decided) = chazy::decided(&sim, COARSE).expect("the run");
+    let committed = [Motion::He.code(), Motion::H.code(), Motion::BStable.code()];
+    let mut classed = 0;
+    for (r, d) in run.records.iter().zip(decided) {
+        if coarse(r) == COLLIDED && committed.contains(&class_of(r)) {
+            classed += 1;
+            assert_eq!(date(d), Decided::Never, "a collision is dated");
+        }
+    }
+    println!("{classed} collided in a committed class");
+    assert!(classed > 0, "no collision has a class to date");
+}
+
+#[test]
+fn chazy_decided_dates_no_collision() {
+    check_collided(|d| d);
+}
+
+negative_control!(
+    chazy_decided_dates_no_collision,
+    "the time the class was committed, the collision ignored",
+    expected = "a collision is dated",
+    check_collided(|_| Decided::At(1.0))
 );
 
 const STAINS: [&str; 2] = ["chazy_final_energy", "chazy_structure_energy"];
@@ -262,33 +444,25 @@ negative_control!(
     check_bar([0.0, 0.5, 1.0])
 );
 
-fn stored_at(t: f64, size: [usize; 2]) -> Stored {
-    let sim = engine::contract::sim_config::SimConfig {
-        horizon: Horizon::at(t),
-        ..quad([0.0; 8], size).sim_key()
-    };
-    Cpu.stored(&sim, size).expect("the records")
-}
-
 /// A picture of two quads, the first still to come if `missing`: its samples have no class, in the lane or a legend.
 fn check_to_come(missing: bool) {
-    let n = 8;
+    let n = COARSE[0];
     let grid = Grid {
         level: 0,
         first: [0, 0],
         across: [2, 1],
     };
-    let body = Body::Stored(stored_at(12.0, [n; 2]));
+    let body = Body::Stored(stored_at(12.0, COARSE));
     let part = Some((&body, [0.0, 0.0, 1.0, 1.0]));
     let first = if missing { None } else { part };
     let Some(Body::Stored(picture)) = assemble_from(&grid, n, &[first, part]) else {
         panic!("not a picture of records");
     };
-    let known: Vec<bool> = chazy::lane(&picture.bytes())
+    let known: Vec<bool> = chazy::lane(&picture.bytes(), None)
         .chunks_exact(chazy_lane::STRIDE)
         .map(|e| {
             let word = |k: usize| u32::from_le_bytes(core::array::from_fn(|i| e[4 * k + i]));
-            Chazy::of_words([word(0), word(1)]).is_some()
+            Chazy::of_words([word(0), word(1), word(2), word(3)]).is_some()
         })
         .collect();
     let want: Vec<bool> = (0..2 * n * n).map(|i| i % (2 * n) >= n).collect();
@@ -310,4 +484,56 @@ negative_control!(
     "a picture of two quads held has a class everywhere",
     expected = "the quad to come is classed",
     check_to_come(false)
+);
+
+/// The time stains' keys: the classes, then what each adds. `pale` is the time the bar starts at.
+fn check_time_legends(pale: f64) {
+    let s = stored();
+    let of = |name: &str| legend_of(name, &s, true, &vec![1; s.records.len()], 3).keys;
+    let labels = |k: &LegendKey| match k {
+        LegendKey::Categorical { title, entries, .. } => {
+            let mut out = vec![title.clone()];
+            out.extend(entries.iter().map(|e| e.label.clone()));
+            out
+        }
+        k => panic!("not a key of classes: {k:?}"),
+    };
+    let flat = labels(&of("chazy_final_energy")[0]);
+
+    let decided = of("chazy_when_decided");
+    assert_eq!((decided.len(), labels(&decided[0])), (3, flat.clone()));
+    let LegendKey::Ramp {
+        lo, hi, samples, ..
+    } = &decided[1]
+    else {
+        panic!("no bar of times: {:?}", decided[1]);
+    };
+    assert_eq!([*lo, *hi], [pale, 800.0].map(f64::log10), "the bar's ends");
+    for (got, l) in samples.iter().zip([0.9f64, 0.6, 0.3]) {
+        let grey = render::colour::outcome::encode8(l * l * l);
+        assert!(got.iter().all(|c| c.abs_diff(grey) <= 1), "{got:?} at {l}");
+    }
+    let undecided = ["undecided", "not by the end of the run", NOT_MEASURED];
+    assert_eq!(labels(&decided[2]), undecided);
+
+    let changed = of("chazy_just_changed");
+    assert_eq!((changed.len(), labels(&changed[0])), (2, flat));
+    let marks = [
+        "since the previous playhead",
+        "changed",
+        "no previous playhead",
+    ];
+    assert_eq!(labels(&changed[1]), marks);
+}
+
+#[test]
+fn chazy_time_legends() {
+    check_time_legends(10.0);
+}
+
+negative_control!(
+    chazy_time_legends,
+    "a bar that starts at another time",
+    expected = "the bar's ends",
+    check_time_legends(20.0)
 );

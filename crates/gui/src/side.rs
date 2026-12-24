@@ -2840,7 +2840,7 @@ impl RealSide {
         let (grid_now, plane, n) = (w.grid, anchor.plane.clone(), w.n);
         match crate::real::Payload::of_bodies(bodies) {
             Ok(payload) => {
-                canvas.set_payload(payload);
+                canvas.set_payload(payload.marched(anchor));
                 self.pictured = Some((self.anchors, self.covered));
                 #[cfg(test)]
                 {
