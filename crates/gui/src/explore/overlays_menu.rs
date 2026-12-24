@@ -112,6 +112,8 @@ pub fn line_entries() -> Vec<ScopeId> {
     ids.extend([POINTS_SHOW.0, POINTS_NAME.0, POINTS_SAVE.0]);
     ids.extend(point_ids().iter().map(|(id, _)| *id));
     ids.extend(similar_ids().iter().map(|(id, _, _)| *id));
+    // Don't list these with the contour sets: the arrows would go through all of them to reach the rows below.
+    ids.extend(primitive_ids().iter().map(|(id, _, _)| *id));
     ids
 }
 
@@ -138,6 +140,20 @@ pub fn similar_ids() -> &'static [(ScopeId, &'static str, &'static str)] {
             .map(|name| {
                 let id: ScopeId = Box::leak(format!("points_similar_{name}").into_boxed_str());
                 let label: &'static str = Box::leak(format!("similar {name}").into_boxed_str());
+                (id, name, label)
+            })
+            .collect()
+    })
+}
+
+/// The scope of each registered primitive's contours, with its name and its label.
+pub fn primitive_ids() -> &'static [(ScopeId, &'static str, &'static str)] {
+    static IDS: OnceLock<Vec<(ScopeId, &'static str, &'static str)>> = OnceLock::new();
+    IDS.get_or_init(|| {
+        engine::contours::primitives()
+            .map(|name| {
+                let id: ScopeId = Box::leak(format!("lines_primitive_{name}").into_boxed_str());
+                let label: &'static str = Box::leak(format!("contours of {name}").into_boxed_str());
                 (id, name, label)
             })
             .collect()
@@ -218,7 +234,7 @@ pub fn register(tree: &mut ScopeTree) {
     for (id, label) in point_ids() {
         tree.register(Some(MENU), Scope::control(id, label));
     }
-    for (id, _, label) in similar_ids() {
+    for (id, _, label) in similar_ids().iter().chain(primitive_ids()) {
         tree.register(Some(MENU), Scope::control(id, label));
     }
     tree.register(Some(MENU), Scope::control(ALL_OFF.0, ALL_OFF.1));
@@ -313,6 +329,8 @@ pub fn activate(id: &str, overlays: &Overlays, actions: &mut Actions) {
         actions.lines.push(Act::All);
     } else if let Some(i) = SET_IDS.iter().position(|s| *s == id) {
         actions.lines.push(Act::Set(i));
+    } else if let Some((_, name, _)) = primitive_ids().iter().find(|(s, _, _)| *s == id) {
+        actions.lines.push(Act::Primitive(name));
     } else if id == LANDMARKS.0 {
         actions.lines.push(Act::Landmarks);
     } else if id == EQUATOR.0 {
@@ -333,7 +351,8 @@ pub fn activate(id: &str, overlays: &Overlays, actions: &mut Actions) {
 }
 
 /// The menu's content, in its popup `ui`: the groups' headings and toggles, each with its shortcut, the line system's
-/// contour sets and axes settings, then all off and save as default.
+/// contour sets and axes settings, in a list that scrolls where the window is too short for it; then all off and save as
+/// default, always in view.
 pub fn show(
     ui: &mut Ui,
     overlays: &Overlays,
@@ -344,6 +363,42 @@ pub fn show(
 ) {
     ui.set_min_width(MENU_W);
     ui.set_max_width(MENU_W);
+    let room = ui.ctx().content_rect().bottom() - ui.cursor().top() - FOOT_H;
+    // The least height too: a popup offers its content only a default size.
+    egui::ScrollArea::vertical()
+        .max_height(room)
+        .min_scrolled_height(room)
+        .show(ui, |ui| {
+            show_entries(
+                ui,
+                overlays,
+                lines,
+                (free_fall, symmetry),
+                keyboard,
+                actions,
+            );
+        });
+    ui.separator();
+    ui.horizontal(|row| {
+        for (id, label) in [ALL_OFF, SAVE_DEFAULT] {
+            let button = row.button(label);
+            keyboard.place_widget(id, &button);
+            if button.clicked() {
+                activate(id, overlays, actions);
+            }
+        }
+    });
+}
+
+/// The menu's entries but its last two.
+fn show_entries(
+    ui: &mut Ui,
+    overlays: &Overlays,
+    lines: &LinesState,
+    (free_fall, symmetry): (Option<PlaneOverlays>, Option<Entry>),
+    keyboard: &mut Keyboard,
+    actions: &mut Actions,
+) {
     let mut i = 0;
     for (heading, n) in GROUPS {
         ui.label(RichText::new(heading).weak().small());
@@ -376,15 +431,12 @@ pub fn show(
     );
     show_points(ui, &lines.points, keyboard, actions);
     ui.separator();
-    ui.horizontal(|row| {
-        for (id, label) in [ALL_OFF, SAVE_DEFAULT] {
-            let button = row.button(label);
-            keyboard.place_widget(id, &button);
-            if button.clicked() {
-                activate(id, overlays, actions);
-            }
-        }
-    });
+    ui.label(RichText::new("CONTOURS OF A PRIMITIVE").weak().small());
+    for name in show_list(ui, primitive_ids(), keyboard, |name| {
+        lines.draws_primitive(name)
+    }) {
+        actions.lines.push(Act::Primitive(name));
+    }
 }
 
 /// The line system's part of the menu: the switch for every line (its count is the sets shown, the grid and the axes),
@@ -406,7 +458,7 @@ fn show_lines(
         actions.lines.push(Act::All);
     }
     ui.label(RichText::new("CONTOURS").weak().small());
-    for (i, set) in state.sets.iter().enumerate().take(SET_IDS.len()) {
+    for (i, set) in state.own_sets().take_while(|(i, _)| *i < SET_IDS.len()) {
         let mut on = set.visible;
         let check = ui.checkbox(&mut on, &set.name);
         keyboard.place_widget(SET_IDS[i], &check);
@@ -501,19 +553,45 @@ fn show_points(ui: &mut Ui, state: &PointsState, keyboard: &mut Keyboard, action
         return;
     }
     ui.label(RichText::new("SIMILAR SYSTEMS").weak().small());
-    egui::ScrollArea::vertical()
-        .max_height(120.0)
-        .id_salt("similar_systems")
+    for name in show_list(ui, similar_ids(), keyboard, |name| {
+        state.similar.iter().any(|s| s == name)
+    }) {
+        actions.points.push(PointAct::Similar(name.to_owned()));
+    }
+}
+
+/// The height under the menu's list, in points: its last row, the rule above it and the popup's frame.
+const FOOT_H: f32 = 48.0;
+
+/// The height of a list of the registry's rows, in points.
+const LIST_H: f32 = 120.0;
+
+/// A list of the registry's rows, scrolled on its own, each a box ticked where `on` says so; the names clicked.
+fn show_list(
+    ui: &mut Ui,
+    rows: &'static [(ScopeId, &'static str, &'static str)],
+    keyboard: &mut Keyboard,
+    on: impl Fn(&str) -> bool,
+) -> Vec<&'static str> {
+    let mut clicked = Vec::new();
+    // The list keeps the request to show a row of its own: ask the menu for the list itself.
+    let reveals = rows.iter().any(|(id, _, _)| keyboard.reveals(id));
+    let list = egui::ScrollArea::vertical()
+        .max_height(LIST_H)
+        .min_scrolled_height(LIST_H)
+        .id_salt(rows.first().map(|(id, _, _)| id))
         .show(ui, |ui| {
-            for (id, property, _) in similar_ids() {
-                let mut on = state.similar.iter().any(|s| s == property);
-                let check = ui.checkbox(&mut on, *property);
+            for (id, name, _) in rows {
+                let mut ticked = on(name);
+                let check = ui.checkbox(&mut ticked, *name);
                 keyboard.place_widget(id, &check);
                 if check.changed() {
-                    actions
-                        .points
-                        .push(PointAct::Similar((*property).to_owned()));
+                    clicked.push(*name);
                 }
             }
         });
+    if reveals {
+        ui.scroll_to_rect(list.inner_rect, None);
+    }
+    clicked
 }

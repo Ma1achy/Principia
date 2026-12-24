@@ -23,6 +23,7 @@ pub mod layout;
 pub mod listen;
 pub mod loading;
 pub mod measure;
+pub mod pace;
 pub mod real;
 pub mod settings;
 pub mod shaders;
@@ -149,6 +150,7 @@ mod tests {
     mod mock_windows_remembered;
     mod node_editor;
     mod node_needs_window;
+    mod pace;
     mod present_fills_window_mock;
     mod preset_window;
     mod preview_aspect;

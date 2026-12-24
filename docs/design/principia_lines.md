@@ -198,6 +198,10 @@ forward (`principia_chart_decoder_contract.md` Part 3, "The primitive registry")
 (replication rule 6). Such a contour is evaluated on the CPU's f64
 decoded state, on every chart, a blend included (R-952; §4.2).
 
+In an expression a registered primitive is its registry name in brackets: `[Q]`, `[tidal ratio]`, `[γ₀] - [γ₁]`.
+Overlays ▾ lists them all, each a switch for five Middle levels, at the end of the menu: the arrows go through every row,
+so a long list above the others would put them out of reach.
+
 **Totality.** A pixel where the expression is not finite (division by zero, log of a negative, a non-system pixel) has
 no value. No contour passes through it.
 
@@ -231,6 +235,10 @@ turned.
     measurement, its criterion written before the run: the half-resolution grid, 960 × 540, within 8.3 ms on the Mac, on
     the latent chart, the shape sphere's exponential map and a blend of the two at `s = 0.5`; a miss steps the in-motion
     grid down to quarter resolution. Its report says which the owner will see on each of the three.
+  - The browser has no thread for it, so a pass is worked there a share of each frame: the grid and the solving stop
+    after 4 ms, and the solved lines are handed over in a frame of their own. The sets a figure starts with keep every
+    step under 8 ms of processor time. A set whose hand-over is long does not: `[L_ρ/L_z]` on the Šuvakov plane, a ratio
+    of two roundings, takes 24 ms.
 - **Playhead.** Read from the resident quads' payload, so its resolution is the displayed texels, and it breaks up in
   chaotic regions, as the `t_end` mock shows. That is the field, not a drawing fault. The editor says which resolution a
   set is drawn at.
@@ -240,6 +248,8 @@ turned.
 - **Count:** `n` levels evenly across the values in view.
 - **Step:** a start value and a step.
 - **List:** explicit values.
+- **Middle:** `n` levels evenly across the middle 80 % of the values in view, for a quantity with a pole: evenly across
+  the whole range, every level would fall beside the pole. A constant quantity has no levels.
 - **Spacing:** linear or log.
 - **Follow the view's range:** recompute the levels as the view changes. Off by default, so levels stay put when you
   pan, and a level means the same thing everywhere you look.
@@ -247,8 +257,14 @@ turned.
 
 ### 4.4 Extraction
 
-Marching squares on the evaluation grid, with linear interpolation along cell edges. Saddle cells are resolved by the
-cell-centre value. A cell with a non-finite corner yields no segment. Segments are joined into polylines before
+Marching squares on the evaluation grid. Each crossing is solved along its cell's edge on the quantity itself. A pole or a
+jump is no crossing, however small the jump, unless the expression has a comparison, whose step from 0 to 1 is a line. Next
+to a place where a continuous quantity crosses its level it goes on changing at the same rate, however steep, and next to a
+jump it does not. A quantity left over from larger numbers moves in steps of their rounding, and is a line where it
+scatters about a smooth curve by a thirty-second of its last step or more, and that step is under a ten-millionth of its size (or of 1,
+where it is smaller), or both it and the scatter over the whole edge are under a sixty-fourth of the cell's change; next to a jump it lies on the curve. An
+edge that changes by rounding alone, along a line that runs up a column of nodes, keeps its crossing. In a cell only a few of
+`f64`'s steps wide, the deepest zoom, only a jump of at least half the cell's change is told apart. Saddle cells are resolved by the cell-centre value. A cell with a non-finite corner yields no segment. Segments are joined into polylines before
 styling, so that dashes and labels run continuously along the whole line.
 
 ---
