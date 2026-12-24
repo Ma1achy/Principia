@@ -39,6 +39,8 @@ pub enum Step {
     ListenControls,
     /// Put the known orbits, the sweep and the readouts above the plots.
     ListenReadout,
+    /// The same, wheeled down to the voices' rows.
+    ListenVoices,
     /// Hold the cursor on a run that is bounded at the map's horizon and goes on to Listen's.
     ListenHold,
     /// Pin a known orbit from the Listen window.
@@ -414,7 +416,7 @@ pub const LOCK_AT: (f32, f32) = (0.35, 0.6);
 
 /// The steps by name: the closed list (RQ-253), with the keyboard's keys (TASK-M6-25), the Manifold view's
 /// (TASK-M6-26), the hover, Alt+1 and Space (TASK-M6-27), and R-451 B8's compass cases (TASK-M6-33).
-pub const STEPS: [(&str, Step); 71] = [
+pub const STEPS: [(&str, Step); 72] = [
     ("state_map", Step::StateMap),
     ("quad_overlay_off", Step::QuadOverlayOff),
     ("f3", Step::F3),
@@ -471,6 +473,7 @@ pub const STEPS: [(&str, Step); 71] = [
     ("listen", Step::Listen),
     ("listen_controls", Step::ListenControls),
     ("listen_readout", Step::ListenReadout),
+    ("listen_voices", Step::ListenVoices),
     ("listen_hold", Step::ListenHold),
     (
         "listen_eight",
@@ -836,6 +839,20 @@ fn play<S: crate::side::EngineSide>(
         Step::Listen => (app.trajectory.listen, app.listen.quiet) = (true, true),
         Step::ListenControls => app.listen.controls_first = true,
         Step::ListenReadout => app.listen.readout_first = true,
+        Step::ListenVoices => {
+            app.listen.readout_first = true;
+            let panel = layout.trajectory;
+            let at = panel.center_bottom() - egui::vec2(0.0, 0.2 * panel.height());
+            frames.push(vec![Event::PointerMoved(at)]);
+            frames.push(vec![Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(0.0, -230.0),
+                phase: egui::TouchPhase::Move,
+                modifiers: Modifiers::NONE,
+            }]);
+            // The scroll eases in over a few frames.
+            frames.extend(std::iter::repeat_n(Vec::new(), 20));
+        }
         Step::ListenKnown(known) => app.listen.known = Some(*known),
         Step::Tab => frames.extend(key(Key::Tab, Modifiers::NONE)),
         Step::ShiftTab => frames.extend(key(Key::Tab, Modifiers::SHIFT)),
