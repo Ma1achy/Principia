@@ -581,7 +581,8 @@ Built-in and custom stain nodes are made and shown one way: `docs/design/princip
 where it differs from an older task below, it stands.
 
 - Site-blend: kernels, blend space, swatches, static site sets and the vMF engine (TASK-M7-06)
-- The seamless LUT sphere and analytic Cubehelix (TASK-M7-07)
+- The seamless LUT sphere and analytic Cubehelix (TASK-M7-07): one node, its map chosen in the inspector; Twilight is
+  not offered, because no licence for its table is stated that the repository takes
 - ScalarField sources, derived operators and the physics site generators (TASK-M7-09)
 - Combinators and the physics blobs (blob blend), as combiner and map modes of the graph (TASK-M7-10)
 - A node's own source describes it: name, group, glyph and controls, the same for built-in and custom (TASK-M7-76)
@@ -678,7 +679,8 @@ stain. Overlays are not in the stain: they are the app's one Overlays menu's (Ov
   Left its starting tile need the t = 0 point, which no stain input carries; their CPU twins are built), the cylinder
   in the shader (no app chart reaches it), and the per-outcome palette after its end
 - Chart position's Picture base, the fade off the slice and the ensemble's nominal copy, and the wrap mode named in the legend's readout (TASK-M7-49)
-- Replace-L's keep in gamut option: chroma scaled by min(1, L/0.75, (1 − L)/0.35), off by default (TASK-M7-50)
+- Replace-L's keep in gamut option: chroma scaled by min(1, L/0.75, (1 − L)/0.35), then down to
+  the gamut's edge where a colour is still out, off by default (TASK-M7-50)
 - The one projection: each target chart's projection, the leaving rule on main's clamped encode and a curve axis's
   nearest point, one Rust source for Chart position and the trace (TASK-M7-52)
 - The schema version hashes only the layout and kernel columns; a ledger scale edit re-styles with zero recompute

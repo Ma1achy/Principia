@@ -390,9 +390,9 @@ negative_control!(
 // ── The s_impurity ramp ─────────────────────────────────────────────────────────────────────────────────────────────
 
 /// Checks that `stops`, the prelude's magma as the CPU mirror reads it, is the published table the palette measurement
-/// reads (`tests/data/lut/magma.txt`), stop for stop.
+/// reads (`crates/ledger/data/lut/magma.txt`), stop for stop.
 fn check_magma(stops: &[Rgb]) {
-    let published = palettes::table_stops(include_str!("data/lut/magma.txt"));
+    let published = palettes::table_stops(include_str!("../../ledger/data/lut/magma.txt"));
     assert_eq!(published.len(), 256, "the published table's stops");
     assert_eq!(
         stops,

@@ -8,10 +8,9 @@ use std::collections::BTreeMap;
 use engine::contract::render_state::{NodeKind, Occupant};
 use engine::contract::stain::preset;
 use engine::contract::stain::preset::Section;
-use render::colour::field_ramp::Lut;
+use ledger::constants::LUT_SPHERE_KAPPA;
 use render::colour::site_blend::{Kernel, Preset, Space};
-use render::colour::space::linear_to_oklab;
-use render::colour::{sites, swatch};
+use render::colour::{lut_sphere, sites, swatch};
 use validation::negative_control;
 
 /// Each preset's file and setting.
@@ -24,15 +23,6 @@ fn settings() -> Vec<(&'static str, Preset)> {
         colours,
     };
     let vmf = |kappa| Kernel::Vmf { kappa };
-    // The ring's 16 sites round the ramp, then the poles at its two ends.
-    let ring: Vec<_> = sites::ring(16, 0.0, 0.0)
-        .into_iter()
-        .chain([[0.0, 0.0, 1.0], [0.0, 0.0, -1.0]])
-        .collect();
-    let round: Vec<_> = swatch::lut(&|t| Lut::Viridis.colour(t), 16)
-        .into_iter()
-        .chain([1.0, 0.0].map(|t| linear_to_oklab(Lut::Viridis.colour(t))))
-        .collect();
     vec![
         ("vmf_full", Preset::vmf_oklab(3.0)),
         (
@@ -81,7 +71,6 @@ fn settings() -> Vec<(&'static str, Preset)> {
                 swatch::oi_cycle(6),
             ),
         ),
-        ("viridis_sphere", of(vmf(4.0), Space::Rgb, ring, round)),
     ]
 }
 
@@ -139,4 +128,37 @@ negative_control!(
         }
         check(&s)
     }
+);
+
+/// `viridis_sphere` is the shape direction into the colour-map sphere, Viridis at the register's sharpness.
+fn check_viridis_sphere(map: &str) {
+    let g = preset::graph(Section::Production, "viridis_sphere").unwrap_or_else(|e| panic!("{e}"));
+    let node = g
+        .nodes()
+        .find(|n| n.kind == NodeKind::Map)
+        .expect("the map");
+    assert_eq!(node.occupant, Occupant::Named("colour_map_sphere".into()));
+    let at = lut_sphere::MAPS.iter().position(|m| *m == map);
+    let want = BTreeMap::from([
+        ("colour_map".to_owned(), vec![at.expect("a map") as f64]),
+        ("sharpness".to_owned(), vec![LUT_SPHERE_KAPPA.number()]),
+    ]);
+    assert_eq!(node.params, want, "`viridis_sphere` is {map}");
+    let source = g
+        .node(g.origin(node.id, 0).expect("a wire"))
+        .expect("a source");
+    assert_eq!(g.source_field(source).as_deref(), Some("n"));
+    g.lower().unwrap_or_else(|e| panic!("{e}"));
+}
+
+#[test]
+fn viridis_sphere_is_the_colour_map_sphere() {
+    check_viridis_sphere("viridis");
+}
+
+negative_control!(
+    viridis_sphere_is_the_colour_map_sphere,
+    "another map than the one the preset names",
+    expected = "`viridis_sphere` is plasma",
+    check_viridis_sphere("plasma")
 );
