@@ -82,10 +82,10 @@
 //! - **A whole march asked checkered begins again.** Through the threaded source, copy 0 at landings 1 and 2 whole and
 //!   then 2 again checkered: the off phase is the march from 0's at landing 1. Control: the kept march going on though
 //!   its texels stand past their landings, which hands back landing 2's records.
-//! - **The fill-in marches the held half one landing.** Through the threaded source, copy 0 of the root 4 × 4 quad at
-//!   landing 1 whole, 2 checkered, then 2 whole (the playhead stopped): the last job goes on from the kept march (one
-//!   continued, none from 0), marches 8 of 16 texels, and its records are the march from 0's at landing 2. Control: no
-//!   march kept, so the fill-in marches from 0.
+//! - **The fill-in marches the held half one landing.** Through the threaded source, and the page's a few texels a poll,
+//!   copy 0 of the root 4 × 4 quad at landing 1 whole, 2 checkered, then 2 whole (the playhead stopped): the last job
+//!   goes on from the kept march (one continued, none from 0), marches 8 of 16 texels, and its records are the march
+//!   from 0's at landing 2. Control: no march kept, so the fill-in marches from 0.
 //! - **The landing before's read values.** The read side's values of the root 4 × 4 quad's body at landing `k`, taken
 //!   back a landing, are those of the march from 0 at `k − 1`, for `k` = 2 to 6: what a texel held a landing behind
 //!   is coloured under. Control: the body's own values, whose `horizon_steps` is `k`'s.
@@ -1810,6 +1810,7 @@ fn check_fill_in(source: &mut dyn QuadSource) {
 #[test]
 fn checkerboard_catch_up_the_fill_in_marches_the_held_half_one_landing() {
     check_fill_in(&mut Threaded::with_workers(Arc::new(Cpu), 1));
+    check_fill_in(&mut crate::quadtree::march::Stepped::new(5));
 }
 
 validation::negative_control!(

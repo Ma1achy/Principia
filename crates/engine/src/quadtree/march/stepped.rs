@@ -251,4 +251,8 @@ impl QuadSource for Stepped {
     fn marched(&mut self) -> MarchCount {
         self.shelf.marched()
     }
+
+    fn checkers(&self) -> bool {
+        true
+    }
 }

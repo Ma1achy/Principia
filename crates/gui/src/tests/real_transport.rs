@@ -22,8 +22,8 @@
 //!   quad drawn is, byte for byte, the backend's march from 0, some jobs having begun from 0 and some gone on. Control: a
 //!   kept march that hides that it stands ahead and answers with the records it has.
 //! - **`real_play_hides_the_loading_mark`.** With refining on, a landing given no time to refine, so a job is in hand from
-//!   the first landing on, over 60 frames of play the loading mark is on none, on Explore's figure and on the Stain
-//!   page's preview. Control: the same frames paused, after a
+//!   the first landing on, over 60 frames of play the loading mark is on none; and the same on the Stain page's
+//!   preview (`real_play_hides_the_previews_loading_mark`). Control: the same frames paused, after a
 //!   scrub to 4 on a horizon of 8, where it is.
 //! - **`real_pause_holds_and_catches_up`.** Played to 0.25, paused, and the view moved by a quarter each way: on every
 //!   frame until the view has settled and for 10 frames after, the playhead stays; the figure ends at the paused
@@ -561,13 +561,20 @@ fn check_no_mark(mode: Mode, playing: bool) {
 
 #[test]
 fn real_play_hides_the_loading_mark() {
-    for (mode, over) in [
-        (Mode::Explore, "the loading mark is over the figure"),
-        (Mode::Stain, "the loading mark is over the preview"),
-    ] {
-        check_no_mark(mode, true);
-        rejects_with("a scrub, paused", over, || check_no_mark(mode, false));
-    }
+    check_no_mark(Mode::Explore, true);
+    let over = "the loading mark is over the figure";
+    rejects_with("a scrub, paused", over, || {
+        check_no_mark(Mode::Explore, false)
+    });
+}
+
+#[test]
+fn real_play_hides_the_previews_loading_mark() {
+    check_no_mark(Mode::Stain, true);
+    let over = "the loading mark is over the preview";
+    rejects_with("a scrub, paused", over, || {
+        check_no_mark(Mode::Stain, false)
+    });
 }
 
 fn check_pause(paused: bool) {

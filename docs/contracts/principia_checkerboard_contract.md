@@ -25,7 +25,7 @@
 
 ## 2. The mechanism: reconstruct-from-previous, resolved through SSAA
 
-A checkerboard-stale pixel shows its **own value from `t − Δ_sync`**, the previous landing — its previous computed colour, held one frame. This is *temporal* reconstruction (reuse this pixel's last value), **not spatial interpolation** (never invent a pixel from its neighbours — that remains forbidden; it would smooth over filamentary structure). The pixel is real; it is simply one landing behind.
+A checkerboard-stale pixel shows its **own value from `t − Δ_sync`**, the previous landing — its previous computed colour, held one frame. This is *temporal* reconstruction (reuse this pixel's last value), **not spatial interpolation** (never invent a pixel from its neighbours — that remains forbidden; it would smooth over filamentary structure). The pixel is real; it is simply one landing behind. A line drawn *through* the samples (a contour) has no such pixel of its own: it reads the last whole picture until the next one is whole, never the two halves together.
 
 The reconstruction quality depends entirely on **SSAA/ensembles**, which is why the two are coupled:
 

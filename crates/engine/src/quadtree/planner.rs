@@ -112,8 +112,8 @@ pub trait QuadSource {
     }
 
     /// Whether a checkered request is marched as its checker says, the off phase held one landing behind
-    /// (`crate::checkerboard`). A source that keeps no march between jobs (the stepped march) is never asked checkered:
-    /// it would march the whole landing under a checkered key, and fill in by marching it again from 0.
+    /// (`crate::checkerboard`). A source that keeps no march between jobs is never asked checkered: it would march each
+    /// half from 0.
     fn checkers(&self) -> bool {
         false
     }

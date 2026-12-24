@@ -67,6 +67,10 @@
 //!     picture presented, some frames showing one a landing behind. Control: the checkered picture's own records read.
 //!   - `checkerboard_in_play_every_texel_has_its_interval_steps`: no sample of a picture in play is without its interval
 //!     steps, under Permanent or Off. Control: a source that keeps no march.
+//!   - `checkerboard_on_the_page_plays_in_halves_and_rests_whole`: the same play on the browser's march, a share a frame
+//!     on the calling thread: checkered jobs are asked, no texel goes on two landings in one job, no march begins again
+//!     from 0, no picture in play lags more than a landing, every sample has its interval steps, and at rest the figure is
+//!     the worker threads' Off and its quads the march's records. Control: a play that checkers nothing.
 //!   - `checkerboard_an_export_in_play_is_whole`: the app playing under Permanent; an export asked for on a frame that
 //!     presents a picture a landing behind is taken with no texel behind, at the playhead. Control: the export that
 //!     neither turns the checkerboard off nor waits.
@@ -88,6 +92,7 @@ use engine::contract::sim_config::{Checkerboard, Horizon, Quality, SimConfig};
 use engine::field::{Cancel, Cpu, CpuKept, Field, FieldBackend, FieldError, Kept, Stored};
 use engine::field_service::Body;
 use engine::quadtree::march::Threaded;
+use engine::quadtree::planner::QuadSource;
 
 use super::support::{frame_texts, headless, rejects, rejects_with};
 use crate::app::App;
@@ -95,6 +100,7 @@ use crate::capture::FORMAT;
 use crate::explore::manifold_view::point;
 use crate::explore::time::playhead_edit;
 use crate::layout::Placement;
+use crate::real::paced::Paced;
 use crate::real::{start, RealCanvas};
 use crate::side::{CheckerControls, EngineSide, FigureView, PlannerControls, RealSide};
 
@@ -1588,6 +1594,27 @@ fn checkerboard_in_play_a_texel_marches_one_landing_a_turn() {
     );
     rejects_with("every landing checkered", "landings in one job", || {
         check_one_landing_a_turn(&every)
+    });
+}
+
+/// The browser's march plays in halves as the worker threads' does, and comes to rest whole. Control: a play that
+/// checkers nothing.
+#[test]
+fn checkerboard_on_the_page_plays_in_halves_and_rests_whole() {
+    let mut page = Paced::new();
+    // Many shares a frame: at the page's own 10 ms an unoptimised march takes thousands of frames.
+    page.set_frame_budget(Some(Duration::from_millis(100)));
+    let controls = CheckerControls::default();
+    let run = play_on(page, Checkerboard::Permanent, controls, false);
+    let off = play(Checkerboard::Off, controls, false);
+    check_one_landing_a_turn(&run);
+    assert_eq!(run.from_zero_after_first, 0, "a march began again from 0");
+    check_lag(&run);
+    check_whole_at_3(&run);
+    check_counted(&run);
+    check_rest_equals_full(&run, &off);
+    rejects_with("a play that checkers nothing", "no checkered job", || {
+        check_one_landing_a_turn(&off)
     });
 }
 
