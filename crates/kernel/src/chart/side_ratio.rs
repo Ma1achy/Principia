@@ -138,11 +138,17 @@ pub fn decode_at<R: LinkReal + PayloadReal>(m: &Masses<R>, p: R, q: R) -> Decode
     let at = plane_of(p, q);
     let xi = select(triangle, at[0], zero);
     let eta = select(triangle, at[1], -R::one());
-    let mut d = third_body::decode_at(m, xi, eta, [zero; 4]);
-    if !triangle {
-        d.degenerate = Some(Degenerate::InvariantInfeasible);
+    // Don't write the tag into the decode inside the branch: a branch that merges two decodes merges the descriptor's
+    // zero-length tail, an empty struct, which naga refuses.
+    let degenerate = if triangle {
+        m.degenerate
+    } else {
+        Some(Degenerate::InvariantInfeasible)
+    };
+    Decoded {
+        degenerate,
+        ..third_body::decode_at(m, xi, eta, [zero; 4])
     }
-    d
 }
 
 impl<P: Copy> SideRatio<P> {
