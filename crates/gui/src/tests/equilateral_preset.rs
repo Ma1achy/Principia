@@ -313,7 +313,7 @@ fn equilateral_preset_masses_edit_keeps_the_chart() {
 #[ignore = "writes screenshots under PRIN_SHOT_DIR"]
 fn equilateral_preset_shots() {
     let dir = std::env::var_os("PRIN_SHOT_DIR").expect("PRIN_SHOT_DIR names the directory");
-    let (mut app, mut h, canvas) = app_at(64, 20.0, Headless::new(SIZE, PIXELS_PER_POINT));
+    let (mut app, mut h, canvas) = app_at(64, 50.0, Headless::new(SIZE, PIXELS_PER_POINT));
     let field = crate::layout::Layout::new(h.screen(), PIXELS_PER_POINT).field;
     until(&mut app, &mut h, "the settled field", |a| {
         a.side().refinement().is_some_and(|r| r.settled())
@@ -327,7 +327,7 @@ fn equilateral_preset_shots() {
     until(&mut app, &mut h, "the pixel's sample", |a| {
         a.trajectory.first().is_some()
     });
-    let mut shoot = |app: &mut App<RealSide>, h: &mut Headless, name: &str| {
+    let shoot = |app: &mut App<RealSide>, h: &mut Headless, name: &str| {
         for _ in 0..8 {
             let _ = h.frame(app, Vec::new());
         }
