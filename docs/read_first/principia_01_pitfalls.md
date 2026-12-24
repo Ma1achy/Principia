@@ -551,3 +551,16 @@ value carried across a chunk boundary is either stored, or recomputed by the one
 same point of the loop (chunks end only at landings, so the per-landing consumers run at the same site either way).
 Guard 2 (whole equals chunked, compacted equals uncompacted, exact on Metal under the shipped math mode) is the test.
 Across backends the bits are not required to match the CPU's; the three-arm test judges them on the picture.
+
+---
+
+## 13. A PRIVATE LOOKUP TABLE METAL READS AS ZERO
+
+A shader test's samples sat in `var<private>` arrays, one entry a pixel. On an M3 Pro (macOS 27) a few samples drew as
+if their `forbidden` flag were off, and the stain looked wrong. It was not: `FORBIDDEN[i]` itself read 0. Bare Metal
+shows it, `uint A[72] = {}; A[58] = 1u; o[i] = A[min(i, 71u)];` writing 0 at 58, in every math mode. It takes a local
+array of 32-bit integers, over 32 elements, zero but for a few literals. The same table as a `const` or in a storage buffer
+reads right, as do floats and values written at run time.
+
+**The rule:** a lookup table in WGSL, a test's included, is `const` or a buffer, never `var<private>` or `var` with
+literal values. When one sample of a shader test is wrong, first read back what the shader was handed.

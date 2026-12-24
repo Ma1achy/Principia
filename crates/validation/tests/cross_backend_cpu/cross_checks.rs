@@ -46,7 +46,7 @@ fn check(broken: Option<Broken>, seam: fn(&[Stored]) -> Result<Went, String>) ->
 }
 
 fn check_winding(broken: Option<Broken>) {
-    let went = check(broken, winding);
+    let went = check(broken, |s| winding(s, 0.0));
     assert!(went.records > 0 && went.stopped > 0, "{went:?}");
 }
 

@@ -254,15 +254,18 @@ fn builtin(s: &chazy::Stain) -> Occupant {
 }
 
 /// `fragment`'s module with the test's entry, which fills each sample from arrays by the pixel's x.
+///
+/// The arrays are `const`. Don't make them `var<private>`: Metal's compiler loses entries of a private table that is zero but
+/// for a few of more than 32 elements, and the stain is then handed another sample (`chazy_harness_tables_are_constant`).
 fn module_of(fragment: &Fragment, samples: &[S]) -> String {
     let n = samples.len();
     let list = |f: &dyn Fn(&S) -> String| samples.iter().map(f).collect::<Vec<_>>().join(", ");
     let entry = format!(
-        "\nvar<private> STATES: array<u32, {n}> = array<u32, {n}>({});\n\
-         var<private> DETAILS: array<u32, {n}> = array<u32, {n}>({});\n\
-         var<private> T_ENDS: array<u32, {n}> = array<u32, {n}>({});\n\
-         var<private> INPUTS: array<u32, {n}> = array<u32, {n}>({});\n\
-         var<private> FORBIDDEN: array<u32, {n}> = array<u32, {n}>({});\n\
+        "\nconst STATES: array<u32, {n}> = array<u32, {n}>({});\n\
+         const DETAILS: array<u32, {n}> = array<u32, {n}>({});\n\
+         const T_ENDS: array<u32, {n}> = array<u32, {n}>({});\n\
+         const INPUTS: array<u32, {n}> = array<u32, {n}>({});\n\
+         const FORBIDDEN: array<u32, {n}> = array<u32, {n}>({});\n\
          @fragment\nfn qa_shade(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<u32> {{\n    \
          var ctx: Ctx;\n    ctx.frag_xy = pos.xy;\n    let i = u32(pos.x);\n    \
          ctx.sample.state = STATES[i];\n    ctx.sample.detail = DETAILS[i];\n    \
@@ -639,6 +642,38 @@ fn check_compiles(source: &dyn Fn(&chazy::Stain) -> Occupant) {
             .unwrap_or_else(|e| panic!("does not compile: {}", e.emit_to_string(&m)));
     }
 }
+
+/// No table of the test's own module is a private array ([`module_of`]'s note), by the parsed module, so any backend's CI
+/// refuses one.
+fn check_tables(edit: fn(String) -> String) {
+    let stain = stain_of(&FINAL);
+    let source = edit(module_of(
+        &fragment_of(builtin(stain)),
+        &samples(&stain.field),
+    ));
+    let module = naga::front::wgsl::parse_str(&source)
+        .unwrap_or_else(|e| panic!("does not compile: {}", e.emit_to_string(&source)));
+    for (_, global) in module.global_variables.iter() {
+        assert!(
+            global.space != naga::AddressSpace::Private
+                || !matches!(module.types[global.ty].inner, naga::TypeInner::Array { .. }),
+            "{:?} is a private array",
+            global.name
+        );
+    }
+}
+
+#[test]
+fn chazy_harness_tables_are_constant() {
+    check_tables(|s| s);
+}
+
+negative_control!(
+    chazy_harness_tables_are_constant,
+    "one table made private",
+    expected = "is a private array",
+    check_tables(|s| s.replace("const FORBIDDEN:", "var<private> FORBIDDEN:"))
+);
 
 #[test]
 fn chazy_sources_compile() {

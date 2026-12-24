@@ -282,8 +282,8 @@ fn values(node: &str, samples: &[(f32, u32)]) -> Vec<f32> {
             .join(", ")
     };
     let module = format!(
-        "{}\nvar<private> QS: array<u32, {n}> = array<u32, {n}>({});\n\
-         var<private> STATES: array<u32, {n}> = array<u32, {n}>({});\n\
+        "{}\nconst QS: array<u32, {n}> = array<u32, {n}>({});\n\
+         const STATES: array<u32, {n}> = array<u32, {n}>({});\n\
          @fragment\nfn qa(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<u32> {{\n    \
          var ctx: Ctx;\n    let i = u32(pos.x);\n    ctx.sample.ftle = bitcast<f32>(QS[i]);\n    \
          ctx.sample.state = STATES[i];\n    return vec4<u32>(bitcast<vec3<u32>>(shade(ctx)), 0u);\n}}\n",
